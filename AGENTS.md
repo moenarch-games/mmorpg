@@ -5,7 +5,7 @@ Rust workspace + native wgpu client + non-authoritative browser demo (`web/`).
 
 ## Read first
 
-Read this entire file, `README.md` and `.conventions/index.md` for every task. Authority, distributed-world invariants, determinism and completion requirements below apply to every scope.
+Read this entire file and `README.md` for every task. Authority, distributed-world invariants, determinism and completion requirements below apply to every scope.
 
 Decision Atlas: `docs/decisions/atlas.md` is the canonical product-intent map. Its semantic leaf entries are only Decisions and Questions. Retrieve relevant entries before making consequential product choices; follow Decisions, and ask the owner one unanswered Question at a time only when it materially affects the task. Preserve answered/superseded entries through linked append-only Decisions rather than rewriting history. New entries take an issue-derived ID (parent ID + `i` + issue number, e.g. `5.9.i415`; `-2`, `-3` for further entries of the same issue under that parent) instead of the next sequential number, so parallel PRs never collide; existing numeric IDs never change.
 
@@ -171,17 +171,17 @@ These rules govern task scope and verification effort. The owner’s happy-path 
 - **This owner policy overrides older verification mandates.** It supersedes conflicting instructions in shared conventions, skills, old issue handoffs and acceptance documents, including mandatory tests-first/independent acceptance for every behavioral change and the earlier all-target/all-feature pre-push requirement. Keep honest reports of what ran, failures and untested scope; satisfy configured branch protection without claiming an unrun check passed.
 - **Codex reviews are optional and risk-targeted.** Do not assume automatic PR review or request one for documentation, formatting, Renovate, or mechanical dependency changes. For substantive security, server-authority, storage, protocol, or architecture risk, the implementation agent may request one focused `@codex review` after validation. Missing, running, or stale review is not a merge gate; triage any actual findings by demonstrated impact, and resolve or explicitly answer high-priority findings. A new commit or ordinary fix alone never demands another review.
 - **Decide and continue.** When a task leaves a design choice open, pick the simplest option consistent with this file, record it in the PR description (or an ADR when consequential, REPO-020) and keep going.
-- **Short PR descriptions.** At most about 15 lines: what changed, format/compatibility changes, one line naming the gate steps that ran, and anything not verified (REPO-017). Leave detailed evidence to CI and the tests.
+- **Short PR descriptions.** Cover only what changed, format/compatibility changes, one line naming the gate steps that ran, and anything not verified (REPO-017). Leave detailed evidence to CI and the tests.
 
 ## Shared conventions
 
 - **BUN-001 owner exception (2026-11-02):** The browser accepts the latest compatible Bun runtime instead of declaring an exact `packageManager` version in `web/package.json`. The committed Bun lockfile remains frozen during normal builds. Stable Rust is selected through `rust-toolchain.toml`; wasm-bindgen CLI compatibility is resolved from `Cargo.lock`, not through a hardcoded global installation.
 
-General engineering rules (git and merging, commits, testing, ADRs, docs, dependencies, Rust style, …) come from `coding-agent-conventions`, installed in `.conventions/`. Read the rule briefing in `.conventions/index.md` before implementing and open the linked source when a rule applies. Do not edit `.conventions/`; refresh it with `coding-tooling conventions update`. Rules below are repository-specific additions or exceptions.
+General engineering rules (git and merging, commits, testing, ADRs, docs, dependencies, Rust style, …) come from the current `coding-agent-conventions` source; `conventions.json` selects the modules and no copy is kept here. List the rules with `coding-tooling conventions resolve` and read the ones that cover your change before implementing. Rules below are repository-specific additions or exceptions.
 
 ## Shared foundations
 
-- Shared foundations (`game-server`, `3d-lab`, …) are checked out beside this repo under `~/privat/`. Fix defects there, merge them to its `main`, then update this repository's lockfile to it (`cargo update -p <crate>` / `bun update <package>`, DEP-003). For rendering/asset-import gaps, apply the owner’s external-provider adoption rule above before starting upstream work; extending an unproven internal tool is not the default way to unblock the game.
+- Shared foundations (`game-server`, `3d-lab`, …) are checked out beside this repo. Fix defects there, merge them to its `main`, then update this repository's lockfile to it (`cargo update -p <crate>` / `bun update <package>`, DEP-003). For rendering/asset-import gaps, apply the owner’s external-provider adoption rule above before starting upstream work; extending an unproven internal tool is not the default way to unblock the game.
 
 ## Done means
 
