@@ -22,7 +22,7 @@
   },
   "taskKnowledge": {
     "schemaVersion": 1,
-    "alwaysInstructions": ["README.md", "CONTEXT.md", ".conventions/index.md"],
+    "alwaysInstructions": ["README.md", "CONTEXT.md"],
     "completion": {
       "tier": "full"
     },

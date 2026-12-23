@@ -203,6 +203,41 @@ fn a_destroyed_piece_opens_the_way_and_the_sight_line() {
 }
 
 #[test]
+fn a_creature_pressing_toward_an_unreachable_player_searches_no_route_every_tick() {
+    // The player stands in a closed 8 m court; the wolf runs up to its wall and stays there.
+    let wall = |id, x, z, half_extents| StaticCollider {
+        id,
+        position: [x, 150, z - 3_000],
+        half_extents,
+    };
+    let content = content(
+        vec![
+            wall(2, 0, -400, [420, 150, 20]),
+            wall(3, 0, 400, [420, 150, 20]),
+            wall(4, -400, 0, [20, 150, 420]),
+            wall(5, 400, 0, [20, 150, 420]),
+        ],
+        Vec::new(),
+        arena::wolf(500, [1, 1]),
+        [0, -3_900],
+    );
+    let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
+    zone.add_player(1).unwrap();
+    let mut state = zone.snapshot().unwrap();
+    state.players[0].position[2] = -3_000.0;
+    let mut zone = ZoneSimulation::from_snapshot(state, content).unwrap();
+    let mut searched = 0;
+    for _ in 0..180 {
+        zone.advance_tick().unwrap();
+        searched += zone.tick_work().routes_searched;
+    }
+    let [_, z] = wolf_at(&zone);
+    assert!((-3_500.0..-3_400.0).contains(&z), "at the wall, not {z}");
+    // One search per cell of its way there.
+    assert!((1..=6).contains(&searched), "{searched} searches");
+}
+
+#[test]
 fn an_enclosed_creature_comes_out_through_a_broken_wall() {
     // The wolf is boxed in by four pieces 9 m south of the player. While the box stands it
     // cannot reach the player; with the far (south) wall broken it routes out through the gap

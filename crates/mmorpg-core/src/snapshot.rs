@@ -1342,7 +1342,14 @@ impl ZoneSimulation {
         Ok(())
     }
 
-    fn restore_creature(&mut self, record: CanonicalCreatureSnapshot) -> Result<(), ZoneError> {
+    fn restore_creature(&mut self, mut record: CanonicalCreatureSnapshot) -> Result<(), ZoneError> {
+        // A death takes a player off every threat table, but a blast that kills the player who
+        // set it off still turns the creatures it reaches afterwards on them. Recovery lets go of
+        // a fallen player, exactly as its death did, instead of refusing the checkpoint.
+        record.threat.retain(|entry| match entry.entity {
+            EntityRef::Player(id) => self.players.get(&id).is_none_or(PlayerState::is_alive),
+            _ => true,
+        });
         if record.generation == 0 {
             return Err(ZoneError::new("creature life identity must be nonzero"));
         }
@@ -1405,11 +1412,10 @@ impl ZoneSimulation {
                 .threat
                 .windows(2)
                 .any(|pair| pair[0].entity >= pair[1].entity)
-            // A pending bite (#889) belongs to a living beast fighting the unit it began on.
+            // A pending bite (#889) belongs to a living beast. The unit it began on may have died
+            // or left since, off its threat table: the bite then runs out against nobody.
             || record.attack.is_some_and(|attack| {
-                !attack.is_valid(template.family)
-                    || record.life != CreatureLife::Alive
-                    || !record.threat.iter().any(|entry| entry.entity == attack.target)
+                !attack.is_valid(template.family) || record.life != CreatureLife::Alive
             })
         {
             return Err(ZoneError::new("creature state is out of range"));
@@ -1754,12 +1760,16 @@ fn validate_auras(auras: &[Aura]) -> Result<(), ZoneError> {
         let valid_amount = match ability_by_id(aura.ability).map(|ability| ability.effect) {
             Some(
                 crate::AbilityEffect::Snare { percent, .. }
+                | crate::AbilityEffect::Cone { percent, .. }
                 | crate::AbilityEffect::Haste { percent, .. }
                 | crate::AbilityEffect::Shapeshift { speed: percent, .. }
                 | crate::AbilityEffect::Status { percent, .. },
             ) => aura.amount == percent,
             Some(
                 crate::AbilityEffect::DamageOverTime {
+                    base, per_level, ..
+                }
+                | crate::AbilityEffect::Splash {
                     base, per_level, ..
                 }
                 | crate::AbilityEffect::Absorb {

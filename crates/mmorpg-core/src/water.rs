@@ -162,6 +162,33 @@ pub struct WaterVolume {
 }
 
 impl WaterVolume {
+    /// The box `[min x, max x, min z, max z]` (inclusive, units) outside which this volume
+    /// matters to nothing: its footprint and its air pockets.
+    pub(crate) fn bounds(&self) -> [i32; 4] {
+        let mut bounds = [i32::MAX, i32::MIN, i32::MAX, i32::MIN];
+        let mut hold = |[x, z]: [i32; 2], [rx, rz]: [i32; 2]| {
+            bounds = [
+                bounds[0].min(x.saturating_sub(rx)),
+                bounds[1].max(x.saturating_add(rx)),
+                bounds[2].min(z.saturating_sub(rz)),
+                bounds[3].max(z.saturating_add(rz)),
+            ];
+        };
+        match &self.channel {
+            Some(channel) => {
+                for &point in &channel.points {
+                    hold(point, [channel.half_width; 2]);
+                }
+            }
+            None => hold(self.centre, self.radii),
+        }
+        for pocket in &self.air_pockets {
+            hold([pocket.min[0], pocket.min[2]], [0; 2]);
+            hold([pocket.max[0], pocket.max[2]], [0; 2]);
+        }
+        bounds
+    }
+
     /// Whether `(x, z)` lies inside the water footprint (its boundary included).
     #[must_use]
     pub fn contains(&self, x: i32, z: i32) -> bool {
@@ -448,7 +475,7 @@ impl crate::ZoneSimulation {
     pub(crate) fn water_depth_at(&self, x: i32, z: i32) -> Option<i32> {
         let water = self
             .content()
-            .waters()
+            .waters_over(x, z)
             .iter()
             .find(|water| water.contains(x, z))?;
         Some(water.surface - self.ground_y(x, z))
@@ -485,7 +512,7 @@ impl crate::ZoneSimulation {
         height: i32,
         goal: Option<i32>,
     ) -> Option<i32> {
-        let waters = self.content().waters();
+        let waters = self.content().waters_over(feet[0], feet[2]);
         if !WaterMode::of_body(waters, feet, height).swims() {
             return None;
         }
@@ -499,7 +526,10 @@ impl crate::ZoneSimulation {
 
     /// The water mode of a player body centred at `centre`.
     pub(crate) fn player_water_mode(&self, centre: crate::physics::Vec3i) -> WaterMode {
-        WaterMode::of_player(self.content().waters(), [centre.x, centre.y, centre.z])
+        WaterMode::of_player(
+            self.content().waters_over(centre.x, centre.z),
+            [centre.x, centre.y, centre.z],
+        )
     }
 
     /// The water mode of a unit's body; NPCs and missing bodies are dry.
@@ -512,7 +542,7 @@ impl crate::ZoneSimulation {
         };
         let (centre, half) = (body.position(), body.half_extents());
         WaterMode::of_body(
-            self.content().waters(),
+            self.content().waters_over(centre.x, centre.z),
             [centre.x, centre.y - half.y, centre.z],
             2 * half.y,
         )

@@ -111,6 +111,8 @@ pub struct ZoneContent {
     closed_at_night: Vec<NpcId>,
     private_homes: Vec<crate::PrivateHome>,
     waters: Vec<crate::WaterVolume>,
+    /// Each water volume's [`crate::WaterVolume::bounds`], in the same order.
+    water_bounds: Vec<[i32; 4]>,
     /// Authored surface hazards (#294), in ID order.
     surfaces: Vec<crate::SurfacePatch>,
     /// Authored world traps (#300), in ID order.
@@ -321,6 +323,7 @@ impl ZoneContent {
             closed_at_night: Vec::new(),
             private_homes: Vec::new(),
             waters: Vec::new(),
+            water_bounds: Vec::new(),
             surfaces: Vec::new(),
             traps: Vec::new(),
             climbing: crate::ClimbSurfaces::default(),
@@ -412,6 +415,7 @@ impl ZoneContent {
             closed_at_night: Vec::new(),
             private_homes: Vec::new(),
             waters: Vec::new(),
+            water_bounds: Vec::new(),
             surfaces: Vec::new(),
             traps: Vec::new(),
             climbing: crate::ClimbSurfaces::default(),
@@ -1334,6 +1338,7 @@ impl ZoneContent {
                 return Err(ZoneError::new("duplicate water volume name"));
             }
         }
+        self.water_bounds = waters.iter().map(crate::WaterVolume::bounds).collect();
         self.waters = waters;
         self.fingerprint = self.compute_fingerprint();
         Ok(self)
@@ -1343,6 +1348,17 @@ impl ZoneContent {
     #[must_use]
     pub fn waters(&self) -> &[crate::WaterVolume] {
         &self.waters
+    }
+
+    /// The water volumes from the first whose bounds hold `(x, z)` on, or none: for a question
+    /// about that point, [`Self::waters`] with the volumes that cannot matter left out. A unit
+    /// on dry land reads one flat list of boxes.
+    #[must_use]
+    pub fn waters_over(&self, x: i32, z: i32) -> &[crate::WaterVolume] {
+        self.water_bounds
+            .iter()
+            .position(|&[x0, x1, z0, z1]| x0 <= x && x <= x1 && z0 <= z && z <= z1)
+            .map_or(&[], |first| &self.waters[first..])
     }
 
     /// Binds the zone's authored surface hazards (#294), in ID order.
