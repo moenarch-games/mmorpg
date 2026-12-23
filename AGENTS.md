@@ -5,7 +5,7 @@ Rust workspace + native wgpu client + non-authoritative browser demo (`web/`).
 
 ## Read first
 
-Read this entire file, `README.md` and `.conventions/index.md` for every task. Authority, distributed-world invariants, determinism and completion requirements below apply to every scope.
+Read this entire file and `README.md` for every task. Authority, distributed-world invariants, determinism and completion requirements below apply to every scope.
 
 Decision Atlas: `docs/decisions/atlas.md` is the canonical product-intent map. Its semantic leaf entries are only Decisions and Questions. Retrieve relevant entries before making consequential product choices; follow Decisions, and ask the owner one unanswered Question at a time only when it materially affects the task. Preserve answered/superseded entries through linked append-only Decisions rather than rewriting history. New entries take an issue-derived ID (parent ID + `i` + issue number, e.g. `5.9.i415`; `-2`, `-3` for further entries of the same issue under that parent) instead of the next sequential number, so parallel PRs never collide; existing numeric IDs never change.
 
@@ -177,7 +177,7 @@ These rules govern task scope and verification effort. The owner’s happy-path 
 
 - **BUN-001 owner exception (2026-11-02):** The browser accepts the latest compatible Bun runtime instead of declaring an exact `packageManager` version in `web/package.json`. The committed Bun lockfile remains frozen during normal builds. Stable Rust is selected through `rust-toolchain.toml`; wasm-bindgen CLI compatibility is resolved from `Cargo.lock`, not through a hardcoded global installation.
 
-General engineering rules (git and merging, commits, testing, ADRs, docs, dependencies, Rust style, …) come from `coding-agent-conventions`, installed in `.conventions/`. Read the rule briefing in `.conventions/index.md` before implementing and open the linked source when a rule applies. Do not edit `.conventions/`; refresh it with `coding-tooling conventions update`. Rules below are repository-specific additions or exceptions.
+General engineering rules (git and merging, commits, testing, ADRs, docs, dependencies, Rust style, …) come from the current `coding-agent-conventions` source; `conventions.json` selects the modules and no copy is kept here. List the rules with `coding-tooling conventions resolve` and read the ones that cover your change before implementing. Rules below are repository-specific additions or exceptions.
 
 ## Shared foundations
 
