@@ -387,7 +387,10 @@ impl ReplaySlice {
                         });
                     contents.chat_commands += usize::from(chat);
                 }
-                ReplayRecord::HostInputApplied { .. } => contents.host_inputs += 1,
+                // Both are trusted server data, one for a player and one for the whole match.
+                ReplayRecord::HostInputApplied { .. } | ReplayRecord::MatchInputApplied { .. } => {
+                    contents.host_inputs += 1;
+                }
                 ReplayRecord::Checkpoint { snapshot } => {
                     contents.checkpoints += 1;
                     snapshot_chat(&snapshot.payload);
