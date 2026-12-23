@@ -171,7 +171,7 @@ These rules govern task scope and verification effort. The owner’s happy-path 
 - **This owner policy overrides older verification mandates.** It supersedes conflicting instructions in shared conventions, skills, old issue handoffs and acceptance documents, including mandatory tests-first/independent acceptance for every behavioral change and the earlier all-target/all-feature pre-push requirement. Keep honest reports of what ran, failures and untested scope; satisfy configured branch protection without claiming an unrun check passed.
 - **Codex reviews are optional and risk-targeted.** Do not assume automatic PR review or request one for documentation, formatting, Renovate, or mechanical dependency changes. For substantive security, server-authority, storage, protocol, or architecture risk, the implementation agent may request one focused `@codex review` after validation. Missing, running, or stale review is not a merge gate; triage any actual findings by demonstrated impact, and resolve or explicitly answer high-priority findings. A new commit or ordinary fix alone never demands another review.
 - **Decide and continue.** When a task leaves a design choice open, pick the simplest option consistent with this file, record it in the PR description (or an ADR when consequential, REPO-020) and keep going.
-- **Short PR descriptions.** At most about 15 lines: what changed, format/compatibility changes, one line naming the gate steps that ran, and anything not verified (REPO-017). Leave detailed evidence to CI and the tests.
+- **Short PR descriptions.** Cover only what changed, format/compatibility changes, one line naming the gate steps that ran, and anything not verified (REPO-017). Leave detailed evidence to CI and the tests.
 
 ## Shared conventions
 
@@ -181,7 +181,7 @@ General engineering rules (git and merging, commits, testing, ADRs, docs, depend
 
 ## Shared foundations
 
-- Shared foundations (`game-server`, `3d-lab`, …) are checked out beside this repo under `~/privat/`. Fix defects there, merge them to its `main`, then update this repository's lockfile to it (`cargo update -p <crate>` / `bun update <package>`, DEP-003). For rendering/asset-import gaps, apply the owner’s external-provider adoption rule above before starting upstream work; extending an unproven internal tool is not the default way to unblock the game.
+- Shared foundations (`game-server`, `3d-lab`, …) are checked out beside this repo. Fix defects there, merge them to its `main`, then update this repository's lockfile to it (`cargo update -p <crate>` / `bun update <package>`, DEP-003). For rendering/asset-import gaps, apply the owner’s external-provider adoption rule above before starting upstream work; extending an unproven internal tool is not the default way to unblock the game.
 
 ## Done means
 
