@@ -7,7 +7,8 @@
 //! - **Grid**: 1 m cells; a cell is free when the raised capsule standing on it overlaps no
 //!   such body. Cell results are cached per body size and dropped whenever static geometry
 //!   changes (a door moves, a structure piece breaks or regrows), so the cache always equals
-//!   a fresh query of the current world: a restored zone routes exactly as the original.
+//!   a fresh query of the current world: a restored zone routes exactly as the original. Whole
+//!   searches are remembered the same way, by their start and goal cells.
 //! - **Route**: A* over at most a 64 × 64-cell window around start and goal, 8-connected
 //!   (diagonals only past two free sides), integer costs, ties by cell order. The creature
 //!   steers at the farthest of the next few route cells it can reach in a straight line.
@@ -29,10 +30,27 @@ const NAV_MAX_SPAN_CELLS: i32 = 64;
 /// Route cells ahead the creature may steer straight at.
 const NAV_LOOKAHEAD_CELLS: usize = 6;
 
-/// Cached cell results: `(cell x, cell z, body half-width, body half-height)` → free.
-pub(crate) type NavCache = BTreeMap<(i32, i32, i32, i32), bool>;
+/// Routes remembered at once; past it they are all forgotten and searched again.
+const NAV_MAX_ROUTES: usize = 1024;
 
-fn cell_of(at: [i32; 2]) -> (i32, i32) {
+/// A navigation cell (x, z).
+type Cell = (i32, i32);
+
+/// What navigation remembers of the current static geometry.
+#[derive(Default)]
+pub(crate) struct NavCache {
+    /// Cell results: `(cell x, cell z, body half-width, body half-height)` → free.
+    cells: BTreeMap<(i32, i32, i32, i32), bool>,
+    /// Route searches: `(start cell, end cell, body half extents)` → the route's next cells,
+    /// empty when there is none. A search depends on nothing else, so a creature pressing toward
+    /// a goal it cannot reach does not search its whole window again every tick.
+    routes: BTreeMap<RouteKey, Vec<Cell>>,
+}
+
+/// A route search: the start cell, the end cell and the body's half extents.
+type RouteKey = (Cell, Cell, (i32, i32, i32));
+
+fn cell_of(at: [i32; 2]) -> Cell {
     (
         at[0].div_euclid(NAV_CELL_UNITS),
         at[1].div_euclid(NAV_CELL_UNITS),
@@ -59,9 +77,9 @@ impl ZoneSimulation {
                 .any(|platform| u64::from(platform.body) == body.0)
     }
 
-    /// Static geometry changed: every cached cell result is stale.
+    /// Static geometry changed: every cached cell result and route is stale.
     pub(crate) fn invalidate_navigation(&mut self) {
-        self.nav_cache.clear();
+        self.nav_cache = NavCache::default();
     }
 
     /// The raised capsule's half extents for a body of `half`: its bottom at knee height.
@@ -107,7 +125,7 @@ impl ZoneSimulation {
     /// Whether a body of `half` fits standing on `cell`.
     fn cell_free(&mut self, cell: (i32, i32), half: Vec3i) -> Result<bool, ZoneError> {
         let key = (cell.0, cell.1, half.x.max(half.z), half.y);
-        if let Some(&free) = self.nav_cache.get(&key) {
+        if let Some(&free) = self.nav_cache.cells.get(&key) {
             return Ok(free);
         }
         let [x, z] = centre_of(cell);
@@ -132,7 +150,7 @@ impl ZoneSimulation {
             .map_err(crate::zone::physics_error)?
             .into_iter()
             .any(|body| self.nav_blocker(body));
-        self.nav_cache.insert(key, !blocked);
+        self.nav_cache.cells.insert(key, !blocked);
         Ok(!blocked)
     }
 
@@ -151,7 +169,37 @@ impl ZoneSimulation {
         }
         #[allow(clippy::cast_possible_truncation)]
         let here = [centre[0].round() as i32, centre[2].round() as i32];
-        let (start, end) = (cell_of(here), cell_of(goal));
+        let key = (cell_of(here), cell_of(goal), (half.x, half.y, half.z));
+        let ahead = match self.nav_cache.routes.get(&key) {
+            Some(ahead) => ahead.clone(),
+            None => {
+                let ahead = self.search_route(key.0, key.1, half)?;
+                self.tick_work.routes_searched += 1;
+                if self.nav_cache.routes.len() >= NAV_MAX_ROUTES {
+                    self.nav_cache.routes.clear();
+                }
+                self.nav_cache.routes.insert(key, ahead.clone());
+                ahead
+            }
+        };
+        // The farthest of the next few route cells reachable straight; else the next one.
+        let waypoint = ahead
+            .iter()
+            .rev()
+            .copied()
+            .find(|&cell| self.straight_way_clear(centre, half, centre_of(cell), 0))
+            .or_else(|| ahead.first().copied());
+        Ok(waypoint.map(centre_of))
+    }
+
+    /// The first [`NAV_LOOKAHEAD_CELLS`] cells after `start` of the A* route to `end` for a body
+    /// of `half`; empty when no route exists within the window.
+    fn search_route(
+        &mut self,
+        start: Cell,
+        end: Cell,
+        half: Vec3i,
+    ) -> Result<Vec<Cell>, ZoneError> {
         let min = (
             start.0.min(end.0) - NAV_MARGIN_CELLS,
             start.1.min(end.1) - NAV_MARGIN_CELLS,
@@ -161,7 +209,7 @@ impl ZoneSimulation {
             start.1.max(end.1) + NAV_MARGIN_CELLS,
         );
         if max.0 - min.0 > NAV_MAX_SPAN_CELLS || max.1 - min.1 > NAV_MAX_SPAN_CELLS {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         let inside = |(x, z): (i32, i32)| x >= min.0 && x <= max.0 && z >= min.1 && z <= max.1;
         let heuristic = |(x, z): (i32, i32)| {
@@ -211,7 +259,7 @@ impl ZoneSimulation {
             }
         }
         if !found {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         let mut route = vec![end];
         while let Some(&previous) = came.get(route.last().unwrap_or(&end)) {
@@ -220,15 +268,7 @@ impl ZoneSimulation {
             }
             route.push(previous);
         }
-        route.reverse();
-        // The farthest of the next few route cells reachable straight; else the next one.
-        let ahead = route.iter().take(NAV_LOOKAHEAD_CELLS).copied();
-        let waypoint = ahead
-            .clone()
-            .rev()
-            .find(|&cell| self.straight_way_clear(centre, half, centre_of(cell), 0))
-            .or_else(|| route.first().copied());
-        Ok(waypoint.map(centre_of))
+        Ok(route.into_iter().rev().take(NAV_LOOKAHEAD_CELLS).collect())
     }
 }
 
