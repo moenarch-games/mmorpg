@@ -3,7 +3,7 @@
 //! palette, which the renderer skins on the GPU (#595); picking poses a clicked body itself.
 //! Presentation only; the authoritative body box still comes from content.
 use crate::world::{
-    AuthoredShadows, DrawKey, DrawMaterial, DrawSkin, DrawTexture, Influences, NormalTexture,
+    AuthoredShadows, DrawKey, DrawMaterial, DrawSkin, DrawTexture, Influences, MaterialMap,
     ResourceKey, SceneDraw, keys::Part,
 };
 use mmorpg_presentation::units::{
@@ -271,18 +271,6 @@ fn rgba_texture(
     ))
 }
 
-/// A fresh [`DrawTexture::id`]: every imported image is its own upload.
-/// How much of a glTF material [`Model`] keeps for the renderer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Texturing {
-    /// Base-colour texels baked into the vertex colours.
-    Baked,
-    /// The base-colour texture sampled per fragment (an animal, #1001).
-    BaseColour,
-    /// The base colour, normal and metallic-roughness maps and factors (held items, #1699).
-    Material,
-}
-
 /// Image `index` of an imported glTF as a texture (`linear`, or sRGB), with its upload id:
 /// decoded and given an id once per encoded image, so the levels of an item and the items
 /// sharing an atlas upload it once (#1699).
@@ -320,6 +308,7 @@ fn shared_upload(
         .clone()
 }
 
+/// A fresh [`DrawTexture::id`]: every imported image is its own upload.
 fn next_texture_id() -> u32 {
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
@@ -582,11 +571,11 @@ struct Primitive {
     uvs: Arc<[[f32; 2]]>,
     /// Named morph targets (the face, age and build keys), shared between clones.
     targets: Arc<[Target]>,
-    /// Its base-colour texture when sampled per fragment (an animal, #1001); `colors` then hold
-    /// only the colour factor.
+    /// Its textured material when sampled per fragment (a creature, #1001, #1962); `colors` then
+    /// hold only the colour factor and the file's vertex colour.
     texture: Option<DrawTexture>,
     /// Per-vertex tangents (xyz, w the bitangent sign) for the texture's normal map: a merged
-    /// garment's (#1338); empty otherwise.
+    /// garment's (#1338), a creature's (#1962) or an item's (#1699); empty otherwise.
     tangents: Arc<[[f32; 4]]>,
     /// Its glTF primitive's index in its node's mesh, which a level of detail names it by.
     source: usize,
@@ -842,42 +831,24 @@ impl Model {
         Self::parse_with_clips(bytes, rest_clip, None, false)
     }
 
-    /// [`Self::parse`] keeping each base-colour texture for per-fragment sampling at the mesh's
-    /// UVs (#1001) instead of baking its texels into the vertex colours: the animals, whose
-    /// fur, hide and feather detail lies between their vertices.
+    /// [`Self::parse`] keeping each textured glTF material whole for per-fragment sampling at the
+    /// mesh's UVs (#1001) instead of baking its base-colour texels into the vertex colours: its
+    /// base colour, normal, metallic-roughness, occlusion and emissive maps, its factors and its
+    /// alpha cutoff, the normal map in the file's tangents or, without them, in tangents
+    /// generated over the UVs. The creatures, whose fur, hide and bone detail lies in their maps
+    /// (#1962), and the held and worn equipment (#1699), whose painted atlases (asset-tooling
+    /// #969) carry wood grain, worn steel and leather.
     pub fn parse_textured(bytes: &[u8], rest_clip: &'static str) -> Result<Self, gltf::Error> {
         Self::parse_with_clips(bytes, rest_clip, None, true)
     }
 
-    /// [`Self::parse_textured`] with the whole glTF material (#1699): its base colour, normal and
-    /// metallic-roughness maps and factors, the normal map in tangents generated over its UVs.
-    /// The held and worn equipment, whose painted atlases (asset-tooling #969) carry wood grain,
-    /// worn steel and leather in their maps.
-    pub fn parse_material(bytes: &[u8]) -> Result<Self, gltf::Error> {
-        Self::parse_texturing(bytes, "", None, Texturing::Material)
-    }
-
+    /// [`Self::parse_textured`] when `textured`, else [`Self::parse`], with `library`'s clips.
     fn parse_with_clips(
         bytes: &[u8],
         rest_clip: &'static str,
         library: Option<&ClipLibrary>,
         textured: bool,
     ) -> Result<Self, gltf::Error> {
-        let texturing = if textured {
-            Texturing::BaseColour
-        } else {
-            Texturing::Baked
-        };
-        Self::parse_texturing(bytes, rest_clip, library, texturing)
-    }
-
-    fn parse_texturing(
-        bytes: &[u8],
-        rest_clip: &'static str,
-        library: Option<&ClipLibrary>,
-        texturing: Texturing,
-    ) -> Result<Self, gltf::Error> {
-        let textured = texturing != Texturing::Baked;
         let (document, buffers, images) = import_glb(bytes)?;
         // Each image uploads once however many materials, levels and models sample it.
         let upload = |index: usize, linear: bool| {
@@ -956,24 +927,27 @@ impl Model {
                     .and_then(|_| {
                         let index = pbr.base_color_texture()?.texture().source().index();
                         let (id, data) = upload(index, false)?;
-                        // The whole material keeps its linear maps; an animal is dielectric.
-                        let material = texturing == Texturing::Material;
-                        let linear = |texture: Option<gltf::Texture<'_>>| {
-                            let (id, data) =
-                                upload(texture.filter(|_| material)?.source().index(), true)?;
-                            Some(NormalTexture { id, data })
+                        let map = |texture: Option<gltf::Texture<'_>>, linear: bool| {
+                            let (id, data) = upload(texture?.source().index(), linear)?;
+                            Some(MaterialMap { id, data })
                         };
+                        let material = primitive.material();
                         Some(DrawTexture {
                             id,
                             data,
                             roughness: pbr.roughness_factor(),
-                            metallic: if material { pbr.metallic_factor() } else { 0. },
-                            normal: linear(
-                                primitive.material().normal_texture().map(|t| t.texture()),
-                            ),
-                            metallic_roughness: linear(
+                            metallic: pbr.metallic_factor(),
+                            normal: map(material.normal_texture().map(|t| t.texture()), true),
+                            metallic_roughness: map(
                                 pbr.metallic_roughness_texture().map(|t| t.texture()),
+                                true,
                             ),
+                            occlusion: map(material.occlusion_texture().map(|t| t.texture()), true),
+                            emissive: map(material.emissive_texture().map(|t| t.texture()), false),
+                            // The cutoff is on the texel times the factor's alpha.
+                            alpha_cutoff: (material.alpha_mode()
+                                == gltf::material::AlphaMode::Mask)
+                                .then(|| material.alpha_cutoff().unwrap_or(0.5) / base[3]),
                         })
                     });
                 let texture = texture.filter(|_| sampled.is_none());
@@ -989,7 +963,19 @@ impl Model {
                             )
                         })
                         .collect(),
-                    _ => vec![Color3::new(factor[0], factor[1], factor[2]); positions.len()],
+                    // A whole material's factor times the file's linear vertex colour (#1962).
+                    _ => match reader.read_colors(0).filter(|_| textured) {
+                        Some(colors) => colors
+                            .into_rgb_f32()
+                            .map(|c| {
+                                let c: [f32; 3] = std::array::from_fn(|i| srgb(base[i] * c[i]));
+                                Color3::new(c[0], c[1], c[2])
+                            })
+                            .collect(),
+                        None => {
+                            vec![Color3::new(factor[0], factor[1], factor[2]); positions.len()]
+                        }
+                    },
                 };
                 let targets: Arc<[Target]> = reader
                     .read_morph_targets()
@@ -1006,13 +992,20 @@ impl Model {
                     || (0..u32::try_from(positions.len()).unwrap_or(0)).collect(),
                     |i| i.into_u32().collect(),
                 );
-                // A normal map's frame, over the UVs it is painted at (#1699).
+                // A normal map's frame: the file's, which the map was baked in (#1962), or one over
+                // the UVs it is painted at (#1699).
                 let tangents: Arc<[[f32; 4]]> =
                     if sampled.as_ref().is_some_and(|t| t.normal.is_some()) {
-                        mmorpg_presentation::units::garments::tangents(
-                            &positions, &normals, &uvs, &indices,
-                        )
-                        .into()
+                        reader
+                            .read_tangents()
+                            .map(Iterator::collect::<Vec<_>>)
+                            .filter(|tangents| tangents.len() == positions.len())
+                            .unwrap_or_else(|| {
+                                mmorpg_presentation::units::garments::tangents(
+                                    &positions, &normals, &uvs, &indices,
+                                )
+                            })
+                            .into()
                     } else {
                         Arc::from([])
                     };
@@ -2055,6 +2048,9 @@ impl Model {
                     metallic: 0.,
                     normal: None,
                     metallic_roughness: None,
+                    occlusion: None,
+                    emissive: None,
+                    alpha_cutoff: None,
                 };
                 // The crop in UV units: offset and size.
                 let crop = [
@@ -3119,7 +3115,7 @@ impl ItemLods {
         let parsed = crate::bundled::aside(|| {
             files
                 .ready(path)
-                .then(|| Model::parse_material(&ranger_model(path)).ok())
+                .then(|| Model::parse_textured(&ranger_model(path), "").ok())
                 .flatten()
         })??;
         Some(model.get_or_init(|| parsed))
@@ -3336,7 +3332,7 @@ impl Equipment {
         let items_of: Vec<_> = items
             .iter()
             .map(|&(entry, socket_id)| {
-                let model = Model::parse_material(&ranger_model(entry))
+                let model = Model::parse_textured(&ranger_model(entry), "")
                     .expect("a bundle item is valid glTF");
                 let (joint, mut matrix) = socket(descriptor, socket_id);
                 if bolt(entry, socket_id) {
@@ -3507,7 +3503,7 @@ impl Equipment {
         }
         MODELS[index]
             .get_or_init(|| {
-                Model::parse_material(&ranger_model(path)).expect("a throwable is valid glTF")
+                Model::parse_textured(&ranger_model(path), "").expect("a throwable is valid glTF")
             })
             .draws_placed(&id.part(item.into()), held, &[], tint)
     }
@@ -4505,8 +4501,8 @@ pub(super) fn asset_at(kind: Kind, level: u8) -> &'static Asset {
                 .and_then(wild_rest_clip)
                 .unwrap_or(kind.clips().idle),
             matches!(kind, Kind::Ranger).then(ranger_clips),
-            // The beasts and monsters sample their textures per fragment like the ambient
-            // animals (#1001).
+            // The beasts and monsters sample their whole material per fragment like the ambient
+            // animals (#1001, #1962).
             kind.entry_key().is_some(),
         )
         .expect("an imported unit model is valid glTF")
@@ -5377,6 +5373,132 @@ mod fit {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod textured_material_tests {
+    use super::*;
+
+    /// The GLB of one masked card with an ORM map, a normal map and an emissive map, its
+    /// `TANGENT` left out unless `tangents`.
+    fn card(tangents: bool) -> Vec<u8> {
+        let mut bin = Vec::new();
+        let mut views = Vec::new();
+        let mut append = |bytes: &[u8]| {
+            views.push(serde_json::json!(
+                {"buffer": 0, "byteOffset": bin.len(), "byteLength": bytes.len()}
+            ));
+            bin.extend_from_slice(bytes);
+            bin.resize(bin.len().next_multiple_of(4), 0);
+        };
+        let floats = |values: &[f32]| -> Vec<u8> {
+            values
+                .iter()
+                .flat_map(|value| value.to_le_bytes())
+                .collect()
+        };
+        append(&floats(&[0., 0., 0., 1., 0., 0., 0., 1., 0.]));
+        append(&floats(&[0., 0., 1., 0., 0., 1., 0., 0., 1.]));
+        append(&floats(&[0., 0., 1., 0., 0., 1.]));
+        // Not what the UVs give, which is +X: the frame the file's map was baked in.
+        append(&floats(&[0., 1., 0., -1.].repeat(3)));
+        append(&floats(&[0.5; 9]));
+        for colour in [[9, 9, 9, 40], [128, 128, 255, 255], [1, 2, 3, 255], [7; 4]] {
+            let mut png = std::io::Cursor::new(Vec::new());
+            image::RgbaImage::from_pixel(1, 1, image::Rgba(colour))
+                .write_to(&mut png, image::ImageFormat::Png)
+                .unwrap();
+            append(&png.into_inner());
+        }
+        let mut attributes =
+            serde_json::json!({"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2, "COLOR_0": 4});
+        if tangents {
+            attributes["TANGENT"] = 3.into();
+        }
+        let accessor = |view: usize, kind: &str| {
+            serde_json::json!({"bufferView": view, "componentType": 5126, "count": 3, "type": kind,
+                "min": [0., 0., 0.], "max": [1., 1., 0.]})
+        };
+        let image =
+            |index: usize| serde_json::json!({"bufferView": 5 + index, "mimeType": "image/png"});
+        let mut json = serde_json::to_vec(&serde_json::json!({
+            "asset": {"version": "2.0"},
+            "scenes": [{"nodes": [0]}],
+            "nodes": [{"mesh": 0}],
+            "meshes": [{"primitives": [{"attributes": attributes, "material": 0}]}],
+            "materials": [{
+                "alphaMode": "MASK",
+                "alphaCutoff": 0.3,
+                "emissiveFactor": [1., 1., 1.],
+                "emissiveTexture": {"index": 3},
+                "normalTexture": {"index": 1},
+                "occlusionTexture": {"index": 2},
+                "pbrMetallicRoughness": {
+                    "baseColorFactor": [0.5, 1., 1., 0.5],
+                    "baseColorTexture": {"index": 0},
+                    "metallicRoughnessTexture": {"index": 2},
+                },
+            }],
+            "textures": (0..4).map(|index| serde_json::json!({"source": index})).collect::<Vec<_>>(),
+            "images": (0..4).map(image).collect::<Vec<_>>(),
+            "accessors": [accessor(0, "VEC3"), accessor(1, "VEC3"), accessor(2, "VEC2"),
+                accessor(3, "VEC4"), accessor(4, "VEC3")],
+            "bufferViews": views,
+            "buffers": [{"byteLength": bin.len()}],
+        }))
+        .unwrap();
+        json.resize(json.len().next_multiple_of(4), b' ');
+        let mut glb = b"glTF".to_vec();
+        for word in [2, 28 + json.len() + bin.len(), json.len()] {
+            glb.extend(u32::try_from(word).unwrap().to_le_bytes());
+        }
+        glb.extend(b"JSON");
+        glb.extend(json);
+        glb.extend(u32::try_from(bin.len()).unwrap().to_le_bytes());
+        glb.extend(b"BIN\0");
+        glb.extend(bin);
+        glb
+    }
+
+    /// A creature's draw carries its glTF material whole (#1962): every map, the cutoff of a
+    /// masked card, the file's vertex colour and the tangents its normal map was baked in.
+    #[test]
+    fn a_textured_draw_keeps_the_files_material_and_tangents() {
+        let model = Model::parse_textured(&card(true), "").unwrap();
+        let draws =
+            model.draws_placed(&"card".into(), three_d_animation::Mat4::IDENTITY, &[], None);
+        let texture = draws[0].material.texture.as_ref().unwrap();
+        assert!(texture.maps().iter().all(Option::is_some));
+        let orm = texture.metallic_roughness.as_ref().unwrap();
+        assert_eq!(
+            orm.id,
+            texture.occlusion.as_ref().unwrap().id,
+            "a packed map uploads once"
+        );
+        let format = |map: &Option<MaterialMap>| map.as_ref().unwrap().data.format;
+        assert_eq!(
+            format(&texture.emissive),
+            render_engine::wgpu::TextureFormat::Rgba8UnormSrgb
+        );
+        assert_eq!(
+            format(&texture.occlusion),
+            render_engine::wgpu::TextureFormat::Rgba8Unorm
+        );
+        assert_eq!([texture.roughness, texture.metallic], [1.; 2]);
+        // 0.3 on the texel times the factor's alpha of 0.5.
+        assert_eq!(texture.alpha_cutoff, Some(0.6));
+        let attributes = draws[0].mesh.attributes();
+        let colour = attributes.colors.as_ref().unwrap()[0];
+        assert!((colour.r - srgb(0.25)).abs() < 1e-5 && (colour.g - srgb(0.5)).abs() < 1e-5);
+        let tangent = attributes.tangents.as_ref().unwrap()[0];
+        assert_eq!([tangent.x, tangent.y, tangent.w], [0., 1., -1.]);
+    }
+
+    #[test]
+    fn a_file_without_tangents_gets_them_from_its_uvs() {
+        let model = Model::parse_textured(&card(false), "").unwrap();
+        assert_eq!(model.primitives[0].tangents[..], [[1., 0., 0., 1.]; 3]);
     }
 }
 

@@ -19,8 +19,9 @@ pub struct DrawMaterial {
     pub double_sided: bool,
     /// A terrain ground layer's draw (#525): textured from the `greyhaven-terrain` bundle.
     pub ground: Option<GroundMaterial>,
-    /// An imported animal's glTF base-colour texture (#1001), sampled per fragment at the
-    /// mesh's UVs; its vertex colours then hold only the material's colour factor.
+    /// An imported model's glTF base-colour texture (#1001) and its material's other maps,
+    /// sampled per fragment at the mesh's UVs; its vertex colours then hold only the material's
+    /// colour factor and the file's own vertex colour.
     pub texture: Option<DrawTexture>,
     /// A water surface (#1342): render-engine's `WaterMaterial` with this preset.
     pub water: Option<WaterSurface>,
@@ -49,16 +50,38 @@ pub struct DrawTexture {
     pub metallic: f32,
     /// Its tangent-space normal map (a garment texture layer's, #1338), drawn when the mesh
     /// has tangents.
-    pub normal: Option<NormalTexture>,
+    pub normal: Option<MaterialMap>,
     /// Its glTF metallic-roughness map (roughness in G, metalness in B, linear), which scales
-    /// `roughness` and `metallic` per fragment: a held item's (#1699).
-    pub metallic_roughness: Option<NormalTexture>,
+    /// `roughness` and `metallic` per fragment: a held item's (#1699) or a creature's (#1962).
+    pub metallic_roughness: Option<MaterialMap>,
+    /// Its glTF occlusion map (in R, linear; often the same image as `metallic_roughness`),
+    /// which darkens the ambient light (#1962).
+    pub occlusion: Option<MaterialMap>,
+    /// Its glTF emissive map (sRGB), which scales [`DrawMaterial::emissive`] (#1962).
+    pub emissive: Option<MaterialMap>,
+    /// Its glTF `MASK` cutoff: a fragment whose texture alpha is below it is not drawn, so a
+    /// card keeps only its strands (#1962). None: the alpha is not read.
+    pub alpha_cutoff: Option<f32>,
 }
 
-/// A linear (not sRGB) texture uploaded once by `id`: a tangent-space normal map (OpenGL
-/// convention) or a metallic-roughness map.
+impl DrawTexture {
+    /// Its maps beside the base colour, in a fixed order.
+    #[must_use]
+    pub fn maps(&self) -> [Option<&MaterialMap>; 4] {
+        [
+            self.normal.as_ref(),
+            self.metallic_roughness.as_ref(),
+            self.occlusion.as_ref(),
+            self.emissive.as_ref(),
+        ]
+    }
+}
+
+/// A texture of a glTF material beside its base colour, uploaded once by `id`: a tangent-space
+/// normal map (OpenGL convention), a metallic-roughness or an occlusion map, all linear, or an
+/// sRGB emissive map.
 #[derive(Clone, Debug)]
-pub struct NormalTexture {
+pub struct MaterialMap {
     /// Unique per imported image, from the same counter as [`DrawTexture::id`].
     pub id: u32,
     pub data: Arc<render_engine::material::TextureData>,
@@ -69,9 +92,8 @@ impl PartialEq for DrawTexture {
         self.id == other.id
             && self.roughness.to_bits() == other.roughness.to_bits()
             && self.metallic.to_bits() == other.metallic.to_bits()
-            && self.normal.as_ref().map(|n| n.id) == other.normal.as_ref().map(|n| n.id)
-            && self.metallic_roughness.as_ref().map(|m| m.id)
-                == other.metallic_roughness.as_ref().map(|m| m.id)
+            && self.alpha_cutoff.map(f32::to_bits) == other.alpha_cutoff.map(f32::to_bits)
+            && self.maps().map(|map| map.map(|m| m.id)) == other.maps().map(|map| map.map(|m| m.id))
     }
 }
 

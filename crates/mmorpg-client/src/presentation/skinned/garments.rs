@@ -9,7 +9,7 @@
 //! draw from its texture array. Without the body or the kit, players keep the Ranger figure.
 
 use super::{
-    Color3, DrawTexture, FigureLods, Kind, LevelIndices, M4, Model, NormalTexture, Primitive,
+    Color3, DrawTexture, FigureLods, Kind, LevelIndices, M4, MaterialMap, Model, Primitive,
     bundle_glb, decode_glb_image, linear_texture_data, next_texture_id, ranger_clips,
     ranger_secondary, srgb, texture_data,
 };
@@ -534,7 +534,7 @@ fn layers(library: &Library, family: &str) -> Layers {
                     // The layer's normal map, drawn in the merge's tangent frame.
                     let normal = material.normal_texture().and_then(|normal| {
                         let image = &images[normal.texture().source().index()];
-                        Some(NormalTexture {
+                        Some(MaterialMap {
                             id: next_texture_id(),
                             data: Arc::new(linear_texture_data(image)?),
                         })
@@ -546,6 +546,9 @@ fn layers(library: &Library, family: &str) -> Layers {
                         metallic: library.texture(family, id).map_or(0., |t| t.metallic),
                         normal,
                         metallic_roughness: None,
+                        occlusion: None,
+                        emissive: None,
+                        alpha_cutoff: None,
                     })
                 })
                 .collect();

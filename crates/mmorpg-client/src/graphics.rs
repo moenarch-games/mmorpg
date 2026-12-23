@@ -6194,6 +6194,137 @@ mod tests {
         });
     }
 
+    /// The `greyhaven-monsters` creatures at the shipped game camera (#1962): the Hill Ogre and a
+    /// Mirefin Lurker before a Warden, and a Necromancer's raised skeleton, each as
+    /// `<creature>/native.png` in `MMORPG_CREATURE_SHOTS`, 1440×900 at noon. Beside it lie the
+    /// projections that led there and the camera, as the combat-mark recordings, so
+    /// `scripts/review-shots.py --combat-recordings DIR --still` draws the same moment in both
+    /// browser renderers.
+    #[test]
+    #[ignore = "requires a GPU; manual creature material evidence"]
+    fn creature_shots() {
+        use mmorpg_core::{
+            CharacterId, CharacterRecord, ClassChoice, PLAYER_HALF_EXTENTS_UNITS, PlayerClass, Sex,
+            ZoneCommand,
+        };
+        use mmorpg_greyhaven::greyhaven_vale::units::templates;
+        let Some(directory) = std::env::var_os("MMORPG_CREATURE_SHOTS") else {
+            return;
+        };
+        let directory = std::path::PathBuf::from(directory);
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let content = greyhaven_vale::content();
+            let scenery = greyhaven_vale_scenery();
+            let world = WorldScene::new(&scenery);
+            let spawn = |template, id: Option<u32>| {
+                content
+                    .creature_spawns()
+                    .iter()
+                    .find(|spawn| {
+                        spawn.template == template && id.is_none_or(|id| spawn.id.get() == id)
+                    })
+                    .expect("the creature spawns in the vale")
+                    .position
+            };
+            let [ogre_x, ogre_z] = spawn(templates::HILL_OGRE, None);
+            // Lurker 800 stands on Eastwater Fen's wet ground; most others swim.
+            let [lurker_x, lurker_z] = spawn(templates::MIREFIN_LURKER, Some(800));
+            let warden = PlayerClass::Warden;
+            for (name, class, [x, z], facing, ticks) in [
+                ("hill-ogre", warden, [ogre_x + 60, ogre_z - 420], 0, 20),
+                (
+                    "mirefin-lurker",
+                    warden,
+                    [lurker_x - 220, lurker_z - 130],
+                    16_384,
+                    20,
+                ),
+                // On Millbrook Farm's flat yard, once the skeleton has risen behind its master.
+                ("skeleton", PlayerClass::Necromancer, [6_900, 4_400], 0, 200),
+            ] {
+                let case = directory.join(name);
+                std::fs::create_dir_all(&case).unwrap();
+                let mut zone =
+                    ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+                let mut record = CharacterRecord::fresh(
+                    ZoneId::new(1),
+                    Arc::clone(&content),
+                    ClassChoice {
+                        class,
+                        sex: Sex::Male,
+                    },
+                    CharacterId::new(name.to_owned()).unwrap(),
+                )
+                .unwrap();
+                record.level = 10;
+                record
+                    .quests
+                    .taught
+                    .insert(mmorpg_core::ability::ids::RAISE_SKELETON);
+                record.location.position = [x, zone.stand_y(x, z, PLAYER_HALF_EXTENTS_UNITS), z];
+                record.location.facing = facing;
+                zone.admit_character(1, &record).unwrap();
+                if class == PlayerClass::Necromancer {
+                    zone.apply_command(
+                        1,
+                        1,
+                        ZoneCommand::UseAbility {
+                            ability: mmorpg_core::ability::ids::RAISE_SKELETON.get(),
+                            target: None,
+                            facing: Some(facing),
+                        },
+                    )
+                    .unwrap();
+                }
+                let start = Instant::now();
+                let mut presentation =
+                    Presentation::new(1, scenery.clone(), Arc::clone(&content), start).unwrap();
+                presentation.set_reduced_motion(true);
+                let mut camera = OrbitCamera::default();
+                camera.look_along(f32::from(facing) / 65_536. * std::f32::consts::TAU);
+                let mut shot = None;
+                for tick in 0..ticks {
+                    zone.advance_tick().unwrap();
+                    let projection = zone.snapshot_for_player(1).unwrap();
+                    let packed = mmorpg_protocol::pack_snapshot(&projection).unwrap();
+                    std::fs::write(case.join(format!("{tick:03}.bin")), packed.payload).unwrap();
+                    let focus = mmorpg_presentation::geometry::position_f32(
+                        projection.entities[0].position,
+                    );
+                    let view = camera.view_above_ground(focus, |x, z| world.surface_y(x, z));
+                    let now = start + Duration::from_secs_f64(f64::from(tick) / 60.);
+                    presentation.push(projection, now).unwrap();
+                    shot = Some((presentation.frame(&world, now, view), view));
+                }
+                let (mut frame, view) = shot.unwrap();
+                frame.lighting.set_hour(12.);
+                std::fs::write(
+                    case.join("camera.json"),
+                    serde_json::json!({
+                        "eye": view.eye,
+                        "target": view.target,
+                        "fov": view.field_of_view_degrees,
+                    })
+                    .to_string(),
+                )
+                .unwrap();
+                let size = [1440, 900];
+                let pixels = readback(&frame, &[], view, size, None).await.unwrap();
+                let path = case.join("native.png");
+                image::save_buffer(
+                    &path,
+                    &pixels,
+                    size[0],
+                    size[1],
+                    image::ExtendedColorType::Rgba8,
+                )
+                .unwrap();
+                println!("saved {}", path.display());
+            }
+        });
+    }
+
     /// Replays the combat-mark acceptance recordings through the native world renderer.
     #[test]
     #[ignore = "requires a GPU and MMORPG_COMBAT_MARK_RECORDINGS"]

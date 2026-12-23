@@ -25,8 +25,8 @@ use render_engine::{
     grass::{GrassSpecies, GrassTile, GrassView, TileSplit},
     height_fog::{HeightFog, LightShafts, MistShape, MistVolume},
     material::{
-        AlphaMode, FlowSpace, NormalMapSpace, StandardMaterial, WaterMaterial, WaterReflections,
-        WaterVolume,
+        AlphaMode, FlowSpace, NormalMapSpace, StandardMaterial, TextureData, WaterMaterial,
+        WaterReflections, WaterVolume,
     },
     mesh::MeshData,
     quality::{QualityProfile, ResolvedQuality},
@@ -119,7 +119,7 @@ struct CachedMaterial {
 }
 
 /// A material's exact field bits.
-type MaterialKey = ([u32; 15], Option<[u32; 23]>);
+type MaterialKey = ([u32; 18], Option<[u32; 23]>);
 
 /// A [`DrawBatch`] resolved into instances once (#588). It stays valid while the batch lives,
 /// drawn or culled, and is dropped with it; its meshes and materials stay resident until then.
@@ -267,6 +267,10 @@ fn mesh_data(mesh: &Mesh) -> MeshData {
 fn material_key(m: &DrawMaterial) -> MaterialKey {
     let [r, g, b] = m.color.map(f32::to_bits);
     let [er, eg, eb] = m.emissive.map(f32::to_bits);
+    let [normal, metallic_roughness, occlusion, emissive] = m
+        .texture
+        .as_ref()
+        .map_or([0; 4], |t| t.maps().map(|map| map.map_or(0, |n| n.id + 1)));
     let fields = [
         r,
         g,
@@ -285,14 +289,15 @@ fn material_key(m: &DrawMaterial) -> MaterialKey {
         m.texture.as_ref().map_or(0, |t| t.id + 1),
         m.texture.as_ref().map_or(0, |t| t.roughness.to_bits()),
         m.texture.as_ref().map_or(0, |t| t.metallic.to_bits()),
+        normal,
+        metallic_roughness,
+        occlusion,
+        emissive,
+        // No cutoff is a NaN's bits, which no cutoff has.
         m.texture
             .as_ref()
-            .and_then(|t| t.normal.as_ref())
-            .map_or(0, |n| n.id + 1),
-        m.texture
-            .as_ref()
-            .and_then(|t| t.metallic_roughness.as_ref())
-            .map_or(0, |n| n.id + 1),
+            .and_then(|t| t.alpha_cutoff)
+            .map_or(u32::MAX, f32::to_bits),
     ];
     (fields, m.water.as_ref().map(water_key))
 }
@@ -532,22 +537,24 @@ impl GroundGpu {
     }
 }
 
-/// An imported animal's material (#1001): its base-colour texture sampled per fragment over the
-/// vertex colours' factor, with its authored roughness and metalness (an animal is dielectric, a
-/// garment layer its library's, #1338); a garment layer's or held item's normal
-/// map (#1338, #1699) where the mesh has tangents (render-engine skips it on a mesh without),
-/// and a held item's metallic-roughness map scaling both factors (#1699).
+/// An imported model's textured material (#1001): its base-colour texture `id` sampled per
+/// fragment over the vertex colours' factor, with its authored roughness and metalness (a garment
+/// layer its library's, #1338); its `maps` ([`DrawTexture::maps`]), uploaded: the normal map
+/// (#1338, #1699) where the mesh has tangents (render-engine skips it on a mesh without), the
+/// metallic-roughness map scaling both factors (#1699), the occlusion and emissive maps (#1962).
 fn textured_material(
     m: &DrawMaterial,
     texture: &DrawTexture,
     id: TextureId,
-    normal: Option<TextureId>,
-    metallic_roughness: Option<TextureId>,
+    maps: [Option<TextureId>; 4],
 ) -> StandardMaterial {
+    let [normal, metallic_roughness, occlusion, emissive] = maps;
     StandardMaterial {
         base_color_texture: Some(id),
         normal_map_texture: normal,
         metallic_roughness_texture: metallic_roughness,
+        occlusion_texture: occlusion,
+        emissive_texture: emissive,
         perceptual_roughness: texture.roughness,
         metallic: texture.metallic,
         ..standard_material(m)
@@ -561,7 +568,10 @@ fn standard_material(m: &DrawMaterial) -> StandardMaterial {
         // Match the shared browser presentation's wet/translucent surface response.
         perceptual_roughness: if m.opacity < 1. { 0.3 } else { 0.86 },
         metallic: if m.opacity < 1. { 0. } else { 0.02 },
-        alpha_mode: if m.opacity < 1. {
+        // A masked card is cut at its texture's alpha (#1962).
+        alpha_mode: if let Some(cutoff) = m.texture.as_ref().and_then(|t| t.alpha_cutoff) {
+            AlphaMode::Mask(cutoff)
+        } else if m.opacity < 1. {
             AlphaMode::Blend
         } else {
             AlphaMode::Opaque
@@ -2422,20 +2432,16 @@ impl FrameRenderer {
                 Some(draw) => ground.material(material, draw.ground),
                 None => match &material.texture {
                     Some(texture) => {
-                        let id = *textures
-                            .entry(texture.id)
-                            .or_insert_with(|| world.add_texture(&texture.data));
-                        let normal = texture.normal.as_ref().map(|normal| {
+                        let mut upload = |id: u32, data: &TextureData| {
                             *textures
-                                .entry(normal.id)
-                                .or_insert_with(|| world.add_texture(&normal.data))
-                        });
-                        let metallic_roughness = texture.metallic_roughness.as_ref().map(|map| {
-                            *textures
-                                .entry(map.id)
-                                .or_insert_with(|| world.add_texture(&map.data))
-                        });
-                        textured_material(material, texture, id, normal, metallic_roughness)
+                                .entry(id)
+                                .or_insert_with(|| world.add_texture(data))
+                        };
+                        let id = upload(texture.id, &texture.data);
+                        let maps = texture
+                            .maps()
+                            .map(|map| map.map(|map| upload(map.id, &map.data)));
+                        textured_material(material, texture, id, maps)
                     }
                     None => standard_material(material),
                 },
@@ -3102,6 +3108,54 @@ mod tests {
             "midnight moon shines down"
         );
         assert!(noon.camera.ev100 > night.camera.ev100);
+    }
+
+    /// A masked creature card (#1962) draws with its cutoff and maps, under a key of its own.
+    #[test]
+    fn a_textured_draw_lowers_its_maps_and_cutoff() {
+        let data = Arc::new(TextureData {
+            width: 1,
+            height: 1,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            levels: vec![vec![255; 4]],
+            sampler: Default::default(),
+        });
+        let map = |id| {
+            Some(crate::world::MaterialMap {
+                id,
+                data: Arc::clone(&data),
+            })
+        };
+        let texture = DrawTexture {
+            id: 0,
+            data: Arc::clone(&data),
+            roughness: 1.,
+            metallic: 1.,
+            normal: map(1),
+            metallic_roughness: map(2),
+            occlusion: map(2),
+            emissive: map(3),
+            alpha_cutoff: Some(0.4),
+        };
+        let material = |texture: &DrawTexture| DrawMaterial {
+            color: [1.; 3],
+            emissive: [1.; 3],
+            opacity: 1.,
+            unlit: false,
+            double_sided: true,
+            ground: None,
+            water: None,
+            texture: Some(texture.clone()),
+        };
+        let mode = |texture| standard_material(&material(texture)).alpha_mode;
+        assert_eq!(mode(&texture), AlphaMode::Mask(0.4));
+        let mut opaque = texture.clone();
+        opaque.alpha_cutoff = None;
+        assert_eq!(mode(&opaque), AlphaMode::Opaque);
+        let mut dark = texture.clone();
+        dark.occlusion = None;
+        let keys = [&texture, &opaque, &dark].map(|t| material_key(&material(t)));
+        assert!(keys[0] != keys[1] && keys[0] != keys[2] && keys[1] != keys[2]);
     }
 
     #[test]
