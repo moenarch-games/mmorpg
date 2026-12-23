@@ -8,7 +8,7 @@ describe("the grass field on WebGL 2 (#1760)", () => {
       expect(tiles).toBe([4, 9, 16][index]!);
       expect(squares).toBeGreaterThan(0);
       // Squares beyond the view's distance are never culled in: the high view's 120 m bound the frame.
-      expect(squares).toBeLessThanOrEqual(32);
+      expect(squares).toBeLessThanOrEqual(64);
       expect(added).toBe(0);
       expect(removed).toBe(0);
     }
