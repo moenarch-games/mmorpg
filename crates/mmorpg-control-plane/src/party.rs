@@ -188,7 +188,8 @@ impl PartyDirectory {
     }
 
     /// `invitee` answers yes: it joins, the party forming around a solo inviter. A duplicate
-    /// or lapsed answer is refused as gone.
+    /// or lapsed answer is refused as gone, and so is one whose inviter logged out and is
+    /// forgotten ([`Self::sweep`]): nothing could expire that member from the party.
     pub fn accept(
         &mut self,
         invitee: &CharacterId,
@@ -199,6 +200,7 @@ impl PartyDirectory {
             .invites
             .get(&invite_id)
             .filter(|invite| invite.invitee == *invitee && invite.expires_at_ms > now_ms)
+            .filter(|invite| self.presence.contains_key(&invite.inviter))
             .ok_or(PartyRefusal::InviteGone)?
             .clone();
         if self.party_of(invitee).is_some() {
@@ -323,7 +325,7 @@ impl PartyDirectory {
     }
 
     /// Lapses expired invites and members offline past [`PARTY_OFFLINE_EXPIRY_MS`], and forgets
-    /// offline characters no party needs.
+    /// offline characters no party needs, with their views.
     pub fn sweep(&mut self, now_ms: u64) {
         self.invites
             .retain(|_, invite| invite.expires_at_ms > now_ms);
@@ -351,6 +353,10 @@ impl PartyDirectory {
         self.presence.retain(|character, presence| {
             presence.offline_since_ms.is_none() || membership.contains_key(character)
         });
+        // A zone still holding a forgotten view gets a newer one ([`Self::view`]).
+        let presence = &self.presence;
+        self.views
+            .retain(|character, _| presence.contains_key(character));
     }
 
     /// The view of `character` as of now, its revision advanced when its content changed and
@@ -879,6 +885,38 @@ mod tests {
         // A later fenced operation still names the same party.
         directory.leave(&character("bren")).unwrap();
         assert!(roster_of(&mut directory, "aria").is_none());
+    }
+
+    #[test]
+    fn views_of_characters_who_left_play_are_forgotten() {
+        let (mut directory, invite) = pair();
+        directory.accept(&character("bren"), invite, 1).unwrap();
+        for name in ["aria", "bren"] {
+            directory.view(&character(name), 0);
+        }
+        directory.leave(&character("bren")).unwrap();
+        let held = directory.view(&character("aria"), 0).revision;
+        directory.view(&character("bren"), 0);
+        present(&mut directory, 1, &[("aria", 1)], 2);
+        directory.sweep(2);
+        assert_eq!(directory.views.len(), 1, "bren logged out without a party");
+        assert_eq!(directory.view(&character("aria"), held).revision, held);
+        // A zone that still holds an old view of the returning character gets a newer one.
+        present(&mut directory, 1, &[("aria", 1), ("bren", 5)], 3);
+        assert!(directory.view(&character("bren"), held + 7).revision > held + 7);
+    }
+
+    #[test]
+    fn an_invite_of_a_forgotten_inviter_is_gone() {
+        let (mut directory, invite) = pair();
+        // Aria logs out. Without a party she is forgotten, so she could never expire from one.
+        present(&mut directory, 1, &[("bren", 2)], 1);
+        directory.sweep(1);
+        assert_eq!(
+            directory.accept(&character("bren"), invite, 2),
+            Err(PartyRefusal::InviteGone)
+        );
+        assert!(roster_of(&mut directory, "bren").is_none());
     }
 
     #[test]
