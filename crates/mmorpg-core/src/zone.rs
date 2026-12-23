@@ -1478,7 +1478,10 @@ impl ZoneSimulation {
             // and the surface holds it with its head out of the water.
             let centre = body.position();
             let swim_depth = alive
-                .then(|| crate::water::swim_depth(self.content.waters(), feet_of(centre)))
+                .then(|| {
+                    let waters = self.content.waters_over(centre.x, centre.z);
+                    crate::water::swim_depth(waters, feet_of(centre))
+                })
                 .flatten();
             let grounded = is_grounded(&self.world, body)?;
             // A body cradled in a crease of faces too steep to stand on (#1526) stands on them
@@ -1764,7 +1767,8 @@ impl ZoneSimulation {
             velocity.y = vertical_velocity;
             // A channel's current carries a swimmer, and a wader by depth (#667, Decision 17).
             if alive {
-                let [x, z] = crate::water::current_push(self.content.waters(), feet_of(centre));
+                let waters = self.content.waters_over(centre.x, centre.z);
+                let [x, z] = crate::water::current_push(waters, feet_of(centre));
                 velocity.x = velocity.x.saturating_add(x);
                 velocity.z = velocity.z.saturating_add(z);
             }

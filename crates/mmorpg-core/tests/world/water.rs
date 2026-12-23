@@ -274,6 +274,23 @@ fn the_box_test_never_changes_a_footprint_answer() {
                 let z = low[1] + span[1] * j / 48;
                 let held = water.contains_exactly(x, z);
                 assert_eq!(water.contains(x, z), held, "{} at ({x}, {z})", water.name);
+                // The volumes left out by their bounds would not have changed an answer either.
+                if (i + j) % 6 == 0 {
+                    let feet = [x, water.surface - 300, z];
+                    let asked = |waters: &[mmorpg_core::WaterVolume]| {
+                        (
+                            WaterMode::of_feet(waters, feet),
+                            mmorpg_core::water::swim_depth(waters, feet),
+                            mmorpg_core::water::current_push(waters, feet),
+                        )
+                    };
+                    assert_eq!(
+                        asked(content.waters_over(x, z)),
+                        asked(content.waters()),
+                        "{} at {feet:?}",
+                        water.name
+                    );
+                }
                 if held {
                     inside += 1;
                 } else {
