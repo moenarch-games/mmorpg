@@ -377,3 +377,18 @@ fn a_fighter_and_a_foe_can_fell_each_other() {
         "{after:?}"
     );
 }
+
+#[test]
+fn a_foe_lets_go_of_the_fighter_it_felled_in_a_trade() {
+    // The ogre's blow kills before the fighter's lands: that one still hurts the ogre, but the
+    // fallen is on nobody's threat table, as after any death, and a checkpoint of this tick
+    // restores to the same zone.
+    let (zone, heard) = trade_with("Hill Ogre", Some(1), None);
+    assert_eq!(heard.mutual.len(), 1);
+    let state = zone.snapshot().unwrap();
+    assert_eq!(state.players[0].combat.health, 0);
+    assert!(state.creatures[0].health > 0);
+    assert!(state.creatures[0].threat.is_empty());
+    let restored = ZoneSimulation::from_snapshot(state.clone(), Arc::clone(zone.content()));
+    assert_eq!(restored.unwrap().snapshot().unwrap(), state);
+}

@@ -229,7 +229,7 @@ impl ZoneSimulation {
         for landing in &accepted {
             self.blow_reacts(landing);
         }
-        self.drain_the_fallen(&accepted);
+        self.lay_down_the_fallen(&accepted);
         self.show_holds();
         accepted.clear();
         self.exchange.accepted = accepted;
@@ -397,19 +397,37 @@ impl ZoneSimulation {
         self.notify_observers(&[source, target], &told, event);
     }
 
-    /// Death drains a built bar. A fighter that fell to the first of two blows and landed the
-    /// second was credited after it: its bar is empty like that of one who fell to the second.
-    fn drain_the_fallen(&mut self, accepted: &[Landing]) {
+    /// Death takes a fighter off every threat table and drains a built bar. One that fell to the
+    /// first of two blows and landed the second was credited after it: it leaves the tick like
+    /// one who fell to the second.
+    fn lay_down_the_fallen(&mut self, accepted: &[Landing]) {
         for landing in accepted {
-            if let EntityRef::Player(id) = landing.source
-                && let Some(player) = self.players.get_mut(&id)
-                && !player.is_alive()
-                && player
-                    .class
-                    .is_some_and(|choice| choice.class.resource().is_built())
+            let EntityRef::Player(id) = landing.source else {
+                continue;
+            };
+            let Some(player) = self
+                .players
+                .get_mut(&id)
+                .filter(|player| !player.is_alive())
+            else {
+                continue;
+            };
+            if player
+                .class
+                .is_some_and(|choice| choice.class.resource().is_built())
             {
                 player.resource.value = 0;
             }
+            self.creatures.update_where(
+                |creature| creature.concerns(landing.source),
+                |creature| {
+                    crate::creature::forget_departed(
+                        &mut creature.threat,
+                        &mut creature.cast,
+                        landing.source,
+                    );
+                },
+            );
         }
     }
 
