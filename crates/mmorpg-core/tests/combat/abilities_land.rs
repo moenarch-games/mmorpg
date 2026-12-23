@@ -8,9 +8,9 @@ use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
-    AbilityId, CreatureFamily, CreatureId, CreatureTemplateId, EntityRef, SpawnGrid,
-    StaticCollider, ZoneAreas, ZoneCommand, ZoneContent, ZoneDefinition, ZoneEvent, ZoneId,
-    ZoneSimulation,
+    ABILITY_CATALOG, AbilityId, AbilityUser, CreatureFamily, CreatureId, CreatureTemplateId,
+    EntityRef, SpawnGrid, StaticCollider, ZoneAreas, ZoneCommand, ZoneContent, ZoneDefinition,
+    ZoneEvent, ZoneId, ZoneSimulation,
 };
 use support::arena::{self, NORTHWARD, WOLF};
 
@@ -372,4 +372,46 @@ fn cleave_scales_each_victim_by_the_wardens_stance_toward_it() {
     // Charging at wolf 1 (120%), merely moving past wolf 2 (85%).
     assert_eq!(running_1, scaled(&planted_1, 120));
     assert_eq!(running_2, scaled(&planted_2, 85));
+}
+
+#[test]
+fn a_zone_recovers_from_a_checkpoint_taken_while_any_class_ability_is_in_effect() {
+    // A host checkpoints at any tick: whatever an ability leaves on a unit must restore, or the
+    // zone cannot start again from its last checkpoint.
+    let mut resting = std::collections::BTreeSet::new();
+    let mut refused = std::collections::BTreeMap::new();
+    for ability in ABILITY_CATALOG.iter() {
+        let AbilityUser::Class(class) = ability.user else {
+            continue;
+        };
+        let spawns = [([0, 200], false), ([100, 300], true)];
+        let mut caster = Caster::new(content(&spawns), class.code());
+        caster.cast(ability.id);
+        for tick in 0..150 {
+            caster.zone.advance_tick().unwrap();
+            if tick % 10 != 0 {
+                continue;
+            }
+            let checkpoint = caster.zone.snapshot().unwrap();
+            resting.extend(
+                checkpoint
+                    .creatures
+                    .iter()
+                    .flat_map(|creature| &creature.abilities.auras)
+                    .map(|aura| aura.ability),
+            );
+            let content = Arc::clone(caster.zone.content());
+            match ZoneSimulation::from_snapshot(checkpoint.clone(), content) {
+                Ok(restored) => {
+                    assert_eq!(restored.snapshot().unwrap(), checkpoint, "{}", ability.name);
+                }
+                Err(error) => {
+                    refused.insert(ability.name, error.to_string());
+                }
+            }
+        }
+    }
+    assert!(refused.is_empty(), "{refused:?}");
+    // The splash and the cone, whose auras a restore used to refuse, really rested on a unit.
+    assert!(resting.contains(&ids::VENOM_FLASK) && resting.contains(&ids::FROST_BREATH));
 }

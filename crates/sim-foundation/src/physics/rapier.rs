@@ -660,6 +660,16 @@ impl World {
         self.shift_platform(id, by)
     }
 
+    pub fn move_fixed(&mut self, id: BodyId, to: Vec3i) -> Result<(), PhysicsError> {
+        let half_extents = self
+            .bodies
+            .get(&id)
+            .filter(|body| matches!(body.kind, Kind::Fixed) && body.mesh.is_none())
+            .map(|body| body.half_extents)
+            .ok_or_else(|| error(format!("fixed physics body {} is missing", id.0)))?;
+        self.replace_body(RigidBody::fixed(id, to, half_extents))
+    }
+
     /// Moves platform `id`'s box by `by` (units) and its collider with it.
     fn shift_platform(&mut self, id: BodyId, by: [f32; 3]) -> Result<(), PhysicsError> {
         if by == [0.0; 3] {

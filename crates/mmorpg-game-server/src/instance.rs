@@ -12,7 +12,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use game_server::{ControlContext, LiveMatchHost, MatchId, SimulationError};
+use game_server::{
+    ControlContext, LiveHostError, LiveMatchHost, MatchId, RuntimeError, SimulationError,
+};
 use mmorpg_control_plane::ZoneLease;
 use mmorpg_control_plane::instance::{
     EntryCandidate, InstanceAuthority, SlotReport, ThresholdAnswer, entry_candidates,
@@ -242,6 +244,40 @@ pub struct InstanceZone {
     pub channel: InstanceChannel,
 }
 
+/// The connection epoch each session last spoke over control with, by zone and player.
+type Sessions = Mutex<BTreeMap<(MatchId, PlayerId), u32>>;
+
+/// Submits a zone-wide host input through one of `id`'s live sessions, the newest first. A
+/// session that ended or reconnected since it last spoke is forgotten: it is tracked again when
+/// its new connection speaks. `false` when no session took the input.
+fn deliver(
+    sessions: &Sessions,
+    id: &MatchId,
+    mut submit: impl FnMut(PlayerId, u32) -> Result<(), LiveHostError>,
+) -> Result<bool, String> {
+    let lock = || sessions.lock().unwrap_or_else(PoisonError::into_inner);
+    let tracked: Vec<_> = lock()
+        .iter()
+        .rev()
+        .filter(|((session, _), _)| session == id)
+        .map(|((_, player), epoch)| (*player, *epoch))
+        .collect();
+    for (player, epoch) in tracked {
+        match submit(player, epoch) {
+            Ok(()) => return Ok(true),
+            Err(LiveHostError::Runtime(RuntimeError::StaleConnection)) => {
+                let key = (id.clone(), player);
+                let mut sessions = lock();
+                if sessions.get(&key) == Some(&epoch) {
+                    sessions.remove(&key);
+                }
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    Ok(false)
+}
+
 /// The host's instance service; see the module documentation.
 pub struct InstanceService {
     host: LiveMatchHost<ZoneGameServerAdapter>,
@@ -251,7 +287,7 @@ pub struct InstanceService {
     zones: BTreeMap<MatchId, InstanceZone>,
     /// The instance slots of `zones`, registered with the directory every pass.
     slots: Vec<ZoneId>,
-    sessions: Mutex<BTreeMap<(MatchId, PlayerId), u32>>,
+    sessions: Sessions,
     grace_ms: u64,
     /// The newest boss outcome each zone confirmed, to send each confirmation once.
     confirmed: Mutex<BTreeMap<MatchId, (u64, u32)>>,
@@ -417,18 +453,14 @@ impl InstanceService {
         if confirmed.get(id) == Some(&current) {
             return Ok(());
         }
-        let Some((player, epoch)) = self
-            .sessions
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-            .find(|((session, _), _)| session == id)
-            .map(|((_, player), epoch)| (*player, *epoch))
-        else {
-            return Ok(());
-        };
-        self.submit(id, player, epoch, &confirm_boss_input(current.0, current.1))?;
-        confirmed.insert(id.clone(), current);
+        let input = confirm_boss_input(current.0, current.1);
+        let sent = deliver(&self.sessions, id, |player, epoch| {
+            self.runtime
+                .block_on(self.host.submit_host_input(id, player, epoch, &input))
+        })?;
+        if sent {
+            confirmed.insert(id.clone(), current);
+        }
         Ok(())
     }
 
@@ -463,5 +495,41 @@ impl InstanceService {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The boss confirmation of a second party in a depths slot: the first party's sessions are
+    /// long gone and one member of the second is disconnected.
+    #[test]
+    fn a_confirmation_reaches_a_live_session_past_the_departed_ones() {
+        let depths = MatchId::new("depths").unwrap();
+        let vale = MatchId::new("vale").unwrap();
+        let sessions = Sessions::new(BTreeMap::from([
+            ((depths.clone(), 1), 1),
+            ((depths.clone(), 2), 3),
+            ((depths.clone(), 7), 1),
+            ((depths.clone(), 8), 2),
+            ((vale.clone(), 9), 1),
+        ]));
+        let gone = || Err(LiveHostError::Runtime(RuntimeError::StaleConnection));
+        let mut reached = Vec::new();
+        let sent = deliver(&sessions, &depths, |player, epoch| {
+            if (player, epoch) != (7, 1) {
+                return gone();
+            }
+            reached.push(player);
+            Ok(())
+        });
+        assert_eq!((sent, reached), (Ok(true), vec![7]));
+        // With nobody connected it waits for a session, and forgets the ones that are gone.
+        assert_eq!(deliver(&sessions, &depths, |_, _| gone()), Ok(false));
+        assert_eq!(
+            sessions.lock().unwrap().keys().collect::<Vec<_>>(),
+            [&(vale, 9)]
+        );
     }
 }

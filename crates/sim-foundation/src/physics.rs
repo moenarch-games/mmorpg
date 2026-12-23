@@ -1203,6 +1203,13 @@ impl World {
         outcome
     }
 
+    /// Moves fixed box `id` to centre `to` in place (an NPC on its walk), carrying nothing. It
+    /// ends as [`World::replace_body`] with the box there does, but only the units within its
+    /// reach lose what the engine and the ground probes keep of standing still.
+    pub fn move_fixed(&mut self, id: BodyId, to: Vec3i) -> Result<(), PhysicsError> {
+        dispatch!(self, &mut self.worlds, world => world.move_fixed(id, to))
+    }
+
     /// Lays the authored ground as a heightfield identified as `id` (#159).
     pub fn set_terrain(&mut self, id: BodyId, terrain: crate::Terrain) {
         dispatch!(self, &mut self.worlds, world => world.set_terrain(id, terrain));
@@ -1620,6 +1627,54 @@ mod tests {
         world
     }
 
+    /// An NPC's box walking up to a unit and through it leaves everyone as replacing it does.
+    #[test]
+    fn a_fixed_box_moved_in_place_acts_as_a_replaced_one() {
+        on_each_backend(|| {
+            let (walker, near, far) = (BodyId(2), BodyId(10), BodyId(11));
+            let mut moved = world();
+            moved
+                .add_body(RigidBody::fixed(walker, Vec3i::new(-400, 90, 5), BODY))
+                .unwrap();
+            for (unit, x) in [(near, 0), (far, 2_000)] {
+                moved
+                    .add_body(RigidBody::dynamic(
+                        unit,
+                        Vec3i::new(x, 90, 0),
+                        Vec3i::ZERO,
+                        BODY,
+                    ))
+                    .unwrap();
+            }
+            moved.step().unwrap();
+            let mut replaced = moved.clone();
+            for x in -400..100 {
+                let to = Vec3i::new(x, 90, 5);
+                moved.move_fixed(walker, to).unwrap();
+                replaced
+                    .replace_body(RigidBody::fixed(walker, to, BODY))
+                    .unwrap();
+                for step in [false, true] {
+                    if step {
+                        moved.step().unwrap();
+                        replaced.step().unwrap();
+                    }
+                    for unit in [near, far] {
+                        let seen = |world: &World| {
+                            let at = world.body(unit).unwrap().exact_position();
+                            (at, world.grounded(unit))
+                        };
+                        assert_eq!(seen(&moved), seen(&replaced), "{unit:?} at {x}");
+                    }
+                }
+            }
+            if moved.backend() == Backend::Engine {
+                // The box pushed the unit it walked into.
+                assert_ne!(moved.body(near).unwrap().position(), Vec3i::new(0, 90, 0));
+            }
+        });
+    }
+
     #[test]
     fn static_colliders_stay_out_of_the_step() {
         on_each_backend(static_colliders_stay_out_of_the_step_on);
@@ -1981,6 +2036,48 @@ mod tests {
         max_height: 30,
         min_width: 10,
     };
+
+    /// A body added at the position another run left it steps on as that run does, though a
+    /// rolling body's capsule sits below its centre and the way there rounds (#1951). Every tick
+    /// the exact position and velocity alone are carried to a new world.
+    #[test]
+    fn a_body_added_again_moves_as_the_unbroken_run() {
+        on_each_backend(|| {
+            let unit = BodyId(10);
+            let low = Trim {
+                bottom: 0,
+                top: 60,
+                side: 0,
+            };
+            let place = |body: RigidBody| {
+                let mut world = world();
+                world.add_body(body).unwrap();
+                world.set_trim(unit, low).unwrap();
+                world.set_weightless(unit, true).unwrap();
+                world
+            };
+            // Up past 128 units, where the centre's float is coarser than the capsule's.
+            let drift = [0.0, 0.0131, 0.0];
+            let mut unbroken = place(RigidBody::moving(unit, [0.0, 127.0, 0.0], drift, BODY));
+            for tick in 0..200 {
+                let body = unbroken.body(unit).unwrap();
+                let mut again = place(RigidBody::moving(
+                    unit,
+                    body.exact_position(),
+                    body.exact_velocity(),
+                    BODY,
+                ));
+                unbroken.step().unwrap();
+                again.step().unwrap();
+                assert_eq!(
+                    unbroken.body(unit).unwrap().exact_position(),
+                    again.body(unit).unwrap().exact_position(),
+                    "tick {tick}"
+                );
+            }
+            assert!(unbroken.body(unit).unwrap().exact_position()[1] > 129.0);
+        });
+    }
 
     #[test]
     fn step_up_climbs_a_ledge_only_when_enabled() {

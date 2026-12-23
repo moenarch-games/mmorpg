@@ -380,19 +380,20 @@ impl ZoneSimulation {
             if unmoved {
                 continue;
             }
-            let moved = crate::physics::RigidBody::fixed(
-                body,
-                crate::zone::vector([
-                    x,
-                    self.content.definition().ground_at(x, z) + crate::PLAYER_HALF_EXTENTS_UNITS[1],
-                    z,
-                ]),
-                crate::zone::PLAYER_HALF_EXTENTS,
-            );
+            let to = crate::zone::vector([
+                x,
+                self.content.definition().ground_at(x, z) + crate::PLAYER_HALF_EXTENTS_UNITS[1],
+                z,
+            ]);
             if present {
-                self.world.replace_body(moved)
+                // In place: a walk anywhere in the zone leaves the other units' ground answers.
+                self.world.move_fixed(body, to)
             } else {
-                self.world.add_body(moved)
+                self.world.add_body(crate::physics::RigidBody::fixed(
+                    body,
+                    to,
+                    crate::zone::PLAYER_HALF_EXTENTS,
+                ))
             }
             .map_err(|error| ZoneError::new(format!("npc body update failed: {error}")))?;
             self.interest.move_if_needed(entity, x, z);

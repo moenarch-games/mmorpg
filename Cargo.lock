@@ -625,7 +625,7 @@ checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 [[package]]
 name = "bvh-kernels"
 version = "0.1.0"
-source = "git+https://github.com/moritzbrantner/rust-kernels?branch=main#6caa455a7b689bdacf74c4fd276094b80254e39e"
+source = "git+https://github.com/moritzbrantner/rust-kernels?branch=main#0efa82f5f16ebc1ea18b2b7e50dcc5b0b227c859"
 dependencies = [
  "spatial-kernels",
 ]
@@ -2043,7 +2043,7 @@ dependencies = [
 [[package]]
 name = "game-server"
 version = "0.1.0"
-source = "git+https://github.com/moritzbrantner/game-server.git?branch=main#8f8fb16ea1e45b7502dad4b10b58337ab5f53863"
+source = "git+https://github.com/moritzbrantner/game-server.git?branch=main#3cb97db5857522bbacd6af41e805e299fe2c4049"
 dependencies = [
  "async-trait",
  "bytes",
@@ -2126,7 +2126,7 @@ dependencies = [
 [[package]]
 name = "geometry-kernels"
 version = "0.1.0"
-source = "git+https://github.com/moritzbrantner/rust-kernels?branch=main#6caa455a7b689bdacf74c4fd276094b80254e39e"
+source = "git+https://github.com/moritzbrantner/rust-kernels?branch=main#0efa82f5f16ebc1ea18b2b7e50dcc5b0b227c859"
 dependencies = [
  "spatial-kernels",
 ]
@@ -2919,7 +2919,7 @@ dependencies = [
 [[package]]
 name = "input-bindings-core"
 version = "0.1.0"
-source = "git+https://github.com/moritzbrantner/input-bindings.git?branch=main#4e32c71bb9c99d3f582d5f72d3d17bb116a67df8"
+source = "git+https://github.com/moritzbrantner/input-bindings.git?branch=main#1ddbad79497bf0d5682054c1ae58c49e61696793"
 dependencies = [
  "serde",
 ]
@@ -7016,7 +7016,7 @@ dependencies = [
 [[package]]
 name = "spatial-kernels"
 version = "0.1.0"
-source = "git+https://github.com/moritzbrantner/rust-kernels?branch=main#6caa455a7b689bdacf74c4fd276094b80254e39e"
+source = "git+https://github.com/moritzbrantner/rust-kernels?branch=main#0efa82f5f16ebc1ea18b2b7e50dcc5b0b227c859"
 
 [[package]]
 name = "spin"
@@ -7338,7 +7338,7 @@ dependencies = [
 [[package]]
 name = "three-d-animation"
 version = "0.1.0"
-source = "git+https://github.com/moritzbrantner/3d-lab.git?branch=main#ea4de1c23f0514286e8c6f92bca616c57b321588"
+source = "git+https://github.com/moritzbrantner/3d-lab.git?branch=main#505e653338ad537adc7343e66ab5f2ad01cd78ff"
 dependencies = [
  "three-d-core",
 ]
@@ -7346,7 +7346,7 @@ dependencies = [
 [[package]]
 name = "three-d-camera"
 version = "0.1.0"
-source = "git+https://github.com/moritzbrantner/3d-lab.git?branch=main#ea4de1c23f0514286e8c6f92bca616c57b321588"
+source = "git+https://github.com/moritzbrantner/3d-lab.git?branch=main#505e653338ad537adc7343e66ab5f2ad01cd78ff"
 dependencies = [
  "three-d-animation",
  "three-d-core",
@@ -7355,12 +7355,12 @@ dependencies = [
 [[package]]
 name = "three-d-core"
 version = "0.1.0"
-source = "git+https://github.com/moritzbrantner/3d-lab.git?branch=main#ea4de1c23f0514286e8c6f92bca616c57b321588"
+source = "git+https://github.com/moritzbrantner/3d-lab.git?branch=main#505e653338ad537adc7343e66ab5f2ad01cd78ff"
 
 [[package]]
 name = "three-d-projective"
 version = "0.1.0"
-source = "git+https://github.com/moritzbrantner/3d-lab.git?branch=main#ea4de1c23f0514286e8c6f92bca616c57b321588"
+source = "git+https://github.com/moritzbrantner/3d-lab.git?branch=main#505e653338ad537adc7343e66ab5f2ad01cd78ff"
 dependencies = [
  "three-d-animation",
  "three-d-core",

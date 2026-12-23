@@ -849,8 +849,27 @@ impl World {
         }
         platform.velocity = [0.0; 3];
         let position = platform.position;
-        let (_, half) = platform_box(platform);
         let before = [0, 1, 2].map(|axis| position[axis] - by[axis]);
+        self.shift_static(id, before)
+    }
+
+    pub fn move_fixed(&mut self, id: BodyId, to: Vec3i) -> Result<(), PhysicsError> {
+        let body = self
+            .bodies
+            .get_mut(&id)
+            .filter(|body| matches!(body.kind, Kind::Fixed) && body.mesh.is_none())
+            .ok_or_else(|| error(format!("fixed physics body {} is missing", id.0)))?;
+        let before = std::mem::replace(&mut body.position, exact(to));
+        // The support answers are cast afresh, as after a replacement: a move reports a body
+        // pressed into geometry grounded where a cast from its pose, a restored zone's answer,
+        // may not.
+        self.probes.get_mut().support.clear();
+        self.shift_static(id, before)
+    }
+
+    /// Moves the engine's static box of body `id` from `before` to the body's position, in place.
+    fn shift_static(&mut self, id: BodyId, before: [f32; 3]) -> Result<(), PhysicsError> {
+        let (position, half) = platform_box(&self.bodies[&id]);
         let handle = self.handles[&id];
         self.static_changed(id);
         let revision = self.engine.static_revision();
@@ -861,10 +880,10 @@ impl World {
         Ok(())
     }
 
-    /// Keeps the cached ground probes and support tests a platform's shift cannot have changed
-    /// (#1869).
+    /// Keeps the cached ground probes and support tests that moving a static box (a platform's
+    /// #1869, a walking NPC's) cannot have changed.
     /// The shift raised the engine's static revision from `revision`, which every cached answer
-    /// is keyed by, but it changed the static geometry only inside the platform's box `before`
+    /// is keyed by, but it changed the static geometry only inside the box `before`
     /// and after it. An answer that held at `revision` for a pose out of reach of both boxes
     /// ([`near_platform`]) is the answer a fresh cast would give now, so it is carried to the new
     /// revision; one within reach stays behind and is cast again. Without this, one lift
@@ -1343,15 +1362,26 @@ impl World {
                     // above the body's centre; any other one's rise is zero, which leaves its
                     // position exact.
                     let rise = body.rise();
-                    body.position = self
+                    let left = self
                         .engine
                         .body(result.body)
-                        .map(|engine| {
-                            let [x, y, z] = lowered(engine.position);
-                            [x, y - rise, z]
-                        })
+                        .map(|engine| engine.position)
                         .ok_or_else(|| error("moved engine body vanished"))?;
+                    let [x, y, z] = lowered(left);
+                    body.position = [x, y - rise, z];
                     self.movers_by_cell.moved(id, body.position);
+                    // The body's position is canonical, the engine's pose is not: where the
+                    // offsets between them round (a low capsule under a centre past a power of
+                    // two), the engine goes on from the pose a restored body gets, and its
+                    // support is cast from there (#1951).
+                    let own = lifted(body.collider_centre());
+                    if own != left {
+                        self.engine
+                            .set_kinematic_position(result.body, own)
+                            .map_err(|failure| engine_error("set_kinematic_position", failure))?;
+                        support.remove(&id);
+                        continue;
+                    }
                 }
                 // The move's grounded result is the engine's support test at the pose it left,
                 // [`World::grounded`]'s own test, so it answers until that would differ.
