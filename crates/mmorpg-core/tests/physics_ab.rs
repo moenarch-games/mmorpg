@@ -82,8 +82,8 @@ const SLOPE_STEP_UNITS: f32 = 0.5;
 const CLIMBS: [(&str, usize); 1] = [("vale-wolf-hunt", 1_501)];
 /// Scripted players bounded with [`SCRIPTED_POSITION_TOLERANCE_UNITS`] only up to a tick, by
 /// workload, player and tick (#1660): `vale-roll`'s crag roller rolls in under the buttress's
-/// overhang on its low capsule (#1605) and presses on into it, where Rapier's controller
-/// creeps along the overhang about 1° off head-on and the engine's stops (difference 8 in
+/// overhang on its low capsule (#1605) and presses on into it, where both
+/// controllers creep along the overhang about 1° off head-on at different paces (difference 8 in
 /// `docs/PHYSICS_AB.md`). It is bounded to the tick it meets the overhang and compared after;
 /// every other scripted player stays bounded on every tick.
 const BOUNDED_UNTIL: [(&str, u32, u64); 1] = [("vale-roll", 2, 37)];
