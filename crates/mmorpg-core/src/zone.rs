@@ -361,6 +361,9 @@ pub struct ZoneTickWork {
     /// Creature visits of the tick's creature systems (decisions, casts, auras, swings and
     /// corpse timers, #1086): each system visits only the creatures its activity bit holds.
     pub creatures_visited: usize,
+    /// Navigation routes searched (#307): one per creature or minion whose straight way is
+    /// blocked, and none while neither its cell, its goal's nor static geometry changes.
+    pub routes_searched: usize,
     /// Interest query results that outgrew their buffer during the tick, so allocated
     /// (#1086): the creature tick's own queries reuse warm buffers.
     pub interest_query_allocations: usize,
@@ -525,8 +528,8 @@ pub struct ZoneSimulation {
     pub(crate) next_summoned_terrain: u32,
     /// World traps' firing and hit memory by ID (#300).
     pub(crate) traps: BTreeMap<crate::TrapId, crate::TrapRuntime>,
-    /// Navigation cell results (#307), derived from static geometry and dropped when it
-    /// changes; not canonical state.
+    /// Navigation cell results and routes (#307), derived from static geometry and dropped when
+    /// it changes; not canonical state.
     pub(crate) nav_cache: crate::nav::NavCache,
     /// Standing movable props' exact state (#58).
     pub(crate) prop_motion: BTreeMap<CreatureId, crate::movable::PropMotion>,
@@ -773,7 +776,7 @@ impl ZoneSimulation {
             summoned_terrain: BTreeMap::new(),
             next_summoned_terrain: 1,
             pieces: pieces.into(),
-            nav_cache: BTreeMap::new(),
+            nav_cache: crate::nav::NavCache::default(),
             prop_motion: BTreeMap::new(),
             action_graph: &crate::action::BASELINE,
             resolving_late: 0,
