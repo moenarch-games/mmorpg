@@ -1203,6 +1203,13 @@ impl World {
         outcome
     }
 
+    /// Moves fixed box `id` to centre `to` in place (an NPC on its walk), carrying nothing. It
+    /// ends as [`World::replace_body`] with the box there does, but only the units within its
+    /// reach lose what the engine and the ground probes keep of standing still.
+    pub fn move_fixed(&mut self, id: BodyId, to: Vec3i) -> Result<(), PhysicsError> {
+        dispatch!(self, &mut self.worlds, world => world.move_fixed(id, to))
+    }
+
     /// Lays the authored ground as a heightfield identified as `id` (#159).
     pub fn set_terrain(&mut self, id: BodyId, terrain: crate::Terrain) {
         dispatch!(self, &mut self.worlds, world => world.set_terrain(id, terrain));
@@ -1618,6 +1625,54 @@ mod tests {
         let mut world = World::new(Vec3i::new(0, -S, 0));
         world.add_body(RigidBody::floor(BodyId(1), 0)).unwrap();
         world
+    }
+
+    /// An NPC's box walking up to a unit and through it leaves everyone as replacing it does.
+    #[test]
+    fn a_fixed_box_moved_in_place_acts_as_a_replaced_one() {
+        on_each_backend(|| {
+            let (walker, near, far) = (BodyId(2), BodyId(10), BodyId(11));
+            let mut moved = world();
+            moved
+                .add_body(RigidBody::fixed(walker, Vec3i::new(-400, 90, 5), BODY))
+                .unwrap();
+            for (unit, x) in [(near, 0), (far, 2_000)] {
+                moved
+                    .add_body(RigidBody::dynamic(
+                        unit,
+                        Vec3i::new(x, 90, 0),
+                        Vec3i::ZERO,
+                        BODY,
+                    ))
+                    .unwrap();
+            }
+            moved.step().unwrap();
+            let mut replaced = moved.clone();
+            for x in -400..100 {
+                let to = Vec3i::new(x, 90, 5);
+                moved.move_fixed(walker, to).unwrap();
+                replaced
+                    .replace_body(RigidBody::fixed(walker, to, BODY))
+                    .unwrap();
+                for step in [false, true] {
+                    if step {
+                        moved.step().unwrap();
+                        replaced.step().unwrap();
+                    }
+                    for unit in [near, far] {
+                        let seen = |world: &World| {
+                            let at = world.body(unit).unwrap().exact_position();
+                            (at, world.grounded(unit))
+                        };
+                        assert_eq!(seen(&moved), seen(&replaced), "{unit:?} at {x}");
+                    }
+                }
+            }
+            if moved.backend() == Backend::Engine {
+                // The box pushed the unit it walked into.
+                assert_ne!(moved.body(near).unwrap().position(), Vec3i::new(0, 90, 0));
+            }
+        });
     }
 
     #[test]
