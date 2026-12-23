@@ -50,6 +50,8 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Humanoid holding TwoHanded", "strike-First", "hurt.outside"),
     ("Humanoid holding Unarmed", "strike-Finisher", "hurt.outside"),
     ("Humanoid holding Sword", "strike-First", "hurt.outside"),
+    // The bundles republished on 2026-12-22 put it at 10 cm, 1 cm over (owner decision 2026-12-23).
+    ("Humanoid holding Sword", "strike-First", "hurt.p95"),
     ("Humanoid holding Sword", "strike-Finisher", "hurt.p95"),
     ("Humanoid holding Sword", "strike-Finisher", "hurt.outside"),
     ("Humanoid holding Mace", "strike-Second", "hurt.outside"),
