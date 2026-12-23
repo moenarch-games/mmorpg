@@ -193,7 +193,7 @@ export class FreshFighters {
   /**
    * Draws `fighters` as the zone has them at `tick` (metres), or nothing for null; `viewer` is the viewing player's ID
    * and `seconds` the world's clock, which a ribbon fades by. A tick is taken into the ribbons once, however many
-   * frames show it.
+   * frames show it. A body rebuilt from the projections carries its own tick (#1945).
    */
   update(
     fighters: readonly FightSkeleton[] | null, viewer: number, tick: number, seconds: number,
@@ -207,15 +207,16 @@ export class FreshFighters {
     this.#built = 0;
     for (const fighter of fighters ?? []) {
       this.#players.add(fighter.player);
+      const at = fighter.tick ?? tick;
       const weapon = fighter.weapon === null ? undefined : this.#weapons()[fighter.weapon];
-      this.#body(fighter, tick, fighter.player === viewer ? COLOURS.viewer : COLOURS.player, weapon, !fitted?.has(fighter.parts.capsules));
+      this.#body(fighter, at, fighter.player === viewer ? COLOURS.viewer : COLOURS.player, weapon, !fitted?.has(fighter.parts.capsules));
       const { player, swept, sweptLines } = fighter;
-      this.#sweep(this.#kept, player, fighter.weapon, swept, sweptLines, tick, seconds, RIBBON_TINTS[weapon?.name ?? ""] ?? WHITE);
+      this.#sweep(this.#kept, player, fighter.weapon, swept, sweptLines, at, seconds, RIBBON_TINTS[weapon?.name ?? ""] ?? WHITE);
     }
     for (const foe of foes ?? []) {
       this.#creatures.add(foe.creature);
       this.#foe(foe, !fitted?.has(foe.capsules));
-      this.#sweep(this.#foeKept, foe.creature, null, foe.swept, 1, tick, seconds, FOE_RIBBON);
+      this.#sweep(this.#foeKept, foe.creature, null, foe.swept, 1, foe.tick ?? tick, seconds, FOE_RIBBON);
     }
     for (const player of this.#kept.keys()) {
       if (!this.#players.has(player)) this.#kept.delete(player);

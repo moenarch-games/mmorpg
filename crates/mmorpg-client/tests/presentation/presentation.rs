@@ -30,6 +30,7 @@ fn facing_snapshot(tick: u64, position: [i32; 3], facing: u16) -> ZoneSnapshot {
         party: None,
         depths_loot: None,
         looks: Vec::new(),
+        fight: None,
         loot: None,
         zone_id: ZoneId::new(1),
         tick,

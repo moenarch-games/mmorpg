@@ -40,6 +40,7 @@ It was ported from the approved demo's rule core and compared against it: poses 
 | Statuses and their payoffs | the zone's auras | shared |
 | Class bar and cooldowns | the player's resource clock and cooldown list | shared |
 | Knockback, leap, blink, stagger | the zone's forced movement and reactions | shared |
+| Which blows of a tick land (#1912) | the adapter's exchange (`mmorpg-core/src/fight/exchange.rs`): accepted where found, landed together | landing in player order |
 | Dodge roll | `sim-movement`'s roll, started when the fighter grants it | shared |
 | Where the body is | the zone's movement and physics, scaled by the fighter's steer | shared |
 | What an ability does | the ability catalogue and its executors | shared |
@@ -72,7 +73,7 @@ The demo's enemies fight by the same core (Atlas 5.2.i1916). A creature template
 | What a hit costs, threat, death, rewards, the throw | the zone's damage functions without a miss or a critical, its forced movement | shared |
 | What is drawn | the same joint mapping for bandits and brutes, the wolf's capsules, the zone's club and ring | independent creature attack clips and duplicate stick figures |
 
-The adapter ticks a foe's attack in the creature swing step, after the bodies moved, and answers its events; the decision when to begin stays in `combat.rs` beside every other creature's. A foe's state mid-attack is canonical (`FoeState`).
+The adapter ticks a foe's attack in the creature swing step, after the bodies moved, and accepts what it touches; its blows land with the fighters' at the end of that step (Atlas 5.2.i1912); the decision when to begin stays in `combat.rs` beside every other creature's. A foe's state mid-attack is canonical (`FoeState`).
 
 ### Guards
 
@@ -99,5 +100,5 @@ Since #1906 (Atlas 5.2.i1906) the balance lab's bots fight in the zone itself: o
 - A fresh fighter cannot disagree with itself: pose, hurt volumes, blade path and picture are one computation.
 - Until the world switch the repository holds both rule sets, separated per zone. They never meet inside one fighter.
 - The demo's enemies (bandit, brute, wolf) fight on their skeletons in a fresh zone; the other creature families still fight by their own bodies and attacks there until #1896 step 4, and they meet a fresh fighter as plain capsules and lines.
-- Online play needs the fighter's state in the player projection; until then only the browser's local host shows fresh fights.
+- A client plays a fresh fight from its projection alone (#1945). A projected unit carries the state its pose depends on, never a pose, and the client rebuilds the body with the adapter's own functions (`mmorpg-core/src/fight/projected.rs`), so zone, browser and native client cannot draw different bodies. The viewer's own fighter is predicted by the zone's own tick in `MovementPredictor`; hits, shots and leaps are the zone's alone. The combat sandbox a zone host runs (zone 910) is a fresh fight; every other hosted zone waits for the switch.
 - Shared services still carry rules written for the earlier combat. Those that would change a number for a fresh fighter were switched off under the fresh rules (movement stance, faith for damage dealt, rage for a hit taken, passive bar regeneration). Known to remain until creatures are converted: a creature's shield front turns aside a class ability's weapon strike but not a weapon's cut, and a fresh fighter's minion still rolls the hit table.

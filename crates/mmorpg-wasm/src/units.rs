@@ -47,6 +47,8 @@ const MAX_PENDING_IMPACTS: usize = 32;
 
 pub struct Units {
     presenter: UnitPresenter,
+    /// The presented zone's content: its foes and fighting rules (#1945).
+    content: Arc<mmorpg_core::ZoneContent>,
     player_id: u32,
     latest: Option<Rc<ZoneSnapshot>>,
     /// The latest projection's records by entity, indexed once per push (#1057).
@@ -61,6 +63,9 @@ pub struct Units {
     samples_visited: usize,
     /// This frame's sampled units, reused across frames.
     sampled: Vec<SampledUnit>,
+    /// The sampled projection's tick and the figures of its fresh fight, parallel to `sampled`
+    /// (#1945); empty outside one.
+    figures: (u64, Vec<mmorpg_core::projected_fight::Figure>),
     layout: UnitLayout,
     directory: Box<Directory>,
     /// Sound cues of the projections pushed since the page last took them (#447).
@@ -97,13 +102,16 @@ impl Units {
         )
     }
 
-    pub(crate) fn with_content(
+    /// Presents `content`'s units in `scenery`.
+    #[must_use]
+    pub fn with_content(
         player_id: u32,
         content: Arc<mmorpg_core::ZoneContent>,
         scenery: Arc<mmorpg_scenery::Scenery>,
     ) -> Self {
         Self {
-            presenter: UnitPresenter::new(player_id, content, scenery),
+            presenter: UnitPresenter::new(player_id, Arc::clone(&content), scenery),
+            content,
             player_id,
             latest: None,
             records: HashMap::new(),
@@ -112,6 +120,7 @@ impl Units {
             poses: Vec::new(),
             samples_visited: 0,
             sampled: Vec::new(),
+            figures: (0, Vec::new()),
             layout: UnitLayout::default(),
             directory: Box::new([0; 15]),
             audio: AudioCues::default(),
@@ -506,6 +515,11 @@ impl Units {
             .ok_or("no projection yet")?;
         self.samples_visited += sample.visited;
         self.sampled.clear();
+        self.figures.0 = sample.snapshot.tick;
+        self.figures.1.clear();
+        if let Some(fight) = &sample.snapshot.fight {
+            self.figures.1.extend_from_slice(&fight.figures);
+        }
         for (record, pose) in sample.snapshot.entities.iter().zip(&self.poses) {
             let mut record = record.clone();
             let (position, facing) = match own {
@@ -535,6 +549,8 @@ impl Units {
             return Err("units must be six numbers each".into());
         }
         self.sampled.clear();
+        // The page's own list shows no fresh fight.
+        self.figures.1.clear();
         self.layout.count_lookups(units.len() / 6);
         for unit in units.as_chunks::<6>().0 {
             let entity = entity_of(unit[0], unit[1])?;
@@ -548,6 +564,37 @@ impl Units {
             ));
         }
         Ok(())
+    }
+
+    /// The fresh fighters and foes among the last sampled units (#1945), rebuilt from their
+    /// projected figures where each unit is drawn, the viewer from `own`, its predicted figure and
+    /// the prediction's tick, if given; `None` outside a fresh fight.
+    #[must_use]
+    pub fn fight_skeletons(
+        &self,
+        own: Option<(u64, mmorpg_core::projected_fight::Figure)>,
+    ) -> Option<crate::fight::FightSkeletons> {
+        let (tick, figures) = &self.figures;
+        let viewer = |unit: &SampledUnit| unit.record.entity() == EntityRef::Player(self.player_id);
+        let shown = mmorpg_core::projected_fight::skeletons(
+            &self.content,
+            self.sampled.iter().zip(figures).map(|(unit, figure)| {
+                let own = own.as_ref().filter(|_| viewer(unit));
+                let figure = own.map_or(figure, |(_, figure)| figure);
+                (&unit.record, figure, standing(unit))
+            }),
+        );
+        let own_tick = own.as_ref().map(|(tick, _)| *tick);
+        crate::fight::all(
+            shown.fighters.into_iter().map(|(player, skeleton)| {
+                let ahead = own_tick.filter(|_| player == self.player_id);
+                (player, skeleton, Some(ahead.unwrap_or(*tick)))
+            }),
+            shown
+                .foes
+                .into_iter()
+                .map(|(creature, skeleton)| (creature, skeleton, Some(*tick))),
+        )
     }
 
     /// The livestock among the last sampled units (#1019), laid out like the ambient animals' frame:
@@ -673,6 +720,18 @@ pub fn viewer(choice: u32, headwear: &str, preview_yaw: f32) -> Result<Viewer, S
         preview_yaw: preview_yaw.is_finite().then_some(preview_yaw),
         look: None,
     })
+}
+
+/// Where `unit` is drawn, as a skeleton stands there.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn standing(unit: &SampledUnit) -> mmorpg_core::projected_fight::Standing {
+    let steps = f64::from(unit.yaw) / std::f64::consts::TAU * 65_536.;
+    mmorpg_core::projected_fight::Standing {
+        centre: unit
+            .centre
+            .map(|axis| axis * mmorpg_core::UNITS_PER_METRE as f32),
+        facing: (steps.round() as i64).rem_euclid(65_536) as u16,
+    }
 }
 
 /// A unit drawn at `position` (units) facing `facing` (yaw steps), on the relief under it.

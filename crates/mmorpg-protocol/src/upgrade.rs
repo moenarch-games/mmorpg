@@ -135,6 +135,18 @@ pub struct PreviousLayout {
 
 /// Every earlier canonical layout this release upgrades from, newest first.
 pub const PREVIOUS_LAYOUTS: &[PreviousLayout] = &[
+    // The events or the projection alone changed: this release writes the same canonical layout
+    // under a new ID.
+    PreviousLayout {
+        protocol_id: 0x0002_eedf,
+        left_by: "#1912 mutual impacts",
+        layout: Layout::Current,
+    },
+    PreviousLayout {
+        protocol_id: 0x0084_9dbe,
+        left_by: "#1945 fresh fights in the player projection",
+        layout: Layout::Current,
+    },
     PreviousLayout {
         protocol_id: Layout::PreFoes.protocol_id(),
         left_by: "#1916 creatures fighting as foes",
@@ -289,7 +301,7 @@ pub fn decode_upgradable_canonical_snapshot(
             .map(|previous| previous.layout)
             .ok_or_else(|| unsupported(header.protocol_id))?
     };
-    crate::canonical::decode_canonical_in(payload, layout)
+    crate::canonical::decode_canonical_in(payload, layout, header.protocol_id)
 }
 
 fn unsupported(protocol_id: u32) -> ProtocolError {
@@ -307,4 +319,24 @@ fn unsupported(protocol_id: u32) -> ProtocolError {
             known.join(", ")
         }
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The canonical fixture was recorded under protocol 849dbe and is unchanged since, so those
+    /// are the bytes that release saved.
+    #[test]
+    fn a_world_saved_before_fights_were_projected_reads_unchanged() {
+        mmorpg_greyhaven::install();
+        let current = crate::canonical::tests::snapshot();
+        let mut saved = crate::encode_canonical_snapshot(&current).unwrap();
+        saved[..3].copy_from_slice(&[0x84, 0x9d, 0xbe]);
+        assert_eq!(
+            decode_upgradable_canonical_snapshot(&saved).unwrap(),
+            current
+        );
+        assert!(crate::decode_canonical_snapshot(&saved).is_err());
+    }
 }

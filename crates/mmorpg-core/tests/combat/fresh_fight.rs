@@ -809,7 +809,11 @@ fn equipping_another_weapon_mid_move_ends_what_the_fighter_did() {
 /// or measured-pose code, so the two can never be married again without this test saying so.
 #[test]
 fn the_adapter_names_nothing_of_the_earlier_strike_code() {
-    let source = include_str!("../../src/fight.rs");
+    let source = concat!(
+        include_str!("../../src/fight.rs"),
+        include_str!("../../src/fight/exchange.rs"),
+        include_str!("../../src/fight/projected.rs"),
+    );
     for earlier in [
         // The crate of the earlier combat rules, its traces, hurt tracks and strike tables.
         "sim_combat",

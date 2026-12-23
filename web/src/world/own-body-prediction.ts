@@ -1,4 +1,5 @@
 import { ingestedProjection, type IngestedProjection, type ProjectionView } from "../replication";
+import { fightHost, type FightHost } from "./sandbox";
 
 /** The subset of the wasm `MovementPrediction` this source drives. */
 export type PredictionHandle = {
@@ -12,6 +13,10 @@ export type PredictionHandle = {
   position(): Float32Array;
   observeCombat?(store: IngestedProjection["store"], id: number): Float64Array;
   combatOverlay?(): Float64Array;
+  /** The own fighter under the fresh fighting rules (#1945), its aim among the units a decoded projection shows. */
+  fightView?(): string | undefined;
+  fightReticle?(store: IngestedProjection["store"], id: number, eye: Float64Array, toward: Float64Array): Int32Array | undefined;
+  fightAim?(store: IngestedProjection["store"], id: number, input: number, yaw: number, pitch: number): string | undefined;
   free(): void;
 };
 
@@ -29,6 +34,9 @@ export function presentedCombat(projection: ProjectionView): Float64Array | unde
 export class OwnBodyPrediction {
   readonly #handle: PredictionHandle;
   #reconciled = false;
+  /** The newest projection reconciled to: what the own fighter's aim meets. */
+  #newest: IngestedProjection | null = null;
+  readonly #fight: FightHost;
   readonly #soloCombat: boolean;
   /** The predicted own body after the previous and the latest local tick: `[x, y, z, facing, airborne]`. */
   #predicted: [Float32Array | null, Float32Array | null] = [null, null];
@@ -37,6 +45,11 @@ export class OwnBodyPrediction {
   constructor(handle: PredictionHandle, soloCombat = false) {
     this.#handle = handle;
     this.#soloCombat = soloCombat;
+    this.#fight = fightHost({
+      view: () => handle.fightView?.(),
+      reticle: (_, eye, toward) => this.#newest ? handle.fightReticle?.(this.#newest.store, this.#newest.id, eye, toward) : undefined,
+      aim: (_, code, yaw, pitch) => this.#newest ? handle.fightAim?.(this.#newest.store, this.#newest.id, code, yaw, pitch) : undefined,
+    });
   }
 
   /** `bytes` are the plain or observed zone command wire bytes sent under `sequence`. */
@@ -62,6 +75,7 @@ export class OwnBodyPrediction {
     const decoded = this.#handle.reconcileProjection && ingestedProjection(newest);
     if (decoded) {
       this.#handle.reconcileProjection?.(decoded.store, decoded.id);
+      this.#newest = decoded;
     } else {
       this.#handle.reconcile(newest.tick, units.x(own), units.y(own), units.z(own), units.vx(own), units.vy(own), units.vz(own), units.facing(own));
     }
@@ -93,6 +107,12 @@ export class OwnBodyPrediction {
   }
 
   combatOverlay(): Float64Array | undefined { return this.#soloCombat ? this.#handle.combatOverlay?.() : undefined; }
+
+  /** The own fresh fight (#1945) once a projection restored it; its view is null in a zone by the earlier rules. */
+  get fight(): FightHost | null { return this.#newest ? this.#fight : null; }
+
+  /** The wasm prediction once {@link fight} answers, for the presenter to draw the own fighter from. */
+  get handle(): PredictionHandle | null { return this.#newest ? this.#handle : null; }
 
   free(): void { this.#handle.free(); }
 }

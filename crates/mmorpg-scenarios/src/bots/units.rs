@@ -216,6 +216,7 @@ pub fn concerned_unit(event: &ZoneEvent, viewer: EntityRef) -> Option<EntityRef>
         | ZoneEvent::StrikeRewarded { source, .. }
         | ZoneEvent::CreatureAttackBegan { source, .. } => Some(source),
         ZoneEvent::Clashed { source, target, .. }
+        | ZoneEvent::MutualImpact { source, target }
         | ZoneEvent::Flanked { source, target }
         | ZoneEvent::StrikeContact { source, target, .. } => other(source, Some(target)),
         ZoneEvent::Died { entity, .. } => Some(entity),
@@ -569,6 +570,9 @@ pub fn event_token(event: &ZoneEvent, name: impl Fn(EntityRef) -> String) -> Str
             target,
             kind,
         } => format!("clash:{}>{}:{}", name(source), name(target), kind.code()),
+        ZoneEvent::MutualImpact { source, target } => {
+            format!("mutual:{}>{}", name(source), name(target))
+        }
         ZoneEvent::Blocked {
             source,
             target,

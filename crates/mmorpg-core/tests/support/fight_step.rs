@@ -36,6 +36,8 @@ pub struct FightStepRun {
     pub fight_sweep_samples: usize,
     /// Bodies placed near the cutting fighters.
     pub fight_cut_bodies: usize,
+    /// Blows accepted to land together (#1912).
+    pub fight_blows_accepted: usize,
     /// Blows the fighters dealt over the measured ticks.
     pub landed: usize,
 }
@@ -211,6 +213,7 @@ pub fn measure(fighters: usize, near: usize, far: usize) -> Result<FightStepRun,
         run.fight_fighters_ticked = run.fight_fighters_ticked.max(work.fight_fighters_ticked);
         run.fight_sweep_samples = run.fight_sweep_samples.max(work.fight_sweep_samples);
         run.fight_cut_bodies = run.fight_cut_bodies.max(work.fight_cut_bodies);
+        run.fight_blows_accepted = run.fight_blows_accepted.max(work.fight_blows_accepted);
         for player in 1..=fighters {
             let view = zone.snapshot_for_player(u32::try_from(player)?)?;
             run.landed += view
@@ -235,8 +238,11 @@ pub fn measure(fighters: usize, near: usize, far: usize) -> Result<FightStepRun,
 pub fn sample(fighters: usize, near: usize, far: usize) -> Result<String, Box<dyn Error>> {
     let run = measure(fighters, near, far)?;
     Ok(format!(
-        "{{\"dimensions\":{{\"fighters\":{fighters},\"near\":{near},\"far\":{far}}},\"metrics\":{{\"fight_fighters_ticked\":{},\"fight_sweep_samples\":{},\"fight_cut_bodies\":{}}}}}",
-        run.fight_fighters_ticked, run.fight_sweep_samples, run.fight_cut_bodies
+        "{{\"dimensions\":{{\"fighters\":{fighters},\"near\":{near},\"far\":{far}}},\"metrics\":{{\"fight_fighters_ticked\":{},\"fight_sweep_samples\":{},\"fight_cut_bodies\":{},\"fight_blows_accepted\":{}}}}}",
+        run.fight_fighters_ticked,
+        run.fight_sweep_samples,
+        run.fight_cut_bodies,
+        run.fight_blows_accepted
     ))
 }
 

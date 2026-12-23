@@ -118,13 +118,6 @@ pub struct PredictedMovement {
     live: bool,
 }
 
-const fn is_movement(command: ZoneCommand) -> bool {
-    matches!(
-        command,
-        ZoneCommand::Move { .. } | ZoneCommand::Rise(_) | ZoneCommand::Jump | ZoneCommand::Roll
-    )
-}
-
 impl PredictedMovement {
     /// A prediction over `content`, the content the zone runs.
     ///
@@ -150,7 +143,7 @@ impl PredictedMovement {
     /// # Errors
     /// Fails for malformed movement.
     pub fn sent(&mut self, sequence: u32, command: ZoneCommand) -> Result<(), ZoneError> {
-        let movement = is_movement(command).then_some(command);
+        let movement = self.predictor.predicts(command).then_some(command);
         if let Some(movement) = movement {
             self.predictor.apply(movement)?;
         }
@@ -227,12 +220,24 @@ impl PredictedMovement {
         facing: u16,
         footing: mmorpg_core::Footing,
     ) -> Result<u64, ZoneError> {
+        self.reconcile_from(tick, (centre, velocity, facing, footing), None)
+    }
+
+    fn reconcile_from(
+        &mut self,
+        tick: u64,
+        (centre, velocity, facing, footing): ([i32; 3], [i32; 3], u16, mmorpg_core::Footing),
+        fight: Option<&ZoneSnapshot>,
+    ) -> Result<u64, ZoneError> {
         self.retune_live();
         self.predictor
             .reset(tick, centre, velocity, facing, footing)?;
         self.predictor.stop();
         for command in self.held.into_iter().flatten() {
             self.predictor.apply(command)?;
+        }
+        if let Some(snapshot) = fight {
+            self.predictor.reset_fight(snapshot);
         }
         // The zone had not applied the oldest unacknowledged command by `tick`, so `tick` is at
         // most the local tick it was sent after: a bound before the first acknowledgement and
@@ -274,13 +279,16 @@ impl PredictedMovement {
         }) else {
             return Ok(());
         };
-        self.reconcile(
+        self.reconcile_from(
             snapshot.tick,
-            own.position,
-            // The viewer's exact velocity (#1763), not the entity record's rounded one.
-            snapshot.viewer.velocity,
-            own.facing,
-            snapshot.viewer.footing,
+            (
+                own.position,
+                // The viewer's exact velocity (#1763), not the entity record's rounded one.
+                snapshot.viewer.velocity,
+                own.facing,
+                snapshot.viewer.footing,
+            ),
+            Some(snapshot),
         )
         .map(|_| ())
     }
@@ -307,8 +315,18 @@ impl PredictedMovement {
         }
     }
 
-    /// Enables solo combat for a content-verified ordinary hosted session.
+    /// The predictor, whose fresh fighter (#1945) a client draws and aims from.
+    #[must_use]
+    pub const fn predictor(&self) -> &MovementPredictor {
+        &self.predictor
+    }
+
+    /// Enables solo combat for a content-verified ordinary hosted session. A zone under the fresh
+    /// fighting rules predicts its fighter instead (#1945), never the earlier strikes beside it.
     pub fn enable_solo_combat(&mut self, content: &ZoneContent) {
+        if self.predictor.fights() {
+            return;
+        }
         if content.player_combat_policy() == mmorpg_core::PlayerCombatPolicy::Safe
             && content.hit_rewind().is_none()
         {

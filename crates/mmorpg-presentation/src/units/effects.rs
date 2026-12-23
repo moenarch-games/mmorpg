@@ -30,6 +30,8 @@ enum Visual {
     Cone,
     /// Lightning Beam (#292): held along the caster's facing while it channels.
     Beam,
+    /// Two units struck each other at once (#1912): a flash between them.
+    MutualImpact,
     /// Chain Lightning (#292): arcs from the caster through each victim in turn.
     Chain,
     /// A lasting condition the zone put on the target (#956), held exactly while its aura
@@ -310,6 +312,8 @@ fn slash_draw(
     }
 }
 const BLOCK_SECONDS: f64 = 0.45;
+/// How long the flash between two units that struck each other at once shows (#1912).
+const MUTUAL_IMPACT_SECONDS: f64 = 0.35;
 /// A timed landing strike's dust burst (#928).
 const REWARD_BURST_SECONDS: f64 = 0.45;
 const DANGER_BURST_SECONDS: f64 = 0.35;
@@ -1127,6 +1131,16 @@ impl Effects {
                         target,
                         Some(source),
                         Some(BLOCK_SECONDS),
+                        now,
+                    );
+                }
+                ZoneEvent::MutualImpact { source, target } => {
+                    self.add(
+                        Visual::MutualImpact,
+                        0,
+                        source,
+                        Some(target),
+                        Some(MUTUAL_IMPACT_SECONDS),
                         now,
                     );
                 }
@@ -2241,6 +2255,23 @@ impl Effects {
                             ],
                             qa(1, a),
                             opacity,
+                            true,
+                        );
+                    }
+                }
+                Visual::MutualImpact => {
+                    if let (Some(s), Some(d)) = (source, target) {
+                        add(
+                            "mutual",
+                            Primitive::Ball(0.15 + 0.45 * t),
+                            0xffd9f0,
+                            [
+                                f64::midpoint(s.feet[0], d.feet[0]),
+                                f64::midpoint(s.centre, d.centre),
+                                f64::midpoint(s.feet[2], d.feet[2]),
+                            ],
+                            IQ,
+                            (0.9 * (1. - t)) as f32,
                             true,
                         );
                     }

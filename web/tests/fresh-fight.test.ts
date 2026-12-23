@@ -2,13 +2,16 @@ import { describe, expect, test } from "bun:test";
 import { encodeCommand, type WorldCommand } from "../src/command-wire";
 import type { FightSkeleton } from "../src/generated/mmorpg-wasm/mmorpg_wasm.js";
 import { wasm } from "../src/wasm";
-import { decodeSnapshot } from "../src/replication";
+import { decodeSnapshot, ingestedProjection, ProjectionDecoder } from "../src/replication";
 import { earlierFightCommand } from "../src/world/fresh-fight";
+import { OwnBodyPrediction } from "../src/world/own-body-prediction";
 import { FreshFighters } from "../src/world/fresh-fighters";
 import { sandboxHost, type SandboxFightItems, type SandboxTemplate } from "../src/world/sandbox";
 import { swordDuel, withHand, withKit } from "../src/world/sandbox-panel";
 import { SandboxPlayback } from "../src/world/sandbox-playback";
 import { StickFigures } from "../src/world/stick-figures";
+import { SharedUnits } from "../src/world/unit-presenter";
+import { interpolated } from "../src/world/world-source";
 import { freshFighterFrames } from "./support/work/fresh-fighters";
 import { playerView } from "./support/work/stick-figures";
 
@@ -355,6 +358,50 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
       }
       expect(cutTicks).toBeGreaterThan(1);
     } finally {
+      zone.free();
+    }
+  }, 60_000);
+
+  test("an online page has the same bodies, bar and reticle from its projections alone (#1945)", () => {
+    const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
+    // The presenter shows the zone the page presents, as entering it online does.
+    wasm.presentZone(910);
+    const units = new SharedUnits(new wasm.UnitPresenter(zone.scenarioPlayer!));
+    const own = new OwnBodyPrediction(wasm.MovementPrediction.forZone(910));
+    const look = { classId: "warden", sex: "male", headwear: null } as const;
+    try {
+      const player = zone.scenarioPlayer!;
+      const decoder = new ProjectionDecoder();
+      zone.tick();
+      const fight = fighting(zone, player, aimAhead(zone, player));
+      fight("basic");
+      expect(own.fight).toBeNull();
+      let cuts = 0;
+      for (let tick = 0; tick < 60; tick += 1) {
+        zone.tick();
+        const view = decoder.decode(zone.projection(player));
+        units.push(ingestedProjection(view)!, tick / 60);
+        own.receive([view]);
+        // Units are drawn two ticks behind the newest projection, so two ticks on is where that has them.
+        units.frame(interpolated(2), view, { seconds: tick / 60, dt: 1 / 60, reducedMotion: false, barYaw: 0, look, standOnly: true });
+        const zoneBody = fighterOf(zone, player);
+        for (const seen of [units.fightSkeletons(null)!, units.fightSkeletons(own.handle)!]) {
+          const body = seen.fighters.find((fighter) => fighter.player === player)!;
+          expect(body.weaponModel).toBe(zoneBody.weaponModel);
+          expect(body.swept).toHaveLength(zoneBody.swept.length);
+          expect(apart(body.parts.hand, zoneBody.parts.hand)).toBeLessThan(0.02);
+        }
+        cuts += zoneBody.swept.length;
+      }
+      expect(cuts).toBeGreaterThan(0);
+      const host = sandboxHost(zone)!;
+      expect(own.fight!.fightView(player)).toEqual(host.fightView(player));
+      const [eye, toward] = [[0, 2, 14], [0, 1, 0]];
+      expect(own.fight!.fightReticle(player, eye, toward)).toEqual(host.fightReticle(player, eye, toward));
+    } finally {
+      own.free();
+      units.dispose();
+      wasm.presentZone(1);
       zone.free();
     }
   }, 60_000);

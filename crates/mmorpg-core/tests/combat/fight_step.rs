@@ -24,5 +24,11 @@ fn fight_work_follows_the_fighters_and_the_bodies_near_them() {
         // A cut places the bandits round its own fighter: not its neighbours', 10 m away in
         // the same interest cell, and not the far ones.
         assert_eq!(run.fight_cut_bodies, near * fighters, "{label}: {run:?}");
+        // Only what a cut touched waits to land, at most the finisher's cleave of three.
+        assert!(
+            run.fight_blows_accepted >= fighters
+                && run.fight_blows_accepted <= near.min(3) * fighters,
+            "{label}: {run:?}"
+        );
     }
 }

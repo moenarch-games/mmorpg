@@ -98,6 +98,7 @@ pub(crate) mod test_support {
             party: None,
             depths_loot: None,
             looks: Vec::new(),
+            fight: None,
         }
     }
 }

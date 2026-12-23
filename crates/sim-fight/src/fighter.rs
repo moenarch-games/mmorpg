@@ -17,7 +17,7 @@ use crate::rules::{Feel, Kit, Move, MoveRef};
 use crate::{SLOTS, SWEEP_STEPS, TICK_HZ};
 
 /// Ticks a new move blends in from the pose it started from.
-const BLEND_TICKS: f32 = 4.0;
+pub const BLEND_TICKS: f32 = 4.0;
 /// Ticks before its end over which a strike's lean into the look fades out.
 const DIP_FADE_TICKS: f32 = 6.0;
 /// A charge stops growing here.
@@ -312,6 +312,15 @@ impl Default for Fighter {
 pub fn dip(feel: &Feel, eye_height: f32, aim_height: f32, reach: f32) -> f32 {
     let degrees = libm::atan2f(eye_height - aim_height, reach).to_degrees();
     degrees.clamp(-20.0, 45.0) * f32::from(feel.strike_pitch_percent) / 100.0
+}
+
+/// How far to each side `mv`'s cut with `limb` strikes, in metres.
+fn thickness(kit: &Kit, mv: &Move, limb: Limb) -> f32 {
+    if mv.strike.is_none() && limb == Limb::OffArm {
+        BASH_THICK
+    } else {
+        kit.weapon.gear.thick
+    }
 }
 
 /// One tick's working view: the host's facts, and what this tick itself already changed.
@@ -816,15 +825,10 @@ impl Fighter {
             && act.tick > cut.from
             && act.tick <= cut.to
         {
-            let bash = mv.strike.is_none() && cut.limb == Limb::OffArm;
             now.events.push(Event::Cut {
                 mv: act.mv,
                 token: act.token,
-                thick: if bash {
-                    BASH_THICK
-                } else {
-                    now.kit.weapon.gear.thick
-                },
+                thick: thickness(now.kit, mv, cut.limb),
                 cleave: mv.strike.map_or(1, |strike| strike.cleave.max(1)),
             });
         }
@@ -1064,6 +1068,16 @@ impl Fighter {
             return clip.parts(tick, 0., stand, &kit.weapon.gear);
         }
         figure::parts(&self.channels(kit, None), stand, &kit.weapon.gear)
+    }
+
+    /// How thick the limb cuts in the tick the fighter is at, as its [`Event::Cut`] said;
+    /// `None` in a tick without a cut. With [`Self::limb_lines`] it gives the cut's path from the
+    /// state alone, for a client that never saw the event.
+    #[must_use]
+    pub fn cutting(&self, kit: &Kit) -> Option<f32> {
+        let (mv, tick) = self.doing(kit)?;
+        let cut = mv.motion.cut?;
+        (tick > cut.from && tick <= cut.to).then(|| thickness(kit, mv, cut.limb))
     }
 
     /// The lines the cutting limb lies along at `sample` of [`SWEEP_STEPS`] between the last

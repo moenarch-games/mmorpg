@@ -49,6 +49,7 @@ Units include the viewer and the NPCs and creatures its projection already shows
 | `unit-frame` | animated characters | unit draws linear; no geometry uploads after warm-up; browser layout entity lookups and bytes linear; no warm-frame layout allocations |
 | `native-crowd-frame` | players standing in the native crowd view | one skeleton walk per joint palette, none beyond (items, plates, labels and hands read the figure's one pose); at most 160 palette matrices a figure; palettes, skinned draws, palette matrices and warm-frame allocations linear ([Native crowd frame](#native-crowd-frame-1421)) |
 | `client-interpolate` | projected units (viewer included) | entity records visited by one frame's interpolation linear; warm-frame allocations none |
+| `projected-fight-frame` | projected fresh fighters, all cutting | one skeleton rebuilt a fighter a frame; swept lines and allocations linear (#1945) |
 | `projection-ingest` | projections ingested (local and online) | at most 1 decode a projection; no unchanged sheet views; no bytes beyond the network payload; sheet views constant |
 | `world-frame` | warm frames | at most 8 presenter stage calls a frame; no panel redraws or render-root list rebuilds while nothing changed; one action-bar decode per projection |
 | `scenery-frame` | warm frames | no instance-batch view built: each resident instance batch keeps one shown and one hidden renderer batch |

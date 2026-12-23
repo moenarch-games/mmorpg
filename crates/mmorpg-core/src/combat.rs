@@ -770,6 +770,7 @@ impl ZoneSimulation {
             return;
         }
         self.tick_work.damage_applications += 1;
+        self.blow_connected(source, target);
         // The struck body flinches or staggers (#1627).
         self.react_to_blow(source, target, critical);
         let participants = [source, target]
@@ -1589,13 +1590,10 @@ impl ZoneSimulation {
         let target = EntityRef::Player(player_id);
         // A dodge roll inside the feel's invulnerable window evades the blow (#1763), and both
         // sides hear it (#1784): the combat sandbox's timeline marks the dodge.
-        let Some(rolled) = self.players.get(&player_id).and_then(|player| {
-            player
-                .is_alive()
-                .then(|| player.roll.invulnerable(self.content.movement_feel()))
-        }) else {
+        if !self.unit_alive_now(target) {
             return Ok(());
-        };
+        }
+        let rolled = self.rolls_through(player_id);
         if self.combat_blocked(source, target) {
             return Ok(());
         }

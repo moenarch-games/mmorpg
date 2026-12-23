@@ -2,7 +2,7 @@ import type * as THREE from "three";
 import type { WorldCommand } from "../command-wire";
 import type { EntityKind, FightWeapon } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import type { ProjectionView } from "../replication";
-import type { FightView, SandboxHost } from "./sandbox";
+import type { FightHost, FightView } from "./sandbox";
 
 /** The four class slots' default keys (Atlas 5.2.i1896-11) and the labels the bar shows for them. */
 const SLOT_KEYS = ["KeyR", "KeyF", "KeyE", "KeyQ"] as const;
@@ -51,7 +51,7 @@ export type FreshFightDeps = {
   blocked(): boolean;
   /** The fight weapons in index order (`fightWeapons()`): the bar names the one the equipped items give. */
   weapons(): readonly FightWeapon[];
-  /** How many shortcut kits the sandbox offers (`sandboxFightItems().kits`), and arming the fighter with one. */
+  /** How many shortcut kits the page's own sandbox offers (`sandboxFightItems().kits`; none online), and arming the fighter with one. */
   kits(): number;
   arm(kit: number): void;
 };
@@ -64,8 +64,7 @@ function node<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, 
 }
 
 /**
- * The fresh fighting rules' controls and bar (#1896, #1897, #1904) while the viewer fights a sandbox fight that plays by
- * them. The page sends only edges and the zone's fighter decides what they do: left mouse down and up are the basic
+ * The fresh fighting rules' controls and bar (#1896, #1897, #1904) while the viewer's fight plays by them. The page sends only edges and the zone's fighter decides what they do: left mouse down and up are the basic
  * attack pressed and let go (held, the zone keeps chaining), right mouse down and up the charge held and released (a
  * press also calls a held ring off), Shift asks for a roll and Space, through the ordinary jump, for a jump. R, F, E, Q
  * are the four class slots: a placed slot's key holds its ring while down and casts on release, any other slot is used
@@ -77,7 +76,7 @@ function node<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, 
  * zone says so.
  *
  * The page owns nothing but the input and what it draws: the bar, the charge, the weapon in hand, the reticle's pick
- * and the ring are read from the zone each frame.
+ * and the ring are read from the fight's host each frame: the zone, or online the prediction it keeps true.
  */
 export class FreshFight {
   readonly #deps: FreshFightDeps;
@@ -88,7 +87,7 @@ export class FreshFight {
   readonly #ring = node("span", "fresh-fight-ring");
   readonly #note = node("p", "fresh-fight-note");
   readonly #weapon = node("p", "fresh-fight-weapon");
-  #host: SandboxHost | null = null;
+  #host: FightHost | null = null;
   #player = 0;
   #view: FightView | null = null;
   #projection: ProjectionView | null = null;
@@ -134,10 +133,10 @@ export class FreshFight {
   }
 
   /**
-   * Once a frame: `host` is the page-hosted sandbox (null elsewhere or during a playback), `projection` the viewer's.
-   * Reads the fighter's view from the zone and redraws the bar, the pick and the ring.
+   * Once a frame: `host` answers the viewer's fight: the zone this page hosts, or its online prediction (null during a playback), `projection` the viewer's.
+   * Reads the fighter's view from it and redraws the bar, the pick and the ring.
    */
-  update(host: SandboxHost | null, projection: ProjectionView | null): void {
+  update(host: FightHost | null, projection: ProjectionView | null): void {
     this.#projection = projection;
     this.#host = host;
     this.#player = projection?.viewerId ?? 0;

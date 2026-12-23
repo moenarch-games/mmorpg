@@ -1,5 +1,6 @@
 //! Deterministic work samples of the browser's unit frame layout (#1057) and snapshot
-//! interpolation (#1058), printed as the `unit-frame` and `client-interpolate` operations of
+//! interpolation (#1058) and of a projected fresh fight's bodies (#1945), printed as the
+//! `unit-frame`, `client-interpolate` and `projected-fight-frame` operations of
 //! `coding-tooling/work-evidence/v1` for `.performance/contract.json` (`scripts/operation-work.py`
 //! merges them with `presentation_work`'s). Nothing here is timed.
 #[path = "../tests/support/unit_layout.rs"]
@@ -27,9 +28,20 @@ fn main() {
             )
         })
         .collect();
+    let fights: Vec<_> = [1, 8, 32]
+        .into_iter()
+        .map(|fighters| {
+            let run = unit_layout::projected_fight(fighters);
+            format!(
+                "{{\"dimensions\":{{\"fighters\":{fighters}}},\"metrics\":{{\"skeletons_rebuilt\":{},\"swept_lines\":{},\"warm_frame_allocations\":{}}}}}",
+                run.skeletons, run.swept_lines, run.warm_frame_allocations,
+            )
+        })
+        .collect();
     println!(
-        "{{\"operations\":[{{\"id\":\"unit-frame\",\"samples\":[{}]}},{{\"id\":\"client-interpolate\",\"samples\":[{}]}}]}}",
+        "{{\"operations\":[{{\"id\":\"unit-frame\",\"samples\":[{}]}},{{\"id\":\"client-interpolate\",\"samples\":[{}]}},{{\"id\":\"projected-fight-frame\",\"samples\":[{}]}}]}}",
         samples.join(","),
         interpolated.join(","),
+        fights.join(","),
     );
 }

@@ -539,6 +539,14 @@
           "notes": "ZoneTickWork::fight_cut_bodies in the largest measured tick: one per attackable unit standing near a cutting fighter, its hurt volumes placed once for the tick's samples; a unit beyond the reach is ruled out by its centre's distance and never placed.",
           "budget": { "max": 96 },
           "growth": [{ "dimension": "fighters", "bound": "linear" }, { "dimension": "near", "bound": "linear" }, { "dimension": "far", "bound": "constant" }]
+        },
+        {
+          "name": "fight_blows_accepted",
+          "unit": "blows",
+          "signal": "operation-count",
+          "notes": "ZoneTickWork::fight_blows_accepted in the largest measured tick (#1912): one per unit a cut touched, at most the move's cleave (3 here) a fighter, held until every attack of the tick was worked out and landed once then; the pairs that struck each other are found by sorting those blows, never by comparing units.",
+          "budget": { "max": 96 },
+          "growth": [{ "dimension": "fighters", "bound": "linear" }, { "dimension": "near", "bound": "linear" }, { "dimension": "far", "bound": "constant" }]
         }
       ]
     },
@@ -2097,6 +2105,36 @@
           "signal": "operation-count",
           "notes": "Units the step smoothing (#1640) holds a drawn height for after a measured frame: one per projected unit, dropped a second after a unit is last drawn, never growing with frames.",
           "growth": [{ "dimension": "entities", "bound": "linear" }]
+        }
+      ]
+    },
+    {
+      "id": "projected-fight-frame",
+      "description": "The bodies of a fresh fight rebuilt from a player's projection each drawn frame (#1945, mmorpg_core::projected_fight::skeletons through the browser's UnitPresenter.fightSkeletons): each projected figure gives one skeleton where the frame draws its unit, by the zone's own pose functions, and a figure whose move cuts that tick samples its limb's lines as the zone's cut does. A unit without a figure costs one match. Measured by mmorpg-wasm's unit_layout example and test with every fighter in the cutting tick of its basic move.",
+      "dimensions": { "fighters": { "description": "projected fresh fighters, the viewer included, each cutting: the dearest body" } },
+      "scalePoints": [{ "fighters": 1 }, { "fighters": 8 }, { "fighters": 32 }],
+      "metrics": [
+        {
+          "name": "skeletons_rebuilt",
+          "unit": "skeletons",
+          "signal": "operation-count",
+          "notes": "Bodies one frame rebuilt: one a fighter.",
+          "budget": { "max": 32 },
+          "growth": [{ "dimension": "fighters", "bound": "linear" }]
+        },
+        {
+          "name": "swept_lines",
+          "unit": "lines",
+          "signal": "operation-count",
+          "notes": "Lines the frame's cuts swept.",
+          "growth": [{ "dimension": "fighters", "bound": "linear" }]
+        },
+        {
+          "name": "warm_frame_allocations",
+          "unit": "allocations",
+          "signal": "operation-count",
+          "notes": "Counting allocator around one warm frame's rebuild: the skeletons handed to the page, never more a fighter in a crowd than alone.",
+          "growth": [{ "dimension": "fighters", "bound": "linear" }]
         }
       ]
     },

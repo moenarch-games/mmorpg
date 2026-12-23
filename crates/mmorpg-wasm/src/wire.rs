@@ -1427,6 +1427,11 @@ pub enum ZoneEvent {
         target: EntityRef,
         meeting: ClashKind,
     },
+    /// `source` and `target` struck each other in the same tick and both blows landed (#1912).
+    MutualImpact {
+        source: EntityRef,
+        target: EntityRef,
+    },
     /// `target`'s guard fully blocked `source`'s blow of `amount` in `lane` (#156).
     Blocked {
         source: EntityRef,
@@ -1655,6 +1660,10 @@ impl From<core::ZoneEvent> for ZoneEvent {
                 source: source.into(),
                 target: target.into(),
                 meeting: kind.into(),
+            },
+            E::MutualImpact { source, target } => Self::MutualImpact {
+                source: source.into(),
+                target: target.into(),
             },
             E::Blocked {
                 source,
@@ -1921,6 +1930,10 @@ impl From<ZoneEvent> for core::ZoneEvent {
                 source: source.into(),
                 target: target.into(),
                 kind: meeting.into(),
+            },
+            E::MutualImpact { source, target } => Self::MutualImpact {
+                source: source.into(),
+                target: target.into(),
             },
             E::Blocked {
                 source,
@@ -2693,6 +2706,8 @@ impl TryFrom<&ZoneSnapshot> for core::ZoneSnapshot {
             })
             .transpose()?;
         Ok(Self {
+            // The page reads a fresh fight's bodies and bar from WASM (#1945), never as plain values.
+            fight: None,
             content_revision: snapshot.content_revision,
             acknowledged_sequence: snapshot.acknowledged_sequence,
             viewer_id: snapshot.viewer_id,

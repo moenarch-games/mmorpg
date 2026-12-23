@@ -82,26 +82,38 @@ bandits close in at the demo's 3.2 m/s instead of the earlier 5.7, so the bow an
 win against two bandits (98 % and 100 %, from 36 % and 91 %) and the wand against the camp (98 %,
 from 20 %).
 
+## What changed with #1912
+
+The blows of one tick land together (Atlas 5.2.i1912). Before, a blow that staggered ended what
+its target was doing at once, in player order, so of two blows that would land in the same tick
+only the lower player number's did, and player 1 won 53 % of the greatsword mirrors. Now both land
+and it wins 49 %
+(`fight_lab::tests::a_same_tick_trade_lands_both_blows`).
+
+Every fight that holds such a trade runs differently from there on, so all tables are re-recorded.
+The weapons keep their order but for the close last three, and no weapon's `All` moves by more than three points. No number of a
+weapon or ability changed.
+
 ## Reading the table
 
 These are findings about the game's untuned first values, not changes; no number of an existing
 weapon or ability was touched.
 
-- **The wand leads (73 %), then the greatsword (70 %), the staff (64 %) and the mace (61 %).**
-  The one-hand dagger (19 %), the sword alone (21 %) and the axes (22 %) trail; sword and shield
-  (37 %) and daggers (38 %) sit below the middle. Melee fights last about 20 s in a mirror and
+- **The wand leads (76 %), then the greatsword (70 %), the staff (61 %) and the mace (60 %).**
+  The one-hand dagger (20 %), the axes (20 %) and the sword alone (21 %) trail; sword and shield
+  (34 %) and daggers (37 %) sit below the middle. Melee fights last about 20 s in a mirror and
   27 s on average; fights with a bow or wand in them last about a minute, and a quarter to a third
   of the bow and wand mirrors run out of time.
-- **The mace is strong for a one-handed weapon.** It beats sword and shield 80 : 18, daggers,
-  axes, the lone sword and the dagger by more, and holds the staff (43 %); only the greatsword
-  (28 %), the bow and the wand stand against it. Its second swing staggers and its finisher throws
+- **The mace is strong for a one-handed weapon.** It beats sword and shield 79 : 23, daggers,
+  axes, the lone sword and the dagger by more, and holds the staff (45 %); only the greatsword
+  (27 %), the bow and the wand stand against it. Its second swing staggers and its finisher throws
   back, each for 140 % of the weapon's damage or more.
-- **The shield is worth more than its bash.** Sword and shield beats the same sword alone 72 : 30
+- **The shield is worth more than its bash.** Sword and shield beats the same sword alone 64 : 28
   with the same cuts. The difference is the first slot: the lone sword's Pommel Strike reaches
   less far than the shield arm's bash, so its stun, and the Heroic Strike that pays off on it,
-  land less often (Heroic Strike dealt 2,788 against 1,206 in that pairing).
+  land less often (Heroic Strike dealt 2,554 against 1,082 in that pairing).
 - **The one-hand dagger is the pair without half its hits**: lighter (50 % a hit against 55 %),
-  one line instead of two, and the same short reach. It wins a third or less of its fights
+  one line instead of two, and the same short reach. It wins about a third or less of its fights
   against every melee kit but the axes and the lone sword.
 - **The bow deals little.** A chain arrow is 60 % of the weapon's damage, and its move while
   backing off (Staggering Shot) is a bash without damage in the game's data, where the demo's
@@ -116,10 +128,6 @@ weapon or ability was touched.
   health against wolves or the camp and nearly all of it against bandits or the brute. Earthsplitter
   (the opened Heroic Strike) is between a seventh (greatsword) and over half (daggers, dagger) of the
   damage against groups.
-- **Player 1 wins a same-tick trade.** The zone ticks its fighters in player order, and a blow
-  that staggers or throws ends what its target was doing at once, so of two blows that would land
-  in the same tick only the lower player number's does
-  (`fight_lab::tests::a_same_tick_trade_goes_to_the_lower_player_number`). It shows where every
-  chain move staggers: in the greatsword mirror player 1 wins 53 % of the decided fights from
-  either side of the floor; over all mirrors it is 50 %. The side of the floor decides nothing
-  (50 %).
+- **No player number is favoured.** Over all mirrors player 1 wins 50 % of the decided fights, in
+  the greatsword mirror 49 %; the side of the floor decides nothing (49 %). A single mirror of the
+  table's 100 fights still strays by several points.

@@ -1511,14 +1511,12 @@ mod tests {
         assert!(!outcome.dealt.contains_key("other"), "{outcome:?}");
     }
 
-    /// Why player 1 wins more greatsword mirrors (the lab's first table, #1906): the zone ticks
-    /// its fighters in player order, and a blow that staggers ends what its target was doing
-    /// at once. Two greatswords swung in the same tick from the same distance would cut each
-    /// other in the same tick; the lower player number's lands, and the other's never does.
-    /// This holds the lab's explanation to the zone, and should be turned round when a tick's
-    /// cuts are resolved together.
+    /// Two greatswords swung in the same tick from the same distance cut each other in the same
+    /// tick, and both blows land (#1912). Until then the zone landed each fighter's blow as it
+    /// worked it out, in player order, so the lower number's staggered the other's away and
+    /// player 1 won 53 % of the greatsword mirrors.
     #[test]
-    fn a_same_tick_trade_goes_to_the_lower_player_number() {
+    fn a_same_tick_trade_lands_both_blows() {
         use mmorpg_core::{FightAim, FightInput};
         let records = Records::new();
         let greatsword = kit("greatsword");
@@ -1555,6 +1553,7 @@ mod tests {
             .unwrap();
         }
         let mut dealt = [0_u32; 2];
+        let mut landed = [None; 2];
         for _ in 0..90 {
             zone.advance_tick().unwrap();
             for (index, player) in [A, B].into_iter().enumerate() {
@@ -1563,13 +1562,13 @@ mod tests {
                     .iter()
                     .map(|hit| hit.amount)
                     .sum::<u32>();
+                if dealt[index] > 0 {
+                    landed[index].get_or_insert(zone.current_tick());
+                }
             }
         }
-        assert!(dealt[0] > 0, "player 1's sweep lands: {dealt:?}");
-        assert_eq!(
-            dealt[1], 0,
-            "player 2's equal sweep is staggered away: {dealt:?}"
-        );
+        assert!(dealt[0] > 0 && dealt[1] > 0, "both sweeps land: {dealt:?}");
+        assert_eq!(landed[0], landed[1], "in one tick");
     }
 
     /// A pairing's fights add up to its wins, losses and draws.
