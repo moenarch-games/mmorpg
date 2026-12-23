@@ -472,6 +472,7 @@ pub const fn blade_track(family: WeaponFamily, variant: StrikeVariant) -> Option
 #[test]
 #[ignore = "measures every body (minutes): MMORPG_UPDATE_FIXTURES=1 regenerates (#1692)"]
 fn body_description_follows_the_models() {
+    mmorpg_greyhaven::install();
     let all = audit_all(None);
     let inputs = inputs();
     let generated = [
