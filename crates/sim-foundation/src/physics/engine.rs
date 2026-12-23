@@ -1343,15 +1343,26 @@ impl World {
                     // above the body's centre; any other one's rise is zero, which leaves its
                     // position exact.
                     let rise = body.rise();
-                    body.position = self
+                    let left = self
                         .engine
                         .body(result.body)
-                        .map(|engine| {
-                            let [x, y, z] = lowered(engine.position);
-                            [x, y - rise, z]
-                        })
+                        .map(|engine| engine.position)
                         .ok_or_else(|| error("moved engine body vanished"))?;
+                    let [x, y, z] = lowered(left);
+                    body.position = [x, y - rise, z];
                     self.movers_by_cell.moved(id, body.position);
+                    // The body's position is canonical, the engine's pose is not: where the
+                    // offsets between them round (a low capsule under a centre past a power of
+                    // two), the engine goes on from the pose a restored body gets, and its
+                    // support is cast from there (#1951).
+                    let own = lifted(body.collider_centre());
+                    if own != left {
+                        self.engine
+                            .set_kinematic_position(result.body, own)
+                            .map_err(|failure| engine_error("set_kinematic_position", failure))?;
+                        support.remove(&id);
+                        continue;
+                    }
                 }
                 // The move's grounded result is the engine's support test at the pose it left,
                 // [`World::grounded`]'s own test, so it answers until that would differ.

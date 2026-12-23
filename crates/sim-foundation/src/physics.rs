@@ -1982,6 +1982,48 @@ mod tests {
         min_width: 10,
     };
 
+    /// A body added at the position another run left it steps on as that run does, though a
+    /// rolling body's capsule sits below its centre and the way there rounds (#1951). Every tick
+    /// the exact position and velocity alone are carried to a new world.
+    #[test]
+    fn a_body_added_again_moves_as_the_unbroken_run() {
+        on_each_backend(|| {
+            let unit = BodyId(10);
+            let low = Trim {
+                bottom: 0,
+                top: 60,
+                side: 0,
+            };
+            let place = |body: RigidBody| {
+                let mut world = world();
+                world.add_body(body).unwrap();
+                world.set_trim(unit, low).unwrap();
+                world.set_weightless(unit, true).unwrap();
+                world
+            };
+            // Up past 128 units, where the centre's float is coarser than the capsule's.
+            let drift = [0.0, 0.0131, 0.0];
+            let mut unbroken = place(RigidBody::moving(unit, [0.0, 127.0, 0.0], drift, BODY));
+            for tick in 0..200 {
+                let body = unbroken.body(unit).unwrap();
+                let mut again = place(RigidBody::moving(
+                    unit,
+                    body.exact_position(),
+                    body.exact_velocity(),
+                    BODY,
+                ));
+                unbroken.step().unwrap();
+                again.step().unwrap();
+                assert_eq!(
+                    unbroken.body(unit).unwrap().exact_position(),
+                    again.body(unit).unwrap().exact_position(),
+                    "tick {tick}"
+                );
+            }
+            assert!(unbroken.body(unit).unwrap().exact_position()[1] > 129.0);
+        });
+    }
+
     #[test]
     fn step_up_climbs_a_ledge_only_when_enabled() {
         on_each_backend(|| {
