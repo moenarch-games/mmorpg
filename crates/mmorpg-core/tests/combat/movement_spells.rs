@@ -301,9 +301,13 @@ fn grappling_hook_is_stopped_by_a_low_wall_and_honours_immunity() {
         [ErrorCode::MovementImmune]
     );
     assert_eq!(hero.resource(2), focus, "nothing was paid");
-    hero.ticks(90);
-    let at = hero.boar(1);
-    assert!(at[2] > 700.0, "the wall stopped it: {at:?}");
+    // Unhindered, the pull takes 41 ticks and passes the beam on the 26th. Afterwards the boar
+    // may walk around the beam's end to its target.
+    for tick in 2..=41 {
+        hero.ticks(1);
+        let at = hero.boar(1);
+        assert!(at[2] > 700.0, "the wall stopped it, tick {tick}: {at:?}");
+    }
 }
 
 /// Runs for `ticks` ticks along +Z with `player`'s movement.
