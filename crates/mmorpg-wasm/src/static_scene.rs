@@ -797,69 +797,6 @@ fn pack(draws: &[Draw]) -> Vec<f32> {
     out
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_layout_indexes_every_draw_into_the_shared_buffers() {
-        mmorpg_greyhaven::install();
-        let layout: serde_json::Value = serde_json::from_str(layout()).unwrap();
-        let geometries = layout["geometries"].as_array().unwrap();
-        let last = geometries.last().unwrap();
-        let floats_per_vertex = |entry: &serde_json::Value| {
-            if entry["colored"].as_bool().unwrap() {
-                9
-            } else {
-                6
-            }
-        };
-        assert_eq!(
-            vertices().len(),
-            last["vertexOffset"].as_u64().unwrap() as usize
-                + last["vertexCount"].as_u64().unwrap() as usize * floats_per_vertex(last)
-        );
-        assert_eq!(
-            indices().len(),
-            last["indexOffset"].as_u64().unwrap() as usize
-                + last["indexCount"].as_u64().unwrap() as usize
-        );
-        let scene = hosted_static_scene();
-        let draws = scene
-            .groups
-            .iter()
-            .map(|group| group.draws.len())
-            .sum::<usize>()
-            + scene.water.len()
-            + scene
-                .animated
-                .iter()
-                .map(|part| part.draws.len())
-                .sum::<usize>();
-        assert_eq!(models().len(), draws * 16);
-        assert_eq!(motion(1.0, true).len(), scene.animated.len() * 16);
-    }
-
-    /// Seeded far levels (#855) are handed out as the stream would build them; truncated ones
-    /// are refused.
-    #[test]
-    fn seeded_far_levels_match_the_built_ones() {
-        mmorpg_greyhaven::install();
-        let stream = TerrainStream::new(false);
-        let built: Vec<_> = (0..stream.count()).map(|index| stream.far(index)).collect();
-        let levels = far_levels();
-        assert_eq!(levels, built.concat());
-        assert!(!seed_far_levels(
-            prefix(),
-            levels[..levels.len() - 1].to_vec()
-        ));
-        assert!(seed_far_levels(prefix(), levels));
-        for (index, level) in built.iter().enumerate() {
-            assert_eq!(&stream.far(index), level, "tile {index}");
-        }
-    }
-}
-
 /// The hosted grass field's tiles (#1760) for one page renderer, as
 /// `mmorpg_presentation::grass::FieldStream` keeps them round the eye: three-lighting's
 /// `GrassField` holds a tile while [`Self::update`] lists it.
@@ -941,5 +878,68 @@ impl GrassStream {
         ]
         .map(|count| count as u32)
         .to_vec()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_layout_indexes_every_draw_into_the_shared_buffers() {
+        mmorpg_greyhaven::install();
+        let layout: serde_json::Value = serde_json::from_str(layout()).unwrap();
+        let geometries = layout["geometries"].as_array().unwrap();
+        let last = geometries.last().unwrap();
+        let floats_per_vertex = |entry: &serde_json::Value| {
+            if entry["colored"].as_bool().unwrap() {
+                9
+            } else {
+                6
+            }
+        };
+        assert_eq!(
+            vertices().len(),
+            last["vertexOffset"].as_u64().unwrap() as usize
+                + last["vertexCount"].as_u64().unwrap() as usize * floats_per_vertex(last)
+        );
+        assert_eq!(
+            indices().len(),
+            last["indexOffset"].as_u64().unwrap() as usize
+                + last["indexCount"].as_u64().unwrap() as usize
+        );
+        let scene = hosted_static_scene();
+        let draws = scene
+            .groups
+            .iter()
+            .map(|group| group.draws.len())
+            .sum::<usize>()
+            + scene.water.len()
+            + scene
+                .animated
+                .iter()
+                .map(|part| part.draws.len())
+                .sum::<usize>();
+        assert_eq!(models().len(), draws * 16);
+        assert_eq!(motion(1.0, true).len(), scene.animated.len() * 16);
+    }
+
+    /// Seeded far levels (#855) are handed out as the stream would build them; truncated ones
+    /// are refused.
+    #[test]
+    fn seeded_far_levels_match_the_built_ones() {
+        mmorpg_greyhaven::install();
+        let stream = TerrainStream::new(false);
+        let built: Vec<_> = (0..stream.count()).map(|index| stream.far(index)).collect();
+        let levels = far_levels();
+        assert_eq!(levels, built.concat());
+        assert!(!seed_far_levels(
+            prefix(),
+            levels[..levels.len() - 1].to_vec()
+        ));
+        assert!(seed_far_levels(prefix(), levels));
+        for (index, level) in built.iter().enumerate() {
+            assert_eq!(&stream.far(index), level, "tile {index}");
+        }
     }
 }

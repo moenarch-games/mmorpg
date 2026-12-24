@@ -112,7 +112,7 @@ impl Impact {
 pub fn away(from: [f64; 3], to: [f64; 3]) -> Option<[f64; 2]> {
     let [x, z] = [to[0] - from[0], to[2] - from[2]];
     let length = x.hypot(z);
-    (length > 1e-3).then(|| [x / length, z / length])
+    (length > 1e-3).then_some([x / length, z / length])
 }
 
 /// Holds the drawn root still while the legs' strike clip marks both feet planted

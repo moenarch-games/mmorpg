@@ -555,7 +555,7 @@ const SHIELD_RADIUS: f32 = 0.32;
 /// The body in `pose` where `stand` puts it, holding `gear`.
 #[must_use]
 pub fn parts(pose: &Channels, stand: &Stand, gear: &Gear) -> Parts {
-    let grip = gear.two_handed.then(|| gear.off_grip / stand.height);
+    let grip = gear.two_handed.then_some(gear.off_grip / stand.height);
     let skeleton = solve(pose, grip);
     equipped(&skeleton, stand, gear)
 }
