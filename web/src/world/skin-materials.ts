@@ -273,10 +273,13 @@ function textureArray(layers: readonly THREE.Texture[]): THREE.Texture {
   return array;
 }
 
-/** `source` with its one `from` replaced; throws when three-lighting's shader no longer has it. */
+/**
+ * `source` with every `from` replaced: LitMaterial's shader repeats a line in the branches its defines choose between.
+ * Throws when three-lighting's shader no longer has it.
+ */
 function replaced(source: string, from: string, to: string): string {
   if (!source.includes(from)) { throw new Error(`The merged skin shader expected \`${from}\` in LitMaterial's shader.`); }
-  return source.replace(from, to);
+  return source.replaceAll(from, to);
 }
 
 const templates = new WeakMap<THREE.Object3D, THREE.Object3D>();
