@@ -334,7 +334,10 @@ let derivedWorld: DerivedWorld | null = null;
 /** How often the page stopped the worker; a projection asked for before a stop is not made on the page instead. */
 let workerStops = 0;
 
-/** Ends the world-build worker: the page enters the world and needs no more entry projections from it (#1919). */
+/**
+ * The page enters the world and needs no more entry projections from the world-build worker (#1919), which ends once it
+ * has derived what the entry still waits for (#1964).
+ */
 export function stopWorldBuildWorker(): void {
   if (!derivedWorld) { return; }
   derivedWorld.stop();
