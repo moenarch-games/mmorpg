@@ -1,5 +1,6 @@
 //! Asset facts both clients load by that have no other presentation owner: the owner-approved
-//! Warden ability illustrations and the bound on live impact effects. Bundle names live with
+//! Warden ability illustrations, the other abilities' icon bundle and the bound on live impact
+//! effects. Other bundle names live with
 //! their owners ([`crate::ground::BUNDLE_DIR`], [`crate::crag::BUNDLE`],
 //! [`crate::units::imported::WILDLIFE_BUNDLE`], [`crate::units::kit_effects::STRIKE_BUNDLE`],
 //! [`crate::buildings::BUILDINGS`], [`crate::units::imported::Figure`]). Presentation only.
@@ -39,6 +40,11 @@ pub const WARDEN_ICONS: [WardenIcon; 4] = [
         high_dpi: "warden-4-512.png",
     },
 ];
+
+/// The drawn icons of every other ability (#1968, asset-tooling's rolling `ability-icons`
+/// release), under the fetched bundles' root: ability 9 is `9-64px.png`, also in 32, 48 and
+/// 128 px. An ability without a file keeps its glyph or its name.
+pub const ABILITY_ICONS_BUNDLE: &str = "interface/ability-icons";
 
 /// Most live combat impact effects (#52): the browser retires the oldest beyond it, the native
 /// client holds this many sprites per kind and intensity and drops the bursts beyond.

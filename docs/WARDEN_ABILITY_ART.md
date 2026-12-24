@@ -1,6 +1,6 @@
 # Approved Warden ability artwork
 
-The browser action bar uses the owner's selected painted PNGs for **Heroic Strike (1), Shield Bash (2), Rallying Cry (3) and Cleave (4)**. The existing key labels, learned/locked appearance, resource/range feedback, cooldown/GCD sweeps, cast state and tooltips remain separate controls/layers. Charge (17) and other abilities retain their existing glyphs. This changes presentation only; ability legality and outcomes still come from the zone.
+The browser action bar uses the owner's selected painted PNGs for **Heroic Strike (1), Shield Bash (2), Rallying Cry (3) and Cleave (4)**. The existing key labels, learned/locked appearance, resource/range feedback, cooldown/GCD sweeps, cast state and tooltips remain separate controls/layers. Charge (17) and every other ability show the drawn icons of asset-tooling's rolling `ability-icons` release (#1968, `scripts/bundles.json`), which leaves these four out because the owner kept the paintings; an icon that does not load falls back to the ability's glyph. This changes presentation only; ability legality and outcomes still come from the zone.
 
 ## Source and distribution
 
@@ -25,7 +25,7 @@ bun web/scripts/package-warden-icons.ts /path/to/asset-tooling-warden-handoff --
 ## Focused evidence
 
 - Four Bun package tests cover stable ID mapping, missing images, corrupted/swapped bytes and retargeted producer metadata.
-- The existing real Chromium Warden combat proof checks the four loaded painted images plus the fifth Charge glyph, locked levels, Rage consumption on Heroic Strike, desktop/context-menu tooltip and a real touch long-press at 390×844 / DPR 2. It uses the actual WASM zone and normal action bar.
+- The existing real Chromium Warden combat proof checks the four loaded painted images and the `ability-icons` images of Charge and Heroic Leap, locked levels, Rage consumption on Heroic Strike, desktop/context-menu tooltip and a real touch long-press at 390×844 / DPR 2. It uses the actual WASM zone and normal action bar.
 - Independently verified and decoded all 20 producer PNGs from the consumer checkout without generation/network during verification. The actual [published producer review](https://moritzbrantner.github.io/asset-tooling/review/warden-icons/) displays approved 512/64/48/32 views; the served derivatives matched their approved hashes.
 - [Before/after evidence](reviews/warden-hotbar/README.md) distinguishes the existing public build from the local candidate build. Public game publication is verified separately after merge/deployment. The deployed public game passed the same focused Chromium proof after Pages deployment of `048a83015deaf13cbaf57a5472480dbe29ecb582`.
 
@@ -40,7 +40,7 @@ Shared convention source revision: `6cc05789dab39cee6758b288f83fb48b4ee6dbdb`.
 
 The native egui/wgpu HUD embeds the same selected 512 px PNG bytes. Its build checks the exact producer manifest, stable IDs, lengths and SHA-256 hashes. The existing egui texture manager receives four color and four grayscale locked textures once; repeated frames reuse them. The PNG decoder has 512×512 dimensions and a 4 MiB allocation limit. Runtime decode failures are cached and displayed beside the bar. No remote fetch or generation is involved.
 
-The four painted slots retain their labels, unlock levels, resource tint, cooldown overlays, cast selection and existing semantic slot actions. Charge and other classes retain their text faces.
+The four painted slots retain their labels, unlock levels, resource tint, cooldown overlays, cast selection and existing semantic slot actions. Charge and other classes show the 64 px files of the `ability-icons` release (#1968) beside their names; an ability without one keeps its text face.
 
 Native evidence uses the actual offscreen wgpu renderer and Greyhaven simulation, rather than a physical window: [1280×720](reviews/warden-hotbar/native-warden.png) and [2560×1440 at 2× scale](reviews/warden-hotbar/native-warden-2x.png). The existing native smoke run passed real host connection/reconnection, GPU HUD/world rendering and the two-client inn interaction. Focused control/HUD tests cover semantic keys and projected cooldown/cast state; the Warden slot-one proof starts with an authoritative nearby-enemy/rage fixture and applies Heroic Strike through the normal semantic slot mapping.
 

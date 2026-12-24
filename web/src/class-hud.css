@@ -129,6 +129,7 @@
 
 .aura-icon[data-polarity="debuff"] { border-color: #a4504a; }
 .aura-icon svg { position: absolute; inset: .12rem; width: calc(100% - .24rem); height: calc(100% - .24rem); }
+.aura-icon img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; }
 
 .aura-timer {
   position: absolute;
@@ -296,9 +297,12 @@
   pointer-events: none;
 }
 
-.ability-tooltip strong { display: block; color: var(--gold-bright); font-size: 1.16em; }
+.ability-tooltip > img, .ability-tooltip > svg { float: left; width: 3.2em; height: 3.2em; margin: .1em .6em .2em 0; border-radius: .35em; }
+.ability-tooltip strong { display: block; margin-left: calc(3.8em / 1.16); color: var(--gold-bright); font-size: 1.16em; }
 .ability-tooltip span { display: block; color: #cbd6cd; }
-.ability-tooltip p { margin: .3em 0 0; color: var(--ui-color-text); }
+/* The lines beside the icon, above the description. */
+.ability-tooltip span:not(p ~ span) { margin-left: 3.8em; }
+.ability-tooltip p { clear: left; margin: .3em 0 0;color: var(--ui-color-text); }
 .ability-tooltip .tooltip-directed { margin-top: .3em; color: #ffe0a0; }
 .ability-tooltip em { display: block; margin-top: .3em; color: #ff9d8a; font-style: normal; }
 

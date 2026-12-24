@@ -1,5 +1,5 @@
 import type { AbilityRecord, ContentCatalog } from "../catalog";
-import { presentationAssets } from "../presentation-assets";
+import { bundleUrl, presentationAssets } from "../presentation-assets";
 
 /**
  * Presentation facts the exported catalog does not carry: a one-line description and an icon.
@@ -13,7 +13,7 @@ import { presentationAssets } from "../presentation-assets";
  */
 export type AbilityPresentation = {
   description: string;
-  /** SVG path data in a 24 × 24 box, filled with the slot's accent colour. */
+  /** SVG path data in a 24 × 24 box, filled with the slot's accent colour: shown when the ability's artwork is missing. */
   glyph: string;
   accent: `#${string}`;
 };
@@ -143,7 +143,7 @@ export function presentationOf(ability: number): AbilityPresentation | undefined
 }
 
 
-/** The icon facts for an ability ID, with a neutral fallback for IDs this build does not describe. */
+/** The fallback glyph for an ability ID, with a neutral fallback for IDs this build does not describe. */
 export function glyphOf(ability: number): { glyph: string; accent: `#${string}` } {
   const entry = ABILITY_PRESENTATION.get(ability);
   return entry ?? { glyph: ORB, accent: "#9aa4ad" };
@@ -158,11 +158,20 @@ export type AbilityArtwork = { regular: string; highDpi: string };
 const wardenIcon = (file: string) => new URL(`../../../assets/warden-icons/${file.replace(/\.png$/, "")}.png`, import.meta.url).href;
 let wardenArtwork: ReadonlyMap<number, AbilityArtwork> | null = null;
 
-/** The exact owner-approved Warden derivatives (`mmorpg_presentation::assets::WARDEN_ICONS`), by ability ID. */
+/**
+ * An ability's picture: the exact owner-approved Warden derivative (`mmorpg_presentation::assets::WARDEN_ICONS`) for the
+ * four abilities that have one, the fetched `ability-icons` release's PNG (#1968) for every other ability described here,
+ * and none for an ability this build does not describe.
+ */
 export function artworkOf(ability: number): AbilityArtwork | null {
-  wardenArtwork ??= new Map(presentationAssets().wardenIcons.map((icon) =>
+  const { wardenIcons, abilityIconsBundle } = presentationAssets();
+  wardenArtwork ??= new Map(wardenIcons.map((icon) =>
     [icon.ability, { regular: wardenIcon(icon.regular), highDpi: wardenIcon(icon.highDpi) }]));
-  return wardenArtwork.get(ability) ?? null;
+  const painted = wardenArtwork.get(ability);
+  if (painted) { return painted; }
+  if (!ABILITY_PRESENTATION.has(ability)) { return null; }
+  const icon = `${bundleUrl(abilityIconsBundle)}${ability}`;
+  return { regular: `${icon}-64px.png`, highDpi: `${icon}-128px.png` };
 }
 
 /**
