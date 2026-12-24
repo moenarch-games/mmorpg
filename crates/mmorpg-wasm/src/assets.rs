@@ -1,7 +1,7 @@
 //! The asset names the browser loads by (#1573): bundle directories, entry keys and icon files,
 //! as `mmorpg-presentation` names them for both clients, read once per page.
 use mmorpg_presentation::{
-    assets::{MAX_IMPACT_EFFECTS, WARDEN_ICONS},
+    assets::{ABILITY_ICONS_BUNDLE, MAX_IMPACT_EFFECTS, WARDEN_ICONS},
     buildings::{INN, MARSHAL_HOUSE},
     crag, ground,
     units::{
@@ -75,6 +75,8 @@ pub struct PresentationAssets {
     pub figures: FigureKeys,
     /// The Warden's ability illustrations.
     pub warden_icons: Vec<WardenIconFiles>,
+    /// The other abilities' icons (#1968), files named by ability ID and size.
+    pub ability_icons_bundle: String,
     /// Most live impact effects at once.
     pub max_impact_effects: u32,
 }
@@ -124,6 +126,7 @@ fn assets() -> PresentationAssets {
                 high_dpi: icon.high_dpi.to_owned(),
             })
             .collect(),
+        ability_icons_bundle: ABILITY_ICONS_BUNDLE.to_owned(),
         max_impact_effects: MAX_IMPACT_EFFECTS,
     }
 }

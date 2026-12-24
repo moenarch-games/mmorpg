@@ -476,6 +476,7 @@ fn main() {
         "settlement_descriptor.rs",
     );
     sound_bundle(&bundles.dir("combat-sounds"));
+    ability_icons_bundle(&bundles.dir("ability-icons"));
     // Greyhaven's trees, rocks and bushes with every level of detail (#49), and their descriptor.
     let nature = bundles.dir("greyhaven.nature");
     streamed_bundle("nature_bundle.rs", &nature, None, true);
@@ -848,6 +849,41 @@ fn sound_bundle(bundle: &Path) {
         format!("pub const MANIFEST: &str = {sounds:?};\n"),
         files,
         // The native client's sound: a page plays its own and never asks for these (#1470).
+        Art::Optional {
+            closures: Vec::new(),
+            base: Vec::new(),
+        },
+    );
+}
+
+/// The action bar's ability icons (#1968), the release's 64 px PNGs keyed by file name
+/// (`<ability>-64px.png`).
+fn ability_icons_bundle(bundle: &Path) {
+    println!(
+        "cargo:rerun-if-changed={}",
+        bundle.join("DIGESTS").display()
+    );
+    let files = fs::read_dir(bundle)
+        .unwrap_or_else(|error| {
+            panic!(
+                "the bundle {} is missing ({error}); run scripts/fetch-bundles.sh",
+                bundle.display()
+            )
+        })
+        .filter_map(|entry| {
+            let name = entry.expect("a readable entry").file_name();
+            let name = name.to_str()?;
+            // Not the atlas, whose name ends the same way.
+            name.strip_suffix("-64px.png")?.parse::<u32>().ok()?;
+            Some(name.to_owned())
+        })
+        .collect();
+    write(
+        "ability_icons_bundle.rs",
+        bundle,
+        String::new(),
+        files,
+        // The native HUD's icons: a page loads its own and never asks for these.
         Art::Optional {
             closures: Vec::new(),
             base: Vec::new(),

@@ -2267,12 +2267,15 @@ class BrowserAcceptance(unittest.TestCase):
         self.open("?debug")
         self.enter_beside_wolf()
         self.assert_action_bar(["Trainer"] * 5, first_badge="Trainer")
-        self.page.wait_for_function("Array.from(document.querySelectorAll('.action-slot[data-ability] .slot-icon img')).length === 4 && Array.from(document.querySelectorAll('.action-slot[data-ability] .slot-icon img')).every(i => i.complete && i.naturalWidth > 0)")
+        self.page.wait_for_function("Array.from(document.querySelectorAll('.action-slot[data-ability] .slot-icon img')).length === 6 && Array.from(document.querySelectorAll('.action-slot[data-ability] .slot-icon img')).every(i => i.complete && i.naturalWidth > 0)")
         for identity in [1, 2, 3, 4]:
             image = self.page.locator(f'.action-slot[data-ability="{identity}"] .slot-icon img')
             expect(image).to_have_count(1)
             self.assertIn(f"warden-{identity}-64", image.evaluate("i => i.currentSrc"))
-        expect(self.page.locator('.action-slot[data-ability="17"] .slot-icon svg')).to_have_count(1)
+        # The rest of the kit shows the ability-icons release (#1968).
+        for identity in [17, 51]:
+            image = self.page.locator(f'.action-slot[data-ability="{identity}"] .slot-icon img')
+            self.assertIn(f"ability-icons/{identity}-64px.png", image.evaluate("i => i.currentSrc"))
         # An unlearned slot shows no resource state (#1502).
         self.assertIsNone(self.page.locator('.action-slot').first.get_attribute('data-resource'))
         self.page.screenshot(path=str(ARTIFACTS / "warden-approved-desktop.png"))
@@ -2312,7 +2315,7 @@ class BrowserAcceptance(unittest.TestCase):
             page.goto(self.url + "?debug")
             page.get_by_role("button", name=re.compile("^Enter World")).click()
             expect(page.locator(".hud")).to_be_visible()
-            page.wait_for_function("Array.from(document.querySelectorAll('.action-slot[data-ability] .slot-icon img')).length === 4 && Array.from(document.querySelectorAll('.action-slot[data-ability] .slot-icon img')).every(i => i.complete && i.naturalWidth > 0)")
+            page.wait_for_function("Array.from(document.querySelectorAll('.action-slot[data-ability] .slot-icon img')).length === 6 && Array.from(document.querySelectorAll('.action-slot[data-ability] .slot-icon img')).every(i => i.complete && i.naturalWidth > 0)")
             self.assertEqual(page.locator('.action-slot[data-ability] .slot-unlock').all_inner_texts()[1:], ["Trainer"] * 5)
             for identity in [1, 2, 3, 4]:
                 self.assertIn(f"warden-{identity}-512", page.locator(f'.action-slot[data-ability="{identity}"] img').evaluate("i => i.currentSrc"))

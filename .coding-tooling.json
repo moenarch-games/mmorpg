@@ -92,6 +92,7 @@
           "web/src/world/unit-presenter.ts",
           "web/src/world/impact-effects.ts",
           "web/src/world/units/ability-presentation.ts",
+          "web/src/world/units/ability-icon.ts",
           "web/src/world/units/combat-hud.ts",
           "web/src/world/units/hud-texts.ts",
           "crates/mmorpg-client-model/src/texts.rs",

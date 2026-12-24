@@ -1,6 +1,6 @@
 import { findEntity, type ResourceKind, type StrikeAim, type StrikeHeight, type StrikeSide, type ProjectionView } from "../../replication";
 import type { ContentCatalog } from "../catalog";
-import { artworkOf, glyphOf } from "./ability-presentation";
+import { abilityIcon } from "./ability-icon";
 import { ActionBarCache, resourceName, sweepDegrees, tooltipText, type SlotState } from "./ability-state";
 import { panelViews, type AuraRow, type AuraRows } from "./panel-views";
 import { BlowClock, castBarView, predictedStart, type PredictedStart } from "./cast-bar";
@@ -20,7 +20,6 @@ const AIM_COLUMNS: readonly StrikeSide[] = ["left", "centre", "right"];
  */
 export type ClassHudCallbacks = { onUse: (slot: number) => void };
 
-const SVG = "http://www.w3.org/2000/svg";
 const LONG_PRESS_MS = 450;
 const TOOLTIP_MARGIN_PX = 8;
 /** Slots 1–10, then the Shift row 11–20 (#294). */
@@ -54,19 +53,6 @@ function setData(element: HTMLElement, name: string, value: string | null): void
   } else if (element.getAttribute(`data-${name}`) !== value) {
     element.setAttribute(`data-${name}`, value);
   }
-}
-
-function glyphElement(glyph: string, accent: string): SVGSVGElement {
-  const svg = document.createElementNS(SVG, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("focusable", "false");
-  const path = document.createElementNS(SVG, "path");
-  path.setAttribute("d", glyph);
-  path.setAttribute("fill", accent);
-  path.setAttribute("fill-rule", "evenodd");
-  svg.append(path);
-  return svg;
 }
 
 type SlotElements = {
@@ -359,7 +345,6 @@ export class ClassHud {
     this.#hideTooltip();
     this.#slots = ids.map((id, index) => {
       const ability = catalog.abilities.get(id);
-      const { glyph, accent } = glyphOf(id);
       const button = document.createElement("button");
       button.type = "button";
       button.className = "action-slot";
@@ -369,21 +354,7 @@ export class ClassHud {
       button.setAttribute("aria-label", `${ability?.name ?? "Ability"} (key ${KEYBIND_LABELS[index]})`);
       const icon = document.createElement("span");
       icon.className = "slot-icon";
-      const artwork = artworkOf(id);
-      if (artwork) {
-        const image = document.createElement("img");
-        image.src = artwork.regular;
-        image.srcset = `${artwork.regular} 1x, ${artwork.highDpi} 2x`;
-        image.alt = "";
-        image.setAttribute("aria-hidden", "true");
-        image.draggable = false;
-        image.decoding = "async";
-        image.width = 64;
-        image.height = 64;
-        icon.append(image);
-      } else {
-        icon.append(glyphElement(glyph, accent));
-      }
+      icon.append(abilityIcon(id));
       const sweep = document.createElement("span");
       sweep.className = "slot-sweep";
       const keybind = document.createElement("kbd");
@@ -499,7 +470,7 @@ export class ClassHud {
     tooltip.replaceChildren();
     const title = document.createElement("strong");
     title.textContent = tip.title;
-    tooltip.append(title);
+    tooltip.append(abilityIcon(id), title);
     for (const line of tip.lines) {
       const row = document.createElement("span");
       row.textContent = line;
@@ -663,7 +634,6 @@ export class ClassHud {
     }
     this.#auraSignatures.set(container, signature);
     container.replaceChildren(...auras.map((aura) => {
-      const { glyph, accent } = glyphOf(aura.ability);
       const icon = document.createElement("span");
       icon.className = "aura-icon";
       icon.dataset.polarity = aura.polarity;
@@ -674,7 +644,7 @@ export class ClassHud {
       const timer = document.createElement("span");
       timer.className = "aura-timer";
       timer.textContent = aura.timer;
-      icon.append(glyphElement(glyph, accent), timer);
+      icon.append(abilityIcon(aura.ability), timer);
       return icon;
     }));
   }

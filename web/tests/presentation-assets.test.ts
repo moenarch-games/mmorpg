@@ -31,6 +31,7 @@ describe("shared presentation assets", () => {
     });
     expect(assets.lodVariants).toEqual(["default", "lod1", "lod2", "lod3"]);
     expect(Object.fromEntries(assets.fitHeightsCm)).toEqual({ Mirefin: 160, Ogre: 280, Skeleton: 160 });
+    expect(assets.abilityIconsBundle).toBe("interface/ability-icons");
     expect(assets.maxImpactEffects).toBe(32);
     expect(artworkOf(1)?.highDpi).toEndWith("/assets/warden-icons/warden-1-512.png");
   });
