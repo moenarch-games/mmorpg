@@ -417,8 +417,8 @@ MaterialSample sampleMaterial() {`), "    m.baseColor = vColor * baseColor;", ` 
   return material;
 }
 
-/** `source` with its one `from` replaced; throws when three-lighting's shader no longer has it. */
+/** `source` with every `from` replaced (three-lighting may read a map in more than one place); throws when three-lighting's shader no longer has it. */
 function replaced(source: string, from: string, to: string): string {
   if (!source.includes(from)) { throw new Error(`The garment shader patch expected \`${from}\` in LitMaterial's shader.`); }
-  return source.replace(from, to);
+  return source.replaceAll(from, to);
 }

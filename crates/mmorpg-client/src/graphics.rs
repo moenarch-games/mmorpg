@@ -131,6 +131,10 @@ impl SceneRenderer {
                 // The five storage textures per stage the ambient occlusion needs, where the
                 // adapter has them.
                 required_limits: render_engine::renderer::renderer_limits(&adapter.limits()),
+                // Small blocks: the default's 64 and 128 MiB of upload memory lie in the 256 MiB
+                // window the desktop maps graphics memory through too, on a card without resizable
+                // BAR (render-engine#682).
+                memory_hints: wgpu::MemoryHints::MemoryUsage,
                 ..Default::default()
             })
             .await?;

@@ -161,7 +161,7 @@
 
     "@moritzbrantner/three-d-renderer": ["@moritzbrantner/three-d-renderer@github:moritzbrantner/3d-lab#88c13c7", { "dependencies": { "three": "0.187.0" } }, "moritzbrantner-3d-lab-88c13c7", "sha512-1fjeqtgingkyj5aFqEntBABLTz8w+m5S7fSliizRckU4ne+ykpZU2uSr527A7GdkUlcd7+ocBNhVNdwB4FAL2g=="],
 
-    "@moritzbrantner/three-lighting": ["@moritzbrantner/three-lighting@github:moritzbrantner/render-engine#7d39534", { "peerDependencies": { "three": ">=0.186.0 <0.188.0" } }, "moritzbrantner-render-engine-7d39534", "sha512-jW8+z8nZUK+vbRT2+ysOg8uu4xFtG9Im3v4jP48kR/W2Xyps3EjSYzYiv6IPgXBa0Ke4LotUhc19SFLgNNsZwQ=="],
+    "@moritzbrantner/three-lighting": ["@moritzbrantner/three-lighting@github:moritzbrantner/render-engine#b98f1ed", { "peerDependencies": { "three": ">=0.186.0 <0.188.0" } }, "moritzbrantner-render-engine-b98f1ed", "sha512-dy7IQe7UTvD7/ck5leBbIny6JVnqNj7Dz1rZsfQJ4NaNs5qphEv1GCoEniWFZDEN2INkemd7qx7HYg6BK/R8Ig=="],
 
     "@moritzbrantner/ui": ["@moritzbrantner/ui@github:moritzbrantner/ui#78ce467", { "dependencies": { "@base-ui/react": "^1.3.0", "@dnd-kit/react": "^0.5.0", "@tanstack/react-table": "^8.21.3", "class-variance-authority": "^0.7.1", "clsx": "^2.1.1", "cmdk": "^1.1.1", "date-fns": "^4.1.0", "embla-carousel-react": "^8.6.0", "input-otp": "^1.4.2", "lucide-react": "^1.7.0", "motion": "^13.1.1", "radix-ui": "^1.4.3", "react-day-picker": "^9.14.0", "react-resizable-panels": "^4.9.0", "sonner": "^2.0.7", "tailwind-merge": "^3.4.0", "tailwindcss": "^4.1.14", "tw-animate-css": "^1.4.0", "vaul": "^1.1.2" }, "peerDependencies": { "react": "^19.0.0", "react-dom": "^19.0.0" }, "hasInstallScript": true }, "moritzbrantner-ui-78ce467", "sha512-UfxDbFlLq4qgLZ7HV+o6OCdhNsg4iA+HYL4qYfowoeshpxhBbhNUUAv9rqmWVwhjMBAXuTCN+GTbokyR/cA/7g=="],
 

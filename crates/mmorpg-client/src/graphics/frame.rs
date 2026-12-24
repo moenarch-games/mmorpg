@@ -324,6 +324,9 @@ fn grass_species() -> [GrassSpecies; 4] {
         stiffness: s.stiffness,
         edge_noise: s.edge_noise,
         broad_blades: s.broad_blades,
+        // Nothing moves through the grass yet (render-engine#590): no blade reads these.
+        recovery: GrassSpecies::MEADOW.recovery,
+        trail_tint: GrassSpecies::MEADOW.trail_tint,
     })
 }
 
@@ -345,6 +348,8 @@ fn grass_tile(tile: &mmorpg_presentation::grass::FieldTile) -> GrassTile {
         samples: tile.samples,
         heights: tile.heights.clone(),
         coverage: tile.coverage.clone(),
+        // Four species fit the first set.
+        coverage_1: Vec::new(),
         scatter: Vec::new(),
         split: TileSplit::AntiDiagonal,
     }
@@ -1775,10 +1780,9 @@ impl FrameRenderer {
 
     /// The pipeline variants the zone draws with (#1758): what the world holds, the kits'
     /// materials ([`kit_materials`]) in the preset's foliage look, the skinned figures
-    /// (garments, residents, monsters), the water and the grass field (#1760); natively also the
-    /// sky. In the browser
-    /// these all compile in the background; the sky, the particle variants and the underwater
-    /// part would compile synchronously, holding up the GPU process, so they stay with the frame
+    /// (garments, residents, monsters), the water, the grass field (#1760) and the
+    /// sky. In the browser these all compile in the background; the particle simulation and the
+    /// underwater part would compile synchronously, holding up the GPU process, so they stay with the frame
     /// that first needs them, as do natively the particles (the first effect) and the underwater
     /// part (the first dive): on a cold driver cache, compiling all of them up front cost more
     /// than the frames it spared.
@@ -1786,7 +1790,7 @@ impl FrameRenderer {
         Warmup {
             skinned: true,
             water: true,
-            sky: cfg!(not(target_arch = "wasm32")),
+            sky: true,
             // The grass field (#1760) draws at every preset, before its first tile arrives: with
             // a cold shader cache the WebGPU page's first grass frame stalled for seconds.
             grass: true,
