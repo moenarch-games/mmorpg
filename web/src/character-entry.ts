@@ -593,9 +593,13 @@ export function createEntryController(host: EntryHost) {
     return committedAreas.get(characterId) ?? null;
   }
 
-  /** The selected local character's expected entry (`entryPreview`), or null when it cannot be known. */
+  /**
+   * The selected local character's expected entry (`entryPreview`), or null when it cannot be known. While another
+   * character is created it stays the selected one's, so the world is prepared behind the creator too (#1964); the new
+   * character's entry then finds the zone, the residents and the programs at hand.
+   */
   function selectedEntry(): EntryPreview | null {
-    if (!localCharacters || creationDraft || host.scenario()) { return null; }
+    if (!localCharacters || host.scenario()) { return null; }
     const id = selectedCharacter().id;
     let entry = entryPreviews.get(id);
     if (!entry) {
@@ -1505,8 +1509,10 @@ export function createEntryController(host: EntryHost) {
     const character = selectedCharacter();
     const choice = classChoiceCodes(character);
     const { saved, pending } = storedEntryInputs(character);
-    const key = JSON.stringify([character.id, choice, characterAppearance.hat, saved, pending]);
-    return { key, headwear: characterAppearance.hat, projection: () => entryProjection(characters, character.id, choice.classId, choice.sex,
+    // The draft's appearance is not the selected character's.
+    const { hat } = creationDraft ? appearanceByCharacterId.get(character.id) ?? characterAppearance : characterAppearance;
+    const key = JSON.stringify([character.id, choice, hat, saved, pending]);
+    return { key, headwear: hat, projection: () => entryProjection(characters, character.id, choice.classId, choice.sex,
       saved ? lookBytes(saved, pending) ?? undefined : undefined, pending ? Uint16Array.from(pending) : undefined) };
   }
 

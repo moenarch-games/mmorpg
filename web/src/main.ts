@@ -48,6 +48,7 @@ import { createArenaWorld, createPracticeWorld } from "./world/battle-royale/wor
 import "./world/battle-royale/style.css";
 import { WorldSession, type SessionTarget } from "./world/active-session";
 import type { LinkState, ZoneWorld } from "./world/world-source";
+import { EntryReadiness } from "./entry-readiness";
 import { GraphicsSession } from "./graphics-session";
 import type { WorldView } from "./world/world-view";
 import type { GameAction } from "./input/game-controls";
@@ -730,11 +731,30 @@ function entryNote(): string {
   }
   const { loaded, total } = artProgress(entry.startArea());
   if (!entryArtReady()) { return `Loading Greyhaven… ${loaded} of ${total} pieces`; }
+  if (state.phase === "selection" && worldHeld) { return "Preparing the world… You can customize your character meanwhile."; }
   const { name } = entry.selectedCharacter();
   if (state.phase === "joining") { return server ? `Connecting to ${server.label}…` : `Joining with ${name}…`; }
   const place = entry.continuationLabel().place;
   const start = server ? `Join ${server.label} with ${name}` : `Start ${name}${place ? ` in ${place}` : ""}`;
   return artReady() ? start : `${start} · art loading ${loaded} of ${total}`;
+}
+
+/** Holds Enter World until the world behind the character screen is prepared (#1964). */
+const entryReadiness = new EntryReadiness(updateEntryButton);
+/** Whether that alone holds it now. */
+let worldHeld = false;
+
+/**
+ * Whether the page has prepared all it can of `target`'s world while selection shows: the worker's scenery, and for a
+ * local character, whose entry is known, its first view.
+ */
+function worldPrepared(target: SessionTarget): boolean {
+  // Arenas need none of the Vale; a review scenario enters by itself.
+  if (target.kind !== "local" && target.kind !== "online") { return true; }
+  const gpu = selectionGpu();
+  if (!sceneDerived || (!gpu && !(farDerived && grassDerived))) { return false; }
+  if (target.kind !== "local" || !entry.selectedEntry()) { return true; }
+  return gpu ? gpu.warmSettled() : worldView.prebuildReport().prepared;
 }
 
 function updateEntryButton(): void {
@@ -751,12 +771,12 @@ function updateEntryButton(): void {
   const target = chosenTarget();
   const server = chosenServer();
   if (ready) { markStartup("art-settled"); }
-  enterWorldButton.disabled = !target || phase !== "selection" || !figureReady() || !entryTierReady(target);
-  if (!enterWorldButton.disabled) {
-    markStartup("enter-enabled");
-    // The local zone's terrain physics, so joining it does not prepare that on the way in (#855).
-    if (target?.kind === "local") { prewarmLocalZone(); }
-  }
+  const loaded = target !== null && phase === "selection" && figureReady() && entryTierReady(target);
+  worldHeld = loaded && !entryReadiness.ready(worldPrepared(target));
+  enterWorldButton.disabled = !loaded || worldHeld;
+  // The local zone's terrain physics, so joining it does not prepare that on the way in (#855).
+  if (loaded && target.kind === "local") { prewarmLocalZone(); }
+  if (!enterWorldButton.disabled) { markStartup("enter-enabled"); }
   if (selectionGpu() && phase === "selection") { graphics?.entryReady(); }
   prebuildEntry();
   let label = "Enter World";
@@ -1265,6 +1285,7 @@ function nextPaint(): Promise<void> {
 async function enterWorld(): Promise<void> {
   const target = chosenTarget();
   if (!target || entry.screen().creating || session.state.phase !== "selection" || !figureReady() || !entryTierReady(target)) { return; }
+  if (worldHeld) { return; }
   await session.enter(target, entry.joinCharacter(target.kind));
 }
 
@@ -1293,7 +1314,8 @@ async function initializeEntryView(target: SessionTarget, signal: AbortSignal): 
 
 async function prepareWorld(target: SessionTarget, signal: AbortSignal): Promise<void> {
   markStartup("joined");
-  // The world-build worker answered the picker's entry projections (#1919); its heap goes with it.
+  // The world-build worker answers no more entry projections (#1919). It ends, and its heap goes, once it has derived
+  // what this entry waits for below (#1964).
   stopWorldBuildWorker();
   showLinkState("connected");
   entry.preview.turntable.cancel();
