@@ -163,6 +163,10 @@ jobs:
           fi
           cd scripts/blender && python3 -m unittest test_greyhaven_layout
 
+      - name: Test the bundle fetch
+        # Its authenticated fallback, with a stubbed curl (#1975): CI rarely takes that path itself.
+        run: python3 -m unittest scripts/test_fetch_bundles.py
+
       - name: Resolve the asset cache identity
         id: assets
         if: github.event_name == 'push' || steps.detect.outputs.rust_changed == 'true' || steps.detect.outputs.full_validation == 'true'

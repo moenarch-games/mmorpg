@@ -1725,8 +1725,8 @@ impl Playback {
         } else {
             0.
         };
-        let grounded = cues.airborne.map_or_else(
-            || !rising && !falling && (!up || self.still >= APEX_STILL_SECONDS),
+        let grounded = cues.airborne.map_or(
+            !rising && !falling && (!up || self.still >= APEX_STILL_SECONDS),
             |airborne| !airborne,
         );
         // A landing shows the touchdown until the clip plays out, or until the zone moves,

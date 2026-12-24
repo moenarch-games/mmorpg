@@ -222,7 +222,7 @@ impl ZoneSimulation {
             .map(|at| [(centre.x - at[0]) as f32, (centre.z - at[2]) as f32])
             .and_then(|[x, z]| {
                 let length = libm::hypotf(x, z);
-                (length > 0.0).then(|| [x / length * 3.0, z / length * 3.0])
+                (length > 0.0).then_some([x / length * 3.0, z / length * 3.0])
             })
             .unwrap_or([0.0; 2]);
         // This tick's pieces are the ones not yet aged: canonical state, so recovery agrees.
