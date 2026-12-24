@@ -71,7 +71,7 @@ download_asset() {
   echo "Public download of ${tag}/${file} failed; trying the authenticated API." >&2
   { [[ -s "${work}/release.json" ]] ||
     github_release_json "${REPOSITORY}/releases/tags/${tag}" "${work}/release.json"; } &&
-    github_release_asset "${REPOSITORY}""${work}/release.json" "${file}" "${out}" "${max_time}"
+    github_release_asset "${REPOSITORY}" "${work}/release.json" "${file}" "${out}" "${max_time}"
 }
 
 # Unpacks release `tag`'s `name`.tar into `work`/bundle.
