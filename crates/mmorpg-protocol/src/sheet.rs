@@ -129,7 +129,7 @@ const _: () = assert!(
 );
 // A full party sheet waits for a tick with room for it alone.
 const _: () = assert!(crate::party::MAX_PARTY_SHEET_BYTES <= MAX_BUDGETED_SHEET_BYTES);
-// So does a full looks sheet (#1371): every visible unit a player with a class.
+// So does a full looks sheet (#1371), which reaches past every record a projection packs.
 const _: () = assert!(MAX_LOOKS_SHEET_BYTES <= MAX_BUDGETED_SHEET_BYTES);
 
 /// A look on the wire (#1371, #1373): player ID (`u32`), the hair byte (style in the low five
@@ -159,8 +159,9 @@ const _: () = {
         feature += 1;
     }
 };
-/// The count byte and a look for every visible unit.
-const MAX_LOOKS_SHEET_BYTES: usize = 1 + mmorpg_core::MAX_VISIBLE_ENTITIES * LOOK_RECORD_BYTES;
+/// The count byte and every look a projection lists.
+const MAX_LOOKS_SHEET_BYTES: usize = 1 + mmorpg_core::MAX_PROJECTED_LOOKS * LOOK_RECORD_BYTES;
+const _: () = assert!(mmorpg_core::MAX_PROJECTED_LOOKS >= crate::projection::MAX_WIRE_ENTITIES);
 
 /// The sheet revisions a client holds, `0` for a sheet it has none of. A host sends a sheet
 /// only while the client's revision differs from the current one.
@@ -609,7 +610,7 @@ fn encode_looks(looks: &[PlayerLook]) -> Result<Vec<u8>, ProtocolError> {
     let mut bytes = Vec::with_capacity(1 + looks.len() * LOOK_RECORD_BYTES);
     bytes.push(encode_u8_count(
         looks.len(),
-        mmorpg_core::MAX_VISIBLE_ENTITIES,
+        mmorpg_core::MAX_PROJECTED_LOOKS,
         "player projection has too many looks",
     )?);
     let mut last = None;
@@ -705,7 +706,7 @@ fn read_looks(payload: &[u8], offset: &mut usize) -> Result<Vec<PlayerLook>, Pro
     let count = decode_u8_count(
         payload,
         offset,
-        mmorpg_core::MAX_VISIBLE_ENTITIES,
+        mmorpg_core::MAX_PROJECTED_LOOKS,
         "snapshot has too many looks",
     )?;
     let unknown = || ProtocolError::new("look option is unknown");

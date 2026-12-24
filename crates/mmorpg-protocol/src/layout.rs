@@ -12,11 +12,12 @@ const LAYOUT: &str = include_str!("../../../fixtures/protocol/layout.txt");
 
 /// The byte fixtures with the ID as a placeholder. They pin what the layout's widths cannot: codes,
 /// flags and field meaning, so a change that keeps every width still changes the ID.
-const FIXTURES: [&str; 5] = [
+const FIXTURES: [&str; 6] = [
     include_str!("../../../fixtures/protocol/commands.hex"),
     include_str!("../../../fixtures/protocol/player-snapshot.hex"),
     include_str!("../../../fixtures/protocol/player-loot.hex"),
     include_str!("../../../fixtures/protocol/presentation-observation.hex"),
+    include_str!("../../../fixtures/protocol/player-fight.hex"),
     include_str!("../../../fixtures/protocol/canonical-snapshot.hex"),
 ];
 
@@ -258,6 +259,10 @@ mod tests {
             (
                 "presentation-observation",
                 crate::projection::tests::observation_fixture_snapshot(),
+            ),
+            (
+                "player-fight",
+                crate::fights::tests::fight_fixture_snapshot(),
             ),
         ] {
             layout.push_str(&describe_snapshot(

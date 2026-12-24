@@ -2101,6 +2101,36 @@
       ]
     },
     {
+      "id": "projected-fight-frame",
+      "description": "The bodies of a fresh fight rebuilt from a player's projection each drawn frame (#1945, mmorpg_core::projected_fight::skeletons through the browser's UnitPresenter.fightSkeletons): each projected figure gives one skeleton where the frame draws its unit, by the zone's own pose functions, and a figure whose move cuts that tick samples its limb's lines as the zone's cut does. A unit without a figure costs one match. Measured by mmorpg-wasm's unit_layout example and test with every fighter in the cutting tick of its basic move.",
+      "dimensions": { "fighters": { "description": "projected fresh fighters, the viewer included, each cutting: the dearest body" } },
+      "scalePoints": [{ "fighters": 1 }, { "fighters": 8 }, { "fighters": 32 }],
+      "metrics": [
+        {
+          "name": "skeletons_rebuilt",
+          "unit": "skeletons",
+          "signal": "operation-count",
+          "notes": "Bodies one frame rebuilt: one a fighter.",
+          "budget": { "max": 32 },
+          "growth": [{ "dimension": "fighters", "bound": "linear" }]
+        },
+        {
+          "name": "swept_lines",
+          "unit": "lines",
+          "signal": "operation-count",
+          "notes": "Lines the frame's cuts swept.",
+          "growth": [{ "dimension": "fighters", "bound": "linear" }]
+        },
+        {
+          "name": "warm_frame_allocations",
+          "unit": "allocations",
+          "signal": "operation-count",
+          "notes": "Counting allocator around one warm frame's rebuild: the skeletons handed to the page, never more a fighter in a crowd than alone.",
+          "growth": [{ "dimension": "fighters", "bound": "linear" }]
+        }
+      ]
+    },
+    {
       "id": "projection-ingest",
       "description": "Browser projection ingest (#1009): a running Greyhaven player's projections, local and online, each decoded once into the session's WASM projection store, read by the unit presenter by id; sheets reach the page only when they change.",
       "dimensions": { "ticks": { "description": "projections ingested per path (local and online)" } },

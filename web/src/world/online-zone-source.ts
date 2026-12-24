@@ -11,6 +11,7 @@ import { SnapshotReassembler } from "../session/snapshot-reassembler";
 import { loadWasm, wasm } from "../wasm";
 import type { PartyRequestInput } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { OwnBodyPrediction, type PredictionHandle } from "./own-body-prediction";
+import type { FightHost } from "./sandbox";
 import { classChoiceCodes, DEFAULT_JOIN_CHARACTER, interpolated, type JoinCharacter, type LinkState, type ShownUnits, type WorldSource } from "./world-source";
 
 /** A join (welcome and first projection) must finish within this bound, like the native client's connect. */
@@ -308,6 +309,14 @@ export class OnlineZoneSource implements WorldSource {
 
   combatOverlay(): Float64Array | undefined {
     return this.#prediction?.combatOverlay();
+  }
+
+  fight(): FightHost | null {
+    return this.#prediction?.fight ?? null;
+  }
+
+  prediction(): PredictionHandle | null {
+    return this.#prediction?.handle ?? null;
   }
 
   latestProjection(): ProjectionView | null {

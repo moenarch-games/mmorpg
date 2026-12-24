@@ -295,6 +295,8 @@ impl PublicationRound {
 struct UnitRecord {
     /// The record with every viewer-dependent flag unset.
     snapshot: EntitySnapshot,
+    /// What it shows of a fresh fight (#1945), alike for every viewer.
+    figure: crate::fight::projected::Figure,
     /// Whom the unit targets ([`ZoneSimulation::target_of`]).
     target: Option<EntityRef>,
     seen: Seen,
@@ -362,6 +364,9 @@ pub struct ZoneSnapshot {
     /// Chat lines the viewer heard this tick, in delivery order.
     pub chat: Vec<crate::ChatLine>,
     pub entities: Vec<EntitySnapshot>,
+    /// The fresh fight of the projected units and the viewer (#1945), where the zone plays by the
+    /// fresh rules.
+    pub fight: Option<crate::fight::projected::FightProjection>,
     /// Every content door's state, in door-ID order (#158).
     pub doors: Vec<crate::DoorView>,
     /// Projectiles within the interest radius, nearest first (#286).
@@ -556,6 +561,12 @@ impl ZoneSimulation {
         relevant.sort_unstable();
         let units_ranked = relevant.len();
         let mut entities = Vec::with_capacity(relevant.len());
+        let own_fight = self.own_fight(player_id);
+        let mut figures = Vec::with_capacity(if own_fight.is_some() {
+            relevant.len()
+        } else {
+            0
+        });
         // The looks of the projected players with a class, in the records' order.
         let mut looks: Vec<PlayerLook> = Vec::new();
         let mut entity_records_built = 0;
@@ -598,6 +609,9 @@ impl ZoneSimulation {
                     });
                 }
                 entities.push(entity);
+                if own_fight.is_some() {
+                    figures.push(record.figure);
+                }
             }
         }
         let mut work = ProjectionWork {
@@ -608,6 +622,7 @@ impl ZoneSimulation {
             looks_listed: 0,
             techniques_checked: 0,
         };
+        looks.truncate(crate::MAX_PROJECTED_LOOKS);
         // The face detail (#1372) of the viewer and its nearest players only, in priority order.
         for look in looks.iter_mut().skip(crate::MAX_FACE_DETAILS) {
             look.look.detail = crate::FaceDetail::DEFAULT;
@@ -820,6 +835,8 @@ impl ZoneSimulation {
                 party: self.parties.get(&player_id).cloned(),
                 depths_loot: self.depths_loot_view(player_id),
                 looks,
+                fight: own_fight
+                    .map(|own| crate::fight::projected::FightProjection { own, figures }),
             },
             stats,
             work,
@@ -1181,6 +1198,7 @@ impl ZoneSimulation {
         };
         Ok(Some(UnitRecord {
             snapshot,
+            figure: self.figure_of(entity),
             target,
             seen,
         }))

@@ -83,7 +83,7 @@ fn read_f32s<const N: usize>(
     Ok(values)
 }
 
-fn put_option(payload: &mut Vec<u8>, slot: Option<u8>) -> Result<(), ProtocolError> {
+pub(crate) fn put_option(payload: &mut Vec<u8>, slot: Option<u8>) -> Result<(), ProtocolError> {
     match slot {
         Some(NONE) => Err(malformed()),
         Some(slot) => {
@@ -97,11 +97,11 @@ fn put_option(payload: &mut Vec<u8>, slot: Option<u8>) -> Result<(), ProtocolErr
     }
 }
 
-fn read_option(payload: &[u8], offset: &mut usize) -> Result<Option<u8>, ProtocolError> {
+pub(crate) fn read_option(payload: &[u8], offset: &mut usize) -> Result<Option<u8>, ProtocolError> {
     Ok(Some(read_u8(payload, offset)?).filter(|&slot| slot != NONE))
 }
 
-fn encode_move(payload: &mut Vec<u8>, named: MoveRef) {
+pub(crate) fn encode_move(payload: &mut Vec<u8>, named: MoveRef) {
     payload.extend_from_slice(&match named {
         MoveRef::Chain(step) => [MOVE_CHAIN, step, 0],
         MoveRef::Running => [MOVE_RUNNING, 0, 0],
@@ -112,7 +112,7 @@ fn encode_move(payload: &mut Vec<u8>, named: MoveRef) {
     });
 }
 
-fn decode_move(payload: &[u8], offset: &mut usize) -> Result<MoveRef, ProtocolError> {
+pub(crate) fn decode_move(payload: &[u8], offset: &mut usize) -> Result<MoveRef, ProtocolError> {
     let kind = read_u8(payload, offset)?;
     let index = read_u8(payload, offset)?;
     let empowered = read_bool(payload, offset)?;

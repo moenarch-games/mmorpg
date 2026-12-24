@@ -1794,7 +1794,7 @@ fn decode_traversal(
 
 /// 5 bytes (#516): kind (0 ready, 1 pending, 2 rolling, 3 recovering), the roll's yaw and its
 /// ticks; unused fields are zero.
-fn encode_roll(payload: &mut Vec<u8>, roll: mmorpg_core::Roll) {
+pub(crate) fn encode_roll(payload: &mut Vec<u8>, roll: mmorpg_core::Roll) {
     use mmorpg_core::Roll;
     let (kind, yaw, ticks) = match roll {
         Roll::Ready => (0, 0, 0),
@@ -1807,7 +1807,10 @@ fn encode_roll(payload: &mut Vec<u8>, roll: mmorpg_core::Roll) {
     payload.extend_from_slice(&ticks.to_be_bytes());
 }
 
-fn decode_roll(payload: &[u8], offset: &mut usize) -> Result<mmorpg_core::Roll, ProtocolError> {
+pub(crate) fn decode_roll(
+    payload: &[u8],
+    offset: &mut usize,
+) -> Result<mmorpg_core::Roll, ProtocolError> {
     use mmorpg_core::Roll;
     let kind = read_u8(payload, offset)?;
     let yaw = u16::from_be_bytes(take(payload, offset)?);
@@ -2204,7 +2207,7 @@ impl DecodeIn for CanonicalCreatureSnapshot {
 }
 
 pub fn decode_canonical_snapshot(payload: &[u8]) -> Result<CanonicalZoneSnapshot, ProtocolError> {
-    decode_canonical_in(payload, crate::upgrade::Layout::Current)
+    decode_canonical_in(payload, crate::upgrade::Layout::Current, crate::PROTOCOL_ID)
 }
 
 /// A canonical snapshot in `layout` (#1357): the current one, or one an earlier release wrote
@@ -2212,13 +2215,14 @@ pub fn decode_canonical_snapshot(payload: &[u8]) -> Result<CanonicalZoneSnapshot
 pub(crate) fn decode_canonical_in(
     payload: &[u8],
     layout: crate::upgrade::Layout,
+    protocol_id: u32,
 ) -> Result<CanonicalZoneSnapshot, ProtocolError> {
     let mut offset = 0;
     let (zone_id, tick) = crate::wire::decode_common_header_as(
         payload,
         &mut offset,
         CANONICAL_SNAPSHOT_SCOPE,
-        layout.protocol_id(),
+        protocol_id,
     )?;
     // Purchase counts (#1589) close a current snapshot alone.
     let vendor_sales_written = matches!(

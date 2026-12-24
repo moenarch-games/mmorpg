@@ -67,8 +67,21 @@ export type SandboxState = { format: string; fight: SandboxFight; seed: string; 
 /** `sandboxTemplates()`: a creature a fight may spawn and its spawnable levels. */
 export type SandboxTemplate = { id: number; name: string; levels: [number, number] };
 
+/**
+ * What answers the viewer's fresh fight (#1896), its bar, reticle and picks: the zone this page hosts, or online the
+ * page's prediction of the viewer's own fighter (#1945).
+ */
+export type FightHost = {
+  /** The fighter's view of the fresh rules (#1896); null outside a fight that plays by them. */
+  fightView(player: number): FightView | null;
+  /** The aim `[yaw, pitch]` an input carries for a camera at `eye` looking toward `toward` (metres); null outside the fresh rules. */
+  fightReticle(player: number, eye: readonly number[], toward: readonly number[]): [number, number] | null;
+  /** What input `code` (`mmorpg_core::FightInput::code`: 0 basic, 1 hold, 4–7 a slot's use) would aim at along that aim. */
+  fightAim(player: number, code: number, yaw: number, pitch: number): FightAimPreview | null;
+};
+
 /** What a page-hosted zone offers the sandbox panel. */
-export type SandboxHost = {
+export type SandboxHost = FightHost & {
   state(): SandboxState;
   /** Sets the fight; a trainee in the sandbox starts it at once. Throws for a fight the sandbox refuses. */
   setFight(fight: SandboxFight): void;
@@ -79,12 +92,6 @@ export type SandboxHost = {
    * `previous`; null without one.
    */
   recording(previous?: boolean): string | null;
-  /** The fighter's view of the fresh rules (#1896); null outside a fight that plays by them. */
-  fightView(player: number): FightView | null;
-  /** The aim `[yaw, pitch]` an input carries for a camera at `eye` looking toward `toward` (metres); null outside the fresh rules. */
-  fightReticle(player: number, eye: readonly number[], toward: readonly number[]): [number, number] | null;
-  /** What input `code` (`mmorpg_core::FightInput::code`: 0 basic, 1 hold, 4–7 a slot's use) would aim at along that aim. */
-  fightAim(player: number, code: number, yaw: number, pitch: number): FightAimPreview | null;
 };
 
 /** The sandbox calls of a wasm-bindgen `LocalZone`. */
@@ -96,6 +103,28 @@ export type SandboxZone = {
   fightAim?(player: number, input: number, yaw: number, pitch: number): string | undefined;
 };
 
+/** A fight host over the wasm bindings' own answers: JSON, typed arrays and undefined. */
+export function fightHost(wasm: {
+  view(player: number): string | undefined;
+  reticle(player: number, eye: Float64Array, toward: Float64Array): Int32Array | undefined;
+  aim(player: number, code: number, yaw: number, pitch: number): string | undefined;
+}): FightHost {
+  return {
+    fightView: (player) => {
+      const view = wasm.view(player);
+      return view ? JSON.parse(view) as FightView : null;
+    },
+    fightReticle: (player, eye, toward) => {
+      const aim = wasm.reticle(player, Float64Array.from(eye), Float64Array.from(toward));
+      return aim && aim.length === 2 ? [aim[0]!, aim[1]!] : null;
+    },
+    fightAim: (player, code, yaw, pitch) => {
+      const preview = wasm.aim(player, code, yaw, pitch);
+      return preview ? JSON.parse(preview) as FightAimPreview : null;
+    },
+  };
+}
+
 /** The sandbox host of a page-hosted `zone`, or null without one. */
 export function sandboxHost(zone: SandboxZone | null): SandboxHost | null {
   const { sandboxFight, setSandboxFight, resetSandbox, sandboxRecording, previousSandboxRecording } = zone ?? {};
@@ -105,18 +134,11 @@ export function sandboxHost(zone: SandboxZone | null): SandboxHost | null {
     setFight: (fight) => setSandboxFight.call(zone, JSON.stringify(fight)),
     reset: () => resetSandbox.call(zone),
     recording: (previous = false) => (previous ? previousSandboxRecording : sandboxRecording)?.call(zone) ?? null,
-    fightView: (player) => {
-      const view = zone.fightView?.(player);
-      return view ? JSON.parse(view) as FightView : null;
-    },
-    fightReticle: (player, eye, toward) => {
-      const aim = zone.fightReticle?.(player, Float64Array.from(eye), Float64Array.from(toward));
-      return aim && aim.length === 2 ? [aim[0]!, aim[1]!] : null;
-    },
-    fightAim: (player, code, yaw, pitch) => {
-      const preview = zone.fightAim?.(player, code, yaw, pitch);
-      return preview ? JSON.parse(preview) as FightAimPreview : null;
-    },
+    ...fightHost({
+      view: (player) => zone.fightView?.(player),
+      reticle: (player, eye, toward) => zone.fightReticle?.(player, eye, toward),
+      aim: (player, code, yaw, pitch) => zone.fightAim?.(player, code, yaw, pitch),
+    }),
   };
 }
 

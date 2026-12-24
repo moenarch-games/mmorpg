@@ -1654,8 +1654,10 @@ export class WorldView {
     }
     const presented = units.frame(shown, projection, { seconds: this.#seconds, dt: deltaSeconds, reducedMotion: !animate, barYaw: this.#barYaw, look, standOnly: this.#gpuDrawn });
     frame.presented = presented;
-    const fighters = source.fightSkeletons?.() ?? null;
-    const foes = source.foeSkeletons?.() ?? null;
+    // The zone's own skeletons where this page hosts it, else the same bodies rebuilt from the projections (#1945).
+    const rebuilt = source.fightSkeletons ? null : units.fightSkeletons(source.prediction?.() ?? null);
+    const fighters = source.fightSkeletons?.() ?? rebuilt?.fighters ?? null;
+    const foes = source.foeSkeletons?.() ?? rebuilt?.foes ?? null;
     if (this.#combatGeometry) this.#hitboxes.combat(fighters, foes);
     this.#fightPlayers.clear();
     this.#fightFoes.clear();
@@ -2481,13 +2483,16 @@ export class WorldView {
       /**
        * The fresh fighters (#1904): the players the zone's skeletons draw, what the last frame drew of them, those of
        * them with a fitted character model, and the item models in their hands with the factor each was fitted
-       * to its weapon line by (#1910).
+       * to its weapon line by (#1910). `bodies` and `foes` are the skeletons themselves (#1945): each fighter's main
+       * hand and each foe's kind and capsules, metres.
        */
       freshFighters: () => {
         const players = [...this.#fighters.players];
         return {
           players, ...this.#fighters.drawn, artModels: players.filter((player) => this.#models.has(`unit-player-${player}`)),
           held: this.#fighters.held,
+          bodies: [...this.#fightPlayers].map(([player, parts]) => ({ player, hand: [...parts.hand], head: parts.capsules[0]!.slice(0, 3) })),
+          foes: [...this.#fightFoes.values()].map(({ creature, foe, alive, capsules }) => ({ creature, foe, alive, capsules: structuredClone(capsules) })),
         };
       },
       /** Copies of actual submitted geometry transforms, never a simulation control. */

@@ -5,10 +5,11 @@
 //! (`docs/ARCHITECTURE.md`: no second movement implementation). It never decides anything:
 //! the client reconciles it against each projection by [`MovementPredictor::reset`]ting it to
 //! the zone's projected own state at the projection's tick and replaying the movement it sent
-//! since, as the zone's `acknowledged_sequence` tells it. Other units, auras and combat do not
-//! enter the private movement world. A solo combat estimate (#1514) can query one projected wolf
-//! against the current predicted body through the same contact geometry. The query owns no
-//! gameplay state.
+//! since, as the zone's `acknowledged_sequence` tells it. Under the fresh fighting rules the
+//! viewer's own fighter runs along ([`crate::fight::projected`], #1945), because its moves steer the
+//! body. Other units, auras and combat do not enter the private movement world. A solo combat
+//! estimate (#1514) can query one projected wolf against the current predicted body through the
+//! same contact geometry. The query owns no gameplay state.
 
 use std::sync::Arc;
 
@@ -17,7 +18,7 @@ use crate::physics::Vec3i;
 use crate::zone::{Axis, physics_error};
 use crate::{EntityRef, PlayerId, ZoneCommand, ZoneContent, ZoneError, ZoneId, ZoneSimulation};
 
-const PLAYER: PlayerId = 1;
+pub(crate) const PLAYER: PlayerId = 1;
 
 /// The two ordinary sword inputs supported by solo combat prediction.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -54,7 +55,7 @@ impl PredictedStrike {
 
 /// A client's prediction of its own body (#680).
 pub struct MovementPredictor {
-    zone: ZoneSimulation,
+    pub(crate) zone: ZoneSimulation,
     sequence: u32,
 }
 
@@ -123,16 +124,33 @@ impl MovementPredictor {
         self.zone.restore_postures()
     }
 
-    /// Applies one movement command (move, rise, jump or roll) the client sent; any other
-    /// command is not movement and changes nothing.
+    /// Starts the viewer's fight again from the zone's projection too (#1945, `crate::fight`), once
+    /// the held movement was applied: where the fighter looks is the zone's last word.
+    pub fn reset_fight(&mut self, snapshot: &crate::ZoneSnapshot) {
+        self.restore_fight(snapshot);
+    }
+
+    /// Whether `command` moves the predicted body: movement, and under the fresh rules a fighting
+    /// input, whose move steers the body.
+    #[must_use]
+    pub fn predicts(&self, command: ZoneCommand) -> bool {
+        match command {
+            ZoneCommand::Move { .. }
+            | ZoneCommand::Rise(_)
+            | ZoneCommand::Jump
+            | ZoneCommand::Roll => true,
+            ZoneCommand::Fight { .. } => self.fights(),
+            _ => false,
+        }
+    }
+
+    /// Applies one command the client sent, if it moves the body ([`Self::predicts`]); any other
+    /// changes nothing.
     ///
     /// # Errors
     /// Fails for a malformed movement command.
     pub fn apply(&mut self, command: ZoneCommand) -> Result<(), ZoneError> {
-        if !matches!(
-            command,
-            ZoneCommand::Move { .. } | ZoneCommand::Rise(_) | ZoneCommand::Jump | ZoneCommand::Roll
-        ) {
+        if !self.predicts(command) {
             return Ok(());
         }
         self.sequence += 1;
@@ -161,6 +179,8 @@ impl MovementPredictor {
         self.zone
             .update_player(PLAYER, |player| player.events.clear());
         self.zone.consume_intents()?;
+        // The viewer's own fighter ticks as the zone's does (#1945): its steering is this walk's.
+        self.zone.advance_fight(next)?;
         self.zone.drive_players()?;
         self.zone.schedule_platforms(next, false)?;
         self.zone.world.step().map_err(physics_error)?;

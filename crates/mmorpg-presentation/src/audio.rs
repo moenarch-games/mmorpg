@@ -382,6 +382,7 @@ mod tests {
             party: None,
             depths_loot: None,
             looks: Vec::new(),
+            fight: None,
             content_revision: 6,
             acknowledged_sequence: 1,
             viewer_id: 1,

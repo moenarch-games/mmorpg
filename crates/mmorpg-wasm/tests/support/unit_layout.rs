@@ -271,3 +271,72 @@ pub fn interpolation(entities: usize, frames: usize) -> InterpolationRun {
     }
     run
 }
+
+/// What rebuilding a projected fresh fight's bodies cost (`projected-fight-frame`, #1945).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ProjectedFightRun {
+    /// Bodies one frame rebuilt: one per projected fighter, however many projections are held.
+    pub skeletons: usize,
+    /// The lines the frame's cuts swept.
+    pub swept_lines: usize,
+    /// Allocations of one warm frame's rebuild.
+    pub warm_frame_allocations: usize,
+}
+
+/// `fighters` players in one projection, each in the cutting tick of the first basic move: the
+/// dearest body, since a cut samples its limb all the way.
+#[must_use]
+pub fn projected_fight(fighters: usize) -> ProjectedFightRun {
+    use mmorpg_core::{FightAim, FightInput, ZoneCommand};
+    let content = mmorpg_greyhaven::sandbox::hosted();
+    let mut zone =
+        ZoneSimulation::with_content(mmorpg_greyhaven::sandbox::ZONE_ID, Arc::clone(&content))
+            .expect("the sandbox admits a zone");
+    zone.add_player(1).expect("the viewer joins");
+    zone.apply_command(1, 1, ZoneCommand::ChooseClass { class: 0, sex: 0 })
+        .expect("a warden");
+    let press = ZoneCommand::Fight {
+        input: FightInput::Basic,
+        aim: FightAim { yaw: 0, pitch: 0 },
+    };
+    zone.advance_tick().expect("ticks");
+    zone.apply_command(1, 2, press).expect("a press");
+    let cutting = (0..120).any(|_| {
+        zone.advance_tick().expect("ticks");
+        zone.fight_skeleton(1)
+            .is_some_and(|skeleton| !skeleton.swept.is_empty())
+    });
+    assert!(cutting, "the basic move cuts");
+    let mut snapshot = zone.snapshot_for_player(1).expect("the viewer projects");
+    let fight = snapshot.fight.as_mut().expect("a fresh fight");
+    snapshot.entities.truncate(1);
+    fight.figures.truncate(1);
+    for id in (2..).take(fighters - 1) {
+        let mut entity = snapshot.entities[0].clone();
+        entity.id = id;
+        entity.position[0] += i32::try_from(id).expect("a small crowd") * 100;
+        snapshot.entities.push(entity);
+        fight.figures.push(fight.figures[0]);
+    }
+    let mut units = Units::with_content(
+        1,
+        content,
+        Arc::new(mmorpg_wasm::scenery::hosted_scenery().clone()),
+    );
+    let mut run = ProjectedFightRun::default();
+    for frame in 0..8 {
+        snapshot.tick += 1;
+        units.push(Rc::new(snapshot.clone()), f64::from(frame) / 60.);
+        units
+            .interpolate(0.5, &[], f64::from(frame) / 60.)
+            .expect("interpolated");
+        let before = allocations();
+        let shown = units.fight_skeletons(None).expect("fresh fighters");
+        run = ProjectedFightRun {
+            skeletons: shown.fighters.len(),
+            swept_lines: shown.fighters.iter().map(|one| one.swept.len()).sum(),
+            warm_frame_allocations: allocations() - before,
+        };
+    }
+    run
+}

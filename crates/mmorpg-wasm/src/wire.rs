@@ -2693,6 +2693,8 @@ impl TryFrom<&ZoneSnapshot> for core::ZoneSnapshot {
             })
             .transpose()?;
         Ok(Self {
+            // The page reads a fresh fight's bodies and bar from WASM (#1945), never as plain values.
+            fight: None,
             content_revision: snapshot.content_revision,
             acknowledged_sequence: snapshot.acknowledged_sequence,
             viewer_id: snapshot.viewer_id,

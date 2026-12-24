@@ -10,7 +10,8 @@
 #
 # Ports default to 4433/udp (WebTransport), 8080/tcp (host status) and
 # 5173/tcp (page); override them with MMORPG_DEV_TRANSPORT_PORT,
-# MMORPG_DEV_STATUS_PORT and MMORPG_DEV_WEB_PORT. A closed tab's character
+# MMORPG_DEV_STATUS_PORT and MMORPG_DEV_WEB_PORT. MMORPG_DEV_ZONE_ID=910 runs the
+# combat sandbox, a fight by the fresh rules (#1945), instead of Greyhaven. A closed tab's character
 # stays for MMORPG_RECONNECT_GRACE_TICKS (default 150, 2.5 seconds at 60 Hz).
 set -euo pipefail
 
@@ -26,7 +27,8 @@ readonly TRANSPORT_PORT="${MMORPG_DEV_TRANSPORT_PORT:-4433}"
 readonly STATUS_PORT="${MMORPG_DEV_STATUS_PORT:-8080}"
 readonly WEB_PORT="${MMORPG_DEV_WEB_PORT:-5173}"
 readonly GRACE_TICKS="${MMORPG_RECONNECT_GRACE_TICKS:-150}"
-readonly ZONE_ID=1
+# 910 is the combat sandbox, a fight by the fresh rules (#1945).
+readonly ZONE_ID="${MMORPG_DEV_ZONE_ID:-1}"
 readonly READY_TIMEOUT_SECONDS=60
 
 usage() {

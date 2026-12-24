@@ -38,9 +38,17 @@ pub const START: [i32; 2] = [0, 1_000];
 pub const START_FACING: u16 = 32_768;
 /// Where a fallen trainee's spirit rises, beside the start.
 const GRAVEYARD: [i32; 2] = [0, 1_700];
-/// Player spawn slots, unused by the sandbox's arrivals, stand in the pen behind the floor.
+/// Player spawn slots of a page's own sandbox, whose arrivals stand at [`START`] instead: in the
+/// pen behind the floor, out of every opponent's way.
 const SPAWN_GRID: SpawnGrid = SpawnGrid {
     origin: [-1_550, 2_300],
+    columns: 32,
+    spacing: 100,
+};
+/// Player spawn slots of a sandbox a zone host runs (#1945), whose players arrive as in any zone:
+/// on the fight floor's south half.
+const HOSTED_SPAWN_GRID: SpawnGrid = SpawnGrid {
+    origin: [-1_550, 300],
     columns: 32,
     spacing: 100,
 };
@@ -66,7 +74,7 @@ pub const fn walls() -> [([i32; 2], [i32; 2]); 5] {
     ]
 }
 
-fn definition() -> Result<ZoneDefinition, ZoneError> {
+fn definition(spawns: SpawnGrid) -> Result<ZoneDefinition, ZoneError> {
     let mut colliders = vec![StaticCollider {
         id: 1,
         position: [0, -50, 0],
@@ -81,7 +89,7 @@ fn definition() -> Result<ZoneDefinition, ZoneError> {
                 half_extents: [half[0], WALL_HALF_HEIGHT, half[1]],
             }),
     );
-    ZoneDefinition::with_spawn_grid(STANDARD_GRAVITY, SPAWN_GRID, colliders)
+    ZoneDefinition::with_spawn_grid(STANDARD_GRAVITY, spawns, colliders)
 }
 
 /// One group of opponents: `count` creatures of `template` at `level`, standing abreast
@@ -204,17 +212,23 @@ fn spawns(
 /// The sandbox's floor with `opponents` of `templates` ([`spawnable`] ones): validated like any
 /// zone's, so an opponent standing in a wall or another body is refused. Players may fight each
 /// other (the partner), and the content is [`ZoneContent::is_sandbox`]; the game adds its
-/// creatures' abilities, its feel and its seed.
+/// creatures' abilities, its feel and its seed. Players of a `hosted` one arrive on the floor by
+/// its spawn slots; a page puts its own trainee at [`START`].
 ///
 /// # Errors
 /// An unknown template, too many creatures or a placement the content refuses.
 pub fn floor(
     templates: Vec<crate::CreatureTemplate>,
     opponents: &[Opponent],
+    hosted: bool,
 ) -> Result<ZoneContent, ZoneError> {
     let spawns = spawns(opponents, &templates)?;
     Ok(ZoneContent::new(
-        definition()?,
+        definition(if hosted {
+            HOSTED_SPAWN_GRID
+        } else {
+            SPAWN_GRID
+        })?,
         ZoneAreas::default(),
         templates,
         spawns,

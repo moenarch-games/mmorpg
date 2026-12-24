@@ -37,6 +37,8 @@ pub(crate) const FLINCH_TICKS: u8 = 15;
 /// A humanoid foe's stride, in radians a second at a full walk; a wolf's.
 const HUMANOID_GAIT: f32 = 10.0;
 const WOLF_GAIT: f32 = 16.0;
+/// A sampled wolf's stride phase wraps here, in source frames: both its cycles fit evenly.
+const WOLF_CYCLE: f32 = 1040.0;
 /// How fast a beast's crouch and stretch ease off between attacks, in shares a second.
 const CROUCH_EASE: f32 = 4.0;
 const STRETCH_EASE: f32 = 5.0;
@@ -160,6 +162,17 @@ impl FoeKind {
     #[must_use]
     pub fn attack(&self, index: u8) -> Option<&Attack> {
         self.attacks.get(usize::from(index))
+    }
+
+    /// How far a stride's phase ([`Foe::gait`]) runs before it repeats: a sampled wolf's frames,
+    /// else a whole turn.
+    #[must_use]
+    pub fn cycle(&self) -> f32 {
+        if self.sampled_wolf {
+            WOLF_CYCLE
+        } else {
+            core::f32::consts::TAU
+        }
     }
 
     /// The body's height in metres: what its stand is scaled by.
@@ -564,9 +577,9 @@ impl Foe {
     pub fn stride(&mut self, kind: &FoeKind, share: f32) {
         self.moving = share.clamp(0.0, 1.0);
         if kind.sampled_wolf {
-            // In source frames. Both cycles wrap evenly over 1040 frames.
+            // In source frames.
             let speed = if self.moving > 0.05 { self.moving } else { 1. };
-            self.gait = (self.gait + speed * 24. / f32::from(TICK_HZ)) % 1040.;
+            self.gait = (self.gait + speed * 24. / f32::from(TICK_HZ)) % WOLF_CYCLE;
             return;
         }
         let rate = match kind.build {
@@ -740,6 +753,18 @@ impl Foe {
                 None => FoeFigure::Wolf(self.wolf(stand)),
             },
         }
+    }
+
+    /// Whether the weapon cuts in the tick the foe is at, as its [`FoeEvent::Cut`] said.
+    #[must_use]
+    pub fn cutting(&self, kind: &FoeKind) -> bool {
+        self.doing(kind)
+            .is_some_and(|(attack, tick)| match &attack.way {
+                Way::Motion(motion) => motion
+                    .cut
+                    .is_some_and(|cut| tick > cut.from && tick <= cut.to),
+                Way::Lunge(_) => false,
+            })
     }
 
     /// The weapon's line at `sample` of [`SWEEP_STEPS`] between the last tick (0) and this one

@@ -4,7 +4,8 @@ import type { PartyRequestInput } from "../generated/mmorpg-wasm/mmorpg_wasm.js"
 import type { ProjectionView, UnitRecords } from "../replication";
 import type { ContentCatalog } from "./catalog";
 import type { SceneryProvider } from "./scenery";
-import type { SandboxHost } from "./sandbox";
+import type { FightHost, SandboxHost } from "./sandbox";
+import type { PredictionHandle } from "./own-body-prediction";
 import type { SandboxPlayback } from "./sandbox-playback";
 
 /**
@@ -75,11 +76,19 @@ export type WorldSource = {
   hitboxDebug?(): HitboxView | null;
   /**
    * The zone's fresh fighters at the tick the view shows (#1904), where this page hosts the zone: all the page draws of
-   * a fighter under the fresh fighting rules. Null outside a fight that plays by them; absent on other sources.
+   * a fighter under the fresh fighting rules. Null outside a fight that plays by them; absent on other sources, whose
+   * fighters the unit presenter rebuilds from the projections (`UnitPresenter.fightSkeletons`, #1945).
    */
   fightSkeletons?(): readonly FightSkeleton[] | null;
   /** The creatures that fight on a skeleton this tick (#1916), drawn by the same drawer; null outside the fresh rules. */
   foeSkeletons?(): readonly FoeSkeleton[] | null;
+  /**
+   * Answers the viewer's own fresh fight (#1945) where another host runs the zone: the prediction the projections keep
+   * true. Null without one, as while dead; absent where this page hosts the zone, whose {@link sandbox} answers.
+   */
+  fight?(): FightHost | null;
+  /** The prediction {@link fight} answers from: the frame draws the viewer's own fighter from it. */
+  prediction?(): PredictionHandle | null;
   /** The combat sandbox's fight (#1783), where this page hosts the zone; else absent. */
   sandbox?(): SandboxHost | null;
   /**
