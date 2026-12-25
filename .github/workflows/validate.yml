@@ -26,7 +26,7 @@ jobs:
       pages-validation: ${{ steps.pages-scope.outputs.pages-validation }}
       allow-skipped: ${{ steps.pages-scope.outputs.allow-skipped }}
       rust: ${{ steps.pages-scope.outputs.rust }}
-      rust_partitions: ${{ steps.detect.outputs.rust_partitions }}
+      rust_shards: ${{ steps.detect.outputs.rust_shards }}
       clippy: ${{ steps.pages-scope.outputs.clippy }}
       work-contract: ${{ steps.pages-scope.outputs.work-contract }}
       runtime-budgets: ${{ steps.pages-scope.outputs.runtime-budgets }}
@@ -127,12 +127,12 @@ jobs:
             settings_only=false
           fi
           printf 'settings_only=%s\n' "$settings_only" >> "$GITHUB_OUTPUT"
-          # The workspace tests are throughput-bound (about 46 CPU-minutes on a 4-core runner), so they
-          # run as three nextest partitions on parallel runners (#1417); the settings shortcut needs one.
+          # The workspace tests run in shards on parallel runners (#1417, scripts/ci-test-shards.py); the
+          # settings shortcut needs one runner.
           if [[ "$settings_only" == "true" ]]; then
-            echo 'rust_partitions=[1]' >> "$GITHUB_OUTPUT"
+            echo 'rust_shards=[{"shard": "settings", "partition": "1/1"}]' >> "$GITHUB_OUTPUT"
           else
-            echo 'rust_partitions=[1, 2, 3]' >> "$GITHUB_OUTPUT"
+            echo "rust_shards=$(python3 scripts/ci-test-shards.py matrix)" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Validate the work-complexity contract's structure
@@ -253,12 +253,11 @@ jobs:
               print("allow-skipped=" + json.dumps([job for job, active in selected.items() if not active]), file=output)
 
   rust:
-    # Format, `cargo check` and the workspace tests, the tests split into nextest partitions on
-    # parallel runners (#1417): one 4-core runner took 11-18 minutes for them alone. Every
-    # partition compiles the test binaries from main's warm dependency cache, which is faster
-    # than shipping a built archive between jobs. The native client's gamepad backend (gilrs)
-    # links libudev; the dev and test builds read the fetched asset bundles.
-    name: rust (${{ matrix.partition }})
+    # Format, `cargo check`, the examples and the workspace tests, the tests in shards on parallel
+    # runners (#1417). A shard compiles only the test binaries it runs (scripts/ci-test-shards.py), from
+    # main's warm dependency cache; an archive of all of them is 1.8 GB. The native client's gamepad
+    # backend (gilrs) links libudev; the dev and test builds read the fetched asset bundles.
+    name: rust (${{ matrix.shard }} ${{ matrix.partition }})
     needs: scope
     if: needs.scope.outputs.rust == 'true'
     runs-on: ubuntu-latest
@@ -269,14 +268,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        partition: ${{ fromJSON(needs.scope.outputs.rust_partitions) }}
+        include: ${{ fromJSON(needs.scope.outputs.rust_shards) }}
     concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-rust-${{ matrix.partition }}
+      group: ${{ github.workflow }}-${{ github.ref }}-rust-${{ matrix.shard }}-${{ matrix.partition }}
       cancel-in-progress: true
     env:
       FULL_VALIDATION: ${{ needs.scope.outputs.full_validation }}
       SETTINGS_ONLY: ${{ needs.scope.outputs.settings_only }}
-      PARTITION: ${{ matrix.partition }}/${{ strategy.job-total }}
+      SHARD: ${{ matrix.shard }}
+      PARTITION: ${{ matrix.partition }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -323,31 +323,49 @@ jobs:
             scripts/ci-install-nextest.sh
           fi
       - name: Check formatting
-        if: matrix.partition == 1
+        if: matrix.shard == 'client' || matrix.shard == 'settings'
         run: cargo fmt --all -- --check
       - name: Test the native dev script and typecheck the asset authoring adapter
-        if: matrix.partition == 1 && env.FULL_VALIDATION == 'true'
+        if: matrix.shard == 'client' && env.FULL_VALIDATION == 'true'
         run: |
           python3 scripts/test-dev-native.py
           cd web && bunx --no-install tsc --noEmit -p tsconfig.assets.json
       # Ordinary runs test the production configuration: Physics Engine only, without the
       # `physics-ab` feature that compiles Rapier (owner decision 2026-11-23, #1117); full
       # validation's --all-features adds the Rapier A/B comparison. GPU tests are #[ignore]d. The
-      # long journeys start first within each partition (.config/nextest.toml, #540).
+      # long journeys start first within each shard (.config/nextest.toml, #540).
       - name: Test
         run: |
           set -euo pipefail
-          if [[ "$FULL_VALIDATION" == "true" ]]; then
-            cargo nextest run --workspace --all-features --locked --partition "count:${PARTITION}"
-          elif [[ "$SETTINGS_ONLY" == "true" ]]; then
+          if [[ "$SETTINGS_ONLY" == "true" ]]; then
             cargo test -p mmorpg-client --lib settings::tests --locked
-          else
-            cargo nextest run --workspace --locked --partition "count:${PARTITION}"
+            exit 0
           fi
+          features=()
+          if [[ "$FULL_VALIDATION" == "true" ]]; then features=(--all-features); fi
+          targets="$(python3 scripts/ci-test-shards.py args "$SHARD" "${features[@]}")"
+          mapfile -t targets <<< "$targets"
+          if [[ "$SHARD" == "client" ]]; then
+            # Its Pages reference tests load the release WASM module and build it when it is missing. Built
+            # beside the test binaries it costs the job nothing; inside a test it took five minutes.
+            (cd web && exec bun -e 'import { buildWasm } from "./scripts/build-wasm"; buildWasm();') &
+            wasm=$!
+            cargo nextest run --workspace --locked "${features[@]}" "${targets[@]}" --no-run
+            wait "$wasm"
+          fi
+          cargo nextest run --workspace --locked "${features[@]}" "${targets[@]}" --partition "count:${PARTITION}"
+      # The shards build only the examples that hold tests; these are the others, as a plain
+      # `cargo test` compiles them.
+      - name: Build the examples
+        if: matrix.shard == 'client'
+        run: |
+          features=()
+          if [[ "$FULL_VALIDATION" == "true" ]]; then features=(--all-features); fi
+          cargo build --workspace --examples --profile test --locked "${features[@]}"
       # Full validation builds only the WASM target here: Clippy and nextest (--all-features)
       # already compile and link every native target (#1087). Ordinary runs keep `cargo check`.
       - name: Build
-        if: matrix.partition == 1
+        if: matrix.shard == 'client' || matrix.shard == 'settings'
         run: |
           set -euo pipefail
           if [[ "$FULL_VALIDATION" == "true" ]]; then
