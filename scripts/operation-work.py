@@ -5,9 +5,14 @@ Runs the deterministic zone (`mmorpg-protocol`, `mmorpg-core`, `sim-foundation`)
 (`mmorpg-presentation`, `mmorpg-wasm`) work examples and the browser operations' Bun entry
 point (`web/scripts/work-evidence.ts`), and wraps their samples with the contract's suite and
 SHA-256. Counters only; nothing is timed.
+
+CI measures the parts on parallel runners: `--part <name> <out.json>` builds and runs one of `PARTS`, and the
+collector merges the files in the directory `OPERATION_WORK_PARTS` names instead of measuring. Without that
+variable it builds and runs everything itself.
 """
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -57,11 +62,38 @@ EXAMPLES = [
     ("mmorpg-wasm", "seeded_content"),
     ("mmorpg-local-host", "zone_build_work"),
 ]
+# The parts CI measures side by side, by the packages whose examples each runs, balanced by their build time (each
+# package's features rebuild the crates below it). `browser` runs no example: it measures the browser operations.
+# Every package of `EXAMPLES` belongs to exactly one part.
+PARTS = {
+    "zone": ["sim-foundation", "sim-movement", "mmorpg-core", "mmorpg-game-server", "mmorpg-control-plane"],
+    "client": ["mmorpg-presentation", "mmorpg-client-model", "mmorpg-client"],
+    "page": ["mmorpg-protocol", "mmorpg-wasm", "mmorpg-local-host"],
+    "browser": [],
+}
 
 
-def feature_flags(features: list) -> list:
+def feature_flags(features) -> list:
     """An example's `required-features` (`wal_frame_work` measures the postgres-gated storage worker)."""
     return ["--features", ",".join(features)] if features else []
+
+
+def build_examples(examples: list) -> None:
+    """One build per example, exactly as `cargo run` selects it, so the measuring runs reuse the same feature
+    resolution instead of rebuilding."""
+    for package, example, *features in examples:
+        subprocess.run(["cargo", "build", "-q", "--locked", "--release", "-p", package, "--example", example, *feature_flags(features)],
+                       cwd=ROOT, check=True)
+
+
+def run_example(package: str, example: str, *features: str) -> list:
+    """One work example's operations."""
+    run = subprocess.run(
+        ["cargo", "run", "-q", "--locked", "--release", "-p", package, "--example", example, *feature_flags(features)],
+        cwd=ROOT, check=True, capture_output=True, text=True, timeout=1800,
+    )
+    return json.loads(run.stdout)["operations"]
+
 
 def merge(operations: list, incoming: list) -> None:
     """Adds `incoming` operations; one already present (`unit-frame`, from `presentation_work` and
@@ -95,36 +127,72 @@ def browser_operations() -> list:
         return json.loads(out.read_text())["operations"]
 
 
+def build_browser_module() -> None:
+    """Both release WASM modules, as the page builds them: only this build covers `mmorpg-webgpu` for wasm32 on a
+    change that skips the Pages validation."""
+    subprocess.run(["bun", "scripts/build-wasm.ts"], cwd=ROOT / "web", check=True)
+
+
 def prebuild() -> int:
     """Compiles what the collector runs (`--prebuild`): every release work example and the release WASM
     module. coding-tooling gives the collector ten minutes, which a cold CI runner spends compiling, so
     scripts/ci-work-contract.sh builds first and the collector only measures."""
-    # One build per example, exactly as `cargo run` selects it, so the collector's runs reuse the
-    # same feature resolution instead of rebuilding.
-    for package, example, *features in EXAMPLES:
-        subprocess.run(["cargo", "build", "-q", "--locked", "--release", "-p", package, "--example", example, *feature_flags(features)],
-                       cwd=ROOT, check=True)
-    subprocess.run(["bun", "scripts/build-wasm.ts"], cwd=ROOT / "web", check=True)
+    build_examples(EXAMPLES)
+    build_browser_module()
     return 0
 
 
+def contract_sha256() -> str:
+    return hashlib.sha256((ROOT / ".performance" / "contract.json").read_bytes()).hexdigest()
+
+
+def part_examples(part: str) -> list:
+    return [entry for entry in EXAMPLES if entry[0] in PARTS[part]]
+
+
+def measure_part(part: str, out: Path) -> int:
+    """Builds and measures one part (`--part`), for the collector of another job to merge."""
+    examples = part_examples(part)
+    build_examples(examples)
+    measured = {f"{package}/{example}": run_example(package, example, *features) for package, example, *features in examples}
+    if part == "browser":
+        build_browser_module()
+        measured["browser"] = browser_operations()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({"contractSha256": contract_sha256(), "measured": measured}))
+    return 0
+
+
+def measured_parts(directory: Path) -> dict:
+    """Every part's measurements. A part that is missing or measured another contract is an error."""
+    measured = {}
+    for part in PARTS:
+        file = json.loads((directory / f"{part}.json").read_text())
+        if file["contractSha256"] != contract_sha256():
+            raise SystemExit(f"part {part} measured another revision of .performance/contract.json")
+        measured.update(file["measured"])
+    return measured
+
+
 def main() -> int:
+    if sorted(package for packages in PARTS.values() for package in packages) != sorted({entry[0] for entry in EXAMPLES}):
+        raise SystemExit("scripts/operation-work.py: every package of EXAMPLES belongs to exactly one of PARTS")
     if sys.argv[1:] == ["--prebuild"]:
         return prebuild()
-    contract_bytes = (ROOT / ".performance" / "contract.json").read_bytes()
-    contract = json.loads(contract_bytes)
+    if len(sys.argv) == 4 and sys.argv[1] == "--part" and sys.argv[2] in PARTS:
+        return measure_part(sys.argv[2], Path(sys.argv[3]))
+    if sys.argv[1:]:
+        raise SystemExit(f"usage: operation-work.py [--prebuild | --part {'|'.join(PARTS)} <out.json>]")
+    parts = os.environ.get("OPERATION_WORK_PARTS")
+    measured = measured_parts(Path(parts)) if parts else None
     operations = []
     for package, example, *features in EXAMPLES:
-        run = subprocess.run(
-            ["cargo", "run", "-q", "--locked", "--release", "-p", package, "--example", example, *feature_flags(features)],
-            cwd=ROOT, check=True, capture_output=True, text=True, timeout=1800,
-        )
-        merge(operations, json.loads(run.stdout)["operations"])
-    merge(operations, browser_operations())
+        merge(operations, measured[f"{package}/{example}"] if measured else run_example(package, example, *features))
+    merge(operations, measured["browser"] if measured else browser_operations())
     evidence = {
         "schemaVersion": "coding-tooling/work-evidence/v1",
-        "suite": contract["suite"],
-        "contractSha256": hashlib.sha256(contract_bytes).hexdigest(),
+        "suite": json.loads((ROOT / ".performance" / "contract.json").read_text())["suite"],
+        "contractSha256": contract_sha256(),
         "operations": operations,
     }
     json.dump(evidence, sys.stdout)
