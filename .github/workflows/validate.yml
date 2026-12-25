@@ -239,6 +239,7 @@ jobs:
           code = os.environ.get("RUST_CHANGED") == "true" or not paths or any(
               path.startswith("web/") or path in ["scripts/runtime_budget.py", "scripts/test_runtime_budget.py", "scripts/operation-work.py"] for path in paths)
           selected["work-contract"] = os.environ.get("FULL_VALIDATION") == "true" or (pr and code and not relabelled)
+          selected["work-evidence"] = selected["work-contract"]
           # The Rapier A/B test runs only where its own inputs change (#1390; #1117 keeps it out of
           # ordinary runs): its drivers and workloads, the bot scenarios it replays, this file, and
           # the code both backends move characters with (#1660): sim-foundation's physics and
@@ -404,20 +405,25 @@ jobs:
           RUSTDOCFLAGS: -D rustdoc::broken_intra_doc_links
         run: cargo doc --workspace --no-deps --all-features --locked
 
-  work-contract:
-    # The work-complexity contract (.performance/contract.json, #1120) against deterministic counters
-    # from the Rust work examples and the browser measurements (web/scripts/work-evidence.ts), on every
-    # PR and merge-queue run that changes Rust or browser code and under full validation (#1256).
-    # Its release and WASM dependencies have their own cache, seeded on main (#1417): restored from the
+  work-evidence:
+    # The measurements of the work-complexity contract, for `work-contract` to check: the Rust work
+    # examples and the browser operations, in parts on parallel runners (`PARTS` in
+    # scripts/operation-work.py). In one job their release builds ran one after another for 15-20 minutes.
+    # The release and WASM dependencies have their own cache, seeded on main (#1417): restored from the
     # test cache they compiled from scratch in every run.
+    name: work-evidence (${{ matrix.part }})
     needs: scope
     if: needs.scope.outputs.work-contract == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [zone, client, page, browser]
     concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-work-contract
+      group: ${{ github.workflow }}-${{ github.ref }}-work-evidence-${{ matrix.part }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -458,7 +464,46 @@ jobs:
           export PATH="$HOME/.bun/bin:$PATH"
           (cd web && bun install --frozen-lockfile)
           scripts/fetch-bundles.sh
+      - name: Measure
+        env:
+          PART: ${{ matrix.part }}
+        run: python3 scripts/operation-work.py --part "$PART" "artifacts/work-evidence/$PART.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: work-evidence-${{ matrix.part }}
+          path: artifacts/work-evidence/
+          if-no-files-found: error
+          retention-days: 7
+
+  work-contract:
+    # The work-complexity contract (.performance/contract.json, #1120) against deterministic counters
+    # from the Rust work examples and the browser measurements (web/scripts/work-evidence.ts), on every
+    # PR and merge-queue run that changes Rust or browser code and under full validation (#1256).
+    needs: [scope, work-evidence]
+    if: needs.scope.outputs.work-contract == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-work-contract
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: work-evidence-*
+          path: artifacts/work-evidence
+          merge-multiple: true
+      - name: Install Bun
+        env:
+          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+        run: scripts/ci-install-bun.sh
       - name: Check the work-complexity contract
+        env:
+          OPERATION_WORK_PARTS: ${{ github.workspace }}/artifacts/work-evidence
         run: scripts/ci-work-contract.sh
 
   runtime-budgets:
@@ -715,7 +760,7 @@ jobs:
       github.event.label.name == 'browser-evidence' || github.event.label.name == 'full-validation'))) &&
       'merge-ready' || 'validation-summary' }}
     if: ${{ always() }}
-    needs: [scope, rust, clippy, work-contract, runtime-budgets, physics-ab, studio-frontend, pages-validation]
+    needs: [scope, rust, clippy, work-evidence, work-contract, runtime-budgets, physics-ab, studio-frontend, pages-validation]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -723,5 +768,5 @@ jobs:
       - uses: moritzbrantner/reusable-workflows/.github/actions/merge-ready@858803b5ce092c1bc9981f215ceab43066bc1ca8
         with:
           needs: ${{ toJSON(needs) }}
-          required: '["scope", "rust", "clippy", "work-contract", "runtime-budgets", "physics-ab", "studio-frontend", "pages-validation"]'
+          required: '["scope", "rust", "clippy", "work-evidence", "work-contract", "runtime-budgets", "physics-ab", "studio-frontend", "pages-validation"]'
           allow-skipped: ${{ needs.scope.outputs.allow-skipped || '[]' }}
