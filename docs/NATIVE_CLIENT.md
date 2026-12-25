@@ -20,7 +20,7 @@ Review frames (#865): `python3 scripts/smoke-native.py --review-shots DIR` skips
 
 Creature material evidence (#1962): `MMORPG_CREATURE_SHOTS=<dir> cargo test -p mmorpg-client --lib creature_shots -- --ignored` writes the `greyhaven-monsters` creatures at the game camera as `<dir>/<creature>/native.png`, with the recorded projections and camera beside them; `uv run --with playwright scripts/review-shots.py --gpu --renderer webgpu --combat-recordings <dir> --still` (or `webgl2`) draws the same moments in the browser.
 
-Beast evidence (#1979): `MMORPG_BEAST_SHOTS=<dir> cargo test -p mmorpg-client --lib beast_shots -- --ignored` has a Warden fight a Young Boar and a Brown Bear to the death and writes every sixth tick at the game camera as `<dir>/<beast>/<tick>.png`.
+Beast evidence (#1979): `MMORPG_BEAST_SHOTS=<dir> cargo test -p mmorpg-client --lib beast_shots -- --ignored` watches a Young Boar and a Brown Bear wander, has a Warden fight them to the death and writes every eighth tick at the game camera as `<dir>/<beast>/<tick>.png`.
 
 ## Host World
 

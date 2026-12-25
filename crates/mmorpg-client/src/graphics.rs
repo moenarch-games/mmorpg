@@ -6329,9 +6329,9 @@ mod tests {
         });
     }
 
-    /// A Young Boar and a Brown Bear fought to their deaths by a Warden (#1979), at the shipped
-    /// game camera at noon: `<beast>/<tick>.png` in `MMORPG_BEAST_SHOTS`, 960×600 every sixth
-    /// tick, through standing, the charge or chase, attacks, hit reactions and the fall.
+    /// A Young Boar and a Brown Bear watched as they wander, then fought to their deaths by a
+    /// Warden who runs from them once (#1979), at the shipped game camera at noon:
+    /// `<beast>/<tick>.png` in `MMORPG_BEAST_SHOTS`, 960×600 every eighth tick of what they do.
     #[test]
     #[ignore = "requires a GPU; manual beast evidence"]
     fn beast_shots() {
@@ -6385,6 +6385,10 @@ mod tests {
                 let mut camera = OrbitCamera::default();
                 let mut sequence = 0;
                 let mut fallen = 0;
+                // The tick the fight starts, and the one the Warden stops running away.
+                let fight = 900;
+                let mut flight = None;
+                let mut frames = Vec::new();
                 for tick in 0..3_600_u32 {
                     let projection = zone.snapshot_for_player(1).unwrap();
                     let of = |kind, id| {
@@ -6405,23 +6409,34 @@ mod tests {
                         // A press the zone refuses (mid-reaction) is simply not made.
                         let _ = zone.apply_command(1, sequence, command);
                     };
-                    if tick == 60 {
+                    if tick == fight {
                         send(ZoneCommand::SetWeaponDrawn(true));
                     }
+                    if foe.health_percent < 80 && flight.is_none() {
+                        flight = Some(tick + 150);
+                    }
+                    let fleeing = flight.is_some_and(|until| tick < until);
                     let [from, to] = [warden.position, foe.position]
                         .map(mmorpg_presentation::geometry::position_f32);
                     let near = (to[0] - from[0]).hypot(to[2] - from[2]) < 1.8;
-                    if tick > 120 && tick % 6 == 0 && !foe.flags.dead {
+                    if tick > fight && tick % 6 == 0 && !foe.flags.dead {
                         send(ZoneCommand::Move {
-                            forward: i8::from(!near),
+                            forward: i8::from(fleeing || !near),
                             strafe: 0,
-                            facing,
+                            facing: if fleeing {
+                                facing.wrapping_add(32_768)
+                            } else {
+                                facing
+                            },
                         });
                     }
-                    if tick > 120 && tick % 50 == 0 && near && !foe.flags.dead {
+                    if tick > fight && tick % 50 == 0 && near && !fleeing && !foe.flags.dead {
                         send(ZoneCommand::Swing { facing, aim: None });
                     }
-                    if tick % 6 == 0 {
+                    // Standing still before the fight shows once.
+                    let shown =
+                        tick % 8 == 0 && (tick > fight || tick == 120 || foe.velocity != [0, 0, 0]);
+                    if shown {
                         println!(
                             "{name} {tick}: health {} velocity {:?} reaction {:?} dead {}",
                             foe.health_percent, foe.velocity, foe.flags.reaction, foe.flags.dead
@@ -6438,24 +6453,34 @@ mod tests {
                     let now = start + Duration::from_secs_f64(f64::from(tick) / 60.);
                     presentation.push(projection, now).unwrap();
                     let mut frame = presentation.frame(&world, now, view);
-                    if tick % 6 == 0 {
+                    if shown {
                         frame.lighting.set_hour(12.);
-                        let size = [960, 600];
-                        let pixels = readback(&frame, &[], view, size, None).await.unwrap();
-                        image::save_buffer(
-                            case.join(format!("{tick:04}.png")),
-                            &pixels,
-                            size[0],
-                            size[1],
-                            image::ExtendedColorType::Rgba8,
-                        )
-                        .unwrap();
+                        frames.push((tick, frame, view));
                     }
                     if fallen > 120 {
                         break;
                     }
                     zone.advance_tick().unwrap();
                 }
+                let ticks: Vec<_> = frames.iter().map(|&(tick, ..)| tick).collect();
+                let size = [960, 600];
+                readback_each(
+                    frames.into_iter().map(|(_, frame, view)| (frame, view)),
+                    size,
+                    false,
+                    |index, pixels| {
+                        image::save_buffer(
+                            case.join(format!("{:04}.png", ticks[index])),
+                            &pixels,
+                            size[0],
+                            size[1],
+                            image::ExtendedColorType::Rgba8,
+                        )
+                        .unwrap();
+                    },
+                )
+                .await
+                .unwrap();
             }
         });
     }
