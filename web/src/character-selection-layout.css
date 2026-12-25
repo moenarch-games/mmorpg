@@ -192,9 +192,12 @@
  * (beneath the panels, which stay usable) and a gold sigil turns over the character's spot. The
  * veil lifts once, onto the character; it is never a stand-in figure.
  */
-.preview-surface { display: flex; }
+.preview-frame { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); }
+.preview-frame > * { grid-area: 1 / 1; }
 .stage-loader {
+  position: relative;
   margin: auto;
+  max-width: 100%;
   display: grid;
   justify-items: center;
   gap: var(--ui-space-md);
@@ -214,7 +217,29 @@
 .stage-loader[data-state="revealed"]::before,
 .stage-loader[data-state="failed"]::before { opacity: 0; }
 .stage-loader[data-state="revealed"] > * { opacity: 0; transform: scale(.94); }
+.stage-loader[hidden] { display: none; }
 .stage-loader[data-state="failed"] .stage-loader-sigil { display: none; }
+.stage-loader-progress { display: flex; align-items: center; gap: .6rem; color: var(--ui-color-text-muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
+.stage-loader-progress[hidden], .stage-loader[data-state="failed"] .stage-loader-progress { display: none; }
+.stage-loader-progress progress { width: min(14rem, 45vw); height: .5rem; accent-color: var(--ui-color-gold); }
+.stage-loader-progress span:empty { display: none; }
+/* A stalled or failed start: readable over the stage, or over a character already on it, with the way to try again. */
+.stage-loader:is([data-stalled], [data-state="failed"]) { padding: 1rem 1.25rem; border: 1px solid var(--panel-border); border-radius: .5rem; background: rgb(9 14 17 / 92%); }
+.stage-loader:is([data-stalled], [data-state="failed"]) .stage-loader-text { max-width: 26rem; color: var(--ui-color-text); font-size: .9rem; letter-spacing: 0; line-height: 1.5; }
+.stage-loader-reload {
+  min-height: 2.75rem;
+  padding: .5rem 1.2rem;
+  border: 1px solid var(--ui-color-gold);
+  border-radius: .3rem;
+  background: #182522;
+  color: var(--ui-color-gold-bright);
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.stage-loader-reload:hover { background: #30453d; }
+.stage-loader-reload:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+.stage-loader:not([data-stalled], [data-state="failed"]) .stage-loader-reload { display: none; }
 .stage-loader-text { margin: 0; color: var(--ui-color-text-muted); font-size: .8rem; letter-spacing: .06em; text-align: center; }
 
 /* The logo's mark (content/ui/logo.json), its gem breathing, with an arc turning around it. */

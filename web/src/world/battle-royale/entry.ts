@@ -92,6 +92,9 @@ export class BattleRoyaleEntry {
       const select = document.createElement("select"); select.id = `arena-slot-${slot}`;
       label.append(select); equipment.append(label); this.#equipment.push(select);
     });
+    this.#drawClasses();
+    this.#classDescription.textContent = " ";
+    for (const select of [this.#look, ...this.#equipment]) { select.replaceChildren(new Option("Loading…", "")); }
     const query = new URLSearchParams(window.location.search);
     this.#hostedBaseline = query.get("arenaDiagnostics") === "1" && query.get("netcode") === "baseline";
     const server = query.get("arenaServer") ?? "";
@@ -150,10 +153,11 @@ export class BattleRoyaleEntry {
   #show(): void {
     for (const root of Object.values(this.#roots)) { root.hidden = !this.selected; }
   }
-  ready(catalog: ContentCatalog): void {
-    this.#catalog = catalog; this.#presentation = new ArenaPresentation();
+  /** One tile per class, in the shared front end's words once its module has loaded. */
+  #drawClasses(): void {
+    this.#classGrid.replaceChildren();
     for (const choice of CHARACTER_CLASSES) {
-      const card = classCard(choice.id);
+      const card = this.#presentation ? classCard(choice.id) : { name: choice.name, role: choice.summary };
       const tile = document.createElement("label");
       tile.className = "arena-class-tile";
       tile.innerHTML = `<input type="radio" name="arena-class" id="arena-class-${choice.id}" value="${choice.id}"><strong></strong><small></small>`;
@@ -170,8 +174,12 @@ export class BattleRoyaleEntry {
       });
       this.#classGrid.append(tile);
     }
+  }
+  ready(catalog: ContentCatalog): void {
+    this.#catalog = catalog; this.#presentation = new ArenaPresentation();
+    this.#drawClasses();
     this.#equipment.forEach((select, index) => {
-      select.add(new Option("Empty", "0"));
+      select.replaceChildren(new Option("Empty", "0"));
       for (const item of catalog.items.values()) {
         if (item.slot === EQUIPMENT_SLOT_NAMES[index]) { select.add(new Option(item.name, String(item.id))); }
       }
@@ -190,6 +198,7 @@ export class BattleRoyaleEntry {
       new Option(`${character.name} · ${character.className}`, character.id, false, character.id === selected)));
   }
   #describeClass(): void {
+    if (!this.#presentation) { return; }
     this.#classDescription.textContent = classCard(this.#classId).description;
   }
   #describe(): void {
