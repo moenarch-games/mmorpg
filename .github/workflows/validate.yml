@@ -288,7 +288,7 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: rust
+          shared-key: rust-tests
           save-if: false
       - name: Restore the asset bundles
         if: needs.scope.outputs.asset_cache_key != ''
@@ -403,7 +403,7 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: rust
+          shared-key: rust-tests
           save-if: false
       - name: Restore the asset bundles
         if: needs.scope.outputs.asset_cache_key != ''
@@ -627,7 +627,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cache: [rust, work-contract]
+        # rust-cache's key leaves out Cargo.toml's profiles: a profile change that rebuilds the
+        # dependencies needs a new name here and in the jobs that restore it.
+        cache: [rust-tests, work-contract]
     concurrency:
       group: ${{ github.workflow }}-seed-cargo-cache-${{ matrix.cache }}
       cancel-in-progress: false
@@ -682,7 +684,7 @@ jobs:
           CACHE: ${{ matrix.cache }}
         run: |
           set -euo pipefail
-          if [[ "$CACHE" == "rust" ]]; then
+          if [[ "$CACHE" == "rust-tests" ]]; then
             cargo test --workspace --no-run --locked
             (cd web && bun scripts/build-wasm.ts)
             cargo check --workspace --locked
