@@ -1490,6 +1490,8 @@ class BrowserAcceptance(unittest.TestCase):
         self.page = self.watch(self.context.new_page())
         self.page.goto(self.url)
         expect(self.page.locator("#character-stage-loader")).to_be_hidden(timeout=self.remaining_ms(STAGE_LOAD_MS))
+        # On a GPU the character stands before the splash has left, and the splash takes the touch.
+        expect(self.page.locator("#splash")).to_have_count(0)
         surface = self.page.locator("#preview-surface")
         surface.scroll_into_view_if_needed()
         self.frames(10)
