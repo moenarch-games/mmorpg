@@ -346,12 +346,18 @@ jobs:
           targets="$(python3 scripts/ci-test-shards.py args "$SHARD" "${features[@]}")"
           mapfile -t targets <<< "$targets"
           if [[ "$SHARD" == "client" ]]; then
-            # Its Pages reference tests load the release WASM module and build it when it is missing. Built
-            # beside the test binaries it costs the job nothing; inside a test it took five minutes.
+            # Its Pages reference tests load the release WASM module and build it when it is missing: five
+            # minutes inside a test, less beside the build of the test binaries. nextest then runs the
+            # binaries it listed; a second Cargo build would compile mmorpg-client again.
             (cd web && exec bun -e 'import { buildWasm } from "./scripts/build-wasm"; buildWasm();') &
             wasm=$!
-            cargo nextest run --workspace --locked "${features[@]}" "${targets[@]}" --no-run
+            cargo metadata --format-version 1 --locked > "$RUNNER_TEMP/metadata.json"
+            cargo nextest list --workspace --locked "${features[@]}" "${targets[@]}" \
+              --list-type binaries-only --message-format json > "$RUNNER_TEMP/binaries.json"
             wait "$wasm"
+            cargo nextest run --cargo-metadata "$RUNNER_TEMP/metadata.json" \
+              --binaries-metadata "$RUNNER_TEMP/binaries.json" --partition "count:${PARTITION}"
+            exit 0
           fi
           cargo nextest run --workspace --locked "${features[@]}" "${targets[@]}" --partition "count:${PARTITION}"
       # The shards build only the examples that hold tests; these are the others, as a plain
