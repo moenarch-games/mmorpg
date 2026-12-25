@@ -678,9 +678,9 @@ const RUNNER_SKELETON: [Segment; 18] = [
 ];
 
 /// The bear's and the boar's (#1979, their shared rig of asset-tooling #961): the spine from the
-/// hips to the chest and on to the skull's joint, the head to the muzzle and the jaw under it,
-/// each leg hip–knee–paw–toes. The shoulders' skin counts to the trunk they hang from, the bear's
-/// six neck vertices to the chest; the tail holds no volume.
+/// hips to the chest and on to the skull's joint, from there the head to the muzzle and the jaw to
+/// its own tip, each leg hip–knee–paw–toes. The shoulders' skin counts to the trunk they hang
+/// from, the bear's six neck vertices to the chest; the tail holds no volume.
 const BEAR_SKELETON: [Segment; 16] = [
     seg(
         B,
@@ -695,7 +695,7 @@ const BEAR_SKELETON: [Segment; 16] = [
         &["Chest", "ShoulderFL", "ShoulderFR", "Neck"],
     ),
     seg(H, Bone("Head"), Tip("Head"), &["Head", "EarL", "EarR"]),
-    seg(H, Bone("Jaw"), Tip("Jaw"), &["Jaw"]),
+    seg(H, Bone("Head"), Tip("Jaw"), &["Jaw"]),
     seg(L, Bone("LegFL"), Bone("ShinFL"), &["LegFL"]),
     seg(L, Bone("ShinFL"), Bone("PawFL"), &["ShinFL"]),
     seg(L, Bone("PawFL"), Tip("PawFL"), &["PawFL"]),
