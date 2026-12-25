@@ -65,6 +65,9 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           prefix-key: pages
+          # Main's runs save it. A pull request's or queue entry's own 750 MB copy reaches no other ref
+          # and pushed main's caches out of the repository's 10 GB (#1417).
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # The prebuilt CLI must match the Rust crate resolved in Cargo.lock.
       - name: Resolve wasm-bindgen version from Cargo.lock
         id: wasm_bindgen_version
@@ -104,9 +107,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
         run: scripts/ci-asset-cache.sh
+      # Validate's seed-asset-cache job saves them on main.
       - name: Restore the asset bundles
         if: steps.assets.outputs.key != ''
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ steps.assets.outputs.paths }}
           key: ${{ steps.assets.outputs.key }}
