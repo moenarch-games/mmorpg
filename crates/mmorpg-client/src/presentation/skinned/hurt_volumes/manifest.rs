@@ -308,7 +308,19 @@ pub(super) fn fitted_groups(kind: Kind) -> Vec<Group> {
     // A two-joint leg is two volumes (#1692): its upper leg, then its shin and paw.
     const QUADRUPED: [Group; 10] = [
         (Head, &["Head", "Jaw", "Neck", "EarL", "EarR"]),
-        (Torso, &["Body", "Hips", "Chest"]),
+        (
+            Torso,
+            &[
+                "Body",
+                "Hips",
+                "Spine",
+                "Chest",
+                "ShoulderFL",
+                "ShoulderFR",
+                "ShoulderHL",
+                "ShoulderHR",
+            ],
+        ),
         (Leg, &["LegFL"]),
         (Leg, &["ShinFL", "PawFL"]),
         (Leg, &["LegFR"]),
@@ -544,7 +556,7 @@ pub(super) fn skeleton(kind: Kind) -> Option<&'static [Segment]> {
     Some(match kind {
         Kind::Ranger => &HUMANOID,
         Kind::Wolf | Kind::Stag => &RUNNER_SKELETON,
-        Kind::Bear | Kind::Boar => &HOOFED_SKELETON,
+        Kind::Bear | Kind::Boar => &BEAR_SKELETON,
         Kind::Ram => &RAM_SKELETON,
         Kind::Badger => &BADGER_SKELETON,
         Kind::Lynx => &LYNX_SKELETON,
@@ -665,29 +677,42 @@ const RUNNER_SKELETON: [Segment; 18] = [
     ),
 ];
 
-/// The bear's and the boar's (#1718 slice 3): the body from the hips to the skull's joint, the
-/// head on to the muzzle, and each leg hip–knee–hoof, the shin ending at its tip (no paw bone).
-/// The tail holds no volume.
-const HOOFED_SKELETON: [Segment; 10] = [
-    seg(B, Bone("Body"), Bone("Head"), &["Body"]),
+/// The bear's and the boar's (#1979, their shared rig of asset-tooling #961): the spine from the
+/// hips to the chest and on to the skull's joint, the head to the muzzle and the jaw under it,
+/// each leg hip–knee–paw–toes. The shoulders' skin counts to the trunk they hang from, the bear's
+/// six neck vertices to the chest; the tail holds no volume.
+const BEAR_SKELETON: [Segment; 16] = [
     seg(
-        H,
-        Bone("Head"),
-        Tip("Head"),
-        &["Head", "Jaw", "EarL", "EarR"],
+        B,
+        Bone("Body"),
+        Bone("Chest"),
+        &["Body", "Spine", "ShoulderHL", "ShoulderHR"],
     ),
+    seg(
+        B,
+        Bone("Chest"),
+        Bone("Head"),
+        &["Chest", "ShoulderFL", "ShoulderFR", "Neck"],
+    ),
+    seg(H, Bone("Head"), Tip("Head"), &["Head", "EarL", "EarR"]),
+    seg(H, Bone("Jaw"), Tip("Jaw"), &["Jaw"]),
     seg(L, Bone("LegFL"), Bone("ShinFL"), &["LegFL"]),
-    seg(L, Bone("ShinFL"), Tip("ShinFL"), &["ShinFL"]),
+    seg(L, Bone("ShinFL"), Bone("PawFL"), &["ShinFL"]),
+    seg(L, Bone("PawFL"), Tip("PawFL"), &["PawFL"]),
     seg(L, Bone("LegFR"), Bone("ShinFR"), &["LegFR"]),
-    seg(L, Bone("ShinFR"), Tip("ShinFR"), &["ShinFR"]),
+    seg(L, Bone("ShinFR"), Bone("PawFR"), &["ShinFR"]),
+    seg(L, Bone("PawFR"), Tip("PawFR"), &["PawFR"]),
     seg(L, Bone("LegHL"), Bone("ShinHL"), &["LegHL"]),
-    seg(L, Bone("ShinHL"), Tip("ShinHL"), &["ShinHL"]),
+    seg(L, Bone("ShinHL"), Bone("PawHL"), &["ShinHL"]),
+    seg(L, Bone("PawHL"), Tip("PawHL"), &["PawHL"]),
     seg(L, Bone("LegHR"), Bone("ShinHR"), &["LegHR"]),
-    seg(L, Bone("ShinHR"), Tip("ShinHR"), &["ShinHR"]),
+    seg(L, Bone("ShinHR"), Bone("PawHR"), &["ShinHR"]),
+    seg(L, Bone("PawHR"), Tip("PawHR"), &["PawHR"]),
 ];
 
-/// The ram's (#1718 slice 3): as [`HOOFED_SKELETON`], the body to the neck and the neck to the
-/// skull's joint.
+/// The ram's (#1718 slice 3): the body from the hips to the neck, the neck to the skull's joint,
+/// the head on to the muzzle, and each leg hip–knee–hoof, the shin ending at its tip (no paw
+/// bone). The tail holds no volume.
 const RAM_SKELETON: [Segment; 11] = [
     seg(B, Bone("Body"), Bone("Neck"), &["Body"]),
     seg(H, Bone("Neck"), Bone("Head"), &["Neck"]),
@@ -702,7 +727,8 @@ const RAM_SKELETON: [Segment; 11] = [
     seg(L, Bone("ShinHR"), Tip("ShinHR"), &["ShinHR"]),
 ];
 
-/// The badger's (#1718 slice 3): as [`HOOFED_SKELETON`], each leg hip–knee–paw–claws.
+/// The badger's (#1718 slice 3): the body from the hips to the skull's joint, the head on to the
+/// muzzle, and each leg hip–knee–paw–claws. The tail holds no volume.
 const BADGER_SKELETON: [Segment; 14] = [
     seg(B, Bone("Body"), Bone("Head"), &["Body"]),
     seg(H, Bone("Head"), Tip("Head"), &["Head", "Jaw"]),

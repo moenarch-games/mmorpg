@@ -141,6 +141,23 @@ pub struct Clips {
     pub rest: Option<&'static str>,
     /// A beast's two attacks and its alert (#889), for a model that has them.
     pub bites: Option<BiteClips>,
+    /// The ground speeds in metres per second at which `walk` and `run` keep a planted foot still
+    /// (#1979), for a beast whose descriptor states them (`travelSpeed`). The zone measures its
+    /// gait tables at the rates they give, so both clients take them from here.
+    pub travel_speeds: Option<[f64; 2]>,
+}
+
+impl Clips {
+    /// The ground speed `clip` keeps a planted foot still at, when it is a gait that states one.
+    #[must_use]
+    pub fn travel_speed(self, clip: &str) -> Option<f64> {
+        let [walk, run] = self.travel_speeds?;
+        if clip == self.walk {
+            Some(walk)
+        } else {
+            (clip == self.run).then_some(run)
+        }
+    }
 }
 
 /// A beast's two attacks and its alert (#889), for a model that has them.
@@ -196,6 +213,7 @@ const WILD_CLIPS: Clips = Clips {
         alert: "Alert",
         follow: None,
     }),
+    travel_speeds: None,
 };
 
 /// The six beasts the zone fights first, the wolf, rat, boar, bear, cave spider and marsh lurker,
@@ -329,6 +347,13 @@ const BOAR_CLIPS: Clips = Clips {
         alert: "Alert",
         follow: Some(("Attack_B", None)),
     }),
+    travel_speeds: Some([0.4551, 2.2386]),
+    ..BEAST_CLIPS
+};
+
+/// The wildlife release's bear: the beasts' clip set at its own walk and run speeds (#1979).
+const BEAR_CLIPS: Clips = Clips {
+    travel_speeds: Some([0.6396, 3.0151]),
     ..BEAST_CLIPS
 };
 
@@ -1526,10 +1551,12 @@ impl Kind {
                 }),
                 rest: None,
                 bites: None,
+                travel_speeds: None,
             },
             // The wildlife release's beasts (#889) share one clip set, with their own hit
             // reactions (#1672).
-            Self::Wolf | Self::Rat | Self::Bear | Self::Spider | Self::Lurker => BEAST_CLIPS,
+            Self::Wolf | Self::Rat | Self::Spider | Self::Lurker => BEAST_CLIPS,
+            Self::Bear => BEAR_CLIPS,
             Self::Boar => BOAR_CLIPS,
             Self::Lynx => LYNX_CLIPS,
             Self::Adder => ADDER_CLIPS,
