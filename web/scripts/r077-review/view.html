@@ -19,7 +19,8 @@
     .conversation p{margin:5px 0}.conversation button,#travel{background:#304d3c;color:#fff}
     .note{font-size:13px;font-weight:600;color:#40523c;margin:8px 0}.note:empty{display:none}
     footer{position:absolute;bottom:14px;left:18px;background:#faf8efe8;border-radius:4px;padding:5px 10px;font-size:12px}
-    details{position:absolute;right:8px;bottom:8px;font-size:11px;color:#435040;background:#faf8efda;padding:3px}
+    body>details{position:absolute;right:8px;bottom:8px;font-size:11px;color:#435040;background:#faf8efda;padding:3px}
+    .more{margin-top:10px}.more summary{padding:6px 0;font-weight:600;cursor:pointer}.more summary:focus-visible{outline:2px solid #345941}
     pre{white-space:pre-wrap;max-width:min(420px,85vw);max-height:30vh;overflow:auto}
     dialog{padding:10px;border:0;border-radius:4px;background:#faf8ef;color:#24271e}
     dialog img{display:block;max-width:90vw;max-height:78dvh;object-fit:contain}
@@ -36,7 +37,7 @@
     @media(max-width:550px){
       .panel{inset:auto 8px 8px;width:auto;max-height:43dvh;padding:10px 12px}
       .panel h1{font-size:24px}.panel p{font-size:13px;margin:6px 0}
-      footer{display:none}details{bottom:auto;top:8px}
+      .more{margin-top:4px}footer{display:none}body>details{bottom:auto;top:8px}
       .panel{max-height:48dvh;scrollbar-width:thin}
     }
     [data-embedded] .panel,[data-embedded] footer,[data-embedded] body>details{display:none}
@@ -51,14 +52,6 @@
     <p id="status" role="status">Loading the landscape…</p>
     <label for="viewpoint">Viewpoint</label>
     <select disabled id="viewpoint"><option value="region">Whole region</option></select>
-    <label id="isolate-label" hidden><input type="checkbox" id="isolate-asset"> Isolate selected asset</label>
-    <button id="open-house-plan" type="button" hidden>Inspect house footprint</button>
-    <div id="shingle-controls" hidden>
-      <label for="shingle-variation">Shingle variation <output id="shingle-value" for="shingle-variation"></output></label>
-      <input id="shingle-variation" type="range" min="0" max="100" step="1">
-    </div>
-    <label for="altitude">Tour camera</label>
-    <select id="altitude"><option value="ground">Walking · 1.5 m/s</option><option value="raised">Raised view · 30 m/s</option></select>
     <button disabled id="travel">Start guided walk</button>
     <div hidden id="tour-progress">
       <label for="station">Along route <output id="mileage" for="station"></output></label>
@@ -69,12 +62,24 @@
       <strong id="speaker"></strong><p id="reply"></p><button id="action" hidden></button>
     </section>
     <p id="note" role="status" class="note"></p>
-    <!-- workflow link -->
-    <button id="save-camera" type="button">Copy camera link</button>
-    <output id="camera-feedback" class="note" aria-live="polite"></output>
-    <button id="open-map">Open regional map</button>
-    <button id="open-sources">Inspect published assets</button>
-    <button id="open-fit" hidden>Compare grid route and spline</button>
+    <label id="isolate-label" hidden><input type="checkbox" id="isolate-asset"> Isolate selected asset</label>
+    <button id="open-house-plan" type="button" hidden>Inspect house footprint</button>
+    <!-- Closed on a phone (view.ts), so the panel leaves the landscape in view. -->
+    <details class="more" id="more" open>
+      <summary>Options, map and assets</summary>
+      <label for="altitude">Tour camera</label>
+      <select id="altitude"><option value="ground">Walking · 1.5 m/s</option><option value="raised">Raised view · 30 m/s</option></select>
+      <div id="shingle-controls" hidden>
+        <label for="shingle-variation">Shingle variation <output id="shingle-value" for="shingle-variation"></output></label>
+        <input id="shingle-variation" type="range" min="0" max="100" step="1">
+      </div>
+      <!-- workflow link -->
+      <button id="save-camera" type="button">Copy camera link</button>
+      <output id="camera-feedback" class="note" aria-live="polite"></output>
+      <button id="open-map">Open regional map</button>
+      <button id="open-sources">Inspect published assets</button>
+      <button id="open-fit" hidden>Compare grid route and spline</button>
+    </details>
   </section>
   <dialog id="map" aria-label="Regional map">
     <img src="MAP_IMAGE" alt="Relief, town, cave, summit, workplaces and routes through r077">
