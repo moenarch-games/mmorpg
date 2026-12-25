@@ -72,8 +72,10 @@ export class BattleRoyaleEntry {
       </div>
       <div id="arena-hosted" class="arena-hosted"><label>Match server<input id="arena-server" type="url" placeholder="https://host:4433/game/matches/br-0000000000000001" autocomplete="off"></label>
       <details><summary>Development certificate</summary><label>Certificate hash<input id="arena-cert-hash" type="text" autocomplete="off" spellcheck="false"></label></details></div>
-      <div id="arena-netcode" class="arena-hosted"><label>Netcode trial<select id="arena-netcode-option"><option value="">Off</option></select></label>
-      <label>Simulated round trip<select id="arena-netcode-delay"></select></label></div>
+      <details id="arena-netcode" class="arena-developer"><summary>Developer options</summary>
+        <p>For testing how the game feels over a slow connection. Leave them off to just play.</p>
+        <div class="arena-hosted"><label>Netcode trial<select id="arena-netcode-option"><option value="">Off</option></select></label>
+        <label>Simulated round trip<select id="arena-netcode-delay"></select></label></div></details>
       <p id="arena-setup-note" class="arena-setup-note"></p>`;
     this.#classGrid = element(roots.classes, "#arena-classes-grid");
     this.#classDescription = element(roots.classes, "#arena-class-description");
@@ -107,6 +109,7 @@ export class BattleRoyaleEntry {
     if (trial) {
       this.#netcodeOption.value = trial.option;
       this.#netcodeDelay.value = String(trial.roundTripMs);
+      this.#netcode.setAttribute("open", "");
     }
     this.#showRoute();
     for (const input of roots.route.querySelectorAll<HTMLInputElement>('input[name="arena-mode"]')) {

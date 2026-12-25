@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#11161c" />
-    <meta name="description" content="Single-player browser tech demo for the mmorpg repository: the shared Rust zone simulation runs in the page through WebAssembly." />
-    <title>MMORPG · character selection</title>
+    <meta name="description" content="A role-playing game in the browser. Create a character and explore Greyhaven Vale, or practise fighting in the Battle Royale arena. No account needed." />
+    <title>Greyhaven MMORPG</title>
     <script>
       // Runs before the game's own script has downloaded: when that fails, or it cannot start in this browser, the
       // opening splash says so. main.ts sets `data-started` once it runs, and reports what fails from then on.
@@ -38,6 +38,7 @@
       <span class="aim-reticle" aria-hidden="true"></span>
       <section id="character-select" class="character-select" data-hat="wayfarer-hood" aria-labelledby="selection-title">
         <div class="selection-brand">
+          <a class="way-back" hidden>← Back to the previous page</a>
           <nav id="mode-tabs" class="mode-tabs" role="tablist" aria-label="Choose what to play"></nav>
           <select id="activity-choice" aria-label="Activity" hidden><option value="world">Greyhaven Vale</option><option value="battle-royale">Battle Royale PvP</option></select>
           <p id="selection-title" class="selection-title">Choose your character</p>
@@ -403,14 +404,29 @@
         <progress id="experience-bar" max="1" value="0" aria-labelledby="experience-status"></progress>
         <p id="progression-feedback" aria-live="polite"></p>
       </section>
-      <dialog id="game-menu" class="game-menu" aria-labelledby="game-menu-title">
+      <aside id="entry-help" class="entry-help" aria-labelledby="entry-help-title" hidden>
+        <h2 id="entry-help-title"></h2>
+        <p id="entry-help-goal"></p>
+        <dl id="entry-help-list" class="controls-list"></dl>
+        <p class="controls-note">The game menu lists all controls.</p>
+        <button id="entry-help-close" type="button">Got it</button>
+      </aside>
+      <dialog id="game-menu"class="game-menu" aria-labelledby="game-menu-title">
         <div id="game-menu-entries">
           <h2 id="game-menu-title">Game menu</h2>
           <button id="game-menu-resume" type="button">Resume</button>
+          <button id="game-menu-controls" type="button">Controls</button>
           <button id="game-menu-settings" type="button">Settings</button>
           <button id="game-menu-edit-hud" type="button">Edit HUD</button>
           <button id="game-menu-reset" type="button">Reset Character</button>
           <button id="return-to-characters" type="button">Characters</button>
+          <a class="way-back" hidden>Back to the previous page</a>
+        </div>
+        <div id="controls-help" class="controls-help" role="group" aria-labelledby="controls-help-title" hidden>
+          <h2 id="controls-help-title">Controls</h2>
+          <dl id="controls-list" class="controls-list"></dl>
+          <p class="controls-note">Change the keys in Settings, under Controls.</p>
+          <button id="controls-help-back" type="button">Back</button>
         </div>
         <div id="reset-character" class="reset-character" role="group" aria-labelledby="reset-character-title" hidden>
           <h2 id="reset-character-title">Reset Character?</h2>

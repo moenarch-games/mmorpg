@@ -321,6 +321,57 @@
 }
 .game-menu button:hover { background: #30453d; }
 .game-menu button:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+.way-back { color: var(--ui-color-gold-bright); font-size: .85rem; text-underline-offset: .2em; }
+.way-back[hidden] { display: none; }
+.way-back:focus-visible { outline: 2px solid var(--ui-color-focus); outline-offset: 3px; }
+.selection-brand .way-back { display: inline-block; margin-bottom: .5rem; padding: .2rem 0; }
+.selection-brand .way-back[hidden] { display: none; }
+.game-menu .way-back { display: block; margin-top: .9rem; padding: .5rem 0; text-align: center; }
+
+/* The controls (hud/controls-help.ts): the whole list in the game menu, the first of it on a card beside the world. */
+.controls-help { max-width: 24rem; }
+.controls-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: .45rem .9rem; margin: 0; font-size: .85rem; line-height: 1.35; }
+.controls-list dt { display: flex; gap: .2rem; }
+.controls-list dd { margin: 0; color: #cfdcd2; }
+.controls-note { margin: .8rem 0 0; color: var(--ui-color-text-muted); font-size: .78rem; }
+.entry-help {
+  position: fixed;
+  z-index: 3;
+  bottom: 5.5rem;
+  left: 1rem;
+  width: min(21rem, calc(100vw - 2rem));
+  padding: .9rem 1rem 1rem;
+  border: 1px solid var(--panel-border);
+  border-radius: .5rem;
+  background: rgb(9 14 20 / 88%);
+  color: var(--ui-color-text);
+  /* The world beneath keeps its clicks and drags; only the button takes them. */
+  pointer-events: none;
+}
+.entry-help[hidden] { display: none; }
+.entry-help h2 { margin: 0 0 .3rem; font-size: 1rem; }
+.entry-help > p:not(.controls-note) { margin: 0 0 .7rem; font-size: .85rem; line-height: 1.4; }
+.entry-help button {
+  min-height: 2.5rem;
+  margin-top: .7rem;
+  padding: .4rem 1.1rem;
+  border: 1px solid var(--ui-color-gold);
+  border-radius: .3rem;
+  background: #182522;
+  color: var(--ui-color-gold-bright);
+  font: inherit;
+  font-size: .85rem;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.entry-help button:hover { background: #30453d; }
+.entry-help button:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+/* A phone has its buttons on the screen: only the goal shows, clear of the menu on the right and the hotbar below. */
+:root[data-input="touch"] .entry-help { top: 10rem; right: 6rem; bottom: auto; left: .4rem; width: auto; max-width: 21rem; padding: .7rem .8rem; }
+:root[data-input="touch"] .entry-help .controls-list { display: none; }
+:root[data-input="touch"] .controls-help .controls-note { display: none; }
+/* A short window has no room for the list between the frames and the status line. */
+@media (max-height: 720px) { .entry-help .controls-list { display: none; } }
 /* Reset Character's confirmation (#1525) takes the menu's place until answered. */
 .game-menu [hidden] { display: none; }
 .reset-character { max-width: 22rem; }

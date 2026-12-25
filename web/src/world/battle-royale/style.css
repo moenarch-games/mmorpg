@@ -14,7 +14,7 @@ body[data-activity="battle-royale"] #character-creation { display: none; }
 body[data-activity="battle-royale"] .character-select .selection-actions { justify-self: stretch; width: auto; }
 body[data-activity="battle-royale"] .continuation-panel .world-destination { display: none; }
 /* The bottom bar reads left to right: arena route, Settings, then the primary action. */
-body[data-activity="battle-royale"] .continuation-controls .enter-world { order: 2; flex: 0 1 20rem; }
+body[data-activity="battle-royale"] .continuation-controls .enter-world { order: 2; flex: 0 1 20rem; align-self: flex-end; }
 body[data-activity="battle-royale"] .continuation-secondary { flex: 1 1 24rem; }
 body[data-activity="battle-royale"] .continuation-secondary .selection-settings { margin-left: auto; }
 
@@ -107,6 +107,14 @@ body[data-activity="battle-royale"] .continuation-secondary .selection-settings 
 .arena-hosted[hidden] { display: none; }
 .arena-hosted > label { display: flex; align-items: center; gap: var(--ui-space-sm); }
 .arena-hosted #arena-server { width: min(26rem, 60vw); }
+/* Options only a tester needs: closed, on a line of their own when open. */
+.arena-developer { color: var(--ui-color-text-muted); font-size: .78rem; }
+.arena-developer[hidden] { display: none; }
+.arena-developer[open] { flex-basis: 100%; }
+.arena-developer summary { padding: .5rem .2rem; cursor: pointer; }
+.arena-developer summary:focus-visible { outline: 2px solid var(--ui-color-focus); outline-offset: 1px; }
+.arena-developer p { margin: 0 0 var(--ui-space-xs); }
+.arena-developer select { min-height: 2.4rem; }
 .arena-setup-note { flex-basis: 100%; margin: 0; color: var(--ui-color-text-muted); font-size: .72rem; }
 
 @media (max-width: 1000px) {
