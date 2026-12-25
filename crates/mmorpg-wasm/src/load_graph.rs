@@ -3,7 +3,7 @@
 //! pieces, which `RegionArt` loads by.
 
 use mmorpg_presentation::load_graph::{
-    Client, Closures, LoadTracker, NodeState, Phase, ZoneArt, region_models,
+    AreaGround, Client, Closures, LoadTracker, NodeState, Phase, ZoneArt, region_models,
 };
 use wasm_bindgen::prelude::*;
 
@@ -13,8 +13,7 @@ use crate::scenery;
 fn zone_art() -> &'static ZoneArt {
     static ART: scenery::PerZone<ZoneArt> = scenery::PerZone::new();
     ART.get(|_| {
-        // The unit models by area as `regionModels` lists them; kit placements over the
-        // presented zone's areas, as the page's `areaAt` finds them.
+        // The unit models by area as `regionModels` lists them.
         let regions = region_models(
             &mmorpg_greyhaven::greyhaven_vale::content(),
             mmorpg_greyhaven::greyhaven_vale::areas(),
@@ -32,7 +31,18 @@ fn zone_art() -> &'static ZoneArt {
                 ))
             })
             .collect();
+        // Near the areas' rectangles on the page, not their larger traced outlines, which would
+        // hold Enter World for kits far from where the area is played (#1972).
+        let grounds: Vec<AreaGround> = scenery::area_exports(scenery::hosted_areas())
+            .iter()
+            .map(|area| AreaGround {
+                id: area.id,
+                min_xz: area.min_xz,
+                max_xz: area.max_xz,
+            })
+            .collect();
         art.place_kits(
+            &grounds,
             kits.iter()
                 .map(|(kit, models)| (kit.as_str(), models.as_slice())),
         );
@@ -177,7 +187,7 @@ impl LoadGraph {
 }
 
 /// The placed kits of area `spawn`'s surroundings, which Enter World waits for with the rest of
-/// the entry tier (#1811, `ZoneArt::entry_kits`).
+/// the entry tier (#1811, `ZoneArt::entry_kits`), and which the page requests for it (#1972).
 #[wasm_bindgen(js_name = entryKits)]
 #[must_use]
 pub fn entry_kits(spawn: u32) -> Vec<String> {

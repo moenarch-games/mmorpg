@@ -22,17 +22,6 @@ export function shelteredOutpost(at: readonly [number, number], areas: readonly 
   return edge > EXIT_LOOKAHEAD_UNITS ? outpost : null;
 }
 
-/** Whether a placed model's anchor is within `paddingUnits` of an area's XZ bounds. */
-export function kitNearArea(source: PlacedKitSource, area: Area, unitsPerMetre: number, paddingUnits: number): boolean {
-  return source.placements.some(({ matrix }) => {
-    const x = matrix[12]! * unitsPerMetre;
-    const z = matrix[14]! * unitsPerMetre;
-    const dx = Math.max(area.minXz[0] - x, 0, x - area.maxXz[0]);
-    const dz = Math.max(area.minXz[1] - z, 0, z - area.maxXz[1]);
-    return dx * dx + dz * dz <= paddingUnits * paddingUnits;
-  });
-}
-
 /** Trigger a not-yet-needed kit when walking near one of its real placements. */
 export function kitNearPoint(source: PlacedKitSource, at: readonly [number, number], unitsPerMetre: number, radiusUnits: number): boolean {
   return source.placements.some(({ matrix }) => {
