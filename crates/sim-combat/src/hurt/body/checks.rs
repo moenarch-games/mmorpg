@@ -261,7 +261,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Wolf", "react-Stagger", "hurt.p95"),
     ("Wolf", "react-Knockback", "hurt.p95"),
     ("Wolf", "react-Shove", "hurt.p95"),
-    ("Boar", "idle", "hurt.max"),
     ("Stag", "idle", "hurt.p95"),
     ("Stag", "idle", "hurt.max"),
     ("Stag", "walk", "hurt.p95"),

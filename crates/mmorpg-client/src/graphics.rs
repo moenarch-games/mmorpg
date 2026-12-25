@@ -6329,6 +6329,162 @@ mod tests {
         });
     }
 
+    /// A Young Boar and a Brown Bear watched as they wander, then fought to their deaths by a
+    /// Warden who runs from them once (#1979), at the shipped game camera at noon:
+    /// `<beast>/<tick>.png` in `MMORPG_BEAST_SHOTS`, 960×600 every eighth tick of what they do.
+    #[test]
+    #[ignore = "requires a GPU; manual beast evidence"]
+    fn beast_shots() {
+        use mmorpg_core::{
+            CharacterId, CharacterRecord, ClassChoice, EntityKind, PLAYER_HALF_EXTENTS_UNITS,
+            PlayerClass, Sex, ZoneCommand,
+        };
+        use mmorpg_greyhaven::greyhaven_vale::units::templates;
+        let Some(directory) = std::env::var_os("MMORPG_BEAST_SHOTS") else {
+            return;
+        };
+        let directory = std::path::PathBuf::from(directory);
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let content = greyhaven_vale::content();
+            let scenery = greyhaven_vale_scenery();
+            let world = WorldScene::new(&scenery);
+            for (name, template, level) in [
+                ("young-boar", templates::YOUNG_BOAR, 3),
+                ("brown-bear", templates::BROWN_BEAR, 8),
+            ] {
+                let case = directory.join(name);
+                std::fs::create_dir_all(&case).unwrap();
+                let spawn = content
+                    .creature_spawns()
+                    .iter()
+                    .find(|spawn| spawn.template == template)
+                    .expect("the beast spawns in the vale");
+                let beast = spawn.id.get();
+                let [x, z] = [spawn.position[0], spawn.position[1] - 900];
+                let mut zone =
+                    ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+                let mut record = CharacterRecord::fresh(
+                    ZoneId::new(1),
+                    Arc::clone(&content),
+                    ClassChoice {
+                        class: PlayerClass::Warden,
+                        sex: Sex::Male,
+                    },
+                    CharacterId::new(name.to_owned()).unwrap(),
+                )
+                .unwrap();
+                record.level = level;
+                record.location.position = [x, zone.stand_y(x, z, PLAYER_HALF_EXTENTS_UNITS), z];
+                record.location.facing = 0;
+                zone.admit_character(1, &record).unwrap();
+                let start = Instant::now();
+                let mut presentation =
+                    Presentation::new(1, scenery.clone(), Arc::clone(&content), start).unwrap();
+                presentation.set_reduced_motion(false);
+                let mut camera = OrbitCamera::default();
+                let mut sequence = 0;
+                let mut fallen = 0;
+                // The tick the fight starts, and the one the Warden stops running away.
+                let fight = 900;
+                let mut flight = None;
+                let mut frames = Vec::new();
+                for tick in 0..3_600_u32 {
+                    let projection = zone.snapshot_for_player(1).unwrap();
+                    let of = |kind, id| {
+                        projection
+                            .entities
+                            .iter()
+                            .find(|unit| unit.kind == kind && unit.id == id)
+                    };
+                    let warden = of(EntityKind::Player, 1).unwrap();
+                    let Some(foe) = of(EntityKind::Creature, beast) else {
+                        break;
+                    };
+                    let [dx, dz] = [0, 2].map(|axis| foe.position[axis] - warden.position[axis]);
+                    let facing =
+                        mmorpg_core::trig::yaw_from_vector(dx, dz).unwrap_or(warden.facing);
+                    let mut send = |command| {
+                        sequence += 1;
+                        // A press the zone refuses (mid-reaction) is simply not made.
+                        let _ = zone.apply_command(1, sequence, command);
+                    };
+                    if tick == fight {
+                        send(ZoneCommand::SetWeaponDrawn(true));
+                    }
+                    if foe.health_percent < 80 && flight.is_none() {
+                        flight = Some(tick + 150);
+                    }
+                    let fleeing = flight.is_some_and(|until| tick < until);
+                    let [from, to] = [warden.position, foe.position]
+                        .map(mmorpg_presentation::geometry::position_f32);
+                    let near = (to[0] - from[0]).hypot(to[2] - from[2]) < 1.8;
+                    if tick > fight && tick % 6 == 0 && !foe.flags.dead {
+                        send(ZoneCommand::Move {
+                            forward: i8::from(fleeing || !near),
+                            strafe: 0,
+                            facing: if fleeing {
+                                facing.wrapping_add(32_768)
+                            } else {
+                                facing
+                            },
+                        });
+                    }
+                    if tick > fight && tick % 50 == 0 && near && !fleeing && !foe.flags.dead {
+                        send(ZoneCommand::Swing { facing, aim: None });
+                    }
+                    // Standing still before the fight shows once.
+                    let shown =
+                        tick % 8 == 0 && (tick > fight || tick == 120 || foe.velocity != [0, 0, 0]);
+                    if shown {
+                        println!(
+                            "{name} {tick}: health {} velocity {:?} reaction {:?} dead {}",
+                            foe.health_percent, foe.velocity, foe.flags.reaction, foe.flags.dead
+                        );
+                    }
+                    fallen += u32::from(foe.flags.dead);
+                    // Beside the pair, so the beast is seen from its flank.
+                    camera.look_along(
+                        f32::from(facing) / 65_536. * std::f32::consts::TAU
+                            + std::f32::consts::FRAC_PI_3,
+                    );
+                    let focus = mmorpg_presentation::geometry::position_f32(foe.position);
+                    let view = camera.view_above_ground(focus, |x, z| world.surface_y(x, z));
+                    let now = start + Duration::from_secs_f64(f64::from(tick) / 60.);
+                    presentation.push(projection, now).unwrap();
+                    let mut frame = presentation.frame(&world, now, view);
+                    if shown {
+                        frame.lighting.set_hour(12.);
+                        frames.push((tick, frame, view));
+                    }
+                    if fallen > 120 {
+                        break;
+                    }
+                    zone.advance_tick().unwrap();
+                }
+                let ticks: Vec<_> = frames.iter().map(|&(tick, ..)| tick).collect();
+                let size = [960, 600];
+                readback_each(
+                    frames.into_iter().map(|(_, frame, view)| (frame, view)),
+                    size,
+                    false,
+                    |index, pixels| {
+                        image::save_buffer(
+                            case.join(format!("{:04}.png", ticks[index])),
+                            &pixels,
+                            size[0],
+                            size[1],
+                            image::ExtendedColorType::Rgba8,
+                        )
+                        .unwrap();
+                    },
+                )
+                .await
+                .unwrap();
+            }
+        });
+    }
+
     /// Replays the combat-mark acceptance recordings through the native world renderer.
     #[test]
     #[ignore = "requires a GPU and MMORPG_COMBAT_MARK_RECORDINGS"]

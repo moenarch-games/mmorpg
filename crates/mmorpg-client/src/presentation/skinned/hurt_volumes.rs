@@ -2499,6 +2499,33 @@ pub const fn get_up_ticks(plan: BodyPlan, reaction: HitReaction) -> u16 {{
     )
 }
 
+/// The bear and the boar walk and run at the ground speeds their release states (#1979), to the
+/// centimetre per second.
+#[test]
+fn travel_speeds_are_the_wildlife_descriptors() {
+    let descriptor: serde_json::Value =
+        serde_json::from_str(wild_descriptor::DESCRIPTOR).expect("the wildlife descriptor is JSON");
+    for kind in [Kind::Bear, Kind::Boar] {
+        let entry = descriptor["assets"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|entry| entry["key"].as_str() == kind.entry_key())
+            .expect("the release has the beast");
+        let clips = kind.clips();
+        for clip in [clips.walk, clips.run] {
+            let stated = entry["clips"][clip]["travelSpeed"]
+                .as_f64()
+                .expect("the gait states its speed");
+            let ours = clips.travel_speed(clip).expect("the gait has a speed");
+            assert!(
+                (ours - stated).abs() < 0.01,
+                "{kind:?} {clip}: {ours} m/s, the descriptor's {stated}"
+            );
+        }
+    }
+}
+
 #[test]
 fn hurt_volumes_follow_the_models() {
     mmorpg_greyhaven::install();

@@ -350,11 +350,14 @@ pub fn gait_rate(motions: Option<&Motions>, clip: &str, speed: f64, fallback: f3
         .and_then(|motions| motions.get(clip))
         .and_then(|motion| motion.ground_speed)
         .filter(|&ground| ground > 0.)
-        .map_or(fallback, |ground| {
-            #[allow(clippy::cast_possible_truncation)]
-            let rate = (speed / ground).clamp(GAIT_RATES[0], GAIT_RATES[1]) as f32;
-            rate
-        })
+        .map_or(fallback, |ground| paced(speed, ground))
+}
+
+/// The rate within [`GAIT_RATES`] at which a gait authored for `ground` metres per second keeps
+/// its planted foot still at `speed`.
+#[allow(clippy::cast_possible_truncation)]
+fn paced(speed: f64, ground: f64) -> f32 {
+    (speed / ground).clamp(GAIT_RATES[0], GAIT_RATES[1]) as f32
 }
 
 /// A loop's rate in thousandths (#1645): the one rounding the clients' phase and the zone's
@@ -1422,6 +1425,9 @@ impl Playback {
             };
             (directed.unwrap_or(clips.walk), walk_rate(speed))
         };
+        let fallback = clips
+            .travel_speed(clip)
+            .map_or(fallback, |ground| paced(speed, ground));
         Want::looped(clip, gait_rate(motions, clip, speed, fallback))
     }
 
