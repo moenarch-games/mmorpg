@@ -36,6 +36,7 @@ type Region = { shingles?: { mask: string; variation: number }; grass: GrassPayl
 const status = document.querySelector<HTMLParagraphElement>('#status')!;
 const select = document.querySelector<HTMLSelectElement>('#viewpoint')!;
 const travel = document.querySelector<HTMLButtonElement>('#travel')!;
+if (matchMedia('(max-width:550px)').matches) document.querySelector<HTMLDetailsElement>('#more')!.open = false;
 const WALKING_FOV = 43;
 const WEAVING_FOV = 65;
 const HEARTH_FOV = 59;
@@ -57,7 +58,9 @@ async function explore() {
   sky.material.uniforms.mieDirectionalG!.value = .8;
   sky.material.uniforms.sunPosition!.value.set(-.7, .3, .6).normalize();
   scene.add(sky);
-  const haze = new Fog(0xbcc9c1, 550, 5000);
+  const HAZE_NEAR = 550;
+  const HAZE_FAR = 5000;
+  const haze = new Fog(0xbcc9c1, HAZE_NEAR, HAZE_FAR);
   let outdoors = true;
   const atmosphere = (inside: boolean) => {
     outdoors = !inside;
@@ -314,6 +317,10 @@ async function explore() {
   const render = () => grassPreview.render(renderer, camera, outdoors, !isolate.checked);
   const draw = () => {
     sky.position.copy(camera.position);
+    // The haze starts behind what the camera looks at: from the overview's height it hid the whole region.
+    const viewed = camera.position.distanceTo(controls.target);
+    haze.near = HAZE_NEAR + viewed;
+    haze.far = HAZE_FAR + viewed;
     for (const {mesh, meadow} of forest) {
       const centre = mesh.boundingSphere?.center.clone().applyMatrix4(mesh.matrixWorld);
       const distance2 = centre ? camera.position.distanceToSquared(centre) : Infinity;
