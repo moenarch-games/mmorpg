@@ -20,6 +20,8 @@ Review frames (#865): `python3 scripts/smoke-native.py --review-shots DIR` skips
 
 Creature material evidence (#1962): `MMORPG_CREATURE_SHOTS=<dir> cargo test -p mmorpg-client --lib creature_shots -- --ignored` writes the `greyhaven-monsters` creatures at the game camera as `<dir>/<creature>/native.png`, with the recorded projections and camera beside them; `uv run --with playwright scripts/review-shots.py --gpu --renderer webgpu --combat-recordings <dir> --still` (or `webgl2`) draws the same moments in the browser.
 
+Beast evidence (#1979): `MMORPG_BEAST_SHOTS=<dir> cargo test -p mmorpg-client --lib beast_shots -- --ignored` watches a Young Boar and a Brown Bear wander, has a Warden fight them to the death and writes every eighth tick at the game camera as `<dir>/<beast>/<tick>.png`.
+
 ## Host World
 
 Build/install both native binaries together (`cargo build --locked -p mmorpg-client -p mmorpg-game-server`), then start `mmorpg-client` without `--class`. On the character screen, create or select a character and choose **Host World**. The game starts/reuses the sibling `mmorpg-zone-host`, waits for readiness and connects the owner through authenticated loopback WebTransport using its automatically generated certificate. The game-owned save is `<native configuration directory>/worlds/default/`: on Linux, `$XDG_CONFIG_HOME/mmorpg/worlds/default` or `~/.config/mmorpg/worlds/default`. `MMORPG_CONFIG_DIR` selects an isolated configuration directory and roster. Managed hosting serves Greyhaven (zone 1). The running host records its process ID in the save's `running.json`; if a host still holds the save but no longer answers (for example a hung older build), Host World names that process and asks you to stop it instead of starting a second writer (#1050).
