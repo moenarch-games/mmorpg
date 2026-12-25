@@ -249,7 +249,7 @@ pub struct AreaExport {
 /// Each area's rectangle for the scene (inclusive): in Greyhaven the ground it was designed
 /// round, which the Outpost's shelter and the region art follow, not its traced outline
 /// (#1063); elsewhere its bounding box.
-fn area_exports(areas: &ZoneAreas) -> Vec<AreaExport> {
+pub fn area_exports(areas: &ZoneAreas) -> Vec<AreaExport> {
     let greyhaven = areas == mmorpg_greyhaven::greyhaven_vale::areas();
     areas
         .areas()

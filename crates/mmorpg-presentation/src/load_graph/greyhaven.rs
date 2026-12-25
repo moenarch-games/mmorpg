@@ -168,8 +168,18 @@ pub struct ZoneArt {
 }
 
 /// A placed kit belongs to an area's surroundings when one of its placements is within this
-/// distance of the area's bounds (50 m, in units): the browser's `kitNearArea` padding.
+/// distance of the area's ground ([`AreaGround`]): 50 m, in units.
 pub const KIT_PADDING_UNITS: f64 = 5_000.;
+
+/// The ground of an area whose surroundings placed kits belong to ([`ZoneArt::place_kits`]):
+/// an inclusive rectangle in units. It may be smaller than the area's outline
+/// ([`AreaArt::min_xz`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AreaGround {
+    pub id: u32,
+    pub min_xz: [i32; 2],
+    pub max_xz: [i32; 2],
+}
 
 /// Per area in area order, the imported unit models its creature spawns use, and `residents`
 /// where a named resident (#418) or a humanoid enemy (#39) with an appearance preset stands
@@ -372,13 +382,16 @@ impl ZoneArt {
     }
 
     /// Places the placed kits: each kit's name with its placements' model matrices (metres),
-    /// as the browser's `kitModels` lists them. A kit then belongs to the surroundings of the
-    /// areas one of its placements stands within [`KIT_PADDING_UNITS`] of (`kitNearArea`).
-    pub fn place_kits<'a>(&mut self, kits: impl IntoIterator<Item = (&'a str, &'a [[f32; 16]])>) {
+    /// as the browser's `kitModels` lists them. A kit then belongs to the surroundings of each
+    /// area with one of its placements within [`KIT_PADDING_UNITS`] of the area's ground.
+    pub fn place_kits<'a>(
+        &mut self,
+        grounds: &[AreaGround],
+        kits: impl IntoIterator<Item = (&'a str, &'a [[f32; 16]])>,
+    ) {
         let unit = f64::from(mmorpg_core::UNITS_PER_METRE);
         for (kit, models) in kits {
-            let near = self
-                .areas
+            let near = grounds
                 .iter()
                 .filter(|area| {
                     models.iter().any(|model| {
@@ -716,7 +729,19 @@ mod tests {
             .expect("a far area")
             .clone();
         let far = at(far_area.min_xz[0] + 10, far_area.min_xz[1] + 10);
-        art.place_kits([("crag", &[centre][..]), ("climbing", &[far][..])]);
+        let grounds: Vec<AreaGround> = art
+            .areas
+            .iter()
+            .map(|area| AreaGround {
+                id: area.id,
+                min_xz: area.min_xz,
+                max_xz: area.max_xz,
+            })
+            .collect();
+        art.place_kits(
+            &grounds,
+            [("crag", &[centre][..]), ("climbing", &[far][..])],
+        );
         assert_eq!(art.entry_kits(spawn), vec!["crag"]);
         let plan = art.plan(Client::WebGl2, &[], Some(spawn), Closures::new());
         assert_eq!(

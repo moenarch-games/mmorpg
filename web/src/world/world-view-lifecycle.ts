@@ -8,7 +8,7 @@ import { wasm } from "../wasm";
 import { AmbientAnimals } from "./ambient-animals";
 import { ArtPrefetch } from "./art-prefetch";
 import { CompositionKit } from "./composition-kit";
-import { isOutpostArea, kitNearArea, kitNearPoint, shelteredOutpost } from "./crater-streaming";
+import { isOutpostArea, kitNearPoint, shelteredOutpost } from "./crater-streaming";
 import { EntryPrebuild, STATIC_PARTS, type DerivedParts, type EntryPreview, type PrebuildWork } from "./entry-prebuild";
 import type { GrassSpeciesParams } from "@moritzbrantner/three-lighting";
 import { Grass } from "./grass";
@@ -254,8 +254,8 @@ class PresentedZone {
   readonly gather: PlacedKit;
   readonly kits: readonly PlacedKit[];
   readonly #placedKits: PlacedKitEntry[];
-  /** Each area's entry kits (#1811, `entryKits`): the placed kits Enter World waits for there. */
-  readonly #entryKits = new Map<number, ReadonlySet<string>>();
+  /** Each area's entry kits (`#entryKits`), read from the shared plan once. */
+  readonly #entryKitsByArea = new Map<number, ReadonlySet<string>>();
   readonly #onProgress: () => void;
   readonly #regions: RegionArt | null;
   readonly buildMs: number;
@@ -384,23 +384,35 @@ class PresentedZone {
    */
   entryArtReady(id: number): boolean {
     if (!(this.#regions?.entryReady(id) ?? false)) { return false; }
-    let kits = this.#entryKits.get(id);
+    const kits = this.#entryKits(id);
+    return this.#placedKits.every((entry) => entry.settled || !kits.has(entry.source.kit));
+  }
+
+  /**
+   * The placed kits of area `id`'s surroundings (#1811, `entryKits`): the one list the page both requests
+   * (`#loadKitsForArea`) and waits for (`entryArtReady`), so entry never waits for a kit nobody asked for (#1972).
+   */
+  #entryKits(id: number): ReadonlySet<string> {
+    let kits = this.#entryKitsByArea.get(id);
     if (!kits) {
       kits = new Set(wasm.entryKits(id));
-      this.#entryKits.set(id, kits);
+      this.#entryKitsByArea.set(id, kits);
     }
-    return this.#placedKits.every((entry) => entry.settled || !kits.has(entry.source.kit));
+    return kits;
   }
 
   buildThrough(part: number): void {
     while (this.staticParts < part) { this.buildStaticPart(); }
   }
 
-  /** Prepare only the authored kits around the selected area, including the Outpost cliff rim. */
+  /**
+   * Prepare the nature kit, which the shared plan counts with the static world of every area, and only the authored kits
+   * around the selected area, including the Outpost cliff rim.
+   */
   #loadKitsForArea(area: Area): void {
-    const units = this.scenery.scenery.unitsPerMetre;
+    const kits = this.#entryKits(area.id);
     for (const entry of this.#placedKits) {
-      if (!entry.requested && kitNearArea(entry.source, area, units, 5_000)) {
+      if (!entry.requested && (entry.kit === this.nature || kits.has(entry.source.kit))) {
         entry.requested = true;
         loadPlacedKit(entry, this.#onProgress);
       }

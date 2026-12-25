@@ -91,4 +91,31 @@ describe("load graph (#1810)", () => {
     expect(art.all).toEqual(["Ranger", "Wolf", "Rat", "Boar", "Bear", "Spider", "Lurker", "Lynx", "Adder", "Bat", "Crayfish",
       "Stag", "Badger", "Ram", "Toad", "Mirefin", "Ogre", "Skeleton", "residents", "inn", "outpost", "settlement", "ambient"]);
   }, 300_000);
+
+  /**
+   * Enter World waits for `entryKits`, and the page requests the same list (#1972). Each name must be a kit the page
+   * places, or it is never requested; and the list is the kits within 50 m of the area's rectangle on the page, not of
+   * its larger traced outline, which held Wolfrun Woods for the forest beyond it.
+   */
+  test("every start area's entry kits are the page's placed kits near it", () => {
+    const { scenery, climbing, crag, gather, kits } = createSceneryProvider(wasm as unknown as SceneryContent);
+    const padding = (JSON.parse(wasm.loadBudgets()) as { entryKitPaddingUnits: number }).entryKitPaddingUnits;
+    const placed = [climbing, crag, gather, ...kits];
+    const wolfrun = scenery.areas.find((area) => area.name === "Wolfrun Woods")!;
+    for (const area of scenery.areas) {
+      const near = placed.filter(({ placements }) => placements.some(({ matrix }) => {
+        const x = matrix[12]! * scenery.unitsPerMetre;
+        const z = matrix[14]! * scenery.unitsPerMetre;
+        const dx = Math.max(area.minXz[0] - x, 0, x - area.maxXz[0]);
+        const dz = Math.max(area.minXz[1] - z, 0, z - area.maxXz[1]);
+        return dx * dx + dz * dz <= padding * padding;
+      }));
+      expect({ area: area.name, kits: wasm.entryKits(area.id) }).toEqual({ area: area.name, kits: near.map(({ kit }) => kit) });
+    }
+    const wolfrunKits = wasm.entryKits(wolfrun.id);
+    expect(wolfrunKits.length).toBeGreaterThan(0);
+    for (const distant of ["pines", "deadwood", "forest-floor"]) {
+      expect(wolfrunKits).not.toContain(distant);
+    }
+  }, 300_000);
 });
