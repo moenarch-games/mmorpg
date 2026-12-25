@@ -488,6 +488,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           prefix-key: runtime-budgets
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Restore main's runtime baseline
         if: github.event_name != 'push'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -525,6 +526,9 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-physics-ab
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -675,6 +679,9 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-studio-frontend
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -698,6 +705,9 @@ jobs:
   pages-validation:
     needs: scope
     if: needs.scope.outputs.pages-validation == 'true'
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-pages-validation
+      cancel-in-progress: true
     uses: ./.github/workflows/pages.yml
     with:
       full_validation: ${{ needs.scope.outputs.full_validation == 'true' }}
