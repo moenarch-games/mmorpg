@@ -484,6 +484,10 @@ WebGL 2 GPU time per pass, median ms:
 | reflections-medium | 12.07–13.57 (12 %) | 15.57–15.70 (1 %) | 7.59–9.67 (27 %) | 16.11–16.25 (1 %) | 9.76–11.25 (15 %) | 9.85–12.12 (23 %) |
 | reflections-off | 11.51–11.53 (0 %) | 12.64–17.83 (41 %) | 6.51–10.67 (64 %) | 12.41–16.44 (32 %) | 6.82–9.54 (40 %) | 8.29–10.67 (28 %) |
 
+## Unconfirmed lead: `bloom_upsample` in `woods` (#1790)
+
+An agent's sweep on 2026-12-09 (main `eca23975`) measured the `bloom_upsample` pass at **1.34 ms in `woods` against 0.12–0.13 ms in every other view**. The pass runs at constant resolution, so a tenfold spread is suspicious. It comes from **one native run on a shared GPU and is unconfirmed**; the sweep listed it for routing to render-engine ([finding](https://github.com/moenarch-games/mmorpg/issues/1790#issuecomment-7543107110)). The earlier runs in this report do not show it: `native-runs.json` has 0.12 ms for the pass in `woods` in the 1080p experiments, as in the other poses.
+
 ## What one level coarser looks like
 
 The woods pose as shipped (top) and with (a), every placement one level coarser (bottom),
