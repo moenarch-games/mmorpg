@@ -11,7 +11,7 @@ two sheer crags (`SHEER` below, the content's 4 and 12) have no climbable rock a
 keeps the rope up its smooth overhanging face (#621), down to the crown of its buttress.
 `GROUPS` and `IVY` below are the layout; the kit's rocks and the ground decide everything else.
 
-1. Export the highlands' ground and bodies (the same arguments as `SITE` and `HALF`):
+1. Export the highlands' ground and bodies:
 
        cargo run -p mmorpg-scenery --example export-site-context -- \\
            --centre 0,-45000 --half 20000,17000 > artifacts/crags/site.json
@@ -50,8 +50,6 @@ OUT = ROOT / 'content/greyhaven/dressing/crags.json'
 COLLISION = ROOT / 'crates/mmorpg-greyhaven/content/collision/greyhaven-dressing.json'
 NAME = 'Highland crags as outcrop groups (1195)'
 
-SITE = (0, -45000)
-HALF = (20000, 17000)
 # The crags by their index in `highlands::CRAGS`, at the centre of their old footprint (units).
 # Each outcrop: (asset, offset from the centre (x, z metres), yaw in degrees (+Z toward +X),
 # scale (x, y, z thousandths), grip). The first outcrop is the crag's core; a climbable core's
@@ -216,7 +214,7 @@ def ground(site, x, z):
     column = round((x - site['origin'][0]) / site['step'])
     row = round((z - site['origin'][1]) / site['step'])
     if not (0 <= column < site['columns'] and 0 <= row < site['rows']):
-        raise SystemExit('the site context does not cover the crags; widen HALF')
+        raise SystemExit('the site context does not cover the crags; widen --half')
     index = row * site['columns'] + column
     return min(site['ground'][index], site['surface'][index])
 

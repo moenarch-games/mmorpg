@@ -47,11 +47,6 @@ def compose_house(path, item, public, asset_tooling):
 
 
 
-def kit_part(key, name, x, z, quarters=0, *, y=0, variant="default"):
-    return {"name": name, "path": f"{KIT}/scenes/outpost.kit.{key}/{variant}.gltf",
-            "position": [x, y, z], "yaw": quarters * pi / 2}
-
-
 def select_house_forms(form, seed, size):
     if form == "mixed":
         start = seed % len(HOUSE_FORMS)

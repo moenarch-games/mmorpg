@@ -52,8 +52,6 @@ if name=='openssl':
  for flag in ['-keyout','-out']:
   if flag in sys.argv: pathlib.Path(sys.argv[sys.argv.index(flag)+1]).write_text('fixture')
  sys.exit(0)
-if name=='cargo' and 'metadata' in sys.argv:
- print(json.dumps({'target_directory':str(root/'target')})); sys.exit(0)
 if name=='cargo' and 'build' in sys.argv:
  captured=fingerprint(); record('build',fingerprint=captured)
  while (control/'block-build').exists(): time.sleep(.03)

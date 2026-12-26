@@ -96,7 +96,6 @@ def main():
                     time.sleep(0.05)
                 command = [str(binaries / f"mmorpg-client{suffix}"), "--url", f"https://127.0.0.1:{port}/game/matches/zone-1", "--certificate", str(certificate)]
                 client_step(root, [*command, "--smoke"], "native client --smoke", args.client_timeout)
-                # The world health-bar pixel check went with the world bars (#1651); its nameplate successor is #1860.
                 subprocess.run([
                     "cargo", "test", "--locked", "-p", "mmorpg-client", "--lib",
                     "the_projected_combat_hud_changes_gpu_pixels", "--", "--ignored", "--nocapture",

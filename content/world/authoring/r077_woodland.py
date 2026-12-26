@@ -588,17 +588,16 @@ def _emit_nature_trees(emit_tree, surface, batches, mixed_rolls, conifer_share, 
         path = f"scenery/greyhaven-trees.kit/scenes/{key}/{lod}.gltf"
         emit_tree(path, f"Grown {variant} / {lod}", values)
         counts[f"Grown {variant}"] += len(values)
-        if grown_trees is not None:
-            grown_trees.extend({"species": variant.split("-")[0], "model": key,
-                                "path": path, "position": row[:3].tolist(), "yaw": float(row[3]),
-                                "scale": row[4:7].tolist(), "inspectionStand": in_stand,
-                                **{key: value for key, value in grown_specimens.get(variant, {}).items()
-                                   if key not in ("crownRadius", "crownBounds")},
-                                **({"settlementFeatures": list(features)} if features else {}),
-                                **({"routeDetail": {"distance": route["routeDistance"], "habitat": route["habitat"]}}
-                                   if route else {}),
-                                **({"woodlandLod": forest_lod} if forest_lod else {})}
-                               for row, in_stand, features, route, forest_lod in entries)
+        grown_trees.extend({"species": variant.split("-")[0], "model": key,
+                            "path": path, "position": row[:3].tolist(), "yaw": float(row[3]),
+                            "scale": row[4:7].tolist(), "inspectionStand": in_stand,
+                            **{key: value for key, value in grown_specimens.get(variant, {}).items()
+                               if key not in ("crownRadius", "crownBounds")},
+                            **({"settlementFeatures": list(features)} if features else {}),
+                            **({"routeDetail": {"distance": route["routeDistance"], "habitat": route["habitat"]}}
+                               if route else {}),
+                            **({"woodlandLod": forest_lod} if forest_lod else {})}
+                           for row, in_stand, features, route, forest_lod in entries)
     for variant, rows in sorted(planted_alders.items()):
         path = alder_path(variant, ALDER_LOD)
         emit_tree(path, f"Riparian alder {variant} / {ALDER_LOD}", np.asarray(rows))

@@ -270,7 +270,7 @@ def build_elevation(g: Grid, layers: dict, seed: int) -> dict:
     elev = elev * smoothstep(0, 900, lf) + np.where(land, 2.0, 0.0) * (1 - smoothstep(0, 900, lf))
     sea_depth = -(4 + 70 * (1 - np.exp(np.minimum(lf, 0) / 1600)))
     elev = np.where(land, np.maximum(elev, 1.0), sea_depth)
-    return {"elev": elev, "land": land, "landField": lf}
+    return {"elev": elev, "land": land}
 
 
 def polyline_projection(X, Z, pts):
@@ -565,9 +565,8 @@ def hydrology(g: Grid, elev, land, water, anchor_mask, precip):
     depth = filled - elev
     lake = land & (depth > 1.0) & ~anchor_mask
     lake = remove_small(lake, 6)
-    return {"filled": filled, "rec": rec, "acc": acc, "order": order, "lake": lake,
-            "sinks": sinks, "springs": springs, "transfers": transfers, "seeds": seeds,
-            "outlet": outlets(rec, order)}
+    return {"filled": filled, "rec": rec, "acc": acc, "lake": lake,
+            "sinks": sinks, "springs": springs, "outlet": outlets(rec, order)}
 
 
 def remove_small(mask, min_cells):
@@ -1071,7 +1070,7 @@ def build(layers: dict) -> dict:
         (label, ids), raster = grow_regions(g, elev, land, hyd, anchors_f, regions, big_river), None
     second, weight = border_blend(label, regions["blendCells"])
     adj = region_adjacency(label, len(ids), elev, big_river, land)
-    out = {"grid": g, "elev": elev, "land": land, "landField": e["landField"], "profiles": profiles,
+    out = {"grid": g, "elev": elev, "land": land, "profiles": profiles,
            "anchors": anchors_f, "anchor_mask": anchor_mask, "precip": precip, "temp": temp, "hyd": hyd,
            "slope": slope, "biome": biome, "river": river, "big_river": big_river, "label": label,
            "ids": ids, "second": second, "weight": weight, "adj": adj, "layers": layers, "raster": raster}
@@ -1615,8 +1614,6 @@ def render(b, out: Path, previews: Path | None):
     c = Canvas(b, relief_base(b, hypsometric(b["elev"])))
     c.rivers(threshold=6)
     c.anchor_outline()
-    for el, name in ((0, "sea"), (300, "300 m"), (600, "600 m"), (900, "900 m"), (1200, "1200 m")):
-        pass
     c.title("Elevation", "hypsometric tint over hillshade; Greyhaven zone outlined in red")
     c.legend([(tuple(int(v) for v in rgb), f"{h} m") for h, rgb in HYPSO[1:]], y=70)
     c.scalebar()

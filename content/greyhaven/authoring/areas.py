@@ -68,7 +68,6 @@ class Grid:
         self.min_z = math.floor(min(zs) / CELL) * CELL - CELL
         self.nx = int(math.ceil((max(xs) - self.min_x) / CELL)) + 2
         self.nz = int(math.ceil((max(zs) - self.min_z) / CELL)) + 2
-        self.cell = CELL
         self.X = self.min_x + (np.arange(self.nx) + 0.5) * CELL
         self.Z = self.min_z + (np.arange(self.nz) + 0.5) * CELL
 

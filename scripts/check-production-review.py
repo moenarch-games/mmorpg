@@ -26,8 +26,6 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 from harness import ROOT, SOFTWARE_GL_FLAGS
-CANDIDATE_LAYERS = ("mesh", "wireframe", "rig", "sockets", "candidate-collision", "game-sockets")
-GAME_LAYERS = ("game-proxy", "game-collision", "combat")
 REVIEWED = ("sockets", "candidate-collision", "game-sockets", "game-proxy", "game-collision", "combat")
 
 

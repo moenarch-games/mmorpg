@@ -64,9 +64,6 @@ FIRST_ID = 45_000
 
 # Rings this far apart along the outline (m).
 SPACING = 1.0
-# … and this close near the climbs' lanes and the brook, within this far of them (m).
-FINE_SPACING = 1.0
-DENSE_NEAR = 6.0
 # Near a lane, rings run square to the grid within this far across it (m), fully alongside
 # it and this far past its ends, fading over the next stretch; a ring stands this far either
 # side of each lane end.
@@ -74,14 +71,10 @@ SNAP_ACROSS = 16.0
 SNAP_HOLD = 4.0
 SNAP_FADE = 10.0
 EDGE_RING = 0.06
-# Each ring's profile is sampled this finely across the outline (m) before it is simplified …
+# Each ring's profile is sampled this finely across the outline (m) …
 DENSE = 0.1
 # … from this far in front of the outline to this far behind it.
 REACH = (-13.0, 28.0)
-# … and simplified to within this (m).
-TOLERANCE = 0.07
-# … with no piece longer than this across the outline (m).
-LONGEST = 2.0
 # Profile samples this far apart up the face and behind it (m), on a grid shared by rings.
 FACE_GRID = 0.5
 SHOULDER_GRID = 1.2
@@ -406,13 +399,6 @@ def smooth_closed(points, passes, weight=0.5):
     return points
 
 
-def near_keep_clear(lanes, x, z):
-    """Whether `(x, z)` lies near a lane, the brook's channel or the fall, where rings run
-    closer so the band's notches keep sharp edges."""
-    return (lanes.height(x, z, margin=DENSE_NEAR) is not None
-            or polyline_distance(OUTLET + [(CASCADE[-1][0], 24.0)], x, z) < CHANNEL + DENSE_NEAR)
-
-
 def lane_axis(lanes, x, z, normal):
     """Near a lane, the grid axis the ring's normal snaps to (the lane's, `Lanes.axes`) and how
     fully (1 alongside the lane, fading to 0 past its ends); otherwise `(None, 0)`."""
@@ -429,10 +415,9 @@ def lane_axis(lanes, x, z, normal):
 
 
 def outline(context, lanes):
-    """The outline's ring points, outward normals and arc lengths: every `SPACING` m, every
-    `FINE_SPACING` m near the climbs' lanes and the brook. Alongside a lane the rings run square
-    to the terrain grid, and a ring lies just either side of each of the lane's ends, so the
-    band's notches for the lanes keep straight, sharp edges."""
+    """The outline's ring points, outward normals and arc lengths: every `SPACING` m.
+    Alongside a lane the rings run square to the terrain grid, and a ring lies just either side
+    of each of the lane's ends, so the band's notches for the lanes keep straight, sharp edges."""
     loop = contour(context['rock'])
     dense = resample_closed(smooth_closed(resample_closed(loop, 0.5), 6), 0.1)
     dense_s = [0.0]
@@ -466,8 +451,7 @@ def outline(context, lanes):
     since = 0.0
     for k in range(1, len(dense)):
         since += dense_s[k] - dense_s[k - 1]
-        want = FINE_SPACING if near_keep_clear(lanes, *dense[k]) else SPACING
-        if since >= want - 1e-9:
+        if since >= SPACING - 1e-9:
             marks.append(dense_s[k])
             since = 0.0
     # … and one just either side of each lane end the snapped rings run along.
@@ -875,30 +859,6 @@ def shape(rings):
                 ring.skin[k] = min(ring.skin[k], ring.lo[k] - (UNIT_UNDER if ring.deep[k] else UNDER))
             elif ring.fall[k] is not None:
                 ring.skin[k] = max(ring.hi[k] + CLEAR, min(ring.skin[k], ring.fall[k] - 0.25))
-
-
-def simplify(points, tolerance):
-    """Douglas-Peucker over a polyline of (d, h)."""
-    keep = [False] * len(points)
-    keep[0] = keep[-1] = True
-    stack = [(0, len(points) - 1)]
-    while stack:
-        a, b = stack.pop()
-        (ax, ay), (bx, by) = points[a], points[b]
-        best, at = 0.0, None
-        length = math.hypot(bx - ax, by - ay)
-        for k in range(a + 1, b):
-            px, py = points[k]
-            if length < 1e-12:
-                dist = math.hypot(px - ax, py - ay)
-            else:
-                dist = abs((bx - ax) * (ay - py) - (ax - px) * (by - ay)) / length
-            if dist > best:
-                best, at = dist, k
-        if at is not None and best > tolerance:
-            keep[at] = True
-            stack += [(a, at), (at, b)]
-    return [p for p, k in zip(points, keep) if k]
 
 
 def profiles(rings):

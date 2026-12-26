@@ -227,7 +227,6 @@ def export(b, out: Path, digest: str, road_simplify=20.0):
     arcs = topology(g, b["label"], ids, borders)
     pol, terrain, water = layers["polities"], layers["terrain"], layers["water"]
     crown = terrain["crown"]
-    report = {}
     for frame, (to, _) in FRAMES.items():
         d = out / frame
         d.mkdir(parents=True, exist_ok=True)
@@ -295,7 +294,6 @@ def export(b, out: Path, digest: str, road_simplify=20.0):
                     "ridges, uplands and water points from this folder while content/world/ is unchanged since; "
                     "rivers.geojson holds the editable control lines and river-courses.geojson the carved courses; "
                     "regions, coastline, river courses, gates and roads are derived and read-only."}, indent=2) + "\n")
-        report[frame] = len(layers_out) + 3
     return arcs
 
 

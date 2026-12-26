@@ -333,7 +333,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
         add_garden(scene, surface, garden, garden_bed_source)
     if meadow:
         add_meadow(scene, surface, meadow, haystack_source)
-    walks = [line for line in [*town["streets"], cave["path"], cave.get("summitPath", [])] if line]
+    walks = [line for line in [*town["streets"], cave["path"], cave["summitPath"]] if line]
     for line in walks:
         lane_samples.extend(path_samples(np.asarray(line)[:, [0, 2]], 1.0))
     hamlet_paths_xz = [np.asarray(path)[:, [0, 2]] for path in hamlet_paths]

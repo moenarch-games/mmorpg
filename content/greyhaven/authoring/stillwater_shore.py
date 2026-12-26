@@ -112,16 +112,13 @@ class Site:
         # and the cave's bodies under the lake and the bank.
         self.boxes = sorted({(b['centre'][0], b['centre'][2], b['half'][0], b['half'][2])
                              for b in site['bodies']
-                             if b['centre'][1] + b['half'][1] > self.surface_near(b) + 20})
+                             if b['centre'][1] + b['half'][1] > self.surface(b['centre'][0], b['centre'][2]) + 20})
         nature = json.loads(NATURE.read_text())['placements']
         x0, z0 = CENTRE[0] - HALF[0], CENTRE[1] - HALF[1]
         x1, z1 = CENTRE[0] + HALF[0], CENTRE[1] + HALF[1]
         self.trees = [tuple(p['position'][0::2]) for p in nature
                       if '.tree.' in p['asset']
                       and x0 <= p['position'][0] <= x1 and z0 <= p['position'][2] <= z1]
-
-    def surface_near(self, body):
-        return self.surface(body['centre'][0], body['centre'][2])
 
     def index(self, x, z):
         s = self.site
