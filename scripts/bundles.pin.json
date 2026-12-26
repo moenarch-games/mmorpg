@@ -12,6 +12,11 @@
       "release": "greyhaven-inn",
       "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/greyhaven-inn-v1/greyhaven.inn.tar",
       "tarSha256": "4f0b2956327e445fc4ac84ded831b9395988d02ea8a87904f53039f71ef0d27e"
+    },
+    {
+      "release": "greyhaven-wildlife",
+      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/greyhaven-wildlife-v1/greyhaven.wildlife.tar",
+      "tarSha256": "44f6d402924380af9666107c4ac5113c71a06525776f651888d35fcb3b7e75df"
     }
   ]
 }
