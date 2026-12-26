@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import * as THREE from "three";
 import { shadowGeometry } from "@moritzbrantner/three-lighting";
 import { shadowBakeWork, useShadowBaker } from "../src/world/shadow-bake";
-import { closedSurface, shadowLevels, shadowLodReady, triangles, UNIT_SHADOW_LEVELS } from "../src/world/shadow-lod";
+import { closedSurface, levelGeometries, packedPositions, shadowLodReady, simplifiableIndex, triangles, UNIT_SHADOW_LEVELS } from "../src/world/shadow-lod";
 import { indexLevels } from "../src/world/shadow-lod-indices";
 import { mergeUnitMeshes, releaseUnit } from "../src/world/units/merged-unit";
 import { body, largestFrameCascadeRedraws, largestFrameKitShadowCasterExtraPercent, unitShadowTrianglePercent } from "./support/work/sun-shadow-casters";
@@ -45,7 +45,7 @@ describe("sun-shadow-casters", () => {
 describe("shadow levels", () => {
   test("each level shares the vertices and only shortens the index", () => {
     const sphere = new THREE.SphereGeometry(1, 64, 32);
-    const levels = shadowLevels(sphere, UNIT_SHADOW_LEVELS);
+    const levels = levelGeometries(sphere, indexLevels(simplifiableIndex(sphere)!, packedPositions(sphere), UNIT_SHADOW_LEVELS));
     expect(levels).toHaveLength(2);
     for (const level of levels) {
       expect(level.getAttribute("position")).toBe(sphere.getAttribute("position"));

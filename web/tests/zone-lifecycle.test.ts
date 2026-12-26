@@ -30,6 +30,13 @@ const { KitModules } = await import("../src/world/kit-modules");
 
 const placements = [0, 4, 8].map((x) => ({ key: "mill", matrix: new THREE.Matrix4().makeTranslation(x, 0, 0).toArray(new Float32Array(16)) }));
 
+/** The roots `kit` draws. */
+function roots(kit: { collectRoots(into: THREE.Object3D[]): void }): THREE.Object3D[] {
+  const drawn: THREE.Object3D[] = [];
+  kit.collectRoots(drawn);
+  return drawn;
+}
+
 /** Counts each `dispose` of `targets`. */
 function disposals(targets: readonly THREE.EventDispatcher<{ dispose: object }>[]): Map<unknown, number> {
   const counts = new Map<unknown, number>(targets.map((target) => [target, 0]));
@@ -43,7 +50,7 @@ describe("zone presentation lifecycle", () => {
     const first = greyhaven.own(new KitModules(`${TEST_BUNDLE}a/`, "test kit", ["mill"], placements));
     expect(await first.load()).toBe(true);
     expect(first.drawn).toBe(true);
-    const owned = first.roots().roots[0]!.children.filter((child) => child instanceof THREE.BatchedMesh) as THREE.BatchedMesh[];
+    const owned = roots(first)[0]!.children.filter((child) => child instanceof THREE.BatchedMesh) as THREE.BatchedMesh[];
     expect(owned.length).toBeGreaterThan(0);
     const ownedCounts = disposals(owned);
     const sharedCounts = disposals([shared.geometry, shared.material]);
@@ -53,7 +60,7 @@ describe("zone presentation lifecycle", () => {
     greyhaven.retire();
     expect([...ownedCounts.values()]).toEqual(owned.map(() => 1));
     expect(first.drawn).toBe(false);
-    expect(first.roots().roots).toEqual([]);
+    expect(roots(first)).toEqual([]);
     // The parsed bundle is retained: its geometry and material were never released.
     expect([...sharedCounts.values()]).toEqual([0, 0]);
     // A late request for the retired zone's art does nothing.
@@ -78,7 +85,7 @@ describe("zone presentation lifecycle", () => {
     release();
     await loading;
     expect(kit.drawn).toBe(false);
-    expect(kit.roots().roots).toEqual([]);
+    expect(roots(kit)).toEqual([]);
     gate = Promise.resolve();
   });
 

@@ -43,7 +43,6 @@ export class AmbientAnimals {
   readonly #source: AmbientAnimalsSource;
   #animals: Animal[] = [];
   #loading: Promise<boolean> | null = null;
-  #changed = false;
   #rootsRevision = 0;
   #disposed = false;
   #last: { camera: THREE.Camera; seconds: number; animate: boolean } | null = null;
@@ -103,7 +102,6 @@ export class AmbientAnimals {
       return { root, held: new HeldMatrices(root), mixer, actions, clip: -1, time: NaN, ...bounds.get(key)! };
     });
     this.#detail = new ClipDetail(this.#animals.length);
-    this.#changed = true;
     this.#rootsRevision += 1;
     if (this.#last) { this.update(this.#last.camera, this.#last.seconds, this.#last.animate); }
   }
@@ -120,7 +118,6 @@ export class AmbientAnimals {
       animal.root.traverse((object) => { if ((object as THREE.SkinnedMesh).isSkinnedMesh) { (object as THREE.SkinnedMesh).skeleton.dispose(); } });
     }
     this.#animals = [];
-    this.#changed = true;
     this.#rootsRevision += 1;
   }
 
@@ -175,17 +172,10 @@ export class AmbientAnimals {
   /** The latest frame's clip work (`ambient-clips`, #1095). */
   get clipWork(): Readonly<ClipWork> { return this.#detail.work; }
 
-  /** The drawn roots, and whether the set changed since the last call. */
-  roots(): { roots: THREE.Object3D[]; changed: boolean } {
-    const changed = this.#changed;
-    this.#changed = false;
-    return { roots: this.#animals.map((animal) => animal.root), changed };
-  }
-
   /** Moves whenever the drawn roots may change (the world frame's root registry, #1060). */
   get rootsRevision(): number { return this.#rootsRevision; }
 
-  /** Appends the drawn roots without consuming `roots()`'s change flag. */
+  /** Appends the drawn roots. */
   collectRoots(into: THREE.Object3D[]): void {
     for (const animal of this.#animals) { into.push(animal.root); }
   }

@@ -76,13 +76,6 @@ button { font: inherit; }
   pointer-events: none;
 }
 
-.selection-brand {
-  position: absolute;
-  top: 2rem;
-  left: 2.3rem;
-}
-
-.selection-brand .eyebrow { color: #aebcb0; }
 .selection-title {
   margin: .28rem 0 0;
   color: #f2ebd9;
@@ -92,22 +85,6 @@ button { font: inherit; }
   text-shadow: 0 2px 18px rgb(0 0 0 / 55%);
 }
 
-.character-details {
-  position: absolute;
-  left: 2.3rem;
-  bottom: 2.1rem;
-  width: min(25rem, 32vw);
-  max-height: calc(100vh - 9rem);
-  padding: 1.15rem 1.25rem 1.2rem;
-  border: 1px solid var(--panel-border);
-  background: linear-gradient(145deg, rgb(19 28 29 / 92%), rgb(8 13 16 / 90%));
-  box-shadow: 0 22px 80px rgb(0 0 0 / 34%), inset 0 1px rgb(255 255 255 / 4%);
-  backdrop-filter: blur(18px);
-  pointer-events: auto;
-}
-
-.character-details::before,
-.roster-panel::before,
 .selection-actions::before {
   content: "";
   position: absolute;
@@ -116,7 +93,6 @@ button { font: inherit; }
   pointer-events: none;
 }
 
-.selection-kicker,
 .panel-label,
 .equipment-heading,
 .world-destination small {
@@ -125,16 +101,6 @@ button { font: inherit; }
   font-weight: 750;
   letter-spacing: .14em;
   text-transform: uppercase;
-}
-
-.character-identity { padding-bottom: .85rem; border-bottom: 1px solid rgb(255 255 255 / 8%); }
-.character-identity h1 {
-  margin: .18rem 0 .2rem;
-  color: #f4ead0;
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: clamp(1.6rem, 2.6vw, 2.35rem);
-  font-weight: 500;
-  letter-spacing: .02em;
 }
 
 .character-subtitle { margin: 0; color: #c9d1cc; font-size: .88rem; }
@@ -164,20 +130,6 @@ button { font: inherit; }
     linear-gradient(135deg, rgb(255 255 255 / 13%), transparent 45%),
     var(--equipment-accent);
   box-shadow: inset 0 0 0 3px rgb(0 0 0 / 24%);
-}
-
-.roster-panel {
-  position: absolute;
-  top: 50%;
-  right: 2.3rem;
-  width: min(20rem, 27vw);
-  transform: translateY(-58%);
-  padding: 1rem;
-  border: 1px solid var(--panel-border);
-  background: linear-gradient(145deg, rgb(17 25 28 / 92%), rgb(7 12 15 / 90%));
-  box-shadow: 0 22px 80px rgb(0 0 0 / 38%);
-  backdrop-filter: blur(18px);
-  pointer-events: auto;
 }
 
 .panel-label { margin: 0 0 .65rem .2rem; }
@@ -229,10 +181,6 @@ button { font: inherit; }
 .new-character small { margin-left: auto; color: #829087; font-size: .62rem; text-transform: uppercase; }
 
 .selection-actions {
-  position: absolute;
-  right: 2.3rem;
-  bottom: 2.1rem;
-  width: min(20rem, 27vw);
   padding: 1rem;
   border: 1px solid var(--panel-border);
   background: rgb(8 13 16 / 91%);
@@ -529,23 +477,14 @@ kbd {
 
 @media (max-width: 880px) {
   .character-select::after { inset: .6rem; }
-  .selection-brand { top: 1.15rem; left: 1.2rem; }
-  .character-details { left: 1.1rem; bottom: 1rem; width: calc(100vw - 2.2rem); max-height: 39vh; overflow: auto; }
-  .character-identity { padding-bottom: .55rem; }
-  .character-details h1 { font-size: 1.45rem; }
   .equipment-heading { margin-top: .65rem; }
   .equipment-list { grid-template-columns: repeat(3, 1fr); }
-  .roster-panel { top: 5.7rem; right: 1.1rem; width: min(18rem, calc(100vw - 2.2rem)); transform: none; }
-  .selection-actions { right: 1.1rem; bottom: calc(39vh + 1.8rem); width: min(18rem, calc(100vw - 2.2rem)); }
   .selection-note { display: none; }
 }
 
 @media (max-width: 640px) {
   .selection-title { font-size: 1.3rem; }
-  .roster-panel { top: 5rem; left: 1rem; right: 1rem; width: auto; }
   .new-character, .panel-label { display: none; }
-  .selection-actions { right: 1rem; bottom: calc(43vh + 1.2rem); width: 15.5rem; }
-  .character-details { left: 1rem; bottom: .75rem; width: calc(100vw - 2rem); max-height: 42vh; padding: .8rem; }
   .equipment-list { grid-template-columns: repeat(2, 1fr); }
   .equipment-item { padding: .42rem; }
   .equipment-item strong { font-size: .68rem; }
@@ -558,16 +497,6 @@ kbd {
 
 
 /* Character customization MVP */
-.roster-panel {
-  top: 2.3rem;
-  width: min(22rem, 30vw);
-  transform: none;
-}
-
-.selection-actions {
-  width: min(22rem, 30vw);
-}
-
 .customization-block {
   margin-top: .85rem;
   padding-top: .8rem;
@@ -841,30 +770,10 @@ kbd {
 }
 
 @media (max-width: 880px) {
-  .roster-panel {
-    top: 5.7rem;
-    right: 1.1rem;
-    width: min(20rem, calc(100vw - 2.2rem));
-    transform: none;
-  }
-
-  .selection-actions {
-    right: 1.1rem;
-    bottom: calc(39vh + 1.8rem);
-    width: min(20rem, calc(100vw - 2.2rem));
-  }
-
   .hat-option { min-height: 4.4rem; }
 }
 
 @media (max-width: 640px) {
-  .roster-panel {
-    top: 5rem;
-    left: 1rem;
-    right: 1rem;
-    width: auto;
-  }
-
   .customization-block {
     margin-top: .55rem;
     padding-top: .55rem;
@@ -872,12 +781,6 @@ kbd {
 
   .hat-option { min-height: 3.55rem; }
   .hat-icon { display: none; }
-
-  .selection-actions {
-    right: 1rem;
-    bottom: calc(43vh + 1.2rem);
-    width: 15.5rem;
-  }
 
   .save-status { display: none; }
 }

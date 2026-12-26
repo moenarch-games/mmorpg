@@ -16,7 +16,7 @@ export type HatStyle = (typeof HAT_OPTIONS)[number]["id"];
 
 /**
  * Hairstyles (#376, #1373): every stable hairstyle key `mmorpg-core`'s `HairStyle` saves, or none. Which body offers
- * which comes from the shared fit catalogue (`appearanceOptions`, `mmorpg-presentation`'s `units::hair`).
+ * which comes from the shared fit catalogue (`mmorpg-presentation`'s `units::hair`).
  */
 export const HAIR_OPTIONS = [
   { id: "buzzed", name: "Buzzed" },
@@ -111,12 +111,6 @@ export type SavedCharacter = {
 };
 
 export type CharacterStorage = Pick<Storage, "getItem" | "setItem">;
-
-export function rotateYawOffset(yaw: number, x: number, z: number): [number, number] {
-  const cos = Math.cos(yaw);
-  const sin = Math.sin(yaw);
-  return [x * cos + z * sin, -x * sin + z * cos];
-}
 
 export function isHatStyle(value: unknown): value is HatStyle {
   return HAT_OPTIONS.some((option) => option.id === value);

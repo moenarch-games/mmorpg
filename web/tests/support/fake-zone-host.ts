@@ -118,14 +118,11 @@ type HostLink = {
 };
 
 export type FakeZoneHostOptions = {
-  zoneId?: number;
   contentRevision?: bigint;
   /** Ticks a disconnected player keeps its unit and resume token (game-server's reconnect grace). */
   graceTicks?: bigint;
   /** The connection's datagram budget; larger snapshot frames are fragmented. */
   datagramBytes?: number;
-  prefix?: string;
-  origin?: string;
 };
 
 /**
@@ -142,13 +139,11 @@ export type FakeZoneHostOptions = {
  */
 export class FakeZoneHost {
   readonly clock: ManualClock;
-  readonly zoneId: number;
+  readonly zoneId = 1;
   /** The revision the host's projections carry; tests change it to simulate a different build. */
   contentRevision: bigint;
   readonly graceTicks: bigint;
   datagramBytes: number;
-  readonly #prefix: string;
-  readonly #origin: string;
   tick = 0n;
   /** While set, admissions and resumes are refused at the handshake. */
   refuseSessions = false;
@@ -167,16 +162,13 @@ export class FakeZoneHost {
 
   constructor(clock: ManualClock, options: FakeZoneHostOptions = {}) {
     this.clock = clock;
-    this.zoneId = options.zoneId ?? 1;
     this.contentRevision = options.contentRevision ?? 2n;
     this.graceTicks = options.graceTicks ?? 0n;
     this.datagramBytes = options.datagramBytes ?? 1_200;
-    this.#prefix = options.prefix ?? "/game";
-    this.#origin = options.origin ?? "https://127.0.0.1:4433";
   }
 
   get url(): string {
-    return `${this.#origin}${this.#prefix}/matches/zone-${this.zoneId}`;
+    return `https://127.0.0.1:4433/game/matches/zone-${this.zoneId}`;
   }
 
   /** Ticks at `TICK_HZ` on the clock until `stop`. */

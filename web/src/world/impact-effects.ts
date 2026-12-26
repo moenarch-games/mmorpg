@@ -156,11 +156,6 @@ export class ImpactEffects {
     if (active) { this.root.remove(active.sprite); }
   }
 
-  /** Live bursts, for debug readouts. */
-  get activeCount(): number {
-    return this.#active.length;
-  }
-
   clear(): void {
     while (this.#active.length > 0) { this.#retire(this.#active.length - 1); }
   }

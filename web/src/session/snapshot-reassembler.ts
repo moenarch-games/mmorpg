@@ -160,13 +160,10 @@ export class SnapshotReassembler {
       return null;
     }
 
-    const complete = this.#removePending(tick);
-    if (!complete) {
-      return null;
-    }
-    const frameBytes = new Uint8Array(complete.bytes);
+    this.#removePending(tick);
+    const frameBytes = new Uint8Array(pending.bytes);
     let offset = 0;
-    for (const part of complete.chunks) {
+    for (const part of pending.chunks) {
       if (part) {
         frameBytes.set(part, offset);
         offset += part.byteLength;
@@ -219,13 +216,12 @@ export class SnapshotReassembler {
     return true;
   }
 
-  #removePending(tick: bigint): PendingSnapshot | null {
+  #removePending(tick: bigint): void {
     const removed = this.#pending.get(tick);
     if (!removed) {
-      return null;
+      return;
     }
     this.#pending.delete(tick);
     this.#bufferedBytes -= removed.bytes;
-    return removed;
   }
 }

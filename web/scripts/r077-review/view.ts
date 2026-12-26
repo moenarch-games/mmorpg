@@ -453,7 +453,6 @@ async function explore() {
         + specimen.leafyShoots.toLocaleString() + ' leafy shoots · ' + height.toFixed(1) + ' m';
       active = undefined;
       travel.disabled = true;
-      travel.textContent = 'Follow haul track';
       return;
     }
     const patch = patches.get(select.value);
@@ -541,7 +540,6 @@ async function explore() {
       }
       active = undefined;
       travel.disabled = true;
-      travel.textContent = 'Follow haul track';
       return;
     }
     if (select.value === 'garden-crops' && garden?.beds.length) {

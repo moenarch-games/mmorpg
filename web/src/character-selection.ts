@@ -239,12 +239,6 @@ export function createCharacterPreview(
   if (existing.some((candidate) => comparableName(candidate.name) === comparableName(name))) {
     throw new Error("A character with that name already exists in this local roster.");
   }
-  if (!isCharacterClassId(draft.classId)) {
-    throw new Error("Choose one of the available classes.");
-  }
-  if (!isCharacterSex(draft.sex)) {
-    throw new Error("Choose male or female.");
-  }
   return localCharacterPreview(nextLocalCharacterId(existing, isRetired), name, draft.classId, draft.sex);
 }
 
@@ -275,28 +269,3 @@ export const PREVIEW_CHARACTER: CharacterPreview = {
   location: "Greyhaven Outpost",
   equipment: starterEquipmentForClass("warden"),
 };
-
-export type EntryState =
-  | { phase: "character-selection"; selectedCharacterId: string }
-  | { phase: "world"; characterId: string };
-
-export function initialEntryState(character: CharacterPreview = PREVIEW_CHARACTER): EntryState {
-  return { phase: "character-selection", selectedCharacterId: character.id };
-}
-
-/**
- * Presentation-only transition for the offline browser demo.
- * Online entry must still authenticate the durable character and acquire a server route.
- */
-export function enterPreviewWorld(
-  state: EntryState,
-  character: CharacterPreview = PREVIEW_CHARACTER,
-): EntryState {
-  if (state.phase === "world") {
-    return state;
-  }
-  if (state.selectedCharacterId !== character.id) {
-    throw new Error("Selected character is not available in this preview roster");
-  }
-  return { phase: "world", characterId: character.id };
-}

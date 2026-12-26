@@ -68,11 +68,6 @@ function yawToward(dx: number, dz: number): number {
   return ((yaw % YAW_STEPS) + YAW_STEPS) % YAW_STEPS;
 }
 
-/** The record of player `id` in `view`, or -1 when it is not projected. */
-function ownEntity(view: ProjectionView, id: number): number {
-  return view.units.find("player", id);
-}
-
 /**
  * The local practice arena under a netcode option and a simulated round trip (#680): the shared
  * zone simulation in WASM stays the one authority; this source only delays commands to it and
@@ -109,8 +104,6 @@ export class NetcodeTrialSource implements WorldSource {
     this.#trial = trial;
     ({ up: this.#up, down: this.#down } = linkTicks(trial.roundTripMs));
   }
-
-  get trial(): NetcodeTrial { return this.#trial; }
 
   async join(): Promise<number> {
     if (this.#player !== null) { throw new Error("Already in the practice arena; leave before joining again."); }
@@ -209,8 +202,8 @@ export class NetcodeTrialSource implements WorldSource {
     if (partner === null || player === null || this.#ticks % 6 !== 0) { return; }
     const view = this.#partnerProjections.local(zone, partner);
     const units = view.units;
-    const self = ownEntity(view, partner);
-    const target = ownEntity(view, player);
+    const self = view.units.find("player", partner);
+    const target = view.units.find("player", player);
     if (view.viewer.dead || self < 0 || target < 0) { return; }
     const dx = units.x(target) - units.x(self);
     const dz = units.z(target) - units.z(self);

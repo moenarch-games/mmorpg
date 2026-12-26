@@ -14,7 +14,6 @@ import { isReleasedAction, type GameAction, type HoldPhase, type ReleasedAction 
 
 /** Face buttons in hotbar order: face 1 (bottom), 2 (right), 3 (left), 4 (top), like A/B/X/Y. */
 export const FACE_BUTTONS = ["south", "east", "west", "north"] as const;
-export type FaceButton = (typeof FACE_BUTTONS)[number];
 
 /**
  * The 2-tap chord pages: a single face tap fires page 0; the modifier, then a face tap, fires

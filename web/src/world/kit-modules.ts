@@ -38,7 +38,6 @@ export class KitModules {
   #roots: THREE.Object3D[] = [];
   readonly #options: KitOptions;
   #loading: Promise<boolean> | null = null;
-  #changed = false;
   #rootsRevision = 0;
   /** The placed modules that play their entries' looping node clips (#891), by placement index, with their bounding sphere. */
   #mixers: { mixer: THREE.AnimationMixer; index: number; bounds: THREE.Sphere }[] = [];
@@ -112,7 +111,6 @@ export class KitModules {
     this.#roots = roots;
     this.#batched = new BatchedRoots(this.#name, roots, this.#worn > 0 ? this.#placements.map((placement) => placement.wear ?? 0) : null,
       this.#placements.map(({ trainingTarget }) => trainingTarget));
-    this.#changed = true;
     this.#rootsRevision += 1;
   }
 
@@ -129,7 +127,6 @@ export class KitModules {
     this.#batched?.dispose();
     this.#batched = null;
     this.#roots = [];
-    this.#changed = true;
     this.#rootsRevision += 1;
   }
 
@@ -191,17 +188,10 @@ export class KitModules {
     return batched ? [{ door: null, object: batched.root, trainingTarget: (hit) => batched.pickedId(hit) }] : [];
   }
 
-  /** The drawn roots, and whether the set changed since the last call. */
-  roots(): { roots: THREE.Object3D[]; changed: boolean } {
-    const changed = this.#changed;
-    this.#changed = false;
-    return { roots: this.#batched ? [this.#batched.root] : [], changed };
-  }
-
   /** Moves whenever the drawn roots may change (the world frame's root registry, #1060). */
   get rootsRevision(): number { return this.#rootsRevision; }
 
-  /** Appends the drawn roots without consuming `roots()`'s change flag. */
+  /** Appends the drawn roots. */
   collectRoots(into: THREE.Object3D[]): void {
     if (this.#batched) { into.push(this.#batched.root); }
   }

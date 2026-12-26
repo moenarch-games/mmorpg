@@ -1,7 +1,5 @@
 import type { ContentCatalog, CreatureFamily } from "../catalog";
 import type { UnitRecords } from "../../replication";
-/** Where a unit stands in metres: its feet, raised by presentation relief. */
-export type UnitPlacement = { x: number; feetY: number; z: number; yawRadians: number };
 
 /** One unit of the current projection, as the `?debug` readout lists it. Positions are metres. */
 export type ProjectedUnit = {
@@ -16,7 +14,7 @@ export type ProjectedUnit = {
 export const ANIMAL_FAMILIES: readonly CreatureFamily[] = ["wolf", "boar", "vermin"];
 
 /** Record `index` of `units` placed at `placement`. */
-export function projectedUnit(units: UnitRecords, index: number, placement: Pick<UnitPlacement, "x" | "z">, catalog: ContentCatalog): ProjectedUnit {
+export function projectedUnit(units: UnitRecords, index: number, placement: { x: number; z: number }, catalog: ContentCatalog): ProjectedUnit {
   const kind = units.kind(index);
   const family = kind === "creature" ? (catalog.creatureTemplates.get(units.appearance(index))?.family ?? null) : null;
   return { kind, id: units.id(index), family, x: placement.x, z: placement.z };

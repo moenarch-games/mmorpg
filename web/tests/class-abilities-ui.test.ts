@@ -6,7 +6,8 @@ import { actionBar, sweepDegrees, tooltipText } from "../src/world/units/ability
 import { panelViews } from "../src/world/units/panel-views";
 import { hudTexts } from "../src/world/units/hud-texts";
 import { castBarView } from "../src/world/units/cast-bar";
-import { CombatTextFeed, combatTexts, viewerInterrupted } from "../src/world/units/combat-text";
+import { CombatTextFeed, viewerInterrupted } from "../src/world/units/combat-text";
+import { wasm } from "../src/wasm";
 import { HEALTHY_VIEWER, NO_FLAGS, playerEntity, testSnapshot } from "./support/snapshots";
 
 /** The Ranger's Piercing Shot (#291). */
@@ -161,32 +162,32 @@ describe("combat text", () => {
       { kind: "interrupted", source: wolf, target: me, ability: 9 },
       { kind: "interrupted", source: me, target: wolf, ability: 13 },
     ];
-    expect(combatTexts(snapshot({ events }))).toEqual([
+    expect(wasm.combatTexts(snapshot({ events }))).toEqual([
       { kind: "heal", text: "+9" }, { kind: "absorb", text: "Absorb" },
       { kind: "interrupt", text: "Interrupted" }, { kind: "interrupt", text: "Interrupt" },
     ]);
     expect(viewerInterrupted(snapshot({ events }))).toBe(true);
     // A target bandaging itself shows its heal; a creature that is not the target does not.
     const bandage: ZoneEvent = { kind: "healed", source: wolf, target: wolf, ability: 14, amount: 6 };
-    expect(combatTexts(snapshot({ events: [bandage] }))).toEqual([{ kind: "heal", text: "+6" }]);
-    expect(combatTexts(snapshot({ events: [bandage] }, { target: null }))).toEqual([]);
+    expect(wasm.combatTexts(snapshot({ events: [bandage] }))).toEqual([{ kind: "heal", text: "+6" }]);
+    expect(wasm.combatTexts(snapshot({ events: [bandage] }, { target: null }))).toEqual([]);
     expect(viewerInterrupted(snapshot({ events: events.slice(0, 2) }))).toBe(false);
   });
 
   test("damage over time and channel pulses are periodic; swings and spells are not", () => {
     const dot: AuraState = { ability: 6, kind: "damage-over-time", remaining: 300, amount: 30 };
     const used: ZoneEvent = { kind: "ability-used", source: me, target: wolf, ability: 9 };
-    expect(combatTexts(snapshot({ events: [dealt(7)], targetDetail: { cast: null, auras: [dot] } }))).toEqual([{ kind: "periodic", text: "7" }]);
-    expect(combatTexts(snapshot({ events: [used, dealt(12)], targetDetail: { cast: null, auras: [dot] } }))).toEqual([{ kind: "damage", text: "12" }]);
+    expect(wasm.combatTexts(snapshot({ events: [dealt(7)], targetDetail: { cast: null, auras: [dot] } }))).toEqual([{ kind: "periodic", text: "7" }]);
+    expect(wasm.combatTexts(snapshot({ events: [used, dealt(12)], targetDetail: { cast: null, auras: [dot] } }))).toEqual([{ kind: "damage", text: "12" }]);
     // The viewer's own swing (#517) this tick makes the damage ordinary.
     const swung: ZoneEvent = { kind: "attack-performed", source: me, target: wolf };
-    expect(combatTexts(snapshot({ events: [swung, dealt(7)], targetDetail: { cast: null, auras: [dot] } }))).toEqual([{ kind: "damage", text: "7" }]);
+    expect(wasm.combatTexts(snapshot({ events: [swung, dealt(7)], targetDetail: { cast: null, auras: [dot] } }))).toEqual([{ kind: "damage", text: "7" }]);
     const channel: CastState = { ability: 12, elapsed: 30, total: 180, channel: true };
-    expect(combatTexts(snapshot({ events: [dealt(5)] }, { cast: channel }))).toEqual([{ kind: "periodic", text: "5" }]);
+    expect(wasm.combatTexts(snapshot({ events: [dealt(5)] }, { cast: channel }))).toEqual([{ kind: "periodic", text: "5" }]);
     // Events carry no provenance: a swing (even a whiff) during a channel is ambiguous.
-    expect(combatTexts(snapshot({ events: [dealt(5), { kind: "attack-performed", source: me, target: null }] }, { cast: channel })))
+    expect(wasm.combatTexts(snapshot({ events: [dealt(5), { kind: "attack-performed", source: me, target: null }] }, { cast: channel })))
       .toEqual([{ kind: "damage", text: "5" }]);
-    expect(combatTexts(snapshot({ events: [dealt(20, true)] }))).toEqual([{ kind: "critical", text: "20!" }]);
+    expect(wasm.combatTexts(snapshot({ events: [dealt(20, true)] }))).toEqual([{ kind: "critical", text: "20!" }]);
   });
 
   test("damage taken and misses", () => {
@@ -195,7 +196,7 @@ describe("combat text", () => {
       { kind: "miss", source: me, target: wolf },
       { kind: "miss", source: wolf, target: me },
     ];
-    expect(combatTexts(snapshot({ events }))).toEqual([{ kind: "taken", text: "-6" }, { kind: "miss", text: "Miss" }]);
+    expect(wasm.combatTexts(snapshot({ events }))).toEqual([{ kind: "taken", text: "-6" }, { kind: "miss", text: "Miss" }]);
   });
 
   test("a Piercing Shot through two units floats Pierce ×2 once, until the viewer's next attack (#932)", () => {

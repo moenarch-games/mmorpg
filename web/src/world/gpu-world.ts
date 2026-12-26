@@ -69,9 +69,6 @@ function whenIdle(piece: () => void): void {
   }
 }
 
-/** How far the presentation's art files are (`GpuArt`): the essential ones a world waits for, and those asked for since. */
-export type BundleProgress = ArtProgress;
-
 /**
  * Greyhaven drawn on WebGPU (#1382): the native client's presentation on render-engine, compiled to WASM
  * (`mmorpg-webgpu`), on its own canvas behind the page's. The page keeps the zone source, input, camera, interface and
@@ -163,7 +160,8 @@ export class GpuWorld {
     }
   }
 
-  get bundleProgress(): Readonly<BundleProgress> {
+  /** How far the presentation's art files are (`GpuArt`): the essential ones a world waits for, and those asked for since. */
+  get bundleProgress(): Readonly<ArtProgress> {
     return this.#art.progress;
   }
 

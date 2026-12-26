@@ -133,19 +133,6 @@ export function randomAppearance(body: string, descriptor: unknown, seed: number
   return JSON.parse(picker.randomAppearance(body, JSON.stringify(descriptor), seed >>> 0)) as RandomLook;
 }
 
-/** One editor option of the shared appearance capability metadata (#1373, `units::hair::editor_options`). */
-export type AppearanceOption = { id: string; label: string; swatch?: string };
-/** What a player body offers the appearance editor (#1373), shared with the native editor of #1374. */
-export type AppearanceOptions = {
-  figure: string; hair: AppearanceOption[]; defaultHair: string; hairColours: AppearanceOption[];
-  facialHair: AppearanceOption[]; facialHairColours: AppearanceOption[];
-};
-
-/** The appearance editor's options for the player body `body` (`humanoid.body.male`); call after the module loaded. */
-export function appearanceOptions(body: string): AppearanceOptions {
-  return JSON.parse(world.appearanceOptions(body)) as AppearanceOptions;
-}
-
 /**
  * Saves the look `look` (appearance bytes) to a stored local character under its lease while this tab holds it (#1371);
  * rejects while another tab plays it. Resolves false, changing nothing, for a character never stored.

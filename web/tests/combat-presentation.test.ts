@@ -4,7 +4,7 @@ import { decodeCatalog } from "../src/world/catalog";
 import { abilitySlots, cancelCast, useAbilitySlot } from "../src/world/units/abilities";
 import { CombatHud, FEEDBACK_MS } from "../src/world/units/combat-hud";
 import { hudTexts } from "../src/world/units/hud-texts";
-import { CLICK_SLOP_PIXELS, TOUCH_CLICK_SLOP_PIXELS, PointerClick, SecondaryClick, combatFocus, nextTabTarget } from "../src/world/units/targeting";
+import { CLICK_SLOP_PIXELS, TOUCH_CLICK_SLOP_PIXELS, PointerClick, nextTabTarget } from "../src/world/units/targeting";
 import { catalogJson } from "./support/catalog";
 import { HEALTHY_VIEWER, NO_FLAGS, playerEntity, testSnapshot, pageView } from "./support/snapshots";
 
@@ -176,16 +176,6 @@ describe("ability input and HUD text", () => {
 });
 
 describe("targeting input", () => {
-  test("camera focus requires a living projected opponent and never picks a replacement", () => {
-    const first = creature(108, 100, 0);
-    const second = creature(300, 200, 0);
-    expect(combatFocus(pageView(view([first, second], { target: WOLF })))).toEqual(WOLF);
-    expect(combatFocus(pageView(view([first, second], { target: { kind: "creature", id: 300 } })))).toEqual({ kind: "creature", id: 300 });
-    expect(combatFocus(pageView(view([creature(108, 100, 0, { dead: true }), second], { target: WOLF })))).toBeNull();
-    expect(combatFocus(pageView(view([second], { target: WOLF })))).toBeNull();
-    expect(combatFocus(pageView(view([first], { target: WOLF, dead: true })))).toBeNull();
-    expect(combatFocus(pageView(view([first], { target: { kind: "npc", id: 1 } })))).toBeNull();
-  });
   test("Tab selects the nearest attackable creature, then cycles outward", () => {
     const entities = [
       creature(300, 900, 0),
@@ -210,7 +200,7 @@ describe("targeting input", () => {
   test("a right click (which selects, #517) is told apart from a right drag, a left click or a cancel", () => {
     const pointer = (type: string, button: number, clientX = 10, clientY = 10, pointerId = 1) =>
       ({ type, pointerId, button, clientX, clientY });
-    const clicks = new SecondaryClick();
+    const clicks = new PointerClick(2);
     clicks.down(pointer("pointerdown", 2));
     clicks.move(pointer("pointermove", 2, 10 + CLICK_SLOP_PIXELS, 10));
     expect(clicks.end(pointer("pointerup", 2, 10 + CLICK_SLOP_PIXELS, 10))).toBe(true);
