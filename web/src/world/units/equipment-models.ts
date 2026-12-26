@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import type { GltfSource } from "./retried-loads";
 
 /**
  * The one loader of the `humanoid-equipment` release's item models (asset-tooling #517, fetched by
@@ -37,7 +38,7 @@ export function releaseUrl(path: string, release: string): string {
 export async function releaseJson(path: string, release: string): Promise<unknown> {
   const response = await fetch(releaseUrl(path, release));
   if (!response.ok) {
-    throw new Error(`Ranger bundle file ${path} is missing (${response.status}); run scripts/fetch-bundles.sh.`);
+    throw Object.assign(new Error(`Ranger bundle file ${path} is missing (${response.status}); run scripts/fetch-bundles.sh.`), { response });
   }
   return response.json();
 }
@@ -86,7 +87,7 @@ export function gripped(scene: THREE.Object3D): Gripped {
 }
 
 /** The glTF scene at `url`, {@link gripped}; `prepare` adjusts the scene before its matrices are taken. */
-export async function loadGripped(loader: GLTFLoader, url: string, prepare?: (scene: THREE.Object3D) => void): Promise<Gripped> {
+export async function loadGripped(loader: GltfSource, url: string, prepare?: (scene: THREE.Object3D) => void): Promise<Gripped> {
   const scene = (await loader.loadAsync(url)).scene;
   prepare?.(scene);
   return gripped(scene);

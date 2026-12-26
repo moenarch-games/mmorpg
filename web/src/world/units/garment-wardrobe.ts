@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { LitMaterial } from "@moritzbrantner/three-lighting";
 import type { GLTF, GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { loadLevels, packedLevels, primitiveOf, type LevelIndices } from "./figure-lods";
+import { fetchJson, retriedLoader, retrying, type GltfSource } from "./retried-loads";
 import { garmentWardrobe, type GarmentWardrobeHandle } from "../wasm-runtime";
 
 /**
@@ -39,6 +40,8 @@ type GarmentUserData = { garmentArray?: THREE.Texture; garmentNormals?: THREE.Te
 export class Wardrobe {
   readonly #wardrobe: GarmentWardrobeHandle;
   readonly #loader: GLTFLoader;
+  /** The same loader, trying again what fails: a look that lacks a garment is not drawn. */
+  readonly #retried: GltfSource;
   readonly #scenes: ReadonlyMap<string, string>;
   readonly #families: readonly { id: string; entry: string; variant: string; textures: string[]; roughness: number; metallic: number }[];
   readonly #loading = new Map<string, Promise<void>>();
@@ -51,6 +54,7 @@ export class Wardrobe {
   private constructor(wardrobe: GarmentWardrobeHandle, loader: GLTFLoader, scenes: ReadonlyMap<string, string>, descriptor: Descriptor) {
     this.#wardrobe = wardrobe;
     this.#loader = loader;
+    this.#retried = retriedLoader(loader);
     this.#scenes = scenes;
     this.#families = descriptor.families.map((family) => {
       const textures = descriptor.textures.filter((texture) => texture.family === family.id);
@@ -64,15 +68,13 @@ export class Wardrobe {
   static async load(loader: GLTFLoader): Promise<Wardrobe | null> {
     const base = new URL(`${import.meta.env.BASE_URL}characters/${CLOTHING_KIT}/`, window.location.href);
     try {
-      const response = await fetch(new URL("manifest.json", base));
-      if (!response.ok) { throw new Error(`manifest.json ${response.status}`); }
       type KitAsset = { key: string; variant: string; path: string; attachments?: { name?: string; path?: string }[] };
-      const assets = ((await response.json()) as { assets?: KitAsset[] }).assets ?? [];
+      const assets = ((await retrying(() => fetchJson(new URL("manifest.json", base)))) as { assets?: KitAsset[] }).assets ?? [];
       const attachment = assets.flatMap((asset) => asset.attachments ?? []).find((item) => item.name === "humanoid-clothing-descriptor");
       if (!attachment?.path) { throw new Error("no humanoid-clothing-descriptor"); }
-      const text = await (await fetch(new URL(attachment.path, base))).text();
+      const descriptor = await retrying(() => fetchJson(new URL(attachment.path!, base))) as Descriptor;
       const scenes = new Map(assets.map((asset) => [`${asset.key}/${asset.variant}`, new URL(asset.path, base).href]));
-      return new Wardrobe(garmentWardrobe(text), loader, scenes, JSON.parse(text) as Descriptor);
+      return new Wardrobe(garmentWardrobe(JSON.stringify(descriptor)), loader, scenes, descriptor);
     } catch (error) {
       console.info("The humanoid garment library is not available (run scripts/fetch-bundles.sh); players keep the Ranger figures.", error);
       return null;
@@ -105,7 +107,7 @@ export class Wardrobe {
     const scenes = this.scenesFor(figure, classId, drops, hat);
     if (scenes.length === 0) { return false; }
     let ready = true;
-    for (const id of [...scenes, ...this.#families.map((family) => `${family.entry}/${family.variant}`)]) {
+    for (const id of [...scenes, ...this.#familyIds()]) {
       if (this.#failed.has(id)) { return false; }
       if (!this.#loading.has(id)) { this.#loading.set(id, this.#load(id, figure)); }
       if (!this.#done.has(id)) { ready = false; }
@@ -121,7 +123,20 @@ export class Wardrobe {
   settled(figure: Sex, classId: string, drops: readonly number[], hat: string | undefined): boolean {
     if (this.ready(figure, classId, drops, hat)) { return true; }
     const scenes = this.scenesFor(figure, classId, drops, hat);
-    return scenes.length === 0 || [...scenes, ...this.#families.map((family) => `${family.entry}/${family.variant}`)].some((id) => this.#failed.has(id));
+    return scenes.length === 0 || [...scenes, ...this.#familyIds()].some((id) => this.#failed.has(id));
+  }
+
+  /** Loads everything the look wears; true once it can be drawn, false when it cannot be ({@link ready}). */
+  async preload(figure: Sex, classId: string): Promise<boolean> {
+    const ready = () => this.ready(figure, classId, [], undefined);
+    if (ready()) { return true; }
+    await Promise.all([...this.scenesFor(figure, classId, [], undefined), ...this.#familyIds()].map((id) => this.#loading.get(id)));
+    return ready();
+  }
+
+  /** The families' texture entries (`entry/variant`), which every look draws with. */
+  #familyIds(): string[] {
+    return this.#families.map((family) => `${family.entry}/${family.variant}`);
   }
 
   readonly #done = new Set<string>();
@@ -133,11 +148,11 @@ export class Wardrobe {
       const family = this.#families.find((each) => `${each.entry}/${each.variant}` === id);
       // A garment's levels of detail (#1735), when the kit publishes them, with it.
       const lods = family ? undefined : this.#scenes.get(`${id}.lods`);
-      const levels = lods ? loadLevels(this.#loader, lods).catch((error: unknown) => {
+      const levels = lods ? retrying(() => loadLevels(this.#loader, lods)).catch((error: unknown) => {
         console.warn(`The garment library's ${id} levels of detail failed to load; it draws its full mesh.`, error);
         return null;
       }) : null;
-      const [gltf, ownLevels] = await Promise.all([this.#loader.loadAsync(url), levels]);
+      const [gltf, ownLevels] = await Promise.all([this.#retried.loadAsync(url), levels]);
       if (family) {
         this.#looks.set(family.id, familyLook(gltf.scene, family));
       } else {

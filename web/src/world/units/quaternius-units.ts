@@ -25,6 +25,7 @@ import {
 } from "./equipment-models";
 import type { FigureKeys } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { bundleUrl, presentationAssets } from "../presentation-assets";
+import { fetchJson, retriedLoader, retrying } from "./retried-loads";
 import { BASE_FAMILY, clipFamilies, FamilyClips, starterFamilies } from "./clip-families";
 import { PLACE, type ChoreCarry, type ClassOutfit, type ClipLayer, type Hair as PresentedHair, type HeldPlacement, type ImportedModelKind, type ImportedRequest, type LayerMask, type Loadout as CarriedLoadout } from "../unit-presenter";
 
@@ -296,7 +297,12 @@ type Asset = {
   /** The bundle's `humanoid-clips` descriptor JSON (Ranger only), for the shared presenter (#500). */
   descriptor?: string;
   instantiate(dress: Dress): Posable;
-  /** Loads the residents' appearance presets (#418), Ranger only; resolves once they can be drawn. */
+  /**
+   * Loads what every resident and humanoid enemy wears from the garment library (#1646), Ranger only: both bodies, their
+   * outfits, whatever their variations may draw and what they carry. False when some of it cannot be had.
+   */
+  loadResidentLooks?: () => Promise<boolean>;
+  /** Loads the residents' presets on the Ranger figures (#418), Ranger only, for a page without their library looks. */
   loadResidents?: () => Promise<void>;
   /**
    * Whether a class starter outfit preset (#379) can be drawn, Ranger only; the first ask starts
@@ -1549,16 +1555,12 @@ function facialPiece(hair: Hair): string | null {
 async function loadKit(directory: string, attachmentName: string, absent: string): Promise<{ descriptor: unknown; scenes: Map<string, string> } | null> {
   const base = new URL(`${import.meta.env.BASE_URL}characters/${directory}/`, window.location.href);
   try {
-    const response = await fetch(new URL("manifest.json", base));
-    if (!response.ok) { throw new Error(`manifest.json ${response.status}`); }
     type KitAsset = { key: string; variant: string; path: string; attachments?: { name?: string; path?: string }[] };
-    const assets = ((await response.json()) as { assets?: KitAsset[] }).assets ?? [];
+    const assets = ((await retrying(() => fetchJson(new URL("manifest.json", base)))) as { assets?: KitAsset[] }).assets ?? [];
     const attachment = assets.flatMap((asset) => asset.attachments ?? []).find((item) => item.name === attachmentName);
     if (!attachment?.path) { throw new Error(`no ${attachmentName}`); }
-    const descriptor = await fetch(new URL(attachment.path, base));
-    if (!descriptor.ok) { throw new Error(`${attachment.path} ${descriptor.status}`); }
     return {
-      descriptor: await descriptor.json(),
+      descriptor: await retrying(() => fetchJson(new URL(attachment.path!, base))),
       scenes: new Map(assets.map((asset) => [`${asset.key}/${asset.variant}`, new URL(asset.path, base).href])),
     };
   } catch (error) {
@@ -1576,7 +1578,12 @@ async function loadKit(directory: string, attachmentName: string, absent: string
 async function loadFigure(loader: GLTFLoader, character: string, keys: readonly string[], hair: readonly string[],
   rest: string): Promise<FigureBundle> {
   const url = (path: string) => releaseUrl(path, character);
-  const json = (path: string): Promise<unknown> => releaseJson(path, character);
+  // Nothing stands in for a generic body and what it wears, so their downloads are tried again; a Ranger figure that
+  // fails has the other one.
+  const generic = character === figureKeys().bodyMale || character === figureKeys().bodyFemale;
+  const source = generic ? retriedLoader(loader) : loader;
+  const again = <T>(load: () => Promise<T>): Promise<T> => (generic ? retrying(load) : load());
+  const json = (path: string): Promise<unknown> => again(() => releaseJson(path, character));
   // The Redbrand faction kit's figures and armour (#675) and the hair kit's pieces, fitted to the
   // male head (#677), ride with the male's entries; their metadata loads beside his own.
   // The textured hair kit's styles (#1373) are fitted to both player bodies' heads.
@@ -1589,7 +1596,7 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
   ]);
   const [manifest, equipment] = await Promise.all([
     json(`${character.replaceAll(".", "-")}.index.json`),
-    equipmentIndex(),
+    again(equipmentIndex),
   ]);
   // The load plan's file closures (#1810): what each entry of the figure's and the equipment's releases reads.
   loadGraph.closures(`characters/${character}`, manifest);
@@ -1614,7 +1621,6 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
   const library = base?.file ?? entry.clips;
   if (!library) { throw new Error(`The ${character} download index has no shared clips.`); }
   // A generic body's levels of detail (#1735): its default entry's levels and the chain its dressed figures switch by.
-  const generic = character === figureKeys().bodyMale || character === figureKeys().bodyFemale;
   const lods = generic ? Promise.all([
     loadLevels(loader, url(`${character}.default.lods.gltf`)),
     fetch(url(`${character.replaceAll(".", "-")}.lods.json`)).then((response) => {
@@ -1626,8 +1632,8 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
     return null;
   }) : Promise.resolve(null);
   const [gltf, animationLibrary, sockets, descriptor, ownAppearance, [kit, hairKit, texturedKit], levels] = await Promise.all([
-    loader.loadAsync(url(entryFile(entry, ".gltf"))),
-    loader.loadAsync(url(library)),
+    source.loadAsync(url(entryFile(entry, ".gltf"))),
+    source.loadAsync(url(library)),
     json(entryFile(entry, ".humanoid-sockets.json")).then(socketsOf),
     json(entryFile(entry, ".humanoid-clips.json")),
     json(entryFile(entry, ".humanoid-appearance.json")),
@@ -1654,7 +1660,7 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
   if (!face) { console.info(`The ${character} bundle has no face morphs for its drawn entry; faces keep the base shape.`); }
   const load = async (key: string, variant?: string) => {
     const path = (variant !== undefined ? kitScene(`${key}/${variant}`) : undefined) ?? entryUrl(key, variant);
-    const { scene, gripInverse } = await loadGripped(loader, path, (scene) => {
+    const { scene, gripInverse } = await loadGripped(source, path, (scene) => {
       if (fitsMaleHead(character) && key === "hair.long") {
         // The male long locks are authored lower than the buzzed scalp in the same asset.
         // Lift only the locks so the scalp stays seated on the head.hair socket.
@@ -1759,7 +1765,7 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
   withSecondaryPoses(loaded, descriptor);
   const sources = new FamilyClips(loaded, new Map([...loaded].map(([name, clip]) => [name, clip.duration])), base ? families : [],
     async (family) => {
-      const clips = new Map((await loader.loadAsync(url(family.file))).animations.map((clip) => [clip.name, clip]));
+      const clips = new Map((await source.loadAsync(url(family.file))).animations.map((clip) => [clip.name, clip]));
       withSecondaryPoses(clips, descriptor);
       return clips;
     });
@@ -1919,6 +1925,8 @@ type RangerFigures = {
   first: Promise<FigureBundle>;
   /** The garment library (#1332): undefined while loading (the first ask starts it), null without the kit. */
   garments(): Wardrobe | null | undefined;
+  /** The garment library once it has loaded, null without the kit; starts its load. */
+  loadGarments(): Promise<Wardrobe | null>;
   /** The garment library if it loaded, without starting its load. */
   peekGarments(): Wardrobe | null | undefined;
 };
@@ -1969,12 +1977,16 @@ function rangerFigures(loader: GLTFLoader, rest: () => string): RangerFigures {
   };
   // The garment library (#1332), loaded on first ask: undefined while loading, null without it.
   let wardrobe: Wardrobe | null | undefined;
-  let loadingWardrobe: Promise<void> | null = null;
+  let loadingWardrobe: Promise<Wardrobe | null> | null = null;
+  const loadGarments = (): Promise<Wardrobe | null> => {
+    loadingWardrobe ??= Wardrobe.load(loader).then((loaded) => { wardrobe = loaded; return loaded; });
+    return loadingWardrobe;
+  };
   const garments = (): Wardrobe | null | undefined => {
-    loadingWardrobe ??= Wardrobe.load(loader).then((loaded) => { wardrobe = loaded; });
+    void loadGarments();
     return wardrobe;
   };
-  return { figures, failed, figure, playerReady, first, garments, peekGarments: () => wardrobe };
+  return { figures, failed, figure, playerReady, first, garments, loadGarments, peekGarments: () => wardrobe };
 }
 
 /**
@@ -2298,6 +2310,30 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
     wear(model, worn, hairKey, hair ? look.tints.get(`tint.${hair.color}`) : undefined);
     return shaped(model);
   };
+  const loadResidentLooks = async (): Promise<boolean> => {
+    const wardrobe = await set.loadGarments();
+    if (!wardrobe) { return false; }
+    const { hair, facialHair } = equipmentOf().hairCatalogue;
+    const dressed = await Promise.all(presentationAssets().residents.map(async ({ key, female, loadout }) => {
+      const sex = female ? "female" : "male";
+      // A guard, villager or bandit may have any hair and beard its body offers, face marks and a painted age.
+      const items = [
+        ...Object.values(hair).flatMap((row) => (row.entry && row[sex] ? [row.entry] : [])),
+        ...Object.values(facialHair).flatMap((piece) => (piece?.startsWith("beard.") ? [piece] : [])),
+        HEAD_SKIN_ENTRY, COMPLEXION_ENTRY,
+        ...residentChores(key).map((chore) => chore.item),
+        ...lookItems((loadout ?? null) as Loadout, null, null),
+      ];
+      const [garments] = await Promise.all([
+        wardrobe.preload(sex, key),
+        figure(female ? figureKeys().bodyFemale : figureKeys().bodyMale).then((body) => body.loadItems(items)),
+      ]);
+      return garments;
+    }));
+    // A woman playing with the viewer stands in her Ranger figure until she is dressed, so it is at hand as well.
+    void figure(figureKeys().female).then((woman) => woman.loadItems()).catch(() => {});
+    return dressed.every(Boolean);
+  };
   let pending: Promise<void> | null = null;
   /** Every figure's residents (and the male's enemies) with everything they may wear, all or none (#418, #39, #493). */
   const loadResidents = () => {
@@ -2334,7 +2370,7 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
   const itemsReady = (character: string, wanted: readonly string[]): boolean =>
     playerReady(character) && (figures.get(character)?.itemsReady(wanted) ?? false);
   return { clips, descriptor: lead.descriptor, get motions() { return figures.get(figureKeys().male)?.motions ?? lead.motions; }, worldReady, itemsReady,
-    instantiate, loadResidents, outfitReady, variedReady, face: lead.face, playerReady, knightReady, garmentsReady, dressSettled, lookEntries,
+    instantiate, loadResidentLooks, loadResidents, outfitReady, variedReady, face: lead.face, playerReady, knightReady, garmentsReady, dressSettled, lookEntries,
     playerFailed: (character) => failedFigures.has(character),
     playerOptions: (character) => figures.get(character)?.options,
     playerFace: (character) => figures.get(character)?.face,
@@ -2608,6 +2644,7 @@ export class QuaterniusUnits {
   #rootsChanged = false;
   #rootsRevision = 0;
   #residents: Promise<boolean> | null = null;
+  /** Whether the residents' presets on the Ranger figures loaded, which only a page without their library looks does. */
   #residentsLoaded = false;
   /** The picker's selection (#979): its figure and look load before any optional art. */
   #player: PlayerSelection = { figure: figureKeys().male, keys: () => [] };
@@ -2722,13 +2759,19 @@ export class QuaterniusUnits {
   }
 
   /**
-   * Loads the residents' appearance presets (#418) after the Ranger; settles true once they can
-   * be drawn, false when they failed (those residents stay hidden).
+   * Loads what the residents and humanoid enemies are drawn in, after the Ranger: their garment library looks (#1646).
+   * Only when those cannot be had do their presets on the Ranger figures (#418) load in their place, about 20 MB that no
+   * other page draws. Settles true once every resident can be drawn, false when both failed (those residents stay hidden).
    */
   preloadResidents(): Promise<boolean> {
     this.#residents ??= this.preload("Ranger").then(async (ready) => {
       const asset = this.#assets.get("Ranger");
       if (!ready || typeof asset !== "object" || !asset.loadResidents) { return false; }
+      const dressed = await asset.loadResidentLooks?.().catch((error: unknown) => {
+        console.warn("The residents' garment library looks failed to load; they wear their presets.", error);
+        return false;
+      });
+      if (dressed) { return true; }
       await asset.loadResidents();
       await asset.worldReady;
       this.#residentsLoaded = true;
