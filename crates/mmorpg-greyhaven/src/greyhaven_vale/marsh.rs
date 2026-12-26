@@ -102,6 +102,19 @@ impl Water {
         i64::try_from(mmorpg_core::trig::isqrt_wide(squared.unsigned_abs())).unwrap_or(i64::MAX)
     }
 
+    /// Whether `(x, z)` lies in the box of twice the shore's radii: [`Self::distance_q10`] is at
+    /// least 2,048 outside it.
+    #[must_use]
+    pub fn is_near(self, x: i32, z: i32) -> bool {
+        [x, z]
+            .into_iter()
+            .zip(self.centre)
+            .zip(self.radii)
+            .all(|((value, centre), radius)| {
+                (i64::from(value) - i64::from(centre)).abs() < 2 * i64::from(radius)
+            })
+    }
+
     /// How far (units) the bed lies below the shore at `(x, z)`.
     #[must_use]
     pub fn depth_at(self, x: i32, z: i32) -> i64 {
@@ -374,7 +387,11 @@ pub fn water_ground(x: i32, z: i32) -> Option<(i32, i64)> {
     if let Some(lane) = CAUSEWAY.iter().find(|lane| lane.contains(x, z)) {
         return Some((lane.height(x, z), 1_024));
     }
-    let near = WATERS.iter().map(|water| water.distance_q10(x, z)).min()?;
+    let near = WATERS
+        .iter()
+        .filter(|water| water.is_near(x, z))
+        .map(|water| water.distance_q10(x, z))
+        .min()?;
     let weight = 1_024 - smooth_q10(near, 1_280, 1_840);
     (weight > 0).then(|| (i32::try_from(wetlands(x, z)).unwrap_or(FLOOR_Y), weight))
 }

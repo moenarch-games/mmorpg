@@ -239,6 +239,54 @@ fn a_refused_transfer_aborts_back_to_an_unchanged_source() {
     west.apply_command(1, 2, walk_east()).unwrap();
 }
 
+/// A host asks whether a transfer may enter without building a zone for it: the answer, down to
+/// the refusal, is that of staging it in a zone that holds no transfer.
+#[test]
+fn a_transfer_is_validated_without_a_zone_as_staging_it_would() {
+    let mut west = west_with_character_at(5_900.0);
+    let destination = west.seam_crossings()[0].destination;
+    let good = west
+        .freeze_for_transfer(1, character(), transfer_id(13), destination)
+        .unwrap();
+    let damages: [fn(&mut CharacterTransfer); 18] = [
+        |_| {},
+        |t| t.record.location.zone_id = ZoneId::new(3),
+        |t| t.source_zone = EAST,
+        |t| t.motion.forward = 2,
+        |t| t.motion.strafe = -2,
+        |t| t.motion.rise = 5,
+        |t| t.motion.velocity = [i32::MAX; 3],
+        |t| t.record.level = 0,
+        |t| t.record.level = 200,
+        |t| t.record.experience = u32::MAX,
+        |t| t.record.health = 0,
+        |t| t.record.health = u32::MAX,
+        |t| t.record.resource = u16::MAX,
+        |t| t.record.mana_delay = u16::MAX,
+        |t| t.record.global_cooldown = u16::MAX,
+        |t| t.record.reset_cooldown = mmorpg_core::RESET_CHARACTER_COOLDOWN_TICKS + 1,
+        |t| t.record.location.position = [i32::MAX; 3],
+        |t| t.record.copper = u32::MAX,
+    ];
+    let mut empty = east();
+    let mut answers = std::collections::BTreeSet::new();
+    // Every pair of damages, so which of two refusals comes first is compared too.
+    for first in &damages {
+        for second in &damages {
+            let mut transfer = good.clone();
+            first(&mut transfer);
+            second(&mut transfer);
+            let answer = transfer.validate(EAST, empty.content());
+            assert_eq!(answer, empty.stage_transfer(transfer));
+            // Holding no transfer again.
+            empty.discard_staged_transfer(transfer_id(13));
+            answers.insert(answer.err().map(|error| error.to_string()));
+        }
+    }
+    assert!(answers.contains(&None), "an undamaged transfer enters");
+    assert!(answers.len() > 5, "{answers:?}");
+}
+
 #[test]
 fn staging_and_activation_are_fenced_by_the_transfer_id() {
     let mut west = west_with_character_at(5_900.0);

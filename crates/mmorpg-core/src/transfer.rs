@@ -36,8 +36,8 @@ use crate::physics::{RigidBody, Vec3i};
 use crate::rewards::RewardKey;
 use crate::zone::{Axis, PlayerState};
 use crate::{
-    CharacterId, CharacterLocation, CharacterRecord, EntityRef, PlayerId, ZoneError, ZoneId,
-    ZoneSimulation,
+    CharacterId, CharacterLocation, CharacterRecord, EntityRef, PlayerId, ZoneContent, ZoneError,
+    ZoneId, ZoneSimulation,
 };
 
 /// Stable identity of one transfer, independent of connections, sessions and
@@ -85,6 +85,30 @@ pub struct CharacterTransfer {
     /// The durable character, located in the destination zone's coordinates.
     pub record: CharacterRecord,
     pub motion: TransferMotion,
+}
+
+impl CharacterTransfer {
+    /// Whether zone `zone_id` with `content` accepts this transfer: what
+    /// [`ZoneSimulation::stage_transfer`] checks beyond the transfers the zone already
+    /// holds. It reads the content alone, so a host asks without building a zone.
+    pub fn validate(&self, zone_id: ZoneId, content: &ZoneContent) -> Result<(), ZoneError> {
+        self.validate_address(zone_id)?;
+        self.validate_arrival(zone_id, content)
+    }
+
+    fn validate_address(&self, zone_id: ZoneId) -> Result<(), ZoneError> {
+        if self.record.location.zone_id != zone_id || self.source_zone == zone_id {
+            return Err(ZoneError::new("the transfer is not addressed to this zone"));
+        }
+        Ok(())
+    }
+
+    fn validate_arrival(&self, zone_id: ZoneId, content: &ZoneContent) -> Result<(), ZoneError> {
+        Axis::new(self.motion.forward)?;
+        Axis::new(self.motion.strafe)?;
+        Axis::new(self.motion.rise)?;
+        crate::character::validate_transfer_record(zone_id, content, &self.record)
+    }
 }
 
 /// A player the source froze, kept until it retires or aborts.
@@ -308,10 +332,7 @@ impl ZoneSimulation {
         if self.transfers.activated.contains_key(&transfer.transfer_id) {
             return Ok(());
         }
-        if transfer.record.location.zone_id != self.zone_id || transfer.source_zone == self.zone_id
-        {
-            return Err(ZoneError::new("the transfer is not addressed to this zone"));
-        }
+        transfer.validate_address(self.zone_id)?;
         if self
             .transfers
             .staged
@@ -320,10 +341,7 @@ impl ZoneSimulation {
         {
             return Err(ZoneError::new("the character is already staged"));
         }
-        Axis::new(transfer.motion.forward)?;
-        Axis::new(transfer.motion.strafe)?;
-        Axis::new(transfer.motion.rise)?;
-        self.validate_transfer_record(&transfer.record)?;
+        transfer.validate_arrival(self.zone_id, &self.content)?;
         self.transfers.staged.insert(transfer.transfer_id, transfer);
         Ok(())
     }

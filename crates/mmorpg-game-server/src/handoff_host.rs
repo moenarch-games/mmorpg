@@ -44,7 +44,7 @@ use mmorpg_characters::{CharacterLease, EntryBackend, StoreError};
 use mmorpg_control_plane::{HandoffAuthority, ZoneLease};
 use mmorpg_core::{
     CharacterId, CharacterLocation, CharacterTransfer, ClassChoice, Departure, PlayerId,
-    TransferId, ZoneId, ZoneSimulation,
+    TransferId, ZoneId,
 };
 use tokio::net::TcpListener;
 
@@ -942,11 +942,9 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> TransferZone for LiveZo
                 Err(HandoffError::Invalid("a different transfer has this ID"))
             };
         }
-        // Validate against this zone's content without touching the live zone.
+        // Validate against this zone's content without touching the live zone, or building one.
         let zone_id = self.zone_id();
-        let mut scratch =
-            ZoneSimulation::with_content(zone_id, mmorpg_greyhaven::content_for_zone(zone_id))?;
-        scratch.stage_transfer(transfer.clone())?;
+        transfer.validate(zone_id, &mmorpg_greyhaven::content_for_zone(zone_id))?;
         self.inbound()?.insert(
             transfer_id,
             Inbound {

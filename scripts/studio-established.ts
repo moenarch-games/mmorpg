@@ -295,8 +295,8 @@ async function submit(at: any, options: Options, token: string | undefined, work
   }
   for (const [release, assets] of byRelease) {
     const dir = path.join(work, release);
-    // asset-tooling builds and verifies each entry's candidate from the live release (the shipped one: rolling releases
-    // are unpinned, #507), uploading nothing.
+    // asset-tooling builds and verifies each entry's candidate from the live release (the shipped one, unless
+    // scripts/bundles.pin.json holds the bundle at an older build), uploading nothing.
     const built = tooling(options, ["submit", release, "--entries", assets.map((asset) => asset.id).join(","), "--work", dir, "--dry-run"]);
     if (built.status !== 0) console.error(`${release}: asset-tooling: ${(built.stderr || built.stdout).trim()}`);
     for (const asset of assets) {
@@ -305,7 +305,7 @@ async function submit(at: any, options: Options, token: string | undefined, work
         const candidate = JSON.parse(await readFile(path.join(candidateDir, "candidate.json"), "utf8"));
         // The candidate must be of the entry this checkout fetched: a newer live release is not what it ships yet.
         const source = candidate.sources?.find((entry: { role: string }) => entry.role === "release-entry")?.sha256;
-        if (source !== asset.sha256) throw new Error(`the live ${release} release's entry (${source}) differs from the fetched one (${asset.sha256}): run scripts/fetch-bundles.sh`);
+        if (source !== asset.sha256) throw new Error(`the live ${release} release's entry (${source}) differs from the fetched one (${asset.sha256}): run scripts/fetch-bundles.sh, or move its pin in scripts/bundles.pin.json`);
         const { studio, files } = await at.studioManifest(release, candidateDir, candidate, null, asset.plan.reference ?? null);
         const assetLinks = { ...(options.githubRef ? { github_ref: options.githubRef } : {}), ...links[asset.id] };
         establish(studio, files, shippedBaseline(release, asset.key, asset.variant, asset.sha256), game, assetLinks);
