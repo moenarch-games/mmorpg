@@ -18,6 +18,8 @@ type InputHost = {
   selection(): { creating: boolean; nameKeyboard: boolean; padPanel: boolean };
   selectionAction(action: GameAction): void;
   openMenu(): void;
+  /** Opens the game menu on its list of controls. */
+  showControls(): void;
   leave(): void;
   reset(): void;
 };
@@ -61,6 +63,7 @@ export function createWorldInput(host: InputHost) {
     onRelease: (action, phase) => runRelease(action, host.modal() ? "cancel" : phase),
     onInteract: () => host.view()?.interaction.touchInteract(),
     onSettings: () => requireElement<HTMLButtonElement>("#world-settings").click(),
+    onControls: host.showControls,
     onReset: host.reset,
     // On phones chat is collapsed to this button; it shows while its field has focus.
     onChat: () => {

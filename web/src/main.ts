@@ -19,7 +19,7 @@ import {
   type RendererSceneNode,
 } from "@moritzbrantner/three-d-renderer";
 import { createEntryController, type EntryController } from "./character-entry";
-import { browserStorage, errorMessage, requireElement } from "./page-shell";
+import { browserStorage, cameFrom, errorMessage, requireElement } from "./page-shell";
 import "./styles.css";
 import { StageLoader, loadFailureText } from "./stage-loader";
 import { frameDeltaSeconds } from "./demo-clock";
@@ -41,7 +41,8 @@ import { onlineChoice, type ZoneServer } from "./world/online-config";
 import { AccountSignIn } from "./session/account-signin";
 import { OnlineZoneSource } from "./world/online-zone-source";
 import { BattleRoyaleEntry, matchStatus } from "./world/battle-royale/entry";
-import { ModeTabs, labelGameMenu, resetCharacterButtonLabel, resetCharacterPrompt } from "./front-end";
+import { ControlsHelp, type ControlsPlace } from "./hud/controls-help";
+import { ModeTabs, labelGameMenu, pageTitle,resetCharacterButtonLabel, resetCharacterPrompt } from "./front-end";
 import { HudArrangement } from "./hud/hud-editor";
 import { layoutSettings } from "./hud/hud-layout";
 import { publishTopbarEdge } from "./hud/topbar-edge";
@@ -112,6 +113,17 @@ const gameMenu = requireElement<HTMLDialogElement>("#game-menu");
 const gameMenuEntries = requireElement<HTMLElement>("#game-menu-entries");
 const resetCharacterButton = requireElement<HTMLButtonElement>("#game-menu-reset");
 const resetConfirmation = requireElement<HTMLElement>("#reset-character");
+const controlsButton = requireElement<HTMLButtonElement>("#game-menu-controls");
+const controlsList = requireElement<HTMLElement>("#controls-help");
+const controlsHelp = new ControlsHelp(() => boundProfile, browserStorage());
+// The way back to the page of this site that opened the game, such as Battle Royale's start page.
+const previousPage = cameFrom(document.referrer, new URL(location.href), import.meta.env.BASE_URL);
+if (previousPage) {
+  for (const link of document.querySelectorAll<HTMLAnchorElement>(".way-back")) {
+    link.href = previousPage;
+    link.hidden = false;
+  }
+}
 // The HUD that shows for the whole session. A panel that shows only on demand (the party invite, Captain Thorn's loot)
 // stays its owner's: shown here, it stayed up empty when its owner had already read the session's first projection
 // (online, #1863).
@@ -231,7 +243,9 @@ const modeTabs = new ModeTabs(
 
 /** The page's layout and controls for the chosen mode, also before any world has loaded. */
 function showActivity(): void {
-  document.body.dataset.activity = arenaEntry.selected ? "battle-royale" : "world";
+  const mode = arenaEntry.selected ? "battle-royale" : "world";
+  document.body.dataset.activity = mode;
+  document.title = pageTitle(mode, null);
   onlineToggle.hidden = arenaEntry.selected || online.kind !== "online";
   updateEntryButton();
 }
@@ -481,6 +495,10 @@ const input = createWorldInput({
     }
   },
   openMenu: openGameMenu,
+  showControls: () => {
+    openGameMenu();
+    if (gameMenu.open) { showControlsHelp(); }
+  },
   leave: returnToCharacters,
   reset: resetScenario,
 });
@@ -800,7 +818,7 @@ function updateEntryButton(): void {
   arenaEntry.setLocked(phase !== "selection");
   modeTabs.sync();
   if (arenaEntry.selected && arenaEntry.practice) {
-    selectionNote.textContent = "Local practice: the shared Rust zone simulation runs in this browser. Change your build here between lives; nothing is saved.";
+    selectionNote.textContent = "Practice runs in this browser, without a server. Come back here to change your loadout.";
   } else if (arenaEntry.selected) {
     selectionNote.textContent = "Hosted PvP. Choose a build before joining; change it after elimination or between matches.";
   } else {
@@ -1393,8 +1411,15 @@ function showWorld(target: SessionTarget): void {
   const labOpen = review && actionLab !== null;
   actionLabRoot.hidden = !labOpen;
   document.body.classList.toggle("action-lab-open", labOpen);
+  document.title = pageTitle("world", target.kind === "local" || target.kind === "online" ? "world" : target.kind);
+  controlsHelp.showCard(controlsPlace(target));
   lastTime = performance.now();
   canvas.focus();
+}
+
+/** Which list of controls applies in `target`. */
+function controlsPlace(target: SessionTarget): ControlsPlace {
+  return target.kind === "arena" || target.kind === "practice" ? target.kind : "world";
 }
 
 function resetScenario(): void {
@@ -1478,6 +1503,8 @@ function showSelection(): void {
   input.retire("leftWorld");
   input.resetTouch();
   characterSelect.hidden = false;
+  document.title = pageTitle(arenaEntry.selected ? "battle-royale" : "world", null);
+  controlsHelp.hideCard();
   hudArrangement.cancelEdit();
   for (const element of worldUi) { element.hidden = true; }
   entry.afterLeave();
@@ -1507,6 +1534,9 @@ function openGameMenu(): void {
     "reset-character": resetCharacterButton,
     leave: returnButton,
   });
+  // A sandbox fighter under the fresh rules (#1904) has other controls than this list.
+  controlsButton.hidden = worldView.freshFight;
+  controlsHelp.drawMenu(controlsPlace(active));
   showResetCooldown();
   showGameMenuEntries();
   gameMenu.showModal();
@@ -1520,11 +1550,20 @@ function showResetCooldown(): void {
   if (resetCharacterButton.textContent !== label) { resetCharacterButton.textContent = label; }
 }
 
-/** The game menu's entries, or Reset Character's confirmation (#1525) in their place. */
+/** The game menu's entries; Reset Character's confirmation (#1525) or the controls take their place. */
 function showGameMenuEntries(): void {
   gameMenuEntries.hidden = false;
   resetConfirmation.hidden = true;
+  controlsList.hidden = true;
   gameMenu.setAttribute("aria-labelledby", "game-menu-title");
+}
+
+function showControlsHelp(): void {
+  controlsHelp.hideCard();
+  gameMenuEntries.hidden = true;
+  controlsList.hidden = false;
+  gameMenu.setAttribute("aria-labelledby", "controls-help-title");
+  requireElement<HTMLButtonElement>("#controls-help-back").focus();
 }
 
 /**
@@ -1556,6 +1595,11 @@ requireElement<HTMLButtonElement>("#game-menu-resume").addEventListener("click",
   canvas.focus({ preventScroll: true });
   // The browser may refuse a lock right after its Escape; the next world click retries.
   worldView.interaction.recapture();
+});
+controlsButton.addEventListener("click", showControlsHelp);
+requireElement<HTMLButtonElement>("#controls-help-back").addEventListener("click", () => {
+  showGameMenuEntries();
+  controlsButton.focus();
 });
 resetCharacterButton.addEventListener("click", confirmResetCharacter);
 requireElement<HTMLButtonElement>("#reset-character-cancel").addEventListener("click", () => {

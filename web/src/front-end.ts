@@ -81,6 +81,17 @@ export class ModeTabs {
   }
 }
 
+/** The browser tab's title: the screen or world the visitor is in, then the game. */
+export function pageTitle(mode: FrontEndMode, inside: "world" | "practice" | "arena" | "scenario" | null): string {
+  switch (inside) {
+    case "practice": return "Practice arena · Battle Royale";
+    case "arena": return "Match · Battle Royale";
+    case "scenario": return "Review scenario · Greyhaven MMORPG";
+    case "world": return "Greyhaven Vale · Greyhaven MMORPG";
+    case null: return mode === "battle-royale" ? "Pick your loadout · Battle Royale" : "Choose your character · Greyhaven MMORPG";
+  }
+}
+
 /**
  * Labels the game menu's buttons (#636) for `mode` from the shared front end; a button whose
  * action the mode's menu lacks (Reset Character outside Greyhaven, #1525) is hidden.
