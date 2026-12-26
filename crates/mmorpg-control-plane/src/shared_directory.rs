@@ -317,11 +317,11 @@ pub fn repair<D: StoredDirectory>(
 }
 
 /// The row in memory, for tests and work samples: a clone is another host's connection to the
-/// same row. It has no zone grants, so it fences nothing.
+/// same row. It has no zone grants, so it fences nothing, and its clock
+/// stands at 0.
 #[derive(Clone, Debug)]
 pub struct MemoryRow {
     row: Arc<Mutex<KeptRow>>,
-    clock: Arc<Mutex<u64>>,
 }
 
 impl MemoryRow {
@@ -329,7 +329,6 @@ impl MemoryRow {
     pub fn new(format: i16) -> Self {
         Self {
             row: Arc::new(Mutex::new(KeptRow::empty(format))),
-            clock: Arc::default(),
         }
     }
 
@@ -347,15 +346,6 @@ impl MemoryRow {
     pub fn store(&self, kept: KeptRow) {
         self.with(|row| *row = kept);
     }
-
-    /// Sets the store's clock.
-    pub fn set_clock(&self, now_ms: u64) {
-        *self.clock.lock().unwrap_or_else(PoisonError::into_inner) = now_ms;
-    }
-
-    fn now(&self) -> u64 {
-        *self.clock.lock().unwrap_or_else(PoisonError::into_inner)
-    }
 }
 
 impl DirectoryRow for MemoryRow {
@@ -364,9 +354,8 @@ impl DirectoryRow for MemoryRow {
         _issuer: Option<&ZoneLease>,
         known: Option<u64>,
     ) -> Result<(u64, Option<StoredRow>), DirectoryError> {
-        let now = self.now();
         Ok((
-            now,
+            0,
             self.with(|row| (known != Some(row.current.revision)).then(|| row.current.clone())),
         ))
     }
@@ -378,10 +367,9 @@ impl DirectoryRow for MemoryRow {
         format: i16,
         apply: &mut Apply<'_>,
     ) -> Result<Written, DirectoryError> {
-        let now = self.now();
         let mut row = self.row.lock().unwrap_or_else(PoisonError::into_inner);
         let moved = (row.current.revision != known).then(|| row.current.clone());
-        let Some(state) = apply(now, moved)? else {
+        let Some(state) = apply(0, moved)? else {
             return Ok(Written::Unchanged(row.current.revision));
         };
         let revision = row.current.revision + 1;

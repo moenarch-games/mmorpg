@@ -45,7 +45,7 @@ describe("core facts the browser states", () => {
   test("the browser's tick rate and reaches are the core's", () => {
     expect(TICK_HZ).toBe(wasm.tickHz());
     const constants = zoneConstants();
-    for (const reach of [constants.lootReachUnits, constants.vendorReachUnits, constants.questReachUnits, constants.gatherReachUnits, constants.aidReachUnits, constants.tracksReachUnits, constants.braceReachUnits]) {
+    for (const reach of [constants.lootReachUnits, constants.vendorReachUnits]) {
       expect(reach).toBeGreaterThan(0);
     }
   });

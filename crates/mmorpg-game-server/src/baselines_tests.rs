@@ -981,8 +981,11 @@ fn a_killed_hosts_characters_and_world_agree() {
         (storage, restored, state)
     };
     let (storage, restored, _) = start();
-    let service = DevCharacterService::new(restored.prepared.host(), storage)
-        .with_baselines(restored.baselines);
+    let service = DevCharacterService::with_shared_storage(
+        restored.prepared.host(),
+        Arc::new(std::sync::Mutex::new(storage)),
+    )
+    .with_baselines(restored.baselines);
     for _ in 0..3 {
         assert!(service.save_all().unwrap().failed.is_empty());
     }

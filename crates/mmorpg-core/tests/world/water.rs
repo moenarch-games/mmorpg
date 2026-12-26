@@ -240,7 +240,7 @@ fn drowning_kills_through_the_normal_death_rules() {
 }
 
 /// The box test in front of a footprint's exact maths never changes its answer (#1874), over
-/// every Greyhaven water. Moved from core's unit tests (#1633).
+/// every Greyhaven water.
 #[test]
 fn the_box_test_never_changes_a_footprint_answer() {
     let content = greyhaven_vale::content();

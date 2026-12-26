@@ -454,7 +454,7 @@ mod tests {
         let asking = participant.clone();
         let admission = tokio::spawn(async move {
             access
-                .authorize("lobby".into(), "zone-1".into(), asking, proof)
+                .authorize_gated("lobby".into(), "zone-1".into(), asking, proof, || true)
                 .await
         });
         let hex = crate::guest_access::hex(key.public_key().as_ref());

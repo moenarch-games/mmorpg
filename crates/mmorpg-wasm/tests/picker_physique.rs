@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use mmorpg_characters::{CharacterStore, EntryBackend, EntryChange, LeaseHolder, StoreError};
 use mmorpg_core::{
-    CharacterId, ClassChoice, PHYSIQUE_PARAMS, PHYSIQUE_SCALE, Physique, PhysiqueParam,
+    Appearance, CharacterId, ClassChoice, PHYSIQUE_PARAMS, PHYSIQUE_SCALE, Physique, PhysiqueParam,
     PlayerClass, Sex,
 };
 use mmorpg_wasm::host::{LOCAL_ZONE_ID, LocalZoneHost, customize_stored_physique};
@@ -65,7 +65,13 @@ fn picker_physique_creates_edits_and_reloads() {
         sex: Sex::Female,
     };
     let player = host
-        .enter_with_physique(&mut store, id.clone(), class, sent, holder(2))
+        .enter_with_appearance(
+            &mut store,
+            id.clone(),
+            class,
+            Appearance::DEFAULT.with_physique(sent),
+            holder(2),
+        )
         .unwrap();
     assert_eq!(committed(&store, &id), kept);
     host.exit(&mut store, player).unwrap();
@@ -77,7 +83,13 @@ fn picker_physique_creates_edits_and_reloads() {
     assert!(customize_stored_physique(&mut store, &id, jaw, holder(3)).unwrap());
     assert_eq!(committed(&store, &id), jaw);
     let player = host
-        .enter_with_physique(&mut store, id.clone(), class, Physique::NEUTRAL, holder(4))
+        .enter_with_appearance(
+            &mut store,
+            id.clone(),
+            class,
+            Appearance::DEFAULT,
+            holder(4),
+        )
         .unwrap();
     host.exit(&mut store, player).unwrap();
     assert_eq!(committed(&store, &id), jaw);

@@ -618,7 +618,7 @@ mod tests {
     use mmorpg_scenery::{FAR_TERRAIN_BOUNDS, TERRAIN_BOUNDS, visual_kind};
     use serde_json::Value;
 
-    use crate::host::hosted_definition;
+    use crate::host::hosted_content;
 
     #[test]
     fn the_terrain_grid_cache_round_trips_and_rejects_damage() {
@@ -670,7 +670,8 @@ mod tests {
 
     #[test]
     fn every_structure_collider_is_one_structure_with_its_exact_box() {
-        let definition = hosted_definition();
+        let content = hosted_content();
+        let definition = content.definition();
         // The structures that collide as they are drawn (#683) stand at their placements.
         let placements = greyhaven_vale::placements(definition.colliders());
         let export = hosted_export();

@@ -3821,7 +3821,6 @@ dependencies = [
 name = "mmorpg-webgpu-spike"
 version = "0.1.0"
 dependencies = [
- "js-sys",
  "mmorpg-client",
  "serde_json",
  "wasm-bindgen",

@@ -111,7 +111,11 @@ async fn main() -> Result<(), ClientError> {
                     let access = access.clone();
                     let lobby = lobby_id.clone();
                     let matched = matched.as_str().to_owned();
-                    async move { access.authorize(lobby, matched, participant, proof).await }
+                    async move {
+                        access
+                            .authorize_gated(lobby, matched, participant, proof, || true)
+                            .await
+                    }
                 },
                 move |participant| validator.character(participant).is_some(),
                 std::future::pending(),

@@ -509,41 +509,6 @@ pub trait InstanceAuthority {
     ) -> Result<(), InstanceStoreError>;
 }
 
-/// The directory of a single process; a restart starts it empty.
-#[derive(Debug)]
-pub struct LocalInstances {
-    directory: InstanceDirectory,
-    started: std::time::Instant,
-}
-
-impl LocalInstances {
-    #[must_use]
-    pub fn new() -> Self {
-        Self {
-            directory: InstanceDirectory::new(),
-            started: std::time::Instant::now(),
-        }
-    }
-}
-
-impl Default for LocalInstances {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl InstanceAuthority for LocalInstances {
-    fn transact(
-        &mut self,
-        _issuer: Option<&ZoneLease>,
-        body: &mut dyn FnMut(&mut InstanceDirectory, u64),
-    ) -> Result<(), InstanceStoreError> {
-        let now = self.started.elapsed().as_millis();
-        body(&mut self.directory, u64::try_from(now).unwrap_or(u64::MAX));
-        Ok(())
-    }
-}
-
 // The instance flow both zone hosts run (#1160): the network host's instance service and
 // adapter (`mmorpg-game-server`) and the browser's local host (`mmorpg-local-host`) answer the
 // threshold, bind an arriving character's run and record a run's progress through these, and

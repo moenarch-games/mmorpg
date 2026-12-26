@@ -159,7 +159,6 @@ pub(crate) fn decode_taught(
     Ok(taught)
 }
 
-/// Canonical and durable: turned-in quests, then entries.
 /// The canonical log: turned-in quests, entries, then the decisions' outcomes (#1019): `count u16 ·
 /// count × (quest u32 · option u8)`, in ascending quest order.
 pub(crate) fn encode_log(payload: &mut Vec<u8>, log: &QuestLog) -> Result<(), ProtocolError> {

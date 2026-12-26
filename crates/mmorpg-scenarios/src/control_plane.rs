@@ -795,11 +795,10 @@ impl Runner<'_> {
     fn write(&mut self, step: &Step, now: u64) -> Result<String, Rejection> {
         let lease = self.step_lease(step)?;
         let key = (lease.zone_id, lease.host_id.clone(), lease.epoch);
-        let runtime = match self.writers.remove(&key) {
+        let mut runtime = match self.writers.remove(&key) {
             Some(runtime) => runtime,
             None => FencedZoneRuntime::new(lease, &self.directory, now, RECONNECT_GRACE_TICKS)?,
         };
-        let mut runtime = runtime;
         let result = runtime.execute(&self.directory, now, MatchRuntime::advance_tick);
         self.writers.insert(key, runtime);
         let snapshot = result?;

@@ -149,8 +149,7 @@ impl CheckpointObjects {
     pub(crate) fn s3(config: S3Config, limits: CheckpointLimits) -> Result<Self, CheckpointError> {
         let limits = limits.validate()?;
         let store = AmazonS3Builder::from_env()
-            .with_config(AmazonS3ConfigKey::S3Endpoint, config.endpoint.clone())
-            .with_endpoint(config.endpoint)
+            .with_config(AmazonS3ConfigKey::S3Endpoint, config.endpoint)
             .with_bucket_name(config.bucket)
             .with_region(config.region)
             .with_virtual_hosted_style_request(false)

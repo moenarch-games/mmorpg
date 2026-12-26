@@ -37,8 +37,6 @@ fn zone_operations_tick(bindings: u32, releases: u32) -> String {
 }
 
 fn main() {
-    // The workload runs on Greyhaven's rules (#1633).
-    mmorpg_greyhaven::install();
     let samples: Vec<_> = [(16, 1), (128, 1), (1024, 1), (128, 4), (128, 8)]
         .into_iter()
         .map(|(bindings, releases)| zone_operations_tick(bindings, releases))

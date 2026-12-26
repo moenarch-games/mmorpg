@@ -11,9 +11,9 @@ use std::sync::Arc;
 use strum::VariantArray;
 
 use mmorpg_core::action::{
-    self, ActionId, ActionInput, Anchor, AuthoredReport, BlockReason, Candidate, Condition,
-    EdgeStatus, Effective, Gesture, Movement, Origin, Outcome, Partner, Scope, Setting, Trigger,
-    TriggerRefusal, TriggerStatus, Verdict,
+    self, ActionId, ActionInput, AuthoredReport, BlockReason, Candidate, EdgeStatus, Effective,
+    Gesture, Movement, Origin, Outcome, Partner, Scope, Setting, Trigger, TriggerRefusal,
+    TriggerStatus, Verdict,
 };
 use mmorpg_core::{
     CharacterRecord, ClassChoice, EQUIPMENT_SLOTS, EphemeralCharacterBuild, Equipment, ItemId,
@@ -187,14 +187,6 @@ fn ticks(ms: u32) -> u16 {
     mmorpg_core::ticks_from_ms(ms)
 }
 
-fn condition_name(condition: Condition) -> String {
-    name(condition)
-}
-
-fn anchor_name(anchor: Anchor) -> String {
-    name(anchor)
-}
-
 fn candidate_name(candidate: Candidate) -> String {
     match candidate {
         Candidate::Edge(id) => name(id),
@@ -205,7 +197,7 @@ fn candidate_name(candidate: Candidate) -> String {
 fn reason(reason: BlockReason) -> Value {
     match reason {
         BlockReason::Condition(condition) => {
-            json!({ "kind": "Condition", "condition": condition_name(condition) })
+            json!({ "kind": "Condition", "condition": name(condition) })
         }
         BlockReason::Cancelled(by) => json!({ "kind": "Cancelled", "reaction": name(by) }),
         other => json!({ "kind": name(other) }),
@@ -342,7 +334,7 @@ pub fn graph_json() -> String {
         .map(|modifier| {
             json!({
                 "action": name(modifier.action),
-                "condition": condition_name(modifier.condition),
+                "condition": name(modifier.condition),
                 "recoveryMs": modifier.recovery_ms,
                 "recoveryTicks": ticks(modifier.recovery_ms),
             })
@@ -364,14 +356,14 @@ pub fn graph_json() -> String {
                 "id": name(def.id),
                 "from": name(def.from),
                 "input": name(def.input),
-                "anchor": anchor_name(def.anchor),
+                "anchor": name(def.anchor),
                 "openAfterMs": window.open_after_ms,
                 "actionableMs": window.actionable_ms,
                 "bufferMs": window.buffer_ms,
                 "openAfterTicks": window.open_after_ticks(),
                 "actionableTicks": window.actionable_ticks(),
                 "bufferTicks": window.buffer_ticks(),
-                "conditions": def.conditions.iter().copied().map(condition_name).collect::<Vec<_>>(),
+                "conditions": def.conditions.iter().copied().map(name).collect::<Vec<_>>(),
                 "effects": def.effects.iter().map(name).collect::<Vec<_>>(),
                 "precision": precision,
                 "priority": def.priority,
@@ -384,7 +376,7 @@ pub fn graph_json() -> String {
         .map(|modifier| {
             json!({
                 "edge": name(modifier.edge),
-                "conditions": modifier.conditions.iter().copied().map(condition_name).collect::<Vec<_>>(),
+                "conditions": modifier.conditions.iter().copied().map(name).collect::<Vec<_>>(),
                 "actionableDeltaMs": modifier.actionable_delta_ms,
             })
         })
@@ -397,7 +389,7 @@ pub fn graph_json() -> String {
                 "id": name(rule.id),
                 "during": name(rule.during),
                 "input": name(rule.input),
-                "conditions": rule.conditions.iter().copied().map(condition_name).collect::<Vec<_>>(),
+                "conditions": rule.conditions.iter().copied().map(name).collect::<Vec<_>>(),
                 "effect": name(rule.effect),
             })
         })
@@ -430,7 +422,7 @@ pub fn graph_json() -> String {
             json!({
                 "action": name(rule.action),
                 "phase": name(rule.phase),
-                "conditions": rule.conditions.iter().copied().map(condition_name).collect::<Vec<_>>(),
+                "conditions": rule.conditions.iter().copied().map(name).collect::<Vec<_>>(),
                 "movement": movement_json(rule.movement),
             })
         })

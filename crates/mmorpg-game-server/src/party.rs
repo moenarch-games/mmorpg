@@ -34,17 +34,13 @@ const PARTY_INPUT: u8 = 9;
 
 /// The characters a zone holds and the view revision each one holds, as of its last tick.
 #[derive(Clone, Default)]
-pub struct PartyChannel(Arc<Mutex<Bound>>);
-
-#[derive(Clone, Default, Eq, PartialEq)]
-struct Bound(BTreeMap<PlayerId, (CharacterId, u64)>);
+pub struct PartyChannel(Arc<Mutex<BTreeMap<PlayerId, (CharacterId, u64)>>>);
 
 impl PartyChannel {
     fn snapshot(&self) -> BTreeMap<PlayerId, (CharacterId, u64)> {
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .0
             .clone()
     }
 
@@ -54,11 +50,8 @@ impl PartyChannel {
             .map(|(character, _)| character)
     }
 
-    fn publish(&self, bound: Bound) {
-        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if *held != bound {
-            *held = bound;
-        }
+    fn publish(&self, bound: BTreeMap<PlayerId, (CharacterId, u64)>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = bound;
     }
 }
 
@@ -103,7 +96,7 @@ impl ZoneGameServerAdapter {
                 })
                 .collect()
         };
-        channel.publish(Bound(bound));
+        channel.publish(bound);
     }
 
     /// Applies a party view host input; `false` when `payload` is not one.

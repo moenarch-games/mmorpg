@@ -960,13 +960,11 @@ export class ReviewScene {
       });
       const colour = new THREE.MeshStandardMaterial({ color: COLOUR.ghost, transparent: true, opacity: 0.35, depthWrite: false, roughness: 0.85, metalness: 0 });
       const depth = new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true });
-      const ignore = () => {};
       for (const mesh of meshes) {
         for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) { material.dispose(); }
         mesh.material = colour;
         mesh.renderOrder = 3;
         mesh.frustumCulled = false;
-        mesh.raycast = ignore;
         const prepass = mesh.clone() as THREE.Mesh;
         prepass.name = `ghost-depth:${mesh.name}`;
         prepass.material = depth;
@@ -1089,8 +1087,6 @@ export class ReviewScene {
       }),
     };
   }
-
-  cameraView(): CameraView { return this.view.camera; }
 
   private bounds(): Record<string, Box | null> {
     const pane = this.panes[1];

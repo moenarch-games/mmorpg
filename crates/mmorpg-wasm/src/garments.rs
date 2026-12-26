@@ -144,14 +144,6 @@ impl GarmentWardrobe {
             });
     }
 
-    /// Whether scene `entry`/`variant` has been added.
-    #[wasm_bindgen(js_name = hasScene)]
-    #[must_use]
-    pub fn has_scene(&self, entry: &str, variant: &str) -> bool {
-        self.scenes
-            .contains_key(&(entry.to_owned(), variant.to_owned()))
-    }
-
     /// The garment scenes (`entry/variant`) `figure` wears for class `class` (its id; empty for
     /// the unclassed look) or the resident whose key it is (`Resident::key`, #1646) with the
     /// armour `drops` (catalog item ids) under the headwear `hat`
