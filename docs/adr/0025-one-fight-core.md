@@ -82,6 +82,19 @@ The adapter ticks a foe's attack in the creature swing step, after the bodies mo
 - The old combat commands are refused in a fresh zone.
 - A foe raises none of the earlier creature attack's events and never holds its pending attack, and a canonical snapshot with both is invalid (`tests/combat/fresh_fight.rs`).
 
+### The parity gate carried over from the geometry campaign
+
+The geometry-harmony campaign (#1692) ended in this fight core, but its completion gate (2026-12-11, "owner playtest (approved)") still has to be shown, here for the fresh fighters under #1896:
+
+- For a real equipped humanoid in normal play and in the sandbox, the same canonical simulation sample, presentation sample and actual geometry are traceable.
+- An intentional detached grip, shifted joint or wrong tick fails the parity check.
+- It uses actual assets and ordinary commands, compares live and replay, and covers draw/sheathe, weapon swap, locomotion, attack, jump/landing and interruption.
+- A moving-sequence capture with independent layer toggles shows it, not just a still of each component.
+- Simulation authority, replay and unrelated balance do not change unless explicitly approved.
+- Any unavailable verification is recorded as such, and incomplete backends stay visible.
+
+Same-tick strike samples and hurt volumes over live and replayed models are drawn since #1929. A review on 2026-12-26 (agent finding) found no numeric parity report, no two-handed case, and no run on both native and WebGPU.
+
 ### What was deleted, and what the world switch deletes
 
 Deleted now: step 1's hybrid, the path from a fresh press into the old strike code and the hooks it needed.
