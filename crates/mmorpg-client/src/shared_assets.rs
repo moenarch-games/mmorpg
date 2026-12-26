@@ -21,7 +21,11 @@ impl VerifiedBundle {
         revision: u64,
     ) -> Result<Self, String> {
         let manifest = catalogue.manifest.clone();
-        compatible(&manifest, revision)?;
+        // The manifest must belong to this world's content revision, keep the supported bundle
+        // format and agree with its own declared identity and closure. No build-time snapshot of
+        // the rolling art release is compared (#1158): the guest uses whatever release the host
+        // serves, and every file must still match the SHA-256 and length the host declares for it.
+        manifest.validate(revision)?;
         let mut files = Vec::new();
         for file in &manifest.files {
             let mut bytes = Vec::new();
@@ -33,13 +37,6 @@ impl VerifiedBundle {
         }
         Ok(Self { manifest, files })
     }
-}
-/// The host's manifest must belong to this world's content revision, keep the supported bundle
-/// format and agree with its own declared identity and closure. No build-time snapshot of the
-/// rolling art release is compared (#1158): the guest uses whatever release the host serves,
-/// and every file must still match the SHA-256 and length the host declares for it.
-fn compatible(manifest: &HostManifest, revision: u64) -> Result<(), String> {
-    manifest.validate(revision)
 }
 #[derive(Clone, Default, Debug)]
 pub struct Receipt {
@@ -99,7 +96,7 @@ impl Cache {
         F: FnMut(Vec<u8>) -> R,
         R: std::future::Future<Output = Result<Vec<u8>, String>>,
     {
-        compatible(&manifest, revision)?;
+        manifest.validate(revision)?;
         let mut receipt = Receipt {
             manifest_identity: manifest.identity()?,
             ..Receipt::default()

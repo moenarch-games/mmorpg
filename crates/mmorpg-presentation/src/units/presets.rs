@@ -1,6 +1,6 @@
 //! The Ranger figures' `humanoid-appearance` presets both clients draw: each figure bundle's own
 //! (the male residents', and Tanner Hilda Brook's on the female figure, #493), the game's
-//! humanoid enemy presets ([`ENEMY_PRESET_IDS`], #39) authored over the male outfits, and a
+//! humanoid enemy presets ([`enemy_presets`], #39) authored over the male outfits, and a
 //! unit's own seeded variation of a shared preset (asset-tooling #380). The browser reads them
 //! through `mmorpg-wasm`, the native client directly, so a guard or bandit is the same man in
 //! both. Presentation only, never read by gameplay.
@@ -11,28 +11,15 @@ use serde_json::{Map, Value, json};
 const REDBRAND_RED: [f64; 4] = [0.3, 0.025, 0.02, 1.];
 
 /// The Redbrand faction kit (asset-tooling #517, #522): its rolling release's directory beside
-/// the figures (`characters/redbrand.kit`) and the name of its descriptor attachment.
+/// the figures (`characters/redbrand.kit`).
 pub const REDBRAND_KIT: &str = "redbrand.kit";
-pub const REDBRAND_KIT_DESCRIPTOR: &str = "redbrand-descriptor";
 
 /// The hair and beard kit (#677, asset-tooling #517, #525): its rolling release's directory
-/// beside the figures (`characters/hair.kit`) and the name of its descriptor attachment.
+/// beside the figures (`characters/hair.kit`).
 pub const HAIR_KIT: &str = "hair.kit";
-pub const HAIR_KIT_DESCRIPTOR: &str = "hair-descriptor";
 
 /// The kit's outfit the bandits and crossbowmen wear when the kit is present (#675).
 pub const REDBRAND_OUTFIT: &str = "outfit.redbrand";
-
-/// The ids of [`enemy_presets`], in order (`imported::Resident::preset`).
-pub const ENEMY_PRESET_IDS: [&str; 7] = [
-    "enemy.marauder",
-    "enemy.redbrand.bandit",
-    "enemy.redbrand.crossbowman",
-    "enemy.redbrand.brute",
-    "enemy.redbrand.garrick",
-    "enemy.redbrand.thorn",
-    "enemy.redbrand.deserter",
-];
 
 /// The humanoid enemies' presets (#39), authored over the bundle's own outfits, armour,
 /// headwear, hair, beards and face options. With the Redbrand kit (`redbrand`, #675) the bandits

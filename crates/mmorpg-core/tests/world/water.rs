@@ -6,7 +6,7 @@ use mmorpg_core::water::{
     BREATH_MAX_TICKS, BREATH_REFILL_PER_TICK, DROWN_INTERVAL_TICKS, FLOAT_DEPTH_UNITS,
 };
 use mmorpg_core::{WaterMode, ZoneCommand, ZoneId, ZoneSimulation};
-use mmorpg_greyhaven::greyhaven_vale::{self, lake, lake_depth, shrine, terrain};
+use mmorpg_greyhaven::greyhaven_vale::{self, lake, shrine, terrain};
 
 /// World-axis heading of forward movement toward +X.
 const INTO_LAKE: u16 = 49_152;
@@ -51,7 +51,7 @@ fn the_basin_is_about_nine_metres_deep_with_walkable_banks() {
                 terrain::ORIGIN[0] + column * terrain::STEP,
                 terrain::ORIGIN[1] + row * terrain::STEP,
             ];
-            if lake_depth(x, z) == 0 && lake_depth(x + terrain::STEP, z + terrain::STEP) == 0 {
+            if lake::depth(x, z) == 0 && lake::depth(x + terrain::STEP, z + terrain::STEP) == 0 {
                 continue;
             }
             deepest = deepest.max(lake::SHORE_Y - height(column, row));
@@ -75,7 +75,7 @@ fn the_basin_is_about_nine_metres_deep_with_walkable_banks() {
     }
     assert!((800..=1_000).contains(&deepest), "deepest {deepest}");
     assert_eq!(
-        lake_depth(lake::CENTRE[0] + lake::RADII[0], lake::CENTRE[1]),
+        lake::depth(lake::CENTRE[0] + lake::RADII[0], lake::CENTRE[1]),
         0
     );
 }
@@ -117,7 +117,7 @@ fn a_player_wades_in_and_swims_at_the_surface_without_touching_the_floor() {
     // Floating: the feet hold 1.4 m under the surface, far above the 9 m floor.
     run(&mut zone, mmorpg_core::golden::t30(60) as _);
     let [x, _, z] = zone.snapshot().unwrap().players[0].position;
-    assert!(lake_depth(x as i32, z as i32) > 300, "out over deep water");
+    assert!(lake::depth(x as i32, z as i32) > 300, "out over deep water");
     assert!(
         // Within 3 units: the bank can drop under the wading feet the tick swimming begins.
         (feet_y(&zone) - (lake::SURFACE - FLOAT_DEPTH_UNITS) as f32).abs() <= 3.0,

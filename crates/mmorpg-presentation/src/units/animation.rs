@@ -4,8 +4,6 @@ use std::f64::consts::{PI, TAU};
 pub struct Leg {
     pub swing: f64,
     pub spread: f64,
-    pub knee: f64,
-    pub foot: f64,
 }
 #[derive(Clone, Copy, Default)]
 pub struct Arm {
@@ -18,10 +16,8 @@ pub struct Pose {
     pub bob: f64,
     pub lean: f64,
     pub twist: f64,
-    pub hip_yaw: f64,
     pub breathe: f64,
     pub head_pitch: f64,
-    pub cape: f64,
     pub legs: [Leg; 2],
     pub arms: [Arm; 2],
 }
@@ -95,7 +91,8 @@ impl Animator {
         *s
     }
 }
-pub fn pose(s: Locomotion, stance: Stance) -> Pose {
+/// A staff-bearing body's pose.
+pub fn pose(s: Locomotion) -> Pose {
     let speed = s.forward.hypot(s.right);
     let mov = s.movement;
     let air = s.air;
@@ -118,7 +115,6 @@ pub fn pose(s: Locomotion, stance: Stance) -> Pose {
     };
     let stride = (0.45 + 0.4 * run) * mov * ground;
     let sin = phase.sin();
-    let cos = phase.cos();
     let turned = hip.abs() > 0.05;
     let fs = if turned { 1. } else { along.abs() };
     let breathe = 0.015 + 0.012 * (time * 2.1).sin();
@@ -136,28 +132,12 @@ pub fn pose(s: Locomotion, stance: Stance) -> Pose {
             .clamp(-1.2, 1.3),
             spread: (angle * if turned { 0. } else { across } * -0.55 + side * shuffle * 0.12)
                 .clamp(-0.45, 0.45),
-            knee: ((0.15 * run + (0.35 + 0.9 * run) * (side * cos).max(0.)) * mov * ground
-                + shuffle * 0.55
-                + if i == 0 {
-                    tuck * 1.1
-                } else {
-                    air * (0.35 + 0.3 * rising)
-                })
-            .clamp(0., 1.9),
-            foot: (angle * 0.35).clamp(-0.6, 0.6),
         }
     });
     let arm_stride = (0.5 + 0.55 * run) * mov * ground * if backward { 0.6 } else { 1. };
     let arms = std::array::from_fn(|i| {
         let side = if i == 0 { 1. } else { -1. };
-        let (held, elbow) = match (stance, i) {
-            (Stance::Sword, 0) => (0.5, 0.55),
-            (Stance::Sword, _) => (0.7, 0.45),
-            (Stance::Bow, 0) => (0.6, 0.35),
-            (Stance::Bow, _) => (0.85, 0.2),
-            (Stance::Staff, 0) => (0.9, 0.2),
-            (Stance::Staff, _) => (0.35, 0.9),
-        };
+        let (held, elbow) = if i == 0 { (0.9, 0.2) } else { (0.35, 0.9) };
         Arm {
             swing: (-side * sin * arm_stride * held * fs
                 + air * 0.35
@@ -179,13 +159,8 @@ pub fn pose(s: Locomotion, stance: Stance) -> Pose {
             - air * 0.05 * (1. - rising))
             .clamp(-0.3, 0.35),
         twist: (0.14 * sin * stride - hip * 0.6).clamp(-0.4, 0.4),
-        hip_yaw: hip.clamp(-0.8, 0.8),
         breathe: (breathe * idle).clamp(0., 0.03),
         head_pitch: (-0.08 * run * mov + 0.04 * idle * (time * 0.7).sin()).clamp(-0.3, 0.3),
-        cape: (0.08
-            + if backward { 0.05 } else { 0.45 * run } * mov
-            + air * (0.2 + 0.3 * (1. - rising)))
-            .clamp(0., 0.9),
         legs,
         arms,
     }
@@ -210,18 +185,6 @@ impl Life {
             Self::Alive => 1.,
             Self::Dead { progress } => progress.clamp(0., 1.),
         }
-    }
-}
-
-/// How strongly an action's pose applies: a cast ramps in and stays; an instant ability swells
-/// and releases.
-#[must_use]
-pub fn weight(a: Action) -> f64 {
-    let t = a.progress.clamp(0., 1.);
-    if a.hold {
-        (t * 5.).min(1.)
-    } else {
-        (PI * t).sin()
     }
 }
 

@@ -283,12 +283,6 @@ fn settlement_cottages() -> Vec<Cottage> {
         .collect()
 }
 
-/// The cottage, if any, whose house collider `id` is.
-#[must_use]
-pub fn of_house(id: u32) -> Option<Cottage> {
-    cottages().into_iter().find(|cottage| cottage.house == id)
-}
-
 impl Plan {
     /// The footprint's half extents, units.
     #[must_use]
@@ -538,13 +532,6 @@ pub(super) fn meshes() -> Vec<mmorpg_core::StaticMesh> {
         .collect()
 }
 
-/// The module IDs of the `index`th walk-in house in [`cottages`] order.
-#[must_use]
-pub fn module_ids(index: usize) -> std::ops::Range<u32> {
-    let first = ids::COTTAGE_MODULES.start() + MODULE_IDS * u32::try_from(index).unwrap_or(0);
-    first..first + MODULE_IDS
-}
-
 /// Whether collider `id` is part of a walk-in house.
 #[must_use]
 pub fn is_cottage(id: u32) -> bool {
@@ -556,5 +543,5 @@ pub fn is_cottage(id: u32) -> bool {
 /// Whether collider `id` is a walk-in house's own box, which no longer collides.
 #[must_use]
 pub fn is_house(id: u32) -> bool {
-    of_house(id).is_some()
+    cottages().into_iter().any(|cottage| cottage.house == id)
 }

@@ -496,11 +496,10 @@ pub fn clear_fit_counted(
     tests: &mut usize,
 ) -> Option<[Q; 3]> {
     let [parent, upper, lower, hand] = frames;
-    let world = points;
-    let shift = seat_shift_counted(world, body, tests)?;
+    let shift = seat_shift_counted(points, body, tests)?;
     // Out only: an item clear of the body stays where the clip holds it.
-    *tests += world.len();
-    let clear = world
+    *tests += points.len();
+    let clear = points
         .iter()
         .map(|&p| body.outside(p))
         .fold(f64::MAX, f64::min)

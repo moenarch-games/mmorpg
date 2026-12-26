@@ -1,7 +1,6 @@
 //! Procedural creatures with no imported model, fitted to their real content boxes.
 use super::{animation::*, kit::*};
 use crate::{Draw, colour::shade, geometry::V};
-use mmorpg_core::{CreatureFamily, EntitySnapshot};
 use std::f64::consts::PI;
 struct Parts<'a> {
     id: &'a str,
@@ -22,16 +21,6 @@ impl Parts<'_> {
         self.add(n, Primitive::Box(s), c, f);
     }
 }
-pub fn accent(e: &EntitySnapshot, f: CreatureFamily) -> u32 {
-    if e.flags.tapped_by_other {
-        return 0x8b8b8b;
-    }
-    match f {
-        CreatureFamily::Prop => 0x8a6a45,
-        _ => 0x4f9d5d,
-    }
-}
-
 /// A robed humanoid, for a unit without an imported model or preset. The Mirefin Lurker, the
 /// Hill Ogre and the summoned skeleton have their own models (#1704) and are never drawn here.
 pub fn humanoid(
@@ -45,11 +34,10 @@ pub fn humanoid(
 ) -> Vec<Draw> {
     let dead = life.dead();
     let fall = life.fall();
-    let (skin, tunic, trousers, boots, stance, hunch) =
-        (0xe2cdb8, 0xf1f1f4, 0xf1f1f4, 0xd8d8de, Stance::Staff, 0.);
+    let (skin, tunic, trousers, boots) = (0xe2cdb8, 0xf1f1f4, 0xf1f1f4, 0xd8d8de);
     let [sx, sy, sz] = [half[0] / 0.3, half[1] * 2. / 1.8, half[2] / 0.3];
     let pose = super::animation::action(
-        pose(if dead { Locomotion::default() } else { loc }, stance),
+        pose(if dead { Locomotion::default() } else { loc }),
         if dead { None } else { action },
     );
     let rt = root(
@@ -90,11 +78,7 @@ pub fn humanoid(
             offset(hip, [0., -0.83 * sy, 0.04 * sz]),
         );
     }
-    let spine = child(
-        pelvis,
-        [0., 0.04 * sy, 0.],
-        tilt(pose.lean + hunch, 0., pose.twist),
-    );
+    let spine = child(pelvis, [0., 0.04 * sy, 0.], tilt(pose.lean, 0., pose.twist));
     let breathe = 1. + pose.breathe;
     p.bx(
         "torso",

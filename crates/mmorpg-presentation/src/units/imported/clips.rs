@@ -236,10 +236,6 @@ const BEAST_CLIPS: Clips = Clips {
     ..WILD_CLIPS
 };
 
-/// The monsters kit's Mirefin Lurker (#1704, asset-tooling #971): it fights like the beasts,
-/// with their hit reactions, its quick `Attack_A` a claw rake and its heavy `Attack_B` a bite.
-const MIREFIN_CLIPS: Clips = BEAST_CLIPS;
-
 /// The monsters kit's Hill Ogre (#1704): its quick attack is `Attack_B`, a backhand with its
 /// free hand, and its heavy one `Attack_A`, the club brought down two-handed; its stomp is
 /// `Attack_C` ([`Kind::stomp`]).
@@ -1555,7 +1551,9 @@ impl Kind {
             },
             // The wildlife release's beasts (#889) share one clip set, with their own hit
             // reactions (#1672).
-            Self::Wolf | Self::Rat | Self::Spider | Self::Lurker => BEAST_CLIPS,
+            // The monsters kit's Mirefin Lurker (#1704, asset-tooling #971) fights like them: its
+            // quick `Attack_A` is a claw rake and its heavy `Attack_B` a bite.
+            Self::Wolf | Self::Rat | Self::Spider | Self::Lurker | Self::Mirefin => BEAST_CLIPS,
             Self::Bear => BEAR_CLIPS,
             Self::Boar => BOAR_CLIPS,
             Self::Lynx => LYNX_CLIPS,
@@ -1568,7 +1566,6 @@ impl Kind {
             Self::Badger => BADGER_CLIPS,
             Self::Ram => RAM_CLIPS,
             Self::Toad => TOAD_CLIPS,
-            Self::Mirefin => MIREFIN_CLIPS,
             Self::Ogre => OGRE_CLIPS,
             Self::Skeleton => SKELETON_CLIPS,
         }

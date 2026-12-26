@@ -329,12 +329,6 @@ impl LoadTracker {
         }
     }
 
-    /// The plan tracked.
-    #[must_use]
-    pub fn plan(&self) -> &LoadPlan {
-        &self.plan
-    }
-
     /// The current phase.
     #[must_use]
     pub fn phase(&self) -> Phase {
@@ -437,13 +431,12 @@ impl LoadTracker {
             track.state = state;
         }
         let final_state = kind.map_or(NodeState::Decoded, NodeKind::final_state);
-        if state != NodeState::Failed && state >= final_state {
+        let completed = state != NodeState::Failed && state >= final_state;
+        if completed {
             track.count += 1;
             track.done_ms = Some(at_ms);
             track.phase_done = Some(phase);
-            track.state = track.state.max(state);
         }
-        let completed = state != NodeState::Failed && state >= final_state;
         if self.events.len() < EVENT_CAPACITY {
             self.events.push(Event { at_ms, node, state });
             self.work.events_kept += 1;

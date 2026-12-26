@@ -15,7 +15,7 @@ use crate::geometry::matrix;
 use crate::geometry::{compose, ry, rz, translate};
 use crate::units::SampledUnit;
 
-/// The farm sheep both clients load from [`crate::ambient::FARM_RELEASE`].
+/// The farm sheep both clients load from the farm animals' release (#849).
 pub const SHEEP: &str = "greyhaven.farm.sheep";
 /// The clip indices of [`crate::ambient::CLIPS`].
 const IDLE: usize = 0;

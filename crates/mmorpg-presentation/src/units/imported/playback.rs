@@ -458,7 +458,7 @@ pub fn creature_gait(
         GaitPace::Minion => minion_gait_speed(travel, 0.),
         _ => creature_gait_speed(travel, 0.),
     };
-    let want = Playback::default().gait(clips, available, None, (speed, 0.), None, pace);
+    let want = Playback::gait(clips, available, None, (speed, 0.), None, pace);
     (want.clip, loop_rate(want.rate))
 }
 
@@ -606,14 +606,12 @@ impl Strike {
             && now >= follow
         {
             return Want {
-                once: true,
                 at: Some((now - follow) as f32),
                 ..Want::hold(next, self.serial)
             };
         }
         match (self.then, self.last) {
             (Some((_, false)), Some((span, last))) if at >= self.length + span => Want {
-                once: true,
                 at: Some(at - self.length - span),
                 ..Want::hold(last, self.serial)
             },
@@ -1362,7 +1360,6 @@ impl Playback {
     /// A `great` weapon's carrying run (#1073) takes the forward run and sprint. A player's or
     /// beast creature's gait keeps pace with its nominal speed (`pace`, #1645, #1692).
     fn gait(
-        &self,
         clips: Clips,
         available: &impl Fn(&str) -> bool,
         motions: Option<&Motions>,
@@ -2113,7 +2110,7 @@ impl Playback {
                     .unwrap_or_else(|| {
                         let great = cues.loadout.and_then(Loadout::great_weapon);
                         // A player's gait keeps the zone's phase (#1645).
-                        frame.phased(self.gait(
+                        frame.phased(Self::gait(
                             clips,
                             &available,
                             cues.motions,
@@ -3093,7 +3090,7 @@ mod tests {
         .expect("valid descriptor");
         let one = |_: &str| true;
         let gait = |motions, speed, direction| {
-            Playback::default().gait(
+            Playback::gait(
                 Kind::Ranger.clips(),
                 &one,
                 motions,
@@ -3171,7 +3168,7 @@ mod tests {
                 (run / 2., FRAC_PI_2, false),
                 (1.2, pi, false),
             ] {
-                let want = Playback::default().gait(
+                let want = Playback::gait(
                     Kind::Ranger.clips(),
                     &available,
                     Some(&motions),

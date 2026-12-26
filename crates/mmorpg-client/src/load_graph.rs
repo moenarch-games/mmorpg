@@ -12,9 +12,6 @@ mod page {
     use mmorpg_presentation::load_graph::NodeState;
 
     pub fn report(_id: &str, _state: NodeState, _bytes: u64) {}
-    pub fn span<T>(_id: &str, work: impl FnOnce() -> T) -> T {
-        work()
-    }
     pub fn file_read(_path: &'static str, _bytes: usize, _art: &'static crate::bundled::Art) {}
 }
 #[cfg(target_arch = "wasm32")]

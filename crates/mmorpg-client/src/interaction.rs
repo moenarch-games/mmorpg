@@ -91,9 +91,8 @@ impl NpcContext {
                 (self.choice as isize + delta).rem_euclid(count as isize) as usize
             };
         } else {
-            let count = if content.vendor_stock(npc).is_some() {
-                mmorpg_core::INVENTORY_SLOTS
-                    .max(content.vendor_stock(npc).map_or(0, |s| s.offers().len()))
+            let count = if let Some(stock) = content.vendor_stock(npc) {
+                mmorpg_core::INVENTORY_SLOTS.max(stock.offers().len())
             } else {
                 self.quest_rows(content, npc).len()
             };

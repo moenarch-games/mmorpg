@@ -700,8 +700,8 @@ impl GameUi {
                     }
                 });
         }
-        self.bags(ctx, frame, snapshot, &mut intents);
-        self.character(ctx, frame, snapshot, &mut intents);
+        self.bags(ctx, snapshot, &mut intents);
+        self.character(ctx, snapshot, &mut intents);
         self.quest_log(ctx, frame, &mut intents);
         self.npc_dialog(ctx, frame, snapshot, npc, &mut intents);
         self.loot(ctx, snapshot, &mut intents);
@@ -1396,7 +1396,6 @@ impl GameUi {
     }
 }
 
-/// A roster row's second line, as the browser's: level, class, body and home.
 /// The selection screen's sidebar: the local roster, then the selected character's appearance
 /// editor or the creation form with the draft's (#183, #1374).
 fn character_sidebar(ui: &mut egui::Ui, window: &mut RosterWindow) {
@@ -1690,6 +1689,7 @@ fn creation_step(ui: &mut egui::Ui, window: &mut RosterWindow, full: bool) -> bo
     create
 }
 
+/// A roster row's second line, as the browser's: level, class, body and home.
 fn character_line(class: PlayerClass, sex: Sex) -> String {
     let body = match sex {
         Sex::Female => "Female",
@@ -1955,7 +1955,7 @@ fn hosting_controls(ui: &mut egui::Ui, hosting: &crate::hosting::Hosting) -> boo
             ui.spinner();
             ui.label(message);
         }
-        State::Ready(world, status) => {
+        State::Ready(_, status) => {
             ui.label("Local world running · continues after you quit");
             if let Some(invitation) = status.invitation {
                 ui.label("World invitation");
@@ -2014,7 +2014,6 @@ fn hosting_controls(ui: &mut egui::Ui, hosting: &crate::hosting::Hosting) -> boo
                     }
                 });
             }
-            let _ = world;
             if ui.button("Stop World").clicked() {
                 hosting.stop();
             }

@@ -370,12 +370,6 @@ impl LookSession {
         self.look
     }
 
-    /// The look the session opened with.
-    #[must_use]
-    pub const fn opened(&self) -> Appearance {
-        self.opened
-    }
-
     /// Shows `look`, held to its cosmetic values.
     pub fn set(&mut self, look: Appearance) {
         self.look = look.cosmetic();
@@ -390,11 +384,6 @@ impl LookSession {
     /// Puts back the opened look.
     pub fn revert(&mut self) {
         self.look = self.opened;
-    }
-
-    /// Makes the shown look the opened one (after it was kept).
-    pub fn keep(&mut self) {
-        self.opened = self.look;
     }
 }
 
@@ -572,9 +561,5 @@ mod tests {
         );
         session.revert();
         assert_eq!(session.look(), saved);
-        session.set(look);
-        session.keep();
-        assert!(!session.edited());
-        assert_eq!(session.opened().hair, HairStyle::Bald);
     }
 }

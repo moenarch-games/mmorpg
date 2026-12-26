@@ -3,15 +3,8 @@
 //! as the Vale itself (424 m × 416 m). Like the farmland and the highlands it stays in the
 //! Greyhaven zone, so no zone boundary or loading step lies on the way.
 //!
-//! A broken mountain ridge (24–36 m) closes the Vale's eastern side behind Eastwater Fen. The Marsh
-//! Pass leaves the Vale Ring Road eastwards and winds through it: a cutting into its western
-//! face, a gorge climbing north along its crest, a level gorge east across it, a gorge falling
-//! back south and a cutting east down onto the wetlands, 4 m above the Vale's floor. Steep
-//! middle faces retain the pass and marked hard climbing route as the established crossings.
-//! Weathered buttresses and a varying toe join the Vale's settled eastern edge; the routes
-//! and neighbouring terrain cells retain their former profiles.
-//!
-//! Beyond the ridge low hummocks of wet ground surround a lake and four marsh pools, all real
+//! A ridge closes the Vale's eastern side behind Eastwater Fen, and the Marsh Pass leads through
+//! it. Beyond the ridge low hummocks of wet ground surround a lake and four marsh pools, all real
 //! water volumes (#274): the pools' rims are ankle-deep, two are deep enough to swim, and the
 //! Reed Path wades straight through the shallowest. The landmark is a drowned watchtower on an
 //! island in the lake, ringed by standing stones and reached along a raised causeway. Every
@@ -33,51 +26,11 @@ pub const SURFACE_Y: i32 = FLOOR_Y + 15;
 /// The ridge (X, eastwards): its foot, the top of its western face, the top of its eastern face
 /// and the wetlands at its eastern foot.
 pub const RIDGE: [i32; 4] = [21_200, 22_000, 24_400, 25_200];
-/// The ridge's crest rises this high (24 m) …
-pub const CREST_UNITS: i64 = 2_400;
-/// … plus up to this much more (12 m) along its length.
-pub const CREST_VARIATION_UNITS: i64 = 1_200;
 /// The wet ground rises in low hummocks by up to this much (1.2 m) …
 pub const HUMMOCK_UNITS: i64 = 120;
 /// … and this much (0.4 m) in tussocks.
 pub const TUSSOCK_UNITS: i64 = 40;
 const SEED: u64 = 0x4d41_5253_484c_414b;
-
-/// The Marsh Pass: the cutting into the ridge's western face, the gorge climbing north, the
-/// level gorge east across the crest, the gorge falling back south and the cutting east down
-/// onto the wetlands, in that order. Each lane is three samples (8 m) wide.
-pub const PASS: [Lane; 5] = [
-    Lane {
-        min: [21_200, 3_600],
-        max: [22_000, 4_400],
-        heights: [0, 100],
-        along: Along::X,
-    },
-    Lane {
-        min: [22_000, -400],
-        max: [22_800, 4_400],
-        heights: [800, 100],
-        along: Along::Z,
-    },
-    Lane {
-        min: [22_000, -1_200],
-        max: [24_400, -400],
-        heights: [800, 800],
-        along: Along::X,
-    },
-    Lane {
-        min: [23_600, -400],
-        max: [24_400, 2_000],
-        heights: [800, 600],
-        along: Along::Z,
-    },
-    Lane {
-        min: [23_600, 2_000],
-        max: [25_200, 2_800],
-        heights: [600, FLOOR_Y],
-        along: Along::X,
-    },
-];
 
 /// A body of marsh water: an ellipse whose bed falls linearly from its rim to `depth` units
 /// below the shore at its centre, starting at `rim_q10` of the ellipse (Q10); outside that the
@@ -245,108 +198,6 @@ pub const BUILDINGS: &[(Building, [i32; 2], [i32; 2], i32)] = &[
     // The ruined cottage east of the Cottage Pool.
     (Building::Ruin, [36_400, 12_400], [37_200, 13_000], 300),
 ];
-
-/// Whether a tree may stand at `(x, z)`: supported on the ridge and 2 m clear of every
-/// water's shore, the causeway and cottage.
-#[must_use]
-pub fn clear_for_tree(x: i32, z: i32) -> bool {
-    const MARGIN: i32 = 200;
-    let outside = |min: [i32; 2], max: [i32; 2]| {
-        x < min[0] - MARGIN || x > max[0] + MARGIN || z < min[1] - MARGIN || z > max[1] + MARGIN
-    };
-    let on_face = (RIDGE[0] - 600..=RIDGE[3]).contains(&x);
-    let supported = !on_face || {
-        let heights = [
-            [x, z],
-            [x - 100, z],
-            [x + 100, z],
-            [x, z - 100],
-            [x, z + 100],
-        ]
-        .map(|[x, z]| super::TERRAIN.height_at(x, z));
-        heights.into_iter().max().unwrap_or(0) - heights.into_iter().min().unwrap_or(0) <= 120
-    };
-    supported
-        && WATERS
-            .iter()
-            .all(|water| water.outside(x, z) > i64::from(MARGIN))
-        && CAUSEWAY.iter().all(|lane| outside(lane.min, lane.max))
-        && BUILDINGS.iter().all(|&(_, min, max, _)| outside(min, max))
-}
-
-/// The region's ground at `(x, z)`, or `None` west of the ridge.
-#[must_use]
-pub fn height_at(x: i32, z: i32) -> Option<i32> {
-    if let Some(lane) = PASS
-        .iter()
-        .chain(&CAUSEWAY)
-        .find(|lane| lane.contains(x, z))
-    {
-        return Some(lane.height(x, z));
-    }
-    if x < RIDGE[0] - 600 {
-        return None;
-    }
-    let (x64, z64) = (i64::from(x), i64::from(z));
-    let crest = CREST_UNITS
-        + CREST_VARIATION_UNITS * value_noise_q10(x64, z64, 3_000, SEED.rotate_left(29)) / 1_024;
-    let wetlands = wetlands(x, z);
-    let [foot, west_top, east_top, east_foot] = RIDGE.map(i64::from);
-    let height = if x64 < west_top {
-        crest * (x64 - foot).max(0) / (west_top - foot)
-    } else if x64 <= east_top {
-        crest
-    } else if x64 < east_foot {
-        crest + (wetlands - crest) * (x64 - east_top) / (east_foot - east_top)
-    } else {
-        wetlands
-    };
-    // Preserve the pass shoulders and the marked north/south climbing strip. The remaining
-    // ridge gets a site-specific profile, sampled into the same authoritative heightfield.
-    let distance = PASS
-        .iter()
-        .map(|lane| {
-            let dx = (lane.min[0] - x).max(x - lane.max[0]).max(0);
-            let dz = (lane.min[1] - z).max(z - lane.max[1]).max(0);
-            i64::from(dx.max(dz))
-        })
-        .min()
-        .unwrap_or(i64::MAX);
-    let climb_distance = i64::from((6_400 - z).max(z - 7_200).max(0));
-    let weight = smooth_q10(distance.min(climb_distance), 400, 1_600);
-    let weathered = if x64 < east_foot {
-        let ribs = value_noise_q10(0, z64, 2_400, SEED.rotate_left(7));
-        let fissures = value_noise_q10(0, z64, 800, SEED.rotate_left(41));
-        let shift = (ribs - 512) * 1_200 / 1_024;
-        let local_foot = foot + shift;
-        let front = west_top + shift + (650 * ribs + 350 * fissures) / 1_024;
-        let rear = east_top - 300 * ribs / 1_024;
-        let crown = CREST_UNITS
-            + CREST_VARIATION_UNITS
-                * (3 * value_noise_q10(x64, z64, 1_600, SEED.rotate_left(29)) + fissures)
-                / (4 * 1_024);
-        if x64 < local_foot {
-            0
-        } else if x64 < front {
-            let t = ((x64 - local_foot) * 1_024 / (front - local_foot)).clamp(0, 1_024);
-            let profile = if t < 192 {
-                t / 2
-            } else if t < 832 {
-                96 + (t - 192) * 832 / 640
-            } else {
-                928 + (t - 832) / 2
-            };
-            crown * profile / 1_024
-        } else if x64 <= rear {
-            crown
-        } else {
-            crown + (wetlands - crown) * (x64 - rear) / (east_foot - rear)
-        }
-    } else {
-        wetlands
-    };
-    Some(i32::try_from(height + (weathered - height) * weight / 1_024).unwrap_or(0))
-}
 
 /// The wetlands east of the ridge: hummocks over [`FLOOR_Y`] that flatten towards every
 /// water's shore, the waters' beds below it and the island in the lake.

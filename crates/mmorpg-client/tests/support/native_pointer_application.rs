@@ -1,4 +1,3 @@
-//! Independent #28 contract, authored on 28ce451 before implementation.
 //! Included as a desktop child module so events go through the SAME App,
 //! WindowRenderer, watch input and run_session used by the executable.
 //! Pointer/focus/leave WindowEvents dispatch through the actual live App handler.
@@ -1044,25 +1043,6 @@ fn native_pointer_application_contract() {
                 })
         },
     );
-    eprintln!(
-        "TANNER_BOUNDARY title={:?} expected={:?} canonicalQuests={:?} receivedQuests={:?} contextQuests={:?} inventoryRevision={:?}",
-        app.driver.app.display.title,
-        [9, 6].map(
-            |id| mmorpg_core::item_template(mmorpg_core::ItemId::new(id))
-                .unwrap()
-                .name
-        ),
-        app.snapshot().players[0].quests,
-        app.driver.app.scene.presentation.latest().unwrap().quests,
-        app.driver.app.panels.npc_context.quests,
-        app.driver
-            .app
-            .scene
-            .presentation
-            .latest()
-            .unwrap()
-            .inventory_revision
-    );
     for item in [9, 6] {
         assert!(
             app.driver.app.display.title.contains(
@@ -1142,24 +1122,6 @@ fn native_pointer_application_contract() {
         app.role(npc, 800);
         let before = app.snapshot().players[0].clone();
         app.key("1");
-        eprintln!(
-            "RANGE_BOUNDARY npc={npc} title={:?} feedback={:?} canonicalTarget={:?} latestAck={:?} events={:?}",
-            app.driver.app.display.title,
-            app.driver.app.panels.npc_context.feedback,
-            app.snapshot().players[0].combat.target,
-            app.driver
-                .app
-                .scene
-                .presentation
-                .latest()
-                .map(|p| p.acknowledged_sequence),
-            app.driver
-                .app
-                .scene
-                .presentation
-                .latest()
-                .map(|p| &p.events)
-        );
         app.until(
             "range refusal reaches visible selected NPC context",
             |app| {

@@ -3,7 +3,7 @@
 //!
 //! The native client resolves keys to the same MMORPG-owned semantic actions
 //! as the browser (both load `content/settings/input-actions.json`): `ability.slot1`–`4` on
-//! Digit1–Digit4 in the `gameplay` context and `combat.cancelCast` (no key since #636: right
+//! Digit1–Digit4 in the `combat` context and `combat.cancelCast` (no key since #636: right
 //! click cancels a cast) in
 //! the `casting` context, which is pushed only while the received projection
 //! shows the viewer casting (`viewer.cast.is_some()`) and does not block the
@@ -12,33 +12,6 @@
 //! `SemanticControlState`; the client only translates winit keys to physical
 //! strokes and maps dispatched presses to ability slots. What a slot use does
 //! (ability id, target, validity) stays with the session and the zone.
-//!
-//! Required seam, module `mmorpg_client::controls` (built on
-//! `input_bindings_core`, a `[dependencies]` git dependency pinned by `rev`):
-//!
-//! ```text
-//! #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-//! pub enum ControlAction { AbilitySlot(u8) /* 1..=4 */, CancelCast }
-//! impl ControlAction { pub fn id(self) -> &'static str }
-//!     // "ability.slot1".."ability.slot4", "combat.cancelCast"
-//!
-//! pub fn native_action_registry() -> input_bindings_core::ActionRegistry;
-//!     // the catalog both clients load: every ControlAction, repeat policy
-//!     // Never, keyboard (physical key codes) and pad defaults in their
-//!     // contexts; it validates without diagnostics
-//!
-//! pub struct NativeControls { /* InputRuntime + SemanticControlState */ }
-//! impl NativeControls {
-//!     pub fn new() -> Self;                 // panics on an invalid catalog
-//!     pub fn set_casting(&mut self, casting: bool);
-//!         // pushes/pops the `casting` context; idempotent for an unchanged value
-//!     pub fn key_down(&mut self, key: winit::keyboard::KeyCode, repeat: bool)
-//!         -> Vec<ControlAction>;            // presses dispatched by this event, in order
-//!     pub fn key_up(&mut self, key: winit::keyboard::KeyCode);
-//!     pub fn focus_lost(&mut self);         // InputRuntime::reset: releases everything
-//!     pub fn is_held(&self, action: ControlAction) -> bool;
-//! }
-//! ```
 //!
 //! A key down/up pair is one physical press; `repeat` is winit's
 //! `KeyEvent::repeat` (OS auto-repeat). Releases and resets never use an
@@ -49,7 +22,10 @@
 use input_bindings_core::{
     ActionRegistry, InputStroke, KeyMatch, Modifiers, RepeatPolicy, WhenExpr, validate_registry,
 };
-use mmorpg_client::controls::{ControlAction, NativeControls, native_action_registry};
+use mmorpg_client::{
+    bindings::shared_action_registry,
+    controls::{ControlAction, NativeControls},
+};
 use winit::keyboard::KeyCode;
 
 /// No control action.
@@ -133,7 +109,7 @@ fn action_ids_are_the_shared_semantic_ids() {
 /// construction; pin the combat ones so an edit cannot silently move them.
 #[test]
 fn native_defaults_are_the_shared_catalog() {
-    let registry = native_action_registry();
+    let registry = shared_action_registry();
     let report = validate_registry(&registry, None);
     assert!(
         report.valid && report.diagnostics.is_empty(),
@@ -320,7 +296,7 @@ fn a_character_rebind_moves_through_semantic_state_and_retires_the_old_hold() {
     let mut controls = mmorpg_client::controls::NativeControls::new();
     controls.key_down(winit::keyboard::KeyCode::KeyW, false);
     assert_eq!(controls.movement().forward, 1);
-    let registry = mmorpg_client::controls::native_action_registry();
+    let registry = shared_action_registry();
     let mut binding = registry
         .actions
         .iter()
@@ -357,7 +333,7 @@ fn a_character_rebind_moves_through_semantic_state_and_retires_the_old_hold() {
 fn modifier_rebinding_releases_the_original_activation_when_modifiers_change() {
     use input_bindings_core::{BindingPatch, InputStroke, Modifiers, Profile};
     let mut controls = NativeControls::new();
-    let mut binding = native_action_registry()
+    let mut binding = shared_action_registry()
         .actions
         .iter()
         .find(|action| action.id == "move.jump")

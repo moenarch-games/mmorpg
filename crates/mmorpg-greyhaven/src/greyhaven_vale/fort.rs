@@ -17,14 +17,6 @@ pub const SHORE_ROCKS: std::ops::RangeInclusive<u32> = 65070..=65093;
 /// The mill's walk-off gallery, outside the hoist shaft and clear of the axle housing.
 pub const MILL_GALLERY: std::ops::RangeInclusive<u32> = 65103..=65110;
 
-/// Three fractured brook-facing spurs and their smaller talus pieces: world dressing whose
-/// collision is generated from its art ([`dressing_meshes`], #683).
-pub const WESTERN_ROCKS: std::ops::RangeInclusive<u32> = 65128..=65136;
-
-/// The Eastdown meadow's cairn and rock scar (#872): world dressing whose collision is
-/// generated from its art ([`dressing_meshes`]).
-pub const EASTDOWN_ROCKS: std::ops::RangeInclusive<u32> = 65138..=65145;
-
 /// The sandstone steading in the Highland Stones (#683.Q1): one collider per placed module of its
 /// sandstone cottage and workshop, then its crag-kit rock scar; world dressing whose collision is
 /// generated from its art ([`dressing_meshes`]).

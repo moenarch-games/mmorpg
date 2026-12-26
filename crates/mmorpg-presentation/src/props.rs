@@ -164,15 +164,7 @@ fn target(s: &Scenery, g: &TerrainGrid, p: &Prop) -> [f64; 2] {
     if count > 0. {
         plaza = plaza.map(|v| v / count);
     }
-    if matches!(
-        p.kind,
-        PropKind::Keep
-            | PropKind::Inn
-            | PropKind::Smithy
-            | PropKind::House
-            | PropKind::Well
-            | PropKind::Waystone
-    ) {
+    if matches!(p.kind, PropKind::Keep | PropKind::Smithy | PropKind::House) {
         return plaza;
     }
     let (x, z) = (metres(p.position[0]), metres(p.position[2]));
@@ -1210,21 +1202,7 @@ pub(crate) fn lamp_lights(s: &Scenery, g: &TerrainGrid) -> Vec<V> {
                 .and_then(|id| crate::world_dressing::stand_in(s, id))
                 != Some(Kit::SettlementProps)
         })
-        .map(|p| {
-            let f = if p.kind.graybox() {
-                compose(&[
-                    translate(
-                        metres(p.position[0]),
-                        metres(p.position[1]),
-                        metres(p.position[2]),
-                    ),
-                    ry(yaw(p)),
-                ])
-            } else {
-                frame(p, g, 0.)
-            };
-            point(f, lamp_glass(half(p)[1] * 2.))
-        })
+        .map(|p| point(frame(p, g, 0.), lamp_glass(half(p)[1] * 2.)))
         .collect()
 }
 
@@ -1304,7 +1282,6 @@ pub(crate) fn build(
         if matches!(
             p.kind,
             PropKind::Keep
-                | PropKind::Inn
                 | PropKind::House
                 | PropKind::Farmhouse
                 | PropKind::Smithy

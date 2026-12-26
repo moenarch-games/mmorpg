@@ -356,9 +356,7 @@ pub fn is_village_prop(id: u32) -> bool {
 /// levels; one on a floor (furniture, a wall, the water) leaves the ground as it is.
 #[must_use]
 pub fn on_terrain(id: u32) -> bool {
-    numbered().any(|(prop, first)| {
-        prop.floor.is_none() && (first..first + PARTS).contains(&id) && is_village_prop(id)
-    })
+    numbered().any(|(prop, first)| prop.floor.is_none() && (first..first + PARTS).contains(&id))
 }
 
 #[cfg(test)]

@@ -105,14 +105,6 @@ fn normalize_name(raw: &str) -> Result<String, String> {
     normalize_character_name(raw).map_err(|error| error.message().to_owned())
 }
 
-fn comparable(name: &str) -> String {
-    comparable_character_name(name)
-}
-
-fn class_id(class: PlayerClass) -> &'static str {
-    class.name()
-}
-
 fn sex_id(sex: Sex) -> &'static str {
     match sex {
         Sex::Male => "male",
@@ -196,7 +188,7 @@ impl Roster {
         if self
             .characters
             .iter()
-            .any(|c| comparable(&c.name) == comparable(&name))
+            .any(|c| comparable_character_name(&c.name) == comparable_character_name(&name))
         {
             return Err("A character with that name already exists in this local roster.".into());
         }
@@ -290,7 +282,7 @@ fn encode(characters: &[LocalCharacter]) -> String {
             json!({
                 "id": c.id,
                 "name": c.name,
-                "classId": class_id(c.class),
+                "classId": c.class.name(),
                 "sex": sex_id(c.sex),
                 "appearance": { "hat": c.headwear.id() },
                 "look": hex(&mmorpg_protocol::encode_appearance_bytes(&c.look)),
@@ -372,10 +364,9 @@ fn decode(raw: &str) -> Result<Vec<LocalCharacter>, String> {
             .as_str()
             .and_then(Headwear::from_id)
             .ok_or_else(invalid)?;
-        if characters
-            .iter()
-            .any(|c| c.id == id || comparable(&c.name) == comparable(&name))
-        {
+        if characters.iter().any(|c| {
+            c.id == id || comparable_character_name(&c.name) == comparable_character_name(&name)
+        }) {
             return Err("Local character roster contains duplicate identity.".into());
         }
         characters.push(LocalCharacter {

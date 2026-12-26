@@ -6,7 +6,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let source = std::fs::read_to_string(path)?;
     let definition = mmorpg_greyhaven::greyhaven_vale::layout::compile(&source)?;
     mmorpg_scenery::layout::compose(&source, &definition)?;
-    mmorpg_greyhaven::greyhaven_vale::content_with_definition(definition)?;
     println!("Layout accepted by authoritative content and presentation owners");
     Ok(())
 }

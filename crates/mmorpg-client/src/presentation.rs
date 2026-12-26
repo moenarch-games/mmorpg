@@ -21,7 +21,6 @@ pub fn skeleton_walks() -> u64 {
 pub(crate) use skinned::garments::ViewerPiece;
 #[cfg(test)]
 pub(crate) use skinned::review_figure_lods;
-#[cfg(target_arch = "wasm32")]
 
 /// Ask for the viewer's figure and worn entries while the page is fetching its static world.
 #[cfg(target_arch = "wasm32")]
@@ -107,15 +106,6 @@ use std::{
 const HEAD_ARMOR: &str = "head.armor";
 /// Bound on confirmed impacts awaiting a frame; the oldest are dropped first.
 const MAX_PENDING_IMPACTS: usize = 32;
-
-/// A box rotated by `yaw` radians about +Y (0 keeps local +Z on world +Z).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SceneBox {
-    pub position: [f32; 3],
-    pub size: [f32; 3],
-    pub color: [f32; 3],
-    pub yaw: f32,
-}
 
 /// Interpolated presentation pose of one unit, in metres and radians.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -448,11 +438,6 @@ impl Presentation {
             .into_iter()
             .find(|pose| pose.key == SHARED_CAT)
             .map(|pose| [pose.model[12], pose.model[13] + 0.25, pose.model[14]])
-    }
-
-    #[must_use]
-    pub fn shared_detail_ready(&self) -> bool {
-        self.shared_cat.is_some()
     }
 
     /// Presents another zone (#145) as `player_id` from its first projection on, keeping the

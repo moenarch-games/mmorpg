@@ -17,5 +17,3 @@
 
 /// The wetlands' creature spawn IDs.
 pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 1_100..=1_199;
-/// Lurkers idle within 2 m of their spawn point, staying over deep water.
-pub const LURKER_WANDER_RADIUS_UNITS: i32 = 200;

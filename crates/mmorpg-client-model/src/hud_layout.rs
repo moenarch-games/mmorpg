@@ -89,11 +89,6 @@ impl HudWidget {
         matches!(self, Self::TargetFrame | Self::Party)
     }
 
-    #[must_use]
-    pub fn from_id(id: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|widget| widget.id() == id)
-    }
-
     /// The setting id of one of the panel's fields.
     #[must_use]
     pub fn setting(self, field: Field) -> String {
@@ -645,7 +640,6 @@ mod tests {
     #[test]
     fn widget_and_anchor_ids_are_stable() {
         for widget in HudWidget::ALL {
-            assert_eq!(HudWidget::from_id(widget.id()), Some(widget));
             assert_eq!(
                 serde_json::to_value(widget).unwrap(),
                 serde_json::Value::String(widget.id().to_owned())

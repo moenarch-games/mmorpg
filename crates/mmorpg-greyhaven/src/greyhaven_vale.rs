@@ -332,7 +332,6 @@ pub mod ids {
     /// blocks from 550) and altar, and its cave's mouth, tunnel cells and air-pocket room; then
     /// the rock cover's roof slabs over the cave.
     pub const SHRINE_RUINS: RangeInclusive<u32> = 550..=564;
-    pub const SHRINE_ALTAR: u32 = 564;
     pub const SHRINE_CAVE_WALLS: RangeInclusive<u32> = 565..=579;
     pub const SHRINE_CAVE_ROOF: RangeInclusive<u32> = 580..=596;
 
@@ -592,11 +591,8 @@ pub fn roads() -> &'static [Road] {
 /// may touch but never overlap, so each collider has one unambiguous visual.
 type Footprint = (u32, [i32; 2], [i32; 2], i32);
 
-/// The outer valley's ground (#159): a 4 m grid of heights over the playable rectangle and a
-/// little beyond. The original valley stays flat; hills rise across the ring of outer
-/// regions and settle again before the boundary walls. South of them the farmland's ridge and
-/// plateau (#424), and north of them the highlands' escarpment and high ground (#425),
-/// continue the grid.
+/// The authored ground (#159): a 4 m grid of heights over the playable rectangle and a little
+/// beyond, on into the farmland south (#424) and the highlands north (#425) of the Vale.
 pub mod terrain {
     /// The grid's first sample, in units; aligned with the clients' 4 m terrain grid. It lies
     /// 4 m beyond the highlands' northern wall (#425), exactly 106 rows (one physics ground
@@ -617,17 +613,6 @@ pub mod terrain {
     const TILE: i32 = 106 * STEP;
     /// Beyond the authored ground the region's base terrain takes over across this band.
     pub const BLEND_UNITS: i64 = 4_000;
-    /// Tallest hill (10 m).
-    pub const HILL_UNITS: i64 = 1_000;
-    /// Hills start beyond this Chebyshev distance from the origin and reach full height at
-    /// [`RISE_END`] …
-    pub const RISE_START: i64 = 12_600;
-    pub const RISE_END: i64 = 15_600;
-    /// … and settle again from [`SETTLE_START`] to [`SETTLE_END`], before the walls.
-    pub const SETTLE_START: i64 = 18_000;
-    pub const SETTLE_END: i64 = 20_400;
-    /// Noise lattice spacing of the large and small hills.
-    pub const CELLS: [i64; 2] = [7_000, 3_500];
     pub const SEED: u64 = 0x4752_4559_4849_4c4c;
 }
 
@@ -655,23 +640,6 @@ fn value_noise_q10(x: i64, z: i64, cell: i64, seed: u64) -> i64 {
     let top = corner(cx, cz) * (1_024 - fx) + corner(cx + 1, cz) * fx;
     let bottom = corner(cx, cz + 1) * (1_024 - fx) + corner(cx + 1, cz + 1) * fx;
     (top * (1_024 - fz) + bottom * fz) / (1_024 * 1_024)
-}
-
-/// The authored hill height at `(x, z)` in units (#159).
-#[must_use]
-pub fn hill_height(x: i32, z: i32) -> i32 {
-    let (x, z) = (i64::from(x), i64::from(z));
-    let reach = x.abs().max(z.abs());
-    let weight = smooth_q10(reach, terrain::RISE_START, terrain::RISE_END)
-        * (1_024 - smooth_q10(reach, terrain::SETTLE_START, terrain::SETTLE_END))
-        / 1_024;
-    if weight == 0 {
-        return 0;
-    }
-    let large = value_noise_q10(x, z, terrain::CELLS[0], terrain::SEED);
-    let small = value_noise_q10(x, z, terrain::CELLS[1], terrain::SEED.rotate_left(17));
-    let noise = (large * 4 + small) / 5;
-    i32::try_from(terrain::HILL_UNITS * noise * weight / (1_024 * 1_024)).unwrap_or(0)
 }
 
 /// Stillwater Lake's authoritative water (#274): the ellipse the clients draw, its surface
@@ -858,17 +826,11 @@ pub mod lake {
     }
 }
 
-/// How far (units) the lake basin lowers the ground at `(x, z)` ([`lake::depth`]).
-#[must_use]
-pub fn lake_depth(x: i32, z: i32) -> i32 {
-    lake::depth(x, z)
-}
-
 /// The heart's ground wherever no cave flattens it: the basin's terraces and their ways down
 /// (#423), less the lake's basin (#274). Round the heart the designed landscape takes over
 /// (#816), so the old outer hills, ridges and escarpment no longer shape it.
 fn open_ground(x: i32, z: i32) -> i32 {
-    lake::shore_ground(x, z, basin::height_at(x, z).unwrap_or(0)) - lake_depth(x, z)
+    lake::shore_ground(x, z, basin::height_at(x, z).unwrap_or(0)) - lake::depth(x, z)
 }
 
 /// One sample of the authored grid (#159), at `column` and `row` from [`terrain::ORIGIN`].
@@ -2207,11 +2169,6 @@ pub const SHEER_LAKE_CLIFF: XzBounds = XzBounds {
     min: [2_000, -3_200],
     max: [12_800, -2_000],
 };
-/// Marked climbing routes up terrain faces (#490). The escarpment's, farmland's and wetlands'
-/// ridges that held them gave way to the region's designed landscape, whose slopes are walked
-/// (#816).
-pub const CLIMBING_ROUTES: [XzBounds; 0] = [];
-
 /// The mill hoist (#56): a 2 m square stone pillar against the windmill's south face that
 /// rests with its top flush with the farm terrace, rises 8 m to the windmill's east gallery
 /// at 1.5 m/s, rests 5 s and sinks back. Its box fills the shaft below its top, so it

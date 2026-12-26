@@ -14,8 +14,7 @@ use mmorpg_core::{FacialHair, HairColour, HairStyle};
 
 use super::imported::Figure;
 
-/// A kit a fitted piece comes from, with the directory `scripts/fetch-bundles.sh` fetches it to
-/// under `characters/`.
+/// A kit a fitted piece comes from.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum HairKit {
     /// The hair and beard kit (#677): each piece one entry, in the tintable `hair-1` variant
@@ -26,18 +25,6 @@ pub enum HairKit {
     /// The textured hair kit (asset-tooling #557): each style one entry with a `male` and a
     /// `female` variant, positioned by the kit's own fit socket of that head.
     Textured,
-}
-
-impl HairKit {
-    /// The kit's directory under `characters/`; the body's own hair lives in the body's.
-    #[must_use]
-    pub const fn directory(self) -> Option<&'static str> {
-        match self {
-            Self::HairKit => Some("hair.kit"),
-            Self::Body => None,
-            Self::Textured => Some(TEXTURED_HAIR_KIT),
-        }
-    }
 }
 
 /// The textured hair kit's directory under `characters/` (asset-tooling #557).

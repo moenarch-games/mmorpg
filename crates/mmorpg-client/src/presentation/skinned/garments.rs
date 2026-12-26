@@ -107,24 +107,17 @@ const fn bundle(figure: Figure) -> Bundle {
     }
 }
 
-const fn figure_index(figure: Figure) -> usize {
-    match figure {
-        Figure::Male => 0,
-        Figure::Female => 1,
-    }
-}
-
 /// `figure`'s body `humanoid-appearance`: eyebrows, tints, face options and physique controls.
 pub(in crate::presentation) fn descriptor(figure: Figure) -> &'static serde_json::Value {
     static DESCRIPTORS: [OnceLock<serde_json::Value>; 2] = [const { OnceLock::new() }; 2];
-    DESCRIPTORS[figure_index(figure)]
+    DESCRIPTORS[figure as usize]
         .get_or_init(|| serde_json::from_str(bundle(figure).appearance).unwrap_or_default())
 }
 
 /// `figure`'s body `humanoid-sockets`: where its weapons, headwear and hair sit (#1371).
 pub(in crate::presentation) fn sockets(figure: Figure) -> Option<&'static serde_json::Value> {
     static SOCKETS: [OnceLock<Option<serde_json::Value>>; 2] = [const { OnceLock::new() }; 2];
-    SOCKETS[figure_index(figure)]
+    SOCKETS[figure as usize]
         .get_or_init(|| serde_json::from_str(bundle(figure).sockets).ok())
         .as_ref()
 }
@@ -161,14 +154,14 @@ pub(in crate::presentation) fn body_hair(figure: Figure, entry: &str) -> Option<
 fn body(figure: Figure) -> Option<&'static Model> {
     static BODIES: [OnceLock<Option<Model>>; 2] = [const { OnceLock::new() }; 2];
     // A page fetches a body once a player needs it (#1470): until then there is none to wear.
-    if BODIES[figure_index(figure)].get().is_none()
+    if BODIES[figure as usize].get().is_none()
         && !bundle(figure).body.is_empty()
         && !(body_files(figure).ready(bundle(figure).body)
             & (bundle(figure).lods.is_empty() || body_files(figure).ready(bundle(figure).lods)))
     {
         return None;
     }
-    BODIES[figure_index(figure)]
+    BODIES[figure as usize]
         .get_or_init(|| {
             let bundle = bundle(figure);
             if bundle.body.is_empty() {
@@ -567,18 +560,6 @@ pub(in crate::presentation) struct Dressed {
 fn cache() -> &'static Mutex<AppearanceCache<Dressed>> {
     static CACHE: OnceLock<Mutex<AppearanceCache<Dressed>>> = OnceLock::new();
     CACHE.get_or_init(Mutex::default)
-}
-
-/// The garment cache's work so far (hits, merges), for the profile.
-#[expect(
-    dead_code,
-    reason = "read by the profile only; tests count their own thread's merges"
-)]
-pub(in crate::presentation) fn work() -> garments::CacheWork {
-    cache()
-        .lock()
-        .expect("the garment cache is not poisoned")
-        .work()
 }
 
 #[cfg(test)]

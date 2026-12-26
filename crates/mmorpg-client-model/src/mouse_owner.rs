@@ -188,18 +188,8 @@ impl MouseOwners {
         self.focus = focus;
     }
 
-    #[must_use]
-    pub fn hold_camera(&self) -> HoldCamera {
-        self.hold_camera
-    }
-
     pub fn set_hold_camera(&mut self, hold_camera: HoldCamera) {
         self.hold_camera = hold_camera;
-    }
-
-    #[must_use]
-    pub fn aim_style(&self) -> AimStyle {
-        self.aim_style
     }
 
     pub fn set_aim_style(&mut self, aim_style: AimStyle) {
@@ -389,7 +379,7 @@ impl MouseOwners {
             .iter()
             .any(|aura| aura.kind == AuraKind::Stun);
         let aim_lost = self.aiming.is_some_and(|aiming| {
-            !crate::manual_aim::still_aims(snapshot, aiming.slot, aiming.ability)
+            !crate::power_draw::can_draw(snapshot, aiming.slot, aiming.ability)
         });
         // A stagger or a fall (#1627) holds the viewer's actions as a stun does.
         if snapshot.viewer.dead || stunned || snapshot.viewer.hold.is_some() || aim_lost {
@@ -416,12 +406,6 @@ impl MouseOwners {
             Gesture::Aim => true,
             Gesture::Wheel => false,
         }
-    }
-
-    /// Pointer travel since the gesture began, clamped to twice the threshold.
-    #[must_use]
-    pub fn offset(&self) -> [f64; 2] {
-        self.offset
     }
 
     /// A held strike's side and height: right of the press strikes right, up strikes high.

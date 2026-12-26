@@ -78,14 +78,6 @@ impl WorldPicking {
     /// The exact nearest hit wins. Only when the ray hits nothing selectable may a
     /// creature, NPC or door leaf within `screen.margin` of the click be chosen, and
     /// only one in front of whatever the ray did hit, so walls and roofs still block.
-    pub fn select_frame(
-        &self,
-        ray: PickRay,
-        screen: Option<PickScreen>,
-    ) -> Result<Option<Picked>, ClientError> {
-        self.select_with_training(ray, screen, std::iter::empty())
-    }
-
     pub(crate) fn select_with_training<'a>(
         &self,
         ray: PickRay,
@@ -368,7 +360,8 @@ mod tests {
             pixel,
             margin: NEAR_MISS_PIXELS,
         };
-        p.select_frame(ray, Some(screen)).unwrap()
+        p.select_with_training(ray, Some(screen), std::iter::empty())
+            .unwrap()
     }
 
     const WOLF: EntityRef = EntityRef::Creature(CreatureId::new(7));

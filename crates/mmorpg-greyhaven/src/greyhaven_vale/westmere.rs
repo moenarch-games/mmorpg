@@ -50,8 +50,6 @@ pub const LODGE_HAND_ORM: NpcId = NpcId::new(69);
 /// Old Tarnjaw: reserved in the deep water south of the beck mouth's stake until the lure raises
 /// it.
 pub const TARNJAW: CreatureId = CreatureId::new(2_970);
-/// The lodge's raiders' spawn IDs.
-pub const RAIDER_IDS: std::ops::RangeInclusive<u32> = 2_980..=2_991;
 
 /// Westmere Lodge's hall, the lodge's first settlement structure (a raid site's objective).
 pub const LODGE: u32 = *super::ids::SETTLEMENTS.start() + 28;

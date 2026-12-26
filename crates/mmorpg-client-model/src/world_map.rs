@@ -383,20 +383,6 @@ impl WorldMap {
             zone,
         }
     }
-
-    /// The south-west and north-east corners of all land.
-    #[must_use]
-    pub fn bounds(&self) -> (LonLat, LonLat) {
-        let mut min = [f64::INFINITY; 2];
-        let mut max = [f64::NEG_INFINITY; 2];
-        for r in &self.regions {
-            for axis in 0..2 {
-                min[axis] = min[axis].min(r.area.min[axis]);
-                max[axis] = max[axis].max(r.area.max[axis]);
-            }
-        }
-        (min, max)
-    }
 }
 
 fn point(v: &Value) -> Result<LonLat, String> {

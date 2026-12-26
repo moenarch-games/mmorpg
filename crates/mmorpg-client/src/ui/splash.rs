@@ -181,11 +181,7 @@ fn paint(ctx: &egui::Context, ms: u32, opacity: f32) {
             }
         }
     }
-    let title = if ms == u32::MAX {
-        1.0
-    } else {
-        timeline.title(ms)
-    };
+    let title = timeline.title(ms);
     if title > 0.0 {
         let rise = (1.0 - title) * 7.0;
         let spaced =

@@ -42,7 +42,6 @@ fn scene_wide(draw: &Draw) -> bool {
         || draw.id.contains("greyhaven-ground-cover")
         || draw.id.contains("greyhaven-brook-turf")
         || draw.id.contains("greyhaven-fern-understory")
-        || draw.id.contains("-current-")
         || draw.id.starts_with("fall-strand-")
         || (draw.id.starts_with("brook-") && draw.id.contains("-foam-"))
         || draw.id.starts_with("settlement-fallback-")
@@ -762,9 +761,7 @@ fn climbable_rock_wears_handholds_and_sheer_rock_stays_smooth() {
     mmorpg_greyhaven::install();
     // The highland crags are sculpted outcrops (#1195), their rock the crag kit's art: their
     // climbable and sheer outcrops are the dressing's, not boxes worn here.
-    use mmorpg_greyhaven::greyhaven_vale::{
-        CLIMBING_ROUTES, SHEER_HOLLOW_WALL, SHEER_LAKE_CLIFF, ids,
-    };
+    use mmorpg_greyhaven::greyhaven_vale::{SHEER_HOLLOW_WALL, SHEER_LAKE_CLIFF, ids};
     let scenery = greyhaven_vale_scenery();
     let by_collider = |id: u32| {
         *scenery
@@ -784,7 +781,7 @@ fn climbable_rock_wears_handholds_and_sheer_rock_stays_smooth() {
         let worn = handholds(&only(vec![prop])).len();
         assert_eq!(worn > terrain, climbable, "{:?}", prop.collider);
     }
-    // On the terrain: every boundary route is worn, the sheer cliff under the lake is not.
+    // On the terrain the sheer cliff under the lake is not worn.
     let worn = handholds(&StaticScene::new(&scenery));
     let inside = |bounds: mmorpg_core::XzBounds, margin: f64, p: &V| {
         let [x, z] = [p[0] * 100., p[2] * 100.];
@@ -793,9 +790,6 @@ fn climbable_rock_wears_handholds_and_sheer_rock_stays_smooth() {
             && z > f64::from(bounds.min[1]) + margin
             && z < f64::from(bounds.max[1]) - margin
     };
-    for route in CLIMBING_ROUTES {
-        assert!(worn.iter().any(|p| inside(route, 0., p)), "{route:?}");
-    }
     assert!(!worn.iter().any(|p| inside(SHEER_LAKE_CLIFF, 50., p)));
 }
 

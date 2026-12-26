@@ -2,7 +2,7 @@
 //! (#1326). Release builds and the wasm32 frame-time spike embed them in the binary; dev and test
 //! builds read a bundle's files from `web/public/` on its first use, so their binaries do not
 //! carry them; the browser's WebGPU renderer is handed them by its page, which fetches them from
-//! the site (#1382, [`site_paths`], `provide`).
+//! the site (#1382, [`essential`], `provide`).
 //!
 //! Pages fetch a figure, building part, ground layer or kit level only once presentation
 //! requests its bundle closure. Missing files leave its slot empty and the page asks again
@@ -477,22 +477,7 @@ mod site {
     }
 }
 
-/// Every bundle file the presentation can ask for, as its path under the site's root (the
-/// repository's `web/public/`), sorted and once each; empty when the build carries or reads the
-/// files itself.
-#[must_use]
-pub fn site_paths() -> &'static [&'static str] {
-    #[cfg(mmorpg_provided_bundles)]
-    {
-        site::SITE_PATHS
-    }
-    #[cfg(not(mmorpg_provided_bundles))]
-    {
-        &[]
-    }
-}
-
-/// The [`site_paths`] of the essential bundles ([`Art`]), sorted: the page hands each to
+/// The essential bundles' files ([`Art`]) as their paths under the site's root, sorted: the page hands each to
 /// `provide` before it starts a world. The others it fetches when asked (`wanted`).
 #[must_use]
 pub fn essential() -> &'static [&'static str] {
@@ -506,7 +491,7 @@ pub fn essential() -> &'static [&'static str] {
     }
 }
 
-/// Hands over the bytes of the site path `path` (one of [`site_paths`]; any other is ignored). A
+/// Hands over the bytes of the site path `path` (one the build lists; any other is ignored). A
 /// path handed over twice keeps its first bytes: art may already have been decoded from them.
 #[cfg(mmorpg_provided_bundles)]
 pub fn provide(path: &str, bytes: Vec<u8>) {
@@ -519,19 +504,6 @@ pub fn provide(path: &str, bytes: Vec<u8>) {
             .entry(path)
             .or_insert_with(|| Box::leak(bytes.into_boxed_slice()));
     });
-}
-
-/// The site paths in `paths` not handed over yet.
-#[cfg(mmorpg_provided_bundles)]
-#[must_use]
-pub fn missing(paths: &[&'static str]) -> Vec<&'static str> {
-    site::with(|state| {
-        paths
-            .iter()
-            .copied()
-            .filter(|path| !state.provided.contains_key(*path))
-            .collect()
-    })
 }
 
 /// The site paths the presentation asked for since the last call ([`Files::ready`]), in the

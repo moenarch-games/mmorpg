@@ -10,7 +10,7 @@
 //! stronghold round a keep-style tower, with a branch east to a lookout tower on a knoll. The
 //! stronghold's yard and the lookout's knoll are level pads.
 
-use super::{Road, ids, on_terrain};
+use super::{ids, on_terrain};
 use mmorpg_core::{AreaId, StaticCollider, XzBounds};
 
 /// The region: the ridge and the high ground, out to the old northern wall.
@@ -114,17 +114,6 @@ pub fn level(x: i32, z: i32) -> bool {
     distance_to_level(x, z) == 0
 }
 
-/// Whether a tree may stand at `(x, z)`: off the level ground (where the towers and stronghold
-/// stand) and at least 2 m from every crag.
-#[must_use]
-pub fn clear_for_tree(x: i32, z: i32) -> bool {
-    const MARGIN: i32 = 200;
-    !level(x, z)
-        && CRAGS.iter().all(|&(min, max, _)| {
-            x < min[0] - MARGIN || x > max[0] + MARGIN || z < min[1] - MARGIN || z > max[1] + MARGIN
-        })
-}
-
 /// Chebyshev distance from `(x, z)` to the nearest level patch with its 4 m apron.
 fn distance_to_level(x: i32, z: i32) -> i64 {
     const APRON: i32 = 400;
@@ -140,13 +129,12 @@ fn distance_to_level(x: i32, z: i32) -> i64 {
         .unwrap_or(i64::MAX)
 }
 
-/// The region's ground at `(x, z)`, or `None` south of the escarpment.
 /// The second major region beyond the Vale (#425): its ridge and high ground.
 pub const BANDIT_HIGHLANDS: AreaId = AreaId::new(12);
 
 pub(super) const REGION: super::Region = super::Region {
     areas: AREAS,
-    roads: ROADS,
+    roads: &[],
     colliders,
 };
 
@@ -169,6 +157,3 @@ pub fn building(id: u32) -> Option<Building> {
 
 /// The region's named area as `(id, name, half-open bounds)`.
 pub const AREAS: &[(AreaId, &str, XzBounds)] = &[(BANDIT_HIGHLANDS, "Bandit Highlands", BOUNDS)];
-
-/// The region's roads: all designed with the region's other roads (#816, [`super::design`]).
-pub const ROADS: &[Road] = &[];

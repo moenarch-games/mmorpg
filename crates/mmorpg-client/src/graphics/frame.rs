@@ -65,8 +65,8 @@ pub const EMISSIVE_NITS: f32 = lighting::EMISSIVE_NITS;
 /// The shared sun cascades (`mmorpg_presentation::lighting::SUN_SHADOWS`), four of them here.
 ///
 /// Their cost controls are the browser's (`web/src/world/lighting.ts`, #1083; here #1335): a
-/// caster under [`shadow::MIN_CASTER_TEXELS`] of a cascade casts nothing there, and the far
-/// cascades take turns ([`shadow::CASCADE_UPDATE_INTERVALS`]).
+/// caster under [`lighting::MIN_CASTER_TEXELS`] of a cascade casts nothing there, and the far
+/// cascades take turns ([`lighting::CASCADE_UPDATE_INTERVALS`]).
 pub const SUN_SHADOWS: SunShadows = SunShadows {
     num_cascades: lighting::sun_cascades(Host::Native),
     min_distance: lighting::SUN_SHADOWS.min_distance as f32,
@@ -75,8 +75,8 @@ pub const SUN_SHADOWS: SunShadows = SunShadows {
     overlap_proportion: lighting::SUN_SHADOWS.overlap_proportion as f32,
     depth_bias: lighting::SUN_SHADOWS.depth_bias as f32,
     normal_bias: lighting::SUN_SHADOWS.normal_bias as f32,
-    min_caster_texels: shadow::MIN_CASTER_TEXELS,
-    cascade_update_intervals: shadow::CASCADE_UPDATE_INTERVALS,
+    min_caster_texels: lighting::MIN_CASTER_TEXELS,
+    cascade_update_intervals: lighting::CASCADE_UPDATE_INTERVALS,
 };
 
 #[repr(C)]
@@ -2306,12 +2306,8 @@ impl FrameRenderer {
     /// resource's geometry changed. Skinned units keep their bind pose; only their palettes move.
     /// With it the mesh's simplified levels: a skinned draw's simplified bind pose (#1335,
     /// #1709), made with the mesh.
-    fn mesh(&mut self, draw: &SceneDraw) -> (MeshId, shadow::UnitLevels) {
-        self.mesh_of(&draw.resource_key, &draw.mesh, draw)
-    }
-
-    /// [`Self::mesh`] for `mesh` under `key`: `draw`'s own, or one of its authored levels of
-    /// detail over its vertices (#1735).
+    /// `mesh` under `key` is `draw`'s own, or one of its authored levels of detail over its
+    /// vertices (#1735).
     fn mesh_of(
         &mut self,
         key: &crate::world::ResourceKey,
@@ -2469,7 +2465,7 @@ impl FrameRenderer {
     /// `draw`'s instance; `seen` (the eye and the metres a pixel spans one metre from it) draws
     /// a skinned figure's coarser level far away (#1709, [`shadow::UnitLevels::camera_mesh`]).
     fn instance(&mut self, draw: &SceneDraw, seen: Option<([f32; 3], f32)>) -> Instance {
-        let (mesh, levels) = self.mesh(draw);
+        let (mesh, levels) = self.mesh_of(&draw.resource_key, &draw.mesh, draw);
         let mesh = seen.map_or(mesh, |(eye, pixel)| {
             let m = &draw.model.elements;
             let distance = Vec3::new(m[12], m[13], m[14]).distance(Vec3::from(eye));
@@ -2521,7 +2517,6 @@ impl FrameRenderer {
         } = self;
         let cached = batches.get_mut(&key).expect("resolved above");
         if cached.drawn {
-            cached.drawn = true;
             instances.extend_from_slice(&cached.instances);
             return;
         }

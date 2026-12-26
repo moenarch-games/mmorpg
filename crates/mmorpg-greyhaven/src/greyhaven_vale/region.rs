@@ -140,12 +140,6 @@ impl Region {
         }
         inside
     }
-
-    /// The base terrain's height at `(x, z)` in units: bilinear between the atlas samples.
-    #[must_use]
-    pub fn base_height(&self, x: i32, z: i32) -> i32 {
-        self.terrain.height_at(x, z)
-    }
 }
 
 #[cfg(test)]

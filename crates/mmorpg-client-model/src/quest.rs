@@ -641,16 +641,6 @@ pub fn quest_brief(quest: &Quest, content: &ZoneContent) -> String {
     text
 }
 
-/// The viewer's marker over `npc`, if any.
-#[must_use]
-pub fn marker(sheet: &QuestSheet, npc: NpcId) -> Option<QuestMarker> {
-    sheet
-        .markers
-        .iter()
-        .find(|marker| marker.npc == npc)
-        .map(|marker| marker.marker)
-}
-
 /// A projected quest giver or ender and whether it looks within reach.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct QuestNpc {

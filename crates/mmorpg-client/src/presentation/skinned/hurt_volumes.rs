@@ -33,11 +33,6 @@ const TABLE: &str = concat!(
     "/../sim-combat/src/hurt/shapes.rs"
 );
 
-/// The plan a model kind's bodies take.
-const fn plan(kind: Kind) -> BodyPlan {
-    kind.body_plan()
-}
-
 /// The creature family a beast model draws, for its attacks' contacts.
 fn family(kind: Kind) -> Option<CreatureFamily> {
     CreatureFamily::VARIANTS
@@ -899,21 +894,6 @@ pub(super) fn joint_limits_source(kind: Kind) -> String {
     source
 }
 
-/// Prints the humanoid's measured joint limits (#1718), for review.
-#[test]
-#[ignore = "a review print"]
-fn print_joint_limits() {
-    for &kind in Kind::VARIANTS
-        .iter()
-        .filter(|&&kind| manifest::skeleton(kind).is_some())
-    {
-        println!("== {kind:?}");
-        for limit in joint_limits_source(kind).split("JointLimit ").skip(1) {
-            println!("{limit}");
-        }
-    }
-}
-
 /// How far a pose's legs reach fore and aft of the body's centre.
 fn stride(volumes: &[Volume]) -> i32 {
     let legs = volumes
@@ -1056,7 +1036,7 @@ fn blow_of(kind: Kind, heavy: bool, volumes: &[Volume]) -> (BodyPart, [i32; 3], 
     let Some(at) = struck else {
         // A beast strikes from its declared part (#1692): the furthest-ahead end of those
         // volumes, a spider's fangs and not a front leg, a bat's jaw and not a wing.
-        let declared = manifest::striking_part(plan(kind), heavy)
+        let declared = manifest::striking_part(kind.body_plan(), heavy)
             .expect("a beast declares what it strikes with")
             .part();
         let own: Vec<Volume> = volumes
@@ -1115,7 +1095,7 @@ fn table() -> String {
     let mut arms = String::new();
     let mut blows = String::new();
     for &kind in Kind::VARIANTS {
-        let plan = plan(kind);
+        let plan = kind.body_plan();
         for pose in HurtPose::ALL {
             let Some((frame, volumes)) = measure(kind, pose) else {
                 continue;
@@ -1537,11 +1517,6 @@ impl Driver {
     }
 }
 
-/// Keys every [`TRACK_STEP_TICKS`] ticks from a track's first, each the sample nearest it.
-fn keys_of(samples: &BTreeMap<u64, Vec<Volume>>) -> Vec<Vec<Volume>> {
-    keys_every(samples, TRACK_STEP_TICKS)
-}
-
 /// Keys every `step` ticks from a track's first, each the sample nearest it.
 fn keys_every(samples: &BTreeMap<u64, Vec<Volume>>, step: u16) -> Vec<Vec<Volume>> {
     let last = *samples.keys().last().expect("a sample");
@@ -1695,7 +1670,7 @@ fn reacting_beasts() -> Vec<Kind> {
                 .reactions
                 .is_some_and(|clips| clips.light[0] != clips.heavy)
         })
-        .filter(|&kind| seen.insert(plan(kind)))
+        .filter(|&kind| seen.insert(kind.body_plan()))
         .collect()
 }
 
@@ -1828,7 +1803,7 @@ fn measure_jump() -> Vec<(HurtTrack, &'static str, Vec<Vec<Volume>>)> {
     assert!(tail.is_some(), "the landing outlasts its recovery");
     samples
         .into_iter()
-        .map(|(track, (clip, samples))| (track, clip, keys_of(&samples)))
+        .map(|(track, (clip, samples))| (track, clip, keys_every(&samples, TRACK_STEP_TICKS)))
         .collect()
 }
 
@@ -1934,7 +1909,11 @@ fn measure_casts() -> Vec<(HurtTrack, &'static str, Vec<Vec<Volume>>)> {
             }
         }
         let track = cast.unwrap_or_else(|| panic!("{} never cast: {events:?}", ability.name));
-        measured.push((track, clip.unwrap_or(""), keys_of(&samples)));
+        measured.push((
+            track,
+            clip.unwrap_or(""),
+            keys_every(&samples, TRACK_STEP_TICKS),
+        ));
     }
     measured
 }
@@ -1950,7 +1929,7 @@ fn measure_bites() -> Vec<(HurtTrack, &'static str, Vec<Vec<Volume>>)> {
         let (Some(family), Some(bites)) = (family(kind), kind.clips().bites) else {
             continue;
         };
-        if !seen.insert(plan(kind)) {
+        if !seen.insert(kind.body_plan()) {
             continue;
         }
         let character = &asset(kind).model;
@@ -1969,7 +1948,7 @@ fn measure_bites() -> Vec<(HurtTrack, &'static str, Vec<Vec<Volume>>)> {
                 continue;
             }
             let next = bites.follow.map(|(next, _)| next);
-            let step = mmorpg_core::hurt::track_step(HurtTrack::Bite(plan(kind), heavy));
+            let step = mmorpg_core::hurt::track_step(HurtTrack::Bite(kind.body_plan(), heavy));
             let keys = (0..=contact / step + 1)
                 .map(|key| {
                     let seconds =
@@ -1983,7 +1962,7 @@ fn measure_bites() -> Vec<(HurtTrack, &'static str, Vec<Vec<Volume>>)> {
                     volumes_at(kind, character, clip, time)
                 })
                 .collect();
-            measured.push((HurtTrack::Bite(plan(kind), heavy), first, keys));
+            measured.push((HurtTrack::Bite(kind.body_plan(), heavy), first, keys));
         }
     }
     measured
@@ -2144,7 +2123,7 @@ fn measure_loops() -> BTreeMap<HurtLoop, MeasuredLoop> {
 fn measure_gaits() -> BTreeMap<(BodyPlan, Gait), MeasuredLoop> {
     let mut gaits = BTreeMap::new();
     for &kind in Kind::VARIANTS {
-        let plan = plan(kind);
+        let plan = kind.body_plan();
         let phased = family(kind).is_some() || plan == BodyPlan::Skeleton;
         if !phased || plan == BodyPlan::Humanoid {
             continue;
@@ -2353,7 +2332,7 @@ fn track_table() -> String {
     let mut lengths = String::new();
     let mut get_ups = String::new();
     for kind in reacting_beasts() {
-        let plan = plan(kind);
+        let plan = kind.body_plan();
         for &reaction in <HitReaction as strum::VariantArray>::VARIANTS {
             let (clip, keys, ticks) = measure_beast_reaction(kind, reaction);
             let pattern = format!("(BodyPlan::{plan:?}, HitReaction::{reaction:?})");
@@ -2548,71 +2527,11 @@ fn hurt_volumes_follow_the_models() {
     );
 }
 
-/// Prints how far each hit reaction the clients play (#538) carries the humanoid's volumes from
-/// its standing ones at its furthest frame, for review (`--ignored`, #1604): the zone has no
-/// state for a reaction, so its volumes stand through it.
-#[test]
-#[ignore = "a review print"]
-fn print_reaction_drift() {
-    let character = &asset(Kind::Ranger).model;
-    let stand = measure(Kind::Ranger, HurtPose::Stand).expect("a stance").1;
-    let reactions = Kind::Ranger.clips().reactions.expect("reactions");
-    let mut clips = vec![
-        reactions.chest,
-        reactions.head,
-        reactions.knockback,
-        reactions.heavy,
-    ];
-    clips.extend(reactions.light);
-    for clip in clips {
-        let Some(length) = character.clips.get(clip).map(|clip| clip.duration) else {
-            continue;
-        };
-        let (mut worst, mut at, mut part) = (0, 0., BodyPart::Torso);
-        for step in 0..=30 {
-            let time = length * step as f32 / 30.;
-            for (posed, still) in volumes_at(Kind::Ranger, character, clip, time)
-                .iter()
-                .zip(&stand)
-            {
-                for (a, b) in posed.ends.iter().zip(&still.ends) {
-                    let d = ((a[0] - b[0]).pow(2) + (a[1] - b[1]).pow(2) + (a[2] - b[2]).pow(2))
-                        .isqrt();
-                    if d > worst {
-                        (worst, at, part) = (d, time, posed.part);
-                    }
-                }
-            }
-        }
-        println!(
-            "{clip} ({length:.2} s): at most {} cm, the {part:?} at {at:.2} s",
-            worst * 18 / 100
-        );
-    }
-}
-
-/// Prints every plan's poses and its root joint's travel, for review (`--ignored`).
-#[test]
-#[ignore = "a review print"]
-fn print_hurt_volumes() {
-    for &kind in Kind::VARIANTS {
-        for pose in HurtPose::ALL {
-            if let Some((frame, volumes)) = measure(kind, pose) {
-                println!("{kind:?} {} {frame}", pose.name());
-                for volume in volumes {
-                    println!("   {}", volume_source(&volume));
-                }
-            }
-        }
-    }
-}
-
 /// The gameplay-geometry harmony audit (#1692), for review.
 mod harmony;
 
 /// Two-handed holds on the skeleton (#1718 slice 2): the off hand on the haft and no arm through
 /// the trunk, through every two-handed clip, each item held with both hands' grips.
-#[cfg(test)]
 mod two_handed {
     use super::*;
     use mmorpg_presentation::units::imported::{Hand, Held, Mask};
@@ -2777,7 +2696,6 @@ mod two_handed {
     #[test]
     #[ignore = "a review print"]
     fn print_right_arm_crossings() {
-        use mmorpg_presentation::units::imported::{Hand, Held, Mask};
         let character = &asset(Kind::Ranger).model;
         let rest = Frame {
             p: [0.; 3],
@@ -2843,7 +2761,6 @@ mod two_handed {
 /// Items on the body's surface (#1718 slice 2b): every back, hip and belt item of every loadout
 /// rests on the skeleton's surface on the Ranger figure, and the tome resting on the Arcanist's
 /// left hand stays out of the body through the stances the zone plays with it.
-#[cfg(test)]
 mod surface_items {
     use super::*;
     use mmorpg_presentation::units::imported::{Hand, Held, Mask};

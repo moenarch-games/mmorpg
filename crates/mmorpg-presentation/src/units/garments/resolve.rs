@@ -31,7 +31,6 @@ pub struct ResolvedZone {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResolvedGarment {
     pub mesh: String,
-    pub slot: String,
     /// Its library entry and scene variant (`humanoid-clothing.ranger.tunic`, `male`).
     pub entry: String,
     pub variant: String,
@@ -172,7 +171,6 @@ pub fn resolve(
             mesh.slot.clone(),
             ResolvedGarment {
                 mesh: mesh.id.clone(),
-                slot: mesh.slot.clone(),
                 entry: mesh.entry.clone(),
                 variant: fitted.variant.clone(),
                 zones,

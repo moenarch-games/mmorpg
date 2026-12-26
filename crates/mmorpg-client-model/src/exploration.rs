@@ -32,14 +32,6 @@ pub struct MapArea {
     pub discovered: bool,
 }
 
-impl MapArea {
-    /// Where the area's name goes, in metres.
-    #[must_use]
-    pub fn center(&self) -> [f32; 2] {
-        self.centre
-    }
-}
-
 /// What a point of interest is (#1063); each kind has its own marker.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum PointKind {
@@ -403,7 +395,7 @@ fn quest_hints(content: &ZoneContent, sheet: &QuestSheet, areas: &[MapArea]) -> 
             let Some(area) = area.and_then(|id| areas.iter().find(|area| area.id == id)) else {
                 continue;
             };
-            let center = area.center();
+            let center = area.centre;
             hints.push(QuestHint {
                 quest: quest.id.get(),
                 label: objective_label(*objective, content),

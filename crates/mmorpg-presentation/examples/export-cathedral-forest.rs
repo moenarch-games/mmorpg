@@ -443,7 +443,6 @@ impl Out {
         scale: [f64; 3],
         solid: bool,
         cull: Option<Cull>,
-        tilt: [i16; 2],
         tint: i8,
     ) {
         let collider = solid.then(|| {
@@ -468,7 +467,7 @@ impl Out {
             wear: 0,
             ground_detail: false,
             cull,
-            tilt,
+            tilt: [0, 0],
             tint,
         });
     }
@@ -619,7 +618,6 @@ fn forest(site: &mut Site, forest: &design::Forest, out: &mut Out) {
                 [scale; 3],
                 true,
                 layer.cull,
-                [0, 0],
                 tint,
             );
             n += 1;
@@ -655,7 +653,6 @@ fn forest(site: &mut Site, forest: &design::Forest, out: &mut Out) {
             [scale; 3],
             false,
             Some(Cull::Detail),
-            [0, 0],
             tint,
         );
         cover += 1;
@@ -837,7 +834,6 @@ fn forest(site: &mut Site, forest: &design::Forest, out: &mut Out) {
                 [scale; 3],
                 true,
                 Some(Cull::Mid),
-                [0, 0],
                 0,
             );
             wood += 1;

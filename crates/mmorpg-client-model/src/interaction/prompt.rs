@@ -536,11 +536,9 @@ mod tests {
         let sacks = content.evidence_spot(spot_named("the cut sacks")).unwrap();
         let [x, y, z] = sacks.at;
         let snapshot = viewer_at([x + 20, y + mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[1], z]);
-        let mut progress = [0; MAX_QUEST_OBJECTIVES];
-        progress[..3].copy_from_slice(&[0, 0, 0]);
         let open = [QuestEntry {
             quest: quest_named("Cut Sacks, Red Rags"),
-            progress,
+            progress: [0; MAX_QUEST_OBJECTIVES],
         }];
         let inspects = agrees(&snapshot, &content, &open);
         assert_eq!(inspects.action, "Inspect the cut sacks");
