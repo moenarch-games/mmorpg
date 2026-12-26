@@ -633,7 +633,7 @@ impl ZoneSimulation {
             .filter(|&variant| variant != StrikeVariant::Jumping && player.swing.is_none())?;
         let family = crate::melee::weapon_family(player);
         let interval = crate::aura::hasted_swing(
-            crate::melee::strike_profile_of(player, family, variant).interval_ticks,
+            crate::melee::strike_profile(player, family, variant).interval_ticks,
             &player.auras,
         );
         let since_press = if player.melee.window > 0 {
@@ -1077,23 +1077,23 @@ mod tests {
     /// Every body core places, plan and height (#1653): players and their wolf form, minions and
     /// companions. A game's creature templates are checked over its content
     /// (`tests/combat/hurt_bounds.rs` for Greyhaven's, #1633).
-    fn shipped_bodies() -> Vec<(String, Option<BodyPlan>, [i32; 3])> {
+    fn shipped_bodies() -> Vec<(String, BodyPlan, [i32; 3])> {
         let player = crate::PLAYER_HALF_EXTENTS_UNITS;
         vec![
-            ("player".to_owned(), Some(BodyPlan::Humanoid), player),
+            ("player".to_owned(), BodyPlan::Humanoid, player),
             (
                 "wolf form".to_owned(),
-                Some(BodyPlan::Wolf),
+                BodyPlan::Wolf,
                 [0, WOLF_FORM_HEIGHT_UNITS / 2, 0],
             ),
             (
                 "minion".to_owned(),
-                Some(BodyPlan::Skeleton),
+                BodyPlan::Skeleton,
                 crate::minion::MINION_HALF_EXTENTS_UNITS,
             ),
             (
                 "companion".to_owned(),
-                Some(BodyPlan::Wolf),
+                BodyPlan::Wolf,
                 crate::minion::COMPANION_HALF_EXTENTS_UNITS,
             ),
         ]
@@ -1105,10 +1105,7 @@ mod tests {
     #[test]
     fn the_broad_reach_covers_every_shipped_bodys_bound() {
         for (name, plan, half) in shipped_bodies() {
-            let bound = match plan {
-                Some(plan) => HurtBound::of_plan(plan, Vec3i::ZERO, 2 * half[1]),
-                None => HurtBound::of_box([0, 0, 0], half),
-            };
+            let bound = HurtBound::of_plan(plan, Vec3i::ZERO, 2 * half[1]);
             assert!(
                 bound.radius <= HURT_BROAD_UNITS,
                 "{name} ({plan:?}, {half:?}) reaches {} units from its centre",

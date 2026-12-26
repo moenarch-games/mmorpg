@@ -1,5 +1,5 @@
 //! An outflank objective (#1019) counts only a final blow struck from outside the creature's
-//! front arc. Moved from `combat.rs`'s unit tests (#1633).
+//! front arc.
 use std::sync::Arc;
 
 use mmorpg_core::{

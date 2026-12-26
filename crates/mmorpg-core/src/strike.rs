@@ -38,7 +38,7 @@ pub const STRIKE_ARC_HALF_WIDTH: u16 = YAW_QUARTER_TURN / 3;
 pub const STRIKE_SIDE_OFFSET: u16 = 4_551;
 
 /// Which way the sword sweeps relative to the strike facing.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, strum::VariantArray)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum StrikeSide {
     Left,
     Centre,
@@ -79,7 +79,7 @@ impl StrikeSide {
 }
 
 /// How high the sword sweeps.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, strum::VariantArray)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum StrikeHeight {
     Low,
     Middle,

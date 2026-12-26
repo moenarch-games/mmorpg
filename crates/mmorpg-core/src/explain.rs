@@ -220,7 +220,7 @@ impl ZoneSimulation {
         let Some(player) = self.players.get(&player_id) else {
             return;
         };
-        let profile = crate::melee::strike_profile_of(player, pending.family, pending.variant);
+        let profile = crate::melee::strike_profile(player, pending.family, pending.variant);
         let [x, y, z] = strike.feet;
         let feet = sim_foundation::physics::Vec3i::new(x, y, z);
         let near: Vec<EntityRef> = self

@@ -293,21 +293,12 @@ fn description(all: &All) -> String {
         })
         .collect::<String>();
     let mut shapes = String::new();
-    let mut parts = String::new();
     for &plan in BodyPlan::VARIANTS {
         let shape = super::super::manifest::collision_shape(plan);
         let _ = writeln!(
             shapes,
             "        BodyPlan::{plan:?} => CollisionShape::{shape:?},"
         );
-        for heavy in [false, true] {
-            if let Some(part) = super::super::manifest::striking_part(plan, heavy) {
-                let _ = writeln!(
-                    parts,
-                    "        (BodyPlan::{plan:?}, {heavy}) => StrikingPart::{part:?},"
-                );
-            }
-        }
     }
     // Each body with a joint-chain skeleton (#1718): the humanoid's and the four-legged beasts'.
     let mut skeleton = String::new();
@@ -419,15 +410,6 @@ pub const HEIGHTS: &[BodyHeight] = &[
 pub const fn collision_shape(plan: BodyPlan) -> CollisionShape {{
     match plan {{
 {shapes}    }}
-}}
-
-/// What `plan`'s quick or `heavy` attack strikes with (manifest).
-#[must_use]
-#[rustfmt::skip]
-pub const fn striking_part(plan: BodyPlan, heavy: bool) -> Option<StrikingPart> {{
-    Some(match (plan, heavy) {{
-{parts}        _ => return None,
-    }})
 }}
 
 /// `plan`'s joint-chain skeleton (manifest, #1718), if its volumes are one.

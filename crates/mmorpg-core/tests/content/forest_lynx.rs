@@ -128,7 +128,7 @@ fn forest_lynxes_lie_up_on_the_southwood_edge() {
         .creature_template(units::templates::FOREST_LYNX)
         .unwrap();
     assert_eq!(template.family, CreatureFamily::Lynx);
-    assert!(template.family.ambushes() && template.family.pounces());
+    assert!(template.family.ambushes());
     assert!(
         mmorpg_greyhaven::loot_table(template.id).is_some(),
         "it drops loot"

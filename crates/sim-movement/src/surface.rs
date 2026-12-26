@@ -19,7 +19,7 @@ pub const ICE_GRIP_SUBUNITS_PER_TICK: i32 = 30;
 pub const TAR_SPEED_PERCENT: i32 = 45;
 
 /// What a hazard patch is made of. The wire and identity code is stable.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, strum::VariantArray)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum SurfaceKind {
     /// Slippery: the velocity changes only slowly, so a unit slides.
     Ice,
@@ -37,15 +37,6 @@ impl SurfaceKind {
         }
     }
 
-    #[must_use]
-    pub const fn from_code(code: u8) -> Option<Self> {
-        match code {
-            0 => Some(Self::Ice),
-            1 => Some(Self::Tar),
-            _ => None,
-        }
-    }
-
     /// What the surface does to a unit standing on it.
     #[must_use]
     pub const fn effect(self) -> SurfaceEffect {
@@ -58,14 +49,6 @@ impl SurfaceKind {
                 speed_percent: TAR_SPEED_PERCENT,
                 grip: None,
             },
-        }
-    }
-
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Ice => "Ice",
-            Self::Tar => "Tar",
         }
     }
 }

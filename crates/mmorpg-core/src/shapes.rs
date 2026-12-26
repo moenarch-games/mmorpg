@@ -7,9 +7,6 @@
 //! unit it aims at (#884); a physics ray finds the first wall, a raised shield turned toward the caster stops it at that player, and every
 //! hostile unit closer along the line is struck. A chain jumps to the nearest unhit hostile unit
 //! the last victim can see.
-//!
-//! Rapier gap noted for physics-engine parity: the beam is a ray plus a lateral distance test
-//! against unit centres, not a swept volume query.
 
 use crate::ability::scaled;
 use crate::entity::PLAYER_BODY_BASE;

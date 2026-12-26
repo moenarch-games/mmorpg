@@ -262,7 +262,7 @@ mod tests {
             sliding += usize::from(world.body(BODY).unwrap().exact_position()[2] > -200.0);
         }
         assert!(sliding > 0, "slid down the face");
-        let mut world = world_without_bodies();
+        let mut world = self::world(Vec::new());
         drop_in(&mut world, [0, 500, 0], 1);
         let mut work = CradleWork::default();
         assert!(!cradled_counted(&world, BODY, &mut work));
@@ -310,9 +310,5 @@ mod tests {
         let mut work = CradleWork::default();
         assert!(cradled_counted(&world, BODY, &mut work), "at {resting:?}");
         assert_eq!(work, CradleWork { reads: 1, casts: 3 });
-    }
-
-    fn world_without_bodies() -> World {
-        world(Vec::new())
     }
 }

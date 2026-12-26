@@ -852,17 +852,6 @@ impl PlacedHurt {
             .map(|(&capsule, &part)| PlacedVolume { part, capsule })
     }
 
-    /// How many volumes it has.
-    #[must_use]
-    pub const fn len(&self) -> usize {
-        self.len as usize
-    }
-
-    #[must_use]
-    pub const fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-
     /// The lowest and highest point any volume reaches.
     #[must_use]
     pub const fn span(&self) -> [i32; 2] {
@@ -1118,7 +1107,7 @@ mod tests {
     #[test]
     fn a_placed_dummy_stands_on_its_feet_and_is_round() {
         let body = dummy(0);
-        assert_eq!(body.len(), 3);
+        assert_eq!(body.volumes().count(), 3);
         assert_eq!(body.span(), [0, 990]);
         assert_eq!(
             dummy(12_345).span(),

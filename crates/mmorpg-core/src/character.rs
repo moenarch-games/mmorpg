@@ -374,7 +374,7 @@ impl ZoneSimulation {
         player_id: PlayerId,
         class: ClassChoice,
     ) -> Result<(), ZoneError> {
-        self.require_durable_characters()?;
+        require_durable_characters(&self.content)?;
         self.add_player(player_id)?;
         if self
             .choose_class(player_id, class.class.code(), class.sex.code())
@@ -395,7 +395,7 @@ impl ZoneSimulation {
         player_id: PlayerId,
         record: &CharacterRecord,
     ) -> Result<(), ZoneError> {
-        self.require_durable_characters()?;
+        require_durable_characters(&self.content)?;
         if self.players.contains_key(&player_id) {
             return Err(ZoneError::new("player already exists in zone"));
         }
@@ -461,10 +461,6 @@ impl ZoneSimulation {
         state.reset_cooldown = record.reset_cooldown;
         self.players.insert(player_id, state);
         Ok(())
-    }
-
-    fn require_durable_characters(&self) -> Result<(), ZoneError> {
-        require_durable_characters(&self.content)
     }
 }
 

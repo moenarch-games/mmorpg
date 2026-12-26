@@ -612,7 +612,7 @@ fn every_caster_class_casts_on_the_same_model() {
 #[test]
 fn conflicting_and_unsupported_overrides_are_refused() {
     mmorpg_greyhaven::install();
-    action::validate().unwrap();
+    action::BASELINE.validate().unwrap();
     RANGER_TUNED.validate().unwrap();
     FIREBOLT_ON_THE_MOVE.validate().unwrap();
     UNSHAKEN.validate().unwrap();

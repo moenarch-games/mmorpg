@@ -5,7 +5,7 @@
 //! [`crate::hunt`], [`crate::crossing`], [`crate::supply`], [`crate::flock`], [`crate::patrol`])
 //! read the parsed values and never the files.
 //!
-//! The values decide gameplay in every zone, so [`fingerprint`] feeds every
+//! The values decide gameplay in every zone, so their fingerprint feeds every
 //! [`crate::ZoneContent::revision`] (ADR 0006). Capacity and encoding bounds (`MAX_*`) and the
 //! reaches clients mirror stay in code.
 
@@ -220,10 +220,6 @@ pub fn patrol() -> &'static PatrolTuning {
 
 /// Every parsed value in a fixed order, for the content revision: the parsed ticks and units,
 /// not the files' text, so notes and formatting move nothing.
-pub(crate) fn fingerprint() -> &'static [u64] {
-    crate::ruleset::active().incident_fingerprint()
-}
-
 #[allow(clippy::cast_sign_loss)]
 pub(crate) fn words(tuning: &IncidentTuning) -> Vec<u64> {
     let IncidentTuning {

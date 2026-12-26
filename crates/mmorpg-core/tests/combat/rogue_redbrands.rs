@@ -509,7 +509,10 @@ fn a_smoke_bomb_keeps_two_redbrands_out_while_the_rogue_takes_the_third() {
         smoked.smoke_ticks
     );
     // The cloud stands its 4 s, and while it does only the bandit the Rogue struck hurts it.
-    assert_eq!(smoked.smoke_ticks, u32::from(cloud_ticks()));
+    assert_eq!(
+        smoked.smoke_ticks,
+        u32::from(mmorpg_core::ability::smoke_bomb_ticks())
+    );
     assert_eq!(smoked.in_smoke[..2], [0, 0], "{:?}", smoked.in_smoke);
     assert!(smoked.in_smoke[2] > 0, "{:?}", smoked.in_smoke);
     // The same four strikes' worth of fight costs the Rogue a third less health, and it lands
@@ -527,11 +530,6 @@ fn a_smoke_bomb_keeps_two_redbrands_out_while_the_rogue_takes_the_third() {
     );
     // The cloud goes through every snapshot round trip of the plan; the fight replays exactly.
     assert_eq!(fight(&plan, Focus::Full), smoked);
-}
-
-/// How long a Smoke Bomb's cloud stands.
-fn cloud_ticks() -> u16 {
-    mmorpg_core::ability::smoke_bomb_ticks()
 }
 
 #[test]
@@ -620,7 +618,7 @@ fn smoke_hides_only_its_thrower_and_only_inside_the_cloud() {
         .unwrap();
     assert_eq!(west.ai, mmorpg_core::CreatureAi::Engaged);
     // Once it fades every bandit takes the Rogue back.
-    for _ in 0..cloud_ticks() {
+    for _ in 0..mmorpg_core::ability::smoke_bomb_ticks() {
         zone.advance_tick().unwrap();
     }
     assert!(zone.smoke_clouds().is_empty());

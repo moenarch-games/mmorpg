@@ -99,16 +99,6 @@ impl WeaponMastery {
         self.sword.is_valid() && self.spear.is_valid()
     }
 
-    /// The mastery of `family`, if it has one.
-    #[must_use]
-    pub const fn of(self, family: WeaponFamily) -> Option<Mastery> {
-        match family {
-            WeaponFamily::Sword => Some(self.sword),
-            WeaponFamily::Spear => Some(self.spear),
-            _ => None,
-        }
-    }
-
     fn of_mut(&mut self, family: WeaponFamily) -> Option<&mut Mastery> {
         match family {
             WeaponFamily::Sword => Some(&mut self.sword),

@@ -426,7 +426,7 @@ fn a_configured_stun_suspends_or_cancels_the_opening() {
 
 #[test]
 fn invalid_configurations_are_refused() {
-    action::validate().unwrap();
+    action::BASELINE.validate().unwrap();
     PRECISE.validate().unwrap();
     static OUTSIDE: [EdgeDef; 1] = [EdgeDef {
         precision: Some(Precision {

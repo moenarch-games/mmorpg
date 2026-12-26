@@ -5,10 +5,10 @@ use crate::support;
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CharacterId, CharacterLocation, CreatureId, CreatureLife, DepthsRunStart, DropState, DropView,
-    EntityRef, RollChoice, ZoneCommand, ZoneId, ZoneSimulation,
+    CharacterId, CharacterLocation, CreatureLife, DepthsRunStart, DropState, DropView, EntityRef,
+    RollChoice, ZoneCommand, ZoneId, ZoneSimulation,
 };
-use mmorpg_greyhaven::greyhaven_vale::{self, units::templates};
+use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_greyhaven::redbrand_depths::{self, THORN, THORN_TEMPLATE};
 use support::{arena, classes};
 
@@ -31,7 +31,7 @@ fn names(size: usize) -> Vec<&'static str> {
 }
 
 /// A level 6 character standing inside Thorn's chamber.
-fn record(name: &str, player: u32, z: i32) -> mmorpg_core::CharacterRecord {
+fn record(name: &str, z: i32) -> mmorpg_core::CharacterRecord {
     let mut donor = ZoneSimulation::with_content(GREYHAVEN, greyhaven_vale::content()).unwrap();
     donor.add_player(1).unwrap();
     let mut donor = classes::at_level(donor, 1, 6);
@@ -45,7 +45,6 @@ fn record(name: &str, player: u32, z: i32) -> mmorpg_core::CharacterRecord {
         position: [13_000, 90, z],
         facing: 16_384,
     };
-    let _ = player;
     record
 }
 
@@ -63,8 +62,7 @@ fn fight(roster: &[&str], cleared: u8) -> ZoneSimulation {
     for (index, name) in roster.iter().enumerate() {
         let player = u32::try_from(index).unwrap() + 1;
         let z = -300 + i32::try_from(index).unwrap() * 150;
-        zone.admit_character(player, &record(name, player, z))
-            .unwrap();
+        zone.admit_character(player, &record(name, z)).unwrap();
     }
     zone
 }
@@ -610,8 +608,6 @@ fn a_recovered_run_never_rerolls_or_regrants_and_a_fresh_run_is_a_new_identity()
             .state,
         DropState::Held
     );
-    let _ = CreatureId::new(30);
-    let _ = templates::REDBRAND_BANDIT;
 }
 
 #[test]

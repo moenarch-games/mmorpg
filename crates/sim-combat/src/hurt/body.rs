@@ -33,9 +33,7 @@ mod checks;
 mod description;
 
 pub use agreement::{BODIES, INPUTS, STRIKES, TEMPLATES};
-pub use description::{
-    HEIGHTS, blade_track, collision_shape, footprint, skeleton, strike_path, striking_part,
-};
+pub use description::{HEIGHTS, blade_track, collision_shape, footprint, skeleton, strike_path};
 
 /// A body plan's joint-chain skeleton (#1718, Atlas 5.2.i1718): a pictogram stick figure whose
 /// volumes are segments from one rig joint to the next, so two segments meeting at a joint (the
@@ -101,7 +99,7 @@ pub const fn footprint_half_width(plan: BodyPlan, height_cm: i32) -> Option<i32>
 /// its idle width (a bat's without its wings), so its muzzle and tail (a bat's wings) overhang
 /// the capsule by half its length less its width (owner decisions 2026-12-08). The capsule is the
 /// body's one height, or for a body wider than it is tall (the
-/// spider, lurker, adder, crayfish, badger and toad: [`is_collision_ball`]) a ball as wide
+/// spider, lurker, adder, crayfish, badger and toad) a ball as wide
 /// as the body, taller than it (owner decision 2026-12-08 on #1692).
 ///
 /// `None` for an upright body and a plan with no measured footprint.
@@ -111,16 +109,6 @@ pub const fn collision_half_width(plan: BodyPlan, height_cm: i32) -> Option<i32>
         return None;
     };
     footprint_half_width(plan, height_cm)
-}
-
-/// Whether a `plan` body `height_cm` tall collides as a ball wider than it is tall
-/// ([`collision_half_width`]): its capsule's top stands above the body's.
-#[must_use]
-pub const fn is_collision_ball(plan: BodyPlan, height_cm: i32) -> bool {
-    match collision_half_width(plan, height_cm) {
-        Some(half) => 2 * half > height_cm,
-        None => false,
-    }
 }
 
 /// What an attack strikes with, as the manifest declares it.

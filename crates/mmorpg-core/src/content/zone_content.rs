@@ -229,11 +229,13 @@ impl ZoneContent {
 
         let fixed_boxes = spawn_slot_boxes(&definition)?;
         let mut unit_boxes: Vec<BodyBox> = Vec::new();
+        let mut spawn_templates = Vec::with_capacity(spawns.len());
         for spawn in &spawns {
-            let template = templates
+            let index = templates
                 .binary_search_by_key(&spawn.template, |template| template.id)
-                .map(|index| &templates[index])
                 .map_err(|_| ZoneError::new("creature spawn names an unknown template"))?;
+            spawn_templates.push(index);
+            let template = &templates[index];
             if !(0..=MAX_WANDER_RADIUS_UNITS).contains(&spawn.wander_radius)
                 || (template.prop().is_some() && spawn.wander_radius != 0)
             {
@@ -269,14 +271,6 @@ impl ZoneContent {
         let npc_boxes = &unit_boxes[spawns.len()..];
         validate_unit_body(&definition, graveyard_body, npc_boxes, &[])?;
 
-        let spawn_templates = spawns
-            .iter()
-            .map(|spawn| {
-                templates
-                    .binary_search_by_key(&spawn.template, |template| template.id)
-                    .map_err(|_| ZoneError::new("creature spawn names an unknown template"))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
         let mut content = Self {
             definition,
             areas,
@@ -2231,7 +2225,7 @@ impl ZoneContent {
 
     /// The incident tuning every zone's incidents read (#1570) over the content tables.
     fn compute_incident_fingerprint(&self) -> u64 {
-        let tuning = super::incidents::fingerprint();
+        let tuning = crate::ruleset::active().incident_fingerprint();
         let mut hash = Fnv1a::new();
         hash.bytes(b"mmorpg.zone-content/incident-tuning-v1");
         hash.u64(self.compute_yard_fingerprint());

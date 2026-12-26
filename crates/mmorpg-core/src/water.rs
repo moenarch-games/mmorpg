@@ -333,27 +333,6 @@ impl WaterMode {
     pub const fn swims(self) -> bool {
         matches!(self, Self::Swimming | Self::Submerged)
     }
-
-    #[must_use]
-    pub const fn code(self) -> u8 {
-        match self {
-            Self::Dry => 0,
-            Self::Wading => 1,
-            Self::Swimming => 2,
-            Self::Submerged => 3,
-        }
-    }
-
-    #[must_use]
-    pub const fn from_code(code: u8) -> Option<Self> {
-        match code {
-            0 => Some(Self::Dry),
-            1 => Some(Self::Wading),
-            2 => Some(Self::Swimming),
-            3 => Some(Self::Submerged),
-            _ => None,
-        }
-    }
 }
 
 /// A player's breath and drowning clock (canonical).

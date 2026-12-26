@@ -437,11 +437,9 @@ impl ZoneSimulation {
                 }
                 self.advance_objective(player_id, quest, index);
                 for mate in self.party_mates(player_id) {
-                    if mate != player_id {
-                        self.complete_objectives(mate, |objective| {
-                            objective == QuestObjective::Recruit { npc }
-                        });
-                    }
+                    self.complete_objectives(mate, |objective| {
+                        objective == QuestObjective::Recruit { npc }
+                    });
                 }
             }
             // A delivery takes the load of its source out of the player's arms (#1077).

@@ -156,10 +156,7 @@ static PLAN_BOUNDS: LazyLock<Vec<PlanBound>> = LazyLock::new(|| {
 /// The bound of every body of `plan` in thousandths of its height (#1653).
 #[must_use]
 pub fn plan_bound(plan: BodyPlan) -> PlanBound {
-    PLAN_BOUNDS
-        .get(plan as usize)
-        .copied()
-        .unwrap_or(PlanBound::EMPTY)
+    PLAN_BOUNDS[plan as usize]
 }
 
 /// A placed body's bound (#1653): a vertical cylinder of `radius` about the XZ `axis`, from

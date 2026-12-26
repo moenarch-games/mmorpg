@@ -1,6 +1,5 @@
 //! Greyhaven's item catalog (#1633): equippable items stack to one and only they carry stats,
-//! great weapons take both hands, and rolled finds cover their variants' buckets. Moved from
-//! the unit tests of `equipment.rs` and `finds.rs` (#1633).
+//! great weapons take both hands, and rolled finds cover their variants' buckets.
 use mmorpg_core::{
     EQUIPMENT_SLOTS, Equipment, EquipmentSlot, GreatWeapon, INVENTORY_SLOTS, Inventory,
     InventoryError, ItemId, ItemStack, ItemStats, PlayerClass, WeaponFamily, item_catalog,

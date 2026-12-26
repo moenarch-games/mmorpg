@@ -100,7 +100,7 @@ impl AbilityRange {
 }
 
 /// What an aura does; the wire value is 1 + its discriminant.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, strum::VariantArray)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum AuraKind {
     DamageOverTime,
     HealOverTime,
@@ -159,24 +159,6 @@ impl AuraKind {
             11 => Some(Self::Exposed),
             12 => Some(Self::Judged),
             _ => None,
-        }
-    }
-
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::DamageOverTime => "damage_over_time",
-            Self::HealOverTime => "heal_over_time",
-            Self::Absorb => "absorb",
-            Self::Root => "root",
-            Self::Snare => "snare",
-            Self::Stun => "stun",
-            Self::Haste => "haste",
-            Self::Corpse => "corpse",
-            Self::Shapeshift => "shapeshift",
-            Self::Chilled => "chilled",
-            Self::Exposed => "exposed",
-            Self::Judged => "judged",
         }
     }
 }

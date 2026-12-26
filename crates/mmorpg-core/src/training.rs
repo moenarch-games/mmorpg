@@ -69,7 +69,7 @@ impl ZoneSimulation {
 }
 
 /// Training-only controls over the authenticated sender's own character.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, strum::VariantArray)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Control {
     ResetResource = 0,
@@ -771,7 +771,7 @@ impl Range {
         let rows = view.log.len();
         if show_private_combat {
             view.strike = p.melee.pending.map(|pending| {
-                let profile = crate::melee::strike_profile_of(p, pending.family, pending.variant);
+                let profile = crate::melee::strike_profile(p, pending.family, pending.variant);
                 self.zone
                     .strike_descriptor(self.player, p.facing, pending, profile)
             });

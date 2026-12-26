@@ -13,7 +13,8 @@
 //!   the contact frame) so the tip at contact meets the body's height, at most
 //!   [`MAX_AIM_DOWN`] down and [`MAX_AIM_UP`] up. The zone aims each body's test at that body;
 //!   both clients bend the drawn swing the same way toward the unit they show it striking.
-//! - **The test.** [`trace_covers`]: a segment, pitched by the aim, turned to the facing and
+//! - **The test.** [`place`] and [`PlacedTrace::covers`]: a segment, pitched by the aim, turned to
+//!   the facing and
 //!   stretched by an item trait's reach and arc, passes within the thickness of the body's box.
 //! - **The timing (#1603).** Frame `i` of a slash is the blade `i - CONTACT_FRAME` 120ths of a
 //!   second from its contact: [`CONTACT_FRAME`] frames of the blade coming in (the last four
@@ -427,21 +428,6 @@ impl SlashBound {
     }
 }
 
-/// Whether `trace`, placed as [`place`] places it, covers the box `target_center ±
-/// target_half`.
-#[must_use]
-pub fn trace_covers(
-    feet: Vec3i,
-    facing: u16,
-    trace: &StrikeTrace,
-    pitch: i16,
-    scale: TraceScale,
-    target_center: Vec3i,
-    target_half: Vec3i,
-) -> bool {
-    place(feet, facing, trace, pitch, scale).covers(target_center, target_half)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -452,15 +438,8 @@ mod tests {
     const HALF: Vec3i = Vec3i::new(30, 30, 30);
 
     fn covers(facing: u16, pitch: i16, at: [i32; 3], half: Vec3i) -> bool {
-        trace_covers(
-            Vec3i::ZERO,
-            facing,
-            &TRACE,
-            pitch,
-            TraceScale::ONE,
-            Vec3i::new(at[0], at[1], at[2]),
-            half,
-        )
+        place(Vec3i::ZERO, facing, &TRACE, pitch, TraceScale::ONE)
+            .covers(Vec3i::new(at[0], at[1], at[2]), half)
     }
 
     #[test]

@@ -289,7 +289,7 @@ fn defender() -> Player {
     let mut player = farmhand(quests::quest_named("Barricades at Millbrook"));
     let events = player.quest(quests::quest_named("Hold Until Dawn"), true);
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert!(player.zone.defence_ready());
+    assert!(player.zone.defence_ready_at(0));
     let events = player.send(ZoneCommand::QuestAction {
         npc: quests::OSRIC_MILL,
     });

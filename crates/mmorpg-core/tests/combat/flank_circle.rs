@@ -239,7 +239,6 @@ fn circling_one_wolf_is_contested_but_switching_targets_opens_a_flank() {
     // where the wolf's head and body stand as it closes and commits to its bites (#1539); never
     // twice running.
     let spam = fight(&[(WEST_WOLF, 1); 6], true);
-    eprintln!("circling the west wolf: {:?}", spam.strikes);
     let flags: Vec<_> = spam.strikes.iter().map(|strike| strike.flanked).collect();
     assert!(
         flags[0] && !flags[1] && flags.windows(2).all(|pair| !(pair[0] && pair[1])),
@@ -260,7 +259,6 @@ fn circling_one_wolf_is_contested_but_switching_targets_opens_a_flank() {
     // Target selection still pays: right after flanking the west wolf, circling the east wolf,
     // which is not wary, flanks it inside one global cooldown.
     let switch = fight(&[(WEST_WOLF, 1), (EAST_WOLF, -1)], true);
-    eprintln!("switching to the east wolf: {:?}", switch.strikes);
     assert!(
         switch.strikes.iter().all(|strike| strike.flanked),
         "{:?}",

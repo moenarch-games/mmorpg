@@ -1449,9 +1449,7 @@ impl ZoneSimulation {
             return Ok(());
         }
         // A player's cast follows the action graph's stun interruption.
-        if self
-            .ability_kind(aura.ability)
-            .is_some_and(|kind| kind == AuraKind::Stun)
+        if aura.kind() == Some(AuraKind::Stun)
             && (!matches!(target, EntityRef::Player(_)) || self.stun_cancels_cast())
         {
             self.interrupt_cast(target, Some(source), None);
@@ -1475,10 +1473,6 @@ impl ZoneSimulation {
             self.engage(creature_id, source, true)?;
         }
         Ok(())
-    }
-
-    fn ability_kind(&self, ability: AbilityId) -> Option<AuraKind> {
-        ability_by_id(ability)?.aura().map(|spec| spec.kind)
     }
 
     /// Adds or refreshes an aura on a unit and reports it; an aura it

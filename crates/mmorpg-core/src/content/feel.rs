@@ -146,7 +146,11 @@ fn seconds(ms: u32, max_ms: u32, name: &str) -> Result<f64, String> {
     Ok(f64::from(ms) / 1000.)
 }
 
-fn parse(text: &str) -> Result<MovementFeel, String> {
+/// Parses a movement-feel file's text, as the loop and the feel panel check an edit.
+///
+/// # Errors
+/// Why the text is no movement feel.
+pub fn parse_movement_feel(text: &str) -> Result<MovementFeel, String> {
     let source: Source = serde_json::from_str(text).map_err(|error| error.to_string())?;
     if source.version != 1 {
         return Err(format!("unknown version {}", source.version));
@@ -219,15 +223,7 @@ pub(crate) fn files() -> Vec<File> {
 
 /// The movement feel of `sources`.
 pub(crate) fn load(sources: Sources) -> Result<MovementFeel, String> {
-    parse(sources.text(PATH, SOURCE)).map_err(|error| format!("{PATH}: {error}"))
-}
-
-/// Parses a movement-feel file's text, as the loop and the feel panel check an edit.
-///
-/// # Errors
-/// Why the text is no movement feel.
-pub fn parse_movement_feel(text: &str) -> Result<MovementFeel, String> {
-    parse(text)
+    parse_movement_feel(sources.text(PATH, SOURCE)).map_err(|error| format!("{PATH}: {error}"))
 }
 
 #[cfg(feature = "schemas")]
@@ -291,8 +287,12 @@ mod tests {
         assert!(feel.walk.is_valid());
         assert!(feel.walk.accelerate_ticks > 0, "{feel:?}");
         let late = SOURCE.replacen("\"cancel_ms\": 433", "\"cancel_ms\": 700", 1);
-        assert!(parse(&late).unwrap_err().contains("cancel_ms"));
+        assert!(
+            parse_movement_feel(&late)
+                .unwrap_err()
+                .contains("cancel_ms")
+        );
         let slow = SOURCE.replacen("\"strafe_percent\": 90", "\"strafe_percent\": 5", 1);
-        assert!(parse(&slow).is_err());
+        assert!(parse_movement_feel(&slow).is_err());
     }
 }

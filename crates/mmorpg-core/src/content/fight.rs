@@ -83,16 +83,6 @@ impl FightWeapon {
             .map(Self)
     }
 
-    /// The fight weapon at `index` among the files in name order.
-    #[must_use]
-    pub const fn from_index(index: u8) -> Option<Self> {
-        if (index as usize) < WEAPONS.len() {
-            Some(Self(index))
-        } else {
-            None
-        }
-    }
-
     /// Its place among the files in name order.
     #[must_use]
     pub const fn index(self) -> u8 {
@@ -228,11 +218,6 @@ impl FightRules {
     #[must_use]
     pub fn foe(&self, name: &str) -> Option<&sim_fight::FoeKind> {
         self.foes.get(name)
-    }
-
-    /// Every foe's name, in name order.
-    pub fn foe_names(&self) -> impl Iterator<Item = &str> {
-        self.foes.names()
     }
 
     /// The rules' identity for a content fingerprint.
@@ -532,11 +517,9 @@ mod tests {
                 "wand"
             ]
         );
-        assert_eq!(FightWeapon::from_index(10), None);
         assert_eq!(FightWeapon::named("club"), None);
         for weapon in FightWeapon::all() {
             assert_eq!(FightWeapon::named(weapon.name()), Some(weapon));
-            assert_eq!(FightWeapon::from_index(weapon.index()), Some(weapon));
             // A shield is carried only beside a striking weapon held in one hand.
             let takes = ["dagger", "mace", "sword"].contains(&weapon.name());
             assert_eq!(rules.takes_shield(weapon), takes, "{}", weapon.name());

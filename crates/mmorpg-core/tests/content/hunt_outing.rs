@@ -184,7 +184,7 @@ fn hunt_injured() -> u8 {
     mmorpg_greyhaven::incidents::hunt().injured_health_percent
 }
 
-/// The outing's placement by the clock and its outcome (moved from core's unit tests, #1633).
+/// The outing's placement by the clock and its outcome.
 mod placement {
     use mmorpg_core::authoring::walk_ticks;
     use mmorpg_core::{CreatureId, DUSK, HOUR_TICKS, HuntOutcome, HuntOuting, NpcId, PostureView};

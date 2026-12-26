@@ -292,7 +292,7 @@ impl ZoneSimulation {
             .world
             .body(body_id(EntityRef::Player(player_id)))?
             .position();
-        let profile = crate::melee::strike_profile_of(player, pending.family, pending.variant);
+        let profile = crate::melee::strike_profile(player, pending.family, pending.variant);
         let row = crate::FamilyMelee::of(pending.family);
         let (slash, swept) = if pending.variant == StrikeVariant::Jumping {
             (sim_combat::trace::PlacedTrace::default(), 0)
