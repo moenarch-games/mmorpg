@@ -16,7 +16,7 @@
 //! posted on moenarch-games/mmorpg#1802.
 
 use super::StrikeVariant;
-use crate::trace::{CONTACT_FRAME, StrikeTrace};
+use crate::trace::StrikeTrace;
 
 /// A directed strike's cell: its height and side codes as the wire carries them (`mmorpg-core`'s
 /// `StrikeHeight::code`, 0 low to 2 high, and `StrikeSide::code`, 0 left to 2 right).
@@ -387,19 +387,6 @@ pub fn measured_cut(trace: &StrikeTrace) -> Option<Cut> {
     #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
     let degrees = (step as i16 * 15 + 180).rem_euclid(360) - 180;
     Some(Cut::Angle(degrees))
-}
-
-/// The tip at a slash's contact frame and its travel over the active frames, in the striker's
-/// frame (units): where the trail's impact flash sits and which way the blade carries a body.
-#[must_use]
-pub fn contact_travel(trace: &StrikeTrace) -> Option<([i32; 3], [i32; 3])> {
-    let far = |segment: &[i16; 6]| {
-        let [_, _, _, x, y, z] = segment.map(i32::from);
-        [x, y, z]
-    };
-    let contact = far(trace.segments.get(CONTACT_FRAME)?);
-    let (first, last) = (far(trace.segments.first()?), far(trace.segments.last()?));
-    Some((contact, [0, 1, 2].map(|axis| last[axis] - first[axis])))
 }
 
 #[cfg(test)]

@@ -48,8 +48,7 @@ fn seats_change_the_revision_without_routines() {
 }
 
 /// Construction hashes the terrain once, a rebuild yields the same identity, and a `with_*`
-/// after construction still refreshes the revision without rehashing the terrain. Moved from
-/// `zone_content.rs`'s unit tests (#1633).
+/// after construction still refreshes the revision without rehashing the terrain.
 #[test]
 fn identity_is_unchanged_and_the_terrain_is_hashed_once() {
     mmorpg_greyhaven::install();
@@ -75,8 +74,8 @@ fn identity_is_unchanged_and_the_terrain_is_hashed_once() {
     assert_eq!(mutated.rng_seed(), 7);
 
     // The revision follows the content (ADR 0006), so it is not pinned here; rebuilding
-    // the same content yields the same identity. The pre-#1008 values were compared
-    // when this landed; `the_content_identity_is_pinned` keeps pinning the seed.
+    // the same content yields the same identity; `the_content_identity_is_pinned`
+    // keeps pinning the seed.
     let rebuilt = greyhaven_vale::content_with_definition(definition).unwrap();
     assert_eq!(rebuilt.revision(), greyhaven.revision());
     assert_eq!(rebuilt.rng_seed(), greyhaven.rng_seed());

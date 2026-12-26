@@ -143,7 +143,6 @@ pub struct Tuning {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Kit {
     pub weapon_name: String,
-    pub class_name: String,
     /// The pose the fighter rests in.
     pub stance: Channels,
     pub weapon: Weapon,
@@ -391,7 +390,6 @@ impl Rules {
         };
         let mut kit = Kit {
             weapon_name: weapon.to_owned(),
-            class_name: class.to_owned(),
             stance: self.stances[weapon],
             weapon: arms,
             slots: vec![slot(0)?, slot(1)?, slot(2)?, slot(3)?],
@@ -417,7 +415,6 @@ impl Rules {
         arms.gear.shield = shield;
         let mut kit = Kit {
             weapon_name: weapon.to_owned(),
-            class_name: String::new(),
             stance: self.stances[weapon],
             weapon: arms,
             slots: Vec::new(),
@@ -435,7 +432,6 @@ impl Rules {
     pub fn unarmed_kit(&self) -> Kit {
         Kit {
             weapon_name: String::new(),
-            class_name: String::new(),
             stance: self.stances.get(UNARMED).copied().unwrap_or(STRAIGHT),
             weapon: Weapon {
                 gear: Gear {

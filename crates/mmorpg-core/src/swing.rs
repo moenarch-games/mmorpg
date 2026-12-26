@@ -200,7 +200,7 @@ impl TimedCombat {
 }
 
 /// What met in a clash.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, strum::VariantArray)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum ClashKind {
     /// Two swings: neither struck, both recover.
     Swings,

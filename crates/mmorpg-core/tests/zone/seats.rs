@@ -1,6 +1,5 @@
 //! Sitting on the ground and on Greyhaven's seats (#619): a chair moves the sitter to its spot,
 //! a held seat refuses, residents take theirs by their routines, and a sit survives recovery.
-//! Moved from `seat.rs`'s unit tests (#1633).
 use std::sync::Arc;
 
 use mmorpg_core::{

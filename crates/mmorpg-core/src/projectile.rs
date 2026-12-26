@@ -160,22 +160,6 @@ impl ProjectileKind {
         }
     }
 
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Arrow => "arrow",
-            Self::Bolt => "bolt",
-            Self::Missile => "missile",
-            Self::Shadow => "shadow",
-            Self::Holy => "holy",
-            Self::Nature => "nature",
-            Self::Knife => "knife",
-            Self::Flask => "flask",
-            Self::Bomb => "bomb",
-            Self::Smoke => "smoke",
-        }
-    }
-
     /// Whether it is lobbed by hand in a high arc (#290): a flask, a bomb or a smoke bomb.
     #[must_use]
     pub const fn is_thrown(self) -> bool {

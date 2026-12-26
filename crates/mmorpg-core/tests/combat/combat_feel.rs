@@ -320,7 +320,6 @@ fn magnetism_and_tolerance_reach_a_little_past_the_traced_blade_and_never_less()
             .unwrap_or(0)
     };
     let [exact, forgiven] = [widest(CombatRules::NONE), widest(forgiving)];
-    println!("widest at 1.5 m: exact {exact}°, forgiven {forgiven}°");
     assert!(
         forgiven > exact && forgiven <= exact + 14,
         "exact {exact}°, forgiven {forgiven}°"
@@ -353,7 +352,6 @@ fn magnetism_and_tolerance_reach_a_little_past_the_traced_blade_and_never_less()
             .unwrap_or(0)
     };
     let [exact, forgiven] = [farthest(CombatRules::NONE), farthest(forgiving)];
-    println!("farthest ahead: exact {exact}, forgiven {forgiven} units");
     // The arcade sword's slash (#1802) comes in steeper, so the turned blade reaches a step further.
     assert!(
         forgiven > exact && forgiven <= exact + 20,

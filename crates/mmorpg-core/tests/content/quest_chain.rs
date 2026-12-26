@@ -473,7 +473,6 @@ fn a_new_warden_completes_the_first_quests_of_the_greyhaven_chain() {
     assert!(script.events.contains(&ZoneEvent::QuestCompleted {
         quest: quest_named("The Wolfrun Cart")
     }));
-    let opening = script.ticks;
     assert_eq!(script.view.viewer.copper, copper + 15);
     assert_eq!(
         script.sheet.completed,
@@ -563,15 +562,6 @@ fn a_new_warden_completes_the_first_quests_of_the_greyhaven_chain() {
         "the opening quests end at level 3 or 4: {:?}",
         script.level_ups
     );
-    eprintln!(
-        "the cart turned in at tick {opening}; two quests in {} ticks at level {} ({}/{} XP) with {} deaths; level-up ticks {:?}",
-        script.ticks,
-        script.view.viewer.level,
-        script.view.viewer.experience,
-        script.view.viewer.experience_to_next_level,
-        script.deaths,
-        script.level_ups
-    );
 
     // A mixed path (#916): the opening chain already discovered the woods and the farm; an
     // exploring detour from Millbrook discovers more of Greyhaven, each area paying once. Its
@@ -585,19 +575,9 @@ fn a_new_warden_completes_the_first_quests_of_the_greyhaven_chain() {
         discovered(&script),
         std::collections::BTreeSet::from([vale::WOLFRUN_WOODS, vale::MILLBROOK_FARM])
     );
-    let start = script.ticks;
     script.walk_path(TO_EXPLORE);
     let found = discovered(&script);
     for area in [vale::EASTWATER_FEN, vale::SOUTHMEADOW_DOWNS] {
         assert!(found.contains(&area), "{area:?} is discovered: {found:?}");
     }
-    eprintln!(
-        "exploring detour of {} ticks: {} areas discovered, level {} ({}/{} XP); level-up ticks {:?}",
-        script.ticks - start,
-        found.len(),
-        script.view.viewer.level,
-        script.view.viewer.experience,
-        script.view.viewer.experience_to_next_level,
-        script.level_ups
-    );
 }

@@ -266,12 +266,6 @@ pub const fn depths_arrival(zone: ZoneId) -> CharacterLocation {
 }
 
 impl ZoneSimulation {
-    /// Whether this zone has an authored threshold into the depths.
-    #[must_use]
-    pub fn has_depths_threshold(&self) -> bool {
-        self.content.depths_threshold().is_some()
-    }
-
     /// Declares that this host resolves threshold requests (hosts with a run directory and the
     /// fenced transfer, and the browser's local host). Host-phase configuration, not canonical.
     pub fn enable_depths_entry(&mut self) {

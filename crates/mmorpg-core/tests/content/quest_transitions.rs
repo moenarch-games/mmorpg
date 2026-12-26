@@ -1,4 +1,4 @@
-//! Fast, catalogue-driven quest transition tests (#1845), moved from core's unit tests (#1633).
+//! Fast, catalogue-driven quest transition tests (#1845).
 //!
 //! These fixtures seed durable character facts, not a second quest engine. The
 //! real quest handlers still check NPC reach, prerequisites, progress and

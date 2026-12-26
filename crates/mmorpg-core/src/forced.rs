@@ -473,15 +473,6 @@ impl ZoneSimulation {
                 continue;
             }
             if let Some((target, knockback)) = moving.charge {
-                if moving.patrol.is_some()
-                    && let EntityRef::Player(by) = unit
-                    && !self
-                        .technique_access(by, crate::ability::ids::CHARGE)
-                        .permits(target)
-                {
-                    self.end_forced_move(unit);
-                    continue;
-                }
                 if !self.unit_alive_now(target)
                     || matches!(unit, EntityRef::Player(player) if !self.technique_access(player, crate::ability::ids::CHARGE).permits(target))
                 {

@@ -30,22 +30,16 @@ mod rapier;
 mod shared;
 
 /// Prepares `terrain` as the production backend's heightfield ahead of the first world laid on it
-/// ([`World::set_terrain`]), so that world reuses it instead of preparing it then: the browser
-/// does this in an idle moment before entering the world (#855). A shared, immutable cache fill
-/// only; no world or result changes.
-pub fn prepare_terrain(terrain: &crate::Terrain) {
-    engine::prepare_terrain(terrain);
-}
-
-/// [`prepare_terrain`] a part at a time (#1919): the grid's description, the grid, then each
+/// ([`World::set_terrain`]), a part at a time (#855, #1919): the grid's description, the grid,
+/// then each
 /// fine patch, so a page that must not block prepares it over several tasks. Returns whether
-/// `terrain` is prepared; the result is the one [`prepare_terrain`] makes.
+/// `terrain` is prepared. A shared, immutable cache fill only; no world or result changes.
 pub fn prepare_terrain_part(terrain: &crate::Terrain) -> bool {
     engine::prepare_terrain_part(terrain)
 }
 
 /// Prepares `body`'s authored geometry (a static mesh's BVH or a rock's hull) for the production
-/// backend ahead of the first world admitting it (#1919), as [`prepare_terrain`] does the
+/// backend ahead of the first world admitting it (#1919), as [`prepare_terrain_part`] does the
 /// terrain. Every world admits the shared preparation of the same geometry, which the engine
 /// admits exactly as it would the geometry itself. Returns the work it took: the mesh's
 /// triangles, a rock's fixed share, 0 when prepared already or without authored geometry.
@@ -291,11 +285,7 @@ pub struct RigidBody {
 /// An exact body position rounded to whole units, as [`RigidBody::position`] gives it: for a
 /// position read from a canonical record instead of a live body (#1449).
 #[must_use]
-pub fn round_units(position: [f32; 3]) -> Vec3i {
-    round(position)
-}
-
-fn round(value: [f32; 3]) -> Vec3i {
+pub fn round_units(value: [f32; 3]) -> Vec3i {
     // Positions stay within the content range, far inside `i32`.
     #[allow(clippy::cast_possible_truncation)]
     let round = |value: f32| value.round() as i32;
@@ -327,7 +317,7 @@ const fn from_subunits(value: Vec3i) -> [f32; 3] {
 /// `f32` units rounded to whole subunits.
 fn to_subunits(value: [f32; 3]) -> Vec3i {
     #[allow(clippy::cast_precision_loss)]
-    round(value.map(|axis| axis * SUBUNITS_PER_UNIT as f32))
+    round_units(value.map(|axis| axis * SUBUNITS_PER_UNIT as f32))
 }
 
 /// The quaternion (x, y, z, w) of a turn by `yaw` about +Y, from the integer trig table.
@@ -364,8 +354,8 @@ impl RigidBody {
         let bounds = mesh.bounds().map_err(|e| error(e.to_string()))?;
         let mut body = Self::fixed(
             BodyId(u64::from(mesh.id)),
-            round(from_units(bounds.position)),
-            round(from_units(bounds.half_extents)),
+            round_units(from_units(bounds.position)),
+            round_units(from_units(bounds.half_extents)),
         );
         // Bounds used by nearby queries must be centred on the actual bounds. The backend's
         // mesh stays relative to the authored origin instead (see insert).
@@ -546,7 +536,7 @@ impl RigidBody {
     /// The centre rounded to whole units, as gameplay rules and projections see it.
     #[must_use]
     pub fn position(&self) -> Vec3i {
-        round(self.position)
+        round_units(self.position)
     }
 
     /// The velocity in subunits per tick ([`SUBUNITS_PER_UNIT`]).
@@ -558,7 +548,7 @@ impl RigidBody {
     /// The velocity rounded to whole units per tick, as projections and whole-unit rules see it.
     #[must_use]
     pub fn velocity_units(&self) -> Vec3i {
-        round(self.velocity)
+        round_units(self.velocity)
     }
 
     /// The authoritative centre, in units.

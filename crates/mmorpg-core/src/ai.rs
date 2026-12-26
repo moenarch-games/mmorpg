@@ -126,20 +126,15 @@ fn foe_carry(velocity: [i32; 2], dx: i32, dz: i32, meet: i32) -> [i32; 2] {
         return velocity;
     }
     let apart = xz_distance_squared([0, 0], [dx, dz]);
-    let room = (isqrt(apart) - i64::from(meet))
+    let room = (apart.isqrt() - i64::from(meet))
         .max(0)
         .saturating_mul(SUBUNITS);
-    let carry = isqrt(speed);
+    let carry = speed.isqrt();
     if carry <= room {
         return velocity;
     }
     let scale = |axis: i32| i32::try_from(i64::from(axis) * room / carry).unwrap_or(0);
     [scale(velocity[0]), scale(velocity[1])]
-}
-
-/// The whole square root of `value`, rounded down.
-fn isqrt(value: i64) -> i64 {
-    u64::try_from(value).map_or(0, |value| i64::try_from(value.isqrt()).unwrap_or(i64::MAX))
 }
 
 /// Chase velocity toward a target `(dx, dz)` away: `speed` while beyond

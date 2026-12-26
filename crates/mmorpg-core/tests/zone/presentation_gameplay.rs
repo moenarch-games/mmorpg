@@ -1,6 +1,5 @@
 //! Independent pre-presentation gameplay oracle: observing attacks must not draw
-//! extra RNG or alter health, timers, threat or physics. This fixture was captured
-//! against 6548f85 before the #27 implementation, with no new cue API involved.
+//! extra RNG or alter health, timers, threat or physics.
 use crate::support;
 use mmorpg_core::{CreatureId, EntityRef, ZoneCommand, ZoneId, ZoneSimulation};
 #[test]

@@ -271,7 +271,7 @@ fn strike_once(zone: &mut ZoneSimulation, sequence: &mut u32, bandit: u32) {
     }
 }
 
-/// The journey's placement by the clock and its outcome (moved from core's unit tests, #1633).
+/// The journey's placement by the clock and its outcome.
 mod placement {
     use mmorpg_core::authoring::walk_ticks;
     use mmorpg_core::{CartOutcome, CartRun, CreatureId, DUSK, HOUR_TICKS, NpcId, PostureView};

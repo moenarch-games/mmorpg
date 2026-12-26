@@ -180,7 +180,7 @@ impl ZoneSimulation {
                 });
             }
         }
-        let sources = movement_sources(graph, state);
+        let sources: Vec<_> = sources_of(graph, state).collect();
         Some(ActionInspection {
             tick,
             regions: region_actions(graph, state),

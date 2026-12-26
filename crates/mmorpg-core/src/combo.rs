@@ -27,8 +27,8 @@
 //!
 //! The timing, conditions, effects and interruptions are the zone's
 //! [`crate::action`] graph's `SlashToShieldBash` and `CleaveToSlash` edges;
-//! this module keeps the opening's runtime state. [`ComboOpening::is_open`]
-//! and [`ComboOpening::is_valid`] use the baseline window.
+//! this module keeps the opening's runtime state. [`ComboOpening::is_valid`]
+//! uses the baseline window.
 
 use crate::zone::PlayerState;
 use crate::{EntityRef, ZoneSimulation, action};
@@ -52,11 +52,6 @@ pub struct ComboOpening {
 }
 
 impl ComboOpening {
-    #[must_use]
-    pub const fn is_open(self) -> bool {
-        self.elapsed >= COMBO_IMPACT_TICKS
-    }
-
     /// Within the window, or the late-input grace after it (#415).
     #[must_use]
     pub const fn is_valid(self) -> bool {

@@ -284,11 +284,6 @@ impl FaceFeature {
         }
     }
 
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|feature| feature.key() == key)
-    }
-
     /// The code of the option id `option`, if this feature offers it.
     #[must_use]
     pub fn option_code(self, option: &str) -> Option<u8> {
@@ -800,12 +795,6 @@ impl AppearanceView {
         detail: FaceDetail::DEFAULT,
     };
 
-    /// The skin tone in `[0, 1]`.
-    #[must_use]
-    pub fn skin_tone_value(&self) -> f32 {
-        f32::from(self.skin_tone) / 255.
-    }
-
     /// The colour the eyebrows, stubble and beard take: their own or the hair's.
     #[must_use]
     pub fn facial_colour(&self) -> HairColour {
@@ -921,7 +910,6 @@ mod tests {
         );
         assert_eq!(Appearance::default(), Appearance::DEFAULT);
         for feature in FaceFeature::ALL {
-            assert_eq!(FaceFeature::from_key(feature.key()), Some(feature));
             assert!(feature.options()[0].ends_with(".base"));
             for (code, option) in feature.options().iter().enumerate() {
                 assert_eq!(feature.option_code(option), u8::try_from(code).ok());

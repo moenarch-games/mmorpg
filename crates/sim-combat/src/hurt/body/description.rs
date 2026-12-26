@@ -66,47 +66,6 @@ pub const fn collision_shape(plan: BodyPlan) -> CollisionShape {
     }
 }
 
-/// What `plan`'s quick or `heavy` attack strikes with (manifest).
-#[must_use]
-#[rustfmt::skip]
-pub const fn striking_part(plan: BodyPlan, heavy: bool) -> Option<StrikingPart> {
-    Some(match (plan, heavy) {
-        (BodyPlan::Wolf, false) => StrikingPart::Jaw,
-        (BodyPlan::Wolf, true) => StrikingPart::Jaw,
-        (BodyPlan::Boar, false) => StrikingPart::Jaw,
-        (BodyPlan::Boar, true) => StrikingPart::Jaw,
-        (BodyPlan::Rat, false) => StrikingPart::Jaw,
-        (BodyPlan::Rat, true) => StrikingPart::Jaw,
-        (BodyPlan::Bear, false) => StrikingPart::Paw,
-        (BodyPlan::Bear, true) => StrikingPart::Jaw,
-        (BodyPlan::Spider, false) => StrikingPart::Jaw,
-        (BodyPlan::Spider, true) => StrikingPart::Jaw,
-        (BodyPlan::Lurker, false) => StrikingPart::Jaw,
-        (BodyPlan::Lurker, true) => StrikingPart::Jaw,
-        (BodyPlan::Lynx, false) => StrikingPart::Jaw,
-        (BodyPlan::Lynx, true) => StrikingPart::Jaw,
-        (BodyPlan::Adder, false) => StrikingPart::Jaw,
-        (BodyPlan::Adder, true) => StrikingPart::Jaw,
-        (BodyPlan::Bat, false) => StrikingPart::Jaw,
-        (BodyPlan::Bat, true) => StrikingPart::Jaw,
-        (BodyPlan::Crayfish, false) => StrikingPart::Claw,
-        (BodyPlan::Crayfish, true) => StrikingPart::Claw,
-        (BodyPlan::Stag, false) => StrikingPart::Horns,
-        (BodyPlan::Stag, true) => StrikingPart::Horns,
-        (BodyPlan::Badger, false) => StrikingPart::Paw,
-        (BodyPlan::Badger, true) => StrikingPart::Jaw,
-        (BodyPlan::Ram, false) => StrikingPart::Horns,
-        (BodyPlan::Ram, true) => StrikingPart::Horns,
-        (BodyPlan::Toad, false) => StrikingPart::Jaw,
-        (BodyPlan::Toad, true) => StrikingPart::Jaw,
-        (BodyPlan::Mirefin, false) => StrikingPart::Claw,
-        (BodyPlan::Mirefin, true) => StrikingPart::Jaw,
-        (BodyPlan::Ogre, false) => StrikingPart::Claw,
-        (BodyPlan::Ogre, true) => StrikingPart::Weapon,
-        _ => return None,
-    })
-}
-
 /// `plan`'s joint-chain skeleton (manifest, #1718), if its volumes are one.
 #[must_use]
 #[rustfmt::skip]

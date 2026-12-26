@@ -831,7 +831,6 @@ pub use baseline::{
     AUTHORED_ACTIONS, BASELINE, EDGES, INTERRUPTIONS, MOVEMENT, OVERRIDES, RULES, WINDOW_MODIFIERS,
 };
 
-// The definitions stay here; validation, the runtime and the inspection read them (#1231).
 mod inspection;
 mod runtime;
 mod validation;

@@ -197,16 +197,16 @@ fn stomp_hurts_and_knocks_back_the_players_around_the_ogre() {
     run.place(2, [900.0, 400.0]);
     let start = run.player(1).combat.health;
     let mut stomped_at = None;
-    for tick in 0..150 {
+    for _ in 0..150 {
         run.tick();
         let used = run.events.iter().any(|event| {
             matches!(event, ZoneEvent::AbilityUsed { ability, .. } if *ability == ids::STOMP)
         });
         if used && stomped_at.is_none() {
-            stomped_at = Some((tick, run.player_at(1)));
+            stomped_at = Some(run.player_at(1));
         }
     }
-    let (_, before) = stomped_at.expect("the ogre stomped");
+    let before = stomped_at.expect("the ogre stomped");
     assert!(
         run.player(1).combat.health < start,
         "the stomp hurt player 1"

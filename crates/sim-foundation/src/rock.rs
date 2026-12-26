@@ -144,16 +144,6 @@ impl RockShape {
         Ok(())
     }
 
-    /// The bundle entry of its rock, `greyhaven.nature.rock.<n>`.
-    #[must_use]
-    pub const fn entry(self) -> &'static str {
-        match self.proxy {
-            0 => "greyhaven.nature.rock.1",
-            1 => "greyhaven.nature.rock.2",
-            _ => "greyhaven.nature.rock.3",
-        }
-    }
-
     /// The box's half extents before the turn, from the collider's (turned) half extents.
     #[must_use]
     pub const fn local_half_extents(self, half_extents: [i32; 3]) -> [i32; 3] {

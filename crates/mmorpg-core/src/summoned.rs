@@ -44,7 +44,7 @@ pub const MAX_SUMMONED_TERRAIN: usize = crate::MAX_PLAYERS_PER_ZONE * 2;
 pub const MAX_VISIBLE_SUMMONED: usize = 4;
 
 /// What was summoned.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, strum::VariantArray)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum SummonedTerrainKind {
     /// A 4 m wide, 3 m tall sheet of ice across the caster's facing.
     IceWall,
@@ -117,10 +117,6 @@ pub struct SummonedTerrain {
 }
 
 impl SummonedTerrain {
-    fn half(self) -> [i32; 3] {
-        self.kind.half_extents()
-    }
-
     const fn body(self) -> BodyId {
         BodyId(SUMMONED_BODY_BASE + (self.id as u64) % SUMMONED_BODY_SLOTS)
     }
@@ -129,7 +125,7 @@ impl SummonedTerrain {
         RigidBody::turned_box(
             self.body(),
             vector(self.centre),
-            vector(self.half()),
+            vector(self.kind.half_extents()),
             self.facing,
         )
     }
@@ -158,7 +154,7 @@ impl SummonedTerrain {
 
     /// The point of its footprint nearest `(x, z)`, world XZ, and that point's squared distance.
     fn nearest_on_footprint(self, x: i32, z: i32) -> ([i64; 2], i64) {
-        let [hx, _, hz] = self.half().map(i64::from);
+        let [hx, _, hz] = self.kind.half_extents().map(i64::from);
         let [lx, lz] = self.to_local([
             i64::from(x) - i64::from(self.centre[0]),
             i64::from(z) - i64::from(self.centre[2]),
@@ -171,7 +167,7 @@ impl SummonedTerrain {
     /// The nearest point of the whole box to `point` (units), and its squared distance.
     fn nearest_point(self, point: [i32; 3]) -> ([i32; 3], i64) {
         let ([x, z], xz) = self.nearest_on_footprint(point[0], point[2]);
-        let [_, hy, _] = self.half().map(i64::from);
+        let [_, hy, _] = self.kind.half_extents().map(i64::from);
         let y = i64::from(point[1]).clamp(
             i64::from(self.centre[1]) - hy,
             i64::from(self.centre[1]) + hy,
@@ -189,7 +185,7 @@ impl SummonedTerrain {
 
     /// Whether a unit body of `half` centred on `at` stands within its footprint.
     fn touches_unit(self, at: Vec3i, half: Vec3i) -> bool {
-        let [hx, hy, hz] = self.half();
+        let [hx, hy, hz] = self.kind.half_extents();
         if at.y - half.y > self.centre[1] + hy || at.y + half.y < self.centre[1] - hy {
             return false;
         }

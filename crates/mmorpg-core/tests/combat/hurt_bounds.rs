@@ -9,7 +9,7 @@ use mmorpg_core::{
     CanonicalZoneSnapshot, CreatureBehaviour, CreatureFamily, CreatureSpawn, CreatureTemplate,
     CreatureTemplateId, EntityRef, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, ZoneSnapshot,
 };
-use support::arena;
+use support::arena::{self, BOAR, WOLF};
 
 #[path = "../support/hurt_step.rs"]
 mod workload;
@@ -116,8 +116,6 @@ fn a_crowded_fight_lands_the_same_blows_with_the_bounds_on_and_off() {
     assert!(with.bodies < without.bodies, "{with:?} {without:?}");
 }
 
-const WOLF: CreatureTemplateId = arena::WOLF;
-const BOAR: CreatureTemplateId = arena::BOAR;
 const MARAUDER: CreatureTemplateId = CreatureTemplateId::new(3);
 
 /// Where fighter `index` stands: rows of six, 8 m apart, clear of the spawn slots.
@@ -222,8 +220,7 @@ fn contacts_at_the_edge_of_a_strike_land_alike_with_the_bounds_on_and_off() {
 
 /// The broad reach every candidate query widens by covers every Greyhaven creature's whole-body
 /// bound (#1653): no body any volume of which an attack could reach is left out before its
-/// bound is tested. Moved from core's unit tests (#1633), which keep the players, minions and
-/// companions.
+/// bound is tested. Core's unit tests check the players, minions and companions (#1633).
 #[test]
 fn the_broad_reach_covers_every_greyhaven_creatures_bound() {
     use mmorpg_core::hurt::{BodyPlan, HurtBound};

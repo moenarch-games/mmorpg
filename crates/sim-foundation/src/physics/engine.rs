@@ -569,7 +569,6 @@ impl Shapes {
     }
 }
 
-/// Prepares `body`'s authored geometry, as the engine's own admission would.
 /// Authored shapes this process prepared ([`shape_preparations`]).
 static PREPARATIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -579,6 +578,7 @@ pub(super) fn shape_preparations() -> u64 {
     PREPARATIONS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Prepares `body`'s authored geometry, as the engine's own admission would.
 fn prepare_source(body: &RigidBody) -> Result<(ShapeSource, PreparedShape), PhysicsError> {
     PREPARATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let failed = |failure| engine_error("prepare authored body", failure);
@@ -1148,12 +1148,6 @@ fn prepare(terrain: &crate::Terrain) -> Prepared {
         .collect()
 }
 
-/// Prepares `terrain` as a heightfield now, so the next world laid on it ([`World::set_terrain`])
-/// reuses it (#855: the browser does this in an idle moment before entering the world).
-pub(super) fn prepare_terrain(terrain: &crate::Terrain) {
-    drop(prepared_heightfield(terrain));
-}
-
 /// A terrain being prepared a part at a time ([`prepare_terrain_part`]).
 struct PartlyPrepared {
     terrain: crate::Terrain,
@@ -1167,8 +1161,8 @@ struct PartlyPrepared {
 static PARTLY: Mutex<Option<PartlyPrepared>> = Mutex::new(None);
 
 /// Prepares the next part of `terrain` (#1919): the grid's description, the grid, then one fine
-/// patch, each a part of [`prepare_terrain`] (the grid alone about 60 % of it). The last part
-/// makes the prepared terrain what [`prepare_terrain`] makes, for every world laid on it.
+/// patch, the grid alone about 60 % of the work. The last part makes the prepared terrain what
+/// [`prepared_heightfield`] gives every world laid on it.
 /// Returns whether `terrain` is prepared.
 pub(super) fn prepare_terrain_part(terrain: &crate::Terrain) -> bool {
     let known = PREPARED
@@ -1487,7 +1481,7 @@ impl World {
                         cached.gap
                     }
                     _ => {
-                        let gap = self.probe_ground_gap(body)?;
+                        let gap = self.probe_gap(body, GROUND_PREDICTION_UNITS)?;
                         ground_gaps.insert(
                             body.id,
                             GroundGap {
@@ -1687,10 +1681,6 @@ impl World {
             (predict / min_up).max(offset + self.settings.snap_to_ground.unwrap_or(0.0)) + offset;
         let hit = self.support_hit(body, collider(body), -Vector::Y * reach)?;
         Ok(hit.is_some_and(|hit| hit.fraction * reach * hit.normal.1 <= predict))
-    }
-
-    fn probe_ground_gap(&self, body: &RigidBody) -> Result<Option<f32>, PhysicsError> {
-        self.probe_gap(body, GROUND_PREDICTION_UNITS)
     }
 
     /// The gap to walkable static support within `depth` (units) beyond the contact offset
@@ -2068,10 +2058,6 @@ impl World {
         self.probes.lock().grounded
     }
 
-    fn has_authored_geometry(&self) -> bool {
-        self.authored > 0
-    }
-
     /// The solver passes a moving piece takes beyond the lane's one (physics-engine #521):
     /// upright props none; tumbling debris and boulders four passes in all in an authored zone
     /// and the engine's default eight in a primitive one, where four let a panel momentarily
@@ -2080,7 +2066,7 @@ impl World {
     fn extra_iterations(&self, upright: bool) -> u8 {
         if upright {
             0
-        } else if self.has_authored_geometry() {
+        } else if self.authored > 0 {
             AUTHORED_PASSES - 1
         } else {
             Config::default().velocity_iterations - 1

@@ -1,5 +1,6 @@
 //! Combat rules every game shares: the unit baseline, the hit table, swing reach and height
-//! band with the coverage test that applies them, the movement-state strikes by weapon family (#885), and the player classes with their resources. Built on `sim-foundation`; it knows
+//! band with the hurt volumes and arc test that apply them, the movement-state strikes by weapon
+//! family (#885), and the player classes with their resources. Built on `sim-foundation`; it knows
 //! nothing of zones, quests or authored content.
 #![forbid(unsafe_code)]
 // No platform-libm float functions in authoritative code (clippy.toml, #1109).

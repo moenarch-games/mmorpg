@@ -13,7 +13,6 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-#[cfg(feature = "physics-ab")]
 use std::{
     collections::BTreeSet,
     sync::atomic::{AtomicU64, Ordering},
@@ -94,7 +93,6 @@ pub(super) struct World {
     handles: BTreeMap<BodyId, Handles>,
     /// The rolling bodies (#1640), as on the Physics Engine arm.
     stepless: BTreeSet<BodyId>,
-    #[cfg(feature = "physics-ab")]
     controller_collisions: AtomicU64,
 }
 
@@ -116,7 +114,6 @@ impl Clone for World {
         world.bodies = self.bodies.clone();
         world.ground = self.ground.clone();
         world.rebuild();
-        #[cfg(feature = "physics-ab")]
         world.controller_collisions.store(
             self.controller_collisions.load(Ordering::Relaxed),
             Ordering::Relaxed,
@@ -494,14 +491,12 @@ impl World {
             bodies: BTreeMap::new(),
             handles: BTreeMap::new(),
             stepless: BTreeSet::new(),
-            #[cfg(feature = "physics-ab")]
             controller_collisions: AtomicU64::new(0),
         }
     }
 
     /// Diagnostic narrow-phase pairs after the latest authoritative tick. The game also
     /// uses controller sweeps, which need not create a persistent Rapier contact pair.
-    #[cfg(feature = "physics-ab")]
     pub fn contact_profile(&self) -> super::RapierContactProfile {
         let mut candidates = BTreeSet::new();
         let mut active = BTreeSet::new();
@@ -1092,7 +1087,6 @@ impl World {
                 self.open_floor(body, from),
             ),
         );
-        #[cfg(feature = "physics-ab")]
         let mut collisions = 0_u64;
         let mut vertical_contact = false;
         let (mut hits, mut level_hits) = (0_u32, 0_u32);
@@ -1121,13 +1115,11 @@ impl World {
                     || collision.hit.normal1.y.abs() >= self.controller.max_slope_climb_angle.cos();
                 hits += 1;
                 level_hits += u32::from(collision.hit.normal1.y >= LEVEL_NORMAL_Y);
-                #[cfg(feature = "physics-ab")]
                 {
                     collisions += 1;
                 }
             },
         );
-        #[cfg(feature = "physics-ab")]
         self.controller_collisions
             .fetch_add(collisions, Ordering::Relaxed);
         Ok((

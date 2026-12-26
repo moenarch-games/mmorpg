@@ -117,7 +117,7 @@ impl Warden {
 
 #[test]
 fn the_baseline_graph_validates_and_keeps_the_current_values() {
-    action::validate().unwrap();
+    action::BASELINE.validate().unwrap();
     // The authored windows in ms, at 60 Hz (#379): 16⅔ ms per tick.
     assert_eq!(mmorpg_core::COMBO_IMPACT_TICKS, 12);
     assert_eq!(mmorpg_core::COMBO_WINDOW_TICKS, 36);

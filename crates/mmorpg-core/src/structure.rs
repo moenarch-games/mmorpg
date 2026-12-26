@@ -363,9 +363,8 @@ impl ZoneSimulation {
         }
     }
 
-    /// that the centre can see: `amount` with the blast's linear falloff to half at the edge, from
-    /// player `by`.
-    /// that the centre can see: `amount` with the blast's linear falloff to half at the edge.
+    /// Damages every piece within `radius` that the centre can see: `amount` with the blast's
+    /// linear falloff to half at the edge, from player `by`.
     pub(crate) fn blast_pieces(
         &mut self,
         centre: [i32; 3],

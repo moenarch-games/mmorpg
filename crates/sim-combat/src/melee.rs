@@ -301,8 +301,8 @@ pub struct BladeSweep {
     pub tip_units: i32,
     /// The farthest it turns from the facing, either side, in degrees, while ahead.
     pub half_arc_degrees: u32,
-    /// Its lowest and highest point above the striker's feet, in units: measured, not yet
-    /// the height band (the clips swing at a standing human's height).
+    /// Its lowest and highest point above the striker's feet, in units (the clips swing
+    /// at a standing human's height).
     pub low_units: i32,
     pub high_units: i32,
 }

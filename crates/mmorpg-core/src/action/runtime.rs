@@ -1024,13 +1024,8 @@ pub struct MovementReport {
 }
 
 /// The authored movement of each region's running action phase whose
-/// conditions hold.
-pub(super) fn movement_sources(graph: &ActionGraph, state: &PlayerState) -> Vec<MovementSource> {
-    sources_of(graph, state).collect()
-}
-
-/// [`movement_sources`] without collecting them: the zone asks every tick.
-fn sources_of<'a>(
+/// conditions hold, uncollected: the zone asks every tick.
+pub(super) fn sources_of<'a>(
     graph: &'a ActionGraph,
     state: &'a PlayerState,
 ) -> impl Iterator<Item = MovementSource> + 'a {

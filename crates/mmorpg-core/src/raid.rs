@@ -200,24 +200,6 @@ pub enum AidChore {
     Tend,
 }
 
-impl AidChore {
-    /// Content name, as the quest files (`content/greyhaven/quests/`) spell it.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Mend => "mend",
-            Self::Tend => "tend",
-        }
-    }
-
-    #[must_use]
-    pub fn from_name(name: &str) -> Option<Self> {
-        [Self::Mend, Self::Tend]
-            .into_iter()
-            .find(|chore| chore.name() == name)
-    }
-}
-
 /// One of a site's civilians (#1019): an NPC standing at `at` beside the objective, whom a
 /// defence's raiders strike first, with `health` to lose.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -916,13 +898,6 @@ impl ZoneSimulation {
         Ok(true)
     }
 
-    /// Whether the night raid target's defence may start now (#1019); see
-    /// [`Self::defence_ready_at`].
-    #[must_use]
-    pub fn defence_ready(&self) -> bool {
-        self.defence_ready_at(0)
-    }
-
     /// Whether raid site `site`'s defence may start now (#1019): the site has civilians, no
     /// incident runs there, its objective is whole and no aid task is open. Neither the cooldown
     /// nor the night's roll applies.
@@ -1039,12 +1014,6 @@ impl ZoneSimulation {
             return Err(ZoneError::new("creature raid membership is out of range"));
         }
         Ok(())
-    }
-
-    /// A creature's raid membership.
-    #[must_use]
-    pub fn raid_member(&self, creature: CreatureId) -> Option<RaidMember> {
-        self.creatures.get(&creature).and_then(|state| state.raid)
     }
 
     /// Where a creature leashes, evades and wanders: a raider's anchor, a pack wolf's place in

@@ -174,7 +174,11 @@ fn within(value: u32, [low, high]: [u32; 2], name: &str, unit: &str) -> Result<u
     }
 }
 
-fn parse(text: &str) -> Result<CombatFeel, String> {
+/// Parses a combat-feel file's text, as the loop and a feel panel check an edit.
+///
+/// # Errors
+/// Why the text is no combat feel.
+pub fn parse_combat_feel(text: &str) -> Result<CombatFeel, String> {
     let source: Source = serde_json::from_str(text).map_err(|error| error.to_string())?;
     if source.version != 1 {
         return Err(format!("unknown version {}", source.version));
@@ -248,15 +252,7 @@ pub(crate) fn files() -> Vec<File> {
 
 /// The combat feel of `sources`.
 pub(crate) fn load(sources: Sources) -> Result<CombatFeel, String> {
-    parse(sources.text(PATH, SOURCE)).map_err(|error| format!("{PATH}: {error}"))
-}
-
-/// Parses a combat-feel file's text, as the loop and a feel panel check an edit.
-///
-/// # Errors
-/// Why the text is no combat feel.
-pub fn parse_combat_feel(text: &str) -> Result<CombatFeel, String> {
-    parse(text)
+    parse_combat_feel(sources.text(PATH, SOURCE)).map_err(|error| format!("{PATH}: {error}"))
 }
 
 #[cfg(feature = "schemas")]
@@ -308,10 +304,10 @@ mod tests {
         assert_eq!(feel.rules.magnetism_yaw, 1_820);
         assert!(feel.hit_stop_seconds[0] < feel.hit_stop_seconds[1]);
         let long = SOURCE.replacen("\"window_ms\": 400", "\"window_ms\": 1500", 1);
-        assert!(parse(&long).unwrap_err().contains("window_ms"));
+        assert!(parse_combat_feel(&long).unwrap_err().contains("window_ms"));
         let falling = SOURCE.replacen("\"frames\": [2, 4]", "\"frames\": [4, 2]", 1);
-        assert!(parse(&falling).unwrap_err().contains("rising"));
+        assert!(parse_combat_feel(&falling).unwrap_err().contains("rising"));
         let wide = SOURCE.replacen("\"magnetism_degrees\": 10", "\"magnetism_degrees\": 45", 1);
-        assert!(parse(&wide).is_err());
+        assert!(parse_combat_feel(&wide).is_err());
     }
 }
