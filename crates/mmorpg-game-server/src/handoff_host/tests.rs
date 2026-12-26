@@ -59,11 +59,12 @@ struct ControlPlane {
     handoffs: HandoffRegistry,
 }
 
-/// The reference authority every host shares; commits can be made to fail.
+/// The reference authority every host shares; commits and record reads can be made to fail.
 #[derive(Clone)]
 struct Authority {
     control: Arc<Mutex<ControlPlane>>,
     failing_commits: Arc<AtomicU32>,
+    failing_records: Arc<AtomicU32>,
 }
 
 impl Authority {
@@ -79,6 +80,7 @@ impl Authority {
                 handoffs: HandoffRegistry::default(),
             })),
             failing_commits: Arc::default(),
+            failing_records: Arc::default(),
         }
     }
 
@@ -128,6 +130,15 @@ impl HandoffAuthority for Authority {
         &mut self,
         transfer_id: mmorpg_control_plane::TransferId,
     ) -> Result<Option<HandoffRecord>, ControlPlaneError> {
+        let fail = self
+            .failing_records
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok();
+        if fail {
+            return Err(ControlPlaneError::Backend("the read timed out".into()));
+        }
         self.with(|authority| authority.record(transfer_id))
     }
 
@@ -809,4 +820,30 @@ fn an_unclaimed_arrival_releases_its_lease_once_its_source_retired() {
     CharacterStore::new(world.entries.clone())
         .acquire(&walker.character, east)
         .expect("the character logs in again at its destination");
+}
+
+/// An authority that cannot answer at the deadline is asked again: the arrival stays queued and
+/// its lease is released once the authority answers.
+#[test]
+fn an_unclaimed_arrival_is_retried_after_an_authority_error() {
+    let (world, mut a, b) = World::new(Duration::from_secs(10));
+    let walker = a.traveller(&world, "walker", SEAM_TEST_EAST);
+    a.tick(3);
+    a.poll();
+    let arrivals = || b.host.inbound.lock().unwrap().len();
+    assert_eq!(arrivals(), 1);
+
+    world.authority.failing_records.store(1, Ordering::SeqCst);
+    let late = Instant::now() + ARRIVAL_CLAIM_TIMEOUT;
+    b.host.expire_arrivals(late);
+    assert_eq!(world.authority.failing_records.load(Ordering::SeqCst), 0);
+    assert_eq!(arrivals(), 1, "nothing is given up unasked");
+    assert_eq!(
+        world.leased_by(&walker.character),
+        Some(holder(&world.leases[&EAST]))
+    );
+
+    b.host.expire_arrivals(late + ARRIVAL_RECHECK);
+    assert_eq!(arrivals(), 0);
+    assert_eq!(world.leased_by(&walker.character), None, "released");
 }
