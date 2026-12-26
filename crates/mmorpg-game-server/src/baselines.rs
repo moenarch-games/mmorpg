@@ -1073,3 +1073,5 @@ pub(crate) fn ended_in(ended: &Ended, id: &MatchId) -> Vec<PlayerId> {
 #[cfg(test)]
 #[path = "baselines_tests.rs"]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::refuse_unrestorable;

@@ -545,6 +545,8 @@ impl ZoneGameServerAdapter {
         let content = self.zone.content().clone();
         let (snapshot, records, outbox) =
             Self::decode_character_checkpoint(&checkpoint.payload, &content)?;
+        #[cfg(test)]
+        crate::baselines::refuse_unrestorable(&snapshot, &records)?;
         let zone =
             ZoneSimulation::from_snapshot(snapshot, content.clone()).map_err(map_zone_error)?;
         if zone.current_tick() != checkpoint.tick || zone.zone_id() != self.zone.zone_id() {

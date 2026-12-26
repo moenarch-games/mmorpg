@@ -9,7 +9,8 @@ use mmorpg_core::golden::t30;
 use mmorpg_core::{
     AuraKind, CanonicalCreatureSnapshot, CanonicalZoneSnapshot, CreatureId, CreatureLife,
     CreatureTemplate, CreatureTemplateId, EntityRef, ErrorCode, LootOutcome, LootTable,
-    RAISE_DEAD_LIMIT, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
+    MAX_MINIONS_PER_SUMMONER, MinionId, RAISE_DEAD_LIMIT, ZoneCommand, ZoneContent, ZoneEvent,
+    ZoneId, ZoneSimulation,
 };
 use support::{arena, classes};
 
@@ -223,6 +224,36 @@ fn raise_dead_spends_the_corpse_once_and_its_helper_is_capped_and_expires() {
         0,
         "the second corpse's 10 s window passed"
     );
+}
+
+/// Raise Dead counts toward the four-minion band (Atlas 5.2.i935): with four skeletons up, the
+/// oldest crumbles for the helper, and the zone still recovers from its snapshot.
+#[test]
+fn raise_dead_with_a_full_skeleton_band_crumbles_the_oldest() {
+    let mut fight = Fight::new();
+    for _ in 0..MAX_MINIONS_PER_SUMMONER {
+        fight.cast(ids::RAISE_SKELETON, None);
+        fight.ticks(t30(120));
+    }
+    let band = |fight: &Fight| -> Vec<MinionId> {
+        let minions = fight.state().minions;
+        minions.iter().map(|record| record.minion.id).collect()
+    };
+    let skeletons = band(&fight);
+    assert_eq!(skeletons.len(), MAX_MINIONS_PER_SUMMONER);
+    fight.corrupt_to_death(FIRST);
+    assert_eq!(band(&fight), skeletons, "the whole band still stands");
+    fight.errors();
+
+    fight.cast(ids::RAISE_DEAD, None);
+    assert_eq!(fight.errors(), []);
+    assert_eq!(fight.helpers(), 1);
+    let raised = band(&fight);
+    assert_eq!(raised.len(), MAX_MINIONS_PER_SUMMONER);
+    assert_eq!(raised[..3], skeletons[1..], "the oldest skeleton crumbled");
+    let recovered =
+        ZoneSimulation::from_snapshot(fight.state(), Arc::clone(fight.zone.content())).unwrap();
+    assert_eq!(recovered.snapshot().unwrap(), fight.state());
 }
 
 #[test]

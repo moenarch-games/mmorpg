@@ -822,11 +822,35 @@ fn a_file_holds_the_last_tick_and_the_sessions_that_can_continue() {
     assert!(present("idler"));
 }
 
-/// A Necromancer with four skeletons who then raises a fifth minion from a corpse. The live
-/// zone allows it, but its snapshot does not restore. Returns the world before the fifth
-/// rose, whose history starts at a baseline, and the same world after.
+/// The character whose minions make a zone's snapshot unrestorable in these tests.
+const UNRESTORABLE: &str = "unrestorable";
+
+/// Test builds only, asked by every restore of a checkpoint: refuses a zone in which
+/// [`UNRESTORABLE`] has a minion. No state that play reaches is known to be refused by its own
+/// snapshot any more, and the host must still survive the next one.
+pub(crate) fn refuse_unrestorable(
+    snapshot: &mmorpg_core::CanonicalZoneSnapshot,
+    characters: &[StoredCharacter],
+) -> std::result::Result<(), game_server::SimulationError> {
+    let refused = characters.iter().any(|stored| {
+        stored.record.character_id.as_str() == UNRESTORABLE
+            && snapshot
+                .minions
+                .iter()
+                .any(|record| record.minion.summoner == stored.player)
+    });
+    if refused {
+        return Err(game_server::SimulationError::new(
+            "a test's unrestorable state",
+        ));
+    }
+    Ok(())
+}
+
+/// A Necromancer who raises a skeleton. The zone plays on as any other and a replay reaches
+/// the same state, but [`refuse_unrestorable`] keeps its snapshot from restoring. Returns the
+/// world before the skeleton rose, whose history starts at a baseline, and the same world after.
 fn unrestorable() -> (Known, Runtime) {
-    use mmorpg_core::ability::ids;
     let mut world = Played {
         seed: SEED,
         live: MatchRuntime::new_with_replay_capture(adapter(SEED), GRACE),
@@ -834,22 +858,11 @@ fn unrestorable() -> (Known, Runtime) {
     };
     world.join_as(
         8,
-        "necromancer",
+        UNRESTORABLE,
         RATS[0],
         mmorpg_core::MAX_PLAYER_LEVEL,
         false,
     );
-    let cast = |world: &mut Played, ability: mmorpg_core::AbilityId, target| {
-        Played::command(
-            &mut world.live,
-            &mut world.bots[0],
-            ZoneCommand::UseAbility {
-                ability: ability.get(),
-                target,
-                facing: None,
-            },
-        );
-    };
     let minions = |world: &Played| {
         world
             .live
@@ -860,46 +873,25 @@ fn unrestorable() -> (Known, Runtime) {
             .minions
             .len()
     };
-    for count in 1..=4 {
-        cast(&mut world, ids::RAISE_SKELETON, None);
-        // Its cast and its cooldown.
-        world.play(600, &mut Events::default());
-        assert_eq!(minions(&world), count);
-    }
     let known = Known::from(&world.live.checkpoint_replay().unwrap());
-    let rat = EntityRef::Creature(mmorpg_core::CreatureId::new(RATS[0]));
-    cast(&mut world, ids::CORRUPTION, Some(rat));
-    let marked = |world: &Played| {
-        let view = world
-            .live
-            .simulation()
-            .zone()
-            .snapshot_for_player(1)
-            .unwrap();
-        view.auras
-            .iter()
-            .any(|aura| aura.kind == mmorpg_core::AuraKind::Corpse)
-    };
-    for _ in 0..900 {
-        if marked(&world) {
-            break;
-        }
-        world.play(1, &mut Events::default());
-    }
-    assert!(marked(&world), "the corrupted rat leaves its corpse");
-    // Once the global cooldown is over.
-    for _ in 0..10 {
-        if minions(&world) < 5 {
-            cast(&mut world, ids::RAISE_DEAD, None);
-            world.play(20, &mut Events::default());
-        }
-    }
-    assert_eq!(minions(&world), 5);
-    let state = world.live.snapshot().unwrap();
     assert!(
-        check_restores(&id(), &state).is_err(),
-        "this state restores now; this test needs another one that does not"
+        check_restores(&id(), &world.live.snapshot().unwrap()).is_ok(),
+        "the baseline before it restores"
     );
+    Played::command(
+        &mut world.live,
+        &mut world.bots[0],
+        ZoneCommand::UseAbility {
+            ability: mmorpg_core::ability::ids::RAISE_SKELETON.get(),
+            target: None,
+            facing: None,
+        },
+    );
+    // Its cast.
+    world.play(120, &mut Events::default());
+    assert_eq!(minions(&world), 1);
+    let state = world.live.snapshot().unwrap();
+    assert!(check_restores(&id(), &state).is_err());
     (known, world.live)
 }
 
