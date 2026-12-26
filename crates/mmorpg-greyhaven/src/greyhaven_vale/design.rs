@@ -472,6 +472,72 @@ static HEART_EDGE_BOXES: LazyLock<Vec<[[i32; 2]; 2]>> = LazyLock::new(|| {
         .collect()
 });
 
+/// How far (units) outside [`HEART_BOUNDS`] [`heart_distance`] still measures the outline.
+const HEART_REACH_UNITS: i32 = 20_000;
+/// The side (units) of [`HEART_CELLS`]' cells.
+const HEART_CELL_UNITS: i32 = 4_000;
+
+/// What the heart's outline is to one square of ground.
+struct HeartCell {
+    /// The edges ([`HEART_EDGES`]) one of which is the nearest to any point of the cell.
+    edges: Vec<usize>,
+    /// Whether the cell lies inside the outline; `None` where an edge may pass through it.
+    inside: Option<bool>,
+}
+
+/// The ground [`heart_distance`] measures in cells, row by row, from the west and north edges of
+/// [`HEART_BOUNDS`] grown by [`HEART_REACH_UNITS`], and the cells in a row.
+static HEART_CELLS: LazyLock<(usize, Vec<HeartCell>)> = LazyLock::new(|| {
+    let [min, max] = *HEART_BOUNDS;
+    let cells =
+        |axis: usize| (max[axis] - min[axis] + 2 * HEART_REACH_UNITS) / HEART_CELL_UNITS + 1;
+    let (columns, rows) = (cells(0), cells(1));
+    let cells = (0..rows)
+        .flat_map(|row| (0..columns).map(move |column| [column, row]))
+        .map(|[column, row]| {
+            let lo = [
+                min[0] - HEART_REACH_UNITS + column * HEART_CELL_UNITS,
+                min[1] - HEART_REACH_UNITS + row * HEART_CELL_UNITS,
+            ];
+            heart_cell(lo, lo.map(|value| value + HEART_CELL_UNITS))
+        })
+        .collect();
+    (usize::try_from(columns).unwrap_or(0), cells)
+});
+
+/// The cell from `lo` to `hi`, both included. An edge's measured point stays in the edge's box
+/// ([`box_distance2`]), so for a point of the cell it measures no less than the boxes' gap and no
+/// more than their farthest corners. An edge no nearer than another one's farthest is dropped.
+fn heart_cell(lo: [i32; 2], hi: [i32; 2]) -> HeartCell {
+    let squared = |[dx, dz]: [i64; 2]| (dx * dx + dz * dz).unsigned_abs();
+    let gap = |edge: &[[i32; 2]; 2]| {
+        squared([0, 1].map(|axis| {
+            (i64::from(edge[0][axis]) - i64::from(hi[axis]))
+                .max(i64::from(lo[axis]) - i64::from(edge[1][axis]))
+                .max(0)
+        }))
+    };
+    let farthest = HEART_EDGE_BOXES
+        .iter()
+        .map(|edge| {
+            squared([0, 1].map(|axis| {
+                (i64::from(edge[1][axis]) - i64::from(lo[axis]))
+                    .max(i64::from(hi[axis]) - i64::from(edge[0][axis]))
+            }))
+        })
+        .min()
+        .unwrap_or(u64::MAX);
+    HeartCell {
+        edges: (0..HEART_EDGES.len())
+            .filter(|&index| gap(&HEART_EDGE_BOXES[index]) <= farthest)
+            .collect(),
+        inside: HEART_EDGE_BOXES
+            .iter()
+            .all(|edge| gap(edge) > 0)
+            .then(|| polygon_contains(&data().heart, lo[0], lo[1])),
+    }
+}
+
 /// The squared distance (units²) from `(x, z)` to the box `lo`..`hi`: no more than
 /// [`segment_distance2`] of a segment inside it, whose measured point stays in the box (its
 /// truncating steps lie between the ends).
@@ -494,16 +560,21 @@ pub fn heart_distance(x: i32, z: i32) -> i64 {
     let outside = i64::from((min[0] - x).max(x - max[0]).max(0))
         .max(i64::from((min[1] - z).max(z - max[1]).max(0)));
     // Far from the heart a lower bound on the distance is enough.
-    if outside > 20_000 {
+    if outside > i64::from(HEART_REACH_UNITS) {
         return outside;
     }
-    let outline = &data().heart;
+    let (columns, cells) = &*HEART_CELLS;
+    let at = |value: i32, min: i32| {
+        usize::try_from((value - min + HEART_REACH_UNITS) / HEART_CELL_UNITS).unwrap_or(0)
+    };
+    let cell = &cells[at(z, min[1]) * columns + at(x, min[0])];
     // The square root is monotonic, so the nearest edge's root is the polyline distance's minimum
     // at one root per sample instead of two per edge (#855). An edge's measured point never
     // leaves its bounding box, so an edge whose box is no nearer than the best so far cannot
-    // lower the minimum and is not measured.
+    // lower the minimum and is not measured. Only the cell's own edges can be the nearest.
     let mut nearest = None::<u64>;
-    for (&(a, b), &[lo, hi]) in HEART_EDGES.iter().zip(HEART_EDGE_BOXES.iter()) {
+    for &index in &cell.edges {
+        let ((a, b), [lo, hi]) = (HEART_EDGES[index], HEART_EDGE_BOXES[index]);
         if nearest.is_some_and(|best| box_distance2(lo, hi, x, z) >= best) {
             continue;
         }
@@ -511,7 +582,10 @@ pub fn heart_distance(x: i32, z: i32) -> i64 {
         nearest = Some(nearest.map_or(distance2, |best| best.min(distance2)));
     }
     let edge = nearest.map_or(i64::MAX, root);
-    if polygon_contains(outline, x, z) {
+    if cell
+        .inside
+        .unwrap_or_else(|| polygon_contains(&data().heart, x, z))
+    {
         return -edge;
     }
     let swell = super::value_noise_q10(i64::from(x), i64::from(z), 5_000, 0x0048_4541_5254)
@@ -703,10 +777,19 @@ pub fn forest_at(x: i32, z: i32) -> Option<&'static Forest> {
     let warp = |seed: u64| (super::value_noise_q10(x64, z64, 6_000, seed) - 512) * 4;
     let wx = i32::try_from(x64 + warp(0x5741_5250_0001)).unwrap_or(x);
     let wz = i32::try_from(z64 + warp(0x5741_5250_0002)).unwrap_or(z);
-    data().forests.iter().find(|forest| {
-        forest.contains(wx, wz) && super::value_noise_q10(x64, z64, 3_200, forest.seed) >= 330
-    })
+    FORESTS
+        .near(wx, wz)
+        .iter()
+        .map(|&index| &data().forests[index])
+        .find(|forest| {
+            forest.contains(wx, wz) && super::value_noise_q10(x64, z64, 3_200, forest.seed) >= 330
+        })
 }
+
+/// The designed forests, bucketed by their outlines' bounds.
+static FORESTS: LazyLock<LineIndex> = LazyLock::new(|| {
+    LineIndex::boxes(data().forests.iter().map(Forest::bounds).enumerate(), 4_000)
+});
 
 /// What a region collider is (#816), for clients to draw it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -799,12 +882,25 @@ static PADS: LazyLock<Vec<Pad>> = LazyLock::new(|| {
     areas.into_iter().chain(buildings).collect()
 });
 
+/// [`PADS`], bucketed by the ground their aprons reach.
+static PAD_INDEX: LazyLock<LineIndex> = LazyLock::new(|| {
+    let apron = i32::try_from(PAD_APRON_UNITS).unwrap_or(0);
+    let reach = |pad: &Pad| {
+        [
+            pad.min.map(|value| value - apron),
+            pad.max.map(|value| value + apron),
+        ]
+    };
+    LineIndex::boxes(PADS.iter().map(reach).enumerate(), 1_600)
+});
+
 /// The designed landscape's ground at `(x, z)` (#816): the macro terrain, its rivers, the pads
 /// under the region's structures and the wetlands' own waters.
 #[must_use]
 pub fn ground(x: i32, z: i32) -> i32 {
     let mut ground = carved(x, z);
-    for pad in PADS.iter() {
+    for &index in PAD_INDEX.near(x, z) {
+        let pad = &PADS[index];
         let dx = (pad.min[0] - x).max(x - pad.max[0]).max(0);
         let dz = (pad.min[1] - z).max(z - pad.max[1]).max(0);
         let distance = i64::from(dx.max(dz));
@@ -846,18 +942,26 @@ fn nearest_point(points: &[[i32; 2]], x: i32, z: i32) -> Option<(i64, [i32; 2])>
 /// Distance (units) from `(x, z)` to a polyline, and the distance along it of the nearest point.
 #[must_use]
 pub fn polyline_distance(points: &[[i32; 2]], x: i32, z: i32) -> (i64, i64) {
-    let mut best = (i64::MAX, 0);
-    let mut run = 0_i64;
-    for pair in points.windows(2) {
+    // The first segment at the least whole distance, with a root only where the distance drops:
+    // a root is below `distance` exactly when its square is below `distance`'s.
+    let mut best = None::<(i64, usize, i64)>;
+    let mut limit = u64::MAX;
+    for (index, pair) in points.windows(2).enumerate() {
         let (distance2, t) = segment_distance2(pair[0], pair[1], x, z);
-        let distance = root(distance2);
-        let segment = length(pair[0], pair[1]);
-        if distance < best.0 {
-            best = (distance, run + segment * t / 1_024);
+        if distance2 < limit {
+            let distance = root(distance2);
+            limit = distance.unsigned_abs().pow(2);
+            best = Some((distance, index, t));
         }
-        run += segment;
     }
-    best
+    best.map_or((i64::MAX, 0), |(distance, index, t)| {
+        let before: i64 = points[..=index]
+            .windows(2)
+            .map(|pair| length(pair[0], pair[1]))
+            .sum();
+        let segment = length(points[index], points[index + 1]);
+        (distance, before + segment * t / 1_024)
+    })
 }
 
 /// The squared distance (units²) from `(x, z)` to segment `a`–`b`, and the nearest point's
@@ -879,46 +983,83 @@ fn root(distance2: u64) -> i64 {
     i64::try_from(isqrt(distance2)).unwrap_or(i64::MAX)
 }
 
-/// Polyline segments bucketed on a coarse grid, so a point finds the lines near it quickly.
+/// Polylines (or boxes) bucketed on a coarse grid, so a point finds the ones near it quickly.
 pub struct LineIndex {
     cell: i32,
-    buckets: BTreeMap<(i32, i32), Vec<usize>>,
+    /// The first bucket's column and row, and the buckets in a row.
+    origin: [i32; 2],
+    columns: i32,
+    /// Each bucket's part of `lines`, row by row.
+    buckets: Vec<std::ops::Range<usize>>,
+    lines: Vec<usize>,
 }
 
 impl LineIndex {
     /// Indexes `lines`, each under every bucket within `reach` of it.
     #[must_use]
     pub fn new<'a>(lines: impl Iterator<Item = &'a [[i32; 2]]>, cell: i32, reach: i32) -> Self {
-        let mut buckets: BTreeMap<(i32, i32), Vec<usize>> = BTreeMap::new();
-        for (index, points) in lines.enumerate() {
-            for pair in points.windows(2) {
-                let lo = [
-                    pair[0][0].min(pair[1][0]) - reach,
-                    pair[0][1].min(pair[1][1]) - reach,
+        let segments = lines.enumerate().flat_map(|(index, points)| {
+            points.windows(2).map(move |pair| {
+                let bounds = [
+                    [0, 1].map(|axis| pair[0][axis].min(pair[1][axis]) - reach),
+                    [0, 1].map(|axis| pair[0][axis].max(pair[1][axis]) + reach),
                 ];
-                let hi = [
-                    pair[0][0].max(pair[1][0]) + reach,
-                    pair[0][1].max(pair[1][1]) + reach,
-                ];
-                for bx in lo[0].div_euclid(cell)..=hi[0].div_euclid(cell) {
-                    for bz in lo[1].div_euclid(cell)..=hi[1].div_euclid(cell) {
-                        let entry = buckets.entry((bx, bz)).or_default();
-                        if entry.last() != Some(&index) {
-                            entry.push(index);
-                        }
+                (index, bounds)
+            })
+        });
+        Self::boxes(segments, cell)
+    }
+
+    /// Indexes `boxes`, each an index and the `[min, max]` it covers, under every bucket it
+    /// touches. The indices ascend, and so do a bucket's.
+    fn boxes(boxes: impl Iterator<Item = (usize, [[i32; 2]; 2])>, cell: i32) -> Self {
+        let mut buckets: BTreeMap<[i32; 2], Vec<usize>> = BTreeMap::new();
+        for (index, [lo, hi]) in boxes {
+            for row in lo[1].div_euclid(cell)..=hi[1].div_euclid(cell) {
+                for column in lo[0].div_euclid(cell)..=hi[0].div_euclid(cell) {
+                    let entry = buckets.entry([column, row]).or_default();
+                    if entry.last() != Some(&index) {
+                        entry.push(index);
                     }
                 }
             }
         }
-        Self { cell, buckets }
+        let extent = |axis: usize| {
+            let values = || buckets.keys().map(|bucket| bucket[axis]);
+            let first = values().min().unwrap_or(0);
+            (first, values().max().map_or(0, |last| last - first + 1))
+        };
+        let ((left, columns), (top, rows)) = (extent(0), extent(1));
+        let mut lines = Vec::new();
+        let buckets = (0..rows)
+            .flat_map(|row| (0..columns).map(move |column| [left + column, top + row]))
+            .map(|bucket| {
+                let start = lines.len();
+                lines.extend(buckets.get(&bucket).into_iter().flatten());
+                start..lines.len()
+            })
+            .collect();
+        Self {
+            cell,
+            origin: [left, top],
+            columns,
+            buckets,
+            lines,
+        }
     }
 
     /// The lines that may lie within the index's reach of `(x, z)`.
     #[must_use]
     pub fn near(&self, x: i32, z: i32) -> &[usize] {
-        self.buckets
-            .get(&(x.div_euclid(self.cell), z.div_euclid(self.cell)))
-            .map_or(&[], Vec::as_slice)
+        let column = x.div_euclid(self.cell) - self.origin[0];
+        let row = z.div_euclid(self.cell) - self.origin[1];
+        if row < 0 || !(0..self.columns).contains(&column) {
+            return &[];
+        }
+        usize::try_from(i64::from(row) * i64::from(self.columns) + i64::from(column))
+            .ok()
+            .and_then(|bucket| self.buckets.get(bucket))
+            .map_or(&[], |lines| &self.lines[lines.clone()])
     }
 }
 
@@ -944,38 +1085,141 @@ mod tests {
         );
     }
 
+    /// Points spread over the region and a little past it, off every grid line.
+    fn points() -> impl Iterator<Item = (i32, i32)> {
+        let terrain = &data().terrain;
+        let end = |axis: usize, samples: u16| {
+            terrain.origin[axis] + terrain.step * i32::from(samples) + 30_000
+        };
+        let [left, top] = terrain.origin.map(|value| value - 30_000);
+        let (right, bottom) = (end(0, terrain.columns), end(1, terrain.rows));
+        (left..right)
+            .step_by(1_013)
+            .flat_map(move |x| (top..bottom).step_by(1_019).map(move |z| (x, z)))
+    }
+
+    /// The bucketed pads, forests and lines give what reading every one of them gives.
+    #[test]
+    fn the_indexed_design_is_the_design_read_in_full() {
+        use super::{PAD_APRON_UNITS, PADS, carved, length, root, segment_distance2};
+        let every_pad = |x: i32, z: i32| {
+            let mut ground = carved(x, z);
+            for pad in PADS.iter() {
+                let dx = (pad.min[0] - x).max(x - pad.max[0]).max(0);
+                let dz = (pad.min[1] - z).max(z - pad.max[1]).max(0);
+                let distance = i64::from(dx.max(dz));
+                if distance < PAD_APRON_UNITS {
+                    let weight = 1_024 - super::super::smooth_q10(distance, 0, PAD_APRON_UNITS);
+                    ground +=
+                        i32::try_from(i64::from(pad.height - ground) * weight / 1_024).unwrap_or(0);
+                }
+            }
+            let waters = super::super::marsh::WATERS;
+            let shore = waters.iter().map(|water| water.distance_q10(x, z)).min();
+            if let Some((water, weight)) = super::super::marsh::water_ground(x, z) {
+                ground += i32::try_from(i64::from(water - ground) * weight / 1_024).unwrap_or(0);
+            } else {
+                assert!(shore.is_some_and(|shore| shore >= 1_840), "({x}, {z})");
+            }
+            ground
+        };
+        let every_forest = |x: i32, z: i32| {
+            let noise = |cell: i64, seed: u64| {
+                super::super::value_noise_q10(i64::from(x), i64::from(z), cell, seed)
+            };
+            let warp = |seed: u64| i32::try_from((noise(6_000, seed) - 512) * 4).unwrap();
+            let (wx, wz) = (x + warp(0x5741_5250_0001), z + warp(0x5741_5250_0002));
+            data()
+                .forests
+                .iter()
+                .position(|forest| forest.contains(wx, wz) && noise(3_200, forest.seed) >= 330)
+        };
+        let every_root = |points: &[[i32; 2]], x: i32, z: i32| {
+            let (mut best, mut run) = ((i64::MAX, 0), 0);
+            for pair in points.windows(2) {
+                let (distance2, t) = segment_distance2(pair[0], pair[1], x, z);
+                let (distance, segment) = (root(distance2), length(pair[0], pair[1]));
+                if distance < best.0 {
+                    best = (distance, run + segment * t / 1_024);
+                }
+                run += segment;
+            }
+            best
+        };
+        // Near every pad too, which a coarse grid would mostly miss.
+        let pads = PADS.iter().flat_map(|pad| {
+            let xs = (pad.min[0] - 700..=pad.max[0] + 700).step_by(173);
+            xs.flat_map(|x| {
+                (pad.min[1] - 700..=pad.max[1] + 700)
+                    .step_by(181)
+                    .map(move |z| (x, z))
+            })
+        });
+        let (mut wooded, mut padded) = (0, 0);
+        for (x, z) in points().chain(pads) {
+            let ground = super::ground(x, z);
+            assert_eq!(ground, every_pad(x, z), "({x}, {z})");
+            padded += usize::from(ground != carved(x, z));
+            let forest = super::forest_at(x, z).map(|forest| forest.seed);
+            let every = every_forest(x, z).map(|index| data().forests[index].seed);
+            assert_eq!(forest, every, "({x}, {z})");
+            wooded += usize::from(forest.is_some());
+            for river in &data().rivers {
+                assert_eq!(
+                    polyline_distance(&river.points, x, z),
+                    every_root(&river.points, x, z),
+                    "({x}, {z}) {}",
+                    river.name
+                );
+            }
+        }
+        assert!(wooded > 1_000 && padded > 1_000, "{wooded} {padded}");
+        assert_eq!(polyline_distance(&[[5, 5]], 0, 0), (i64::MAX, 0));
+    }
+
     /// The heart's edge search skips edges by their boxes (#855) and finds the same nearest
-    /// edge as measuring every one.
+    /// edge as measuring every one, near the outline and up to where only a bound is measured.
     #[test]
     fn the_hearts_nearest_edge_is_found_without_measuring_every_edge() {
         use super::{HEART_BOUNDS, root, segment_distance2};
         let outline = &data().heart;
         let [min, max] = *HEART_BOUNDS;
         let mut checked = 0;
-        for x in (min[0] - 3_000..max[0] + 3_000).step_by(137) {
-            for z in (min[1] - 3_000..max[1] + 3_000).step_by(149) {
-                let every = outline
-                    .iter()
-                    .zip(outline.iter().cycle().skip(1))
-                    .map(|(&a, &b)| segment_distance2(a, b, x, z).0)
-                    .min()
-                    .map_or(i64::MAX, root);
-                let inside = super::polygon_contains(outline, x, z);
-                let distance = super::heart_distance(x, z);
-                if inside {
-                    assert_eq!(distance, -every, "({x}, {z})");
-                } else {
-                    let swell = super::super::value_noise_q10(
-                        i64::from(x),
-                        i64::from(z),
-                        5_000,
-                        0x0048_4541_5254,
-                    ) * super::HEART_SWELL_UNITS
-                        / 1_024;
-                    assert_eq!(distance, (every - swell).max(1), "({x}, {z})");
-                }
-                checked += 1;
+        let near = (min[0] - 3_000..max[0] + 3_000).step_by(137).flat_map(|x| {
+            (min[1] - 3_000..max[1] + 3_000)
+                .step_by(149)
+                .map(move |z| (x, z))
+        });
+        let reach = super::HEART_REACH_UNITS;
+        let far = (min[0] - reach..=max[0] + reach)
+            .step_by(1_000)
+            .flat_map(|x| {
+                (min[1] - reach..=max[1] + reach)
+                    .step_by(1_000)
+                    .map(move |z| (x, z))
+            });
+        for (x, z) in near.chain(far) {
+            let every = outline
+                .iter()
+                .zip(outline.iter().cycle().skip(1))
+                .map(|(&a, &b)| segment_distance2(a, b, x, z).0)
+                .min()
+                .map_or(i64::MAX, root);
+            let inside = super::polygon_contains(outline, x, z);
+            let distance = super::heart_distance(x, z);
+            if inside {
+                assert_eq!(distance, -every, "({x}, {z})");
+            } else {
+                let swell = super::super::value_noise_q10(
+                    i64::from(x),
+                    i64::from(z),
+                    5_000,
+                    0x0048_4541_5254,
+                ) * super::HEART_SWELL_UNITS
+                    / 1_024;
+                assert_eq!(distance, (every - swell).max(1), "({x}, {z})");
             }
+            checked += 1;
         }
         assert!(checked > 1_000, "{checked}");
     }
