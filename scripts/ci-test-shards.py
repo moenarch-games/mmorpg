@@ -65,3 +65,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+# Throwaway line: a run with a warm cache is being measured.

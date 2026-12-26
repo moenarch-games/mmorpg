@@ -170,3 +170,4 @@ if (import.meta.main) {
     process.exit(1);
   }
 }
+// Throwaway line: a run with a warm cache is being measured.
