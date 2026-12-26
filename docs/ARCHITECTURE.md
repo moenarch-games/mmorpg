@@ -226,7 +226,7 @@ Zone hosts admit a leased record through trusted, replayed host inputs (`charact
 
 Keep the zone hot loop independent of durable I/O. Send bounded checkpoint and durable-command work to an explicit persistence adapter with deadlines and backpressure. Store the zone epoch with every write and condition writes on current authority. Character/inventory/economy transactions belong at durable command/query interfaces; event sourcing remains optional.
 
-The existing `game-server` recovery bundle protects graceful restarts of the exact hosted zone set. It does not provide crash-durable storage, identity authentication or lease authority. Recovery must acquire fresh authority before resuming or publishing.
+A host without a database stores its zones every second beside `game-server`'s recovery bundle, as a baseline at most about ten seconds old and the inputs accepted after it, and starts from the newest file that loads ([ADR 0026](adr/0026-stored-baselines-without-a-database.md)). The bundle alone protects graceful restarts of the exact hosted zone set. Neither provides identity authentication or lease authority. Recovery must acquire fresh authority before resuming or publishing.
 
 Status endpoints are operational projections only. Fleet readiness must eventually include a valid permit, compatible content, recovered state and admission capacity. Drain should stop admission first, settle handoffs and persistence, then relinquish authority. A health check must not grant ownership.
 

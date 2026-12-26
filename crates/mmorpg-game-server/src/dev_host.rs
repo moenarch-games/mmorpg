@@ -15,7 +15,6 @@ use std::{
     fs::File,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
-    time::Duration,
 };
 use tokio::sync::mpsc;
 
@@ -44,6 +43,7 @@ async fn prepare(
     directory: PathBuf,
     grace: u64,
     world_seed: u64,
+    ended: crate::baselines::Ended,
 ) -> HostResult<PreparedLiveMatchHost<ZoneGameServerAdapter>> {
     let expected: BTreeSet<_> = ids.iter().cloned().collect();
     if ids.is_empty() || expected.len() != ids.len() {
@@ -66,6 +66,7 @@ async fn prepare(
             if let Some(channel) = party_channels.get(id) {
                 adapter.attach_parties(channel.clone());
             }
+            adapter.end_sessions_on_recovery(&crate::baselines::ended_in(&ended, id));
             Ok(adapter)
         },
         expected.len(),
@@ -165,7 +166,7 @@ pub async fn serve_managed_character_host(
 
 /// Serves `ids` with character claims against `storage`.
 #[allow(clippy::too_many_arguments)]
-async fn serve_characters_managed<B: EntryBackend + Send + 'static>(
+async fn serve_characters_managed<B: EntryBackend + Send + Sync + 'static>(
     mut storage: DevCharacterStorage<B>,
     ids: Vec<MatchId>,
     recovery: PathBuf,
@@ -183,7 +184,7 @@ async fn serve_characters_managed<B: EntryBackend + Send + 'static>(
     // A saved world that fails to load (no seed, a revision this build cannot replay, a
     // corrupt bundle) is reported as unrecoverable, so Host World can offer to archive it
     // rather than retry it forever (#1600). It is never reset here.
-    let saved = std::fs::symlink_metadata(&recovery).is_ok();
+    let saved = crate::baselines::saved(&recovery)?;
     let unrecoverable = |error: Box<dyn Error + Send + Sync>| -> Box<dyn Error + Send + Sync> {
         if saved {
             Box::new(crate::local_world::UnrecoverableWorld(error.to_string()))
@@ -191,24 +192,37 @@ async fn serve_characters_managed<B: EntryBackend + Send + 'static>(
             error
         }
     };
-    // The world replays from genesis on the next start, so its secret seed (#1111) is kept
-    // beside the recovery bundle.
+    // The next start continues from the newest baseline and the inputs accepted after it
+    // (ADR 0026). Only a save older than baselines still replays from genesis, once, and
+    // needs the secret seed (#1111) kept beside it.
     let world_seed = {
         let recovery = recovery.clone();
         tokio::task::spawn_blocking(move || crate::world_seed::for_recovery(&recovery))
             .await?
             .map_err(|error| unrecoverable(error.into()))?
     };
-    let prepared = prepare(
-        ids.clone(),
-        ownership.clone(),
-        party_channels.clone(),
-        recovery.clone(),
-        grace,
-        world_seed,
-    )
-    .await
-    .map_err(unrecoverable)?;
+    let restored =
+        crate::baselines::restore(&recovery, &ids, &|id| storage.committed(id), |ended| {
+            prepare(
+                ids.clone(),
+                ownership.clone(),
+                party_channels.clone(),
+                recovery.clone(),
+                grace,
+                world_seed,
+                ended,
+            )
+        })
+        .await
+        .map_err(|error| match error {
+            error @ crate::baselines::RestoreError::Load(_) => unrecoverable(Box::new(error)),
+            error @ crate::baselines::RestoreError::Store(_) => Box::new(error),
+        })?;
+    let crate::baselines::Restored {
+        prepared,
+        baselines,
+        ended,
+    } = restored;
     let host = prepared.host();
     let party_authority: Box<dyn PartyAuthority + Send> =
         Box::new(mmorpg_control_plane::party::LocalParties::new());
@@ -229,13 +243,14 @@ async fn serve_characters_managed<B: EntryBackend + Send + 'static>(
     let restored = snapshots(&host).await?;
     storage = tokio::task::spawn_blocking(move || {
         for (id, payload) in restored {
-            storage.restore_snapshot(&id, &payload)?;
+            storage.restore_snapshot(&id, &payload, &ended)?;
         }
         Ok::<_, String>(storage)
     })
     .await??;
     let service =
-        DevCharacterService::with_shared_storage(host.clone(), Arc::new(Mutex::new(storage)));
+        DevCharacterService::with_shared_storage(host.clone(), Arc::new(Mutex::new(storage)))
+            .with_baselines(baselines);
     let control = Arc::new(crate::hosted_access::ScopedControl::new(
         PartyControl {
             inner: service.clone(),
@@ -270,7 +285,7 @@ async fn serve_characters_managed<B: EntryBackend + Send + 'static>(
         .shutdown(stopping)
         .serve();
     tokio::pin!(serving);
-    let mut interval = tokio::time::interval(Duration::from_secs(1));
+    let mut interval = tokio::time::interval(crate::baselines::INTERVAL);
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut stopped_by: Option<String> = None;
     loop {
@@ -299,10 +314,9 @@ async fn serve_characters_managed<B: EntryBackend + Send + 'static>(
         }
     }
     // The provider has frozen every writer and atomically saved the exact final image.
-    // Its typed final checkpoint is already the canonical state we need. Re-preparing
-    // here replays the entire session a second time and can keep Stop World locked
-    // for minutes. Leave the bundle untouched: normal next-start verification/replay
-    // still owns restoration, while final character commits use this same frozen state.
+    // Its typed final checkpoint is already the canonical state we need, so nothing is
+    // replayed here. Leave the bundle untouched: the next start's verification still owns
+    // restoration, while final character commits use this same frozen state.
     let final_snapshots =
         tokio::task::spawn_blocking(move || stopped_snapshots(&recovery, &ids)).await??;
     let finished =

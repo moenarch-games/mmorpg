@@ -154,7 +154,10 @@ impl RunningWorld {
     fn ready(&self) -> Result<()> {
         self.request("status")?;
         let address = SocketAddr::from(([127, 0, 0, 1], self.status_port));
-        let mut socket = TcpStream::connect_timeout(&address, Duration::from_millis(300))?;
+        // The owner control answers from the first moment, the status port only once the
+        // saved world is loaded.
+        let mut socket = TcpStream::connect_timeout(&address, Duration::from_millis(300))
+            .map_err(|_| StillLoading)?;
         socket.set_read_timeout(Some(Duration::from_secs(1)))?;
         socket.set_write_timeout(Some(Duration::from_secs(1)))?;
         socket.write_all(b"GET /readyz HTTP/1.0\r\nHost: localhost\r\n\r\n")?;
@@ -166,6 +169,21 @@ impl RunningWorld {
         Ok(())
     }
 }
+
+/// The host is alive and answers its owner, but has not finished loading its saved world.
+/// Only a save older than baselines (ADR 0026) takes long: it is replayed once, whole.
+#[derive(Debug)]
+struct StillLoading;
+
+impl std::fmt::Display for StillLoading {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(
+            "The world is still loading its save. A save from an older version takes longer, once",
+        )
+    }
+}
+
+impl std::error::Error for StillLoading {}
 
 /// One owner-control request ([`crate::hosted_access::serve_owner_control`]); fails
 /// unless the host answers `OK`.
@@ -269,12 +287,19 @@ pub fn start(directory: &Path, executable: &Path) -> Result<RunningWorld> {
         host = Some(spawn_host(directory, executable)?);
     }
     let mut attempts = 1;
-    let deadline = Instant::now() + TIMEOUT;
+    let mut deadline = Instant::now() + TIMEOUT;
     let outcome = loop {
         let last = match running(directory) {
             Ok(Some(world)) => break Ok(world),
             Ok(None) => None,
-            Err(error) => Some(error),
+            Err(error) => {
+                // A host that answers while it loads is working, not hung: giving up on it
+                // would leave a long save looking broken (its load ends or it exits).
+                if error.is::<StillLoading>() {
+                    deadline = Instant::now() + TIMEOUT;
+                }
+                Some(error)
+            }
         };
         // Our host has exited and nothing holds the save: it will never become ready, so
         // report what it logged now instead of waiting out the deadline (#1600).
@@ -411,8 +436,9 @@ fn spawn_host(directory: &Path, executable: &Path) -> Result<Spawned> {
 }
 
 /// Puts an unrecoverable saved world aside so a new one can start (#1600): moves its
-/// recovery bundle and world seed into `archive/<UTC time>/` in the save and returns that
-/// folder. Nothing is deleted, character records stay, and a running world is refused.
+/// recovery bundle, baselines and world seed into `archive/<UTC time>/` in the save and
+/// returns that folder. Nothing is deleted, character records stay, and a running world is
+/// refused.
 /// Only the owner's explicit action calls this; startup never does.
 pub fn archive_recovery(directory: &Path) -> Result<PathBuf> {
     let launcher = OpenOptions::new()
@@ -433,8 +459,10 @@ pub fn archive_recovery(directory: &Path) -> Result<PathBuf> {
     let mut seed_temporary = seed.clone().into_os_string();
     seed_temporary.push(".tmp");
     // The seed moves first: a new world draws a fresh seed over a seed file left behind.
+    let beside = crate::baselines::saved_beside(&recovery);
     let items: Vec<PathBuf> = [seed, seed_temporary.into(), recovery]
         .into_iter()
+        .chain(beside)
         .filter(|path| fs::symlink_metadata(path).is_ok())
         .collect();
     if items.is_empty() {
