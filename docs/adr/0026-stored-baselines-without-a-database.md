@@ -52,4 +52,26 @@ The baselines are on the machine's own disk; losing it loses the world, as befor
 
 ## Measured
 
-MEASURED
+Release zone host, world without players, process start until `/readyz` answers. Eight shared cores at a load of 9.6 to 14, so compare within the table, not with other machines.
+
+| World age | Before | First start after the change (carry-over) | Every later start |
+| --- | --- | --- | --- |
+| 1 min | 4.3 s | 3.9 s | 2.2 to 2.6 s |
+| 10 min | 18.3 s | 19.3 s | 2.5 s |
+| 30 min | 48.6 s | 48.6 s | 2.4 s |
+
+| Save size | Before | After |
+| --- | --- | --- |
+| Host running | 0 bytes: a crash lost the world | about 81 KB |
+| World stopped, 1 / 10 / 30 min | 0.25 / 1.7 / 5.0 MB | about 0.17 MB at each age |
+
+With 64 players who each send ten commands a second a file reaches about 270 KB just before the next baseline.
+
+The tick was measured in process, 24,000 ticks per row and case (12,000 with 64 players), with the file writes and test restores on other threads:
+
+| Players | p95 without | p95 with | Zone held to copy the history, longest | Zone held for a baseline, longest |
+| --- | --- | --- | --- | --- |
+| 1 | 0.89, 0.91 ms | 0.93, 0.86 ms | 0.17 ms | 0.34 ms |
+| 64 | 4.3, 3.5 ms | 3.9, 4.1 ms | 1.5 ms | 1.2 ms |
+
+The longest whole tick was 224 ms without storing and 133 ms with it: on this machine it is set by waiting for a CPU, not by either case. In an earlier round one hold with 64 players took 8.8 ms for the same reason.
