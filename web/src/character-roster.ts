@@ -13,7 +13,7 @@ import { bindingProfileKey } from "./settings/binding-profiles";
 import { characterEntryKey } from "./world/local-characters";
 
 const ROSTER_SCHEMA_VERSION = 1;
-const ROSTER_KEY = "mmorpg.offline-roster.v1";
+export const ROSTER_KEY = "mmorpg.offline-roster.v1";
 const MAX_ROSTER_BYTES = 8192;
 
 export type CharacterRosterStorage = Pick<Storage, "getItem" | "setItem">;
@@ -43,10 +43,6 @@ function decodeStoredCharacter(value: unknown): CharacterPreview {
     throw new Error("Local character roster contains an invalid character.");
   }
   return localCharacterPreview(stored.id, stored.name, stored.classId, stored.sex);
-}
-
-export function characterRosterStorageKey(): string {
-  return ROSTER_KEY;
 }
 
 /**

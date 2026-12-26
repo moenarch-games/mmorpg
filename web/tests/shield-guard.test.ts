@@ -3,7 +3,7 @@ import type { Profile } from "@moritzbrantner/input-bindings";
 import { encodeCommand } from "../src/command-wire";
 import { actionBindingLabels } from "../src/input/binding-labels";
 import { decodeSnapshot, type ZoneEvent } from "../src/replication";
-import { combatTexts } from "../src/world/units/combat-text";
+import { wasm } from "../src/wasm";
 import { hudTexts } from "../src/world/units/hud-texts";
 import { ShieldGuardHold, canGuard, padGuardLane } from "../src/world/units/shield-guard";
 import { encodeSnapshot, PROTOCOL_BYTE } from "./support/wire";
@@ -62,7 +62,7 @@ describe("shield guard presentation", () => {
     expect(canGuard(decoded)).toBe(true);
     // The HUD reads the shared guard rule (#1231); its cases are `mmorpg-client-model`'s tests.
     expect(hudTexts(decoded).guard).toEqual({ lane: "middle", state: "broken", label: "Guard broken 0.8 s" });
-    expect(combatTexts(decoded)).toEqual([{ kind: "block", text: "Block middle" }, { kind: "guard-break", text: "Guard broken!" }]);
+    expect(wasm.combatTexts(decoded)).toEqual([{ kind: "block", text: "Block middle" }, { kind: "guard-break", text: "Guard broken!" }]);
   });
 
 });

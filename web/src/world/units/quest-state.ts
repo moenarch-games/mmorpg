@@ -1,6 +1,6 @@
 import type { WorldCommand } from "../../command-wire";
 import type { ObjectiveView, QuestView as ModelQuestView } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
-import { questCompleted, ticksFromMs, type QuestMarkerKind, type QuestSheet, type RaidSignal, type SetDownLoad, type ProjectionView } from "../../replication";
+import { ticksFromMs, type QuestMarkerKind, type QuestSheet, type RaidSignal, type SetDownLoad, type ProjectionView } from "../../replication";
 import { wasm } from "../../wasm";
 import { panelRefusal } from "./hud-texts";
 import type { ContentCatalog, QuestRecord } from "../catalog";
@@ -255,10 +255,10 @@ export class QuestState {
         const name = (quest: number) => catalog.quests.get(quest)?.name ?? "Quest";
         const active = (sheet: QuestSheet, quest: number) => sheet.entries.some((entry) => entry.quest === quest);
         const accepted = after.entries.find((entry) => !active(before, entry.quest));
-        const dropped = before.entries.find((entry) => !active(after, entry.quest) && !questCompleted(after.completed, entry.quest));
+        const dropped = before.entries.find((entry) => !active(after, entry.quest) && !after.completed.includes(entry.quest));
         // The quest-completed event is cosmetic and may be lost; the sheet's turned-in set is not.
         const completed = before.entries.find(
-          (entry) => !questCompleted(before.completed, entry.quest) && questCompleted(after.completed, entry.quest),
+          (entry) => !before.completed.includes(entry.quest) && after.completed.includes(entry.quest),
         );
         if (accepted) {
           this.#feedback = `Accepted: ${name(accepted.quest)}.`;

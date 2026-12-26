@@ -153,7 +153,6 @@ export class Ground {
   readonly #levels: Uint8Array;
   readonly #cutaways: { part: number; placed: Placed; visible: boolean }[];
   #loading: Promise<boolean> | null = null;
-  #changed = true;
   #disposed = false;
   #textured = new Set<string>();
   /** The layers' textures and the graphics preset's anisotropic filtering of them (#1383). */
@@ -190,7 +189,6 @@ export class Ground {
       batch = draw.far ? new GrowingBatch(`terrain:${key}`, material, 65_536, 327_680, 512) : new GrowingBatch(`terrain:${key}`, material, 65_536, 196_608, 64);
       this.#batches.set(key, batch);
       this.root.add(batch.mesh);
-      this.#changed = true;
     }
     return batch;
   }
@@ -206,7 +204,6 @@ export class Ground {
       if (visible !== roof.visible) {
         roof.placed.batch.mesh.setVisibleAt(roof.placed.instance, visible);
         roof.visible = visible;
-        this.#changed = true;
       }
     }
     const update = this.#stream.update(eye[0], eye[1], eye[2]);
@@ -305,7 +302,6 @@ export class Ground {
       this.#textured.add(layer);
     });
     this.setAnisotropy(this.#anisotropy, true);
-    this.#changed = true;
     return LAYERS.every((layer) => this.#textured.has(layer));
   }
 
@@ -323,7 +319,6 @@ export class Ground {
     this.#near.clear();
     freeHandle(this.#stream);
     this.root.clear();
-    this.#changed = true;
   }
 
   /**
@@ -338,13 +333,6 @@ export class Ground {
       texture.anisotropy = anisotropy;
       texture.needsUpdate = true;
     }
-  }
-
-  /** The drawn root, and whether it changed since the last call. */
-  roots(): { roots: THREE.Object3D[]; changed: boolean } {
-    const changed = this.#changed;
-    this.#changed = false;
-    return { roots: [this.root], changed };
   }
 
   /** Acceptance state: the ground batches, which layers are textured, and the tiles' levels. */

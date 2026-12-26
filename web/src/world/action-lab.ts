@@ -746,8 +746,4 @@ export class ActionLabPanel {
     for (const [name, value] of rows) { list.append(element("dt", {}, name), element("dd", {}, value)); }
     this.#inspector.replaceChildren(list);
   }
-
-  get root(): HTMLElement {
-    return this.#root;
-  }
 }

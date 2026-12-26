@@ -18,8 +18,6 @@ const FORTRESS_BUNDLE = `${import.meta.env.BASE_URL}scenery/fortress.kit/`;
 export type ArenaWorld = {
   world: ZoneWorld;
   source: BattleRoyaleSource;
-  maximumLevel: number;
-  standardEquipment(character: JoinCharacter): ArenaEquipment;
 };
 
 /** The local practice arena (#550): the shared zone simulation in WASM, reset to a fresh life. */
@@ -93,26 +91,22 @@ function arenaScenery(local: LocalWorld, presentation: ArenaPresentation): Scene
 export function createArenaWorld(
   local: LocalWorld,
   server: ZoneServer,
-  selectedEquipment: (character: JoinCharacter) => ArenaEquipment | null,
+  selectedEquipment: (character: JoinCharacter) => ArenaEquipment,
   baselineDiagnostic = false,
 ): ArenaWorld {
   const presentation = new ArenaPresentation();
-  const standardEquipment = (character: JoinCharacter): ArenaEquipment =>
-    equipmentSlots(presentation.standardEquipment(classChoiceCodes(character).classId));
   const source = new BattleRoyaleSource({
     route: server.route,
     connector: server.lobby
       ? webRtcConnector(lobbyGuest(server.lobby.setupOrigin, server.lobby.lobbyId))
       : webTransportConnector(server.certificateHash),
     contentRevisions: { baseline: presentation.contentRevision(), hitRewind: presentation.hitRewindContentRevision() },
-    equipment: (character) => selectedEquipment(character) ?? standardEquipment(character),
+    equipment: selectedEquipment,
     ...(baselineDiagnostic ? {} : { createPrediction: () => MovementPrediction.forHostedArena() }),
   });
   return {
     world: { source, scenery: arenaScenery(local, presentation), catalog: decodeCatalog(presentation.catalog()), name: "Battle Royale", arena: true },
     source,
-    maximumLevel: presentation.maximumLevel(),
-    standardEquipment,
   };
 }
 

@@ -149,7 +149,6 @@ function ring(lines: LineBuffer, centre: readonly number[], u: readonly number[]
 /** Two unit vectors perpendicular to `axis` and each other. */
 function across(axis: readonly number[]): [number[], number[]] {
   const length = Math.hypot(...axis);
-  if (length < 1e-6) return [[1, 0, 0], [0, 0, 1]];
   const w = axis.map((value) => value / length);
   const helper = Math.abs(w[1]!) < 0.9 ? [0, 1, 0] : [1, 0, 0];
   const cross = (a: readonly number[], b: readonly number[]) => [a[1]! * b[2]! - a[2]! * b[1]!, a[2]! * b[0]! - a[0]! * b[2]!, a[0]! * b[1]! - a[1]! * b[0]!];

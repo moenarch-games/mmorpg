@@ -121,7 +121,6 @@ export class PlacedKit {
   readonly #source: PlacedKitSource;
   #levels: InstancedLevels | null = null;
   #lods: KitLodsHandle | null = null;
-  #descriptor: string | null = null;
   #loading: Promise<boolean> | null = null;
   #changed = false;
   #rootsRevision = 0;
@@ -174,7 +173,6 @@ export class PlacedKit {
       freeHandle(lods);
       throw error;
     }
-    this.#descriptor = text;
     this.#lods = lods;
     for (const [index, hidden] of this.#hidden) { lods.setHidden?.(index, hidden); }
     this.#changed = true;
@@ -201,11 +199,6 @@ export class PlacedKit {
     if (this.#hidden.get(index) === hidden) { return; }
     this.#hidden.set(index, hidden);
     this.#lods?.setHidden?.(index, hidden);
-  }
-
-  /** The bundle's descriptor JSON once the kit is drawn. */
-  get descriptor(): string | null {
-    return this.#lods ? this.#descriptor : null;
   }
 
   /** Whether the kit is drawn (loaded); the static scene hides its fallback then. */

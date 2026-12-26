@@ -159,9 +159,6 @@ export class LoadGraphLog {
     }
   }
 
-  /** The programs created so far, in order (#1812). */
-  get programLog(): readonly ProgramRecord[] { return this.#programLog; }
-
   /**
    * Observes every same-origin resource the page fetches as a file node: fetching at its start, decoded (bytes at
    * hand) at its response end, with its encoded size. Resource timing is reported by the browser after the fact, so

@@ -42,11 +42,6 @@ export class WaterSurfaces {
     this.root.updateMatrixWorld(true);
   }
 
-  /** How many surfaces are drawn. */
-  get count(): number {
-    return this.#geometries.length;
-  }
-
   dispose(): void {
     for (const geometry of this.#geometries) { geometry.dispose(); }
     this.#geometries.length = 0;

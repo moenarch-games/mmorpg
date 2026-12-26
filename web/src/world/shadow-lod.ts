@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { indexLevels, simplifiedIndex, simplifierReady, type ShadowLevel } from "./shadow-lod-indices";
+import { simplifiedIndex, simplifierReady, type ShadowLevel } from "./shadow-lod-indices";
 
 /**
  * Shadow levels of detail (#1083): cheaper geometry the sun cascades draw in place of a caster's own (three-lighting's
@@ -60,21 +60,10 @@ export function simplifiedShadow(geometry: THREE.BufferGeometry, level: ShadowLe
   return simplified ? withShadowIndex(geometry, simplified) : null;
 }
 
-/** Per level the geometry drawing `indices` ({@link indexLevels}): a null level repeats the one before, the first `geometry`. */
+/** Per level the geometry drawing `indices` (`indexLevels`): a null level repeats the one before, the first `geometry`. */
 export function levelGeometries(geometry: THREE.BufferGeometry, indices: readonly (Uint32Array | null)[]): THREE.BufferGeometry[] {
   let from = geometry;
   return indices.map((index) => (from = index ? withShadowIndex(geometry, index) : from));
-}
-
-/**
- * Per level (cascade, nearest first) the geometry a caster draws, each simplified from the one before (cheaper than
- * from the full mesh); a level that does not simplify repeats the previous one, the first `geometry` itself. On the
- * calling thread: units use `bakeShadowLevels` instead.
- */
-export function shadowLevels(geometry: THREE.BufferGeometry, levels: readonly ShadowLevel[]): THREE.BufferGeometry[] {
-  const indices = simplifiableIndex(geometry);
-  if (!ready || !indices) { return levels.map(() => geometry); }
-  return levelGeometries(geometry, indexLevels(indices, packedPositions(geometry), levels));
 }
 
 /** Triangles `geometry` draws. */

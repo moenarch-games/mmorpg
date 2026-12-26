@@ -28,7 +28,6 @@ export class Livestock {
   #loading: Promise<boolean> | null = null;
   #sheep: Sheep[] = [];
   #drawn = 0;
-  #changed = false;
   #rootsRevision = 0;
   #disposed = false;
 
@@ -59,7 +58,6 @@ export class Livestock {
       sheep.root.traverse((object) => { if ((object as THREE.SkinnedMesh).isSkinnedMesh) { (object as THREE.SkinnedMesh).skeleton.dispose(); } });
     }
     this.#sheep = [];
-    this.#changed = true;
     this.#rootsRevision += 1;
   }
 
@@ -85,7 +83,6 @@ export class Livestock {
     if (gltf === null || this.#disposed) { return; }
     while (this.#sheep.length < count) {
       this.#sheep.push(this.#clone(gltf));
-      this.#changed = true;
       this.#rootsRevision += 1;
     }
     this.#drawn = count;
@@ -114,17 +111,10 @@ export class Livestock {
     }
   }
 
-  /** The drawn roots, and whether the set changed since the last call. */
-  roots(): { roots: THREE.Object3D[]; changed: boolean } {
-    const changed = this.#changed;
-    this.#changed = false;
-    return { roots: this.#sheep.map((sheep) => sheep.root), changed };
-  }
-
   /** Moves whenever the drawn roots may change (the world frame's root registry, #1060). */
   get rootsRevision(): number { return this.#rootsRevision; }
 
-  /** Appends the drawn roots without consuming `roots()`'s change flag. */
+  /** Appends the drawn roots. */
   collectRoots(into: THREE.Object3D[]): void {
     for (const sheep of this.#sheep) { into.push(sheep.root); }
   }

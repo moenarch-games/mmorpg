@@ -9,7 +9,7 @@ import {
   localCharacterPreview,
 } from "../src/character-selection";
 import {
-  characterRosterStorageKey,
+  ROSTER_KEY,
   hasRetainedCharacterSaves,
   legacyCheckpointKey,
   loadCreatedCharacters,
@@ -94,8 +94,8 @@ test("created roster round-trips without storing the built-in character", () => 
 
   const loaded = loadCreatedCharacters(storage);
   assert.deepEqual(loaded, [one, two]);
-  assert.ok(storage.values.get(characterRosterStorageKey())?.includes('"local-1"'));
-  assert.ok(!storage.values.get(characterRosterStorageKey())?.includes(PREVIEW_CHARACTER.id));
+  assert.ok(storage.values.get(ROSTER_KEY)?.includes('"local-1"'));
+  assert.ok(!storage.values.get(ROSTER_KEY)?.includes(PREVIEW_CHARACTER.id));
 });
 
 test("roster parsing fails closed for corrupt schema, duplicate identity, and invalid class/sex", () => {
@@ -111,7 +111,7 @@ test("roster parsing fails closed for corrupt schema, duplicate identity, and in
       { id: "local-1", name: "Dorian", classId: "warden", sex: "male" },
     ] }),
   ]) {
-    storage.values.set(characterRosterStorageKey(), raw);
+    storage.values.set(ROSTER_KEY, raw);
     assert.throws(() => loadCreatedCharacters(storage));
   }
 });

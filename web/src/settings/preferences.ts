@@ -98,7 +98,6 @@ export const RENDER_SCALE_CHOICES = { scale_auto: "auto", scale_100: 1, scale_85
 export type RenderScale = "auto" | number;
 
 /** How much ground detail the world draws round the camera: the grass view of the preset it names (#1760); `low` also leaves out the ambient creatures and lamp light. The setting's `preset` follows the graphics quality. */
-export const WORLD_DETAIL_CHOICES = GRAPHICS_QUALITIES;
 export type WorldDetail = GraphicsQuality;
 
 if (catalog.schema_version !== 1) throw new Error("Unsupported MMORPG settings catalog");
@@ -308,10 +307,6 @@ export class Preferences {
     if (quality === this.#suggested) return;
     this.#suggested = quality;
     this.#notify();
-  }
-
-  get suggestedQuality(): GraphicsQuality {
-    return this.#suggested;
   }
 
   states(): SettingState[] {

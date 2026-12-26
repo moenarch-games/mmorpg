@@ -1,4 +1,4 @@
-import { findEntity, type ResourceKind, type StrikeAim, type StrikeHeight, type StrikeSide, type ProjectionView } from "../../replication";
+import type { StrikeAim, StrikeHeight, StrikeSide, ProjectionView } from "../../replication";
 import type { ContentCatalog } from "../catalog";
 import { abilityIcon } from "./ability-icon";
 import { ActionBarCache, resourceName, sweepDegrees, tooltipText, type SlotState } from "./ability-state";
@@ -57,14 +57,11 @@ function setData(element: HTMLElement, name: string, value: string | null): void
 
 type SlotElements = {
   button: HTMLButtonElement;
-  keybind: HTMLElement;
   /** The directed-strike binding hint on the Heroic Strike slot (Atlas 5.2.57). */
   alt: HTMLElement | null;
   timer: HTMLElement;
   unlock: HTMLElement;
 };
-
-const RESOURCE_CLASS: Record<ResourceKind, string> = { rage: "rage", focus: "focus", mana: "mana", faith: "faith" };
 
 export class ClassHud {
   readonly #callbacks: ClassHudCallbacks;
@@ -427,7 +424,7 @@ export class ClassHud {
           }
         });
       }
-      return { button, keybind, timer, unlock, alt };
+      return { button, timer, unlock, alt };
     });
     this.#bar.replaceChildren(...this.#slots.map((slot) => slot.button));
     for (const slot of this.#slots) {
@@ -546,7 +543,7 @@ export class ClassHud {
     const resource = viewer.resource;
     this.#player.resource.parentElement!.hidden = resource === null;
     if (resource) {
-      setData(this.#player.resource.parentElement!, "resource", RESOURCE_CLASS[resource.kind]);
+      setData(this.#player.resource.parentElement!, "resource", resource.kind);
       this.#fillBar(this.#player.resource, provisionalResource ?? resource.value, resource.max);
       setText(this.#player.resourceText, `${resourceName(resource.kind)} ${provisionalResource === undefined ? resource.value : `≈${Math.round(provisionalResource)}`} / ${resource.max}`);
     }
@@ -563,7 +560,7 @@ export class ClassHud {
   #updateTarget(snapshot: ProjectionView, catalog: ContentCatalog, provisionalHealth?: number, provisionalDamage?: number): void {
     const target = snapshot.viewer.target;
     const units = snapshot.units;
-    const record = findEntity(snapshot, target);
+    const record = snapshot.units.indexOf(target);
     const frame = this.#target;
     frame.root.hidden = target === null;
     if (target === null) {

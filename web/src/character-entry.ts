@@ -9,7 +9,7 @@ import {
   type CharacterCreationDraft, type CharacterPreview, type CharacterSex, type EquipmentItem,
 } from "./character-selection";
 import {
-  characterRosterStorageKey, hasRetainedCharacterSaves, loadCreatedCharacters, mergeStoredRoster, saveCreatedCharacters,
+  ROSTER_KEY, hasRetainedCharacterSaves, loadCreatedCharacters, mergeStoredRoster, saveCreatedCharacters,
 } from "./character-roster";
 import { installCharacterTurntable } from "./character-turntable";
 import { CREATION_STEPS, FRAMING_AMOUNT } from "./creation-steps";
@@ -252,15 +252,10 @@ export function createEntryController(host: EntryHost) {
     }
   }
 
-  function selectedCharacterId(): string {
-    return selectedId;
-  }
-
   function selectedCharacter(): CharacterPreview {
-    const id = selectedCharacterId();
-    const character = characters.find((candidate) => candidate.id === id);
+    const character = characters.find((candidate) => candidate.id === selectedId);
     if (!character) {
-      throw new Error(`Selected character ${id} is missing from the local roster.`);
+      throw new Error(`Selected character ${selectedId} is missing from the local roster.`);
     }
     return character;
   }
@@ -276,7 +271,7 @@ export function createEntryController(host: EntryHost) {
   }
 
   function rememberAppearance(): void {
-    appearanceByCharacterId.set(selectedCharacterId(), { ...characterAppearance });
+    appearanceByCharacterId.set(selectedId, { ...characterAppearance });
   }
 
   function restoreAppearance(character: CharacterPreview): void {
@@ -502,7 +497,6 @@ export function createEntryController(host: EntryHost) {
    */
   function applyAppearance(nextAppearance: CharacterAppearance, change: string) {
     characterAppearance = { ...nextAppearance };
-    characterSelect.dataset.hat = characterAppearance.hat;
     renderCharacterDetails(previewCharacter(), characterAppearance);
     syncAppearanceButtons();
     if (creationDraft) {
@@ -543,7 +537,6 @@ export function createEntryController(host: EntryHost) {
   }
 
   function renderRoster(): void {
-    const selectedId = selectedCharacterId();
     const buttons = characters.map((character) => {
       const button = document.createElement("button");
       button.className = "roster-character";
@@ -622,7 +615,6 @@ export function createEntryController(host: EntryHost) {
       stageLoader.dataset.state = "loading";
       stageLoaderText.textContent = "Preparing your character…";
     }
-    characterSelect.dataset.hat = characterAppearance.hat;
     characterSelect.dataset.sex = character.sex;
     characterSelect.dataset.characterClass = character.classId;
     renderCharacterDetails(character, characterAppearance);
@@ -639,7 +631,7 @@ export function createEntryController(host: EntryHost) {
       return;
     }
     const character = characters.find((candidate) => candidate.id === characterId);
-    if (!character || character.id === selectedCharacterId()) {
+    if (!character || character.id === selectedId) {
       return;
     }
     rememberAppearance();
@@ -797,7 +789,7 @@ export function createEntryController(host: EntryHost) {
   /** The pad's d-pad on the roster: the next or previous character, wrapping (#1331). */
   function stepCharacter(delta: number): void {
     if (creationDraft || host.locked() || characters.length < 2) { return; }
-    const current = Math.max(0, characters.findIndex((character) => character.id === selectedCharacterId()));
+    const current = Math.max(0, characters.findIndex((character) => character.id === selectedId));
     const next = characters[(current + delta + characters.length) % characters.length]!;
     selectCharacter(next.id);
     rosterContainer.querySelector<HTMLButtonElement>(`[data-character-id="${next.id}"]`)?.focus();
@@ -1078,9 +1070,6 @@ export function createEntryController(host: EntryHost) {
       return;
     }
     syncCreationDraft();
-    if (!creationDraft) {
-      return;
-    }
     try {
       reconcileStoredRoster();
       const character = createCharacterPreview(
@@ -1200,7 +1189,7 @@ export function createEntryController(host: EntryHost) {
     const others: number[] = [];
     if (localCharacters && !host.scenario()) {
       for (const character of characters) {
-        if (!creationDraft && character.id === selectedCharacterId()) { continue; }
+        if (!creationDraft && character.id === selectedId) { continue; }
         try {
           others.push(storedArea(localCharacters, character.id) ?? OUTPOST_AREA);
         } catch {
@@ -1432,11 +1421,11 @@ export function createEntryController(host: EntryHost) {
     }
   }
   window.addEventListener("storage", (event) => {
-    if (event.key !== characterRosterStorageKey() || !rosterStorageHealthy || creationDraft) {
+    if (event.key !== ROSTER_KEY || !rosterStorageHealthy || creationDraft) {
       return;
     }
     try {
-      const currentId = selectedCharacterId();
+      const currentId = selectedId;
       const created = loadCreatedCharacters(window.localStorage);
       const next = [PREVIEW_CHARACTER, ...created];
       if (!next.some((character) => character.id === currentId)) {
@@ -1517,7 +1506,7 @@ export function createEntryController(host: EntryHost) {
   }
 
   return {
-    roster: { characters: () => characters, selected: selectedCharacterId, choose: selectCharacter },
+    roster: { characters: () => characters, selected: () => selectedId, choose: selectCharacter },
     selectedCharacter, screen: () => ({ creating: creationDraft !== null, nameKeyboard: nameKeyboardShown(), padPanel: padPanel !== null }),
     start, bindPicker, refresh: refreshSelectionPresentation, renderRoster, afterLeave, syncPhysiqueAvailability,
     action, samplePadUse, continuationLabel, startArea, prefetchAreas, selectedEntry, expectedEntry, joinCharacter,

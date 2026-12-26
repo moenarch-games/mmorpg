@@ -6,7 +6,6 @@
  * generates. Load the module (`loadWasm`) before decoding.
  */
 import type { ItemStack, ProjectionPage, RedirectNotice, WireCatalog, ZoneSnapshot } from "./generated/mmorpg-wasm/mmorpg_wasm.js";
-import type { EntityRef } from "./entity-ref";
 import { UnitRecords } from "./unit-records";
 import { wasm } from "./wasm";
 
@@ -38,19 +37,12 @@ export function ticksFromMs(ms: number): number {
   return Math.floor((ms * TICK_HZ + 500) / 1_000);
 }
 
-export const UNITS_PER_METRE = 100;
-
 let catalog: WireCatalog | null = null;
 
 /** The wire facts the HUD presents (breath, cooldown and guard limits, emotes, strike lanes), from the core. */
 export function wireCatalog(): WireCatalog {
   catalog ??= wasm.wireCatalog();
   return catalog;
-}
-
-/** Whether `quest` is among a sheet's turned-in quest IDs. */
-export function questCompleted(completed: readonly number[], quest: number): boolean {
-  return completed.includes(quest);
 }
 
 /** Whether a session snapshot payload is a redirect notice rather than a player projection. */
@@ -143,11 +135,6 @@ const INGESTED = new WeakMap<ProjectionView, IngestedProjection>();
 /** Where `view` is kept decoded; undefined for a projection no session ingested. */
 export function ingestedProjection(view: ProjectionView): IngestedProjection | undefined {
   return INGESTED.get(view);
-}
-
-/** The record index of `entity` in the projection, or -1 when it is not visible. */
-export function findEntity(view: ProjectionView, entity: EntityRef | null): number {
-  return view.units.indexOf(entity);
 }
 
 /** The record index of the viewer's own unit, or -1 before the projection carries it. */

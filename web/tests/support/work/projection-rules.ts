@@ -1,6 +1,6 @@
 import { decodeSnapshot, ProjectionDecoder, type ProjectionView, type ZoneSnapshot } from "../../../src/replication";
 import { wasm } from "../../../src/wasm";
-import { combatTexts, viewerInterrupted } from "../../../src/world/units/combat-text";
+import { viewerInterrupted } from "../../../src/world/units/combat-text";
 import { shrineStatus } from "../../../src/world/units/quest-state";
 import { playerEntity, testSnapshot } from "../snapshots";
 import { encodeSnapshot } from "../wire";
@@ -11,7 +11,7 @@ import { encodeSnapshot } from "../wire";
 // decoded instead of deserialising the page object again, which cost thousands of calls into the page per rule.
 
 /** The rules each tick's view goes through here, as the HUD hands it to them. */
-export const RULES: readonly ((view: ProjectionView | ZoneSnapshot) => unknown)[] = [viewerInterrupted, combatTexts, shrineStatus];
+export const RULES: readonly ((view: ProjectionView | ZoneSnapshot) => unknown)[] = [viewerInterrupted, (view) => wasm.combatTexts(view), shrineStatus];
 
 function projection(tick: number): Uint8Array {
   return encodeSnapshot(testSnapshot({ zoneId: 1, contentRevision: 7n, viewerId: 1, tick: BigInt(tick), acknowledgedSequence: 0,

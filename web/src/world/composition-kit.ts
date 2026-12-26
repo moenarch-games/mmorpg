@@ -47,7 +47,6 @@ export class CompositionKit {
   /** Per lift platform its piece's placement index. */
   #lifts = new Map<number, number>();
   #loading: Promise<boolean> | null = null;
-  #changed = false;
   #rootsRevision = 0;
   #disposed = false;
   #dressing: CompositionDressing | null = null;
@@ -90,7 +89,6 @@ export class CompositionKit {
     this.#levels = new InstancedLevels(this.#source.name, dressing.entries, scenes, dressing.placements);
     this.#lifts = new Map(dressing.lifts.map(({ platform, placement }) => [platform, placement]));
     this.#dressing = dressing;
-    this.#changed = true;
     this.#rootsRevision += 1;
   }
 
@@ -101,7 +99,6 @@ export class CompositionKit {
     this.#levels?.dispose();
     this.#levels = null;
     this.#lifts.clear();
-    this.#changed = true;
     this.#rootsRevision += 1;
   }
 
@@ -139,17 +136,10 @@ export class CompositionKit {
     if (shown) { levels.apply(shown); } else { levels.settle(); }
   }
 
-  /** The drawn root, and whether it changed since the last call. */
-  roots(): { roots: THREE.Object3D[]; changed: boolean } {
-    const changed = this.#changed;
-    this.#changed = false;
-    return { roots: this.#levels ? [this.#levels.root] : [], changed };
-  }
-
   /** Moves whenever the drawn roots may change (the world frame's root registry, #1060). */
   get rootsRevision(): number { return this.#rootsRevision; }
 
-  /** Appends the drawn roots without consuming `roots()`'s change flag. */
+  /** Appends the drawn roots. */
   collectRoots(into: THREE.Object3D[]): void {
     if (this.#levels) { into.push(this.#levels.root); }
   }

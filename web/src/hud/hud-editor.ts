@@ -133,11 +133,6 @@ export class HudArrangement {
     this.#host.onEditingChange(false);
   }
 
-  /** Edit HUD's draft changed. */
-  edited(): void {
-    this.apply();
-  }
-
   /** Save: the draft becomes User preferences; Edit HUD stays open if saving failed. */
   save(layout: HudLayout): string | null {
     const problem = this.#host.save(layout);
@@ -200,7 +195,7 @@ class HudEditor {
 
   update(layout: HudLayout): void {
     this.draft = layout;
-    this.#arrangement.edited();
+    this.#arrangement.apply();
   }
 
   cancel(): void {
