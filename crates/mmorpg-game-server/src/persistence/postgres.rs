@@ -33,6 +33,44 @@ const MIGRATIONS: [&str; 3] = [
     include_str!("../../migrations/0003_route_reads.sql"),
 ];
 
+/// The receipts `reward_receipts` reads: this zone's from the asked lives on, of the world's
+/// finite loot and of this character, and this character's that no creature dropped.
+///
+/// Receipts are kept for as long as the world, so each creature's are looked up by its life in
+/// the source indexes: as one condition over the table, every claim compared every receipt of
+/// the zone's history with every creature. `MATERIALIZED` and `OFFSET 0` hold the planner to
+/// those lookups; it cannot know how few receipts the current lives have.
+const REWARD_RECEIPTS: &str = "\
+WITH lives AS MATERIALIZED (
+  SELECT creature,life FROM unnest($4::bigint[],$5::bigint[]) AS lives(creature,life)
+), relevant AS MATERIALIZED (
+  SELECT receipt.* FROM lives CROSS JOIN LATERAL (
+    SELECT * FROM mmorpg_persistence.grants
+    WHERE world_owned AND world_id=$1::text::uuid AND zone_id=$2
+      AND source_creature=lives.creature AND source_life>=lives.life
+    OFFSET 0) AS receipt
+  UNION ALL
+  SELECT receipt.* FROM lives CROSS JOIN LATERAL (
+    SELECT * FROM mmorpg_persistence.grants
+    WHERE NOT world_owned AND character_id=$3 AND world_id=$1::text::uuid AND zone_id=$2
+      AND source_creature=lives.creature AND source_life>=lives.life
+    OFFSET 0) AS receipt
+  UNION ALL
+  SELECT * FROM mmorpg_persistence.grants
+  WHERE character_id=$3 AND source_creature IS NULL AND reward_key IS NOT NULL
+    AND CASE
+      WHEN octet_length(reward_key)<>6 THEN true
+      WHEN get_byte(reward_key,1) NOT IN (7,8,11) THEN true
+      ELSE world_id=$1::text::uuid AND zone_id=$2
+        AND ((get_byte(reward_key,2)::bigint<<24)|(get_byte(reward_key,3)::bigint<<16)
+          |(get_byte(reward_key,4)::bigint<<8)|get_byte(reward_key,5)::bigint)
+          >= CASE get_byte(reward_key,1) WHEN 11 THEN $9::bigint ELSE $8::bigint END
+    END
+)
+SELECT grant_id,character_id,world_id::text,zone_id,source_creature,source_life,world_owned,
+  CASE WHEN octet_length(reward_key)::bigint<=$7 THEN reward_key ELSE NULL END AS key
+FROM relevant WHERE reward_key IS NOT NULL ORDER BY grant_id LIMIT $6";
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct StreamFence {
     pub lease: ZoneLease,
@@ -1063,7 +1101,7 @@ impl PostgresJournal {
         self.entries.transaction(|store| store.backend().with_sql(|transaction| {
             check_fence(transaction, &self.fence, false, self.directory_fencing)?;
             let rows = transaction.query(
-                "SELECT grant_id,character_id,world_id::text,zone_id,source_creature,source_life,world_owned,CASE WHEN octet_length(reward_key)::bigint<=$7 THEN reward_key ELSE NULL END AS key FROM mmorpg_persistence.grants WHERE reward_key IS NOT NULL AND ((world_id=$1::text::uuid AND zone_id=$2 AND (world_owned OR character_id=$3) AND EXISTS (SELECT 1 FROM unnest($4::bigint[],$5::bigint[]) AS lives(creature,life) WHERE source_creature=lives.creature AND source_life>=lives.life)) OR (character_id=$3 AND source_creature IS NULL AND CASE WHEN octet_length(reward_key)<>6 THEN true WHEN get_byte(reward_key,1) NOT IN (7,8,11) THEN true ELSE world_id=$1::text::uuid AND zone_id=$2 AND ((get_byte(reward_key,2)::bigint<<24)|(get_byte(reward_key,3)::bigint<<16)|(get_byte(reward_key,4)::bigint<<8)|get_byte(reward_key,5)::bigint) >= CASE get_byte(reward_key,1) WHEN 11 THEN $9::bigint ELSE $8::bigint END END)) ORDER BY grant_id LIMIT $6",
+                REWARD_RECEIPTS,
                 &[&self.fence.world_id, &i64::from(self.fence.lease.zone_id.get()), &character.as_str(), &creatures, &generations, &(i64::from(maximum)+1), &integer(mmorpg_protocol::MAX_REWARD_RECEIPT_BYTES as u64)?, &i64::from(floors.raid), &i64::from(floors.cart)],
             ).map_err(sql)?;
             if rows.len() as u64 > u64::from(maximum) { return Err(failure("the character's stored reward receipts exceed the zone's receipt bound; admission refused")); }
@@ -1351,6 +1389,92 @@ mod tests {
             let bytes = mmorpg_protocol::encode_reward_receipt(key).unwrap();
             assert!(bytes.len() != 6 || ![7, 8, 11].contains(&bytes[1]));
         }
+    }
+
+    /// The receipts of `REWARD_RECEIPTS`, as one condition over the whole table.
+    const EVERY_RECEIPT: &str = "SELECT grant_id FROM mmorpg_persistence.grants WHERE reward_key IS NOT NULL AND ((world_id=$1::text::uuid AND zone_id=$2 AND (world_owned OR character_id=$3) AND EXISTS (SELECT 1 FROM unnest($4::bigint[],$5::bigint[]) AS lives(creature,life) WHERE source_creature=lives.creature AND source_life>=lives.life)) OR (character_id=$3 AND source_creature IS NULL AND CASE WHEN octet_length(reward_key)<>6 THEN true WHEN get_byte(reward_key,1) NOT IN (7,8,11) THEN true ELSE world_id=$1::text::uuid AND zone_id=$2 AND ((get_byte(reward_key,2)::bigint<<24)|(get_byte(reward_key,3)::bigint<<16)|(get_byte(reward_key,4)::bigint<<8)|get_byte(reward_key,5)::bigint) >= CASE get_byte(reward_key,1) WHEN 11 THEN $9::bigint ELSE $8::bigint END END)) AND octet_length(reward_key)::bigint<=$7 ORDER BY grant_id LIMIT $6";
+
+    #[test]
+    fn a_claim_finds_its_receipts_by_index_as_if_it_read_them_all() {
+        let Ok(url) = std::env::var("MMORPG_CHARACTERS_POSTGRES_URL") else {
+            return;
+        };
+        let mut client = mmorpg_postgres::connect(&url).unwrap();
+        migrate(&mut client).unwrap();
+        let mut history = client.transaction().unwrap();
+        // Rolled back at the end. The receipts need no characters' records, only their names.
+        history
+            .batch_execute(
+                "SET LOCAL session_replication_role = replica;
+                INSERT INTO mmorpg_persistence.grants (grant_id,character_id,zone_id,world_id,timeline,journal_position,record_revision,reward_key,source_creature,source_life,world_owned)
+                SELECT 'history/'||kill||'/'||kind,'looter-'||kill%7,900000+(kill%11=0)::int,'00000000-0000-0000-0000-00000000f00d',0,0,1,decode('0102','hex'),kill%40,kill/40+1,kind<2
+                FROM generate_series(0,9999) kill,generate_series(0,3) kind;
+                INSERT INTO mmorpg_persistence.grants (grant_id,character_id,zone_id,world_id,timeline,journal_position,record_revision,reward_key)
+                SELECT 'history/own/'||owner||'/'||n,'looter-'||owner,900000+(n%5=0)::int,'00000000-0000-0000-0000-00000000f00d',0,0,1,
+                    decode('01'||(ARRAY['05','07','08','0b'])[n%4+1]||lpad(to_hex(n),8,'0'),'hex')
+                FROM generate_series(0,6) owner,generate_series(0,59) n;
+                ANALYZE mmorpg_persistence.grants;",
+            )
+            .unwrap();
+        let world = "00000000-0000-0000-0000-00000000f00d";
+        // From the lives still to come, over the last few, to the whole history of some.
+        for (owner, zone, back, creatures, limit) in [
+            ("looter-3", 900_000_i64, 0_i64, 40_i64, 4097_i64),
+            ("looter-3", 900_000, 2, 40, 4097),
+            ("looter-0", 900_001, 3, 45, 4097),
+            ("looter-5", 900_000, 300, 6, 100_000),
+            ("looter-5", 900_000, 2, 40, 9),
+            ("nobody", 900_000, 1, 40, 4097),
+            ("looter-1", 900_000, 0, 0, 4097),
+        ] {
+            let ids: Vec<i64> = (0..creatures).collect();
+            let lives = vec![(251 - back).max(1); ids.len()];
+            let mut found = |statement: &str| -> Vec<String> {
+                history
+                    .query(
+                        statement,
+                        &[
+                            &world, &zone, &owner, &ids, &lives, &limit, &64_i64, &20_i64, &30_i64,
+                        ],
+                    )
+                    .unwrap()
+                    .iter()
+                    .map(|row| row.get(0))
+                    .collect()
+            };
+            assert_eq!(
+                found(REWARD_RECEIPTS),
+                found(EVERY_RECEIPT),
+                "{owner} in {zone}, {back} lives back"
+            );
+        }
+        let ids: Vec<i64> = (0..40).collect();
+        let plan: Vec<String> = history
+            .query(
+                &format!("EXPLAIN {REWARD_RECEIPTS}"),
+                &[
+                    &world,
+                    &900_000_i64,
+                    &"looter-3",
+                    &ids,
+                    &vec![251_i64; 40],
+                    &4097_i64,
+                    &64_i64,
+                    &20_i64,
+                    &30_i64,
+                ],
+            )
+            .unwrap()
+            .iter()
+            .map(|row| row.get(0))
+            .collect();
+        for index in ["grants_world_source", "grants_personal_source"] {
+            assert!(plan.iter().any(|line| line.contains(index)), "{plan:#?}");
+        }
+        assert!(
+            !plan.iter().any(|line| line.contains("Seq Scan on grants")),
+            "{plan:#?}"
+        );
     }
 
     #[test]
