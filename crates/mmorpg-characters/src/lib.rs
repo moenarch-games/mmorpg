@@ -142,6 +142,8 @@ pub enum StoreError {
     WrongCharacter,
     /// An atomic composition was prepared from another committed revision.
     RevisionConflict { expected: u64, actual: u64 },
+    /// The zone cannot take this character in; its storage and other characters are fine.
+    AdmissionRefused(&'static str),
     /// Persisted bytes are unreadable, of another version or inconsistent.
     Corrupt(String),
     /// The backend failed; nothing is known to have changed.
@@ -181,6 +183,7 @@ impl fmt::Display for StoreError {
                 formatter,
                 "character revision changed: expected {expected}, found {actual}"
             ),
+            Self::AdmissionRefused(reason) => write!(formatter, "admission refused: {reason}"),
             Self::Corrupt(message) => write!(formatter, "stored character is corrupt: {message}"),
             Self::Backend(message) => write!(formatter, "character storage failed: {message}"),
         }

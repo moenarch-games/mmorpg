@@ -134,7 +134,7 @@ struct Inbound {
 pub const ARRIVAL_CLAIM_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// How soon an expired arrival is looked at again while its source has not retired, or while the
-/// character store could not be reached.
+/// handoff authority or the character store could not be reached.
 const ARRIVAL_RECHECK: Duration = Duration::from_secs(5);
 
 /// The characters a handoff host's zones hold, as its transfers use them
@@ -599,9 +599,13 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> HandoffHost<S, Z, L> {
             Ok(())
         };
         if let Some(lease) = &inbound.lease {
-            let retired = source_retired(&mut **lock(&self.authority)?, transfer_id);
-            if !retired.map_err(message)? {
-                return recheck(self);
+            let retired = lock(&self.authority).and_then(|mut authority| {
+                source_retired(&mut **authority, transfer_id).map_err(message)
+            });
+            // An authority that cannot answer is asked again, like one that says "not yet".
+            if !matches!(retired, Ok(true)) {
+                recheck(self)?;
+                return retired.map(|_| ());
             }
             match storage.release_arrival(inbound.transfer.record.location.zone_id, lease) {
                 Ok(()) => {}

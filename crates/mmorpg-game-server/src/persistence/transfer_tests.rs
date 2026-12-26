@@ -1365,3 +1365,45 @@ fn selective_a_source_crash_mid_handoff_keeps_one_copy() {
     assert_eq!(claimed.lease.holder, world.west.holder());
     assert_eq!(claimed.record, Some(frozen.record));
 }
+
+/// A character whose stored receipts exceed the zone's bound (256 here) is refused alone: the
+/// zone goes on admitting others, and the refused character's lease is free again, so it
+/// enters once it fits.
+#[test]
+fn a_character_over_the_receipt_bound_is_refused_alone() {
+    let Some(mut world) = World::new() else {
+        return;
+    };
+    let hoarder = CharacterId::new("receipt-hoarder").unwrap();
+    let (player, _) = world.east.session(1);
+    world.east.claim(&hoarder, player).unwrap();
+    let cancel = |world: &World| {
+        let service = &world.east.service;
+        world.east.handle.block_on(service.cancel_pending(player))
+    };
+    cancel(&world).unwrap();
+    world
+        .coordinator
+        .0
+        .execute(
+            "INSERT INTO mmorpg_persistence.grants (grant_id,character_id,zone_id,world_id,timeline,journal_position,record_revision,reward_key) SELECT 'hoard-'||quest,$1,902,gen_random_uuid(),0,0,1,'\\x0100'::bytea FROM generate_series(1,257) AS quest",
+            &[&hoarder.as_str()],
+        )
+        .unwrap();
+
+    for _ in 0..2 {
+        let refused = world.east.claim(&hoarder, player).unwrap_err();
+        assert!(refused.contains("admission refused"), "{refused}");
+    }
+    let (other, _) = world.east.session(2);
+    let visitor = CharacterId::new("receipt-visitor").unwrap();
+    world.east.claim(&visitor, other).unwrap();
+    world.east.ticks(1);
+
+    world
+        .coordinator
+        .0
+        .execute("DELETE FROM mmorpg_persistence.grants", &[])
+        .unwrap();
+    world.east.claim(&hoarder, player).unwrap();
+}
