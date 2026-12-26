@@ -162,8 +162,6 @@ def main():
     def asset_journey():
         # All pointer/clipboard operations stay on our private display. No semantic
         # UI bypass: Host, Copy, paste, Join and Approve use the shipped widgets.
-        import sys
-        sys.path.insert(0, str(root / "scripts/lib"))
         from native_window import Pointer
         xvfb = shutil.which("Xvfb")
         if not xvfb:

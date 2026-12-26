@@ -56,8 +56,7 @@ CLASS_WEIGHT = {"free": 0, "blend": 128, "exact": 255}
 PLACEMENT_UNITS = 400
 EXPORTER = ["cargo", "run", "-q", "--release", "--locked", "-p", "mmorpg-scenery",
             "--example", "export-geography-fixture", "--"]
-# The roots whose files must each be declared in the policy's `sources`.
-WATCHED = [GREYHAVEN, WORLD]
+# Every file under the roots must be declared in the policy's `sources`, except in these folders.
 UNWATCHED = {"authoring", "export"}
 
 

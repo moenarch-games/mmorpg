@@ -449,9 +449,6 @@ class NoStorage:
     durable = False
     kind = "none"
 
-    def __init__(self, directory):
-        self.directory = directory
-
     def host_environment(self):
         return {}
 
@@ -1359,12 +1356,11 @@ def build(arguments):
     if arguments.binaries:
         # A saved build (paired before/after runs): its own fingerprints say which it was.
         return arguments.binaries.resolve()
-    environment = dict(os.environ)
     if not arguments.no_build:
         subprocess.run(["cargo", "build", "--release", "--locked", "-p", "mmorpg-game-server", "--features",
                         "postgres", "--bin", "mmorpg-zone-host", "-p", "mmorpg-scenarios", "--bin",
                         "mmorpg-scenario"],
-                       cwd=ROOT, check=True, env=environment, timeout=3600)
+                       cwd=ROOT, check=True, timeout=3600)
     metadata = json.loads(run(["cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"], cwd=ROOT))
     return Path(metadata["target_directory"]) / "release"
 
@@ -1512,7 +1508,7 @@ def main():
                        check=True, capture_output=True, timeout=15)
         key.chmod(0o600)
         durable = arguments.host == "durable"
-        storage = Storage(directory, arguments.storage) if durable else NoStorage(directory)
+        storage = Storage(directory, arguments.storage) if durable else NoStorage()
         if not durable and (any(spec["mix"] == "seam" for spec in runs) or arguments.recovery):
             raise SystemExit("seam and recovery runs need the durable host")
         summary["storage"] = {"host": arguments.host, "volumes": storage.kind}

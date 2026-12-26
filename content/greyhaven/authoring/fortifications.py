@@ -202,7 +202,7 @@ if upto(1):
     for x in [-18.23,-15.77]:box('Portal dressed jamb',(x,1.55,7.12),(.14,1.55,.17),trim,.03)
     for j in range(9):
         a=j*math.pi/8
-        o=box('Portal voussoir',(-17+1.22*math.cos(a),3.10+1.22*math.sin(a),7.12),(.22,.17,.18),trim,.025);o.rotation_euler[1]=0 # stones are individual worn dressings
+        box('Portal voussoir',(-17+1.22*math.cos(a),3.10+1.22*math.sin(a),7.12),(.22,.17,.18),trim,.025) # stones are individual worn dressings
 if upto(0):
     for x in [-17.55,-16.45]:
         for y in [.7,2.2]:box('Door iron strap',(x,y,7.05),(.5,.07,.04),iron)
@@ -358,7 +358,6 @@ for i,(x,z,turn) in enumerate([(0,-10,0),(0,50,0),(-32,20,1),(32,20,1)]):
         # This opening belongs to the brook mill below, not a road gate.
         continue
     gatebox('Gate lintel',(0,4.15,0),(3.15,.22,.4),wood_mat)
-    roof_start=len(objects)
     roof('Gate slate canopy',0,0,3.3,.85,4.37,.85,slate_mat)
     canopy=objects[-1]
     for v in canopy.data.vertices:
@@ -537,8 +536,6 @@ if upto(1):
         if upto(0):
             for y in [.7,3.6]:box('Barn forged hinge',(side*.85,y,8.17),(.65,.055,.025),iron)
 farm_place(start,solid_start,80,44,2)
-
-# Millbrook's farmhouse is the Outpost kit's walk-in farmhouse (#886), placed by the world dressing.
 
 # Tapered mill tower: exact closed 20-sided collision instead of the old invisible square
 # corners. Its animated sails retain their existing hub at local (0,8.9,2.85).
@@ -734,12 +731,6 @@ for south in [False,True]:
         plank=mesh('Brook sloped approach plank',board,BOX_FACES,wood_mat)
         bridge_grain(plank,(1,0,0))
     if upto(2):box('Brook bedded stone sill',(0,-.12,36 if south else 28),(1.52,.12,.12),stone_mat,.02)
-
-# The fern bed north of the north wall is the old-growth kit's ferns now, placed as world
-# dressing (content/greyhaven/dressing/outpost.json, #1742).
-
-# Short brook turf is shared instanced presentation geometry. The former isolated
-# garden/bank blade clumps are removed from this static architecture bundle.
 
 # Apply bevels and join each piece by material for compact, standard static glTFs, the
 # materials in one order (the coarser levels lack only some of them).

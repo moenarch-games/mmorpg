@@ -11,7 +11,7 @@ wander radius, so no bot scenario or idle creature reaches it.
 `BUILDINGS` and `ROCKS` below are the layout; the site, the kit's compositions and the ground
 decide everything else.
 
-1. Export the site's ground and bodies (the same arguments as `SITE` and `HALF`):
+1. Export the site's ground and bodies:
 
        cargo run -p mmorpg-scenery --example export-site-context -- \\
            --centre -23200,-37600 --half 4000,4000 > artifacts/sandstone/site.json
@@ -46,9 +46,6 @@ OUT = ROOT / 'content/greyhaven/dressing/sandstone.json'
 COLLISION = ROOT / 'crates/mmorpg-greyhaven/content/collision/greyhaven-dressing.json'
 NAME = 'Sandstone steading (683)'
 
-# The clearing in the Highland Stones, in units, and the half size of the exported context.
-SITE = (-23200, -37600)
-HALF = (4000, 4000)
 # (id, composition, footprint-centre x and z in units, yaw in degrees: the door side, the
 # composition's +Z, turns toward +X). The two houses face each other across a small yard in
 # the bottom of the hollow.
@@ -104,7 +101,7 @@ def lowest(site, centre, half_extents, yaw):
             column = round((wx - site['origin'][0]) / site['step'])
             row = round((wz - site['origin'][1]) / site['step'])
             if not (0 <= column < site['columns'] and 0 <= row < site['rows']):
-                raise SystemExit('the site context does not cover the steading; widen HALF')
+                raise SystemExit('the site context does not cover the steading; widen --half')
             index = row * site['columns'] + column
             height = min(site['ground'][index], site['surface'][index])
             low = height if low is None else min(low, height)

@@ -26,7 +26,7 @@ and the boulders are solid: each piece has its own collider from `FIRST_COLLIDER
 walk-through and have none. No creature spawn, path, quest spot or woods tree moves; the woods'
 trunks are their own colliders, unchanged.
 
-1. Export the site's ground and bodies (the same arguments as `SITE` and `HALF`):
+1. Export the site's ground and bodies:
 
        cargo run -p mmorpg-scenery --example export-site-context -- \\
            --centre -9500,4700 --half 2200,1600 > artifacts/wolfrun-ruins/site.json
@@ -46,8 +46,6 @@ import pathlib
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 CONTEXT = ROOT / 'artifacts/wolfrun-ruins/site.json'
 OUT = ROOT / 'content/greyhaven/dressing/wolfrun-ruins.json'
-SITE = (-9500, 4700)
-HALF = (2200, 1600)
 FIRST_COLLIDER = 65400
 UNITS = 100
 
@@ -251,7 +249,7 @@ def sample(site, x, z):
     column = round((x - site['origin'][0]) / site['step'])
     row = round((z - site['origin'][1]) / site['step'])
     if not (0 <= column < site['columns'] and 0 <= row < site['rows']):
-        raise SystemExit('the site context does not cover the ruins; widen HALF')
+        raise SystemExit('the site context does not cover the ruins; widen --half')
     index = row * site['columns'] + column
     return site['ground'][index], site['surface'][index]
 

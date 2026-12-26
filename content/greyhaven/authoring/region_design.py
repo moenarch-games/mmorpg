@@ -264,9 +264,6 @@ def preview(design, region, X, Z, H, path):
     for c in design["controls"]:
         cx, cy = px(*c["at"])
         dr.text((cx + 3, cy - 6), f"{c['height']}", fill=(255, 255, 255))
-    for z in range(-1400, 1500, 200):
-        for x in range(-1800, 1900, 200):
-            pass
     img.save(path)
 
 

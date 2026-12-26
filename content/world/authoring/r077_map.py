@@ -121,7 +121,7 @@ def render_map(grid, land, out, *, hamlet=None):
                                       building['z'] - sn*u + cs*v)))
             draw.polygon(corners, fill=(128, 91, 70), outline=(60, 53, 47), width=2)
         for key in ('path', 'summitPath'):
-            path = cave.get(key, [])
+            path = cave[key]
             if len(path) > 1:
                 pts = [point((p[0], p[2])) for p in path]
                 draw.line(pts, fill=(72, 64, 51), width=7, joint='curve')

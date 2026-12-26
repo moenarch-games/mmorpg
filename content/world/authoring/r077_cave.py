@@ -213,8 +213,7 @@ def place_cave(grid, land, surface, town, kit):
         shapely.Point(site["x"], site["z"]).buffer(site["radius"] + 12)
         for site in land["sites"]
     ]
-    if town:
-        reserved.extend(shapely.Point(x, z).buffer(radius + 8) for x, z, radius in town["clearings"])
+    reserved.extend(shapely.Point(x, z).buffer(radius + 8) for x, z, radius in town["clearings"])
     x, z = np.meshgrid(grid["x"], grid["z"])
     wet = grid["water"] | (land["cover"] == 4)
     half = grid["cell"] / 2 + 1

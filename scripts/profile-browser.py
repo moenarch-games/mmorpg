@@ -258,7 +258,6 @@ QUALITY_QUERY = ""
 
 class Session:
     def __init__(self, browser, url, width, height, scale, activity=None, scenario=None, *, renderer=None, entry=False):
-        self.width, self.height, self.scale = width, height, scale
         self.activity = activity
         self.backend = renderer
         self.entry = entry
@@ -1089,7 +1088,6 @@ def analyze_trace(path, top=5):
 
 
 FILL_RATIO = 0.5
-FILL_SCENARIOS = ["idle", "move-rotate", "dense-woods", "dense-hub"]
 
 
 def fill_test(browser, url, args, full):

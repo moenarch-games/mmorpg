@@ -113,7 +113,6 @@ class BrowserAcceptance(unittest.TestCase):
             raise RuntimeError("Build the production web bundle before browser acceptance.")
         ARTIFACTS.mkdir(parents=True, exist_ok=True)
         cls.server = serve_dist(dist)
-        cls.server_thread = cls.server.thread
         cls.url = cls.server.url
         cls.playwright = sync_playwright().start()
         if CHANNEL:
@@ -132,7 +131,7 @@ class BrowserAcceptance(unittest.TestCase):
         cls.playwright.stop()
         cls.server.shutdown()
         cls.server.server_close()
-        cls.server_thread.join()
+        cls.server.thread.join()
 
     def remaining_ms(self, wanted_ms):
         """`wanted_ms`, cut to what is left before this test's deadline."""
@@ -2553,7 +2552,6 @@ class BrowserAcceptance(unittest.TestCase):
             let done = false;
             if (outcome === 'target-dead') done = p.entities.some(e => e.kind === 'creature' && e.entityId === 108 && e.flags.dead);
             else if (outcome === 'player-dead') done = p.viewer.dead;
-            else if (outcome === 'target-below-half') done = p.entities.some(e => e.kind === 'creature' && e.entityId === 401 && e.healthPercent < 50);
             else if (outcome === 'ordinary-attempt') done = window.__actualCombatEvents.some(e => e.kind === 'attack-performed' && e.source.kind === 'player');
             else if (outcome === 'damage-dealt') done = events.some(e => e.kind === 'damage-dealt');
             else {

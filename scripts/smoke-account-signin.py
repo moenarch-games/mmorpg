@@ -170,9 +170,8 @@ def main():
         stack.callback(storage.down)
         storage.up()
         CAPACITY["prepare"](storage, binaries)
-        port = free_port
-        issuer = f"https://127.0.0.1:{port()}"
-        page_port, zone_port, status_port = port(), port(socket.SOCK_DGRAM), port()
+        issuer = f"https://127.0.0.1:{free_port()}"
+        page_port, zone_port, status_port = free_port(), free_port(socket.SOCK_DGRAM), free_port()
         page_origin = f"https://game.localhost:{page_port}"
         game_origin = f"https://127.0.0.1:{zone_port}"
         route = game_origin + f"/game/matches/zone-{GREYHAVEN_ZONE}"

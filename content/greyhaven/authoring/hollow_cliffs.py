@@ -742,8 +742,6 @@ def review(meshes, placed):
 def main():
     rings = build_rings()
     groups = segments(rings)
-    if len(groups) != len(SEGMENTS):
-        raise SystemExit('the outline does not split into the nine segments')
     points = mitre(rings, groups)
     meshes = {}
     owner = {}

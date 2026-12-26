@@ -2,7 +2,6 @@
 
 from collections import defaultdict
 import heapq
-import hashlib
 import re
 import math
 
@@ -76,8 +75,6 @@ def place_residents(grid, land, surface, town, cave):
     residents = []
     for building in town['buildings']:
         kind = building['kind']
-        if kind not in roles:
-            continue
         path = street_route(town['streets'], building['door'], end)
         if len(path) < 2 or not _dry(grid, surface, path):
             continue
@@ -96,15 +93,12 @@ def place_residents(grid, land, surface, town, cave):
             dialogue += f' The cave and hill lie {cave_direction} of the square.'
         building_id = re.sub(r'[^a-z0-9_]+', '_', building['id'].lower()).strip('_')
         ident = 'resident_' + building_id
-        names = ('Alden', 'Bryn', 'Cora', 'Dara', 'Edwin', 'Faye', 'Gareth', 'Hilda',
-                 'Ivor', 'Jory', 'Mara', 'Nell', 'Orin', 'Rowan', 'Tessa', 'Wren')
-        name_index = int.from_bytes(hashlib.sha256(building['id'].encode()).digest()[:4], 'big') % len(names)
         assigned = {'forge-01': 'Cora', 'house-02': 'Orin', 'storehouse-03': 'Rowan',
                     'house-04': 'Faye', 'house-05': 'Edwin', 'house-06': 'Nell', 'hall-07': 'Dara'}
         rig, outfit = OUTFITS[role]
         bundle = f'humanoid.ranger.{rig}'
         model = f'characters/{bundle}/{bundle}.outfit.{outfit}.gltf'
-        residents.append({'id': ident, 'name': assigned.get(building['id'], names[name_index]), 'role': role,
+        residents.append({'id': ident, 'name': assigned[building['id']], 'role': role,
                           'rig': rig, 'model': model, 'dialogue': dialogue, 'route': [list(p) for p in path]})
     return residents
 

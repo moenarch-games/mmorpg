@@ -3,7 +3,6 @@
 from copy import deepcopy
 import unittest
 from unittest.mock import patch
-from unittest.mock import patch
 
 import numpy as np
 import shapely
@@ -12,7 +11,6 @@ from check_r077_garden import check_gate
 from check_r077_hamlet import check_access
 from r077_garden import BED, GardenFitError, _plot, add_garden, place_garden
 from r077_glb import Scene
-from r077_scene import _fit_settlement
 from r077_scene import _fit_settlement
 from r077_surface import Surface
 

@@ -9,7 +9,6 @@ import math
 import subprocess
 import os
 import shutil
-import sys
 import tempfile
 from pathlib import Path
 
