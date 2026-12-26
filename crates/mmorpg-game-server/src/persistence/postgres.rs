@@ -1098,32 +1098,56 @@ impl PostgresJournal {
             .copied()
             .map(integer)
             .collect::<Result<_, _>>()?;
-        self.entries.transaction(|store| store.backend().with_sql(|transaction| {
-            check_fence(transaction, &self.fence, false, self.directory_fencing)?;
-            let rows = transaction.query(
-                REWARD_RECEIPTS,
-                &[&self.fence.world_id, &i64::from(self.fence.lease.zone_id.get()), &character.as_str(), &creatures, &generations, &(i64::from(maximum)+1), &integer(mmorpg_protocol::MAX_REWARD_RECEIPT_BYTES as u64)?, &i64::from(floors.raid), &i64::from(floors.cart)],
-            ).map_err(sql)?;
-            if rows.len() as u64 > u64::from(maximum) { return Err(failure("the character's stored reward receipts exceed the zone's receipt bound; admission refused")); }
-            let mut keys = std::collections::BTreeSet::new();
-            for row in rows {
-                let bytes: Option<Vec<u8>> = row.get("key");
-                let key = mmorpg_protocol::decode_reward_receipt(&bytes.ok_or_else(|| corrupt("oversized reward receipt metadata"))?).map_err(sql)?;
-                let owner = CharacterId::new(row.get::<_, String>(1)).map_err(sql)?;
-                let world: String = row.get(2);
-                let zone: u32 = unsigned(row.get(3))?.try_into().map_err(sql)?;
-                let expected = GrantId::for_reward(&world, mmorpg_core::ZoneId::new(zone), &owner, key).map_err(sql)?;
-                let source = key.creature_life();
-                if row.get::<_, String>(0) != expected.as_str()
-                    || row.get::<_, bool>("world_owned") != key.world_owned()
-                    || row.get::<_, Option<i64>>("source_creature") != source.map(|(id, _)| i64::from(id.get()))
-                    || row.get::<_, Option<i64>>("source_life") != source.map(|(_, life)| integer(life)).transpose()? {
-                    return Err(corrupt("reward receipt metadata differs from stable grant identity"));
+        self.entries.transaction(|store| {
+            store.backend().with_sql(|transaction| {
+                check_fence(transaction, &self.fence, false, self.directory_fencing)?;
+                let rows = transaction
+                    .query(
+                        REWARD_RECEIPTS,
+                        &[
+                            &self.fence.world_id,
+                            &i64::from(self.fence.lease.zone_id.get()),
+                            &character.as_str(),
+                            &creatures,
+                            &generations,
+                            &(i64::from(maximum) + 1),
+                            &integer(mmorpg_protocol::MAX_REWARD_RECEIPT_BYTES as u64)?,
+                            &i64::from(floors.raid),
+                            &i64::from(floors.cart),
+                        ],
+                    )
+                    .map_err(sql)?;
+                within_receipt_bound(rows.len(), maximum)?;
+                let mut keys = std::collections::BTreeSet::new();
+                for row in rows {
+                    let bytes: Option<Vec<u8>> = row.get("key");
+                    let key = mmorpg_protocol::decode_reward_receipt(
+                        &bytes.ok_or_else(|| corrupt("oversized reward receipt metadata"))?,
+                    )
+                    .map_err(sql)?;
+                    let owner = CharacterId::new(row.get::<_, String>(1)).map_err(sql)?;
+                    let world: String = row.get(2);
+                    let zone: u32 = unsigned(row.get(3))?.try_into().map_err(sql)?;
+                    let expected =
+                        GrantId::for_reward(&world, mmorpg_core::ZoneId::new(zone), &owner, key)
+                            .map_err(sql)?;
+                    let source = key.creature_life();
+                    if row.get::<_, String>(0) != expected.as_str()
+                        || row.get::<_, bool>("world_owned") != key.world_owned()
+                        || row.get::<_, Option<i64>>("source_creature")
+                            != source.map(|(id, _)| i64::from(id.get()))
+                        || row.get::<_, Option<i64>>("source_life")
+                            != source.map(|(_, life)| integer(life)).transpose()?
+                    {
+                        return Err(corrupt(
+                            "reward receipt metadata differs from stable grant identity",
+                        ));
+                    }
+                    keys.insert(key);
                 }
-                keys.insert(key);
-            }
-            Ok(keys.into_iter().collect())
-        }))
+                Ok(keys.into_iter().collect())
+            })
+        })
     }
 
     #[cfg(test)]
@@ -1340,6 +1364,15 @@ fn unsigned(value: i64) -> Result<u64, StoreError> {
     value
         .try_into()
         .map_err(|_| corrupt("negative persisted counter"))
+}
+/// Whether an admission that replays `receipts` stored receipts fits the zone's bound.
+pub(super) fn within_receipt_bound(receipts: usize, maximum: u32) -> Result<(), StoreError> {
+    if receipts as u64 > u64::from(maximum) {
+        return Err(StoreError::AdmissionRefused(
+            "the character's stored reward receipts exceed the zone's receipt bound",
+        ));
+    }
+    Ok(())
 }
 fn failure(message: impl Into<String>) -> StoreError {
     StoreError::Backend(message.into())

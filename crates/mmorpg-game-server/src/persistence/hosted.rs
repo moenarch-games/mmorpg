@@ -1193,8 +1193,18 @@ impl State {
         self.ensure_authority()
             .map_err(|cause| StoreError::Backend(cause.to_string()))?;
         let receipts = if let Some(maximum) = self.receipt_limit {
-            self.journal
-                .reward_receipts(&id, &self.reward_lives, self.reward_floors, maximum)?
+            let loaded =
+                self.journal
+                    .reward_receipts(&id, &self.reward_lives, self.reward_floors, maximum);
+            // A lease this claim just took goes back, or the character could enter nowhere.
+            if matches!(loaded, Err(StoreError::AdmissionRefused(_)))
+                && !self.bindings.contains_key(&id)
+                && !self.arrivals.contains_key(&id)
+            {
+                self.journal
+                    .characters(|store| store.release(&acquired.lease, None))?;
+            }
+            loaded?
         } else {
             Vec::new()
         };
@@ -2941,11 +2951,29 @@ fn object_io<T>(
 
 #[cfg(test)]
 mod tests {
-    use super::super::postgres::{install_writer, migrate, record_retirement};
+    use super::super::postgres::{
+        install_writer, migrate, record_retirement, within_receipt_bound,
+    };
     use super::*;
     use mmorpg_control_plane::{HostId, ZoneLease};
     use mmorpg_core::{ClassChoice, PlayerClass, Sex, ZoneId, ZoneSimulation};
     use mmorpg_greyhaven::greyhaven_vale;
+
+    /// A character over the zone's receipt bound is refused alone; a store that failed or
+    /// holds bad data still stops the worker.
+    #[test]
+    fn a_character_over_the_receipt_bound_does_not_stop_the_zone() {
+        assert!(within_receipt_bound(4, 4).is_ok());
+        let over = within_receipt_bound(5, 4);
+        assert!(over.is_err());
+        assert!(!store_fatal(&over));
+        for fatal in [
+            StoreError::Backend("connection lost".into()),
+            StoreError::Corrupt("bad entry".into()),
+        ] {
+            assert!(store_fatal(&Err::<(), _>(fatal)));
+        }
+    }
 
     #[tokio::test]
     async fn hosted_worker_snapshots_characters_and_recovers_from_s3() {
