@@ -2,15 +2,18 @@
 # Downloads the asset-tooling bundles the clients draw, each listed once in scripts/bundles.json
 # (#1619) with its release, archive and directory under web/public/, where the browser serves it
 # and the native client build embeds it. The directories are ignored build input, never committed.
+# A bundle in scripts/bundles.pin.json comes from the build pinned there, checked by its SHA-256.
 # With --identity it acquires nothing and prints one "<release> <identity> <path>" line per
 # release, for scripts/ci-asset-cache.sh.
 set -euo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 MANIFEST="${ROOT_DIR}/scripts/bundles.json"
-# One "<kind> <release> <dest> [<archive>]" line per bundle, in manifest order, after the
-# repository's "repository <owner/name>" line; kind is files, rolling or immutable. python3 reads
-# the JSON because jq is not on every machine, and checks each entry as it goes.
+PINS="${ROOT_DIR}/scripts/bundles.pin.json"
+# One "<kind> <release> <dest> [<archive> [<sha256>]]" line per bundle, in manifest order, after the
+# repository's "repository <owner/name>" line; kind is files, rolling or pinned, whose release is the
+# pinned version's tag. python3 reads the JSON because jq is not on every machine, and checks each
+# entry as it goes.
 read_manifest() {
   python3 -I -c 'import json, re, sys
 manifest = json.load(open(sys.argv[1]))
@@ -19,9 +22,16 @@ repository = manifest["repository"]
 if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", repository):
     sys.exit(f"bundles.json: unexpected repository {repository!r}")
 print("repository", repository)
+pins = {}
+for pin in json.load(open(sys.argv[2]))["pins"]:
+    release, url, digest = pin["release"], pin["tarUrl"], pin["tarSha256"]
+    found = re.fullmatch(rf"https://github\.com/{re.escape(repository)}/releases/download/({re.escape(release)}-v[0-9]+)/([A-Za-z0-9._-]+)\.tar", url)
+    if set(pin) != {"release", "tarUrl", "tarSha256"} or not found or not re.fullmatch(r"[0-9a-f]{64}", digest) or release in pins:
+        sys.exit(f"bundles.pin.json: unexpected pin {pin!r}")
+    pins[release] = (*found.groups(), digest)
 names = set()
 for bundle in manifest["bundles"]:
-    unknown = set(bundle) - {"dest", "release", "archive", "immutable", "native", "about"}
+    unknown = set(bundle) - {"dest", "release", "archive", "native", "about"}
     dest, release, archive = bundle["dest"], bundle["release"], bundle.get("archive")
     parts = dest.split("/")
     if unknown or not all(word.fullmatch(part) for part in parts) or not word.fullmatch(release):
@@ -29,14 +39,19 @@ for bundle in manifest["bundles"]:
     if parts[-1] in names:
         sys.exit(f"bundles.json: two bundles are named {parts[-1]}")
     names.add(parts[-1])
-    if archive is None:
-        if bundle.get("immutable", False):
-            sys.exit(f"bundles.json: {dest} is immutable but published file by file")
+    if archive is not None and not word.fullmatch(archive):
+        sys.exit(f"bundles.json: unexpected archive {archive!r}")
+    if release in pins:
+        tag, pinned, digest = pins.pop(release)
+        if pinned != archive:
+            sys.exit(f"bundles.pin.json: {release} pins {pinned}.tar, not the archive bundles.json names ({archive})")
+        print("pinned", tag, dest, archive, digest)
+    elif archive is None:
         print("files", release, dest)
-    elif word.fullmatch(archive):
-        print("immutable" if bundle.get("immutable", False) is True else "rolling", release, dest, archive)
     else:
-        sys.exit(f"bundles.json: unexpected archive {archive!r}")' "${MANIFEST}"
+        print("rolling", release, dest, archive)
+if pins:
+    sys.exit(f"bundles.pin.json: bundles.json lists no {sorted(pins)}")' "${MANIFEST}" "${PINS}"
 }
 # A command substitution, so a manifest error stops the script before any download.
 MANIFEST_LINES="$(read_manifest)"
@@ -74,10 +89,17 @@ download_asset() {
     github_release_asset "${REPOSITORY}" "${work}/release.json" "${file}" "${out}" "${max_time}"
 }
 
-# Unpacks release `tag`'s `name`.tar into `work`/bundle.
+# Unpacks release `tag`'s `name`.tar into `work`/bundle, once its SHA-256 is `digest` where one is given.
 unpack() {
-  local tag="$1" name="$2" work="$3"
+  local tag="$1" name="$2" work="$3" digest="${4:-}" actual
   download_asset "${tag}" "${name}.tar" "${work}/bundle.tar" 300 "${work}"
+  actual="$(sha256sum "${work}/bundle.tar" | cut -d' ' -f1)"
+  if [[ -n "${digest}" && "${actual}" != "${digest}" ]]; then
+    echo "${tag}/${name}.tar is not the build scripts/bundles.pin.json pins: its SHA-256 is ${actual}, the pin says ${digest}." >&2
+    echo "Either the pin moved without its hash or the release changed under it; find out which before changing the pin." >&2
+    rm -rf -- "${work}"
+    return 1
+  fi
   mkdir "${work}/bundle"
   tar -xf "${work}/bundle.tar" -C "${work}/bundle"
   printf '%s\n' "${tag}" > "${work}/bundle/RELEASE"
@@ -93,19 +115,21 @@ place() {
   echo "Fetched ${tag} into ${dest}"
 }
 
-# An immutable, versioned release: an existing download of the same release is kept.
-fetch() {
-  local tag="$1" name="$2" dest="${ROOT_DIR}/web/public/$3"
+# A bundle pinned to one versioned build (scripts/bundles.pin.json): its tar must have the pinned
+# SHA-256, which the copy records in PIN. A copy of that build is kept without asking the network.
+fetch_pinned() {
+  local tag="$1" name="$2" dest="${ROOT_DIR}/web/public/$3" digest="$4"
   if [[ -n "${IDENTITY}" ]]; then
-    printf '%s immutable web/public/%s\n' "${tag}" "$3"
+    printf '%s %s web/public/%s\n' "${tag}" "${digest}" "$3"
     return 0
   fi
-  if [[ -f "${dest}/RELEASE" && "$(cat "${dest}/RELEASE")" == "${tag}" ]]; then
+  if [[ -f "${dest}/PIN" && "$(cat "${dest}/PIN")" == "${tag} ${digest}" ]]; then
     return 0
   fi
   local work
   work="$(mktemp -d)"
-  unpack "${tag}" "${name}" "${work}"
+  unpack "${tag}" "${name}" "${work}" "${digest}"
+  printf '%s %s\n' "${tag}" "${digest}" > "${work}/bundle/PIN"
   place "${tag}" "${dest}" "${work}"
 }
 
@@ -235,11 +259,11 @@ fetch_rolling_files() {
 }
 
 for bundle in "${BUNDLES[@]}"; do
-  read -r kind release dest archive <<< "${bundle}"
+  read -r kind release dest archive digest <<< "${bundle}"
   case "${kind}" in
     files) fetch_rolling_files "${release}" "${dest}" ;;
     rolling) fetch_rolling "${release}" "${archive}" "${dest}" ;;
-    immutable) fetch "${release}" "${archive}" "${dest}" ;;
+    pinned) fetch_pinned "${release}" "${archive}" "${dest}" "${digest}" ;;
     *) exit 1 ;;
   esac
 done

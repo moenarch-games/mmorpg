@@ -1,0 +1,17 @@
+{
+  "$comment": [
+    "The bundles of scripts/bundles.json held at one build. scripts/fetch-bundles.sh downloads tarUrl",
+    "and refuses it unless its SHA-256 is tarSha256. A pin names an immutable <release>-v<N> release,",
+    "never the rolling <release>, whose files each publish replaces: a checksum of those broke main at",
+    "every upload (#507). Renovate moves a pin to the newest version in a pull request of its own; by",
+    "hand, copy the version's tar URL and the hash in its <archive>.tar.sha256. The three keys and their",
+    "order are asset-tooling's (README, 'Following a release with Renovate')."
+  ],
+  "pins": [
+    {
+      "release": "greyhaven-inn",
+      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/greyhaven-inn-v1/greyhaven.inn.tar",
+      "tarSha256": "4f0b2956327e445fc4ac84ded831b9395988d02ea8a87904f53039f71ef0d27e"
+    }
+  ]
+}

@@ -5,11 +5,10 @@
     "and crates/mmorpg-client/build.rs embeds it. To add a bundle, add one entry:",
     "  dest       its directory under web/public/; its last segment is the bundle's name, unique,",
     "             which build.rs looks it up by.",
-    "  release    the asset-tooling release tag it is published under.",
+    "  release    the asset-tooling release it is published under. It is rolling, read at whatever it",
+    "             currently holds (#507), unless scripts/bundles.pin.json pins one build of it.",
     "  archive    the release's <archive>.tar holding the whole bundle. Without it the release is",
     "             published file by file (#866) and each file is refreshed by its digest.",
-    "  immutable  true for a versioned release kept once downloaded; otherwise the release is",
-    "             rolling, read at whatever it currently holds (#507). Needs an archive.",
     "  native     false when the native client does not embed it; build.rs uses every other",
     "             entry and fails on one it never looks up.",
     "  about      what it is, for people."
@@ -73,9 +72,8 @@
     },
     {
       "dest": "buildings/greyhaven.inn",
-      "release": "greyhaven-inn-v1",
+      "release": "greyhaven-inn",
       "archive": "greyhaven.inn",
-      "immutable": true,
       "about": "The Greyhaven inn (#158)."
     },
     {
