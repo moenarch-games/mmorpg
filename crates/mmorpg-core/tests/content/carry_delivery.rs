@@ -373,3 +373,36 @@ fn a_carried_load_replays_from_a_snapshot_and_is_set_down_at_logout() {
     assert_eq!(refusal(&events), None, "{events:?}");
     assert_eq!(player.carried(), Some(LoadKind::Sack));
 }
+
+/// The world a checkpoint saves (#40) treats a carrier as leaving: its load is set down where it
+/// stands, or gone without footing, and the saved world can be restored.
+#[test]
+fn a_playerless_snapshot_sets_a_carried_load_down_as_a_departure_does() {
+    let mut player = porter_on_the_last_sack();
+    player.beside_cart();
+    player.lift(Some(quests::load_named("the last sack")));
+    let content = Arc::clone(player.zone.content());
+    let departed = |zone: &ZoneSimulation| {
+        let state = zone.snapshot().unwrap();
+        let mut copy = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
+        assert!(copy.remove_player(1));
+        copy.snapshot().unwrap()
+    };
+
+    assert_eq!(player.carried(), Some(LoadKind::Sack));
+    let standing = player.zone.playerless_snapshot().unwrap();
+    assert!(ZoneSimulation::from_snapshot(standing.clone(), Arc::clone(&content)).is_ok());
+    assert!(standing.loads[0].placed.is_some());
+    assert_eq!(standing, departed(&player.zone));
+
+    // In a jump there is no footing.
+    player.send(ZoneCommand::Jump);
+    for _ in 0..3 {
+        player.zone.advance_tick().unwrap();
+    }
+    assert_eq!(player.carried(), Some(LoadKind::Sack));
+    let airborne = player.zone.playerless_snapshot().unwrap();
+    assert!(ZoneSimulation::from_snapshot(airborne.clone(), Arc::clone(&content)).is_ok());
+    assert!(airborne.loads.is_empty());
+    assert_eq!(airborne, departed(&player.zone));
+}

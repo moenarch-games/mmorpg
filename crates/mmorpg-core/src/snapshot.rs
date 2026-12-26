@@ -507,6 +507,8 @@ impl CanonicalZoneSnapshot {
     /// a restored simulation (#1003). Its unit, party view and reward receipts go, its minions
     /// vanish with it, and every creature, forced move and remaining player drops it from
     /// threat, casts, charges, selection and corpse claims. An absent player changes nothing.
+    /// A load it still carries is gone: the record knows no ground to set it down on, which
+    /// [`ZoneSimulation::playerless_snapshot`] does first.
     pub fn depart_player(&mut self, player_id: PlayerId) -> bool {
         let Some(index) = self
             .players
@@ -521,6 +523,8 @@ impl CanonicalZoneSnapshot {
                 .retain(|shot| shot.owner != EntityRef::Player(player_id));
         }
         self.parties.retain(|(player, _)| *player != player_id);
+        self.loads
+            .retain(|load| load.player != player_id || !load.carried());
         if let Some(rewards) = &mut self.rewards {
             rewards.remove_player(player_id);
         }
@@ -618,6 +622,7 @@ impl ZoneSimulation {
     /// their own records. It restores no second simulation or physics world.
     pub fn playerless_snapshot(&self) -> Result<CanonicalZoneSnapshot, ZoneError> {
         let mut snapshot = self.snapshot()?;
+        snapshot.loads = self.departed_loads();
         let players: Vec<PlayerId> = self.players.keys().copied().collect();
         for player_id in players {
             snapshot.depart_player(player_id);

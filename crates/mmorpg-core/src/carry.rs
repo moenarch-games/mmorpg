@@ -372,16 +372,21 @@ impl ZoneSimulation {
 
     /// Puts the player's carried load down at `feet`.
     fn place_load(&mut self, player_id: PlayerId, feet: [i32; 3], now: u64) {
-        let facing = self
-            .players
-            .get(&player_id)
-            .map_or(0, |player| player.facing);
+        let placed = self.placed_at(player_id, feet, now);
         if let Some(load) = self.loads.get_mut(&player_id) {
-            load.placed = Some(PlacedLoad {
-                at: feet,
-                facing,
-                until: now + u64::from(PLACED_LOAD_TICKS),
-            });
+            load.placed = Some(placed);
+        }
+    }
+
+    /// A load the player sets down at `feet`, turned as they are.
+    fn placed_at(&self, player_id: PlayerId, feet: [i32; 3], now: u64) -> PlacedLoad {
+        PlacedLoad {
+            at: feet,
+            facing: self
+                .players
+                .get(&player_id)
+                .map_or(0, |player| player.facing),
+            until: now + u64::from(PLACED_LOAD_TICKS),
         }
     }
 
@@ -408,13 +413,34 @@ impl ZoneSimulation {
         if !self.carrying(player_id) {
             return Ok(());
         }
-        match self.footing(player_id)? {
-            Some(feet) => self.place_load(player_id, feet, self.tick),
-            None => {
-                self.loads.remove(&player_id);
-            }
-        }
+        match self.released_load(player_id)? {
+            Some(load) => self.loads.insert(player_id, load),
+            None => self.loads.remove(&player_id),
+        };
         Ok(())
+    }
+
+    /// What is left of the player's load once they depart: a carried one set down where they
+    /// stand, `None` without footing.
+    fn released_load(&self, player_id: PlayerId) -> Result<Option<LoadState>, ZoneError> {
+        let Some(&load) = self.loads.get(&player_id) else {
+            return Ok(None);
+        };
+        if !load.carried() {
+            return Ok(Some(load));
+        }
+        Ok(self.footing(player_id)?.map(|feet| LoadState {
+            placed: Some(self.placed_at(player_id, feet, self.tick)),
+            ..load
+        }))
+    }
+
+    /// Loads in player-ID order as if every player departed, for a playerless snapshot.
+    pub(crate) fn departed_loads(&self) -> Vec<LoadState> {
+        self.loads
+            .keys()
+            .filter_map(|&player_id| self.released_load(player_id).unwrap_or(None))
+            .collect()
     }
 
     /// Drops every load of the quests the player abandons: a source no active quest needs
