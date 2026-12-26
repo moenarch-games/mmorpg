@@ -235,6 +235,11 @@ export type FaceFeature = {
 /** The face morphs of the loaded Ranger entry: the nodes carrying them and the features. */
 type FaceLook = { nodes: readonly string[]; features: readonly FaceFeature[] };
 const dressKey = (dress: Dress) => JSON.stringify(dress);
+/**
+ * Figures kept for units that left the drawn ones, the longest gone dropped first. Walking about Greyhaven, twelve serve
+ * nearly every return and, in a crowd of 48 players, three in four; each holds about 2 MiB of geometry.
+ */
+const KEPT_FIGURES = 12;
 /** The rest (idle) clip a model is measured in, from the shared presenter's clip table. */
 export type RestClip = (kind: QuaterniusKind) => string;
 
@@ -2628,6 +2633,12 @@ export class QuaterniusUnits {
   /** The monsters' coarser levels of detail (#1704) by `kind/variant`. */
   readonly #levels = new Map<string, Asset | "loading" | "failed">();
   readonly #instances = new Map<string, Instance>();
+  /**
+   * The figures of units that left, by unit, longest gone first: off the drawn roots, whole for the unit's return. Units
+   * at the edge of what a client is told of come and go all the time, and making a figure again clones, dresses and
+   * merges it in one task.
+   */
+  readonly #kept = new Map<string, Instance>();
   /** Only suppress the capsule drawing once a compatible model actually took this sample. */
   readonly fitted = new Set<FightLines>();
   /**
@@ -2949,7 +2960,9 @@ export class QuaterniusUnits {
         load: unit.kind === "Ranger" && !unit.resident && unit.chore?.item.startsWith("equipment.load.") ? unit.chore : null,
         level,
       };
-      const changed = !instance || instance.kind !== unit.kind || instance.dress !== dressKey(dress);
+      const key = dressKey(dress);
+      instance ??= this.#takeKept(unit.id, unit.kind, key);
+      const changed = !instance || instance.kind !== unit.kind || instance.dress !== key;
       if (changed && unit.kind === "Ranger" && asset.itemsReady &&
         !asset.itemsReady(dress.figure ?? figureKeys().male, [...lookItems(dress.loadout, dress.headwear, dress.hair), ...detailItems(dress.detail),
           // A body draws its default piece for a style it lacks (#1373): that piece must have loaded too (#1374).
@@ -2989,7 +3002,7 @@ export class QuaterniusUnits {
       }
     }
     for (const [id, instance] of this.#instances) {
-      if (!seen.has(id) && !this.#keepDuring?.has(id)) { this.#drop(id, instance); }
+      if (!seen.has(id) && !this.#keepDuring?.has(id)) { this.#keep(id, instance); }
     }
     return origins;
   }
@@ -3109,6 +3122,35 @@ export class QuaterniusUnits {
       swingHanging(model, instance.held, unit.swing);
     }
     instance.chains?.apply(model, unit.chains);
+  }
+
+  /** Takes a unit that left out of the drawn ones and keeps its figure, dropping the longest gone past the bound. */
+  #keep(id: string, instance: Instance): void {
+    this.#instances.delete(id);
+    this.#kept.set(id, instance);
+    this.#rootsChanged = true;
+    this.#rootsRevision += 1;
+    for (const [oldest, gone] of this.#kept) {
+      if (this.#kept.size <= KEPT_FIGURES) { break; }
+      this.#kept.delete(oldest);
+      this.#drop(oldest, gone);
+    }
+  }
+
+  /** Draws `id`'s kept figure again when it still has the look asked for, posed anew; one of another look is dropped. */
+  #takeKept(id: string, kind: QuaterniusKind, dress: string): Instance | undefined {
+    const instance = this.#kept.get(id);
+    if (!instance) { return undefined; }
+    this.#kept.delete(id);
+    if (instance.kind !== kind || instance.dress !== dress) {
+      this.#drop(id, instance);
+      return undefined;
+    }
+    instance.posed = null;
+    this.#instances.set(id, instance);
+    this.#rootsChanged = true;
+    this.#rootsRevision += 1;
+    return instance;
   }
 
   #drop(id: string, instance: Instance): void {
@@ -3271,6 +3313,8 @@ export class QuaterniusUnits {
 
   clear(): void {
     for (const [id, instance] of this.#instances) { this.#drop(id, instance); }
+    for (const [id, instance] of this.#kept) { this.#drop(id, instance); }
+    this.#kept.clear();
     this.#disposeRetired(Infinity);
   }
 

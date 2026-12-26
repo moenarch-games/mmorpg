@@ -35,15 +35,32 @@ describe("dropped unit materials", () => {
   test("a dropped unit's materials are disposed two updates later", () => {
     const presented = units();
     const disposed = new Set<THREE.Material>();
-    presented.update([request(0, true, 0)], viewer);
+    const own = (frame: number) => [{ ...request(0, true, frame), headwear: true }];
+    presented.update(own(0), viewer);
     const old = watched(presented, disposed);
     expect(old.length).toBeGreaterThan(0);
-    // The unit leaves (a changed look drops it the same way): its replacement's first frames still find the programs.
-    presented.update([request(1, true, 1)], viewer);
+    // Its look changes, which drops the figure: its replacement's first frames still find the programs.
+    const capped = { ...viewer, headwear: "ranger-cap" as const };
+    presented.update(own(1), capped);
     expect(disposed.size).toBe(0);
-    presented.update([request(1, true, 2)], viewer);
+    presented.update(own(2), capped);
     expect(disposed.size).toBe(0);
-    presented.update([request(1, true, 3)], viewer);
+    presented.update(own(3), capped);
+    expect(disposed.size).toBe(old.length);
+    expect(old.every((material) => disposed.has(material))).toBe(true);
+  });
+
+  test("a unit that left keeps its materials until its kept figure is dropped, and two updates more", () => {
+    const presented = units();
+    const disposed = new Set<THREE.Material>();
+    presented.update([request(0, true, 0)], viewer);
+    const old = watched(presented, disposed);
+    // Twelve figures are kept: unit 0's is dropped when the thirteenth leaves, as unit 13 comes.
+    for (let index = 1; index <= 14; index += 1) {
+      presented.update([request(index, true, index)], viewer);
+      expect(disposed.size).toBe(0);
+    }
+    presented.update([request(14, true, 15)], viewer);
     expect(disposed.size).toBe(old.length);
     expect(old.every((material) => disposed.has(material))).toBe(true);
   });
