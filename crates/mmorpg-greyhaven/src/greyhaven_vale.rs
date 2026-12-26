@@ -963,7 +963,7 @@ static ROAD_PROFILES: LazyLock<Vec<Vec<i32>>> = LazyLock::new(|| {
             let mut heights: Vec<i32> = (0..=length / ROAD_SAMPLE_UNITS + 1)
                 .map(|step| {
                     let [x, z] = point_along(&road.points, step * ROAD_SAMPLE_UNITS);
-                    ungraded_ground(x, z)
+                    ungraded_ground(x, z, beyond_core(x, z))
                 })
                 .collect();
             for _ in 0..2 {
@@ -1010,8 +1010,8 @@ static ROAD_PROFILES: LazyLock<Vec<Vec<i32>>> = LazyLock::new(|| {
 /// region's designed roads graded into it beyond the core (#816), except where a road fords a
 /// river.
 fn zone_ground(x: i32, z: i32) -> i32 {
-    let ground = ungraded_ground(x, z);
     let outside = beyond_core(x, z);
+    let ground = ungraded_ground(x, z, outside);
     if outside <= 0 {
         return ground;
     }
@@ -1038,15 +1038,15 @@ fn zone_ground(x: i32, z: i32) -> i32 {
 
 /// The zone's ground at a grid sample `(x, z)` before its roads are graded (#816): the authored
 /// ground on [`CORE`], the designed landscape from [`terrain::BLEND_UNITS`] beyond it, and
-/// between them a smooth blend from the nearest authored sample.
-fn ungraded_ground(x: i32, z: i32) -> i32 {
+/// between them a smooth blend from the nearest authored sample. `beyond` is the sample's
+/// [`beyond_core`].
+fn ungraded_ground(x: i32, z: i32, beyond: i64) -> i32 {
     let authored = |x: i32, z: i32| {
         authored_ground(
             (x - terrain::ORIGIN[0]) / terrain::STEP,
             (z - terrain::ORIGIN[1]) / terrain::STEP,
         )
     };
-    let beyond = beyond_core(x, z);
     if beyond <= 0 {
         return authored(x, z);
     }
@@ -1086,6 +1086,13 @@ pub fn terrain_at_refinement(name: &str, through: bool) -> Option<Terrain> {
 /// and the reference to roll back to. No rule or client stands on it.
 #[must_use]
 pub fn unrefined_terrain() -> Terrain {
+    // Built once: the zone's terrain and the grounds its refinements were authored on
+    // ([`ground_under_refinements`]) both start from it.
+    static UNREFINED: LazyLock<Terrain> = LazyLock::new(build_unrefined_terrain);
+    UNREFINED.clone()
+}
+
+fn build_unrefined_terrain() -> Terrain {
     let (columns, rows) = (
         i32::from(terrain::ZONE_COLUMNS),
         i32::from(terrain::ZONE_ROWS),
