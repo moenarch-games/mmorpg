@@ -29,7 +29,7 @@ mmorpg-presentation = { workspace = true, features = ["fetched-nature-dressing"]
 mmorpg-client-model.workspace = true
 # The local zone host (#1160): gameplay only, never presentation; this crate exports it.
 mmorpg-local-host.workspace = true
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.154"
 # The wire boundary (#541): decoded projections and commands cross as plain JS
 # values, and their TypeScript types are generated from the Rust types.
