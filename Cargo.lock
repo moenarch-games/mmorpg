@@ -6184,7 +6184,7 @@ checksum = "5974e397833d890f2f74963408e0d4a6cd8eda2f6a445ae06750291b5d7a997e"
 [[package]]
 name = "runtime-profiler"
 version = "0.1.0"
-source = "git+https://github.com/moritzbrantner/runtime-profiler.git?branch=main#2f122518f55adbe98dd9c3a855120af11610515a"
+source = "git+https://github.com/moritzbrantner/runtime-profiler.git?branch=main#81226e3a3aa06cf0a6adce1803c829ca6448bfc4"
 dependencies = [
  "anyhow",
  "clap",
