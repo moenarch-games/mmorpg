@@ -11,7 +11,7 @@ use mmorpg_client_model::combat_text::{COMBAT_TEXT_MS, CombatTextFeed, MAX_FLOAT
 pub use mmorpg_client_model::combat_text::{CombatText, CombatTextKind};
 use mmorpg_client_model::nameplates::{self, NameplateOptions};
 use mmorpg_client_model::theme::{self, GameColors, Rgba};
-use mmorpg_core::{EntityKind, EntityRef, QuestMarker, QuestSheet, ZoneSnapshot};
+use mmorpg_core::{EntityRef, QuestMarker, QuestSheet, ZoneSnapshot};
 // std's on native targets; in a browser the page's clock (#1291).
 use std::{collections::VecDeque, time::Duration};
 use web_time::Instant;
@@ -89,11 +89,6 @@ impl FloatingTexts {
             .retain(|(_, born, _)| now.saturating_duration_since(*born) < COMBAT_TEXT_LIFETIME);
         self.entries.iter()
     }
-}
-
-/// Nameplate colour by disposition, as the target frame.
-pub fn plate_color(kind: EntityKind, hostile: bool) -> Color32 {
-    color(game().disposition(kind, hostile))
 }
 
 /// What the nameplates read besides the projection: the stored options, the motion preference

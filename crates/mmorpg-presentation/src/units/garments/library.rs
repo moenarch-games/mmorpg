@@ -37,8 +37,6 @@ pub struct Texture {
     pub layer: u32,
     /// The texture repeats every this many metres of the garment's `TEXCOORD_0`.
     pub metres_per_tile: f32,
-    /// The average shading of its neutral base colour (it scales a tint).
-    pub mean_shade: f32,
     pub roughness: f32,
     pub metallic: f32,
 }
@@ -59,10 +57,6 @@ pub struct MeshVariant {
     pub variant: String,
     /// Body region nodes (`body.torso`, …) it covers: the wearer stops drawing them.
     pub hides: Vec<String>,
-    /// The glTF nodes drawing it.
-    pub nodes: Vec<String>,
-    /// The morph targets it carries, under the body's names.
-    pub morphs: Vec<String>,
 }
 
 /// A garment mesh: one shape in one slot, fitted to both bodies.
@@ -97,8 +91,6 @@ pub struct Library {
     /// Named linear RGB tints.
     pub palette: BTreeMap<String, [f32; 3]>,
     pub meshes: BTreeMap<String, Mesh>,
-    /// Every body region node a garment may hide.
-    pub regions: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -109,8 +101,6 @@ struct Descriptor {
     textures: Vec<TextureJson>,
     palette: Vec<PaletteJson>,
     meshes: Vec<MeshJson>,
-    #[serde(default)]
-    regions: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -133,8 +123,6 @@ struct TextureJson {
     family: String,
     index: u32,
     metres_per_tile: f32,
-    #[serde(default = "one")]
-    mean_shade: f32,
     #[serde(default = "one")]
     roughness: f32,
     #[serde(default)]
@@ -176,10 +164,6 @@ struct VariantJson {
     variant: String,
     #[serde(default)]
     hides: Vec<String>,
-    #[serde(default)]
-    nodes: Vec<String>,
-    #[serde(default)]
-    morphs: Vec<String>,
 }
 
 impl Library {
@@ -234,7 +218,6 @@ impl Library {
                     family: texture.family,
                     layer: texture.index,
                     metres_per_tile: texture.metres_per_tile,
-                    mean_shade: texture.mean_shade,
                     roughness: texture.roughness,
                     metallic: texture.metallic,
                 })
@@ -264,8 +247,6 @@ impl Library {
                 let fitted = MeshVariant {
                     variant: variant.variant,
                     hides: variant.hides,
-                    nodes: variant.nodes,
-                    morphs: variant.morphs,
                 };
                 match Figure::of_body(&variant.figure) {
                     Some(Figure::Male) => male = Some(fitted),
@@ -295,7 +276,6 @@ impl Library {
                 .map(|colour| (colour.id, colour.rgb))
                 .collect(),
             meshes,
-            regions: descriptor.regions,
         })
     }
 

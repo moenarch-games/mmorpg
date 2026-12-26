@@ -475,7 +475,7 @@ fn export(name: &str, margin: i32, base: Option<&str>) -> Result<Fixture, String
         }
     }
 
-    let checks = checks(&window, &rules, &area_layer, subject.id(), &sites, &meshes);
+    let checks = checks(&window, &rules, &area_layer, subject.id(), &sites);
     let mut area_samples: BTreeMap<u32, usize> = BTreeMap::new();
     for &id in &area_layer {
         *area_samples.entry(id).or_default() += 1;
@@ -1184,7 +1184,6 @@ fn checks(
     areas: &[u32],
     subject: AreaId,
     sites: &[Site],
-    meshes: &[[[i32; 2]; 2]],
 ) -> Checks {
     let exact = bit("structure")
         | bit("mesh")
@@ -1215,7 +1214,6 @@ fn checks(
             let footprint = sites
                 .iter()
                 .filter_map(|site| site.footprint)
-                .chain(meshes.iter().copied())
                 .any(|bounds| within(&bounds, x, z, 0));
             if footprint && rules & exact == 0 {
                 checks.uncovered_footprint_samples += 1;

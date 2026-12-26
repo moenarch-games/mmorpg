@@ -17,9 +17,6 @@ fn rgb(value: &Value) -> [f32; 3] {
 fn every_world_prop_region_and_day_phase_matches_pages_submitted_content() {
     let (cases, output) = reference::shared();
     for (request, expected) in cases.iter().zip(output["scenes"].as_array().unwrap()) {
-        if request["kind"] != "world" {
-            continue;
-        }
         let name = request["name"].as_str().unwrap();
         eprintln!("world reference {name}");
         let world = WorldScene::new(&mmorpg_scenery::greyhaven_vale_scenery());

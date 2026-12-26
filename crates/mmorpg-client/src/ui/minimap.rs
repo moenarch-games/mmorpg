@@ -191,9 +191,9 @@ impl Minimap {
         for area in exploration
             .areas
             .iter()
-            .filter(|area| area.discovered && rules::landmark_in_range(area.center(), origin))
+            .filter(|area| area.discovered && rules::landmark_in_range(area.centre, origin))
         {
-            let at = to_screen(area.center());
+            let at = to_screen(area.centre);
             if (at - centre).length() > radius - 6.0 {
                 continue;
             }

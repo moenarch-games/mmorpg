@@ -118,16 +118,6 @@ const RANGER_LOOK: &[ZoneLook] = &[
     look("metal", "iron", "iron"),
 ];
 
-/// The Peasant's linen shirt with tan leather and brass (`peasant`).
-const PEASANT_LOOK: &[ZoneLook] = &[
-    look("cloth", "linen", "linen"),
-    look("leather", "leather", "tan"),
-    look("metal", "brass", "brass"),
-];
-
-/// The Peasant's walnut wool trousers.
-const PEASANT_TROUSERS_LOOK: &[ZoneLook] = &[look("cloth", "wool", "walnut")];
-
 /// The Ranger's hood, the one item in the `helm` slot.
 pub const RANGER_HOOD: GarmentItem = wear(HELM_SLOT, "ranger.hood", RANGER_LOOK);
 /// The Ranger's tunic.
@@ -143,16 +133,6 @@ pub const RANGER_OUTFIT: [GarmentItem; 7] = [
     wear("legs", "ranger.trousers", RANGER_LOOK),
     wear("boots", "ranger.boots", RANGER_LOOK),
 ];
-
-/// The Peasant's shirt.
-pub const PEASANT_SHIRT: GarmentItem = wear("chest", "peasant.shirt", PEASANT_LOOK);
-/// The Peasant's trousers.
-pub const PEASANT_TROUSERS: GarmentItem = wear("legs", "peasant.trousers", PEASANT_TROUSERS_LOOK);
-/// The Peasant's boots.
-pub const PEASANT_BOOTS: GarmentItem = wear("boots", "peasant.boots", PEASANT_LOOK);
-
-/// The Peasant's shirt, trousers and boots.
-pub const PEASANT_OUTFIT: [GarmentItem; 3] = [PEASANT_SHIRT, PEASANT_TROUSERS, PEASANT_BOOTS];
 
 /// The Warden (`class.warden`): the knight's plate in steel over a teal arming coat, a teal
 /// tabard edged in ash.

@@ -551,7 +551,6 @@ impl GameUi {
     pub(super) fn bags(
         &mut self,
         ctx: &egui::Context,
-        _frame: &UiFrame<'_>,
         snapshot: &ZoneSnapshot,
         intents: &mut Vec<UiIntent>,
     ) {
@@ -649,7 +648,6 @@ impl GameUi {
     pub(super) fn character(
         &mut self,
         ctx: &egui::Context,
-        _frame: &UiFrame<'_>,
         snapshot: &ZoneSnapshot,
         intents: &mut Vec<UiIntent>,
     ) {

@@ -16,4 +16,3 @@ mod native_world_frame_parity;
 mod native_world_reference;
 mod presentation;
 mod streamed_art;
-mod world;

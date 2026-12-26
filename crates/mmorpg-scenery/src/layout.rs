@@ -6,16 +6,7 @@ use mmorpg_core::ZoneDefinition;
 use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_greyhaven::greyhaven_vale::layout::{self as core_layout, DecorationKind};
 
-pub use core_layout::Decoration;
-
 use crate::{Prop, PropKind, Scenery, base_half_extents, base_scenery, dressing_prop};
-
-/// The layout's decorations, validated by core.
-pub fn decorations(source: &str) -> Result<Vec<Decoration>, String> {
-    core_layout::parse(source)
-        .map(|layout| layout.decoration)
-        .map_err(|error| error.to_string())
-}
 
 /// The drawn kind of a decoration prefab.
 #[must_use]

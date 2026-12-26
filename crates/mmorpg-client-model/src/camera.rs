@@ -108,12 +108,6 @@ impl OrbitCamera {
         self.invert_vertical_look = invert_vertical_look;
     }
 
-    /// The view's pitch in radians, positive with the eye raised (looking down).
-    #[must_use]
-    pub fn pitch(&self) -> f64 {
-        self.pitch
-    }
-
     /// A swing's aim from this view (#1319), yaw units, positive up: looking down from the
     /// resting pitch aims the slash low, looking up aims it high, one for one, within the zone's
     /// bounds (`mmorpg_core::trace::clamp_aim`).

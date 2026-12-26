@@ -29,8 +29,6 @@ pub const BRAM_TOLLY: NpcId = NpcId::new(56);
 pub const GRANARY_HANDS: [NpcId; 3] = [NpcId::new(57), NpcId::new(58), NpcId::new(59)];
 /// Ena's barn, the western hamlet's fifth farmland building.
 pub const GRANARY: u32 = *super::ids::FARMLAND_BUILDINGS.start() + 4;
-/// The granary raiders' spawn IDs.
-pub const RAIDER_IDS: std::ops::RangeInclusive<u32> = 1_420..=1_431;
 /// What a granary hand can take, as Millbrook's farmfolk.
 pub const HAND_HEALTH: u32 = 240;
 

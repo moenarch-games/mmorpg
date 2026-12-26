@@ -451,18 +451,6 @@ impl WindowRenderer {
         Ok(colors)
     }
 }
-/// Explicit native GPU smoke over the production frame adapter.
-pub async fn render_offscreen(
-    world: &WorldScene,
-    units: &[SceneDraw],
-    hud: &[HudRect],
-    view: CameraView,
-) -> Result<usize, ClientError> {
-    let mut frame = world.frame(0., true, view.eye, None);
-    frame.draws.extend_from_slice(units);
-    render_offscreen_frame(&frame, hud, view).await
-}
-
 /// Reads the complete production frame, including asynchronously installed ambient detail.
 pub async fn render_offscreen_frame(
     frame: &WorldFrame,
@@ -524,9 +512,6 @@ async fn readback_sequence(
     let (mut renderer, texture) = offscreen([width, height]).await?;
     let view = texture.create_view(&Default::default());
     let mut frames = frames.into_iter().peekable();
-    if frames.peek().is_none() {
-        return Err("native readback requires at least one frame".into());
-    }
     #[cfg(test)]
     let mut first = true;
     while let Some((frame, camera)) = frames.next() {
@@ -668,64 +653,13 @@ async fn offscreen_frame_pixels(
     frame.draws.extend_from_slice(units);
     readback(&frame, &[], view, SMOKE_SIZE, None).await
 }
-// Compatibility for the existing explicit GPU regression fixtures. The live
-// application submits SceneDraws directly; these boxes use that same adapter.
 #[cfg(test)]
 async fn offscreen_pixels(
     world: &WorldScene,
-    boxes: &[crate::presentation::SceneBox],
     hud: &[HudRect],
     view: CameraView,
 ) -> Result<Vec<u8>, ClientError> {
-    let mut frame = world.frame(0., false, view.eye, None);
-    let cube = Arc::new(three_d_core::Mesh::unit_cube());
-    for (i, b) in boxes.iter().enumerate() {
-        let (s, c) = b.yaw.sin_cos();
-        let [x, y, z] = b.size;
-        let [tx, ty, tz] = b.position;
-        frame.draws.push(SceneDraw {
-            id: format!("compatibility-box-{i}").into(),
-            resource_key: "compatibility-cube".into(),
-            mesh: Arc::clone(&cube),
-            model: three_d_animation::Mat4 {
-                elements: [
-                    c * x,
-                    0.,
-                    -s * x,
-                    0.,
-                    0.,
-                    y,
-                    0.,
-                    0.,
-                    s * z,
-                    0.,
-                    c * z,
-                    0.,
-                    tx,
-                    ty,
-                    tz,
-                    1.,
-                ],
-            },
-            material: crate::world::DrawMaterial {
-                color: b.color.map(|v| {
-                    if v <= 0.0031308 {
-                        v * 12.92
-                    } else {
-                        1.055 * v.powf(1. / 2.4) - 0.055
-                    }
-                }),
-                opacity: 1.,
-                unlit: false,
-                emissive: [0.; 3],
-                double_sided: false,
-                ground: None,
-                water: None,
-                texture: None,
-            },
-            skin: None,
-        });
-    }
+    let frame = world.frame(0., false, view.eye, None);
     readback(&frame, hud, view, SMOKE_SIZE, None).await
 }
 /// The views `outpost_frame_time` and the browser profile (`browser`, #1291) time, the debug
@@ -847,7 +781,7 @@ mod tests {
                     },
                 ),
             ] {
-                let pixels = offscreen_pixels(&world, &[], &[], view).await.unwrap();
+                let pixels = offscreen_pixels(&world, &[], view).await.unwrap();
                 let colours: std::collections::BTreeSet<_> = pixels
                     .as_chunks::<4>()
                     .0
@@ -4361,10 +4295,7 @@ mod tests {
                 let gap = match act {
                     Directed(_) => 110,
                     Cleave => 130,
-                    Chain => std::env::var("MMORPG_COMBAT_GAP")
-                        .ok()
-                        .and_then(|g| g.parse().ok())
-                        .unwrap_or(130),
+                    Chain => 130,
                     Running => 650,
                     Shot => 600,
                     Jump | Roll | Land | Recover | Death | Beast | Monster(_) | Raise | Rim
@@ -7245,7 +7176,7 @@ mod tests {
                 crate::hud::rects(&hud),
                 crate::hud::rects(&drained),
             ] {
-                frames.push(offscreen_pixels(&world, &[], &rects, view).await.unwrap());
+                frames.push(offscreen_pixels(&world, &rects, view).await.unwrap());
             }
             save_smoke_frame("combat-hud.ppm", &frames[1]);
             let changed = |left: &[u8], right: &[u8]| {

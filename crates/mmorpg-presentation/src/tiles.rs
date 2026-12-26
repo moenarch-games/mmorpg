@@ -51,8 +51,6 @@ pub const CHUNK_SIDES: [usize; 2] = [2, 4];
 /// Several tiles' far levels merged into one draw per ground.
 #[derive(Clone, Debug)]
 pub struct FarChunk {
-    /// Tiles a side.
-    pub side: usize,
     /// The tiles it covers.
     pub tiles: Vec<usize>,
     pub far: Vec<Draw>,
@@ -498,7 +496,7 @@ impl Tiles {
                         }
                     })
                     .collect();
-                chunks.push(FarChunk { side, tiles, far });
+                chunks.push(FarChunk { tiles, far });
             }
         }
         chunks

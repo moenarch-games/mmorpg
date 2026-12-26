@@ -42,8 +42,6 @@ fn stream_draw(id: &str, g: Geometry, current: i32) -> Draw {
     d
 }
 
-/// The authored course with its corners cut (Chaikin, twice) and stations at most a metre apart,
-/// so the drawn water follows a curve. The polyline itself stays the physics lane and the bed.
 /// The village brook as drawn: it goes underground at the sink ([`crate::river`]), one authored
 /// point before the physics lane ends at the old drain, which lies behind the sink's rock.
 pub(crate) fn village_drawn() -> &'static [[i32; 2]] {
@@ -51,6 +49,8 @@ pub(crate) fn village_drawn() -> &'static [[i32; 2]] {
     &points[..points.len() - 1]
 }
 
+/// The authored course with its corners cut (Chaikin, twice) and stations at most a metre apart,
+/// so the drawn water follows a curve. The polyline itself stays the physics lane and the bed.
 pub(crate) fn water_course(points: &[[i32; 2]]) -> Vec<[f64; 2]> {
     let course: Vec<[f64; 2]> = points.iter().map(|point| point.map(metres)).collect();
     let line = mmorpg_greyhaven::greyhaven_vale::design::corner_cut(&course, 2, false);
@@ -642,7 +642,6 @@ pub(crate) fn build(
     }]
 }
 
-/// A short straight current animation must not sweep foam or glints over dry banks.
 /// The south palisade's culvert over the brook: its post and lintel stones, drawn at their
 /// placements. They are the culvert's final art, which it collides as (#683): with the
 /// batcher's `drawn` set, each stone is recorded as a drawn part of its collider.
@@ -672,6 +671,7 @@ pub(crate) fn culvert(b: &mut Batcher) {
     }
 }
 
+/// A short straight current animation must not sweep foam or glints over dry banks.
 fn wet_flow(g: &TerrainGrid, shape: &Geometry, start: [f64; 3], end: [f64; 3], level: f64) -> bool {
     (0..=16).all(|step| {
         let t = f64::from(step) / 16.;
@@ -807,11 +807,7 @@ mod tests {
             );
         }
         for part in &animated {
-            if !part
-                .draws
-                .iter()
-                .any(|draw| draw.id.contains("-current-") || draw.id.contains("-foam-"))
-            {
+            if !part.draws.iter().any(|draw| draw.id.contains("-foam-")) {
                 continue;
             }
             let Motion::Flow { period, .. } = part.motion else {

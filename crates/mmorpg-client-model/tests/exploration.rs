@@ -75,7 +75,7 @@ fn discoveries_and_quest_hints_follow_the_received_sheets() {
         .iter()
         .find(|candidate| candidate.id == area)
         .unwrap();
-    assert_eq!(hint.center, shown.center());
+    assert_eq!(hint.center, shown.centre);
     assert!(hint.radius > 0.0);
     assert_eq!(hint.quest, quest.get());
 

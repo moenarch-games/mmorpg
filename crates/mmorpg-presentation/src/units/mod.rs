@@ -637,12 +637,6 @@ impl UnitPresenter {
         self.blend = blend.clamped();
     }
 
-    /// The blend in use.
-    #[must_use]
-    pub const fn blend(&self) -> imported::Blend {
-        self.blend
-    }
-
     /// The client has loaded the residents' appearance presets (#418): once the Ranger is ready
     /// too, the named residents can be drawn in their own outfits.
     pub fn residents_ready(&mut self) {
@@ -1728,7 +1722,6 @@ impl UnitPresenter {
         StrikeAim::new(side, mmorpg_core::lane_of(to.position[1] - feet))
     }
 
-    /// `entity` reacts to a blow the zone resolved (#538), when its model has the reaction.
     /// Shows `source`'s timed swing (#679) of `strike` fitted to the zone's phases: the slash
     /// winds up to its held peak during the `[startup, active]` ticks' startup and swings
     /// through from the active phase. The viewer's own prepared wind-up continues into it.
@@ -1873,6 +1866,7 @@ impl UnitPresenter {
         self.reactions = seen;
     }
 
+    /// `entity` reacts to a blow the zone resolved (#538), when its model has the reaction.
     fn react(
         &mut self,
         snapshot: &ZoneSnapshot,
@@ -2323,7 +2317,7 @@ impl UnitPresenter {
             &mut self.resources,
             cue,
             base,
-            interaction_cue::spot_radius(radius),
+            metres(radius),
         ));
     }
 
@@ -3634,7 +3628,6 @@ impl UnitPresenter {
         }
         // Minions, Mirefins and ogres have imported models (#1704) and are never drawn here.
         let family = template.map(|t| t.family);
-        let accent = family.map_or(0x4f9d5d, |f| creatures::accent(&unit.record, f));
         let half = half.map(f64::from);
         if family.is_some()
             || matches!(entity, EntityRef::Npc(id) if self.content.npc(id).is_some())
@@ -3650,7 +3643,11 @@ impl UnitPresenter {
                 life,
             );
         }
-        let c = if dead { shade(accent, 0.45) } else { accent };
+        let c = if dead {
+            shade(0x4f9d5d, 0.45)
+        } else {
+            0x4f9d5d
+        };
         let mut body = vec![self.resources.primitive(
             format!("{id}-body"),
             Primitive::Box(if dead {

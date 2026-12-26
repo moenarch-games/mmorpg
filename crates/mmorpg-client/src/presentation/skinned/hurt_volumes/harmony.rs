@@ -24,8 +24,6 @@ use mmorpg_core::hurt::{self, PoseBlend};
 use mmorpg_core::physics::Vec3i;
 use std::fmt::Write as _;
 
-/// Centimetres a zone unit is.
-const CM_PER_UNIT: f32 = 1.;
 /// The player's height in centimetres.
 const PLAYER_CM: f32 = 180.;
 
@@ -286,11 +284,11 @@ impl Collider {
         let bottom = trim[0] as f32;
         let box_top = height - trim[1] as f32;
         Self {
-            r: r * CM_PER_UNIT,
-            bottom: bottom * CM_PER_UNIT,
+            r,
+            bottom,
             // A body wider than tall is a ball on its feet, above its box (#1692).
-            top: box_top.max(bottom + 2. * r) * CM_PER_UNIT,
-            box_top: box_top * CM_PER_UNIT,
+            top: box_top.max(bottom + 2. * r),
+            box_top,
         }
     }
 

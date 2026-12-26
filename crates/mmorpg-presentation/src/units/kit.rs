@@ -149,52 +149,6 @@ impl Resources {
                 .or_insert_with(|| Arc::new(build())),
         )
     }
-    pub fn draw(&mut self, id: String, shape: &str, c: u32, f: Frame, s: V) -> Draw {
-        let key = format!("humanoid:{shape}");
-        let mesh = self.mesh(&key, || match shape {
-            "limb" => {
-                let mut g = Geometry::default();
-                g.add(&frustum(8, 0.78, true, true, 0.), rx(PI));
-                g
-            }
-            "skirt" => {
-                let mut g = Geometry::default();
-                g.add(&frustum(10, 1.45, true, false, 0.), rx(PI));
-                g
-            }
-            "post" => frustum(8, 1., true, true, 0.),
-            "blob" => blob(1, true, 0., 0.),
-            "box" => box_shape(),
-            "cone" => frustum(8, 0., true, true, 0.),
-            "disc" => frustum(14, 1., false, true, 0.),
-            _ => frustum(
-                4,
-                shape
-                    .strip_prefix("torso-")
-                    .and_then(|s| s.parse::<f64>().ok())
-                    .unwrap_or(100.)
-                    / 100.,
-                false,
-                true,
-                0.5,
-            ),
-        });
-        Draw {
-            id,
-            resource_key: key,
-            geometry: mesh,
-            model: model(f, s),
-            material: Material {
-                color: rgb(c),
-                emissive: [0.; 3],
-                opacity: 1.,
-                unlit: false,
-                double_sided: false,
-                ground: None,
-                water: None,
-            },
-        }
-    }
     pub fn primitive(&mut self, id: String, shape: Primitive, c: u32, f: Frame) -> Draw {
         let key = format!("unit-primitive:{shape:?}");
         let mesh = self.mesh(&key, || match shape {

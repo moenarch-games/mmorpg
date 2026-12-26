@@ -3,65 +3,19 @@
 //! (416 m × 388 m). It stays in the Greyhaven zone; entity positions travel as full `i32` units,
 //! so no zone boundary or loading step lies on the way.
 //!
-//! A mountain ridge (24–36 m) closes the Vale's southern side behind Southmeadow Downs. The
-//! South Road leaves the Vale Ring Road southwards and climbs a cliff notch through it: a cutting
-//! into the ridge's north face, a gorge east along its crest and a cutting south onto the
-//! plateau, 8 m above the Vale's floor. Every face of the ridge is steeper than the controllers
-//! climb (45°), so the notch is the only way across. The ridge's foot and the notch start 4 m
-//! beyond the Vale's old southern wall, past the edge of the ground the Vale had, so the Vale's
-//! own heightfield tile and everything that moves on it stay exactly as they were.
-//!
-//! On the plateau a farm road runs south past fenced fields to three hamlets of houses,
-//! farmhouses, barns, wells and windmills, with a keep-style tower as the landmark beside the
-//! road halfway down. Hamlets, fields and the tower stand on level ground; the land between them
-//! rolls gently and settles before the region's walls. Like the Vale's, every height is
-//! sampled on the terrain grid's 4 m lattice.
+//! A farm road runs south past fenced fields to three hamlets of houses, farmhouses, barns, wells
+//! and windmills, with a keep-style tower as the landmark beside the road halfway down. Hamlets,
+//! fields and the tower stand on level ground. Like the Vale's, every height is sampled on the
+//! terrain grid's 4 m lattice.
 
-use super::basin::{Along, Lane};
-use super::{Road, ids, on_terrain, smooth_q10, value_noise_q10};
+use super::{Road, ids, on_terrain};
 use mmorpg_core::{AreaId, StaticCollider, XzBounds};
 
-/// The region: the ridge and the plateau, out to the boundary walls.
+/// The region, out to the boundary walls.
 pub const BOUNDS: XzBounds = XzBounds {
     min: [-20_800, 20_800],
     max: [20_800, 64_000],
 };
-/// The plateau's level ground above the Vale's floor (8 m).
-pub const PLATEAU_Y: i32 = 800;
-/// The ridge (Z): its foot, the top of its north face, the top of its south face and the
-/// plateau at its southern foot.
-pub const RIDGE: [i32; 4] = [21_200, 22_000, 24_400, 25_200];
-/// The ridge's crest rises this high (24 m) …
-pub const CREST_UNITS: i64 = 2_400;
-/// … plus up to this much more (12 m) along its length.
-pub const CREST_VARIATION_UNITS: i64 = 1_200;
-/// The rolling land between the level patches rises and falls by up to this much (3 m).
-pub const ROLL_UNITS: i64 = 300;
-const SEED: u64 = 0x4641_524d_4c41_4e44;
-
-/// The cliff notch: the cutting into the ridge's north face, the gorge east along its crest and
-/// the cutting south onto the plateau, in that order. Each lane is three samples (8 m) wide.
-pub const NOTCH: [Lane; 3] = [
-    Lane {
-        min: [-400, 21_200],
-        max: [400, 22_800],
-        heights: [0, 400],
-        along: Along::Z,
-    },
-    Lane {
-        min: [-400, 22_800],
-        max: [3_200, 23_600],
-        heights: [400, 600],
-        along: Along::X,
-    },
-    Lane {
-        min: [2_400, 23_600],
-        max: [3_200, 25_200],
-        heights: [600, PLATEAU_Y],
-        along: Along::Z,
-    },
-];
-
 /// Field interiors `(min, max)` inside their fences. Each is as wide as Millbrook's field
 /// (45.8 m), so the same crop rows fill it.
 pub const FIELDS: [([i32; 2], [i32; 2]); 11] = [
@@ -160,71 +114,7 @@ pub fn fences() -> Vec<([i32; 2], [i32; 2])> {
     fences
 }
 
-/// Whether `(x, z)` lies on level ground: a hamlet, the tower's yard or a field with its fences.
-#[must_use]
-pub fn level(x: i32, z: i32) -> bool {
-    distance_to_level(x, z) == 0
-}
-
-/// Chebyshev distance from `(x, z)` to the nearest level patch with its 4 m apron.
-fn distance_to_level(x: i32, z: i32) -> i64 {
-    const APRON: i32 = 400;
-    LEVEL
-        .iter()
-        .chain(&FIELDS)
-        .map(|(min, max)| {
-            let over = |value: i32, low: i32, high: i32| {
-                i64::from((low - APRON - value).max(value - high - APRON).max(0))
-            };
-            over(x, min[0], max[0]).max(over(z, min[1], max[1]))
-        })
-        .min()
-        .unwrap_or(i64::MAX)
-}
-
-/// The region's ground at `(x, z)`, or `None` north of the ridge.
-#[must_use]
-pub fn height_at(x: i32, z: i32) -> Option<i32> {
-    if let Some(lane) = NOTCH.iter().find(|lane| lane.contains(x, z)) {
-        return Some(lane.height(x, z));
-    }
-    if z < RIDGE[0] {
-        return None;
-    }
-    let (x64, z64) = (i64::from(x), i64::from(z));
-    let crest = CREST_UNITS
-        + CREST_VARIATION_UNITS * value_noise_q10(x64, z64, 3_000, SEED.rotate_left(29)) / 1_024;
-    let plateau = i64::from(PLATEAU_Y) + plateau_relief(x64, z64);
-    let [foot, north_top, south_top, south_foot] = RIDGE.map(i64::from);
-    let height = if z64 < north_top {
-        crest * (z64 - foot) / (north_top - foot)
-    } else if z64 <= south_top {
-        crest
-    } else if z64 < south_foot {
-        crest + (plateau - crest) * (z64 - south_top) / (south_foot - south_top)
-    } else {
-        plateau
-    };
-    Some(i32::try_from(height).unwrap_or(0))
-}
-
-/// The plateau's relief above [`PLATEAU_Y`]: gently rolling land, level on the hamlets and
-/// fields; it fades in from the notch's top and settles again before the walls, so the
-/// mountains clients draw beyond them start from the plateau.
-fn plateau_relief(x: i64, z: i64) -> i64 {
-    let level_weight = smooth_q10(
-        distance_to_level(i32::try_from(x).unwrap_or(0), i32::try_from(z).unwrap_or(0)),
-        0,
-        1_600,
-    );
-    let entry = smooth_q10(z, i64::from(RIDGE[3]), i64::from(RIDGE[3]) + 2_400);
-    let wall = (i64::from(BOUNDS.max[0]) - x.abs()).min(i64::from(BOUNDS.max[1]) - z);
-    let settle = smooth_q10(wall, 400, 2_400);
-    let roll = ROLL_UNITS * value_noise_q10(x, z, 6_000, SEED) / 1_024;
-    roll * level_weight / 1_024 * entry / 1_024 * settle / 1_024
-}
-
-/// The first major region beyond the Vale (#424): its ridge and plateau.
+/// The first major region beyond the Vale (#424).
 pub const FARMLAND_AND_HAMLETS: AreaId = AreaId::new(11);
 
 pub(super) const REGION: super::Region = super::Region {

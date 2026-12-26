@@ -124,8 +124,6 @@ pub struct WaystoneOffer {
     pub name: &'static str,
     /// The unlocked other stones, in ID order.
     pub destinations: Vec<(WaystoneId, &'static str)>,
-    /// Stones of the network the viewer has not unlocked.
-    pub undiscovered: usize,
     /// The panel's footer: a hint without destinations, else the undiscovered count, else empty.
     pub status: String,
 }
@@ -160,7 +158,6 @@ pub fn waystone_offer(snapshot: &ZoneSnapshot, content: &ZoneContent) -> Option<
         here,
         name: waystone(here).map_or("Waystone", |site| site.name.as_str()),
         destinations,
-        undiscovered,
         status,
     })
 }

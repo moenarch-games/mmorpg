@@ -9,9 +9,8 @@
 //! action names an action-bar slot, never an ability: what a slot use does
 //! stays with the session and the zone.
 use input_bindings_core::{
-    ActionRegistry, ContextLayer, InputRuntime, InputRuntimeOptions, InputStroke, KeyMatch,
-    KeyStroke, Modifiers, RuntimeActionPhase, RuntimeDecision, RuntimeDispatchReason,
-    SemanticControlState,
+    ContextLayer, InputRuntime, InputRuntimeOptions, InputStroke, KeyMatch, KeyStroke, Modifiers,
+    RuntimeActionPhase, RuntimeDecision, RuntimeDispatchReason, SemanticControlState,
 };
 use std::collections::BTreeMap;
 use strum::{IntoEnumIterator, VariantArray};
@@ -201,13 +200,6 @@ const CASTING: &str = "casting";
 /// The catalog has no chords, so no timeout is ever pending and the runtime
 /// needs no clock: every event carries the same timestamp.
 const NO_CLOCK_MS: u64 = 0;
-
-/// The catalog every [`ControlAction`] comes from: the actions both clients
-/// bind, with their keyboard and pad defaults, as the browser loads them.
-#[must_use]
-pub fn native_action_registry() -> ActionRegistry {
-    crate::bindings::shared_action_registry()
-}
 
 /// winit's `KeyCode` names are the W3C physical key codes.
 fn stroke(key: KeyCode) -> InputStroke {

@@ -88,10 +88,6 @@ async fn actual_transport_refusal_survives_two_publications_before_gui_consumpti
     })
     .await
     .expect("real host must emit and real ClientSession must decode range refusal");
-    eprintln!(
-        "RECEIPT_TRANSPORT tick={} ack={} events={:?}",
-        refusal.tick, refusal.acknowledged_sequence, refusal.events
-    );
     let quiet = loop {
         let next = session.receive_snapshot().await.unwrap();
         if next.tick > refusal.tick && next.events.is_empty() {

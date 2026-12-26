@@ -106,9 +106,6 @@ impl BindingPanel {
     }
 
     /// Physical recording is platform input adaptation; editing semantics stay in core.
-    pub fn capture_key(&mut self, key: KeyCode, repeat: bool) -> bool {
-        self.capture_key_with_modifiers(key, repeat, Modifiers::default())
-    }
     pub fn capture_key_with_modifiers(
         &mut self,
         key: KeyCode,
@@ -546,7 +543,7 @@ mod tests {
                 .clone()
         };
         panel.capture = Some(jump(&panel));
-        assert!(panel.capture_key(KeyCode::KeyJ, false));
+        assert!(panel.capture_key_with_modifiers(KeyCode::KeyJ, false, Modifiers::default()));
         assert!(panel.pending.is_none());
         let saved = bindings::load(directory.path(), "a").unwrap();
         panel.select_character(Some("b"));
@@ -555,7 +552,7 @@ mod tests {
         assert_eq!(panel.profile, Some(saved.clone()));
         panel.capture = Some(jump(&panel));
         let revision = panel.revision();
-        panel.capture_key(KeyCode::KeyW, false);
+        panel.capture_key_with_modifiers(KeyCode::KeyW, false, Modifiers::default());
         assert_eq!(panel.revision(), revision);
         assert_eq!(bindings::load(directory.path(), "a").unwrap(), saved);
         let plan = panel.plans().into_iter().find(|plan| plan.repairs.iter().any(|repair| matches!(repair, ConflictRepair::Unbind { binding_id } if binding_id == "move.forward.0"))).unwrap();

@@ -53,12 +53,6 @@ impl<T> AppearanceCache<T> {
         Ok(entry)
     }
 
-    /// The cached entry for `key`, if any, without counting a lookup.
-    #[must_use]
-    pub fn peek(&self, key: AppearanceKey) -> Option<&Arc<T>> {
-        self.entries.get(&key)
-    }
-
     /// Drops every entry only the cache still holds.
     pub fn sweep(&mut self) {
         let before = self.entries.len();

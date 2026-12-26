@@ -39,7 +39,6 @@ pub mod paint;
 mod redbrand_depths;
 mod sandbox;
 mod seam_test;
-pub mod shrine;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -151,7 +150,7 @@ pub enum PropKind {
     /// A loading dock (#59): a stone block with a plank deck, fitted to its collider.
     LoadingDock,
     /// A Sunken Shrine collider (#431): drawn by asset-tooling's shrine kit where the world
-    /// dressing places it ([`shrine`]), never procedurally.
+    /// dressing places it, never procedurally.
     ShrineKit,
     /// A ladder (#490): two rails and rungs up its collider, against a tower.
     Ladder,
@@ -597,8 +596,6 @@ pub fn visual_kind(collider: &StaticCollider) -> Option<PropKind> {
         ids::KEEP => PropKind::Keep,
         _ if greyhaven_vale::fort::TOWER_BODIES.contains(&id) => PropKind::Keep,
         ids::INN => PropKind::Inn,
-        // The smithy and house 105 are drawn by asset-tooling's Outpost kit (#420) at
-        // in the world dressing data, their blockouts only while the kit is not drawn.
         ids::SMITHY => PropKind::Smithy,
         ids::WELL => PropKind::Well,
         ids::WAYSTONE => PropKind::Waystone,

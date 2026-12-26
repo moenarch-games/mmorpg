@@ -9,7 +9,7 @@
 //! buildings reuse the Vale's visuals. Three of them hold a waystone of the network
 //! ([`mmorpg_core::waystones`]).
 
-use super::{Road, ids, on_terrain};
+use super::{ids, on_terrain};
 use mmorpg_core::{AreaId, StaticCollider, XzBounds};
 
 /// What a settlement structure looks like.
@@ -217,12 +217,9 @@ pub const AREAS: &[(AreaId, &str, XzBounds)] = &[
     ),
 ];
 
-/// The lanes into the settlements off the region's roads; designed roads lead past the rest.
-pub const ROADS: &[Road] = &[];
-
 pub(super) const REGION: super::Region = super::Region {
     areas: AREAS,
-    roads: ROADS,
+    roads: &[],
     colliders,
 };
 

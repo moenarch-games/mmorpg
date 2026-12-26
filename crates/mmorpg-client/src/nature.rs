@@ -1585,8 +1585,7 @@ mod tests {
     }
 
     /// The Wolfrun ruins', the shrine's (#1745) and the river stones' stone draw with their kit's
-    /// detail normal at each entry's own repeat, mossy where the kit's block gives moss. The
-    /// river-stones release has carried the block since 2026-12-14.
+    /// detail normal at each entry's own repeat, mossy where the kit's block gives moss.
     #[test]
     fn kit_stone_takes_its_surface_detail() {
         let mut decoder = Decoder::default();

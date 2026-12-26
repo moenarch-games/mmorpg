@@ -165,9 +165,6 @@ impl WorldControls {
         };
         self.state.apply_decisions(&[decision]);
     }
-    pub fn key(&mut self, key: KeyCode, down: bool, repeat: bool) -> Vec<WorldAction> {
-        self.key_with_modifiers(key, down, repeat, Modifiers::default())
-    }
     pub fn key_with_modifiers(
         &mut self,
         key: KeyCode,
@@ -246,11 +243,15 @@ mod tests {
     #[test]
     fn npc_detail_h_still_owns_the_interaction_context() {
         let mut controls = WorldControls::new();
-        assert!(controls.key(KeyCode::KeyH, true, false).is_empty());
-        controls.key(KeyCode::KeyH, false, false);
+        assert!(
+            controls
+                .key_with_modifiers(KeyCode::KeyH, true, false, Modifiers::default())
+                .is_empty()
+        );
+        controls.key_with_modifiers(KeyCode::KeyH, false, false, Modifiers::default());
         controls.set_interaction(true);
         assert_eq!(
-            controls.key(KeyCode::KeyH, true, false),
+            controls.key_with_modifiers(KeyCode::KeyH, true, false, Modifiers::default()),
             vec![WorldAction::Details]
         );
     }

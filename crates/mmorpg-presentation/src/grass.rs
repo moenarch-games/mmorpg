@@ -42,11 +42,8 @@ pub const GRASS_CARDS: [&str; 4] = [
     "greyhaven-meadow.kit.grass-dry",
 ];
 
-/// Indices into [`SPECIES`] and a tile's coverage channels.
+/// The short grass's index into [`SPECIES`] and a tile's coverage channels.
 pub const SHORT: usize = 0;
-pub const TALL: usize = 1;
-pub const CLUMP: usize = 2;
-pub const DRY: usize = 3;
 
 /// The ground details whose ids start with these were composed by the art direction (#1693,
 /// #1737, #1750): within their placements' bounds the meadow kit's grass placements alone decide

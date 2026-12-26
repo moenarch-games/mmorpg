@@ -18,9 +18,3 @@ pub const PAIR: [CreatureId; 2] = [CreatureId::new(406), CreatureId::new(404)];
 pub const COVERED: CreatureId = CreatureId::new(410);
 /// The watch idles within 0.3 m of its posts, so the blast's reach of each stays the same.
 pub const POST_WANDER_RADIUS_UNITS: i32 = 30;
-
-/// Whether `spawn` is one of the powder watch's bandits.
-#[must_use]
-pub fn holds_post(spawn: u32) -> bool {
-    PAIR.iter().chain([&COVERED]).any(|id| id.get() == spawn)
-}

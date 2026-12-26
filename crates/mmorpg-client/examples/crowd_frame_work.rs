@@ -115,10 +115,6 @@ fn crowd(players: u32, world: &WorldScene) -> CrowdWork {
         }
         figures.into_values().max().unwrap_or(0)
     };
-    eprintln!(
-        "{players} players: the heaviest figure draws {} triangles at the crowd view",
-        heaviest(&frame.draws)
-    );
     let mut palettes = BTreeSet::new();
     let (mut palette_matrices, mut largest_palette) = (0, 0);
     for skin in &skinned {

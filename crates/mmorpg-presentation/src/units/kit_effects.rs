@@ -24,11 +24,8 @@ use std::{
     f64::consts::TAU,
 };
 
-/// The rolling releases, their bundle names and where `scripts/fetch-bundles.sh` places them
-/// under `web/public`.
-pub const STRIKE_RELEASE: &str = "strike-effects";
+/// Where `scripts/fetch-bundles.sh` places the effect bundles under `web/public`.
 pub const STRIKE_BUNDLE: &str = "effects/strike.effects";
-pub const SPELL_RELEASE: &str = "spell-effects";
 pub const SPELL_BUNDLE: &str = "effects/spell.effects";
 
 pub const ARC_CUT: &str = "strike.effects.strike-arc-cut";
@@ -118,8 +115,6 @@ struct Spawned {
     frame: Frame,
     start: f64,
     duration: f64,
-    /// Uniform scale of the entry: an arc drawn at its strike's reach (#1249).
-    scale: f64,
 }
 
 /// A strike waiting for its contact.
@@ -215,10 +210,6 @@ impl KitEffects {
     }
 
     fn spawn(&mut self, key: &'static str, frame: Frame, now: f64) {
-        self.spawn_scaled(key, frame, now, 1.);
-    }
-
-    fn spawn_scaled(&mut self, key: &'static str, frame: Frame, now: f64, scale: f64) {
         let (_, duration) = entry(key);
         self.next += 1;
         self.spawned.push(Spawned {
@@ -227,7 +218,6 @@ impl KitEffects {
             frame,
             start: now,
             duration,
-            scale,
         });
         if self.spawned.len() > POOL {
             self.spawned.remove(0);
@@ -490,7 +480,7 @@ impl KitEffects {
                 Instance {
                     id: e.id,
                     key: e.key,
-                    model: model(e.frame, [e.scale; 3]),
+                    model: model(e.frame, [1.; 3]),
                     clip,
                     time: (now - e.start) as f32,
                     tint: None,

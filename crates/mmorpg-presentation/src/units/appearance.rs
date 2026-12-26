@@ -92,15 +92,6 @@ impl PlayerLook {
         hair::colour_option(self.facial_colour).tint
     }
 
-    /// The kit entry of the drawn style (`hair.simple-parted`); `None` when bald.
-    #[must_use]
-    pub const fn hair_entry(&self) -> Option<&'static str> {
-        match self.hair {
-            Some(style) => hair::hair_option(style).entry,
-            None => None,
-        }
-    }
-
     /// The drawn style's kit entry and its fit on this body; `None` when bald.
     #[must_use]
     pub const fn hair_piece(&self) -> Option<(&'static str, Fit)> {

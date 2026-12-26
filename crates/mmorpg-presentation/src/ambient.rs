@@ -24,14 +24,6 @@ use crate::{
     geometry::{metres, metres_of},
 };
 
-/// The rolling releases the clients draw: the ambient animals' and the farm animals' (#849),
-/// whose keys start [`FARM_PREFIX`].
-pub const RELEASE: &str = "greyhaven-ambient-animals";
-pub const FARM_RELEASE: &str = "greyhaven-farm-animals";
-pub const FARM_PREFIX: &str = "greyhaven.farm.";
-/// The wildlife's release (#857), whose keys start [`WILD_PREFIX`].
-pub const WILD_RELEASE: &str = "greyhaven-wildlife";
-pub const WILD_PREFIX: &str = "greyhaven.wild.";
 /// The bundles' clips, in the index order of [`Pose::clip`].
 pub const CLIPS: [&str; 3] = ["Idle", "Walk", "Eat"];
 /// Seconds a rest spends turning toward the next waypoint.

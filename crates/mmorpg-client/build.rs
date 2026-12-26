@@ -359,7 +359,8 @@ fn main() {
     // he is dressed from (#1338). The body is his default entry alone: he plays the Ranger's
     // clips by joint name, so its own clip files are not embedded twice. Both optional: without
     // them players keep the Ranger figure.
-    body_bundle(&characters);
+    generic_body(&characters, BODY, "body_bundle.rs");
+    generic_body(&characters, FEMALE_BODY, "female_body_bundle.rs");
     optional_kit(
         &characters,
         "humanoid.clothing",
@@ -448,18 +449,8 @@ fn main() {
         "monster_descriptor.rs",
     );
     // The strike and spell effects (#894), every one.
-    static_bundle(
-        "strike_effects_bundle.rs",
-        &bundles.dir("strike.effects"),
-        None,
-        false,
-    );
-    static_bundle(
-        "spell_effects_bundle.rs",
-        &bundles.dir("spell.effects"),
-        None,
-        false,
-    );
+    static_bundle("strike_effects_bundle.rs", &bundles.dir("strike.effects"));
+    static_bundle("spell_effects_bundle.rs", &bundles.dir("spell.effects"));
     // Every module and roof variant of the Outpost building kit (#420).
     streamed_bundle("outpost_bundle.rs", &bundles.dir("outpost.kit"), None, true);
     // Greyhaven's authored fort (`content/greyhaven/authoring/fortifications.py`), each piece
@@ -605,13 +596,6 @@ fn placed_kits(manifest_dir: &Path, bundles: &mut Bundles) {
         code,
     )
     .expect("OUT_DIR is writable");
-}
-
-/// The man's generic body (#1332) as `body_bundle.rs` and the woman's (#1371) as
-/// `female_body_bundle.rs`.
-fn body_bundle(characters: &Path) {
-    generic_body(characters, BODY, "body_bundle.rs");
-    generic_body(characters, FEMALE_BODY, "female_body_bundle.rs");
 }
 
 /// The generic body `key` as `name`: `BODY`, the glTF path of its default entry, its
@@ -1049,11 +1033,9 @@ fn figure(figure: &Downloads, equipment: &Downloads) -> (String, String) {
     (code, appearance)
 }
 
-/// A static bundle's drawn entries (`keys`, or every entry) as `ENTRIES` (key, glTF path) and
-/// their `FILES`. With `variants`, every other variant of an entry is drawn too, keyed
-/// `<key>/<variant>`.
-fn static_bundle(name: &str, bundle: &Path, keys: Option<&[&str]>, variants: bool) {
-    listed_bundle(name, bundle, keys, variants, false);
+/// A static bundle's drawn entries, every one.
+fn static_bundle(name: &str, bundle: &Path) {
+    listed_bundle(name, bundle, None, false, false);
 }
 
 /// A bundle whose entries the presentation asks a page
@@ -1064,6 +1046,9 @@ fn streamed_bundle(name: &str, bundle: &Path, keys: Option<&[&str]>, variants: b
 
 static MOTION_NODES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
+/// A bundle's drawn entries (`keys`, or every entry) as `ENTRIES` (key, glTF path) and their
+/// `FILES`. With `variants`, every other variant of an entry is drawn too, keyed
+/// `<key>/<variant>`.
 fn listed_bundle(name: &str, bundle: &Path, keys: Option<&[&str]>, variants: bool, streamed: bool) {
     for watched in ["RELEASE", "export.ref.json", "manifest.json"] {
         println!("cargo:rerun-if-changed={}", bundle.join(watched).display());

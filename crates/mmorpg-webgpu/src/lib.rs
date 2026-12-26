@@ -73,17 +73,7 @@ pub fn terrain_texture_mips(bytes: &[u8]) -> Result<Vec<u8>, JsValue> {
         .ok_or_else(|| js_error("invalid terrain texture"))
 }
 
-/// Every bundle file the presentation reads, as its path under the site's root.
-#[wasm_bindgen(js_name = bundlePaths)]
-#[must_use]
-pub fn bundle_paths() -> Vec<String> {
-    bundled::site_paths()
-        .iter()
-        .map(|path| (*path).to_owned())
-        .collect()
-}
-
-/// Those of [`bundle_paths`] the page hands over before it starts a world (#1470): the static
+/// The bundle files, as their paths under the site's root, the page hands over before it starts a world (#1470): the static
 /// world's art. The others it fetches only when asked ([`wanted_bundle_files`]).
 #[wasm_bindgen(js_name = essentialBundlePaths)]
 #[must_use]
@@ -94,18 +84,10 @@ pub fn essential_bundle_paths() -> Vec<String> {
         .collect()
 }
 
-/// Hands over the fetched bytes of one of [`bundle_paths`].
+/// Hands over the fetched bytes of one bundle file by its path under the site's root.
 #[wasm_bindgen(js_name = provideBundleFile)]
 pub fn provide_bundle_file(path: &str, bytes: Vec<u8>) {
     bundled::provide(path, bytes);
-}
-
-/// How many of [`essential_bundle_paths`] are not handed over yet; a world may be entered at
-/// zero.
-#[wasm_bindgen(js_name = missingBundleFiles)]
-#[must_use]
-pub fn missing_bundle_files() -> usize {
-    bundled::missing(bundled::essential()).len()
 }
 
 /// Whether [`wanted_bundle_files`] has paths to report: cheap enough to ask many times a
@@ -475,12 +457,6 @@ impl WorldRenderer {
             Picked::Unit(EntityRef::Minion(id)) => format!("minion:{}", id.get()),
             Picked::Door(id) => format!("door:{}", id.get()),
         }))
-    }
-
-    /// Which device the loop is on: 1 for the first, one more after each loss.
-    #[must_use]
-    pub fn generation(&self) -> u32 {
-        self.running.generation()
     }
 
     /// The renderer's counters as JSON, for the debug overlay and acceptance scripts; never a

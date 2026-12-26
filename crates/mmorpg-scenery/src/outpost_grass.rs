@@ -50,23 +50,6 @@ mod tests {
         let before = unmasked_greyhaven_vale_scenery();
         // The scenery the family was accepted against (captured under content
         // revisions 3 and 4; the hash leaves the revision out).
-        // Re-recorded for solid dressing (#577), ropes (#621), the authored landscape (#644),
-        // surface hazards (#294), the Highlands' landforms (#528), the whole region (#810) and its
-        // redesign and its heart (#816), its walk-in cottages (#843, #847), its village props (#851), the hamlets' creatures (#859),
-        // its walk-in farmhouses (#886), its second settlement props batch (#891), the beasts
-        // of #889, the Eastdown meadow (#872), Trapper Sela's hunting bear (#991), the forest lynxes (#989), the
-        // river crayfish (#996), the Southwood stags (#997), the highland crags' outcrop
-        // groups (#1195), the Redbrand Hollow's re-modelled cliffs (#1195) and its quarry (#1195), the
-        // Sunken Shrine's sealed vault (#1019), the village basin rim's rock band (#1195) and the
-        // one biome palette the clients draw (#1268), the Outpost kit buildings' collision generated
-        // from their art (#683), every other structure's from what it draws (#683) and the last
-        // hand-written collision's: fences, the shrine, the brook crossing and the ramps (#683),
-        // Stillwater's woodland basin, shore talus and lurkers (#1343), the rare enemies (#1388) and Delving Heights' adopted
-        // erosion (#1395), the Vale's wooded hills and farm clearings (#1300), and the widened
-        // Greywater through the Outpost (#1301) and the rim band covering the faces under the climbs' lanes
-        // (#1526), Fenford's stall, nets and ford post with the crossing's boars (#1655), and
-        // Greyhaven ground 4: its ground, the brook's new course and the world on it (#1598), and
-        // Delving Heights' candidate 2 with its fine ground (#1394).
         assert_eq!(before.stable_hash(), 0x4865_0ca8_87a5_cc87);
         let original: Vec<_> = before
             .props
@@ -74,12 +57,8 @@ mod tests {
             .filter(|prop| in_family(prop))
             .copied()
             .collect();
-        // The outer valley's roads (#159) reject a few earlier scatter candidates, so the
-        // generator now places one later tuft here too, the Sunken Shrine (#274) two more, the
-        // re-routed Millbrook Road (#423) three more, the re-routed Lakeshore Path three more and
-        // the rerouted Hollow Road, Wolfrun Trail and South Road five more;
-        // the 118 accepted ones remain, but for the one under the market square's stall, which
-        // now collides (#577) and keeps the scatter off.
+        // The 118 accepted ones remain, but for the one under the market square's stall, which now
+        // collides (#577) and keeps the scatter off.
         let market = |tuft: &Prop| {
             mmorpg_greyhaven::greyhaven_vale::base_definition()
                 .colliders()

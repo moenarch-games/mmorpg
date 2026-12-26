@@ -280,16 +280,14 @@ fn measure(feel: &MovementFeel) -> Row {
     camera.track(focus(&probe), None, dt);
     let rest = focus(&probe)[1];
     probe.send(ZoneCommand::Jump);
-    let (mut body_peak, mut pivot_peak) = (rest, rest);
+    let mut pivot_peak = rest;
     for _ in 0..90 {
         probe.tick();
         let at = focus(&probe);
         camera.track(at, None, dt);
-        body_peak = body_peak.max(at[1]);
         pivot_peak = pivot_peak.max(at[1] + camera.lag()[1]);
     }
     let camera_jump_bob_cm = 100.0 * (pivot_peak - rest);
-    let _ = body_peak;
 
     Row {
         first_tick_percent,

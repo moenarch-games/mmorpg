@@ -805,18 +805,14 @@ pub enum RegionBody {
 pub fn region_body(collider: &mmorpg_core::StaticCollider) -> Option<RegionBody> {
     let [x, _, z] = collider.position;
     if super::ids::REGION_TREES.contains(&collider.id) {
-        Some(RegionBody::Trunk(species_at(x, z)))
+        Some(RegionBody::Trunk(
+            forest_at(x, z).map(|forest| forest.species),
+        ))
     } else if super::ids::REGION_BOULDERS.contains(&collider.id) {
         Some(RegionBody::Boulder)
     } else {
         None
     }
-}
-
-/// The species of the forest growing at `(x, z)`, if one does.
-#[must_use]
-pub fn species_at(x: i32, z: i32) -> Option<Species> {
-    forest_at(x, z).map(|forest| forest.species)
 }
 
 /// A footprint the ground lies level under, at the carved ground's height at its centre.

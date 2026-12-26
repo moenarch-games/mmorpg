@@ -197,7 +197,30 @@ fn baked_variant<'a>(asset: &'a Value, level: &Value) -> Option<&'a str> {
 ///
 /// When the descriptor lists no assets or an asset lacks a key or bounds.
 pub fn single_level_lods(descriptor: &Value) -> Result<Vec<EntryLods>, String> {
-    single_level(descriptor)
+    descriptor["assets"]
+        .as_array()
+        .ok_or("the descriptor lists no assets")?
+        .iter()
+        .map(|asset| {
+            let entry = asset["key"].as_str().ok_or("an asset without key")?;
+            let (min, max) = numbers::<3>(&asset["bounds"]["min"])
+                .zip(numbers::<3>(&asset["bounds"]["max"]))
+                .ok_or_else(|| format!("{entry} has no bounds"))?;
+            let centre = std::array::from_fn(|axis| (min[axis] + max[axis]) / 2.);
+            let radius = (0..3)
+                .map(|axis| ((max[axis] - min[axis]) / 2.).powi(2))
+                .sum::<f64>()
+                .sqrt();
+            Ok(EntryLods {
+                entry: entry.to_owned(),
+                centre,
+                radius,
+                levels: vec![("default".to_owned(), 0.)],
+                max_bias: Vec::new(),
+                bounds: Some([min, max]),
+            })
+        })
+        .collect()
 }
 
 /// A generic humanoid body's levels of detail (asset-tooling #995, #1735): `variant`'s
@@ -227,33 +250,6 @@ pub fn body_lods(descriptor: &Value, variant: &str) -> Result<EntryLods, String>
     }))?
     .pop()
     .ok_or_else(|| format!("{key} has no chain"))
-}
-
-fn single_level(descriptor: &Value) -> Result<Vec<EntryLods>, String> {
-    descriptor["assets"]
-        .as_array()
-        .ok_or("the descriptor lists no assets")?
-        .iter()
-        .map(|asset| {
-            let entry = asset["key"].as_str().ok_or("an asset without key")?;
-            let (min, max) = numbers::<3>(&asset["bounds"]["min"])
-                .zip(numbers::<3>(&asset["bounds"]["max"]))
-                .ok_or_else(|| format!("{entry} has no bounds"))?;
-            let centre = std::array::from_fn(|axis| (min[axis] + max[axis]) / 2.);
-            let radius = (0..3)
-                .map(|axis| ((max[axis] - min[axis]) / 2.).powi(2))
-                .sum::<f64>()
-                .sqrt();
-            Ok(EntryLods {
-                entry: entry.to_owned(),
-                centre,
-                radius,
-                levels: vec![("default".to_owned(), 0.)],
-                max_bias: Vec::new(),
-                bounds: Some([min, max]),
-            })
-        })
-        .collect()
 }
 
 /// One placement [`Lods`] selects levels for.

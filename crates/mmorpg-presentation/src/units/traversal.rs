@@ -48,45 +48,25 @@ pub struct Motion {
     pub cast: Option<CastMarks>,
 }
 
-/// A caster clip's `humanoid-clips` `cast` object (asset-tooling #420), in seconds into the
-/// clip.
+/// A caster clip's `humanoid-clips` `cast` object (asset-tooling #420).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CastMarks {
-    /// The spell leaves the hand, the staff stamps, the blow lands or the ally is touched
-    /// (`releaseSeconds`).
-    pub release: Option<f64>,
-    /// Starts in the first pose of the charge loop: crossfade into it from the charge
-    /// (`startsFrom: "Cast_Charge_Loop"`).
-    pub from_charge: bool,
     /// Where the spell starts (`channelJoint`, `channelPoint`).
     pub channel: Option<super::imported::Channel>,
-    /// The cone's sweep, from and to (`sweepSeconds`).
-    pub sweep: Option<[f64; 2]>,
-    /// The drain's pulls in one loop (`pulseSeconds`).
-    pub pulses: [Option<f64>; 2],
-    /// The summoning's kneel, from and to (`kneelSeconds`).
-    pub kneel: Option<[f64; 2]>,
 }
 
 impl CastMarks {
     fn parse(marks: &Value) -> Self {
-        let span = |key: &str| numbers::<2>(&marks[key]);
         let hand = match marks["channelJoint"].as_str() {
             Some("hand_l") => Some(super::imported::Hand::Left),
             Some("hand_r") => Some(super::imported::Hand::Right),
             _ => None,
         };
         let point = numbers::<3>(&marks["channelPoint"]);
-        let pulse = |index: usize| marks["pulseSeconds"][index].as_f64();
         Self {
-            release: marks["releaseSeconds"].as_f64(),
-            from_charge: marks["startsFrom"].as_str() == Some("Cast_Charge_Loop"),
             channel: hand
                 .zip(point)
                 .map(|(hand, point)| super::imported::Channel { hand, point }),
-            sweep: span("sweepSeconds"),
-            pulses: [pulse(0), pulse(1)],
-            kneel: span("kneelSeconds"),
         }
     }
 }
@@ -95,18 +75,10 @@ impl CastMarks {
 /// seconds into the clip.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StrikeMarks {
-    /// The wind-up ends and the blow begins (`windupEnd`).
-    pub windup_end: Option<f64>,
     /// The weapon meets its target (`contactSeconds`).
     pub contact: Option<f64>,
-    /// The follow-through ends and the recovery begins (`recoveryStart`).
-    pub recovery_start: Option<f64>,
     /// A jumping strike's feet touch down (`landSeconds`).
     pub land: Option<f64>,
-    /// How far in front of the root the weapon reaches at contact, in metres (`reachMeters`).
-    pub reach: Option<f64>,
-    /// Where the weapon's tip is at contact, root-relative metres (`tipAt`).
-    pub tip: Option<[f64; 3]>,
     /// The spans each foot stays planted, left then right (`footPlants`).
     pub plants: [Vec<[f64; 2]>; 2],
 }
@@ -122,12 +94,8 @@ impl StrikeMarks {
                 .collect()
         };
         Self {
-            windup_end: marks["windupEnd"].as_f64(),
             contact: marks["contactSeconds"].as_f64(),
-            recovery_start: marks["recoveryStart"].as_f64(),
             land: marks["landSeconds"].as_f64(),
-            reach: marks["reachMeters"].as_f64(),
-            tip: numbers::<3>(&marks["tipAt"]),
             plants: [plants("l"), plants("r")],
         }
     }
@@ -462,7 +430,6 @@ mod tests {
         .expect("valid descriptor");
         let cast = |clip| motions.get(clip).unwrap().cast.unwrap();
         let drain = cast("Cast_Channel_Drain_Loop");
-        assert_eq!(drain.pulses, [Some(0.375), Some(1.125)]);
         assert_eq!(
             drain.channel,
             Some(super::super::imported::Channel {
@@ -471,14 +438,11 @@ mod tests {
             })
         );
         let push = cast("Cast_Release_Push");
-        assert_eq!(push.release, Some(0.22));
-        assert!(push.from_charge);
         assert_eq!(
             push.channel.map(|channel| channel.hand),
             Some(super::super::imported::Hand::Right)
         );
         let raise = cast("Cast_Summon_Raise");
-        assert_eq!(raise.kneel, Some([0.45, 1.05]));
         assert_eq!(raise.channel, None);
     }
 

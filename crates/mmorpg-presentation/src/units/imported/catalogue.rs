@@ -506,16 +506,6 @@ pub enum Throwable {
 }
 
 impl Throwable {
-    /// The name both clients key the throwable by.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Knife => "knife",
-            Self::Flask => "flask",
-            Self::Bomb => "bomb",
-        }
-    }
-
     /// The right hand's grip pose round it (asset-tooling #418).
     #[must_use]
     pub const fn grip(self) -> &'static str {
@@ -600,17 +590,6 @@ pub enum Bolt {
     Hand,
     /// Laid in the crossbow's groove ([`BOLT_GROOVE`]), loaded.
     Groove,
-}
-
-impl Bolt {
-    /// The name both clients key it by.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Hand => "hand",
-            Self::Groove => "groove",
-        }
-    }
 }
 
 /// A hand, for its finger joints and grip pose (asset-tooling #285).
@@ -1482,10 +1461,11 @@ mod tests {
             ]
         );
         // Each is authored in the shared presets both clients draw.
+        let authored = crate::units::presets::enemy_presets(false);
         assert!(
             presets
                 .iter()
-                .all(|id| crate::units::presets::ENEMY_PRESET_IDS.contains(id))
+                .all(|id| authored.iter().any(|preset| preset["id"] == *id))
         );
     }
 

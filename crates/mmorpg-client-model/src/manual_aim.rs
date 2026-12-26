@@ -24,12 +24,6 @@ pub fn can_aim(snapshot: &ZoneSnapshot, slot: u8, ability: u32, interface_open: 
     aims_manually(ability) && !interface_open && can_draw(snapshot, slot, ability)
 }
 
-/// Whether an aim on `slot` holding `ability` is still possible in this projection.
-#[must_use]
-pub fn still_aims(snapshot: &ZoneSnapshot, slot: u8, ability: u32) -> bool {
-    can_draw(snapshot, slot, ability)
-}
-
 /// Where a throw along `facing` is expected to land, in core units: on the selection when it
 /// stands in the aim cone within the throw's reach (#884), else on the nearest attackable unit
 /// there, as the zone arcs it, otherwise on level ground the nominal lob away. A non-authoritative aid; terrain, walls and bounces are the zone's.

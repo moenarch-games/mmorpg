@@ -4,7 +4,7 @@
 //! disc: thinner, paler and wider, and it never selects, aims or picks anything.
 
 use super::kit::{Frame, IQ, Primitive, Resources};
-use crate::{Draw, geometry::metres};
+use crate::Draw;
 use mmorpg_client_model::interaction::Cue;
 
 /// A ready interaction's ring: a pale cool white, unlike the gold selection disc.
@@ -38,10 +38,4 @@ pub fn ring(resources: &mut Resources, cue: Cue, at: [f64; 3], radius: f64) -> D
     ring.material.double_sided = true;
     ring.material.opacity = if cue.blocked { 0.45 } else { 0.7 };
     ring
-}
-
-/// A spot ring's radius in metres from the cue's radius in units.
-#[must_use]
-pub const fn spot_radius(radius: i32) -> f64 {
-    metres(radius)
 }
