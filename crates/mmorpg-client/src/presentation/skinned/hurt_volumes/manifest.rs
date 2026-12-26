@@ -710,28 +710,27 @@ const BEAR_SKELETON: [Segment; 16] = [
     seg(L, Bone("PawHR"), Tip("PawHR"), &["PawHR"]),
 ];
 
-/// The ram's (#1718 slice 3): the body from the hips to the neck, the neck to the skull's joint,
-/// the head on to the muzzle, and each leg hip–knee–hoof, the shin ending at its tip (no paw
-/// bone). The tail holds no volume.
-const RAM_SKELETON: [Segment; 11] = [
-    seg(B, Bone("Body"), Bone("Neck"), &["Body"]),
-    seg(H, Bone("Neck"), Bone("Head"), &["Neck"]),
-    seg(H, Bone("Head"), Tip("Head"), &["Head", "EarL", "EarR"]),
-    seg(L, Bone("LegFL"), Bone("ShinFL"), &["LegFL"]),
-    seg(L, Bone("ShinFL"), Tip("ShinFL"), &["ShinFL"]),
-    seg(L, Bone("LegFR"), Bone("ShinFR"), &["LegFR"]),
-    seg(L, Bone("ShinFR"), Tip("ShinFR"), &["ShinFR"]),
-    seg(L, Bone("LegHL"), Bone("ShinHL"), &["LegHL"]),
-    seg(L, Bone("ShinHL"), Tip("ShinHL"), &["ShinHL"]),
-    seg(L, Bone("LegHR"), Bone("ShinHR"), &["LegHR"]),
-    seg(L, Bone("ShinHR"), Tip("ShinHR"), &["ShinHR"]),
-];
-
-/// The badger's (#1718 slice 3): the body from the hips to the skull's joint, the head on to the
-/// muzzle, and each leg hip–knee–paw–claws. The tail holds no volume.
-const BADGER_SKELETON: [Segment; 14] = [
-    seg(B, Bone("Body"), Bone("Head"), &["Body"]),
-    seg(H, Bone("Head"), Tip("Head"), &["Head", "Jaw"]),
+/// The ram's (#1718 slice 3, on its rig of asset-tooling #1298): the spine from the hips to the
+/// chest and the neck, from there one segment through the skull to the muzzle (its curled horns
+/// widen it, so a ball about the skull alone would be half air), each ear from the skull to its
+/// tip, each leg hip–knee–ankle–hoof. The shoulders' skin counts to the trunk they hang from; the
+/// tail holds no volume.
+const RAM_SKELETON: [Segment; 17] = [
+    seg(
+        B,
+        Bone("Body"),
+        Bone("Chest"),
+        &["Body", "Spine", "ShoulderHL", "ShoulderHR"],
+    ),
+    seg(
+        B,
+        Bone("Chest"),
+        Bone("Neck"),
+        &["Chest", "ShoulderFL", "ShoulderFR"],
+    ),
+    seg(H, Bone("Neck"), Tip("Head"), &["Neck", "Head", "Jaw"]),
+    seg(H, Bone("Head"), Tip("EarL"), &["EarL"]),
+    seg(H, Bone("Head"), Tip("EarR"), &["EarR"]),
     seg(L, Bone("LegFL"), Bone("ShinFL"), &["LegFL"]),
     seg(L, Bone("ShinFL"), Bone("PawFL"), &["ShinFL"]),
     seg(L, Bone("PawFL"), Tip("PawFL"), &["PawFL"]),
@@ -746,19 +745,74 @@ const BADGER_SKELETON: [Segment; 14] = [
     seg(L, Bone("PawHR"), Tip("PawHR"), &["PawHR"]),
 ];
 
-/// The lynx's (#1718 slice 3): the spine from the hips to the chest and the neck, the neck to
-/// the skull's joint and the head to the muzzle, each leg hip–knee–paw–toes. The tail holds no
-/// volume.
-const LYNX_SKELETON: [Segment; 16] = [
-    seg(B, Bone("Hips"), Bone("Chest"), &["Hips"]),
-    seg(B, Bone("Chest"), Bone("Neck"), &["Chest"]),
-    seg(H, Bone("Neck"), Bone("Head"), &["Neck"]),
+/// The badger's (#1718 slice 3, on its rig of asset-tooling #1298): the spine from the hips to the
+/// chest and on to the skull's joint, from there the head to the muzzle, and each leg
+/// knee–paw–claws. Its short upper legs lie inside the trunk and carry almost no skin, which counts
+/// to the trunk; the tail holds no volume.
+const BADGER_SKELETON: [Segment; 11] = [
+    seg(
+        B,
+        Bone("Body"),
+        Bone("Chest"),
+        &[
+            "Body",
+            "Spine",
+            "ShoulderHL",
+            "ShoulderHR",
+            "LegHL",
+            "LegHR",
+        ],
+    ),
+    seg(
+        B,
+        Bone("Chest"),
+        Bone("Head"),
+        &[
+            "Chest",
+            "ShoulderFL",
+            "ShoulderFR",
+            "LegFL",
+            "LegFR",
+            "Neck",
+        ],
+    ),
     seg(
         H,
         Bone("Head"),
         Tip("Head"),
         &["Head", "Jaw", "EarL", "EarR"],
     ),
+    seg(L, Bone("ShinFL"), Bone("PawFL"), &["ShinFL"]),
+    seg(L, Bone("PawFL"), Tip("PawFL"), &["PawFL"]),
+    seg(L, Bone("ShinFR"), Bone("PawFR"), &["ShinFR"]),
+    seg(L, Bone("PawFR"), Tip("PawFR"), &["PawFR"]),
+    seg(L, Bone("ShinHL"), Bone("PawHL"), &["ShinHL"]),
+    seg(L, Bone("PawHL"), Tip("PawHL"), &["PawHL"]),
+    seg(L, Bone("ShinHR"), Bone("PawHR"), &["ShinHR"]),
+    seg(L, Bone("PawHR"), Tip("PawHR"), &["PawHR"]),
+];
+
+/// The lynx's (#1718 slice 3, on its rig of asset-tooling #1298): the spine from the hips to the
+/// chest and the neck, the neck to the skull's joint, from there the head to the muzzle and each
+/// tall ear to its centre, each leg hip–knee–paw–toes. The shoulders' skin counts to the trunk they
+/// hang from; the tail holds no volume.
+const LYNX_SKELETON: [Segment; 18] = [
+    seg(
+        B,
+        Bone("Hips"),
+        Bone("Chest"),
+        &["Hips", "Spine", "ShoulderHL", "ShoulderHR"],
+    ),
+    seg(
+        B,
+        Bone("Chest"),
+        Bone("Neck"),
+        &["Chest", "ShoulderFL", "ShoulderFR"],
+    ),
+    seg(H, Bone("Neck"), Bone("Head"), &["Neck"]),
+    seg(H, Bone("Head"), Tip("Head"), &["Head", "Jaw"]),
+    seg(H, Bone("Head"), Joint::Centre("EarL"), &["EarL"]),
+    seg(H, Bone("Head"), Joint::Centre("EarR"), &["EarR"]),
     seg(L, Bone("LegFL"), Bone("ShinFL"), &["LegFL"]),
     seg(L, Bone("ShinFL"), Bone("PawFL"), &["ShinFL"]),
     seg(L, Bone("PawFL"), Tip("PawFL"), &["PawFL"]),
