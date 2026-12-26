@@ -71,7 +71,7 @@ class FetchBundles(unittest.TestCase):
         self.respond(f"{API}/tags/{tag}", json.dumps({"assets": assets}).encode())
 
     def fetch(
-        self, bundle: dict[str, str], token: str | None = TOKEN, pins: list[dict[str, str]] | None = None
+        self, bundle: dict[str, str], token: str | None = TOKEN, pins: list[dict[str, str]] | None = None, args: tuple[str, ...] = ()
     ) -> subprocess.CompletedProcess[str]:
         manifest = {"repository": REPOSITORY, "bundles": [bundle]}
         (self.root / "scripts/bundles.json").write_text(json.dumps(manifest))
@@ -86,7 +86,7 @@ class FetchBundles(unittest.TestCase):
         if token:
             env["GH_TOKEN"] = token
         return subprocess.run(
-            ["bash", str(self.root / "scripts/fetch-bundles.sh")], env=env, text=True, capture_output=True, timeout=60
+            ["bash", str(self.root / "scripts/fetch-bundles.sh"), *args], env=env, text=True, capture_output=True, timeout=60
         )
 
     def archive(self, manifest: bytes) -> bytes:
@@ -271,6 +271,32 @@ class FetchBundles(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("demo-figure/body.glb is not the file the release lists", result.stderr)
         self.assertEqual((dest / "index.json").read_bytes(), b"[2]")
+
+    def test_live_prints_the_published_checksum_of_what_no_pin_covers(self) -> None:
+        tar = self.archive(b"{}")
+        digest = hashlib.sha256(tar).hexdigest()
+        self.publish("demo-kit", {"demo.tar": tar, "demo.tar.sha256": f"{digest}  demo.tar\n".encode()})
+        result = self.fetch(KIT, args=("--live",))
+        self.assertEqual((result.returncode, result.stdout), (0, f"demo-kit {digest} web/public/scenery/demo.kit\n"), result.stderr)
+        self.assertNotIn("demo.tar\n", self.log.read_text())
+
+        # A new upload of one file changes the line of a bundle that is published file by file.
+        self.publish("demo-figure", {"body.glb": b"1"})
+        first = self.fetch(FIGURE, args=("--live",))
+        self.publish("demo-figure", {"body.glb": b"2"})
+        second = self.fetch(FIGURE, args=("--live",))
+        self.assertEqual((first.returncode, second.returncode), (0, 0), first.stderr + second.stderr)
+        self.assertRegex(first.stdout, r"^demo-figure [0-9a-f]{64} web/public/characters/demo\.figure\n$")
+        self.assertNotEqual(first.stdout, second.stdout)
+
+        # The pin file covers a pinned bundle. What cannot be read is an error, never an empty answer.
+        pinned = self.fetch(KIT, pins=[self.pin(tar)], args=("--live",))
+        self.assertEqual((pinned.returncode, pinned.stdout), (0, ""))
+        for files in ({"demo.tar": tar}, {"demo.tar.sha256": b"<html>"}):
+            self.publish("demo-kit", files)
+            self.assertNotEqual(self.fetch(KIT, args=("--live",)).returncode, 0)
+        self.assertNotEqual(self.fetch(FIGURE | {"release": "gone"}, args=("--live",)).returncode, 0)
+        self.assertFalse((self.root / "web").exists())
 
     def test_without_a_token_the_failed_download_fails(self) -> None:
         self.publish("demo-kit", {"export.ref.json": b"{}"})

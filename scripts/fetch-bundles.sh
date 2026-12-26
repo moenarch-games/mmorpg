@@ -6,6 +6,9 @@
 # files, is checked by SHA-256.
 # With --identity it acquires nothing and prints one "<release> <identity> <path>" line per
 # release, for scripts/ci-asset-cache.sh.
+# With --live it prints one "<release> <sha256> <path>" line per bundle without a pin: the checksum
+# its release currently publishes for the archive, or that of its list of files. It fails when one
+# cannot be read (scripts/ci-outside-inputs.sh).
 set -euo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -70,9 +73,9 @@ BUNDLES=("${BUNDLES[@]:1}")
 RELEASES="https://github.com/${REPOSITORY}/releases/download"
 IDENTITY="${1:-}"
 case "${IDENTITY}" in
-  "" | --identity) ;;
+  "" | --identity | --live) ;;
   *)
-    echo "usage: $0 [--identity]" >&2
+    echo "usage: $0 [--identity | --live]" >&2
     exit 2
     ;;
 esac
@@ -325,6 +328,31 @@ fetch_pinned_files() {
   printf '%s %s\n' "${tag}" "${digest}" > "${work}/PIN"
   place_files "${tag}" "${dest}" "${work}"
 }
+
+# The checksum rolling release `tag` publishes beside its archive `name`.tar, for --live.
+live_checksum() {
+  local tag="$1" name="$2" work line=""
+  work="$(mktemp -d)"
+  if ! download_asset "${tag}" "${name}.tar.sha256" "${work}/sha256" 60 "${work}" ||
+    ! read -r line < "${work}/sha256" || [[ ! "${line}" =~ ^[0-9a-f]{64}(\ |$) ]]; then
+    echo "Could not read ${tag}/${name}.tar.sha256" >&2
+    rm -rf -- "${work}"
+    return 1
+  fi
+  rm -rf -- "${work}"
+  printf '%s %s web/public/%s\n' "${tag}" "${line%% *}" "$3"
+}
+
+if [[ "${IDENTITY}" == --live ]]; then
+  for bundle in "${BUNDLES[@]}"; do
+    read -r kind release dest archive _ <<< "${bundle}"
+    case "${kind}" in
+      files) fetch_rolling_files "${release}" "${dest}" ;;
+      rolling) live_checksum "${release}" "${archive}" "${dest}" ;;
+    esac
+  done
+  exit 0
+fi
 
 for bundle in "${BUNDLES[@]}"; do
   read -r kind release dest archive digest <<< "${bundle}"

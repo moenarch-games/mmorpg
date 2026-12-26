@@ -39,6 +39,12 @@ jobs:
       browser_evidence: ${{ steps.detect.outputs.browser_evidence }}
       asset_cache_key: ${{ steps.assets.outputs.key }}
       asset_cache_paths: ${{ steps.assets.outputs.paths }}
+      # The merge queue's use of the pull request's result; `hit` is never true elsewhere.
+      hit: ${{ steps.passed.outputs.hit }}
+      key: ${{ steps.passed.outputs.key }}
+      run_url: ${{ steps.passed.outputs.run_url }}
+      tested: ${{ steps.pages-scope.outputs.tested }}
+      allow-skipped-on-hit: ${{ steps.pages-scope.outputs.allow-skipped-on-hit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -252,6 +258,44 @@ jobs:
               for job, active in selected.items():
                   print(f"{job}={str(active).lower()}", file=output)
               print("allow-skipped=" + json.dumps([job for job, active in selected.items() if not active]), file=output)
+              # What a pull request's result can stand for in the merge queue: every selected job but Clippy,
+              # which pull requests leave to the queue.
+              tested = [job for job, active in selected.items() if active and job != "clippy"]
+              print("tested=" + json.dumps(["scope", *tested] if pr and tested else []), file=output)
+              print("allow-skipped-on-hit=" + json.dumps([job for job, active in selected.items() if job != "clippy" or not active]), file=output)
+
+      # The merge queue takes the pull request's result when everything the validation reads is the
+      # same (owner decision 2026-12-26): every file, the base, the selected jobs, the live build of
+      # each bundle without a pin and the tools CI installs at their latest release. When one of them
+      # cannot be read, nothing is reused. merge-ready stores the pass of a pull request.
+      - name: Read what the validation takes from outside the repository
+        id: outside
+        if: steps.pages-scope.outputs.tested != '[]'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          if ! outside="$(scripts/ci-outside-inputs.sh)" || ! base="$(git rev-parse --verify "$BASE_SHA^{tree}")"; then
+            echo '::warning::Could not read every outside input; this run reuses no result and leaves none.'
+            exit 0
+          fi
+          printf '%s\nbase %s\n' "$outside" "$base" | tee "$RUNNER_TEMP/outside-inputs"
+          echo "digest=$(sha256sum "$RUNNER_TEMP/outside-inputs" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Look for the pull request's result on the same inputs
+        id: passed
+        if: steps.outside.outputs.digest != ''
+        uses: moritzbrantner/reusable-workflows/.github/actions/passed-before@f6c8fec9aa1342de18cea8cf65d3e8cafe6efde1
+        with:
+          mode: tree
+          merge_queue: "true"
+          extra: >-
+            outside=${{ steps.outside.outputs.digest }}
+            jobs=${{ steps.pages-scope.outputs.tested }}
+            full=${{ steps.detect.outputs.full_validation }}
+            settings=${{ steps.detect.outputs.settings_only }}
+            browser=${{ steps.detect.outputs.browser_evidence }}
 
   rust:
     # Format, `cargo check`, the examples and the workspace tests, the tests in shards on parallel
@@ -260,7 +304,7 @@ jobs:
     # backend (gilrs) links libudev; the dev and test builds read the fetched asset bundles.
     name: rust (${{ matrix.shard }} ${{ matrix.partition }})
     needs: scope
-    if: needs.scope.outputs.rust == 'true'
+    if: needs.scope.outputs.rust == 'true' && needs.scope.outputs.hit != 'true'
     runs-on: ubuntu-latest
     # Tests plus `cargo check` exceeded 45 minutes when several PRs validated at once (2026-11-21).
     timeout-minutes: 60
@@ -384,8 +428,9 @@ jobs:
           fi
 
   clippy:
-    # In the merge queue for Rust changes and under full validation, beside `rust`, from the same
-    # dependency cache (seed-cargo-cache lints once when it seeds it).
+    # In the merge queue for Rust changes, also when the other jobs' results are the pull request's,
+    # and under full validation, beside `rust`, from the same dependency cache (seed-cargo-cache
+    # lints once when it seeds it).
     needs: scope
     if: needs.scope.outputs.clippy == 'true'
     runs-on: ubuntu-latest
@@ -437,7 +482,7 @@ jobs:
     # test cache they compiled from scratch in every run.
     name: work-evidence (${{ matrix.part }})
     needs: scope
-    if: needs.scope.outputs.work-contract == 'true'
+    if: needs.scope.outputs.work-contract == 'true' && needs.scope.outputs.hit != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -504,7 +549,7 @@ jobs:
     # from the Rust work examples and the browser measurements (web/scripts/work-evidence.ts), on every
     # PR and merge-queue run that changes Rust or browser code and under full validation (#1256).
     needs: [scope, work-evidence]
-    if: needs.scope.outputs.work-contract == 'true'
+    if: needs.scope.outputs.work-contract == 'true' && needs.scope.outputs.hit != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -539,7 +584,7 @@ jobs:
     # the base shares warns of a slower runner (#1686, Atlas 7.1.i1686). Main's own pushes still fail on
     # a breach. The browser frame budgets need a GPU and run through scripts/profile-browser.py --budgets.
     needs: scope
-    if: needs.scope.outputs.runtime-budgets == 'true'
+    if: needs.scope.outputs.runtime-budgets == 'true' && needs.scope.outputs.hit != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -590,7 +635,7 @@ jobs:
     # Physics Engine against Rapier (docs/PHYSICS_AB.md) when a PR or merge-queue run changes the
     # test's own inputs (#1390). Full validation already runs it through --all-features.
     needs: scope
-    if: needs.scope.outputs.physics-ab == 'true'
+    if: needs.scope.outputs.physics-ab == 'true' && needs.scope.outputs.hit != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -745,7 +790,7 @@ jobs:
   studio-frontend:
     # World Studio's frontend has no tests; its build runs where its inputs change (#1163).
     needs: scope
-    if: needs.scope.outputs.studio-frontend == 'true'
+    if: needs.scope.outputs.studio-frontend == 'true' && needs.scope.outputs.hit != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -775,7 +820,7 @@ jobs:
 
   pages-validation:
     needs: scope
-    if: needs.scope.outputs.pages-validation == 'true'
+    if: needs.scope.outputs.pages-validation == 'true' && needs.scope.outputs.hit != 'true'
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-pages-validation
       cancel-in-progress: true
@@ -801,8 +846,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: moritzbrantner/reusable-workflows/.github/actions/merge-ready@858803b5ce092c1bc9981f215ceab43066bc1ca8
+      - uses: moritzbrantner/reusable-workflows/.github/actions/merge-ready@f6c8fec9aa1342de18cea8cf65d3e8cafe6efde1
         with:
           needs: ${{ toJSON(needs) }}
           required: '["scope", "rust", "clippy", "work-evidence", "work-contract", "runtime-budgets", "physics-ab", "studio-frontend", "pages-validation"]'
-          allow-skipped: ${{ needs.scope.outputs.allow-skipped || '[]' }}
+          allow-skipped: ${{ (needs.scope.outputs.hit == 'true' && needs.scope.outputs.allow-skipped-on-hit) || needs.scope.outputs.allow-skipped || '[]' }}
+          # Remembers a pull request's pass for the merge queue.
+          passed-tree: ${{ github.event_name == 'pull_request' && 'scope' || '' }}
+          passed-tree-required: ${{ needs.scope.outputs.tested != '[]' && needs.scope.outputs.tested || '' }}
