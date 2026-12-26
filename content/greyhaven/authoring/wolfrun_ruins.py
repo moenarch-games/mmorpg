@@ -202,7 +202,7 @@ HERO_TREES = [
     ('wolfrun-ruins-yew', 'greyhaven-old-growth.kit.ancient-yew', (-10750, 5350), 320, 900),
 ]
 # The trunk tubes' radii (metres, unscaled), from the kit's collision meshes.
-TRUNK_RADIUS = {'ancient-oak': 1.5, 'ancient-beech': 1.51, 'ancient-yew': 2.26}
+TRUNK_RADIUS = {'ancient-oak': 1.5, 'ancient-beech': 1.55, 'ancient-yew': 2.49}
 
 # Mossy boulders gripped by roots (#1706): (id, (x, z), the trunk (x, z) its roots come from,
 # uniform scale). `roots-over-stone` shares the boulder's transform with its -X toward the tree.
