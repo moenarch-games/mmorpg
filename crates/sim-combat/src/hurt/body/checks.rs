@@ -74,7 +74,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Rat", "run", "hurt.max"),
     ("Rat", "run", "hurt.outside"),
     ("Boar", "idle", "hurt.p95"),
-    ("Spider", "idle", "hurt.p95"),
     ("Spider", "idle", "hurt.max"),
     ("Spider", "idle", "hurt.outside"),
     ("Spider", "walk", "hurt.max"),
@@ -100,37 +99,24 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Lurker", "idle", "hurt.outside"),
     ("Lurker", "walk", "hurt.p95"),
     ("Lurker", "walk", "hurt.max"),
-    ("Lurker", "walk", "hurt.outside"),
     ("Lurker", "run", "hurt.p95"),
     ("Lurker", "run", "hurt.max"),
-    ("Lurker", "run", "hurt.outside"),
     ("Lurker", "bite-quick", "hurt.p95"),
     ("Lurker", "bite-quick", "hurt.max"),
-    ("Lurker", "bite-quick", "hurt.outside"),
     ("Lurker", "bite-heavy", "hurt.p95"),
     ("Lurker", "bite-heavy", "hurt.max"),
-    ("Lurker", "bite-heavy", "hurt.outside"),
     ("Lurker", "react-FlinchLeft", "hurt.p95"),
     ("Lurker", "react-FlinchLeft", "hurt.max"),
-    ("Lurker", "react-FlinchLeft", "hurt.outside"),
     ("Lurker", "react-FlinchRight", "hurt.p95"),
     ("Lurker", "react-FlinchRight", "hurt.max"),
-    ("Lurker", "react-FlinchRight", "hurt.outside"),
     ("Lurker", "react-Stagger", "hurt.p95"),
     ("Lurker", "react-Stagger", "hurt.max"),
-    ("Lurker", "react-Stagger", "hurt.outside"),
     ("Lurker", "react-Knockback", "hurt.p95"),
     ("Lurker", "react-Knockback", "hurt.max"),
-    ("Lurker", "react-Knockback", "hurt.outside"),
     ("Lurker", "react-Shove", "hurt.p95"),
     ("Lurker", "react-Shove", "hurt.max"),
-    ("Lurker", "react-Shove", "hurt.outside"),
-    ("Lynx", "bite-quick", "hurt.max"),
-    ("Lynx", "bite-heavy", "hurt.max"),
-    ("Adder", "idle", "hurt.p95"),
     ("Adder", "idle", "hurt.max"),
     ("Adder", "idle", "hurt.outside"),
-    ("Adder", "run", "hurt.p95"),
     ("Adder", "run", "hurt.max"),
     ("Adder", "run", "hurt.outside"),
     ("Adder", "bite-quick", "hurt.p95"),
@@ -173,30 +159,28 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Stag", "bite-heavy", "hurt.outside"),
     ("Badger", "idle", "hurt.p95"),
     ("Badger", "idle", "hurt.max"),
-    ("Badger", "walk", "hurt.max"),
-    ("Badger", "run", "hurt.max"),
-    ("Badger", "bite-quick", "hurt.p95"),
-    ("Badger", "bite-quick", "hurt.max"),
-    ("Badger", "bite-heavy", "hurt.p95"),
     ("Badger", "bite-heavy", "hurt.max"),
     ("Toad", "idle", "hurt.p95"),
     ("Toad", "idle", "hurt.max"),
     ("Toad", "walk", "hurt.p95"),
-    ("Toad", "walk", "hurt.max"),
     ("Toad", "run", "hurt.p95"),
     ("Toad", "run", "hurt.max"),
     ("Toad", "run", "hurt.outside"),
+    // On the toad of asset-tooling #1299 a hind-leg capsule stands 57 to 59 % outside the mesh
+    // in every pose, where one did only in the run before. Its leg chain is not refitted yet.
+    ("Toad", "idle", "hurt.outside"),
+    ("Toad", "walk", "hurt.outside"),
+    ("Toad", "bite-quick", "hurt.outside"),
+    ("Toad", "bite-heavy", "hurt.outside"),
     ("Toad", "bite-quick", "hurt.p95"),
     ("Toad", "bite-quick", "hurt.max"),
     ("Toad", "bite-heavy", "hurt.p95"),
     ("Toad", "bite-heavy", "hurt.max"),
     // Their furthest reach ahead is not their blow (#1692 slice 5), so their contact stays the
     // clip's authored one: the rat rears and strikes down (it reaches furthest back in its rest
-    // pose), the lurker sweeps its head aside (furthest at its start) and the badger's flurry
-    // lunges with its claw before it bites (furthest at the claw, 50 ticks before).
+    // pose) and the lurker sweeps its head aside (furthest at its start).
     ("Rat", "bite-heavy", "bite.peak"),
     ("Lurker", "bite-heavy", "bite.peak"),
-    ("Badger", "bite-heavy", "bite.peak"),
     // The zone holds a monster's one standing pose through its idle loop (#1724), whose arms
     // sway: the Mirefin's clawed right hand and the skeleton's left forearm fit standing (16 %,
     // 7 % outside the mesh) and drift past half outside at the sway's peak. An idle loop phased
@@ -206,7 +190,7 @@ const KNOWN: &[(&str, &str, &str)] = &[
     // #1718 slice 3 chains the quadrupeds from their own bones, each segment as thick as the
     // skin weighted to it along it. The wolf's thigh skin is weighted to the bone below its
     // knee, so that long hind segment swells past the thin drawn shank; the rat's legs are
-    // millimetre-thin sticks a capsule rounds out; the lynx's head leaves its ears uncovered.
+    // millimetre-thin sticks a capsule rounds out.
     ("Wolf", "idle", "hurt.outside"),
     ("Wolf", "walk", "hurt.outside"),
     ("Wolf", "run", "hurt.outside"),
@@ -245,11 +229,9 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Rat", "react-Stagger", "hurt.outside"),
     ("Rat", "react-Knockback", "hurt.outside"),
     ("Rat", "react-Shove", "hurt.outside"),
-    ("Lynx", "idle", "hurt.max"),
-    ("Lynx", "walk", "hurt.max"),
     // A segment ending at a bone's tip (#1718 slice 3) ends its radius short of it, so its
     // rounded end reaches the drawn tip rather than a radius past it: the stag's antlers spread
-    // beyond its head's ball, and the wolf's, boar's, badger's and ram's ears and paws stand
+    // beyond its head's ball, and the wolf's and boar's ears and paws stand
     // up to a centimetre past their limits.
     ("Wolf", "idle", "hurt.p95"),
     ("Wolf", "walk", "hurt.p95"),
@@ -271,9 +253,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Stag", "bite-quick", "hurt.max"),
     ("Stag", "bite-heavy", "hurt.p95"),
     ("Stag", "bite-heavy", "hurt.max"),
-    ("Badger", "walk", "hurt.p95"),
-    ("Badger", "run", "hurt.p95"),
-    ("Ram", "idle", "hurt.p95"),
     ("Druid wolf form", "idle", "hurt.p95"),
     ("Druid wolf form", "walk", "hurt.p95"),
     ("Druid wolf form", "run", "hurt.p95"),

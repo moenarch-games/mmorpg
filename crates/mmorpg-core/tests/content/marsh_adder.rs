@@ -43,6 +43,8 @@ struct Tick {
     began: Option<(CreatureAttack, u16)>,
     hit: Option<(u16, bool)>,
     missed: bool,
+    /// The player is dead after this tick.
+    killed: bool,
 }
 
 fn adder_state(zone: &ZoneSimulation) -> mmorpg_core::CanonicalCreatureSnapshot {
@@ -57,13 +59,15 @@ fn adder_state(zone: &ZoneSimulation) -> mmorpg_core::CanonicalCreatureSnapshot 
 fn observe(zone: &mut ZoneSimulation) -> Tick {
     let [x, _, z] = to_units(adder_state(zone).position);
     let source = EntityRef::Creature(ADDER);
+    let seen = zone.snapshot_for_player(1).unwrap();
     let mut tick = Tick {
         adder: [x, z],
         began: None,
         hit: None,
         missed: false,
+        killed: seen.viewer.health == 0,
     };
-    for event in &zone.snapshot_for_player(1).unwrap().events {
+    for event in &seen.events {
         match *event {
             ZoneEvent::CreatureAttackBegan {
                 source: from,
@@ -176,7 +180,12 @@ fn the_adder_hisses_strikes_on_contact_and_recovers() {
         );
         if let Some((amount, critical)) = landed.hit {
             let ceiling = if critical { high * 2 } else { high };
-            assert!((low..=ceiling).contains(&amount), "a strike deals {amount}");
+            // The killing strike takes only the health that was left.
+            let floor = if landed.killed { 1 } else { low };
+            assert!(
+                (floor..=ceiling).contains(&amount),
+                "a strike deals {amount}"
+            );
             hits += 1;
         }
         // It lies open through its recovery.
