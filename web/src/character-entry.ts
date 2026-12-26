@@ -618,7 +618,7 @@ export function createEntryController(host: EntryHost) {
     const character = previewCharacter();
     const stageLoader = requireElement<HTMLElement>("#character-stage-loader");
     const stageLoaderText = requireElement<HTMLElement>("#character-stage-loader-text");
-    if (stageLoader.dataset.state === "failed" && characterSelect.dataset.sex !== character.sex) {
+    if (stageLoader.dataset.state === "failed" && stageLoader.dataset.lasting !== "true" && characterSelect.dataset.sex !== character.sex) {
       stageLoader.dataset.state = "loading";
       stageLoaderText.textContent = "Preparing your character…";
     }

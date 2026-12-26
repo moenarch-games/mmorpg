@@ -97,6 +97,13 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 2
 
+# Named, because Cargo otherwise strips the debug info of build scripts, proc macros and their
+# dependencies (syn, quote, ...) unless something else in the same build links the crate too. That
+# depends on which targets a command selects, so each of CI's test shards (scripts/ci-test-shards.py)
+# rebuilt them, and whatever depends on them, next to the cached ones. Test builds inherit it.
+[profile.dev.build-override]
+debug = "line-tables-only"
+
 # Test builds (cargo test / nextest) also optimize the workspace crates: the zone, quest-chain,
 # scenario and physics A/B tests are whole-simulation runs that take minutes at opt-level 0.
 # Overflow checks and debug assertions stay on (they follow the dev profile, not opt-level).

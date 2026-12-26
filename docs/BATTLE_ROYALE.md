@@ -20,9 +20,15 @@ in portrait the status line sits under the frames and the hotbar above the thumb
 (#551). Nothing is saved, and the Greyhaven roster,
 saves and the hosted path below are untouched.
 
+A card names the goal and the first controls when a player enters (#1988, `web/src/hud/controls-help.ts`);
+it leaves after 45 s and, once closed with **Got it**, does not come back in that browser. The browser's
+game menu lists all **Controls**, with the keys of the character's profile. A visitor who came from
+another page of the same site, such as fantasy-arena's start page, gets a link back to it on the
+Loadout screen and in the game menu.
+
 ### Netcode trial (#680)
 
-Under **Practice** the route also offers a **Netcode trial**: Off (the practice above),
+Under **Practice** the route also offers, under **Developer options**, a **Netcode trial**: Off (the practice above),
 **1 · Baseline**, **2 · Predicted movement** or **3 · Predicted + hit rewind**
 ([PVP_COMBAT.md](PVP_COMBAT.md#arena-netcode-trial-680-atlas-59i680)), and a **simulated round
 trip** of none, 50, 100 or 150 ms (split into whole uplink and downlink ticks, no jitter). The

@@ -5,14 +5,14 @@
 
 [profile.default]
 # Run every test even after one fails, so a CI run reports all failures at once instead of
-# cancelling the rest of its partition (PR #1579 needed two rounds and left 280 tests unrun).
+# cancelling the rest of its shard (PR #1579 needed two rounds and left 280 tests unrun).
 fail-fast = false
 
 [[profile.default.overrides]]
 # The longest single tests of a CI run (#1417, 1.5-5 minutes each on a hosted runner): the native
 # world parity and reference checks (they build the release WASM module for the Pages exporter),
-# the scenery geometry sweep and the Fenford crossing journey. CI splits the tests into nextest
-# partitions, so whichever partition gets one of these starts it first.
+# the scenery geometry sweep and the Fenford crossing journey. CI splits the tests into shards
+# (scripts/ci-test-shards.py), so whichever shard gets one of these starts it first.
 filter = """
 test(~every_world_prop_region_and_day_phase_matches_pages_submitted_content)
 | test(~pages_reference_inventory_covers_current_world_scope)

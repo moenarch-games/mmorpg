@@ -72,8 +72,10 @@ export class BattleRoyaleEntry {
       </div>
       <div id="arena-hosted" class="arena-hosted"><label>Match server<input id="arena-server" type="url" placeholder="https://host:4433/game/matches/br-0000000000000001" autocomplete="off"></label>
       <details><summary>Development certificate</summary><label>Certificate hash<input id="arena-cert-hash" type="text" autocomplete="off" spellcheck="false"></label></details></div>
-      <div id="arena-netcode" class="arena-hosted"><label>Netcode trial<select id="arena-netcode-option"><option value="">Off</option></select></label>
-      <label>Simulated round trip<select id="arena-netcode-delay"></select></label></div>
+      <details id="arena-netcode" class="arena-developer"><summary>Developer options</summary>
+        <p>For testing how the game feels over a slow connection. Leave them off to just play.</p>
+        <div class="arena-hosted"><label>Netcode trial<select id="arena-netcode-option"><option value="">Off</option></select></label>
+        <label>Simulated round trip<select id="arena-netcode-delay"></select></label></div></details>
       <p id="arena-setup-note" class="arena-setup-note"></p>`;
     this.#classGrid = element(roots.classes, "#arena-classes-grid");
     this.#classDescription = element(roots.classes, "#arena-class-description");
@@ -92,6 +94,9 @@ export class BattleRoyaleEntry {
       const select = document.createElement("select"); select.id = `arena-slot-${slot}`;
       label.append(select); equipment.append(label); this.#equipment.push(select);
     });
+    this.#drawClasses();
+    this.#classDescription.textContent = " ";
+    for (const select of [this.#look, ...this.#equipment]) { select.replaceChildren(new Option("Loading…", "")); }
     const query = new URLSearchParams(window.location.search);
     this.#hostedBaseline = query.get("arenaDiagnostics") === "1" && query.get("netcode") === "baseline";
     const server = query.get("arenaServer") ?? "";
@@ -104,6 +109,7 @@ export class BattleRoyaleEntry {
     if (trial) {
       this.#netcodeOption.value = trial.option;
       this.#netcodeDelay.value = String(trial.roundTripMs);
+      this.#netcode.setAttribute("open", "");
     }
     this.#showRoute();
     for (const input of roots.route.querySelectorAll<HTMLInputElement>('input[name="arena-mode"]')) {
@@ -150,10 +156,11 @@ export class BattleRoyaleEntry {
   #show(): void {
     for (const root of Object.values(this.#roots)) { root.hidden = !this.selected; }
   }
-  ready(catalog: ContentCatalog): void {
-    this.#catalog = catalog; this.#presentation = new ArenaPresentation();
+  /** One tile per class, in the shared front end's words once its module has loaded. */
+  #drawClasses(): void {
+    this.#classGrid.replaceChildren();
     for (const choice of CHARACTER_CLASSES) {
-      const card = classCard(choice.id);
+      const card = this.#presentation ? classCard(choice.id) : { name: choice.name, role: choice.summary };
       const tile = document.createElement("label");
       tile.className = "arena-class-tile";
       tile.innerHTML = `<input type="radio" name="arena-class" id="arena-class-${choice.id}" value="${choice.id}"><strong></strong><small></small>`;
@@ -170,8 +177,12 @@ export class BattleRoyaleEntry {
       });
       this.#classGrid.append(tile);
     }
+  }
+  ready(catalog: ContentCatalog): void {
+    this.#catalog = catalog; this.#presentation = new ArenaPresentation();
+    this.#drawClasses();
     this.#equipment.forEach((select, index) => {
-      select.add(new Option("Empty", "0"));
+      select.replaceChildren(new Option("Empty", "0"));
       for (const item of catalog.items.values()) {
         if (item.slot === EQUIPMENT_SLOT_NAMES[index]) { select.add(new Option(item.name, String(item.id))); }
       }
@@ -190,6 +201,7 @@ export class BattleRoyaleEntry {
       new Option(`${character.name} · ${character.className}`, character.id, false, character.id === selected)));
   }
   #describeClass(): void {
+    if (!this.#presentation) { return; }
     this.#classDescription.textContent = classCard(this.#classId).description;
   }
   #describe(): void {

@@ -50,14 +50,19 @@ export function logoSvg(json: string, animated: boolean): string {
   return `<svg class="logo" viewBox="0 0 100 100" role="img" aria-label="${escape(logo.title)}">${shapes.join("")}</svg>`;
 }
 
-/** The opening splash: the drawn-on logo, the title and subtitle, then the fade at the hold. */
+/**
+ * The opening splash: the drawn-on logo, the title and subtitle, then the fade at the hold. While the game's script is
+ * still downloading it says so instead, and when that fails (the script in index.html's head) it offers a reload.
+ */
 export function splashHtml(json: string): string {
   const logo = parse(json);
   const { title, hold, fade } = logo.timeline_ms;
   const titleTiming = `--start:${title[0]}ms;--length:${title[1] - title[0]}ms`;
-  return `<div id="splash" class="splash" style="--hold:${hold}ms;--fade:${fade}ms" aria-hidden="true">`
-    + `<div class="splash-mark">${logoSvg(json, true)}</div>`
+  return `<div id="splash" class="splash" style="--hold:${hold}ms;--fade:${fade}ms">`
+    + `<div class="splash-mark" aria-hidden="true">${logoSvg(json, true)}</div>`
     + `<p class="splash-title" style="${titleTiming}">${escape(logo.title)}</p>`
     + `<p class="splash-subtitle" style="${titleTiming}">${escape(logo.subtitle)}</p>`
+    + `<p id="splash-loading" class="splash-loading" role="status">Loading the game…</p>`
+    + `<button id="splash-reload" class="splash-reload" type="button">Reload the page</button>`
     + `</div>`;
 }

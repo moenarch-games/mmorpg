@@ -19,8 +19,9 @@ import {
   type RendererSceneNode,
 } from "@moritzbrantner/three-d-renderer";
 import { createEntryController, type EntryController } from "./character-entry";
-import { browserStorage, errorMessage, requireElement } from "./page-shell";
+import { browserStorage, cameFrom, errorMessage, requireElement } from "./page-shell";
 import "./styles.css";
+import { StageLoader, loadFailureText } from "./stage-loader";
 import { frameDeltaSeconds } from "./demo-clock";
 import { markStartup, startupMarks } from "./startup-marks";
 import { loadGraph, type ProgramInfo } from "./load-graph/load-graph";
@@ -40,7 +41,8 @@ import { onlineChoice, type ZoneServer } from "./world/online-config";
 import { AccountSignIn } from "./session/account-signin";
 import { OnlineZoneSource } from "./world/online-zone-source";
 import { BattleRoyaleEntry, matchStatus } from "./world/battle-royale/entry";
-import { ModeTabs, labelGameMenu, resetCharacterButtonLabel, resetCharacterPrompt } from "./front-end";
+import { ControlsHelp, type ControlsPlace } from "./hud/controls-help";
+import { ModeTabs, labelGameMenu, pageTitle,resetCharacterButtonLabel, resetCharacterPrompt } from "./front-end";
 import { HudArrangement } from "./hud/hud-editor";
 import { layoutSettings } from "./hud/hud-layout";
 import { publishTopbarEdge } from "./hud/topbar-edge";
@@ -71,9 +73,13 @@ import { installAssetCache } from "./asset-cache/register";
 if (import.meta.env.PROD) { void installAssetCache(import.meta.env.BASE_URL); }
 
 // The opening splash (index.html, content/ui/logo.json) plays on its own in CSS; a click, tap or
-// key skips it, and it leaves the page once faded.
+// key skips it, and it leaves the page once faded. It waited for this script, however long that took to download.
 const splash = document.querySelector<HTMLElement>("#splash");
 if (splash) {
+  const painted = performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? 0;
+  const hold = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 900 : Number.parseFloat(splash.style.getPropertyValue("--hold")) || 0;
+  splash.style.setProperty("--wait", `${Math.max(0, hold - (performance.now() - painted))}ms`);
+  splash.dataset.started = "true";
   const skip = () => { splash.dataset.skipped = "true"; };
   for (const type of ["pointerdown", "keydown"] as const) {
     window.addEventListener(type, skip, { once: true, capture: true });
@@ -99,8 +105,7 @@ const onlineServerLabel = requireElement<HTMLElement>("#online-server");
 const selectionNote = requireElement<HTMLElement>("#selection-note");
 const worldMode = requireElement<HTMLElement>("#world-mode");
 const connectionStatus = requireElement<HTMLElement>("#connection-status");
-const stageLoader = requireElement<HTMLElement>("#character-stage-loader");
-const stageLoaderText = requireElement<HTMLElement>("#character-stage-loader-text");
+const stageLoader = new StageLoader(updateEntryButton);
 const previewPending = requireElement<HTMLElement>("#preview-pending");
 const previewSurface = requireElement<HTMLElement>("#preview-surface");
 const returnButton = requireElement<HTMLButtonElement>("#return-to-characters");
@@ -108,6 +113,17 @@ const gameMenu = requireElement<HTMLDialogElement>("#game-menu");
 const gameMenuEntries = requireElement<HTMLElement>("#game-menu-entries");
 const resetCharacterButton = requireElement<HTMLButtonElement>("#game-menu-reset");
 const resetConfirmation = requireElement<HTMLElement>("#reset-character");
+const controlsButton = requireElement<HTMLButtonElement>("#game-menu-controls");
+const controlsList = requireElement<HTMLElement>("#controls-help");
+const controlsHelp = new ControlsHelp(() => boundProfile, browserStorage());
+// The way back to the page of this site that opened the game, such as Battle Royale's start page.
+const previousPage = cameFrom(document.referrer, new URL(location.href), import.meta.env.BASE_URL);
+if (previousPage) {
+  for (const link of document.querySelectorAll<HTMLAnchorElement>(".way-back")) {
+    link.href = previousPage;
+    link.hidden = false;
+  }
+}
 // The HUD that shows for the whole session. A panel that shows only on demand (the party invite, Captain Thorn's loot)
 // stays its owner's: shown here, it stayed up empty when its owner had already read the session's first projection
 // (online, #1863).
@@ -129,13 +145,12 @@ let drawTarget: THREE.WebGLRenderer | null = null;
 let renderer: ThreeSceneRenderer;
 let enableWebGl: () => void;
 
+/** The entry button's note while the stage shows a failure in full. */
+let failureNote = "The game did not load.";
 function webGlFailure(): void {
-  stageLoader.dataset.state = "failed";
-  stageLoader.setAttribute("aria-busy", "false");
-  stageLoaderText.textContent = "This browser could not start WebGL, so the game cannot draw. Turn on hardware acceleration "
-    + "(graphics acceleration) in the browser settings, or restart the browser, then reload.";
-  enterWorldButton.disabled = true;
-  enterWorldNote.textContent = "WebGL is unavailable in this browser.";
+  failureNote = "WebGL is unavailable in this browser.";
+  stageLoader.fail("This browser could not start WebGL, so the game cannot draw. Turn on hardware acceleration "
+    + "(graphics acceleration) in the browser settings, or restart the browser, then reload.", true);
 }
 
 let lastTime = performance.now();
@@ -226,13 +241,25 @@ const modeTabs = new ModeTabs(
   requireElement<HTMLElement>("#selection-tagline"),
 );
 
+/** The page's layout and controls for the chosen mode, also before any world has loaded. */
+function showActivity(): void {
+  const mode = arenaEntry.selected ? "battle-royale" : "world";
+  document.body.dataset.activity = mode;
+  document.title = pageTitle(mode, null);
+  onlineToggle.hidden = arenaEntry.selected || online.kind !== "online";
+  updateEntryButton();
+}
+
 function refreshArenaWorld(): void {
-  if (!localEntry || session.state.phase !== "selection") { return; }
+  if (session.state.phase !== "selection") { return; }
+  if (!localEntry) {
+    showActivity();
+    return;
+  }
   const local = localEntry.world;
   arenaRoute = null;
   arenaError = null;
   session.clearFailure();
-  document.body.dataset.activity = arenaEntry.selected ? "battle-royale" : "world";
   try {
     if (arenaEntry.selected && arenaEntry.practice) {
       const base = entry.selectedCharacter();
@@ -261,9 +288,8 @@ function refreshArenaWorld(): void {
     });
   } else if (selected) { worldView?.load(selected); }
   entry.syncPhysiqueAvailability();
-  onlineToggle.hidden = arenaEntry.selected || online.kind !== "online";
   entry.refresh();
-  updateEntryButton();
+  showActivity();
 }
 
 arenaNext.addEventListener("click", () => {
@@ -404,7 +430,7 @@ function ensureWorldView(): Promise<WorldView> {
   return initializingView ??= initializeView();
 }
 async function initializeView(): Promise<WorldView> {
-  [presentation] = await Promise.all([import("./world/page-presentation"), loadWasm()]);
+  [presentation] = await Promise.all([import("./world/page-presentation"), loadWasm((fraction) => stageLoader.downloading(fraction))]);
   const display = presentation.pageRenderer(canvas, target => { drawTarget = target; }, webGlFailure);
   lighting = display.lighting;
   renderer = display.renderer;
@@ -469,6 +495,10 @@ const input = createWorldInput({
     }
   },
   openMenu: openGameMenu,
+  showControls: () => {
+    openGameMenu();
+    if (gameMenu.open) { showControlsHelp(); }
+  },
   leave: returnToCharacters,
   reset: resetScenario,
 });
@@ -704,17 +734,17 @@ function displayWorld(): ZoneWorld | null {
 
 /** Whether the selected figure has settled on the stage, which Enter World waits for (#1331); scenarios skip selection. */
 function figureReady(): boolean {
-  return (figureSettled && stageLoader.dataset.state !== "failed") || scenario !== null;
+  return (figureSettled && stageLoader.state !== "failed") || scenario !== null;
 }
 
 function entryNote(): string {
   const state = session.state;
-  if (stageLoader.dataset.state === "failed") { return stageLoaderText.textContent ?? "The character model could not load."; }
-  if (!figureReady() && !worldLoadError && online.kind !== "invalid") { return "Preparing your character…"; }
+  if (stageLoader.state === "failed") { return failureNote; }
+  if (!figureReady() && !worldLoadError && online.kind !== "invalid") { return stageLoader.note; }
   if (state.phase === "preparing") { return "Preparing the world…"; }
   if (state.phase === "selection" && state.failure) { return state.failure; }
   if (arenaEntry.selected) {
-    if (!localEntry) { return worldLoadError ?? "Loading characters…"; }
+    if (!localEntry) { return worldLoadError ?? "Loading the arena…"; }
     if (arenaError) { return arenaError; }
     if (arenaRoute?.kind === "practice") {
       return state.phase === "joining" ? "Entering the practice arena…" : "Practice against training targets in this browser";
@@ -780,15 +810,15 @@ function updateEntryButton(): void {
   if (selectionGpu() && phase === "selection") { graphics?.entryReady(); }
   prebuildEntry();
   let label = "Enter World";
-  if (arenaEntry.selected) { label = arenaRoute?.kind === "practice" ? "Start practice" : "Join Battle Royale"; }
+  if (arenaEntry.selected) { label = arenaEntry.practice ? "Start practice" : "Join Battle Royale"; }
   if (phase === "joining" || phase === "preparing") { label = "Entering…"; }
   enterWorldLabel.textContent = label;
   enterWorldNote.textContent = entryNote();
   playOnlineInput.disabled = phase !== "selection";
   arenaEntry.setLocked(phase !== "selection");
   modeTabs.sync();
-  if (arenaRoute?.kind === "practice") {
-    selectionNote.textContent = "Local practice: the shared Rust zone simulation runs in this browser. Change your build here between lives; nothing is saved.";
+  if (arenaEntry.selected && arenaEntry.practice) {
+    selectionNote.textContent = "Practice runs in this browser, without a server. Come back here to change your loadout.";
   } else if (arenaEntry.selected) {
     selectionNote.textContent = "Hosted PvP. Choose a build before joining; change it after elimination or between matches.";
   } else {
@@ -1043,7 +1073,7 @@ let lookPendingSince: number | null = null;
  */
 function showLookPending(loading: boolean): void {
   const now = performance.now();
-  lookPendingSince = loading && stageLoader.dataset.state === "revealed" ? lookPendingSince ?? now : null;
+  lookPendingSince = loading && stageLoader.state === "revealed" ? lookPendingSince ?? now : null;
   const shown = lookPendingSince !== null && now - lookPendingSince > 200;
   if (previewPending.hidden === shown) previewPending.hidden = !shown;
 }
@@ -1054,11 +1084,13 @@ function showLookPending(loading: boolean): void {
  * model cannot load, the stage reports the missing bundle and entry stays disabled.
  */
 function revealStage(look: ViewerLook): void {
-  if (stageLoader.dataset.state !== "loading") { return; }
+  if (stageLoader.state !== "loading") { return; }
   const status = selectionGpu() ? previewStatus : worldView.selectionPreviewStatus(look);
   if (status.model === "failed") {
-    stageLoader.dataset.state = "failed";
-    stageLoaderText.textContent = "The character model could not load. Check the character bundle files (scripts/fetch-bundles.sh).";
+    failureNote = "The character model did not load.";
+    stageLoader.fail(import.meta.env.DEV
+      ? "The character model could not load. Check the character bundle files (scripts/fetch-bundles.sh)."
+      : "The character model could not load. Check your internet connection, then reload the page.", false);
     settleFigure();
     return;
   }
@@ -1070,11 +1102,7 @@ function revealStage(look: ViewerLook): void {
   // The load graph (#1810): the selected look stands on the stage; on WebGPU its figure too.
   loadGraph.report("part:viewer", "warmed");
   if (selectionGpu()) { loadGraph.report("part:Ranger", "warmed"); }
-  stageLoader.dataset.state = "revealed";
-  stageLoader.setAttribute("aria-busy", "false");
-  stageLoaderText.textContent = "Character ready";
-  // The veil fades out (CSS); hide it once faded so it never takes a pointer.
-  window.setTimeout(() => { stageLoader.hidden = true; }, 600);
+  stageLoader.reveal();
   settleFigure();
 }
 
@@ -1383,8 +1411,15 @@ function showWorld(target: SessionTarget): void {
   const labOpen = review && actionLab !== null;
   actionLabRoot.hidden = !labOpen;
   document.body.classList.toggle("action-lab-open", labOpen);
+  document.title = pageTitle("world", target.kind === "local" || target.kind === "online" ? "world" : target.kind);
+  controlsHelp.showCard(controlsPlace(target));
   lastTime = performance.now();
   canvas.focus();
+}
+
+/** Which list of controls applies in `target`. */
+function controlsPlace(target: SessionTarget): ControlsPlace {
+  return target.kind === "arena" || target.kind === "practice" ? target.kind : "world";
 }
 
 function resetScenario(): void {
@@ -1468,6 +1503,8 @@ function showSelection(): void {
   input.retire("leftWorld");
   input.resetTouch();
   characterSelect.hidden = false;
+  document.title = pageTitle(arenaEntry.selected ? "battle-royale" : "world", null);
+  controlsHelp.hideCard();
   hudArrangement.cancelEdit();
   for (const element of worldUi) { element.hidden = true; }
   entry.afterLeave();
@@ -1475,7 +1512,7 @@ function showSelection(): void {
 }
 
 entry.start();
-updateEntryButton();
+showActivity();
 
 enterWorldButton.addEventListener("click", () => void enterWorld());
 /**
@@ -1497,6 +1534,9 @@ function openGameMenu(): void {
     "reset-character": resetCharacterButton,
     leave: returnButton,
   });
+  // A sandbox fighter under the fresh rules (#1904) has other controls than this list.
+  controlsButton.hidden = worldView.freshFight;
+  controlsHelp.drawMenu(controlsPlace(active));
   showResetCooldown();
   showGameMenuEntries();
   gameMenu.showModal();
@@ -1510,11 +1550,20 @@ function showResetCooldown(): void {
   if (resetCharacterButton.textContent !== label) { resetCharacterButton.textContent = label; }
 }
 
-/** The game menu's entries, or Reset Character's confirmation (#1525) in their place. */
+/** The game menu's entries; Reset Character's confirmation (#1525) or the controls take their place. */
 function showGameMenuEntries(): void {
   gameMenuEntries.hidden = false;
   resetConfirmation.hidden = true;
+  controlsList.hidden = true;
   gameMenu.setAttribute("aria-labelledby", "game-menu-title");
+}
+
+function showControlsHelp(): void {
+  controlsHelp.hideCard();
+  gameMenuEntries.hidden = true;
+  controlsList.hidden = false;
+  gameMenu.setAttribute("aria-labelledby", "controls-help-title");
+  requireElement<HTMLButtonElement>("#controls-help-back").focus();
 }
 
 /**
@@ -1546,6 +1595,11 @@ requireElement<HTMLButtonElement>("#game-menu-resume").addEventListener("click",
   canvas.focus({ preventScroll: true });
   // The browser may refuse a lock right after its Escape; the next world click retries.
   worldView.interaction.recapture();
+});
+controlsButton.addEventListener("click", showControlsHelp);
+requireElement<HTMLButtonElement>("#controls-help-back").addEventListener("click", () => {
+  showGameMenuEntries();
+  controlsButton.focus();
 });
 resetCharacterButton.addEventListener("click", confirmResetCharacter);
 requireElement<HTMLButtonElement>("#reset-character-cancel").addEventListener("click", () => {
@@ -1758,6 +1812,9 @@ void graphics.started.then(async () => {
     updateEntryButton();
   }
 }, (error: unknown) => {
+  console.error("The game could not load.", error);
   worldLoadError = errorMessage(error);
+  // A renderer that could not start has already said so.
+  if (stageLoader.state !== "failed") { stageLoader.fail(loadFailureText(error), true); }
   updateEntryButton();
 });

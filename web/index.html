@@ -4,8 +4,30 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#11161c" />
-    <meta name="description" content="Single-player browser tech demo for the mmorpg repository: the shared Rust zone simulation runs in the page through WebAssembly." />
-    <title>MMORPG · character selection</title>
+    <meta name="description" content="A role-playing game in the browser. Create a character and explore Greyhaven Vale, or practise fighting in the Battle Royale arena. No account needed." />
+    <title>Greyhaven MMORPG</title>
+    <script>
+      // Runs before the game's own script has downloaded: when that fails, or it cannot start in this browser, the
+      // opening splash says so. main.ts sets `data-started` once it runs, and reports what fails from then on.
+      (() => {
+        let message = "";
+        const show = () => {
+          const splash = document.getElementById("splash");
+          if (!splash || splash.dataset.started) { return; }
+          splash.dataset.failed = "true";
+          document.getElementById("splash-loading").textContent = message;
+          document.getElementById("splash-reload").onclick = () => location.reload();
+        };
+        addEventListener("error", (event) => {
+          const crashed = event.target === window;
+          if (message || !(crashed || event.target.localName === "script")) { return; }
+          message = crashed
+            ? "The game could not start in this browser. Update the browser, or try another one, then reload the page."
+            : "The game could not be downloaded. Check your internet connection, then reload the page.";
+          if (document.readyState === "loading") { addEventListener("DOMContentLoaded", show); } else { show(); }
+        }, true);
+      })();
+    </script>
     <!--ui:style-->
   </head>
   <body>
@@ -16,6 +38,7 @@
       <span class="aim-reticle" aria-hidden="true"></span>
       <section id="character-select" class="character-select" data-hat="wayfarer-hood" aria-labelledby="selection-title">
         <div class="selection-brand">
+          <a class="way-back" hidden>← Back to the previous page</a>
           <nav id="mode-tabs" class="mode-tabs" role="tablist" aria-label="Choose what to play"></nav>
           <select id="activity-choice" aria-label="Activity" hidden><option value="world">Greyhaven Vale</option><option value="battle-royale">Battle Royale PvP</option></select>
           <p id="selection-title" class="selection-title">Choose your character</p>
@@ -25,16 +48,24 @@
         <section id="arena-classes" class="arena-classes loadout-panel" aria-label="Class" hidden></section>
 
         <section class="character-inspector" aria-label="Inspect your character">
-          <div id="preview-surface" class="preview-surface" tabindex="0" role="slider"
-            aria-label="Character rotation" aria-orientation="horizontal"
-            aria-valuemin="0" aria-valuemax="359" aria-valuenow="0"
-            aria-valuetext="0 degrees from front" aria-describedby="turntable-hint">
-            <div id="character-stage-loader" class="stage-loader" data-state="loading" role="status" aria-busy="true">
-              <span class="stage-loader-sigil" aria-hidden="true"><!--ui:logo-mark--><span class="sigil-arc"></span></span>
-              <p id="character-stage-loader-text" class="stage-loader-text">Preparing your character…</p>
+          <div class="preview-frame">
+            <div id="preview-surface" class="preview-surface" tabindex="0" role="slider"
+              aria-label="Character rotation" aria-orientation="horizontal"
+              aria-valuemin="0" aria-valuemax="359" aria-valuenow="0"
+              aria-valuetext="0 degrees from front" aria-describedby="turntable-hint">
+              <!-- A new hair, face or body part still loading after the figure showed (#1528): the figure stays in view. -->
+              <p id="preview-pending" class="preview-pending" role="status" hidden>Fitting the new look…</p>
             </div>
-            <!-- A new hair, face or body part still loading after the figure showed (#1528): the figure stays in view. -->
-            <p id="preview-pending" class="preview-pending" role="status" hidden>Fitting the new look…</p>
+            <!-- Over the preview, not in it: a slider hides the buttons inside it from assistive technology. -->
+            <div id="character-stage-loader" class="stage-loader" data-state="loading" aria-busy="true">
+              <span class="stage-loader-sigil" aria-hidden="true"><!--ui:logo-mark--><span class="sigil-arc"></span></span>
+              <p id="character-stage-loader-text" class="stage-loader-text" role="status">Loading the game…</p>
+              <div id="character-stage-loader-progress" class="stage-loader-progress">
+                <progress id="character-stage-loader-bar" max="1" aria-label="Download"></progress>
+                <span id="character-stage-loader-percent" aria-hidden="true"></span>
+              </div>
+              <button id="character-stage-loader-reload" class="stage-loader-reload" type="button">Reload the page</button>
+            </div>
           </div>
           <div class="turntable-controls" role="group" aria-label="Turn character">
             <button id="rotate-left" type="button" aria-label="Rotate character left">←</button>
@@ -47,7 +78,7 @@
         <footer id="selection-actions" class="selection-actions continuation-panel" aria-label="Continue">
           <div class="world-destination"><small>Last location</small><strong id="character-location">Greyhaven Outpost</strong><span id="continuation-copy">Continue where you left off</span></div>
           <div class="continuation-controls">
-            <button id="enter-world" class="enter-world" type="button" disabled><span id="enter-world-label">Enter World</span><small id="enter-world-note">Loading the zone simulation…</small></button>
+            <button id="enter-world" class="enter-world" type="button" disabled><span id="enter-world-label">Enter World</span><small id="enter-world-note">Loading the game…</small></button>
             <div class="continuation-secondary">
               <div id="arena-route" class="arena-route" hidden></div>
               <label id="online-toggle" class="online-toggle" hidden>
@@ -373,14 +404,29 @@
         <progress id="experience-bar" max="1" value="0" aria-labelledby="experience-status"></progress>
         <p id="progression-feedback" aria-live="polite"></p>
       </section>
-      <dialog id="game-menu" class="game-menu" aria-labelledby="game-menu-title">
+      <aside id="entry-help" class="entry-help" aria-labelledby="entry-help-title" hidden>
+        <h2 id="entry-help-title"></h2>
+        <p id="entry-help-goal"></p>
+        <dl id="entry-help-list" class="controls-list"></dl>
+        <p class="controls-note">The game menu lists all controls.</p>
+        <button id="entry-help-close" type="button">Got it</button>
+      </aside>
+      <dialog id="game-menu"class="game-menu" aria-labelledby="game-menu-title">
         <div id="game-menu-entries">
           <h2 id="game-menu-title">Game menu</h2>
           <button id="game-menu-resume" type="button">Resume</button>
+          <button id="game-menu-controls" type="button">Controls</button>
           <button id="game-menu-settings" type="button">Settings</button>
           <button id="game-menu-edit-hud" type="button">Edit HUD</button>
           <button id="game-menu-reset" type="button">Reset Character</button>
           <button id="return-to-characters" type="button">Characters</button>
+          <a class="way-back" hidden>Back to the previous page</a>
+        </div>
+        <div id="controls-help" class="controls-help" role="group" aria-labelledby="controls-help-title" hidden>
+          <h2 id="controls-help-title">Controls</h2>
+          <dl id="controls-list" class="controls-list"></dl>
+          <p class="controls-note">Change the keys in Settings, under Controls.</p>
+          <button id="controls-help-back" type="button">Back</button>
         </div>
         <div id="reset-character" class="reset-character" role="group" aria-labelledby="reset-character-title" hidden>
           <h2 id="reset-character-title">Reset Character?</h2>
