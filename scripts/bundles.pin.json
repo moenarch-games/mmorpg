@@ -9,14 +9,94 @@
   ],
   "pins": [
     {
+      "release": "redbrand-kit",
+      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/redbrand-kit-v1/redbrand.kit.tar",
+      "tarSha256": "9acda2482142616b070bd5eafb615e6362f074b35f799a8519511ab3dcf409f6"
+    },
+    {
+      "release": "textured-hair-kit",
+      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/textured-hair-kit-v1/textured-hair.kit.tar",
+      "tarSha256": "6320300d5f3b367a6ac108c27e353236f25a1c9d7dcb6f12fe4db533a89bd21b"
+    },
+    {
+      "release": "monuments",
+      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/monuments-v1/monuments.kit.tar",
+      "tarSha256": "78b293725d2dbf375833add3b8017e71ca2ceadc1fba4d48ea735b201b2f5e8f"
+    },
+    {
       "release": "greyhaven-inn",
       "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/greyhaven-inn-v1/greyhaven.inn.tar",
       "tarSha256": "4f0b2956327e445fc4ac84ded831b9395988d02ea8a87904f53039f71ef0d27e"
     },
     {
+      "release": "shrine-kit",
+      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/shrine-kit-v1/shrine.kit.tar",
+      "tarSha256": "dc1d8543bc89b24799b1fc1e21a68bf71476fafa7619a2aca9021b61c9953868"
+    },
+    {
+      "release": "greyhaven-ambient-animals",
+      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/greyhaven-ambient-animals-v1/greyhaven.ambient-animals.tar",
+      "tarSha256": "2207af3b01a50e7f8cc0c8ac7b54ec95a9af8bbce2a62c0b3f97d36a4eb69ba2"
+    },
+    {
+      "release": "greyhaven-farm-animals",
+      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/greyhaven-farm-animals-v1/greyhaven.farm-animals.tar",
+      "tarSha256": "28675050c811a4baa492f4a3dbeb6c4e8ace19903b23674a3cd28585730a8d1e"
+    },
+    {
       "release": "greyhaven-wildlife",
       "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/greyhaven-wildlife-v1/greyhaven.wildlife.tar",
       "tarSha256": "44f6d402924380af9666107c4ac5113c71a06525776f651888d35fcb3b7e75df"
+    },
+    {
+      "release": "greyhaven-monsters",
+      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/greyhaven-monsters-v1/greyhaven.monsters.tar",
+      "tarSha256": "975c30ec0687c4cdffe0a7a5f0cacbee452ab4024e21b179985898b4fd0430d1"
+    },
+    {
+      "release": "settlement-props",
+      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/settlement-props-v1/settlement.props.tar",
+      "tarSha256": "1d7796bca2165bf1945e286b3269045349889628f9584adb7f1a1ef1cd7bf089"
+    },
+    {
+      "release": "greyhaven-marshal-house",
+      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/greyhaven-marshal-house-v1/greyhaven.marshal-house.tar",
+      "tarSha256": "f178949b49f37553e7d96fb7b5fb7f032eea140097cf059849ec16685b63d603"
+    },
+    {
+      "release": "climbing-kit",
+      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/climbing-kit-v1/climbing.kit.tar",
+      "tarSha256": "c121252f929b7df3b0ebc7d66d3d3cf25317ab1042d0ae6ed41367c9ad86a1cc"
+    },
+    {
+      "release": "wolf-den",
+      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/wolf-den-v1/wolf-den.kit.tar",
+      "tarSha256": "33eecc10d9a7a15bb3681296e0436a27d423155ef3de2f231f5c13f30f12f97f"
+    },
+    {
+      "release": "gatherables",
+      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/gatherables-v1/gatherables.kit.tar",
+      "tarSha256": "c73baabadd7308d42c52534e6e62abc1aa497b799695b88dca69163b4cd095e4"
+    },
+    {
+      "release": "limestone-caves",
+      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/limestone-caves-v1/limestone-caves.kit.tar",
+      "tarSha256": "7b5ab82b2e2a9faa05c55822dbac70257fd7b462eada5ba1a9dd7aa9baca2c59"
+    },
+    {
+      "release": "greyhaven-masonry",
+      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/greyhaven-masonry-v1/greyhaven-masonry.kit.tar",
+      "tarSha256": "04b4bd0193bf6f590f9f8f975f5a382abb1dfcdfc70e1b0cb84bab71b9752dcc"
+    },
+    {
+      "release": "strike-effects",
+      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/strike-effects-v1/strike.effects.tar",
+      "tarSha256": "68aefec566a4ea80257031dbc4af116af58d58a4ca2b9e9d30bfd7be1e17e451"
+    },
+    {
+      "release": "spell-effects",
+      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/spell-effects-v1/spell.effects.tar",
+      "tarSha256": "20fe97bffd65ed046403067980d257708360e574481964761dac3e7a6e68b1bc"
     }
   ]
 }
