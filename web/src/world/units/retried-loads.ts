@@ -1,8 +1,8 @@
 import type { GLTF, GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 /**
- * Downloads that are tried again. What residents and players wear has no other figure to stand in for it, so a dropped
- * connection must not take a garment away for the rest of the visit.
+ * Downloads that are tried again: the figures and what residents and players wear. A dropped connection must not take a
+ * garment away for the rest of the visit, nor keep the player out of the world.
  */
 
 /** The waits between tries: an outage of about a quarter of a minute is bridged. */

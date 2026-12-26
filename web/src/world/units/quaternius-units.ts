@@ -1578,12 +1578,11 @@ async function loadKit(directory: string, attachmentName: string, absent: string
 async function loadFigure(loader: GLTFLoader, character: string, keys: readonly string[], hair: readonly string[],
   rest: string): Promise<FigureBundle> {
   const url = (path: string) => releaseUrl(path, character);
-  // Nothing stands in for a generic body and what it wears, so their downloads are tried again; a Ranger figure that
-  // fails has the other one.
   const generic = character === figureKeys().bodyMale || character === figureKeys().bodyFemale;
-  const source = generic ? retriedLoader(loader) : loader;
-  const again = <T>(load: () => Promise<T>): Promise<T> => (generic ? retrying(load) : load());
-  const json = (path: string): Promise<unknown> => again(() => releaseJson(path, character));
+  // Every figure's downloads are tried again. One Ranger figure stands in for the other, but a dropped connection takes
+  // both, and without either the page never offers Enter World.
+  const source = retriedLoader(loader);
+  const json = (path: string): Promise<unknown> => retrying(() => releaseJson(path, character));
   // The Redbrand faction kit's figures and armour (#675) and the hair kit's pieces, fitted to the
   // male head (#677), ride with the male's entries; their metadata loads beside his own.
   // The textured hair kit's styles (#1373) are fitted to both player bodies' heads.
@@ -1596,7 +1595,7 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
   ]);
   const [manifest, equipment] = await Promise.all([
     json(`${character.replaceAll(".", "-")}.index.json`),
-    again(equipmentIndex),
+    equipmentIndex(),
   ]);
   // The load plan's file closures (#1810): what each entry of the figure's and the equipment's releases reads.
   loadGraph.closures(`characters/${character}`, manifest);

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import type { GltfSource } from "./retried-loads";
+import { retrying, type GltfSource } from "./retried-loads";
 
 /**
  * The one loader of the `humanoid-equipment` release's item models (asset-tooling #517, fetched by
@@ -45,9 +45,12 @@ export async function releaseJson(path: string, release: string): Promise<unknow
 
 let index: Promise<unknown> | null = null;
 
-/** The equipment release's download index, fetched once a page; a failed fetch is asked again. */
+/**
+ * The equipment release's download index, fetched once a page and tried again ({@link retrying}): no figure loads
+ * without it. After the last try failed, the next ask starts over.
+ */
 export function equipmentIndex(): Promise<unknown> {
-  index ??= releaseJson(`${EQUIPMENT.replaceAll(".", "-")}.index.json`, EQUIPMENT).catch((error: unknown) => {
+  index ??= retrying(() => releaseJson(`${EQUIPMENT.replaceAll(".", "-")}.index.json`, EQUIPMENT)).catch((error: unknown) => {
     index = null;
     throw error;
   });
