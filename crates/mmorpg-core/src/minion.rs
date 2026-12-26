@@ -359,7 +359,7 @@ impl ZoneSimulation {
 
     /// The minion a raise of `ability` by `summoner` replaces: the oldest it raised with that
     /// ability, once those reach `limit` or its whole band is full (a Raise Dead helper, #935,
-    /// counts toward the band).
+    /// counts toward the band). A full band without one of that ability gives up its oldest.
     fn replaced_by_raise(
         &self,
         summoner: PlayerId,
@@ -367,8 +367,9 @@ impl ZoneSimulation {
         limit: usize,
     ) -> Option<MinionId> {
         let owned = self.minions_by(summoner, ability);
-        (owned.len() >= limit || self.minions_of(summoner).len() >= MAX_MINIONS_PER_SUMMONER)
-            .then(|| owned.first().copied())
+        let band = self.minions_of(summoner);
+        (owned.len() >= limit || band.len() >= MAX_MINIONS_PER_SUMMONER)
+            .then(|| owned.first().or(band.first()).copied())
             .flatten()
     }
 
