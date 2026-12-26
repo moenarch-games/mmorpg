@@ -25,7 +25,7 @@ const { pageFrameObjects } = await import("../tests/support/work/page-frame");
 const { walkInFrames } = await import("../tests/support/work/walk-in-frame");
 const { sceneMatrixFrames } = await import("../tests/support/work/scene-matrix-frame");
 const { heldItemFrames } = await import("../tests/support/work/unit-held-items");
-const { unitPoseFrames } = await import("../tests/support/work/unit-pose");
+const { returningFiguresMade, unitPoseFrames } = await import("../tests/support/work/unit-pose");
 const { stickFigureFrames } = await import("../tests/support/work/stick-figures");
 const { freshFighterFrames } = await import("../tests/support/work/fresh-fighters");
 const { kitRestFrames } = await import("../tests/support/work/kit-rest-frames");
@@ -112,7 +112,8 @@ const MEASUREMENTS: Record<string, Measure> = {
   },
   "unit-pose-frame": (point) => {
     const { lookups, matrices, poses } = unitPoseFrames(at(point, "still"), at(point, "moving"), 12);
-    return { largest_frame_name_lookups: lookups, largest_frame_matrix_allocations: matrices, largest_frame_poses: poses };
+    return { largest_frame_name_lookups: lookups, largest_frame_matrix_allocations: matrices, largest_frame_poses: poses,
+      returning_figures_made: returningFiguresMade(Math.min(12, at(point, "still") + at(point, "moving"))) };
   },
   "kit-rest-frames": (point) => {
     const { emptyMeshes, drawnMeshes } = kitRestFrames(at(point, "levels"), 16);

@@ -66,9 +66,9 @@ function standIn() {
   return mixerPosable(model, CLIPS);
 }
 
-/** A loaded Ranger asset whose every instance is a stand-in figure. */
-export function standInUnits(): QuaterniusUnits {
-  const asset = { clips: new Map([...CLIPS].map(([name, clip]) => [name, clip.duration])), floor: 0, height: 1.8, centre: [0, 0] as [number, number], instantiate: standIn };
+/** A loaded Ranger asset whose every instance is a stand-in figure; `made` hears of each figure made. */
+export function standInUnits(made: () => void = () => {}): QuaterniusUnits {
+  const asset = { clips: new Map([...CLIPS].map(([name, clip]) => [name, clip.duration])), floor: 0, height: 1.8, centre: [0, 0] as [number, number], instantiate: () => { made(); return standIn(); } };
   return new QuaterniusUnits(() => "Idle", [["Ranger", asset]]);
 }
 
@@ -133,6 +133,21 @@ function countingLookups<T>(counts: { lookups: number }, measure: () => T): T {
   } finally {
     methods.forEach((method, index) => { (prototype as unknown as Record<string, unknown>)[method] = originals[index]; });
   }
+}
+
+/** The figures made while `count` units all leave and come back, three times over: each keeps the one it had. */
+export function returningFiguresMade(count: number): number {
+  let made = 0;
+  const units = standInUnits(() => { made += 1; });
+  const viewer = { headwear: "none" as const, hair: { style: "bald" as const, color: "brown" as const }, face: {} };
+  const all = (frame: number) => Array.from({ length: count }, (_, index) => request(index, false, frame));
+  units.update(all(0), viewer);
+  const first = made;
+  for (let round = 1; round <= 3; round += 1) {
+    units.update([], viewer);
+    units.update(all(round), viewer);
+  }
+  return made - first;
 }
 
 /**

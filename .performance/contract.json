@@ -2471,6 +2471,13 @@
             { "dimension": "still", "bound": "constant" },
             { "dimension": "moving", "bound": "linear" }
           ]
+        },
+        {
+          "name": "returning_figures_made",
+          "unit": "figures",
+          "signal": "operation-count",
+          "notes": "Figures made while up to 12 of the units all leave and come back three times: a unit that returns gets the figure it had. Before, each return cloned, dressed and merged it again.",
+          "budget": { "max": 0 }
         }
       ]
     },
