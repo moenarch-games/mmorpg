@@ -77,9 +77,6 @@ pub const MAX_UNCLAIMED_SESSIONS: usize = 32;
 /// An unclaimed session leaves the zone this long (30 s) after it joined (#1141).
 pub const CLAIM_TIMEOUT_TICKS: u64 = mmorpg_core::long_ticks_from_ms(30_000) as u64;
 
-pub const PINNED_GAME_SERVER_REVISION: &str = "0817c9da548eeb44914a403f7515ab3bffdfbe47";
-pub const PINNED_PHYSICS_ENGINE_REVISION: &str = "1b98f84d409796b2a15b84f3fa4ed7f03a11f8bd";
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ZoneHostBuildError {
     Empty,
@@ -335,11 +332,6 @@ impl ZoneGameServerAdapter {
 
     pub fn zone_mut(&mut self) -> &mut ZoneSimulation {
         &mut self.zone
-    }
-
-    #[must_use]
-    pub fn into_zone(self) -> ZoneSimulation {
-        self.zone.into_zone()
     }
 }
 

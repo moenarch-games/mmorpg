@@ -21,7 +21,6 @@ export type CandidateManifest = {
   frames?: { coordinateSystem: string; unit: string; origins?: string[] } | null;
   collision?: { declaration: string; proxies?: Proxy[]; reason?: string } | null;
   review?: { instructions?: string[]; poses?: { clip: string; timeSeconds: number }[]; views?: { distanceM: number; lod: number }[] } | null;
-  profile?: { facets?: string[] } | null;
   technicalChecks?: { id: string; status: string; reason: string | null }[];
 };
 
@@ -122,7 +121,6 @@ export function parseGeometryExport(text: string): { export: GeometryExport | nu
   return { export: value, problem: null };
 }
 
-/** The export subject a candidate is reviewed against: a prop by asset key, a figure by its bundle. */
 /**
  * The export's subject a candidate is reviewed against: the one the revision's review configuration names (`subject`,
  * a composite figure such as the dressed Ranger, #1436), else the one drawn as the candidate's asset or bundle.
@@ -338,7 +336,7 @@ export type LayerStatus = "shown" | "absent" | "not-applicable" | "invalid";
 export type LayerState = { id: LayerId; status: LayerStatus; reason: string };
 
 /** What the candidate pane draws now: objects per layer, and where its sockets come from. */
-export type LayerCounts = Partial<Record<LayerId, number>> & { socketNodes?: number; socketJoints?: number; bundleSockets?: number };
+export type LayerCounts = Partial<Record<LayerId, number>> & { socketNodes?: number; socketJoints?: number };
 
 export function layerStates(input: {
   candidate: CandidateManifest;

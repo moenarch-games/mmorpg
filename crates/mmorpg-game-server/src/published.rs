@@ -58,10 +58,3 @@ impl DerefMut for PublishedZone {
         &mut self.zone
     }
 }
-
-impl PublishedZone {
-    /// The zone alone.
-    pub(crate) fn into_zone(self) -> ZoneSimulation {
-        self.zone
-    }
-}

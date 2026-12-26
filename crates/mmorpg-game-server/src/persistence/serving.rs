@@ -742,9 +742,6 @@ pub async fn serve_postgres_character_host(
     shutdown: mpsc::Receiver<()>,
 ) -> Result<()> {
     let mode = required("MMORPG_PERSISTENCE_MODE", &settings.persistence_mode)?;
-    if mode == "migrate" {
-        return migrate_postgres_schemas(settings).await;
-    }
     let unique: BTreeSet<_> = zones.iter().copied().collect();
     if zones.is_empty() || unique.len() != zones.len() {
         return Err("persistence host requires unique configured zones".into());

@@ -171,5 +171,3 @@ function mediaType(uri: string): string {
   if (uri.endsWith(".jpg") || uri.endsWith(".jpeg")) { return "image/jpeg"; }
   return "application/octet-stream";
 }
-
-export type { Catalogue };

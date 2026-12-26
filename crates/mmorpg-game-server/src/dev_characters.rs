@@ -515,13 +515,6 @@ impl<B: EntryBackend> Clone for DevCharacterService<B> {
 }
 
 impl<B: EntryBackend> DevCharacterService<B> {
-    pub fn new(
-        host: LiveMatchHost<ZoneGameServerAdapter>,
-        storage: DevCharacterStorage<B>,
-    ) -> Self {
-        Self::with_shared_storage(host, Arc::new(Mutex::new(storage)))
-    }
-
     pub(crate) fn with_shared_storage(
         host: LiveMatchHost<ZoneGameServerAdapter>,
         storage: Arc<Mutex<DevCharacterStorage<B>>>,

@@ -28,8 +28,8 @@
 //! each zone's journal slice to the private `replay-private/` beside the bundles
 //! ([`super::replay`]); the summary names it by file, ticks, size and hash only. A capture
 //! in progress when the host stops gracefully is finished before it exits.
-use super::ZoneDiagnostics;
 use super::replay::{EXTERNAL_CONDITIONS, HeldReplay, ReplaySlice, write_private};
+use super::{DiagnosticsConfig, ZoneDiagnostics};
 use crate::ZoneGameServerAdapter;
 use game_server::runtime_measurements::{
     RuntimeCounter, RuntimeMeasurementWindow, RuntimeMeasurements, RuntimeQueue, RuntimeTiming,
@@ -110,10 +110,6 @@ pub const PROFILER_COUNTERS: [&str; 16] = [
     "peak-local-density",
     "projection-bytes",
 ];
-
-/// The configuration and the label rule live beside the host settings that read them
-/// (`crate::settings`, #1556), outside this PostgreSQL-only module.
-pub use super::{DiagnosticsConfig, label};
 
 /// What a mark is answered with.
 type MarkReply = tokio::sync::oneshot::Sender<Value>;
@@ -1188,6 +1184,7 @@ fn attribute(history: Vec<Second>, triggered_ms: u64) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::diagnostics::label;
 
     fn second(elapsed_ms: u64, tick_us: u64, commit_us: u64) -> Second {
         let mut timings = BTreeMap::new();

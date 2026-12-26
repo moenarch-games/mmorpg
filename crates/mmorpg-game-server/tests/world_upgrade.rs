@@ -47,13 +47,9 @@ fn hex(text: &str) -> Vec<u8> {
         .collect()
 }
 
-/// The stream's committed checkpoint reference and the image its object holds, read as the
-/// checkpoint store writes them: zstd over `MMOZ 1`, the context's length and JSON, the image.
-fn saved_world() -> (serde_json::Value, RecoveryImage) {
-    saved_world_of(FIXTURE)
-}
-
-/// [`saved_world`] of the fixture `name`.
+/// The committed checkpoint reference of the fixture `name`'s stream and the image its object
+/// holds, read as the checkpoint store writes them: zstd over `MMOZ 1`, the context's length and
+/// JSON, the image.
 fn saved_world_of(name: &str) -> (serde_json::Value, RecoveryImage) {
     let rows = std::fs::read_to_string(fixture(name).join("database.sql")).unwrap();
     let stream: serde_json::Value = rows
@@ -204,7 +200,7 @@ fn upgrades(name: &str) {
 
 #[test]
 fn a_changed_content_carries_the_worlds_durable_facts() {
-    let (reference, image) = saved_world();
+    let (reference, image) = saved_world_of(FIXTURE);
     let previous =
         mmorpg_protocol::decode_upgradable_canonical_snapshot(&baseline(&image)).unwrap();
     assert_eq!(
@@ -265,7 +261,7 @@ fn a_changed_content_carries_the_worlds_durable_facts() {
 /// no later than its new cooldown allows (Codex on #1386).
 #[test]
 fn a_shortened_vein_cooldown_still_carries() {
-    let (_, image) = saved_world();
+    let (_, image) = saved_world_of(FIXTURE);
     let mut previous =
         mmorpg_protocol::decode_upgradable_canonical_snapshot(&baseline(&image)).unwrap();
     let content = content_for_zone(mmorpg_greyhaven::GREYHAVEN_ZONE);
@@ -282,7 +278,7 @@ fn a_shortened_vein_cooldown_still_carries() {
 
 #[test]
 fn an_unknown_or_inconsistent_save_fails_closed_with_a_diagnosis() {
-    let (reference, image) = saved_world();
+    let (reference, image) = saved_world_of(FIXTURE);
     let mut payload = baseline(&image);
     payload[0] ^= 0x40;
     let error = mmorpg_protocol::decode_upgradable_canonical_snapshot(&payload)

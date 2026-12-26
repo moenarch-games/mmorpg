@@ -123,20 +123,6 @@ async fn seed(url: &str, records: Vec<CharacterRecord>) {
     .unwrap();
 }
 
-async fn holder(url: &str, id: &CharacterId) -> Option<LeaseHolder> {
-    let url = url.to_owned();
-    let id = id.clone();
-    tokio::task::spawn_blocking(move || {
-        CharacterStore::new(PostgresEntries::connect(&url, Duration::from_secs(5)).unwrap())
-            .committed(&id)
-            .unwrap()
-            .unwrap()
-            .leased_by
-    })
-    .await
-    .unwrap()
-}
-
 async fn control(connection: &Connection, payload: &[u8]) -> game_server::ControlResponse {
     tokio::time::timeout(Duration::from_secs(10), async {
         let (mut send, mut receive) = connection.open_bi().await.unwrap().await.unwrap();
@@ -429,7 +415,17 @@ impl Hosts {
     }
 
     async fn holder(&self, id: &CharacterId) -> Option<LeaseHolder> {
-        holder(&self.database.url, id).await
+        let url = self.database.url.clone();
+        let id = id.clone();
+        tokio::task::spawn_blocking(move || {
+            CharacterStore::new(PostgresEntries::connect(&url, Duration::from_secs(5)).unwrap())
+                .committed(&id)
+                .unwrap()
+                .unwrap()
+                .leased_by
+        })
+        .await
+        .unwrap()
     }
 
     fn character(&self, name: &str) -> CharacterId {

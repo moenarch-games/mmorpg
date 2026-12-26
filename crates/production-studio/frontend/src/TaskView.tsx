@@ -260,7 +260,6 @@ export function TaskView({ token, project, route, onChanged, onUnauthorized }: {
       </section>
 
       <Comments
-        token={token}
         project={project}
         task={task}
         viewed={viewed}
@@ -432,7 +431,6 @@ function anchorText(anchor: Anchor): string[] {
 }
 
 function Comments({ project, task, viewed, highlighted, busy, onComment, draft, onShow }: {
-  token: string;
   project: Project;
   task: Task;
   viewed: Revision;

@@ -144,21 +144,9 @@ impl GuestAccess {
 
     /// A signature proves possession of the guest key without transmitting a reusable
     /// secret. Unknown keys await a decision from the private local host-control surface.
-    pub async fn authorize(
-        &self,
-        lobby: String,
-        matched: String,
-        participant: String,
-        proof: Vec<u8>,
-    ) -> bool {
-        self.authorize_within(lobby, matched, participant, proof, WAIT_POLLS, || true)
-            .await
-    }
-
-    /// As [`Self::authorize`], but an unknown key may ask the owner only while
-    /// `new_guest` allows it (a dedicated world's open invitation, #1353). It is asked
-    /// once per request; admitted, removed and blocked keys never consult it, so a
-    /// closed invitation refuses only new guests.
+    /// An unknown key may ask the owner only while `new_guest` allows it (a dedicated
+    /// world's open invitation, #1353). It is asked once per request; admitted, removed
+    /// and blocked keys never consult it, so a closed invitation refuses only new guests.
     pub async fn authorize_gated(
         &self,
         lobby: String,

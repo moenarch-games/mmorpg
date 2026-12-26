@@ -83,16 +83,6 @@ impl HostRegistry {
         })
     }
 
-    #[must_use]
-    pub const fn heartbeat_ttl_ticks(&self) -> u64 {
-        self.heartbeat_ttl_ticks
-    }
-
-    #[must_use]
-    pub fn registration(&self, host_id: &HostId) -> Option<&HostRegistration> {
-        self.registrations.get(host_id)
-    }
-
     pub fn register(
         &mut self,
         host_id: HostId,
@@ -452,11 +442,6 @@ impl ZoneDirectory {
     }
 
     #[must_use]
-    pub const fn lease_ttl_ticks(&self) -> u64 {
-        self.lease_ttl_ticks
-    }
-
-    #[must_use]
     pub fn lease(&self, zone_id: ZoneId) -> Option<&ZoneLease> {
         self.leases.get(&zone_id)
     }
@@ -648,11 +633,6 @@ impl<S: EpochFloorStore> EpochPersistedZoneDirectory<S> {
     }
 
     #[must_use]
-    pub const fn lease_ttl_ticks(&self) -> u64 {
-        self.directory.lease_ttl_ticks()
-    }
-
-    #[must_use]
     pub fn lease(&self, zone_id: ZoneId) -> Option<&ZoneLease> {
         self.directory.lease(zone_id)
     }
@@ -716,16 +696,6 @@ impl<S: EpochFloorStore> EpochPersistedZoneDirectory<S> {
         self.directory
             .ensure_current(lease, now_tick)
             .map_err(Into::into)
-    }
-
-    #[must_use]
-    pub fn store(&self) -> &S {
-        &self.store
-    }
-
-    #[must_use]
-    pub fn into_store(self) -> S {
-        self.store
     }
 
     fn persist_epoch(&mut self, lease: &ZoneLease) -> Result<(), EpochFloorStoreError> {

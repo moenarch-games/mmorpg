@@ -231,11 +231,6 @@ impl Bot {
         bot
     }
 
-    #[must_use]
-    pub const fn skill(&self) -> Skill {
-        self.skill
-    }
-
     /// A draw from 0 up to, not including, 1.
     fn unit(&mut self) -> f32 {
         #[allow(clippy::cast_precision_loss)]

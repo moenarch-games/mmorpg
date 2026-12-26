@@ -164,7 +164,6 @@ pub struct Scripted {
 /// The identical inputs every mode and round trip replays for one party size.
 #[derive(Clone, Debug)]
 pub struct Script {
-    pub party: usize,
     pub commands: Vec<Scripted>,
     pub ticks: u64,
 }
@@ -579,7 +578,6 @@ const BATCH_HEADER_BYTES: u64 = 8 + 4 + 1;
 
 enum Delivery {
     Projection {
-        member: usize,
         tick: u64,
         payload: Vec<u8>,
     },
@@ -599,10 +597,6 @@ struct Coordinator {
     history: BTreeMap<u64, Summary>,
 }
 
-struct Shadow {
-    zone: ZoneSimulation,
-}
-
 struct World<'a> {
     case: Case,
     script: Option<&'a Script>,
@@ -617,8 +611,8 @@ struct World<'a> {
     arrivals: BTreeMap<u64, Vec<Message>>,
     /// Zone → client deliveries by arrival tick.
     deliveries: BTreeMap<u64, Vec<(usize, Delivery)>>,
-    /// Peer inputs reaching the coordinator by tick: (member, sequence, command, send tick).
-    peer: BTreeMap<u64, Vec<(usize, u32, ZoneCommand, u64)>>,
+    /// Peer inputs reaching the coordinator by tick: (member, sequence, command).
+    peer: BTreeMap<u64, Vec<(usize, u32, ZoneCommand)>>,
     coordinated: bool,
     closed: bool,
     /// The zone's view of what may have gone wrong since the last validation.
@@ -628,7 +622,7 @@ struct World<'a> {
     received: BTreeMap<usize, u32>,
     applied_now: Vec<(u32, u32, ZoneCommand)>,
     coordinator: Option<Coordinator>,
-    shadow: Option<Shadow>,
+    shadow: Option<ZoneSimulation>,
     server_summaries: BTreeMap<u64, (Summary, Box<CanonicalZoneSnapshot>)>,
     fault_at: Option<u64>,
     reconnect_at: Option<u64>,
@@ -840,10 +834,9 @@ impl<'a> World<'a> {
         for (member, delivery) in deliveries {
             match delivery {
                 Delivery::Projection {
-                    member: viewer,
                     tick: projected,
                     payload,
-                } => self.receive_projection(member, viewer, projected, &payload, tick)?,
+                } => self.receive_projection(member, projected, &payload, tick)?,
                 Delivery::Seed {
                     tick: seeded,
                     snapshot,
@@ -880,12 +873,10 @@ impl<'a> World<'a> {
     fn receive_projection(
         &mut self,
         member: usize,
-        viewer: usize,
         projected: u64,
         payload: &[u8],
         tick: u64,
     ) -> Result<(), String> {
-        debug_assert_eq!(member, viewer);
         let client = self.member_mut(member);
         if !client.connected {
             return Ok(());
@@ -1104,7 +1095,6 @@ impl<'a> World<'a> {
     }
 
     fn send_command(&mut self, member: usize, command: ZoneCommand, tick: u64) {
-        let peer_delay = self.up;
         let up = self.up;
         let content_revision = self.content.revision();
         let client = self.member_mut(member);
@@ -1124,12 +1114,12 @@ impl<'a> World<'a> {
             } else {
                 self.run.client.peer_messages += 1;
                 self.run.client.peer_input_bytes += payload.len() as u64;
-                tick + peer_delay
+                tick + up
             };
             self.peer
                 .entry(arrive)
                 .or_default()
-                .push((member, sequence, command, tick));
+                .push((member, sequence, command));
         } else {
             self.arrivals.entry(tick + up).or_default().push(Message {
                 member,
@@ -1376,7 +1366,7 @@ impl<'a> World<'a> {
             return Ok(());
         };
         let started = Instant::now();
-        for (member, sequence, command, _sent) in peer {
+        for (member, sequence, command) in peer {
             let player = self.players[member];
             let _ = coordinator.zone.apply_command(player, sequence, command);
             coordinator
@@ -1553,10 +1543,10 @@ impl<'a> World<'a> {
         if let Some(shadow) = &mut self.shadow {
             let started = Instant::now();
             for (player, sequence, command) in &self.applied_now {
-                let _ = shadow.zone.apply_command(*player, *sequence, *command);
+                let _ = shadow.apply_command(*player, *sequence, *command);
             }
-            shadow.zone.advance_tick().map_err(|e| e.to_string())?;
-            self.run.server.shadow.add(&shadow.zone.tick_work());
+            shadow.advance_tick().map_err(|e| e.to_string())?;
+            self.run.server.shadow.add(&shadow.tick_work());
             self.run.shadow_wall += started.elapsed();
         }
 
@@ -1609,7 +1599,6 @@ impl<'a> World<'a> {
             self.deliveries.entry(after + self.down).or_default().push((
                 usize::MAX,
                 Delivery::Projection {
-                    member: usize::MAX,
                     tick: after,
                     payload,
                 },
@@ -1636,7 +1625,6 @@ impl<'a> World<'a> {
         self.deliveries.entry(after + self.down).or_default().push((
             member,
             Delivery::Projection {
-                member,
                 tick: after,
                 payload,
             },
@@ -1702,7 +1690,7 @@ impl<'a> World<'a> {
             if verdict.is_ok() && self.shadow.is_some() {
                 let started = Instant::now();
                 self.run.server.shadow_digest_checks += 1;
-                let shadow = self.shadow.as_ref().map(|s| s.zone.snapshot());
+                let shadow = self.shadow.as_ref().map(ZoneSimulation::snapshot);
                 if let Some(shadow) = shadow {
                     let shadow = encode_canonical_snapshot(&shadow.map_err(|e| e.to_string())?)
                         .map_err(|e| e.to_string())?;
@@ -1742,7 +1730,7 @@ impl<'a> World<'a> {
                 ZoneSimulation::from_snapshot(canonical.clone(), Arc::clone(&self.content))
                     .map_err(|e| e.to_string())?;
             self.run.server.shadow_restores += 1;
-            self.shadow = Some(Shadow { zone: shadow });
+            self.shadow = Some(shadow);
             self.run.shadow_wall += restoring.elapsed();
         }
         let started = Instant::now();
@@ -1867,11 +1855,7 @@ pub fn record(party: usize) -> Result<Script, String> {
     world.drive(MAX_SCRIPT_TICKS)?;
     let ticks = world.run.ticks;
     let (_, commands, _) = world.finish()?;
-    Ok(Script {
-        party,
-        commands,
-        ticks,
-    })
+    Ok(Script { commands, ticks })
 }
 
 /// Replays `script` under `case`.

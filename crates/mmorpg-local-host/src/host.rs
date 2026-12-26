@@ -21,7 +21,7 @@ use mmorpg_control_plane::instance::{
 };
 use mmorpg_core::{
     Appearance, CharacterId, CharacterLocation, ClassChoice, EphemeralCharacterBuild, Physique,
-    PlayerId, TransferId, ZoneContent, ZoneDefinition, ZoneError, ZoneId, ZoneSimulation,
+    PlayerId, TransferId, ZoneContent, ZoneError, ZoneId, ZoneSimulation,
 };
 use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_greyhaven::redbrand_depths::{self, is_depths_zone};
@@ -44,12 +44,6 @@ pub const ARENA_ZONE_ID: ZoneId = ZoneId::new(100);
 #[must_use]
 pub fn hosted_content() -> Arc<ZoneContent> {
     greyhaven_vale::content()
-}
-
-/// The collision definition of [`hosted_content`], which scenery derives from.
-#[must_use]
-pub fn hosted_definition() -> ZoneDefinition {
-    hosted_content().definition().clone()
 }
 
 pub use greyhaven_vale::base_seed::{
@@ -569,22 +563,13 @@ impl LocalZoneHost {
         class: ClassChoice,
         holder: LeaseHolder,
     ) -> Result<PlayerId, LocalZoneError> {
-        self.enter_with_physique(store, character_id, class, Physique::NEUTRAL, holder)
-    }
-
-    /// [`Self::enter`], creating a never-stored character with `physique` (#634: the cosmetic
-    /// morphs the picker confirmed before the character's first entry; retired values are held
-    /// neutral, #1370). A stored character keeps its own.
-    pub fn enter_with_physique<B: EntryBackend>(
-        &mut self,
-        store: &mut CharacterStore<B>,
-        character_id: CharacterId,
-        class: ClassChoice,
-        physique: Physique,
-        holder: LeaseHolder,
-    ) -> Result<PlayerId, LocalZoneError> {
-        let appearance = Appearance::DEFAULT.with_physique(physique);
-        self.enter_with_appearance(store, character_id, class, appearance, holder)
+        self.enter_with_appearance(
+            store,
+            character_id,
+            class,
+            Appearance::DEFAULT.with_physique(Physique::NEUTRAL),
+            holder,
+        )
     }
 
     /// [`Self::enter`], creating a never-stored character with `appearance` (#1371: the look the
@@ -838,9 +823,6 @@ impl LocalZoneHost {
     /// trainee back at the start with full health and resource, the partner beside it anew. The
     /// same fight and seed always start the same way. Nothing outside a sandbox.
     pub fn reset_sandbox(&mut self) -> Result<(), LocalZoneError> {
-        if self.sandbox.is_none() {
-            return Ok(());
-        }
         self.end_recording(Ending::Reset);
         let Some(session) = self.sandbox.as_mut() else {
             return Ok(());
@@ -2158,7 +2140,7 @@ mod tests {
         let (_, network) = &matches[0];
         let host = LocalZoneHost::new().unwrap();
         assert_eq!(host.zone_id(), network.zone().zone_id());
-        assert_eq!(&hosted_definition(), network.zone().definition());
+        assert_eq!(hosted_content().definition(), network.zone().definition());
         assert_eq!(hosted_content().as_ref(), network.zone().content().as_ref());
         assert_eq!(host.content_revision(), network.zone().content().revision());
     }

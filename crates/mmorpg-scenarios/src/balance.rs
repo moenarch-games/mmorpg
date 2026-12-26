@@ -81,16 +81,6 @@ pub enum Skill {
     Skilled,
 }
 
-impl Skill {
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Unskilled => "unskilled",
-            Self::Skilled => "skilled",
-        }
-    }
-}
-
 /// How hard a template is meant to be: elite, a heavy non-elite (200 health or more at its
 /// level, a large or armoured foe) or an ordinary creature.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]

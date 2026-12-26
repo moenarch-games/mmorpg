@@ -149,10 +149,6 @@ impl PostgresZoneDirectory {
         transaction.commit().map_err(backend)?;
         Ok(retired)
     }
-    #[must_use]
-    pub fn canceller(&self) -> Canceller {
-        self.canceller.clone()
-    }
     pub fn acquire(
         &mut self,
         zone: ZoneId,

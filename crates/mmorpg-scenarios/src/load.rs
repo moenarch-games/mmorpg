@@ -372,7 +372,6 @@ impl Window {
 
 #[derive(Debug, Default)]
 struct BotStats {
-    joined: bool,
     join_ms: Option<f64>,
     /// Control exchanges (capability or claim) retried after a refusal or a lapsed deadline.
     claim_retries: u64,
@@ -986,8 +985,7 @@ impl Bot {
             loop {
                 match self.enter(&url, notice.destination).await {
                     Ok(()) => break Ok::<(), String>(()),
-                    Err(error) if started.elapsed() < FOLLOW_TIMEOUT => {
-                        let _ = error;
+                    Err(_) if started.elapsed() < FOLLOW_TIMEOUT => {
                         tokio::time::sleep(RECONNECT_SETTLE).await;
                     }
                     Err(error) => break Err(error),
@@ -1090,7 +1088,6 @@ async fn run_bot(index: usize, shared: Arc<Shared>, certificate: Certificate) ->
     match bot.receive().await {
         Ok(Received::Snapshot(snapshot)) => {
             bot.observe(&snapshot, &shared.window, &shared.timeline);
-            bot.stats.joined = true;
             bot.stats.join_ms = Some(joined.elapsed().as_secs_f64() * 1_000.0);
         }
         Ok(Received::Redirect(_)) => {
@@ -1182,12 +1179,7 @@ async fn run_bot(index: usize, shared: Arc<Shared>, certificate: Certificate) ->
                 }
             }
             Some(Err(error)) => {
-                let kind = if error.starts_with("snapshot timeout") {
-                    "snapshot timeout".to_owned()
-                } else {
-                    error.clone()
-                };
-                bot.stats.error(&kind, &shared.timeline);
+                bot.stats.error(&error, &shared.timeline);
                 // One bounded resume, as the native client does; a second loss ends the bot.
                 if resumed_once {
                     bot.stats.lost_session = true;
@@ -1402,7 +1394,7 @@ fn summarize(
     bots: &mut [BotStats],
     bandwidth: [u64; 5],
 ) -> Value {
-    let joined = bots.iter().filter(|bot| bot.joined).count();
+    let joined = bots.iter().filter(|bot| bot.join_ms.is_some()).count();
     let mut join_ms: Vec<f32> = bots
         .iter()
         .filter_map(|bot| bot.join_ms)
@@ -1434,7 +1426,7 @@ fn summarize(
     let progression: Vec<Value> = bots
         .iter()
         .enumerate()
-        .filter(|(_, bot)| bot.joined)
+        .filter(|(_, bot)| bot.join_ms.is_some())
         .map(|(index, bot)| {
             json!({
                 "character": format!("{}-{index:04}", config.prefix),
