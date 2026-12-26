@@ -20,6 +20,7 @@ REPOSITORY = "example/assets"
 API = f"https://api.github.com/repos/{REPOSITORY}/releases"
 TOKEN = "test-token"
 KIT = {"dest": "scenery/demo.kit", "release": "demo-kit", "archive": "demo"}
+FIGURE = {"dest": "characters/demo.figure", "release": "demo-figure"}
 
 # Answers a URL from the directory STUB_RESPONSES as GitHub would: the public downloads are down,
 # and the API serves only requests that carry the token in their --config file.
@@ -137,6 +138,77 @@ class FetchBundles(unittest.TestCase):
             self.assertIn("bundles.pin.json", result.stderr)
         self.assertFalse(self.log.exists())
 
+    def pin_files(self, version: str, files: dict[str, bytes], listed: dict[str, bytes] | None = None) -> dict[str, str]:
+        """Publishes `files` as `version` of the figure, whose SHA256SUMS lists them (or `listed`), and pins it."""
+        lines = [f"{hashlib.sha256(body).hexdigest()}  {name}\n" for name, body in sorted((listed or files).items())]
+        sums = "".join(lines).encode()
+        self.publish(version, files | {"SHA256SUMS": sums})
+        url = f"https://github.com/{REPOSITORY}/releases/download/{version}/SHA256SUMS"
+        return {"release": "demo-figure", "filesUrl": url, "filesSha256": hashlib.sha256(sums).hexdigest()}
+
+    def test_pinned_files_are_checked_and_ignore_what_the_rolling_release_holds(self) -> None:
+        files = {"body.glb": b"body", "index.json": b"[1]"}
+        first = self.pin_files("demo-figure-v1", files | {"figure.tar": b"tar", "figure.tar.sha256": b"sum"})
+        second = self.pin_files("demo-figure-v2", {"body.glb": b"body", "index.json": b"[2]", "new.bin": b"new"})
+        self.publish("demo-figure", {"body.glb": b"live"})
+        dest = self.root / "web/public/characters/demo.figure"
+        record = ("DIGESTS", "PIN", "RELEASE")
+
+        result = self.fetch(FIGURE, pins=[first])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # The review tar is left out, as from the rolling release.
+        self.assertEqual({path.name: path.read_bytes() for path in dest.iterdir() if path.name not in record}, files)
+        self.assertEqual((dest / "RELEASE").read_text(), "demo-figure-v1\n")
+        body = hashlib.sha256(b"body").hexdigest()
+        self.assertEqual((dest / "DIGESTS").read_text().splitlines()[0], f"body.glb {body}")
+
+        # The copy is the pinned build, so nothing is asked again; a moved pin downloads what differs.
+        self.log.write_text("")
+        self.assertEqual(self.fetch(FIGURE, pins=[first]).returncode, 0)
+        self.assertEqual(self.log.read_text(), "")
+        result = self.fetch(FIGURE, pins=[second])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(((dest / "index.json").read_bytes(), (dest / "new.bin").read_bytes()), (b"[2]", b"new"))
+        self.assertNotIn("demo-figure-v2/body.glb", self.log.read_text())
+        self.assertNotIn("/demo-figure/", self.log.read_text())
+
+    def test_a_pinned_file_or_list_with_other_content_is_refused(self) -> None:
+        dest = self.root / "web/public/characters/demo.figure"
+        good = self.pin_files("demo-figure-v1", {"body.glb": b"body", "index.json": b"[]"})
+        self.assertEqual(self.fetch(FIGURE, pins=[good]).returncode, 0)
+
+        changed = self.pin_files("demo-figure-v2", {"body.glb": b"other"}, listed={"body.glb": b"new body"})
+        result = self.fetch(FIGURE, pins=[changed])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("demo-figure-v2/body.glb is not the file the release lists", result.stderr)
+
+        result = self.fetch(FIGURE, pins=[changed | {"filesSha256": good["filesSha256"]}])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("demo-figure-v2/SHA256SUMS is not the build scripts/bundles.pin.json pins", result.stderr)
+
+        missing = self.pin_files("demo-figure-v3", {"body.glb": b"body"}, listed={"body.glb": b"body", "gone.bin": b""})
+        self.assertNotEqual(self.fetch(FIGURE, pins=[missing]).returncode, 0)
+        outside = self.pin_files("demo-figure-v4", {"body.glb": b"body"}, listed={"../body.glb": b"body"})
+        self.assertIn("unexpected SHA256SUMS line", self.fetch(FIGURE, pins=[outside]).stderr)
+        # The copy of the last good build stays as it was.
+        self.assertEqual((dest / "body.glb").read_bytes(), b"body")
+        self.assertEqual((dest / "RELEASE").read_text(), "demo-figure-v1\n")
+
+    def test_a_pin_must_be_of_the_kind_its_bundle_is_fetched_by(self) -> None:
+        files = self.pin_files("demo-figure-v1", {"body.glb": b"body"})
+        cases = [
+            (FIGURE, files | {"filesUrl": files["filesUrl"].replace("SHA256SUMS", "body.glb")}),
+            (FIGURE, files | {"filesUrl": files["filesUrl"].replace("demo-figure-v1", "demo-figure")}),
+            (FIGURE, files | {"tarSha256": files["filesSha256"]}),
+            (KIT | {"release": "demo-figure"}, files),
+            (FIGURE | {"release": "demo-kit"}, self.pin(b"")),
+        ]
+        for bundle, pin in cases:
+            result = self.fetch(bundle, pins=[pin])
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("bundles.pin.json", result.stderr)
+        self.assertFalse(self.log.exists())
+
     def test_archive_is_fetched_through_the_api(self) -> None:
         self.publish("demo-kit", {"export.ref.json": b'{"ref": 1}', "demo.tar": self.archive(b"{}")})
 
@@ -164,11 +236,41 @@ class FetchBundles(unittest.TestCase):
         files = {"body.glb": b"body", "index.json": b"[]"}
         self.publish("demo-figure", files)
 
-        result = self.fetch({"dest": "characters/demo.figure", "release": "demo-figure"})
+        result = self.fetch(FIGURE)
 
         self.assertEqual(result.returncode, 0, result.stderr)
         dest = self.root / "web/public/characters/demo.figure"
         self.assertEqual({name: (dest / name).read_bytes() for name in files}, files)
+
+    def test_unpinned_files_follow_the_rolling_release_and_a_pin_can_come_and_go(self) -> None:
+        dest = self.root / "web/public/characters/demo.figure"
+        self.publish("demo-figure", {"body.glb": b"body", "index.json": b"[1]"})
+        self.assertEqual(self.fetch(FIGURE).returncode, 0)
+
+        # An upload that changes one file is followed, and only that file is downloaded.
+        self.publish("demo-figure", {"body.glb": b"body", "index.json": b"[2]"})
+        self.log.write_text("")
+        result = self.fetch(FIGURE)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((dest / "index.json").read_bytes(), b"[2]")
+        self.assertNotIn("body.glb", self.log.read_text())
+        self.assertFalse((dest / "PIN").exists())
+
+        pin = self.pin_files("demo-figure-v1", {"body.glb": b"body", "index.json": b"[1]"})
+        self.assertEqual(self.fetch(FIGURE, pins=[pin]).returncode, 0)
+        self.assertEqual((dest / "index.json").read_bytes(), b"[1]")
+        self.assertEqual(self.fetch(FIGURE).returncode, 0)
+        self.assertEqual((dest / "index.json").read_bytes(), b"[2]")
+        self.assertFalse((dest / "PIN").exists())
+
+        # A file that is not what the release's digests say is refused, and the copy stays.
+        self.publish("demo-figure", {"body.glb": b"new"})
+        asset = json.loads((self.responses / f"{API}/tags/demo-figure".replace(":", "%3A").replace("/", "%2F")).read_bytes())["assets"][0]
+        self.respond(f"{API}/assets/{asset['id']}", b"broken")
+        result = self.fetch(FIGURE)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("demo-figure/body.glb is not the file the release lists", result.stderr)
+        self.assertEqual((dest / "index.json").read_bytes(), b"[2]")
 
     def test_without_a_token_the_failed_download_fails(self) -> None:
         self.publish("demo-kit", {"export.ref.json": b"{}"})

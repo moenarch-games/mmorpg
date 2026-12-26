@@ -2,7 +2,8 @@
 # Downloads the asset-tooling bundles the clients draw, each listed once in scripts/bundles.json
 # (#1619) with its release, archive and directory under web/public/, where the browser serves it
 # and the native client build embeds it. The directories are ignored build input, never committed.
-# A bundle in scripts/bundles.pin.json comes from the build pinned there, checked by its SHA-256.
+# A bundle in scripts/bundles.pin.json comes from the build pinned there: its tar, or each of its
+# files, is checked by SHA-256.
 # With --identity it acquires nothing and prints one "<release> <identity> <path>" line per
 # release, for scripts/ci-asset-cache.sh.
 set -euo pipefail
@@ -11,8 +12,8 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 MANIFEST="${ROOT_DIR}/scripts/bundles.json"
 PINS="${ROOT_DIR}/scripts/bundles.pin.json"
 # One "<kind> <release> <dest> [<archive> [<sha256>]]" line per bundle, in manifest order, after the
-# repository's "repository <owner/name>" line; kind is files, rolling or pinned, whose release is the
-# pinned version's tag. python3 reads the JSON because jq is not on every machine, and checks each
+# repository's "repository <owner/name>" line; kind is files, rolling, pinned or pinned-files, whose
+# release is the pinned version's tag and whose archive is SHA256SUMS. python3 reads the JSON because jq is not on every machine, and checks each
 # entry as it goes.
 read_manifest() {
   python3 -I -c 'import json, re, sys
@@ -24,11 +25,14 @@ if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", repository):
 print("repository", repository)
 pins = {}
 for pin in json.load(open(sys.argv[2]))["pins"]:
-    release, url, digest = pin["release"], pin["tarUrl"], pin["tarSha256"]
-    found = re.fullmatch(rf"https://github\.com/{re.escape(repository)}/releases/download/({re.escape(release)}-v[0-9]+)/([A-Za-z0-9._-]+)\.tar", url)
-    if set(pin) != {"release", "tarUrl", "tarSha256"} or not found or not re.fullmatch(r"[0-9a-f]{64}", digest) or release in pins:
+    kind, file = ("files", r"(SHA256SUMS)") if "filesUrl" in pin else ("tar", r"([A-Za-z0-9._-]+)\.tar")
+    if set(pin) != {"release", f"{kind}Url", f"{kind}Sha256"}:
         sys.exit(f"bundles.pin.json: unexpected pin {pin!r}")
-    pins[release] = (*found.groups(), digest)
+    release, url, digest = pin["release"], pin[f"{kind}Url"], pin[f"{kind}Sha256"]
+    found = re.fullmatch(rf"https://github\.com/{re.escape(repository)}/releases/download/({re.escape(release)}-v[0-9]+)/{file}", url)
+    if not found or not re.fullmatch(r"[0-9a-f]{64}", digest) or release in pins:
+        sys.exit(f"bundles.pin.json: unexpected pin {pin!r}")
+    pins[release] = (kind, *found.groups(), digest)
 names = set()
 for bundle in manifest["bundles"]:
     unknown = set(bundle) - {"dest", "release", "archive", "native", "about"}
@@ -42,7 +46,12 @@ for bundle in manifest["bundles"]:
     if archive is not None and not word.fullmatch(archive):
         sys.exit(f"bundles.json: unexpected archive {archive!r}")
     if release in pins:
-        tag, pinned, digest = pins.pop(release)
+        kind, tag, pinned, digest = pins.pop(release)
+        if kind == "files":
+            if archive is not None:
+                sys.exit(f"bundles.pin.json: {release} pins its files, but bundles.json names its archive ({archive})")
+            print("pinned-files", tag, dest, pinned, digest)
+            continue
         if pinned != archive:
             sys.exit(f"bundles.pin.json: {release} pins {pinned}.tar, not the archive bundles.json names ({archive})")
         print("pinned", tag, dest, archive, digest)
@@ -84,19 +93,28 @@ download_asset() {
   fi
   [[ -n "${GITHUB_RELEASE_TOKEN}" ]] || return 1
   echo "Public download of ${tag}/${file} failed; trying the authenticated API." >&2
+  # Written beside and moved in, since files downloaded at the same time share it.
   { [[ -s "${work}/release.json" ]] ||
-    github_release_json "${REPOSITORY}/releases/tags/${tag}" "${work}/release.json"; } &&
+    { github_release_json "${REPOSITORY}/releases/tags/${tag}" "${work}/release.${BASHPID}.json" &&
+      mv -f -- "${work}/release.${BASHPID}.json" "${work}/release.json"; }; } &&
     github_release_asset "${REPOSITORY}" "${work}/release.json" "${file}" "${out}" "${max_time}"
+}
+
+# Whether `file`, downloaded as `asset`, has the SHA-256 its pin says; explains it when not.
+is_pinned() {
+  local asset="$1" file="$2" digest="$3" actual
+  actual="$(sha256sum "${file}" | cut -d' ' -f1)"
+  [[ "${actual}" != "${digest}" ]] || return 0
+  echo "${asset} is not the build scripts/bundles.pin.json pins: its SHA-256 is ${actual}, the pin says ${digest}." >&2
+  echo "Either the pin moved without its hash or the release changed under it; find out which before changing the pin." >&2
+  return 1
 }
 
 # Unpacks release `tag`'s `name`.tar into `work`/bundle, once its SHA-256 is `digest` where one is given.
 unpack() {
-  local tag="$1" name="$2" work="$3" digest="${4:-}" actual
+  local tag="$1" name="$2" work="$3" digest="${4:-}"
   download_asset "${tag}" "${name}.tar" "${work}/bundle.tar" 300 "${work}"
-  actual="$(sha256sum "${work}/bundle.tar" | cut -d' ' -f1)"
-  if [[ -n "${digest}" && "${actual}" != "${digest}" ]]; then
-    echo "${tag}/${name}.tar is not the build scripts/bundles.pin.json pins: its SHA-256 is ${actual}, the pin says ${digest}." >&2
-    echo "Either the pin moved without its hash or the release changed under it; find out which before changing the pin." >&2
+  if [[ -n "${digest}" ]] && ! is_pinned "${tag}/${name}.tar" "${work}/bundle.tar" "${digest}"; then
     rm -rf -- "${work}"
     return 1
   fi
@@ -181,10 +199,11 @@ for asset in sorted(json.load(open(sys.argv[1]))["assets"], key=lambda asset: as
 
 # Downloads release `tag`'s asset `name` into `work`/bundle and checks its SHA-256 `digest`.
 fetch_file() {
-  local tag="$1" name="$2" digest="$3" work="$4"
+  local tag="$1" name="$2" digest="$3" work="$4" actual
   download_asset "${tag}" "${name}" "${work}/bundle/${name}" 300 "${work}"
-  if [[ "$(sha256sum "${work}/bundle/${name}" | cut -d' ' -f1)" != "${digest}" ]]; then
-    echo "${tag}/${name} does not match its release digest" >&2
+  actual="$(sha256sum "${work}/bundle/${name}" | cut -d' ' -f1)"
+  if [[ "${actual}" != "${digest}" ]]; then
+    echo "${tag}/${name} is not the file the release lists: its SHA-256 is ${actual}, the list says ${digest}." >&2
     return 1
   fi
 }
@@ -229,6 +248,13 @@ fetch_rolling_files() {
     rm -rf -- "${work}"
     return 0
   fi
+  place_files "${tag}" "${dest}" "${work}"
+}
+
+# Puts the files `work`/DIGESTS lists for release `tag` at `dest`, each checked against it, and keeps
+# the files the copy there already holds.
+place_files() {
+  local tag="$1" dest="$2" work="$3"
   mkdir "${work}/bundle"
   local name digest pid failed=0
   local -a pids=()
@@ -255,7 +281,49 @@ fetch_rolling_files() {
   fi
   cp -- "${work}/DIGESTS" "${work}/bundle/DIGESTS"
   printf '%s\n' "${tag}" > "${work}/bundle/RELEASE"
+  if [[ -f "${work}/PIN" ]]; then
+    cp -- "${work}/PIN" "${work}/bundle/PIN"
+  fi
   place "${tag}" "${dest}" "${work}"
+}
+
+# A pinned build's SHA256SUMS as `release_digests` writes a release: every file but the review tar.
+listed_digests() {
+  python3 -I -c 'import re, sys
+files = {}
+for line in open(sys.argv[1]).read().splitlines():
+    found = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9][A-Za-z0-9._-]*)", line)
+    if not found or found[2] in files:
+        sys.exit(f"unexpected SHA256SUMS line {line!r}")
+    files[found[2]] = found[1]
+for name in sorted(files):
+    if not name.endswith((".tar", ".tar.sha256")):
+        print(name, files[name])' "$1"
+}
+
+# A bundle published file by file and pinned to one versioned build: the build's SHA256SUMS must have
+# the pinned SHA-256, and each file the one listed there. A copy of that build is kept without asking
+# the network, and a moved pin downloads only the files that differ.
+fetch_pinned_files() {
+  local tag="$1" list="$2" dest="${ROOT_DIR}/web/public/$3" digest="$4"
+  if [[ -n "${IDENTITY}" ]]; then
+    printf '%s %s web/public/%s\n' "${tag}" "${digest}" "$3"
+    return 0
+  fi
+  if [[ -f "${dest}/PIN" && "$(cat "${dest}/PIN")" == "${tag} ${digest}" ]]; then
+    return 0
+  fi
+  local work
+  work="$(mktemp -d)"
+  if ! download_asset "${tag}" "${list}" "${work}/${list}" 60 "${work}" ||
+    ! is_pinned "${tag}/${list}" "${work}/${list}" "${digest}" ||
+    ! listed_digests "${work}/${list}" > "${work}/DIGESTS"; then
+    echo "Could not read the file list of ${tag}" >&2
+    rm -rf -- "${work}"
+    return 1
+  fi
+  printf '%s %s\n' "${tag}" "${digest}" > "${work}/PIN"
+  place_files "${tag}" "${dest}" "${work}"
 }
 
 for bundle in "${BUNDLES[@]}"; do
@@ -264,6 +332,7 @@ for bundle in "${BUNDLES[@]}"; do
     files) fetch_rolling_files "${release}" "${dest}" ;;
     rolling) fetch_rolling "${release}" "${archive}" "${dest}" ;;
     pinned) fetch_pinned "${release}" "${archive}" "${dest}" "${digest}" ;;
+    pinned-files) fetch_pinned_files "${release}" "${archive}" "${dest}" "${digest}" ;;
     *) exit 1 ;;
   esac
 done

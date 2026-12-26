@@ -4,10 +4,27 @@
     "and refuses it unless its SHA-256 is tarSha256. A pin names an immutable <release>-v<N> release,",
     "never the rolling <release>, whose files each publish replaces: a checksum of those broke main at",
     "every upload (#507). Renovate moves a pin to the newest version in a pull request of its own; by",
-    "hand, copy the version's tar URL and the hash in its <archive>.tar.sha256. The three keys and their",
+    "hand, copy the version's tar URL and the hash in its <archive>.tar.sha256. A bundle fetched file by",
+    "file has filesUrl and filesSha256 instead, the URL of the version's SHA256SUMS and the hash in its",
+    "SHA256SUMS.sha256; every file is checked against that list. The three keys and their",
     "order are asset-tooling's (README, 'Following a release with Renovate')."
   ],
   "pins": [
+    {
+      "release": "humanoid-ranger-male",
+      "filesUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/humanoid-ranger-male-v10/SHA256SUMS",
+      "filesSha256": "1c5e375ebc63a9231e0b0ed5409cdb8d3be540ae99770828dd44dcabe7d47330"
+    },
+    {
+      "release": "humanoid-ranger-female",
+      "filesUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/humanoid-ranger-female-v10/SHA256SUMS",
+      "filesSha256": "428cfe3ea24aea6f986db3dd39e7c9efbf14fdade8fb9b02857a2f35e7f0d10d"
+    },
+    {
+      "release": "humanoid-body-female",
+      "filesUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/humanoid-body-female-v1/SHA256SUMS",
+      "filesSha256": "e9c457305cc6723def86c90222924915cea0a6f98e91b9dd5e126ab9212e72c3"
+    },
     {
       "release": "redbrand-kit",
       "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/redbrand-kit-v1/redbrand.kit.tar",
@@ -97,6 +114,11 @@
       "release": "spell-effects",
       "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/spell-effects-v1/spell.effects.tar",
       "tarSha256": "20fe97bffd65ed046403067980d257708360e574481964761dac3e7a6e68b1bc"
+    },
+    {
+      "release": "ability-icons",
+      "filesUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/ability-icons-v1/SHA256SUMS",
+      "filesSha256": "0d82938cb9250742349f9e819a43dddaf4e09df26adb6702a1fddfca8f38f857"
     }
   ]
 }
