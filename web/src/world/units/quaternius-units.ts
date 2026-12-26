@@ -1,7 +1,7 @@
 import { wolfCoat } from "./wolf-coat";
 import { FightRig, type FightLines } from "./fight-rig";
 import * as THREE from "three";
-import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
+import type { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import type { ThreeSceneRenderer } from "@moritzbrantner/three-d-renderer";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -10,6 +10,7 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 import { mergeUnitMeshes, releaseUnit, type MergedUnit } from "./merged-unit";
 import { attachLevels, FigureLevels, loadLevels, type FigureChain } from "./figure-lods";
 import { holdWhileHidden } from "../held-matrices";
+import { SharedKtx2Loader } from "../shared-textures";
 import type { EntityRef } from "../../entity-ref";
 import { loadGraph } from "../../load-graph/load-graph";
 import {
@@ -2613,9 +2614,9 @@ export async function residentLooks(appearance: unknown, look: Pick<HeadLook, "t
 
 export class QuaterniusUnits {
   readonly #loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  readonly #textures = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
+  readonly #textures = new SharedKtx2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
   /** The world bundles' transcoder (`ktx2Loader`), apart from the figures' (#1459). */
-  readonly #worldTextures = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
+  readonly #worldTextures = new SharedKtx2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
   /**
    * The equipment release's items by key, through the figures' own loader (#1910): what the fresh fighters' drawer
    * places on the zone's weapon lines. Ask only once the renderer is configured, as for a figure.
