@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 pub mod accounts;
+mod baselines;
 mod character_admission;
 mod claim_waits;
 mod crash_point;

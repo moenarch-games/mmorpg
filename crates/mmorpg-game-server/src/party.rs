@@ -9,7 +9,7 @@
 //! host restart needs no party-specific hook: a character simply reports from its new
 //! zone. Directory writes are fenced by the issuing zone's lease where it has one.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -369,8 +369,8 @@ pub async fn serve_open_zone_host(
     status: game_server::MatchHostStatusConfig,
     shutdown: tokio::sync::mpsc::Receiver<()>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    // One secret seed for this host's world (#1111): kept beside the recovery bundle when the
-    // world is recovered by replay, else drawn for this run.
+    // One secret seed for this host's world (#1111): kept beside the recovery directory when
+    // the world is saved, else drawn for this run.
     let world_seed = match &recovery_directory {
         Some(directory) => crate::world_seed::for_recovery(directory)?,
         None => crate::world_seed::fresh()?,
@@ -395,36 +395,55 @@ pub async fn serve_open_zone_host(
     if let Some(directory) = recovery_directory {
         let ids: Vec<_> = zones.keys().cloned().collect();
         let count = ids.len();
-        let prepared = game_server::prepare_live_match_host_for_recovery(
-            ids,
-            move |id: &MatchId| -> Result<_, String> {
-                let zone = attached.get(id).ok_or("unknown zone")?;
-                let mut adapter = ZoneGameServerAdapter::with_world_seed(
-                    zone.zone,
-                    mmorpg_greyhaven::content_for_zone(zone.zone),
-                    world_seed,
+        let attempt = |ended: crate::baselines::Ended| {
+            let (ids, attached, directory) = (ids.clone(), attached.clone(), directory.clone());
+            async move {
+                let factory = move |id: &MatchId| -> Result<_, String> {
+                    let zone = attached.get(id).ok_or("unknown zone")?;
+                    let mut adapter = ZoneGameServerAdapter::with_world_seed(
+                        zone.zone,
+                        mmorpg_greyhaven::content_for_zone(zone.zone),
+                        world_seed,
+                    )
+                    .map_err(|error| error.to_string())?;
+                    adapter.attach_parties(zone.channel.clone());
+                    adapter.end_sessions_on_recovery(&crate::baselines::ended_in(&ended, id));
+                    Ok(adapter)
+                };
+                let expected: BTreeSet<_> = ids.iter().cloned().collect();
+                let prepared = game_server::prepare_live_match_host_for_recovery(
+                    ids,
+                    factory,
+                    count,
+                    reconnect_grace_ticks,
+                    game_server::MatchHostRecoveryConfig { directory },
                 )
-                .map_err(|error| error.to_string())?;
-                adapter.attach_parties(zone.channel.clone());
-                Ok(adapter)
-            },
-            count,
-            reconnect_grace_ticks,
-            game_server::MatchHostRecoveryConfig { directory },
-        )
-        .await?;
+                .await?;
+                let actual = prepared.host().statuses().await;
+                if !expected.iter().eq(actual.iter().map(|status| &status.id)) {
+                    return Err("recovery zone set differs from configured zones".into());
+                }
+                Ok(prepared)
+            }
+        };
+        // This host stores no characters, so none can be ahead of a baseline.
+        let restored = crate::baselines::restore(&directory, &ids, &|_| Ok(None), attempt).await?;
+        let prepared = restored.prepared;
+        let baselines = tokio::spawn(crate::baselines::keep(prepared.host(), restored.baselines));
         let parties = PartyService::new(
             prepared.host(),
             Box::new(mmorpg_control_plane::party::LocalParties::new()),
             zones,
         );
         tokio::spawn(Arc::clone(&parties).run());
-        game_server::MatchHostServer::new(prepared, transport)
+        let served = game_server::MatchHostServer::new(prepared, transport)
             .control(control(parties))
             .status(status)
             .shutdown(shutdown)
             .serve()
-            .await?;
+            .await;
+        baselines.abort();
+        served?;
     } else {
         let mut host = game_server::MatchHost::new(validated.len())?;
         for (id, mut adapter) in validated {

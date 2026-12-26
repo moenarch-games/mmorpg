@@ -373,6 +373,7 @@ impl ZoneGameServerAdapter {
 
     /// Private tick-boundary records for off-tick persistence, never a player
     /// projection. `content` is the zone's own ([`mmorpg_greyhaven::content_for_zone`]).
+    #[cfg(test)]
     pub(crate) fn stored_characters(
         payload: &[u8],
         content: std::sync::Arc<mmorpg_core::ZoneContent>,
