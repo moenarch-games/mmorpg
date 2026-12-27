@@ -209,7 +209,7 @@ jobs:
                       selected = not negative
               return selected
 
-          specs = {'studio-frontend': {'paths': ['crates/mmorpg-world-studio/frontend/**', '.github/workflows/validate.yml']}, 'pages-validation': {'types': ['opened', 'synchronize', 'reopened', 'labeled', 'unlabeled'], 'paths': ['web/**', 'content/**', 'fixtures/protocol/session-frames-v3.hex', 'fixtures/scenery/**', 'crates/mmorpg-core/**', 'crates/mmorpg-greyhaven/**', 'crates/mmorpg-protocol/**', 'crates/mmorpg-wasm/**', 'crates/mmorpg-local-host/**', 'crates/mmorpg-control-plane/**', 'crates/mmorpg-scenery/**', 'crates/sim-foundation/**', 'crates/sim-movement/**', 'crates/sim-combat/**', 'crates/mmorpg-presentation/**', 'crates/mmorpg-client-model/**', 'crates/mmorpg-characters/**','Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'scripts/smoke-browser.py', 'scripts/bundles*.json', '.github/workflows/pages.yml']}}
+          specs = {'studio-frontend': {'paths': ['crates/mmorpg-world-studio/frontend/**', 'crates/production-studio/frontend/**', 'crates/production-studio/fixtures/textures/**', '.github/workflows/validate.yml']}, 'pages-validation': {'types': ['opened', 'synchronize', 'reopened', 'labeled', 'unlabeled'], 'paths': ['web/**', 'content/**', 'fixtures/protocol/session-frames-v3.hex', 'fixtures/scenery/**', 'crates/mmorpg-core/**', 'crates/mmorpg-greyhaven/**', 'crates/mmorpg-protocol/**', 'crates/mmorpg-wasm/**', 'crates/mmorpg-local-host/**', 'crates/mmorpg-control-plane/**', 'crates/mmorpg-scenery/**', 'crates/sim-foundation/**', 'crates/sim-movement/**', 'crates/sim-combat/**', 'crates/mmorpg-presentation/**', 'crates/mmorpg-client-model/**', 'crates/mmorpg-characters/**','Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'scripts/smoke-browser.py', 'scripts/bundles*.json', '.github/workflows/pages.yml']}}
           pr = os.environ["GITHUB_EVENT_NAME"] in ("pull_request", "merge_group")
           event = json.loads(os.environ.get("PR_EVENT", "{}"))
           paths = []
@@ -786,7 +786,8 @@ jobs:
           fi
 
   studio-frontend:
-    # World Studio's frontend has no tests; its build runs where its inputs change (#1163).
+    # The two studio frontends, where their inputs change (#1163). World Studio's has no tests and is
+    # only built; Production Studio's is tested and built.
     needs: scope
     if: needs.scope.outputs.studio-frontend == 'true' && needs.scope.outputs.hit != 'true'
     runs-on: ubuntu-latest
@@ -809,6 +810,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
         run: scripts/ci-install-wasm-bindgen.sh && scripts/ci-install-bun.sh
+      - name: Test and build the Production Studio frontend
+        working-directory: crates/production-studio/frontend
+        run: |
+          export PATH="$HOME/.bun/bin:$PATH"
+          bun install --frozen-lockfile
+          bun test
+          bun run build
       - name: Build the World Studio frontend
         working-directory: crates/mmorpg-world-studio/frontend
         run: |
