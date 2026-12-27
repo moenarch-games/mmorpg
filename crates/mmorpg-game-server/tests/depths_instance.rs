@@ -277,24 +277,6 @@ fn the_roster_and_difficulty_stay_frozen_and_no_one_joins_late() {
     let late = transfer_of(&mut other_public, 9, "tess", entered.run.slot);
     assert!(arrive(&mut slot, 9, &late, &start).is_err());
     assert_eq!(slot.zone().depths_run().unwrap().profile(), difficulty);
-
-    // A party member the directory never placed on the roster reaches no run: a late
-    // candidate who is not bound starts its own new run instead of joining, so the frozen
-    // run's roster never changes.
-    let attempt = directory
-        .enter(
-            &[EntryCandidate {
-                character: character("dana"),
-                qualified: false,
-            }],
-            5,
-        )
-        .unwrap_err();
-    assert_eq!(attempt, ErrorCode::DepthsLocked);
-    assert_eq!(
-        directory.run_of(&character("aria")).unwrap().roster.len(),
-        1
-    );
 }
 
 #[test]

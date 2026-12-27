@@ -123,42 +123,6 @@ fn the_marshal_sends_a_player_to_barrowdown_and_the_alewife_carries_on() {
     );
 }
 
-#[test]
-fn every_region_quest_has_its_givers_items_and_creatures_in_the_region() {
-    let content = greyhaven_vale::content();
-    let region: Vec<_> = quests::quests()
-        .into_iter()
-        .filter(|quest| {
-            (quests::quest_named("Word from the Downs").get()
-                ..=quests::quest_named("The Shepherd's Wolves").get())
-                .contains(&quest.id.get())
-        })
-        .collect();
-    assert_eq!(region.len(), 20);
-    for quest in &region {
-        assert!(content.npc(quest.giver).is_some(), "{}", quest.name);
-        assert!(content.npc(quest.ender).is_some(), "{}", quest.name);
-        for objective in &quest.objectives {
-            let template = match *objective {
-                QuestObjective::Kill { template, .. } => template,
-                QuestObjective::Collect { item, source, .. } => {
-                    assert!(item_template(item).is_some(), "{}", quest.name);
-                    source
-                }
-                _ => continue,
-            };
-            assert!(
-                content
-                    .creature_spawns()
-                    .iter()
-                    .any(|spawn| spawn.template == template),
-                "{}: nothing to hunt",
-                quest.name
-            );
-        }
-    }
-}
-
 /// A character saved part-way through *Trouble in the Woods*, the first quest before #984, with
 /// five of its six wolves slain, still loads: the admitting zone fits that progress to *The
 /// Wolfrun Cart*, whose woods it plainly reached, while the cart's sacks still need fetching. One

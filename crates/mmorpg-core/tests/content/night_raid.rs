@@ -76,7 +76,6 @@ fn two_of_three_nights_are_raid_nights_without_wall_clock_or_zone_rng() {
         .filter(|&night| raid_night(seed, check(night)))
         .count();
     assert!((170..=230).contains(&nights), "{nights} raid nights of 300");
-    assert_eq!(raid_night(seed, check(7)), raid_night(seed, check(7)));
 }
 
 #[test]

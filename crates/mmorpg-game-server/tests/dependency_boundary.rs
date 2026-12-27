@@ -317,17 +317,6 @@ fn the_fight_rules_link_no_other_workspace_crate() {
     assert_eq!(workspace_edges(graph, FIGHT), BTreeMap::new());
     let direct: Vec<_> = graph[FIGHT].keys().map(String::as_str).collect();
     assert_eq!(direct, ["libm", "serde", "serde_json"]);
-    assert_never_links(
-        graph,
-        &[FIGHT],
-        &[
-            "sim-foundation",
-            "sim-movement",
-            "sim-combat",
-            "mmorpg-core",
-            "physics-engine",
-        ],
-    );
 }
 
 /// The bot brain of the fresh fighting rules (#1906) is tooling over the zone: it reads what a

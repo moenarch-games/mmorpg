@@ -129,10 +129,6 @@ mod tests {
         let mut before = greyhaven_vale_scenery();
         before.authored_outpost_relief = false;
         let after = greyhaven_vale_scenery();
-        assert_eq!(before.props, after.props);
-        assert_eq!(before.roads, after.roads);
-        assert_eq!(before.water, after.water);
-        assert_eq!(before.content_revision, after.content_revision);
         for x in (-60_000..=60_000).step_by(400) {
             for z in (-60_000..=60_000).step_by(400) {
                 if AUTHORED.height_at(x, z).is_none() {

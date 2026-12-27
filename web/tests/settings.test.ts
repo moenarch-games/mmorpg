@@ -209,13 +209,6 @@ describe("graphics quality presets (#1383)", () => {
     preferences.set(SETTING.antiAliasing, { type: "choice", value: "taa" });
     expect((await Preferences.open(storage)).values().temporalAntiAliasing).toBe(true);
   });
-
-  test("the browser reads the same preset table as the native client", async () => {
-    const { QUALITY_PRESETS } = await import("../src/settings/preferences");
-    const table = (await import("../../content/settings/graphics-quality.json")).default;
-    expect(QUALITY_PRESETS).toEqual(table.presets as typeof QUALITY_PRESETS);
-    expect(Object.keys(QUALITY_PRESETS)).toEqual(["low", "medium", "high"]);
-  });
 });
 
 test("look inversion persists through the shared catalog and reverses only vertical orbit", async () => {

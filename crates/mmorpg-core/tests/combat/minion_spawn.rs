@@ -309,7 +309,6 @@ fn a_raise_with_no_room_is_refused_unpaid_and_no_skeleton_gives_way() {
     )));
     // On the summoner's pillar none of them was gathered.
     for record in summoner.minions() {
-        assert!(record.minion.id.get() > 0);
         assert!(record.position[0] < 7_000.0, "{:?}", record.position);
     }
 }

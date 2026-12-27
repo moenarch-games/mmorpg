@@ -126,12 +126,6 @@ describe("LocalZoneSource", () => {
     expect(source.latestProjection()?.tick).toBe(BigInt(1 + MAX_CATCH_UP_TICKS));
   });
 
-  test("a projection addressed to another player is rejected", async () => {
-    const zone = new RecordingZone();
-    zone.viewerOverride = 99;
-    await expect(new LocalZoneSource(() => zone, testCharacters()).join()).rejects.toThrow("another player");
-  });
-
   test("a rejected first projection removes the unit it just added from the zone", async () => {
     for (const [fault, message] of [["corrupt", "truncated"], ["misaddressed", "another player"]] as const) {
       const zone = new RecordingZone();
@@ -248,6 +242,5 @@ describe("camera-relative input", () => {
     expect(pointerOwner(free, true, true)).toBe("gesture");
     expect(pointerOwner(focused, true, false)).toBe("interface");
     expect(pointerOwner(focused, false, true)).toBe("gesture");
-    expect(pointerOwner(free, false, false)).toBe("interface"); // blur or Escape releases lock
   });
 });

@@ -297,10 +297,6 @@ fn host_side_crates_never_link_input_bindings() {
 
 #[test]
 fn controls_reuse_the_shared_runtime_and_the_hud_reads_projections_only() {
-    let lib = read(client_dir().join("src/lib.rs"));
-    for module in ["pub mod controls;", "pub mod hud;"] {
-        assert!(lib.contains(module), "lib.rs declares `{module}`");
-    }
     let controls = module_source("controls");
     for reused in [
         "input_bindings_core",

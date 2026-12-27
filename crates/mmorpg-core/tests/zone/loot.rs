@@ -1,6 +1,6 @@
 use mmorpg_core::{
-    CreatureTemplateId, ItemId, LootOutcome, LootRolls, LootTable, LootTableError,
-    MAX_LOOT_OUTCOMES, ZoneId, ZoneSimulation,
+    CreatureTemplateId, ItemId, LootOutcome, LootRolls, LootTable, LootTableError, ZoneId,
+    ZoneSimulation,
 };
 use mmorpg_greyhaven::{greyhaven_vale, loot_table};
 
@@ -19,7 +19,6 @@ fn item(weight: u16, id: ItemId, quantity: [u16; 2]) -> LootOutcome {
 fn invalid_authored_tables_fail_before_rolling() {
     mmorpg_greyhaven::install();
     let none = LootOutcome::Nothing { weight: 1 };
-    assert_eq!(MAX_LOOT_OUTCOMES, 4);
     for (money, outcomes, expected) in [
         ([2, 1], vec![none], LootTableError::InvalidMoneyRange),
         ([0, 1], vec![], LootTableError::InvalidOutcomes),

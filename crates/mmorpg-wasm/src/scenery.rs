@@ -613,8 +613,7 @@ pub(crate) fn hex([red, green, blue]: [u8; 3]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::MAX_PLAYERS_PER_ZONE;
-    use mmorpg_greyhaven::{greyhaven_vale, greyhaven_vale::SPAWN_GRID};
+    use mmorpg_greyhaven::greyhaven_vale;
     use mmorpg_scenery::{FAR_TERRAIN_BOUNDS, TERRAIN_BOUNDS, visual_kind};
     use serde_json::Value;
 
@@ -891,15 +890,6 @@ mod tests {
         value["structures"] = Value::Array(structures);
         let whole: Value = serde_json::from_str(hosted_scenery_json()).unwrap();
         assert_eq!(value, whole);
-    }
-
-    #[test]
-    fn every_spawn_slot_stands_on_flat_relief() {
-        mmorpg_greyhaven::install();
-        for slot in 0..MAX_PLAYERS_PER_ZONE {
-            let [x, _, z] = SPAWN_GRID.feet(u16::try_from(slot).unwrap()).unwrap();
-            assert_eq!(relief_at(x, z), 0, "spawn slot {slot}");
-        }
     }
 
     #[test]

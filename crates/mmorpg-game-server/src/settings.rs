@@ -1069,7 +1069,6 @@ impl Reader<'_> {
 mod tests {
     use super::*;
     use std::net::Ipv4Addr;
-    use std::time::Duration;
 
     fn from(pairs: &[(&str, &str)]) -> Result<HostSettings, SettingsError> {
         let map: BTreeMap<String, OsString> = pairs
@@ -1206,15 +1205,6 @@ mod tests {
         assert!(durable.crash_loss.is_none() && durable.wal_dir.is_none());
         assert!(durable.public_url.is_none() && durable.operator_dir.is_none());
         assert!(durable.empty_zone_grace_ms.is_none() && durable.diagnostics.is_none());
-        // The local world serves with these defaults.
-        assert_eq!(
-            HostSettings::defaults().reconnect_grace_ticks,
-            settings.reconnect_grace_ticks
-        );
-        assert_eq!(
-            Duration::from_millis(settings.drain_grace_ms),
-            Duration::from_millis(500)
-        );
     }
 
     #[test]

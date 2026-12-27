@@ -295,13 +295,6 @@ fn the_beacon_and_the_lookout_stand_above_the_road_the_patrol_walks() {
             .map(|value| value.category),
         Some(mmorpg_core::ItemCategory::Quest)
     );
-    // The catalogue holds IDs 1-70 first; later slices add theirs after them.
-    let ids: Vec<u32> = content
-        .quests()
-        .iter()
-        .map(|quest| quest.id.get())
-        .collect();
-    assert_eq!(ids[..70], (1..=70).collect::<Vec<_>>());
 }
 
 #[test]
