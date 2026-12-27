@@ -17,10 +17,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# Integration tests by target name. `client` compiles the native client and needs the browser's WASM module.
+# Integration tests by target name. `client` compiles the native client and needs the browser's WASM module;
+# `sight_parity` runs there because the browser's half of it (web/tests/sight-parity.test.ts) needs both.
 NAMED = {
     "core": ["combat", "content", "world", "zone"],
-    "client": ["client", "presentation"],
+    "client": ["client", "presentation", "sight_parity"],
 }
 # How many runners share a shard's tests, for the shards whose tests run longer than they compile.
 PARTITIONS = {"units": 2, "core": 2, "client": 1, "rest": 1}

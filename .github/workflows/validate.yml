@@ -392,8 +392,13 @@ jobs:
             cargo nextest list --workspace --locked "${features[@]}" "${targets[@]}" \
               --list-type binaries-only --message-format json > "$RUNNER_TEMP/binaries.json"
             wait "$wasm"
-            cargo nextest run --cargo-metadata "$RUNNER_TEMP/metadata.json" \
+            # The browser plays the native parity sessions' scripts and must reach the digests they write.
+            parity="$RUNNER_TEMP/native-parity"
+            mkdir "$parity"
+            MMORPG_SIGHT_DIGEST_OUT="$parity/digest.txt" MMORPG_PHYSICAL_DIGESTS_OUT="$parity/physical.txt" \
+              cargo nextest run --cargo-metadata "$RUNNER_TEMP/metadata.json" \
               --binaries-metadata "$RUNNER_TEMP/binaries.json" --partition "count:${PARTITION}"
+            cd web && MMORPG_NATIVE_PARITY="$parity" bun test tests/sight-parity.test.ts
             exit 0
           fi
           cargo nextest run --workspace --locked "${features[@]}" "${targets[@]}" --partition "count:${PARTITION}"
@@ -407,8 +412,9 @@ jobs:
           cargo build --workspace --examples --profile test --locked "${features[@]}"
       # Full validation builds only the WASM target here: Clippy and nextest (--all-features)
       # already compile and link every native target (#1087). Ordinary runs keep `cargo check`.
+      # In the shard that is done first.
       - name: Build
-        if: matrix.shard == 'client' || matrix.shard == 'settings'
+        if: (matrix.shard == 'core' && matrix.partition == '2/2') || matrix.shard == 'settings'
         run: |
           set -euo pipefail
           if [[ "$FULL_VALIDATION" == "true" ]]; then
@@ -820,6 +826,7 @@ jobs:
     with:
       full_validation: ${{ needs.scope.outputs.full_validation == 'true' }}
       browser_evidence: ${{ needs.scope.outputs.browser_evidence == 'true' }}
+      parity_in_rust_job: ${{ needs.scope.outputs.rust == 'true' && needs.scope.outputs.settings_only != 'true' }}
     secrets: inherit
     permissions:
       contents: read
