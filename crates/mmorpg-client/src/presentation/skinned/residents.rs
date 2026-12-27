@@ -788,6 +788,75 @@ mod tests {
     use super::*;
 
     #[test]
+    fn loose_gear_follows_reversals_and_resets_without_turning_its_parent() {
+        let hair = textured_hair("hair.box-braids", "male").unwrap();
+        let beard = kit_beard("beard.long").unwrap();
+        let scarf = entry(Figure::Male, "redbrand.kit.outfit", "default");
+        let models = [
+            (&hair, "braids_back_01"),
+            (&beard, "beard_01"),
+            (scarf, "scarf_01"),
+        ];
+        let frame = [0., 0., 0., 1.];
+        let motion = |x| sway::Motion {
+            feet: [x, 0., 0.],
+            yaw: 0.,
+            distance: 3.,
+            dt: 1. / 60.,
+            reduced: false,
+            actions: 0,
+        };
+        let reverse = |spring: &mut sway::Sway, sign: f64| {
+            for i in 0..10 {
+                spring.advance(motion(sign * f64::from(i) * 0.05));
+            }
+            spring.advance(motion(sign * 0.4))
+        };
+        let mut spring = sway::Sway::default();
+        let right = reverse(&mut spring, 1.);
+        let left = reverse(&mut sway::Sway::default(), -1.);
+        assert!(right.roll * left.roll < 0.);
+        for (model, root) in models {
+            let node = model
+                .node(root)
+                .unwrap_or_else(|| panic!("missing bone {root}"));
+            let parent = model.parents[node].unwrap();
+            let rest = model.globals(&[]);
+            let a = model.globals_swung(&[], right, frame);
+            let b = model.globals_swung(&[], left, frame);
+            assert_eq!(a[parent], rest[parent]);
+            assert_ne!(a[node], b[node], "{root} should trail opposite turns");
+            assert!(
+                model
+                    .chains()
+                    .iter()
+                    .any(|chain| chain.nodes.first() == Some(&node))
+            );
+        }
+        let quiver =
+            Equipment::loadout(mmorpg_presentation::units::imported::Loadout::BowAndQuiver);
+        assert!(quiver.hanging.contains(&true));
+        let axe = Equipment::loadout(mmorpg_presentation::units::imported::Loadout::GreatAxe);
+        assert_eq!(axe.hanging, [false]);
+        let mut worn = "braids";
+        sway::wear(&mut worn, &mut spring, "beard");
+        assert!(spring.advance(motion(0.)).is_rest());
+        for hidden in [false, true] {
+            reverse(&mut spring, 1.);
+            assert!(
+                spring
+                    .advance(sway::Motion {
+                        reduced: !hidden,
+                        distance: if hidden { 500. } else { 3. },
+                        ..motion(0.35)
+                    })
+                    .is_rest()
+            );
+            assert!(spring.advance(motion(0.4)).is_rest());
+        }
+    }
+
+    #[test]
     fn residents_and_enemies_dress_in_their_presets() {
         assert!(residents_drawable());
         let brute = held_look(Resident::RedbrandBrute, Some(3));
