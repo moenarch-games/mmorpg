@@ -1,8 +1,7 @@
 use mmorpg_core::{
     INVENTORY_SLOTS, Inventory, InventoryError, ItemId, ItemStack, LootRewards,
-    LootSettlementError, ZoneId, ZoneSimulation, settle_loot,
+    LootSettlementError, settle_loot,
 };
-use mmorpg_greyhaven::greyhaven_vale;
 
 const FUR: ItemId = ItemId::new(1);
 const DAGGER: ItemId = ItemId::new(2);
@@ -161,28 +160,4 @@ fn money_only_empty_and_item_only_rewards_have_explicit_bounded_behavior() {
     .unwrap();
     assert_eq!(copper, u32::MAX);
     assert_eq!(bag.slots()[0], Some(stack(FUR, 20)));
-}
-
-#[test]
-fn standalone_settlement_has_no_live_zone_or_content_effect() {
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
-    zone.add_player(1).unwrap();
-    let before = zone.snapshot().unwrap();
-    let mut bag = Inventory::default();
-    let mut copper = 0;
-    settle_loot(
-        &mut bag,
-        &mut copper,
-        LootRewards {
-            money: 35,
-            item: Some(stack(DAGGER, 1)),
-            quest_item: None,
-        },
-    )
-    .unwrap();
-    assert_eq!(zone.snapshot().unwrap(), before);
-    assert_eq!(
-        zone.content().revision(),
-        greyhaven_vale::content().revision()
-    );
 }

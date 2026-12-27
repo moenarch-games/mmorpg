@@ -7,8 +7,7 @@ use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
-    CreatureId, EntityRef, ErrorCode, SummonedTerrainKind, ZoneCommand, ZoneContent, ZoneId,
-    ZoneSimulation,
+    EntityRef, ErrorCode, SummonedTerrainKind, ZoneCommand, ZoneContent, ZoneId, ZoneSimulation,
 };
 use support::arena::{self, BOAR};
 
@@ -250,8 +249,4 @@ fn recasting_replaces_the_callers_own_wall() {
     let walls = caster.walls();
     assert_eq!(walls.len(), 1, "the old pillar was replaced");
     assert_ne!(walls[0].id, first);
-    assert!(
-        CreatureId::new(1).get() == 1,
-        "the boar stayed irrelevant to this test"
-    );
 }

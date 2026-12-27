@@ -144,7 +144,6 @@ fn slots_hold_the_projected_class_kit_in_catalog_order() {
             "{class:?}: nothing runs without projected cooldowns or a cast"
         );
         assert_eq!(hud.cast, None);
-        assert_eq!(hud.cast.map(|cast| cast.fill), None);
         assert!(!hud.dead);
     }
 }
@@ -196,7 +195,6 @@ fn a_classless_viewer_shows_no_resource_no_cast_and_no_slots() {
     assert_eq!(hud.resource, None);
     assert_eq!(hud.resource_fill(), None);
     assert_eq!(hud.cast, None);
-    assert_eq!(hud.cast.map(|cast| cast.fill), None);
     assert!(hud.slots.is_empty(), "no class, no action bar");
 }
 
@@ -354,7 +352,6 @@ fn a_dead_viewer_shows_death_with_the_projected_resource_and_no_cast() {
     let hud = CombatHud::from_projection(&received(&warden));
     assert!(hud.dead);
     assert_eq!(hud.cast, None);
-    assert_eq!(hud.cast.map(|cast| cast.fill), None);
     assert_close(
         hud.resource_fill(),
         0.0,

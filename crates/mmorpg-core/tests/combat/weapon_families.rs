@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use mmorpg_core::{
     CreatureBehaviour, CreatureId, CreatureTemplate, EntityRef, ErrorCode, FamilyMelee,
-    GreatWeapon, INVENTORY_SLOTS, Inventory, ItemId, ItemStack, WeaponFamily, ZoneAreas,
-    ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
+    GreatWeapon, Inventory, ItemId, ItemStack, WeaponFamily, ZoneAreas, ZoneCommand, ZoneContent,
+    ZoneEvent, ZoneId, ZoneSimulation,
 };
 use support::arena::{self, GRAVEYARD, WOLF};
 
@@ -81,7 +81,6 @@ fn strike_with(
     assert_eq!(slots[usize::from(SPEAR_SLOT)], None);
     slots[usize::from(SPEAR_SLOT)] =
         Some(ItemStack::new(weapon.unwrap_or(MILITIA_SPEAR), 1).unwrap());
-    assert_eq!(slots.len(), INVENTORY_SLOTS);
     state.players[0].inventory = Inventory::from_slots(slots);
     let mut zone = ZoneSimulation::from_snapshot(state, content).unwrap();
     let mut refusal = None;

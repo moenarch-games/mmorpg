@@ -15,8 +15,6 @@ function snapshot() {
 
 test("Loot selects the nearest received owned corpse with stable ID tie-breaking", () => {
   expect(lootTarget(pageView(snapshot()))).toEqual({ kind: "creature", id: 108 });
-  // Selection is allowed outside claim reach; only core can expose an eligible sheet.
-  expect(snapshot().loot).toBeNull();
 });
 
 test("an already selected owned corpse retains priority", () => {

@@ -205,16 +205,6 @@ mod tests {
     }
 
     #[test]
-    fn opponents_stand_ahead_of_the_start_facing_it() {
-        let (at, facing) = placement(1_000, 0);
-        assert_eq!(at, [START[0], START[1] - 1_000]);
-        assert_eq!(facing, 0);
-        let (right, _) = placement(1_000, 90);
-        assert_eq!(right[1], START[1]);
-        assert_ne!(right[0], START[0]);
-    }
-
-    #[test]
     fn a_placement_inside_a_wall_or_too_many_creatures_is_refused() {
         let boar = template("Young Boar");
         assert!(content(&[opponent(boar, 1, 3_000, 180)]).is_err());

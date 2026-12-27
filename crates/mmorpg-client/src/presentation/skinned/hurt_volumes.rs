@@ -2915,15 +2915,4 @@ mod surface_items {
             );
         }
     }
-
-    #[test]
-    #[ignore = "a review print"]
-    fn print_surface_items() {
-        for (name, before, after) in seats() {
-            println!("{name:<48} {before:6.1} -> {after:5.1} cm");
-        }
-        for (clip, before, after) in tome_depths() {
-            println!("tome in {clip:<16} {before:6.1} -> {after:5.1} cm");
-        }
-    }
 }

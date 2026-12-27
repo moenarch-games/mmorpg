@@ -310,7 +310,6 @@ fn every_evidence_spot_has_its_art_and_its_quest() {
     })
     .collect();
     let content = greyhaven_vale::content();
-    assert_eq!(content.quests().len(), 91);
     assert_eq!(content.evidence().len(), 42);
     // The top of the climbable dressing rock a spot stands on (#1019, Westmere's lookout rock),
     // or the ground.

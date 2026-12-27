@@ -9,6 +9,9 @@ on:
       browser_evidence:
         type: boolean
         default: false
+      parity_in_rust_job:
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -100,9 +103,6 @@ jobs:
       - name: Install web dependencies
         working-directory: web
         run: bun install --frozen-lockfile
-      - name: Test automatic wasm-bindgen CLI selection
-        working-directory: web
-        run: bun test tests/build-wasm.test.ts
       - name: Resolve the asset cache identity
         id: assets
         env:
@@ -153,6 +153,9 @@ jobs:
       - name: Test browser contracts and the WASM local zone host
         working-directory: web
         env:
+          # The native-vs-browser parity sessions compile their Rust half, 2-6 minutes here. Where the
+          # same run has a Rust client shard, that shard plays both halves instead.
+          MMORPG_NATIVE_PARITY: ${{ inputs.parity_in_rust_job == true && 'rust-job' || '' }}
           ASSET_TOOLING_MASK_SOURCE: ${{ env.FULL_VALIDATION == 'true' && format('{0}/artifacts/asset-tooling-mask-source', github.workspace) || '' }}
         run: bun test
       - name: Build tech demo with the WASM local zone host

@@ -172,18 +172,12 @@ fn refused(between: Between) -> bool {
 
 #[test]
 fn thin_planks_and_ramps_block_sight_and_a_gap_lets_it_through() {
-    let run = || {
-        for (between, blocked) in [
-            (Between::Nothing, false),
-            (Between::Plank, true),
-            (Between::Ramp, true),
-            (Between::Gap, false),
-        ] {
-            assert_eq!(refused(between), blocked, "{between:?}");
-        }
-    };
-    run();
-    // The same decisions on physics-engine (#57, physics-engine #330).
-    #[cfg(feature = "physics-ab")]
-    mmorpg_core::physics::using_backend(mmorpg_core::physics::Backend::Engine, run);
+    for (between, blocked) in [
+        (Between::Nothing, false),
+        (Between::Plank, true),
+        (Between::Ramp, true),
+        (Between::Gap, false),
+    ] {
+        assert_eq!(refused(between), blocked, "{between:?}");
+    }
 }

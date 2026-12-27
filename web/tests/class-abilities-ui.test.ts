@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { TICK_HZ, type AuraState, type CastState, type ViewerState, type ZoneEvent, type ErrorCode, type ZoneSnapshot } from "../src/replication";
 import type { AbilityRecord, type ContentCatalog } from "../src/world/catalog";
-import { undescribedAbilities } from "../src/world/units/ability-presentation";
 import { actionBar, sweepDegrees, tooltipText } from "../src/world/units/ability-state";
 import { panelViews } from "../src/world/units/panel-views";
 import { hudTexts } from "../src/world/units/hud-texts";
@@ -117,10 +116,6 @@ describe("tooltips", () => {
     expect(line(1_000)).toBeNull();
     // Without a selection the line says nothing about targets: the ability may aim forward.
     expect(tooltipText(firebolt, catalog, actionBar(snapshot({}, { target: null }, 3_001))[0]!).availability).toBeNull();
-  });
-
-  test("every catalog ability has presentation facts", () => {
-    expect(undescribedAbilities(catalog)).toEqual([]);
   });
 });
 

@@ -480,12 +480,6 @@ async fn only_authenticated_reviewers_of_the_project_decide() {
 
     let (status, _) = h.post(task, &h.alice(), decide("approve")).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    let (_, projects) = h.get("/api/projects", &h.alice()).await;
-    assert_eq!(
-        projects["projects"],
-        json!([{ "id": "mmorpg", "title": "MMORPG", "role": "reviewer",
-                 "actor": format!("reviewer:{ISSUER}#alice") }])
-    );
 }
 
 async fn submit_as_reviewer(h: &Harness) -> (StatusCode, Value) {

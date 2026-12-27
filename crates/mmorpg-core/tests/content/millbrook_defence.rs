@@ -377,7 +377,6 @@ fn an_overrun_defence_completes_nothing_and_is_tried_again_once_the_farm_recover
     });
     assert_eq!(refusal(&events), Some(ErrorCode::SiteNotReady));
     // … but once they recovered by themselves.
-    let at = player.zone.raid().last.unwrap().at;
     let tick = player.zone.current_tick();
     player.restore(|state| {
         state.raid.last = Some(RaidResolution {
@@ -385,7 +384,6 @@ fn an_overrun_defence_completes_nothing_and_is_tried_again_once_the_farm_recover
             ..state.raid.last.unwrap()
         });
     });
-    assert!(at > 0);
     player.zone.advance_tick().unwrap();
     assert!(player.zone.raid().aftermath.is_empty());
     let events = player.send(ZoneCommand::QuestAction {

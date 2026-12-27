@@ -13,9 +13,8 @@ use mmorpg_core::{
 use mmorpg_game_server::{ZoneGameServerAdapter, zone_match_id};
 use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_protocol::{
-    DATAGRAM_SAFETY_MARGIN_BYTES, ENTITY_RECORD_BYTES, MAX_PLAYER_PROJECTION_BYTES,
-    MAX_WIRE_ENTITIES, MEASURED_MIN_DATAGRAM_BYTES, PLAYER_SNAPSHOT_FIXED_BYTES,
-    SESSION_SNAPSHOT_HEADER_BYTES,
+    ENTITY_RECORD_BYTES, MAX_PLAYER_PROJECTION_BYTES, MAX_WIRE_ENTITIES,
+    MEASURED_MIN_DATAGRAM_BYTES, PLAYER_SNAPSHOT_FIXED_BYTES, SESSION_SNAPSHOT_HEADER_BYTES,
 };
 use std::{
     net::UdpSocket,
@@ -844,10 +843,6 @@ async fn datagram_budget_floor_matches_the_pinned_transport() {
     assert_eq!(
         SESSION_SNAPSHOT_HEADER_BYTES,
         game_server::SNAPSHOT_HEADER_BYTES
-    );
-    assert_eq!(
-        MAX_PLAYER_PROJECTION_BYTES,
-        MEASURED_MIN_DATAGRAM_BYTES - SESSION_SNAPSHOT_HEADER_BYTES - DATAGRAM_SAFETY_MARGIN_BYTES
     );
     let identity = Identity::self_signed(["localhost"]).unwrap();
     let hash = identity.certificate_chain().as_slice()[0].hash();

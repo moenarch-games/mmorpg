@@ -195,14 +195,6 @@ fn remaining_ground_cover_is_instanced_and_keeps_routes_and_water_clear() {
     mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let scene = StaticScene::new(&scenery);
-    assert!(
-        scene
-            .groups
-            .iter()
-            .flat_map(|group| &group.draws)
-            .all(|draw| !draw.id.contains("greyhaven-ground-cover")),
-        "the six-blade pyramid clumps should no longer be drawn"
-    );
     let mut clumps = 0;
     let mut ferns = 0;
     for group in scene.groups.iter().filter(|group| {

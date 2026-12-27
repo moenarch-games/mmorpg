@@ -16,8 +16,6 @@ describe("physique picker", () => {
     expect(model.params).toHaveLength(11);
     expect(model.params.filter((param) => param.cosmetic).map((param) => param.key))
       .toEqual(["bustFullness", "gluteFullness", "jawWidth", "jawProjection"]);
-    expect(model).not.toHaveProperty("presets");
-    expect(model).not.toHaveProperty("maxModifierBp");
   });
 
   test("retired build and height values are never drawn and never change the body's size", () => {

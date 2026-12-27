@@ -46,7 +46,6 @@ fn run(facing: u16) -> ZoneCommand {
 #[test]
 fn content_is_a_bounded_deterministic_revision() {
     let definition = greyhaven_vale_definition();
-    assert_eq!(definition, greyhaven_vale_definition());
     assert_eq!(definition.gravity(), greyhaven_vale::GRAVITY);
     assert_eq!(definition.spawn_grid(), SPAWN_GRID);
     assert!(definition.colliders().len() <= MAX_STATIC_COLLIDERS);

@@ -109,7 +109,6 @@ fn the_composition_grows_and_changes_with_party_size_from_one_to_five() {
             .count()
     };
     assert!(brutes(five) > brutes(solo));
-    assert!(five.len() >= 3 * solo.len().min(1));
     let first_chamber_template =
         |ids: &[CreatureId], id: u32| ids.iter().any(|creature| creature.get() == id);
     assert!(
