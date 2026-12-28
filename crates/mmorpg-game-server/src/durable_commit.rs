@@ -23,8 +23,6 @@ use crate::outbox::DurableOutbox;
 /// Deterministic work of one committed tick's character capture.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct CommitWork {
-    /// Whole-zone restores (`ZoneSimulation::from_snapshot`); none on this path.
-    pub zone_restores: u64,
     /// Durable records read from the snapshot or the checkpoint: one per stored session.
     pub records_captured: u64,
     /// Character records that differ from their last committed one and are written.
