@@ -157,7 +157,6 @@ pub const fn is_unit_body(body: BodyId) -> bool {
 /// The unit owning `body`, if it is a unit body.
 pub const fn entity_of(body: BodyId) -> Option<EntityRef> {
     let id = body.0;
-    #[allow(clippy::cast_possible_truncation)]
     if id >= MINION_BODY_BASE {
         Some(EntityRef::Minion(MinionId::new(
             (id - MINION_BODY_BASE) as u32,

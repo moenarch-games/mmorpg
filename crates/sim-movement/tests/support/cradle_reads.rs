@@ -2,8 +2,8 @@
 //! three kinds, standing on the floor, falling through open air and resting in a steep V of two
 //! 60° ramps. After the V's bodies settle, each of `ticks` ticks steps the world and reads every
 //! body as a zone's movement pass does: a grounded or rising body is never asked, any other is
-//! asked whether it is cradled. Shared by `sim-movement`'s `cradle_work` test and example.
-//! Counters only; nothing is timed.
+//! asked whether it is cradled. Shared by `sim-movement`'s `cradle_work` test and `movement_work`
+//! example. Counters only; nothing is timed.
 #![allow(dead_code)]
 
 use sim_foundation::RampRise;

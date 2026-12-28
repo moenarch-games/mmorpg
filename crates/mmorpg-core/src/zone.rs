@@ -1870,7 +1870,7 @@ impl ZoneSimulation {
 
     /// Every restored player's capsule (#1605): a trim is no canonical state, so each body
     /// takes its posture again from the restored roll, life and shape and grows from low as far
-    /// as room allows ([`sim_movement::posture::restore`]), as low as the unbroken run held it
+    /// as room allows ([`sim_movement::posture::restore_to`]), as low as the unbroken run held it
     /// under a ceiling. A rising body's tucked legs follow from its first tick's movement pass.
     pub(crate) fn restore_postures(&mut self) -> Result<(), ZoneError> {
         for (&player_id, player) in &self.players {
@@ -2196,13 +2196,12 @@ fn player_trim(player: &PlayerState, posture: sim_movement::Posture) -> crate::p
     }
 }
 
-/// The walk intent `state` holds: its facing, forward and strafe, and a pending jump.
+/// The walk intent `state` holds: its facing, forward and strafe.
 fn walk_intent(state: &PlayerState) -> walk::Intent {
     walk::Intent {
         forward: state.forward.get(),
         strafe: state.strafe.get(),
         yaw: state.facing,
-        jump: state.jump_pending,
     }
 }
 

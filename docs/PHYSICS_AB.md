@@ -99,16 +99,12 @@ pieces differ by at most 1.80 units. The nonembedding contract is the upstream a
 0.5-unit allowance beyond Rapier's worst penetration, capped at five units. Existing 19-workload
 gameplay bounds remain unchanged.
 
-## Consumer contact workload diagnostic (physics-engine #443)
+## Consumer workload diagnostic (physics-engine #443)
 
-The existing manual A/B example now reports **complete 60 Hz zone ticks**, the portion spent
+The manual A/B example reports **complete 60 Hz zone ticks**, the portion spent
 in the physics wrapper, and successful public body removals/replacements, scheduled platform move
 requests (including the subset that actually changes position), platform placements and explicit
-moving-body placements. It also samples Rapier's narrow-phase
-body-pair graph *after* each tick: retained candidate pairs (including non-touching ones),
-active pairs, maximum incident degree, and collision callbacks delivered to the kinematic
-character controller. These are separate metrics. The latter are swept collisions, not cached
-contact pairs; body pairs deduplicate Rapier's multiple collider/terrain-tile contacts.
+moving-body placements.
 
 ```sh
 cargo run --release --locked -p mmorpg-core --example physics_ab --features physics-ab -- --only vale-idle-16 --rounds 3 --warmup 1
@@ -119,25 +115,19 @@ cargo run --release --locked -p mmorpg-core --example physics_ab --features phys
 `--only` filters the existing deterministic named workloads (comma-separated substrings select
 several); no new fixture or production
 instrumentation is involved. Each timed sample includes the driver's commands and the complete
-`ZoneSimulation::advance_tick`, with setup and post-tick contact inspection excluded. Post-tick
-inspection can still affect later CPU cache state, and timing on a shared runner is diagnostic,
+`ZoneSimulation::advance_tick`, with setup excluded. Timing on a shared runner is diagnostic,
 not a regression gate. Per-run operation call counts are checked to be identical across rounds.
 The `physics-ab` Cargo feature is absent from normal production and WASM builds; the engine
 itself is compiled into both.
 
-The Physics Engine adapter uses `World::move_characters` for characters, not its persistent
-`World::step`, and uses isolated response worlds for debris/props. The pinned engine
-dependency does not expose per-body persistent cache occupancy. Consequently the table marks
-Rapier contact topology as unavailable for that backend: **Rapier retained pairs are not a
-measurement of Physics Engine cached contact pairs**, and a zero must not be invented for a
-future adapter that changes its stepping pattern. Static door replacements are reported
-separately from explicit removals. Scheduled platform moves that change a collider's position
-typically become backend `set_static_position` calls during its step; those internal costs remain
-included in step time, not in the separate platform-scheduling timer.
+Static door replacements are reported separately from explicit removals. Scheduled platform
+moves that change a collider's position typically become backend `set_static_position` calls
+during its step; those internal costs remain included in step time, not in the separate
+platform-scheduling timer.
 
 ### Observed consumer workload (2026-11-02)
 
-On MMORPG `c45a546564835b94e7998bc8e4ed82ada1c4a9d0` plus this diagnostic change,
+On MMORPG `c45a546564835b94e7998bc8e4ed82ada1c4a9d0` plus a since removed Rapier contact diagnostic,
 locked Physics Engine `7af1ac43` and Rapier 0.36.1, Rust 1.99.1, native Linux x86_64
 (Intel Xeon Platinum 8573C), `--release`, **one warmup and three measured rounds** for
 each backend, alternating first backend per round:

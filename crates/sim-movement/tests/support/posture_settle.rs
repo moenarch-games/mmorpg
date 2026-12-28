@@ -2,8 +2,8 @@
 //! three kinds, standing in the open, rolling (low) in the open and held low under a slab after
 //! a roll. Each of `ticks` ticks settles every body's posture as a zone's movement pass does,
 //! then steps the world: a body that keeps its height casts nothing, one held low casts once to
-//! see whether it may grow. Shared by `sim-movement`'s `posture_work` test and example.
-//! Counters only; nothing is timed.
+//! see whether it may grow. Shared by `sim-movement`'s `posture_work` test and `movement_work`
+//! example. Counters only; nothing is timed.
 #![allow(dead_code)]
 
 use sim_foundation::entity::PLAYER_BODY_BASE;

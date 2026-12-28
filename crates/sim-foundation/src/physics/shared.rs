@@ -1,6 +1,8 @@
 //! Game-owned movement intent and rigid-piece policies shared by both backends.
 
-use super::{BodyId, CONTACT_OFFSET_UNITS, DebrisBody, Kind, PieceMedium, RigidBody};
+use super::{
+    BodyId, CONTACT_OFFSET_UNITS, DebrisBody, Kind, PhysicsError, PieceMedium, RigidBody, error,
+};
 use std::collections::BTreeMap;
 
 /// Approaches within 60 degrees of head-on step fully aside in [`slide_around`].
@@ -218,4 +220,45 @@ pub(super) fn nearby<'a>(
                 });
             near
         })
+}
+
+/// Moving body `id`, mutably.
+pub(super) fn moving_mut(
+    bodies: &mut BTreeMap<BodyId, RigidBody>,
+    id: BodyId,
+) -> Result<&mut RigidBody, PhysicsError> {
+    bodies
+        .get_mut(&id)
+        .filter(|body| body.is_moving())
+        .ok_or_else(|| error(format!("moving physics body {} is missing", id.0)))
+}
+
+/// The platform `id` (#56), mutably.
+pub(super) fn platform_mut(
+    bodies: &mut BTreeMap<BodyId, RigidBody>,
+    id: BodyId,
+) -> Result<&mut RigidBody, PhysicsError> {
+    bodies
+        .get_mut(&id)
+        .filter(|body| body.is_platform())
+        .ok_or_else(|| error(format!("platform body {} is missing", id.0)))
+}
+
+/// Whether a world holding `bodies` may take `body` in: a new ID and a finite state.
+pub(super) fn admit(
+    bodies: &BTreeMap<BodyId, RigidBody>,
+    body: &RigidBody,
+) -> Result<(), PhysicsError> {
+    if bodies.contains_key(&body.id) {
+        return Err(error(format!("physics body {} already exists", body.id.0)));
+    }
+    if body
+        .position
+        .iter()
+        .chain(&body.velocity)
+        .any(|value| !value.is_finite())
+    {
+        return Err(error("physics body state must be finite"));
+    }
+    Ok(())
 }

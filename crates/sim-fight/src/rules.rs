@@ -9,9 +9,10 @@
 
 use std::collections::BTreeMap;
 
-use crate::figure::{self, Channels, Ease, Gear, GearKind, Limb, Patch, STRAIGHT, Stand, channel};
+use crate::figure::{self, Channels, Gear, GearKind, Patch, STRAIGHT, Stand, channel};
 use crate::motion::{Cut, Key, Motion};
-use crate::source::{self, AimHelp, Reaction};
+pub use crate::source::Strike;
+use crate::source::{self, AimHelp};
 use crate::{SLOTS, TICK_HZ};
 
 /// Milliseconds of the data files as whole ticks at `pace_percent`, rounded to the nearest
@@ -27,16 +28,6 @@ pub fn ticks(ms: u32, pace_percent: u16) -> u16 {
     } else {
         whole as u16
     }
-}
-
-/// The weapon's own blow, as the data states it. What it costs its target is the host's.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct Strike {
-    pub damage_percent: u16,
-    /// How many units one motion strikes at most.
-    pub cleave: u8,
-    pub reaction: Reaction,
-    pub throw_cm: u32,
 }
 
 /// One move a press can begin.
@@ -230,11 +221,11 @@ const VERSION: u32 = 1;
 /// The stance of empty hands, among `motions.json`'s stances.
 const UNARMED: &str = "unarmed";
 
-fn parse<'a, T: serde::Deserialize<'a>>(what: &str, text: &'a str) -> Result<T, String> {
+pub(crate) fn parse<'a, T: serde::Deserialize<'a>>(what: &str, text: &'a str) -> Result<T, String> {
     serde_json::from_str(text).map_err(|error| format!("{what}: {error}"))
 }
 
-fn version(what: &str, version: u32) -> Result<(), String> {
+pub(crate) fn version(what: &str, version: u32) -> Result<(), String> {
     if version == VERSION {
         Ok(())
     } else {
@@ -367,16 +358,12 @@ impl Rules {
     ///
     /// When no such weapon or class is written.
     pub fn kit(&self, weapon: &str, class: &str, shield: bool) -> Result<Kit, String> {
-        let (arms, changes) = self
-            .weapons
-            .get(weapon)
-            .ok_or_else(|| format!("{weapon:?} names no weapon"))?;
+        let mut kit = self.unclassed_kit(weapon, shield)?;
+        let (_, changes) = &self.weapons[weapon];
         let slots = self
             .classes
             .get(class)
             .ok_or_else(|| format!("{class:?} names no class"))?;
-        let mut arms = arms.clone();
-        arms.gear.shield = shield;
         // A weapon may change its class's slots: one without a shield bashes with what it has.
         // A change marked `without_shield` holds only while no shield is on the off arm.
         let slot = |index: usize| {
@@ -388,14 +375,7 @@ impl Rules {
             self.compile_slot(&slots[index].changed(&change))
                 .map_err(|error| format!("{weapon} with {class}, slot {index}: {error}"))
         };
-        let mut kit = Kit {
-            weapon_name: weapon.to_owned(),
-            stance: self.stances[weapon],
-            weapon: arms,
-            slots: vec![slot(0)?, slot(1)?, slot(2)?, slot(3)?],
-            tuning: self.tuning,
-            reach: 0.0,
-        };
+        kit.slots = vec![slot(0)?, slot(1)?, slot(2)?, slot(3)?];
         measure(&mut kit);
         Ok(kit)
     }
@@ -459,15 +439,6 @@ impl Rules {
         }
     }
 
-    /// The weapons and the classes written, by name.
-    pub fn weapons(&self) -> impl Iterator<Item = &str> {
-        self.weapons.keys().map(String::as_str)
-    }
-
-    pub fn classes(&self) -> impl Iterator<Item = &str> {
-        self.classes.keys().map(String::as_str)
-    }
-
     /// The motion `name`.
     ///
     /// # Errors
@@ -495,12 +466,7 @@ impl Rules {
         let pace = self.tuning.feel.pace_percent;
         Ok(Move {
             motion: self.motion(&source.motion)?.clone(),
-            strike: source.strike.map(|strike| Strike {
-                damage_percent: strike.damage_percent,
-                cleave: strike.cleave,
-                reaction: strike.reaction,
-                throw_cm: strike.throw_cm,
-            }),
+            strike: source.strike,
             ability: source.ability.clone(),
             aim: source.aim,
             shots: source.shots,
@@ -567,16 +533,7 @@ pub(crate) fn centimetres(cm: u32) -> f32 {
 /// What a weapon is on the skeleton, as `gear` writes it; never a shield.
 pub(crate) fn gear_of(gear: &source::Gear) -> Gear {
     Gear {
-        kind: match gear.kind {
-            source::GearKind::Fists => GearKind::None,
-            source::GearKind::Blade => GearKind::Blade,
-            source::GearKind::Axe => GearKind::Axe,
-            source::GearKind::Mace => GearKind::Mace,
-            source::GearKind::Club => GearKind::Club,
-            source::GearKind::Staff => GearKind::Staff,
-            source::GearKind::Wand => GearKind::Wand,
-            source::GearKind::Bow => GearKind::Bow,
-        },
+        kind: gear.kind,
         length: centimetres(gear.length_cm),
         thick: centimetres(gear.thickness_cm),
         butt: centimetres(gear.butt_cm),
@@ -629,12 +586,7 @@ pub(crate) fn compile_motion(
         .iter()
         .map(|key| Key {
             at: ticks(key.at_ms, pace),
-            ease: match key.ease {
-                source::Ease::Linear => Ease::Linear,
-                source::Ease::In => Ease::In,
-                source::Ease::Out => Ease::Out,
-                source::Ease::Smooth => Ease::Smooth,
-            },
+            ease: key.ease,
             pose: patch(&key.pose),
         })
         .collect();
@@ -644,12 +596,7 @@ pub(crate) fn compile_motion(
     let cut = source.cut.as_ref().map(|cut| Cut {
         from: ticks(cut.from_ms, pace),
         to: ticks(cut.to_ms, pace),
-        limb: match cut.with {
-            source::Limb::Weapon => Limb::Weapon,
-            source::Limb::OffArm => Limb::OffArm,
-            source::Limb::OffWeapon => Limb::OffWeapon,
-            source::Limb::Both => Limb::Both,
-        },
+        limb: cut.with,
     });
     let release = source.release_ms.map(|ms| ticks(ms, pace));
     // The driver reports a cut and a release on a tick the motion still runs in.
