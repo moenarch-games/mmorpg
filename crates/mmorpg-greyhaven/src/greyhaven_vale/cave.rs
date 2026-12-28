@@ -12,6 +12,8 @@
 
 use mmorpg_core::StaticCollider;
 
+use super::fort::GeneratedMesh;
+
 /// A cave footprint: `(min, max)` XZ footprints in units.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Cave {
@@ -101,28 +103,9 @@ pub const fn depths_threshold() -> mmorpg_core::DepthsThreshold {
     }
 }
 
-/// One persisted mesh: the cave's from `redbrand.py`, the Hollow's ridges from
-/// `hollow_cliffs.py` with their climbable or sheer `grip` (#1195).
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Persisted {
-    id: u32,
-    position: [i32; 3],
-    vertices: Vec<[i32; 3]>,
-    triangles: Vec<[u32; 3]>,
-    #[serde(default)]
-    grip: Option<RockGrip>,
-}
-
-/// A persisted mesh's `grip` (#1195): rough rock climbs, sheer rock does not.
-#[derive(Clone, Copy, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum RockGrip {
-    Rock,
-    Sheer,
-}
-
-fn persisted() -> Vec<Persisted> {
+/// The cave's meshes from `redbrand.py`, the Hollow's ridges from `hollow_cliffs.py` with their
+/// climbable or sheer `grip` (#1195).
+fn persisted() -> Vec<GeneratedMesh> {
     serde_json::from_str(include_str!("../../content/collision/redbrand.json"))
         .expect("committed Redbrand collision JSON is valid")
 }
@@ -132,12 +115,7 @@ fn persisted() -> Vec<Persisted> {
 pub fn collision_meshes() -> Vec<mmorpg_core::StaticMesh> {
     persisted()
         .into_iter()
-        .map(|mesh| mmorpg_core::StaticMesh {
-            id: mesh.id,
-            position: mesh.position,
-            vertices: mesh.vertices,
-            triangles: mesh.triangles,
-        })
+        .map(GeneratedMesh::into_static)
         .collect()
 }
 
@@ -147,11 +125,8 @@ pub fn collision_meshes() -> Vec<mmorpg_core::StaticMesh> {
 #[must_use]
 pub fn climbable_rock() -> Vec<(u32, mmorpg_core::Grip)> {
     persisted()
-        .into_iter()
-        .filter_map(|mesh| match mesh.grip? {
-            RockGrip::Rock => Some((mesh.id, mmorpg_core::Grip::Rock)),
-            RockGrip::Sheer => None,
-        })
+        .iter()
+        .filter_map(GeneratedMesh::climbable)
         .collect()
 }
 

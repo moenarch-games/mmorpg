@@ -20,46 +20,19 @@ use std::sync::LazyLock;
 use sim_fight::MoveRef;
 
 use crate::content::sources::{self, File, Sources, shape};
+use crate::rng::{FNV1A, fnv1a};
 use crate::{AbilityId, PlayerClass};
 
-/// `[(stem, contents)]` of `content/fight/<directory>/<stem>.json`, compiled in.
-macro_rules! fight_files {
-    ($directory:literal: $($stem:literal),+ $(,)?) => {
-        [$((
-            $stem,
-            include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../content/fight/",
-                $directory,
-                "/",
-                $stem,
-                ".json"
-            )),
-        )),+]
-    };
-}
-
-const TUNING: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../content/fight/tuning.json"
-));
-const TUNING_PATH: &str = "fight/tuning.json";
-const MOTIONS: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../content/fight/motions.json"
-));
-const MOTIONS_PATH: &str = "fight/motions.json";
-const FOES: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../content/fight/foes.json"
-));
-const FOES_PATH: &str = "fight/foes.json";
+crate::content_file!(TUNING_PATH, TUNING = "fight/tuning.json");
+crate::content_file!(MOTIONS_PATH, MOTIONS = "fight/motions.json");
+crate::content_file!(FOES_PATH, FOES = "fight/foes.json");
 /// One file per fight weapon, in name order; the stem is the weapon's name.
-const WEAPONS: [(&str, &str); 10] = fight_files!(
-    "weapons": "axes", "bow", "dagger", "daggers", "fists", "greatsword", "mace", "staff", "sword", "wand"
+const WEAPONS: [(&str, &str); 10] = crate::content_files!(
+    "fight/weapons": "axes", "bow", "dagger", "daggers", "fists", "greatsword", "mace", "staff", "sword", "wand"
 );
 /// One file per class with slots; the stem is [`PlayerClass::name`].
-const CLASSES: [(&str, &str); 3] = fight_files!("classes": "arcanist", "ranger", "warden");
+const CLASSES: [(&str, &str); 3] = crate::content_files!(
+    "fight/classes": "arcanist", "ranger", "warden");
 
 /// The class abilities a character fights with (Atlas 5.2.i1896-7).
 pub const SLOTS: usize = sim_fight::SLOTS;
@@ -70,9 +43,6 @@ pub const SLOTS: usize = sim_fight::SLOTS;
 pub struct FightWeapon(u8);
 
 impl FightWeapon {
-    /// How many fight weapons are written.
-    pub const COUNT: usize = WEAPONS.len();
-
     /// The fight weapon whose file is `name`.
     #[must_use]
     pub fn named(name: &str) -> Option<Self> {
@@ -227,14 +197,6 @@ impl FightRules {
     }
 }
 
-fn weapon_path(stem: &str) -> String {
-    format!("fight/weapons/{stem}.json")
-}
-
-fn class_path(stem: &str) -> String {
-    format!("fight/classes/{stem}.json")
-}
-
 /// The files the loader reads (#1591), in the order it reads them.
 pub(crate) fn files() -> Vec<File> {
     let mut files = vec![
@@ -257,32 +219,19 @@ pub(crate) fn files() -> Vec<File> {
             shape::<sim_fight::source::Foes>,
         ),
     ];
-    files.extend(WEAPONS.iter().map(|&(stem, text)| {
-        File::new(
-            weapon_path(stem),
-            "fight-weapon",
-            text,
-            shape::<sim_fight::source::Weapon>,
-        )
-    }));
-    files.extend(CLASSES.iter().map(|&(stem, text)| {
-        File::new(
-            class_path(stem),
-            "fight-class",
-            text,
-            shape::<sim_fight::source::Class>,
-        )
-    }));
+    files.extend(File::dir(
+        "fight/weapons",
+        "fight-weapon",
+        &WEAPONS,
+        shape::<sim_fight::source::Weapon>,
+    ));
+    files.extend(File::dir(
+        "fight/classes",
+        "fight-class",
+        &CLASSES,
+        shape::<sim_fight::source::Class>,
+    ));
     files
-}
-
-/// FNV-1a over `bytes`, continuing `hash`.
-fn fnv(mut hash: u64, bytes: &[u8]) -> u64 {
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    hash
 }
 
 /// The kit of `weapon`, with a shield or not, with `class`'s slots or none, and each of its
@@ -349,18 +298,11 @@ pub(crate) const fn cooldown_ticks(ms: u32) -> u32 {
 
 /// The fresh fighting rules of `sources`, over the ability catalogue of the same sources.
 pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
-    use strum::VariantArray;
     let catalog = crate::ability::load_catalog(sources)?;
     let tuning = sources.text(TUNING_PATH, TUNING);
     let motions = sources.text(MOTIONS_PATH, MOTIONS);
-    let weapons: Vec<(&str, &str)> = WEAPONS
-        .iter()
-        .map(|&(stem, text)| (stem, sources.text(&weapon_path(stem), text)))
-        .collect();
-    let classes: Vec<(&str, &str)> = CLASSES
-        .iter()
-        .map(|&(stem, text)| (stem, sources.text(&class_path(stem), text)))
-        .collect();
+    let weapons = sources.dir("fight/weapons", &WEAPONS);
+    let classes = sources.dir("fight/classes", &CLASSES);
     let named = |error: String| format!("fight: {error}");
     let rules = sim_fight::Rules::from_json(tuning, motions, &weapons, &classes).map_err(named)?;
     let foes_text = sources.text(FOES_PATH, FOES);
@@ -368,11 +310,8 @@ pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
     let classed = CLASSES
         .iter()
         .map(|&(stem, _)| {
-            PlayerClass::VARIANTS
-                .iter()
-                .copied()
-                .find(|class| class.name() == stem)
-                .ok_or_else(|| format!("{}: {stem} names no class", class_path(stem)))
+            PlayerClass::from_name(stem)
+                .ok_or_else(|| format!("fight/classes/{stem}.json: {stem} names no class"))
         })
         .collect::<Result<Vec<_>, _>>()?;
     let fists = FightWeapon::named("fists").ok_or("missing fist moves")?;
@@ -399,15 +338,15 @@ pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
         };
         kits.push(WeaponKits { alone, shielded });
     }
-    let mut fingerprint = 0xcbf2_9ce4_8422_2325;
+    let mut fingerprint = FNV1A;
     for text in [tuning, motions, foes_text].into_iter().chain(
         weapons
             .iter()
             .chain(&classes)
             .flat_map(|&(stem, text)| [stem, text]),
     ) {
-        fingerprint = fnv(fingerprint, text.as_bytes());
-        fingerprint = fnv(fingerprint, &[0]);
+        fingerprint = fnv1a(fingerprint, text.as_bytes());
+        fingerprint = fnv1a(fingerprint, &[0]);
     }
     Ok(FightRules {
         tuning: rules.tuning,
@@ -485,8 +424,8 @@ pub fn authored_rules() -> &'static FightRules {
             }
         }
         compiled.foes.sample_wolves();
-        compiled.fingerprint = fnv(compiled.fingerprint, sim_fight::clip::SWORD);
-        compiled.fingerprint = fnv(compiled.fingerprint, sim_fight::wolf::SAMPLES);
+        compiled.fingerprint = fnv1a(compiled.fingerprint, sim_fight::clip::SWORD);
+        compiled.fingerprint = fnv1a(compiled.fingerprint, sim_fight::wolf::SAMPLES);
         compiled
     });
     &AUTHORED
@@ -594,7 +533,7 @@ mod tests {
 
     #[test]
     fn loading_refuses_an_ability_no_catalogue_names() {
-        let path = weapon_path("bow");
+        let path = "fight/weapons/bow.json".to_owned();
         let bow = WEAPONS[1].1;
         assert!(bow.contains("\"quick-shot\""));
         let edited: BTreeMap<String, String> =

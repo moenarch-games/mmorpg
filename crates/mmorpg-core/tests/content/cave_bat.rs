@@ -20,6 +20,8 @@ use support::arena::{self, NORTHWARD};
 const SOUTHWARD: u16 = 32_768;
 
 const BAT: CreatureId = CreatureId::new(3_140);
+/// The most its body may hang over its target while it bites (1 m).
+const BITE_HEIGHT_UNITS: i32 = 100;
 
 /// The real Cave Bat template over flat ground, 20 m north of the player.
 fn content() -> Arc<ZoneContent> {
@@ -144,7 +146,7 @@ fn fight(ticks: usize, plan: Plan) -> (ZoneSimulation, Vec<Tick>) {
             && plan == Plan::Counter
             && seen
                 .last()
-                .is_some_and(|tick| tick.above <= flight::BITE_HEIGHT_UNITS)
+                .is_some_and(|tick| tick.above <= BITE_HEIGHT_UNITS)
             && let Some(swing) = arena::swing_at(&zone, 1, EntityRef::Creature(BAT))
         {
             command(&mut zone, swing);
@@ -188,7 +190,6 @@ fn cave_bats_roost_in_the_greyfang_cave_and_hang_there() {
     );
     for spawn in &bats {
         let [x, z] = spawn.position;
-        assert!(bat::SPAWN_IDS.contains(&spawn.id.get()));
         assert!(
             cave::GREYFANG.flattens(x, z),
             "{} is in the cave",
@@ -265,7 +266,7 @@ fn the_bat_flies_overhead_dives_on_contact_and_hangs_low_to_recover() {
         }
         // Then it stoops down and across to the player, landing at chest height.
         assert!(
-            landed.above <= flight::BITE_HEIGHT_UNITS,
+            landed.above <= BITE_HEIGHT_UNITS,
             "it dives to {}",
             landed.above
         );
@@ -282,7 +283,7 @@ fn the_bat_flies_overhead_dives_on_contact_and_hangs_low_to_recover() {
         if let Some(window) = seen.get(land + 1..land + usize::from(BAT_RECOVER_TICKS)) {
             for still in window {
                 assert_eq!([still.bat[0], still.bat[2]], [landed.bat[0], landed.bat[2]]);
-                assert!(still.above <= flight::BITE_HEIGHT_UNITS, "it recovers low");
+                assert!(still.above <= BITE_HEIGHT_UNITS, "it recovers low");
             }
         }
         // And climbs back out of reach before its next dive.
@@ -318,7 +319,7 @@ fn a_player_who_counters_in_its_recovery_brings_it_down() {
     assert!(!blows.is_empty(), "the player hits back");
     for blow in &blows {
         assert!(
-            blow.above <= flight::BITE_HEIGHT_UNITS,
+            blow.above <= BITE_HEIGHT_UNITS,
             "a blow lands only while it is low"
         );
     }

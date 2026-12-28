@@ -450,20 +450,9 @@ impl ZoneSimulation {
     }
 
     /// The walkable static ground at `(x, z)` within [`RAISE_HEIGHT_BAND_UNITS`] of `feet`.
-    fn raise_ground(&self, [x, z]: [i32; 2], feet: i32) -> Option<i32> {
-        let top = feet + RAISE_HEIGHT_BAND_UNITS;
-        let reach = 2 * RAISE_HEIGHT_BAND_UNITS;
-        #[allow(clippy::cast_precision_loss)]
-        let hit = self.world.cast_ray(
-            [x as f32, top as f32, z as f32],
-            [0.0, -(reach as f32), 0.0],
-            Self::terrain_ground,
-        )?;
-        if hit.fraction <= 0.0 || hit.normal[1] < RAISE_WALKABLE_NORMAL_Y {
-            return None;
-        }
-        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
-        Some(top - (hit.fraction * reach as f32).round() as i32)
+    fn raise_ground(&self, at: [i32; 2], feet: i32) -> Option<i32> {
+        let (ground, upright) = self.ground_near(at, feet, [RAISE_HEIGHT_BAND_UNITS; 2])?;
+        (upright >= RAISE_WALKABLE_NORMAL_Y).then_some(ground)
     }
 
     /// Whether a minion could walk from its summoner at `from` (feet at `feet`) to `spot`: no
@@ -611,10 +600,7 @@ impl ZoneSimulation {
                 Some(body),
             )?
         {
-            self.world.set_position(body, spot).map_err(physics_error)?;
-            self.world
-                .set_velocity(body, Vec3i::ZERO)
-                .map_err(physics_error)?;
+            self.place_still(EntityRef::Minion(id), spot)?;
             if let Some(minion) = self.minions.get_mut(&id) {
                 minion.target = None;
             }

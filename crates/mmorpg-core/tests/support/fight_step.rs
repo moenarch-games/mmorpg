@@ -4,7 +4,7 @@
 //! its cleaving finisher; `near` bandits stand round each fighter inside the cut's reach, and
 //! `far` bandits stand beyond every fighter's. Each measured tick counts what the zone's fight
 //! step did: fighters ticked, samples of the cutting limbs' lines and bodies placed for them.
-//! Shared by `mmorpg-core`'s `fight_step` test and `fight_step_work` example.
+//! Shared by `mmorpg-core`'s `fight_step` test and `step_work` example.
 //! Counters only; nothing is timed.
 #![allow(dead_code)]
 

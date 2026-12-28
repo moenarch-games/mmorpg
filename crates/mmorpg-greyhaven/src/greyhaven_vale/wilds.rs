@@ -7,7 +7,7 @@
 //! rats. The creatures stand in their areas' files, `content/greyhaven/spawns/<area>.json`
 //! (#1575).
 
-use mmorpg_core::{AreaId, StaticCollider, XzBounds};
+use mmorpg_core::{AreaId, XzBounds};
 
 pub const WESTMERE_WOODS: AreaId = AreaId::new(21);
 pub const SOUTHWOOD: AreaId = AreaId::new(22);
@@ -16,8 +16,6 @@ pub const GREYFANG_APPROACH: AreaId = AreaId::new(24);
 pub const DELVING_HEIGHTS: AreaId = AreaId::new(25);
 pub const FENWATER_CROSSING: AreaId = AreaId::new(26);
 pub const KINGS_ROAD_DOWNS: AreaId = AreaId::new(27);
-/// The wild sub-regions' creature spawn IDs.
-pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 1_200..=1_399;
 
 const fn bounds(min: [i32; 2], max: [i32; 2]) -> XzBounds {
     XzBounds { min, max }
@@ -65,9 +63,5 @@ pub const AREAS: &[(AreaId, &str, XzBounds)] = &[
 pub(super) const REGION: super::Region = super::Region {
     areas: AREAS,
     roads: &[],
-    colliders: no_colliders,
+    colliders: Vec::new,
 };
-
-fn no_colliders() -> Vec<StaticCollider> {
-    Vec::new()
-}

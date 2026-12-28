@@ -131,7 +131,7 @@ fn kill(mut zone: ZoneSimulation, players: u32) -> ZoneSimulation {
     let target = EntityRef::Creature(THORN);
     let mut sequence: u32 = 1_000;
     for _ in 0..1_500 {
-        if zone.depths_run().unwrap().completed() {
+        if zone.depths_run().unwrap().boss.outcome.is_some() {
             return zone;
         }
         for player in 1..=players {
@@ -242,7 +242,7 @@ fn a_complete_solo_run_calls_two_adds_and_drops_one_item_for_the_solo_hero() {
     assert_eq!(attempt.phase, 1);
     let mut zone = kill(zone, 1);
     let run = zone.depths_run().unwrap().clone();
-    assert!(run.completed());
+    assert!(run.boss.outcome.is_some());
     assert!(
         !alive(&zone, 31) && !alive(&zone, 32),
         "his adds leave with him"

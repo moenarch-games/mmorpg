@@ -159,12 +159,6 @@ pub fn contains(id: u32) -> bool {
         .is_ok()
 }
 
-/// The authored fort's bodies' regions, which their footprints are.
-#[must_use]
-pub fn fort_bodies() -> &'static [StaticCollider] {
-    &FORT_BODIES
-}
-
 /// The placements of the generated structures among `boxes`: each structure's footprint, the
 /// fort's bodies' regions for theirs, and the box each world dressing placement with its own
 /// collision stands at, in ID order. Scenery draws, levels and keeps clear of these; they collide

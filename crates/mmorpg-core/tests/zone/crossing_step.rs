@@ -1,5 +1,5 @@
 //! The `crossing-step` work bounds (#1019, `.performance/contract.json`): the crossing step visits
-//! each content crossing once and each raider of a crossing under way or settling once, so its
+//! each content crossing once and each raider of a crossing under way once, so its
 //! work follows the crossings and never the idle population.
 #[path = "../support/crossing_step.rs"]
 mod workload;

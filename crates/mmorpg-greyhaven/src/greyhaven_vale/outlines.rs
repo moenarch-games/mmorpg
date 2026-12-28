@@ -32,9 +32,8 @@ struct Outline {
 /// The traced areas, in file order.
 pub(super) fn areas() -> Result<Vec<Area>, String> {
     let source: Source = serde_json::from_str(SOURCE).map_err(|error| error.to_string())?;
-    if source.version != 1 {
-        return Err(format!("unknown areas version {}", source.version));
-    }
+    mmorpg_core::content_sources::version(source.version)
+        .map_err(|error| format!("areas: {error}"))?;
     source
         .areas
         .into_iter()

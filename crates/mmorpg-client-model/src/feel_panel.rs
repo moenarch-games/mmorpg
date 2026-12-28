@@ -224,7 +224,7 @@ impl FeelPanel {
     /// falling from light to heavy): the panel then keeps its previous text and feel.
     pub fn set(&mut self, id: &str, value: f64) -> Result<(), String> {
         let (next, movement, combat) = self.edited_with(id, value)?;
-        mmorpg_core::set_live_feel(Some(movement), Some(combat));
+        mmorpg_core::set_live_feel(Some((movement, combat)));
         *self = next;
         Ok(())
     }
@@ -257,7 +257,7 @@ impl FeelPanel {
     /// What the loaders refuse; the live feel stays as it was.
     pub fn apply(&self) -> Result<(), String> {
         let (movement, combat) = self.parsed()?;
-        mmorpg_core::set_live_feel(Some(movement), Some(combat));
+        mmorpg_core::set_live_feel(Some((movement, combat)));
         Ok(())
     }
 

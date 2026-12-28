@@ -3,7 +3,7 @@
   "area": "Southwood",
   "creatures": [
     {
-      "note": "The Southwood lynxes (#989) lie up along the wood's eastern and southern edge, where the oaks give onto the open slope, 90 m and more off the Southwood Trail. Each holds a 4 m beat of its own and ambushes a player who comes within 4 m: it stalks in at a walk and pounces from a leap out. A player can seek one out or give the edge a wide berth. Spawn IDs 3100-3119 are theirs (`lynx::SPAWN_IDS`).",
+      "note": "The Southwood lynxes (#989) lie up along the wood's eastern and southern edge, where the oaks give onto the open slope, 90 m and more off the Southwood Trail. Each holds a 4 m beat of its own and ambushes a player who comes within 4 m: it stalks in at a walk and pounces from a leap out. A player can seek one out or give the edge a wide berth. Spawn IDs 3100-3119 are theirs.",
       "creature": "Forest Lynx",
       "wander": 400,
       "spawns": [
@@ -13,7 +13,7 @@
       ]
     },
     {
-      "note": "The Southwood stags (#997) graze the open meadow on Southwood's western edge, where the oaks give way to grass, 50 m apart, 28 m and more off any road and far from the wood's wolves, boars and lynxes. They are neutral, but a player who comes within 7 m of an idle stag is a threat: it throws its head up in alarm, then lowers its antlers and charges. Spawn IDs 3180-3199 are theirs (`stag::SPAWN_IDS`).",
+      "note": "The Southwood stags (#997) graze the open meadow on Southwood's western edge, where the oaks give way to grass, 50 m apart, 28 m and more off any road and far from the wood's wolves, boars and lynxes. They are neutral, but a player who comes within 7 m of an idle stag is a threat: it throws its head up in alarm, then lowers its antlers and charges. Spawn IDs 3180-3199 are theirs.",
       "creature": "Southwood Stag",
       "spawns": [
         {"id": 3180, "at": [-75000, 52000], "facing": "east"},

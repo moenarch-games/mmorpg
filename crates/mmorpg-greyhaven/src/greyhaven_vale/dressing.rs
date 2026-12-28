@@ -9,10 +9,12 @@
 use std::collections::BTreeMap;
 
 use super::{clear_of_roads, highlands, ids, inside_authored, marsh, units, vale};
+use mmorpg_core::rng::ZoneRng;
 use mmorpg_core::{StaticCollider, XzBounds};
 
 /// What a solid piece of dressing is.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+/// A kind's number in a content seed is its discriminant (#855).
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, strum::VariantArray)]
 pub enum Kind {
     Lamp,
     Signpost,
@@ -25,31 +27,6 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// Every kind, in declaration order: a kind's index here is its number in a content seed (#855).
-    pub const ALL: [Self; 7] = [
-        Self::Lamp,
-        Self::Signpost,
-        Self::Barrel,
-        Self::Cart,
-        Self::Dock,
-        Self::SmallRock,
-        Self::MediumRock,
-    ];
-
-    /// This kind's place in [`Self::ALL`].
-    #[must_use]
-    pub const fn index(self) -> u8 {
-        match self {
-            Self::Lamp => 0,
-            Self::Signpost => 1,
-            Self::Barrel => 2,
-            Self::Cart => 3,
-            Self::Dock => 4,
-            Self::SmallRock => 5,
-            Self::MediumRock => 6,
-        }
-    }
-
     /// The body's half extents at scale 1 000, before its turn.
     #[must_use]
     pub const fn half_extents(self) -> [i32; 3] {
@@ -174,22 +151,12 @@ const FIXED: [(Kind, [i32; 2], u8); 10] = [
     (Kind::Dock, [-8_700, -7_200], 3),
 ];
 
-/// SplitMix64 sequence: a fixed integer stream, identical on every platform.
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        let value = mmorpg_core::rng::splitmix64(self.0);
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        value
-    }
-
-    fn range(&mut self, min: i32, max: i32) -> i32 {
-        let span = u64::try_from(i64::from(max) - i64::from(min))
-            .unwrap_or(1)
-            .max(1);
-        min + i32::try_from(self.next() % span).unwrap_or(0)
-    }
+/// A draw in `min..max`.
+fn range(rng: &mut ZoneRng, min: i32, max: i32) -> i32 {
+    let span = u64::try_from(i64::from(max) - i64::from(min))
+        .unwrap_or(1)
+        .max(1);
+    min + i32::try_from(rng.next_u64() % span).unwrap_or(0)
 }
 
 /// Seed of the loose rocks.
@@ -298,7 +265,7 @@ fn rocks(colliders: &[StaticCollider]) -> Vec<Piece> {
         .map(|spawn| spawn.position)
         .chain(units::npcs().iter().map(|npc| npc.position))
         .collect();
-    let mut rng = Rng(SEED_ROCKS);
+    let mut rng = ZoneRng::from_state(SEED_ROCKS);
     let mut next_id = *ids::LOOSE_ROCKS.start();
     let mut rocks = Vec::new();
     for (bounds, target, attempts, medium) in rock_fields() {
@@ -308,16 +275,16 @@ fn rocks(colliders: &[StaticCollider]) -> Vec<Piece> {
                 break;
             }
             let at = [
-                rng.range(bounds.min[0], bounds.max[0]),
-                rng.range(bounds.min[1], bounds.max[1]),
+                range(&mut rng, bounds.min[0], bounds.max[0]),
+                range(&mut rng, bounds.min[1], bounds.max[1]),
             ];
-            let kind = if medium > 0 && rng.next().is_multiple_of(medium) {
+            let kind = if medium > 0 && rng.next_u64().is_multiple_of(medium) {
                 Kind::MediumRock
             } else {
                 Kind::SmallRock
             };
-            let quarters = u8::try_from(rng.next() % 4).unwrap_or(0);
-            let scale = u16::try_from(rng.range(700, 1_300)).unwrap_or(1_000);
+            let quarters = u8::try_from(rng.next_u64() % 4).unwrap_or(0);
+            let scale = u16::try_from(range(&mut rng, 700, 1_300)).unwrap_or(1_000);
             let piece = Piece {
                 id: next_id,
                 kind,

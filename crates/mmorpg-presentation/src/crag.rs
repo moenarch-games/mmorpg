@@ -6,7 +6,7 @@
 //! `content/greyhaven/dressing/crags.json`): a climbable crag is a ledged buttress over talus
 //! steps, a few with climbing ivy, a sheer one a cluster of smooth spires. The zone's collision
 //! is generated from the same art, so a climber's hands meet the drawn rock without a stand-off
-//! push; the kit's 3 m box modules (faces, corners and caps) are no longer placed. While a client
+//! push. While a client
 //! does not draw the kit, the outcrops' collision surfaces are their fallback
 //! ([`crate::Kit::Crag`]). Presentation only.
 use serde_json::Value;

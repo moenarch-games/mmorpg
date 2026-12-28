@@ -202,7 +202,7 @@ fn a_fast_boulder_hurts_and_knocks_back_a_slow_one_stops() {
     let mut fast = Scene::new(content(Some(600)));
     fast.with_state(|state| {
         state.creatures[0].velocity = [0.0, 0.0, 8.0];
-        state.boulders[0].pusher = Some(1);
+        state.boulders[0].state.pusher = Some(1);
     });
     let boar_health = health(&fast.zone, BOAR_ID);
     let (boar_before, _) = record(&fast.zone, BOAR_ID);
@@ -221,7 +221,7 @@ fn a_fast_boulder_hurts_and_knocks_back_a_slow_one_stops() {
     let mut slow = Scene::new(content(Some(330)));
     slow.with_state(|state| {
         state.creatures[0].velocity = [0.0, 0.0, IMPACT_SPEED * 0.6];
-        state.boulders[0].pusher = Some(1);
+        state.boulders[0].state.pusher = Some(1);
     });
     let boar_health = health(&slow.zone, BOAR_ID);
     let (boar_before, _) = record(&slow.zone, BOAR_ID);
@@ -264,7 +264,7 @@ fn an_idle_boulder_returns_to_its_spawn_after_the_timer() {
     let (start, _) = scene.boulder();
     scene.with_state(|state| {
         state.creatures[0].position = [400.0, 70.0, 900.0];
-        state.boulders[0].idle = RETURN_TICKS - 5;
+        state.boulders[0].state.idle = RETURN_TICKS - 5;
     });
     assert_eq!(scene.boulder().0[2], 900.0, "it stayed where it was left");
     scene.ticks(10);
@@ -272,7 +272,7 @@ fn an_idle_boulder_returns_to_its_spawn_after_the_timer() {
     assert_eq!(back, start, "it returned to its spot");
     assert_eq!(velocity, [0.0; 3], "at rest");
     let state = scene.zone.snapshot().unwrap();
-    assert_eq!(state.boulders[0].idle, 0, "its timer is cleared");
+    assert_eq!(state.boulders[0].state.idle, 0, "its timer is cleared");
 }
 
 #[test]
@@ -287,7 +287,9 @@ fn a_restored_zone_continues_the_roll_exactly() {
     });
     original.ticks(1);
     let snapshot = original.zone.snapshot().unwrap();
-    assert!(snapshot.boulders[0].spin != [0.0; 3] || snapshot.creatures[0].velocity != [0.0; 3]);
+    assert!(
+        snapshot.boulders[0].state.spin != [0.0; 3] || snapshot.creatures[0].velocity != [0.0; 3]
+    );
     let mut restored = Scene {
         zone: ZoneSimulation::from_snapshot(snapshot, Arc::clone(original.zone.content())).unwrap(),
         sequence: original.sequence,

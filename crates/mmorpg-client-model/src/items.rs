@@ -204,7 +204,7 @@ mod tests {
             intellect: 3,
         };
         assert_eq!(stats_text(stats), "+1 Stamina, +2 Agility, +3 Intellect");
-        assert_eq!(stats_text(ItemStats::NONE), "");
+        assert_eq!(stats_text(ItemStats::default()), "");
         assert_eq!(slot_title(EquipmentSlot::OffHand), "Off hand");
     }
 
@@ -230,7 +230,7 @@ mod tests {
         mmorpg_greyhaven::install();
         let item = mmorpg_core::item_catalog()
             .iter()
-            .find(|item| item.stats != ItemStats::NONE)
+            .find(|item| item.stats != ItemStats::default())
             .unwrap();
         let offer = VendorOffer {
             item: item.id,

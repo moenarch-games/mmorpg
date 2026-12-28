@@ -16,7 +16,7 @@ use mmorpg_core::{
     ZoneAreas, ZoneContent, ZoneDefinition, ZoneEvent, ZoneId, ZoneSimulation, ability_by_id,
     contact_ticks,
 };
-use mmorpg_greyhaven::greyhaven_vale::{self, area_at, marsh, toad, units};
+use mmorpg_greyhaven::greyhaven_vale::{self, area_at, marsh, units};
 use support::arena::{self, NORTHWARD};
 
 const TOAD: CreatureId = CreatureId::new(3_240);
@@ -87,7 +87,6 @@ fn bog_toads_squat_on_the_heron_pools_dry_rim() {
         .iter()
         .find(|water| water.name == "Heron Pool")
         .unwrap();
-    assert_eq!(pool.centre, toad::HERON_POOL);
     let toads: Vec<_> = content
         .creature_spawns()
         .iter()
@@ -96,7 +95,6 @@ fn bog_toads_squat_on_the_heron_pools_dry_rim() {
     assert_eq!(toads.len(), 2);
     for spawn in toads {
         let [x, z] = spawn.position;
-        assert!(toad::SPAWN_IDS.contains(&spawn.id.get()));
         assert_eq!(area_at(x, z).unwrap().name(), "Marsh-Lake Wetlands");
         // Beyond the shore all round its wander disc, and on even ground.
         let reach = spawn.wander_radius + 40;

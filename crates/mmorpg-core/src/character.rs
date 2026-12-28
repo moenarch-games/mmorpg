@@ -289,12 +289,7 @@ impl crate::CanonicalZoneSnapshot {
             rares: &player.rares,
             mastery: player.mastery,
             depths: player.depths,
-            // Restore caps a pre-#1370 snapshot's health at the fixed maximum.
-            health: crate::snapshot::restored_health(
-                combat.level,
-                &player.equipment,
-                combat.health,
-            ),
+            health: combat.health,
             resource: abilities.resource,
             resource_ticks: abilities.resource_ticks,
             mana_delay: abilities.mana_delay,

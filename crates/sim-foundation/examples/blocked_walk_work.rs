@@ -56,7 +56,7 @@ fn sample(walkers: usize) -> Result<String, PhysicsError> {
             BODY,
         ))?;
     }
-    world.set_step_up(Some(STEP_UP))?;
+    world.set_step_up(Some(STEP_UP));
     for _ in 0..SETTLE_TICKS {
         run_tick(&mut world, walkers)?;
     }

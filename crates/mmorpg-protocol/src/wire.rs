@@ -1532,7 +1532,7 @@ pub(crate) fn decode_minion_order(
 pub(crate) fn encode_shrine_views(
     payload: &mut Vec<u8>,
     seals: &[mmorpg_core::SealView],
-    wards: &[mmorpg_core::WardView],
+    wards: &[mmorpg_core::WardState],
 ) -> Result<(), ProtocolError> {
     payload.push(encode_u8_count(
         seals.len(),
@@ -1559,7 +1559,7 @@ pub(crate) fn encode_shrine_views(
 pub(crate) fn decode_shrine_views(
     payload: &[u8],
     offset: &mut usize,
-) -> Result<(Vec<mmorpg_core::SealView>, Vec<mmorpg_core::WardView>), ProtocolError> {
+) -> Result<(Vec<mmorpg_core::SealView>, Vec<mmorpg_core::WardState>), ProtocolError> {
     let count = decode_u8_count(payload, offset, mmorpg_core::MAX_SEALS, "too many seals")?;
     let seals = (0..count)
         .map(|_| {
@@ -1573,7 +1573,7 @@ pub(crate) fn decode_shrine_views(
     let count = decode_u8_count(payload, offset, mmorpg_core::MAX_SEALS, "too many wards")?;
     let wards = (0..count)
         .map(|_| {
-            Ok(mmorpg_core::WardView {
+            Ok(mmorpg_core::WardState {
                 mechanism: mmorpg_core::MechanismId::new(u32::from_be_bytes(take(
                     payload, offset,
                 )?)),

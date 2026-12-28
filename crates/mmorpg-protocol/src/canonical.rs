@@ -3421,12 +3421,13 @@ fn encode_boulders(
     );
     for boulder in boulders {
         payload.extend_from_slice(&boulder.creature_id.get().to_be_bytes());
-        for component in boulder.spin {
+        let state = boulder.state;
+        for component in state.spin {
             payload.extend_from_slice(&component.to_be_bytes());
         }
-        payload.push(u8::from(boulder.pusher.is_some()));
-        payload.extend_from_slice(&boulder.pusher.unwrap_or(0).to_be_bytes());
-        payload.extend_from_slice(&boulder.idle.to_be_bytes());
+        payload.push(u8::from(state.pusher.is_some()));
+        payload.extend_from_slice(&state.pusher.unwrap_or(0).to_be_bytes());
+        payload.extend_from_slice(&state.idle.to_be_bytes());
     }
     Ok(())
 }
@@ -3445,9 +3446,11 @@ fn decode_boulders(
         let idle = u16::from_be_bytes(take(payload, offset)?);
         boulders.push(mmorpg_core::CanonicalBoulder {
             creature_id,
-            spin,
-            pusher: has_pusher.then_some(pusher),
-            idle,
+            state: mmorpg_core::BoulderState {
+                spin,
+                pusher: has_pusher.then_some(pusher),
+                idle,
+            },
         });
     }
     Ok(boulders)
@@ -3806,9 +3809,11 @@ pub(crate) mod tests {
             next_debris: 8,
             boulders: vec![mmorpg_core::CanonicalBoulder {
                 creature_id: CreatureId::new(925),
-                spin: [0.1, 0.0, -0.2],
-                pusher: Some(7),
-                idle: 42,
+                state: mmorpg_core::BoulderState {
+                    spin: [0.1, 0.0, -0.2],
+                    pusher: Some(7),
+                    idle: 42,
+                },
             }],
             traps: vec![mmorpg_core::CanonicalTrap {
                 id: mmorpg_core::TrapId::new(3),

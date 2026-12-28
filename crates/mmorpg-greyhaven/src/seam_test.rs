@@ -141,7 +141,6 @@ fn content(
     .with_waystones(vec![waystone])?
     // Greyhaven travellers keep their quest logs here; the quests wait.
     .with_carried_quests(crate::greyhaven_vale::quests::quests())
-    // Players move by the tuning file's feel (#1763).
     .with_movement_feel(mmorpg_core::movement_feel().walk);
     Ok(Arc::new(content))
 }

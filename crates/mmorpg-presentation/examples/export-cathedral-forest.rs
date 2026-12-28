@@ -270,7 +270,7 @@ impl Site {
             }
         }
         for mesh in definition.static_meshes() {
-            if own(mesh.id) || greyhaven_vale::is_boundary_wall(mesh) {
+            if own(mesh.id) || greyhaven_vale::is_boundary_wall_id(mesh.id) {
                 continue;
             }
             let Ok(bounds) = mesh.bounds() else { continue };

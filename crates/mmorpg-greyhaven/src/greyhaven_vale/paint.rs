@@ -27,9 +27,8 @@ struct HeightPaint {
 
 fn parse(source: &str) -> Result<BTreeMap<(i32, i32), i32>, String> {
     let paint: HeightPaint = serde_json::from_str(source).map_err(|error| error.to_string())?;
-    if paint.version != 1 {
-        return Err(format!("unknown painted height version {}", paint.version));
-    }
+    mmorpg_core::content_sources::version(paint.version)
+        .map_err(|error| format!("painted height: {error}"))?;
     let mut cells = BTreeMap::new();
     for [column, row, delta] in paint.cells {
         if !(0..i32::from(terrain::COLUMNS)).contains(&column)

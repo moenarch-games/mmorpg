@@ -30,7 +30,6 @@ impl Yard {
         (0..3).all(|axis| (self.min[axis]..=self.max[axis]).contains(&point[axis]))
     }
 
-    /// The dummies' creature IDs.
     #[must_use]
     pub fn targets(self) -> [CreatureId; DUMMY_COUNT] {
         self.dummies.map(|dummy| dummy.id)
@@ -44,7 +43,6 @@ impl Yard {
             .position(|dummy| target == EntityRef::Creature(dummy.id))
     }
 
-    /// Whether `target` is one of the yard's dummies.
     #[must_use]
     pub fn holds(self, target: EntityRef) -> bool {
         self.dummy_index(target).is_some()
@@ -363,24 +361,11 @@ impl ZoneSimulation {
                 session.journal = Journal::default();
                 session.journal.view.started = now;
             }
-            Control::ResetCooldowns => {
-                p.global_cooldown = 0;
-                p.global_cooldown_total = 0;
-                p.cooldowns.clear();
-            }
+            Control::ResetCooldowns => p.reset_cooldowns(),
             Control::ResetResource | Control::RefillResource => {
-                let Some(choice) = p.class else {
+                if !p.reset_resource(control == Control::RefillResource) {
                     return Some((crate::ErrorCode::NoClass, None));
-                };
-                let kind = choice.class.resource();
-                p.resource = crate::class::ResourceClock {
-                    value: if control == Control::RefillResource {
-                        kind.max(p.level)
-                    } else {
-                        kind.start(p.level)
-                    },
-                    ..Default::default()
-                };
+                }
             }
         }
         None

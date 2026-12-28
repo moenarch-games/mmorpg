@@ -44,13 +44,29 @@ struct Generated {
 /// One generated mesh with its placement's or asset's grip (#1195, #683).
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct GeneratedMesh {
+pub(super) struct GeneratedMesh {
     id: u32,
     position: [i32; 3],
     vertices: Vec<[i32; 3]>,
     triangles: Vec<[u32; 3]>,
     #[serde(default)]
     grip: Option<GripName>,
+}
+
+impl GeneratedMesh {
+    pub(super) fn into_static(self) -> StaticMesh {
+        StaticMesh {
+            id: self.id,
+            position: self.position,
+            vertices: self.vertices,
+            triangles: self.triangles,
+        }
+    }
+
+    /// Its body and grip, if it climbs.
+    pub(super) fn climbable(&self) -> Option<(u32, mmorpg_core::Grip)> {
+        Some((self.id, self.grip?.climbs()?))
+    }
 }
 
 /// A generated collider's grip (#1195, #683): sheer does not climb.
@@ -102,12 +118,7 @@ pub fn dressing_meshes() -> Vec<StaticMesh> {
     generated()
         .meshes
         .into_iter()
-        .map(|mesh| StaticMesh {
-            id: mesh.id,
-            position: mesh.position,
-            vertices: mesh.vertices,
-            triangles: mesh.triangles,
-        })
+        .map(GeneratedMesh::into_static)
         .collect()
 }
 
@@ -118,8 +129,8 @@ pub fn dressing_meshes() -> Vec<StaticMesh> {
 pub fn dressing_grips() -> Vec<(u32, mmorpg_core::Grip)> {
     generated()
         .meshes
-        .into_iter()
-        .filter_map(|mesh| Some((mesh.id, mesh.grip?.climbs()?)))
+        .iter()
+        .filter_map(GeneratedMesh::climbable)
         .collect()
 }
 
@@ -180,7 +191,7 @@ pub const REDBRAND_FIRE_FOOTPRINT: StaticCollider = StaticCollider {
 };
 
 /// The fort's structure boxes as their placements: the palisade, windmill, well and tents are
-/// the authored fort's bodies ([`super::structures::fort_bodies`]), so they keep no box; the keep
+/// the authored fort's bodies ([`super::structures::footprints`]), so they keep no box; the keep
 /// stands on the ground, and the four watchtowers and the camp's fire pit join it. Every one
 /// collides as its art draws it ([`super::structures`]), never as these boxes.
 pub(super) fn apply(colliders: &mut Vec<StaticCollider>) {

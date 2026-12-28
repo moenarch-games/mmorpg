@@ -725,7 +725,7 @@ pub(crate) type WorldSheet = (
     Vec<mmorpg_core::PieceView>,
     Option<mmorpg_core::RaidView>,
     Vec<u32>,
-    (Vec<mmorpg_core::SealView>, Vec<mmorpg_core::WardView>),
+    (Vec<mmorpg_core::SealView>, Vec<mmorpg_core::WardState>),
 );
 
 pub(crate) fn decode_world_sheet(bytes: &[u8]) -> Result<WorldSheet, ProtocolError> {

@@ -73,14 +73,6 @@ pub enum ChatChannel {
 }
 
 impl ChatChannel {
-    #[must_use]
-    pub const fn range_units(self) -> i32 {
-        match self {
-            Self::Say => SAY_RANGE_UNITS,
-            Self::Yell => YELL_RANGE_UNITS,
-        }
-    }
-
     /// Wire value: 0 say, 1 yell.
     #[must_use]
     pub const fn code(self) -> u8 {
@@ -123,16 +115,6 @@ impl ChatMessage {
         match self {
             Self::Say(_) | Self::Emote(_) => SAY_RANGE_UNITS,
             Self::Yell(_) => YELL_RANGE_UNITS,
-        }
-    }
-
-    /// Wire value: 0 say, 1 yell, 2 emote.
-    #[must_use]
-    pub const fn code(self) -> u8 {
-        match self {
-            Self::Say(_) => 0,
-            Self::Yell(_) => 1,
-            Self::Emote(_) => 2,
         }
     }
 }

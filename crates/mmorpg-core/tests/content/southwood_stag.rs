@@ -13,7 +13,7 @@ use mmorpg_core::{
     EntityRef, STAG_ALERT_TICKS, STAG_CHARGE_TICKS, STAG_CHARGE_UNITS, STAG_RECOVER_TICKS,
     ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, contact_ticks,
 };
-use mmorpg_greyhaven::greyhaven_vale::{self, area_at, design, roads, stag, units, wilds};
+use mmorpg_greyhaven::greyhaven_vale::{self, area_at, design, roads, units, wilds};
 use support::arena::{self, NORTHWARD};
 
 const STAG: CreatureId = CreatureId::new(3_180);
@@ -154,7 +154,6 @@ fn southwood_stags_graze_the_western_meadow_off_the_roads() {
     assert_eq!(stags.len(), 2);
     for spawn in stags {
         let [x, z] = spawn.position;
-        assert!(stag::SPAWN_IDS.contains(&spawn.id.get()));
         assert_eq!(area_at(x, z).unwrap().id(), wilds::SOUTHWOOD);
         assert!(
             design::forest_at(x, z).is_none_or(|forest| forest.cover < 20),

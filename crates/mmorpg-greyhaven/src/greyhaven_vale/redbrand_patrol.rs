@@ -9,8 +9,6 @@ use mmorpg_core::{CreatureId, CreatureTemplateId, PatrolMember, PatrolRole};
 
 use super::units::templates::{REDBRAND_BANDIT, REDBRAND_BRUTE, REDBRAND_CROSSBOWMAN};
 
-/// The patrol's creature spawn IDs.
-pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 1_700..=1_702;
 /// Patrol members idle within 2 m of their posts.
 pub const WANDER_RADIUS_UNITS: i32 = 200;
 /// The Greyfang Approach patrol's number.

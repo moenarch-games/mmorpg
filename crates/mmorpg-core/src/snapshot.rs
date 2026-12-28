@@ -635,10 +635,7 @@ impl ZoneSimulation {
             .players
             .iter()
             .map(|(&player_id, state)| {
-                let body = self
-                    .world
-                    .body(body_id(EntityRef::Player(player_id)))
-                    .ok_or_else(|| ZoneError::new("player physics body is missing"))?;
+                let body = self.player_body(player_id)?;
                 Ok(CanonicalPlayerSnapshot {
                     player_id,
                     position: body.exact_position(),
@@ -821,12 +818,12 @@ impl ZoneSimulation {
             supply_runs: self.canonical_supply_runs(),
             crossing_runs: self.canonical_crossing_runs(),
             lures: self.canonical_lures(),
-            smoke: self.canonical_smoke(),
+            smoke: self.smoke.clone(),
             vendor_sales: self.canonical_vendor_sales(),
             loads: self.canonical_loads(),
             constructions: self.canonical_constructions(),
             seals: self.canonical_seals(),
-            wards: self.canonical_wards(),
+            wards: self.ward_views(),
             depths: self.depths.clone(),
             rewind_history: self.canonical_rewind_history(),
             foes: self
@@ -864,7 +861,7 @@ impl ZoneSimulation {
         Ok(())
     }
 
-    /// [`Self::from_snapshot`] onto `zone`, the static world of [`Self::without_creatures`] for
+    /// [`Self::from_snapshot`] onto `zone`, the static world of [`Self::without_creatures_in`] for
     /// the snapshot's zone, content and world seed, which [`Self::check_restorable`] admitted.
     pub(crate) fn restore_onto(
         mut zone: Self,
@@ -1079,12 +1076,9 @@ impl ZoneSimulation {
         if player.inventory_revision == 0 {
             return Err(ZoneError::new("player inventory revision is invalid"));
         }
-        // A snapshot taken before #1370 may hold up to the retired physique's +2 %: restore caps
-        // it at the fixed maximum below.
         let max_health = crate::equipment::max_health(combat.level, &player.equipment);
-        let health = restored_health(combat.level, &player.equipment, combat.health);
         if !crate::progression::valid_progression(combat.level, combat.experience)
-            || combat.health > crate::physique::legacy_health_ceiling(max_health)
+            || combat.health > max_health
         {
             return Err(ZoneError::new("player unit state is out of range"));
         }
@@ -1282,7 +1276,7 @@ impl ZoneSimulation {
                 equipment: player.equipment.into(),
                 level: combat.level,
                 experience: combat.experience,
-                health,
+                health: combat.health,
                 target: combat.target,
                 swing_queued: combat.swing_queued,
                 swing_aim: combat.swing_aim,
@@ -1745,13 +1739,6 @@ impl ZoneSimulation {
     }
 }
 
-/// A restored player's health: a snapshot taken before #1370 may hold up to the retired
-/// physique's +2 %, which restore caps at the fixed maximum. Capturing a record straight from a
-/// snapshot (#1449) caps it the same way.
-pub(crate) fn restored_health(level: u8, equipment: &crate::Equipment, health: u32) -> u32 {
-    health.min(crate::equipment::max_health(level, equipment))
-}
-
 /// Auras on a recovered unit: bounded, from catalog abilities that apply an
 /// aura, with time left within the duration and the amount their kind fixes.
 fn validate_auras(auras: &[Aura]) -> Result<(), ZoneError> {
@@ -1785,11 +1772,8 @@ fn validate_auras(auras: &[Aura]) -> Result<(), ZoneError> {
                 },
             ) => (1..=crate::ability::scaled(base, per_level, top)).contains(&aura.amount),
             Some(crate::AbilityEffect::HealOverTime { percent, .. }) => {
-                // Amounts saved before #1370 came from a maximum up to 2 % higher.
-                let most_health = crate::physique::legacy_health_ceiling(
-                    player_max_health(top)
-                        + u32::from(crate::max_equipped_stamina()) * crate::HEALTH_PER_STAMINA,
-                );
+                let most_health = player_max_health(top)
+                    + u32::from(crate::max_equipped_stamina()) * crate::HEALTH_PER_STAMINA;
                 let most = crate::unit::percent_of(most_health, u32::from(percent));
                 aura.amount > 0 && u32::from(aura.amount) <= most
             }

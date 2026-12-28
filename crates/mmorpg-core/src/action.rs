@@ -67,9 +67,7 @@
 //!   in water or [`RuleEffect::Hold`] it until the swimmer is ashore, so
 //!   water never implicitly permits every attack. The baseline authors no
 //!   such rule: attacks while swimming stay allowed, and combat with
-//!   submerged units stays blocked by the zone (5.1.43). Climbing and
-//!   mantling join the movement region once they exist as authoritative
-//!   actions.
+//!   submerged units stays blocked by the zone (5.1.43).
 //!
 //! - **Authored actions** (#414, Atlas 5.9.4–5.9.5). An experimental graph
 //!   may compose new named actions ([`AuthoredAction`], see [`authored`]):
@@ -258,14 +256,6 @@ impl Window {
             buffer: self.buffer_ticks(),
         }
     }
-
-    /// The window's phase `elapsed` ticks after its anchor: too early, buffering for the
-    /// [`Self::buffer_ticks`] before it opens, open from [`Self::open_after_ticks`] through the
-    /// closing tick [`Self::actionable_ticks`] later, then expired.
-    #[must_use]
-    pub const fn status_at(self, elapsed: u16) -> EdgeStatus {
-        self.ticks().status_at(elapsed)
-    }
 }
 
 /// A window in ticks since its anchor, after window modifiers.
@@ -283,7 +273,8 @@ impl TickWindow {
         self.opens + self.actionable
     }
 
-    /// See [`Window::status_at`].
+    /// The window's phase `elapsed` ticks after its anchor: too early, buffering for the
+    /// buffer ticks before it opens, open through [`Self::closes`], then expired.
     #[must_use]
     pub const fn status_at(self, elapsed: u16) -> EdgeStatus {
         if elapsed < self.opens.saturating_sub(self.buffer) {

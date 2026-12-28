@@ -1,7 +1,7 @@
 //! The `carry-step` workload (#1077, `.performance/contract.json`): on wide flat ground,
 //! `carriers` players each hold a sack in both arms while `idle` players stand about empty-handed.
 //! Each measured tick counts the carry step's work: loads visited. Shared by `mmorpg-core`'s
-//! `carry_step` test and `carry_step_work` example. Counters only; nothing is timed.
+//! `carry_step` test and `step_work` example. Counters only; nothing is timed.
 #![allow(dead_code)]
 
 use std::{error::Error, sync::Arc};

@@ -2866,7 +2866,7 @@ impl TryFrom<&ZoneSnapshot> for core::ZoneSnapshot {
             wards: snapshot
                 .wards
                 .iter()
-                .map(|ward| core::WardView {
+                .map(|ward| core::WardState {
                     mechanism: core::MechanismId::new(ward.mechanism),
                     exposed_until: ward.exposed_until,
                 })

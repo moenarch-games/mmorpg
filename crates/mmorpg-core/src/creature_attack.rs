@@ -1,6 +1,6 @@
 //! Creature attacks with a wind-up (#889, Atlas 5.2.i889).
 //!
-//! The beasts whose bodies the wildlife release animates (wolves, boars, rats, bears, cave
+//! The beasts whose bodies the wildlife release animates (wolves, rats, bears, cave
 //! spiders and marsh lurkers) bite like a player's basic strike (#885) instead of hitting the
 //! moment their swing is ready:
 //!
@@ -15,65 +15,14 @@
 //!   blocks it as any creature blow. The heavy attack deals half again.
 //! - **Interruption.** Death, a stun, a cast, an evade or the loss of its fight drops a
 //!   pending attack.
-//! - **Pounce.** The lynx (#989) has one attack, a pounce: it begins it from
-//!   [`POUNCE_LEAP_UNITS`] beyond its reach, crouches through the wind-up turning toward its
-//!   target at a bounded rate, leaps along its facing for the last [`POUNCE_LEAP_TICKS`] and,
-//!   after the contact, holds still for [`POUNCE_RECOVER_TICKS`]. Stepping aside during the
-//!   wind-up dodges it; its recovery is the opening to hit back.
-//! - **Coiled strike.** The marsh adder (#990) has one attack too: from its reach it holds
-//!   still, coiled and hissing, through [`ADDER_WARN_TICKS`] (one `Warn_Hiss_Loop`), turning
-//!   toward its target, strikes on its `Strike` clip's contact and holds still through the
-//!   rest of the strike and its `Strike_Recover`, [`ADDER_RECOVER_TICKS`]. Backing off during
-//!   the hiss dodges it.
-//! - **Dive.** The cave bat (#995) flies ([`crate::flight`]) and has one attack, a dive: from
-//!   [`BAT_DIVE_UNITS`] beyond its reach it flares and hisses, hovering through its
-//!   `Dive_Windup`, then stoops along its facing and down to its target over [`BAT_DIVE_TICKS`]
-//!   to `Dive_Contact`'s contact, and hangs low and labouring through [`BAT_RECOVER_TICKS`],
-//!   within a sword's reach, before it climbs back out of it. Its bite lands only on a target
-//!   still within reach and a step and within [`crate::flight::BITE_HEIGHT_UNITS`] of its
-//!   height, so stepping away through the wind-up dodges it.
-//! - **Claw pinch.** The river crayfish (#996) has one attack too: from its reach it holds
-//!   still, turning toward its target, through its `Attack_A` claw raise to the pinch at
-//!   [`CRAYFISH_CONTACT_TICKS`], then holds the committed pinch through the clip's rest,
-//!   [`CRAYFISH_RECOVER_TICKS`]. Its shell and claws turn blows at its front (a shielded
-//!   template, like the Redbrand Brute's guard, #953), so the pinch's recovery and its
-//!   flanks are the openings.
-//! - **Charge.** The stag (#997) is neutral but territorial and has one attack, an antler charge:
-//!   from [`STAG_CHARGE_UNITS`] beyond its reach it stands head up through its `Alert`
-//!   ([`STAG_ALERT_TICKS`]), turning toward its target, then lowers its antlers and charges
-//!   along its facing over [`STAG_CHARGE_TICKS`] to `Attack_A`'s contact, and stands blown
-//!   through the rest of the clip, [`STAG_RECOVER_TICKS`]. Stepping aside as it charges dodges
-//!   it; its recovery is the opening to hit back.
-//! - **Flurry.** The badger (#998) is neutral but keeps its sett ([`crate::SETT_RADIUS_UNITS`])
-//!   and hunkers low behind a front guard between attacks (a shielded template). From its
-//!   reach it rises out of that guard into a two-blow flurry: `Attack_A`'s claw on
-//!   [`BADGER_CLAW_CONTACT_TICKS`], then straight on ([`follow_up`]) into `Attack_B`'s bite on
-//!   [`BADGER_BITE_CONTACT_TICKS`], dealing half again. Each blow lands only on a target
-//!   still in reach and a step. It holds its ground through the flurry, turning toward its
-//!   target, and stands open through the bite's rest, [`BADGER_RECOVER_TICKS`]; its guard is
-//!   down from the claw's start to the end of that recovery, which is the opening.
-//! - **Rush.** The highland ram (#999) is neutral but territorial and has one attack: from
-//!   [`RAM_RUSH_UNITS`] beyond its reach it stands head down and stamping through its `Alert`
-//!   ([`RAM_ALERT_TICKS`]), turning toward its target, then rushes along its facing over
-//!   [`RAM_RUSH_TICKS`] to `Attack_B`'s butt and stands winded through [`RAM_RECOVER_TICKS`].
-//!   A butt that lands also shoves its target [`RAM_SHOVE_UNITS`] along the ram's facing, an
-//!   ordinary forced move (walls stop it, immunity follows). Stepping aside as it rushes
-//!   dodges it; its recovery is the opening.
-//! - **Boar charge.** The boar (#1770), the starter beast, charges like the ram instead of
-//!   biting: from [`BOAR_RUSH_UNITS`] beyond its reach it paws and stamps through its `Alert`
-//!   ([`BOAR_ALERT_TICKS`]), turning toward its target, then rushes along its facing over
-//!   [`BOAR_RUSH_TICKS`] to `Attack_B`'s gore and stands through [`BOAR_RECOVER_TICKS`].
-//! - **Winded.** A set-piece attack (every family above) or an ordinary beast's heavy attack
+//! - **Set pieces.** A family with a [`lunge`] (a pounce, dive, charge, rush, hop, coiled strike or claw
+//!   pinch) has that one attack, and the badger its two-blow flurry ([`follow_up`]). The constants below
+//!   describe each: stepping away through the wind-up dodges it, and its
+//!   recovery is the opening to hit back.
+//! - **Winded.** A set-piece attack (every family with a [`lunge`]) or an ordinary beast's heavy attack
 //!   that misses, dodged or missed by the hit table, leaves the beast winded
 //!   ([`winded_ticks`], #1770): it holds still and begins nothing, and every blow on it deals
 //!   the combat tuning's extra damage, the punish window.
-//! - **Hop and spit.** The bog toad (#1000) fights at two ranges. Its Bog Spit is a creature
-//!   ability: within 12 m and in sight it stands and casts for `Attack_A`'s 0.542 s up to the
-//!   spit, and a green glob carries the bolt (`projectile`), so cover or a raised shield stops
-//!   it. Close in, its one attack is a hop: from [`TOAD_HOP_UNITS`] beyond its reach it
-//!   crouches through `Attack_B`, hops along its facing over [`TOAD_HOP_TICKS`] to the slam
-//!   and sits still through [`TOAD_RECOVER_TICKS`]. Between them it crawls slowly, so the
-//!   player chooses the range.
 //!
 //! - **Monsters.** The Mirefin Lurker and the Hill Ogre (#1704) wind up too, on the
 //!   `greyhaven-monsters` kit's contact times: the Mirefin's quick claw rake and heavy bite, the
@@ -94,10 +43,6 @@ pub const CREATURE_ATTACK_SLACK_UNITS: i32 = crate::hurt_volume::BLOW_SLACK_UNIT
 pub const BITE_HALF_ARC: u16 = crate::trig::YAW_QUARTER_TURN;
 /// One attack in this many is the heavy one.
 pub const HEAVY_ATTACK_ODDS: u32 = 3;
-
-/// How far past a beast's striking part its bite or claw carries (units, #1307, #1539): the
-/// blow's slack.
-pub const MUZZLE_REACH_UNITS: i32 = crate::hurt_volume::BLOW_SLACK_UNITS;
 
 /// The body height (units) of `family`'s common template: the size its reach is measured at.
 #[must_use]
@@ -320,9 +265,7 @@ pub struct Lunge {
     pub approach_speed: i32,
 }
 
-/// The set-piece attack of `family`, if it has one: the lynx's pounce (#989), the marsh
-/// adder's coiled strike (#990), the cave bat's dive (#995), the river crayfish's claw pinch
-/// (#996) and the stag's antler charge (#997).
+/// The set-piece attack of `family`, if it has one.
 #[must_use]
 pub const fn lunge(family: CreatureFamily) -> Option<Lunge> {
     match family {
@@ -485,28 +428,21 @@ impl CreatureAttack {
 pub const fn contact_ticks(family: CreatureFamily, attack: CreatureAttack) -> Option<u16> {
     let [quick, heavy] = match family {
         CreatureFamily::Wolf => [375, 583],
-        // The boar (#1770) charges only: its `Alert`, then `Attack_B`'s gore.
+        // A set-piece family ([`lunge`]) has one attack, so both entries are its contact.
         CreatureFamily::Boar => [BOAR_CONTACT_MS, BOAR_CONTACT_MS],
         CreatureFamily::Vermin => [417, 500],
         CreatureFamily::Bear => [458, 833],
         CreatureFamily::Spider => [375, 583],
         CreatureFamily::Lurker => [333, 583],
-        // The lynx (#989) pounces only: `Pounce_Windup`'s 0.5 s, then `Pounce_Lunge`'s contact.
         CreatureFamily::Lynx => [POUNCE_CONTACT_MS, POUNCE_CONTACT_MS],
-        // The adder (#990) strikes only: its hiss, then `Strike`'s contact.
         CreatureFamily::Adder => [ADDER_CONTACT_MS, ADDER_CONTACT_MS],
-        // The bat (#995) dives only: `Dive_Windup`'s 0.5 s, then `Dive_Contact`'s contact.
         CreatureFamily::Bat => [BAT_CONTACT_MS, BAT_CONTACT_MS],
-        // The crayfish (#996) pinches only: `Attack_A`'s claw raise, then its contact.
         CreatureFamily::Crayfish => [CRAYFISH_CONTACT_MS, CRAYFISH_CONTACT_MS],
-        // The stag (#997) charges only: its `Alert`, then `Attack_A`'s contact.
         CreatureFamily::Stag => [STAG_CONTACT_MS, STAG_CONTACT_MS],
         // The badger (#998) opens its flurry with the claw, and its bite follows (`follow_up`),
         // both counted from the flurry's start.
         CreatureFamily::Badger => [BADGER_CLAW_CONTACT_MS, BADGER_BITE_CONTACT_MS],
-        // The ram (#999) rushes only: its `Alert`, then `Attack_B`'s butt.
         CreatureFamily::Ram => [RAM_CONTACT_MS, RAM_CONTACT_MS],
-        // The toad (#1000) hops only: `Attack_B`'s slam.
         CreatureFamily::Toad => [TOAD_CONTACT_MS, TOAD_CONTACT_MS],
         // The monsters kit's descriptor (#1704, asset-tooling #971): the Mirefin rakes with its
         // claw in `Attack_A` and bites in `Attack_B`; the ogre backhands with its free hand in

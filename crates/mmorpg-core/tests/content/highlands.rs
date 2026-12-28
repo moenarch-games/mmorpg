@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation};
-use mmorpg_greyhaven::greyhaven_vale::{self, highlands, terrain};
+use mmorpg_greyhaven::greyhaven_vale::{self, design, highlands, terrain};
 
 /// The walking route tested on bare terrain: the region's Redbrand garrison (#502) has its own
 /// test, and a level 1 walker would not survive it.
@@ -204,7 +204,7 @@ fn the_sculpted_landforms_vary_and_stay_walkable_and_connected() {
     for row in 0..rows {
         for column in 0..columns {
             let at = position(column, row);
-            if !on_high_ground(at) || highlands::level(at[0], at[1]) {
+            if !on_high_ground(at) || design::on_pad(at[0], at[1], 400) {
                 continue;
             }
             total += 1;

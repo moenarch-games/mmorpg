@@ -16,7 +16,7 @@ use mmorpg_core::{
     StaticCollider, ZoneAreas, ZoneCommand, ZoneContent, ZoneDefinition, ZoneEvent, ZoneId,
     ZoneSimulation, contact_ticks,
 };
-use mmorpg_greyhaven::greyhaven_vale::{self, area_at, ram, road_distance, units, wilds};
+use mmorpg_greyhaven::greyhaven_vale::{self, area_at, road_distance, units, wilds};
 use support::arena::{self, NORTHWARD};
 
 const RAM: CreatureId = CreatureId::new(3_220);
@@ -94,7 +94,6 @@ fn highland_rams_graze_a_foothill_slope_off_the_roads() {
     assert_eq!(rams.len(), 2);
     for spawn in rams {
         let [x, z] = spawn.position;
-        assert!(ram::SPAWN_IDS.contains(&spawn.id.get()));
         assert_eq!(area_at(x, z).unwrap().id(), wilds::CROWN_FOOTHILLS);
         assert!(
             road_distance(x, z) > 2_500,

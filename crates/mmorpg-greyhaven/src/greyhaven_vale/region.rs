@@ -8,10 +8,7 @@ use std::sync::LazyLock;
 
 use mmorpg_core::Terrain;
 
-const SOURCE: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../content/greyhaven/region.json"
-));
+mmorpg_core::content_file!(PATH, SOURCE = "greyhaven/region.json");
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
@@ -50,9 +47,7 @@ const BAND_UNITS: i32 = 2_000;
 
 fn parse(source: &str) -> Result<Region, String> {
     let source: Source = serde_json::from_str(source).map_err(|error| error.to_string())?;
-    if source.version != 1 {
-        return Err(format!("unknown region version {}", source.version));
-    }
+    sources::version(source.version).map_err(|error| format!("region: {error}"))?;
     let outline = source.outline;
     if outline.len() < 3 {
         return Err("the region outline needs three points".to_owned());
@@ -91,8 +86,6 @@ fn parse(source: &str) -> Result<Region, String> {
         terrain,
     })
 }
-
-const PATH: &str = "greyhaven/region.json";
 
 /// The file the loader reads (#1591).
 pub(crate) fn files() -> Vec<File> {

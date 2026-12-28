@@ -251,7 +251,6 @@ pub fn compile(source: &str) -> Result<ZoneDefinition, ZoneError> {
     }
     // Every decoration keeps off the structures, the roads and the spawn plaza; the solid ones
     // then collide where they stand.
-    let structures = colliders.clone();
     let dressing = layout.dressing();
     for decoration in &layout.decoration {
         let half = decoration
@@ -260,18 +259,14 @@ pub fn compile(source: &str) -> Result<ZoneDefinition, ZoneError> {
             .map_or([18, 12, 18], dressing::Kind::half_extents);
         let [x, z] = decoration.position;
         let (min, max) = ([x - half[0], z - half[2]], [x + half[0], z + half[2]]);
-        let plaza = XzBounds {
-            min: SPAWN_PLAZA.min,
-            max: SPAWN_PLAZA.max,
-        };
         let marker = StaticCollider {
             id: 0,
             position: [x, half[1], z],
             half_extents: half,
         };
-        if plaza.overlaps(XzBounds { min, max })
+        if SPAWN_PLAZA.overlaps(XzBounds { min, max })
             || !clear_of_roads(&marker)
-            || structures.iter().any(|collider| {
+            || colliders.iter().any(|collider| {
                 collider.id != super::ids::GROUND
                     && !super::ids::BOUNDARY_WALLS.contains(&collider.id)
                     && overlaps(min, max, collider)

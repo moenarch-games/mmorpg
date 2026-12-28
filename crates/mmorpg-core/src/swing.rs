@@ -348,12 +348,6 @@ pub const fn swing_contact_ticks(startup: u16, active: u16) -> u16 {
 }
 
 impl ZoneSimulation {
-    /// The zone's timed swing and clash rules, if its content has them (#679).
-    #[must_use]
-    pub fn timed_combat(&self) -> Option<TimedCombat> {
-        self.content.timed_combat()
-    }
-
     /// The running timed swing of `player_id`, if any (#679).
     #[must_use]
     pub fn swing_of(&self, player_id: PlayerId) -> Option<Swing> {

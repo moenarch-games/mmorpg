@@ -3,7 +3,7 @@
 //! measurement, each started by its own player who then walks far off, while three raiders of each
 //! run for its cart and `idle` players stand far south. Each measured tick counts the crossing
 //! step's work: crossings visited and raiders visited. Shared by `mmorpg-core`'s `crossing_step`
-//! test and `crossing_step_work` example. Counters only; nothing is timed.
+//! test and `step_work` example. Counters only; nothing is timed.
 #![allow(dead_code)]
 
 use std::{error::Error, sync::Arc};

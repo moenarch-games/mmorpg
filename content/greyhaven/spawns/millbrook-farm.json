@@ -31,7 +31,7 @@
       ]
     },
     {
-      "note": "The Millbrook badger (#998) keeps a sett at the foot of the tree hedgerow off the south-east corner of Millbrook Farm's field, some 20 m from the field's marauders and well off the farm's roads. It stands 1.5 m west of the sett's mouth (`badger::SETT`, which `dressing/millbrook-sett.json` places), 3.9 m and more from the hedgerow's trees, and keeps within 0.8 m of its spot, clear of the bank. It is neutral; a player who crowds the sett within 3 m (`SETT_RADIUS_UNITS`) or strikes it is a threat. Spawn IDs 3200-3219 are the badger's (`badger::SPAWN_IDS`).",
+      "note": "The Millbrook badger (#998) keeps a sett at the foot of the tree hedgerow off the south-east corner of Millbrook Farm's field, some 20 m from the field's marauders and well off the farm's roads. It stands 1.5 m west of the sett's mouth (`badger::SETT`, which `dressing/millbrook-sett.json` places), 3.9 m and more from the hedgerow's trees, and keeps within 0.8 m of its spot, clear of the bank. It is neutral; a player who crowds the sett within 3 m (`SETT_RADIUS_UNITS`) or strikes it is a threat. Spawn IDs 3200-3219 are the badger's.",
       "creature": "Millbrook Badger",
       "wander": 80,
       "spawns": [

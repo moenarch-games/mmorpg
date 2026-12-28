@@ -314,7 +314,7 @@ impl ZoneSimulation {
         }
         let heavy = attack == CreatureAttack::Heavy;
         let ball = match source {
-            EntityRef::Creature(id) => self.creature_blow_ball(id, heavy),
+            EntityRef::Creature(_) => self.blow_ball(source, heavy),
             _ => None,
         };
         let facing = match source {
@@ -498,13 +498,10 @@ impl ZoneSimulation {
                 percent: attack.damage(100),
             });
         }
-        if let crate::unit::Swing::Hit { amount, critical } = outcome {
-            let raw = if critical {
-                roll.base * 3 / 2
-            } else {
-                roll.base
-            };
-            let before = attack.damage(raw);
+        if let crate::unit::Swing::Hit { amount: raw, .. } = roll.swing
+            && let crate::unit::Swing::Hit { amount, .. } = outcome
+        {
+            let before = attack.damage(u32::from(raw));
             if before > 0 && u32::from(amount) != before {
                 factors.push(Factor {
                     name: "boss attempt profile",

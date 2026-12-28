@@ -9,8 +9,8 @@
 //! spawn that respawns in place. Spawn IDs 3200–3219 are the badger's.
 //! It stands in `content/greyhaven/spawns/millbrook-farm.json` (#1564).
 
-/// The badger's creature spawn IDs.
-pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 3_200..=3_219;
+/// The badger's spawn ID.
+pub const BADGER: u32 = 3_200;
 /// The sett's mouth (XZ units): the bank behind it backs into the hedgerow and its opening
 /// faces west, toward the field. `content/greyhaven/dressing/millbrook-sett.json` places the
 /// den kit's mouth here.

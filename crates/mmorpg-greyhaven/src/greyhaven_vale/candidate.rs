@@ -41,7 +41,6 @@ pub const MAGIC: &[u8; 8] = b"MMTC\x01\0\0\0";
 /// in units per fine sample, row-major, over the coarse ground's bilinear surface
 /// ([`TerrainPatch`]). The patches lie inside the block.
 pub const MAGIC_FINE: &[u8; 8] = b"MMTC\x02\0\0\0";
-const HEADER: usize = MAGIC.len() + 8;
 
 /// Height offsets over the zone-grid block `[column, row]` + `columns` × `rows`, and finer
 /// ground over parts of it.
@@ -89,9 +88,6 @@ pub fn parse(source: &[u8]) -> Result<Option<Candidate>, String> {
         Some(magic) if magic == MAGIC_FINE => true,
         _ => return Err("not a terrain candidate (MMTC version 1 or 2)".to_owned()),
     };
-    if source.len() < HEADER {
-        return Err("not a terrain candidate (MMTC version 1 or 2)".to_owned());
-    }
     let mut read = Reader(&source[MAGIC.len()..]);
     let (cell, columns, rows) = ([read.u16()?, read.u16()?], read.u16()?, read.u16()?);
     let fits = |first: u16, count: u16, limit: u16| {

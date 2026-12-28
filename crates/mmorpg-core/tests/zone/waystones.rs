@@ -80,25 +80,25 @@ fn reaching_a_stone_unlocks_it_durably() {
     let mut zone = ZoneSimulation::with_content(ZONE, two_stone_content()).unwrap();
     zone.create_character(1, warden()).unwrap();
     zone.advance_tick().unwrap();
-    assert_eq!(zone.unlocked_waystones(1).unwrap(), WaystoneSet::EMPTY);
+    let unlocked = |zone: &ZoneSimulation, player| {
+        let view = zone.snapshot_for_player(player).unwrap();
+        view.viewer.waystones
+    };
+    assert_eq!(unlocked(&zone, 1), WaystoneSet::EMPTY);
 
     let (x, z) = stone_centre(GREYHAVEN_OUTPOST);
     let mut zone = placed(&zone, x + 700.0, z, 0);
     zone.advance_tick().unwrap();
-    let unlocked = zone.unlocked_waystones(1).unwrap();
-    assert_eq!(unlocked.iter().collect::<Vec<_>>(), [GREYHAVEN_OUTPOST]);
-    assert_eq!(
-        zone.snapshot_for_player(1).unwrap().viewer.waystones,
-        unlocked
-    );
+    let found = unlocked(&zone, 1);
+    assert_eq!(found.iter().collect::<Vec<_>>(), [GREYHAVEN_OUTPOST]);
 
     let record = zone
         .capture_character(1, CharacterId::new("explorer").unwrap())
         .unwrap();
-    assert_eq!(record.waystones, unlocked);
+    assert_eq!(record.waystones, found);
     let mut elsewhere = ZoneSimulation::with_content(ZoneId::new(6), seam_test::west()).unwrap();
     elsewhere.admit_character(7, &record).unwrap();
-    assert_eq!(elsewhere.unlocked_waystones(7).unwrap(), unlocked);
+    assert_eq!(unlocked(&elsewhere, 7), found);
 }
 
 #[test]

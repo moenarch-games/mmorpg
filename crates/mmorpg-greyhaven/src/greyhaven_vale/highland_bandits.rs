@@ -13,8 +13,6 @@
 
 use mmorpg_core::CreatureId;
 
-/// The garrison's creature spawn IDs.
-pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 1_000..=1_099;
 /// The crossbowman at the Lookout tower's foot.
 pub const LOOKOUT: CreatureId = CreatureId::new(1_030);
 /// The Lookout crossbowman keeps to the tower's foot.

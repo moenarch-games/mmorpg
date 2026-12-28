@@ -3,7 +3,7 @@
 //! before them, all in step, while `idle` wolves sleep far away and `crowd` wolves stand round
 //! each fighter, near enough for its strikes to consider and out of their path (#1653). Each
 //! measured tick counts the hurt-volume work every attack's resolution did: whole-body bound
-//! tests and the bodies they ruled out, bodies placed, volume tests and distance evaluations. Shared by `mmorpg-core`'s `hurt_step` test and `hurt_step_work` example.
+//! tests and the bodies they ruled out, bodies placed, volume tests and distance evaluations. Shared by `mmorpg-core`'s `hurt_step` test and `step_work` example.
 //! Counters only; nothing is timed.
 #![allow(dead_code)]
 

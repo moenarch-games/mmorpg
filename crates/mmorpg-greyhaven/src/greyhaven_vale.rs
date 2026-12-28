@@ -19,11 +19,11 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, OnceLock};
 
+use mmorpg_core::reach;
 use mmorpg_core::rng::splitmix64;
 use mmorpg_core::{Area, AreaId, Terrain, ZoneAreas};
 use mmorpg_core::{SpawnGrid, StaticCollider, XzBounds, ZoneContent, ZoneDefinition};
 
-pub mod adder;
 pub mod badger;
 pub mod barrowdown;
 pub mod base_seed;
@@ -35,7 +35,6 @@ pub mod candidate;
 pub mod cart;
 pub mod cave;
 pub mod cottages;
-pub mod crayfish;
 pub mod crossings;
 pub mod dens;
 pub mod design;
@@ -46,12 +45,12 @@ pub mod economy;
 pub mod farmland;
 pub mod fen_pack;
 pub mod fenford;
+#[cfg(test)]
 mod files;
 pub(crate) mod finds;
 pub mod flock;
 pub mod fort;
 pub mod granary;
-pub mod hamlet_creatures;
 pub mod hamlet_stories;
 pub mod highland_bandits;
 pub mod highlands;
@@ -62,10 +61,8 @@ pub mod kit_buildings;
 pub mod landmarks;
 pub mod landscape;
 pub mod layout;
-pub mod lynx;
 pub mod market;
 pub mod marsh;
-pub mod marsh_creatures;
 pub mod marshal_house;
 pub mod millbrook_defence;
 pub mod ore;
@@ -75,7 +72,6 @@ pub mod powder_watch;
 pub mod practice_yard;
 pub mod quests;
 pub mod raid;
-pub mod ram;
 pub mod rares;
 pub mod redbrand_patrol;
 pub mod refinement;
@@ -89,9 +85,7 @@ pub mod settlements;
 pub mod shrine;
 pub mod signal_post;
 pub(crate) mod spawns;
-pub mod stag;
 pub mod structures;
-pub mod toad;
 pub mod traps;
 pub mod units;
 pub mod vale;
@@ -173,22 +167,6 @@ pub const AUTHORED: [XzBounds; 2] = [
     },
     marsh::BOUNDS,
 ];
-
-/// Chebyshev distance (units) from `(x, z)` to the first regions ([`AUTHORED`]): positive
-/// outside them, zero or negative inside.
-#[must_use]
-pub fn beyond_authored(x: i32, z: i32) -> i64 {
-    AUTHORED
-        .iter()
-        .map(|bounds| {
-            let over = |value: i32, low: i32, high: i32| {
-                (i64::from(low) - i64::from(value)).max(i64::from(value) - i64::from(high))
-            };
-            over(x, bounds.min[0], bounds.max[0]).max(over(z, bounds.min[1], bounds.max[1]))
-        })
-        .min()
-        .unwrap_or(i64::MAX)
-}
 
 /// Whether `(x, z)` lies in the first regions (half-open, like every rectangle here).
 #[must_use]
@@ -319,12 +297,8 @@ pub mod ids {
     /// The Greyfang cave's rock walls and roof slab (#159).
     pub const CAVE_WALLS: RangeInclusive<u32> = 540..=546;
     pub const CAVE_ROOF: u32 = 547;
-    /// Authored outer-cave floor slabs, slope and elevated shelf (#639).
-    pub const CAVE_FLOORS: RangeInclusive<u32> = 640..=643;
-    pub const CAVE_LEDGE: RangeInclusive<u32> = 644..=645;
-    /// Hanging rock in the public chambers and stone jambs at the north mouth.
+    /// Hanging rock in the public chambers.
     pub const CAVE_CEILING_DETAILS: RangeInclusive<u32> = 660..=663;
-    pub const CAVE_ENTRANCE_DETAILS: RangeInclusive<u32> = 664..=665;
     /// The sealed threshold to Redbrand Hollow's deeper cave, in the inner chamber (#160).
     pub const CAVE_THRESHOLD: u32 = 548;
     /// The Sunken Shrine (#274): asset-tooling's shrine kit's modules (#431), which collide as the
@@ -459,9 +433,7 @@ pub fn footprint_at(x: i32, z: i32) -> Option<AreaId> {
     REGIONS
         .iter()
         .flat_map(|region| region.areas)
-        .filter(|(_, _, bounds)| {
-            x >= bounds.min[0] && x < bounds.max[0] && z >= bounds.min[1] && z < bounds.max[1]
-        })
+        .filter(|(_, _, bounds)| bounds.contains(x, z))
         .map(|&(id, ..)| id)
         .min()
 }
@@ -483,10 +455,7 @@ const TURN_RADIUS_UNITS: i64 = 400;
 /// curve from [`TURN_RADIUS_UNITS`] (or half the shorter leg) before the corner to as far after
 /// it, so a road bends instead of turning on the spot.
 fn rounded_turns(points: &[[i32; 2]]) -> Vec<[i32; 2]> {
-    let length = |a: [i32; 2], b: [i32; 2]| {
-        let (dx, dz) = (i64::from(b[0] - a[0]), i64::from(b[1] - a[1]));
-        i64::try_from((dx * dx + dz * dz).unsigned_abs().isqrt()).unwrap_or(0)
-    };
+    use design::length;
     let toward = |from: [i32; 2], to: [i32; 2], distance: i64| {
         let span = length(from, to).max(1);
         [0, 1].map(|axis| {
@@ -827,8 +796,7 @@ pub mod lake {
 }
 
 /// The heart's ground wherever no cave flattens it: the basin's terraces and their ways down
-/// (#423), less the lake's basin (#274). Round the heart the designed landscape takes over
-/// (#816), so the old outer hills, ridges and escarpment no longer shape it.
+/// (#423), less the lake's basin (#274). Round the heart the designed landscape takes over (#816).
 fn open_ground(x: i32, z: i32) -> i32 {
     lake::shore_ground(x, z, basin::height_at(x, z).unwrap_or(0)) - lake::depth(x, z)
 }
@@ -876,12 +844,7 @@ fn point_along(points: &[[i32; 2]], along: i64) -> [i32; 2] {
     let mut run = 0_i64;
     for pair in points.windows(2) {
         let (a, b) = (pair[0], pair[1]);
-        let span = i64::try_from(
-            (i64::from(b[0] - a[0]).pow(2) + i64::from(b[1] - a[1]).pow(2))
-                .unsigned_abs()
-                .isqrt(),
-        )
-        .unwrap_or(0);
+        let span = design::length(a, b);
         if run + span >= along && span > 0 {
             let t = along - run;
             let at = |from: i32, to: i32| {
@@ -1249,21 +1212,25 @@ fn lowest_corner(min: [i32; 2], max: [i32; 2]) -> i32 {
     corners(min, max).into_iter().min().unwrap_or(0)
 }
 
-/// A box standing on y = 0 over an authored footprint.
-const fn standing(id: u32, min: [i32; 2], max: [i32; 2], height: i32) -> StaticCollider {
-    StaticCollider::over_footprint(id, min, max, 0, height)
-}
-
 /// A box over an authored footprint, resting on the terrain there (#159). A structure a terrain
 /// refinement moves (#1598, [`world_changes::moved_from`]) keeps the footing it had on the ground
 /// the move was authored on, as its art does; [`colliders`] then moves it.
 fn on_terrain(id: u32, min: [i32; 2], max: [i32; 2], height: i32) -> StaticCollider {
-    let mut collider = standing(id, min, max, height);
-    collider.position[1] += match world_changes::moved_from(id) {
+    let base = match world_changes::moved_from(id) {
         Some(base) => footing_on(ground_under_refinements(base), min, max),
         None => footing(min, max),
     };
-    collider
+    StaticCollider::over_footprint(id, min, max, base, height)
+}
+
+/// A trunk of half-width `half` centred on `(x, z)`, on its footing.
+fn trunk(id: u32, x: i32, z: i32, half: i32) -> StaticCollider {
+    let base = footing([x - half, z - half], [x + half, z + half]);
+    StaticCollider {
+        id,
+        position: [x, base + woods::TRUNK_HEIGHT / 2, z],
+        half_extents: [half, woods::TRUNK_HEIGHT / 2, half],
+    }
 }
 
 /// The zone's terrain with only the first `count` adopted refinements (#1598): the ground a later
@@ -1375,12 +1342,7 @@ fn trees() -> Vec<StaticCollider> {
                 continue;
             }
             // On the rim (#423).
-            let base = footing([x - half, z - half], [x + half, z + half]);
-            let collider = StaticCollider {
-                id: next_id,
-                position: [x, base + woods::TRUNK_HEIGHT / 2, z],
-                half_extents: [half, woods::TRUNK_HEIGHT / 2, half],
-            };
+            let collider = trunk(next_id, x, z, half);
             if !clear_of_roads(&collider) {
                 continue;
             }
@@ -1412,12 +1374,7 @@ fn trees() -> Vec<StaticCollider> {
                     continue;
                 }
                 let half = 30 + jitter(24) % 16;
-                let base = footing([x - half, z - half], [x + half, z + half]);
-                let collider = StaticCollider {
-                    id: next_id,
-                    position: [x, base + woods::TRUNK_HEIGHT / 2, z],
-                    half_extents: [half, woods::TRUNK_HEIGHT / 2, half],
-                };
+                let collider = trunk(next_id, x, z, half);
                 if !clear_of_roads(&collider) || near_structure(&collider) {
                     continue;
                 }
@@ -1429,11 +1386,7 @@ fn trees() -> Vec<StaticCollider> {
         }
     }
     // New canopy patches are authored separately so older forest identities remain stable.
-    let posts: Vec<_> = units::creature_spawns()
-        .into_iter()
-        .map(|unit| unit.position)
-        .chain(units::npcs().into_iter().map(|unit| unit.position))
-        .collect();
+    let posts = standing_points();
     for forest in &landscape::data().forests {
         for row in 0..forest.cells[1] {
             for column in 0..forest.cells[0] {
@@ -1471,12 +1424,7 @@ fn trees() -> Vec<StaticCollider> {
                 }) {
                     continue;
                 }
-                let base = footing([x - half, z - half], [x + half, z + half]);
-                let collider = StaticCollider {
-                    id: next_id,
-                    position: [x, base + woods::TRUNK_HEIGHT / 2, z],
-                    half_extents: [half, woods::TRUNK_HEIGHT / 2, half],
-                };
+                let collider = trunk(next_id, x, z, half);
                 if !clear_of_roads(&collider) || near_structure(&collider) {
                     continue;
                 }
@@ -1558,11 +1506,7 @@ fn region_forest_trees() -> Vec<StaticCollider> {
     let mut trees = Vec::new();
     let mut next_id = *ids::REGION_TREES.start();
     // Creature and NPC posts keep a wandering creature's reach (7 m) clear, and the crags 2 m.
-    let posts: Vec<_> = units::creature_spawns()
-        .into_iter()
-        .map(|unit| unit.position)
-        .chain(units::npcs().into_iter().map(|unit| unit.position))
-        .collect();
+    let posts = standing_points();
     let near_crag = |x: i32, z: i32| {
         highlands::CRAGS.iter().any(|&(min, max, _)| {
             x > min[0] - 200 && x < max[0] + 200 && z > min[1] - 200 && z < max[1] + 200
@@ -1604,12 +1548,7 @@ fn region_forest_trees() -> Vec<StaticCollider> {
                     continue;
                 }
                 let half = 30 + jitter(40) % 16;
-                let base = footing([x - half, z - half], [x + half, z + half]);
-                let collider = StaticCollider {
-                    id: next_id,
-                    position: [x, base + woods::TRUNK_HEIGHT / 2, z],
-                    half_extents: [half, woods::TRUNK_HEIGHT / 2, half],
-                };
+                let collider = trunk(next_id, x, z, half);
                 if !clear_of_roads(&collider) || near_structure(&collider) {
                     continue;
                 }
@@ -1658,24 +1597,11 @@ fn region_boulders(existing: &[StaticCollider]) -> Vec<StaticCollider> {
             block(min, max, &mut buckets);
         }
     }
-    let posts: Vec<_> = units::creature_spawns()
-        .into_iter()
-        .map(|unit| unit.position)
-        .chain(units::npcs().into_iter().map(|unit| unit.position))
-        .collect();
+    let posts = standing_points();
     let mut boulders = Vec::new();
     let mut next_id = *ids::REGION_BOULDERS.start();
     for field in &design::data().rockfields {
-        let [min, max] = {
-            let mut bounds = [[i32::MAX; 2], [i32::MIN; 2]];
-            for point in &field.polygon {
-                for axis in 0..2 {
-                    bounds[0][axis] = bounds[0][axis].min(point[axis]);
-                    bounds[1][axis] = bounds[1][axis].max(point[axis]);
-                }
-            }
-            bounds
-        };
+        let [min, max] = design::polygon_bounds(&field.polygon);
         let spacing = field.spacing;
         for row in 0..=(max[1] - min[1]) / spacing {
             for column in 0..=(max[0] - min[0]) / spacing {
@@ -1788,46 +1714,19 @@ fn segment_clears_rectangle(a: [i32; 2], b: [i32; 2], min: [i32; 2], max: [i32; 
     if gap(a[0], b[0], 0) >= reach || gap(a[1], b[1], 1) >= reach {
         return true;
     }
-    let clearance = i128::from(ROAD_CLEARANCE_UNITS);
-    let clearance_squared = clearance * clearance;
     let corners = [min, [max[0], min[1]], max, [min[0], max[1]]];
-    let inside = |point: [i32; 2]| {
-        (min[0]..=max[0]).contains(&point[0]) && (min[1]..=max[1]).contains(&point[1])
-    };
-    if inside(a) || inside(b) {
-        return false;
-    }
     for edge in 0..4 {
         if segments_intersect(a, b, corners[edge], corners[(edge + 1) % 4]) {
             return false;
         }
     }
-    let point_to_rectangle = |point: [i32; 2]| {
-        let dx = i128::from((min[0] - point[0]).max(point[0] - max[0]).max(0));
-        let dz = i128::from((min[1] - point[1]).max(point[1] - max[1]).max(0));
-        dx * dx + dz * dz
-    };
-    if point_to_rectangle(a) < clearance_squared || point_to_rectangle(b) < clearance_squared {
-        return false;
-    }
-    let direction = [
-        i128::from(b[0]) - i128::from(a[0]),
-        i128::from(b[1]) - i128::from(a[1]),
-    ];
-    let length_squared = direction[0] * direction[0] + direction[1] * direction[1];
-    corners.iter().all(|corner| {
-        let offset = [
-            i128::from(corner[0]) - i128::from(a[0]),
-            i128::from(corner[1]) - i128::from(a[1]),
-        ];
-        let along = offset[0] * direction[0] + offset[1] * direction[1];
-        if along <= 0 || along >= length_squared {
-            // The nearest segment point is an endpoint, already measured above.
-            return true;
-        }
-        let cross = direction[0] * offset[1] - direction[1] * offset[0];
-        cross * cross >= clearance_squared * length_squared
-    })
+    let clearance_squared = u128::from(ROAD_CLEARANCE_UNITS.unsigned_abs()).pow(2);
+    let clear = |squared: u128| squared >= clearance_squared;
+    clear(reach::box_distance_squared(a, min, max))
+        && clear(reach::box_distance_squared(b, min, max))
+        && corners
+            .iter()
+            .all(|&corner| clear(reach::segment_distance_squared(corner, a, b)))
 }
 
 fn segments_intersect(a: [i32; 2], b: [i32; 2], c: [i32; 2], d: [i32; 2]) -> bool {
@@ -1954,33 +1853,8 @@ fn rope_rock(mesh: &mmorpg_core::StaticMesh) -> Option<StaticCollider> {
 
 /// The highest upward-facing surface of `mesh` over `(x, z)` (units), if any.
 fn surface_at(mesh: &mmorpg_core::StaticMesh, [x, z]: [i32; 2]) -> Option<i32> {
-    let point = |index: u32| {
-        let v = mesh.vertices[index as usize];
-        [
-            i64::from(mesh.position[0] + v[0]),
-            i64::from(mesh.position[1] + v[1]),
-            i64::from(mesh.position[2] + v[2]),
-        ]
-    };
-    let (x, z) = (i64::from(x), i64::from(z));
-    mesh.triangles
-        .iter()
-        .filter_map(|&[a, b, c]| {
-            let [a, b, c] = [point(a), point(b), point(c)];
-            // Twice the triangle's signed area on XZ; outward winding faces up when negative.
-            let area = (b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]);
-            if area >= 0 {
-                return None;
-            }
-            let wa = (b[0] - x) * (c[2] - z) - (b[2] - z) * (c[0] - x);
-            let wb = (c[0] - x) * (a[2] - z) - (c[2] - z) * (a[0] - x);
-            let wc = area - wa - wb;
-            if wa > 0 || wb > 0 || wc > 0 {
-                return None;
-            }
-            let y = (wa * a[1] + wb * b[1] + wc * c[1]) / area;
-            i32::try_from(y).ok()
-        })
+    basin_rim::faces(mesh)
+        .filter_map(|face| face.height_at(i64::from(x), i64::from(z)))
         .max()
 }
 
@@ -2015,9 +1889,7 @@ impl Rope {
         );
         let base = footing(low, high);
         let top = host.position[1] + host.half_extents[1];
-        let mut collider = standing(id, low, high, top - base);
-        collider.position[1] += base;
-        collider
+        StaticCollider::over_footprint(id, low, high, base, top - base)
     }
 }
 
@@ -2071,8 +1943,8 @@ pub fn landscape_rock_top(at: [i32; 2]) -> Option<i32> {
     quarry_rock_top(at).max(basin_rim::rock_top(at))
 }
 
-/// Where Greyhaven's creatures and NPCs stand at their spawns (units), for authoring tools: the
-/// basin rim's rock band keeps clear of them (#1195, `content/greyhaven/authoring/basin_rim.py`).
+/// Where Greyhaven's creatures and NPCs stand at their spawns (units): trees, boulders and the
+/// basin rim's rock band keep clear of them (#1195, `content/greyhaven/authoring/basin_rim.py`).
 #[must_use]
 pub fn standing_points() -> Vec<[i32; 2]> {
     units::creature_spawns()
@@ -2116,9 +1988,7 @@ fn ladder((id, (min, max, height)): (u32, ([i32; 2], [i32; 2], i32))) -> StaticC
     let (low, high) = ([middle - 30, max[1]], [middle + 30, max[1] + 10]);
     let base = footing(low, high);
     let top = footing(min, max) + height;
-    let mut collider = standing(id, low, high, top - base);
-    collider.position[1] += base;
-    collider
+    StaticCollider::over_footprint(id, low, high, base, top - base)
 }
 
 /// Which collision is climbable (#490): a property of what is drawn, in the art's data
@@ -2277,7 +2147,8 @@ pub fn structure_pieces() -> Vec<mmorpg_core::StructurePiece> {
 /// blocks the way.
 #[must_use]
 pub fn watch_post() -> Vec<mmorpg_core::StructurePiece> {
-    let [west, east, deck] = [460, 461, 462];
+    let west = *ids::WATCH_POST.start();
+    let (east, deck) = (west + 1, west + 2);
     let wall = |id: u32, body: u32, x: i32, name: &str, rubble: Option<mmorpg_core::PieceBox>| {
         mmorpg_core::StructurePiece {
             id: mmorpg_core::PieceId::new(id),
@@ -2317,13 +2188,8 @@ pub fn watch_post() -> Vec<mmorpg_core::StructurePiece> {
     ]
 }
 
-/// Whether `mesh` is a piece of the invisible boundary wall (#810), which clients never draw.
-#[must_use]
-pub fn is_boundary_wall(mesh: &mmorpg_core::StaticMesh) -> bool {
-    is_boundary_wall_id(mesh.id)
-}
-
-/// Whether the static body `id` is a piece of the invisible boundary wall (#810).
+/// Whether the static body `id` is a piece of the invisible boundary wall (#810), which clients never
+/// draw.
 #[must_use]
 pub fn is_boundary_wall_id(id: u32) -> bool {
     ids::BOUNDARY_WALLS.contains(&id)

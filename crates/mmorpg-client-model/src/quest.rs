@@ -977,7 +977,7 @@ pub fn mechanism_in_reach(
 #[must_use]
 pub fn shrine_status(
     seals: &[mmorpg_core::SealView],
-    wards: &[mmorpg_core::WardView],
+    wards: &[mmorpg_core::WardState],
     tick: u64,
     content: &ZoneContent,
 ) -> Vec<String> {

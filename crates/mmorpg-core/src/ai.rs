@@ -281,16 +281,23 @@ impl ZoneSimulation {
         Ok(())
     }
 
-    /// Sets the [`Activity::Decide`] bit of every resting creature a player came near, by the
-    /// pace's own test, and of every one whose asleep body something changed (#1086).
-    pub(crate) fn wake_resting_creatures(&mut self) {
-        let mut scratch = std::mem::take(&mut self.creature_scratch);
-        self.world.take_disturbed_sleepers(&mut scratch.bodies);
-        for body in scratch.bodies.drain(..) {
+    /// Sets the [`Activity::Decide`] bit of every creature whose asleep body something changed (#1086).
+    pub(crate) fn wake_disturbed_sleepers(&mut self) {
+        let mut disturbed = std::mem::take(&mut self.creature_scratch.bodies);
+        self.world.take_disturbed_sleepers(&mut disturbed);
+        for body in disturbed.drain(..) {
             if let Some(EntityRef::Creature(id)) = crate::entity::entity_of(body) {
                 self.creatures.wake(Activity::Decide, id);
             }
         }
+        self.creature_scratch.bodies = disturbed;
+    }
+
+    /// Sets the [`Activity::Decide`] bit of every resting creature a player came near, by the
+    /// pace's own test, and of every one whose asleep body something changed (#1086).
+    pub(crate) fn wake_resting_creatures(&mut self) {
+        self.wake_disturbed_sleepers();
+        let mut scratch = std::mem::take(&mut self.creature_scratch);
         scratch.cells.clear();
         scratch.cells.extend(
             self.players

@@ -26,17 +26,7 @@ pub const STRONGHOLD: ([i32; 2], [i32; 2]) = ([-4_000, -56_000], [4_000, -49_600
 /// The lookout's knoll `(min, max)`.
 pub const LOOKOUT: ([i32; 2], [i32; 2]) = ([10_400, -40_400], [14_400, -36_400]);
 
-/// What a highland structure looks like.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Building {
-    /// A keep-style tower: the stronghold's and the lookout's.
-    Tower,
-    Palisade,
-    GatePost,
-    Tent,
-    Campfire,
-    Crate,
-}
+pub use super::settlements::Building;
 
 /// The stronghold and the lookout: `(kind, footprint min, footprint max, height)`.
 pub const BUILDINGS: &[(Building, [i32; 2], [i32; 2], i32)] = &[
@@ -105,30 +95,6 @@ pub const CRAGS: &[([i32; 2], [i32; 2], i32)] = &[
     ([17_200, -51_600], [18_000, -50_800], 1_200),
 ];
 
-/// Level ground `(min, max)`: the stronghold's yard and the lookout's knoll.
-const LEVEL: [([i32; 2], [i32; 2]); 2] = [STRONGHOLD, LOOKOUT];
-
-/// Whether `(x, z)` lies on level ground: the stronghold's yard or the lookout's knoll.
-#[must_use]
-pub fn level(x: i32, z: i32) -> bool {
-    distance_to_level(x, z) == 0
-}
-
-/// Chebyshev distance from `(x, z)` to the nearest level patch with its 4 m apron.
-fn distance_to_level(x: i32, z: i32) -> i64 {
-    const APRON: i32 = 400;
-    LEVEL
-        .iter()
-        .map(|(min, max)| {
-            let over = |value: i32, low: i32, high: i32| {
-                i64::from((low - APRON - value).max(value - high - APRON).max(0))
-            };
-            over(x, min[0], max[0]).max(over(z, min[1], max[1]))
-        })
-        .min()
-        .unwrap_or(i64::MAX)
-}
-
 /// The second major region beyond the Vale (#425): its ridge and high ground.
 pub const BANDIT_HIGHLANDS: AreaId = AreaId::new(12);
 
@@ -144,15 +110,6 @@ fn colliders() -> Vec<StaticCollider> {
         .zip(BUILDINGS)
         .map(|(id, &(_, min, max, height))| on_terrain(id, min, max, height))
         .collect()
-}
-
-/// The highland structure a collider ID belongs to (#425).
-#[must_use]
-pub fn building(id: u32) -> Option<Building> {
-    let index = id.checked_sub(*ids::HIGHLAND_BUILDINGS.start())?;
-    BUILDINGS
-        .get(usize::try_from(index).ok()?)
-        .map(|building| building.0)
 }
 
 /// The region's named area as `(id, name, half-open bounds)`.

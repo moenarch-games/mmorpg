@@ -47,6 +47,7 @@ use strum::{IntoEnumIterator, VariantArray};
 
 pub use geometry::Rect;
 use geometry::{Ellipse, Rng, polyline_distance, splitmix64, value_noise};
+use mmorpg_core::rng::{FNV1A, fnv1a};
 use mmorpg_core::{StaticCollider, XzBounds, trig};
 use mmorpg_greyhaven::greyhaven_vale::{self, SPAWN_PLAZA, dressing, ids};
 pub use outpost_grass::outpost_grass_placements;
@@ -567,11 +568,12 @@ fn rock_kind(collider: &StaticCollider) -> PropKind {
 
 pub fn visual_kind(collider: &StaticCollider) -> Option<PropKind> {
     let id = collider.id;
-    // The region's settlements and landmarks (#818) reuse the Vale's visuals.
-    if let Some(building) = greyhaven_vale::settlements::building(id) {
+    // The settlements and landmarks (#818), the farmland (#424), the highlands (#425) and the wetlands (#426)
+    // reuse the Vale's visuals.
+    if let Some(building) = greyhaven_vale::settlements::region_building(id) {
         use greyhaven_vale::settlements::Building;
         return Some(match building {
-            Building::House => PropKind::House,
+            Building::House | Building::Ruin => PropKind::House,
             Building::Farmhouse => PropKind::Farmhouse,
             Building::Barn => PropKind::Barn,
             Building::Windmill => PropKind::Windmill,
@@ -586,6 +588,8 @@ pub fn visual_kind(collider: &StaticCollider) -> Option<PropKind> {
             Building::Stone | Building::Waystone => PropKind::Waystone,
             Building::MineEntrance => PropKind::MineEntrance,
             Building::Rock => PropKind::Cliff,
+            Building::Palisade => PropKind::PalisadeSegment,
+            Building::GatePost => PropKind::GatePost,
         });
     }
     let kind = match id {
@@ -607,42 +611,6 @@ pub fn visual_kind(collider: &StaticCollider) -> Option<PropKind> {
         _ if ids::GATE_POSTS.contains(&id) => PropKind::GatePost,
         _ if ids::GRAVESTONES.contains(&id) => PropKind::Gravestone,
         _ if ids::FENCES.contains(&id) || ids::FARMLAND_FENCES.contains(&id) => PropKind::Fence,
-        // Farmland and Hamlets (#424) reuses the Vale's building visuals; its landmark tower is
-        // a keep, like the Eastwater watchtower.
-        _ if ids::FARMLAND_BUILDINGS.contains(&id) => {
-            use greyhaven_vale::farmland::Building;
-            match greyhaven_vale::farmland::building(id)? {
-                Building::House => PropKind::House,
-                Building::Farmhouse => PropKind::Farmhouse,
-                Building::Barn => PropKind::Barn,
-                Building::Windmill => PropKind::Windmill,
-                Building::Well => PropKind::Well,
-                Building::Tower => PropKind::Keep,
-            }
-        }
-        // Bandit Highlands (#425) reuses the Vale's camp, palisade and keep visuals; its crags
-        // are cliff rock.
-        _ if ids::HIGHLAND_BUILDINGS.contains(&id) => {
-            use greyhaven_vale::highlands::Building;
-            match greyhaven_vale::highlands::building(id)? {
-                Building::Tower => PropKind::Keep,
-                Building::Palisade => PropKind::PalisadeSegment,
-                Building::GatePost => PropKind::GatePost,
-                Building::Tent => PropKind::Tent,
-                Building::Campfire => PropKind::Campfire,
-                Building::Crate => PropKind::Crate,
-            }
-        }
-        // Marsh-Lake Wetlands (#426): the drowned watchtower is a keep, its standing stones are
-        // the Greyfang stones' waystones and the cottage is a ruined house, like Southmeadow's.
-        _ if ids::MARSH_BUILDINGS.contains(&id) => {
-            use greyhaven_vale::marsh::Building;
-            match greyhaven_vale::marsh::building(id)? {
-                Building::Tower => PropKind::Keep,
-                Building::Stone => PropKind::Waystone,
-                Building::Ruin => PropKind::House,
-            }
-        }
         _ if greyhaven_vale::landscape_rock(id) || ids::CAVE_WALLS.contains(&id) => PropKind::Cliff,
         ids::CAVE_ROOF => PropKind::CaveRoof,
         // The sealed threshold to the deeper cave (#160): a log barricade stand-in until the
@@ -1041,7 +1009,8 @@ fn unmasked_greyhaven_vale_scenery() -> Scenery {
             .static_meshes()
             .iter()
             .filter(|mesh| {
-                !greyhaven_vale::is_boundary_wall(mesh) && !greyhaven_vale::drawn_over(mesh.id)
+                !greyhaven_vale::is_boundary_wall_id(mesh.id)
+                    && !greyhaven_vale::drawn_over(mesh.id)
             })
             .cloned()
             .collect(),
@@ -1347,44 +1316,45 @@ impl Scenery {
     /// they move the revision, not this hash.
     #[must_use]
     pub fn stable_hash(&self) -> u64 {
-        let mut hash = Fnv::default();
+        let mut hash = FNV1A;
+        let mut write = |bytes: &[u8]| hash = fnv1a(hash, bytes);
         for prop in &self.props {
-            hash.write(prop.kind.name().as_bytes());
+            write(prop.kind.name().as_bytes());
             for value in prop.position.iter().chain(&prop.half_extents) {
-                hash.write(&value.to_be_bytes());
+                write(&value.to_be_bytes());
             }
-            hash.write(&prop.yaw.to_be_bytes());
-            hash.write(&prop.scale_permille.to_be_bytes());
-            hash.write(&prop.collider.map_or(u64::MAX, u64::from).to_be_bytes());
+            write(&prop.yaw.to_be_bytes());
+            write(&prop.scale_permille.to_be_bytes());
+            write(&prop.collider.map_or(u64::MAX, u64::from).to_be_bytes());
         }
         for road in &self.roads {
-            hash.write(road.name.as_bytes());
-            hash.write(&road.half_width.to_be_bytes());
+            write(road.name.as_bytes());
+            write(&road.half_width.to_be_bytes());
             for point in road.points.iter().flatten() {
-                hash.write(&point.to_be_bytes());
+                write(&point.to_be_bytes());
             }
         }
         for water in &self.water {
-            hash.write(water.name.as_bytes());
+            write(water.name.as_bytes());
             for value in water.centre.iter().chain(&water.radii) {
-                hash.write(&value.to_be_bytes());
+                write(&value.to_be_bytes());
             }
-            hash.write(&water.surface.to_be_bytes());
+            write(&water.surface.to_be_bytes());
         }
         for patch in &self.surfaces {
-            hash.write(&patch.id.to_be_bytes());
-            hash.write(&[patch.kind.code()]);
+            write(&patch.id.to_be_bytes());
+            write(&[patch.kind.code()]);
             for value in patch.centre.iter().chain(&patch.radii) {
-                hash.write(&value.to_be_bytes());
+                write(&value.to_be_bytes());
             }
         }
         for grid in [self.terrain_grid(1_000), self.far_terrain_grid(6_000)] {
             for (height, color) in grid.heights.iter().zip(&grid.colors) {
-                hash.write(&height.to_be_bytes());
-                hash.write(color);
+                write(&height.to_be_bytes());
+                write(color);
             }
         }
-        hash.0
+        hash
     }
 
     /// Units from `point` to the nearest road's edge; zero or less on a road.
@@ -2207,23 +2177,6 @@ impl Placer<'_> {
             {
                 placed += 1;
             }
-        }
-    }
-}
-
-/// 64-bit FNV-1a.
-struct Fnv(u64);
-
-impl Default for Fnv {
-    fn default() -> Self {
-        Self(0xcbf2_9ce4_8422_2325)
-    }
-}
-
-impl Fnv {
-    fn write(&mut self, bytes: &[u8]) {
-        for byte in bytes {
-            self.0 = (self.0 ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3);
         }
     }
 }

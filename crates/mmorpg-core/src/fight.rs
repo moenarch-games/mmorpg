@@ -512,11 +512,7 @@ fn in_metres(point: [f32; 3]) -> V {
 fn parts_in_units(parts: &Parts) -> Parts {
     let line = |line: Line| line.map(in_units);
     Parts {
-        capsules: parts.capsules.map(|capsule| Capsule {
-            a: in_units(capsule.a),
-            b: in_units(capsule.b),
-            r: capsule.r * UNITS,
-        }),
+        capsules: parts.capsules.map(|capsule| capsule_in_units(&capsule)),
         hand: in_units(parts.hand),
         off: in_units(parts.off),
         weapon: line(parts.weapon),
@@ -802,8 +798,7 @@ impl ZoneSimulation {
         let Some(body) = self.world.body(body_id(unit)) else {
             return Ok(());
         };
-        let grounded = crate::zone::is_grounded(&self.world, body)?
-            || crate::zone::is_cradled(&self.world, body);
+        let grounded = self.world.grounded(body.id()) || crate::zone::is_cradled(&self.world, body);
         let velocity = body.velocity();
         let mut presses = self
             .fight_frames
@@ -1679,13 +1674,7 @@ impl ZoneSimulation {
             return [0, 0];
         }
         // The step is written for a body of the reference height.
-        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
-        let speed = libm::roundf(
-            metres
-                * (HEIGHT / sim_fight::figure::REFERENCE_HEIGHT)
-                * UNITS
-                * crate::physics::SUBUNITS_PER_UNIT as f32,
-        ) as i32;
+        let speed = subunits(metres * (HEIGHT / sim_fight::figure::REFERENCE_HEIGHT));
         [
             crate::trig::checked_scale(speed, x).unwrap_or(0),
             crate::trig::checked_scale(speed, z).unwrap_or(0),
@@ -2342,8 +2331,32 @@ impl ZoneSimulation {
     }
 
     /// The attack in progress of `creature_id`, its index among its foe's.
-    fn foe_attack(&self, creature_id: crate::CreatureId) -> Option<u8> {
-        Some(self.creatures.get(&creature_id)?.foe.foe.act?.attack)
+    fn foe_attack(
+        &self,
+        creature_id: crate::CreatureId,
+        kind: &'static sim_fight::FoeKind,
+    ) -> Option<&'static sim_fight::foe::Attack> {
+        kind.attack(self.creatures.get(&creature_id)?.foe.foe.act?.attack)
+    }
+
+    /// The blow a foe has begun lands on `target`, the one unit it strikes.
+    fn foe_strikes(
+        &mut self,
+        creature_id: crate::CreatureId,
+        kind: &'static sim_fight::FoeKind,
+        target: EntityRef,
+    ) -> Result<(), ZoneError> {
+        if let Some(creature) = self.creatures.get_mut(&creature_id) {
+            creature.foe.foe.struck(unit_code(target));
+        }
+        let Some(attack) = self.foe_attack(creature_id, kind) else {
+            return Ok(());
+        };
+        self.foe_lands(
+            creature_id,
+            target,
+            (attack.damage_percent, attack.reaction, attack.throw_cm),
+        )
     }
 
     /// A foe's weapon cuts this tick: its line is sampled between the last tick's pose and this
@@ -2397,20 +2410,7 @@ impl ZoneSimulation {
         let Some(target) = struck else {
             return Ok(());
         };
-        if let Some(creature) = self.creatures.get_mut(&creature_id) {
-            creature.foe.foe.struck(unit_code(target));
-        }
-        let Some(attack) = self
-            .foe_attack(creature_id)
-            .and_then(|index| kind.attack(index))
-        else {
-            return Ok(());
-        };
-        self.foe_lands(
-            creature_id,
-            target,
-            (attack.damage_percent, attack.reaction, attack.throw_cm),
-        )
+        self.foe_strikes(creature_id, kind, target)
     }
 
     /// A foe's head is driven at its prey this tick: the prey, if the head meets its body.
@@ -2440,20 +2440,7 @@ impl ZoneSimulation {
         if sim_fight::sweep::touch([head.a, head.b], &capsules, head.r).is_none() {
             return Ok(());
         }
-        if let Some(creature) = self.creatures.get_mut(&creature_id) {
-            creature.foe.foe.struck(unit_code(prey));
-        }
-        let Some(attack) = self
-            .foe_attack(creature_id)
-            .and_then(|index| kind.attack(index))
-        else {
-            return Ok(());
-        };
-        self.foe_lands(
-            creature_id,
-            prey,
-            (attack.damage_percent, attack.reaction, attack.throw_cm),
-        )
+        self.foe_strikes(creature_id, kind, prey)
     }
 
     /// A heavy blow's ring lands: every unit the foe fights that stands on the ground inside
@@ -2465,13 +2452,10 @@ impl ZoneSimulation {
         centre: V,
         radius: f32,
     ) -> Result<(), ZoneError> {
-        let Some(attack) = self
-            .foe_attack(creature_id)
-            .and_then(|index| kind.attack(index))
+        let Some(ring) = self
+            .foe_attack(creature_id, kind)
+            .and_then(|attack| attack.ring)
         else {
-            return Ok(());
-        };
-        let Some(ring) = attack.ring else {
             return Ok(());
         };
         let struck = self
@@ -2544,20 +2528,16 @@ impl ZoneSimulation {
         }
         if reaction == Reaction::Knockback && self.unit_alive_now(target) {
             let from = self.unit_position(source)?;
-            let at = self.unit_position(target)?;
-            let mut away = [i64::from(at[0] - from[0]), i64::from(at[2] - from[2])];
-            if away == [0, 0] {
-                let facing = self.creatures.get(&creature_id).map_or(0, |c| c.facing);
-                let (x, z) = crate::trig::direction(facing);
-                away = [i64::from(x), i64::from(z)];
-            }
-            self.knock_back(
+            let facing = self.creatures.get(&creature_id).map_or(0, |c| c.facing);
+            let (x, z) = crate::trig::direction(facing);
+            self.knock_away(
                 target,
-                away,
+                [from[0], from[2]],
+                [i64::from(x), i64::from(z)],
                 i32::try_from(throw_cm).unwrap_or(i32::MAX),
                 None,
                 crate::HitReaction::Knockback,
-            );
+            )?;
         }
         Ok(())
     }

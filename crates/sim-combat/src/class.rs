@@ -48,6 +48,16 @@ pub enum PlayerClass {
 }
 
 impl PlayerClass {
+    /// The class [`Self::name`] names.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        let named = |class: &Self| class.name() == name;
+        <Self as strum::VariantArray>::VARIANTS
+            .iter()
+            .copied()
+            .find(named)
+    }
+
     #[must_use]
     pub const fn from_code(code: u8) -> Option<Self> {
         match code {

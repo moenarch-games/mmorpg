@@ -19,7 +19,7 @@ use crate::ability::{AbilityEffect, CORPSE_WINDOW_TICKS, ids, learned};
 use crate::creature::Life;
 use crate::{
     Ability, Aura, AuraKind, CreatureId, EntityRef, ErrorCode, MAX_MINIONS, PlayerId,
-    RAISE_DEAD_LIMIT, ZoneError, ZoneEvent, ZoneSimulation,
+    RAISE_DEAD_LIMIT, ZoneError, ZoneSimulation,
 };
 
 /// A Necromancer spends a corpse within this distance (30 m).
@@ -131,15 +131,7 @@ impl ZoneSimulation {
             });
         }
         for (player_id, aura) in removed {
-            let target = EntityRef::Player(player_id);
-            self.notify_units(
-                [Some(aura.caster), Some(target)],
-                ZoneEvent::AuraRemoved {
-                    source: aura.caster,
-                    target,
-                    ability: aura.ability,
-                },
-            );
+            self.notify_aura_removed(EntityRef::Player(player_id), aura);
         }
     }
 }

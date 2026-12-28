@@ -140,7 +140,8 @@ pub fn polyline_distance_squared(point: [i32; 2], points: &[[i32; 2]]) -> Option
 
 /// The squared XZ distance from `point` to the bounding box of `a`–`b`, zero inside it or where
 /// an offset is too large to square in 64 bits: never more than [`segment_distance_squared`].
-const fn box_distance_squared(point: [i32; 2], a: [i32; 2], b: [i32; 2]) -> u128 {
+#[must_use]
+pub const fn box_distance_squared(point: [i32; 2], a: [i32; 2], b: [i32; 2]) -> u128 {
     const NARROW: u64 = 1 << 31;
     let (x, z) = (
         axis_gap(point[0], a[0], b[0]),

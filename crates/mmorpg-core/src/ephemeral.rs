@@ -1,7 +1,7 @@
 //! Temporary maximum-level builds, admitted by a mode host rather than player commands.
 use crate::{
-    CharacterPersistence, CharacterRecord, ClassChoice, Equipment, Inventory, InventoryError,
-    ItemId, MAX_PLAYER_LEVEL, PlayerClass, PlayerId, ZoneError, ZoneSimulation,
+    CharacterPersistence, ClassChoice, Equipment, Inventory, InventoryError, ItemId,
+    MAX_PLAYER_LEVEL, PlayerClass, PlayerId, ZoneError, ZoneSimulation,
 };
 
 /// Validated appearance and equipped catalog items. No durable identity or progression is carried.
@@ -21,7 +21,6 @@ impl EphemeralCharacterBuild {
         })
     }
     /// Existing catalog choices: class-primary weapon, then the catalog's available armor.
-    /// There are currently no item-level or class equipment restrictions in this catalog.
     pub fn standard(class: ClassChoice) -> Result<Self, InventoryError> {
         let weapon = match class.class {
             PlayerClass::Warden | PlayerClass::Rogue => 3,
@@ -35,14 +34,6 @@ impl EphemeralCharacterBuild {
             class,
             [weapon, 5, 6, 7, 8, 9].map(|id| Some(ItemId::new(id))),
         )
-    }
-    /// Reuse only the existing appearance/equipped selection; never copy progress or identity.
-    #[must_use]
-    pub fn from_character(record: &CharacterRecord) -> Self {
-        Self {
-            class: record.class,
-            equipment: record.equipment,
-        }
     }
     #[must_use]
     pub const fn class(&self) -> ClassChoice {

@@ -15,29 +15,9 @@ use mmorpg_core::raid::MAX_RAID_PHASES;
 use mmorpg_core::{DAY_TICKS, HOUR_TICKS};
 use mmorpg_core::{TICK_HZ, long_ticks_from_ms};
 
-macro_rules! source {
-    ($incident:literal) => {
-        (
-            $incident,
-            include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../content/greyhaven/incidents/",
-                $incident,
-                ".json"
-            )),
-        )
-    };
-}
-
-const FILES: Files<'static> = [
-    source!("raid"),
-    source!("cart"),
-    source!("hunt"),
-    source!("crossing"),
-    source!("supply"),
-    source!("flock"),
-    source!("patrol"),
-];
+const FILES: Files<'static> = mmorpg_core::content_files!("greyhaven/incidents":
+    "raid", "cart", "hunt", "crossing", "supply", "flock", "patrol",
+);
 
 fn path(incident: &str) -> String {
     format!("greyhaven/incidents/{incident}.json")
@@ -465,16 +445,8 @@ fn within<S: serde::de::DeserializeOwned, T>(
         .map_err(|error| format!("incidents/{incident}.json: {error}"))
 }
 
-fn version(version: u32) -> Result<(), String> {
-    if version == 1 {
-        Ok(())
-    } else {
-        Err(format!("unknown version {version}"))
-    }
-}
-
 fn parse_raid(source: RaidSource) -> Result<RaidTuning, String> {
-    version(source.version)?;
+    sources::version(source.version)?;
     let RaidSource {
         trigger,
         forewarning,
@@ -569,7 +541,7 @@ fn parse_raid(source: RaidSource) -> Result<RaidTuning, String> {
 }
 
 fn parse_cart(source: CartSource) -> Result<CartTuning, String> {
-    version(source.version)?;
+    sources::version(source.version)?;
     let CartSource {
         ambush,
         outcome,
@@ -598,7 +570,7 @@ fn parse_cart(source: CartSource) -> Result<CartTuning, String> {
 }
 
 fn parse_hunt(source: HuntSource) -> Result<HuntTuning, String> {
-    version(source.version)?;
+    sources::version(source.version)?;
     let days = source.confrontation.confrontation_days;
     Ok(HuntTuning {
         confrontation_days: odds(days.days, days.of, "confrontation.confrontation_days")?,
@@ -611,7 +583,7 @@ fn parse_hunt(source: HuntSource) -> Result<HuntTuning, String> {
 }
 
 fn parse_crossing(source: CrossingSource) -> Result<CrossingTuning, String> {
-    version(source.version)?;
+    sources::version(source.version)?;
     let strike_reach_units = metres(source.cart.strike_reach_m, "cart.strike_reach_m")?;
     if strike_reach_units <= mmorpg_core::crossing::STRIKE_STOP_UNITS {
         return Err(format!(
@@ -631,7 +603,7 @@ fn parse_crossing(source: CrossingSource) -> Result<CrossingTuning, String> {
 }
 
 fn parse_supply(source: SupplySource) -> Result<SupplyTuning, String> {
-    version(source.version)?;
+    sources::version(source.version)?;
     Ok(SupplyTuning {
         intercept_radius_units: metres(source.interception.radius_m, "interception.radius_m")?,
         march_ticks: seconds(source.timing.march_minutes * 60.0, "timing.march_minutes")?,
@@ -640,7 +612,7 @@ fn parse_supply(source: SupplySource) -> Result<SupplyTuning, String> {
 }
 
 fn parse_flock(source: FlockSource) -> Result<FlockTuning, String> {
-    version(source.version)?;
+    sources::version(source.version)?;
     let FlockSource { stray, watch, .. } = source;
     let short = |value: f64, what: &str| {
         u16::try_from(seconds(value, what)?)
@@ -658,7 +630,7 @@ fn parse_flock(source: FlockSource) -> Result<FlockTuning, String> {
 }
 
 fn parse_patrol(source: PatrolSource) -> Result<PatrolTuning, String> {
-    version(source.version)?;
+    sources::version(source.version)?;
     let PatrolSource {
         members,
         skirmisher,
@@ -817,7 +789,7 @@ mod tests {
 
     #[test]
     fn unknown_fields_are_refused() {
-        let (name, text) = source!("hunt");
+        let [_, _, (name, text), ..] = FILES;
         let extra = text.replacen("\"version\": 1,", "\"version\": 1, \"surprise\": 1,", 1);
         assert!(within((name, &extra), parse_hunt).is_err());
     }

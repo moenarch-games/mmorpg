@@ -600,15 +600,14 @@ impl World {
 
     /// Step-up for walking moves, which also snap down as far as they climb (#1640), as the
     /// Physics Engine arm.
-    #[allow(clippy::cast_precision_loss, clippy::unnecessary_wraps)]
-    pub fn set_step_up(&mut self, step_up: Option<StepUp>) -> Result<(), PhysicsError> {
+    #[allow(clippy::cast_precision_loss)]
+    pub fn set_step_up(&mut self, step_up: Option<StepUp>) {
         let metres = |units: i32| units as f32 / UNITS_PER_METRE;
         self.controller.autostep = step_up.map(|step| CharacterAutostep {
             max_height: CharacterLength::Absolute(metres(step.max_height)),
             min_width: CharacterLength::Absolute(metres(step.min_width)),
             include_dynamic_bodies: false,
         });
-        Ok(())
     }
 
     pub fn set_stepless(&mut self, id: BodyId, stepless: bool) {

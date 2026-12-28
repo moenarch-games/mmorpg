@@ -1,6 +1,5 @@
 #![forbid(unsafe_code)]
 
-use strum::VariantArray;
 mod desktop;
 
 use mmorpg_client::{
@@ -89,10 +88,7 @@ impl Options {
                         "--class needs warden, ranger, arcanist, necromancer, rogue, cleric or druid",
                     )?;
                     options.class = Some(
-                        PlayerClass::VARIANTS
-                            .iter()
-                            .copied()
-                            .find(|class| class.name() == name)
+                        PlayerClass::from_name(&name)
                             .ok_or(
                                 "--class must be warden, ranger, arcanist, necromancer, rogue, cleric or druid",
                             )?,

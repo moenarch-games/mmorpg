@@ -119,7 +119,7 @@ impl ZoneSimulation {
                 found.push(unit);
             }
         }
-        self.count_hurt(work);
+        self.hurt_counters.add(work);
         Ok(found)
     }
 

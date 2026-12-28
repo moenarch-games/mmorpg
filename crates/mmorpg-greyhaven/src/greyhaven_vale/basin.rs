@@ -259,8 +259,7 @@ fn ellipse_floor(x: i32, z: i32, radius_x: i64, radius_z: i64, shoulder: i64) ->
 /// on the rim beyond the face's shoulder, smooth and weathered in between. Where it passes 512,
 /// the old face's middle, the terrain steps up from the level floor onto the face's upper half,
 /// and the authored rock band (#1195, [`super::basin_rim`]) stands over that step and slope: its
-/// face is the cliff the player sees and collides with, so the terrain no longer draws a
-/// lattice-sampled face of its own.
+/// face is the cliff the player sees and collides with.
 #[must_use]
 pub fn rock_q10(x: i32, z: i32) -> i64 {
     1_024 - floor_q10(x, z)

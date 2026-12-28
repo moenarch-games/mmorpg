@@ -358,20 +358,15 @@ impl RewardHistory {
     /// Records a departing player's waiting payout (#1153): it may exceed the tick's grant
     /// bound by up to [`MAX_DEFERRED_REWARDS`], the most a backlog can hold, so a logout or a
     /// handoff commits it with the player's last record instead of losing it. The zone's
-    /// receipt bound still holds; `false` when it is full.
-    fn record_departure(&mut self, player: PlayerId, key: RewardKey) -> Result<bool, ZoneError> {
+    /// receipt bound still holds; the caller checks both.
+    fn record_departure(&mut self, player: PlayerId, key: RewardKey) -> Result<(), ZoneError> {
         if !self.allows(player, key) {
             return Err(ZoneError::new("reward already consumed"));
-        }
-        if self.known_count() >= self.max_known_ids as usize
-            || self.grants.len() >= usize::from(self.max_tick_grants) + MAX_DEFERRED_REWARDS
-        {
-            return Ok(false);
         }
         key.validate()?;
         self.insert(player, key);
         self.grants.insert(RewardGrant { player, key });
-        Ok(true)
+        Ok(())
     }
     /// Clears the completed tick's grants. A receipt one of them emitted for an incident that
     /// can no longer pay expires with it (#1128): it stayed only so the tick's grants each had

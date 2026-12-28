@@ -348,12 +348,7 @@ fn decode(raw: &str) -> Result<Vec<LocalCharacter>, String> {
         let name = normalize_name(name).map_err(|_| invalid())?;
         let class = fields["classId"]
             .as_str()
-            .and_then(|id| {
-                PlayerClass::VARIANTS
-                    .iter()
-                    .copied()
-                    .find(|c| c.name() == id)
-            })
+            .and_then(PlayerClass::from_name)
             .ok_or_else(invalid)?;
         let sex = match fields["sex"].as_str() {
             Some("male") => Sex::Male,

@@ -4,18 +4,13 @@
 //! of the content revision); the hit-stop, the hit feedback and the hit sounds' weights are
 //! presentation only ([`CombatFeel`]) and stay out of the revision.
 
-use std::sync::{LazyLock, PoisonError, RwLock};
+use std::sync::LazyLock;
 
 use serde::Deserialize;
 
 use crate::content::sources::{self, File, Sources, shape};
 
-const SOURCE: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../content/feel/combat.json"
-));
-
-const PATH: &str = "feel/combat.json";
+crate::content_file!(PATH, SOURCE = "feel/combat.json");
 
 /// A full turn in yaw units.
 const TURN: u32 = 65_536;
@@ -180,9 +175,7 @@ fn within(value: u32, [low, high]: [u32; 2], name: &str, unit: &str) -> Result<u
 /// Why the text is no combat feel.
 pub fn parse_combat_feel(text: &str) -> Result<CombatFeel, String> {
     let source: Source = serde_json::from_str(text).map_err(|error| error.to_string())?;
-    if source.version != 1 {
-        return Err(format!("unknown version {}", source.version));
-    }
+    sources::version(source.version)?;
     let window = within(
         source.queue.window_ms,
         [0, MAX_QUEUE_WINDOW_MS],
@@ -263,26 +256,11 @@ pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
 static FEEL: LazyLock<CombatFeel> =
     LazyLock::new(|| load(sources::active()).expect("committed combat feel is valid"));
 
-/// The dev feel panel's live combat feel (#1763), over the file's while set.
-static LIVE: RwLock<Option<CombatFeel>> = RwLock::new(None);
-
 /// The combat feel every authored zone and both clients start from: the tuning file's, or while
-/// a dev feel panel tunes it live ([`set_live`]), the panel's.
+/// a dev feel panel tunes it live ([`super::feel::set_live`]), the panel's.
 #[must_use]
 pub fn combat() -> CombatFeel {
-    live().unwrap_or(*FEEL)
-}
-
-/// The combat feel a dev feel panel set, if any.
-#[must_use]
-pub fn live() -> Option<CombatFeel> {
-    *LIVE.read().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// A dev feel panel's live combat feel (#1763), `None` to go back to the file's. Network hosts
-/// never set it.
-pub fn set_live(feel: Option<CombatFeel>) {
-    *LIVE.write().unwrap_or_else(PoisonError::into_inner) = feel;
+    super::feel::live().map_or(*FEEL, |(_, combat)| combat)
 }
 
 /// The tuning file's text: the compiled-in file, or the tuning loop's installed edit (#1591).

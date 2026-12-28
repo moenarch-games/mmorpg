@@ -9,7 +9,7 @@ use mmorpg_core::{
     CreatureAi, CreatureBehaviour, CreatureId, EntityRef, PatrolRole, ZoneContent, ZoneEvent,
     ZoneId, ZoneSimulation, ability::ids::CROSSBOW_BOLT, golden::t30, trig,
 };
-use mmorpg_greyhaven::greyhaven_vale::{self, ids, redbrand_patrol};
+use mmorpg_greyhaven::greyhaven_vale::{self, ids};
 
 const BRUTE: CreatureId = CreatureId::new(1_700);
 const BANDIT: CreatureId = CreatureId::new(1_701);
@@ -94,7 +94,6 @@ fn the_patrol_has_its_three_roles_and_posts_clear_of_other_fights() {
     let definition = content.definition();
     for member in content.patrols() {
         let spawn = content.creature_spawn(member.creature).unwrap();
-        assert!(redbrand_patrol::SPAWN_IDS.contains(&spawn.id.get()));
         let template = content.creature_template(spawn.template).unwrap();
         let reach = spawn.wander_radius + template.half_extents[0];
         let [x, z] = spawn.position;

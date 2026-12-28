@@ -14,6 +14,7 @@ use super::{
     ranger_secondary, srgb, texture_data,
 };
 use mmorpg_core::ItemId;
+use mmorpg_core::rng::{FNV1A, fnv1a};
 use mmorpg_presentation::units::appearance::PlayerLook;
 use mmorpg_presentation::units::face;
 use mmorpg_presentation::units::garments::items::Wearer;
@@ -351,13 +352,6 @@ fn shaped(body: &Model, look: &PlayerLook) -> Model {
         );
     }
     model
-}
-
-/// FNV-1a of `text`: stable across runs, to fold a look into a merge key.
-fn fxhash(text: &str) -> u64 {
-    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    })
 }
 
 /// The embedded glTF of the kit entry `key/variant` as one GLB.
@@ -799,7 +793,9 @@ fn dress(
     let resolved = garments::resolve(library, look.figure, &worn, &build).ok()?;
     // The body's face, morphs and eyebrow colour are the look's too: one merged model per
     // garments and look.
-    let key = garments::AppearanceKey(resolved.key().0.rotate_left(17) ^ fxhash(&look.key()));
+    let key = garments::AppearanceKey(
+        resolved.key().0.rotate_left(17) ^ fnv1a(FNV1A, look.key().as_bytes()),
+    );
     // Every garment is asked for at once (#1470), so a look still to come is one round of
     // fetches, and nothing is merged before they are all at hand.
     let mut at_hand = true;

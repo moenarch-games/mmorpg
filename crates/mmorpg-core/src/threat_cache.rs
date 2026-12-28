@@ -1,8 +1,7 @@
 //! The threatened-player set shared by every recipient projection (#1006).
 //!
-//! [`ZoneSimulation::threatened_players`] scans every creature's threat table. Projecting for P
-//! recipients used to repeat that scan P times for one unchanged state. The set is now derived
-//! once and reused until a contributing collection changes.
+//! [`ZoneSimulation::threatened_players`] scans every creature's threat table, so the set is derived
+//! once for all recipients and reused until a contributing collection changes.
 //!
 //! Invalidation is structural, not tick-based: the set reads only `creatures` (life and threat
 //! tables) and `minions` (summoners), and both live in a [`crate::revisioned::Revisioned`]

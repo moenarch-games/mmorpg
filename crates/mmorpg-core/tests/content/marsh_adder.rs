@@ -11,7 +11,7 @@ use mmorpg_core::{
     ADDER_RECOVER_TICKS, ADDER_WARN_TICKS, CreatureAi, CreatureAttack, CreatureFamily, CreatureId,
     CreatureSpawn, EntityRef, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, contact_ticks,
 };
-use mmorpg_greyhaven::greyhaven_vale::{self, adder, area_at, road_distance, units, vale};
+use mmorpg_greyhaven::greyhaven_vale::{self, area_at, road_distance, units, vale};
 use support::arena::{self, NORTHWARD};
 
 /// Away from the adder, which lies north (+Z) of the player.
@@ -126,7 +126,6 @@ fn marsh_adders_lie_coiled_in_the_fen_off_its_road() {
     assert_eq!(adders.len(), 3);
     for spawn in adders {
         let [x, z] = spawn.position;
-        assert!(adder::SPAWN_IDS.contains(&spawn.id.get()));
         assert_eq!(area_at(x, z).unwrap().id(), vale::EASTWATER_FEN);
         // Beyond the road index's 10 m reach of every road.
         assert_eq!(

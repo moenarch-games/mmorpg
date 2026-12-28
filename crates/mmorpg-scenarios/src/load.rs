@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 use game_server::{
     BrowserRoutePrefix, MatchId, ReconnectToken, SnapshotReassembler, WELCOME_BYTES, Welcome,
 };
+use mmorpg_core::reach::xz_distance as distance;
 use mmorpg_core::{
     EntityKind, EntityRef, EntitySnapshot, PlayerClass, Sex, ZoneCommand, ZoneId, ZoneSnapshot,
     trig,
@@ -474,11 +475,6 @@ fn class_for(index: usize) -> (PlayerClass, Sex) {
         Sex::Female
     };
     (classes[index % classes.len()], sex)
-}
-
-fn distance(a: [i32; 2], b: [i32; 2]) -> i64 {
-    let [dx, dz] = [i64::from(b[0] - a[0]), i64::from(b[1] - a[1])];
-    (dx * dx + dz * dz).isqrt()
 }
 
 fn exponential(rng: &mut Rng, per_minute: f64) -> Option<Duration> {

@@ -3623,7 +3623,6 @@ dependencies = [
  "libm",
  "libtest-mimic",
  "mmorpg-greyhaven",
- "physics-engine",
  "rapier3d",
  "schemars 1.2.3",
  "serde",

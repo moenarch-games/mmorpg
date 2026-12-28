@@ -197,7 +197,7 @@ fn defeat_thorn(
     let mut sequence: u32 = 1_000;
     let players = u32::try_from(roster.len()).unwrap();
     for _ in 0..1_500 {
-        if zone.depths_run().unwrap().completed() {
+        if zone.depths_run().unwrap().boss.outcome.is_some() {
             break;
         }
         for player in 1..=players {
@@ -215,7 +215,10 @@ fn defeat_thorn(
         });
         tick(&mut zone, 1);
     }
-    assert!(zone.depths_run().unwrap().completed(), "Thorn fell");
+    assert!(
+        zone.depths_run().unwrap().boss.outcome.is_some(),
+        "Thorn fell"
+    );
     let thorn = zone
         .snapshot()
         .unwrap()

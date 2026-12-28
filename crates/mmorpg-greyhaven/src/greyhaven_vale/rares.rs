@@ -23,8 +23,6 @@ use mmorpg_core::{CreatureId, CreatureTemplateId, RareEncounter, RareHabit, Roam
 
 use super::units::templates::{IRONBACK, REDBRAND_DESERTER};
 
-/// The rares' creature spawn IDs.
-pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 3_300..=3_319;
 /// Ironback's spawn and its rare ID.
 pub const IRONBACK_SPAWN: CreatureId = CreatureId::new(3_300);
 pub const IRONBACK_RARE: u32 = 1;
@@ -58,7 +56,6 @@ pub(super) fn homes() -> [(CreatureId, CreatureTemplateId, [i32; 2]); 2] {
 fn walk_ticks(units: i64) -> u32 {
     let speed = i64::from(mmorpg_core::CREATURE_WALK_SPEED_SUBUNITS_PER_TICK);
     let subunits = units * i64::from(mmorpg_core::physics::SUBUNITS_PER_UNIT);
-    let speed = speed.max(1);
     let ticks = (subunits * 3 / 2 + speed - 1) / speed;
     u32::try_from(ticks.max(1)).unwrap_or(u32::MAX)
 }

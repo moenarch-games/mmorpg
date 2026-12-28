@@ -94,7 +94,7 @@ const HALL: [i32; 2] = spot([0, 120]);
 /// Elden's walk home at dusk from his post south of the keep: down past the tannery to his
 /// doorstep, through the door and to his bed (#158, Atlas 5.1.45).
 pub(super) fn path() -> Vec<[i32; 2]> {
-    // The new western cottage leaves the alley east of it clear.
+    // Down the alley east of the western cottage.
     vec![
         [-1800, 900],
         [-1800, 2000],

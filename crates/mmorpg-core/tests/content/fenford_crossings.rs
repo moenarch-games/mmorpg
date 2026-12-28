@@ -17,7 +17,7 @@ use mmorpg_core::{
     CharacterId, CharacterLocation, CreatureId, CreatureLife, EntityRef, ErrorCode, EvidenceId,
     ItemId, LoadSpotId, NpcId, QuestId, QuestLog, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
 };
-use mmorpg_greyhaven::greyhaven_vale::{self, crayfish, fenford, quests, wilds};
+use mmorpg_greyhaven::greyhaven_vale::{self, fenford, quests, wilds};
 
 const GREYHAVEN: ZoneId = ZoneId::new(1);
 const WARDEN: u8 = 0;
@@ -337,7 +337,7 @@ fn the_crossings_stand_where_their_stories_put_them() {
         ));
     }
     // A casting stake stands on the margin within a lure's draw of each crayfish.
-    for (spot, crayfish) in quests::LURE_STONES.into_iter().zip(crayfish::SPAWN_IDS) {
+    for (spot, crayfish) in quests::LURE_STONES.into_iter().zip(3_160..) {
         let stake = content.evidence_spot(spot).unwrap();
         assert!(
             (stake.at[1] - content.definition().ground_at(stake.at[0], stake.at[2])).abs() <= 50
@@ -628,7 +628,7 @@ fn the_rivers_teeth_counts_crayfish_cut_down_from_their_open_side() {
     );
     world.accept(1, ilsa_npc(), teeth_quest());
     assert_eq!(world.carries(1, quests::CRAYFISH_LURE), 1);
-    let crayfish: Vec<CreatureId> = crayfish::SPAWN_IDS.take(2).map(CreatureId::new).collect();
+    let crayfish = [3_160, 3_161].map(CreatureId::new);
     flank_kill(&mut world, quests::LURE_STONES[0], crayfish[0]);
     assert_eq!(world.progress(1, teeth_quest()), [1]);
     // The line is cast again: the bait stays in the bag.

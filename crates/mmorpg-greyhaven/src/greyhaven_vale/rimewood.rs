@@ -11,8 +11,6 @@
 
 use mmorpg_core::CreatureId;
 
-/// The scouts' creature spawn IDs.
-pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 1_800..=1_809;
 /// The side-by-side pair.
 pub const PAIR: [CreatureId; 2] = [CreatureId::new(1_800), CreatureId::new(1_801)];
 /// The lookout 7 m behind them and to one side, so its path to a retreating caster clears them.

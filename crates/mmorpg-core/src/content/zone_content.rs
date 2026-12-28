@@ -272,85 +272,13 @@ impl ZoneContent {
         validate_unit_body(&definition, graveyard_body, npc_boxes, &[])?;
 
         let mut content = Self {
-            definition,
             areas,
             templates,
             spawns,
             spawn_templates,
             npcs,
             graveyard,
-            fingerprint: 0,
-            simulation_fingerprint: 0,
-            character_persistence: CharacterPersistence::Durable,
-            training_yard: None,
-            movement_feel: sim_movement::Feel::INSTANT,
-            player_combat: PlayerCombatPolicy::Safe,
-            sandbox: false,
-            timed_combat: None,
-            hit_rewind: None,
-            combat_rules: super::combat_feel::CombatRules::NONE,
-            fight_rules: None,
-            foes: Vec::new(),
-            rng_seed: 0,
-            loot_bound: false,
-            loot_tables: Vec::new(),
-            ability_bound: false,
-            creature_abilities: Vec::new(),
-            bosses: Vec::new(),
-            shielded: Vec::new(),
-            patrols: Vec::new(),
-            perches: Vec::new(),
-            signal_calls: Vec::new(),
-            vendor_bound: false,
-            vendors: Vec::new(),
-            quest_bound: false,
-            quests: Vec::new(),
-            carried_quests: Vec::new(),
-            doors: Vec::new(),
-            seats: Vec::new(),
-            platforms: Vec::new(),
-            ramps: Vec::new(),
-            rocks: Vec::new(),
-            sites: Vec::new(),
-            pieces: Vec::new(),
-            routines: Vec::new(),
-            closed_at_night: Vec::new(),
-            private_homes: Vec::new(),
-            waters: Vec::new(),
-            water_bounds: Vec::new(),
-            surfaces: Vec::new(),
-            traps: Vec::new(),
-            climbing: crate::ClimbSurfaces::default(),
-            handoff_corridors: Vec::new(),
-            raids: Vec::new(),
-            hunt: None,
-            cart: None,
-            waystones: Vec::new(),
-            discoveries: Vec::new(),
-            gather_nodes: Vec::new(),
-            depths_threshold: None,
-            depths_site: None,
-            dens: Vec::new(),
-            rares: Vec::new(),
-            caches: Vec::new(),
-            evidence: Vec::new(),
-            loads: Vec::new(),
-            constructions: Vec::new(),
-            mechanisms: Vec::new(),
-            seals: Vec::new(),
-            wards: Vec::new(),
-            sequences: Vec::new(),
-            departures: Vec::new(),
-            attitudes: Vec::new(),
-            confrontations: Vec::new(),
-            quest_npcs: Vec::new(),
-            companions: Vec::new(),
-            strays: Vec::new(),
-            watch: None,
-            supply_patrols: Vec::new(),
-            crossings: Vec::new(),
-            lures: Vec::new(),
-            landmarks: Vec::new(),
+            ..Self::unbound(definition)
         };
         content.simulation_fingerprint = content.compute_simulation_fingerprint();
         content.rng_seed = content.simulation_fingerprint;
@@ -362,8 +290,17 @@ impl ZoneContent {
     /// at spawn slot 0, which the definition already proves clear.
     #[must_use]
     pub fn from_definition(definition: ZoneDefinition) -> Self {
+        let mut content = Self::unbound(definition);
+        content.simulation_fingerprint = content.compute_simulation_fingerprint();
+        content.rng_seed = content.simulation_fingerprint;
+        content.fingerprint = content.compute_fingerprint();
+        content
+    }
+
+    /// [`Self::from_definition`] without its fingerprints.
+    fn unbound(definition: ZoneDefinition) -> Self {
         let feet = definition.spawn_grid().feet(0).unwrap_or([0; 3]);
-        let mut content = Self {
+        Self {
             definition,
             areas: ZoneAreas::default(),
             templates: Vec::new(),
@@ -443,11 +380,56 @@ impl ZoneContent {
             crossings: Vec::new(),
             lures: Vec::new(),
             landmarks: Vec::new(),
-        };
-        content.simulation_fingerprint = content.compute_simulation_fingerprint();
-        content.rng_seed = content.simulation_fingerprint;
-        content.fingerprint = content.compute_fingerprint();
-        content
+        }
+    }
+
+    /// Whether static body `body` belongs to a collider, door, platform or ramp, or lies past the static
+    /// bodies' range. A binder clears its own group before it asks.
+    fn body_taken(&self, body: u32) -> bool {
+        u64::from(body) >= crate::entity::SUMMONED_BODY_BASE
+            || self.definition.colliders().iter().any(|c| c.id == body)
+            || self.doors.iter().any(|door| door.body == body)
+            || self.platforms.iter().any(|platform| platform.body == body)
+            || self.ramps.iter().any(|ramp| ramp.body == body)
+    }
+
+    /// Whether a group already reserves `creature`: each group is bound once, and a creature belongs to
+    /// one group alone.
+    fn reserved(&self, creature: CreatureId) -> bool {
+        self.is_raider(creature)
+            || self.is_depths_creature(creature)
+            || self.is_hunt_beast(creature)
+            || self.is_cart_bandit(creature)
+            || self.is_confrontation_foe(creature)
+            || self.is_prowler(creature)
+            || self.supply_patrol_of(creature).is_some()
+            || self.crossing_of(creature).is_some()
+            || self
+                .dens
+                .iter()
+                .any(|den| den.pack.contains(&creature) || den.prey.contains(&creature))
+    }
+
+    /// Whether a named spot has a short name, a reach up to `most` and a place in bounds.
+    fn valid_spot(name: &str, reach: i32, most: i32, at: [i32; 3]) -> bool {
+        !name.trim().is_empty()
+            && name.len() <= MAX_UNIT_NAME_BYTES
+            && (1..=most).contains(&reach)
+            && at
+                .iter()
+                .all(|value| value.abs() <= MAX_CONTENT_COORDINATE_UNITS)
+    }
+
+    /// The NPCs quests escort, in quest order.
+    fn escorted(&self) -> impl Iterator<Item = crate::NpcId> + '_ {
+        self.quests
+            .iter()
+            .flat_map(|quest| &quest.objectives)
+            .filter_map(|objective| match *objective {
+                crate::QuestObjective::Escort { npc, .. }
+                | crate::QuestObjective::EscortTo { npc, .. } => Some(npc),
+                _ => None,
+            })
     }
 
     /// Explicitly opts an isolated zone instance into player combat. The content fingerprint
@@ -995,11 +977,10 @@ impl ZoneContent {
                 self.creature_template(spawn.template)
                     .map(|template| template.family)
             };
-            let [dx, dz] = [0, 1]
-                .map(|axis| i64::from(partner.position[axis]) - i64::from(caller.position[axis]));
+            let reach = crate::SIGNAL_REACH_UNITS;
             if call.caller == call.partner
                 || family(caller) != family(partner)
-                || dx * dx + dz * dz > i64::from(crate::SIGNAL_REACH_UNITS).pow(2)
+                || !crate::reach::within_xz(caller.position, partner.position, reach)
             {
                 return Err(ZoneError::new(
                     "a signal partner is another nearby creature of the caller's family",
@@ -1018,12 +999,6 @@ impl ZoneContent {
             .binary_search_by_key(&id, |call| call.caller)
             .ok()
             .map(|index| self.signal_calls[index])
-    }
-
-    /// Every signal call (#952), by caller.
-    #[must_use]
-    pub fn signal_calls(&self) -> &[crate::SignalCall] {
-        &self.signal_calls
     }
 
     /// The ability creature `id` of `template` uses: a signaler's horn call (#952), otherwise its
@@ -1166,14 +1141,9 @@ impl ZoneContent {
         {
             return Err(ZoneError::new("duplicate door id or body"));
         }
+        self.doors.clear();
         for door in &doors {
-            if u64::from(door.body) >= crate::entity::SUMMONED_BODY_BASE
-                || self
-                    .definition
-                    .colliders()
-                    .iter()
-                    .any(|c| c.id == door.body)
-            {
+            if self.body_taken(door.body) {
                 return Err(ZoneError::new("door body collides with another body id"));
             }
             for leaf in [door.closed, door.open] {
@@ -1207,16 +1177,10 @@ impl ZoneContent {
         {
             return Err(ZoneError::new("duplicate platform id or body"));
         }
+        self.platforms.clear();
         for platform in &platforms {
             platform.validate()?;
-            if u64::from(platform.body) >= crate::entity::SUMMONED_BODY_BASE
-                || self
-                    .definition
-                    .colliders()
-                    .iter()
-                    .any(|c| c.id == platform.body)
-                || self.doors.iter().any(|door| door.body == platform.body)
-            {
+            if self.body_taken(platform.body) {
                 return Err(ZoneError::new(
                     "platform body collides with another body id",
                 ));
@@ -1237,20 +1201,10 @@ impl ZoneContent {
         if ramps.windows(2).any(|pair| pair[0].body == pair[1].body) {
             return Err(ZoneError::new("duplicate ramp body"));
         }
+        self.ramps.clear();
         for ramp in &ramps {
             ramp.validate()?;
-            if u64::from(ramp.body) >= crate::entity::SUMMONED_BODY_BASE
-                || self
-                    .definition
-                    .colliders()
-                    .iter()
-                    .any(|c| c.id == ramp.body)
-                || self.doors.iter().any(|door| door.body == ramp.body)
-                || self
-                    .platforms
-                    .iter()
-                    .any(|platform| platform.body == ramp.body)
-            {
+            if self.body_taken(ramp.body) {
                 return Err(ZoneError::new("ramp body collides with another body id"));
             }
         }
@@ -1306,13 +1260,7 @@ impl ZoneContent {
         let mut bodies: Vec<_> = pieces.iter().map(|piece| piece.body).collect();
         bodies.sort_unstable();
         if bodies.windows(2).any(|pair| pair[0] == pair[1])
-            || bodies.iter().any(|&body| {
-                u64::from(body) >= crate::entity::SUMMONED_BODY_BASE
-                    || self.definition.colliders().iter().any(|c| c.id == body)
-                    || self.doors.iter().any(|door| door.body == body)
-                    || self.platforms.iter().any(|platform| platform.body == body)
-                    || self.ramps.iter().any(|ramp| ramp.body == body)
-            })
+            || bodies.iter().any(|&body| self.body_taken(body))
         {
             return Err(ZoneError::new(
                 "structure piece body collides with another body id",
@@ -1486,11 +1434,7 @@ impl ZoneContent {
         self.seats
             .iter()
             .filter_map(|seat| {
-                let [dx, dz] = [
-                    i64::from(seat.stand[0]) - i64::from(x),
-                    i64::from(seat.stand[1]) - i64::from(z),
-                ];
-                let distance = dx * dx + dz * dz;
+                let distance = crate::reach::xz_distance_squared(seat.stand, [x, z]);
                 (distance <= i64::from(crate::SEAT_REACH_UNITS).pow(2)).then_some((distance, seat))
             })
             .min_by_key(|&(distance, seat)| (distance, seat.id))
@@ -1761,15 +1705,13 @@ impl ZoneContent {
     /// where a player stands names the one site it sees.
     pub fn with_raid(mut self, site: crate::RaidSite) -> Result<Self, ZoneError> {
         site.validate(&self)?;
-        let reach = 2 * i64::from(super::incidents::raid().signal_radius_units);
+        let reach = 2 * super::incidents::raid().signal_radius_units;
         let clashes = self.raids.iter().any(|other| {
-            let ([ax, az], [bx, bz]) = (other.centre(), site.centre());
             other
                 .raiders()
                 .any(|id| site.raiders().any(|raider| raider == id))
                 || (other.steward.is_some() && other.steward == site.steward)
-                || (i64::from(ax) - i64::from(bx)).pow(2) + (i64::from(az) - i64::from(bz)).pow(2)
-                    <= reach * reach
+                || crate::reach::within_xz(other.centre(), site.centre(), reach)
         });
         if clashes || (!self.raids.is_empty() && !site.braces.is_empty()) {
             return Err(ZoneError::new("invalid raid site"));
@@ -2073,7 +2015,7 @@ impl ZoneContent {
     }
 
     /// Adds rare enemies (#1388), after every reserved group: each has a unique nonzero ID, short
-    /// texts and a creature spawn of its own in no den, raid, depths site, hunt or cart; a
+    /// texts and a creature spawn of its own in no other group; a
     /// wandering rare's route has stops of positive length where its body stands clear of static
     /// colliders.
     pub fn with_rares(mut self, mut rares: Vec<crate::RareEncounter>) -> Result<Self, ZoneError> {
@@ -2102,14 +2044,7 @@ impl ZoneContent {
             if rares[..index]
                 .iter()
                 .any(|other| other.creature == creature)
-                || self.is_raider(creature)
-                || self.is_depths_creature(creature)
-                || self.is_hunt_beast(creature)
-                || self.is_cart_bandit(creature)
-                || self
-                    .dens
-                    .iter()
-                    .any(|den| den.pack.contains(&creature) || den.prey.contains(&creature))
+                || self.reserved(creature)
             {
                 return Err(ZoneError::new("a creature belongs to two groups"));
             }
@@ -2390,18 +2325,12 @@ impl ZoneContent {
             return Err(ZoneError::new("evidence IDs must be unique and nonzero"));
         }
         for spot in &spots {
-            if spot.name.trim().is_empty()
-                || spot.name.len() > MAX_UNIT_NAME_BYTES
+            let most = crate::MAX_EVIDENCE_REACH_UNITS;
+            if !Self::valid_spot(&spot.name, spot.reach, most, spot.at)
                 || spot.directions.as_ref().is_some_and(|directions| {
                     directions.trim().is_empty()
                         || directions.len() > crate::MAX_EVIDENCE_DIRECTIONS_BYTES
                 })
-                || spot.reach <= 0
-                || spot.reach > crate::MAX_EVIDENCE_REACH_UNITS
-                || spot
-                    .at
-                    .iter()
-                    .any(|value| value.abs() > MAX_CONTENT_COORDINATE_UNITS)
             {
                 return Err(ZoneError::new(
                     "evidence needs a short name, a reach and a spot in bounds",
@@ -2438,15 +2367,7 @@ impl ZoneContent {
             return Err(ZoneError::new("load source IDs must be unique and nonzero"));
         }
         for spot in &spots {
-            if spot.name.trim().is_empty()
-                || spot.name.len() > MAX_UNIT_NAME_BYTES
-                || spot.reach <= 0
-                || spot.reach > crate::MAX_LOAD_REACH_UNITS
-                || spot
-                    .at
-                    .iter()
-                    .any(|value| value.abs() > MAX_CONTENT_COORDINATE_UNITS)
-            {
+            if !Self::valid_spot(&spot.name, spot.reach, crate::MAX_LOAD_REACH_UNITS, spot.at) {
                 return Err(ZoneError::new(
                     "a load source needs a short name, a reach and a spot in bounds",
                 ));
@@ -2530,15 +2451,8 @@ impl ZoneContent {
             return Err(invalid());
         }
         for mechanism in &mechanisms {
-            if mechanism.name.trim().is_empty()
-                || mechanism.name.len() > MAX_UNIT_NAME_BYTES
-                || mechanism.reach <= 0
-                || mechanism.reach > crate::MAX_MECHANISM_REACH_UNITS
-                || mechanism
-                    .at
-                    .iter()
-                    .any(|value| value.abs() > MAX_CONTENT_COORDINATE_UNITS)
-            {
+            let most = crate::MAX_MECHANISM_REACH_UNITS;
+            if !Self::valid_spot(&mechanism.name, mechanism.reach, most, mechanism.at) {
                 return Err(invalid());
             }
         }
@@ -2600,12 +2514,6 @@ impl ZoneContent {
         self.sequences = sequences;
         self.fingerprint = self.compute_fingerprint();
         Ok(self)
-    }
-
-    /// Ordered mechanism sequences (#1019), in ID order.
-    #[must_use]
-    pub fn sequences(&self) -> &[crate::MechanismSequence] {
-        &self.sequences
     }
 
     /// The sequence `id` (#1019), if any.
@@ -2755,16 +2663,6 @@ impl ZoneContent {
         {
             return Err(ZoneError::new("npc attitudes are invalid"));
         }
-        let reserved_elsewhere = |foe: CreatureId| {
-            self.is_raider(foe)
-                || self.is_depths_creature(foe)
-                || self.is_hunt_beast(foe)
-                || self.is_cart_bandit(foe)
-                || self
-                    .dens
-                    .iter()
-                    .any(|den| den.pack.contains(&foe) || den.prey.contains(&foe))
-        };
         if confrontations
             .windows(2)
             .any(|pair| pair[0].npc == pair[1].npc)
@@ -2774,11 +2672,8 @@ impl ZoneContent {
                         crate::item_template(evidence)
                             .is_none_or(|template| template.slot.is_some())
                     })
-                    || !self
-                        .creature_spawns()
-                        .iter()
-                        .any(|spawn| spawn.id == confrontation.foe)
-                    || reserved_elsewhere(confrontation.foe)
+                    || self.creature_spawn(confrontation.foe).is_none()
+                    || self.reserved(confrontation.foe)
             })
         {
             return Err(ZoneError::new("npc confrontations are invalid"));
@@ -2797,14 +2692,7 @@ impl ZoneContent {
             return Err(ZoneError::new("a fight option's npc has no confrontation"));
         }
         let mut quest_npcs: Vec<crate::NpcId> = self
-            .quests
-            .iter()
-            .flat_map(|quest| &quest.objectives)
-            .filter_map(|objective| match *objective {
-                crate::QuestObjective::Escort { npc, .. }
-                | crate::QuestObjective::EscortTo { npc, .. } => Some(npc),
-                _ => None,
-            })
+            .escorted()
             .chain(confrontations.iter().map(|confrontation| confrontation.npc))
             .collect();
         quest_npcs.sort_unstable();
@@ -2841,12 +2729,6 @@ impl ZoneContent {
             .binary_search_by_key(&npc, |attitude| attitude.npc)
             .ok()
             .map(|index| &self.attitudes[index])
-    }
-
-    /// Every NPC attitude (#1019), in NPC order.
-    #[must_use]
-    pub fn attitudes(&self) -> &[crate::NpcAttitude] {
-        &self.attitudes
     }
 
     /// The confrontation of `npc` (#1019), if it turns hostile when shown evidence.
@@ -2888,16 +2770,7 @@ impl ZoneContent {
         mut companions: Vec<crate::EscortCompanion>,
     ) -> Result<Self, ZoneError> {
         companions.sort_by_key(|companion| companion.npc);
-        let escorted: Vec<crate::NpcId> = self
-            .quests
-            .iter()
-            .flat_map(|quest| &quest.objectives)
-            .filter_map(|objective| match *objective {
-                crate::QuestObjective::Escort { npc, .. }
-                | crate::QuestObjective::EscortTo { npc, .. } => Some(npc),
-                _ => None,
-            })
-            .collect();
+        let escorted: Vec<crate::NpcId> = self.escorted().collect();
         let valid = companions.len() <= crate::MAX_ESCORT_COMPANIONS
             && companions.iter().enumerate().all(|(index, companion)| {
                 self.npc(companion.npc).is_some()
@@ -2922,12 +2795,6 @@ impl ZoneContent {
         self.companions = companions;
         self.fingerprint = self.compute_fingerprint();
         Ok(self)
-    }
-
-    /// Every escort companion (#1019), in NPC order.
-    #[must_use]
-    pub fn companions(&self) -> &[crate::EscortCompanion] {
-        &self.companions
     }
 
     /// The companion line behind escorted NPC `lead` (#1019): each companion after the one it
@@ -2988,17 +2855,6 @@ impl ZoneContent {
             return Err(ZoneError::new("strays are invalid"));
         }
         if let Some(watch) = &watch {
-            let reserved_elsewhere = |creature: CreatureId| {
-                self.is_raider(creature)
-                    || self.is_depths_creature(creature)
-                    || self.is_hunt_beast(creature)
-                    || self.is_cart_bandit(creature)
-                    || self.is_confrontation_foe(creature)
-                    || self
-                        .dens
-                        .iter()
-                        .any(|den| den.pack.contains(&creature) || den.prey.contains(&creature))
-            };
             let flock_valid = !watch.flock.is_empty()
                 && watch.flock.len() <= crate::MAX_FLOCK
                 && watch.flock.iter().enumerate().all(|(index, &sheep)| {
@@ -3011,10 +2867,8 @@ impl ZoneContent {
             let prowlers_valid = !watch.prowlers.is_empty()
                 && watch.prowlers.len() <= crate::MAX_PROWLERS
                 && watch.prowlers.iter().enumerate().all(|(index, prowler)| {
-                    self.creature_spawns()
-                        .iter()
-                        .any(|spawn| spawn.id == prowler.creature)
-                        && !reserved_elsewhere(prowler.creature)
+                    self.creature_spawn(prowler.creature).is_some()
+                        && !self.reserved(prowler.creature)
                         && !watch.prowlers[..index]
                             .iter()
                             .any(|earlier| earlier.creature == prowler.creature)
@@ -3106,18 +2960,6 @@ impl ZoneContent {
         mut patrols: Vec<crate::SupplyPatrol>,
     ) -> Result<Self, ZoneError> {
         patrols.sort_by_key(|patrol| patrol.npc);
-        let reserved_elsewhere = |creature: CreatureId| {
-            self.is_raider(creature)
-                || self.is_depths_creature(creature)
-                || self.is_hunt_beast(creature)
-                || self.is_cart_bandit(creature)
-                || self.is_confrontation_foe(creature)
-                || self.is_prowler(creature)
-                || self
-                    .dens
-                    .iter()
-                    .any(|den| den.pack.contains(&creature) || den.prey.contains(&creature))
-        };
         let mut members: Vec<CreatureId> = patrols
             .iter()
             .flat_map(|patrol| patrol.members.iter().copied())
@@ -3128,12 +2970,10 @@ impl ZoneContent {
             self.npc(patrol.npc).is_some()
                 && self.routine(patrol.npc).is_none()
                 && (1..=crate::MAX_SUPPLY_MEMBERS).contains(&patrol.members.len())
-                && patrol.members.iter().all(|&member| {
-                    self.creature_spawns()
-                        .iter()
-                        .any(|spawn| spawn.id == member)
-                        && !reserved_elsewhere(member)
-                })
+                && patrol
+                    .members
+                    .iter()
+                    .all(|&member| self.creature_spawn(member).is_some() && !self.reserved(member))
                 && (2..=crate::MAX_SUPPLY_ROUTE_POINTS).contains(&patrol.route.len())
                 && patrol.route.iter().all(|point| {
                     point
@@ -3230,19 +3070,6 @@ impl ZoneContent {
         mut crossings: Vec<crate::WagonCrossing>,
     ) -> Result<Self, ZoneError> {
         crossings.sort_by_key(|crossing| crossing.npc);
-        let reserved_elsewhere = |creature: CreatureId| {
-            self.is_raider(creature)
-                || self.is_depths_creature(creature)
-                || self.is_hunt_beast(creature)
-                || self.is_cart_bandit(creature)
-                || self.is_confrontation_foe(creature)
-                || self.is_prowler(creature)
-                || self.supply_patrol_of(creature).is_some()
-                || self
-                    .dens
-                    .iter()
-                    .any(|den| den.pack.contains(&creature) || den.prey.contains(&creature))
-        };
         let mut raiders: Vec<CreatureId> = crossings
             .iter()
             .flat_map(|crossing| crossing.raiders.iter().map(|raider| raider.creature))
@@ -3255,10 +3082,8 @@ impl ZoneContent {
                 && self.routine(crossing.npc).is_none()
                 && (1..=crate::MAX_CROSSING_RAIDERS).contains(&crossing.raiders.len())
                 && crossing.raiders.iter().all(|raider| {
-                    self.creature_spawns()
-                        .iter()
-                        .any(|spawn| spawn.id == raider.creature)
-                        && !reserved_elsewhere(raider.creature)
+                    self.creature_spawn(raider.creature).is_some()
+                        && !self.reserved(raider.creature)
                 })
                 && (2..=crate::MAX_CROSSING_ROUTE_POINTS).contains(&crossing.route.len())
                 && crossing.route.iter().all(|point| {
@@ -3335,20 +3160,6 @@ impl ZoneContent {
                 })
         };
         // A lure's risen creature (#1019) is a spawn of its template reserved for it alone.
-        let reserved_elsewhere = |creature: CreatureId| {
-            self.is_raider(creature)
-                || self.is_depths_creature(creature)
-                || self.is_hunt_beast(creature)
-                || self.is_cart_bandit(creature)
-                || self.is_confrontation_foe(creature)
-                || self.is_prowler(creature)
-                || self.supply_patrol_of(creature).is_some()
-                || self.crossing_of(creature).is_some()
-                || self
-                    .dens
-                    .iter()
-                    .any(|den| den.pack.contains(&creature) || den.prey.contains(&creature))
-        };
         let mut risen: Vec<CreatureId> = lures.iter().filter_map(|lure| lure.rises).collect();
         risen.sort_unstable();
         let distinct = risen.windows(2).all(|pair| pair[0] < pair[1]);
@@ -3362,7 +3173,7 @@ impl ZoneContent {
                         .is_some_and(|template| template.slot.is_none())
                     && self.creature_template(lure.template).is_some()
                     && lure.rises.is_none_or(|creature| {
-                        !reserved_elsewhere(creature)
+                        !self.reserved(creature)
                             && self.creature_spawns().iter().any(|spawn| {
                                 spawn.id == creature && spawn.template == lure.template
                             })
@@ -4993,14 +4804,11 @@ struct Fnv1a(u64);
 
 impl Fnv1a {
     const fn new() -> Self {
-        Self(0xcbf2_9ce4_8422_2325)
+        Self(crate::rng::FNV1A)
     }
 
     fn bytes(&mut self, bytes: &[u8]) {
-        for byte in bytes {
-            self.0 ^= u64::from(*byte);
-            self.0 = self.0.wrapping_mul(0x0000_0100_0000_01b3);
-        }
+        self.0 = crate::rng::fnv1a(self.0, bytes);
     }
 
     fn u8(&mut self, value: u8) {

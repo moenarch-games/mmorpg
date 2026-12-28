@@ -11,9 +11,8 @@
 //! fresh zone, alternating which backend goes first each round so the pairs share machine
 //! state. A sample is one tick's physics path: the wall-clock time the zone spent inside
 //! `physics::World` calls while applying the tick's inputs and advancing it (the step, every
-//! gameplay query, body updates), as `World::spent_nanos` counts it. Debris (#288) stays on
-//! Rapier in both arms and is excluded. Setup (building the zone, physics included) is
-//! timed separately.
+//! gameplay query, body updates), as `World::spent_nanos` counts it. Setup (building the
+//! zone, physics included) is timed separately.
 
 // Shared with the A/B test, which also checks scenario expectations and recovery.
 #[allow(dead_code)]

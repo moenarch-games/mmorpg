@@ -2,7 +2,7 @@
 //! players each stand 10 m from the next with an engaged wolf beside them, blinded by the smoke
 //! cloud its player threw over it, while `idle` wolves sleep far away. Each measured tick counts
 //! the smoke work: clouds the smoke step visited and threat entries the creature decisions looked
-//! up against the clouds. Shared by `mmorpg-core`'s `smoke_step` test and `smoke_step_work`
+//! up against the clouds. Shared by `mmorpg-core`'s `smoke_step` test and `step_work`
 //! example. Counters only; nothing is timed.
 #![allow(dead_code)]
 

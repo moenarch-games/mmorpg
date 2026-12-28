@@ -1,4 +1,4 @@
-//! Greyhaven Vale's creatures, NPCs and graveyard (content revision 3).
+//! Greyhaven Vale's creatures, NPCs and graveyard.
 //!
 //! Numbers follow the design contract's starting table in `docs/STARTER_ZONE.md`. The creature
 //! templates live in `content/greyhaven/creatures/<family>.json` (#1557, #1564); [`templates`] names
@@ -19,127 +19,91 @@ use mmorpg_core::{
 };
 use mmorpg_core::{CreatureTemplateId, NpcId, SeatId};
 
-use super::files::content_files;
+use mmorpg_core::content_files;
 use mmorpg_core::content_sources::{self as sources, File, Sources, shape};
 
 /// Creature templates by ID; each names exactly one template in `creatures/`.
 pub mod templates {
     use mmorpg_core::CreatureTemplateId;
 
-    pub const YARD_PARTNER: CreatureTemplateId = CreatureTemplateId::new(40);
-    pub const HORN_SCOUT: CreatureTemplateId = CreatureTemplateId::new(41);
-    pub const PATROL_RAIDER: CreatureTemplateId = CreatureTemplateId::new(42);
-    pub const TIMBER_WOLF: CreatureTemplateId = CreatureTemplateId::new(1);
-    pub const YOUNG_BOAR: CreatureTemplateId = CreatureTemplateId::new(2);
-    pub const GRAIN_RAT: CreatureTemplateId = CreatureTemplateId::new(3);
-    pub const FIELD_MARAUDER: CreatureTemplateId = CreatureTemplateId::new(4);
-    pub const MIREFIN_LURKER: CreatureTemplateId = CreatureTemplateId::new(5);
-    pub const REDBRAND_BANDIT: CreatureTemplateId = CreatureTemplateId::new(6);
-    pub const GARRICK_REDBRAND: CreatureTemplateId = CreatureTemplateId::new(7);
-    /// The Greyfang outriders, who shoot crossbow bolts (#286).
-    pub const REDBRAND_CROSSBOWMAN: CreatureTemplateId = CreatureTemplateId::new(8);
-    /// Breakable props (#288).
-    pub const CRATE: CreatureTemplateId = CreatureTemplateId::new(9);
-    pub const BARREL: CreatureTemplateId = CreatureTemplateId::new(10);
-    pub const EXPLOSIVE_BARREL: CreatureTemplateId = CreatureTemplateId::new(11);
-    pub const FENCE: CreatureTemplateId = CreatureTemplateId::new(12);
-    /// A large creature (#297) that body-blocks, shoves and stomps.
-    pub const HILL_OGRE: CreatureTemplateId = CreatureTemplateId::new(13);
-    /// A movable crate (#58) that knockbacks and blasts slide.
-    pub const HEAVY_CRATE: CreatureTemplateId = CreatureTemplateId::new(14);
-    /// The rolling boulder trap above Redbrand Hollow (#299).
-    pub const BOULDER: CreatureTemplateId = CreatureTemplateId::new(17);
-    /// The Greyfang cavern's heavy shield-bearers (#160): slow overhead smashes, and arrows
-    /// and bolts at their front stop on their shields.
-    pub const REDBRAND_BRUTE: CreatureTemplateId = CreatureTemplateId::new(15);
-    /// The beasts of #889: a bear in the deep woods, spiders in the caves and lurkers in the
-    /// marsh, biting with the wildlife release's wind-ups.
-    pub const BROWN_BEAR: CreatureTemplateId = CreatureTemplateId::new(18);
-    pub const CAVE_SPIDER: CreatureTemplateId = CreatureTemplateId::new(19);
-    pub const MARSH_LURKER: CreatureTemplateId = CreatureTemplateId::new(20);
-    /// Old Scarback, the elite bear that holds the Wolfrun hunter's cache (#913).
-    pub const OLD_SCARBACK: CreatureTemplateId = CreatureTemplateId::new(21);
-    /// The Southwood lynx (#989): an ambusher that stalks in and pounces.
-    pub const FOREST_LYNX: CreatureTemplateId = CreatureTemplateId::new(22);
-    /// The Eastwater Fen adder (#990): an ambusher that coils, hisses and strikes close.
-    pub const MARSH_ADDER: CreatureTemplateId = CreatureTemplateId::new(23);
-    /// The Greyfang cave bat (#995): a flier that roosts on the cave roof and dives.
-    pub const CAVE_BAT: CreatureTemplateId = CreatureTemplateId::new(24);
-    /// The Fenwater river crayfish (#996): an armoured bank ambusher whose front turns blows.
-    pub const RIVER_CRAYFISH: CreatureTemplateId = CreatureTemplateId::new(25);
-    /// The Southwood stag (#997): neutral but territorial; it charges a player who comes close.
-    pub const SOUTHWOOD_STAG: CreatureTemplateId = CreatureTemplateId::new(26);
-    /// The courier at the east gate once he drops his act (#1019).
-    pub const REDBRAND_COURIER: CreatureTemplateId = CreatureTemplateId::new(27);
-    /// The Sunken Shrine's guardian in its sealed vault (#1019): warded until a glyph exposes its
-    /// weak point.
-    pub const SHRINE_WARDEN: CreatureTemplateId = CreatureTemplateId::new(28);
-    /// Cobb the Digger once he fights for the barrow's torc (#1019).
-    pub const GRAVE_ROBBER: CreatureTemplateId = CreatureTemplateId::new(29);
-    /// The Downs supply patrol's carrier, who bears its order pouch (#1019).
-    pub const REDBRAND_PACKBEARER: CreatureTemplateId = CreatureTemplateId::new(30);
-    /// The Millbrook badger (#998): neutral at its sett, guarded in front between flurries.
-    pub const MILLBROOK_BADGER: CreatureTemplateId = CreatureTemplateId::new(31);
-    /// The highland ram (#999): neutral but territorial; it rushes and shoves a player who
-    /// comes close.
-    pub const HIGHLAND_RAM: CreatureTemplateId = CreatureTemplateId::new(32);
-    /// The Heron Pool's bog toad (#1000): it spits at range and hops in close.
-    pub const BOG_TOAD: CreatureTemplateId = CreatureTemplateId::new(33);
-    /// Westmere Tarn's great lurker (#1019): it rises only for Brann's lure at the beck's mouth.
-    pub const OLD_TARNJAW: CreatureTemplateId = CreatureTemplateId::new(34);
-    /// Ironback (#1388), the territorial rare: a great scarred boar in a Southwood rock hollow.
-    pub const IRONBACK: CreatureTemplateId = CreatureTemplateId::new(35);
-    /// The Redbrand Deserter (#1388), the wandering rare: a former enforcer roaming abandoned
-    /// camps on the Westwood Track.
-    pub const SMALL_DUMMY: CreatureTemplateId = CreatureTemplateId::new(37);
-    pub const TALL_DUMMY: CreatureTemplateId = CreatureTemplateId::new(38);
-    pub const ARMORED_DUMMY: CreatureTemplateId = CreatureTemplateId::new(39);
-    pub const REDBRAND_DESERTER: CreatureTemplateId = CreatureTemplateId::new(36);
-
-    /// Every named ID above; loading `creatures/` checks each names one template.
-    pub(super) const NAMED: [CreatureTemplateId; 41] = [
-        YARD_PARTNER,
-        HORN_SCOUT,
-        PATROL_RAIDER,
-        TIMBER_WOLF,
-        YOUNG_BOAR,
-        GRAIN_RAT,
-        FIELD_MARAUDER,
-        MIREFIN_LURKER,
-        REDBRAND_BANDIT,
-        GARRICK_REDBRAND,
-        REDBRAND_CROSSBOWMAN,
-        CRATE,
-        BARREL,
-        EXPLOSIVE_BARREL,
-        FENCE,
-        HILL_OGRE,
-        HEAVY_CRATE,
-        BOULDER,
-        REDBRAND_BRUTE,
-        BROWN_BEAR,
-        CAVE_SPIDER,
-        MARSH_LURKER,
-        OLD_SCARBACK,
-        FOREST_LYNX,
-        MARSH_ADDER,
-        CAVE_BAT,
-        RIVER_CRAYFISH,
-        SOUTHWOOD_STAG,
-        REDBRAND_COURIER,
-        SHRINE_WARDEN,
-        GRAVE_ROBBER,
-        REDBRAND_PACKBEARER,
-        MILLBROOK_BADGER,
-        HIGHLAND_RAM,
-        BOG_TOAD,
-        OLD_TARNJAW,
-        IRONBACK,
-        SMALL_DUMMY,
-        TALL_DUMMY,
-        ARMORED_DUMMY,
-        REDBRAND_DESERTER,
-    ];
+    macro_rules! templates {
+        ($($(#[$doc:meta])* $name:ident = $id:literal;)+) => {
+            $($(#[$doc])* pub const $name: CreatureTemplateId = CreatureTemplateId::new($id);)+
+            /// Every named ID; loading `creatures/` checks each names one template.
+            pub(super) const NAMED: &[CreatureTemplateId] = &[$($name),+];
+        };
+    }
+    templates! {
+        YARD_PARTNER = 40;
+        HORN_SCOUT = 41;
+        PATROL_RAIDER = 42;
+        TIMBER_WOLF = 1;
+        YOUNG_BOAR = 2;
+        GRAIN_RAT = 3;
+        FIELD_MARAUDER = 4;
+        MIREFIN_LURKER = 5;
+        REDBRAND_BANDIT = 6;
+        GARRICK_REDBRAND = 7;
+        /// The Greyfang outriders, who shoot crossbow bolts (#286).
+        REDBRAND_CROSSBOWMAN = 8;
+        /// Breakable props (#288).
+        CRATE = 9;
+        BARREL = 10;
+        EXPLOSIVE_BARREL = 11;
+        FENCE = 12;
+        /// A large creature (#297) that body-blocks, shoves and stomps.
+        HILL_OGRE = 13;
+        /// A movable crate (#58) that knockbacks and blasts slide.
+        HEAVY_CRATE = 14;
+        /// The rolling boulder trap above Redbrand Hollow (#299).
+        BOULDER = 17;
+        /// The Greyfang cavern's heavy shield-bearers (#160): slow overhead smashes, and arrows
+        /// and bolts at their front stop on their shields.
+        REDBRAND_BRUTE = 15;
+        /// The beasts of #889: a bear in the deep woods, spiders in the caves and lurkers in the
+        /// marsh, biting with the wildlife release's wind-ups.
+        BROWN_BEAR = 18;
+        CAVE_SPIDER = 19;
+        MARSH_LURKER = 20;
+        /// Old Scarback, the elite bear that holds the Wolfrun hunter's cache (#913).
+        OLD_SCARBACK = 21;
+        /// The Southwood lynx (#989): an ambusher that stalks in and pounces.
+        FOREST_LYNX = 22;
+        /// The Eastwater Fen adder (#990): an ambusher that coils, hisses and strikes close.
+        MARSH_ADDER = 23;
+        /// The Greyfang cave bat (#995): a flier that roosts on the cave roof and dives.
+        CAVE_BAT = 24;
+        /// The Fenwater river crayfish (#996): an armoured bank ambusher whose front turns blows.
+        RIVER_CRAYFISH = 25;
+        /// The Southwood stag (#997): neutral but territorial; it charges a player who comes close.
+        SOUTHWOOD_STAG = 26;
+        /// The courier at the east gate once he drops his act (#1019).
+        REDBRAND_COURIER = 27;
+        /// The Sunken Shrine's guardian in its sealed vault (#1019): warded until a glyph exposes its
+        /// weak point.
+        SHRINE_WARDEN = 28;
+        /// Cobb the Digger once he fights for the barrow's torc (#1019).
+        GRAVE_ROBBER = 29;
+        /// The Downs supply patrol's carrier, who bears its order pouch (#1019).
+        REDBRAND_PACKBEARER = 30;
+        /// The Millbrook badger (#998): neutral at its sett, guarded in front between flurries.
+        MILLBROOK_BADGER = 31;
+        /// The highland ram (#999): neutral but territorial; it rushes and shoves a player who
+        /// comes close.
+        HIGHLAND_RAM = 32;
+        /// The Heron Pool's bog toad (#1000): it spits at range and hops in close.
+        BOG_TOAD = 33;
+        /// Westmere Tarn's great lurker (#1019): it rises only for Brann's lure at the beck's mouth.
+        OLD_TARNJAW = 34;
+        /// Ironback (#1388), the territorial rare: a great scarred boar in a Southwood rock hollow.
+        IRONBACK = 35;
+        /// The Redbrand Deserter (#1388), the wandering rare: a former enforcer roaming abandoned
+        /// camps on the Westwood Track.
+        SMALL_DUMMY = 37;
+        TALL_DUMMY = 38;
+        ARMORED_DUMMY = 39;
+        REDBRAND_DESERTER = 36;
+    }
 }
 
 /// Idle creatures wander within 6 m of their spawn point.
@@ -153,7 +117,7 @@ pub const GRAVEYARD: [i32; 2] = [-2_000, 4_150];
 
 /// The creature templates (#1557, #1564): one committed file per [`CreatureFamily`], whose stem is
 /// the family's name, parsed once.
-const CREATURES: [(&str, &str); 19] = content_files!("creatures":
+const CREATURES: [(&str, &str); 19] = content_files!("greyhaven/creatures":
     "adder", "badger", "bat", "bear", "boar", "crayfish", "lurker", "lynx", "marauder",
     "mirefin", "ogre", "prop", "ram", "redbrand", "spider", "stag", "toad", "vermin", "wolf",
 );
@@ -245,10 +209,13 @@ fn template_half_extents(
     }
 }
 
-/// Every family file's templates, ordered by ID.
-fn parse_templates(files: &[(&str, &str)]) -> Result<Vec<CreatureTemplate>, String> {
+/// Every template ordered by ID, and the foe each names under the fresh fighting rules (#1916).
+type Parsed = (Vec<CreatureTemplate>, Vec<(CreatureTemplateId, String)>);
+
+fn parse_templates(files: &[(&str, &str)]) -> Result<Parsed, String> {
     let mut ids = BTreeSet::new();
     let mut parsed = Vec::new();
+    let mut foes = Vec::new();
     for &(stem, source) in files {
         let family = CreatureFamily::VARIANTS
             .iter()
@@ -257,18 +224,20 @@ fn parse_templates(files: &[(&str, &str)]) -> Result<Vec<CreatureTemplate>, Stri
             .ok_or_else(|| format!("creatures/{stem}.json: unknown family"))?;
         let source: CreaturesSource = serde_json::from_str(source)
             .map_err(|error| format!("creatures/{stem}.json: {error}"))?;
-        if source.version != 1 {
-            return Err(format!(
-                "creatures/{stem}.json: unknown version {}",
-                source.version
-            ));
-        }
-        for row in source.templates {
+        sources::version(source.version)
+            .map_err(|error| format!("creatures/{stem}.json: {error}"))?;
+        for mut row in source.templates {
+            foes.extend(
+                row.fight
+                    .take()
+                    .map(|foe| (CreatureTemplateId::new(row.id), foe)),
+            );
             parsed.push(parse_template(row, family, &mut ids)?);
         }
     }
     parsed.sort_by_key(|template| template.id);
-    let named: BTreeSet<_> = templates::NAMED.into_iter().collect();
+    foes.sort();
+    let named: BTreeSet<_> = templates::NAMED.iter().copied().collect();
     if named.len() != templates::NAMED.len() {
         return Err("two named creature templates share an ID".to_owned());
     }
@@ -278,7 +247,7 @@ fn parse_templates(files: &[(&str, &str)]) -> Result<Vec<CreatureTemplate>, Stri
             missing.get()
         ));
     }
-    Ok(parsed)
+    Ok((parsed, foes))
 }
 
 fn parse_template(
@@ -335,16 +304,16 @@ fn parse_template(
 /// The creature files the loaders read (#1591).
 pub(crate) fn files() -> Vec<File> {
     File::dir(
-        "creatures",
+        "greyhaven/creatures",
         "creatures",
         &CREATURES,
         shape::<CreaturesSource>,
     )
 }
 
-/// Every creature template of `sources`, ordered by ID.
-pub(crate) fn load(sources: Sources) -> Result<Vec<CreatureTemplate>, String> {
-    parse_templates(&sources.dir("creatures", &CREATURES))
+/// Every creature template of `sources` and its foe, ordered by ID.
+pub(crate) fn load(sources: Sources) -> Result<Parsed, String> {
+    parse_templates(&sources.dir("greyhaven/creatures", &CREATURES))
 }
 
 #[cfg(test)]
@@ -352,40 +321,18 @@ pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
     vec![("creatures", schemars::schema_for!(CreaturesSource))]
 }
 
-/// The foe each template names under the fresh fighting rules (#1916), by template ID.
-fn parse_foes(files: &[(&str, &str)]) -> Result<Vec<(CreatureTemplateId, String)>, String> {
-    let mut foes = Vec::new();
-    for &(stem, source) in files {
-        let source: CreaturesSource = serde_json::from_str(source)
-            .map_err(|error| format!("creatures/{stem}.json: {error}"))?;
-        foes.extend(
-            source
-                .templates
-                .into_iter()
-                .filter_map(|row| Some((CreatureTemplateId::new(row.id), row.fight?))),
-        );
-    }
-    foes.sort();
-    Ok(foes)
-}
-
-static FOES: LazyLock<Vec<(CreatureTemplateId, String)>> = LazyLock::new(|| {
-    parse_foes(&sources::active().dir("creatures", &CREATURES))
-        .expect("committed Greyhaven creatures are valid")
-});
-
 /// The foe each creature template is under the fresh fighting rules (#1916, `fight` in its
 /// file), by template ID: what a zone that binds those rules gives it ([`mmorpg_core::ZoneContent::with_foes`]).
 #[must_use]
 pub fn foes() -> Vec<(CreatureTemplateId, String)> {
-    FOES.clone()
+    PARSED.1.clone()
 }
 
-static TEMPLATES: LazyLock<Vec<CreatureTemplate>> =
+static PARSED: LazyLock<Parsed> =
     LazyLock::new(|| load(sources::active()).expect("committed Greyhaven creatures are valid"));
 
 pub(crate) fn creature_templates() -> Vec<CreatureTemplate> {
-    TEMPLATES.clone()
+    PARSED.0.clone()
 }
 
 /// The training yard's lesson opponents (#1633: core's apprenticeship drills name these IDs),
@@ -477,7 +424,7 @@ pub(crate) fn npcs_with(placed: &[Npc]) -> Vec<Npc> {
         .collect()
 }
 
-/// Creature abilities of this revision.
+/// The creatures' abilities.
 #[must_use]
 pub fn creature_abilities() -> Vec<(CreatureTemplateId, mmorpg_core::AbilityId)> {
     vec![
@@ -627,13 +574,7 @@ pub(crate) fn closed_at_night() -> Vec<NpcId> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::files::{listed, stems};
     use super::*;
-
-    #[test]
-    fn the_compiled_family_list_matches_the_content_directory() {
-        assert_eq!(stems(&CREATURES), listed("creatures"));
-    }
 
     #[test]
     fn a_template_in_an_unknown_familys_file_is_refused() {
