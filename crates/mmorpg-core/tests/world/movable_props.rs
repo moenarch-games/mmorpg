@@ -8,10 +8,11 @@ use std::sync::Arc;
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
     CreatureBehaviour, CreatureFamily, CreatureId, CreatureLife, CreatureTemplate,
-    CreatureTemplateId, EntityRef, PropKind, StaticCollider, ZoneAreas, ZoneCommand, ZoneContent,
-    ZoneDefinition, ZoneId, ZoneSimulation,
+    CreatureTemplateId, EntityRef, PropKind, StaticCollider, ZoneCommand, ZoneContent,
+    ZoneSimulation,
 };
-use support::arena;
+use support::solo::{Solo, solo};
+use support::{arena, props};
 
 const CRATE: CreatureTemplateId = CreatureTemplateId::new(5);
 const WARDEN: u8 = 0;
@@ -33,82 +34,26 @@ fn heavy_crate() -> CreatureTemplate {
 
 /// Flat ground, `walls`, a heavy crate 2 m north of the Warden and maybe a boar beyond it.
 fn content(walls: Vec<StaticCollider>, boar: bool) -> Arc<ZoneContent> {
-    let mut colliders = vec![StaticCollider {
-        id: 1,
-        position: [0, -50, 0],
-        half_extents: [10_000, 50, 10_000],
-    }];
-    colliders.extend(walls);
-    let definition = ZoneDefinition::with_spawn_grid(
-        mmorpg_core::STANDARD_GRAVITY,
-        mmorpg_core::SpawnGrid {
-            origin: [-5_000, -5_000],
-            columns: 32,
-            spacing: 100,
-        },
-        colliders,
-    )
-    .unwrap();
-    Arc::new(
-        ZoneContent::new(
-            definition,
-            ZoneAreas::default(),
-            vec![heavy_crate(), arena::boar()],
-            if boar {
-                vec![
-                    arena::spawn(1, CRATE, [0, 200]),
-                    arena::spawn(2, arena::BOAR, [0, 400]),
-                ]
-            } else {
-                vec![arena::spawn(1, CRATE, [0, 200])]
-            },
-            Vec::new(),
-            arena::GRAVEYARD,
-        )
-        .unwrap()
-        .with_creature_abilities(Vec::new())
-        .unwrap(),
-    )
+    let mut spawns = vec![arena::spawn(1, CRATE, [0, 200])];
+    if boar {
+        spawns.push(arena::spawn(2, arena::BOAR, [0, 400]));
+    }
+    let templates = vec![heavy_crate(), arena::boar()];
+    Arc::new(props::clear_ground(walls, templates, spawns, Vec::new()))
 }
 
-struct Warden {
-    zone: ZoneSimulation,
-    sequence: u32,
-}
+solo!(Warden);
 
 impl Warden {
     fn new(content: Arc<ZoneContent>) -> Self {
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(9), content).unwrap();
-        zone.add_player(1).unwrap();
-        let zone = support::classes::at_level(zone, 1, 6);
-        let mut state = zone.snapshot().unwrap();
-        state.players[0].position = [0.0, 90.0, 0.0];
-        let zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
-        let mut warden = Self { zone, sequence: 0 };
-        warden.send(ZoneCommand::ChooseClass {
-            class: WARDEN,
-            sex: 0,
-        });
-        warden.send(arena::stand(arena::NORTHWARD));
-        warden.zone.advance_tick().unwrap();
-        let mut state = warden.zone.snapshot().unwrap();
-        state.players[0].combat.abilities.resource = 100;
-        warden.zone =
-            ZoneSimulation::from_snapshot(state, Arc::clone(warden.zone.content())).unwrap();
-        warden
-    }
-
-    fn send(&mut self, command: ZoneCommand) {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
+        Self(Solo::hero(content, WARDEN, 6, Some([0.0, 0.0]), arena::NORTHWARD).charged())
     }
 
     fn bash(&mut self) {
-        self.send(ZoneCommand::UseAbility {
-            ability: ids::SHIELD_BASH.get(),
-            target: Some(EntityRef::Creature(CreatureId::new(1))),
-            facing: None,
-        });
+        self.use_ability(
+            ids::SHIELD_BASH,
+            Some(EntityRef::Creature(CreatureId::new(1))),
+        );
     }
 
     fn crate_at(&self) -> ([f32; 3], [f32; 3]) {
@@ -129,28 +74,22 @@ impl Warden {
         state.players[0].combat.abilities.resource = 100;
         self.zone = ZoneSimulation::from_snapshot(state, Arc::clone(self.zone.content())).unwrap();
     }
-
-    fn ticks(&mut self, count: u32) {
-        for _ in 0..count {
-            self.zone.advance_tick().unwrap();
-        }
-    }
 }
 
 #[test]
 fn a_bash_slides_the_crate_until_it_comes_to_rest() {
     let mut warden = Warden::new(content(Vec::new(), false));
     let (start, _) = warden.crate_at();
-    warden.ticks(mmorpg_core::golden::t30(20) as _);
+    warden.ticks(mmorpg_core::golden::t30(20));
     assert_eq!(warden.crate_at().0, start, "a resting crate stays put");
     warden.bash();
-    warden.ticks(mmorpg_core::golden::t30(4) as _);
+    warden.ticks(mmorpg_core::golden::t30(4));
     let (sliding, velocity) = warden.crate_at();
     assert!(
         sliding[2] > start[2] + 10.0 && velocity[2] > 0.0,
         "sliding north: {sliding:?}"
     );
-    warden.ticks(mmorpg_core::golden::t30(120) as _);
+    warden.ticks(mmorpg_core::golden::t30(120));
     let (rest, velocity) = warden.crate_at();
     assert_eq!(velocity, [0.0; 3], "it came to rest");
     assert!(rest[2] > start[2] + 200.0, "it slid well away: {rest:?}");
@@ -177,13 +116,13 @@ fn a_bash_slides_the_crate_until_it_comes_to_rest() {
 fn a_resting_crate_wakes_on_the_next_push() {
     let mut warden = Warden::new(content(Vec::new(), false));
     warden.bash();
-    warden.ticks(mmorpg_core::golden::t30(360) as _);
+    warden.ticks(mmorpg_core::golden::t30(360));
     let (first, _) = warden.crate_at();
     warden.step_up();
-    warden.ticks(mmorpg_core::golden::t30(30) as _);
+    warden.ticks(mmorpg_core::golden::t30(30));
     assert_eq!(warden.crate_at(), (first, [0.0; 3]), "asleep until pushed");
     warden.bash();
-    warden.ticks(mmorpg_core::golden::t30(120) as _);
+    warden.ticks(mmorpg_core::golden::t30(120));
     let (second, velocity) = warden.crate_at();
     assert_eq!(velocity, [0.0; 3]);
     assert!(
@@ -197,7 +136,7 @@ fn a_broken_crate_leaves_and_returns_at_rest_at_its_spawn() {
     let mut warden = Warden::new(content(Vec::new(), false));
     let (spawn, _) = warden.crate_at();
     warden.bash();
-    warden.ticks(mmorpg_core::golden::t30(4) as _);
+    warden.ticks(mmorpg_core::golden::t30(4));
     // Break it mid-slide.
     let mut state = warden.zone.snapshot().unwrap();
     state.creatures[0].health = 1;
@@ -238,7 +177,7 @@ fn a_broken_crate_leaves_and_returns_at_rest_at_its_spawn() {
     ));
     assert_eq!(broken.debris.len(), 6, "it breaks like a crate");
     // Its spot is clear (the Warden stands by where it broke): it stands again at rest.
-    warden.ticks(mmorpg_core::golden::t30(9_100) as _);
+    warden.ticks(mmorpg_core::golden::t30(9_100));
     let (back, velocity) = warden.crate_at();
     assert_eq!(
         warden.zone.snapshot().unwrap().creatures[0].life,
@@ -247,7 +186,7 @@ fn a_broken_crate_leaves_and_returns_at_rest_at_its_spawn() {
     assert_eq!((back, velocity), (spawn, [0.0; 3]));
     warden.step_up();
     warden.bash();
-    warden.ticks(mmorpg_core::golden::t30(120) as _);
+    warden.ticks(mmorpg_core::golden::t30(120));
     assert!(
         warden.crate_at().0[2] > spawn[2] + 200.0,
         "and slides again"
@@ -263,7 +202,7 @@ fn a_wall_stops_the_slide() {
     };
     let mut warden = Warden::new(content(vec![wall], false));
     warden.bash();
-    warden.ticks(mmorpg_core::golden::t30(120) as _);
+    warden.ticks(mmorpg_core::golden::t30(120));
     let (rest, velocity) = warden.crate_at();
     assert_eq!(velocity, [0.0; 3]);
     // The wall's south face is at z = 380; the crate's half-width is 35.
@@ -277,11 +216,11 @@ fn a_wall_stops_the_slide() {
 fn a_unit_in_the_way_stops_the_slide() {
     let mut warden = Warden::new(content(Vec::new(), true));
     warden.bash();
-    warden.ticks(mmorpg_core::golden::t30(120) as _);
+    warden.ticks(mmorpg_core::golden::t30(120));
     let (rest, velocity) = warden.crate_at();
     assert_eq!(velocity, [0.0; 3]);
     // Unblocked it slides to about z = 465; the boar stands at z = 400 (radius 40) and the
-    // crate is 35 wide, so it stops near z = 325 (Rapier allows a little contact slop).
+    // crate is 35 wide, so it stops near z = 325 (with a little contact slop).
     assert!(
         (300.0..=330.0).contains(&rest[2]),
         "stopped at the boar: {rest:?}"
@@ -292,7 +231,7 @@ fn a_unit_in_the_way_stops_the_slide() {
 fn a_restored_zone_continues_a_slide_exactly() {
     let mut warden = Warden::new(content(Vec::new(), false));
     warden.bash();
-    warden.ticks(mmorpg_core::golden::t30(5) as _);
+    warden.ticks(mmorpg_core::golden::t30(5));
     let mut restored = ZoneSimulation::from_snapshot(
         warden.zone.snapshot().unwrap(),
         Arc::clone(warden.zone.content()),

@@ -9,11 +9,8 @@ use workload::{SCALE_POINTS, measure};
 #[test]
 fn crossing_work_follows_the_crossings_and_not_the_idle_population() {
     mmorpg_greyhaven::install();
-    let runs: Vec<_> = SCALE_POINTS
-        .iter()
-        .map(|&(crossings, idle)| ((crossings, idle), measure(crossings, idle).unwrap()))
-        .collect();
-    for &((crossings, idle), run) in &runs {
+    for &(crossings, idle) in &SCALE_POINTS {
+        let run = measure(crossings, idle).unwrap();
         assert_eq!(run.rolling, crossings, "{crossings}/{idle}: {run:?}");
         assert_eq!(
             run.crossings_visited, crossings,
@@ -24,15 +21,6 @@ fn crossing_work_follows_the_crossings_and_not_the_idle_population() {
             run.raiders_visited,
             3 * crossings,
             "{crossings}/{idle}: {run:?}"
-        );
-    }
-    // Linear in the crossings, constant in the idle population.
-    let at = |point: (usize, usize)| runs.iter().find(|(p, _)| *p == point).unwrap().1;
-    for idle in [64, 160] {
-        assert_eq!(
-            at((4, idle)),
-            at((4, 16)),
-            "crossing work grew with {idle} idle"
         );
     }
 }

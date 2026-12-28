@@ -2,22 +2,20 @@
 //! the player set rolling hits, once per impact, never a plain kill; *Breaking the Watch
 //! Post* counts structure pieces the player's own blast destroys. Both are checked on small
 //! arenas with the same rules Greyhaven's boulder trap and Redbrand watch post use.
-use crate::support;
+use crate::support::{self, restore};
 
 use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
-    CreatureBehaviour, CreatureFamily, CreatureId, CreatureTemplate, CreatureTemplateId, EntityRef,
-    NpcId, NpcRole, PieceId, PropKind, Quest, QuestEntry, QuestId, QuestLog, QuestObjective,
-    QuestRewards, StaticCollider, StructurePiece, StructureSite, ZoneAreas, ZoneCommand,
-    ZoneContent, ZoneDefinition, ZoneEvent, ZoneId, ZoneSimulation,
+    CreatureId, CreatureTemplate, EntityRef, NpcId, NpcRole, PieceId, Quest, QuestEntry, QuestId,
+    QuestLog, QuestObjective, QuestRewards, ZoneCommand, ZoneContent, ZoneEvent, ZoneId,
+    ZoneSimulation,
 };
-use support::arena;
+use support::{arena, props};
 
 const GIVER: NpcId = NpcId::new(1);
 const QUEST: QuestId = QuestId::new(1);
-const BOULDER: CreatureTemplateId = CreatureTemplateId::new(6);
 const BOULDER_ID: CreatureId = CreatureId::new(1);
 const BOAR_ID: CreatureId = CreatureId::new(2);
 
@@ -74,58 +72,22 @@ fn progress(zone: &ZoneSimulation, player: u32) -> [u8; mmorpg_core::MAX_QUEST_O
         .progress
 }
 
-fn restore(
-    zone: &mut ZoneSimulation,
-    change: impl FnOnce(&mut mmorpg_core::CanonicalZoneSnapshot),
-) {
-    let mut state = zone.snapshot().unwrap();
-    change(&mut state);
-    *zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
-}
-
 /// Flat ground, a boulder 2 m north of the origin, a sturdy boar 4 m further and the quest
 /// *crush two boars*.
 fn boulder_arena() -> ZoneSimulation {
-    let definition = ZoneDefinition::with_spawn_grid(
-        mmorpg_core::STANDARD_GRAVITY,
-        mmorpg_core::SpawnGrid {
-            origin: [-5_000, -5_000],
-            columns: 32,
-            spacing: 100,
-        },
-        vec![StaticCollider {
-            id: 1,
-            position: [0, -50, 0],
-            half_extents: [10_000, 50, 10_000],
-        }],
-    )
-    .unwrap();
-    let boulder = CreatureTemplate {
-        id: BOULDER,
-        name: "Test Boulder".into(),
-        family: CreatureFamily::Prop,
-        behaviour: CreatureBehaviour::Prop(PropKind::Boulder),
-        half_extents: [70, 70, 70],
-        ..arena::wolf(1, [1, 1])
-    };
     let boar = CreatureTemplate {
         health: 400,
         ..arena::boar()
     };
-    let content = ZoneContent::new(
-        definition,
-        ZoneAreas::default(),
-        vec![boulder, boar],
+    let content = props::clear_ground(
+        Vec::new(),
+        vec![props::boulder(), boar],
         vec![
-            arena::spawn(1, BOULDER, [0, 200]),
+            arena::spawn(1, props::BOULDER, [0, 200]),
             arena::spawn(2, arena::BOAR, [0, 600]),
         ],
         vec![giver()],
-        arena::GRAVEYARD,
     )
-    .unwrap()
-    .with_creature_abilities(Vec::new())
-    .unwrap()
     .with_quests(vec![quest(vec![QuestObjective::Crush {
         template: arena::BOAR,
         count: 2,
@@ -245,55 +207,8 @@ fn a_sword_kill_is_no_crush() {
 /// Flat ground, a sturdy boar 14.5 m south between two weak walls and a deck on both, and the
 /// quest *bring down both walls*.
 fn post_arena() -> Arc<ZoneContent> {
-    let wall = |id: u32, x: i32| StructurePiece {
-        id: PieceId::new(id),
-        site: 1,
-        body: 50 + id,
-        position: [x, 125, -1_450],
-        half_extents: [20, 125, 150],
-        health: 10,
-        supports: Vec::new(),
-        name: format!("wall {id}"),
-        rubble: None,
-        material: mmorpg_core::PieceMaterial::Timber,
-    };
-    let pieces = vec![
-        wall(1, -300),
-        wall(2, 300),
-        StructurePiece {
-            id: PieceId::new(3),
-            site: 1,
-            body: 53,
-            position: [0, 265, -1_450],
-            half_extents: [320, 15, 160],
-            health: 10,
-            supports: vec![PieceId::new(1), PieceId::new(2)],
-            name: "deck".into(),
-            rubble: None,
-            material: mmorpg_core::PieceMaterial::Timber,
-        },
-    ];
-    let content = arena::arena(
-        vec![CreatureTemplate {
-            health: 400,
-            ..arena::boar()
-        }],
-        vec![arena::spawn(1, arena::BOAR, [0, -1_450])],
-        vec![giver()],
-    );
     Arc::new(
-        Arc::unwrap_or_clone(content)
-            .with_creature_abilities(Vec::new())
-            .unwrap()
-            .with_structures(
-                vec![StructureSite {
-                    id: 1,
-                    name: "Test Post".into(),
-                    regrowth_ticks: 9_000,
-                }],
-                pieces,
-            )
-            .unwrap()
+        props::watch_post(vec![giver()], 9_000, None)
             .with_quests(vec![quest(vec![
                 QuestObjective::Demolish {
                     piece: PieceId::new(1),

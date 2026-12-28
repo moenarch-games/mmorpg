@@ -1,22 +1,19 @@
 //! Stillwater Lake's water (#274, Atlas 5.1.41–5.1.42): wading, swimming, diving, breath
 //! and drowning in the deepened basin.
+use crate::support::placed;
+
 use std::sync::Arc;
 
+use mmorpg_core::trig::facing::{EAST, NORTH, SOUTH, WEST};
 use mmorpg_core::water::{
     BREATH_MAX_TICKS, BREATH_REFILL_PER_TICK, DROWN_INTERVAL_TICKS, FLOAT_DEPTH_UNITS,
 };
-use mmorpg_core::{WaterMode, ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_core::{WaterMode, ZoneCommand, ZoneSimulation};
 use mmorpg_greyhaven::greyhaven_vale::{self, lake, shrine, terrain};
 
-/// World-axis heading of forward movement toward +X.
-const INTO_LAKE: u16 = 49_152;
-
 fn zone_with_player_at(centre: [i32; 3]) -> ZoneSimulation {
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
-    zone.add_player(1).unwrap();
-    let mut state = zone.snapshot().unwrap();
-    state.players[0].position = mmorpg_core::physics::from_units(centre);
-    ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap()
+    let centre = mmorpg_core::physics::from_units(centre);
+    placed(greyhaven_vale::content(), centre)
 }
 
 fn feet_y(zone: &ZoneSimulation) -> f32 {
@@ -92,7 +89,7 @@ fn a_player_wades_in_and_swims_at_the_surface_without_touching_the_floor() {
         ZoneCommand::Move {
             forward: 1,
             strafe: 0,
-            facing: INTO_LAKE,
+            facing: WEST,
         },
     )
     .unwrap();
@@ -132,7 +129,6 @@ fn a_player_wades_in_and_swims_at_the_surface_without_touching_the_floor() {
 /// the east bank was a one-way drop (#985), whose wall a floating swimmer met at its feet.
 #[test]
 fn a_swimmer_climbs_out_on_every_side_of_the_lake() {
-    use mmorpg_core::trig::facing::{EAST, NORTH, SOUTH, WEST};
     let start = [
         lake::CENTRE[0] + 600,
         lake::SURFACE - FLOAT_DEPTH_UNITS + 90,

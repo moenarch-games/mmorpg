@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use mmorpg_core::{
     CharacterId, ClassChoice, ErrorCode, PlayerClass, Sex, WaystoneId, WaystoneSet, ZoneCommand,
-    ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, waystone,
+    ZoneContent, ZoneId, ZoneSimulation, waystone,
 };
 use mmorpg_greyhaven::{GREYHAVEN_OUTPOST, SEAM_TEST_EAST, SEAM_TEST_WEST, seam_test};
 use support::arena;
@@ -63,15 +63,7 @@ fn travel(zone: &mut ZoneSimulation, sequence: u32, to: WaystoneId) -> Vec<Error
     zone.apply_command(1, sequence, ZoneCommand::UseWaystone { waystone: to })
         .unwrap();
     zone.advance_tick().unwrap();
-    zone.snapshot_for_player(1)
-        .unwrap()
-        .events
-        .into_iter()
-        .filter_map(|event| match event {
-            ZoneEvent::Error { code, .. } => Some(code),
-            _ => None,
-        })
-        .collect()
+    support::refusals(zone, 1)
 }
 
 #[test]

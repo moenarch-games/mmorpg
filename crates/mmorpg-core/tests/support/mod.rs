@@ -2,6 +2,8 @@
 pub mod arena;
 pub mod capture;
 pub mod classes;
+pub mod props;
+pub mod route;
 pub mod solo;
 
 /// `content` with players on the instant walk (#1763): for tests whose scripted moves are about
@@ -73,4 +75,65 @@ pub fn damage_to(events: &[mmorpg_core::ZoneEvent], unit: mmorpg_core::EntityRef
             _ => None,
         })
         .sum()
+}
+
+/// Applies `command` to `player` under its next sequence.
+#[allow(dead_code)]
+pub fn command(
+    zone: &mut mmorpg_core::ZoneSimulation,
+    player: u32,
+    command: mmorpg_core::ZoneCommand,
+) {
+    let state = zone.snapshot().unwrap();
+    let mut players = state.players.iter();
+    let record = players.find(|record| record.player_id == player).unwrap();
+    zone.apply_command(player, record.last_sequence + 1, command)
+        .unwrap();
+}
+
+/// Player 1 selects creature `id` and swings at it whenever it is in reach (#517), through any
+/// misses, until it dies; its corpse's claim.
+#[allow(dead_code)]
+pub fn kill(zone: &mut mmorpg_core::ZoneSimulation, id: u32) -> mmorpg_core::LootClaim {
+    let id = mmorpg_core::CreatureId::new(id);
+    let target = mmorpg_core::EntityRef::Creature(id);
+    command(
+        zone,
+        1,
+        mmorpg_core::ZoneCommand::SelectTarget(Some(target)),
+    );
+    for _ in 0..600 {
+        if let Some(swing) = arena::swing_at(zone, 1, target) {
+            command(zone, 1, swing);
+        }
+        zone.advance_tick().unwrap();
+        if let mmorpg_core::CreatureLife::Corpse { died_at } = creature(zone, id).life {
+            return mmorpg_core::LootClaim {
+                creature: id,
+                died_at,
+            };
+        }
+    }
+    panic!("creature did not die");
+}
+
+/// Restores `zone` in place from its canonical snapshot changed by `edit`.
+#[allow(dead_code)]
+pub fn restore(
+    zone: &mut mmorpg_core::ZoneSimulation,
+    edit: impl FnOnce(&mut mmorpg_core::CanonicalZoneSnapshot),
+) {
+    *zone = restored(zone, edit);
+}
+
+/// `content`'s zone with player 1's body centred at `centre`.
+#[allow(dead_code)]
+pub fn placed(
+    content: std::sync::Arc<mmorpg_core::ZoneContent>,
+    centre: [f32; 3],
+) -> mmorpg_core::ZoneSimulation {
+    let id = mmorpg_core::ZoneId::new(1);
+    let mut zone = mmorpg_core::ZoneSimulation::with_content(id, content).unwrap();
+    zone.add_player(1).unwrap();
+    restored(&zone, |state| state.players[0].position = centre)
 }

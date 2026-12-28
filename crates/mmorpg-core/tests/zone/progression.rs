@@ -1,5 +1,5 @@
-use crate::support;
-use mmorpg_core::{CreatureId, CreatureLife, EntityRef, ZoneCommand, ZoneId, ZoneSimulation};
+use crate::support::{self, kill};
+use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation};
 use std::sync::Arc;
 use support::arena::{self, WOLF};
 
@@ -20,33 +20,6 @@ fn fixture() -> ZoneSimulation {
         creature.health = 1;
     }
     ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap()
-}
-
-/// Selects creature `id` and swings at it until it dies, under the player's next sequences.
-fn kill(zone: &mut ZoneSimulation, id: u32) {
-    let mut sequence = zone.snapshot().unwrap().players[0].last_sequence + 1;
-    zone.apply_command(
-        1,
-        sequence,
-        ZoneCommand::SelectTarget(Some(EntityRef::Creature(CreatureId::new(id)))),
-    )
-    .unwrap();
-    let target = EntityRef::Creature(CreatureId::new(id));
-    for _ in 0..mmorpg_core::golden::t30(180) {
-        // Swing at the creature whenever it is in reach (#517).
-        if let Some(swing) = arena::swing_at(zone, 1, target) {
-            sequence += 1;
-            zone.apply_command(1, sequence, swing).unwrap();
-        }
-        zone.advance_tick().unwrap();
-        if matches!(
-            zone.snapshot().unwrap().creatures[(id - 1) as usize].life,
-            CreatureLife::Corpse { .. }
-        ) {
-            return;
-        }
-    }
-    panic!("kill did not finish");
 }
 
 #[test]

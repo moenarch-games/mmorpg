@@ -8,37 +8,24 @@
 //! (`content/greyhaven/authoring/basin_rim.py`); the band now covers that face.
 use std::sync::Arc;
 
-use crate::support::arena;
+use crate::support::solo::{Solo, solo};
+use crate::support::{arena, placed, restored};
+use mmorpg_core::trig::facing::{SOUTH, WEST};
 use mmorpg_core::{
     CharacterId, ClassChoice, LandingState, PlayerClass, Ramp, RampRise, Sex, ZoneAreas,
     ZoneCommand, ZoneContent, ZoneId, ZoneSimulation,
 };
 use mmorpg_greyhaven::greyhaven_vale;
 
-/// Yaw 0 faces +Z; half a turn faces -Z.
-const SOUTH: u16 = 0;
-
 fn player(zone: &ZoneSimulation) -> mmorpg_core::CanonicalPlayerSnapshot {
     zone.snapshot().unwrap().players.remove(0)
 }
 
-fn placed(content: Arc<ZoneContent>, centre: [f32; 3]) -> ZoneSimulation {
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-    zone.add_player(1).unwrap();
-    let mut state = zone.snapshot().unwrap();
-    state.players[0].position = centre;
-    ZoneSimulation::from_snapshot(state, content).unwrap()
-}
-
-struct Driver {
-    zone: ZoneSimulation,
-    sequence: u32,
-}
+solo!(Driver);
 
 impl Driver {
-    fn command(&mut self, command: ZoneCommand) {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
+    fn new(zone: ZoneSimulation) -> Self {
+        Self(Solo::new(zone))
     }
 
     /// Advances `ticks`, returning each tick's landing state.
@@ -95,10 +82,7 @@ fn steep_v() -> Arc<ZoneContent> {
 #[test]
 fn a_body_in_a_steep_crease_rests_and_jumps_out() {
     let content = steep_v();
-    let mut driver = Driver {
-        zone: placed(Arc::clone(&content), [0.0, 250.0, 0.0]),
-        sequence: 0,
-    };
+    let mut driver = Driver::new(placed(Arc::clone(&content), [0.0, 250.0, 0.0]));
     let landings = driver.run(60);
     let resting = player(&driver.zone);
     assert_eq!(resting.combat.landing, LandingState::default());
@@ -117,13 +101,11 @@ fn a_body_in_a_steep_crease_rests_and_jumps_out() {
     assert_eq!(player(&driver.zone).position, resting.position);
 
     // A restored zone answers as the unbroken run (the rule reads only the pose).
-    let mut restored = Driver {
-        zone: ZoneSimulation::from_snapshot(driver.zone.snapshot().unwrap(), content).unwrap(),
-        sequence: driver.sequence,
-    };
+    let mut restored = Driver::new(restored(&driver.zone, |_| ()));
+    restored.sequence = driver.sequence;
     for run in [&mut driver, &mut restored] {
-        run.command(ZoneCommand::Jump);
-        run.command(arena::walk(SOUTH));
+        run.send(ZoneCommand::Jump);
+        run.send(arena::walk(SOUTH));
     }
     let jumped = driver.run(90);
     assert_eq!(restored.run(90), jumped);
@@ -155,15 +137,15 @@ fn a_body_in_a_steep_crease_rests_and_jumps_out() {
 /// the landing and jumps there with a landing that ends.
 #[test]
 fn the_wolfrun_landing_notch_holds_no_one() {
-    let mut driver = Driver {
-        zone: placed(greyhaven_vale::content(), [-4_664.0, 716.0, -2_025.0]),
-        sequence: 0,
-    };
+    let mut driver = Driver::new(placed(
+        greyhaven_vale::content(),
+        [-4_664.0, 716.0, -2_025.0],
+    ));
     driver.run(30);
     let settled = player(&driver.zone);
     assert!(!settled.combat.landing.airborne, "{:?}", settled.position);
     let landing = greyhaven_vale::basin::LANDING_Y as f32;
-    driver.command(arena::walk(SOUTH));
+    driver.send(arena::walk(SOUTH));
     driver.run(30);
     let on = player(&driver.zone);
     assert!(
@@ -171,8 +153,8 @@ fn the_wolfrun_landing_notch_holds_no_one() {
         "on the landing: {:?}",
         on.position
     );
-    driver.command(arena::stand(SOUTH));
-    driver.command(ZoneCommand::Jump);
+    driver.send(arena::stand(SOUTH));
+    driver.send(ZoneCommand::Jump);
     let jump = driver.run(90);
     assert!(jump.iter().any(|state| state.airborne));
     assert_eq!(*jump.last().unwrap(), LandingState::default());
@@ -195,13 +177,10 @@ fn a_character_saved_in_the_wolfrun_notch_enters_and_walks_off() {
     record.location.position = [-4_664, 716, -2_025];
     let mut again = ZoneSimulation::with_content(ZoneId::new(1), content).unwrap();
     again.admit_character(1, &record).unwrap();
-    let mut driver = Driver {
-        zone: again,
-        sequence: 0,
-    };
+    let mut driver = Driver::new(again);
     driver.run(30);
     assert!(!player(&driver.zone).combat.landing.airborne);
-    driver.command(arena::walk(SOUTH));
+    driver.send(arena::walk(SOUTH));
     driver.run(30);
     let walked = player(&driver.zone);
     assert!(
@@ -217,18 +196,14 @@ fn a_character_saved_in_the_wolfrun_notch_enters_and_walks_off() {
 /// for 30 ticks at the top (physics-engine #623).
 #[test]
 fn a_running_jump_into_the_wolfrun_rim_face_does_not_hang_on_it() {
-    const WEST: u16 = 49_152;
     // The jump leaves at a run from a standstill: the instant walk's, before #1763's ramps.
     let content = (*greyhaven_vale::content())
         .clone()
         .with_movement_feel(mmorpg_core::WalkFeel::INSTANT);
-    let mut driver = Driver {
-        zone: placed(Arc::new(content), [-4_784.0, 90.0, -2_808.0]),
-        sequence: 0,
-    };
+    let mut driver = Driver::new(placed(Arc::new(content), [-4_784.0, 90.0, -2_808.0]));
     driver.run(30);
-    driver.command(arena::walk(WEST));
-    driver.command(ZoneCommand::Jump);
+    driver.send(arena::walk(WEST));
+    driver.send(ZoneCommand::Jump);
     let mut last = player(&driver.zone).position;
     let (mut held, mut longest, mut peak) = (0, 0, last[1]);
     for _ in 0..90 {
@@ -256,13 +231,10 @@ fn a_running_jump_into_the_wolfrun_rim_face_does_not_hang_on_it() {
 /// speed. It rests cradled and jumps out.
 #[test]
 fn a_crease_over_ground_below_the_floor_cradles() {
-    let mut driver = Driver {
-        zone: placed(
-            greyhaven_vale::content(),
-            [-3_265.736_8, 86.485_016, 2_049.25],
-        ),
-        sequence: 0,
-    };
+    let mut driver = Driver::new(placed(
+        greyhaven_vale::content(),
+        [-3_265.736_8, 86.485_016, 2_049.25],
+    ));
     let resting = driver.run(120);
     let settled = player(&driver.zone);
     assert!(
@@ -271,6 +243,6 @@ fn a_crease_over_ground_below_the_floor_cradles() {
         settled.position,
         settled.velocity
     );
-    driver.command(ZoneCommand::Jump);
+    driver.send(ZoneCommand::Jump);
     assert!(driver.run(30).iter().any(|state| state.airborne));
 }

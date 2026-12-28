@@ -18,7 +18,7 @@ use mmorpg_protocol::{
 };
 #[path = "../../mmorpg-core/tests/support/fresh_player.rs"]
 mod fresh_player;
-#[path = "../tests/support/visibility_oracle.rs"]
+#[path = "../../mmorpg-core/tests/support/visibility_oracle.rs"]
 mod visibility_oracle;
 use fresh_player::fresh_player;
 use visibility_oracle::exhaustive_projection;

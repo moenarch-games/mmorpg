@@ -9,10 +9,10 @@ use std::sync::Arc;
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
     CreatureBehaviour, CreatureTemplate, CreatureTemplateId, EntityRef, GUARD_BREAK_TICKS,
-    StrikeAim, StrikeHeight, StrikeSide, ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneId,
+    StrikeAim, StrikeHeight, StrikeSide, ZoneCommand, ZoneContent, ZoneEvent, ZoneId,
     ZoneSimulation,
 };
-use support::arena::{self, GRAVEYARD};
+use support::{arena, classes};
 
 const NORTH: u16 = 0;
 const SOUTH: u16 = 32_768;
@@ -41,18 +41,10 @@ fn content(creatures: &[(u32, CreatureTemplateId, i32, i32)]) -> Arc<ZoneContent
         .iter()
         .map(|&(id, template, x, z)| arena::spawn(id, template, [x, z]))
         .collect();
-    let content = ZoneContent::new(
-        arena::ground(),
-        ZoneAreas::default(),
+    classes::arena(
         vec![template(WOLF, [40, 45, 40]), template(OGRE, [60, 100, 60])],
         spawns,
-        Vec::new(),
-        GRAVEYARD,
     )
-    .unwrap()
-    .with_creature_abilities(Default::default())
-    .unwrap();
-    Arc::new(content)
 }
 
 struct Warden {
@@ -145,8 +137,7 @@ impl Tally {
 #[test]
 fn a_guard_in_the_blows_lane_blocks_it_and_a_wrong_lane_does_not() {
     // The wolf stands 1.8 m off, so it has stopped when it bites: a bite still on the run carries
-    // its momentum and overpowers the guard, which the arc clips' humanoid volumes (#1802) made the
-    // first bite from 1.5 m do.
+    // its momentum and overpowers the guard.
     let mut warden = Warden::new(content(&[(1, WOLF, 0, -180)]), SOUTH, Some(MIDDLE));
     let health = warden.health();
     let tally = warden.run(mmorpg_core::golden::t30(60) as _);

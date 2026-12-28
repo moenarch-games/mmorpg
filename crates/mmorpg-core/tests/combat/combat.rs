@@ -809,8 +809,6 @@ fn a_swing_hits_everything_in_its_arc_and_whiffs_without_anyone() {
             _ => None,
         })
         .collect();
-    // The joint-limited Sword_Regular_A (#1638) reaches the west boar a tick later than it
-    // did, on the tick it also meets the north-west one.
     assert_eq!(
         swung,
         [

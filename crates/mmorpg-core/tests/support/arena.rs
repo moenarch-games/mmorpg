@@ -81,6 +81,14 @@ pub fn npc(id: u32, position: [i32; 2]) -> Npc {
     }
 }
 
+/// [`npc`] in `role`.
+pub fn resident(id: NpcId, role: NpcRole, position: [i32; 2]) -> Npc {
+    Npc {
+        role,
+        ..npc(id.get(), position)
+    }
+}
+
 /// 200 m of flat ground with gravity; spawn slot 0 is the origin.
 pub fn ground() -> ZoneDefinition {
     ground_with([0, 0], Vec::new())
@@ -138,6 +146,13 @@ pub fn arena(
         )
         .expect("test arena is valid"),
     )
+}
+/// [`ground`] with nobody on it, where players fight each other (#679).
+pub fn free_for_all() -> ZoneContent {
+    Arc::unwrap_or_clone(arena(Vec::new(), Vec::new(), Vec::new()))
+        .with_creature_abilities(Vec::new())
+        .unwrap()
+        .with_player_combat(mmorpg_core::PlayerCombatPolicy::FreeForAll)
 }
 
 pub fn walk(facing: u16) -> ZoneCommand {

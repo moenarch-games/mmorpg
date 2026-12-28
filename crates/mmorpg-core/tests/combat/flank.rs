@@ -9,7 +9,7 @@ use std::sync::Arc;
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
     AbilityId, CanonicalZoneSnapshot, CreatureFamily, CreatureId, EntityRef, GLOBAL_COOLDOWN_TICKS,
-    ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
+    ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneSimulation,
 };
 use support::arena::{self, BOAR, NORTHWARD, WOLF};
 
@@ -81,23 +81,10 @@ struct Fight {
 /// stands, then strikes the side wolf.
 fn fight(front: bool) -> Fight {
     let content = content();
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
-    zone.add_player(1).unwrap();
-    let mut zone = support::classes::at_level(zone, 1, 8);
-    zone.apply_command(
-        1,
-        1,
-        ZoneCommand::ChooseClass {
-            class: ROGUE,
-            sex: 0,
-        },
-    )
-    .unwrap();
-    zone.advance_tick().unwrap();
-    let mut state = zone.snapshot().unwrap();
-    state.players[0].position = [0.0, 90.0, if front { -400.0 } else { 0.0 }];
-    state.players[0].combat.abilities.resource = 100;
-    let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
+    let mut zone = support::classes::hero(&content, ROGUE, 8, |state| {
+        state.players[0].position = [0.0, 90.0, if front { -400.0 } else { 0.0 }];
+        state.players[0].combat.abilities.resource = 100;
+    });
     let mut sequence = 1;
     let mut cast = |zone: &mut ZoneSimulation, ability: Option<AbilityId>, facing: u16| {
         sequence += 1;

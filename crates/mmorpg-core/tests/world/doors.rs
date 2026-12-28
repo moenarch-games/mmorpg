@@ -2,7 +2,7 @@
 //! NPC service sight lines through the real hosted content.
 use std::sync::Arc;
 
-use mmorpg_core::{DoorView, ErrorCode, NpcId, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation};
+use mmorpg_core::{DoorView, ErrorCode, NpcId, ZoneCommand, ZoneId, ZoneSimulation};
 use mmorpg_greyhaven::greyhaven_vale;
 
 const DOOR: mmorpg_core::DoorId = greyhaven_vale::inn::DOOR;
@@ -41,16 +41,7 @@ impl Zone {
     }
 
     fn errors(&self) -> Vec<ErrorCode> {
-        self.zone
-            .snapshot_for_player(1)
-            .unwrap()
-            .events
-            .into_iter()
-            .filter_map(|event| match event {
-                ZoneEvent::Error { code, .. } => Some(code),
-                _ => None,
-            })
-            .collect()
+        crate::support::refusals(&self.zone, 1)
     }
 
     fn door_open(&self) -> bool {

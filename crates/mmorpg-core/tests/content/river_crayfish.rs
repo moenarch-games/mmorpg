@@ -11,7 +11,7 @@ use std::sync::Arc;
 use mmorpg_core::physics::to_units;
 use mmorpg_core::{
     CRAYFISH_CONTACT_TICKS, CRAYFISH_RECOVER_TICKS, CreatureAi, CreatureAttack, CreatureFamily,
-    CreatureId, CreatureSpawn, EntityRef, ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneId,
+    CreatureId, CreatureSpawn, EntityRef, ZoneAreas, ZoneContent, ZoneEvent, ZoneId,
     ZoneSimulation, contact_ticks,
 };
 use mmorpg_greyhaven::greyhaven_vale::{self, area_at, design, road_distance, units, wilds};
@@ -116,21 +116,9 @@ enum Outcome {
 /// they may, for 4 s: each swing's outcome and the crayfish's health after.
 fn swings_from(at: [f32; 2]) -> (Vec<Outcome>, u32, mmorpg_core::CanonicalZoneSnapshot) {
     let content = content([0, 2_000]);
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
-    zone.add_player(1).unwrap();
-    zone.apply_command(
-        1,
-        1,
-        ZoneCommand::ChooseClass {
-            class: WARDEN,
-            sex: 0,
-        },
-    )
-    .unwrap();
-    zone.advance_tick().unwrap();
-    let mut state = zone.snapshot().unwrap();
-    state.players[0].position = [at[0], 90.0, at[1]];
-    let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
+    let mut zone = support::classes::hero(&content, WARDEN, 1, |state| {
+        state.players[0].position = [at[0], 90.0, at[1]];
+    });
     let target = EntityRef::Creature(CRAYFISH);
     let (mut outcomes, mut sequence) = (Vec::new(), 1);
     for _ in 0..mmorpg_core::golden::t30(120) {

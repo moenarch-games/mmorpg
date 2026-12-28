@@ -16,7 +16,7 @@ fn text(line: &str) -> ChatText {
     ChatText::new(line).unwrap()
 }
 
-fn say(line: &str) -> ZoneCommand {
+pub(super) fn say(line: &str) -> ZoneCommand {
     ZoneCommand::Chat {
         channel: ChatChannel::Say,
         text: text(line),
@@ -31,7 +31,7 @@ fn yell(line: &str) -> ZoneCommand {
 }
 
 /// Players 1..=`count` restored at the given XZ positions on flat ground.
-fn crowd(positions: &[[i32; 2]]) -> ZoneSimulation {
+pub(super) fn crowd(positions: &[[i32; 2]]) -> ZoneSimulation {
     let mut zone =
         ZoneSimulation::with_content(ZoneId::new(1), arena::arena(vec![], vec![], vec![])).unwrap();
     for id in 1..=positions.len() {

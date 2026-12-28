@@ -6,7 +6,9 @@
 //! in for any such spot now that #1526 closed that one.
 use std::sync::Arc;
 
-use crate::support::arena;
+use crate::support::solo::{Solo, solo};
+use crate::support::{arena, placed};
+use mmorpg_core::trig::facing::SOUTH;
 use mmorpg_core::{
     CharacterId, CharacterRecord, ClassChoice, ErrorCode, PlayerClass, QuestId,
     RESET_CHARACTER_COOLDOWN_TICKS, Sex, StaticCollider, ZoneAreas, ZoneCommand, ZoneContent,
@@ -14,32 +16,14 @@ use mmorpg_core::{
 };
 use mmorpg_greyhaven::greyhaven_vale;
 
-const SOUTH: u16 = 0;
 const WOLFRUN_NOTCH: [i32; 3] = [-4_664, 716, -2_025];
 
-struct Driver {
-    zone: ZoneSimulation,
-    sequence: u32,
-}
+solo!(Driver);
 
 impl Driver {
-    fn send(&mut self, command: ZoneCommand) {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
-    }
-
     /// Advances `ticks`, returning every event the player saw.
     fn run(&mut self, ticks: usize) -> Vec<ZoneEvent> {
-        let mut events = Vec::new();
-        for _ in 0..ticks {
-            self.zone.advance_tick().unwrap();
-            events.extend(self.zone.snapshot_for_player(1).unwrap().events);
-        }
-        events
-    }
-
-    fn player(&self) -> mmorpg_core::CanonicalPlayerSnapshot {
-        self.zone.snapshot().unwrap().players.remove(0)
+        (0..ticks).flat_map(|_| self.tick()).collect()
     }
 
     fn xz(&self) -> [f32; 2] {
@@ -96,7 +80,7 @@ fn earned(record: &CharacterRecord) -> CharacterRecord {
 fn admitted(content: &Arc<ZoneContent>, record: &CharacterRecord) -> Driver {
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(content)).unwrap();
     zone.admit_character(1, record).unwrap();
-    Driver { zone, sequence: 0 }
+    Driver(Solo::new(zone))
 }
 
 /// The Wolfrun Climb record of PR #1349, reset through the menu's command: the character stands
@@ -107,12 +91,6 @@ fn the_wolfrun_notch_record_resets_to_the_graveyard_with_its_progress() {
     let record = earned_record(&content, WOLFRUN_NOTCH);
     let mut driver = admitted(&content, &record);
     driver.run(30);
-    // Until #1526 this spot held the body airborne for good; either way the reset frees it.
-    eprintln!(
-        "wolfrun notch before the reset: airborne {}, walked {:.1}",
-        driver.player().combat.landing.airborne,
-        driver.walked()
-    );
     let before = driver
         .zone
         .capture_character(1, record.character_id.clone())
@@ -200,12 +178,8 @@ fn caged() -> Arc<ZoneContent> {
 
 fn in_cage() -> (Arc<ZoneContent>, Driver) {
     let content = caged();
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-    zone.add_player(1).unwrap();
-    let mut state = zone.snapshot().unwrap();
-    state.players[0].position = [1_500.0, 90.0, 1_500.0];
-    let zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
-    let mut driver = Driver { zone, sequence: 0 };
+    let zone = placed(Arc::clone(&content), [1_500.0, 90.0, 1_500.0]);
+    let mut driver = Driver(Solo::new(zone));
     driver.run(10);
     (content, driver)
 }
@@ -220,7 +194,7 @@ fn a_caged_character_resets_out_and_moves_again() {
     assert!((x - 1_500.0).abs() < 70.0 && (z - 1_500.0).abs() < 70.0);
     let full = driver.player().combat.health;
 
-    // A held walk, a pending jump and a raised guard all end with the reset.
+    // A held walk ends with the reset.
     driver.send(arena::walk(SOUTH));
     driver.send(ZoneCommand::ResetCharacter);
     driver.run(1);
@@ -266,10 +240,11 @@ fn resets_are_refused_in_combat_released_when_dead_and_bounded_when_repeated() {
     let once = driver.player();
 
     // A replayed sequence fails closed; a new request waits out the reset's cooldown (#1588).
+    let replayed = driver.sequence;
     assert!(
         driver
             .zone
-            .apply_command(1, driver.sequence, ZoneCommand::ResetCharacter)
+            .apply_command(1, replayed, ZoneCommand::ResetCharacter)
             .is_err()
     );
     driver.send(ZoneCommand::ResetCharacter);

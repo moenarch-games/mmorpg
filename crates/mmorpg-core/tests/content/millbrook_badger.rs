@@ -13,8 +13,7 @@ use std::sync::Arc;
 use mmorpg_core::{
     BADGER_BITE_CONTACT_TICKS, BADGER_CLAW_CONTACT_TICKS, BADGER_RECOVER_TICKS, CreatureAi,
     CreatureAttack, CreatureFamily, CreatureId, CreatureSpawn, EntityRef, SETT_RADIUS_UNITS,
-    ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, contact_ticks,
-    follow_up,
+    ZoneAreas, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, contact_ticks, follow_up,
 };
 use mmorpg_greyhaven::greyhaven_vale::{self, road_distance, units};
 use support::arena::{self, NORTHWARD};
@@ -246,21 +245,9 @@ fn swings_from(at: [f32; 2], seconds: u64) -> (Vec<(bool, bool)>, ZoneSimulation
         .creature_template(units::templates::MILLBROOK_BADGER)
         .unwrap()
         .swing_ticks;
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
-    zone.add_player(1).unwrap();
-    zone.apply_command(
-        1,
-        1,
-        ZoneCommand::ChooseClass {
-            class: WARDEN,
-            sex: 0,
-        },
-    )
-    .unwrap();
-    zone.advance_tick().unwrap();
-    let mut state = zone.snapshot().unwrap();
-    state.players[0].position = [at[0], 90.0, at[1]];
-    let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
+    let mut zone = support::classes::hero(&content, WARDEN, 1, |state| {
+        state.players[0].position = [at[0], 90.0, at[1]];
+    });
     let target = EntityRef::Creature(BADGER);
     let (mut outcomes, mut sequence) = (Vec::new(), 1);
     for _ in 0..mmorpg_core::golden::t30(30 * seconds) {

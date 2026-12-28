@@ -26,8 +26,7 @@ const DRAW: [i32; 2] = [-220, -11_400];
 /// The shipped terrain, colliders and templates with only the powder watch and its barrels, so
 /// the rest of the camp does not join in. The seed is pinned: content seeds its zone from its
 /// own fingerprint, so a collision edit anywhere in Greyhaven would otherwise move where the
-/// bandits idle, and one may stand on [`DRAW`] when the Ranger walks there. Re-pinned for the
-/// tougher creatures of #1765, whose longer fights moved the old seed's watchman onto it.
+/// bandits idle, and one may stand on [`DRAW`] when the Ranger walks there.
 fn content() -> Arc<ZoneContent> {
     let shipped = greyhaven_vale::content();
     let watch: Vec<_> = powder_watch::BARRELS

@@ -1,6 +1,6 @@
 #[path = "../../mmorpg-core/tests/support/fresh_player.rs"]
 mod fresh_player;
-#[path = "support/visibility_oracle.rs"]
+#[path = "../../mmorpg-core/tests/support/visibility_oracle.rs"]
 mod visibility_oracle;
 
 use std::sync::Arc;
