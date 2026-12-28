@@ -49,7 +49,7 @@ impl Default for Editor {
     }
 }
 
-const fn figure(sex: Sex) -> Figure {
+pub(super) const fn figure(sex: Sex) -> Figure {
     match sex {
         Sex::Male => Figure::Male,
         Sex::Female => Figure::Female,
@@ -251,7 +251,6 @@ fn morphs(ui: &mut Ui, sex: Sex, part: Part, look: &mut Appearance, events: &mut
         slider(ui, morph_label(param), &mut value, events);
         if value != before {
             // In 0..=PHYSIQUE_SCALE by the slider's range.
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             let fixed = (value * f32::from(PHYSIQUE_SCALE)).round() as u16;
             look.physique = look.physique.with(param, fixed).unwrap_or(look.physique);
         }
@@ -277,12 +276,10 @@ fn body(ui: &mut Ui, sex: Sex, look: &mut Appearance, events: &mut Vec<Event>) {
     ui.label(theme::muted(
         "Every player stands at the same height; nothing here changes stats.",
     ));
-    let before = look.physique;
     morphs(ui, sex, Part::BodyShape, look, events);
-    if before == look.physique
-        && !creator::morphs(crate::presentation::body_descriptor(sex))
-            .into_iter()
-            .any(|param| Part::of_physique(param) == Part::BodyShape)
+    if !creator::morphs(crate::presentation::body_descriptor(sex))
+        .into_iter()
+        .any(|param| Part::of_physique(param) == Part::BodyShape)
     {
         ui.label(theme::muted("This body has no fullness morphs."));
     }
@@ -420,7 +417,6 @@ fn skin(ui: &mut Ui, sex: Sex, look: &mut Appearance, events: &mut Vec<Event>) {
         slider(ui, "Skin tone", &mut value, events);
         if value != before {
             // In 0..=255 by the slider's range.
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             let tone = (value * 255.).round() as u8;
             look.skin_tone = tone;
         }
@@ -444,7 +440,6 @@ fn skin(ui: &mut Ui, sex: Sex, look: &mut Appearance, events: &mut Vec<Event>) {
         slider(ui, label, &mut value, events);
         if value != before {
             // In 0..=255 by the slider's range.
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             let strength = (value * 255.).round() as u8;
             look.detail.marks[mark as usize] = strength;
         }
@@ -496,16 +491,8 @@ fn hair_group(
         .iter()
         .map(|&headwear| (headwear, headwear.title()))
         .collect();
-    let mut chosen = *hat;
     let mut picked = Vec::new();
-    chips(
-        ui,
-        "Headwear (this machine)",
-        &hats,
-        &mut chosen,
-        &mut picked,
-    );
-    *hat = chosen;
+    chips(ui, "Headwear (this machine)", &hats, hat, &mut picked);
 }
 
 #[cfg(test)]

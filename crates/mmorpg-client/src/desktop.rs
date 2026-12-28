@@ -2,7 +2,7 @@ mod smoke;
 use mmorpg_client::session::{CharacterSelection, NetworkUpdate, PartyClient, PlayerInput};
 use mmorpg_client::{
     ClientError,
-    camera::{CameraControl, CameraMode, CameraView, OrbitCamera, PointerOwner},
+    camera::{CameraControl, CameraView, OrbitCamera, PointerOwner},
     controls::{ControlAction, MinionCommand, NativeControls},
     gamepad::{
         PadAction, PadControls, PadMovement, PadState, camera_orbit, guard_lane, interface_key,
@@ -189,7 +189,7 @@ pub fn run(
             // The selection stage stands in for the zone until Enter World.
             mmorpg_client::load_graph::phase(mmorpg_presentation::load_graph::Phase::Picker);
             let scenery = stage::scenery(&content);
-            let world = stage::world(&scenery);
+            let world = WorldScene::new(&scenery);
             let shown = stage::presentation(scenery.clone(), Arc::clone(&content), zone_id, now)?;
             let stage = Stage {
                 presentation: shown,
@@ -313,10 +313,8 @@ fn draw_wheel(ctx: &egui::Context, labels: &[Option<String>], highlight: Option<
     painter.circle_filled(center, radius + 46.0, egui::Color32::from_black_alpha(150));
     painter.circle_stroke(center, radius + 46.0, egui::Stroke::new(1.5, gold));
     painter.circle_stroke(center, 24.0, egui::Stroke::new(1.0, parchment));
-    #[allow(clippy::cast_precision_loss)]
     let step = std::f32::consts::TAU / labels.len().max(1) as f32;
     for (index, label) in labels.iter().enumerate() {
-        #[allow(clippy::cast_precision_loss)]
         let turn = index as f32 * step;
         let at = center + egui::vec2(turn.sin(), -turn.cos()) * radius;
         let lit = highlight == Some(index);
@@ -666,7 +664,6 @@ impl App {
             .as_secs_f32()
             .min(1.0 / 15.0);
         self.control.last_look_frame = now;
-        self.control.camera_control.set_focus(None);
         self.control
             .camera
             .track(self.scene.presentation.camera_target(now), dt);
@@ -737,13 +734,6 @@ impl App {
             Some(mmorpg_client::picking::Picked::Unit(target)) => Some(target),
             _ => None,
         };
-        if picked.is_none() && matches!(self.control.camera_control.mode(), CameraMode::Focus(_)) {
-            // With Escape now the game menu (#636), a focused click on empty world clears it.
-            self.session.input.send_modify(|input| {
-                input.target = None;
-                input.selections = input.selections.wrapping_add(1);
-            });
-        }
         if let Some(target) = target {
             // Only a current visible creature, NPC or other player can become a requested
             // target; another player may be a friend to heal or shield (#303).
@@ -756,10 +746,7 @@ impl App {
             }) {
                 self.panels.npc_context.close();
                 self.control.world_controls.set_interaction(false);
-                self.session.input.send_modify(|input| {
-                    input.target = Some(target);
-                    input.selections = input.selections.wrapping_add(1);
-                });
+                self.select(Some(target));
             }
         }
         picked.is_some()
@@ -813,10 +800,7 @@ impl App {
                     }
                     Press::Interact(Interaction::Talk { npc, selected }) => {
                         if !selected {
-                            self.session.input.send_modify(|input| {
-                                input.target = Some(EntityRef::Npc(npc));
-                                input.selections = input.selections.wrapping_add(1);
-                            });
+                            self.select(Some(EntityRef::Npc(npc)));
                         }
                         self.panels.npc_context.open(npc);
                         self.control.world_controls.set_interaction(true);
@@ -843,10 +827,7 @@ impl App {
                         .map_or(0, |i| i + 1);
                     if !npcs.is_empty() {
                         let target = npcs[index % npcs.len()];
-                        self.session.input.send_modify(|i| {
-                            i.target = Some(target);
-                            i.selections = i.selections.wrapping_add(1);
-                        });
+                        self.select(Some(target));
                         self.panels.npc_context.close();
                         self.control.world_controls.set_interaction(false);
                     }
@@ -865,10 +846,7 @@ impl App {
                     )
                 {
                     self.panels.npc_context.feedback = "request sent".into();
-                    self.session.input.send_modify(|input| {
-                        input.interaction = Some(command);
-                        input.interactions = input.interactions.wrapping_add(1);
-                    });
+                    self.send_interaction(command);
                 }
             }
             WorldAction::Details => self
@@ -928,7 +906,7 @@ impl App {
             .is_some_and(|latest| latest.viewer.dead)
     }
 
-    /// Free-look or focus always steers facing; A/D remain character-local strafing.
+    /// Free look always steers facing; A/D remain character-local strafing.
     fn update_movement(&self) {
         let HeldMovement {
             forward,
@@ -938,10 +916,7 @@ impl App {
             self.control.controls.movement(),
             self.control.pad.movement(),
         );
-        let facing = (steering
-            || self.control.grabbed
-            || matches!(self.control.camera_control.mode(), CameraMode::Focus(_)))
-        .then(|| self.control.camera.facing());
+        let facing = (steering || self.control.grabbed).then(|| self.control.camera.facing());
         // Held Jump ascends and held Descend descends while swimming (#274); the zone ignores
         // the rise out of the water.
         let rise = (self.control.controls.rise() + self.control.pad.rise()).clamp(-1, 1);
@@ -1099,10 +1074,7 @@ impl App {
             WheelAction::Swing => self.control(ControlAction::Swing),
             WheelAction::Roll => self.control(ControlAction::Roll),
             WheelAction::TargetNext => self.control(ControlAction::TargetNext),
-            WheelAction::ClearTarget => self.session.input.send_modify(|input| {
-                input.target = None;
-                input.selections = input.selections.wrapping_add(1);
-            }),
+            WheelAction::ClearTarget => self.select(None),
             // Native shows a vendor's wares in its NPC context, which interact opens.
             WheelAction::Interact | WheelAction::Trade => {
                 self.world_action(WorldAction::Interact);
@@ -1226,10 +1198,7 @@ impl App {
         match code {
             KeyCode::Tab => {
                 if let Some(target) = self.scene.presentation.next_tab_target() {
-                    self.session.input.send_modify(|input| {
-                        input.target = Some(target);
-                        input.selections = input.selections.wrapping_add(1);
-                    });
+                    self.select(Some(target));
                 }
             }
             KeyCode::KeyR if latest.is_some_and(|latest| latest.viewer.dead) => {
@@ -1393,7 +1362,6 @@ impl App {
         if !self.panels.ui.settings.open
             && self.control.focused
             && !self.panels.ui.chat_focused()
-            && self.control.camera_control.mode() == CameraMode::FreeLook
             && (dx != 0.0 || dy != 0.0)
         {
             self.control.camera.orbit(dx, dy);
@@ -1489,6 +1457,13 @@ impl App {
         }
     }
 
+    fn select(&self, target: Option<EntityRef>) {
+        self.session.input.send_modify(|input| {
+            input.target = target;
+            input.selections = input.selections.wrapping_add(1);
+        });
+    }
+
     fn send_interaction(&mut self, command: mmorpg_core::ZoneCommand) {
         self.session.input.send_modify(|input| {
             input.interaction = Some(command);
@@ -1519,10 +1494,7 @@ impl App {
                 if matches!(command, mmorpg_core::ZoneCommand::SetWeaponDrawn(_)) {
                     self.retire_held_input();
                 }
-                self.session.input.send_modify(|input| {
-                    input.interaction = Some(command);
-                    input.interactions = input.interactions.wrapping_add(1);
-                });
+                self.send_interaction(command);
             }
             UiIntent::Party(request) => self.session.party.send(request),
             // A click has no release to wait for: it fires at once, power shots too (#607).
@@ -1530,10 +1502,7 @@ impl App {
             UiIntent::ReleaseSpirit => self.combat_key(KeyCode::KeyR),
             UiIntent::Quit => self.display.quit = true,
             UiIntent::Select(target) => {
-                self.session.input.send_modify(|input| {
-                    input.target = target;
-                    input.selections = input.selections.wrapping_add(1);
-                });
+                self.select(target);
             }
             UiIntent::TrainingGeometry(shown) => {
                 self.scene.presentation.set_training_geometry(shown);
@@ -1620,7 +1589,7 @@ impl App {
             && let Err(error) = self
                 .control
                 .controls
-                .set_profile(Some(profile.clone()))
+                .set_profile(profile.clone())
                 .and_then(|()| self.control.world_controls.set_profile(profile.clone()))
                 .and_then(|()| self.control.pad.set_profile(profile))
         {
@@ -2104,17 +2073,8 @@ impl ApplicationHandler for App {
                 if pressed
                     && button == MouseButton::Left
                     && !self.control.grabbed
-                    && self.control.camera_control.mode() == CameraMode::FreeLook
                     && self.control.mouse.gesture().is_none()
-                    && self.control.focused
-                    && self.connected()
-                    && !self.panels.ui.settings.open
-                    && !self.panels.chat_focused
-                    && self.panels.npc_context.npc.is_none()
-                    && !self
-                        .panels
-                        .ui
-                        .windows_open(self.scene.presentation.latest())
+                    && !self.interface_owns_pointer()
                 {
                     // A click on a unit or door under the free cursor selects it on release, as
                     // in the browser; any other click recaptures mouse-look then (#636).
@@ -2204,7 +2164,6 @@ impl ApplicationHandler for App {
                 if let Some(previous) = self.control.cursor.replace(position)
                     && !self.control.orbit_buttons.is_empty()
                     && !self.control.grabbed
-                    && self.control.camera_control.mode() == CameraMode::FreeLook
                 {
                     if self.control.pointer_origin.is_some_and(|start| {
                         (position.x - start.x).hypot(position.y - start.y) > 5.0
@@ -2327,24 +2286,18 @@ impl ApplicationHandler for App {
                     NetworkUpdate::Waiting
                     | NetworkUpdate::Joining(_)
                     | NetworkUpdate::AccountRoster { .. } => {}
-                    NetworkUpdate::Reconnecting => {
+                    update @ (NetworkUpdate::Reconnecting | NetworkUpdate::Travelling(_)) => {
                         self.scene.presentation.set_predicted_body(None);
                         self.retire_pointer();
                         self.panels.npc_context.close();
                         self.control.world_controls.set_interaction(false);
                         if let Some(window) = &self.display.window {
-                            window.set_title("MMORPG — reconnecting to world");
-                        }
-                        self.display.title.clear();
-                    }
-                    NetworkUpdate::Travelling(zone) => {
-                        self.scene.presentation.set_predicted_body(None);
-                        self.retire_pointer();
-                        self.panels.npc_context.close();
-                        self.control.world_controls.set_interaction(false);
-                        if let Some(window) = &self.display.window {
-                            window
-                                .set_title(&format!("MMORPG — travelling to zone {}", zone.get()));
+                            window.set_title(&match update {
+                                NetworkUpdate::Travelling(zone) => {
+                                    format!("MMORPG — travelling to zone {}", zone.get())
+                                }
+                                _ => "MMORPG — reconnecting to world".to_owned(),
+                            });
                         }
                         self.display.title.clear();
                     }

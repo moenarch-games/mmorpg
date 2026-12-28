@@ -2,8 +2,7 @@
 //! importable. The renderer consumes these bytes; there is no embedded cat fallback.
 use mmorpg_game_server::shared_assets::{AssetFile, HostManifest, chunk_request, verify};
 use std::{
-    fs::{self, File},
-    io::Write,
+    fs,
     path::{Path, PathBuf},
 };
 
@@ -70,21 +69,7 @@ impl Cache {
     }
     fn install(&self, file: &AssetFile, bytes: &[u8]) -> Result<(), String> {
         verify(file, bytes)?;
-        let temporary =
-            tempfile::NamedTempFile::new_in(&self.directory).map_err(|e| e.to_string())?;
-        temporary
-            .as_file()
-            .write_all(bytes)
-            .map_err(|e| e.to_string())?;
-        temporary.as_file().sync_all().map_err(|e| e.to_string())?;
-        temporary
-            .persist(self.directory.join(&file.sha256))
-            .map_err(|e| e.to_string())?;
-        #[cfg(unix)]
-        File::open(&self.directory)
-            .and_then(|f| f.sync_all())
-            .map_err(|e| e.to_string())?;
-        Ok(())
+        crate::settings::atomic_write(&self.directory.join(&file.sha256), bytes)
     }
     pub async fn retrieve<F, R>(
         &self,
@@ -127,7 +112,6 @@ impl Cache {
                     bytes
                 }
             };
-            verify(file, &bytes)?;
             receipt.files_verified += 1;
             files.push((file.path.clone(), bytes));
         }

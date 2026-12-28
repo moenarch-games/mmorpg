@@ -7,7 +7,7 @@
 //! previewed character standing at the origin, addressed to no real player,
 //! never sent and never mistaken for the zone's (the window keeps it in its
 //! own [`Presentation`], apart from the zone's).
-use crate::{ClientError, camera::CameraView, presentation::Presentation, world::WorldScene};
+use crate::{ClientError, camera::CameraView, presentation::Presentation};
 use mmorpg_core::{
     DAY_TICKS, EntityFlags, EntityKind, EntitySnapshot, StaticCollider, ZONE_START_TIME,
     ZoneContent, ZoneId, ZoneSnapshot,
@@ -92,12 +92,6 @@ fn boxes() -> Vec<(StaticCollider, PropKind)> {
 #[must_use]
 pub fn scenery(content: &ZoneContent) -> Scenery {
     Scenery::graybox(content.revision(), &boxes(), &[], &[])
-}
-
-/// The stage's static geometry, cheap beside a zone's.
-#[must_use]
-pub fn world(scenery: &Scenery) -> WorldScene {
-    WorldScene::new(scenery)
 }
 
 /// The tick at which the zone clock reads mid-afternoon, the browser stage's light.

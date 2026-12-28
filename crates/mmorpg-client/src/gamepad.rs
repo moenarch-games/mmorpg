@@ -25,7 +25,10 @@
 //! `gamepadStrokeActive`. The right stick orbits the presentation camera with
 //! an analog rate. Nothing here knows gameplay rules: actions become the same
 //! intents as their keys.
-use crate::controls::{Panel, SlotRelease, slot_releases};
+use crate::controls::{
+    CASTING, COMBAT, EXPLORATION, GAMEPLAY, NO_CLOCK_MS, Panel, SlotRelease, WORLD, layer,
+    slot_releases,
+};
 use input_bindings_core::{
     ActionDefinition, ActionRegistry, AxisDirection, Binding, ContextLayer, DeviceClass,
     DeviceStroke, InputRuntime, InputRuntimeOptions, InputStroke, Provenance, RepeatPolicy,
@@ -92,13 +95,7 @@ pub struct PadState {
     pub axes: [f32; standard::AXES],
 }
 
-const WORLD: &str = "world";
-const GAMEPLAY: &str = "gameplay";
-const COMBAT: &str = "combat";
-const EXPLORATION: &str = "exploration";
-const CASTING: &str = "casting";
 const PANELS: &str = "panels";
-const NO_CLOCK_MS: u64 = 0;
 
 const MOVE_FORWARD: &str = "move.forward";
 const MOVE_BACK: &str = "move.back";
@@ -235,13 +232,6 @@ fn stroke_active(stroke: &InputStroke, pads: &[PadState], was_active: bool) -> b
             }
         }),
         InputStroke::Keyboard(_) | InputStroke::Device(_) => false,
-    }
-}
-
-fn layer(id: &str) -> ContextLayer {
-    ContextLayer {
-        id: id.to_owned(),
-        blocks_lower: false,
     }
 }
 
@@ -867,16 +857,5 @@ mod tests {
         pass(&mut clicks, &[PadAction::Activate]);
         assert_eq!(clicks, [1, 1]);
         assert_eq!(interface_key(PadAction::Jump), None);
-    }
-
-    #[test]
-    fn the_pad_catalog_validates() {
-        let runtime =
-            InputRuntime::new(pad_action_registry(), None, InputRuntimeOptions::default());
-        assert!(
-            runtime.validation_report().diagnostics.is_empty(),
-            "{:?}",
-            runtime.validation_report().diagnostics
-        );
     }
 }

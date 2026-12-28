@@ -262,16 +262,8 @@ impl Roster {
             return Ok(());
         };
         let raw = encode(&self.characters);
-        let write = || -> std::io::Result<()> {
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir)?;
-            }
-            // Replace atomically so a crash never leaves half a roster.
-            let partial = path.with_extension("json.partial");
-            std::fs::write(&partial, raw.as_bytes())?;
-            std::fs::rename(&partial, path)
-        };
-        write().map_err(|error| format!("Could not save the local character roster: {error}"))
+        crate::settings::atomic_write(path, raw.as_bytes())
+            .map_err(|error| format!("Could not save the local character roster: {error}"))
     }
 }
 

@@ -32,7 +32,7 @@ use minimap::Minimap;
 use mmorpg_client_model::{
     ability_start,
     blow_clock::CastTiming,
-    chat::{self, LineKind, Logs},
+    chat::{self, Logs},
     frames::{self, GuardState},
     front_end::{self, MenuAction, Mode, Platform},
     hud::{self, CombatHud, CooldownKind},
@@ -40,8 +40,8 @@ use mmorpg_client_model::{
     texts,
 };
 use mmorpg_core::{
-    EntityRef, Equipment, Inventory, LootClaim, PlayerClass, QuestSheet, ResourceKind, Sex,
-    ZoneCommand, ZoneContent, ZoneSnapshot, ability_by_id,
+    EntityRef, Equipment, Inventory, LootClaim, PlayerClass, QuestSheet, Sex, ZoneCommand,
+    ZoneContent, ZoneSnapshot, ability_by_id,
 };
 use mmorpg_game_server::guest_access::GuestDecision;
 use mmorpg_scenery::Scenery;
@@ -935,7 +935,7 @@ impl GameUi {
                                 resource.kind.name(),
                                 resource.max
                             ),
-                            resource_color(resource.kind),
+                            theme::color(theme::game().resource(resource.kind)),
                         );
                     }
                     bar(
@@ -1577,10 +1577,7 @@ fn creation_step(ui: &mut egui::Ui, window: &mut RosterWindow, full: bool) -> bo
             window.name_focused = edit.has_focus();
             let card = front_end::class_card(window.class);
             let look = window.look.look();
-            let figure = match sex {
-                Sex::Male => mmorpg_presentation::units::imported::Figure::Male,
-                Sex::Female => mmorpg_presentation::units::imported::Figure::Female,
-            };
+            let figure = creator::figure(sex);
             let hair = &mmorpg_presentation::units::hair::HAIR[usize::from(look.hair.code())];
             let hair = if hair.offered(figure) {
                 hair.label
@@ -1716,10 +1713,6 @@ fn fraction(value: u32, max: u32) -> f32 {
     } else {
         (value as f32 / max as f32).clamp(0.0, 1.0)
     }
-}
-
-fn resource_color(kind: ResourceKind) -> Color32 {
-    theme::color(theme::game().resource(kind))
 }
 
 fn panel_frame() -> egui::Frame {
@@ -1895,10 +1888,6 @@ fn banner(ctx: &egui::Context, id: &str, text: &str, color: Color32, top: f32) {
         .show(ctx, |ui| {
             ui.label(RichText::new(text).size(18.0).strong().color(color));
         });
-}
-
-fn line_color(kind: LineKind) -> Color32 {
-    theme::color(theme::game().chat(kind))
 }
 
 /// Shared between character selection and the in-world game menu. True when the owner

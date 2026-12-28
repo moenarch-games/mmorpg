@@ -1,7 +1,7 @@
 use mmorpg_client::{camera::OrbitCamera, presentation::Presentation};
 use mmorpg_core::{
-    CreatureId, EntityFlags, EntityKind, EntityRef, EntitySnapshot, NpcId, TargetDetail,
-    ViewerState, ZoneId, ZoneSnapshot,
+    CreatureId, EntityFlags, EntityKind, EntityRef, EntitySnapshot, NpcId, ViewerState, ZoneId,
+    ZoneSnapshot,
 };
 use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_scenery::greyhaven_vale_scenery;
@@ -16,30 +16,12 @@ fn snapshot(tick: u64, position: [i32; 3]) -> ZoneSnapshot {
 
 fn facing_snapshot(tick: u64, position: [i32; 3], facing: u16) -> ZoneSnapshot {
     ZoneSnapshot {
-        doors: Vec::new(),
-        projectiles: Vec::new(),
-        debris: Vec::new(),
-        loads: Vec::new(),
-        pieces: Vec::new(),
-        depleted_veins: Vec::new(),
-        seals: Vec::new(),
-        wards: Vec::new(),
-        summoned: Vec::new(),
-        traps: Vec::new(),
-        raid: None,
-        party: None,
-        depths_loot: None,
-        looks: Vec::new(),
-        loot: None,
         zone_id: ZoneId::new(1),
         tick,
         content_revision: greyhaven_vale::content().revision(),
         acknowledged_sequence: 1,
         viewer_id: 1,
         inventory_revision: 1,
-        inventory: None,
-        equipment: None,
-        quests: None,
         viewer: ViewerState {
             experience: 0,
             experience_to_next_level: 100,
@@ -49,12 +31,6 @@ fn facing_snapshot(tick: u64, position: [i32; 3], facing: u16) -> ZoneSnapshot {
             breath: mmorpg_core::water::BREATH_MAX_TICKS,
             ..ViewerState::default()
         },
-        target_of_target: None,
-        target_detail: TargetDetail::default(),
-        cooldowns: Vec::new(),
-        auras: Vec::new(),
-        events: Vec::new(),
-        chat: Vec::new(),
         entities: vec![EntitySnapshot {
             kind: EntityKind::Player,
             id: 1,
@@ -66,6 +42,7 @@ fn facing_snapshot(tick: u64, position: [i32; 3], facing: u16) -> ZoneSnapshot {
             health_percent: 100,
             flags: EntityFlags::default(),
         }],
+        ..ZoneSnapshot::default()
     }
 }
 

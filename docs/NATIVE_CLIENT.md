@@ -297,7 +297,7 @@ No gameplay, projection bytes or scenery identity changes. The optional
 as PPM files during native smoke. These are test artifacts, not gameplay state.
 Resolved conventions sourceRevision: `46d8793bb3034326561f876dcc67dbaa5aa1e432`.
 
-`ClientSession::send_loot` carries a projected corpse's creature ID/death tick
+`ClientSession::send_command` carries `ZoneCommand::Loot`, a projected corpse's creature ID/death tick
 through the shared command transport. It owns no eligibility or settlement rules.
 A real two-client acceptance test refuses a non-owner, credits the owner once,
 resumes the session and refuses a duplicate without changing copper or the bag.

@@ -816,8 +816,6 @@ impl WorldScene {
             .animated
             .iter()
             .zip(self.scene.motion(seconds, animate))
-            // The native build embeds the Outpost kit (#420) and the settlement props (#421),
-            // which the presentation draws, so the static scene never shows their fallbacks.
             .zip(self.scene.shown(viewer, kits))
             .filter_map(|(placed, shown)| shown.then_some(placed))
         {
