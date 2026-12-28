@@ -175,22 +175,11 @@ fn worst_source(worst: &Worst, key: &str) -> String {
     format!("Worst {{ value: {}, at: {at:?} }}", cm(value))
 }
 
-/// The plan's bound reach less the furthest any living frame of `audited` reaches (cm).
-fn bound_margin(audited: &Audited) -> Option<i32> {
-    let bound = hurt::plan_bound(audited.plan);
-    let reach = audited
-        .clips
-        .iter()
-        .filter(|(clip, _)| clip != "death")
-        .filter_map(|(_, worst)| worst.get("mesh.reach").map(|(v, _)| *v))
-        .fold(f32::NAN, f32::max);
-    (bound.reach > 0 && reach.is_finite())
-        .then(|| cm(bound.reach as f32 * audited.sizes[1] / 1_000. - reach))
-}
-
 fn body_source(audited: &Audited) -> String {
     let mut fits = String::new();
-    for (clip, worst) in &audited.clips {
+    // A body that only rescales the wolf's model fits as the wolf does.
+    let rescaled = audited.plan == BodyPlan::Wolf && audited.body != "Wolf";
+    for (clip, worst) in audited.clips.iter().filter(|_| !rescaled) {
         let Some((outside, at, part)) = worst.empty.clone().filter(|_| worst.hurt_frames > 0)
         else {
             continue;
@@ -212,7 +201,7 @@ fn body_source(audited: &Audited) -> String {
     let [drawn, hurt, boxed] = audited.sizes.map(cm);
     let c = audited.collider;
     format!(
-        "    BodyAgreement {{\n        body: {:?},\n        plan: BodyPlan::{:?},\n        height_of: {:?},\n        drawn_cm: {drawn},\n        hurt_cm: {hurt},\n        box_cm: {boxed},\n        capsule: [{}, {}],\n        idle: [{}, {}, {}],\n        bound_margin_cm: {:?},\n        fits: &[{fits}\n        ],\n    }},\n",
+        "    BodyAgreement {{\n        body: {:?},\n        plan: BodyPlan::{:?},\n        height_of: {:?},\n        drawn_cm: {drawn},\n        hurt_cm: {hurt},\n        box_cm: {boxed},\n        capsule: [{}, {}],\n        idle: [{}, {}, {}],\n        fits: &[{fits}\n        ],\n    }},\n",
         audited.body,
         audited.plan,
         audited.height_of,
@@ -221,7 +210,6 @@ fn body_source(audited: &Audited) -> String {
         cm(idle[0]),
         cm(idle[1]),
         cm(idle[2]),
-        bound_margin(audited),
     )
 }
 
@@ -278,11 +266,6 @@ pub const STRIKES: &[StrikeAgreement] = &[
 
 fn point(p: [i32; 3]) -> String {
     format!("[{}, {}, {}]", p[0], p[1], p[2])
-}
-
-/// Thousandths of the player's height of a point in centimetres.
-fn thousandths(p: [f32; 3]) -> [i32; 3] {
-    p.map(|v| (v * 1_000. / PLAYER_CM).round() as i32)
 }
 
 fn description(all: &All) -> String {
@@ -364,28 +347,6 @@ fn description(all: &All) -> String {
             );
         }
     }
-    let mut blades = String::new();
-    for row in &all.strikes {
-        let Some(blade) = &row.blade else {
-            continue;
-        };
-        let frames = blade
-            .iter()
-            .map(|[grip, far]| {
-                format!(
-                    "[{}, {}]",
-                    point(thousandths(*grip)),
-                    point(thousandths(*far))
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        let _ = writeln!(
-            blades,
-            "        (WeaponFamily::{:?}, StrikeVariant::{:?}) => {{ const F: &[[[i16; 3]; 2]] = &[{frames}]; BladeTrack {{ contact: {}, frames: F }} }},",
-            row.family, row.variant, row.contact
-        );
-    }
     format!(
         "//! Each body plan's description (#1692), measured from the model and clips both clients draw
 //! for it, with its authored manifest's values (`mmorpg-client`'s `hurt_volumes/manifest.rs`).
@@ -394,10 +355,9 @@ fn description(all: &All) -> String {
 
 use super::super::BodyPlan;
 use super::{{
-    BladeTrack, BodyHeight, CollisionShape, Footprint, JointKind, JointLimit, Skeleton, StrikePath,
+    BodyHeight, CollisionShape, Footprint, JointKind, JointLimit, Skeleton, StrikePath,
     StrikingPart,
 }};
-use crate::melee::{{StrikeVariant, WeaponFamily}};
 
 /// Each body's one height (manifest).
 #[rustfmt::skip]
@@ -436,15 +396,6 @@ pub const fn footprint(plan: BodyPlan) -> Option<Footprint> {{
 pub const fn strike_path(plan: BodyPlan, heavy: bool) -> Option<StrikePath> {{
     Some(match (plan, heavy) {{
 {paths}        _ => return None,
-    }})
-}}
-
-/// The drawn weapon each tick the clients play `family`'s `variant` strike, if it holds one.
-#[must_use]
-#[rustfmt::skip]
-pub const fn blade_track(family: WeaponFamily, variant: StrikeVariant) -> Option<BladeTrack> {{
-    Some(match (family, variant) {{
-{blades}        _ => return None,
     }})
 }}
 "

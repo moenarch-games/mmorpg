@@ -6,10 +6,9 @@
 //!   (`hurt_volumes/manifest.rs`): each volume's joints, the part each attack strikes with
 //!   ([`StrikingPart`]), the collision shape kind ([`CollisionShape`]) and one height per body.
 //! - **Measured.** The part capsules per pose, track and loop key ([`super::measured_volumes`],
-//!   [`super::track_keys`]); and here ([`description`]) the idle [`Footprint`], each attack's
-//!   [`StrikePath`] and each basic strike's drawn blade per played frame ([`BladeTrack`]).
-//!   The humanoid's capsules are its joint-chain [`Skeleton`] (#1718): segments from rig joint
-//!   to rig joint, not capsules fitted part by part.
+//!   [`super::track_keys`]); and here ([`description`]) the idle [`Footprint`] and each attack's
+//!   [`StrikePath`]. The humanoid's capsules are its joint-chain [`Skeleton`] (#1718): segments
+//!   from rig joint to rig joint, not capsules fitted part by part.
 //! - **Agreement.** How far the zone's shapes are from the drawn body on every frame the zone
 //!   places them ([`BODIES`], [`STRIKES`]), measured by the same generator. The checks
 //!   (`checks.rs`) hold them to the thresholds the owner approved; today's failures are listed
@@ -33,7 +32,7 @@ mod checks;
 mod description;
 
 pub use agreement::{BODIES, INPUTS, STRIKES, TEMPLATES};
-pub use description::{HEIGHTS, blade_track, collision_shape, footprint, skeleton, strike_path};
+pub use description::{HEIGHTS, collision_shape, footprint, skeleton, strike_path};
 
 /// A body plan's joint-chain skeleton (#1718, Atlas 5.2.i1718): a pictogram stick figure whose
 /// volumes are segments from one rig joint to the next, so two segments meeting at a joint (the
@@ -84,16 +83,6 @@ pub enum JointKind {
     },
 }
 
-/// Half the idle width (cm) of a `plan` body `height_cm` tall, from its measured
-/// [`Footprint`]; `None` for a plan with no measured footprint.
-#[must_use]
-pub const fn footprint_half_width(plan: BodyPlan, height_cm: i32) -> Option<i32> {
-    let Some(footprint) = footprint(plan) else {
-        return None;
-    };
-    Some((footprint.width as i32 * height_cm + 1_000) / 2_000)
-}
-
 /// The radius (cm) a `plan` body `height_cm` tall collides at, when its capsule takes it from
 /// the body's width ([`CollisionShape::RadiusFromWidth`], owner decision Atlas 5.2.i1692): half
 /// its idle width (a bat's without its wings), so its muzzle and tail (a bat's wings) overhang
@@ -108,7 +97,10 @@ pub const fn collision_half_width(plan: BodyPlan, height_cm: i32) -> Option<i32>
     let CollisionShape::RadiusFromWidth = collision_shape(plan) else {
         return None;
     };
-    footprint_half_width(plan, height_cm)
+    let Some(footprint) = footprint(plan) else {
+        return None;
+    };
+    Some((footprint.width as i32 * height_cm + 1_000) / 2_000)
 }
 
 /// What an attack strikes with, as the manifest declares it.
@@ -166,15 +158,6 @@ pub struct StrikePath {
     pub ends: &'static [[i16; 3]],
 }
 
-/// A basic strike's drawn weapon each tick the clients play it (grip, then far end), in the
-/// striker's frame at that tick and thousandths of its height, from the strike's first tick;
-/// `contact` indexes the zone's contact tick.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct BladeTrack {
-    pub contact: u16,
-    pub frames: &'static [[[i16; 3]; 2]],
-}
-
 /// A body's one height (manifest): drawn, struck and collided at it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BodyHeight {
@@ -219,8 +202,7 @@ pub struct BodyAgreement {
     pub capsule: [u16; 2],
     /// The drawn idle body's top, half width and half length about its axis (cm).
     pub idle: [i16; 3],
-    /// Reported only: its plan's whole-body bound reach less the furthest the mesh reaches.
-    pub bound_margin_cm: Option<i16>,
+    /// Empty for a body that only rescales the wolf's model, whose fits are the wolf's.
     pub fits: &'static [ClipFit],
 }
 

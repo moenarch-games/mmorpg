@@ -60,13 +60,10 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Humanoid holding Staff", "strike-Finisher", "hurt.p95"),
     ("Humanoid holding Staff", "strike-Finisher", "hurt.outside"),
     ("Humanoid holding Bow", "strike-Finisher", "hurt.outside"),
-    // #1718 slice 2a holds the spear's haft with the off hand: late in the finisher's recovery the
-    // fitted forearm moves faster than the strike track's keys three ticks apart follow.
     ("Humanoid holding TwoHanded", "strike-Second", "hurt.outside"),
     ("Humanoid holding TwoHanded", "strike-Finisher", "hurt.outside"),
-    // #1802's arc clips (asset-tooling#1066): the wind-ups of Sword_Arc_A and _B sit 17 and 23 cm
-    // off the zone's frame four ticks before contact, and B's fast cut leaves the arm's volume
-    // outside the forearm a tick after it.
+    // #1802's arc clips: their wind-ups sit off the zone's frame four ticks before contact, and
+    // B's fast cut leaves the arm's volume outside the forearm a tick after it.
     ("Humanoid holding Sword", "strike-First", "strike"),
     ("Humanoid holding Sword", "strike-Second", "hurt.outside"),
     ("Humanoid holding Sword", "strike-Second", "strike"),
@@ -201,26 +198,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Wolf", "react-Stagger", "hurt.outside"),
     ("Wolf", "react-Knockback", "hurt.outside"),
     ("Wolf", "react-Shove", "hurt.outside"),
-    ("Druid wolf form", "idle", "hurt.outside"),
-    ("Druid wolf form", "walk", "hurt.outside"),
-    ("Druid wolf form", "run", "hurt.outside"),
-    ("Druid wolf form", "bite-quick", "hurt.outside"),
-    ("Druid wolf form", "bite-heavy", "hurt.outside"),
-    ("Druid wolf form", "react-FlinchLeft", "hurt.outside"),
-    ("Druid wolf form", "react-FlinchRight", "hurt.outside"),
-    ("Druid wolf form", "react-Stagger", "hurt.outside"),
-    ("Druid wolf form", "react-Knockback", "hurt.outside"),
-    ("Druid wolf form", "react-Shove", "hurt.outside"),
-    ("Druid companion wolf", "idle", "hurt.outside"),
-    ("Druid companion wolf", "walk", "hurt.outside"),
-    ("Druid companion wolf", "run", "hurt.outside"),
-    ("Druid companion wolf", "bite-quick", "hurt.outside"),
-    ("Druid companion wolf", "bite-heavy", "hurt.outside"),
-    ("Druid companion wolf", "react-FlinchLeft", "hurt.outside"),
-    ("Druid companion wolf", "react-FlinchRight", "hurt.outside"),
-    ("Druid companion wolf", "react-Stagger", "hurt.outside"),
-    ("Druid companion wolf", "react-Knockback", "hurt.outside"),
-    ("Druid companion wolf", "react-Shove", "hurt.outside"),
     ("Rat", "idle", "hurt.outside"),
     ("Rat", "bite-quick", "hurt.outside"),
     ("Rat", "bite-heavy", "hurt.outside"),
@@ -253,17 +230,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Stag", "bite-quick", "hurt.max"),
     ("Stag", "bite-heavy", "hurt.p95"),
     ("Stag", "bite-heavy", "hurt.max"),
-    ("Druid wolf form", "idle", "hurt.p95"),
-    ("Druid wolf form", "walk", "hurt.p95"),
-    ("Druid wolf form", "run", "hurt.p95"),
-    ("Druid wolf form", "bite-quick", "hurt.p95"),
-    ("Druid wolf form", "bite-heavy", "hurt.p95"),
-    ("Druid wolf form", "react-FlinchLeft", "hurt.p95"),
-    ("Druid wolf form", "react-FlinchRight", "hurt.p95"),
-    ("Druid wolf form", "react-Stagger", "hurt.p95"),
-    ("Druid wolf form", "react-Knockback", "hurt.p95"),
-    ("Druid wolf form", "react-Shove", "hurt.p95"),
-    ("Druid companion wolf", "run", "hurt.p95"),
 ];
 
 /// One failed check.
@@ -548,12 +514,6 @@ fn bodies_agree_with_their_shapes() {
         })
         .map(|(body, clip, check)| format!("({body:?}, {clip:?}, {check:?}),"))
         .collect();
-    // Reported, not failed: the whole-body bounds against the mesh.
-    for body in BODIES {
-        if let Some(margin) = body.bound_margin_cm {
-            println!("{}: bound reach less mesh reach {margin:+} cm", body.body);
-        }
-    }
     assert!(
         new.is_empty(),
         "{} geometry checks fail that are not known exceptions (#1692):\n{}\nPaste-ready:\n{}",

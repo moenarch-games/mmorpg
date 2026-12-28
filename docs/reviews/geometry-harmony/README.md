@@ -207,7 +207,7 @@ The audit now also generates each body plan's **body description** (Atlas 5.2.i1
 `sim-combat`'s `hurt::body`, beside the pose and track tables it adds to:
 
 - `crates/sim-combat/src/hurt/body/description.rs`: the idle footprint, each creature attack's
-  striking-part path per tick, each basic strike's drawn blade per played tick, and the manifest's
+  striking-part path per tick, and the manifest's
   values (striking parts, collision shape kind, one height per body).
 - `crates/sim-combat/src/hurt/body/agreement.rs`: per body and clip, how far the zone's shapes are
   from the drawn body (the numbers of [report.md](report.md), with the frame each is worst at),
