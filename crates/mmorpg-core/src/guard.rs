@@ -238,21 +238,6 @@ impl crate::ZoneSimulation {
         ))
     }
 
-    /// Whether shield-bearing creature `creature_id` (the Redbrand Brute, #160) turns its shield
-    /// on player `attacker`'s melee blow (#953): a living, unstunned shield-bearer whose
-    /// authoritative facing holds the attacker inside its front arc
-    /// ([`crate::FLANK_FRONT_HALF_ARC`], #949), the cone its shield already stops arrows in. A
-    /// side or rear blow gets past it; the creature turns toward a circling attacker only at
-    /// [`crate::CREATURE_TURN_PER_TICK`].
-    pub(crate) fn creature_guards_against(
-        &self,
-        creature_id: crate::CreatureId,
-        attacker: PlayerId,
-    ) -> Result<bool, ZoneError> {
-        let at = self.player_position(attacker)?;
-        self.creature_shield_faces(creature_id, [at.x, at.z])
-    }
-
     /// Whether shield-bearing creature `creature_id` holds its shield toward the XZ point `from`
     /// (units): alive, not stunned, and `from` within [`crate::FLANK_FRONT_HALF_ARC`] of its
     /// facing. Melee blows and arrows meet the same guard (#1263).

@@ -826,7 +826,7 @@ impl ZoneSimulation {
             loads: self.canonical_loads(),
             constructions: self.canonical_constructions(),
             seals: self.canonical_seals(),
-            wards: self.canonical_wards(),
+            wards: self.ward_views(),
             depths: self.depths.clone(),
             rewind_history: self.canonical_rewind_history(),
             foes: self

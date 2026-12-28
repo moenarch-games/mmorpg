@@ -5,22 +5,10 @@
 //! volumes and blow balls), so what a debug overlay draws is what the zone resolves. Read-only:
 //! it changes nothing.
 //!
-//! Every attack lands on a unit's hurt volumes (#1539): its head, torso and limbs as capsules
-//! that turn with its facing and follow its pose, not its collision box, which only moves it.
-//! A basic strike covers a body when its weapon's slash passes within its thickness of one of
-//! those volumes, aimed at that body ([`StrikeArea::slash`], `sim-combat`'s `trace`, #1315); the
-//! view aims it at the nearest unit ahead, and says how far along the cut the blade is by now
-//! ([`StrikeArea::swept`], #1603): nothing is struck before the contact tick, which tests the whole
-//! slash, but a view can follow the blade frame by frame toward it instead of drawing the finished
-//! cut from the press on. The sector ([`StrikeArea::reach`], [`StrikeArea::half_width`],
+//! The sector ([`StrikeArea::reach`], [`StrikeArea::half_width`],
 //! [`StrikeArea::band`]) only broad-phases a basic strike. A jumping strike instead covers a body with a volume
 //! within [`StrikeArea::reach`] of the striker's feet (XZ), inside [`StrikeArea::half_width`]
-//! either side of its facing and overlapping [`StrikeArea::band`]. Either resolves toward the
-//! striker's facing at its contact tick, so the area follows the facing until then. A creature
-//! begins an attack once its target's centre is within [`BiteArea::reach`] of its own (XZ), and
-//! the attack lands at its contact tick if its striking part's ball ([`BiteArea::blow`], placed
-//! at the attack's contact pose on the creature's body and facing then) meets one of the
-//! target's volumes; a humanoid's sword slash instead.
+//! either side of its facing and overlapping [`StrikeArea::band`].
 
 use crate::entity::body_id;
 use crate::{CreatureId, EntityRef, PlayerId, StrikeVariant, WeaponFamily, ZoneSimulation};
@@ -221,7 +209,7 @@ impl ZoneSimulation {
                 target,
                 reach: crate::ai::creature_reach(template, target),
                 contact: creature.attack.map(|pending| pending.contact),
-                blow: self.creature_blow_ball(creature_id, heavy),
+                blow: self.blow_ball(EntityRef::Creature(creature_id), heavy),
             });
         }
         for npc in self.content.npcs() {
@@ -288,17 +276,15 @@ impl ZoneSimulation {
         pending: crate::PendingStrike,
     ) -> Option<StrikeArea> {
         let player = self.players.get(&player_id)?;
-        let centre = self
-            .world
-            .body(body_id(EntityRef::Player(player_id)))?
-            .position();
+        let feet = self.player_feet(player_id).ok()?;
         let profile = crate::melee::strike_profile(player, pending.family, pending.variant);
         let row = crate::FamilyMelee::of(pending.family);
         let (slash, swept) = if pending.variant == StrikeVariant::Jumping {
             (sim_combat::trace::PlacedTrace::default(), 0)
         } else {
             (
-                self.debug_balls(player_id, player.facing, pending, profile),
+                self.strike_descriptor(player_id, player.facing, pending, profile)
+                    .slash(feet, player.facing),
                 sim_combat::trace::swept_frames(pending.contact),
             )
         };
@@ -306,11 +292,7 @@ impl ZoneSimulation {
             player: player_id,
             family: pending.family,
             variant: pending.variant,
-            feet: [
-                centre.x,
-                centre.y - crate::PLAYER_HALF_EXTENTS_UNITS[1],
-                centre.z,
-            ],
+            feet,
             facing: player.facing,
             reach: profile.reach_units,
             half_width: profile.half_width,
@@ -323,20 +305,6 @@ impl ZoneSimulation {
 
     /// A winding strike's slash at its camera aim (#1319), or without one aimed at the nearest
     /// unit it may strike in front of it.
-    fn debug_balls(
-        &self,
-        player_id: PlayerId,
-        facing: u16,
-        pending: crate::PendingStrike,
-        profile: crate::StrikeProfile,
-    ) -> sim_combat::trace::PlacedTrace {
-        let Ok(at) = self.player_feet(player_id) else {
-            return Default::default();
-        };
-        self.strike_descriptor(player_id, facing, pending, profile)
-            .slash(at, facing)
-    }
-
     pub(crate) fn strike_descriptor(
         &self,
         player_id: PlayerId,

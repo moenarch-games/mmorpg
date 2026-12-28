@@ -378,7 +378,7 @@ pub struct ZoneSnapshot {
     /// Every content seal's glyphs and opening, in content order (#1019).
     pub seals: Vec<crate::SealView>,
     /// Every content ward's exposure, in content order (#1019).
-    pub wards: Vec<crate::WardView>,
+    pub wards: Vec<crate::WardState>,
     /// Summoned terrain near the viewer, nearest first (#293).
     pub summoned: Vec<crate::SummonedView>,
     /// Fired pressure traps near the viewer, nearest first (#300); blades and spikes come from
@@ -845,12 +845,8 @@ impl ZoneSimulation {
     /// [`Self::unit_record`] projects, read without building the record (#1056).
     fn entity_xz(&self, entity: EntityRef) -> Result<Option<[i32; 2]>, ZoneError> {
         Ok(match entity {
-            EntityRef::Player(player_id) => {
-                if !self.players.contains_key(&player_id) {
-                    return Err(ZoneError::new("unknown player"));
-                }
-                let position = self.player_position(player_id)?;
-                Some([position.x, position.z])
+            EntityRef::Player(_) | EntityRef::Minion(_) => {
+                self.unit_position(entity).map(|[x, _, z]| Some([x, z]))?
             }
             EntityRef::Creature(creature_id) => {
                 let creature = self
@@ -865,14 +861,6 @@ impl ZoneSimulation {
                 self.npc_feet(npc_id)
                     .ok_or_else(|| ZoneError::new("unknown npc"))?,
             ),
-            EntityRef::Minion(_) => {
-                let position = self
-                    .world
-                    .body(body_id(entity))
-                    .ok_or_else(|| ZoneError::new("minion physics body is missing"))?
-                    .position();
-                Some([position.x, position.z])
-            }
         })
     }
 
@@ -1060,25 +1048,13 @@ impl ZoneSimulation {
                     ),
                     flags: EntityFlags {
                         dead: !alive,
-                        weapon_drawn: false,
-                        weapon: None,
-                        named_weapon: None,
-                        great_weapon: None,
-                        off_hand: false,
-                        shapeshifted: false,
-                        airborne: false,
-                        load: None,
                         in_combat: alive
                             && (creature.ai == CreatureAi::Engaged || creature.combat_timer > 0),
                         hostile: template.behaviour == CreatureBehaviour::Aggressive,
                         attackable: alive,
-                        tapped_by_other: false,
-                        lootable: false,
                         evading: matches!(creature.ai, CreatureAi::Evading { .. }),
-                        targets_viewer: false,
-                        traversal: crate::TraversalView::Free,
-                        posture: crate::PostureView::Free,
                         reaction: self.reaction_view(entity),
+                        ..EntityFlags::default()
                     },
                 }
             }

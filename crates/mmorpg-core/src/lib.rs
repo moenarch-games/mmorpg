@@ -229,15 +229,12 @@ pub use depths::{
 pub use depths_boss::{
     BossAttempt, BossDrop, BossOutcome, BossProgress, BossReport, DepthsBoss, DepthsDropView,
     DepthsLootView, DropState, DropView, MAX_BOSS_DROPS, RollChoice, RollWin, equippable,
-    pick_winner, resolve_roll, roll_for,
 };
 pub use door::{
     CanonicalDoor, DOOR_COOLDOWN_TICKS, DOOR_REACH_UNITS, Door, DoorBox, DoorId, DoorView,
-    NPC_SIGHT_HEIGHT_UNITS,
 };
 pub use encounter::{
     ClaimedEncounter, ClaimedEncounterId, EncounterBlocker, EncounterParty, EncounterWork,
-    MAX_CLAIMED_ENCOUNTER_CREATURES,
 };
 pub use entity::{CreatureId, CreatureTemplateId, EntityKind, EntityRef, MinionId, NpcId};
 pub use ephemeral::EphemeralCharacterBuild;
@@ -304,7 +301,7 @@ pub use mastery::{
 pub use mechanism::{
     MAX_MECHANISM_REACH_UNITS, MAX_SEAL_MECHANISMS, MAX_SEALS, MAX_SEQUENCE_MECHANISMS, Mechanism,
     MechanismId, MechanismSequence, SEAL_OPEN_TICKS, SEAL_WINDOW_TICKS, Seal, SealState, SealView,
-    SequenceId, WARD_EXPOSED_TICKS, Ward, WardState, WardView,
+    SequenceId, WARD_EXPOSED_TICKS, Ward, WardState,
 };
 pub use melee::{
     JUMP_STRIKE_AIR_TICKS, MeleeState, PendingStrike, STRIKE_HITS, sword_row as sword_row_of,
@@ -340,7 +337,6 @@ pub use projectile::{
     MAX_VISIBLE_PROJECTILES, MISSILE_FLIGHT_HEIGHT_UNITS, MISSILE_SPEED_UNITS,
     PIERCE_DAMAGE_PERCENT, PIERCE_HITS, Projectile, ProjectileKind, ProjectileView,
     RICOCHET_BOUNCES, STUCK_IN_UNIT_TICKS, STUCK_TICKS, THROW_RANGE_UNITS, THROW_RISE_UNITS,
-    THROW_SPEED_UNITS, THROWN_FLIGHT_TICKS,
 };
 pub use projection::{
     AuraView, CastView, EntityFlags, EntitySnapshot, GuardView, PlayerLook, ProjectionWork,
@@ -448,7 +444,6 @@ pub use vendor::{
     BuyRates, Buyer, ItemCategory, ItemValue, LimitScope, MAX_BUY_RATE_PERCENT, MAX_LIMITED_OFFERS,
     MAX_OFFER_LIMIT, MAX_REFILL_TICKS, MAX_VENDOR_SALES, OfferLimit, VENDOR_REACH_UNITS,
     VendorLimitView, VendorOffer, VendorSale, VendorStock, VendorStockError, VendorTradeError,
-    settle_purchase, settle_sale,
 };
 pub use water::{AirPocket, Breath, WaterChannel, WaterMode, WaterVolume};
 pub use waystone::{

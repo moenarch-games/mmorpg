@@ -1270,7 +1270,7 @@ pub(crate) mod tests {
                 set: 0b10,
                 open: false,
             }],
-            wards: vec![mmorpg_core::WardView {
+            wards: vec![mmorpg_core::WardState {
                 mechanism: mmorpg_core::MechanismId::new(3),
                 exposed_until: 1_234,
             }],

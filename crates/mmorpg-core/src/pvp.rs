@@ -68,7 +68,8 @@ impl ZoneSimulation {
             }
             self.stance_exposure(victim, amount)?
         } else if let EntityRef::Creature(creature) = target
-            && self.creature_guards_against(creature, attacker)?
+            && let at = self.player_position(attacker)?
+            && self.creature_shield_faces(creature, [at.x, at.z])?
         {
             // A shield-bearer's front stops the blow (#953).
             self.explain_shield(attacker, creature);

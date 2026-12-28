@@ -336,19 +336,6 @@ pub enum VendorTradeError {
     Inventory(InventoryError),
 }
 
-impl fmt::Display for VendorTradeError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NotEnoughMoney => formatter.write_str("not enough copper"),
-            Self::MoneyOverflow => formatter.write_str("the sale would overflow copper"),
-            Self::NotSellable => formatter.write_str("this vendor does not buy that item"),
-            Self::Inventory(error) => error.fmt(formatter),
-        }
-    }
-}
-
-impl Error for VendorTradeError {}
-
 /// Buys `quantity` units of one offer: the full price and every material must be covered and
 /// the full quantity must fit once the materials are taken, or bag and copper stay unchanged.
 pub fn settle_purchase(

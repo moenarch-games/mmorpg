@@ -726,10 +726,12 @@ impl ZoneSimulation {
         else {
             return;
         };
-        let (candidates, _) = self.interest.candidates(x, z);
-        let recipients: Vec<_> = candidates
+        let (buckets, _) = self.interest.buckets_around(x, z);
+        let recipients: Vec<_> = buckets
             .into_iter()
-            .filter_map(|entity| match entity {
+            .flatten()
+            .flat_map(|bucket| self.interest.units(bucket))
+            .filter_map(|&entity| match entity {
                 EntityRef::Player(id)
                     if !excluded.contains(&id)
                         && refs
@@ -1025,7 +1027,7 @@ impl ZoneSimulation {
                 contact,
             ));
         }
-        self.count_hurt(work);
+        self.hurt_counters.add(work);
         covered.sort_unstable_by_key(|hit| hit.target);
         Ok(covered)
     }
@@ -1167,7 +1169,7 @@ impl ZoneSimulation {
             }
             covered.push(entity);
         }
-        self.count_hurt(work);
+        self.hurt_counters.add(work);
         covered.sort_unstable();
         Ok(covered)
     }

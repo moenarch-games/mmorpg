@@ -91,6 +91,16 @@ fn scaled(direction: [i64; 2], length: i32) -> Option<[i32; 2]> {
     Some(direction.map(|axis| i32::try_from(axis * i64::from(length) / norm).unwrap_or(0)))
 }
 
+/// Whether the world stopped a forced move: less than a quarter of its `velocity` (subunits a tick) was
+/// `realized`.
+#[allow(clippy::cast_precision_loss)]
+fn stopped_short(velocity: [i32; 2], realized: [f32; 3]) -> bool {
+    let wanted = velocity.map(|axis| axis as f32 / crate::physics::SUBUNITS_PER_UNIT as f32);
+    let along = realized[0] * wanted[0] + realized[2] * wanted[1];
+    let full = wanted[0] * wanted[0] + wanted[1] * wanted[1];
+    full > 0.0 && along < full / 4.0
+}
+
 impl ZoneSimulation {
     pub(crate) fn unit_alive_now(&self, unit: EntityRef) -> bool {
         match unit {
@@ -351,15 +361,7 @@ impl ZoneSimulation {
         let content = std::sync::Arc::clone(&self.content);
         // A body that moves is awake, or asleep and changed since the decisions (#1086): both
         // hold the decision bit once the disturbed sleepers are read back.
-        let mut disturbed = std::mem::take(&mut self.creature_scratch.bodies);
-        self.world.take_disturbed_sleepers(&mut disturbed);
-        for body in disturbed.drain(..) {
-            if let Some(EntityRef::Creature(id)) = crate::entity::entity_of(body) {
-                self.creatures
-                    .wake(crate::creature_store::Activity::Decide, id);
-            }
-        }
-        self.creature_scratch.bodies = disturbed;
+        self.wake_disturbed_sleepers();
         let large: Vec<_> = self
             .creatures
             .active(crate::creature_store::Activity::Decide)
@@ -677,13 +679,7 @@ impl ZoneSimulation {
                 .world
                 .body(body_id(unit))
                 .map_or([0.0; 3], |body| body.exact_velocity());
-            let wanted = moving
-                .velocity
-                .map(|axis| axis as f32 / crate::physics::SUBUNITS_PER_UNIT as f32);
-            let along = realized[0] * wanted[0] + realized[2] * wanted[1];
-            let full = wanted[0] * wanted[0] + wanted[1] * wanted[1];
-            if full > 0.0
-                && along < full / 4.0
+            if stopped_short(moving.velocity, realized)
                 && let Some(flight) = self
                     .forced
                     .get_mut(&unit)
@@ -699,11 +695,7 @@ impl ZoneSimulation {
             .filter_map(|(&unit, state)| {
                 let moving = state.moving?;
                 let realized = self.world.body(body_id(unit))?.exact_velocity();
-                let wanted = [moving.velocity[0], moving.velocity[1]]
-                    .map(|axis| axis as f32 / crate::physics::SUBUNITS_PER_UNIT as f32);
-                let along = realized[0] * wanted[0] + realized[2] * wanted[1];
-                let full = wanted[0] * wanted[0] + wanted[1] * wanted[1];
-                (full > 0.0 && along < full / 4.0).then_some(unit)
+                stopped_short(moving.velocity, realized).then_some(unit)
             })
             .collect();
         for unit in stopped {

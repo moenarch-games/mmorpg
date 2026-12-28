@@ -416,7 +416,7 @@ impl ZoneSimulation {
         // the height band above the striker's feet.
         let mut work = sim_combat::hurt::HurtWork::default();
         let contact = sweep.contact(feet, &hurt, &mut work);
-        self.count_hurt(work);
+        self.hurt_counters.add(work);
         let Some(contact) = contact else {
             return Ok(None);
         };

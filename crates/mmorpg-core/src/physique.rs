@@ -148,23 +148,6 @@ impl Physique {
         }
     }
 
-    /// From normalized values in canonical order: each must be finite and within `[0, 1]`, and
-    /// is rounded to the nearest fixed-point step.
-    pub fn from_normalized(values: [f64; PHYSIQUE_PARAMS]) -> Result<Self, InvalidPhysique> {
-        let mut fixed = [0; PHYSIQUE_PARAMS];
-        for (slot, value) in fixed.iter_mut().zip(values) {
-            if !value.is_finite() || !(0.0..=1.0).contains(&value) {
-                return Err(InvalidPhysique);
-            }
-            // In range by the check above.
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            {
-                *slot = (value * f64::from(PHYSIQUE_SCALE)).round() as u16;
-            }
-        }
-        Self::from_fixed(fixed)
-    }
-
     /// Fixed-point values in canonical order.
     #[must_use]
     pub const fn fixed(&self) -> [u16; PHYSIQUE_PARAMS] {
@@ -214,35 +197,9 @@ pub(crate) fn legacy_health_ceiling(max_health: u32) -> u32 {
     u32::try_from(scaled).unwrap_or(u32::MAX)
 }
 
-impl crate::ZoneSimulation {
-    /// The explicit physique customization (#633): replaces `player_id`'s cosmetic morphs with
-    /// `physique`'s, retired values held neutral (#1370). Purely cosmetic: health, damage,
-    /// collision, reach and timing are unchanged.
-    pub fn customize_physique(
-        &mut self,
-        player_id: crate::PlayerId,
-        physique: Physique,
-    ) -> Result<(), crate::ZoneError> {
-        let player = self
-            .players
-            .get_mut(&player_id)
-            .ok_or_else(|| crate::ZoneError::new("unknown player"))?;
-        player.appearance.physique = physique.cosmetic();
-        Ok(())
-    }
-
-    /// `player_id`'s physique values.
-    #[must_use]
-    pub fn player_physique(&self, player_id: crate::PlayerId) -> Option<Physique> {
-        self.players
-            .get(&player_id)
-            .map(|player| player.appearance.physique)
-    }
-}
-
 impl crate::CharacterRecord {
-    /// The same customization for a stored character that is not in a zone, such as one edited
-    /// at character selection; the caller commits the record under the character's lease. It
+    /// The explicit physique customization (#633) of a stored character that is not in a zone, such as one
+    /// edited at character selection: replaces its cosmetic morphs with `physique`'s, purely cosmetic; the caller commits the record under the character's lease. It
     /// also migrates a legacy record (#1370): retired values neutral, health capped at the fixed
     /// maximum and never raised.
     pub fn customize_physique(&mut self, physique: Physique) {
@@ -279,18 +236,8 @@ mod tests {
     }
 
     #[test]
-    fn normalized_values_are_validated() {
-        let mut values = [0.5; PHYSIQUE_PARAMS];
-        assert_eq!(Physique::from_normalized(values), Ok(Physique::NEUTRAL));
-        values[3] = 1.0;
-        values[9] = 0.0;
-        let physique = Physique::from_normalized(values).unwrap();
-        assert_eq!(physique.get(PhysiqueParam::ShoulderWidth), PHYSIQUE_SCALE);
-        assert_eq!(physique.normalized(PhysiqueParam::JawWidth), 0.0);
-        for bad in [f64::NAN, f64::INFINITY, -0.01, 1.01] {
-            values[10] = bad;
-            assert_eq!(Physique::from_normalized(values), Err(InvalidPhysique));
-        }
+    fn values_past_the_scale_are_refused() {
+        assert_eq!(Physique::NEUTRAL.normalized(PhysiqueParam::JawWidth), 0.5);
         assert!(Physique::from_fixed([PHYSIQUE_SCALE + 1; PHYSIQUE_PARAMS]).is_err());
         assert_eq!(PhysiqueParam::JawProjection.key(), "jawProjection");
     }

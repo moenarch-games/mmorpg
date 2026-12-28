@@ -22,9 +22,8 @@ fn zone() -> ZoneSimulation {
 
 /// Every slider distinct, the cosmetic ones included.
 fn custom() -> Physique {
-    let values: [f64; PHYSIQUE_PARAMS] =
-        [0.1, 0.9, 0.25, 0.75, 0.6, 1.0, 0.0, 0.33, 0.67, 0.2, 0.8];
-    Physique::from_normalized(values).unwrap()
+    let values = [10, 90, 25, 75, 60, 100, 0, 33, 67, 20, 80].map(|percent| percent * 100);
+    Physique::from_fixed(values).unwrap()
 }
 
 /// The schema before 32-bit content IDs and the waystone set (#882).

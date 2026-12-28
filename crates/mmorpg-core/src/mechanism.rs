@@ -29,7 +29,7 @@
 //!
 //! Set ticks, openers, the opening tick and each ward's exposure belong to canonical zone state
 //! ([`SealState`], [`WardState`]); every projection carries each seal's set mechanisms and
-//! whether it stands open, and each ward's exposure ([`SealView`], [`WardView`]). The mechanism
+//! whether it stands open, and each ward's exposure ([`SealView`], [`WardState`]). The mechanism
 //! step visits each seal and ward once a tick.
 
 use std::sync::Arc;
@@ -148,7 +148,8 @@ pub struct SealState {
     pub opened: Option<u64>,
 }
 
-/// A ward's canonical state (#1019): the tick its weak point closes again (0: never exposed).
+/// A ward's canonical state and what every player sees of it (#1019): the tick its weak point closes
+/// again (0: never exposed), so the view changes only when its glyph is worked.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct WardState {
     pub mechanism: MechanismId,
@@ -164,15 +165,7 @@ pub struct SealView {
     pub open: bool,
 }
 
-/// A ward as every player sees it (#1019): the tick its weak point closes again (0: never
-/// exposed), so the view changes only when its glyph is worked.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct WardView {
-    pub mechanism: MechanismId,
-    pub exposed_until: u64,
-}
-
-impl WardView {
+impl WardState {
     /// Whether the weak point is exposed at `tick`.
     #[must_use]
     pub const fn exposed_at(self, tick: u64) -> bool {
@@ -454,24 +447,13 @@ impl ZoneSimulation {
 
     /// Every ward's exposure as every player sees it, in content order (#1019).
     #[must_use]
-    pub fn ward_views(&self) -> Vec<WardView> {
-        self.wards
-            .iter()
-            .map(|state| WardView {
-                mechanism: state.mechanism,
-                exposed_until: state.exposed_until,
-            })
-            .collect()
+    pub fn ward_views(&self) -> Vec<WardState> {
+        self.wards.clone()
     }
 
     /// Seals in content order, for a canonical snapshot.
     pub(crate) fn canonical_seals(&self) -> Vec<SealState> {
         self.seals.clone()
-    }
-
-    /// Wards in content order, for a canonical snapshot.
-    pub(crate) fn canonical_wards(&self) -> Vec<WardState> {
-        self.wards.clone()
     }
 
     /// Restores a canonical snapshot's seals and wards: one per content seal and ward, in order,

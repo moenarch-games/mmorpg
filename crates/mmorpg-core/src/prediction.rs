@@ -305,12 +305,6 @@ impl MovementPredictor {
         })
     }
 
-    /// The tick the prediction stands at.
-    #[must_use]
-    pub const fn tick(&self) -> u64 {
-        self.zone.tick
-    }
-
     /// The predicted centre in exact units, and the facing.
     #[must_use]
     pub fn position(&self) -> Option<([f32; 3], u16)> {

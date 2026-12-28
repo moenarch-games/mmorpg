@@ -106,19 +106,8 @@ impl ZoneSimulation {
 
     /// Ground under `(x, z)` near feet at `feet`, in reach of a blink's landing.
     fn landing_below(&self, x: i32, z: i32, feet: i32) -> Option<i32> {
-        let top = feet + BLINK_RISE_UNITS;
-        let reach = BLINK_RISE_UNITS + BLINK_DROP_UNITS;
-        #[allow(clippy::cast_precision_loss)]
-        let hit = self.world.cast_ray(
-            [x as f32, top as f32, z as f32],
-            [0.0, -(reach as f32), 0.0],
-            Self::terrain_ground,
-        )?;
-        if hit.fraction <= 0.0 {
-            return None;
-        }
-        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
-        Some(top - (hit.fraction * reach as f32).round() as i32)
+        self.ground_near([x, z], feet, [BLINK_RISE_UNITS, BLINK_DROP_UNITS])
+            .map(|(ground, _)| ground)
     }
 
     /// Teleports `player_id` by a blink of `distance` units; nothing happens when no landing

@@ -430,7 +430,6 @@ impl ZoneSimulation {
                     );
                 }
             }
-            // A recruit (#1019) counts for the recruiter and each party mate with it open.
             QuestObjective::Recruit { .. } => {
                 if let Some(code) = self.admission(player_id, npc)?.refusal() {
                     return Ok(Some((code, target)));
@@ -442,16 +441,12 @@ impl ZoneSimulation {
                     });
                 }
             }
-            // A delivery takes the load of its source out of the player's arms (#1077).
             QuestObjective::DeliverLoad { source, .. } => {
                 if !self.hand_over_load(player_id, source) {
                     return Ok(Some((ErrorCode::NotCarrying, target)));
                 }
                 self.advance_objective(player_id, quest, index);
             }
-            // A decision (#1019) stores the chosen option until the turn-in keeps it; a paid
-            // option takes its copper now or is refused, an option that hands over an item needs
-            // room for it, and a fight option turns the NPC on the player.
             QuestObjective::Decide { .. } => {
                 let Some((option, chosen)) = decision.and_then(|option| {
                     let chosen = content

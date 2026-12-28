@@ -314,7 +314,7 @@ impl ZoneSimulation {
         }
         let heavy = attack == CreatureAttack::Heavy;
         let ball = match source {
-            EntityRef::Creature(id) => self.creature_blow_ball(id, heavy),
+            EntityRef::Creature(_) => self.blow_ball(source, heavy),
             _ => None,
         };
         let facing = match source {

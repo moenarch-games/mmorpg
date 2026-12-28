@@ -24,7 +24,7 @@ pub(crate) struct ZoneViews {
     pub(crate) depleted_veins: Vec<u32>,
     /// The shrine's seals and wards (#1019).
     pub(crate) seals: Vec<crate::SealView>,
-    pub(crate) wards: Vec<crate::WardView>,
+    pub(crate) wards: Vec<crate::WardState>,
 }
 
 #[derive(Debug, Default)]

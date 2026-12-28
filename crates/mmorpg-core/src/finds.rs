@@ -167,9 +167,6 @@ pub fn roll_variant(base: ItemId, roll: u32) -> ItemId {
     };
     let total: u32 = u32::from(STANDARD_FIND_WEIGHT)
         + variants().map(|find| u32::from(find.weight)).sum::<u32>();
-    if total == u32::from(STANDARD_FIND_WEIGHT) {
-        return base;
-    }
     let mut bucket = roll % total;
     if bucket < u32::from(STANDARD_FIND_WEIGHT) {
         return base;
