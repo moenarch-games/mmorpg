@@ -160,6 +160,12 @@ impl Transfers {
     }
 }
 
+impl crate::zone::PlayerState {
+    fn free_to_transfer(&self) -> bool {
+        self.traversal == crate::Traversal::Free && self.roll.rolling().is_none()
+    }
+}
+
 impl ZoneSimulation {
     /// Freezes `player_id` at the cutover and exports its transfer to
     /// `destination` (a seam crossing's or a teleport's arrival, in the
@@ -190,7 +196,7 @@ impl ZoneSimulation {
             .players
             .get(&player_id)
             .ok_or_else(|| ZoneError::new("unknown player"))?;
-        if player.traversal != crate::Traversal::Free || player.roll.rolling().is_some() {
+        if !player.free_to_transfer() {
             return Err(ZoneError::new(
                 "a climbing or rolling player cannot transfer yet",
             ));
@@ -250,6 +256,15 @@ impl ZoneSimulation {
             },
         );
         Ok(transfer)
+    }
+
+    /// Whether [`Self::freeze_for_transfer`] would take `player_id` now, as its climb or roll goes:
+    /// a host that moves players itself waits for it.
+    #[must_use]
+    pub fn free_to_transfer(&self, player_id: PlayerId) -> bool {
+        self.players
+            .get(&player_id)
+            .is_some_and(crate::zone::PlayerState::free_to_transfer)
     }
 
     /// The exported transfer of a frozen player, for resending it.

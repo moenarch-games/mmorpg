@@ -518,6 +518,15 @@ impl GameSimulation for ZoneGameServerAdapter {
         self.admit_stored_character(player_id, payload)
     }
 
+    fn apply_match_input(&mut self, payload: &[u8]) -> Result<(), SimulationError> {
+        self.ensure_authority()?;
+        if self.apply_take_back(payload)? {
+            Ok(())
+        } else {
+            Err(SimulationError::new("unknown match input"))
+        }
+    }
+
     fn advance_tick(&mut self) -> Result<(), SimulationError> {
         self.ensure_authority()?;
         // The ending tick's feedback, for players it was not projected for (#1449).

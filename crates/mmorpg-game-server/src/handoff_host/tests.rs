@@ -189,6 +189,24 @@ impl ZoneInputs for Zones {
         true
     }
 
+    fn submit_to_zone(
+        &self,
+        id: &MatchId,
+        payload: &[u8],
+    ) -> impl Future<Output = Result<(), String>> + Send {
+        let mut zones = self.0.lock().unwrap();
+        std::future::ready(
+            zones
+                .get_mut(id)
+                .ok_or_else(|| "no such zone".to_owned())
+                .and_then(|runtime| {
+                    runtime
+                        .submit_match_input(payload)
+                        .map_err(|error| error.to_string())
+                }),
+        )
+    }
+
     fn submit(
         &self,
         id: &MatchId,
@@ -356,6 +374,7 @@ impl Drop for World {
 struct Traveller {
     character: CharacterId,
     player: PlayerId,
+    epoch: u32,
 }
 
 /// One host and the zones it runs.
@@ -565,7 +584,11 @@ impl Hosted {
             .unwrap()
             .leases
             .insert((match_id, player), acquired.lease);
-        Traveller { character, player }
+        Traveller {
+            character,
+            player,
+            epoch: session.connection_epoch,
+        }
     }
 
     fn tick(&self, ticks: usize) {
@@ -616,7 +639,7 @@ fn a_retirement_whose_commit_failed_after_the_offer_is_retried_on_the_next_poll(
         Some(holder(&world.leases[&EAST])),
         "the destination took the character's lease at its acceptance"
     );
-    assert!(a.host.unretired.lock().unwrap().contains_key(&transfer_id));
+    assert!(a.host.unsettled.lock().unwrap().contains_key(&transfer_id));
     assert!(
         a.zone().channel.frozen(transfer_id).is_some(),
         "the session stays frozen until the retirement is confirmed"
@@ -631,7 +654,7 @@ fn a_retirement_whose_commit_failed_after_the_offer_is_retried_on_the_next_poll(
         world.authority.phase(transfer_id),
         Some(HandoffPhase::Committed)
     );
-    assert!(a.host.unretired.lock().unwrap().is_empty());
+    assert!(a.host.unsettled.lock().unwrap().is_empty());
     assert!(a.zone().channel.frozen(transfer_id).is_none(), "retired");
     b.host.activate(transfer_id).unwrap();
     assert_eq!(
@@ -846,4 +869,58 @@ fn an_unclaimed_arrival_is_retried_after_an_authority_error() {
     b.host.expire_arrivals(late + ARRIVAL_RECHECK);
     assert_eq!(arrivals(), 0);
     assert_eq!(world.leased_by(&walker.character), None, "released");
+}
+
+/// Sends a traveller toward Greyhaven while neither its host nor the handoff authority
+/// answers: the player stays frozen with nothing settled.
+fn unsettled_departure(world: &World, a: &mut Hosted) -> (Traveller, TransferId) {
+    let walker = a.traveller(world, "walker", GREYHAVEN_OUTPOST);
+    a.tick(3);
+    world.authority.failing_records.store(1, Ordering::SeqCst);
+    a.poll();
+    assert_eq!(world.authority.failing_records.load(Ordering::SeqCst), 0);
+    let transfer_id = *a.host.unsettled.lock().unwrap().keys().next().unwrap();
+    assert!(a.zone().channel.frozen(transfer_id).is_some());
+    (walker, transfer_id)
+}
+
+#[test]
+fn a_departure_nobody_answered_for_is_taken_back_on_the_next_poll() {
+    let (world, mut a, _b) = World::new(Duration::from_secs(10));
+    let (walker, transfer_id) = unsettled_departure(&world, &mut a);
+
+    a.poll();
+    assert!(a.host.unsettled.lock().unwrap().is_empty());
+    assert!(a.zone().channel.frozen(transfer_id).is_none());
+    let zones = a.zones.0.lock().unwrap();
+    let adapter = zones[&a.match_id()].simulation();
+    assert!(adapter.zone().player_is_alive(walker.player).is_some());
+    assert_eq!(
+        world.leased_by(&walker.character),
+        Some(holder(&world.leases[&WEST]))
+    );
+}
+
+/// Its player gave up waiting: nobody is put back in the zone without a session.
+#[test]
+fn a_departure_whose_session_ended_leaves_the_zone_when_it_is_taken_back() {
+    let (world, mut a, _b) = World::new(Duration::from_secs(10));
+    let (walker, transfer_id) = unsettled_departure(&world, &mut a);
+    {
+        let mut zones = a.zones.0.lock().unwrap();
+        let runtime = zones.get_mut(&a.match_id()).unwrap();
+        assert!(runtime.disconnect(walker.player, walker.epoch));
+        // The harness keeps a session 30 ticks after its disconnect.
+        for _ in 0..32 {
+            runtime.advance_tick().unwrap();
+        }
+        assert_eq!(runtime.slot_count(), 0);
+    }
+
+    a.poll();
+    assert!(a.host.unsettled.lock().unwrap().is_empty());
+    assert!(a.zone().channel.frozen(transfer_id).is_none());
+    let zones = a.zones.0.lock().unwrap();
+    let adapter = zones[&a.match_id()].simulation();
+    assert_eq!(adapter.zone().player_is_alive(walker.player), None);
 }

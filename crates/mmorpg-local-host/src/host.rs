@@ -1123,6 +1123,10 @@ impl LocalZoneHost {
     /// Moves a character at the threshold into the Redbrand Depths, or one at the exit home.
     fn settle_depths(&mut self) -> Result<(), ZoneError> {
         for request in self.threshold_held.pending(self.zone.threshold_requests()) {
+            // Mid-climb or mid-roll it goes on a later tick.
+            if !self.zone.free_to_transfer(request.player) {
+                continue;
+            }
             let Some(candidates) =
                 entry_candidates(&request, |player| self.character_of(player).ok())
             else {
@@ -1144,6 +1148,7 @@ impl LocalZoneHost {
         }
         if is_depths_zone(self.zone.zone_id())
             && let Some(leaving) = self.zone.departures().into_iter().next()
+            && self.zone.free_to_transfer(leaving.player)
         {
             let character = self.character_of(leaving.player)?;
             let transfer = self.fresh_transfer()?;
@@ -1887,6 +1892,38 @@ mod tests {
         assert_eq!(back.experience, entered.experience);
         assert_eq!(back.health, entered.health);
         assert!(host.zone.in_training_yard(player));
+    }
+
+    #[test]
+    fn a_roll_into_a_depths_strip_does_not_end_the_visit() {
+        let roll = |host: &mut LocalZoneHost, player, facing| {
+            let turn = ZoneCommand::Move {
+                forward: 0,
+                strafe: 0,
+                facing,
+            };
+            for (sequence, command) in [(1, turn), (2, ZoneCommand::Roll)] {
+                host.submit(player, sequence, &encode_command(command))
+                    .unwrap();
+            }
+            host.tick().unwrap();
+        };
+        // Toward the wall behind each strip, so the roll ends inside it.
+        let (mut host, player) = LocalZoneHost::scenario(Scenario::RedbrandDepths, 0).unwrap();
+        roll(&mut host, player, 49_152);
+        assert_eq!(host.zone_id(), LOCAL_ZONE_ID, "it is still rolling");
+
+        let (mut host, player) = LocalZoneHost::scenario(Scenario::RedbrandDepths, 0).unwrap();
+        host.tick().unwrap();
+        let exit = redbrand_depths::content().handoff_corridors()[0].crossing;
+        let middle = (exit.min[0] + exit.max[0]) as f32 / 2.0;
+        teleport(&mut host, player, [middle, 90.0, 0.0]);
+        roll(&mut host, player, 16_384);
+        assert!(is_depths_zone(host.zone_id()), "it is still rolling");
+        for _ in 0..mmorpg_core::TICK_HZ {
+            host.tick().unwrap();
+        }
+        assert_eq!(host.zone_id(), LOCAL_ZONE_ID, "it left once the roll ended");
     }
 
     #[test]

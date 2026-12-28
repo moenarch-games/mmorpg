@@ -25,7 +25,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use game_server::{SimulationError, SimulationSnapshot};
-use mmorpg_core::{CharacterId, CharacterTransfer, Departure, PlayerId, TransferId, ZoneId};
+use mmorpg_core::{CharacterTransfer, Departure, PlayerId, TransferId, ZoneId};
 use mmorpg_protocol::{
     RedirectNotice, decode_character_transfer, encode_character_transfer, encode_redirect_notice,
 };
@@ -46,7 +46,6 @@ pub struct Redirect {
 }
 
 pub(crate) struct Departing {
-    pub character: CharacterId,
     pub transfer_id: TransferId,
     pub cutover_sequence: u32,
     /// The player's last projection before the freeze.
@@ -228,19 +227,13 @@ impl ZoneGameServerAdapter {
             .map_err(map_zone_error)?;
         let transfer = self
             .zone
-            .freeze_for_transfer(
-                player,
-                character.clone(),
-                transfer_id,
-                departure.destination,
-            )
+            .freeze_for_transfer(player, character, transfer_id, departure.destination)
             .map_err(map_zone_error)?;
         self.note_freeze(player, frozen);
         self.characters.remove(&player);
         self.departing.insert(
             player,
             Departing {
-                character,
                 transfer_id,
                 cutover_sequence: transfer.cutover_sequence,
                 projection,
@@ -256,18 +249,34 @@ impl ZoneGameServerAdapter {
         Ok(())
     }
 
+    /// Applies a take-back sent to the zone; `false` when `payload` is none.
+    pub(crate) fn apply_take_back(&mut self, payload: &[u8]) -> Result<bool, SimulationError> {
+        let [1, TAKE_BACK, body @ ..] = payload else {
+            return Ok(false);
+        };
+        self.take_back(transfer_id(body)?)?;
+        Ok(true)
+    }
+
     fn take_back(&mut self, transfer_id: TransferId) -> Result<(), SimulationError> {
+        let character = self
+            .zone
+            .outbound_transfer(transfer_id)
+            .map(|transfer| transfer.record.character_id.clone());
         let player = self
             .zone
             .abort_transfer(transfer_id)
             .map_err(map_zone_error)?;
         self.zone.cancel_departure(player);
         self.held_back.insert(player);
-        if let Some(departing) = self.departing.remove(&player) {
-            self.characters.insert(player, departing.character);
-        }
+        let session_ended = self.departing.remove(&player).is_none();
+        self.characters.extend(character.map(|id| (player, id)));
         if let Some(channel) = &self.handoffs {
             channel.with(|exchange| exchange.frozen.remove(&transfer_id));
+        }
+        if session_ended {
+            // Nobody is left to play it: it leaves as at any session's end, its record stored.
+            self.remove_bound_player(player);
         }
         Ok(())
     }

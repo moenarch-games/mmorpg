@@ -30,7 +30,23 @@ enum Phase {
     },
 }
 
+/// A zone's connections to its host's services: every adapter of that zone gets the same ones, the
+/// first and each one built after a suspension.
+#[derive(Clone, Default)]
+pub(super) struct ZoneServices {
+    pub releases: Arc<crate::operations::ReleaseQueue>,
+    pub parties: crate::party::PartyChannel,
+}
+
+impl ZoneServices {
+    pub fn attach(&self, adapter: &mut ZoneGameServerAdapter) {
+        adapter.attach_releases(Arc::clone(&self.releases));
+        adapter.attach_parties(self.parties.clone());
+    }
+}
+
 pub(super) struct ZoneLifecycle {
+    services: BTreeMap<MatchId, ZoneServices>,
     stores: BTreeMap<MatchId, Arc<HostedPersistence>>,
     permits: BTreeMap<MatchId, Arc<LocalZonePermit>>,
     phases: Mutex<BTreeMap<MatchId, Phase>>,
@@ -44,6 +60,7 @@ impl ZoneLifecycle {
     pub(super) fn new(
         stores: BTreeMap<MatchId, Arc<HostedPersistence>>,
         permits: BTreeMap<MatchId, Arc<LocalZonePermit>>,
+        services: BTreeMap<MatchId, ZoneServices>,
         policy: SuspensionPolicy,
         proposed_grace: Option<Duration>,
         timeout: Duration,
@@ -56,6 +73,7 @@ impl ZoneLifecycle {
         Self {
             stores,
             permits,
+            services,
             phases: Mutex::new(phases),
             clock: Instant::now(),
             grace: policy.effective_grace(proposed_grace),
@@ -193,6 +211,10 @@ impl ColdMatchResolver<ZoneGameServerAdapter> for ZoneLifecycle {
                 .with_authority(Arc::clone(permit))
                 .map_err(error)?;
                 adapter.require_durable_character_claims();
+                self.services
+                    .get(id)
+                    .ok_or_else(|| error("zone has no services"))?
+                    .attach(&mut adapter);
                 let measurements = self.diagnostics.as_ref().map(|diagnostics| {
                     diagnostics.instrument(permit.lease().zone_id, &mut adapter, None)
                 });
@@ -342,6 +364,7 @@ mod tests {
         let lifecycle = Arc::new(ZoneLifecycle::new(
             BTreeMap::from([(id.clone(), Arc::clone(&storage))]),
             BTreeMap::from([(id.clone(), permit)]),
+            BTreeMap::from([(id.clone(), ZoneServices::default())]),
             SuspensionPolicy::new(Duration::ZERO, Duration::ZERO, Duration::ZERO).unwrap(),
             None,
             Duration::from_secs(10),

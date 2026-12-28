@@ -15,7 +15,7 @@ use super::{
     postgres::JournalLimits,
     turns::PlayerTurns,
     wal::WalSettings,
-    zone_lifecycle::ZoneLifecycle,
+    zone_lifecycle::{ZoneLifecycle, ZoneServices},
 };
 use crate::handoff::HandoffStore;
 use crate::handoff_host::{HandoffHost, HostCharacters, LocalZone, ZoneRoute};
@@ -1040,13 +1040,14 @@ async fn serve_durable(
     let mut instance_zones = BTreeMap::new();
     let mut permits = Vec::new();
     let mut operator_zones = Vec::new();
+    let mut services = BTreeMap::new();
     let prepared = async {
         for grant in grants {
             let zone = grant.fence.lease.zone_id;
             let lease = grant.fence.lease.clone();
             let id = zone_match_id(zone)?;
             let ops = Arc::new(crate::operations::ZoneOps::new(zone.get(), lease.epoch));
-            let releases = Arc::new(crate::operations::ReleaseQueue::default());
+            let zone_services = ZoneServices::default();
             let startup = match startup {
                 StartupKind::Bootstrap => {
                     Startup::Bootstrap(genesis(zone, grace, known, tick_grants)?)
@@ -1086,7 +1087,7 @@ async fn serve_durable(
                 zone,
                 ops,
                 permit: Arc::clone(&grant.permit),
-                releases: Arc::clone(&releases),
+                releases: Arc::clone(&zone_services.releases),
                 store: Arc::clone(&store),
             });
             let recovered = store.recovered().clone();
@@ -1097,9 +1098,7 @@ async fn serve_durable(
             )?
             .with_authority(Arc::clone(&grant.permit))?;
             adapter.require_durable_character_claims();
-            adapter.attach_releases(releases);
-            let channel = crate::party::PartyChannel::default();
-            adapter.attach_parties(channel.clone());
+            zone_services.attach(&mut adapter);
             if handoff.is_some() {
                 let handoffs = HandoffChannel::default();
                 adapter.attach_handoffs(handoffs.clone());
@@ -1124,9 +1123,10 @@ async fn serve_durable(
                 crate::party::PartyZone {
                     zone,
                     lease: handoff.as_ref().map(|_| lease),
-                    channel,
+                    channel: zone_services.parties.clone(),
                 },
             );
+            services.insert(id.clone(), zone_services);
             let measurements = diagnostics
                 .as_ref()
                 .map(|diagnostics| diagnostics.instrument(zone, &mut adapter, Some(zone_ops)));
@@ -1172,6 +1172,7 @@ async fn serve_durable(
                             zone_match_id(permit.lease().zone_id).map(|id| (id, Arc::clone(permit)))
                         })
                         .collect::<std::result::Result<BTreeMap<_, _>, _>>()?,
+                    services,
                     policy,
                     proposed_grace,
                     commit_timeout,
