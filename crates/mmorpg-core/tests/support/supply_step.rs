@@ -8,11 +8,11 @@
 
 use std::{error::Error, sync::Arc};
 
+use crate::work_ground;
+
 use mmorpg_core::{
-    Area, AreaId, CreatureBehaviour, CreatureFamily, CreatureId, CreatureSpawn, CreatureTemplate,
-    CreatureTemplateId, Npc, NpcId, NpcRole, Quest, QuestId, QuestObjective, QuestRewards,
-    SpawnGrid, StaticCollider, SupplyPatrol, ZoneAreas, ZoneCommand, ZoneContent, ZoneDefinition,
-    ZoneId, ZoneSimulation,
+    CreatureId, CreatureSpawn, Npc, NpcId, NpcRole, Quest, QuestId, QuestObjective, QuestRewards,
+    SupplyPatrol, ZoneContent, ZoneSimulation,
 };
 
 /// Each patrol's road runs north along its own X, 20 m apart.
@@ -23,7 +23,6 @@ const CAMP_Z: i32 = 16_000;
 /// The lookouts stand 60 m west of their roads' start: nothing comes into their sight.
 const LOOKOUT_OFFSET: [i32; 2] = [-1_000, -6_000];
 const MEMBERS: usize = 3;
-const BANDIT: CreatureTemplateId = CreatureTemplateId::new(1);
 /// Ticks after the callers walked off: every column marches.
 pub const WARM_UP_TICKS: usize = 4;
 /// Measured ticks; each metric is the largest of them.
@@ -55,41 +54,7 @@ fn member(index: usize, place: usize) -> Result<CreatureId, Box<dyn Error>> {
 }
 
 fn content(patrols: usize) -> Result<Arc<ZoneContent>, Box<dyn Error>> {
-    let definition = ZoneDefinition::with_spawn_grid(
-        mmorpg_core::STANDARD_GRAVITY,
-        SpawnGrid {
-            origin: [-3_200, -15_000],
-            columns: 64,
-            spacing: 100,
-        },
-        vec![StaticCollider {
-            id: 1,
-            position: [0, -50, 0],
-            half_extents: [40_000, 50, 40_000],
-        }],
-    )?;
-    let areas = ZoneAreas::new(vec![Area::new(
-        AreaId::new(1),
-        "Work Downs",
-        [-39_000, -39_000],
-        [39_000, 39_000],
-    )?])?;
-    let bandit = CreatureTemplate {
-        id: BANDIT,
-        name: "Work Bandit".into(),
-        family: CreatureFamily::Redbrand,
-        behaviour: CreatureBehaviour::Aggressive,
-        min_level: 1,
-        max_level: 1,
-        elite: false,
-        health: 50,
-        health_per_level: 0,
-        damage: [1, 1],
-        damage_per_level: 0,
-        swing_ticks: 60,
-        respawn_ticks: 1_800,
-        half_extents: [30, 90, 30],
-    };
+    let (definition, areas) = work_ground::roads("Work Downs")?;
     let mut spawns = Vec::new();
     let mut npcs = Vec::new();
     let mut quests = Vec::new();
@@ -101,7 +66,7 @@ fn content(patrols: usize) -> Result<Arc<ZoneContent>, Box<dyn Error>> {
             let id = member(index, place)?;
             spawns.push(CreatureSpawn {
                 id,
-                template: BANDIT,
+                template: work_ground::TEMPLATE,
                 position: [x, FORM_Z - 250 * i32::try_from(place)?],
                 facing: 32_768,
                 wander_radius: 0,
@@ -140,81 +105,36 @@ fn content(patrols: usize) -> Result<Arc<ZoneContent>, Box<dyn Error>> {
             post: 500,
         });
     }
-    let content = ZoneContent::new(definition, areas, vec![bandit], spawns, npcs, [0, -30_000])?
-        .with_quests(quests)?
-        .with_supply_patrols(supply)?;
+    let content = ZoneContent::new(
+        definition,
+        areas,
+        vec![work_ground::bandit()],
+        spawns,
+        npcs,
+        [0, -30_000],
+    )?
+    .with_quests(quests)?
+    .with_supply_patrols(supply)?;
     Ok(Arc::new(content))
-}
-
-/// Restores `zone` with caller `index + 1` at `at(index)` and idle player `patrols + 1 + i` far
-/// south.
-fn place(
-    zone: ZoneSimulation,
-    patrols: usize,
-    at: impl Fn(usize) -> Result<[i32; 2], Box<dyn Error>>,
-) -> Result<ZoneSimulation, Box<dyn Error>> {
-    let content = Arc::clone(zone.content());
-    let mut state = zone.snapshot()?;
-    for record in &mut state.players {
-        let player = record.player_id;
-        let spot = if let Ok(index) = usize::try_from(player - 1)
-            && index < patrols
-        {
-            at(index)?
-        } else {
-            let index = i32::try_from(player)? - i32::try_from(patrols)? - 1;
-            [(index % 64) * 400 - 32 * 400, -32_000 - (index / 64) * 400]
-        };
-        record.position = mmorpg_core::physics::from_units([spot[0], 90, spot[1]]);
-        record.velocity = [0.0; 3];
-    }
-    Ok(ZoneSimulation::from_snapshot(state, content)?)
 }
 
 /// The zone of the workload: every patrol called out and marching, its caller far off, warmed up.
 pub fn warm_zone(patrols: usize, idle: usize) -> Result<ZoneSimulation, Box<dyn Error>> {
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(1), content(patrols)?)?;
-    for player in 1..=patrols + idle {
-        zone.add_player(u32::try_from(player)?)?;
-    }
-    let beside = |index: usize| -> Result<[i32; 2], Box<dyn Error>> {
-        let x = road(index)?;
+    let beside = |index| {
         Ok([
-            x + LOOKOUT_OFFSET[0] + 100,
+            road(index)? + LOOKOUT_OFFSET[0] + 100,
             FORM_Z + LOOKOUT_OFFSET[1] + 100,
         ])
     };
-    let mut zone = place(zone, patrols, beside)?;
-    zone.advance_tick()?;
-    for index in 0..patrols {
-        zone.apply_command(
-            u32::try_from(index + 1)?,
-            1,
-            ZoneCommand::AcceptQuest {
-                npc: lookout(index)?,
-                quest: quest(index)?.get(),
-            },
-        )?;
-    }
-    zone.advance_tick()?;
-    for index in 0..patrols {
-        zone.apply_command(
-            u32::try_from(index + 1)?,
-            2,
-            ZoneCommand::QuestAction {
-                npc: lookout(index)?,
-            },
-        )?;
-    }
-    zone.advance_tick()?;
-    // The callers walk far off, west of every road.
-    let mut zone = place(zone, patrols, |index| {
-        Ok([-36_000, -30_000 + i32::try_from(index)? * 400])
-    })?;
-    for _ in 0..WARM_UP_TICKS {
-        zone.advance_tick()?;
-    }
-    Ok(zone)
+    let content = content(patrols)?;
+    work_ground::started_runs(
+        content,
+        [patrols, idle],
+        lookout,
+        quest,
+        beside,
+        WARM_UP_TICKS,
+    )
 }
 
 /// Measures [`MEASURED_TICKS`] warm ticks of the workload.

@@ -132,15 +132,7 @@ fn a_body_out_of_reach_further_back_than_the_cap_is_not_struck() {
     }));
     assert_eq!(chase(&longest, REACHED, flee, 20), (true, 11));
     // No match may allow more.
-    let content = ZoneContent::new(
-        support::arena::ground(),
-        mmorpg_core::ZoneAreas::default(),
-        vec![],
-        vec![],
-        vec![],
-        [0, 0],
-    )
-    .unwrap();
+    let content = support::arena::free_for_all();
     assert!(
         content
             .clone()

@@ -25,6 +25,8 @@ mod smoke_step;
 mod sparring_release;
 #[path = "../tests/support/supply_step.rs"]
 mod supply_step;
+#[path = "../tests/support/work_ground.rs"]
+mod work_ground;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The workloads run on Greyhaven's rules (#1633).

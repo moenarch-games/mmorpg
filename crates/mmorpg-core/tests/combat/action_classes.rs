@@ -18,7 +18,7 @@ use mmorpg_core::{
     AbilityId, CanonicalPlayerSnapshot, CreatureId, EQUIPMENT_SLOTS, EntityRef, Equipment, ItemId,
     PlayerClass, PlayerCombatPolicy, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
 };
-use support::arena::{self};
+use support::arena;
 
 const SOUTH: u16 = 32_768;
 const WOLF_ID: EntityRef = EntityRef::Creature(CreatureId::new(1));

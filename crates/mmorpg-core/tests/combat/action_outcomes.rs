@@ -17,7 +17,7 @@ use mmorpg_core::{
     Aura, CanonicalPlayerSnapshot, EntityRef, ErrorCode, PlayerCombatPolicy, StrikeAim,
     StrikeHeight, StrikeSide, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
 };
-use support::arena::{self};
+use support::arena;
 
 const SOUTH: u16 = 32_768;
 const IMPACT: u64 = mmorpg_core::COMBO_IMPACT_TICKS as u64;

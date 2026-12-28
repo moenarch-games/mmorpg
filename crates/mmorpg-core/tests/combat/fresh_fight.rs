@@ -113,6 +113,13 @@ impl Fighter {
         self.fight_along(input, level());
     }
 
+    /// The basic input pressed, held for one tick and let go.
+    fn tap(&mut self) {
+        self.fight(FightInput::Basic);
+        self.tick();
+        self.fight(FightInput::BasicUp);
+    }
+
     fn fight_along(&mut self, input: FightInput, aim: FightAim) {
         self.send(ZoneCommand::Fight { input, aim });
     }
@@ -397,9 +404,7 @@ fn a_bow_shot_leaves_the_skeletons_bow_hand_and_lands() {
     let mut ranger = Fighter::new(fresh("Redbrand Bandit", 1, 800), RANGER);
     assert!(ranger.zone.fight_view(1).unwrap().ranged, "its bow");
     ranger.set_bar(0);
-    ranger.fight(FightInput::Basic);
-    ranger.tick();
-    ranger.fight(FightInput::BasicUp);
+    ranger.tap();
     let shot = (0..30)
         .find_map(|_| {
             ranger.tick();
@@ -460,13 +465,7 @@ fn an_opening_empowers_the_next_slot_and_every_slot_spends_the_bar() {
     // A slot that cannot be paid for is refused.
     warden.fight(FightInput::Ability(1));
     warden.ticks(2);
-    assert!(warden.events.iter().any(|(_, event)| matches!(
-        event,
-        ZoneEvent::Error {
-            code: ErrorCode::NotEnoughResource,
-            ..
-        }
-    )));
+    assert!(warden.refusals().contains(&ErrorCode::NotEnoughResource));
 }
 
 #[test]
@@ -476,9 +475,7 @@ fn a_roll_pressed_in_a_wind_up_starts_when_the_cut_ends() {
         .motion
         .cut
         .unwrap();
-    warden.fight(FightInput::Basic);
-    warden.tick();
-    warden.fight(FightInput::BasicUp);
+    warden.tap();
     warden.ticks(2);
     warden.send(ZoneCommand::Roll);
     let rolling = |fighter: &Fighter| matches!(fighter.state().combat.roll, Roll::Rolling { .. });
@@ -504,9 +501,7 @@ fn the_body_turns_toward_a_new_aim_only_as_fast_as_the_strike_allows() {
         .motion
         .cut
         .unwrap();
-    warden.fight(FightInput::Basic);
-    warden.tick();
-    warden.fight(FightInput::BasicUp);
+    warden.tap();
     assert_eq!(warden.state().facing, sandbox::START_FACING);
     // The look swings a quarter turn while the strike winds up.
     warden.look(sandbox::START_FACING.wrapping_add(QUARTER));
@@ -595,9 +590,7 @@ fn every_class_starts_with_a_weapon_whose_basic_move_begins() {
         assert_eq!(skeleton.parts.shield.is_some(), shield, "{class:?}");
         let [base, tip] = skeleton.parts.weapon;
         assert!(distance(base, tip) > 20.0, "{class:?} holds its weapon");
-        fighter.fight(FightInput::Basic);
-        fighter.tick();
-        fighter.fight(FightInput::BasicUp);
+        fighter.tap();
         assert_eq!(
             fighter.act().map(|(named, _)| named),
             Some(MoveRef::Chain(0)),
@@ -760,9 +753,7 @@ fn a_one_handed_weapon_bashes_with_the_shield_it_wears_or_with_its_own_blow() {
 fn equipping_another_weapon_mid_move_ends_what_the_fighter_did() {
     let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 600), WARDEN);
     warden.carry(WORN_MACE);
-    warden.fight(FightInput::Basic);
-    warden.tick();
-    warden.fight(FightInput::BasicUp);
+    warden.tap();
     warden.ticks(3);
     let before = warden.state().combat.fight.fighter;
     assert!(before.act.is_some() && before.recovery > 0 && before.chain == 1);
@@ -923,18 +914,10 @@ fn a_fresh_fight_raises_no_earlier_strike_event_and_leaves_the_earlier_state_at_
     assert!(!warden.used().is_empty(), "the slot was used");
     // Every command of the earlier combat is refused and starts nothing.
     let refusals = |fighter: &Fighter| {
-        fighter
-            .events
+        let codes = fighter.refusals();
+        codes
             .iter()
-            .filter(|(_, event)| {
-                matches!(
-                    event,
-                    ZoneEvent::Error {
-                        code: ErrorCode::NotReady,
-                        ..
-                    }
-                )
-            })
+            .filter(|&&code| code == ErrorCode::NotReady)
             .count()
     };
     let before = refusals(&warden);
@@ -1021,9 +1004,7 @@ fn a_hit_fills_a_faith_bar_by_its_share_alone() {
         // The same sword in both hands' place, whatever the class starts with.
         fighter.hold(Some(WORN_SHORTSWORD), None);
         fighter.set_bar(0);
-        fighter.fight(FightInput::Basic);
-        fighter.tick();
-        fighter.fight(FightInput::BasicUp);
+        fighter.tap();
         fighter.ticks(40);
         assert_eq!(fighter.blows(ENEMY).len(), 1, "one cut lands");
         fighter.state().combat.abilities.resource

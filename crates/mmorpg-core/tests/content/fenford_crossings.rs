@@ -138,13 +138,7 @@ fn the_crossings_stand_where_their_stories_put_them() {
     // Its raiders stand only while it crosses.
     for raider in &crossing.raiders {
         assert!(matches!(
-            zone.snapshot()
-                .unwrap()
-                .creatures
-                .iter()
-                .find(|record| record.creature_id == raider.creature)
-                .unwrap()
-                .life,
+            creature(&zone, raider.creature).life,
             CreatureLife::Despawned { .. }
         ));
     }
