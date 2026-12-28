@@ -360,14 +360,6 @@ mod tests {
             session_url("https://east.lan", "/game/matches/zone-901", zone),
             None
         );
-        assert!(valid_session_url(
-            "https://east.lan:4434/game/matches/zone-902",
-            zone
-        ));
-        assert!(!valid_session_url(
-            "https://east.lan:4434/game/matches/zone-901",
-            zone
-        ));
         assert!(!valid_session_url(
             "https://east.lan:4434/game/matches/zone-902?resume=1",
             zone

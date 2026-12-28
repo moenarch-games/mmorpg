@@ -856,7 +856,7 @@ impl HandoffRegistry {
         directory.ensure_current(destination, now_tick)?;
         let record = self
             .transfers
-            .get(&transfer_id)
+            .get_mut(&transfer_id)
             .ok_or(ControlPlaneError::UnknownTransfer(transfer_id))?;
         if !record.ticket.destination.same_authority(destination) {
             return Err(ControlPlaneError::TransferLeaseMismatch(transfer_id));
@@ -865,15 +865,8 @@ impl HandoffRegistry {
             return Err(ControlPlaneError::TransferAborted(transfer_id));
         }
         directory.ensure_current(&record.ticket.source, now_tick)?;
-
-        let record = self
-            .transfers
-            .get_mut(&transfer_id)
-            .expect("transfer existence checked above");
-        match record.phase {
-            HandoffPhase::Prepared => record.phase = HandoffPhase::Accepted,
-            HandoffPhase::Aborted => return Err(ControlPlaneError::TransferAborted(transfer_id)),
-            HandoffPhase::Accepted | HandoffPhase::Committed => {}
+        if record.phase == HandoffPhase::Prepared {
+            record.phase = HandoffPhase::Accepted;
         }
         Ok(record.phase)
     }
@@ -1047,6 +1040,33 @@ mod tests {
         hosts
     }
 
+    /// Zone 1 granted to `host-a` and zone 2 to `host-b`, and their leases.
+    fn two_zones() -> (ZoneDirectory, HostRegistry, ZoneLease, ZoneLease) {
+        let mut directory = ZoneDirectory::new(10).unwrap();
+        let hosts = registered_hosts(0);
+        let mut assign = |zone, name| {
+            directory
+                .assign(ZoneId::new(zone), host(name), &hosts, 0)
+                .unwrap()
+        };
+        let (source, destination) = (assign(1, "host-a"), assign(2, "host-b"));
+        (directory, hosts, source, destination)
+    }
+
+    fn ticket(
+        transfer: u64,
+        entity: u64,
+        source: &ZoneLease,
+        destination: &ZoneLease,
+    ) -> HandoffTicket {
+        HandoffTicket {
+            transfer_id: TransferId::new(transfer),
+            entity_id: EntityId::new(entity),
+            source: source.clone(),
+            destination: destination.clone(),
+        }
+    }
+
     #[test]
     fn host_registration_heartbeat_and_expiry_are_deterministic() {
         let host_id = host("host-a");
@@ -1122,20 +1142,8 @@ mod tests {
 
     #[test]
     fn handoff_phases_are_idempotent_for_the_same_transfer() {
-        let mut directory = ZoneDirectory::new(10).unwrap();
-        let hosts = registered_hosts(0);
-        let source = directory
-            .assign(ZoneId::new(1), host("host-a"), &hosts, 0)
-            .unwrap();
-        let destination = directory
-            .assign(ZoneId::new(2), host("host-b"), &hosts, 0)
-            .unwrap();
-        let ticket = HandoffTicket {
-            transfer_id: TransferId::new(77),
-            entity_id: EntityId::new(9001),
-            source: source.clone(),
-            destination: destination.clone(),
-        };
+        let (directory, _hosts, source, destination) = two_zones();
+        let ticket = ticket(77, 9001, &source, &destination);
         let mut registry = HandoffRegistry::default();
 
         assert_eq!(
@@ -1174,26 +1182,10 @@ mod tests {
 
     #[test]
     fn stale_source_epoch_cannot_accept_a_transfer() {
-        let mut directory = ZoneDirectory::new(10).unwrap();
-        let hosts = registered_hosts(0);
-        let source = directory
-            .assign(ZoneId::new(1), host("host-a"), &hosts, 0)
-            .unwrap();
-        let destination = directory
-            .assign(ZoneId::new(2), host("host-b"), &hosts, 0)
-            .unwrap();
+        let (mut directory, hosts, source, destination) = two_zones();
         let mut registry = HandoffRegistry::default();
         registry
-            .prepare(
-                HandoffTicket {
-                    transfer_id: TransferId::new(3),
-                    entity_id: EntityId::new(5),
-                    source: source.clone(),
-                    destination: destination.clone(),
-                },
-                &directory,
-                0,
-            )
+            .prepare(ticket(3, 5, &source, &destination), &directory, 0)
             .unwrap();
 
         directory
@@ -1210,28 +1202,15 @@ mod tests {
     /// must not bar the entity's next transfer out of the destination zone.
     #[test]
     fn the_accepted_destination_sends_the_entity_onward_without_the_sources_commit() {
-        let mut directory = ZoneDirectory::new(10).unwrap();
-        let hosts = registered_hosts(0);
-        let source = directory
-            .assign(ZoneId::new(1), host("host-a"), &hosts, 0)
-            .unwrap();
-        let destination = directory
-            .assign(ZoneId::new(2), host("host-b"), &hosts, 0)
-            .unwrap();
+        let (mut directory, hosts, source, destination) = two_zones();
         let entity = EntityId::new(5);
         let mut registry = HandoffRegistry::default();
-        let onward = |transfer_id, source: &ZoneLease, destination: &ZoneLease| HandoffTicket {
-            transfer_id: TransferId::new(transfer_id),
-            entity_id: entity,
-            source: source.clone(),
-            destination: destination.clone(),
-        };
         registry
-            .prepare(onward(4, &source, &destination), &directory, 0)
+            .prepare(ticket(4, 5, &source, &destination), &directory, 0)
             .unwrap();
         // Unaccepted, the entity is still the source's: nobody else moves it.
         assert_eq!(
-            registry.prepare(onward(5, &destination, &source), &directory, 0),
+            registry.prepare(ticket(5, 5, &destination, &source), &directory, 0),
             Err(ControlPlaneError::EntityTransferInProgress(entity))
         );
         registry
@@ -1239,7 +1218,7 @@ mod tests {
             .unwrap();
         // Accepted, only the destination zone may send it on; the source may not start over.
         assert_eq!(
-            registry.prepare(onward(6, &source, &destination), &directory, 0),
+            registry.prepare(ticket(6, 5, &source, &destination), &directory, 0),
             Err(ControlPlaneError::EntityTransferInProgress(entity))
         );
         // The source's host is replaced and never commits.
@@ -1247,7 +1226,7 @@ mod tests {
             .reassign(source.zone_id, source.epoch, host("host-c"), &hosts, 1)
             .unwrap();
         assert_eq!(
-            registry.prepare(onward(7, &destination, &successor), &directory, 1),
+            registry.prepare(ticket(7, 5, &destination, &successor), &directory, 1),
             Ok(HandoffPhase::Prepared)
         );
         assert_eq!(
@@ -1261,33 +1240,17 @@ mod tests {
         );
         // The onward transfer is the entity's one unsettled transfer now.
         assert_eq!(
-            registry.prepare(onward(8, &destination, &successor), &directory, 1),
+            registry.prepare(ticket(8, 5, &destination, &successor), &directory, 1),
             Err(ControlPlaneError::EntityTransferInProgress(entity))
         );
     }
 
     #[test]
     fn the_source_commits_an_accepted_transfer_after_the_destination_is_replaced() {
-        let mut directory = ZoneDirectory::new(10).unwrap();
-        let hosts = registered_hosts(0);
-        let source = directory
-            .assign(ZoneId::new(1), host("host-a"), &hosts, 0)
-            .unwrap();
-        let destination = directory
-            .assign(ZoneId::new(2), host("host-b"), &hosts, 0)
-            .unwrap();
+        let (mut directory, hosts, source, destination) = two_zones();
         let mut registry = HandoffRegistry::default();
         registry
-            .prepare(
-                HandoffTicket {
-                    transfer_id: TransferId::new(4),
-                    entity_id: EntityId::new(5),
-                    source: source.clone(),
-                    destination: destination.clone(),
-                },
-                &directory,
-                0,
-            )
+            .prepare(ticket(4, 5, &source, &destination), &directory, 0)
             .unwrap();
         registry
             .accept(TransferId::new(4), &destination, &directory, 0)
@@ -1311,22 +1274,11 @@ mod tests {
 
     #[test]
     fn abort_wins_only_before_acceptance_and_a_newer_source_epoch_may_abort() {
-        let mut directory = ZoneDirectory::new(10).unwrap();
-        let hosts = registered_hosts(0);
-        let source = directory
-            .assign(ZoneId::new(1), host("host-a"), &hosts, 0)
-            .unwrap();
-        let destination = directory
-            .assign(ZoneId::new(2), host("host-b"), &hosts, 0)
-            .unwrap();
+        let (mut directory, hosts, source, destination) = two_zones();
         let mut registry = HandoffRegistry::default();
-        let ticket = |transfer: u64| HandoffTicket {
-            transfer_id: TransferId::new(transfer),
-            entity_id: EntityId::new(5),
-            source: source.clone(),
-            destination: destination.clone(),
-        };
-        registry.prepare(ticket(1), &directory, 0).unwrap();
+        registry
+            .prepare(ticket(1, 5, &source, &destination), &directory, 0)
+            .unwrap();
         // The source host is replaced; its successor aborts for it.
         let successor = directory
             .reassign(source.zone_id, source.epoch, host("host-c"), &hosts, 1)
@@ -1356,9 +1308,9 @@ mod tests {
             Err(ControlPlaneError::TransferAborted(TransferId::new(1)))
         );
         // The entity is free again; an accepted transfer can no longer abort.
-        let mut second = ticket(2);
-        second.source = successor.clone();
-        registry.prepare(second, &directory, 1).unwrap();
+        registry
+            .prepare(ticket(2, 5, &successor, &destination), &directory, 1)
+            .unwrap();
         registry
             .accept(TransferId::new(2), &destination, &directory, 1)
             .unwrap();
@@ -1372,26 +1324,10 @@ mod tests {
 
     #[test]
     fn stale_destination_epoch_cannot_accept_a_transfer() {
-        let mut directory = ZoneDirectory::new(10).unwrap();
-        let hosts = registered_hosts(0);
-        let source = directory
-            .assign(ZoneId::new(1), host("host-a"), &hosts, 0)
-            .unwrap();
-        let destination = directory
-            .assign(ZoneId::new(2), host("host-b"), &hosts, 0)
-            .unwrap();
+        let (mut directory, hosts, source, destination) = two_zones();
         let mut registry = HandoffRegistry::default();
         registry
-            .prepare(
-                HandoffTicket {
-                    transfer_id: TransferId::new(4),
-                    entity_id: EntityId::new(5),
-                    source,
-                    destination: destination.clone(),
-                },
-                &directory,
-                0,
-            )
+            .prepare(ticket(4, 5, &source, &destination), &directory, 0)
             .unwrap();
 
         directory
@@ -1478,26 +1414,10 @@ mod tests {
 
     #[test]
     fn expired_handoff_cannot_advance() {
-        let mut directory = ZoneDirectory::new(10).unwrap();
-        let hosts = registered_hosts(0);
-        let source = directory
-            .assign(ZoneId::new(1), host("host-a"), &hosts, 0)
-            .unwrap();
-        let destination = directory
-            .assign(ZoneId::new(2), host("host-b"), &hosts, 0)
-            .unwrap();
+        let (directory, _hosts, source, destination) = two_zones();
         let mut registry = HandoffRegistry::default();
         registry
-            .prepare(
-                HandoffTicket {
-                    transfer_id: TransferId::new(99),
-                    entity_id: EntityId::new(5),
-                    source: source.clone(),
-                    destination: destination.clone(),
-                },
-                &directory,
-                0,
-            )
+            .prepare(ticket(99, 5, &source, &destination), &directory, 0)
             .unwrap();
 
         assert!(matches!(
@@ -1508,40 +1428,15 @@ mod tests {
 
     #[test]
     fn transfer_ids_cannot_be_reused_for_different_content() {
-        let mut directory = ZoneDirectory::new(10).unwrap();
-        let hosts = registered_hosts(0);
-        let source = directory
-            .assign(ZoneId::new(1), host("host-a"), &hosts, 0)
-            .unwrap();
-        let destination = directory
-            .assign(ZoneId::new(2), host("host-b"), &hosts, 0)
-            .unwrap();
+        let (directory, _hosts, source, destination) = two_zones();
         let mut registry = HandoffRegistry::default();
 
         registry
-            .prepare(
-                HandoffTicket {
-                    transfer_id: TransferId::new(1),
-                    entity_id: EntityId::new(10),
-                    source: source.clone(),
-                    destination: destination.clone(),
-                },
-                &directory,
-                0,
-            )
+            .prepare(ticket(1, 10, &source, &destination), &directory, 0)
             .unwrap();
 
         let error = registry
-            .prepare(
-                HandoffTicket {
-                    transfer_id: TransferId::new(1),
-                    entity_id: EntityId::new(11),
-                    source,
-                    destination,
-                },
-                &directory,
-                0,
-            )
+            .prepare(ticket(1, 11, &source, &destination), &directory, 0)
             .unwrap_err();
         assert_eq!(
             error,

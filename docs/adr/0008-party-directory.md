@@ -4,7 +4,7 @@ Status: accepted; implements the party-system part of #404 (Atlas 5.4.7, 5.3.6, 
 
 ## Decision
 
-Party membership is cross-zone: a party survives a handoff, a member in another zone stays a member. Membership therefore cannot live in a zone. It has one owner, the **party directory** (`mmorpg_control_plane::party`), an in-memory reference model behind a `PartyAuthority` store:
+Party membership is cross-zone: a party survives a handoff, a member in another zone stays a member. Membership therefore cannot live in a zone. It has one owner, the **party directory** (`mmorpg_control_plane::party`), an in-memory reference model behind a `DirectoryAuthority` store:
 
 - `LocalParties` for single-process hosts (standalone and development hosts, the journaled PostgreSQL host): zones are one process's, so there is no lease to fence and a restart starts it empty.
 - `postgres::PostgresParties` for the trusted-LAN handoff hosts: one row in `mmorpg_coordination.party_directory` read and rewritten under its row lock, in the same database as their zone grants, so every host's operations are linearized. #1146 replaced the lock on every operation: a poll reads only the row's revision without a lock and decodes the stored encoding only when another host moved it, and only a change locks the row to write (`mmorpg_control_plane::shared_directory`). The encoding names its format and a write keeps the one it replaced, which `MMORPG_PERSISTENCE_MODE=repair-directories` restores when the current one does not decode.
@@ -26,4 +26,4 @@ Alternatives considered: carrying membership through the fenced handoff record (
 
 ## Not covered
 
-No cross-host party directory exists for the file development host (it is single-process anyway) and no durable directory for `LocalParties`. The single-row PostgreSQL store is sized for trusted-LAN use; a per-party schema can replace it behind `PartyAuthority` without touching zones or clients. Looking-for-group listings (5.4.11) and the party-private instance are later #404 work.
+No cross-host party directory exists for the file development host (it is single-process anyway) and no durable directory for `LocalParties`. The single-row PostgreSQL store is sized for trusted-LAN use; a per-party schema can replace it behind `DirectoryAuthority` without touching zones or clients. Looking-for-group listings (5.4.11) and the party-private instance are later #404 work.

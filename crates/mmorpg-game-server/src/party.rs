@@ -17,7 +17,8 @@ use game_server::{
     ControlContext, ControlServiceError, LiveMatchHost, MatchControlService, MatchId,
 };
 use mmorpg_control_plane::ZoneLease;
-use mmorpg_control_plane::party::{InviteTarget, PartyAuthority, PartyDirectory, PartyRosterEntry};
+use mmorpg_control_plane::party::{InviteTarget, PartyDirectory, PartyRosterEntry};
+use mmorpg_control_plane::shared_directory::DirectoryAuthority;
 use mmorpg_core::{CharacterId, PartyRefusal, PartyState, PlayerId, ZoneId};
 use mmorpg_protocol::party::{
     PARTY_CONTROL, PartyRequest, decode_party_state, encode_party_reply, encode_party_state,
@@ -144,7 +145,7 @@ pub struct PartyService {
     host: LiveMatchHost<ZoneGameServerAdapter>,
     runtime: tokio::runtime::Handle,
     /// Owns a blocking PostgreSQL client in a durable host, dropped off the runtime.
-    authority: OffRuntime<Mutex<Box<dyn PartyAuthority + Send>>>,
+    authority: OffRuntime<Mutex<Box<dyn DirectoryAuthority<PartyDirectory> + Send>>>,
     zones: BTreeMap<MatchId, PartyZone>,
     sessions: Mutex<BTreeMap<(MatchId, PlayerId), Session>>,
 }
@@ -153,7 +154,7 @@ impl PartyService {
     #[must_use]
     pub fn new(
         host: LiveMatchHost<ZoneGameServerAdapter>,
-        authority: Box<dyn PartyAuthority + Send>,
+        authority: Box<dyn DirectoryAuthority<PartyDirectory> + Send>,
         zones: BTreeMap<MatchId, PartyZone>,
     ) -> Arc<Self> {
         Arc::new(Self {
