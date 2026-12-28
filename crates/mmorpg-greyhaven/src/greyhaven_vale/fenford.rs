@@ -56,7 +56,6 @@ pub const CARTER_ALDO: NpcId = mmorpg_core::apprenticeship::CARTER_ALDO;
 pub const REEDCUTTER_NELL: NpcId = NpcId::new(65);
 
 /// The crossing's raiders: two bandits from the south bank's reeds, one down the north-east bank.
-pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 2_960..=2_962;
 pub const REED_BANDITS: [CreatureId; 2] = mmorpg_core::apprenticeship::REED_BANDITS;
 pub const BANK_BANDIT: CreatureId = mmorpg_core::apprenticeship::BANK_BANDIT;
 

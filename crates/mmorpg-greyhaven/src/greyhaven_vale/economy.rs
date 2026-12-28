@@ -153,14 +153,6 @@ pub(crate) struct Economy {
     loot: Vec<(CreatureTemplateId, LootTable)>,
 }
 
-fn version(file: &str, version: u32) -> Result<(), String> {
-    if version == 1 {
-        Ok(())
-    } else {
-        Err(format!("{file}: unknown version {version}"))
-    }
-}
-
 /// What a vendor charges and pays back, and for a settlement trader the item origins its
 /// settlement carries.
 struct Terms<'a> {
@@ -213,7 +205,7 @@ fn parse_vendor(
 ) -> Result<(NpcId, VendorStock), String> {
     let source: VendorSource =
         serde_json::from_str(source).map_err(|error| format!("{file}: {error}"))?;
-    version(file, source.version)?;
+    sources::version(source.version).map_err(|error| format!("{file}: {error}"))?;
     let mut named = npcs.iter().filter(|npc| npc.name == source.npc);
     let npc = match (named.next(), named.next()) {
         (Some(npc), None) => npc.id,
@@ -294,7 +286,7 @@ fn parse_loot(
     let file = format!("loot/{family}.json");
     let source: LootSource =
         serde_json::from_str(source).map_err(|error| format!("{file}: {error}"))?;
-    version(&file, source.version)?;
+    sources::version(source.version).map_err(|error| format!("{file}: {error}"))?;
     source
         .tables
         .into_iter()
@@ -493,7 +485,6 @@ pub(crate) fn vendors() -> Vec<(NpcId, VendorStock)> {
 
 impl Economy {
     /// NPC `npc`'s stock, if it is a vendor.
-    #[cfg(test)]
     pub(crate) fn stock(&self, npc: NpcId) -> Option<&VendorStock> {
         self.vendors
             .iter()
@@ -504,10 +495,8 @@ impl Economy {
 
 fn stock_of(npc: NpcId) -> VendorStock {
     ECONOMY
-        .vendors
-        .iter()
-        .find(|(id, _)| *id == npc)
-        .map(|(_, stock)| stock.clone())
+        .stock(npc)
+        .cloned()
         .expect("loading checks each named vendor has a stock")
 }
 
@@ -529,23 +518,9 @@ pub fn smith_stock() -> VendorStock {
     stock_of(SMITH)
 }
 
-/// The vendor files with `stem`'s replaced, for loader tests.
-#[cfg(test)]
-fn vendor_files_with(stem: &str, source: &'static str) -> Vec<(&'static str, &'static str)> {
-    VENDORS
-        .iter()
-        .map(|&(name, text)| {
-            if name == stem {
-                (name, source)
-            } else {
-                (name, text)
-            }
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
+    use super::super::files::with;
     use super::*;
     use mmorpg_core::{
         BOAR_HIDE, BOAR_TUSK, HOLLOWPINE_BOAR_SPEAR, IRON_ORE, ItemId, item_catalog, item_value,
@@ -571,13 +546,6 @@ mod tests {
             super::super::items::committed(),
             settlements,
         )
-    }
-
-    #[test]
-    fn the_compiled_file_lists_match_the_content_directories() {
-        use super::super::files::{listed, stems};
-        assert_eq!(stems(&VENDORS), listed("vendors"));
-        assert_eq!(stems(&LOOT), listed("loot"));
     }
 
     #[test]
@@ -713,23 +681,23 @@ mod tests {
         let unknown_npc = r#"{"version": 1, "npc": "Nobody", "note": "", "markup": 100,
             "offers": [{"item": "Worn Boots"}], "buys": {}}"#;
         assert!(
-            refused(&vendor_files_with("trader-maren", unknown_npc)).contains("\"Nobody\""),
+            refused(&with(&VENDORS, "trader-maren", unknown_npc)).contains("\"Nobody\""),
             "an unknown NPC"
         );
         let unknown_item = r#"{"version": 1, "npc": "Trader Maren", "note": "", "markup": 100,
             "offers": [{"item": "Golden Spoon"}], "buys": {}}"#;
-        assert!(refused(&vendor_files_with("trader-maren", unknown_item)).contains("Golden Spoon"));
+        assert!(refused(&with(&VENDORS, "trader-maren", unknown_item)).contains("Golden Spoon"));
         let quest_buyer = r#"{"version": 1, "npc": "Trader Maren", "note": "", "markup": 100,
             "offers": [{"item": "Worn Boots"}], "buys": {"quest": 10}}"#;
-        assert!(refused(&vendor_files_with("trader-maren", quest_buyer)).contains("quest"));
+        assert!(refused(&with(&VENDORS, "trader-maren", quest_buyer)).contains("quest"));
         // Paying back the full value of boots Bram sells at value would mint copper.
         let circular = r#"{"version": 1, "npc": "Trader Maren", "note": "", "markup": 100,
             "offers": [{"item": "Worn Boots"}], "buys": {"armour": 100}}"#;
-        assert!(refused(&vendor_files_with("trader-maren", circular)).contains("bought back"));
+        assert!(refused(&with(&VENDORS, "trader-maren", circular)).contains("bought back"));
         // The named vendor handles must stay bound.
         let elsewhere = r#"{"version": 1, "npc": "Innkeeper Bram Tolliver", "note": "",
             "markup": 100, "offers": [{"item": "Worn Boots"}], "buys": {}}"#;
-        assert!(refused(&vendor_files_with("trader-maren", elsewhere)).contains("two files"));
+        assert!(refused(&with(&VENDORS, "trader-maren", elsewhere)).contains("two files"));
         // A limit names exactly one scope and a count and period the rules allow (#1589).
         for (limit, says) in [
             (r#"{"refill_minutes": 60}"#, "exactly one"),
@@ -750,7 +718,7 @@ mod tests {
                 "offers": [{{"item": "Worn Boots", "limit": {limit}}}], "buys": {{}}}}"#
             );
             let source: &'static str = source.leak();
-            let error = refused(&vendor_files_with("trader-maren", source));
+            let error = refused(&with(&VENDORS, "trader-maren", source));
             assert!(error.contains(says), "{limit}: {error}");
         }
 

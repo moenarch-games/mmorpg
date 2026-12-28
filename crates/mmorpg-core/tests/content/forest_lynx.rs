@@ -12,7 +12,7 @@ use mmorpg_core::{
     POUNCE_LEAP_TICKS, POUNCE_LEAP_UNITS, POUNCE_RECOVER_TICKS, ZoneContent, ZoneEvent, ZoneId,
     ZoneSimulation, contact_ticks,
 };
-use mmorpg_greyhaven::greyhaven_vale::{self, area_at, lynx, units, wilds};
+use mmorpg_greyhaven::greyhaven_vale::{self, area_at, units, wilds};
 use support::arena::{self, NORTHWARD};
 
 const LYNX: CreatureId = CreatureId::new(3_100);
@@ -120,7 +120,6 @@ fn forest_lynxes_lie_up_on_the_southwood_edge() {
         .collect();
     assert_eq!(lynxes.len(), 3);
     for spawn in lynxes {
-        assert!(lynx::SPAWN_IDS.contains(&spawn.id.get()));
         let area = area_at(spawn.position[0], spawn.position[1]).unwrap();
         assert_eq!(area.id(), wilds::SOUTHWOOD, "spawn {}", spawn.id.get());
     }

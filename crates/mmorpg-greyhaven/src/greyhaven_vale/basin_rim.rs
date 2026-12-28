@@ -12,42 +12,21 @@
 use mmorpg_core::{Grip, StaticCollider, StaticMesh};
 use std::sync::LazyLock;
 
-/// One persisted segment of the band.
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Persisted {
-    id: u32,
-    position: [i32; 3],
-    vertices: Vec<[i32; 3]>,
-    triangles: Vec<[u32; 3]>,
-    grip: RockGrip,
-}
+use super::fort::GeneratedMesh;
 
-/// A segment's `grip`: rough rock climbs, sheer rock does not.
-#[derive(Clone, Copy, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum RockGrip {
-    Rock,
-    Sheer,
-}
-
-static SEGMENTS: LazyLock<Vec<(StaticMesh, RockGrip, StaticCollider)>> = LazyLock::new(|| {
-    let persisted: Vec<Persisted> =
+static SEGMENTS: LazyLock<Vec<(StaticMesh, Option<Grip>, StaticCollider)>> = LazyLock::new(|| {
+    let persisted: Vec<GeneratedMesh> =
         serde_json::from_str(include_str!("../../content/collision/basin-rim.json"))
             .expect("committed basin rim collision JSON is valid");
     persisted
         .into_iter()
         .map(|segment| {
-            let mesh = StaticMesh {
-                id: segment.id,
-                position: segment.position,
-                vertices: segment.vertices,
-                triangles: segment.triangles,
-            };
+            let grip = segment.climbable().map(|(_, grip)| grip);
+            let mesh = segment.into_static();
             let bounds = mesh
                 .bounds()
                 .expect("committed basin rim segments have bounds");
-            (mesh, segment.grip, bounds)
+            (mesh, grip, bounds)
         })
         .collect()
 });
@@ -63,10 +42,7 @@ pub fn collision_meshes() -> Vec<StaticMesh> {
 pub fn climbable_rock() -> Vec<(u32, Grip)> {
     SEGMENTS
         .iter()
-        .filter_map(|(mesh, grip, _)| match grip {
-            RockGrip::Rock => Some((mesh.id, Grip::Rock)),
-            RockGrip::Sheer => None,
-        })
+        .filter_map(|(mesh, grip, _)| Some((mesh.id, (*grip)?)))
         .collect()
 }
 
@@ -111,13 +87,45 @@ pub fn rock_top([x, z]: [i32; 2]) -> Option<i32> {
         .max()
 }
 
-/// One upward face of a segment in absolute units, with its XZ bounds (see [`FACES`]).
-struct Face {
+/// One upward face of a mesh in absolute units, with its XZ bounds (see [`FACES`]).
+pub(super) struct Face {
     min: [i64; 2],
     max: [i64; 2],
     corners: [[i64; 3]; 3],
     /// Twice the face's signed area on XZ: negative, since the face looks up.
     area: i64,
+}
+
+impl Face {
+    /// The face's height over `(x, z)`, if it stands there.
+    pub(super) fn height_at(&self, x: i64, z: i64) -> Option<i32> {
+        let [a, b, c] = self.corners;
+        let wa = (b[0] - x) * (c[2] - z) - (b[2] - z) * (c[0] - x);
+        let wb = (c[0] - x) * (a[2] - z) - (c[2] - z) * (a[0] - x);
+        let wc = self.area - wa - wb;
+        if wa > 0 || wb > 0 || wc > 0 {
+            return None;
+        }
+        i32::try_from((wa * a[1] + wb * b[1] + wc * c[1]) / self.area).ok()
+    }
+}
+
+/// The upward faces of `mesh`: outward winding looks up when the signed area is negative.
+pub(super) fn faces(mesh: &StaticMesh) -> impl Iterator<Item = Face> + '_ {
+    let point = |index: u32| {
+        let v = mesh.vertices[index as usize];
+        [0, 1, 2].map(|axis| i64::from(mesh.position[axis] + v[axis]))
+    };
+    mesh.triangles.iter().filter_map(move |&[a, b, c]| {
+        let [a, b, c] = [point(a), point(b), point(c)];
+        let area = (b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]);
+        (area < 0).then(|| Face {
+            min: [a[0].min(b[0]).min(c[0]), a[2].min(b[2]).min(c[2])],
+            max: [a[0].max(b[0]).max(c[0]), a[2].max(b[2]).max(c[2])],
+            corners: [a, b, c],
+            area,
+        })
+    })
 }
 
 /// Per segment, its upward faces as `super::surface_at` finds them in its mesh, so
@@ -127,29 +135,7 @@ struct Face {
 static FACES: LazyLock<Vec<Vec<Face>>> = LazyLock::new(|| {
     SEGMENTS
         .iter()
-        .map(|(mesh, ..)| {
-            let point = |index: u32| {
-                let v = mesh.vertices[index as usize];
-                [
-                    i64::from(mesh.position[0] + v[0]),
-                    i64::from(mesh.position[1] + v[1]),
-                    i64::from(mesh.position[2] + v[2]),
-                ]
-            };
-            mesh.triangles
-                .iter()
-                .filter_map(|&[a, b, c]| {
-                    let [a, b, c] = [point(a), point(b), point(c)];
-                    let area = (b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]);
-                    (area < 0).then(|| Face {
-                        min: [a[0].min(b[0]).min(c[0]), a[2].min(b[2]).min(c[2])],
-                        max: [a[0].max(b[0]).max(c[0]), a[2].max(b[2]).max(c[2])],
-                        corners: [a, b, c],
-                        area,
-                    })
-                })
-                .collect()
-        })
+        .map(|(mesh, ..)| faces(mesh).collect())
         .collect()
 });
 
@@ -159,17 +145,7 @@ fn top_of(faces: &[Face], [x, z]: [i32; 2]) -> Option<i32> {
     faces
         .iter()
         .filter(|face| face.min[0] <= x && x <= face.max[0] && face.min[1] <= z && z <= face.max[1])
-        .filter_map(|face| {
-            let [a, b, c] = face.corners;
-            let wa = (b[0] - x) * (c[2] - z) - (b[2] - z) * (c[0] - x);
-            let wb = (c[0] - x) * (a[2] - z) - (c[2] - z) * (a[0] - x);
-            let wc = face.area - wa - wb;
-            if wa > 0 || wb > 0 || wc > 0 {
-                return None;
-            }
-            let y = (wa * a[1] + wb * b[1] + wc * c[1]) / face.area;
-            i32::try_from(y).ok()
-        })
+        .filter_map(|face| face.height_at(x, z))
         .max()
 }
 

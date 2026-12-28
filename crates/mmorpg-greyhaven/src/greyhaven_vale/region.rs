@@ -50,9 +50,7 @@ const BAND_UNITS: i32 = 2_000;
 
 fn parse(source: &str) -> Result<Region, String> {
     let source: Source = serde_json::from_str(source).map_err(|error| error.to_string())?;
-    if source.version != 1 {
-        return Err(format!("unknown region version {}", source.version));
-    }
+    sources::version(source.version).map_err(|error| format!("region: {error}"))?;
     let outline = source.outline;
     if outline.len() < 3 {
         return Err("the region outline needs three points".to_owned());

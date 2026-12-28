@@ -105,30 +105,6 @@ pub const CRAGS: &[([i32; 2], [i32; 2], i32)] = &[
     ([17_200, -51_600], [18_000, -50_800], 1_200),
 ];
 
-/// Level ground `(min, max)`: the stronghold's yard and the lookout's knoll.
-const LEVEL: [([i32; 2], [i32; 2]); 2] = [STRONGHOLD, LOOKOUT];
-
-/// Whether `(x, z)` lies on level ground: the stronghold's yard or the lookout's knoll.
-#[must_use]
-pub fn level(x: i32, z: i32) -> bool {
-    distance_to_level(x, z) == 0
-}
-
-/// Chebyshev distance from `(x, z)` to the nearest level patch with its 4 m apron.
-fn distance_to_level(x: i32, z: i32) -> i64 {
-    const APRON: i32 = 400;
-    LEVEL
-        .iter()
-        .map(|(min, max)| {
-            let over = |value: i32, low: i32, high: i32| {
-                i64::from((low - APRON - value).max(value - high - APRON).max(0))
-            };
-            over(x, min[0], max[0]).max(over(z, min[1], max[1]))
-        })
-        .min()
-        .unwrap_or(i64::MAX)
-}
-
 /// The second major region beyond the Vale (#425): its ridge and high ground.
 pub const BANDIT_HIGHLANDS: AreaId = AreaId::new(12);
 

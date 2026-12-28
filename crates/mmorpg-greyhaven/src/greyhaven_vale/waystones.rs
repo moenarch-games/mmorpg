@@ -58,9 +58,7 @@ struct Stone {
 
 fn parse(source: &str) -> Result<Vec<WaystoneSite>, String> {
     let source: Source = serde_json::from_str(source).map_err(|error| error.to_string())?;
-    if source.version != 1 {
-        return Err(format!("unknown version {}", source.version));
-    }
+    sources::version(source.version)?;
     let mut sites = Vec::with_capacity(source.stones.len());
     for stone in source.stones {
         let id = WaystoneId::new(stone.id).ok_or("stone ID 0 names no stone")?;

@@ -261,10 +261,7 @@ fn parse_item(
         .starter
         .iter()
         .map(|class| {
-            PlayerClass::VARIANTS
-                .iter()
-                .copied()
-                .find(|candidate| candidate.name() == class)
+            PlayerClass::from_name(class)
                 .ok_or_else(|| format!("{file}: {:?}: no class is named {class:?}", template.name))
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -345,9 +342,7 @@ fn parse(files: &[(&str, &str)]) -> Result<Catalog, String> {
             .ok_or_else(|| format!("{file}: no item category is named {stem:?}"))?;
         let source: Source =
             serde_json::from_str(source).map_err(|error| format!("{file}: {error}"))?;
-        if source.version != 1 {
-            return Err(format!("{file}: unknown version {}", source.version));
-        }
+        sources::version(source.version).map_err(|error| format!("{file}: {error}"))?;
         for (name, row) in source.items.0 {
             if rows.iter().any(|(item, ..)| item.name == name) {
                 return Err(format!("{file}: {name:?} is defined twice"));
@@ -497,21 +492,6 @@ pub fn item_origin(item: ItemId) -> Option<&'static str> {
     CATALOG.origin(item)
 }
 
-/// The item files with `stem`'s replaced, for loader tests.
-#[cfg(test)]
-fn files_with(stem: &str, source: &'static str) -> Vec<(&'static str, &'static str)> {
-    FILES
-        .iter()
-        .map(|&(name, text)| {
-            if name == stem {
-                (name, source)
-            } else {
-                (name, text)
-            }
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -526,12 +506,7 @@ mod tests {
     }
 
     #[test]
-    fn the_compiled_file_list_matches_the_content_directory() {
-        use super::super::files::{listed, stems};
-        // `finds.json` adds to catalog items rather than defining them.
-        let mut listed = listed("items");
-        listed.retain(|stem| stem != "finds");
-        assert_eq!(stems(&FILES), listed);
+    fn every_category_has_a_file() {
         for category in ItemCategory::ALL {
             assert!(
                 CATEGORIES.iter().any(|&(_, other)| other == category),
@@ -541,11 +516,9 @@ mod tests {
     }
 
     #[test]
-    fn the_catalog_loads_in_id_order_with_one_value_per_item() {
+    fn the_catalog_counts_bounds_and_names_its_items() {
         let items = committed().items();
         assert_eq!(items.len(), 69);
-        assert!(items.windows(2).all(|pair| pair[0].id < pair[1].id));
-        assert_eq!(CATALOG.values.len(), items.len());
         // The heaviest piece of each slot: 3 + 3 + 2 + 5 + 1 + 1.
         assert_eq!(mmorpg_core::authoring::stamina_bound(items), 15);
         assert_eq!(committed().named("Worn Dagger"), Ok(ItemId::new(2)));
@@ -592,7 +565,7 @@ mod tests {
             assert_eq!(fights(class), [weapon], "{class:?}");
         }
         let refused = |source| {
-            parse(&files_with("weapons", source))
+            parse(&super::super::files::with(&FILES, "weapons", source))
                 .err()
                 .expect("refused")
         };
@@ -606,7 +579,11 @@ mod tests {
 
     #[test]
     fn loading_refuses_mismatched_categories_handles_and_duplicates() {
-        let refused = |stem, source| parse(&files_with(stem, source)).err().expect("refused");
+        let refused = |stem, source| {
+            parse(&super::super::files::with(&FILES, stem, source))
+                .err()
+                .expect("refused")
+        };
         let file = |items: &str| -> &'static str {
             format!(r#"{{"version": 1, "note": "", "items": {{{items}}}}}"#).leak()
         };

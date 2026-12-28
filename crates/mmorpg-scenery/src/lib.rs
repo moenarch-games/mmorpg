@@ -1041,7 +1041,8 @@ fn unmasked_greyhaven_vale_scenery() -> Scenery {
             .static_meshes()
             .iter()
             .filter(|mesh| {
-                !greyhaven_vale::is_boundary_wall(mesh) && !greyhaven_vale::drawn_over(mesh.id)
+                !greyhaven_vale::is_boundary_wall_id(mesh.id)
+                    && !greyhaven_vale::drawn_over(mesh.id)
             })
             .cloned()
             .collect(),

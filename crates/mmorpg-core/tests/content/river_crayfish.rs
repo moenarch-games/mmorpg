@@ -13,9 +13,7 @@ use mmorpg_core::{
     CreatureId, CreatureSpawn, EntityRef, ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneId,
     ZoneSimulation, contact_ticks,
 };
-use mmorpg_greyhaven::greyhaven_vale::{
-    self, area_at, crayfish, design, road_distance, units, wilds,
-};
+use mmorpg_greyhaven::greyhaven_vale::{self, area_at, design, road_distance, units, wilds};
 use support::arena::{self, NORTHWARD};
 
 const CRAYFISH: CreatureId = CreatureId::new(3_160);
@@ -71,7 +69,6 @@ fn river_crayfish_lie_on_the_fenwater_bank_and_stay_there() {
     for spawn in &spawns {
         let [x, z] = spawn.position;
         let id = spawn.id.get();
-        assert!(crayfish::SPAWN_IDS.contains(&id));
         // The Fenwater Crossing's bank, or Fenford's by the ford (#1063).
         let area = area_at(x, z).unwrap().id();
         assert!(area == wilds::FENWATER_CROSSING || area == greyhaven_vale::settlements::FENFORD);

@@ -11,8 +11,6 @@ use mmorpg_core::{CreatureId, HOUR_TICKS, HuntOuting, NpcId};
 
 use super::units::templates::BROWN_BEAR;
 
-/// The hunt's creature spawn IDs.
-pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 2_900..=2_909;
 /// The bear a confrontation day brings.
 pub const BEAR: CreatureId = CreatureId::new(2_900);
 /// Trapper Sela.

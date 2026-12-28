@@ -153,9 +153,7 @@ fn seconds(ms: u32, max_ms: u32, name: &str) -> Result<f64, String> {
 /// Why the text is no movement feel.
 pub fn parse_movement_feel(text: &str) -> Result<MovementFeel, String> {
     let source: Source = serde_json::from_str(text).map_err(|error| error.to_string())?;
-    if source.version != 1 {
-        return Err(format!("unknown version {}", source.version));
-    }
+    sources::version(source.version)?;
     let Walk {
         backpedal_percent,
         strafe_percent,

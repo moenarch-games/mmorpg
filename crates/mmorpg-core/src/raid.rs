@@ -364,9 +364,7 @@ impl RaidSite {
     /// The horizontal distance from `at` to the footprint, squared.
     fn footprint_distance_squared(&self, at: [i32; 2]) -> i64 {
         let [min, max] = self.footprint;
-        let gap =
-            |value: i32, low: i32, high: i32| i64::from((low - value).max(value - high).max(0));
-        gap(at[0], min[0], max[0]).pow(2) + gap(at[1], min[1], max[1]).pow(2)
+        i64::try_from(crate::reach::box_distance_squared(at, min, max)).unwrap_or(i64::MAX)
     }
 
     /// The approach and slot that reserve `raider`.

@@ -11,8 +11,6 @@ use mmorpg_core::{CreatureId, CreatureTemplateId};
 
 use super::units::templates::TIMBER_WOLF;
 
-/// The fen pack's creature spawn IDs.
-pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 1_500..=1_519;
 /// The lead wolf, the one a Ranger slows first.
 pub const LEAD: CreatureId = CreatureId::new(1_500);
 /// The wolf behind the lead one.

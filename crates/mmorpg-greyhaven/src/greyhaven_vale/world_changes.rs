@@ -12,6 +12,7 @@
 
 use std::sync::LazyLock;
 
+use mmorpg_core::content_sources::Note;
 use mmorpg_core::{StaticCollider, StaticMesh};
 
 /// One refinement's changes to the world on its ground (`world.json`).
@@ -19,9 +20,8 @@ use mmorpg_core::{StaticCollider, StaticMesh};
 #[serde(deny_unknown_fields)]
 struct World {
     /// For review only: what the refinement is.
-    #[serde(default)]
-    #[allow(dead_code)]
-    note: String,
+    #[serde(default, rename = "note")]
+    _note: Note,
     /// The brook's level, read at build time (`build.rs`), and its course ([`brook_course`]).
     #[serde(default)]
     brook: serde_json::Value,
@@ -50,9 +50,8 @@ struct EvidenceMove {
     spot: String,
     at: [i32; 3],
     /// For review only: why it moves.
-    #[serde(default)]
-    #[allow(dead_code)]
-    note: String,
+    #[serde(default, rename = "note")]
+    _note: Note,
 }
 
 /// One re-placed spawn: a creature or prop (`creature`) or a person (`npc`) by ID, now at `at`.
@@ -65,9 +64,8 @@ struct SpawnMove {
     npc: Option<u32>,
     at: [i32; 2],
     /// For review only: why it moves.
-    #[serde(default)]
-    #[allow(dead_code)]
-    note: String,
+    #[serde(default, rename = "note")]
+    _note: Note,
 }
 
 /// One move: the colliders and generated meshes with the `collider` ID, the dressing placed
@@ -83,9 +81,8 @@ struct Move {
     dressing: Vec<String>,
     by: [i32; 3],
     /// For review only: why it moves.
-    #[serde(default)]
-    #[allow(dead_code)]
-    note: String,
+    #[serde(default, rename = "note")]
+    _note: Note,
 }
 
 /// A new course for the Greyhaven Brook (`brook.course` in `world.json`, #1598 candidate 4):
@@ -113,9 +110,8 @@ pub struct MillRace {
     pub bed: Vec<[i32; 2]>,
     pub surface: i32,
     /// For review only: why the race keeps its level.
-    #[serde(default)]
-    #[allow(dead_code)]
-    note: String,
+    #[serde(default, rename = "note")]
+    _note: Note,
 }
 
 /// Every refinement's `world.json`, adopted ones first, then the candidate's, each with the
@@ -263,31 +259,6 @@ pub fn dressing_sources() -> impl Iterator<Item = &'static str> {
         .map(|(_, files)| files.dressing)
         .chain([super::candidate::DRESSING])
         .filter(|text| !text.trim().is_empty())
-}
-
-/// Whether collider `id` is the collision of dressing the refinements add (#1598: Greyhaven
-/// ground 4's walls, flights, fences, abutments and limestone).
-#[must_use]
-pub fn adds(id: u32) -> bool {
-    static IDS: LazyLock<std::collections::BTreeSet<u32>> = LazyLock::new(|| {
-        #[derive(serde::Deserialize)]
-        struct Mesh {
-            id: u32,
-        }
-        #[derive(serde::Deserialize)]
-        struct Generated {
-            meshes: Vec<Mesh>,
-        }
-        collision_sources()
-            .flat_map(|source| {
-                serde_json::from_str::<Generated>(source)
-                    .expect("an embedded refinement's dressing collision is valid")
-                    .meshes
-            })
-            .map(|mesh| mesh.id)
-            .collect()
-    });
-    IDS.contains(&id)
 }
 
 /// Whether collider `id` is a house foundation the refinements lay (#1598: the masonry kit's

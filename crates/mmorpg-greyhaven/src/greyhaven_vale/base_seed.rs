@@ -7,6 +7,7 @@ use super::DefinitionParts;
 #[cfg(test)]
 use mmorpg_core::ZoneDefinition;
 use mmorpg_core::{StaticCollider, StaticMesh};
+use strum::VariantArray;
 
 /// Greyhaven's costly [`super::base_parts`] and its two compiled definitions
 /// ([`super::base_definition`], [`super::greyhaven_vale_definition`]) as one array, for another
@@ -34,7 +35,7 @@ pub fn encode() -> Vec<i32> {
     for piece in pieces {
         seed.extend([
             piece.id.cast_signed(),
-            i32::from(piece.kind.index()),
+            i32::from(piece.kind as u8),
             piece.at[0],
             piece.at[1],
             i32::from(piece.quarters),
@@ -208,7 +209,7 @@ fn decode(seed: &[i32]) -> Option<SeedParts> {
         .map(|&[id, kind, x, z, quarters, scale]| {
             Some(super::dressing::Piece {
                 id: id.cast_unsigned(),
-                kind: *super::dressing::Kind::ALL.get(usize::try_from(kind).ok()?)?,
+                kind: *super::dressing::Kind::VARIANTS.get(usize::try_from(kind).ok()?)?,
                 at: [x, z],
                 quarters: u8::try_from(quarters).ok()?,
                 scale_permille: u16::try_from(scale).ok()?,

@@ -338,7 +338,6 @@ pub(crate) const fn cooldown_ticks(ms: u32) -> u32 {
 
 /// The fresh fighting rules of `sources`, over the ability catalogue of the same sources.
 pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
-    use strum::VariantArray;
     let catalog = crate::ability::load_catalog(sources)?;
     let tuning = sources.text(TUNING_PATH, TUNING);
     let motions = sources.text(MOTIONS_PATH, MOTIONS);
@@ -357,10 +356,7 @@ pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
     let classed = CLASSES
         .iter()
         .map(|&(stem, _)| {
-            PlayerClass::VARIANTS
-                .iter()
-                .copied()
-                .find(|class| class.name() == stem)
+            PlayerClass::from_name(stem)
                 .ok_or_else(|| format!("{}: {stem} names no class", class_path(stem)))
         })
         .collect::<Result<Vec<_>, _>>()?;

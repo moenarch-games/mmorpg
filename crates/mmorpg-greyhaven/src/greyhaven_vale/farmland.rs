@@ -8,7 +8,7 @@
 //! fields and the tower stand on level ground. Like the Vale's, every height is sampled on the
 //! terrain grid's 4 m lattice.
 
-use super::{Road, ids, on_terrain};
+use super::{ids, on_terrain};
 use mmorpg_core::{AreaId, StaticCollider, XzBounds};
 
 /// The region, out to the boundary walls.
@@ -119,7 +119,8 @@ pub const FARMLAND_AND_HAMLETS: AreaId = AreaId::new(11);
 
 pub(super) const REGION: super::Region = super::Region {
     areas: AREAS,
-    roads: ROADS,
+    // The King's Road and the hamlets' lanes are designed with the other roads (#816, [`super::design`]).
+    roads: &[],
     colliders,
 };
 
@@ -150,7 +151,3 @@ pub fn building(id: u32) -> Option<Building> {
 /// The region's named area as `(id, name, half-open bounds)`.
 pub const AREAS: &[(AreaId, &str, XzBounds)] =
     &[(FARMLAND_AND_HAMLETS, "Farmland and Hamlets", BOUNDS)];
-
-/// The region's roads: the King's Road and the hamlets' lanes are designed with the region's
-/// other roads (#816, [`super::design`]).
-pub const ROADS: &[Road] = &[];

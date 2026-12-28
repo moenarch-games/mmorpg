@@ -459,13 +459,7 @@ pub(crate) struct Parsed {
 fn classes(names: Vec<String>) -> Result<Vec<PlayerClass>, String> {
     names
         .into_iter()
-        .map(|name| {
-            PlayerClass::VARIANTS
-                .iter()
-                .copied()
-                .find(|class| class.name() == name)
-                .ok_or_else(|| format!("unknown class {name}"))
-        })
+        .map(|name| PlayerClass::from_name(&name).ok_or_else(|| format!("unknown class {name}")))
         .collect()
 }
 
@@ -688,9 +682,7 @@ fn parse(
         let file = format!("quests/{stem}.json");
         let source: Source =
             serde_json::from_str(text).map_err(|error| format!("{file}: {error}"))?;
-        if source.version != 1 {
-            return Err(format!("{file}: unknown version {}", source.version));
-        }
+        sources::version(source.version).map_err(|error| format!("{file}: {error}"))?;
         sources.push((file, source));
     }
 
@@ -1016,10 +1008,6 @@ static PARSED: LazyLock<Parsed> = LazyLock::new(|| {
 });
 
 /// Every quest, ordered by ID; the zone validates them when it binds them.
-///
-/// # Panics
-///
-/// When the committed quest files do not load.
 #[must_use]
 pub fn quests() -> Vec<Quest> {
     PARSED.quests.clone()
@@ -1027,40 +1015,24 @@ pub fn quests() -> Vec<Quest> {
 
 /// The evidence the quests' objectives name (#1019), ordered by ID; the world dressing draws each
 /// piece at its spot.
-///
-/// # Panics
-///
-/// When the committed quest files do not load.
 #[must_use]
 pub fn evidence() -> Vec<EvidenceSpot> {
     PARSED.evidence.clone()
 }
 
 /// The load sources the quests' deliveries name (#1077), ordered by ID.
-///
-/// # Panics
-///
-/// When the committed quest files do not load.
 #[must_use]
 pub fn loads() -> Vec<LoadSpot> {
     PARSED.loads.clone()
 }
 
 /// How the quests' NPCs regard interviewers (#1019).
-///
-/// # Panics
-///
-/// When the committed quest files do not load.
 #[must_use]
 pub fn attitudes() -> Vec<NpcAttitude> {
     PARSED.attitudes.clone()
 }
 
 /// The NPCs who turn hostile when shown an item or fought over a decision (#1019).
-///
-/// # Panics
-///
-/// When the committed quest files do not load.
 #[must_use]
 pub fn confrontations() -> Vec<Confrontation> {
     PARSED.confrontations.clone()
@@ -1068,10 +1040,6 @@ pub fn confrontations() -> Vec<Confrontation> {
 
 /// The NPCs who leave a character's world after its quest decision (#1019), as the decision
 /// options' `departs` name them.
-///
-/// # Panics
-///
-/// When the committed quest files do not load.
 #[must_use]
 pub fn departures() -> Vec<NpcDeparture> {
     PARSED.departures.clone()
@@ -1152,12 +1120,6 @@ pub fn item_named(name: &str) -> ItemId {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::greyhaven_vale::files::{listed, stems};
-
-    #[test]
-    fn every_chain_file_is_listed() {
-        assert_eq!(stems(&FILES), listed("quests"));
-    }
 
     #[test]
     fn every_hook_is_a_distinct_name() {

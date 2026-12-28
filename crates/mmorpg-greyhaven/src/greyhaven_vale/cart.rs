@@ -12,8 +12,6 @@ use mmorpg_core::{CartRun, CreatureId, HOUR_TICKS, NpcId};
 
 use super::units::templates::{REDBRAND_BANDIT, REDBRAND_CROSSBOWMAN};
 
-/// The cart's creature spawn IDs.
-pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 2_910..=2_919;
 /// Peddler Rowan.
 pub const MERCHANT: NpcId = NpcId::new(17);
 /// The robbery site: halfway up the Millbrook Climb's cutting.

@@ -17,7 +17,7 @@
 //!   pending attack.
 //! - **Set pieces.** A family with a [`lunge`] (a pounce, dive, charge, rush, hop, coiled strike or claw
 //!   pinch) has that one attack, and the badger its two-blow flurry ([`follow_up`]). The constants below
-//!   and the content's species modules describe each: stepping away through the wind-up dodges it, and its
+//!   describe each: stepping away through the wind-up dodges it, and its
 //!   recovery is the opening to hit back.
 //! - **Winded.** A set-piece attack (every family with a [`lunge`]) or an ordinary beast's heavy attack
 //!   that misses, dodged or missed by the hit table, leaves the beast winded

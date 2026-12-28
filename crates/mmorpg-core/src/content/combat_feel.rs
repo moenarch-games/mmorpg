@@ -180,9 +180,7 @@ fn within(value: u32, [low, high]: [u32; 2], name: &str, unit: &str) -> Result<u
 /// Why the text is no combat feel.
 pub fn parse_combat_feel(text: &str) -> Result<CombatFeel, String> {
     let source: Source = serde_json::from_str(text).map_err(|error| error.to_string())?;
-    if source.version != 1 {
-        return Err(format!("unknown version {}", source.version));
-    }
+    sources::version(source.version)?;
     let window = within(
         source.queue.window_ms,
         [0, MAX_QUEUE_WINDOW_MS],

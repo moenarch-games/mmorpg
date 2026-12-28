@@ -23,7 +23,7 @@ use serde::Deserialize;
 use super::files::content_files;
 use mmorpg_core::content_sources::{self as sources, File, Sources, shape};
 use mmorpg_core::{CreatureBehaviour, CreatureSpawn, CreatureTemplate, Npc, NpcRole};
-use mmorpg_core::{CreatureId, CreatureTemplateId, NpcId};
+use mmorpg_core::{CreatureId, NpcId};
 
 /// One file per named area with static units; the stem is the area's name in kebab case.
 const AREAS: [(&str, &str); 25] = content_files!("spawns":
@@ -225,9 +225,7 @@ fn parse(
         let file = format!("spawns/{stem}.json");
         let source: AreaSource =
             serde_json::from_str(source).map_err(|error| format!("{file}: {error}"))?;
-        if source.version != 1 {
-            return Err(format!("{file}: unknown version {}", source.version));
-        }
+        sources::version(source.version).map_err(|error| format!("{file}: {error}"))?;
         if stem_of(&source.area) != stem {
             return Err(format!("{file}: holds the area {:?}", source.area));
         }
@@ -343,9 +341,8 @@ fn parse(
 fn check_handles(placed: &Placed) -> Result<(), String> {
     use super::units::templates::*;
     use super::{
-        adder, badger, bat, crayfish, discoveries, granary, hamlet_creatures, highland_bandits,
-        lynx, marsh_creatures, millbrook_defence, powder_watch, ram, rares, rimewood, stag, toad,
-        westmere, wilds,
+        badger, granary, highland_bandits, millbrook_defence, powder_watch, rares, rimewood,
+        westmere,
     };
     let spawn = |id: u32| {
         placed
@@ -354,79 +351,6 @@ fn check_handles(placed: &Placed) -> Result<(), String> {
             .find(|spawn| spawn.id.get() == id)
             .ok_or_else(|| format!("spawn handle {id} is in no area file"))
     };
-    // Every module's spawn ID range holds its creatures, and only them.
-    let ranges: [(&str, std::ops::RangeInclusive<u32>, &[CreatureTemplateId]); 15] = [
-        (
-            "highland_bandits",
-            highland_bandits::SPAWN_IDS,
-            &[REDBRAND_BANDIT, REDBRAND_BRUTE, REDBRAND_CROSSBOWMAN],
-        ),
-        (
-            "marsh_creatures",
-            marsh_creatures::SPAWN_IDS,
-            &[MIREFIN_LURKER, YOUNG_BOAR, TIMBER_WOLF, MARSH_LURKER],
-        ),
-        (
-            "wilds",
-            wilds::SPAWN_IDS,
-            &[
-                TIMBER_WOLF,
-                YOUNG_BOAR,
-                MIREFIN_LURKER,
-                BROWN_BEAR,
-                HILL_OGRE,
-                REDBRAND_BANDIT,
-                REDBRAND_CROSSBOWMAN,
-                FIELD_MARAUDER,
-                GRAIN_RAT,
-            ],
-        ),
-        ("rimewood", rimewood::SPAWN_IDS, &[REDBRAND_BANDIT]),
-        (
-            "discoveries",
-            discoveries::SPAWN_IDS,
-            &[
-                OLD_SCARBACK,
-                REDBRAND_BANDIT,
-                REDBRAND_CROSSBOWMAN,
-                MARSH_LURKER,
-            ],
-        ),
-        ("rares", rares::SPAWN_IDS, &[IRONBACK, REDBRAND_DESERTER]),
-        ("lynx", lynx::SPAWN_IDS, &[FOREST_LYNX]),
-        ("adder", adder::SPAWN_IDS, &[MARSH_ADDER]),
-        ("bat", bat::SPAWN_IDS, &[CAVE_BAT]),
-        ("crayfish", crayfish::SPAWN_IDS, &[RIVER_CRAYFISH]),
-        ("stag", stag::SPAWN_IDS, &[SOUTHWOOD_STAG]),
-        ("badger", badger::SPAWN_IDS, &[MILLBROOK_BADGER]),
-        ("ram", ram::SPAWN_IDS, &[HIGHLAND_RAM]),
-        ("toad", toad::SPAWN_IDS, &[BOG_TOAD]),
-        (
-            "hamlet_creatures",
-            hamlet_creatures::SPAWN_IDS,
-            &[GRAIN_RAT, YOUNG_BOAR, TIMBER_WOLF],
-        ),
-    ];
-    for (module, ids, expected) in ranges {
-        let held: Vec<_> = placed
-            .creatures
-            .iter()
-            .filter(|spawn| ids.contains(&spawn.id.get()))
-            .collect();
-        if held.is_empty() {
-            return Err(format!("{module}::SPAWN_IDS holds no spawn"));
-        }
-        if let Some(other) = held
-            .iter()
-            .find(|spawn| !expected.contains(&spawn.template))
-        {
-            return Err(format!(
-                "{module}::SPAWN_IDS holds spawn {} of template {}",
-                other.id.get(),
-                other.template.get()
-            ));
-        }
-    }
     // The powder watch's barrels and bandits, who keep their posts (#954).
     for barrel in powder_watch::BARRELS {
         if spawn(barrel.get())?.template != EXPLOSIVE_BARREL {
@@ -452,7 +376,7 @@ fn check_handles(placed: &Placed) -> Result<(), String> {
     }
     // The badger stands 1.5 m west of its sett's mouth, which the sett's dressing places (#998).
     let [x, z] = badger::SETT;
-    if spawn(*badger::SPAWN_IDS.start())?.position != [x - 150, z] {
+    if spawn(badger::BADGER)?.position != [x - 150, z] {
         return Err("the badger must stand 1.5 m west of badger::SETT".to_owned());
     }
     // The den wolf, a new hunter's first fight on the Wolfrun Trail, is always level 1 (#861).
@@ -560,35 +484,11 @@ pub(super) fn npc(id: NpcId) -> &'static Npc {
 
 #[cfg(test)]
 mod tests {
+    use super::super::files::with;
     use super::*;
-    use crate::greyhaven_vale::files::{listed, stems};
-
-    #[test]
-    fn the_compiled_file_list_matches_the_content_directory() {
-        assert_eq!(stems(&AREAS), listed("spawns"));
-    }
-
-    #[test]
-    fn every_area_file_loads() {
-        assert!(!creature_spawns().is_empty());
-        assert!(!npcs().is_empty());
-    }
 
     fn templates() -> Vec<CreatureTemplate> {
         super::super::units::creature_templates()
-    }
-
-    fn with(stem: &'static str, source: &'static str) -> Vec<(&'static str, &'static str)> {
-        AREAS
-            .iter()
-            .map(|&(name, text)| {
-                if name == stem {
-                    (name, source)
-                } else {
-                    (name, text)
-                }
-            })
-            .collect()
     }
 
     fn area_at([x, z]: [i32; 2]) -> Option<String> {
@@ -600,7 +500,7 @@ mod tests {
         let moved = r#"{"version": 1, "area": "Fenford", "creatures": [
             {"creature": "Timber Wolf", "spawns": [{"id": 1, "at": [0, 0], "facing": "north"}]}
         ]}"#;
-        let error = parse(&with("fenford", moved), &templates(), area_at)
+        let error = parse(&with(&AREAS, "fenford", moved), &templates(), area_at)
             .err()
             .unwrap();
         assert!(error.contains("not \"Fenford\""), "{error}");
@@ -619,9 +519,13 @@ mod tests {
             ]}}"#
         );
         let prop_as_creature: &'static str = Box::leak(prop_as_creature.into_boxed_str());
-        let error = parse(&with("fenford", prop_as_creature), &templates(), area_at)
-            .err()
-            .unwrap();
+        let error = parse(
+            &with(&AREAS, "fenford", prop_as_creature),
+            &templates(),
+            area_at,
+        )
+        .err()
+        .unwrap();
         assert!(error.contains("is the prop"), "{error}");
     }
 

@@ -11,8 +11,7 @@ use mmorpg_core::{
 };
 use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_greyhaven::greyhaven_vale::rares::{
-    self, DESERTER_CAMPS, DESERTER_RARE, DESERTER_SPAWN, IRONBACK_HOLLOW, IRONBACK_RARE,
-    IRONBACK_SPAWN,
+    DESERTER_CAMPS, DESERTER_RARE, DESERTER_SPAWN, IRONBACK_HOLLOW, IRONBACK_RARE, IRONBACK_SPAWN,
 };
 
 use crate::support::arena;
@@ -129,11 +128,6 @@ fn every_rare_has_its_signs_where_it_keeps() {
     let content = greyhaven_vale::content();
     assert_eq!(content.rares().len(), 2);
     for rare in content.rares() {
-        assert!(
-            rares::SPAWN_IDS.contains(&rare.creature.get()),
-            "{}",
-            rare.name
-        );
         let spawn = content.creature_spawn(rare.creature).unwrap();
         let template = content.creature_template(spawn.template).unwrap();
         assert!(template.elite && template.min_level == 5, "{}", rare.name);

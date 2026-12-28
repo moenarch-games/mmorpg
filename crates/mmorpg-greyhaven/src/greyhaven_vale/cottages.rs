@@ -522,12 +522,13 @@ pub(super) fn meshes() -> Vec<mmorpg_core::StaticMesh> {
         .zip((*ids::COTTAGE_MODULES.start()..).step_by(MODULE_IDS as usize))
         .flat_map(|(cottage, first)| {
             let template = cottage.plan.template();
+            let meshes = super::kit_buildings::walk_in(template, cottage.frame(), first);
             assert!(
-                super::kit_buildings::walk_in_parts(template) <= MODULE_IDS as usize
+                meshes.len() <= MODULE_IDS as usize
                     && first + MODULE_IDS - 1 <= *ids::COTTAGE_MODULES.end(),
                 "the walk-in houses' modules need more IDs than they reserve"
             );
-            super::kit_buildings::walk_in(template, cottage.frame(), first)
+            meshes
         })
         .collect()
 }

@@ -81,12 +81,8 @@ impl Frame {
     /// A frame point turned into the zone's axes, still relative to the origin.
     #[must_use]
     pub const fn turn(&self, [x, y, z]: [i32; 3]) -> [i32; 3] {
-        match self.quarters % 4 {
-            0 => [x, y, z],
-            1 => [z, y, -x],
-            2 => [-x, y, -z],
-            _ => [-z, y, x],
-        }
+        let [x, z] = mmorpg_core::trig::turn_quarters([x, z], self.quarters);
+        [x, y, z]
     }
 
     /// The parts as one mesh at this frame, its position the frame's origin.
@@ -132,28 +128,8 @@ pub fn walk_in_bounds(template_name: &str) -> Vec<([i32; 3], [i32; 3])> {
         .parts
         .iter()
         .filter(|part| part.part != Role::Door)
-        .map(|part| {
-            let mut min = [i32::MAX; 3];
-            let mut max = [i32::MIN; 3];
-            for vertex in &part.vertices {
-                for axis in 0..3 {
-                    min[axis] = min[axis].min(vertex[axis]);
-                    max[axis] = max[axis].max(vertex[axis]);
-                }
-            }
-            (min, max)
-        })
+        .map(|part| super::settlement_props::corners(part.vertices.iter().copied()))
         .collect()
-}
-
-/// How many meshes [`walk_in`] makes of a composition.
-#[must_use]
-pub fn walk_in_parts(template_name: &str) -> usize {
-    template(template_name)
-        .parts
-        .iter()
-        .filter(|part| part.part != Role::Door)
-        .count()
 }
 
 /// The closed Outpost houses and the smithy: house 103 is Elden's walk-in home (#158), the

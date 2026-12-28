@@ -85,9 +85,7 @@ const MODELS: [(&str, NamedWeapon); 2] = [
 
 fn parse(source: &str, catalog: &Catalog) -> Result<Vec<ItemFind>, String> {
     let source: Source = serde_json::from_str(source).map_err(|error| error.to_string())?;
-    if source.version != 1 {
-        return Err(format!("unknown version {}", source.version));
-    }
+    sources::version(source.version)?;
     let mut finds = Vec::with_capacity(source.finds.len());
     for row in source.finds {
         let item = catalog.named(&row.item)?;

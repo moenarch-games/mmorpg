@@ -204,11 +204,7 @@ pub fn main(arguments: &[String]) -> ExitCode {
             }),
             "--class" => value("--class").and_then(|text| {
                 options.class = Some(
-                    PlayerClass::VARIANTS
-                        .iter()
-                        .copied()
-                        .find(|class| class.name() == text)
-                        .ok_or_else(|| format!("unknown class {text}"))?,
+                    PlayerClass::from_name(text).ok_or_else(|| format!("unknown class {text}"))?,
                 );
                 Ok(())
             }),

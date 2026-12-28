@@ -190,7 +190,6 @@ fn cave_bats_roost_in_the_greyfang_cave_and_hang_there() {
     );
     for spawn in &bats {
         let [x, z] = spawn.position;
-        assert!(bat::SPAWN_IDS.contains(&spawn.id.get()));
         assert!(
             cave::GREYFANG.flattens(x, z),
             "{} is in the cave",

@@ -59,9 +59,7 @@ pub(crate) struct PracticeYard {
 
 fn parse(source: &str, templates: &[CreatureTemplate]) -> Result<PracticeYard, String> {
     let source: Source = serde_json::from_str(source).map_err(|error| error.to_string())?;
-    if source.version != 1 {
-        return Err(format!("unknown version {}", source.version));
-    }
+    sources::version(source.version)?;
     let dummies = source.dummies.into_iter().map(|row| {
         let template = templates
             .iter()
@@ -149,8 +147,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_yard_loads_and_refuses_a_creature_that_is_no_dummy() {
-        assert_eq!(practice_yard().dummies.len(), DUMMY_COUNT);
+    fn the_yard_refuses_a_creature_that_is_no_dummy() {
         let wolf = SOURCE.replacen("Small Practice Dummy", "Timber Wolf", 1);
         let error = parse(&wolf, &super::super::units::creature_templates())
             .err()

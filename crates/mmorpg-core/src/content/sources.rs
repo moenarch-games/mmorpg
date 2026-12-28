@@ -91,7 +91,7 @@ pub fn active() -> Sources<'static> {
 }
 
 /// A free-form design note: a string or a list of lines, which loading ignores.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Note;
 
 impl<'de> Deserialize<'de> for Note {
@@ -180,6 +180,19 @@ pub fn shape<T: serde::de::DeserializeOwned>(text: &str) -> Result<(), String> {
     serde_path_to_error::deserialize::<_, T>(&mut deserializer)
         .map_err(|error| format!("at {}: {}", error.path(), error.inner()))?;
     deserializer.end().map_err(|error| error.to_string())
+}
+
+/// Refuses a file's format version other than 1.
+///
+/// # Errors
+///
+/// The unknown version.
+pub fn version(version: u32) -> Result<(), String> {
+    if version == 1 {
+        Ok(())
+    } else {
+        Err(format!("unknown version {version}"))
+    }
 }
 
 /// Core's own tuning files, in a fixed order: the abilities, the combat tuning, the movement

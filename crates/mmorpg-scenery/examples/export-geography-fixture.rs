@@ -937,7 +937,7 @@ fn sites(content: &mmorpg_core::ZoneContent, ground: &Terrain, window: &SampleWi
         });
     }
     for mesh in definition.static_meshes() {
-        if greyhaven_vale::is_boundary_wall(mesh) {
+        if greyhaven_vale::is_boundary_wall_id(mesh.id) {
             continue;
         }
         let bounds = mesh_bounds(mesh);

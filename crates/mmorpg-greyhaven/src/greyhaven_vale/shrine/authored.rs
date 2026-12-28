@@ -30,9 +30,6 @@ pub const ROOM_CLEAR: i32 = 500;
 /// The 4 m terrain grid the plaza, the cave and the kit share.
 pub const CELL: i32 = 400;
 
-/// Yaws of the kit modules' fronts.
-pub use mmorpg_core::trig::facing;
-
 /// The open shrine plaza, `(min, max)` XZ, flattened but not roofed.
 pub const PLAZA: ([i32; 2], [i32; 2]) = ([4_400, -6_000], [5_600, -4_800]);
 /// The cave floor: from the plaza's east edge (the mouth) to the altar chamber's end wall.

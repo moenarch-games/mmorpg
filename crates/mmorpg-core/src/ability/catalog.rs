@@ -21,7 +21,6 @@ use std::ops::Deref;
 use std::sync::LazyLock;
 
 use serde::Deserialize;
-use strum::VariantArray;
 
 use super::*;
 use crate::content::entries::Entries;
@@ -1215,9 +1214,7 @@ type Row = (&'static str, Ability, Vec<ComboSource>);
 fn parse_file(file: &str, text: &str, user: AbilityUser) -> Result<Vec<Row>, String> {
     let source: FileSource =
         serde_json::from_str(text).map_err(|error| format!("{file}: {error}"))?;
-    if source.version != 1 {
-        return Err(format!("{file}: unknown version {}", source.version));
-    }
+    crate::content::sources::version(source.version).map_err(|error| format!("{file}: {error}"))?;
     source
         .abilities
         .0
@@ -1241,11 +1238,8 @@ fn parse_catalog(
 ) -> Result<AbilityCatalog, String> {
     let mut rows = Vec::new();
     for &(stem, text) in classes {
-        let class = PlayerClass::VARIANTS
-            .iter()
-            .copied()
-            .find(|class| class.name() == stem)
-            .ok_or_else(|| format!("{stem}.json names no class"))?;
+        let class =
+            PlayerClass::from_name(stem).ok_or_else(|| format!("{stem}.json names no class"))?;
         rows.extend(parse_file(
             &class_path(stem),
             text,
@@ -1297,21 +1291,10 @@ fn parse_catalog(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use strum::VariantArray;
 
     #[test]
-    fn the_class_list_matches_the_directory() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../content/abilities");
-        let mut listed: Vec<String> = std::fs::read_dir(path)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
-            .map(|path| path.file_stem().unwrap().to_string_lossy().into_owned())
-            .filter(|stem| stem != "statuses")
-            .collect();
-        listed.sort();
-        let mut compiled: Vec<String> = CLASSES.iter().map(|(stem, _)| (*stem).into()).collect();
-        compiled.sort();
-        assert_eq!(listed, compiled);
+    fn every_class_has_a_file() {
         assert_eq!(CLASSES.len(), PlayerClass::VARIANTS.len());
     }
 

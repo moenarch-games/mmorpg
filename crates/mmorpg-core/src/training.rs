@@ -519,6 +519,8 @@ pub const MAX_RANGE_CATCH_UP_TICKS: u64 = 8;
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct RangeWork {
     pub combat_ticks_advanced: u64,
+    pub damage_buckets_read: usize,
+    pub attack_rows_copied: usize,
 }
 
 /// A disposable combat range driven by an admitted character's projected pose. The range
@@ -723,9 +725,12 @@ impl Range {
             .world
             .take_query_failure()
             .map_err(crate::zone::physics_error)?;
-        self.overlay(snapshot, show_private_combat, feedback);
+        let (damage_buckets_read, attack_rows_copied) =
+            self.overlay(snapshot, show_private_combat, feedback);
         Ok(RangeWork {
             combat_ticks_advanced,
+            damage_buckets_read,
+            attack_rows_copied,
         })
     }
 
@@ -734,15 +739,21 @@ impl Range {
         snapshot: &mut crate::ZoneSnapshot,
         show_private_combat: bool,
         feedback: Vec<crate::ZoneEvent>,
-    ) {
+    ) -> (usize, usize) {
         let p = &self.zone.players[&self.player];
-        let mut view = p.training.as_ref().map_or_else(
-            || TrainingView {
-                started: self.zone.tick,
-                ..Default::default()
+        let (mut view, buckets) = p.training.as_ref().map_or_else(
+            || {
+                (
+                    TrainingView {
+                        started: self.zone.tick,
+                        ..Default::default()
+                    },
+                    0,
+                )
             },
-            |session| session.journal.project(self.zone.tick).0,
+            |session| session.journal.project(self.zone.tick),
         );
+        let rows = view.log.len();
         if show_private_combat {
             view.strike = p.melee.pending.map(|pending| {
                 let profile = crate::melee::strike_profile(p, pending.family, pending.variant);
@@ -799,6 +810,7 @@ impl Range {
                 }
             }
         }
+        (buckets, rows)
     }
 }
 

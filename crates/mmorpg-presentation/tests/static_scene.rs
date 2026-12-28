@@ -720,6 +720,17 @@ fn the_market_square_dresses_the_outpost_without_touching_colliders_or_paths() {
     assert!(mmorpg_greyhaven::greyhaven_vale::clear_of_roads(&square));
     let plaza = mmorpg_greyhaven::greyhaven_vale::SPAWN_PLAZA;
     assert!(cx - hx > plaza.max[0] || cz - hz > plaza.max[1]);
+    let added: std::collections::BTreeSet<_> =
+        mmorpg_greyhaven::greyhaven_vale::world_changes::collision_sources()
+            .flat_map(|source| {
+                let generated: serde_json::Value = serde_json::from_str(source).unwrap();
+                let meshes = generated["meshes"].as_array().unwrap();
+                meshes
+                    .iter()
+                    .map(|mesh| mesh["id"].as_u64())
+                    .collect::<Vec<_>>()
+            })
+            .collect();
     for collider in greyhaven_vale_definition().colliders() {
         let [px, _, pz] = collider.position;
         let [phx, _, phz] = collider.half_extents;
@@ -732,7 +743,7 @@ fn the_market_square_dresses_the_outpost_without_touching_colliders_or_paths() {
         // along the square's south edge: what it moves or adds there keeps clear of the square's
         // own props.
         let changes = mmorpg_greyhaven::greyhaven_vale::world_changes::moved(collider.id).is_some()
-            || mmorpg_greyhaven::greyhaven_vale::world_changes::adds(collider.id);
+            || added.contains(&Some(u64::from(collider.id)));
         let moved = changes
             && colliders
                 .iter()
