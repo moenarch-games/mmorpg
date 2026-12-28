@@ -144,7 +144,7 @@ impl CreatureState {
     /// The unit that currently leads the threat table: highest threat, ties
     /// to the lowest `EntityRef`.
     pub(crate) fn top_threat(&self) -> Option<EntityRef> {
-        top_threat(&self.threat)
+        top_threat_of(self.threat.iter())
     }
 
     /// Adds `amount` threat for `entity`, inserting it when there is room.
@@ -282,11 +282,7 @@ impl CreatureState {
     }
 }
 
-pub(crate) fn top_threat(threat: &[ThreatEntry]) -> Option<EntityRef> {
-    top_threat_of(threat.iter())
-}
-
-/// [`top_threat`] among `entries`.
+/// The unit that leads `entries`: highest threat, ties to the lowest `EntityRef`.
 pub(crate) fn top_threat_of<'a>(
     entries: impl Iterator<Item = &'a ThreatEntry>,
 ) -> Option<EntityRef> {
@@ -571,13 +567,13 @@ mod tests {
 
     #[test]
     fn highest_threat_leads_and_ties_go_to_the_lowest_entity() {
-        assert_eq!(top_threat(&[]), None);
+        assert_eq!(top_threat_of([].iter()), None);
         assert_eq!(
-            top_threat(&[entry(1, 5), entry(2, 9), entry(3, 9)]),
+            top_threat_of([entry(1, 5), entry(2, 9), entry(3, 9)].iter()),
             Some(EntityRef::Player(2))
         );
         assert_eq!(
-            top_threat(&[entry(1, 0), entry(2, 0)]),
+            top_threat_of([entry(1, 0), entry(2, 0)].iter()),
             Some(EntityRef::Player(1))
         );
     }

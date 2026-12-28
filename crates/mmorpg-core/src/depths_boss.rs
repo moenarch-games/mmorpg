@@ -261,6 +261,37 @@ impl ZoneSimulation {
         (run.admits(&character) && area.contains(at.x, at.z)).then_some(character)
     }
 
+    /// Every present character, in order.
+    fn present_characters(&self, area: XzBounds, run: &crate::DepthsRun) -> Vec<CharacterId> {
+        let present = |player: &PlayerId| self.present_character(*player, area, run);
+        let characters: std::collections::BTreeSet<_> =
+            self.players.keys().filter_map(present).collect();
+        characters.into_iter().collect()
+    }
+
+    /// `player`'s character and drop `drop` of `run_id`'s outcome, which it is eligible for.
+    fn eligible_drop(
+        &self,
+        player: PlayerId,
+        run_id: u64,
+        drop: u8,
+    ) -> Result<(CharacterId, &BossDrop), ErrorCode> {
+        let character = self
+            .players
+            .get(&player)
+            .and_then(|state| state.character.clone())
+            .ok_or(ErrorCode::NotLootOwner)?;
+        let run = self.depths.as_ref().filter(|run| run.run_id == run_id);
+        let outcome = run
+            .and_then(|run| run.boss.outcome.as_ref())
+            .ok_or(ErrorCode::InvalidLoot)?;
+        if !outcome.eligible.contains(&character) {
+            return Err(ErrorCode::NotLootOwner);
+        }
+        let entry = outcome.drops.get(usize::from(drop));
+        Ok((character, entry.ok_or(ErrorCode::InvalidLoot)?))
+    }
+
     /// The first engagement of the boss: snapshots the eligible characters (5.1.35).
     pub(crate) fn begin_boss_attempt(&mut self, creature: CreatureId) {
         if !self.is_depths_boss(creature) {
@@ -276,13 +307,7 @@ impl ZoneSimulation {
         if run.boss.outcome.is_some() || run.boss.attempt.is_some() {
             return;
         }
-        let mut eligible: Vec<CharacterId> = self
-            .players
-            .keys()
-            .filter_map(|player| self.present_character(*player, area, run))
-            .collect();
-        eligible.sort();
-        eligible.dedup();
+        let eligible = self.present_characters(area, run);
         if let Some(run) = self.depths.as_mut() {
             run.boss.attempt = Some(BossAttempt {
                 eligible,
@@ -463,17 +488,7 @@ impl ZoneSimulation {
         let eligible = match run.boss.attempt.as_ref() {
             Some(attempt) if !attempt.eligible.is_empty() => attempt.eligible.clone(),
             // A killing blow with no snapshot still pays those standing in the room.
-            _ => {
-                let area = boss.area;
-                let mut characters: Vec<CharacterId> = self
-                    .players
-                    .keys()
-                    .filter_map(|player| self.present_character(*player, area, run))
-                    .collect();
-                characters.sort();
-                characters.dedup();
-                characters
-            }
+            _ => self.present_characters(boss.area, run),
         };
         let profile = usize::from(run.profile().max(1));
         let count = usize::from(boss.drops_by_party[profile.min(MAX_PARTY_MEMBERS) - 1]);
@@ -522,24 +537,9 @@ impl ZoneSimulation {
         choice: RollChoice,
     ) -> Result<Option<(ErrorCode, Option<EntityRef>)>, ZoneError> {
         let refuse = |code| Ok(Some((code, None)));
-        let Some(character) = self
-            .players
-            .get(&player)
-            .and_then(|state| state.character.clone())
-        else {
-            return refuse(ErrorCode::NotLootOwner);
-        };
-        let Some(run) = self.depths.as_ref().filter(|run| run.run_id == run_id) else {
-            return refuse(ErrorCode::InvalidLoot);
-        };
-        let Some(outcome) = run.boss.outcome.as_ref() else {
-            return refuse(ErrorCode::InvalidLoot);
-        };
-        if !outcome.eligible.contains(&character) {
-            return refuse(ErrorCode::NotLootOwner);
-        }
-        let Some(entry) = outcome.drops.get(usize::from(drop)) else {
-            return refuse(ErrorCode::InvalidLoot);
+        let (character, entry) = match self.eligible_drop(player, run_id, drop) {
+            Ok(found) => found,
+            Err(code) => return refuse(code),
         };
         let DropState::Rolling { choices, .. } = &entry.state else {
             return refuse(ErrorCode::InvalidLoot);
@@ -577,24 +577,9 @@ impl ZoneSimulation {
         drop: u8,
     ) -> Result<Option<(ErrorCode, Option<EntityRef>)>, ZoneError> {
         let refuse = |code| Ok(Some((code, None)));
-        let Some(character) = self
-            .players
-            .get(&player)
-            .and_then(|state| state.character.clone())
-        else {
-            return refuse(ErrorCode::NotLootOwner);
-        };
-        let Some(run) = self.depths.as_ref().filter(|run| run.run_id == run_id) else {
-            return refuse(ErrorCode::InvalidLoot);
-        };
-        let Some(outcome) = run.boss.outcome.as_ref() else {
-            return refuse(ErrorCode::InvalidLoot);
-        };
-        if !outcome.eligible.contains(&character) {
-            return refuse(ErrorCode::NotLootOwner);
-        }
-        let Some(entry) = outcome.drops.get(usize::from(drop)) else {
-            return refuse(ErrorCode::InvalidLoot);
+        let (character, entry) = match self.eligible_drop(player, run_id, drop) {
+            Ok(found) => found,
+            Err(code) => return refuse(code),
         };
         if entry.state != DropState::Held {
             return refuse(ErrorCode::InvalidLoot);

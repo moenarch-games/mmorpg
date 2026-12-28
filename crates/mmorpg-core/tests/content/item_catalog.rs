@@ -32,7 +32,7 @@ fn equippable_items_stack_to_one() {
         if item.slot.is_some() {
             assert_eq!(item.max_stack, 1, "{}", item.name);
         } else {
-            assert_eq!(item.stats, ItemStats::NONE, "{}", item.name);
+            assert_eq!(item.stats, ItemStats::default(), "{}", item.name);
         }
     }
     assert_eq!(max_equipped_stamina(), 15);

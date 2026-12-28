@@ -100,7 +100,7 @@ impl ItemTemplate {
         }
         match self.slot {
             Some(_) if self.max_stack != 1 => Err("gear stacks to one"),
-            None if self.stats != ItemStats::NONE => Err("only gear has stats"),
+            None if self.stats != ItemStats::default() => Err("only gear has stats"),
             _ if self.weapon.is_some() && self.slot != Some(EquipmentSlot::MainHand) => {
                 Err("a weapon goes in the main hand")
             }

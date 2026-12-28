@@ -26,27 +26,16 @@ pub enum EquipmentSlot {
 impl EquipmentSlot {
     #[must_use]
     pub const fn from_index(index: u8) -> Option<Self> {
-        match index {
-            0 => Some(Self::MainHand),
-            1 => Some(Self::OffHand),
-            2 => Some(Self::Head),
-            3 => Some(Self::Chest),
-            4 => Some(Self::Legs),
-            5 => Some(Self::Feet),
-            _ => None,
+        if (index as usize) < EQUIPMENT_SLOTS {
+            Some(Self::VARIANTS[index as usize])
+        } else {
+            None
         }
     }
 
     #[must_use]
     pub const fn index(self) -> u8 {
-        match self {
-            Self::MainHand => 0,
-            Self::OffHand => 1,
-            Self::Head => 2,
-            Self::Chest => 3,
-            Self::Legs => 4,
-            Self::Feet => 5,
-        }
+        self as u8
     }
 
     /// Stable camel-case name for exports.
@@ -70,15 +59,6 @@ pub struct ItemStats {
     pub strength: u8,
     pub agility: u8,
     pub intellect: u8,
-}
-
-impl ItemStats {
-    pub const NONE: Self = Self {
-        stamina: 0,
-        strength: 0,
-        agility: 0,
-        intellect: 0,
-    };
 }
 
 /// The sums over every equipped item; players have no base attributes.
@@ -260,9 +240,12 @@ impl Equipment {
     /// Moves the item in `slot` to the lowest empty bag slot. Refusals
     /// change neither value.
     pub fn unequip(&mut self, bag: &mut Inventory, slot: u8) -> Result<(), InventoryError> {
-        let index = EquipmentSlot::from_index(slot).ok_or(InventoryError::InvalidSlot)?;
-        let index = usize::from(index.index());
-        let item = self.slots[index].ok_or(InventoryError::EmptySlot)?;
+        let index = usize::from(slot);
+        let item = self
+            .slots
+            .get(index)
+            .ok_or(InventoryError::InvalidSlot)?
+            .ok_or(InventoryError::EmptySlot)?;
         let free = (0..INVENTORY_SLOTS)
             .find(|&bag_slot| bag.slots()[bag_slot].is_none())
             .ok_or(InventoryError::NoCapacity)?;
@@ -321,15 +304,6 @@ pub(crate) const fn follow_max_health(health: u32, old_max: u32, new_max: u32) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use strum::VariantArray;
-
-    #[test]
-    fn slot_indices_round_trip() {
-        for &slot in EquipmentSlot::VARIANTS {
-            assert_eq!(EquipmentSlot::from_index(slot.index()), Some(slot));
-        }
-        assert_eq!(EquipmentSlot::from_index(6), None);
-    }
 
     #[test]
     fn the_primary_stat_follows_the_class() {

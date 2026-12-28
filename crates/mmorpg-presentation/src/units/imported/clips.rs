@@ -2355,7 +2355,8 @@ mod tests {
             };
             let reach = mmorpg_core::attack_reach(family);
             assert!(
-                reach >= front / 2 && reach <= 2 * front + lunge + mmorpg_core::MUZZLE_REACH_UNITS,
+                reach >= front / 2
+                    && reach <= 2 * front + lunge + mmorpg_core::CREATURE_ATTACK_SLACK_UNITS,
                 "{family:?} reaches {reach} from its centre, its model {front}"
             );
         }

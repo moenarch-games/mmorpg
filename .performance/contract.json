@@ -889,7 +889,7 @@
     },
     {
       "id": "crossing-step",
-      "description": "Advance the ford crossings one tick (#1019): the crossing step visits each of the content's crossings once and, while one is under way or settling, each of its raiders once (standing it, striking the cart, holding the cart up, leaving after the crossing); the cart's placement is its progress along the authored route. A raider's run for the cart is its own creature decision. Nothing iterates the zone's idle players; a crossing's arrival queries the interest grid round the cart once and its loss notifies the players with its objective ready once. Measured by mmorpg-core's crossing_step_work example and crossing_step test.",
+      "description": "Advance the ford crossings one tick (#1019): the crossing step visits each of the content's crossings once and, while one is under way, each of its raiders once (standing it, striking the cart, holding the cart up); the cart's placement is its progress along the authored route. A raider's run for the cart is its own creature decision. Nothing iterates the zone's idle players; a crossing's arrival queries the interest grid round the cart once and its loss notifies the players with its objective ready once. Measured by mmorpg-core's crossing_step_work example and crossing_step test.",
       "dimensions": {
         "crossings": { "description": "carts rolling along their own roads, three raiders each, started by their own player who then walked off" },
         "idle": { "description": "players standing far from every road and carter" }
@@ -917,7 +917,7 @@
           "name": "crossing_raiders_visited",
           "unit": "raiders",
           "signal": "operation-count",
-          "notes": "ZoneTickWork::crossing_raiders_visited: each raider of a crossing under way or settling once (three a crossing here and in Greyhaven), none without one.",
+          "notes": "ZoneTickWork::crossing_raiders_visited: each raider of a crossing under way once (three a crossing here and in Greyhaven), none without one.",
           "budget": { "max": 24 },
           "growth": [
             { "dimension": "crossings", "bound": "linear" },

@@ -202,12 +202,6 @@ impl DepthsRun {
         u8::try_from(self.roster.len()).unwrap_or(u8::MAX)
     }
 
-    /// Whether Captain Thorn has fallen: the run's fighting is over (#404 part 3).
-    #[must_use]
-    pub const fn completed(&self) -> bool {
-        self.boss.outcome.is_some()
-    }
-
     /// Whether `character` is part of the frozen roster.
     #[must_use]
     pub fn admits(&self, character: &CharacterId) -> bool {

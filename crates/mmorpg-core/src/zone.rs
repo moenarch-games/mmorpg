@@ -408,8 +408,8 @@ pub struct ZoneTickWork {
     pub supply_members_visited: usize,
     /// Crossings the crossing step visited (#1019): each content crossing once, every tick.
     pub crossings_visited: usize,
-    /// Crossing raiders the crossing step visited (#1019): each raider of a crossing under way or
-    /// settling once.
+    /// Crossing raiders the crossing step visited (#1019): each raider of a crossing under
+    /// way once.
     pub crossing_raiders_visited: usize,
     /// Standing smoke clouds the smoke step visited (#949): each once, and none while none stands.
     pub smoke_clouds_visited: usize,
