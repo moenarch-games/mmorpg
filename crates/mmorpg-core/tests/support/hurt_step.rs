@@ -9,6 +9,8 @@
 
 use std::{error::Error, sync::Arc};
 
+use crate::work_ground;
+
 use mmorpg_core::{
     CreatureBehaviour, CreatureFamily, CreatureId, CreatureSpawn, CreatureTemplate,
     CreatureTemplateId, SpawnGrid, StaticCollider, ZoneAreas, ZoneCommand, ZoneContent,
@@ -54,13 +56,12 @@ pub struct HurtStepRun {
 
 /// Where player `index` (from 0) stands: a row along X, 10 m apart.
 fn spot(index: usize) -> Result<[i32; 2], Box<dyn Error>> {
-    Ok([i32::try_from(index)? * 1_000 - 8_000, 0])
+    work_ground::row(index, -8_000)
 }
 
 /// Where the crowd stands round a fighter (units from its feet; it faces +Z): beside it,
 /// behind it and beside its wolf, inside the strikes' broad reach and out of the fist's path.
-/// The ring stands 20 cm further out than before #1764: the zone's reach tolerance makes the
-/// fist's path 10 cm wider, and the wolves at 1.8 m beside it came within its bound.
+/// The 10 cm reach tolerance widens that path: a body 1.8 m beside the fighter is in its bound.
 pub const CROWD: [[i32; 2]; 8] = [
     [-190, -67],
     [190, -67],
@@ -128,12 +129,7 @@ fn content(pairs: usize, idle: usize, crowd: usize) -> Result<Arc<ZoneContent>, 
     }
     // Sleepers far south, beyond every player's wake radius.
     for index in 0..idle {
-        let value = i32::try_from(index)?;
-        let at = [
-            (value % 16) * 1_500 - 12_000,
-            -30_000 - (value / 16) * 1_500,
-        ];
-        spawns.push(spawn(spawns.len(), at, NORTH)?);
+        spawns.push(spawn(spawns.len(), work_ground::far_south(index)?, NORTH)?);
     }
     Ok(Arc::new(
         ZoneContent::new(

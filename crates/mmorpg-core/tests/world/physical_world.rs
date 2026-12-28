@@ -1,15 +1,10 @@
 use std::sync::Arc;
 
+use mmorpg_core::trig::facing::{EAST, NORTH, SOUTH, WEST};
 use mmorpg_core::{
     MAX_CONTENT_COORDINATE_UNITS, MAX_PLAYERS_PER_ZONE, PLAYER_HALF_EXTENTS_UNITS, SpawnGrid,
     StaticCollider, ZoneCommand, ZoneDefinition, ZoneId, ZoneSimulation,
 };
-
-/// World-axis headings for forward movement: yaw 0 faces +Z, 90° faces +X.
-const EAST: u16 = 16_384;
-const WEST: u16 = 49_152;
-const TOWARD_POSITIVE_Z: u16 = 0;
-const TOWARD_NEGATIVE_Z: u16 = 32_768;
 
 fn run(facing: u16) -> ZoneCommand {
     ZoneCommand::Move {
@@ -178,12 +173,7 @@ fn world_limits_hold_bodies_in_the_compact_range_on_unenclosed_content() {
     // Default content has no colliders and no gravity. Each player runs along
     // one horizontal axis until the 4 km limit stops it (#424).
     let mut open = ZoneSimulation::new(ZoneId::new(1));
-    for (player_id, facing) in [
-        (1, WEST),
-        (2, EAST),
-        (3, TOWARD_NEGATIVE_Z),
-        (4, TOWARD_POSITIVE_Z),
-    ] {
+    for (player_id, facing) in [(1, WEST), (2, EAST), (3, NORTH), (4, SOUTH)] {
         open.add_player(player_id).unwrap();
         open.apply_command(player_id, 1, run(facing)).unwrap();
     }
@@ -220,8 +210,7 @@ fn world_limits_hold_bodies_in_the_compact_range_on_unenclosed_content() {
     }
 
     // Gravity without ground or ceiling carries a body to the floor or ceiling limit. It starts
-    // 320 m short of the limit: a 1 km fall (#424) reaches about 130 m/s, where Rapier's
-    // controller no longer stops within a unit of the ceiling slab.
+    // 320 m short of the limit, so it arrives within the 10 s run.
     let g = mmorpg_core::STANDARD_GRAVITY[1];
     for (gravity, y) in [(g, -limit + half_y), (-g, limit - half_y)] {
         let definition = ZoneDefinition::new([0, gravity, 0], Vec::new()).unwrap();
@@ -235,8 +224,6 @@ fn world_limits_hold_bodies_in_the_compact_range_on_unenclosed_content() {
             zone.advance_tick().unwrap();
         }
         let player = &zone.snapshot().unwrap().players[0];
-        // Rapier's controller stops a rising body near the ceiling: within a unit at 320 m, but
-        // 1 km from the origin (#424) it overshoots into the slab by up to 0.6 m.
         let [x, at, z] = mmorpg_core::physics::to_units(player.position);
         assert!(
             [x, z] == [0, 0] && (at - y).abs() <= 60,

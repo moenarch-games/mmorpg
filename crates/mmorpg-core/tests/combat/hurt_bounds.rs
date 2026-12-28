@@ -7,9 +7,10 @@ use std::sync::Arc;
 
 use mmorpg_core::{
     CanonicalZoneSnapshot, CreatureBehaviour, CreatureFamily, CreatureSpawn, CreatureTemplate,
-    CreatureTemplateId, EntityRef, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, ZoneSnapshot,
+    CreatureTemplateId, EntityRef, ZoneEvent, ZoneId, ZoneSimulation, ZoneSnapshot,
 };
 use support::arena::{self, BOAR, WOLF};
+use support::classes;
 
 #[path = "../support/hurt_step.rs"]
 mod workload;
@@ -25,7 +26,6 @@ struct Work {
     bound_tests: usize,
     rejections: usize,
     bodies: usize,
-    distance_evaluations: usize,
 }
 
 /// Runs `ticks` ticks of `zone` with every one of its `fighters` pressing its swing each tick.
@@ -40,7 +40,6 @@ fn run(mut zone: ZoneSimulation, fighters: usize, ticks: usize, bounds: bool) ->
         work.bound_tests += done.hurt_bound_tests;
         work.rejections += done.hurt_bound_rejections;
         work.bodies += done.hurt_bodies_placed;
-        work.distance_evaluations += done.hurt_distance_evaluations;
         let views = (1..=fighters)
             .map(|player| {
                 zone.snapshot_for_player(u32::try_from(player).unwrap())
@@ -109,7 +108,6 @@ fn a_crowded_fight_lands_the_same_blows_with_the_bounds_on_and_off() {
     let (on, with) = run(zone(), pairs, ticks, true);
     let (off, without) = run(zone(), pairs, ticks, false);
     assert_same(&on, &off);
-    println!("crowded fight, bounds on: {with:?}; off: {without:?}");
     assert!(landed(&on) >= pairs, "the fighters' blows land");
     assert!(fighters_hurt(&on) > 0, "the wolves bite back");
     assert!(with.rejections > 0 && without.bound_tests == 0);
@@ -162,19 +160,7 @@ fn boundary_zone(fighters: usize) -> ZoneSimulation {
             }
         })
         .collect();
-    let content: Arc<ZoneContent> = Arc::new(
-        ZoneContent::new(
-            arena::ground(),
-            Default::default(),
-            templates,
-            spawns,
-            vec![],
-            arena::GRAVEYARD,
-        )
-        .unwrap()
-        .with_creature_abilities(Default::default())
-        .unwrap(),
-    );
+    let content = classes::arena(templates, spawns);
     let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
     for player in 1..=fighters {
         zone.add_player(u32::try_from(player).unwrap()).unwrap();
@@ -201,9 +187,8 @@ fn boundary_zone(fighters: usize) -> ZoneSimulation {
 fn contacts_at_the_edge_of_a_strike_land_alike_with_the_bounds_on_and_off() {
     let (fighters, ticks) = (24, 240);
     let (on, with) = run(boundary_zone(fighters), fighters, ticks, true);
-    let (off, without) = run(boundary_zone(fighters), fighters, ticks, false);
+    let (off, _) = run(boundary_zone(fighters), fighters, ticks, false);
     assert_same(&on, &off);
-    println!("edge contacts, bounds on: {with:?}; off: {without:?}");
     let last = &on.last().expect("ticks").0;
     let struck = last
         .creatures

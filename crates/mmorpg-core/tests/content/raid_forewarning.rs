@@ -3,13 +3,15 @@
 //! reports to the east gate guard, braces on the barn once the guards are warned, a readiness that
 //! softens every raider's hit without saving an unopposed barn, and that retires with its incident
 //! or expires with a false alarm. None of it cancels, postpones or rewards anything.
+use super::raid_aftermath::{purse, zone_at};
+use crate::support::restored;
+
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 use mmorpg_core::raid::{raid_night, signs_night};
 use mmorpg_core::{
     DAY_TICKS, ErrorCode, PlayerId, RaidNotice, RaidOutcome, RaidPrep, RaidState, ZONE_START_TIME,
-    ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
+    ZoneCommand, ZoneEvent, ZoneSimulation,
 };
 use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_greyhaven::incidents::raid as tuning;
@@ -54,32 +56,6 @@ fn evening(from: u64, time: u32, signs: bool, raid: bool) -> u64 {
         .unwrap()
 }
 
-/// A zone at `tick` with reward tracking and players standing at `feet`.
-fn zone_at(tick: u64, feet: &[[i32; 2]]) -> ZoneSimulation {
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
-    zone.enable_reward_tracking(64, 16).unwrap();
-    for (index, _) in feet.iter().enumerate() {
-        zone.add_player(u32::try_from(index).unwrap() + 1).unwrap();
-    }
-    let mut state = zone.snapshot().unwrap();
-    state.tick = tick;
-    for (player, at) in state.players.iter_mut().zip(feet) {
-        player.position = mmorpg_core::physics::from_units([at[0], 1_190, at[1]]);
-        // The farm was discovered before (#916): only raid rewards count here.
-        player.discoveries = zone.content().discoveries().iter().copied().collect();
-    }
-    ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap()
-}
-
-fn restored(
-    zone: &ZoneSimulation,
-    edit: impl FnOnce(&mut mmorpg_core::CanonicalZoneSnapshot),
-) -> ZoneSimulation {
-    let mut state = zone.snapshot().unwrap();
-    edit(&mut state);
-    ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap()
-}
-
 fn move_to(zone: &ZoneSimulation, player: PlayerId, at: [i32; 2]) -> ZoneSimulation {
     restored(zone, |state| {
         let record = state
@@ -117,17 +93,6 @@ fn prepare(zone: &mut ZoneSimulation, player: PlayerId, sequence: u32, prep: Rai
         .unwrap();
     zone.advance_tick().unwrap();
     reply(zone, player)
-}
-
-/// `(level, xp, copper)` of a player.
-fn purse(zone: &ZoneSimulation, player: PlayerId) -> (u8, u32, u32) {
-    let state = zone.snapshot().unwrap();
-    let record = state
-        .players
-        .iter()
-        .find(|record| record.player_id == player)
-        .unwrap();
-    (record.combat.level, record.combat.experience, record.copper)
 }
 
 /// By the east gate guard, the lookout, within 150 m of the barn but well away from the raiders.

@@ -1,14 +1,14 @@
 //! Capped server rewind of timed swings' hits on bodies (#680, Atlas 5.9.i680): the zone
 //! rewinds a sweep by the lateness it measured itself plus the clients' interpolation, never
 //! beyond the match's cap, never for clashes, and a restored zone rewinds exactly alike.
+use super::timed_swing::{self, health};
 use crate::support;
 
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CLIENT_INTERPOLATION_TICKS, ClashKind, EntityRef, HitRewind, PlayerCombatPolicy, PlayerId,
-    StrikeAim, StrikeHeight, StrikeSide, TimedCombat, ZoneCommand, ZoneContent, ZoneEvent, ZoneId,
-    ZoneSimulation,
+    CLIENT_INTERPOLATION_TICKS, ClashKind, EntityRef, HitRewind, PlayerId, StrikeAim, StrikeHeight,
+    StrikeSide, TimedCombat, ZoneCommand, ZoneContent, ZoneEvent, ZoneSimulation,
 };
 
 const EAST: u16 = 16_384;
@@ -22,44 +22,21 @@ fn arena(rewind: bool) -> Arc<ZoneContent> {
 }
 
 fn arena_with(rewind: Option<HitRewind>) -> Arc<ZoneContent> {
-    let content = ZoneContent::new(
-        support::arena::ground(),
-        mmorpg_core::ZoneAreas::default(),
-        vec![],
-        vec![],
-        vec![],
-        [0, 0],
-    )
-    .unwrap()
-    .with_creature_abilities(vec![])
-    .unwrap()
-    .with_player_combat(PlayerCombatPolicy::FreeForAll)
-    .with_timed_combat(TimedCombat::ARENA)
-    .unwrap();
-    Arc::new(match rewind {
-        Some(rewind) => content.with_hit_rewind(rewind).unwrap(),
+    let content = timed_swing::arena(true);
+    match rewind {
+        Some(rewind) => Arc::new(
+            Arc::unwrap_or_clone(content)
+                .with_hit_rewind(rewind)
+                .unwrap(),
+        ),
         None => content,
-    })
+    }
 }
 
 /// Two Wardens `gap` units apart on X, player 1 west facing east; 30 idle ticks pass so
 /// observations may lag.
 fn duel(content: &Arc<ZoneContent>, gap: i32) -> ZoneSimulation {
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(content)).unwrap();
-    for player in [1, 2] {
-        zone.add_player(player).unwrap();
-        zone.apply_command(player, 1, ZoneCommand::ChooseClass { class: 0, sex: 0 })
-            .unwrap();
-    }
-    zone.advance_tick().unwrap();
-    let mut state = zone.snapshot().unwrap();
-    for (index, player) in state.players.iter_mut().enumerate() {
-        player.position = mmorpg_core::physics::from_units([index as i32 * gap, 90, -2_000]);
-        player.combat.level = 10;
-        player.combat.abilities.resource = 100;
-        player.facing = if index == 0 { EAST } else { WEST };
-    }
-    let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(content)).unwrap();
+    let mut zone = timed_swing::duel(content, [0, 0], gap);
     for _ in 0..30 {
         zone.advance_tick().unwrap();
     }
@@ -94,10 +71,6 @@ fn run_east(zone: &mut ZoneSimulation, player: PlayerId, sequence: u32) {
         },
     )
     .unwrap();
-}
-
-fn health(zone: &ZoneSimulation, player: PlayerId) -> u32 {
-    zone.snapshot_for_player(player).unwrap().viewer.health
 }
 
 fn swing_ticks(zone: &ZoneSimulation) -> u16 {
@@ -151,8 +124,6 @@ fn a_rewound_sweep_strikes_a_body_that_ran_out_of_reach_within_the_cap() {
 fn a_body_out_of_reach_further_back_than_the_cap_is_not_struck() {
     // Running from early in the wind-up, player 2 was last in reach more than the cap ago:
     // however late the strike claims to be, the rewind stops at the cap.
-    // (#1645: its running legs reach a tick further back than its standing body did; #1802: the arc
-    // thrust reaches further, so it flees later.)
     let flee = 8;
     assert_eq!(chase(&arena(true), REACHED, flee, 20), (false, 9));
     // A match allowing the longest rewind would have struck it.
@@ -161,15 +132,7 @@ fn a_body_out_of_reach_further_back_than_the_cap_is_not_struck() {
     }));
     assert_eq!(chase(&longest, REACHED, flee, 20), (true, 11));
     // No match may allow more.
-    let content = ZoneContent::new(
-        support::arena::ground(),
-        mmorpg_core::ZoneAreas::default(),
-        vec![],
-        vec![],
-        vec![],
-        [0, 0],
-    )
-    .unwrap();
+    let content = support::arena::free_for_all();
     assert!(
         content
             .clone()

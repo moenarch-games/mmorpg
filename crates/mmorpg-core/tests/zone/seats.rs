@@ -1,19 +1,18 @@
 //! Sitting on the ground and on Greyhaven's seats (#619): a chair moves the sitter to its spot,
 //! a held seat refuses, residents take theirs by their routines, and a sit survives recovery.
+use super::private_home::at;
+use crate::support::refusals;
+
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CanonicalPlayerSnapshot, DAY_TICKS, ErrorCode, NpcId, PlayerId, PostureView, Seat, SeatId,
-    Sitting, ZONE_START_TIME, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
+    CanonicalPlayerSnapshot, ErrorCode, NpcId, PlayerId, PostureView, Seat, SeatId, Sitting,
+    ZoneCommand, ZoneContent, ZoneId, ZoneSimulation,
 };
 use mmorpg_greyhaven::greyhaven_vale;
 
 const P: PlayerId = 1;
 const OTHER: PlayerId = 2;
-
-fn at(time: u32) -> u64 {
-    u64::from((time + DAY_TICKS - ZONE_START_TIME) % DAY_TICKS)
-}
 
 /// A zone at `tick` with players standing on the ground at `spots`, settled.
 fn zone(tick: u64, spots: &[[i32; 2]]) -> ZoneSimulation {
@@ -48,18 +47,6 @@ fn sitting(zone: &ZoneSimulation, id: PlayerId) -> Sitting {
     player(zone, id).combat.sitting
 }
 
-fn errors(zone: &ZoneSimulation, player: PlayerId) -> Vec<ErrorCode> {
-    zone.snapshot_for_player(player)
-        .unwrap()
-        .events
-        .into_iter()
-        .filter_map(|event| match event {
-            ZoneEvent::Error { code, .. } => Some(code),
-            _ => None,
-        })
-        .collect()
-}
-
 fn send(zone: &mut ZoneSimulation, player: PlayerId, sequence: u32, command: ZoneCommand) {
     zone.apply_command(player, sequence, command).unwrap();
     zone.advance_tick().unwrap();
@@ -76,23 +63,10 @@ fn posture(zone: &ZoneSimulation, viewer: PlayerId, entity: mmorpg_core::EntityR
         .posture
 }
 
-/// The seat routine NPC `npc` sits on now: standing still at one of its routine's seats.
-fn npc_seat(zone: &ZoneSimulation, npc: NpcId) -> Option<SeatId> {
-    let content = zone.content();
-    let routine = content.routine(npc)?;
-    let placement = zone.npc_placement(npc)?;
-    if placement.velocity != [0, 0] {
-        return None;
-    }
-    [routine.home_seat, routine.work_seat]
-        .into_iter()
-        .chain(routine.errands.iter().map(|errand| errand.seat))
-        .flatten()
-        .find(|&id| {
-            content
-                .seat(id)
-                .is_some_and(|seat| seat.stand == placement.position)
-        })
+/// Whether NPC `npc` sits at `seat` now: standing still at its spot.
+fn seated(zone: &ZoneSimulation, npc: NpcId, seat: &Seat) -> bool {
+    zone.npc_placement(npc)
+        .is_some_and(|at| at.velocity == [0, 0] && at.position == seat.stand)
 }
 
 const GROUND: ZoneCommand = ZoneCommand::Sit { seat: None };
@@ -160,7 +134,7 @@ fn a_chair_moves_the_sitter_to_its_spot_and_a_held_seat_refuses() {
     assert_eq!(sitter.facing, seat.facing);
     // The other player is refused with the clear code and stays standing.
     send(&mut z, OTHER, 1, take);
-    assert_eq!(errors(&z, OTHER), [ErrorCode::SeatTaken]);
+    assert_eq!(refusals(&z, OTHER), [ErrorCode::SeatTaken]);
     assert_eq!(sitting(&z, OTHER), Sitting::No);
     // The projection names the seat by where the body stands.
     assert_eq!(
@@ -181,7 +155,7 @@ fn a_seat_out_of_reach_is_refused() {
             seat: Some(seat.id),
         },
     );
-    assert_eq!(errors(&z, P), [ErrorCode::OutOfRange]);
+    assert_eq!(refusals(&z, P), [ErrorCode::OutOfRange]);
     assert_eq!(sitting(&z, P), Sitting::No);
 }
 
@@ -218,7 +192,7 @@ fn residents_sit_at_their_seats_by_their_routines_and_a_held_seat_is_theirs() {
     // Finn is on the bench from the morning, and refuses a player his place.
     let seat = *content.seat(SeatId::new(1)).unwrap();
     let mut z = zone(0, &[[seat.stand[0] + 60, seat.stand[1] + 60]]);
-    assert_eq!(npc_seat(&z, finn), Some(seat.id));
+    assert!(seated(&z, finn, &seat));
     assert_eq!(
         posture(&z, P, mmorpg_core::EntityRef::Npc(finn)),
         PostureView::Sitting
@@ -231,19 +205,18 @@ fn residents_sit_at_their_seats_by_their_routines_and_a_held_seat_is_theirs() {
             seat: Some(seat.id),
         },
     );
-    assert_eq!(errors(&z, P), [ErrorCode::SeatTaken]);
+    assert_eq!(refusals(&z, P), [ErrorCode::SeatTaken]);
     // Hilda takes her chair for the night …
     let chair = *content.seat(SeatId::new(3)).unwrap();
     let beside = [chair.stand[0] + 80, chair.stand[1]];
     let night = at(mmorpg_core::DUSK + mmorpg_core::HOUR_TICKS);
-    assert_eq!(
-        npc_seat(&zone(night, &[beside]), hilda),
-        Some(chair.id),
+    assert!(
+        seated(&zone(night, &[beside]), hilda, &chair),
         "she is home by this hour"
     );
     // … and a player on it stands up as she arrives: taken while she walks home at dusk.
     let mut z = zone(at(mmorpg_core::DUSK), &[beside]);
-    assert_eq!(npc_seat(&z, hilda), None, "she is on her way");
+    assert!(!seated(&z, hilda, &chair), "she is on her way");
     send(
         &mut z,
         P,
@@ -254,7 +227,7 @@ fn residents_sit_at_their_seats_by_their_routines_and_a_held_seat_is_theirs() {
     );
     assert_eq!(sitting(&z, P), Sitting::On(chair.id));
     let mut walked = 0;
-    while npc_seat(&z, hilda).is_none() {
+    while !seated(&z, hilda, &chair) {
         assert!(
             walked < mmorpg_core::HOUR_TICKS,
             "she reaches her chair by night"
@@ -268,7 +241,7 @@ fn residents_sit_at_their_seats_by_their_routines_and_a_held_seat_is_theirs() {
     z.advance_tick().unwrap();
     assert_eq!(sitting(&z, P), Sitting::No);
     // By day she is at her tannery and sits on nothing.
-    assert_eq!(npc_seat(&zone(0, &[STILL]), hilda), None);
+    assert!(!seated(&zone(0, &[STILL]), hilda, &chair));
 }
 
 #[test]

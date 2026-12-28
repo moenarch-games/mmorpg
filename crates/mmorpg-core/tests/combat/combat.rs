@@ -83,13 +83,7 @@ impl Session {
     }
 
     fn creature(&self, id: CreatureId) -> CanonicalCreatureSnapshot {
-        self.zone
-            .snapshot()
-            .unwrap()
-            .creatures
-            .into_iter()
-            .find(|creature| creature.creature_id == id)
-            .unwrap()
+        support::creature(&self.zone, id)
     }
 
     fn health(&self) -> u32 {
@@ -815,8 +809,6 @@ fn a_swing_hits_everything_in_its_arc_and_whiffs_without_anyone() {
             _ => None,
         })
         .collect();
-    // The joint-limited Sword_Regular_A (#1638) reaches the west boar a tick later than it
-    // did, on the tick it also meets the north-west one.
     assert_eq!(
         swung,
         [

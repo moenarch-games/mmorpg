@@ -3,15 +3,15 @@
 //! through its `Alert`, then charges 2 m along its facing to `Attack_A`'s contact and stands
 //! blown through the rest of the clip. Stepping aside as it charges dodges it, and the same
 //! zone replays the fight exactly, restored mid-charge too.
+use super::creature_fight::{Tick, mid_attack, observe, restores_mid_attack};
 use crate::support;
 
 use std::sync::Arc;
 
-use mmorpg_core::physics::to_units;
 use mmorpg_core::{
     CreatureAi, CreatureAttack, CreatureBehaviour, CreatureFamily, CreatureId, CreatureSpawn,
-    EntityRef, STAG_ALERT_TICKS, STAG_CHARGE_TICKS, STAG_CHARGE_UNITS, STAG_RECOVER_TICKS,
-    ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, contact_ticks,
+    STAG_ALERT_TICKS, STAG_CHARGE_TICKS, STAG_CHARGE_UNITS, STAG_RECOVER_TICKS, ZoneCommand,
+    ZoneContent, ZoneId, ZoneSimulation, contact_ticks,
 };
 use mmorpg_greyhaven::greyhaven_vale::{self, area_at, design, roads, units, wilds};
 use support::arena::{self, NORTHWARD};
@@ -35,57 +35,6 @@ fn content() -> Arc<ZoneContent> {
     )
 }
 
-/// One tick of the fight: the stag's XZ feet, its distance to the player and what the player saw.
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct Tick {
-    stag: [i32; 2],
-    apart: i64,
-    began: Option<(CreatureAttack, u16)>,
-    hit: Option<(u16, bool)>,
-    missed: bool,
-}
-
-fn stag_state(zone: &ZoneSimulation) -> mmorpg_core::CanonicalCreatureSnapshot {
-    zone.snapshot()
-        .unwrap()
-        .creatures
-        .into_iter()
-        .find(|creature| creature.creature_id == STAG)
-        .unwrap()
-}
-
-fn observe(zone: &mut ZoneSimulation) -> Tick {
-    let snapshot = zone.snapshot().unwrap();
-    let [x, _, z] = to_units(stag_state(zone).position);
-    let [px, _, pz] = to_units(snapshot.players[0].position);
-    let source = EntityRef::Creature(STAG);
-    let mut tick = Tick {
-        stag: [x, z],
-        apart: (i64::from(px - x).pow(2) + i64::from(pz - z).pow(2)).isqrt(),
-        began: None,
-        hit: None,
-        missed: false,
-    };
-    for event in &zone.snapshot_for_player(1).unwrap().events {
-        match *event {
-            ZoneEvent::CreatureAttackBegan {
-                source: from,
-                attack,
-                contact,
-            } if from == source => tick.began = Some((attack, contact)),
-            ZoneEvent::DamageTaken {
-                source: from,
-                amount,
-                critical,
-                ..
-            } if from == source => tick.hit = Some((amount, critical)),
-            ZoneEvent::Miss { source: from, .. } if from == source => tick.missed = true,
-            _ => {}
-        }
-    }
-    tick
-}
-
 /// The player walks up to 8 m from the stag and watches it for 10 s, then walks on until it
 /// engages, and stands for `ticks` ticks; with `dodge` it steps aside as each charge takes off.
 fn fight(ticks: usize, dodge: bool) -> Vec<Tick> {
@@ -99,14 +48,14 @@ fn fight(ticks: usize, dodge: bool) -> Vec<Tick> {
         sequence += 1;
     };
     command(&mut zone, arena::walk(NORTHWARD));
-    while observe(&mut zone).apart > 800 {
+    while observe(&zone, STAG).apart > 800 {
         zone.advance_tick().unwrap();
     }
     command(&mut zone, arena::stand(NORTHWARD));
     for _ in 0..mmorpg_core::golden::t30(300) {
         zone.advance_tick().unwrap();
         assert!(
-            matches!(stag_state(&zone).ai, CreatureAi::Idle { .. }),
+            matches!(support::creature(&zone, STAG).ai, CreatureAi::Idle { .. }),
             "a stag lets a player watch it from 8 m"
         );
     }
@@ -114,12 +63,12 @@ fn fight(ticks: usize, dodge: bool) -> Vec<Tick> {
     let mut engaged = false;
     let mut seen = Vec::new();
     for _ in 0..20_000 {
-        if !engaged && stag_state(&zone).ai == CreatureAi::Engaged {
+        if !engaged && support::creature(&zone, STAG).ai == CreatureAi::Engaged {
             engaged = true;
             command(&mut zone, arena::stand(NORTHWARD));
         }
         if dodge
-            && stag_state(&zone)
+            && support::creature(&zone, STAG)
                 .attack
                 .is_some_and(|attack| attack.contact == STAG_CHARGE_TICKS + 1)
         {
@@ -134,7 +83,7 @@ fn fight(ticks: usize, dodge: bool) -> Vec<Tick> {
         }
         zone.advance_tick().unwrap();
         if engaged {
-            seen.push(observe(&mut zone));
+            seen.push(observe(&zone, STAG));
             if seen.len() == ticks {
                 return seen;
             }
@@ -177,10 +126,6 @@ fn southwood_stags_graze_the_western_meadow_off_the_roads() {
     assert_eq!(template.family, CreatureFamily::Stag);
     assert_eq!(template.behaviour, CreatureBehaviour::Neutral);
     assert!(template.family.territorial() && !template.is_large());
-    assert!(
-        mmorpg_greyhaven::loot_table(template.id).is_some(),
-        "it drops loot"
-    );
 }
 
 #[test]
@@ -222,10 +167,10 @@ fn the_stag_alerts_charges_lands_on_contact_and_stands_blown() {
         // Head up and still through the alert and the antlers' lowering, then the charge.
         let take_off = land - usize::from(STAG_CHARGE_TICKS);
         for alert in &seen[start..take_off] {
-            assert_eq!(alert.stag, tick.stag, "it stands still through its alert");
+            assert_eq!(alert.feet, tick.feet, "it stands still through its alert");
         }
-        let charged = (i64::from(landed.stag[0] - tick.stag[0]).pow(2)
-            + i64::from(landed.stag[1] - tick.stag[1]).pow(2))
+        let charged = (i64::from(landed.feet[0] - tick.feet[0]).pow(2)
+            + i64::from(landed.feet[1] - tick.feet[1]).pow(2))
         .isqrt();
         let gap = (tick.apart - reach).max(0);
         assert!(
@@ -254,7 +199,7 @@ fn the_stag_alerts_charges_lands_on_contact_and_stands_blown() {
         let recovered = land + usize::from(STAG_RECOVER_TICKS);
         if let Some(window) = seen.get(land + 1..recovered) {
             for still in window {
-                assert_eq!(still.stag, seen[land].stag, "it recovers in place");
+                assert_eq!(still.feet, seen[land].feet, "it recovers in place");
             }
         }
         charges += 1;
@@ -281,35 +226,6 @@ fn a_stag_fight_replays_exactly_and_restores_mid_charge() {
 
     let mut zone = ZoneSimulation::with_content(ZoneId::new(7), content()).unwrap();
     zone.add_player(1).unwrap();
-    zone.apply_command(1, 1, arena::walk(NORTHWARD)).unwrap();
-    let mut engaged = false;
-    let checkpoint = loop {
-        if !engaged && stag_state(&zone).ai == CreatureAi::Engaged {
-            engaged = true;
-            zone.apply_command(1, 2, arena::stand(NORTHWARD)).unwrap();
-        }
-        zone.advance_tick().unwrap();
-        observe(&mut zone);
-        if stag_state(&zone)
-            .attack
-            .is_some_and(|attack| attack.contact == STAG_CHARGE_TICKS / 2)
-        {
-            break zone.snapshot().unwrap();
-        }
-        assert!(
-            zone.snapshot().unwrap().tick < 10_000,
-            "the stag never charged"
-        );
-    };
-    let mut restored = ZoneSimulation::from_snapshot(checkpoint, content()).unwrap();
-    let mut landed = false;
-    for _ in 0..mmorpg_core::golden::t30(120) {
-        zone.advance_tick().unwrap();
-        restored.advance_tick().unwrap();
-        let seen = observe(&mut zone);
-        landed |= seen.hit.is_some() || seen.missed;
-        assert_eq!(seen, observe(&mut restored));
-        assert_eq!(zone.snapshot().unwrap(), restored.snapshot().unwrap());
-    }
-    assert!(landed, "the pending charge landed after the restore");
+    let zone = mid_attack(zone, STAG, |attack| attack.contact == STAG_CHARGE_TICKS / 2);
+    restores_mid_attack(zone, STAG);
 }

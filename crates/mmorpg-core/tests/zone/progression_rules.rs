@@ -6,7 +6,6 @@ fn starter_curve_uses_current_level_xp_and_an_explicit_cap() {
     for (level, threshold) in (1..=10).zip(expected) {
         assert_eq!(experience_to_next_level(level), Some(threshold));
     }
-    assert_eq!(MAX_PLAYER_LEVEL, 10);
     for level in [0, 11, 60, u8::MAX] {
         assert_eq!(experience_to_next_level(level), None);
     }

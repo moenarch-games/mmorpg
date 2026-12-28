@@ -1,22 +1,18 @@
 //! Moving platforms (#56): Greyhaven's mill hoist carries a player standing on it up to the
 //! windmill's gallery, the player walks off onto it, the hoist sinks back without them, and a
 //! zone restored mid-ride continues exactly (Atlas 2.1.5).
+use crate::support::placed;
 
 use std::sync::Arc;
 
-use mmorpg_core::{PlatformPhase, ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_core::trig::facing::EAST;
+use mmorpg_core::{PlatformPhase, ZoneCommand, ZoneSimulation};
 use mmorpg_greyhaven::greyhaven_vale::{self, MILL_HOIST, basin::TERRACE_Y};
-
-const EAST: u16 = 16_384;
 
 /// Greyhaven with player 1 standing on the resting hoist.
 fn zone_on_the_hoist() -> ZoneSimulation {
-    let content = greyhaven_vale::content();
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-    zone.add_player(1).unwrap();
-    let mut state = zone.snapshot().unwrap();
-    state.players[0].position = [8_800.0, (TERRACE_Y + 90) as f32, 1_748.0];
-    ZoneSimulation::from_snapshot(state, content).unwrap()
+    let centre = [8_800.0, (TERRACE_Y + 90) as f32, 1_748.0];
+    placed(greyhaven_vale::content(), centre)
 }
 
 fn player_at(zone: &ZoneSimulation) -> [f32; 3] {

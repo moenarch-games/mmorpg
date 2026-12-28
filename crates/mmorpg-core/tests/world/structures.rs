@@ -7,10 +7,10 @@ use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
-    CreatureId, EntityRef, PieceId, PieceStage, PieceView, StructurePiece, StructureSite,
-    ZoneCommand, ZoneContent, ZoneId, ZoneSimulation,
+    CreatureId, EntityRef, PieceId, PieceStage, PieceView, ZoneCommand, ZoneContent, ZoneSimulation,
 };
-use support::arena::{self, BOAR};
+use support::solo::{Solo, solo};
+use support::{arena, props};
 
 const ARCANIST: u8 = 2;
 const RANGER: u8 = 1;
@@ -25,88 +25,15 @@ fn yaw(x: f64, z: f64) -> u16 {
 
 /// Flat ground, a sturdy neutral boar 14.5 m south between two weak walls and a deck on both.
 fn content(regrowth_ticks: u32) -> Arc<ZoneContent> {
-    let wall = |id: u32, x: i32, rubble| StructurePiece {
-        id: PieceId::new(id),
-        site: 1,
-        body: 50 + id,
-        position: [x, 125, -1_450],
-        half_extents: [20, 125, 150],
-        health: 10,
-        supports: Vec::new(),
-        name: String::new(),
-        rubble,
-        material: mmorpg_core::PieceMaterial::Timber,
-    };
-    let pieces = vec![
-        wall(1, -300, Some(([-300, 20, -1_450], [40, 20, 150]))),
-        wall(2, 300, None),
-        StructurePiece {
-            id: PieceId::new(3),
-            site: 1,
-            body: 53,
-            position: [0, 265, -1_450],
-            half_extents: [320, 15, 160],
-            health: 10,
-            supports: vec![PieceId::new(1), PieceId::new(2)],
-            name: String::new(),
-            rubble: None,
-            material: mmorpg_core::PieceMaterial::Timber,
-        },
-    ];
-    let content = arena::arena(
-        vec![mmorpg_core::CreatureTemplate {
-            health: 400,
-            ..arena::boar()
-        }],
-        vec![arena::spawn(1, BOAR, [0, -1_450])],
-        Vec::new(),
-    );
-    Arc::new(
-        Arc::unwrap_or_clone(content)
-            .with_creature_abilities(Vec::new())
-            .unwrap()
-            .with_structures(
-                vec![StructureSite {
-                    id: 1,
-                    name: "Test Post".into(),
-                    regrowth_ticks,
-                }],
-                pieces,
-            )
-            .unwrap(),
-    )
+    let rubble = Some(([-300, 20, -1_450], [40, 20, 150]));
+    Arc::new(props::watch_post(Vec::new(), regrowth_ticks, rubble))
 }
 
-struct Player {
-    zone: ZoneSimulation,
-    sequence: u32,
-}
+solo!(Player);
 
 impl Player {
     fn new(content: Arc<ZoneContent>, class: u8) -> Self {
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(9), content).unwrap();
-        zone.add_player(1).unwrap();
-        let zone = support::classes::at_level(zone, 1, 6);
-        let mut player = Self { zone, sequence: 0 };
-        player.send(ZoneCommand::ChooseClass { class, sex: 0 });
-        player.send(arena::stand(SOUTH));
-        player.ticks(1);
-        let mut state = player.zone.snapshot().unwrap();
-        state.players[0].combat.abilities.resource = 100;
-        player.zone =
-            ZoneSimulation::from_snapshot(state, Arc::clone(player.zone.content())).unwrap();
-        player
-    }
-
-    fn send(&mut self, command: ZoneCommand) {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
-    }
-
-    fn ticks(&mut self, count: u32) {
-        for _ in 0..count {
-            self.zone.advance_tick().unwrap();
-        }
+        Self(Solo::hero(content, class, 6, None, SOUTH).charged())
     }
 
     fn pieces(&self) -> Vec<PieceView> {
@@ -130,7 +57,7 @@ impl Player {
             target: Some(EntityRef::Creature(CreatureId::new(1))),
             facing: None,
         });
-        self.ticks(mmorpg_core::golden::t30(50) as _);
+        self.ticks(mmorpg_core::golden::t30(50));
     }
 }
 
@@ -175,16 +102,13 @@ fn a_shot_chips_a_piece() {
     state.creatures[0].position[0] = 3_000.0;
     ranger.zone = ZoneSimulation::from_snapshot(state, Arc::clone(ranger.zone.content())).unwrap();
     // Aimed Shot with no unit in its cone flies along the facing; turn toward the east wall's face.
-    let yaw = |x: f64, z: f64| {
-        ((x.atan2(z) / std::f64::consts::TAU * 65_536.0).round() as i64).rem_euclid(65_536) as u16
-    };
     ranger.send(arena::stand(yaw(280.0, -1_450.0)));
     ranger.send(ZoneCommand::UseAbility {
         ability: ids::AIMED_SHOT.get(),
         target: None,
         facing: None,
     });
-    ranger.ticks(mmorpg_core::golden::t30(40) as _);
+    ranger.ticks(mmorpg_core::golden::t30(40));
     assert_eq!(ranger.health(2), 7, "the arrow chipped the east wall");
     // Seven of ten is still above two thirds: intact, so not projected.
     assert!(ranger.pieces().is_empty());
@@ -200,7 +124,7 @@ fn pieces_regrow_on_their_timer_and_repair_speeds_that_up() {
         if repair {
             // Walk up to the east wall and repair it.
             arcanist.send(arena::walk(yaw(471.0, -1_168.0)));
-            arcanist.ticks(mmorpg_core::golden::t30(60) as _);
+            arcanist.ticks(mmorpg_core::golden::t30(60));
             arcanist.send(arena::stand(SOUTH));
             arcanist.ticks(1);
             arcanist.send(ZoneCommand::Repair {
@@ -214,7 +138,7 @@ fn pieces_regrow_on_their_timer_and_repair_speeds_that_up() {
             assert!(ticks < 400, "the wall regrew");
         }
         // The deck regrows once a wall stands again.
-        arcanist.ticks(mmorpg_core::golden::t30(2) as _);
+        arcanist.ticks(mmorpg_core::golden::t30(2));
         (ticks, arcanist.health(3))
     };
     let (alone, deck) = regrow(false);

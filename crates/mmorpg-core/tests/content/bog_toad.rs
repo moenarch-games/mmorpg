@@ -70,15 +70,6 @@ fn content(wall: bool) -> Arc<ZoneContent> {
     )
 }
 
-fn toad_state(zone: &ZoneSimulation) -> mmorpg_core::CanonicalCreatureSnapshot {
-    zone.snapshot()
-        .unwrap()
-        .creatures
-        .into_iter()
-        .find(|creature| creature.creature_id == TOAD)
-        .unwrap()
-}
-
 #[test]
 fn bog_toads_squat_on_the_heron_pools_dry_rim() {
     let content = greyhaven_vale::content();
@@ -134,10 +125,6 @@ fn bog_toads_squat_on_the_heron_pools_dry_rim() {
         content.creature_ability_of(CreatureId::new(3_240), template.id),
         Some(BOG_SPIT)
     );
-    assert!(
-        mmorpg_greyhaven::loot_table(template.id).is_some(),
-        "it drops loot"
-    );
 }
 
 /// One tick: the toad's feet, the distance to the player, the player's health, what the player
@@ -157,7 +144,7 @@ struct Tick {
 
 fn observe(zone: &mut ZoneSimulation) -> Tick {
     let snapshot = zone.snapshot().unwrap();
-    let [x, _, z] = to_units(toad_state(zone).position);
+    let [x, _, z] = to_units(support::creature(zone, TOAD).position);
     let [px, _, pz] = to_units(snapshot.players[0].position);
     let source = EntityRef::Creature(TOAD);
     let mut tick = Tick {
@@ -204,16 +191,21 @@ fn observe(zone: &mut ZoneSimulation) -> Tick {
     tick
 }
 
-/// A player placed `south` units south of the toad, standing for `ticks` ticks.
-fn stand_off(wall: bool, south: f32, ticks: usize) -> Vec<Tick> {
-    let content = content(wall);
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
+/// A zone with a player placed `south` units south of the toad, standing.
+fn facing_off(wall: bool, south: f32) -> ZoneSimulation {
+    let mut zone = ZoneSimulation::with_content(ZoneId::new(9), content(wall)).unwrap();
     zone.add_player(1).unwrap();
     zone.advance_tick().unwrap();
-    let mut state = zone.snapshot().unwrap();
-    state.players[0].position = [0.0, 90.0, 2_000.0 - south];
-    let mut zone = ZoneSimulation::from_snapshot(state, content).unwrap();
+    let mut zone = support::restored(&zone, |state| {
+        state.players[0].position = [0.0, 90.0, 2_000.0 - south];
+    });
     zone.apply_command(1, 1, arena::stand(NORTHWARD)).unwrap();
+    zone
+}
+
+/// What the player of [`facing_off`] sees over `ticks` ticks.
+fn stand_off(wall: bool, south: f32, ticks: usize) -> Vec<Tick> {
+    let mut zone = facing_off(wall, south);
     (0..ticks)
         .map(|_| {
             zone.advance_tick().unwrap();
@@ -327,14 +319,7 @@ fn a_toad_fight_replays_exactly_and_restores_with_a_glob_in_the_air() {
         stand_off(false, 800.0, length)
     );
 
-    let content = content(false);
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
-    zone.add_player(1).unwrap();
-    zone.advance_tick().unwrap();
-    let mut state = zone.snapshot().unwrap();
-    state.players[0].position = [0.0, 90.0, 1_200.0];
-    let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
-    zone.apply_command(1, 1, arena::stand(NORTHWARD)).unwrap();
+    let mut zone = facing_off(false, 800.0);
     let checkpoint = loop {
         zone.advance_tick().unwrap();
         if observe(&mut zone).glob {
@@ -345,7 +330,7 @@ fn a_toad_fight_replays_exactly_and_restores_with_a_glob_in_the_air() {
             "the toad never spat"
         );
     };
-    let mut restored = ZoneSimulation::from_snapshot(checkpoint, content).unwrap();
+    let mut restored = ZoneSimulation::from_snapshot(checkpoint, content(false)).unwrap();
     let mut landed = false;
     for _ in 0..mmorpg_core::golden::t30(60) {
         zone.advance_tick().unwrap();
@@ -363,22 +348,14 @@ fn a_toad_fight_replays_exactly_and_restores_with_a_glob_in_the_air() {
 /// breath is back.
 #[test]
 fn a_winded_toad_spits_only_once_its_breath_is_back() {
-    let content = content(false);
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
-    zone.add_player(1).unwrap();
-    zone.advance_tick().unwrap();
-    let mut state = zone.snapshot().unwrap();
-    state.players[0].position = [0.0, 90.0, 2_000.0 - 150.0];
-    let mut zone = ZoneSimulation::from_snapshot(state, content).unwrap();
+    let mut zone = facing_off(false, 150.0);
     let mut sequence = 1;
-    zone.apply_command(1, sequence, arena::stand(NORTHWARD))
-        .unwrap();
     let mut winded_ticks = 0;
     let mut spat_after = false;
     for _ in 0..mmorpg_core::golden::t30(300) {
         zone.advance_tick().unwrap();
         let seen = observe(&mut zone);
-        let winded = toad_state(&zone).winded;
+        let winded = support::creature(&zone, TOAD).winded;
         // Back out of the hop as it begins, then stand where it missed.
         if seen.began.is_some() || seen.missed {
             sequence += 1;

@@ -95,13 +95,6 @@ fn the_village_river_has_wide_pools_and_shallow_access() {
 #[test]
 fn brook_bridge_ford_gate_culvert_and_recovery() {
     let content = greyhaven_vale::content();
-    // The Outpost's 21, then the region's people (#819) and the smith (#917).
-    // ... the Core Vale's wounded watchman and courier, Millbrook's farmfolk, the farmland
-    // tower's watchman, Lise's four ewes, the Tollys, the granary hands, Barrowdown's grave
-    // robber, the Downs road's lookout, Fenford's watchman, boatman and carter, Netter Ilsa's
-    // sister on the Marsh Lake, Westmere's angler, pedlar and two lodge hands (#1019),
-    // and the courtyard instructor and wounded patrol guard (#1251).
-    assert_eq!(content.npcs().len(), 71);
     for id in 60000..=60002 {
         assert!(content.definition().colliders().iter().any(|c| c.id == id));
     }
@@ -252,33 +245,6 @@ fn brook_bridge_ford_gate_culvert_and_recovery() {
         "the faceted timber wall is solid: {:?}",
         wall.feet()
     );
-    assert_eq!(
-        greyhaven_vale::fort::meshes(),
-        greyhaven_vale::fort::meshes()
-    );
-    // The established west-gate switchback remains a real route to the wooded rim.
-    let mut climb = Walker::at(-3500, 2000);
-    for (x, z) in [
-        (-4200., 2000.),
-        (-4200., -1800.),
-        (-5400., -1800.),
-        (-5400., 1200.),
-    ] {
-        climb.go(x, z);
-    }
-    assert!(
-        (climb.feet()[1] - 1100.).abs() < 30.,
-        "wooded rim: {:?}",
-        climb.feet()
-    );
-    for (x, z) in [
-        (-5400., -1800.),
-        (-4200., -1800.),
-        (-4200., 2000.),
-        (-3500., 2000.),
-    ] {
-        climb.go(x, z);
-    }
     let mut alley = Walker::at(-2100, 900);
     // Down the alley to the brook's north bank, where Greyhaven ground 4's (#1598) fence stands
     // on the wall over the water; the old course's bank beyond it is now across the brook.

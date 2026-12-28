@@ -81,22 +81,53 @@ pub fn npc(id: u32, position: [i32; 2]) -> Npc {
     }
 }
 
+/// [`npc`] in `role`.
+pub fn resident(id: NpcId, role: NpcRole, position: [i32; 2]) -> Npc {
+    Npc {
+        role,
+        ..npc(id.get(), position)
+    }
+}
+
 /// 200 m of flat ground with gravity; spawn slot 0 is the origin.
 pub fn ground() -> ZoneDefinition {
+    ground_with([0, 0], Vec::new())
+}
+
+/// [`ground`] with spawn slot 0 at `origin` and `colliders` standing on it.
+pub fn ground_with(origin: [i32; 2], colliders: Vec<StaticCollider>) -> ZoneDefinition {
+    let floor = StaticCollider {
+        id: 1,
+        position: [0, -50, 0],
+        half_extents: [10_000, 50, 10_000],
+    };
     ZoneDefinition::with_spawn_grid(
         mmorpg_core::STANDARD_GRAVITY,
         SpawnGrid {
-            origin: [0, 0],
+            origin,
             columns: 32,
             spacing: 100,
         },
-        vec![StaticCollider {
-            id: 1,
-            position: [0, -50, 0],
-            half_extents: [10_000, 50, 10_000],
-        }],
+        std::iter::once(floor).chain(colliders).collect(),
     )
     .expect("test ground is valid")
+}
+
+/// One sturdy neutral wolf (creature 1) at `at` on [`ground`], without creature abilities.
+pub fn neutral_wolf(health: u32, at: [i32; 2]) -> ZoneContent {
+    neutral_wolves(health, &[at])
+}
+
+/// [`neutral_wolf`] at each of `spots`.
+pub fn neutral_wolves(health: u32, spots: &[[i32; 2]]) -> ZoneContent {
+    let template = CreatureTemplate {
+        behaviour: CreatureBehaviour::Neutral,
+        ..wolf(health, [1, 1])
+    };
+    let spawns = (1..).zip(spots).map(|(id, &at)| spawn(id, WOLF, at));
+    Arc::unwrap_or_clone(arena(vec![template], spawns.collect(), Vec::new()))
+        .with_creature_abilities(Default::default())
+        .unwrap()
 }
 
 pub fn arena(
@@ -115,6 +146,13 @@ pub fn arena(
         )
         .expect("test arena is valid"),
     )
+}
+/// [`ground`] with nobody on it, where players fight each other (#679).
+pub fn free_for_all() -> ZoneContent {
+    Arc::unwrap_or_clone(arena(Vec::new(), Vec::new(), Vec::new()))
+        .with_creature_abilities(Vec::new())
+        .unwrap()
+        .with_player_combat(mmorpg_core::PlayerCombatPolicy::FreeForAll)
 }
 
 pub fn walk(facing: u16) -> ZoneCommand {

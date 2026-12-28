@@ -265,12 +265,7 @@ fn lurker_beside_a_diver() -> ZoneSimulation {
 }
 
 fn lurker(zone: &ZoneSimulation) -> mmorpg_core::CanonicalCreatureSnapshot {
-    zone.snapshot()
-        .unwrap()
-        .creatures
-        .into_iter()
-        .find(|creature| creature.creature_id == LURKER)
-        .unwrap()
+    crate::support::creature(zone, LURKER)
 }
 
 #[test]

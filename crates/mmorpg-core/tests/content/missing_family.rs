@@ -6,22 +6,13 @@
 //! Every step is a server-checked command or tick, each objective is credited once, and every
 //! `stand_at` restores the zone from its canonical snapshot, so recovery carries the escort line
 //! and the granary's raid state.
-use crate::support;
+use super::millbrook_defence::notices;
+use super::quest_world::{WARDEN, World, refusal};
 
-use std::collections::BTreeMap;
-use std::sync::Arc;
-
-use mmorpg_core::{
-    CharacterId, CharacterLocation, ErrorCode, EvidenceId, NpcId, PartyMember, PartyRoster,
-    PartyState, QuestId, QuestLog, RaidNotice, RaidOutcome, ZoneCommand, ZoneEvent, ZoneId,
-    ZoneSimulation,
-};
-use mmorpg_greyhaven::greyhaven_vale::{self, granary, quests};
+use mmorpg_core::{ErrorCode, NpcId, QuestId, RaidNotice, RaidOutcome, ZoneCommand, ZoneEvent};
+use mmorpg_greyhaven::greyhaven_vale::{granary, quests};
 use mmorpg_greyhaven::incidents::raid as tuning;
-use support::classes;
 
-const GREYHAVEN: ZoneId = ZoneId::new(1);
-const WARDEN: u8 = 0;
 const NECROMANCER: u8 = 3;
 const ENA: NpcId = granary::GOODWIFE_ENA;
 const HAL: NpcId = granary::HAL_TOLLY;
@@ -49,161 +40,18 @@ fn before(quest: u32) -> Vec<QuestId> {
         .collect()
 }
 
-struct World {
-    zone: ZoneSimulation,
-    sequences: BTreeMap<u32, u32>,
+/// Characters `(player, class)`, each having turned in `completed`, admitted at level 6 by the
+/// Marshal.
+fn admit(players: &[(u32, u8)], completed: &[QuestId]) -> World {
+    World::admit(
+        players
+            .iter()
+            .map(|&(player, class)| (player, class, 6, completed)),
+        |_, _| (),
+    )
 }
 
 impl World {
-    /// Characters `players` of `classes`, each having turned in `completed`, admitted at level 6 by
-    /// the Marshal.
-    fn new(players: &[(u32, u8)], completed: &[QuestId]) -> Self {
-        let content = greyhaven_vale::content();
-        let mut zone = ZoneSimulation::with_content(GREYHAVEN, Arc::clone(&content)).unwrap();
-        for &(player, class) in players {
-            let mut donor = ZoneSimulation::with_content(GREYHAVEN, Arc::clone(&content)).unwrap();
-            donor.add_player(player).unwrap();
-            let mut donor = classes::at_level(donor, player, 6);
-            donor
-                .apply_command(player, 1, ZoneCommand::ChooseClass { class, sex: 0 })
-                .unwrap();
-            donor.advance_tick().unwrap();
-            let mut record = donor.capture_character(player, id(player)).unwrap();
-            record.quests = QuestLog {
-                completed: completed.iter().copied().collect(),
-                ..QuestLog::default()
-            };
-            let [x, z] = content
-                .npc(quests::npc_named("Marshal Elden Greywatch"))
-                .unwrap()
-                .position;
-            record.location = CharacterLocation {
-                zone_id: GREYHAVEN,
-                position: [x + 100, 90, z + 100],
-                facing: 0,
-            };
-            zone.admit_character(player, &record).unwrap();
-        }
-        zone.advance_tick().unwrap();
-        Self {
-            zone,
-            sequences: players.iter().map(|&(player, _)| (player, 10)).collect(),
-        }
-    }
-
-    fn send(&mut self, player: u32, command: ZoneCommand) -> Vec<ZoneEvent> {
-        let sequence = self.sequences.entry(player).or_default();
-        *sequence += 1;
-        self.zone.apply_command(player, *sequence, command).unwrap();
-        self.zone.advance_tick().unwrap();
-        self.zone.snapshot_for_player(player).unwrap().events
-    }
-
-    fn accept(&mut self, player: u32, quest: QuestId) {
-        self.beside(player, ENA);
-        let events = self.send(
-            player,
-            ZoneCommand::AcceptQuest {
-                npc: ENA,
-                quest: quest.get(),
-            },
-        );
-        assert_eq!(refusal(&events), None, "accepting {quest:?}: {events:?}");
-    }
-
-    fn turn_in(&mut self, player: u32, quest: QuestId) -> Vec<ZoneEvent> {
-        self.beside(player, ENA);
-        self.send(
-            player,
-            ZoneCommand::CompleteQuest {
-                npc: ENA,
-                quest: quest.get(),
-                choice: 0,
-            },
-        )
-    }
-
-    /// Changes the canonical state and restores the zone from it, as recovery would.
-    fn restore(&mut self, change: impl FnOnce(&mut mmorpg_core::CanonicalZoneSnapshot)) {
-        let mut state = self.zone.snapshot().unwrap();
-        change(&mut state);
-        let content = Arc::clone(self.zone.content());
-        self.zone = ZoneSimulation::from_snapshot(state, content).unwrap();
-    }
-
-    /// Moves `player`'s body to stand at `[x, z]` and advances a tick.
-    fn stand_at(&mut self, player: u32, [x, z]: [i32; 2]) {
-        let y = self.zone.content().definition().ground_at(x, z) + 90;
-        self.restore(|state| {
-            let record = state
-                .players
-                .iter_mut()
-                .find(|record| record.player_id == player)
-                .unwrap();
-            record.position = [x as f32, y as f32, z as f32];
-            record.velocity = [0.0; 3];
-        });
-        self.zone.advance_tick().unwrap();
-    }
-
-    fn beside(&mut self, player: u32, npc: NpcId) {
-        let [x, z] = self.zone.npc_placement(npc).unwrap().position;
-        self.stand_at(player, [x + 100, z + 100]);
-    }
-
-    fn act(&mut self, player: u32, npc: NpcId) -> Vec<ZoneEvent> {
-        self.beside(player, npc);
-        self.send(player, ZoneCommand::QuestAction { npc })
-    }
-
-    fn inspect(&mut self, player: u32, spot: EvidenceId) -> Vec<ZoneEvent> {
-        let [x, _, z] = self.zone.content().evidence_spot(spot).unwrap().at;
-        self.stand_at(player, [x, z]);
-        self.send(player, ZoneCommand::Inspect { spot: spot.get() })
-    }
-
-    fn progress(&self, player: u32, quest: QuestId) -> Vec<u8> {
-        let objectives = self.zone.content().quest(quest).unwrap().objectives.len();
-        self.zone
-            .capture_character(player, id(player))
-            .unwrap()
-            .quests
-            .entry(quest)
-            .unwrap()
-            .progress[..objectives]
-            .to_vec()
-    }
-
-    fn completed(&self, player: u32, quest: QuestId) -> bool {
-        self.zone
-            .capture_character(player, id(player))
-            .unwrap()
-            .quests
-            .is_completed(quest)
-    }
-
-    fn party(&mut self, members: &[u32]) {
-        let state = PartyState {
-            revision: 5,
-            roster: Some(PartyRoster {
-                party: 42,
-                version: 1,
-                members: members
-                    .iter()
-                    .map(|&player| PartyMember {
-                        name: format!("Member {player}"),
-                        player: Some(player),
-                        online: true,
-                    })
-                    .collect(),
-            }),
-            invite: None,
-        };
-        for &player in members {
-            assert!(self.zone.apply_party_state(player, state.clone()).unwrap());
-        }
-    }
-
     fn at(&self, npc: NpcId) -> [i32; 2] {
         self.zone.npc_placement(npc).unwrap().position
     }
@@ -234,31 +82,20 @@ impl World {
     }
 }
 
-fn id(player: u32) -> CharacterId {
-    CharacterId::new(format!("tolly-{player}")).unwrap()
-}
-
-fn refusal(events: &[ZoneEvent]) -> Option<ErrorCode> {
-    events.iter().find_map(|event| match event {
-        ZoneEvent::Error { code, .. } => Some(*code),
-        _ => None,
-    })
-}
-
 fn distance(a: [i32; 2], b: [i32; 2]) -> f64 {
     f64::from(a[0] - b[0]).hypot(f64::from(a[1] - b[1]))
 }
 
 #[test]
 fn the_empty_cottage_follows_the_tollys_trail_in_order() {
-    let mut world = World::new(&[(1, WARDEN)], &before(59));
+    let mut world = admit(&[(1, WARDEN)], &before(59));
     let quest = quests::quest_named("The Empty Cottage");
     // Signs read before the quest is taken never count.
     assert_eq!(
         refusal(&world.inspect(1, quests::spot_named("the Tollys' emptied chest"))),
         Some(ErrorCode::InvalidQuest)
     );
-    world.accept(1, quest);
+    world.accept(1, ENA, quest);
     for (spot, progress) in [
         (quests::spot_named("the Tollys' emptied chest"), [1, 0, 0]),
         (
@@ -284,16 +121,16 @@ fn the_empty_cottage_follows_the_tollys_trail_in_order() {
         .unwrap()
         .at;
     assert!(distance([ruts[0], ruts[2]], world.at(HAL)) < 2_000.0);
-    let events = world.turn_in(1, quest);
+    let events = world.turn_in(1, ENA, quest, 0);
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert!(world.completed(1, quest));
+    assert!(world.log(1).is_completed(quest));
 }
 
 #[test]
 fn bring_them_home_leads_the_family_in_a_line_fails_when_left_and_is_retried() {
-    let mut world = World::new(&[(1, WARDEN)], &before(60));
+    let mut world = admit(&[(1, WARDEN)], &before(60));
     let quest = quests::quest_named("Bring Them Home");
-    world.accept(1, quest);
+    world.accept(1, ENA, quest);
     let posts = FAMILY.map(|npc| world.at(npc));
     // Only Hal starts it; Wenna and Bram come with him.
     let events = world.act(1, granary::WENNA_TOLLY);
@@ -347,17 +184,17 @@ fn bring_them_home_leads_the_family_in_a_line_fails_when_left_and_is_retried() {
         assert!(escort.rests_until > 0, "{npc:?} rests where it arrived");
         assert!(distance(escort.position, ena) < 1_200.0, "{npc:?}");
     }
-    let events = world.turn_in(1, quest);
+    let events = world.turn_in(1, ENA, quest, 0);
     assert_eq!(refusal(&events), None, "{events:?}");
 }
 
 #[test]
 fn the_harvest_muster_is_gathered_in_parallel_with_each_characters_own_credit() {
     // A Necromancer and a Warden in one party, and a Warden on their own.
-    let mut world = World::new(&[(1, NECROMANCER), (2, WARDEN), (3, WARDEN)], &before(61));
+    let mut world = admit(&[(1, NECROMANCER), (2, WARDEN), (3, WARDEN)], &before(61));
     let quest = quests::quest_named("The Harvest Muster");
     for player in [1, 2, 3] {
-        world.accept(player, quest);
+        world.accept(player, ENA, quest);
     }
     world.party(&[1, 2]);
     // Watchman Dunstan distrusts Necromancers: alone, the first player is refused.
@@ -399,9 +236,9 @@ fn the_harvest_muster_is_gathered_in_parallel_with_each_characters_own_credit() 
     // Each character keeps its own credit through recovery and turns it in on its own.
     world.restore(|_| {});
     for player in [1, 2, 3] {
-        let events = world.turn_in(player, quest);
+        let events = world.turn_in(player, ENA, quest, 0);
         assert_eq!(refusal(&events), None, "{player}: {events:?}");
-        assert!(world.completed(player, quest));
+        assert!(world.log(player).is_completed(quest));
     }
 }
 
@@ -409,8 +246,8 @@ fn the_harvest_muster_is_gathered_in_parallel_with_each_characters_own_credit() 
 fn a_recommended_necromancer_is_heard_by_dunstan_alone() {
     let mut completed = before(61);
     completed.push(QuestId::new(58));
-    let mut world = World::new(&[(1, NECROMANCER)], &completed);
-    world.accept(1, quests::quest_named("The Harvest Muster"));
+    let mut world = admit(&[(1, NECROMANCER)], &completed);
+    world.accept(1, ENA, quests::quest_named("The Harvest Muster"));
     let events = world.act(1, dunstan_npc());
     assert_eq!(refusal(&events), None, "{events:?}");
     assert_eq!(
@@ -421,8 +258,8 @@ fn a_recommended_necromancer_is_heard_by_dunstan_alone() {
 
 /// A defender on *The Granary Stand*, its defence started at Ena.
 fn defender() -> World {
-    let mut world = World::new(&[(1, WARDEN)], &before(62));
-    world.accept(1, quests::quest_named("The Granary Stand"));
+    let mut world = admit(&[(1, WARDEN)], &before(62));
+    world.accept(1, ENA, quests::quest_named("The Granary Stand"));
     assert!(world.zone.defence_ready_at(GRANARY));
     let events = world.act(1, ENA);
     assert_eq!(refusal(&events), None, "{events:?}");
@@ -458,16 +295,6 @@ fn end_defence(world: &mut World, health: [u32; 3]) -> Vec<ZoneEvent> {
     world.zone.snapshot_for_player(1).unwrap().events
 }
 
-fn notices(events: &[ZoneEvent]) -> Vec<RaidNotice> {
-    events
-        .iter()
-        .filter_map(|event| match event {
-            ZoneEvent::Raid { notice } => Some(*notice),
-            _ => None,
-        })
-        .collect()
-}
-
 #[test]
 fn the_granary_stand_holds_with_two_hands_standing_then_a_breach_is_mended() {
     let mut world = defender();
@@ -499,9 +326,13 @@ fn the_granary_stand_holds_with_two_hands_standing_then_a_breach_is_mended() {
         vec![1, 1]
     );
     assert!(!world.zone.raid_at(GRANARY).unwrap().aftermath.contains(&0));
-    let events = world.turn_in(1, quests::quest_named("The Granary Stand"));
+    let events = world.turn_in(1, ENA, quests::quest_named("The Granary Stand"), 0);
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert!(world.completed(1, quests::quest_named("The Granary Stand")));
+    assert!(
+        world
+            .log(1)
+            .is_completed(quests::quest_named("The Granary Stand"))
+    );
 }
 
 #[test]
@@ -532,8 +363,8 @@ fn a_millbrook_defender_gets_no_credit_at_the_granary_and_the_reverse() {
     // A player with both defences open holds the granary: only the granary's objective is done.
     let mut completed = before(62);
     completed.extend([33, 36, 43, 44].map(QuestId::new));
-    let mut world = World::new(&[(1, WARDEN)], &completed);
-    world.accept(1, quests::quest_named("The Granary Stand"));
+    let mut world = admit(&[(1, WARDEN)], &completed);
+    world.accept(1, ENA, quests::quest_named("The Granary Stand"));
     world.beside(1, quests::OSRIC_MILL);
     let events = world.send(
         1,

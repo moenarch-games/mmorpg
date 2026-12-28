@@ -6,9 +6,9 @@ use crate::support;
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CanonicalZoneSnapshot, CreatureBehaviour, CreatureId, CreatureLife, CreatureTemplate,
-    EntityRef, EquipmentSlot, Inventory, ItemId, ItemQuality, ItemStack, LootClaim, LootOutcome,
-    ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, item_find,
+    CanonicalZoneSnapshot, CreatureBehaviour, CreatureId, CreatureTemplate, EntityRef,
+    EquipmentSlot, Inventory, ItemId, ItemQuality, ItemStack, LootClaim, LootOutcome, ZoneAreas,
+    ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, item_find,
 };
 use mmorpg_greyhaven::greyhaven_vale::units::templates::{GARRICK_REDBRAND, REDBRAND_BANDIT};
 use mmorpg_greyhaven::loot_table;
@@ -139,25 +139,9 @@ fn corpse_zone(table_of: mmorpg_core::CreatureTemplateId, zone_id: u32) -> ZoneS
 
 /// Kills the creature; its corpse's claim and rolled item.
 fn kill(zone: &mut ZoneSimulation) -> (LootClaim, Option<ItemId>) {
-    send(zone, ZoneCommand::SelectTarget(Some(CREATURE)));
-    for _ in 0..600 {
-        if let Some(swing) = arena::swing_at(zone, 1, CREATURE) {
-            send(zone, swing);
-        }
-        zone.advance_tick().unwrap();
-        let state = zone.snapshot().unwrap();
-        if let CreatureLife::Corpse { died_at } = state.creatures[0].life {
-            let claim = LootClaim {
-                creature: CreatureId::new(1),
-                died_at,
-            };
-            return (
-                claim,
-                state.creatures[0].loot.unwrap().item.map(ItemStack::item),
-            );
-        }
-    }
-    panic!("creature did not die");
+    let claim = support::kill(zone, 1);
+    let loot = zone.snapshot().unwrap().creatures[0].loot;
+    (claim, loot.unwrap().item.map(ItemStack::item))
 }
 
 fn reload(state: &CanonicalZoneSnapshot, zone: &ZoneSimulation) -> ZoneSimulation {

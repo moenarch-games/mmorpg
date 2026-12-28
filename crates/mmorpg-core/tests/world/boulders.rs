@@ -8,119 +8,41 @@ use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
-    CreatureBehaviour, CreatureFamily, CreatureId, CreatureLife, CreatureTemplate,
-    CreatureTemplateId, EntityRef, IMPACT_SPEED, PropKind, RETURN_TICKS, StaticCollider,
-    WALK_PUSH_SPEED, ZoneAreas, ZoneCommand, ZoneContent, ZoneDefinition, ZoneId, ZoneSimulation,
+    CreatureId, CreatureLife, EntityRef, IMPACT_SPEED, RETURN_TICKS, WALK_PUSH_SPEED, ZoneCommand,
+    ZoneContent, ZoneId, ZoneSimulation,
 };
 use mmorpg_greyhaven::greyhaven_vale;
-use support::arena;
+use support::solo::{Solo, solo};
+use support::{arena, props};
 
-const BOULDER: CreatureTemplateId = CreatureTemplateId::new(6);
 const WARDEN: u8 = 0;
 const BOULDER_ID: CreatureId = CreatureId::new(1);
 const BOAR_ID: CreatureId = CreatureId::new(2);
 
-fn boulder() -> CreatureTemplate {
-    CreatureTemplate {
-        id: BOULDER,
-        name: "Test Boulder".into(),
-        family: CreatureFamily::Prop,
-        behaviour: CreatureBehaviour::Prop(PropKind::Boulder),
-        half_extents: [70, 70, 70],
-        ..arena::wolf(1, [1, 1])
-    }
-}
-
 /// Flat ground, a boulder 2 m north of the origin and a boar `boar_at` further north, if any.
 fn content(boar_at: Option<i32>) -> Arc<ZoneContent> {
-    let colliders = vec![StaticCollider {
-        id: 1,
-        position: [0, -50, 0],
-        half_extents: [10_000, 50, 10_000],
-    }];
-    let definition = ZoneDefinition::with_spawn_grid(
-        mmorpg_core::STANDARD_GRAVITY,
-        mmorpg_core::SpawnGrid {
-            origin: [-5_000, -5_000],
-            columns: 32,
-            spacing: 100,
-        },
-        colliders,
-    )
-    .unwrap();
-    let mut spawns = vec![arena::spawn(1, BOULDER, [0, 200])];
+    let mut spawns = vec![arena::spawn(1, props::BOULDER, [0, 200])];
     if let Some(z) = boar_at {
         spawns.push(arena::spawn(2, arena::BOAR, [0, z]));
     }
-    Arc::new(
-        ZoneContent::new(
-            definition,
-            ZoneAreas::default(),
-            vec![boulder(), arena::boar()],
-            spawns,
-            Vec::new(),
-            arena::GRAVEYARD,
-        )
-        .unwrap()
-        .with_creature_abilities(Vec::new())
-        .unwrap(),
-    )
+    let templates = vec![props::boulder(), arena::boar()];
+    Arc::new(props::clear_ground(
+        Vec::new(),
+        templates,
+        spawns,
+        Vec::new(),
+    ))
 }
 
-struct Scene {
-    zone: ZoneSimulation,
-    sequence: u32,
-}
+solo!(Scene);
 
 impl Scene {
     fn new(content: Arc<ZoneContent>) -> Self {
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(9), content).unwrap();
-        zone.add_player(1).unwrap();
-        let zone = support::classes::at_level(zone, 1, 6);
-        let mut state = zone.snapshot().unwrap();
-        state.players[0].position = [0.0, 90.0, 0.0];
-        let zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
-        let mut scene = Self { zone, sequence: 0 };
-        scene.send(ZoneCommand::ChooseClass {
-            class: WARDEN,
-            sex: 0,
-        });
-        scene.send(arena::stand(arena::NORTHWARD));
-        scene.zone.advance_tick().unwrap();
-        let mut state = scene.zone.snapshot().unwrap();
-        state.players[0].combat.abilities.resource = 100;
-        scene.zone =
-            ZoneSimulation::from_snapshot(state, Arc::clone(scene.zone.content())).unwrap();
-        scene
-    }
-
-    fn send(&mut self, command: ZoneCommand) {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
-    }
-
-    fn walk(&mut self, facing: u16) {
-        self.send(ZoneCommand::Move {
-            forward: 1,
-            strafe: 0,
-            facing,
-        });
+        Self(Solo::hero(content, WARDEN, 6, Some([0.0, 0.0]), arena::NORTHWARD).charged())
     }
 
     fn boulder(&self) -> ([f32; 3], [f32; 3]) {
         record(&self.zone, BOULDER_ID)
-    }
-
-    fn ticks(&mut self, count: u32) {
-        for _ in 0..count {
-            self.zone.advance_tick().unwrap();
-        }
-    }
-
-    fn with_state(&mut self, change: impl FnOnce(&mut mmorpg_core::CanonicalZoneSnapshot)) {
-        let mut state = self.zone.snapshot().unwrap();
-        change(&mut state);
-        self.zone = ZoneSimulation::from_snapshot(state, Arc::clone(self.zone.content())).unwrap();
     }
 }
 
@@ -152,7 +74,7 @@ fn speed([x, y, z]: [f32; 3]) -> f32 {
 fn walking_into_a_boulder_rolls_it_slowly() {
     let mut scene = Scene::new(content(None));
     let (start, _) = scene.boulder();
-    scene.walk(arena::NORTHWARD);
+    scene.send(arena::walk(arena::NORTHWARD));
     // Reach it (about 12 ticks of walking), then shoulder it for a second.
     scene.ticks(72);
     let (rolled, velocity) = scene.boulder();
@@ -183,11 +105,7 @@ fn walking_into_a_boulder_rolls_it_slowly() {
 #[test]
 fn a_shield_bash_sends_it_much_faster_than_a_walk() {
     let mut scene = Scene::new(content(None));
-    scene.send(ZoneCommand::UseAbility {
-        ability: ids::SHIELD_BASH.get(),
-        target: Some(EntityRef::Creature(BOULDER_ID)),
-        facing: None,
-    });
+    scene.use_ability(ids::SHIELD_BASH, Some(EntityRef::Creature(BOULDER_ID)));
     scene.ticks(2);
     let (_, velocity) = scene.boulder();
     assert!(
@@ -200,7 +118,7 @@ fn a_shield_bash_sends_it_much_faster_than_a_walk() {
 fn a_fast_boulder_hurts_and_knocks_back_a_slow_one_stops() {
     // Fast: 8 units per tick, northward, from 2 m south of the boar.
     let mut fast = Scene::new(content(Some(600)));
-    fast.with_state(|state| {
+    fast.restore(|state| {
         state.creatures[0].velocity = [0.0, 0.0, 8.0];
         state.boulders[0].state.pusher = Some(1);
     });
@@ -219,7 +137,7 @@ fn a_fast_boulder_hurts_and_knocks_back_a_slow_one_stops() {
 
     // Slow: below impact speed, the same boar stops it, unhurt.
     let mut slow = Scene::new(content(Some(330)));
-    slow.with_state(|state| {
+    slow.restore(|state| {
         state.creatures[0].velocity = [0.0, 0.0, IMPACT_SPEED * 0.6];
         state.boulders[0].state.pusher = Some(1);
     });
@@ -246,12 +164,8 @@ fn a_fast_boulder_hurts_and_knocks_back_a_slow_one_stops() {
 #[test]
 fn a_boulder_cannot_be_broken() {
     let mut scene = Scene::new(content(None));
-    scene.with_state(|state| state.creatures[0].health = 1);
-    scene.send(ZoneCommand::UseAbility {
-        ability: ids::SHIELD_BASH.get(),
-        target: Some(EntityRef::Creature(BOULDER_ID)),
-        facing: None,
-    });
+    scene.restore(|state| state.creatures[0].health = 1);
+    scene.use_ability(ids::SHIELD_BASH, Some(EntityRef::Creature(BOULDER_ID)));
     scene.ticks(30);
     let state = scene.zone.snapshot().unwrap();
     assert_eq!(state.creatures[0].life, CreatureLife::Alive);
@@ -262,7 +176,7 @@ fn a_boulder_cannot_be_broken() {
 fn an_idle_boulder_returns_to_its_spawn_after_the_timer() {
     let mut scene = Scene::new(content(None));
     let (start, _) = scene.boulder();
-    scene.with_state(|state| {
+    scene.restore(|state| {
         state.creatures[0].position = [400.0, 70.0, 900.0];
         state.boulders[0].state.idle = RETURN_TICKS - 5;
     });
@@ -278,22 +192,15 @@ fn an_idle_boulder_returns_to_its_spawn_after_the_timer() {
 #[test]
 fn a_restored_zone_continues_the_roll_exactly() {
     let mut original = Scene::new(content(Some(600)));
-    original.walk(arena::NORTHWARD);
+    original.send(arena::walk(arena::NORTHWARD));
     original.ticks(40);
-    original.send(ZoneCommand::UseAbility {
-        ability: ids::SHIELD_BASH.get(),
-        target: Some(EntityRef::Creature(BOULDER_ID)),
-        facing: None,
-    });
+    original.use_ability(ids::SHIELD_BASH, Some(EntityRef::Creature(BOULDER_ID)));
     original.ticks(1);
     let snapshot = original.zone.snapshot().unwrap();
     assert!(
         snapshot.boulders[0].state.spin != [0.0; 3] || snapshot.creatures[0].velocity != [0.0; 3]
     );
-    let mut restored = Scene {
-        zone: ZoneSimulation::from_snapshot(snapshot, Arc::clone(original.zone.content())).unwrap(),
-        sequence: original.sequence,
-    };
+    let mut restored = Scene(Solo::new(support::restored(&original.zone, |_| ())));
     original.ticks(120);
     restored.ticks(120);
     let (left, right) = (

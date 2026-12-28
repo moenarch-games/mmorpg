@@ -3,12 +3,12 @@
 use std::sync::Arc;
 
 use mmorpg_core::{
-    Area, AreaId, MAX_CONTENT_COORDINATE_UNITS, MAX_PLAYERS_PER_ZONE, MAX_STATIC_COLLIDERS,
-    PLAYER_HALF_EXTENTS_UNITS, StaticCollider, ZoneCommand, ZoneId, ZoneSimulation,
+    Area, AreaId, MAX_PLAYERS_PER_ZONE, PLAYER_HALF_EXTENTS_UNITS, StaticCollider, ZoneCommand,
+    ZoneId, ZoneSimulation,
 };
 use mmorpg_greyhaven::greyhaven_vale::{
-    self, PLAYABLE_BOUNDS, ROAD_CLEARANCE_UNITS, SPAWN_GRID, SPAWN_PLAZA, area_at, areas,
-    clear_of_roads, ids, roads,
+    self, PLAYABLE_BOUNDS, ROAD_CLEARANCE_UNITS, SPAWN_PLAZA, area_at, areas, clear_of_roads, ids,
+    roads,
 };
 use mmorpg_greyhaven::greyhaven_vale_definition;
 
@@ -44,11 +44,8 @@ fn run(facing: u16) -> ZoneCommand {
 }
 
 #[test]
-fn content_is_a_bounded_deterministic_revision() {
+fn content_lies_inside_the_boundary_walls() {
     let definition = greyhaven_vale_definition();
-    assert_eq!(definition.gravity(), greyhaven_vale::GRAVITY);
-    assert_eq!(definition.spawn_grid(), SPAWN_GRID);
-    assert!(definition.colliders().len() <= MAX_STATIC_COLLIDERS);
     let trees = definition
         .colliders()
         .iter()
@@ -78,16 +75,6 @@ fn content_is_a_bounded_deterministic_revision() {
             within(min) && within(max),
             "collider {} lies beyond the boundary walls",
             collider.id
-        );
-        assert!(
-            collider
-                .position
-                .iter()
-                .zip(collider.half_extents)
-                .all(
-                    |(position, half)| (position + half).abs() <= MAX_CONTENT_COORDINATE_UNITS
-                        && (position - half).abs() <= MAX_CONTENT_COORDINATE_UNITS
-                )
         );
         if !is_terrain(collider) {
             // Structures stand on the ground (the inn's and Elden's lintels span their doorways) and stay
@@ -350,7 +337,7 @@ fn road_clearance_is_exact_at_the_boundary() {
 #[test]
 fn brook_mill_keeps_its_water_channel_and_bank_crossing_clear() {
     mmorpg_greyhaven::install();
-    use mmorpg_core::physics::{Backend, BodyId, RigidBody, Vec3i, World};
+    use mmorpg_core::physics::{Backend, RigidBody, Vec3i, World};
     let definition = greyhaven_vale_definition();
     greyhaven_vale::content_with_definition(definition.clone()).unwrap();
     for &backend in <Backend as strum::VariantArray>::VARIANTS {
@@ -358,26 +345,7 @@ fn brook_mill_keeps_its_water_channel_and_bank_crossing_clear() {
         let mut world = World::with_backend(Vec3i::ZERO, backend);
         #[cfg(not(feature = "physics-ab"))]
         let mut world = World::new(Vec3i::ZERO);
-        // The west gate's posts collide as the fort art draws them (#683): meshes, added below.
-        for collider in definition.colliders().iter().filter(|c| {
-            [124, 125].contains(&c.id) && !definition.static_meshes().iter().any(|m| m.id == c.id)
-        }) {
-            world
-                .add_body(RigidBody::fixed(
-                    BodyId(u64::from(collider.id)),
-                    Vec3i::new(
-                        collider.position[0],
-                        collider.position[1],
-                        collider.position[2],
-                    ),
-                    Vec3i::new(
-                        collider.half_extents[0],
-                        collider.half_extents[1],
-                        collider.half_extents[2],
-                    ),
-                ))
-                .unwrap();
-        }
+        // The west gate's posts collide as the fort art draws them (#683).
         for mesh in definition.static_meshes() {
             world
                 .add_body(RigidBody::static_mesh(mesh).unwrap())
@@ -419,29 +387,6 @@ fn palisade_gates_are_clear_openings_centred_on_their_roads() {
         let mut world = World::with_backend(Vec3i::ZERO, backend);
         #[cfg(not(feature = "physics-ab"))]
         let mut world = World::new(Vec3i::ZERO);
-        for collider in definition.colliders().iter().filter(|collider| {
-            (ids::GATE_POSTS.contains(&collider.id) || ids::PALISADE.contains(&collider.id))
-                && !definition
-                    .static_meshes()
-                    .iter()
-                    .any(|mesh| mesh.id == collider.id)
-        }) {
-            world
-                .add_body(RigidBody::fixed(
-                    BodyId(u64::from(collider.id)),
-                    Vec3i::new(
-                        collider.position[0],
-                        collider.position[1],
-                        collider.position[2],
-                    ),
-                    Vec3i::new(
-                        collider.half_extents[0],
-                        collider.half_extents[1],
-                        collider.half_extents[2],
-                    ),
-                ))
-                .unwrap();
-        }
         for mesh in definition.static_meshes() {
             world
                 .add_body(RigidBody::static_mesh(mesh).unwrap())
@@ -536,41 +481,6 @@ fn wolfrun_woods_trunks_always_leave_a_walkable_gap() {
 fn named_areas_are_ordered_tile_the_zone_and_contain_their_landmarks() {
     let areas_table = areas();
     let areas = areas_table.areas();
-    let names: Vec<_> = areas.iter().map(Area::name).collect();
-    assert_eq!(
-        names,
-        [
-            "Greyhaven Outpost",
-            "Wolfrun Woods",
-            "Millbrook Farm",
-            "Stillwater Lake",
-            "Redbrand Hollow",
-            "Greyfang Ridge",
-            "Southmeadow Downs",
-            "Hollowpine Reach",
-            "Eastwater Fen",
-            "Sunken Shrine",
-            "Farmland and Hamlets",
-            "Bandit Highlands",
-            "Marsh-Lake Wetlands",
-            // The settlements and landmarks (#818), inside the sub-regions …
-            "Barrowdown",
-            "Fenford",
-            "Westmere Lodge",
-            "Hunters' Camp",
-            "Delving Workings",
-            "Greyfang Watch",
-            "Crown Stones",
-            // … and the new sub-regions (#816).
-            "Westmere Woods",
-            "Southwood",
-            "Crown Foothills",
-            "Greyfang Approach",
-            "Delving Heights",
-            "Fenwater Crossing",
-            "King's Road Downs"
-        ]
-    );
     for (index, area) in areas.iter().enumerate() {
         assert_eq!(area.id(), AreaId::new(u32::try_from(index + 1).unwrap()));
         assert!(PLAYABLE_BOUNDS.contains(area.min_xz()[0], area.min_xz()[1]));

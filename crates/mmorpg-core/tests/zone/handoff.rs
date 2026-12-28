@@ -366,15 +366,7 @@ fn refusals(zone: &mut ZoneSimulation, sequence: &mut u32, command: ZoneCommand)
     *sequence += 1;
     zone.apply_command(1, *sequence, command).unwrap();
     zone.advance_tick().unwrap();
-    zone.snapshot_for_player(1)
-        .unwrap()
-        .events
-        .into_iter()
-        .filter_map(|event| match event {
-            ZoneEvent::Error { code, .. } => Some(code),
-            _ => None,
-        })
-        .collect()
+    crate::support::refusals(zone, 1)
 }
 
 #[test]

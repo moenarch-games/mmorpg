@@ -31,7 +31,7 @@ fn piece(id: u32, x: i32, z: i32, half: [i32; 3]) -> StructurePiece {
     }
 }
 
-/// Flat ground, `walls` and `pieces`, and an aggressive wolf at `wolf`.
+/// Flat ground, `walls` and `pieces`, and `creature` at `at`.
 fn content(
     walls: Vec<StaticCollider>,
     pieces: Vec<StructurePiece>,
@@ -39,25 +39,9 @@ fn content(
     at: [i32; 2],
 ) -> Arc<ZoneContent> {
     let template = creature.id;
-    let mut definition_colliders = vec![StaticCollider {
-        id: 1,
-        position: [0, -50, 0],
-        half_extents: [10_000, 50, 10_000],
-    }];
-    definition_colliders.extend(walls);
-    let definition = mmorpg_core::ZoneDefinition::with_spawn_grid(
-        mmorpg_core::STANDARD_GRAVITY,
-        mmorpg_core::SpawnGrid {
-            origin: [0, 0],
-            columns: 32,
-            spacing: 100,
-        },
-        definition_colliders,
-    )
-    .unwrap();
     Arc::new(
         ZoneContent::new(
-            definition,
+            arena::ground_with([0, 0], walls),
             mmorpg_core::ZoneAreas::default(),
             vec![creature],
             vec![arena::spawn(1, template, at)],
@@ -118,23 +102,19 @@ fn a_creature_walks_around_a_wall_in_its_way() {
 fn a_destroyed_piece_opens_the_way_and_the_sight_line() {
     // A box of four wall pieces around the boar 15 m south; only the north wall faces the
     // arcanist. The boar is neutral: it never leaves on its own.
-    let boar_box = |north_health: u32| {
-        let mut north = piece(1, 0, -1_250, [300, 125, 20]);
-        north.health = north_health;
-        vec![
-            north,
-            piece(2, 0, -1_650, [300, 125, 20]),
-            piece(3, -320, -1_450, [20, 125, 220]),
-            piece(4, 320, -1_450, [20, 125, 220]),
-        ]
-    };
+    let boar_box = vec![
+        piece(1, 0, -1_250, [300, 125, 20]),
+        piece(2, 0, -1_650, [300, 125, 20]),
+        piece(3, -320, -1_450, [20, 125, 220]),
+        piece(4, 320, -1_450, [20, 125, 220]),
+    ];
     let boar = mmorpg_core::CreatureTemplate {
         health: 400,
         ..arena::boar()
     };
     let mut zone = ZoneSimulation::with_content(
         ZoneId::new(9),
-        content(Vec::new(), boar_box(10), boar, [0, -1_450]),
+        content(Vec::new(), boar_box, boar, [0, -1_450]),
     )
     .unwrap();
     zone.add_player(1).unwrap();

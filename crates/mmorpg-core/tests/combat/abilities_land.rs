@@ -212,7 +212,7 @@ fn every_damaging_missile_and_beam_hits_a_rat_on_flat_ground_and_a_wolf_uphill()
 
 #[test]
 fn a_selection_inside_the_aim_cone_is_the_unit_hit() {
-    // Boar 1 straight ahead; boar 2 10° off the line, inside the 15° cone; boar 3 40° off.
+    // Rat 1 straight ahead; rat 2 10° off the line, inside the 15° cone; rat 3 40° off.
     let spawns = [([0, 1_400], true), ([174, 990], true), ([-643, 766], true)];
     let mut caster = Caster::new(content(&spawns), ARCANIST);
     caster.send(ZoneCommand::SelectTarget(Some(creature(2))));

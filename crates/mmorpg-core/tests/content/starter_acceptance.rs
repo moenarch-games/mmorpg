@@ -233,10 +233,6 @@ fn a_new_warden_reaches_level_two_and_equips_a_marauder_drop() {
     }
 
     let (bag_slot, item) = drop;
-    eprintln!(
-        "equipping {} from bag slot {bag_slot} after {ticks} ticks",
-        item_template(item).unwrap().name
-    );
     let before = script.zone.snapshot_for_player(1).unwrap();
     script.send(ZoneCommand::EquipItem { bag_slot });
     script.zone.advance_tick().unwrap();

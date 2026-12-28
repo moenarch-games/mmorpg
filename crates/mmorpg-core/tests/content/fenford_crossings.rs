@@ -8,19 +8,17 @@
 //! Every step is a server-checked command or the zone's own tick; refusals change nothing, each
 //! objective is credited once, and every `stand_at` restores the zone from its canonical snapshot,
 //! so recovery carries the crossing, the lure and the escort.
-use crate::support::{arena, classes};
+use super::quest_world::{GREYHAVEN, World, refusal, region_done};
+use crate::support::{arena, creature};
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CharacterId, CharacterLocation, CreatureId, CreatureLife, EntityRef, ErrorCode, EvidenceId,
-    ItemId, LoadSpotId, NpcId, QuestId, QuestLog, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
+    CreatureId, CreatureLife, EntityRef, ErrorCode, EvidenceId, NpcId, QuestId, ZoneCommand,
+    ZoneEvent, ZoneSimulation,
 };
 use mmorpg_greyhaven::greyhaven_vale::{self, fenford, quests, wilds};
 
-const GREYHAVEN: ZoneId = ZoneId::new(1);
-const WARDEN: u8 = 0;
 fn osk_npc() -> NpcId {
     quests::npc_named("Ferryman Osk")
 }
@@ -42,177 +40,10 @@ fn watch_quest() -> QuestId {
     quests::quest_named("The Ford Watch")
 }
 
-struct World {
-    zone: ZoneSimulation,
-    sequences: BTreeMap<u32, u32>,
-}
-
 impl World {
-    /// Wardens `(player, turned-in quests)` admitted at level 6 beside the Marshal.
-    fn new(characters: &[(u32, Vec<QuestId>)]) -> Self {
-        let content = greyhaven_vale::content();
-        let mut zone = ZoneSimulation::with_content(GREYHAVEN, Arc::clone(&content)).unwrap();
-        for (player, completed) in characters {
-            let mut donor = ZoneSimulation::with_content(GREYHAVEN, Arc::clone(&content)).unwrap();
-            donor.add_player(*player).unwrap();
-            let mut donor = classes::at_level(donor, *player, 6);
-            donor
-                .apply_command(
-                    *player,
-                    1,
-                    ZoneCommand::ChooseClass {
-                        class: WARDEN,
-                        sex: 0,
-                    },
-                )
-                .unwrap();
-            donor.advance_tick().unwrap();
-            let mut record = donor.capture_character(*player, id(*player)).unwrap();
-            record.quests = QuestLog {
-                completed: completed.iter().copied().collect(),
-                ..QuestLog::default()
-            };
-            let [x, z] = content
-                .npc(quests::npc_named("Marshal Elden Greywatch"))
-                .unwrap()
-                .position;
-            record.location = CharacterLocation {
-                zone_id: GREYHAVEN,
-                position: [x + 100, 90, z + 100],
-                facing: 0,
-            };
-            zone.admit_character(*player, &record).unwrap();
-        }
-        zone.advance_tick().unwrap();
-        Self {
-            zone,
-            sequences: characters.iter().map(|c| (c.0, 10)).collect(),
-        }
-    }
-
-    fn send(&mut self, player: u32, command: ZoneCommand) -> Vec<ZoneEvent> {
-        let sequence = self.sequences.entry(player).or_default();
-        *sequence += 1;
-        self.zone.apply_command(player, *sequence, command).unwrap();
-        self.zone.advance_tick().unwrap();
-        self.zone.snapshot_for_player(player).unwrap().events
-    }
-
-    fn accept(&mut self, player: u32, npc: NpcId, quest: QuestId) {
-        self.beside(player, npc);
-        let events = self.send(
-            player,
-            ZoneCommand::AcceptQuest {
-                npc,
-                quest: quest.get(),
-            },
-        );
-        assert_eq!(refusal(&events), None, "accepting {quest:?}: {events:?}");
-    }
-
-    fn turn_in(&mut self, player: u32, npc: NpcId, quest: QuestId) -> Vec<ZoneEvent> {
-        self.beside(player, npc);
-        self.send(
-            player,
-            ZoneCommand::CompleteQuest {
-                npc,
-                quest: quest.get(),
-                choice: 0,
-            },
-        )
-    }
-
-    /// Changes the canonical state and restores the zone from it, as recovery would.
-    fn restore(&mut self, change: impl FnOnce(&mut mmorpg_core::CanonicalZoneSnapshot)) {
-        let mut state = self.zone.snapshot().unwrap();
-        change(&mut state);
-        let content = Arc::clone(self.zone.content());
-        self.zone = ZoneSimulation::from_snapshot(state, content).unwrap();
-    }
-
-    /// Moves `player`'s body to stand at `[x, z]` and advances a tick.
-    fn stand_at(&mut self, player: u32, [x, z]: [i32; 2]) {
-        let y = self.zone.content().definition().ground_at(x, z) + 90;
-        self.restore(|state| {
-            let record = state
-                .players
-                .iter_mut()
-                .find(|record| record.player_id == player)
-                .unwrap();
-            record.position = [x as f32, y as f32, z as f32];
-            record.velocity = [0.0; 3];
-        });
-        self.zone.advance_tick().unwrap();
-    }
-
-    fn beside(&mut self, player: u32, npc: NpcId) {
-        let [x, z] = self.zone.npc_placement(npc).unwrap().position;
-        self.stand_at(player, [x + 100, z + 100]);
-    }
-
-    fn act(&mut self, player: u32, npc: NpcId) -> Vec<ZoneEvent> {
-        self.beside(player, npc);
-        self.send(player, ZoneCommand::QuestAction { npc })
-    }
-
-    fn inspect(&mut self, player: u32, spot: EvidenceId) -> Vec<ZoneEvent> {
-        let at = self.zone.content().evidence_spot(spot).unwrap().at;
-        self.stand_at(player, [at[0], at[2]]);
-        self.send(player, ZoneCommand::Inspect { spot: spot.get() })
-    }
-
-    fn lift(&mut self, player: u32, source: LoadSpotId) -> Vec<ZoneEvent> {
-        let [x, _, z] = self.zone.content().load_spot(source).unwrap().at;
-        self.stand_at(player, [x + 100, z + 100]);
-        self.send(
-            player,
-            ZoneCommand::Lift {
-                source: Some(source),
-            },
-        )
-    }
-
-    fn log(&self, player: u32) -> QuestLog {
-        self.zone
-            .capture_character(player, id(player))
-            .unwrap()
-            .quests
-    }
-
-    fn progress(&self, player: u32, quest: QuestId) -> Vec<u8> {
-        let objectives = self.zone.content().quest(quest).unwrap().objectives.len();
-        self.log(player).entry(quest).unwrap().progress[..objectives].to_vec()
-    }
-
-    fn carries(&self, player: u32, item: ItemId) -> u32 {
-        self.zone
-            .capture_character(player, id(player))
-            .unwrap()
-            .inventory
-            .count(item)
-    }
-
-    fn creature(&self, creature: CreatureId) -> mmorpg_core::CanonicalCreatureSnapshot {
-        self.zone
-            .snapshot()
-            .unwrap()
-            .creatures
-            .into_iter()
-            .find(|record| record.creature_id == creature)
-            .unwrap()
-    }
-
-    fn feet(&self, creature: CreatureId) -> [i32; 2] {
-        let record = self.creature(creature);
-        [
-            record.position[0].round() as i32,
-            record.position[2].round() as i32,
-        ]
-    }
-
     /// Advances up to `ticks` ticks until `done` holds, collecting `player`'s events; whether it
     /// did.
-    fn until(
+    fn hear_until(
         &mut self,
         player: u32,
         ticks: u64,
@@ -254,17 +85,6 @@ impl World {
     }
 }
 
-fn id(player: u32) -> CharacterId {
-    CharacterId::new(format!("crossings-{player}")).unwrap()
-}
-
-fn refusal(events: &[ZoneEvent]) -> Option<ErrorCode> {
-    events.iter().find_map(|event| match event {
-        ZoneEvent::Error { code, .. } => Some(*code),
-        _ => None,
-    })
-}
-
 fn heard(events: &[ZoneEvent], wanted: ErrorCode, npc: NpcId) -> bool {
     events.iter().any(|event| {
         matches!(
@@ -275,14 +95,6 @@ fn heard(events: &[ZoneEvent], wanted: ErrorCode, npc: NpcId) -> bool {
             } if *code == wanted && *target == npc
         )
     })
-}
-
-/// Quests 1 to 32 (the opening, the region and the hamlets) turned in, and `extra`.
-fn region_done(extra: &[u32]) -> Vec<QuestId> {
-    (1..=32)
-        .chain(extra.iter().copied())
-        .map(QuestId::new)
-        .collect()
 }
 
 fn water_depth(zone: &ZoneSimulation, [x, z]: [i32; 2]) -> i32 {
@@ -326,13 +138,7 @@ fn the_crossings_stand_where_their_stories_put_them() {
     // Its raiders stand only while it crosses.
     for raider in &crossing.raiders {
         assert!(matches!(
-            zone.snapshot()
-                .unwrap()
-                .creatures
-                .iter()
-                .find(|record| record.creature_id == raider.creature)
-                .unwrap()
-                .life,
+            creature(&zone, raider.creature).life,
             CreatureLife::Despawned { .. }
         ));
     }
@@ -405,7 +211,7 @@ fn a_crossing_under_fire_credits_only_the_players_by_the_cart_when_it_arrives_al
     assert_eq!(world.progress(1, crossing_quest()), [0]);
     // The cart rolls, and recovery mid-way carries it on.
     let mut events = Vec::new();
-    world.until(1, 600, &mut events, |_| false);
+    world.hear_until(1, 600, &mut events, |_| false);
     let rolled = world.zone.crossing_run(ALDO).unwrap().progress;
     assert!(rolled > 0 && rolled < crossing.length(), "{rolled}");
     world.stand_at(1, [end[0] - 300, end[1] - 300]);
@@ -416,7 +222,7 @@ fn a_crossing_under_fire_credits_only_the_players_by_the_cart_when_it_arrives_al
             .point_at(world.zone.crossing_run(ALDO).unwrap().progress)
             .0
     );
-    let arrived = world.until(1, 4_000, &mut events, |world| {
+    let arrived = world.hear_until(1, 4_000, &mut events, |world| {
         world
             .zone
             .crossing_run(ALDO)
@@ -431,7 +237,7 @@ fn a_crossing_under_fire_credits_only_the_players_by_the_cart_when_it_arrives_al
     );
     // Over: Aldo rests with his cart on the far bank before he goes back for the next load.
     assert_eq!(world.zone.npc_placement(ALDO).unwrap().position, end);
-    let events = world.turn_in(1, osk_npc(), crossing_quest());
+    let events = world.turn_in(1, osk_npc(), crossing_quest(), 0);
     assert_eq!(refusal(&events), None, "{events:?}");
     assert!(world.log(1).is_completed(crossing_quest()));
     assert_eq!(
@@ -454,7 +260,7 @@ fn a_cart_that_falls_fails_the_crossing_and_is_driven_again() {
             .health = 4;
     });
     let mut events = Vec::new();
-    let lost = world.until(1, 2_400, &mut events, |world| {
+    let lost = world.hear_until(1, 2_400, &mut events, |world| {
         world
             .zone
             .crossing_run(ALDO)
@@ -470,7 +276,7 @@ fn a_cart_that_falls_fails_the_crossing_and_is_driven_again() {
     world.zone.advance_tick().unwrap();
     for raider in world.zone.content().crossing(ALDO).unwrap().raiders.clone() {
         assert!(matches!(
-            world.creature(raider.creature).life,
+            creature(&world.zone, raider.creature).life,
             CreatureLife::Despawned { .. }
         ));
     }
@@ -562,7 +368,7 @@ fn the_ford_watch_raises_the_barricade_then_holds_the_ford_while_the_cart_crosse
         .at;
     world.stand_at(1, [stake[0] + 200, stake[2] - 200]);
     let mut events = Vec::new();
-    let over = world.until(1, 4_000, &mut events, |world| {
+    let over = world.hear_until(1, 4_000, &mut events, |world| {
         world
             .zone
             .crossing_run(ALDO)
@@ -570,7 +376,7 @@ fn the_ford_watch_raises_the_barricade_then_holds_the_ford_while_the_cart_crosse
     });
     assert!(over);
     assert_eq!(world.progress(1, watch_quest()), [1, 1]);
-    let events = world.turn_in(1, osk_npc(), watch_quest());
+    let events = world.turn_in(1, osk_npc(), watch_quest(), 0);
     assert_eq!(refusal(&events), None, "{events:?}");
     assert!(world.log(1).is_completed(watch_quest()));
 }
@@ -589,7 +395,7 @@ fn flank_kill(world: &mut World, stake: EvidenceId, crayfish: CreatureId) {
     let at = world.feet(crayfish);
     let lure = world.zone.content().evidence_spot(stake).unwrap().at;
     let toward = mmorpg_core::trig::yaw_from_vector(lure[0] - at[0], lure[2] - at[1]).unwrap();
-    let facing = world.creature(crayfish).facing;
+    let facing = creature(&world.zone, crayfish).facing;
     let gap = (facing.wrapping_sub(toward) as i16).unsigned_abs();
     assert!(gap < 2_000, "facing {facing}, the bait at {toward}");
     // Nearly beaten, it falls to a blow from the bank behind its claws.
@@ -605,7 +411,7 @@ fn flank_kill(world: &mut World, stake: EvidenceId, crayfish: CreatureId) {
     let target = EntityRef::Creature(crayfish);
     world.send(1, ZoneCommand::SelectTarget(Some(target)));
     for _ in 0..600 {
-        if world.creature(crayfish).life != CreatureLife::Alive {
+        if creature(&world.zone, crayfish).life != CreatureLife::Alive {
             break;
         }
         match arena::swing_at(&world.zone, 1, target) {
@@ -615,7 +421,7 @@ fn flank_kill(world: &mut World, stake: EvidenceId, crayfish: CreatureId) {
             None => world.zone.advance_tick().unwrap(),
         }
     }
-    assert_ne!(world.creature(crayfish).life, CreatureLife::Alive);
+    assert_ne!(creature(&world.zone, crayfish).life, CreatureLife::Alive);
 }
 
 #[test]
@@ -641,7 +447,7 @@ fn the_rivers_teeth_counts_crayfish_cut_down_from_their_open_side() {
     }
     assert!(world.zone.lure(quests::LURE_STONES[1]).is_none());
     world.send(1, ZoneCommand::SetWeaponDrawn(false));
-    let events = world.turn_in(1, ilsa_npc(), teeth_quest());
+    let events = world.turn_in(1, ilsa_npc(), teeth_quest(), 0);
     assert_eq!(refusal(&events), None, "{events:?}");
     assert!(world.log(1).is_completed(teeth_quest()));
     // Ilsa takes her line back.
@@ -719,13 +525,13 @@ fn across_the_reeds_leads_nell_off_the_island_by_the_causeway_and_the_shallows()
     }
     assert!(world.lead_along(1, NELL, &path), "Nell stopped following");
     let mut heard = Vec::new();
-    let home = world.until(1, 2_400, &mut heard, |world| {
+    let home = world.hear_until(1, 2_400, &mut heard, |world| {
         world.progress(1, reeds_quest()) == [1]
     });
     assert!(home, "{:?}", world.zone.escort(NELL));
     // She rests in the meadows before she goes back for her reeds.
     assert!(world.zone.escort(NELL).unwrap().rests_until > 0);
-    let events = world.turn_in(1, ilsa_npc(), reeds_quest());
+    let events = world.turn_in(1, ilsa_npc(), reeds_quest(), 0);
     assert_eq!(refusal(&events), None, "{events:?}");
     assert!(world.log(1).is_completed(reeds_quest()));
 }

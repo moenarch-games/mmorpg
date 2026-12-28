@@ -9,39 +9,30 @@ use std::sync::Arc;
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
     CreatureBehaviour, CreatureId, CreatureTemplate, EntityRef, ErrorCode, MeleeStance,
-    StrikeVariant, ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
+    StrikeVariant, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
 };
-use support::arena::{self, GRAVEYARD, WOLF};
+use support::arena::{self, WOLF};
+use support::classes;
 
 /// The creature stands south of the spawn grid, which grows north.
 const SOUTH: u16 = 32_768;
 const TARGET: EntityRef = EntityRef::Creature(CreatureId::new(1));
 
-/// A creature 1.15 m south of the Warden's spawn at the origin, within a sword's reach (#1604: the
-/// standing body measured at the drawn figure's scale put 1.2 m past a backing strike's blade).
+/// A creature 1.05 m south of the Warden's spawn at the origin, within a sword's reach (#1604).
 fn content(behaviour: CreatureBehaviour, damage: [u16; 2]) -> Arc<ZoneContent> {
     let template = CreatureTemplate {
         behaviour,
         swing_ticks: mmorpg_core::golden::t30(20) as _,
         ..arena::brawler(5_000, damage)
     };
+    // 1.05 m: the arc clip's fast cut (#1802) moves its tip half a metre between two frames
+    // near contact, past this thin practice body from further out.
+    let spawns = vec![arena::spawn(1, WOLF, [0, -105])];
     Arc::new(
-        ZoneContent::new(
-            arena::ground(),
-            ZoneAreas::default(),
-            vec![template],
-            // 1.05 m: the arc clip's fast cut (#1802) moves its tip half a metre between two frames
-            // near contact, past this thin practice body from further out.
-            vec![arena::spawn(1, WOLF, [0, -105])],
-            Vec::new(),
-            GRAVEYARD,
-        )
-        .unwrap()
-        // A fixed seed whose creature stream (#861) lands the first swings either way as plain
-        // hits, independent of content identity.
-        .with_rng_seed(8)
-        .with_creature_abilities(Default::default())
-        .unwrap(),
+        Arc::unwrap_or_clone(classes::arena(vec![template], spawns))
+            // A fixed seed whose creature stream (#861) lands the first swings either way as plain
+            // hits, independent of content identity.
+            .with_rng_seed(8),
     )
 }
 

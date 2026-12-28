@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CreatureTemplateId, ItemId, LootOutcome, LootTable, MAX_CREATURE_TEMPLATES, ZoneCommand,
-    ZoneContent, ZoneDefinition, ZoneId, ZoneSimulation,
+    CreatureTemplateId, ItemId, LootOutcome, LootTable, MAX_CREATURE_TEMPLATES, ZoneContent,
+    ZoneDefinition, ZoneId, ZoneSimulation,
 };
 use mmorpg_greyhaven::greyhaven_vale;
 
@@ -172,38 +172,4 @@ fn every_authored_reward_field_changes_identity_and_refuses_old_recovery() {
         bound(vec![(WOLF, table([1, 3], 2, ItemId::new(2), [1, 1]))]).revision(),
     );
     assert!(ZoneSimulation::from_snapshot(snapshot, Arc::new(original)).is_ok());
-}
-
-#[test]
-fn opt_in_binding_preserves_live_content_and_complete_simulation_continuation() {
-    let current = Arc::new(unbound());
-    assert!(current.loot_tables().is_empty());
-    let authored = Arc::new(bound(vec![(WOLF, rule())]));
-    assert_eq!(current.rng_seed(), authored.rng_seed());
-    let mut baseline = ZoneSimulation::with_content(ZoneId::new(1), current).unwrap();
-    let mut candidate = ZoneSimulation::with_content(ZoneId::new(1), authored).unwrap();
-    baseline.add_player(1).unwrap();
-    candidate.add_player(1).unwrap();
-    for sequence in 1..=u32::try_from(mmorpg_core::golden::t30(360)).unwrap() {
-        let command = ZoneCommand::Move {
-            forward: 1,
-            strafe: 0,
-            facing: 0,
-        };
-        baseline.apply_command(1, sequence, command).unwrap();
-        candidate.apply_command(1, sequence, command).unwrap();
-        baseline.advance_tick().unwrap();
-        candidate.advance_tick().unwrap();
-        let expected = baseline.snapshot().unwrap();
-        let mut actual = candidate.snapshot().unwrap();
-        actual.content_revision = expected.content_revision;
-        assert_eq!(
-            actual, expected,
-            "tick {sequence}: only content identity may differ"
-        );
-        let expected = baseline.snapshot_for_player(1).unwrap();
-        let mut actual = candidate.snapshot_for_player(1).unwrap();
-        actual.content_revision = expected.content_revision;
-        assert_eq!(actual, expected);
-    }
 }

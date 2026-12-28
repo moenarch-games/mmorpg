@@ -14,11 +14,9 @@ use std::{
     sync::Arc,
 };
 
-use mmorpg_core::{
-    CreatureBehaviour, CreatureFamily, CreatureId, CreatureSpawn, CreatureTemplate,
-    CreatureTemplateId, SpawnGrid, StaticCollider, ZoneAreas, ZoneContent, ZoneDefinition, ZoneId,
-    ZoneSimulation,
-};
+use crate::work_ground::{self, spawn};
+
+use mmorpg_core::{ZoneContent, ZoneId, ZoneSimulation};
 
 /// Counts this thread's allocations, so parallel tests do not count each other's.
 struct Counting;
@@ -64,7 +62,6 @@ fn allocations() -> usize {
     ALLOCATIONS.with(Cell::get)
 }
 
-const WOLF: CreatureTemplateId = CreatureTemplateId::new(1);
 /// Ticks before measuring: every wolf has rested or engaged, and buffers are warm.
 pub const WARM_UP_TICKS: usize = 40;
 /// Measured ticks; each metric is the largest of them.
@@ -81,68 +78,23 @@ pub struct CreatureTickRun {
 }
 
 fn content(idle: usize, active: usize) -> Result<Arc<ZoneContent>, Box<dyn Error>> {
-    let definition = ZoneDefinition::with_spawn_grid(
-        mmorpg_core::STANDARD_GRAVITY,
-        SpawnGrid {
-            origin: [0, 0],
-            columns: 8,
-            spacing: 100,
-        },
-        vec![StaticCollider {
-            id: 1,
-            position: [0, -50, 0],
-            half_extents: [40_000, 50, 40_000],
-        }],
-    )?;
-    let wolf = CreatureTemplate {
-        id: WOLF,
-        name: "Work Wolf".into(),
-        family: CreatureFamily::Wolf,
-        behaviour: CreatureBehaviour::Aggressive,
-        min_level: 1,
-        max_level: 1,
-        elite: false,
-        health: 5_000,
-        health_per_level: 0,
-        damage: [1, 1],
-        damage_per_level: 0,
-        swing_ticks: 60,
-        respawn_ticks: 1_800,
-        half_extents: [40, 45, 40],
-    };
-    let spawn = |id: usize, position: [i32; 2]| -> Result<CreatureSpawn, Box<dyn Error>> {
-        Ok(CreatureSpawn {
-            id: CreatureId::new(u32::try_from(id)? + 1),
-            template: WOLF,
-            position,
-            facing: 0,
-            wander_radius: 0,
-            levels: None,
-        })
-    };
     let mut spawns = Vec::new();
     // Fighters within aggro range of the player at the origin.
     for index in 0..active {
         let offset = i32::try_from(index)? * 150;
-        spawns.push(spawn(spawns.len(), [offset - 600, -600])?);
+        spawns.push(spawn(spawns.len(), [offset - 600, -600], 0)?);
     }
     // Sleepers far east, beyond every cell the player's wake radius reaches.
     for index in 0..idle {
         let value = i32::try_from(index)?;
         let at = [15_000 + (value % 16) * 1_500, (value / 16) * 1_500 - 30_000];
-        spawns.push(spawn(spawns.len(), at)?);
+        spawns.push(spawn(spawns.len(), at, 0)?);
     }
-    Ok(Arc::new(
-        ZoneContent::new(
-            definition,
-            ZoneAreas::default(),
-            vec![wolf],
-            spawns,
-            Vec::new(),
-            [0, -3_000],
-        )?
-        .with_creature_abilities(Vec::new())?,
-    ))
+    work_ground::creatures(
+        work_ground::definition([0, 0], 8)?,
+        work_ground::wolf(),
+        spawns,
+    )
 }
 
 /// The zone of the workload, warmed up.
