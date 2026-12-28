@@ -7,6 +7,7 @@ use mmorpg_core::{
     AbilityId, EntityKind, EntityRef, ErrorCode, MAX_QUEST_OBJECTIVES, QuestId, StrikeAim,
     StrikeHeight, StrikeSide, ZoneEvent, ZoneId, ability_by_id,
 };
+use strum::VariantArray;
 
 use crate::codec::{Codec, Field, record};
 use crate::{PROTOCOL_ID, ProtocolError};
@@ -154,7 +155,7 @@ pub const fn error_code(code: ErrorCode) -> u16 {
     match code {
         ErrorCode::NoTarget => 1,
         ErrorCode::OutOfRange => 2,
-        ErrorCode::TargetDead => 3,
+        // 3 was the retired target-dead refusal.
         ErrorCode::NotAttackable => 4,
         ErrorCode::YouAreDead => 5,
         ErrorCode::NotDead => 6,
@@ -236,89 +237,11 @@ pub const fn error_code(code: ErrorCode) -> u16 {
 }
 
 pub fn decode_error_code(code: u16) -> Result<ErrorCode, ProtocolError> {
-    Ok(match code {
-        1 => ErrorCode::NoTarget,
-        2 => ErrorCode::OutOfRange,
-        3 => ErrorCode::TargetDead,
-        4 => ErrorCode::NotAttackable,
-        5 => ErrorCode::YouAreDead,
-        6 => ErrorCode::NotDead,
-        7 => ErrorCode::InvalidTarget,
-        8 => ErrorCode::TooManyIntents,
-        9 => ErrorCode::InvalidInventoryMove,
-        10 => ErrorCode::InventoryFull,
-        11 => ErrorCode::InvalidLoot,
-        12 => ErrorCode::NotLootOwner,
-        13 => ErrorCode::EmptyLoot,
-        14 => ErrorCode::MoneyOverflow,
-        15 => ErrorCode::NoClass,
-        16 => ErrorCode::NotLearned,
-        17 => ErrorCode::NotReady,
-        18 => ErrorCode::NotEnoughResource,
-        19 => ErrorCode::Stunned,
-        20 => ErrorCode::AlreadyCasting,
-        21 => ErrorCode::InvalidClass,
-        22 => ErrorCode::NotEquippable,
-        23 => ErrorCode::InvalidVendor,
-        24 => ErrorCode::NotEnoughMoney,
-        25 => ErrorCode::ChatThrottled,
-        26 => ErrorCode::InvalidQuest,
-        27 => ErrorCode::QuestLogFull,
-        28 => ErrorCode::QuestIncomplete,
-        29 => ErrorCode::LineOfSight,
-        30 => ErrorCode::DoorBlocked,
-        31 => ErrorCode::VendorClosed,
-        32 => ErrorCode::DoorBusy,
-        33 => ErrorCode::NoMinions,
-        34 => ErrorCode::NotWhileSwimming,
-        35 => ErrorCode::HandoffCorridor,
-        36 => ErrorCode::InCombat,
-        37 => ErrorCode::InvalidWaystone,
-        38 => ErrorCode::PrivateHome,
-        39 => ErrorCode::NoAnswer,
-        40 => ErrorCode::NotAtNight,
-        41 => ErrorCode::DepthsLocked,
-        42 => ErrorCode::DepthsClosed,
-        43 => ErrorCode::DepthsWipe,
-        44 => ErrorCode::DepthsBossOpen,
-        45 => ErrorCode::NoRoom,
-        46 => ErrorCode::NoLanding,
-        47 => ErrorCode::MovementImmune,
-        48 => ErrorCode::SeatTaken,
-        49 => ErrorCode::CannotSitHere,
-        50 => ErrorCode::WeaponDrawn,
-        51 => ErrorCode::MissingMaterials,
-        52 => ErrorCode::WrongForm,
-        53 => ErrorCode::RewardsBusy,
-        54 => ErrorCode::Distrusted,
-        55 => ErrorCode::NpcBusy,
-        56 => ErrorCode::EscortLost,
-        57 => ErrorCode::NotSellable,
-        58 => ErrorCode::HandsFull,
-        59 => ErrorCode::NotCarrying,
-        60 => ErrorCode::NoFooting,
-        61 => ErrorCode::LoadLost,
-        62 => ErrorCode::SiteNotReady,
-        63 => ErrorCode::SealOpen,
-        64 => ErrorCode::Warded,
-        65 => ErrorCode::FlockUnsettled,
-        66 => ErrorCode::FlockFell,
-        67 => ErrorCode::StrayBolted,
-        68 => ErrorCode::OutOfOrder,
-        69 => ErrorCode::StaffShown,
-        70 => ErrorCode::PatrolResting,
-        71 => ErrorCode::PatrolArrived,
-        72 => ErrorCode::CartResting,
-        73 => ErrorCode::CartLost,
-        74 => ErrorCode::TooDeep,
-        75 => ErrorCode::RewardsWithheld,
-        76 => ErrorCode::NotNight,
-        77 => ErrorCode::ResetNotReady,
-        78 => ErrorCode::SoldOut,
-        79 => ErrorCode::PurchaseLimit,
-        80 => ErrorCode::NoFightWeapon,
-        _ => return Err(ProtocolError::new("unknown error code")),
-    })
+    ErrorCode::VARIANTS
+        .iter()
+        .copied()
+        .find(|variant| error_code(*variant) == code)
+        .ok_or_else(|| ProtocolError::new("unknown error code"))
 }
 
 /// A waystone ID, never `0` (#145); whether the network has it is core's to decide.
@@ -394,18 +317,7 @@ pub(crate) fn encode_caches(
     payload: &mut Vec<u8>,
     caches: &std::collections::BTreeSet<u32>,
 ) -> Result<(), ProtocolError> {
-    payload.extend_from_slice(
-        &encode_u16_count(
-            caches.len(),
-            usize::from(u16::MAX),
-            "too many opened caches",
-        )?
-        .to_be_bytes(),
-    );
-    for id in caches {
-        payload.extend_from_slice(&id.to_be_bytes());
-    }
-    Ok(())
+    encode_u32_set(payload, caches, "too many opened caches")
 }
 
 pub(crate) fn decode_discoveries(
@@ -529,21 +441,9 @@ pub(crate) fn decode_caches(
     payload: &[u8],
     offset: &mut usize,
 ) -> Result<std::collections::BTreeSet<u32>, ProtocolError> {
-    let count = decode_u16_count(
-        payload,
-        offset,
-        usize::from(u16::MAX),
-        "too many opened caches",
-    )?;
-    let mut caches = std::collections::BTreeSet::new();
-    for _ in 0..count {
-        let id = u32::from_be_bytes(take(payload, offset)?);
-        if id == 0 || caches.last().is_some_and(|last| *last >= id) {
-            return Err(ProtocolError::new(
-                "opened caches are not ordered nonzero IDs",
-            ));
-        }
-        caches.insert(id);
+    let caches = decode_u32_set(payload, offset, "opened caches are not ordered IDs")?;
+    if caches.contains(&0) {
+        return Err(ProtocolError::new("opened caches are not nonzero IDs"));
     }
     Ok(caches)
 }
@@ -1340,7 +1240,7 @@ pub(crate) fn read_bool(payload: &[u8], offset: &mut usize) -> Result<bool, Prot
 }
 
 pub(crate) fn encode_common_header(payload: &mut Vec<u8>, scope: u8, zone_id: ZoneId, tick: u64) {
-    payload.extend_from_slice(&protocol_id_bytes());
+    payload.extend_from_slice(&id_bytes(PROTOCOL_ID));
     payload.push(scope);
     payload.extend_from_slice(&zone_id.get().to_be_bytes());
     payload.extend_from_slice(&tick.to_be_bytes());
@@ -1376,11 +1276,6 @@ pub(crate) fn decode_common_header_as(
     let zone_id = ZoneId::new(u32::from_be_bytes(take(payload, offset)?));
     let tick = u64::from_be_bytes(take(payload, offset)?);
     Ok((zone_id, tick))
-}
-
-/// The 24-bit [`PROTOCOL_ID`] as it leads every snapshot.
-const fn protocol_id_bytes() -> [u8; 3] {
-    id_bytes(PROTOCOL_ID)
 }
 
 /// A 24-bit protocol ID as it leads a snapshot.
@@ -1474,9 +1369,7 @@ pub(crate) fn decode_u32_set(
 
 pub(crate) fn ensure_fully_consumed(payload: &[u8], offset: usize) -> Result<(), ProtocolError> {
     if offset != payload.len() {
-        return Err(ProtocolError::new(
-            "snapshot payload contains trailing bytes",
-        ));
+        return Err(ProtocolError::new("payload contains trailing bytes"));
     }
     Ok(())
 }
@@ -1553,11 +1446,7 @@ pub(crate) fn decode_doors(
     let mut doors: Vec<mmorpg_core::DoorView> = Vec::with_capacity(count);
     for _ in 0..count {
         let door = mmorpg_core::DoorId::new(u32::from_be_bytes(take(payload, offset)?));
-        let open = match read_u8(payload, offset)? {
-            0 => false,
-            1 => true,
-            _ => return Err(ProtocolError::new("door state must be 0 or 1")),
-        };
+        let open = read_bool(payload, offset)?;
         if doors.last().is_some_and(|last| last.door >= door) {
             return Err(ProtocolError::new("doors must be in ascending ID order"));
         }
@@ -1967,7 +1856,6 @@ pub(crate) mod tests {
         let codes = [
             ErrorCode::NoTarget,
             ErrorCode::OutOfRange,
-            ErrorCode::TargetDead,
             ErrorCode::NotAttackable,
             ErrorCode::YouAreDead,
             ErrorCode::NotDead,
@@ -2015,7 +1903,7 @@ pub(crate) mod tests {
             ErrorCode::SeatTaken,
             ErrorCode::CannotSitHere,
         ];
-        for (wire, code) in (1..).zip(codes) {
+        for (wire, code) in (1..).filter(|wire| *wire != 3).zip(codes) {
             assert_eq!(error_code(code), wire, "{code:?}");
             assert_eq!(decode_error_code(wire).unwrap(), code);
         }
@@ -2057,7 +1945,7 @@ pub(crate) mod tests {
             assert_eq!(error_code(code), wire);
             assert_eq!(decode_error_code(wire).unwrap(), code);
         }
-        for unknown in [0, 81, u16::MAX] {
+        for unknown in [0, 3, 81, u16::MAX] {
             assert_eq!(
                 decode_error_code(unknown).unwrap_err().to_string(),
                 "unknown error code"

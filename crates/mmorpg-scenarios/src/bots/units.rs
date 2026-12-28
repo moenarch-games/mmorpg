@@ -286,7 +286,6 @@ pub const fn error_code_name(code: ErrorCode) -> &'static str {
     match code {
         ErrorCode::NoTarget => "no_target",
         ErrorCode::OutOfRange => "out_of_range",
-        ErrorCode::TargetDead => "target_dead",
         ErrorCode::NotAttackable => "not_attackable",
         ErrorCode::YouAreDead => "you_are_dead",
         ErrorCode::NotDead => "not_dead",
@@ -371,7 +370,6 @@ fn parse_error_code(name: &str) -> Option<ErrorCode> {
     Some(match name {
         "no_target" => ErrorCode::NoTarget,
         "out_of_range" => ErrorCode::OutOfRange,
-        "target_dead" => ErrorCode::TargetDead,
         "not_attackable" => ErrorCode::NotAttackable,
         "you_are_dead" => ErrorCode::YouAreDead,
         "not_dead" => ErrorCode::NotDead,
@@ -644,7 +642,6 @@ mod tests {
         for code in [
             ErrorCode::NoTarget,
             ErrorCode::OutOfRange,
-            ErrorCode::TargetDead,
             ErrorCode::NotAttackable,
             ErrorCode::YouAreDead,
             ErrorCode::NotDead,

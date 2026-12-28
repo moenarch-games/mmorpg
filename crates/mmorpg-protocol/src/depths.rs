@@ -8,30 +8,10 @@ use mmorpg_core::{
 };
 
 use crate::ProtocolError;
-use crate::wire::{decode_u8_count, encode_u8_count, read_bool, read_u8, take};
-
-fn encode_character(payload: &mut Vec<u8>, character: &CharacterId) -> Result<(), ProtocolError> {
-    let bytes = character.as_str().as_bytes();
-    payload.push(encode_u8_count(
-        bytes.len(),
-        MAX_CHARACTER_ID_BYTES,
-        "depths character ID is too long",
-    )?);
-    payload.extend_from_slice(bytes);
-    Ok(())
-}
-
-fn decode_character(payload: &[u8], offset: &mut usize) -> Result<CharacterId, ProtocolError> {
-    let length = usize::from(read_u8(payload, offset)?);
-    let end = offset
-        .checked_add(length)
-        .filter(|end| *end <= payload.len())
-        .ok_or_else(|| ProtocolError::new("truncated depths character"))?;
-    let text = std::str::from_utf8(&payload[*offset..end])
-        .map_err(|_| ProtocolError::new("depths character is not text"))?;
-    *offset = end;
-    CharacterId::new(text.to_owned()).map_err(|_| ProtocolError::new("depths character is invalid"))
-}
+use crate::character::{decode_character_id, encode_character_id};
+use crate::wire::{
+    decode_u8_count, encode_u8_count, ensure_fully_consumed, read_bool, read_u8, take,
+};
 
 /// A character list of at most the party size (a count of zero allowed).
 fn encode_characters(
@@ -44,7 +24,7 @@ fn encode_characters(
         "too many depths characters",
     )?);
     for character in characters {
-        encode_character(payload, character)?;
+        encode_character_id(payload, character)?;
     }
     Ok(())
 }
@@ -61,7 +41,7 @@ fn decode_characters(
     )?;
     let mut characters = Vec::with_capacity(count);
     for _ in 0..count {
-        let character = decode_character(payload, offset)?;
+        let character = decode_character_id(payload, offset)?;
         if characters.contains(&character) {
             return Err(ProtocolError::new("depths list repeats a character"));
         }
@@ -85,7 +65,7 @@ fn decode_roster(payload: &[u8], offset: &mut usize) -> Result<Vec<CharacterId>,
     Ok(roster)
 }
 
-const fn choice_code(choice: RollChoice) -> u8 {
+pub(crate) const fn encode_choice(choice: RollChoice) -> u8 {
     match choice {
         RollChoice::Need => 0,
         RollChoice::Greed => 1,
@@ -100,10 +80,6 @@ pub(crate) fn decode_choice(code: u8) -> Result<RollChoice, ProtocolError> {
         2 => Ok(RollChoice::Pass),
         _ => Err(ProtocolError::new("invalid roll choice")),
     }
-}
-
-pub(crate) const fn encode_choice(choice: RollChoice) -> u8 {
-    choice_code(choice)
 }
 
 /// Canonical run state: a present flag, then the run ID, roster, cleared chambers (a `u32` set, #882), checkpoint flag
@@ -212,8 +188,8 @@ fn encode_outcome(payload: &mut Vec<u8>, outcome: &BossOutcome) -> Result<(), Pr
                     "too many roll choices",
                 )?);
                 for (character, choice) in choices {
-                    encode_character(payload, character)?;
-                    payload.push(choice_code(*choice));
+                    encode_character_id(payload, character)?;
+                    payload.push(encode_choice(*choice));
                 }
             }
             DropState::Held => payload.push(1),
@@ -226,7 +202,7 @@ fn encode_outcome(payload: &mut Vec<u8>, outcome: &BossOutcome) -> Result<(), Pr
                 full_notified,
             } => {
                 payload.push(2);
-                encode_character(payload, winner)?;
+                encode_character_id(payload, winner)?;
                 payload.push(*roll);
                 payload.push(u8::from(*need));
                 payload.extend_from_slice(&version.to_be_bytes());
@@ -255,14 +231,14 @@ fn decode_outcome(payload: &[u8], offset: &mut usize) -> Result<BossOutcome, Pro
                     decode_u8_count(payload, offset, MAX_PARTY_MEMBERS, "too many roll choices")?;
                 let mut choices = Vec::with_capacity(count);
                 for _ in 0..count {
-                    let character = decode_character(payload, offset)?;
+                    let character = decode_character_id(payload, offset)?;
                     choices.push((character, decode_choice(read_u8(payload, offset)?)?));
                 }
                 DropState::Rolling { deadline, choices }
             }
             1 => DropState::Held,
             2 => {
-                let winner = decode_character(payload, offset)?;
+                let winner = decode_character_id(payload, offset)?;
                 let roll = read_u8(payload, offset)?;
                 let need = read_bool(payload, offset)?;
                 let version = u32::from_be_bytes(take(payload, offset)?);
@@ -302,9 +278,7 @@ pub fn encode_boss_outcome(outcome: &BossOutcome) -> Result<Vec<u8>, ProtocolErr
 pub fn decode_boss_outcome(payload: &[u8]) -> Result<BossOutcome, ProtocolError> {
     let mut offset = 0;
     let outcome = decode_outcome(payload, &mut offset)?;
-    if offset != payload.len() {
-        return Err(ProtocolError::new("trailing boss outcome bytes"));
-    }
+    ensure_fully_consumed(payload, offset)?;
     Ok(outcome)
 }
 
@@ -335,9 +309,7 @@ pub fn decode_depths_run_start(payload: &[u8]) -> Result<DepthsRunStart, Protoco
     } else {
         None
     };
-    if offset != payload.len() {
-        return Err(ProtocolError::new("trailing depths run bytes"));
-    }
+    ensure_fully_consumed(payload, offset)?;
     Ok(DepthsRunStart {
         run_id,
         roster,
@@ -374,7 +346,7 @@ pub(crate) fn encode_loot_sheet(view: &DepthsLootView) -> Result<Vec<u8>, Protoc
                 } => (
                     0u8,
                     deadline,
-                    answer.map_or(3, choice_code),
+                    answer.map_or(3, encode_choice),
                     may_need,
                     false,
                     false,
@@ -404,9 +376,7 @@ pub(crate) fn encode_loot_sheet(view: &DepthsLootView) -> Result<Vec<u8>, Protoc
 pub(crate) fn decode_loot_sheet(bytes: &[u8]) -> Result<DepthsLootView, ProtocolError> {
     let mut offset = 0;
     let view = read_loot_sheet(bytes, &mut offset)?;
-    if offset != bytes.len() {
-        return Err(ProtocolError::new("trailing depths loot sheet bytes"));
-    }
+    ensure_fully_consumed(bytes, offset)?;
     Ok(view)
 }
 

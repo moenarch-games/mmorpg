@@ -213,7 +213,7 @@ describe("error messages", () => {
   // The shared refusal line (#1278) the combat HUD shows for an error event.
   const errorText = (code: ErrorCode, view: ZoneSnapshot) => hudTexts({ ...view, events: [{ kind: "error", code, target: null }] }).feedback;
   const codes = [
-    "no-target", "out-of-range", "target-dead", "not-attackable", "you-are-dead", "not-dead", "invalid-target", "too-many-intents",
+    "no-target", "out-of-range", "not-attackable", "you-are-dead", "not-dead", "invalid-target", "too-many-intents",
     "invalid-inventory-move", "inventory-full", "invalid-loot", "not-loot-owner", "empty-loot", "money-overflow",
     "no-class", "not-learned", "not-ready", "not-enough-resource", "stunned", "already-casting", "invalid-class",
   ] as const;

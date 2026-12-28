@@ -16,9 +16,6 @@ use mmorpg_core::{TransferId, ZoneId};
 use crate::ProtocolError;
 use crate::wire::{REDIRECT_SCOPE, decode_common_header, encode_common_header, read_u8, take};
 
-/// Upper bound on the route a notice carries.
-pub const MAX_REDIRECT_ROUTE_BYTES: usize = 255;
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RedirectNotice {
     /// The source zone the player left and its tick.
@@ -110,7 +107,7 @@ mod tests {
         };
         assert!(encode_redirect_notice(&empty).is_err());
         let long = RedirectNotice {
-            route: "x".repeat(MAX_REDIRECT_ROUTE_BYTES + 1),
+            route: "x".repeat(256),
             ..notice()
         };
         assert!(encode_redirect_notice(&long).is_err());

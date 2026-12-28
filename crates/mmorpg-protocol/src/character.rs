@@ -33,16 +33,10 @@ use crate::wire::{decode_u8_count, encode_u8_count, read_u8, read_vector, take};
 pub const CHARACTER_RECORD_WIRE_VERSION: u8 = 1;
 
 pub fn encode_character_record(record: &CharacterRecord) -> Result<Vec<u8>, ProtocolError> {
-    let id = record.character_id.as_str().as_bytes();
     let mut payload = Vec::with_capacity(256);
     payload.push(CHARACTER_RECORD_WIRE_VERSION);
     payload.extend_from_slice(&CHARACTER_RECORD_SCHEMA_VERSION.to_be_bytes());
-    payload.push(encode_u8_count(
-        id.len(),
-        MAX_CHARACTER_ID_BYTES,
-        "character ID is too long",
-    )?);
-    payload.extend_from_slice(id);
+    encode_character_id(&mut payload, &record.character_id)?;
     payload.push(
         u8::try_from(record.class.appearance())
             .map_err(|_| ProtocolError::new("class appearance is out of range"))?,
@@ -171,21 +165,7 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
             ));
         }
     };
-    let id_length = decode_u8_count(
-        payload,
-        offset,
-        MAX_CHARACTER_ID_BYTES,
-        "character ID is too long",
-    )?;
-    let end = *offset + id_length;
-    let id = payload
-        .get(*offset..end)
-        .ok_or_else(|| ProtocolError::new("payload is truncated"))?;
-    *offset = end;
-    let character_id = std::str::from_utf8(id)
-        .ok()
-        .and_then(|id| CharacterId::new(id).ok())
-        .ok_or_else(|| ProtocolError::new("character ID is invalid"))?;
+    let character_id = decode_character_id(payload, offset)?;
     let class = ClassChoice::from_appearance(u32::from(read_u8(payload, offset)?))
         .ok_or_else(|| ProtocolError::new("character class is invalid"))?;
     let level = read_u8(payload, offset)?;
@@ -322,62 +302,41 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
     })
 }
 
-/// The record schema before Reset Character's cooldown (#1588): it ends at the taught
-/// techniques. Such records load ready to reset; they are written again in the current schema.
-const PRE_RESET_COOLDOWN_SCHEMA_VERSION: u16 = 0x3288;
+// Earlier record schemas. Their records still load as noted and are written again in the current
+// schema.
 
+/// Before Reset Character's cooldown (#1588): it ends at the taught techniques and loads ready to
+/// reset.
+const PRE_RESET_COOLDOWN_SCHEMA_VERSION: u16 = 0x3288;
 /// The last schema in which level alone granted the Warden kit.
 const PRE_APPRENTICESHIP_SCHEMA_VERSION: u16 = 0x7a3c;
-
-/// The record schema before the face detail (#1372): its look ends at the facial hair. Such
-/// records still load with the default skin tone and face detail; they are written again in the
-/// current schema.
+/// Before the face detail (#1372): its look ends at the facial hair and loads with the default
+/// skin tone and face detail.
 const PRE_FACE_DETAIL_SCHEMA_VERSION: u16 = 0x29d9;
-
-/// The record schema before the rare enemies' journal (#1388). Such records still load with no
-/// rare recorded; they are written again in the current schema.
+/// Before the rare enemies' journal (#1388): no rare recorded.
 const PRE_RARE_SCHEMA_VERSION: u16 = 0xf97c;
-
-/// The record schema before facial hair (#1373): its look has no facial hair. Such records still
-/// load clean-shaven with brows in the hair colour; they are written again in the current schema.
+/// Before facial hair (#1373): loads clean-shaven with brows in the hair colour.
 const PRE_FACIAL_HAIR_SCHEMA_VERSION: u16 = 0x8c0e;
-
-/// The record schema before the durable look (#1371): hair and face lived in the browser's own
-/// saves. Such records still load with the default look (the browser migrates its save into the
-/// record, docs/CHARACTER_CREATION.md); they are written again in the current schema.
+/// Before the durable look (#1371): hair and face lived in the browser's own saves. Loads with the
+/// default look (the browser migrates its save into the record, docs/CHARACTER_CREATION.md).
 const PRE_APPEARANCE_SCHEMA_VERSION: u16 = 0x1f36;
-
-/// The record schema before spear mastery (#915): its mastery is the sword's alone. Such
-/// records still load with an untrained spear; they are written again in the current schema.
+/// Before spear mastery (#915): its mastery is the sword's alone; loads with an untrained spear.
 const PRE_SPEAR_SCHEMA_VERSION: u16 = 0xe26d;
-
-/// The record schema before quest decisions' outcomes (#1019). Such records still load with none
-/// decided; they are written again in the current schema.
+/// Before quest decisions' outcomes (#1019): none decided.
 const PRE_OUTCOME_SCHEMA_VERSION: u16 = 0x47e2;
-
-/// The record schema before weapon mastery (#915). Such records still load untrained; they are
-/// written again in the current schema.
+/// Before weapon mastery (#915): untrained.
 const PRE_MASTERY_SCHEMA_VERSION: u16 = 0x55e2;
-
-/// The record schema before discovered areas (#916). Such records still load with none
-/// discovered; they are written again in the current schema.
+/// Before discovered areas (#916): none discovered.
 const PRE_DISCOVERY_SCHEMA_VERSION: u16 = 0xb809;
-/// The record schema before opened discovery caches (#913). Such records still load with none
-/// opened; they are written again in the current schema.
+/// Before opened discovery caches (#913): none opened.
 const PRE_CACHE_SCHEMA_VERSION: u16 = 0x51ee;
-
-/// The record schema before physique (#633). Such records still load, with every slider neutral;
-/// they are written again in the current schema.
+/// Before physique (#633): every slider neutral.
 const PRE_PHYSIQUE_SCHEMA_VERSION: u16 = 0x6671;
-
-/// The record schema before the turned-in quest set (#862), which stored a `u32` mask (bit
-/// `id - 1`). Such records still load, migrated to the set; they are written again in the
-/// current schema.
+/// Before the turned-in quest set (#862): it stored a `u32` mask (bit `id - 1`), migrated to the
+/// set.
 const PRE_QUEST_SET_SCHEMA_VERSION: u16 = 0x9d41;
-
-/// The record schema before 32-bit content IDs and the unlocked waystone set (#882): item IDs
-/// were `u16`, quest and ability IDs one byte, and the unlocked waystones a `u32` mask (bit
-/// `id - 1`). Such records still load, migrated; they are written again in the current schema.
+/// Before 32-bit content IDs and the unlocked waystone set (#882): item IDs were `u16`, quest and
+/// ability IDs one byte, and the unlocked waystones a `u32` mask (bit `id - 1`), all migrated.
 const PRE_WIDE_ID_SCHEMA_VERSION: u16 = 0x20ba;
 
 /// The unlocked waystones of a record before #882: bit `id - 1` per stone of the network.
@@ -599,31 +558,26 @@ pub(crate) fn decode_depths_record(
     })
 }
 
-/// A present flag, then `u8` length and bytes: a canonical player's durable character.
-pub(crate) fn encode_optional_character(
+/// A character ID: `u8` length, then its bytes.
+pub(crate) fn encode_character_id(
     payload: &mut Vec<u8>,
-    character: Option<&CharacterId>,
+    character: &CharacterId,
 ) -> Result<(), ProtocolError> {
-    payload.push(u8::from(character.is_some()));
-    if let Some(character) = character {
-        let bytes = character.as_str().as_bytes();
-        payload.push(encode_u8_count(
-            bytes.len(),
-            MAX_CHARACTER_ID_BYTES,
-            "character ID is too long",
-        )?);
-        payload.extend_from_slice(bytes);
-    }
+    let bytes = character.as_str().as_bytes();
+    payload.push(encode_u8_count(
+        bytes.len(),
+        MAX_CHARACTER_ID_BYTES,
+        "character ID is too long",
+    )?);
+    payload.extend_from_slice(bytes);
     Ok(())
 }
 
-pub(crate) fn decode_optional_character(
+/// The ID's bytes stay one untraced read, so the layout description keeps them a `blob`.
+pub(crate) fn decode_character_id(
     payload: &[u8],
     offset: &mut usize,
-) -> Result<Option<CharacterId>, ProtocolError> {
-    if read_u8(payload, offset)? == 0 {
-        return Ok(None);
-    }
+) -> Result<CharacterId, ProtocolError> {
     let length = decode_u8_count(
         payload,
         offset,
@@ -638,6 +592,24 @@ pub(crate) fn decode_optional_character(
     std::str::from_utf8(id)
         .ok()
         .and_then(|id| CharacterId::new(id).ok())
-        .map(Some)
         .ok_or_else(|| ProtocolError::new("character ID is invalid"))
+}
+
+/// A present flag, then the ID: a canonical player's durable character.
+pub(crate) fn encode_optional_character(
+    payload: &mut Vec<u8>,
+    character: Option<&CharacterId>,
+) -> Result<(), ProtocolError> {
+    payload.push(u8::from(character.is_some()));
+    character.map_or(Ok(()), |character| encode_character_id(payload, character))
+}
+
+pub(crate) fn decode_optional_character(
+    payload: &[u8],
+    offset: &mut usize,
+) -> Result<Option<CharacterId>, ProtocolError> {
+    if read_u8(payload, offset)? == 0 {
+        return Ok(None);
+    }
+    decode_character_id(payload, offset).map(Some)
 }

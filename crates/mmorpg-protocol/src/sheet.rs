@@ -225,18 +225,11 @@ pub(crate) fn revision(bytes: &[u8]) -> u32 {
 ///
 /// A publisher that projects with [`mmorpg_core::ZoneSimulation::project_for_publish`] and
 /// [`Self::held`] keeps the bag, quest, world and waystone sheets by the core's stamps (#1056):
-/// the core builds and this cache encodes one only when its stamp changed. Packing a plain
-/// snapshot ([`crate::pack_snapshot_cached`]) reuses the bag sheet while the viewer, its
-/// inventory revision and its bag and equipment all match the cached ones (#1007), so a
-/// revision reused for different state (a replaced or restored character) still re-encodes.
+/// the core builds and this cache encodes one only when its stamp changed.
 #[derive(Debug, Default)]
 pub struct SheetEncodingCache {
-    inventory: Option<CachedInventorySheet>,
     /// The bag, quest, world and waystone sheets by [`Sheet::stamp_slot`].
     stamped: [Option<StampedSheet>; STAMPED_SHEETS],
-    /// Inventory sheet encodings this cache performed.
-    #[cfg(test)]
-    pub(crate) inventory_encodes: usize,
     /// Stamped sheet encodings this cache performed.
     #[cfg(test)]
     pub(crate) stamped_encodes: usize,
@@ -253,16 +246,6 @@ struct StampedSheet {
     revision: u32,
 }
 
-#[derive(Debug)]
-struct CachedInventorySheet {
-    viewer: mmorpg_core::PlayerId,
-    inventory_revision: u64,
-    inventory: Inventory,
-    equipment: Equipment,
-    bytes: Vec<u8>,
-    revision: u32,
-}
-
 impl SheetEncodingCache {
     /// The stamps of the sheet encodings held, to pass to
     /// [`mmorpg_core::ZoneSimulation::project_for_publish`].
@@ -275,40 +258,6 @@ impl SheetEncodingCache {
             world: held(2),
             waystones: held(3),
         }
-    }
-
-    fn inventory_sheet(
-        &mut self,
-        viewer: mmorpg_core::PlayerId,
-        inventory_revision: u64,
-        inventory: &Inventory,
-        equipment: &Equipment,
-    ) -> (Cow<'_, [u8]>, u32) {
-        let fresh = self.inventory.as_ref().is_some_and(|cached| {
-            cached.viewer == viewer
-                && cached.inventory_revision == inventory_revision
-                && cached.equipment == *equipment
-                && cached.inventory == *inventory
-        });
-        if !fresh {
-            self.inventory = None;
-        }
-        let cached = self.inventory.get_or_insert_with(|| {
-            #[cfg(test)]
-            {
-                self.inventory_encodes += 1;
-            }
-            let bytes = encode_inventory_sheet(inventory_revision, inventory, equipment);
-            CachedInventorySheet {
-                viewer,
-                inventory_revision,
-                inventory: inventory.clone(),
-                equipment: *equipment,
-                revision: revision(&bytes),
-                bytes,
-            }
-        });
-        (Cow::Borrowed(&cached.bytes), cached.revision)
     }
 }
 
@@ -328,7 +277,7 @@ pub(crate) struct PublishStamps<'a> {
 ///
 /// With `stamps`, a stamped sheet whose stamp matches the cached encoding's reuses it without
 /// encoding or hashing, and a freshly encoded one replaces it (#1056); a sheet the core left
-/// out must have its encoding cached. Without them only the bag reuses an equal encoding.
+/// out must have its encoding cached. Without them every sheet is encoded afresh.
 pub(crate) fn encode_sheets<'c>(
     snapshot: &ZoneSnapshot,
     stamps: Option<PublishStamps<'_>>,
@@ -341,20 +290,8 @@ pub(crate) fn encode_sheets<'c>(
     let Some(stamps) = stamps else {
         let mut sheets = [const { None }; SHEET_COUNT];
         for sheet in Sheet::ALL {
-            if sheet != Sheet::Inventory {
-                sheets[sheet.index()] = encode_sheet(sheet, snapshot)?.map(hashed);
-            }
+            sheets[sheet.index()] = encode_sheet(sheet, snapshot)?.map(hashed);
         }
-        // Checked like `encode_sheet` does, before the cache is touched.
-        let bag = bag(snapshot)?;
-        sheets[Sheet::Inventory.index()] = bag.map(|(inventory, equipment)| {
-            cache.inventory_sheet(
-                snapshot.viewer_id,
-                snapshot.inventory_revision,
-                inventory,
-                equipment,
-            )
-        });
         return Ok(sheets);
     };
     let mut fresh: [Option<Vec<u8>>; SHEET_COUNT] = [const { None }; SHEET_COUNT];

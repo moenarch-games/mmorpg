@@ -276,7 +276,6 @@ mirror!(
     ErrorCode = core::ErrorCode {
         NoTarget,
         OutOfRange,
-        TargetDead,
         NotAttackable,
         YouAreDead,
         NotDead,

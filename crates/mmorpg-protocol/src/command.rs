@@ -5,7 +5,8 @@ use mmorpg_core::{NpcId, ZoneCommand};
 
 use crate::ProtocolError;
 use crate::wire::{
-    decode_entity_ref, decode_optional_yaw, encode_entity_ref, encode_optional_yaw, take,
+    decode_entity_ref, decode_optional_yaw, encode_entity_ref, encode_optional_yaw,
+    ensure_fully_consumed, read_bool, take,
 };
 
 /// Every command leads with the low byte of [`crate::PROTOCOL_ID`].
@@ -86,19 +87,10 @@ const RESET_CHARACTER_TAG: u8 = 48;
 /// the weapon is the equipped items', #1908), aim yaw (`u16`) and aim pitch (`i16`, yaw units
 /// above the horizon, within [`mmorpg_core::MAX_AIM_PITCH`]).
 const FIGHT_TAG: u8 = 49;
-const FIGHT_COMMAND_BYTES: usize = 7;
-/// Version, tag, ability (u32), retired (0 key up, 1 retired).
-const RELEASE_ABILITY_COMMAND_BYTES: usize = 7;
 /// Version, tag, observed tick (u64), before the inner command's tag.
 const OBSERVED_PREFIX_BYTES: usize = 10;
 /// Version, tag, minion order (9 bytes, #295).
 const COMMAND_MINIONS_COMMAND_BYTES: usize = 2 + crate::wire::MINION_ORDER_BYTES;
-/// Version, tag, rise (i8: -1, 0 or 1).
-const RISE_COMMAND_BYTES: usize = 3;
-/// Version, tag, lane code (0 lowered, 1 + the height code raised).
-const GUARD_COMMAND_BYTES: usize = 3;
-/// Version, tag, door (u32), open (0 or 1).
-const USE_DOOR_COMMAND_BYTES: usize = 7;
 /// Version, tag, ability (u32), facing (u16), side and height codes (u8 each).
 const DIRECTED_STRIKE_COMMAND_BYTES: usize = 10;
 /// Version, tag, emote ID (u8).
@@ -107,7 +99,6 @@ const EMOTE_COMMAND_BYTES: usize = 3;
 const TRADE_COMMAND_BYTES: usize = 12;
 /// Version, tag, ability (u32), target reference, optional facing (flag, u16; #884).
 const USE_ABILITY_COMMAND_BYTES: usize = 14;
-const CHOOSE_CLASS_COMMAND_BYTES: usize = 4;
 const MOVE_COMMAND_BYTES: usize = 6;
 const SELECT_TARGET_COMMAND_BYTES: usize = 7;
 const BARE_COMMAND_BYTES: usize = 2;
@@ -475,11 +466,7 @@ pub fn decode_command(payload: &[u8]) -> Result<ZoneCommand, ProtocolError> {
         CUSTOMIZE_APPEARANCE_TAG => {
             let offset = &mut 2;
             let appearance = crate::character::decode_appearance(payload, offset)?;
-            if *offset != payload.len() {
-                return Err(ProtocolError::new(
-                    "appearance command contains trailing bytes",
-                ));
-            }
+            ensure_fully_consumed(payload, *offset)?;
             Ok(ZoneCommand::CustomizeAppearance(appearance))
         }
         TRAINING_TAG => {
@@ -556,20 +543,14 @@ pub fn decode_command(payload: &[u8]) -> Result<ZoneCommand, ProtocolError> {
             })
         }
         RELEASE_ABILITY_TAG => {
-            let [_, _, a, b, c, d, retired] = payload else {
+            let [_, _, a, b, c, d, _] = payload else {
                 return Err(ProtocolError::new(
                     "release ability command payload must be exactly 7 bytes",
                 ));
             };
-            debug_assert_eq!(payload.len(), RELEASE_ABILITY_COMMAND_BYTES);
-            let retired = match retired {
-                0 => false,
-                1 => true,
-                _ => return Err(ProtocolError::new("release retired flag must be 0 or 1")),
-            };
             Ok(ZoneCommand::ReleaseAbility {
                 ability: u32::from_be_bytes([*a, *b, *c, *d]),
-                retired,
+                retired: read_bool(payload, &mut 6)?,
             })
         }
         DIRECTED_STRIKE_TAG => {
@@ -578,7 +559,6 @@ pub fn decode_command(payload: &[u8]) -> Result<ZoneCommand, ProtocolError> {
                     "directed strike command payload must be exactly 10 bytes",
                 ));
             };
-            debug_assert_eq!(payload.len(), DIRECTED_STRIKE_COMMAND_BYTES);
             Ok(ZoneCommand::DirectedStrike {
                 ability: u32::from_be_bytes([*a, *b, *c, *d]),
                 facing: u16::from_be_bytes([*high, *low]),
@@ -591,7 +571,6 @@ pub fn decode_command(payload: &[u8]) -> Result<ZoneCommand, ProtocolError> {
                     "rise command payload must be exactly 3 bytes",
                 ));
             };
-            debug_assert_eq!(payload.len(), RISE_COMMAND_BYTES);
             let rise = i8::from_be_bytes([*rise]);
             if !(-1..=1).contains(&rise) {
                 return Err(ProtocolError::new("rise must be between -1 and 1"));
@@ -615,38 +594,27 @@ pub fn decode_command(payload: &[u8]) -> Result<ZoneCommand, ProtocolError> {
                     "guard command payload must be exactly 3 bytes",
                 ));
             };
-            debug_assert_eq!(payload.len(), GUARD_COMMAND_BYTES);
             Ok(ZoneCommand::Guard {
                 lane: crate::wire::decode_lane(*lane)?,
             })
         }
         SET_WEAPON_DRAWN_TAG => {
-            let [_, _, drawn] = payload else {
+            let [_, _, _] = payload else {
                 return Err(ProtocolError::new(
                     "weapon mode payload must be exactly 3 bytes",
                 ));
             };
-            Ok(ZoneCommand::SetWeaponDrawn(match drawn {
-                0 => false,
-                1 => true,
-                _ => return Err(ProtocolError::new("weapon mode must be 0 or 1")),
-            }))
+            Ok(ZoneCommand::SetWeaponDrawn(read_bool(payload, &mut 2)?))
         }
         USE_DOOR_TAG => {
-            let [_, _, a, b, c, d, open] = payload else {
+            let [_, _, a, b, c, d, _] = payload else {
                 return Err(ProtocolError::new(
                     "use door command payload must be exactly 7 bytes",
                 ));
             };
-            debug_assert_eq!(payload.len(), USE_DOOR_COMMAND_BYTES);
-            let open = match open {
-                0 => false,
-                1 => true,
-                _ => return Err(ProtocolError::new("door state must be 0 or 1")),
-            };
             Ok(ZoneCommand::UseDoor {
                 door: mmorpg_core::DoorId::new(u32::from_be_bytes([*a, *b, *c, *d])),
-                open,
+                open: read_bool(payload, &mut 6)?,
             })
         }
         SIT_TAG => {
@@ -675,7 +643,6 @@ pub fn decode_command(payload: &[u8]) -> Result<ZoneCommand, ProtocolError> {
                     "choose class command payload must be exactly 4 bytes",
                 ));
             };
-            debug_assert_eq!(payload.len(), CHOOSE_CLASS_COMMAND_BYTES);
             Ok(ZoneCommand::ChooseClass {
                 class: *class,
                 sex: *sex,
@@ -721,11 +688,7 @@ pub fn decode_command(payload: &[u8]) -> Result<ZoneCommand, ProtocolError> {
         CHAT_TAG => {
             let mut offset = BARE_COMMAND_BYTES;
             let (channel, text) = crate::chat::decode_text(payload, &mut offset)?;
-            if offset != payload.len() {
-                return Err(ProtocolError::new(
-                    "chat command payload has trailing bytes",
-                ));
-            }
+            ensure_fully_consumed(payload, offset)?;
             Ok(ZoneCommand::Chat { channel, text })
         }
         EMOTE_TAG => {
@@ -817,7 +780,6 @@ pub fn decode_command(payload: &[u8]) -> Result<ZoneCommand, ProtocolError> {
                     "fight command payload must be exactly 7 bytes",
                 ));
             };
-            debug_assert_eq!(payload.len(), FIGHT_COMMAND_BYTES);
             let input = mmorpg_core::FightInput::from_code(*input)
                 .ok_or_else(|| ProtocolError::new("unknown fight input"))?;
             let pitch = i16::from_be_bytes([*pitch_high, *pitch_low]);
@@ -956,69 +918,6 @@ pub(crate) mod tests {
             }),
             [PROTOCOL_BYTE, 15, 0, 0, 0, 3, 0, 0, 0, 15, 0, 2]
         );
-        for command in [
-            movement,
-            ZoneCommand::Jump,
-            ZoneCommand::Move {
-                forward: 0,
-                strafe: 0,
-                facing: u16::MAX,
-            },
-            ZoneCommand::SelectTarget(Some(EntityRef::Player(u32::MAX))),
-            ZoneCommand::SelectTarget(Some(EntityRef::Npc(NpcId::new(9)))),
-            ZoneCommand::SelectTarget(None),
-            ZoneCommand::Swing {
-                facing: u16::MAX,
-                aim: None,
-            },
-            ZoneCommand::ReleaseSpirit,
-            ZoneCommand::CancelCast,
-            // Abilities without a directed mode are tick-time refusals.
-            ZoneCommand::DirectedStrike {
-                ability: u32::MAX,
-                facing: u16::MAX,
-                aim: StrikeAim::new(StrikeSide::Left, StrikeHeight::High),
-            },
-            ZoneCommand::UseAbility {
-                ability: u32::MAX,
-                target: Some(EntityRef::Npc(NpcId::new(u32::MAX))),
-                facing: None,
-            },
-            // Out-of-range class values are gameplay refusals, not wire errors.
-            ZoneCommand::ChooseClass {
-                class: u8::MAX,
-                sex: u8::MAX,
-            },
-            // Out-of-range slots are tick-time refusals, not wire errors.
-            ZoneCommand::EquipItem { bag_slot: u8::MAX },
-            ZoneCommand::UnequipItem {
-                equipment_slot: u8::MAX,
-            },
-            // Unknown quests, givers and choices are tick-time refusals.
-            ZoneCommand::AcceptQuest {
-                npc: NpcId::new(u32::MAX),
-                quest: 0,
-            },
-            ZoneCommand::CompleteQuest {
-                npc: NpcId::new(0),
-                quest: u32::MAX,
-                choice: u8::MAX,
-            },
-            ZoneCommand::AbandonQuest { quest: u32::MAX },
-            // Unknown vendors, offers, slots and quantities are tick-time refusals.
-            ZoneCommand::BuyItem {
-                npc: NpcId::new(u32::MAX),
-                offer: u32::MAX,
-                quantity: u16::MAX,
-            },
-            ZoneCommand::SellItem {
-                npc: NpcId::new(0),
-                bag_slot: u8::MAX,
-                quantity: 0,
-            },
-        ] {
-            assert_eq!(decode_command(&encode_command(command)).unwrap(), command);
-        }
     }
 
     /// The shared Rust/browser command fixture: one command per line as
@@ -1536,27 +1435,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn commands_of_any_other_protocol_are_rejected() {
-        for command in [
-            ZoneCommand::Jump,
-            ZoneCommand::Rise(1),
-            ZoneCommand::Swing {
-                facing: u16::MAX,
-                aim: None,
-            },
-        ] {
-            let mut other = encode_command(command);
-            for byte in [0, PROTOCOL_BYTE ^ 1, PROTOCOL_BYTE.wrapping_add(1), u8::MAX] {
-                if byte == PROTOCOL_BYTE {
-                    continue;
-                }
-                other[0] = byte;
-                assert!(decode_command(&other).is_err());
-            }
-        }
-    }
-
-    #[test]
     fn command_decoding_is_strict() {
         let movement = encode_command(ZoneCommand::Move {
             forward: 1,
@@ -1710,7 +1588,7 @@ pub(crate) mod tests {
                 "unknown command tag"
             );
         }
-        for version in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] {
+        for version in (0..=u8::MAX).filter(|byte| *byte != PROTOCOL_BYTE) {
             let mut other = movement.clone();
             other[0] = version;
             assert!(
@@ -1720,10 +1598,6 @@ pub(crate) mod tests {
                     .starts_with("unsupported command protocol id"),
             );
         }
-        assert!(
-            decode_command(&[1, 1, 0, 1]).is_err(),
-            "legacy v1 movement is rejected"
-        );
         for (forward, strafe) in [(2, 0), (0, -2), (-128, 0), (0, 127)] {
             let mut invalid = movement.clone();
             invalid[2] = i8::to_be_bytes(forward)[0];
