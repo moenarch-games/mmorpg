@@ -40,6 +40,7 @@ pub mod accounts;
 mod entry;
 #[cfg(not(target_arch = "wasm32"))]
 mod file;
+mod memory;
 #[cfg(feature = "postgres")]
 pub mod postgres;
 
@@ -55,6 +56,7 @@ pub use accounts::{
 pub use entry::{ENTRY_FORMAT_VERSION, decode_entry, encode_entry};
 #[cfg(not(target_arch = "wasm32"))]
 pub use file::FileEntries;
+pub use memory::MemoryEntries;
 #[cfg(feature = "postgres")]
 pub use postgres::{PostgresEntries, PostgresRoster};
 

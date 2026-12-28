@@ -2,7 +2,7 @@
 
 The PostgreSQL/S3 zone host waits **30 seconds of continuous empty residence**, including the existing reconnect grace, then freezes the zone at a completed authoritative boundary. A confirmed checkpoint permits its live runtime to unload. The zone keeps its fenced placement lease; storage workers and encoded recovery evidence remain available. A later direct connection cold-loads the checkpoint and journal and admits through the existing session path.
 
-`MMORPG_EMPTY_ZONE_GRACE_MS` proposes an alternative grace in milliseconds, clamped to **1,000–300,000 ms** by Greyhaven's zone policy. Without it there is no adaptive adjustment. The public host-policy seam also accepts zone-owned advisory expected-return hints; no hint, memory-pressure heuristic or load heuristic automatically changes the initial policy. Host proposals always remain within the zone bounds. The lifecycle loop observes once per second, outside gameplay ticks.
+`MMORPG_EMPTY_ZONE_GRACE_MS` proposes an alternative grace in milliseconds, clamped to **1,000–300,000 ms** by Greyhaven's zone policy. Without it there is no adaptive adjustment. No memory-pressure heuristic or load heuristic automatically changes the initial policy. Host proposals always remain within the zone bounds. The lifecycle loop observes once per second, outside gameplay ticks.
 
 The transition logs `zone_suspended` with the tick/effective grace and `zone_resumed` with explicit real elapsed time and `progression=freeze`. Failed confirmation logs `zone_suspension_waiting` and retains the frozen writer until a safe retry or existing persistence failure handling. A failed cold restore rejects admission and remains retryable. It never starts a fresh or anonymous replacement world.
 

@@ -1,27 +1,19 @@
 #![cfg(feature = "postgres")]
 //! Real process + WebTransport check of the opt-in PostgreSQL/RustFS entrypoint.
+mod support;
+
 use game_server::{BrowserRoutePrefix, MatchId, SnapshotReassembler, WELCOME_BYTES};
-use mmorpg_characters::{CharacterStore, PostgresEntries};
 use mmorpg_core::{CharacterId, ClassChoice, PlayerClass, Sex};
 use std::{
     collections::BTreeMap,
     fs::File,
-    path::{Path, PathBuf},
+    path::Path,
     process::{Child, Command},
     time::Duration,
 };
-use wtransport::{ClientConfig, Connection, Endpoint, Identity};
+use support::{Run, committed, control, udp_port};
+use wtransport::Connection;
 
-struct Directory(PathBuf);
-impl Drop for Directory {
-    fn drop(&mut self) {
-        if std::thread::panicking() {
-            eprintln!("persistence host failure logs: {}", self.0.display());
-            return;
-        }
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 struct Process(Child);
 impl Process {
     fn kill_and_wait(&mut self) {
@@ -64,44 +56,11 @@ async fn operator(env: &BTreeMap<String, String>, mode: &str) {
         String::from_utf8_lossy(&output.stderr)
     );
 }
-async fn control(connection: &Connection, payload: &[u8]) -> game_server::ControlResponse {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        let (mut send, mut receive) = connection.open_bi().await.unwrap().await.unwrap();
-        send.write_all(&game_server::encode_control_request(payload).unwrap())
-            .await
-            .unwrap();
-        send.finish().await.unwrap();
-        let mut header = [0; game_server::CONTROL_HEADER_BYTES];
-        receive.read_exact(&mut header).await.unwrap();
-        let length = usize::from(u16::from_be_bytes([header[6], header[7]]));
-        assert!(length <= game_server::MAX_CONTROL_PAYLOAD_BYTES);
-        let mut frame = header.to_vec();
-        frame.resize(header.len() + length, 0);
-        receive
-            .read_exact(&mut frame[header.len()..])
-            .await
-            .unwrap();
-        game_server::decode_control_response(&frame).unwrap()
-    })
-    .await
-    .unwrap()
-}
 async fn welcome(connection: &Connection) -> game_server::Welcome {
     let mut stream = connection.accept_uni().await.unwrap();
     let mut bytes = [0; WELCOME_BYTES];
     stream.read_exact(&mut bytes).await.unwrap();
     game_server::decode_welcome(&bytes).unwrap()
-}
-async fn profile(url: &str, id: &CharacterId) -> mmorpg_characters::Committed {
-    let url = url.to_owned();
-    let id = id.clone();
-    tokio::task::spawn_blocking(move || {
-        let store =
-            CharacterStore::new(PostgresEntries::connect(&url, Duration::from_secs(5)).unwrap());
-        store.committed(&id).unwrap().unwrap()
-    })
-    .await
-    .unwrap()
 }
 async fn stream_context(url: &str, zone: u32) -> (String, i64) {
     let url = url.to_owned();
@@ -139,31 +98,14 @@ async fn postgres_host_acknowledges_claim_survives_process_loss_and_releases_on_
     ) else {
         return;
     };
-    let directory = Directory(std::env::temp_dir().join(format!(
-            "mmorpg-persistence-host-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        )));
-    std::fs::create_dir_all(&directory.0).unwrap();
-    let identity = Identity::self_signed(["localhost", "127.0.0.1"]).unwrap();
-    let cert = directory.0.join("cert.pem");
-    let key = directory.0.join("key.pem");
-    identity
-        .certificate_chain()
-        .store_pemfile(&cert)
-        .await
-        .unwrap();
-    identity
-        .private_key()
-        .store_secret_pemfile(&key)
-        .await
-        .unwrap();
-    let reservation = std::net::UdpSocket::bind(("127.0.0.1", 0)).unwrap();
-    let port = reservation.local_addr().unwrap().port();
-    drop(reservation);
+    let Run {
+        directory,
+        cert,
+        key,
+        endpoint,
+        ..
+    } = Run::new("mmorpg-persistence-host").await;
+    let port = udp_port();
     let mut env = BTreeMap::from([
         ("MMORPG_MIGRATION_DATABASE_URL".into(), primary.clone()),
         (
@@ -205,13 +147,6 @@ async fn postgres_host_acknowledges_claim_survives_process_loss_and_releases_on_
     let setup = primary.clone();
     let zone:u32=tokio::task::spawn_blocking(move||{let mut client=postgres::Client::connect(&setup,postgres::NoTls).unwrap();let value:i64=client.query_one("SELECT greatest(coalesce((SELECT max(zone_id) FROM mmorpg_coordination.zones),1000),coalesce((SELECT max(zone_id) FROM mmorpg_persistence.streams),1000))+1",&[]).unwrap().get(0);value.try_into().unwrap()}).await.unwrap();
     env.insert("MMORPG_ZONE_IDS".into(), zone.to_string());
-    let endpoint = Endpoint::client(
-        ClientConfig::builder()
-            .with_bind_default()
-            .with_server_certificate_hashes([identity.certificate_chain().as_slice()[0].hash()])
-            .build(),
-    )
-    .unwrap();
     let id = MatchId::new(format!("zone-{zone}")).unwrap();
     let route = BrowserRoutePrefix::new("/game").unwrap();
     let url = format!("https://127.0.0.1:{port}{}", route.match_path(&id));
@@ -235,7 +170,7 @@ async fn postgres_host_acknowledges_claim_survives_process_loss_and_releases_on_
         "{}",
         String::from_utf8_lossy(&accepted.payload)
     );
-    let before = profile(&role(&standby, "mmorpg_character_profiles"), &character).await;
+    let before = committed(&role(&standby, "mmorpg_character_profiles"), &character).await;
     assert_eq!(before.record.class, class);
     assert!(before.revision >= 1);
     // No graceful checkpoint/shutdown: the acknowledgement must already survive.
@@ -257,7 +192,7 @@ async fn postgres_host_acknowledges_claim_survives_process_loss_and_releases_on_
     assert_eq!(second.player_id, first.player_id);
     assert!(second.connection_epoch > first.connection_epoch);
     assert!(control(&connection, &claim).await.accepted);
-    let after = profile(&role(&standby, "mmorpg_character_profiles"), &character).await;
+    let after = committed(&role(&standby, "mmorpg_character_profiles"), &character).await;
     assert_eq!(
         (
             &after.record.inventory,
@@ -290,7 +225,7 @@ async fn postgres_host_acknowledges_claim_survives_process_loss_and_releases_on_
     .unwrap();
     let logout = control(&connection, &[1, 2]).await;
     assert!(logout.accepted);
-    let offline = profile(&role(&standby, "mmorpg_character_profiles"), &character).await;
+    let offline = committed(&role(&standby, "mmorpg_character_profiles"), &character).await;
     assert!(offline.leased_by.is_none());
     host.kill_and_wait();
     env.insert("MMORPG_EXPECTED_ZONE_EPOCH".into(), "2".into());
@@ -307,7 +242,7 @@ async fn postgres_host_acknowledges_claim_survives_process_loss_and_releases_on_
     assert_eq!(reset_context.0, original_context.0);
     assert_eq!(reset_context.1, original_context.1 + 1);
     assert!(control(&connection, &claim).await.accepted);
-    let retained = profile(&role(&standby, "mmorpg_character_profiles"), &character).await;
+    let retained = committed(&role(&standby, "mmorpg_character_profiles"), &character).await;
     assert_eq!(
         (
             &retained.record.inventory,

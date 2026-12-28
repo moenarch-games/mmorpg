@@ -115,17 +115,10 @@ pub(crate) fn connect(url: &str, timeout: Duration) -> Result<Client, DirectoryS
         return Err(DirectoryStoreError::InvalidDuration);
     }
     let mut target = Target::parse(url).map_err(backend)?;
-    target.config_mut().connect_timeout(timeout);
     // The server-side statement timeout cannot end a request to a peer that
     // stopped answering; without this a renewal blocks for good (#1097).
     target.config_mut().tcp_user_timeout(timeout);
-    let mut client = target.connect().map_err(backend)?.client;
-    let millis = timeout.as_millis().max(1);
-    client
-        .batch_execute(&format!(
-            "SET statement_timeout={millis}; SET lock_timeout={millis}"
-        ))
-        .map_err(backend)?;
+    let mut client = target.connect_bounded(timeout).map_err(backend)?.client;
     mmorpg_postgres::require_schema(&mut client, "mmorpg_coordination", SCHEMA_VERSION)
         .map_err(backend)?;
     Ok(client)

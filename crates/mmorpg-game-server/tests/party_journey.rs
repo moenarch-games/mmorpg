@@ -22,34 +22,22 @@ use std::{
     time::Duration,
 };
 
-use game_server::{SnapshotReassembler, WELCOME_BYTES, Welcome};
-use mmorpg_characters::{CharacterStore, PostgresEntries};
+use game_server::{SnapshotReassembler, Welcome};
 use mmorpg_core::{
-    CharacterId, CharacterLocation, CharacterRecord, ClassChoice, EntityKind, EntityRef,
-    PLAYER_HALF_EXTENTS_UNITS, PartyRefusal, PlayerClass, QuestEntry, QuestId, Sex, ZoneCommand,
-    ZoneSimulation, ZoneSnapshot,
+    CharacterId, CharacterLocation, CharacterRecord, EntityKind, EntityRef,
+    PLAYER_HALF_EXTENTS_UNITS, PartyRefusal, QuestEntry, QuestId, ZoneCommand, ZoneSimulation,
+    ZoneSnapshot,
 };
 use mmorpg_greyhaven::{GREYHAVEN_ZONE, greyhaven_vale};
 use mmorpg_protocol::party::{PartyRequest, decode_party_reply};
-use wtransport::{ClientConfig, Connection, Endpoint, Identity};
-
-const CLASS: ClassChoice = ClassChoice {
-    class: PlayerClass::Warden,
-    sex: Sex::Female,
+use support::{
+    CLASS, Directory, Endpoint, Run, claim, committed, connect, control, database::Database,
+    migrated_database, seed, tcp_port, udp_port,
 };
+use wtransport::Connection;
+
 /// *Rats in the Granary*: defeat eight Grain Rats.
 const RATS: QuestId = QuestId::new(30);
-
-struct Directory(PathBuf);
-impl Drop for Directory {
-    fn drop(&mut self) {
-        if std::thread::panicking() {
-            eprintln!("party journey logs: {}", self.0.display());
-            return;
-        }
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 struct Process(Child);
 impl Drop for Process {
@@ -61,72 +49,35 @@ impl Drop for Process {
     }
 }
 
-fn port(udp: bool) -> u16 {
-    if udp {
-        std::net::UdpSocket::bind(("127.0.0.1", 0))
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port()
-    } else {
-        std::net::TcpListener::bind(("127.0.0.1", 0))
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port()
-    }
-}
-
 /// One durable Greyhaven host's settings, storage and client endpoint.
 struct Host {
-    database: support::Database,
+    database: Database,
     directory: Directory,
     cert: PathBuf,
     key: PathBuf,
     port: u16,
     link: u16,
-    endpoint: Endpoint<wtransport::endpoint::endpoint_side::Client>,
+    endpoint: Endpoint,
     run: u128,
 }
 
 impl Host {
     async fn new() -> Option<Self> {
-        let database = support::Database::create("mmorpg_party_journey")?;
-        let run = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let directory = Directory(
-            std::env::temp_dir().join(format!("mmorpg-party-journey-{}-{run}", std::process::id())),
-        );
-        std::fs::create_dir_all(&directory.0).unwrap();
-        let identity = Identity::self_signed(["localhost", "127.0.0.1"]).unwrap();
-        let cert = directory.0.join("cert.pem");
-        let key = directory.0.join("key.pem");
-        identity
-            .certificate_chain()
-            .store_pemfile(&cert)
-            .await
-            .unwrap();
-        identity
-            .private_key()
-            .store_secret_pemfile(&key)
-            .await
-            .unwrap();
-        let endpoint = Endpoint::client(
-            ClientConfig::builder()
-                .with_bind_default()
-                .with_server_certificate_hashes([identity.certificate_chain().as_slice()[0].hash()])
-                .build(),
-        )
-        .unwrap();
+        let database = migrated_database("mmorpg_party_journey")?;
+        let Run {
+            number: run,
+            directory,
+            cert,
+            key,
+            endpoint,
+        } = Run::new("mmorpg-party-journey").await;
         Some(Self {
             database,
             directory,
             cert,
             key,
-            port: port(true),
-            link: port(false),
+            port: udp_port(),
+            link: tcp_port(),
             endpoint,
             run,
         })
@@ -241,65 +192,6 @@ fn record(id: &CharacterId, at: [i32; 2]) -> CharacterRecord {
     record
 }
 
-async fn seed(url: &str, records: Vec<CharacterRecord>) {
-    let url = url.to_owned();
-    tokio::task::spawn_blocking(move || {
-        let mut store =
-            CharacterStore::new(PostgresEntries::connect(&url, Duration::from_secs(5)).unwrap());
-        for record in records {
-            let lease = store
-                .acquire(
-                    &record.character_id,
-                    mmorpg_characters::LeaseHolder {
-                        zone_id: GREYHAVEN_ZONE,
-                        zone_epoch: 0,
-                    },
-                )
-                .unwrap()
-                .lease;
-            store.release(&lease, Some(&record)).unwrap();
-        }
-    })
-    .await
-    .unwrap();
-}
-
-/// The store's committed record of `id`.
-async fn committed(url: &str, id: &CharacterId) -> mmorpg_characters::Committed {
-    let url = url.to_owned();
-    let id = id.clone();
-    tokio::task::spawn_blocking(move || {
-        CharacterStore::new(PostgresEntries::connect(&url, Duration::from_secs(5)).unwrap())
-            .committed(&id)
-            .unwrap()
-            .unwrap()
-    })
-    .await
-    .unwrap()
-}
-
-async fn control(connection: &Connection, payload: &[u8]) -> game_server::ControlResponse {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        let (mut send, mut receive) = connection.open_bi().await.unwrap().await.unwrap();
-        send.write_all(&game_server::encode_control_request(payload).unwrap())
-            .await
-            .unwrap();
-        send.finish().await.unwrap();
-        let mut header = [0; game_server::CONTROL_HEADER_BYTES];
-        receive.read_exact(&mut header).await.unwrap();
-        let length = usize::from(u16::from_be_bytes([header[6], header[7]]));
-        let mut frame = header.to_vec();
-        frame.resize(header.len() + length, 0);
-        receive
-            .read_exact(&mut frame[header.len()..])
-            .await
-            .unwrap();
-        game_server::decode_control_response(&frame).unwrap()
-    })
-    .await
-    .unwrap()
-}
-
 /// One player's session: its connection, welcome and latest projection.
 struct Player {
     connection: Connection,
@@ -313,31 +205,8 @@ impl Player {
     /// Connects once the host serves and claims `id`, retrying while a crashed session of
     /// the character still holds it.
     async fn join(host: &Host, id: &CharacterId, name: &str) -> Self {
-        let (connection, welcome) = tokio::time::timeout(Duration::from_secs(30), async {
-            loop {
-                if let Ok(connection) = host.endpoint.connect(host.route()).await {
-                    let mut stream = connection.accept_uni().await.unwrap();
-                    let mut bytes = [0; WELCOME_BYTES];
-                    stream.read_exact(&mut bytes).await.unwrap();
-                    return (connection, game_server::decode_welcome(&bytes).unwrap());
-                }
-                tokio::time::sleep(Duration::from_millis(100)).await;
-            }
-        })
-        .await
-        .expect("the host serves");
-        assert!(control(&connection, &[1, 0]).await.accepted);
-        let mut claim = vec![1, 1, u8::try_from(CLASS.appearance()).unwrap()];
-        claim.extend_from_slice(id.as_str().as_bytes());
-        let mut claimed = false;
-        for _ in 0..100 {
-            if control(&connection, &claim).await.accepted {
-                claimed = true;
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        assert!(claimed, "the claim of {} succeeded", id.as_str());
+        let (connection, welcome) = connect(&host.endpoint, &host.route()).await;
+        claim(&connection, id).await;
         let player = Self {
             connection,
             welcome,

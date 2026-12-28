@@ -31,13 +31,7 @@ pub(crate) fn fresh_record(
         std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
         std::collections::btree_map::Entry::Vacant(entry) => entry.insert(templates(zone)?),
     };
-    let template = match templates.get(&class) {
-        Some(template) => template.clone()?,
-        None => {
-            let content = mmorpg_greyhaven::content_for_zone(zone);
-            return CharacterRecord::fresh(zone, content, class, character);
-        }
-    };
+    let template = templates[&class].clone()?;
     Ok(CharacterRecord {
         character_id: character,
         ..template

@@ -11,6 +11,7 @@
 //! The standby endpoint must be on a separate durable failure domain in production.
 //! Global progression queries use the confirmed standby, because local primary
 //! visibility can precede the completion of this acknowledgement barrier.
+use super::postgres::{failure, sql};
 use mmorpg_characters::StoreError;
 use mmorpg_postgres::{Canceller, Connection, Target};
 use postgres::{Client, GenericClient, Transaction};
@@ -43,19 +44,19 @@ impl ReplicaBarrier {
         if timeout.is_zero() {
             return Err(failure("replication confirmation timeout must be positive"));
         }
-        let (mut primary, primary_canceller) = connect(primary_url, timeout)?;
-        let (mut standby, standby_canceller) = connect(standby_url, timeout)?;
-        let primary_identity = identity(&mut primary, false)?;
-        let standby_identity = identity(&mut standby, true)?;
+        let mut primary = connect(primary_url, timeout)?;
+        let mut standby = connect(standby_url, timeout)?;
+        let primary_identity = identity(&mut primary.client, false)?;
+        let standby_identity = identity(&mut standby.client, true)?;
         if primary_identity != standby_identity {
             return Err(failure(
                 "replication endpoints belong to different PostgreSQL clusters",
             ));
         }
         Ok(Self {
-            primary,
-            cancellers: [primary_canceller, standby_canceller],
-            standby,
+            primary: primary.client,
+            cancellers: [primary.canceller, standby.canceller],
+            standby: standby.client,
             identity: primary_identity,
             timeout,
         })
@@ -140,20 +141,10 @@ impl ReplicaBarrier {
     }
 }
 
-fn connect(url: &str, timeout: Duration) -> Result<(Client, Canceller), StoreError> {
-    let mut target = Target::parse(url).map_err(sql)?;
-    target.config_mut().connect_timeout(timeout);
-    let Connection {
-        mut client,
-        canceller,
-    } = target.connect().map_err(sql)?;
-    let millis = timeout.as_millis().max(1);
-    client
-        .batch_execute(&format!(
-            "SET statement_timeout={millis}; SET lock_timeout={millis}"
-        ))
-        .map_err(sql)?;
-    Ok((client, canceller))
+fn connect(url: &str, timeout: Duration) -> Result<Connection, StoreError> {
+    Target::parse(url)
+        .and_then(|target| target.connect_bounded(timeout))
+        .map_err(sql)
 }
 
 fn identity(client: &mut impl GenericClient, standby: bool) -> Result<ClusterIdentity, StoreError> {
@@ -172,12 +163,6 @@ fn identity(client: &mut impl GenericClient, standby: bool) -> Result<ClusterIde
         system_identifier: row.get(3),
         timeline: row.get(4),
     })
-}
-fn failure(message: impl Into<String>) -> StoreError {
-    StoreError::Backend(message.into())
-}
-fn sql(error: impl std::fmt::Display) -> StoreError {
-    failure(error.to_string())
 }
 
 #[cfg(test)]
@@ -221,7 +206,7 @@ mod tests {
                 let _ = self.0.batch_execute("SELECT pg_wal_replay_resume()");
             }
         }
-        let mut paused = PausedReplay(connect(&standby, Duration::from_secs(5)).unwrap().0);
+        let mut paused = PausedReplay(connect(&standby, Duration::from_secs(5)).unwrap().client);
         paused
             .0
             .batch_execute("SELECT pg_wal_replay_pause()")

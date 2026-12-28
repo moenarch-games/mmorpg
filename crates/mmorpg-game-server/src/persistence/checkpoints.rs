@@ -11,6 +11,7 @@
 use super::postgres::{CheckpointReference, StreamFence};
 use futures_util::TryStreamExt;
 use game_server::{MAX_RECOVERY_IMAGE_BYTES, RecoveryImage};
+use mmorpg_protocol::PROTOCOL_ID;
 use object_store::{
     ClientOptions, ObjectStore, ObjectStoreExt, PutMode, RetryConfig,
     aws::{AmazonS3Builder, AmazonS3ConfigKey, S3ConditionalPut},
@@ -234,13 +235,7 @@ impl CheckpointObjects {
                 .ok_or_else(|| invalid("world timelines exhausted"))?,
             ..previous.clone()
         };
-        let checkpoint = self.prepare(
-            &next,
-            0,
-            content.revision(),
-            mmorpg_protocol::PROTOCOL_ID,
-            image,
-        )?;
+        let checkpoint = self.prepare(&next, 0, content.revision(), image)?;
         Ok(PreparedWorldReset { checkpoint })
     }
     pub(crate) async fn upload_world_reset(
@@ -259,7 +254,6 @@ impl CheckpointObjects {
         fence: &StreamFence,
         position: u64,
         content_revision: u64,
-        protocol_id: u32,
         image: &RecoveryImage,
     ) -> Result<PreparedCheckpoint, CheckpointError> {
         let mut reference = CheckpointReference {
@@ -273,7 +267,7 @@ impl CheckpointObjects {
             sha256: [0; 32],
             byte_length: 0,
             content_revision,
-            protocol_id,
+            protocol_id: PROTOCOL_ID,
             characters: Default::default(),
         };
         let context = serde_json::to_vec(&Context::from_reference(&reference)).map_err(invalid)?;
@@ -308,11 +302,6 @@ impl CheckpointObjects {
         &self,
         prepared: &PreparedCheckpoint,
     ) -> Result<VerifiedCheckpoint, CheckpointError> {
-        if prepared.compressed.len() > self.limits.max_compressed_bytes {
-            return Err(invalid(
-                "prepared checkpoint exceeds this store's byte limit",
-            ));
-        }
         tokio::time::timeout(self.limits.timeout, async {
             let key = Path::parse(&prepared.reference.object_key).map_err(invalid)?;
             match self
@@ -347,12 +336,11 @@ impl CheckpointObjects {
         fence: &StreamFence,
         reference: &CheckpointReference,
         content_revision: u64,
-        protocol_id: u32,
     ) -> Result<RecoveryImage, CheckpointError> {
-        if reference.content_revision != content_revision || reference.protocol_id != protocol_id {
+        if reference.content_revision != content_revision || reference.protocol_id != PROTOCOL_ID {
             return Err(invalid(format!(
                 "zone {}'s checkpoint was written under protocol {:06x} and content {:016x}; \
-                 this release reads protocol {protocol_id:06x} and content \
+                 this release reads protocol {PROTOCOL_ID:06x} and content \
                  {content_revision:016x}. Stop serving and run the upgrade step \
                  (MMORPG_PERSISTENCE_MODE=upgrade, `greyhavenctl upgrade`), or run the release \
                  that wrote it (docs/DEPLOYMENT.md#upgrade-and-rollback)",
@@ -441,11 +429,7 @@ impl CheckpointObjects {
     }
 }
 fn object_key(reference: &CheckpointReference) -> String {
-    let digest: String = reference
-        .sha256
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let digest = crate::guest_access::hex(&reference.sha256);
     format!(
         "checkpoints/{}/{}/{}/{}-{}-{digest}.zst",
         reference.zone_id,
@@ -509,10 +493,7 @@ mod tests {
         let snapshot = runtime.snapshot().unwrap();
         let image = runtime.checkpoint_replay().unwrap();
         let fingerprint = greyhaven_vale::content().revision();
-        let version = mmorpg_protocol::PROTOCOL_ID;
-        let prepared = objects
-            .prepare(&fence, 1, fingerprint, version, &image)
-            .unwrap();
+        let prepared = objects.prepare(&fence, 1, fingerprint, &image).unwrap();
         let verified = objects.upload(&prepared).await.unwrap();
         assert_eq!(
             objects.upload(&prepared).await.unwrap().reference(),
@@ -530,7 +511,7 @@ mod tests {
                 | object_store::Error::Precondition { .. })
         ));
         let restored_image = objects
-            .load(&fence, verified.reference(), fingerprint, version)
+            .load(&fence, verified.reference(), fingerprint)
             .await
             .unwrap();
         assert_eq!(restored_image, image);
@@ -538,7 +519,7 @@ mod tests {
         assert_eq!(restored.snapshot().unwrap(), snapshot);
         assert!(
             objects
-                .load(&fence, verified.reference(), fingerprint ^ 1, version)
+                .load(&fence, verified.reference(), fingerprint ^ 1)
                 .await
                 .is_err()
         );
@@ -548,7 +529,7 @@ mod tests {
         };
         assert!(
             objects
-                .load(&fence, &wrong_tick, fingerprint, version)
+                .load(&fence, &wrong_tick, fingerprint)
                 .await
                 .is_err()
         );
@@ -562,7 +543,7 @@ mod tests {
         .unwrap();
         assert!(
             small
-                .load(&fence, verified.reference(), fingerprint, version)
+                .load(&fence, verified.reference(), fingerprint)
                 .await
                 .is_err()
         );
@@ -572,7 +553,7 @@ mod tests {
         // the bytes so repeated invocations still own a valid immutable object.
         objects.store.put(&key, corrupt.into()).await.unwrap();
         let rejected = objects
-            .load(&fence, verified.reference(), fingerprint, version)
+            .load(&fence, verified.reference(), fingerprint)
             .await;
         objects
             .store
@@ -596,12 +577,7 @@ mod tests {
         assert_eq!(verified.checkpoint().reference().position, 0);
         assert_eq!(
             objects
-                .load(
-                    &next,
-                    verified.checkpoint().reference(),
-                    fingerprint,
-                    version
-                )
+                .load(&next, verified.checkpoint().reference(), fingerprint)
                 .await
                 .unwrap(),
             reset_image

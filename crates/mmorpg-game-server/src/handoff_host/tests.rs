@@ -9,14 +9,14 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use game_server::{ControlContext, MatchId, MatchRuntime, ReconnectToken};
-use mmorpg_characters::{CharacterStore, EntryBackend, EntryChange, LeaseHolder, StoreError};
+use mmorpg_characters::{CharacterStore, LeaseHolder, MemoryEntries};
 use mmorpg_control_plane::{
     ControlPlaneError, HandoffAuthority, HandoffPhase, HandoffRecord, HandoffRegistry,
     HandoffTicket, HostId, HostRegistry, ReferenceAuthority, ZoneDirectory, ZoneLease,
 };
 use mmorpg_core::{
-    CharacterId, CharacterTransfer, ClassChoice, PlayerId, TransferId, WaystoneId, WaystoneSet,
-    ZoneCommand, ZoneId, ZoneSimulation,
+    CharacterId, CharacterRecord, CharacterTransfer, ClassChoice, PlayerId, TransferId, WaystoneId,
+    WaystoneSet, ZoneCommand, ZoneId, ZoneSimulation,
 };
 use mmorpg_greyhaven::{
     GREYHAVEN_OUTPOST, SEAM_TEST_EAST, SEAM_TEST_WEST, content_for_zone, seam_test,
@@ -35,23 +35,6 @@ const WEST: ZoneId = seam_test::WEST_ZONE;
 const EAST: ZoneId = seam_test::EAST_ZONE;
 /// Greyhaven's host never answers in these tests.
 const GREYHAVEN: ZoneId = ZoneId::new(1);
-
-/// Character entries every host shares, as they would share the database.
-#[derive(Clone, Default)]
-struct Entries(Arc<Mutex<BTreeMap<String, Vec<u8>>>>);
-
-impl EntryBackend for Entries {
-    fn read(&self, id: &CharacterId) -> Result<Option<Vec<u8>>, StoreError> {
-        Ok(self.0.lock().unwrap().get(id.as_str()).cloned())
-    }
-
-    fn update(&mut self, id: &CharacterId, change: &mut EntryChange<'_>) -> Result<(), StoreError> {
-        let mut entries = self.0.lock().unwrap();
-        let next = change(entries.get(id.as_str()).map(Vec::as_slice))?;
-        entries.insert(id.as_str().to_owned(), next);
-        Ok(())
-    }
-}
 
 struct ControlPlane {
     hosts: HostRegistry,
@@ -350,13 +333,14 @@ impl TransferLinks for Links {
     }
 }
 
-type Host = HandoffHost<DevCharacterStorage<Entries>, Zones, Links>;
+type Host = HandoffHost<DevCharacterStorage<MemoryEntries>, Zones, Links>;
 
 /// Hosts that share one authority, one store and one link.
 struct World {
     runtime: Option<tokio::runtime::Runtime>,
     authority: Authority,
-    entries: Entries,
+    /// Every host shares the entries, as they would share the database.
+    entries: MemoryEntries,
     links: Links,
     routes: BTreeMap<ZoneId, ZoneRoute>,
     leases: BTreeMap<ZoneId, ZoneLease>,
@@ -418,7 +402,7 @@ impl World {
         let mut world = Self {
             runtime: Some(runtime),
             authority,
-            entries: Entries::default(),
+            entries: MemoryEntries::default(),
             links: Links::default(),
             routes,
             leases,
@@ -444,7 +428,7 @@ impl World {
             .insert(match_id.clone(), MatchRuntime::new(adapter, 30));
         let storage = Arc::new(Mutex::new(DevCharacterStorage::shared(
             CharacterStore::new(self.entries.clone()),
-            BTreeMap::from([(zone, lease.epoch)]),
+            lease.epoch,
         )));
         let routes = self
             .routes
@@ -510,6 +494,38 @@ impl World {
     }
 }
 
+/// A fresh character of `player`'s as `zone` captures it beside its waystone, knowing both Seam
+/// Test stones and Greyhaven's.
+pub(crate) fn record_beside_stone(
+    zone: ZoneId,
+    player: PlayerId,
+    character: &CharacterId,
+) -> CharacterRecord {
+    let content = content_for_zone(zone);
+    let mut scratch = ZoneSimulation::with_content(zone, Arc::clone(&content)).unwrap();
+    scratch
+        .create_character(player, ClassChoice::from_appearance(4).unwrap())
+        .unwrap();
+    let mut state = scratch.snapshot().unwrap();
+    let body = state
+        .players
+        .iter_mut()
+        .find(|body| body.player_id == player)
+        .unwrap();
+    body.position = [
+        seam_test::STONE[0] as f32,
+        90.0,
+        seam_test::STONE[1] as f32 + 300.0,
+    ];
+    let scratch = ZoneSimulation::from_snapshot(state, content).unwrap();
+    let mut record = scratch
+        .capture_character(player, character.clone())
+        .unwrap();
+    record.waystones =
+        WaystoneSet::from_ids([GREYHAVEN_OUTPOST, SEAM_TEST_WEST, SEAM_TEST_EAST]).unwrap();
+    record
+}
+
 impl Hosted {
     fn zone(&self) -> &LocalZone {
         self.host.zones.values().next().unwrap()
@@ -533,29 +549,8 @@ impl Hosted {
         let session = runtime.admit(ReconnectToken(token)).unwrap();
         let player = session.player_id;
 
-        let content = content_for_zone(zone_id);
-        let mut scratch = ZoneSimulation::with_content(zone_id, Arc::clone(&content)).unwrap();
-        scratch
-            .create_character(player, ClassChoice::from_appearance(4).unwrap())
-            .unwrap();
-        let mut state = scratch.snapshot().unwrap();
-        let body = state
-            .players
-            .iter_mut()
-            .find(|body| body.player_id == player)
-            .unwrap();
-        body.position = [
-            seam_test::STONE[0] as f32,
-            90.0,
-            seam_test::STONE[1] as f32 + 300.0,
-        ];
-        let scratch = ZoneSimulation::from_snapshot(state, content).unwrap();
         let character = CharacterId::new(name).unwrap();
-        let mut record = scratch
-            .capture_character(player, character.clone())
-            .unwrap();
-        record.waystones =
-            WaystoneSet::from_ids([GREYHAVEN_OUTPOST, SEAM_TEST_WEST, SEAM_TEST_EAST]).unwrap();
+        let record = record_beside_stone(zone_id, player, &character);
 
         let mut store = CharacterStore::new(world.entries.clone());
         let acquired = store.acquire(&character, holder(lease)).unwrap();

@@ -8,7 +8,7 @@
 //! `expired_admissions` asks the [`ReleaseQueue`] for operator releases (one atomic load
 //! with none pending, one visit per pending request otherwise). Neither grows with the
 //! characters the zone holds.
-use mmorpg_game_server::operations::{OpsWork, ReleaseQueue, ZoneOps};
+use mmorpg_game_server::operations::{ReleaseQueue, ZoneOps};
 use std::time::Duration;
 
 const TICKS: u64 = 30;
@@ -20,19 +20,16 @@ fn zone_operations_tick(bindings: u32, releases: u32) -> String {
     for player in 0..releases {
         queue.request(player);
     }
-    let mut work = OpsWork::default();
     for tick in 1..=TICKS {
         // The worker writes `bindings` character records in the tick's transaction; the
         // metrics see only the tick's totals.
         let retained = (u64::from(bindings) * 512 * tick, tick);
-        zone.committed(tick, tick, retained, Duration::from_micros(800), &mut work);
+        zone.committed(tick, tick, retained, Duration::from_micros(800));
         let _ = queue.due();
     }
-    work.release_requests_visited = queue.visited();
     format!(
-        "{{\"dimensions\":{{\"bindings\":{bindings},\"releases\":{releases}}},\"metrics\":{{\"metric_stores_per_tick\":{},\"release_requests_visited_per_tick\":{}}}}}",
-        work.metric_stores / TICKS,
-        work.release_requests_visited / TICKS
+        "{{\"dimensions\":{{\"bindings\":{bindings},\"releases\":{releases}}},\"metrics\":{{\"release_requests_visited_per_tick\":{}}}}}",
+        queue.visited() / TICKS
     )
 }
 

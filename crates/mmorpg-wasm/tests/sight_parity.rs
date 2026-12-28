@@ -19,7 +19,7 @@
 
 use std::collections::BTreeMap;
 
-use mmorpg_characters::{EntryBackend, EntryChange, LeaseHolder, StoreError};
+use mmorpg_characters::{LeaseHolder, MemoryEntries};
 use mmorpg_core::{CharacterId, ClassChoice, PlayerClass, Sex, ZoneCommand, ZoneEvent};
 use mmorpg_greyhaven::greyhaven_vale::{inn, structures};
 use mmorpg_protocol::{decode_snapshot, encode_command};
@@ -44,21 +44,6 @@ const FIREBOLT: u32 = 9;
 const TICKS: u64 = 520;
 /// When set, the path this test writes the native digest to (16 hex digits and a newline).
 const DIGEST_OUT: &str = "MMORPG_SIGHT_DIGEST_OUT";
-
-#[derive(Default)]
-struct Memory(BTreeMap<String, Vec<u8>>);
-
-impl EntryBackend for Memory {
-    fn read(&self, id: &CharacterId) -> Result<Option<Vec<u8>>, StoreError> {
-        Ok(self.0.get(id.as_str()).cloned())
-    }
-
-    fn update(&mut self, id: &CharacterId, change: &mut EntryChange<'_>) -> Result<(), StoreError> {
-        let next = change(self.0.get(id.as_str()).map(Vec::as_slice))?;
-        self.0.insert(id.as_str().to_owned(), next);
-        Ok(())
-    }
-}
 
 /// FNV-1a over every byte, 64-bit.
 fn fnv(hash: u64, bytes: &[u8]) -> u64 {
@@ -89,7 +74,7 @@ fn the_sight_session_digest_is_deterministic_and_handed_to_the_browser_build() {
 /// both sight decisions.
 fn sight_session() -> u64 {
     let mut host = LocalZoneHost::new().unwrap();
-    let mut store = mmorpg_characters::CharacterStore::new(Memory::default());
+    let mut store = mmorpg_characters::CharacterStore::new(MemoryEntries::default());
     let player = host
         .enter(
             &mut store,
@@ -312,7 +297,7 @@ fn check_coverage(name: &str, seen: &Seen) {
 /// Plays one scripted session and digests every player's projection and the canonical
 /// snapshot (every f32 position and velocity, which projections round) after each tick.
 fn physical_session(session: &Session) -> (u64, Seen) {
-    let mut store = mmorpg_characters::CharacterStore::new(Memory::default());
+    let mut store = mmorpg_characters::CharacterStore::new(MemoryEntries::default());
     let (mut host, players) = match (session.world.as_str(), &session.lab) {
         ("greyhaven", _) => {
             let mut host = LocalZoneHost::new().unwrap();

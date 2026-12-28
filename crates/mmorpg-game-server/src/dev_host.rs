@@ -6,7 +6,6 @@ use game_server::{
     MatchHostWebTransportConfig, MatchId, PreparedLiveMatchHost, RecoveryImage, ReplayRecord,
     prepare_live_match_host_for_recovery,
 };
-use mmorpg_characters::EntryBackend;
 use mmorpg_core::ZoneId;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -37,7 +36,7 @@ pub struct DevelopmentCharacterHostConfig {
 
 async fn prepare(
     ids: Vec<MatchId>,
-    ownership: Option<Arc<File>>,
+    ownership: Arc<File>,
     party_channels: BTreeMap<MatchId, PartyChannel>,
     directory: PathBuf,
     grace: u64,
@@ -58,10 +57,7 @@ async fn prepare(
                 world_seed,
             )
             .map_err(|error| error.to_string())?;
-            match &ownership {
-                Some(ownership) => adapter.require_character_claims(Arc::clone(ownership)),
-                None => adapter.require_durable_character_claims(),
-            }
+            adapter.require_character_claims(Arc::clone(&ownership));
             if let Some(channel) = party_channels.get(id) {
                 adapter.attach_parties(channel.clone());
             }
@@ -101,11 +97,13 @@ async fn snapshots(
 
 /// Explicit development/LAN trust mode. Persistent characters use the existing
 /// whole-host graceful recovery so final commits read the exact stopped checkpoint.
+/// `managed` is the local world of a managed native host.
 pub async fn serve_development_character_host(
     config: DevelopmentCharacterHostConfig,
     transport: MatchHostWebTransportConfig,
     status: MatchHostStatusConfig,
     shutdown: mpsc::Receiver<()>,
+    managed: Option<crate::hosted_access::ManagedWorld>,
 ) -> HostResult<()> {
     let directory = config.directory;
     let recovery = config
@@ -126,47 +124,15 @@ pub async fn serve_development_character_host(
         transport,
         status,
         shutdown,
-        None,
-    )
-    .await
-}
-
-/// Managed native hosting retains the existing persistence and party composition.
-pub async fn serve_managed_character_host(
-    config: DevelopmentCharacterHostConfig,
-    transport: MatchHostWebTransportConfig,
-    status: MatchHostStatusConfig,
-    shutdown: mpsc::Receiver<()>,
-    managed: crate::hosted_access::ManagedWorld,
-) -> HostResult<()> {
-    let directory = config.directory;
-    let recovery = config
-        .recovery_directory
-        .unwrap_or_else(|| directory.join("zone-recovery"));
-    let storage =
-        tokio::task::spawn_blocking(move || DevCharacterStorage::open(&directory)).await??;
-    let ids = config
-        .zone_ids
-        .into_iter()
-        .map(zone_match_id)
-        .collect::<Result<Vec<_>, _>>()?;
-    serve_characters_managed(
-        storage,
-        ids,
-        recovery,
-        config.reconnect_grace_ticks,
-        transport,
-        status,
-        shutdown,
-        Some(managed),
+        managed,
     )
     .await
 }
 
 /// Serves `ids` with character claims against `storage`.
 #[allow(clippy::too_many_arguments)]
-async fn serve_characters_managed<B: EntryBackend + Send + Sync + 'static>(
-    mut storage: DevCharacterStorage<B>,
+async fn serve_characters_managed(
+    mut storage: DevCharacterStorage,
     ids: Vec<MatchId>,
     recovery: PathBuf,
     grace: u64,
@@ -175,7 +141,9 @@ async fn serve_characters_managed<B: EntryBackend + Send + Sync + 'static>(
     shutdown: mpsc::Receiver<()>,
     managed: Option<crate::hosted_access::ManagedWorld>,
 ) -> HostResult<()> {
-    let ownership = storage.ownership();
+    let ownership = storage
+        .ownership()
+        .ok_or("the host does not own its character directory")?;
     let party_channels: BTreeMap<MatchId, PartyChannel> = ids
         .iter()
         .map(|id| (id.clone(), PartyChannel::default()))

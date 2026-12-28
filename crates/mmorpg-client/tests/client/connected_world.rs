@@ -113,6 +113,7 @@ impl LocalHost {
                         config,
                         game_server::MatchHostStatusConfig { port: 0 },
                         receiver,
+                        None,
                     )
                     .await
                     .inspect_err(|error| eprintln!("development host failed: {error}"))

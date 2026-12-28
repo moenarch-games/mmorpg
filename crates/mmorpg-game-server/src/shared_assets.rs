@@ -9,10 +9,7 @@ pub const CHUNK_BYTES: usize = 16_384;
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
 pub fn digest(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    crate::guest_access::hex(&Sha256::digest(bytes))
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]

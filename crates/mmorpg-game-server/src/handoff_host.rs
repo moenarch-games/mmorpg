@@ -176,16 +176,6 @@ pub trait HostCharacters: Send + 'static {
         id: &MatchId,
         player: PlayerId,
     ) -> Result<Option<CharacterLease>, String>;
-    /// The departing character's offer is out: it is between hosts until the
-    /// offer settles, neither live nor writable here.
-    fn set_aside(&mut self, id: &MatchId, player: PlayerId) {
-        let _ = (id, player);
-    }
-    /// The departure settled: `Some` when the character is this zone's again,
-    /// `None` when the destination holds it.
-    fn settle(&mut self, id: &MatchId, player: PlayerId, kept: Option<CharacterLease>) {
-        let _ = (id, player, kept);
-    }
     /// Destination, before the arrival goes live: binds the accepted arrival to
     /// the claiming session. Returns the host inputs the session needs first
     /// (the character's reward receipts).
@@ -215,7 +205,7 @@ impl<B: EntryBackend + Send + 'static> HostCharacters for DevCharacterStorage<B>
         _zone: ZoneId,
         step: impl FnOnce(&mut dyn HandoffStore) -> T,
     ) -> Result<T, String> {
-        Ok(step(self))
+        Ok(step(&mut self.store))
     }
 
     fn session_lease(
@@ -224,20 +214,6 @@ impl<B: EntryBackend + Send + 'static> HostCharacters for DevCharacterStorage<B>
         player: PlayerId,
     ) -> Result<Option<CharacterLease>, String> {
         Ok(self.leases.get(&(id.clone(), player)).cloned())
-    }
-
-    /// The lease leaves the live set while the offer is out: a save pass in
-    /// between must not take it for a lost session and release it.
-    fn set_aside(&mut self, id: &MatchId, player: PlayerId) {
-        self.leases.remove(&(id.clone(), player));
-    }
-
-    fn settle(&mut self, id: &MatchId, player: PlayerId, kept: Option<CharacterLease>) {
-        let key = (id.clone(), player);
-        match kept {
-            Some(lease) => self.leases.insert(key, lease),
-            None => self.leases.remove(&key),
-        };
     }
 
     fn adopt_arrival(
@@ -579,13 +555,7 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> HandoffHost<S, Z, L> {
                         )
                     })?
                     .map_err(message)?;
-                self.settled(
-                    &mut storage,
-                    zone,
-                    departure.player,
-                    &departure.lease,
-                    &outcome,
-                )
+                self.settled(zone, departure.player, &outcome)
             });
             if settled.is_ok()
                 && let Ok(mut unsettled) = lock(&self.unsettled)
@@ -595,23 +565,16 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> HandoffHost<S, Z, L> {
         }
     }
 
-    /// A departure has its outcome: the character is the destination's, or this zone's again.
+    /// A departure has its outcome: a retired character is the destination's, and its session
+    /// here is over.
     fn settled(
         &self,
-        storage: &mut S,
         zone: &LocalZone,
         player: PlayerId,
-        lease: &CharacterLease,
         outcome: &OutboundOutcome,
     ) -> Result<(), String> {
-        match outcome {
-            OutboundOutcome::Retired => {
-                storage.settle(&zone.match_id, player, None);
-                lock(&self.sessions)?.remove(&(zone.match_id.clone(), player));
-            }
-            OutboundOutcome::Restored(_) => {
-                storage.settle(&zone.match_id, player, Some(lease.clone()));
-            }
+        if *outcome == OutboundOutcome::Retired {
+            lock(&self.sessions)?.remove(&(zone.match_id.clone(), player));
         }
         Ok(())
     }
@@ -740,7 +703,6 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> HandoffHost<S, Z, L> {
             // offering to this host at the same moment, and its link handler here needs both
             // guards, as do this host's claims and saves. The frozen character is neither
             // live nor writable meanwhile (its handoff is pending in the store).
-            storage.set_aside(&zone.match_id, due.player);
             drop(authority);
             drop(storage);
             let offered = self.runtime.block_on(self.links.offer(
@@ -784,12 +746,11 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> HandoffHost<S, Z, L> {
             })
             .unwrap_or_else(|error| Err(HandoffError::Host(error)));
         match &outcome {
-            Ok(outcome) => self.settled(&mut storage, zone, due.player, &lease, outcome)?,
+            Ok(outcome) => self.settled(zone, due.player, outcome)?,
             // Accepted or not, the outcome is unconfirmed: a later poll settles it.
             Err(_) => {
                 if offered.is_ok() {
-                    let gone = OutboundOutcome::Retired;
-                    self.settled(&mut storage, zone, due.player, &lease, &gone)?;
+                    self.settled(zone, due.player, &OutboundOutcome::Retired)?;
                 }
                 lock(&self.unsettled)?.insert(
                     transfer_id,
@@ -1027,11 +988,6 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> TransferZone for LiveZo
         Ok(())
     }
 
-    fn has_staged(&self, transfer_id: TransferId) -> bool {
-        self.inbound()
-            .is_ok_and(|inbound| inbound.contains_key(&transfer_id))
-    }
-
     fn discard(&mut self, transfer_id: TransferId) {
         if let Ok(mut inbound) = self.inbound() {
             inbound.remove(&transfer_id);
@@ -1054,17 +1010,15 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> TransferZone for LiveZo
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(feature = "postgres")]
 pub(crate) use postgres_host::purge_settled_handoffs;
 #[cfg(feature = "postgres")]
-pub use postgres_host::{HandoffHostConfig, serve_handoff_character_host};
+pub use {crate::persistence::serve_handoff_character_host, postgres_host::HandoffHostConfig};
 
 #[cfg(feature = "postgres")]
 mod postgres_host {
-    use std::collections::BTreeMap;
-    use std::error::Error;
     use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -1072,12 +1026,9 @@ mod postgres_host {
     use mmorpg_control_plane::HostId;
     use mmorpg_control_plane::postgres::PostgresHandoffs;
     use mmorpg_core::ZoneId;
-    use tokio::sync::mpsc;
 
-    use super::ZoneRoute;
     use crate::dev_characters::message;
-
-    type HostResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
+    use crate::persistence::HandoffSettings;
 
     /// A trusted-LAN zone host whose zone grants, journals, characters and
     /// handoff records live in one PostgreSQL database shared with its peer
@@ -1086,17 +1037,10 @@ mod postgres_host {
         pub database_url: String,
         pub host_id: HostId,
         pub zone_ids: Vec<ZoneId>,
-        /// Where this host's transfer link listens, `host:port`.
-        pub link_address: String,
-        /// How to reach the hosts of other zones.
-        pub routes: BTreeMap<ZoneId, ZoneRoute>,
+        pub handoff: HandoffSettings,
         pub reconnect_grace_ticks: u64,
         /// Zone grant lifetime; grants renew every third of it.
         pub grant_ttl: Duration,
-        /// Bounds every database statement and link request.
-        pub timeout: Duration,
-        /// How long an emptied Redbrand Depths run stays resumable (#404).
-        pub depths_grace: Duration,
         /// The operator vouches that this host ID's previous process is stopped, so its
         /// unexpired grants are taken back at once (`MMORPG_CONFIRM_SOURCE_STOPPED=1`).
         pub confirmed_stopped: bool,
@@ -1109,39 +1053,6 @@ mod postgres_host {
         /// The storage limits, pacing and checkpoint store both durable hosts read
         /// (`MMORPG_*`, [`crate::settings::DurableSettings`]).
         pub durable: crate::settings::DurableSettings,
-    }
-
-    /// Serves the configured zones durably (journals, checkpoints, character
-    /// commits fenced by the zone grants) and hands characters to and from the
-    /// peer hosts. A restart recovers the zones from their checkpoints and
-    /// journals.
-    pub async fn serve_handoff_character_host(
-        config: HandoffHostConfig,
-        transport: game_server::MatchHostWebTransportConfig,
-        status: game_server::MatchHostStatusConfig,
-        shutdown: mpsc::Receiver<()>,
-    ) -> HostResult<()> {
-        crate::persistence::serve_trusted_lan_host(
-            config.database_url,
-            config.host_id,
-            config.zone_ids,
-            config.reconnect_grace_ticks,
-            config.grant_ttl,
-            config.confirmed_stopped,
-            config.checkpoint_directory,
-            crate::persistence::HandoffSettings {
-                link_address: config.link_address,
-                routes: config.routes,
-                timeout: config.timeout,
-                depths_grace: config.depths_grace,
-            },
-            config.invites,
-            config.durable,
-            transport,
-            status,
-            shutdown,
-        )
-        .await
     }
 
     /// How long settled handoff records stay (#1146): a lost step of a settled transfer can be
@@ -1189,6 +1100,10 @@ mod postgres_host {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use crate::handoff_host::serve_handoff_character_host;
+        use crate::test_database::Database;
+        use std::collections::BTreeMap;
+        use tokio::sync::mpsc;
 
         /// #1142: a serving host never migrates; it refuses a database whose
         /// schema is behind this build, naming the migration step. Needs
@@ -1196,30 +1111,10 @@ mod postgres_host {
         /// databases); skipped without it.
         #[tokio::test]
         async fn a_serving_host_refuses_a_schema_it_would_have_to_migrate() {
-            let Ok(url) = std::env::var("MMORPG_CHARACTERS_POSTGRES_URL") else {
+            let Some(database) = Database::create("mmorpg_unmigrated", |_| {}) else {
                 return;
             };
-            let name = format!(
-                "mmorpg_unmigrated_{}_{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
-            );
-            let mut scratch = url::Url::parse(&url).unwrap();
-            scratch.set_path(&format!("/{name}"));
-            let scratch = scratch.to_string();
-            let admin_url = url.clone();
-            let create = name.clone();
-            tokio::task::spawn_blocking(move || {
-                let mut admin = mmorpg_postgres::connect(&admin_url).unwrap();
-                admin
-                    .batch_execute(&format!("CREATE DATABASE {create}"))
-                    .unwrap();
-            })
-            .await
-            .unwrap();
+            let scratch = database.url.clone();
 
             let serve = |database_url: String| async move {
                 let (_stop, shutdown) = mpsc::channel(1);
@@ -1228,12 +1123,14 @@ mod postgres_host {
                         database_url,
                         host_id: HostId::new("unmigrated-host").unwrap(),
                         zone_ids: vec![ZoneId::new(901)],
-                        link_address: "127.0.0.1:0".into(),
-                        routes: BTreeMap::new(),
+                        handoff: HandoffSettings {
+                            link_address: "127.0.0.1:0".into(),
+                            routes: BTreeMap::new(),
+                            timeout: Duration::from_secs(5),
+                            depths_grace: Duration::from_secs(1),
+                        },
                         reconnect_grace_ticks: 1,
                         grant_ttl: Duration::from_secs(3),
-                        timeout: Duration::from_secs(5),
-                        depths_grace: Duration::from_secs(1),
                         confirmed_stopped: false,
                         checkpoint_directory: Some(
                             std::env::temp_dir()
@@ -1277,7 +1174,7 @@ mod postgres_host {
 
             // One migration behind: refused, and the database is left as it was.
             let behind = scratch.clone();
-            let lock_url = url.clone();
+            let lock_url = std::env::var("MMORPG_CHARACTERS_POSTGRES_URL").unwrap();
             tokio::task::spawn_blocking(move || {
                 // Migrations create cluster-wide roles: one test database at a time
                 // (the lock the transfer tests take, #1139).
@@ -1320,15 +1217,6 @@ mod postgres_host {
             .await
             .unwrap();
             assert_eq!(applied, Some(previous));
-
-            tokio::task::spawn_blocking(move || {
-                let mut admin = mmorpg_postgres::connect(&url).unwrap();
-                admin
-                    .batch_execute(&format!("DROP DATABASE {name} WITH (FORCE)"))
-                    .unwrap();
-            })
-            .await
-            .unwrap();
         }
     }
 }

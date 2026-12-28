@@ -10,29 +10,18 @@
 //! batch takes its history to half of it, so its checkpoint becomes the next baseline (an
 //! earlier batch of moving ticks holds the rest). Recording stays in memory, off the
 //! tick path, and takes no storage I/O.
-use game_server::{MatchRuntime, ReconnectToken, ReplayLog};
+mod replay_suffix;
+
+use game_server::{MatchRuntime, ReconnectToken};
 use mmorpg_core::{CharacterId, ClassChoice, ZoneCommand, ZoneId, ZoneSimulation};
 use mmorpg_game_server::ZoneGameServerAdapter;
 use mmorpg_game_server::diagnostics::replay::{RecorderWork, ReplayRecorder};
 use mmorpg_greyhaven::greyhaven_vale;
+use replay_suffix::suffix;
 
 const ZONE: ZoneId = ZoneId::new(1);
 
 type Error = Box<dyn std::error::Error>;
-
-/// The records of `log` after its baseline, as the batch's journal segment: game-server's
-/// replay framing is a 5-byte header, then per record a kind byte, its tick, its body's
-/// length and the body.
-fn after_baseline(log: &ReplayLog) -> Result<ReplayLog, Error> {
-    let bytes = log.encode()?;
-    let header = 4 + 1;
-    let length = u32::from_be_bytes(bytes[header + 9..header + 13].try_into()?) as usize;
-    let mut suffix = bytes[..header].to_vec();
-    suffix.extend_from_slice(&bytes[header + 13 + length..]);
-    let suffix = ReplayLog::decode(&suffix)?;
-    assert_eq!(suffix.records(), &log.records()[1..]);
-    Ok(suffix)
-}
 
 fn sample(players: usize, inputs: usize) -> Result<String, Error> {
     let mut adapter = ZoneGameServerAdapter::with_content(ZONE, greyhaven_vale::content())?;
@@ -64,7 +53,7 @@ fn sample(players: usize, inputs: usize) -> Result<String, Error> {
     });
     let command = |sequence: u32| &commands[usize::from(sequence % 2 == 1)];
     runtime.advance_tick()?;
-    let first = after_baseline(runtime.replay_log().ok_or("no replay")?)?;
+    let first = suffix(runtime.replay_log().ok_or("no replay")?, 1)?;
     let first_checkpoint = runtime.checkpoint_replay()?;
     let baseline = first_checkpoint.replay.encode()?.len();
     // One batch of ticks in which everyone moves, until the record holds twice the
@@ -82,7 +71,7 @@ fn sample(players: usize, inputs: usize) -> Result<String, Error> {
             )?;
         }
         runtime.advance_tick()?;
-        let pad = after_baseline(runtime.replay_log().ok_or("no replay")?)?;
+        let pad = suffix(runtime.replay_log().ok_or("no replay")?, 1)?;
         if pad.encode()?.len() >= 2 * baseline {
             break pad;
         }
@@ -97,7 +86,7 @@ fn sample(players: usize, inputs: usize) -> Result<String, Error> {
         )?;
     }
     runtime.advance_tick()?;
-    let journal = after_baseline(runtime.replay_log().ok_or("no replay")?)?;
+    let journal = suffix(runtime.replay_log().ok_or("no replay")?, 1)?;
     let checkpoint = runtime.checkpoint_replay()?;
     // The sampled batch takes the record's history to exactly half the bound.
     let mut recorder = ReplayRecorder::new(2 * (pad.encode()?.len() + journal.encode()?.len()));

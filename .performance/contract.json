@@ -1417,16 +1417,6 @@
       ],
       "metrics": [
         {
-          "name": "zone_restores",
-          "unit": "restores",
-          "signal": "operation-count",
-          "notes": "Whole-zone rebuilds (ZoneSimulation::from_snapshot) per committed tick: none (durable_commit::CommitWork); crates/mmorpg-game-server/examples/durable_commit_work.rs.",
-          "growth": [
-            { "dimension": "players", "bound": "constant" },
-            { "dimension": "moving", "bound": "constant" }
-          ]
-        },
-        {
           "name": "records_captured",
           "unit": "records",
           "signal": "operation-count",
@@ -1664,17 +1654,6 @@
         { "bindings": 128, "releases": 8 }
       ],
       "metrics": [
-        {
-          "name": "metric_stores_per_tick",
-          "unit": "atomic stores",
-          "signal": "operation-count",
-          "notes": "operations::OpsWork::metric_stores from ZoneOps::committed; crates/mmorpg-game-server/examples/zone_operations_work.rs.",
-          "budget": { "max": 8 },
-          "growth": [
-            { "dimension": "bindings", "bound": "constant" },
-            { "dimension": "releases", "bound": "constant" }
-          ]
-        },
         {
           "name": "release_requests_visited_per_tick",
           "unit": "requests",

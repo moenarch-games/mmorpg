@@ -21,11 +21,8 @@ fn launcher_process() {
     .unwrap();
 }
 
-#[test]
-fn managed_world_survives_client_exit_and_resumes() {
-    let saved = SavedWorld(tempfile::tempdir().unwrap());
-    let directory = saved.0.path();
-    // The launching process exits completely. Its authoritative host must remain ready.
+/// Starts the save's host from a launching process, which then exits.
+fn launch(directory: &Path) {
     let launched = Command::new(std::env::current_exe().unwrap())
         .args(["--ignored", "--exact", "launcher_process"])
         .env("MMORPG_TEST_SAVE", directory)
@@ -37,6 +34,14 @@ fn managed_world_survives_client_exit_and_resumes() {
         "{}",
         String::from_utf8_lossy(&launched.stderr)
     );
+}
+
+#[test]
+fn managed_world_survives_client_exit_and_resumes() {
+    let saved = SavedWorld(tempfile::tempdir().unwrap());
+    let directory = saved.0.path();
+    // The launching process exits completely. Its authoritative host must remain ready.
+    launch(directory);
     let running = local_world::running(directory).unwrap().unwrap();
     let reused = local_world::start(directory, Path::new("unused-when-already-running")).unwrap();
     assert_eq!(running.url(), reused.url());
@@ -64,13 +69,7 @@ fn managed_world_survives_client_exit_and_resumes() {
         .unwrap()
         .current_tick;
     assert!(before > 0);
-    let restarted = Command::new(std::env::current_exe().unwrap())
-        .args(["--ignored", "--exact", "launcher_process"])
-        .env("MMORPG_TEST_SAVE", directory)
-        .env("MMORPG_TEST_OFFLINE_HOST", "1")
-        .output()
-        .unwrap();
-    assert!(restarted.status.success());
+    launch(directory);
     local_world::stop(directory).unwrap();
     let after = game_server::RecoveryImage::read_file(&recovery)
         .unwrap()
@@ -101,19 +100,6 @@ fn last_loaded_tick(directory: &Path) -> u64 {
 fn a_killed_world_continues_from_its_newest_baseline() {
     let saved = SavedWorld(tempfile::tempdir().unwrap());
     let directory = saved.0.path();
-    let launch = || {
-        let launched = Command::new(std::env::current_exe().unwrap())
-            .args(["--ignored", "--exact", "launcher_process"])
-            .env("MMORPG_TEST_SAVE", directory)
-            .env("MMORPG_TEST_OFFLINE_HOST", "1")
-            .output()
-            .unwrap();
-        assert!(
-            launched.status.success(),
-            "{}",
-            String::from_utf8_lossy(&launched.stderr)
-        );
-    };
     let kill = || {
         let running: serde_json::Value =
             serde_json::from_slice(&std::fs::read(directory.join("running.json")).unwrap())
@@ -139,7 +125,7 @@ fn a_killed_world_continues_from_its_newest_baseline() {
         files.sort();
         files
     };
-    launch();
+    launch(directory);
     // Until the world was stored again after its start.
     let first = baselines().pop().unwrap();
     let started = std::time::Instant::now();
@@ -150,14 +136,14 @@ fn a_killed_world_continues_from_its_newest_baseline() {
     kill();
     assert!(!directory.join("recovery").exists());
     let seed = std::fs::read(directory.join("recovery.world-seed")).unwrap();
-    launch();
+    launch(directory);
     let resumed = last_loaded_tick(directory);
     assert!(resumed > 0, "the killed world goes on, never a fresh one");
     kill();
     let files = baselines();
     let whole = std::fs::read(files.last().unwrap()).unwrap();
     std::fs::write(files.last().unwrap(), &whole[..whole.len() / 2]).unwrap();
-    launch();
+    launch(directory);
     assert!(last_loaded_tick(directory) > 0);
     let log = std::fs::read_to_string(directory.join("host.log")).unwrap();
     assert!(log.contains("WARNING: the newest saved state could not be loaded"));
@@ -205,17 +191,7 @@ fn an_unrecoverable_save_fails_with_its_reason_and_archives_for_a_new_world() {
         b"GSHR 1\nzone-1\n"
     );
     assert!(!recovery.exists());
-    let launched = Command::new(std::env::current_exe().unwrap())
-        .args(["--ignored", "--exact", "launcher_process"])
-        .env("MMORPG_TEST_SAVE", directory)
-        .env("MMORPG_TEST_OFFLINE_HOST", "1")
-        .output()
-        .unwrap();
-    assert!(
-        launched.status.success(),
-        "{}",
-        String::from_utf8_lossy(&launched.stderr)
-    );
+    launch(directory);
     assert!(local_world::running(directory).unwrap().is_some());
     // A running world is never archived underneath its host.
     assert!(local_world::archive_recovery(directory).is_err());

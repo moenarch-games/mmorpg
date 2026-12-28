@@ -88,11 +88,7 @@ impl ZoneGameServerAdapter {
             self.zone
                 .player_ids()
                 .filter_map(|player| {
-                    let character = self
-                        .characters
-                        .get(&player)
-                        .cloned()
-                        .or_else(|| session_character(self.zone.zone_id(), player))?;
+                    let character = session_character(self.zone.zone_id(), player)?;
                     Some((player, (character, self.zone.party_revision(player))))
                 })
                 .collect()
