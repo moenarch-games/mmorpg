@@ -3,8 +3,8 @@
 //! floor right beside it. After they settle, each of `ticks` steady ticks steps the world and
 //! reads every unit's grounded once; then one tick raises the platform (a rising platform moves
 //! after the units, so the static geometry changes after their moves) and reads them again; then
-//! one more steady tick. Shared by `sim-foundation`'s `grounded_work` test and example. Counters
-//! only; nothing is timed.
+//! one more steady tick. Shared by `sim-foundation`'s `grounded_work` test and
+//! `foundation_work` example. Counters only; nothing is timed.
 #![allow(dead_code)]
 
 use sim_foundation::physics::{
