@@ -10,28 +10,13 @@ The derived index stores unit references (players, living creatures, corpses and
 
 ```sh
 cargo test -p mmorpg-core --test zone --locked interest::
-cargo run -p mmorpg-protocol --example interest_workload --locked
 ```
 
-The example emits three JSON lines under `mmorpg.interest-workload/v4` (v4 renames the maintenance counter to `units_inspected_for_maintenance` and counts `visible_records` as the records the budget packs; v3 added `relevant_records`, the in-radius count before the cap). Each workload restores 512 stationary players on content without creatures or NPCs, so it measures player visibility only, advances one real physics tick, then projects once for every player. It also encodes an independent exhaustive projection (the same radius, order and cap, without buckets) for every recipient and fails if any output byte differs. Maintenance counters measure only the tick, excluding recovery construction; query counters measure the publication sweep. No public network, clock, randomness, or GPU is involved.
-
-The baseline is the exhaustive XZ rule: 512 × 512 = 262,144 distance tests per complete publication sweep. The comparison uses identical authoritative state and encoding. Smaller distance-test counts are preferable; snapshot sizes must remain identical for equivalent visibility.
-
-| Workload | Layout | Indexed distance tests | Baseline distance tests | Relevant records | Published records | Total snapshot payload bytes | Largest payload bytes |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| sparse-grid-512 | 23-column grid, 28 m apart, spanning ±308 m | 10,626 | 262,144 | 4,338 | 4,338 | 119,258 | 244 |
-| dense-hub-512 | 23-column grid at 64-unit spacing; everyone in range | 262,144 | 262,144 | 262,144 | 24,576 | 544,256 | 1,063 |
-| vale-spawn-512 | Greyhaven Vale collision content, full 32 × 16 hub spawn plaza (1 m apart) | 262,144 | 262,144 | 262,144 | 24,576 | 544,256 | 1,063 |
-
-Every workload performs 4,608 query bucket visits per publication sweep. The stationary sparse workload requires 512 player position inspections but zero full index rebuilds, bucket inserts, removes, or moves during the tick. The core regression asserts zero membership writes for same-cell movement and two moves for two crossing players, including negative cell coordinates. Tree lookups, candidate sorting, allocations, encoding and physics have costs not captured by distance-test counts. These measurements prove reduced discovery and maintenance work, not a supported player throughput. Dense crowds still cost quadratic candidate discovery; the cap bounds output, not discovery. Physics throughput needs separate profiling in the owning engine.
-
-Payload bytes above count only the MMO visible snapshot (wire version 5: 55 fixed bytes for the header, self and target sections and the event and entity counts, 14 bytes per event and 21 bytes per published entity; these idle workloads have no events), excluding the shared session frame, QUIC, TLS and UDP overhead. Budget packing publishes at most 48 records without events, so the largest projection is 1,063 bytes, inside the 1,077-byte budget; wire version 4 published up to 64 16-byte records (1,058 bytes), and wire version 3 used 25-byte records and no cap (up to 12,834 bytes, which the pinned whole-datagram transport could not deliver). Dense relevance beyond the budget is omitted by deterministic priority, never truncated by transport. The canonical payload of each workload is 31,276 bytes: it references its content by revision and fingerprint instead of embedding the colliders (the version 4 vale checkpoint was 26,910 bytes with them and without unit state), and it is not sent to clients.
+Dense crowds still cost quadratic candidate discovery; the cap bounds output, not discovery (`publish-dense-hub` in the table below).
 
 ## Regression evidence
 
-The core gate compares indexed and exhaustive results across inclusive radius edges, diagonal edges, vertical separation, negative cells, extreme coordinates, a fixed scattered layout, dense layouts beyond the cap, movement across cells, collision resolution, failed physics steps, admission, removal and checkpoint recovery. The protocol gate runs the shared exhaustive reference and indexed projection through deterministic multi-tick sequences and compares complete snapshots and encoded bytes after each transition; positions outside the compact wire range fail closed identically, and players running on content without walls stay encodable because the world limits stop them. It also asserts exact sparse/dense query work and membership maintenance counts without wall-clock thresholds. Stable ordering, acknowledgements, content revisions and read-only query behavior are checked alongside visibility.
-
-Recorded measurement environment: Rust 1.98.1, `Cargo.lock` SHA-256 `36adf21ccc47ab0a19e8fd6e8792cb1fbd0605d9ac70070d656b6fdec10a0157`, core schema 5, wire version 5, and Greyhaven Vale content revision 3. The counts are architecture-independent integer operations and byte lengths.
+The core gate compares indexed and exhaustive results across inclusive radius edges, diagonal edges, vertical separation, negative cells, extreme coordinates, a fixed scattered layout, dense layouts beyond the cap, movement across cells, collision resolution, failed physics steps, admission, removal and checkpoint recovery. The protocol gate runs the shared exhaustive reference and indexed projection through deterministic multi-tick sequences and compares complete snapshots after each transition; players running on content without walls stay encodable because the world limits stop them. It also asserts exact sparse/dense query work and membership maintenance counts without wall-clock thresholds. Stable ordering, acknowledgements, content revisions and read-only query behavior are checked alongside visibility.
 
 ## Operation scaling contracts (#138)
 

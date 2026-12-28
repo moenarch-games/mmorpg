@@ -7,7 +7,8 @@ use mmorpg_core::{
 
 use crate::ProtocolError;
 use crate::wire::{
-    decode_u8_count, decode_u32_set, encode_u8_count, encode_u32_set, read_bool, read_u8, take,
+    decode_u8_count, decode_u16_count, decode_u32_set, encode_u8_count, encode_u16_count,
+    encode_u32_set, flag_byte, read_bool, read_flags, read_u8, take,
 };
 
 const fn leg_code(leg: RaidLeg) -> u8 {
@@ -118,22 +119,16 @@ pub(crate) fn encode_state(payload: &mut Vec<u8>, state: &RaidState) -> Result<(
         &state.aftermath,
         "raid aid tasks exceed their count",
     )?;
-    let rewarded = u16::try_from(state.rewarded.len())
-        .ok()
-        .filter(|&count| usize::from(count) <= MAX_PLAYERS_PER_ZONE)
-        .ok_or_else(|| ProtocolError::new("raid rewards exceed the zone capacity"))?;
-    payload.extend_from_slice(&rewarded.to_be_bytes());
-    for player in &state.rewarded {
-        payload.extend_from_slice(&player.to_be_bytes());
-    }
-    let scouted = u16::try_from(state.scouted.len())
-        .ok()
-        .filter(|&count| usize::from(count) <= MAX_PLAYERS_PER_ZONE)
-        .ok_or_else(|| ProtocolError::new("raid scouts exceed the zone capacity"))?;
-    payload.extend_from_slice(&scouted.to_be_bytes());
-    for player in &state.scouted {
-        payload.extend_from_slice(&player.to_be_bytes());
-    }
+    encode_players(
+        payload,
+        &state.rewarded,
+        "raid rewards exceed the zone capacity",
+    )?;
+    encode_players(
+        payload,
+        &state.scouted,
+        "raid scouts exceed the zone capacity",
+    )?;
     payload.push(u8::from(state.warned));
     encode_u32_set(payload, &state.braced, "raid braces exceed their count")?;
     encode_players(
@@ -208,20 +203,8 @@ pub(crate) fn decode_state(payload: &[u8], offset: &mut usize) -> Result<RaidSta
         None
     };
     let aftermath = decode_u32_set(payload, offset, "raid aid tasks are invalid")?;
-    let count = usize::from(u16::from_be_bytes(take(payload, offset)?));
-    if count > MAX_PLAYERS_PER_ZONE {
-        return Err(ProtocolError::new("raid rewards exceed the zone capacity"));
-    }
-    let rewarded = (0..count)
-        .map(|_| take(payload, offset).map(u32::from_be_bytes))
-        .collect::<Result<_, _>>()?;
-    let count = usize::from(u16::from_be_bytes(take(payload, offset)?));
-    if count > MAX_PLAYERS_PER_ZONE {
-        return Err(ProtocolError::new("raid scouts exceed the zone capacity"));
-    }
-    let scouted = (0..count)
-        .map(|_| take(payload, offset).map(u32::from_be_bytes))
-        .collect::<Result<_, _>>()?;
+    let rewarded = decode_players(payload, offset, "raid rewards exceed the zone capacity")?;
+    let scouted = decode_players(payload, offset, "raid scouts exceed the zone capacity")?;
     let warned = read_bool(payload, offset)?;
     let braced = decode_u32_set(payload, offset, "raid braces are invalid")?;
     let cart_rewarded = decode_players(payload, offset, "cart rewards exceed the zone capacity")?;
@@ -245,10 +228,7 @@ fn encode_players(
     players: &[u32],
     error: &str,
 ) -> Result<(), ProtocolError> {
-    let count = u16::try_from(players.len())
-        .ok()
-        .filter(|&count| usize::from(count) <= MAX_PLAYERS_PER_ZONE)
-        .ok_or_else(|| ProtocolError::new(error))?;
+    let count = encode_u16_count(players.len(), MAX_PLAYERS_PER_ZONE, error)?;
     payload.extend_from_slice(&count.to_be_bytes());
     for player in players {
         payload.extend_from_slice(&player.to_be_bytes());
@@ -261,21 +241,11 @@ fn decode_players(
     offset: &mut usize,
     error: &str,
 ) -> Result<Vec<u32>, ProtocolError> {
-    let count = usize::from(u16::from_be_bytes(take(payload, offset)?));
-    if count > MAX_PLAYERS_PER_ZONE {
-        return Err(ProtocolError::new(error));
-    }
+    let count = decode_u16_count(payload, offset, MAX_PLAYERS_PER_ZONE, error)?;
     (0..count)
         .map(|_| take(payload, offset).map(u32::from_be_bytes))
         .collect()
 }
-
-/// The view's flag bits: the evening's signs, the warned guards and the viewer's scouting.
-const SIGNS_BIT: u8 = 1;
-const WARNED_BIT: u8 = 1 << 1;
-const SCOUTED_BIT: u8 = 1 << 2;
-/// A running defence (#1019): its civilians still standing (`u8`) follow the flags.
-const DEFENCE_BIT: u8 = 1 << 3;
 
 /// Presence (`u8`); then the phase (`u8`, 0 once resolved), the integrity percent (`u8`), flags
 /// (`u8`: signs, warned, scouted, defence), a defence's standing civilians (`u8`, #1019, only
@@ -297,20 +267,18 @@ pub(crate) fn encode_view(
         1,
         view.phase,
         view.integrity,
-        flag(view.signs, SIGNS_BIT)
-            | flag(view.warned, WARNED_BIT)
-            | flag(view.scouted, SCOUTED_BIT)
-            | flag(view.standing.is_some(), DEFENCE_BIT),
+        flag_byte(&[
+            view.signs,
+            view.warned,
+            view.scouted,
+            view.standing.is_some(),
+        ]),
     ]);
     if let Some(standing) = view.standing {
         payload.push(standing);
     }
     encode_u32_set(payload, &view.aid, "raid aid tasks exceed their count")?;
     encode_u32_set(payload, &view.braced, "raid braces exceed their count")
-}
-
-const fn flag(set: bool, bit: u8) -> u8 {
-    if set { bit } else { 0 }
 }
 
 fn view_valid(view: &RaidView) -> bool {
@@ -333,10 +301,8 @@ pub(crate) fn decode_view(
         return Ok(None);
     }
     let [phase, integrity, flags] = take(payload, offset)?;
-    if flags & !(SIGNS_BIT | WARNED_BIT | SCOUTED_BIT | DEFENCE_BIT) != 0 {
-        return Err(ProtocolError::new("invalid raid view"));
-    }
-    let standing = if flags & DEFENCE_BIT != 0 {
+    let [signs, warned, scouted, defence] = read_flags(flags)?;
+    let standing = if defence {
         Some(read_u8(payload, offset)?)
     } else {
         None
@@ -344,9 +310,9 @@ pub(crate) fn decode_view(
     let view = RaidView {
         phase,
         integrity,
-        signs: flags & SIGNS_BIT != 0,
-        warned: flags & WARNED_BIT != 0,
-        scouted: flags & SCOUTED_BIT != 0,
+        signs,
+        warned,
+        scouted,
         aid: decode_u32_set(payload, offset, "raid aid tasks are invalid")?,
         braced: decode_u32_set(payload, offset, "raid braces are invalid")?,
         standing,

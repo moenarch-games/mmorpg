@@ -1,10 +1,13 @@
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CanonicalPlayerCombat, CanonicalPlayerSnapshot, EntityFlags, EntityKind, EntitySnapshot,
-    INTEREST_RADIUS_UNITS, MAX_PLAYERS_PER_ZONE, MAX_VISIBLE_ENTITIES, WeaponFamily, ZoneCommand,
-    ZoneId, ZoneSimulation,
+    CanonicalPlayerSnapshot, EntityFlags, EntityKind, EntitySnapshot, INTEREST_RADIUS_UNITS,
+    MAX_PLAYERS_PER_ZONE, MAX_VISIBLE_ENTITIES, WeaponFamily, ZoneCommand, ZoneId, ZoneSimulation,
 };
+
+#[path = "../support/fresh_player.rs"]
+mod fresh_player;
+use fresh_player::fresh_player;
 
 /// Interest radius; cell width equals it, so layouts below scale with it.
 const R: i32 = INTEREST_RADIUS_UNITS;
@@ -32,36 +35,13 @@ fn zone_at(positions: &[[i32; 3]]) -> ZoneSimulation {
         .iter()
         .enumerate()
         .map(|(slot, &position)| CanonicalPlayerSnapshot {
-            copper: 0,
-            // Reverse IDs deliberately: spatial traversal must not change wire order.
-            player_id: u32::try_from(positions.len() - slot).unwrap(),
-            position: mmorpg_core::physics::from_units(position),
-            velocity: [0.0; 3],
-            facing: 0,
-            forward: 0,
-            strafe: 0,
-            jump_pending: false,
-            rise: 0,
-            breath: mmorpg_core::Breath::FULL,
             last_sequence: 3,
-            spawn_slot: u16::try_from(slot).unwrap(),
-            inventory: mmorpg_core::Inventory::default(),
-            inventory_revision: 1,
-            equipment: mmorpg_core::Equipment::default(),
-            combat: CanonicalPlayerCombat::default(),
-            chat_ready_at: 0,
-            chat: Vec::new(),
-            quests: mmorpg_core::QuestLog::default(),
-            waystones: mmorpg_core::WaystoneSet::EMPTY,
-            discoveries: std::collections::BTreeSet::new(),
-            mastery: mmorpg_core::WeaponMastery::default(),
-            practice: Vec::new(),
-            caches: std::collections::BTreeSet::new(),
-            rares: std::collections::BTreeSet::new(),
-            character: None,
-            depths: mmorpg_core::DepthsRecord::default(),
-            appearance: mmorpg_core::Appearance::DEFAULT,
-            reset_cooldown: 0,
+            // Reverse IDs deliberately: spatial traversal must not change wire order.
+            ..fresh_player(
+                u32::try_from(positions.len() - slot).unwrap(),
+                u16::try_from(slot).unwrap(),
+                position,
+            )
         })
         .collect();
     ZoneSimulation::from_snapshot(canonical, Arc::clone(empty.content())).unwrap()

@@ -3743,6 +3743,7 @@ version = "0.1.0"
 dependencies = [
  "mmorpg-core",
  "mmorpg-greyhaven",
+ "strum",
 ]
 
 [[package]]

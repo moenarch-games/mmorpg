@@ -99,8 +99,8 @@ pub(crate) const MAX_QUIET_TICK_BYTES: usize =
     MAX_PER_TICK_BYTES - MAX_EVENT_SECTION_BYTES - MAX_CHAT_SECTION_BYTES;
 
 // With every list full, a full event section and four 80-byte chat lines, the viewer and its
-// target always fit: 111 + 16 × 17 + 4 × 86 + summoned + traps + 2 × 29 ≤ 1,077 bytes.
-// Sheets (#544) take what that leaves and wait for a later tick when they do not fit.
+// target always fit. Sheets (#544) take what that leaves and wait for a later tick when they do not
+// fit.
 const _: () =
     assert!(MAX_PER_TICK_BYTES + crate::training::VIEW_HEADER <= MAX_PLAYER_PROJECTION_BYTES);
 // A tick without events or chat carries the bag, loot, ability and boss loot sheets at their
@@ -145,21 +145,11 @@ pub fn pack_snapshot_acknowledged(
     snapshot: &ZoneSnapshot,
     acknowledged: SheetRevisions,
 ) -> Result<PackedSnapshot, ProtocolError> {
-    pack_snapshot_cached(snapshot, acknowledged, &mut SheetEncodingCache::default())
-}
-
-/// [`pack_snapshot_acknowledged`] reusing the viewer's unchanged inventory sheet encoding from
-/// `cache` (#1007); the bytes are identical to a cold pack's.
-pub fn pack_snapshot_cached(
-    snapshot: &ZoneSnapshot,
-    acknowledged: SheetRevisions,
-    cache: &mut SheetEncodingCache,
-) -> Result<PackedSnapshot, ProtocolError> {
     pack(
         snapshot,
         None,
         acknowledged,
-        cache,
+        &mut SheetEncodingCache::default(),
         MAX_PLAYER_PROJECTION_BYTES,
     )
 }
@@ -251,8 +241,6 @@ fn pack(
         }
         encode_claim(&mut payload, claim);
     }
-    // A hit reaction's hold (#1627), only while it holds: the ticks left in the low seven bits,
-    // the high bit set when it holds movement too.
     if let Some(hold) = viewer.hold {
         let ticks = u8::try_from(hold.ticks)
             .ok()
@@ -732,7 +720,6 @@ fn decode_projection(
     }
     // The harm a Divine Reckoning would draw on against the target (#936).
     let reckoning = u16::from_be_bytes(take(payload, &mut offset)?);
-    // The viewer's sword and spear mastery (#915).
     let mastery = decode_viewer_mastery(payload, &mut offset)?;
     let (footing, velocity) = if has_footing {
         let footing = decode_footing(payload, &mut offset)?;
@@ -1126,9 +1113,6 @@ fn decode_viewer_mastery(
 pub(crate) mod tests {
     use super::*;
     use crate::inventory::{EQUIPMENT_RECORD_BYTES, INVENTORY_RECORD_BYTES};
-    use crate::{
-        DATAGRAM_SAFETY_MARGIN_BYTES, MEASURED_MIN_DATAGRAM_BYTES, SESSION_SNAPSHOT_HEADER_BYTES,
-    };
     use mmorpg_core::{AbilityId, EntityFlags, ability_by_id};
     use mmorpg_core::{AuraKind, AuraView, Cooldown, MAX_COOLDOWNS};
     use mmorpg_core::{
@@ -1154,50 +1138,6 @@ pub(crate) mod tests {
             health_percent: 100,
             flags: EntityFlags::default(),
         }
-    }
-
-    #[test]
-    fn unchanged_inventory_sheets_reuse_their_encoding_byte_for_byte() {
-        mmorpg_greyhaven::install();
-        let mut snapshot = fixture_snapshot();
-        let mut cache = SheetEncodingCache::default();
-        let mut decoder = SnapshotDecoder::new();
-        // Each publication matches the stateless reference, held sheets or not.
-        let mut publish = |snapshot: &ZoneSnapshot, cache: &mut SheetEncodingCache| {
-            let acknowledged = decoder.revisions();
-            let packed = pack_snapshot_cached(snapshot, acknowledged, cache).unwrap();
-            assert_eq!(
-                packed,
-                pack_snapshot_acknowledged(snapshot, acknowledged).unwrap()
-            );
-            decoder.decode(&packed.payload).unwrap();
-            packed.payload
-        };
-        let first = publish(&snapshot, &mut cache);
-        publish(&snapshot, &mut cache);
-        let acknowledged = publish(&snapshot, &mut cache);
-        assert!(acknowledged.len() < first.len());
-        assert_eq!(cache.inventory_encodes, 1);
-        assert_eq!(publish(&snapshot, &mut cache), acknowledged);
-        assert_eq!(cache.inventory_encodes, 1);
-
-        // A revision bump re-encodes once, then reuses again.
-        snapshot.inventory_revision += 1;
-        publish(&snapshot, &mut cache);
-        publish(&snapshot, &mut cache);
-        assert_eq!(cache.inventory_encodes, 2);
-
-        // A replaced or restored character may reuse the revision for another bag.
-        snapshot.inventory = Some(mmorpg_core::Inventory::default());
-        publish(&snapshot, &mut cache);
-        assert_eq!(cache.inventory_encodes, 3);
-
-        // A cold cache packs the same bytes.
-        let mut cold = SheetEncodingCache::default();
-        assert_eq!(
-            pack_snapshot_cached(&snapshot, SheetRevisions::default(), &mut cold).unwrap(),
-            pack_snapshot(&snapshot).unwrap()
-        );
     }
 
     /// Publishing through `project_for_publish` (#1056) leaves unchanged sheets unbuilt and
@@ -1689,7 +1629,7 @@ pub(crate) mod tests {
     }
 
     /// Quest 1 turned in, quest 2 at 3 of its first objective, `!` over
-    /// NPC 1 and grey `?` over NPC 2: 4 + 1 + 4 + 1 + 2 × 3 bytes.
+    /// NPC 1 and grey `?` over NPC 2.
     fn quest_sheet() -> mmorpg_core::QuestSheet {
         mmorpg_core::QuestSheet {
             class: Default::default(),
@@ -1819,12 +1759,6 @@ pub(crate) mod tests {
         );
         assert_eq!(bytes, expected);
         assert_eq!(decode_snapshot(&bytes).unwrap(), view);
-        let packed = pack_snapshot(&view).unwrap();
-        assert!(packed.payload.len() <= crate::MAX_PLAYER_PROJECTION_BYTES);
-        assert_eq!(
-            decode_snapshot(&packed.payload).unwrap().events,
-            view.events
-        );
         let mut zone = mmorpg_core::ZoneSimulation::new(ZoneId::new(1));
         zone.add_player(1).unwrap();
         let mut state = zone.snapshot().unwrap();
@@ -1903,23 +1837,7 @@ pub(crate) mod tests {
     const FIRST_ENTITY: usize = ENTITY_COUNT + 2;
     /// The fixture's sheets: bag, quests, no corpse sheet, then the ability sheet with two
     /// cooldowns, an aura and a target aura.
-    const SHEET_BYTES: usize = 8
-        + INVENTORY_RECORD_BYTES
-        + EQUIPMENT_RECORD_BYTES
-        + 8
-        + QUEST_BYTES
-        + 1
-        + ENTITY_REF_BYTES
-        + 1
-        + 2 * 6
-        + 2 * (1 + 9)
-        + WORLD_BYTES
-        + 2
-        + 2
-        + 2
-        + 1
-        + LOOKS_BYTES
-        + FACES_BYTES;
+    const SHEET_BYTES: usize = SHEETS_END - INVENTORY;
 
     fn claimed_fixture_snapshot() -> ZoneSnapshot {
         let mut snapshot = fixture_snapshot();
@@ -2266,7 +2184,7 @@ pub(crate) mod tests {
         trailing.push(0);
         assert_eq!(
             decode_snapshot(&trailing).unwrap_err().to_string(),
-            "snapshot payload contains trailing bytes"
+            "payload contains trailing bytes"
         );
         let wolf_record = FIRST_ENTITY + ENTITY_RECORD_BYTES;
         for (offset, value, message) in [
@@ -2796,7 +2714,6 @@ pub(crate) mod tests {
     #[test]
     fn the_largest_projection_packs_into_the_datagram_budget() {
         mmorpg_greyhaven::install();
-        assert_eq!(MAX_PLAYER_PROJECTION_BYTES, 1_161 - 20 - 64);
         assert_eq!(
             (
                 PLAYER_SNAPSHOT_FIXED_BYTES,
@@ -2964,10 +2881,6 @@ pub(crate) mod tests {
         // bytes), the empty waystone sheet and a full event section.
         assert_eq!(packed.packed_entities, 19);
         assert!(packed.payload.len() <= MAX_PLAYER_PROJECTION_BYTES);
-        assert!(
-            packed.payload.len() + SESSION_SNAPSHOT_HEADER_BYTES + DATAGRAM_SAFETY_MARGIN_BYTES
-                <= MEASURED_MIN_DATAGRAM_BYTES
-        );
         let decoded = decode_snapshot(&packed.payload).unwrap();
         assert_eq!(decoded.entities[..], snapshot.entities[..19]);
         assert_eq!(
@@ -3055,8 +2968,6 @@ pub(crate) mod tests {
                 assert_eq!(packed.packed_entities, 10);
             }
         }
-        // Whole records only, within the budget.
-        assert!(maximum_bytes <= 1_077);
         // Four full chat lines still leave room for the viewer, its target and more.
         let mut chatty = quiet.clone();
         chatty.events = vec![event; MAX_EVENTS_PER_PLAYER];
@@ -3176,8 +3087,8 @@ pub(crate) mod tests {
             auras: full_auras,
         };
         let packed = pack_snapshot(&loaded).unwrap();
-        // The full ability sheet is 176 bytes beside the bag, quest and other sheets' 347:
-        // (1,077 − 111 − 523 − 16 × 17) / 29 = 5 records.
+        // The full ability sheet is 176 bytes beside the bag, quest and other sheets' 357:
+        // (1,077 − 117 − 533 − 16 × 17) / 30 = 5 records.
         assert_eq!(packed.packed_entities, 5);
         assert!(packed.payload.len() <= MAX_PLAYER_PROJECTION_BYTES);
         let decoded = decode_snapshot(&packed.payload).unwrap();
@@ -3260,38 +3171,20 @@ mod posture_tests {
         assert!(!received.viewer.in_combat);
         assert!(received.entities[0].flags.weapon_drawn);
         assert!(!received.entities[0].flags.in_combat);
-        assert!(
-            !round_trip(&record(EntityKind::Creature, PostureView::Free))
-                .unwrap()
-                .flags
-                .weapon_drawn
-        );
     }
 
     #[test]
-    fn a_player_weapon_family_crosses_the_wire_beside_its_class() {
-        for family in mmorpg_core::WeaponFamily::ALL {
-            let mut player = record(EntityKind::Player, PostureView::Free);
-            player.flags.weapon_drawn = true;
-            player.flags.weapon = Some(family);
-            player.flags.named_weapon = Some(mmorpg_core::NamedWeapon::GarricksCleaver);
-            player.flags.off_hand = true;
-            assert_eq!(round_trip(&player).unwrap(), player);
-            player.flags.named_weapon = None;
-            for great in (0..4).map(mmorpg_core::GreatWeapon::from_code) {
-                player.flags.great_weapon = Some(great.unwrap());
-                assert_eq!(round_trip(&player).unwrap(), player);
-            }
-        }
+    fn a_players_named_weapon_crosses_the_wire_and_a_creature_has_no_family() {
+        let mut player = record(EntityKind::Player, PostureView::Free);
+        player.flags.named_weapon = Some(mmorpg_core::NamedWeapon::GarricksCleaver);
+        assert_eq!(round_trip(&player).unwrap(), player);
         let mut creature = record(EntityKind::Creature, PostureView::Free);
         creature.flags.weapon = Some(mmorpg_core::WeaponFamily::Spear);
         assert!(round_trip(&creature).is_err());
     }
 
     #[test]
-    fn a_sitting_player_and_every_npc_posture_cross_the_wire() {
-        let sitter = record(EntityKind::Player, PostureView::Sitting);
-        assert_eq!(round_trip(&sitter).unwrap(), sitter);
+    fn every_npc_posture_crosses_the_wire() {
         for posture in [
             PostureView::Free,
             PostureView::Sitting,

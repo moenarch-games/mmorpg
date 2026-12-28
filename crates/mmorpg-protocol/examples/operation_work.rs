@@ -9,15 +9,18 @@ use std::error::Error;
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CanonicalPlayerCombat, CanonicalPlayerSnapshot, INTEREST_RADIUS_UNITS,
-    PLAYER_HALF_EXTENTS_UNITS, ZoneDefinition, ZoneId, ZoneSimulation,
+    CanonicalPlayerSnapshot, INTEREST_RADIUS_UNITS, PLAYER_HALF_EXTENTS_UNITS, ZoneDefinition,
+    ZoneId, ZoneSimulation,
 };
 use mmorpg_protocol::{
     SheetEncodingCache, SnapshotDecoder, pack_projection_cached, pack_snapshot,
     pack_snapshot_acknowledged,
 };
+#[path = "../../mmorpg-core/tests/support/fresh_player.rs"]
+mod fresh_player;
 #[path = "../tests/support/visibility_oracle.rs"]
 mod visibility_oracle;
+use fresh_player::fresh_player;
 use visibility_oracle::exhaustive_projection;
 
 /// Interest cells are one interest radius wide.
@@ -34,39 +37,13 @@ fn player(
     facing: u16,
 ) -> Result<CanonicalPlayerSnapshot> {
     Ok(CanonicalPlayerSnapshot {
-        copper: 0,
-        player_id: u32::try_from(id)? + 1,
-        position: mmorpg_core::physics::from_units([
-            position[0],
-            PLAYER_HALF_EXTENTS_UNITS[1],
-            position[1],
-        ]),
-        velocity: [0.0; 3],
         facing,
         forward,
-        strafe: 0,
-        jump_pending: false,
-        rise: 0,
-        breath: mmorpg_core::Breath::FULL,
-        last_sequence: 0,
-        spawn_slot: u16::try_from(id)?,
-        inventory: mmorpg_core::Inventory::default(),
-        inventory_revision: 1,
-        equipment: mmorpg_core::Equipment::default(),
-        combat: CanonicalPlayerCombat::default(),
-        chat_ready_at: 0,
-        chat: Vec::new(),
-        quests: mmorpg_core::QuestLog::default(),
-        waystones: mmorpg_core::WaystoneSet::EMPTY,
-        discoveries: std::collections::BTreeSet::new(),
-        mastery: mmorpg_core::WeaponMastery::default(),
-        practice: Vec::new(),
-        caches: std::collections::BTreeSet::new(),
-        rares: std::collections::BTreeSet::new(),
-        character: None,
-        depths: mmorpg_core::DepthsRecord::default(),
-        appearance: mmorpg_core::Appearance::DEFAULT,
-        reset_cooldown: 0,
+        ..fresh_player(
+            u32::try_from(id)? + 1,
+            u16::try_from(id)?,
+            [position[0], PLAYER_HALF_EXTENTS_UNITS[1], position[1]],
+        )
     })
 }
 

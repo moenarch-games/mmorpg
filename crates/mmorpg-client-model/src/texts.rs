@@ -55,7 +55,6 @@ pub fn refusal_text(code: ErrorCode, resource: Option<ResourceKind>) -> String {
     let text = match code {
         ErrorCode::NoTarget => "You have no target.",
         ErrorCode::OutOfRange => "Out of range.",
-        ErrorCode::TargetDead => "Your target is dead.",
         ErrorCode::NotAttackable => "You cannot attack that.",
         ErrorCode::YouAreDead => "You are dead.",
         ErrorCode::NotDead => "You are not dead.",

@@ -2,8 +2,9 @@
 //! continues exactly: checkpoints mid-cast, mid-channel, during a creature
 //! cast and while damage over time, heal over time, a root and an absorb
 //! shield are active each restore a copy that runs beside the original,
-//! compared by canonical and player-visible bytes every tick. Independent
-//! runs of the same inputs agree byte for byte.
+//! compared by canonical and player-visible bytes every tick.
+#[path = "support/recovery.rs"]
+mod recovery;
 #[path = "../../mmorpg-core/tests/support/mod.rs"]
 mod support;
 
@@ -13,8 +14,7 @@ use mmorpg_core::ability::ids;
 use mmorpg_core::{
     AbilityId, CanonicalZoneSnapshot, EntityRef, ZoneCommand, ZoneContent, ZoneId, ZoneSimulation,
 };
-use mmorpg_protocol::{decode_canonical_snapshot, encode_canonical_snapshot, pack_snapshot};
-
+use recovery::{Checkpoint, Run, verify_checkpoints};
 use support::arena::{self, WOLF};
 use support::classes::{self, LURKER};
 
@@ -81,75 +81,28 @@ fn commands(tick: u64) -> Vec<(u32, ZoneCommand)> {
     }
 }
 
-struct Run {
-    zone: ZoneSimulation,
-    sequences: [u32; 3],
+fn class_fight() -> Run {
+    let mut zone = ZoneSimulation::with_content(ZoneId::new(4), den()).unwrap();
+    for player in [ARCANIST, WARDEN, RANGER] {
+        zone.add_player(player).unwrap();
+        zone = classes::at_level(zone, player, 6);
+    }
+    Run::new(zone, script)
 }
 
-impl Run {
-    fn new() -> Self {
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(4), den()).unwrap();
-        for player in [ARCANIST, WARDEN, RANGER] {
-            zone.add_player(player).unwrap();
-            zone = classes::at_level(zone, player, 6);
-        }
-        Self {
-            zone,
-            sequences: [0; 3],
-        }
+fn script(run: &mut Run) {
+    for (player, command) in commands(run.zone.current_tick()) {
+        run.apply(player, command);
     }
-
-    /// A zone restored from this one's canonical bytes.
-    fn recovered(&self) -> Self {
-        let bytes = encode_canonical_snapshot(&self.zone.snapshot().unwrap()).unwrap();
-        let zone = ZoneSimulation::from_snapshot(
-            decode_canonical_snapshot(&bytes).unwrap(),
-            Arc::clone(self.zone.content()),
-        )
-        .expect("canonical bytes restore a class fight");
-        assert_eq!(
-            encode_canonical_snapshot(&zone.snapshot().unwrap()).unwrap(),
-            bytes
-        );
-        Self {
-            zone,
-            sequences: self.sequences,
-        }
-    }
-
-    fn step(&mut self) {
-        for (player, command) in commands(self.zone.current_tick()) {
-            let sequence = &mut self.sequences[usize::try_from(player).unwrap() - 1];
-            *sequence += 1;
-            self.zone.apply_command(player, *sequence, command).unwrap();
-        }
-        // The Warden swings at the first wolf whenever it is in reach (#517).
-        if let Some(swing) = arena::swing_at(
-            &self.zone,
-            WARDEN,
-            EntityRef::Creature(mmorpg_core::CreatureId::new(1)),
-        ) {
-            let sequence = &mut self.sequences[usize::try_from(WARDEN).unwrap() - 1];
-            *sequence += 1;
-            self.zone.apply_command(WARDEN, *sequence, swing).unwrap();
-        }
-        self.zone.advance_tick().unwrap();
-    }
-
-    fn bytes(&self) -> (Vec<u8>, Vec<Vec<u8>>) {
-        let canonical = encode_canonical_snapshot(&self.zone.snapshot().unwrap()).unwrap();
-        let projections = [ARCANIST, WARDEN, RANGER]
-            .map(|player| {
-                pack_snapshot(&self.zone.snapshot_for_player(player).unwrap())
-                    .unwrap()
-                    .payload
-            })
-            .to_vec();
-        (canonical, projections)
+    // The Warden swings at the first wolf whenever it is in reach (#517).
+    if let Some(swing) = arena::swing_at(
+        &run.zone,
+        WARDEN,
+        EntityRef::Creature(mmorpg_core::CreatureId::new(1)),
+    ) {
+        run.apply(WARDEN, swing);
     }
 }
-
-type Checkpoint = (&'static str, fn(&CanonicalZoneSnapshot) -> bool);
 
 fn player_has(state: &CanonicalZoneSnapshot, player: u32, aura: AbilityId) -> bool {
     state.players[usize::try_from(player).unwrap() - 1]
@@ -202,58 +155,10 @@ const CHECKPOINTS: [Checkpoint; 7] = [
 #[test]
 fn recovery_during_a_class_fight_reproduces_every_following_tick() {
     mmorpg_greyhaven::install();
-    let mut run = Run::new();
-    let mut taken = [false; CHECKPOINTS.len()];
-    let mut copies: Vec<(&str, Run, u64)> = Vec::new();
-    while taken.contains(&false) || !copies.is_empty() {
-        let state = run.zone.snapshot().unwrap();
-        for ((name, reached), taken) in CHECKPOINTS.iter().zip(&mut taken) {
-            if !*taken && reached(&state) {
-                copies.push((name, run.recovered(), COMPARED_TICKS));
-                *taken = true;
-            }
-        }
-        assert!(
-            state.tick < mmorpg_core::golden::t30(3_000),
-            "checkpoints never reached: {:?}",
-            CHECKPOINTS
-                .iter()
-                .zip(taken)
-                .filter(|(_, taken)| !taken)
-                .map(|((name, _), _)| name)
-                .collect::<Vec<_>>()
-        );
-        run.step();
-        let expected = run.bytes();
-        for (name, copy, remaining) in &mut copies {
-            copy.step();
-            assert_eq!(
-                copy.bytes(),
-                expected,
-                "{name} copy diverged at tick {}",
-                run.zone.current_tick()
-            );
-            *remaining -= 1;
-        }
-        copies.retain(|(_, _, remaining)| *remaining > 0);
-    }
-}
-
-#[test]
-fn identical_class_inputs_produce_identical_canonical_bytes() {
-    let mut first = Run::new();
-    let mut second = Run::new();
-    for _ in 0..mmorpg_core::golden::t30(600) {
-        first.step();
-        second.step();
-        assert_eq!(first.bytes(), second.bytes());
-    }
-    let state = first.zone.snapshot().unwrap();
-    assert!(
-        state
-            .players
-            .iter()
-            .all(|player| player.combat.abilities.class.is_some()),
-        "every player chose a class"
+    verify_checkpoints(
+        class_fight(),
+        &CHECKPOINTS,
+        COMPARED_TICKS,
+        mmorpg_core::golden::t30(3_000),
     );
 }

@@ -15,14 +15,12 @@ pub const MAX_EVENTS_PER_PLAYER: usize = 16;
 
 /// Why a well-formed intent was not carried out. Gameplay refusals are
 /// outcomes, never session errors.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, strum::VariantArray)]
 pub enum ErrorCode {
     /// Attacking without a selected target.
     NoTarget,
     /// The target is beyond melee reach when a swing is due.
     OutOfRange,
-    /// The target is dead.
-    TargetDead,
     /// The target is a player or an NPC.
     NotAttackable,
     /// Dead players can only release their spirit.
