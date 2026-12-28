@@ -6,7 +6,7 @@
 //! Public authentication/routing remains outside this local application boundary.
 use super::{
     backend::{BackendConfig, BackendStandby, GlobalBackend, OwnGrant},
-    checkpoints::{CheckpointLimits, CheckpointObjects, S3Config},
+    checkpoints::{CheckpointError, CheckpointLimits, CheckpointObjects, S3Config},
     global_worker::BackendWorker,
     hosted::{
         CheckpointStore, CrashLoss, Durability, HostedHandoffs, HostedPersistence,
@@ -18,7 +18,7 @@ use super::{
     zone_lifecycle::{ZoneLifecycle, ZoneServices},
 };
 use crate::handoff::HandoffStore;
-use crate::handoff_host::{HandoffHost, HostCharacters, LocalZone, ZoneRoute};
+use crate::handoff_host::{HandoffHost, HandoffHostConfig, HostCharacters, LocalZone, ZoneRoute};
 use crate::instance::{InstanceChannel, InstanceService, InstanceZone};
 use crate::off_runtime::{OffRuntime, spawn_dropping_off_runtime};
 use crate::settings::{DurableSettings, HostSettings};
@@ -195,10 +195,6 @@ fn journal_limits(settings: &DurableSettings) -> Result<JournalLimits> {
         max_replay_ticks: settings.journal_max_replay_ticks,
     })
 }
-/// Reward bookkeeping bounds; defaults derive from the zone's player capacity (#1112).
-fn reward_limits(settings: &DurableSettings) -> Result<(u32, u16)> {
-    Ok((settings.max_reward_receipts, settings.max_tick_grants))
-}
 fn genesis(
     zone: ZoneId,
     grace: u64,
@@ -222,7 +218,8 @@ pub struct HandoffSettings {
     pub link_address: String,
     /// How to reach the hosts of other zones.
     pub routes: BTreeMap<ZoneId, ZoneRoute>,
-    /// Bounds every handoff-record statement and link request.
+    /// Bounds every handoff-record statement and link request; on a trusted-LAN handoff host
+    /// every database statement.
     pub timeout: Duration,
     /// How long an emptied Redbrand Depths run stays resumable (#404).
     pub depths_grace: Duration,
@@ -277,12 +274,14 @@ impl Checkpoints {
             }
         }
     }
-    fn validate(&self, limits: CheckpointLimits) -> Result<()> {
+    fn open(
+        &self,
+        limits: CheckpointLimits,
+    ) -> std::result::Result<CheckpointObjects, CheckpointError> {
         match self {
-            Self::S3(s3) => drop(CheckpointObjects::s3(s3.clone(), limits)?),
-            Self::Directory(path) => drop(CheckpointObjects::directory(path, limits)?),
+            Self::S3(s3) => CheckpointObjects::s3(s3.clone(), limits),
+            Self::Directory(path) => CheckpointObjects::directory(path, limits),
         }
-        Ok(())
     }
 }
 
@@ -701,11 +700,7 @@ pub async fn upgrade_postgres_world(settings: &HostSettings) -> Result<()> {
     };
     let lines = tokio::task::spawn_blocking(move || -> std::result::Result<Vec<String>, String> {
         let mut backend = GlobalBackend::connect(config).map_err(message)?;
-        let objects = match store {
-            Checkpoints::S3(s3) => CheckpointObjects::s3(s3, limits),
-            Checkpoints::Directory(path) => CheckpointObjects::directory(&path, limits),
-        }
-        .map_err(message)?;
+        let objects = store.open(limits).map_err(message)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -787,7 +782,7 @@ pub async fn serve_postgres_character_host(
         );
     }
     let durable = &settings.durable;
-    let (known, tick_grants) = reward_limits(durable)?;
+    let (known, tick_grants) = (durable.max_reward_receipts, durable.max_tick_grants);
     let object_limits = checkpoint_limits(durable)?;
     if mode == "reset" {
         if !settings.confirm_source_stopped {
@@ -860,24 +855,26 @@ pub async fn serve_postgres_character_host(
 /// grants, journals, characters and handoff records it shares with its peers;
 /// checkpoints go to `checkpoints` (or S3 when `MMORPG_CHECKPOINT_S3_ENDPOINT` is
 /// set). A restart takes its own expired grant back and recovers its zones.
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn serve_trusted_lan_host(
-    database_url: String,
-    host_id: mmorpg_control_plane::HostId,
-    zones: Vec<ZoneId>,
-    grace: u64,
-    grant_ttl: Duration,
-    confirmed_stopped: bool,
-    checkpoints: Option<PathBuf>,
-    handoff: HandoffSettings,
-    invites: Option<crate::hosted_access::ManagedWorld>,
-    settings: DurableSettings,
+pub async fn serve_handoff_character_host(
+    config: HandoffHostConfig,
     transport: MatchHostWebTransportConfig,
     status: MatchHostStatusConfig,
     shutdown: mpsc::Receiver<()>,
 ) -> Result<()> {
-    let checkpoints = match (&settings.checkpoint_s3_endpoint, checkpoints) {
-        (Some(_), _) => Checkpoints::S3(s3_config(&settings)?),
+    let HandoffHostConfig {
+        database_url,
+        host_id,
+        zone_ids,
+        handoff,
+        reconnect_grace_ticks,
+        grant_ttl,
+        confirmed_stopped,
+        checkpoint_directory,
+        invites,
+        durable,
+    } = config;
+    let checkpoints = match (&durable.checkpoint_s3_endpoint, checkpoint_directory) {
+        (Some(_), _) => Checkpoints::S3(s3_config(&durable)?),
         (None, Some(directory)) => Checkpoints::Directory(directory),
         (None, None) => {
             return Err(
@@ -887,8 +884,8 @@ pub(crate) async fn serve_trusted_lan_host(
         }
     };
     let host = DurableHost {
-        zones,
-        grace,
+        zones: zone_ids,
+        grace: reconnect_grace_ticks,
         host_id,
         backend: BackendConfig {
             coordinator_primary_url: database_url.clone(),
@@ -905,7 +902,7 @@ pub(crate) async fn serve_trusted_lan_host(
         handoff: Some(handoff),
         invites,
         accounts: None,
-        settings,
+        settings: durable,
     };
     serve_durable(host, transport, status, shutdown).await
 }
@@ -944,7 +941,7 @@ async fn serve_durable(
     if accounts.is_some() && invites.is_some() {
         return Err("account authentication and world invitations are separate host modes".into());
     }
-    let (known, tick_grants) = reward_limits(&settings)?;
+    let (known, tick_grants) = (settings.max_reward_receipts, settings.max_tick_grants);
     let object_limits = checkpoint_limits(&settings)?;
     let limits = journal_limits(&settings)?;
     let database_timeout = millis(
@@ -979,7 +976,7 @@ async fn serve_durable(
         None
     };
     // Validate the checkpoint destination before granting any ownership.
-    checkpoints.validate(object_limits)?;
+    drop(checkpoints.open(object_limits)?);
     // The operator's control (#1358): its directory is taken before any grant, so a
     // second host on the same directory refuses to start instead of hiding the first.
     let mut operator_control = match &settings.operator_dir {
@@ -1074,7 +1071,7 @@ async fn serve_durable(
                 content: mmorpg_greyhaven::content_for_zone(zone),
                 match_id: id.clone(),
                 startup,
-                authority: Some(Arc::clone(&grant.permit)),
+                authority: Arc::clone(&grant.permit),
                 handoffs: handoff.is_some(),
                 ops: Some(Arc::clone(&ops)),
                 crash_loss,
@@ -1197,21 +1194,13 @@ async fn serve_durable(
             let Some(store) = journals.get(&id).cloned() else {
                 return Ok(None);
             };
-            // The read is read-only: three tries.
-            for attempt in 1..=3 {
-                // The timer is made inside the runtime: this runs on the diagnostics thread.
-                let read = runtime
-                    .block_on(async {
-                        tokio::time::timeout(Duration::from_secs(30), store.replay_journal()).await
-                    })
-                    .map_err(|_| "the zone's journal read timed out".to_string())?;
-                match read {
-                    Ok(journal) => return Ok(Some(journal)),
-                    Err(cause) if attempt == 3 => return Err(cause.to_string()),
-                    Err(_) => std::thread::sleep(Duration::from_secs(1)),
-                }
-            }
-            Ok(None)
+            // The timer is made inside the runtime: this runs on the diagnostics thread.
+            let read = runtime
+                .block_on(async {
+                    tokio::time::timeout(Duration::from_secs(30), store.replay_journal()).await
+                })
+                .map_err(|_| "the zone's journal read timed out".to_string())?;
+            read.map(Some).map_err(|cause| cause.to_string())
         }));
     }
     let upkeep_host = host.clone();

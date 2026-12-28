@@ -23,6 +23,7 @@ use std::{
     error::Error,
     fmt,
     sync::{Arc, OnceLock},
+    time::Duration,
 };
 
 use postgres::{CancelToken, Client, Config, GenericClient, NoTls, config::SslMode};
@@ -70,6 +71,17 @@ impl Target {
     /// The driver configuration, for timeouts and other connection options.
     pub fn config_mut(&mut self) -> &mut Config {
         &mut self.config
+    }
+
+    /// [`Self::connect`], with `timeout` bounding connecting and every statement and lock wait.
+    pub fn connect_bounded(mut self, timeout: Duration) -> Result<Connection, ConnectError> {
+        self.config.connect_timeout(timeout);
+        let mut connection = self.connect()?;
+        let millis = timeout.as_millis().max(1);
+        connection.client.batch_execute(&format!(
+            "SET statement_timeout={millis}; SET lock_timeout={millis}"
+        ))?;
+        Ok(connection)
     }
 
     /// Opens one connection, with a [`Canceller`] that reaches it through the same connector.
