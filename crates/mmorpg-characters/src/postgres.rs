@@ -19,9 +19,6 @@
 //! [`CharacterStore::commit_at_revision`] checks the expected committed revision
 //! under the same per-character lock as the lease/generation fence. The callback
 //! returns only after commit; an error rolls back its character and journal work.
-//! Failed SQL/entry updates poison the composition even when accidentally caught.
-//! Characters announced with [`CharacterStore::prefetch`] are locked and read in two
-//! statements and written in one, however many there are (#1359).
 //! A commit transport failure is uncertain and must be resolved by the journal's
 //! stable transaction identity before the host acknowledges a durable outcome.
 
