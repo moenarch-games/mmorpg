@@ -37,7 +37,7 @@ web-time = "=1.1.0"
 rustc-hash = "=2.1.3"
 
 # The desktop application: window, input, audio, network, settings, identity and the host it can
-# run. The browser spike (#1291) builds only the presentation and rendering modules (`lib.rs`).
+# run. The browser (`mmorpg-webgpu`) builds only the presentation and rendering modules (`lib.rs`).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # Browser-based desktop sign-in for account worlds (ADR 0017).
 openidconnect = { version = "=4.1.0", default-features = false, features = ["reqwest", "timing-resistant-secret-traits"] }

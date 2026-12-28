@@ -3818,17 +3818,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mmorpg-webgpu-spike"
-version = "0.1.0"
-dependencies = [
- "mmorpg-client",
- "serde_json",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
-]
-
-[[package]]
 name = "mmorpg-world-studio"
 version = "0.1.0"
 dependencies = [

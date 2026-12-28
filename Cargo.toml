@@ -21,7 +21,6 @@ members = [
   "crates/mmorpg-wasm",
   "crates/mmorpg-character-wasm",
   "crates/mmorpg-webgpu",
-  "crates/mmorpg-webgpu-spike",
   "crates/mmorpg-world-studio",
   "crates/production-studio",
 ]

@@ -1,5 +1,5 @@
 //! The fetched asset-tooling bundles' files as `build.rs` lists them, each bundle's `files()`
-//! (#1326). Release builds and the wasm32 frame-time spike embed them in the binary; dev and test
+//! (#1326). Release builds embed them in the binary; dev and test
 //! builds read a bundle's files from `web/public/` on its first use, so their binaries do not
 //! carry them; the browser's WebGPU renderer is handed them by its page, which fetches them from
 //! the site (#1382, [`essential`], `provide`).

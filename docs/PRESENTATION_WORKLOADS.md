@@ -322,6 +322,8 @@ The grass follows the character, which these scenarios leave at its spawn, so th
 
 ## Greyhaven through render-engine in the browser (#1291)
 
+The spike that measured this was removed afterwards (#2024); commit `07e15932` is the last one with it.
+
 Evidence for Atlas 6.3.5, not an adoption: the path `outpost_frame_time` runs natively (zone simulation, scenery, `WorldScene`, `Presentation`, `SceneRenderer`) compiled to `wasm32-unknown-unknown` and drawn through render-engine on WebGPU (`mmorpg_client::graphics::browser`, exported by `mmorpg-webgpu-spike`, run by `scripts/webgpu-spike.py`). On `wasm32` `mmorpg-client` builds only its presentation and rendering modules; the assets are embedded as natively (a 341 MB module), meshoptimizer's decoders are their Rust port (`meshopt-rs`; its quaternion filter decoded the figures' clips wrongly and is replaced by a port of meshoptimizer's own) and the clock is the page's. There is no input, interface, audio or network.
 
 A browser gives no blocking wait for the GPU, so each view's 240 frames are submitted back to back and awaited in batches of 16. Chromium 159 WebGPU, RTX 3060 Ti, 1280×720, 2026-11-28, main-thread milliseconds per frame (medians; build is `Presentation::frame`, the stages of rendering are `FrameRenderer::render`'s):

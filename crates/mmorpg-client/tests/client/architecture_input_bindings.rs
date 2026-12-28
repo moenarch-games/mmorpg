@@ -75,7 +75,7 @@ fn quoted_field<'a>(spec: &'a str, field: &str) -> Option<&'a str> {
 /// The branch `input-bindings-core` follows in the client manifest, following
 /// `workspace = true` into the workspace manifest; it must be `main`. Errors
 /// name the violation.
-/// The desktop client's dependency table: the native-only one since the WebGPU spike (#1291)
+/// The desktop client's dependency table: the native-only one, since `mmorpg-webgpu`
 /// builds the client for `wasm32` without the desktop input runtime.
 const NATIVE_DEPENDENCIES: &str = "target.'cfg(not(target_arch = \"wasm32\"))'.dependencies";
 
