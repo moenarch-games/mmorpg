@@ -359,6 +359,9 @@ impl PadControls {
         if (self.panels, self.settings, self.inactive) == (panels, settings, inactive) {
             return;
         }
+        // Blocked controls wait for their release. A window over plain gameplay blocks nothing, so
+        // a held run goes on.
+        let blocked = self.settings || self.inactive || settings || inactive;
         let held = self
             .triggers
             .iter()
@@ -368,16 +371,10 @@ impl PadControls {
         self.settings = settings;
         self.inactive = inactive;
         self.restack();
-        for ((_, active), previous) in self.triggers.iter_mut().zip(held) {
-            *active = previous;
-        }
-    }
-
-    /// The `panels` layer is on top while an interface window is open.
-    pub fn set_panels(&mut self, open: bool) {
-        if open != self.panels {
-            self.panels = open;
-            self.restack();
+        if blocked {
+            for ((_, active), previous) in self.triggers.iter_mut().zip(held) {
+                *active = previous;
+            }
         }
     }
 
@@ -730,7 +727,7 @@ mod tests {
             [PadAction::CancelCast]
         );
         controls.sample(&[pad()]);
-        controls.set_panels(true);
+        controls.set_input_context(true, false, false);
         for (button, action) in [
             (standard::B, PadAction::ClosePanel),
             (standard::A, PadAction::Activate),
@@ -779,7 +776,7 @@ mod tests {
         );
         // Opening the bags changes the context: movement resumes from the
         // still-deflected stick, the held Select does not toggle again.
-        controls.set_panels(true);
+        controls.set_input_context(true, false, false);
         assert_eq!(controls.movement(), PadMovement::default());
         assert!(controls.sample(&[held]).is_empty());
         assert_eq!(controls.movement().forward, 1);

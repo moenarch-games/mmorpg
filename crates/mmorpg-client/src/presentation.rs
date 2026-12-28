@@ -1246,20 +1246,15 @@ impl Presentation {
                 elements: pose.model,
             };
             let layer = mmorpg_presentation::units::imported::Layer::single(clip, time);
+            // The renderer keys a palette by figure, and two animals of one species differ.
+            let id = crate::world::DrawKey::animal(pose.npc, index);
             if let Some(interval) = interval {
                 let key = (pose.npc, if pose.npc.is_some() { 0 } else { index });
                 let sample = || pose_view::HeldAnimal {
                     seen: self.pose_frame,
                     sampled: seconds,
                     layer,
-                    // The renderer keys a palette by figure; two animals of one species
-                    // can hold different samples.
-                    draws: model.draws_placed(
-                        &crate::world::DrawKey::animal(pose.npc, index),
-                        placement,
-                        &[layer],
-                        None,
-                    ),
+                    draws: model.draws_placed(&id, placement, &[layer], None),
                 };
                 let held = self.held_animals.entry(key).or_insert_with(sample);
                 if held.seen != self.pose_frame
@@ -1280,7 +1275,7 @@ impl Presentation {
                         }),
                 );
             } else {
-                draws.extend(model.draws_placed(&pose.key.into(), placement, &[layer], None));
+                draws.extend(model.draws_placed(&id, placement, &[layer], None));
             }
         }
     }
@@ -1577,7 +1572,8 @@ fn unit_body(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<pose
     if ranger && !crate::bundled::holds_all() && !ranger_ready(imported) {
         return None;
     }
-    let (asset, placement, posed, mut body, figure, preset) = dressed(imported)?;
+    let (model, placement, posed, mut body, figure, preset) = dressed(imported)?;
+    let asset = &*model;
     // A player on the woman's body holds her weapons on her own sockets (#1371).
     if let Some(weapon) = imported
         .loadout
@@ -1623,13 +1619,30 @@ fn unit_body(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<pose
             imported.animation.carry,
         ));
     }
-    Some((asset, placement, posed, body))
+    Some((model, placement, posed, body))
+}
+
+/// A drawn unit's model: an imported one, or a look merged for whoever wears it.
+enum UnitModel {
+    Imported(&'static skinned::Model),
+    Dressed(std::sync::Arc<skinned::Model>),
+}
+
+impl std::ops::Deref for UnitModel {
+    type Target = skinned::Model;
+
+    fn deref(&self) -> &skinned::Model {
+        match self {
+            Self::Imported(model) => model,
+            Self::Dressed(model) => model,
+        }
+    }
 }
 
 /// What [`dressed`] draws: the posed model, its placement, its pose, its draws, its figure and
 /// whether it is a resident's preset on the Ranger figure.
 type DressedUnit = (
-    &'static skinned::Model,
+    UnitModel,
     three_d_animation::Mat4,
     skinned::Posed,
     Vec<crate::world::SceneDraw>,
@@ -1662,7 +1675,7 @@ fn dressed(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<Dresse
             )
         })?
     {
-        let asset = look.model;
+        let asset = &*look.model;
         let placement = asset.placement(imported.root, imported.height);
         // Two hands on a great weapon or spear's haft (#1718).
         let hold = imported
@@ -1713,7 +1726,14 @@ fn dressed(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<Dresse
                 imported.tint,
             ));
         }
-        return Some((asset, placement, posed, body, player_look.figure, false));
+        return Some((
+            UnitModel::Dressed(look.model),
+            placement,
+            posed,
+            body,
+            player_look.figure,
+            false,
+        ));
     }
     // Without the library a resident wears its preset on the Ranger figure (#418, #39).
     if let Some(resident) = imported.resident.filter(|_| ranger) {
@@ -1727,7 +1747,7 @@ fn dressed(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<Dresse
                 imported.swing,
             );
         return Some((
-            asset,
+            UnitModel::Imported(asset),
             placement,
             posed,
             body,
@@ -1838,7 +1858,7 @@ fn dressed(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<Dresse
         ));
     }
     Some((
-        asset,
+        UnitModel::Imported(asset),
         placement,
         posed,
         body,

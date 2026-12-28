@@ -148,10 +148,7 @@ fn prepare_zone(
         && presentation.push((*snapshot).clone(), now).is_ok()
     {
         let mut camera = OrbitCamera::default();
-        let _ = presentation.camera_view(&mut camera, &world, now);
-        let view = camera.view_above_ground(presentation.camera_target(now), |x, z| {
-            world.surface_y(x, z)
-        });
+        let view = presentation.camera_view(&mut camera, &world, now);
         let _ = presentation.frame(&world, now, view);
     }
     load_graph::report(
@@ -1639,16 +1636,10 @@ impl App {
     /// [`UPLOAD_SHARE`] of it (#726); true once all of it is resident.
     fn preload_zone(&mut self, now: Instant) -> bool {
         // First-view collision framing runs once, here, for the zone's first drawn frame.
-        let _ =
+        let view =
             self.scene
                 .presentation
                 .camera_view(&mut self.control.camera, &self.scene.world, now);
-        let view = self
-            .control
-            .camera
-            .view_above_ground(self.scene.presentation.camera_target(now), |x, z| {
-                self.scene.world.surface_y(x, z)
-            });
         let frame = self.scene.presentation.frame(&self.scene.world, now, view);
         self.display
             .renderer
@@ -2579,18 +2570,13 @@ impl ApplicationHandler for App {
                         self.scene.close_up,
                     )
                 } else {
-                    // First-view collision framing runs once; focus then gently adjusts it.
-                    let _ = self.scene.presentation.camera_view(
+                    // Focus gently adjusts the camera, then the view keeps clear of walls indoors.
+                    self.track_focus(now);
+                    self.scene.presentation.camera_view(
                         &mut self.control.camera,
                         &self.scene.world,
                         now,
-                    );
-                    self.track_focus(now);
-                    self.control
-                        .camera
-                        .view_above_ground(self.scene.presentation.camera_target(now), |x, z| {
-                            self.scene.world.surface_y(x, z)
-                        })
+                    )
                 };
                 if let Some(audio) = &mut self.scene.audio {
                     audio.listen(view);

@@ -372,18 +372,33 @@ impl GameUi {
             .default_pos([300.0, 140.0])
             .default_width(420.0)
             .show(ctx, |ui| {
-                // A row is the same navigation the keyboard context uses, so
-                // every click names the same command its keys would.
+                // A row is the same navigation the keyboard context uses.
                 let act = |context: &mut NpcContext,
                            row: usize,
                            sell: bool,
                            intents: &mut Vec<UiIntent>| {
                     context.row = row;
-                    if let Some(command) = context.action(content, sell) {
+                    if let Some(command) = context.row_action(content, sell) {
                         context.feedback = "request sent".into();
                         intents.push(UiIntent::Command(command));
                     }
                 };
+                // An open decision (#1019) takes keys 1 and 2; here each option is a button.
+                if let Some(decision) = context.decision(content) {
+                    if let Some(quest) = content.quest(decision.quest) {
+                        ui.label(RichText::new(format!("{}: decide", quest.name)).strong());
+                    }
+                    for (option, label) in (1..).zip(&decision.options) {
+                        if ui.button(label).clicked() {
+                            context.feedback = "request sent".into();
+                            intents.push(UiIntent::Command(ZoneCommand::Decide {
+                                npc: npc.id,
+                                option,
+                            }));
+                        }
+                    }
+                    ui.separator();
+                }
                 match npc.role {
                     NpcRole::QuestGiver => {
                         let Some(sheet) = context.quests.clone() else {
