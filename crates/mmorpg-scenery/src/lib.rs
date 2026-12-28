@@ -767,56 +767,6 @@ fn ramp_turn(rises: mmorpg_core::RampRise, half: [i32; 3]) -> (u16, [i32; 3]) {
     )
 }
 
-/// Stable two-byte code of a kind for hashing; independent of `Debug` output.
-const fn kind_code(kind: PropKind) -> [u8; 2] {
-    match kind {
-        PropKind::Keep => [1, 0],
-        PropKind::Inn => [2, 0],
-        PropKind::House => [3, 0],
-        PropKind::Smithy => [4, 0],
-        PropKind::Barn => [5, 0],
-        PropKind::Farmhouse => [6, 0],
-        PropKind::Windmill => [7, 0],
-        PropKind::Well => [8, 0],
-        PropKind::PalisadeSegment => [9, 0],
-        PropKind::GatePost => [10, 0],
-        PropKind::Waystone => [11, 0],
-        PropKind::Gravestone => [12, 0],
-        PropKind::Tree(TreeVariant::Oak) => [13, 1],
-        PropKind::Tree(TreeVariant::Pine) => [13, 2],
-        PropKind::Tree(TreeVariant::Birch) => [13, 3],
-        PropKind::Bush => [14, 0],
-        PropKind::Rock(RockSize::Small) => [15, 1],
-        PropKind::Rock(RockSize::Medium) => [15, 2],
-        PropKind::Rock(RockSize::Large) => [15, 3],
-        PropKind::Cliff => [16, 0],
-        PropKind::GrassTuft => [17, 0],
-        PropKind::Flowers => [18, 0],
-        PropKind::Reeds => [19, 0],
-        PropKind::Fence => [20, 0],
-        PropKind::Tent => [21, 0],
-        PropKind::Campfire => [22, 0],
-        PropKind::Crate => [23, 0],
-        PropKind::Barrel => [24, 0],
-        PropKind::Cart => [25, 0],
-        PropKind::Signpost => [26, 0],
-        PropKind::Lamp => [27, 0],
-        PropKind::MineEntrance => [28, 0],
-        PropKind::CropRow => [29, 0],
-        PropKind::Dock => [30, 0],
-        PropKind::CaveRoof => [31, 0],
-        PropKind::Ramp => [32, 0],
-        PropKind::LoadingDock => [33, 0],
-        PropKind::ShrineKit => [34, 0],
-        PropKind::Ladder => [35, 0],
-        PropKind::Rope => [37, 0],
-        PropKind::GrayboxWall => [36, 0],
-        PropKind::GrayboxTower => [36, 1],
-        PropKind::GrayboxWalkway => [36, 2],
-        PropKind::GrayboxRamp => [36, 3],
-    }
-}
-
 fn tree_variant(hash: u64) -> TreeVariant {
     match hash % 10 {
         0..=3 => TreeVariant::Oak,
@@ -1399,7 +1349,7 @@ impl Scenery {
     pub fn stable_hash(&self) -> u64 {
         let mut hash = Fnv::default();
         for prop in &self.props {
-            hash.write(&kind_code(prop.kind));
+            hash.write(prop.kind.name().as_bytes());
             for value in prop.position.iter().chain(&prop.half_extents) {
                 hash.write(&value.to_be_bytes());
             }

@@ -48,7 +48,7 @@ mod tests {
         let before = unmasked_greyhaven_vale_scenery();
         // The scenery the family was accepted against (captured under content
         // revisions 3 and 4; the hash leaves the revision out).
-        assert_eq!(before.stable_hash(), 0x4865_0ca8_87a5_cc87);
+        assert_eq!(before.stable_hash(), 0xeba6_14d5_95ea_c27d);
         assert!(before.props.iter().any(in_family));
         let unrelated = |scenery: &Scenery| {
             scenery
