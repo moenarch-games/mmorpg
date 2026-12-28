@@ -53,6 +53,7 @@ use sim_fight::{Steer, Token, V};
 
 use crate::content::fight::{FightArms, FightKit, FightRules, SLOTS, cooldown_ticks};
 use crate::entity::{EntityRef, body_id, entity_of};
+use crate::trig::heading;
 use crate::zone::PlayerState;
 use crate::{
     Ability, AbilityEffect, AbilityId, AbilityRange, AuraKind, ErrorCode, PlayerId, ZoneError,
@@ -462,14 +463,6 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
 
 fn length(a: [f32; 3]) -> f32 {
     libm::sqrtf(dot(a, a))
-}
-
-/// The unit vector (X, Z) the yaw `yaw` faces.
-fn heading(yaw: u16) -> [f32; 2] {
-    let (x, z) = crate::trig::direction(yaw);
-    #[allow(clippy::cast_precision_loss)]
-    let unit = |value: i32| value as f32 / crate::trig::TRIG_ONE as f32;
-    [unit(x), unit(z)]
 }
 
 /// `delta` turned by `yaw` units about the vertical axis, toward the right for a positive turn.

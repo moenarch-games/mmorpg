@@ -16,7 +16,7 @@
 //! landed on something before its legs could reach) is raised onto what they met, its capsule
 //! unmoved ([`sim_foundation::physics::World::retrim`]), and the top keeps the difference until
 //! there is room above. The posture itself comes from authoritative state (the zone decides it), and a
-//! trim is no canonical state: a restored zone sets it again with [`restore`].
+//! trim is no canonical state: a restored zone sets it again with [`restore_to`].
 
 use sim_foundation::physics::{BodyId, PhysicsError, Trim, Vec3i, World};
 
@@ -166,15 +166,6 @@ pub fn settle_to(world: &mut World, body: BodyId, want: Trim) -> Result<Settled,
     Ok(settled)
 }
 
-/// Gives a body restored from canonical state (no trim) its posture's capsule as the unbroken
-/// run would have it ([`restore_to`]).
-///
-/// # Errors
-/// Fails when the physics world does.
-pub fn restore(world: &mut World, body: BodyId, posture: Posture) -> Result<Settled, PhysicsError> {
-    restore_to(world, body, posture.trim())
-}
-
 /// Gives a body restored from canonical state (no trim) the capsule `want` trims its box to,
 /// as the unbroken run would have it: from low, grown as far as room allows, so a body held low
 /// under a ceiling when the snapshot was taken stays as low as it was. Its side starts at
@@ -235,9 +226,8 @@ fn side_room(world: &World, body: BodyId, wider: Trim, casts: &mut u8) -> Option
 /// embedded starts). A fixed body the capsule already overlaps (a wall it is pressed a little
 /// into) meets that cast at once, so it is set aside and met by a cast [`GROW_INSET_UNITS`]
 /// narrower instead. A body clear of everything, the usual case, casts once. The room is
-/// rounded to the nearest whole unit where the capsule grown that far overlaps none of those
-/// bodies, which the casts swept clear, else down (#1640): a restored body grows
-/// back as high as the unbroken run kept it.
+/// rounded to the nearest whole unit (#1640): a restored body grows back as high as the unbroken
+/// run kept it.
 fn room(world: &World, body: BodyId, need: u16, direction: f32, casts: &mut u8) -> u16 {
     let reach = f32::from(need) + GROW_SKIN_UNITS;
     let fixed = |other: BodyId| world.body(other).is_some_and(|other| !other.is_moving());
@@ -273,17 +263,9 @@ fn room(world: &World, body: BodyId, need: u16, direction: f32, casts: &mut u8) 
     let free = (hit.fraction * reach - GROW_SKIN_UNITS).max(0.0);
     // `free` is below `need` here, so the casts are in range.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let (whole, nearest) = (free as u16, (free + 0.5) as u16);
-    // To the nearest whole unit where the capsule grown that far overlaps no fixed body the
-    // casts met (#1640): the casts swept it clear up to the hit, `free` plus the skin, so
-    // growing less than half a unit past `free` keeps it short of the rock (#1660), and a
-    // restored body grows back as high as the unbroken run kept it beside an overhang.
-    let distance = hit.fraction * reach;
-    if f32::from(nearest) < distance {
-        nearest.min(need)
-    } else {
-        whole.min(need)
-    }
+    let nearest = (free + 0.5) as u16;
+    // Rounding up grows less than the skin, which the casts swept clear (#1660).
+    nearest.min(need)
 }
 
 #[cfg(test)]
@@ -385,7 +367,7 @@ mod tests {
         assert_eq!(again.trim, settled.trim);
         // A body restored there (no trim) takes the same height.
         let mut restored = super::tests::world(Some(150));
-        let after = restore(&mut restored, BODY, Posture::Upright).unwrap();
+        let after = restore_to(&mut restored, BODY, Posture::Upright.trim()).unwrap();
         assert_eq!(after.trim, settled.trim);
         // Clear of the slab, it stands.
         world.remove_body(CEILING);

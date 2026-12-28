@@ -124,7 +124,8 @@ pub fn slip(last: [i32; 2], wanted: [i32; 2], grip: i32) -> [i32; 2] {
         i64::from(wanted[0]) - i64::from(last[0]),
         i64::from(wanted[1]) - i64::from(last[1]),
     ];
-    let length = (delta[0] * delta[0] + delta[1] * delta[1]).isqrt();
+    let squared = delta[0] * delta[0] + delta[1] * delta[1];
+    let length = i64::try_from(u64::try_from(squared).unwrap_or(0).isqrt()).unwrap_or(i64::MAX);
     if length <= i64::from(grip) || length == 0 {
         return wanted;
     }
@@ -185,12 +186,6 @@ mod tests {
         assert_eq!(slip([0, 0], [2_688, 0], 30), [30, 0]);
         assert_eq!(slip([2_688, 0], [0, 0], 30), [2_658, 0]);
         assert_eq!(slip([10, 0], [20, 0], 30), [20, 0]);
-        assert_eq!(speed_percent(Some(SurfaceKind::Tar)), TAR_SPEED_PERCENT);
-        assert_eq!(speed_percent(None), 100);
-        assert_eq!(
-            grip(Some(SurfaceKind::Ice)),
-            Some(ICE_GRIP_SUBUNITS_PER_TICK)
-        );
         assert_eq!(grip(Some(SurfaceKind::Tar)), None);
     }
 

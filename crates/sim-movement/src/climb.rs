@@ -22,8 +22,10 @@
 //! or a mantle exactly. A climbing or mantling body is weightless: the zone gives it its
 //! vertical velocity, as for swimmers.
 
-use crate::physics::{BodyId, Vec3i, World};
-use crate::{PLAYER_HALF_EXTENTS_UNITS, XzBounds, ZoneError, trig};
+use crate::cradle::WALKABLE_UP;
+use crate::physics::{BodyId, CONTACT_OFFSET_UNITS, Vec3i, World};
+use crate::trig::{self, heading};
+use crate::{PLAYER_HALF_EXTENTS_UNITS, XzBounds, ZoneError};
 
 /// Climbing up or down moves the body this fast along the face (0.9 m/s).
 pub const CLIMB_SPEED_UNITS_PER_SECOND: i32 = 90;
@@ -62,14 +64,10 @@ const PROBE_HEIGHTS: [f32; 3] = [25.0, 90.0, 170.0];
 const BODY_HEIGHT: f32 = 90.0;
 /// The hand probe looks for more face this far up along the face from the body probe.
 const HAND_RISE_UNITS: f32 = 80.0;
-/// A surface whose normal's upward part is below this is steeper than walkable (45°).
-const WALKABLE_NORMAL_Y: f32 = std::f32::consts::FRAC_1_SQRT_2;
 /// A climber keeps hold of a face steeper than this (40°), and a ledge's top must be gentler:
 /// terrain that rounds over at about 45° is neither reliably walkable nor a face to grab, and
 /// letting go there drops the climber back down the cliff.
 const HOLD_NORMAL_Y: f32 = 0.766;
-/// The contact offset the backends keep (see `physics.rs`).
-const CONTACT_OFFSET: f32 = 0.25;
 
 /// What a climbable surface is made of. Each climbs the same; the clients show a ladder or a
 /// rope with their own clips (#500).
@@ -447,15 +445,6 @@ fn half_height() -> f32 {
     half
 }
 
-/// The unit XZ vector a yaw faces.
-fn heading(yaw: u16) -> [f32; 2] {
-    let (x, z) = trig::direction(yaw);
-    #[allow(clippy::cast_precision_loss)]
-    let one = trig::TRIG_ONE as f32;
-    #[allow(clippy::cast_precision_loss)]
-    [x as f32 / one, z as f32 / one]
-}
-
 /// The yaw facing into a face with outward normal `outward`.
 fn yaw_into(outward: [f32; 2]) -> Option<u16> {
     #[allow(clippy::cast_possible_truncation)]
@@ -520,7 +509,6 @@ impl Probe<'_> {
         // face turned away is no face to hold or mantle.
         if hit.fraction <= 0.0
             || normal[1].abs() >= steep
-            || horizontal <= 0.0
             || normal[0] * direction[0] + normal[2] * direction[2] >= 0.0
         {
             return None;
@@ -546,7 +534,7 @@ impl Probe<'_> {
         self.face(
             [centre[0], feet + height, centre[2]],
             [ahead[0], 0.0, ahead[1]],
-            radius() + CONTACT_OFFSET + reach(),
+            radius() + CONTACT_OFFSET_UNITS + reach(),
             steep,
         )
     }
@@ -569,9 +557,9 @@ impl Probe<'_> {
 
     /// A climbable face in front of the body with more of it above: one to grab.
     fn grabbable(&self, centre: [f32; 3], ahead: [f32; 2]) -> Option<Face> {
-        let face = self.face_ahead(centre, ahead, BODY_HEIGHT, WALKABLE_NORMAL_Y)?;
+        let face = self.face_ahead(centre, ahead, BODY_HEIGHT, WALKABLE_UP)?;
         self.grip(face.body, face.point)?;
-        let above = self.face_above(&face, WALKABLE_NORMAL_Y)?;
+        let above = self.face_above(&face, WALKABLE_UP)?;
         self.grip(above.body, above.point)?;
         Some(face)
     }
@@ -582,7 +570,7 @@ impl Probe<'_> {
         let feet = centre[1] - half_height();
         let face = PROBE_HEIGHTS
             .iter()
-            .filter_map(|&height| self.face_ahead(centre, ahead, height, WALKABLE_NORMAL_Y))
+            .filter_map(|&height| self.face_ahead(centre, ahead, height, WALKABLE_UP))
             .min_by(|a, b| {
                 let distance = |face: &Face| {
                     libm::hypotf(face.point[0] - centre[0], face.point[2] - centre[2])
@@ -664,9 +652,6 @@ fn up_along(normal: [f32; 3]) -> [f32; 3] {
         -normal[1] * normal[2],
     ];
     let length = (up[0] * up[0] + up[1] * up[1] + up[2] * up[2]).sqrt();
-    if length <= 0.0 {
-        return [0.0, 1.0, 0.0];
-    }
     up.map(|axis| axis / length)
 }
 
@@ -877,9 +862,6 @@ fn mantle_velocity(centre: [f32; 3], goal: [i32; 3], across: bool) -> Vec3i {
     }
     let (dx, dz) = (x - centre[0], z - centre[2]);
     let across = libm::hypotf(dx, dz);
-    if across <= 0.0 {
-        return Vec3i::ZERO;
-    }
     let step = across.min(per_tick(MANTLE_FORWARD_UNITS_PER_SECOND));
     subunits([dx / across * step, 0.0, dz / across * step])
 }
