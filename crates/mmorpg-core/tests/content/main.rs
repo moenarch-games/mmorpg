@@ -43,6 +43,7 @@ mod millbrook_defence;
 mod missing_family;
 mod night_raid;
 mod quest_chain;
+mod quest_player;
 mod quest_transitions;
 mod quest_world;
 mod raid_aftermath;

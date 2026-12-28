@@ -13,7 +13,7 @@ use mmorpg_greyhaven::greyhaven_vale::{
     self, cave::GREYFANG, ids as collider_ids, units::templates,
 };
 use support::arena::{self, NORTHWARD, WOLF};
-use support::classes;
+use support::solo::{Solo, solo};
 
 const EAST: u16 = 16_384;
 const SOUTHWARD: u16 = 32_768;
@@ -124,58 +124,15 @@ fn brute_arena(facing: u16, shielded: bool) -> Arc<ZoneContent> {
     })
 }
 
-struct Fight {
-    zone: ZoneSimulation,
-    sequence: u32,
-    events: Vec<ZoneEvent>,
-}
+solo!(Fight);
 
 impl Fight {
     fn new(content: Arc<ZoneContent>, class: u8, at: [f32; 2]) -> Self {
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(9), content).unwrap();
-        zone.add_player(1).unwrap();
-        let zone = classes::at_level(zone, 1, 6);
-        let mut state = zone.snapshot().unwrap();
-        state.players[0].position = [at[0], 90.0, at[1]];
-        let zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
-        let mut fight = Self {
-            zone,
-            sequence: 0,
-            events: Vec::new(),
-        };
-        fight.send(ZoneCommand::ChooseClass { class, sex: 0 });
-        fight.send(arena::stand(NORTHWARD));
-        fight.tick();
-        fight
-    }
-
-    fn send(&mut self, command: ZoneCommand) {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
-    }
-
-    fn tick(&mut self) {
-        self.zone.advance_tick().unwrap();
-        let events = self.zone.snapshot_for_player(1).unwrap().events;
-        self.events.extend(events);
-    }
-
-    fn ticks(&mut self, count: usize) {
-        for _ in 0..count {
-            self.tick();
-        }
+        Self(Solo::hero(content, class, 6, Some(at), NORTHWARD))
     }
 
     fn damage_to_brute(&self) -> u32 {
-        self.events
-            .iter()
-            .filter_map(|event| match *event {
-                ZoneEvent::DamageDealt { target, amount, .. } if target == BRUTE => {
-                    Some(u32::from(amount))
-                }
-                _ => None,
-            })
-            .sum()
+        support::damage_to(&self.events, BRUTE)
     }
 
     fn blocked(&self) -> bool {
@@ -191,7 +148,7 @@ impl Fight {
             target: Some(BRUTE),
             facing: None,
         });
-        self.ticks(mmorpg_core::golden::t30(30) as _);
+        self.ticks(mmorpg_core::golden::t30(30));
     }
 
     /// The smash hit the player: the brute's melee blows deal 1, the smash at least 16.

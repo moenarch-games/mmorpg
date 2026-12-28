@@ -4,47 +4,20 @@
 //! down and lifted again, and takes it from the player's arms at Farmer Osric Mill's. A lost load
 //! is fetched again from the cart; the load survives a canonical snapshot and is set down when its
 //! carrier leaves, and the saved character never holds it.
-use crate::support;
+use super::quest_player::{Player, chain_to, turned_in};
+use super::quest_world::refusal;
 
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CharacterId, CharacterLocation, ErrorCode, LoadKind, LoadSpotId, NpcId, PLACED_LOAD_TICKS,
-    QuestLog, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
+    CharacterId, ErrorCode, LoadKind, LoadSpotId, PLACED_LOAD_TICKS, ZoneCommand, ZoneEvent,
+    ZoneSimulation,
 };
-use mmorpg_greyhaven::greyhaven_vale::{self, quests};
-use support::classes;
-
-const GREYHAVEN: ZoneId = ZoneId::new(1);
-
-struct Player {
-    zone: ZoneSimulation,
-    sequence: u32,
-}
+use mmorpg_greyhaven::greyhaven_vale::quests;
 
 impl Player {
-    fn send(&mut self, command: ZoneCommand) -> Vec<ZoneEvent> {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
-        self.zone.advance_tick().unwrap();
-        self.zone.snapshot_for_player(1).unwrap().events
-    }
-
     fn lift(&mut self, source: Option<LoadSpotId>) -> Vec<ZoneEvent> {
         self.send(ZoneCommand::Lift { source })
-    }
-
-    /// Moves the player's body to stand at `[x, z]`, as walking there would.
-    fn stand_at(&mut self, [x, z]: [i32; 2]) {
-        let y = self.zone.content().definition().ground_at(x, z) + 90;
-        let mut state = self.zone.snapshot().unwrap();
-        state.players[0].position = [x as f32, y as f32, z as f32];
-        state.players[0].velocity = [0.; 3];
-        let content = Arc::clone(self.zone.content());
-        self.zone = ZoneSimulation::from_snapshot(state, content).unwrap();
-        for _ in 0..3 {
-            self.zone.advance_tick().unwrap();
-        }
     }
 
     fn beside_cart(&mut self) {
@@ -57,11 +30,6 @@ impl Player {
         self.stand_at([at[0] + 150, at[2] + 150]);
     }
 
-    fn beside(&mut self, npc: NpcId) {
-        let [x, z] = self.zone.npc_placement(npc).unwrap().position;
-        self.stand_at([x + 150, z + 150]);
-    }
-
     fn carried(&self) -> Option<LoadKind> {
         self.zone.carried_load(1)
     }
@@ -72,63 +40,12 @@ impl Player {
             .flags
             .load
     }
-
-    fn log(&self) -> QuestLog {
-        self.zone
-            .capture_character(1, CharacterId::new("porter").unwrap())
-            .unwrap()
-            .quests
-    }
-}
-
-fn refusal(events: &[ZoneEvent]) -> Option<ErrorCode> {
-    events.iter().find_map(|event| match event {
-        ZoneEvent::Error { code, .. } => Some(*code),
-        _ => None,
-    })
 }
 
 /// A level 3 Warden who has read Hilda's ledger (*The Tanner's Ledger*), beside the Tanner.
 fn porter() -> Player {
-    let mut donor = ZoneSimulation::with_content(GREYHAVEN, greyhaven_vale::content()).unwrap();
-    donor.add_player(1).unwrap();
-    let mut donor = classes::at_level(donor, 1, 3);
-    donor
-        .apply_command(1, 1, ZoneCommand::ChooseClass { class: 0, sex: 0 })
-        .unwrap();
-    donor.advance_tick().unwrap();
-    let mut record = donor
-        .capture_character(1, CharacterId::new("porter").unwrap())
-        .unwrap();
-    let content = greyhaven_vale::content();
-    // The Tanner's Ledger and every quest before it, turned in.
-    let mut completed = std::collections::BTreeSet::new();
-    let mut next = Some(quests::quest_named("The Tanner's Ledger"));
-    while let Some(quest) = next {
-        completed.insert(quest);
-        next = content.quest(quest).unwrap().prerequisite;
-    }
-    record.quests = QuestLog {
-        taught: Default::default(),
-        entries: Vec::new(),
-        completed,
-        outcomes: Default::default(),
-    };
-    let [x, z] = content
-        .npc(quests::npc_named("Tanner Hilda Brook"))
-        .unwrap()
-        .position;
-    record.location = CharacterLocation {
-        zone_id: GREYHAVEN,
-        position: [x + 100, 90, z + 100],
-        facing: 0,
-    };
-    let mut zone = ZoneSimulation::with_content(GREYHAVEN, content).unwrap();
-    zone.admit_character(1, &record).unwrap();
-    zone.advance_tick().unwrap();
-    let mut player = Player { zone, sequence: 10 };
-    player.beside(quests::npc_named("Tanner Hilda Brook"));
-    player
+    let read = chain_to(quests::quest_named("The Tanner's Ledger"));
+    Player::saved(3, turned_in(read), quests::npc_named("Tanner Hilda Brook"))
 }
 
 /// A porter with *The Last Sack* accepted from Hilda.

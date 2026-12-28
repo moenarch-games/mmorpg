@@ -6,6 +6,7 @@
 //! Every step is a server-checked command or tick, each objective is credited once, and every
 //! `stand_at` restores the zone from its canonical snapshot, so recovery carries the escort line
 //! and the granary's raid state.
+use super::millbrook_defence::notices;
 use super::quest_world::{WARDEN, World, refusal};
 
 use mmorpg_core::{ErrorCode, NpcId, QuestId, RaidNotice, RaidOutcome, ZoneCommand, ZoneEvent};
@@ -292,16 +293,6 @@ fn end_defence(world: &mut World, health: [u32; 3]) -> Vec<ZoneEvent> {
     });
     world.zone.advance_tick().unwrap();
     world.zone.snapshot_for_player(1).unwrap().events
-}
-
-fn notices(events: &[ZoneEvent]) -> Vec<RaidNotice> {
-    events
-        .iter()
-        .filter_map(|event| match event {
-            ZoneEvent::Raid { notice } => Some(*notice),
-            _ => None,
-        })
-        .collect()
 }
 
 #[test]

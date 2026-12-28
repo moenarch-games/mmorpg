@@ -7,10 +7,11 @@ use std::sync::Arc;
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
     CreatureId, EntityRef, Flight, ProjectileKind, SpawnGrid, StaticCollider, StrikeHeight,
-    ZoneAreas, ZoneCommand, ZoneContent, ZoneDefinition, ZoneEvent, ZoneId, ZoneSimulation,
+    ZoneAreas, ZoneCommand, ZoneContent, ZoneDefinition, ZoneEvent,
 };
 use support::arena::{self, NORTHWARD, WOLF};
 use support::classes::{self, BANDIT};
+use support::solo::{Solo, solo};
 
 const WOLF_ONE: EntityRef = EntityRef::Creature(CreatureId::new(1));
 
@@ -54,53 +55,16 @@ fn content(wall: bool, spawns: Vec<mmorpg_core::CreatureSpawn>) -> Arc<ZoneConte
     )
 }
 
-struct Shooter {
-    zone: ZoneSimulation,
-    sequence: u32,
-    events: Vec<ZoneEvent>,
-}
+solo!(Shooter);
 
 impl Shooter {
+    /// A level-6 hero at the origin, facing the creatures to the north.
     fn new(content: Arc<ZoneContent>, class: u8) -> Self {
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(9), content).unwrap();
-        zone.add_player(1).unwrap();
-        let zone = classes::at_level(zone, 1, 6);
-        // Stand at the origin, facing the creatures to the north.
-        let mut state = zone.snapshot().unwrap();
-        state.players[0].position = [0.0, 90.0, 0.0];
-        let zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
-        let mut shooter = Self {
-            zone,
-            sequence: 0,
-            events: Vec::new(),
-        };
-        shooter.send(ZoneCommand::ChooseClass { class, sex: 0 });
-        shooter.send(arena::stand(NORTHWARD));
-        shooter.tick();
-        shooter
-    }
-
-    fn send(&mut self, command: ZoneCommand) {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
-    }
-
-    fn tick(&mut self) {
-        self.zone.advance_tick().unwrap();
-        let events = self.zone.snapshot_for_player(1).unwrap().events;
-        self.events.extend(events);
+        Self(Solo::hero(content, class, 6, Some([0.0, 0.0]), NORTHWARD))
     }
 
     fn damage_to(&self, unit: EntityRef) -> u32 {
-        self.events
-            .iter()
-            .filter_map(|event| match *event {
-                ZoneEvent::DamageDealt { target, amount, .. } if target == unit => {
-                    Some(u32::from(amount))
-                }
-                _ => None,
-            })
-            .sum()
+        support::damage_to(&self.events, unit)
     }
 
     fn flights(&self) -> Vec<Flight> {

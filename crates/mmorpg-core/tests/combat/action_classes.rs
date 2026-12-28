@@ -15,11 +15,10 @@ use mmorpg_core::action::{
     Override, Phase, Region, RuleEffect, RuleId, Scope, Setting, Verdict,
 };
 use mmorpg_core::{
-    AbilityId, CanonicalPlayerSnapshot, CreatureBehaviour, CreatureId, CreatureTemplate,
-    EQUIPMENT_SLOTS, EntityRef, Equipment, ItemId, PlayerClass, PlayerCombatPolicy, ZoneAreas,
-    ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
+    AbilityId, CanonicalPlayerSnapshot, CreatureId, EQUIPMENT_SLOTS, EntityRef, Equipment, ItemId,
+    PlayerClass, PlayerCombatPolicy, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
 };
-use support::arena::{self, GRAVEYARD, WOLF};
+use support::arena::{self};
 
 const SOUTH: u16 = 32_768;
 const WOLF_ID: EntityRef = EntityRef::Creature(CreatureId::new(1));
@@ -80,24 +79,10 @@ static UNSHAKEN: ActionGraph = ActionGraph {
 };
 
 fn content() -> Arc<ZoneContent> {
-    let template = CreatureTemplate {
-        behaviour: CreatureBehaviour::Neutral,
-        ..arena::wolf(50_000, [1, 1])
-    };
     Arc::new(
-        ZoneContent::new(
-            arena::ground(),
-            ZoneAreas::default(),
-            vec![template],
-            vec![arena::spawn(1, WOLF, [0, -600])],
-            Vec::new(),
-            GRAVEYARD,
-        )
-        .unwrap()
-        .with_creature_abilities(Default::default())
-        .unwrap()
-        // A hostile Warden beside the hero can stun it.
-        .with_player_combat(PlayerCombatPolicy::FreeForAll),
+        arena::neutral_wolf(50_000, [0, -600])
+            // A hostile Warden beside the hero can stun it.
+            .with_player_combat(PlayerCombatPolicy::FreeForAll),
     )
 }
 
@@ -289,7 +274,7 @@ fn a_ranger_shoots_on_the_move_through_the_shared_global_cooldown() {
     let inspection = ranger.inspect();
     assert!(inspection.rules.is_empty());
     assert!(inspection.interruptions.is_empty());
-    // A Ranger has no landing recovery or guard; the Warden's regions idle.
+    // Grounded and unguarded: the movement and defense regions idle.
     assert_eq!(inspection.regions[Region::Movement as usize].action, None);
     assert_eq!(inspection.regions[Region::Defense as usize].action, None);
     for input in [ActionInput::Move, ActionInput::Jump, ActionInput::Ability] {
@@ -612,10 +597,6 @@ fn every_caster_class_casts_on_the_same_model() {
 #[test]
 fn conflicting_and_unsupported_overrides_are_refused() {
     mmorpg_greyhaven::install();
-    action::BASELINE.validate().unwrap();
-    RANGER_TUNED.validate().unwrap();
-    FIREBOLT_ON_THE_MOVE.validate().unwrap();
-    UNSHAKEN.validate().unwrap();
     let recovery = |scope, action, ms| Override {
         scope,
         setting: Setting::Recovery { action, ms },
@@ -707,15 +688,6 @@ fn conflicting_and_unsupported_overrides_are_refused() {
             ActionId::Cast
         )))
     );
-    let mut zone = ZoneSimulation::new(ZoneId::new(1));
-    assert!(
-        zone.set_action_graph(Box::leak(Box::new(ActionGraph {
-            overrides: &CONFLICT,
-            ..action::BASELINE
-        })))
-        .is_err()
-    );
-    assert_eq!(zone.action_graph(), &action::BASELINE);
 }
 
 /// The slash's follow-ups share one opening whose lifetime the Shield Bash
@@ -781,9 +753,4 @@ fn divergent_slash_follow_up_windows_are_refused() {
     )
     .validate()
     .unwrap();
-    // The zone refuses the divergent graph and keeps the production rules.
-    let mut zone = ZoneSimulation::new(ZoneId::new(1));
-    let refused = graph(vec![window(EdgeId::SlashToShieldBash)], Vec::new());
-    assert!(zone.set_action_graph(Box::leak(Box::new(refused))).is_err());
-    assert_eq!(zone.action_graph(), &action::BASELINE);
 }

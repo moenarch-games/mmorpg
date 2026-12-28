@@ -1,6 +1,5 @@
 //! #379's concrete timing scenario: an authored 50 ms buffer and 200 ms actionable window,
-//! resolved on the authoritative 60 Hz tick (16⅔ ms) rather than rounded to 30 Hz. The
-//! effective boundaries are documented in `docs/ARCHITECTURE.md` (Simulation rate).
+//! resolved on the authoritative 60 Hz tick (16⅔ ms) rather than rounded to 30 Hz.
 use mmorpg_core::TICK_HZ;
 use mmorpg_core::action::{BlockReason, EdgeStatus, Window};
 

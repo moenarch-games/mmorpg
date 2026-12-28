@@ -9,8 +9,7 @@ use std::sync::Arc;
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
     AbilityId, CanonicalZoneSnapshot, CreatureFamily, CreatureId, EntityRef, GLOBAL_COOLDOWN_TICKS,
-    SpawnGrid, StaticCollider, ZoneAreas, ZoneCommand, ZoneContent, ZoneDefinition, ZoneEvent,
-    ZoneId, ZoneSimulation,
+    ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
 };
 use support::arena::{self, BOAR, NORTHWARD, WOLF};
 
@@ -30,20 +29,7 @@ fn creature(id: u32) -> EntityRef {
 /// north, whose fight the wolves do not join, a wolf to the south facing south and one to the
 /// side facing the origin.
 fn content() -> Arc<ZoneContent> {
-    let definition = ZoneDefinition::with_spawn_grid(
-        mmorpg_core::STANDARD_GRAVITY,
-        SpawnGrid {
-            origin: [-5_000, -5_000],
-            columns: 32,
-            spacing: 100,
-        },
-        vec![StaticCollider {
-            id: 1,
-            position: [0, -50, 0],
-            half_extents: [10_000, 50, 10_000],
-        }],
-    )
-    .unwrap();
+    let definition = arena::ground_with([-5_000, -5_000], Vec::new());
     let spawns = [
         (BLOCKER, BOAR, [0, 200], SOUTHWARD),
         (SOUTH_WOLF, WOLF, [0, -200], SOUTHWARD),

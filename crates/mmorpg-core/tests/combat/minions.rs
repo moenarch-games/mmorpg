@@ -9,58 +9,25 @@ use mmorpg_core::ability::ids;
 use mmorpg_core::golden::t30;
 use mmorpg_core::{
     CreatureId, EntityKind, EntityRef, ErrorCode, MAX_MINIONS_PER_SUMMONER, MinionId, MinionOrder,
-    ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
+    ZoneCommand, ZoneContent, ZoneEvent, ZoneSimulation,
 };
 use support::arena::{self, BOAR, WOLF};
 use support::classes;
+use support::solo::{Solo, solo};
 
 const WOLF_UNIT: EntityRef = EntityRef::Creature(CreatureId::new(1));
 
-struct Summoner {
-    zone: ZoneSimulation,
-    sequence: u32,
-    events: Vec<ZoneEvent>,
-}
+solo!(pub(super) Summoner);
 
 impl Summoner {
     /// A level-6 Necromancer at the origin facing north.
     fn new(content: Arc<ZoneContent>) -> Self {
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(9), content).unwrap();
-        zone.add_player(1).unwrap();
-        let mut summoner = Self {
-            zone: classes::at_level(zone, 1, 6),
-            sequence: 0,
-            events: Vec::new(),
-        };
-        summoner.send(ZoneCommand::ChooseClass { class: 3, sex: 1 });
-        summoner.tick();
-        summoner
-    }
-
-    fn send(&mut self, command: ZoneCommand) {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
-    }
-
-    fn tick(&mut self) {
-        self.zone.advance_tick().unwrap();
-        let events = self.zone.snapshot_for_player(1).unwrap().events;
-        self.events.extend(events);
-    }
-
-    fn ticks(&mut self, count: u64) {
-        for _ in 0..count {
-            self.tick();
-        }
+        Self(Solo::hero(content, 3, 6, None, arena::NORTHWARD))
     }
 
     /// Casts Raise Skeleton and waits out its cast and the global cooldown.
-    fn raise(&mut self) {
-        self.send(ZoneCommand::UseAbility {
-            ability: ids::RAISE_SKELETON.get(),
-            target: None,
-            facing: None,
-        });
+    pub(super) fn raise(&mut self) {
+        self.use_ability(ids::RAISE_SKELETON, None);
         self.ticks(t30(150));
     }
 
@@ -69,7 +36,7 @@ impl Summoner {
         self.tick();
     }
 
-    fn minions(&self) -> Vec<mmorpg_core::CanonicalMinion> {
+    pub(super) fn minions(&self) -> Vec<mmorpg_core::CanonicalMinion> {
         self.zone.snapshot().unwrap().minions
     }
 
@@ -85,14 +52,8 @@ impl Summoner {
             .collect()
     }
 
-    fn errors(&self) -> Vec<ErrorCode> {
-        self.events
-            .iter()
-            .filter_map(|event| match event {
-                ZoneEvent::Error { code, .. } => Some(*code),
-                _ => None,
-            })
-            .collect()
+    pub(super) fn errors(&self) -> Vec<ErrorCode> {
+        support::errors(&self.events)
     }
 }
 
