@@ -42,9 +42,7 @@ pub use dev_characters::{
     DevCharacterService, DevCharacterStorage, MAX_CONSECUTIVE_SAVE_FAILURES, SaveFailure,
     SaveReport,
 };
-pub use dev_host::{
-    DevelopmentCharacterHostConfig, serve_development_character_host, serve_managed_character_host,
-};
+pub use dev_host::{DevelopmentCharacterHostConfig, serve_development_character_host};
 mod fenced_runtime;
 pub mod handoff;
 pub mod handoff_host;
@@ -53,6 +51,9 @@ pub mod instance;
 mod off_runtime;
 pub mod party;
 mod published;
+#[cfg(all(test, feature = "postgres"))]
+#[path = "../tests/support/database.rs"]
+mod test_database;
 pub mod transfer_link;
 pub mod transit;
 pub mod world_seed;
@@ -260,8 +261,12 @@ impl ZoneGameServerAdapter {
 
     #[must_use]
     pub fn new(zone_id: ZoneId) -> Self {
+        Self::over(ZoneSimulation::new(zone_id))
+    }
+
+    fn over(zone: ZoneSimulation) -> Self {
         Self {
-            zone: ZoneSimulation::new(zone_id).into(),
+            zone: zone.into(),
             characters: Default::default(),
             parked_characters: Default::default(),
             character_ownership: None,
@@ -301,28 +306,7 @@ impl ZoneGameServerAdapter {
         content: Arc<ZoneContent>,
         world_seed: u64,
     ) -> Result<Self, mmorpg_core::ZoneError> {
-        Ok(Self {
-            zone: ZoneSimulation::with_world_seed(zone_id, content, world_seed)?.into(),
-            characters: Default::default(),
-            parked_characters: Default::default(),
-            character_ownership: None,
-            requires_character_claims: false,
-            authority: None,
-            departing: Default::default(),
-            held_back: Default::default(),
-            sheet_acks: Default::default(),
-            sheet_encodings: Default::default(),
-            handoffs: None,
-            parties: None,
-            instances: None,
-            threshold_held: Default::default(),
-            claim_deadlines: Default::default(),
-            releases: None,
-            recovery_departures: Default::default(),
-            diagnostics: None,
-            outbox: Default::default(),
-            feedback: Default::default(),
-        })
+        ZoneSimulation::with_world_seed(zone_id, content, world_seed).map(Self::over)
     }
 
     #[must_use]
@@ -537,7 +521,8 @@ impl GameSimulation for ZoneGameServerAdapter {
         self.zone.advance_tick().map_err(map_zone_error)?;
         if let Some(diagnostics) = &self.diagnostics {
             diagnostics.record_tick(
-                diagnostics::TickReading::of(&self.zone),
+                self.zone.player_count(),
+                &self.zone.tick_work(),
                 &mut diagnostics::DiagnosticsWork::default(),
             );
         }

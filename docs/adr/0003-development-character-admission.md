@@ -33,7 +33,8 @@ that stopped recovery image without serving it, capture the final records, commi
 and release them. Preparation leaves the bundle available for the next startup.
 No character owns a private world and no persistence I/O runs inside gameplay.
 
-Private canonical adapter snapshots use `MMOC` version 1 around the existing core
+Private canonical adapter snapshots use `MMOC` version 1 (no longer read; see
+`docs/PROTOCOL.md` for the later versions) around the existing core
 snapshot and stable player/character bindings. Parked players additionally carry
 their existing versioned CharacterRecord bytes. Active durable facts come from the
 core snapshot once. Client command, projection and character-record formats do not

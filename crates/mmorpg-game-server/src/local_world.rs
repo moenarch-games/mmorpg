@@ -101,9 +101,8 @@ pub struct RunningWorld {
     token: String,
     pub certificate: PathBuf,
     /// The host process holding the save lock, so an unresponsive holder can be named
-    /// (#1050). Older hosts did not record it.
-    #[serde(default)]
-    pid: Option<u32>,
+    /// (#1050).
+    pid: u32,
 }
 
 impl RunningWorld {
@@ -227,6 +226,21 @@ fn lock_file(directory: &Path) -> Result<File> {
         .open(directory.join("world.lock"))?)
 }
 
+/// The save directory's launcher lock, held until the returned file drops: one start or archive
+/// at a time.
+fn lock_launcher(directory: &Path) -> Result<File> {
+    // Creates the save directory.
+    lock_file(directory)?;
+    let launcher = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(directory.join("launcher.lock"))?;
+    launcher.lock()?;
+    Ok(launcher)
+}
+
 fn read_running(directory: &Path) -> Result<RunningWorld> {
     Ok(serde_json::from_slice(&fs::read(
         directory.join("running.json"),
@@ -254,13 +268,11 @@ fn unresponsive(
     if error.downcast_ref::<std::io::Error>().is_none() {
         return error;
     }
-    let holder = world.pid.map_or("its zone host".to_owned(), |pid| {
-        format!("zone host process {pid}")
-    });
     format!(
-        "This world is held by {holder}, which is not responding ({error}). Stop that \
+        "This world is held by zone host process {}, which is not responding ({error}). Stop that \
          process (it may be an older build that is still running), then choose Host World \
-         again; saved data is kept"
+         again; saved data is kept",
+        world.pid
     )
     .into()
 }
@@ -269,16 +281,7 @@ fn unresponsive(
 /// Concurrent launchers may spawn contenders, but only the lock winner can read saves
 /// or create a simulation. Failed starts retain logs and never reset a save.
 pub fn start(directory: &Path, executable: &Path) -> Result<RunningWorld> {
-    let launcher = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open({
-            lock_file(directory)?;
-            directory.join("launcher.lock")
-        })?;
-    launcher.lock()?;
+    let _launcher = lock_launcher(directory)?;
     let file = lock_file(directory)?;
     let mut host = None;
     if file.try_lock().is_ok() {
@@ -441,16 +444,7 @@ fn spawn_host(directory: &Path, executable: &Path) -> Result<Spawned> {
 /// refused.
 /// Only the owner's explicit action calls this; startup never does.
 pub fn archive_recovery(directory: &Path) -> Result<PathBuf> {
-    let launcher = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open({
-            lock_file(directory)?;
-            directory.join("launcher.lock")
-        })?;
-    launcher.lock()?;
+    let _launcher = lock_launcher(directory)?;
     let file = lock_file(directory)?;
     file.try_lock()
         .map_err(|_| "Stop the running world before archiving it; saved data was kept.")?;
@@ -576,7 +570,7 @@ impl LocalWorldHost {
             control: listener.local_addr()?,
             token,
             certificate,
-            pid: Some(std::process::id()),
+            pid: std::process::id(),
         };
         let managed = crate::hosted_access::ManagedWorld::open(&directory, world.token.as_bytes())?;
         fs::write(directory.join("running.json"), serde_json::to_vec(&world)?)?;
@@ -631,7 +625,7 @@ mod tests {
             control: silent.local_addr().unwrap(),
             token: "t".into(),
             certificate: directory.path().join("certificate.pem"),
-            pid: Some(4242),
+            pid: 4242,
         };
         fs::write(
             directory.path().join("running.json"),
@@ -641,12 +635,6 @@ mod tests {
         let error = running(directory.path()).err().unwrap().to_string();
         assert!(error.contains("zone host process 4242"), "{error}");
         assert!(error.contains("not responding"), "{error}");
-        // Discovery files written by older hosts, without a PID, still load.
-        let mut old = serde_json::to_value(&world).unwrap();
-        old.as_object_mut().unwrap().remove("pid");
-        fs::write(directory.path().join("running.json"), old.to_string()).unwrap();
-        let error = running(directory.path()).err().unwrap().to_string();
-        assert!(error.contains("held by its zone host"), "{error}");
     }
 
     #[test]

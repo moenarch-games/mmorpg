@@ -573,8 +573,8 @@ The host leases storage before submitting trusted host input `[1, 1, record…]`
 where `record` uses the existing character-record codec. Input `[1, 2]` parks the
 exact bound record for logout. These inputs appear only in private replay/recovery;
 no client command or player-snapshot version changes. Private canonical snapshots
-with bindings use the `MMOC` v1 adapter envelope described in
-[the admission decision](adr/0003-development-character-admission.md); v2 (#1153)
+with bindings use the `MMOC` adapter envelope described in
+[the admission decision](adr/0003-development-character-admission.md); v1 is no longer read, v2 (#1153)
 adds park-time grants, and v3 (#1449) appends the durable outbox of recent grants and
 departures while it holds anything ([ADR 0022](adr/0022-batched-durable-commits.md)).
 

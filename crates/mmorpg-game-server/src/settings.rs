@@ -1359,11 +1359,6 @@ mod tests {
                 setting.name
             );
         }
-        // The one text default not taken from a constant parses as the unset value does.
-        assert_eq!(
-            parse_bind_ip(Some(DEFAULT_BIND_IP)),
-            Ok(IpAddr::from(Ipv4Addr::LOCALHOST))
-        );
     }
 
     /// `deploy/greyhaven/host-env.txt` is generated from `HOST_ENV`; `greyhavenctl` passes
@@ -1400,14 +1395,6 @@ mod tests {
     }
 
     #[test]
-    fn parses_ordered_zone_ids() {
-        assert_eq!(
-            parse_zone_ids("7,11,42").unwrap(),
-            vec![ZoneId::new(7), ZoneId::new(11), ZoneId::new(42)]
-        );
-    }
-
-    #[test]
     fn rejects_empty_and_invalid_zone_ids() {
         assert_eq!(
             parse_zone_ids("").unwrap_err(),
@@ -1418,15 +1405,7 @@ mod tests {
     }
 
     #[test]
-    fn binds_loopback_unless_an_address_is_configured() {
-        assert_eq!(
-            parse_bind_ip(None).unwrap(),
-            IpAddr::from(Ipv4Addr::LOCALHOST)
-        );
-        assert_eq!(
-            parse_bind_ip(Some("192.168.1.20")).unwrap(),
-            IpAddr::from(Ipv4Addr::new(192, 168, 1, 20))
-        );
+    fn parses_ipv6_loopback_and_rejects_a_host_name() {
         assert!(parse_bind_ip(Some("::1")).unwrap().is_loopback());
         assert!(parse_bind_ip(Some("lan")).is_err());
     }

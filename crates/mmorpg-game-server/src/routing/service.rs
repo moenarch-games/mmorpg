@@ -34,6 +34,7 @@ use tokio::net::TcpListener;
 
 use super::{ROUTE_PATH, RouteAnswer, RouteErrorBody, RouteRequest};
 use crate::accounts::{IdTokenVerifier, unix_now};
+use crate::off_runtime::OffRuntime;
 
 /// The largest request body accepted.
 const MAX_BODY_BYTES: usize = 4 * 1024;
@@ -98,18 +99,9 @@ struct Databases {
     roster: Option<PostgresRoster>,
 }
 
-struct OffRuntime(Option<Databases>);
-impl Drop for OffRuntime {
-    fn drop(&mut self) {
-        if let Some(databases) = self.0.take() {
-            let _ = std::thread::spawn(move || drop(databases)).join();
-        }
-    }
-}
-
 /// The route service's state.
 pub struct RouteService {
-    databases: Mutex<OffRuntime>,
+    databases: Mutex<OffRuntime<Option<Databases>>>,
     database_url: String,
     timeout: Duration,
     start_zone: ZoneId,
@@ -126,7 +118,7 @@ impl RouteService {
             matches!(config.authorization, RouteAuthorization::Accounts(_)),
         )?;
         Ok(Self {
-            databases: Mutex::new(OffRuntime(Some(databases))),
+            databases: Mutex::new(OffRuntime::new(Some(databases))),
             database_url: config.database_url,
             timeout: config.timeout,
             start_zone: config.start_zone,
@@ -163,8 +155,8 @@ impl RouteService {
                 )
             })?;
         let mut guard = self.databases.lock().map_err(|_| unavailable())?;
-        if guard.0.is_none() {
-            guard.0 = Some(
+        if guard.is_none() {
+            **guard = Some(
                 connect_databases(
                     &self.database_url,
                     self.timeout,
@@ -173,11 +165,11 @@ impl RouteService {
                 .map_err(|_| unavailable())?,
             );
         }
-        let databases = guard.0.as_mut().ok_or_else(unavailable)?;
+        let databases = guard.as_mut().ok_or_else(unavailable)?;
         let answer = self.route_with(databases, token, character.as_ref());
         if matches!(&answer, Err(refused) if refused.body.error == "directory-unavailable") {
             // Reconnect on the next request.
-            let failed = guard.0.take();
+            let failed = guard.take();
             std::thread::spawn(move || drop(failed));
         }
         answer
