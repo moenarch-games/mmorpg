@@ -40,6 +40,11 @@ pub struct MovementCommands {
 }
 
 impl MovementCommands {
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        !self.jump && self.rise.is_none() && self.movement.is_none() && !self.roll
+    }
+
     /// The commands in send order.
     pub fn commands(self) -> impl Iterator<Item = ZoneCommand> {
         [
@@ -189,10 +194,7 @@ mod tests {
             outbox.update(held(1, 0, 0), 0.0, false, false),
             only_move(1, 0, 0)
         );
-        assert_eq!(
-            outbox.update(held(1, 0, 0), 10.0, false, false),
-            MovementCommands::default()
-        );
+        assert!(outbox.update(held(1, 0, 0), 10.0, false, false).is_empty());
         assert_eq!(
             outbox.update(held(1, 0, 0), RESEND_INTERVAL_MS, false, false),
             only_move(1, 0, 0)
@@ -208,17 +210,19 @@ mod tests {
     fn facing_only_changes_go_out_once_per_tick_unless_aimed() {
         let mut outbox = MovementOutbox::new(held(0, 0, 0));
         outbox.update(held(0, 0, 0), 0.0, false, false);
-        assert_eq!(
-            outbox.update(held(0, 0, 100), TICK / 2.0, false, false),
-            MovementCommands::default()
+        assert!(
+            outbox
+                .update(held(0, 0, 100), TICK / 2.0, false, false)
+                .is_empty()
         );
         assert_eq!(
             outbox.update(held(0, 0, 200), TICK / 2.0, false, true),
             only_move(0, 0, 200)
         );
-        assert_eq!(
-            outbox.update(held(0, 0, 300), TICK, false, false),
-            MovementCommands::default()
+        assert!(
+            outbox
+                .update(held(0, 0, 300), TICK, false, false)
+                .is_empty()
         );
         assert_eq!(
             outbox.update(held(0, 0, 300), 1.5 * TICK + 1.0, false, false),
@@ -248,10 +252,7 @@ mod tests {
                 ZoneCommand::Roll,
             ]
         );
-        assert_eq!(
-            outbox.update(pressed, 2.0, false, false),
-            MovementCommands::default()
-        );
+        assert!(outbox.update(pressed, 2.0, false, false).is_empty());
         // The heartbeat never repeats a press.
         assert_eq!(outbox.heartbeat(pressed, 3.0, false), only_move(1, 0, 0));
     }
@@ -304,10 +305,7 @@ mod tests {
             outbox.update(pressed, 1.0, true, false),
             only_move(0, 0, 500)
         );
-        assert_eq!(
-            outbox.update(pressed, 2.0, true, false),
-            MovementCommands::default()
-        );
+        assert!(outbox.update(pressed, 2.0, true, false).is_empty());
         // Alive again: the presses made while dead stay dropped.
         let alive = outbox.update(pressed, 3.0, false, false);
         assert!(!alive.jump && !alive.roll);
