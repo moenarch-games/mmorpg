@@ -9,11 +9,9 @@ mod particles;
 #[cfg(test)]
 mod profile;
 mod shadow;
-use crate::{
-    ClientError,
-    camera::CameraView,
-    world::{SceneDraw, WorldFrame, WorldScene},
-};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::world::{SceneDraw, WorldScene};
+use crate::{ClientError, camera::CameraView, world::WorldFrame};
 #[cfg(any(test, not(target_arch = "wasm32")))]
 use std::sync::Arc;
 use std::time::Duration;
