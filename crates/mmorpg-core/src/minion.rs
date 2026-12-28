@@ -600,10 +600,7 @@ impl ZoneSimulation {
                 Some(body),
             )?
         {
-            self.world.set_position(body, spot).map_err(physics_error)?;
-            self.world
-                .set_velocity(body, Vec3i::ZERO)
-                .map_err(physics_error)?;
+            self.place_still(EntityRef::Minion(id), spot)?;
             if let Some(minion) = self.minions.get_mut(&id) {
                 minion.target = None;
             }

@@ -187,7 +187,7 @@ impl Physique {
     }
 }
 
-/// The highest health a record or snapshot saved before #1370 could hold at `max_health`: the
+/// The highest health a record saved before #1370 could hold at `max_health`: the
 /// retired physique raised the maximum by at most 2 %. Such health is accepted and capped at the
 /// fixed maximum on load, never raised.
 #[must_use]

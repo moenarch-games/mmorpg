@@ -1059,7 +1059,7 @@ impl World {
     /// off a nosing it walked over. A slow walk headed into a riser reaches far enough to step
     /// it in one move. Both rules read only the body's pose and velocity, so a restored world
     /// steps as the unbroken one. A jump, fall or roll never steps.
-    pub fn set_step_up(&mut self, step_up: Option<StepUp>) -> Result<(), PhysicsError> {
+    pub fn set_step_up(&mut self, step_up: Option<StepUp>) {
         dispatch!(self, &mut self.worlds, world => world.set_step_up(step_up))
     }
 
@@ -1856,7 +1856,7 @@ mod tests {
             .unwrap();
         let unit = BodyId(10);
         add_unit(world, unit, Vec3i::new(0, 90, 0));
-        world.set_step_up(step_up).unwrap();
+        world.set_step_up(step_up);
         world.step().unwrap();
         // The zone's run intent every tick, keeping physics' vertical velocity.
         for _ in 0..60 {
@@ -1999,7 +1999,7 @@ mod tests {
         kit_flight(&mut world);
         let unit = BodyId(10);
         add_unit(&mut world, unit, Vec3i::new(0, 90, 0));
-        world.set_step_up(Some(KIT_STEP_UP)).unwrap();
+        world.set_step_up(Some(KIT_STEP_UP));
         world.step().unwrap();
         let up = walk(&mut world, speed, 700 / speed as usize);
         let [x, y, _] = world.body(unit).unwrap().exact_position();
@@ -2063,7 +2063,7 @@ mod tests {
                 ))
                 .unwrap();
             add_unit(&mut world, BodyId(10), Vec3i::new(0, 90, 0));
-            world.set_step_up(Some(KIT_STEP_UP)).unwrap();
+            world.set_step_up(Some(KIT_STEP_UP));
             world.step().unwrap();
             walk(&mut world, 10, 60);
             let [x, y, _] = world.body(BodyId(10)).unwrap().exact_position();
@@ -2090,7 +2090,7 @@ mod tests {
                 ))
                 .unwrap();
             add_unit(&mut world, BodyId(10), Vec3i::new(200, 90 + 40, 0));
-            world.set_step_up(Some(KIT_STEP_UP)).unwrap();
+            world.set_step_up(Some(KIT_STEP_UP));
             walk(&mut world, 10, 60);
             let [x, y, _] = world.body(BodyId(10)).unwrap().exact_position();
             assert!(x < 222.0, "kept off the wall: {x}");

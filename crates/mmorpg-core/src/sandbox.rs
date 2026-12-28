@@ -341,23 +341,11 @@ impl ZoneSimulation {
             return;
         }
         if control == Control::ResetCooldowns {
-            player.global_cooldown = 0;
-            player.global_cooldown_total = 0;
-            player.cooldowns.clear();
+            player.reset_cooldowns();
             return;
         }
         player.health = player.max_health();
-        if let Some(choice) = player.class {
-            let kind = choice.class.resource();
-            player.resource = crate::class::ResourceClock {
-                value: if control == Control::RefillResource {
-                    kind.max(player.level)
-                } else {
-                    kind.start(player.level)
-                },
-                ..Default::default()
-            };
-        }
+        player.reset_resource(control == Control::RefillResource);
     }
 }
 

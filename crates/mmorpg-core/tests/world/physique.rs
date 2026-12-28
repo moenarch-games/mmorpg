@@ -143,11 +143,8 @@ fn customization_keeps_only_the_cosmetic_morphs_and_changes_no_stat() {
 
 #[test]
 fn legacy_characters_migrate_without_losing_progress_or_a_free_heal() {
-    // Saved under the retired +2 %: 189 of 189. Restored and admitted at the fixed 185 of 185.
-    let raised = veteran(Sex::Male, every(PHYSIQUE_SCALE), 189);
-    assert_eq!(stats(&raised).0, 185);
-    assert_eq!(raised.snapshot().unwrap().players[0].combat.health, 185);
-    let mut record = raised
+    // Saved under the retired +2 %: 189 of 189. Admitted at the fixed 185 of 185.
+    let mut record = veteran(Sex::Male, every(PHYSIQUE_SCALE), 185)
         .capture_character(PLAYER, CharacterId::new("legacy").unwrap())
         .unwrap();
     record.health = 189;

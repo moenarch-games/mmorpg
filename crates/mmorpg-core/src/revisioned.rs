@@ -83,30 +83,6 @@ impl<T: std::fmt::Debug> std::fmt::Debug for Revisioned<T> {
     }
 }
 
-impl<'a, T> IntoIterator for &'a Revisioned<T>
-where
-    &'a T: IntoIterator,
-{
-    type Item = <&'a T as IntoIterator>::Item;
-    type IntoIter = <&'a T as IntoIterator>::IntoIter;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.value.into_iter()
-    }
-}
-
-impl<'a, T> IntoIterator for &'a mut Revisioned<T>
-where
-    &'a mut T: IntoIterator,
-{
-    type Item = <&'a mut T as IntoIterator>::Item;
-    type IntoIter = <&'a mut T as IntoIterator>::IntoIter;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.deref_mut().into_iter()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

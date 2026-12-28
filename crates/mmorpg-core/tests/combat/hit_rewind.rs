@@ -101,7 +101,7 @@ fn health(zone: &ZoneSimulation, player: PlayerId) -> u32 {
 }
 
 fn swing_ticks(zone: &ZoneSimulation) -> u16 {
-    let timed = zone.timed_combat().unwrap();
+    let timed = zone.content().timed_combat().unwrap();
     timed.startup_ticks() + timed.active_ticks()
 }
 

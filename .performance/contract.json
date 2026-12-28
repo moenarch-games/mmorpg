@@ -1056,7 +1056,7 @@
           "name": "tick_casts",
           "unit": "casts",
           "signal": "operation-count",
-          "notes": "Clearance casts in the tick that cast most (ZoneTickWork::posture_casts in a zone): one per body held low, and one per body held narrow (#1692); standing and rolling bodies cast none.",
+          "notes": "Clearance casts in the tick that cast most: one per body held low, and one per body held narrow (#1692); standing and rolling bodies cast none.",
           "budget": { "max": 64 },
           "growth": [
             { "dimension": "units", "bound": "linear" },

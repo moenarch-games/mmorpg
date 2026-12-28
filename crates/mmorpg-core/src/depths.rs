@@ -569,13 +569,7 @@ impl ZoneSimulation {
             ),
             spawn_data.position[1],
         );
-        let body = body_id(entity);
-        self.world
-            .set_position(body, position)
-            .map_err(crate::zone::physics_error)?;
-        self.world
-            .set_velocity(body, Vec3i::ZERO)
-            .map_err(crate::zone::physics_error)?;
+        self.place_still(entity, position)?;
         self.place_in_interest(entity, position.x, position.z);
         if let Some(creature) = self.creatures.get_mut(&id) {
             creature.health = template.max_health(creature.level);

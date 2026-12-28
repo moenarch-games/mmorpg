@@ -146,7 +146,7 @@ impl crate::ZoneSimulation {
             .world
             .body(crate::entity::body_id(EntityRef::Player(player_id)))
             .ok_or_else(|| ZoneError::new("player physics body is missing"))?;
-        Ok(crate::zone::is_grounded(&self.world, body)?.then_some(lane))
+        Ok(self.world.grounded(body.id()).then_some(lane))
     }
 
     /// The lane of the player's protecting guard when its shield covers the bearing toward

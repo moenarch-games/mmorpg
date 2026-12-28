@@ -869,14 +869,8 @@ impl ZoneSimulation {
     /// carried over. Health is the caller's.
     pub(crate) fn respawn(&mut self, player_id: PlayerId) -> Result<(), ZoneError> {
         let [x, z] = self.release_spot(player_id)?;
-        let body = body_id(EntityRef::Player(player_id));
         let position = Vec3i::new(x, self.stand_y(x, z, PLAYER_HALF_EXTENTS_UNITS), z);
-        self.world
-            .set_position(body, position)
-            .map_err(physics_error)?;
-        self.world
-            .set_velocity(body, Vec3i::ZERO)
-            .map_err(physics_error)?;
+        self.place_still(EntityRef::Player(player_id), position)?;
         self.update_player(player_id, |player| {
             player.swing_queued = false;
             player.swing_timer = 0;

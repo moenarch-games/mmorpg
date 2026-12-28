@@ -271,7 +271,9 @@ impl ZoneSimulation {
                 }
                 // A hook honours the forced-move immunity: a unit already being moved or just
                 // moved cannot be pulled, and nothing is paid (#294).
-                if matches!(ability.effect, AbilityEffect::Hook { .. }) && !self.can_be_force_moved(entity) {
+                if matches!(ability.effect, AbilityEffect::Hook { .. })
+                    && !self.can_be_force_moved(entity)
+                {
                     return Ok(Some((ErrorCode::MovementImmune, target)));
                 }
                 Some(entity)

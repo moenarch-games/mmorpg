@@ -264,7 +264,7 @@ impl ZoneSimulation {
         let footed = player.traversal == crate::Traversal::Free
             && player.roll.rolling().is_none()
             && crate::water::swim_depth(self.content.waters(), feet).is_none()
-            && crate::zone::is_grounded(&self.world, body)?;
+            && self.world.grounded(body.id());
         Ok(footed.then_some(feet))
     }
 

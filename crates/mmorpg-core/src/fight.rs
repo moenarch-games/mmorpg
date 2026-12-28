@@ -798,8 +798,7 @@ impl ZoneSimulation {
         let Some(body) = self.world.body(body_id(unit)) else {
             return Ok(());
         };
-        let grounded = crate::zone::is_grounded(&self.world, body)?
-            || crate::zone::is_cradled(&self.world, body);
+        let grounded = self.world.grounded(body.id()) || crate::zone::is_cradled(&self.world, body);
         let velocity = body.velocity();
         let mut presses = self
             .fight_frames

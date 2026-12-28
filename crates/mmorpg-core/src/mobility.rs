@@ -136,12 +136,7 @@ impl ZoneSimulation {
                 .set_weightless(body, false)
                 .map_err(physics_error)?;
         }
-        self.world
-            .set_position(body, target)
-            .map_err(physics_error)?;
-        self.world
-            .set_velocity(body, Vec3i::ZERO)
-            .map_err(physics_error)?;
+        self.place_still(unit, target)?;
         self.place_in_interest(unit, target.x, target.z);
         Ok(())
     }

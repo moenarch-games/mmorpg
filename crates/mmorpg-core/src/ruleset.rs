@@ -20,7 +20,7 @@ use std::sync::OnceLock;
 use crate::content::incidents::{self, IncidentTuning};
 use crate::{ItemFind, ItemId, ItemTemplate, ItemValue, PlayerClass, WaystoneSite};
 
-/// Every process-wide rule table of one game.
+/// Every process-wide rule table of one game; the default has none.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Ruleset {
     items: Vec<ItemTemplate>,
@@ -35,21 +35,6 @@ pub struct Ruleset {
 }
 
 impl Ruleset {
-    /// A ruleset without items, finds, waystones or incidents.
-    #[must_use]
-    pub const fn empty() -> Self {
-        Self {
-            items: Vec::new(),
-            values: Vec::new(),
-            starters: Vec::new(),
-            max_equipped_stamina: 0,
-            finds: Vec::new(),
-            waystones: Vec::new(),
-            incidents: None,
-            incident_fingerprint: Vec::new(),
-        }
-    }
-
     /// The ruleset of a game's validated tables: `items` in ID order with their `values`
     /// beside them, each class's `starters` (the items a new character of the class starts with
     /// equipped), `finds` in item order, and the stones of every zone of the game, which it orders
@@ -151,7 +136,7 @@ impl Game {
     /// No game's rules: an empty [`Ruleset`].
     pub const NONE: Self = Self {
         name: "none",
-        ruleset: Ruleset::empty,
+        ruleset: Ruleset::default,
     };
 }
 
@@ -186,22 +171,9 @@ pub fn game() -> Option<&'static Game> {
 /// the empty ruleset, which fixes nothing (see the module docs).
 #[must_use]
 pub fn active() -> &'static Ruleset {
-    static EMPTY: Ruleset = Ruleset::empty();
+    static EMPTY: OnceLock<Ruleset> = OnceLock::new();
     match GAME.get() {
         Some(game) => RULESET.get_or_init(|| (game.ruleset)()),
-        None => &EMPTY,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_empty_ruleset_has_no_rules() {
-        let empty = (Game::NONE.ruleset)();
-        assert_eq!(empty, Ruleset::default());
-        assert_eq!(empty.max_equipped_stamina(), 0);
-        assert!(empty.incident_fingerprint().is_empty());
+        None => EMPTY.get_or_init(Ruleset::default),
     }
 }

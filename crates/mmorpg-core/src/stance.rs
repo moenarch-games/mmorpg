@@ -27,7 +27,7 @@
 use crate::physics::RigidBody;
 
 use crate::entity::body_id;
-use crate::zone::{PlayerState, is_cradled, is_grounded};
+use crate::zone::{PlayerState, is_cradled};
 use crate::{EntityRef, PlayerClass, PlayerId, ZoneError, ZoneSimulation, action};
 
 /// Recovery after an ordinary landing: the action graph's `Landing`
@@ -244,8 +244,7 @@ impl ZoneSimulation {
                 .get(&player_id)
                 .is_some_and(|player| player.traversal.holds());
             let body = self.player_body(player_id)?;
-            let grounded =
-                holds || is_grounded(&self.world, body)? || is_cradled(&self.world, body);
+            let grounded = holds || self.world.grounded(body.id()) || is_cradled(&self.world, body);
             self.update_player(player_id, |player| {
                 let state = &mut player.landing;
                 let was = state.recovery;

@@ -72,12 +72,6 @@ impl WaystoneSet {
         self.0.contains(&id)
     }
 
-    #[must_use]
-    pub fn with(mut self, id: WaystoneId) -> Self {
-        self.0.insert(id);
-        self
-    }
-
     /// Unlocks `id`; whether it was locked.
     pub fn insert(&mut self, id: WaystoneId) -> bool {
         self.0.insert(id)
@@ -142,14 +136,6 @@ pub fn waystone_within_reach(content: &crate::ZoneContent, at: [i32; 2]) -> Opti
 }
 
 impl ZoneSimulation {
-    /// The player's unlocked stones.
-    pub fn unlocked_waystones(&self, player_id: PlayerId) -> Result<WaystoneSet, ZoneError> {
-        self.players
-            .get(&player_id)
-            .map(|player| (*player.waystones).clone())
-            .ok_or_else(|| ZoneError::new("unknown player"))
-    }
-
     /// The bound stone within reach of the player's body centre, if any.
     fn waystone_in_reach(&self, player_id: PlayerId) -> Option<WaystoneId> {
         let at = self.player_position(player_id).ok()?;
@@ -246,20 +232,13 @@ impl ZoneSimulation {
         player_id: PlayerId,
         destination: CharacterLocation,
     ) -> Result<(), ZoneError> {
-        use crate::entity::body_id;
         use crate::physics::Vec3i;
-        let body = body_id(crate::EntityRef::Player(player_id));
         let position = Vec3i::new(
             destination.position[0],
             destination.position[1],
             destination.position[2],
         );
-        self.world
-            .set_position(body, position)
-            .map_err(crate::zone::physics_error)?;
-        self.world
-            .set_velocity(body, Vec3i::ZERO)
-            .map_err(crate::zone::physics_error)?;
+        self.place_still(crate::EntityRef::Player(player_id), position)?;
         self.cancel_cast(player_id);
         self.update_player(player_id, |player| {
             player.facing = destination.facing;

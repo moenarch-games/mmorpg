@@ -109,7 +109,7 @@ fn slash(restore: bool) -> (Vec<ZoneEvent>, mmorpg_core::CanonicalZoneSnapshot) 
         },
     )
     .unwrap();
-    let timed = zone.timed_combat().unwrap();
+    let timed = zone.content().timed_combat().unwrap();
     let mut events = Vec::new();
     for tick in 0..(timed.startup_ticks() + timed.active_ticks() + 2) {
         if restore && tick == timed.startup_ticks() + timed.active_ticks() / 2 {

@@ -73,8 +73,7 @@ impl ZoneSimulation {
                     continue;
                 }
                 let from = self.player_position(cleric)?;
-                let (dx, dz) = (i64::from(from.x - at.x), i64::from(from.z - at.z));
-                if dx * dx + dz * dz > i64::from(RECKONING_ALLY_RADIUS).pow(2) {
+                if !crate::reach::within_xz([from.x, from.z], [at.x, at.z], RECKONING_ALLY_RADIUS) {
                     continue;
                 }
             }

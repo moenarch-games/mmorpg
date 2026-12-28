@@ -229,7 +229,7 @@ fn fight(plan: &[Step], paying: Focus) -> Fight {
                 send(&mut zone, cast(ids::SMOKE_BOMB, target, facing));
                 // Until it bursts.
                 let mut flown = 0;
-                while zone.smoke_clouds().is_empty() {
+                while zone.snapshot().unwrap().smoke.is_empty() {
                     assert!(flown < 120, "the smoke bomb never burst");
                     advance(&mut zone, &mut log);
                     flown += 1;
@@ -344,7 +344,7 @@ struct Log {
 
 /// One tick, keeping the Rogue's events and whether a smoke cloud stood through it.
 fn advance(zone: &mut ZoneSimulation, log: &mut Log) {
-    let smoky = !zone.smoke_clouds().is_empty();
+    let smoky = !zone.snapshot().unwrap().smoke.is_empty();
     zone.advance_tick().unwrap();
     log.smoke_ticks += u32::from(smoky);
     let events = zone.snapshot_for_player(1).unwrap().events;
@@ -599,7 +599,7 @@ fn smoke_hides_only_its_thrower_and_only_inside_the_cloud() {
     )
     .unwrap();
     let mut flown = 0;
-    while zone.smoke_clouds().is_empty() {
+    while zone.snapshot().unwrap().smoke.is_empty() {
         assert!(flown < 120, "the smoke bomb never burst");
         zone.advance_tick().unwrap();
         flown += 1;
@@ -621,7 +621,7 @@ fn smoke_hides_only_its_thrower_and_only_inside_the_cloud() {
     for _ in 0..mmorpg_core::ability::smoke_bomb_ticks() {
         zone.advance_tick().unwrap();
     }
-    assert!(zone.smoke_clouds().is_empty());
+    assert!(zone.snapshot().unwrap().smoke.is_empty());
     for id in [NORTH, WEST, EAST] {
         assert_eq!(target_of(&zone, id), Some(EntityRef::Player(1)), "{id}");
     }

@@ -22,7 +22,7 @@
 use crate::entity::{PLAYER_BODY_BASE, SUMMONED_BODY_BASE, SUMMONED_BODY_SLOTS, body_id};
 use crate::physics::{BodyId, RigidBody, Vec3i};
 use crate::zone::{physics_error, vector};
-use crate::{EntityRef, ErrorCode, PlayerId, ZoneError, ZoneSimulation};
+use crate::{ErrorCode, PlayerId, ZoneError, ZoneSimulation};
 
 /// Where an obstacle rises, along the caster's facing (4 m).
 pub const SUMMON_DISTANCE_UNITS: i32 = 400;
@@ -269,11 +269,7 @@ impl ZoneSimulation {
             .ok_or_else(|| ZoneError::new("unknown player"))?;
         let facing = player.facing;
         let centre = self.player_position(player_id)?;
-        let body = self
-            .world
-            .body(body_id(EntityRef::Player(player_id)))
-            .ok_or_else(|| ZoneError::new("player physics body is missing"))?;
-        let feet = centre.y - body.half_extents().y;
+        let feet = centre.y - self.player_body(player_id)?.half_extents().y;
         let (sin, cos) = crate::trig::direction(facing);
         let along = |value: i32| {
             let q16 = i64::from(value) * i64::from(SUMMON_DISTANCE_UNITS);

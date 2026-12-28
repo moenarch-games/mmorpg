@@ -30,7 +30,6 @@ impl Yard {
         (0..3).all(|axis| (self.min[axis]..=self.max[axis]).contains(&point[axis]))
     }
 
-    /// The dummies' creature IDs.
     #[must_use]
     pub fn targets(self) -> [CreatureId; DUMMY_COUNT] {
         self.dummies.map(|dummy| dummy.id)
@@ -44,7 +43,6 @@ impl Yard {
             .position(|dummy| target == EntityRef::Creature(dummy.id))
     }
 
-    /// Whether `target` is one of the yard's dummies.
     #[must_use]
     pub fn holds(self, target: EntityRef) -> bool {
         self.dummy_index(target).is_some()
@@ -363,24 +361,11 @@ impl ZoneSimulation {
                 session.journal = Journal::default();
                 session.journal.view.started = now;
             }
-            Control::ResetCooldowns => {
-                p.global_cooldown = 0;
-                p.global_cooldown_total = 0;
-                p.cooldowns.clear();
-            }
+            Control::ResetCooldowns => p.reset_cooldowns(),
             Control::ResetResource | Control::RefillResource => {
-                let Some(choice) = p.class else {
+                if !p.reset_resource(control == Control::RefillResource) {
                     return Some((crate::ErrorCode::NoClass, None));
-                };
-                let kind = choice.class.resource();
-                p.resource = crate::class::ResourceClock {
-                    value: if control == Control::RefillResource {
-                        kind.max(p.level)
-                    } else {
-                        kind.start(p.level)
-                    },
-                    ..Default::default()
-                };
+                }
             }
         }
         None
@@ -534,8 +519,6 @@ pub const MAX_RANGE_CATCH_UP_TICKS: u64 = 8;
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct RangeWork {
     pub combat_ticks_advanced: u64,
-    pub damage_buckets_read: usize,
-    pub attack_rows_copied: usize,
 }
 
 /// A disposable combat range driven by an admitted character's projected pose. The range
@@ -740,12 +723,9 @@ impl Range {
             .world
             .take_query_failure()
             .map_err(crate::zone::physics_error)?;
-        let (damage_buckets_read, attack_rows_copied) =
-            self.overlay(snapshot, show_private_combat, feedback);
+        self.overlay(snapshot, show_private_combat, feedback);
         Ok(RangeWork {
             combat_ticks_advanced,
-            damage_buckets_read,
-            attack_rows_copied,
         })
     }
 
@@ -754,21 +734,15 @@ impl Range {
         snapshot: &mut crate::ZoneSnapshot,
         show_private_combat: bool,
         feedback: Vec<crate::ZoneEvent>,
-    ) -> (usize, usize) {
+    ) {
         let p = &self.zone.players[&self.player];
-        let (mut view, buckets) = p.training.as_ref().map_or_else(
-            || {
-                (
-                    TrainingView {
-                        started: self.zone.tick,
-                        ..Default::default()
-                    },
-                    0,
-                )
+        let mut view = p.training.as_ref().map_or_else(
+            || TrainingView {
+                started: self.zone.tick,
+                ..Default::default()
             },
-            |session| session.journal.project(self.zone.tick),
+            |session| session.journal.project(self.zone.tick).0,
         );
-        let rows = view.log.len();
         if show_private_combat {
             view.strike = p.melee.pending.map(|pending| {
                 let profile = crate::melee::strike_profile(p, pending.family, pending.variant);
@@ -825,7 +799,6 @@ impl Range {
                 }
             }
         }
-        (buckets, rows)
     }
 }
 

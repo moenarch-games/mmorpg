@@ -66,7 +66,7 @@ impl MovementPredictor {
     /// Fails when the content cannot host a player.
     pub fn new(zone_id: ZoneId, content: Arc<ZoneContent>) -> Result<Self, ZoneError> {
         // Movement prediction draws nothing, so it needs no world seed (#1111).
-        let mut zone = ZoneSimulation::without_creatures(zone_id, content, 0)?;
+        let mut zone = ZoneSimulation::without_creatures_in(zone_id, content, 0, false)?;
         zone.add_player(PLAYER)?;
         Ok(Self { zone, sequence: 0 })
     }

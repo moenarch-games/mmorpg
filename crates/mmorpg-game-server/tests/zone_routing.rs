@@ -125,7 +125,7 @@ async fn seed_accounts(
     traveller: &CharacterId,
     bobs: &CharacterId,
 ) {
-    let both = || WaystoneSet::EMPTY.with(SEAM_TEST_WEST).with(SEAM_TEST_EAST);
+    let both = || WaystoneSet::from_ids([SEAM_TEST_WEST, SEAM_TEST_EAST]).unwrap();
     let east_stone = mmorpg_core::waystone(SEAM_TEST_EAST).unwrap().arrival;
     let records = vec![
         // Standing in West's crossing strip: it departs on its first tick there.

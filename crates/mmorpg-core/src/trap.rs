@@ -299,7 +299,6 @@ pub enum TrapKind {
     Spikes,
 }
 
-/// One trap.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Trap {
     pub id: TrapId,
@@ -395,7 +394,6 @@ pub struct TrapView {
     pub age: u16,
 }
 
-/// A trap's zone state.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct TrapRuntime {
     /// The tick a pressure trap last fired, until it re-arms.

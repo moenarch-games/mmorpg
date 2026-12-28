@@ -25,7 +25,6 @@ use crate::physics::Vec3i;
 use crate::reach::xz_distance_squared;
 use crate::snapshot::CreatureAi;
 use crate::trig::yaw_from_vector;
-use crate::zone::physics_error;
 use crate::{CreatureId, EntityRef, ZoneError, ZoneSimulation};
 
 /// Ticks per leg of a pack's round: 40 s at the den, 40 s out, and so on.
@@ -101,7 +100,7 @@ impl ZoneSimulation {
         Some(at(den.anchor(self.tick).0, slot))
     }
 
-    fn idle_alive(&self, id: CreatureId) -> Option<[i32; 2]> {
+    pub(crate) fn idle_alive(&self, id: CreatureId) -> Option<[i32; 2]> {
         let creature = self.creatures.get(&id)?;
         if !creature.is_alive() || creature.raid.is_some() {
             return None;
@@ -191,32 +190,35 @@ impl ZoneSimulation {
         for den in content.dens() {
             let anchor = den.anchor(self.tick).0;
             for (&id, &slot) in den.pack.iter().zip(SLOTS.iter().cycle()) {
-                let Some(here) = self.idle_alive(id) else {
-                    continue;
-                };
-                let to = at(anchor, slot);
-                let seen = [here, to].into_iter().any(|point| {
-                    self.interest
-                        .player_near(point[0], point[1], crate::CREATURE_WAKE_RADIUS_UNITS)
-                });
-                if seen {
-                    continue;
-                }
-                let (_, template) = Self::creature_content(&content, id)?;
-                let body = body_id(EntityRef::Creature(id));
-                let y = self.stand_y(to[0], to[1], template.half_extents);
-                self.world
-                    .set_position(body, Vec3i::new(to[0], y, to[1]))
-                    .map_err(physics_error)?;
-                self.world
-                    .set_velocity(body, Vec3i::ZERO)
-                    .map_err(physics_error)?;
-                if let Some(creature) = self.creatures.get_mut(&id)
-                    && let CreatureAi::Idle { destination, .. } = &mut creature.ai
-                {
-                    *destination = None;
-                }
+                self.continue_offscreen(id, at(anchor, slot))?;
             }
+        }
+        Ok(())
+    }
+
+    /// Places idle creature `id` at `to`, unless a player is near its old or its new place.
+    pub(crate) fn continue_offscreen(
+        &mut self,
+        id: CreatureId,
+        to: [i32; 2],
+    ) -> Result<(), ZoneError> {
+        let Some(here) = self.idle_alive(id) else {
+            return Ok(());
+        };
+        let seen = [here, to].into_iter().any(|point| {
+            self.interest
+                .player_near(point[0], point[1], crate::CREATURE_WAKE_RADIUS_UNITS)
+        });
+        if seen {
+            return Ok(());
+        }
+        let (_, template) = Self::creature_content(&self.content, id)?;
+        let y = self.stand_y(to[0], to[1], template.half_extents);
+        self.place_still(EntityRef::Creature(id), Vec3i::new(to[0], y, to[1]))?;
+        if let Some(creature) = self.creatures.get_mut(&id)
+            && let CreatureAi::Idle { destination, .. } = &mut creature.ai
+        {
+            *destination = None;
         }
         Ok(())
     }

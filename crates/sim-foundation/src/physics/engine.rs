@@ -916,13 +916,12 @@ impl World {
     /// Step-up for walking moves, and following ground down as far as it climbs (#1640,
     /// [`Self::step_down`]). The engine's own 5 cm snap stays for every move, so a fall or a
     /// jump is never pulled down a step.
-    #[allow(clippy::cast_precision_loss, clippy::unnecessary_wraps)]
-    pub fn set_step_up(&mut self, step_up: Option<StepUp>) -> Result<(), PhysicsError> {
+    #[allow(clippy::cast_precision_loss)]
+    pub fn set_step_up(&mut self, step_up: Option<StepUp>) {
         self.autostep = step_up.map(|step| Autostep {
             max_height: step.max_height as f32,
             min_width: step.min_width as f32,
         });
-        Ok(())
     }
 
     /// With step-up on (#1640), after a batch of moves: weightless bodies keep their own

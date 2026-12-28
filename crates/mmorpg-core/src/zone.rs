@@ -212,6 +212,29 @@ pub(crate) struct PlayerState {
 }
 
 impl PlayerState {
+    /// Ends the global cooldown and every ability's.
+    pub(crate) fn reset_cooldowns(&mut self) {
+        self.global_cooldown = 0;
+        self.global_cooldown_total = 0;
+        self.cooldowns.clear();
+    }
+
+    /// Sets the class resource to its maximum or its start; `false` without a class.
+    pub(crate) fn reset_resource(&mut self, full: bool) -> bool {
+        let Some(kind) = self.class.map(|choice| choice.class.resource()) else {
+            return false;
+        };
+        self.resource = crate::class::ResourceClock {
+            value: if full {
+                kind.max(self.level)
+            } else {
+                kind.start(self.level)
+            },
+            ..Default::default()
+        };
+        true
+    }
+
     /// Commits a staged `bag`, and the equipment `hands` staged with it, all or nothing (#1269):
     /// the bag revision clients address advances by one exactly when either changed. A
     /// revision that cannot advance refuses with `InvalidInventoryMove` and changes nothing.
@@ -445,9 +468,6 @@ pub struct ZoneTickWork {
     /// Threat entries of the living sparring partner the release step checked for a recruit out
     /// of the lesson (#1584): its table once a tick, empty while it fights nobody.
     pub sparring_threat_scanned: usize,
-    /// Clearance casts of the players' postures (#1605): one per capsule growing back, none
-    /// for a body that keeps the height it has.
-    pub posture_casts: usize,
     /// Hit reactions the reaction step advanced or ended (#1627): each running one once.
     pub reactions_advanced: usize,
     /// Roll and landing tails the tail step advanced or ended (#1692): each running one once.
@@ -651,14 +671,6 @@ impl ZoneSimulation {
 
     /// Static world, NPC bodies and a freshly seeded RNG; recovery adds the
     /// recorded units on top.
-    pub(crate) fn without_creatures(
-        zone_id: ZoneId,
-        content: Arc<ZoneContent>,
-        world_seed: u64,
-    ) -> Result<Self, ZoneError> {
-        Self::without_creatures_in(zone_id, content, world_seed, false)
-    }
-
     pub(crate) fn without_creatures_in(
         zone_id: ZoneId,
         content: Arc<ZoneContent>,
@@ -814,12 +826,6 @@ impl ZoneSimulation {
         &self.content
     }
 
-    /// The collision authority selected for this immutable zone content, including recovery.
-    #[must_use]
-    pub fn physics_backend(&self) -> crate::physics::Backend {
-        self.world.backend()
-    }
-
     /// The seed every runtime draw derives from (#1111): the content's declared seed mixed
     /// with the world seed. Never projected.
     pub(crate) fn rng_seed(&self) -> u64 {
@@ -970,9 +976,7 @@ impl ZoneSimulation {
         }
         let entity = EntityRef::Player(player_id);
         self.world.remove_body(body_id(entity));
-        if self.interest.remove(entity) {
-            self.interest_work.bucket_removes += 1;
-        }
+        self.withdraw(entity);
         self.forget_caster(entity);
         self.forget_forced_unit(entity);
         self.reactions.remove(&entity);
@@ -1004,10 +1008,6 @@ impl ZoneSimulation {
             }
             if player.combo.is_some_and(|combo| combo.target == entity) {
                 player.combo = None;
-            }
-
-            if player.target == Some(entity) {
-                player.target = None;
             }
         }
         true
@@ -1336,17 +1336,13 @@ impl ZoneSimulation {
             player.events.clear();
             player.chat.clear();
         }
-        // Hit reactions count their tick and end (#1627), and so do the tails of rolls and
-        // landings the clients still draw (#1692).
         self.advance_reactions();
         self.advance_tails();
-        // Zone payouts that did not fit an earlier tick come first (#1112).
         self.pay_deferred_rewards()?;
         self.consume_intents()?;
         // Under the fresh rules (#1904) each fighter ticks on the commands just taken in: its
         // steering scales this tick's movement and its cut strikes before the bodies move.
         self.advance_fight(now)?;
-        // The courtyard partner lets go of recruits whose lesson is over or elsewhere (#1584).
         self.release_sparring();
         self.decide_creatures()?;
         self.decide_minions()?;
@@ -1376,40 +1372,29 @@ impl ZoneSimulation {
         self.advance_sitting();
         self.update_timers(now)?;
         self.regrow_pieces(now)?;
-        // Construction sites rise, stand their time or come down (#1019).
         self.advance_constructions(now)?;
-        // Shrine glyphs drop back and open seals close again (#1019).
         self.advance_mechanisms(now)?;
         self.advance_summoned(now);
         self.advance_raid(now)?;
         self.advance_hunt(now)?;
         self.advance_cart(now)?;
-        // Escorts follow, arrive or fail, and confronted foes out of their fight leave (#1019).
         self.advance_npc_quests(now)?;
-        // Strays shy, are penned or bolt, and a watch over the flock runs (#1019).
         self.advance_flock(now)?;
-        // Supply patrols are sighted, stopped, arrive or rest (#1019).
         self.advance_supply(now)?;
-        // Carts cross the ford, arrive, are lost or settle, and spent lures leave (#1019).
         self.advance_crossings(now)?;
         self.advance_lures(now);
-        // Smoke clouds that ran out are gone (#949).
         self.advance_smoke(now);
-        // Set-down loads run out, and fallen or drowned carriers lose theirs (#1077).
         self.advance_loads(now)?;
         self.advance_depths(now)?;
         self.advance_combos();
         self.advance_authored();
         self.advance_quest_objectives()?;
-        // Practice against a foe that died this tick becomes mastery (#915).
         self.settle_practice()?;
         self.tick = now;
-        // Receipts of incidents this tick ended expire (#1128).
         self.expire_incident_receipts(floors);
         // Routine NPCs stand where the new tick's time of day puts them (#158).
         self.place_npcs(true)?;
         self.advance_private_homes()?;
-        // Where bodies ended this tick, for a match with hit rewind (#680).
         self.record_rewind_frame(now)?;
         self.tick_work.interest_query_allocations =
             self.interest_query_allocations().saturating_sub(queries);
@@ -1486,7 +1471,7 @@ impl ZoneSimulation {
                     crate::water::swim_depth(waters, feet_of(centre))
                 })
                 .flatten();
-            let grounded = is_grounded(&self.world, body)?;
+            let grounded = self.world.grounded(body.id());
             // A body cradled in a crease of faces too steep to stand on (#1526) stands on them
             // together: it jumps and grabs as from the ground, and its fall ends.
             let cradled = alive
@@ -1499,6 +1484,10 @@ impl ZoneSimulation {
             let surface = (alive && grounded)
                 .then(|| crate::surface::under_feet(self.content.surfaces(), feet_of(centre)))
                 .flatten();
+            let carrying = self
+                .loads
+                .get(&player_id)
+                .is_some_and(crate::LoadState::carried);
             // A dodge roll (#516) starts on the ground, out of deep water, off any face and
             // unstunned; a stun or deep water ends it early, and death outright.
             let roll = if alive {
@@ -1512,10 +1501,6 @@ impl ZoneSimulation {
                     roll = roll.ended();
                 }
                 // Both arms round a load, nobody rolls (#1077).
-                let carrying = self
-                    .loads
-                    .get(&player_id)
-                    .is_some_and(crate::LoadState::carried);
                 if carrying && roll == crate::Roll::Pending {
                     laden.push(player_id);
                 }
@@ -1571,10 +1556,6 @@ impl ZoneSimulation {
                 crate::climb::Step::FREE
             };
             // A carrier grabs no face nor ledge (#1077); jumping at one is refused.
-            let carrying = self
-                .loads
-                .get(&player_id)
-                .is_some_and(crate::LoadState::carried);
             let step = if carrying && step.traversal.holds() && !state.traversal.holds() {
                 if state.jump_pending && grounded {
                     laden.push(player_id);
@@ -1861,9 +1842,7 @@ impl ZoneSimulation {
             self.world
                 .set_stepless(body, posture == sim_movement::Posture::Low);
             let want = player_trim(player, posture);
-            let settled = sim_movement::posture::settle_to(&mut self.world, body, want)
-                .map_err(physics_error)?;
-            self.tick_work.posture_casts += usize::from(settled.casts);
+            sim_movement::posture::settle_to(&mut self.world, body, want).map_err(physics_error)?;
         }
         Ok(())
     }
@@ -1979,6 +1958,22 @@ impl ZoneSimulation {
         if self.interest.move_if_needed(entity, x, z) {
             self.interest_work.bucket_inserts += 1;
         }
+    }
+
+    /// Puts `entity`'s body at `position`, standing still. The interest index does not follow
+    /// ([`Self::place_in_interest`]).
+    pub(crate) fn place_still(
+        &mut self,
+        entity: EntityRef,
+        position: Vec3i,
+    ) -> Result<(), ZoneError> {
+        let body = body_id(entity);
+        self.world
+            .set_position(body, position)
+            .map_err(physics_error)?;
+        self.world
+            .set_velocity(body, Vec3i::ZERO)
+            .map_err(physics_error)
     }
 
     /// The authored ground's height at `(x, z)` in whole units (#159); 0 on flat content.
@@ -2254,15 +2249,8 @@ fn movement_yaw(state: &PlayerState) -> Option<u16> {
     walk::move_yaw(walk_intent(state))
 }
 
-/// A thin probe directly under the feet, inset by one unit horizontally so
-/// touching a wall is not ground. The physics query counts touching bodies;
-/// any body other than the player itself supports a jump.
-pub(crate) fn is_grounded(world: &World, body: &RigidBody) -> Result<bool, ZoneError> {
-    Ok(world.grounded(body.id()))
-}
-
 /// Whether `body`, not rising, rests cradled between faces too steep to stand on (#1526,
-/// `sim_movement::cradle`): held as if it stood. Ask it of a body [`is_grounded`] denies.
+/// `sim_movement::cradle`): held as if it stood. Ask it of a body [`World::grounded`] denies.
 pub(crate) fn is_cradled(world: &World, body: &RigidBody) -> bool {
     body.velocity().y <= 0 && sim_movement::cradle::cradled(world, body.id())
 }
@@ -2290,9 +2278,7 @@ pub(crate) fn authored_world(content: &ZoneContent) -> Result<World, ZoneError> 
     let mut world = World::new(vector(content.definition().gravity()));
     // Characters walk up and down steps and kerbs (#1640); the zone's predictor builds the
     // same world, so prediction steps as the zone does.
-    world
-        .set_step_up(Some(sim_movement::STEP_UP))
-        .map_err(physics_error)?;
+    world.set_step_up(Some(sim_movement::STEP_UP));
     Ok(world)
 }
 

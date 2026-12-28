@@ -119,7 +119,7 @@ fn kill(zone: &mut ZoneSimulation, rare: CreatureId) {
 }
 
 fn recorded(zone: &ZoneSimulation, player: u32) -> BTreeSet<u32> {
-    zone.recorded_rares(player).unwrap().clone()
+    zone.snapshot_for_player(player).unwrap().viewer.rares
 }
 
 /// Each rare is an elite spawn of its own with a named piece, a rumour and an entry; its signs
