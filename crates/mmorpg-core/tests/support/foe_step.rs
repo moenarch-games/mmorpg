@@ -3,7 +3,7 @@
 //! fight on their skeletons stand round each, close enough to fight it at once; `far` brutes
 //! stand beyond every player's aggro range. Each measured tick counts what the foes' attack side
 //! did: foes ticked, samples of their clubs' lines and bodies placed for those samples.
-//! Shared by `mmorpg-core`'s `foe_step` test and `foe_step_work` example.
+//! Shared by `mmorpg-core`'s `foe_step` test and `step_work` example.
 //! Counters only; nothing is timed.
 #![allow(dead_code)]
 

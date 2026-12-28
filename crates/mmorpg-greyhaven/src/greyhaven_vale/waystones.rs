@@ -28,10 +28,7 @@ const fn handle(value: u32) -> WaystoneId {
     }
 }
 
-const SOURCE: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../content/greyhaven/waystones.json"
-));
+mmorpg_core::content_file!(PATH, SOURCE = "greyhaven/waystones.json");
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
@@ -82,8 +79,6 @@ fn parse(source: &str) -> Result<Vec<WaystoneSite>, String> {
     }
     Ok(sites)
 }
-
-const PATH: &str = "greyhaven/waystones.json";
 
 /// The file the loader reads (#1591).
 pub(crate) fn files() -> Vec<File> {

@@ -12,10 +12,7 @@ use serde::Deserialize;
 
 use crate::content::sources::{self, File, Sources, shape};
 
-const SOURCE: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../content/greyhaven/combat.json"
-));
+crate::content_file!(PATH, SOURCE = "greyhaven/combat.json");
 
 #[derive(Deserialize)]
 #[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
@@ -95,8 +92,6 @@ fn parse(source: &str) -> Result<Winded, String> {
         heavy_ticks: ticks(winded.heavy_ms, "heavy_ms")?,
     })
 }
-
-const PATH: &str = "greyhaven/combat.json";
 
 /// The tuning's file (#1591).
 pub(crate) fn files() -> Vec<File> {

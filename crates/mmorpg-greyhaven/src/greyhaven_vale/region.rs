@@ -8,10 +8,7 @@ use std::sync::LazyLock;
 
 use mmorpg_core::Terrain;
 
-const SOURCE: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../content/greyhaven/region.json"
-));
+mmorpg_core::content_file!(PATH, SOURCE = "greyhaven/region.json");
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
@@ -89,8 +86,6 @@ fn parse(source: &str) -> Result<Region, String> {
         terrain,
     })
 }
-
-const PATH: &str = "greyhaven/region.json";
 
 /// The file the loader reads (#1591).
 pub(crate) fn files() -> Vec<File> {

@@ -2,7 +2,7 @@
 //! Millbrook Farm runs with `raiders` of its reserved raiders standing at the barn's walls, beside
 //! the farmfolk, while `idle` players stand in the Outpost far from the fight. Each measured tick
 //! counts the raid step's assault raiders and raid sites visited and the construction step's sites visited.
-//! Shared by `mmorpg-core`'s `defence_step` test and `defence_step_work` example. Counters only;
+//! Shared by `mmorpg-core`'s `defence_step` test and `step_work` example. Counters only;
 //! nothing is timed.
 #![allow(dead_code)]
 

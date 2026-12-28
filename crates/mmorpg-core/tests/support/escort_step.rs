@@ -3,7 +3,7 @@
 //! them for the whole measurement, while `idle` bystander NPCs stand about and one confrontation
 //! waits for its evidence. Each measured tick counts the escort step's work: escorts advanced,
 //! trail points examined and confrontations checked. Shared by `mmorpg-core`'s `escort_step`
-//! test and `escort_step_work` example. Counters only; nothing is timed.
+//! test and `step_work` example. Counters only; nothing is timed.
 #![allow(dead_code)]
 
 use std::{error::Error, sync::Arc};

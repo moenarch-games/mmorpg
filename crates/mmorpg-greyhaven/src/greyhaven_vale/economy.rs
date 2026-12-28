@@ -32,18 +32,18 @@ pub const FENFORD_TRADER: NpcId = NpcId::new(42);
 /// Smith Wulfric Hale at the Outpost smithy, who makes the boar-spear (#917).
 pub const SMITH: NpcId = NpcId::new(43);
 
-use super::files::content_files;
 use super::items::Catalog;
 use super::settlement_model::Settlements;
 use mmorpg_core::authoring::Entries;
+use mmorpg_core::content_files;
 use mmorpg_core::content_sources::{self as sources, File, Sources, shape};
 use mmorpg_core::{CreatureTemplate, Npc};
 
 const VENDORS: [(&str, &str); 3] =
-    content_files!("vendors": "bram-tolliver", "trader-maren", "wulfric-hale");
+    content_files!("greyhaven/vendors": "bram-tolliver", "trader-maren", "wulfric-hale");
 
 /// One file per creature family of `creatures/`; the stem is the family.
-const LOOT: [(&str, &str); 18] = content_files!("loot":
+const LOOT: [(&str, &str); 18] = content_files!("greyhaven/loot":
     "adder", "badger", "bat", "bear", "boar", "crayfish", "lurker", "lynx", "marauder",
     "mirefin", "ogre", "ram", "redbrand", "spider", "stag", "toad", "vermin", "wolf",
 );
@@ -424,8 +424,18 @@ fn parse_economy(
 
 /// The vendor and loot files the loaders read (#1591).
 pub(crate) fn files() -> Vec<File> {
-    let mut files = File::dir("vendors", "vendor", &VENDORS, shape::<VendorSource>);
-    files.extend(File::dir("loot", "loot", &LOOT, shape::<LootSource>));
+    let mut files = File::dir(
+        "greyhaven/vendors",
+        "vendor",
+        &VENDORS,
+        shape::<VendorSource>,
+    );
+    files.extend(File::dir(
+        "greyhaven/loot",
+        "loot",
+        &LOOT,
+        shape::<LootSource>,
+    ));
     files
 }
 
@@ -439,8 +449,8 @@ pub(crate) fn load(
     settlements: &Settlements,
 ) -> Result<Economy, String> {
     parse_economy(
-        &sources.dir("vendors", &VENDORS),
-        &sources.dir("loot", &LOOT),
+        &sources.dir("greyhaven/vendors", &VENDORS),
+        &sources.dir("greyhaven/loot", &LOOT),
         templates,
         npcs,
         catalog,

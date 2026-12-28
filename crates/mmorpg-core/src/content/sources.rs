@@ -52,7 +52,7 @@ impl<'a> Sources<'a> {
         }
     }
 
-    /// `[(stem, text)]` of the compiled-in files of `content/greyhaven/<dir>/`.
+    /// `[(stem, text)]` of the compiled-in files of `content/<dir>/`.
     #[must_use]
     pub fn dir(
         self,
@@ -66,9 +66,40 @@ impl<'a> Sources<'a> {
     }
 }
 
-/// `greyhaven/<dir>/<stem>.json`.
+/// `<dir>/<stem>.json`.
 fn dir_path(dir: &str, stem: &str) -> String {
-    format!("greyhaven/{dir}/{stem}.json")
+    format!("{dir}/{stem}.json")
+}
+
+/// Declares `$path`, a file's path under `content/`, and `$text`, its text compiled in.
+#[macro_export]
+macro_rules! content_file {
+    ($path:ident, $text:ident = $file:literal) => {
+        const $path: &str = $file;
+        const $text: &str = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../content/",
+            $file
+        ));
+    };
+}
+
+/// `[(file stem, contents)]` of `content/<dir>/<stem>.json`, compiled in.
+#[macro_export]
+macro_rules! content_files {
+    ($dir:literal: $($stem:literal),+ $(,)?) => {
+        [$((
+            $stem,
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../content/",
+                $dir,
+                "/",
+                $stem,
+                ".json"
+            )),
+        )),+]
+    };
 }
 
 /// The sources the running process's loaders read: the compiled-in files, or with the
@@ -145,7 +176,7 @@ impl File {
         }
     }
 
-    /// `[File]` of a compiled-in `content/greyhaven/<dir>/` listing.
+    /// `[File]` of a compiled-in `content/<dir>/` listing.
     #[must_use]
     pub fn dir(
         dir: &str,

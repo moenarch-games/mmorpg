@@ -12,10 +12,7 @@ use mmorpg_core::content_sources::{self as sources, File, Sources, shape};
 use super::items::Catalog;
 use mmorpg_core::{ItemFind, ItemQuality, ItemTrait, NamedWeapon};
 
-const SOURCE: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../content/greyhaven/items/finds.json"
-));
+mmorpg_core::content_file!(PATH, SOURCE = "greyhaven/items/finds.json");
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
@@ -174,8 +171,6 @@ fn check(find: &ItemFind, catalog: &Catalog) -> Result<(), String> {
     }
     Ok(())
 }
-
-const PATH: &str = "greyhaven/items/finds.json";
 
 /// The file the loader reads (#1591).
 pub(crate) fn files() -> Vec<File> {

@@ -17,10 +17,10 @@ use std::sync::LazyLock;
 use serde::Deserialize;
 use strum::VariantArray;
 
-use super::files::content_files;
 use super::quests;
 use mmorpg_core::authoring::Entries;
 use mmorpg_core::authoring::STARTER_GRANT;
+use mmorpg_core::content_files;
 use mmorpg_core::content_sources::{self as sources, File, Sources, shape};
 use mmorpg_core::{
     BOAR_HIDE, BOAR_TUSK, EquipmentSlot, GreatWeapon, HOLLOWPINE_BOAR_SPEAR, IRON_ORE,
@@ -28,7 +28,7 @@ use mmorpg_core::{
 };
 
 /// One file per item category; the stem names it (`CATEGORIES`).
-const FILES: [(&str, &str); 7] = content_files!("items":
+const FILES: [(&str, &str); 7] = content_files!("greyhaven/items":
     "armour", "ore", "pelts", "provisions", "quest", "trophies", "weapons",
 );
 
@@ -464,12 +464,12 @@ impl Catalog {
 
 /// The item files the loaders read (#1591).
 pub(crate) fn files() -> Vec<File> {
-    File::dir("items", "items", &FILES, shape::<Source>)
+    File::dir("greyhaven/items", "items", &FILES, shape::<Source>)
 }
 
 /// The item catalog of `sources`.
 pub(crate) fn load(sources: Sources) -> Result<Catalog, String> {
-    parse(&sources.dir("items", &FILES))
+    parse(&sources.dir("greyhaven/items", &FILES))
 }
 
 #[cfg(test)]

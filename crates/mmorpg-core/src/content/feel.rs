@@ -11,12 +11,7 @@ use serde::Deserialize;
 use crate::CombatFeel;
 use crate::content::sources::{self, File, Sources, shape};
 
-const SOURCE: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../content/feel/movement.json"
-));
-
-const PATH: &str = "feel/movement.json";
+crate::content_file!(PATH, SOURCE = "feel/movement.json");
 
 /// The shoulder camera's follow (presentation only), time constants in seconds.
 #[derive(Clone, Copy, Debug, PartialEq)]

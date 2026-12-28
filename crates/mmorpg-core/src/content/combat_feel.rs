@@ -10,12 +10,7 @@ use serde::Deserialize;
 
 use crate::content::sources::{self, File, Sources, shape};
 
-const SOURCE: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../content/feel/combat.json"
-));
-
-const PATH: &str = "feel/combat.json";
+crate::content_file!(PATH, SOURCE = "feel/combat.json");
 
 /// A full turn in yaw units.
 const TURN: u32 = 65_536;

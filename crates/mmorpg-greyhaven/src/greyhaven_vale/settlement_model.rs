@@ -31,23 +31,19 @@ use std::sync::LazyLock;
 
 use serde::Deserialize;
 
-use super::files::content_files;
 use super::settlements::{self, Building};
 use super::village_props;
 use mmorpg_core::Npc;
 use mmorpg_core::authoring::Entries;
+use mmorpg_core::content_files;
 use mmorpg_core::content_sources::{self as sources, File, Note, Sources, shape};
 use mmorpg_core::{ItemCategory, NpcId, NpcRoutine};
 
-/// The archetypes file, `content/greyhaven/archetypes.json`.
-const ARCHETYPES_PATH: &str = "greyhaven/archetypes.json";
-const ARCHETYPES: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../content/greyhaven/archetypes.json"
-));
+// The archetypes file, `content/greyhaven/archetypes.json`.
+mmorpg_core::content_file!(ARCHETYPES_PATH, ARCHETYPES = "greyhaven/archetypes.json");
 
 /// One file per migrated settlement; the stem is its name in kebab case.
-const SETTLEMENTS: [(&str, &str); 1] = content_files!("settlements": "fenford");
+const SETTLEMENTS: [(&str, &str); 1] = content_files!("greyhaven/settlements": "fenford");
 
 /// How near a person's post stands to its workplace: 12 m from the place's footprint.
 const WORK_REACH: i64 = 1_200;
@@ -637,7 +633,7 @@ pub(crate) fn files() -> Vec<File> {
         shape::<ArchetypesSource>,
     )];
     files.extend(File::dir(
-        "settlements",
+        "greyhaven/settlements",
         "settlement",
         &SETTLEMENTS,
         shape::<SettlementSource>,
@@ -650,7 +646,7 @@ pub(crate) fn files() -> Vec<File> {
 pub(crate) fn load(sources: Sources, npcs: &[Npc]) -> Result<Settlements, String> {
     parse(
         sources.text(ARCHETYPES_PATH, ARCHETYPES),
-        &sources.dir("settlements", &SETTLEMENTS),
+        &sources.dir("greyhaven/settlements", &SETTLEMENTS),
         npcs,
         &super::units::routines(),
     )

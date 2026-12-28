@@ -22,10 +22,10 @@ use std::sync::LazyLock;
 use serde::Deserialize;
 use strum::VariantArray;
 
-use super::files::content_files;
 use super::items::Catalog;
 use mmorpg_core::apprenticeship::{self, Drill};
 use mmorpg_core::authoring::Entries;
+use mmorpg_core::content_files;
 use mmorpg_core::content_sources::{self as sources, File, Note, Sources, shape};
 use mmorpg_core::{
     AidChore, AreaId, Confrontation, CreatureId, CreatureTemplate, CreatureTemplateId,
@@ -140,7 +140,7 @@ pub fn hooks() -> Vec<(String, QuestObjective)> {
 }
 
 /// One file per chain; the stem names it.
-const FILES: [(&str, &str); 13] = content_files!("quests":
+const FILES: [(&str, &str); 13] = content_files!("greyhaven/quests":
     "barrowdown", "fenford", "greyfang-watch", "hildas-cart", "lises-fold", "millbrook-farm",
     "southwood-hunt", "the-apprenticeship", "the-greyhaven-chain", "the-hamlets",
     "the-marshals-tasks", "the-sunken-shrine", "westmere-tarn",
@@ -960,7 +960,7 @@ fn check_handles(parsed: &Parsed, npcs: &[Npc]) -> Result<(), String> {
 
 /// The quest files the loaders read (#1591).
 pub(crate) fn files() -> Vec<File> {
-    File::dir("quests", "quests", &FILES, shape::<Source>)
+    File::dir("greyhaven/quests", "quests", &FILES, shape::<Source>)
 }
 
 /// The quests of `sources`, their names resolved against `templates`, `npcs` and `catalog`.
@@ -970,7 +970,12 @@ pub(crate) fn load(
     npcs: &[Npc],
     catalog: &Catalog,
 ) -> Result<Parsed, String> {
-    parse(&sources.dir("quests", &FILES), templates, npcs, catalog)
+    parse(
+        &sources.dir("greyhaven/quests", &FILES),
+        templates,
+        npcs,
+        catalog,
+    )
 }
 
 #[cfg(test)]

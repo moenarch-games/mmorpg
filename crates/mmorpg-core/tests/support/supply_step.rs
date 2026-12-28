@@ -2,7 +2,7 @@
 //! `patrols` supply patrols of three march north along their own straight roads for the whole
 //! measurement, each called out by its own player who then walks far off, while `idle` players
 //! stand far south. Each measured tick counts the supply step's work: patrols visited and members
-//! visited. Shared by `mmorpg-core`'s `supply_step` test and `supply_step_work` example. Counters
+//! visited. Shared by `mmorpg-core`'s `supply_step` test and `step_work` example. Counters
 //! only; nothing is timed.
 #![allow(dead_code)]
 

@@ -20,13 +20,13 @@ use std::sync::LazyLock;
 
 use serde::Deserialize;
 
-use super::files::content_files;
+use mmorpg_core::content_files;
 use mmorpg_core::content_sources::{self as sources, File, Sources, shape};
 use mmorpg_core::{CreatureBehaviour, CreatureSpawn, CreatureTemplate, Npc, NpcRole};
 use mmorpg_core::{CreatureId, NpcId};
 
 /// One file per named area with static units; the stem is the area's name in kebab case.
-const AREAS: [(&str, &str); 25] = content_files!("spawns":
+const AREAS: [(&str, &str); 25] = content_files!("greyhaven/spawns":
     "bandit-highlands", "barrowdown", "crown-foothills", "delving-heights", "delving-workings",
     "eastwater-fen", "farmland-and-hamlets", "fenford", "fenwater-crossing", "greyfang-approach",
     "greyfang-ridge", "greyfang-watch", "greyhaven-outpost", "hollowpine-reach", "hunters-camp",
@@ -442,14 +442,16 @@ fn check_handles(placed: &Placed) -> Result<(), String> {
 
 /// The area files the loaders read (#1591).
 pub(crate) fn files() -> Vec<File> {
-    File::dir("spawns", "spawns", &AREAS, shape::<AreaSource>)
+    File::dir("greyhaven/spawns", "spawns", &AREAS, shape::<AreaSource>)
 }
 
 /// The static units of `sources`, their templates resolved against `templates`.
 pub(crate) fn load(sources: Sources, templates: &[CreatureTemplate]) -> Result<Placed, String> {
-    parse(&sources.dir("spawns", &AREAS), templates, |[x, z]| {
-        super::area_at(x, z).map(|area| area.name().to_owned())
-    })
+    parse(
+        &sources.dir("greyhaven/spawns", &AREAS),
+        templates,
+        |[x, z]| super::area_at(x, z).map(|area| area.name().to_owned()),
+    )
 }
 
 #[cfg(test)]

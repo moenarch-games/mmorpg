@@ -45,6 +45,7 @@ pub mod economy;
 pub mod farmland;
 pub mod fen_pack;
 pub mod fenford;
+#[cfg(test)]
 mod files;
 pub(crate) mod finds;
 pub mod flock;

@@ -15,29 +15,9 @@ use mmorpg_core::raid::MAX_RAID_PHASES;
 use mmorpg_core::{DAY_TICKS, HOUR_TICKS};
 use mmorpg_core::{TICK_HZ, long_ticks_from_ms};
 
-macro_rules! source {
-    ($incident:literal) => {
-        (
-            $incident,
-            include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../content/greyhaven/incidents/",
-                $incident,
-                ".json"
-            )),
-        )
-    };
-}
-
-const FILES: Files<'static> = [
-    source!("raid"),
-    source!("cart"),
-    source!("hunt"),
-    source!("crossing"),
-    source!("supply"),
-    source!("flock"),
-    source!("patrol"),
-];
+const FILES: Files<'static> = mmorpg_core::content_files!("greyhaven/incidents":
+    "raid", "cart", "hunt", "crossing", "supply", "flock", "patrol",
+);
 
 fn path(incident: &str) -> String {
     format!("greyhaven/incidents/{incident}.json")
@@ -809,7 +789,7 @@ mod tests {
 
     #[test]
     fn unknown_fields_are_refused() {
-        let (name, text) = source!("hunt");
+        let [_, _, (name, text), ..] = FILES;
         let extra = text.replacen("\"version\": 1,", "\"version\": 1, \"surprise\": 1,", 1);
         assert!(within((name, &extra), parse_hunt).is_err());
     }

@@ -2,7 +2,7 @@
 //! warriors in Soldier's Discipline's courtyard lesson spar with the sparring partner, each on its
 //! threat table, while `idle` players stand in the Outpost. Each measured tick counts the release
 //! step's partner lookups and the threat entries it checked for a recruit out of the lesson.
-//! Shared by `mmorpg-core`'s `sparring_release` test and `sparring_release_work` example. Counters
+//! Shared by `mmorpg-core`'s `sparring_release` test and `step_work` example. Counters
 //! only; nothing is timed.
 #![allow(dead_code)]
 

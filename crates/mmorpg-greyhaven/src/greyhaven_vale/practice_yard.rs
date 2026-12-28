@@ -14,10 +14,7 @@ use mmorpg_core::training::{DUMMY_COUNT, Dummy, Yard};
 use mmorpg_core::{CreatureId, PropKind};
 use mmorpg_core::{CreatureSpawn, CreatureTemplate};
 
-const SOURCE: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../content/greyhaven/practice-yard.json"
-));
+mmorpg_core::content_file!(PATH, SOURCE = "greyhaven/practice-yard.json");
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
@@ -97,8 +94,6 @@ fn parse(source: &str, templates: &[CreatureTemplate]) -> Result<PracticeYard, S
         facing: source.facing.yaw()?,
     })
 }
-
-const PATH: &str = "greyhaven/practice-yard.json";
 
 /// The yard's file (#1591).
 pub(crate) fn files() -> Vec<File> {

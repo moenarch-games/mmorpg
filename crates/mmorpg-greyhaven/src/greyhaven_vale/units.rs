@@ -19,7 +19,7 @@ use mmorpg_core::{
 };
 use mmorpg_core::{CreatureTemplateId, NpcId, SeatId};
 
-use super::files::content_files;
+use mmorpg_core::content_files;
 use mmorpg_core::content_sources::{self as sources, File, Sources, shape};
 
 /// Creature templates by ID; each names exactly one template in `creatures/`.
@@ -117,7 +117,7 @@ pub const GRAVEYARD: [i32; 2] = [-2_000, 4_150];
 
 /// The creature templates (#1557, #1564): one committed file per [`CreatureFamily`], whose stem is
 /// the family's name, parsed once.
-const CREATURES: [(&str, &str); 19] = content_files!("creatures":
+const CREATURES: [(&str, &str); 19] = content_files!("greyhaven/creatures":
     "adder", "badger", "bat", "bear", "boar", "crayfish", "lurker", "lynx", "marauder",
     "mirefin", "ogre", "prop", "ram", "redbrand", "spider", "stag", "toad", "vermin", "wolf",
 );
@@ -304,7 +304,7 @@ fn parse_template(
 /// The creature files the loaders read (#1591).
 pub(crate) fn files() -> Vec<File> {
     File::dir(
-        "creatures",
+        "greyhaven/creatures",
         "creatures",
         &CREATURES,
         shape::<CreaturesSource>,
@@ -313,7 +313,7 @@ pub(crate) fn files() -> Vec<File> {
 
 /// Every creature template of `sources` and its foe, ordered by ID.
 pub(crate) fn load(sources: Sources) -> Result<Parsed, String> {
-    parse_templates(&sources.dir("creatures", &CREATURES))
+    parse_templates(&sources.dir("greyhaven/creatures", &CREATURES))
 }
 
 #[cfg(test)]
