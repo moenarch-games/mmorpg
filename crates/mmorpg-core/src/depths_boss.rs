@@ -27,6 +27,7 @@
 use std::collections::BTreeSet;
 
 use crate::creature::Life;
+use crate::rng::{FNV1A, fnv1a};
 use crate::snapshot::CreatureAi;
 use crate::{
     AbilityId, CharacterId, CreatureId, DepthsSpawn, EntityRef, ErrorCode, ItemId,
@@ -1010,16 +1011,8 @@ pub fn pick_winner<'a>(
 /// it cannot change across a retried or replayed settlement.
 #[must_use]
 pub fn roll_for(seed: u64, run_id: u64, drop: u8, character: &CharacterId) -> (u8, u32) {
-    let mut hash = 0xcbf2_9ce4_8422_2325_u64 ^ seed;
-    for byte in run_id
-        .to_be_bytes()
-        .into_iter()
-        .chain([drop])
-        .chain(character.as_str().bytes())
-    {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
+    let hash = fnv1a(FNV1A ^ seed, &run_id.to_be_bytes());
+    let hash = fnv1a(fnv1a(hash, &[drop]), character.as_str().as_bytes());
     let roll = u8::try_from(1 + (hash >> 40) % 100).unwrap_or(1);
     (roll, (hash & 0xffff_ffff) as u32)
 }

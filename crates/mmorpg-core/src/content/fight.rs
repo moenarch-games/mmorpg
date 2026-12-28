@@ -20,6 +20,7 @@ use std::sync::LazyLock;
 use sim_fight::MoveRef;
 
 use crate::content::sources::{self, File, Sources, shape};
+use crate::rng::{FNV1A, fnv1a};
 use crate::{AbilityId, PlayerClass};
 
 /// `[(stem, contents)]` of `content/fight/<directory>/<stem>.json`, compiled in.
@@ -70,9 +71,6 @@ pub const SLOTS: usize = sim_fight::SLOTS;
 pub struct FightWeapon(u8);
 
 impl FightWeapon {
-    /// How many fight weapons are written.
-    pub const COUNT: usize = WEAPONS.len();
-
     /// The fight weapon whose file is `name`.
     #[must_use]
     pub fn named(name: &str) -> Option<Self> {
@@ -276,15 +274,6 @@ pub(crate) fn files() -> Vec<File> {
     files
 }
 
-/// FNV-1a over `bytes`, continuing `hash`.
-fn fnv(mut hash: u64, bytes: &[u8]) -> u64 {
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    hash
-}
-
 /// The kit of `weapon`, with a shield or not, with `class`'s slots or none, and each of its
 /// moves' catalogue ability.
 fn compile_kit(
@@ -399,15 +388,15 @@ pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
         };
         kits.push(WeaponKits { alone, shielded });
     }
-    let mut fingerprint = 0xcbf2_9ce4_8422_2325;
+    let mut fingerprint = FNV1A;
     for text in [tuning, motions, foes_text].into_iter().chain(
         weapons
             .iter()
             .chain(&classes)
             .flat_map(|&(stem, text)| [stem, text]),
     ) {
-        fingerprint = fnv(fingerprint, text.as_bytes());
-        fingerprint = fnv(fingerprint, &[0]);
+        fingerprint = fnv1a(fingerprint, text.as_bytes());
+        fingerprint = fnv1a(fingerprint, &[0]);
     }
     Ok(FightRules {
         tuning: rules.tuning,
@@ -485,8 +474,8 @@ pub fn authored_rules() -> &'static FightRules {
             }
         }
         compiled.foes.sample_wolves();
-        compiled.fingerprint = fnv(compiled.fingerprint, sim_fight::clip::SWORD);
-        compiled.fingerprint = fnv(compiled.fingerprint, sim_fight::wolf::SAMPLES);
+        compiled.fingerprint = fnv1a(compiled.fingerprint, sim_fight::clip::SWORD);
+        compiled.fingerprint = fnv1a(compiled.fingerprint, sim_fight::wolf::SAMPLES);
         compiled
     });
     &AUTHORED

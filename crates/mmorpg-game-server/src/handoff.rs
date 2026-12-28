@@ -42,6 +42,7 @@ use mmorpg_characters::{
 use mmorpg_control_plane::{
     ControlPlaneError, EntityId, HandoffAuthority, HandoffPhase, HandoffTicket, ZoneLease,
 };
+use mmorpg_core::rng::{FNV1A, fnv1a};
 use mmorpg_core::{
     CharacterId, CharacterLocation, CharacterTransfer, PlayerId, TransferId, ZoneError, ZoneId,
     ZoneSimulation,
@@ -253,13 +254,7 @@ pub fn handoff_id(transfer_id: TransferId) -> mmorpg_control_plane::TransferId {
 /// control plane refuses the second), which fails closed.
 #[must_use]
 pub fn character_entity(character: &CharacterId) -> EntityId {
-    let hash = character
-        .as_str()
-        .bytes()
-        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-        });
-    EntityId::new(hash)
+    EntityId::new(fnv1a(FNV1A, character.as_str().as_bytes()))
 }
 
 /// The character-lease holder a zone lease grants.

@@ -67,20 +67,6 @@ impl HairStyle {
         Self::CurlyBun,
     ];
 
-    #[must_use]
-    pub const fn code(self) -> u8 {
-        self as u8
-    }
-
-    #[must_use]
-    pub const fn from_code(code: u8) -> Option<Self> {
-        if (code as usize) < Self::ALL.len() {
-            Some(Self::ALL[code as usize])
-        } else {
-            None
-        }
-    }
-
     /// The stable id the browser saves use (#376); the kit entry is `hair.<key>` except for
     /// parted (`hair.simple-parted`).
     #[must_use]
@@ -104,11 +90,6 @@ impl HairStyle {
             Self::CurlyBun => "curly-bun",
         }
     }
-
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|style| style.key() == key)
-    }
 }
 
 /// A hair colour: one of the kits' hair tints; the eyebrows and facial hair follow it unless
@@ -126,22 +107,6 @@ impl HairColour {
     /// Every colour in code order.
     pub const ALL: [Self; 4] = [Self::Brown, Self::Black, Self::Blond, Self::Grey];
 
-    #[must_use]
-    pub const fn code(self) -> u8 {
-        self as u8
-    }
-
-    #[must_use]
-    pub const fn from_code(code: u8) -> Option<Self> {
-        match code {
-            0 => Some(Self::Brown),
-            1 => Some(Self::Black),
-            2 => Some(Self::Blond),
-            3 => Some(Self::Grey),
-            _ => None,
-        }
-    }
-
     /// The stable id the browser saves used (#376).
     #[must_use]
     pub const fn key(self) -> &'static str {
@@ -151,11 +116,6 @@ impl HairColour {
             Self::Blond => "blond",
             Self::Grey => "grey",
         }
-    }
-
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|colour| colour.key() == key)
     }
 
     /// The code of an optional colour (#1373): 0 for none (follow the hair), else the colour's
@@ -210,20 +170,6 @@ impl FacialHair {
         Self::Walrus,
     ];
 
-    #[must_use]
-    pub const fn code(self) -> u8 {
-        self as u8
-    }
-
-    #[must_use]
-    pub const fn from_code(code: u8) -> Option<Self> {
-        if (code as usize) < Self::ALL.len() {
-            Some(Self::ALL[code as usize])
-        } else {
-            None
-        }
-    }
-
     /// The stable id saves use.
     #[must_use]
     pub const fn key(self) -> &'static str {
@@ -238,14 +184,8 @@ impl FacialHair {
             Self::Walrus => "walrus",
         }
     }
-
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|option| option.key() == key)
-    }
 }
 
-/// Number of face features.
 pub const FACE_FEATURES: usize = 4;
 
 /// One face feature (#411): the bundles' `humanoid-appearance.face` features, each with the
@@ -430,11 +370,6 @@ impl FaceControl {
             Self::MouthCorners => "mouthCorners",
         }
     }
-
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|control| control.key() == key)
-    }
 }
 
 /// An iris colour (#1372): one of the bodies' `complexion.irises`; brown is the eye's own.
@@ -462,20 +397,6 @@ impl Iris {
         Self::Grey,
     ];
 
-    #[must_use]
-    pub const fn code(self) -> u8 {
-        self as u8
-    }
-
-    #[must_use]
-    pub const fn from_code(code: u8) -> Option<Self> {
-        if (code as usize) < Self::ALL.len() {
-            Some(Self::ALL[code as usize])
-        } else {
-            None
-        }
-    }
-
     /// The stable id saves use; the bundles' option is `iris.<key>`.
     #[must_use]
     pub const fn key(self) -> &'static str {
@@ -488,11 +409,6 @@ impl Iris {
             Self::Blue => "blue",
             Self::Grey => "grey",
         }
-    }
-
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|iris| iris.key() == key)
     }
 }
 
@@ -518,20 +434,6 @@ impl Age {
         Self::Weathered,
     ];
 
-    #[must_use]
-    pub const fn code(self) -> u8 {
-        self as u8
-    }
-
-    #[must_use]
-    pub const fn from_code(code: u8) -> Option<Self> {
-        if (code as usize) < Self::ALL.len() {
-            Some(Self::ALL[code as usize])
-        } else {
-            None
-        }
-    }
-
     /// The stable id saves use.
     #[must_use]
     pub const fn key(self) -> &'static str {
@@ -554,11 +456,6 @@ impl Age {
             Self::Old => "age.old",
             Self::Weathered => "age.weathered",
         }
-    }
-
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|age| age.key() == key)
     }
 }
 
@@ -613,12 +510,37 @@ impl Mark {
             Self::NoseScar => "overlay.scar.nose",
         }
     }
-
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|mark| mark.key() == key)
-    }
 }
+
+/// `from_key` over a catalogue's `ALL` and `key`, and with `coded` its `code` and `from_code`: its place in `ALL`.
+macro_rules! catalogue {
+    ($($option:ident),+) => {$(impl $option {
+        #[must_use]
+        pub fn from_key(key: &str) -> Option<Self> {
+            Self::ALL.into_iter().find(|option| option.key() == key)
+        }
+    })+};
+    (coded $($option:ident),+) => {
+        catalogue!($($option),+);
+        $(impl $option {
+            #[must_use]
+            pub const fn code(self) -> u8 {
+                self as u8
+            }
+
+            #[must_use]
+            pub const fn from_code(code: u8) -> Option<Self> {
+                if (code as usize) < Self::ALL.len() {
+                    Some(Self::ALL[code as usize])
+                } else {
+                    None
+                }
+            }
+        })+
+    };
+}
+catalogue!(coded HairStyle, HairColour, FacialHair, Iris, Age);
+catalogue!(FaceControl, Mark);
 
 /// A face's fine detail (#1372): the continuous controls, iris, age and marks. Every value is a
 /// byte: a control's `0..=255` spans `[0, 1]` with [`FaceDetail::NEUTRAL`] exactly 0.5 (as the
@@ -651,7 +573,6 @@ impl FaceDetail {
         marks: [0; MARKS],
     };
 
-    /// The control's byte.
     #[must_use]
     pub const fn control(&self, control: FaceControl) -> u8 {
         self.controls[control as usize]
@@ -783,7 +704,6 @@ impl Default for AppearanceView {
 }
 
 impl AppearanceView {
-    /// The default look's view.
     pub const DEFAULT: Self = Self {
         hair: HairStyle::Parted,
         hair_colour: HairColour::Brown,
@@ -808,9 +728,7 @@ impl AppearanceView {
     /// order): [`Self::NEUTRAL_MORPH`] is exactly 0.5, 0 and 255 the ends.
     #[must_use]
     pub fn morph(&self, index: usize) -> f32 {
-        let signed = ((f32::from(self.morphs[index]) - f32::from(Self::NEUTRAL_MORPH)) / 127.)
-            .clamp(-1., 1.);
-        0.5 + signed / 2.
+        byte_value(self.morphs[index])
     }
 }
 
@@ -854,7 +772,6 @@ impl crate::ZoneSimulation {
         Ok(())
     }
 
-    /// `player_id`'s appearance.
     #[must_use]
     pub fn player_appearance(&self, player_id: crate::PlayerId) -> Option<Appearance> {
         self.players.get(&player_id).map(|player| player.appearance)

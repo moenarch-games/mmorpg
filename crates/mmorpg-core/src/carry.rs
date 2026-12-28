@@ -301,7 +301,7 @@ impl ZoneSimulation {
         let Some(feet) = self.footing(player_id)? else {
             return Ok(Some((ErrorCode::NoFooting, None)));
         };
-        match source {
+        let source = match source {
             Some(source) => {
                 let content = Arc::clone(&self.content);
                 let Some(spot) = content.load_spot(source) else {
@@ -316,23 +316,21 @@ impl ZoneSimulation {
                 if self.loads.len() >= MAX_ZONE_LOADS && !self.loads.contains_key(&player_id) {
                     return Ok(Some((ErrorCode::InvalidTarget, None)));
                 }
+                source
             }
             None => {
-                let Some(placed) = self.loads.get(&player_id).and_then(|load| load.placed) else {
+                let Some((source, placed)) = self
+                    .loads
+                    .get(&player_id)
+                    .and_then(|load| Some((load.source, load.placed?)))
+                else {
                     return Ok(Some((ErrorCode::InvalidTarget, None)));
                 };
                 if !within(placed.at, LOAD_REACH_UNITS, feet) {
                     return Ok(Some((ErrorCode::OutOfRange, None)));
                 }
+                source
             }
-        }
-        let source = match source {
-            Some(source) => source,
-            None => self
-                .loads
-                .get(&player_id)
-                .map(|load| load.source)
-                .ok_or_else(|| ZoneError::new("lifted load is absent"))?,
         };
         self.loads.insert(
             player_id,

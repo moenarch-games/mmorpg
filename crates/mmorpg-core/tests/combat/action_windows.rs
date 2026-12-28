@@ -18,7 +18,9 @@ fn a_50_ms_buffer_and_200_ms_window_resolve_on_whole_60_hz_ticks() {
     assert_eq!(WINDOW.buffer_ticks(), 3);
     assert_eq!(WINDOW.open_after_ticks(), 12);
     assert_eq!(WINDOW.actionable_ticks(), 12);
-    let statuses: Vec<_> = (0..=26).map(|elapsed| WINDOW.status_at(elapsed)).collect();
+    let statuses: Vec<_> = (0..=26)
+        .map(|elapsed| WINDOW.ticks().status_at(elapsed))
+        .collect();
     let too_early = EdgeStatus::Blocked(BlockReason::TooEarly);
     let expired = EdgeStatus::Blocked(BlockReason::Expired);
     // Ticks 0–8 (0–133 ms after the anchor) are too early.

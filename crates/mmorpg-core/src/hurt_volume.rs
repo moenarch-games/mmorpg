@@ -996,7 +996,9 @@ impl ZoneSimulation {
                         reach.is_some_and(|reach| reach.may_touch(feet, facing, bound))
                     })
                     .flatten()
-                    .is_some_and(|body| blow.covers(feet, facing, None, &body, &mut work))
+                    .is_some_and(|body| {
+                        blow.covers_frames(feet, facing, None, &body, 0..usize::MAX, &mut work)
+                    })
                 }
                 // A companion beast bites with its own head.
                 _ => hurt::blow_point(plan, false).is_some_and(|point| {

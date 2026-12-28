@@ -94,9 +94,26 @@ pub const fn splitmix64(value: u64) -> u64 {
     splitmix64_finish(value.wrapping_add(GAMMA))
 }
 
+/// The start value of [`fnv1a`].
+pub const FNV1A: u64 = 0xcbf2_9ce4_8422_2325;
+
+/// 64-bit FNV-1a over `bytes`, continuing `hash` (not security). Saves, identities and content
+/// revisions hold its output, so it never changes.
+#[must_use]
+pub fn fnv1a(hash: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(hash, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fnv1a_is_pinned() {
+        assert_eq!(fnv1a(FNV1A, b"foobar"), 0x8594_4171_f739_67e8);
+    }
 
     #[test]
     fn the_stream_is_pinned_and_resumable() {

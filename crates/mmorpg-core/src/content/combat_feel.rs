@@ -4,7 +4,7 @@
 //! of the content revision); the hit-stop, the hit feedback and the hit sounds' weights are
 //! presentation only ([`CombatFeel`]) and stay out of the revision.
 
-use std::sync::{LazyLock, PoisonError, RwLock};
+use std::sync::LazyLock;
 
 use serde::Deserialize;
 
@@ -263,26 +263,11 @@ pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
 static FEEL: LazyLock<CombatFeel> =
     LazyLock::new(|| load(sources::active()).expect("committed combat feel is valid"));
 
-/// The dev feel panel's live combat feel (#1763), over the file's while set.
-static LIVE: RwLock<Option<CombatFeel>> = RwLock::new(None);
-
 /// The combat feel every authored zone and both clients start from: the tuning file's, or while
-/// a dev feel panel tunes it live ([`set_live`]), the panel's.
+/// a dev feel panel tunes it live ([`super::feel::set_live`]), the panel's.
 #[must_use]
 pub fn combat() -> CombatFeel {
-    live().unwrap_or(*FEEL)
-}
-
-/// The combat feel a dev feel panel set, if any.
-#[must_use]
-pub fn live() -> Option<CombatFeel> {
-    *LIVE.read().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// A dev feel panel's live combat feel (#1763), `None` to go back to the file's. Network hosts
-/// never set it.
-pub fn set_live(feel: Option<CombatFeel>) {
-    *LIVE.write().unwrap_or_else(PoisonError::into_inner) = feel;
+    super::feel::live().map_or(*FEEL, |(_, combat)| combat)
 }
 
 /// The tuning file's text: the compiled-in file, or the tuning loop's installed edit (#1591).

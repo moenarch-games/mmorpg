@@ -63,9 +63,7 @@ pub struct BoulderState {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CanonicalBoulder {
     pub creature_id: CreatureId,
-    pub spin: [f32; 3],
-    pub pusher: Option<PlayerId>,
-    pub idle: u16,
+    pub state: BoulderState,
 }
 
 /// A walking unit shouldering a boulder this tick.
@@ -392,12 +390,9 @@ impl ZoneSimulation {
         self.prop_motion
             .iter()
             .filter_map(|(&creature_id, motion)| {
-                motion.boulder.map(|state| CanonicalBoulder {
-                    creature_id,
-                    spin: state.spin,
-                    pusher: state.pusher,
-                    idle: state.idle,
-                })
+                motion
+                    .boulder
+                    .map(|state| CanonicalBoulder { creature_id, state })
             })
             .collect()
     }
@@ -413,18 +408,14 @@ impl ZoneSimulation {
             return Err(ZoneError::new("snapshot boulders do not match the zone"));
         }
         for (record, id) in boulders.iter().zip(expected) {
-            if record.creature_id != id || !record.spin.iter().all(|axis| axis.is_finite()) {
+            if record.creature_id != id || !record.state.spin.iter().all(|axis| axis.is_finite()) {
                 return Err(ZoneError::new("snapshot boulders do not match the zone"));
             }
             let motion = self
                 .prop_motion
                 .get_mut(&id)
                 .ok_or_else(|| ZoneError::new("snapshot boulders do not match the zone"))?;
-            motion.boulder = Some(BoulderState {
-                spin: record.spin,
-                pusher: record.pusher,
-                idle: record.idle,
-            });
+            motion.boulder = Some(record.state);
         }
         Ok(())
     }

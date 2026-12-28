@@ -21,7 +21,7 @@ use crate::reach::xz_distance_squared;
 use crate::snapshot::{CreatureAi, PlayerIntent};
 use crate::unit::{
     COMBAT_LINGER_TICKS, CORPSE_TICKS, REGEN_DELAY_TICKS, REGEN_INTERVAL_TICKS, REGEN_PERCENT,
-    RELEASE_HEALTH_PERCENT, SWING_BAND_UNITS, Swing, percent_of, roll_swing_detail,
+    RELEASE_HEALTH_PERCENT, Swing, percent_of, roll_swing_detail,
 };
 use crate::zone::{Axis, physics_error};
 use crate::{
@@ -163,18 +163,6 @@ impl BasicTrace {
         )
     }
 
-    /// Whether the slash passes within its thickness of one of `body`'s volumes (#1539).
-    pub(crate) fn covers(
-        &self,
-        feet: Vec3i,
-        facing: u16,
-        aim: Option<i16>,
-        body: &PlacedHurt,
-        work: &mut HurtWork,
-    ) -> bool {
-        self.covers_frames(feet, facing, aim, body, 0..usize::MAX, work)
-    }
-
     /// The first accepted contact in these frames, using the same capsule predicate as coverage,
     /// and the blade tip's direction of travel through that frame.
     pub(crate) fn contact(
@@ -218,15 +206,8 @@ impl BasicTrace {
         frames: std::ops::Range<usize>,
         work: &mut HurtWork,
     ) -> bool {
-        let count = self.trace.segments.len();
-        let frames = frames.start.min(count)..frames.end.min(count);
-        if frames.is_empty() {
-            return false;
-        }
-        let slash = self.placed(feet, facing, aim, body);
-        slash.segments[frames]
-            .iter()
-            .any(|&ends| body.touches_segment(ends, slash.radius, work))
+        self.contact(feet, facing, aim, body, frames, work)
+            .is_some()
     }
 }
 
@@ -1125,25 +1106,11 @@ impl ZoneSimulation {
 
     /// Every unit the player may attack within `reach` (XZ centre distance)
     /// and `half_width` either side of `facing`, in `EntityRef` order. A
-    /// `melee` attack covers only bodies overlapping [`SWING_BAND_UNITS`] and
-    /// needs line of sight to another player; any other needs it to every unit,
+    /// melee attack covers only bodies overlapping its height `band` and
+    /// needs line of sight to another player; any other (`None`) needs it to every unit,
     /// unless lobbed `over_cover` (a throw, #884).
     /// The geometry is `sim-combat`'s shared [`swing`] test (#754).
-    pub(crate) fn facing_coverage(
-        &self,
-        player_id: PlayerId,
-        facing: u16,
-        reach: i32,
-        half_width: u16,
-        melee: bool,
-        over_cover: bool,
-    ) -> Result<Vec<EntityRef>, ZoneError> {
-        let band = melee.then_some(SWING_BAND_UNITS);
-        self.coverage(player_id, facing, reach, half_width, band, over_cover)
-    }
-
-    /// [`Self::facing_coverage`] with a melee attack's height `band`, `None` for any other.
-    fn coverage(
+    pub(crate) fn coverage(
         &self,
         player_id: PlayerId,
         facing: u16,
@@ -2023,59 +1990,39 @@ impl ZoneSimulation {
         if let Some(creature) = self.creatures.get_mut(&creature_id) {
             creature.combat_timer = COMBAT_LINGER_TICKS;
         }
-        // A charge or heavy attack the hit table turns aside misses like a dodged one (#1770).
-        if matches!(swing, Swing::Miss) {
+        let Swing::Hit { amount, critical } = swing else {
+            // A charge or heavy attack the hit table turns aside misses like a dodged one (#1770).
             self.wind(creature_id, template.family, attack);
-        }
+            self.creature_whiffs(source, (target, victim));
+            return Ok(());
+        };
         let player_id = match victim {
             Ok(player_id) => player_id,
             Err(minion) => {
-                return match swing {
-                    Swing::Miss => {
-                        if let Some(summoner) = self.controller(target) {
-                            self.notify(summoner, ZoneEvent::Miss { source, target });
-                        }
-                        Ok(())
-                    }
-                    Swing::Hit { amount, critical } => {
-                        self.damage_minion(source, minion, u32::from(amount), critical)
-                    }
-                };
+                return self.damage_minion(source, minion, u32::from(amount), critical);
             }
         };
-        match swing {
-            Swing::Miss => {
-                let Some(player) = self.players.get_mut(&player_id) else {
-                    return Ok(());
-                };
-                player.combat_timer = COMBAT_LINGER_TICKS;
-                push_event(&mut player.events, ZoneEvent::Miss { source, target });
-                Ok(())
-            }
-            Swing::Hit { amount, critical } => {
-                if self.block_player_melee(source, player_id, amount, None)? {
-                    return Ok(());
-                }
-                // A Warden's stance exposes or braces it (#155).
-                let amount = self.stance_exposure(player_id, u32::from(amount))?;
-                self.creature_damages_player(creature_id, player_id, amount, critical)?;
-                // A ram's butt (#999) shoves its target on along the rush, a forced move the
-                // world resolves: a rock or wall stops it, and the usual immunity follows.
-                if template.family.shoves_on_contact()
-                    && let Some(creature) = self.creatures.get(&creature_id)
-                {
-                    let (x, z) = crate::trig::direction(creature.facing);
-                    self.knock_back(
-                        target,
-                        [i64::from(x), i64::from(z)],
-                        crate::RAM_SHOVE_UNITS,
-                        None,
-                        crate::HitReaction::Shove,
-                    );
-                }
-                Ok(())
-            }
+        if self.block_player_melee(source, player_id, amount, None)? {
+            return Ok(());
         }
+        // A Warden's stance exposes or braces it (#155).
+        let amount = self.stance_exposure(player_id, u32::from(amount))?;
+        self.creature_damages_player(creature_id, player_id, amount, critical)?;
+        // A ram's butt (#999) shoves its target on along the rush, a forced move the
+        // world resolves: a rock or wall stops it, and the usual immunity follows.
+        if template.family.shoves_on_contact()
+            && let Some(creature) = self.creatures.get(&creature_id)
+        {
+            let (x, z) = crate::trig::direction(creature.facing);
+            self.knock_back(
+                target,
+                [i64::from(x), i64::from(z)],
+                crate::RAM_SHOVE_UNITS,
+                None,
+                crate::HitReaction::Shove,
+            );
+        }
+        Ok(())
     }
 
     /// Shared shield impact and feedback for creature and player melee attacks.
@@ -2531,16 +2478,7 @@ impl ZoneSimulation {
             };
             // A prop (#288) stands again only once no unit stands on its spot; night raiders
             // (#530) only when an incident commits them.
-            let waits_for_incident = crate::apprenticeship::reserved(&content, creature_id)
-                || content.is_raider(creature_id)
-                || content.is_depths_creature(creature_id)
-                || content.is_hunt_beast(creature_id)
-                || content.is_cart_bandit(creature_id)
-                || content.is_confrontation_foe(creature_id)
-                || content.is_prowler(creature_id)
-                || content.supply_patrol_of(creature_id).is_some()
-                || content.crossing_of(creature_id).is_some()
-                || content.is_lure_risen(creature_id);
+            let waits_for_incident = self.waits_for_incident(creature_id);
             if let Life::Despawned { died_at } = creature.life
                 && !waits_for_incident
                 && now >= died_at.saturating_add(u64::from(template.respawn_ticks))

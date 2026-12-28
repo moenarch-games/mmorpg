@@ -150,7 +150,7 @@ fn roll(zone: &mut ZoneSimulation, pusher: Option<u32>) -> Vec<ZoneEvent> {
             .unwrap();
         boulder.position = [0.0, boulder.position[1], 200.0];
         boulder.velocity = [0.0, 0.0, 8.0];
-        state.boulders[0].pusher = pusher;
+        state.boulders[0].state.pusher = pusher;
         // The boar back on its spot, 4 m ahead.
         let boar = state
             .creatures

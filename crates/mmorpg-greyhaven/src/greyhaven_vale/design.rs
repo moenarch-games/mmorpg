@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 
 use serde::Deserialize;
 
+use mmorpg_core::rng::{FNV1A, fnv1a};
 use mmorpg_core::trig::isqrt;
 use mmorpg_core::{Terrain, WaterChannel, WaterVolume};
 
@@ -187,13 +188,6 @@ pub struct Design {
     pub rockfields: Vec<Rockfield>,
     /// The hand-authored heart's outline (#816), rounded into curves, in units.
     pub heart: Vec<[i32; 2]>,
-}
-
-/// A stable seed from a name.
-fn seed_of(name: &str) -> u64 {
-    name.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    })
 }
 
 /// River surfaces drop by at most this much between consecutive reaches.
@@ -388,7 +382,7 @@ fn parse(design: &str, terrain: &str) -> Result<Design, String> {
         .forests
         .into_iter()
         .map(|forest| Forest {
-            seed: seed_of(&forest.name),
+            seed: fnv1a(FNV1A, forest.name.as_bytes()),
             name: forest.name,
             species: forest.species,
             spacing: units(forest.spacing),
@@ -400,7 +394,7 @@ fn parse(design: &str, terrain: &str) -> Result<Design, String> {
         .rockfields
         .into_iter()
         .map(|field| Rockfield {
-            seed: seed_of(&field.name),
+            seed: fnv1a(FNV1A, field.name.as_bytes()),
             name: field.name,
             spacing: units(field.spacing),
             cover: field.cover.min(100),

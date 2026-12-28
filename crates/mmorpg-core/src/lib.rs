@@ -144,7 +144,7 @@ pub use appearance::{
 pub use areas::{Area, AreaId, MAX_AREA_NAME_BYTES, ZoneAreas};
 pub use aura::{Aura, CastState, Cooldown};
 pub use boss::{BossEncounter, BossRules, MAX_ENCOUNTER_PLAYERS, MAX_SCALING_PARTICIPANTS};
-pub use boulder::{CanonicalBoulder, IMPACT_SPEED, RETURN_TICKS, WALK_PUSH_SPEED};
+pub use boulder::{BoulderState, CanonicalBoulder, IMPACT_SPEED, RETURN_TICKS, WALK_PUSH_SPEED};
 pub use breakable::{
     DEBRIS_TICKS, Debris, DebrisPiece, DebrisView, EXPLOSION_DAMAGE, EXPLOSION_KNOCKBACK_UNITS,
     EXPLOSION_RADIUS_UNITS, MAX_DEBRIS, MAX_DEBRIS_PER_TICK, MAX_VISIBLE_DEBRIS, debris_pieces,
@@ -681,19 +681,17 @@ pub enum ZoneCommand {
 }
 
 /// The authoritative feel a dev feel panel tunes live (#1763): the walk and the combat rules,
-/// while the panel set either. A client's local zones retune to it
+/// while the panel set them. A client's local zones retune to it
 /// ([`ZoneSimulation::retune`]) at the same tick boundary; network hosts never read it.
 #[must_use]
 pub fn live_tuning() -> Option<(WalkFeel, CombatRules)> {
-    (content::feel::live().is_some() || content::combat_feel::live().is_some())
-        .then(|| (movement_feel().walk, combat_feel().rules))
+    content::feel::live().map(|(movement, combat)| (movement.walk, combat.rules))
 }
 
 /// A dev feel panel's live movement and combat feel (#1763), `None` for the tuning file's. The
 /// presentation reads it at once; local zones retune to its authoritative part.
-pub fn set_live_feel(movement: Option<MovementFeel>, combat: Option<CombatFeel>) {
-    content::feel::set_live(movement);
-    content::combat_feel::set_live(combat);
+pub fn set_live_feel(feel: Option<(MovementFeel, CombatFeel)>) {
+    content::feel::set_live(feel);
 }
 
 /// The movement and combat feel files' text (#1763): what a feel panel starts from and saves
