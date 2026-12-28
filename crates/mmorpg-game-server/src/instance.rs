@@ -17,8 +17,9 @@ use game_server::{
 };
 use mmorpg_control_plane::ZoneLease;
 use mmorpg_control_plane::instance::{
-    EntryCandidate, InstanceAuthority, SlotReport, ThresholdAnswer, entry_candidates,
+    EntryCandidate, InstanceDirectory, SlotReport, ThresholdAnswer, entry_candidates,
 };
+use mmorpg_control_plane::shared_directory::DirectoryAuthority;
 use mmorpg_core::{
     BossReport, CharacterId, CharacterLocation, DepthsRunStart, ErrorCode, PlayerId,
     ThresholdRequest, ZoneId,
@@ -283,7 +284,7 @@ pub struct InstanceService {
     host: LiveMatchHost<ZoneGameServerAdapter>,
     runtime: tokio::runtime::Handle,
     /// Owns a blocking PostgreSQL client in a durable host, dropped off the runtime.
-    authority: OffRuntime<Mutex<Box<dyn InstanceAuthority + Send>>>,
+    authority: OffRuntime<Mutex<Box<dyn DirectoryAuthority<InstanceDirectory> + Send>>>,
     zones: BTreeMap<MatchId, InstanceZone>,
     /// The instance slots of `zones`, registered with the directory every pass.
     slots: Vec<ZoneId>,
@@ -298,7 +299,7 @@ impl InstanceService {
     #[must_use]
     pub fn new(
         host: LiveMatchHost<ZoneGameServerAdapter>,
-        authority: Box<dyn InstanceAuthority + Send>,
+        authority: Box<dyn DirectoryAuthority<InstanceDirectory> + Send>,
         zones: BTreeMap<MatchId, InstanceZone>,
         grace: Duration,
     ) -> Arc<Self> {
@@ -350,7 +351,7 @@ impl InstanceService {
     fn transact(
         &self,
         zone: &InstanceZone,
-        body: &mut dyn FnMut(&mut mmorpg_control_plane::instance::InstanceDirectory, u64),
+        body: &mut dyn FnMut(&mut InstanceDirectory, u64),
     ) -> Result<(), String> {
         self.authority
             .lock()

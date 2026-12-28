@@ -32,27 +32,15 @@ use rustls::{
 };
 use tokio_postgres_rustls::MakeRustlsConnect;
 
-/// What a connection string's `sslmode` asks of TLS.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum TlsMode {
-    /// Plain connections: `sslmode` unset or `disable`.
-    Disabled,
-    /// TLS when the server offers it: `allow` or `prefer`.
-    Preferred,
-    /// TLS or no connection: `require`, `verify-ca` or `verify-full`.
-    Required,
-}
-
-impl TlsMode {
-    fn parse(value: Option<&str>) -> Result<Self, ConnectError> {
-        match value {
-            None | Some("disable") => Ok(Self::Disabled),
-            Some("allow" | "prefer") => Ok(Self::Preferred),
-            Some("require" | "verify-ca" | "verify-full") => Ok(Self::Required),
-            Some(other) => Err(ConnectError::Config(format!(
-                "sslmode `{other}` must be disable, allow, prefer, require, verify-ca or verify-full"
-            ))),
-        }
+/// The driver's TLS mode for a connection string's `sslmode` (the table above).
+fn ssl_mode(value: Option<&str>) -> Result<SslMode, ConnectError> {
+    match value {
+        None | Some("disable") => Ok(SslMode::Disable),
+        Some("allow" | "prefer") => Ok(SslMode::Prefer),
+        Some("require" | "verify-ca" | "verify-full") => Ok(SslMode::Require),
+        Some(other) => Err(ConnectError::Config(format!(
+            "sslmode `{other}` must be disable, allow, prefer, require, verify-ca or verify-full"
+        ))),
     }
 }
 
@@ -60,43 +48,28 @@ impl TlsMode {
 pub struct Target {
     config: Config,
     tls: Tls,
-    mode: TlsMode,
 }
 
 impl Target {
     /// Parses `url`, building the TLS connector when `sslmode` asks for one.
     pub fn parse(url: &str) -> Result<Self, ConnectError> {
         let options = TlsOptions::split(url)?;
-        let mode = TlsMode::parse(options.mode.as_deref())?;
+        let mode = ssl_mode(options.mode.as_deref())?;
         let mut config: Config = options
             .rest
             .parse()
             .map_err(|error| ConnectError::Config(format!("invalid connection string: {error}")))?;
-        let tls = match mode {
-            TlsMode::Disabled => {
-                config.ssl_mode(SslMode::Disable);
-                Tls(None)
-            }
-            TlsMode::Preferred => {
-                config.ssl_mode(SslMode::Prefer);
-                Tls(Some(connector(options.root_cert.as_deref())?))
-            }
-            TlsMode::Required => {
-                config.ssl_mode(SslMode::Require);
-                Tls(Some(connector(options.root_cert.as_deref())?))
-            }
-        };
-        Ok(Self { config, tls, mode })
+        config.ssl_mode(mode);
+        let tls = Tls(match mode {
+            SslMode::Disable => None,
+            _ => Some(connector(options.root_cert.as_deref())?),
+        });
+        Ok(Self { config, tls })
     }
 
     /// The driver configuration, for timeouts and other connection options.
     pub fn config_mut(&mut self) -> &mut Config {
         &mut self.config
-    }
-
-    #[must_use]
-    pub fn tls_mode(&self) -> TlsMode {
-        self.mode
     }
 
     /// Opens one connection, with a [`Canceller`] that reaches it through the same connector.
@@ -457,49 +430,24 @@ mod tests {
 
     #[test]
     fn sslmode_selects_the_connector() {
-        for (url, mode, ssl) in [
-            ("postgres://db/app", TlsMode::Disabled, SslMode::Disable),
-            (
-                "host=db sslmode=disable",
-                TlsMode::Disabled,
-                SslMode::Disable,
-            ),
-            (
-                "postgres://db/app?sslmode=prefer",
-                TlsMode::Preferred,
-                SslMode::Prefer,
-            ),
-            (
-                "postgres://db/app?sslmode=allow",
-                TlsMode::Preferred,
-                SslMode::Prefer,
-            ),
-            (
-                "postgres://db/app?sslmode=require",
-                TlsMode::Required,
-                SslMode::Require,
-            ),
-            (
-                "postgres://db/app?sslmode=verify-ca",
-                TlsMode::Required,
-                SslMode::Require,
-            ),
-            (
-                "postgres://db/app?sslmode=verify-full",
-                TlsMode::Required,
-                SslMode::Require,
-            ),
+        for (url, ssl) in [
+            ("postgres://db/app", SslMode::Disable),
+            ("host=db sslmode=disable", SslMode::Disable),
+            ("postgres://db/app?sslmode=prefer", SslMode::Prefer),
+            ("postgres://db/app?sslmode=allow", SslMode::Prefer),
+            ("postgres://db/app?sslmode=require", SslMode::Require),
+            ("postgres://db/app?sslmode=verify-ca", SslMode::Require),
+            ("postgres://db/app?sslmode=verify-full", SslMode::Require),
         ] {
-            let url = if mode == TlsMode::Disabled {
+            let url = if ssl == SslMode::Disable {
                 url.to_owned()
             } else {
                 // A named authority, so the test does not depend on the system store.
                 format!("{url}&sslrootcert={CA}").replace(' ', "%20")
             };
             let target = Target::parse(&url).unwrap();
-            assert_eq!(target.tls_mode(), mode, "{url}");
             assert_eq!(target.config.get_ssl_mode(), ssl, "{url}");
-            assert_eq!(target.tls.0.is_some(), mode != TlsMode::Disabled, "{url}");
+            assert_eq!(target.tls.0.is_some(), ssl != SslMode::Disable, "{url}");
         }
     }
 

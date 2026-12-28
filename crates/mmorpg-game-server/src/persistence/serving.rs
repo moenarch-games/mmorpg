@@ -29,7 +29,9 @@ use game_server::{
     SnapshotCommitBatch, SnapshotCommitFuture, SnapshotCommitter, SnapshotPersistence,
 };
 use mmorpg_characters::{CharacterLease, StoreError};
+use mmorpg_control_plane::party::{LocalParties, PartyDirectory};
 use mmorpg_control_plane::postgres::{PostgresHandoffs, PostgresInstances, PostgresParties};
+use mmorpg_control_plane::shared_directory::DirectoryAuthority;
 use mmorpg_core::{CharacterId, ZoneId};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -1266,18 +1268,13 @@ async fn serve_durable(
             return Err(cause.into());
         }
     };
-    let (party_authority, handoff_parts): (
-        Box<dyn mmorpg_control_plane::party::PartyAuthority + Send>,
-        _,
-    ) = match handoff_databases {
-        Some((records, purger, parties, instances)) => {
-            (Box::new(parties), Some((records, purger, instances)))
-        }
-        None => (
-            Box::new(mmorpg_control_plane::party::LocalParties::new()),
-            None,
-        ),
-    };
+    let (party_authority, handoff_parts): (Box<dyn DirectoryAuthority<PartyDirectory> + Send>, _) =
+        match handoff_databases {
+            Some((records, purger, parties, instances)) => {
+                (Box::new(parties), Some((records, purger, instances)))
+            }
+            None => (Box::new(LocalParties::new()), None),
+        };
     let parties = crate::party::PartyService::new(host.clone(), party_authority, party_zones);
     spawn_dropping_off_runtime(Arc::clone(&parties).run());
 

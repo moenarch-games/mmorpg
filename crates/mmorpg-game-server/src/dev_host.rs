@@ -7,7 +7,6 @@ use game_server::{
     prepare_live_match_host_for_recovery,
 };
 use mmorpg_characters::EntryBackend;
-use mmorpg_control_plane::party::PartyAuthority;
 use mmorpg_core::ZoneId;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -224,8 +223,7 @@ async fn serve_characters_managed<B: EntryBackend + Send + Sync + 'static>(
         ended,
     } = restored;
     let host = prepared.host();
-    let party_authority: Box<dyn PartyAuthority + Send> =
-        Box::new(mmorpg_control_plane::party::LocalParties::new());
+    let party_authority = Box::new(mmorpg_control_plane::party::LocalParties::new());
     let mut party_zones = BTreeMap::new();
     for (id, channel) in party_channels {
         let zone = crate::match_zone(&id)?;

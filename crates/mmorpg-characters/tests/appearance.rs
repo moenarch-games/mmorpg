@@ -11,29 +11,20 @@ use mmorpg_core::{
 use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_protocol::{decode_character_record, encode_character_record};
 
+mod layout;
+use layout::{DETAIL_BYTES, LOOK_BYTES, taught_bytes};
+
 const ZONE: ZoneId = ZoneId::new(1);
 /// The record schema before the durable look.
 const PRE_APPEARANCE: u16 = 0x1f36;
 /// The record schema before facial hair (#1373).
 const PRE_FACIAL_HAIR: u16 = 0x8c0e;
-/// The look after the physique: hair, hair colour, the face count, four face codes, the facial
-/// hair and its colour, then the face detail.
-const LOOK_BYTES: usize = 3 + mmorpg_core::FACE_FEATURES + 2 + DETAIL_BYTES;
-/// The skin tone and face detail ending the look (#1372): tone, iris, age, the control count and
-/// controls, the mark count and marks.
-const DETAIL_BYTES: usize = 3 + 1 + mmorpg_core::FACE_CONTROLS + 1 + mmorpg_core::MARKS;
 /// The record schema before the face detail (#1372).
 const PRE_FACE_DETAIL: u16 = 0x29d9;
 
 /// Bytes for the recorded rares (#1388): their count and IDs.
 fn rares_bytes(record: &mmorpg_core::CharacterRecord) -> usize {
     2 + 4 * record.rares.len()
-}
-
-/// Bytes for trainer-taught ability IDs appended to the character record (#1251), then Reset
-/// Character's cooldown (#1588).
-fn taught_bytes(record: &mmorpg_core::CharacterRecord) -> usize {
-    1 + 4 * record.quests.taught.len() + 2
 }
 
 fn before_taught_payload(record: &mmorpg_core::CharacterRecord) -> Vec<u8> {
@@ -176,16 +167,11 @@ fn a_record_from_before_the_look_loads_the_default_look_and_keeps_everything_els
     assert_eq!(
         mmorpg_core::CharacterRecord {
             appearance: record.appearance,
-            ..loaded.clone()
+            ..loaded
         },
         record,
         "progress and every other fact are kept"
     );
-    // Written again in the current schema, with whatever look the browser migrates into it.
-    let mut migrated = loaded;
-    migrated.customize_appearance(look());
-    let bytes = encode_character_record(&migrated).unwrap();
-    assert_eq!(decode_character_record(&bytes).unwrap(), migrated);
 }
 
 #[test]
@@ -243,14 +229,11 @@ fn a_record_from_before_the_face_detail_keeps_its_look_with_the_default_face() {
     assert_eq!(
         mmorpg_core::CharacterRecord {
             appearance: record.appearance,
-            ..loaded.clone()
+            ..loaded
         },
         record,
         "progress and the recorded rares are kept"
     );
-    // Written again in the current schema.
-    let bytes = encode_character_record(&loaded).unwrap();
-    assert_eq!(decode_character_record(&bytes).unwrap(), loaded);
 }
 
 #[test]

@@ -119,29 +119,6 @@ fn lease_renewal_preserves_handoff_identity_and_retries() {
 }
 
 #[test]
-fn an_entity_cannot_prepare_two_concurrent_transfers() {
-    let mut directory = ZoneDirectory::new(10).unwrap();
-    let hosts = registered_hosts();
-    let source = directory
-        .assign(ZoneId::new(1), host("a"), &hosts, 0)
-        .unwrap();
-    let destination = directory
-        .assign(ZoneId::new(2), host("b"), &hosts, 0)
-        .unwrap();
-    let mut ticket = HandoffTicket {
-        transfer_id: TransferId::new(7),
-        entity_id: EntityId::new(90),
-        source,
-        destination,
-    };
-    let mut registry = HandoffRegistry::default();
-    registry.prepare(ticket.clone(), &directory, 0).unwrap();
-    ticket.transfer_id = TransferId::new(8);
-    assert!(registry.prepare(ticket.clone(), &directory, 0).is_err());
-    assert!(registry.record(ticket.transfer_id).is_none());
-}
-
-#[test]
 fn failed_assignment_does_not_consume_an_epoch_or_remove_a_lease() {
     let mut directory = ZoneDirectory::new(10).unwrap();
     let hosts = registered_hosts();

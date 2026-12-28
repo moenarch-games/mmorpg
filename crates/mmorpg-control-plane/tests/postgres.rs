@@ -1,17 +1,80 @@
 #![cfg(feature = "postgres")]
 use mmorpg_control_plane::{
     ControlPlaneError, EntityId, HandoffAuthority, HandoffPhase, HandoffTicket, HostId, TransferId,
-    party::{InviteTarget, PartyAuthority, PartyRosterEntry, PartyStoreError},
+    ZoneLease,
+    party::{InviteTarget, PartyRosterEntry},
     postgres::{
-        DirectoryStoreError, PostgresHandoffs, PostgresParties, PostgresZoneDirectory,
-        ensure_writer_in, migrate, repair_directories,
+        DirectoryStoreError, PostgresHandoffs, PostgresParties, UnconfirmedZoneGrant, acquire_in,
+        ensure_writer_in, migrate, read_assignment, renew_in, repair_directories,
+        retire_expired_in, retire_in,
     },
+    shared_directory::{DirectoryAuthority, DirectoryError},
 };
 use mmorpg_core::{CharacterId, ZoneId};
+use postgres::{Client, Transaction};
 use std::{
     sync::{Arc, Barrier},
     time::{Duration, Instant},
 };
+
+/// The database's URL, a client on it and a zone ID no earlier run used; `None` without a
+/// database. The client holds the lock that serializes these tests, so keep it for the whole test.
+fn database() -> Option<(String, Client, i64)> {
+    let url = std::env::var("MMORPG_CHARACTERS_POSTGRES_URL").ok()?;
+    let mut client = Client::connect(&url, postgres::NoTls).unwrap();
+    migrate(&mut client).unwrap();
+    client
+        .execute("SELECT pg_advisory_lock($1)", &[&0x4d4d_5a44_5445_5354_i64])
+        .unwrap();
+    let first = client
+        .query_one(
+            "SELECT coalesce(max(zone_id),1000)+1 FROM mmorpg_coordination.zones",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    Some((url, client, first))
+}
+
+/// One zone grant step in its own transaction, as a coordinator runs it.
+fn step<R>(
+    client: &mut Client,
+    body: impl FnOnce(&mut Transaction<'_>) -> Result<R, DirectoryStoreError>,
+) -> Result<R, DirectoryStoreError> {
+    let mut transaction = client.transaction().unwrap();
+    let result = body(&mut transaction)?;
+    transaction.commit().unwrap();
+    Ok(result)
+}
+
+fn acquire(
+    client: &mut Client,
+    zone: ZoneId,
+    host: &str,
+    expected_epoch: u64,
+    ttl: Duration,
+) -> Result<UnconfirmedZoneGrant, DirectoryStoreError> {
+    let requested_at = Instant::now();
+    let host = HostId::new(host).unwrap();
+    step(client, |transaction| {
+        acquire_in(transaction, zone, host, expected_epoch, ttl, requested_at)
+    })
+}
+
+fn renew(
+    client: &mut Client,
+    grant: &UnconfirmedZoneGrant,
+    ttl: Duration,
+) -> Result<UnconfirmedZoneGrant, DirectoryStoreError> {
+    let requested_at = Instant::now();
+    step(client, |transaction| {
+        renew_in(transaction, grant, ttl, requested_at)
+    })
+}
+
+fn retire(client: &mut Client, lease: &ZoneLease) -> Result<(), DirectoryStoreError> {
+    step(client, |transaction| retire_in(transaction, lease))
+}
 
 /// The durable handoff records follow the reference model's rules (#145):
 /// fenced by both grants, idempotent per transfer, one unsettled transfer
@@ -19,31 +82,14 @@ use std::{
 /// speaking for a fenced one.
 #[test]
 fn postgres_handoffs_are_fenced_idempotent_and_decided_at_acceptance() {
-    let Ok(url) = std::env::var("MMORPG_CHARACTERS_POSTGRES_URL") else {
+    let Some((url, mut client, first)) = database() else {
         return;
     };
-    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
-    migrate(&mut client).unwrap();
-    client
-        .execute("SELECT pg_advisory_lock($1)", &[&0x4d4d_5a44_5445_5354_i64])
-        .unwrap();
-    let first: i64 = client
-        .query_one(
-            "SELECT coalesce(max(zone_id),1000)+1 FROM mmorpg_coordination.zones",
-            &[],
-        )
-        .unwrap()
-        .get(0);
     let zone = |offset: i64| ZoneId::new(u32::try_from(first + offset).unwrap());
     let ttl = Duration::from_secs(30);
     let timeout = Duration::from_secs(5);
-    let mut directory = PostgresZoneDirectory::connect(&url, timeout).unwrap();
-    let west = directory
-        .acquire(zone(0), HostId::new("west").unwrap(), 0, ttl)
-        .unwrap();
-    let east = directory
-        .acquire(zone(1), HostId::new("east").unwrap(), 0, ttl)
-        .unwrap();
+    let west = acquire(&mut client, zone(0), "west", 0, ttl).unwrap();
+    let east = acquire(&mut client, zone(1), "east", 0, ttl).unwrap();
     let (west_lease, east_lease) = (west.lease().clone(), east.lease().clone());
     let mut handoffs = PostgresHandoffs::connect(&url, timeout).unwrap();
     handoffs.ensure_current(&west_lease).unwrap();
@@ -109,16 +155,9 @@ fn postgres_handoffs_are_fenced_idempotent_and_decided_at_acceptance() {
     assert!(record.ticket.source.same_authority(&west_lease));
 
     // The source host stops; a newer epoch of its zone commits for it.
-    directory.retire(&west_lease).unwrap();
+    retire(&mut client, &west_lease).unwrap();
     assert!(handoffs.ensure_current(&west_lease).is_err());
-    let successor = directory
-        .acquire(
-            zone(0),
-            HostId::new("west-2").unwrap(),
-            west_lease.epoch,
-            ttl,
-        )
-        .unwrap();
+    let successor = acquire(&mut client, zone(0), "west-2", west_lease.epoch, ttl).unwrap();
     assert_eq!(
         handoffs.commit(transfer, &west_lease),
         Err(ControlPlaneError::StaleLease {
@@ -236,31 +275,11 @@ fn postgres_handoffs_are_fenced_idempotent_and_decided_at_acceptance() {
 /// decode is reported, left alone and repaired from its previous encoding.
 #[test]
 fn postgres_directories_read_without_a_lock_and_repair_an_undecodable_row() {
-    let Ok(url) = std::env::var("MMORPG_CHARACTERS_POSTGRES_URL") else {
+    let Some((url, mut client, first)) = database() else {
         return;
     };
-    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
-    migrate(&mut client).unwrap();
-    client
-        .execute("SELECT pg_advisory_lock($1)", &[&0x4d4d_5a44_5445_5354_i64])
-        .unwrap();
-    let first: i64 = client
-        .query_one(
-            "SELECT coalesce(max(zone_id),1000)+1 FROM mmorpg_coordination.zones",
-            &[],
-        )
-        .unwrap()
-        .get(0);
     let zone = ZoneId::new(u32::try_from(first).unwrap());
-    let mut zones = PostgresZoneDirectory::connect(&url, Duration::from_secs(5)).unwrap();
-    let grant = zones
-        .acquire(
-            zone,
-            HostId::new("west").unwrap(),
-            0,
-            Duration::from_secs(30),
-        )
-        .unwrap();
+    let grant = acquire(&mut client, zone, "west", 0, Duration::from_secs(30)).unwrap();
     let lease = grant.lease().clone();
     let mut host = PostgresParties::connect(&url, Duration::from_millis(500)).unwrap();
     let aria = CharacterId::new(format!("aria-{first}")).unwrap();
@@ -274,7 +293,7 @@ fn postgres_directories_read_without_a_lock_and_repair_an_undecodable_row() {
     };
     host.transact(Some(&lease), &mut |directory, now| sync(directory, now))
         .unwrap();
-    let revision = |client: &mut postgres::Client| -> i64 {
+    let revision = |client: &mut Client| -> i64 {
         client
             .query_one(
                 "SELECT revision FROM mmorpg_coordination.party_directory",
@@ -285,7 +304,7 @@ fn postgres_directories_read_without_a_lock_and_repair_an_undecodable_row() {
     };
     let written = revision(&mut client);
 
-    let mut holder = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let mut holder = Client::connect(&url, postgres::NoTls).unwrap();
     let mut locked = holder.transaction().unwrap();
     locked
         .execute(
@@ -301,7 +320,7 @@ fn postgres_directories_read_without_a_lock_and_repair_an_undecodable_row() {
         directory.sync_zone(zone, &[], now);
     });
     assert!(
-        matches!(change, Err(PartyStoreError::Backend(_))),
+        matches!(change, Err(DirectoryError::Backend(_))),
         "a change waits for the lock: {change:?}"
     );
     locked.rollback().unwrap();
@@ -351,38 +370,21 @@ fn postgres_directories_read_without_a_lock_and_repair_an_undecodable_row() {
         })
         .unwrap();
     assert!(view.is_some());
-    zones.retire(&lease).unwrap();
+    retire(&mut client, &lease).unwrap();
 }
 
 /// Two hosts share one party directory (#404): a party formed on one survives its member's
 /// handoff to the other, and a host whose zone lease is gone changes nothing.
 #[test]
 fn postgres_parties_span_hosts_survive_a_handoff_and_fence_a_retired_zone() {
-    let Ok(url) = std::env::var("MMORPG_CHARACTERS_POSTGRES_URL") else {
+    let Some((url, mut client, first)) = database() else {
         return;
     };
-    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
-    migrate(&mut client).unwrap();
-    client
-        .execute("SELECT pg_advisory_lock($1)", &[&0x4d4d_5a44_5445_5354_i64])
-        .unwrap();
-    let first: i64 = client
-        .query_one(
-            "SELECT coalesce(max(zone_id),1000)+1 FROM mmorpg_coordination.zones",
-            &[],
-        )
-        .unwrap()
-        .get(0);
     let zone = |offset: i64| ZoneId::new(u32::try_from(first + offset).unwrap());
     let ttl = Duration::from_secs(30);
     let timeout = Duration::from_secs(5);
-    let mut zones = PostgresZoneDirectory::connect(&url, timeout).unwrap();
-    let west = zones
-        .acquire(zone(0), HostId::new("west").unwrap(), 0, ttl)
-        .unwrap();
-    let east = zones
-        .acquire(zone(1), HostId::new("east").unwrap(), 0, ttl)
-        .unwrap();
+    let west = acquire(&mut client, zone(0), "west", 0, ttl).unwrap();
+    let east = acquire(&mut client, zone(1), "east", 0, ttl).unwrap();
     let (west_lease, east_lease) = (west.lease().clone(), east.lease().clone());
     let mut west_host = PostgresParties::connect(&url, timeout).unwrap();
     let mut east_host = PostgresParties::connect(&url, timeout).unwrap();
@@ -424,78 +426,52 @@ fn postgres_parties_span_hosts_survive_a_handoff_and_fence_a_retired_zone() {
     assert!(roster.members[0].online);
 
     // A retired zone's host is fenced before its body runs.
-    zones.retire(&west_lease).unwrap();
+    retire(&mut client, &west_lease).unwrap();
     let result = west_host.transact(Some(&west_lease), &mut |_directory, _now| {
         panic!("a fenced transaction must not run")
     });
-    assert_eq!(result, Err(PartyStoreError::Fenced));
-    zones.retire(&east_lease).unwrap();
+    assert_eq!(result, Err(DirectoryError::Fenced));
+    retire(&mut client, &east_lease).unwrap();
 }
 
 #[test]
 fn postgres_directory_persists_owner_expiry_and_epoch_without_resurrecting_writers() {
-    let Ok(url) = std::env::var("MMORPG_CHARACTERS_POSTGRES_URL") else {
+    let Some((url, mut client, zone)) = database() else {
         return;
     };
-    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
     migrate(&mut client).unwrap();
-    migrate(&mut client).unwrap();
-    client
-        .execute("SELECT pg_advisory_lock($1)", &[&0x4d4d_5a44_5445_5354_i64])
-        .unwrap();
-    let zone: i64 = client
-        .query_one(
-            "SELECT coalesce(max(zone_id),1000)+1 FROM mmorpg_coordination.zones",
-            &[],
-        )
-        .unwrap()
-        .get(0);
     let zone = ZoneId::new(zone.try_into().unwrap());
-    let timeout = Duration::from_secs(5);
-    let mut directory = PostgresZoneDirectory::connect(&url, timeout).unwrap();
-    let first = directory
-        .acquire(
-            zone,
-            HostId::new("first-process").unwrap(),
-            0,
-            Duration::from_secs(30),
-        )
-        .unwrap();
+    let ttl = Duration::from_secs(30);
+    let mut directory = Client::connect(&url, postgres::NoTls).unwrap();
+    let first = acquire(&mut directory, zone, "first-process", 0, ttl).unwrap();
     assert_eq!(first.lease().epoch, 1);
     // The returned capability is explicitly unconfirmed, not a live permit.
     assert!(first.requested_at() <= Instant::now());
-    assert_eq!(first.valid_for(), Duration::from_secs(30));
+    assert_eq!(first.valid_for(), ttl);
     assert!(matches!(
-        directory.acquire(
-            zone,
-            HostId::new("racing-process").unwrap(),
-            1,
-            Duration::from_secs(30)
-        ),
+        acquire(&mut directory, zone, "racing-process", 1, ttl),
         Err(DirectoryStoreError::Conflict)
     ));
-    let renewed = directory.renew(&first, Duration::from_secs(40)).unwrap();
+    let renewed = renew(&mut directory, &first, Duration::from_secs(40)).unwrap();
     assert!(first.lease().same_authority(renewed.lease()));
     assert!(renewed.lease().expires_at_tick >= first.lease().expires_at_tick);
     drop(directory);
-    let mut restarted = PostgresZoneDirectory::connect(&url, timeout).unwrap();
+    let mut restarted = Client::connect(&url, postgres::NoTls).unwrap();
     assert_eq!(
-        restarted.assignment(zone).unwrap().unwrap().lease,
+        read_assignment(&mut restarted, zone)
+            .unwrap()
+            .unwrap()
+            .lease,
         *renewed.lease()
     );
     // Simulate database expiry independently of the process-local test clock.
     client.execute("UPDATE mmorpg_coordination.zones SET expires_at=clock_timestamp()-interval '1 second' WHERE zone_id=$1", &[&i64::from(zone.get())]).unwrap();
     assert!(matches!(
-        restarted.renew(&renewed, Duration::from_secs(30)),
+        renew(&mut restarted, &renewed, ttl),
         Err(DirectoryStoreError::Expired)
     ));
     assert!(matches!(
-        restarted.acquire(
-            zone,
-            HostId::new("after-expiry").unwrap(),
-            1,
-            Duration::from_secs(30)
-        ),
+        acquire(&mut restarted, zone, "after-expiry", 1, ttl),
         Err(DirectoryStoreError::Conflict)
     ));
     let mut transaction = client.transaction().unwrap();
@@ -505,22 +481,17 @@ fn postgres_directory_persists_owner_expiry_and_epoch_without_resurrecting_write
     ));
     transaction.rollback().unwrap();
     // Acknowledged source retirement permits exactly one epoch-advancing winner.
-    restarted.retire(renewed.lease()).unwrap();
-    restarted.retire(renewed.lease()).unwrap();
+    retire(&mut restarted, renewed.lease()).unwrap();
+    retire(&mut restarted, renewed.lease()).unwrap();
     let gate = Arc::new(Barrier::new(2));
     let attempts: Vec<_> = (0..2)
         .map(|index| {
             let url = url.clone();
             let gate = Arc::clone(&gate);
             std::thread::spawn(move || {
-                let mut directory = PostgresZoneDirectory::connect(&url, timeout).unwrap();
+                let mut directory = Client::connect(&url, postgres::NoTls).unwrap();
                 gate.wait();
-                directory.acquire(
-                    zone,
-                    HostId::new(format!("successor-{index}")).unwrap(),
-                    1,
-                    Duration::from_secs(30),
-                )
+                acquire(&mut directory, zone, &format!("successor-{index}"), 1, ttl)
             })
         })
         .collect();
@@ -531,11 +502,11 @@ fn postgres_directory_persists_owner_expiry_and_epoch_without_resurrecting_write
     assert_eq!(grants.len(), 1);
     assert_eq!(grants[0].lease().epoch, 2);
     assert!(matches!(
-        restarted.renew(&first, Duration::from_secs(30)),
+        renew(&mut restarted, &first, ttl),
         Err(DirectoryStoreError::Expired)
     ));
     assert!(matches!(
-        restarted.retire(first.lease()),
+        retire(&mut restarted, first.lease()),
         Err(DirectoryStoreError::Conflict)
     ));
     let mut transaction = client.transaction().unwrap();
@@ -563,27 +534,28 @@ fn postgres_directory_persists_owner_expiry_and_epoch_without_resurrecting_write
 
     // #1097: a holder's own previous grant is retired on expiry only, never while valid.
     let own = ZoneId::new(zone.get() + 1);
-    let host = HostId::new("restarting").unwrap();
-    let mut directory = PostgresZoneDirectory::connect(&url, timeout).unwrap();
-    let short = directory
-        .acquire(own, host.clone(), 0, Duration::from_millis(300))
-        .unwrap();
-    assert!(!directory.retire_expired(short.lease()).unwrap());
-    directory
-        .acquire(
-            own,
-            host.clone(),
-            short.lease().epoch,
-            Duration::from_secs(30),
-        )
+    let short = acquire(
+        &mut client,
+        own,
+        "restarting",
+        0,
+        Duration::from_millis(300),
+    )
+    .unwrap();
+    let retire_expired = |client: &mut Client| {
+        step(client, |transaction| {
+            retire_expired_in(transaction, short.lease())
+        })
+        .unwrap()
+    };
+    assert!(!retire_expired(&mut client));
+    acquire(&mut client, own, "restarting", short.lease().epoch, ttl)
         .err()
         .expect("an unexpired, unretired grant cannot be replaced");
     std::thread::sleep(Duration::from_millis(400));
-    assert!(directory.retire_expired(short.lease()).unwrap());
-    assert!(!directory.retire_expired(short.lease()).unwrap());
-    let next = directory
-        .acquire(own, host, short.lease().epoch, Duration::from_secs(30))
-        .unwrap();
+    assert!(retire_expired(&mut client));
+    assert!(!retire_expired(&mut client));
+    let next = acquire(&mut client, own, "restarting", short.lease().epoch, ttl).unwrap();
     assert_eq!(next.lease().epoch, short.lease().epoch + 1);
 }
 
@@ -594,32 +566,18 @@ fn postgres_directory_persists_owner_expiry_and_epoch_without_resurrecting_write
 /// route stops resolving.
 #[test]
 fn postgres_routes_follow_placement_grant_publication_and_liveness() {
-    use mmorpg_control_plane::ZoneLease;
     use mmorpg_control_plane::routing::{
         RouteRefusal, postgres::PlacementError, postgres::PostgresRoutes, resolve,
     };
-    let Ok(url) = std::env::var("MMORPG_CHARACTERS_POSTGRES_URL") else {
+    let Some((url, mut client, first)) = database() else {
         return;
     };
-    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
-    migrate(&mut client).unwrap();
-    client
-        .execute("SELECT pg_advisory_lock($1)", &[&0x4d4d_5a44_5445_5354_i64])
-        .unwrap();
-    let first: i64 = client
-        .query_one(
-            "SELECT coalesce(max(zone_id),1000)+1 FROM mmorpg_coordination.zones",
-            &[],
-        )
-        .unwrap()
-        .get(0);
     let zone = ZoneId::new(u32::try_from(first).unwrap());
     let a = HostId::new(format!("route-a-{first}")).unwrap();
     let b = HostId::new(format!("route-b-{first}")).unwrap();
     let url_of = |host: &str| format!("https://{host}:4433/game/matches/zone-{}", zone.get());
     let ttl = Duration::from_secs(30);
     let timeout = Duration::from_secs(5);
-    let mut directory = PostgresZoneDirectory::connect(&url, timeout).unwrap();
     let mut routes = PostgresRoutes::connect(&url, timeout).unwrap();
     let route = |routes: &mut PostgresRoutes| resolve(&routes.facts(zone).unwrap());
 
@@ -631,7 +589,7 @@ fn postgres_routes_follow_placement_grant_publication_and_liveness() {
         Err(PlacementError::PlacedElsewhere(Some(_)))
     ));
     assert_eq!(route(&mut routes), Err(RouteRefusal::Unserved));
-    let grant = directory.acquire(zone, a.clone(), 0, ttl).unwrap();
+    let grant = acquire(&mut client, zone, a.as_str(), 0, ttl).unwrap();
     assert_eq!(route(&mut routes), Err(RouteRefusal::Unpublished));
     let process_a = routes.register(&a, ttl).unwrap();
     routes
@@ -687,10 +645,9 @@ fn postgres_routes_follow_placement_grant_publication_and_liveness() {
             holder: a.clone()
         })
     );
-    routes.withdraw(grant.lease()).unwrap();
-    directory.retire(grant.lease()).unwrap();
+    retire(&mut client, grant.lease()).unwrap();
     assert_eq!(route(&mut routes), Err(RouteRefusal::Unserved));
-    let grant_b = directory.acquire(zone, b.clone(), 1, ttl).unwrap();
+    let grant_b = acquire(&mut client, zone, b.as_str(), 1, ttl).unwrap();
     assert_eq!(route(&mut routes), Err(RouteRefusal::Unpublished));
     // The retired epoch's holder can no longer publish.
     assert!(
@@ -731,5 +688,5 @@ fn postgres_routes_follow_placement_grant_publication_and_liveness() {
     assert!(route(&mut routes).is_ok());
     routes.deregister(&process_b3).unwrap();
     assert_eq!(route(&mut routes), Err(RouteRefusal::Unpublished));
-    directory.retire(grant_b.lease()).unwrap();
+    retire(&mut client, grant_b.lease()).unwrap();
 }

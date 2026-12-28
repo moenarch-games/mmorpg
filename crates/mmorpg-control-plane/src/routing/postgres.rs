@@ -13,15 +13,12 @@ use std::fmt;
 use std::time::Duration;
 
 use mmorpg_core::ZoneId;
-use mmorpg_postgres::Canceller;
-use postgres::{Client, GenericClient, Row};
+use postgres::{Client, Row};
 
 use super::{
     GrantFact, HostFact, HostProcess, Placement, PublishedFact, RouteFacts, valid_session_url,
 };
-use crate::postgres::{
-    DirectoryStoreError, PostgresZoneDirectory, backend, duration, ensure_writer_in, integer,
-};
+use crate::postgres::{DirectoryStoreError, backend, connect, duration, ensure_writer_in, integer};
 use crate::{HostId, ZoneLease};
 
 /// A placement command that met another placement than it expected.
@@ -59,20 +56,15 @@ impl From<DirectoryStoreError> for PlacementError {
 /// One connection to the routing facts.
 pub struct PostgresRoutes {
     client: Client,
-    canceller: Canceller,
 }
 
 impl PostgresRoutes {
-    /// Connects like [`PostgresZoneDirectory::connect`]: `timeout` bounds connecting and every
-    /// statement, and a database at another directory schema version is refused.
+    /// `timeout` bounds connecting and every statement; a database at another directory schema
+    /// version is refused.
     pub fn connect(url: &str, timeout: Duration) -> Result<Self, DirectoryStoreError> {
-        let (client, canceller) = PostgresZoneDirectory::connect(url, timeout)?.into_parts();
-        Ok(Self { client, canceller })
-    }
-
-    #[must_use]
-    pub fn canceller(&self) -> Canceller {
-        self.canceller.clone()
+        Ok(Self {
+            client: connect(url, timeout)?,
+        })
     }
 
     /// Registers a new process of `host`, live for `ttl`, replacing any earlier process of
@@ -190,22 +182,6 @@ impl PostgresRoutes {
         transaction.commit().map_err(backend)
     }
 
-    /// Withdraws the route `lease`'s holder published for its zone, if it is still the
-    /// published one.
-    pub fn withdraw(&mut self, lease: &ZoneLease) -> Result<(), DirectoryStoreError> {
-        self.client
-            .execute(
-                "DELETE FROM mmorpg_coordination.zone_routes WHERE zone_id=$1 AND epoch=$2 AND host_id=$3",
-                &[
-                    &i64::from(lease.zone_id.get()),
-                    &integer(lease.epoch)?,
-                    &lease.host_id.as_str(),
-                ],
-            )
-            .map_err(backend)?;
-        Ok(())
-    }
-
     /// The zone's placement, if it has one.
     pub fn placement(&mut self, zone: ZoneId) -> Result<Option<Placement>, DirectoryStoreError> {
         self.client
@@ -298,80 +274,73 @@ impl PostgresRoutes {
         }
     }
 
-    /// The zone's routing facts, read in one snapshot.
+    /// The zone's routing facts in one statement (one snapshot), by the database clock.
     pub fn facts(&mut self, zone: ZoneId) -> Result<RouteFacts, DirectoryStoreError> {
-        read_facts(&mut self.client, zone)
-    }
-}
-
-/// The zone's routing facts in one statement (one snapshot), by the database clock.
-pub fn read_facts(
-    client: &mut impl GenericClient,
-    zone: ZoneId,
-) -> Result<RouteFacts, DirectoryStoreError> {
-    let row = client
-        .query_one(
-            "SELECT z.host_id AS grant_host,z.epoch AS grant_epoch,z.retired, \
-             z.expires_at>clock_timestamp() AS grant_live, \
-             floor(extract(epoch FROM z.expires_at)*1000)::bigint AS grant_expiry, \
-             p.host_id AS placed, \
-             r.host_id AS route_host,r.epoch AS route_epoch,r.process_id::text AS route_process,r.session_url, \
-             h.process_id::text AS host_process,h.expires_at>clock_timestamp() AS host_live, \
-             floor(extract(epoch FROM h.expires_at)*1000)::bigint AS host_expiry \
-             FROM (SELECT $1::bigint AS zone_id) AS q \
-             LEFT JOIN mmorpg_coordination.zones z ON z.zone_id=q.zone_id \
-             LEFT JOIN mmorpg_coordination.placements p ON p.zone_id=q.zone_id \
-             LEFT JOIN mmorpg_coordination.zone_routes r ON r.zone_id=q.zone_id \
-             LEFT JOIN mmorpg_coordination.hosts h ON h.host_id=r.host_id",
-            &[&i64::from(zone.get())],
-        )
-        .map_err(backend)?;
-    let host_id = |column: &str| -> Result<Option<HostId>, DirectoryStoreError> {
-        row.get::<_, Option<String>>(column)
-            .map(|value| HostId::new(value).map_err(backend))
-            .transpose()
-    };
-    let unsigned = |column: &str| -> Result<Option<u64>, DirectoryStoreError> {
-        row.get::<_, Option<i64>>(column)
-            .map(|value| u64::try_from(value).map_err(backend))
-            .transpose()
-    };
-    let grant = match (host_id("grant_host")?, unsigned("grant_epoch")?) {
-        (Some(host_id), Some(epoch)) => Some(GrantFact {
-            host_id,
-            epoch,
-            retired: row.get("retired"),
-            live: row.get("grant_live"),
-            expires_at_ms: unsigned("grant_expiry")?.unwrap_or(0),
-        }),
-        _ => None,
-    };
-    let published = match (host_id("route_host")?, unsigned("route_epoch")?) {
-        (Some(host_id), Some(epoch)) => Some(PublishedFact {
-            host_id,
-            epoch,
-            process: row.get("route_process"),
-            session_url: row.get("session_url"),
-        }),
-        _ => None,
-    };
-    let host = row
-        .get::<_, Option<String>>("host_process")
-        .map(|process| -> Result<HostFact, DirectoryStoreError> {
-            Ok(HostFact {
-                process,
-                live: row.get("host_live"),
-                expires_at_ms: unsigned("host_expiry")?.unwrap_or(0),
+        let row = self
+            .client
+            .query_one(
+                "SELECT z.host_id AS grant_host,z.epoch AS grant_epoch,z.retired, \
+                 z.expires_at>clock_timestamp() AS grant_live, \
+                 floor(extract(epoch FROM z.expires_at)*1000)::bigint AS grant_expiry, \
+                 p.host_id AS placed, \
+                 r.host_id AS route_host,r.epoch AS route_epoch,r.process_id::text AS route_process,r.session_url, \
+                 h.process_id::text AS host_process,h.expires_at>clock_timestamp() AS host_live, \
+                 floor(extract(epoch FROM h.expires_at)*1000)::bigint AS host_expiry \
+                 FROM (SELECT $1::bigint AS zone_id) AS q \
+                 LEFT JOIN mmorpg_coordination.zones z ON z.zone_id=q.zone_id \
+                 LEFT JOIN mmorpg_coordination.placements p ON p.zone_id=q.zone_id \
+                 LEFT JOIN mmorpg_coordination.zone_routes r ON r.zone_id=q.zone_id \
+                 LEFT JOIN mmorpg_coordination.hosts h ON h.host_id=r.host_id",
+                &[&i64::from(zone.get())],
+            )
+            .map_err(backend)?;
+        let host_id = |column: &str| -> Result<Option<HostId>, DirectoryStoreError> {
+            row.get::<_, Option<String>>(column)
+                .map(|value| HostId::new(value).map_err(backend))
+                .transpose()
+        };
+        let unsigned = |column: &str| -> Result<Option<u64>, DirectoryStoreError> {
+            row.get::<_, Option<i64>>(column)
+                .map(|value| u64::try_from(value).map_err(backend))
+                .transpose()
+        };
+        let grant = match (host_id("grant_host")?, unsigned("grant_epoch")?) {
+            (Some(host_id), Some(epoch)) => Some(GrantFact {
+                host_id,
+                epoch,
+                retired: row.get("retired"),
+                live: row.get("grant_live"),
+                expires_at_ms: unsigned("grant_expiry")?.unwrap_or(0),
+            }),
+            _ => None,
+        };
+        let published = match (host_id("route_host")?, unsigned("route_epoch")?) {
+            (Some(host_id), Some(epoch)) => Some(PublishedFact {
+                host_id,
+                epoch,
+                process: row.get("route_process"),
+                session_url: row.get("session_url"),
+            }),
+            _ => None,
+        };
+        let host = row
+            .get::<_, Option<String>>("host_process")
+            .map(|process| -> Result<HostFact, DirectoryStoreError> {
+                Ok(HostFact {
+                    process,
+                    live: row.get("host_live"),
+                    expires_at_ms: unsigned("host_expiry")?.unwrap_or(0),
+                })
             })
+            .transpose()?;
+        Ok(RouteFacts {
+            zone_id: zone,
+            placed: host_id("placed")?,
+            grant,
+            published,
+            host,
         })
-        .transpose()?;
-    Ok(RouteFacts {
-        zone_id: zone,
-        placed: host_id("placed")?,
-        grant,
-        published,
-        host,
-    })
+    }
 }
 
 fn read_placement(row: &Row) -> Result<Placement, DirectoryStoreError> {
