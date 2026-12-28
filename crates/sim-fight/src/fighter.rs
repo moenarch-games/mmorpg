@@ -926,6 +926,9 @@ impl Fighter {
     pub fn on_death(&mut self) {
         self.alive = false;
         self.fallen = 0;
+        // Whoever lets go of the button while dead sends no release.
+        self.basic_held = false;
+        self.basic_held_ticks = 0;
         self.on_stunned();
     }
 

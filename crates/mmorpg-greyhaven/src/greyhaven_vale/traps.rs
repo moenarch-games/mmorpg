@@ -3,10 +3,11 @@
 //! gateway (#1195). All are visible (a raised plate, a pit edged in stones, blades that swing on
 //! a fixed schedule) and leave the cave's routes open: nothing here blocks a unit.
 //!
-//! Timings are ticks at the zone's 30 Hz; distances are units (centimetres).
+//! Distances are units (centimetres).
 
 use mmorpg_core::{
     Blade, RockDrop, Rockfall, Trap, TrapEffect, TrapId, TrapTrigger, TriggerVolume,
+    long_ticks_from_ms, ticks_from_ms,
 };
 
 /// The Greyfang cavern's falling rocks and its plate.
@@ -27,17 +28,17 @@ const SWING_AMPLITUDE: u16 = 7_282;
 /// Damage of one falling rock (a unit is hit at most once per fall).
 pub const ROCK_DAMAGE: u16 = 26;
 /// A plate re-arms 10 s after it fires, whatever stands on it.
-pub const PLATE_REARM_TICKS: u32 = 300;
+pub const PLATE_REARM_TICKS: u32 = long_ticks_from_ms(10_000);
 /// Damage of one blade hit.
 pub const BLADE_DAMAGE: u16 = 12;
-/// The ticks between hits from the same blade: enough for one pass per swing.
-pub const BLADE_REHIT_TICKS: u16 = 30;
+/// The time between hits from the same blade, 1 s: enough for one pass per swing.
+pub const BLADE_REHIT_TICKS: u16 = ticks_from_ms(1_000);
 /// One full swing, there and back: 3 s.
-pub const BLADE_PERIOD_TICKS: u32 = 90;
+pub const BLADE_PERIOD_TICKS: u32 = long_ticks_from_ms(3_000);
 /// Damage of the spikes per hit.
 pub const SPIKE_DAMAGE: u16 = 7;
 /// A unit standing in the pit is hit about every 0.75 s.
-pub const SPIKE_REHIT_TICKS: u16 = 22;
+pub const SPIKE_REHIT_TICKS: u16 = ticks_from_ms(750);
 
 /// The ground under the Redbrand camp's spike pit, measured against the Hollow's terrain.
 pub const SPIKE_FLOOR: i32 = 1_100;
@@ -76,29 +77,29 @@ pub fn traps() -> Vec<Trap> {
                     },
                     RockDrop {
                         at: [5_910, -14_190],
-                        delay: 4,
+                        delay: ticks_from_ms(133),
                     },
                     RockDrop {
                         at: [5_990, -14_190],
-                        delay: 8,
+                        delay: ticks_from_ms(267),
                     },
                     RockDrop {
                         at: [5_910, -14_110],
-                        delay: 12,
+                        delay: ticks_from_ms(400),
                     },
                     RockDrop {
                         at: [5_990, -14_110],
-                        delay: 16,
+                        delay: ticks_from_ms(533),
                     },
                 ],
                 start_y: CAVE_FLOOR + 400,
                 floor: CAVE_FLOOR,
                 radius: 25,
-                rubble_ticks: 60,
+                rubble_ticks: ticks_from_ms(2_000),
             }),
             damage: ROCK_DAMAGE,
             // The whole fall: one fall hits a unit once.
-            rehit_ticks: 300,
+            rehit_ticks: ticks_from_ms(10_000),
         },
         Trap {
             id: PASSAGE_BLADE_WEST,
@@ -127,4 +128,25 @@ pub fn traps() -> Vec<Trap> {
             rehit_ticks: SPIKE_REHIT_TICKS,
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mmorpg_core::TICK_HZ;
+
+    #[test]
+    fn traps_keep_their_wall_clock_times() {
+        let seconds = |ticks: u32| f64::from(ticks) / f64::from(TICK_HZ);
+        assert_eq!(seconds(PLATE_REARM_TICKS), 10.0);
+        assert_eq!(seconds(BLADE_PERIOD_TICKS), 3.0);
+        assert_eq!(seconds(SPIKE_REHIT_TICKS.into()), 0.75);
+        let traps = traps();
+        let TrapEffect::Rockfall(fall) = &traps[0].effect else {
+            panic!("the first trap drops rocks");
+        };
+        // 3.75 m under 9.81 m/s².
+        let landing = seconds(fall.landing_age(&fall.rocks[0]));
+        assert!((landing - 0.874).abs() < 0.03, "{landing} s");
+    }
 }

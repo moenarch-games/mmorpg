@@ -285,6 +285,57 @@ fn party_members_can_claim_the_corpse_and_strangers_cannot() {
     assert_eq!(leader.copper, 0);
 }
 
+/// A collect quest's drop is its tapper's alone (5.4.5): a mate who loots first leaves it.
+#[test]
+fn a_mate_who_loots_first_leaves_the_tapper_its_quest_item() {
+    const PELT: ItemId = ItemId::new(10);
+    const HIDES: QuestId = QuestId::new(2);
+    mmorpg_greyhaven::install();
+    let zone = zone();
+    let mut quests = zone.content().quests().to_vec();
+    quests.push(Quest {
+        id: HIDES,
+        objectives: vec![QuestObjective::Collect {
+            item: PELT,
+            count: 1,
+            source: WOLF,
+        }],
+        ..quests[0].clone()
+    });
+    let content = zone.content().as_ref().clone().with_quests(quests).unwrap();
+    let mut state = zone.snapshot().unwrap();
+    state.content_revision = content.revision();
+    state.players[0].quests.entries.push(QuestEntry {
+        quest: HIDES,
+        progress: Default::default(),
+    });
+    let mut zone = ZoneSimulation::from_snapshot(state, Arc::new(content)).unwrap();
+    for player in [LEADER, MATE] {
+        zone.apply_party_state(player, party(5, LEADER, MATE))
+            .unwrap();
+    }
+    let claim = kill(&mut zone);
+    restore(&mut zone, |state| {
+        for player in &mut state.players {
+            player.position = state.creatures[0].position;
+        }
+    });
+
+    command(&mut zone, MATE, ZoneCommand::Loot(claim));
+    zone.advance_tick().unwrap();
+    let mate = player_view(&zone, MATE);
+    assert!(mate.copper > 0);
+    assert_eq!(mate.inventory.count(PELT), 0);
+
+    // The corpse survives a restart with only the quest item left on it.
+    restore(&mut zone, |_| {});
+    command(&mut zone, LEADER, ZoneCommand::Loot(claim));
+    zone.advance_tick().unwrap();
+    let leader = player_view(&zone, LEADER);
+    assert_eq!((leader.copper, leader.inventory.count(PELT)), (0, 1));
+    assert_eq!(zone.snapshot().unwrap().creatures[0].loot, None);
+}
+
 #[test]
 fn stale_party_views_fail_closed_and_the_canonical_view_round_trips() {
     mmorpg_greyhaven::install();
