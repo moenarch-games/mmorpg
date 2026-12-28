@@ -3,6 +3,15 @@
 //! around the shared look, zoom, body-following and ground rules. Presentation only: its heading
 //! becomes movement intent, but never an authoritative position.
 use mmorpg_client_model::camera as rules;
+use mmorpg_core::EntityRef;
+
+/// A selected NPC is still a selection, but not an enemy camera focus.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CameraMode {
+    #[default]
+    FreeLook,
+    Focus(EntityRef),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PointerOwner {
@@ -14,10 +23,24 @@ pub enum PointerOwner {
 /// Small client-only transition model: the input runtime still owns bindings and held keys.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CameraControl {
+    mode: CameraMode,
     cursor_released: bool,
 }
 
 impl CameraControl {
+    pub fn mode(&self) -> CameraMode {
+        self.mode
+    }
+
+    pub fn set_focus(&mut self, target: Option<EntityRef>) {
+        let next = target.map_or(CameraMode::FreeLook, CameraMode::Focus);
+        if self.mode != next {
+            self.mode = next;
+            // Native can recapture on returning to free look, without a second click.
+            self.cursor_released = false;
+        }
+    }
+
     pub fn release_cursor(&mut self) {
         self.cursor_released = true;
     }
@@ -29,7 +52,7 @@ impl CameraControl {
     pub fn pointer_owner(&self, gesture: bool, interface: bool) -> PointerOwner {
         if gesture {
             PointerOwner::Gesture
-        } else if interface || self.cursor_released {
+        } else if interface || self.cursor_released || self.mode != CameraMode::FreeLook {
             PointerOwner::Interface
         } else {
             PointerOwner::Camera
@@ -158,10 +181,20 @@ mod tests {
     }
 
     #[test]
-    fn pointer_ownership_tracks_free_look_gesture_and_ui_retirement() {
+    fn pointer_ownership_tracks_free_look_focus_gesture_and_ui_retirement() {
+        let first = EntityRef::Creature(mmorpg_core::CreatureId::new(108));
+        let second = EntityRef::Creature(mmorpg_core::CreatureId::new(300));
         let mut state = CameraControl::default();
         assert_eq!(state.pointer_owner(false, false), PointerOwner::Camera);
+        state.set_focus(Some(first));
+        assert_eq!(state.mode(), CameraMode::Focus(first));
+        assert_eq!(state.pointer_owner(false, false), PointerOwner::Interface);
         assert_eq!(state.pointer_owner(true, false), PointerOwner::Gesture);
+        state.set_focus(Some(second));
+        assert_eq!(state.mode(), CameraMode::Focus(second));
+        state.set_focus(None);
+        assert_eq!(state.mode(), CameraMode::FreeLook);
+        assert_eq!(state.pointer_owner(false, false), PointerOwner::Camera);
         state.release_cursor();
         assert_eq!(state.pointer_owner(false, false), PointerOwner::Interface);
         state.request_look();

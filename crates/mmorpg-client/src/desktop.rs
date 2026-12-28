@@ -2,7 +2,7 @@ mod smoke;
 use mmorpg_client::session::{CharacterSelection, NetworkUpdate, PartyClient, PlayerInput};
 use mmorpg_client::{
     ClientError,
-    camera::{CameraControl, CameraView, OrbitCamera, PointerOwner},
+    camera::{CameraControl, CameraMode, CameraView, OrbitCamera, PointerOwner},
     controls::{ControlAction, MinionCommand, NativeControls},
     gamepad::{
         PadAction, PadControls, PadMovement, PadState, camera_orbit, guard_lane, interface_key,
@@ -664,6 +664,7 @@ impl App {
             .as_secs_f32()
             .min(1.0 / 15.0);
         self.control.last_look_frame = now;
+        self.control.camera_control.set_focus(None);
         self.control
             .camera
             .track(self.scene.presentation.camera_target(now), dt);
@@ -734,6 +735,10 @@ impl App {
             Some(mmorpg_client::picking::Picked::Unit(target)) => Some(target),
             _ => None,
         };
+        if picked.is_none() && matches!(self.control.camera_control.mode(), CameraMode::Focus(_)) {
+            // With Escape now the game menu (#636), a focused click on empty world clears it.
+            self.select(None);
+        }
         if let Some(target) = target {
             // Only a current visible creature, NPC or other player can become a requested
             // target; another player may be a friend to heal or shield (#303).
@@ -906,7 +911,7 @@ impl App {
             .is_some_and(|latest| latest.viewer.dead)
     }
 
-    /// Free look always steers facing; A/D remain character-local strafing.
+    /// Free-look or focus always steers facing; A/D remain character-local strafing.
     fn update_movement(&self) {
         let HeldMovement {
             forward,
@@ -916,7 +921,10 @@ impl App {
             self.control.controls.movement(),
             self.control.pad.movement(),
         );
-        let facing = (steering || self.control.grabbed).then(|| self.control.camera.facing());
+        let facing = (steering
+            || self.control.grabbed
+            || matches!(self.control.camera_control.mode(), CameraMode::Focus(_)))
+        .then(|| self.control.camera.facing());
         // Held Jump ascends and held Descend descends while swimming (#274); the zone ignores
         // the rise out of the water.
         let rise = (self.control.controls.rise() + self.control.pad.rise()).clamp(-1, 1);
@@ -1362,6 +1370,7 @@ impl App {
         if !self.panels.ui.settings.open
             && self.control.focused
             && !self.panels.ui.chat_focused()
+            && self.control.camera_control.mode() == CameraMode::FreeLook
             && (dx != 0.0 || dy != 0.0)
         {
             self.control.camera.orbit(dx, dy);
@@ -2073,6 +2082,7 @@ impl ApplicationHandler for App {
                 if pressed
                     && button == MouseButton::Left
                     && !self.control.grabbed
+                    && self.control.camera_control.mode() == CameraMode::FreeLook
                     && self.control.mouse.gesture().is_none()
                     && !self.interface_owns_pointer()
                 {
@@ -2164,6 +2174,7 @@ impl ApplicationHandler for App {
                 if let Some(previous) = self.control.cursor.replace(position)
                     && !self.control.orbit_buttons.is_empty()
                     && !self.control.grabbed
+                    && self.control.camera_control.mode() == CameraMode::FreeLook
                 {
                     if self.control.pointer_origin.is_some_and(|start| {
                         (position.x - start.x).hypot(position.y - start.y) > 5.0
@@ -2593,6 +2604,7 @@ impl ApplicationHandler for App {
                     None => self.scene.presentation.frame(&self.scene.world, now, view),
                 };
                 self.interface(now, view);
+                // The egui action bar replaces the flat combat HUD rectangles.
                 let overlay = self
                     .panels
                     .egui

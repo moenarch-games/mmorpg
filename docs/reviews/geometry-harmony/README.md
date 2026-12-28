@@ -341,7 +341,7 @@ Each two-joint leg is now two volumes, its upper leg and its lower leg, split at
 its bends (the manifest's `groups`): the quadrupeds at the knee and hock, the wolf and stag
 there too with their IK paws still unlisted, the lynx's hind legs and the rat's and toad's feet
 at the paw, the spider's eight legs at the knee (19 volumes, so a body holds up to 20). The
-crayfish, bat and adder keep theirs. Bites still strike from the whole-leg fit (`whole_legs`),
+crayfish, bat and adder keep theirs. Bites still strike from the whole-leg fit (`fitted_groups`),
 so every blow point is unchanged until slice 5 declares the striking part; a creature's attack
 track is now keyed every tick, as a reaction's is, since a blend over three ticks trailed the
 thinner shins.

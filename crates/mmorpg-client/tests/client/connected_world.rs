@@ -556,11 +556,11 @@ async fn clients_share_authority_resume_identity_and_reject_wrong_content() {
         let mut stopped = false;
         for _ in 0..mmorpg_core::golden::t30(30) {
             let snapshot = first.receive_snapshot().await?;
-            if snapshot.acknowledged_sequence >= 2 {
-                if own(&snapshot, first.player_id()).velocity[2] == 0 {
-                    stopped = true;
-                    break;
-                }
+            if snapshot.acknowledged_sequence >= 2
+                && own(&snapshot, first.player_id()).velocity[2] == 0
+            {
+                stopped = true;
+                break;
             }
         }
         assert!(

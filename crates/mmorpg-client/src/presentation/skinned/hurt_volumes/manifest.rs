@@ -2,8 +2,7 @@
 //! description. Everything else (the volumes, the footprint, the striking part's path) is
 //! measured from the shipped model and clips by the generator ([`super`]).
 //!
-//! - The joints whose vertices each volume fits ([`groups`]): a beast's two-joint leg is two
-//!   volumes (#1692), its upper leg and its shin with the paw, so neither spans the bent joint.
+//! - The joints whose vertices each volume fits ([`groups`]).
 //!   A monster's arm and leg are three each (#1724): its upper arm, forearm and hand, its thigh,
 //!   shin and foot, so none spans a bent joint.
 //! - What each attack strikes with ([`striking_part`]): the jaw, a claw, a paw, the horns or a
@@ -231,40 +230,6 @@ pub(super) const HUMANOID: [Segment; 18] = {
     ]
 };
 
-/// Whether `kind`'s legs are split in two (#1692): each leg two [`groups`] in a row, its upper
-/// leg then its lower. A monster's three are kept apart (#1724).
-const fn split_legs(kind: Kind) -> bool {
-    !matches!(
-        kind,
-        Kind::Ranger
-            | Kind::Adder
-            | Kind::Bat
-            | Kind::Crayfish
-            | Kind::Mirefin
-            | Kind::Ogre
-            | Kind::Skeleton
-    )
-}
-
-/// `kind`'s [`groups`] with each split leg one volume again (#1692), as a creature's blow is
-/// measured until it strikes from its declared part.
-pub(super) fn whole_legs(kind: Kind) -> Vec<(BodyPart, Vec<&'static str>)> {
-    let mut whole: Vec<(BodyPart, Vec<&'static str>)> = Vec::new();
-    let mut upper = true;
-    for (part, joints) in fitted_groups(kind) {
-        if part == BodyPart::Leg && split_legs(kind) {
-            if !upper && let Some((_, leg)) = whole.last_mut() {
-                leg.extend_from_slice(joints);
-                upper = true;
-                continue;
-            }
-            upper = false;
-        }
-        whole.push((part, joints.to_vec()));
-    }
-    whole
-}
-
 const FINGERS_L: [&str; 20] = [
     "index_01_l",
     "index_02_l",
@@ -302,11 +267,10 @@ pub(super) fn groups(kind: Kind) -> Vec<Group> {
 
 /// The volumes of `kind` fitted part by part (#1539, #1692), in order: the head and torso first,
 /// then the limbs left before right. A body with a joint-chain skeleton keeps these for its
-/// blow, measured from whole legs ([`whole_legs`]).
+/// blow, a beast's leg one volume.
 pub(super) fn fitted_groups(kind: Kind) -> Vec<Group> {
     use BodyPart::{Arm, Head, Leg, Tail, Torso, Wing};
-    // A two-joint leg is two volumes (#1692): its upper leg, then its shin and paw.
-    const QUADRUPED: [Group; 10] = [
+    const QUADRUPED: [Group; 6] = [
         (Head, &["Head", "Jaw", "Neck", "EarL", "EarR"]),
         (
             Torso,
@@ -321,17 +285,13 @@ pub(super) fn fitted_groups(kind: Kind) -> Vec<Group> {
                 "ShoulderHR",
             ],
         ),
-        (Leg, &["LegFL"]),
-        (Leg, &["ShinFL", "PawFL"]),
-        (Leg, &["LegFR"]),
-        (Leg, &["ShinFR", "PawFR"]),
-        (Leg, &["LegHL"]),
-        (Leg, &["ShinHL", "PawHL"]),
-        (Leg, &["LegHR"]),
-        (Leg, &["ShinHR", "PawHR"]),
+        (Leg, &["LegFL", "ShinFL", "PawFL"]),
+        (Leg, &["LegFR", "ShinFR", "PawFR"]),
+        (Leg, &["LegHL", "ShinHL", "PawHL"]),
+        (Leg, &["LegHR", "ShinHR", "PawHR"]),
     ];
     // The paws ride IK foot joints, which hold no volume.
-    const RUNNER: [Group; 10] = [
+    const RUNNER: [Group; 6] = [
         (
             Head,
             &[
@@ -353,42 +313,35 @@ pub(super) fn fitted_groups(kind: Kind) -> Vec<Group> {
                 "FrontShoulder.R",
             ],
         ),
-        (Leg, &["FrontUpperLeg.L"]),
-        (Leg, &["FrontLowerLeg.L"]),
-        (Leg, &["FrontUpperLeg.R"]),
-        (Leg, &["FrontLowerLeg.R"]),
-        (Leg, &["BackLeg.L", "BackUpperLeg.L"]),
-        (Leg, &["BackLowerLeg.L"]),
-        (Leg, &["BackLeg.R", "BackUpperLeg.R"]),
-        (Leg, &["BackLowerLeg.R"]),
+        (Leg, &["FrontUpperLeg.L", "FrontLowerLeg.L"]),
+        (Leg, &["FrontUpperLeg.R", "FrontLowerLeg.R"]),
+        (Leg, &["BackLeg.L", "BackUpperLeg.L", "BackLowerLeg.L"]),
+        (Leg, &["BackLeg.R", "BackUpperLeg.R", "BackLowerLeg.R"]),
     ];
     match kind {
-        Kind::Ranger => HUMANOID
-            .iter()
-            .map(|segment| (segment.part, segment.joints))
-            .collect(),
+        Kind::Ranger => unreachable!("a humanoid is its joint-chain skeleton"),
         Kind::Wolf | Kind::Stag => RUNNER.to_vec(),
         Kind::Rat => vec![
             (Head, &["Neck", "Head"]),
             (Torso, &["Body", "Back", "Hips", "Torso", "Shoulders"]),
-            (Leg, &["FrontLeg.L", "FrontUpLeg.L", "FrontLowLeg.L"]),
-            (Leg, &["FrontFoot.L"]),
-            (Leg, &["FrontLeg.R", "FrontUpLeg.R", "FrontLowLeg.R"]),
-            (Leg, &["FrontFoot.R"]),
-            (Leg, &["BackLeg.L", "BackUpLeg.L", "BackLowLeg.L"]),
-            (Leg, &["BackFoot.L"]),
-            (Leg, &["BackLeg.R", "BackUpLeg.R", "BackLowLeg.R"]),
-            (Leg, &["BackFoot.R"]),
+            (
+                Leg,
+                &["FrontLeg.L", "FrontUpLeg.L", "FrontLowLeg.L", "FrontFoot.L"],
+            ),
+            (
+                Leg,
+                &["FrontLeg.R", "FrontUpLeg.R", "FrontLowLeg.R", "FrontFoot.R"],
+            ),
+            (
+                Leg,
+                &["BackLeg.L", "BackUpLeg.L", "BackLowLeg.L", "BackFoot.L"],
+            ),
+            (
+                Leg,
+                &["BackLeg.R", "BackUpLeg.R", "BackLowLeg.R", "BackFoot.R"],
+            ),
         ],
-        Kind::Boar | Kind::Bear | Kind::Ram | Kind::Badger => QUADRUPED.to_vec(),
-        Kind::Lynx => {
-            let mut groups = QUADRUPED.to_vec();
-            groups[6] = (Leg, &["LegHL", "ShinHL"]);
-            groups[7] = (Leg, &["PawHL"]);
-            groups[8] = (Leg, &["LegHR", "ShinHR"]);
-            groups[9] = (Leg, &["PawHR"]);
-            groups
-        }
+        Kind::Boar | Kind::Bear | Kind::Ram | Kind::Badger | Kind::Lynx => QUADRUPED.to_vec(),
         Kind::Lurker => {
             let mut groups = QUADRUPED.to_vec();
             groups.push((Tail, &["Tail1", "Tail2", "Tail3"]));
@@ -398,22 +351,14 @@ pub(super) fn fitted_groups(kind: Kind) -> Vec<Group> {
             (Head, &["FangL", "FangR"]),
             (Torso, &["Body"]),
             (Torso, &["Abdomen"]),
-            (Leg, &["LegL1"]),
-            (Leg, &["ShinL1"]),
-            (Leg, &["LegL2"]),
-            (Leg, &["ShinL2"]),
-            (Leg, &["LegL3"]),
-            (Leg, &["ShinL3"]),
-            (Leg, &["LegL4"]),
-            (Leg, &["ShinL4"]),
-            (Leg, &["LegR1"]),
-            (Leg, &["ShinR1"]),
-            (Leg, &["LegR2"]),
-            (Leg, &["ShinR2"]),
-            (Leg, &["LegR3"]),
-            (Leg, &["ShinR3"]),
-            (Leg, &["LegR4"]),
-            (Leg, &["ShinR4"]),
+            (Leg, &["LegL1", "ShinL1"]),
+            (Leg, &["LegL2", "ShinL2"]),
+            (Leg, &["LegL3", "ShinL3"]),
+            (Leg, &["LegL4", "ShinL4"]),
+            (Leg, &["LegR1", "ShinR1"]),
+            (Leg, &["LegR2", "ShinR2"]),
+            (Leg, &["LegR3", "ShinR3"]),
+            (Leg, &["LegR4", "ShinR4"]),
         ],
         Kind::Adder => vec![
             (Head, &["Head", "Jaw", "Tongue"]),
@@ -492,10 +437,8 @@ pub(super) fn fitted_groups(kind: Kind) -> Vec<Group> {
             (Torso, &["Body"]),
             (Arm, &["ArmFL", "HandFL"]),
             (Arm, &["ArmFR", "HandFR"]),
-            (Leg, &["ThighHL", "ShinHL"]),
-            (Leg, &["FootHL"]),
-            (Leg, &["ThighHR", "ShinHR"]),
-            (Leg, &["FootHR"]),
+            (Leg, &["ThighHL", "ShinHL", "FootHL"]),
+            (Leg, &["ThighHR", "ShinHR", "FootHR"]),
         ],
     }
 }

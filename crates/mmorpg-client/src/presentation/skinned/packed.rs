@@ -4,6 +4,7 @@
 //! ordinary `gltf` import reads them. Their KTX2 textures are transcoded with every bundle's
 //! (`bundle_glb`).
 
+use super::list_of as list;
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -308,10 +309,6 @@ pub(super) fn dequantize(json: &mut Value, buffers: &mut Vec<Vec<u8>>) -> Result
         }
     }
     Ok(())
-}
-
-fn list(value: &Value) -> &[Value] {
-    value.as_array().map_or(&[], Vec::as_slice)
 }
 
 fn components(kind: &str) -> usize {
