@@ -198,17 +198,7 @@ impl HurtBound {
     /// The capsule [`PlacedHurt::from_box`] makes of the box `centre ± half`.
     #[must_use]
     pub fn of_box(centre: [i32; 3], half: [i32; 3]) -> Self {
-        // The capsule runs along the longest axis and is as thick as the larger other half
-        // extent, so it may stand out of the box across its thinnest axis.
-        let long = (0..3)
-            .max_by_key(|&axis| (half[axis], 3 - axis))
-            .unwrap_or(1);
-        let radius = (0..3)
-            .filter(|&axis| axis != long)
-            .map(|axis| half[axis])
-            .max()
-            .unwrap_or(0)
-            .max(1);
+        let (long, radius) = super::box_capsule(half);
         let mut extent = [radius; 3];
         extent[long] = half[long].max(radius);
         // Both far inside i32.

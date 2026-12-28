@@ -2,8 +2,7 @@
 //! source both clients pick the strike's clip from and the zone traces it by.
 //!
 //! A row names the strike's clip (the arcade-cleave clip asset-tooling #1062 authors to this
-//! table, then the clip already in the bundle that stands in for it until that release is
-//! fetched), the direction its blade cuts, how a body it strikes reacts, how many bodies one
+//! table, then the older clip that stands in for a model without it), the direction its blade cuts, how a body it strikes reacts, how many bodies one
 //! swing carves through and how hard the blow lands for the camera. The zone traces the blade
 //! measured from that same clip ([`super::strike_trace`], [`super::directed_trace`], #1249/#1315), the
 //! clients draw the slash trail from that trace, and the tests below fail when a clip's measured cut
@@ -110,7 +109,6 @@ impl Cut {
         let Self::Angle(degrees) = self else {
             return None;
         };
-        #[allow(clippy::cast_sign_loss)]
         let step = (i32::from(degrees) + 7).div_euclid(15).rem_euclid(24) as usize;
         Some(DIRECTIONS[step])
     }
@@ -180,8 +178,7 @@ pub const LAUNCH_UNITS: i32 = 100;
 /// One strike's row.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StrikeRow {
-    /// Best first: the arcade-cleave clip (asset-tooling #1062), then the stand-in already in
-    /// the bundle. Both clients and the measurement play the first one the model has.
+    /// Best first: the arcade-cleave clip (asset-tooling #1062), then its stand-in. Both clients and the measurement play the first one the model has.
     pub clips: [&'static str; 2],
     /// The direction its blade cuts.
     pub cut: Cut,
@@ -191,9 +188,6 @@ pub struct StrikeRow {
     pub cleave: u8,
     /// How hard it lands for the camera (#1764): 1 light to 3 heavy.
     pub weight: u8,
-    /// The clip's contact, in seconds into it, for a stand-in that records no
-    /// `strike.contactSeconds`: the directed slashes are cut at 0.5 of their 0.6 s.
-    pub stand_in_contact_seconds: Option<f32>,
 }
 
 impl StrikeRow {
@@ -210,7 +204,6 @@ impl StrikeRow {
             reaction,
             cleave,
             weight,
-            stand_in_contact_seconds: None,
         }
     }
 
@@ -226,14 +219,9 @@ impl StrikeRow {
             reaction,
             cleave,
             weight: 2,
-            stand_in_contact_seconds: Some(DIRECTED_STAND_IN_CONTACT_SECONDS),
         }
     }
 }
-
-/// Where the directed stand-ins (`Sword_Slash_*`, asset-tooling #417) are cut: at half of their
-/// 0.6 s. Their recorded `contact.seconds` is the hand's fastest frame, in the wind-up.
-pub const DIRECTED_STAND_IN_CONTACT_SECONDS: f32 = 0.3;
 
 /// The most bodies any sword strike carves through.
 pub const MAX_CLEAVE: usize = 6;
@@ -384,7 +372,6 @@ pub fn measured_cut(trace: &StrikeTrace) -> Option<Cut> {
             )
         })
         .max_by_key(|&(_, dot)| dot)?;
-    #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
     let degrees = (step as i16 * 15 + 180).rem_euclid(360) - 180;
     Some(Cut::Angle(degrees))
 }

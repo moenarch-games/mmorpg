@@ -1214,7 +1214,6 @@ fn audit_humanoid(
                 gaps.push((offset, gap));
             }
         }
-        let start = frames.first().map_or(contact_tick, |seen| seen.tick);
         rows.push(StrikeRow {
             family,
             variant,
@@ -1225,8 +1224,6 @@ fn audit_humanoid(
                     .find(|(at, _)| *at == offset)
                     .map(|(_, gap)| *gap)
             }),
-            blade: frames.iter().map(|seen| seen.blade).collect::<Option<_>>(),
-            contact: contact_tick.saturating_sub(start),
         });
         let worst_gap =
             gaps.iter().copied().fold(
@@ -1695,11 +1692,6 @@ struct StrikeRow {
     clip: &'static str,
     /// The gap each tick from −4 to +2 around contact (cm).
     gaps: [Option<f32>; 7],
-    /// The drawn weapon (grip, far end) each tick from the strike's first, in its frame (cm),
-    /// if it holds one every tick.
-    blade: Option<Vec<[[f32; 3]; 2]>>,
-    /// Ticks from the strike's first to its contact.
-    contact: u64,
 }
 
 /// The whole audit: the report's parts and what the body description is generated from.

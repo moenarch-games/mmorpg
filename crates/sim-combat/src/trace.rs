@@ -13,9 +13,9 @@
 //!   the contact frame) so the tip at contact meets the body's height, at most
 //!   [`MAX_AIM_DOWN`] down and [`MAX_AIM_UP`] up. The zone aims each body's test at that body;
 //!   both clients bend the drawn swing the same way toward the unit they show it striking.
-//! - **The test.** [`place`] and [`PlacedTrace::covers`]: a segment, pitched by the aim, turned to
-//!   the facing and
-//!   stretched by an item trait's reach and arc, passes within the thickness of the body's box.
+//! - **The test.** [`place`] and [`crate::hurt::PlacedHurt::touches_segment`]: a segment, pitched by
+//!   the aim, turned to the facing and stretched by an item trait's reach and arc, passes within the
+//!   thickness of one of the body's volumes.
 //! - **The timing (#1603).** Frame `i` of a slash is the blade `i - CONTACT_FRAME` 120ths of a
 //!   second from its contact: [`CONTACT_FRAME`] frames of the blade coming in (the last four
 //!   ticks), the contact frame, then [`FOLLOW_THROUGH_FRAMES`] of its follow-through (the next two
@@ -146,14 +146,12 @@ pub fn aim_pitch(trace: &StrikeTrace, low: i32, high: i32) -> i16 {
     let rise = i64::from(wanted - pivot_y).clamp(-radius, radius);
     let ahead = (radius * radius - rise * rise).isqrt();
     // Both fit i32: at most the radius, the length of two differences of i16s.
-    #[allow(clippy::cast_possible_truncation)]
     let (Some(from), Some(to)) = (
         trig::yaw_from_vector(dy, dz),
         trig::yaw_from_vector(rise as i32, ahead as i32),
     ) else {
         return 0;
     };
-    #[allow(clippy::cast_possible_wrap)]
     let turn = to.wrapping_sub(from) as i16;
     turn.clamp(-MAX_AIM_DOWN, MAX_AIM_UP)
 }
@@ -191,7 +189,6 @@ pub fn place(
     pitch: i16,
     scale: TraceScale,
 ) -> PlacedTrace {
-    #[allow(clippy::cast_sign_loss)]
     let pitch = pitch as u16;
     let (sin_pitch, cos_pitch) = (i64::from(trig::sin(pitch)), i64::from(trig::cos(pitch)));
     let (sin_yaw, cos_yaw) = trig::direction(facing);
@@ -209,7 +206,6 @@ pub fn place(
         let world_x = (x * cos_yaw + z * sin_yaw) / one;
         let world_z = (z * cos_yaw - x * sin_yaw) / one;
         // Every term is a few metres in units, far inside i32.
-        #[allow(clippy::cast_possible_truncation)]
         [
             feet.x + world_x as i32,
             feet.y + pitched_y as i32,
@@ -223,52 +219,6 @@ pub fn place(
             .map(|&[gx, gy, gz, tx, ty, tz]| [point(gx, gy, gz), point(tx, ty, tz)])
             .collect(),
         radius: i32::from(trace.radius) * scale.radius_permille / 1_000,
-    }
-}
-
-/// The squared distance from `point` to the box `centre ± half`.
-fn box_distance_squared(point: [i64; 3], centre: [i32; 3], half: [i32; 3]) -> i64 {
-    (0..3)
-        .map(|axis| {
-            let gap =
-                ((point[axis] - i64::from(centre[axis])).abs() - i64::from(half[axis])).max(0);
-            gap * gap
-        })
-        .sum()
-}
-
-/// Steps of the search along a segment for its nearest point to a box.
-const SEARCH_STEPS: i64 = 1_024;
-
-/// The squared distance from the segment `ends` to the box `centre ± half`: the distance along
-/// a segment is convex, so a ternary search over [`SEARCH_STEPS`] finds its minimum.
-fn segment_distance_squared(ends: [[i32; 3]; 2], centre: [i32; 3], half: [i32; 3]) -> i64 {
-    let [a, b] = ends.map(|end| end.map(i64::from));
-    let at = |step: i64| {
-        let point = [0, 1, 2].map(|axis| a[axis] + (b[axis] - a[axis]) * step / SEARCH_STEPS);
-        box_distance_squared(point, centre, half)
-    };
-    let (mut low, mut high) = (0, SEARCH_STEPS);
-    while high - low > 2 {
-        let (left, right) = (low + (high - low) / 3, high - (high - low) / 3);
-        if at(left) <= at(right) {
-            high = right;
-        } else {
-            low = left;
-        }
-    }
-    (low..=high).map(at).min().unwrap_or(i64::MAX)
-}
-
-impl PlacedTrace {
-    /// Whether the slash passes within its thickness of the box `centre ± half`.
-    #[must_use]
-    pub fn covers(&self, centre: Vec3i, half: Vec3i) -> bool {
-        let (centre, half) = ([centre.x, centre.y, centre.z], [half.x, half.y, half.z]);
-        let reach = i64::from(self.radius).pow(2);
-        self.segments
-            .iter()
-            .any(|&ends| segment_distance_squared(ends, centre, half) <= reach)
     }
 }
 
@@ -315,7 +265,6 @@ pub fn slash_bound(
     let one = i64::from(trig::TRIG_ONE);
     // A point `[ahead, up]` of the pivot pitched by `pitch`, exactly as `place` turns it.
     let pitched = |pitch: i16, [ahead, up]: [i64; 2]| {
-        #[allow(clippy::cast_sign_loss)]
         let pitch = pitch as u16;
         let (sin, cos) = (i64::from(trig::sin(pitch)), i64::from(trig::cos(pitch)));
         [
@@ -368,7 +317,6 @@ pub fn slash_bound(
     let radius = i64::from(trace.radius) * i64::from(scale.radius_permille) / 1_000
         + i64::from(crate::hurt::ROUNDING_UNITS);
     // A slash is a few metres at most, far inside i32.
-    #[allow(clippy::cast_possible_truncation)]
     let axis = |axis: usize| {
         [
             (bound[axis][0] - radius) as i32,
@@ -435,28 +383,6 @@ mod tests {
     /// A level slash ahead at 1.2 m height, from 0.5 m to 1 m out.
     const TRACE: StrikeTrace =
         StrikeTrace::new([100, 0], [120, 100], 20, &[[0, 120, 50, 0, 120, 100]]);
-    const HALF: Vec3i = Vec3i::new(30, 30, 30);
-
-    fn covers(facing: u16, pitch: i16, at: [i32; 3], half: Vec3i) -> bool {
-        place(Vec3i::ZERO, facing, &TRACE, pitch, TraceScale::ONE)
-            .covers(Vec3i::new(at[0], at[1], at[2]), half)
-    }
-
-    #[test]
-    fn a_slash_covers_a_box_within_its_thickness_and_turns_with_the_facing() {
-        assert!(covers(0, 0, [0, 120, 140], HALF));
-        assert!(
-            covers(0, 0, [45, 120, 70], HALF),
-            "beside the blade, within its thickness"
-        );
-        assert!(!covers(0, 0, [0, 120, 160], HALF), "past its reach");
-        assert!(!covers(0, 0, [0, 30, 100], HALF), "below it");
-        assert!(
-            covers(16_384, 0, [140, 120, 0], HALF),
-            "turned a quarter, ahead is +X"
-        );
-        assert!(!covers(16_384, 0, [0, 120, 140], HALF));
-    }
 
     #[test]
     fn the_blade_sweeps_two_frames_a_tick_up_to_its_contact_frame() {
@@ -646,9 +572,11 @@ mod tests {
         assert_eq!(aim_pitch(&TRACE, 0, 180), 0);
         let down = aim_pitch(&TRACE, 0, 40);
         assert!(down < 0, "{down}");
-        let low = Vec3i::new(30, 20, 30);
-        assert!(!covers(0, 0, [0, 20, 95], low));
-        assert!(covers(0, down, [0, 20, 95], low));
+        let [[_, tip], ..] = place(Vec3i::ZERO, 0, &TRACE, down, TraceScale::ONE).segments[..]
+        else {
+            panic!("no segment");
+        };
+        assert!((0..=40).contains(&tip[1]), "{tip:?}");
         assert!(aim_pitch(&TRACE, 300, 400) > 0);
         assert_eq!(aim_pitch(&TRACE, -900, -800), -MAX_AIM_DOWN, "bounded");
     }

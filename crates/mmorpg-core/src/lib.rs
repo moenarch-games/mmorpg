@@ -386,9 +386,8 @@ pub use sim_combat::class::{ClassChoice, PlayerClass, RAGE_PER_HIT_DEALT, Resour
 pub use sim_combat::hurt;
 pub use sim_combat::melee::{
     BladeSweep, CHAIN_LENGTH, CHAIN_WINDOW_TICKS, FOLLOW_UP_WINDOW_TICKS, FamilyMelee,
-    LANDING_STRIKE_RECOVERY_PERCENT, LANDING_STRIKE_TOLERANCE_TICKS, MAX_CONTACT_TICKS,
-    MAX_INTERVAL_TICKS, StrikeProfile, StrikeReward, StrikeVariant, TARGET_RADIUS_UNITS,
-    WeaponFamily, blade_sweep,
+    LANDING_STRIKE_RECOVERY_PERCENT, LANDING_STRIKE_TOLERANCE_TICKS, MAX_INTERVAL_TICKS,
+    StrikeProfile, StrikeReward, StrikeVariant, TARGET_RADIUS_UNITS, WeaponFamily, blade_sweep,
 };
 pub use sim_combat::melee::{
     Cell as StrikeCell, Cut, MAX_CLEAVE, ReactionClass, StrikeId, StrikeRow, directed_trace,

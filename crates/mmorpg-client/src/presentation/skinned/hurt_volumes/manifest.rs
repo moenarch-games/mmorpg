@@ -1,6 +1,6 @@
 //! The authored manifest of each body plan (#1692): the only hand-written part of its body
-//! description. Everything else (the volumes, the footprint, the striking part's path, the
-//! drawn blade) is measured from the shipped model and clips by the generator ([`super`]).
+//! description. Everything else (the volumes, the footprint, the striking part's path) is
+//! measured from the shipped model and clips by the generator ([`super`]).
 //!
 //! - The joints whose vertices each volume fits ([`groups`]): a beast's two-joint leg is two
 //!   volumes (#1692), its upper leg and its shin with the paw, so neither spans the bent joint.

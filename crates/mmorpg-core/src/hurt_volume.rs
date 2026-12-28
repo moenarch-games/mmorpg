@@ -728,18 +728,8 @@ impl ZoneSimulation {
                 let heavy = pending.attack == crate::CreatureAttack::Heavy;
                 // The attack's clips as both clients play them (#1645), where measured.
                 let wound = u64::from(whole.saturating_sub(pending.contact));
-                if let Some(pose) = PoseBlend::along(HurtTrack::Bite(plan, heavy), wound) {
-                    return (pose, facing);
-                }
-                (
-                    PoseBlend::toward(
-                        resting,
-                        hurt::hurt_volumes(plan, HurtPose::Attack { heavy }),
-                        u32::from(whole.saturating_sub(pending.contact)),
-                        u32::from(whole),
-                    ),
-                    facing,
-                )
+                PoseBlend::along(HurtTrack::Bite(plan, heavy), wound)
+                    .map_or(rest, |pose| (pose, facing))
             }
             EntityRef::Minion(_) | EntityRef::Npc(_) => rest,
         }

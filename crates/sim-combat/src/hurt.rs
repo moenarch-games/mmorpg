@@ -29,8 +29,8 @@
 //!   bound rules out; only a body it may reach is placed and tested volume by volume.
 //!
 //! - **The body description (#1692).** [`body`] adds, per plan, the idle footprint, each
-//!   attack's striking part and its path, each strike's drawn blade, and checks that every
-//!   shape the zone simulates agrees with the drawn body.
+//!   attack's striking part and its path, and checks that every shape the zone simulates agrees
+//!   with the drawn body.
 //!
 //! Movement and collision keep their bodies; these volumes only decide who an attack reaches.
 
@@ -53,45 +53,26 @@ pub use tracks::{
 /// damage.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, strum::VariantArray)]
 pub enum BodyPart {
-    Head,
-    Torso,
-    Arm,
-    Leg,
-    Tail,
-    Wing,
+    Head = 0,
+    Torso = 1,
+    Arm = 2,
+    Leg = 3,
+    Tail = 4,
+    Wing = 5,
 }
 
 impl BodyPart {
-    /// Every part, in code order.
-    pub const ALL: [Self; 6] = [
-        Self::Head,
-        Self::Torso,
-        Self::Arm,
-        Self::Leg,
-        Self::Tail,
-        Self::Wing,
-    ];
-
-    /// The wire code (#1817): its place in [`Self::ALL`].
+    /// The wire code (#1817): its discriminant.
     #[must_use]
     pub const fn code(self) -> u8 {
-        match self {
-            Self::Head => 0,
-            Self::Torso => 1,
-            Self::Arm => 2,
-            Self::Leg => 3,
-            Self::Tail => 4,
-            Self::Wing => 5,
-        }
+        self as u8
     }
 
     #[must_use]
-    pub const fn from_code(code: u8) -> Option<Self> {
-        if (code as usize) < Self::ALL.len() {
-            Some(Self::ALL[code as usize])
-        } else {
-            None
-        }
+    pub fn from_code(code: u8) -> Option<Self> {
+        <Self as strum::VariantArray>::VARIANTS
+            .get(usize::from(code))
+            .copied()
     }
 
     #[must_use]
@@ -152,33 +133,6 @@ pub enum BodyPlan {
     Dummy,
 }
 
-impl BodyPlan {
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Humanoid => "humanoid",
-            Self::Wolf => "wolf",
-            Self::Boar => "boar",
-            Self::Rat => "rat",
-            Self::Bear => "bear",
-            Self::Spider => "spider",
-            Self::Lurker => "lurker",
-            Self::Lynx => "lynx",
-            Self::Adder => "adder",
-            Self::Bat => "bat",
-            Self::Crayfish => "crayfish",
-            Self::Stag => "stag",
-            Self::Badger => "badger",
-            Self::Ram => "ram",
-            Self::Toad => "toad",
-            Self::Mirefin => "mirefin",
-            Self::Ogre => "ogre",
-            Self::Skeleton => "skeleton",
-            Self::Dummy => "dummy",
-        }
-    }
-}
-
 /// What a body is doing, read from authoritative state.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum HurtPose {
@@ -191,7 +145,8 @@ pub enum HurtPose {
     /// A humanoid's jumping strike with a `family` weapon at its touchdown frame, which the
     /// clients hold while the body is still in the air (#900).
     JumpStrike(WeaponFamily),
-    /// A creature's attack at its contact frame: its quick one, or its heavy one.
+    /// A creature's attack at its contact frame: its quick one, or its heavy one. Measured
+    /// only for its [`blow_point`]; its body follows [`HurtTrack::Bite`].
     Attack { heavy: bool },
 }
 
@@ -212,18 +167,6 @@ impl HurtPose {
         Self::Attack { heavy: false },
         Self::Attack { heavy: true },
     ];
-
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Stand => "stand",
-            Self::Move => "move",
-            Self::Air => "air",
-            Self::JumpStrike(_) => "jump-strike",
-            Self::Attack { heavy: false } => "attack-quick",
-            Self::Attack { heavy: true } => "attack-heavy",
-        }
-    }
 }
 
 /// An action whose volumes a measured track follows tick by tick (#1604).
@@ -581,6 +524,18 @@ const fn scaled(value: i16, height: i32) -> i64 {
     value as i64 * height as i64 / 1_000
 }
 
+/// A point of a body's own frame in the world: turned to the facing of `sin` and `cos` and stood
+/// on `feet`.
+fn stood([x, y, z]: P, (sin, cos): (i32, i32), feet: Vec3i) -> [i32; 3] {
+    let (sin, cos, one) = (i64::from(sin), i64::from(cos), i64::from(trig::TRIG_ONE));
+    // A body is a few metres at most, far inside i32.
+    [
+        feet.x + ((x * cos + z * sin) / one) as i32,
+        feet.y + y as i32,
+        feet.z + ((z * cos - x * sin) / one) as i32,
+    ]
+}
+
 /// The body in `pose`, standing on `feet`, facing `facing` and `height` units tall.
 #[must_use]
 pub fn place(pose: PoseBlend, feet: Vec3i, facing: u16, height: i32) -> PlacedHurt {
@@ -591,24 +546,12 @@ pub fn place(pose: PoseBlend, feet: Vec3i, facing: u16, height: i32) -> PlacedHu
     } else {
         (from, 0)
     };
-    let (sin_yaw, cos_yaw) = trig::direction(facing);
-    let (sin_yaw, cos_yaw) = (i64::from(sin_yaw), i64::from(cos_yaw));
-    let one = i64::from(trig::TRIG_ONE);
+    let yaw = trig::direction(facing);
     let blend = |a: i16, b: i16| {
         scaled(a, height) + (scaled(b, height) - scaled(a, height)) * share / 1_000
     };
-    let point = |a: [i16; 3], b: [i16; 3]| {
-        let (x, y, z) = (blend(a[0], b[0]), blend(a[1], b[1]), blend(a[2], b[2]));
-        let world_x = (x * cos_yaw + z * sin_yaw) / one;
-        let world_z = (z * cos_yaw - x * sin_yaw) / one;
-        // A body is a few metres at most, far inside i32.
-        #[allow(clippy::cast_possible_truncation)]
-        [
-            feet.x + world_x as i32,
-            feet.y + y as i32,
-            feet.z + world_z as i32,
-        ]
-    };
+    let point =
+        |a: [i16; 3], b: [i16; 3]| stood([0, 1, 2].map(|axis| blend(a[axis], b[axis])), yaw, feet);
     let mut placed = PlacedHurt::default();
     let mut span = [i32::MAX, i32::MIN];
     for (index, (a, b)) in from.iter().zip(to).take(MAX_VOLUMES).enumerate() {
@@ -667,19 +610,10 @@ impl PlacedHurt {
 /// around it it reaches.
 #[must_use]
 pub fn place_blow(blow: BlowPoint, feet: Vec3i, facing: u16, height: i32) -> ([i32; 3], i32) {
-    let (sin_yaw, cos_yaw) = trig::direction(facing);
-    let (sin_yaw, cos_yaw) = (i64::from(sin_yaw), i64::from(cos_yaw));
-    let one = i64::from(trig::TRIG_ONE);
-    let [x, y, z] = blow.at.map(|axis| scaled(axis, height));
-    let world_x = (x * cos_yaw + z * sin_yaw) / one;
-    let world_z = (z * cos_yaw - x * sin_yaw) / one;
+    let at = blow.at.map(|axis| scaled(axis, height));
     #[allow(clippy::cast_possible_truncation)]
     (
-        [
-            feet.x + world_x as i32,
-            feet.y + y as i32,
-            feet.z + world_z as i32,
-        ],
+        stood(at, trig::direction(facing), feet),
         scaled(blow.radius, height).max(1) as i32,
     )
 }
@@ -786,20 +720,28 @@ pub struct HurtWork {
     pub distance_evaluations: u64,
 }
 
+/// The axis and radius of the capsule standing for a box of half extents `half`: along its longest
+/// axis, as thick as its larger other half extent, so it may stand out of the box across its
+/// thinnest axis.
+fn box_capsule(half: [i32; 3]) -> (usize, i32) {
+    let long = (0..3)
+        .max_by_key(|&axis| (half[axis], 3 - axis))
+        .unwrap_or(1);
+    let radius = (0..3)
+        .filter(|&axis| axis != long)
+        .map(|axis| half[axis])
+        .max()
+        .unwrap_or(0)
+        .max(1);
+    (long, radius)
+}
+
 impl PlacedHurt {
     /// One capsule standing for the box `centre ± half` (a prop): along its longest axis, as
     /// thick as its larger other half extent.
     #[must_use]
     pub fn from_box(centre: [i32; 3], half: [i32; 3]) -> Self {
-        let long = (0..3)
-            .max_by_key(|&axis| (half[axis], 3 - axis))
-            .unwrap_or(1);
-        let radius = (0..3)
-            .filter(|&axis| axis != long)
-            .map(|axis| half[axis])
-            .max()
-            .unwrap_or(0)
-            .max(1);
+        let (long, radius) = box_capsule(half);
         let reach = (half[long] - radius).max(0);
         let mut ends = [centre, centre];
         ends[0][long] -= reach;
@@ -1036,28 +978,6 @@ impl PlacedHurt {
             })
             .min()
     }
-
-    /// Whether any volume overlaps the box `centre ± half` (a trap's blade, a hazard).
-    #[must_use]
-    pub fn overlaps_box(&self, centre: [i32; 3], half: [i32; 3], work: &mut HurtWork) -> bool {
-        self.volumes[..usize::from(self.len)].iter().any(|capsule| {
-            work.volume_tests += 1;
-            let [a, b] = capsule.ends.map(wide);
-            (0..=AXIS_SAMPLES).any(|sample| {
-                work.distance_evaluations += 1;
-                let p = [0, 1, 2].map(|axis| a[axis] + (b[axis] - a[axis]) * sample / AXIS_SAMPLES);
-                (0..3)
-                    .map(|axis| {
-                        let gap = ((p[axis] - i64::from(centre[axis])).abs()
-                            - i64::from(half[axis]))
-                        .max(0);
-                        gap * gap
-                    })
-                    .sum::<i64>()
-                    <= squared(capsule.radius)
-            })
-        })
-    }
 }
 
 /// A placed body's position for [`place`]: the feet below a body centre `centre` whose half
@@ -1095,31 +1015,26 @@ mod tests {
         assert_eq!(coverage_work, contact_work);
     }
 
-    fn dummy(facing: u16) -> PlacedHurt {
+    fn dummy() -> PlacedHurt {
         place(
             PoseBlend::at(BodyPlan::Dummy, HurtPose::Stand),
             Vec3i::ZERO,
-            facing,
+            0,
             1_000,
         )
     }
 
     #[test]
-    fn a_placed_dummy_stands_on_its_feet_and_is_round() {
-        let body = dummy(0);
+    fn a_placed_dummy_stands_on_its_feet() {
+        let body = dummy();
         assert_eq!(body.volumes().count(), 3);
         assert_eq!(body.span(), [0, 990]);
-        assert_eq!(
-            dummy(12_345).span(),
-            body.span(),
-            "round, so turning keeps it"
-        );
         assert_eq!(body.aim_point(), Some([0, 560, 0]));
     }
 
     #[test]
     fn a_slash_must_pass_near_a_volume() {
-        let body = dummy(0);
+        let body = dummy();
         let mut work = HurtWork::default();
         // Level at chest height, from beside the body across it.
         assert!(body.touches_segment([[-500, 600, 0], [500, 600, 0]], 10, &mut work));
@@ -1135,7 +1050,7 @@ mod tests {
 
     #[test]
     fn a_ball_bites_what_it_touches() {
-        let body = dummy(0);
+        let body = dummy();
         let mut work = HurtWork::default();
         assert!(body.touches_ball([0, 500, 200], 50, &mut work));
         assert!(!body.touches_ball([0, 500, 250], 50, &mut work));
@@ -1144,7 +1059,7 @@ mod tests {
 
     #[test]
     fn a_swing_reaches_a_volume_inside_its_sector_and_band() {
-        let body = dummy(0);
+        let body = dummy();
         let mut work = HurtWork::default();
         let from = [0, 0, -300];
         assert!(body.in_swing(from, 0, 300, 4_096, Some([0, 200]), &mut work));
@@ -1164,7 +1079,7 @@ mod tests {
 
     #[test]
     fn an_area_measures_to_the_nearest_surface() {
-        let body = dummy(0);
+        let body = dummy();
         let mut work = HurtWork::default();
         assert_eq!(body.xz_distance_squared([0, 0], &mut work), 0);
         assert_eq!(body.xz_distance_squared([0, 500], &mut work), 340 * 340);
@@ -1172,7 +1087,7 @@ mod tests {
 
     #[test]
     fn a_flight_enters_at_the_surface() {
-        let body = dummy(0);
+        let body = dummy();
         let mut work = HurtWork::default();
         let entry = body.flight_entry([0, 600, -1_024], [0, 600, 0], 0, &mut work);
         // The torso's surface is 160 before its axis: 864 of 1024 steps along.
@@ -1185,22 +1100,22 @@ mod tests {
 
     #[test]
     fn a_pose_blends_and_turns() {
-        let half = place(
-            PoseBlend::toward(
-                hurt_volumes(BodyPlan::Dummy, HurtPose::Stand),
-                hurt_volumes(BodyPlan::Dummy, HurtPose::Move),
-                1,
-                2,
-            ),
-            Vec3i::new(100, 50, -100),
-            0,
-            2_000,
-        );
-        assert_eq!(half.span(), [50, 50 + 1_980]);
-        assert!(
-            half.volumes()
-                .all(|volume| volume.capsule.ends.iter().all(|end| end[0] == 100))
-        );
+        const FROM: &[HurtVolume] = &[HurtVolume::new(
+            BodyPart::Leg,
+            [[0, 100, 0], [0, 300, 0]],
+            50,
+        )];
+        const TO: &[HurtVolume] = &[HurtVolume::new(
+            BodyPart::Leg,
+            [[0, 200, 100], [0, 400, 100]],
+            100,
+        )];
+        let feet = Vec3i::new(100, 50, -100);
+        let half = place(PoseBlend::toward(FROM, TO, 1, 2), feet, 16_384, 2_000);
+        let capsule = half.volumes().next().unwrap().capsule;
+        assert_eq!(capsule.ends, [[200, 350, -100], [200, 750, -100]]);
+        assert_eq!(capsule.radius, 150);
+        assert_eq!(half.span(), [200, 900]);
     }
 
     #[test]

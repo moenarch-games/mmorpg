@@ -1086,7 +1086,7 @@ fn pose_source(pose: HurtPose) -> String {
         HurtPose::Move => "Move".into(),
         HurtPose::Air => "Air".into(),
         HurtPose::JumpStrike(family) => format!("JumpStrike(WeaponFamily::{family:?})"),
-        HurtPose::Attack { heavy } => format!("Attack {{ heavy: {heavy} }}"),
+        HurtPose::Attack { .. } => unreachable!("an attack is listed by blow_point"),
     }
 }
 
@@ -1100,6 +1100,16 @@ fn table() -> String {
             let Some((frame, volumes)) = measure(kind, pose) else {
                 continue;
             };
+            // An attack's volumes are its bite track's (`measure_bites`).
+            if let HurtPose::Attack { heavy } = pose {
+                // A beast strikes from its declared part, a paw from the whole leg (#1692); a
+                // monster from its recorded strike position (#1704).
+                let (part, [x, y, z], radius) = blow_of(kind, heavy, &whole_legs_at(kind, pose));
+                blows += &format!(
+                    "        ({plan:?}, {heavy}) => BlowPoint {{ part: {part:?}, at: [{x}, {y}, {z}], radius: {radius} }},\n"
+                );
+                continue;
+            }
             let list = volumes
                 .iter()
                 .map(volume_source)
@@ -1109,14 +1119,6 @@ fn table() -> String {
                 "        // {frame}\n        ({plan:?}, {}) => {{ const V: &[HurtVolume] = &[{list}]; V }},\n",
                 pose_source(pose)
             );
-            if let HurtPose::Attack { heavy } = pose {
-                // A beast strikes from its declared part, a paw from the whole leg (#1692); a
-                // monster from its recorded strike position (#1704).
-                let (part, [x, y, z], radius) = blow_of(kind, heavy, &whole_legs_at(kind, pose));
-                blows += &format!(
-                    "        ({plan:?}, {heavy}) => BlowPoint {{ part: {part:?}, at: [{x}, {y}, {z}], radius: {radius} }},\n"
-                );
-            }
         }
     }
     format!(
@@ -1138,7 +1140,7 @@ const fn v(part: BodyPart, a: [i16; 3], b: [i16; 3], radius: i16) -> HurtVolume 
 #[rustfmt::skip]
 pub const fn measured_volumes(plan: BodyPlan, pose: HurtPose) -> Option<&'static [HurtVolume]> {{
     use BodyPlan::{{Adder, Badger, Bat, Bear, Boar, Crayfish, Humanoid, Lurker, Lynx, Mirefin, Ogre, Ram, Rat, Skeleton, Spider, Stag, Toad, Wolf}};
-    use HurtPose::{{Air, Attack, JumpStrike, Move, Stand}};
+    use HurtPose::{{Air, JumpStrike, Move, Stand}};
     Some(match (plan, pose) {{
 {arms}        _ => return None,
     }})
@@ -1658,13 +1660,13 @@ fn measure_reaction(reaction: HitReaction) -> (&'static str, Vec<Vec<Volume>>, u
 
 /// The beasts with hit reactions of their own (#1672, asset-tooling #945): their light and
 /// heavy hits are different clips, where the others play one `Hit` for every blow. One a body
-/// plan.
+/// plan; not the raised skeleton, a minion, which never reacts.
 fn reacting_beasts() -> Vec<Kind> {
     let mut seen = std::collections::BTreeSet::new();
     Kind::VARIANTS
         .iter()
         .copied()
-        .filter(|&kind| kind != Kind::Ranger)
+        .filter(|&kind| !matches!(kind, Kind::Ranger | Kind::Skeleton))
         .filter(|&kind| {
             kind.clips()
                 .reactions
@@ -1949,7 +1951,7 @@ fn measure_bites() -> Vec<(HurtTrack, &'static str, Vec<Vec<Volume>>)> {
             }
             let next = bites.follow.map(|(next, _)| next);
             let step = mmorpg_core::hurt::track_step(HurtTrack::Bite(kind.body_plan(), heavy));
-            let keys = (0..=contact / step + 1)
+            let keys = (0..=contact.div_ceil(step))
                 .map(|key| {
                     let seconds =
                         f32::from((key * step).min(contact)) / f32::from(mmorpg_core::TICK_HZ);

@@ -193,8 +193,7 @@ fn measure(
 
 /// The directed strike toward `cell` (#1802): the clip the strike table names for it, the sword
 /// in hand, timed as both clients play a timed swing in the arena's timing: its contact frame
-/// (the stand-in's row contact, which records only its hand's fastest frame) fitted to the
-/// swing's contact tick, authored speed after it.
+/// fitted to the swing's contact tick, authored speed after it.
 fn measure_directed(
     cell: mmorpg_core::StrikeCell,
     contacts: &BTreeMap<String, (String, f32)>,
@@ -206,14 +205,10 @@ fn measure_directed(
         .into_iter()
         .find(|clip| character.clips.contains_key(clip))
         .unwrap_or_else(|| panic!("no clip for {cell:?}"));
-    let (striker, recorded) = contacts
+    let (striker, contact) = contacts
         .get(clip)
         .cloned()
         .unwrap_or_else(|| panic!("{clip} records no contact"));
-    let contact = row
-        .stand_in_contact_seconds
-        .filter(|_| clip == row.clips[1])
-        .unwrap_or(recorded);
     let timing = mmorpg_core::TimedCombat::ARENA.swing;
     let zone = f32::from(mmorpg_core::swing_contact_ticks(
         mmorpg_core::ticks_from_ms(timing.startup_ms),
