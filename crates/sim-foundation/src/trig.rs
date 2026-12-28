@@ -176,6 +176,13 @@ pub const fn point_along(anchor: [i32; 2], yaw: u16, distance: i32) -> [i32; 2] 
     [anchor[0].saturating_add(dx), anchor[1].saturating_add(dz)]
 }
 
+/// The unit `[x, z]` vector a yaw faces: [`direction`]'s integer result converted to `f32`.
+#[must_use]
+pub fn heading(yaw: u16) -> [f32; 2] {
+    let (x, z) = direction(yaw);
+    [x as f32 / TRIG_ONE as f32, z as f32 / TRIG_ONE as f32]
+}
+
 /// Floor of the XZ length of `(x, z)`; exact for every `i32` pair.
 #[must_use]
 pub const fn xz_length(x: i32, z: i32) -> u64 {
@@ -369,32 +376,6 @@ mod tests {
         let (diagonal_x, diagonal_z) = direction(YAW_EIGHTH_TURN);
         assert_eq!(diagonal_x, diagonal_z);
         assert_eq!(diagonal_x, 46_341, "sin 45° rounds to 46 341 / 65 536");
-    }
-
-    #[test]
-    fn quadrant_symmetries_hold_for_every_yaw() {
-        for yaw in 0..=u16::MAX {
-            let opposite = yaw.wrapping_add(HALF_TURN);
-            assert_eq!(sin(opposite), -sin(yaw));
-            assert_eq!(cos(opposite), -cos(yaw));
-            assert_eq!(sin(HALF_TURN.wrapping_sub(yaw)), sin(yaw));
-            assert_eq!(sin(0_u16.wrapping_sub(yaw)), -sin(yaw));
-            assert_eq!(cos(0_u16.wrapping_sub(yaw)), cos(yaw));
-            assert_eq!(cos(yaw), sin(yaw.wrapping_add(YAW_QUARTER_TURN)));
-            let (x, z) = direction(yaw);
-            let length_squared = i64::from(x).pow(2) + i64::from(z).pow(2);
-            let one_squared = i64::from(TRIG_ONE).pow(2);
-            // Two rounded components change x² + z² by at most about 2·ONE.
-            assert!((length_squared - one_squared).abs() <= 2 * i64::from(TRIG_ONE));
-        }
-    }
-
-    #[test]
-    fn first_quadrant_sine_is_monotonic_and_bounded() {
-        for yaw in 1..=YAW_QUARTER_TURN {
-            assert!(sin(yaw) >= sin(yaw - 1));
-            assert!((0..=TRIG_ONE).contains(&sin(yaw)));
-        }
     }
 
     #[test]

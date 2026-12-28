@@ -24,10 +24,7 @@ pub const fn xz_distance(a: [i32; 2], b: [i32; 2]) -> i64 {
         && dz >= i32::MIN as i64
         && dz <= i32::MAX as i64
     {
-        let length = trig::xz_length(dx as i32, dz as i32);
-        if length <= i64::MAX as u64 {
-            return length as i64;
-        }
+        return trig::xz_length(dx as i32, dz as i32) as i64;
     }
     i64::MAX
 }

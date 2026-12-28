@@ -47,11 +47,8 @@ pub(super) struct MoverGrid {
 impl MoverGrid {
     pub fn insert(&mut self, body: &RigidBody) {
         let cell = position_cell(body.position);
-        if let Some(old) = self.placed.insert(body.id, cell) {
-            self.leave(body.id, old);
-        } else {
-            *self.radii.entry(radius(body).to_bits()).or_default() += 1;
-        }
+        self.placed.insert(body.id, cell);
+        *self.radii.entry(radius(body).to_bits()).or_default() += 1;
         self.cells.entry(cell).or_default().insert(body.id);
     }
 

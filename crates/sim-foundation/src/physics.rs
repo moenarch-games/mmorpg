@@ -29,6 +29,8 @@ mod queries;
 mod rapier;
 mod shared;
 
+use shared::Dynamic;
+
 /// Prepares `terrain` as the production backend's heightfield ahead of the first world laid on it
 /// ([`World::set_terrain`]), a part at a time (#855, #1919): the grid's description, the grid,
 /// then each
@@ -63,7 +65,7 @@ pub fn shape_preparations() -> u64 {
 /// away. A moving body's backend position is its game centre raised by this offset, so a body
 /// resting on the ground (one offset above it) has its feet exactly on the ground in game
 /// coordinates.
-const CONTACT_OFFSET_UNITS: f32 = 0.25;
+pub const CONTACT_OFFSET_UNITS: f32 = 0.25;
 
 /// A unit's upright capsule as `(half segment, radius)` in units: as wide as its `half_extents`
 /// box and as tall. A body wider than it is tall (#1692: the spider, lurker, adder,
@@ -71,7 +73,6 @@ const CONTACT_OFFSET_UNITS: f32 = 0.25;
 /// reaching above its top ([`capsule_lift`]), so its feet are the box's bottom like every other
 /// unit's and it is never authored into the floor (#534).
 #[must_use]
-#[allow(clippy::cast_precision_loss)]
 pub fn capsule_dimensions(half_extents: Vec3i) -> (f32, f32) {
     let half_height = half_extents.y as f32;
     let radius = half_extents.x.max(half_extents.z) as f32;
@@ -81,7 +82,6 @@ pub fn capsule_dimensions(half_extents: Vec3i) -> (f32, f32) {
 /// How far a unit's capsule sits above its box's centre, in units: a ball wider than its box
 /// is tall ([`capsule_dimensions`]) stands on the box's bottom; any other capsule is centred.
 #[must_use]
-#[allow(clippy::cast_precision_loss)]
 pub fn capsule_lift(half_extents: Vec3i) -> f32 {
     (half_extents.x.max(half_extents.z) - half_extents.y).max(0) as f32
 }
@@ -138,7 +138,6 @@ impl Trim {
 /// A short vertical ray spanning the queried terrain cell (the fine one where a patch refines
 /// it, #1625). Bounding it by its four samples avoids subtracting a world-height ray's nearly
 /// equal distances at half-unit rounding ties.
-#[allow(clippy::cast_possible_truncation)]
 fn terrain_probe_span(terrain: &crate::Terrain, x: i32, z: i32) -> (f32, f32) {
     let samples = terrain.cell_corners(x, z).map(|height| height as f32);
     let top = samples.into_iter().fold(f32::NEG_INFINITY, f32::max) + 1.0;
@@ -175,14 +174,12 @@ impl Vec3i {
 
 /// A whole-unit vector as exact `f32` units (canonical snapshot state).
 #[must_use]
-#[allow(clippy::cast_precision_loss)]
 pub fn from_units(value: [i32; 3]) -> [f32; 3] {
     value.map(|axis| axis as f32)
 }
 
 /// Exact `f32` units rounded to whole units, as gameplay rules see them.
 #[must_use]
-#[allow(clippy::cast_possible_truncation)]
 pub fn to_units(value: [f32; 3]) -> [i32; 3] {
     value.map(|axis| axis.round() as i32)
 }
@@ -287,12 +284,10 @@ pub struct RigidBody {
 #[must_use]
 pub fn round_units(value: [f32; 3]) -> Vec3i {
     // Positions stay within the content range, far inside `i32`.
-    #[allow(clippy::cast_possible_truncation)]
     let round = |value: f32| value.round() as i32;
     Vec3i::new(round(value[0]), round(value[1]), round(value[2]))
 }
 
-#[allow(clippy::cast_precision_loss)]
 const fn exact(value: Vec3i) -> [f32; 3] {
     [value.x as f32, value.y as f32, value.z as f32]
 }
@@ -304,7 +299,6 @@ const fn exact(value: Vec3i) -> [f32; 3] {
 pub const SUBUNITS_PER_UNIT: i32 = 256;
 
 /// Subunits as exact `f32` units.
-#[allow(clippy::cast_precision_loss)]
 const fn from_subunits(value: Vec3i) -> [f32; 3] {
     let scale = SUBUNITS_PER_UNIT as f32;
     [
@@ -316,13 +310,11 @@ const fn from_subunits(value: Vec3i) -> [f32; 3] {
 
 /// `f32` units rounded to whole subunits.
 fn to_subunits(value: [f32; 3]) -> Vec3i {
-    #[allow(clippy::cast_precision_loss)]
     round_units(value.map(|axis| axis * SUBUNITS_PER_UNIT as f32))
 }
 
 /// The quaternion (x, y, z, w) of a turn by `yaw` about +Y, from the integer trig table.
 pub fn yaw_quaternion(yaw: u16) -> [f32; 4] {
-    #[allow(clippy::cast_precision_loss)]
     let (sin, cos) = {
         let (sin, cos) = crate::trig::direction(yaw / 2);
         let one = crate::trig::TRIG_ONE as f32;
@@ -333,13 +325,11 @@ pub fn yaw_quaternion(yaw: u16) -> [f32; 4] {
 }
 
 impl RigidBody {
-    /// A fixed box centred on `position`.
-    #[must_use]
-    pub const fn fixed(id: BodyId, position: Vec3i, half_extents: Vec3i) -> Self {
+    const fn at_rest(id: BodyId, kind: Kind, position: [f32; 3], half_extents: Vec3i) -> Self {
         Self {
             id,
-            kind: Kind::Fixed,
-            position: exact(position),
+            kind,
+            position,
             velocity: [0.0; 3],
             half_extents,
             weightless: false,
@@ -347,6 +337,12 @@ impl RigidBody {
             asleep: false,
             mesh: None,
         }
+    }
+
+    /// A fixed box centred on `position`.
+    #[must_use]
+    pub const fn fixed(id: BodyId, position: Vec3i, half_extents: Vec3i) -> Self {
+        Self::at_rest(id, Kind::Fixed, exact(position), half_extents)
     }
 
     /// A validated content mesh, retaining its conservative bounds for nearby queries.
@@ -367,17 +363,7 @@ impl RigidBody {
     /// through exact queries, where a large box's top face would go through parry's GJK.
     #[must_use]
     pub const fn floor(id: BodyId, y: i32) -> Self {
-        Self {
-            id,
-            kind: Kind::Floor,
-            position: exact(Vec3i::new(0, y, 0)),
-            velocity: [0.0; 3],
-            half_extents: Vec3i::ZERO,
-            weightless: false,
-            trim: Trim::NONE,
-            asleep: false,
-            mesh: None,
-        }
+        Self::at_rest(id, Kind::Floor, exact(Vec3i::new(0, y, 0)), Vec3i::ZERO)
     }
 
     /// A fixed ramp (#59): a wedge in the box centred on `position`, its top rising toward
@@ -389,17 +375,7 @@ impl RigidBody {
         half_extents: Vec3i,
         rises: crate::RampRise,
     ) -> Self {
-        Self {
-            id,
-            kind: Kind::Ramp(rises),
-            position: exact(position),
-            velocity: [0.0; 3],
-            half_extents,
-            weightless: false,
-            trim: Trim::NONE,
-            asleep: false,
-            mesh: None,
-        }
+        Self::at_rest(id, Kind::Ramp(rises), exact(position), half_extents)
     }
 
     /// A fixed rock (#49): `shape`'s convex proxy fitted into the box centred on `position`.
@@ -410,17 +386,7 @@ impl RigidBody {
         half_extents: Vec3i,
         shape: crate::RockShape,
     ) -> Self {
-        Self {
-            id,
-            kind: Kind::Rock(shape),
-            position: exact(position),
-            velocity: [0.0; 3],
-            half_extents,
-            weightless: false,
-            trim: Trim::NONE,
-            asleep: false,
-            mesh: None,
-        }
+        Self::at_rest(id, Kind::Rock(shape), exact(position), half_extents)
     }
 
     /// A fixed box (#293) centred on `position` with its own `half_extents`, turned by `yaw`
@@ -436,52 +402,27 @@ impl RigidBody {
             i32::try_from((q16 + one - 1) / one).unwrap_or(i32::MAX)
         };
         let (hx, hy, hz) = (half_extents.x, half_extents.y, half_extents.z);
-        Self {
-            id,
-            kind: Kind::TurnedBox {
-                half: half_extents,
-                yaw,
-            },
-            position: exact(position),
-            velocity: [0.0; 3],
-            half_extents: Vec3i::new(bound(hx, hz), hy, bound(hz, hx)),
-            weightless: false,
-            trim: Trim::NONE,
-            asleep: false,
-            mesh: None,
-        }
+        let half = half_extents;
+        let kind = Kind::TurnedBox { half, yaw };
+        let bounds = Vec3i::new(bound(hx, hz), hy, bound(hz, hx));
+        Self::at_rest(id, kind, exact(position), bounds)
     }
 
     /// A fixed sphere (#299) of `radius` centred on `position`: a boulder where it stands.
     #[must_use]
     pub const fn sphere(id: BodyId, position: Vec3i, radius: i32) -> Self {
-        Self {
+        Self::at_rest(
             id,
-            kind: Kind::Sphere,
-            position: exact(position),
-            velocity: [0.0; 3],
-            half_extents: Vec3i::new(radius, radius, radius),
-            weightless: false,
-            trim: Trim::NONE,
-            asleep: false,
-            mesh: None,
-        }
+            Kind::Sphere,
+            exact(position),
+            Vec3i::new(radius, radius, radius),
+        )
     }
 
     /// A moving platform's box (#56) centred on `position`, at rest.
     #[must_use]
     pub const fn platform(id: BodyId, position: Vec3i, half_extents: Vec3i) -> Self {
-        Self {
-            id,
-            kind: Kind::Platform,
-            position: exact(position),
-            velocity: [0.0; 3],
-            half_extents,
-            weightless: false,
-            trim: Trim::NONE,
-            asleep: false,
-            mesh: None,
-        }
+        Self::at_rest(id, Kind::Platform, exact(position), half_extents)
     }
 
     /// A moving unit at a whole-unit position and a velocity in subunits per tick.
@@ -503,17 +444,9 @@ impl RigidBody {
         velocity: [f32; 3],
         half_extents: Vec3i,
     ) -> Self {
-        Self {
-            id,
-            kind: Kind::Moving,
-            position,
-            velocity,
-            half_extents,
-            weightless: false,
-            trim: Trim::NONE,
-            asleep: false,
-            mesh: None,
-        }
+        let mut body = Self::at_rest(id, Kind::Moving, position, half_extents);
+        body.velocity = velocity;
+        body
     }
 
     /// Whether the zone set this unit weightless for the next step (#274, #490).
@@ -765,25 +698,6 @@ pub struct WorldOperationProfile {
     pub position_sets: TimedCalls,
 }
 
-/// Rapier narrow-phase topology observed after a tick. The character controller uses
-/// swept queries, so these pairs are not physics-engine's persistent contact cache.
-#[cfg(feature = "physics-ab")]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct RapierContactProfile {
-    /// Distinct body pairs retained by Rapier's narrow phase, including non-touching pairs.
-    pub pair_candidates: usize,
-    /// Those pairs with an active contact at the observation point.
-    pub active_pairs: usize,
-    /// Bodies incident to at least one retained pair.
-    pub incident_bodies: usize,
-    /// Greatest number of retained neighboring bodies for one body.
-    pub max_body_degree: usize,
-    /// Greatest number of active contact neighbors for one body.
-    pub max_active_degree: usize,
-    /// Collision callbacks delivered by Rapier's kinematic controller since world creation.
-    pub controller_collisions: u64,
-}
-
 /// Which physics backend a [`World`] runs on.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, strum::VariantArray)]
 pub enum Backend {
@@ -978,18 +892,6 @@ impl World {
     #[must_use]
     pub const fn operation_profile(&self) -> WorldOperationProfile {
         self.operations
-    }
-
-    /// Rapier contact topology; unavailable for Engine's character-query world and its
-    /// separate transient rigid response lanes.
-    #[cfg(feature = "physics-ab")]
-    #[must_use]
-    pub fn rapier_contacts(&self) -> Option<RapierContactProfile> {
-        match &self.worlds {
-            #[cfg(feature = "physics-ab")]
-            Worlds::Rapier(world) => Some(world.contact_profile()),
-            Worlds::Engine(_) => None,
-        }
     }
 
     pub fn add_body(&mut self, body: RigidBody) -> Result<(), PhysicsError> {
@@ -1269,10 +1171,6 @@ impl World {
     }
 
     /// Every body whose shape intersects the box, in ID order.
-    ///
-    /// Rapier's `intersect_shape` silently skips cuboid–heightfield pairs (parry reports them
-    /// unsupported), so on Rapier the terrain never shows up here. Door probes
-    /// (`door::leaf_blocked`) only look for units, so that is harmless for now.
     pub fn overlap_query(&self, aabb: Aabb) -> Result<Vec<BodyId>, PhysicsError> {
         dispatch!(self, &self.worlds, world => world.overlap_query(aabb))
     }
@@ -1341,9 +1239,6 @@ impl World {
     /// game's state in slice order like every step here. A piece that slows below the rest
     /// thresholds settles once `settle` allows it. Returns how many pieces moved.
     ///
-    /// Rapier gap (#288): rebuilding each tick drops the solver's warm-start contact impulses,
-    /// so a resting stack jitters; pieces settle into fixed obstacles instead of sleeping.
-    ///
     /// `ids` are the pieces' game identities, ascending with the slice. Physics Engine keys the
     /// pieces by them and keeps a resting piece as a fixed body until it leaves the slice
     /// (#666); the body order, and so the step, is the one a world rebuilt from the same
@@ -1357,7 +1252,11 @@ impl World {
         settle: &[bool],
         media: &[Option<PieceMedium>],
     ) -> usize {
-        dispatch!(self, &mut self.worlds, world => world.step_debris(debris, ids, settle, media))
+        let options = Dynamic {
+            media,
+            ..Dynamic::default()
+        };
+        dispatch!(self, &mut self.worlds, world => world.step_pieces(debris, Some(ids), settle, &options))
     }
 
     /// Builds the backend's retained dynamic-response worlds from the static bodies now in
@@ -1386,7 +1285,14 @@ impl World {
         exclude: &[BodyId],
         media: &[Option<PieceMedium>],
     ) -> usize {
-        dispatch!(self, &mut self.worlds, world => world.step_props(props, exclude, media))
+        let settle = vec![true; props.len()];
+        let options = Dynamic {
+            upright: true,
+            units_block: true,
+            exclude,
+            media,
+        };
+        dispatch!(self, &mut self.worlds, world => world.step_pieces(props, None, &settle, &options))
     }
 
     /// Advances rolling boulders (#299) one tick: free spheres under gravity against the fixed
@@ -1399,7 +1305,14 @@ impl World {
         units_block: bool,
         media: &[Option<PieceMedium>],
     ) -> usize {
-        dispatch!(self, &mut self.worlds, world => world.step_boulders(boulders, exclude, units_block, media))
+        let settle = vec![true; boulders.len()];
+        let options = Dynamic {
+            upright: false,
+            units_block,
+            exclude,
+            media,
+        };
+        dispatch!(self, &mut self.worlds, world => world.step_pieces(boulders, None, &settle, &options))
     }
 }
 
@@ -1570,14 +1483,7 @@ mod tests {
                 .place_platform(platform, Vec3i::new(0, -80, 0))
                 .unwrap();
             let unit = BodyId(4);
-            world
-                .add_body(RigidBody::dynamic(
-                    unit,
-                    Vec3i::new(0, 100, 0),
-                    Vec3i::ZERO,
-                    Vec3i::new(30, 90, 30),
-                ))
-                .unwrap();
+            add_unit(&mut world, unit, Vec3i::new(0, 100, 0));
             world.set_position(unit, Vec3i::new(50, 100, 0)).unwrap();
             world.step().unwrap();
             let profile = world.operation_profile();
@@ -1588,10 +1494,6 @@ mod tests {
             assert_eq!(profile.platform_changes, 1);
             assert_eq!(profile.platform_places.calls, 1);
             assert_eq!(profile.position_sets.calls, 1);
-            assert_eq!(
-                world.rapier_contacts().is_some(),
-                backend == Backend::Rapier
-            );
         }
     }
 
@@ -1617,6 +1519,13 @@ mod tests {
         world
     }
 
+    /// Adds a resting unit with [`BODY`]'s box at `position`.
+    fn add_unit(world: &mut World, id: BodyId, position: Vec3i) {
+        world
+            .add_body(RigidBody::dynamic(id, position, Vec3i::ZERO, BODY))
+            .unwrap();
+    }
+
     /// An NPC's box walking up to a unit and through it leaves everyone as replacing it does.
     #[test]
     fn a_fixed_box_moved_in_place_acts_as_a_replaced_one() {
@@ -1627,14 +1536,7 @@ mod tests {
                 .add_body(RigidBody::fixed(walker, Vec3i::new(-400, 90, 5), BODY))
                 .unwrap();
             for (unit, x) in [(near, 0), (far, 2_000)] {
-                moved
-                    .add_body(RigidBody::dynamic(
-                        unit,
-                        Vec3i::new(x, 90, 0),
-                        Vec3i::ZERO,
-                        BODY,
-                    ))
-                    .unwrap();
+                add_unit(&mut moved, unit, Vec3i::new(x, 90, 0));
             }
             moved.step().unwrap();
             let mut replaced = moved.clone();
@@ -1677,13 +1579,13 @@ mod tests {
             let mut world = world();
             lift(&mut world);
             for unit in 0..3 {
+                add_unit(
+                    &mut world,
+                    BodyId(10 + unit),
+                    Vec3i::new(400 * i32::try_from(unit).unwrap(), 90, 400),
+                );
                 world
-                    .add_body(RigidBody::dynamic(
-                        BodyId(10 + unit),
-                        Vec3i::new(400 * i32::try_from(unit).unwrap(), 90, 400),
-                        Vec3i::new(S, 0, 0),
-                        BODY,
-                    ))
+                    .set_velocity(BodyId(10 + unit), Vec3i::new(S, 0, 0))
                     .unwrap();
             }
             for prop in 0..scenery {
@@ -1737,14 +1639,7 @@ mod tests {
         let mut world = world();
         let (below, above) = (BodyId(10), BodyId(11));
         for (unit, y) in [(below, 90), (above, 300)] {
-            world
-                .add_body(RigidBody::dynamic(
-                    unit,
-                    Vec3i::new(0, y, 0),
-                    Vec3i::ZERO,
-                    BODY,
-                ))
-                .unwrap();
+            add_unit(&mut world, unit, Vec3i::new(0, y, 0));
         }
         for _ in 0..300 {
             world.step().unwrap();
@@ -1782,14 +1677,7 @@ mod tests {
             },
         );
         let unit = BodyId(10);
-        world
-            .add_body(RigidBody::dynamic(
-                unit,
-                Vec3i::new(0, 100, 0),
-                Vec3i::ZERO,
-                BODY,
-            ))
-            .unwrap();
+        add_unit(&mut world, unit, Vec3i::new(0, 100, 0));
         for _ in 0..120 {
             world.step().unwrap();
         }
@@ -1798,15 +1686,9 @@ mod tests {
         assert!(world.grounded(unit));
     }
 
-    #[test]
-    fn a_ray_meets_the_fine_ground() {
-        on_each_backend(a_ray_meets_the_fine_ground_on);
-    }
-
-    /// A shot or a line of sight over finer ground (#1625, #1598) meets the fine cells where
-    /// they lie, not the coarse ground they refine: straight down onto the channel's sloping
-    /// bank and bed, and slantwise along it.
-    fn a_ray_meets_the_fine_ground_on() {
+    /// A 4 m grid, flat a metre up, with three cells refined to 1 m and a channel cut 60 cm deep
+    /// across them, its bed 2 m wide (#1625).
+    fn fine_channel() -> crate::Terrain {
         let sub = 4;
         let (columns, rows) = (3 * sub + 1, sub + 1);
         let offsets = (0..rows)
@@ -1818,7 +1700,7 @@ mod tests {
                 })
             })
             .collect();
-        let terrain = crate::Terrain {
+        crate::Terrain {
             origin: [-800, -400],
             step: 400,
             columns: 5,
@@ -1830,7 +1712,19 @@ mod tests {
                 subdivision: 4,
                 offsets,
             }],
-        };
+        }
+    }
+
+    #[test]
+    fn a_ray_meets_the_fine_ground() {
+        on_each_backend(a_ray_meets_the_fine_ground_on);
+    }
+
+    /// A shot or a line of sight over finer ground (#1625, #1598) meets the fine cells where
+    /// they lie, not the coarse ground they refine: straight down onto the channel's sloping
+    /// bank and bed, and slantwise along it.
+    fn a_ray_meets_the_fine_ground_on() {
+        let terrain = fine_channel();
         let mut world = world();
         world.set_terrain(BodyId(1), terrain.clone());
         for x in [-300, 0, 50, 200, 350] {
@@ -1867,35 +1761,10 @@ mod tests {
         on_each_backend(a_unit_walks_down_into_a_fine_channel_and_out_again_on);
     }
 
-    /// Finer ground near water (#1625): a 4 m grid, flat a metre up, with three cells refined
-    /// to 1 m and a channel cut 60 cm deep across them, its bed 2 m wide. The collider is the
-    /// fine ground: a unit walking across steps down onto the bed and climbs out the far bank,
+    /// Finer ground near water (#1625, [`fine_channel`]): the collider is the fine ground: a unit walking across steps down onto the bed and climbs out the far bank,
     /// with no step where it enters and leaves the fine cells.
     fn a_unit_walks_down_into_a_fine_channel_and_out_again_on() {
-        let sub = 4;
-        let (columns, rows) = (3 * sub + 1, sub + 1);
-        let offsets = (0..rows)
-            .flat_map(|j| {
-                (0..columns).map(move |i| match (j, i) {
-                    (1..=3, 5..=7) => -60,
-                    (1..=3, 4 | 8) => -30,
-                    _ => 0,
-                })
-            })
-            .collect();
-        let terrain = crate::Terrain {
-            origin: [-800, -400],
-            step: 400,
-            columns: 5,
-            rows: 4,
-            heights: vec![100; 20],
-            patches: vec![crate::TerrainPatch {
-                cell: [1, 1],
-                cells: [3, 1],
-                subdivision: 4,
-                offsets,
-            }],
-        };
+        let terrain = fine_channel();
         terrain.validate().unwrap();
         let mut world = world();
         world.set_terrain(BodyId(1), terrain.clone());
@@ -1911,14 +1780,7 @@ mod tests {
             assert!((probed - ground).abs() < 0.5, "ground at {x}: {probed}");
         }
         let unit = BodyId(10);
-        world
-            .add_body(RigidBody::dynamic(
-                unit,
-                Vec3i::new(-650, 191, 200),
-                Vec3i::ZERO,
-                BODY,
-            ))
-            .unwrap();
+        add_unit(&mut world, unit, Vec3i::new(-650, 191, 200));
         for _ in 0..30 {
             world.step().unwrap();
         }
@@ -1927,7 +1789,6 @@ mod tests {
         let mut track = Vec::new();
         for _ in 0..500 {
             // Walking: the zone sets the intended pace every tick and keeps the fall.
-            #[allow(clippy::cast_possible_truncation)]
             let fall = (world.body(unit).unwrap().exact_velocity()[1] * S as f32) as i32;
             world
                 .set_velocity(unit, Vec3i::new(3 * S, fall, 0))
@@ -1972,14 +1833,7 @@ mod tests {
             ))
             .unwrap();
         let unit = BodyId(10);
-        world
-            .add_body(RigidBody::dynamic(
-                unit,
-                Vec3i::new(0, 90, 0),
-                Vec3i::ZERO,
-                BODY,
-            ))
-            .unwrap();
+        add_unit(&mut world, unit, Vec3i::new(0, 90, 0));
         world.set_velocity(unit, Vec3i::new(10 * S, 0, 0)).unwrap();
         for _ in 0..90 {
             world.step().unwrap();
@@ -2001,14 +1855,7 @@ mod tests {
             ))
             .unwrap();
         let unit = BodyId(10);
-        world
-            .add_body(RigidBody::dynamic(
-                unit,
-                Vec3i::new(0, 90, 0),
-                Vec3i::ZERO,
-                BODY,
-            ))
-            .unwrap();
+        add_unit(world, unit, Vec3i::new(0, 90, 0));
         world.set_step_up(step_up).unwrap();
         world.step().unwrap();
         // The zone's run intent every tick, keeping physics' vertical velocity.
@@ -2151,14 +1998,7 @@ mod tests {
         let mut world = World::new(Vec3i::new(0, -S, 0));
         kit_flight(&mut world);
         let unit = BodyId(10);
-        world
-            .add_body(RigidBody::dynamic(
-                unit,
-                Vec3i::new(0, 90, 0),
-                Vec3i::ZERO,
-                BODY,
-            ))
-            .unwrap();
+        add_unit(&mut world, unit, Vec3i::new(0, 90, 0));
         world.set_step_up(Some(KIT_STEP_UP)).unwrap();
         world.step().unwrap();
         let up = walk(&mut world, speed, 700 / speed as usize);
@@ -2222,14 +2062,7 @@ mod tests {
                     Vec3i::new(500, 16, 500),
                 ))
                 .unwrap();
-            world
-                .add_body(RigidBody::dynamic(
-                    BodyId(10),
-                    Vec3i::new(0, 90, 0),
-                    Vec3i::ZERO,
-                    BODY,
-                ))
-                .unwrap();
+            add_unit(&mut world, BodyId(10), Vec3i::new(0, 90, 0));
             world.set_step_up(Some(KIT_STEP_UP)).unwrap();
             world.step().unwrap();
             walk(&mut world, 10, 60);
@@ -2256,14 +2089,7 @@ mod tests {
                     Vec3i::new(500, 30, 500),
                 ))
                 .unwrap();
-            world
-                .add_body(RigidBody::dynamic(
-                    BodyId(10),
-                    Vec3i::new(200, 90 + 40, 0),
-                    Vec3i::ZERO,
-                    BODY,
-                ))
-                .unwrap();
+            add_unit(&mut world, BodyId(10), Vec3i::new(200, 90 + 40, 0));
             world.set_step_up(Some(KIT_STEP_UP)).unwrap();
             walk(&mut world, 10, 60);
             let [x, y, _] = world.body(BodyId(10)).unwrap().exact_position();
@@ -2282,14 +2108,7 @@ mod tests {
             ))
             .unwrap();
         let unit = BodyId(10);
-        world
-            .add_body(RigidBody::dynamic(
-                unit,
-                Vec3i::new(0, 200, 0),
-                Vec3i::ZERO,
-                BODY,
-            ))
-            .unwrap();
+        add_unit(&mut world, unit, Vec3i::new(0, 200, 0));
         for _ in 0..60 {
             world.step().unwrap();
         }
@@ -2322,47 +2141,6 @@ mod tests {
     }
 
     #[test]
-    fn characters_meeting_head_on_slide_around_each_other() {
-        on_each_backend(characters_meeting_head_on_slide_around_each_other_on);
-    }
-
-    fn characters_meeting_head_on_slide_around_each_other_on() {
-        let mut world = world();
-        world
-            .add_body(RigidBody::dynamic(
-                BodyId(10),
-                Vec3i::new(-200, 90, 0),
-                Vec3i::new(10 * S, 0, 0),
-                BODY,
-            ))
-            .unwrap();
-        world
-            .add_body(RigidBody::dynamic(
-                BodyId(11),
-                Vec3i::new(200, 90, 0),
-                Vec3i::new(-10 * S, 0, 0),
-                BODY,
-            ))
-            .unwrap();
-        for _ in 0..60 {
-            for (id, vx) in [(10, 10), (11, -10)] {
-                world
-                    .set_velocity(BodyId(id), Vec3i::new(vx * S, 0, 0))
-                    .unwrap();
-            }
-            world.step().unwrap();
-        }
-        let (a, b) = (
-            world.body(BodyId(10)).unwrap().position(),
-            world.body(BodyId(11)).unwrap().position(),
-        );
-        assert!(
-            a.x > 200 && b.x < -200,
-            "they passed each other: {a:?} {b:?}"
-        );
-    }
-
-    #[test]
     fn characters_meeting_off_axis_slide_around_each_other() {
         on_each_backend(characters_meeting_off_axis_slide_around_each_other_on);
     }
@@ -2371,7 +2149,7 @@ mod tests {
         // Head-on and slightly off-axis pairs, at walking and running speeds, both ways round.
         let mut stuck = Vec::new();
         for offset in [0, 1, 3, 5, 8, 12, 20, 30, 45] {
-            for speed in [8, 21] {
+            for speed in [8, 10, 21] {
                 for flip in [false, true] {
                     let mut world = world();
                     let (a, b) = if flip {
@@ -2379,22 +2157,8 @@ mod tests {
                     } else {
                         (BodyId(10), BodyId(11))
                     };
-                    world
-                        .add_body(RigidBody::dynamic(
-                            a,
-                            Vec3i::new(-300, 90, 0),
-                            Vec3i::ZERO,
-                            BODY,
-                        ))
-                        .unwrap();
-                    world
-                        .add_body(RigidBody::dynamic(
-                            b,
-                            Vec3i::new(300, 90, offset),
-                            Vec3i::ZERO,
-                            BODY,
-                        ))
-                        .unwrap();
+                    add_unit(&mut world, a, Vec3i::new(-300, 90, 0));
+                    add_unit(&mut world, b, Vec3i::new(300, 90, offset));
                     for _ in 0..120 {
                         world.set_velocity(a, Vec3i::new(speed * S, 0, 0)).unwrap();
                         world.set_velocity(b, Vec3i::new(-speed * S, 0, 0)).unwrap();
@@ -2434,14 +2198,7 @@ mod tests {
             ))
             .unwrap();
         let unit = BodyId(10);
-        world
-            .add_body(RigidBody::dynamic(
-                unit,
-                Vec3i::new(-run / 2 - 300, 90, 0),
-                Vec3i::ZERO,
-                BODY,
-            ))
-            .unwrap();
+        add_unit(&mut world, unit, Vec3i::new(-run / 2 - 300, 90, 0));
         let mut grounded = true;
         for _ in 0..200 {
             world
@@ -2452,7 +2209,6 @@ mod tests {
                 .unwrap();
             world.step().unwrap();
             let x = world.body(unit).unwrap().exact_position()[0];
-            #[allow(clippy::cast_precision_loss)]
             if x.abs() < run as f32 / 2.0 - 40.0 {
                 grounded &= world.grounded(unit);
             }
@@ -2504,14 +2260,7 @@ mod tests {
             .unwrap();
         // Dropped onto the high end, then walking across (+X) and down (+Z).
         let unit = BodyId(10);
-        world
-            .add_body(RigidBody::dynamic(
-                unit,
-                Vec3i::new(-200, 400, -200),
-                Vec3i::ZERO,
-                BODY,
-            ))
-            .unwrap();
+        add_unit(&mut world, unit, Vec3i::new(-200, 400, -200));
         for velocity in [
             Vec3i::ZERO,
             Vec3i::new(6 * S, 0, 0),
@@ -2525,11 +2274,9 @@ mod tests {
                 world.step().unwrap();
             }
             let [x, y, z] = world.body(unit).unwrap().exact_position();
-            #[allow(clippy::cast_possible_truncation)]
             let top = ramp.top_at(x.round() as i32, z.round() as i32).unwrap();
             // The capsule's lowest point rests on the slope where it touches, a little uphill
             // of its centre: within the capsule's radius times the slope.
-            #[allow(clippy::cast_possible_truncation)]
             let feet = f64::from(y) - 90.0;
             assert!(
                 feet >= top - 0.5 && feet <= top + 30.0 * (110.0 / 300.0) + 1.0,
@@ -2582,14 +2329,7 @@ mod tests {
                 .unwrap();
             // First standing on the floor beside the stake, then put on its top (a restore).
             let unit = BodyId(10);
-            world
-                .add_body(RigidBody::dynamic(
-                    unit,
-                    Vec3i::new(300, 90, 0),
-                    Vec3i::ZERO,
-                    BODY,
-                ))
-                .unwrap();
+            add_unit(&mut world, unit, Vec3i::new(300, 90, 0));
             world.step().unwrap();
             assert!(world.grounded(unit), "on the floor");
             world.set_position(unit, Vec3i::new(0, 291, 0)).unwrap();
@@ -2722,14 +2462,7 @@ mod tests {
             .unwrap();
         assert_eq!(behind.body, BodyId(3));
         let unit = BodyId(10);
-        world
-            .add_body(RigidBody::dynamic(
-                unit,
-                Vec3i::new(250, 90, 0),
-                Vec3i::ZERO,
-                BODY,
-            ))
-            .unwrap();
+        add_unit(&mut world, unit, Vec3i::new(250, 90, 0));
         assert_eq!(
             world
                 .cast_ray([0.0, 100.0, 0.0], [1_000.0, 0.0, 0.0], all)
@@ -2781,14 +2514,7 @@ mod tests {
         let mut world = world();
         let lift = lift(&mut world);
         let rider = BodyId(10);
-        world
-            .add_body(RigidBody::dynamic(
-                rider,
-                Vec3i::new(0, 90, 0),
-                Vec3i::ZERO,
-                BODY,
-            ))
-            .unwrap();
+        add_unit(&mut world, rider, Vec3i::new(0, 90, 0));
         world.step().unwrap();
         for tick in 1..=60 {
             world
@@ -2840,14 +2566,7 @@ mod tests {
         let lift = lift(&mut world);
         world.place_platform(lift, Vec3i::new(0, 150, 0)).unwrap();
         let rider = BodyId(10);
-        world
-            .add_body(RigidBody::dynamic(
-                rider,
-                Vec3i::new(0, 390, 0),
-                Vec3i::ZERO,
-                BODY,
-            ))
-            .unwrap();
+        add_unit(&mut world, rider, Vec3i::new(0, 390, 0));
         world.step().unwrap();
         assert!(world.grounded(rider));
         // A jump while the platform sinks: the rider rises on its own, not carried down.
@@ -2877,21 +2596,13 @@ mod tests {
 
     fn queries_see_bodies_and_rebuilt_worlds_continue_exactly_on() {
         let mut world = world();
+        add_unit(&mut world, BodyId(10), Vec3i::new(0, 90, 0));
         world
-            .add_body(RigidBody::dynamic(
-                BodyId(10),
-                Vec3i::new(0, 90, 0),
-                Vec3i::new(3 * S, 0, S),
-                BODY,
-            ))
+            .set_velocity(BodyId(10), Vec3i::new(3 * S, 0, S))
             .unwrap();
+        add_unit(&mut world, BodyId(11), Vec3i::new(100, 90, 0));
         world
-            .add_body(RigidBody::dynamic(
-                BodyId(11),
-                Vec3i::new(100, 90, 0),
-                Vec3i::new(-3 * S, 0, 0),
-                BODY,
-            ))
+            .set_velocity(BodyId(11), Vec3i::new(-3 * S, 0, 0))
             .unwrap();
         assert_eq!(
             world
@@ -2951,14 +2662,7 @@ mod tests {
         for slope in [false, true] {
             for nudge in 0..64 {
                 let mut world = build(slope);
-                world
-                    .add_body(RigidBody::dynamic(
-                        unit,
-                        Vec3i::new(0, 400, 0),
-                        Vec3i::ZERO,
-                        BODY,
-                    ))
-                    .unwrap();
+                add_unit(&mut world, unit, Vec3i::new(0, 400, 0));
                 for _ in 0..60 {
                     world.step().unwrap();
                 }
