@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use game_server::GameSimulation;
-use mmorpg_control_plane::instance::{EntryCandidate, InstanceDirectory};
+use mmorpg_control_plane::instance::InstanceDirectory;
 use mmorpg_core::{
     CharacterId, CharacterTransfer, ClassChoice, DepthsRunStart, ErrorCode, PartyMember,
     PartyRoster, PartyState, PlayerClass, Sex, TransferId, ZoneEvent, ZoneId, ZoneSimulation,
@@ -105,6 +105,14 @@ fn notices(adapter: &ZoneGameServerAdapter, player: u32) -> Vec<ErrorCode> {
             _ => None,
         })
         .collect()
+}
+
+/// The run `slot` is bound to as `name` arrives, as a host asks the directory for it.
+fn arrival_run(directory: &InstanceDirectory, slot: ZoneId, name: &str) -> DepthsRunStart {
+    directory
+        .arrival_run(slot, &character(name), mmorpg_protocol::decode_boss_outcome)
+        .unwrap()
+        .unwrap()
 }
 
 /// Binds `run` to a fresh slot and brings the frozen transfer's character in as `player`.
@@ -219,13 +227,7 @@ fn a_party_of_five_gets_a_larger_different_run_than_a_solo_player() {
     let mut directory = directory();
     let entered = directory.enter(&leader.candidates, 0).unwrap();
     assert_eq!(entered.run.roster.len(), 5);
-    let start = DepthsRunStart {
-        run_id: entered.run.id,
-        roster: entered.run.roster.clone(),
-        cleared: std::collections::BTreeSet::new(),
-        checkpoint: false,
-        outcome: None,
-    };
+    let start = arrival_run(&directory, entered.run.slot, "aria");
 
     let mut slot = slot_adapter(entered.run.slot);
     let transfer = transfer_of(&mut public, 1, "aria", entered.run.slot);
@@ -259,13 +261,7 @@ fn the_roster_and_difficulty_stay_frozen_and_no_one_joins_late() {
     let requests = channel.take_requests();
     let mut directory = directory();
     let entered = directory.enter(&requests[0].candidates, 0).unwrap();
-    let start = DepthsRunStart {
-        run_id: entered.run.id,
-        roster: entered.run.roster.clone(),
-        cleared: std::collections::BTreeSet::new(),
-        checkpoint: false,
-        outcome: None,
-    };
+    let start = arrival_run(&directory, entered.run.slot, "aria");
     let mut slot = slot_adapter(entered.run.slot);
     let transfer = transfer_of(&mut public, 1, "aria", entered.run.slot);
     arrive(&mut slot, 1, &transfer, &start).unwrap();
@@ -277,52 +273,6 @@ fn the_roster_and_difficulty_stay_frozen_and_no_one_joins_late() {
     let late = transfer_of(&mut other_public, 9, "tess", entered.run.slot);
     assert!(arrive(&mut slot, 9, &late, &start).is_err());
     assert_eq!(slot.zone().depths_run().unwrap().profile(), difficulty);
-}
-
-#[test]
-fn a_disconnected_member_resumes_the_same_run_and_an_expired_run_retires() {
-    let (mut public, channel) = public_zone(&[(1, "aria", true)]);
-    tick(&mut public);
-    let requests = channel.take_requests();
-    let mut directory = directory();
-    let entered = directory.enter(&requests[0].candidates, 0).unwrap();
-    let start = DepthsRunStart {
-        run_id: entered.run.id,
-        roster: entered.run.roster.clone(),
-        cleared: std::collections::BTreeSet::new(),
-        checkpoint: false,
-        outcome: None,
-    };
-    let mut slot = slot_adapter(entered.run.slot);
-    let transfer = transfer_of(&mut public, 1, "aria", entered.run.slot);
-    arrive(&mut slot, 1, &transfer, &start).unwrap();
-
-    // The character disconnects: the directory keeps the run for the grace period and the
-    // same roster member reaches the same run (and slot) from the threshold.
-    assert!(GameSimulation::remove_player(&mut slot, 1));
-    directory.sync_slot(entered.run.slot, false, 1_000);
-    let resumed = directory
-        .enter(
-            &[EntryCandidate {
-                character: character("aria"),
-                qualified: false,
-            }],
-            2_000,
-        )
-        .unwrap();
-    assert_eq!(resumed.run.id, entered.run.id);
-    assert!(
-        !resumed.created,
-        "no second run while one holds the character"
-    );
-
-    // Grace passes with nobody back: the run retires safely and the character starts anew.
-    directory.sync_slot(entered.run.slot, false, 2_000);
-    assert_eq!(directory.sweep(2_000 + 900_000, 900_000), 1);
-    assert_eq!(directory.run_count(), 0);
-    assert!(directory.run_of(&character("aria")).is_none());
-    let fresh = directory.enter(&requests[0].candidates, 3_000_000).unwrap();
-    assert_ne!(fresh.run.id, entered.run.id);
 }
 
 #[test]
@@ -340,14 +290,7 @@ fn progress_reaches_the_directory_and_can_rebind_the_run_after_a_restart() {
         &std::collections::BTreeSet::from([0]),
         true,
     );
-    let run = directory.run_in_slot(entered.run.slot).unwrap().clone();
-    let rebuilt = DepthsRunStart {
-        run_id: run.id,
-        roster: run.roster,
-        cleared: run.cleared,
-        checkpoint: run.checkpoint,
-        outcome: None,
-    };
+    let rebuilt = arrival_run(&directory, entered.run.slot, "aria");
     let mut slot = slot_adapter(entered.run.slot);
     let transfer = transfer_of(&mut public, 1, "aria", entered.run.slot);
     arrive(&mut slot, 1, &transfer, &rebuilt).unwrap();

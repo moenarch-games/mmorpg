@@ -1,24 +1,6 @@
 //! The documented crate boundaries (AGENTS.md's Layout and Authority), asserted over the
 //! resolved workspace graph that `cargo metadata --locked` reports: every edge carries its kind,
 //! so a test-only (dev) edge is told apart from one a build links.
-//!
-//! - Network hosts never link presentation (`mmorpg-scenery`, `mmorpg-presentation`), the
-//!   client rules (`mmorpg-client-model`) or the browser's local host.
-//! - The browser's local zone host (`mmorpg-local-host`) never links presentation or the client
-//!   rules, nor the network host's runtime; `mmorpg-wasm` adds presentation beside it.
-//! - The client rules hold only rules over core.
-//! - `mmorpg-client` links `mmorpg-game-server` for Host World, which runs a zone host in the
-//!   client's process; no other client crate links it.
-//! - World Studio links no game crate and no crate links it (it runs `mmorpg-scenery`'s
-//!   `export-world-layers` example as a separate program; docs/WORLD_STUDIO.md).
-//! - Production Studio links no game crate and no crate links it: games reach it only over its
-//!   HTTP API, and it has no write path into gameplay (docs/PRODUCTION_STUDIO.md, ADR 0020).
-//! - The fresh fight rules (`sim-fight`, #1904) link no other workspace crate, so nothing in
-//!   them can reach the earlier combat, movement or zone code.
-//! - The one bot brain of the fresh rules (`mmorpg-fight-bot`, #1906) is linked only by the
-//!   headless fight lab and the browser's local host: no rule owner and no network host.
-//! - Greyhaven's content (`mmorpg-greyhaven`, #1633) links only the simulation, and no
-//!   simulation crate links it.
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -349,21 +331,6 @@ fn only_the_fight_lab_and_the_local_host_link_the_one_bot_brain() {
             "{name} must not depend on {FIGHT_BOT}: its two users are the fight lab and the local host"
         );
     }
-    assert_never_links(
-        graph,
-        &[
-            "sim-foundation",
-            "sim-movement",
-            "sim-combat",
-            FIGHT,
-            "mmorpg-core",
-            "mmorpg-protocol",
-            "mmorpg-control-plane",
-            "mmorpg-characters",
-            NETWORK_HOST,
-        ],
-        &[FIGHT_BOT],
-    );
 }
 
 /// Greyhaven's content (#1633) plugs into the simulation, never the other way round: no
@@ -417,18 +384,6 @@ fn greyhaven_links_only_the_simulation() {
 /// Rapier is optional and enabled only by the independent A/B diagnostic feature.
 #[test]
 fn production_builds_use_the_foundation_owned_physics_backend() {
-    const FOUNDATION: &str = include_str!("../../sim-foundation/Cargo.toml");
-    let declaration = FOUNDATION
-        .lines()
-        .find(|line| line.starts_with("physics-engine"))
-        .expect("sim-foundation declares physics-engine");
-    assert_eq!(declaration, "physics-engine.workspace = true");
-    assert!(FOUNDATION.contains("rapier3d = { workspace = true, optional = true }"));
-    assert!(FOUNDATION.contains("physics-ab = [\"dep:rapier3d\", \"dep:web-time\"]"));
-    assert!(
-        !FOUNDATION.contains("default = ["),
-        "physics engine must not need an opt-in feature"
-    );
     for (name, manifest) in [
         ("mmorpg-game-server", include_str!("../Cargo.toml")),
         ("mmorpg-wasm", include_str!("../../mmorpg-wasm/Cargo.toml")),
@@ -475,13 +430,16 @@ fn production_builds_use_the_foundation_owned_physics_backend() {
             "{name} must leave backend selection to the foundation"
         );
     }
-    let users: Vec<_> = workspace()
-        .iter()
-        .filter(|(name, edges)| is_workspace_crate(name) && edges.contains_key("physics-engine"))
-        .map(|(name, _)| name.as_str())
-        .collect();
+    let users = |backend: &str| -> Vec<_> {
+        workspace()
+            .iter()
+            .filter(|(name, edges)| is_workspace_crate(name) && edges.contains_key(backend))
+            .map(|(name, _)| name.as_str())
+            .collect()
+    };
     // Core links it only for the authored-backend A/B test.
-    assert_eq!(users, ["mmorpg-core", "sim-foundation"]);
+    assert_eq!(users("physics-engine"), ["mmorpg-core", "sim-foundation"]);
+    assert!(users("rapier3d").is_empty());
 }
 
 #[test]

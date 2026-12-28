@@ -15,7 +15,7 @@ use super::hosted::{
     CheckpointStore, Durability, HostedPersistence, HostedPersistenceConfig, Startup,
 };
 use super::postgres::{JournalLimits, StreamFence, install_writer_in, record_retirement_in};
-use super::transfer_tests::Database;
+use super::transfer_tests::database;
 use crate::{ZoneGameServerAdapter, zone_match_id};
 use game_server::{MatchRuntime, ReconnectToken, SnapshotCommitBatch, SnapshotCommitter};
 use mmorpg_control_plane::postgres as directory;
@@ -108,7 +108,7 @@ pub(super) fn config(
         content: content_for_zone(ZONE),
         match_id: zone_match_id(ZONE).unwrap(),
         startup,
-        authority: Some(Arc::new(permit)),
+        authority: Arc::new(permit),
         handoffs: false,
         ops: None,
         crash_loss: super::hosted::CrashLoss::Snapshot,
@@ -254,7 +254,7 @@ async fn record_upgrade_fixture() {
     if std::env::var("MMORPG_RECORD_UPGRADE_FIXTURE").as_deref() != Ok("1") {
         return;
     }
-    let database = tokio::task::spawn_blocking(Database::create)
+    let database = tokio::task::spawn_blocking(database)
         .await
         .unwrap()
         .expect("recording needs MMORPG_CHARACTERS_POSTGRES_URL");
@@ -541,85 +541,42 @@ async fn the_previous_training_world_requires_a_content_upgrade_without_changing
     upgrades_saved_world("greyhaven-038785").await;
 }
 
-/// Only the commands changed (#1525): the canonical bytes read as the next release's.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_world_saved_before_reset_character_upgrades() {
-    upgrades_saved_world("greyhaven-4235a0").await;
-}
+/// The other releases whose saved worlds this release upgrades, with what each world lacked.
+const EARLIER: &[&str] = &[
+    // Only the commands changed (#1525): the canonical bytes read as the next release's.
+    "greyhaven-4235a0",
+    // Reset Character's cooldown (#1588): every player upgrades ready.
+    "greyhaven-d95323",
+    // Vendor stock limits (#1589): every limited offer upgrades full.
+    "greyhaven-7d5ec4",
+    // First-contact strikes (#1618): a pending basic strike upgrades having struck none.
+    "greyhaven-b87e12",
+    // Zone-owned hit reactions (#1627): none is running.
+    "greyhaven-d67487",
+    // Action tails (#1692): no body finishes a roll or landing.
+    "greyhaven-7d0044",
+    // The movement feel's footings (#1763): every walk is still.
+    "greyhaven-334547",
+    // Winded creatures (#1770): no beast stands winded.
+    "greyhaven-dcdff3",
+    // The fresh fighting rules (#1896): every fighter is at rest.
+    "greyhaven-1cc8f1",
+    // The fighter's skeleton (#1904), closing with the first fresh rules' pacing: every fighter
+    // is at rest.
+    "greyhaven-c159ec",
+    // The equipped fight weapon (#1908): the weapon a fighter had taken in hand is read past,
+    // since a fighter holds what its equipped items say.
+    "greyhaven-00c942",
+    // Creatures fighting as foes (#1916): every creature is at rest as a foe.
+    "greyhaven-6efc39",
+];
 
-/// Before Reset Character's cooldown (#1588) a player lacked it: every one upgrades ready.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_world_saved_before_the_reset_cooldown_upgrades() {
-    upgrades_saved_world("greyhaven-d95323").await;
-}
-
-/// Before vendor stock limits (#1589) a world remembered no purchase counts: every limited offer
-/// upgrades full.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_world_saved_before_vendor_limits_upgrades() {
-    upgrades_saved_world("greyhaven-7d5ec4").await;
-}
-
-/// Before first-contact strikes (#1618) a pending basic strike remembered no units struck: it
-/// upgrades having struck none.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_world_saved_before_first_contact_strikes_upgrades() {
-    upgrades_saved_world("greyhaven-b87e12").await;
-}
-
-/// Before zone-owned hit reactions (#1627) a world kept none: it upgrades with none running.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_world_saved_before_hit_reactions_upgrades() {
-    upgrades_saved_world("greyhaven-d67487").await;
-}
-
-/// Before action tails (#1692) a world kept none: it upgrades with no body finishing a roll or
-/// landing.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_world_saved_before_action_tails_upgrades() {
-    upgrades_saved_world("greyhaven-7d0044").await;
-}
-
-/// Before the movement feel (#1763) a world kept no footing: it upgrades with every walk still.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_world_saved_before_footings_upgrades() {
-    upgrades_saved_world("greyhaven-334547").await;
-}
-
-/// Before winded creatures (#1770) a world kept none: it upgrades with no beast standing
-/// winded.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_world_saved_before_winded_creatures_upgrades() {
-    upgrades_saved_world("greyhaven-dcdff3").await;
-}
-
-/// Before the fresh fighting rules (#1896) a world kept no fighter's pacing and knew no fighting
-/// input: it upgrades with every fighter at rest.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_world_saved_before_the_fresh_fight_upgrades() {
-    upgrades_saved_world("greyhaven-1cc8f1").await;
-}
-
-/// Before the fighter's skeleton (#1904) a world closed its snapshot with the pacing of the first
-/// fresh rules instead of whole fighters: it upgrades with every fighter at rest.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_world_saved_before_the_fighters_skeleton_upgrades() {
-    upgrades_saved_world("greyhaven-c159ec").await;
-}
-
-/// Before the equipped fight weapon (#1908) a fighter not at rest carried the fight weapon it
-/// had taken in hand: a world upgrades with that weapon read past, since a fighter holds what
-/// its equipped items say.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_world_saved_before_the_equipped_fight_weapon_upgrades() {
-    upgrades_saved_world("greyhaven-00c942").await;
-}
-
-/// Before creatures fought as foes (#1916) a world closed its snapshot with its fighters: it
-/// upgrades with every creature at rest as a foe.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_world_saved_before_creatures_fought_as_foes_upgrades() {
-    upgrades_saved_world("greyhaven-6efc39").await;
+async fn the_worlds_saved_by_earlier_releases_upgrade() {
+    for fixture in EARLIER {
+        eprintln!("upgrading {fixture}");
+        upgrades_saved_world(fixture).await;
+    }
 }
 
 fn stored_character_bytes(url: &str) -> Vec<u8> {
@@ -634,7 +591,7 @@ fn stored_character_bytes(url: &str) -> Vec<u8> {
 }
 
 async fn upgrades_saved_world(fixture: &str) {
-    let Some(database) = tokio::task::spawn_blocking(Database::create).await.unwrap() else {
+    let Some(database) = tokio::task::spawn_blocking(database).await.unwrap() else {
         return;
     };
     let url = database.url.clone();
