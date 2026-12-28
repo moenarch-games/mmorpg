@@ -199,7 +199,7 @@ async fn two_hosts_hand_characters_over_through_the_seam_and_by_waystone() {
     let (west, east) = (ZONES[WEST], ZONES[EAST]);
     let walker = hosts.character("seam-walker");
     let traveller = hosts.character("seam-traveller");
-    let both = WaystoneSet::from_ids([SEAM_TEST_WEST, SEAM_TEST_EAST]).unwrap();
+    let both = WaystoneSet::EMPTY.with(SEAM_TEST_WEST).with(SEAM_TEST_EAST);
     let east_stone = waystone(SEAM_TEST_EAST).unwrap().arrival;
     seed(
         &hosts.database.url,
@@ -556,7 +556,7 @@ async fn two_hosted_clients_see_one_look_through_an_edit_a_reconnect_and_a_trans
     let traveller = hosts.character("look-traveller");
     let east_watcher = hosts.character("look-east-watcher");
     let west_watcher = hosts.character("look-west-watcher");
-    let both = WaystoneSet::from_ids([SEAM_TEST_WEST, SEAM_TEST_EAST]).unwrap();
+    let both = WaystoneSet::EMPTY.with(SEAM_TEST_WEST).with(SEAM_TEST_EAST);
     let east_stone = waystone(SEAM_TEST_EAST).unwrap().arrival;
     let west_stone = waystone(SEAM_TEST_WEST).unwrap().arrival;
     let mut dressed = record(&traveller, east, east_stone, both);

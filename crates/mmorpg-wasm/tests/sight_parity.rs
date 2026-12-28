@@ -399,7 +399,7 @@ fn physical_session(session: &Session) -> (u64, Seen) {
             seen.drift[index] = seen.drift[index].max((body.position[2] - from).abs());
         }
         for boulder in &state.boulders {
-            seen.boulder_pushed += u32::from(boulder.pusher.is_some());
+            seen.boulder_pushed += u32::from(boulder.state.pusher.is_some());
             let at = state
                 .creatures
                 .iter()

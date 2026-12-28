@@ -198,8 +198,9 @@ pub(crate) fn legacy_health_ceiling(max_health: u32) -> u32 {
 }
 
 impl crate::CharacterRecord {
-    /// The explicit physique customization (#633) of a stored character that is not in a zone, such as one
-    /// edited at character selection: replaces its cosmetic morphs with `physique`'s, purely cosmetic; the caller commits the record under the character's lease. It
+    /// The explicit physique customization (#633) of a stored character that is not in a zone, such
+    /// as one edited at character selection: replaces its cosmetic morphs with `physique`'s, purely
+    /// cosmetic; the caller commits the record under the character's lease. It
     /// also migrates a legacy record (#1370): retired values neutral, health capped at the fixed
     /// maximum and never raised.
     pub fn customize_physique(&mut self, physique: Physique) {

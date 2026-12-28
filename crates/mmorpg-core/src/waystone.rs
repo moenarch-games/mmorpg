@@ -78,6 +78,12 @@ impl WaystoneSet {
     }
 
     #[must_use]
+    pub fn with(mut self, id: WaystoneId) -> Self {
+        self.0.insert(id);
+        self
+    }
+
+    #[must_use]
     pub fn len(&self) -> usize {
         self.0.len()
     }
