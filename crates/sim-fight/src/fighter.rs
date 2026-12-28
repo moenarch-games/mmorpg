@@ -33,9 +33,9 @@ const HASTED_RECOVERY: f64 = 0.65;
 /// The most bar one use of a move gives, however many it hits, in percent of the bar.
 const GAIN_PER_USE: u16 = 40;
 /// A flinch lasts this long (0.25 s).
-const FLINCH_TICKS: u8 = 15;
+pub(crate) const FLINCH_TICKS: u8 = 15;
 /// A falling body is down after this long, in seconds.
-const FALL_SECONDS: f32 = 0.35;
+pub(crate) const FALL_SECONDS: f32 = 0.35;
 /// How thick a bashing forearm strikes, each side of its line, in metres.
 const BASH_THICK: f32 = 0.14;
 /// A move without a measured reach leans as if it reached this far, in metres.
@@ -152,8 +152,6 @@ pub enum Event {
     /// slot's cooldown.
     Began {
         mv: MoveRef,
-        /// For a weapon move: what its hits report to [`Fighter::landed`].
-        token: Option<Token>,
         cost: u16,
         cooldown_ms: u32,
         /// For a motion that cuts: how far ahead the strike reaches, in metres. The host
@@ -169,20 +167,18 @@ pub enum Event {
     },
     /// The limb cuts this tick: the host takes its lines at each sample of
     /// [`Fighter::limb_lines`] and strikes what they touch ([`crate::sweep::touch`]), `thick`
-    /// to each side, at most `cleave` units over the whole motion
-    /// ([`Fighter::may_strike`]).
+    /// to each side, as long as [`Fighter::may_strike`] allows.
     Cut {
         mv: MoveRef,
+        /// For a weapon move: what its hits report to [`Fighter::landed`].
         token: Option<Token>,
         thick: f32,
-        cleave: u8,
     },
     /// The fighter has dropped what it did and the host starts the roll.
     RollGranted,
     /// The host starts the jump.
     JumpGranted,
     Refused {
-        slot: u8,
         why: Refusal,
     },
 }
@@ -619,7 +615,7 @@ impl Fighter {
         } else {
             return false;
         };
-        now.events.push(Event::Refused { slot: index, why });
+        now.events.push(Event::Refused { why });
         true
     }
 
@@ -709,7 +705,6 @@ impl Fighter {
         }
         if ground.is_some_and(|ground| !ground.ok) {
             now.events.push(Event::Refused {
-                slot: index,
                 why: Refusal::NoLanding,
             });
             return true;
@@ -776,7 +771,6 @@ impl Fighter {
         let cuts = mv.motion.cut.is_some();
         now.events.push(Event::Began {
             mv: named,
-            token,
             cost,
             cooldown_ms,
             lean_reach: cuts.then_some(if mv.reach > 0.0 {
@@ -825,7 +819,6 @@ impl Fighter {
                 } else {
                     now.kit.weapon.gear.thick
                 },
-                cleave: mv.strike.map_or(1, |strike| strike.cleave.max(1)),
             });
         }
         if act.tick >= motion.ticks {
