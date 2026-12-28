@@ -1766,7 +1766,7 @@ impl UnitPresenter {
             u16::from(startup),
             u16::from(active),
         )) * tick;
-        let authored = self.directed_contact(kind, clip, aim);
+        let authored = self.directed_contact(kind, clip);
         self.playbacks.entry(source).or_default().melee(
             clip,
             duration,
@@ -1794,9 +1794,8 @@ impl UnitPresenter {
     }
 
     /// Where a directed strike's `clip` makes contact, in seconds into it (#1802): its recorded
-    /// `strike.contactSeconds`, else, for the strike table's stand-in, the row's own contact
-    /// (the stand-ins record only their hand's fastest frame), else its recorded contact.
-    fn directed_contact(&self, kind: Kind, clip: &str, aim: StrikeAim) -> Option<f32> {
+    /// `strike.contactSeconds`, else its recorded contact.
+    fn directed_contact(&self, kind: Kind, clip: &str) -> Option<f32> {
         let motion = self
             .motions
             .get(&kind)
@@ -1806,14 +1805,8 @@ impl UnitPresenter {
             .and_then(|motion| motion.strike.as_ref())
             .and_then(|marks| marks.contact)
             .map(|contact| contact as f32);
-        let row = mmorpg_core::directed_row(aim);
         #[allow(clippy::cast_possible_truncation)]
-        marked
-            .or_else(|| {
-                row.stand_in_contact_seconds
-                    .filter(|_| row.clips[1] == clip)
-            })
-            .or_else(|| motion.and_then(|motion| motion.contact).map(|c| c as f32))
+        marked.or_else(|| motion.and_then(|motion| motion.contact).map(|c| c as f32))
     }
 
     /// Plays the zone's hit reactions (#1627) as this projection carries them: a unit whose
