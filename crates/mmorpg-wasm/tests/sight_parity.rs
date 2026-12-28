@@ -20,7 +20,7 @@
 use std::collections::BTreeMap;
 
 use mmorpg_characters::{LeaseHolder, MemoryEntries};
-use mmorpg_core::{CharacterId, ClassChoice, PlayerClass, Sex, ZoneCommand, ZoneEvent};
+use mmorpg_core::{Appearance, CharacterId, ClassChoice, PlayerClass, Sex, ZoneCommand, ZoneEvent};
 use mmorpg_greyhaven::greyhaven_vale::{inn, structures};
 use mmorpg_protocol::{decode_snapshot, encode_command};
 use mmorpg_wasm::host::{LOCAL_ZONE_ID, LocalZoneHost};
@@ -76,13 +76,14 @@ fn sight_session() -> u64 {
     let mut host = LocalZoneHost::new().unwrap();
     let mut store = mmorpg_characters::CharacterStore::new(MemoryEntries::default());
     let player = host
-        .enter(
+        .enter_with_appearance(
             &mut store,
             CharacterId::new("local-1").unwrap(),
             ClassChoice {
                 class: PlayerClass::Arcanist,
                 sex: Sex::Female,
             },
+            Appearance::DEFAULT,
             LeaseHolder {
                 zone_id: LOCAL_ZONE_ID,
                 zone_epoch: 1,
@@ -314,7 +315,8 @@ fn physical_session(session: &Session) -> (u64, Seen) {
                         zone_id: LOCAL_ZONE_ID,
                         zone_epoch: 1,
                     };
-                    host.enter(&mut store, id, choice, holder).unwrap()
+                    host.enter_with_appearance(&mut store, id, choice, Appearance::DEFAULT, holder)
+                        .unwrap()
                 })
                 .collect();
             (host, players)

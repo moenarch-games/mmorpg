@@ -692,12 +692,6 @@ impl Replay {
         self.contacts.iter().copied()
     }
 
-    /// How many restore points it holds: bounded by the recording's length.
-    #[must_use]
-    pub fn restore_points(&self) -> usize {
-        self.restore.len()
-    }
-
     /// Moves toward `target` (clamped to the recording), running at most `budget` ticks: back
     /// to the nearest restore point at or before it, then forward. Returns whether it is there;
     /// call again to go on. A tick that does not reproduce the recording sets
@@ -1105,7 +1099,7 @@ mod tests {
         assert!(replay.seek(u64::MAX, u32::MAX).unwrap());
         assert_eq!(replay.tick(), recording.end_tick);
         assert_eq!(replay.mismatch(), None);
-        assert_eq!(replay.restore_points(), 3);
+        assert_eq!(replay.restore.len(), 3);
         let end = super::canonical(replay.zone()).unwrap();
         // Back to the middle of a segment, then forward again: still every digest.
         assert!(replay.seek(CHECKPOINT_TICKS + 40, u32::MAX).unwrap());
