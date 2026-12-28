@@ -61,43 +61,37 @@ pub mod world_map;
 
 #[cfg(test)]
 pub(crate) mod test_support {
-    use mmorpg_core::{TargetDetail, ViewerState, ZoneId, ZoneSnapshot};
+    use mmorpg_core::{EntityFlags, EntityKind, EntitySnapshot, ZoneId, ZoneSnapshot};
 
     /// An empty projection for `viewer` at `tick`.
     pub fn snapshot(viewer: u32, tick: u64) -> ZoneSnapshot {
         ZoneSnapshot {
             content_revision: 3,
-            acknowledged_sequence: 0,
             viewer_id: viewer,
             zone_id: ZoneId::new(1),
             tick,
-            viewer: ViewerState::default(),
-            cooldowns: Vec::new(),
-            auras: Vec::new(),
-            target_of_target: None,
-            target_detail: TargetDetail::default(),
-            inventory_revision: 0,
-            inventory: None,
-            equipment: None,
-            quests: None,
-            loot: None,
-            events: Vec::new(),
-            chat: Vec::new(),
-            entities: Vec::new(),
-            doors: Vec::new(),
-            projectiles: Vec::new(),
-            debris: Vec::new(),
-            loads: Vec::new(),
-            pieces: Vec::new(),
-            depleted_veins: Vec::new(),
-            seals: Vec::new(),
-            wards: Vec::new(),
-            summoned: Vec::new(),
-            traps: Vec::new(),
-            raid: None,
-            party: None,
-            depths_loot: None,
-            looks: Vec::new(),
+            ..ZoneSnapshot::default()
         }
+    }
+
+    pub fn unit(kind: EntityKind, id: u32, position: [i32; 3]) -> EntitySnapshot {
+        EntitySnapshot {
+            kind,
+            id,
+            appearance: 0,
+            position,
+            velocity: [0; 3],
+            facing: 0,
+            level: 1,
+            health_percent: 100,
+            flags: EntityFlags::default(),
+        }
+    }
+
+    /// A projection of viewer 7 alone at `at`.
+    pub fn viewer_at(at: [i32; 3]) -> ZoneSnapshot {
+        let mut snapshot = snapshot(7, 1);
+        snapshot.entities = vec![unit(EntityKind::Player, 7, at)];
+        snapshot
     }
 }

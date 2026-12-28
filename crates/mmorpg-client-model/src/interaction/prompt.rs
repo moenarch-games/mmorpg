@@ -414,30 +414,9 @@ fn cue(
 mod tests {
     use super::*;
     use crate::interaction::{Press, press};
-    use mmorpg_core::{EntityFlags, EntitySnapshot, MAX_QUEST_OBJECTIVES};
+    use crate::test_support::{unit, viewer_at};
+    use mmorpg_core::MAX_QUEST_OBJECTIVES;
     use mmorpg_greyhaven::greyhaven_vale;
-
-    const VIEWER: u32 = 7;
-
-    fn unit(kind: EntityKind, id: u32, position: [i32; 3]) -> EntitySnapshot {
-        EntitySnapshot {
-            kind,
-            id,
-            appearance: 0,
-            position,
-            velocity: [0; 3],
-            facing: 0,
-            level: 1,
-            health_percent: 100,
-            flags: EntityFlags::default(),
-        }
-    }
-
-    fn viewer_at(at: [i32; 3]) -> ZoneSnapshot {
-        let mut snapshot = crate::test_support::snapshot(VIEWER, 1);
-        snapshot.entities = vec![unit(EntityKind::Player, VIEWER, at)];
-        snapshot
-    }
 
     /// The prompt names what a press does now, and its interaction is the one the press sends.
     fn agrees(snapshot: &ZoneSnapshot, content: &ZoneContent, quests: &[QuestEntry]) -> Prompt {

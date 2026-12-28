@@ -162,8 +162,6 @@ fn refill_period(ticks: u32) -> String {
 /// What selling a bag stack to one vendor does: a sale is always the whole stack.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Sale {
-    /// The quantity the sell command names.
-    pub quantity: u16,
     /// Copper the whole stack fetches from this vendor; `None` when the vendor does not buy it.
     pub value: Option<u32>,
     /// The stack's row: `Wolf Pelt × 3 · 6 copper`, or `Wolf Pelt × 3 · not bought here`.
@@ -190,12 +188,7 @@ pub fn sale(stock: &VendorStock, item: ItemId, quantity: u16) -> Sale {
             format!("This vendor does not buy {name}"),
         ),
     };
-    Sale {
-        quantity,
-        value,
-        text,
-        label,
-    }
+    Sale { value, text, label }
 }
 
 #[cfg(test)]
@@ -222,7 +215,6 @@ mod tests {
         let bram = mmorpg_greyhaven::starter_vendor_stock();
         let smith = mmorpg_greyhaven::smith_stock();
         let sold = sale(&bram, ore, 3);
-        assert_eq!(sold.quantity, 3);
         assert_eq!(sold.value, Some(bram.sale_price(ore).unwrap() * 3));
         assert_eq!(sold.text, "Iron Ore × 3 · 3 copper");
         // The smith pays more for ore than the innkeeper.

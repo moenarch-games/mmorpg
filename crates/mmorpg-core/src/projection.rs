@@ -328,7 +328,7 @@ pub struct PlayerLook {
 /// A projection addressed to `viewer_id`. Entities are in priority order: the
 /// viewer first, its target next when visible, then ascending
 /// `(squared XZ distance, kind, id)`, at most [`MAX_VISIBLE_ENTITIES`] records.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ZoneSnapshot {
     pub content_revision: u64,
     pub acknowledged_sequence: u32,

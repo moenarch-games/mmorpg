@@ -396,7 +396,7 @@ pub fn vendor_sales(
             let sold = items::sale(stock, core::ItemId::new(stack.item_id), stack.quantity);
             Some(VendorSale {
                 slot: u8::try_from(slot).ok()?,
-                quantity: sold.quantity,
+                quantity: stack.quantity,
                 value: sold.value,
                 text: sold.text,
                 label: sold.label,

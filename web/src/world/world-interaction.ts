@@ -8,7 +8,7 @@ import { touchContext, type TouchContext } from "../input/touch-layout";
 import type { ContentCatalog } from "./catalog";
 import { interactPress, interactPrompt, nextInteraction, type InteractPress, type InteractPrompt } from "./interaction";
 import type { MovementInput } from "./movement-outbox";
-import { cameraRules, movementInput, pointerOwner, type CameraMode, type DragMode, type HeldIntent, type OrbitCamera, type PointerOwner } from "./orbit-camera";
+import { cameraRules, movementInput, pointerOwner, type DragMode, type HeldIntent, type OrbitCamera, type PointerOwner } from "./orbit-camera";
 import type { SharedUnits } from "./unit-presenter";
 import { abilitySlots, cancelCast, useAbilitySlot } from "./units/abilities";
 import type { ChatFrame } from "./units/chat-frame";
@@ -80,7 +80,6 @@ export class WorldInteraction {
   #lockedTravel = 0;
   readonly #primaryClick = new PointerClick(0);
   #pendingNpc: { target: EntityRef; sequence: number } | null = null;
-  #cameraMode: CameraMode = { kind: "free-look" };
   #pointerOwner: PointerOwner = "interface";
   #locked = false;
   /** A held Aimed or Piercing Shot draw (#607): shown locally, sent on the key's release. */
@@ -98,7 +97,7 @@ export class WorldInteraction {
   #pinch: number | null = null;
   /** A held shield guard whose lane follows the pointer (#156). */
   readonly #guardHold = new ShieldGuardHold();
-  /** Who owns the mouse (#636): free look, focus, or a held strike or guard aimed with it (#154). */
+  /** Who owns the mouse (#636): free look, or a held strike or guard aimed with it (#154). */
   readonly #mouse = new MouseOwnerInput();
   /** The manual aim's expected landing marker (#649), made on the first aim. */
   #aimLanding: HTMLElement | null = null;
@@ -123,7 +122,6 @@ export class WorldInteraction {
 
   constructor(private readonly host: InteractionHost) {}
 
-  get cameraMode(): CameraMode { return this.#cameraMode; }
   get pointerOwner(): PointerOwner { return this.#pointerOwner; }
   get aiming(): boolean { return this.#mouse.owner() === "aim"; }
 
@@ -133,7 +131,6 @@ export class WorldInteraction {
   /** Resets gestures and steering before a fresh attachment or after the old one leaves. */
   resetControls(projection: ProjectionView | null): void {
     this.#guardHold.end();
-    this.#cameraMode = { kind: "free-look" };
     this.#updatePointerOwner();
     const own = projection ? viewerIndex(projection) : -1;
     this.#movementFacing = projection && own >= 0 ? projection.units.facing(own) : this.host.orbit.facing();
@@ -150,7 +147,6 @@ export class WorldInteraction {
 
   observe(projection: ProjectionView, catalog: ContentCatalog): void {
     this.#powerDraw.observe(projection, this.host.panelOpen);
-    this.#mouse.setFocus(this.#cameraMode.kind === "focused");
     // Death or a stun ends a held gesture without firing (#636).
     this.#gestureEnded(this.#mouse.observe(projection));
     // Death already lowered the guard in the zone; a later life needs a new press.
@@ -460,10 +456,9 @@ export class WorldInteraction {
     this.#aimEnded();
   }
 
-  /** The aim's landing marker goes, and a focus gets its free cursor back. */
+  /** The aim's landing marker goes. */
   #aimEnded(): void {
     this.#aimLanding?.setAttribute("hidden", "");
-    if (this.#cameraMode.kind === "focused") { this.releasePointerLock(); }
     this.#updatePointerOwner();
   }
 
@@ -643,7 +638,7 @@ export class WorldInteraction {
 
   movement({ held, jumps, rolls }: WorldInput): MovementInput {
     const input = movementInput(held, this.host.orbit.facing(), this.#movementFacing, jumps, this.#drag?.mode ?? "none",
-      this.#cameraMode.kind === "focused" || this.#pointerOwner === "camera" || (this.#pointerOwner === "gesture" && this.#locked));
+      this.#pointerOwner === "camera" || (this.#pointerOwner === "gesture" && this.#locked));
     this.#movementFacing = input.facing;
     return rolls === undefined ? input : { ...input, rolls };
   }
@@ -689,7 +684,7 @@ export class WorldInteraction {
       } else {
         this.host.queue(cancelCast);
         // Without capture, a right drag still turns the character.
-        if (this.#cameraMode.kind === "free-look" && this.#pointerOwner === "interface") { this.#beginDrag(event, "turn"); }
+        if (this.#pointerOwner === "interface") { this.#beginDrag(event, "turn"); }
       }
       return;
     }
@@ -698,7 +693,7 @@ export class WorldInteraction {
     }
     // A click drops a held draw (#607) and is nothing else.
     if (this.#powerDraw.cancel()) { return; }
-    if (this.#cameraMode.kind === "free-look" && this.#pointerOwner === "interface" && event.pointerType === "mouse"
+    if (this.#pointerOwner === "interface" && event.pointerType === "mouse"
       && !this.#mouse.gesture) {
       // A click on a unit or door under the free cursor selects it on release; any other click
       // recaptures mouse-look then, within the press's user activation (#636).
@@ -719,7 +714,7 @@ export class WorldInteraction {
       return;
     }
     if (click.outcome !== "select") { return; }
-    if (this.#pointerOwner === "camera" || this.#cameraMode.kind === "focused") {
+    if (this.#pointerOwner === "camera") {
       // Selects on the release, unless the press became mouse-look travel.
       this.#primaryClick.down(event);
       this.#lockedTravel = 0;
@@ -745,7 +740,7 @@ export class WorldInteraction {
 
   /** Requests Pointer Lock for free look; the browser may refuse, and the next world click retries. */
   recapture(): void {
-    if (this.#cameraMode.kind === "free-look" && document.pointerLockElement !== this.host.canvas) {
+    if (document.pointerLockElement !== this.host.canvas) {
       void this.host.canvas.requestPointerLock().catch(() => {});
     }
   }
@@ -772,8 +767,6 @@ export class WorldInteraction {
     }
     this.#locked = locked;
     this.#releasingLock = false;
-    // A capture an aim asked for that arrived after it ended gives a focus its cursor back (#649).
-    if (locked && this.#cameraMode.kind === "focused" && !this.#mouse.gesture) { this.releasePointerLock(); }
     this.#updatePointerOwner();
   }
 
@@ -785,8 +778,7 @@ export class WorldInteraction {
   }
 
   #updatePointerOwner(): void {
-    this.#pointerOwner = pointerOwner(this.#cameraMode, document.pointerLockElement === this.host.canvas,
-      this.#mouse.gesture);
+    this.#pointerOwner = pointerOwner(document.pointerLockElement === this.host.canvas, this.#mouse.gesture);
     this.host.canvas.dataset.pointerOwner = this.#pointerOwner;
     this.host.canvas.dataset.mouseOwner = this.#mouse.owner();
     this.#showWheel();
@@ -894,10 +886,6 @@ export class WorldInteraction {
       this.host.queue((projection) => doorToggle(projection, picked.id));
     }
     const target = picked?.kind === "door" ? null : picked;
-    if (!picked && this.#cameraMode.kind === "focused" && event.pointerType === "mouse") {
-      // With Escape now the game menu (#636), a focused click on empty world clears the focus.
-      this.host.queue(() => ({ kind: "select-target", target: null }));
-    }
     if (target) {
       this.host.queue((projection) => projection.units.indexOf(target) >= 0
         ? { kind: "select-target", target } : null, (sequence) => {

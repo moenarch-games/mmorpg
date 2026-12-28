@@ -5,7 +5,7 @@
 //! including the in-game HUD palette (`game`: combat text, resource and cast
 //! bars, chat channels and dispositions, #1590).
 use crate::{chat::LineKind, combat_text::CombatTextKind};
-use mmorpg_core::{EntityKind, ResourceKind};
+use mmorpg_core::ResourceKind;
 use serde::Deserialize;
 use std::sync::OnceLock;
 
@@ -278,21 +278,6 @@ impl GameColors {
             LineKind::Refusal => c.refusal,
         }
     }
-
-    /// A unit's name colour: hostile, a non-player character, another player or anything else.
-    #[must_use]
-    pub fn disposition(&self, kind: EntityKind, hostile: bool) -> Rgba {
-        let d = &self.disposition;
-        if hostile {
-            d.hostile
-        } else if kind == EntityKind::Npc {
-            d.npc
-        } else if kind == EntityKind::Player {
-            d.player
-        } else {
-            d.neutral
-        }
-    }
 }
 
 /// The overhead nameplate's measures in logical pixels at scale 1 (#1651): the slim health bar,
@@ -373,27 +358,6 @@ mod tests {
         assert_eq!(theme.color.gold, Rgba([0xc6, 0xa8, 0x5f, 0xff]));
         assert_eq!(theme.color.panel.0[3], 0xdc);
         assert!(theme.text.display > theme.text.heading);
-    }
-
-    /// The native client's HUD palette won (#1590): spot checks of each section.
-    #[test]
-    fn the_game_palette_is_the_native_clients() {
-        let game = shared().game;
-        assert_eq!(
-            game.combat_text(CombatTextKind::Critical),
-            Rgba([255, 214, 64, 255])
-        );
-        assert_eq!(game.resource(ResourceKind::Rage), Rgba([200, 40, 30, 255]));
-        assert_eq!(game.cast(true), Rgba([70, 180, 240, 255]));
-        assert_eq!(game.chat(LineKind::Yell), Rgba([255, 90, 80, 255]));
-        assert_eq!(
-            game.disposition(EntityKind::Player, false),
-            Rgba([140, 190, 255, 255])
-        );
-        assert_eq!(
-            game.disposition(EntityKind::Player, true),
-            game.disposition(EntityKind::Creature, true)
-        );
     }
 
     #[test]

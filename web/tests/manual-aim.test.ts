@@ -14,9 +14,8 @@ function rogue(): ZoneSnapshot {
 }
 
 describe("manual bomb aim (#649)", () => {
-  test("hold to aim from focus, release to throw once; right click throws nothing", () => {
+  test("hold to aim, release to throw once; right click throws nothing", () => {
     const mouse = new MouseOwnerInput();
-    mouse.setFocus(true);
     expect(mouse.pressAim(BOMB_SLOT, BLASTING_BOMB, rogue(), false)).toBe("aim");
     expect(mouse.owner()).toBe("aim");
     expect(mouse.motion(20, 0)).toBe(true);
@@ -24,14 +23,14 @@ describe("manual bomb aim (#649)", () => {
     expect(landing?.[2]).toBeGreaterThan(1_100);
     expect(mouse.leftClick()).toEqual({ outcome: "nothing", ended: "none", ability: null, action: null });
     expect(mouse.releaseAim(BOMB_SLOT, false)).toBe(BLASTING_BOMB);
-    expect(mouse.owner()).toBe("focus");
+    expect(mouse.owner()).toBe("free-look");
     expect(mouse.releaseAim(BOMB_SLOT, false)).toBeUndefined();
     mouse.pressAim(BOMB_SLOT, BLASTING_BOMB, rogue(), false);
     expect(mouse.rightClick()).toEqual({ outcome: "cancel", ended: "aim", ability: null, action: null });
     expect(mouse.releaseAim(BOMB_SLOT, false)).toBeUndefined();
     mouse.pressAim(BOMB_SLOT, BLASTING_BOMB, rogue(), false);
     expect(mouse.releaseAim(BOMB_SLOT, true)).toBeUndefined();
-    expect(mouse.owner()).toBe("focus");
+    expect(mouse.owner()).toBe("free-look");
     // Another ability, or an open panel, is used as usual.
     expect(mouse.pressAim(5, 42, rogue(), false)).toBe("use");
     expect(mouse.pressAim(BOMB_SLOT, BLASTING_BOMB, rogue(), true)).toBe("use");

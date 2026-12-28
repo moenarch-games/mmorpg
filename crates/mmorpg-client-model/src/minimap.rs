@@ -170,22 +170,8 @@ pub fn landmark_in_range(landmark: [f32; 2], at: [f32; 2]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::snapshot;
+    use crate::test_support::{snapshot, unit};
     use mmorpg_core::EntityFlags;
-
-    fn unit(kind: EntityKind, id: u32, flags: EntityFlags) -> EntitySnapshot {
-        EntitySnapshot {
-            kind,
-            id,
-            appearance: 0,
-            position: [0, 0, 0],
-            velocity: [0; 3],
-            facing: 0,
-            level: 1,
-            health_percent: 100,
-            flags,
-        }
-    }
 
     #[test]
     fn dots_class_every_unit_but_the_viewer() {
@@ -199,14 +185,18 @@ mod tests {
             hostile: true,
             ..EntityFlags::default()
         };
+        let dot = |kind, id, flags| EntitySnapshot {
+            flags,
+            ..unit(kind, id, [0; 3])
+        };
         view.entities = vec![
-            unit(EntityKind::Player, 1, EntityFlags::default()),
-            unit(EntityKind::Player, 2, EntityFlags::default()),
-            unit(EntityKind::Npc, 3, EntityFlags::default()),
-            unit(EntityKind::Creature, 4, hostile),
-            unit(EntityKind::Creature, 5, EntityFlags::default()),
-            unit(EntityKind::Minion, 6, EntityFlags::default()),
-            unit(EntityKind::Creature, 7, dead),
+            dot(EntityKind::Player, 1, EntityFlags::default()),
+            dot(EntityKind::Player, 2, EntityFlags::default()),
+            dot(EntityKind::Npc, 3, EntityFlags::default()),
+            dot(EntityKind::Creature, 4, hostile),
+            dot(EntityKind::Creature, 5, EntityFlags::default()),
+            dot(EntityKind::Minion, 6, EntityFlags::default()),
+            dot(EntityKind::Creature, 7, dead),
         ];
         let classes: Vec<_> = dots(&view).into_iter().map(|(_, class)| class).collect();
         assert_eq!(

@@ -41,8 +41,6 @@ impl From<FrontEndMode> for model::Mode {
 #[tsify(missing_as_null)]
 pub struct ModeCard {
     pub mode: FrontEndMode,
-    /// `characters` or `loadout`.
-    pub screen: String,
     pub label: String,
     pub heading: String,
     pub tagline: String,
@@ -56,11 +54,6 @@ pub fn front_end_modes() -> Result<JsValue, JsError> {
         .filter(|card| card.unavailable.is_none())
         .map(|card| ModeCard {
             mode: card.mode.into(),
-            screen: match card.screen {
-                model::Screen::Characters => "characters",
-                model::Screen::Loadout => "loadout",
-            }
-            .to_owned(),
             label: card.label.to_owned(),
             heading: card.heading.to_owned(),
             tagline: card.tagline.to_owned(),

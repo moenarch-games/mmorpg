@@ -9,8 +9,8 @@
 //! own [`Presentation`], apart from the zone's).
 use crate::{ClientError, camera::CameraView, presentation::Presentation, world::WorldScene};
 use mmorpg_core::{
-    DAY_TICKS, EntityFlags, EntityKind, EntitySnapshot, StaticCollider, TargetDetail, ViewerState,
-    ZONE_START_TIME, ZoneContent, ZoneId, ZoneSnapshot,
+    DAY_TICKS, EntityFlags, EntityKind, EntitySnapshot, StaticCollider, ZONE_START_TIME,
+    ZoneContent, ZoneId, ZoneSnapshot,
 };
 use mmorpg_scenery::{PropKind, Scenery};
 use std::sync::Arc;
@@ -111,22 +111,9 @@ fn afternoon() -> u64 {
 fn projection(content: &ZoneContent, zone_id: ZoneId) -> ZoneSnapshot {
     ZoneSnapshot {
         content_revision: content.revision(),
-        acknowledged_sequence: 0,
         viewer_id: VIEWER,
         zone_id,
         tick: afternoon(),
-        viewer: ViewerState::default(),
-        cooldowns: Vec::new(),
-        auras: Vec::new(),
-        target_of_target: None,
-        target_detail: TargetDetail::default(),
-        inventory_revision: 0,
-        inventory: None,
-        equipment: None,
-        quests: None,
-        loot: None,
-        events: Vec::new(),
-        chat: Vec::new(),
         entities: vec![EntitySnapshot {
             kind: EntityKind::Player,
             id: VIEWER,
@@ -139,20 +126,7 @@ fn projection(content: &ZoneContent, zone_id: ZoneId) -> ZoneSnapshot {
             health_percent: 100,
             flags: EntityFlags::default(),
         }],
-        doors: Vec::new(),
-        projectiles: Vec::new(),
-        debris: Vec::new(),
-        loads: Vec::new(),
-        pieces: Vec::new(),
-        depleted_veins: Vec::new(),
-        seals: Vec::new(),
-        wards: Vec::new(),
-        summoned: Vec::new(),
-        traps: Vec::new(),
-        raid: None,
-        party: None,
-        depths_loot: None,
-        looks: Vec::new(),
+        ..ZoneSnapshot::default()
     }
 }
 

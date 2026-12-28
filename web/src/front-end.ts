@@ -5,8 +5,8 @@ import { frontEndModes, gameMenu, resetCharacterConfirmation, resetCharacterLabe
  * for; `tests/front-end.test.ts` holds them to the shared front end.
  */
 export const OPENING_CARDS: readonly ModeCard[] = [
-  { mode: "world", screen: "characters", label: "Greyhaven Vale", heading: "Choose your character", tagline: "Your characters and how they look" },
-  { mode: "battle-royale", screen: "loadout", label: "Battle Royale", heading: "Pick your loadout", tagline: "Class, equipment and a look for this match" },
+  { mode: "world", label: "Greyhaven Vale", heading: "Choose your character", tagline: "Your characters and how they look" },
+  { mode: "battle-royale", label: "Battle Royale", heading: "Pick your loadout", tagline: "Class, equipment and a look for this match" },
 ];
 
 /**

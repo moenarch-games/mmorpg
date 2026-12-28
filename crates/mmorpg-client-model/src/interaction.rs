@@ -136,20 +136,21 @@ pub fn next_interaction(
         Some(EntityRef::Npc(npc)) => Some(npc),
         _ => None,
     };
+    let to_selected = |npc| {
+        if crate::quest::quest_action_at(content, quests, npc).is_some() {
+            Interaction::Command(ZoneCommand::QuestAction { npc })
+        } else {
+            Interaction::Talk {
+                npc,
+                selected: true,
+            }
+        }
+    };
     match snapshot.viewer.target {
         // A selection left behind out of talk reach (#985) no longer takes the press from the
         // vein, door or seat in reach; it still wins over talking to another NPC below.
         Some(EntityRef::Npc(npc)) if npc_in_reach(snapshot, at, npc) => {
-            return Some(
-                if crate::quest::quest_action_at(content, quests, npc).is_some() {
-                    Interaction::Command(ZoneCommand::QuestAction { npc })
-                } else {
-                    Interaction::Talk {
-                        npc,
-                        selected: true,
-                    }
-                },
-            );
+            return Some(to_selected(npc));
         }
         Some(EntityRef::Creature(creature)) if skinnable(snapshot, content, at, creature) => {
             return command(ZoneCommand::Skin { creature });
@@ -199,16 +200,7 @@ pub fn next_interaction(
     }
     if let Some(npc) = selected_npc {
         // Never another NPC instead of the selected one: its reach feedback follows.
-        return Some(
-            if crate::quest::quest_action_at(content, quests, npc).is_some() {
-                Interaction::Command(ZoneCommand::QuestAction { npc })
-            } else {
-                Interaction::Talk {
-                    npc,
-                    selected: true,
-                }
-            },
-        );
+        return Some(to_selected(npc));
     }
     nearest_npc(snapshot, at).map(|npc| Interaction::Talk {
         npc,
@@ -223,11 +215,8 @@ fn npc_reach() -> i64 {
 
 /// The squared horizontal distance from `at` to `entity`.
 fn planar_distance(entity: &EntitySnapshot, at: [i32; 3]) -> i64 {
-    let (dx, dz) = (
-        i64::from(entity.position[0]) - i64::from(at[0]),
-        i64::from(entity.position[2]) - i64::from(at[2]),
-    );
-    dx * dx + dz * dz
+    let [x, _, z] = entity.position;
+    mmorpg_core::reach::xz_distance_squared([x, z], [at[0], at[2]])
 }
 
 /// Whether the projected `npc` stands within talk reach of `at`.
@@ -239,14 +228,9 @@ fn npc_in_reach(snapshot: &ZoneSnapshot, at: [i32; 3], npc: NpcId) -> bool {
     })
 }
 
-/// Whether `at` lies within `reach` of `spot` horizontally, as the zone measures its planar
-/// reaches. TODO(#1253): use core's shared planar reach once it exports one.
+/// Whether `at` lies within `reach` of `spot` horizontally.
 fn near(spot: [i32; 2], at: [i32; 3], reach: i32) -> bool {
-    let (dx, dz) = (
-        i64::from(spot[0]) - i64::from(at[0]),
-        i64::from(spot[1]) - i64::from(at[2]),
-    );
-    dx * dx + dz * dz <= i64::from(reach).pow(2)
+    mmorpg_core::reach::within_xz(spot, [at[0], at[2]], reach)
 }
 
 /// The selected `creature` is a corpse in loot reach with something to skin, as core's skin
@@ -339,31 +323,9 @@ fn nearest_npc(snapshot: &ZoneSnapshot, at: [i32; 3]) -> Option<NpcId> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::{CreatureFamily, EntityFlags};
+    use crate::test_support::{unit, viewer_at};
+    use mmorpg_core::CreatureFamily;
     use mmorpg_greyhaven::greyhaven_vale;
-
-    const VIEWER: u32 = 7;
-
-    fn unit(kind: EntityKind, id: u32, position: [i32; 3]) -> EntitySnapshot {
-        EntitySnapshot {
-            kind,
-            id,
-            appearance: 0,
-            position,
-            velocity: [0; 3],
-            facing: 0,
-            level: 1,
-            health_percent: 100,
-            flags: EntityFlags::default(),
-        }
-    }
-
-    /// A projection of the viewer alone at `at`.
-    fn viewer_at(at: [i32; 3]) -> ZoneSnapshot {
-        let mut snapshot = crate::test_support::snapshot(VIEWER, 1);
-        snapshot.entities = vec![unit(EntityKind::Player, VIEWER, at)];
-        snapshot
-    }
 
     #[test]
     fn a_full_vein_in_reach_is_mined_and_a_spent_one_is_not() {
@@ -508,7 +470,7 @@ mod tests {
             corpse.flags.dead = true;
             corpse.health_percent = 0;
             snapshot.entities.push(corpse);
-            snapshot.viewer.target = Some(corpse_ref());
+            snapshot.viewer.target = Some(EntityRef::Creature(mmorpg_core::CreatureId::new(40)));
             next_interaction(&snapshot, &content, &[])
         };
         assert_eq!(
@@ -600,8 +562,5 @@ mod tests {
             assert_ne!(aid(&[0], [task[0], task[1] + 350]), helps, "{}", site.name);
             assert_ne!(aid(&[], task), helps, "{}", site.name);
         }
-    }
-    fn corpse_ref() -> EntityRef {
-        EntityRef::Creature(mmorpg_core::CreatureId::new(40))
     }
 }

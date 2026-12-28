@@ -191,7 +191,6 @@ pub struct Line {
 /// A playable zone's outline on the map.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Zone {
-    pub id: String,
     pub name: String,
     pub area: Area,
 }
@@ -322,7 +321,6 @@ impl WorldMap {
                 .iter()
                 .map(|f| {
                     Ok(Zone {
-                        id: text_of(f, "id").unwrap_or_default(),
                         name: text_of(f, "name").unwrap_or_default(),
                         area: polygon(&f["geometry"])?,
                     })

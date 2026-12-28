@@ -65,8 +65,7 @@ describe("directed Heroic Strike input", () => {
     mouse.beginHold("strike");
     expect(mouse.motion(30, -30)).toBe(true);
     expect(mouse.releaseHold("strike")).toBe(true);
-    mouse.setFocus(true);
-    expect(mouse.owner()).toBe("focus");
+    expect(mouse.owner()).toBe("free-look");
     expect(mouse.leftClick()).toEqual({ outcome: "select", ended: "none", ability: null, action: null });
     mouse.beginHold("strike");
     expect(mouse.interrupt()).toBe("strike");
