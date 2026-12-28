@@ -550,10 +550,56 @@ fn layers(library: &Library, family: &str) -> Layers {
 }
 
 /// A dressed look: its model and whether the garments force the hair off.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(in crate::presentation) struct Dressed {
-    pub model: &'static Model,
+    pub model: Arc<Model>,
     pub hair_forced_off: bool,
+}
+
+/// The looks kept while nothing draws them. More than any view shows: a projection holds 64 units.
+const KEPT_LOOKS: usize = 256;
+
+/// What an ask resolved to, and when it was last asked for.
+struct Asked {
+    dressed: Option<Arc<Dressed>>,
+    used: u64,
+}
+
+/// The looks asked for by `K`, the least recently used going first beyond [`KEPT_LOOKS`]: every
+/// slider value of the character creator is a look of its own.
+struct Looks<K> {
+    asked: HashMap<K, Asked>,
+    clock: u64,
+}
+
+impl<K> Default for Looks<K> {
+    fn default() -> Self {
+        Self {
+            asked: HashMap::new(),
+            clock: 0,
+        }
+    }
+}
+
+impl<K: Clone + Eq + std::hash::Hash> Looks<K> {
+    fn get(&mut self, ask: &K) -> Option<Option<Arc<Dressed>>> {
+        let asked = self.asked.get_mut(ask)?;
+        self.clock += 1;
+        asked.used = self.clock;
+        Some(asked.dressed.clone())
+    }
+
+    /// Keeps `dressed` for `ask`; whether another look went for it.
+    fn keep(&mut self, ask: K, dressed: Option<Arc<Dressed>>) -> bool {
+        self.clock += 1;
+        let used = self.clock;
+        self.asked.insert(ask, Asked { dressed, used });
+        let oldest = (self.asked.len() > KEPT_LOOKS)
+            .then(|| self.asked.iter().min_by_key(|(_, asked)| asked.used))
+            .flatten()
+            .map(|(ask, _)| ask.clone());
+        oldest.is_some_and(|ask| self.asked.remove(&ask).is_some())
+    }
 }
 
 /// The cache of merged looks, and its work for the profile.
@@ -594,7 +640,7 @@ pub(in crate::presentation) fn dressed(
         Option<Option<&'static str>>,
         PlayerLook,
     );
-    static ASKED: OnceLock<Mutex<HashMap<Ask, Option<Dressed>>>> = OnceLock::new();
+    static ASKED: OnceLock<Mutex<Looks<Ask>>> = OnceLock::new();
     let ask = (
         wearer,
         drops.map(|drop| drop.map(ItemId::get)),
@@ -607,16 +653,24 @@ pub(in crate::presentation) fn dressed(
         .expect("the dressed looks are not poisoned")
         .get(&ask)
     {
-        return *dressed;
+        return dressed.as_deref().cloned();
     }
     // Kept only when every file it needed was at hand (#1470): a look still to come is tried
     // again, not remembered as one the library cannot dress.
     let dressed = crate::bundled::whole(|| dress(wearer, drops, hat, &look))?;
-    *asked
+    let shown = dressed.as_deref().cloned();
+    if asked
         .lock()
         .expect("the dressed looks are not poisoned")
-        .entry(ask)
-        .or_insert(dressed)
+        .keep(ask, dressed)
+    {
+        cache()
+            .lock()
+            .expect("the garment cache is not poisoned")
+            .sweep();
+        super::sweep_painted();
+    }
+    shown
 }
 
 /// Whether the garment scene `key/variant` can be decoded now; an entry the kit lacks can
@@ -736,7 +790,7 @@ fn dress(
     drops: [Option<ItemId>; 4],
     hat: Option<Option<Hat>>,
     look: &PlayerLook,
-) -> Option<Dressed> {
+) -> Option<Arc<Dressed>> {
     let library = library()?;
     let body = body(look.figure);
     let worn = garments::items::wearer_wardrobe(wearer, drops.into_iter().flatten(), hat)?;
@@ -862,14 +916,14 @@ fn dress(
             }
             model.changed();
             Ok::<_, ()>(Dressed {
-                model: Box::leak(Box::new(model)),
+                model: Arc::new(model),
                 hair_forced_off: resolved.forces_off("hair"),
             })
         })
         .ok()?;
     #[cfg(test)]
     THREAD_MERGES.set(THREAD_MERGES.get() + (cache.work().merges - merges));
-    Some(*dressed)
+    Some(dressed)
 }
 
 #[cfg(test)]
@@ -879,6 +933,20 @@ mod tests {
     use mmorpg_core::PlayerClass;
 
     const NO_DROPS: [Option<ItemId>; 4] = [None; 4];
+
+    /// Every slider value of the character creator is a look: only the latest are kept.
+    #[test]
+    fn looks_nobody_asks_for_any_more_are_forgotten() {
+        let mut looks = Looks::default();
+        for ask in 0..KEPT_LOOKS {
+            assert!(!looks.keep(ask, None));
+        }
+        assert!(looks.get(&0).is_some());
+        assert!(looks.keep(KEPT_LOOKS, None));
+        assert!(looks.get(&0).is_some(), "asked for again meanwhile");
+        assert!(looks.get(&1).is_none());
+        assert_eq!(looks.asked.len(), KEPT_LOOKS);
+    }
 
     /// The default look on the man's body.
     fn man() -> PlayerLook {
@@ -919,8 +987,8 @@ mod tests {
             .expect("her default look is dressed");
         let man = dressed(Some(PlayerClass::Ranger), NO_DROPS, Some(None), man())
             .expect("the man is dressed");
-        assert!(!std::ptr::eq(woman.model, man.model), "her own body");
-        assert!(!std::ptr::eq(woman.model, default.model), "her own look");
+        assert!(!Arc::ptr_eq(&woman.model, &man.model), "her own body");
+        assert!(!Arc::ptr_eq(&woman.model, &default.model), "her own look");
         assert!(
             (woman.model.height - man.model.height).abs() > 0.01,
             "the woman's body, not the man's: {} vs {}",
@@ -1032,7 +1100,7 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        let (plain_head, rough_head) = (head(plain.model), head(rough.model));
+        let (plain_head, rough_head) = (head(&plain.model), head(&rough.model));
         assert!(!rough_head.is_empty(), "his head material is drawn");
         assert!(
             rough_head.iter().any(|(texture, _)| texture.is_some()),
@@ -1054,7 +1122,7 @@ mod tests {
         };
         let freckled = dressed(Some(PlayerClass::Arcanist), NO_DROPS, Some(None), freckled)
             .expect("the freckled man is dressed");
-        let freckled_head = head(freckled.model);
+        let freckled_head = head(&freckled.model);
         assert_ne!(
             plain_head
                 .iter()
@@ -1075,8 +1143,8 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_ne!(
-            eyes(plain.model),
-            eyes(freckled.model),
+            eyes(&plain.model),
+            eyes(&freckled.model),
             "the iris recolours"
         );
     }
@@ -1210,7 +1278,7 @@ mod tests {
         let again = dressed(None, NO_DROPS, Some(Some(Hat::Hood)), man())
             .expect("the unclassed look is dressed");
         assert!(
-            std::ptr::eq(hooded.model, again.model),
+            Arc::ptr_eq(&hooded.model, &again.model),
             "one look, one merge"
         );
         assert!(hooded.hair_forced_off);

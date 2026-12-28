@@ -116,6 +116,8 @@ struct CachedMaterial {
     batches: u32,
     /// A ground material before a review look's colour shift (#1722).
     ground: Option<StandardMaterial>,
+    /// Keeps the textures it draws with from being freed.
+    _texture: Option<crate::world::DrawTexture>,
 }
 
 /// A material's exact field bits.
@@ -1522,7 +1524,7 @@ pub(super) struct FrameRenderer {
     /// The ground layer textures (#525), uploaded with the first ground material.
     ground: GroundGpu,
     /// Imported animals' base-colour textures (#1001) by `DrawTexture::id`, uploaded once.
-    textures: FxHashMap<u32, TextureId>,
+    textures: FxHashMap<u32, (TextureId, Weak<TextureData>)>,
     viewport: Viewport,
     /// The graphics preset's shadow profile resolved for this device (render-engine #202,
     /// #1383); `High` keeps the scene as built.
@@ -2414,16 +2416,18 @@ impl FrameRenderer {
                     used: true,
                     batches: 0,
                     ground: None,
+                    _texture: None,
                 };
             }
             let standard = match &material.ground {
                 Some(draw) => ground.material(material, draw.ground),
                 None => match &material.texture {
                     Some(texture) => {
-                        let mut upload = |id: u32, data: &TextureData| {
-                            *textures
+                        let mut upload = |id: u32, data: &Arc<TextureData>| {
+                            textures
                                 .entry(id)
-                                .or_insert_with(|| world.add_texture(data))
+                                .or_insert_with(|| (world.add_texture(data), Arc::downgrade(data)))
+                                .0
                         };
                         let id = upload(texture.id, &texture.data);
                         let maps = texture
@@ -2444,6 +2448,7 @@ impl FrameRenderer {
                 used: true,
                 batches: 0,
                 ground,
+                _texture: material.texture.clone(),
             }
         });
         entry.used = true;
@@ -2736,6 +2741,7 @@ impl FrameRenderer {
             materials,
             skins,
             batches,
+            textures,
             ..
         } = self;
         skins.retain(|_, cached| {
@@ -2783,6 +2789,14 @@ impl FrameRenderer {
             cached.used = false;
             if !keep {
                 world.remove_material(cached.id);
+            }
+            keep
+        });
+        // After the materials, which hold the textures they draw with.
+        textures.retain(|_, (id, source)| {
+            let keep = source.strong_count() > 0;
+            if !keep {
+                world.remove_texture(*id);
             }
             keep
         });

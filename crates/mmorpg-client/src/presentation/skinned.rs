@@ -592,6 +592,26 @@ struct Target {
     normals: Vec<[f32; 3]>,
 }
 
+/// Composed head textures (#1372) by their key, with the crop each covers in UV units.
+type PaintedHeads = HashMap<String, Option<(DrawTexture, [f32; 4])>>;
+
+fn painted_heads() -> &'static Mutex<PaintedHeads> {
+    static PAINTED: OnceLock<Mutex<PaintedHeads>> = OnceLock::new();
+    PAINTED.get_or_init(Mutex::default)
+}
+
+/// Drops the painted heads no model wears any more.
+fn sweep_painted() {
+    painted_heads()
+        .lock()
+        .expect("the painted head cache is not poisoned")
+        .retain(|_, painted| {
+            painted
+                .as_ref()
+                .is_none_or(|(texture, _)| Arc::strong_count(&texture.data) > 1)
+        });
+}
+
 /// One imported model: rest hierarchy, skinned primitives and named clips.
 #[derive(Clone)]
 pub(super) struct Model {
@@ -1976,8 +1996,6 @@ impl Model {
         neutral: f32,
         key: &str,
     ) {
-        type Painted = HashMap<String, Option<(DrawTexture, [f32; 4])>>;
-        static PAINTED: OnceLock<Mutex<Painted>> = OnceLock::new();
         let chosen = |p: &Primitive| {
             p.material.as_deref() == Some(material)
                 && p.node.as_ref().is_some_and(|node| nodes.contains(node))
@@ -2000,8 +2018,7 @@ impl Model {
         if bounds[0] > bounds[2] || width < 1. || height < 1. {
             return;
         }
-        let painted = PAINTED
-            .get_or_init(Mutex::default)
+        let painted = painted_heads()
             .lock()
             .expect("the painted head cache is not poisoned")
             .entry(key.to_owned())

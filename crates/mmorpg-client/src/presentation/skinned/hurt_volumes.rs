@@ -2794,7 +2794,7 @@ mod surface_items {
         .expect("the Warden's look (scripts/fetch-bundles.sh)")
         .model;
         let mut rows = Vec::new();
-        for (figure, character) in [("Ranger", &asset(Kind::Ranger).model), ("Warden", warden)] {
+        for (figure, character) in [("Ranger", &asset(Kind::Ranger).model), ("Warden", &warden)] {
             let rest = character.globals(&[]);
             let body = character.surface_of(&rest).expect("a body");
             let contact = &character.rest_body().expect("a rest body").points;

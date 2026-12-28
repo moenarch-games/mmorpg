@@ -113,6 +113,12 @@ impl NpcContext {
             return (usize::from(option) <= decision.options.len())
                 .then_some(ZoneCommand::Decide { npc, option });
         }
+        self.row_action(content, sell)
+    }
+
+    /// The command of the selected row alone, as its own button names it.
+    pub fn row_action(&mut self, content: &ZoneContent, sell: bool) -> Option<ZoneCommand> {
+        let npc = self.npc?;
         match content.npc(npc)?.role {
             NpcRole::QuestGiver if !sell => {
                 let q = *self.quest_rows(content, npc).get(self.row)?;
@@ -369,6 +375,49 @@ mod tests {
             context.navigate(&content, 1, false);
         }
         assert_eq!(context.row, 0);
+    }
+
+    /// Gwen awaits the decision of "The Unpaid Ale" and offers another quest: a button does what
+    /// it says, and only the dialog's keys take the open decision.
+    #[test]
+    fn a_quest_button_never_answers_an_open_decision() {
+        let content = greyhaven_vale::content();
+        let ale = mmorpg_core::QuestId::new(67);
+        let quest = content.quest(ale).unwrap();
+        let mut progress = [0; mmorpg_core::MAX_QUEST_OBJECTIVES];
+        for (done, objective) in progress.iter_mut().zip(&quest.objectives).take(2) {
+            *done = objective.required();
+        }
+        let gwen = quest.giver;
+        let mut context = NpcContext {
+            quests: Some(QuestSheet {
+                class: Some(mmorpg_core::PlayerClass::Warden),
+                level: 6,
+                completed: quest.prerequisite.into_iter().collect(),
+                entries: vec![mmorpg_core::QuestEntry {
+                    quest: ale,
+                    progress,
+                }],
+                markers: Vec::new(),
+            }),
+            ..NpcContext::default()
+        };
+        context.open(gwen);
+        assert!(context.decision(&content).is_some());
+        assert_eq!(
+            context.action(&content, false),
+            Some(ZoneCommand::Decide {
+                npc: gwen,
+                option: 1
+            })
+        );
+        for row in 0..context.quest_rows(&content, gwen).len() {
+            context.row = row;
+            assert!(!matches!(
+                context.row_action(&content, false),
+                Some(ZoneCommand::Decide { .. })
+            ));
+        }
     }
 
     #[test]
