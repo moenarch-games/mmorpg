@@ -501,3 +501,17 @@ fn authored_sword_plays_one_take_and_tapping_exits_into_recovery() {
     assert_eq!(tap.fighter.clip_frame(&tap.kit), Some(0));
     assert_eq!(begun(&tap).len(), 1);
 }
+
+/// The release of a button let go while dead never reaches the fighter.
+#[test]
+fn an_attack_held_at_death_does_not_go_on_after_the_revival() {
+    let mut host = Host::new(kits().remove(0));
+    host.step(&[Press::BasicDown]);
+    host.fighter.on_death();
+    host.fighter.revive();
+    let before = begun(&host).len();
+    for _ in 0..60 {
+        host.step(&[]);
+    }
+    assert_eq!(begun(&host).len(), before);
+}

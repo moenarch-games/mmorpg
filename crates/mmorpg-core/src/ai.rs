@@ -572,6 +572,8 @@ impl ZoneSimulation {
         let foe_rules = self.foe_rules(id);
         let foe_move = match chase {
             Some((_, to)) if foe_rules.is_some() => {
+                // On its way round an obstacle it turns to the next corner, in an attack to its target.
+                let to = route.filter(|_| !self.foe_busy(id)).unwrap_or(to);
                 let (dx, dz) = offset(here, to);
                 self.foe_move(id, yaw_from_vector(dx, dz))
             }
@@ -708,8 +710,15 @@ impl ZoneSimulation {
                 Some((_, _)) if route.is_some() => {
                     let (dx, dz) = offset(here, route.unwrap_or(here));
                     (
-                        steer(dx, dz, CREATURE_RUN_SPEED_SUBUNITS_PER_TICK),
-                        yaw_from_vector(dx, dz),
+                        steer(
+                            dx,
+                            dz,
+                            foe_rules
+                                .map_or(CREATURE_RUN_SPEED_SUBUNITS_PER_TICK, |rules| rules.speed),
+                        ),
+                        foe_move
+                            .and_then(|motion| motion.facing)
+                            .or_else(|| yaw_from_vector(dx, dz)),
                     )
                 }
                 Some(_) if pounce.is_some() => pounce.unwrap_or(([0, 0], None)),

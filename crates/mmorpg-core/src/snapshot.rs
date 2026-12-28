@@ -1505,6 +1505,9 @@ impl ZoneSimulation {
                             })
                 },
             );
+            // A party member took the rest and left the tapper its quest item.
+            let valid_rewards = valid_rewards
+                || rewards.quest_item.is_some() && rewards.money == 0 && rewards.item.is_none();
             let valid_quest_item = rewards.quest_item.is_none_or(|stack| {
                 stack.quantity() == 1
                     && crate::quest::drops_quest_item(&content, spawn.template, stack.item())

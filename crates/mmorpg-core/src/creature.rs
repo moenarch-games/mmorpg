@@ -534,9 +534,12 @@ pub(crate) fn release_departed_loot(
             *loot = None;
         } else {
             *tapped_by = Some(loot_party.remove(0));
-            if let Some(rewards) = loot {
-                rewards.quest_item = None;
-            }
+            *loot = loot
+                .map(|rewards| crate::LootRewards {
+                    quest_item: None,
+                    ..rewards
+                })
+                .filter(|rewards| crate::corpse_loot::has_rewards(*rewards));
         }
     }
 }

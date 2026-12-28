@@ -32,8 +32,8 @@ pub const MAX_TRAP_HITS: usize = 32;
 /// Rocks one fall can drop.
 pub const MAX_ROCKS: usize = 8;
 
-/// Rocks fall at this acceleration (milliunits per tick², about 9.8 m/s²).
-const ROCK_GRAVITY_MILLIUNITS: i64 = 1_090;
+/// Rocks fall at this acceleration: 9.81 m/s² in milliunits per tick².
+const ROCK_GRAVITY_MILLIUNITS: i64 = 981_000 / (crate::TICK_HZ as i64 * crate::TICK_HZ as i64);
 /// How far below a volume's floor feet still count (a unit standing a little sunken).
 const FLOOR_MARGIN_UNITS: f32 = 8.0;
 
