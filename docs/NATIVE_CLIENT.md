@@ -525,7 +525,7 @@ The **Settings** button (beside Enter World on character selection, bottom right
 the world) opens a modal on character selection
 and in the world. Field of view, look sensitivity, vertical look inversion and
 reduced motion use the same versioned catalog as the browser. Changes apply
-immediately and save local delta-only User/Device snapshots; save failures remain
+immediately and save a local delta-only User snapshot; save failures remain
 visible. Settings blocks local gameplay input while the online zone continues.
 
 **Graphics quality (#1383).** Settings → Graphics has the shared `graphics.quality`
@@ -672,11 +672,11 @@ renderer-quality controls.
 
 Expand **User preferences file** to export to a filesystem path or preview an
 import. **Replace User preferences** replaces only User overrides after a
-successful atomic save; Device preferences and character bindings remain intact.
+successful atomic save; character bindings remain intact.
 The browser exposes the same schema-v2 file through download/upload. Both clients
 retain same-scope entries for other platforms without applying or exposing them.
 
-Native snapshot files are `settings.user.json` and `settings.device.json` beneath
+The native snapshot file is `settings.user.json` beneath
 the local configuration directory. Bindings remain separate portable
 `input-bindings` profiles keyed by the stable roster identity. There is no cloud
 sync or server preference authority.

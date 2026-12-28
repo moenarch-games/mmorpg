@@ -200,8 +200,7 @@ fn current_greyhaven_regions_and_six_player_looks_render_on_the_real_native_gpu(
                 let mut presentation =
                     Presentation::new(1, mmorpg_scenery::greyhaven_vale_scenery(), content, now)
                         .unwrap();
-                presentation
-                    .set_default_appearance(mmorpg_core::PlayerClass::from_code(class).unwrap());
+                presentation.set_headwear(Some("class")).unwrap();
                 presentation.push(projection, now).unwrap();
                 let view = presentation.camera_view(&mut OrbitCamera::default(), &world, now);
                 let frame = world.frame(0.0, false, view.eye, None);

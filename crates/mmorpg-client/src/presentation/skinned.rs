@@ -322,25 +322,26 @@ struct Rest {
 }
 
 #[derive(Clone, Copy)]
-enum Path {
+pub(super) enum Path {
     Translation,
     Rotation,
     Scale,
+    Weight,
 }
 
 #[derive(Clone)]
-struct Channel {
-    node: usize,
-    path: Path,
+pub(super) struct Channel {
+    pub(super) node: usize,
+    pub(super) path: Path,
     step: bool,
     times: Vec<f32>,
     values: Vec<[f32; 4]>,
 }
 
 #[derive(Clone)]
-struct Clip {
-    duration: f32,
-    channels: Vec<Channel>,
+pub(super) struct Clip {
+    pub(super) duration: f32,
+    pub(super) channels: Vec<Channel>,
 }
 
 /// A family's clips with their lengths in seconds, as its download index declares them.
@@ -409,7 +410,7 @@ impl Clips {
             .get_or_init(|| {
                 let (document, buffers, _) =
                     import_glb(&packed_glb(family.file)).expect("a clip family is valid glTF");
-                let mut clips = read_clips(&document, &buffers, |node| {
+                let mut clips = read_clips(&document, &buffers, false, |node| {
                     let name = node.name().expect("shared animation targets a named joint");
                     *self
                         .nodes
@@ -452,10 +453,12 @@ impl std::ops::Index<&str> for Clips {
     }
 }
 
-/// Every animation of `document` as a clip, its channels bound to the model's nodes by `bind`.
-fn read_clips(
+/// Every animation of `document` as a clip, its channels bound to the model's nodes by `bind`;
+/// morph weight channels are left out unless `weights`.
+pub(super) fn read_clips(
     document: &gltf::Document,
     buffers: &[gltf::buffer::Data],
+    weights: bool,
     bind: impl Fn(gltf::Node) -> usize,
 ) -> BTreeMap<String, Clip> {
     let mut clips = BTreeMap::new();
@@ -477,7 +480,14 @@ fn read_clips(
                 ),
                 O::Scales(v) => (Path::Scale, v.map(|[x, y, z]| [x, y, z, 0.]).collect()),
                 O::Rotations(v) => (Path::Rotation, v.into_f32().collect()),
-                O::MorphTargetWeights(_) => continue,
+                O::MorphTargetWeights(_) if !weights => continue,
+                // One weight per key: every mesh whose weights play has a single target.
+                O::MorphTargetWeights(v) => {
+                    let flat: Vec<f32> = v.into_f32().collect();
+                    let per = (flat.len() / times.len().max(1)).max(1);
+                    let first = flat.chunks(per).map(|w| [w[0], 0., 0., 0.]);
+                    (Path::Weight, first.collect())
+                }
             };
             let interpolation = channel.sampler().interpolation();
             if interpolation == gltf::animation::Interpolation::CubicSpline {
@@ -536,7 +546,7 @@ fn add_secondary(
 }
 
 impl Channel {
-    fn sample(&self, t: f32) -> [f32; 4] {
+    pub(super) fn sample(&self, t: f32) -> [f32; 4] {
         let rotation = matches!(self.path, Path::Rotation);
         super::keyframes::sample(&self.times, &self.values, self.step, rotation, t)
     }
@@ -1072,7 +1082,7 @@ impl Model {
                     }
                 }
                 let (base, buffers, _) = import_glb(&library.base)?;
-                let loaded = read_clips(&base, &buffers, |node| {
+                let loaded = read_clips(&base, &buffers, false, |node| {
                     let name = node.name().expect("shared animation targets a named joint");
                     *nodes
                         .get(name)
@@ -1095,7 +1105,7 @@ impl Model {
                 }
             }
             None => Clips {
-                loaded: read_clips(&document, &buffers, |node| node.index()),
+                loaded: read_clips(&document, &buffers, false, |node| node.index()),
                 ..Clips::default()
             },
         };
@@ -1674,6 +1684,7 @@ impl Model {
                         Path::Translation => r.t = [v[0], v[1], v[2]],
                         Path::Rotation => r.r = v,
                         Path::Scale => r.s = [v[0], v[1], v[2]],
+                        Path::Weight => {}
                     }
                 }
             }
@@ -1701,6 +1712,7 @@ impl Model {
                             1
                         }
                         Path::Scale => 2,
+                        Path::Weight => continue,
                     };
                     let (sum, weight) = &mut sums[channel.node][index];
                     for (s, x) in sum.iter_mut().zip(v) {

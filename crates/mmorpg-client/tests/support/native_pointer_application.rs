@@ -229,7 +229,7 @@ impl NativeApplication {
                     let mut presentation =
                         Presentation::new(player_id, scenery, Arc::clone(&content), Instant::now())
                             .unwrap();
-                    presentation.set_default_appearance(PlayerClass::Warden);
+                    presentation.set_headwear(Some("class")).unwrap();
                     presentation
                 },
                 stage: None,

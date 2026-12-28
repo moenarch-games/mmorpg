@@ -1,7 +1,7 @@
 //! Snapshot-only presentation. Local input never changes authoritative positions.
 //! Units stand on the shared presentation relief: a rendered position is the
 //! physics position plus `Scenery::height_at` at its XZ, never fed back.
-//!
+
 use strum::VariantArray;
 mod keyframes;
 mod pose_view;
@@ -90,7 +90,7 @@ use mmorpg_client_model::{
     step_smoothing::StepSmoothing,
 };
 use mmorpg_core::{EntityRef, EntitySnapshot, TICK_HZ, ZoneContent, ZoneSnapshot};
-use mmorpg_presentation::geometry::{metres_f32, metres_of, position_f32};
+use mmorpg_presentation::geometry::{metres_f32, metres_of};
 use mmorpg_presentation::units::{
     FrameInput, SampledUnit, UnitPresenter, Viewer, imported::Kind, player,
 };
@@ -179,7 +179,6 @@ pub struct Presentation {
     /// The Outpost kit buildings' modules (#420), placed once, as picking tests them.
     outpost: Vec<crate::world::DrawBatch>,
     outpost_pending: Vec<mmorpg_presentation::outpost_kit::Part>,
-    /// The same modules drawn with their textures (#753).
     /// The same modules drawn with their textures (#753), each with the walk-in cottage (#843)
     /// whose roof part it is: hidden while the viewer is inside it.
     outpost_textured: Vec<(crate::world::NatureDraw, Option<u32>)>,
@@ -655,14 +654,8 @@ impl Presentation {
             .collect()
     }
 
-    /// The same starter class appearance selected by browser character creation: every class
-    /// starts in its starter outfit's own headwear (asset-tooling #379). Later explicit
-    /// headwear customization, including none, takes precedence.
-    pub fn set_default_appearance(&mut self, _class: mmorpg_core::PlayerClass) {
-        self.headwear = Some(player::Hat::Class);
-    }
-
-    /// Current headwear is local presentation customization; unknown package styles fail closed.
+    /// Current headwear is local presentation customization, `class` the starter outfit's own
+    /// (asset-tooling #379); unknown package styles fail closed.
     pub fn set_headwear(&mut self, headwear: Option<&str>) -> Result<(), ClientError> {
         self.headwear = match headwear {
             None => None,
@@ -957,11 +950,7 @@ impl Presentation {
             }
             let head = asset.head_posed(posed).map(|(centre, radius)| {
                 let m = placement.elements;
-                let p: [f64; 3] = std::array::from_fn(|r| {
-                    f64::from(
-                        m[r] * centre[0] + m[4 + r] * centre[1] + m[8 + r] * centre[2] + m[12 + r],
-                    )
-                });
+                let p = apply(&m, centre).map(f64::from);
                 let scale = f64::from(m[0].hypot(m[1]).hypot(m[2]));
                 (p, f64::from(radius) * scale)
             });
@@ -1116,7 +1105,7 @@ impl Presentation {
         self.item_bias = world.lod_bias();
         frame.draws.extend(self.draw_units(now, view, viewer_only));
         frame.impacts = self.take_impacts();
-        let inside = self.append_buildings(&mut frame.draws, now, view, viewer_only);
+        let inside = self.append_buildings(&mut frame.draws, now, view, viewer, viewer_only);
         frame.nature.extend(
             self.outpost_textured
                 .iter()
@@ -1287,6 +1276,7 @@ impl Presentation {
         draws: &mut Vec<crate::world::SceneDraw>,
         now: Instant,
         camera: CameraView,
+        viewer: Option<[f64; 3]>,
         entering: bool,
     ) -> std::collections::BTreeSet<u32> {
         let eye = camera.eye.map(f64::from);
@@ -1294,10 +1284,6 @@ impl Presentation {
             .saturating_duration_since(self.last_buildings)
             .as_secs_f64();
         self.last_buildings = self.last_buildings.max(now);
-        let viewer = self
-            .players(now)
-            .get(&self.player_id)
-            .map(|pose| pose.position.map(f64::from));
         let open: Vec<mmorpg_core::DoorId> = self
             .latest()
             .map(|snapshot| {
@@ -1504,9 +1490,7 @@ impl Presentation {
 
     /// Metres, lifted by the presentation relief under the unit.
     pub fn rendered(&self, position: [i32; 3]) -> [f32; 3] {
-        let relief = self.scenery.height_at(position[0], position[2]);
-        let [x, y, z] = position_f32(position);
-        [x, y + metres_f32(relief), z]
+        self.units_presenter.rendered(position)
     }
 }
 

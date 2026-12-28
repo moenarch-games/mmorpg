@@ -147,10 +147,7 @@ impl SettingsWindow {
                 }
             }
             if ui.button("Confirm reset").clicked() {
-                let result = self
-                    .preferences
-                    .reset_many(&ids)
-                    .and_then(|()| self.save_targets(&ids));
+                let result = self.preferences.reset_many(&ids).and_then(|()| self.save());
                 self.problem = result.err();
                 self.reset_request = None;
             }
@@ -289,7 +286,7 @@ impl SettingsWindow {
                 Some(value) => self.preferences.set(&id, value),
                 None => self.preferences.reset(&id),
             };
-            self.problem = result.and_then(|()| self.save_targets(&[id])).err();
+            self.problem = result.and_then(|()| self.save()).err();
         }
         let overridden = |ids: Vec<String>| {
             ids.into_iter()
@@ -336,31 +333,15 @@ impl SettingsWindow {
         layout: &mmorpg_client_model::hud_layout::HudLayout,
     ) -> Result<(), String> {
         self.preferences.set_hud_layout(layout)?;
-        let directory = self
-            .directory
-            .as_deref()
-            .ok_or("No configuration directory")?;
-        self.preferences
-            .save_scope(directory, settings_core::SettingScope::User)
+        self.save()
     }
 
-    fn save_targets(&self, ids: &[String]) -> Result<(), String> {
+    fn save(&self) -> Result<(), String> {
         let directory = self
             .directory
             .as_deref()
             .ok_or("No configuration directory")?;
-        let scopes = ids
-            .iter()
-            .map(|id| {
-                self.preferences
-                    .definition(id)
-                    .map(|definition| definition.scope)
-            })
-            .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
-        for scope in scopes {
-            self.preferences.save_scope(directory, scope)?;
-        }
-        Ok(())
+        self.preferences.save(directory)
     }
 
     fn preference_row(
@@ -485,12 +466,7 @@ impl SettingsWindow {
             if let Some(problem) = &self.problem {
                 ui.colored_label(egui::Color32::LIGHT_RED, problem);
                 if ui.button("Retry saving preferences").clicked() {
-                    self.problem = self
-                        .directory
-                        .as_deref()
-                        .ok_or_else(|| "No configuration directory".to_owned())
-                        .and_then(|directory| self.preferences.save(directory))
-                        .err();
+                    self.problem = self.save().err();
                 }
             }
             if ui.button("Close").clicked() {

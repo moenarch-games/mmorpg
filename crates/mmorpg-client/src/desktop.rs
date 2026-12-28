@@ -216,8 +216,8 @@ pub fn run(
         );
     }
     let mut presentation = Presentation::new(player_id, scenery, content, now)?;
-    if let Some((class, _)) = character {
-        presentation.set_default_appearance(class);
+    if character.is_some() {
+        presentation.set_headwear(Some("class"))?;
     }
     // The zone builds from the selection stage on (#1811): the entry tier is ready sooner.
     let preparing = stage.is_some().then(|| Preparing::start(zone_id, &updates));
@@ -1578,7 +1578,6 @@ impl App {
                 self.panels.ui.tracked_quests.select(&world, &id);
                 self.panels.choosing = false;
                 self.scene.presentation.set_preview(None);
-                self.scene.presentation.set_default_appearance(class);
                 // The roster's headwear is a known style, so this cannot fail.
                 let _ = self.scene.presentation.set_headwear(headwear.style());
                 self.control.abilities = class_kit(class);

@@ -127,7 +127,7 @@ interior points of both actual 4m terrain-grid triangles in the steepest and
 highest cells. This is independent of the sampler formula. No-viewer frames
 must leave startup initialization pending. Default class appearance is the
 published entry selection: Warden ironcrest helm, Ranger cap, Arcanist hood.
-`Presentation::set_default_appearance(PlayerClass)` supplies that existing
+`Presentation::set_headwear(Some("class"))` supplies that existing
 cosmetic input in actual App startup and gallery; generic `new` and explicit
 `set_headwear(None)` retain their meanings.
 
@@ -158,7 +158,7 @@ and actual paired image review remain obligations; passing compilation is not
 visual evidence.
 
 Creature/NPC matched-gallery viewer input uses the actual entry's default Warden
-headwear through `set_default_appearance`, matching the public App. The subject
+headwear through `set_headwear`, matching the public App. The subject
 records, geometry/material assertions, selected/tapped/dead flags, +250-unit X
 separation and camera remain unchanged; the independent CPU oracle's explicit
 None cases remain required. Public captures inject these exact declared decoded
