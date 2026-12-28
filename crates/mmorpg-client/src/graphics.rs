@@ -2,9 +2,6 @@
 mod frame;
 pub mod pipeline_cache;
 pub(crate) use frame::EMISSIVE_NITS;
-/// Greyhaven's frame-time views in a browser (#1291).
-#[cfg(target_arch = "wasm32")]
-pub mod browser;
 /// The browser page's world on WebGPU (#1382).
 #[cfg(target_arch = "wasm32")]
 pub mod page;
@@ -662,10 +659,9 @@ async fn offscreen_pixels(
     let frame = world.frame(0., false, view.eye, None);
     readback(&frame, hud, view, SMOKE_SIZE, None).await
 }
-/// The views `outpost_frame_time` and the browser profile (`browser`, #1291) time, the debug
-/// viewpoints of the same names in `web/src/world/world-view.ts`.
-#[cfg(any(test, target_arch = "wasm32"))]
-pub(crate) const FRAME_TIME_VIEWS: [(&str, CameraView); 4] = [
+/// The views `outpost_frame_time` times, the debug viewpoints of the same names in `web/src/world/world-view.ts`.
+#[cfg(test)]
+const FRAME_TIME_VIEWS: [(&str, CameraView); 4] = [
     ("hub", debug_view([5.0, 8.5, 31.0], [-14.0, 3.0, 4.0])),
     ("woods", debug_view([-41.0, 18.0, 16.0], [-69.0, 14.0, 0.0])),
     ("vale", debug_view([0.0, 70.0, 95.0], [0.0, 0.0, -10.0])),
@@ -675,7 +671,7 @@ pub(crate) const FRAME_TIME_VIEWS: [(&str, CameraView); 4] = [
     ),
 ];
 
-#[cfg(any(test, target_arch = "wasm32"))]
+#[cfg(test)]
 const fn debug_view(eye: [f32; 3], target: [f32; 3]) -> CameraView {
     CameraView {
         field_of_view_degrees: 50.0,
@@ -686,8 +682,8 @@ const fn debug_view(eye: [f32; 3], target: [f32; 3]) -> CameraView {
 
 /// Where the `crowd` view of `outpost_frame_time` looks: the hub plaza's first two spawn
 /// rows, where the crowd's players stand.
-#[cfg(any(test, target_arch = "wasm32"))]
-pub(crate) const CROWD_VIEW: CameraView = debug_view([0.0, 9.0, 32.0], [0.0, 1.0, 13.0]);
+#[cfg(test)]
+const CROWD_VIEW: CameraView = debug_view([0.0, 9.0, 32.0], [0.0, 1.0, 13.0]);
 
 #[cfg(test)]
 mod tests {

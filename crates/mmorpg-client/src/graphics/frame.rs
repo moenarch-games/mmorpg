@@ -1600,10 +1600,6 @@ pub(super) struct FrameRenderer {
     particle_timer: Option<super::profile::GpuTimer>,
     #[cfg(test)]
     particle_step_timed: bool,
-    /// The last frame's main-thread milliseconds, for the browser profile (#1291): collecting
-    /// its instances, render-engine's `prepare`, its `encode`, and finishing and submitting.
-    #[cfg(target_arch = "wasm32")]
-    stages: [f64; 4],
 }
 
 impl FrameRenderer {
@@ -1755,8 +1751,6 @@ impl FrameRenderer {
             particle_timer: None,
             #[cfg(test)]
             particle_step_timed: false,
-            #[cfg(target_arch = "wasm32")]
-            stages: [0.0; 4],
         };
         // Review only (#1722, #1727): `MMORPG_LOOK=<name>` (`look::NAMES`: painterly, grounded,
         // storybook, blend-painterly, blend-grounded; or `base`, the look before #1727) draws
@@ -1858,16 +1852,10 @@ impl FrameRenderer {
         self.viewport.light_assignment()
     }
 
-    /// What render-engine's last `prepare` did, for the browser profile (#1291).
+    /// What render-engine's last `prepare` did, for the browser page.
     #[cfg(target_arch = "wasm32")]
     pub(super) fn prepare_work(&self) -> render_engine::renderer::PrepareWork {
         self.viewport.work()
-    }
-
-    /// The last frame's stages (`stages`).
-    #[cfg(target_arch = "wasm32")]
-    pub(super) fn stages(&self) -> [f64; 4] {
-        self.stages
     }
 
     #[cfg(test)]
@@ -2845,8 +2833,6 @@ impl FrameRenderer {
         if hud.len() > MAX_HUD_RECTS {
             return Err("too many combat HUD rectangles".into());
         }
-        #[cfg(target_arch = "wasm32")]
-        let mut marks = vec![web_time::Instant::now()];
         #[cfg(test)]
         let resolving = web_time::Instant::now();
         self.instances.clear();
@@ -2978,14 +2964,10 @@ impl FrameRenderer {
         if self.viewport.height_fog() != mist.as_ref() {
             self.viewport.set_height_fog(mist);
         }
-        #[cfg(target_arch = "wasm32")]
-        marks.push(web_time::Instant::now());
         #[cfg(test)]
         let started = web_time::Instant::now();
         self.renderer
             .prepare(&mut self.viewport, &self.world, &scene, &self.instances);
-        #[cfg(target_arch = "wasm32")]
-        marks.push(web_time::Instant::now());
         #[cfg(test)]
         {
             self.profile.prepare = started.elapsed();
@@ -3026,8 +3008,6 @@ impl FrameRenderer {
         if let Some((_, Some(timer))) = &mut self.auto_scale {
             timer.end(&mut encoder);
         }
-        #[cfg(target_arch = "wasm32")]
-        marks.push(web_time::Instant::now());
         #[cfg(test)]
         {
             self.profile.encode = started.elapsed();
@@ -3069,13 +3049,6 @@ impl FrameRenderer {
             if let Some(gpu_ms) = timer.poll(device) {
                 self.viewport
                     .set_render_scale(&self.renderer, control.update(gpu_ms));
-            }
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            marks.push(web_time::Instant::now());
-            for (stage, span) in self.stages.iter_mut().zip(marks.windows(2)) {
-                *stage = (span[1] - span[0]).as_secs_f64() * 1e3;
             }
         }
         Ok(())

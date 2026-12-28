@@ -51,7 +51,6 @@ Each crate's `src/lib.rs` header is the full statement of what it owns and must 
 | `mmorpg-wasm` | wasm-bindgen adapter: exports `mmorpg-local-host` and the browser's presentation to `web/` (owns no rules) |
 | `mmorpg-character-wasm` | Shared browser bindings for character records and the appearance editor, linked into both Wasm adapters so the WebGPU picker can work before the zone module loads (owns no rules) |
 | `mmorpg-webgpu` | wasm-bindgen adapter: the browser's WebGPU world (#1382, [ADR 0019](docs/adr/0019-browser-webgpu-backend.md)): exports `mmorpg-client`'s presentation on render-engine's browser adapter (`graphics::page`) to `web/`, which loads it only under `?renderer=auto` or `webgpu` and hands it projections, camera and the fetched bundle files; empty on other targets (owns no rules) |
-| `mmorpg-webgpu-spike` | Evidence only (#1291): exports `mmorpg-client`'s Greyhaven frame-time views on render-engine to a WebGPU page (`web/webgpu-spike/`, `scripts/webgpu-spike.py`); empty on other targets, not part of the shipped browser client |
 | `mmorpg-world-studio` | Local web app over the capture, paint-import and agent reconciliation workflow (tooling; links no game crate but runs `mmorpg-scenery`'s `export-world-layers` example as a separate program, loopback only; `docs/WORLD_STUDIO.md`) |
 | `production-studio` | Game-neutral, hash-bound human review of generated content candidates: projects, tasks, revisions, decisions, comments, integration records and audit over an authenticated HTTP API (tooling; links no game crate and none links it; `docs/PRODUCTION_STUDIO.md`, ADR 0020) |
 | `web/` | GitHub Pages single-player tech demo over the WASM local host; no MMO authority |
@@ -96,7 +95,6 @@ python3 scripts/profile-browser.py --out artifacts/profile/report.json --trace a
 python3 scripts/profile-browser.py --no-sweep --budgets .performance/runtime.json --baseline .performance/browser-baseline.json  # browser runtime budgets on a GPU machine (#1256)
 python3 scripts/runtime_budget.py native     # native zone runtime budgets: ceilings fail, --baseline regressions warn (#1256)
 python3 scripts/capture-browser-reference.py docs/reviews/greyhaven-reference/views.json --out artifacts/greyhaven-reference  # browser at the native reference shots' poses (render-engine#74)
-uv run --with playwright scripts/webgpu-spike.py     # Greyhaven's native frames through render-engine on WebGPU in Chromium, timed (#1291, evidence; docs/PRESENTATION_WORKLOADS.md)
 uv run --with playwright scripts/review-shots.py     # review gallery of the built web/dist at scripts/review-poses.json's named poses, plus report.json, in artifacts/review/ (#864)
 cargo run -p mmorpg-world-studio     # web app for the whole map, Krita and agent workflow (docs/WORLD_STUDIO.md)
 cargo run -p mmorpg-world-studio -- capture --tiles     # the same capture from the command line: layered Krita documents, masks and map tiles
