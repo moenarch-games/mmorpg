@@ -27,7 +27,7 @@ function memory() {
   };
 }
 
-test("offers the seven classes with distinct starter roles and equipment", () => {
+test("offers the seven classes with distinct roles", () => {
   assert.deepEqual(CHARACTER_CLASSES.map(({ id, name }) => ({ id, name })), [
     { id: "warden", name: "Warden" },
     { id: "ranger", name: "Ranger" },
@@ -39,8 +39,6 @@ test("offers the seven classes with distinct starter roles and equipment", () =>
   ]);
   for (const definition of CHARACTER_CLASSES) {
     assert.ok(definition.summary.length > 0);
-    assert.equal(definition.starterEquipment.length, 6);
-    assert.equal(definition.starterEquipment.at(-1)?.slot, "Main hand");
   }
 });
 
@@ -64,7 +62,6 @@ test("draft preview never allocates identity and reflects class/sex immediately"
   assert.equal(draft.name, "New character");
   assert.equal(draft.sex, "female");
   assert.equal(draft.className, "Arcanist");
-  assert.equal(draft.equipment.at(-1)?.name, "Emberglass Staff");
 });
 
 test("rejects invalid, duplicate, and exhausted character creation", () => {

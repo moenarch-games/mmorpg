@@ -1,5 +1,5 @@
 import {
-  DEFAULT_CHARACTER_APPEARANCE, defaultAppearanceForClass, equipmentForAppearance, hatOption,
+  DEFAULT_CHARACTER_APPEARANCE, defaultAppearanceForClass, hatOption,
   FACIAL_HAIR_OPTIONS, HAIR_COLOR_OPTIONS, HAIR_OPTIONS, HAT_OPTIONS,
   isFacialHairColor, isFacialHairStyle, isHairColor, isHairStyle, isHatStyle, loadCharacter, saveCharacter,
   type CharacterAppearance,
@@ -21,8 +21,8 @@ import type { GameAction } from "./input/game-controls";
 import { hasAccountCharacter } from "./world/account-character";
 import type { BattleRoyaleEntry } from "./world/battle-royale/entry";
 import {
-  appearanceFromSave, creatorModel, type CreationStepCard, type CreatorFraming, type CreatorModel, committedArea, committedLevel, committedPhysique,
-  customizeAppearance, customizePhysique, physiqueModel,
+  appearanceFromSave, creatorModel, type CreationStepCard, type CreatorFraming, type CreatorModel, committedArea, committedEquipment, committedLevel, committedPhysique,
+  customizeAppearance, customizePhysique, physiqueModel, starterEquipment,
 } from "./world/character-picker";
 import type { EntryPreview } from "./world/entry-prebuild";
 import type { GpuWorld } from "./world/gpu-world";
@@ -252,6 +252,17 @@ export function createEntryController(host: EntryHost) {
     }
   }
 
+  /** What `character` wears: a played one its record's items, a new one its class's starter kit; empty until the module that knows is loaded. */
+  function wornItems(character: CharacterPreview): readonly EquipmentItem[] {
+    if (character.equipment) { return character.equipment; }
+    if (!localCharacters) { return []; }
+    try {
+      return (creationDraft ? null : committedEquipment(localCharacters, character.id)) ?? starterEquipment(classChoiceCodes(character).classId);
+    } catch {
+      return [];
+    }
+  }
+
   function selectedCharacter(): CharacterPreview {
     const character = characters.find((candidate) => candidate.id === selectedId);
     if (!character) {
@@ -387,18 +398,17 @@ export function createEntryController(host: EntryHost) {
       appearance.hair === "bald" ? "Bald" : `${hairName(appearance.hair)}, ${hairColorName(appearance.hairColor)}`,
       ...(appearance.facialHair === "clean-shaven" ? [] : [FACIAL_HAIR_OPTIONS.find((option) => option.id === appearance.facialHair)?.name ?? appearance.facialHair]),
     ].join(" · ");
-    const equipment = equipmentForAppearance(character, appearance);
+    const equipment = wornItems(character);
     equipmentSummary.textContent = equipment.find((item) => item.slot === "Main hand")?.name ?? "";
     equipmentList.replaceChildren(...equipment.map(equipmentItem));
   }
 
-  /** One equipped item: its accent, slot and name. */
+  /** One equipped item: its slot and name. */
   function equipmentItem(item: EquipmentItem): HTMLElement {
     const article = document.createElement("article");
     article.className = "equipment-item";
     const swatch = document.createElement("span");
     swatch.className = "equipment-swatch";
-    swatch.style.setProperty("--equipment-accent", item.accent);
     const copy = document.createElement("span");
     const slot = document.createElement("small");
     slot.textContent = item.slot;
@@ -738,7 +748,7 @@ export function createEntryController(host: EntryHost) {
       dd.textContent = value;
       return [dt, dd];
     }));
-    creationEquipment.replaceChildren(...equipmentForAppearance(character, characterAppearance).map(equipmentItem));
+    creationEquipment.replaceChildren(...wornItems(character).map(equipmentItem));
   }
 
   /** The choices the current creation step offers: the class, then the body; the other steps have none. */
@@ -985,13 +995,8 @@ export function createEntryController(host: EntryHost) {
     if (!isCharacterClassId(classId) || !isCharacterSex(sex)) {
       return;
     }
-    const classChanged = creationDraft.classId !== classId;
-    const sexChanged = creationDraft.sex !== sex;
     creationDraft = { name: creationName.value, classId, sex };
-    if (classChanged) {
-      characterAppearance = { ...defaultAppearanceForClass(classId), face: characterAppearance.face };
-    }
-    if (classChanged || sexChanged) { fitDraftAppearance(sex); }
+    fitDraftAppearance(sex);
     refreshSelectionPresentation();
   }
 
@@ -1116,7 +1121,7 @@ export function createEntryController(host: EntryHost) {
   }
 
   function syncPreviewControls(look: ViewerLook): void {
-    physique?.editor.setCapabilities(host.gpu()?.creator(look.sex)?.controls ?? host.view()?.physiqueControls(look.sex) ?? [], look.sex === "female", appearanceOptions(look.sex)?.knight ?? false);
+    physique?.editor.setCapabilities(host.gpu()?.creator(look.sex)?.controls ?? host.view()?.physiqueControls(look.sex) ?? []);
     const features = host.gpu()?.creator(look.sex)?.features ?? host.view()?.faceFeatures(look.sex);
     if (faceFeatures !== features && features !== undefined) { showFaceFeatures(features); }
     faceDetailEditor.show(appearanceOptions(look.sex)?.face, characterAppearance.detail);
@@ -1462,6 +1467,8 @@ export function createEntryController(host: EntryHost) {
   function bindPicker(characters: LocalCharacters): void {
     localCharacters = characters;
     installPhysiqueEditor();
+    renderCharacterDetails(previewCharacter(), characterAppearance);
+    if (creationDraft) { renderCreationReview(); }
     renderRoster();
   }
 

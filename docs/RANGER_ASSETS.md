@@ -122,16 +122,11 @@ armour plates follow her body. Female NPCs keep their authored stature.
 | Path/base | Cosmetic morphs | Clothing and other limits |
 | --- | --- | --- |
 | Browser local, male | Glutes, jaw width and projection | Existing class outfits, armor and fitted hair; no bust target |
-| Browser local, female | Bust, glutes, jaw width and projection | Archer tunic/pants and published fitted knight armor (15 body plates, no bascinet); her long hair, buns, the seven textured styles or bald; no ranger cap, iron helm, buzzed or parted entries, no beards |
+| Browser local, female | Bust, glutes, jaw width and projection | Existing class outfits and armor; her long hair, buns, the seven textured styles or bald; no ranger cap, iron helm, buzzed or parted entries, no beards |
 | Browser online / Battle Royale | Average body; editor unavailable | The morphs are not carried by those sessions |
 | Native | Projected look; no editor | Every player is drawn on the body of their body base at the player stature, with their projected hair, face and cosmetic morphs (#1371) |
 
-The female Warden wears the actual `outfit.knight`/`skin.light` with the descriptor's
-`armor.knight` pieces when those entries are available. Other equipped armor uses the knight's
-pieces only on the replaced sockets. This is a game-owned selection of an existing outfit, not
-an invented female class catalog. Older catalogs keep the archer outfit and disclose the gap.
-Other female class outfits remain unavailable. Acquisition selects the knight variants only
-when present in the release. Headwear/hair buttons follow the loaded entries and preserve
+Headwear/hair buttons follow the loaded entries and preserve
 unavailable saved choices. Three deliberate female face compositions (Refined, Bright, Resolute)
 reuse the existing face, eye, nose and mouth targets and the same appearance save.
 
