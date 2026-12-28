@@ -434,16 +434,6 @@ impl HudLayout {
         }
         settings
     }
-
-    /// Every HUD setting id, for a reset that must not touch any other preference.
-    #[must_use]
-    pub fn setting_ids() -> Vec<String> {
-        Self::default()
-            .to_settings()
-            .into_iter()
-            .map(|(id, _)| id)
-            .collect()
-    }
 }
 
 /// Where a panel of `size` goes in a `viewport` (both logical pixels): its `anchor` point
@@ -513,7 +503,7 @@ mod tests {
                 .all(|(_, value)| value.is_none())
         );
         assert_eq!(HudLayout::from_settings(|_| None), layout);
-        let ids = HudLayout::setting_ids();
+        let ids: Vec<_> = layout.to_settings().into_iter().map(|(id, _)| id).collect();
         assert_eq!(
             ids.len(),
             2 + 7 * 4 + 4,

@@ -7,7 +7,7 @@
   },
   "consumerAdapter": {
     "source": "web/scripts/grass-package.ts",
-    "sha256": "08daf980ff6ce1058d174bfb8e35d786debe4a61ab1e6ad80010541b2929cb31",
+    "sha256": "eddb3e639471922e135a9ee4e5d01b18e02c18290092aa211f233176431977de",
     "dependencies": {
       "web/scripts/asset-operation-api.ts": "d87996ee5ca45288576ee376c01957fbd008165e79bfc3c207710bc450759ca7",
       "web/scripts/asset-source-checkout.ts": "10cf14bd62e5766697b057043bb31b7021b0db4539e180b68eddb6a2c18d3780"
@@ -158,10 +158,6 @@
     "exclusion.rgba8.json": {
       "sha256": "2b017599dc83dc66b0c833a0f93aa81e23831fbd35007d3e645d1517fbbc1b26",
       "byteLength": 25476
-    },
-    "accepted.props.rs": {
-      "sha256": "43cc8613d3a71afbc740f1f4d169e692e932e7afedbf593582bd51df21d63f0b",
-      "byteLength": 8340
     },
     "selected.props.rs": {
       "sha256": "2f92342b5cba4f7a758007fd00e8272a5c8543e1e805f2845d85de06fd374c19",

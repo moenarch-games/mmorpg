@@ -681,7 +681,7 @@ pub enum ZoneCommand {
 }
 
 /// The authoritative feel a dev feel panel tunes live (#1763): the walk and the combat rules,
-/// while the panel set either. A client's local zones and its predictor retune to it
+/// while the panel set either. A client's local zones retune to it
 /// ([`ZoneSimulation::retune`]) at the same tick boundary; network hosts never read it.
 #[must_use]
 pub fn live_tuning() -> Option<(WalkFeel, CombatRules)> {
@@ -690,7 +690,7 @@ pub fn live_tuning() -> Option<(WalkFeel, CombatRules)> {
 }
 
 /// A dev feel panel's live movement and combat feel (#1763), `None` for the tuning file's. The
-/// presentation reads it at once; local zones and predictors retune to its authoritative part.
+/// presentation reads it at once; local zones retune to its authoritative part.
 pub fn set_live_feel(movement: Option<MovementFeel>, combat: Option<CombatFeel>) {
     content::feel::set_live(movement);
     content::combat_feel::set_live(combat);

@@ -89,7 +89,7 @@ pub const fn subunits_per_tick(units_per_second: i32) -> i32 {
     subunits / TICK_HZ as i32
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct ZoneId(u32);
 
 impl ZoneId {

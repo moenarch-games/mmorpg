@@ -130,14 +130,13 @@ One owner holds the mouse at a time:
 | Owner | Mouse motion | Left click | Right click |
 | --- | --- | --- | --- |
 | Free look | Camera and heading | Select under crosshair | Cancels a cast |
-| Focus | Cursor; camera tracks target | Select or click UI | Cancels a cast |
 | Strike or guard hold | Direction and lane | Nothing | Cancel, no attack |
 | Manual aim | Aim | Confirm (click-to-throw style) | Cancel, no attack |
 | Wheel | Pick a sector | Confirm (tap-to-open style) | Cancel, no action |
 
 A wheel cannot open during a hold or aim. Stun, death and focus loss end the current owner without firing. Camera lock and free camera during a hold are both selectable, to compare in play. Wheels are an option alongside the locked camera. Mobile is frozen: no new touch work. Timed hitboxes and clashes are tracked in [#679](https://github.com/moenarch-games/mmorpg/issues/679), arena first, and netcode options in [#680](https://github.com/moenarch-games/mmorpg/issues/680).
 
-**Implementation (#636).** Both clients run one state machine, `mmorpg-client-model::mouse_owner` (the browser through `mmorpg-wasm`'s `MouseOwners`). A held strike or guard reads relative mouse motion and keeps the capture free look had, so the cursor never jumps; Settings → Controls → "Camera during a strike or guard" selects **locked** (default for the comparison) or **free**. A click on empty world clears a focus, since Escape no longer does. The browser's game menu holds Resume, Settings and Characters; the native menu holds Resume, Settings and Quit game, as native has no in-session return to characters. The wheel owner gets its input from #653 ([Radial wheels as delivered](#radial-wheels-as-delivered-653)).
+**Implementation (#636).** Both clients run one state machine, `mmorpg-client-model::mouse_owner` (the browser through `mmorpg-wasm`'s `MouseOwners`). A held strike or guard reads relative mouse motion and keeps the capture free look had, so the cursor never jumps; Settings → Controls → "Camera during a strike or guard" selects **locked** (default for the comparison) or **free**. The browser's game menu holds Resume, Settings and Characters; the native menu holds Resume, Settings and Quit game, as native has no in-session return to characters. The wheel owner gets its input from #653 ([Radial wheels as delivered](#radial-wheels-as-delivered-653)).
 
 ## Manual bomb aim (#649)
 

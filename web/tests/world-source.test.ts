@@ -213,34 +213,17 @@ describe("camera-relative input", () => {
     expect(camera.heading).toBeCloseTo(Math.PI, 12);
   });
 
-  test("focus tracks, switches and releases smoothly while idle strafing keeps target facing", () => {
+  test("mouse-look steers the character while it strafes or stands", () => {
     const camera = new OrbitCamera();
-    const initial = camera.view([0, 1, 0]);
-    camera.track([0, 1, 0], [8, 1, 0], 1 / 60);
-    expect(camera.heading).toBeGreaterThan(0);
-    expect(camera.heading).toBeLessThan(Math.PI / 2);
-    expect(camera.view([0, 1, 0]).target[0]).toBeGreaterThan(initial.target[0]);
-    for (let i = 0; i < 90; i += 1) { camera.track([0, 1, 0], [8, 1, 0], 1 / 60); }
-    expect(camera.heading).toBeCloseTo(Math.PI / 2, 3);
+    camera.lookAlong(Math.PI / 2);
     const facing = camera.facing();
     expect(movementInput({ forward: 0, strafe: 1, steering: true }, facing, 0, 0, "none", true).facing).toBe(facing);
     expect(movementInput(IDLE_INTENT, facing, 0, 0, "none", true).facing).toBe(facing);
-    camera.track([0, 1, 0], [-8, 1, 0], 1 / 60);
-    expect(Math.abs(camera.heading - 3 * Math.PI / 2)).toBeGreaterThan(0.2);
-    const beforeRelease = camera.heading;
-    camera.track([0, 1, 0], null, 1 / 60);
-    expect(camera.heading).toBe(beforeRelease);
-    for (let i = 0; i < 90; i += 1) { camera.track([0, 1, 0], null, 1 / 60); }
-    expect(camera.view([0, 1, 0]).target[0]).toBeCloseTo(-Math.cos(camera.heading) * 0.65, 3);
   });
 
-  test("pointer owner hands mouse-look to focus, direction gestures and UI cancellation", () => {
-    const free = { kind: "free-look" } as const;
-    const focused = { kind: "focused", target: { kind: "creature", id: 108 } } as const;
-    expect(pointerOwner(free, false, false)).toBe("interface");
-    expect(pointerOwner(free, true, false)).toBe("camera");
-    expect(pointerOwner(free, true, true)).toBe("gesture");
-    expect(pointerOwner(focused, true, false)).toBe("interface");
-    expect(pointerOwner(focused, false, true)).toBe("gesture");
+  test("pointer owner hands mouse-look to direction gestures and UI cancellation", () => {
+    expect(pointerOwner(false, false)).toBe("interface");
+    expect(pointerOwner(true, false)).toBe("camera");
+    expect(pointerOwner(true, true)).toBe("gesture");
   });
 });

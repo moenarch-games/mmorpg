@@ -590,12 +590,11 @@ impl PowerDraw {
     }
 }
 
-/// Who owns the mouse (#636): free look, focus, or the gesture holding it.
+/// Who owns the mouse (#636): free look or the gesture holding it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "kebab-case")]
 pub enum MouseOwnerKind {
     FreeLook,
-    Focus,
     Strike,
     Guard,
     Aim,
@@ -763,18 +762,12 @@ impl MouseOwners {
         use mouse_owner::{Gesture, Hold, MouseOwner};
         Ok(match self.owners.owner() {
             MouseOwner::FreeLook => MouseOwnerKind::FreeLook,
-            MouseOwner::Focus => MouseOwnerKind::Focus,
             MouseOwner::Gesture(Gesture::Hold(Hold::Strike)) => MouseOwnerKind::Strike,
             MouseOwner::Gesture(Gesture::Hold(Hold::Guard)) => MouseOwnerKind::Guard,
             MouseOwner::Gesture(Gesture::Aim) => MouseOwnerKind::Aim,
             MouseOwner::Gesture(Gesture::Wheel) => MouseOwnerKind::Wheel,
         }
         .into_ts()?)
-    }
-
-    #[wasm_bindgen(js_name = setFocus)]
-    pub fn set_focus(&mut self, focus: bool) {
-        self.owners.set_focus(focus);
     }
 
     /// The `controls.hold_camera` setting: `"free"`, otherwise locked.

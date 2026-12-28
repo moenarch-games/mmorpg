@@ -840,38 +840,13 @@ mod tests {
 
     fn snapshot() -> ZoneSnapshot {
         ZoneSnapshot {
-            party: None,
-            depths_loot: None,
-            looks: Vec::new(),
-            doors: Vec::new(),
-            projectiles: Vec::new(),
-            debris: Vec::new(),
-            loads: Vec::new(),
-            pieces: Vec::new(),
-            depleted_veins: Vec::new(),
-            seals: Vec::new(),
-            wards: Vec::new(),
-            summoned: Vec::new(),
-            traps: Vec::new(),
-            raid: None,
             content_revision: 6,
             acknowledged_sequence: 1,
             viewer_id: 1,
             zone_id: mmorpg_core::ZoneId::new(1),
             tick: 1,
-            viewer: mmorpg_core::ViewerState::default(),
-            cooldowns: Vec::new(),
-            auras: Vec::new(),
-            target_of_target: None,
-            target_detail: mmorpg_core::TargetDetail::default(),
             inventory_revision: 1,
-            inventory: None,
-            equipment: None,
-            loot: None,
-            events: Vec::new(),
-            chat: Vec::new(),
-            entities: Vec::new(),
-            quests: None,
+            ..ZoneSnapshot::default()
         }
     }
 

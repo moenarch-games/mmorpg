@@ -73,7 +73,6 @@ fn main() {
         json!({
             "lattice": {"origin": MIN, "step": step, "columns": count[0], "rows": count[1], "heights": heights},
             "rock": {"origin": MIN, "step": FINE, "columns": fine[0], "rows": fine[1], "values": rock, "level": basin::STEP_Q10},
-            "terrace": basin::TERRACE_Y,
             "lanes": lanes,
             "roads": roads,
             "units": units,

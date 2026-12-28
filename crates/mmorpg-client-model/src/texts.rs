@@ -9,6 +9,7 @@ use mmorpg_core::{
 };
 
 use crate::chat::LineKind;
+use crate::frames::capitalised;
 
 /// The panel a refusal answers, which words its consequence (#1278).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -317,13 +318,6 @@ pub fn unit_name_in(entity: EntityRef, snapshot: &ZoneSnapshot, content: &ZoneCo
 
 fn ability_name(ability: AbilityId) -> &'static str {
     ability_by_id(ability).map_or("an ability", |ability| ability.name)
-}
-
-fn capitalised(text: &str) -> String {
-    let mut chars = text.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
 }
 
 const fn side_name(side: StrikeSide) -> &'static str {

@@ -111,7 +111,7 @@ export async function buildReliefPackage(checkout: string, directory = RELIEF_PA
     const outputs = new Map<string, Uint8Array>([
       ["source.rgba8.json", sourceBytes], ["flatten.rgba8.json", maskBytes], ["flattened.rgba8.json", outputBytes],
       ["flattened.heights.json", Buffer.from(`${JSON.stringify({ schemaVersion: 1, ...RELIEF_GRID, heights: flattened })}\n`)],
-      ["source.heights.rs", rustField(heights)], ["flattened.heights.rs", rustField(flattened)],
+      ["flattened.heights.rs", rustField(flattened)],
     ]);
     const consumerAdapter = { source: "web/scripts/relief-package.ts", sha256: sha256(await readFile(new URL("./relief-package.ts", import.meta.url))),
       dependencies: { "web/scripts/asset-operation-api.ts": sha256(await readFile(new URL("./asset-operation-api.ts", import.meta.url))),

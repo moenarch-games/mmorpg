@@ -243,7 +243,6 @@ fn describe(
             ball,
             slack,
             facing,
-            half_arc,
             blocked,
             lands,
             attacker,
@@ -276,12 +275,11 @@ fn describe(
             }
             if let (Some(attacker), Some(body)) = (attacker, body) {
                 lines.push(format!(
-                    "Facing {}, target {} off it at {} (front arc ±{})",
+                    "Facing {}, target {} off it at {}",
                     degrees(*facing),
                     bearing(attacker.centre, body.centre)
                         .map_or_else(|| "0°".to_owned(), |yaw| off(yaw, *facing)),
-                    metres(xz_distance(attacker.centre, body.centre)),
-                    degrees(*half_arc)
+                    metres(xz_distance(attacker.centre, body.centre))
                 ));
             }
             if let Some(roll) = roll {
@@ -299,7 +297,7 @@ fn describe(
                     creature,
                     centre: attacker.centre,
                     facing: *facing,
-                    half_arc: *half_arc,
+                    half_arc: mmorpg_core::BITE_HALF_ARC,
                     target,
                     reach: 0,
                     contact: Some(0),
@@ -807,18 +805,11 @@ pub struct Comparison {
 pub fn compare(a: &Recording, b: &Recording) -> Comparison {
     let span = |recording: &Recording| recording.end_tick - recording.start_tick;
     let same_start = a.fight == b.fight && a.seed == b.seed && a.start == b.start;
-    let digests = |recording: &Recording| -> Vec<String> {
-        recording
-            .digests
+    let first_divergence = if same_start {
+        a.digests
             .as_bytes()
             .chunks(16)
-            .map(|chunk| String::from_utf8_lossy(chunk).into_owned())
-            .collect()
-    };
-    let (left, right) = (digests(a), digests(b));
-    let first_divergence = if same_start {
-        left.iter()
-            .zip(&right)
+            .zip(b.digests.as_bytes().chunks(16))
             .position(|(x, y)| x != y)
             .map(|index| index as u64)
     } else {

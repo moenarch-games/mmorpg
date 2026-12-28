@@ -92,10 +92,9 @@ written.
 
 ## Shared client consumption
 
-The adapter also emits `flattened.heights.rs` and `source.heights.rs`, including
-the field's exact origin, step, dimensions and signed-centimetre samples. The
-first is compiled into shared scenery; the second supplies the independent
-original-capture regression in tests. No JSON parser or asset-tooling operation
+The adapter also emits `flattened.heights.rs`, including the field's exact
+origin, step, dimensions and signed-centimetre samples. It is compiled into
+shared scenery. No JSON parser or asset-tooling operation
 runs in either client.
 
 `Scenery::height_at` samples this field inside its inclusive Outpost footprint

@@ -667,10 +667,9 @@ impl App {
             .min(1.0 / 15.0);
         self.control.last_look_frame = now;
         self.control.camera_control.set_focus(None);
-        self.control.mouse.set_focus(false);
         self.control
             .camera
-            .track(self.scene.presentation.camera_target(now), None, dt);
+            .track(self.scene.presentation.camera_target(now), dt);
         self.sync_cursor();
         self.update_movement();
     }

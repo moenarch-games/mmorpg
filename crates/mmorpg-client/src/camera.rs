@@ -1,6 +1,6 @@
 //! The native adapter of the shared third-person shoulder camera (`mmorpg-client-model`'s
 //! [`camera`](mmorpg_client_model::camera), #1058): the field of view and `f32` render views
-//! around the shared look, zoom, focus-following and ground rules. Presentation only: its heading
+//! around the shared look, zoom, body-following and ground rules. Presentation only: its heading
 //! becomes movement intent, but never an authoritative position.
 use mmorpg_client_model::camera as rules;
 use mmorpg_core::EntityRef;
@@ -118,13 +118,10 @@ impl OrbitCamera {
         self.rules.look_along(f64::from(heading));
     }
 
-    /// Follow the projected opponent in the shortest direction; blend out framing on clear.
-    pub fn track(&mut self, self_position: [f32; 3], opponent: Option<[f32; 3]>, dt: f32) {
-        self.rules.track(
-            self_position.map(f64::from),
-            opponent.map(|point| point.map(f64::from)),
-            f64::from(dt),
-        );
+    /// Follows the character at `self_position` by the movement feel.
+    pub fn track(&mut self, self_position: [f32; 3], dt: f32) {
+        self.rules
+            .track(self_position.map(f64::from), f64::from(dt));
     }
 
     /// Raise the eye above the actual rendered terrain, preserving the target.

@@ -76,21 +76,20 @@ consumer filtering implementation for producer evidence.
 
 ## Shared scenery consumption
 
-The adapter also emits `accepted.props.rs` and `selected.props.rs`, exact
+The adapter also emits `selected.props.rs`, exact
 centimetre coordinates and original transforms suitable for Rust inclusion.
 The manifest records their hashes plus the consumer adapter's own source hash
 and its checkout/public-export helper dependencies. The relief authoring
 package shares this small public producer boundary.
 Sub-centimetre coordinates fail closed rather than being rounded. The selected
-include is compiled into `mmorpg-scenery`; the accepted include supplies the
-independent original-placement regression check. No JSON parser or asset-tooling
+include is compiled into `mmorpg-scenery`. No JSON parser or asset-tooling
 runtime dependency enters scenery or network hosts.
 
 `outpost_grass_placements()` exposes stable saved instance IDs and ground-anchor
 props. The scenery builder replaces only cosmetic grass roots inside the
 inclusive authoring footprint with that selection. It preserves the original
 placement RNG execution for every other family. Tests retain the original
-scenery hash and compare every accepted placement, unrelated prop, road, water
+scenery hash and compare every selected placement, unrelated prop, road, water
 surface and both terrain grids against the original builder. The grass-only
 checksum is `1de3341c933449f6`; adoption of the independent
 [saved relief package](RELIEF_AUTHORING.md) makes the current scenery regression

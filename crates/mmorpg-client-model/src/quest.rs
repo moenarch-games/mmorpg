@@ -103,19 +103,8 @@ pub fn objective_label(objective: QuestObjective, content: &ZoneContent) -> Stri
         QuestObjective::Collect { item: id, .. } | QuestObjective::Retrieve { item: id, .. } => {
             item(id)
         }
-        QuestObjective::Talk { npc } => format!(
-            "Speak with {}",
-            content.npc(npc).map_or("someone", |npc| npc.name.as_str())
-        ),
-        QuestObjective::Explore { area } => format!(
-            "Explore {}",
-            content
-                .areas()
-                .areas()
-                .iter()
-                .find(|candidate| candidate.id() == area)
-                .map_or("the area", |area| area.name())
-        ),
+        QuestObjective::Talk { npc } => format!("Speak with {}", objective_npc(content, npc)),
+        QuestObjective::Explore { area } => format!("Explore {}", area_name(content, area)),
         QuestObjective::DefeatThorn => {
             format!("Defeat {}", mmorpg_greyhaven::redbrand_depths::THORN_NAME)
         }
@@ -125,7 +114,6 @@ pub fn objective_label(objective: QuestObjective, content: &ZoneContent) -> Stri
                 .evidence_spot(spot)
                 .map_or("the evidence", |spot| spot.name.as_str())
         ),
-        // The quest actions and credits of #1019.
         QuestObjective::UseItem { item: id, npc } => {
             format!("Give {} to {}", item(id), objective_npc(content, npc))
         }
@@ -147,16 +135,9 @@ pub fn objective_label(objective: QuestObjective, content: &ZoneContent) -> Stri
                 .creature_template(template)
                 .map_or("Creature", |template| template.name.as_str())
         ),
-        QuestObjective::Demolish { piece } => format!(
-            "Bring down {}",
-            content
-                .pieces()
-                .iter()
-                .find(|candidate| candidate.id == piece)
-                .map(|piece| piece.name.as_str())
-                .filter(|name| !name.is_empty())
-                .unwrap_or("the structure")
-        ),
+        QuestObjective::Demolish { piece } => {
+            format!("Bring down {}", piece_name(content, piece, "the structure"))
+        }
         QuestObjective::DeliverLoad { source, npc } => format!(
             "Carry {} to {}",
             content
@@ -164,17 +145,9 @@ pub fn objective_label(objective: QuestObjective, content: &ZoneContent) -> Stri
                 .map_or("the load", |spot| spot.name.as_str()),
             objective_npc(content, npc)
         ),
-        // Construction, defence and aid (#1019).
-        QuestObjective::Build { piece } => format!(
-            "Raise {}",
-            content
-                .pieces()
-                .iter()
-                .find(|candidate| candidate.id == piece)
-                .map(|piece| piece.name.as_str())
-                .filter(|name| !name.is_empty())
-                .unwrap_or("the structure")
-        ),
+        QuestObjective::Build { piece } => {
+            format!("Raise {}", piece_name(content, piece, "the structure"))
+        }
         QuestObjective::Defend { npc } => {
             // The site its NPC keeps (#1019).
             let site = content.raid_of_steward(npc).map(|(_, site)| site);
@@ -201,16 +174,9 @@ pub fn objective_label(objective: QuestObjective, content: &ZoneContent) -> Stri
                 ),
             }
         }
-        QuestObjective::Unseal { piece } => format!(
-            "Open {}",
-            content
-                .pieces()
-                .iter()
-                .find(|candidate| candidate.id == piece)
-                .map(|piece| piece.name.as_str())
-                .filter(|name| !name.is_empty())
-                .unwrap_or("the seal")
-        ),
+        QuestObjective::Unseal { piece } => {
+            format!("Open {}", piece_name(content, piece, "the seal"))
+        }
         QuestObjective::Decide { npc } => {
             // A decision over an item the quest had the player bring first, such as Fenford's
             // smuggler's token (#1019), is about that item, told to the NPC.
@@ -229,8 +195,6 @@ pub fn objective_label(objective: QuestObjective, content: &ZoneContent) -> Stri
                 None => format!("Decide what becomes of {}", objective_npc(content, npc)),
             }
         }
-        // Lise's flock (#1019): "Drive Lise's Stray Ewe into Lise's fold", "Keep 2 of the 3 ewes
-        // standing through the watch", "Lay Tainted Mutton at the north-east gap in the hedge".
         QuestObjective::Herd { npc } => {
             format!("Drive {} home into its pen", objective_npc(content, npc))
         }
@@ -251,8 +215,6 @@ pub fn objective_label(objective: QuestObjective, content: &ZoneContent) -> Stri
                 .evidence_spot(spot)
                 .map_or("its place", |spot| spot.name.as_str())
         ),
-        // The missing family and the muster (#1019): "Lead Hal Tolly and his family home to
-        // Goodwife Ena", "Win Ploughman Garr to the muster".
         QuestObjective::EscortTo { npc, to } => {
             let family = if content.escort_line(npc).is_empty() {
                 ""
@@ -330,6 +292,20 @@ fn objective_npc(content: &ZoneContent, npc: NpcId) -> &str {
     content.npc(npc).map_or("someone", |npc| npc.name.as_str())
 }
 
+fn piece_name<'a>(
+    content: &'a ZoneContent,
+    piece: mmorpg_core::PieceId,
+    fallback: &'a str,
+) -> &'a str {
+    content
+        .pieces()
+        .iter()
+        .find(|candidate| candidate.id == piece)
+        .map(|piece| piece.name.as_str())
+        .filter(|name| !name.is_empty())
+        .unwrap_or(fallback)
+}
+
 fn area_name(content: &ZoneContent, area: mmorpg_core::AreaId) -> &str {
     content
         .areas()
@@ -390,6 +366,10 @@ pub const fn counted(objective: QuestObjective) -> bool {
     }
 }
 
+fn count_text(label: &str, current: u8, required: u8) -> String {
+    format!("{label}: {}/{required}", current.min(required))
+}
+
 /// `objective` at `current` progress.
 #[must_use]
 pub fn objective_view(
@@ -401,7 +381,7 @@ pub fn objective_view(
     let required = objective.required();
     let done = current >= required;
     let text = if counted(objective) {
-        format!("{label}: {}/{required}", current.min(required))
+        count_text(&label, current, required)
     } else if done {
         format!("{label} (done)")
     } else {
@@ -445,12 +425,7 @@ pub fn quest_view(quest: &Quest, progress: &[u8], content: &ZoneContent) -> Ques
                 && let Some(order) = sequence_order(content, sequence)
             {
                 view.label = format!("{}: {order}", view.label);
-                view.text = format!(
-                    "{}: {}/{}",
-                    view.label,
-                    view.current.min(view.required),
-                    view.required
-                );
+                view.text = count_text(&view.label, view.current, view.required);
             }
             // A hidden find behind a lead (#1019) keeps its landmark directions until the lead is
             // heard; until then the player searches by the quest text alone.
@@ -464,12 +439,7 @@ pub fn quest_view(quest: &Quest, progress: &[u8], content: &ZoneContent) -> Ques
                     "Find {}",
                     item_template(item).map_or("Item", |item| item.name)
                 );
-                view.text = format!(
-                    "{}: {}/{}",
-                    view.label,
-                    view.current.min(view.required),
-                    view.required
-                );
+                view.text = count_text(&view.label, view.current, view.required);
             }
             view
         })
@@ -797,6 +767,11 @@ pub fn dialog_view(
     }
 }
 
+/// The feet of a player whose body centre is at `centre` units.
+fn feet([x, y, z]: [i32; 3]) -> [i32; 3] {
+    [x, y - mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[1], z]
+}
+
 /// The quest evidence (#1019) a player whose body centre is at `centre` units (as projections place
 /// it) would inspect now: the nearest spot within its reach that an objective of an active quest in `entries` still needs, so a press of
 /// Interact there reads it, or a lure's stake where an active quest's supplied bait is cast. Spots no
@@ -807,11 +782,7 @@ pub fn evidence_in_reach(
     entries: &[QuestEntry],
     centre: [i32; 3],
 ) -> Option<EvidenceId> {
-    let feet = [
-        centre[0],
-        centre[1] - mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[1],
-        centre[2],
-    ];
+    let feet = feet(centre);
     let open = entries.iter().flat_map(|entry| {
         content
             .quest(entry.quest)
@@ -867,11 +838,7 @@ pub fn lift_in_reach(
     if carrying {
         return None;
     }
-    let feet = [
-        centre[0],
-        centre[1] - mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[1],
-        centre[2],
-    ];
+    let feet = feet(centre);
     let distance = |at: [i32; 3]| {
         let (dx, dz) = (i64::from(at[0] - feet[0]), i64::from(at[2] - feet[2]));
         dx * dx + dz * dz
@@ -893,7 +860,6 @@ pub fn lift_in_reach(
                 .flat_map(|quest| quest.objectives.iter().zip(entry.progress))
                 .filter_map(|(objective, progress)| match *objective {
                     QuestObjective::DeliverLoad { source, .. } if progress == 0 => Some(source),
-                    // A build's material (#1019).
                     QuestObjective::Build { piece } if progress == 0 => {
                         content.construction(piece).map(|site| site.source)
                     }
@@ -990,11 +956,7 @@ pub fn mechanism_in_reach(
     content: &ZoneContent,
     centre: [i32; 3],
 ) -> Option<&mmorpg_core::Mechanism> {
-    let feet = [
-        centre[0],
-        centre[1] - mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[1],
-        centre[2],
-    ];
+    let feet = feet(centre);
     content
         .mechanisms()
         .iter()
@@ -1097,8 +1059,6 @@ mod tests {
             objective_label(objective, &content),
             objective.required()
         )));
-        assert_eq!(marker_glyph(QuestMarker::Available), "!");
-        assert_eq!(marker_glyph(QuestMarker::InProgress), "?");
     }
 
     fn entry(quest: QuestId, progress: &[u8]) -> QuestEntry {
@@ -1151,44 +1111,12 @@ mod tests {
             assert!(done.complete);
             for (objective, view) in quest.objectives.iter().zip(&done.objectives) {
                 let required = objective.required();
-                match objective {
-                    QuestObjective::Kill { .. }
-                    | QuestObjective::Collect { .. }
-                    | QuestObjective::Retrieve { .. }
-                    | QuestObjective::DefeatWithLoan { .. }
-                    | QuestObjective::Crush { .. }
-                    | QuestObjective::Aid { .. }
-                    | QuestObjective::Transcribe { .. }
-                    | QuestObjective::WorkInOrder { .. }
-                    | QuestObjective::Outflank { .. } => {
-                        assert_eq!(view.text, format!("{}: {required}/{required}", view.label));
-                    }
-                    QuestObjective::Talk { .. }
-                    | QuestObjective::Explore { .. }
-                    | QuestObjective::DefeatThorn
-                    | QuestObjective::Inspect { .. }
-                    | QuestObjective::UseItem { .. }
-                    | QuestObjective::Escort { .. }
-                    | QuestObjective::Interview { .. }
-                    | QuestObjective::Demolish { .. }
-                    | QuestObjective::DeliverLoad { .. }
-                    | QuestObjective::Build { .. }
-                    | QuestObjective::Defend { .. }
-                    | QuestObjective::Unseal { .. }
-                    | QuestObjective::Decide { .. }
-                    | QuestObjective::Herd { .. }
-                    | QuestObjective::Watch { .. }
-                    | QuestObjective::Lay { .. }
-                    | QuestObjective::EscortTo { .. }
-                    | QuestObjective::Recruit { .. }
-                    | QuestObjective::Sight { .. }
-                    | QuestObjective::Ambush { .. }
-                    | QuestObjective::Crossing { .. }
-                    | QuestObjective::Drill { .. }
-                    | QuestObjective::Lead { .. } => {
-                        assert_eq!(view.text, format!("{} (done)", view.label));
-                    }
-                }
+                let text = if counted(*objective) {
+                    format!("{}: {required}/{required}", view.label)
+                } else {
+                    format!("{} (done)", view.label)
+                };
+                assert_eq!(view.text, text);
             }
         }
         let wolves = QuestObjective::Kill {

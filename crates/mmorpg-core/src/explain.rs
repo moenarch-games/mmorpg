@@ -82,7 +82,6 @@ pub enum Step {
         ball: Option<([i32; 3], i32)>,
         slack: i32,
         facing: u16,
-        half_arc: u16,
         /// Something blocks combat between the two (a wall, a safe area).
         blocked: bool,
         lands: bool,
@@ -327,7 +326,6 @@ impl ZoneSimulation {
             ball,
             slack: crate::CREATURE_ATTACK_SLACK_UNITS,
             facing,
-            half_arc: crate::BITE_HALF_ARC,
             blocked,
             lands,
             attacker: self.debug_body(source),

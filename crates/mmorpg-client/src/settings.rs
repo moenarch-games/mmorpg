@@ -518,8 +518,10 @@ mod tests {
             .collect();
         // The nameplate options (#1651) sit beside the layout in the HUD category.
         use mmorpg_client_model::nameplates::{NAMEPLATE_SCALE, NAMEPLATES, SCALE};
-        let shared: BTreeSet<String> = HudLayout::setting_ids()
+        let shared: BTreeSet<String> = HudLayout::default()
+            .to_settings()
             .into_iter()
+            .map(|(id, _)| id)
             .chain([NAMEPLATES.to_owned(), NAMEPLATE_SCALE.to_owned()])
             .collect();
         assert_eq!(catalogued, shared);
@@ -572,7 +574,7 @@ mod tests {
 
         // Reset HUD to defaults leaves no HUD override behind.
         preferences.set_hud_layout(&HudLayout::default()).unwrap();
-        for id in HudLayout::setting_ids() {
+        for (id, _) in HudLayout::default().to_settings() {
             assert!(!preferences.overridden(&id).unwrap(), "{id}");
         }
     }

@@ -1,9 +1,9 @@
-import { mixColor, shadeColor, type EnvironmentStyle } from "./environment";
+import { channels, mixColor, shadeColor, type EnvironmentStyle } from "./environment";
 import {
   minimapFrame, paintMinimapLayers, rasterizeMinimapTerrain,
   type MinimapFrame, type MinimapLayers, type MinimapTerrainSource, type MinimapVectors,
 } from "./minimap-raster";
-import type { Color, MinimapGeometry, Scenery } from "./scenery";
+import type { MinimapGeometry, Scenery } from "./scenery";
 import { minimapRules, type MinimapDotClass } from "./units/panel-views";
 
 /**
@@ -27,11 +27,6 @@ const COARSE_PIXELS_PER_METRE = 1;
 const COARSE_HALF_SIZE_METRES = 140;
 /** How far the player walks before the coarse map is re-centred. */
 export const COARSE_MARGIN_METRES = 40;
-
-function channels(color: Color): [number, number, number] {
-  const value = Number.parseInt(color.slice(1), 16);
-  return [(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff];
-}
 
 /** The whole mapped rectangle at full resolution. */
 export function fullMinimapFrame({ min, max }: Pick<MinimapGeometry, "min" | "max">): MinimapFrame {

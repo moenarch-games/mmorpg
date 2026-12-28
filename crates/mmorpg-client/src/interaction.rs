@@ -136,14 +136,14 @@ impl NpcContext {
                 }
             }
             NpcRole::Vendor if sell => {
+                content.vendor_stock(npc)?;
                 // A sale is the whole stack (`mmorpg_client_model::items::sale`), so it waits for
                 // the current bag sheet: an omitted newer sheet is loading, not an empty slot.
                 let stack = (*self.inventory.as_ref()?.slots().get(self.row)?)?;
                 Some(ZoneCommand::SellItem {
                     npc,
                     bag_slot: u8::try_from(self.row).ok()?,
-                    quantity: sale(content.vendor_stock(npc)?, stack.item(), stack.quantity())
-                        .quantity,
+                    quantity: stack.quantity(),
                 })
             }
             NpcRole::Vendor => {

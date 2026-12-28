@@ -1766,20 +1766,16 @@ export class WorldView {
     frame.unitNodes = this.#plan ? NO_NODES : presented.nodes;
   }
 
-  /** Camera: the orbit follows the viewer (or a focused opponent), rooms adapt the boom, and the listener follows the eye. */
+  /** Camera: the orbit follows the viewer, rooms adapt the boom, and the listener follows the eye. */
   #cameraStage(frame: WorldFrame): void {
     const { self, projection, deltaSeconds, animate, scene, presented } = frame;
     const { unitsPerMetre } = frame.world.scenery.scenery;
-    // A manual aim (#649) hands the camera to the mouse; it turns back to the kept focus after.
-    const mode = this.interaction.cameraMode;
     const review = this.#review;
     if (review) {
       this.#reviewCamera(frame, review);
       return;
     }
-    const opponent = mode.kind === "focused" && !this.interaction.aiming
-      ? frame.anchors.get(entityKey(mode.target)) : undefined;
-    this.#orbit.track(self.focus, opponent ? [opponent.x, opponent.feetY + 1, opponent.z] : null, deltaSeconds);
+    this.#orbit.track(self.focus, deltaSeconds);
     this.#lastSelf = { x: self.x, z: self.z, facing: self.facing };
     this.#zone?.inn.update(projection.doors, [self.x, self.feetY, self.z], deltaSeconds, !animate);
     // A walk-in cottage's roof lifts away while the viewer is inside it (#843).
@@ -1820,7 +1816,7 @@ export class WorldView {
       }
       focus = point;
     }
-    this.#orbit.track(focus, null, deltaSeconds);
+    this.#orbit.track(focus, deltaSeconds);
     const view = review.mode === "top-down"
       ? { eye: [focus[0], focus[1] + topDownHeight(this.#orbit.distance), focus[2] + 0.01] as Vec3, target: focus }
       : this.#orbit.view(focus, scene.surfaceY);
@@ -2440,7 +2436,7 @@ export class WorldView {
       follow: () => {
         this.#flyTo = null;
       },
-      controls: () => ({ mode: this.interaction.cameraMode, pointer: this.interaction.pointerOwner, heading: this.#orbit.heading }),
+      controls: () => ({ mode: { kind: "free-look" }, pointer: this.interaction.pointerOwner, heading: this.#orbit.heading }),
       /**
        * Turns the follow camera to a heading in radians, as a mouse drag would (#1852): with no lock on a target
        * (#1320) an aimed ability leaves along the camera's heading.

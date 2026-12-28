@@ -3,7 +3,7 @@
 //! in the files' own text so a saved preset keeps their notes and layout. Each change is checked
 //! by the zone's own loaders ([`mmorpg_core::parse_movement_feel`],
 //! [`mmorpg_core::parse_combat_feel`]) and applied live ([`mmorpg_core::set_live_feel`]): the
-//! presentation reads it at once, and the client's own local zones and its predictor retune to
+//! presentation reads it at once, and the client's own local zones retune to
 //! its authoritative part at the same tick boundary ([`mmorpg_core::live_tuning`]). The panel
 //! decides nothing else; the clients draw it, and save its texts through the tuning loop (#1591).
 
@@ -251,16 +251,6 @@ impl FeelPanel {
         Ok((next, movement, combat))
     }
 
-    /// Moves `id` one step up (`steps` > 0) or down, as a panel's buttons do.
-    ///
-    /// # Errors
-    /// As [`Self::set`].
-    pub fn step(&mut self, id: &str, steps: i32) -> Result<(), String> {
-        let knob = Self::knob(id).ok_or_else(|| format!("no feel knob {id}"))?;
-        let value = self.value(knob).unwrap_or(knob.min);
-        self.set(id, value + f64::from(steps) * knob.step)
-    }
-
     /// Checks both texts with the zone's loaders and makes them the live feel.
     ///
     /// # Errors
@@ -309,14 +299,9 @@ impl FeelPanel {
 mod tests {
     use super::*;
 
-    fn panel() -> FeelPanel {
-        let (movement, combat) = mmorpg_core::feel_sources();
-        FeelPanel::from_texts(movement, combat)
-    }
-
     #[test]
     fn every_knob_reads_its_number_from_the_committed_files() {
-        let panel = panel();
+        let panel = FeelPanel::default();
         for knob in KNOBS {
             let value = panel
                 .value(knob)
@@ -333,7 +318,7 @@ mod tests {
     fn a_change_edits_only_its_number_and_the_loaders_check_it() {
         // The live feel is process-wide, so this test edits without applying.
         let edit = |panel: &FeelPanel, id: &str, value: f64| panel.edited_with(id, value);
-        let (panel, _, _) = edit(&panel(), "walk.accelerate_ms", 160.).unwrap();
+        let (panel, _, _) = edit(&FeelPanel::default(), "walk.accelerate_ms", 160.).unwrap();
         let (panel, _, _) = edit(&panel, "roll.invulnerable_ms[1]", 300.).unwrap();
         let (panel, movement, _) = edit(&panel, "camera.max_lag_m", 0.83).unwrap();
         let (text, _) = panel.texts();

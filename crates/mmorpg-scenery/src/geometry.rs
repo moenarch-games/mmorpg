@@ -17,6 +17,13 @@ impl Rect {
         }
     }
 
+    /// The ground under a collider's box.
+    #[must_use]
+    pub const fn of_collider(collider: &mmorpg_core::StaticCollider) -> Self {
+        let ([x, _, z], [hx, _, hz]) = (collider.position, collider.half_extents);
+        Self::around([x, z], [hx, hz])
+    }
+
     #[must_use]
     pub const fn expanded(self, margin: i32) -> Self {
         Self {

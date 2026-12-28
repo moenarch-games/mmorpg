@@ -3194,7 +3194,7 @@ mod placed_kit_tests {
     #[test]
     fn folded_kits_serve_their_former_exports() {
         mmorpg_greyhaven::install();
-        use mmorpg_presentation::{ambient, outpost_kit, settlement_props};
+        use mmorpg_presentation::{outpost_kit, settlement_props};
         let scenery = scenery::hosted_scenery();
         let outpost = outpost_kit::parts(scenery);
         assert_eq!(
@@ -3231,22 +3231,7 @@ mod placed_kit_tests {
                 .collect::<Vec<_>>()
         );
         let (entries, animals) = kit_parts("ambient").unwrap();
-        assert_eq!(
-            animals.iter().map(|part| part.entry).collect::<Vec<_>>(),
-            ambient::entries()
-        );
         assert!(entries.is_sorted() && animals.iter().all(|part| entries.contains(&part.entry)));
-        let anchors: Vec<_> = animals
-            .iter()
-            .map(|part| {
-                [part.model[12], part.model[14]].map(|metres| (f64::from(metres) * 100.).round())
-            })
-            .collect();
-        let expected: Vec<_> = ambient::anchors()
-            .into_iter()
-            .map(|anchor| anchor.map(f64::from))
-            .collect();
-        assert_eq!(anchors, expected);
     }
 
     /// The nature kit and the inventory's limestone, river and meadow kits share one derivation
