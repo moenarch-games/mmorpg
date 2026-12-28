@@ -81,6 +81,45 @@ pub fn committed_area(entries: &CharacterEntries, character: &str) -> Result<Opt
     }))
 }
 
+/// The items in `equipment` as JSON rows of `slot` and `name`, in slot order.
+fn worn_items(equipment: &[Option<mmorpg_core::ItemId>]) -> String {
+    let rows: Vec<_> = equipment
+        .iter()
+        .flatten()
+        .filter_map(|&item| {
+            let template = mmorpg_core::item_template(item)?;
+            Some(serde_json::json!({
+                "slot": mmorpg_client_model::items::slot_title(template.slot?),
+                "name": template.name,
+            }))
+        })
+        .collect();
+    serde_json::Value::from(rows).to_string()
+}
+
+/// What a stored character wears ([`worn_items`]), or `undefined` if it was never stored.
+#[wasm_bindgen(js_name = committedEquipment)]
+pub fn committed_equipment(
+    entries: &CharacterEntries,
+    character: &str,
+) -> Result<Option<String>, JsError> {
+    let id = character_id(character)?;
+    store(entries)
+        .committed(&id)
+        .map(|committed| committed.map(|committed| worn_items(committed.record.equipment.slots())))
+        .map_err(|error| JsError::new(&error.to_string()))
+}
+
+/// What a new character of `class` enters with ([`worn_items`]).
+#[wasm_bindgen(js_name = starterEquipment)]
+pub fn starter_equipment(class: u8) -> Result<String, JsError> {
+    let class = mmorpg_core::PlayerClass::from_code(class)
+        .ok_or_else(|| JsError::new(&format!("no class {class}")))?;
+    mmorpg_greyhaven::greyhaven_vale::install();
+    let kit: Vec<_> = mmorpg_core::class_starter_items(class).map(Some).collect();
+    Ok(worn_items(&kit))
+}
+
 /// The physique layout (#634, #1370) for the picker, as JSON: the fixed-point scale and neutral
 /// value and the eleven values in canonical order (`key`, `cosmetic`). Only the cosmetic morphs
 /// are player choices; the retired ones are held neutral. All of it is `mmorpg-core`'s; the page

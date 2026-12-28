@@ -1,15 +1,15 @@
-import type { CharacterClassId, CharacterPreview, EquipmentItem } from "./character-selection";
+import type { CharacterClassId } from "./character-selection";
 
 /**
  * Headwear: the class starter outfit's own (asset-tooling #379: its hood, helm, mask or circlet,
  * or none where it has none), a hood, an authored item, or nothing.
  */
 export const HAT_OPTIONS = [
-  { id: "class", name: "Class headwear", accent: "#9a8c6a" },
-  { id: "wayfarer-hood", name: "Wayfarer's Hood", accent: "#b7c6bd" },
-  { id: "ranger-cap", name: "Ranger's Cap", accent: "#6f875f" },
-  { id: "ironcrest-helm", name: "Ironcrest Helm", accent: "#858e91" },
-  { id: "none", name: "No hat", accent: "#5b625f" },
+  { id: "class", name: "Class headwear" },
+  { id: "wayfarer-hood", name: "Wayfarer's Hood" },
+  { id: "ranger-cap", name: "Ranger's Cap" },
+  { id: "ironcrest-helm", name: "Ironcrest Helm" },
+  { id: "none", name: "No hat" },
 ] as const;
 
 export type HatStyle = (typeof HAT_OPTIONS)[number]["id"];
@@ -156,16 +156,6 @@ export function hatOption(style: HatStyle) {
   const option = HAT_OPTIONS.find((candidate) => candidate.id === style);
   if (!option) throw new Error(`Unknown hat style: ${style}`);
   return option;
-}
-
-export function equipmentForAppearance(
-  character: CharacterPreview,
-  appearance: CharacterAppearance,
-): EquipmentItem[] {
-  const hat = hatOption(appearance.hat);
-  return character.equipment.map((item) =>
-    item.slot === "Head" ? { slot: "Head", name: hat.name, accent: hat.accent } : { ...item },
-  );
 }
 
 export function storageKeyForCharacter(characterId: string): string {

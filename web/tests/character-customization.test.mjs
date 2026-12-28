@@ -3,7 +3,6 @@ import { PREVIEW_CHARACTER } from "../src/character-selection.ts";
 import {
   DEFAULT_CHARACTER_APPEARANCE,
   HAT_OPTIONS,
-  equipmentForAppearance,
   loadCharacter,
   saveCharacter,
   storageKeyForCharacter,
@@ -26,12 +25,6 @@ describe("character customization prototype", () => {
       "ironcrest-helm",
       "none",
     ]);
-  });
-
-  test("changes only the head equipment for appearance", () => {
-    const equipment = equipmentForAppearance(PREVIEW_CHARACTER, { hat: "ironcrest-helm" });
-    expect(equipment[0]).toEqual({ slot: "Head", name: "Ironcrest Helm", accent: "#858e91" });
-    expect(equipment.slice(1)).toEqual(PREVIEW_CHARACTER.equipment.slice(1));
   });
 
   test("round-trips a versioned character save by exact character identity", () => {

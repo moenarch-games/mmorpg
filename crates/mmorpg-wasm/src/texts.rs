@@ -12,7 +12,6 @@ use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 
 use crate::client_model::{ProjectionArg, core_snapshot, to_js};
-use crate::host::hosted_content;
 use crate::wire::{ErrorCode, StrikeHeight};
 
 /// The panel a refusal answers.
@@ -80,13 +79,13 @@ pub struct GuardHud {
 }
 
 /// The content a projection of zone `zone` names its units from: the Battle Royale practice
-/// arena's own (its training targets are template 1, Greyhaven's Timber Wolf, #1852), else the
-/// hosted content.
-fn names_content(zone: mmorpg_core::ZoneId) -> std::sync::Arc<mmorpg_core::ZoneContent> {
+/// arena's own (its training targets are template 1, Greyhaven's Timber Wolf, #1852), else that
+/// zone's, so the depths' own creatures have their names.
+pub(crate) fn names_content(zone: mmorpg_core::ZoneId) -> std::sync::Arc<mmorpg_core::ZoneContent> {
     if zone == crate::host::ARENA_ZONE_ID {
         mmorpg_local_host::arena::content()
     } else {
-        hosted_content()
+        mmorpg_greyhaven::content_for_zone(zone)
     }
 }
 

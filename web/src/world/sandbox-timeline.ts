@@ -519,8 +519,11 @@ export class SandboxTimeline {
 
   #fillSaved(): void {
     const saved = this.#savedList();
+    const options = () => saved.map((entry) => node("option", { value: entry.name }, entry.name));
     this.#saved.replaceChildren(node("option", { value: "" }, saved.length > 0 ? "Saved recordings…" : "No saved recordings"),
-      ...saved.map((entry) => node("option", { value: entry.name }, entry.name)));
+      ...options());
+    this.#compareWith.replaceChildren(node("option", { value: "" }, "Choose a fight…"),
+      node("option", { value: "previous" }, "Previous fight"), ...options());
   }
 
   #host(): NonNullable<ReturnType<NonNullable<WorldSource["sandbox"]>>> {

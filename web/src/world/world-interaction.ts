@@ -18,6 +18,7 @@ import type { LootPanel } from "./units/loot-panel";
 import { MouseOwnerInput, type EndedGesture, type WheelKindName } from "./units/mouse-owner";
 import { PowerDrawInput } from "./units/power-draw";
 import type { QuestPanel } from "./units/quest-panel";
+import { dialogNpc } from "./units/quest-state";
 import { ShieldGuardHold, canGuard, guardCommand } from "./units/shield-guard";
 import { PointerClick } from "./units/targeting";
 import type { VendorPanel } from "./units/vendor-panel";
@@ -164,7 +165,7 @@ export class WorldInteraction {
           if (!this.host.vendor.open) {
             this.host.vendor.toggle();
           }
-        } else if ([...catalog.quests.values()].some((quest) => quest.giver === pendingNpc.target.id || quest.ender === pendingNpc.target.id)) {
+        } else if (dialogNpc(projection, catalog)?.npc === pendingNpc.target.id) {
           if (!this.host.quests.dialogOpen) {
             this.host.quests.toggleDialog();
           }

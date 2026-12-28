@@ -10,7 +10,7 @@ use tsify::Tsify;
 use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 
 use crate::client_model::{ProjectionArg, core_snapshot, to_js};
-use crate::host::hosted_content;
+use crate::texts::names_content;
 use crate::wire::EntityRef;
 
 /// A plate's loudness, as `mmorpg-client-model` orders them.
@@ -117,7 +117,7 @@ impl Nameplates {
         #[wasm_bindgen(js_name = questNpcs)] quest_npcs: &[u32],
     ) -> Result<JsValue, JsError> {
         let snapshot = core_snapshot(&snapshot)?;
-        let content = hosted_content();
+        let content = names_content(snapshot.zone_id);
         self.views = snapshot
             .entities
             .iter()
