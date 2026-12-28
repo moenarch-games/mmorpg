@@ -382,7 +382,7 @@ impl Run {
                 },
                 "hurtVolume": {
                     "shape": "capsules",
-                    "bodyPlan": BodyPlan::Humanoid.name(),
+                    "bodyPlan": "humanoid",
                     "volumes": body
                         .volumes
                         .iter()
@@ -949,7 +949,7 @@ pub fn export(options: &Options) -> Result<Value, String> {
                     },
                     "hurtVolume": {
                         "shape": "capsules",
-                        "bodyPlan": BodyPlan::Humanoid.name(),
+                        "bodyPlan": "humanoid",
                         "parts": hurt::hurt_volumes(BodyPlan::Humanoid, HurtPose::Stand)
                             .iter()
                             .map(|volume| volume.part.name())
