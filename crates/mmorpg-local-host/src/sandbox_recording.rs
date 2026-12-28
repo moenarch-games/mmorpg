@@ -30,6 +30,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use mmorpg_core::action::ActionGraph;
+use mmorpg_core::rng::{FNV1A, fnv1a};
 use mmorpg_core::sandbox::SandboxMove;
 use mmorpg_core::{EntityRef, ErrorCode, PlayerId, ZoneContent, ZoneEvent, ZoneSimulation};
 use mmorpg_protocol::{
@@ -170,13 +171,6 @@ impl Recording {
             })
             .collect()
     }
-}
-
-/// 64-bit FNV-1a of a canonical snapshot, as the Action Lab's digest.
-fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    })
 }
 
 fn canonical(zone: &ZoneSimulation) -> Result<Vec<u8>, String> {
@@ -437,7 +431,7 @@ impl Recorder {
         partner: Option<PlayerId>,
     ) -> Result<Self, String> {
         let start = canonical(zone)?;
-        let digest = fnv1a(&start);
+        let digest = fnv1a(FNV1A, &start);
         let tick = zone.current_tick();
         Ok(Self {
             recording: Recording {
@@ -497,7 +491,7 @@ impl Recorder {
             .collect();
         Ok(Some((
             tick_markers(zone, &fighters),
-            fnv1a(&canonical(zone)?),
+            fnv1a(FNV1A, &canonical(zone)?),
         )))
     }
 
@@ -625,7 +619,9 @@ impl Replay {
         }
         let graph = recording.config.as_ref().map(Config::graph).transpose()?;
         let zone = restore(&recording.start, &content, graph)?;
-        if zone.current_tick() != recording.start_tick || fnv1a(&recording.start) != digests[0] {
+        if zone.current_tick() != recording.start_tick
+            || fnv1a(FNV1A, &recording.start) != digests[0]
+        {
             return Err("the recording's start does not match its first digest".to_owned());
         }
         let mut restore_points = BTreeMap::new();
@@ -760,7 +756,7 @@ impl Replay {
         let index = usize::try_from(tick - self.recording.start_tick).map_err(|_| "too long")?;
         let expected = *self.digests.get(index).ok_or("past the recording's end")?;
         let bytes = canonical(&self.zone)?;
-        let actual = fnv1a(&bytes);
+        let actual = fnv1a(FNV1A, &bytes);
         if actual != expected {
             return Err(format!(
                 "the canonical digest is {actual:016x}, the recording has {expected:016x}"

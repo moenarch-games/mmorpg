@@ -128,20 +128,9 @@ impl LoadKind {
     }
 }
 
-/// Stable load-source identity within one content revision; `0` names none.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct LoadSpotId(u32);
-
-impl LoadSpotId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
-
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
+sim_foundation::id_newtypes! {
+    /// Stable load-source identity within one content revision; `0` names none.
+    pub struct LoadSpotId;
 }
 
 /// One authored load source (#1077).

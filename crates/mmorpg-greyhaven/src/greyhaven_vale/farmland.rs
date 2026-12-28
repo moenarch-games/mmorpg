@@ -49,17 +49,7 @@ pub(super) const LEVEL: [([i32; 2], [i32; 2]); 4] = [
     ([-400, 42_600], [2_400, 45_400]),
 ];
 
-/// What a farmland structure looks like.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Building {
-    House,
-    Farmhouse,
-    Barn,
-    Windmill,
-    Well,
-    /// The keep-style landmark tower.
-    Tower,
-}
+pub use super::settlements::Building;
 
 /// The hamlets' buildings and the landmark: `(kind, footprint min, footprint max, height)`.
 pub const BUILDINGS: &[(Building, [i32; 2], [i32; 2], i32)] = &[
@@ -137,15 +127,6 @@ fn colliders() -> Vec<StaticCollider> {
         .filter(|(id, _)| !super::cottages::is_house(*id))
         .map(|(id, (min, max, height))| on_terrain(id, min, max, height))
         .collect()
-}
-
-/// The farmland building a collider ID belongs to (#424).
-#[must_use]
-pub fn building(id: u32) -> Option<Building> {
-    let index = id.checked_sub(*ids::FARMLAND_BUILDINGS.start())?;
-    BUILDINGS
-        .get(usize::try_from(index).ok()?)
-        .map(|building| building.0)
 }
 
 /// The region's named area as `(id, name, half-open bounds)`.

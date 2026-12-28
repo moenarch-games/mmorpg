@@ -54,20 +54,10 @@ pub const MAX_SEALS: usize = 8;
 /// The most mechanisms one sequence may order (#1019).
 pub const MAX_SEQUENCE_MECHANISMS: usize = 8;
 
-/// Stable sequence identity within one content revision (#1019); `0` names none.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct SequenceId(u32);
-
-impl SequenceId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
-
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
+sim_foundation::id_newtypes! {
+    /// Stable sequence identity within one content revision (#1019); `0` names none.
+    #[derive(Default)]
+    pub struct SequenceId;
 }
 
 /// An authored order of mechanisms (#1019): the stones of a ring worked in an inscription's order.
@@ -80,20 +70,10 @@ pub struct MechanismSequence {
     pub mechanisms: Vec<MechanismId>,
 }
 
-/// Stable mechanism identity within one content revision; `0` names none.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct MechanismId(u32);
-
-impl MechanismId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
-
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
+sim_foundation::id_newtypes! {
+    /// Stable mechanism identity within one content revision; `0` names none.
+    #[derive(Default)]
+    pub struct MechanismId;
 }
 
 /// One authored mechanism (#1019): a glyph stone, a lever.

@@ -18,19 +18,9 @@ pub const NPC_SIGHT_HEIGHT_UNITS: i32 = 160;
 /// Players cannot move a door leaf again within 1.5 s of its last change.
 pub const DOOR_COOLDOWN_TICKS: u64 = crate::ticks_from_ms(1_500) as u64;
 
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct DoorId(u32);
-
-impl DoorId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
-
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
+sim_foundation::id_newtypes! {
+    #[derive(Default)]
+    pub struct DoorId;
 }
 
 /// An axis-aligned box as centre and half extents, in units.

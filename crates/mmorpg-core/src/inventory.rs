@@ -9,20 +9,9 @@ use crate::equipment::{EquipmentSlot, ItemStats};
 
 pub const INVENTORY_SLOTS: usize = 16;
 
-/// Stable catalog identity. Zero and unknown values fail closed on lookup.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct ItemId(u32);
-
-impl ItemId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
-
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
+sim_foundation::id_newtypes! {
+    /// Stable catalog identity. Zero and unknown values fail closed on lookup.
+    pub struct ItemId;
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

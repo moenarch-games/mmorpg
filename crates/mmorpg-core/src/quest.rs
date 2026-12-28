@@ -41,20 +41,9 @@ pub const QUEST_REACH_UNITS: i32 = 500;
 /// The most quest experience one turn-in grants.
 pub const MAX_QUEST_EXPERIENCE: u32 = 10_000;
 
-/// Stable quest identity within one content revision; `0` names no quest.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct QuestId(u32);
-
-impl QuestId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
-
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
+sim_foundation::id_newtypes! {
+    /// Stable quest identity within one content revision; `0` names no quest.
+    pub struct QuestId;
 }
 
 /// One thing a quest asks for.

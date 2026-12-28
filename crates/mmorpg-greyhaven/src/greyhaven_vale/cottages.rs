@@ -1,6 +1,6 @@
 //! Cottages you can walk into (#843): every 8 × 6 m house of the settlements (#818) and of the
 //! farmland's hamlets (#424, #847) is the Outpost kit's timber-framed house
-//! (`content/greyhaven/dressing/settlements.json`), and its body is no longer one solid box but the
+//! (`content/greyhaven/dressing/settlements.json`), and its body is the
 //! kit's walls round an open doorway and its furniture: a bed, a hearth, a table with a chair and
 //! a chest (asset-tooling's `settlement.props`). The walls collide as the kit draws them, with
 //! their corner posts, gables, roof and chimney ([`meshes`], generated from the kit's art, #683).

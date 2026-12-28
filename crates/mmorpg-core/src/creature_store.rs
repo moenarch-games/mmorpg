@@ -2,7 +2,7 @@
 //!
 //! Creatures live in one `Vec` in ID order: the zone's creatures are its content's spawns, so
 //! the store's index of a creature is its spawn's index in [`crate::ZoneContent`], and
-//! iteration keeps ID order exactly as the `BTreeMap` it replaces did.
+//! iteration keeps ID order.
 //!
 //! Each per-tick system that visits creatures ([`Activity`]) holds one bit per creature: set,
 //! the system visits it; clear, the visit is known to change nothing. Every mutable access to a

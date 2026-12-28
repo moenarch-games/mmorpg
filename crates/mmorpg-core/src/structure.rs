@@ -31,19 +31,9 @@ pub const REPAIR_REACH_UNITS: i32 = 250;
 /// (owner decision 2026-10-19, Atlas 5.2.80).
 pub const REPAIR_SPEEDUP_TICKS: u32 = 4;
 
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct PieceId(u32);
-
-impl PieceId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
-
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
+sim_foundation::id_newtypes! {
+    #[derive(Default)]
+    pub struct PieceId;
 }
 
 /// A designated destructible site and its restoration policy.

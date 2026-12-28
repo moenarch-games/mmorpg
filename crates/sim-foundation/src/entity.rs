@@ -10,69 +10,41 @@ use crate::physics::BodyId;
 
 use crate::PlayerId;
 
-/// A creature spawn and the creature it hosts. A respawn keeps the ID.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct CreatureId(u32);
+/// A copyable, ordered `u32` ID with `new` and `get`, for each named struct.
+#[macro_export]
+macro_rules! id_newtypes {
+    ($($(#[$meta:meta])* pub struct $name:ident;)+) => {$(
+        $(#[$meta])*
+        #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+        pub struct $name(u32);
 
-impl CreatureId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
+        impl $name {
+            #[must_use]
+            pub const fn new(value: u32) -> Self {
+                Self(value)
+            }
 
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
+            #[must_use]
+            pub const fn get(self) -> u32 {
+                self.0
+            }
+        }
+    )+};
 }
 
-/// A non-player character placed by zone content.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct NpcId(u32);
+crate::id_newtypes! {
+    /// A creature spawn and the creature it hosts. A respawn keeps the ID.
+    pub struct CreatureId;
 
-impl NpcId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
+    /// A non-player character placed by zone content.
+    pub struct NpcId;
 
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
-}
+    /// A creature template of zone content; clients name creatures by it.
+    pub struct CreatureTemplateId;
 
-/// A creature template of zone content; clients name creatures by it.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct CreatureTemplateId(u32);
-
-impl CreatureTemplateId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
-
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
-}
-
-/// A Necromancer's summoned minion (#295): numbered by the zone in summoning order and never
-/// reused while the zone lives.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct MinionId(u32);
-
-impl MinionId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
-
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
+    /// A Necromancer's summoned minion (#295): numbered by the zone in summoning order and never
+    /// reused while the zone lives.
+    pub struct MinionId;
 }
 
 /// Kind of a unit, in [`EntityRef`] order.

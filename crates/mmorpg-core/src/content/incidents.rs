@@ -176,43 +176,36 @@ pub fn tuning() -> &'static IncidentTuning {
         .expect("the running game's ruleset has incident tuning")
 }
 
-/// The night raid's committed tuning.
 #[must_use]
 pub fn raid() -> &'static RaidTuning {
     &tuning().raid
 }
 
-/// The cart journey's committed tuning.
 #[must_use]
 pub fn cart() -> &'static CartTuning {
     &tuning().cart
 }
 
-/// The hunter's outing's committed tuning.
 #[must_use]
 pub fn hunt() -> &'static HuntTuning {
     &tuning().hunt
 }
 
-/// The ford crossing's committed tuning.
 #[must_use]
 pub fn crossing() -> &'static CrossingTuning {
     &tuning().crossing
 }
 
-/// The supply patrols' committed tuning.
 #[must_use]
 pub fn supply() -> &'static SupplyTuning {
     &tuning().supply
 }
 
-/// The livestock's committed tuning.
 #[must_use]
 pub fn flock() -> &'static FlockTuning {
     &tuning().flock
 }
 
-/// The coordinated patrols' committed tuning.
 #[must_use]
 pub fn patrol() -> &'static PatrolTuning {
     &tuning().patrol

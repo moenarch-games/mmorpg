@@ -174,16 +174,7 @@ pub const CAUSEWAY: [Lane; 2] = [
     },
 ];
 
-/// What a marsh structure looks like.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Building {
-    /// The drowned keep-style watchtower: the landmark.
-    Tower,
-    /// A standing stone round it.
-    Stone,
-    /// A ruined cottage.
-    Ruin,
-}
+pub use super::settlements::Building;
 
 /// The island and the cottage: `(kind, footprint min, footprint max, height)`.
 pub const BUILDINGS: &[(Building, [i32; 2], [i32; 2], i32)] = &[
@@ -262,15 +253,6 @@ fn colliders() -> Vec<StaticCollider> {
         .zip(BUILDINGS)
         .map(|(id, &(_, min, max, height))| on_terrain(id, min, max, height))
         .collect()
-}
-
-/// The marsh structure a collider ID belongs to (#426).
-#[must_use]
-pub fn building(id: u32) -> Option<Building> {
-    let index = id.checked_sub(*ids::MARSH_BUILDINGS.start())?;
-    BUILDINGS
-        .get(usize::try_from(index).ok()?)
-        .map(|building| building.0)
 }
 
 /// The region's named area as `(id, name, half-open bounds)`.

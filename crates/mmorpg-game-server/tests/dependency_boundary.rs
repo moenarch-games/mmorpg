@@ -437,8 +437,7 @@ fn production_builds_use_the_foundation_owned_physics_backend() {
             .map(|(name, _)| name.as_str())
             .collect()
     };
-    // Core links it only for the authored-backend A/B test.
-    assert_eq!(users("physics-engine"), ["mmorpg-core", "sim-foundation"]);
+    assert_eq!(users("physics-engine"), ["sim-foundation"]);
     assert!(users("rapier3d").is_empty());
 }
 

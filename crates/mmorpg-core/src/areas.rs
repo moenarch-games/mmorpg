@@ -17,20 +17,9 @@ pub const MAX_AREA_NAME_BYTES: usize = 64;
 /// Side of an index cell, in units (16 m).
 const INDEX_CELL: i32 = 1_600;
 
-/// Stable identifier of a named area within one content revision.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct AreaId(u32);
-
-impl AreaId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
-
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
+sim_foundation::id_newtypes! {
+    /// Stable identifier of a named area within one content revision.
+    pub struct AreaId;
 }
 
 /// A named XZ polygon in simulation units.

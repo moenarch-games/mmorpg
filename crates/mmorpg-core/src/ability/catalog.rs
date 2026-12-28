@@ -1026,14 +1026,16 @@ fn resolve_combos(
                 .by_key(key)
                 .ok_or_else(|| format!("a combo names no ability {key}"))
         };
+        let mut own_dot = false;
         let condition = match &source.when {
             None => None,
             Some(WhenSource::Status(status)) => Some(ComboCondition::Kind(status.kind())),
             Some(WhenSource::Aura(key)) => {
                 let aura = named(key)?;
-                if aura.aura().is_none() {
+                let Some(spec) = aura.aura() else {
                     return Err(format!("a combo looks for {key}, which leaves no aura"));
-                }
+                };
+                own_dot = spec.kind == AuraKind::DamageOverTime;
                 Some(ComboCondition::Own(aura.id))
             }
         };
@@ -1047,8 +1049,6 @@ fn resolve_combos(
                 Some(status.id)
             }
         };
-        let own_dot = matches!(condition, Some(ComboCondition::Own(id))
-            if ability_of(catalog, id).and_then(Ability::aura).is_some_and(|spec| spec.kind == AuraKind::DamageOverTime));
         if (source.consume || source.refresh) && condition.is_none() {
             return Err("a combo consumes or refreshes only what its condition found".into());
         }
@@ -1084,13 +1084,6 @@ fn resolve_combos(
         });
     }
     Ok(Box::leak(combos.into_boxed_slice()))
-}
-
-/// Row `id` of a catalogue still being built.
-fn ability_of(catalog: &AbilityCatalog, id: AbilityId) -> Option<&Ability> {
-    catalog
-        .abilities
-        .get(usize::try_from(id.get().checked_sub(1)?).ok()?)
 }
 
 /// One parsed row: its string ID, the ability without combos, and its combos' source.

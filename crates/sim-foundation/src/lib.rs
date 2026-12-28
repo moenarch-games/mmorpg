@@ -89,19 +89,9 @@ pub const fn subunits_per_tick(units_per_second: i32) -> i32 {
     subunits / TICK_HZ as i32
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct ZoneId(u32);
-
-impl ZoneId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
-
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
+crate::id_newtypes! {
+    #[derive(Default)]
+    pub struct ZoneId;
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -12,7 +12,7 @@
 use super::{ids, on_terrain};
 use mmorpg_core::{AreaId, StaticCollider, XzBounds};
 
-/// What a settlement structure looks like.
+/// What a settlement's or an outer region's structure looks like.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Building {
     House,
@@ -36,6 +36,10 @@ pub enum Building {
     MineEntrance,
     /// Bare rock round a mine's mouth.
     Rock,
+    Palisade,
+    GatePost,
+    /// A ruined cottage.
+    Ruin,
 }
 
 /// One settlement: its name, its level yard `(min, max)` and its structures
@@ -252,6 +256,20 @@ fn colliders() -> Vec<StaticCollider> {
     colliders.extend(super::cottages::colliders());
     colliders.extend(super::village_props::colliders());
     colliders
+}
+
+/// The structure of a settlement or of the farmland (#424), highlands (#425) or wetlands (#426) a
+/// collider ID belongs to.
+#[must_use]
+pub fn region_building(id: u32) -> Option<Building> {
+    let of = |first: &u32, rows: &[(Building, [i32; 2], [i32; 2], i32)]| {
+        let index = usize::try_from(id.checked_sub(*first)?).ok()?;
+        rows.get(index).map(|row| row.0)
+    };
+    building(id)
+        .or_else(|| of(ids::FARMLAND_BUILDINGS.start(), super::farmland::BUILDINGS))
+        .or_else(|| of(ids::HIGHLAND_BUILDINGS.start(), super::highlands::BUILDINGS))
+        .or_else(|| of(ids::MARSH_BUILDINGS.start(), super::marsh::BUILDINGS))
 }
 
 /// The settlement structure a collider ID belongs to (#818).

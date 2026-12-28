@@ -21,20 +21,10 @@ use crate::{EntityRef, ErrorCode, NpcId, PlayerId, ZoneError, ZoneEvent, ZoneSim
 /// A player reaches a seat within this horizontal distance of its `stand` (2.5 m).
 pub const SEAT_REACH_UNITS: i32 = 250;
 
-/// A seat's stable content ID, nonzero.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct SeatId(u32);
-
-impl SeatId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
-
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
+sim_foundation::id_newtypes! {
+    /// A seat's stable content ID, nonzero.
+    #[derive(Default)]
+    pub struct SeatId;
 }
 
 /// One authored seat, in units.

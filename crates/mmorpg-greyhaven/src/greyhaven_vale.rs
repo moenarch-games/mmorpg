@@ -796,8 +796,7 @@ pub mod lake {
 }
 
 /// The heart's ground wherever no cave flattens it: the basin's terraces and their ways down
-/// (#423), less the lake's basin (#274). Round the heart the designed landscape takes over
-/// (#816), so the old outer hills, ridges and escarpment no longer shape it.
+/// (#423), less the lake's basin (#274). Round the heart the designed landscape takes over (#816).
 fn open_ground(x: i32, z: i32) -> i32 {
     lake::shore_ground(x, z, basin::height_at(x, z).unwrap_or(0)) - lake::depth(x, z)
 }
