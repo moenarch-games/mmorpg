@@ -454,8 +454,8 @@ pub struct TransferCounters {
     pub departure_failures: AtomicU64,
     pub arrivals: AtomicU64,
     pub arrival_refusals: AtomicU64,
-    /// Accepted departures whose retirement is not confirmed yet, as of the last poll.
-    pub awaiting_retirement: AtomicU64,
+    /// Departures whose outcome is not settled yet, as of the last poll.
+    pub unsettled_departures: AtomicU64,
     /// Arrivals accepted here and waiting for their client's claim, as of the last poll.
     pub awaiting_claim: AtomicU64,
     last_failure: Mutex<Option<String>>,
@@ -475,7 +475,7 @@ impl TransferCounters {
             "departureFailures": self.departure_failures.load(Ordering::Relaxed),
             "arrivals": self.arrivals.load(Ordering::Relaxed),
             "arrivalRefusals": self.arrival_refusals.load(Ordering::Relaxed),
-            "acceptedAwaitingRetirement": self.awaiting_retirement.load(Ordering::Relaxed),
+            "unsettledDepartures": self.unsettled_departures.load(Ordering::Relaxed),
             "arrivalsAwaitingClaim": self.awaiting_claim.load(Ordering::Relaxed),
             "lastFailure": self.last_failure.lock().unwrap_or_else(|p| p.into_inner()).clone(),
         })

@@ -71,6 +71,12 @@ const DEPARTURE_POLL: Duration = Duration::from_millis(50);
 pub trait ZoneInputs: Send + Sync + 'static {
     /// Whether the zones are served; host inputs need a serving host.
     fn serving(&self) -> bool;
+    /// Applies a trusted input to the zone itself, whatever its sessions are doing.
+    fn submit_to_zone(
+        &self,
+        id: &MatchId,
+        payload: &[u8],
+    ) -> impl Future<Output = Result<(), String>> + Send;
     /// Applies a trusted host input to `player`'s current connection.
     fn submit(
         &self,
@@ -84,6 +90,12 @@ pub trait ZoneInputs: Send + Sync + 'static {
 impl ZoneInputs for LiveMatchHost<ZoneGameServerAdapter> {
     fn serving(&self) -> bool {
         self.is_serving()
+    }
+
+    async fn submit_to_zone(&self, id: &MatchId, payload: &[u8]) -> Result<(), String> {
+        self.submit_match_input(id, payload)
+            .await
+            .map_err(|error| error.to_string())
     }
 
     async fn submit(
@@ -117,6 +129,16 @@ pub struct LocalZone {
     pub match_id: MatchId,
     pub lease: ZoneLease,
     pub channel: HandoffChannel,
+}
+
+/// A departure this host could not settle yet: its player stays frozen until it is.
+#[derive(Clone)]
+struct Unsettled {
+    zone: ZoneId,
+    player: PlayerId,
+    lease: CharacterLease,
+    /// Where the session goes if the destination accepted.
+    redirect: Redirect,
 }
 
 #[derive(Clone)]
@@ -261,9 +283,8 @@ pub struct HandoffHost<
     inbound: Mutex<BTreeMap<TransferId, Inbound>>,
     /// The inbound transfers by the deadline their client has to claim them (#1146).
     arrivals: Mutex<ArrivalDeadlines<TransferId>>,
-    /// Accepted departures whose retirement this host could not confirm yet
-    /// (#1096): the zone and the redirect their frozen sessions still wait for.
-    unretired: Mutex<BTreeMap<TransferId, (ZoneId, CharacterId, Redirect)>>,
+    /// Departures whose outcome this host could not settle yet, accepted (#1096) or not.
+    unsettled: Mutex<BTreeMap<TransferId, Unsettled>>,
     link_timeout: Duration,
     next_transfer: AtomicU64,
     /// Departure polls and the destination links that failed to connect (#1152).
@@ -304,7 +325,7 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> HandoffHost<S, Z, L> {
             sessions: Mutex::default(),
             inbound: Mutex::default(),
             arrivals: Mutex::default(),
-            unretired: Mutex::default(),
+            unsettled: Mutex::default(),
             link_timeout,
             // Transfer IDs only need to be unique; start at a random point.
             next_transfer: AtomicU64::new(RandomState::new().hash_one(std::process::id())),
@@ -452,13 +473,13 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> HandoffHost<S, Z, L> {
         if !self.host.serving() {
             return;
         }
-        self.retry_retirements();
+        self.settle_departures();
         self.expire_arrivals(Instant::now());
         // The operator's gauges (#1358): two stores per poll, off the zone tick.
         for (gauge, waiting) in [
             (
-                &self.counters.awaiting_retirement,
-                lock(&self.unretired).map(|u| u.len()),
+                &self.counters.unsettled_departures,
+                lock(&self.unsettled).map(|u| u.len()),
             ),
             (
                 &self.counters.awaiting_claim,
@@ -526,40 +547,73 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> HandoffHost<S, Z, L> {
         });
     }
 
-    /// Source: confirms the retirements that failed after their destination
-    /// accepted (#1096). The destination owns those characters whatever
-    /// happens here; this releases their frozen sessions to it.
-    fn retry_retirements(&self) {
-        let Ok(pending) = lock(&self.unretired).map(|unretired| unretired.clone()) else {
+    /// Source: settles the departures an earlier poll could not, from their handoff records.
+    /// An accepted one releases its frozen session to the destination, which owns the
+    /// character whatever happens here (#1096). One nobody accepted puts its player back.
+    fn settle_departures(&self) {
+        let Ok(pending) = lock(&self.unsettled).map(|unsettled| unsettled.clone()) else {
             return;
         };
-        for (transfer_id, (zone_id, character, redirect)) in pending {
-            let Some(zone) = self.zones.get(&zone_id) else {
+        for (transfer_id, departure) in pending {
+            let Some(zone) = self.zones.get(&departure.zone) else {
                 continue;
             };
-            let mut live = self.live(zone, None);
-            live.redirect = Some(redirect);
-            let retired = lock(&self.storage).and_then(|mut storage| {
+            let epoch = lock(&self.sessions).ok().and_then(|sessions| {
+                sessions
+                    .get(&(zone.match_id.clone(), departure.player))
+                    .copied()
+            });
+            let mut live = self.live(zone, Some((departure.player, epoch.unwrap_or_default())));
+            live.redirect = Some(departure.redirect.clone());
+            let settled = lock(&self.storage).and_then(|mut storage| {
                 let mut authority = lock(&self.authority)?;
-                storage
-                    .with_store(zone_id, |store| {
-                        retire_outbound(
+                let outcome = storage
+                    .with_store(departure.zone, |store| {
+                        reconcile_outbound(
                             &mut live,
                             store,
                             &mut **authority,
                             &zone.lease,
-                            &character,
+                            &departure.lease.character_id,
                             transfer_id,
                         )
                     })?
-                    .map_err(message)
+                    .map_err(message)?;
+                self.settled(
+                    &mut storage,
+                    zone,
+                    departure.player,
+                    &departure.lease,
+                    &outcome,
+                )
             });
-            if retired.is_ok()
-                && let Ok(mut unretired) = lock(&self.unretired)
+            if settled.is_ok()
+                && let Ok(mut unsettled) = lock(&self.unsettled)
             {
-                unretired.remove(&transfer_id);
+                unsettled.remove(&transfer_id);
             }
         }
+    }
+
+    /// A departure has its outcome: the character is the destination's, or this zone's again.
+    fn settled(
+        &self,
+        storage: &mut S,
+        zone: &LocalZone,
+        player: PlayerId,
+        lease: &CharacterLease,
+        outcome: &OutboundOutcome,
+    ) -> Result<(), String> {
+        match outcome {
+            OutboundOutcome::Retired => {
+                storage.settle(&zone.match_id, player, None);
+                lock(&self.sessions)?.remove(&(zone.match_id.clone(), player));
+            }
+            OutboundOutcome::Restored(_) => {
+                storage.settle(&zone.match_id, player, Some(lease.clone()));
+            }
+        }
+        Ok(())
     }
 
     /// Destination: gives up the arrivals whose client did not claim them by their deadline
@@ -729,23 +783,27 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> HandoffHost<S, Z, L> {
                 ),
             })
             .unwrap_or_else(|error| Err(HandoffError::Host(error)));
-        if offered.is_ok() || outcome == Ok(OutboundOutcome::Retired) {
-            // The destination holds the character's lease now.
-            storage.settle(&zone.match_id, due.player, None);
-            lock(&self.sessions)?.remove(&key);
-        } else if remote {
-            // Still this host's character: its lease is live here again.
-            storage.settle(&zone.match_id, due.player, Some(lease.clone()));
-        }
-        if offered.is_ok()
-            && outcome.is_err()
-            && let Some(redirect) = live.redirect.clone()
-        {
-            // Accepted, but the retirement is unconfirmed: confirm it on a later poll.
-            lock(&self.unretired)?.insert(
-                transfer_id,
-                (zone.lease.zone_id, lease.character_id.clone(), redirect),
-            );
+        match &outcome {
+            Ok(outcome) => self.settled(&mut storage, zone, due.player, &lease, outcome)?,
+            // Accepted or not, the outcome is unconfirmed: a later poll settles it.
+            Err(_) => {
+                if offered.is_ok() {
+                    let gone = OutboundOutcome::Retired;
+                    self.settled(&mut storage, zone, due.player, &lease, &gone)?;
+                }
+                lock(&self.unsettled)?.insert(
+                    transfer_id,
+                    Unsettled {
+                        zone: source_zone,
+                        player: due.player,
+                        lease,
+                        redirect: Redirect {
+                            destination: destination_zone,
+                            route: route.session.clone(),
+                        },
+                    },
+                );
+            }
         }
         drop(authority);
         drop(storage);
@@ -927,7 +985,15 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> TransferZone for LiveZo
         let (player, _) = self
             .session
             .ok_or_else(|| HandoffError::Host("no session to restore".into()))?;
-        self.submit(&take_back_input(transfer_id))?;
+        // To the zone, not the session: its player may have disconnected or left meanwhile.
+        self.handoffs
+            .runtime
+            .block_on(
+                self.handoffs
+                    .host
+                    .submit_to_zone(&self.zone.match_id, &take_back_input(transfer_id)),
+            )
+            .map_err(HandoffError::Host)?;
         Ok(player)
     }
 
