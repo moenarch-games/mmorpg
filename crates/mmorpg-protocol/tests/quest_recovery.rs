@@ -2,27 +2,18 @@
 //! through real canonical bytes on the hosted Greyhaven content.
 #[path = "../../mmorpg-core/tests/support/arena.rs"]
 mod arena;
+#[path = "support/recovery.rs"]
+mod recovery;
 
 use std::sync::Arc;
 
 use mmorpg_core::{CreatureId, CreatureLife, EntityRef, ZoneCommand, ZoneId, ZoneSimulation};
 use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_greyhaven::greyhaven_vale::quests::{item_named, npc_named, quest_named};
-use mmorpg_protocol::{
-    decode_canonical_snapshot, decode_snapshot, encode_canonical_snapshot, pack_snapshot,
-};
+use recovery::{continue_equally, recovered};
 
 /// Timber Wolf 108 guards the den clearing of the Wolfrun Woods.
 const DEN_WOLF: CreatureId = CreatureId::new(108);
-
-fn recovered(zone: &ZoneSimulation) -> ZoneSimulation {
-    let bytes = encode_canonical_snapshot(&zone.snapshot().unwrap()).unwrap();
-    ZoneSimulation::from_snapshot(
-        decode_canonical_snapshot(&bytes).unwrap(),
-        Arc::clone(zone.content()),
-    )
-    .unwrap()
-}
 
 /// Moves player 1 to `feet` through a restored canonical snapshot (setup only).
 fn teleported(zone: &ZoneSimulation, feet: [i32; 2]) -> ZoneSimulation {
@@ -31,23 +22,6 @@ fn teleported(zone: &ZoneSimulation, feet: [i32; 2]) -> ZoneSimulation {
     state.players[0].position = mmorpg_core::physics::from_units([feet[0], height, feet[1]]);
     state.players[0].velocity = [0.0; 3];
     ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap()
-}
-
-fn continue_equally(left: &mut ZoneSimulation, right: &mut ZoneSimulation, ticks: usize) {
-    for _ in 0..ticks {
-        left.advance_tick().unwrap();
-        right.advance_tick().unwrap();
-        assert_eq!(
-            encode_canonical_snapshot(&left.snapshot().unwrap()).unwrap(),
-            encode_canonical_snapshot(&right.snapshot().unwrap()).unwrap()
-        );
-        let packed = pack_snapshot(&left.snapshot_for_player(1).unwrap()).unwrap();
-        assert_eq!(
-            packed,
-            pack_snapshot(&right.snapshot_for_player(1).unwrap()).unwrap()
-        );
-        decode_snapshot(&packed.payload).unwrap();
-    }
 }
 
 #[test]

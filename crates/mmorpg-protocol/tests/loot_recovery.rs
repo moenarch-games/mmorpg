@@ -1,6 +1,8 @@
 //! Continue pending, refused and consumed claims through real canonical bytes.
 #[path = "../../mmorpg-core/tests/support/arena.rs"]
 mod arena;
+#[path = "support/recovery.rs"]
+mod recovery;
 
 use std::sync::Arc;
 
@@ -8,16 +10,7 @@ use mmorpg_core::{
     CreatureId, EntityRef, INVENTORY_SLOTS, Inventory, ItemId, ItemStack, LootOutcome, LootTable,
     ZoneCommand, ZoneId, ZoneSimulation,
 };
-use mmorpg_protocol::{decode_canonical_snapshot, encode_canonical_snapshot, pack_snapshot};
-
-fn recovered(zone: &ZoneSimulation) -> ZoneSimulation {
-    let bytes = encode_canonical_snapshot(&zone.snapshot().unwrap()).unwrap();
-    ZoneSimulation::from_snapshot(
-        decode_canonical_snapshot(&bytes).unwrap(),
-        Arc::clone(zone.content()),
-    )
-    .unwrap()
-}
+use recovery::{continue_equally, recovered};
 
 fn corpse() -> ZoneSimulation {
     corpse_dropping(ItemId::new(1), 2)
@@ -65,21 +58,6 @@ fn corpse_dropping(item: ItemId, quantity: u16) -> ZoneSimulation {
         }
     }
     panic!("corpse was not generated");
-}
-
-fn continue_equally(left: &mut ZoneSimulation, right: &mut ZoneSimulation, ticks: usize) {
-    for _ in 0..ticks {
-        left.advance_tick().unwrap();
-        right.advance_tick().unwrap();
-        assert_eq!(
-            encode_canonical_snapshot(&left.snapshot().unwrap()).unwrap(),
-            encode_canonical_snapshot(&right.snapshot().unwrap()).unwrap()
-        );
-        assert_eq!(
-            pack_snapshot(&left.snapshot_for_player(1).unwrap()).unwrap(),
-            pack_snapshot(&right.snapshot_for_player(1).unwrap()).unwrap()
-        );
-    }
 }
 
 #[test]

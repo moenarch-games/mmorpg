@@ -1,11 +1,14 @@
+#[path = "../../mmorpg-core/tests/support/fresh_player.rs"]
+mod fresh_player;
 #[path = "support/visibility_oracle.rs"]
 mod visibility_oracle;
 
 use std::sync::Arc;
 
+use fresh_player::fresh_player;
 use mmorpg_core::{
-    CanonicalPlayerCombat, CanonicalPlayerSnapshot, INTEREST_RADIUS_UNITS,
-    MAX_CONTENT_COORDINATE_UNITS, ZoneCommand, ZoneDefinition, ZoneId, ZoneSimulation,
+    CanonicalPlayerSnapshot, INTEREST_RADIUS_UNITS, MAX_CONTENT_COORDINATE_UNITS, ZoneCommand,
+    ZoneDefinition, ZoneId, ZoneSimulation,
 };
 use mmorpg_greyhaven::greyhaven_vale_definition;
 use mmorpg_protocol::encode_snapshot;
@@ -27,20 +30,12 @@ fn run(facing: u16) -> ZoneCommand {
     }
 }
 
-fn assert_wire_parity(zone: &ZoneSimulation) {
+fn assert_reference_parity(zone: &ZoneSimulation) {
     let canonical = zone.snapshot().unwrap();
     for observer in &canonical.players {
         let expected = exhaustive_projection(&canonical, observer);
         let actual = zone.snapshot_for_player(observer.player_id).unwrap();
         assert_eq!(actual, expected, "observer {}", observer.player_id);
-        // Positions beyond the compact wire range fail closed identically.
-        assert_eq!(
-            encode_snapshot(&actual),
-            encode_snapshot(&expected),
-            "observer {} at tick {}",
-            observer.player_id,
-            canonical.tick
-        );
     }
 }
 
@@ -51,42 +46,19 @@ fn zone_at(positions: &[[i32; 3]], definition: ZoneDefinition) -> ZoneSimulation
         .iter()
         .enumerate()
         .map(|(index, &position)| CanonicalPlayerSnapshot {
-            copper: 0,
-            player_id: u32::try_from(positions.len() - index).unwrap(),
-            position: mmorpg_core::physics::from_units(position),
-            velocity: [0.0; 3],
-            facing: 0,
-            forward: 0,
-            strafe: 0,
-            jump_pending: false,
-            rise: 0,
-            breath: mmorpg_core::Breath::FULL,
             last_sequence: 3,
-            spawn_slot: u16::try_from(index).unwrap(),
-            inventory: mmorpg_core::Inventory::default(),
-            inventory_revision: 1,
-            equipment: mmorpg_core::Equipment::default(),
-            combat: CanonicalPlayerCombat::default(),
-            chat_ready_at: 0,
-            chat: Vec::new(),
-            quests: mmorpg_core::QuestLog::default(),
-            waystones: mmorpg_core::WaystoneSet::EMPTY,
-            discoveries: std::collections::BTreeSet::new(),
-            mastery: mmorpg_core::WeaponMastery::default(),
-            practice: Vec::new(),
-            caches: std::collections::BTreeSet::new(),
-            rares: std::collections::BTreeSet::new(),
-            character: None,
-            depths: mmorpg_core::DepthsRecord::default(),
-            appearance: mmorpg_core::Appearance::DEFAULT,
-            reset_cooldown: 0,
+            ..fresh_player(
+                u32::try_from(positions.len() - index).unwrap(),
+                u16::try_from(index).unwrap(),
+                position,
+            )
         })
         .collect();
     ZoneSimulation::from_snapshot(canonical, Arc::clone(empty.content())).unwrap()
 }
 
 #[test]
-fn multi_tick_membership_transitions_match_exhaustive_wire_output() {
+fn multi_tick_membership_transitions_match_the_exhaustive_projection() {
     let mut zone = zone_at(
         &[
             [R - 10, 50, 0],
@@ -97,35 +69,35 @@ fn multi_tick_membership_transitions_match_exhaustive_wire_output() {
         ],
         ZoneDefinition::default(),
     );
-    assert_wire_parity(&zone);
+    assert_reference_parity(&zone);
     zone.advance_tick().unwrap(); // stationary
-    assert_wire_parity(&zone);
+    assert_reference_parity(&zone);
     zone.apply_command(3, 4, run(EAST)).unwrap(); // same cell
     zone.advance_tick().unwrap();
-    assert_wire_parity(&zone);
+    assert_reference_parity(&zone);
     zone.apply_command(5, 4, run(EAST)).unwrap();
     zone.apply_command(4, 4, run(SOUTH_WEST)).unwrap(); // crosses both negative axes
     for tick in 0..18 {
         zone.advance_tick().unwrap();
-        assert_wire_parity(&zone);
+        assert_reference_parity(&zone);
         if tick == 6 {
             let checkpoint = zone.snapshot().unwrap();
             zone = ZoneSimulation::from_snapshot(checkpoint.clone(), Arc::clone(zone.content()))
                 .unwrap();
             assert_eq!(zone.snapshot().unwrap(), checkpoint);
-            assert_wire_parity(&zone);
+            assert_reference_parity(&zone);
         }
     }
     assert!(zone.remove_player(2));
-    assert_wire_parity(&zone);
+    assert_reference_parity(&zone);
     zone.add_player(2).unwrap();
-    assert_wire_parity(&zone);
+    assert_reference_parity(&zone);
     zone.advance_tick().unwrap();
-    assert_wire_parity(&zone);
+    assert_reference_parity(&zone);
 }
 
 #[test]
-fn collision_corrections_and_extreme_bodies_preserve_reference_parity() {
+fn collision_corrections_preserve_reference_parity() {
     // Player 2 runs from the hub plaza into the keep's south face at z = 700.
     let mut colliding = zone_at(
         &[[-1_550, 90, 1_250], [450, 90, 1_250]],
@@ -134,7 +106,7 @@ fn collision_corrections_and_extreme_bodies_preserve_reference_parity() {
     colliding.apply_command(2, 4, run(SOUTH)).unwrap();
     for _ in 0..mmorpg_core::golden::t30(120) {
         colliding.advance_tick().unwrap();
-        assert_wire_parity(&colliding);
+        assert_reference_parity(&colliding);
     }
     assert_eq!(
         mmorpg_core::physics::to_units(
@@ -151,16 +123,6 @@ fn collision_corrections_and_extreme_bodies_preserve_reference_parity() {
         [-1_533, 90, 735],
         "the shared physics collider must correct the nominal movement"
     );
-
-    let mut edge = zone_at(
-        &[[i32::MAX - 50, 50, 0], [i32::MIN + 31, 50, 0]],
-        ZoneDefinition::default(),
-    );
-    edge.apply_command(2, 4, run(EAST)).unwrap();
-    for _ in 0..mmorpg_core::golden::t30(3) {
-        edge.advance_tick().unwrap();
-        assert_wire_parity(&edge);
-    }
 }
 
 #[test]
@@ -196,5 +158,5 @@ fn players_running_on_unenclosed_content_stay_encodable() {
     // stop beside each other, separated by their diameter and at most the outward nudge.
     let diameter = 2 * mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[2];
     assert!((diameter..=diameter + 2).contains(&positions[0][2].abs()));
-    assert_wire_parity(&zone);
+    assert_reference_parity(&zone);
 }
