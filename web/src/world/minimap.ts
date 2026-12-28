@@ -3,7 +3,7 @@ import {
   minimapFrame, paintMinimapLayers, rasterizeMinimapTerrain,
   type MinimapFrame, type MinimapLayers, type MinimapTerrainSource, type MinimapVectors,
 } from "./minimap-raster";
-import type { Color, MinimapGeometry, Scenery } from "./scenery";
+import type { MinimapGeometry, Scenery } from "./scenery";
 import { minimapRules, type MinimapDotClass } from "./units/panel-views";
 
 /**
