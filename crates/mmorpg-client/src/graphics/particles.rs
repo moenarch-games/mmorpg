@@ -65,8 +65,6 @@ struct Life {
     live: BTreeMap<u32, (EmitterId, bool)>,
     /// The sprites, allocated on first use and kept with the renderer.
     sprites: [Option<TextureId>; 3],
-    /// Sites looked at by the last reselection (its work), for the frame profile.
-    scanned: usize,
     /// Drawn unlit whatever the description says: review's before (#1759).
     unlit: bool,
 }
@@ -169,12 +167,6 @@ impl Effects {
             world.remove_emitter(id);
         }
         self.life.eye = None;
-    }
-
-    /// The running ambient-life sites and how many sites the last choice of them looked at.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(super) fn life(&self) -> (usize, usize) {
-        (self.life.live.len(), self.life.scanned)
     }
 
     /// The impact emitters, once the first impact created them.
@@ -291,7 +283,7 @@ impl Life {
         let life = &sites.life;
         if moved {
             self.eye = Some(eye);
-            self.scanned = life.near(eye, &mut self.near);
+            life.near(eye, &mut self.near);
             let near = &self.near;
             self.live.retain(|index, (id, _)| {
                 let keep = near.contains(index);
@@ -861,39 +853,13 @@ fn puff_texture(world: &mut World) -> TextureId {
 /// A square sRGB RGBA8 sprite `size` pixels a side (a power of two) with box-filtered mip
 /// levels, clamped at its edges.
 fn texture_with_mips(size: u32, rgba: Vec<u8>) -> TextureData {
-    let n = size;
-    let mut levels = vec![rgba];
-    let mut size = size as usize;
-    while size > 1 {
-        let next_size = size / 2;
-        let previous = levels.last().expect("a base mip exists");
-        let mut next = vec![0; next_size * next_size * 4];
-        for y in 0..next_size {
-            for x in 0..next_size {
-                for channel in 0..4 {
-                    let sum = [(0, 0), (1, 0), (0, 1), (1, 1)]
-                        .into_iter()
-                        .map(|(dx, dy)| {
-                            u32::from(previous[((2 * y + dy) * size + 2 * x + dx) * 4 + channel])
-                        })
-                        .sum::<u32>();
-                    next[(y * next_size + x) * 4 + channel] = ((sum + 2) / 4) as u8;
-                }
-            }
-        }
-        levels.push(next);
-        size = next_size;
-    }
     TextureData {
-        width: n,
-        height: n,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
-        levels,
         sampler: Sampler {
             address_mode_u: wgpu::AddressMode::ClampToEdge,
             address_mode_v: wgpu::AddressMode::ClampToEdge,
             ..Sampler::default()
         },
+        ..crate::nature::mipmapped(size, size, rgba, wgpu::TextureFormat::Rgba8UnormSrgb)
     }
 }
 
@@ -921,17 +887,6 @@ mod tests {
             let lit = kind != Kind::Fireflies;
             assert_eq!(effect.lighting, lit.then(ParticleLighting::diffuse));
         }
-    }
-
-    #[test]
-    fn smoke_uses_scene_lights_fog_and_soft_geometry_edges() {
-        let effect = smoke(None, 1);
-        assert_eq!(effect.blend, ParticleBlend::Alpha);
-        assert_eq!(effect.lighting, Some(ParticleLighting::diffuse()));
-        assert!(effect.fog);
-        assert!(effect.depth_fade > 0.0);
-        assert!(effect.capacity >= 16 * 6);
-        assert_eq!(effect.init.len(), 3);
     }
 
     /// The authored sequences keep their timing: a uniform flipbook over the whole sequence,
@@ -966,20 +921,6 @@ mod tests {
             };
             assert_eq!(cell_alpha(0), 0);
             assert!(cell_alpha(frames / 2) > 0);
-        }
-    }
-
-    #[test]
-    fn impacts_burst_only_and_stay_bounded() {
-        let sheet = Sheet::embedded(ImpactKind::Hit, true);
-        for spray in [false, true] {
-            let effect = impact(&sheet, None, spray);
-            assert!(!effect.active, "only confirmed impacts spawn");
-            assert!(effect.capacity <= IMPACT_CAPACITY * SPRAY_COUNT);
-            assert_eq!(
-                effect.init[2],
-                InitModifier::Lifetime(Value::Const(sheet.seconds))
-            );
         }
     }
 

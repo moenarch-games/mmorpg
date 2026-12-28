@@ -324,11 +324,9 @@ pub(super) fn clips(figure: Figure) -> &'static ClipLibrary {
     match figure {
         Figure::Male => ranger_clips(),
         Figure::Female => FEMALE.get_or_init(|| {
-            ClipLibrary::new(
-                ranger_female_bundle::CLIP_FAMILIES,
-                ranger_female_bundle::CLIPS,
-                |path| file(figure, path),
-            )
+            ClipLibrary::new(ranger_female_bundle::CLIP_FAMILIES, |path| {
+                file(figure, path)
+            })
         }),
     }
 }

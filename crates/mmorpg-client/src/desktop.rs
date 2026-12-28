@@ -2641,7 +2641,6 @@ impl ApplicationHandler for App {
                     None => self.scene.presentation.frame(&self.scene.world, now, view),
                 };
                 self.interface(now, view);
-                // The egui action bar replaces the flat combat HUD rectangles.
                 let overlay = self
                     .panels
                     .egui
@@ -2679,7 +2678,6 @@ impl ApplicationHandler for App {
                         .or(load_capture.as_deref());
                     let rendered = renderer.render(
                         &frame,
-                        &[],
                         view,
                         self.scene
                             .stage

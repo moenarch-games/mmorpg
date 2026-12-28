@@ -216,8 +216,7 @@
           "web/src/world/units/progression-hud.ts",
           "web/src/world/units/character-pane.ts",
           "web/src/character-selection.ts",
-          "crates/mmorpg-client/src/ui/ability_art.rs",
-          "crates/mmorpg-client/src/hud.rs"
+          "crates/mmorpg-client/src/ui/ability_art.rs"
         ],
         "instructions": ["docs/decisions/atlas.md", "docs/PROGRESSION.md", "docs/INVENTORY.md", "docs/SAVE_LOAD.md"],
         "conventionRefs": ["AGENT-006", "DESIGN-006", "REPO-019", "TEST-001"],
@@ -350,7 +349,6 @@
           "crates/mmorpg-client/src/bindings.rs",
           "crates/mmorpg-client/src/controls.rs",
           "crates/mmorpg-client/src/gamepad.rs",
-          "crates/mmorpg-client/src/hud.rs",
           "crates/mmorpg-client/src/ui/**",
           "crates/mmorpg-presentation/src/minimap.rs",
           "crates/mmorpg-presentation/src/units/mod.rs",

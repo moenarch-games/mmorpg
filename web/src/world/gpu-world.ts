@@ -54,7 +54,7 @@ export type GpuWorldReport = {
   pipelinesCompiling: number;
   /** Main-thread milliseconds of entering the zone, by step, and of the warm-up before it (#1455). */
   entry: {
-    sceneryMs: number; sceneMs: number; presentationMs: number; uploadBuildMs: number; uploadMs: number; uploadFrames: number;
+    presentationMs: number; uploadBuildMs: number; uploadMs: number; uploadFrames: number;
     /** `state`: 0 none, 1 running, 2 done, 3 ended by entering first. */
     warm: { state: number; ms: number; longestMs: number; viewerDecodeMs: number; pieces: number };
   };

@@ -281,10 +281,6 @@ pub struct PageStatus {
 /// Main-thread milliseconds of entering a zone, by step (#1455).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EntryTimes {
-    /// Composing the zone's scenery from its content.
-    pub scenery_ms: f64,
-    /// Building the static scene from that scenery.
-    pub scene_ms: f64,
     /// Creating the viewer's presentation.
     pub presentation_ms: f64,
     /// Building frames while the static world uploaded, and the uploads themselves, over
@@ -1021,7 +1017,6 @@ impl App for PageWorld {
                     &gpu.queue,
                     target,
                     &stage.frame,
-                    &[],
                     stage.camera,
                 ) {
                     Ok(()) => {
@@ -1068,7 +1063,7 @@ impl App for PageWorld {
         }
         match state
             .frame
-            .render(&gpu.device, &gpu.queue, target, &frame, &[], view)
+            .render(&gpu.device, &gpu.queue, target, &frame, view)
         {
             Ok(()) => {
                 self.presented = Some((view, [info.width.max(1), info.height.max(1)]));

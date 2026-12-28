@@ -351,25 +351,19 @@ pub(super) type ClipFamily = (&'static str, &'static str, FamilyClips);
 
 /// A figure's shared clips (#898, asset-tooling #733): the base family, decoded with every model
 /// that plays them, and each other family's embedded file, decoded on the first use of one of its
-/// clips. A release without families decodes its combined file up front.
+/// clips.
 pub(super) struct ClipLibrary {
     base: Vec<u8>,
     families: Vec<(&'static [u8], FamilyClips)>,
 }
 
 impl ClipLibrary {
-    /// From a figure's `CLIP_FAMILIES` and `CLIPS` (the combined file), read through `file`.
-    fn new(
-        families: &'static [ClipFamily],
-        combined: &str,
-        file: impl Fn(&str) -> &'static [u8],
-    ) -> Self {
-        let Some((_, base, _)) = families.iter().find(|(family, ..)| *family == "base") else {
-            return Self {
-                base: packed_glb(file(combined)),
-                families: Vec::new(),
-            };
-        };
+    /// From a figure's `CLIP_FAMILIES`, read through `file`.
+    fn new(families: &'static [ClipFamily], file: impl Fn(&str) -> &'static [u8]) -> Self {
+        let (_, base, _) = families
+            .iter()
+            .find(|(family, ..)| *family == "base")
+            .expect("a figure publishes its base clip family");
         Self {
             base: packed_glb(file(base)),
             families: families
@@ -4351,13 +4345,7 @@ fn ranger_model(path: &str) -> Vec<u8> {
 /// The male figure's shared clip library (#898), its base family decoded once.
 fn ranger_clips() -> &'static ClipLibrary {
     static CLIPS: OnceLock<ClipLibrary> = OnceLock::new();
-    CLIPS.get_or_init(|| {
-        ClipLibrary::new(
-            ranger_bundle::CLIP_FAMILIES,
-            ranger_bundle::CLIPS,
-            ranger_file,
-        )
-    })
+    CLIPS.get_or_init(|| ClipLibrary::new(ranger_bundle::CLIP_FAMILIES, ranger_file))
 }
 
 /// The model file of an imported unit kind at `level`: asset-tooling's Ranger humanoid for
@@ -4439,16 +4427,14 @@ pub(super) fn attachments_ready(
 }
 
 /// The published durations drive the presenter's humanoid playback before a particular body is decoded.
-pub(super) fn ranger_durations() -> Option<impl Iterator<Item = (String, f32)>> {
-    (!ranger_bundle::CLIP_FAMILIES.is_empty()).then(|| {
-        ranger_bundle::CLIP_FAMILIES
-            .iter()
-            .flat_map(|(_, _, clips)| {
-                clips
-                    .iter()
-                    .map(|(name, duration)| ((*name).to_owned(), *duration))
-            })
-    })
+pub(super) fn ranger_durations() -> impl Iterator<Item = (String, f32)> {
+    ranger_bundle::CLIP_FAMILIES
+        .iter()
+        .flat_map(|(_, _, clips)| {
+            clips
+                .iter()
+                .map(|(name, duration)| ((*name).to_owned(), *duration))
+        })
 }
 
 pub(super) fn ranger_model_ready() -> bool {
@@ -4473,14 +4459,13 @@ pub(super) fn asset_ready(kind: Kind) -> bool {
 /// Whether [`asset_at`] can decode `kind` at `level` now (#1704).
 pub(super) fn asset_ready_at(kind: Kind, level: u8) -> bool {
     match kind.entry_key() {
-        None if ranger_durations().is_some() => {
+        None => {
             let files = ranger_bundle::files();
             files.ready(ranger_bundle::MOTIONS)
                 & files.ready(ranger_bundle::SOCKETS)
                 & files.ready(ranger_bundle::APPEARANCE)
                 & ranger_female_bundle::files().ready(ranger_female_bundle::APPEARANCE)
         }
-        None => ranger_model_ready(),
         Some(_) => entry_path(kind, level).is_some_and(|(path, files)| files.ready(path)),
     }
 }

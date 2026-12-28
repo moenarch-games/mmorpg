@@ -294,11 +294,9 @@ impl Presentation {
 
     /// The imported model of `kind` is decoded: its units can now appear.
     fn kind_loaded(&mut self, kind: Kind) {
-        if kind == Kind::Ranger
-            && !crate::bundled::holds_all()
-            && let Some(clips) = skinned::ranger_durations()
-        {
-            self.units_presenter.model_ready(kind, clips);
+        if kind == Kind::Ranger && !crate::bundled::holds_all() {
+            self.units_presenter
+                .model_ready(kind, skinned::ranger_durations());
         } else {
             self.units_presenter
                 .model_ready(kind, skinned::asset(kind).model.clip_durations());
@@ -1865,31 +1863,6 @@ fn dressed(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<Dresse
         mmorpg_presentation::units::imported::Figure::Male,
         false,
     ))
-}
-
-#[cfg(test)]
-pub(crate) fn observed_imported_draws(count: usize, time: f32) -> Vec<crate::world::SceneDraw> {
-    use mmorpg_presentation::units::{imported::Kind, kit::Frame};
-    let model = &skinned::asset(Kind::Ranger).model;
-    (0..count)
-        .flat_map(|unit| {
-            model.draws(
-                &format!("observed-{unit}").into(),
-                Frame {
-                    p: [(unit % 10) as f64 * 2.0, 0.0, (unit / 10) as f64 * 2.0],
-                    q: [0.0, 0.0, 0.0, 1.0],
-                },
-                1.8,
-                &[mmorpg_presentation::units::imported::Layer::single(
-                    Kind::Ranger.clips().idle,
-                    time,
-                )],
-                None,
-                &[],
-                mmorpg_presentation::units::sway::Swing::default(),
-            )
-        })
-        .collect()
 }
 
 #[cfg(test)]

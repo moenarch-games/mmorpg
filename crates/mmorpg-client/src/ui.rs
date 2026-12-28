@@ -392,47 +392,6 @@ impl GameUi {
         }
     }
 
-    /// Opens the appearance editor's `group` for evidence (#1374): on the female (`female`) or
-    /// male (`male`) roster character with `look` saved, or on the creation draft (`new`, a
-    /// female Ranger) wearing it.
-    #[cfg(test)]
-    pub(crate) fn show_creator_evidence(
-        &mut self,
-        who: &str,
-        group: mmorpg_client_model::creator::CreatorGroup,
-        look: mmorpg_core::Appearance,
-    ) {
-        let window = &mut self.roster;
-        let sex = if who == "male" {
-            Sex::Male
-        } else {
-            Sex::Female
-        };
-        window.selected = window
-            .roster
-            .characters
-            .iter()
-            .position(|character| character.sex == sex);
-        if who == "new" {
-            window.selected = None;
-            window.class = PlayerClass::Ranger;
-            window.sex = Sex::Female;
-            window.name = "Wren".to_owned();
-            window.look = mmorpg_client_model::creator::LookSession::new(look);
-            window.look_of = None;
-            window.step = mmorpg_client_model::creator::CreationStep::of_group(group);
-        } else if let Some(index) = window.selected {
-            window.roster.set_look(index, look).unwrap();
-        }
-        if group == mmorpg_client_model::creator::CreatorGroup::Hair {
-            match window.selected {
-                Some(index) => window.roster.set_headwear(index, Headwear::NoHat).unwrap(),
-                None => window.headwear = Headwear::NoHat,
-            }
-        }
-        window.editor.select(group);
-    }
-
     /// A new connection epoch: sheets and pending interface choices restart.
     pub fn reset(&mut self) {
         self.floating.clear();

@@ -161,6 +161,7 @@ fn network_hosts_never_link_presentation_client_rules_or_the_local_host() {
             CLIENT_MODEL,
             LOCAL_HOST,
             "mmorpg-wasm",
+            "input-bindings-core",
         ],
     );
 }

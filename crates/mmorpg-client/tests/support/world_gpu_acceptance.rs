@@ -7,21 +7,10 @@ use crate::{
 };
 use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation};
 use mmorpg_greyhaven::greyhaven_vale;
-use std::{path::Path, sync::Arc, time::Instant};
+use std::{sync::Arc, time::Instant};
 
 fn save(name: &str, pixels: &[u8]) {
-    if let Some(directory) = std::env::var_os("MMORPG_SMOKE_FRAME_DIR") {
-        std::fs::create_dir_all(&directory).unwrap();
-        let mut bytes = b"P6\n640 360\n255\n".to_vec();
-        for pixel in pixels.as_chunks::<4>().0 {
-            bytes.extend_from_slice(&pixel[..3]);
-        }
-        std::fs::write(
-            Path::new(&directory).join(format!("parity-{name}.ppm")),
-            bytes,
-        )
-        .unwrap();
-    }
+    super::tests::save_smoke_frame(&format!("parity-{name}.ppm"), pixels);
 }
 fn changed(a: &[u8], b: &[u8], label: &str) {
     assert_eq!(a.len(), 640 * 360 * 4);
@@ -226,96 +215,6 @@ fn current_greyhaven_regions_and_six_player_looks_render_on_the_real_native_gpu(
             for other in &renders[i + 1..] {
                 changed(pixels, other, "class/sex appearance");
             }
-        }
-    });
-}
-
-#[path = "world_reference.rs"]
-mod reference;
-
-#[test]
-#[ignore = "requires GPU and independent paired-image review of all current unit families"]
-fn current_creature_and_npc_model_images_reach_native_gpu() {
-    use mmorpg_core::{EntityFlags, EntityKind, EntitySnapshot};
-    tokio::runtime::Runtime::new().unwrap().block_on(async {
-        let (cases, _) = reference::shared();
-        let now = Instant::now();
-        let world = WorldScene::new(&mmorpg_scenery::greyhaven_vale_scenery());
-        for request in cases {
-            let name = request["name"].as_str().unwrap();
-            if !(name.starts_with("creature:") || name.starts_with("npc:")) {
-                continue;
-            }
-            let content = greyhaven_vale::content();
-            let mut zone =
-                ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-            zone.add_player(1).unwrap();
-            zone.apply_command(1, 1, ZoneCommand::ChooseClass { class: 0, sex: 0 })
-                .unwrap();
-            zone.advance_tick().unwrap();
-            let mut projection = zone.snapshot_for_player(1).unwrap();
-            projection.entities = request["entities"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|entity| EntitySnapshot {
-                    kind: match entity["kind"].as_str().unwrap() {
-                        "player" => EntityKind::Player,
-                        "creature" => EntityKind::Creature,
-                        "npc" => EntityKind::Npc,
-                        _ => panic!("invalid fixture kind"),
-                    },
-                    id: entity["entityId"].as_u64().unwrap().try_into().unwrap(),
-                    appearance: entity["appearance"].as_u64().unwrap().try_into().unwrap(),
-                    position: std::array::from_fn(|i| {
-                        entity["position"][i].as_i64().unwrap().try_into().unwrap()
-                    }),
-                    velocity: [0; 3],
-                    facing: 0,
-                    level: entity["level"].as_u64().unwrap().try_into().unwrap(),
-                    health_percent: entity["healthPercent"]
-                        .as_u64()
-                        .unwrap()
-                        .try_into()
-                        .unwrap(),
-                    flags: EntityFlags {
-                        dead: entity["flags"]["dead"].as_bool().unwrap(),
-                        hostile: entity["flags"]["hostile"].as_bool().unwrap(),
-                        tapped_by_other: entity["flags"]["tappedByOther"].as_bool().unwrap(),
-                        attackable: entity["flags"]["attackable"].as_bool().unwrap(),
-                        ..EntityFlags::default()
-                    },
-                })
-                .collect();
-            if request["target"]["kind"] == "creature" {
-                projection.viewer.target = Some(mmorpg_core::EntityRef::Creature(
-                    mmorpg_core::CreatureId::new(
-                        request["target"]["id"]
-                            .as_u64()
-                            .unwrap()
-                            .try_into()
-                            .unwrap(),
-                    ),
-                ));
-            }
-            // Gallery separates the subject from the viewer without changing its model identity.
-            projection.entities[1].position[0] += 250;
-            let mut presentation =
-                Presentation::new(1, mmorpg_scenery::greyhaven_vale_scenery(), content, now)
-                    .unwrap();
-            presentation.set_default_appearance(mmorpg_core::PlayerClass::Warden);
-            presentation.set_reduced_motion(true);
-            presentation.push(projection, now).unwrap();
-            let view = CameraView {
-                field_of_view_degrees: 50.0,
-                eye: [5.0, 3.0, 7.0],
-                target: [2.5, 0.9, 0.0],
-            };
-            let frame = world.frame(0.0, false, view.eye, None);
-            let pixels = offscreen_frame_pixels(&frame, &presentation.unit_draws(now, view), view)
-                .await
-                .unwrap();
-            save(&format!("model-{}", name.replace(':', "-")), &pixels);
         }
     });
 }

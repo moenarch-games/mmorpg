@@ -1,7 +1,6 @@
 //! The application's renderer-neutral draw frames on render-engine (#529): meshes and
 //! materials live in its `World` behind stable handles, the lighting is its physical `Scene`
-//! (sun, moon, sky, cascaded shadows, sky ambient light, fog, point lights), and the combat HUD
-//! is drawn over its tone-mapped output.
+//! (sun, moon, sky, cascaded shadows, sky ambient light, fog, point lights).
 use super::{
     ClientError,
     particles::{Effects, STEP_SECONDS},
@@ -10,10 +9,9 @@ use super::{
 use crate::{
     camera::CameraView,
     environment::Lighting,
-    hud::{HudRect, MAX_HUD_RECTS},
+    srgb::decode as linear,
     world::{DrawBatch, DrawMaterial, DrawSkin, DrawTexture, SceneDraw, WaterSurface, WorldFrame},
 };
-use bytemuck::{Pod, Zeroable};
 use mmorpg_presentation::{
     ground::{Ground, Layer, MASK_CUTOFF, OVERLAY_ALPHA},
     lighting::{self, SceneLight},
@@ -79,14 +77,6 @@ pub const SUN_SHADOWS: SunShadows = SunShadows {
     cascade_update_intervals: lighting::CASCADE_UPDATE_INTERVALS,
 };
 
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct HudInstance {
-    min: [f32; 2],
-    max: [f32; 2],
-    color: [f32; 3],
-}
-
 struct CachedMesh {
     id: MeshId,
     /// A skinned draw's simplified levels (#1335, #1709): its shadow proxies per sun cascade
@@ -148,13 +138,6 @@ fn drawn(draw: &SceneDraw) -> bool {
     draw.material.opacity > 0. && !draw.mesh.indices().is_empty()
 }
 
-fn linear(c: f32) -> f32 {
-    if c <= 0.04045 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
-}
 fn linear3(c: [f32; 3]) -> Vec3 {
     Vec3::from(c.map(linear))
 }
@@ -1587,11 +1570,6 @@ pub(super) struct FrameRenderer {
     training_drawn: Vec<(mmorpg_core::CreatureId, crate::world::NatureDraw)>,
     /// This frame's listed (not retained) instances; the allocation is kept across frames.
     instances: Vec<Instance>,
-    hud_pipeline: wgpu::RenderPipeline,
-    hud_buffer: wgpu::Buffer,
-    /// Mesh uploads (new or rewritten), reuses, uploaded vertex bytes and palette uploads.
-    #[cfg(test)]
-    observation: [u64; 4],
     /// The last frame's CPU spans and work counts (#692).
     #[cfg(test)]
     profile: super::profile::FrameProfile,
@@ -1648,46 +1626,6 @@ impl FrameRenderer {
         // otherwise (render-engine#94, #725): each fragment shades only its cluster's point
         // lights instead of all of Greyhaven's lamps and campfires.
         let mut viewport = Viewport::new(&renderer, width, height);
-        let hud_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("combat HUD"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../hud.wgsl").into()),
-        });
-        let hud_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("combat HUD"),
-            bind_group_layouts: &[],
-            immediate_size: 0,
-        });
-        const HA: [wgpu::VertexAttribute; 3] =
-            wgpu::vertex_attr_array![0=>Float32x2,1=>Float32x2,2=>Float32x3];
-        let hud_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("combat HUD"),
-            layout: Some(&hud_layout),
-            vertex: wgpu::VertexState {
-                module: &hud_shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: mem::size_of::<HudInstance>() as u64,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &HA,
-                })],
-            },
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &hud_shader,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: renderer.pipeline_cache(),
-        });
         let quality = QualityProfile::High.resolve(&renderer.capabilities());
         // High's local reflections on water (#1530); `set_quality` keeps them to the profile.
         viewport.set_water_reflections(&renderer, water_reflections(QualityProfile::High));
@@ -1736,15 +1674,6 @@ impl FrameRenderer {
             nature_scratch: Vec::new(),
             training_drawn: Vec::new(),
             instances: Vec::new(),
-            hud_pipeline,
-            hud_buffer: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("combat HUD"),
-                size: (MAX_HUD_RECTS * mem::size_of::<HudInstance>()) as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
-            #[cfg(test)]
-            observation: [0; 4],
             #[cfg(test)]
             profile: Default::default(),
             #[cfg(test)]
@@ -1894,19 +1823,8 @@ impl FrameRenderer {
     }
 
     #[cfg(test)]
-    pub(super) fn observation(&self) -> ([u64; 4], usize) {
-        (self.observation, self.meshes.len())
-    }
-
-    #[cfg(test)]
     pub(super) fn environment_emitter_count(&self) -> usize {
         self.effects.environment_emitters()
-    }
-
-    /// The running ambient-life emitters and the sites their last choice looked at (#1698).
-    #[cfg(test)]
-    pub(super) fn ambient_life(&self) -> (usize, usize) {
-        self.effects.life()
     }
 
     #[cfg(test)]
@@ -2020,7 +1938,7 @@ impl FrameRenderer {
 
     /// Review only (#1698): draws without ambient occlusion, bloom, the fog's sun glow and the
     /// ambient life, for before/after shots in one build. Cheap every frame.
-    #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub(super) fn show_phase0(&mut self, shown: bool) {
         if shown != self.phase0 {
             self.phase0 = shown;
@@ -2085,7 +2003,7 @@ impl FrameRenderer {
     /// Review only (#1705): draws without phase 1's foliage wind, backlit leaves,
     /// alpha-to-coverage, kept back-face normals and colour grade, for before/after shots in
     /// one build. Cheap every frame.
-    #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub(super) fn show_phase1(&mut self, shown: bool) {
         if shown != self.phase1 {
             self.phase1 = shown;
@@ -2243,7 +2161,7 @@ impl FrameRenderer {
     /// Review only (#1530): draws the water as before Water v2, without its effects
     /// (render-engine#229), local reflections (#228) or underwater optics (#230), for
     /// before/after shots in one build; shown, the profile's water tier. Cheap every frame.
-    #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub(super) fn show_water_effects(&mut self, shown: bool) {
         if shown != self.water_v2 {
             self.water_v2 = shown;
@@ -2314,31 +2232,17 @@ impl FrameRenderer {
             // A review drawing figures without their authored levels (#1735) remakes the runtime
             // ones; a shipped mesh is always drawn the one way.
             if cached.source.ptr_eq(&source) && cached.authored == authored {
-                #[cfg(test)]
-                {
-                    self.observation[1] += 1;
-                }
                 return (cached.id, cached.levels);
             }
             cached.source = source;
             cached.authored = authored;
             let data = mesh_data_of(mesh, draw);
-            #[cfg(test)]
-            {
-                self.observation[0] += 1;
-                self.observation[2] += (data.positions.len() * 64 + data.indices.len() * 4) as u64;
-            }
             self.world.set_mesh(cached.id, &data);
             shadow::remove_proxies(&mut self.world, cached.levels.proxies);
             cached.levels = proxies(&mut self.world, draw, &data);
             return (cached.id, cached.levels);
         }
         let data = mesh_data_of(mesh, draw);
-        #[cfg(test)]
-        {
-            self.observation[0] += 1;
-            self.observation[2] += (data.positions.len() * 64 + data.indices.len() * 4) as u64;
-        }
         let id = self.world.add_mesh(&data);
         let levels = proxies(&mut self.world, draw, &data);
         self.meshes.insert(
@@ -2367,7 +2271,7 @@ impl FrameRenderer {
             palette.clear();
             palette.extend(skin.palette.iter().map(Mat4::from_cols_array));
         };
-        let cached = match skins.get_mut(&skin.figure) {
+        match skins.get_mut(&skin.figure) {
             Some(cached) => {
                 cached.used = true;
                 if std::ptr::addr_eq(cached.palette.as_ptr(), Arc::as_ptr(&skin.palette)) {
@@ -2391,12 +2295,7 @@ impl FrameRenderer {
                 );
                 id
             }
-        };
-        #[cfg(test)]
-        {
-            self.observation[3] += 1;
         }
-        cached
     }
 
     fn material(&mut self, material: &DrawMaterial) -> MaterialId {
@@ -2841,12 +2740,8 @@ impl FrameRenderer {
         queue: &wgpu::Queue,
         target: &wgpu::TextureView,
         frame: &WorldFrame,
-        hud: &[HudRect],
         view: CameraView,
     ) -> Result<(), ClientError> {
-        if hud.len() > MAX_HUD_RECTS {
-            return Err("too many combat HUD rectangles".into());
-        }
         #[cfg(test)]
         let resolving = web_time::Instant::now();
         self.instances.clear();
@@ -2986,17 +2881,6 @@ impl FrameRenderer {
         {
             self.profile.prepare = started.elapsed();
         }
-        let hud_instances: Vec<_> = hud
-            .iter()
-            .map(|r| HudInstance {
-                min: r.min,
-                max: r.max,
-                color: r.color,
-            })
-            .collect();
-        if !hud_instances.is_empty() {
-            queue.write_buffer(&self.hud_buffer, 0, bytemuck::cast_slice(&hud_instances));
-        }
         // The dynamic render scale times the frame on the GPU; the test profile's own timer
         // takes the timestamps there instead.
         #[cfg(not(test))]
@@ -3035,27 +2919,6 @@ impl FrameRenderer {
             {
                 timer.resolve(&mut encoder);
             }
-        }
-        if !hud_instances.is_empty() {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("combat HUD"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(&self.hud_pipeline);
-            pass.set_vertex_buffer(0, self.hud_buffer.slice(..));
-            pass.draw(0..6, 0..u32::try_from(hud_instances.len())?);
         }
         queue.submit([encoder.finish()]);
         if let Some((control, Some(timer))) = &mut self.auto_scale {
@@ -3188,11 +3051,10 @@ mod tests {
     }
 
     #[test]
-    fn unnormalled_meshes_are_flat_shaded_with_linear_vertex_colors() {
+    fn unnormalled_meshes_are_flat_shaded() {
         let mesh = Mesh::unit_cube();
         let data = mesh_data(&mesh);
         assert_eq!(data.positions.len(), data.indices.len());
         assert_eq!(data.normals.len(), data.positions.len());
-        assert!(data.colors.is_empty() || data.colors.len() == data.positions.len());
     }
 }
