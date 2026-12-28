@@ -16,7 +16,16 @@ use mmorpg_game_server::{
 use mmorpg_greyhaven::content_for_zone;
 
 /// Stopped-world fixtures for previous content and layout boundaries, newest first.
-const FIXTURES: [&str; 10] = [
+const FIXTURES: [&str; 19] = [
+    "greyhaven-6efc39",
+    "greyhaven-00c942",
+    "greyhaven-c159ec",
+    "greyhaven-1cc8f1",
+    "greyhaven-dcdff3",
+    "greyhaven-334547",
+    "greyhaven-7d0044",
+    "greyhaven-d67487",
+    "greyhaven-b87e12",
     "greyhaven-7d5ec4",
     "greyhaven-d95323",
     "greyhaven-4235a0",
