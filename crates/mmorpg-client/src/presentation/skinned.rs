@@ -1144,11 +1144,20 @@ impl Model {
             order,
             primitives,
             slots: model_slots,
+            chains: OnceLock::new(),
+            binds: OnceLock::new(),
+            rests: OnceLock::new(),
             clips: Arc::new(clips),
             names,
             joints,
+            floor: 0.,
+            height: 1.,
+            centre: [0.; 2],
+            head: None,
             figure: library.is_some(),
-            ..Self::empty()
+            lift: 1.,
+            lods: None,
+            level_binds: Arc::from([]),
         };
         let (mut min, mut max) = ([f32::MAX; 3], [f32::MIN; 3]);
         let rest_pose = model.globals(&[Layer::single(rest_clip, 0.)]);
@@ -2081,7 +2090,7 @@ impl Model {
 
     /// A model of nothing: what stands for an entry whose files are not at hand (#1470) while
     /// a look is tried, so the try runs to its end; it is never kept or drawn
-    /// (`crate::bundled::attempt`). [`Self::parse`] starts from its defaults.
+    /// (`crate::bundled::attempt`).
     fn empty() -> Self {
         Self {
             rest: Vec::new(),

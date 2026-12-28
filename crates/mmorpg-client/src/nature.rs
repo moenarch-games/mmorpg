@@ -201,7 +201,7 @@ fn sources() -> &'static [Source] {
     })
 }
 
-/// The library's entries in library-index order: [`sources`]' keys, then the single-level kits'
+/// The library's entries in library-index order: `sources`' keys, then the single-level kits'
 /// (`<key>` and `<key>/<variant>`, [`kit_entries`]), which have no [`lods`].
 #[must_use]
 pub fn entries() -> Vec<&'static str> {
