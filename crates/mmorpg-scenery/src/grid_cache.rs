@@ -28,11 +28,7 @@ pub fn encode(scenery: &Scenery) -> Vec<u8> {
             out.extend_from_slice(&height.to_le_bytes());
         }
         for biome in &grid.biomes {
-            let index = crate::Biome::VARIANTS
-                .iter()
-                .position(|known| known == biome)
-                .expect("every biome is listed");
-            out.push(index as u8);
+            out.push(biome.id());
         }
         for color in &grid.colors {
             out.extend_from_slice(color);

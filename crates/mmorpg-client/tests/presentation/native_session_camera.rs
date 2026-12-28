@@ -133,8 +133,10 @@ fn ground_sampler_matches_independent_four_metre_triangle_barycentres() {
             {
                 continue;
             }
-            let vertices = [(c, r), (c, r + 1), (c + 1, r), (c + 1, r + 1)]
-                .map(|(c, r)| grid.vertex(c, r).unwrap().0);
+            let vertices = [(c, r), (c, r + 1), (c + 1, r), (c + 1, r + 1)].map(|(c, r)| {
+                let [x, z] = grid.sample_xz(c, r);
+                [x, grid.heights[r * grid.columns + c], z]
+            });
             let range = vertices.iter().map(|v| v[1]).max().unwrap()
                 - vertices.iter().map(|v| v[1]).min().unwrap();
             if steep.as_ref().is_none_or(|(best, _)| range > *best) {
