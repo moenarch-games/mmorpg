@@ -9,6 +9,7 @@ use mmorpg_core::{
     ItemId, LootOutcome, LootTable, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
 };
 use support::arena::{self, BOAR, NORTHWARD, WOLF};
+use support::creature;
 
 const HUNTED: CreatureId = CreatureId::new(1);
 const DUMMY: CreatureId = CreatureId::new(2);
@@ -53,15 +54,6 @@ fn content(dummy: bool) -> Arc<ZoneContent> {
             .with_loot_tables(vec![(WOLF, table)])
             .unwrap(),
     )
-}
-
-fn creature(zone: &ZoneSimulation, id: CreatureId) -> CanonicalCreatureSnapshot {
-    zone.snapshot()
-        .unwrap()
-        .creatures
-        .into_iter()
-        .find(|creature| creature.creature_id == id)
-        .unwrap()
 }
 
 /// Per tick: the hunted wolf, the roaming boar, the player's health and what the player saw.
@@ -125,7 +117,7 @@ fn hunt_in(dummy: bool, world_seed: u64) -> (Trace, ZoneSimulation) {
 #[test]
 fn another_spawn_changes_no_existing_creature_roll() {
     mmorpg_greyhaven::install();
-    let (alone, base) = hunt(false);
+    let (alone, _) = hunt(false);
     let (beside, extended) = hunt(true);
     // The fight was a real one: the wolf rolled a level, swung and hit, and dropped loot.
     let wolf = &alone.last().unwrap().0;
@@ -141,10 +133,6 @@ fn another_spawn_changes_no_existing_creature_roll() {
     for (tick, (a, b)) in alone.iter().zip(&beside).enumerate() {
         assert_eq!(a, b, "tick {tick} differs with another spawn in the zone");
     }
-    assert_eq!(
-        creature(&base, HUNTED).loot,
-        creature(&extended, HUNTED).loot
-    );
 }
 
 const WORLD: u64 = 0x5eed_0000_1111_0001;

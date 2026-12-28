@@ -1,10 +1,12 @@
 //! The Bandit Highlands' Redbrand garrison (#502): spawned on the region's real ground, clear of
 //! every collider, idling without getting stuck, and inside the protocol's entity packet budget.
+use super::marsh_creatures::{most_visible, reached_colliders};
+
 use std::collections::BTreeMap;
 
 use mmorpg_core::physics::to_units;
-use mmorpg_core::{CreatureSpawn, INTEREST_RADIUS_UNITS, ZoneId, ZoneSimulation};
-use mmorpg_greyhaven::greyhaven_vale::{self, highland_bandits, highlands, ids};
+use mmorpg_core::{CreatureSpawn, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale::{self, highland_bandits, highlands};
 
 /// `MAX_WIRE_ENTITIES` in `mmorpg-protocol`: the entity records one projection can carry.
 const WIRE_ENTITIES: usize = 32;
@@ -62,30 +64,13 @@ fn the_garrison_holds_the_stronghold_the_trail_and_the_lookout() {
 fn the_garrison_stands_clear_of_every_collider() {
     let content = greyhaven_vale::content();
     let definition = content.definition();
-    let solid: Vec<_> = definition
-        .colliders()
-        .iter()
-        .filter(|collider| {
-            collider.id != ids::GROUND && !ids::BOUNDARY_WALLS.contains(&collider.id)
-        })
-        .collect();
-    for spawn in garrison(&content) {
+    let garrison = garrison(&content);
+    let violations = reached_colliders(&content, &garrison);
+    assert!(violations.is_empty(), "{violations:#?}");
+    for spawn in garrison {
         let template = content.creature_template(spawn.template).unwrap();
-        // The whole wander disc plus the body must miss every collider's XZ box, so no
-        // idle wander can walk into a wall, a tent or the keep.
         let reach = spawn.wander_radius + template.half_extents[0].max(template.half_extents[2]);
         let [x, z] = spawn.position;
-        for collider in &solid {
-            let [cx, _, cz] = collider.position;
-            let [hx, _, hz] = collider.half_extents;
-            let gap = ((x - cx).abs() - hx).max((z - cz).abs() - hz);
-            assert!(
-                gap >= reach,
-                "spawn {} reaches collider {} (gap {gap}, reach {reach})",
-                spawn.id.get(),
-                collider.id
-            );
-        }
         // The disc rises no more than 1:2 across its diameter: walkable ground everywhere.
         let heights = [
             definition.ground_at(x, z),
@@ -109,22 +94,11 @@ fn the_garrison_stands_clear_of_every_collider() {
 fn the_stronghold_stays_inside_the_entity_budget() {
     let content = greyhaven_vale::content();
     let (min, max) = highlands::STRONGHOLD;
-    let mut worst = 0;
-    for x in (min[0]..=max[0]).step_by(100) {
-        for z in (min[1]..=max[1]).step_by(100) {
-            let visible = content
-                .creature_spawns()
-                .iter()
-                .filter(|spawn| {
-                    let dx = i64::from(spawn.position[0] - x);
-                    let dz = i64::from(spawn.position[1] - z);
-                    let reach = i64::from(INTEREST_RADIUS_UNITS + spawn.wander_radius);
-                    dx * dx + dz * dz <= reach * reach
-                })
-                .count();
-            worst = worst.max(visible);
-        }
-    }
+    let (worst, _) = most_visible(
+        &content,
+        (min[0]..=max[0]).step_by(100),
+        (min[1]..=max[1]).step_by(100),
+    );
     assert!(
         worst + PLAYER_ROOM <= WIRE_ENTITIES,
         "{worst} creatures reach a viewer at the stronghold"

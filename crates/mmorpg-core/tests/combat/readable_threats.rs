@@ -39,12 +39,7 @@ fn content() -> Arc<ZoneContent> {
 }
 
 fn boar(zone: &ZoneSimulation) -> CanonicalCreatureSnapshot {
-    zone.snapshot()
-        .unwrap()
-        .creatures
-        .into_iter()
-        .find(|creature| creature.creature_id == TUSKER)
-        .unwrap()
+    support::creature(zone, TUSKER)
 }
 
 /// What the player saw in a tick, and where the boar stood.

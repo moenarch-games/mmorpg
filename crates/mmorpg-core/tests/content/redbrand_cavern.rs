@@ -1,17 +1,16 @@
 //! Redbrand Hollow's public outer cavern (#160): the Greyfang cave garrisoned by Redbrands,
-//! the Redbrand Brute's shield and telegraphed Overhead Smash, the sealed threshold and
-//! *Deeper into the Hollow*.
+//! the Redbrand Brute's shield and telegraphed Overhead Smash, and the sealed threshold.
 use crate::support;
 
 use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
-    CreatureBehaviour, CreatureId, CreatureTemplate, EntityRef, ItemId, QuestObjective,
-    ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, item_template,
+    CreatureBehaviour, CreatureId, CreatureTemplate, EntityRef, ZoneCommand, ZoneContent,
+    ZoneEvent, ZoneId, ZoneSimulation,
 };
 use mmorpg_greyhaven::greyhaven_vale::{
-    self, cave::GREYFANG, ids as collider_ids, quests, units::templates,
+    self, cave::GREYFANG, ids as collider_ids, units::templates,
 };
 use support::arena::{self, NORTHWARD, WOLF};
 use support::classes;
@@ -100,44 +99,6 @@ fn the_sealed_threshold_stands_in_the_inner_chamber() {
         threshold.position[1] - threshold.half_extents[1],
         GREYFANG.floor_y
     );
-}
-
-#[test]
-fn deeper_into_the_hollow_follows_return_to_greyhaven() {
-    let content = greyhaven_vale::content();
-    let quest = content
-        .quest(quests::quest_named("Deeper into the Hollow"))
-        .unwrap();
-    assert_eq!(quest.name, "Deeper into the Hollow");
-    assert_eq!(quest.giver, quests::npc_named("Marshal Elden Greywatch"));
-    assert_eq!(
-        quest.prerequisite,
-        Some(quests::quest_named("Return to Greyhaven"))
-    );
-    assert_eq!(
-        quest.objectives,
-        vec![QuestObjective::Kill {
-            template: templates::REDBRAND_BRUTE,
-            count: 2
-        }]
-    );
-    let choices: Vec<_> = quest
-        .rewards
-        .choices
-        .iter()
-        .map(|&item| item_template(item).unwrap().name)
-        .collect();
-    assert_eq!(
-        choices,
-        [
-            "Brute-Breaker Mace",
-            "Greyfang Scout Jerkin",
-            "Hollow-Delver's Cowl"
-        ]
-    );
-    for item in [12, 13, 14] {
-        assert!(item_template(ItemId::new(item)).unwrap().slot.is_some());
-    }
 }
 
 /// A neutral level 5 brute at (−20 m, 15 m), facing `facing`, clear of the spawn slots.

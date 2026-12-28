@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
-    CreatureLife, DAY_TICKS, EntityKind, EntityRef, PostureView, ZONE_START_TIME, ZoneCommand,
-    ZoneId, ZoneSimulation,
+    CreatureLife, DAY_TICKS, EntityKind, EntityRef, NpcId, PostureView, ZONE_START_TIME,
+    ZoneCommand, ZoneId, ZoneSimulation,
 };
 use mmorpg_greyhaven::greyhaven_vale::{self, hunt};
 use support::{arena, classes};
@@ -19,7 +19,7 @@ const ROGUE: u8 = 4;
 const CAMP: [i32; 2] = [-49_000, 78_900];
 
 /// The tick of `time` (ticks since midnight, from 08:00) on zone day `day`.
-fn tick_at(day: u64, time: u32) -> u64 {
+pub(super) fn tick_at(day: u64, time: u32) -> u64 {
     day * u64::from(DAY_TICKS) + u64::from(time - ZONE_START_TIME)
 }
 
@@ -33,7 +33,7 @@ fn days() -> (u64, u64) {
 }
 
 /// `zone` restored at `tick`, its state otherwise unchanged.
-fn at(zone: &ZoneSimulation, tick: u64) -> ZoneSimulation {
+pub(super) fn at(zone: &ZoneSimulation, tick: u64) -> ZoneSimulation {
     let mut state = zone.snapshot().unwrap();
     state.tick = tick;
     // A corpse left behind has been looted or has rotted by then.
@@ -46,37 +46,31 @@ fn at(zone: &ZoneSimulation, tick: u64) -> ZoneSimulation {
 }
 
 fn bear(zone: &ZoneSimulation) -> CreatureLife {
-    zone.snapshot()
-        .unwrap()
-        .creatures
-        .iter()
-        .find(|creature| creature.creature_id == hunt::BEAR)
-        .unwrap()
-        .life
+    crate::support::creature(zone, hunt::BEAR).life
 }
 
-/// Sela as a player arriving beside her now sees her: feet, posture and health.
-fn observe(zone: &ZoneSimulation) -> ([i32; 2], PostureView, u8) {
+/// `npc` as a player arriving 4 m beside them now sees them: feet, posture and health.
+pub(super) fn observe(zone: &ZoneSimulation, npc: NpcId) -> ([i32; 2], PostureView, u8) {
     let mut zone = at(zone, zone.snapshot().unwrap().tick);
-    let [x, z] = zone.npc_placement(hunt::HUNTER).unwrap().position;
+    let [x, z] = zone.npc_placement(npc).unwrap().position;
     zone.add_player(9).unwrap();
     let mut state = zone.snapshot().unwrap();
     let player = state.players.iter_mut().find(|p| p.player_id == 9).unwrap();
     let ground = zone.content().definition().ground_at(x + 400, z);
     player.position = mmorpg_core::physics::from_units([x + 400, ground + 100, z]);
     let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
-    // One tick moves her body, and the interest index with it, to where the clock puts her.
+    // One tick moves their body, and the interest index with it, to where the clock puts them.
     zone.advance_tick().unwrap();
     let view = zone.snapshot_for_player(9).unwrap();
-    let sela = view
+    let seen = view
         .entities
         .iter()
-        .find(|e| e.kind == EntityKind::Npc && e.id == hunt::HUNTER.get())
-        .expect("Sela is in view");
+        .find(|e| e.kind == EntityKind::Npc && e.id == npc.get())
+        .expect("the NPC is in view");
     (
-        [sela.position[0], sela.position[2]],
-        sela.flags.posture,
-        sela.health_percent,
+        [seen.position[0], seen.position[2]],
+        seen.flags.posture,
+        seen.health_percent,
     )
 }
 
@@ -99,7 +93,10 @@ fn unwatched_outings_end_by_the_day_and_a_helper_can_turn_a_confrontation() {
         hunt::GROUND
     );
     let home = at(&zone, tick_at(quiet, end + walk + 10));
-    assert_eq!(observe(&home), (CAMP, PostureView::Carrying, 100));
+    assert_eq!(
+        observe(&home, hunt::HUNTER),
+        (CAMP, PostureView::Carrying, 100)
+    );
 
     // A confrontation day with nobody near: the bear stands when she reaches the ground ...
     let mut zone = at(&fresh, tick_at(confrontation, arrival) - 1);
@@ -119,13 +116,16 @@ fn unwatched_outings_end_by_the_day_and_a_helper_can_turn_a_confrontation() {
     zone.advance_tick().unwrap();
     assert!(matches!(bear(&zone), CreatureLife::Despawned { .. }));
     let limping = at(&zone, tick_at(confrontation, end + walk / 2));
-    let (feet, posture, health) = observe(&limping);
+    let (feet, posture, health) = observe(&limping, hunt::HUNTER);
     assert_eq!((posture, health), (PostureView::Hurt, hunt_injured()));
     assert!(feet != CAMP && feet != hunt::GROUND, "{feet:?}");
     let resting = at(&zone, tick_at(confrontation, end + 2 * walk + 10));
-    assert_eq!(observe(&resting), (CAMP, PostureView::Hurt, hunt_injured()));
+    assert_eq!(
+        observe(&resting, hunt::HUNTER),
+        (CAMP, PostureView::Hurt, hunt_injured())
+    );
     let dusk = at(&zone, tick_at(confrontation, mmorpg_core::DUSK));
-    assert_eq!(observe(&dusk).1, PostureView::Free);
+    assert_eq!(observe(&dusk, hunt::HUNTER).1, PostureView::Free);
 
     // The same day, a Rogue kills the bear while she holds her ground: her catch comes home.
     let mut zone = fresh;
@@ -177,7 +177,10 @@ fn unwatched_outings_end_by_the_day_and_a_helper_can_turn_a_confrontation() {
         bear(&zone)
     );
     let home = at(&zone, tick_at(confrontation, end + walk + 10));
-    assert_eq!(observe(&home), (CAMP, PostureView::Carrying, 100));
+    assert_eq!(
+        observe(&home, hunt::HUNTER),
+        (CAMP, PostureView::Carrying, 100)
+    );
 }
 
 fn hunt_injured() -> u8 {

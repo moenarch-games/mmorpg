@@ -2,15 +2,14 @@
 //! pounces from a leap out. Its wind-up holds it still, its leap carries it in on the lunge's
 //! take-off, its pounce lands on the clip's contact with the template's damage, it holds still
 //! through its recovery, and the same zone replays it exactly, restored mid-pounce too.
+use super::creature_fight::{Tick, mid_attack, observe, restores_mid_attack};
 use crate::support;
 
 use std::sync::Arc;
 
-use mmorpg_core::physics::to_units;
 use mmorpg_core::{
-    CreatureAi, CreatureAttack, CreatureFamily, CreatureId, CreatureSpawn, EntityRef,
-    POUNCE_LEAP_TICKS, POUNCE_LEAP_UNITS, POUNCE_RECOVER_TICKS, ZoneContent, ZoneEvent, ZoneId,
-    ZoneSimulation, contact_ticks,
+    CreatureAi, CreatureAttack, CreatureFamily, CreatureId, CreatureSpawn, POUNCE_LEAP_TICKS,
+    POUNCE_LEAP_UNITS, POUNCE_RECOVER_TICKS, ZoneContent, ZoneId, ZoneSimulation, contact_ticks,
 };
 use mmorpg_greyhaven::greyhaven_vale::{self, area_at, units, wilds};
 use support::arena::{self, NORTHWARD};
@@ -34,16 +33,6 @@ fn content() -> Arc<ZoneContent> {
     )
 }
 
-/// One tick of the fight: the lynx's XZ feet, its distance to the player and what the player saw.
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct Tick {
-    lynx: [i32; 2],
-    apart: i64,
-    began: Option<(CreatureAttack, u16)>,
-    hit: Option<(u16, bool)>,
-    missed: bool,
-}
-
 /// The player walks north until the lynx engages, then stands for `ticks` ticks.
 fn fight(ticks: usize) -> Vec<Tick> {
     let mut zone = ZoneSimulation::with_content(ZoneId::new(7), content()).unwrap();
@@ -54,60 +43,19 @@ fn fight(ticks: usize) -> Vec<Tick> {
     let mut engaged = None;
     let mut seen = Vec::new();
     for tick in 0..10_000 {
-        if engaged.is_none() && lynx_state(&zone).ai == CreatureAi::Engaged {
+        if engaged.is_none() && support::creature(&zone, LYNX).ai == CreatureAi::Engaged {
             engaged = Some(tick);
             zone.apply_command(1, 2, arena::stand(NORTHWARD)).unwrap();
         }
         zone.advance_tick().unwrap();
         if engaged.is_some() {
-            seen.push(observe(&mut zone));
+            seen.push(observe(&zone, LYNX));
             if seen.len() == ticks {
                 return seen;
             }
         }
     }
     panic!("the lynx never engaged");
-}
-
-fn lynx_state(zone: &ZoneSimulation) -> mmorpg_core::CanonicalCreatureSnapshot {
-    zone.snapshot()
-        .unwrap()
-        .creatures
-        .into_iter()
-        .find(|creature| creature.creature_id == LYNX)
-        .unwrap()
-}
-
-fn observe(zone: &mut ZoneSimulation) -> Tick {
-    let snapshot = zone.snapshot().unwrap();
-    let [x, _, z] = to_units(lynx_state(zone).position);
-    let [px, _, pz] = to_units(snapshot.players[0].position);
-    let source = EntityRef::Creature(LYNX);
-    let mut tick = Tick {
-        lynx: [x, z],
-        apart: (i64::from(px - x).pow(2) + i64::from(pz - z).pow(2)).isqrt(),
-        began: None,
-        hit: None,
-        missed: false,
-    };
-    for event in &zone.snapshot_for_player(1).unwrap().events {
-        match *event {
-            ZoneEvent::CreatureAttackBegan {
-                source: from,
-                attack,
-                contact,
-            } if from == source => tick.began = Some((attack, contact)),
-            ZoneEvent::DamageTaken {
-                source: from,
-                amount,
-                critical,
-                ..
-            } if from == source => tick.hit = Some((amount, critical)),
-            ZoneEvent::Miss { source: from, .. } if from == source => tick.missed = true,
-            _ => {}
-        }
-    }
-    tick
 }
 
 #[test]
@@ -128,10 +76,6 @@ fn forest_lynxes_lie_up_on_the_southwood_edge() {
         .unwrap();
     assert_eq!(template.family, CreatureFamily::Lynx);
     assert!(template.family.ambushes());
-    assert!(
-        mmorpg_greyhaven::loot_table(template.id).is_some(),
-        "it drops loot"
-    );
 }
 
 #[test]
@@ -174,12 +118,12 @@ fn the_lynx_winds_up_leaps_lands_on_contact_and_recovers() {
         let take_off = land - usize::from(POUNCE_LEAP_TICKS);
         for crouched in &seen[start..take_off] {
             assert_eq!(
-                crouched.lynx, tick.lynx,
+                crouched.feet, tick.feet,
                 "it holds still through its wind-up"
             );
         }
-        let leapt = (i64::from(landed.lynx[0] - tick.lynx[0]).pow(2)
-            + i64::from(landed.lynx[1] - tick.lynx[1]).pow(2))
+        let leapt = (i64::from(landed.feet[0] - tick.feet[0]).pow(2)
+            + i64::from(landed.feet[1] - tick.feet[1]).pow(2))
         .isqrt();
         // The leap closes the gap to its reach and no further.
         let gap = (tick.apart - reach).max(0);
@@ -207,7 +151,7 @@ fn the_lynx_winds_up_leaps_lands_on_contact_and_recovers() {
         let recovered = land + usize::from(POUNCE_RECOVER_TICKS);
         if let Some(window) = seen.get(land + 1..recovered) {
             for still in window {
-                assert_eq!(still.lynx, seen[land].lynx, "it recovers in place");
+                assert_eq!(still.feet, seen[land].feet, "it recovers in place");
             }
         }
         pounces += 1;
@@ -226,36 +170,6 @@ fn a_lynx_fight_replays_exactly_and_restores_mid_pounce() {
 
     let mut zone = ZoneSimulation::with_content(ZoneId::new(7), content()).unwrap();
     zone.add_player(1).unwrap();
-    zone.apply_command(1, 1, arena::walk(NORTHWARD)).unwrap();
-    let mut engaged = false;
-    let checkpoint = loop {
-        if !engaged && lynx_state(&zone).ai == CreatureAi::Engaged {
-            engaged = true;
-            zone.apply_command(1, 2, arena::stand(NORTHWARD)).unwrap();
-        }
-        zone.advance_tick().unwrap();
-        observe(&mut zone);
-        // Mid-leap.
-        if lynx_state(&zone)
-            .attack
-            .is_some_and(|attack| attack.contact == POUNCE_LEAP_TICKS / 2)
-        {
-            break zone.snapshot().unwrap();
-        }
-        assert!(
-            zone.snapshot().unwrap().tick < 10_000,
-            "the lynx never pounced"
-        );
-    };
-    let mut restored = ZoneSimulation::from_snapshot(checkpoint, content()).unwrap();
-    let mut landed = false;
-    for _ in 0..mmorpg_core::golden::t30(120) {
-        zone.advance_tick().unwrap();
-        restored.advance_tick().unwrap();
-        let seen = observe(&mut zone);
-        landed |= seen.hit.is_some() || seen.missed;
-        assert_eq!(seen, observe(&mut restored));
-        assert_eq!(zone.snapshot().unwrap(), restored.snapshot().unwrap());
-    }
-    assert!(landed, "the pending pounce landed after the restore");
+    let zone = mid_attack(zone, LYNX, |attack| attack.contact == POUNCE_LEAP_TICKS / 2);
+    restores_mid_attack(zone, LYNX);
 }

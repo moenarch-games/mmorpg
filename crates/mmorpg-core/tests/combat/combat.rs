@@ -83,13 +83,7 @@ impl Session {
     }
 
     fn creature(&self, id: CreatureId) -> CanonicalCreatureSnapshot {
-        self.zone
-            .snapshot()
-            .unwrap()
-            .creatures
-            .into_iter()
-            .find(|creature| creature.creature_id == id)
-            .unwrap()
+        support::creature(&self.zone, id)
     }
 
     fn health(&self) -> u32 {

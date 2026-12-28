@@ -641,15 +641,7 @@ fn quest_items_drop_only_while_needed_and_the_turn_in_consumes_them() {
     state.players[0].quests.completed = [mmorpg_core::QuestId::new(1)].into();
     run.zone = ZoneSimulation::from_snapshot(state, Arc::clone(run.zone.content())).unwrap();
     run.kill(FIRST_BOAR);
-    let corpse = |run: &Run, creature| {
-        run.zone
-            .snapshot()
-            .unwrap()
-            .creatures
-            .into_iter()
-            .find(|record| record.creature_id == creature)
-            .unwrap()
-    };
+    let corpse = |run: &Run, creature| support::creature(&run.zone, creature);
     assert_eq!(
         corpse(&run, FIRST_BOAR)
             .loot

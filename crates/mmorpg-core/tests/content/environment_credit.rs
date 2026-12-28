@@ -176,13 +176,7 @@ fn roll(zone: &mut ZoneSimulation, pusher: Option<u32>) -> Vec<ZoneEvent> {
 }
 
 fn boar_health(zone: &ZoneSimulation) -> u32 {
-    zone.snapshot()
-        .unwrap()
-        .creatures
-        .iter()
-        .find(|creature| creature.creature_id == BOAR_ID)
-        .unwrap()
-        .health
+    crate::support::creature(zone, BOAR_ID).health
 }
 
 #[test]

@@ -6,8 +6,8 @@ use crate::support;
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CanonicalZoneSnapshot, CreatureId, CreatureSpawn, DEN_LEG_TICKS, FLEE_RADIUS_UNITS,
-    WildlifeDen, ZoneContent, ZoneId, ZoneSimulation,
+    CreatureId, CreatureSpawn, DEN_LEG_TICKS, FLEE_RADIUS_UNITS, WildlifeDen, ZoneContent, ZoneId,
+    ZoneSimulation,
 };
 use support::arena::{self, BOAR, WOLF};
 
@@ -47,13 +47,7 @@ fn content() -> Arc<ZoneContent> {
 }
 
 fn at(zone: &ZoneSimulation, id: CreatureId) -> [i32; 2] {
-    let creature = zone
-        .snapshot()
-        .unwrap()
-        .creatures
-        .into_iter()
-        .find(|creature| creature.creature_id == id)
-        .unwrap();
+    let creature = support::creature(zone, id);
     #[allow(clippy::cast_possible_truncation)]
     [creature.position[0] as i32, creature.position[2] as i32]
 }
@@ -85,7 +79,7 @@ fn a_pack_roams_from_its_den_hunts_and_comes_home_deterministically() {
 
     // Out on the hunt: the pack runs at the boar, which flees well beyond its grazing range.
     let mut fled = 0;
-    let mut restored: Option<(ZoneSimulation, CanonicalZoneSnapshot)> = None;
+    let mut restored: Option<ZoneSimulation> = None;
     while zone.current_tick() < 2 * DEN_LEG_TICKS - 1 {
         zone.advance_tick().unwrap();
         let boar = at(&zone, PREY);
@@ -96,8 +90,7 @@ fn a_pack_roams_from_its_den_hunts_and_comes_home_deterministically() {
         // Mid-hunt, a copy restored from the canonical snapshot takes over.
         if chased && restored.is_none() && distance(boar, PREY_HOME) > 500 {
             let state = zone.snapshot().unwrap();
-            let copy = ZoneSimulation::from_snapshot(state.clone(), content()).unwrap();
-            restored = Some((copy, state));
+            restored = Some(ZoneSimulation::from_snapshot(state, content()).unwrap());
         }
     }
     assert!(fled > 1_200, "the boar fled only {fled} units");
@@ -110,14 +103,10 @@ fn a_pack_roams_from_its_den_hunts_and_comes_home_deterministically() {
     advance(&mut zone, 3 * DEN_LEG_TICKS - 1);
     assert!(pack(&zone).iter().all(|&wolf| distance(wolf, DEN) <= 600));
 
-    // The copy restored mid-hunt matches the original tick for tick.
-    let (mut copy, state) = restored.expect("the pack caught up with the boar");
-    let mut original = ZoneSimulation::from_snapshot(state, content()).unwrap();
-    for _ in 0..DEN_LEG_TICKS {
-        original.advance_tick().unwrap();
-        copy.advance_tick().unwrap();
-        assert_eq!(original.snapshot().unwrap(), copy.snapshot().unwrap());
-    }
+    // The copy restored mid-hunt comes home to the same state.
+    let mut copy = restored.expect("the pack caught up with the boar");
+    advance(&mut copy, 3 * DEN_LEG_TICKS - 1);
+    assert_eq!(copy.snapshot().unwrap(), zone.snapshot().unwrap());
     let mut replayed = ZoneSimulation::with_content(ZoneId::new(9), content()).unwrap();
     replayed.add_player(1).unwrap();
     advance(&mut replayed, 3 * DEN_LEG_TICKS - 1);

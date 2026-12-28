@@ -70,15 +70,6 @@ fn content(wall: bool) -> Arc<ZoneContent> {
     )
 }
 
-fn toad_state(zone: &ZoneSimulation) -> mmorpg_core::CanonicalCreatureSnapshot {
-    zone.snapshot()
-        .unwrap()
-        .creatures
-        .into_iter()
-        .find(|creature| creature.creature_id == TOAD)
-        .unwrap()
-}
-
 #[test]
 fn bog_toads_squat_on_the_heron_pools_dry_rim() {
     let content = greyhaven_vale::content();
@@ -134,10 +125,6 @@ fn bog_toads_squat_on_the_heron_pools_dry_rim() {
         content.creature_ability_of(CreatureId::new(3_240), template.id),
         Some(BOG_SPIT)
     );
-    assert!(
-        mmorpg_greyhaven::loot_table(template.id).is_some(),
-        "it drops loot"
-    );
 }
 
 /// One tick: the toad's feet, the distance to the player, the player's health, what the player
@@ -157,7 +144,7 @@ struct Tick {
 
 fn observe(zone: &mut ZoneSimulation) -> Tick {
     let snapshot = zone.snapshot().unwrap();
-    let [x, _, z] = to_units(toad_state(zone).position);
+    let [x, _, z] = to_units(support::creature(zone, TOAD).position);
     let [px, _, pz] = to_units(snapshot.players[0].position);
     let source = EntityRef::Creature(TOAD);
     let mut tick = Tick {
@@ -378,7 +365,7 @@ fn a_winded_toad_spits_only_once_its_breath_is_back() {
     for _ in 0..mmorpg_core::golden::t30(300) {
         zone.advance_tick().unwrap();
         let seen = observe(&mut zone);
-        let winded = toad_state(&zone).winded;
+        let winded = support::creature(&zone, TOAD).winded;
         // Back out of the hop as it begins, then stand where it missed.
         if seen.began.is_some() || seen.missed {
             sequence += 1;

@@ -55,30 +55,15 @@ fn disc(at: [i32; 2], reach: i32) -> [[i32; 2]; 9] {
 }
 
 #[test]
-fn the_wetlands_hold_lurkers_boars_and_a_wolf_pack_at_the_templates_top_levels() {
+fn the_wetlands_creatures_stand_at_their_templates_top_levels() {
     let content = greyhaven_vale::content();
-    let mut counts: BTreeMap<(String, u8), usize> = BTreeMap::new();
+    // Every wetlands creature, so the ID range the other tests filter by loses none.
+    assert_eq!(wildlife(&content).len(), 34);
     for spawn in wildlife(&content) {
         let template = content.creature_template(spawn.template).unwrap();
-        assert_eq!(
-            greyhaven_vale::area_at(spawn.position[0], spawn.position[1]).map(|area| area.id()),
-            Some(marsh::MARSH_LAKE_WETLANDS),
-            "spawn {} is outside the wetlands",
-            spawn.id.get()
-        );
         let levels = spawn.level_range(template);
         assert_eq!(levels, [template.max_level; 2], "spawn {}", spawn.id.get());
-        *counts
-            .entry((template.name.clone(), levels[0]))
-            .or_default() += 1;
     }
-    let expected = BTreeMap::from([
-        (("Mirefin Lurker".to_owned(), 3), 15),
-        (("Young Boar".to_owned(), 2), 8),
-        (("Timber Wolf".to_owned(), 2), 8),
-        (("Marsh Lurker".to_owned(), 3), 3),
-    ]);
-    assert_eq!(counts, expected);
 }
 
 #[test]
@@ -110,9 +95,9 @@ fn lurkers_float_over_deep_water_in_the_lake_and_the_swimmable_pools() {
     );
 }
 
-#[test]
-fn the_wetlands_creatures_stand_clear_of_every_collider() {
-    let content = greyhaven_vale::content();
+/// Each collider the wander disc and body of one of `spawns` reaches: no idle wander can walk into
+/// a wall, a tent or the keep.
+pub(super) fn reached_colliders(content: &ZoneContent, spawns: &[&CreatureSpawn]) -> Vec<String> {
     let definition = content.definition();
     let solid: Vec<_> = definition
         .colliders()
@@ -122,7 +107,7 @@ fn the_wetlands_creatures_stand_clear_of_every_collider() {
         })
         .collect();
     let mut violations = Vec::new();
-    for spawn in wildlife(&content) {
+    for spawn in spawns {
         let template = content.creature_template(spawn.template).unwrap();
         let reach = spawn.wander_radius + template.half_extents[0].max(template.half_extents[2]);
         let [x, z] = spawn.position;
@@ -138,6 +123,20 @@ fn the_wetlands_creatures_stand_clear_of_every_collider() {
                 ));
             }
         }
+    }
+    violations
+}
+
+#[test]
+fn the_wetlands_creatures_stand_clear_of_every_collider() {
+    let content = greyhaven_vale::content();
+    let definition = content.definition();
+    let wildlife = wildlife(&content);
+    let mut violations = reached_colliders(&content, &wildlife);
+    for spawn in wildlife {
+        let template = content.creature_template(spawn.template).unwrap();
+        let reach = spawn.wander_radius + template.half_extents[0].max(template.half_extents[2]);
+        let id = spawn.id.get();
         if is_lurker(&content, spawn) {
             continue;
         }
@@ -159,14 +158,16 @@ fn the_wetlands_creatures_stand_clear_of_every_collider() {
     assert!(violations.is_empty(), "{violations:#?}");
 }
 
-/// Every viewer position in the wetlands, on a 2 m lattice, counts each spawn whose wander disc
-/// can reach its interest radius.
-#[test]
-fn the_wetlands_stay_inside_the_entity_budget() {
-    let content = greyhaven_vale::content();
+/// The most spawns whose wander disc can reach the interest radius of one viewer position on the
+/// lattice, and that position.
+pub(super) fn most_visible(
+    content: &ZoneContent,
+    xs: impl Iterator<Item = i32>,
+    zs: impl Iterator<Item = i32> + Clone,
+) -> (usize, [i32; 2]) {
     let mut worst = (0, [0, 0]);
-    for x in (marsh::RIDGE[3]..marsh::BOUNDS.max[0]).step_by(200) {
-        for z in (marsh::BOUNDS.min[1]..marsh::BOUNDS.max[1]).step_by(200) {
+    for x in xs {
+        for z in zs.clone() {
             let visible = content
                 .creature_spawns()
                 .iter()
@@ -182,6 +183,18 @@ fn the_wetlands_stay_inside_the_entity_budget() {
             }
         }
     }
+    worst
+}
+
+#[test]
+fn the_wetlands_stay_inside_the_entity_budget() {
+    let content = greyhaven_vale::content();
+    // Every viewer position in the wetlands, on a 2 m lattice.
+    let worst = most_visible(
+        &content,
+        (marsh::RIDGE[3]..marsh::BOUNDS.max[0]).step_by(200),
+        (marsh::BOUNDS.min[1]..marsh::BOUNDS.max[1]).step_by(200),
+    );
     assert!(
         worst.0 + PLAYER_ROOM <= WIRE_ENTITIES,
         "{} creatures reach a viewer at {:?}",

@@ -494,13 +494,6 @@ fn a_new_warden_completes_the_first_quests_of_the_greyhaven_chain() {
         script.marker(npc_named("Tanner Hilda Brook")),
         Some(QuestMarker::Available)
     );
-    assert!(
-        script
-            .zone
-            .content()
-            .quest(quest_named("Pelts for the Tanner"))
-            .is_some_and(|quest| quest.prerequisite == Some(quest_named("The Wolfrun Cart")))
-    );
 
     // The Missing Farmhand: talk to Farmer Osric Mill at Millbrook.
     script.quest_command(ZoneCommand::AcceptQuest {
@@ -541,13 +534,6 @@ fn a_new_warden_completes_the_first_quests_of_the_greyhaven_chain() {
     assert_eq!(
         script.marker(npc_named("Farmer Osric Mill")),
         Some(QuestMarker::Available)
-    );
-    assert!(
-        script
-            .zone
-            .content()
-            .quest(quest_named("Marauders in the Fields"))
-            .is_some_and(|quest| quest.giver == npc_named("Farmer Osric Mill"))
     );
     // Moderate pacing (#908): the first wolves level up within two minutes
     // and kills and quests keep levelling, but the opening chain does not

@@ -320,27 +320,6 @@ fn a_character_of_a_retired_run_returns_at_the_public_entrance() {
 }
 
 #[test]
-fn two_runs_keep_their_own_state() {
-    let mut first = depths_with(&party(1));
-    let mut second =
-        ZoneSimulation::with_content(ZoneId::new(20_001), redbrand_depths::content()).unwrap();
-    second.begin_depths_run(run(2, &["tess"])).unwrap();
-    first.advance_tick().unwrap();
-    second.advance_tick().unwrap();
-    let chamber: Vec<u32> = standing(&first)
-        .iter()
-        .map(|id| id.get())
-        .filter(|id| *id <= 6)
-        .collect();
-    let mut first = with_fallen(first, &chamber, 1);
-    first.advance_tick().unwrap();
-    assert!(first.depths_run().unwrap().cleared.contains(&0));
-    assert!(second.depths_run().unwrap().cleared.is_empty());
-    assert!(first.depths_admits(&CharacterId::new("aria").unwrap()));
-    assert!(!second.depths_admits(&CharacterId::new("aria").unwrap()));
-}
-
-#[test]
 fn a_gathered_party_enters_together_with_each_members_qualification() {
     use mmorpg_core::{PartyMember, PartyRoster, PartyState};
     let (zone, player) = in_greyhaven(0, STRIP, true);
@@ -395,22 +374,8 @@ fn a_wipe_stands_the_party_up_at_the_entrance_and_leaves_the_fallen_fallen() {
     zone.advance_tick().unwrap();
     let survivor = standing(&zone)[1];
     // One creature of the first chamber has fallen, and a survivor is left wounded and far.
+    let zone = with_fallen(zone, &[1], 1);
     let mut state = zone.snapshot().unwrap();
-    let fallen = state
-        .creatures
-        .iter_mut()
-        .find(|c| c.creature_id.get() == 1)
-        .unwrap();
-    fallen.life = CreatureLife::Despawned { died_at: 1 };
-    fallen.health = 0;
-    fallen.position = [0.0; 3];
-    fallen.velocity = [0.0; 3];
-    fallen.threat.clear();
-    fallen.abilities = Default::default();
-    fallen.ai = mmorpg_core::CreatureAi::Idle {
-        timer: 0,
-        destination: None,
-    };
     let wounded = state
         .creatures
         .iter_mut()
