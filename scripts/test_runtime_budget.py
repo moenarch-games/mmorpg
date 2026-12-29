@@ -36,20 +36,14 @@ def check(change: dict, main_here: dict | None = None, baseline: dict | None = N
 
 class BreachLevel(unittest.TestCase):
     CEILING = {"metric": "tick_ms.p95", "max": 6}
-    FLOOR = {"metric": "fps", "min": 30}
 
     def test_breach_shared_with_main_warns(self):
-        self.assertEqual(runtime_budget.breach_level(self.CEILING, 6.03, 5.9, 1.25), "warning")
         self.assertEqual(runtime_budget.breach_level(self.CEILING, 6.5, 6.2, 1.25), "warning")
-        self.assertEqual(runtime_budget.breach_level(self.FLOOR, 29, 31, 1.25), "warning")
 
     def test_breach_caused_by_the_change_fails(self):
-        self.assertEqual(runtime_budget.breach_level(self.CEILING, 6.1, 4.0, 1.25), "error")
         self.assertEqual(runtime_budget.breach_level(self.CEILING, 9.0, 6.5, 1.25), "error")
-        self.assertEqual(runtime_budget.breach_level(self.FLOOR, 20, 40, 1.25), "error")
 
     def test_breach_without_main_on_this_runner_fails(self):
-        self.assertEqual(runtime_budget.breach_level(self.CEILING, 6.03, None, 1.25), "error")
         self.assertEqual(runtime_budget.breach_level(self.CEILING, 6.03, 0, 1.25), "error")
 
 

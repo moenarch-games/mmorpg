@@ -27,21 +27,10 @@ NATIVE_ASSET_INPUTS = (
     "web/public/characters/humanoid.ranger.female/DIGESTS",
     "web/public/characters/humanoid.equipment/DIGESTS",
 )
-NATIVE_BUNDLES = (
-    "web/public/buildings/greyhaven.inn/manifest.json",
-    "web/public/buildings/greyhaven.marshal-house/manifest.json",
-    "web/public/buildings/outpost.kit/manifest.json",
-    "web/public/scenery/shrine.kit/manifest.json",
-    "web/public/scenery/greyhaven.ambient-animals/manifest.json",
-    "web/public/scenery/settlement.props/manifest.json",
-    "web/public/scenery/greyhaven.nature/manifest.json",
-    "web/public/scenery/greyhaven.terrain/manifest.json",
-    "web/public/scenery/climbing.kit/manifest.json",
-    "web/public/sounds/combat-sounds/manifest.json",
-    "web/public/characters/humanoid.ranger.male/humanoid-ranger-male.index.json",
-    "web/public/characters/humanoid.ranger.female/humanoid-ranger-female.index.json",
-    "web/public/characters/humanoid.equipment/humanoid-equipment.index.json",
-)
+# Every bundle the native build embeds, by the file scripts/fetch-bundles.sh leaves in each.
+NATIVE_BUNDLES = tuple(f"web/public/{bundle['dest']}/RELEASE"
+                       for bundle in json.loads((ROOT / "scripts/bundles.json").read_text())["bundles"]
+                       if bundle.get("native", True))
 
 
 class LaunchError(Exception):

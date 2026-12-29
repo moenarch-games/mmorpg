@@ -66,11 +66,10 @@ import sys
 import tempfile
 import threading
 import time
-import urllib.error
-import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-from harness import ROOT, free_port, host_env
+from harness import (ROOT, free_port, host_env, localhost_certificate, migrate, percentile, stop_process,
+                     wait_ready)
 
 COMPOSE =ROOT / "deploy" / "greyhaven" / "compose.yaml"
 TICK_HZ = 60
@@ -107,15 +106,6 @@ CONTENDED_SYNC_MS = 5.0
 CONTENDED_IO_PRESSURE = 10.0
 CONTENDED_LOAD_SHARE = 0.75
 CLOCK = os.sysconf("SC_CLK_TCK")
-PAGE = os.sysconf("SC_PAGE_SIZE")
-
-
-def percentile(values, p):
-    if not values:
-        return None
-    ordered = sorted(values)
-    index = round(p / 100 * (len(ordered) - 1))
-    return round(ordered[min(index, len(ordered) - 1)], 3)
 
 
 def dist(values):
@@ -143,13 +133,8 @@ def hardware():
     memory = next((int(line.split()[1]) // 1024 for line in read("/proc/meminfo").splitlines()
                    if line.startswith("MemTotal")), 0)
     release = dict(line.split("=", 1) for line in read("/etc/os-release").splitlines() if "=" in line)
-    try:
-        gpu = run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], timeout=10)
-    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
-        gpu = "unknown"
     return {"cpu": cpu, "logicalCpus": os.cpu_count(), "memoryMiB": memory,
-            "os": release.get("PRETTY_NAME", "").strip('"'), "kernel": platform.release(),
-            "gpu": gpu, "note": "the GPU plays no part: hosts and bots are headless"}
+            "os": release.get("PRETTY_NAME", "").strip('"'), "kernel": platform.release()}
 
 
 def identity(binaries):
@@ -183,7 +168,9 @@ def fingerprints(hardware_info, identity_info):
 
 
 def scope_memory():
-    """(current, max) bytes of this process's own memory-capped cgroup, or None."""
+    """(current, max) bytes of this process's own memory-capped cgroup v2 (the scope `--memory-max` or
+    `systemd-run -p MemoryMax=` creates), or None. A parent slice's cap is shared with unrelated work
+    and does not count."""
     try:
         relative = Path("/proc/self/cgroup").read_text().strip().split("::", 1)[1]
         base = Path("/sys/fs/cgroup") / relative.lstrip("/")
@@ -204,18 +191,6 @@ def io_pressure():
     except OSError:
         return None
     return float(dict(item.split("=") for item in line.split()[1:])["avg60"])
-
-
-def memory_cap():
-    """This process's own cgroup v2 `memory.max` (the scope `--memory-max` or
-    `systemd-run -p MemoryMax=` creates), in bytes, or None. A parent slice's cap is
-    shared with unrelated work and does not count."""
-    try:
-        relative = Path("/proc/self/cgroup").read_text().strip().split("::", 1)[1]
-        value = (Path("/sys/fs/cgroup") / relative.lstrip("/") / "memory.max").read_text().strip()
-    except (OSError, IndexError):
-        return None
-    return None if value == "max" else int(value)
 
 
 def available_memory_mib():
@@ -519,20 +494,8 @@ class Host:
         if self.durable:
             environment["MMORPG_PERSISTENCE_MODE"] = self.mode
         self.process = subprocess.Popen([str(self.binary)], stdout=log, stderr=log, env=environment)
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        deadline = time.monotonic() + 180
-        while True:
-            if self.process.poll() is not None:
-                raise RuntimeError(f"{self.name} exited during startup; see {self.log_path}")
-            try:
-                with opener.open(f"http://127.0.0.1:{self.status_port}/readyz", timeout=0.5) as answer:
-                    if answer.status == 200:
-                        return time.monotonic() - started
-            except (urllib.error.URLError, TimeoutError, ConnectionError, OSError):
-                pass
-            if time.monotonic() > deadline:
-                raise TimeoutError(f"{self.name} never became ready; see {self.log_path}")
-            time.sleep(0.05)
+        wait_ready(self.process, self.status_port, f"{self.name} (log {self.log_path})", 180)
+        return time.monotonic() - started
 
     def status(self):
         if not self.durable:
@@ -571,12 +534,7 @@ class Host:
             return None
         started = time.monotonic()
         if graceful:
-            self.process.send_signal(signal.SIGTERM)
-            try:
-                self.process.wait(timeout=150)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait()
+            stop_process(self.process, 150)
         else:
             self.process.kill()
             self.process.wait()
@@ -1013,8 +971,7 @@ def spec_text(spec):
     """The canonical MIX:PLAYERS@key=value,... of a spec (sorted keys, defaults left out)."""
     options = [f"{key}={value:g}" if isinstance(value, float) else f"{key}={value}"
                for key, value in sorted(spec.items())
-               if key not in ("mix", "players", "text") and value != SPEC_DEFAULTS.get(key, None)
-               and not (key in ("delay", "loss", "churn") and not value)]
+               if key not in ("mix", "players", "text") and value != SPEC_DEFAULTS.get(key, None)]
     return f"{spec['mix']}:{spec['players']}" + (f"@{','.join(options)}" if options else "")
 
 
@@ -1460,7 +1417,7 @@ def main():
                         help="stop a run whose durable zone commits nothing this long (overload)")
     arguments = parser.parse_args()
     if arguments.summarize:
-        summarize(arguments.summarize)
+        curves(arguments.summarize)
         return
     if arguments.out is None:
         parser.error("--out is required")
@@ -1469,7 +1426,7 @@ def main():
     defaults = [] if arguments.sweep or arguments.recovery else ["crowd:16", "crowd:64"]
     runs = [parse_run(text) for text in (arguments.runs or defaults)]
     sweeps = [sweep_plan(arguments.base, text) for text in arguments.sweep]
-    cap = memory_cap()
+    cap = (scope_memory() or (None, None))[1]
     if arguments.memory_max and cap is None and not os.environ.get("MMORPG_LOAD_SCOPED"):
         # Hosts grow by GiB under load (docs/reviews/capacity/README.md): run the whole
         # process tree under a hard cap so an overload run can never take the machine down.
@@ -1501,12 +1458,7 @@ def main():
                       "fingerprints": summary["fingerprints"]}, indent=2), flush=True)
     with tempfile.TemporaryDirectory(prefix="mmorpg-load-") as temporary:
         directory = Path(temporary)
-        certificate, key = directory / "cert.pem", directory / "key.pem"
-        subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
-                        "-keyout", str(key), "-out", str(certificate), "-sha256", "-days", "10", "-nodes",
-                        "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1"],
-                       check=True, capture_output=True, timeout=15)
-        key.chmod(0o600)
+        certificate, key = localhost_certificate(directory)
         durable = arguments.host == "durable"
         storage = Storage(directory, arguments.storage) if durable else NoStorage()
         if not durable and (any(spec["mix"] == "seam" for spec in runs) or arguments.recovery):
@@ -1568,7 +1520,7 @@ def main():
 
 
 def curves(paths):
-    """Capacity curves from v2 `summary.json` files: one markdown row per run, by group."""
+    """Capacity curves from `summary.json` files: one markdown row per run, by group."""
     def number(value, digits=1):
         return "–" if value is None else f"{value:.{digits}f}"
 
@@ -1599,7 +1551,7 @@ def curves(paths):
             generator = run.get("generator", {})
             lag = (generator.get("schedulerLagMs") or {}).get("p99")
             saturated = " (saturated)" if generator.get("saturated") else ""
-            quality_state = run.get("quality", {})
+            quality_state = run.get("quality") or quality(run)
             served = "yes" if quality_state.get("served") else "no: " + "; ".join(quality_state.get("reasons", []))
             disturbed = (run.get("contention") or contention(run)).get("reasons")
             if disturbed:
@@ -1615,61 +1567,9 @@ def curves(paths):
                   f"| {number(load_average_window)} |")
 
 
-def summarize(paths):
-    """Markdown rows of the report's results table from `summary.json` files."""
-    def number(value, digits=1):
-        return "–" if value is None else f"{value:.{digits}f}"
-
-    if all(json.loads(Path(path).read_text()).get("schema") == SCHEMA for path in paths):
-        curves(paths)
-        return
-
-    print("| Run | Host | Joined | Served tick Hz | Projections /player/s | Command→ack p50 / p95 / p99 ms "
-          "| Host CPU cores | Host RSS max MiB | Down kbit/s /player | Commit ms p50 / p95 | fdatasync ms | Errors | Load avg |")
-    print("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
-    for path in paths:
-        summary = json.loads(Path(path).read_text())
-        kind = summary.get("storage", {}).get("host", "durable")
-        volumes = summary.get("storage", {}).get("volumes", "disk")
-        for run in summary["runs"]:
-            if "failed" in run:
-                print(f"| {run['label']} | {kind} | failed: {run['failed'][:80]} |" + " |" * 10)
-                continue
-            load, spec = run["load"], run["spec"]
-            ack = load["commandAckMs"]
-            hosts = list(run["hosts"].values())
-            cpu = sum(host.get("cpuCores", 0) for host in hosts)
-            probe = (run.get("fsyncBefore") or {}).get("oneWrite8kB", {})  # per run only
-            sync = number(probe["fdatasync"]["usecsPerOp"] / 1000) if "fdatasync" in probe and kind != "memory" else "–"
-            rss = max((host.get("rssMiB", {}).get("max", 0) for host in hosts), default=0)
-            zones = [zone for host in hosts for zone in host.get("zones", {}).values()]
-            commits = [zone["commitMsSampled"] for zone in zones if zone["commitMsSampled"].get("count")]
-            commit = " / ".join(f"{number(c['p50'], 0)} / {number(c['p95'], 0)}" for c in commits) or "–"
-            extras = [f"{key}={spec[key]}" for key in ("zones", "delay", "loss", "churn", "hz")
-                      if spec.get(key) and not (key == "zones" and spec[key] == 1)]
-            if "recovery" in run:
-                extras.append("host killed and recovered mid-window")
-            extras.append(f"{run['seconds']:.0f} s")
-            name = f"{spec['mix']} {spec['players']} ({', '.join(extras)})"
-            if "recovery" in run and cpu < 0:
-                cpu = None  # recorded before restarts were accounted for
-            host = kind if kind == "memory" else f"durable ({volumes})"
-            print(f"| {name} | {host} | {load['joined']}/{spec['players']} | {number(load['snapshots']['servedTickHz'])} "
-                  f"| {number(load['snapshots']['perPlayerHz'])} "
-                  f"| {number(ack.get('p50'), 0)} / {number(ack.get('p95'), 0)} / {number(ack.get('p99'), 0)} "
-                  f"| {number(cpu, 2)} | {number(rss, 0)} | {number(load['udp']['perPlayerDownKbps'], 0)} "
-                  f"| {commit} | {sync} | {sum(load['errors'].values())} "
-                  f"| {number(run['loadAverageBefore'][0])} |")
-
-
 def prepare(storage, binaries):
     """The explicit migration step with the superuser, then the serving logins."""
-    environment = {key: value for key, value in os.environ.items() if not key.startswith("MMORPG_")}
-    environment.update(MMORPG_PERSISTENCE_MODE="migrate", MMORPG_MIGRATION_DATABASE_URL=storage.url("postgres"))
-    migrate = subprocess.run([str(binaries / "mmorpg-zone-host")], capture_output=True, text=True,
-                             timeout=300, env=environment)
-    if migrate.returncode != 0:
-        raise RuntimeError(f"migration failed: {migrate.stderr[-2000:]}")
+    migrate(binaries / "mmorpg-zone-host", storage.url("postgres"))
     storage.logins()
 
 

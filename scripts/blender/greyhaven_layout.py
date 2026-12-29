@@ -115,7 +115,6 @@ def import_scene(args: argparse.Namespace) -> None:
 
     data = json.loads(Path(args.context).read_text(encoding="utf-8"))
     layout_source = Path(args.layout).read_bytes()
-    layout = json.loads(layout_source)
 
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete(use_global=False)

@@ -543,8 +543,8 @@ writer on the database volumes' filesystem.
 Rows come from `runs/n-pipelined-tmpfs`, `o-pipelined-disk`, `p-pipelined-disk-recovery`,
 `q-pipelined-contention` and `r-pipelined-disk-busy` (its dispersed and crowd 64 rows ran under
 the same heavy outside I/O, 91–98 ms fdatasync, and joined 7 and 34 of 64 ²). *Committed tick Hz* is
-the host's own committed-tick rate (operator status); the bots' tick column of `--summarize`
-overcounts now that projections arrive in batch bursts. *Lag* is the simulation's lead over the
+the host's own committed-tick rate (operator status); the bots' own tick
+rate overcounts now that projections arrive in batch bursts. *Lag* is the simulation's lead over the
 last durable commit, bounded by the window (60 ticks at 1 s). ¹ Logouts that waited out the 5 s
 control-stream deadline (below). ² Claims that did (below). ³ Includes the outage.
 
@@ -617,7 +617,7 @@ control-stream deadline (below). ² Claims that did (below). ³ Includes the out
   (4 joins/s, 0.5/s in the crowd soak) and 30–40 s of warmup. Bots send 10 commands/s.
 - **Raw data:** [`runs/`](runs/) holds each sweep's `summary.json` (schema
   `mmorpg.capacity-run/v1`, with per-second timelines; from 2026-12-04 `v2`, merged per evidence set and without timelines). `scripts/load-capacity.py --summarize
-  runs/*.json` prints the table below.
+  runs/*.json` prints their capacity curves.
 
 ## Results
 

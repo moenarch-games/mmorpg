@@ -83,7 +83,6 @@ esac
 CURL_RETRY=(--retry 5 --retry-delay 5 --retry-connrefused)
 # shellcheck source=scripts/lib/github-release.sh
 source "${ROOT_DIR}/scripts/lib/github-release.sh"
-github_release_report_mode
 
 # Downloads release `tag`'s asset `file` to `out`: from the public URL first, which the REST API's
 # rate limit does not count, and through the REST API with a token when that fails. CI's token

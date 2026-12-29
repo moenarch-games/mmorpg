@@ -10,7 +10,6 @@ from contextlib import ExitStack
 from functools import partial
 import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-import json
 import os
 from pathlib import Path
 import re
@@ -30,10 +29,10 @@ from urllib.request import urlopen
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-from harness import GREYHAVEN_ZONE, ROOT, SOFTWARE_GL_FLAGS, free_port, host_env
+from harness import (GREYHAVEN_ZONE, ROOT, SOFTWARE_GL_FLAGS, debug_directory, free_port, host_env, start_process,
+                     wait_ready)
 
 CAPACITY = runpy.run_path(str(ROOT / "scripts/load-capacity.py"))
-HANDOFF = runpy.run_path(str(ROOT / "scripts/smoke-handoff.py"))
 ENV = {key: value for key, value in os.environ.items() if not key.startswith(("MMORPG_", "VITE_"))}
 
 
@@ -59,21 +58,6 @@ def certificates(directory):
     return base64.b64encode(hashlib.sha256(der).digest()).decode()
 
 
-def process(stack, directory, name, args, env):
-    log = stack.enter_context((directory / (name + ".log")).open("w"))
-    child = subprocess.Popen(args, cwd=directory, env=env, stdout=log, stderr=subprocess.STDOUT)
-    def stop():
-        if child.poll() is None:
-            child.terminate()
-            try:
-                child.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait()
-    stack.callback(stop)
-    return child
-
-
 def consent(page):
     page.locator("[name=login]").fill("disposable-player")
     page.locator("[name=password]").fill("disposable-password")
@@ -90,7 +74,7 @@ def desktop(directory, executable, browser, route, env, case):
         args = [str(executable), "--certificate", str(directory / "leaf.pem"), "--class", "warden"]
         # Directory lookup signs in before connecting. Invalid grants must stop at the provider.
         args += ["--url", route, "--smoke"] if case == "valid" else ["--directory", origin]
-        child = process(run, directory, "native", args, env)
+        child = start_process(run, directory, "native", args, env)
         deadline = time.monotonic() + 180
         while not ipc.exists():
             if child.poll() is not None or time.monotonic() > deadline:
@@ -161,8 +145,7 @@ def browser_entry(browser, page_url, choice):
 def main():
     subprocess.run(["cargo", "build", "--locked", "-p", "mmorpg-client", "-p", "mmorpg-game-server",
                     "--features", "mmorpg-game-server/postgres"], cwd=ROOT, check=True)
-    metadata = subprocess.check_output(["cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"], cwd=ROOT)
-    binaries = Path(json.loads(metadata)["target_directory"]) / "debug"
+    binaries = debug_directory()
     with tempfile.TemporaryDirectory(prefix="mmorpg-account-") as tmp, ExitStack() as stack:
         directory = Path(tmp)
         pin = certificates(directory)
@@ -180,7 +163,7 @@ def main():
         subprocess.run(["npm", "install", "--no-audit", "--no-fund", "--ignore-scripts", "oidc-provider@9.16.0"],
                        cwd=directory, check=True, timeout=120)
         shutil.copy(ROOT / "scripts/fixtures/account-provider.mjs", directory)
-        process(stack, directory, "issuer", ["node", "account-provider.mjs", issuer, page_origin], env)
+        start_process(stack, directory, "issuer", ["node", "account-provider.mjs", issuer, page_origin], env)
         trust = ssl.create_default_context(cafile=str(directory / "ca.pem"))
         for attempt in range(100):
             try:
@@ -189,12 +172,12 @@ def main():
             except OSError:
                 if attempt == 99: raise
                 time.sleep(.1)
-        host = process(stack, directory, "host", [str(binaries / "mmorpg-zone-host")],
+        host = start_process(stack, directory, "host", [str(binaries / "mmorpg-zone-host")],
                        dict(env, **storage.host_environment(), **host_env(
                             cert=directory / "leaf.pem", key=directory / "leaf.key", port=zone_port,
                             status_port=status_port, MMORPG_PERSISTENCE_MODE="bootstrap",
                             MMORPG_HOST_ID="account-test", MMORPG_ALLOWED_ORIGINS=page_origin)))
-        HANDOFF["wait_ready"](host, status_port, "account host")
+        wait_ready(host, status_port, "account host")
         (directory / "bin").mkdir()
         launcher = directory / "bin/xdg-open"
         launcher.write_text('#!/bin/sh\numask 077\nprintf "%s" "$1" > "$URL_IPC"\n')

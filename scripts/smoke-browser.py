@@ -97,11 +97,8 @@ PAGE_STATE = """() => {
 class BrowserAcceptance(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        dist = ROOT / "web" / "dist"
-        if not (dist / "index.html").is_file():
-            raise RuntimeError("Build the production web bundle before browser acceptance.")
         ARTIFACTS.mkdir(parents=True, exist_ok=True)
-        cls.server = serve_dist(dist)
+        cls.server = serve_dist()
         cls.url = cls.server.url
         cls.playwright = sync_playwright().start()
         if CHANNEL:
