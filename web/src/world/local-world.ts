@@ -8,9 +8,6 @@ import { createSceneryProvider, type SceneryContent, type SceneryExportParts, ty
 /** The initialised wasm-bindgen module surface the local world needs. */
 export type LocalZoneModule = SceneryContent & {
   LocalZone: {
-    /** A fresh world whose rolls also derive from the page's secret `worldSeed` (#1111). */
-    withWorldSeed(worldSeed: bigint): LocalZoneHandle;
-    fromCheckpoint(checkpoint: Uint8Array): LocalZoneHandle;
     /** The content revision a fresh zone hosts, without building one (#855). */
     hostedContentRevision(): bigint;
   };

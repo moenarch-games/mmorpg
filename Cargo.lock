@@ -3780,12 +3780,10 @@ name = "mmorpg-wasm"
 version = "0.1.0"
 dependencies = [
  "battle-royale-core",
- "game-server",
  "mmorpg-character-wasm",
  "mmorpg-characters",
  "mmorpg-client-model",
  "mmorpg-core",
- "mmorpg-game-server",
  "mmorpg-greyhaven",
  "mmorpg-local-host",
  "mmorpg-presentation",

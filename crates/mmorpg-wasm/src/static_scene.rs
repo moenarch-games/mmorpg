@@ -316,28 +316,14 @@ struct DrawEntry<'a> {
     water: Option<WaterEntry>,
 }
 
-/// `mmorpg_presentation::water::Water` as three-lighting `WaterParameters`.
+/// `mmorpg_presentation::water::Water` as three-lighting `WaterParameters`, its two flags as the page reads them.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WaterEntry {
-    absorption: [f32; 3],
-    scattering: [f32; 3],
-    flow: [f32; 2],
+    #[serde(flatten)]
+    water: mmorpg_presentation::water::Water,
     /// `"uv"` or `"world"`.
     flow_space: &'static str,
-    ripple_scale: f32,
-    ripple_strength: f32,
-    ripple_drift: f32,
-    perceptual_roughness: f32,
-    refraction: f32,
-    fallback_depth: f32,
-    waves: f32,
-    wave_length: f32,
-    foam: f32,
-    foam_depth: f32,
-    foam_width: f32,
-    caustics: f32,
-    caustic_scale: f32,
     /// The surface's `color` attribute holds its inputs (#1530): its geometry is `flowing`.
     vertex_inputs: bool,
     double_sided: bool,
@@ -367,13 +353,7 @@ struct Buffers<'a> {
 }
 
 fn hex(color: [f32; 3]) -> String {
-    let byte = |channel: f32| (channel.clamp(0., 1.) * 255.).round() as u8;
-    format!(
-        "#{:02x}{:02x}{:02x}",
-        byte(color[0]),
-        byte(color[1]),
-        byte(color[2])
-    )
+    crate::scenery::hex(color.map(|channel| (channel.clamp(0., 1.) * 255.).round() as u8))
 }
 
 impl<'a> Buffers<'a> {
@@ -424,25 +404,10 @@ impl<'a> Buffers<'a> {
                 layer: ground.layer.name(),
                 overlay: ground.overlay,
             }),
-            water: material.water.map(|w| WaterEntry {
-                absorption: w.absorption,
-                scattering: w.scattering,
-                flow: w.flow,
-                flow_space: if w.along_uv { "uv" } else { "world" },
-                ripple_scale: w.ripple_scale,
-                ripple_strength: w.ripple_strength,
-                ripple_drift: w.ripple_drift,
-                perceptual_roughness: w.perceptual_roughness,
-                refraction: w.refraction,
-                fallback_depth: w.fallback_depth,
-                waves: w.waves,
-                wave_length: w.wave_length,
-                foam: w.foam,
-                foam_depth: w.foam_depth,
-                foam_width: w.foam_width,
-                caustics: w.caustics,
-                caustic_scale: w.caustic_scale,
-                vertex_inputs: w.vertex_inputs && !draw.geometry.water.is_empty(),
+            water: material.water.map(|water| WaterEntry {
+                water,
+                flow_space: if water.along_uv { "uv" } else { "world" },
+                vertex_inputs: water.vertex_inputs && !draw.geometry.water.is_empty(),
                 double_sided: material.double_sided,
             }),
         }
@@ -801,25 +766,13 @@ fn pack(draws: &[Draw]) -> Vec<f32> {
 /// `mmorpg_presentation::grass::FieldStream` keeps them round the eye: three-lighting's
 /// `GrassField` holds a tile while [`Self::update`] lists it.
 #[wasm_bindgen]
+#[derive(Default)]
 pub struct GrassStream {
     stream: mmorpg_presentation::grass::FieldStream,
 }
 
-impl Default for GrassStream {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[wasm_bindgen]
 impl GrassStream {
-    #[must_use]
-    pub(crate) fn new() -> Self {
-        Self {
-            stream: mmorpg_presentation::grass::FieldStream::default(),
-        }
-    }
-
     /// Advances the tiles for the camera eye (metres): the indices of the resident tiles that
     /// grow grass, ascending.
     #[must_use]
@@ -861,23 +814,6 @@ impl GrassStream {
     pub fn coverage(&self, index: u32) -> Vec<u8> {
         self.tile(index)
             .map_or_else(Vec::new, |tile| tile.coverage.concat())
-    }
-
-    /// The last update's work (#1760): tiles considered, built, their samples, dropped,
-    /// resident and listed.
-    #[must_use]
-    pub fn work(&self) -> Vec<u32> {
-        let work = self.stream.work;
-        [
-            work.tiles_considered,
-            work.tiles_built,
-            work.samples_built,
-            work.tiles_dropped,
-            work.resident,
-            work.listed,
-        ]
-        .map(|count| count as u32)
-        .to_vec()
     }
 }
 

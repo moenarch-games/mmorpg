@@ -160,7 +160,6 @@ impl LoadGraph {
     pub fn report(&mut self, id: &str, state: &str, at_ms: f64, bytes: f64) {
         if let Some(state) = NodeState::of_name(state) {
             // Whole bytes, from a JavaScript number.
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             let bytes = bytes.max(0.) as u64;
             self.tracker.report(id, state, at_ms, bytes);
         }

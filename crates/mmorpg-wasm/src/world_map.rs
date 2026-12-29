@@ -81,13 +81,10 @@ pub struct WorldMapPalette {
 #[serde(rename_all = "camelCase")]
 pub struct WorldMapRules {
     pub palette: WorldMapPalette,
-    /// The zoom the map opens at.
     pub open_zoom: f64,
-    /// The closest zoom.
     pub max_zoom: f64,
 }
 
-/// The world map's colours and zooms.
 #[wasm_bindgen(js_name = worldMapRules)]
 pub fn world_map_rules() -> Result<tsify::Ts<WorldMapRules>, JsError> {
     use crate::scenery::hex;

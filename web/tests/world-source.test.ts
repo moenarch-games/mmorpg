@@ -191,12 +191,14 @@ describe("camera-relative input", () => {
     const hill = camera.view([0, 1, 0], () => 12);
     expect(hill.eye[1]).toBeCloseTo(12.35, 9);
     expect(hill.target).toEqual(flat.target);
+    const before = camera.distance;
     camera.zoom(1);
-    expect(camera.targetDistance).toBeLessThan(camera.distance);
     camera.update(0, true);
-    expect(camera.distance).toBe(camera.targetDistance);
+    expect(camera.distance).toBeLessThan(before);
+    const near = camera.distance;
     camera.zoomBy(0.5);
-    expect(camera.targetDistance).toBeCloseTo(2 * camera.distance, 9);
+    camera.update(0, true);
+    expect(camera.distance).toBeCloseTo(2 * near, 9);
     camera.dispose();
   });
 

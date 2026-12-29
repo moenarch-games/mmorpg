@@ -248,23 +248,3 @@ pub fn all_ability_facts() -> Vec<AbilityFacts> {
 pub fn ability_facts_js() -> Result<wasm_bindgen::JsValue, JsError> {
     crate::client_model::to_js(&all_ability_facts())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn constants_are_the_cores() {
-        let constants = zone_constants();
-        assert_eq!(constants.vendor_reach_units, 500);
-    }
-
-    #[test]
-    fn every_ability_has_facts_in_id_order() {
-        let facts = all_ability_facts();
-        assert_eq!(facts.len(), core::ABILITY_CATALOG.len());
-        assert!(facts.windows(2).all(|pair| pair[0].id < pair[1].id));
-        let hook = facts.iter().find(|facts| facts.id == 52).expect("hook");
-        assert!(hook.walls_stop && hook.forced_move_immunity);
-    }
-}

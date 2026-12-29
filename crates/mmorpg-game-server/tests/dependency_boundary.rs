@@ -192,13 +192,11 @@ fn the_local_zone_host_never_links_presentation_or_the_network_runtime() {
         &["mmorpg-wasm"],
         &[NETWORK_HOST, "game-server", "tokio"],
     );
-    for name in [LOCAL_HOST, "mmorpg-wasm"] {
-        assert_eq!(
-            graph[name][NETWORK_HOST],
-            BTreeSet::from([Kind::Dev]),
-            "{name} reads the network host only as parity evidence"
-        );
-    }
+    assert_eq!(
+        graph[LOCAL_HOST][NETWORK_HOST],
+        BTreeSet::from([Kind::Dev]),
+        "the local host reads the network host only as parity evidence"
+    );
 }
 
 /// The shared client rules (#543) are pure: core gameplay types in, views and commands out,

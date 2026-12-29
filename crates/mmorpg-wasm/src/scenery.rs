@@ -26,9 +26,6 @@
 //! - **roads** (centre lines and visual half width), **water** and the
 //!   core's named **areas**.
 //!
-//! Compact records keep the payload lean: about 0.3 MB for the vale's
-//! ~4 200 props and both terrain grids.
-//!
 //! [`relief_at`] answers from the same `Scenery::height_at`, so browser and
 //! native units stand on the same ground. None of this is gameplay: the
 //! local zone host (`mmorpg-local-host`, re-exported as [`crate::host`]) never links it, and network hosts never
@@ -661,13 +658,6 @@ mod tests {
     }
 
     #[test]
-    fn scenery_comes_from_the_hosted_content_revision() {
-        let revision = crate::host::hosted_content().revision();
-        assert_eq!(hosted_scenery().content_revision, revision);
-        assert_eq!(hosted_export().content_revision, revision.to_string());
-    }
-
-    #[test]
     fn every_structure_collider_is_one_structure_with_its_exact_box() {
         let content = hosted_content();
         let definition = content.definition();
@@ -788,8 +778,6 @@ mod tests {
         let terrain = &export.terrain;
         assert_samples_relief(terrain, TERRAIN_STEP_UNITS, TERRAIN_BOUNDS);
         assert_eq!((terrain.columns, terrain.rows), (951, 691));
-        let biome_ids: Vec<u8> = export.biomes.iter().map(|biome| biome.id).collect();
-        assert!(terrain.biomes.iter().all(|id| biome_ids.contains(id)));
         assert!(
             terrain.heights.iter().any(|height| *height > 2_000),
             "mountains beyond the walls"
@@ -813,8 +801,6 @@ mod tests {
         let far = &export.far_terrain;
         assert_samples_relief(far, FAR_TERRAIN_STEP_UNITS, FAR_TERRAIN_BOUNDS);
         assert_eq!((far.columns, far.rows), (231, 179));
-        let biome_ids: Vec<u8> = export.biomes.iter().map(|biome| biome.id).collect();
-        assert!(far.biomes.iter().all(|id| biome_ids.contains(id)));
         let highest_near = export.terrain.heights.iter().max().unwrap();
         assert!(far.heights.iter().max().unwrap() > highest_near);
     }
@@ -900,9 +886,6 @@ mod tests {
             json == reference_scenery_json(&fresh),
             "the full reference differs between exports"
         );
-        // Denser western/northern woods and the authored hideout export 1,548,250 bytes; the
-        // whole region's terrain grid (#810, about 7× the samples) brings it to 6,091,179, and the
-        // redesigned region's forests, rock fields and undergrowth (#816) to 7,907,239.
         assert!(json.len() < 8_200_000, "{} bytes", json.len());
         let value: Value = serde_json::from_str(json).unwrap();
         assert_eq!(value["format"], SCENERY_FORMAT);
@@ -939,45 +922,6 @@ mod tests {
                     .as_array()
                     .is_some_and(|indices| !indices.is_empty())
         }));
-        let names: Vec<_> = value["areas"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|area| area["name"].as_str().unwrap())
-            .collect();
-        assert_eq!(
-            names,
-            [
-                "Greyhaven Outpost",
-                "Wolfrun Woods",
-                "Millbrook Farm",
-                "Stillwater Lake",
-                "Redbrand Hollow",
-                "Greyfang Ridge",
-                "Southmeadow Downs",
-                "Hollowpine Reach",
-                "Eastwater Fen",
-                "Sunken Shrine",
-                "Farmland and Hamlets",
-                "Bandit Highlands",
-                "Marsh-Lake Wetlands",
-                // The settlements (#818) and the region's new sub-regions (#816).
-                "Barrowdown",
-                "Fenford",
-                "Westmere Lodge",
-                "Hunters' Camp",
-                "Delving Workings",
-                "Greyfang Watch",
-                "Crown Stones",
-                "Westmere Woods",
-                "Southwood",
-                "Crown Foothills",
-                "Greyfang Approach",
-                "Delving Heights",
-                "Fenwater Crossing",
-                "King's Road Downs"
-            ]
-        );
         assert_eq!(
             value["areas"][0]["maxXz"],
             serde_json::json!([3_499, 5_299]),

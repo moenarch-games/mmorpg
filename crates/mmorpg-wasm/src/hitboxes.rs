@@ -54,8 +54,6 @@ pub struct HitCarried {
 #[serde(rename_all = "camelCase")]
 pub struct HitStrike {
     pub player: u32,
-    pub family: String,
-    pub variant: String,
     pub feet: [f32; 3],
     /// Radians, 0 toward +Z and a quarter turn toward +X.
     pub facing: f32,
@@ -64,7 +62,6 @@ pub struct HitStrike {
     pub half_width: f32,
     /// Metres above the feet a body must overlap.
     pub band: [f32; 2],
-    pub contact_ticks: u16,
     /// The weapon's slash (#1315): each frame's segment, grip end then far end, in metres;
     /// empty for a jumping strike, whose sector applies.
     pub slash: Vec<[f32; 6]>,
@@ -85,8 +82,6 @@ pub struct HitBite {
     pub facing: f32,
     /// Radians either side of the facing it bites in.
     pub half_arc: f32,
-    pub target_kind: String,
-    pub target_id: u32,
     /// XZ centre distance from which it begins an attack.
     pub reach: f32,
     /// Ticks to the attack's contact; null while none winds up.
@@ -170,14 +165,11 @@ pub fn of(debug: &mmorpg_core::HitboxDebug) -> HitboxView {
             .iter()
             .map(|strike| HitStrike {
                 player: strike.player,
-                family: format!("{:?}", strike.family).to_lowercase(),
-                variant: format!("{:?}", strike.variant).to_lowercase(),
                 feet: metres(strike.feet),
                 facing: radians(strike.facing),
                 reach: strike.reach as f32 / METRES,
                 half_width: radians(strike.half_width),
                 band: strike.band.map(|height| height as f32 / METRES),
-                contact_ticks: strike.contact,
                 slash: strike
                     .slash
                     .segments
@@ -194,20 +186,15 @@ pub fn of(debug: &mmorpg_core::HitboxDebug) -> HitboxView {
         bites: debug
             .bites
             .iter()
-            .map(|bite| {
-                let (target_kind, target_id) = entity(bite.target);
-                HitBite {
-                    creature: bite.creature.get(),
-                    centre: metres(bite.centre),
-                    facing: radians(bite.facing),
-                    half_arc: radians(bite.half_arc),
-                    target_kind,
-                    target_id,
-                    reach: bite.reach as f32 / METRES,
-                    contact_ticks: bite.contact,
-                    blow_centre: bite.blow.map(|(centre, _)| metres(centre)),
-                    blow_radius: bite.blow.map_or(0.0, |(_, radius)| radius as f32 / METRES),
-                }
+            .map(|bite| HitBite {
+                creature: bite.creature.get(),
+                centre: metres(bite.centre),
+                facing: radians(bite.facing),
+                half_arc: radians(bite.half_arc),
+                reach: bite.reach as f32 / METRES,
+                contact_ticks: bite.contact,
+                blow_centre: bite.blow.map(|(centre, _)| metres(centre)),
+                blow_radius: bite.blow.map_or(0.0, |(_, radius)| radius as f32 / METRES),
             })
             .collect(),
     }

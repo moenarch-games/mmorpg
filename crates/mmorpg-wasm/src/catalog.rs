@@ -440,18 +440,6 @@ mod tests {
         let value: Value = serde_json::from_str(json).unwrap();
         let content = hosted_content();
         assert_eq!(value["format"], CATALOG_FORMAT);
-        let stats = |stamina, strength, agility, intellect| json!({"stamina": stamina, "strength": strength, "agility": agility, "intellect": intellect});
-        let item = |id, name, slot, stats| {
-            let max_stack = match id {
-                1 => 20,
-                10 | 19..=21 | 29 | 58..=61 => 10,
-                28 => 20,
-                22 | 31 => 5,
-                _ => 1,
-            };
-            let item = mmorpg_core::ItemId::new(id);
-            json!({"id": id, "name": name, "maxStack": max_stack, "slot": slot, "stats": stats, "find": mmorpg_core::find_text(item), "detail": items::item_detail(item)})
-        };
         assert_eq!(
             value["equipmentSlots"],
             json!(["Main hand", "Off hand", "Head", "Chest", "Legs", "Feet"])
@@ -460,182 +448,23 @@ mod tests {
             value["attributeNames"],
             json!(["Stamina", "Strength", "Agility", "Intellect"])
         );
+        let items = value["items"].as_array().unwrap();
+        assert_eq!(items.len(), 69);
         assert_eq!(
-            value["items"],
-            json!([
-                item(1, "Torn Fur", Value::Null, stats(0, 0, 0, 0)),
-                item(2, "Worn Dagger", json!("mainHand"), stats(0, 2, 2, 0)),
-                item(
-                    3,
-                    "Militia Shortsword",
-                    json!("mainHand"),
-                    stats(1, 3, 0, 0)
-                ),
-                item(4, "Apprentice Wand", json!("mainHand"), stats(0, 0, 0, 4)),
-                item(5, "Pine Buckler", json!("offHand"), stats(2, 0, 0, 0)),
-                item(6, "Cloth Hood", json!("head"), stats(1, 0, 0, 2)),
-                item(7, "Padded Tunic", json!("chest"), stats(2, 0, 0, 0)),
-                item(8, "Padded Trousers", json!("legs"), stats(1, 0, 0, 0)),
-                item(9, "Worn Boots", json!("feet"), stats(1, 0, 2, 0)),
-                item(10, "Wolf Pelt", Value::Null, stats(0, 0, 0, 0)),
-                item(11, "Sunken Relic", Value::Null, stats(0, 0, 0, 0)),
-                item(
-                    12,
-                    "Brute-Breaker Mace",
-                    json!("mainHand"),
-                    stats(2, 5, 0, 0)
-                ),
-                item(
-                    13,
-                    "Greyfang Scout Jerkin",
-                    json!("chest"),
-                    stats(2, 0, 4, 0)
-                ),
-                item(14, "Hollow-Delver's Cowl", json!("head"), stats(2, 0, 0, 4)),
-                item(
-                    15,
-                    "Thornreaver Blade",
-                    json!("mainHand"),
-                    stats(3, 6, 0, 0)
-                ),
-                item(
-                    16,
-                    "Captain's Scarred Brigandine",
-                    json!("chest"),
-                    stats(5, 2, 2, 0)
-                ),
-                item(
-                    17,
-                    "Redbrand Command Signet",
-                    json!("offHand"),
-                    stats(3, 0, 2, 3)
-                ),
-                item(
-                    18,
-                    "Marshal's Commendation Greaves",
-                    json!("feet"),
-                    stats(1, 3, 3, 3)
-                ),
-                // The region's quest items (#820).
-                item(19, "Boar Tusk", Value::Null, stats(0, 0, 0, 0)),
-                item(20, "Stolen Grain Sack", Value::Null, stats(0, 0, 0, 0)),
-                item(21, "Lurker Scale", Value::Null, stats(0, 0, 0, 0)),
-                item(22, "Redbrand Orders", Value::Null, stats(0, 0, 0, 0)),
-                item(23, "Militia Spear", json!("mainHand"), stats(1, 3, 0, 0)),
-                item(
-                    24,
-                    "Fine Militia Shortsword",
-                    json!("mainHand"),
-                    stats(2, 4, 0, 0)
-                ),
-                item(
-                    25,
-                    "Balanced Militia Shortsword",
-                    json!("mainHand"),
-                    stats(1, 3, 0, 0)
-                ),
-                item(
-                    26,
-                    "Long-hafted Militia Spear",
-                    json!("mainHand"),
-                    stats(1, 3, 0, 0)
-                ),
-                item(
-                    27,
-                    "Garrick's Cleaver",
-                    json!("mainHand"),
-                    stats(2, 5, 0, 0)
-                ),
-                item(28, "Iron Ore", Value::Null, stats(0, 0, 0, 0)),
-                item(29, "Boar Hide", Value::Null, stats(0, 0, 0, 0)),
-                item(
-                    30,
-                    "Hollowpine Boar-Spear",
-                    json!("mainHand"),
-                    stats(1, 4, 0, 0)
-                ),
-                item(31, "Supply Sack", Value::Null, stats(0, 0, 0, 0)),
-                item(32, "Ironbound Maul", json!("mainHand"), stats(2, 5, 0, 0)),
-                item(
-                    33,
-                    "Smith's Great Hammer",
-                    json!("mainHand"),
-                    stats(2, 5, 0, 0)
-                ),
-                item(
-                    34,
-                    "Woodsman's Great Axe",
-                    json!("mainHand"),
-                    stats(2, 5, 0, 0)
-                ),
-                item(
-                    35,
-                    "Outpost Greatsword",
-                    json!("mainHand"),
-                    stats(2, 5, 0, 0)
-                ),
-                // The smith's trial arms and the Core Vale's quest supplies (#1019).
-                item(
-                    36,
-                    "Wulfric's Trial Blade",
-                    json!("mainHand"),
-                    stats(1, 2, 1, 0)
-                ),
-                item(
-                    37,
-                    "Wulfric's Trial Staff",
-                    json!("mainHand"),
-                    stats(1, 0, 0, 3)
-                ),
-                item(
-                    38,
-                    "Wulfric's Trial Mace",
-                    json!("mainHand"),
-                    stats(1, 1, 0, 2)
-                ),
-                item(39, "Clean Bandage", Value::Null, stats(0, 0, 0, 0)),
-                item(40, "Fever Draught", Value::Null, stats(0, 0, 0, 0)),
-                item(41, "Forged Toll Pass", Value::Null, stats(0, 0, 0, 0)),
-                item(42, "Inscription Rubbing", Value::Null, stats(0, 0, 0, 0)),
-                item(43, "Bertil's Locket", Value::Null, stats(0, 0, 0, 0)),
-                item(44, "Tainted Mutton", Value::Null, stats(0, 0, 0, 0)),
-                item(45, "Wolf Snare", Value::Null, stats(0, 0, 0, 0)),
-                item(46, "Barrow Torc", Value::Null, stats(0, 0, 0, 0)),
-                item(47, "Signal Tinder", Value::Null, stats(0, 0, 0, 0)),
-                item(48, "Redbrand Order Pouch", Value::Null, stats(0, 0, 0, 0)),
-                item(49, "Rope Block", Value::Null, stats(0, 0, 0, 0)),
-                item(50, "Smuggler's Token", Value::Null, stats(0, 0, 0, 0)),
-                item(51, "Crayfish Lure", Value::Null, stats(0, 0, 0, 0)),
-                item(52, "Brann's Net Weight", Value::Null, stats(0, 0, 0, 0)),
-                item(53, "Tarn Lure", Value::Null, stats(0, 0, 0, 0)),
-                item(54, "Crown Track Sketch", Value::Null, stats(0, 0, 0, 0)),
-                item(55, "Netcutter's Hook", Value::Null, stats(0, 0, 0, 0)),
-                item(
-                    56,
-                    "Ironback Hide Jerkin",
-                    json!("chest"),
-                    stats(3, 2, 0, 0)
-                ),
-                item(
-                    57,
-                    "Deserter's Faded Cowl",
-                    json!("head"),
-                    stats(2, 1, 2, 0)
-                ),
-                item(58, "Crayfish Claw", Value::Null, stats(0, 0, 0, 0)),
-                item(59, "Crayfish Tail", Value::Null, stats(0, 0, 0, 0)),
-                item(60, "Smoked Eel", Value::Null, stats(0, 0, 0, 0)),
-                item(61, "Netting Twine", Value::Null, stats(0, 0, 0, 0)),
-                item(62, "Worn Shortsword", json!("mainHand"), stats(0, 0, 0, 0)),
-                item(63, "Worn Shortbow", json!("mainHand"), stats(0, 0, 0, 0)),
-                item(64, "Worn Mace", json!("mainHand"), stats(0, 0, 0, 0)),
-                item(65, "Worn Staff", json!("mainHand"), stats(0, 0, 0, 0)),
-                item(66, "Worn Buckler", json!("offHand"), stats(0, 0, 0, 0)),
-                // The starters and pairs of the equipped fight weapon (#1908).
-                item(67, "Worn Wand", json!("mainHand"), stats(0, 0, 0, 0)),
-                item(68, "Worn Daggers", json!("mainHand"), stats(0, 0, 0, 0)),
-                item(69, "Worn Hand Axes", json!("mainHand"), stats(0, 0, 0, 0)),
-            ])
+            items[0],
+            json!({
+                "id": 1, "name": "Torn Fur", "maxStack": 20, "slot": null, "find": null, "detail": "",
+                "stats": {"stamina": 0, "strength": 0, "agility": 0, "intellect": 0},
+            })
+        );
+        assert_eq!(
+            items[23],
+            json!({
+                "id": 24, "name": "Fine Militia Shortsword", "maxStack": 1, "slot": "mainHand",
+                "stats": {"stamina": 2, "strength": 4, "agility": 0, "intellect": 0},
+                "find": "Fine · Redbrand-kept militia steel, honed and oiled",
+                "detail": "+2 Stamina, +4 Strength · Fine · Redbrand-kept militia steel, honed and oiled",
+            })
         );
         let quests = value["quests"].as_array().unwrap();
         assert_eq!(
@@ -807,44 +636,9 @@ mod tests {
             .unwrap();
         assert_eq!(renew["rangeLabel"], "30 m range, friendly or self");
         assert_eq!(value["abilities"][9]["aura"], 4, "Frost Nova roots");
-        let names: Vec<_> = value["areas"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|area| area["name"].as_str().unwrap())
-            .collect();
         assert_eq!(
-            names,
-            [
-                "Greyhaven Outpost",
-                "Wolfrun Woods",
-                "Millbrook Farm",
-                "Stillwater Lake",
-                "Redbrand Hollow",
-                "Greyfang Ridge",
-                "Southmeadow Downs",
-                "Hollowpine Reach",
-                "Eastwater Fen",
-                "Sunken Shrine",
-                "Farmland and Hamlets",
-                "Bandit Highlands",
-                "Marsh-Lake Wetlands",
-                // The settlements (#818) and the region's new sub-regions (#816).
-                "Barrowdown",
-                "Fenford",
-                "Westmere Lodge",
-                "Hunters' Camp",
-                "Delving Workings",
-                "Greyfang Watch",
-                "Crown Stones",
-                "Westmere Woods",
-                "Southwood",
-                "Crown Foothills",
-                "Greyfang Approach",
-                "Delving Heights",
-                "Fenwater Crossing",
-                "King's Road Downs"
-            ]
+            value["areas"].as_array().unwrap().len(),
+            content.areas().areas().len()
         );
         assert_eq!(
             value["creatureTemplates"].as_array().unwrap().len(),

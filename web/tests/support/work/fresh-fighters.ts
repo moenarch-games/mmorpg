@@ -12,7 +12,7 @@ import type { EquipmentModel } from "../../../src/world/units/equipment-models";
 // first holds it.
 
 /** A pair of daggers: the fighter with the most to draw (two weapons, each with its guard). */
-const WEAPONS: readonly FightWeapon[] = [{ name: "daggers", kind: "blade", dual: true, ranged: false }];
+const WEAPONS: readonly FightWeapon[] = [{ name: "daggers", kind: "blade" }];
 /** Both weapons sampled this often a tick (`sim_fight::SWEEP_STEPS`). */
 const SWEEP_STEPS = 6;
 /** The stand-in items a modelled fighter holds: a dagger in each hand and a shield. */
