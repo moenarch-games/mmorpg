@@ -1332,7 +1332,7 @@ impl ZoneContent {
     }
 
     /// Marks which collision is climbable (#490): every listed collider must exist and must not
-    /// be the ground, whose climbable stretches are terrain stretches.
+    /// be the ground.
     pub fn with_climbing(mut self, climbing: crate::ClimbSurfaces) -> Result<Self, ZoneError> {
         let colliders = self.definition.colliders();
         let spawn = self.definition.spawn_grid().feet(0).unwrap_or([0; 3]);
@@ -1343,9 +1343,7 @@ impl ZoneContent {
             let [x, y, z] = collider.position;
             let [hx, hy, hz] = collider.half_extents;
             if y + hy == 0 && (x - spawn[0]).abs() <= hx && (z - spawn[2]).abs() <= hz {
-                return Err(ZoneError::new(
-                    "the ground climbs by terrain stretches, not as a collider",
-                ));
+                return Err(ZoneError::new("the ground is not climbable"));
             }
         }
         self.climbing = climbing;
@@ -3941,12 +3939,8 @@ impl ZoneContent {
             hash.u32(id);
             hash.u8(grip.code());
         }
-        hash.len(self.climbing.terrain().len());
-        for (bounds, grip) in self.climbing.terrain() {
-            hash.i32s(&bounds.min);
-            hash.i32s(&bounds.max);
-            hash.u8(grip.map_or(0, crate::Grip::code));
-        }
+        // The end of the terrain stretches a surface once could mark: keeps the content revision.
+        hash.len(0);
         hash.finish()
     }
 

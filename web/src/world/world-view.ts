@@ -359,8 +359,6 @@ export class WorldView {
   /** Combat sounds (#447), once the bundle loaded; silent until then. */
   #sound: WorldSound | null = null;
   #audioPreferences: AudioPreferences | null = null;
-  /** Camera heading of the last frame; health bars face it. */
-  #barYaw = 0;
   #lastCamera: RendererCamera | null = null;
   readonly #combatHud: CombatHud;
   readonly #progressionHud: ProgressionHud;
@@ -987,7 +985,7 @@ export class WorldView {
       for (const [kind, clips, descriptor] of this.#loadedModels) { units.modelReady(kind, clips, descriptor); }
       if (this.#models.residentsLoaded()) { units.residentsReady(); }
       units.push(ingested, 0, presentedCombat(projection));
-      const presented = units.frame(interpolated(0), projection, { seconds: 0, dt: 0, reducedMotion: true, barYaw: 0, look });
+      const presented = units.frame(interpolated(0), projection, { seconds: 0, dt: 0, reducedMotion: true, look });
       const viewer: WarmViewer = {
         headwear: viewerHeadwear(look), hair: viewerHair(look), face: look.face ?? {}, physique: look.physique ?? null, detail: look.detail ?? null, sex: look.sex,
       };
@@ -1652,7 +1650,7 @@ export class WorldView {
       units.setInteraction(this.#loot.open, this.#quests.dialogNpc ?? this.#vendor.npc);
       units.setInteractionCue(cue);
     }
-    const presented = units.frame(shown, projection, { seconds: this.#seconds, dt: deltaSeconds, reducedMotion: !animate, barYaw: this.#barYaw, look, standOnly: this.#gpuDrawn });
+    const presented = units.frame(shown, projection, { seconds: this.#seconds, dt: deltaSeconds, reducedMotion: !animate, look, standOnly: this.#gpuDrawn });
     frame.presented = presented;
     const fighters = source.fightSkeletons?.() ?? null;
     const foes = source.foeSkeletons?.() ?? null;
@@ -1871,7 +1869,6 @@ export class WorldView {
     // Dressed figures at their body's level of detail for this view (#1735), in the camera and the reflections alike.
     this.#models.levelFigures(this.#camera, this.#lodBias);
     this.#lastSceneryNodes = sceneFrame.nodes;
-    this.#barYaw = Math.atan2(view.target[0] - view.eye[0], view.target[2] - view.eye[2]);
     // The batches draw the static groups and animated parts; the renderer only the water.
     this.#zone?.sceneryBatches?.show(sceneFrame.nodes);
     const rendered = this.#zone?.sceneryBatches?.undrawn(sceneFrame.nodes) ?? sceneFrame.nodes;
@@ -1921,11 +1918,10 @@ export class WorldView {
    * keeps only what its interface reads: the frame's camera and hour, and empty draw lists.
    */
   #gpuSceneryStage(frame: WorldFrame): void {
-    const { view, tick, animate } = frame;
+    const { tick, animate } = frame;
     frame.sceneFrame = NO_SCENE_FRAME;
     frame.nodes = [];
     frame.batchedNodes = 0;
-    this.#barYaw = Math.atan2(view.target[0] - view.eye[0], view.target[2] - view.eye[2]);
     const camera: RendererCamera = {
       viewMatrix: [...this.#camera.matrixWorldInverse.elements] as Matrix4Values,
       projectionMatrix: webGpuProjection(this.#camera),

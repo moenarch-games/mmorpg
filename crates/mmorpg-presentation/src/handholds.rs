@@ -1,14 +1,9 @@
 //! Worn handholds on climbable rock (#512, Atlas 5.1.40): pale, scuffed streaks with small
 //! ledge notches running up a face, like a well-used climbing route. Both clients draw them
-//! wherever the content's [`mmorpg_core::ClimbSurfaces`] mark rock, on rock props and on
-//! steep terrain, so what looks climbable is exactly what climbs. Sheer rock stays smooth.
+//! wherever the content's [`mmorpg_core::ClimbSurfaces`] mark rock props, so
+//! what looks climbable is exactly what climbs. Sheer rock stays smooth.
 use super::batching::{Batcher, Cull};
-use super::geometry::{
-    Affine, Geometry, V, box_shape, cross, dot, hash, metres, norm, on_face, point, slope_out,
-};
-use super::terrain::{height, surface};
-use mmorpg_core::{ClimbSurfaces, Grip};
-use mmorpg_scenery::TerrainGrid;
+use super::geometry::{Affine, Geometry, V, box_shape, cross, dot, hash, norm, on_face, point};
 use std::f64::consts::TAU;
 use std::sync::LazyLock;
 
@@ -28,7 +23,6 @@ const NOTCH_STEP: f64 = 0.7;
 const LIFT: f64 = 0.03;
 /// About one route every this far along a face (m).
 pub const ROUTE_SPACING: f64 = 4.;
-const UP: V = [0., 1., 0.];
 
 /// A handhold piece's shape, in the unit cube (-1..1 on every axis; local +Z faces out of
 /// the rock, +Y up the face). Only the faces a climber can see are built, to keep the many
@@ -142,38 +136,6 @@ pub fn route(
     }
 }
 
-/// Routes up the four sides of a block of stacked layers centred on the origin, each layer
-/// `(half extents along x and z, bottom, top)`: about one route every [`ROUTE_SPACING`]
-/// along each side, climbing every layer at the same place.
-pub fn block(layers: &[([f64; 2], f64, f64)], seed: f64, put: &mut impl FnMut(u32, Shape, Affine)) {
-    let Some(&([wx, wz], ..)) = layers.first() else {
-        return;
-    };
-    let faces = [
-        ([0., 0., 1.], wx),
-        ([0., 0., -1.], wx),
-        ([1., 0., 0.], wz),
-        ([-1., 0., 0.], wz),
-    ];
-    for (face, (out, width)) in faces.into_iter().enumerate() {
-        let side = cross(UP, out);
-        let count = (width * 2. / ROUTE_SPACING).round().max(1.);
-        let slot = width * 2. / count;
-        for r in 0..count as usize {
-            let key = [seed, face as f64, r as f64];
-            let u = -width + slot * (r as f64 + 0.25 + hash(&key) * 0.5);
-            for (l, &([hx, hz], from, to)) in layers.iter().enumerate() {
-                let (half, depth) = if face < 2 { (hx, hz) } else { (hz, hx) };
-                let u = u.clamp(-half + 0.3, (half - 0.3).max(-half + 0.3));
-                let mut base: V = std::array::from_fn(|i| out[i] * depth + side[i] * u);
-                base[1] = from;
-                let seed = hash(&[key[0], key[1], key[2], l as f64]);
-                route(base, UP, out, to - from, seed, put);
-            }
-        }
-    }
-}
-
 /// Routes up a rounded rock: the mesh `g` placed by `a`, round `centre` with `radii` (m).
 /// Each route follows the mesh's facets from just above the ground (y = 0) toward the top.
 pub fn boulder(
@@ -187,7 +149,24 @@ pub fn boulder(
     let routes = ((radii[0] + radii[2]) * 2. / ROUTE_SPACING)
         .round()
         .clamp(2., 5.);
-    surface_routes(g, a, centre, radii, seed, routes, put);
+    let low = ((0.1 - centre[1]) / radii[1]).clamp(-0.9, 0.5).asin();
+    let high = 1.15;
+    let steps = (((high - low) * radii[1]) / 0.5).round().max(2.) as usize;
+    let placed = facets(g, a);
+    for r in 0..routes as usize {
+        let yaw = TAU * (r as f64 + hash(&[seed, r as f64]) * 0.6) / routes;
+        let hit_at = |k: usize| {
+            let pitch = low + (high - low) * k as f64 / steps as f64;
+            let dir = [
+                pitch.cos() * yaw.sin() * radii[0],
+                pitch.sin() * radii[1],
+                pitch.cos() * yaw.cos() * radii[2],
+            ];
+            hit(&placed, centre, dir)
+        };
+        let hits: Vec<_> = (0..=steps).map(hit_at).collect();
+        join(&hits, f64::INFINITY, |k| hash(&[seed, r as f64, k]), put);
+    }
 }
 
 /// Routes on an authored cliff's steep faces (#1195): the Redbrand quarry's walls and the
@@ -227,157 +206,44 @@ pub fn cliff(g: &Geometry, seed: f64, put: &mut impl FnMut(u32, Shape, Affine)) 
         let into = out.map(|v| -v);
         let hit_at = |y: f64| {
             let origin = [centre[0] + out[0] * 2., y, centre[2] + out[2] * 2.];
-            hit(&placed, origin, into).filter(|(_, n)| n[1].abs() < 0.75 && dot(*n, into) > 0.3)
+            // `hit` turns the facet's normal along the ray, into the rock.
+            hit(&placed, origin, into)
+                .filter(|(_, n)| n[1].abs() < 0.75 && dot(*n, into) > 0.3)
+                .map(|(p, n)| (p, n.map(|v| -v)))
         };
         let hits: Vec<_> = (-24..=30)
             .map(|k| hit_at(centre[1] + f64::from(k) * 0.5))
             .collect();
-        for (k, pair) in hits.windows(2).enumerate() {
-            let [Some((p, n)), Some((q, _))] = [pair[0], pair[1]] else {
-                continue;
-            };
-            let d: V = std::array::from_fn(|i| q[i] - p[i]);
-            let length = dot(d, d).sqrt();
-            if length < 1e-6 || length > 1.5 {
-                continue;
-            }
-            let up = d.map(|v| v / length);
-            // `hit` turns the facet's normal along the ray, into the rock.
-            let face = n.map(|v| -v);
-            let along = dot(face, up);
-            let out = norm(std::array::from_fn(|i| face[i] - up[i] * along));
-            let base = std::array::from_fn(|i| p[i] + out[i] * 0.02);
-            route(base, up, out, length, hash(&[seed, k as f64]), put);
-        }
+        join(&hits, 1.5, |k| hash(&[seed, k]), put);
     }
 }
 
 /// About one route on an authored cliff every this far along its rock (m).
 pub const CLIFF_ROUTE_SPACING: f64 = 9.;
 
-fn surface_routes(
-    g: &Geometry,
-    a: Affine,
-    centre: V,
-    radii: V,
-    seed: f64,
-    routes: f64,
+/// Joins neighbouring `hits` (a point on the rock and its outward normal) into the pieces of one
+/// route, leaving out pieces longer than `longest`; `seed` gives each piece its own.
+fn join(
+    hits: &[Option<(V, V)>],
+    longest: f64,
+    seed: impl Fn(f64) -> f64,
     put: &mut impl FnMut(u32, Shape, Affine),
 ) {
-    let low = ((0.1 - centre[1]) / radii[1]).clamp(-0.9, 0.5).asin();
-    let high = 1.15;
-    let steps = (((high - low) * radii[1]) / 0.5).round().max(2.) as usize;
-    let placed = facets(g, a);
-    for r in 0..routes as usize {
-        let yaw = TAU * (r as f64 + hash(&[seed, r as f64]) * 0.6) / routes;
-        let hit_at = |k: usize| {
-            let pitch = low + (high - low) * k as f64 / steps as f64;
-            let dir = [
-                pitch.cos() * yaw.sin() * radii[0],
-                pitch.sin() * radii[1],
-                pitch.cos() * yaw.cos() * radii[2],
-            ];
-            hit(&placed, centre, dir)
+    for (k, pair) in hits.windows(2).enumerate() {
+        let [Some((p, n)), Some((q, _))] = [pair[0], pair[1]] else {
+            continue;
         };
-        let hits: Vec<_> = (0..=steps).map(hit_at).collect();
-        for (k, pair) in hits.windows(2).enumerate() {
-            let [Some((p, n)), Some((q, _))] = [pair[0], pair[1]] else {
-                continue;
-            };
-            let d: V = std::array::from_fn(|i| q[i] - p[i]);
-            let length = dot(d, d).sqrt();
-            if length < 1e-6 {
-                continue;
-            }
-            let up = d.map(|v| v / length);
-            let along = dot(n, up);
-            let out = norm(std::array::from_fn(|i| n[i] - up[i] * along));
-            // The chord between facets runs a little inside the rock; lift it clear.
-            let base = std::array::from_fn(|i| p[i] + out[i] * 0.02);
-            route(
-                base,
-                up,
-                out,
-                length,
-                hash(&[seed, r as f64, k as f64]),
-                put,
-            );
+        let d: V = std::array::from_fn(|i| q[i] - p[i]);
+        let length = dot(d, d).sqrt();
+        if length < 1e-6 || length > longest {
+            continue;
         }
-    }
-}
-
-/// Routes up the terrain wherever `climbing` marks rock and the drawn ground rises more than
-/// a metre per metre (45°, steeper than anyone walks): in each 4 m cell, one route every
-/// [`ROUTE_SPACING`] across the slope, at the same places in every cell up a face so the
-/// routes run unbroken from foot to top.
-pub fn terrain(
-    g: &TerrainGrid,
-    climbing: &ClimbSurfaces,
-    put: &mut impl FnMut(u32, Shape, Affine),
-) {
-    if climbing
-        .terrain()
-        .iter()
-        .all(|&(_, grip)| grip != Some(Grip::Rock))
-    {
-        return;
-    }
-    let step = metres(g.step);
-    for r in 0..g.rows.saturating_sub(1) {
-        for c in 0..g.columns.saturating_sub(1) {
-            let (c, r) = (c as isize, r as isize);
-            let x0 = metres(g.origin[0]) + c as f64 * step;
-            let z0 = metres(g.origin[1]) + r as f64 * step;
-            let units = |v: f64| (v * 100.).round() as i32;
-            if climbing.terrain_at(units(x0 + step / 2.), units(z0 + step / 2.)) != Some(Grip::Rock)
-            {
-                continue;
-            }
-            let h = |dc, dr| height(g, c + dc, r + dr);
-            let gx = (h(1, 0) + h(1, 1) - h(0, 0) - h(0, 1)) / (2. * step);
-            let gz = (h(0, 1) + h(1, 1) - h(0, 0) - h(1, 0)) / (2. * step);
-            if gx.hypot(gz) <= 1. {
-                continue;
-            }
-            // Routes run along the steeper axis, at fixed positions across it.
-            let along_x = gx.abs() >= gz.abs();
-            let (lo, across0) = if along_x { (x0, z0) } else { (z0, x0) };
-            let first = (across0 / ROUTE_SPACING).floor() as i64;
-            let last = ((across0 + step) / ROUTE_SPACING).floor() as i64;
-            for slot in first..=last {
-                let at =
-                    (slot as f64 + 0.2 + hash(&[slot as f64, f64::from(u8::from(along_x))]) * 0.6)
-                        * ROUTE_SPACING;
-                if at < across0 + 0.2 || at > across0 + step - 0.2 {
-                    continue;
-                }
-                let place = |a: f64| if along_x { [a, at] } else { [at, a] };
-                // The cell's two triangles meet on its diagonal: the route bends there.
-                let f = (at - across0) / step;
-                let marks = [lo, lo + step * (1. - f), lo + step];
-                let mut ends = marks.map(|a| {
-                    let [x, z] = place(a);
-                    [x, surface(g, x, z), z]
-                });
-                let rising = if along_x { gx } else { gz };
-                if rising < 0. {
-                    ends.reverse();
-                }
-                for pair in ends.windows(2) {
-                    let (p, q) = (pair[0], pair[1]);
-                    let d: V = std::array::from_fn(|i| q[i] - p[i]);
-                    let length = dot(d, d).sqrt();
-                    if length < 0.2 {
-                        continue;
-                    }
-                    let up = d.map(|v| v / length);
-                    let across = if along_x { [0., 0., 1.] } else { [1., 0., 0.] };
-                    let out = slope_out(across, up);
-                    let seed = hash(&[p[0], p[2], 7.]);
-                    route(p, up, out, length, seed, put);
-                }
-            }
-        }
+        let up = d.map(|v| v / length);
+        let along = dot(n, up);
+        let out = norm(std::array::from_fn(|i| n[i] - up[i] * along));
+        // The chord between facets runs a little inside the rock; lift it clear.
+        let base = std::array::from_fn(|i| p[i] + out[i] * 0.02);
+        route(base, up, out, length, seed(k as f64), put);
     }
 }
 

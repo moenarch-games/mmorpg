@@ -55,7 +55,7 @@ const MARSHAL_HOUSE: [&str; 5] = [
     "greyhaven.marshal-house.door",
 ];
 
-/// The crag kit entries the clients place (`mmorpg_presentation::crag::KIT_ENTRIES`): the
+/// The crag kit entries the clients place (`mmorpg_presentation::crag::OUTCROPS`): the
 /// outcrops the world dressing places (#683, #1195).
 const CRAG: [&str; 5] = [
     "crag.kit.outcrop-buttress-1",

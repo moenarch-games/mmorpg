@@ -20,7 +20,6 @@ pub struct Structures {
     pieces: Vec<StructurePiece>,
     seen: BTreeMap<PieceId, Seen>,
     cube: Arc<Geometry>,
-    initialized: bool,
     ground: BTreeMap<PieceId, f64>,
 }
 impl Structures {
@@ -30,7 +29,6 @@ impl Structures {
             pieces: pieces.to_vec(),
             seen: BTreeMap::new(),
             cube: Arc::new(box_shape()),
-            initialized: false,
             ground: pieces.iter().map(|piece| (piece.id, 0.0)).collect(),
         }
     }
@@ -86,11 +84,7 @@ impl Structures {
             if entry.stage != stage {
                 *entry = Seen {
                     stage,
-                    changed: if self.initialized {
-                        seconds
-                    } else {
-                        f64::NEG_INFINITY
-                    },
+                    changed: seconds,
                 };
             }
             let age = (seconds - entry.changed).max(0.0);
@@ -201,7 +195,6 @@ impl Structures {
                 }
             }
         }
-        self.initialized = true;
         draws
     }
     fn draw(

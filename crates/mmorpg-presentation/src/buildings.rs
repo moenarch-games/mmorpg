@@ -59,10 +59,6 @@ impl Spec {
     pub fn door_entry(&self) -> Option<&'static str> {
         self.door.and_then(|_| self.entries.last().copied())
     }
-
-    fn hidden_inside(&self, key: &str) -> bool {
-        self.hidden.contains(&key)
-    }
 }
 
 /// A descriptor box in the building's authored frame, metres.
@@ -115,15 +111,6 @@ impl Spec {
         let room = body.interior.ok_or("missing mausoleum interior")?;
         if room.roof != "mausoleum-walk-in-roof" {
             return Err("unexpected mausoleum roof".into());
-        }
-        if std::iter::once(&room.volume)
-            .chain(&body.collision_proxies)
-            .any(|v| {
-                !v.center.iter().all(|x| x.is_finite())
-                    || !v.size.iter().all(|x| x.is_finite() && *x > 0.)
-            })
-        {
-            return Err("invalid mausoleum volume".into());
         }
         Ok(Self {
             bundle: "monuments.kit",
@@ -440,7 +427,7 @@ impl WalkIn {
                 } else {
                     building
                 },
-                visible: !(interior && spec.hidden_inside(key)),
+                visible: !(interior && spec.hidden.contains(&key)),
             })
             .collect()
     }

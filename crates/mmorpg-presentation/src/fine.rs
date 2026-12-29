@@ -15,9 +15,6 @@ use crate::terrain::{height, smooth_normal};
 
 /// The fine patch refining grid cell `(c, r)`, if any.
 pub(crate) fn patch(g: &TerrainGrid, c: usize, r: usize) -> Option<&TerrainPatch> {
-    if g.patches.is_empty() {
-        return None;
-    }
     g.patches
         .iter()
         .find(|patch| patch.refines(c as i64, r as i64))

@@ -414,7 +414,6 @@ impl Units {
         seconds: f64,
         dt: f64,
         reduced_motion: bool,
-        bar_yaw: f32,
         choice: u32,
         headwear: &str,
         preview_yaw: f32,
@@ -422,7 +421,7 @@ impl Units {
         let mut viewer = viewer(choice, headwear, preview_yaw)?;
         viewer.look = self.viewer_look;
         self.interpolate(elapsed_ticks, own_body, seconds)?;
-        let frame = self.present(viewer, seconds, dt, reduced_motion, bar_yaw)?;
+        let frame = self.present(viewer, seconds, dt, reduced_motion)?;
         self.write(&frame);
         Ok(())
     }
@@ -450,7 +449,6 @@ impl Units {
             seconds,
             dt: 0.,
             reduced_motion,
-            bar_yaw: 0.,
         });
         self.write(&frame);
         Ok(())
@@ -469,7 +467,6 @@ impl Units {
         seconds: f64,
         dt: f64,
         reduced_motion: bool,
-        bar_yaw: f32,
         choice: u32,
         headwear: &str,
         preview_yaw: f32,
@@ -477,7 +474,7 @@ impl Units {
         let mut viewer = viewer(choice, headwear, preview_yaw)?;
         viewer.look = self.viewer_look;
         self.sample(units)?;
-        let frame = self.present(viewer, seconds, dt, reduced_motion, bar_yaw)?;
+        let frame = self.present(viewer, seconds, dt, reduced_motion)?;
         self.write(&frame);
         Ok(())
     }
@@ -588,7 +585,6 @@ impl Units {
         seconds: f64,
         dt: f64,
         reduced_motion: bool,
-        bar_yaw: f32,
     ) -> Result<UnitFrame, String> {
         let snapshot = self.latest.as_ref().ok_or("no projection yet")?;
         Ok(self.presenter.frame(&FrameInput {
@@ -598,7 +594,6 @@ impl Units {
             seconds,
             dt,
             reduced_motion,
-            bar_yaw,
         }))
     }
 

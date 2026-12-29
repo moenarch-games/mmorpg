@@ -16,16 +16,20 @@ use serde::{Deserialize, Serialize};
 pub const BUNDLE: &str = "surface-detail";
 
 /// Where a moss mask is read (render-engine `SurfaceMask`, three-lighting's mask strings).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "Option<String>", into = "Option<String>")]
 pub enum Mask {
     /// No mask: everywhere the surface faces up.
+    #[default]
     None,
     /// A channel (0 R … 3 A) of the vertex colour, `"vertexColor.<c>"`.
     VertexColor(u8),
 }
 
-impl Mask {
-    fn parse(text: Option<&str>) -> Result<Self, String> {
+impl TryFrom<Option<String>> for Mask {
+    type Error = String;
+
+    fn try_from(text: Option<String>) -> Result<Self, String> {
         let Some(text) = text else {
             return Ok(Self::None);
         };
@@ -35,13 +39,13 @@ impl Mask {
             .ok_or_else(|| format!("surfaceDetail: unsupported moss mask {text:?}"))?;
         Ok(Self::VertexColor(channel as u8))
     }
+}
 
-    /// three-lighting's mask string, or `None` for no mask.
-    #[must_use]
-    pub fn three_lighting(self) -> Option<String> {
-        match self {
-            Self::None => None,
-            Self::VertexColor(c) => {
+impl From<Mask> for Option<String> {
+    fn from(mask: Mask) -> Self {
+        match mask {
+            Mask::None => None,
+            Mask::VertexColor(c) => {
                 Some(format!("vertexColor.{}", ["r", "g", "b", "a"][c as usize]))
             }
         }
@@ -49,7 +53,8 @@ impl Mask {
 }
 
 /// A material's detail normal map.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DetailMap {
     /// The `surface-detail` swatch entry whose normal texture is the map.
     pub key: String,
@@ -61,7 +66,8 @@ pub struct DetailMap {
 }
 
 /// A material's moss (render-engine `Moss`).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Moss {
     /// Linear RGB albedo.
     pub color: [f32; 3],
@@ -70,13 +76,17 @@ pub struct Moss {
     pub facing: f32,
     pub softness: f32,
     pub flatten: f32,
+    #[serde(default)]
     pub mask: Mask,
 }
 
 /// One material's surface detail.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MaterialDetail {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub detail_normal: Option<DetailMap>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub moss: Option<Moss>,
 }
 
@@ -88,40 +98,8 @@ pub struct KitSurfaceDetail {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RawDetail {
-    key: String,
-    uv_scale: f32,
-    strength: f32,
-    fade_start: f32,
-    fade_end: f32,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RawMoss {
-    color: [f32; 3],
-    perceptual_roughness: f32,
-    amount: f32,
-    facing: f32,
-    softness: f32,
-    flatten: f32,
-    #[serde(default)]
-    mask: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RawMaterial {
-    #[serde(default)]
-    detail_normal: Option<RawDetail>,
-    #[serde(default)]
-    moss: Option<RawMoss>,
-}
-
-#[derive(Deserialize)]
 struct RawBlock {
-    materials: BTreeMap<String, RawMaterial>,
+    materials: BTreeMap<String, MaterialDetail>,
 }
 
 #[derive(Deserialize)]
@@ -157,37 +135,6 @@ impl KitSurfaceDetail {
         let Some(block) = raw.surface_detail else {
             return Ok(None);
         };
-        let mut materials = BTreeMap::new();
-        for (name, material) in block.materials {
-            let moss = material
-                .moss
-                .map(|m| {
-                    Ok::<_, String>(Moss {
-                        color: m.color,
-                        perceptual_roughness: m.perceptual_roughness,
-                        amount: m.amount,
-                        facing: m.facing,
-                        softness: m.softness,
-                        flatten: m.flatten,
-                        mask: Mask::parse(m.mask.as_deref())?,
-                    })
-                })
-                .transpose()?;
-            let detail_normal = material.detail_normal.map(|d| DetailMap {
-                key: d.key,
-                uv_scale: d.uv_scale,
-                strength: d.strength,
-                fade_start: d.fade_start,
-                fade_end: d.fade_end,
-            });
-            materials.insert(
-                name,
-                MaterialDetail {
-                    detail_normal,
-                    moss,
-                },
-            );
-        }
         let entries = raw
             .assets
             .into_iter()
@@ -202,7 +149,10 @@ impl KitSurfaceDetail {
                 ))
             })
             .collect();
-        Ok(Some(Self { materials, entries }))
+        Ok(Some(Self {
+            materials: block.materials,
+            entries,
+        }))
     }
 
     /// This detail in `look`: its moss in the look's colour where the look sets one.
@@ -258,46 +208,12 @@ impl KitSurfaceDetail {
     }
 }
 
-/// The kit-wide surface detail as three-lighting's `LitMaterial` options take it, for the
-/// browser (`mmorpg-wasm`'s `kitSurfaceDetail`): per material name `detailNormal` (`key`,
-/// `uvScale`, `strength`, `fadeStart`, `fadeEnd`) and `moss` (render-engine's fields, `mask` as
-/// three-lighting's string).
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BrowserMaterial {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    detail_normal: Option<BrowserDetail>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    moss: Option<BrowserMoss>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct BrowserDetail {
-    key: String,
-    uv_scale: f32,
-    strength: f32,
-    fade_start: f32,
-    fade_end: f32,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct BrowserMoss {
-    color: [f32; 3],
-    perceptual_roughness: f32,
-    amount: f32,
-    facing: f32,
-    softness: f32,
-    flatten: f32,
-    mask: Option<String>,
-}
-
-/// The surface detail as the browser takes it: [`BrowserMaterial`]s by material name, and per
-/// entry key its own repeats by material name.
+/// The surface detail as the browser takes it (`mmorpg-wasm`'s `kitSurfaceDetail`), which hands it
+/// to three-lighting's `LitMaterial`: each material's detail by name, and per entry key its own
+/// repeats by material name.
 #[derive(Serialize)]
 pub struct Browser<'a> {
-    pub materials: BTreeMap<&'a str, BrowserMaterial>,
+    pub materials: &'a BTreeMap<String, MaterialDetail>,
     pub entries: &'a BTreeMap<String, BTreeMap<String, f32>>,
 }
 
@@ -306,37 +222,9 @@ impl KitSurfaceDetail {
     #[must_use]
     pub fn browser(&self) -> Browser<'_> {
         Browser {
-            materials: self.browser_materials(),
+            materials: &self.materials,
             entries: &self.entries,
         }
-    }
-
-    fn browser_materials(&self) -> BTreeMap<&str, BrowserMaterial> {
-        self.materials()
-            .map(|(name, m)| {
-                (
-                    name,
-                    BrowserMaterial {
-                        detail_normal: m.detail_normal.as_ref().map(|d| BrowserDetail {
-                            key: d.key.clone(),
-                            uv_scale: d.uv_scale,
-                            strength: d.strength,
-                            fade_start: d.fade_start,
-                            fade_end: d.fade_end,
-                        }),
-                        moss: m.moss.map(|moss| BrowserMoss {
-                            color: moss.color,
-                            perceptual_roughness: moss.perceptual_roughness,
-                            amount: moss.amount,
-                            facing: moss.facing,
-                            softness: moss.softness,
-                            flatten: moss.flatten,
-                            mask: moss.mask.three_lighting(),
-                        }),
-                    },
-                )
-            })
-            .collect()
     }
 }
 

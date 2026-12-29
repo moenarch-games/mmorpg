@@ -303,7 +303,7 @@ pub fn golden_hour(elevation: f32) -> f32 {
     1.0 - smoothstep(4.0, 30.0, elevation)
 }
 
-fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+pub(crate) fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -395,33 +395,6 @@ mod tests {
         assert_eq!(sun_glow(-5.).0[3], 0.);
         assert_eq!(SceneLight::new(0.1, 1., true, 1., 0.).sun_glow[3], 0.);
         assert!(SceneLight::new(0.1, 0., true, 1., 0.).sun_glow[3] > 0.);
-    }
-
-    /// The browser draws the first three of the native client's four cascades, at their cadence.
-    #[test]
-    fn each_client_takes_its_cascades_at_the_shared_cadence() {
-        assert_eq!(cascade_update_intervals(Host::Native), [1, 2, 2, 2]);
-        assert_eq!(cascade_update_intervals(Host::Browser), [1, 2, 2]);
-    }
-
-    /// The range is kept in `f64`, so the browser reads the decimals as written; narrowed for the
-    /// native renderer they are the `f32` values it used before (#1573).
-    #[test]
-    #[allow(clippy::float_cmp)]
-    fn the_sun_shadow_range_narrows_to_the_native_values() {
-        let s = SUN_SHADOWS;
-        assert_eq!(
-            [
-                s.min_distance,
-                s.first_cascade_far_bound,
-                s.max_distance,
-                s.overlap_proportion,
-                s.depth_bias,
-                s.normal_bias
-            ]
-            .map(|value| value as f32),
-            [0.2_f32, 12.0, 160.0, 0.2, 0.02, 1.8]
-        );
     }
 
     #[test]

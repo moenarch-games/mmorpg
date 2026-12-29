@@ -1,5 +1,5 @@
-//! Shared unit presentation (#184 part 2): procedural units and imported figures,
-//! locomotion and action poses, spell visuals and target rings, and the
+//! Shared unit presentation (#184 part 2): imported figures and procedural props, their
+//! locomotion, spell visuals and target rings, and the
 //! clip choice for imported models. Both clients feed it sampled (interpolated)
 //! units and their latest projection; each client then skins its imported models
 //! with its own provider and draws everything else exactly as returned.
@@ -15,7 +15,6 @@ mod combat_marks;
 pub use combat_marks::Work as CombatMarkWork;
 pub mod contact;
 pub mod creator;
-pub mod creatures;
 pub mod effects;
 pub mod face;
 pub mod garments;
@@ -53,7 +52,6 @@ use mmorpg_core::{
 };
 use mmorpg_scenery::Scenery;
 
-use crate::colour::shade;
 use crate::{
     Draw,
     geometry::{V, metres, position_f32},
@@ -204,9 +202,6 @@ pub struct FrameInput<'a> {
     pub seconds: f64,
     pub dt: f64,
     pub reduced_motion: bool,
-    /// Camera heading. Health bars, which faced it, moved into the clients' screen-space
-    /// nameplates (#1651); kept so camera-facing draws need no new input.
-    pub bar_yaw: f32,
 }
 
 /// What the viewer's own windows say (#619): the clients report them each frame, and the shared
@@ -358,8 +353,6 @@ pub struct UnitPresenter {
     /// Each imported unit's loose-gear spring (Atlas 6.6.39) and the dress it swings in: a
     /// changed dress starts again from rest.
     sways: BTreeMap<EntityRef, (Dress, sway::Sway)>,
-    /// Fall progress of each dead unit; only a witnessed death falls (#27).
-    deaths: BTreeMap<EntityRef, Option<f64>>,
     /// The last blow each unit took: its striker and the cut, so a death falls along it (#1802).
     blows: BTreeMap<EntityRef, (EntityRef, Option<mmorpg_core::Cut>)>,
     /// The cut of each striker's sword strike under way (#1802).
@@ -475,7 +468,6 @@ impl UnitPresenter {
             lod_bias: 1.,
             aims: BTreeMap::new(),
             sways: BTreeMap::new(),
-            deaths: BTreeMap::new(),
             blows: BTreeMap::new(),
             strike_cuts: BTreeMap::new(),
             bursts: BTreeMap::new(),
@@ -734,7 +726,6 @@ impl UnitPresenter {
         self.sways.clear();
         self.aligns.clear();
         self.rung_lifts.clear();
-        self.deaths.clear();
         self.stuns.clear();
         self.hastes.clear();
         self.calm.clear();
@@ -2445,11 +2436,6 @@ impl UnitPresenter {
             .iter()
             .find(|unit| unit.record.entity() == EntityRef::Player(self.player_id))
             .map(|unit| unit.centre);
-        let action = if reduced {
-            None
-        } else {
-            self.effects.action(snapshot, seconds)
-        };
         let mut out = UnitFrame::default();
         let mut anchors = BTreeMap::new();
         for unit in input.units {
@@ -2486,16 +2472,13 @@ impl UnitPresenter {
                     strike_pitch: self.aims.get(&entity).map(strike_aim::StrikeAim::pitch),
                 },
             );
-            // The projected velocity is in units per tick; the animators read metres per second
-            // (#515: a fixed 30 Hz scale halved every speed once the zone ran at 60 Hz).
+            // The projected velocity is in units per tick; the animators read metres per second.
             let v = unit.record.velocity.map(velocity_metres_per_second);
-            let loc = self.animators.entry(entity).or_default().update(
-                [feet[0], feet[2]],
-                yaw,
-                v,
-                input.dt,
-                reduced,
-            );
+            let loc = self
+                .animators
+                .entry(entity)
+                .or_default()
+                .update(yaw, v, input.dt);
             let id = unit_id(entity, unit.record.id);
             let dead = unit.record.flags.dead;
             let start = out.draws.len();
@@ -2885,17 +2868,7 @@ impl UnitPresenter {
             } else if awaited {
                 // Its art is on its way (#1470): nothing stands in for it.
             } else {
-                let life = self.life(entity, dead, input.dt, reduced);
-                // The viewer plays its own projected cast; every other actor its observed attempts.
-                let action = if dead || reduced {
-                    None
-                } else if viewer {
-                    action
-                } else {
-                    self.effects.action_for(entity, seconds)
-                };
-                let body = self.procedural(entity, unit, &id, root, half, loc, action, life);
-                out.draws.extend(body);
+                out.draws.extend(self.prop(entity, unit, &id, root));
             }
             let body = start..out.draws.len();
             if !dead
@@ -2906,7 +2879,6 @@ impl UnitPresenter {
             {
                 out.draws.push(trail);
             }
-            // Health shows in each client's screen-space nameplate (#1651), not as world boxes.
             if entity.kind() != EntityKind::Player && snapshot.viewer.target == Some(entity) {
                 let mut ring = self.resources.primitive(
                     format!("{id}-target-ring"),
@@ -2972,18 +2944,9 @@ impl UnitPresenter {
         self.training_guides
             .append(snapshot, &self.content, &mut out.draws);
         self.platforms(&mut out, snapshot);
-        let viewer = input
-            .units
-            .iter()
-            .find(|unit| unit.record.entity() == EntityRef::Player(self.player_id))
-            .map(|unit| {
-                let half = self.half(unit.record.entity(), &unit.record);
-                [
-                    f64::from(unit.centre[0]),
-                    f64::from(unit.centre[1] - half[1]),
-                    f64::from(unit.centre[2]),
-                ]
-            });
+        let viewer = anchors
+            .get(&EntityRef::Player(self.player_id))
+            .map(|anchor| anchor.feet);
         self.traps(&mut out.draws, snapshot, viewer);
         out.draws.extend(
             self.structures
@@ -3014,14 +2977,7 @@ impl UnitPresenter {
             {
                 continue;
             }
-            let entity = unit.record.entity();
-            let half = self.half(entity, &unit.record);
-            let feet = [
-                f64::from(unit.centre[0]),
-                f64::from(unit.centre[1] - half[1]),
-                f64::from(unit.centre[2]),
-            ];
-            let yaw = f64::from(unit.yaw);
+            let effects::Anchor { feet, yaw, .. } = anchors[&unit.record.entity()];
             // The wheels roll with the ground covered along the heading.
             let travelled = feet[0] * yaw.sin() + feet[2] * yaw.cos();
             let id = format!("npc-{}", unit.record.id);
@@ -3180,7 +3136,6 @@ impl UnitPresenter {
         self.recoils
             .retain(|e, impact| present.contains(e) && impact.live(seconds));
         self.rung_lifts.retain(|e, _| present.contains(e));
-        self.deaths.retain(|e, _| present.contains(e));
         self.stuns
             .retain(|e, &mut until| present.contains(e) && input.seconds < until);
         self.hastes
@@ -3239,7 +3194,7 @@ impl UnitPresenter {
 
     /// The body overlay's shapes for one unit around its body `centre` (metres): the upright
     /// capsule `mmorpg-core` moves players, creatures and minions as (radius the wider horizontal
-    /// half extent, `physics::rapier::capsule`), or the fixed box a resident stands as.
+    /// half extent, `physics::capsule_dimensions`), or the fixed box a resident stands as.
     fn body_shapes(
         &mut self,
         draws: &mut Vec<Draw>,
@@ -3558,23 +3513,6 @@ impl UnitPresenter {
         }
     }
 
-    /// Alive, or dead with its fall progress: only a witnessed life-to-death transition falls;
-    /// a corpse first seen dead, or reduced motion, lies settled.
-    fn life(&mut self, entity: EntityRef, dead: bool, dt: f64, reduced: bool) -> animation::Life {
-        let previous = self.deaths.get(&entity).copied();
-        if !dead {
-            self.deaths.insert(entity, None);
-            return animation::Life::Alive;
-        }
-        let progress = match previous {
-            Some(None) if !reduced => 0.,
-            Some(Some(progress)) if !reduced => (progress + dt.max(0.) / 0.45).min(1.),
-            _ => 1.,
-        };
-        self.deaths.insert(entity, Some(progress));
-        animation::Life::Dead { progress }
-    }
-
     fn imported_kind(&self, entity: EntityRef, record: &EntitySnapshot) -> Option<Kind> {
         self.art(entity, record)
             .filter(|&model| self.drawable(entity, model))
@@ -3589,77 +3527,28 @@ impl UnitPresenter {
         }
     }
 
-    fn procedural(
-        &mut self,
-        entity: EntityRef,
-        unit: &SampledUnit,
-        id: &str,
-        root: Frame,
-        half: [f32; 3],
-        loc: animation::Locomotion,
-        action: Option<animation::Action>,
-        life: animation::Life,
-    ) -> Vec<Draw> {
-        let dead = life.dead();
+    /// The procedural prop a unit without imported art is: a training target, a barrel or a cart
+    /// (Atlas 6.2.i1470). Nothing stands in for any other unit.
+    fn prop(&mut self, entity: EntityRef, unit: &SampledUnit, id: &str, root: Frame) -> Vec<Draw> {
         let template = (entity.kind() == EntityKind::Creature)
             .then(|| {
                 self.content
                     .creature_template(CreatureTemplateId::new(unit.record.appearance))
             })
             .flatten();
-        if let Some((kind, t)) = template.and_then(|t| Some((t.prop()?, t))) {
-            if kind == PropKind::TrainingDummy {
-                return breakables::training_target(&mut self.resources, id, root, t);
-            }
-            return breakables::standing(
-                &mut self.resources,
-                id,
-                root,
-                kind,
-                f64::from(t.half_extents[1]) / f64::from(UNITS_PER_METRE),
-            );
-        }
-        // Minions, Mirefins and ogres have imported models (#1704) and are never drawn here.
-        let family = template.map(|t| t.family);
-        let half = half.map(f64::from);
-        if family.is_some()
-            || matches!(entity, EntityRef::Npc(id) if self.content.npc(id).is_some())
-        {
-            return creatures::humanoid(
-                &mut self.resources,
-                id,
-                root,
-                half,
-                loc,
-                // NPCs keep their idle; only creatures act.
-                action.filter(|_| entity.kind() == EntityKind::Creature),
-                life,
-            );
-        }
-        let c = if dead {
-            shade(0x4f9d5d, 0.45)
-        } else {
-            0x4f9d5d
+        let Some((kind, t)) = template.and_then(|t| Some((t.prop()?, t))) else {
+            return Vec::new();
         };
-        let mut body = vec![self.resources.primitive(
-            format!("{id}-body"),
-            Primitive::Box(if dead {
-                [half[0] * 2., 0.16, half[1] * 2.]
-            } else {
-                half.map(|v| v * 2.)
-            }),
-            c,
-            offset(root, [0., if dead { 0.08 } else { half[1] }, 0.]),
-        )];
-        if !dead {
-            body.push(self.resources.primitive(
-                format!("{id}-nose"),
-                Primitive::Box([0.12, 0.12, 0.12]),
-                0xead9b5,
-                offset(root, [0., half[1] * 1.4, half[2] + 0.06]),
-            ));
+        if kind == PropKind::TrainingDummy {
+            return breakables::training_target(&mut self.resources, id, root, t);
         }
-        body
+        breakables::standing(
+            &mut self.resources,
+            id,
+            root,
+            kind,
+            f64::from(t.half_extents[1]) / f64::from(UNITS_PER_METRE),
+        )
     }
 }
 
@@ -3883,7 +3772,6 @@ mod tests {
             seconds,
             dt: 1. / 60.,
             reduced_motion: false,
-            bar_yaw: 0.,
         };
         let shown = |frame: &UnitFrame| {
             frame

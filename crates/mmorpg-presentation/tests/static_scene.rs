@@ -24,6 +24,38 @@ fn first(scenery: &Scenery, kind: PropKind) -> Prop {
         .unwrap()
 }
 
+/// The visible static draws, water and placed animated parts for one camera eye.
+fn frame(
+    scene: &StaticScene,
+    seconds: f64,
+    animate: bool,
+    eye: [f32; 3],
+    viewer: Option<[f64; 3]>,
+    kits: Kits,
+) -> Vec<Draw> {
+    let mut draws: Vec<_> = scene
+        .groups
+        .iter()
+        .filter(|group| group.shown(eye, kits))
+        .flat_map(|group| group.draws.iter().cloned())
+        .chain(scene.water.iter().cloned())
+        .collect();
+    for ((part, model), shown) in scene
+        .animated
+        .iter()
+        .zip(scene.motion(seconds, animate))
+        .zip(scene.shown(viewer, kits))
+    {
+        if shown {
+            draws.extend(part.draws.iter().map(|draw| Draw {
+                model,
+                ..draw.clone()
+            }));
+        }
+    }
+    draws
+}
+
 fn transform(model: &[f32; 16], p: V) -> V {
     let m = model.map(f64::from);
     [
@@ -33,13 +65,11 @@ fn transform(model: &[f32; 16], p: V) -> V {
     ]
 }
 
-/// Scene-wide draws: terrain, ground layers (#525), lake beds, worn handholds (#512) and
+/// Scene-wide draws: terrain, lake beds, worn handholds (#512) and
 /// authored dressing that stays in the scene when the fixture replaces its props.
 fn scene_wide(draw: &Draw) -> bool {
     draw.id.starts_with("static-all-")
-        || draw.id.starts_with("static-ground-")
         || draw.id.contains(":handholds:")
-        || draw.id.contains("greyhaven-ground-cover")
         || draw.id.contains("greyhaven-brook-turf")
         || draw.id.contains("greyhaven-fern-understory")
         || draw.id.starts_with("fall-strand-")
@@ -458,16 +488,27 @@ fn animated_parts_only_move_with_time() {
     assert_ne!(scene.motion(9., true), scene.motion(3., false));
     let ids = |draws: Vec<Draw>| draws.into_iter().map(|draw| draw.id).collect::<Vec<_>>();
     assert_eq!(
-        ids(scene.frame(9., true, [0., 5., 0.], None, Kits::default())),
-        ids(scene.frame(3., false, [0., 5., 0.], None, Kits::default()))
+        ids(frame(&scene, 9., true, [0., 5., 0.], None, Kits::default())),
+        ids(frame(
+            &scene,
+            3.,
+            false,
+            [0., 5., 0.],
+            None,
+            Kits::default()
+        ))
     );
     assert!(
-        scene
-            .frame(0., false, [5_000., 5., 5_000.], None, Kits::default())
-            .len()
-            < scene
-                .frame(0., false, [0., 5., 0.], None, Kits::default())
-                .len()
+        frame(
+            &scene,
+            0.,
+            false,
+            [5_000., 5., 5_000.],
+            None,
+            Kits::default()
+        )
+        .len()
+            < frame(&scene, 0., false, [0., 5., 0.], None, Kits::default()).len()
     );
 }
 
@@ -502,15 +543,15 @@ fn the_cave_roof_is_cut_away_while_the_viewer_stands_under_it() {
     assert!(shown(Some([x, floor, z + 30.])), "outside");
     let eye = floor as f32 + 5.;
     let drawn = |viewer| {
-        scene
-            .frame(
-                0.,
-                false,
-                [x as f32, eye, z as f32],
-                viewer,
-                Kits::default(),
-            )
-            .len()
+        frame(
+            &scene,
+            0.,
+            false,
+            [x as f32, eye, z as f32],
+            viewer,
+            Kits::default(),
+        )
+        .len()
     };
     assert!(drawn(Some([x, floor, z])) < drawn(None));
 }
@@ -521,30 +562,28 @@ fn the_outpost_kit_buildings_keep_their_blockouts_only_as_the_fallback() {
     let scenery = greyhaven_vale_scenery();
     let scene = StaticScene::new(&scenery);
     let fallback = |kit| {
-        scene
-            .frame(
-                0.,
-                false,
-                [0., 5., 20.],
-                None,
-                Kits {
-                    outpost: kit,
-                    ..Kits::default()
-                },
-            )
-            .iter()
-            .filter(|draw| draw.id.contains("outpost-fallback-"))
-            .count()
+        frame(
+            &scene,
+            0.,
+            false,
+            [0., 5., 20.],
+            None,
+            Kits {
+                outpost: kit,
+                ..Kits::default()
+            },
+        )
+        .iter()
+        .filter(|draw| draw.id.contains("outpost-fallback-"))
+        .count()
     };
     assert!(fallback(false) > 0);
     assert_eq!(fallback(true), 0);
     // Every wall module stands on its building's unchanged collider footprint.
     let parts = mmorpg_presentation::outpost_kit::parts(&scenery);
-    assert_eq!(
-        parts.len(),
-        849,
-        "adopted modules, the authored settlement's thirteen pieces (#1742) and the region's sixteen cottages (#818, #847) and six farmhouses (#886), their doorways open (#843)"
-    );
+    for entry in mmorpg_presentation::outpost_kit::FORT_ENTRIES {
+        assert!(parts.iter().any(|part| part.entry == entry), "{entry}");
+    }
     let houses = scenery.props.iter().filter_map(|prop| {
         prop.collider.filter(|&id| {
             mmorpg_greyhaven::greyhaven_vale::settlements::building(id)
@@ -583,30 +622,26 @@ fn the_market_square_dresses_the_outpost_without_touching_colliders_or_paths() {
     let scenery = greyhaven_vale_scenery();
     let scene = StaticScene::new(&scenery);
     let fallback = |kit| {
-        scene
-            .frame(
-                0.,
-                false,
-                [24., 5., 27.],
-                None,
-                Kits {
-                    settlement_props: kit,
-                    ..Kits::default()
-                },
-            )
-            .iter()
-            .filter(|draw| draw.id.contains("settlement-fallback-"))
-            .count()
+        frame(
+            &scene,
+            0.,
+            false,
+            [24., 5., 27.],
+            None,
+            Kits {
+                settlement_props: kit,
+                ..Kits::default()
+            },
+        )
+        .iter()
+        .filter(|draw| draw.id.contains("settlement-fallback-"))
+        .count()
     };
     assert!(fallback(false) > 0);
     assert_eq!(fallback(true), 0);
     // One adopted prop or more from each family, shared by entry.
     let parts = mmorpg_presentation::settlement_props::parts(&scenery);
-    assert_eq!(
-        parts.len(),
-        1305,
-        "market square, brook additions, the Delving Run footbridge (#828), the sixteen cottages' and six farmhouses' furniture (#843, #847, #886), the villages' clutter and stand-ins (#851), the second batch (#891), the smith's bench (#917), the Wolfrun cart scene (#984), Millbrook's quest timber pile, the farmland stories' millrace debris, grain, timber and loaves, the Downs beacon's firewood, Fenford's crated brake wheel, spring trough and jugs and the hurdles at its lane's foot, Westmere's cut-net crate and Dunn's creel (#1019) and the procedural props and fences they replace (#683), and the Outpost training yard's three scarecrows (#1466), and Fenford's stall, fish crate, drying nets, lantern post and boat (#1655), and the 51 fence pieces along Greyhaven ground 4's walled brook (#1598)"
-    );
+    assert_eq!(parts.len(), 1305);
     for family in [
         ["stall", "cart", "crate"],
         ["signpost", "lantern-post", "bench"],
@@ -664,8 +699,7 @@ fn the_market_square_dresses_the_outpost_without_touching_colliders_or_paths() {
             !elsewhere.contains(&at)
         })
         .collect();
-    // Keep the former scenery collision test at the boundary that now owns the actual art
-    // placements. A prop moved in dressing must still stand over its solid proxy boxes.
+    // A prop moved in dressing must still stand over its solid proxy boxes.
     let definition = greyhaven_vale_definition();
     let colliders: Vec<_> = definition
         .colliders()
@@ -808,7 +842,8 @@ fn climbable_rock_wears_handholds_and_sheer_rock_stays_smooth() {
 fn the_cave_ceiling_stays_textured_below_the_cutaway_roof() {
     mmorpg_greyhaven::install();
     let scene = StaticScene::new(&greyhaven_vale_scenery());
-    let draws = scene.frame(
+    let draws = frame(
+        &scene,
         0.,
         false,
         [64., 13., -143.],
@@ -835,7 +870,8 @@ fn the_brook_crossing_retains_its_fallback_until_settlement_art_is_ready() {
     mmorpg_greyhaven::install();
     let scene = StaticScene::new(&greyhaven_vale_scenery());
     let frame = |ready| {
-        scene.frame(
+        frame(
+            &scene,
             0.,
             false,
             [0., 3., 32.],

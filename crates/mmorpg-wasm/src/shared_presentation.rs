@@ -194,19 +194,6 @@ fn hair_catalogue() -> Value {
     })
 }
 
-/// The appearance editor's options for the body `body` (`humanoid.body.male`, #1373): the
-/// shared capability metadata of `units::hair::editor_options` as JSON.
-///
-/// # Errors
-///
-/// For a key that names no player body.
-#[wasm_bindgen(js_name = appearanceOptions)]
-pub fn appearance_options(body: &str) -> Result<String, JsError> {
-    let figure = mmorpg_presentation::units::imported::Figure::of_body(body)
-        .ok_or_else(|| JsError::new(&format!("no player body {body}")))?;
-    Ok(mmorpg_presentation::units::hair::editor_options(figure).to_string())
-}
-
 /// The hour the sky shows at zone `tick` (`clock::sky_hour`): reduced motion steps it hourly.
 #[wasm_bindgen(js_name = zoneSkyHour)]
 #[must_use]

@@ -46,8 +46,7 @@ impl Attitude {
         if !water.swims() {
             return Self::UPRIGHT;
         }
-        let direction = (direction + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)
-            - std::f64::consts::PI;
+        let direction = super::grip::wrapped(direction);
         let backward = direction.abs() > FRAC_PI_2 + 0.2;
         let heading = if backward || speed < 0.25 {
             0.

@@ -98,7 +98,6 @@ impl Client {
             |name: &str, pipelines: Vec<&'static str>, derived: Vec<&'static str>| PartSpec {
                 name: name.to_owned(),
                 entries: Vec::new(),
-                material: true,
                 pipelines,
                 derived,
             };
@@ -484,7 +483,6 @@ impl ZoneArt {
         PartSpec {
             name: piece.to_owned(),
             entries,
-            material: true,
             pipelines: vec![if skinned { "skinned" } else { "static" }],
             derived: Vec::new(),
         }
@@ -508,7 +506,6 @@ impl ZoneArt {
             &PartSpec {
                 name: "viewer".to_owned(),
                 entries: viewer.to_vec(),
-                material: true,
                 pipelines: vec!["skinned"],
                 derived: Vec::new(),
             },
@@ -540,7 +537,6 @@ impl ZoneArt {
                 &PartSpec {
                     name: format!("kit:{kit}"),
                     entries: Vec::new(),
-                    material: true,
                     pipelines: vec!["batched"],
                     derived: Vec::new(),
                 },
@@ -583,7 +579,6 @@ impl ZoneArt {
                 &PartSpec {
                     name: "wardrobe".to_owned(),
                     entries: wardrobe,
-                    material: true,
                     pipelines: vec!["skinned"],
                     derived: Vec::new(),
                 },
@@ -631,7 +626,9 @@ mod tests {
         .collect();
         let plan = art.plan(Client::WebGl2, &viewer, Some(spawn), closures);
         let entry: BTreeSet<&str> = plan
-            .through(Tier::Entry)
+            .nodes()
+            .iter()
+            .filter(|node| node.tier <= Tier::Entry)
             .map(|node| node.id.as_str())
             .collect();
         for node in [

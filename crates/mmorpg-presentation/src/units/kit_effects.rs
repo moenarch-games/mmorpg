@@ -28,11 +28,7 @@ use std::{
 pub const STRIKE_BUNDLE: &str = "effects/strike.effects";
 pub const SPELL_BUNDLE: &str = "effects/spell.effects";
 
-pub const ARC_CUT: &str = "strike.effects.strike-arc-cut";
-pub const ARC_HEAVY: &str = "strike.effects.strike-arc-heavy";
-pub const CLEAVE_SWEEP: &str = "strike.effects.cleave-sweep";
 pub const COMBO_GLINT: &str = "strike.effects.combo-glint";
-pub const THRUST: &str = "strike.effects.strike-thrust";
 pub const IMPACT_BURST: &str = "strike.effects.impact-burst";
 pub const GROUND_SLAM: &str = "strike.effects.ground-slam";
 pub const LUNGE_DUST: &str = "strike.effects.lunge-dust";
@@ -50,12 +46,8 @@ pub const FROST_HOLD_END: &str = "spell.effects.frost-hold-end";
 
 /// Every entry the clients load: its key, its clip and the clip's length in seconds (the
 /// bundle descriptors'); a shot has no clip.
-pub const ENTRIES: [(&str, Option<&str>, f64); 27] = [
-    (ARC_CUT, Some("Play"), 0.18),
-    (ARC_HEAVY, Some("Play"), 0.25),
-    (CLEAVE_SWEEP, Some("Play"), 0.3),
+pub const ENTRIES: [(&str, Option<&str>, f64); 23] = [
     (COMBO_GLINT, Some("Play"), 0.3),
-    (THRUST, Some("Play"), 0.15),
     (IMPACT_BURST, Some("Play"), 0.2),
     (GROUND_SLAM, Some("Play"), 0.4),
     (LUNGE_DUST, Some("Play"), 0.35),
@@ -117,11 +109,10 @@ struct Spawned {
     duration: f64,
 }
 
-/// A strike waiting for its contact.
+/// A jumping strike waiting for its landing.
 #[derive(Clone, Copy, Debug)]
 struct Pending {
     source: EntityRef,
-    slam: bool,
     at: f64,
 }
 
@@ -337,11 +328,12 @@ impl KitEffects {
                     }
                     // A jumping strike's landing slams the ground at its contact. Every blade's
                     // slash is drawn from its measured trace instead of an authored arc (#1817).
-                    self.pending.push(Pending {
-                        source,
-                        slam: variant == StrikeVariant::Jumping,
-                        at: now + f64::from(contact) / f64::from(TICK_HZ),
-                    });
+                    if variant == StrikeVariant::Jumping {
+                        self.pending.push(Pending {
+                            source,
+                            at: now + f64::from(contact) / f64::from(TICK_HZ),
+                        });
+                    }
                 }
                 ZoneEvent::DamageDealt {
                     source,
@@ -430,13 +422,9 @@ impl KitEffects {
             self.pending.drain(..).partition(|strike| strike.at <= now);
         self.pending = waiting;
         for strike in due {
-            let Some(a) = anchors.get(&strike.source) else {
-                continue;
-            };
-            if now - strike.at > LATE {
-                continue;
-            }
-            if strike.slam {
+            if let Some(a) = anchors.get(&strike.source)
+                && now - strike.at <= LATE
+            {
                 self.spawn(
                     GROUND_SLAM,
                     Frame {

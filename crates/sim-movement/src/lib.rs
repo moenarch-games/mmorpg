@@ -18,9 +18,7 @@ pub use feel::{Feel, Footing};
 pub use posture::Posture;
 pub use roll::Roll;
 
-use sim_foundation::collision::{
-    self, MAX_CONTENT_COORDINATE_UNITS, MAX_STATIC_COLLIDERS, XzBounds,
-};
+use sim_foundation::collision::{self, MAX_CONTENT_COORDINATE_UNITS, MAX_STATIC_COLLIDERS};
 use sim_foundation::{TICK_HZ, ZoneError, entity, physics, subunits_per_tick, ticks_from_ms, trig};
 
 /// Character collision box: 0.6 m × 1.8 m × 0.6 m, shared with clients.

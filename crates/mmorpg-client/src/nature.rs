@@ -18,7 +18,11 @@
 //! composite to the blend's weights; the vertex colours carry the cavity shade. Presentation
 //! only.
 use crate::bundled::Files;
-use std::{collections::BTreeMap, mem, sync::OnceLock};
+use std::{
+    collections::BTreeMap,
+    mem,
+    sync::{LazyLock, OnceLock},
+};
 
 use mmorpg_presentation::{
     foliage::PlantKind,
@@ -134,50 +138,12 @@ impl Source {
     }
 }
 
-/// The bundles with entries of their own, then every ordinary placed kit ([`sources`]).
-const SOURCES: [Source; 6] = [
-    Source {
-        keys: &mmorpg_presentation::world_dressing::GATHERABLE_ENTRIES,
-        entries: gatherables_bundle::ENTRIES,
-        files: gatherables_bundle::files,
-        descriptor: gatherables_descriptor::DESCRIPTOR,
-    },
-    Source {
-        keys: &mmorpg_presentation::nature::ENTRIES,
-        entries: bundle::ENTRIES,
-        files: bundle::files,
-        descriptor: descriptor::DESCRIPTOR,
-    },
-    Source {
-        keys: &mmorpg_presentation::climbing::ENTRIES,
-        entries: climbing_bundle::ENTRIES,
-        files: climbing_bundle::files,
-        descriptor: climbing_descriptor::DESCRIPTOR,
-    },
-    Source {
-        keys: &mmorpg_presentation::crag::KIT_ENTRIES,
-        entries: crag_bundle::ENTRIES,
-        files: crag_bundle::files,
-        descriptor: crag_descriptor::DESCRIPTOR,
-    },
-    Source {
-        keys: &mmorpg_presentation::settlement_props::ENTRIES,
-        entries: settlement_bundle::ENTRIES,
-        files: settlement_bundle::files,
-        descriptor: settlement_descriptor::DESCRIPTOR,
-    },
-    // The authored fort's pieces (#1742), each drawn where it stands.
-    Source {
-        keys: &mmorpg_presentation::outpost_kit::FORT_ENTRIES,
-        entries: fort_bundle::ENTRIES,
-        files: fort_bundle::files,
-        descriptor: fort_descriptor::DESCRIPTOR,
-    },
-];
-
-/// Every embedded bundle: [`SOURCES`], then each ordinary placed kit of the shared inventory.
+/// Every embedded bundle: the ones with entries of their own, then each ordinary placed kit of the
+/// shared inventory.
 fn sources() -> &'static [Source] {
     static ALL: OnceLock<Vec<Source>> = OnceLock::new();
+    static SETTLEMENT: LazyLock<Vec<&str>> =
+        LazyLock::new(mmorpg_presentation::settlement_props::entries);
     ALL.get_or_init(|| {
         let kits = mmorpg_presentation::world_dressing::placed_kits();
         assert_eq!(
@@ -185,19 +151,57 @@ fn sources() -> &'static [Source] {
             placed_kits::KITS.len(),
             "build.rs embeds every placed kit"
         );
-        SOURCES
-            .into_iter()
-            .chain(
-                kits.iter()
-                    .zip(placed_kits::KITS)
-                    .map(|(kit, embedded)| Source {
-                        keys: &kit.entries,
-                        entries: embedded.entries,
-                        files: embedded.files,
-                        descriptor: embedded.descriptor,
-                    }),
-            )
-            .collect()
+        [
+            Source {
+                keys: &mmorpg_presentation::world_dressing::GATHERABLE_ENTRIES,
+                entries: gatherables_bundle::ENTRIES,
+                files: gatherables_bundle::files,
+                descriptor: gatherables_descriptor::DESCRIPTOR,
+            },
+            Source {
+                keys: &mmorpg_presentation::nature::ENTRIES,
+                entries: bundle::ENTRIES,
+                files: bundle::files,
+                descriptor: descriptor::DESCRIPTOR,
+            },
+            Source {
+                keys: &mmorpg_presentation::climbing::ENTRIES,
+                entries: climbing_bundle::ENTRIES,
+                files: climbing_bundle::files,
+                descriptor: climbing_descriptor::DESCRIPTOR,
+            },
+            Source {
+                keys: &mmorpg_presentation::crag::OUTCROPS,
+                entries: crag_bundle::ENTRIES,
+                files: crag_bundle::files,
+                descriptor: crag_descriptor::DESCRIPTOR,
+            },
+            Source {
+                keys: &SETTLEMENT,
+                entries: settlement_bundle::ENTRIES,
+                files: settlement_bundle::files,
+                descriptor: settlement_descriptor::DESCRIPTOR,
+            },
+            // The authored fort's pieces (#1742), each drawn where it stands.
+            Source {
+                keys: &mmorpg_presentation::outpost_kit::FORT_ENTRIES,
+                entries: fort_bundle::ENTRIES,
+                files: fort_bundle::files,
+                descriptor: fort_descriptor::DESCRIPTOR,
+            },
+        ]
+        .into_iter()
+        .chain(
+            kits.iter()
+                .zip(placed_kits::KITS)
+                .map(|(kit, embedded)| Source {
+                    keys: &kit.entries,
+                    entries: embedded.entries,
+                    files: embedded.files,
+                    descriptor: embedded.descriptor,
+                }),
+        )
+        .collect()
     })
 }
 
@@ -1450,7 +1454,7 @@ mod tests {
                 .any(|shade| shade.far_share == 0. && shade.interior_shade > 0.),
             "the bark takes the interior shade alone"
         );
-        let rock = &library.levels[entry("greyhaven.nature.rock.1")];
+        let rock = &library.levels[entry("limestone-rocks.kit.block-1")];
         assert!(rock.iter().flatten().all(|part| part.crown.is_none()));
     }
 
@@ -1515,16 +1519,17 @@ mod tests {
     /// first, then its blended overlays; a baked kit has none.
     #[test]
     fn a_layered_kit_draws_limestone_under_its_overlays() {
-        let index = mmorpg_presentation::world_dressing::placed_kits()
+        let (index, kit) = mmorpg_presentation::world_dressing::placed_kits()
             .iter()
-            .position(|kit| kit.name == "limestone")
+            .enumerate()
+            .find(|(_, kit)| kit.name == "limestone")
             .expect("the inventory registers the limestone kit");
         let layered = LayeredSurface::from_descriptor(placed_kits::KITS[index].descriptor)
             .unwrap()
             .is_some();
         let library = library();
         for (entry, levels) in entries().iter().zip(&library.levels) {
-            let limestone = mmorpg_presentation::nature::LIMESTONE_ENTRIES.contains(entry);
+            let limestone = kit.entries.contains(entry);
             for parts in levels {
                 let overlays = parts.iter().filter(|part| part.overlay).count();
                 if !(layered && limestone) {

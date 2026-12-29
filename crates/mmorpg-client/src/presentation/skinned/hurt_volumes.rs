@@ -1378,7 +1378,6 @@ impl Driver {
             seconds,
             dt: 1. / f64::from(mmorpg_core::TICK_HZ),
             reduced_motion: false,
-            bar_yaw: 0.,
         });
         let unit = frame
             .imported

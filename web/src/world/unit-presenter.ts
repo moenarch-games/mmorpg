@@ -55,7 +55,7 @@ export type UnitPresenterHandle = {
    * Lays one frame out in WASM memory (#1057): read through {@link directory} and {@link memory}. The units are
    * sampled from the pushed projections `elapsedTicks` past the newest (#1058), the viewer at `ownBody` if not empty.
    */
-  frame(elapsedTicks: number, ownBody: Float64Array, seconds: number, dt: number, reducedMotion: boolean, barYaw: number,
+  frame(elapsedTicks: number, ownBody: Float64Array, seconds: number, dt: number, reducedMotion: boolean,
     choice: number, headwear: string, previewYaw: number): void;
   /**
    * Lays out where each unit stands in a frame sampled like {@link frame}, without draws, imported models, platforms or
@@ -63,7 +63,7 @@ export type UnitPresenterHandle = {
    */
   standFrame(elapsedTicks: number, ownBody: Float64Array, seconds: number, reducedMotion: boolean): void;
   /** Lays out a frame of exactly `units` (`[kind, id, x, y, z, facing]` each), a scrubbed recording's. */
-  frameAt(units: Float64Array, seconds: number, dt: number, reducedMotion: boolean, barYaw: number,
+  frameAt(units: Float64Array, seconds: number, dt: number, reducedMotion: boolean,
     choice: number, headwear: string, previewYaw: number): void;
   /** Confirmed impacts of the projections pushed since the last call (#1058): `[kind (0 hit, 1 block), unit kind, id]` each. */
   takeImpacts(): Uint32Array;
@@ -550,9 +550,9 @@ export class SharedUnits {
    * `standOnly` lays out only where the sampled units stand and the camera kick (#1450): no nodes, imported models,
    * platforms or effects, for a page whose units the WebGPU world draws. A scrubbed frame is always laid out whole.
    */
-  frame(shown: ShownUnits, projection: ProjectionView, options: { seconds: number; dt: number; reducedMotion: boolean; barYaw: number;
+  frame(shown: ShownUnits, projection: ProjectionView, options: { seconds: number; dt: number; reducedMotion: boolean;
     look: ViewerLook; previewYaw?: number; standOnly?: boolean }): UnitFrameNodes {
-    const { seconds, dt, reducedMotion, barYaw, look } = options;
+    const { seconds, dt, reducedMotion, look } = options;
     const previewYaw = options.previewYaw ?? Number.NaN;
     if (options.standOnly && shown.kind !== "exact") {
       this.#index(projection.units);
@@ -568,10 +568,10 @@ export class SharedUnits {
         input[at + 2] = units.x(index); input[at + 3] = units.y(index); input[at + 4] = units.z(index);
         input[at + 5] = units.facing(index);
       }
-      this.#handle.frameAt(input.subarray(0, units.count * 6), seconds, dt, reducedMotion, barYaw, appearanceCode(look), look.headwear ?? "", previewYaw);
+      this.#handle.frameAt(input.subarray(0, units.count * 6), seconds, dt, reducedMotion, appearanceCode(look), look.headwear ?? "", previewYaw);
     } else {
       this.#index(projection.units);
-      this.#handle.frame(shown.elapsedTicks, shown.ownBody ?? NO_BODY, seconds, dt, reducedMotion, barYaw, appearanceCode(look),
+      this.#handle.frame(shown.elapsedTicks, shown.ownBody ?? NO_BODY, seconds, dt, reducedMotion, appearanceCode(look),
         look.headwear ?? "", previewYaw);
     }
     this.#frameNumber += 1;

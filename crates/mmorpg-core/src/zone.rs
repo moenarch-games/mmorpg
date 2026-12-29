@@ -1433,7 +1433,6 @@ impl ZoneSimulation {
                 player.sitting = crate::Sitting::No;
             }
         }
-        let probe_ground = self.ground_body();
         let mut traversals = Vec::with_capacity(self.players.len());
         let mut rolls = Vec::with_capacity(self.players.len());
         let mut footings = Vec::with_capacity(self.players.len());
@@ -1448,7 +1447,6 @@ impl ZoneSimulation {
             let probe = crate::climb::Probe {
                 world: &self.world,
                 surfaces: self.content.climbing(),
-                ground: probe_ground,
                 body: body_id,
             };
             // Setting velocities never moves bodies, so every grounded probe in

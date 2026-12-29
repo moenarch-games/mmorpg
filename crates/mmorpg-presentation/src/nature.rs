@@ -47,27 +47,8 @@ pub const LIMESTONE_ROCKS: [(&str, [f64; 3]); 3] = [
     ("limestone-rocks.kit.block-2", [1.4, 1.4, 1.1]),
     ("limestone-rocks.kit.block-3", [0.95, 0.9, 0.8]),
 ];
-/// The entries the limestone kit draws: the rocks' blocks and the brook sink's larger pieces
-/// ([`crate::river`]).
-pub const LIMESTONE_ENTRIES: [&str; 6] = [
-    LIMESTONE_ROCKS[0].0,
-    LIMESTONE_ROCKS[1].0,
-    LIMESTONE_ROCKS[2].0,
-    "limestone-rocks.kit.outcrop-1",
-    "limestone-rocks.kit.outcrop-2",
-    "limestone-rocks.kit.ledge",
-];
-/// The bundle's entries, sorted.
-pub const ENTRIES: [&str; 8] = [
-    BUSHES[0],
-    BUSHES[1],
-    BUSHES[2],
-    "greyhaven.nature.rock.1",
-    "greyhaven.nature.rock.2",
-    "greyhaven.nature.rock.3",
-    BROADLEAF,
-    CONIFER,
-];
+/// The bundle's entries the game places, sorted.
+pub const ENTRIES: [&str; 5] = [BUSHES[0], BUSHES[1], BUSHES[2], BROADLEAF, CONIFER];
 
 pub use crate::lod::{Lods, Placement, Shown};
 
@@ -89,8 +70,7 @@ pub fn draws(s: &Scenery, p: &Prop) -> bool {
 /// A placement's presentation variation (#1675): one integer hash of the prop's stable identity,
 /// its collider or, without one, its position in units, so every client and every export
 /// derives the same turn, pick and tint, and neighbours share none of them more often than
-/// chance. The linear `(|x| · k + |z|) mod 3` picks this replaces drew diagonal stripes of one
-/// bush, and the collider trees all faced one way.
+/// chance.
 #[derive(Clone, Copy, Debug)]
 struct Variation(u64);
 
@@ -614,19 +594,6 @@ mod tests {
             assert!(tilt.iter().all(|t| i32::from(t.abs()) <= bound), "{tilt:?}");
             assert!((0. ..0.6 * 0.15).contains(&sink), "{sink}");
         }
-    }
-
-    #[test]
-    fn the_descriptor_parses_its_lod_levels() {
-        let json = r#"{"lodSelection":{"metric":"projected-bounding-sphere-height-fraction"},
-          "assets":[{"key":"k","lods":{"boundingSphere":{"center":[0,1,0],"radius":2},
-          "levels":[{"variant":"default","minScreenSize":0.3},{"variant":"lod1","minScreenSize":0}]}}]}"#;
-        let lods = descriptor_lods(json).unwrap();
-        assert_eq!(
-            lods[0].levels,
-            [("default".into(), 0.3), ("lod1".into(), 0.)]
-        );
-        assert_eq!(lods[0].radius, 2.);
     }
 
     #[test]

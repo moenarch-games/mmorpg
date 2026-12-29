@@ -661,14 +661,7 @@ impl Tiles {
         let tile = &self.tiles[index];
         let g = &self.grid;
         let [c0, r0, c1, r1] = tile.cells;
-        let samples = |lo: usize, hi: usize| -> Vec<usize> {
-            let mut out: Vec<usize> = (lo..=hi).step_by(FAR_STRIDE).collect();
-            if out.last() != Some(&hi) {
-                out.push(hi);
-            }
-            out
-        };
-        let (columns, rows) = (samples(c0, c1), samples(r0, r1));
+        let (columns, rows) = (strided(c0, c1, FAR_STRIDE), strided(r0, r1, FAR_STRIDE));
         let color = |sample: usize, x: f64, z: f64| {
             let (cover, worn) = self.worn[sample];
             mix(
@@ -859,6 +852,15 @@ fn skirt_depth(g: &TerrainGrid, [c0, r0, c1, r1]: [usize; 4]) -> f64 {
     stray + fine + 0.5
 }
 
+/// Every `stride`-th sample from `lo` to `hi`, and `hi`.
+fn strided(lo: usize, hi: usize, stride: usize) -> Vec<usize> {
+    let mut out: Vec<usize> = (lo..=hi).step_by(stride).collect();
+    if out.last() != Some(&hi) {
+        out.push(hi);
+    }
+    out
+}
+
 /// Hangs a skirt `depth` metres below each edge of the cells `cells`, through every `stride`-th
 /// grid sample, facing both ways and lit like the ground above it; `color` gives a sample's
 /// colour. Segments in a terrain hole are left out.
@@ -871,19 +873,24 @@ fn skirts(
     holes: &[[f64; 4]],
     color: &dyn Fn(usize, f64, f64) -> u32,
 ) {
-    let along = |lo: usize, hi: usize| -> Vec<usize> {
-        let mut out: Vec<usize> = (lo..=hi).step_by(stride).collect();
-        if out.last() != Some(&hi) {
-            out.push(hi);
-        }
-        out
-    };
     let s = stride as isize;
     let sides: [Vec<(usize, usize)>; 4] = [
-        along(c0, c1).into_iter().map(|c| (c, r0)).collect(),
-        along(c0, c1).into_iter().map(|c| (c, r1)).collect(),
-        along(r0, r1).into_iter().map(|r| (c0, r)).collect(),
-        along(r0, r1).into_iter().map(|r| (c1, r)).collect(),
+        strided(c0, c1, stride)
+            .into_iter()
+            .map(|c| (c, r0))
+            .collect(),
+        strided(c0, c1, stride)
+            .into_iter()
+            .map(|c| (c, r1))
+            .collect(),
+        strided(r0, r1, stride)
+            .into_iter()
+            .map(|r| (c0, r))
+            .collect(),
+        strided(r0, r1, stride)
+            .into_iter()
+            .map(|r| (c1, r))
+            .collect(),
     ];
     // Fine cells along the edge between neighbouring samples `a` and `b` (#1625): the finest
     // patch refining a cell on either side of it, so the skirt's top follows the fine ground.

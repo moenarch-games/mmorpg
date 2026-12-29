@@ -52,8 +52,7 @@ impl Cull {
         }
     }
 }
-/// Where a colour bucket's pieces stand (#855: kept as values, named once per bucket by
-/// [`Batcher::finish`], where every piece used to format its name).
+/// Where a colour bucket's pieces stand, named once per bucket by [`Batcher::finish`] (#855).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Chunk {
     /// `all-{name}`, [`Batcher::global`]'s: the name's index in [`Batcher::names`].
@@ -102,10 +101,10 @@ fn fingerprint(g: &Geometry) -> Fingerprint {
 pub struct BatchWork {
     /// Colour buckets and instance batches.
     pub batches: usize,
-    /// Batch names formatted: one per batch, where every piece used to format its batch's.
+    /// Batch names formatted: one per batch.
     pub names: usize,
     /// Instance geometries compared with a piece's and found unequal: none while their
-    /// fingerprints tell them apart, where a scan compared every one before the match.
+    /// fingerprints tell them apart.
     pub failed_comparisons: usize,
 }
 #[derive(Default)]
@@ -211,8 +210,7 @@ impl Batcher {
         at: [f64; 2],
         cull: Cull,
     ) {
-        // The first equal geometry, as a scan of `geometries` finds it, among those that share
-        // its fingerprint (#855: the scan compared every one).
+        // The first equal geometry among those that share its fingerprint (#855).
         let geometries = &mut self.geometries;
         let shapes = self.shapes.entry(fingerprint(s)).or_default();
         let found = shapes.iter().position(|&i| *geometries[i] == *s);
@@ -248,7 +246,7 @@ impl Batcher {
             ..self.work
         };
         let mut groups = Vec::new();
-        // In the order of their names, as they were kept by name.
+        // In the order of their names.
         let mut buckets: Vec<_> = self
             .buckets
             .into_iter()

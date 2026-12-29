@@ -2022,7 +2022,7 @@ pub fn climbing() -> mmorpg_core::ClimbSurfaces {
         .chain(basin_rim::climbable_rock())
         .chain(rocks)
         .collect();
-    mmorpg_core::ClimbSurfaces::new(colliders, Vec::new()).expect("Greyhaven climbing is valid")
+    mmorpg_core::ClimbSurfaces::new(colliders).expect("Greyhaven climbing is valid")
 }
 
 /// The Redbrand quarry's 15 m east wall over the old mine's adit: one smooth cut face, sheer

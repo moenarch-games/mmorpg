@@ -18,7 +18,7 @@ import { garmentWardrobe, type GarmentWardrobeHandle } from "../wasm-runtime";
  * figures. Presentation only.
  */
 
-/** The kit's directory under `characters/` (`garments::KIT`). */
+/** The kit's directory under `characters/` (`scripts/bundles.json`). */
 export const CLOTHING_KIT = "humanoid.clothing";
 
 /** A family's texture arrays (base colour, and normal map when every layer has one) and its material, shared by every character. */

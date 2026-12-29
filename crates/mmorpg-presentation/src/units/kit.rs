@@ -112,9 +112,6 @@ pub fn child(f: Frame, p: V, q: Q) -> Frame {
 pub fn offset(f: Frame, p: V) -> Frame {
     child(f, p, IQ)
 }
-pub fn tilt(pitch: f64, roll: f64, yaw: f64) -> Q {
-    qm(qm(qa(1, yaw), qa(0, pitch)), qa(2, roll))
-}
 pub fn model(f: Frame, s: V) -> [f32; 16] {
     let len = f.q.iter().map(|v| v * v).sum::<f64>().sqrt();
     let [x, y, z, w] = f.q.map(|v| v / len);
@@ -223,16 +220,6 @@ fn sphere(r: f64) -> Geometry {
     }
     g
 }
-pub fn root(p: V, yaw: f64, pivot: f64, lay: Option<(Q, f64)>) -> Frame {
-    let base = Frame { p, q: qa(1, yaw) };
-    if let Some((q, lift)) = lay {
-        let [x, y, z] = qr(q, [0., pivot, 0.]);
-        child(base, [-x, lift - y, -z], q)
-    } else {
-        base
-    }
-}
-
 /// A flat annulus in the XZ plane facing up: outer radius `r`, band width `w` (#1649).
 fn ring(r: f64, w: f64) -> Geometry {
     const SEGMENTS: u32 = 40;

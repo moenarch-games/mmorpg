@@ -1515,9 +1515,9 @@ type FacialWear = {
   ageSkin?: string;
 };
 
-/** The Redbrand faction kit's directory beside the figures (`presets::REDBRAND_KIT`, #675). */
+/** The Redbrand faction kit's directory beside the figures (#675). */
 const REDBRAND_KIT = "redbrand.kit";
-/** The hair and beard kit's directory beside the figures (`presets::HAIR_KIT`, #677). */
+/** The hair and beard kit's directory beside the figures (#677). */
 const HAIR_KIT = "hair.kit";
 /** The man's body's painted head skins (`headSkins.entry`), whose stubble and age materials a look wears (#1373, #1372). */
 const HEAD_SKIN_ENTRY = "skin.head";
