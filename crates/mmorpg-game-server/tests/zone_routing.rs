@@ -125,6 +125,7 @@ async fn seed_accounts(
     traveller: &CharacterId,
     bobs: &CharacterId,
 ) {
+    mmorpg_greyhaven::greyhaven_vale::install();
     let both = || WaystoneSet::EMPTY.with(SEAM_TEST_WEST).with(SEAM_TEST_EAST);
     let east_stone = mmorpg_core::waystone(SEAM_TEST_EAST).unwrap().arrival;
     let records = vec![

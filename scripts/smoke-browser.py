@@ -1618,7 +1618,7 @@ class BrowserAcceptance(unittest.TestCase):
         expect(self.page.locator("#character-select")).to_be_hidden()
 
     def test_character_pane_equip_unequip_and_layout(self):
-        """Equip the starter Worn Dagger from the bags, read it in the Character pane, unequip it."""
+        """Swap the starter Worn Shortsword for the Worn Dagger in the bags, read it in the Character pane, unequip it."""
         self.open("?debug")
         self.enter_world()
         self.page.keyboard.press("c")
@@ -1627,13 +1627,13 @@ class BrowserAcceptance(unittest.TestCase):
         expect(self.page.get_by_role("button", name="Character (C)", exact=True)).to_have_attribute("aria-expanded", "true")
         equipment = pane.locator(".equipment-slot span")
         self.assertEqual(equipment.count(), 6)
-        expect(equipment).to_have_text(["Main hand · Empty", "Off hand · Empty", "Head · Empty", "Chest · Empty", "Legs · Empty", "Feet · Empty"])
+        expect(equipment).to_have_text(["Main hand · Worn Shortsword", "Off hand · Worn Buckler", "Head · Empty", "Chest · Empty", "Legs · Empty", "Feet · Empty"])
         expect(pane.locator("dd[data-stat=strength]")).to_have_text("0")
         expect(pane.locator("dd[data-stat=health]")).to_have_text(re.compile(r"^\d+ / \d+$"))
         damage = pane.locator("dd[data-stat=damage]")
         expect(damage).to_have_text(re.compile(r"^\d+–\d+$"))
-        unequipped_damage = damage.text_content()
-        self.page.screenshot(path=str(ARTIFACTS / "character-pane-empty.png"))
+        starting_damage = damage.text_content()
+        self.page.screenshot(path=str(ARTIFACTS / "character-pane-starter.png"))
 
         self.page.locator("#world").focus()
         self.page.keyboard.press("b")
@@ -1649,18 +1649,18 @@ class BrowserAcceptance(unittest.TestCase):
         expect(equip).to_have_text("Equip Worn Dagger")
         equip.click()
         expect(equipment.nth(0)).to_have_text("Main hand · Worn Dagger (+2 Strength, +2 Agility)")
-        expect(slots.nth(1)).to_have_text("Slot 2 · Empty")
+        expect(slots.nth(1)).to_have_text("Slot 2 · Worn Shortsword × 1")
         expect(pane.locator("dd[data-stat=strength]")).to_have_text("2")
         expect(pane.locator("dd[data-stat=agility]")).to_have_text("2")
-        expect(damage).not_to_have_text(unequipped_damage)
+        expect(damage).not_to_have_text(starting_damage)
         expect(self.page.locator("#character-feedback")).to_have_text("Equipment updated.")
         self.page.screenshot(path=str(ARTIFACTS / "character-pane-equipped.png"))
 
         self.page.get_by_role("button", name="Unequip Worn Dagger").click()
         expect(equipment.nth(0)).to_have_text("Main hand · Empty")
-        expect(slots.nth(1)).to_have_text("Slot 2 · Worn Dagger × 1")
+        expect(slots.nth(2)).to_have_text("Slot 3 · Worn Dagger × 1")
         expect(pane.locator("dd[data-stat=strength]")).to_have_text("0")
-        expect(damage).to_have_text(unequipped_damage)
+        expect(damage).to_have_text(starting_damage)
         self.page.get_by_role("button", name="Close bags").click()
 
         for width, height in [(390, 844), (640, 360)]:
