@@ -1243,13 +1243,9 @@ mod tests {
         assert_eq!(replay.mismatch(), None);
     }
 
-    /// #1785: a headless fight, the start and the commands without digests or markers, opens as
-    /// the very recording the page would have made of it.
-    #[test]
-    fn a_headless_fight_opens_as_the_recording_of_its_fight() {
-        let (host, _, _) = fight(CHECKPOINT_TICKS + 40);
-        let recording = host.sandbox_recording().unwrap();
-        let headless = HeadlessFight {
+    /// The start and the commands of `recording`'s fight alone.
+    fn headless(recording: &Recording) -> HeadlessFight {
+        HeadlessFight {
             format: HEADLESS_FORMAT.to_owned(),
             fight: recording.fight.clone(),
             seed: recording.seed.clone(),
@@ -1261,7 +1257,16 @@ mod tests {
             end_tick: recording.end_tick,
             start: recording.start.clone(),
             commands: recording.commands.clone(),
-        };
+        }
+    }
+
+    /// #1785: a headless fight, the start and the commands without digests or markers, opens as
+    /// the very recording the page would have made of it.
+    #[test]
+    fn a_headless_fight_opens_as_the_recording_of_its_fight() {
+        let (host, _, _) = fight(CHECKPOINT_TICKS + 40);
+        let recording = host.sandbox_recording().unwrap();
+        let headless = headless(&recording);
         let opened = open(&serde_json::to_string(&headless).unwrap()).unwrap();
         assert_eq!(opened.ending, Ending::Over);
         assert_eq!(opened.digests, recording.digests);
@@ -1285,7 +1290,23 @@ mod tests {
     #[test]
     fn a_rerun_under_a_configuration_replays_under_it() {
         let (host, _, _) = fight(CHECKPOINT_TICKS + 40);
-        let recording = host.sandbox_recording().unwrap();
+        // Live fights play by the fresh rules; a fight of the earlier ones is only recorded.
+        let mut earlier = headless(&host.sandbox_recording().unwrap());
+        (earlier.fight.fresh, earlier.fight.authored) = (false, false);
+        (earlier.fight.partner, earlier.partner) = (None, None);
+        earlier
+            .commands
+            .retain(|command| command.player == earlier.viewer);
+        let mut zone = earlier.fight.zone(7).unwrap();
+        let warden = mmorpg_core::ClassChoice {
+            class: mmorpg_core::PlayerClass::Warden,
+            sex: mmorpg_core::Sex::Male,
+        };
+        zone.create_character(earlier.viewer, warden).unwrap();
+        let start = Recorder::start(&zone, &earlier.fight, 7, earlier.viewer, None).unwrap();
+        let start = start.recording();
+        (earlier.start, earlier.content_revision) = (start.start, start.content_revision);
+        let recording = open(&serde_json::to_string(&earlier).unwrap()).unwrap();
         let same = rerun(&recording, Config::baseline()).unwrap();
         assert_eq!(same.digests, recording.digests);
         assert_eq!(same.markers, recording.markers);

@@ -6,8 +6,8 @@ use game_server::{
     MatchHostRecoveryConfig, MatchRuntime, SessionLease, prepare_live_match_host_for_recovery,
 };
 use mmorpg_core::{
-    CharacterLocation, ClassChoice, CreatureLife, EntityRef, LootClaim, PLAYER_HALF_EXTENTS_UNITS,
-    ZoneCommand, ZoneId, ZoneSimulation,
+    CharacterLocation, ClassChoice, CreatureLife, FightAim, FightInput, LootClaim,
+    PLAYER_HALF_EXTENTS_UNITS, ZoneCommand, ZoneId, ZoneSimulation,
 };
 use std::sync::Arc;
 
@@ -218,35 +218,32 @@ impl Played {
                     let Some(foe) = nearest(true) else { continue };
                     let (dx, dz) = offset(foe.position);
                     let facing = mmorpg_core::trig::yaw_from_vector(dx, dz).unwrap_or(0);
+                    let foe_at = mmorpg_core::physics::to_units(foe.position);
+                    let aim = FightAim::between(here, foe_at).unwrap_or_default();
                     let near = distance(foe.position) < 60_i64.pow(2);
                     if state.tick.is_multiple_of(80) && player.combat.level > 1 {
                         Self::command(
                             &mut self.live,
                             bot,
-                            ZoneCommand::UseAbility {
-                                ability: mmorpg_core::ability::ids::CORRUPTION.get(),
-                                target: Some(EntityRef::Creature(foe.creature_id)),
-                                facing: Some(facing),
+                            ZoneCommand::Fight {
+                                // Corruption, the Necromancer's second slot.
+                                input: FightInput::Ability(1),
+                                aim,
                             },
                         );
                     }
-                    if player.combat.target != Some(EntityRef::Creature(foe.creature_id)) {
-                        Self::command(
-                            &mut self.live,
-                            bot,
-                            ZoneCommand::SelectTarget(Some(EntityRef::Creature(foe.creature_id))),
-                        );
-                    }
-                    let command = if near && player.forward == 0 {
-                        ZoneCommand::Swing { facing, aim: None }
+                    if near && player.forward == 0 {
+                        for command in aim.basic_attack() {
+                            Self::command(&mut self.live, bot, command);
+                        }
                     } else {
-                        ZoneCommand::Move {
+                        let step = ZoneCommand::Move {
                             forward: i8::from(!near),
                             strafe: 0,
                             facing,
-                        }
-                    };
-                    Self::command(&mut self.live, bot, command);
+                        };
+                        Self::command(&mut self.live, bot, step);
+                    }
                 }
             }
             let alive = self.alive();
@@ -881,10 +878,10 @@ fn unrestorable() -> (Known, Runtime) {
     Played::command(
         &mut world.live,
         &mut world.bots[0],
-        ZoneCommand::UseAbility {
-            ability: mmorpg_core::ability::ids::RAISE_SKELETON.get(),
-            target: None,
-            facing: None,
+        ZoneCommand::Fight {
+            // Raise Skeleton, the Necromancer's fourth slot.
+            input: FightInput::Ability(3),
+            aim: FightAim::default(),
         },
     );
     // Its cast.

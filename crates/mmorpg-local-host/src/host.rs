@@ -1792,7 +1792,7 @@ mod tests {
         };
         // Toward the wall behind each strip, so the roll ends inside it.
         let (mut host, player) = LocalZoneHost::scenario(Scenario::RedbrandDepths, 0).unwrap();
-        roll(&mut host, player, 49_152);
+        roll(&mut host, player, 16_384);
         assert_eq!(host.zone_id(), LOCAL_ZONE_ID, "it is still rolling");
 
         let (mut host, player) = LocalZoneHost::scenario(Scenario::RedbrandDepths, 0).unwrap();
@@ -1800,7 +1800,7 @@ mod tests {
         let exit = redbrand_depths::content().handoff_corridors()[0].crossing;
         let middle = (exit.min[0] + exit.max[0]) as f32 / 2.0;
         teleport(&mut host, player, [middle, 90.0, 0.0]);
-        roll(&mut host, player, 16_384);
+        roll(&mut host, player, 49_152);
         assert!(is_depths_zone(host.zone_id()), "it is still rolling");
         for _ in 0..mmorpg_core::TICK_HZ {
             host.tick().unwrap();

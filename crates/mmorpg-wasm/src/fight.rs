@@ -326,39 +326,6 @@ pub fn weapons() -> FightWeapons {
     FightWeapons { weapons }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_weapons_are_the_rule_files_in_index_order() {
-        let weapons = weapons().weapons;
-        let names: Vec<_> = weapons.iter().map(|weapon| weapon.name.as_str()).collect();
-        assert_eq!(
-            names,
-            [
-                "axes",
-                "bow",
-                "dagger",
-                "daggers",
-                "fists",
-                "greatsword",
-                "mace",
-                "staff",
-                "sword",
-                "wand"
-            ]
-        );
-        let kinds: Vec<_> = weapons.iter().map(|weapon| weapon.kind.as_str()).collect();
-        assert_eq!(
-            kinds,
-            [
-                "axe", "bow", "blade", "blade", "none", "blade", "mace", "staff", "blade", "wand"
-            ]
-        );
-    }
-}
-
 /// Local and network projections expose the same slot names and timing.
 pub(crate) fn view_json(view: &mmorpg_core::FightView) -> String {
     let name = |ability: mmorpg_core::AbilityId| {
@@ -392,4 +359,37 @@ pub(crate) fn view_json(view: &mmorpg_core::FightView) -> String {
         })).collect::<Vec<_>>(),
     })
     .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_weapons_are_the_rule_files_in_index_order() {
+        let weapons = weapons().weapons;
+        let names: Vec<_> = weapons.iter().map(|weapon| weapon.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "axes",
+                "bow",
+                "dagger",
+                "daggers",
+                "fists",
+                "greatsword",
+                "mace",
+                "staff",
+                "sword",
+                "wand"
+            ]
+        );
+        let kinds: Vec<_> = weapons.iter().map(|weapon| weapon.kind.as_str()).collect();
+        assert_eq!(
+            kinds,
+            [
+                "axe", "bow", "blade", "blade", "none", "blade", "mace", "staff", "blade", "wand"
+            ]
+        );
+    }
 }
