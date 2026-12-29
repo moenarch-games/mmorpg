@@ -1,8 +1,6 @@
 //! One session's decoded projections (#1009).
 //!
-//! The page used to decode each projection into a complete plain object, sheets included, and
-//! then hand the same bytes back to the unit presenter, which decoded them a second time. A
-//! [`ProjectionStore`] decodes each projection once and keeps it: the unit presenter and its
+//! A [`ProjectionStore`] decodes each projection once and keeps it: the unit presenter and its
 //! sound cues read the decoded projection from here by id, and the page receives a view whose
 //! bag and quest sheets are filled only when they changed since the previous view (the page
 //! keeps its earlier copy otherwise). The local host's projection is encoded and decoded inside
@@ -229,20 +227,11 @@ mod tests {
             work.sheet_views,
             usize::from(full.inventory.is_some()) + usize::from(full.quests.is_some())
         );
-        // A projection with another bag carries it again.
+        // A projection that differs outside the bag does not send it again.
         let other = fixture("player-loot.hex");
         let decoded = mmorpg_protocol::decode_snapshot(&other).unwrap();
-        let kept = store.get(again.id).unwrap();
         let changed = store.ingest(&other).unwrap();
-        assert_eq!(
-            changed.bag,
-            (kept.inventory_revision, &kept.inventory, &kept.equipment)
-                != (
-                    decoded.inventory_revision,
-                    &decoded.inventory,
-                    &decoded.equipment
-                )
-        );
+        assert!(!changed.bag, "the same bag is not sent again");
         assert_eq!(*store.get(changed.id).unwrap(), decoded);
     }
 

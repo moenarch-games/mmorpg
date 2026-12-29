@@ -15,7 +15,6 @@ export type GrassStreamSource = {
   frame(index: number): Float64Array;
   heights(index: number): Float32Array;
   coverage(index: number): Uint8Array;
-  work(): Uint32Array;
   free(): void;
 };
 

@@ -4,8 +4,7 @@
 //! ([`minimap_rules`]); the tab target once per press and the vendor's sales once per bag sheet.
 //! The minimap's per-frame projection stays in the page, held to [`minimap_offset`] by a test.
 use mmorpg_client_model::{
-    hud::{self, AuraPolarity},
-    items,
+    hud, items,
     minimap::{self, DotClass},
     panels::{self, LootAction},
     quest,
@@ -18,15 +17,13 @@ use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 use crate::client_model::{ProjectionArg, core_snapshot, to_js};
 use crate::host::hosted_content;
 use crate::scenery::hex;
-use crate::wire::EntityRef;
+use crate::wire::{EntityRef, mirror};
 
-/// Whether an aura helps its bearer.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
-#[serde(rename_all = "lowercase")]
-pub enum AuraSide {
-    Buff,
-    Debuff,
-}
+mirror!(
+    /// Whether an aura helps its bearer.
+    #[serde(rename_all = "lowercase")]
+    AuraSide = hud::AuraPolarity { Buff, Debuff }
+);
 
 /// One aura icon of a unit frame.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
@@ -52,10 +49,7 @@ fn aura_rows(auras: &[core::AuraView]) -> AuraRows {
         rows.into_iter()
             .map(|row| AuraRow {
                 ability: row.ability,
-                polarity: match row.polarity {
-                    AuraPolarity::Buff => AuraSide::Buff,
-                    AuraPolarity::Debuff => AuraSide::Debuff,
-                },
+                polarity: row.polarity.into(),
                 label: row.label,
                 timer: row.timer,
             })
@@ -67,30 +61,18 @@ fn aura_rows(auras: &[core::AuraView]) -> AuraRows {
     }
 }
 
-/// The class of dot a projected unit shows on the minimap.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
-#[serde(rename_all = "lowercase")]
-pub enum MinimapDotClass {
-    Player,
-    Friendly,
-    Hostile,
-    Neutral,
-    Minion,
-    Dead,
-}
-
-impl From<DotClass> for MinimapDotClass {
-    fn from(class: DotClass) -> Self {
-        match class {
-            DotClass::Player => Self::Player,
-            DotClass::Friendly => Self::Friendly,
-            DotClass::Hostile => Self::Hostile,
-            DotClass::Neutral => Self::Neutral,
-            DotClass::Minion => Self::Minion,
-            DotClass::Dead => Self::Dead,
-        }
+mirror!(
+    /// The class of dot a projected unit shows on the minimap.
+    #[serde(rename_all = "lowercase")]
+    MinimapDotClass = DotClass {
+        Player,
+        Friendly,
+        Hostile,
+        Neutral,
+        Minion,
+        Dead
     }
-}
+);
 
 /// A projected unit's minimap dot class.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
@@ -283,8 +265,6 @@ pub struct MinimapRules {
     pub default_zoom: usize,
     /// How far from the viewer discovered landmarks show, in metres.
     pub landmark_range_metres: f32,
-    /// The scenery prop kinds drawn as building footprints.
-    pub building_kinds: Vec<String>,
     pub marker_glyphs: MarkerGlyphs,
     /// Each dot class's colour, `#rrggbb`.
     pub dot_colors: DotColors,
@@ -317,11 +297,6 @@ pub fn minimap_rules() -> Result<Ts<MinimapRules>, JsError> {
         radii_metres: minimap::RADII_METRES.to_vec(),
         default_zoom: minimap::DEFAULT_ZOOM,
         landmark_range_metres: minimap::LANDMARK_RANGE_METRES,
-        building_kinds: mmorpg_scenery::PropKind::all()
-            .iter()
-            .filter(|kind| kind.on_minimap())
-            .map(|kind| kind.name().to_owned())
-            .collect(),
         marker_glyphs: MarkerGlyphs {
             available: quest::marker_glyph(core::QuestMarker::Available).to_owned(),
             complete: quest::marker_glyph(core::QuestMarker::Complete).to_owned(),

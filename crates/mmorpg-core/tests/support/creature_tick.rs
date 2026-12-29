@@ -4,63 +4,17 @@
 //! query results that outgrew their buffers and, through a counting allocator, every heap
 //! allocation of `advance_tick`. Shared by `mmorpg-core`'s `creature_tick_work` test and example.
 //! Counters only; nothing is timed.
-// The counting allocator is the workspace's one opt-in to unsafe code (Atlas 7.1.i1055).
-#![allow(unsafe_code, dead_code)]
+#![allow(dead_code)]
 
-use std::{
-    alloc::{GlobalAlloc, Layout, System},
-    cell::Cell,
-    error::Error,
-    sync::Arc,
-};
+use std::{error::Error, sync::Arc};
+
+#[path = "counting_alloc.rs"]
+mod counting_alloc;
 
 use crate::work_ground::{self, spawn};
+use counting_alloc::allocations;
 
 use mmorpg_core::{ZoneContent, ZoneId, ZoneSimulation};
-
-/// Counts this thread's allocations, so parallel tests do not count each other's.
-struct Counting;
-
-thread_local! {
-    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
-}
-
-fn count() {
-    let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
-}
-
-// SAFETY: every call forwards to `System`; counting touches only a const-initialised cell.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        count();
-        // SAFETY: the caller upholds `GlobalAlloc::alloc`'s contract.
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        count();
-        // SAFETY: as above.
-        unsafe { System.alloc_zeroed(layout) }
-    }
-
-    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        count();
-        // SAFETY: as above.
-        unsafe { System.realloc(pointer, layout, size) }
-    }
-
-    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
-        // SAFETY: as above.
-        unsafe { System.dealloc(pointer, layout) }
-    }
-}
-
-#[global_allocator]
-static ALLOCATOR: Counting = Counting;
-
-fn allocations() -> usize {
-    ALLOCATIONS.with(Cell::get)
-}
 
 /// Ticks before measuring: every wolf has rested or engaged, and buffers are warm.
 pub const WARM_UP_TICKS: usize = 40;

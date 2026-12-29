@@ -39,7 +39,7 @@ export function ticksFromMs(ms: number): number {
 
 let catalog: WireCatalog | null = null;
 
-/** The wire facts the HUD presents (breath, cooldown and guard limits, emotes, strike lanes), from the core. */
+/** The wire facts the page presents, from the core. */
 export function wireCatalog(): WireCatalog {
   catalog ??= wasm.wireCatalog();
   return catalog;

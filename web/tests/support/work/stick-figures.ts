@@ -52,7 +52,7 @@ export function playerView(players: number, facing = 0): HitboxView {
       carried: { mainHand: 3, offHand: null, weaponDrawn: true },
     })),
     strikes: players > 0 ? [{
-      player: 1, family: "sword", variant: "first", feet: [0, 0, 0], facing, reach: 2, halfWidth: 1, band: [0, 2], contactTicks: 3,
+      player: 1, feet: [0, 0, 0], facing, reach: 2, halfWidth: 1, band: [0, 2],
       slash: [[0, 1, 0, 0, 1, 1], [0, 1, 0, 1, 1, 0]], slashRadius: 0.1, sweptFrames: 1,
     }] : [],
     bites: [],

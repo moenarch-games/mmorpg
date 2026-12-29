@@ -2,6 +2,7 @@ import type { FightSkeleton, FightSkeletons, FoeSkeleton, HitboxView } from "../
 import { encodeCommand, type WorldCommand } from "../command-wire";
 import { FixedTickClock } from "../demo-clock";
 import { ProjectionDecoder, ticksFromMs, type ProjectionView } from "../replication";
+import { wasm } from "../wasm";
 import type { CharacterEntries, LocalCharacters } from "./local-characters";
 import { botOverrides, sandboxBotCommands, sandboxHost, type SandboxHost } from "./sandbox";
 import type { SandboxPlayback } from "./sandbox-playback";
@@ -11,8 +12,6 @@ import { classChoiceCodes, DEFAULT_JOIN_CHARACTER, interpolated, type JoinCharac
 export type LocalZoneHandle = {
   /** Leases and spawns a stored character, creating it with the class choice if it was never stored. */
   enter(entries: CharacterEntries, characterId: string, classId: number, sex: number, zoneEpoch: bigint, physique?: Uint16Array, look?: Uint8Array): number;
-  /** The one-time migration of the page's old look save into a stored character (#1371); whether it changed. */
-  migrateSavedLook?(entries: CharacterEntries, characterId: string, look: Uint8Array, zoneEpoch: bigint): boolean;
   /** Commits the player's character. */
   save(entries: CharacterEntries, player: number): bigint;
   /** Commits and releases the player's character and removes its unit. */
@@ -148,7 +147,7 @@ export class LocalZoneSource implements WorldSource {
         const physique = character.physique ? Uint16Array.from(character.physique) : undefined;
         const look = character.look ?? undefined;
         // A character stored before the durable look (#1371) takes the page's old save's hair and face once.
-        if (look) { zone.migrateSavedLook?.(this.#characters.entries, character.id, look, this.#characters.nextZoneEpoch()); }
+        if (look) { wasm.migrateSavedLook(this.#characters.entries, character.id, look, this.#characters.nextZoneEpoch()); }
         player = zone.enter(this.#characters.entries, character.id, choice.classId, choice.sex, this.#characters.nextZoneEpoch(), physique, look);
       } catch (error) {
         releaseBoth();

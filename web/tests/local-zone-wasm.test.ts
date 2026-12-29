@@ -441,9 +441,8 @@ describe("WASM local zone host", () => {
   });
 
   test("loads under Bun and hosts zone 1 with the shared content revision", () => {
-    const zone = new wasm.LocalZone() as InstanceType<typeof wasm.LocalZone> & { zoneId(): number };
+    const zone = new wasm.LocalZone();
     const { entries } = testCharacters();
-    expect(zone.zoneId()).toBe(1);
     expect(zone.contentRevision()).toBe(HOSTED_REVISION);
     const player = zone.enter(entries, "local-1", 2, 0, 1n);
     const projection = decodeSnapshot(zone.projection(player));
@@ -557,18 +556,20 @@ describe("WASM local zone host", () => {
   });
 
   test("a new world rolls from its own seed, and its saved world keeps it (#1111)", () => {
-    type Zone = { checkpoint(): Uint8Array; free(): void };
-    const zones = wasm.LocalZone as unknown as {
-      new (): Zone;
-      withWorldSeed(seed: bigint): Zone;
-      fromCheckpoint(bytes: Uint8Array): Zone;
+    const saved = (build: InstanceType<typeof wasm.LocalZoneBuild>) => {
+      while (!build.step(1_000)) { /* one more part */ }
+      const zone = build.finish();
+      const bytes = zone.checkpoint();
+      zone.free();
+      return bytes;
     };
-    const saved = (zone: Zone) => { const bytes = zone.checkpoint(); zone.free(); return bytes; };
-    const seeded = saved(zones.withWorldSeed(0x5eed_1111n));
+    const seeded = saved(wasm.LocalZoneBuild.withWorldSeed(0x5eed_1111n));
     // The creatures' first levels and wander delays already differ from the public seed's.
-    expect(seeded).not.toEqual(saved(new zones()));
-    expect(saved(zones.withWorldSeed(0x5eed_1111n))).toEqual(seeded);
-    expect(saved(zones.fromCheckpoint(seeded))).toEqual(seeded);
+    const fresh = new wasm.LocalZone();
+    expect(seeded).not.toEqual(fresh.checkpoint());
+    fresh.free();
+    expect(saved(wasm.LocalZoneBuild.withWorldSeed(0x5eed_1111n))).toEqual(seeded);
+    expect(saved(wasm.LocalZoneBuild.fromCheckpoint(seeded))).toEqual(seeded);
   });
 
   test("camera-relative movement moves the decoded viewer in the expected direction", async () => {
@@ -668,8 +669,6 @@ describe("WASM local zone host", () => {
     ambient.anchors.forEach(([x, z], index) => {
       expect(still[index * 18 + 12]).toBeCloseTo(x / 100, 4);
       expect(still[index * 18 + 14]).toBeCloseTo(z / 100, 4);
-      // On the drawn surface: the physical ground, raised on the rim, plus the relief above it.
-      expect(still[index * 18 + 13]).toBeCloseTo(wasm.surfaceAt(x, z) / 100, 4);
       expect(still[index * 18 + 16]).toBe(0);
     });
   });

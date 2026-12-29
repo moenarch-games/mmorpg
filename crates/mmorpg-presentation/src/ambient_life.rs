@@ -18,6 +18,7 @@
 //! dust, leaves) are shaded by the scene's lights (#1759); fireflies glow in their own HDR
 //! colour. [`sprite`] draws the sprites.
 //! Presentation only: nothing here reads or feeds gameplay.
+use crate::geometry::metres_f32;
 use crate::lod::Placement;
 use crate::nature::{BROADLEAF, CONIFER};
 use mmorpg_core::rng::splitmix64;
@@ -176,6 +177,27 @@ impl AmbientLife {
             });
         }
         Self { sites }
+    }
+
+    /// The sites of the zone `scenery` presents: its woods among `placements`, its water and, in
+    /// Greyhaven, the authored sites.
+    #[must_use]
+    pub fn of_scenery(scenery: &mmorpg_scenery::Scenery, placements: &[Placement]) -> Self {
+        let water: Vec<_> = (scenery.water.iter())
+            .map(|water| {
+                let [x, z] = water.centre.map(metres_f32);
+                (
+                    [x, metres_f32(water.surface), z],
+                    water.radii.map(metres_f32),
+                )
+            })
+            .collect();
+        let life = Self::derive(placements, &water);
+        if scenery.greyhaven() {
+            life.with_sites(greyhaven_sites())
+        } else {
+            life
+        }
     }
 
     /// These sites and `authored` ones after them.

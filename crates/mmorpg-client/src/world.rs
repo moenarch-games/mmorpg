@@ -262,28 +262,10 @@ impl ParticleSites {
                 half: [metres(water.radii[0]) * 0.75, metres(water.radii[1]) * 0.75],
             })
             .collect();
-        let water: Vec<_> = scenery
-            .water
-            .iter()
-            .map(|water| {
-                (
-                    [
-                        metres(water.centre[0]),
-                        metres(water.surface),
-                        metres(water.centre[1]),
-                    ],
-                    [metres(water.radii[0]), metres(water.radii[1])],
-                )
-            })
-            .collect();
-        let mut life = mmorpg_presentation::ambient_life::AmbientLife::derive(placements, &water);
-        if scenery.greyhaven() {
-            life = life.with_sites(mmorpg_presentation::ambient_life::greyhaven_sites());
-        }
         Self {
             campfires,
             mist,
-            life,
+            life: mmorpg_presentation::ambient_life::AmbientLife::of_scenery(scenery, placements),
         }
     }
 }

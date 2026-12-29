@@ -260,8 +260,8 @@ describe("combat HUD text", () => {
     // Spent breath (#274) shows while it refills or runs down, and drowning at zero.
     expect(status(view([], { breath: 15 * TICK_HZ }))).toBe("Health 50/50 · Level 1 · Breath 15 s");
     expect(status(view([], { breath: 0 }))).toBe("Health 50/50 · Level 1 · Drowning!");
-    expect(hudTexts(pageView(view([], { target: { kind: "npc", id: 5 } }))).targetName).toBe("Brother Aldous");
-    expect(hudTexts(pageView(view([], { target: { kind: "player", id: 7 } }))).targetName).toBe("you");
+    expect(hudTexts(pageView(view([], { target: { kind: "npc", id: 5 } }))).targetTitle).toBe("Brother Aldous");
+    expect(hudTexts(pageView(view([], { target: { kind: "player", id: 7 } }))).targetTitle).toBe("You · level 1");
   });
 
   test("describes every event from the viewer's side", () => {

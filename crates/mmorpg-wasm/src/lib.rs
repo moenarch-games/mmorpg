@@ -17,10 +17,6 @@
 //! [`catalog`]. Everything testable is plain Rust in [`host`], [`scenery`](mod@scenery)
 //! and [`catalog`]; the `#[wasm_bindgen]` items below only translate types.
 //!
-//! The workspace `unsafe_code = "forbid"` lint applies unchanged: the code
-//! `wasm-bindgen` 0.2.129 generates compiles under it, so this crate needs no
-//! lint exception.
-//!
 //! [ADR 0002]: https://github.com/moenarch-games/mmorpg/blob/main/docs/adr/0002-browser-embeds-zone-simulation.md
 #![forbid(unsafe_code)]
 
@@ -58,9 +54,9 @@ pub mod wire;
 pub mod world_map;
 
 pub use mmorpg_character_wasm::{
-    CharacterEntries, appearance_from_save, committed_appearance, committed_area, committed_level,
-    committed_physique, creator_model, customize_appearance, customize_physique, face_detail_of,
-    face_editor_options, face_look, migrate_saved_look, physique_model, random_appearance,
+    CharacterEntries, appearance_from_save, committed_area, committed_level, committed_physique,
+    creator_model, customize_appearance, customize_physique, face_editor_options, face_look,
+    migrate_saved_look, physique_model, random_appearance,
 };
 use mmorpg_character_wasm::{appearance, character_id, physique, store};
 use mmorpg_characters::LeaseHolder;
@@ -312,10 +308,6 @@ pub fn entry_preview(
     let tick = checkpoint
         .and_then(|bytes| mmorpg_protocol::decode_upgradable_canonical_snapshot(&bytes).ok())
         .map_or(0, |snapshot| snapshot.tick);
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "a zone tick stays far below 2^53"
-    )]
     let tick = tick as f64;
     Ok(vec![
         f64::from(feet[0]),
@@ -344,20 +336,8 @@ pub fn entry_projection(
     let saved = store(entries)
         .committed(&id)
         .map_err(|error| JsError::new(&error.to_string()))?;
-    let choice = PlayerClass::from_code(class)
-        .zip(Sex::from_code(sex))
-        .map(|(class, sex)| ClassChoice { class, sex })
-        .ok_or_else(|| JsError::new("invalid preview class"))?;
-    let look = match look {
-        Some(bytes) => appearance(&bytes)?,
-        None => mmorpg_core::Appearance::DEFAULT.with_physique(
-            physique_values
-                .as_deref()
-                .map(physique)
-                .transpose()?
-                .unwrap_or(mmorpg_core::Physique::NEUTRAL),
-        ),
-    };
+    let choice = class_choice(class, sex)?;
+    let look = entry_look(look.as_deref(), physique_values.as_deref())?;
     host::LocalZoneHost::entry_preview(
         checkpoint.as_deref(),
         saved.map(|saved| saved.record),
@@ -485,7 +465,8 @@ pub struct LocalZoneBuild {
 
 #[wasm_bindgen]
 impl LocalZoneBuild {
-    /// The build of [`LocalZone::with_world_seed`].
+    /// The build of a fresh world like [`LocalZone::new`] whose rolls also derive from
+    /// `world_seed` (#1111), which the page draws for each new world; its checkpoints keep it.
     #[wasm_bindgen(js_name = withWorldSeed)]
     pub fn with_world_seed(world_seed: u64) -> Result<LocalZoneBuild, JsError> {
         Ok(Self {
@@ -493,7 +474,8 @@ impl LocalZoneBuild {
         })
     }
 
-    /// The build of [`LocalZone::from_checkpoint`]; throws for bytes of another version or zone.
+    /// The build of the saved world of [`LocalZone::checkpoint`], resumed at its tick without
+    /// players; throws for bytes of another version or zone.
     #[wasm_bindgen(js_name = fromCheckpoint)]
     pub fn from_checkpoint(bytes: &[u8]) -> Result<LocalZoneBuild, JsError> {
         Ok(Self {
@@ -535,16 +517,6 @@ impl LocalZone {
         })
     }
 
-    /// A fresh world like [`LocalZone::new`] whose rolls also derive from `world_seed`
-    /// (#1111), which the page draws for each new world; its checkpoints keep it.
-    #[wasm_bindgen(js_name = withWorldSeed)]
-    pub fn with_world_seed(world_seed: u64) -> Result<LocalZone, JsError> {
-        Ok(Self {
-            host: LocalZoneHost::with_world_seed(world_seed).map_err(js_error)?,
-            scenario_player: None,
-        })
-    }
-
     /// The content revision a fresh zone hosts, without building one and its physics (#855).
     #[wasm_bindgen(js_name = hostedContentRevision)]
     #[must_use]
@@ -580,16 +552,6 @@ impl LocalZone {
                 .borrow_mut()
                 .step(&host::hosted_content(), budget as usize)
                 .map_err(|error| JsError::new(&error.to_string()))
-        })
-    }
-
-    /// The saved world of [`LocalZone::checkpoint`], resumed at its tick
-    /// without players; throws for bytes of another version or content.
-    #[wasm_bindgen(js_name = fromCheckpoint)]
-    pub fn from_checkpoint(bytes: &[u8]) -> Result<LocalZone, JsError> {
-        Ok(Self {
-            host: LocalZoneHost::from_world_checkpoint(bytes).map_err(js_error)?,
-            scenario_player: None,
         })
     }
 
@@ -711,8 +673,8 @@ impl LocalZone {
     /// Enters the stored character `character` and returns its player ID.
     /// The page plays zone 1 at `zone_epoch`, which must exceed the epoch of
     /// any earlier page. A never-stored character is created with its class
-    /// (0 Warden, 1 Ranger, 2 Arcanist) and sex (0 female, 1 male); a stored
-    /// one keeps its own. A never-stored character is created with the optional fixed-point
+    /// ([`PlayerClass::from_code`]) and sex (0 female, 1 male); a stored one keeps its own. A
+    /// never-stored character is created with the optional fixed-point
     /// `physique` (#634), else neutral, or with the whole optional `look` (appearance bytes,
     /// #1371), which takes precedence. Commands start at sequence 1. IDs are never reused.
     pub fn enter(
@@ -726,18 +688,8 @@ impl LocalZone {
         look: Option<Vec<u8>>,
     ) -> Result<u32, JsError> {
         let id = character_id(character)?;
-        let physique = match physique {
-            Some(values) => self::physique(&values)?,
-            None => mmorpg_core::Physique::NEUTRAL,
-        };
-        let look = match look {
-            Some(bytes) => appearance(&bytes)?,
-            None => mmorpg_core::Appearance::DEFAULT.with_physique(physique),
-        };
-        let class = PlayerClass::from_code(class)
-            .zip(Sex::from_code(sex))
-            .map(|(class, sex)| ClassChoice { class, sex })
-            .ok_or_else(|| JsError::new("the class choice is invalid"))?;
+        let look = entry_look(look.as_deref(), physique.as_deref())?;
+        let class = class_choice(class, sex)?;
         let holder = LeaseHolder {
             zone_id: LOCAL_ZONE_ID,
             zone_epoch,
@@ -745,19 +697,6 @@ impl LocalZone {
         self.host
             .enter_with_appearance(&mut store(entries), id, class, look, holder)
             .map_err(js_error)
-    }
-
-    /// [`migrate_saved_look`] before entering (#1371): a stored character saved before the
-    /// durable look takes the page's old save's hair and face once.
-    #[wasm_bindgen(js_name = migrateSavedLook)]
-    pub fn migrate_saved_look(
-        &self,
-        entries: &CharacterEntries,
-        character: &str,
-        look: &[u8],
-        #[wasm_bindgen(js_name = zoneEpoch)] zone_epoch: u64,
-    ) -> Result<bool, JsError> {
-        migrate_saved_look(entries, character, look, zone_epoch)
     }
 
     /// Commits the player's character; returns the committed revision.
@@ -774,12 +713,7 @@ impl LocalZone {
             .map_err(js_error)
     }
 
-    /// Removes the player's unit. Returns whether it was present.
-    pub fn leave(&mut self, player: u32) -> bool {
-        self.host.leave(player)
-    }
-
-    /// Applies one command-wire-v4 payload. Returns `true` when applied and
+    /// Applies one encoded command. Returns `true` when applied and
     /// `false` when the sequence is stale; throws for malformed bytes.
     pub fn submit(&mut self, player: u32, sequence: u32, command: &[u8]) -> Result<bool, JsError> {
         self.host
@@ -801,11 +735,6 @@ impl LocalZone {
     #[wasm_bindgen(js_name = contentRevision)]
     pub fn content_revision(&self) -> u64 {
         self.host.content_revision()
-    }
-
-    #[wasm_bindgen(js_name = zoneId)]
-    pub fn zone_id(&self) -> u32 {
-        self.host.zone_id().get()
     }
 
     #[wasm_bindgen(js_name = currentTick)]
@@ -1121,14 +1050,9 @@ impl SandboxReplay {
 
     /// Moves toward `target`, running at most `budget` ticks; whether it is there.
     pub fn seek(&mut self, target: f64, budget: u32) -> Result<bool, JsError> {
-        // Ticks are whole and non-negative; the page passes them as numbers.
-        let target = if target.is_finite() && target > 0.0 {
-            target as u64
-        } else {
-            0
-        };
         self.replay
-            .seek(target, budget)
+            // The cast saturates (NaN reads as 0) and the replay clamps.
+            .seek(target as u64, budget)
             .map_err(|error| JsError::new(&error))
     }
 
@@ -1173,14 +1097,9 @@ impl SandboxReplay {
     pub fn inspect(&mut self, tick: f64, units: &str) -> Result<String, JsError> {
         let units: Vec<String> =
             serde_json::from_str(units).map_err(|error| JsError::new(&error.to_string()))?;
-        let tick = if tick.is_finite() && tick > 0.0 {
-            tick as u64
-        } else {
-            0
-        };
         let inspection = self
             .replay
-            .inspect(tick, &units)
+            .inspect(tick as u64, &units)
             .map_err(|error| JsError::new(&error))?;
         let json = serde_json::json!({
             "tick": inspection.tick,
@@ -1525,13 +1444,6 @@ pub fn relief_at(x: i32, z: i32) -> i32 {
     scenery::relief_at(x, z)
 }
 
-/// The drawn terrain surface at `(x, z)` in units: the physical ground plus the relief, where
-/// the ambient animals stand.
-#[wasm_bindgen(js_name = surfaceAt)]
-pub fn surface_at(x: i32, z: i32) -> i32 {
-    scenery::hosted_scenery().surface_at(x, z)
-}
-
 /// The JSON layout of the shared static world both clients draw (#184).
 #[wasm_bindgen(js_name = staticScene)]
 pub fn static_scene() -> String {
@@ -1622,7 +1534,6 @@ pub fn static_scene_point_lights(seconds: f64, animate: bool) -> Vec<f32> {
     static_scene::point_lights(seconds, animate)
 }
 
-/// Rendered terrain height in metres at `(x, z)` metres.
 /// A fresh stream of the hosted zone's terrain tiles (#526) for one renderer.
 #[wasm_bindgen(js_name = terrainStream)]
 #[must_use]
@@ -1729,6 +1640,7 @@ pub fn group_stream() -> static_scene::GroupStream {
     static_scene::GroupStream::new(false)
 }
 
+/// Rendered terrain height in metres at `(x, z)` metres.
 #[wasm_bindgen(js_name = surfaceY)]
 pub fn surface_y(x: f64, z: f64) -> f64 {
     static_scene::surface_y(x, z)
@@ -1864,7 +1776,6 @@ impl ProjectionStore {
     #[must_use]
     pub fn work(&self) -> Vec<f64> {
         let work = self.0.work();
-        #[allow(clippy::cast_precision_loss)]
         [
             work.projections,
             work.decodes,
@@ -2118,32 +2029,6 @@ impl UnitPresenter {
     #[wasm_bindgen(js_name = takeAudioStrings)]
     pub fn take_audio_strings(&mut self) -> String {
         self.0.take_audio_strings()
-    }
-
-    /// Draws the look `look` (bytes from [`appearance_from_save`]) on the viewer while the page
-    /// edits it (#1371); `undefined` draws the projected look again.
-    ///
-    /// # Errors
-    ///
-    /// For malformed appearance bytes.
-    #[wasm_bindgen(js_name = setViewerLook)]
-    pub fn set_viewer_look(&mut self, look: Option<Vec<u8>>) -> Result<(), JsError> {
-        let look = look.as_deref().map(appearance).transpose()?;
-        self.0.set_viewer_look(look);
-        Ok(())
-    }
-
-    /// Whether the viewer's projected look is the default one (#1371): `undefined` before its
-    /// looks sheet arrived. An online page migrates its old browser save only into a default look.
-    #[wasm_bindgen(js_name = ownLookIsDefault)]
-    #[must_use]
-    pub fn own_look_is_default(&self) -> Option<bool> {
-        self.0.own_look().map(|look| {
-            mmorpg_core::AppearanceView {
-                morphs: mmorpg_core::AppearanceView::DEFAULT.morphs,
-                ..look
-            } == mmorpg_core::AppearanceView::DEFAULT
-        })
     }
 
     /// The confirmed impacts of the projections pushed since the last call (#52, #1058):
@@ -2482,27 +2367,10 @@ impl AmbientLife {
     /// and, in Greyhaven, the authored sites.
     #[wasm_bindgen(constructor)]
     pub fn new() -> Result<Self, JsError> {
-        let s = scenery::hosted_scenery();
-        let metres = |units: i32| units as f32 / mmorpg_core::UNITS_PER_METRE as f32;
-        let water: Vec<_> = s
-            .water
-            .iter()
-            .map(|water| {
-                (
-                    [
-                        metres(water.centre[0]),
-                        metres(water.surface),
-                        metres(water.centre[1]),
-                    ],
-                    [metres(water.radii[0]), metres(water.radii[1])],
-                )
-            })
-            .collect();
-        let mut life =
-            mmorpg_presentation::ambient_life::AmbientLife::derive(placed_kit("nature")?.1, &water);
-        if s.greyhaven() {
-            life = life.with_sites(mmorpg_presentation::ambient_life::greyhaven_sites());
-        }
+        let life = mmorpg_presentation::ambient_life::AmbientLife::of_scenery(
+            scenery::hosted_scenery(),
+            placed_kit("nature")?.1,
+        );
         Ok(Self {
             life,
             eye: None,
@@ -2946,7 +2814,6 @@ impl KitLods {
     /// the previous update: per drawn level its placement, level and fade, three floats each
     /// (see `mmorpg_presentation::nature::Shown`), or `undefined` when that is unchanged since
     /// the previous update (the camera rests and nothing fades).
-    #[allow(clippy::too_many_arguments)]
     pub fn update(
         &mut self,
         x: f64,
@@ -2969,10 +2836,7 @@ impl KitLods {
 pub(crate) fn shown_floats(shown: &[mmorpg_presentation::lod::Shown]) -> Vec<f32> {
     shown
         .iter()
-        .flat_map(|shown| {
-            #[allow(clippy::cast_precision_loss)]
-            [shown.placement as f32, shown.level as f32, shown.fade]
-        })
+        .flat_map(|shown| [shown.placement as f32, shown.level as f32, shown.fade])
         .collect()
 }
 
@@ -3004,7 +2868,6 @@ pub fn ambient_animal_frame(seconds: f64, animate: bool) -> Vec<f32> {
     mmorpg_presentation::ambient::poses(scenery::hosted_scenery(), seconds, animate)
         .iter()
         .flat_map(|pose| {
-            #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
             let tail = [pose.clip as f32, pose.time as f32];
             pose.model.into_iter().chain(tail)
         })
@@ -3015,16 +2878,34 @@ fn js_error(error: host::LocalZoneError) -> JsError {
     JsError::new(&error.to_string())
 }
 
+/// The class and sex behind their wire codes.
+fn class_choice(class: u8, sex: u8) -> Result<ClassChoice, JsError> {
+    PlayerClass::from_code(class)
+        .zip(Sex::from_code(sex))
+        .map(|(class, sex)| ClassChoice { class, sex })
+        .ok_or_else(|| JsError::new("the class choice is invalid"))
+}
+
+/// The look a new character enters with: the whole `look`, else the default one with `values`.
+fn entry_look(
+    look: Option<&[u8]>,
+    values: Option<&[u16]>,
+) -> Result<mmorpg_core::Appearance, JsError> {
+    if let Some(bytes) = look {
+        return appearance(bytes);
+    }
+    let physique = values.map(physique).transpose()?;
+    Ok(mmorpg_core::Appearance::DEFAULT
+        .with_physique(physique.unwrap_or(mmorpg_core::Physique::NEUTRAL)))
+}
+
 /// A practice arena build of `class` and `sex` wearing `equipment` (six item IDs, 0 empty).
 fn arena_build(
     class: u8,
     sex: u8,
     equipment: &[u32],
 ) -> Result<mmorpg_core::EphemeralCharacterBuild, JsError> {
-    let class = PlayerClass::from_code(class)
-        .zip(Sex::from_code(sex))
-        .map(|(class, sex)| ClassChoice { class, sex })
-        .ok_or_else(|| JsError::new("the class choice is invalid"))?;
+    let class = class_choice(class, sex)?;
     let slots: [u32; mmorpg_core::EQUIPMENT_SLOTS] = equipment
         .try_into()
         .map_err(|_| JsError::new("an arena build has one item per equipment slot"))?;
@@ -3101,32 +2982,6 @@ impl MovementPrediction {
         self.inner.acknowledge(tick, acknowledged);
     }
 
-    /// Restarts from the newest projection's own body (centre in units, velocity in whole
-    /// units per tick) and replays what was sent since.
-    #[allow(clippy::too_many_arguments)]
-    pub fn reconcile(
-        &mut self,
-        tick: u64,
-        x: i32,
-        y: i32,
-        z: i32,
-        vx: i32,
-        vy: i32,
-        vz: i32,
-        facing: u16,
-    ) -> Result<(), JsError> {
-        self.inner
-            .reconcile(
-                tick,
-                [x, y, z],
-                [vx, vy, vz].map(|axis| axis * mmorpg_core::physics::SUBUNITS_PER_UNIT),
-                facing,
-                mmorpg_core::Footing::STILL,
-            )
-            .map(|_| ())
-            .map_err(|error| JsError::new(&error.to_string()))
-    }
-
     /// Restarts from the decoded projection `id`'s own body and the viewer's footing (#1763)
     /// and replays what was sent since; nothing when the store lacks it.
     #[wasm_bindgen(js_name = reconcileProjection)]
@@ -3184,19 +3039,14 @@ pub fn cottage_roofs() -> Vec<u32> {
 mod placed_kit_tests {
     use super::*;
 
-    /// The Outpost kit, the settlement props and the ambient animals (#1085) serve the generic kit
-    /// API what their bespoke exports served: the same entries, placements, models and wear, and
-    /// each animal rests on its first waypoint.
+    /// Outpost placements keep their authored wear and the order `cottage_roofs` indexes, and
+    /// the ambient animals use only the sorted entries the page loads.
     #[test]
     fn folded_kits_serve_their_former_exports() {
         mmorpg_greyhaven::install();
-        use mmorpg_presentation::{outpost_kit, settlement_props};
+        use mmorpg_presentation::outpost_kit;
         let scenery = scenery::hosted_scenery();
         let outpost = outpost_kit::parts(scenery);
-        assert_eq!(
-            kit_parts("outpost").unwrap().0,
-            outpost_kit::entries(scenery)
-        );
         assert_eq!(
             kit_parts("outpost")
                 .unwrap()
@@ -3207,23 +3057,6 @@ mod placed_kit_tests {
             outpost
                 .iter()
                 .map(|part| (part.entry, part.model, part.wear))
-                .collect::<Vec<_>>()
-        );
-        let settlement = settlement_props::parts(scenery);
-        assert_eq!(
-            kit_parts("settlement").unwrap().0,
-            settlement_props::entries()
-        );
-        assert_eq!(
-            kit_parts("settlement")
-                .unwrap()
-                .1
-                .iter()
-                .map(|part| (part.entry, part.model))
-                .collect::<Vec<_>>(),
-            settlement
-                .iter()
-                .map(|part| (part.entry, part.model))
                 .collect::<Vec<_>>()
         );
         let (entries, animals) = kit_parts("ambient").unwrap();

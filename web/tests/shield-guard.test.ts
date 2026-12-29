@@ -62,7 +62,7 @@ describe("shield guard presentation", () => {
     expect(canGuard(decoded)).toBe(true);
     // The HUD reads the shared guard rule (#1231); its cases are `mmorpg-client-model`'s tests.
     expect(hudTexts(decoded).guard).toEqual({ lane: "middle", state: "broken", label: "Guard broken 0.8 s" });
-    expect(wasm.combatTexts(decoded)).toEqual([{ kind: "block", text: "Block middle" }, { kind: "guard-break", text: "Guard broken!" }]);
+    expect(new wasm.CombatTextFeed().observe(decoded)).toEqual([{ kind: "block", text: "Block middle" }, { kind: "guard-break", text: "Guard broken!" }]);
   });
 
 });

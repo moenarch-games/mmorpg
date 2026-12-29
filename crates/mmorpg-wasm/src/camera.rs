@@ -96,11 +96,6 @@ impl OrbitCameraHandle {
         self.0.distance()
     }
 
-    #[wasm_bindgen(getter = targetDistance)]
-    pub fn target_distance(&self) -> f64 {
-        self.0.target_distance()
-    }
-
     /// Writes the view around a focus at the character's body centre into `out`.
     pub fn view(&self, x: f64, y: f64, z: f64, out: &mut [f64]) {
         write(self.0.view([x, y, z]), out);

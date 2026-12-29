@@ -69,13 +69,9 @@ export class OrbitCamera {
     return this.#camera;
   }
 
-  /** The distance the view uses now; it approaches `targetDistance` in `update`. */
+  /** The distance the view uses now; it approaches the zoom chosen in `update`. */
   get distance(): number {
     return this.#rules.distance;
-  }
-
-  get targetDistance(): number {
-    return this.#rules.targetDistance;
   }
 
   setLookInversion(invert: boolean): void {

@@ -313,7 +313,6 @@ impl WorldRenderer {
     }
 
     /// The next animation frame's camera (metres, degrees) and optional predicted viewer pose.
-    #[allow(clippy::too_many_arguments)]
     pub fn frame(
         &self,
         eye_x: f32,

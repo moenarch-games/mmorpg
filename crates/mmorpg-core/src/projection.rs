@@ -10,6 +10,8 @@
 
 use std::collections::BTreeSet;
 
+use serde::{Deserialize, Serialize};
+
 use crate::creature::Life;
 use crate::entity::body_id;
 use crate::interest::KeptPosition;
@@ -319,7 +321,7 @@ enum Seen {
 
 /// A projected player's public cosmetic appearance (#1371). Only the look travels: never
 /// account, inventory or other private state.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct PlayerLook {
     pub player: PlayerId,
     pub look: crate::AppearanceView,

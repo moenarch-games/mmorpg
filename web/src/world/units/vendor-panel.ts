@@ -203,7 +203,7 @@ export class VendorPanel {
     if (!vendor || !this.open) {
       return [];
     }
-    const views = snapshot.viewer.vendorLimits ?? [];
+    const views = snapshot.viewer.vendorLimits;
     const minute = snapshot.tick / 3600n;
     const key = `${vendor.npc}|${minute}|${views.map((view) => `${view.npc},${view.offer},${view.sold},${view.refillsAt}`).join(";")}`;
     if (this.#limitCache?.key !== key) {
