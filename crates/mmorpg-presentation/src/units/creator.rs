@@ -10,7 +10,7 @@
 use super::{face, hair, imported::Figure};
 use mmorpg_core::{
     Age, Appearance, Face, FaceControl, FaceFeature, FacialHair, HairColour, Iris, Mark,
-    PHYSIQUE_SCALE, PhysiqueParam, value_byte,
+    PHYSIQUE_SCALE, PhysiqueParam, rng::ZoneRng, value_byte,
 };
 use serde_json::Value;
 
@@ -109,30 +109,22 @@ pub fn without_preset(mut look: Appearance) -> Appearance {
     look
 }
 
-/// A small deterministic generator (SplitMix64), so a seed always gives the same look.
-struct Draw(u64);
+/// A small deterministic generator, so a seed always gives the same look.
+struct Draw(ZoneRng);
 
 impl Draw {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
-
     /// An index below `len` (> 0).
     fn index(&mut self, len: usize) -> usize {
         // `len` is a short option list, far below u64.
         #[allow(clippy::cast_possible_truncation)]
-        let index = (self.next() % len as u64) as usize;
+        let index = (self.0.next_u64() % len as u64) as usize;
         index
     }
 
     /// A value in `[0, 1)`.
     fn unit(&mut self) -> f32 {
         #[allow(clippy::cast_precision_loss)]
-        let value = (self.next() >> 40) as f32 / (1u64 << 24) as f32;
+        let value = (self.0.next_u64() >> 40) as f32 / (1u64 << 24) as f32;
         value
     }
 
@@ -153,7 +145,7 @@ impl Draw {
 /// hair follows the hair colour.
 #[must_use]
 pub fn random_look(figure: Figure, descriptor: &Value, seed: u64) -> Appearance {
-    let mut draw = Draw(seed);
+    let mut draw = Draw(ZoneRng::from_state(seed));
     let mut look = Appearance::DEFAULT;
     let styles: Vec<_> = hair::HAIR
         .iter()

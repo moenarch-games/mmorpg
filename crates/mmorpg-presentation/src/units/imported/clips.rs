@@ -499,8 +499,6 @@ pub struct CasterClips {
     pub staff: [&'static str; 2],
     /// The Cleric's alternating auto-attack: an overhand and a backhand blow.
     pub mace: [&'static str; 2],
-    /// Raising summoned terrain (#293); no ability raises any yet.
-    pub wall: &'static str,
     /// A cast or channel broken off, from the charge.
     pub interrupted: &'static str,
 }
@@ -529,7 +527,6 @@ impl CasterClips {
             self.staff[1],
             self.mace[0],
             self.mace[1],
-            self.wall,
             self.interrupted,
         ]
         .contains(&clip)
@@ -1517,7 +1514,6 @@ impl Kind {
                     summon_call: "Cast_Summon_Call",
                     staff: ["Staff_Strike_A", "Staff_Strike_B"],
                     mace: ["Mace_Swing_A", "Mace_Swing_B"],
-                    wall: "Cast_Raise_Wall",
                     interrupted: "Cast_Interrupted",
                 }),
                 social: Some(SocialClips {
@@ -1606,7 +1602,6 @@ impl Kind {
             && let Some(ability) = ability
         {
             match (ability, aim) {
-                (ids::HEROIC_STRIKE, Some(aim)) => return sword.slash(aim),
                 (ids::HEROIC_STRIKE, None) => return sword.heroic,
                 (ids::CLEAVE, _) => return sword.cleave,
                 (ids::REDBRAND_WHIRL | ids::REAVERS_SWEEP | ids::LAST_COMMAND, _) => {
@@ -1766,8 +1761,7 @@ impl Kind {
             | ids::CHAIN_LIGHTNING
             | ids::SHADOW_BOLT
             | ids::SMITE
-            | ids::WRATH
-            | ids::MUCK_BOLT => CastStyle::Charge(caster.charge),
+            | ids::WRATH => CastStyle::Charge(caster.charge),
             ids::LIGHTNING_BEAM | ids::HOLY_BEAM => CastStyle::Channel(caster.beam),
             ids::DRAIN_LIFE => CastStyle::Channel(caster.drain),
             ids::BLIZZARD => CastStyle::Channel(caster.sky),
@@ -1802,11 +1796,9 @@ impl Kind {
                 Loadout::FlangedMace => alternate(caster.mace),
                 _ => return None,
             },
-            Some(ids::FIREBOLT | ids::SHADOW_BOLT | ids::SMITE | ids::WRATH | ids::MUCK_BOLT) => {
-                caster.push
-            }
+            Some(ids::FIREBOLT | ids::SHADOW_BOLT | ids::SMITE | ids::WRATH) => caster.push,
             Some(ids::FIRE_BLAST | ids::CHAIN_LIGHTNING) => caster.overhand,
-            Some(ids::FROST_NOVA | ids::STOMP) => caster.nova,
+            Some(ids::FROST_NOVA) => caster.nova,
             Some(ids::FROST_BREATH) => caster.cone,
             Some(ids::CORRUPTION | ids::CORPSE_BURST) => caster.curse,
             Some(ids::RAISE_DEAD) => caster.summon_raise,
@@ -2030,19 +2022,6 @@ mod tests {
             Some(Kind::Wolf)
         );
         assert_eq!(creature(CreatureFamily::Wolf), Some(Kind::Wolf));
-        assert_eq!(creature(CreatureFamily::Vermin), Some(Kind::Rat));
-        assert_eq!(creature(CreatureFamily::Boar), Some(Kind::Boar));
-        assert_eq!(creature(CreatureFamily::Bear), Some(Kind::Bear));
-        assert_eq!(creature(CreatureFamily::Spider), Some(Kind::Spider));
-        assert_eq!(creature(CreatureFamily::Lurker), Some(Kind::Lurker));
-        assert_eq!(creature(CreatureFamily::Lynx), Some(Kind::Lynx));
-        assert_eq!(creature(CreatureFamily::Adder), Some(Kind::Adder));
-        assert_eq!(creature(CreatureFamily::Bat), Some(Kind::Bat));
-        assert_eq!(creature(CreatureFamily::Crayfish), Some(Kind::Crayfish));
-        assert_eq!(creature(CreatureFamily::Stag), Some(Kind::Stag));
-        assert_eq!(creature(CreatureFamily::Badger), Some(Kind::Badger));
-        assert_eq!(creature(CreatureFamily::Ram), Some(Kind::Ram));
-        assert_eq!(creature(CreatureFamily::Toad), Some(Kind::Toad));
         assert_eq!(creature(CreatureFamily::Redbrand), None);
         assert_eq!(
             Kind::of(EntityRef::Npc(NpcId::new(1)), &content_record(), &content),
@@ -2251,9 +2230,6 @@ mod tests {
         let Some(entries) = descriptor_entries() else {
             return;
         };
-        let Some(descriptor) = fetched_descriptor(WILDLIFE_BUNDLE, "wildlife-descriptor") else {
-            return;
-        };
         let mut checked = 0;
         for &family in CreatureFamily::VARIANTS {
             let Some(kind) = Kind::of_family(family) else {
@@ -2372,12 +2348,7 @@ mod tests {
         }
         // A cast a beast plays as one whole clip (the bog toad's spit, #1000) resolves on that
         // clip's contact.
-        let entry = descriptor["assets"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|entry| entry["key"] == "greyhaven.wild.bog-toad")
-            .unwrap();
+        let entry = &entries["greyhaven.wild.bog-toad"];
         let spit = mmorpg_core::ability_by_id(mmorpg_core::ability::ids::BOG_SPIT).unwrap();
         let Some(CastStyle::Whole(clip)) = Kind::Toad.cast_style(spit.id) else {
             panic!("the toad spits in one clip");

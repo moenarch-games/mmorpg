@@ -7,6 +7,16 @@ pub fn rgb(c: u32) -> [f32; 3] {
     [16, 8, 0].map(|shift| ((c >> shift) & 255) as f32 / 255.)
 }
 
+/// An sRGB channel (0..=1) in linear light.
+#[must_use]
+pub fn decode(c: f32) -> f32 {
+    if c <= 0.040_45 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
 /// Every channel scaled by `f`, rounded to the nearest step and kept in `[0, 255]`.
 #[must_use]
 pub fn shade(c: u32, f: f64) -> u32 {

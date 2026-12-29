@@ -316,9 +316,8 @@ pub const fn colour_option(colour: HairColour) -> &'static ColourOption {
 }
 
 /// The editor capability metadata of `figure` (#1373, for the browser editor now and the native
-/// one of #1374): the hair, facial hair and colours that body offers, each `{id, label}` by the
-/// option's stable key, colours with their swatch. `facialHairColours` begins with `hair`, which
-/// follows the hair colour.
+/// one of #1374): the hair and facial hair that body offers, each `{id, label}` by the option's
+/// stable key.
 #[must_use]
 pub fn editor_options(figure: Figure) -> serde_json::Value {
     let hair: Vec<_> = HAIR
@@ -331,21 +330,9 @@ pub fn editor_options(figure: Figure) -> serde_json::Value {
         .filter(|row| row.offered(figure))
         .map(|row| serde_json::json!({"id": row.option.key(), "label": row.label}))
         .collect();
-    let colours: Vec<_> = COLOURS
-        .iter()
-        .map(|row| {
-            serde_json::json!({"id": row.colour.key(), "label": row.label, "swatch": row.swatch})
-        })
-        .collect();
-    let mut facial_colours = vec![serde_json::json!({"id": "hair", "label": "As hair"})];
-    facial_colours.extend(colours.iter().cloned());
     serde_json::json!({
-        "figure": figure.body(),
         "hair": hair,
-        "defaultHair": default_hair(figure).key(),
-        "hairColours": colours,
         "facialHair": facial,
-        "facialHairColours": facial_colours,
     })
 }
 
@@ -434,12 +421,6 @@ mod tests {
         assert!(!ids(&woman, "hair").contains(&"parted".to_owned()));
         assert_eq!(ids(&man, "facialHair").len(), 8);
         assert_eq!(ids(&woman, "facialHair"), ["clean-shaven"]);
-        assert_eq!(
-            ids(&man, "hairColours"),
-            ["brown", "black", "blond", "grey"]
-        );
-        assert_eq!(ids(&man, "facialHairColours")[0], "hair");
-        assert_eq!(woman["defaultHair"], "long");
     }
 
     #[test]

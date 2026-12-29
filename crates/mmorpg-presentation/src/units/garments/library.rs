@@ -12,37 +12,37 @@ use std::collections::BTreeMap;
 /// The descriptor schema this reader understands.
 pub const SCHEMA: &str = "humanoid-garment-library-v1";
 
-/// The rolling release and the kit directory both clients fetch it into.
-pub const RELEASE: &str = "humanoid-clothing";
-/// The kit's directory under `characters/`.
-pub const KIT: &str = "humanoid.clothing";
-
 /// One material family: a texture array whose layers are its textures in order.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Family {
     pub id: String,
     /// The `humanoid-clothing.textures.<family>` entry whose quads carry the layers' images.
     pub entry: String,
+    #[serde(default = "default_variant")]
     pub variant: String,
     /// Texture ids in array order: layer `i` is the entry's material named `textures[i]`.
     pub textures: Vec<String>,
 }
 
 /// One texture: a layer of its family's array.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Texture {
     pub id: String,
     pub family: String,
     /// Its layer in the family's array.
+    #[serde(rename = "index")]
     pub layer: u32,
     /// The texture repeats every this many metres of the garment's `TEXCOORD_0`.
     pub metres_per_tile: f32,
+    #[serde(default = "one")]
     pub roughness: f32,
+    #[serde(default)]
     pub metallic: f32,
 }
 
 /// One material zone of a garment mesh: its primitives' material name and family.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Zone {
     pub id: String,
     pub family: String,
@@ -51,11 +51,12 @@ pub struct Zone {
 }
 
 /// A garment mesh fitted to one body.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct MeshVariant {
     /// The scene variant (`male`, `female`) of the mesh's entry.
     pub variant: String,
     /// Body region nodes (`body.torso`, …) it covers: the wearer stops drawing them.
+    #[serde(default)]
     pub hides: Vec<String>,
 }
 
@@ -97,36 +98,14 @@ pub struct Library {
 #[serde(rename_all = "camelCase")]
 struct Descriptor {
     schema: String,
-    families: Vec<FamilyJson>,
-    textures: Vec<TextureJson>,
+    families: Vec<Family>,
+    textures: Vec<Texture>,
     palette: Vec<PaletteJson>,
     meshes: Vec<MeshJson>,
 }
 
-#[derive(Deserialize)]
-struct FamilyJson {
-    id: String,
-    entry: String,
-    #[serde(default = "default_variant")]
-    variant: String,
-    textures: Vec<String>,
-}
-
 fn default_variant() -> String {
     "default".to_owned()
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct TextureJson {
-    id: String,
-    family: String,
-    index: u32,
-    metres_per_tile: f32,
-    #[serde(default = "one")]
-    roughness: f32,
-    #[serde(default)]
-    metallic: f32,
 }
 
 const fn one() -> f32 {
@@ -147,23 +126,15 @@ struct MeshJson {
     slot: String,
     #[serde(default)]
     forces_off: Vec<String>,
-    zones: Vec<ZoneJson>,
+    zones: Vec<Zone>,
     variants: Vec<VariantJson>,
-}
-
-#[derive(Deserialize)]
-struct ZoneJson {
-    id: String,
-    family: String,
-    material: String,
 }
 
 #[derive(Deserialize)]
 struct VariantJson {
     figure: String,
-    variant: String,
-    #[serde(default)]
-    hides: Vec<String>,
+    #[serde(flatten)]
+    fitted: MeshVariant,
 }
 
 impl Library {
@@ -181,76 +152,42 @@ impl Library {
                 descriptor.schema
             )));
         }
-        let families: Vec<Family> = descriptor
-            .families
-            .into_iter()
-            .map(|family| Family {
-                id: family.id,
-                entry: family.entry,
-                variant: family.variant,
-                textures: family.textures,
-            })
-            .collect();
-        let textures = descriptor
-            .textures
-            .into_iter()
-            .map(|texture| {
-                let family = families
-                    .iter()
-                    .find(|family| family.id == texture.family)
-                    .ok_or_else(|| {
-                        GarmentError::Descriptor(format!("texture {} has no family", texture.id))
-                    })?;
-                if family.textures.get(texture.index as usize) != Some(&texture.id) {
-                    return Err(GarmentError::Descriptor(format!(
-                        "texture {} is not layer {} of {}",
-                        texture.id, texture.index, family.id
-                    )));
-                }
-                if texture.metres_per_tile <= 0. || !texture.metres_per_tile.is_finite() {
-                    return Err(GarmentError::Descriptor(format!(
-                        "texture {} has no tile size",
-                        texture.id
-                    )));
-                }
-                Ok(Texture {
-                    id: texture.id,
-                    family: texture.family,
-                    layer: texture.index,
-                    metres_per_tile: texture.metres_per_tile,
-                    roughness: texture.roughness,
-                    metallic: texture.metallic,
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let (families, textures) = (descriptor.families, descriptor.textures);
+        for texture in &textures {
+            let family = families
+                .iter()
+                .find(|family| family.id == texture.family)
+                .ok_or_else(|| {
+                    GarmentError::Descriptor(format!("texture {} has no family", texture.id))
+                })?;
+            if family.textures.get(texture.layer as usize) != Some(&texture.id) {
+                return Err(GarmentError::Descriptor(format!(
+                    "texture {} is not layer {} of {}",
+                    texture.id, texture.layer, family.id
+                )));
+            }
+            if texture.metres_per_tile <= 0. || !texture.metres_per_tile.is_finite() {
+                return Err(GarmentError::Descriptor(format!(
+                    "texture {} has no tile size",
+                    texture.id
+                )));
+            }
+        }
         let mut meshes = BTreeMap::new();
         for mesh in descriptor.meshes {
-            let zones = mesh
-                .zones
-                .into_iter()
-                .map(|zone| {
-                    if families.iter().all(|family| family.id != zone.family) {
-                        return Err(GarmentError::Descriptor(format!(
-                            "{} zone {} has no family {}",
-                            mesh.id, zone.id, zone.family
-                        )));
-                    }
-                    Ok(Zone {
-                        id: zone.id,
-                        family: zone.family,
-                        material: zone.material,
-                    })
-                })
-                .collect::<Result<Vec<_>, _>>()?;
+            for zone in &mesh.zones {
+                if families.iter().all(|family| family.id != zone.family) {
+                    return Err(GarmentError::Descriptor(format!(
+                        "{} zone {} has no family {}",
+                        mesh.id, zone.id, zone.family
+                    )));
+                }
+            }
             let (mut male, mut female) = (None, None);
             for variant in mesh.variants {
-                let fitted = MeshVariant {
-                    variant: variant.variant,
-                    hides: variant.hides,
-                };
                 match Figure::of_body(&variant.figure) {
-                    Some(Figure::Male) => male = Some(fitted),
-                    Some(Figure::Female) => female = Some(fitted),
+                    Some(Figure::Male) => male = Some(variant.fitted),
+                    Some(Figure::Female) => female = Some(variant.fitted),
                     None => {}
                 }
             }
@@ -261,7 +198,7 @@ impl Library {
                     entry: mesh.entry,
                     slot: mesh.slot,
                     forces_off: mesh.forces_off,
-                    zones,
+                    zones: mesh.zones,
                     male,
                     female,
                 },

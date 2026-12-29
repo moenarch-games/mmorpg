@@ -17,6 +17,7 @@ use mmorpg_core::{
     Mark, PhysiqueParam, Sex,
 };
 
+use super::face::signed;
 use super::hair::{self, Fit};
 use super::imported::Figure;
 
@@ -297,11 +298,6 @@ pub fn held_item_scale(descriptor: &serde_json::Value) -> f32 {
         .as_f64()
         .filter(|of_male| of_male.is_finite() && *of_male > 0. && *of_male <= 2.)
         .map_or(1., |of_male| of_male as f32)
-}
-
-/// A normalized morph in `[-1, 1]`, 0 neutral.
-fn signed(value: f32) -> f32 {
-    ((value - 0.5) * 2.).clamp(-1., 1.)
 }
 
 #[cfg(test)]

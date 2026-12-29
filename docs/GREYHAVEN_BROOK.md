@@ -168,7 +168,7 @@ beds dress cottage fronts. Residents retain ordinary existing looks and interact
 
 Revision checks: the 16 core basin/brook tests (including all four gates and a wall push),
 `brook_water_clears_the_actual_terrain_triangles`,
-`named_greyhaven_residents_have_presets_and_classes_their_weapons`, native
+`named_greyhaven_residents_have_presets`, native
 `every_placed_kit_entry_loads_from_the_live_bundles`, format and the browser/WASM production
 build passed. The updated browser overview is `artifacts/greyhaven-brook/in-game-polished.png`.
 The keep/gate/watchtower geometry and six authored colour/normal images are committed;

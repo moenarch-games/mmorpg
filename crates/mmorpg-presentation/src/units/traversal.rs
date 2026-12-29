@@ -205,10 +205,7 @@ impl Motions {
                         let translations = travel["translations"]
                             .as_array()?
                             .iter()
-                            .map(|t| {
-                                let t = t.as_array().filter(|t| t.len() == 3)?;
-                                Some([t[0].as_f64()?, t[1].as_f64()?, t[2].as_f64()?])
-                            })
+                            .map(crate::lod::numbers::<3>)
                             .collect::<Option<Vec<_>>>()?;
                         Some(Travel {
                             sample_rate,
@@ -226,10 +223,7 @@ impl Motions {
                     swap: clip["ready"]["swapSeconds"].as_f64(),
                     crossbow: clip["crossbow"].as_object().map(|_| {
                         let marks = &clip["crossbow"];
-                        let span = |key: &str| {
-                            let span = marks[key].as_array().filter(|span| span.len() == 2)?;
-                            Some([span[0].as_f64()?, span[1].as_f64()?])
-                        };
+                        let span = |key: &str| crate::lod::numbers::<2>(&marks[key]);
                         CrossbowMarks {
                             release: marks["releaseSeconds"].as_f64(),
                             crank: span("crankSeconds"),

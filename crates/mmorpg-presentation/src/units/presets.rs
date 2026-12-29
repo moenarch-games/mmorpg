@@ -10,14 +10,6 @@ use serde_json::{Map, Value, json};
 /// The Redbrand band's red on the outfits' `faction` materials (linear).
 const REDBRAND_RED: [f64; 4] = [0.3, 0.025, 0.02, 1.];
 
-/// The Redbrand faction kit (asset-tooling #517, #522): its rolling release's directory beside
-/// the figures (`characters/redbrand.kit`).
-pub const REDBRAND_KIT: &str = "redbrand.kit";
-
-/// The hair and beard kit (#677, asset-tooling #517, #525): its rolling release's directory
-/// beside the figures (`characters/hair.kit`).
-pub const HAIR_KIT: &str = "hair.kit";
-
 /// The kit's outfit the bandits and crossbowmen wear when the kit is present (#675).
 pub const REDBRAND_OUTFIT: &str = "outfit.redbrand";
 
@@ -246,8 +238,7 @@ pub fn with_hair_kit(appearance: &Value, kit: &Value) -> Value {
     value
 }
 
-/// The tintable texture variant every hairstyle is drawn in.
-pub const HAIR_VARIANT: &str = "hair-1";
+pub use super::imported::HAIR_VARIANT;
 
 /// The hair entries the bundle offers in the tintable [`HAIR_VARIANT`], in its order.
 #[must_use]

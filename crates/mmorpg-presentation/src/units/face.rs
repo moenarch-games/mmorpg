@@ -18,7 +18,7 @@ use mmorpg_core::{Age, FaceControl, FaceDetail, Iris, Mark};
 use serde_json::{Value, json};
 
 /// A normalized control in `[-1, 1]`, 0 neutral.
-fn signed(value: f32) -> f32 {
+pub(super) fn signed(value: f32) -> f32 {
     ((value - 0.5) * 2.).clamp(-1., 1.)
 }
 
