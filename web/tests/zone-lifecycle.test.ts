@@ -13,8 +13,8 @@ let gate: Promise<void> = Promise.resolve();
 const shared = { geometry: new THREE.BoxGeometry(1, 1, 1), material: new LitMaterial() };
 mock.module("../src/world/static-bundle", () => ({
   ...staticBundle,
-  loadStaticBundle: async (base: string, keys: readonly string[], ktx2?: unknown) => {
-    if (!base.startsWith(TEST_BUNDLE)) { return staticBundle.loadStaticBundle(base, keys, ktx2 as never); }
+  loadStaticBundle: async (base: string, keys: readonly string[]) => {
+    if (!base.startsWith(TEST_BUNDLE)) { return staticBundle.loadStaticBundle(base, keys); }
     parses.push(base);
     await gate;
     return keys.map((key) => {

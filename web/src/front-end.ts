@@ -1,4 +1,4 @@
-import { frontEndModes, gameMenu, resetCharacterConfirmation, resetCharacterLabel, type Confirmation, type FrontEndMode, type ModeCard } from "./generated/mmorpg-wasm/mmorpg_wasm.js";
+import { frontEndModes, gameMenu, type FrontEndMode, type ModeCard } from "./generated/mmorpg-wasm/mmorpg_wasm.js";
 
 /**
  * The browser's modes until the zone simulation's module has loaded, so the page opens on the screen its address asks
@@ -104,14 +104,4 @@ export function labelGameMenu(mode: FrontEndMode, buttons: Partial<Record<string
     button.hidden = !entry;
     if (entry) { button.textContent = entry.label; }
   }
-}
-
-/** What Reset Character (#1525) explains before the player confirms it, from the shared front end. */
-export function resetCharacterPrompt(): Confirmation {
-  return resetCharacterConfirmation();
-}
-
-/** The game menu's Reset Character label (#1588): with the time its cooldown still runs, from the shared front end. */
-export function resetCharacterButtonLabel(resetCooldownTicks: number): string {
-  return resetCharacterLabel(resetCooldownTicks);
 }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ASSET_AUTHORING_COMMIT, ASSET_TOOLING_REPO, createPinnedAssetOperationCaller, record, sha256 } from "./asset-operation-api";
@@ -130,7 +130,9 @@ export async function buildReliefPackage(checkout: string, directory = RELIEF_PA
 export async function reconcileReliefPackage(checkout: string, mode: "--check" | "--write", directory = RELIEF_PACKAGE_DIRECTORY): Promise<void> {
   const outputs = await buildReliefPackage(checkout, directory);
   if (mode === "--write") {
-    await replaceReliefOutputs(directory, outputs);
+    for (const [name, bytes] of outputs) {
+      await writeFile(path.join(directory, name), bytes);
+    }
     console.log("Greyhaven relief package written");
     return;
   }
@@ -138,57 +140,4 @@ export async function reconcileReliefPackage(checkout: string, mode: "--check" |
     assert.deepEqual(await readFile(path.join(directory, name)), Buffer.from(bytes), `${name} differs from the pinned asset-tooling build`);
   }
   console.log("Greyhaven relief package verified");
-}
-
-/** Stage and validate every output before atomically replacing changed files. */
-async function replaceReliefOutputs(directory: string, outputs: Map<string, Uint8Array>): Promise<void> {
-  const staging = await mkdtemp(path.join(directory, ".relief-stage-"));
-  const changed: string[] = [];
-  try {
-    for (const [name, bytes] of outputs) {
-      const filename = path.join(directory, name);
-      const previous = await existingOutput(filename);
-      if (previous?.equals(Buffer.from(bytes))) {
-        continue;
-      }
-      const staged = path.join(staging, name);
-      await writeFile(staged, bytes);
-      assert.deepEqual(await readFile(staged), Buffer.from(bytes), "staged package bytes must validate before replacement");
-      if (previous) {
-        await writeFile(path.join(staging, `${name}.previous`), previous);
-      }
-      changed.push(name);
-    }
-    const replaced: string[] = [];
-    try {
-      // The manifest is last in the output map: it commits the checked bytes.
-      for (const name of changed) {
-        await rename(path.join(staging, name), path.join(directory, name));
-        replaced.push(name);
-      }
-    } catch (error) {
-      for (const name of replaced.reverse()) {
-        const previous = path.join(staging, `${name}.previous`);
-        if (await existingOutput(previous)) {
-          await rename(previous, path.join(directory, name));
-        } else {
-          await rm(path.join(directory, name));
-        }
-      }
-      throw error;
-    }
-  } finally {
-    await rm(staging, { recursive: true, force: true });
-  }
-}
-
-async function existingOutput(filename: string): Promise<Buffer | undefined> {
-  try {
-    return await readFile(filename);
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-      return undefined;
-    }
-    throw error;
-  }
 }

@@ -1,3 +1,4 @@
+import { element } from "../dom";
 import { loadGraph, type LoadSummary } from "./load-graph";
 
 /**
@@ -18,13 +19,6 @@ const WIDTH = 380;
 
 function megabytes(bytes: number): string {
   return bytes >= 1_048_576 ? `${(bytes / 1_048_576).toFixed(1)} MB` : `${Math.round(bytes / 1024)} kB`;
-}
-
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, className?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (text !== undefined) { node.textContent = text; }
-  if (className) { node.className = className; }
-  return node;
 }
 
 /** A canvas of one cell per node, coloured by its state letter. */
@@ -80,8 +74,6 @@ export class LoadOverlay {
     });
   }
 
-  get visible(): boolean { return !this.#element.hidden; }
-
   toggle(): void {
     this.#element.hidden = !this.#element.hidden;
     this.#shownAt = 0;
@@ -97,12 +89,6 @@ export class LoadOverlay {
       return;
     }
     this.#element.replaceChildren(...this.#render(summary));
-    this.#element.dataset.summary = JSON.stringify({
-      phase: summary.phase,
-      tiers: summary.tiers.map(({ tier, nodes, done, bytes, spanMs }) => ({ tier, nodes, done, bytes, spanMs })),
-      findings: summary.findings.length,
-      blockers: summary.firstFrame?.blockers.slice(0, 5) ?? null,
-    });
   }
 
   #render(summary: LoadSummary): HTMLElement[] {

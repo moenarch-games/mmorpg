@@ -5,8 +5,7 @@ import { encodeSnapshot } from "../wire";
 
 // The `page-frame` measurement (#1084): `web/tests/page-frame.test.ts` asserts its bounds and `web/scripts/work-evidence.ts`
 // emits it as work evidence. Each ingested projection reaches the page as a slim view and its units as one packed
-// `Int32Array`, so the JS objects one tick materialises stay the same however many units the viewer sees. Before #1084
-// the page received the complete projection as nested objects: several per unit, event, chat line, projectile.
+// `Int32Array`, so the JS objects one tick materialises stay the same however many units the viewer sees.
 
 /** Projections one measurement ingests. */
 export const TICKS = 4;

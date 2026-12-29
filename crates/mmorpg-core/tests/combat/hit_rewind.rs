@@ -7,8 +7,8 @@ use crate::support;
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CLIENT_INTERPOLATION_TICKS, ClashKind, EntityRef, HitRewind, PlayerId, StrikeAim, StrikeHeight,
-    StrikeSide, TimedCombat, ZoneCommand, ZoneContent, ZoneEvent, ZoneSimulation,
+    ClashKind, EntityRef, HitRewind, PlayerId, StrikeAim, StrikeHeight, StrikeSide, TimedCombat,
+    ZoneCommand, ZoneContent, ZoneEvent, ZoneSimulation,
 };
 
 const EAST: u16 = 16_384;
@@ -99,7 +99,6 @@ fn chase(content: &Arc<ZoneContent>, gap: i32, flee: u16, late: u64) -> (bool, u
 fn the_rewind_is_the_measured_lateness_plus_interpolation_within_the_cap() {
     let cap = HitRewind::ARENA_TRIAL.max_ticks();
     assert_eq!(cap, 9);
-    assert_eq!(CLIENT_INTERPOLATION_TICKS, 2);
     let content = arena(true);
     for (late, expected) in [(0, 2), (3, 5), (5, 7), (7, cap), (20, cap)] {
         let (_, rewind) = chase(&content, 100, u16::MAX, late);

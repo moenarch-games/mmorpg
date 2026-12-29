@@ -72,11 +72,7 @@ export async function levelIndices(lods: GLTF): Promise<LevelIndices> {
       if (!levels) { found.set(key, levels = names.map(() => new Uint32Array(0))); }
       // Several primitives standing for one lod0 primitive draw together, as the Rust clients extend them.
       const own = Uint32Array.from(accessor.array as ArrayLike<number>);
-      const before = levels[level]!;
-      const joined = new Uint32Array(before.length + own.length);
-      joined.set(before);
-      joined.set(own, before.length);
-      levels[level] = joined;
+      levels[level] = packedLevels([levels[level]!, own]).indices;
     }
   }
   return {
@@ -153,13 +149,7 @@ export function mergedLevels(parts: readonly THREE.BufferGeometry[]): Uint32Arra
       pieces.push(indices.map((index) => index + base));
       base += part.getAttribute("position").count;
     }
-    const out = new Uint32Array(pieces.reduce((sum, piece) => sum + piece.length, 0));
-    let at = 0;
-    for (const piece of pieces) {
-      out.set(piece, at);
-      at += piece.length;
-    }
-    return out;
+    return packedLevels(pieces).indices;
   });
 }
 

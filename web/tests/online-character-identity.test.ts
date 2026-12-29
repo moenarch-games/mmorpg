@@ -1,14 +1,10 @@
 import { expect, test } from "bun:test";
 import { hasOnlineCharacterId, onlineCharacterId } from "../src/world/online-character-identity";
-
-function storage() {
-  const values = new Map<string, string>();
-  return { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } };
-}
+import { MemoryStorage } from "./support/local-characters";
 
 test("online aliases persist per profile and retire local slots without storing progression", () => {
-  const first = storage();
-  const second = storage();
+  const first = new MemoryStorage();
+  const second = new MemoryStorage();
   const one = () => "1".repeat(32);
   const two = () => "2".repeat(32);
   const id = onlineCharacterId(first, "local-1", one);

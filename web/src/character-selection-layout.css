@@ -15,7 +15,7 @@
   overflow: auto;
 }
 /* Panels flow in the grid; the absolute placement of the older layout no longer applies. */
-.character-select :is(.selection-brand, .roster-panel, .selection-actions) {
+.character-select :is(.selection-brand, .selection-actions) {
   position: relative;
   inset: auto;
   width: auto;
@@ -52,6 +52,7 @@
   pointer-events: auto;
 }
 .preview-surface {
+  position: relative;
   flex: 1;
   min-height: 14rem;
   border-radius: 1rem;
@@ -71,14 +72,12 @@
   width: min(100%, 36rem);
   padding: .85rem 1rem;
 }
-.continuation-panel .world-destination { margin-bottom: .6rem; }
 .continuation-panel .world-destination span { color: var(--ui-color-text-muted); font-size: .74rem; }
 .continuation-controls { display: flex; flex-wrap: wrap; align-items: stretch; gap: .6rem; }
 .continuation-controls .enter-world { flex: 1 1 13rem; margin: 0; }
 .continuation-secondary { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.continuation-secondary .activity-choice { display: flex; align-items: center; gap: .4rem; font-size: .72rem; color: var(--ui-color-text-muted); }
 .continuation-secondary .selection-settings { width: auto; margin: 0; padding: .45rem .8rem; }
-.selection-note { margin: .55rem 0 0; font-size: .68rem; color: #a3b1a7; }
+.selection-note { margin: .55rem 0 0; font-size: .68rem; line-height: 1.35; color: #a3b1a7; }
 
 /* The sections: each header is a real button; only its own panel opens or closes. */
 .selection-sidebar {
@@ -92,8 +91,6 @@
   pointer-events: auto;
 }
 .selection-sections { display: flex; flex-direction: column; gap: .7rem; }
-.character-select .roster-panel { padding: 0; border: 0; background: none; box-shadow: none; backdrop-filter: none; }
-.character-select .roster-panel::before { content: none; }
 .selection-section {
   border: 1px solid var(--panel-border);
   background: linear-gradient(145deg, rgb(17 25 28 / 92%), rgb(7 12 15 / 90%));
@@ -142,9 +139,6 @@
 }
 .section-toggle[aria-expanded="true"] .section-chevron { transform: rotate(-135deg) translateY(-.1rem); }
 .section-panel { padding: 0 1rem 1rem; }
-.section-panel[hidden] { display: none; }
-.character-select .section-panel .panel-label { display: block; }
-.character-select .new-character { display: flex; }
 .section-panel .character-subtitle { margin: 0 0 .2rem; }
 .section-panel .equipment-heading { margin-top: .4rem; }
 
@@ -286,7 +280,6 @@
   .preview-surface { min-height: 8rem; }
 }
 @media (max-width: 600px) {
-  .equipment-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .continuation-controls .enter-world { flex-basis: 100%; }
   /* Rows of buttons beside the minimap; a single column would reach the unit frames. */
   .world-toolbar { gap: .3rem; align-items: stretch; }
@@ -373,7 +366,6 @@
 /* A short window has no room for the list between the frames and the status line. */
 @media (max-height: 720px) { .entry-help .controls-list { display: none; } }
 /* Reset Character's confirmation (#1525) takes the menu's place until answered. */
-.game-menu [hidden] { display: none; }
 .reset-character { max-width: 22rem; }
 .reset-character p { margin: 0 0 .4rem; line-height: 1.45; font-size: .92rem; color: #cfdcd2; }
 .game-menu button.danger { border-color: #8a5a3a; background: #3a2416; }

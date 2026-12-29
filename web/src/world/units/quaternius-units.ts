@@ -13,10 +13,8 @@ import { holdWhileHidden } from "../held-matrices";
 import { SharedKtx2Loader } from "../shared-textures";
 import type { EntityRef } from "../../entity-ref";
 import { loadGraph } from "../../load-graph/load-graph";
-import {
-  bodyLodChain, carriedPlacements, clearArmPose, declaredChains, equipmentTables, figureAppearance, figureScale, garmentShell, loadoutAttachments,
-  offhandArmPose, offhandSocket, onBodySurface, seatPlace, surfaceJoints, varyPreset,
-} from "../wasm-runtime";
+import { wasm } from "../../wasm";
+import { bodyLodChain, declaredChains, figureAppearance, loadoutAttachments, offhandSocket, surfaceJoints, varyPreset } from "../wasm-runtime";
 import { faceEditorOptions, faceLook, randomAppearance, type FaceDetailLook, type FaceDetailSave, type FaceEditorOptions, type RandomLook } from "../character-picker";
 import { garmentLitMaterial, isGarmentMaterial, Wardrobe } from "./garment-wardrobe";
 import { ChainSway, declareChains } from "./chain-sway";
@@ -103,7 +101,7 @@ let equipment: EquipmentTables | null = null;
 
 /** The shared equipment tables, read from the module once; needs the module loaded. */
 function equipmentOf(): EquipmentTables {
-  equipment ??= JSON.parse(equipmentTables()) as EquipmentTables;
+  equipment ??= JSON.parse(wasm.equipmentTables()) as EquipmentTables;
   return equipment;
 }
 
@@ -212,13 +210,10 @@ export function physiqueShape(physique: PhysiqueLook, controls: Readonly<Record<
  */
 function applyPhysique(model: THREE.Object3D, physique: PhysiqueLook, support: PhysiqueSupport): void {
   const { build, jaw } = physiqueShape(physique, support.controls);
+  setMorphs(model, build);
   model.traverse((child) => {
     if (!(child instanceof THREE.Mesh) || !child.morphTargetInfluences || !child.morphTargetDictionary) { return; }
     const influences = child.morphTargetInfluences;
-    for (const [target, weight] of Object.entries(build)) {
-      const index = child.morphTargetDictionary[target];
-      if (index !== undefined) { influences[index] = weight; }
-    }
     // The jaw composes with the chosen face option, which set these keys already.
     for (const [target, weight] of Object.entries(jaw)) {
       const index = child.morphTargetDictionary[target];
@@ -293,8 +288,6 @@ type Posable = {
 type Asset = {
   /** Clip durations in seconds by name. */
   clips: Map<string, number>;
-  /** Clip roles and strike contact times by name, from the bundle's `humanoid-clips` (Ranger only). */
-  motions?: ReadonlyMap<string, ClipMotion>;
   /** The bundle's `humanoid-clips` descriptor JSON (Ranger only), for the shared presenter (#500). */
   descriptor?: string;
   instantiate(dress: Dress): Posable;
@@ -316,8 +309,6 @@ type Asset = {
    * resident wears the plain preset.
    */
   variedReady?: (preset: string, seed: number, figure: string) => boolean;
-  /** The face features the drawn entry supports (#411); null when it carries no face morphs. */
-  face?: FaceLook | null;
   playerReady?: (figure: string) => boolean;
   playerOptions?: (figure: string) => PlayerAppearanceOptions | undefined;
   knightReady?: () => boolean;
@@ -696,11 +687,11 @@ const gripFrames = new Float64Array(42);
 const gripTrunk = new Float64Array(9);
 const gripHeld = new THREE.Matrix4();
 
-/** Writes `matrix`'s translation and rotation as frame `index` of {@link gripFrames}. */
-function gripFrame(matrix: THREE.Matrix4, index: number): void {
+/** Writes `matrix`'s translation and rotation as frame `index` of `frames`. */
+function gripFrame(matrix: THREE.Matrix4, index: number, frames = gripFrames): void {
   matrix.decompose(swordPosition, swordRotation, swordScale);
-  swordPosition.toArray(gripFrames, index * 7);
-  swordRotation.toArray(gripFrames, index * 7 + 3);
+  swordPosition.toArray(frames, index * 7);
+  swordRotation.toArray(frames, index * 7 + 3);
 }
 
 /**
@@ -737,7 +728,7 @@ function poseOffhand(model: THREE.Object3D, arm: OffhandArm | null, layers: read
     swordJoint.multiplyMatrices(swordInverse, joint.matrixWorld);
     swordPosition.setFromMatrixPosition(swordJoint).toArray(gripTrunk, index * 3);
   });
-  const rotations = offhandArmPose(gripFrames, arm.point, gripTrunk, weight);
+  const rotations = wasm.offhandArmPose(gripFrames, arm.point, gripTrunk, weight);
   if (rotations.length !== 12) { return; }
   [upper, lower, hand].forEach((joint, index) => {
     joint.quaternion.fromArray(rotations, index * 4);
@@ -821,7 +812,7 @@ function surfaceAtRest(model: THREE.Object3D): Surface | null {
     const joint = model.getObjectByName(name);
     if (joint) { restPoint.setFromMatrixPosition(restMatrix.multiplyMatrices(restInverse, joint.matrixWorld)).toArray(diagonal, index * 3); }
   }
-  const surface = { joints, shell: garmentShell(joints, contact), rest, contact, diagonal };
+  const surface = { joints, shell: wasm.garmentShell(joints, contact), rest, contact, diagonal };
   surfaces.set(model, surface);
   return surface;
 }
@@ -837,7 +828,7 @@ function seated(surface: Surface | null, place: Place, points: Float64Array, acr
   const joint = surface?.rest.get(place.joint.name);
   if (!surface || !joint || points.length === 0) { return place; }
   seatScratch.set(place.matrix.elements);
-  const matrix = new THREE.Matrix4().fromArray(seatPlace(seatScratch, joint, points, surface.joints, surface.shell, surface.contact,
+  const matrix = new THREE.Matrix4().fromArray(wasm.seatPlace(seatScratch, joint, points, surface.joints, surface.shell, surface.contact,
     across ? surface.diagonal : NO_DIAGONAL));
   return { joint: place.joint, matrix };
 }
@@ -855,7 +846,7 @@ function seatWorn(model: THREE.Object3D, held: HeldItems | null): void {
   if (!held) { return; }
   const surface = surfaceAtRest(model);
   for (const item of held.items) {
-    if (!onBodySurface(item.socket)) { continue; }
+    if (!wasm.onBodySurface(item.socket)) { continue; }
     item.home = seated(surface, item.home, pointsOfItem(item, 256));
     item.holder.matrix.copy(item.home.matrix);
   }
@@ -905,10 +896,7 @@ function poseBook(model: THREE.Object3D, arm: BookArm | null, layers: readonly C
   swordInverse.copy(model.matrixWorld).invert();
   const [parent, upper, lower, hand] = arm.joints as [THREE.Object3D, THREE.Object3D, THREE.Object3D, THREE.Object3D];
   [parent, upper, lower, hand].forEach((joint, index) => {
-    swordJoint.multiplyMatrices(swordInverse, joint.matrixWorld);
-    swordJoint.decompose(swordPosition, swordRotation, swordScale);
-    swordPosition.toArray(bookFrames, index * 7);
-    swordRotation.toArray(bookFrames, index * 7 + 3);
+    gripFrame(swordJoint.multiplyMatrices(swordInverse, joint.matrixWorld), index, bookFrames);
   });
   arm.body.forEach((joint, index) => {
     swordJoint.multiplyMatrices(swordInverse, joint.matrixWorld);
@@ -918,7 +906,7 @@ function poseBook(model: THREE.Object3D, arm: BookArm | null, layers: readonly C
   for (let index = 0; index < arm.points.length; index += 3) {
     restPoint.fromArray(arm.points, index).applyMatrix4(bookHolder).toArray(arm.world, index);
   }
-  const rotations = clearArmPose(bookFrames, arm.world, bookBody, surface.shell, weight);
+  const rotations = wasm.clearArmPose(bookFrames, arm.world, bookBody, surface.shell, weight);
   if (rotations.length !== 12) { return; }
   [upper, lower, hand].forEach((joint, index) => {
     joint.quaternion.fromArray(rotations, index * 4);
@@ -940,23 +928,6 @@ function socketsOf(descriptor: unknown): Map<string, Socket> {
     sockets.set(entry.id, { id: entry.id, joint: entry.joint, matrix });
   }
   return sockets;
-}
-
-/**
- * A clip's `humanoid-clips` motion data: its semantic role and the contact time of a strike. A bow clip's draw reaches
- * each unit through the unit frame (#1089).
- */
-export type ClipMotion = { role: string | null; contactSeconds: number | null };
-
-/** Reads the `humanoid-clips-v1` attachment by clip name. */
-export function clipMotionsOf(descriptor: unknown): Map<string, ClipMotion> {
-  const value = descriptor as { schema?: unknown; clips?: unknown } | null;
-  if (value?.schema !== "humanoid-clips-v1" || !Array.isArray(value.clips)) {
-    throw new Error("The Ranger bundle's humanoid-clips attachment is not humanoid-clips-v1.");
-  }
-  type Entry = { name: string; role?: string; contact?: { seconds?: number } };
-  return new Map((value.clips as Entry[]).map((clip) =>
-    [clip.name, { role: clip.role ?? null, contactSeconds: typeof clip.contact?.seconds === "number" ? clip.contact.seconds : null }]));
 }
 
 /** A bundle item on a figure socket. */
@@ -991,7 +962,7 @@ export function carriedItems(loadout: CarriedLoadout | null, weaponDrawn: boolea
   const choice = `${loadout}|${weaponDrawn}|${bowInHand}`;
   let placed = carriedPlacementsByChoice.get(choice);
   if (!placed) {
-    placed = JSON.parse(carriedPlacements(loadout, weaponDrawn ?? undefined, bowInHand)) as HeldPlacement[];
+    placed = JSON.parse(wasm.carriedPlacements(loadout, weaponDrawn ?? undefined, bowInHand)) as HeldPlacement[];
     carriedPlacementsByChoice.set(choice, placed);
   }
   return placed;
@@ -1142,7 +1113,7 @@ function socketPlace(model: THREE.Object3D, held: HeldItems, item: HeldItem, id:
     place = socket && joint ? { joint, matrix: gripPlace(socket.matrix, item.scale, item.gripInverse) } : null;
     // A back, hip or belt place sits on the body's surface (#1718 slice 2b).
     // Stowed across the back (on the chest's joint), a long haft or blade lies diagonally.
-    if (place && onBodySurface(id)) { place = seated(surfaces.get(model) ?? null, place, pointsOfItem(item, 256), place.joint.name === "spine_03"); }
+    if (place && wasm.onBodySurface(id)) { place = seated(surfaces.get(model) ?? null, place, pointsOfItem(item, 256), place.joint.name === "spine_03"); }
     item.places.set(id, place);
   }
   return place;
@@ -1471,7 +1442,6 @@ type FigureBundle = {
   /** Its clips: the base family loaded, the others on first use (#898). */
   sources: FamilyClips<THREE.AnimationClip>;
   sockets: ReadonlyMap<string, Socket>;
-  motions: ReadonlyMap<string, ClipMotion>;
   /** The `humanoid-clips` descriptor JSON, for the shared presenter's traversal data (#500). */
   descriptor: string;
   appearance: unknown;
@@ -1640,7 +1610,6 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
     kits,
     lods,
   ]);
-  const motions = clipMotionsOf(descriptor);
   const kitScene = (id: string) => kit?.scenes.get(id) ?? hairKit?.scenes.get(id) ?? texturedKit?.scenes.get(id);
   const appearance = figureAppearance(character, ownAppearance, kit?.descriptor ?? null, hairKit?.descriptor ?? null,
     texturedKit?.descriptor ?? null);
@@ -1876,7 +1845,7 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
     }
     return chain ?? null;
   };
-  return { character, gltf, lodChain, sources, sockets, motions, descriptor: JSON.stringify(descriptor), appearance, appearanceText: JSON.stringify(appearance), look, face, options, physique: physiqueSupport(appearance, entry.variant, gltf.scene), scene, wear, carryChores, itemsReady, loadItems, complexionMap, bounds };
+  return { character, gltf, lodChain, sources, sockets, descriptor: JSON.stringify(descriptor), appearance, appearanceText: JSON.stringify(appearance), look, face, options, physique: physiqueSupport(appearance, entry.variant, gltf.scene), scene, wear, carryChores, itemsReady, loadItems, complexionMap, bounds };
 }
 
 /**
@@ -2365,12 +2334,12 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
     });
     return false;
   };
-  // The figures share their clips' names and lengths; the male's strike timings once he has loaded.
+  // The figures share their clips' names and lengths.
   const clips = new Map(lead.sources.durations());
   const itemsReady = (character: string, wanted: readonly string[]): boolean =>
     playerReady(character) && (figures.get(character)?.itemsReady(wanted) ?? false);
-  return { clips, descriptor: lead.descriptor, get motions() { return figures.get(figureKeys().male)?.motions ?? lead.motions; }, worldReady, itemsReady,
-    instantiate, loadResidentLooks, loadResidents, outfitReady, variedReady, face: lead.face, playerReady, knightReady, garmentsReady, dressSettled, lookEntries,
+  return { clips, descriptor: lead.descriptor, worldReady, itemsReady,
+    instantiate, loadResidentLooks, loadResidents, outfitReady, variedReady, playerReady, knightReady, garmentsReady, dressSettled, lookEntries,
     playerFailed: (character) => failedFigures.has(character),
     playerOptions: (character) => figures.get(character)?.options,
     playerFace: (character) => figures.get(character)?.face,
@@ -2793,7 +2762,6 @@ export class QuaterniusUnits {
     return this.#loaded.splice(0);
   }
 
-  /** Poses every requested unit and drops the instances of units not requested. */
   /**
    * The face features the loaded Ranger supports (#411): undefined while it loads, null when it
    * failed or carries no face morphs.
@@ -2862,7 +2830,6 @@ export class QuaterniusUnits {
     return asset.playerReady?.(figure) ? "ready" : "loading";
   }
 
-  /** Wear options come from entries actually loaded for this figure. */
   playerOutfitReady(preset: string, sex: "male" | "female"): boolean {
     if (sex === "male") { return this.outfitReady(preset); }
     const asset = this.#assets.get("Ranger");
@@ -3082,7 +3049,7 @@ export class QuaterniusUnits {
     // Every humanoid figure at one scale, the collision height over the man's stature (#1332): a female NPC stays her
     // `stature.ofMale` of him. A player body's posable scale lifts it to the one player stature (#1370).
     // Animals fit their own rest bounds.
-    const fit = instance.kind === "Ranger" ? figureScale(unit.heightMetres) : unit.heightMetres / (posable.bounds ?? asset).height;
+    const fit = instance.kind === "Ranger" ? wasm.figureScale(unit.heightMetres) : unit.heightMetres / (posable.bounds ?? asset).height;
     root.scale.setScalar(fit * (posable.scale ?? 1));
     if (unit.wolfLines) this.fitted.add(unit.wolfLines);
     if (unit.fightLines) {
@@ -3146,7 +3113,7 @@ export class QuaterniusUnits {
    * world-space extent of its posed skeleton, its head joint and its `hand_l`/`hand_r` joints (metres, rounded to 0.1 mm; the
    * hands frame grip close-ups, #503); null when no model is drawn.
    */
-  pose(id: string): { clip: string; role: string | null; time: number; layers: readonly ClipLayer[]; tint: readonly number[] | null; root: number[]; skeleton: number[]; head: number[] | null;
+  pose(id: string): { clip: string; time: number; layers: readonly ClipLayer[]; tint: readonly number[] | null; root: number[]; skeleton: number[]; head: number[] | null;
     hands: { l: number[] | null; r: number[] | null } } | null {
     const instance = this.#instances.get(id);
     if (!instance) { return null; }
@@ -3161,7 +3128,7 @@ export class QuaterniusUnits {
     const hands = { l: joint("hand_l"), r: joint("hand_r") };
     const { position, rotation, scale } = instance.root;
     return {
-      clip: instance.clip, role: this.#motion(instance)?.role ?? null, time: round(instance.time), layers: instance.layers.map((layer) => ({ ...layer, time: round(layer.time), weight: round(layer.weight) })),
+      clip: instance.clip, time: round(instance.time), layers: instance.layers.map((layer) => ({ ...layer, time: round(layer.time), weight: round(layer.weight) })),
       tint: instance.tint ?? null,
       root: [position.x, position.y, position.z, rotation.y, scale.x].map(round),
       skeleton: extent.isEmpty() ? [] : [...extent.min.toArray(), ...extent.max.toArray()].map(round), head, hands,
@@ -3185,13 +3152,6 @@ export class QuaterniusUnits {
     }
     return { feet: instance.root.position, yaw: instance.root.rotation.y, items };
   }
-
-  #motion(instance: Instance): ClipMotion | undefined {
-    const asset = this.#assets.get(instance.kind);
-    return typeof asset === "object" ? asset.motions?.get(instance.clip) : undefined;
-  }
-
-
 
   /**
    * Hidden figures the picker created to compile the entry's unit programs (#1812, `warm`): off the drawn roots and

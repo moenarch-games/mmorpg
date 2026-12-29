@@ -1330,29 +1330,6 @@ pub fn raid_area() -> Vec<i32> {
         .collect()
 }
 
-/// Each raid site's aftermath aid tasks (#531) as `[site, x, z, npc]` in units, sites in
-/// [`raid_area`]'s order (#1019) and each site's tasks in task order: `npc` is the injured guard
-/// or, after a defence (#1019), the wounded civilian to tend, or 0 for a breach to mend.
-#[wasm_bindgen(js_name = raidAid)]
-#[must_use]
-pub fn raid_aid() -> Vec<i32> {
-    host::hosted_content()
-        .raids()
-        .iter()
-        .enumerate()
-        .flat_map(|(index, site)| {
-            let site_index = i32::try_from(index).unwrap_or(0);
-            site.tasks().into_iter().flat_map(move |task| {
-                let npc = match task.kind {
-                    mmorpg_core::AidKind::TendGuard(npc) => i32::try_from(npc.get()).unwrap_or(0),
-                    mmorpg_core::AidKind::MendBreach => 0,
-                };
-                [site_index, task.at[0], task.at[1], npc]
-            })
-        })
-        .collect()
-}
-
 /// The hosted zone's ore veins (#917) as `[x, z]` centres in units, in wire order.
 #[wasm_bindgen(js_name = gatherNodes)]
 #[must_use]
@@ -2742,7 +2719,6 @@ pub fn kit_surface(descriptor: &str) -> Result<Option<String>, JsError> {
             "material": surface.material,
             "library": surface.library,
             "layers": surface.layers,
-            "weathering": GREYHAVEN_WEATHERING,
             "moss": thresholds.moss,
             "cavity": thresholds.cavity,
             "mossRamp": MOSS_RAMP,

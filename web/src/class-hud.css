@@ -40,7 +40,6 @@
   padding: .4rem .5rem .45rem;
   border: 1px solid rgb(255 255 255 / 10%);
   border-radius: .7rem;
-  background: rgb(9 14 20 / 76%);
   backdrop-filter: blur(14px);
   box-shadow: 0 12px 36px rgb(0 0 0 / 22%);
   color: var(--ui-color-text);
@@ -391,7 +390,6 @@
   pointer-events: none;
 }
 
-.strike-aim[hidden] { display: none; }
 .strike-aim span { height: .9rem; border-radius: .2rem; background: rgb(255 255 255 / 14%); }
 .strike-aim span[data-on="true"] { background: #ffd36b; box-shadow: 0 0 .5rem rgb(255 211 107 / 80%); }
 
@@ -412,7 +410,6 @@
   pointer-events: none;
 }
 
-.shield-guard[hidden] { display: none; }
 .shield-guard span { width: 1.1rem; height: .7rem; border-radius: .2rem; background: rgb(255 255 255 / 14%); }
 .shield-guard[data-state="protecting"] span[data-on="true"] { background: #9cc8ff; box-shadow: 0 0 .5rem rgb(156 200 255 / 85%); }
 .shield-guard[data-state="suspended"] span[data-on="true"] { background: rgb(156 200 255 / 40%); }

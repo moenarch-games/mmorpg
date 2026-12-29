@@ -94,7 +94,7 @@ export class NetcodeTrialSource implements WorldSource {
   #downlink: { due: number; bytes: Uint8Array }[] = [];
   #latest: ProjectionView | null = null;
   /** The joined session's projections as its delayed downlink delivers them, decoded once in WASM (#1009). */
-  #projections: ProjectionDecoder | null = null;
+  #projections = new ProjectionDecoder();
   /** The sparring partner's own projections, which drive it (#1084: read as packed units, not decoded again). */
   #partnerProjections = new ProjectionDecoder();
 
@@ -189,7 +189,6 @@ export class NetcodeTrialSource implements WorldSource {
   }
 
   #receive(bytes: Uint8Array): ProjectionView {
-    this.#projections ??= new ProjectionDecoder();
     const snapshot = this.#projections.decode(bytes);
     this.#latest = snapshot;
     return snapshot;

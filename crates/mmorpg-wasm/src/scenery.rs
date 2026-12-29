@@ -894,7 +894,7 @@ mod tests {
             value["contentRevision"],
             crate::host::hosted_content().revision().to_string()
         );
-        // The golden fingerprint, shared with `web/tests/local-zone-wasm.test.ts`.
+        // The golden fingerprint.
         let fingerprint = value["presentationFingerprint"].as_str().unwrap();
         let recorded = mmorpg_core::golden::golden(
             mmorpg_core::golden::workspace_root()

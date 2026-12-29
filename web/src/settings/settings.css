@@ -21,9 +21,11 @@
 
 .settings-dialog::backdrop { background: rgb(4 7 9 / 60%); }
 
+/* Import/export stays reachable even while every preference uses defaults. */
 .settings-header,
 .settings-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
@@ -32,11 +34,7 @@
 
 .settings-header { border-bottom: 1px solid var(--settings-border); }
 .settings-footer { border-top: 1px solid var(--settings-border); }
-/* Import/export stays reachable even while every preference uses defaults. */
-.settings-footer { flex-wrap: wrap; }
 .settings-footer .settings-status { flex: 1 1 100%; margin: 0; }
-.settings-dialog [hidden] { display: none !important; }
-.settings-header { flex-wrap: wrap; }
 .settings-search { flex: 1 1 12rem; min-width: 0; }
 .settings-search input { width: min(16rem, 100%); }
 .settings-category-select { display: none; }
@@ -58,7 +56,6 @@
 .settings-dialog button:hover:not(:disabled) { background: var(--settings-raised); }
 .settings-dialog :focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
 .settings-control button:disabled { opacity: .45; cursor: default; }
-.selection-settings { width: 100%; margin-top: .6rem; }
 
 .settings-body {
   display: grid;
@@ -278,8 +275,7 @@
 :root[data-motion="reduce"] .sky-clouds,
 :root[data-motion="reduce"] .combat-text-entry { animation: none; }
 
-.settings-profile-tools { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
-.settings-profile-tools { min-width: 0; max-width: 100%; }
+.settings-profile-tools { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; min-width: 0; max-width: 100%; }
 .settings-profile-tools label { min-width: 0; max-width: 100%; }
 .settings-profile-tools input { width: 14rem; max-width: 100%; }
 .settings-import-diagnostics { white-space: pre-wrap; overflow-wrap: anywhere; }

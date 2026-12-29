@@ -8,9 +8,8 @@ export type EnvironmentStyle = {
   biomeColors: Readonly<Record<string, Color>>;
   sky: SkyStops;
   water: { color: Color };
-  /** Camera-distance fog and directional light defaults at noon. */
+  /** Camera-distance fog at noon. */
   fog: { color: Color; nearMetres: number; farMetres: number };
-  sun: { color: Color };
 };
 
 export type SkyStops = { zenith: Color; upper: Color; horizon: Color; ground: Color };
@@ -46,7 +45,6 @@ export const ENVIRONMENT: EnvironmentStyle = {
   sky: { zenith: "#3f78c4", upper: "#78a9dd", horizon: "#cfe0ea", ground: "#b8c9c8" },
   water: { color: "#3f86a0" },
   fog: { color: "#9faeb3", nearMetres: 140, farMetres: 620 },
-  sun: { color: "#fff4df" },
 };
 
 export function channels(color: Color): [number, number, number] {
@@ -73,16 +71,15 @@ export function shadeColor(color: Color, factor: number): Color {
 }
 
 /** A periodic presentation clock; zero is noon, half a cycle is midnight. */
-function cycle(dayFraction: number): { daylight: number; dusk: number; angle: number } {
+function cycle(dayFraction: number): { daylight: number; dusk: number } {
   const fraction = Number.isFinite(dayFraction) ? dayFraction - Math.floor(dayFraction) : 0;
-  const angle = fraction * 2 * Math.PI;
-  const elevation = Math.cos(angle);
+  const elevation = Math.cos(fraction * 2 * Math.PI);
   const amount = Math.min(1, Math.max(0, (elevation + 0.15) / 0.8));
   const daylight = amount * amount * (3 - 2 * amount);
-  return { daylight, dusk: (1 - elevation * elevation) ** 3, angle };
+  return { daylight, dusk: (1 - elevation * elevation) ** 3 };
 }
 
-/** Sky, distance fog and lights share the same smooth cosmetic cycle. */
+/** Sky and distance fog share the same smooth cosmetic cycle. */
 export function skyAt(style: EnvironmentStyle, dayFraction: number): SkyStops {
   const { daylight, dusk } = cycle(dayFraction);
   const blend = (day: Color, night: Color, twilight: Color) => mixColor(mixColor(night, day, daylight), twilight, dusk * 0.55);
@@ -95,20 +92,9 @@ export function skyAt(style: EnvironmentStyle, dayFraction: number): SkyStops {
 }
 
 export function environmentAt(style: EnvironmentStyle, dayFraction: number): RendererEnvironment {
-  const { daylight, dusk, angle } = cycle(dayFraction);
+  const { daylight } = cycle(dayFraction);
   const sky = skyAt(style, dayFraction);
   return {
-    background: sky.horizon,
-    sky: {
-      skyColor: mixColor("#8fa4c9", style.sky.upper, daylight),
-      groundColor: mixColor("#56657b", style.sky.ground, daylight),
-      intensity: 0.9 + daylight * 0.8,
-    },
-    sun: {
-      direction: [Math.sin(angle) * 18 + 10 * Math.cos(angle), 6 + 12 * Math.cos(angle) ** 2, 8],
-      color: mixColor(mixColor("#9cb8eb", style.sun.color, daylight), "#ffc08a", dusk * 0.7),
-      intensity: 0.35 + daylight * 1.85,
-    },
     fog: { color: mixColor(sky.horizon, style.fog.color, daylight), near: style.fog.nearMetres, far: style.fog.farMetres },
   };
 }

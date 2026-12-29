@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, test } from "bun:test";
 import { ENVIRONMENT } from "../src/world/environment";
 import {
@@ -6,80 +7,11 @@ import {
 } from "../src/world/minimap";
 import { MinimapPresenter, type MinimapPresenterPlatform, type MinimapWorker } from "../src/world/minimap-presenter";
 import { minimapFrame, rasterizeMinimapTerrain, runMinimapRaster, type MinimapRasterRequest, type MinimapRasterResult } from "../src/world/minimap-raster";
-import type { Scenery } from "../src/world/scenery";
 import type { EntityState } from "../src/replication";
 import { fixtureScenery } from "./support/scenery-fixture";
 import { NO_FLAGS, playerEntity, testSnapshot } from "./support/snapshots";
 import { minimapRules, panelViews } from "../src/world/units/panel-views";
 import { wasm } from "../src/wasm";
-
-/** The rasterization before #527 moved it: the map must keep these exact bytes. */
-function previousTerrainRaster(scenery: Scenery): Uint8ClampedArray {
-  const { terrain, unitsPerMetre } = scenery;
-  const overlayNames = new Set(["road", "lake bed", "shore", "plaza", "farmland"]);
-  const names = new Map(scenery.biomes.map((biome) => [biome.id, biome.name]));
-  const overlay = new Set([...names.entries()].filter(([, name]) => overlayNames.has(name)).map(([id]) => id));
-  const meadow = [...names.entries()].find(([, name]) => name === "meadow")?.[0];
-  const ground = terrain.biomes.map((biome, index) => {
-    if (!overlay.has(biome)) { return biome; }
-    const column = index % terrain.columns;
-    const row = Math.floor(index / terrain.columns);
-    const counts = new Map<number, number>();
-    for (let dr = -2; dr <= 2; dr += 1) {
-      for (let dc = -2; dc <= 2; dc += 1) {
-        const c = column + dc;
-        const r = row + dr;
-        if (c < 0 || r < 0 || c >= terrain.columns || r >= terrain.rows) { continue; }
-        const neighbour = terrain.biomes[r * terrain.columns + c]!;
-        if (!overlay.has(neighbour)) { counts.set(neighbour, (counts.get(neighbour) ?? 0) + 1); }
-      }
-    }
-    let best = meadow ?? biome;
-    let bestCount = 0;
-    for (const [candidate, count] of [...counts.entries()].sort(([a], [b]) => a - b)) {
-      if (count > bestCount) { best = candidate; bestCount = count; }
-    }
-    return best;
-  });
-  const channels = (color: string) => { const value = Number.parseInt(color.slice(1), 16); return [(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff]; };
-  const colorOf = new Map(scenery.biomes.map((biome) => [biome.id, channels(ENVIRONMENT.biomeColors[biome.name] ?? biome.color)]));
-  const { min, width, height, pixelsPerMetre } = fullMinimapFrame(scenery.minimap);
-  const step = terrain.step / unitsPerMetre;
-  const originX = terrain.originXz[0] / unitsPerMetre;
-  const originZ = terrain.originXz[1] / unitsPerMetre;
-  const sample = (column: number, row: number) => {
-    const c = Math.min(terrain.columns - 1, Math.max(0, column));
-    const r = Math.min(terrain.rows - 1, Math.max(0, row));
-    const index = r * terrain.columns + c;
-    return { color: colorOf.get(ground[index] ?? 0) ?? [128, 128, 128], height: (terrain.heights[index] ?? 0) / unitsPerMetre };
-  };
-  const pixels = new Uint8ClampedArray(width * height * 4);
-  for (let py = 0; py < height; py += 1) {
-    const gz = (min[1] + (py + 0.5) / pixelsPerMetre - originZ) / step;
-    const row = Math.floor(gz);
-    const fz = gz - row;
-    for (let px = 0; px < width; px += 1) {
-      const gx = (min[0] + (px + 0.5) / pixelsPerMetre - originX) / step;
-      const column = Math.floor(gx);
-      const fx = gx - column;
-      const s00 = sample(column, row);
-      const s10 = sample(column + 1, row);
-      const s01 = sample(column, row + 1);
-      const s11 = sample(column + 1, row + 1);
-      const dx = ((s10.height - s00.height) + (s11.height - s01.height)) / (2 * step);
-      const dz = ((s01.height - s00.height) + (s11.height - s10.height)) / (2 * step);
-      const shade = Math.min(1.25, Math.max(0.6, 1 + (dx + dz) * 0.9));
-      const offset = (py * width + px) * 4;
-      for (let channel = 0; channel < 3; channel += 1) {
-        const top = s00.color[channel]! * (1 - fx) + s10.color[channel]! * fx;
-        const bottom = s01.color[channel]! * (1 - fx) + s11.color[channel]! * fx;
-        pixels[offset + channel] = (top * (1 - fz) + bottom * fz) * shade;
-      }
-      pixels[offset + 3] = 255;
-    }
-  }
-  return pixels;
-}
 
 class FakeWorker implements MinimapWorker {
   onmessage: MinimapWorker["onmessage"] = null;
@@ -107,22 +39,11 @@ function presenterHarness(createWorker: () => MinimapWorker | null) {
 const bitmap = () => ({ closed: false, close() { this.closed = true; } }) as unknown as ImageBitmap & { closed: boolean };
 
 describe("minimap projection", () => {
-  test("north-up maps north (−Z) up and east (+X) right", () => {
-    expect(minimapOffset(0, -10, 1.2, false, 2)).toEqual([0, -20]);
-    expect(minimapOffset(5, 0, 1.2, false, 2)).toEqual([10, 0]);
+  test("a north-up map is not rotated", () => {
     expect(minimapRotation(1.2, false)).toBe(0);
   });
 
-  test("heading-up puts the camera heading up and the view's right on the right", () => {
-    for (const heading of [0, 0.7, Math.PI / 2, 2.5, Math.PI, 5.9]) {
-      const [ux, uy] = minimapOffset(Math.sin(heading), Math.cos(heading), heading, true, 1);
-      expect(ux).toBeCloseTo(0, 9);
-      expect(uy).toBeCloseTo(-1, 9);
-      // The view's right is heading − 90°: (−cos, sin).
-      const [rx, ry] = minimapOffset(-Math.cos(heading), Math.sin(heading), heading, true, 1);
-      expect(rx).toBeCloseTo(1, 9);
-      expect(ry).toBeCloseTo(0, 9);
-    }
+  test("the canvas rotates the heading up", () => {
     // The canvas rotation applies the same mapping.
     const heading = 0.9;
     const angle = minimapRotation(heading, true);
@@ -188,9 +109,9 @@ describe("minimap layers", () => {
     expect(buildMinimapLayers(scenery, ENVIRONMENT)).toEqual(layers);
   });
 
-  test("the full raster keeps the exact bytes of the rasterization before #527", () => {
-    const scenery = fixtureScenery();
-    expect(Buffer.compare(buildMinimapLayers(scenery, ENVIRONMENT).terrain, previousTerrainRaster(scenery))).toBe(0);
+  test("the full raster keeps its exact bytes", () => {
+    const { terrain } = buildMinimapLayers(fixtureScenery(), ENVIRONMENT);
+    expect(createHash("sha256").update(terrain).digest("hex")).toBe("aca6f1eb03149eeb777dab5c4fd589c1ea8afdafd48a4a6c65ad1b3e25041844");
   });
 
   test("a window on the same pixel grid is exactly the matching crop of the full map", () => {

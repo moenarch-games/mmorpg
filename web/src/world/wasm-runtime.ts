@@ -183,11 +183,6 @@ export function importedRestClip(kind: string): string {
   return clip;
 }
 
-/** The combat-sounds SoundManifest with mmorpg's cues added (#447); call after the module loaded. */
-export function soundManifest(bundle: string): string {
-  return generated.soundManifest(bundle);
-}
-
 /**
  * The `humanoid-appearance` the Ranger figure `character` draws from (#39, #493): the bundle's
  * own, with the game's humanoid enemy presets beside the male figure's, shared with the native
@@ -216,11 +211,6 @@ export function offhandSocket(socket: string): string | null {
   return generated.offhandSocket(socket) ?? null;
 }
 
-/** Shared two-handed grip fit (#1718): the left arm on the haft after the provider mixes the clips. */
-export function offhandArmPose(frames: Float64Array, point: Float64Array, trunk: Float64Array, weight: number): Float64Array {
-  return generated.offhandArmPose(frames, point, trunk, weight);
-}
-
 let surfaceJointNames: { body: string[]; shell: string[] } | null = null;
 
 /** The body surface's joints (#1718 slice 2b): the segments' ends and the joints whose vertices measure the clothes. */
@@ -229,49 +219,12 @@ export function surfaceJoints(): { body: string[]; shell: string[] } {
   return surfaceJointNames;
 }
 
-/** Whether an item on `socket` rides the body's surface: the back, a hip or the belt (#1718 slice 2b). */
-export function onBodySurface(socket: string): boolean {
-  return generated.onBodySurface(socket);
-}
-
-/** How far a dressed figure's clothes reach over its body (#1718 slice 2b), from its rest joints and trunk vertices. */
-export function garmentShell(joints: Float64Array, points: Float64Array): Float64Array {
-  return generated.garmentShell(joints, points);
-}
-
-/** An item's place (a matrix in its joint's frame) seated on the body's surface at rest (#1718 slice 2b). */
-export function seatPlace(place: Float64Array, joint: Float64Array, points: Float64Array, joints: Float64Array, shell: Float64Array,
-  contact: Float64Array, diagonal: Float64Array): Float64Array {
-  return generated.seatPlace(place, joint, points, joints, shell, contact, diagonal);
-}
-
-/** Shared clearing of a book on the relaxed left hand (#1718 slice 2b) after the provider mixes the clips. */
-export function clearArmPose(frames: Float64Array, points: Float64Array, joints: Float64Array, shell: Float64Array, weight: number): Float64Array {
-  return generated.clearArmPose(frames, points, joints, shell, weight);
-}
-
-/** The shared garment wardrobe (#1332, `mmorpg_wasm::garments::GarmentWardrobe`). */
-export type GarmentWardrobeHandle = generated.GarmentWardrobe;
-
-/**
- * The garment library's wardrobe over its `humanoid-clothing-descriptor` JSON (#1338 e): the shared resolver, merge
- * and cache both clients dress players through; call after the module loaded.
- */
-export function garmentWardrobe(descriptor: string): GarmentWardrobeHandle {
-  return new generated.GarmentWardrobe(descriptor);
-}
-
 /**
  * A generic body's levels of detail (#1735) from its `humanoid-body-lods-v1` descriptor, as the shared
  * `lod::body_lods` reads them (`mmorpg_wasm::garments::body_lod_chain`).
  */
 export function bodyLodChain(descriptor: string): FigureChain {
   return JSON.parse(generated.bodyLodChain(descriptor)) as FigureChain;
-}
-
-/** The model scale every humanoid figure is drawn at for a collision height (#1332): one factor for all figures. */
-export function figureScale(height: number): number {
-  return generated.figureScale(height);
 }
 
 /**
@@ -419,22 +372,4 @@ export function prewarmLocalZone(): void {
     }
     loadGraph.report("derived:physics-prewarm", "warmed");
   })().catch((error: unknown) => { console.warn("The local zone's physics prewarm failed.", error); });
-}
-
-/**
- * What a figure wears besides its loadout (`imported::dress`, #1059) as JSON: headwear and hair per choice, the
- * crossbow's bolt, the chore items and the signal horn; the table the native client dresses from too. Call after the
- * module loaded.
- */
-export function equipmentTables(): string {
-  return generated.equipmentTables();
-}
-
-/**
- * Where a loadout's items ride with the weapon drawn, sheathed or unknown (`weaponDrawn` undefined) and the bow in hand
- * or not (`imported::placements`, #1089), for a figure the shared presenter does not pose: the picker's. JSON
- * `[{ item, socket, mode, place }]`; call after the module loaded.
- */
-export function carriedPlacements(loadout: string, weaponDrawn: boolean | undefined, bowInHand: boolean): string {
-  return generated.carriedPlacements(loadout, weaponDrawn, bowInHand);
 }

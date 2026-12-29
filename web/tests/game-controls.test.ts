@@ -10,32 +10,7 @@ import {
   type ControlScreen,
   type GameAction,
 } from "../src/input/game-controls";
-
-class FakeTarget {
-  readonly #listeners = new Map<string, Set<(event: unknown) => void>>();
-  hidden = false;
-  visibilityState = "visible";
-
-  addEventListener(type: string, listener: (event: unknown) => void): void {
-    const listeners = this.#listeners.get(type) ?? new Set();
-    listeners.add(listener);
-    this.#listeners.set(type, listeners);
-  }
-
-  removeEventListener(type: string, listener: (event: unknown) => void): void {
-    this.#listeners.get(type)?.delete(listener);
-  }
-
-  emit(type: string, event: unknown = {}): void {
-    for (const listener of this.#listeners.get(type) ?? []) {
-      listener(event);
-    }
-  }
-
-  get listenerCount(): number {
-    return [...this.#listeners.values()].reduce((total, listeners) => total + listeners.size, 0);
-  }
-}
+import { FakeTarget, key } from "./support/fake-target";
 
 class Frames {
   #callback: (() => void) | undefined;
@@ -49,10 +24,6 @@ class Frames {
   step(): void {
     this.#callback?.();
   }
-}
-
-function key(code: string, target?: unknown, repeat = false) {
-  return { key: code, code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, repeat, target, preventDefault() {} };
 }
 
 /** A focused native control, as `closest` sees it. */

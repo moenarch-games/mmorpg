@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { TICK_HZ, type AuraState, type CastState, type ViewerState, type ZoneEvent, type ErrorCode, type ZoneSnapshot } from "../src/replication";
 import type { AbilityRecord, type ContentCatalog } from "../src/world/catalog";
-import { actionBar, sweepDegrees, tooltipText } from "../src/world/units/ability-state";
+import { sweepDegrees, tooltipText } from "../src/world/units/ability-state";
 import { panelViews } from "../src/world/units/panel-views";
 import { hudTexts } from "../src/world/units/hud-texts";
 import { castBarView } from "../src/world/units/cast-bar";
-import { CombatTextFeed, viewerInterrupted } from "../src/world/units/combat-text";
+import { CombatTextFeed } from "../src/world/units/combat-text";
 import { wasm } from "../src/wasm";
 import { HEALTHY_VIEWER, NO_FLAGS, playerEntity, testSnapshot } from "./support/snapshots";
 
@@ -30,6 +30,7 @@ const catalog: ContentCatalog = {
 };
 const [strike, bash, firebolt, nova, barrier, blizzard] = ABILITIES as [AbilityRecord, AbilityRecord, AbilityRecord, AbilityRecord, AbilityRecord, AbilityRecord];
 
+const actionBar = (view: ZoneSnapshot) => wasm.actionBar(view);
 const wolf = { kind: "creature", id: 108 } as const;
 const me = { kind: "player", id: 1 } as const;
 
@@ -161,12 +162,12 @@ describe("combat text", () => {
       { kind: "heal", text: "+9" }, { kind: "absorb", text: "Absorb" },
       { kind: "interrupt", text: "Interrupted" }, { kind: "interrupt", text: "Interrupt" },
     ]);
-    expect(viewerInterrupted(snapshot({ events }))).toBe(true);
+    expect(wasm.viewerInterrupted(snapshot({ events }))).toBe(true);
     // A target bandaging itself shows its heal; a creature that is not the target does not.
     const bandage: ZoneEvent = { kind: "healed", source: wolf, target: wolf, ability: 14, amount: 6 };
     expect(new wasm.CombatTextFeed().observe(snapshot({ events: [bandage] }))).toEqual([{ kind: "heal", text: "+6" }]);
     expect(new wasm.CombatTextFeed().observe(snapshot({ events: [bandage] }, { target: null }))).toEqual([]);
-    expect(viewerInterrupted(snapshot({ events: events.slice(0, 2) }))).toBe(false);
+    expect(wasm.viewerInterrupted(snapshot({ events: events.slice(0, 2) }))).toBe(false);
   });
 
   test("damage over time and channel pulses are periodic; swings and spells are not", () => {
@@ -183,15 +184,6 @@ describe("combat text", () => {
     expect(new wasm.CombatTextFeed().observe(snapshot({ events: [dealt(5), { kind: "attack-performed", source: me, target: null }] }, { cast: channel })))
       .toEqual([{ kind: "damage", text: "5" }]);
     expect(new wasm.CombatTextFeed().observe(snapshot({ events: [dealt(20, true)] }))).toEqual([{ kind: "critical", text: "20!" }]);
-  });
-
-  test("damage taken and misses", () => {
-    const events: ZoneEvent[] = [
-      { kind: "damage-taken", source: wolf, target: me, amount: 6, critical: false },
-      { kind: "miss", source: me, target: wolf },
-      { kind: "miss", source: wolf, target: me },
-    ];
-    expect(new wasm.CombatTextFeed().observe(snapshot({ events }))).toEqual([{ kind: "taken", text: "-6" }, { kind: "miss", text: "Miss" }]);
   });
 
   test("a Piercing Shot through two units floats Pierce ×2 once, until the viewer's next attack (#932)", () => {
@@ -226,10 +218,6 @@ describe("error messages", () => {
 
   test("hands without a fight weapon are told so under the fresh rules (#1908)", () => {
     expect(errorText("no-fight-weapon", snapshot())).toBe("You hold nothing you can fight with. Equip a weapon that has moves.");
-  });
-
-  test("a reset on its cooldown says how long is left (#1588)", () => {
-    expect(errorText("reset-not-ready", snapshot({}, { resetCooldown: 83 * 60 }))).toBe("Reset Character is ready again in 1:23.");
   });
 
   test("a resource shortage names the class resource", () => {

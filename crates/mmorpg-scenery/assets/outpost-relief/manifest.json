@@ -18,7 +18,7 @@
   },
   "consumerAdapter": {
     "source": "web/scripts/relief-package.ts",
-    "sha256": "39296ef836d6dc2ffa5e27fa9f38c514212cb8f239f0e493c2215c329a4624c0",
+    "sha256": "6d9e383af12939e6a7f687868c691ef8ff13b01a05f6cf7bcd3c19e4e33ca490",
     "dependencies": {
       "web/scripts/asset-operation-api.ts": "d87996ee5ca45288576ee376c01957fbd008165e79bfc3c207710bc450759ca7",
       "web/scripts/asset-source-checkout.ts": "10cf14bd62e5766697b057043bb31b7021b0db4539e180b68eddb6a2c18d3780"

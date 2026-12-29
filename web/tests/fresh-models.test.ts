@@ -43,7 +43,6 @@ describe("a fresh fighter holds the equipped item's own model (#1910)", () => {
     const index = fetchedEquipmentIndex();
     if (!index) { return; }
     const weapons = wasm.fightWeapons().weapons;
-    const table: string[] = [];
     for (const kit of kits()) {
       const { zone, player } = armed(kit);
       try {
@@ -82,8 +81,6 @@ describe("a fresh fighter holds the equipped item's own model (#1910)", () => {
           expect(drawer.held.find((each) => each.slot === "shield")!.scale).toBe(1);
         }
         const scale = drawer.held[0]!.scale;
-        table.push(`${kit.name}: ${fighter.weaponModel} ×${scale.toFixed(2)} (model ${model.reach.toFixed(2)} m from grip to tip)` +
-          (fighter.shieldModel ? `, ${fighter.shieldModel} at its own size (${(models.get(fighter.shieldModel)!.bounds.max.x).toFixed(2)} m against the disc's ${parts.shield!.radius.toFixed(2)} m)` : ""));
         // The skeleton stays the truth for reach, so a fit is never refused; one this far off would be a wrong model.
         expect(scale).toBeGreaterThan(0.4);
         expect(scale).toBeLessThan(2.5);
@@ -91,16 +88,13 @@ describe("a fresh fighter holds the equipped item's own model (#1910)", () => {
         zone.free();
       }
     }
-    console.info(`Fresh fighters' models, fitted to the weapon line:\n  ${table.join("\n  ")}`);
   }, 120_000);
 
   test("every item with a fight weapon or a shield names a model the fetched release has", async () => {
     const index = fetchedEquipmentIndex();
     if (!index) { return; }
     const items = JSON.parse(wasm.sandboxFightItems()) as SandboxFightItems;
-    const weapons = wasm.fightWeapons().weapons;
     const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
-    const table: string[] = [];
     try {
       const host = sandboxHost(zone)!;
       const player = zone.scenarioPlayer!;
@@ -110,22 +104,18 @@ describe("a fresh fighter holds the equipped item's own model (#1910)", () => {
         zone.tick();
         const fighter = fighterOf(zone, player);
         expect(fighter.weaponModel).toStartWith("equipment.");
-        const model = await fetchedEquipment(index, fighter.weaponModel!);
-        const grip = weapons[fighter.weapon!]!.kind === "bow" ? fighter.parts.off : fighter.parts.hand;
-        table.push(`${item.name}: ${fighter.weaponModel} ×${(point(fighter.parts.weapon![1]).distanceTo(point(grip)) / model.reach).toFixed(2)}`);
+        await fetchedEquipment(index, fighter.weaponModel!);
       }
       for (const shield of items.shields) {
         host.setFight({ ...host.state().fight, mainHand: items.kits[0]!.mainHand, offHand: shield.id });
         zone.tick();
         const fighter = fighterOf(zone, player);
         expect(fighter.shieldModel).toStartWith("equipment.");
-        const model = await fetchedEquipment(index, fighter.shieldModel!);
-        table.push(`${shield.name}: ${fighter.shieldModel} at its own size, ${model.bounds.max.x.toFixed(2)} m against the disc's ${fighter.parts.shield!.radius.toFixed(2)} m`);
+        await fetchedEquipment(index, fighter.shieldModel!);
       }
     } finally {
       zone.free();
     }
-    console.info(`Every fight item's model:\n  ${table.join("\n  ")}`);
   }, 120_000);
 
   test("a cut turns the edge into its way, a step a tick, and the model stays in the hand", async () => {

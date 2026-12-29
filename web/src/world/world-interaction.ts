@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { wasm } from "../wasm";
 import type { WorldCommand } from "../command-wire";
 import { sameEntity, type EntityRef } from "../entity-ref";
 import type { QuestSheet, ProjectionView, StrikeHeight } from "../replication";
@@ -6,7 +7,6 @@ import { viewerIndex } from "../replication";
 import type { WheelPreferences } from "../settings/preferences";
 import { touchContext, type TouchContext } from "../input/touch-layout";
 import type { ContentCatalog } from "./catalog";
-import { interactPress, interactPrompt, nextInteraction, type InteractPress, type InteractPrompt } from "./interaction";
 import type { MovementInput } from "./movement-outbox";
 import { cameraRules, movementInput, pointerOwner, type DragMode, type HeldIntent, type OrbitCamera, type PointerOwner } from "./orbit-camera";
 import type { SharedUnits } from "./unit-presenter";
@@ -15,7 +15,8 @@ import type { ChatFrame } from "./units/chat-frame";
 import type { ClassHud } from "./units/class-hud";
 import { canStrikeDirected, directedStrikeCommand, HEROIC_STRIKE_ABILITY } from "./units/directed-strike";
 import type { LootPanel } from "./units/loot-panel";
-import { MouseOwnerInput, type EndedGesture, type WheelKindName } from "./units/mouse-owner";
+import { MouseOwnerInput } from "./units/mouse-owner";
+import type { EndedGesture, InteractPress, InteractPrompt, WheelKindName } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { PowerDrawInput } from "./units/power-draw";
 import type { QuestPanel } from "./units/quest-panel";
 import { dialogNpc } from "./units/quest-state";
@@ -341,7 +342,6 @@ export class WorldInteraction {
     const rect = this.host.canvas.getBoundingClientRect();
     wheel.style.left = `${rect.left + rect.width / 2}px`;
     wheel.style.top = `${rect.top + rect.height / 2}px`;
-    wheel.dataset.kind = view.kind;
     [...wheel.children].forEach((child, index) => child.classList.toggle("lit", index === view.highlight));
     wheel.removeAttribute("hidden");
   }
@@ -558,7 +558,7 @@ export class WorldInteraction {
     const projection = this.host.projection;
     // The arena (#551) has none of the hosted world's doors, quests or veins.
     if (!projection || this.host.arena) { return; }
-    const press = interactPress(projection, this.host.quests.state.sheet);
+    const press = wasm.interactPress(projection, this.host.quests.state.sheet);
     switch (press.kind) {
       case "nothing":
         return;
@@ -604,7 +604,7 @@ export class WorldInteraction {
     const sheet = this.host.quests.state.sheet;
     const cached = this.#prompt;
     if (cached.projection !== projection || cached.sheet !== sheet || cached.interactKey !== interactKey || cached.sheatheKey !== sheatheKey) {
-      const prompt = projection && !this.host.arena ? interactPrompt(projection, sheet, interactKey, sheatheKey) : null;
+      const prompt = projection && !this.host.arena ? wasm.interactPrompt(projection, sheet, interactKey, sheatheKey) : null;
       this.#prompt = { projection, sheet, interactKey, sheatheKey, prompt };
     }
     return this.#prompt.prompt;
@@ -616,7 +616,7 @@ export class WorldInteraction {
     const sheet = this.host.quests.state.sheet;
     // The ladder reads a whole projection, so it runs once per projection and sheet, not every frame.
     if (this.#touchNext.projection !== projection || this.#touchNext.sheet !== sheet) {
-      this.#touchNext = { projection, sheet, next: projection && !this.host.arena ? nextInteraction(projection, sheet) : null };
+      this.#touchNext = { projection, sheet, next: projection && !this.host.arena ? wasm.nextInteraction(projection, sheet) : null };
     }
     return touchContext(projection, {
       isVendor: (npc) => this.host.catalog?.vendors.has(npc) ?? false,

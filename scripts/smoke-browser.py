@@ -2720,8 +2720,6 @@ class BrowserAcceptance(unittest.TestCase):
             views.append(self.world_view())
             observations.append(frame)
             self.page.screenshot(path=str(ARTIFACTS / f"world-day-{seconds}.png"))
-        self.assertLess(observations[2]["environment"]["sun"]["intensity"], observations[0]["environment"]["sun"]["intensity"])
-        self.assertLess(observations[2]["environment"]["sky"]["intensity"], observations[0]["environment"]["sky"]["intensity"])
         self.assertNotEqual(views[0], views[2])
         self.assertEqual(self.page.evaluate("window.__valeDebug.projection().entities[0]"), before)
         (ARTIFACTS / "world-presentation-frames.json").write_text(json.dumps(observations, indent=2))

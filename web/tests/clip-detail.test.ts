@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { CLIP_DETAIL, ClipDetail } from "../src/world/clip-detail";
-import { RADIUS, WARM_CLIP_FRAMES, camera, clipFrames, largestClipsSampledPerFrame, placements } from "./support/work/ambient-clips";
+import { RADIUS, camera, clipFrames, largestClipsSampledPerFrame, placements } from "./support/work/ambient-clips";
 
 // The `ambient-clips` budget (#1095, `.performance/contract.json`): ambient creatures and settlement prop clips sample
 // only in view and within `farMetres`, every frame near the eye and every `every`th frame further out, so the clips
@@ -26,7 +26,6 @@ test("off-screen and far clips never sample; near ones every frame, middle ones 
 
 test("the clips sampled per frame follow the visible-near count, not the placed count", () => {
   // Scale points of `ambient-clips`: the placed count grows, the visible ones stay.
-  expect(WARM_CLIP_FRAMES).toBe(64);
   const largest = [64, 256, 1024].map((placed) => largestClipsSampledPerFrame(placed, 4, 12));
   expect(new Set(largest).size).toBe(1);
   expect(largest[0]!).toBeLessThanOrEqual(4 + Math.ceil(12 / CLIP_DETAIL.every));

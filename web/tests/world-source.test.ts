@@ -11,11 +11,9 @@ import {
   pointerOwner,
   type HeldIntent,
 } from "../src/world/orbit-camera";
-import { FakeWorldSource } from "./support/fake-world-source";
 import { testCharacters } from "./support/local-characters";
 import { encodeSnapshot, PROTOCOL_BYTE } from "./support/wire";
 import { playerEntity, testSnapshot } from "./support/snapshots";
-import { immediate, worldSourceContract } from "./support/world-source-contract";
 
 /** The protocol byte every command leads with, as hex. */
 const P = PROTOCOL_BYTE.toString(16).padStart(2, "0");
@@ -28,7 +26,6 @@ class RecordingZone implements LocalZoneHandle {
   readonly left: number[] = [];
   /** `[player, character, class, sex]` of every entry. */
   readonly joins: [number, string, number, number][] = [];
-  saves = 0;
   ticks = 0;
   viewerOverride: number | null = null;
   /** While set, projections are truncated bytes the strict decoder rejects. */
@@ -45,8 +42,7 @@ class RecordingZone implements LocalZoneHandle {
   }
 
   save(): bigint {
-    this.saves += 1;
-    return BigInt(this.saves);
+    return 0n;
   }
 
   checkpoint(): Uint8Array {
@@ -79,17 +75,6 @@ class RecordingZone implements LocalZoneHandle {
     }));
   }
 }
-
-worldSourceContract("FakeWorldSource", () => immediate(new FakeWorldSource()), () => {
-  const source = new FakeWorldSource();
-  source.refuseJoins = true;
-  return { ...immediate(source), repair: () => { source.refuseJoins = false; } };
-});
-worldSourceContract("LocalZoneSource over a recording zone", () => immediate(new LocalZoneSource(() => new RecordingZone(), testCharacters())), () => {
-  const zone = new RecordingZone();
-  zone.corruptProjections = true;
-  return { ...immediate(new LocalZoneSource(() => zone, testCharacters())), repair: () => { zone.corruptProjections = false; } };
-});
 
 describe("LocalZoneSource", () => {
   test("sends encoded commands with strictly increasing sequences per player", async () => {

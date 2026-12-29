@@ -239,7 +239,6 @@ class HudEditor {
     const handle = document.createElement("button");
     handle.type = "button";
     handle.className = "hud-handle";
-    handle.dataset.hudWidget = widget.id;
     handle.textContent = widget.contextual ? `${widget.label} (shown in context)` : widget.label;
     handle.setAttribute("aria-label", `Move ${widget.label}: drag, or arrow keys; plus and minus scale`);
     handle.addEventListener("focus", () => { if (this.#selected !== widget.id) this.select(widget.id); });

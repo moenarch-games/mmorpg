@@ -20,7 +20,7 @@ const KINDS: Readonly<Record<string, { kind: number; mask: string }>> = {
 /** Shared Outpost roof identifiers. The caller supplies the linear-data wearMask sampler. */
 export const OUTPOST_ROOF_UNITS_GLSL = /* glsl */ `
 #define UNIT_IDS 64.0
-// An avalanching 32-bit integer hash (Chris Wellons' lowbias32), as roofUnitHash below.
+// An avalanching 32-bit integer hash (Chris Wellons' lowbias32).
 uint lowbias32(uint v) { v ^= v >> 16; v *= 0x7feb352du; v ^= v >> 15; v *= 0x846ca68bu; v ^= v >> 16; return v; }
 // A roof unit's id (R, unfiltered). UASTC blurs R across joints, so a pixel or two there decodes to a foreign id (1-3 %
 // of the pixels, which dropped stray specks): a pixel that no neighbour 2 texels away agrees with takes the id two of
@@ -120,27 +120,6 @@ MaterialSample sampleMaterial() {
 }
 
 `;
-
-/** Chris Wellons' lowbias32, an avalanching 32-bit integer hash: the shader's `lowbias32`. */
-export function lowbias32(value: number): number {
-  let v = value >>> 0;
-  v = Math.imul(v ^ (v >>> 16), 0x7feb352d) >>> 0;
-  v = Math.imul(v ^ (v >>> 15), 0x846ca68b) >>> 0;
-  return (v ^ (v >>> 16)) >>> 0;
-}
-
-/**
- * The roof shader's hash of one occurrence of a unit: its id, its tile (`floor(uv)` + 32768) and its placement
- * (`vPlacement`), nested so the keys avalanche into each other.
- */
-export function roofUnitHash(unit: number, tileX: number, tileY: number, placement: number): number {
-  return lowbias32(unit ^ lowbias32(tileX ^ lowbias32(tileY ^ lowbias32(placement))));
-}
-
-/** Whether the shader drops an occurrence with hash `h` at `wear` in [0, 1]: 7 % of the units at full wear. */
-export function roofUnitGone(h: number, wear: number): boolean {
-  return (h >>> 8) / 16777216 < 0.07 * wear;
-}
 
 /** Each texture's wear mask from the bundle's wear-masks entry: the base colour of `outpost-wear-<texture>`, as data. */
 export function wearMasks(gltf: GLTF): Map<string, THREE.Texture> {

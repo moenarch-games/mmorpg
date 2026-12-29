@@ -1,7 +1,6 @@
 import * as THREE from "three";
 import { LitMaterial, type Sampling, type Vec3 } from "@moritzbrantner/three-lighting";
-import { lookMaterials } from "./lighting";
-import type { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
+import { linear, lookMaterials } from "./lighting";
 import type { TerrainStreamSource } from "./scenery-nodes";
 import { bundleUrl, presentationAssets } from "./presentation-assets";
 import { loadBundleGltfs, readBundleAttachment } from "./static-bundle";
@@ -87,10 +86,6 @@ export function unpackTile(data: Float32Array): TileDraw[] {
     });
   }
   return draws;
-}
-
-function linear(channel: number): number {
-  return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
 }
 
 /** The ground's tint in Greyhaven's look (#1727, `lookMaterials`), on every terrain level as natively. */
@@ -235,27 +230,26 @@ export class Ground {
   }
 
   /**
-   * Loads the near layers' materials once, their KTX2 textures transcoded by `ktx2` (asset-tooling#475); settles true
-   * when every layer is textured, never fatal to the world.
+   * Loads the near layers' materials once; settles true when every layer is textured, never fatal to the world.
    */
-  load(ktx2: KTX2Loader): Promise<boolean> {
+  load(): Promise<boolean> {
     if (this.#disposed) { return Promise.resolve(false); }
-    this.#loading ??= this.#load(ktx2).catch((error: unknown) => {
+    this.#loading ??= this.#load().catch((error: unknown) => {
       console.error(`The Greyhaven terrain bundle did not load: ${error instanceof Error ? error.message : String(error)}`);
       return false;
     });
     return this.#loading;
   }
 
-  async #load(ktx2: KTX2Loader): Promise<boolean> {
+  async #load(): Promise<boolean> {
     // The descriptor and the layers' glTFs are the bundle's, retained for every zone that draws the terrain (#1005).
     // The `greyhaven-terrain` bundle `scripts/fetch-bundles.sh` places in `web/public` (#525); entry `<key>.<layer>`.
     const { terrainBundle, terrainKey } = presentationAssets();
     const bundle = bundleUrl(terrainBundle);
     const descriptor = JSON.parse(await retainedBundle(`terrain:${bundle}:descriptor`,
-      () => readBundleAttachment(bundle, `${terrainKey}.grass`, "default", "terrain-descriptor"))) as Descriptor;
+      () => readBundleAttachment(bundle, "terrain-descriptor", `${terrainKey}.grass`, "default"))) as Descriptor;
     const loaded = await Promise.allSettled(LAYERS.map((layer) => retainedBundle(`terrain:${bundle}:${layer}`,
-      () => loadBundleGltfs(bundle, [`${terrainKey}.${layer}`], Infinity, ktx2))));
+      () => loadBundleGltfs(bundle, [`${terrainKey}.${layer}`]))));
     // A zone replaced while the bundle loaded keeps nothing (#1005).
     if (this.#disposed) { return false; }
     loaded.forEach((result, index) => {

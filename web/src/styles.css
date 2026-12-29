@@ -148,7 +148,6 @@ button { font: inherit; }
   position: relative;
   padding: .65rem;
   background: rgb(255 255 255 / 4%);
-  cursor: default;
 }
 .roster-character.is-selected {
   border-color: rgb(208 177 96 / 52%);
@@ -174,8 +173,6 @@ button { font: inherit; }
 .new-character {
   margin-top: .55rem;
   padding: .56rem .65rem;
-  background: transparent;
-  opacity: .46;
 }
 .new-character > span:first-child { font-size: 1.25rem; }
 .new-character small { margin-left: auto; color: #829087; font-size: .62rem; text-transform: uppercase; }
@@ -188,7 +185,7 @@ button { font: inherit; }
   backdrop-filter: blur(18px);
   pointer-events: auto;
 }
-.world-destination { display: grid; gap: .18rem; margin-bottom: .75rem; }
+.world-destination { display: grid; gap: .18rem; margin-bottom: .6rem; }
 .world-destination strong { color: #e6ebe7; font-size: .8rem; font-weight: 650; }
 .enter-world {
   position: relative;
@@ -206,7 +203,6 @@ button { font: inherit; }
 .enter-world:focus-visible { outline: 2px solid #f5de97; outline-offset: 3px; }
 .enter-world span { display: block; font-family: Georgia, "Times New Roman", serif; font-size: 1rem; letter-spacing: .04em; }
 .enter-world small { display: block; margin-top: .12rem; color: #d5c79f; font-size: .62rem; letter-spacing: .05em; }
-.selection-note { margin: .65rem 0 0; color: #78867f; font-size: .61rem; line-height: 1.35; }
 .online-toggle {
   display: flex;
   align-items: center;
@@ -216,11 +212,9 @@ button { font: inherit; }
   font-size: .78rem;
   cursor: pointer;
 }
-.online-toggle[hidden] { display: none; }
 .online-toggle input { accent-color: var(--gold); }
 .online-toggle input:focus-visible { outline: 2px solid #f5de97; outline-offset: 2px; }
 .online-toggle small { color: #91a098; font-size: .66rem; }
-
 
 .topbar,
 .hud {
@@ -408,7 +402,6 @@ button { font: inherit; }
   color: #d8e6dc;
   font: 11px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
-.load-overlay[hidden] { display: none; }
 .load-overlay header { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
 .load-overlay button { font: inherit; color: inherit; background: rgb(255 255 255 / 10%); border: 1px solid rgb(255 255 255 / 20%); border-radius: .25rem; cursor: pointer; }
 .load-overlay h3 { margin: .45rem 0 .2rem; font-size: 11px; font-weight: 600; color: #a9c8b2; }
@@ -425,12 +418,6 @@ button { font: inherit; }
   font-weight: 700;
   letter-spacing: .12em;
   text-transform: uppercase;
-}
-
-.topbar h1 {
-  margin: 0;
-  font-size: clamp(1rem, 2vw, 1.35rem);
-  font-weight: 650;
 }
 
 .hud {
@@ -474,7 +461,6 @@ kbd {
   font-size: .72rem;
 }
 
-
 @media (max-width: 880px) {
   .character-select::after { inset: .6rem; }
   .equipment-heading { margin-top: .65rem; }
@@ -483,23 +469,19 @@ kbd {
 }
 
 @media (max-width: 640px) {
-  .selection-title { font-size: 1.3rem; }
-  .new-character, .panel-label { display: none; }
+  .creation-heading .panel-label { display: none; }
   .equipment-list { grid-template-columns: repeat(2, 1fr); }
   .equipment-item { padding: .42rem; }
   .equipment-item strong { font-size: .68rem; }
   .topbar { top: .65rem; left: .65rem; max-width: calc(100vw - 9.7rem); padding-left: .5rem; }
-  .topbar .eyebrow { display: none; }
   .minimap { top: .65rem; right: .65rem; width: 8.5rem; }
   .minimap-frame { width: 8.5rem; height: 8.5rem; }
   .hud { left: .65rem; bottom: .65rem; max-width: calc(100vw - 1.3rem); }
 }
 
-
 /* Character customization MVP */
 .customization-block {
   margin-top: .85rem;
-  padding-top: .8rem;
   border-top: 1px solid rgb(255 255 255 / 8%);
 }
 
@@ -518,7 +500,8 @@ kbd {
   text-transform: uppercase;
 }
 
-.hat-options {
+.hat-options,
+.hair-options {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: .45rem;
@@ -540,12 +523,6 @@ kbd {
 
 .hat-option:hover { background: rgb(255 255 255 / 6%); }
 .hat-option:focus-visible { outline: 2px solid var(--ui-color-gold-bright); outline-offset: 2px; }
-.hair-options {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: .45rem;
-}
-
 .hair-option {
   min-width: 0;
   padding: .45rem .3rem;
@@ -602,7 +579,6 @@ kbd {
 .creator-tab.is-selected { border-color: rgb(208 177 96 / 58%); color: #f0e5c9; box-shadow: inset 0 -2px var(--gold); }
 .creator-hint { margin: .45rem 0 .55rem; color: #8f9993; font-size: .66rem; }
 .creator-group { display: grid; gap: .55rem; min-width: 0; }
-.creator-group[hidden] { display: none; }
 .creator-actions { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .7rem; }
 .creator-actions .hair-option { padding: .35rem .7rem; }
 
@@ -776,7 +752,6 @@ kbd {
 @media (max-width: 640px) {
   .customization-block {
     margin-top: .55rem;
-    padding-top: .55rem;
   }
 
   .hat-option { min-height: 3.55rem; }
@@ -784,7 +759,6 @@ kbd {
 
   .save-status { display: none; }
 }
-
 
 .bags-panel, .loot-panel, .character-panel, .vendor-panel, .quest-panel {
   position: fixed;
@@ -819,9 +793,8 @@ kbd {
 #bag-feedback, #loot-feedback, #character-feedback, #vendor-feedback { min-height: 1.2rem; color: var(--gold-bright); }
 @media (max-width: 480px) {
   /* Below the wrapped toolbar buttons. */
-  .bags-panel, .loot-panel, .character-panel, .vendor-panel, .quest-panel { top: 15rem; max-height: calc(100dvh - 16rem); }
+  .bags-panel, .loot-panel, .character-panel, .vendor-panel, .quest-panel { top: 15rem; max-height: calc(100dvh - 16rem); padding: .7rem; }
   .bag-slots { gap: .25rem; }
-  .bags-panel, .loot-panel, .character-panel, .vendor-panel, .quest-panel { padding: .7rem; }
 }
 /* The character pane opens beside the bags on wide screens so gear can be compared while equipping. */
 .character-panel { width: min(24rem, calc(100vw - 2rem)); background: #0c1215; }
@@ -829,7 +802,7 @@ kbd {
   .character-panel { left: auto; right: 1rem; }
 }
 .equipment-slots { display: grid; gap: .35rem; margin: .6rem 0; padding: 0; list-style: none; }
-.equipment-slot { display: flex; align-items: center; justify-content: space-between; gap: .6rem; min-height: 2.4rem; padding: .25rem .5rem; border: 1px solid var(--panel-border); border-radius: .35rem; font-size: .8rem; overflow-wrap: anywhere; }
+.equipment-slot, .vendor-list li { display: flex; align-items: center; justify-content: space-between; gap: .6rem; min-height: 2.4rem; padding: .25rem .5rem; border: 1px solid var(--panel-border); border-radius: .35rem; font-size: .8rem; overflow-wrap: anywhere; }
 .equipment-slot button { flex: none; padding: .3rem .55rem; }
 .character-stats { display: grid; grid-template-columns: auto 1fr; gap: .2rem .9rem; margin: .4rem 0; font-size: .85rem; }
 .character-stats dt { color: #b7c2bb; }
@@ -838,7 +811,6 @@ kbd {
 .vendor-panel { background: #0c1215; }
 .vendor-panel h3 { margin: .7rem 0 .3rem; color: var(--gold-bright); font-size: .9rem; }
 .vendor-list { display: grid; gap: .35rem; margin: 0; padding: 0; list-style: none; }
-.vendor-list li { display: flex; align-items: center; justify-content: space-between; gap: .6rem; min-height: 2.4rem; padding: .25rem .5rem; border: 1px solid var(--panel-border); border-radius: .35rem; font-size: .8rem; overflow-wrap: anywhere; }
 .vendor-list button { flex: none; padding: .3rem .6rem; }
 /* Quests: the NPC dialog opens on the left like the vendor, the log on the right like the character pane. */
 .quest-panel { width: min(26rem, calc(100vw - 2rem)); background: #0c1215; }
@@ -932,7 +904,6 @@ kbd {
   background: var(--ui-game-nameplate-backing);
   box-shadow: inset 0 0 0 1px var(--ui-game-nameplate-edge);
 }
-.nameplate-bar[hidden] { display: none; }
 .nameplate-fill,
 .nameplate-trail {
   position: absolute;
@@ -972,7 +943,6 @@ kbd {
   overflow-y: auto;
   list-style: none;
   border-radius: .6rem;
-  background: rgb(9 14 20 / 62%);
   font-size: .8rem;
   line-height: 1.35;
   overflow-wrap: anywhere;
@@ -1007,8 +977,6 @@ kbd {
   z-index: 6;
   inset: 5vh 5vw;
 }
-
-.world-map[hidden] { display: none; }
 
 .world-map-panel {
   display: grid;
@@ -1062,7 +1030,7 @@ kbd {
   pointer-events: none;
 }
 
-.world-map-legend li { display: flex; align-items: center; gap: 0.45rem; }
+.world-map-legend li, .world-map-discoveries li { display: flex; align-items: center; gap: 0.45rem; }
 
 .world-map-swatch { width: 0.8rem; height: 0.8rem; border-radius: 2px; }
 
@@ -1082,8 +1050,6 @@ kbd {
   border-radius: 6px;
   background: var(--panel);
 }
-
-.world-map-discoveries li { display: flex; align-items: center; gap: 0.45rem; }
 
 .world-map-hint-entry { color: #ffd34d; }
 
@@ -1152,7 +1118,6 @@ kbd {
   box-shadow: 0 0 0 1px rgb(0 0 0 / 70%);
   pointer-events: none;
 }
-.aim-landing[hidden] { display: none; }
 
 /* A radial wheel (#653): sectors around the screen centre, the pointed-at one lit; the centre ring
    is the dead zone. It never takes the pointer: the mouse owner reads motion and clicks. */
@@ -1167,7 +1132,6 @@ kbd {
   background: radial-gradient(circle, transparent 23px, rgb(245 237 211 / 70%) 24px, transparent 25px), rgb(8 10 14 / 60%);
   pointer-events: none;
 }
-.pie-wheel[hidden] { display: none; }
 .pie-wheel-sector {
   position: absolute;
   left: 50%;
@@ -1194,8 +1158,6 @@ kbd {
   pointer-events: none;
 }
 
-.world-gpu[hidden] { display: none; }
-
 #world.world--over-gpu { opacity: 0; }
 
 /* What the graphics session says: a status line, or a dialog with its answers (#1382). */
@@ -1214,8 +1176,6 @@ kbd {
   font: inherit;
   box-shadow: 0 .5rem 1.5rem #0009;
 }
-
-.graphics-notice[hidden] { display: none; }
 
 .graphics-notice-text { margin: 0; }
 
@@ -1253,7 +1213,6 @@ kbd {
   pointer-events: none;
   color: var(--ui-color-text);
 }
-.fresh-fight[hidden], .fresh-fight-slot[hidden] { display: none; }
 .fresh-fight-note, .fresh-fight-weapon { margin: 0; font-size: .75rem; text-shadow: 0 1px 2px rgb(0 0 0 / 90%); }
 .fresh-fight-note:empty, .fresh-fight-weapon:empty { display: none; }
 .fresh-fight-bar { display: flex; gap: .45rem; }
@@ -1321,4 +1280,3 @@ kbd {
   background: rgb(255 178 74 / 18%);
   box-shadow: 0 0 0 1px rgb(0 0 0 / 60%);
 }
-.fresh-fight-charge[hidden], .fresh-fight-pick[hidden], .fresh-fight-ring[hidden] { display: none; }

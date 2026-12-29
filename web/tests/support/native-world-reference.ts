@@ -10,14 +10,13 @@ const { zoneConstants } = await import("../../src/zone-constants");
 const { decodeScenery } = await import("../../src/world/scenery");
 const { exportParts } = await import("./scenery-fixture");
 const { SceneryFrame, buildSceneryScene } = await import("../../src/world/scenery-nodes");
-const { localZoneModule } = await import("./local-zone-module");
+const { wasm } = await import("../../src/wasm");
 const { lightingTables } = await import("../../src/world/lighting");
 
 const input = JSON.parse(await Bun.stdin.text());
 const scenery = decodeScenery(exportParts(input.scenery));
 const resources: Record<string, unknown> = {};
 const resourceObjects = new WeakMap<object, string>();
-const wasm = await localZoneModule();
 const staticScene = buildSceneryScene(scenery, wasm);
 const encoder = new TextEncoder();
 function digest(positions: readonly (readonly number[])[], indices: readonly number[], normals?: readonly (readonly number[])[], colors?: readonly (readonly number[])[]): string {
@@ -86,16 +85,14 @@ function draw(node: RendererSceneNode, id = node.id) {
 }
 const scenes: unknown[] = [];
 for (const request of input.requests) {
-  if (request.kind === "world") {
-    const frame = new SceneryFrame(staticScene).nodes(request.eye, { seconds: request.seconds, animate: request.animate, kits: { outpost: true, settlementProps: true, nature: true, limestone: true, climbing: true, crag: true, fortress: false } });
-    const draws = frame.nodes.filter((node) => node.visible !== false).map((node) => draw(node));
-    for (const batch of frame.instanceBatches) {
-      if (batch.visible === false) { continue; }
-      batch.instances.forEach((instance: RendererInstance, index: number) => draws.push(draw({ ...batch, ...instance, id: `${batch.id}:${index}`, color: instance.color ?? batch.color }, `${batch.id}:${index}`)));
-    }
-    const phase = request.animate ? request.seconds / zoneConstants().daySeconds : 0;
-    const environment = environmentAt(ENVIRONMENT, phase);
-    scenes.push({ name: request.name, draws, environment, sky_stops: skyAt(ENVIRONMENT, phase), fog_visibility: lightingTables().fogVisibilityMetres });
+  const frame = new SceneryFrame(staticScene).nodes(request.eye, { seconds: request.seconds, animate: request.animate, kits: { outpost: true, settlementProps: true, nature: true, limestone: true, climbing: true, crag: true, fortress: false } });
+  const draws = frame.nodes.filter((node) => node.visible !== false).map((node) => draw(node));
+  for (const batch of frame.instanceBatches) {
+    if (batch.visible === false) { continue; }
+    batch.instances.forEach((instance: RendererInstance, index: number) => draws.push(draw({ ...batch, ...instance, id: `${batch.id}:${index}`, color: instance.color ?? batch.color }, `${batch.id}:${index}`)));
   }
+  const phase = request.animate ? request.seconds / zoneConstants().daySeconds : 0;
+  const environment = environmentAt(ENVIRONMENT, phase);
+  scenes.push({ name: request.name, draws, environment, sky_stops: skyAt(ENVIRONMENT, phase), fog_visibility: lightingTables().fogVisibilityMetres });
 }
 console.log(JSON.stringify({ resources, scenes }));

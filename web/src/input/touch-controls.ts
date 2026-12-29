@@ -268,7 +268,6 @@ export class TouchControls {
         })
         : [];
       entry.replaceChildren(...parts, number);
-      entry.disabled = face === null;
       entry.dataset.empty = String(face === null);
       for (const name of MIRRORED_DATA) {
         entry.removeAttribute(name);

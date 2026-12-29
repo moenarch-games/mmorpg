@@ -4,8 +4,7 @@ export const TURN_STEP_DEGREES = 15;
 
 export function wrapDegrees(degrees: number): number {
   if (!Number.isFinite(degrees)) throw new Error("Preview rotation must be finite.");
-  const wrapped = ((degrees % 360) + 360) % 360;
-  return Object.is(wrapped, -0) ? 0 : wrapped;
+  return ((degrees % 360) + 360) % 360;
 }
 
 export class CharacterTurntable {
@@ -37,7 +36,6 @@ export class CharacterTurntable {
     if (!drag || drag.pointerId !== pointerId || !Number.isFinite(x)) return false;
     // One surface width is one revolution; use the original anchor to avoid drift.
     const next = drag.startDegrees + (x - drag.startX) / drag.width * 360;
-    if (!Number.isFinite(next)) return false;
     this.#degrees = wrapDegrees(next);
     return true;
   }

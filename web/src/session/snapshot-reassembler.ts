@@ -183,10 +183,9 @@ export class SnapshotReassembler {
 
   /** Delivers `frame` and drops every incomplete snapshot at the same or an older tick. */
   #deliver(frame: SnapshotFrame): SnapshotFrame {
-    for (const [tick, pending] of [...this.#pending]) {
+    for (const tick of [...this.#pending.keys()]) {
       if (tick <= frame.tick) {
-        this.#pending.delete(tick);
-        this.#bufferedBytes -= pending.bytes;
+        this.#removePending(tick);
         this.#stats.supersededSnapshots += 1;
       }
     }
@@ -198,8 +197,7 @@ export class SnapshotReassembler {
   #expireIdle(): void {
     for (const [tick, pending] of [...this.#pending]) {
       if (this.#datagrams - pending.lastStoredAt > SNAPSHOT_REASSEMBLY_MAX_IDLE_DATAGRAMS) {
-        this.#pending.delete(tick);
-        this.#bufferedBytes -= pending.bytes;
+        this.#removePending(tick);
         this.#stats.expiredSnapshots += 1;
       }
     }

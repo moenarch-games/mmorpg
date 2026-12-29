@@ -35,18 +35,6 @@ pub struct UnitBody {
     pub volumes: Vec<HurtCapsule>,
     /// The unit's facing, which its volumes are turned to.
     pub facing: u16,
-    /// A player's hands and weapon mode as the zone holds them (#1839); `None` for other units.
-    pub carried: Option<Carried>,
-}
-
-/// A player's actual main- and off-hand items and whether its weapon is drawn (#1839). Never a
-/// stand-in: an empty hand is empty, even where the player then strikes as its class's family
-/// ([`StrikeArea::family`]) and its drawn figure shows its class's weapon.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Carried {
-    pub main_hand: Option<crate::ItemId>,
-    pub off_hand: Option<crate::ItemId>,
-    pub weapon_drawn: bool,
 }
 
 /// A player's basic strike winding up toward its contact.
@@ -144,11 +132,6 @@ impl ZoneSimulation {
             ],
             volumes,
             facing: facing.unwrap_or(0),
-            carried: player.map(|player| Carried {
-                main_hand: player.equipment.item(crate::EquipmentSlot::MainHand),
-                off_hand: player.equipment.item(crate::EquipmentSlot::OffHand),
-                weapon_drawn: player.weapon_drawn,
-            }),
         })
     }
 

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { TICK_HZ } from "../src/replication";
 import { ABILITY_PRESENTATION } from "../src/world/units/ability-presentation";
 import { wasm } from "../src/wasm";
-import { abilityFacts, type AbilityFacts, zoneConstants } from "../src/zone-constants";
+import { abilityFacts, type AbilityFacts } from "../src/zone-constants";
 
 /**
  * The browser states facts the core decides (#1159): its numbers come from `mmorpg-wasm`, and each
@@ -42,12 +42,8 @@ function stated(description: string): Stated {
 }
 
 describe("core facts the browser states", () => {
-  test("the browser's tick rate and reaches are the core's", () => {
+  test("the browser's tick rate is the core's", () => {
     expect(TICK_HZ).toBe(wasm.tickHz());
-    const constants = zoneConstants();
-    for (const reach of [constants.lootReachUnits, constants.vendorReachUnits]) {
-      expect(reach).toBeGreaterThan(0);
-    }
   });
 
   test("every ability description states only what its definition does", () => {

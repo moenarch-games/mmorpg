@@ -1,9 +1,10 @@
+import type * as Wasm from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import * as THREE from "three";
 import { InstancedLevels } from "./instanced-levels";
 import type { DrawnKits } from "./scenery-nodes";
 import { applyLayeredSurface, layeredSurfaceMaterial, type LayeredSurface } from "./layered-surface";
 import { bundleUrl, presentationAssets } from "./presentation-assets";
-import { drawnResources, generateMissingTangents, loadBundleGltfs, shareMaterials } from "./static-bundle";
+import { drawnResources, generateMissingTangents, loadBundleGltfs, readBundleAttachment, shareMaterials } from "./static-bundle";
 import { applySurfaceDetail, type KitSurfaceDetail } from "./surface-detail";
 import { freeHandle, retainedBundle } from "./zone-lifecycle";
 
@@ -38,22 +39,7 @@ const KITS: Record<PlacedKitName, KitBundle> = {
 };
 
 /** The shared level-of-detail selection (`mmorpg_presentation::lod::Lods`, through `mmorpg-wasm`'s `KitLods`). */
-export type KitLodsHandle = {
-  /** An entry's variants, finest first, as `entry/variant`. */
-  variants(entry: string): string[];
-  /**
-   * Per drawn level its placement, level and fade (1 settled; `t` incoming, `-t` outgoing), three floats each, or
-   * `undefined` when unchanged since the previous update (the camera rests and nothing fades).
-   */
-  update(x: number, y: number, z: number, fovY: number, clipFromWorld: Float32Array, seconds: number, bias: number, fade: boolean): Float32Array | undefined;
-  /** Hides placement `index`, or shows it again (#917: a vein's full or spent look). */
-  setHidden?(index: number, hidden: boolean): void;
-  /**
-   * The direction sunlight travels while the sun casts shadows, or empty (#1038): placements outside the view whose
-   * shadow may fall inside stay drawn, so the sun cascades can cast them.
-   */
-  setSun?(direction: Float64Array): void;
-};
+export type KitLodsHandle = Wasm.KitLods;
 
 export type PlacedKitSource = {
   /** A named kit ([`PlacedKitName`]) or an ordinary inventory kit's name. */
@@ -72,19 +58,6 @@ export type PlacedKitSource = {
   /** The surface detail the descriptor JSON declares (#1745), or null without a `surfaceDetail` block. */
   surfaceDetail?(descriptor: string): KitSurfaceDetail | null;
 };
-
-/** The descriptor JSON of `kit`, from its manifest's attachment. */
-async function kitDescriptor(kit: KitBundle): Promise<string> {
-  const base = new URL(kit.bundle, window.location.href);
-  const response = await fetch(new URL("manifest.json", base));
-  if (!response.ok) { throw new Error(`manifest ${response.status}`); }
-  const manifest = await response.json() as { assets?: { attachments?: { name: string; path: string }[] }[] };
-  const attachment = manifest.assets?.flatMap((asset) => asset.attachments ?? []).find((entry) => entry.name === kit.descriptor);
-  if (!attachment) { throw new Error(`the bundle has no ${kit.descriptor}`); }
-  const descriptor = await fetch(new URL(attachment.path, base));
-  if (!descriptor.ok) { throw new Error(`${kit.descriptor} ${descriptor.status}`); }
-  return descriptor.text();
-}
 
 /**
  * The scenes of `keys` in `kit`'s bundle, prepared once for every zone (#1005): one texture per image and one material
@@ -122,7 +95,6 @@ export class PlacedKit {
   #levels: InstancedLevels | null = null;
   #lods: KitLodsHandle | null = null;
   #loading: Promise<boolean> | null = null;
-  #changed = false;
   #rootsRevision = 0;
   #disposed = false;
   /** Placements switched off (#917), applied once the selection exists. */
@@ -155,7 +127,7 @@ export class PlacedKit {
     if (placements.length === 0) { return; }
     const kit = this.#bundle;
     // The descriptor and the prepared scenes are the bundle's, retained for every zone that draws it (#1005).
-    const text = await retainedBundle(`placed-kit:descriptor:${kit.bundle}:${kit.descriptor}`, () => kitDescriptor(kit));
+    const text = await retainedBundle(`placed-kit:descriptor:${kit.bundle}:${kit.descriptor}`, () => readBundleAttachment(kit.bundle, kit.descriptor));
     if (this.#disposed) { return; }
     const lods = this.#source.lods(text);
     try {
@@ -175,7 +147,6 @@ export class PlacedKit {
     }
     this.#lods = lods;
     for (const [index, hidden] of this.#hidden) { lods.setHidden?.(index, hidden); }
-    this.#changed = true;
     this.#rootsRevision += 1;
   }
 
@@ -190,7 +161,6 @@ export class PlacedKit {
     this.#levels = null;
     freeHandle(this.#lods);
     this.#lods = null;
-    this.#changed = true;
     this.#rootsRevision += 1;
   }
 
@@ -224,17 +194,10 @@ export class PlacedKit {
     if (shown) { this.#levels.apply(shown); } else { this.#levels.settle(); }
   }
 
-  /** The drawn root, and whether it changed since the last call. */
-  roots(): { roots: THREE.Object3D[]; changed: boolean } {
-    const changed = this.#changed;
-    this.#changed = false;
-    return { roots: this.drawn && this.#levels ? [this.#levels.root] : [], changed };
-  }
-
   /** Moves whenever the drawn roots may change (the world frame's root registry, #1060). */
   get rootsRevision(): number { return this.#rootsRevision; }
 
-  /** Appends the drawn roots without consuming `roots()`'s change flag. */
+  /** Appends the drawn roots. */
   collectRoots(into: THREE.Object3D[]): void {
     if (this.drawn && this.#levels) { into.push(this.#levels.root); }
   }

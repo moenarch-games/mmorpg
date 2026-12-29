@@ -1,3 +1,5 @@
+import { wasm } from "../../wasm";
+import { setText } from "../../dom";
 import type { StrikeAim, StrikeHeight, StrikeSide, ProjectionView } from "../../replication";
 import type { ContentCatalog } from "../catalog";
 import { abilityIcon } from "./ability-icon";
@@ -5,19 +7,13 @@ import { ActionBarCache, resourceName, sweepDegrees, tooltipText, type SlotState
 import { panelViews, type AuraRow, type AuraRows } from "./panel-views";
 import { BlowClock, castBarView, predictedStart, type PredictedStart } from "./cast-bar";
 import { HEROIC_STRIKE_ABILITY } from "./directed-strike";
-import { CombatTextFeed, INTERRUPT_FLASH_MS, combatTextMs, maxFloatingTexts, viewerInterrupted } from "./combat-text";
+import { CombatTextFeed, INTERRUPT_FLASH_MS, combatTextMs, maxFloatingTexts } from "./combat-text";
 import { hudTexts } from "./hud-texts";
 
 /** The aim and guard grids' layout, built before the WASM module loads: high row first, left column first. */
 const AIM_ROWS: readonly StrikeHeight[] = ["high", "middle", "low"];
 const AIM_COLUMNS: readonly StrikeSide[] = ["left", "centre", "right"];
 
-/**
- * The class kit's DOM: action bar, player and target frames with auras, both cast bars and the
- * floating combat text. Every value comes from the decoded projection and the exported catalog;
- * the only output is `onUse` / `onCancel` intent, which the zone validates. Elements are written
- * only when their value changes.
- */
 export type ClassHudCallbacks = { onUse: (slot: number) => void };
 
 const LONG_PRESS_MS = 450;
@@ -31,12 +27,6 @@ function part<T extends HTMLElement>(root: HTMLElement, name: string): T {
     throw new Error(`The class HUD is missing ${name}`);
   }
   return element;
-}
-
-function setText(element: HTMLElement, text: string): void {
-  if (element.textContent !== text) {
-    element.textContent = text;
-  }
 }
 
 function setStyle(element: HTMLElement, name: string, value: string): void {
@@ -63,6 +53,12 @@ type SlotElements = {
   unlock: HTMLElement;
 };
 
+/**
+ * The class kit's DOM: action bar, player and target frames with auras, both cast bars and the
+ * floating combat text. Every value comes from the decoded projection and the exported catalog;
+ * the only output is `onUse`, which the zone validates. Elements are written only when their value
+ * changes.
+ */
 export class ClassHud {
   readonly #callbacks: ClassHudCallbacks;
   readonly #bar: HTMLElement;
@@ -78,7 +74,7 @@ export class ClassHud {
   /** The action bar of the projection and catalog the slots show (#1091). */
   readonly #barStates = new ActionBarCache();
   #barCatalog: ContentCatalog | null = null;
-  #longPress: { slot: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  #longPress: { timer: ReturnType<typeof setTimeout> } | null = null;
   #suppressClick = false;
   #lastPointerType = "";
   #interruptUntil = 0;
@@ -241,7 +237,7 @@ export class ClassHud {
       return;
     }
     this.#tick = snapshot.tick;
-    if (viewerInterrupted(snapshot)) {
+    if (wasm.viewerInterrupted(snapshot)) {
       this.#interruptUntil = now + INTERRUPT_FLASH_MS;
     }
     this.#blows ??= new BlowClock();
@@ -296,7 +292,7 @@ export class ClassHud {
     const key = states.map((state) => state.ability).join(",");
     if (key !== this.#slotKey) {
       this.#slotKey = key;
-      this.#buildSlots(states.map((state) => state.ability), catalog);
+      this.#buildSlots(states.map((state) => state.ability));
     }
     this.#slotStates = states;
     states.forEach((state, index) => {
@@ -337,18 +333,15 @@ export class ClassHud {
     });
   }
 
-  #buildSlots(ids: readonly number[], catalog: ContentCatalog): void {
+  #buildSlots(ids: readonly number[]): void {
     this.#cancelLongPress();
     this.#hideTooltip();
     this.#slots = ids.map((id, index) => {
-      const ability = catalog.abilities.get(id);
       const button = document.createElement("button");
       button.type = "button";
       button.className = "action-slot";
       button.tabIndex = -1;
-      button.dataset.slot = String(index + 1);
       button.dataset.ability = String(id);
-      button.setAttribute("aria-label", `${ability?.name ?? "Ability"} (key ${KEYBIND_LABELS[index]})`);
       const icon = document.createElement("span");
       icon.className = "slot-icon";
       icon.append(abilityIcon(id));
@@ -408,7 +401,6 @@ export class ClassHud {
         if (event.pointerType === "touch") {
           this.#cancelLongPress();
           this.#longPress = {
-            slot: index,
             timer: setTimeout(() => {
               this.#longPress = null;
               this.#suppressClick = true;

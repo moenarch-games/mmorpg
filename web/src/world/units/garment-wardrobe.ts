@@ -3,7 +3,7 @@ import { LitMaterial } from "@moritzbrantner/three-lighting";
 import type { GLTF, GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { loadLevels, packedLevels, primitiveOf, type LevelIndices } from "./figure-lods";
 import { fetchJson, retriedLoader, retrying, type GltfSource } from "./retried-loads";
-import { garmentWardrobe, type GarmentWardrobeHandle } from "../wasm-runtime";
+import { wasm } from "../../wasm";
 
 /**
  * Players dressed from asset-tooling's humanoid garment library (#1332, #1338 e): the browser side of the one
@@ -21,14 +21,11 @@ import { garmentWardrobe, type GarmentWardrobeHandle } from "../wasm-runtime";
 /** The kit's directory under `characters/` (`scripts/bundles.json`). */
 export const CLOTHING_KIT = "humanoid.clothing";
 
-/** A family's texture arrays (base colour, and normal map when every layer has one) and its material, shared by every character. */
-type FamilyLook = { material: THREE.MeshStandardMaterial; array: THREE.Texture; normals: THREE.Texture | null };
-
 /** One key's uploaded parts, shared between the characters wearing it. */
 type Uploaded = { parts: { family: string; geometry: THREE.BufferGeometry }[]; users: number; hidden: string[]; forcesOff: string[] };
 
 /** A dressed look: its key, the regions and parts it hides, and one mesh per family to add under the model. */
-export type DressedLook = { key: string; hidden: readonly string[]; forcesOff: readonly string[]; meshes: THREE.SkinnedMesh[] };
+export type DressedLook = { key: string; hidden: readonly string[]; forcesOff: readonly string[] };
 
 /** The marker a garment family's source material carries for {@link garmentLitMaterial}. */
 type GarmentUserData = { garmentArray?: THREE.Texture; garmentNormals?: THREE.Texture | null };
@@ -38,7 +35,7 @@ type GarmentUserData = { garmentArray?: THREE.Texture; garmentNormals?: THREE.Te
  * arrays load on first ask (`ready`), so a look draws once what it wears has loaded.
  */
 export class Wardrobe {
-  readonly #wardrobe: GarmentWardrobeHandle;
+  readonly #wardrobe: InstanceType<typeof wasm.GarmentWardrobe>;
   readonly #loader: GLTFLoader;
   /** The same loader, trying again what fails: a look that lacks a garment is not drawn. */
   readonly #retried: GltfSource;
@@ -46,12 +43,12 @@ export class Wardrobe {
   readonly #families: readonly { id: string; entry: string; variant: string; textures: string[]; roughness: number; metallic: number }[];
   readonly #loading = new Map<string, Promise<void>>();
   readonly #failed = new Set<string>();
-  readonly #looks = new Map<string, FamilyLook>();
+  readonly #looks = new Map<string, THREE.MeshStandardMaterial>();
   readonly #uploads = new Map<string, Uploaded>();
   /** The garments' shared skin by figure: joint names in palette order and their inverse bind matrices. */
   readonly #rigs = new Map<string, { joints: string[]; inverses: THREE.Matrix4[] }>();
 
-  private constructor(wardrobe: GarmentWardrobeHandle, loader: GLTFLoader, scenes: ReadonlyMap<string, string>, descriptor: Descriptor) {
+  private constructor(wardrobe: InstanceType<typeof wasm.GarmentWardrobe>, loader: GLTFLoader, scenes: ReadonlyMap<string, string>, descriptor: Descriptor) {
     this.#wardrobe = wardrobe;
     this.#loader = loader;
     this.#retried = retriedLoader(loader);
@@ -74,7 +71,7 @@ export class Wardrobe {
       if (!attachment?.path) { throw new Error("no humanoid-clothing-descriptor"); }
       const descriptor = await retrying(() => fetchJson(new URL(attachment.path!, base))) as Descriptor;
       const scenes = new Map(assets.map((asset) => [`${asset.key}/${asset.variant}`, new URL(asset.path, base).href]));
-      return new Wardrobe(garmentWardrobe(JSON.stringify(descriptor)), loader, scenes, descriptor);
+      return new Wardrobe(new wasm.GarmentWardrobe(JSON.stringify(descriptor)), loader, scenes, descriptor);
     } catch (error) {
       console.info("The humanoid garment library is not available (run scripts/fetch-bundles.sh); players keep the Ranger figures.", error);
       return null;
@@ -220,17 +217,16 @@ export class Wardrobe {
       return bone as THREE.Bone;
     });
     const skeleton = new THREE.Skeleton(bones, rig.inverses);
-    const meshes = uploaded.parts.map(({ family, geometry }) => {
-      const look = this.#looks.get(family);
-      if (!look) { throw new Error(`The garment library has no ${family} textures.`); }
-      const mesh = new THREE.SkinnedMesh(geometry, look.material);
+    for (const { family, geometry } of uploaded.parts) {
+      const material = this.#looks.get(family);
+      if (!material) { throw new Error(`The garment library has no ${family} textures.`); }
+      const mesh = new THREE.SkinnedMesh(geometry, material);
       mesh.name = `garments:${family}`;
       mesh.userData.sharedGeometry = true;
       mesh.bind(skeleton, new THREE.Matrix4());
-      return mesh;
-    });
-    for (const mesh of meshes) { model.add(mesh); }
-    return { key: dressed.key, hidden: uploaded.hidden, forcesOff: uploaded.forcesOff, meshes };
+      model.add(mesh);
+    }
+    return { key: dressed.key, hidden: uploaded.hidden, forcesOff: uploaded.forcesOff };
   }
 
   /** Lets go of one character's look `key`: the last one frees its geometry and the shared merge. */
@@ -320,7 +316,7 @@ function concat(attributes: readonly (THREE.BufferAttribute | THREE.InterleavedB
  * colour and normal maps a layer each (KTX2, all of one format), stacked level by level into one compressed array
  * texture per map. The normal array is left out (and the family drawn without one) when a layer has no normal map.
  */
-function familyLook(scene: THREE.Object3D, family: { id: string; textures: string[]; roughness: number; metallic: number }): FamilyLook {
+function familyLook(scene: THREE.Object3D, family: { id: string; textures: string[]; roughness: number; metallic: number }): THREE.MeshStandardMaterial {
   const maps = new Map<string, THREE.MeshStandardMaterial>();
   scene.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) { return; }
@@ -340,7 +336,7 @@ function familyLook(scene: THREE.Object3D, family: { id: string; textures: strin
   material.normalMap = normals;
   (material.userData as GarmentUserData).garmentArray = array;
   (material.userData as GarmentUserData).garmentNormals = normals;
-  return { material, array, normals };
+  return material;
 }
 
 /** `layers` (equal size and format) as one array texture, level by level. */

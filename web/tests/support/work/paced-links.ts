@@ -99,7 +99,7 @@ export function pacedProgramLinks(programs: number): PacedLinkWork & { callsDuri
 
 /**
  * Programs reaching the context when one held program is used before its turn (#1919): a prepare holds `programs`
- * programs, then the last of them is used. It issues alone; before, every program held before it went too.
+ * programs, then the last of them is used. It issues alone, without the programs held before it.
  */
 export function earlyUseIssues(programs: number): number {
   const { gl, context, links } = pacedLinks();

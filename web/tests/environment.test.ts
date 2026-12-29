@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { ENVIRONMENT, mixColor, shadeColor, skyAt } from "../src/world/environment";
-import { zoneConstants } from "../src/zone-constants";
 
 const HEX = /^#[0-9a-f]{6}$/;
 
@@ -23,6 +22,5 @@ describe("environment style", () => {
       }
     }
     expect(skyAt(ENVIRONMENT, 0.5).zenith).not.toBe(ENVIRONMENT.sky.zenith);
-    expect(zoneConstants().daySeconds).toBe(1_200);
   });
 });

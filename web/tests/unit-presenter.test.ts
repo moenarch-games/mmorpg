@@ -4,13 +4,12 @@ import { createLocalWorld } from "../src/world/local-world";
 import { SharedUnits, appearanceCode } from "../src/world/unit-presenter";
 import { expectValidMesh } from "./support/geometry";
 import { testCharacters } from "./support/local-characters";
-import { localZoneModule } from "./support/local-zone-module";
+import { wasm } from "../src/wasm";
 import { encodeSnapshot } from "./support/wire";
 import { entitiesOf, testSnapshot } from "./support/snapshots";
 
 // The shared Rust unit presenter (#184) through the real WASM export; its models, poses and
 // effects are tested in crates/mmorpg-presentation and the native client.
-const wasm = await localZoneModule();
 
 async function joined() {
   const world = createLocalWorld(wasm, testCharacters());
@@ -30,11 +29,9 @@ describe("the shared unit presenter in the browser", () => {
     const { world, projection, units } = await joined();
     const shown = world.source.shown();
     const frame = units.frame(shown, projection, { seconds: 0, dt: 0, reducedMotion: false, look });
-    expect(frame.units.map((unit) => unit.identity).sort()).toEqual(entitiesOf(projection).map((e) => `unit-${e.kind}-${e.entityId}`).sort());
+    expect(frame.units.map(({ entity }) => `unit-${entity.kind}-${entity.id}`).sort()).toEqual(entitiesOf(projection).map((e) => `unit-${e.kind}-${e.entityId}`).sort());
     expect(frame.imported).toEqual([]);
-    const viewer = frame.units.find((unit) => unit.entity.kind === "player" && unit.entity.id === projection.viewerId)!;
-    expect(viewer.body).toEqual([]);
-    expect(frame.nodes.some((node) => node.id.startsWith(`${viewer.identity}-`))).toBe(false);
+    expect(frame.nodes.some((node) => node.id.startsWith(`unit-player-${projection.viewerId}-`))).toBe(false);
     for (const node of frame.nodes) {
       if (node.geometry.kind === "mesh") { expectValidMesh(node.geometry, node.id); }
     }
@@ -82,7 +79,7 @@ describe("the shared unit presenter in the browser", () => {
     expect(placed.imported).toEqual([]);
     expect(placed.effects).toEqual([]);
     expect(placed.platforms).toEqual([]);
-    const where = (frame: typeof drawn) => frame.units.map(({ entity, identity, feet, centreY, yaw, label, record }) => ({ entity, identity, feet, centreY, yaw, label, record }));
+    const where = (frame: typeof drawn) => frame.units.map(({ entity, feet, centreY, yaw, label, record }) => ({ entity, feet, centreY, yaw, label, record }));
     expect(where(placed)).toEqual(where(drawn));
     expect(placed.kick).toEqual(drawn.kick);
     // Back to whole frames (a fallback to WebGL 2 in place), the bodies are laid out again with their geometry.

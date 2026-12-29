@@ -6,6 +6,7 @@
  * The page owns no rules here: it only shows what the zone reports, pauses, steps and scrubs the
  * recorded ticks of the scenario source, and restarts the lab with another validated setup.
  */
+import { node as element } from "../dom";
 import type { ContentCatalog } from "./catalog";
 import type { ScenarioFrame } from "./scenario-source";
 import { DEFAULT_BLEND, type AnimationBlend, type ViewerAnimation } from "./unit-presenter";
@@ -347,13 +348,6 @@ export type LabViewer = { level: number; health: number; maxHealth: number; reso
   animation: ViewerAnimation | null };
 
 const TIMELINE_TICKS = 150;
-
-export function element<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]):
-  HTMLElementTagNameMap[K] {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-}
 
 export function section(title: string, body: HTMLElement): HTMLDetailsElement {
   const details = element("details", { open: true });

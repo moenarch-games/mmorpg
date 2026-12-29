@@ -3,9 +3,7 @@ import * as THREE from "three";
 import { onceAcrossPasses } from "../src/world/lighting";
 import { ITEM_NODES, figure, heldItemFrames, pose, showInTurn } from "./support/work/unit-held-items";
 
-// The `unit-held-items` budget (#1113, `.performance/contract.json`): the frame's matrix walk recomputes the items a
-// figure shows, not the hidden ones it carries. `support/work/unit-held-items.ts` measures it; `scripts/work-evidence.ts`
-// emits the same measurement.
+// The `unit-held-items` budget of `.performance/contract.json` (#1113).
 describe("unit-held-items", () => {
   test("a warm frame's walk follows the shown items, not the carried ones", () => {
     for (const carried of [4, 16, 64]) {
