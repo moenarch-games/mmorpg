@@ -101,18 +101,8 @@ fn inputs() -> String {
 fn measured_path(kind: Kind, heavy: bool) -> Option<(StrikingPart, u16, Vec<[i32; 3]>)> {
     let plan = kind.body_plan();
     let striking = super::super::manifest::striking_part(plan, heavy)?;
-    let (family, bites) = (family(kind)?, kind.clips().bites?);
-    let attack = if heavy {
-        CreatureAttack::Heavy
-    } else {
-        CreatureAttack::Quick
-    };
-    let contact = mmorpg_core::contact_ticks(family, attack)?;
+    let (attack, contact, timeline) = bite(kind, heavy)?;
     let character = &asset(kind).model;
-    let mut timeline = vec![bites.attacks[usize::from(attack.code())]];
-    if let Some((next, _)) = bites.follow {
-        timeline.push(next);
-    }
     // A monster's path is the tip its kit records the strike at (#1724), where its blow is
     // ([`recorded_strike`]), carried by its striking joint through the clips; that joint has to
     // be the declared part's, or its held weapon's.
@@ -152,7 +142,7 @@ fn measured_path(kind: Kind, heavy: bool) -> Option<(StrikingPart, u16, Vec<[i32
                 kind,
                 &posed(kind, character, clip, time),
                 clip,
-                super::super::manifest::whole_legs(kind),
+                super::super::manifest::fitted_groups(kind),
             )
             .iter()
             .filter(|volume| volume.part == striking.part())

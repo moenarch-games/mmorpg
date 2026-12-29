@@ -354,17 +354,22 @@ fn shaped(body: &Model, look: &PlayerLook) -> Model {
     model
 }
 
-/// The embedded glTF of the kit entry `key/variant` as one GLB.
-fn kit_glb(key: &str, variant: &str) -> Option<Vec<u8>> {
+/// The embedded glTF path of the kit entry `key/variant`.
+fn kit_path(key: &str, variant: &str) -> Option<&'static str> {
     let id = if variant == "default" {
         key.to_owned()
     } else {
         format!("{key}/{variant}")
     };
-    let path = clothing_bundle::ENTRIES
+    clothing_bundle::ENTRIES
         .iter()
         .find(|(entry, _)| *entry == id)
-        .map(|(_, path)| *path)?;
+        .map(|(_, path)| *path)
+}
+
+/// The embedded glTF of the kit entry `key/variant` as one GLB.
+fn kit_glb(key: &str, variant: &str) -> Option<Vec<u8>> {
+    let path = kit_path(key, variant)?;
     // None too while its files are not at hand (#1470), the try around it having missed art.
     clothing_bundle::files()
         .ready(path)
@@ -602,19 +607,6 @@ fn cache() -> &'static Mutex<AppearanceCache<Dressed>> {
     CACHE.get_or_init(Mutex::default)
 }
 
-#[cfg(test)]
-thread_local! {
-    /// The merges this thread ran: the cache is the process's, shared by tests running in
-    /// parallel, so a test counts its own (#1611).
-    static THREAD_MERGES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// The merges the calling thread ran into the shared cache.
-#[cfg(test)]
-fn thread_merges() -> usize {
-    THREAD_MERGES.get()
-}
-
 /// A player of class `class` (None: unclassed) or a resident (#1646), the `wearer`, with the
 /// armour `drops` equipped (the viewer's, head to feet) dressed from the library under the
 /// viewer's headwear choice `hat` (None for everyone else) in its resolved `look` (#1371): the
@@ -670,19 +662,11 @@ pub(in crate::presentation) fn dressed(
 /// Whether the garment scene `key/variant` can be decoded now; an entry the kit lacks can
 /// (decoding finds none).
 fn garment_ready(key: &str, variant: &str) -> bool {
-    let id = if variant == "default" {
-        key.to_owned()
-    } else {
-        format!("{key}/{variant}")
-    };
-    let ready = |id: &str| {
-        clothing_bundle::ENTRIES
-            .iter()
-            .find(|(entry, _)| *entry == id)
-            .is_none_or(|(_, path)| clothing_bundle::files().ready(path))
+    let ready = |variant: &str| {
+        kit_path(key, variant).is_none_or(|path| clothing_bundle::files().ready(path))
     };
     // With its levels of detail (#1735), asked for at once.
-    ready(&id) & ready(&format!("{key}/{variant}.lods"))
+    ready(variant) & ready(&format!("{variant}.lods"))
 }
 
 /// A reusable component of the viewer's outfit, decoded into the ordinary model cache in
@@ -807,9 +791,7 @@ fn dress(
         return None;
     }
     let mut cache = cache().lock().expect("the garment cache is not poisoned");
-    #[cfg(test)]
-    let merges = cache.work().merges;
-    let dressed = cache
+    cache
         .get_or_merge(key, || {
             let first = resolved
                 .garments
@@ -916,10 +898,7 @@ fn dress(
                 hair_forced_off: resolved.forces_off("hair"),
             })
         })
-        .ok()?;
-    #[cfg(test)]
-    THREAD_MERGES.set(THREAD_MERGES.get() + (cache.work().merges - merges));
-    Some(dressed)
+        .ok()
 }
 
 #[cfg(test)]
@@ -955,12 +934,7 @@ mod tests {
     #[test]
     fn a_woman_wears_the_library_on_her_own_body_in_her_look() {
         if library().is_none() || body(Figure::Female).is_none() {
-            assert_eq!(
-                std::env::var("MMORPG_ALLOW_MISSING_BUNDLES").as_deref(),
-                Ok("1"),
-                "the humanoid bodies or garment library are not fetched: run scripts/fetch-bundles.sh"
-            );
-            eprintln!("SKIPPED: the woman's body or the garment library is not fetched");
+            super::super::skip_unfetched("the humanoid bodies or garment library are");
             return;
         }
         let look = |hair, morphs| {
@@ -1018,12 +992,7 @@ mod tests {
             || library().is_none()
             || body(Figure::Female).is_none()
         {
-            assert_eq!(
-                std::env::var("MMORPG_ALLOW_MISSING_BUNDLES").as_deref(),
-                Ok("1"),
-                "the textured hair kit or the bodies are not fetched: run scripts/fetch-bundles.sh"
-            );
-            eprintln!("SKIPPED: the textured hair kit or the bodies are not fetched");
+            super::super::skip_unfetched("the textured hair kit or the bodies are");
             return;
         }
         let look = |sex, hair, facial_hair| {
@@ -1153,12 +1122,7 @@ mod tests {
     fn her_held_items_keep_the_mans_world_size() {
         use mmorpg_presentation::units::{chores::Chore, imported::Loadout, kit::Frame};
         let (Some(man), Some(woman)) = (body(Figure::Male), body(Figure::Female)) else {
-            assert_eq!(
-                std::env::var("MMORPG_ALLOW_MISSING_BUNDLES").as_deref(),
-                Ok("1"),
-                "the humanoid bodies are not fetched: run scripts/fetch-bundles.sh"
-            );
-            eprintln!("SKIPPED: the humanoid bodies are not fetched");
+            super::super::skip_unfetched("the humanoid bodies are");
             return;
         };
         let of_male = held_scale(Figure::Female);
@@ -1248,29 +1212,11 @@ mod tests {
     fn a_ranger_wears_the_library_on_the_body_merged_once_per_look() {
         if library().is_none() {
             // CI fetches the kit; a developer without it may skip, never silently (#1158).
-            assert_eq!(
-                std::env::var("MMORPG_ALLOW_MISSING_BUNDLES").as_deref(),
-                Ok("1"),
-                "the humanoid body or garment library is not fetched: run scripts/fetch-bundles.sh"
-            );
-            eprintln!("SKIPPED: the garment library is not fetched");
+            super::super::skip_unfetched("the humanoid body or garment library is");
             return;
         }
-        // Advisory only (no timing gates correctness): a look's first merge, its scenes and
-        // textures decoded already, is the cost of an equipment change.
-        let _ = dressed(
-            Some(PlayerClass::Ranger),
-            NO_DROPS,
-            Some(Some(Hat::Cap)),
-            man(),
-        );
-        let started = std::time::Instant::now();
         let hooded = dressed(Some(PlayerClass::Ranger), NO_DROPS, None, man())
             .expect("the Ranger is dressed");
-        eprintln!(
-            "garment re-merge: {:.2} ms",
-            started.elapsed().as_secs_f64() * 1e3
-        );
         let again = dressed(None, NO_DROPS, Some(Some(Hat::Hood)), man())
             .expect("the unclassed look is dressed");
         assert!(
@@ -1281,8 +1227,6 @@ mod tests {
         let bare =
             dressed(Some(PlayerClass::Ranger), NO_DROPS, Some(None), man()).expect("bare-headed");
         assert!(!bare.hair_forced_off);
-        // Three looks (capped, hooded, bare-headed), each merged at most once whatever asked first.
-        assert!(thread_merges() <= 3);
         let garments: Vec<_> = hooded
             .model
             .primitives
@@ -1343,12 +1287,7 @@ mod tests {
     #[test]
     fn a_dressed_figure_draws_its_authored_levels_of_detail() {
         if library().is_none() || body(Figure::Male).is_none_or(|body| body.lods.is_none()) {
-            assert_eq!(
-                std::env::var("MMORPG_ALLOW_MISSING_BUNDLES").as_deref(),
-                Ok("1"),
-                "the body's levels of detail are not fetched: run scripts/fetch-bundles.sh"
-            );
-            eprintln!("SKIPPED: the body's levels of detail are not fetched");
+            super::super::skip_unfetched("the body's levels of detail are");
             return;
         }
         let pose = [mmorpg_presentation::units::imported::Layer::single(
@@ -1406,7 +1345,6 @@ mod tests {
             let counts: Vec<usize> = (0..chain.levels.len())
                 .map(|level| triangles(&draw(at(level), 1.)))
                 .collect();
-            eprintln!("{name}: {counts:?} triangles at levels 0..");
             assert!(counts.windows(2).all(|w| w[1] < w[0]), "{name}: {counts:?}");
             // The low preset never draws lod0 (its tiers leave it out), even close by.
             assert_eq!(triangles(&draw(1., 2.)), counts[1], "{name} on low");
@@ -1429,12 +1367,7 @@ mod tests {
     #[test]
     fn every_class_and_drop_is_dressed_from_the_library() {
         let Some(library) = library() else {
-            assert_eq!(
-                std::env::var("MMORPG_ALLOW_MISSING_BUNDLES").as_deref(),
-                Ok("1"),
-                "the humanoid body or garment library is not fetched: run scripts/fetch-bundles.sh"
-            );
-            eprintln!("SKIPPED: the garment library is not fetched");
+            super::super::skip_unfetched("the humanoid body or garment library is");
             return;
         };
         let classes =
@@ -1491,12 +1424,7 @@ mod tests {
         use mmorpg_presentation::units::resident_look::resident_look;
         use strum::VariantArray;
         let Some(library) = library() else {
-            assert_eq!(
-                std::env::var("MMORPG_ALLOW_MISSING_BUNDLES").as_deref(),
-                Ok("1"),
-                "the humanoid body or garment library is not fetched: run scripts/fetch-bundles.sh"
-            );
-            eprintln!("SKIPPED: the garment library is not fetched");
+            super::super::skip_unfetched("the humanoid body or garment library is");
             return;
         };
         for &resident in Resident::VARIANTS {

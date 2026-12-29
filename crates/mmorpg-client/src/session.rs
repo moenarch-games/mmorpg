@@ -143,10 +143,7 @@ pub enum NetworkUpdate {
     Ended(String),
 }
 
-/// Commands to send for one input observation, in order: a selection, a
-/// weapon swing, a spirit release, a cast cancellation, an ability, its
-/// release, an NPC interaction, then the movement commands (a jump, the swim
-/// rise, a move, then a roll).
+/// Commands to send for one input observation, in the order of [`Outgoing::deliver`].
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 struct Outgoing {
     choose: Option<(u8, u8)>,
@@ -180,10 +177,10 @@ impl Outgoing {
             session.send_swing(facing, aim).await?;
         }
         if self.release {
-            session.send_release_spirit().await?;
+            session.send_command(ZoneCommand::ReleaseSpirit).await?;
         }
         if self.cancel {
-            session.send_cancel_cast().await?;
+            session.send_command(ZoneCommand::CancelCast).await?;
         }
         if let Some(lane) = self.guard {
             session.send_command(ZoneCommand::Guard { lane }).await?;
@@ -461,26 +458,6 @@ pub async fn pick_account_character(
     Ok(())
 }
 
-pub async fn run_session_with_characters(
-    session: ClientSession,
-    input: watch::Receiver<PlayerInput>,
-    characters: watch::Receiver<Option<CharacterSelection>>,
-    party: PartyLink,
-    updates: &watch::Sender<NetworkUpdate>,
-    shutdown: oneshot::Receiver<()>,
-) -> Result<(), ClientError> {
-    run_session_with_detail(
-        session,
-        input,
-        characters,
-        party,
-        updates,
-        shutdown,
-        crate::shared_assets::Updates::default(),
-    )
-    .await
-}
-
 pub async fn run_session_with_detail(
     mut session: ClientSession,
     input: watch::Receiver<PlayerInput>,
@@ -733,7 +710,7 @@ async fn run_connected_session(
                 snapshot = session.reconnect() => snapshot,
             };
             let snapshot = match resumed {
-                Ok(snapshot) => snapshot,
+                Ok(snapshot) => Some(snapshot),
                 // A routed session whose host is gone resolves its character's route anew
                 // and claims it there (#1356).
                 Err(_) if session.is_routed() => {
@@ -742,15 +719,7 @@ async fn run_connected_session(
                         _ = &mut shutdown => return Ok(()),
                         rejoined = session.rejoin() => rejoined?,
                     }
-                    loading = crate::shared_assets::Load::idle();
-                    detail_started = false;
-                    detail_pending = false;
-                    announced = false;
-                    last_tick = None;
-                    last_snapshot = Instant::now();
-                    outbox.resume(*input.borrow_and_update());
-                    heartbeat.reset();
-                    continue;
+                    None
                 }
                 Err(error) => return Err(error),
             };
@@ -758,10 +727,12 @@ async fn run_connected_session(
             detail_started = false;
             detail_pending = false;
             announced = false;
-            outbox.observe(&snapshot);
-            last_tick = Some(snapshot.tick);
+            last_tick = snapshot.as_ref().map(|snapshot| snapshot.tick);
             last_snapshot = Instant::now();
-            publish(updates, &mut session, snapshot)?;
+            if let Some(snapshot) = snapshot {
+                outbox.observe(&snapshot);
+                publish(updates, &mut session, snapshot)?;
+            }
             // Read only the current input after recovery; no buffered commands.
             outbox.resume(*input.borrow_and_update());
             heartbeat.reset();
@@ -1075,7 +1046,6 @@ mod tests {
     }
 }
 
-// Independent received-feedback boundary acceptance; no runtime behavior added.
 #[cfg(test)]
 #[path = "../tests/support/session_receipt_acceptance.rs"]
 mod session_receipt_acceptance;

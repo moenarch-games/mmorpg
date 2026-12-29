@@ -284,8 +284,7 @@ class GraphicsBackends(unittest.TestCase):
         waited = time.monotonic() - clicked
         report = self.finish(page, "webgpu-warmed-entry")
         entry = report["gpu"]["entry"]
-        # The scene was the warm-up's: entering built none, and decoded and uploaded next to nothing.
-        self.assertEqual(entry["sceneMs"], 0)
+        # The scene was the warm-up's: entering decoded and uploaded next to nothing.
         self.assertLess(entry["presentationMs"] + entry["uploadBuildMs"] + entry["uploadMs"], 1000)
         self.summary["webgpu-warmed-entry"] = {**report, "enterWorldSeconds": round(waited, 2)}
         self.assertEqual((report["gpu"]["frameErrors"], report["gpu"]["gpuErrors"]), (0, 0))

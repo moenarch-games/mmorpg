@@ -19,8 +19,8 @@ unpublished #27 remote/ordinary action observations do not.
 | --- | --- |
 | Six class/sex appearances | `native_presentation_parity`: real core choices → actual submitted unit draws; historical SceneBox baseline collapses all 15 pairs |
 | All current class/sex/headwear combinations and neutral remote look | `native_unit_frame_parity` + current Pages `unitModel`/`characterLook` generators; invalid headwear rejected |
-| Every current creature template, elite appearance, NPC role | Same frame comparison with actual catalog/spawn identities; hostile/neutral, tapped, selected and initial corpse cases; GPU gallery images |
-| All 34 current prop kinds, not terrain-only success | `native_world_reference`: each prop-kind world differs from an equivalent prop-free world; actual draw comparison; all-kind GPU views |
+| Every current creature template, elite appearance, NPC role | Same frame comparison with actual catalog/spawn identities; hostile/neutral, tapped, selected and initial corpse cases |
+| All 34 current prop kinds, not terrain-only success | `native_world_frame_parity`: actual draw comparison; all-kind GPU views |
 | Authored grass/relief, structures, terrain, roads/shore/water/far ring | Actual shared scenery export through current Pages generators; prop/region frames, material and placement comparisons; existing world/geometry tests; paired region images |
 | Normalized Ranger asset | Exact authored mesh topology/attribute digest and normalized asset identity on actual submitted draws; material/transform comparisons; actual class images |
 | Fog, sky gradient, hemisphere light, sun and full cosmetic day/night | Five cycle phases, repeat endpoint, frozen phases; environment/sky-stop comparison; real GPU lighting/fog/day-night mutations and paired day/night images |
@@ -32,7 +32,7 @@ unpublished #27 remote/ordinary action observations do not.
 | Selection, health bars, occlusion, camera, focus, reconnect/session retirement | Retain `crates/mmorpg-client/tests/native_pointer_contract.md` real-window application journey, `presentation.rs` health/interpolation/reset tests, `connected_world.rs`, native controls tests, and existing GPU health-bar test; independently review migrated picking consumes the actual presented geometry/transforms/sidedness/visibility, including instances |
 | Source/build identity and local edits | Reuse #180 launcher acceptance `scripts/test-dev-native.py` plus actual launcher smoke; preserve executable/source identity in completion evidence |
 
-`native_world_reference` runs the independent current-browser generators, not a
+`native_world_frame_parity` runs the independent current-browser generators, not a
 native producer or copied implementation. It stores geometry digest/bounds/counts
 once per resource and only references/transforms/materials per scene. Per-binary
 `OnceLock` shares its export. No generated export or image is committed.
@@ -52,7 +52,6 @@ any mismatches and fix them; GPU input mutations alone do not prove model parity
 Use an isolated `CARGO_TARGET_DIR`; never overwrite a running user's executable.
 
 ```sh
-cargo test -p mmorpg-client --test presentation native_world_reference:: --locked -- --nocapture
 cargo test -p mmorpg-client --test presentation native_world_frame_parity:: --locked
 cargo test -p mmorpg-client --test presentation native_presentation_parity:: --locked
 MMORPG_SMOKE_FRAME_DIR=/tmp/mmorpg182-final-frames cargo test -p mmorpg-client --lib world_gpu_acceptance --locked -- --ignored --nocapture --test-threads=1
@@ -128,7 +127,7 @@ interior points of both actual 4m terrain-grid triangles in the steepest and
 highest cells. This is independent of the sampler formula. No-viewer frames
 must leave startup initialization pending. Default class appearance is the
 published entry selection: Warden ironcrest helm, Ranger cap, Arcanist hood.
-`Presentation::set_default_appearance(PlayerClass)` supplies that existing
+`Presentation::set_headwear(Some("class"))` supplies that existing
 cosmetic input in actual App startup and gallery; generic `new` and explicit
 `set_headwear(None)` retain their meanings.
 
@@ -159,7 +158,7 @@ and actual paired image review remain obligations; passing compilation is not
 visual evidence.
 
 Creature/NPC matched-gallery viewer input uses the actual entry's default Warden
-headwear through `set_default_appearance`, matching the public App. The subject
+headwear through `set_headwear`, matching the public App. The subject
 records, geometry/material assertions, selected/tapped/dead flags, +250-unit X
 separation and camera remain unchanged; the independent CPU oracle's explicit
 None cases remain required. Public captures inject these exact declared decoded

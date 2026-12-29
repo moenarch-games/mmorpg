@@ -216,17 +216,6 @@ pub fn rung_offset(rungs: &[Rungs], feet: [f64; 3]) -> Option<f64> {
         .map(|(_, ladder)| (feet[1] - ladder.phase).rem_euclid(RUNG_SPACING))
 }
 
-/// Every placed part's levels from the bundle's `climbing-descriptor` attachment JSON.
-///
-/// # Errors
-///
-/// For malformed JSON or levels of detail.
-pub fn descriptor_lods(json: &str) -> Result<Vec<EntryLods>, String> {
-    let value =
-        serde_json::from_str(json).map_err(|error| format!("climbing descriptor: {error}"))?;
-    crate::lod::descriptor_lods(&value)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

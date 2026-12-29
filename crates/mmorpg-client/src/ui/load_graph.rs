@@ -32,8 +32,6 @@ fn tier_colour(tier: Option<Tier>) -> egui::Color32 {
 }
 
 fn megabytes(bytes: u64) -> String {
-    // Shown rounded; exactness beyond a decimal is noise here.
-    #[allow(clippy::cast_precision_loss)]
     let bytes = bytes as f64;
     if bytes >= 1_048_576. {
         format!("{:.1} MB", bytes / 1_048_576.)
@@ -44,16 +42,12 @@ fn megabytes(bytes: u64) -> String {
 
 /// One cell per node, coloured by state.
 fn grid(ui: &mut egui::Ui, states: &str) {
-    // A cell count per row from the width in cells.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let columns = (WIDTH / CELL) as usize;
     let rows = states.chars().count().div_ceil(columns).max(1);
-    #[allow(clippy::cast_precision_loss)]
     let (rect, _) =
         ui.allocate_exact_size(egui::vec2(WIDTH, rows as f32 * CELL), egui::Sense::hover());
     let painter = ui.painter_at(rect);
     for (index, letter) in states.chars().enumerate() {
-        #[allow(clippy::cast_precision_loss)]
         let at = rect.min
             + egui::vec2(
                 (index % columns) as f32 * CELL,
@@ -70,7 +64,6 @@ fn grid(ui: &mut egui::Ui, states: &str) {
 /// The longest loads as bars over time by tier, with the phase changes as lines.
 fn timeline(ui: &mut egui::Ui, summary: &Summary) {
     let spans = &summary.timeline;
-    #[allow(clippy::cast_precision_loss)]
     let height = spans.len().max(1) as f32 * 5. + 14.;
     let (rect, _) = ui.allocate_exact_size(egui::vec2(WIDTH, height), egui::Sense::hover());
     let painter = ui.painter_at(rect);
@@ -79,11 +72,8 @@ fn timeline(ui: &mut egui::Ui, summary: &Summary) {
         .map(|span| span.end_ms.unwrap_or(span.start_ms))
         .chain(summary.phases.iter().map(|(_, at)| *at))
         .fold(1., f64::max);
-    // Screen coordinates from milliseconds.
-    #[allow(clippy::cast_possible_truncation)]
     let x = |ms: f64| rect.min.x + ((ms / end) * f64::from(WIDTH - 2.)) as f32;
     for (row, span) in spans.iter().enumerate() {
-        #[allow(clippy::cast_precision_loss)]
         let y = rect.min.y + row as f32 * 5. + 12.;
         let colour = if span.state == NodeState::Failed {
             state_colour('x')

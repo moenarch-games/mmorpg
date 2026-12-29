@@ -92,9 +92,9 @@ Ti, 1920×1080, 120 frames, medians; triangles are camera plus reflections, then
 
 ruins-glade's figures mostly stood beyond #1709's quarter-pixel distances already; the crowd's
 nearer rows gain most. asset-tooling #1002 moves the switches to about 5 / 10 / 20 m (and adds a
-lod4 and an impostor) in the descriptors alone. `figure_lod_shots` draws the Ranger, the Warden
+lod4 and an impostor) in the descriptors alone. Shots of the Ranger, the Warden
 in plate and a farmer near, just past the first switch and past the last, at their levels and at
-lod0: the pairs match.
+lod0 matched in pairs.
 
 ## Setup
 

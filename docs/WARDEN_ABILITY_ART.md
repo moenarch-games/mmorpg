@@ -38,7 +38,7 @@ Shared convention source revision: `6cc05789dab39cee6758b288f83fb48b4ee6dbdb`.
 
 ## Native reuse (#171)
 
-The native egui/wgpu HUD embeds the same selected 512 px PNG bytes. Its build checks the exact producer manifest, stable IDs, lengths and SHA-256 hashes. The existing egui texture manager receives four color and four grayscale locked textures once; repeated frames reuse them. The PNG decoder has 512×512 dimensions and a 4 MiB allocation limit. Runtime decode failures are cached and displayed beside the bar. No remote fetch or generation is involved.
+The native egui/wgpu HUD embeds the same selected 512 px PNG bytes. The web build checks the exact producer manifest, stable IDs, lengths and SHA-256 hashes for both clients. The existing egui texture manager receives four color and four grayscale locked textures once; repeated frames reuse them. The PNG decoder has 512×512 dimensions and a 4 MiB allocation limit. Runtime decode failures are cached and displayed beside the bar. No remote fetch or generation is involved.
 
 The four painted slots retain their labels, unlock levels, resource tint, cooldown overlays, cast selection and existing semantic slot actions. Charge and other classes show the 64 px files of the `ability-icons` release (#1968) beside their names; an ability without one keeps its text face.
 

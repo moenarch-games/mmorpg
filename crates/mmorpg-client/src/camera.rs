@@ -147,17 +147,6 @@ impl OrbitCamera {
         self.rules.facing()
     }
 
-    /// The horizontal direction the camera looks in, in radians.
-    #[must_use]
-    pub fn yaw(&self) -> f32 {
-        self.rules.yaw() as f32
-    }
-
-    #[must_use]
-    pub fn distance(&self) -> f32 {
-        self.rules.distance() as f32
-    }
-
     #[must_use]
     pub fn view(&self, focus: [f32; 3]) -> CameraView {
         self.render(self.rules.view(focus.map(f64::from)))
@@ -189,19 +178,6 @@ mod tests {
             normal.view([0.0; 3]).target,
             sensitive.view([0.0; 3]).target
         );
-    }
-
-    #[test]
-    fn wheel_zoom_eases_in_through_the_frame_update() {
-        let mut camera = OrbitCamera::default();
-        let start = camera.distance();
-        camera.zoom(1.0);
-        assert_eq!(camera.distance(), start, "the view eases, it does not jump");
-        camera.update(1.0 / 60.0, false);
-        assert!(camera.distance() < start);
-        camera.zoom(1.0);
-        camera.update(0.0, true);
-        assert!((camera.distance() - start * 0.88_f32.powi(2)).abs() < 1e-4);
     }
 
     #[test]

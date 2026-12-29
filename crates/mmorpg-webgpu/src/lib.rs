@@ -478,8 +478,6 @@ impl WorldRenderer {
                 "buildMs": status.build_ms,
                 "renderMs": status.render_ms,
                 "entry": {
-                    "sceneryMs": status.entry.scenery_ms,
-                    "sceneMs": status.entry.scene_ms,
                     "presentationMs": status.entry.presentation_ms,
                     "uploadBuildMs": status.entry.upload_build_ms,
                     "uploadMs": status.entry.upload_ms,

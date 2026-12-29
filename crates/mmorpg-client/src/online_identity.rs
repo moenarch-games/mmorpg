@@ -2,8 +2,7 @@
 use mmorpg_core::CharacterId;
 use std::{
     collections::BTreeMap,
-    fs::{self, File, OpenOptions},
-    io::Write,
+    fs::{self, OpenOptions},
     path::Path,
 };
 const FILE: &str = "online-character-ids.json";
@@ -44,25 +43,10 @@ pub fn for_character(directory: &Path, local_id: &str) -> Result<CharacterId, St
     }
     let mut random = [0_u8; 16];
     getrandom::fill(&mut random).map_err(|error| error.to_string())?;
-    let id = format!(
-        "online-{}",
-        random
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    );
+    let id = format!("online-{}", mmorpg_game_server::guest_access::hex(&random));
     ids.insert(local_id.to_owned(), id.clone());
     let bytes = serde_json::to_vec(&ids).map_err(|error| error.to_string())?;
-    let temporary = directory.join("online-character-ids.tmp");
-    let mut file = File::create(&temporary).map_err(|error| error.to_string())?;
-    file.write_all(&bytes)
-        .and_then(|()| file.sync_all())
-        .map_err(|error| error.to_string())?;
-    fs::rename(temporary, directory.join(FILE)).map_err(|error| error.to_string())?;
-    #[cfg(unix)]
-    File::open(directory)
-        .and_then(|file| file.sync_all())
-        .map_err(|error| error.to_string())?;
+    crate::settings::atomic_write(&directory.join(FILE), &bytes)?;
     CharacterId::new(id).map_err(|error| error.to_string())
 }
 

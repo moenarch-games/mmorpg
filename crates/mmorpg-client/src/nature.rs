@@ -201,11 +201,8 @@ fn sources() -> &'static [Source] {
     })
 }
 
-/// The library's entries: the nature bundle's (`mmorpg_presentation::nature::ENTRIES`), the
-/// climbing kit's (`mmorpg_presentation::climbing::ENTRIES`), the crag kit's modules and outcrops
-/// (`mmorpg_presentation::crag::KIT_ENTRIES`), the settlement props' and every ordinary placed
-/// kit's (the limestone blocks, river stones, meadow, …), then the single-level kits' (`<key>` and
-/// `<key>/<variant>`, [`kit_entries`]), which have no [`lods`].
+/// The library's entries in library-index order: `sources`' keys, then the single-level kits'
+/// (`<key>` and `<key>/<variant>`, [`kit_entries`]), which have no [`lods`].
 #[must_use]
 pub fn entries() -> Vec<&'static str> {
     sources()
@@ -227,39 +224,21 @@ pub fn kit_entry(key: &str) -> Option<usize> {
 /// Every entry's levels of detail from the embedded descriptors.
 #[must_use]
 pub fn lods() -> Vec<EntryLods> {
-    let mut lods = mmorpg_presentation::nature::descriptor_lods(descriptor::DESCRIPTOR)
-        .expect("the embedded nature descriptor is valid");
-    lods.extend(
-        mmorpg_presentation::climbing::descriptor_lods(climbing_descriptor::DESCRIPTOR)
-            .expect("the embedded climbing descriptor is valid"),
-    );
-    lods.extend(
-        mmorpg_presentation::crag::descriptor_lods(crag_descriptor::DESCRIPTOR)
-            .expect("the embedded crag descriptor is valid"),
-    );
-    lods.extend(
-        mmorpg_presentation::settlement_props::descriptor_lods(settlement_descriptor::DESCRIPTOR)
-            .expect("the embedded settlement descriptor is valid"),
-    );
-    lods.extend(
-        mmorpg_presentation::nature::descriptor_lods(gatherables_descriptor::DESCRIPTOR)
-            .expect("the embedded gatherables descriptor is valid"),
-    );
-    lods.extend(
-        mmorpg_presentation::nature::descriptor_lods(fort_descriptor::DESCRIPTOR)
-            .expect("the embedded fort descriptor is valid"),
-    );
-    for (kit, embedded) in mmorpg_presentation::world_dressing::placed_kits()
+    sources()
         .iter()
-        .zip(placed_kits::KITS)
-    {
-        lods.extend(
-            mmorpg_presentation::nature::descriptor_lods(embedded.descriptor).unwrap_or_else(
-                |error| panic!("the embedded {} descriptor is valid: {error}", kit.name),
-            ),
-        );
-    }
-    lods
+        .flat_map(|source| {
+            let lods = match source.descriptor {
+                crag_descriptor::DESCRIPTOR => mmorpg_presentation::crag::descriptor_lods,
+                settlement_descriptor::DESCRIPTOR => {
+                    mmorpg_presentation::settlement_props::descriptor_lods
+                }
+                _ => mmorpg_presentation::nature::descriptor_lods,
+            };
+            lods(source.descriptor).unwrap_or_else(|error| {
+                panic!("the descriptor of {} is valid: {error}", source.keys[0])
+            })
+        })
+        .collect()
 }
 
 /// Which textures a primitive's material samples, by index into [`Library::textures`].
@@ -467,58 +446,37 @@ pub(crate) fn is_training_part(entry: usize, level: usize) -> bool {
     catalog().levels[entry][level].training_part
 }
 
+/// Whether library entry `entry` passes `test`, asked of every entry once and kept in `cache`.
+fn flagged(cache: &OnceLock<Vec<bool>>, entry: usize, test: fn(&str) -> bool) -> bool {
+    let flags = cache.get_or_init(|| entries().into_iter().map(test).collect());
+    flags.get(entry).copied().unwrap_or(false)
+}
+
 /// Whether library entry `entry` is one of the authored fort's pieces (#1742,
 /// `mmorpg_presentation::outpost_kit::FORT_ENTRIES`), whose coarsest level is their shadow and
 /// reflection proxy.
 pub(crate) fn is_fort(entry: usize) -> bool {
     static FORT: OnceLock<Vec<bool>> = OnceLock::new();
-    FORT.get_or_init(|| {
-        entries()
-            .into_iter()
-            .map(mmorpg_presentation::outpost_kit::is_fort)
-            .collect()
-    })
-    .get(entry)
-    .copied()
-    .unwrap_or(false)
+    flagged(&FORT, entry, mmorpg_presentation::outpost_kit::is_fort)
 }
 
 /// Whether library entry `entry` is the meadow kit's grass or flower cards
 /// (`mmorpg_presentation::foliage::PlantKind::Grass`), which review can leave out (#1719).
 pub(crate) fn is_grass(entry: usize) -> bool {
     static GRASS: OnceLock<Vec<bool>> = OnceLock::new();
-    GRASS
-        .get_or_init(|| {
-            entries()
-                .into_iter()
-                .map(|key| {
-                    mmorpg_presentation::foliage::plant_kind(key)
-                        == Some(mmorpg_presentation::foliage::PlantKind::Grass)
-                })
-                .collect()
-        })
-        .get(entry)
-        .copied()
-        .unwrap_or(false)
+    flagged(&GRASS, entry, |key| {
+        mmorpg_presentation::foliage::plant_kind(key)
+            == Some(mmorpg_presentation::foliage::PlantKind::Grass)
+    })
 }
 
 /// Whether library entry `entry` is a meadow or old-growth kit piece, the ground cover an area's
 /// art pass places (#1737, #1750), which review can leave out in a rectangle.
 pub(crate) fn is_ground_cover(entry: usize) -> bool {
     static COVER: OnceLock<Vec<bool>> = OnceLock::new();
-    COVER
-        .get_or_init(|| {
-            entries()
-                .into_iter()
-                .map(|key| {
-                    key.starts_with("greyhaven-meadow.kit.")
-                        || key.starts_with("greyhaven-old-growth.kit.")
-                })
-                .collect()
-        })
-        .get(entry)
-        .copied()
-        .unwrap_or(false)
+    flagged(&COVER, entry, |key| {
+        key.starts_with("greyhaven-meadow.kit.") || key.starts_with("greyhaven-old-growth.kit.")
+    })
 }
 
 pub(crate) fn level_count(entry: usize) -> usize {

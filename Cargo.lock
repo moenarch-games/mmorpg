@@ -3574,7 +3574,6 @@ dependencies = [
  "rustc-hash 2.1.3",
  "serde",
  "serde_json",
- "settings-adapters",
  "settings-core",
  "settings-presentation",
  "sha2 0.11.1",
@@ -6677,16 +6676,6 @@ checksum = "66cf8fedced2fcf12406bcb34223dffb92eaf34908ede12fed414c82b7f00b3e"
 dependencies = [
  "base16ct",
  "serde",
-]
-
-[[package]]
-name = "settings-adapters"
-version = "0.1.0"
-source = "git+https://github.com/moritzbrantner/settings.git?branch=main#9f06ea3520ce954431c18af0c302cd2acaee3c9b"
-dependencies = [
- "serde",
- "settings-core",
- "thiserror 2.0.21",
 ]
 
 [[package]]

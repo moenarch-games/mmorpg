@@ -374,6 +374,36 @@ impl ClientSession {
         self.owner = Some(owner);
     }
 
+    /// A session just welcomed, before its transport is set.
+    fn welcomed(welcome: Welcome, zone_id: ZoneId, content_revision: u64) -> Self {
+        Self {
+            endpoint: None,
+            certificate: None,
+            connection: None,
+            route: None,
+            initial_origin: None,
+            rtc: None,
+            owner: None,
+            reassembler: Mutex::new(SnapshotReassembler::new()),
+            welcome,
+            sequence: 0,
+            facing: 0,
+            observed: AtomicU64::new(0),
+            sheets: std::sync::Mutex::new(SnapshotDecoder::new()),
+            practice: std::sync::Mutex::default(),
+            resume_available: true,
+            zone_id,
+            content_revision,
+            durable_character: false,
+            character_service: None,
+            created_account_character: false,
+            character: None,
+            followed: None,
+            directory: None,
+            prediction: None,
+        }
+    }
+
     pub async fn connect_invite(
         invite: &mmorpg_game_server::invitation::JoinInvite,
         local_id: &str,
@@ -399,32 +429,10 @@ impl ClientSession {
             .map_err(|error| format!("The host could not admit this guest ({error}). Ask the host to approve your guest request, check that the world is running, then retry the invitation."))?;
         let welcome = validate_welcome(*transport.welcome())?;
         let zone_id = ZoneId::new(1);
-        Ok(Self {
-            endpoint: None,
-            certificate: None,
-            connection: None,
-            route: None,
-            initial_origin: None,
-            rtc: Some(Mutex::new(Some(transport))),
-            owner: None,
-            reassembler: Mutex::new(SnapshotReassembler::new()),
-            welcome,
-            sequence: 0,
-            facing: 0,
-            observed: AtomicU64::new(0),
-            sheets: std::sync::Mutex::new(SnapshotDecoder::new()),
-            practice: std::sync::Mutex::default(),
-            resume_available: true,
-            zone_id,
-            content_revision: mmorpg_greyhaven::content_for_zone(zone_id).revision(),
-            durable_character: false,
-            character_service: None,
-            created_account_character: false,
-            character: None,
-            followed: None,
-            directory: None,
-            prediction: None,
-        })
+        let revision = mmorpg_greyhaven::content_for_zone(zone_id).revision();
+        let mut session = Self::welcomed(welcome, zone_id, revision);
+        session.rtc = Some(Mutex::new(Some(transport)));
+        Ok(session)
     }
 
     pub async fn connect(
@@ -450,32 +458,13 @@ impl ClientSession {
             let endpoint = Endpoint::client(config)?;
             let connection = endpoint.connect(route.url.as_str()).await?;
             let welcome = read_welcome(&connection).await?;
-            Ok(Self {
-                endpoint: Some(endpoint),
-                certificate: certificate.map(Path::to_owned),
-                connection: Some(connection),
-                reassembler: Mutex::new(SnapshotReassembler::new()),
-                initial_origin: Some(route.url.origin()),
-                route: Some(route),
-                rtc: None,
-                owner: None,
-                welcome,
-                sequence: 0,
-                facing: 0,
-                observed: AtomicU64::new(0),
-                sheets: std::sync::Mutex::new(SnapshotDecoder::new()),
-                practice: std::sync::Mutex::default(),
-                resume_available: true,
-                zone_id,
-                content_revision,
-                durable_character: false,
-                character_service: None,
-                created_account_character: false,
-                character: None,
-                followed: None,
-                directory: None,
-                prediction: None,
-            })
+            let mut session = Self::welcomed(welcome, zone_id, content_revision);
+            session.endpoint = Some(endpoint);
+            session.certificate = certificate.map(Path::to_owned);
+            session.connection = Some(connection);
+            session.initial_origin = Some(route.url.origin());
+            session.route = Some(route);
+            Ok(session)
         })
         .await
         .map_err(|_| "connection or welcome timed out")?
@@ -956,21 +945,6 @@ impl ClientSession {
         self.welcome.connection_epoch
     }
 
-    /// The largest datagram this connection currently negotiates, or `None`
-    /// when the peer does not support datagrams. Both peers run the pinned
-    /// WebTransport stack with default transport configuration; the host
-    /// observes its own current budget when sending each snapshot.
-    #[must_use]
-    pub fn max_datagram_size(&self) -> Option<usize> {
-        if self.rtc.is_some() {
-            Some(1200)
-        } else {
-            self.connection
-                .as_ref()
-                .and_then(Connection::max_datagram_size)
-        }
-    }
-
     /// Interrupt transport while retaining the in-memory resume identity.
     pub async fn disconnect(&self) {
         self.practice
@@ -1123,11 +1097,6 @@ impl ClientSession {
         Ok(())
     }
 
-    /// One edge-triggered jump; the server ignores it unless grounded.
-    pub async fn send_jump(&mut self) -> Result<(), SessionError> {
-        self.send_command(ZoneCommand::Jump).await
-    }
-
     /// Selects a unit, or clears the selection; the zone validates it.
     pub async fn send_select_target(
         &mut self,
@@ -1144,11 +1113,6 @@ impl ClientSession {
             aim: Some(aim),
         })
         .await
-    }
-
-    /// Asks a dead character to return to the graveyard.
-    pub async fn send_release_spirit(&mut self) -> Result<(), SessionError> {
-        self.send_command(ZoneCommand::ReleaseSpirit).await
     }
 
     /// Chooses the class and sex once; the zone refuses a repeat with an event.
@@ -1168,31 +1132,6 @@ impl ClientSession {
             ability,
             target: None,
             facing: Some(facing),
-        })
-        .await
-    }
-
-    /// Stops the character's own cast or channel.
-    pub async fn send_cancel_cast(&mut self) -> Result<(), SessionError> {
-        self.send_command(ZoneCommand::CancelCast).await
-    }
-
-    /// Claims all remaining rewards from the projected corpse death.
-    pub async fn send_loot(&mut self, claim: mmorpg_core::LootClaim) -> Result<(), SessionError> {
-        self.send_command(ZoneCommand::Loot(claim)).await
-    }
-
-    /// Queues a move within the player's own authoritative bag.
-    pub async fn send_move_item(
-        &mut self,
-        source: u8,
-        destination: u8,
-        quantity: u16,
-    ) -> Result<(), SessionError> {
-        self.send_command(ZoneCommand::MoveItem {
-            source,
-            destination,
-            quantity,
         })
         .await
     }
