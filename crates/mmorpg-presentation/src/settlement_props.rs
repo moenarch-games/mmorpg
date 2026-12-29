@@ -13,88 +13,10 @@ use crate::{
     geometry::Affine,
     geometry::matrix,
     geometry::metres,
-    lod::{EntryLods, Placement},
+    lod::EntryLods,
+    props::{CANVAS, DARK, IRON, WOOD},
     world_dressing,
 };
-
-/// The bundle entries the clients draw, sorted; [`entries`] derives the same list from the
-/// square's content.
-pub const ENTRIES: [&str; 74] = [
-    "settlement.props.apple-crate",
-    "settlement.props.banner-village",
-    "settlement.props.bar-counter",
-    "settlement.props.barrel",
-    "settlement.props.barrel-group",
-    "settlement.props.bed",
-    "settlement.props.beehive-skeps",
-    "settlement.props.bench",
-    "settlement.props.bread-basket",
-    "settlement.props.bunting",
-    "settlement.props.butter-churn",
-    "settlement.props.candelabra",
-    "settlement.props.candles",
-    "settlement.props.cart",
-    "settlement.props.cask-rack",
-    "settlement.props.chair",
-    "settlement.props.cheese-board",
-    "settlement.props.chest",
-    "settlement.props.chopping-block",
-    "settlement.props.cloth-bolts",
-    "settlement.props.crate",
-    "settlement.props.crate-stack",
-    "settlement.props.dresser",
-    "settlement.props.feed-trough",
-    "settlement.props.fence",
-    "settlement.props.firewood",
-    "settlement.props.fish-crate",
-    "settlement.props.fishing-nets",
-    "settlement.props.footbridge",
-    "settlement.props.forge",
-    "settlement.props.grain-sacks",
-    "settlement.props.hanging-meats",
-    "settlement.props.hay-bale",
-    "settlement.props.haystack",
-    "settlement.props.hearth",
-    "settlement.props.hen-coop",
-    "settlement.props.hide-frame",
-    "settlement.props.inn-sign",
-    "settlement.props.jar-shelf",
-    "settlement.props.jetty",
-    "settlement.props.kennel",
-    "settlement.props.lantern-post",
-    "settlement.props.loom",
-    "settlement.props.merchant-scale",
-    "settlement.props.pennant-village",
-    "settlement.props.planter",
-    "settlement.props.plough",
-    "settlement.props.potters-wheel",
-    "settlement.props.pottery",
-    "settlement.props.rowing-boat",
-    "settlement.props.rug",
-    SCARECROW,
-    "settlement.props.settle",
-    "settlement.props.shop-sign-baker",
-    "settlement.props.shop-sign-smith",
-    "settlement.props.shop-sign-tailor",
-    "settlement.props.signpost",
-    "settlement.props.smith-bench",
-    "settlement.props.spit-roast",
-    "settlement.props.stall",
-    "settlement.props.stall-awning",
-    "settlement.props.standing-stone",
-    "settlement.props.table",
-    "settlement.props.vegetable-bed",
-    "settlement.props.wall-shield",
-    "settlement.props.washing-line",
-    "settlement.props.water-trough",
-    "settlement.props.water-wheel",
-    "settlement.props.watermill",
-    "settlement.props.weather-vane",
-    "settlement.props.well",
-    "settlement.props.well-windlass",
-    "settlement.props.wheelbarrow",
-    "settlement.props.windmill",
-];
 
 /// One drawn prop.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -148,13 +70,6 @@ pub fn parts(scenery: &Scenery) -> Vec<Part> {
         .collect()
 }
 
-/// Every placed prop on `scenery` as the native client's placed-kit library takes it: the
-/// props' packaged textures, drawn at their own single level.
-#[must_use]
-pub fn placements(scenery: &Scenery) -> Vec<Placement> {
-    world_dressing::placements(scenery, Kit::SettlementProps)
-}
-
 /// The authored figure that dresses the three live training targets.
 pub const SCARECROW: &str = "settlement.props.scarecrow";
 
@@ -190,10 +105,6 @@ pub fn descriptor_lods(descriptor: &str) -> Result<Vec<EntryLods>, String> {
     crate::lod::single_level_lods(&descriptor)
 }
 
-const WOOD: u32 = 0x8d6641;
-const DARK: u32 = 0x5f4430;
-const CANVAS: u32 = 0xd9cbad;
-const IRON: u32 = 0x55585e;
 const SOIL: u32 = 0x6b5a3e;
 const STRAW: u32 = 0xc9a94e;
 
@@ -201,7 +112,7 @@ const STRAW: u32 = 0xc9a94e;
 /// the zone collides with (`mmorpg_greyhaven::greyhaven_vale::market`), as
 /// `(centre, half extents, colour)` in metres.
 pub(crate) fn fallback(entry: &str) -> Vec<([f64; 3], [f64; 3], u32)> {
-    use mmorpg_greyhaven::greyhaven_vale::market::Item;
+    use mmorpg_greyhaven::greyhaven_vale::village_props::proxies;
     // The footbridge (#828) stands in as its deck, end ramps and rails, in its own frame.
     if entry == "settlement.props.footbridge" {
         return vec![
@@ -238,59 +149,21 @@ pub(crate) fn fallback(entry: &str) -> Vec<([f64; 3], [f64; 3], u32)> {
     if let Some(boxes) = furniture {
         return boxes;
     }
-    // The villages' clutter (#851), as its proxies in the zone.
     let name = entry.strip_prefix("settlement.props.").unwrap_or(entry);
-    let village = {
-        use mmorpg_greyhaven::greyhaven_vale::village_props::{PROPS, SETTLEMENT_PROPS, proxies};
-        if PROPS
-            .iter()
-            .chain(&SETTLEMENT_PROPS)
-            .any(|prop| prop.name == name)
-        {
-            proxies(name)
-        } else {
-            Vec::new()
-        }
-    };
-    if !village.is_empty() {
-        let colour = match name {
-            "haystack" | "hay-bale" | "scarecrow" | "beehive-skeps" => STRAW,
-            "vegetable-bed" => SOIL,
-            "grain-sacks" | "washing-line" | "stall-awning" | "cloth-bolts" | "bunting"
-            | "banner-village" | "pennant-village" | "fishing-nets" | "rug" => CANVAS,
-            "forge" | "well-windlass" | "weather-vane" | "candelabra" | "spit-roast" => IRON,
-            _ => WOOD,
-        };
-        return village
-            .iter()
-            .map(|(centre, half)| (centre.map(metres), half.map(metres), colour))
-            .collect();
-    }
-    let Some(item) = mmorpg_greyhaven::greyhaven_vale::market::SQUARE
-        .iter()
-        .map(|(item, ..)| *item)
-        .find(|item| entry.strip_prefix("settlement.props.") == Some(item.name()))
-    else {
-        return Vec::new();
-    };
-    let colour = match item {
-        Item::Fence | Item::Signpost => DARK,
-        Item::LanternPost => IRON,
-        Item::Planter => SOIL,
+    let colour = match name {
+        // These stand in over structures that draw themselves then (#851).
+        "well" | "standing-stone" => return Vec::new(),
+        "haystack" | "hay-bale" | "scarecrow" | "beehive-skeps" => STRAW,
+        "vegetable-bed" | "planter" => SOIL,
+        "grain-sacks" | "washing-line" | "stall-awning" | "cloth-bolts" | "bunting"
+        | "banner-village" | "pennant-village" | "fishing-nets" => CANVAS,
+        "forge" | "well-windlass" | "weather-vane" | "candelabra" | "spit-roast" => IRON,
+        "fence" | "signpost" => DARK,
         _ => WOOD,
     };
-    item.proxies()
+    proxies(name)
         .iter()
-        .enumerate()
-        .map(|(index, (centre, half))| {
-            // A stall's second proxy is its canvas awning.
-            let colour = if item == Item::Stall && index == 1 {
-                CANVAS
-            } else {
-                colour
-            };
-            (centre.map(metres), half.map(metres), colour)
-        })
+        .map(|(centre, half)| (centre.map(metres), half.map(metres), colour))
         .collect()
 }
 
@@ -301,21 +174,11 @@ mod tests {
     #[test]
     fn every_prop_has_a_fallback() {
         let keys = entries();
-        // The market square's ten, the region's footbridge (#828), the cottages' furniture
-        // (#843), and the villages' clutter and the wells and stones standing in over the
-        // structures (#851), which draw themselves while the props are not drawn, and the second
-        // batch (#891), and the smith's bench (#917).
-        assert_eq!(keys.len(), 74, "{keys:?}");
         let stand_ins = ["settlement.props.well", "settlement.props.standing-stone"];
         assert!(
             keys.iter()
                 .all(|key| stand_ins.contains(key) != !fallback(key).is_empty()),
             "{keys:?}"
         );
-    }
-
-    #[test]
-    fn entries_match_the_square() {
-        assert_eq!(entries(), ENTRIES);
     }
 }

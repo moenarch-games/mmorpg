@@ -1,8 +1,8 @@
 //! Climbing climbable surfaces and free ledge mantling (#490, Atlas 5.1.40).
 //!
-//! **Surfaces.** Zone content marks which collision is climbable ([`ClimbSurfaces`]): static
-//! colliders by ID and stretches of the terrain by XZ rectangle, each with its [`Grip`] (rough
-//! rock, timber, or the rungs of a ladder, rope or vine). Everything else, buildings and towers
+//! **Surfaces.** Zone content marks which static colliders are climbable ([`ClimbSurfaces`]) by
+//! ID, each with its [`Grip`] (rough rock, timber, or the rungs of a ladder, rope or vine).
+//! Everything else, the ground, buildings and towers
 //! included, is not. A player who jumps at a climbable face that continues above their hands,
 //! or who reaches one in the air while pressing forward, holds on and climbs: forward and back
 //! move up and down along the face, strafing moves along it, jumping lets go. There is no
@@ -25,7 +25,7 @@
 use crate::cradle::WALKABLE_UP;
 use crate::physics::{BodyId, CONTACT_OFFSET_UNITS, Vec3i, World};
 use crate::trig::{self, heading};
-use crate::{PLAYER_HALF_EXTENTS_UNITS, XzBounds, ZoneError};
+use crate::{PLAYER_HALF_EXTENTS_UNITS, ZoneError};
 
 /// Climbing up or down moves the body this fast along the face (0.9 m/s).
 pub const CLIMB_SPEED_UNITS_PER_SECOND: i32 = 90;
@@ -48,10 +48,8 @@ pub const MANTLE_FORWARD_UNITS_PER_SECOND: i32 = 210;
 pub const MANTLE_MAX_TICKS: u16 = crate::ticks_from_ms(2_000);
 /// After letting go, a player cannot grab a face again for this long (0.5 s), unless they land.
 pub const RELEASE_TICKS: u16 = crate::ticks_from_ms(500);
-/// At most this many climbable colliders …
+/// At most this many climbable colliders per zone.
 pub const MAX_CLIMBABLE_COLLIDERS: usize = crate::MAX_STATIC_COLLIDERS;
-/// … and terrain stretches per zone.
-pub const MAX_CLIMBABLE_STRETCHES: usize = 64;
 
 /// The landing column stands this far inside the face: the body's radius and 10 cm more.
 const LEDGE_DEPTH_UNITS: f32 = 40.0;
@@ -158,47 +156,30 @@ impl Ledge {
     }
 }
 
-/// Which collision is climbable (#490): static colliders by ID, and stretches of the terrain
-/// (or flat ground) by XZ rectangle, the first stretch containing a point deciding it; `None`
-/// marks a sheer stretch. Everything else is not climbable.
+/// Which collision is climbable (#490): static colliders by ID. Everything else, the ground
+/// included, is not.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ClimbSurfaces {
     colliders: Vec<(u32, Grip)>,
-    terrain: Vec<(XzBounds, Option<Grip>)>,
 }
 
 impl ClimbSurfaces {
-    /// Climbable `colliders` (any order, each ID once) and terrain `stretches` in priority order.
-    pub fn new(
-        mut colliders: Vec<(u32, Grip)>,
-        terrain: Vec<(XzBounds, Option<Grip>)>,
-    ) -> Result<Self, ZoneError> {
+    /// Climbable `colliders` (any order, each ID once).
+    pub fn new(mut colliders: Vec<(u32, Grip)>) -> Result<Self, ZoneError> {
         colliders.sort_by_key(|&(id, _)| id);
-        if colliders.len() > MAX_CLIMBABLE_COLLIDERS || terrain.len() > MAX_CLIMBABLE_STRETCHES {
+        if colliders.len() > MAX_CLIMBABLE_COLLIDERS {
             return Err(ZoneError::new("zone climbable surface capacity reached"));
         }
         if colliders.windows(2).any(|pair| pair[0].0 == pair[1].0) {
             return Err(ZoneError::new("duplicate climbable collider"));
         }
-        if terrain
-            .iter()
-            .any(|(bounds, _)| bounds.min[0] >= bounds.max[0] || bounds.min[1] >= bounds.max[1])
-        {
-            return Err(ZoneError::new("empty climbable terrain stretch"));
-        }
-        Ok(Self { colliders, terrain })
+        Ok(Self { colliders })
     }
 
     /// Climbable colliders, ordered by ID.
     #[must_use]
     pub fn colliders(&self) -> &[(u32, Grip)] {
         &self.colliders
-    }
-
-    /// Terrain stretches in priority order.
-    #[must_use]
-    pub fn terrain(&self) -> &[(XzBounds, Option<Grip>)] {
-        &self.terrain
     }
 
     /// The grip of collider `id`, if it is climbable.
@@ -210,18 +191,9 @@ impl ClimbSurfaces {
             .map(|index| self.colliders[index].1)
     }
 
-    /// The grip of the terrain at `(x, z)`, if it is climbable there.
-    #[must_use]
-    pub fn terrain_at(&self, x: i32, z: i32) -> Option<Grip> {
-        self.terrain
-            .iter()
-            .find(|(bounds, _)| bounds.contains(x, z))
-            .and_then(|&(_, grip)| grip)
-    }
-
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.colliders.is_empty() && self.terrain.is_empty()
+        self.colliders.is_empty()
     }
 }
 
@@ -407,12 +379,10 @@ impl Step {
     }
 }
 
-/// The world the probes look at: the physics, the climbable surfaces and the ground's body
-/// (the terrain shares its ID).
+/// The world the probes look at: the physics and the climbable surfaces.
 pub struct Probe<'a> {
     pub world: &'a World,
     pub surfaces: &'a ClimbSurfaces,
-    pub ground: Option<BodyId>,
     /// The player's own body, which never obstructs it.
     pub body: BodyId,
 }
@@ -486,13 +456,8 @@ fn reach() -> f32 {
 }
 
 impl Probe<'_> {
-    /// The grip of the surface a ray met at `point` on `body`.
-    fn grip(&self, body: BodyId, point: [f32; 3]) -> Option<Grip> {
-        #[allow(clippy::cast_possible_truncation)]
-        let at = |value: f32| value.round() as i32;
-        if Some(body) == self.ground {
-            return self.surfaces.terrain_at(at(point[0]), at(point[2]));
-        }
+    /// The grip of the surface of `body`.
+    fn grip(&self, body: BodyId) -> Option<Grip> {
         u32::try_from(body.0)
             .ok()
             .and_then(|id| self.surfaces.collider(id))
@@ -558,9 +523,9 @@ impl Probe<'_> {
     /// A climbable face in front of the body with more of it above: one to grab.
     fn grabbable(&self, centre: [f32; 3], ahead: [f32; 2]) -> Option<Face> {
         let face = self.face_ahead(centre, ahead, BODY_HEIGHT, WALKABLE_UP)?;
-        self.grip(face.body, face.point)?;
+        self.grip(face.body)?;
         let above = self.face_above(&face, WALKABLE_UP)?;
-        self.grip(above.body, above.point)?;
+        self.grip(above.body)?;
         Some(face)
     }
 
@@ -687,7 +652,7 @@ fn grab(probe: &Probe<'_>, centre: [f32; 3], intent: Intent) -> Step {
     }
     if let Some(face) = probe.grabbable(centre, ahead)
         && let Some(wall) = yaw_into(face.outward)
-        && let Some(grip) = probe.grip(face.body, face.point)
+        && let Some(grip) = probe.grip(face.body)
     {
         return Step {
             traversal: Traversal::Climbing { wall, grip },
@@ -721,7 +686,7 @@ fn climb(probe: &Probe<'_>, centre: [f32; 3], wall: u16, intent: Intent) -> Step
         });
     }
     let ahead = heading(wall);
-    let gripped = |face: Face| Some((face, probe.grip(face.body, face.point)?));
+    let gripped = |face: Face| Some((face, probe.grip(face.body)?));
     let body = probe.face_ahead(centre, ahead, BODY_HEIGHT, HOLD_NORMAL_Y);
     let held = body.and_then(gripped);
     // The face ended or turned sheer: top out onto it if possible.
@@ -760,7 +725,7 @@ fn climb(probe: &Probe<'_>, centre: [f32; 3], wall: u16, intent: Intent) -> Step
     if forward > 0 {
         match probe.face_above(&face, HOLD_NORMAL_Y) {
             // Sheer above: no higher.
-            Some(above) if probe.grip(above.body, above.point).is_none() => forward = 0,
+            Some(above) if probe.grip(above.body).is_none() => forward = 0,
             Some(_) => {}
             // Near the top: pull up onto it once the ledge is in reach.
             None => {

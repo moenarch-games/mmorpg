@@ -662,7 +662,10 @@ impl WorldScene {
         // The crag kit's rock modules over the highland crags (#668).
         placements.extend(mmorpg_presentation::crag::placements(scenery));
         // The market square's wooden props through their packaged PBR materials (#53).
-        placements.extend(mmorpg_presentation::settlement_props::placements(scenery));
+        placements.extend(mmorpg_presentation::world_dressing::placements(
+            scenery,
+            mmorpg_presentation::Kit::SettlementProps,
+        ));
         // The authored fort's pieces, each with its levels of detail (#1742).
         placements.extend(mmorpg_presentation::world_dressing::kit_placements(
             scenery,
