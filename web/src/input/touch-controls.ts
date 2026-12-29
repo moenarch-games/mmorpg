@@ -18,6 +18,8 @@ export type TouchControlsOptions = {
   /** The context interact button: loot, trade, talk, or the Interact ladder's step (#1252). */
   onInteract: () => void;
   onSettings: () => void;
+  /** Shows the list of controls. */
+  onControls: () => void;
   onChat: () => void;
   /** The menu's reset entry: restarts a review scenario or the practice arena, like F9. */
   onReset: () => void;
@@ -31,7 +33,7 @@ export type TouchControlsOptions = {
 /** Stick travel in CSS pixels at full deflection. */
 const STICK_RADIUS_PX = 48;
 
-type MenuAction = GameAction | "settings" | "chat" | "reset";
+type MenuAction = GameAction | "settings" | "chat" | "reset" | "controls";
 
 const MENU_ITEMS: readonly { label: string; action: MenuAction }[] = [
   { label: "Reset", action: "reset" },
@@ -39,6 +41,7 @@ const MENU_ITEMS: readonly { label: string; action: MenuAction }[] = [
   { label: "Character", action: "ui.toggleCharacter" },
   { label: "Quests", action: "ui.toggleQuestLog" },
   { label: "Chat", action: "chat" },
+  { label: "Controls", action: "controls" },
   { label: "Settings", action: "settings" },
   { label: "Characters", action: "ui.leaveWorld" },
 ];
@@ -105,6 +108,8 @@ export class TouchControls {
         this.#menu.hidden = true;
         if (item.action === "settings") {
           this.#options.onSettings();
+        } else if (item.action === "controls") {
+          this.#options.onControls();
         } else if (item.action === "chat") {
           this.#options.onChat();
         } else if (item.action === "reset") {
@@ -299,7 +304,6 @@ export class TouchControls {
         })
         : [];
       entry.replaceChildren(...parts, number);
-      entry.disabled = face === null;
       entry.dataset.empty = String(face === null);
       for (const name of MIRRORED_DATA) {
         entry.removeAttribute(name);

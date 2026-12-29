@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use mmorpg_core::StaticCollider;
-use mmorpg_core::greyhaven_vale::{self, brook, cave, ids, layout, shrine, terrain};
+use mmorpg_greyhaven::greyhaven_vale::{self, brook, cave, ids, layout, shrine, terrain};
 use serde::Deserialize;
 
 use crate::{Biome, Scenery, is_dressing};
@@ -216,7 +216,7 @@ pub fn lock_reasons(scenery: &Scenery, window: SampleWindow) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use mmorpg_core::greyhaven_vale::{paint, terrain};
+    use mmorpg_greyhaven::greyhaven_vale::{paint, terrain};
 
     use super::{locked_cells, parse};
     use crate::greyhaven_vale_scenery;
@@ -239,6 +239,7 @@ mod tests {
 
     #[test]
     fn committed_height_paint_leaves_locked_ground_alone() {
+        mmorpg_greyhaven::install();
         let locked = locked_cells(&greyhaven_vale_scenery());
         // The Outpost, the first thing a lock must protect, is locked at its centre.
         let centre = (2_000 - terrain::ORIGIN[1]) / terrain::STEP * i32::from(terrain::COLUMNS)

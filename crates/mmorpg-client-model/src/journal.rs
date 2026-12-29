@@ -71,7 +71,7 @@ pub fn newly_recorded(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::greyhaven_vale::{self, rares};
+    use mmorpg_greyhaven::greyhaven_vale::{self, rares};
 
     #[test]
     fn the_journal_tells_a_recorded_rares_entry_and_the_others_rumours() {

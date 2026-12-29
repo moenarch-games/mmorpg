@@ -8,6 +8,7 @@ use workload::{SCALE_POINTS, measure};
 
 #[test]
 fn escort_work_follows_the_running_escorts_and_not_the_idle_population() {
+    mmorpg_greyhaven::install();
     let runs: Vec<_> = SCALE_POINTS
         .iter()
         .map(|&(escorts, idle)| ((escorts, idle), measure(escorts, idle).unwrap()))

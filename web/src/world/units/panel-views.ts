@@ -2,10 +2,7 @@ import type { ProjectionView } from "../../replication";
 import type { MinimapRules, PanelViews } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { wasm } from "../../wasm";
 
-export type {
-  AuraRow, AuraRows, DepthsLootRow, DepthsLootRows, DisturbanceArea, LootButton, MinimapDot, MinimapDotClass, MinimapRules,
-  PanelViews, VendorSale, WaystoneOffer,
-} from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
+export type { AuraRow, AuraRows, MinimapDotClass, VendorSale } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
 
 /**
  * The minimap's dot classes and raid disturbance, the unit frames' auras, the waystone panel and the depths loot rows

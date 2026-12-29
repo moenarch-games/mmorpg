@@ -191,7 +191,6 @@ pub struct Line {
 /// A playable zone's outline on the map.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Zone {
-    pub id: String,
     pub name: String,
     pub area: Area,
 }
@@ -322,7 +321,6 @@ impl WorldMap {
                 .iter()
                 .map(|f| {
                     Ok(Zone {
-                        id: text_of(f, "id").unwrap_or_default(),
                         name: text_of(f, "name").unwrap_or_default(),
                         area: polygon(&f["geometry"])?,
                     })
@@ -382,20 +380,6 @@ impl WorldMap {
             biome: region.biome.clone(),
             zone,
         }
-    }
-
-    /// The south-west and north-east corners of all land.
-    #[must_use]
-    pub fn bounds(&self) -> (LonLat, LonLat) {
-        let mut min = [f64::INFINITY; 2];
-        let mut max = [f64::NEG_INFINITY; 2];
-        for r in &self.regions {
-            for axis in 0..2 {
-                min[axis] = min[axis].min(r.area.min[axis]);
-                max[axis] = max[axis].max(r.area.max[axis]);
-            }
-        }
-        (min, max)
     }
 }
 

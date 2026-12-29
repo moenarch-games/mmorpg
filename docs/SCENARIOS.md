@@ -128,7 +128,7 @@ Step outcome tags are `joined`, `applied`, `ignored_stale`, `disconnected`, `res
 | `event` | `event`, `tick` or `by_tick`, optional `entity` | carries a feedback event of that kind (`damage_dealt`, `damage_taken`, `miss`, `died`, `evade`, `error:<code>`) about `entity`: whom the bot hit, who hit it, who died, who evaded, or the target an error concerned |
 | `unit` | `entity` (not `none`), `state`, `tick` or `by_tick` | shows the unit `alive`, `dead` (a corpse or a dead player), `absent`, `in_combat`, `out_of_combat` (alive and not in combat), `evading`, `targets_viewer` or `tapped_by_other` |
 
-Error codes are `no_target`, `out_of_range`, `target_dead`, `not_attackable`, `you_are_dead`, `not_dead`, `invalid_target`, `too_many_intents`, `invalid_inventory_move`, `inventory_full`, `invalid_loot`, `not_loot_owner`, `empty_loot`, `money_overflow`, `no_class`, `not_learned`, `not_ready`, `not_enough_resource`, `stunned`, `already_casting`, `invalid_class`, `not_equippable`, `invalid_vendor`, `not_enough_money`, `chat_throttled`, `invalid_quest`, `quest_log_full` and `quest_incomplete`. Units are named `bot:<name>`, `creature:<id>` (the spawn ID of the vale content) or `npc:<id>`.
+Error codes are `no_target`, `out_of_range`, `not_attackable`, `you_are_dead`, `not_dead`, `invalid_target`, `too_many_intents`, `invalid_inventory_move`, `inventory_full`, `invalid_loot`, `not_loot_owner`, `empty_loot`, `money_overflow`, `no_class`, `not_learned`, `not_ready`, `not_enough_resource`, `stunned`, `already_casting`, `invalid_class`, `not_equippable`, `invalid_vendor`, `not_enough_money`, `chat_throttled`, `invalid_quest`, `quest_log_full` and `quest_incomplete`. Units are named `bot:<name>`, `creature:<id>` (the spawn ID of the vale content) or `npc:<id>`.
 
 A `fight` step sends one control edge with either a fixed `facing` or an `entity` to aim at. Its `input` is the [FightInput wire code](../crates/mmorpg-core/src/fight.rs). Codes 0 and 8 press and release basic attack, 1 and 2 start and release a charge, 3 cancels, 4–7 use the four slots, and 9–12 start placing those slots. Check a fighter's active projected motion with a `unit` expectation using `state = "fighting_pose"` and its return to rest with `state = "resting_pose"`.
 
@@ -169,7 +169,7 @@ Leases are named by identity `(zone, host, epoch)`. `source` and `destination` a
 
 After every step the runner reads the directory, epoch floor and handoff records, then checks:
 
-- `single_writer`: at most one granted lease per zone is currently valid, no zone epoch was granted twice, and every directory owner came from a grant;
+- `single_writer`: no zone epoch was granted twice, which with one directory lease per zone leaves at most one valid writer, and every directory owner came from a grant;
 - `epoch_fenced`: a successful fenced operation presented the current, unexpired epoch; epoch floors never regress; a rejected operation changed no state;
 - `handoff_idempotent`: a transfer keeps its ticket and never regresses, repeating a reached phase changes nothing, and each entity has at most one unfinished transfer;
 - `retire_after_accept`: a transfer is committed, which retires the source, only after acceptance was observed.
@@ -181,19 +181,6 @@ Step lines show owners as `zone<id>=<host>@<epoch><<deadline>`. Violations print
 `mmorpg-scenario load` is the opt-in, wall-clock counterpart: one real WebTransport session per bot to running zone hosts, each claiming a durable character over the character control and sending the native client's command frames (movement, aimed basic attack presses and releases, spirit release), while a loopback relay counts UDP bytes and can add a fixed one-way delay and seeded loss that QUIC itself sees. Mixes are `crowd` (everyone walks the `vale-wolf-hunt` route from the Greyhaven hub and fights the creatures along it and at the Wolfrun den), `dispersed` (roaming between random creature sites) and `seam` (walking back and forth through the Seam Test seam, following each redirect notice to the other host). It reports join time and claim retries, command→acknowledgement latency, projection cadence and the served tick rate, UDP bandwidth, reconnect churn (`--churn-per-minute`, resumed with the reconnect token), cross-zone handoffs, errors, and each character's progression as last shown before it logged out (`mmorpg.load-run/v2`). `--sites N` sets how many creature sites crowd bots share (local density; 1 puts everyone at one site), and the report's `generator` section times the generator's own timers, so a saturated load generator is not mistaken for a slow host. Bots log out at the join rate rather than all at once, and a bot whose host goes silent keeps resuming its session until the host is back (crash and recovery).
 
 `scripts/load-capacity.py` runs it against release hosts on the deployment's storage (`deploy/greyhaven/compose.yaml`: PostgreSQL primary, streaming standby, RustFS), samples the hosts' operator status and `/proc`, compares every committed profile with what its bot was last shown, and can crash and recover a host under load. It refuses to start without a memory cap (`--memory-max 8G` runs it in its own `systemd-run` scope) or a `--max-players` bound: a Greyhaven host takes about a gigabyte at 64 players. `--host-env KEY=VALUE` passes extra environment to the zone hosts only, such as a heap profiler's `LD_PRELOAD` and `MALLOC_CONF` (#1476). For discovery it sweeps one dimension at a time from a base run (`--base crowd:64 --sweep players=64,128,256,512 --refine 2`: population, `sites` density, `hosts` zones sharing the replicated database, `join` login bursts, `churn` reconnects, `dbdelay` database latency, `loss` network loss), stops a sweep at the first run that misses service quality and bisects towards the cliff, stops a run whose zone stalls or whose memory scope fills, and records versioned parameters, a reproduction command, hardware/build/content fingerprints, the load average, the generator's saturation and, with `--diagnostics`, the window's #1496 work counters and timings with every run (`mmorpg.capacity-run/v2`; `--summarize` prints capacity curves). Its results and the method are in [docs/reviews/capacity/README.md](reviews/capacity/README.md). Timings there are evidence, never gates; no CI job runs either tool.
-
-## Party PvE coordination experiment (#1512)
-
-`mmorpg-scenario party-pve` compares the zone's own simulation of an ordinary party fight with a
-client-coordinated candidate. It runs in-process over the same hosted composition as `bots`. A
-party of 1, 2 or 5 Wardens fights the Eastwater Fen pack, replaying one recorded script under
-simulated round trips. In the candidate, the leader's client runs the fight locally while the
-zone batches the party's inputs, confirms the party once per window and stays the one writer.
-`--faults` adds tampered, missing, reordered and duplicate batches, colluding clients, a third
-party, coordinator loss and host recovery. Each run reports deterministic work counters, bytes,
-latencies and corrections, with wall clock as evidence, and ends with `game-server`'s replay
-verification (`mmorpg.party-pve/v1`). The candidate exists only in this tool. The result,
-which keeps the baseline, is in [docs/reviews/party-pve/README.md](reviews/party-pve/README.md).
 
 ## Fight lab (#1906)
 
@@ -211,7 +198,11 @@ length of a fight, the winner's health, and where each weapon's damage came from
 finisher, running, backing, airborne, charged, each ability), as Markdown and JSON (`--out DIR`,
 `mmorpg-fight-lab`); the same `--seed` gives the same table on any `--threads`. `--mirror` fights
 the mirror matches again with the player numbers swapped, and `--trace sword+shield bow` follows
-one fight. The table and what it says are in
+one fight. `--record sword+shield camp fight.json` writes one fight as a headless fight
+(`mmorpg-headless-fight`: the sandbox fight it is, the zone's start and both bots' commands,
+#1785); the combat sandbox's playback bar opens it with *Load*, plays it again through the page's
+own recorder, and its inspector, summary and comparison work on it as on a fight fought in the
+page. The table and what it says are in
 [docs/reviews/fight-lab/README.md](reviews/fight-lab/README.md).
 
 ## Expected outputs

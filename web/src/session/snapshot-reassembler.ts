@@ -160,13 +160,10 @@ export class SnapshotReassembler {
       return null;
     }
 
-    const complete = this.#removePending(tick);
-    if (!complete) {
-      return null;
-    }
-    const frameBytes = new Uint8Array(complete.bytes);
+    this.#removePending(tick);
+    const frameBytes = new Uint8Array(pending.bytes);
     let offset = 0;
-    for (const part of complete.chunks) {
+    for (const part of pending.chunks) {
       if (part) {
         frameBytes.set(part, offset);
         offset += part.byteLength;
@@ -186,10 +183,9 @@ export class SnapshotReassembler {
 
   /** Delivers `frame` and drops every incomplete snapshot at the same or an older tick. */
   #deliver(frame: SnapshotFrame): SnapshotFrame {
-    for (const [tick, pending] of [...this.#pending]) {
+    for (const tick of [...this.#pending.keys()]) {
       if (tick <= frame.tick) {
-        this.#pending.delete(tick);
-        this.#bufferedBytes -= pending.bytes;
+        this.#removePending(tick);
         this.#stats.supersededSnapshots += 1;
       }
     }
@@ -201,8 +197,7 @@ export class SnapshotReassembler {
   #expireIdle(): void {
     for (const [tick, pending] of [...this.#pending]) {
       if (this.#datagrams - pending.lastStoredAt > SNAPSHOT_REASSEMBLY_MAX_IDLE_DATAGRAMS) {
-        this.#pending.delete(tick);
-        this.#bufferedBytes -= pending.bytes;
+        this.#removePending(tick);
         this.#stats.expiredSnapshots += 1;
       }
     }
@@ -219,13 +214,12 @@ export class SnapshotReassembler {
     return true;
   }
 
-  #removePending(tick: bigint): PendingSnapshot | null {
+  #removePending(tick: bigint): void {
     const removed = this.#pending.get(tick);
     if (!removed) {
-      return null;
+      return;
     }
     this.#pending.delete(tick);
     this.#bufferedBytes -= removed.bytes;
-    return removed;
   }
 }

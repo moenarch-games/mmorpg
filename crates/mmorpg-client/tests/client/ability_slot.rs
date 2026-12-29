@@ -3,7 +3,8 @@
 //! spent rage and the global cooldown from the next received projection.
 use mmorpg_client::controls::{ControlAction, NativeControls};
 use mmorpg_client_model::hud::{CombatHud, CooldownKind};
-use mmorpg_core::{EntityRef, ZoneCommand, ZoneId, ZoneSimulation, ZoneSnapshot, greyhaven_vale};
+use mmorpg_core::{EntityRef, ZoneCommand, ZoneId, ZoneSimulation, ZoneSnapshot};
+use mmorpg_greyhaven::greyhaven_vale;
 use std::sync::Arc;
 use winit::keyboard::KeyCode;
 

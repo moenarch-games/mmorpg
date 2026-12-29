@@ -3,33 +3,8 @@ import { contextStack, GAME_ACTION_REGISTRY, GameControls, type ControlScreen, t
 import { bindingProfileKey, loadBindingProfile, saveBindingProfile } from "../src/settings/binding-profiles";
 import { Preferences, SETTING, SETTINGS_DEFINITIONS } from "../src/settings/preferences";
 import { SettingsPanel, type SettingsPanelElements } from "../src/settings/settings-panel";
-
-class MemoryStorage {
-  readonly items = new Map<string, string>();
-  getItem(key: string): string | null {
-    return this.items.get(key) ?? null;
-  }
-  setItem(key: string, value: string): void {
-    this.items.set(key, value);
-  }
-}
-
-class FakeTarget {
-  readonly #listeners = new Map<string, Set<(event: unknown) => void>>();
-  addEventListener(type: string, listener: (event: unknown) => void): void {
-    const listeners = this.#listeners.get(type) ?? new Set();
-    listeners.add(listener);
-    this.#listeners.set(type, listeners);
-  }
-  removeEventListener(type: string, listener: (event: unknown) => void): void {
-    this.#listeners.get(type)?.delete(listener);
-  }
-  emit(type: string, event: unknown): void {
-    for (const listener of this.#listeners.get(type) ?? []) {
-      listener(event);
-    }
-  }
-}
+import { FakeTarget } from "./support/fake-target";
+import { MemoryStorage } from "./support/local-characters";
 
 function keyEvent(code: string, modifiers: Partial<Record<"ctrlKey" | "shiftKey" | "altKey" | "metaKey", boolean>> = {}) {
   const event = {
@@ -211,13 +186,6 @@ describe("graphics quality presets (#1383)", () => {
     expect(preferences.values().temporalAntiAliasing).toBe(false);
     preferences.set(SETTING.antiAliasing, { type: "choice", value: "taa" });
     expect((await Preferences.open(storage)).values().temporalAntiAliasing).toBe(true);
-  });
-
-  test("the browser reads the same preset table as the native client", async () => {
-    const { QUALITY_PRESETS } = await import("../src/settings/preferences");
-    const table = (await import("../../content/settings/graphics-quality.json")).default;
-    expect(QUALITY_PRESETS).toEqual(table.presets as typeof QUALITY_PRESETS);
-    expect(Object.keys(QUALITY_PRESETS)).toEqual(["low", "medium", "high"]);
   });
 });
 

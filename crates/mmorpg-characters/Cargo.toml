@@ -16,6 +16,10 @@ mmorpg-protocol.workspace = true
 postgres = { workspace = true, optional = true }
 mmorpg-postgres = { workspace = true, optional = true }
 
+[dev-dependencies]
+# Greyhaven content for the tests only (#1633).
+mmorpg-greyhaven.workspace = true
+
 [features]
 postgres = ["dep:postgres", "dep:mmorpg-postgres"]
 

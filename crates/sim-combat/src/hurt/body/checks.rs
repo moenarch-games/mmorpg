@@ -50,6 +50,8 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Humanoid holding TwoHanded", "strike-First", "hurt.outside"),
     ("Humanoid holding Unarmed", "strike-Finisher", "hurt.outside"),
     ("Humanoid holding Sword", "strike-First", "hurt.outside"),
+    // The bundles republished on 2026-12-22 put it at 10 cm, 1 cm over (owner decision 2026-12-23).
+    ("Humanoid holding Sword", "strike-First", "hurt.p95"),
     ("Humanoid holding Sword", "strike-Finisher", "hurt.p95"),
     ("Humanoid holding Sword", "strike-Finisher", "hurt.outside"),
     ("Humanoid holding Mace", "strike-Second", "hurt.outside"),
@@ -58,13 +60,10 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Humanoid holding Staff", "strike-Finisher", "hurt.p95"),
     ("Humanoid holding Staff", "strike-Finisher", "hurt.outside"),
     ("Humanoid holding Bow", "strike-Finisher", "hurt.outside"),
-    // #1718 slice 2a holds the spear's haft with the off hand: late in the finisher's recovery the
-    // fitted forearm moves faster than the strike track's keys three ticks apart follow.
     ("Humanoid holding TwoHanded", "strike-Second", "hurt.outside"),
     ("Humanoid holding TwoHanded", "strike-Finisher", "hurt.outside"),
-    // #1802's arc clips (asset-tooling#1066): the wind-ups of Sword_Arc_A and _B sit 17 and 23 cm
-    // off the zone's frame four ticks before contact, and B's fast cut leaves the arm's volume
-    // outside the forearm a tick after it.
+    // #1802's arc clips: their wind-ups sit off the zone's frame four ticks before contact, and
+    // B's fast cut leaves the arm's volume outside the forearm a tick after it.
     ("Humanoid holding Sword", "strike-First", "strike"),
     ("Humanoid holding Sword", "strike-Second", "hurt.outside"),
     ("Humanoid holding Sword", "strike-Second", "strike"),
@@ -72,7 +71,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Rat", "run", "hurt.max"),
     ("Rat", "run", "hurt.outside"),
     ("Boar", "idle", "hurt.p95"),
-    ("Spider", "idle", "hurt.p95"),
     ("Spider", "idle", "hurt.max"),
     ("Spider", "idle", "hurt.outside"),
     ("Spider", "walk", "hurt.max"),
@@ -98,37 +96,24 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Lurker", "idle", "hurt.outside"),
     ("Lurker", "walk", "hurt.p95"),
     ("Lurker", "walk", "hurt.max"),
-    ("Lurker", "walk", "hurt.outside"),
     ("Lurker", "run", "hurt.p95"),
     ("Lurker", "run", "hurt.max"),
-    ("Lurker", "run", "hurt.outside"),
     ("Lurker", "bite-quick", "hurt.p95"),
     ("Lurker", "bite-quick", "hurt.max"),
-    ("Lurker", "bite-quick", "hurt.outside"),
     ("Lurker", "bite-heavy", "hurt.p95"),
     ("Lurker", "bite-heavy", "hurt.max"),
-    ("Lurker", "bite-heavy", "hurt.outside"),
     ("Lurker", "react-FlinchLeft", "hurt.p95"),
     ("Lurker", "react-FlinchLeft", "hurt.max"),
-    ("Lurker", "react-FlinchLeft", "hurt.outside"),
     ("Lurker", "react-FlinchRight", "hurt.p95"),
     ("Lurker", "react-FlinchRight", "hurt.max"),
-    ("Lurker", "react-FlinchRight", "hurt.outside"),
     ("Lurker", "react-Stagger", "hurt.p95"),
     ("Lurker", "react-Stagger", "hurt.max"),
-    ("Lurker", "react-Stagger", "hurt.outside"),
     ("Lurker", "react-Knockback", "hurt.p95"),
     ("Lurker", "react-Knockback", "hurt.max"),
-    ("Lurker", "react-Knockback", "hurt.outside"),
     ("Lurker", "react-Shove", "hurt.p95"),
     ("Lurker", "react-Shove", "hurt.max"),
-    ("Lurker", "react-Shove", "hurt.outside"),
-    ("Lynx", "bite-quick", "hurt.max"),
-    ("Lynx", "bite-heavy", "hurt.max"),
-    ("Adder", "idle", "hurt.p95"),
     ("Adder", "idle", "hurt.max"),
     ("Adder", "idle", "hurt.outside"),
-    ("Adder", "run", "hurt.p95"),
     ("Adder", "run", "hurt.max"),
     ("Adder", "run", "hurt.outside"),
     ("Adder", "bite-quick", "hurt.p95"),
@@ -171,30 +156,28 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Stag", "bite-heavy", "hurt.outside"),
     ("Badger", "idle", "hurt.p95"),
     ("Badger", "idle", "hurt.max"),
-    ("Badger", "walk", "hurt.max"),
-    ("Badger", "run", "hurt.max"),
-    ("Badger", "bite-quick", "hurt.p95"),
-    ("Badger", "bite-quick", "hurt.max"),
-    ("Badger", "bite-heavy", "hurt.p95"),
     ("Badger", "bite-heavy", "hurt.max"),
     ("Toad", "idle", "hurt.p95"),
     ("Toad", "idle", "hurt.max"),
     ("Toad", "walk", "hurt.p95"),
-    ("Toad", "walk", "hurt.max"),
     ("Toad", "run", "hurt.p95"),
     ("Toad", "run", "hurt.max"),
     ("Toad", "run", "hurt.outside"),
+    // On the toad of asset-tooling #1299 a hind-leg capsule stands 57 to 59 % outside the mesh
+    // in every pose, where one did only in the run before. Its leg chain is not refitted yet.
+    ("Toad", "idle", "hurt.outside"),
+    ("Toad", "walk", "hurt.outside"),
+    ("Toad", "bite-quick", "hurt.outside"),
+    ("Toad", "bite-heavy", "hurt.outside"),
     ("Toad", "bite-quick", "hurt.p95"),
     ("Toad", "bite-quick", "hurt.max"),
     ("Toad", "bite-heavy", "hurt.p95"),
     ("Toad", "bite-heavy", "hurt.max"),
     // Their furthest reach ahead is not their blow (#1692 slice 5), so their contact stays the
     // clip's authored one: the rat rears and strikes down (it reaches furthest back in its rest
-    // pose), the lurker sweeps its head aside (furthest at its start) and the badger's flurry
-    // lunges with its claw before it bites (furthest at the claw, 50 ticks before).
+    // pose) and the lurker sweeps its head aside (furthest at its start).
     ("Rat", "bite-heavy", "bite.peak"),
     ("Lurker", "bite-heavy", "bite.peak"),
-    ("Badger", "bite-heavy", "bite.peak"),
     // The zone holds a monster's one standing pose through its idle loop (#1724), whose arms
     // sway: the Mirefin's clawed right hand and the skeleton's left forearm fit standing (16 %,
     // 7 % outside the mesh) and drift past half outside at the sway's peak. An idle loop phased
@@ -204,7 +187,7 @@ const KNOWN: &[(&str, &str, &str)] = &[
     // #1718 slice 3 chains the quadrupeds from their own bones, each segment as thick as the
     // skin weighted to it along it. The wolf's thigh skin is weighted to the bone below its
     // knee, so that long hind segment swells past the thin drawn shank; the rat's legs are
-    // millimetre-thin sticks a capsule rounds out; the lynx's head leaves its ears uncovered.
+    // millimetre-thin sticks a capsule rounds out.
     ("Wolf", "idle", "hurt.outside"),
     ("Wolf", "walk", "hurt.outside"),
     ("Wolf", "run", "hurt.outside"),
@@ -215,26 +198,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Wolf", "react-Stagger", "hurt.outside"),
     ("Wolf", "react-Knockback", "hurt.outside"),
     ("Wolf", "react-Shove", "hurt.outside"),
-    ("Druid wolf form", "idle", "hurt.outside"),
-    ("Druid wolf form", "walk", "hurt.outside"),
-    ("Druid wolf form", "run", "hurt.outside"),
-    ("Druid wolf form", "bite-quick", "hurt.outside"),
-    ("Druid wolf form", "bite-heavy", "hurt.outside"),
-    ("Druid wolf form", "react-FlinchLeft", "hurt.outside"),
-    ("Druid wolf form", "react-FlinchRight", "hurt.outside"),
-    ("Druid wolf form", "react-Stagger", "hurt.outside"),
-    ("Druid wolf form", "react-Knockback", "hurt.outside"),
-    ("Druid wolf form", "react-Shove", "hurt.outside"),
-    ("Druid companion wolf", "idle", "hurt.outside"),
-    ("Druid companion wolf", "walk", "hurt.outside"),
-    ("Druid companion wolf", "run", "hurt.outside"),
-    ("Druid companion wolf", "bite-quick", "hurt.outside"),
-    ("Druid companion wolf", "bite-heavy", "hurt.outside"),
-    ("Druid companion wolf", "react-FlinchLeft", "hurt.outside"),
-    ("Druid companion wolf", "react-FlinchRight", "hurt.outside"),
-    ("Druid companion wolf", "react-Stagger", "hurt.outside"),
-    ("Druid companion wolf", "react-Knockback", "hurt.outside"),
-    ("Druid companion wolf", "react-Shove", "hurt.outside"),
     ("Rat", "idle", "hurt.outside"),
     ("Rat", "bite-quick", "hurt.outside"),
     ("Rat", "bite-heavy", "hurt.outside"),
@@ -243,11 +206,9 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Rat", "react-Stagger", "hurt.outside"),
     ("Rat", "react-Knockback", "hurt.outside"),
     ("Rat", "react-Shove", "hurt.outside"),
-    ("Lynx", "idle", "hurt.max"),
-    ("Lynx", "walk", "hurt.max"),
     // A segment ending at a bone's tip (#1718 slice 3) ends its radius short of it, so its
     // rounded end reaches the drawn tip rather than a radius past it: the stag's antlers spread
-    // beyond its head's ball, and the wolf's, boar's, badger's and ram's ears and paws stand
+    // beyond its head's ball, and the wolf's and boar's ears and paws stand
     // up to a centimetre past their limits.
     ("Wolf", "idle", "hurt.p95"),
     ("Wolf", "walk", "hurt.p95"),
@@ -259,7 +220,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Wolf", "react-Stagger", "hurt.p95"),
     ("Wolf", "react-Knockback", "hurt.p95"),
     ("Wolf", "react-Shove", "hurt.p95"),
-    ("Boar", "idle", "hurt.max"),
     ("Stag", "idle", "hurt.p95"),
     ("Stag", "idle", "hurt.max"),
     ("Stag", "walk", "hurt.p95"),
@@ -270,20 +230,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Stag", "bite-quick", "hurt.max"),
     ("Stag", "bite-heavy", "hurt.p95"),
     ("Stag", "bite-heavy", "hurt.max"),
-    ("Badger", "walk", "hurt.p95"),
-    ("Badger", "run", "hurt.p95"),
-    ("Ram", "idle", "hurt.p95"),
-    ("Druid wolf form", "idle", "hurt.p95"),
-    ("Druid wolf form", "walk", "hurt.p95"),
-    ("Druid wolf form", "run", "hurt.p95"),
-    ("Druid wolf form", "bite-quick", "hurt.p95"),
-    ("Druid wolf form", "bite-heavy", "hurt.p95"),
-    ("Druid wolf form", "react-FlinchLeft", "hurt.p95"),
-    ("Druid wolf form", "react-FlinchRight", "hurt.p95"),
-    ("Druid wolf form", "react-Stagger", "hurt.p95"),
-    ("Druid wolf form", "react-Knockback", "hurt.p95"),
-    ("Druid wolf form", "react-Shove", "hurt.p95"),
-    ("Druid companion wolf", "run", "hurt.p95"),
 ];
 
 /// One failed check.
@@ -568,12 +514,6 @@ fn bodies_agree_with_their_shapes() {
         })
         .map(|(body, clip, check)| format!("({body:?}, {clip:?}, {check:?}),"))
         .collect();
-    // Reported, not failed: the whole-body bounds against the mesh.
-    for body in BODIES {
-        if let Some(margin) = body.bound_margin_cm {
-            println!("{}: bound reach less mesh reach {margin:+} cm", body.body);
-        }
-    }
     assert!(
         new.is_empty(),
         "{} geometry checks fail that are not known exceptions (#1692):\n{}\nPaste-ready:\n{}",

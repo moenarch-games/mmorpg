@@ -36,12 +36,6 @@ impl NameError {
     }
 }
 
-impl std::fmt::Display for NameError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.message())
-    }
-}
-
 fn is_mark(c: char) -> bool {
     matches!(
         get_general_category(c),

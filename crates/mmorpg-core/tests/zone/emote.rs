@@ -1,36 +1,14 @@
 //! Zone emotes (#69) through the public zone API: the `/say` range, the rate
 //! limit shared with chat, ordering under the shared per-tick bound and
 //! canonical continuation of pending and heard emotes.
-use crate::support;
+use super::chat::{crowd, say};
 
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CHAT_INTERVAL_TICKS, ChatChannel, ChatLine, ChatMessage, ChatText, Emote, ErrorCode,
-    MAX_CHAT_PER_TICK, SAY_RANGE_UNITS, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
+    CHAT_INTERVAL_TICKS, ChatLine, ChatMessage, Emote, ErrorCode, MAX_CHAT_PER_TICK,
+    SAY_RANGE_UNITS, ZoneCommand, ZoneEvent, ZoneSimulation,
 };
-use support::arena;
-
-fn say(line: &str) -> ZoneCommand {
-    ZoneCommand::Chat {
-        channel: ChatChannel::Say,
-        text: ChatText::new(line).unwrap(),
-    }
-}
-
-/// Players 1..=`count` restored at the given XZ positions on flat ground.
-fn crowd(positions: &[[i32; 2]]) -> ZoneSimulation {
-    let mut zone =
-        ZoneSimulation::with_content(ZoneId::new(1), arena::arena(vec![], vec![], vec![])).unwrap();
-    for id in 1..=positions.len() {
-        zone.add_player(u32::try_from(id).unwrap()).unwrap();
-    }
-    let mut state = zone.snapshot().unwrap();
-    for (player, position) in state.players.iter_mut().zip(positions) {
-        player.position = mmorpg_core::physics::from_units([position[0], 90, position[1]]);
-    }
-    ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap()
-}
 
 fn heard(zone: &ZoneSimulation, player: u32) -> Vec<ChatLine> {
     zone.snapshot_for_player(player).unwrap().chat

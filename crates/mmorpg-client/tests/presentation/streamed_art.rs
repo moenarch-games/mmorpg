@@ -3,9 +3,8 @@
 //! before it was handed over. `bundled::withhold` makes this thread such a page: reading a
 //! withheld file panics here as it does there.
 use mmorpg_client::{bundled, camera::OrbitCamera, presentation::Presentation, world::WorldScene};
-use mmorpg_core::{
-    EntityRef, PlayerClass, Sex, ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale,
-};
+use mmorpg_core::{EntityRef, PlayerClass, Sex, ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -97,6 +96,7 @@ fn units_are_drawn_once_their_art_is_handed_over_and_not_before() {
 
 #[test]
 fn the_page_can_build_the_world_and_request_a_single_coarse_level() {
+    mmorpg_greyhaven::install();
     use mmorpg_client::{ground, nature};
     use mmorpg_presentation::ground::Layer;
 

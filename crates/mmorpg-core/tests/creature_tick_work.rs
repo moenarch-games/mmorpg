@@ -3,6 +3,8 @@
 //! buffers; a warm tick allocates the same whatever the idle population.
 #[path = "support/creature_tick.rs"]
 mod creature_tick;
+#[path = "support/work_ground.rs"]
+mod work_ground;
 
 use creature_tick::{SCALE_POINTS, measure, warm_zone};
 

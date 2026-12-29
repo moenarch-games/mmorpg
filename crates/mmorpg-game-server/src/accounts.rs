@@ -547,16 +547,16 @@ impl AccountAdmission {
         let now = (self.clock)();
         let principal = {
             let mut sessions = self.sessions.lock().map_err(|_| refuse("unavailable"))?;
-            let binding = sessions
-                .bindings
-                .get_mut(&(id.clone(), context.player_id))
-                .filter(|binding| binding.principal.is_some())
-                .ok_or_else(|| refuse("authenticate with your account first"))?;
-            binding.last_seen = now;
-            binding
-                .principal
-                .clone()
-                .ok_or_else(|| refuse("unavailable"))?
+            let Some(Binding {
+                principal: Some(principal),
+                last_seen,
+                ..
+            }) = sessions.bindings.get_mut(&(id.clone(), context.player_id))
+            else {
+                return Err(refuse("authenticate with your account first"));
+            };
+            *last_seen = now;
+            principal.clone()
         };
         if now > principal.expires_at.saturating_add(CLOCK_LEEWAY_SECS) {
             return Err(refuse("account authentication expired; authenticate again"));
@@ -615,23 +615,34 @@ impl AccountAdmission {
     }
 }
 
+/// `settings`' verifier with the issuer's keys over HTTPS. Unavailable keys do not stop
+/// `service`; its `requests` fail closed until a refresh loads them.
+#[cfg(feature = "postgres")]
+pub async fn connect_verifier(
+    settings: OidcSettings,
+    service: &str,
+    requests: &str,
+) -> Result<IdTokenVerifier, String> {
+    let issuer = settings.issuer.clone();
+    let verifier = IdTokenVerifier::remote(settings, tokio::runtime::Handle::current())?;
+    match verifier.refresh().await {
+        Ok(keys) => eprintln!("{service}: {keys} signing keys from {issuer}."),
+        Err(error) => eprintln!(
+            "{service}: signing keys unavailable ({error}); {requests} fail until they load."
+        ),
+    }
+    Ok(verifier)
+}
+
 /// The production admission of a durable host: the issuer's keys over HTTPS and the
-/// rosters in the character database at `database_url`. Unavailable keys do not stop
-/// the host; sign-ins fail closed until a refresh loads them.
+/// rosters in the character database at `database_url`.
 #[cfg(feature = "postgres")]
 pub async fn connect(
     settings: OidcSettings,
     database_url: String,
     timeout: Duration,
 ) -> Result<AccountAdmission, String> {
-    let issuer = settings.issuer.clone();
-    let verifier = IdTokenVerifier::remote(settings, tokio::runtime::Handle::current())?;
-    match verifier.refresh().await {
-        Ok(keys) => eprintln!("Account authentication: {keys} signing keys from {issuer}."),
-        Err(error) => eprintln!(
-            "Account authentication: signing keys unavailable ({error}); sign-ins fail until they load."
-        ),
-    }
+    let verifier = connect_verifier(settings, "Account authentication", "sign-ins").await?;
     let roster = tokio::task::spawn_blocking(move || {
         mmorpg_characters::PostgresRoster::connect(&database_url, timeout)
     })
@@ -703,6 +714,7 @@ fn random_character_id() -> Result<CharacterId, ControlServiceError> {
 
 /// Character control behind account authentication. Without accounts it passes
 /// everything through, so a host's control type is the same either way.
+#[derive(Clone)]
 pub(crate) struct AccountControl<C> {
     inner: C,
     accounts: Option<Arc<AccountAdmission>>,
@@ -711,15 +723,6 @@ pub(crate) struct AccountControl<C> {
 impl<C> AccountControl<C> {
     pub fn new(inner: C, accounts: Option<Arc<AccountAdmission>>) -> Self {
         Self { inner, accounts }
-    }
-}
-
-impl<C: Clone> Clone for AccountControl<C> {
-    fn clone(&self) -> Self {
-        Self {
-            inner: self.inner.clone(),
-            accounts: self.accounts.clone(),
-        }
     }
 }
 

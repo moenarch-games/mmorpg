@@ -207,7 +207,7 @@ The audit now also generates each body plan's **body description** (Atlas 5.2.i1
 `sim-combat`'s `hurt::body`, beside the pose and track tables it adds to:
 
 - `crates/sim-combat/src/hurt/body/description.rs`: the idle footprint, each creature attack's
-  striking-part path per tick, each basic strike's drawn blade per played tick, and the manifest's
+  striking-part path per tick, and the manifest's
   values (striking parts, collision shape kind, one height per body).
 - `crates/sim-combat/src/hurt/body/agreement.rs`: per body and clip, how far the zone's shapes are
   from the drawn body (the numbers of [report.md](report.md), with the frame each is worst at),
@@ -341,7 +341,7 @@ Each two-joint leg is now two volumes, its upper leg and its lower leg, split at
 its bends (the manifest's `groups`): the quadrupeds at the knee and hock, the wolf and stag
 there too with their IK paws still unlisted, the lynx's hind legs and the rat's and toad's feet
 at the paw, the spider's eight legs at the knee (19 volumes, so a body holds up to 20). The
-crayfish, bat and adder keep theirs. Bites still strike from the whole-leg fit (`whole_legs`),
+crayfish, bat and adder keep theirs. Bites still strike from the whole-leg fit (`fitted_groups`),
 so every blow point is unchanged until slice 5 declares the striking part; a creature's attack
 track is now keyed every tick, as a reaction's is, since a blend over three ticks trailed the
 thinner shins.

@@ -22,9 +22,10 @@ repeat reproduced exactly.
 
 ## What ran
 
-`mmorpg-scenario party-pve` (`crates/mmorpg-scenarios/src/party_pve.rs`) drives the hosted zone
+The tool was removed after the experiment (#2023); commit `07e15932` is the last one with it.
+`mmorpg-scenario party-pve` (`crates/mmorpg-scenarios/src/party_pve.rs`) drove the hosted zone
 composition the `bots` runner uses: Greyhaven through `ZoneGameServerAdapter` in `game-server`'s
-`MatchRuntime`, with replay capture. It builds no other simulation.
+`MatchRuntime`, with replay capture. It built no other simulation.
 
 - **Fight.** One, two or five level 4 Wardens fight the Eastwater Fen pack.
   The current runner equips the Worn Dagger from the starter bag and taps the basic attack
@@ -179,6 +180,8 @@ was built or measured:
 - Corrections are counted on the coordinator's client only; peers' presentation is not scored.
 
 ## Reproduce
+
+Check out `07e15932` first; later commits no longer have the tool.
 
 ```sh
 cargo build --release -p mmorpg-scenarios --locked

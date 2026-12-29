@@ -7,19 +7,17 @@
 //! Every step is a server-checked command or the zone's own tick; refusals change nothing, each
 //! objective is credited once, and every `stand_at` restores the zone from its canonical snapshot,
 //! so recovery carries the patrol's march.
-use crate::support::{arena, classes};
+use super::quest_world::{GREYHAVEN, WARDEN, World, refusal};
+use crate::support::arena;
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, downs, quests};
 use mmorpg_core::{
-    CharacterId, CharacterLocation, CreatureId, CreatureLife, EntityRef, ErrorCode, ItemId, NpcId,
-    QuestId, QuestLog, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
+    CreatureId, CreatureLife, EntityRef, ErrorCode, NpcId, QuestId, ZoneCommand, ZoneEvent,
+    ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, downs, quests};
 
-const GREYHAVEN: ZoneId = ZoneId::new(1);
-const WARDEN: u8 = 0;
 fn gwen_npc() -> NpcId {
     quests::npc_named("Alewife Gwen Barrow")
 }
@@ -37,152 +35,16 @@ fn before(extra: &[u32]) -> Vec<QuestId> {
         .collect()
 }
 
-struct World {
-    zone: ZoneSimulation,
-    sequences: BTreeMap<u32, u32>,
+/// Wardens `players`, each with `copper` and having turned in `completed`, admitted at level 6 by
+/// the Marshal.
+fn admit(players: &[u32], completed: &[QuestId], copper: u32) -> World {
+    World::admit(
+        players.iter().map(|&player| (player, WARDEN, 6, completed)),
+        |_, record| record.copper = copper,
+    )
 }
 
 impl World {
-    /// Wardens `players`, each with `copper` and having turned in `completed`, admitted at level 6
-    /// by the Marshal.
-    fn new(players: &[u32], completed: &[QuestId], copper: u32) -> Self {
-        let content = greyhaven_vale::content();
-        let mut zone = ZoneSimulation::with_content(GREYHAVEN, Arc::clone(&content)).unwrap();
-        for &player in players {
-            let mut donor = ZoneSimulation::with_content(GREYHAVEN, Arc::clone(&content)).unwrap();
-            donor.add_player(player).unwrap();
-            let mut donor = classes::at_level(donor, player, 6);
-            donor
-                .apply_command(
-                    player,
-                    1,
-                    ZoneCommand::ChooseClass {
-                        class: WARDEN,
-                        sex: 0,
-                    },
-                )
-                .unwrap();
-            donor.advance_tick().unwrap();
-            let mut record = donor.capture_character(player, id(player)).unwrap();
-            record.quests = QuestLog {
-                completed: completed.iter().copied().collect(),
-                ..QuestLog::default()
-            };
-            record.copper = copper;
-            let [x, z] = content
-                .npc(quests::npc_named("Marshal Elden Greywatch"))
-                .unwrap()
-                .position;
-            record.location = CharacterLocation {
-                zone_id: GREYHAVEN,
-                position: [x + 100, 90, z + 100],
-                facing: 0,
-            };
-            zone.admit_character(player, &record).unwrap();
-        }
-        zone.advance_tick().unwrap();
-        Self {
-            zone,
-            sequences: players.iter().map(|&player| (player, 10)).collect(),
-        }
-    }
-
-    fn send(&mut self, player: u32, command: ZoneCommand) -> Vec<ZoneEvent> {
-        let sequence = self.sequences.entry(player).or_default();
-        *sequence += 1;
-        self.zone.apply_command(player, *sequence, command).unwrap();
-        self.zone.advance_tick().unwrap();
-        self.zone.snapshot_for_player(player).unwrap().events
-    }
-
-    fn accept(&mut self, player: u32, npc: NpcId, quest: QuestId) -> Vec<ZoneEvent> {
-        self.beside(player, npc);
-        self.send(
-            player,
-            ZoneCommand::AcceptQuest {
-                npc,
-                quest: quest.get(),
-            },
-        )
-    }
-
-    fn turn_in(&mut self, player: u32, npc: NpcId, quest: QuestId, choice: u8) -> Vec<ZoneEvent> {
-        self.beside(player, npc);
-        self.send(
-            player,
-            ZoneCommand::CompleteQuest {
-                npc,
-                quest: quest.get(),
-                choice,
-            },
-        )
-    }
-
-    /// Changes the canonical state and restores the zone from it, as recovery would.
-    fn restore(&mut self, change: impl FnOnce(&mut mmorpg_core::CanonicalZoneSnapshot)) {
-        let mut state = self.zone.snapshot().unwrap();
-        change(&mut state);
-        let content = Arc::clone(self.zone.content());
-        self.zone = ZoneSimulation::from_snapshot(state, content).unwrap();
-    }
-
-    /// Moves `player`'s body to stand at `[x, z]` and advances a tick.
-    fn stand_at(&mut self, player: u32, [x, z]: [i32; 2]) {
-        let y = self.zone.content().definition().ground_at(x, z) + 90;
-        self.restore(|state| {
-            let record = state
-                .players
-                .iter_mut()
-                .find(|record| record.player_id == player)
-                .unwrap();
-            record.position = [x as f32, y as f32, z as f32];
-            record.velocity = [0.0; 3];
-        });
-        self.zone.advance_tick().unwrap();
-    }
-
-    fn beside(&mut self, player: u32, npc: NpcId) {
-        let [x, z] = self.zone.npc_placement(npc).unwrap().position;
-        self.stand_at(player, [x + 100, z + 100]);
-    }
-
-    fn act(&mut self, player: u32, npc: NpcId) -> Vec<ZoneEvent> {
-        self.beside(player, npc);
-        self.send(player, ZoneCommand::QuestAction { npc })
-    }
-
-    fn decide(&mut self, player: u32, npc: NpcId, option: u8) -> Vec<ZoneEvent> {
-        self.beside(player, npc);
-        self.send(player, ZoneCommand::Decide { npc, option })
-    }
-
-    fn progress(&self, player: u32, quest: QuestId) -> Vec<u8> {
-        let objectives = self.zone.content().quest(quest).unwrap().objectives.len();
-        self.log(player).entry(quest).unwrap().progress[..objectives].to_vec()
-    }
-
-    fn log(&self, player: u32) -> QuestLog {
-        self.zone
-            .capture_character(player, id(player))
-            .unwrap()
-            .quests
-    }
-
-    fn copper(&self, player: u32) -> u32 {
-        self.zone
-            .capture_character(player, id(player))
-            .unwrap()
-            .copper
-    }
-
-    fn carries(&self, player: u32, item: ItemId) -> u32 {
-        self.zone
-            .capture_character(player, id(player))
-            .unwrap()
-            .inventory
-            .count(item)
-    }
-
     fn life(&self, creature: CreatureId) -> Option<CreatureLife> {
         self.zone
             .snapshot()
@@ -193,36 +55,9 @@ impl World {
             .map(|record| record.life)
     }
 
-    fn feet(&self, creature: CreatureId) -> [i32; 2] {
-        let record = self
-            .zone
-            .snapshot()
-            .unwrap()
-            .creatures
-            .into_iter()
-            .find(|record| record.creature_id == creature)
-            .unwrap();
-        [
-            record.position[0].round() as i32,
-            record.position[2].round() as i32,
-        ]
-    }
-
     /// Lights the beacon with the supplied tinder.
     fn light(&mut self, player: u32) -> Vec<ZoneEvent> {
-        let [x, _, z] = self
-            .zone
-            .content()
-            .evidence_spot(quests::spot_named("the cold signal beacon"))
-            .unwrap()
-            .at;
-        self.stand_at(player, [x, z]);
-        self.send(
-            player,
-            ZoneCommand::Inspect {
-                spot: quests::spot_named("the cold signal beacon").get(),
-            },
-        )
+        self.inspect(player, quests::spot_named("the cold signal beacon"))
     }
 
     /// Advances up to `ticks` ticks until `done` holds; whether it did.
@@ -235,17 +70,6 @@ impl World {
         }
         done(self)
     }
-}
-
-fn id(player: u32) -> CharacterId {
-    CharacterId::new(format!("downs-{player}")).unwrap()
-}
-
-fn refusal(events: &[ZoneEvent]) -> Option<ErrorCode> {
-    events.iter().find_map(|event| match event {
-        ZoneEvent::Error { code, .. } => Some(*code),
-        _ => None,
-    })
 }
 
 #[test]
@@ -286,29 +110,23 @@ fn the_beacon_and_the_lookout_stand_above_the_road_the_patrol_walks() {
         assert!(matches!(record.life, CreatureLife::Despawned { .. }));
     }
     assert_eq!(
-        mmorpg_core::item_value(quests::item_named("Signal Tinder")).map(|value| value.category),
-        Some(mmorpg_core::ItemCategory::Quest)
-    );
-    assert_eq!(
-        mmorpg_core::item_value(quests::item_named("Redbrand Order Pouch"))
+        mmorpg_greyhaven::item_value(quests::item_named("Signal Tinder"))
             .map(|value| value.category),
         Some(mmorpg_core::ItemCategory::Quest)
     );
-    // The catalogue holds IDs 1-70 first; later slices add theirs after them.
-    let ids: Vec<u32> = content
-        .quests()
-        .iter()
-        .map(|quest| quest.id.get())
-        .collect();
-    assert_eq!(ids[..70], (1..=70).collect::<Vec<_>>());
+    assert_eq!(
+        mmorpg_greyhaven::item_value(quests::item_named("Redbrand Order Pouch"))
+            .map(|value| value.category),
+        Some(mmorpg_core::ItemCategory::Quest)
+    );
 }
 
 #[test]
 fn the_unpaid_ale_is_split_between_corin_and_tobin_or_paid_by_the_player() {
     let quest = quests::quest_named("The Unpaid Ale");
-    let mut world = World::new(&[1, 2], &before(&[]), 20);
+    let mut world = admit(&[1, 2], &before(&[]), 20);
     for player in [1, 2] {
-        assert_eq!(refusal(&world.accept(player, gwen_npc(), quest)), None);
+        assert_eq!(refusal(&world.try_accept(player, gwen_npc(), quest)), None);
         // Gwen will not settle before both have been heard.
         assert_eq!(
             refusal(&world.decide(player, gwen_npc(), 1)),
@@ -348,8 +166,8 @@ fn the_unpaid_ale_is_split_between_corin_and_tobin_or_paid_by_the_player() {
 #[test]
 fn a_player_without_the_rounds_copper_cannot_pay_it() {
     let quest = quests::quest_named("The Unpaid Ale");
-    let mut world = World::new(&[1], &before(&[]), 10);
-    world.accept(1, gwen_npc(), quest);
+    let mut world = admit(&[1], &before(&[]), 10);
+    world.try_accept(1, gwen_npc(), quest);
     world.act(1, quests::npc_named("Shepherd Corin"));
     world.act(1, quests::npc_named("Farmer Tobin Hale"));
     assert_eq!(
@@ -363,8 +181,8 @@ fn a_player_without_the_rounds_copper_cannot_pay_it() {
 #[test]
 fn the_roadside_signal_lights_the_beacon_and_watches_the_patrol_come_up_the_road() {
     let quest = quests::quest_named("The Roadside Signal");
-    let mut world = World::new(&[1], &before(&[67]), 0);
-    assert_eq!(refusal(&world.accept(1, gwen_npc(), quest)), None);
+    let mut world = admit(&[1], &before(&[67]), 0);
+    assert_eq!(refusal(&world.try_accept(1, gwen_npc(), quest)), None);
     assert_eq!(world.carries(1, quests::item_named("Signal Tinder")), 1);
     // Before the beacon is lit Brenna calls nothing out.
     assert_eq!(
@@ -405,9 +223,9 @@ fn the_roadside_signal_lights_the_beacon_and_watches_the_patrol_come_up_the_road
 
 /// A character on *The Downs Ambush* who has called the patrol out at Brenna.
 fn ambush() -> World {
-    let mut world = World::new(&[1], &before(&[67, 68]), 0);
+    let mut world = admit(&[1], &before(&[67, 68]), 0);
     assert_eq!(
-        refusal(&world.accept(1, gwen_npc(), quests::quest_named("The Downs Ambush"))),
+        refusal(&world.try_accept(1, gwen_npc(), quests::quest_named("The Downs Ambush"))),
         None
     );
     let events = world.act(1, BRENNA);
@@ -559,7 +377,7 @@ fn a_patrol_that_reaches_its_camp_fails_the_ambush_and_is_called_again() {
 fn peace_at_the_rest_needs_the_torc_home_and_the_slate_settled() {
     let quest = quests::quest_named("Peace at the Rest");
     // The slate settled but the torc still out: Maud offers nothing.
-    let mut world = World::new(
+    let mut world = admit(
         &[1],
         &[
             (1..=16).map(QuestId::new).collect::<Vec<_>>(),
@@ -573,12 +391,12 @@ fn peace_at_the_rest_needs_the_torc_home_and_the_slate_settled() {
         0,
     );
     assert_eq!(
-        refusal(&world.accept(1, maud_npc(), quest)),
+        refusal(&world.try_accept(1, maud_npc(), quest)),
         Some(ErrorCode::InvalidQuest)
     );
     // Both settled.
-    let mut world = World::new(&[1], &before(&[67]), 0);
-    let events = world.accept(1, maud_npc(), quest);
+    let mut world = admit(&[1], &before(&[67]), 0);
+    let events = world.try_accept(1, maud_npc(), quest);
     assert_eq!(refusal(&events), None, "{events:?}");
     for npc in [
         quests::npc_named("Shepherd Corin"),

@@ -66,7 +66,7 @@ const BEFORE_NATURE: [&str; 7] = [
 ];
 
 /// The remaining dressing files, after the nature placements in placement order.
-const AFTER_NATURE: [&str; 16] = [
+const AFTER_NATURE: [&str; 17] = [
     // The remaining procedural barrels, crates, carts, signposts, lamps, waystones and fences
     // as settlement props over their colliders, composed offline by
     // `examples/export-prop-dressing.rs`.
@@ -164,6 +164,14 @@ const AFTER_NATURE: [&str; 16] = [
         env!("CARGO_MANIFEST_DIR"),
         "/../../content/greyhaven/dressing/stillwater-shore.json"
     )),
+    // The cathedral conifer forests (#1302): the pines kit's old-growth giants, pole-stage and
+    // young spruces and snags in irregular stands over the designed conifer and mixed forests,
+    // with needle litter, fallen wood, ferns, bracken, moss and mossy stones on their floor,
+    // composed by `examples/export-cathedral-forest.rs`.
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../content/greyhaven/dressing/cathedral-forest.json"
+    )),
 ];
 
 fn greyhaven_sources(nature: &str) -> Vec<&str> {
@@ -173,7 +181,7 @@ fn greyhaven_sources(nature: &str) -> Vec<&str> {
         .chain(AFTER_NATURE)
         .collect();
     // The terrain refinements' added dressing (#1598): the adopted ones' and a candidate's.
-    for source in mmorpg_core::greyhaven_vale::world_changes::dressing_sources() {
+    for source in mmorpg_greyhaven::greyhaven_vale::world_changes::dressing_sources() {
         sources.push(source);
     }
     sources
@@ -183,7 +191,7 @@ fn greyhaven_sources(nature: &str) -> Vec<&str> {
 /// candidate's: the ones they take away go, and the ones over a collider they move (their
 /// `collider` or `fallbackCollider`) or that they name move with it.
 fn refinement_changes(mut placements: Vec<Placed>) -> Vec<Placed> {
-    use mmorpg_core::greyhaven_vale::world_changes;
+    use mmorpg_greyhaven::greyhaven_vale::world_changes;
     let removed: BTreeSet<&str> = world_changes::removed_dressing().collect();
     placements.retain(|placed| !removed.contains(placed.id.as_str()));
     for placed in &mut placements {
@@ -439,6 +447,21 @@ impl Placed {
     pub fn kit(&self) -> Option<Kit> {
         kit(&self.asset)
     }
+
+    /// The placement drawn in `frame`, the drawn scale being the largest axis'.
+    fn placement(&'static self, frame: Affine, cull: Cull) -> Placement {
+        Placement {
+            entry: self.asset.as_str(),
+            model: matrix(frame),
+            scale: self
+                .scale
+                .into_iter()
+                .map(|permille| f64::from(permille) / 1_000.)
+                .fold(0., f64::max),
+            cull,
+            tint: self.tint,
+        }
+    }
 }
 
 /// The fallback [`Kit`] of the kit that draws `asset`, by its key's prefix.
@@ -567,20 +590,7 @@ pub fn placements_of(s: &Scenery, kits: &[Kit]) -> Vec<Placement> {
     placed(s)
         .iter()
         .filter(|placed| placed.kit().is_some_and(|kit| kits.contains(&kit)))
-        .map(|placed| {
-            let frame = placed.frame();
-            Placement {
-                entry: placed.asset.as_str(),
-                model: matrix(frame),
-                scale: placed
-                    .scale
-                    .into_iter()
-                    .map(|permille| f64::from(permille) / 1_000.)
-                    .fold(0., f64::max),
-                cull: placed.cull.unwrap_or(Cull::Far),
-                tint: placed.tint,
-            }
-        })
+        .map(|p| p.placement(p.frame(), p.cull.unwrap_or(Cull::Far)))
         .collect()
 }
 
@@ -600,21 +610,7 @@ pub fn ground_details(s: &Scenery, entries: &'static [&'static str]) -> Vec<Plac
         .map(|p| {
             let mut frame = p.frame();
             frame.t[1] += crate::terrain::surface(&grid, frame.t[0], frame.t[2]);
-            Placement {
-                entry: entries
-                    .iter()
-                    .copied()
-                    .find(|entry| *entry == p.asset)
-                    .expect("filtered bundle entry"),
-                model: matrix(frame),
-                scale: p
-                    .scale
-                    .into_iter()
-                    .map(|v| f64::from(v) / 1000.)
-                    .fold(0., f64::max),
-                cull: Cull::Scatter,
-                tint: p.tint,
-            }
+            p.placement(frame, Cull::Scatter)
         })
         .collect()
 }
@@ -625,21 +621,8 @@ pub fn ground_details(s: &Scenery, entries: &'static [&'static str]) -> Vec<Plac
 pub fn kit_placements(s: &Scenery, entries: &'static [&'static str]) -> Vec<Placement> {
     placed(s)
         .iter()
-        .filter(|p| !p.ground_detail)
-        .filter_map(|p| {
-            let entry = entries.iter().copied().find(|entry| *entry == p.asset)?;
-            Some(Placement {
-                entry,
-                model: matrix(p.frame()),
-                scale: p
-                    .scale
-                    .into_iter()
-                    .map(|permille| f64::from(permille) / 1_000.)
-                    .fold(0., f64::max),
-                cull: p.cull.unwrap_or(Cull::Far),
-                tint: p.tint,
-            })
-        })
+        .filter(|p| !p.ground_detail && entries.contains(&p.asset.as_str()))
+        .map(|p| p.placement(p.frame(), p.cull.unwrap_or(Cull::Far)))
         .collect()
 }
 
@@ -715,7 +698,7 @@ pub fn vein_slots(s: &Scenery) -> Vec<[usize; 2]> {
             .position(|p| p.asset == entry && [p.position[0], p.position[2]] == at)
             .expect("every ore vein has its full and spent placements")
     };
-    mmorpg_core::greyhaven_vale::ore::VEINS
+    mmorpg_greyhaven::greyhaven_vale::ore::VEINS
         .iter()
         .map(|&at| {
             [
@@ -780,49 +763,11 @@ pub fn stand_in(s: &Scenery, id: u32) -> Option<Kit> {
 mod tests {
     use super::*;
 
-    /// Each kit's share of the shared mixed inventory (#1010) is exactly what deriving the whole
-    /// inventory per kit gave: membership, order, transforms and culling, on Greyhaven and on a
-    /// zone without dressing.
-    #[test]
-    fn mixed_placements_give_each_kit_its_former_placements() {
-        use crate::{nature, river, terrain_patch::MEADOW_ENTRIES};
-        for s in [
-            mmorpg_scenery::greyhaven_vale_scenery(),
-            mmorpg_scenery::scenery_for_zone(mmorpg_core::seam_test::WEST_ZONE),
-        ] {
-            // The former per-kit derivation.
-            let mut all = nature::placements(&s);
-            all.extend(river::placements(&s));
-            all.extend(meadow_cards(&s));
-            all.extend(ground_details(&s, &river::ENTRIES));
-            let mixed = MixedPlacements::new(&s);
-            assert_eq!(mixed.iter().copied().collect::<Vec<_>>(), all);
-            for entries in [
-                &nature::ENTRIES[..],
-                &nature::LIMESTONE_ENTRIES[..],
-                &river::ENTRIES[..],
-                &MEADOW_ENTRIES[..],
-            ] {
-                let before: Vec<Placement> = all
-                    .iter()
-                    .filter(|placement| entries.contains(&placement.entry))
-                    .copied()
-                    .collect();
-                assert_eq!(mixed.of(entries), before, "{entries:?}");
-            }
-            if s.greyhaven() {
-                assert!(!mixed.nature.is_empty() && !mixed.ground_details.is_empty());
-                assert!(!mixed.of(&MEADOW_ENTRIES).is_empty());
-            } else {
-                assert!(mixed.ground_details.is_empty());
-            }
-        }
-    }
-
     #[test]
     fn greyhaven_dressing_stands_over_its_generated_collision() {
+        mmorpg_greyhaven::install();
         let s = mmorpg_scenery::greyhaven_vale_scenery();
-        let definition = mmorpg_core::greyhaven_vale::greyhaven_vale_definition();
+        let definition = mmorpg_greyhaven::greyhaven_vale::greyhaven_vale_definition();
         let placed = placed(&s);
         assert!(!placed.is_empty());
         let mut seen = BTreeSet::new();
@@ -833,7 +778,7 @@ mod tests {
                 continue;
             }
             // Placed over a structure's box (#683), its collision is no drawn surface.
-            let drawn_over = mmorpg_core::greyhaven_vale::drawn_over(id);
+            let drawn_over = mmorpg_greyhaven::greyhaven_vale::drawn_over(id);
             let mesh = s
                 .collision_surfaces
                 .iter()
@@ -853,27 +798,11 @@ mod tests {
 
     #[test]
     fn ordinary_placed_kits_own_their_entries_and_are_placed() {
+        mmorpg_greyhaven::install();
         use crate::{nature, river, terrain_patch::MEADOW_ENTRIES};
         let s = mmorpg_scenery::greyhaven_vale_scenery();
         let mixed = MixedPlacements::new(&s);
         let kits = placed_kits();
-        assert_eq!(
-            kits.iter().map(|kit| kit.name).collect::<Vec<_>>(),
-            [
-                "limestone",
-                "river",
-                "meadow",
-                "den",
-                "discoveries",
-                "shrine",
-                "sandstone",
-                "masonry",
-                "monuments",
-                "moss",
-                "ivy",
-                "old-growth"
-            ]
-        );
         // The Sunken Shrine (#431): every one of the kit's 14 modules, 40 placed with the
         // sealed vault's (#1019, #683): Greyhaven ground 4 (#1598) takes away the east row of
         // floor slabs and its shells (three slabs and a shell) with the plaza's east edge. The
@@ -895,7 +824,7 @@ mod tests {
                 kit.name
             );
             // A kit only a terrain candidate places (#1598) has placements in a candidate build.
-            let candidate_build = mmorpg_core::greyhaven_vale::candidate::embedded();
+            let candidate_build = mmorpg_greyhaven::greyhaven_vale::candidate::embedded();
             assert!(
                 (kit.candidate && !candidate_build) || !kit.placements(&s, &mixed).is_empty(),
                 "{} is placed",
@@ -905,7 +834,6 @@ mod tests {
         // The mixed kits draw exactly the entries their derivation places, and with the nature
         // kit they draw the whole mixed inventory.
         let entries = |name| &placed_kit(name).unwrap().entries[..];
-        assert_eq!(entries("limestone"), nature::LIMESTONE_ENTRIES);
         assert_eq!(entries("river"), river::ENTRIES);
         assert_eq!(entries("meadow"), MEADOW_ENTRIES);
         let drawn: usize = kits

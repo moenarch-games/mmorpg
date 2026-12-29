@@ -2,8 +2,6 @@ import type { ErrorCode, ProjectionView } from "../../replication";
 import type { HudTexts, RefusalContext } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { wasm } from "../../wasm";
 
-export type { HudTexts, RefusalContext };
-
 /**
  * The words for the zone's answers come from `mmorpg-client-model`'s `texts` (#1278) through
  * `mmorpg-wasm`, the same rules the native client calls. The HUD's lines are derived once per

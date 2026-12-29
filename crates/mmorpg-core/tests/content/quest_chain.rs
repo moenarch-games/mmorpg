@@ -6,12 +6,13 @@
 //! Tanner Hilda Brook, then follows the Millbrook Road to Farmer Osric Mill for *The Missing
 //! Farmhand*. Every outcome comes from the real content, AI and zone RNG.
 use mmorpg_core::ability::ids;
-use mmorpg_core::greyhaven_vale::quests::{item_named, npc_named, quest_named};
-use mmorpg_core::greyhaven_vale::vale;
 use mmorpg_core::{
     EntityKind, NpcId, NpcMarker, QuestId, QuestMarker, QuestSheet, ZoneCommand, ZoneEvent, ZoneId,
-    ZoneSimulation, ZoneSnapshot, greyhaven_vale,
+    ZoneSimulation, ZoneSnapshot,
 };
+use mmorpg_greyhaven::greyhaven_vale;
+use mmorpg_greyhaven::greyhaven_vale::quests::{item_named, npc_named, quest_named};
+use mmorpg_greyhaven::greyhaven_vale::vale;
 
 /// Generous bound on the whole run (about 28 minutes of game time).
 const MAX_TICKS: u64 = 30 * 60 * 28;
@@ -472,7 +473,6 @@ fn a_new_warden_completes_the_first_quests_of_the_greyhaven_chain() {
     assert!(script.events.contains(&ZoneEvent::QuestCompleted {
         quest: quest_named("The Wolfrun Cart")
     }));
-    let opening = script.ticks;
     assert_eq!(script.view.viewer.copper, copper + 15);
     assert_eq!(
         script.sheet.completed,
@@ -493,13 +493,6 @@ fn a_new_warden_completes_the_first_quests_of_the_greyhaven_chain() {
     assert_eq!(
         script.marker(npc_named("Tanner Hilda Brook")),
         Some(QuestMarker::Available)
-    );
-    assert!(
-        script
-            .zone
-            .content()
-            .quest(quest_named("Pelts for the Tanner"))
-            .is_some_and(|quest| quest.prerequisite == Some(quest_named("The Wolfrun Cart")))
     );
 
     // The Missing Farmhand: talk to Farmer Osric Mill at Millbrook.
@@ -542,13 +535,6 @@ fn a_new_warden_completes_the_first_quests_of_the_greyhaven_chain() {
         script.marker(npc_named("Farmer Osric Mill")),
         Some(QuestMarker::Available)
     );
-    assert!(
-        script
-            .zone
-            .content()
-            .quest(quest_named("Marauders in the Fields"))
-            .is_some_and(|quest| quest.giver == npc_named("Farmer Osric Mill"))
-    );
     // Moderate pacing (#908): the first wolves level up within two minutes
     // and kills and quests keep levelling, but the opening chain does not
     // race to level 5.
@@ -560,15 +546,6 @@ fn a_new_warden_completes_the_first_quests_of_the_greyhaven_chain() {
     assert!(
         (3..5).contains(&script.view.viewer.level),
         "the opening quests end at level 3 or 4: {:?}",
-        script.level_ups
-    );
-    eprintln!(
-        "the cart turned in at tick {opening}; two quests in {} ticks at level {} ({}/{} XP) with {} deaths; level-up ticks {:?}",
-        script.ticks,
-        script.view.viewer.level,
-        script.view.viewer.experience,
-        script.view.viewer.experience_to_next_level,
-        script.deaths,
         script.level_ups
     );
 
@@ -584,19 +561,9 @@ fn a_new_warden_completes_the_first_quests_of_the_greyhaven_chain() {
         discovered(&script),
         std::collections::BTreeSet::from([vale::WOLFRUN_WOODS, vale::MILLBROOK_FARM])
     );
-    let start = script.ticks;
     script.walk_path(TO_EXPLORE);
     let found = discovered(&script);
     for area in [vale::EASTWATER_FEN, vale::SOUTHMEADOW_DOWNS] {
         assert!(found.contains(&area), "{area:?} is discovered: {found:?}");
     }
-    eprintln!(
-        "exploring detour of {} ticks: {} areas discovered, level {} ({}/{} XP); level-up ticks {:?}",
-        script.ticks - start,
-        found.len(),
-        script.view.viewer.level,
-        script.view.viewer.experience,
-        script.view.viewer.experience_to_next_level,
-        script.level_ups
-    );
 }

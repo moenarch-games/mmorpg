@@ -179,8 +179,8 @@ export function describeOpponent(opponent: SandboxOpponent, templates: ReadonlyM
 }
 
 /**
- * "sparring Warden 6 (standard) at 5 m, ahead", with "holding <item>" for a chosen main hand, "and <item>" or "and
- * nothing in the off hand" for a chosen off hand (`items` names them), and "fighting as an expert" for a bot's skill.
+ * "sparring Warden 6 (standard) at 5 m, ahead", with "holding <item>" or "unarmed" for a chosen main hand, "with <item>" or
+ * "with nothing in the off hand" for a chosen off hand (`items` names them), and "fighting as an expert" for a bot's skill.
  */
 export function describePartner(partner: SandboxPartner, items: ReadonlyMap<number, string> = new Map()): string {
   const name = partner.className.charAt(0).toUpperCase() + partner.className.slice(1);

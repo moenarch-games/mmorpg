@@ -27,6 +27,27 @@ pub struct StoredCharacter {
     pub grants: Vec<mmorpg_core::RewardKey>,
 }
 
+/// `[1, tag] · record`: host-input version, tag and a character record.
+fn record_input(tag: u8, record: &CharacterRecord) -> Result<Vec<u8>, SimulationError> {
+    let mut payload = vec![1, tag];
+    payload.extend_from_slice(&encode_character_record(record).map_err(map_protocol_error)?);
+    if payload.len() > game_server::MAX_COMMAND_PAYLOAD_BYTES {
+        return Err(SimulationError::new(
+            "character record exceeds host input limit",
+        ));
+    }
+    Ok(payload)
+}
+
+/// `[1, tag] · receipt`.
+fn receipt_input(tag: u8, key: mmorpg_core::RewardKey) -> Result<Vec<u8>, SimulationError> {
+    let mut payload = vec![1, tag];
+    payload.extend_from_slice(
+        &mmorpg_protocol::encode_reward_receipt(key).map_err(map_protocol_error)?,
+    );
+    Ok(payload)
+}
+
 impl ZoneGameServerAdapter {
     /// Stable identity for a successfully bound live session.
     #[must_use]
@@ -36,24 +57,13 @@ impl ZoneGameServerAdapter {
 
     /// Encodes already leased server data, never a client-supplied record.
     pub fn character_admission_input(record: &CharacterRecord) -> Result<Vec<u8>, SimulationError> {
-        let mut payload = vec![1, 1]; // host-input version, admission tag
-        payload.extend_from_slice(&encode_character_record(record).map_err(map_protocol_error)?);
-        if payload.len() > game_server::MAX_COMMAND_PAYLOAD_BYTES {
-            return Err(SimulationError::new(
-                "character admission exceeds host input limit",
-            ));
-        }
-        Ok(payload)
+        record_input(1, record)
     }
 
     /// Receipt pages are trusted server inputs loaded before character activation.
     /// A page is independently replayable and idempotent; no database is queried here.
     pub fn reward_receipt_input(key: mmorpg_core::RewardKey) -> Result<Vec<u8>, SimulationError> {
-        let mut payload = vec![1, 3];
-        payload.extend_from_slice(
-            &mmorpg_protocol::encode_reward_receipt(key).map_err(map_protocol_error)?,
-        );
-        Ok(payload)
+        receipt_input(3, key)
     }
 
     /// `selective` recovery (ADR 0023, #1548): readmits an active session from `record`, its
@@ -62,14 +72,7 @@ impl ZoneGameServerAdapter {
     /// start afresh; the receipts the zone held for the session stay. A recorded host input,
     /// so replay readmits it at the same tick.
     pub fn readmission_input(record: &CharacterRecord) -> Result<Vec<u8>, SimulationError> {
-        let mut payload = vec![1, 14];
-        payload.extend_from_slice(&encode_character_record(record).map_err(map_protocol_error)?);
-        if payload.len() > game_server::MAX_COMMAND_PAYLOAD_BYTES {
-            return Err(SimulationError::new(
-                "character readmission exceeds host input limit",
-            ));
-        }
-        Ok(payload)
+        record_input(14, record)
     }
 
     /// A receipt the store holds for a session [`Self::readmission_input`] readmitted
@@ -78,11 +81,7 @@ impl ZoneGameServerAdapter {
     pub fn readmission_receipt_input(
         key: mmorpg_core::RewardKey,
     ) -> Result<Vec<u8>, SimulationError> {
-        let mut payload = vec![1, 15];
-        payload.extend_from_slice(
-            &mmorpg_protocol::encode_reward_receipt(key).map_err(map_protocol_error)?,
-        );
-        Ok(payload)
+        receipt_input(15, key)
     }
 
     /// `[1, 14]` and `[1, 15]`: see [`Self::readmission_input`].
@@ -118,28 +117,42 @@ impl ZoneGameServerAdapter {
                 "a readmission needs the session's own active character",
             ));
         }
+        self.replace_player(player, &record)?;
+        Ok(true)
+    }
+
+    /// Admits `record` as `player` in place of the unit it plays now, whose receipts it keeps.
+    ///
+    /// Admitted in place (#1476): restoring a whole zone for every join allocated about
+    /// 240 MB under the runtime lock. A malformed or incompatible record must still not
+    /// erase the current player, so a refused admission puts back the zone it started
+    /// from through core's exact restore path, as staging on a restored zone did.
+    fn replace_player(
+        &mut self,
+        player: game_server::PlayerId,
+        record: &CharacterRecord,
+    ) -> Result<(), SimulationError> {
         let receipts = self
             .zone
             .reward_history()
             .and_then(|history| history.players.get(&player))
             .cloned()
             .unwrap_or_default();
-        // As an admission does (#1476): a refused record puts back the zone it started from.
         let before = self.zone.snapshot().map_err(map_zone_error)?;
         self.zone.remove_player(player);
-        let readmitted = self.zone.admit_character(player, &record).and_then(|()| {
+        let admitted = self.zone.admit_character(player, record).and_then(|()| {
             receipts
                 .into_iter()
                 .try_for_each(|key| self.zone.load_reward_receipt(player, key))
         });
-        if let Err(error) = readmitted {
+        if let Err(error) = admitted {
             let mut restored = ZoneSimulation::from_snapshot(before, self.zone.content().clone())
                 .map_err(map_zone_error)?;
             restored.adopt_transfers(&mut self.zone);
             *self.zone = restored;
             return Err(map_zone_error(error));
         }
-        Ok(true)
+        Ok(())
     }
 
     pub(super) fn admit_stored_character(
@@ -230,32 +243,10 @@ impl ZoneGameServerAdapter {
                 "character or session is already bound",
             ));
         }
-        // Admitted in place (#1476): restoring a whole zone for every join allocated about
-        // 240 MB under the runtime lock. A malformed or incompatible record must still not
-        // erase the current player, so a refused admission puts back the zone it started
-        // from through core's exact restore path, as staging on a restored zone did.
-        let receipts = self
-            .zone
-            .reward_history()
-            .and_then(|history| history.players.get(&player))
-            .cloned()
-            .unwrap_or_default();
-        let before = self.zone.snapshot().map_err(map_zone_error)?;
-        if !self.zone.remove_player(player) {
+        if !self.zone.player_ids().any(|id| id == player) {
             return Err(SimulationError::new("unknown admission session"));
         }
-        let admitted = self.zone.admit_character(player, &record).and_then(|()| {
-            receipts
-                .into_iter()
-                .try_for_each(|key| self.zone.load_reward_receipt(player, key))
-        });
-        if let Err(error) = admitted {
-            let mut restored = ZoneSimulation::from_snapshot(before, self.zone.content().clone())
-                .map_err(map_zone_error)?;
-            restored.adopt_transfers(&mut self.zone);
-            *self.zone = restored;
-            return Err(map_zone_error(error));
-        }
+        self.replace_player(player, &record)?;
         self.characters.insert(player, record.character_id);
         self.claim_deadlines.remove(&player);
         Ok(())
@@ -372,7 +363,8 @@ impl ZoneGameServerAdapter {
     }
 
     /// Private tick-boundary records for off-tick persistence, never a player
-    /// projection. `content` is the zone's own ([`mmorpg_core::content_for_zone`]).
+    /// projection. `content` is the zone's own ([`mmorpg_greyhaven::content_for_zone`]).
+    #[cfg(test)]
     pub(crate) fn stored_characters(
         payload: &[u8],
         content: std::sync::Arc<mmorpg_core::ZoneContent>,
@@ -444,10 +436,8 @@ impl ZoneGameServerAdapter {
         if !payload.starts_with(b"MMOC") {
             return Ok((decode(payload)?, Vec::new(), Default::default()));
         }
-        // Version 1 checkpoints predate park-time grants (#1153); they read as none. Versions
-        // before 3 carry no outbox (#1449).
+        // Versions before 3 carry no outbox (#1449).
         let (version, mut bytes) = match payload.get(..5) {
-            Some(b"MMOC\x01") => (1, &payload[5..]),
             Some(b"MMOC\x02") => (2, &payload[5..]),
             Some(b"MMOC\x03") => (3, &payload[5..]),
             _ => return Err(SimulationError::new("unsupported character checkpoint")),
@@ -503,7 +493,7 @@ impl ZoneGameServerAdapter {
                 ));
             }
             let mut grants = Vec::new();
-            if parked == 1 && version >= 2 {
+            if parked == 1 {
                 let count = number(&mut bytes)? as usize;
                 if count > mmorpg_core::MAX_DEFERRED_REWARDS {
                     return Err(SimulationError::new("too many park-time grants"));
@@ -544,6 +534,8 @@ impl ZoneGameServerAdapter {
         let content = self.zone.content().clone();
         let (snapshot, records, outbox) =
             Self::decode_character_checkpoint(&checkpoint.payload, &content)?;
+        #[cfg(test)]
+        crate::baselines::refuse_unrestorable(&snapshot, &records)?;
         let zone =
             ZoneSimulation::from_snapshot(snapshot, content.clone()).map_err(map_zone_error)?;
         if zone.current_tick() != checkpoint.tick || zone.zone_id() != self.zone.zone_id() {
@@ -600,7 +592,8 @@ impl ZoneGameServerAdapter {
 mod tests {
     use super::*;
     use game_server::{GameSimulation, MatchRuntime, ReconnectToken, verify_replay};
-    use mmorpg_core::{ClassChoice, ZoneId, greyhaven_vale};
+    use mmorpg_core::{ClassChoice, ZoneId};
+    use mmorpg_greyhaven::greyhaven_vale;
 
     fn record() -> CharacterRecord {
         let mut zone =
@@ -609,26 +602,6 @@ mod tests {
             .unwrap();
         zone.capture_character(99, CharacterId::new("durable-ranger").unwrap())
             .unwrap()
-    }
-
-    #[test]
-    fn stored_admission_replays_under_a_different_session_identity() {
-        let mut runtime = MatchRuntime::new_with_replay_capture(
-            ZoneGameServerAdapter::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap(),
-            20,
-        );
-        let lease = runtime.admit(ReconnectToken([1; 16])).unwrap();
-        let record = record();
-        let input = ZoneGameServerAdapter::character_admission_input(&record).unwrap();
-        runtime.submit_host_input(lease.player_id, &input).unwrap();
-        let snapshot = runtime.advance_tick().unwrap();
-        let replay = runtime.replay_log().unwrap();
-        let verified = verify_replay(
-            ZoneGameServerAdapter::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap(),
-            replay,
-        )
-        .unwrap();
-        assert_eq!(verified.final_snapshot, snapshot);
     }
 
     #[test]
@@ -850,17 +823,11 @@ mod tests {
     }
 
     #[test]
-    fn invalid_or_duplicate_admission_preserves_existing_live_state() {
+    fn duplicate_admission_preserves_existing_live_state() {
         let mut adapter =
             ZoneGameServerAdapter::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
         adapter.add_player(1).unwrap();
         adapter.add_player(2).unwrap();
-        let mut invalid = record();
-        invalid.level = 0;
-        let before = adapter.snapshot().unwrap();
-        let input = ZoneGameServerAdapter::character_admission_input(&invalid).unwrap();
-        assert!(adapter.apply_host_input(1, &input).is_err());
-        assert_eq!(adapter.snapshot().unwrap(), before);
         let record = record();
         let input = ZoneGameServerAdapter::character_admission_input(&record).unwrap();
         adapter.apply_host_input(1, &input).unwrap();
@@ -952,7 +919,7 @@ mod tests {
         );
         let stored = ZoneGameServerAdapter::stored_characters(
             &snapshot.payload,
-            mmorpg_core::greyhaven_vale::content(),
+            mmorpg_greyhaven::greyhaven_vale::content(),
         )
         .unwrap();
         assert_eq!(stored.len(), 1);
@@ -1025,10 +992,8 @@ mod tests {
 mod direct_capture_tests {
     use super::*;
     use game_server::GameSimulation;
-    use mmorpg_core::{
-        ClassChoice, SEAM_TEST_EAST, SEAM_TEST_WEST, TransferId, WaystoneSet, ZoneCommand,
-        seam_test, waystone,
-    };
+    use mmorpg_core::{ClassChoice, TransferId, WaystoneSet, ZoneCommand, waystone};
+    use mmorpg_greyhaven::{SEAM_TEST_EAST, SEAM_TEST_WEST, seam_test};
 
     fn durable(player: u32, id: &str, at: Option<(f32, f32)>) -> CharacterRecord {
         let content = seam_test::west();

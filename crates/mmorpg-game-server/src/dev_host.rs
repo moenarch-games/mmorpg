@@ -6,8 +6,6 @@ use game_server::{
     MatchHostWebTransportConfig, MatchId, PreparedLiveMatchHost, RecoveryImage, ReplayRecord,
     prepare_live_match_host_for_recovery,
 };
-use mmorpg_characters::EntryBackend;
-use mmorpg_control_plane::party::PartyAuthority;
 use mmorpg_core::ZoneId;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -15,7 +13,6 @@ use std::{
     fs::File,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
-    time::Duration,
 };
 use tokio::sync::mpsc;
 
@@ -39,11 +36,12 @@ pub struct DevelopmentCharacterHostConfig {
 
 async fn prepare(
     ids: Vec<MatchId>,
-    ownership: Option<Arc<File>>,
+    ownership: Arc<File>,
     party_channels: BTreeMap<MatchId, PartyChannel>,
     directory: PathBuf,
     grace: u64,
     world_seed: u64,
+    ended: crate::baselines::Ended,
 ) -> HostResult<PreparedLiveMatchHost<ZoneGameServerAdapter>> {
     let expected: BTreeSet<_> = ids.iter().cloned().collect();
     if ids.is_empty() || expected.len() != ids.len() {
@@ -55,17 +53,15 @@ async fn prepare(
             let zone = crate::match_zone(id)?;
             let mut adapter = ZoneGameServerAdapter::with_world_seed(
                 zone,
-                mmorpg_core::content_for_zone(zone),
+                mmorpg_greyhaven::content_for_zone(zone),
                 world_seed,
             )
             .map_err(|error| error.to_string())?;
-            match &ownership {
-                Some(ownership) => adapter.require_character_claims(Arc::clone(ownership)),
-                None => adapter.require_durable_character_claims(),
-            }
+            adapter.require_character_claims(Arc::clone(&ownership));
             if let Some(channel) = party_channels.get(id) {
                 adapter.attach_parties(channel.clone());
             }
+            adapter.end_sessions_on_recovery(&crate::baselines::ended_in(&ended, id));
             Ok(adapter)
         },
         expected.len(),
@@ -101,11 +97,13 @@ async fn snapshots(
 
 /// Explicit development/LAN trust mode. Persistent characters use the existing
 /// whole-host graceful recovery so final commits read the exact stopped checkpoint.
+/// `managed` is the local world of a managed native host.
 pub async fn serve_development_character_host(
     config: DevelopmentCharacterHostConfig,
     transport: MatchHostWebTransportConfig,
     status: MatchHostStatusConfig,
     shutdown: mpsc::Receiver<()>,
+    managed: Option<crate::hosted_access::ManagedWorld>,
 ) -> HostResult<()> {
     let directory = config.directory;
     let recovery = config
@@ -126,47 +124,15 @@ pub async fn serve_development_character_host(
         transport,
         status,
         shutdown,
-        None,
-    )
-    .await
-}
-
-/// Managed native hosting retains the existing persistence and party composition.
-pub async fn serve_managed_character_host(
-    config: DevelopmentCharacterHostConfig,
-    transport: MatchHostWebTransportConfig,
-    status: MatchHostStatusConfig,
-    shutdown: mpsc::Receiver<()>,
-    managed: crate::hosted_access::ManagedWorld,
-) -> HostResult<()> {
-    let directory = config.directory;
-    let recovery = config
-        .recovery_directory
-        .unwrap_or_else(|| directory.join("zone-recovery"));
-    let storage =
-        tokio::task::spawn_blocking(move || DevCharacterStorage::open(&directory)).await??;
-    let ids = config
-        .zone_ids
-        .into_iter()
-        .map(zone_match_id)
-        .collect::<Result<Vec<_>, _>>()?;
-    serve_characters_managed(
-        storage,
-        ids,
-        recovery,
-        config.reconnect_grace_ticks,
-        transport,
-        status,
-        shutdown,
-        Some(managed),
+        managed,
     )
     .await
 }
 
 /// Serves `ids` with character claims against `storage`.
 #[allow(clippy::too_many_arguments)]
-async fn serve_characters_managed<B: EntryBackend + Send + 'static>(
-    mut storage: DevCharacterStorage<B>,
+async fn serve_characters_managed(
+    mut storage: DevCharacterStorage,
     ids: Vec<MatchId>,
     recovery: PathBuf,
     grace: u64,
@@ -175,7 +141,9 @@ async fn serve_characters_managed<B: EntryBackend + Send + 'static>(
     shutdown: mpsc::Receiver<()>,
     managed: Option<crate::hosted_access::ManagedWorld>,
 ) -> HostResult<()> {
-    let ownership = storage.ownership();
+    let ownership = storage
+        .ownership()
+        .ok_or("the host does not own its character directory")?;
     let party_channels: BTreeMap<MatchId, PartyChannel> = ids
         .iter()
         .map(|id| (id.clone(), PartyChannel::default()))
@@ -183,7 +151,7 @@ async fn serve_characters_managed<B: EntryBackend + Send + 'static>(
     // A saved world that fails to load (no seed, a revision this build cannot replay, a
     // corrupt bundle) is reported as unrecoverable, so Host World can offer to archive it
     // rather than retry it forever (#1600). It is never reset here.
-    let saved = std::fs::symlink_metadata(&recovery).is_ok();
+    let saved = crate::baselines::saved(&recovery)?;
     let unrecoverable = |error: Box<dyn Error + Send + Sync>| -> Box<dyn Error + Send + Sync> {
         if saved {
             Box::new(crate::local_world::UnrecoverableWorld(error.to_string()))
@@ -191,27 +159,39 @@ async fn serve_characters_managed<B: EntryBackend + Send + 'static>(
             error
         }
     };
-    // The world replays from genesis on the next start, so its secret seed (#1111) is kept
-    // beside the recovery bundle.
+    // The next start continues from the newest baseline and the inputs accepted after it
+    // (ADR 0026). Only a save older than baselines still replays from genesis, once, and
+    // needs the secret seed (#1111) kept beside it.
     let world_seed = {
         let recovery = recovery.clone();
         tokio::task::spawn_blocking(move || crate::world_seed::for_recovery(&recovery))
             .await?
             .map_err(|error| unrecoverable(error.into()))?
     };
-    let prepared = prepare(
-        ids.clone(),
-        ownership.clone(),
-        party_channels.clone(),
-        recovery.clone(),
-        grace,
-        world_seed,
-    )
-    .await
-    .map_err(unrecoverable)?;
+    let restored =
+        crate::baselines::restore(&recovery, &ids, &|id| storage.committed(id), |ended| {
+            prepare(
+                ids.clone(),
+                ownership.clone(),
+                party_channels.clone(),
+                recovery.clone(),
+                grace,
+                world_seed,
+                ended,
+            )
+        })
+        .await
+        .map_err(|error| match error {
+            error @ crate::baselines::RestoreError::Load(_) => unrecoverable(Box::new(error)),
+            error @ crate::baselines::RestoreError::Store(_) => Box::new(error),
+        })?;
+    let crate::baselines::Restored {
+        prepared,
+        baselines,
+        ended,
+    } = restored;
     let host = prepared.host();
-    let party_authority: Box<dyn PartyAuthority + Send> =
-        Box::new(mmorpg_control_plane::party::LocalParties::new());
+    let party_authority = Box::new(mmorpg_control_plane::party::LocalParties::new());
     let mut party_zones = BTreeMap::new();
     for (id, channel) in party_channels {
         let zone = crate::match_zone(&id)?;
@@ -229,13 +209,14 @@ async fn serve_characters_managed<B: EntryBackend + Send + 'static>(
     let restored = snapshots(&host).await?;
     storage = tokio::task::spawn_blocking(move || {
         for (id, payload) in restored {
-            storage.restore_snapshot(&id, &payload)?;
+            storage.restore_snapshot(&id, &payload, &ended)?;
         }
         Ok::<_, String>(storage)
     })
     .await??;
     let service =
-        DevCharacterService::with_shared_storage(host.clone(), Arc::new(Mutex::new(storage)));
+        DevCharacterService::with_shared_storage(host.clone(), Arc::new(Mutex::new(storage)))
+            .with_baselines(baselines);
     let control = Arc::new(crate::hosted_access::ScopedControl::new(
         PartyControl {
             inner: service.clone(),
@@ -270,7 +251,7 @@ async fn serve_characters_managed<B: EntryBackend + Send + 'static>(
         .shutdown(stopping)
         .serve();
     tokio::pin!(serving);
-    let mut interval = tokio::time::interval(Duration::from_secs(1));
+    let mut interval = tokio::time::interval(crate::baselines::INTERVAL);
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut stopped_by: Option<String> = None;
     loop {
@@ -299,10 +280,9 @@ async fn serve_characters_managed<B: EntryBackend + Send + 'static>(
         }
     }
     // The provider has frozen every writer and atomically saved the exact final image.
-    // Its typed final checkpoint is already the canonical state we need. Re-preparing
-    // here replays the entire session a second time and can keep Stop World locked
-    // for minutes. Leave the bundle untouched: normal next-start verification/replay
-    // still owns restoration, while final character commits use this same frozen state.
+    // Its typed final checkpoint is already the canonical state we need, so nothing is
+    // replayed here. Leave the bundle untouched: the next start's verification still owns
+    // restoration, while final character commits use this same frozen state.
     let final_snapshots =
         tokio::task::spawn_blocking(move || stopped_snapshots(&recovery, &ids)).await??;
     let finished =
@@ -362,7 +342,7 @@ fn stopped_snapshots(directory: &Path, ids: &[MatchId]) -> HostResult<Vec<(Match
             let expected = crate::match_zone(id)?;
             let (zone, _) = ZoneGameServerAdapter::decode_stored_zone(
                 &snapshot.payload,
-                mmorpg_core::content_for_zone(expected),
+                mmorpg_greyhaven::content_for_zone(expected),
             )?;
             if zone.zone_id() != expected || zone.current_tick() != image.current_tick {
                 return Err(format!(
@@ -385,7 +365,7 @@ mod tests {
         let mut runtime = game_server::MatchRuntime::new_with_replay_capture(
             ZoneGameServerAdapter::with_content(
                 ZoneId::new(1),
-                mmorpg_core::content_for_zone(ZoneId::new(1)),
+                mmorpg_greyhaven::content_for_zone(ZoneId::new(1)),
             )
             .unwrap(),
             120,

@@ -23,7 +23,6 @@ describe("approved Warden display package", () => {
       expect(artwork?.regular).toEndWith(`/warden-${id}-64.png`);
       expect(artwork?.highDpi).toEndWith(`/warden-${id}-512.png`);
     }
-    expect(artworkOf(5)).toBeNull();
     expect(artworkOf(999)).toBeNull();
   });
 

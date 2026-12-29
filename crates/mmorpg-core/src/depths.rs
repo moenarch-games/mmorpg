@@ -202,12 +202,6 @@ impl DepthsRun {
         u8::try_from(self.roster.len()).unwrap_or(u8::MAX)
     }
 
-    /// Whether Captain Thorn has fallen: the run's fighting is over (#404 part 3).
-    #[must_use]
-    pub const fn completed(&self) -> bool {
-        self.boss.outcome.is_some()
-    }
-
     /// Whether `character` is part of the frozen roster.
     #[must_use]
     pub fn admits(&self, character: &CharacterId) -> bool {
@@ -266,12 +260,6 @@ pub const fn depths_arrival(zone: ZoneId) -> CharacterLocation {
 }
 
 impl ZoneSimulation {
-    /// Whether this zone has an authored threshold into the depths.
-    #[must_use]
-    pub fn has_depths_threshold(&self) -> bool {
-        self.content.depths_threshold().is_some()
-    }
-
     /// Declares that this host resolves threshold requests (hosts with a run directory and the
     /// fenced transfer, and the browser's local host). Host-phase configuration, not canonical.
     pub fn enable_depths_entry(&mut self) {
@@ -581,13 +569,7 @@ impl ZoneSimulation {
             ),
             spawn_data.position[1],
         );
-        let body = body_id(entity);
-        self.world
-            .set_position(body, position)
-            .map_err(crate::zone::physics_error)?;
-        self.world
-            .set_velocity(body, Vec3i::ZERO)
-            .map_err(crate::zone::physics_error)?;
+        self.place_still(entity, position)?;
         self.place_in_interest(entity, position.x, position.z);
         if let Some(creature) = self.creatures.get_mut(&id) {
             creature.health = template.max_health(creature.level);

@@ -385,7 +385,7 @@
     },
     {
       "id": "carry-step",
-      "description": "Advance the carried and set-down loads one tick (#1077): each load is visited once, a set-down load whose time ran out is gone, a dead carrier sets its load down and one in deep water loses it. Nothing iterates the zone's empty-handed players. Measured by mmorpg-core's carry_step_work example and carry_step test.",
+      "description": "Advance the carried and set-down loads one tick (#1077): each load is visited once, a set-down load whose time ran out is gone, a dead carrier sets its load down and one in deep water loses it. Nothing iterates the zone's empty-handed players. Measured by mmorpg-core's step_work example and carry_step test.",
       "dimensions": {
         "carriers": { "description": "players each holding a sack in both arms on flat ground for the whole measurement" },
         "idle": { "description": "empty-handed players standing about" }
@@ -413,7 +413,7 @@
     },
     {
       "id": "hurt-test",
-      "description": "Body-part hurt volumes one tick (#1539): every strike, bite, swing, area and projectile that resolves places only the bodies whose centre lies within its reach and a large body's length, by a centre distance before anything is placed, and tests the head, torso and limb capsules of those (at most 20 each, a beast's two-joint legs two each, #1692), each placed from its pose or the two keys either side of the tick of its measured roll, strike, cast, jump or landing track, of its idle, walk or run loop's zone-tick phase (#1604, #1645), or of a resident's or beast's independent gait-clock phase (#1692), a table lookup; a hit reaction (#1627) is placed along its own track alike, a fighting beast's along its own beast's (#1672), and the reaction step visits each running reaction once a tick, reading its unit's body plan for the reaction's length; the tail step visits each player still drawn finishing a roll or landing (#1692) once a tick, following its track over the idle loop. A basic strike tests each tick only the slash frames its blade passes then, from the last four ticks of its wind-up through its contact, and no body it already struck (#1618). Before placing a candidate each attack tests its whole-body bound (#1653): a cylinder about its feet baked per body plan from every pose, track and loop table, scaled to its height, against the attack's own bound (a slash's frames at every pitch its aim allows, a bite's ball, a flight, a swing's reach, arc and band, an area's radius), a distance or two each; only a body the attack may reach is placed and tested volume by volume. Pairs here are fighters striking in step at an untouched wolf before them, measured through their first contact; sleeping creatures and fights elsewhere in the same interest cells cost nothing, and a crowd round a fight costs one bound test a bystander. Measured by mmorpg-core's hurt_step_work example and hurt_step test.",
+      "description": "Body-part hurt volumes one tick (#1539): every strike, bite, swing, area and projectile that resolves places only the bodies whose centre lies within its reach and a large body's length, by a centre distance before anything is placed, and tests the head, torso and limb capsules of those (at most 20 each, a beast's two-joint legs two each, #1692), each placed from its pose or the two keys either side of the tick of its measured roll, strike, cast, jump or landing track, of its idle, walk or run loop's zone-tick phase (#1604, #1645), or of a resident's or beast's independent gait-clock phase (#1692), a table lookup; a hit reaction (#1627) is placed along its own track alike, a fighting beast's along its own beast's (#1672), and the reaction step visits each running reaction once a tick, reading its unit's body plan for the reaction's length; the tail step visits each player still drawn finishing a roll or landing (#1692) once a tick, following its track over the idle loop. A basic strike tests each tick only the slash frames its blade passes then, from the last four ticks of its wind-up through its contact, and no body it already struck (#1618). Before placing a candidate each attack tests its whole-body bound (#1653): a cylinder about its feet baked per body plan from every pose, track and loop table, scaled to its height, against the attack's own bound (a slash's frames at every pitch its aim allows, a bite's ball, a flight, a swing's reach, arc and band, an area's radius), a distance or two each; only a body the attack may reach is placed and tested volume by volume. Pairs here are fighters striking in step at an untouched wolf before them, measured through their first contact; sleeping creatures and fights elsewhere in the same interest cells cost nothing, and a crowd round a fight costs one bound test a bystander. Measured by mmorpg-core's step_work example and hurt_step test.",
       "dimensions": {
         "pairs": { "description": "players each 10 m from the next, striking in step at the wolf standing 1.1 m before them" },
         "idle": { "description": "wolves asleep far beyond every player's wake radius" },
@@ -505,7 +505,7 @@
     },
     {
       "id": "fight-step",
-      "description": "The zone's fight step one tick under the fresh fighting rules (#1904, ZoneSimulation::advance_fight): each player's fighter ticks once on the tick's presses and facts, a fixed amount of work whatever stands round it, and a zone that does not play by those rules skips the step. A fighter whose motion cuts that tick samples its limb's lines sim_fight::SWEEP_STEPS times between the last tick's pose and this one's, and tests each sample's lines (two for a weapon in each hand) against the bodies placed for the cut: the attackable units whose centre stands within 2.4 body heights and a large body's length of its feet, taken from the interest cells there by a centre distance before a body is placed, each placed once a cutting fighter. Fighters here stand 10 m apart with an axe in each hand, holding the basic input in step through the chain's two chops and its cleaving finisher, measured over 120 ticks; bandits beyond the cut's reach, in the same interest cells or not, cost nothing. Measured by mmorpg-core's fight_step_work example and fight_step test.",
+      "description": "The zone's fight step one tick under the fresh fighting rules (#1904, ZoneSimulation::advance_fight): each player's fighter ticks once on the tick's presses and facts, a fixed amount of work whatever stands round it, and a zone that does not play by those rules skips the step. A fighter whose motion cuts that tick samples its limb's lines sim_fight::SWEEP_STEPS times between the last tick's pose and this one's, and tests each sample's lines (two for a weapon in each hand) against the bodies placed for the cut: the attackable units whose centre stands within 2.4 body heights and a large body's length of its feet, taken from the interest cells there by a centre distance before a body is placed, each placed once a cutting fighter. Fighters here stand 10 m apart with an axe in each hand, holding the basic input in step through the chain's two chops and its cleaving finisher, measured over 120 ticks; bandits beyond the cut's reach, in the same interest cells or not, cost nothing. Measured by mmorpg-core's step_work example and fight_step test.",
       "dimensions": {
         "fighters": { "description": "players under the fresh rules, each 10 m from the next, chaining axe cuts in step" },
         "near": { "description": "bandits standing round each fighter, inside the reach its cuts place bodies within" },
@@ -556,7 +556,7 @@
     },
     {
       "id": "foe-step",
-      "description": "The attack side of the creatures that fight on a skeleton one tick under the fresh fighting rules (#1916, ZoneSimulation::advance_foe from the creature swing step): each foe in a fight, or with a crouch, stretch or flinch still easing off, ticks its sim_fight::Foe once; a foe at rest is quiet and never visited, like any creature out of a fight (#1086). A foe whose club cuts that tick samples its line sim_fight::SWEEP_STEPS times between the last tick's pose and this one's and tests each sample against the bodies of the units it fights (its threat table's players and minions), placed once a cut; a wolf's bite tests one capsule against its prey alone (the sampled muzzle in authored fights, the head in the demo) and a ring the units it fights by their feet. Contact reads the figure directly, including all 13 sampled wolf capsules. Players here stand 10 m apart, brutes round each close enough to fight it at once, measured over 420 ticks through each brute's first attack and into its second; brutes beyond every player's aggro range cost nothing. Measured by mmorpg-core's foe_step_work example and foe_step test.",
+      "description": "The attack side of the creatures that fight on a skeleton one tick under the fresh fighting rules (#1916, ZoneSimulation::advance_foe from the creature swing step): each foe in a fight, or with a crouch, stretch or flinch still easing off, ticks its sim_fight::Foe once; a foe at rest is quiet and never visited, like any creature out of a fight (#1086). A foe whose club cuts that tick samples its line sim_fight::SWEEP_STEPS times between the last tick's pose and this one's and tests each sample against the bodies of the units it fights (its threat table's players and minions), placed once a cut; a wolf's bite tests one capsule against its prey alone (the sampled muzzle in authored fights, the head in the demo) and a ring the units it fights by their feet. Contact reads the figure directly, including all 13 sampled wolf capsules. Players here stand 10 m apart, brutes round each close enough to fight it at once, measured over 420 ticks through each brute's first attack and into its second; brutes beyond every player's aggro range cost nothing. Measured by mmorpg-core's step_work example and foe_step test.",
       "dimensions": {
         "fighters": { "description": "players standing 10 m apart, each fought by the brutes round it" },
         "near": { "description": "brutes round each player, fighting it on their skeletons" },
@@ -599,7 +599,7 @@
     },
     {
       "id": "sparring-release",
-      "description": "The courtyard sparring partner's release step one tick (#1584): it looks the partner up once and, only while the partner lives, checks each entry of its threat table for a recruit out of Soldier's Discipline's courtyard lesson; an unengaged partner's table is empty, and the zone's other players cost nothing. Measured by mmorpg-core's sparring_release_work example and sparring_release test.",
+      "description": "The courtyard sparring partner's release step one tick (#1584): it looks the partner up once and, only while the partner lives, checks each entry of its threat table for a recruit out of Soldier's Discipline's courtyard lesson; an unengaged partner's table is empty, and the zone's other players cost nothing. Measured by mmorpg-core's step_work example and sparring_release test.",
       "dimensions": {
         "recruits": { "description": "warriors in the courtyard lesson sparring with the partner, each on its threat table" },
         "idle": { "description": "players standing in the Outpost, outside the lesson" }
@@ -631,7 +631,7 @@
     },
     {
       "id": "smoke-step",
-      "description": "Smoke Bomb clouds one tick (#949): the smoke step visits each standing cloud once and drops those that ran out; each engaged creature's decision looks its threat table up against the standing clouds once to find the leader it can see, and nothing is looked up while no cloud stands. Sleeping creatures cost nothing. At most 16 clouds stand in a zone. Measured by mmorpg-core's smoke_step_work example and smoke_step test.",
+      "description": "Smoke Bomb clouds one tick (#949): the smoke step visits each standing cloud once and drops those that ran out; each engaged creature's decision looks its threat table up against the standing clouds once to find the leader it can see, and nothing is looked up while no cloud stands. Sleeping creatures cost nothing. At most 16 clouds stand in a zone. Measured by mmorpg-core's step_work example and smoke_step test.",
       "dimensions": {
         "clouds": { "description": "players each beside an engaged wolf blinded by the cloud the player threw over it" },
         "idle": { "description": "wolves asleep far beyond every player's wake radius" }
@@ -669,7 +669,7 @@
     },
     {
       "id": "escort-step",
-      "description": "Advance the quest escorts one tick (#1019): each escorted NPC is visited once and follows a step's worth of the trail of the one it follows (at most 64 points kept), its player or, for a companion in a family's line, the NPC ahead of it; it fails on the leash, or the line's lead arrives once its companions have gathered; then the content's confrontations are checked for a foe out of its fight. Nothing iterates the zone's other NPCs or players. Measured by mmorpg-core's escort_step_work example and escort_step test.",
+      "description": "Advance the quest escorts one tick (#1019): each escorted NPC is visited once and follows a step's worth of the trail of the one it follows (at most 64 points kept), its player or, for a companion in a family's line, the NPC ahead of it; it fails on the leash, or the line's lead arrives once its companions have gathered; then the content's confrontations are checked for a foe out of its fight. Nothing iterates the zone's other NPCs or players. Measured by mmorpg-core's step_work example and escort_step test.",
       "dimensions": {
         "escorts": { "description": "players each leading their own NPC, 20 m ahead of it so it limps after them for the whole measurement" },
         "idle": { "description": "bystander NPCs nobody escorts" }
@@ -719,7 +719,7 @@
     },
     {
       "id": "defence-step",
-      "description": "Advance a defence of Millbrook Farm one tick (#1019): the raid step visits each of the content's raid sites once (Millbrook, the granary and Westmere Lodge), sorting the living raiders to their sites once, and each raider on the assault once, striking the nearest standing civilian of at most four before its site's objective; the construction step visits each of the content's construction sites once (raise, stand or take down). Nothing iterates the zone's idle players. Measured by mmorpg-core's defence_step_work example and defence_step test.",
+      "description": "Advance a defence of Millbrook Farm one tick (#1019): the raid step visits each of the content's raid sites once (Millbrook, the granary and Westmere Lodge), sorting the living raiders to their sites once, and each raider on the assault once, striking the nearest standing civilian of at most four before its site's objective; the construction step visits each of the content's construction sites once (raise, stand or take down). Nothing iterates the zone's idle players. Measured by mmorpg-core's step_work example and defence_step test.",
       "dimensions": {
         "raiders": {
           "description": "Greyhaven's reserved raiders standing at the barn's walls beside the farmfolk in a running defence, round its approaches"
@@ -773,7 +773,7 @@
     },
     {
       "id": "seal-step",
-      "description": "Advance the shrine mechanisms one tick (#1019): the mechanism step visits each of the content's seals and wards once (a set glyph past its window drops back), and an open seal due to close asks one overlap query of its chamber's box, closing only once no living player's body is inside. Nothing iterates the zone's idle players. Measured by mmorpg-core's seal_step_work example and seal_step test.",
+      "description": "Advance the shrine mechanisms one tick (#1019): the mechanism step visits each of the content's seals and wards once (a set glyph past its window drops back), and an open seal due to close asks one overlap query of its chamber's box, closing only once no living player's body is inside. Nothing iterates the zone's idle players. Measured by mmorpg-core's step_work example and seal_step test.",
       "dimensions": {
         "occupants": { "description": "players standing in the Sunken Shrine's vault, holding its open seal open past its time" },
         "idle": { "description": "players standing at the Outpost, far from the shrine" }
@@ -812,7 +812,7 @@
     },
     {
       "id": "flock-step",
-      "description": "Advance the livestock one tick (#1019): the flock step visits each of the content's strays once, finds the nearest player within its shy radius through the interest grid and, while one drives it, tests at most five ways (straight away, then 45° and 90° to either side) with one shape cast each; a running watch visits each of its prowlers once (stand, gap hold, bite). Nothing iterates the zone's idle players. Measured by mmorpg-core's flock_step_work example and flock_step test.",
+      "description": "Advance the livestock one tick (#1019): the flock step visits each of the content's strays once, finds the nearest player within its shy radius through the interest grid and, while one drives it, tests at most five ways (straight away, then 45° and 90° to either side) with one shape cast each; a running watch visits each of its prowlers once (stand, gap hold, bite). Nothing iterates the zone's idle players. Measured by mmorpg-core's step_work example and flock_step test.",
       "dimensions": {
         "strays": { "description": "strays on open ground, each driven by its own player from 3 m behind" },
         "idle": { "description": "players standing far from every stray and the watch" }
@@ -862,7 +862,7 @@
     },
     {
       "id": "supply-step",
-      "description": "Advance the supply patrols one tick (#1019): the supply step visits each of the content's patrols once and, while one has a run under way or at rest, each of its members once (in sight of the lookout, carrier standing, leaving after the run); only a member in sight queries the interest grid round its lookout. A member's walk along the route is its own creature decision. Nothing iterates the zone's idle players; a run's arrival notifies the players with its objective ready once. Measured by mmorpg-core's supply_step_work example and supply_step test.",
+      "description": "Advance the supply patrols one tick (#1019): the supply step visits each of the content's patrols once and, while one has a run under way or at rest, each of its members once (in sight of the lookout, carrier standing, leaving after the run); only a member in sight queries the interest grid round its lookout. A member's walk along the route is its own creature decision. Nothing iterates the zone's idle players; a run's arrival notifies the players with its objective ready once. Measured by mmorpg-core's step_work example and supply_step test.",
       "dimensions": {
         "patrols": { "description": "patrols of three, each marching along its own road, called out by its own player who then walked off" },
         "idle": { "description": "players standing far from every road and lookout" }
@@ -901,7 +901,7 @@
     },
     {
       "id": "crossing-step",
-      "description": "Advance the ford crossings one tick (#1019): the crossing step visits each of the content's crossings once and, while one is under way or settling, each of its raiders once (standing it, striking the cart, holding the cart up, leaving after the crossing); the cart's placement is its progress along the authored route. A raider's run for the cart is its own creature decision. Nothing iterates the zone's idle players; a crossing's arrival queries the interest grid round the cart once and its loss notifies the players with its objective ready once. Measured by mmorpg-core's crossing_step_work example and crossing_step test.",
+      "description": "Advance the ford crossings one tick (#1019): the crossing step visits each of the content's crossings once and, while one is under way, each of its raiders once (standing it, striking the cart, holding the cart up); the cart's placement is its progress along the authored route. A raider's run for the cart is its own creature decision. Nothing iterates the zone's idle players; a crossing's arrival queries the interest grid round the cart once and its loss notifies the players with its objective ready once. Measured by mmorpg-core's step_work example and crossing_step test.",
       "dimensions": {
         "crossings": { "description": "carts rolling along their own roads, three raiders each, started by their own player who then walked off" },
         "idle": { "description": "players standing far from every road and carter" }
@@ -929,7 +929,7 @@
           "name": "crossing_raiders_visited",
           "unit": "raiders",
           "signal": "operation-count",
-          "notes": "ZoneTickWork::crossing_raiders_visited: each raider of a crossing under way or settling once (three a crossing here and in Greyhaven), none without one.",
+          "notes": "ZoneTickWork::crossing_raiders_visited: each raider of a crossing under way once (three a crossing here and in Greyhaven), none without one.",
           "budget": { "max": 24 },
           "growth": [
             { "dimension": "crossings", "bound": "linear" },
@@ -940,7 +940,7 @@
     },
     {
       "id": "grounded-reads",
-      "description": "Answer every moving body's grounded read each tick (#1148): a read is answered by the body's last move's own support test, cached by static-geometry revision, position and open floor, and casts physics-engine's support test only when nothing current is cached (placed, added or restored since its move, or the static geometry changed after it). A platform's shift changes the static geometry only inside its box, so the cached answers of bodies out of its reach are kept and only the bodies beside it are asked whether they ride it (#1869): before, one lift moving anywhere in a zone cast every moving body's probes again on each tick it moved. Measured by sim-foundation's grounded_work example and test.",
+      "description": "Answer every moving body's grounded read each tick (#1148): a read is answered by the body's last move's own support test, cached by static-geometry revision, position and open floor, and casts physics-engine's support test only when nothing current is cached (placed, added or restored since its move, or the static geometry changed after it). A platform's shift changes the static geometry only inside its box, so the cached answers of bodies out of its reach are kept and only the bodies beside it are asked whether they ride it (#1869): before, one lift moving anywhere in a zone cast every moving body's probes again on each tick it moved. Measured by sim-foundation's foundation_work example and grounded_work test.",
       "dimensions": {
         "units": { "description": "units standing still on a flat floor ten metres or more from the platform, each read once per tick; four more stand beside the platform at every scale point" },
         "ticks": { "description": "steady ticks measured before and after the change tick" }
@@ -1014,7 +1014,7 @@
     },
     {
       "id": "cradle-reads",
-      "description": "Ask every ungrounded, unrising player whether it rests cradled in a crease of faces too steep to stand on (#1526, sim_movement::cradle), in the zone's movement pass and its landing update: a standing or rising body is never asked, a falling one casts its capsule down once and meets nothing, a cradled one casts down and along the face it met (one more, short, across to a face it already touches when the slide meets none, and one more for a crease steeper than a stand). Measured by sim-movement's cradle_work example and cradle_work test.",
+      "description": "Ask every ungrounded, unrising player whether it rests cradled in a crease of faces too steep to stand on (#1526, sim_movement::cradle), in the zone's movement pass and its landing update: a standing or rising body is never asked, a falling one casts its capsule down once and meets nothing, a cradled one casts down and along the face it met (one more, short, across to a face it already touches when the slide meets none, and one more for a crease steeper than a stand). Measured by sim-movement's movement_work example and cradle_work test.",
       "dimensions": {
         "units": { "description": "bodies of each kind: standing on the floor, falling through open air and resting in a steep V of two 60° ramps" },
         "ticks": { "description": "measured ticks after the V's bodies settle" }
@@ -1052,7 +1052,7 @@
     },
     {
       "id": "posture-settle",
-      "description": "Give every player's collision capsule its posture in the zone's movement pass (#1605, sim_movement::posture::settle): a capsule shrinks at once without a cast (a roll lowers its top, a rising jump tucks its legs) and grows back only into room one cast of its own capsule finds clear, so a body that keeps its height casts nothing and one held low under a ceiling casts once a tick. A capsule narrowed inside its box (a Druid in wolf form, #1692) widens again by one more cast, once a tick while a wall beside it holds it narrow. Measured by sim-movement's posture_work example and posture_work test.",
+      "description": "Give every player's collision capsule its posture in the zone's movement pass (#1605, sim_movement::posture::settle): a capsule shrinks at once without a cast (a roll lowers its top, a rising jump tucks its legs) and grows back only into room one cast of its own capsule finds clear, so a body that keeps its height casts nothing and one held low under a ceiling casts once a tick. A capsule narrowed inside its box (a Druid in wolf form, #1692) widens again by one more cast, once a tick while a wall beside it holds it narrow. Measured by sim-movement's movement_work example and posture_work test.",
       "dimensions": {
         "units": { "description": "bodies of each kind: standing in the open, rolling in the open and held low under a slab 1.5 m up after a roll" },
         "ticks": { "description": "measured ticks" }
@@ -1068,7 +1068,7 @@
           "name": "tick_casts",
           "unit": "casts",
           "signal": "operation-count",
-          "notes": "Clearance casts in the tick that cast most (ZoneTickWork::posture_casts in a zone): one per body held low, and one per body held narrow (#1692); standing and rolling bodies cast none.",
+          "notes": "Clearance casts in the tick that cast most: one per body held low, and one per body held narrow (#1692); standing and rolling bodies cast none.",
           "budget": { "max": 64 },
           "growth": [
             { "dimension": "units", "bound": "linear" },
@@ -1079,7 +1079,7 @@
     },
     {
       "id": "fine-ground-reads",
-      "description": "One body's ground reads over terrain with fine patches near water (#1625): its height (Terrain::height_at, which finds the patch refining its cell) and its low read over its footprint (Terrain::low_within, which opens the floor over basins every tick and reads the fine samples under it). Patches are scanned in order, so the tests grow with the patches in a zone; the fine samples a read visits do not. A terrain without patches does neither. Measured by sim-foundation's fine_ground_work example and fine_ground_work test.",
+      "description": "One body's ground reads over terrain with fine patches near water (#1625): its height (Terrain::height_at, which finds the patch refining its cell) and its low read over its footprint (Terrain::low_within, which opens the floor over basins every tick and reads the fine samples under it). Patches are scanned in order, so the tests grow with the patches in a zone; the fine samples a read visits do not. A terrain without patches does neither. Measured by sim-foundation's foundation_work example and fine_ground_work test.",
       "dimensions": {
         "patches": {
           "description": "fine patches of 3 × 3 cells at 1 m in the terrain, read at every half metre with a 31-unit footprint"
@@ -1131,7 +1131,7 @@
     },
     {
       "id": "mover-pairs",
-      "description": "Turn every walking mover's move around the moving capsules it touches (slide-around, #1149): the engine arm takes each walker's neighbours from a horizontal cell index of the moving bodies, kept on placement and each move batch, instead of scanning every moving body, so a tick's pair work follows walkers and local density, and an asleep or still body costs nothing until a walker comes near. Before the index a tick examined walkers × all moving bodies (512 walkers: 262,144; 128 walkers beside 1,024 sleepers: 147,456). Measured by sim-foundation's mover_pairs_work example and mover_pairs test.",
+      "description": "Turn every walking mover's move around the moving capsules it touches (slide-around, #1149): the engine arm takes each walker's neighbours from a horizontal cell index of the moving bodies, kept on placement and each move batch, instead of scanning every moving body, so a tick's pair work follows walkers and local density, and an asleep or still body costs nothing until a walker comes near. Before the index a tick examined walkers × all moving bodies (512 walkers: 262,144; 128 walkers beside 1,024 sleepers: 147,456). Measured by sim-foundation's foundation_work example and mover_pairs test.",
       "dimensions": {
         "walkers": { "description": "awake units walking side by side in rows of 16, one per index cell (128 units apart, centred), so every row meets the cells alike" },
         "sleepers": { "description": "asleep units resting in their own block away from the walkers" }
@@ -1429,16 +1429,6 @@
       ],
       "metrics": [
         {
-          "name": "zone_restores",
-          "unit": "restores",
-          "signal": "operation-count",
-          "notes": "Whole-zone rebuilds (ZoneSimulation::from_snapshot) per committed tick: none (durable_commit::CommitWork); crates/mmorpg-game-server/examples/durable_commit_work.rs.",
-          "growth": [
-            { "dimension": "players", "bound": "constant" },
-            { "dimension": "moving", "bound": "constant" }
-          ]
-        },
-        {
           "name": "records_captured",
           "unit": "records",
           "signal": "operation-count",
@@ -1676,17 +1666,6 @@
         { "bindings": 128, "releases": 8 }
       ],
       "metrics": [
-        {
-          "name": "metric_stores_per_tick",
-          "unit": "atomic stores",
-          "signal": "operation-count",
-          "notes": "operations::OpsWork::metric_stores from ZoneOps::committed; crates/mmorpg-game-server/examples/zone_operations_work.rs.",
-          "budget": { "max": 8 },
-          "growth": [
-            { "dimension": "bindings", "bound": "constant" },
-            { "dimension": "releases", "bound": "constant" }
-          ]
-        },
         {
           "name": "release_requests_visited_per_tick",
           "unit": "requests",
@@ -2633,7 +2612,7 @@
     },
     {
       "id": "grass-field-frame",
-      "description": "The grass field on WebGL 2 (#1760): web/src/world/grass.ts hands the tiles grass::FieldStream lists to three-lighting's GrassField, which culls its 8 m squares against the frustum and the view's distance each frame and places blades in module workers (render-engine#338; measured on the main thread, one square a frame). Over a resting eye at the high view with tiles of full coverage: the squares a frame culls into view are bounded by the view's distance whatever the tiles held, and a resting eye adds and drops no tile. Measured by web/tests/support/work/grass-field.ts: asserted by web/tests/grass-field.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
+      "description": "The grass field on WebGL 2 (#1760): web/src/world/grass.ts hands the tiles grass::FieldStream lists to three-lighting's GrassField, which culls its squares (8 per side of a 128 m tile) against the frustum and the view's distance each frame and places blades in module workers (render-engine#338; measured on the main thread, one square a frame). Over a resting eye at the high view with tiles of full coverage: the squares a frame culls into view are bounded by the view's distance whatever the tiles held, and a resting eye adds and drops no tile. Measured by web/tests/support/work/grass-field.ts: asserted by web/tests/grass-field.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
       "dimensions": { "tiles": { "description": "128 m tiles the field holds round the eye, reaching past the view's distance" } },
       "scalePoints": [{ "tiles": 4 }, { "tiles": 9 }, { "tiles": 16 }],
       "metrics": [
@@ -2641,8 +2620,8 @@
           "name": "largest_frame_squares",
           "unit": "squares",
           "signal": "operation-count",
-          "notes": "8 m squares in the frustum within the high view's 120 m that the field draws: 18 at this eye, whose view the tiles cover at every scale point.",
-          "budget": { "max": 32 },
+          "notes": "16 m squares in the frustum within the high view's 120 m that the field draws: 56 at this eye, whose view the tiles cover at every scale point. They were 32 m wide, 18 in view over a third more ground, until render-engine#583 split tiles finer.",
+          "budget": { "max": 64 },
           "growth": [{ "dimension": "tiles", "bound": "constant" }]
         },
         {

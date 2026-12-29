@@ -223,7 +223,7 @@ pub(crate) const fn wolf_box(height: i32) -> [i32; 3] {
 /// How far past a unit's centre its volumes may reach (units), for broad queries: a large
 /// creature's head or an ogre's arm, and an ogre thrown flat on its back (#1704), its head
 /// 2.8 m from its feet.
-pub(crate) const HURT_BROAD_UNITS: i32 = 280;
+pub const HURT_BROAD_UNITS: i32 = 280;
 
 /// The body plan creatures of `family` take; `None` for a prop.
 #[must_use]
@@ -310,12 +310,6 @@ pub(crate) struct HurtFrame {
     plan: Option<(BodyPlan, i32, u16)>,
     /// The cylinder every volume the body may be placed with lies inside.
     pub(crate) bound: HurtBound,
-}
-
-/// The capsule standing for a prop's collision box `centre ± half`: along its longest axis, as
-/// thick as its larger other half extent.
-fn box_hurt(centre: Vec3i, half: Vec3i) -> PlacedHurt {
-    PlacedHurt::from_box([centre.x, centre.y, centre.z], [half.x, half.y, half.z])
 }
 
 impl ZoneSimulation {
@@ -633,7 +627,7 @@ impl ZoneSimulation {
             .filter(|&variant| variant != StrikeVariant::Jumping && player.swing.is_none())?;
         let family = crate::melee::weapon_family(player);
         let interval = crate::aura::hasted_swing(
-            crate::melee::strike_profile_of(player, family, variant).interval_ticks,
+            crate::melee::strike_profile(player, family, variant).interval_ticks,
             &player.auras,
         );
         let since_press = if player.melee.window > 0 {
@@ -728,18 +722,8 @@ impl ZoneSimulation {
                 let heavy = pending.attack == crate::CreatureAttack::Heavy;
                 // The attack's clips as both clients play them (#1645), where measured.
                 let wound = u64::from(whole.saturating_sub(pending.contact));
-                if let Some(pose) = PoseBlend::along(HurtTrack::Bite(plan, heavy), wound) {
-                    return (pose, facing);
-                }
-                (
-                    PoseBlend::toward(
-                        resting,
-                        hurt::hurt_volumes(plan, HurtPose::Attack { heavy }),
-                        u32::from(whole.saturating_sub(pending.contact)),
-                        u32::from(whole),
-                    ),
-                    facing,
-                )
+                PoseBlend::along(HurtTrack::Bite(plan, heavy), wound)
+                    .map_or(rest, |pose| (pose, facing))
             }
             EntityRef::Minion(_) | EntityRef::Npc(_) => rest,
         }
@@ -850,7 +834,7 @@ impl ZoneSimulation {
             return placed;
         }
         let Some((plan, height, facing)) = frame.plan else {
-            return box_hurt(centre, half);
+            return PlacedHurt::from_box([centre.x, centre.y, centre.z], [half.x, half.y, half.z]);
         };
         let (pose, facing) = self.hurt_pose(unit, plan, facing);
         let feet = hurt::feet_below(centre, half.y);
@@ -928,11 +912,6 @@ impl ZoneSimulation {
         self.hurt_counters.bounds_off = !on;
     }
 
-    /// Counts a test's work.
-    pub(crate) fn count_hurt(&self, work: HurtWork) {
-        self.hurt_counters.add(work);
-    }
-
     /// Counts one basic strike traced again turned toward a body it missed (#1764).
     pub(crate) fn count_strike_retrace(&self) {
         self.hurt_counters.retraces.fetch_add(1, Ordering::Relaxed);
@@ -963,15 +942,10 @@ pub const fn blow_reach(plan: BodyPlan, height: i32) -> i32 {
 }
 
 impl ZoneSimulation {
-    /// Where creature `id`'s `heavy` or quick attack strikes from if its contact were now
+    /// Where `unit`'s `heavy` or quick attack strikes from if its contact were now
     /// (#1539): its striking part's ball at the attack's contact pose, placed on its body and
     /// facing, widened by [`BLOW_SLACK_UNITS`]. `None` for a humanoid, whose weapon strikes.
-    pub(crate) fn creature_blow_ball(
-        &self,
-        id: crate::CreatureId,
-        heavy: bool,
-    ) -> Option<([i32; 3], i32)> {
-        let unit = EntityRef::Creature(id);
+    pub(crate) fn blow_ball(&self, unit: EntityRef, heavy: bool) -> Option<([i32; 3], i32)> {
         let (plan, height, facing) = self.body_plan(unit)?;
         let point = hurt::blow_point(plan, heavy)?;
         let body = self.world.body(body_id(unit))?;
@@ -985,11 +959,7 @@ impl ZoneSimulation {
     /// sword's slash aimed at the body, meets one of the target's volumes.
     pub(crate) fn blow_lands(&self, source: EntityRef, target: EntityRef, heavy: bool) -> bool {
         let mut work = HurtWork::default();
-        let ball = match source {
-            EntityRef::Creature(id) => self.creature_blow_ball(id, heavy),
-            _ => None,
-        };
-        let lands = if let Some((centre, radius)) = ball {
+        let lands = if let Some((centre, radius)) = self.blow_ball(source, heavy) {
             self.hurt_for(target, |bound| bound.may_touch_ball(centre, radius))
                 .flatten()
                 .is_some_and(|body| body.touches_ball(centre, radius, &mut work))
@@ -1006,21 +976,17 @@ impl ZoneSimulation {
                         reach.is_some_and(|reach| reach.may_touch(feet, facing, bound))
                     })
                     .flatten()
-                    .is_some_and(|body| blow.covers(feet, facing, None, &body, &mut work))
+                    .is_some_and(|body| {
+                        blow.covers_frames(feet, facing, None, &body, 0..usize::MAX, &mut work)
+                    })
                 }
-                // A companion beast bites with its own head.
-                _ => hurt::blow_point(plan, false).is_some_and(|point| {
-                    let (centre, radius) = hurt::place_blow(point, feet, facing, height);
-                    let radius = radius + BLOW_SLACK_UNITS;
-                    self.hurt_for(target, |bound| bound.may_touch_ball(centre, radius))
-                        .flatten()
-                        .is_some_and(|body| body.touches_ball(centre, radius, &mut work))
-                }),
+                // A beast bites with its own head, the ball above.
+                _ => false,
             }
         } else {
             false
         };
-        self.count_hurt(work);
+        self.hurt_counters.add(work);
         lands
     }
 
@@ -1045,7 +1011,7 @@ impl ZoneSimulation {
         let body = self.hurt_for(unit, |bound| bound.may_reach_xz(centre, radius))??;
         let mut work = HurtWork::default();
         let distance = body.xz_distance_squared(centre, &mut work);
-        self.count_hurt(work);
+        self.hurt_counters.add(work);
         (distance <= i64::from(radius).pow(2)).then_some(distance)
     }
 
@@ -1074,45 +1040,29 @@ impl ZoneSimulation {
 mod tests {
     use super::*;
 
-    /// Every body the shipped zones place, plan and height (#1653): players and their wolf form,
-    /// minions and companions, and every creature template, a dummy or prop by its box.
-    fn shipped_bodies() -> Vec<(String, Option<BodyPlan>, [i32; 3])> {
+    /// Every body core places, plan and height (#1653): players and their wolf form, minions and
+    /// companions. A game's creature templates are checked over its content
+    /// (`tests/combat/hurt_bounds.rs` for Greyhaven's, #1633).
+    fn shipped_bodies() -> Vec<(String, BodyPlan, [i32; 3])> {
         let player = crate::PLAYER_HALF_EXTENTS_UNITS;
-        let mut bodies = vec![
-            ("player".to_owned(), Some(BodyPlan::Humanoid), player),
+        vec![
+            ("player".to_owned(), BodyPlan::Humanoid, player),
             (
                 "wolf form".to_owned(),
-                Some(BodyPlan::Wolf),
+                BodyPlan::Wolf,
                 [0, WOLF_FORM_HEIGHT_UNITS / 2, 0],
             ),
             (
                 "minion".to_owned(),
-                Some(BodyPlan::Skeleton),
+                BodyPlan::Skeleton,
                 crate::minion::MINION_HALF_EXTENTS_UNITS,
             ),
             (
                 "companion".to_owned(),
-                Some(BodyPlan::Wolf),
+                BodyPlan::Wolf,
                 crate::minion::COMPANION_HALF_EXTENTS_UNITS,
             ),
-        ];
-        let zones = [
-            crate::content::greyhaven_vale::content(),
-            crate::content::redbrand_depths::content(),
-            crate::content::seam_test::west(),
-            crate::content::seam_test::east(),
-        ];
-        for content in zones {
-            for template in content.creature_templates() {
-                let plan = match template.prop() {
-                    Some(crate::PropKind::TrainingDummy) => Some(BodyPlan::Dummy),
-                    Some(_) => None,
-                    None => family_plan(template.family),
-                };
-                bodies.push((template.name.clone(), plan, template.half_extents));
-            }
-        }
-        bodies
+        ]
     }
 
     /// The broad reach every candidate query and [`ZoneSimulation::hurt_near`] widen by covers
@@ -1121,10 +1071,7 @@ mod tests {
     #[test]
     fn the_broad_reach_covers_every_shipped_bodys_bound() {
         for (name, plan, half) in shipped_bodies() {
-            let bound = match plan {
-                Some(plan) => HurtBound::of_plan(plan, Vec3i::ZERO, 2 * half[1]),
-                None => HurtBound::of_box([0, 0, 0], half),
-            };
+            let bound = HurtBound::of_plan(plan, Vec3i::ZERO, 2 * half[1]);
             assert!(
                 bound.radius <= HURT_BROAD_UNITS,
                 "{name} ({plan:?}, {half:?}) reaches {} units from its centre",

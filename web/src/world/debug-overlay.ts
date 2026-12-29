@@ -16,21 +16,15 @@ export type FrameStats = {
   work: RendererWorkObservations | null;
 };
 
+const WINDOW_MS = 1_000;
+
 /** Frames-per-second over a sliding window of frame timestamps. */
 export class FrameRate {
   readonly #times: number[] = [];
-  readonly #window: number;
-
-  constructor(windowMs = 1_000) {
-    this.#window = windowMs;
-  }
 
   sample(nowMs: number): void {
-    if (!Number.isFinite(nowMs)) {
-      return;
-    }
     this.#times.push(nowMs);
-    while (this.#times.length > 2 && nowMs - this.#times[0]! > this.#window) {
+    while (this.#times.length > 2 && nowMs - this.#times[0]! > WINDOW_MS) {
       this.#times.shift();
     }
   }
@@ -61,10 +55,6 @@ export class DebugOverlay {
 
   constructor(element: HTMLElement) {
     this.#element = element;
-  }
-
-  get visible(): boolean {
-    return !this.#element.hidden;
   }
 
   get latest(): FrameStats | null {

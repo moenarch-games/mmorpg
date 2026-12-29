@@ -39,8 +39,8 @@ test("depths loot rows count down rounding up and name the viewer's answer (#128
     zoneId: 1, contentRevision: 7n, viewerId: 1, tick, acknowledgedSequence: 0, entities: [playerEntity(1, [0, 90, 0])],
     viewer: HEALTHY_VIEWER,
     depthsLoot: { runId: 9n, drops: [
-      { drop: 0, itemId: 1, itemName: "Torn Fur", state: { kind: "rolling", deadline: 200n, answer: null, mayNeed: false } },
-      { drop: 1, itemId: 1, itemName: "Torn Fur", state: { kind: "rolling", deadline: 200n, answer: "greed", mayNeed: true } },
+      { drop: 0, itemId: 1, state: { kind: "rolling", deadline: 200n, answer: null, mayNeed: false } },
+      { drop: 1, itemId: 1, state: { kind: "rolling", deadline: 200n, answer: "greed", mayNeed: true } },
     ] },
   });
   const loot = panelViews(view(139n)).depthsLoot!;

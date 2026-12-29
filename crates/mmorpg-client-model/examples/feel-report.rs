@@ -254,11 +254,11 @@ fn measure(feel: &MovementFeel) -> Row {
     let dt = 1.0 / f64::from(TICK_HZ);
     let focus = |probe: &Probe| probe.position().map(|axis| f64::from(axis) / 100.0);
     let mut probe = Probe::new(feel, [2_000.0, 0.0, 0.0]);
-    camera.track(focus(&probe), None, dt);
+    camera.track(focus(&probe), dt);
     probe.hold(1, EAST);
     for _ in 0..60 {
         probe.tick();
-        camera.track(focus(&probe), None, dt);
+        camera.track(focus(&probe), dt);
     }
     let lag = camera.lag();
     let camera_lag_cm = 100.0 * lag[0].hypot(lag[2]);
@@ -266,7 +266,7 @@ fn measure(feel: &MovementFeel) -> Row {
     let mut frames = 0;
     loop {
         probe.tick();
-        camera.track(focus(&probe), None, dt);
+        camera.track(focus(&probe), dt);
         frames += 1;
         let lag = camera.lag();
         if lag[0].hypot(lag[1]).hypot(lag[2]) < 0.01 || frames > 600 {
@@ -277,19 +277,17 @@ fn measure(feel: &MovementFeel) -> Row {
     let mut probe = Probe::new(feel, [2_000.0, 0.0, 0.0]);
     let mut camera = OrbitCamera::default();
     camera.set_follow(feel.camera);
-    camera.track(focus(&probe), None, dt);
+    camera.track(focus(&probe), dt);
     let rest = focus(&probe)[1];
     probe.send(ZoneCommand::Jump);
-    let (mut body_peak, mut pivot_peak) = (rest, rest);
+    let mut pivot_peak = rest;
     for _ in 0..90 {
         probe.tick();
         let at = focus(&probe);
-        camera.track(at, None, dt);
-        body_peak = body_peak.max(at[1]);
+        camera.track(at, dt);
         pivot_peak = pivot_peak.max(at[1] + camera.lag()[1]);
     }
     let camera_jump_bob_cm = 100.0 * (pivot_peak - rest);
-    let _ = body_peak;
 
     Row {
         first_tick_percent,

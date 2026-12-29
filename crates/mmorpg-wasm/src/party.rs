@@ -16,10 +16,8 @@ use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 pub struct PartyRowView {
     pub name: String,
     pub index: u8,
-    pub leader: bool,
     pub you: bool,
     pub online: bool,
-    pub elsewhere: bool,
     /// The row's words, `mmorpg-client-model`'s `PartyRow::line` (#1231).
     pub line: String,
 }
@@ -59,10 +57,8 @@ pub fn party_view(state: &core::PartyState, viewer: core::PlayerId) -> PartyView
                     line: row.line(),
                     name: row.name,
                     index: row.index,
-                    leader: row.leader,
                     you: row.you,
                     online: row.online,
-                    elsewhere: row.elsewhere,
                 })
                 .collect(),
             frame.leads,

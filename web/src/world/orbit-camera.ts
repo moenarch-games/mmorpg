@@ -1,16 +1,14 @@
 import type { Axis } from "../command-wire";
-import type { EntityRef } from "../entity-ref";
 import type { CameraRules } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { wasm } from "../wasm";
 import type { MovementInput } from "./movement-outbox";
 
-export type CameraMode = { kind: "free-look" } | { kind: "focused"; target: EntityRef };
 export type PointerOwner = "camera" | "interface" | "gesture";
 
-/** Pointer ownership is explicit; focus and held gestures supersede free mouse-look. */
-export function pointerOwner(mode: CameraMode, captured: boolean, gesture: boolean): PointerOwner {
+/** Pointer ownership is explicit; held gestures supersede free mouse-look. */
+export function pointerOwner(captured: boolean, gesture: boolean): PointerOwner {
   if (gesture) { return "gesture"; }
-  return mode.kind === "free-look" && captured ? "camera" : "interface";
+  return captured ? "camera" : "interface";
 }
 
 let rules: CameraRules | null = null;
@@ -46,8 +44,8 @@ export function clearSightLine(view: CameraView, boxes: readonly CameraBox[]): C
 
 /**
  * The browser's adapter of the shared third-person shoulder camera (`mmorpg-client-model`'s
- * `camera`, #1058, which the native client adapts too): look and zoom limits, smooth zoom, enemy
- * focus following and the eye's ground floor are its rules; this only forwards input and reads the
+ * `camera`, #1058, which the native client adapts too): look and zoom limits, smooth zoom,
+ * following the body and the eye's ground floor are its rules; this only forwards input and reads the
  * view. Angles are radians (0 toward +Z, increasing toward +X), lengths metres.
  */
 export class OrbitCamera {
@@ -55,7 +53,6 @@ export class OrbitCamera {
   #invertVerticalLook = false;
   readonly #view = new Float64Array(6);
   readonly #focus = new Float64Array(3);
-  readonly #opponent = new Float64Array(3);
 
   /** Frees the WASM camera; this camera is not used afterwards. */
   dispose(): void {
@@ -72,13 +69,9 @@ export class OrbitCamera {
     return this.#camera;
   }
 
-  /** The distance the view uses now; it approaches `targetDistance` in `update`. */
+  /** The distance the view uses now; it approaches the zoom chosen in `update`. */
   get distance(): number {
     return this.#rules.distance;
-  }
-
-  get targetDistance(): number {
-    return this.#rules.targetDistance;
   }
 
   setLookInversion(invert: boolean): void {
@@ -106,11 +99,10 @@ export class OrbitCamera {
     this.#rules.update(deltaSeconds, instant);
   }
 
-  /** Follow a projected opponent without snapping when focus is acquired, switched or cleared. */
-  track(self: Vec3, opponent: Vec3 | null, deltaSeconds: number): void {
+  /** Follows the character by the movement feel. */
+  track(self: Vec3, deltaSeconds: number): void {
     this.#focus.set(self);
-    if (opponent) { this.#opponent.set(opponent); }
-    this.#rules.track(this.#focus, opponent ? this.#opponent : NO_POINT, deltaSeconds);
+    this.#rules.track(this.#focus, deltaSeconds);
   }
 
   /** Turns the view to a heading in radians (0 toward +Z, increasing toward +X). */
@@ -147,8 +139,6 @@ export class OrbitCamera {
   }
 }
 
-const NO_POINT = new Float64Array(0);
-
 /**
  * Held movement as semantic axes: run/backpedal, strafe, whether any movement is held, and the
  * held swim ascent (Jump) or descent (#274); an absent `rise` means neither.
@@ -158,13 +148,13 @@ export type HeldIntent = { forward: Axis; strafe: Axis; steering: boolean; rise?
 export const IDLE_INTENT: HeldIntent = { forward: 0, strafe: 0, steering: false };
 
 /**
- * Touch and uncaptured legacy drag fallback; captured mouse-look and enemy focus
- * use `followLook` and retain character-local A/D strafing.
+ * Touch and uncaptured legacy drag fallback; captured mouse-look
+ * uses `followLook` and retains character-local A/D strafing.
  */
 export type DragMode = "none" | "orbit" | "turn";
 
 /**
- * Movement intent. While the camera owns look or tracks a focused opponent,
+ * Movement intent. While the camera owns look,
  * the character follows its heading even when idle; A/D remain local strafes.
  */
 export function movementInput(

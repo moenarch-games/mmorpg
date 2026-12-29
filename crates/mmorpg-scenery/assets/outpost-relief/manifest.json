@@ -18,7 +18,7 @@
   },
   "consumerAdapter": {
     "source": "web/scripts/relief-package.ts",
-    "sha256": "0683b30a7218f0896bcddc0c3fa76756b346d2c1234461088861a771ecfe1ba2",
+    "sha256": "6d9e383af12939e6a7f687868c691ef8ff13b01a05f6cf7bcd3c19e4e33ca490",
     "dependencies": {
       "web/scripts/asset-operation-api.ts": "d87996ee5ca45288576ee376c01957fbd008165e79bfc3c207710bc450759ca7",
       "web/scripts/asset-source-checkout.ts": "10cf14bd62e5766697b057043bb31b7021b0db4539e180b68eddb6a2c18d3780"
@@ -152,10 +152,6 @@
     "flattened.heights.json": {
       "sha256": "1f8ed6b6ad59b109d82dd1d503a0915f32af61199491f21c30418c6c1f1b9fb1",
       "byteLength": 41375
-    },
-    "source.heights.rs": {
-      "sha256": "ceeed88bc604521fcf52b96e66594e62bf76b8fc9395cdb5c2e9a53ae46a5d84",
-      "byteLength": 62466
     },
     "flattened.heights.rs": {
       "sha256": "9fbe7818f4854dbe711bc8d7ab90d6e727bb30b2c247fda1e5af11e11783dc29",

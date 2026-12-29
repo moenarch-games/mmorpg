@@ -9,18 +9,18 @@
 //!
 //! [`PostgresHandoffs`] keeps the fenced cross-zone handoff records (#145) in
 //! the same schema, checked against these zone grants in one transaction.
-use crate::instance::{InstanceAuthority, InstanceDirectory, InstanceStoreError};
-use crate::party::{PartyAuthority, PartyDirectory, PartyStoreError};
+use crate::instance::InstanceDirectory;
+use crate::party::PartyDirectory;
 use crate::shared_directory::{
     Apply, DirectoryError, DirectoryRow, KeptRow, Repair, SharedDirectory, StoredDirectory,
-    StoredRow, Written, repair,
+    StoredRow, repair,
 };
 use crate::{
     ControlPlaneError, EntityId, HandoffAuthority, HandoffPhase, HandoffRecord, HandoffTicket,
     HostId, TransferId, ZoneLease, settles_arrival, speaks_for,
 };
 use mmorpg_core::ZoneId;
-use mmorpg_postgres::{Canceller, Target};
+use mmorpg_postgres::Target;
 use postgres::{Client, GenericClient, Row, Transaction};
 use std::{
     error::Error,
@@ -107,103 +107,24 @@ pub struct StoredAssignment {
     pub retired: bool,
 }
 
-pub struct PostgresZoneDirectory {
-    client: Client,
-    canceller: Canceller,
-}
-impl PostgresZoneDirectory {
-    /// Connects to `url`, with TLS when its `sslmode` asks for it, and refuses
-    /// a database whose directory schema is not this build's: serving logins
-    /// never migrate (#1142).
-    pub fn connect(url: &str, timeout: Duration) -> Result<Self, DirectoryStoreError> {
-        if timeout.is_zero() {
-            return Err(DirectoryStoreError::InvalidDuration);
-        }
-        let mut target = Target::parse(url).map_err(backend)?;
-        target.config_mut().connect_timeout(timeout);
-        // The server-side statement timeout cannot end a request to a peer that
-        // stopped answering; without this a renewal blocks for good (#1097).
-        target.config_mut().tcp_user_timeout(timeout);
-        let mmorpg_postgres::Connection {
-            mut client,
-            canceller,
-        } = target.connect().map_err(backend)?;
-        let millis = timeout.as_millis().max(1);
-        client
-            .batch_execute(&format!(
-                "SET statement_timeout={millis}; SET lock_timeout={millis}"
-            ))
-            .map_err(backend)?;
-        mmorpg_postgres::require_schema(&mut client, "mmorpg_coordination", SCHEMA_VERSION)
-            .map_err(backend)?;
-        Ok(Self { client, canceller })
+/// Connects to `url`, with TLS when its `sslmode` asks for it, and refuses
+/// a database whose directory schema is not this build's: serving logins
+/// never migrate (#1142). `timeout` bounds connecting and every statement.
+pub(crate) fn connect(url: &str, timeout: Duration) -> Result<Client, DirectoryStoreError> {
+    if timeout.is_zero() {
+        return Err(DirectoryStoreError::InvalidDuration);
     }
-    /// Records the retirement of `expected` only once it has expired by the
-    /// database clock; `false` while it is still valid (#1097). Expiry proves
-    /// nothing about a foreign holder, so this is only for a holder that
-    /// provably stops serving before its grant's deadline by its own clock:
-    /// a restarted host taking back the grant of its own previous process.
-    pub fn retire_expired(&mut self, expected: &ZoneLease) -> Result<bool, DirectoryStoreError> {
-        let mut transaction = self.client.transaction().map_err(backend)?;
-        let retired = retire_expired_in(&mut transaction, expected)?;
-        transaction.commit().map_err(backend)?;
-        Ok(retired)
-    }
-    #[must_use]
-    pub fn canceller(&self) -> Canceller {
-        self.canceller.clone()
-    }
-    pub fn acquire(
-        &mut self,
-        zone: ZoneId,
-        host: HostId,
-        expected_epoch: u64,
-        ttl: Duration,
-    ) -> Result<UnconfirmedZoneGrant, DirectoryStoreError> {
-        let requested_at = Instant::now();
-        let mut transaction = self.client.transaction().map_err(backend)?;
-        let grant = acquire_in(
-            &mut transaction,
-            zone,
-            host,
-            expected_epoch,
-            ttl,
-            requested_at,
-        )?;
-        transaction.commit().map_err(backend)?;
-        Ok(grant)
-    }
-    pub fn renew(
-        &mut self,
-        previous: &UnconfirmedZoneGrant,
-        ttl: Duration,
-    ) -> Result<UnconfirmedZoneGrant, DirectoryStoreError> {
-        let requested_at = Instant::now();
-        let mut transaction = self.client.transaction().map_err(backend)?;
-        let grant = renew_in(&mut transaction, previous, ttl, requested_at)?;
-        transaction.commit().map_err(backend)?;
-        Ok(grant)
-    }
-    /// Caller must stop/fence the source before recording retirement. Expiration
-    /// alone is deliberately insufficient evidence for reassignment here.
-    pub fn retire(&mut self, expected: &ZoneLease) -> Result<(), DirectoryStoreError> {
-        let mut transaction = self.client.transaction().map_err(backend)?;
-        retire_in(&mut transaction, expected)?;
-        transaction.commit().map_err(backend)
-    }
-    /// The connection, for another view of the same directory (#1356).
-    pub(crate) fn into_parts(self) -> (Client, Canceller) {
-        (self.client, self.canceller)
-    }
-    /// Read-only facts for coordination, never a usable ownership capability.
-    pub fn assignment(
-        &mut self,
-        zone: ZoneId,
-    ) -> Result<Option<StoredAssignment>, DirectoryStoreError> {
-        read_assignment(&mut self.client, zone)
-    }
+    let mut target = Target::parse(url).map_err(backend)?;
+    // The server-side statement timeout cannot end a request to a peer that
+    // stopped answering; without this a renewal blocks for good (#1097).
+    target.config_mut().tcp_user_timeout(timeout);
+    let mut client = target.connect_bounded(timeout).map_err(backend)?.client;
+    mmorpg_postgres::require_schema(&mut client, "mmorpg_coordination", SCHEMA_VERSION)
+        .map_err(backend)?;
+    Ok(client)
 }
 
+/// Read-only facts for coordination, never a usable ownership capability.
 pub fn read_assignment(
     client: &mut impl GenericClient,
     zone: ZoneId,
@@ -332,8 +253,12 @@ pub fn renew_in(
     )
 }
 
-/// [`PostgresZoneDirectory::retire_expired`] inside the caller's transaction, so a
-/// host can retire its own expired grant together with what it fences (#1139).
+/// Records the retirement of `expected` only once it has expired by the
+/// database clock; `false` while it is still valid (#1097). Expiry proves
+/// nothing about a foreign holder, so this is only for a holder that
+/// provably stops serving before its grant's deadline by its own clock:
+/// a restarted host taking back the grant of its own previous process,
+/// together with what it fences (#1139).
 pub fn retire_expired_in(
     transaction: &mut Transaction<'_>,
     expected: &ZoneLease,
@@ -347,6 +272,8 @@ pub fn retire_expired_in(
     Ok(changed == 1)
 }
 
+/// Caller must stop/fence the source before recording retirement. Expiration
+/// alone is deliberately insufficient evidence for reassignment here.
 pub fn retire_in(
     transaction: &mut Transaction<'_>,
     expected: &ZoneLease,
@@ -437,20 +364,14 @@ pub(crate) fn backend(cause: impl fmt::Display) -> DirectoryStoreError {
 /// [`crate::HandoffRegistry`].
 pub struct PostgresHandoffs {
     client: Client,
-    canceller: Canceller,
 }
 
 impl PostgresHandoffs {
     /// Connects to `url`; `timeout` bounds connecting and every statement.
     pub fn connect(url: &str, timeout: Duration) -> Result<Self, DirectoryStoreError> {
-        let PostgresZoneDirectory { client, canceller } =
-            PostgresZoneDirectory::connect(url, timeout)?;
-        Ok(Self { client, canceller })
-    }
-
-    #[must_use]
-    pub fn canceller(&self) -> Canceller {
-        self.canceller.clone()
+        Ok(Self {
+            client: connect(url, timeout)?,
+        })
     }
 
     /// Deletes up to `limit` handoff records that settled (committed or aborted) at least
@@ -513,15 +434,6 @@ fn phase_of(code: i16) -> Result<HandoffPhase, ControlPlaneError> {
         ABORTED => HandoffPhase::Aborted,
         _ => return Err(unavailable("invalid handoff phase")),
     })
-}
-
-/// Unsigned IDs are stored bit for bit in `bigint` columns.
-const fn signed(value: u64) -> i64 {
-    i64::from_be_bytes(value.to_be_bytes())
-}
-
-const fn unsigned(value: i64) -> u64 {
-    u64::from_be_bytes(value.to_be_bytes())
 }
 
 fn unavailable(cause: impl fmt::Display) -> ControlPlaneError {
@@ -590,7 +502,8 @@ fn lease_of(row: &Row, prefix: &str) -> Result<ZoneLease, ControlPlaneError> {
     })
 }
 
-/// The record of `transfer_id`, row-locked for this transaction.
+/// The record of `transfer_id`, row-locked for this transaction. Unsigned IDs are
+/// stored bit for bit in `bigint` columns.
 fn record_in(
     client: &mut impl GenericClient,
     transfer_id: TransferId,
@@ -598,14 +511,14 @@ fn record_in(
     let row = client
         .query_opt(
             "SELECT entity_id,source_zone,source_host,source_epoch,destination_zone,destination_host,destination_epoch,phase FROM mmorpg_coordination.handoffs WHERE transfer_id=$1 FOR UPDATE",
-            &[&signed(transfer_id.get())],
+            &[&transfer_id.get().cast_signed()],
         )
         .map_err(unavailable)?;
     row.map(|row| {
         Ok(HandoffRecord {
             ticket: HandoffTicket {
                 transfer_id,
-                entity_id: EntityId::new(unsigned(row.get("entity_id"))),
+                entity_id: EntityId::new(row.get::<_, i64>("entity_id").cast_unsigned()),
                 source: lease_of(&row, "source")?,
                 destination: lease_of(&row, "destination")?,
             },
@@ -626,7 +539,7 @@ fn set_phase(
             "UPDATE mmorpg_coordination.handoffs SET phase=$2,\
              settled_at=CASE WHEN $3 THEN clock_timestamp() END WHERE transfer_id=$1",
             &[
-                &signed(transfer_id.get()),
+                &transfer_id.get().cast_signed(),
                 &phase_code(phase),
                 &matches!(phase, HandoffPhase::Committed | HandoffPhase::Aborted),
             ],
@@ -683,11 +596,11 @@ impl HandoffAuthority for PostgresHandoffs {
             let busy = transaction
                 .query_opt(
                     "SELECT transfer_id FROM mmorpg_coordination.handoffs WHERE entity_id=$1 AND phase IN (0,1)",
-                    &[&signed(ticket.entity_id.get())],
+                    &[&ticket.entity_id.get().cast_signed()],
                 )
                 .map_err(unavailable)?;
             if let Some(row) = busy {
-                let active = TransferId::new(unsigned(row.get("transfer_id")));
+                let active = TransferId::new(row.get::<_, i64>("transfer_id").cast_unsigned());
                 let settles = record_in(transaction, active)?
                     .is_some_and(|arrival| settles_arrival(&arrival, &ticket.source));
                 if !settles {
@@ -703,8 +616,8 @@ impl HandoffAuthority for PostgresHandoffs {
                 .execute(
                     "INSERT INTO mmorpg_coordination.handoffs (transfer_id,entity_id,source_zone,source_host,source_epoch,destination_zone,destination_host,destination_epoch,phase) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
                     &[
-                        &signed(ticket.transfer_id.get()),
-                        &signed(ticket.entity_id.get()),
+                        &ticket.transfer_id.get().cast_signed(),
+                        &ticket.entity_id.get().cast_signed(),
                         &i64::from(source.zone_id.get()),
                         &source.host_id.as_str(),
                         &sql_integer(source.epoch)?,
@@ -810,7 +723,7 @@ impl PostgresRow {
         table: &'static str,
     ) -> Result<Self, DirectoryStoreError> {
         Ok(Self {
-            client: PostgresZoneDirectory::connect(url, timeout)?.client,
+            client: connect(url, timeout)?,
             table,
         })
     }
@@ -892,7 +805,7 @@ impl DirectoryRow for PostgresRow {
         known: u64,
         format: i16,
         apply: &mut Apply<'_>,
-    ) -> Result<Written, DirectoryError> {
+    ) -> Result<u64, DirectoryError> {
         let mut transaction = self.client.transaction().map_err(directory_sql)?;
         if let Some(lease) = issuer {
             // Share-locks the grant until the commit, so it cannot change under the write.
@@ -917,7 +830,7 @@ impl DirectoryRow for PostgresRow {
         let revision = current.revision;
         let moved = (revision != known).then_some(current);
         let Some(state) = apply(now, moved)? else {
-            return Ok(Written::Unchanged(revision));
+            return Ok(revision);
         };
         transaction
             .execute(
@@ -931,61 +844,33 @@ impl DirectoryRow for PostgresRow {
             )
             .map_err(directory_sql)?;
         transaction.commit().map_err(directory_sql)?;
-        Ok(Written::Stored(revision + 1))
+        Ok(revision + 1)
     }
 }
 
 const PARTY_TABLE: &str = "party_directory";
 const INSTANCE_TABLE: &str = "instance_directory";
 
-/// The durable [`PartyAuthority`] (#404, ADR 0008): one row shared by the peer hosts. Polls that
+/// The durable party directory (#404, ADR 0008): one row shared by the peer hosts. Polls that
 /// change nothing read only its revision, without a lock; a change is written under the row's
 /// lock, so every host's changes are linearized (#1146, [`crate::shared_directory`]).
-pub struct PostgresParties {
-    directory: SharedDirectory<PartyDirectory, PostgresRow>,
-}
+pub type PostgresParties = SharedDirectory<PartyDirectory, PostgresRow>;
 
 impl PostgresParties {
     /// Connects to `url`; `timeout` bounds connecting and every statement.
     pub fn connect(url: &str, timeout: Duration) -> Result<Self, DirectoryStoreError> {
-        Ok(Self {
-            directory: SharedDirectory::new(PostgresRow::connect(url, timeout, PARTY_TABLE)?),
-        })
+        PostgresRow::connect(url, timeout, PARTY_TABLE).map(Self::new)
     }
 }
 
-impl PartyAuthority for PostgresParties {
-    fn transact(
-        &mut self,
-        issuer: Option<&ZoneLease>,
-        body: &mut dyn FnMut(&mut PartyDirectory, u64),
-    ) -> Result<(), PartyStoreError> {
-        Ok(self.directory.transact(issuer, body)?)
-    }
-}
-
-/// The durable [`InstanceAuthority`] (#404, ADR 0009): one row shared by the peer hosts, read and
+/// The durable run directory (#404, ADR 0009): one row shared by the peer hosts, read and
 /// written as [`PostgresParties`] does, so every host's run admissions are linearized.
-pub struct PostgresInstances {
-    directory: SharedDirectory<InstanceDirectory, PostgresRow>,
-}
+pub type PostgresInstances = SharedDirectory<InstanceDirectory, PostgresRow>;
 
 impl PostgresInstances {
     /// Connects to `url`; `timeout` bounds connecting and every statement.
     pub fn connect(url: &str, timeout: Duration) -> Result<Self, DirectoryStoreError> {
-        Ok(Self {
-            directory: SharedDirectory::new(PostgresRow::connect(url, timeout, INSTANCE_TABLE)?),
-        })
-    }
-}
-
-impl InstanceAuthority for PostgresInstances {
-    fn transact(
-        &mut self,
-        issuer: Option<&ZoneLease>,
-        body: &mut dyn FnMut(&mut InstanceDirectory, u64),
-    ) -> Result<(), InstanceStoreError> {
-        Ok(self.directory.transact(issuer, body)?)
+        PostgresRow::connect(url, timeout, INSTANCE_TABLE).map(Self::new)
     }
 }
 
@@ -1040,15 +925,12 @@ fn repair_table<D: StoredDirectory>(
     let mut kept = KeptRow {
         current: stored_row(&row, "revision", "format", "state")?
             .ok_or_else(|| directory_backend("the directory row has no state"))?,
-        previous: match row.get::<_, Option<i64>>("previous_revision") {
-            Some(_) => stored_row(
-                &row,
-                "previous_revision",
-                "previous_format",
-                "previous_state",
-            )?,
-            None => None,
-        },
+        previous: stored_row(
+            &row,
+            "previous_revision",
+            "previous_format",
+            "previous_state",
+        )?,
     };
     let outcome = repair::<D>(&mut kept, reset)?;
     if outcome != Repair::Healthy {

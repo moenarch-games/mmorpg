@@ -12,7 +12,7 @@ zero on the patch's border, so the fine ground meets the cells beside it without
 mirrors sim-foundation's `TerrainPatch`, which the physics, the hosts and both clients share.
 
 A candidate file with patches is MMTC version 2: version 1's block and offsets, then the patches
-(crates/mmorpg-core/src/content/greyhaven_vale/candidate.rs reads it). terrain_candidate.py writes
+(crates/mmorpg-greyhaven/src/greyhaven_vale/candidate.rs reads it). terrain_candidate.py writes
 the patches a spec's `fine` section names. A stage that shapes the ground at fine resolution, such
 as #1598's channel stage, works on a patch's fine surface in centimetres:
 
@@ -53,7 +53,7 @@ class Patch:
         return self.cells[1] * self.subdivision + 1, self.cells[0] * self.subdivision + 1
 
 
-def _between(heights: np.ndarray, subdivision: int) -> np.ndarray:
+def between(heights: np.ndarray, subdivision: int) -> np.ndarray:
     """`heights` (samples) bilinear at every `1 / subdivision` of a cell, exactly."""
     rows, columns = heights.shape
     fine_rows = (rows - 1) * subdivision + 1
@@ -79,7 +79,7 @@ def _block(ground: np.ndarray, window: dict, cell, cells) -> np.ndarray:
 
 def coarse_surface(ground: np.ndarray, window: dict, cell, cells, subdivision: int) -> np.ndarray:
     """The coarse ground's bilinear surface (cm) at the fine samples of cells `cell` + `cells`."""
-    return _between(_block(ground, window, cell, cells), subdivision)
+    return between(_block(ground, window, cell, cells), subdivision)
 
 
 def _catmull_rom(t: np.ndarray) -> list[np.ndarray]:

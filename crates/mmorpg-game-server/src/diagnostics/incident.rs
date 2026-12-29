@@ -28,9 +28,9 @@
 //! each zone's journal slice to the private `replay-private/` beside the bundles
 //! ([`super::replay`]); the summary names it by file, ticks, size and hash only. A capture
 //! in progress when the host stops gracefully is finished before it exits.
-use super::ZoneDiagnostics;
 use super::replay::{EXTERNAL_CONDITIONS, HeldReplay, ReplaySlice, write_private};
-use crate::ZoneGameServerAdapter;
+use super::{DiagnosticsConfig, ZoneDiagnostics};
+use crate::{ZoneGameServerAdapter, guest_access::hex};
 use game_server::runtime_measurements::{
     RuntimeCounter, RuntimeMeasurementWindow, RuntimeMeasurements, RuntimeQueue, RuntimeTiming,
 };
@@ -110,10 +110,6 @@ pub const PROFILER_COUNTERS: [&str; 16] = [
     "peak-local-density",
     "projection-bytes",
 ];
-
-/// The configuration and the label rule live beside the host settings that read them
-/// (`crate::settings`, #1556), outside this PostgreSQL-only module.
-pub use super::{DiagnosticsConfig, label};
 
 /// What a mark is answered with.
 type MarkReply = tokio::sync::oneshot::Sender<Value>;
@@ -361,22 +357,7 @@ struct Second {
     uncommitted_ticks_max: u64,
     snapshot_backlog_max: u64,
     /// Zone work since the previous sample, all zones together.
-    ticks: u64,
-    players: u64,
-    creature_ai_evaluations: u64,
-    creatures_visited: u64,
-    physics_moving: u64,
-    physics_mover_pairs: u64,
-    interest_allocations: u64,
-    player_swings: u64,
-    player_casts: u64,
-    projectiles_advanced: u64,
-    damage_applications: u64,
-    projections: u64,
-    interest_candidates: u64,
-    peak_local_density: u64,
-    entity_records: u64,
-    projection_bytes: u64,
+    zone: super::ZoneWorkTotals,
     /// The process, from runtime-profiler's window.
     process_cpu_ticks: Option<u64>,
     rss_kib: Option<u64>,
@@ -392,8 +373,8 @@ impl Second {
     fn profiler_counters(&self) -> [u64; 16] {
         let tick = self.timing("SimulationTick");
         [
-            self.ticks,
-            self.players,
+            self.zone.ticks,
+            self.zone.players,
             self.missed_deadlines,
             tick.total_us,
             tick.cpu_us.unwrap_or(0),
@@ -405,16 +386,16 @@ impl Second {
             self.uncommitted_ticks_max,
             self.timing("PlayerProjection").total_us,
             self.timing("TransportEnqueue").total_us,
-            self.creature_ai_evaluations,
-            self.peak_local_density,
-            self.projection_bytes,
+            self.zone.creature_ai_evaluations,
+            self.zone.peak_relevant,
+            self.zone.projection_bytes,
         ]
     }
 
     /// The advisory rules: what makes this second anomalous.
     fn classify(&mut self) {
         let tick = self.timing("SimulationTick");
-        if self.ticks > 0 && self.missed_deadlines * 10 >= u64::from(mmorpg_core::TICK_HZ) {
+        if self.zone.ticks > 0 && self.missed_deadlines * 10 >= u64::from(mmorpg_core::TICK_HZ) {
             self.anomalies.push("missed-deadlines");
         }
         if tick.max_us > TICK_PERIOD_US {
@@ -425,7 +406,7 @@ impl Second {
         {
             self.anomalies.push("slow-commit");
         }
-        if self.players > 0 && self.ticks == 0 {
+        if self.zone.players > 0 && self.zone.ticks == 0 {
             self.anomalies.push("stalled");
         }
     }
@@ -463,24 +444,24 @@ impl Second {
                 "snapshotBacklogMax": self.snapshot_backlog_max,
             },
             "zone": {
-                "ticks": self.ticks,
-                "players": self.players,
-                "creatureAiEvaluations": self.creature_ai_evaluations,
-                "creaturesVisited": self.creatures_visited,
-                "physicsMoving": self.physics_moving,
-                "physicsMoverPairs": self.physics_mover_pairs,
-                "interestAllocations": self.interest_allocations,
+                "ticks": self.zone.ticks,
+                "players": self.zone.players,
+                "creatureAiEvaluations": self.zone.creature_ai_evaluations,
+                "creaturesVisited": self.zone.creatures_visited,
+                "physicsMoving": self.zone.physics_moving,
+                "physicsMoverPairs": self.zone.physics_mover_pairs,
+                "interestAllocations": self.zone.interest_allocations,
                 "combat": {
-                    "playerSwings": self.player_swings,
-                    "playerCasts": self.player_casts,
-                    "projectilesAdvanced": self.projectiles_advanced,
-                    "damageApplications": self.damage_applications,
+                    "playerSwings": self.zone.player_swings,
+                    "playerCasts": self.zone.player_casts,
+                    "projectilesAdvanced": self.zone.projectiles_advanced,
+                    "damageApplications": self.zone.damage_applications,
                 },
-                "projections": self.projections,
-                "interestCandidates": self.interest_candidates,
-                "peakLocalDensity": self.peak_local_density,
-                "entityRecords": self.entity_records,
-                "projectionBytes": self.projection_bytes,
+                "projections": self.zone.projections,
+                "interestCandidates": self.zone.interest_candidates,
+                "peakLocalDensity": self.zone.peak_relevant,
+                "entityRecords": self.zone.entity_records,
+                "projectionBytes": self.zone.projection_bytes,
             },
             "process": { "cpuTicks": self.process_cpu_ticks, "rssKib": self.rss_kib },
             "anomalies": self.anomalies,
@@ -661,30 +642,31 @@ impl Worker {
         for (zone, totals) in zones {
             let before = self.previous.insert(zone, totals).unwrap_or_default();
             let delta = |now: u64, then: u64| now.saturating_sub(then);
-            second.ticks += delta(totals.ticks, before.ticks);
-            second.players += totals.players;
-            second.creature_ai_evaluations += delta(
+            second.zone.ticks += delta(totals.ticks, before.ticks);
+            second.zone.players += totals.players;
+            second.zone.creature_ai_evaluations += delta(
                 totals.creature_ai_evaluations,
                 before.creature_ai_evaluations,
             );
-            second.creatures_visited += delta(totals.creatures_visited, before.creatures_visited);
-            second.physics_moving += delta(totals.physics_moving, before.physics_moving);
-            second.physics_mover_pairs +=
+            second.zone.creatures_visited +=
+                delta(totals.creatures_visited, before.creatures_visited);
+            second.zone.physics_moving += delta(totals.physics_moving, before.physics_moving);
+            second.zone.physics_mover_pairs +=
                 delta(totals.physics_mover_pairs, before.physics_mover_pairs);
-            second.interest_allocations +=
+            second.zone.interest_allocations +=
                 delta(totals.interest_allocations, before.interest_allocations);
-            second.player_swings += delta(totals.player_swings, before.player_swings);
-            second.player_casts += delta(totals.player_casts, before.player_casts);
-            second.projectiles_advanced +=
+            second.zone.player_swings += delta(totals.player_swings, before.player_swings);
+            second.zone.player_casts += delta(totals.player_casts, before.player_casts);
+            second.zone.projectiles_advanced +=
                 delta(totals.projectiles_advanced, before.projectiles_advanced);
-            second.damage_applications +=
+            second.zone.damage_applications +=
                 delta(totals.damage_applications, before.damage_applications);
-            second.projections += delta(totals.projections, before.projections);
-            second.interest_candidates +=
+            second.zone.projections += delta(totals.projections, before.projections);
+            second.zone.interest_candidates +=
                 delta(totals.interest_candidates, before.interest_candidates);
-            second.peak_local_density = second.peak_local_density.max(totals.peak_relevant);
-            second.entity_records += delta(totals.entity_records, before.entity_records);
-            second.projection_bytes += delta(totals.projection_bytes, before.projection_bytes);
+            second.zone.peak_relevant = second.zone.peak_relevant.max(totals.peak_relevant);
+            second.zone.entity_records += delta(totals.entity_records, before.entity_records);
+            second.zone.projection_bytes += delta(totals.projection_bytes, before.projection_bytes);
         }
         second.classify();
         match self.capture.sample(&second.profiler_counters()) {
@@ -1021,16 +1003,12 @@ fn trigger_name(trigger: Trigger) -> &'static str {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 fn build_identity() -> Value {
     json!({
         "package": env!("CARGO_PKG_VERSION"),
         "commit": option_env!("MMORPG_BUILD_COMMIT").unwrap_or("unknown"),
         "protocolId": format!("{:08x}", mmorpg_protocol::PROTOCOL_ID),
-        "greyhavenContentRevision": format!("{:016x}", mmorpg_core::content_for_zone(ZoneId::new(1)).revision()),
+        "greyhavenContentRevision": format!("{:016x}", mmorpg_greyhaven::content_for_zone(ZoneId::new(1)).revision()),
         "profile": if cfg!(debug_assertions) { "debug" } else { "release" },
     })
 }
@@ -1072,7 +1050,9 @@ fn attribute(history: Vec<Second>, triggered_ms: u64) -> Value {
     let lookback = (SUSTAINED_WINDOWS as u64 + 1) * INTERVAL.as_millis() as u64;
     let (incident, baseline): (Vec<&Second>, Vec<&Second>) = history
         .iter()
-        .filter(|second| second.server_second.is_some() || second.ticks > 0 || second.players > 0)
+        .filter(|second| {
+            second.server_second.is_some() || second.zone.ticks > 0 || second.zone.players > 0
+        })
         .partition(|second| second.elapsed_ms + lookback >= triggered_ms);
     // The baseline leaves a gap before the incident, so its run-up does not count.
     let gap = 10 * INTERVAL.as_millis() as u64;
@@ -1080,7 +1060,7 @@ fn attribute(history: Vec<Second>, triggered_ms: u64) -> Value {
         .into_iter()
         .filter(|second| second.elapsed_ms + lookback + gap < triggered_ms)
         // A baseline is ordinary service: no broken rule, and the zones ticking.
-        .filter(|second| second.anomalies.is_empty() && second.ticks > 0)
+        .filter(|second| second.anomalies.is_empty() && second.zone.ticks > 0)
         .collect();
     let per_second = |seconds: &[&Second], name: &str, cpu: bool| -> Option<f64> {
         if seconds.is_empty() {
@@ -1136,13 +1116,13 @@ fn attribute(history: Vec<Second>, triggered_ms: u64) -> Value {
         .collect();
     ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
     let workload = json!({
-        "players": { "baseline": round(mean(&baseline, |s| s.players)), "incident": round(mean(&incident, |s| s.players)) },
-        "peakLocalDensity": { "baseline": round(mean(&baseline, |s| s.peak_local_density)), "incident": round(mean(&incident, |s| s.peak_local_density)) },
-        "creatureAiEvaluations": { "baseline": round(mean(&baseline, |s| s.creature_ai_evaluations)), "incident": round(mean(&incident, |s| s.creature_ai_evaluations)) },
-        "physicsMoverPairs": { "baseline": round(mean(&baseline, |s| s.physics_mover_pairs)), "incident": round(mean(&incident, |s| s.physics_mover_pairs)) },
-        "damageApplications": { "baseline": round(mean(&baseline, |s| s.damage_applications)), "incident": round(mean(&incident, |s| s.damage_applications)) },
-        "playerSwingsAndCasts": { "baseline": round(mean(&baseline, |s| s.player_swings + s.player_casts)), "incident": round(mean(&incident, |s| s.player_swings + s.player_casts)) },
-        "projectionBytes": { "baseline": round(mean(&baseline, |s| s.projection_bytes)), "incident": round(mean(&incident, |s| s.projection_bytes)) },
+        "players": { "baseline": round(mean(&baseline, |s| s.zone.players)), "incident": round(mean(&incident, |s| s.zone.players)) },
+        "peakLocalDensity": { "baseline": round(mean(&baseline, |s| s.zone.peak_relevant)), "incident": round(mean(&incident, |s| s.zone.peak_relevant)) },
+        "creatureAiEvaluations": { "baseline": round(mean(&baseline, |s| s.zone.creature_ai_evaluations)), "incident": round(mean(&incident, |s| s.zone.creature_ai_evaluations)) },
+        "physicsMoverPairs": { "baseline": round(mean(&baseline, |s| s.zone.physics_mover_pairs)), "incident": round(mean(&incident, |s| s.zone.physics_mover_pairs)) },
+        "damageApplications": { "baseline": round(mean(&baseline, |s| s.zone.damage_applications)), "incident": round(mean(&incident, |s| s.zone.damage_applications)) },
+        "playerSwingsAndCasts": { "baseline": round(mean(&baseline, |s| s.zone.player_swings + s.zone.player_casts)), "incident": round(mean(&incident, |s| s.zone.player_swings + s.zone.player_casts)) },
+        "projectionBytes": { "baseline": round(mean(&baseline, |s| s.zone.projection_bytes)), "incident": round(mean(&incident, |s| s.zone.projection_bytes)) },
         "missedDeadlines": { "baseline": round(mean(&baseline, |s| s.missed_deadlines)), "incident": round(mean(&incident, |s| s.missed_deadlines)) },
     });
     let anomalous = incident.iter().any(|second| !second.anomalies.is_empty());
@@ -1188,6 +1168,7 @@ fn attribute(history: Vec<Second>, triggered_ms: u64) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::diagnostics::label;
 
     fn second(elapsed_ms: u64, tick_us: u64, commit_us: u64) -> Second {
         let mut timings = BTreeMap::new();
@@ -1213,8 +1194,11 @@ mod tests {
             elapsed_ms,
             server_second: Some(elapsed_ms / 1000),
             timings,
-            ticks: 60,
-            players: 16,
+            zone: crate::diagnostics::ZoneWorkTotals {
+                ticks: 60,
+                players: 16,
+                ..Default::default()
+            },
             ..Second::default()
         };
         second.classify();

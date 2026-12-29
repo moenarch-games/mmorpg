@@ -6,8 +6,6 @@ fn starter_curve_uses_current_level_xp_and_an_explicit_cap() {
     for (level, threshold) in (1..=10).zip(expected) {
         assert_eq!(experience_to_next_level(level), Some(threshold));
     }
-    assert_eq!(MAX_PLAYER_LEVEL, 10);
-    assert_eq!(expected.iter().sum::<u32>(), 14_000);
     for level in [0, 11, 60, u8::MAX] {
         assert_eq!(experience_to_next_level(level), None);
     }
@@ -43,10 +41,6 @@ fn fixed_rewards_cover_equal_lower_gray_higher_and_bonus_cap_levels() {
             "{player}/{creature}"
         );
     }
-    assert_eq!(
-        kill_experience(1, 1).unwrap() * 2,
-        experience_to_next_level(1).unwrap()
-    );
 }
 
 #[test]

@@ -9,6 +9,9 @@ on:
       browser_evidence:
         type: boolean
         default: false
+      parity_in_rust_job:
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -18,6 +21,7 @@ on:
       - "fixtures/protocol/session-frames-v3.hex"
       - "fixtures/scenery/**"
       - "crates/mmorpg-core/**"
+      - "crates/mmorpg-greyhaven/**"
       - "crates/mmorpg-protocol/**"
       - "crates/mmorpg-wasm/**"
       - "crates/mmorpg-local-host/**"
@@ -33,6 +37,7 @@ on:
       - "Cargo.lock"
       - "rust-toolchain.toml"
       - "scripts/smoke-browser.py"
+      - "scripts/bundles*.json"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
     inputs:
@@ -46,7 +51,6 @@ permissions:
 
 jobs:
   build:
-    if: (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'browser-evidence' || github.event.label.name == 'full-validation'
     runs-on: ubuntu-latest
     # Browser acceptance runs only when `browser-evidence` asks for it, not under full validation (owner
     # decision 2026-11-23, #1130): hosted runners have no GPU, and on the software renderer the suite does not
@@ -64,27 +68,13 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           prefix-key: pages
-      # The prebuilt CLI must match the Rust crate resolved in Cargo.lock.
-      - name: Resolve wasm-bindgen version from Cargo.lock
-        id: wasm_bindgen_version
-        run: |
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import tomllib
-          with open("Cargo.lock", "rb") as lock_file:
-              packages = tomllib.load(lock_file)["package"]
-          versions = [package["version"] for package in packages if package["name"] == "wasm-bindgen"]
-          if len(versions) != 1:
-              raise SystemExit(f"Expected exactly one wasm-bindgen version, got {len(versions)}")
-          print(f"version={versions[0]}")
-          PY
-      - name: Install matching wasm-bindgen CLI
-        uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
-        with:
-          tool: wasm-bindgen@${{ steps.wasm_bindgen_version.outputs.version }}
-      - name: Install Bun
+          # Main's runs save it. A pull request's or queue entry's own 750 MB copy reaches no other ref
+          # and pushed main's caches out of the repository's 10 GB (#1417).
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install the wasm-bindgen CLI and Bun
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
-        run: scripts/ci-install-bun.sh
+        run: scripts/ci-install-wasm-bindgen.sh && scripts/ci-install-bun.sh
       # Validate's seed-asset-cache job saves web/node_modules per lockfile on main (#1417), so an
       # unchanged lockfile skips rebuilding the `@moritzbrantner/maps` git dependency.
       - name: Restore web dependencies
@@ -95,17 +85,15 @@ jobs:
       - name: Install web dependencies
         working-directory: web
         run: bun install --frozen-lockfile
-      - name: Test automatic wasm-bindgen CLI selection
-        working-directory: web
-        run: bun test tests/build-wasm.test.ts
       - name: Resolve the asset cache identity
         id: assets
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
         run: scripts/ci-asset-cache.sh
+      # Validate's seed-asset-cache job saves them on main.
       - name: Restore the asset bundles
         if: steps.assets.outputs.key != ''
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ steps.assets.outputs.paths }}
           key: ${{ steps.assets.outputs.key }}
@@ -147,6 +135,9 @@ jobs:
       - name: Test browser contracts and the WASM local zone host
         working-directory: web
         env:
+          # The native-vs-browser parity sessions compile their Rust half, 2-6 minutes here. Where the
+          # same run has a Rust client shard, that shard plays both halves instead.
+          MMORPG_NATIVE_PARITY: ${{ inputs.parity_in_rust_job == true && 'rust-job' || '' }}
           ASSET_TOOLING_MASK_SOURCE: ${{ env.FULL_VALIDATION == 'true' && format('{0}/artifacts/asset-tooling-mask-source', github.workspace) || '' }}
         run: bun test
       - name: Build tech demo with the WASM local zone host

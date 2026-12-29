@@ -146,7 +146,7 @@ impl crate::ZoneSimulation {
             .world
             .body(crate::entity::body_id(EntityRef::Player(player_id)))
             .ok_or_else(|| ZoneError::new("player physics body is missing"))?;
-        Ok(crate::zone::is_grounded(&self.world, body)?.then_some(lane))
+        Ok(self.world.grounded(body.id()).then_some(lane))
     }
 
     /// The lane of the player's protecting guard when its shield covers the bearing toward
@@ -236,21 +236,6 @@ impl crate::ZoneSimulation {
             },
             trace,
         ))
-    }
-
-    /// Whether shield-bearing creature `creature_id` (the Redbrand Brute, #160) turns its shield
-    /// on player `attacker`'s melee blow (#953): a living, unstunned shield-bearer whose
-    /// authoritative facing holds the attacker inside its front arc
-    /// ([`crate::FLANK_FRONT_HALF_ARC`], #949), the cone its shield already stops arrows in. A
-    /// side or rear blow gets past it; the creature turns toward a circling attacker only at
-    /// [`crate::CREATURE_TURN_PER_TICK`].
-    pub(crate) fn creature_guards_against(
-        &self,
-        creature_id: crate::CreatureId,
-        attacker: PlayerId,
-    ) -> Result<bool, ZoneError> {
-        let at = self.player_position(attacker)?;
-        self.creature_shield_faces(creature_id, [at.x, at.z])
     }
 
     /// Whether shield-bearing creature `creature_id` holds its shield toward the XZ point `from`

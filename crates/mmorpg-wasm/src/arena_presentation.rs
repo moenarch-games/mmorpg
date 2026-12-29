@@ -555,6 +555,7 @@ mod tests {
 
     #[test]
     fn a_practice_strike_winds_up_before_its_timed_sweep_strikes_a_target() {
+        mmorpg_greyhaven::install();
         let mut walker = Walker::new();
         let [x, z] = TRAINING_TARGETS[1];
         // A metre short of it, within a sword's reach (#1249).
@@ -630,6 +631,7 @@ mod tests {
 
     #[test]
     fn a_practice_walk_reaches_the_wall_walk_a_corner_tower_and_the_keep_roof() {
+        mmorpg_greyhaven::install();
         let mut walker = Walker::new();
         assert_eq!(walker.position(), [0, 90, -7_600]);
         // Courtyard ramp up to the wall walk, then the wall-walk ramp onto the corner tower.
@@ -653,6 +655,7 @@ mod tests {
 
     #[test]
     fn a_practice_character_rides_a_courtyard_lift_onto_the_keep_roof() {
+        mmorpg_greyhaven::install();
         let mut walker = Walker::new();
         let lift = *fortress()
             .platforms()

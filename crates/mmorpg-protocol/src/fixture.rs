@@ -67,7 +67,8 @@ pub fn bytes(hex: &str) -> Vec<u8> {
     bytes
 }
 
-/// [`mmorpg_core::golden::golden_hex`] for a snapshot: the stored bytes, with the current ID.
+/// [`mmorpg_core::golden::golden`] for a snapshot stored as one line of lowercase hex: the
+/// stored bytes, with the current ID.
 ///
 /// # Panics
 ///

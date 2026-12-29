@@ -1,3 +1,4 @@
+import { element, setText } from "../../dom";
 import type { WorldCommand } from "../../command-wire";
 import type { QuestMarkerKind, RaidSignal, ProjectionView } from "../../replication";
 import type { ContentCatalog, QuestRecord } from "../catalog";
@@ -50,23 +51,6 @@ const MARKER_LABEL: Record<QuestMarkerKind, string> = {
   complete: "Quest ready to turn in",
   "in-progress": "Quest in progress",
 };
-
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, className?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (text !== undefined) {
-    node.textContent = text;
-  }
-  if (className) {
-    node.className = className;
-  }
-  return node;
-}
-
-function setText(node: HTMLElement, text: string): void {
-  if (node.textContent !== text) {
-    node.textContent = text;
-  }
-}
 
 function rewardsText(quest: QuestRecord): string {
   const parts = [`${quest.experience} XP`];
@@ -238,7 +222,6 @@ export class QuestPanel {
     return true;
   }
 
-  /** Takes a newer projection: sheet, feedback and the NPC the dialog addresses. */
   /** Whether a night raid's assault runs near the viewer (#530), for residents' warnings. */
   #raidUnderway = false;
   /** Whether the running raid's target was prepared for it (#532). */
@@ -299,7 +282,6 @@ export class QuestPanel {
       setText(node, minimapRules().markerGlyphs[marker]);
       node.dataset.marker = marker;
       node.dataset.fresh = String(this.#state.freshlyReady(point.npc));
-      node.dataset.npc = String(point.npc);
       const name = this.#catalog?.npcs.get(point.npc)?.name ?? "NPC";
       node.setAttribute("aria-label", `${MARKER_LABEL[marker]}: ${name}`);
       node.style.transform = `translate(${point.x.toFixed(1)}px, ${point.y.toFixed(1)}px) translate(-50%, -100%)`;
@@ -368,9 +350,6 @@ export class QuestPanel {
     this.#elements.tracker.replaceChildren(...status, ...rows.map((row, index) => {
       const line = element("span", row.text, "quest-line");
       line.dataset.quest = String(row.quest);
-      if (row.objective !== null) {
-        line.dataset.objective = String(row.objective);
-      }
       line.dataset.changed = String(changed[index]);
       return line;
     }));
@@ -487,7 +466,6 @@ export class QuestPanel {
         this.#render();
         this.#elements.logQuests.querySelector<HTMLButtonElement>(`[data-quest="${view.quest.id}"] .quest-track`)?.focus();
       });
-      card.dataset.tracked = String(tracked.includes(view.quest.id));
       card.querySelector("h3")?.after(track);
       return card;
     });

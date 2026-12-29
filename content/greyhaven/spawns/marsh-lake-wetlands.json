@@ -3,7 +3,7 @@
   "area": "Marsh-Lake Wetlands",
   "creatures": [
     {
-      "note": "The bog toads (#1000) squat on the Heron Pool's level north-east rim (`toad::HERON_POOL`), 23 m from its centre and 17 m apart, facing the pool, on dry, even ground 50 m and more from the wetlands' boars and wolves. Each keeps within 1.5 m of its spot, never down the bank or into the pool. From up to 12 m a toad spits; close in it hops onto its target. Spawn IDs 3240-3259 are theirs (`toad::SPAWN_IDS`).",
+      "note": "The bog toads (#1000) squat on the Heron Pool's level north-east rim, 23 m from its centre and 17 m apart, facing the pool, on dry, even ground 50 m and more from the wetlands' boars and wolves. Each keeps within 1.5 m of its spot, never down the bank or into the pool. From up to 12 m a toad spits; close in it hops onto its target. Spawn IDs 3240-3259 are theirs.",
       "creature": "Bog Toad",
       "wander": 150,
       "spawns": [
@@ -12,7 +12,7 @@
       ]
     },
     {
-      "note": "Mirefin Lurkers (#506) swim Marsh Lake as at Stillwater: north and south of the island and off its eastern shelf, three beside the Causeway clear of its raised way, and in the two swimmable pools, the Cottage Pool and Southmere. Each 2 m wander disc lies wholly in water deep enough to float in, off the basins' slopes, so they never touch the bed; the approach and the island hold nothing else. Spawn IDs 1100-1199 are the wetlands' (`marsh_creatures::SPAWN_IDS`, tests/content/marsh_creatures.rs).",
+      "note": "Mirefin Lurkers (#506) swim Marsh Lake as at Stillwater: north and south of the island and off its eastern shelf, three beside the Causeway clear of its raised way, and in the two swimmable pools, the Cottage Pool and Southmere. Each 2 m wander disc lies wholly in water deep enough to float in, off the basins' slopes, so they never touch the bed; the approach and the island hold nothing else. Spawn IDs 1100-1199 are the wetlands' (tests/content/marsh_creatures.rs).",
       "creature": "Mirefin Lurker",
       "levels": [3, 3],
       "wander": 200,

@@ -223,7 +223,7 @@ impl VendorStock {
 
     /// [`Self::new`] over the item catalog `template` looks items up in, which loading passes
     /// when it checks content other than the zone's (#1591).
-    pub(crate) fn over<'a>(
+    pub fn over<'a>(
         offers: &[VendorOffer],
         template: impl Fn(ItemId) -> Option<&'a ItemTemplate>,
     ) -> Result<Self, VendorStockError> {
@@ -335,19 +335,6 @@ pub enum VendorTradeError {
     NotSellable,
     Inventory(InventoryError),
 }
-
-impl fmt::Display for VendorTradeError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NotEnoughMoney => formatter.write_str("not enough copper"),
-            Self::MoneyOverflow => formatter.write_str("the sale would overflow copper"),
-            Self::NotSellable => formatter.write_str("this vendor does not buy that item"),
-            Self::Inventory(error) => error.fmt(formatter),
-        }
-    }
-}
-
-impl Error for VendorTradeError {}
 
 /// Buys `quantity` units of one offer: the full price and every material must be covered and
 /// the full quantity must fit once the materials are taken, or bag and copper stay unchanged.

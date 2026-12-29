@@ -32,7 +32,7 @@ export function pointStyles(palette: WorldMapPalette): Record<PointKind, PointSt
   };
 }
 
-const DEGREES_PER_METRE = 1 / 111_319.49; // at the equator, where the map sits
+export const DEGREES_PER_METRE = 1 / 111_319.49; // at the equator, where the map sits
 
 /** An area's rings (metres, each open) as a map polygon whose rings are closed. */
 export function areaPolygon(id: string, rings: readonly (readonly (readonly number[])[])[], project: Project, properties: Record<string, unknown>): Feature {

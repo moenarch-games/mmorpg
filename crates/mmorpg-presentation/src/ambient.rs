@@ -24,14 +24,6 @@ use crate::{
     geometry::{metres, metres_of},
 };
 
-/// The rolling releases the clients draw: the ambient animals' and the farm animals' (#849),
-/// whose keys start [`FARM_PREFIX`].
-pub const RELEASE: &str = "greyhaven-ambient-animals";
-pub const FARM_RELEASE: &str = "greyhaven-farm-animals";
-pub const FARM_PREFIX: &str = "greyhaven.farm.";
-/// The wildlife's release (#857), whose keys start [`WILD_PREFIX`].
-pub const WILD_RELEASE: &str = "greyhaven-wildlife";
-pub const WILD_PREFIX: &str = "greyhaven.wild.";
 /// The bundles' clips, in the index order of [`Pose::clip`].
 pub const CLIPS: [&str; 3] = ["Idle", "Walk", "Eat"];
 /// Seconds a rest spends turning toward the next waypoint.
@@ -230,18 +222,6 @@ pub struct Pose {
     pub time: f64,
 }
 
-/// The bundle entries the clients load, in [`poses`] order.
-#[must_use]
-pub fn entries() -> Vec<&'static str> {
-    BEATS.iter().map(|beat| beat.key).collect()
-}
-
-/// Each animal's first waypoint in units, in [`poses`] order: where its art is needed.
-#[must_use]
-pub fn anchors() -> Vec<[i32; 2]> {
-    BEATS.iter().map(|beat| beat.path[0]).collect()
-}
-
 fn heading(from: [i32; 2], to: [i32; 2]) -> f64 {
     f64::from(to[0] - from[0]).atan2(f64::from(to[1] - from[1]))
 }
@@ -340,6 +320,7 @@ mod tests {
 
     #[test]
     fn every_animal_stays_on_its_loop_and_cycles_its_clips() {
+        mmorpg_greyhaven::install();
         let scenery = greyhaven_vale_scenery();
         let mut clips = [[false; 3]; BEATS.len()];
         for step in 0..1_200 {
@@ -370,6 +351,7 @@ mod tests {
 
     #[test]
     fn no_loop_crosses_a_structure() {
+        mmorpg_greyhaven::install();
         let scenery = greyhaven_vale_scenery();
         let blocked: Vec<_> = scenery
             .props
@@ -395,6 +377,7 @@ mod tests {
 
     #[test]
     fn cats_cover_one_stride_per_walk_cycle_and_rest_in_place() {
+        mmorpg_greyhaven::install();
         // #799: while a cat walks, its ground travel tracks its Walk clip at the stride its paws
         // plant at; resting, or under reduced motion, it holds still in Idle.
         let scenery = greyhaven_vale_scenery();
@@ -439,6 +422,7 @@ mod tests {
 
     #[test]
     fn reduced_motion_holds_each_animal_still() {
+        mmorpg_greyhaven::install();
         let scenery = greyhaven_vale_scenery();
         assert_eq!(poses(&scenery, 3., false), poses(&scenery, 40., false));
     }

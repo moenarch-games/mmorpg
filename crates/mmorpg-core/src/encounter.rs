@@ -31,7 +31,6 @@ pub struct EncounterParty {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ClaimedEncounter {
     pub id: ClaimedEncounterId,
-    pub party: Option<EncounterParty>,
     /// Interacting players in ID order, rather than everyone in the party roster.
     pub players: Vec<PlayerId>,
     /// Living creatures connected to those players, in ID order.
@@ -295,7 +294,6 @@ impl ZoneSimulation {
                 generation,
                 claimed_at,
             },
-            party: scope.party,
             players,
             creatures,
         })
@@ -538,7 +536,6 @@ mod tests {
         hit(&mut zone, 1, WOLF);
         let solo = zone.claimed_encounter(WOLF).unwrap();
         assert_eq!(solo.players, [1]);
-        assert_eq!(solo.party, None);
         assert_eq!(solo.creatures, [WOLF, PACK]);
 
         party(&mut zone, [1, 2], 11);

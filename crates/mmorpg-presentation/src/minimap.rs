@@ -1,6 +1,6 @@
 //! Static map geometry in world-space metres, shared by the native and browser minimaps.
 
-use mmorpg_core::UNITS_PER_METRE;
+use crate::geometry::metres_f32 as metres;
 use mmorpg_scenery::{Prop, PropKind, Scenery};
 use serde::Serialize;
 
@@ -173,10 +173,6 @@ fn streams(scenery: &Scenery) -> Vec<Stream> {
             }
         })
         .collect()
-}
-
-fn metres(units: i32) -> f32 {
-    units as f32 / UNITS_PER_METRE as f32
 }
 
 fn building(prop: &Prop, [x, z]: [f32; 2]) -> Building {

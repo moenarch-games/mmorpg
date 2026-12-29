@@ -120,7 +120,7 @@ pub struct Chores {
 impl Chores {
     /// The authored table, parsed once, with the days of the migrated settlements' people
     /// (#1655), which their settlement files resolve
-    /// ([`mmorpg_core::greyhaven_vale::settlement_model`]).
+    /// ([`mmorpg_greyhaven::greyhaven_vale::settlement_model`]).
     ///
     /// # Panics
     /// When `content/greyhaven/chores.json` does not parse, or gives a settlement person a row
@@ -131,7 +131,7 @@ impl Chores {
         CHORES_TABLE.get_or_init(|| {
             let mut table: Self =
                 serde_json::from_str(CHORES).expect("chores.json is resident-chores-v1");
-            for person in mmorpg_core::greyhaven_vale::settlement_model::committed().people() {
+            for person in mmorpg_greyhaven::greyhaven_vale::settlement_model::committed().people() {
                 let day = Day {
                     work: person.work.as_ref().map(|chore| chore.value.as_str()),
                     errands: person.errand_chores(),
@@ -187,12 +187,7 @@ impl Chores {
         Some(chore.and_then(|chore| self.chores.get(chore).copied()))
     }
 
-    /// Every chore, for a client that loads the items ahead.
-    pub fn items(&self) -> impl Iterator<Item = &Chore> {
-        self.chores.values()
-    }
-
-    /// Every chore of the authored table, as [`Chores::items`] lists them, without the
+    /// Every chore of the authored table, for a client that loads the items ahead, without the
     /// settlements' days (#1919): those [`Chores::get`] resolves from the zone's terrain, which a
     /// client listing the items ahead (the selection screen's equipment tables) must not build
     /// before the world-build worker seeds it.
@@ -235,7 +230,7 @@ mod tests {
     fn the_authored_items_are_the_whole_tables_items() {
         // #1919: the equipment tables list them without the settlements' days.
         let authored: Vec<_> = Chores::authored_items().collect();
-        let resolved: Vec<_> = Chores::get().items().collect();
+        let resolved: Vec<_> = Chores::get().chores.values().collect();
         assert_eq!(authored, resolved);
     }
 
@@ -271,7 +266,7 @@ mod tests {
 
         // Every resident in the table is a routine NPC with one entry per authored errand, and
         // every chore it names exists.
-        let content = mmorpg_core::greyhaven_vale::content();
+        let content = mmorpg_greyhaven::greyhaven_vale::content();
         for (name, day) in &chores.residents {
             let npc = content
                 .npcs()

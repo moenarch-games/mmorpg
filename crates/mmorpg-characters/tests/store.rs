@@ -5,8 +5,9 @@ use mmorpg_characters::{
 };
 use mmorpg_core::{
     CharacterId, CharacterRecord, CharacterTransfer, ClassChoice, PlayerClass, Sex, TransferId,
-    TransferMotion, ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale,
+    TransferMotion, ZoneCommand, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_protocol::{decode_character_record, encode_character_record};
 
 const ZONE: ZoneId = ZoneId::new(1);

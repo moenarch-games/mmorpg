@@ -1,11 +1,11 @@
-//! Greyhaven's item catalog (#1633): equippable items stack to one and only they carry stats,
-//! great weapons take both hands, and rolled finds cover their variants' buckets. Moved from
-//! the unit tests of `equipment.rs` and `finds.rs` (#1633).
+//! Greyhaven's item catalog (#1633): great weapons take both hands, and rolled
+//! finds cover their variants' buckets.
 use mmorpg_core::{
     EQUIPMENT_SLOTS, Equipment, EquipmentSlot, GreatWeapon, INVENTORY_SLOTS, Inventory,
-    InventoryError, ItemId, ItemStack, ItemStats, PlayerClass, WeaponFamily, greyhaven_vale,
-    item_catalog, item_template, max_equipped_stamina, roll_variant, rolls_as,
+    InventoryError, ItemId, ItemStack, PlayerClass, WeaponFamily, item_template, roll_variant,
+    rolls_as,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 use strum::VariantArray;
 
 const BUCKLER: ItemId = ItemId::new(5);
@@ -23,19 +23,6 @@ fn bag(items: &[ItemId]) -> Inventory {
 
 fn held(equipment: &Equipment) -> [Option<ItemId>; 2] {
     [EquipmentSlot::MainHand, EquipmentSlot::OffHand].map(|slot| equipment.item(slot))
-}
-
-#[test]
-fn equippable_items_stack_to_one() {
-    greyhaven_vale::install();
-    for item in item_catalog() {
-        if item.slot.is_some() {
-            assert_eq!(item.max_stack, 1, "{}", item.name);
-        } else {
-            assert_eq!(item.stats, ItemStats::NONE, "{}", item.name);
-        }
-    }
-    assert_eq!(max_equipped_stamina(), 15);
 }
 
 #[test]

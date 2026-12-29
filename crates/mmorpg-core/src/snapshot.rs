@@ -507,6 +507,8 @@ impl CanonicalZoneSnapshot {
     /// a restored simulation (#1003). Its unit, party view and reward receipts go, its minions
     /// vanish with it, and every creature, forced move and remaining player drops it from
     /// threat, casts, charges, selection and corpse claims. An absent player changes nothing.
+    /// A load it still carries is gone: the record knows no ground to set it down on, which
+    /// [`ZoneSimulation::playerless_snapshot`] does first.
     pub fn depart_player(&mut self, player_id: PlayerId) -> bool {
         let Some(index) = self
             .players
@@ -521,6 +523,8 @@ impl CanonicalZoneSnapshot {
                 .retain(|shot| shot.owner != EntityRef::Player(player_id));
         }
         self.parties.retain(|(player, _)| *player != player_id);
+        self.loads
+            .retain(|load| load.player != player_id || !load.carried());
         if let Some(rewards) = &mut self.rewards {
             rewards.remove_player(player_id);
         }
@@ -618,6 +622,7 @@ impl ZoneSimulation {
     /// their own records. It restores no second simulation or physics world.
     pub fn playerless_snapshot(&self) -> Result<CanonicalZoneSnapshot, ZoneError> {
         let mut snapshot = self.snapshot()?;
+        snapshot.loads = self.departed_loads();
         let players: Vec<PlayerId> = self.players.keys().copied().collect();
         for player_id in players {
             snapshot.depart_player(player_id);
@@ -630,10 +635,7 @@ impl ZoneSimulation {
             .players
             .iter()
             .map(|(&player_id, state)| {
-                let body = self
-                    .world
-                    .body(body_id(EntityRef::Player(player_id)))
-                    .ok_or_else(|| ZoneError::new("player physics body is missing"))?;
+                let body = self.player_body(player_id)?;
                 Ok(CanonicalPlayerSnapshot {
                     player_id,
                     position: body.exact_position(),
@@ -816,12 +818,12 @@ impl ZoneSimulation {
             supply_runs: self.canonical_supply_runs(),
             crossing_runs: self.canonical_crossing_runs(),
             lures: self.canonical_lures(),
-            smoke: self.canonical_smoke(),
+            smoke: self.smoke.clone(),
             vendor_sales: self.canonical_vendor_sales(),
             loads: self.canonical_loads(),
             constructions: self.canonical_constructions(),
             seals: self.canonical_seals(),
-            wards: self.canonical_wards(),
+            wards: self.ward_views(),
             depths: self.depths.clone(),
             rewind_history: self.canonical_rewind_history(),
             foes: self
@@ -859,7 +861,7 @@ impl ZoneSimulation {
         Ok(())
     }
 
-    /// [`Self::from_snapshot`] onto `zone`, the static world of [`Self::without_creatures`] for
+    /// [`Self::from_snapshot`] onto `zone`, the static world of [`Self::without_creatures_in`] for
     /// the snapshot's zone, content and world seed, which [`Self::check_restorable`] admitted.
     pub(crate) fn restore_onto(
         mut zone: Self,
@@ -1074,12 +1076,9 @@ impl ZoneSimulation {
         if player.inventory_revision == 0 {
             return Err(ZoneError::new("player inventory revision is invalid"));
         }
-        // A snapshot taken before #1370 may hold up to the retired physique's +2 %: restore caps
-        // it at the fixed maximum below.
         let max_health = crate::equipment::max_health(combat.level, &player.equipment);
-        let health = restored_health(combat.level, &player.equipment, combat.health);
         if !crate::progression::valid_progression(combat.level, combat.experience)
-            || combat.health > crate::physique::legacy_health_ceiling(max_health)
+            || combat.health > max_health
         {
             return Err(ZoneError::new("player unit state is out of range"));
         }
@@ -1282,7 +1281,7 @@ impl ZoneSimulation {
                 equipment: player.equipment.into(),
                 level: combat.level,
                 experience: combat.experience,
-                health,
+                health: combat.health,
                 target: combat.target,
                 swing_queued: combat.swing_queued,
                 swing_aim: combat.swing_aim,
@@ -1352,7 +1351,14 @@ impl ZoneSimulation {
         Ok(())
     }
 
-    fn restore_creature(&mut self, record: CanonicalCreatureSnapshot) -> Result<(), ZoneError> {
+    fn restore_creature(&mut self, mut record: CanonicalCreatureSnapshot) -> Result<(), ZoneError> {
+        // A death takes a player off every threat table, but a blast that kills the player who
+        // set it off still turns the creatures it reaches afterwards on them. Recovery lets go of
+        // a fallen player, exactly as its death did, instead of refusing the checkpoint.
+        record.threat.retain(|entry| match entry.entity {
+            EntityRef::Player(id) => self.players.get(&id).is_none_or(PlayerState::is_alive),
+            _ => true,
+        });
         if record.generation == 0 {
             return Err(ZoneError::new("creature life identity must be nonzero"));
         }
@@ -1408,18 +1414,17 @@ impl ZoneSimulation {
         }
         if !(template.min_level..=template.max_level).contains(&record.level)
             || record.wary_ticks > crate::FLANK_WARY_TICKS
-            || record.winded > crate::content::greyhaven_vale::combat_tuning::winded().max_ticks()
+            || record.winded > crate::content::combat_tuning::winded().max_ticks()
             || record.health > scaled_max_health(&content, template, &record)
             || record.threat.len() > MAX_THREAT_ENTRIES
             || record
                 .threat
                 .windows(2)
                 .any(|pair| pair[0].entity >= pair[1].entity)
-            // A pending bite (#889) belongs to a living beast fighting the unit it began on.
+            // A pending bite (#889) belongs to a living beast. The unit it began on may have died
+            // or left since, off its threat table: the bite then runs out against nobody.
             || record.attack.is_some_and(|attack| {
-                !attack.is_valid(template.family)
-                    || record.life != CreatureLife::Alive
-                    || !record.threat.iter().any(|entry| entry.entity == attack.target)
+                !attack.is_valid(template.family) || record.life != CreatureLife::Alive
             })
         {
             return Err(ZoneError::new("creature state is out of range"));
@@ -1504,6 +1509,9 @@ impl ZoneSimulation {
                             })
                 },
             );
+            // A party member took the rest and left the tapper its quest item.
+            let valid_rewards = valid_rewards
+                || rewards.quest_item.is_some() && rewards.money == 0 && rewards.item.is_none();
             let valid_quest_item = rewards.quest_item.is_none_or(|stack| {
                 stack.quantity() == 1
                     && crate::quest::drops_quest_item(&content, spawn.template, stack.item())
@@ -1745,13 +1753,6 @@ impl ZoneSimulation {
     }
 }
 
-/// A restored player's health: a snapshot taken before #1370 may hold up to the retired
-/// physique's +2 %, which restore caps at the fixed maximum. Capturing a record straight from a
-/// snapshot (#1449) caps it the same way.
-pub(crate) fn restored_health(level: u8, equipment: &crate::Equipment, health: u32) -> u32 {
-    health.min(crate::equipment::max_health(level, equipment))
-}
-
 /// Auras on a recovered unit: bounded, from catalog abilities that apply an
 /// aura, with time left within the duration and the amount their kind fixes.
 fn validate_auras(auras: &[Aura]) -> Result<(), ZoneError> {
@@ -1768,6 +1769,7 @@ fn validate_auras(auras: &[Aura]) -> Result<(), ZoneError> {
         let valid_amount = match ability_by_id(aura.ability).map(|ability| ability.effect) {
             Some(
                 crate::AbilityEffect::Snare { percent, .. }
+                | crate::AbilityEffect::Cone { percent, .. }
                 | crate::AbilityEffect::Haste { percent, .. }
                 | crate::AbilityEffect::Shapeshift { speed: percent, .. }
                 | crate::AbilityEffect::Status { percent, .. },
@@ -1776,16 +1778,16 @@ fn validate_auras(auras: &[Aura]) -> Result<(), ZoneError> {
                 crate::AbilityEffect::DamageOverTime {
                     base, per_level, ..
                 }
+                | crate::AbilityEffect::Splash {
+                    base, per_level, ..
+                }
                 | crate::AbilityEffect::Absorb {
                     base, per_level, ..
                 },
             ) => (1..=crate::ability::scaled(base, per_level, top)).contains(&aura.amount),
             Some(crate::AbilityEffect::HealOverTime { percent, .. }) => {
-                // Amounts saved before #1370 came from a maximum up to 2 % higher.
-                let most_health = crate::physique::legacy_health_ceiling(
-                    player_max_health(top)
-                        + u32::from(crate::max_equipped_stamina()) * crate::HEALTH_PER_STAMINA,
-                );
+                let most_health = player_max_health(top)
+                    + u32::from(crate::max_equipped_stamina()) * crate::HEALTH_PER_STAMINA;
                 let most = crate::unit::percent_of(most_health, u32::from(percent));
                 aura.amount > 0 && u32::from(aura.amount) <= most
             }

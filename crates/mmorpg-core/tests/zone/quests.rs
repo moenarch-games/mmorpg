@@ -8,10 +8,11 @@ use std::sync::Arc;
 
 use mmorpg_core::{
     Area, AreaId, CreatureBehaviour, CreatureFamily, CreatureId, CreatureLife, CreatureTemplate,
-    CreatureTemplateId, EntityRef, ErrorCode, ItemId, ItemStack, MAX_QUEST_LOG, Npc, NpcId,
-    NpcMarker, NpcRole, Quest, QuestEntry, QuestId, QuestMarker, QuestObjective, QuestRewards,
-    ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, greyhaven_vale,
+    CreatureTemplateId, EntityRef, ErrorCode, ItemId, ItemStack, MAX_QUEST_LOG, NpcId, NpcMarker,
+    NpcRole, Quest, QuestEntry, QuestId, QuestMarker, QuestObjective, QuestRewards, ZoneAreas,
+    ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 use support::arena;
 
 const BOAR: CreatureTemplateId = CreatureTemplateId::new(2);
@@ -41,13 +42,6 @@ fn boar() -> CreatureTemplate {
         health: 3,
         damage: [1, 1],
         ..arena::wolf(3, [1, 1])
-    }
-}
-
-fn npc(id: NpcId, role: NpcRole, position: [i32; 2]) -> Npc {
-    Npc {
-        role,
-        ..arena::npc(id.get(), position)
     }
 }
 
@@ -122,9 +116,9 @@ fn base_content() -> ZoneContent {
             arena::spawn(2, BOAR, [0, -200]),
         ],
         vec![
-            npc(GIVER, NpcRole::QuestGiver, [250, -250]),
-            npc(FARAWAY, NpcRole::QuestGiver, [-1_500, -3_000]),
-            npc(GUARD, NpcRole::Guard, [600, -600]),
+            arena::resident(GIVER, NpcRole::QuestGiver, [250, -250]),
+            arena::resident(FARAWAY, NpcRole::QuestGiver, [-1_500, -3_000]),
+            arena::resident(GUARD, NpcRole::Guard, [600, -600]),
         ],
         arena::GRAVEYARD,
     )
@@ -256,6 +250,7 @@ type Mutation = fn(&mut Vec<Quest>);
 
 #[test]
 fn content_validates_quests_and_binds_them_to_its_identity() {
+    mmorpg_greyhaven::install();
     let base = base_content();
     let bound = base.clone().with_quests(quests()).unwrap();
     assert_ne!(bound.revision(), base.revision());
@@ -364,17 +359,11 @@ fn content_validates_quests_and_binds_them_to_its_identity() {
         base.clone().with_quests(full_bag).is_ok(),
         "a full bag of pelts"
     );
-
-    let hosted = greyhaven_vale::content();
-    assert_eq!(
-        hosted.quests().len(),
-        greyhaven_vale::quests::quests().len()
-    );
-    assert_eq!(hosted.rng_seed(), greyhaven_vale::RNG_SEED);
 }
 
 #[test]
 fn replacement_with_a_full_bag_is_atomic_and_retryable() {
+    mmorpg_greyhaven::install();
     let bandage = greyhaven_vale::quests::item_named("Clean Bandage");
     let mut definition = quest(
         ERRAND,
@@ -415,6 +404,7 @@ fn replacement_with_a_full_bag_is_atomic_and_retryable() {
 
 #[test]
 fn abandoning_a_carried_quest_reclaims_its_supplies() {
+    mmorpg_greyhaven::install();
     let bandage = greyhaven_vale::quests::item_named("Clean Bandage");
     let mut definition = quest(ERRAND, FARAWAY, vec![QuestObjective::Talk { npc: FARAWAY }]);
     definition.supplies.push(mmorpg_core::QuestSupply {
@@ -442,6 +432,7 @@ fn abandoning_a_carried_quest_reclaims_its_supplies() {
 
 #[test]
 fn accepting_needs_the_giver_in_reach_and_an_available_quest() {
+    mmorpg_greyhaven::install();
     let mut run = Run::new();
     assert_eq!(
         run.markers(),
@@ -499,10 +490,6 @@ fn accepting_needs_the_giver_in_reach_and_an_available_quest() {
             progress: [0; 3],
         }]
     );
-    assert!(
-        run.zone.snapshot_for_player(1).unwrap().quests.is_some(),
-        "the change tick sends the sheet"
-    );
     assert_eq!(
         run.accept(BOARS),
         [error(ErrorCode::InvalidQuest, Some(GIVER))],
@@ -553,6 +540,7 @@ fn the_log_holds_ten_quests_and_the_dead_cannot_take_more() {
 
 #[test]
 fn kills_credit_the_tapper_and_the_turn_in_grants_the_chosen_reward() {
+    mmorpg_greyhaven::install();
     let mut run = Run::new();
     // A kill before accepting counts for nothing.
     run.kill(FIRST_BOAR);
@@ -629,20 +617,13 @@ fn kills_credit_the_tapper_and_the_turn_in_grants_the_chosen_reward() {
 
 #[test]
 fn quest_items_drop_only_while_needed_and_the_turn_in_consumes_them() {
+    mmorpg_greyhaven::install();
     let mut run = Run::new();
     let mut state = run.zone.snapshot().unwrap();
     state.players[0].quests.completed = [mmorpg_core::QuestId::new(1)].into();
     run.zone = ZoneSimulation::from_snapshot(state, Arc::clone(run.zone.content())).unwrap();
     run.kill(FIRST_BOAR);
-    let corpse = |run: &Run, creature| {
-        run.zone
-            .snapshot()
-            .unwrap()
-            .creatures
-            .into_iter()
-            .find(|record| record.creature_id == creature)
-            .unwrap()
-    };
+    let corpse = |run: &Run, creature| support::creature(&run.zone, creature);
     assert_eq!(
         corpse(&run, FIRST_BOAR)
             .loot
@@ -711,6 +692,7 @@ fn quest_items_drop_only_while_needed_and_the_turn_in_consumes_them() {
 
 #[test]
 fn talking_and_exploring_complete_on_arrival() {
+    mmorpg_greyhaven::install();
     let mut run = Run::new();
     assert!(run.accept(ERRAND).is_empty());
     assert!(run.accept(SURVEY).is_empty());
@@ -763,6 +745,7 @@ fn talking_and_exploring_complete_on_arrival() {
 
 #[test]
 fn recovery_continues_quests_exactly_and_refuses_inconsistent_logs() {
+    mmorpg_greyhaven::install();
     let mut run = Run::new();
     run.accept(BOARS);
     run.send(ZoneCommand::AcceptQuest {
@@ -842,6 +825,7 @@ fn the_hosted_chain_starts_at_the_marshal() {
 
 #[test]
 fn a_turn_in_without_receipt_room_is_refused_and_the_quest_waits_for_a_retry() {
+    mmorpg_greyhaven::install();
     // #1112: the zone's one receipt is already held, so the turn-in cannot be recorded.
     let mut run = Run::new();
     run.zone.enable_reward_tracking(1, 16).unwrap();

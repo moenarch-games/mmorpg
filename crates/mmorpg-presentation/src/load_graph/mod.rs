@@ -9,7 +9,7 @@ mod plan;
 mod tracker;
 
 pub use greyhaven::{
-    AreaArt, Client, KIT_PADDING_UNITS, STREAM_RADIUS_UNITS, ZoneArt, region_models,
+    AreaArt, AreaGround, Client, KIT_PADDING_UNITS, STREAM_RADIUS_UNITS, ZoneArt, region_models,
 };
 pub use plan::{Closures, LoadPlan, Node, NodeKind, PartSpec, PlanBuilder, Tier};
 pub use tracker::{

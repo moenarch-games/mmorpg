@@ -8,8 +8,6 @@
 //!
 //! Release builds and wasm32 embed the bundle files; dev and test builds list them and read them
 //! from `web/public/` at first use (#1326, [`embed`]), so their binaries stay small.
-#[path = "build/warden_icons.rs"]
-mod warden_icons;
 
 use std::{
     env, fs,
@@ -57,7 +55,7 @@ const MARSHAL_HOUSE: [&str; 5] = [
     "greyhaven.marshal-house.door",
 ];
 
-/// The crag kit entries the clients place (`mmorpg_presentation::crag::KIT_ENTRIES`): the
+/// The crag kit entries the clients place (`mmorpg_presentation::crag::OUTCROPS`): the
 /// outcrops the world dressing places (#683, #1195).
 const CRAG: [&str; 5] = [
     "crag.kit.outcrop-buttress-1",
@@ -229,21 +227,13 @@ fn figure_art(figure: &Downloads, equipment: &Downloads) -> Art {
     ]
     .map(|suffix| figure.file(entry, suffix))
     .into();
-    if figure.families.is_empty() {
-        base.push(format!(
+    base.extend(figure.families.iter().map(|family| {
+        format!(
             "{}/{}",
             figure.directory,
-            entry["clips"].as_str().expect("shared clips")
-        ));
-    } else {
-        base.extend(figure.families.iter().map(|family| {
-            format!(
-                "{}/{}",
-                figure.directory,
-                family["file"].as_str().expect("a clip family file")
-            )
-        }));
-    }
+            family["file"].as_str().expect("a clip family file")
+        )
+    }));
     Art::Optional { closures, base }
 }
 
@@ -258,10 +248,6 @@ fn main() {
         println!("cargo:rustc-cfg=mmorpg_provided_bundles");
     }
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("cargo sets it"));
-    let art = manifest_dir.join("../../web/assets/warden-icons");
-    println!("cargo:rerun-if-changed={}", art.display());
-    warden_icons::validate(&art)
-        .unwrap_or_else(|cause| panic!("Warden artwork validation failed: {cause}"));
     let mut bundles = Bundles::read(&manifest_dir);
     // The figures and the kits fitted to them share one directory: the figures' `FILES` are
     // paths relative to it.
@@ -359,7 +345,8 @@ fn main() {
     // he is dressed from (#1338). The body is his default entry alone: he plays the Ranger's
     // clips by joint name, so its own clip files are not embedded twice. Both optional: without
     // them players keep the Ranger figure.
-    body_bundle(&characters);
+    generic_body(&characters, BODY, "body_bundle.rs");
+    generic_body(&characters, FEMALE_BODY, "female_body_bundle.rs");
     optional_kit(
         &characters,
         "humanoid.clothing",
@@ -448,18 +435,8 @@ fn main() {
         "monster_descriptor.rs",
     );
     // The strike and spell effects (#894), every one.
-    static_bundle(
-        "strike_effects_bundle.rs",
-        &bundles.dir("strike.effects"),
-        None,
-        false,
-    );
-    static_bundle(
-        "spell_effects_bundle.rs",
-        &bundles.dir("spell.effects"),
-        None,
-        false,
-    );
+    static_bundle("strike_effects_bundle.rs", &bundles.dir("strike.effects"));
+    static_bundle("spell_effects_bundle.rs", &bundles.dir("spell.effects"));
     // Every module and roof variant of the Outpost building kit (#420).
     streamed_bundle("outpost_bundle.rs", &bundles.dir("outpost.kit"), None, true);
     // Greyhaven's authored fort (`content/greyhaven/authoring/fortifications.py`), each piece
@@ -476,6 +453,7 @@ fn main() {
         "settlement_descriptor.rs",
     );
     sound_bundle(&bundles.dir("combat-sounds"));
+    ability_icons_bundle(&bundles.dir("ability-icons"));
     // Greyhaven's trees, rocks and bushes with every level of detail (#49), and their descriptor.
     let nature = bundles.dir("greyhaven.nature");
     streamed_bundle("nature_bundle.rs", &nature, None, true);
@@ -604,13 +582,6 @@ fn placed_kits(manifest_dir: &Path, bundles: &mut Bundles) {
         code,
     )
     .expect("OUT_DIR is writable");
-}
-
-/// The man's generic body (#1332) as `body_bundle.rs` and the woman's (#1371) as
-/// `female_body_bundle.rs`.
-fn body_bundle(characters: &Path) {
-    generic_body(characters, BODY, "body_bundle.rs");
-    generic_body(characters, FEMALE_BODY, "female_body_bundle.rs");
 }
 
 /// The generic body `key` as `name`: `BODY`, the glTF path of its default entry, its
@@ -855,6 +826,41 @@ fn sound_bundle(bundle: &Path) {
     );
 }
 
+/// The action bar's ability icons (#1968), the release's 64 px PNGs keyed by file name
+/// (`<ability>-64px.png`).
+fn ability_icons_bundle(bundle: &Path) {
+    println!(
+        "cargo:rerun-if-changed={}",
+        bundle.join("DIGESTS").display()
+    );
+    let files = fs::read_dir(bundle)
+        .unwrap_or_else(|error| {
+            panic!(
+                "the bundle {} is missing ({error}); run scripts/fetch-bundles.sh",
+                bundle.display()
+            )
+        })
+        .filter_map(|entry| {
+            let name = entry.expect("a readable entry").file_name();
+            let name = name.to_str()?;
+            // Not the atlas, whose name ends the same way.
+            name.strip_suffix("-64px.png")?.parse::<u32>().ok()?;
+            Some(name.to_owned())
+        })
+        .collect();
+    write(
+        "ability_icons_bundle.rs",
+        bundle,
+        String::new(),
+        files,
+        // The native HUD's icons: a page loads its own and never asks for these.
+        Art::Optional {
+            closures: Vec::new(),
+            base: Vec::new(),
+        },
+    );
+}
+
 /// A release `scripts/fetch-bundles.sh` fetches file by file (`fetch_rolling_files`, #866): a
 /// Ranger figure or their equipment, with its `asset-downloads-v1` index. Paths are relative to
 /// `web/public/characters/`, the root both figures' `FILES` are embedded from.
@@ -923,7 +929,7 @@ impl Downloads {
         self.file(entry, ".gltf")
     }
 
-    /// Every entry's files, textures and shared clips, and the clip family files, as published.
+    /// Every entry's files and textures, and the clip family files, as published.
     fn files(&self) -> Vec<String> {
         self.entries
             .iter()
@@ -931,7 +937,6 @@ impl Downloads {
                 ["files", "textures"]
                     .iter()
                     .flat_map(|list| entry[*list].as_array().into_iter().flatten())
-                    .chain(entry.get("clips"))
                     .filter_map(serde_json::Value::as_str)
             })
             .chain(
@@ -989,7 +994,7 @@ impl Downloads {
     }
 }
 
-/// A Ranger figure's code (`imported::Figure`): its `SOCKETS`, shared `CLIPS`, `APPEARANCE`, clip
+/// A Ranger figure's code (`imported::Figure`): its `SOCKETS`, `CLIP_FAMILIES`, `APPEARANCE`, clip
 /// metadata `MOTIONS` and `ENTRIES` (its own and the `equipment`'s), and the appearance path.
 fn figure(figure: &Downloads, equipment: &Downloads) -> (String, String) {
     let character = figure.directory.as_str();
@@ -998,14 +1003,17 @@ fn figure(figure: &Downloads, equipment: &Downloads) -> (String, String) {
         .unwrap_or_else(|| panic!("{character} declares its default entry"));
     let sockets = figure.file(entry, ".humanoid-sockets.json");
     let appearance = figure.file(entry, ".humanoid-appearance.json");
-    let clips = format!(
-        "{character}/{}",
-        entry["clips"].as_str().expect("shared clips")
+    assert!(
+        figure
+            .families
+            .iter()
+            .any(|family| family["family"] == "base"),
+        "{character} publishes its base clip family"
     );
     // The clips' `humanoid-clips` metadata: the bow clips' draw (#556).
     let motions = figure.file(entry, ".humanoid-clips.json");
     let code = format!(
-        "pub const SOCKETS: &str = {sockets:?};\npub const CLIPS: &str = {clips:?};\npub const CLIP_FAMILIES: &[super::ClipFamily] = &[\n{}];\npub const APPEARANCE: &str = {appearance:?};\npub const MOTIONS: &str = {motions:?};\npub const ENTRIES: &[(&str, &str)] = &[\n{}{}];\n",
+        "pub const SOCKETS: &str = {sockets:?};\npub const CLIP_FAMILIES: &[super::ClipFamily] = &[\n{}];\npub const APPEARANCE: &str = {appearance:?};\npub const MOTIONS: &str = {motions:?};\npub const ENTRIES: &[(&str, &str)] = &[\n{}{}];\n",
         figure.clip_families(),
         figure.entries(),
         equipment.entries()
@@ -1013,11 +1021,9 @@ fn figure(figure: &Downloads, equipment: &Downloads) -> (String, String) {
     (code, appearance)
 }
 
-/// A static bundle's drawn entries (`keys`, or every entry) as `ENTRIES` (key, glTF path) and
-/// their `FILES`. With `variants`, every other variant of an entry is drawn too, keyed
-/// `<key>/<variant>`.
-fn static_bundle(name: &str, bundle: &Path, keys: Option<&[&str]>, variants: bool) {
-    listed_bundle(name, bundle, keys, variants, false);
+/// A static bundle's drawn entries, every one.
+fn static_bundle(name: &str, bundle: &Path) {
+    listed_bundle(name, bundle, None, false, false);
 }
 
 /// A bundle whose entries the presentation asks a page
@@ -1028,6 +1034,9 @@ fn streamed_bundle(name: &str, bundle: &Path, keys: Option<&[&str]>, variants: b
 
 static MOTION_NODES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
+/// A bundle's drawn entries (`keys`, or every entry) as `ENTRIES` (key, glTF path) and their
+/// `FILES`. With `variants`, every other variant of an entry is drawn too, keyed
+/// `<key>/<variant>`.
 fn listed_bundle(name: &str, bundle: &Path, keys: Option<&[&str]>, variants: bool, streamed: bool) {
     for watched in ["RELEASE", "export.ref.json", "manifest.json"] {
         println!("cargo:rerun-if-changed={}", bundle.join(watched).display());

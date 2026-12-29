@@ -19,11 +19,9 @@
 //! ([`ZoneSimulation::exposed`]), Chilled slows movement like a snare (`aura::speed_percent`) and
 //! holds a creature's wind-up countdown on some ticks ([`windup_held`]).
 
-#[cfg(test)]
-use crate::ability::Combo;
 use crate::ability::{Ability, AbilityEffect, AuraKind, ComboCondition, scaled};
 use crate::aura::Aura;
-use crate::{EntityRef, PlayerId, ZoneError, ZoneEvent, ZoneSimulation};
+use crate::{EntityRef, PlayerId, ZoneError, ZoneSimulation};
 
 /// What one hit gains from its ability's combos on one unit.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -54,14 +52,6 @@ fn matches(condition: ComboCondition, caster: EntityRef, aura: &Aura) -> bool {
         ComboCondition::Kind(kind) => aura.kind() == Some(kind),
         ComboCondition::Own(ability) => aura.ability == ability && aura.caster == caster,
     }
-}
-
-/// Whether `combo`'s condition holds on a unit bearing `auras`, for `caster`.
-#[cfg(test)]
-fn holds(combo: &Combo, caster: EntityRef, auras: &[Aura]) -> bool {
-    combo
-        .condition
-        .is_none_or(|condition| auras.iter().any(|aura| matches(condition, caster, aura)))
 }
 
 /// The share of a creature wind-up Chilled adds, in percent: the strongest Chilled's.
@@ -272,25 +262,13 @@ impl ZoneSimulation {
 
     /// Removes `aura` from `unit` and reports it, as a consuming combo does.
     fn remove_aura(&mut self, unit: EntityRef, aura: Aura) {
-        let auras = match unit {
-            EntityRef::Player(id) => self.players.get_mut(&id).map(|p| &mut p.auras),
-            EntityRef::Creature(id) => self.creatures.get_mut(&id).map(|c| &mut c.auras),
-            EntityRef::Npc(_) | EntityRef::Minion(_) => None,
-        };
-        let Some(auras) = auras else {
+        let Some(auras) = self.unit_auras(unit) else {
             return;
         };
         let before = auras.len();
         auras.retain(|other| (other.ability, other.caster) != (aura.ability, aura.caster));
         if auras.len() < before {
-            self.notify_units(
-                [Some(aura.caster), Some(unit)],
-                ZoneEvent::AuraRemoved {
-                    source: aura.caster,
-                    target: unit,
-                    ability: aura.ability,
-                },
-            );
+            self.notify_aura_removed(unit, aura);
         }
     }
 }
@@ -334,21 +312,14 @@ mod tests {
     #[test]
     fn own_conditions_need_the_casters_aura_and_kinds_take_anyones() {
         let piercing = crate::ability_by_id(ids::PIERCING_SHOT).unwrap();
-        let detonate = piercing.combos[0];
+        let detonate = piercing.combos[0].condition.unwrap();
         let caster = EntityRef::Player(1);
-        assert!(holds(
-            &detonate,
-            caster,
-            &[aura(ids::SERPENT_STING, 1, 60, 30)]
-        ));
-        assert!(!holds(
-            &detonate,
-            caster,
-            &[aura(ids::SERPENT_STING, 2, 60, 30)]
-        ));
+        let own = aura(ids::SERPENT_STING, 1, 60, 30);
+        assert!(matches(detonate, caster, &own));
+        let anothers = aura(ids::SERPENT_STING, 2, 60, 30);
+        assert!(!matches(detonate, caster, &anothers));
         let wrath = crate::ability_by_id(ids::WRATH).unwrap();
-        let rooted = [aura(ids::FROST_NOVA, 7, 60, 0)];
-        assert!(holds(&wrath.combos[0], caster, &rooted));
-        assert!(!holds(&wrath.combos[0], caster, &[]));
+        let rooted = aura(ids::FROST_NOVA, 7, 60, 0);
+        assert!(matches(wrath.combos[0].condition.unwrap(), caster, &rooted));
     }
 }

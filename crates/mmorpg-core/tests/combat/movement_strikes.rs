@@ -5,12 +5,13 @@ use crate::support;
 
 use std::sync::Arc;
 
+use mmorpg_core::action;
 use mmorpg_core::{
-    CHAIN_WINDOW_TICKS, CreatureBehaviour, CreatureTemplate, EntityRef, FOLLOW_UP_WINDOW_TICKS,
-    FamilyMelee, LANDING_STRIKE_TOLERANCE_TICKS, StrikeReward, StrikeVariant, WeaponFamily,
-    ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
+    CHAIN_WINDOW_TICKS, EntityRef, FOLLOW_UP_WINDOW_TICKS, FamilyMelee,
+    LANDING_STRIKE_TOLERANCE_TICKS, StrikeReward, StrikeVariant, WeaponFamily, ZoneCommand,
+    ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
 };
-use support::arena::{self, GRAVEYARD, WOLF};
+use support::arena;
 
 const SOUTH: u16 = 32_768;
 const NORTH: u16 = 0;
@@ -18,23 +19,7 @@ const SWORD: FamilyMelee = FamilyMelee::of(WeaponFamily::Sword);
 
 /// A sturdy neutral creature 1.5 m south of the spawn at the origin.
 fn content() -> Arc<ZoneContent> {
-    let template = CreatureTemplate {
-        behaviour: CreatureBehaviour::Neutral,
-        ..arena::wolf(50_000, [1, 1])
-    };
-    Arc::new(
-        ZoneContent::new(
-            arena::ground(),
-            ZoneAreas::default(),
-            vec![template],
-            vec![arena::spawn(1, WOLF, [0, -150])],
-            Vec::new(),
-            GRAVEYARD,
-        )
-        .unwrap()
-        .with_creature_abilities(Default::default())
-        .unwrap(),
-    )
+    Arc::new(arena::neutral_wolf(50_000, [0, -150]))
 }
 
 struct Striker {
@@ -133,6 +118,7 @@ fn began(events: &[ZoneEvent]) -> bool {
 
 #[test]
 fn a_standing_strike_winds_up_and_hits_on_its_contact_tick() {
+    mmorpg_greyhaven::install();
     let mut warden = Striker::new(0, SOUTH);
     warden.send(ZoneCommand::Swing {
         facing: SOUTH,
@@ -156,6 +142,7 @@ fn a_standing_strike_winds_up_and_hits_on_its_contact_tick() {
 
 #[test]
 fn pressing_again_in_the_window_chains_first_second_and_finisher() {
+    mmorpg_greyhaven::install();
     let mut warden = Striker::new(0, SOUTH);
     let mut strikes = Vec::new();
     for _ in 0..4 {
@@ -206,10 +193,11 @@ fn a_press_after_the_window_starts_the_chain_over() {
     assert_eq!(strikes[0].variant, StrikeVariant::First);
 }
 
-#[test]
-fn a_running_strike_lunges_its_distance_and_ends_the_chain() {
-    // Running north, away from the creature, so nothing stops the lunge.
+/// A Warden under `graph` with its running strike begun and the movement keys let go, and the
+/// strike. It runs north, away from the creature, so nothing stops the lunge.
+fn running_strike(graph: &'static action::ActionGraph) -> (Striker, Vec<Began>) {
     let mut warden = Striker::new(0, NORTH);
+    warden.zone.set_action_graph(graph).unwrap();
     warden.send(arena::walk(NORTH));
     for _ in 0..20 {
         warden.tick();
@@ -221,6 +209,13 @@ fn a_running_strike_lunges_its_distance_and_ends_the_chain() {
     let (strikes, _) = warden.run(10, began);
     assert_eq!(strikes[0].variant, StrikeVariant::Running);
     warden.send(arena::stand(NORTH));
+    (warden, strikes)
+}
+
+#[test]
+fn a_running_strike_lunges_its_distance_and_ends_the_chain() {
+    mmorpg_greyhaven::install();
+    let (mut warden, strikes) = running_strike(&action::BASELINE);
     let from = warden.position();
     // Standing intent no longer stops the body: the lunge carries it to the contact.
     warden.run(120, contact);
@@ -271,6 +266,7 @@ fn a_jumping_strike_lands_its_blow_on_touchdown_then_recovers() {
 
 #[test]
 fn every_class_strikes_with_its_weapon_family() {
+    mmorpg_greyhaven::install();
     for (class, family) in [
         (0, WeaponFamily::Sword),
         (1, WeaponFamily::Bow),
@@ -308,6 +304,7 @@ fn every_class_strikes_with_its_weapon_family() {
 /// jab's timing.
 #[test]
 fn an_empty_main_hand_strikes_unarmed() {
+    mmorpg_greyhaven::install();
     for class in [0, 1, 2, 4, 5] {
         let mut striker = Striker::new(class, SOUTH);
         assert!(
@@ -482,6 +479,7 @@ fn a_jumping_strike_timed_with_its_landing_halves_its_recovery() {
 
 #[test]
 fn a_press_inside_the_follow_up_window_swings_at_once() {
+    mmorpg_greyhaven::install();
     let mut warden = Striker::new(0, SOUTH);
     warden.send(ZoneCommand::Swing {
         facing: SOUTH,
@@ -510,6 +508,7 @@ fn a_press_inside_the_follow_up_window_swings_at_once() {
 
 #[test]
 fn a_press_after_the_follow_up_window_waits_out_the_recovery() {
+    mmorpg_greyhaven::install();
     let mut warden = Striker::new(0, SOUTH);
     warden.send(ZoneCommand::Swing {
         facing: SOUTH,
@@ -618,21 +617,8 @@ mod graph {
     /// behind it that can stun it.
     fn duel() -> Striker {
         let content = Arc::new(
-            ZoneContent::new(
-                arena::ground(),
-                ZoneAreas::default(),
-                vec![CreatureTemplate {
-                    behaviour: CreatureBehaviour::Neutral,
-                    ..arena::wolf(50_000, [1, 1])
-                }],
-                vec![arena::spawn(1, WOLF, [0, -150])],
-                Vec::new(),
-                GRAVEYARD,
-            )
-            .unwrap()
-            .with_creature_abilities(Default::default())
-            .unwrap()
-            .with_player_combat(mmorpg_core::PlayerCombatPolicy::FreeForAll),
+            Arc::unwrap_or_clone(content())
+                .with_player_combat(mmorpg_core::PlayerCombatPolicy::FreeForAll),
         );
         let mut zone = ZoneSimulation::with_content(ZoneId::new(9), content).unwrap();
         zone.add_player(1).unwrap();
@@ -680,6 +666,7 @@ mod graph {
 
     #[test]
     fn a_standing_strike_runs_through_its_wind_up_recovery_and_chain_window() {
+        mmorpg_greyhaven::install();
         let mut warden = Striker::new(0, SOUTH);
         assert_eq!(warden.offense().action, None);
         warden.send(ZoneCommand::Swing {
@@ -754,6 +741,7 @@ mod graph {
 
     #[test]
     fn the_graph_decides_what_a_stun_does_to_a_wind_up() {
+        mmorpg_greyhaven::install();
         let contact_ticks = SWORD.chain[0].contact_ticks;
         let mut outcomes = Vec::new();
         for consequence in [
@@ -805,6 +793,7 @@ mod graph {
 
     #[test]
     fn a_zone_restored_mid_recovery_reports_the_same_strike() {
+        mmorpg_greyhaven::install();
         let mut original = Striker::new(0, SOUTH);
         original.send(ZoneCommand::Swing {
             facing: SOUTH,
@@ -827,19 +816,7 @@ mod graph {
 
     /// How far a running strike's lunge carries a Warden running north under `graph`.
     fn lunge_distance(graph: &'static ActionGraph) -> f32 {
-        let mut warden = Striker::new(0, NORTH);
-        warden.zone.set_action_graph(graph).unwrap();
-        warden.send(arena::walk(NORTH));
-        for _ in 0..20 {
-            warden.tick();
-        }
-        warden.send(ZoneCommand::Swing {
-            facing: NORTH,
-            aim: None,
-        });
-        let (strikes, _) = warden.run(10, began);
-        assert_eq!(strikes[0].variant, StrikeVariant::Running);
-        warden.send(arena::stand(NORTH));
+        let (mut warden, _) = running_strike(graph);
         let from = warden.position();
         warden.run(120, contact);
         let to = warden.position();
@@ -848,6 +825,7 @@ mod graph {
 
     #[test]
     fn authored_wind_up_movement_shapes_the_lunge_it_drives() {
+        mmorpg_greyhaven::install();
         // The drive comes first, then the phase's authored movement (#1226): a lunge no
         // longer replaces what the graph authors for the strike's wind-up.
         static HALF_STEERING: [MovementRule; 1] = [MovementRule {
@@ -909,19 +887,7 @@ mod graph {
 
     /// How far a Warden slides in the second after its running strike's contact, standing.
     fn running_recovery(graph: &'static ActionGraph) -> f32 {
-        let mut warden = Striker::new(0, NORTH);
-        warden.zone.set_action_graph(graph).unwrap();
-        warden.send(arena::walk(NORTH));
-        for _ in 0..20 {
-            warden.tick();
-        }
-        warden.send(ZoneCommand::Swing {
-            facing: NORTH,
-            aim: None,
-        });
-        let (strikes, _) = warden.run(10, began);
-        assert_eq!(strikes[0].variant, StrikeVariant::Running);
-        warden.send(arena::stand(NORTH));
+        let (mut warden, _) = running_strike(graph);
         warden.run(120, contact);
         let from = warden.position();
         for _ in 0..60 {

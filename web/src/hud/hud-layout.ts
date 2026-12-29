@@ -25,14 +25,9 @@ export const HUD_PANEL_SELECTORS: Readonly<Record<HudWidgetId, string>> = {
   minimap: "#minimap",
 };
 
-/** The `hud.*` values among effective settings values: what a layout is read from. */
-export function hudSettingValues(values: Readonly<Record<string, SettingValue>>): Record<string, SettingValue> {
-  return Object.fromEntries(Object.entries(values).filter(([id]) => id.startsWith("hud.")));
-}
-
-/** The layout stored settings describe, every value within its limits. */
+/** The layout the stored `hud.*` settings describe, every value within its limits. */
 export function layoutFromValues(values: Readonly<Record<string, SettingValue>>): HudLayout {
-  return wasm.hudLayout(hudSettingValues(values));
+  return wasm.hudLayout(values);
 }
 
 /** The arrangeable panels, in the editor's order (`HudLayout.widgets` follows it). */
@@ -91,11 +86,4 @@ export function withPlacement(layout: HudLayout, id: HudWidgetId, placement: Hud
 /** The shipped HUD: every panel at its default place and scale. */
 export function defaultLayout(): HudLayout {
   return layoutFromValues({});
-}
-
-/** What saving a layout changes in the settings: set each value, reset each default. */
-export type HudSettingChange = { id: string; value: SettingValue | null };
-
-export function layoutSettings(layout: HudLayout): HudSettingChange[] {
-  return wasm.hudLayoutSettings(layout);
 }

@@ -7,6 +7,7 @@ use mmorpg_scenery::greyhaven_vale_scenery;
 
 #[test]
 fn near_levels_stream_around_the_camera_and_show_only_once_resident() {
+    mmorpg_greyhaven::install();
     let scene = StaticScene::new(&greyhaven_vale_scenery());
     let tiles = &scene.terrain;
     let mut streamer = Streamer::default();
@@ -42,6 +43,7 @@ fn near_levels_stream_around_the_camera_and_show_only_once_resident() {
 
 #[test]
 fn every_tile_edge_hangs_a_skirt_deep_enough_to_hide_the_far_level_seam() {
+    mmorpg_greyhaven::install();
     let scene = StaticScene::new(&greyhaven_vale_scenery());
     let tiles = &scene.terrain;
     for (index, tile) in tiles.tiles.iter().enumerate() {
@@ -73,6 +75,7 @@ fn every_tile_edge_hangs_a_skirt_deep_enough_to_hide_the_far_level_seam() {
 
 #[test]
 fn far_chunks_cover_every_tile_not_drawn_near_exactly_once() {
+    mmorpg_greyhaven::install();
     let scene = StaticScene::new(&greyhaven_vale_scenery());
     let tiles = &scene.terrain;
     for eye in [[0., 10., 0.], [600., 40., 600.], [-300., 200., -700.]] {
@@ -103,6 +106,7 @@ fn far_chunks_cover_every_tile_not_drawn_near_exactly_once() {
 
 #[test]
 fn coarse_cliff_faces_keep_rock_detail_on_the_existing_surface() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let scene = StaticScene::new(&scenery);
     let mut faces = 0;
@@ -142,8 +146,9 @@ fn coarse_cliff_faces_keep_rock_detail_on_the_existing_surface() {
 
 #[test]
 fn lake_beds_follow_the_actual_terrace_instead_of_world_zero() {
+    mmorpg_greyhaven::install();
     let scene = StaticScene::new(&greyhaven_vale_scenery());
-    let stillwater = mmorpg_core::greyhaven_vale::stillwater_lake();
+    let stillwater = mmorpg_greyhaven::greyhaven_vale::stillwater_lake();
     let mut vertices = 0;
     for draw in scene
         .groups
@@ -179,7 +184,7 @@ fn lake_beds_follow_the_actual_terrace_instead_of_world_zero() {
     for &[x, _, z] in &lake.geometry.p {
         assert!(
             scene.surface_y(x, z)
-                < mmorpg_core::greyhaven_vale::lake::SURFACE as f64 / 100. - 0.007,
+                < mmorpg_greyhaven::greyhaven_vale::lake::SURFACE as f64 / 100. - 0.007,
             "visible water surface intersects the raised shoreline at {x},{z}"
         );
     }
@@ -187,16 +192,9 @@ fn lake_beds_follow_the_actual_terrace_instead_of_world_zero() {
 
 #[test]
 fn remaining_ground_cover_is_instanced_and_keeps_routes_and_water_clear() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let scene = StaticScene::new(&scenery);
-    assert!(
-        scene
-            .groups
-            .iter()
-            .flat_map(|group| &group.draws)
-            .all(|draw| !draw.id.contains("greyhaven-ground-cover")),
-        "the six-blade pyramid clumps should no longer be drawn"
-    );
     let mut clumps = 0;
     let mut ferns = 0;
     for group in scene.groups.iter().filter(|group| {
@@ -218,7 +216,7 @@ fn remaining_ground_cover_is_instanced_and_keeps_routes_and_water_clear() {
             assert!(scenery.road_distance(point) >= if brook_slice { 35 } else { 230 });
             assert!(scenery.water_distance(point) >= if brook_slice { 100 } else { 220 });
             if brook_slice {
-                for mut channel in mmorpg_core::greyhaven_vale::brook::waters()
+                for mut channel in mmorpg_greyhaven::greyhaven_vale::brook::waters()
                     .into_iter()
                     .filter_map(|water| water.channel)
                 {
@@ -226,7 +224,7 @@ fn remaining_ground_cover_is_instanced_and_keeps_routes_and_water_clear() {
                     assert!(!channel.contains(point[0], point[1]));
                 }
             } else {
-                assert!(!mmorpg_core::greyhaven_vale::brook::wet_ground(
+                assert!(!mmorpg_greyhaven::greyhaven_vale::brook::wet_ground(
                     point[0], point[1]
                 ));
             }
@@ -293,6 +291,7 @@ fn a_stream_builds_essentials_first_then_nearest_first_within_budget_and_evicts_
 
 #[test]
 fn groups_stream_to_their_class_reach_and_a_drawn_kits_fallback_is_dropped() {
+    mmorpg_greyhaven::install();
     let scene = StaticScene::new(&greyhaven_vale_scenery());
     let eye = [0_f32, 10., 0.];
     let near = scene

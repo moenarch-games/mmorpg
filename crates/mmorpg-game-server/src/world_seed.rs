@@ -40,17 +40,18 @@ pub fn path_for(recovery: &Path) -> PathBuf {
     recovery.with_file_name(name)
 }
 
-/// The world seed of a host recovering from `recovery`. With no recovery bundle the world
-/// starts fresh: a new seed is drawn and stored before anything is served. With a bundle the
-/// world replays from genesis and needs the seed it was created with; a bundle without one
-/// fails closed rather than replaying a different world.
+/// The world seed of a host recovering from `recovery`. With nothing saved there, neither a
+/// recovery bundle nor a stored baseline, the world starts fresh: a new seed is
+/// drawn and stored before anything is served. A saved world keeps the seed it was created
+/// with: a bundle older than baselines replays from genesis with it. One without its seed
+/// fails closed rather than continuing as a different world.
 ///
 /// # Errors
 /// Fails when the seed file cannot be read or written, or a bundle has no seed.
 pub fn for_recovery(recovery: &Path) -> io::Result<u64> {
     let path = path_for(recovery);
-    match fs::metadata(recovery) {
-        Ok(_) => read(&path).map_err(|error| {
+    if crate::baselines::saved(recovery)? {
+        read(&path).map_err(|error| {
             io::Error::new(
                 error.kind(),
                 format!(
@@ -59,13 +60,11 @@ pub fn for_recovery(recovery: &Path) -> io::Result<u64> {
                     path.display()
                 ),
             )
-        }),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            let seed = fresh()?;
-            write(&path, seed)?;
-            Ok(seed)
-        }
-        Err(error) => Err(error),
+        })
+    } else {
+        let seed = fresh()?;
+        write(&path, seed)?;
+        Ok(seed)
     }
 }
 

@@ -180,8 +180,7 @@ fn input_to_impact(rules: CombatRules) {
     let mut rogue = Fighter::new(rules, 4, [0, -120]);
     rogue.use_ability(SINISTER_STRIKE);
     let start = rogue.until(5, started(SINISTER_STRIKE));
-    let hit = if start.is_some() { start } else { None };
-    row("Rogue Sinister Strike (instant)", start, hit);
+    row("Rogue Sinister Strike (instant)", start, start);
     let mut cleric = Fighter::new(rules, 5, [0, -800]);
     cleric.use_ability(SMITE);
     let start = cleric.until(5, started(SMITE));

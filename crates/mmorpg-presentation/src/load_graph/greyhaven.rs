@@ -98,7 +98,6 @@ impl Client {
             |name: &str, pipelines: Vec<&'static str>, derived: Vec<&'static str>| PartSpec {
                 name: name.to_owned(),
                 entries: Vec::new(),
-                material: true,
                 pipelines,
                 derived,
             };
@@ -168,8 +167,18 @@ pub struct ZoneArt {
 }
 
 /// A placed kit belongs to an area's surroundings when one of its placements is within this
-/// distance of the area's bounds (50 m, in units): the browser's `kitNearArea` padding.
+/// distance of the area's ground ([`AreaGround`]): 50 m, in units.
 pub const KIT_PADDING_UNITS: f64 = 5_000.;
+
+/// The ground of an area whose surroundings placed kits belong to ([`ZoneArt::place_kits`]):
+/// an inclusive rectangle in units. It may be smaller than the area's outline
+/// ([`AreaArt::min_xz`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AreaGround {
+    pub id: u32,
+    pub min_xz: [i32; 2],
+    pub max_xz: [i32; 2],
+}
 
 /// Per area in area order, the imported unit models its creature spawns use, and `residents`
 /// where a named resident (#418) or a humanoid enemy (#39) with an appearance preset stands
@@ -360,8 +369,8 @@ impl ZoneArt {
     /// Greyhaven's art, built once per process (the browser's `areaPieces`).
     #[must_use]
     pub fn greyhaven(scenery: &Scenery) -> Self {
-        let areas = mmorpg_core::greyhaven_vale::areas();
-        let content = mmorpg_core::greyhaven_vale::content();
+        let areas = mmorpg_greyhaven::greyhaven_vale::areas();
+        let content = mmorpg_greyhaven::greyhaven_vale::content();
         Self::new(region_models(&content, areas), areas, scenery)
     }
 
@@ -372,13 +381,16 @@ impl ZoneArt {
     }
 
     /// Places the placed kits: each kit's name with its placements' model matrices (metres),
-    /// as the browser's `kitModels` lists them. A kit then belongs to the surroundings of the
-    /// areas one of its placements stands within [`KIT_PADDING_UNITS`] of (`kitNearArea`).
-    pub fn place_kits<'a>(&mut self, kits: impl IntoIterator<Item = (&'a str, &'a [[f32; 16]])>) {
+    /// as the browser's `kitModels` lists them. A kit then belongs to the surroundings of each
+    /// area with one of its placements within [`KIT_PADDING_UNITS`] of the area's ground.
+    pub fn place_kits<'a>(
+        &mut self,
+        grounds: &[AreaGround],
+        kits: impl IntoIterator<Item = (&'a str, &'a [[f32; 16]])>,
+    ) {
         let unit = f64::from(mmorpg_core::UNITS_PER_METRE);
         for (kit, models) in kits {
-            let near = self
-                .areas
+            let near = grounds
                 .iter()
                 .filter(|area| {
                     models.iter().any(|model| {
@@ -471,7 +483,6 @@ impl ZoneArt {
         PartSpec {
             name: piece.to_owned(),
             entries,
-            material: true,
             pipelines: vec![if skinned { "skinned" } else { "static" }],
             derived: Vec::new(),
         }
@@ -495,7 +506,6 @@ impl ZoneArt {
             &PartSpec {
                 name: "viewer".to_owned(),
                 entries: viewer.to_vec(),
-                material: true,
                 pipelines: vec!["skinned"],
                 derived: Vec::new(),
             },
@@ -527,7 +537,6 @@ impl ZoneArt {
                 &PartSpec {
                     name: format!("kit:{kit}"),
                     entries: Vec::new(),
-                    material: true,
                     pipelines: vec!["batched"],
                     derived: Vec::new(),
                 },
@@ -570,7 +579,6 @@ impl ZoneArt {
                 &PartSpec {
                     name: "wardrobe".to_owned(),
                     entries: wardrobe,
-                    material: true,
                     pipelines: vec!["skinned"],
                     derived: Vec::new(),
                 },
@@ -602,6 +610,7 @@ mod tests {
     /// their materials and pipelines; every node is listed once, after what it needs.
     #[test]
     fn the_outpost_spawn_enters_with_the_viewer_and_the_inn() {
+        mmorpg_greyhaven::install();
         let art = art();
         let spawn = outpost(&art);
         assert_eq!(art.inn_area, Some(spawn), "the inn stands in the Outpost");
@@ -617,7 +626,9 @@ mod tests {
         .collect();
         let plan = art.plan(Client::WebGl2, &viewer, Some(spawn), closures);
         let entry: BTreeSet<&str> = plan
-            .through(Tier::Entry)
+            .nodes()
+            .iter()
+            .filter(|node| node.tier <= Tier::Entry)
             .map(|node| node.id.as_str())
             .collect();
         for node in [
@@ -676,6 +687,7 @@ mod tests {
     /// The same inputs make the same plan, and the native client's derived work differs.
     #[test]
     fn plans_are_deterministic_per_client() {
+        mmorpg_greyhaven::install();
         let art = art();
         let spawn = Some(outpost(&art));
         let plan = |client| art.plan(client, &[], spawn, Closures::new());
@@ -688,6 +700,7 @@ mod tests {
     /// #1811); one standing far from it and its neighbours streams in with the rest.
     #[test]
     fn placed_kits_are_tiered_by_where_they_stand() {
+        mmorpg_greyhaven::install();
         let mut art = art();
         let spawn = outpost(&art);
         let home = art.area(spawn).expect("the Outpost").clone();
@@ -713,7 +726,19 @@ mod tests {
             .expect("a far area")
             .clone();
         let far = at(far_area.min_xz[0] + 10, far_area.min_xz[1] + 10);
-        art.place_kits([("crag", &[centre][..]), ("climbing", &[far][..])]);
+        let grounds: Vec<AreaGround> = art
+            .areas
+            .iter()
+            .map(|area| AreaGround {
+                id: area.id,
+                min_xz: area.min_xz,
+                max_xz: area.max_xz,
+            })
+            .collect();
+        art.place_kits(
+            &grounds,
+            [("crag", &[centre][..]), ("climbing", &[far][..])],
+        );
         assert_eq!(art.entry_kits(spawn), vec!["crag"]);
         let plan = art.plan(Client::WebGl2, &[], Some(spawn), Closures::new());
         assert_eq!(
@@ -735,6 +760,7 @@ mod tests {
     /// browser knows; neighbours are other areas.
     #[test]
     fn area_pieces_are_known_pieces() {
+        mmorpg_greyhaven::install();
         let art = art();
         let known: BTreeSet<&str> = art.all_pieces.iter().map(String::as_str).collect();
         for area in &art.areas {

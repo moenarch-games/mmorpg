@@ -41,20 +41,9 @@ pub const QUEST_REACH_UNITS: i32 = 500;
 /// The most quest experience one turn-in grants.
 pub const MAX_QUEST_EXPERIENCE: u32 = 10_000;
 
-/// Stable quest identity within one content revision; `0` names no quest.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct QuestId(u32);
-
-impl QuestId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
-
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
+sim_foundation::id_newtypes! {
+    /// Stable quest identity within one content revision; `0` names no quest.
+    pub struct QuestId;
 }
 
 /// One thing a quest asks for.
@@ -255,11 +244,7 @@ impl QuestObjective {
         }
     }
 
-    /// Wire and fingerprint code: 1 kill, 2 collect, 3 talk, 4 explore, 5 retrieve, 6 Thorn,
-    /// 7 inspect, 8 use item, 9 escort, 10 interview, 11 defeat with a loan, 12 crush,
-    /// 13 demolish, 14 deliver a load, 15 build, 16 defend, 17 aid, 18 transcribe, 19 unseal,
-    /// 20 decide, 21 herd, 22 watch, 23 lay, 24 escort home, 25 recruit, 26 work in order,
-    /// 27 sight, 28 ambush, 29 crossing, 30 outflank, 31 lead.
+    /// Wire and fingerprint code.
     #[must_use]
     pub const fn code(self) -> u8 {
         match self {
@@ -663,7 +648,17 @@ pub(crate) fn validate_quests(
             crate::item_value(item).is_none_or(|value| value.category != crate::ItemCategory::Quest)
                 || quest.supplies.iter().any(|supply| supply.item == item)
         };
+        let known_area = |area| {
+            let areas = content.areas().areas();
+            areas.iter().any(|candidate| candidate.id() == area)
+        };
         for (index, objective) in quest.objectives.iter().enumerate() {
+            // Progress is the bag's count of the item, so one item backs one objective.
+            let repeated = |item| {
+                quest.objectives[..index]
+                    .iter()
+                    .any(|earlier| earlier.carried_item() == Some(item))
+            };
             let valid = match *objective {
                 QuestObjective::Kill { template, count } => {
                     count > 0 && content.creature_template(template).is_some()
@@ -673,13 +668,9 @@ pub(crate) fn validate_quests(
                     count,
                     source,
                 } => {
-                    // Progress is the bag's count of the item, so one item backs one
-                    // objective, and the count must fit in a full bag of its stacks.
-                    let repeated = quest.objectives[..index]
-                        .iter()
-                        .any(|earlier| earlier.carried_item() == Some(item));
+                    // The count must fit in a full bag of the item's stacks.
                     count > 0
-                        && !repeated
+                        && !repeated(item)
                         && item_template(item).is_some_and(|template| {
                             template.slot.is_none()
                                 && usize::from(count)
@@ -688,22 +679,11 @@ pub(crate) fn validate_quests(
                         && content.creature_template(source).is_some()
                 }
                 QuestObjective::Talk { npc } => content.npc(npc).is_some(),
-                QuestObjective::Explore { area } => content
-                    .areas()
-                    .areas()
-                    .iter()
-                    .any(|candidate| candidate.id() == area),
+                QuestObjective::Explore { area } => known_area(area),
                 QuestObjective::Retrieve { item, area } => {
-                    let repeated = quest.objectives[..index]
-                        .iter()
-                        .any(|earlier| earlier.carried_item() == Some(item));
-                    !repeated
+                    !repeated(item)
                         && item_template(item).is_some_and(|template| template.slot.is_none())
-                        && content
-                            .areas()
-                            .areas()
-                            .iter()
-                            .any(|candidate| candidate.id() == area)
+                        && known_area(area)
                 }
                 QuestObjective::DefeatThorn => true,
                 // One spot backs one objective of a quest, like an item.
@@ -721,14 +701,20 @@ pub(crate) fn validate_quests(
                 }
                 QuestObjective::Escort { npc, area } => {
                     content.npc(npc).is_some()
-                        && content
-                            .areas()
-                            .areas()
-                            .iter()
-                            .any(|candidate| candidate.id() == area)
+                        && known_area(area)
                         && !quest.objectives[..index].contains(objective)
                 }
-                QuestObjective::Interview { npc } | QuestObjective::Recruit { npc } => {
+                // Each once per quest at a known NPC (#1019); the livestock, patrol and crossing bindings
+                // check that a herd's is a stray, a watch's the shepherd, a sighting's and an ambush's a
+                // patrol's lookout and a crossing's a carter.
+                QuestObjective::Interview { npc }
+                | QuestObjective::Recruit { npc }
+                | QuestObjective::Defend { npc }
+                | QuestObjective::Herd { npc }
+                | QuestObjective::Watch { npc }
+                | QuestObjective::Sight { npc }
+                | QuestObjective::Ambush { npc }
+                | QuestObjective::Crossing { npc } => {
                     content.npc(npc).is_some() && !quest.objectives[..index].contains(objective)
                 }
                 // A homecoming (#1019) leads one NPC to another.
@@ -765,14 +751,10 @@ pub(crate) fn validate_quests(
                         && content.load_spot(source).is_some()
                         && !quest.objectives[..index].contains(objective)
                 }
-                // Construction, defence and aid (#1019), each once per quest: a build names a
-                // construction site, a defence is started at an NPC the content has.
+                // Construction and aid (#1019), each once per quest: a build names a construction site.
                 QuestObjective::Build { piece } => {
                     content.construction(piece).is_some()
                         && !quest.objectives[..index].contains(objective)
-                }
-                QuestObjective::Defend { npc } => {
-                    content.npc(npc).is_some() && !quest.objectives[..index].contains(objective)
                 }
                 QuestObjective::Aid { chore, count } => {
                     count > 0
@@ -782,10 +764,7 @@ pub(crate) fn validate_quests(
                 }
                 // A transcription (#1019) takes a plain item from a known spot, one per item.
                 QuestObjective::Transcribe { spot, item } => {
-                    let repeated = quest.objectives[..index]
-                        .iter()
-                        .any(|earlier| earlier.carried_item() == Some(item));
-                    !repeated
+                    !repeated(item)
                         && content.evidence_spot(spot).is_some()
                         && item_template(item).is_some_and(|template| template.slot.is_none())
                 }
@@ -793,20 +772,7 @@ pub(crate) fn validate_quests(
                     content.seal(piece).is_some() && !quest.objectives[..index].contains(objective)
                 }
                 QuestObjective::Decide { npc } => content.npc(npc).is_some(),
-                // The flock (#1019): a herd and a watch each once per quest at a known NPC (the
-                // livestock binding checks they are a stray and the shepherd), a lay once per spot
-                // with a plain bag item.
-                QuestObjective::Herd { npc } | QuestObjective::Watch { npc } => {
-                    content.npc(npc).is_some() && !quest.objectives[..index].contains(objective)
-                }
-                // The road's supply patrol (#1019): each once per quest at a known NPC (the patrol
-                // binding checks it is a patrol's lookout).
-                // The ford's crossing (#1019) likewise: the crossing binding checks it is a carter.
-                QuestObjective::Sight { npc }
-                | QuestObjective::Ambush { npc }
-                | QuestObjective::Crossing { npc } => {
-                    content.npc(npc).is_some() && !quest.objectives[..index].contains(objective)
-                }
+                // A lay (#1019) comes once per spot, with a plain bag item.
                 QuestObjective::Lay { spot, item } => {
                     content.evidence_spot(spot).is_some()
                         && recoverable_consumable(item)
@@ -1276,9 +1242,11 @@ fn reclaim_supplies(
     true
 }
 
-/// A quest request at an NPC.
+/// A quest request at an NPC. Public only for the catalogue-driven quest transition tests
+/// (#1845), which settle requests without a tick.
+#[doc(hidden)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum QuestRequest {
+pub enum QuestRequest {
     Accept { npc: NpcId, quest: u32 },
     Complete { npc: NpcId, quest: u32, choice: u8 },
     Abandon { quest: u32 },
@@ -1290,7 +1258,8 @@ impl ZoneSimulation {
     /// Tick step 1 of the quest intents. Accepting and turning in need a
     /// living player within reach of the quest's giver or ender; refusals
     /// change nothing. A turn-in settles bag, copper and log together.
-    pub(crate) fn quest_request(
+    #[doc(hidden)]
+    pub fn quest_request(
         &mut self,
         player_id: PlayerId,
         request: QuestRequest,
@@ -1331,11 +1300,8 @@ impl ZoneSimulation {
     }
 
     /// Whether the player's feet are within quest reach of `npc`'s.
-    pub(crate) fn within_quest_reach(
-        &self,
-        player_id: PlayerId,
-        npc: NpcId,
-    ) -> Result<bool, ZoneError> {
+    #[doc(hidden)]
+    pub fn within_quest_reach(&self, player_id: PlayerId, npc: NpcId) -> Result<bool, ZoneError> {
         self.npc_within_reach(player_id, npc, QUEST_REACH_UNITS)
     }
 
@@ -1396,46 +1362,37 @@ impl ZoneSimulation {
             .players
             .get_mut(&player_id)
             .ok_or_else(|| ZoneError::new("quest player is absent"))?;
-        if let Some(entry) = player.quests.entry(id) {
-            // An active quest may ask its original giver for missing supplies. The
-            // existing accept intent carries exactly this quest and NPC; it never
-            // creates a new log entry or resets progress on this path.
-            let class = player.class.map(|choice| choice.class);
-            let current = progress(definition, entry, &player.inventory, *player.depths);
-            let mut bag = player.inventory.clone();
-            let mut eligible = false;
-            for supply in definition.replacement_supplies(&current, class) {
-                eligible = true;
-                let held = bag.count(supply.item) > 0
-                    || player.equipment.slots().contains(&Some(supply.item));
-                if !held && bag.insert(supply.item, 1).is_err() {
-                    return Ok(Some((ErrorCode::InventoryFull, target)));
-                }
+        // An active quest may ask its original giver for missing supplies. The
+        // existing accept intent carries exactly this quest and NPC; it never
+        // creates a new log entry or resets progress on this path.
+        let current = match player.quests.entry(id) {
+            Some(entry) => progress(definition, entry, &player.inventory, *player.depths),
+            None if player.quests.entries.len() >= MAX_QUEST_LOG => {
+                return Ok(Some((ErrorCode::QuestLogFull, target)));
             }
-            if !eligible {
-                return Ok(Some((ErrorCode::InvalidQuest, target)));
-            }
-            if let Err(code) = player.commit_bag(bag, None) {
-                return Ok(Some((code, target)));
-            }
-            self.keep_awake(npc);
-            return Ok(None);
-        }
-        if player.quests.entries.len() >= MAX_QUEST_LOG {
-            return Ok(Some((ErrorCode::QuestLogFull, target)));
-        }
+            None => [0; MAX_QUEST_OBJECTIVES],
+        };
         // The giver's supplies (#1019): one of each meant for the class, unless already held.
         let class = player.class.map(|choice| choice.class);
         let mut bag = player.inventory.clone();
-        for supply in &definition.supplies {
+        let mut eligible = !active;
+        for supply in definition.replacement_supplies(&current, class) {
+            eligible = true;
             let held =
                 bag.count(supply.item) > 0 || player.equipment.slots().contains(&Some(supply.item));
-            if supply.for_class(class) && !held && bag.insert(supply.item, 1).is_err() {
+            if !held && bag.insert(supply.item, 1).is_err() {
                 return Ok(Some((ErrorCode::InventoryFull, target)));
             }
         }
+        if !eligible {
+            return Ok(Some((ErrorCode::InvalidQuest, target)));
+        }
         if let Err(code) = player.commit_bag(bag, None) {
             return Ok(Some((code, target)));
+        }
+        if active {
+            self.keep_awake(npc);
+            return Ok(None);
         }
         let at = player
             .quests
@@ -1774,7 +1731,8 @@ impl ZoneSimulation {
 
     /// Tick step 8: talk and explore objectives of living players, in
     /// player-ID order, against the positions after this tick's movement.
-    pub(crate) fn advance_quest_objectives(&mut self) -> Result<(), ZoneError> {
+    #[doc(hidden)]
+    pub fn advance_quest_objectives(&mut self) -> Result<(), ZoneError> {
         let content = std::sync::Arc::clone(&self.content);
         if content.quests().is_empty() {
             return Ok(());

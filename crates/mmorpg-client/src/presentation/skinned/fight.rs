@@ -138,7 +138,7 @@ impl Held {
             return None;
         }
         cell.get_or_init(|| {
-            let item = Model::parse_material(&super::ranger_model(path)).ok()?;
+            let item = Model::parse_textured(&super::ranger_model(path), "").ok()?;
             let grip = item.joint("grip", &[])?;
             let inverse = grip.inverse()?;
             let tip = super::item_frame(path, "strike.tip")
@@ -293,7 +293,7 @@ mod tests {
 
     #[test]
     fn both_dressed_figures_follow_the_projected_palm() {
-        mmorpg_core::greyhaven_vale::install();
+        mmorpg_greyhaven::greyhaven_vale::install();
         for sex in [Sex::Male, Sex::Female] {
             let look = PlayerLook::resolve(sex, None);
             let Some(dressed) = garments::dressed(Some(PlayerClass::Warden), [None; 4], None, look)

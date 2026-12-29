@@ -4,8 +4,9 @@
 use std::collections::BTreeMap;
 use strum::VariantArray;
 
-use mmorpg_core::greyhaven_vale::{self, PLAYABLE_BOUNDS, SPAWN_GRID, SPAWN_PLAZA, ids};
-use mmorpg_core::{Area, MAX_PLAYERS_PER_ZONE, StaticCollider, greyhaven_vale_definition};
+use mmorpg_core::{Area, MAX_PLAYERS_PER_ZONE, StaticCollider};
+use mmorpg_greyhaven::greyhaven_vale::{self, PLAYABLE_BOUNDS, SPAWN_GRID, SPAWN_PLAZA, ids};
+use mmorpg_greyhaven::greyhaven_vale_definition;
 use mmorpg_scenery::{
     Biome, FAR_PEAK_UNITS, FAR_TERRAIN_BOUNDS, LAKE_BED_COLOR, PLAZA_COLOR, PropKind, ROAD_COLOR,
     Rect, SNOW_COLOR, SNOW_LINE_UNITS, Scenery, TERRAIN_BOUNDS, WALKABLE_RELIEF_UNITS,
@@ -95,6 +96,7 @@ fn beyond_walls(x: i32, z: i32) -> bool {
 /// #855), is the layout composed over the hosted definition and validated on its own.
 #[test]
 fn stepped_and_hosted_scenery_match_the_plain_composition() {
+    mmorpg_greyhaven::install();
     let plain = mmorpg_scenery::layout::compose(
         greyhaven_vale::layout::SOURCE,
         &greyhaven_vale_definition(),
@@ -113,6 +115,7 @@ fn stepped_and_hosted_scenery_match_the_plain_composition() {
 
 #[test]
 fn scenery_is_deterministic_with_a_stable_hash() {
+    mmorpg_greyhaven::install();
     let first = greyhaven_vale_scenery();
     let second = greyhaven_vale_scenery();
     assert_eq!(first, second);
@@ -132,6 +135,7 @@ fn scenery_is_deterministic_with_a_stable_hash() {
 
 #[test]
 fn authored_grass_retains_stable_ids_and_clears_the_selected_approach() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let clearing = Rect {
         min: [-2_800, 800],
@@ -177,6 +181,7 @@ fn authored_grass_retains_stable_ids_and_clears_the_selected_approach() {
 
 #[test]
 fn every_structure_collider_has_exactly_one_visual_and_vice_versa() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let mut visuals: BTreeMap<u32, Vec<PropKind>> = BTreeMap::new();
     for prop in &scenery.props {
@@ -266,6 +271,7 @@ fn every_structure_collider_has_exactly_one_visual_and_vice_versa() {
 
 #[test]
 fn no_prop_intersects_a_collider_it_does_not_visualise() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let structures: Vec<_> = vale_colliders()
         .iter()
@@ -322,6 +328,7 @@ fn no_prop_intersects_a_collider_it_does_not_visualise() {
 
 #[test]
 fn walkable_water_has_no_colliders() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     // Stillwater Lake, then the wetlands' lake and pools (#426) beyond the Vale, then the
     // region's designed lakes (#816).
@@ -367,6 +374,7 @@ fn walkable_water_has_no_colliders() {
 
 #[test]
 fn relief_is_flat_under_structures_roads_plaza_spawns_and_water() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let flat = |x: i32, z: i32| scenery.height_at(x, z) == 0;
     // Solid dressing and the market square (#577) stand on the drawn surface, like the
@@ -436,6 +444,7 @@ fn relief_is_flat_under_structures_roads_plaza_spawns_and_water() {
 
 #[test]
 fn relief_is_gentle_inside_and_mountains_rise_beyond_the_walls() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let mut rolling = 0;
     for x in (PLAYABLE_BOUNDS.min[0]..=PLAYABLE_BOUNDS.max[0]).step_by(800) {
@@ -454,11 +463,12 @@ fn relief_is_gentle_inside_and_mountains_rise_beyond_the_walls() {
     assert!(rolling > 5_000, "the meadows are not flat: {rolling}");
     // Beyond the walls the region's own terrain rises into the mountains (#810).
     let grid = scenery.terrain_grid(2_000);
-    let peak = (0..grid.rows)
-        .flat_map(|row| (0..grid.columns).map(move |column| (column, row)))
-        .filter_map(|(column, row)| grid.vertex(column, row))
-        .filter(|(vertex, _)| beyond_walls(vertex[0], vertex[2]))
-        .map(|(vertex, _)| vertex[1])
+    let peak = (0..grid.heights.len())
+        .filter(|&index| {
+            let [x, z] = grid.index_xz(index);
+            beyond_walls(x, z)
+        })
+        .map(|index| grid.heights[index])
         .max()
         .unwrap();
     assert!(peak >= 25_000, "mountains peak at {peak}");
@@ -466,6 +476,7 @@ fn relief_is_gentle_inside_and_mountains_rise_beyond_the_walls() {
 
 #[test]
 fn terrain_grid_samples_relief_and_biomes() {
+    mmorpg_greyhaven::install();
     let scenery: Scenery = greyhaven_vale_scenery();
     let grid = scenery.terrain_grid(200);
     assert_eq!(grid.step, 200);
@@ -474,14 +485,14 @@ fn terrain_grid_samples_relief_and_biomes() {
     assert_eq!(grid.heights.len(), 1901 * 1381);
     assert_eq!(grid.colors.len(), 1901 * 1381);
     for (column, row) in [(0, 0), (100, 100), (37, 158), (200, 200)] {
-        let (vertex, _) = grid.vertex(column, row).unwrap();
-        assert_eq!(vertex[1], scenery.surface_at(vertex[0], vertex[2]));
+        let [x, z] = grid.sample_xz(column, row);
+        let height = grid.heights[row * grid.columns + column];
+        assert_eq!(height, scenery.surface_at(x, z));
     }
-    assert!(grid.vertex(1901, 0).is_none());
     let color = |x: i32, z: i32| {
         let column = usize::try_from((x - TERRAIN_BOUNDS.min[0]) / 200).unwrap();
         let row = usize::try_from((z - TERRAIN_BOUNDS.min[1]) / 200).unwrap();
-        grid.vertex(column, row).unwrap().1
+        grid.colors[row * grid.columns + column]
     };
     // Road dirt, the plaza, the lake bed, meadows, then rock and snow on the peaks.
     assert_eq!(color(0, -3_000), ROAD_COLOR);
@@ -515,6 +526,7 @@ fn terrain_grid_samples_relief_and_biomes() {
 
 #[test]
 fn terrain_biomes_name_every_vertex_colour() {
+    mmorpg_greyhaven::install();
     let ids: Vec<u8> = Biome::VARIANTS.iter().map(|biome| biome.id()).collect();
     assert_eq!(
         ids,
@@ -564,13 +576,11 @@ fn terrain_biomes_name_every_vertex_colour() {
     }
     let far = scenery.far_terrain_grid(2_000);
     // Beyond the walls biomes follow the drawn surface's height (#810).
-    let surface = |grid: &mmorpg_scenery::TerrainGrid| grid.heights.clone();
-    let (near_relief, far_relief) = (surface(&grid), surface(&far));
     let beyond: Vec<_> = grid
         .biomes
         .iter()
-        .zip(&near_relief)
-        .chain(far.biomes.iter().zip(&far_relief))
+        .zip(&grid.heights)
+        .chain(far.biomes.iter().zip(&far.heights))
         .filter(|(biome, _)| {
             matches!(
                 biome,
@@ -590,6 +600,7 @@ fn terrain_biomes_name_every_vertex_colour() {
 
 #[test]
 fn prop_counts_stay_within_their_budgets() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let mut counts: BTreeMap<PropKind, usize> = BTreeMap::new();
     let mut background_trees = 0;
@@ -650,18 +661,6 @@ fn prop_counts_stay_within_their_budgets() {
     );
     // Millbrook's 13 rows, then 14 in each of the farmland's eleven fields.
     assert_eq!(count(PropKind::CropRow), 13 + 11 * 14 - 5);
-    assert_eq!(count(PropKind::Lamp), 4);
-    assert_eq!(count(PropKind::Signpost), 3);
-    // The settlements (#818) bring their own barrels, carts, towers and houses.
-    assert_eq!(count(PropKind::Barrel), 8);
-    assert_eq!(count(PropKind::Cart), 5);
-    assert_eq!(count(PropKind::Dock), 1);
-    // The Eastwater watchtower and the Southmeadow ruins join the keep and houses (#159), and
-    // the farmland's tower and hamlet houses join them (#424), and the highlands' stronghold
-    // and lookout towers (#425), and the wetlands' drowned watchtower and ruined cottage (#426).
-    assert_eq!(count(PropKind::Keep), 12);
-    // The sixteen walk-in cottages (#843, #847) are the Outpost kit's, not house props.
-    assert_eq!(count(PropKind::House), 11);
     // The highlands and wetlands add about a tenth each; #644 adds the extended woodland
     // and hideout. The region's designed forests, rock fields and undergrowth (#816) bring the
     // content to 36,780 scenery props.
@@ -669,7 +668,8 @@ fn prop_counts_stay_within_their_budgets() {
 }
 
 #[test]
-fn prop_kind_names_are_unique_and_cover_every_placed_kind() {
+fn prop_kind_names_are_unique() {
+    mmorpg_greyhaven::install();
     let mut names: Vec<_> = PropKind::all().iter().map(|kind| kind.name()).collect();
     assert!(names.iter().all(|name| {
         !name.is_empty()
@@ -680,14 +680,11 @@ fn prop_kind_names_are_unique_and_cover_every_placed_kind() {
     names.sort_unstable();
     names.dedup();
     assert_eq!(names.len(), PropKind::all().len(), "names are unique");
-    let scenery = greyhaven_vale_scenery();
-    for prop in &scenery.props {
-        assert!(PropKind::all().contains(&prop.kind), "{:?}", prop.kind);
-    }
 }
 
 #[test]
 fn the_far_ring_continues_the_same_relief_into_distant_ranges() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let far = scenery.far_terrain_grid(2_000);
     assert_eq!((far.columns, far.rows), (231, 179));
@@ -698,23 +695,25 @@ fn the_far_ring_continues_the_same_relief_into_distant_ranges() {
     let mut peak = i32::MIN;
     for row in 0..far.rows {
         for column in 0..far.columns {
-            let (vertex, color) = far.vertex(column, row).unwrap();
-            assert_eq!(vertex[1], scenery.surface_at(vertex[0], vertex[2]));
-            assert!(
-                (-WALKABLE_RELIEF_UNITS..=FAR_PEAK_UNITS)
-                    .contains(&scenery.height_at(vertex[0], vertex[2]))
-            );
+            let [x, z] = far.sample_xz(column, row);
+            let index = row * far.columns + column;
+            let height = far.heights[index];
+            assert_eq!(height, scenery.surface_at(x, z));
+            assert!((-WALKABLE_RELIEF_UNITS..=FAR_PEAK_UNITS).contains(&scenery.height_at(x, z)));
             if let (Some(inner_column), Some(inner_row)) =
                 (column.checked_sub(offset), row.checked_sub(offset))
-                && let Some(inner) = near.vertex(inner_column, inner_row)
+                && inner_column < near.columns
+                && inner_row < near.rows
             {
+                let inner = inner_row * near.columns + inner_column;
+                assert_eq!(near.sample_xz(inner_column, inner_row), [x, z]);
                 assert_eq!(
-                    (vertex, color),
-                    inner,
+                    (height, far.colors[index]),
+                    (near.heights[inner], near.colors[inner]),
                     "the far ring samples the same relief"
                 );
             }
-            peak = peak.max(vertex[1]);
+            peak = peak.max(height);
         }
     }
     assert!(

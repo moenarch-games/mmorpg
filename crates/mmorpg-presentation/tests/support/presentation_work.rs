@@ -11,13 +11,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::TAU;
 use std::sync::Arc;
 
-use mmorpg_core::{
-    CreatureFamily, EntityFlags, EntityKind, EntitySnapshot, ZoneId, ZoneSimulation, ZoneSnapshot,
-    greyhaven_vale,
-};
+use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_presentation::tiles::{BUILDS_PER_FRAME, Level, Streamer};
 use mmorpg_presentation::units::{FrameInput, SampledUnit, UnitPresenter, Viewer, imported::Kind};
 use mmorpg_presentation::{Draw, GROUP_BUILDS_PER_FRAME, Kits, StaticScene};
+
+#[path = "wolf_crowd.rs"]
+mod wolf_crowd;
+use wolf_crowd::wolf_crowd;
 
 /// The village hub, where a fresh character's camera starts (metres).
 pub const HUB: [f64; 3] = [0., 10., 0.];
@@ -238,39 +239,7 @@ pub struct UnitWork {
 #[must_use]
 pub fn crowd(characters: usize, moving: usize, frames: usize) -> UnitWork {
     let content = greyhaven_vale::content();
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content))
-        .expect("the vale admits a zone");
-    zone.add_player(1).expect("the viewer joins");
-    let mut snapshot: ZoneSnapshot = zone.snapshot_for_player(1).expect("the viewer projects");
-    let spawn = content
-        .creature_spawns()
-        .iter()
-        .find(|spawn| {
-            content
-                .creature_template(spawn.template)
-                .is_some_and(|template| template.family == CreatureFamily::Wolf)
-        })
-        .expect("the vale has wolves");
-    let viewer = snapshot.entities[0].clone();
-    let columns = 8;
-    for index in 0..characters {
-        let (column, row) = ((index % columns) as i32, (index / columns) as i32);
-        snapshot.entities.push(EntitySnapshot {
-            kind: EntityKind::Creature,
-            id: spawn.id.get() + u32::try_from(index).expect("a small crowd") * 10_000,
-            appearance: spawn.template.get(),
-            position: [
-                viewer.position[0] + 300 + column * 250,
-                viewer.position[1],
-                viewer.position[2] + (row - 4) * 250,
-            ],
-            velocity: [0; 3],
-            facing: 0,
-            level: 2,
-            health_percent: 100,
-            flags: EntityFlags::default(),
-        });
-    }
+    let mut snapshot = wolf_crowd(&content, characters);
     let scenery = Arc::new(mmorpg_scenery::greyhaven_vale_scenery());
     let mut presenter = UnitPresenter::new(1, content, scenery);
     presenter.model_ready(Kind::Ranger, []);
@@ -301,7 +270,6 @@ pub fn crowd(characters: usize, moving: usize, frames: usize) -> UnitWork {
             seconds,
             dt: 1. / 60.,
             reduced_motion: false,
-            bar_yaw: 0.,
         });
         for draw in &out.draws {
             let fresh = !uploaded.contains_key(&draw.resource_key);

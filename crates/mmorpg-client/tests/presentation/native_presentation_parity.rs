@@ -6,7 +6,8 @@
 //! Warden's sword and shield (#156), the Ranger's stowed bow and quiver and the
 //! Arcanist's crystal staff and tome.
 use mmorpg_client::{camera::OrbitCamera, presentation::Presentation};
-use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale};
+use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_scenery::greyhaven_vale_scenery;
 use std::{sync::Arc, time::Instant};
 

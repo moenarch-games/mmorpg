@@ -17,11 +17,10 @@ import argparse
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-from harness import POSTGRES_IMAGE, ROOT, free_port, postgres_port
+from harness import POSTGRES_IMAGE, ROOT, free_port, postgres_port, wait_postgres
 
 TEST = "an_operator_diagnoses_an_incident_and_intervenes_through_the_audit"
 
@@ -40,14 +39,7 @@ def main():
         check=True, stdout=subprocess.DEVNULL,
     )
     try:
-        deadline = time.monotonic() + 60
-        while subprocess.run(
-            ["docker", "exec", arguments.container, "pg_isready", "-U", "postgres", "-h", "127.0.0.1"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        ).returncode != 0:
-            if time.monotonic() > deadline:
-                raise TimeoutError("PostgreSQL never became ready")
-            time.sleep(0.5)
+        wait_postgres(arguments.container)
         environment = dict(os.environ)
         environment["MMORPG_CHARACTERS_POSTGRES_URL"] = (
             f"postgresql://postgres:{password}@127.0.0.1:{port}/postgres"

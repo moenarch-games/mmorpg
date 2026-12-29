@@ -132,7 +132,7 @@ fn prepare_zone(
         std::thread::sleep(Duration::from_millis(10));
     };
     let now = Instant::now();
-    let content = mmorpg_core::content_for_zone(zone);
+    let content = mmorpg_greyhaven::content_for_zone(zone);
     // The zone's areas join the plan, the viewer's area as the spawn area (#1810).
     let spawn = snapshot
         .as_ref()
@@ -156,10 +156,7 @@ fn prepare_zone(
         && presentation.push((*snapshot).clone(), now).is_ok()
     {
         let mut camera = OrbitCamera::default();
-        let _ = presentation.camera_view(&mut camera, &world, now);
-        let view = camera.view_above_ground(presentation.camera_target(now), |x, z| {
-            world.surface_y(x, z)
-        });
+        let view = presentation.camera_view(&mut camera, &world, now);
         let _ = presentation.frame(&world, now, view);
     }
     load_graph::report(
@@ -200,7 +197,7 @@ pub fn run(
             // The selection stage stands in for the zone until Enter World.
             mmorpg_client::load_graph::phase(mmorpg_presentation::load_graph::Phase::Picker);
             let scenery = stage::scenery(&content);
-            let world = stage::world(&scenery);
+            let world = WorldScene::new(&scenery);
             let shown = stage::presentation(scenery.clone(), Arc::clone(&content), zone_id, now)?;
             let stage = Stage {
                 presentation: shown,
@@ -227,8 +224,8 @@ pub fn run(
         );
     }
     let mut presentation = Presentation::new(player_id, scenery, content, now)?;
-    if let Some((class, _)) = character {
-        presentation.set_default_appearance(class);
+    if character.is_some() {
+        presentation.set_headwear(Some("class"))?;
     }
     // The zone builds from the selection stage on (#1811): the entry tier is ready sooner.
     let preparing = stage.is_some().then(|| Preparing::start(zone_id, &updates));
@@ -325,10 +322,8 @@ fn draw_wheel(ctx: &egui::Context, labels: &[Option<String>], highlight: Option<
     painter.circle_filled(center, radius + 46.0, egui::Color32::from_black_alpha(150));
     painter.circle_stroke(center, radius + 46.0, egui::Stroke::new(1.5, gold));
     painter.circle_stroke(center, 24.0, egui::Stroke::new(1.0, parchment));
-    #[allow(clippy::cast_precision_loss)]
     let step = std::f32::consts::TAU / labels.len().max(1) as f32;
     for (index, label) in labels.iter().enumerate() {
-        #[allow(clippy::cast_precision_loss)]
         let turn = index as f32 * step;
         let at = center + egui::vec2(turn.sin(), -turn.cos()) * radius;
         let lit = highlight == Some(index);
@@ -680,10 +675,9 @@ impl App {
             .min(1.0 / 15.0);
         self.control.last_look_frame = now;
         self.control.camera_control.set_focus(None);
-        self.control.mouse.set_focus(false);
         self.control
             .camera
-            .track(self.scene.presentation.camera_target(now), None, dt);
+            .track(self.scene.presentation.camera_target(now), dt);
         self.sync_cursor();
         self.update_movement();
     }
@@ -754,10 +748,7 @@ impl App {
         };
         if picked.is_none() && matches!(self.control.camera_control.mode(), CameraMode::Focus(_)) {
             // With Escape now the game menu (#636), a focused click on empty world clears it.
-            self.session.input.send_modify(|input| {
-                input.target = None;
-                input.selections = input.selections.wrapping_add(1);
-            });
+            self.select(None);
         }
         if let Some(target) = target {
             // Only a current visible creature, NPC or other player can become a requested
@@ -776,10 +767,7 @@ impl App {
             }) {
                 self.panels.npc_context.close();
                 self.control.world_controls.set_interaction(false);
-                self.session.input.send_modify(|input| {
-                    input.target = Some(target);
-                    input.selections = input.selections.wrapping_add(1);
-                });
+                self.select(Some(target));
             }
         }
         picked.is_some()
@@ -837,10 +825,7 @@ impl App {
                     }
                     Press::Interact(Interaction::Talk { npc, selected }) => {
                         if !selected {
-                            self.session.input.send_modify(|input| {
-                                input.target = Some(EntityRef::Npc(npc));
-                                input.selections = input.selections.wrapping_add(1);
-                            });
+                            self.select(Some(EntityRef::Npc(npc)));
                         }
                         self.panels.npc_context.open(npc);
                         self.control.world_controls.set_interaction(true);
@@ -867,10 +852,7 @@ impl App {
                         .map_or(0, |i| i + 1);
                     if !npcs.is_empty() {
                         let target = npcs[index % npcs.len()];
-                        self.session.input.send_modify(|i| {
-                            i.target = Some(target);
-                            i.selections = i.selections.wrapping_add(1);
-                        });
+                        self.select(Some(target));
                         self.panels.npc_context.close();
                         self.control.world_controls.set_interaction(false);
                     }
@@ -889,10 +871,7 @@ impl App {
                     )
                 {
                     self.panels.npc_context.feedback = "request sent".into();
-                    self.session.input.send_modify(|input| {
-                        input.interaction = Some(command);
-                        input.interactions = input.interactions.wrapping_add(1);
-                    });
+                    self.send_interaction(command);
                 }
             }
             WorldAction::Details => self
@@ -1205,10 +1184,7 @@ impl App {
             WheelAction::Swing => self.control(ControlAction::Swing),
             WheelAction::Roll => self.control(ControlAction::Roll),
             WheelAction::TargetNext => self.control(ControlAction::TargetNext),
-            WheelAction::ClearTarget => self.session.input.send_modify(|input| {
-                input.target = None;
-                input.selections = input.selections.wrapping_add(1);
-            }),
+            WheelAction::ClearTarget => self.select(None),
             // Native shows a vendor's wares in its NPC context, which interact opens.
             WheelAction::Interact | WheelAction::Trade => {
                 self.world_action(WorldAction::Interact);
@@ -1344,10 +1320,7 @@ impl App {
         match code {
             KeyCode::Tab if !self.fighting() => {
                 if let Some(target) = self.scene.presentation.next_tab_target() {
-                    self.session.input.send_modify(|input| {
-                        input.target = Some(target);
-                        input.selections = input.selections.wrapping_add(1);
-                    });
+                    self.select(Some(target));
                 }
             }
             KeyCode::KeyR if latest.is_some_and(|latest| latest.viewer.dead) => {
@@ -1614,6 +1587,13 @@ impl App {
         }
     }
 
+    fn select(&self, target: Option<EntityRef>) {
+        self.session.input.send_modify(|input| {
+            input.target = target;
+            input.selections = input.selections.wrapping_add(1);
+        });
+    }
+
     fn send_interaction(&mut self, command: mmorpg_core::ZoneCommand) {
         self.session.input.send_modify(|input| {
             input.interaction = Some(command);
@@ -1645,10 +1625,7 @@ impl App {
                 if matches!(command, mmorpg_core::ZoneCommand::SetWeaponDrawn(_)) {
                     self.retire_held_input();
                 }
-                self.session.input.send_modify(|input| {
-                    input.interaction = Some(command);
-                    input.interactions = input.interactions.wrapping_add(1);
-                });
+                self.send_interaction(command);
             }
             UiIntent::Party(request) => self.session.party.send(request),
             // A click has no release to wait for: it fires at once, power shots too (#607).
@@ -1656,10 +1633,7 @@ impl App {
             UiIntent::ReleaseSpirit => self.combat_key(KeyCode::KeyR),
             UiIntent::Quit => self.display.quit = true,
             UiIntent::Select(target) => {
-                self.session.input.send_modify(|input| {
-                    input.target = target;
-                    input.selections = input.selections.wrapping_add(1);
-                });
+                self.select(target);
             }
             UiIntent::TrainingGeometry(shown) => {
                 self.scene.presentation.set_training_geometry(shown);
@@ -1704,7 +1678,6 @@ impl App {
                 self.panels.ui.tracked_quests.select(&world, &id);
                 self.panels.choosing = false;
                 self.scene.presentation.set_preview(None);
-                self.scene.presentation.set_default_appearance(class);
                 // The roster's headwear is a known style, so this cannot fail.
                 let _ = self.scene.presentation.set_headwear(headwear.style());
                 self.control.abilities = class_kit(class);
@@ -1747,7 +1720,7 @@ impl App {
             && let Err(error) = self
                 .control
                 .controls
-                .set_profile(Some(profile.clone()))
+                .set_profile(profile.clone())
                 .and_then(|()| self.control.world_controls.set_profile(profile.clone()))
                 .and_then(|()| self.control.pad.set_profile(profile))
         {
@@ -1761,16 +1734,10 @@ impl App {
     /// [`UPLOAD_SHARE`] of it (#726); true once all of it is resident.
     fn preload_zone(&mut self, now: Instant) -> bool {
         // First-view collision framing runs once, here, for the zone's first drawn frame.
-        let _ =
+        let view =
             self.scene
                 .presentation
                 .camera_view(&mut self.control.camera, &self.scene.world, now);
-        let view = self
-            .control
-            .camera
-            .view_above_ground(self.scene.presentation.camera_target(now), |x, z| {
-                self.scene.world.surface_y(x, z)
-            });
         let frame = self.scene.presentation.frame(&self.scene.world, now, view);
         self.display
             .renderer
@@ -2255,15 +2222,7 @@ impl ApplicationHandler for App {
                     && !self.control.grabbed
                     && self.control.camera_control.mode() == CameraMode::FreeLook
                     && self.control.mouse.gesture().is_none()
-                    && self.control.focused
-                    && self.connected()
-                    && !self.panels.ui.settings.open
-                    && !self.panels.chat_focused
-                    && self.panels.npc_context.npc.is_none()
-                    && !self
-                        .panels
-                        .ui
-                        .windows_open(self.scene.presentation.latest())
+                    && !self.interface_owns_pointer()
                 {
                     // A click on a unit or door under the free cursor selects it on release, as
                     // in the browser; any other click recaptures mouse-look then (#636).
@@ -2476,24 +2435,18 @@ impl ApplicationHandler for App {
                     NetworkUpdate::Waiting
                     | NetworkUpdate::Joining(_)
                     | NetworkUpdate::AccountRoster { .. } => {}
-                    NetworkUpdate::Reconnecting => {
+                    update @ (NetworkUpdate::Reconnecting | NetworkUpdate::Travelling(_)) => {
                         self.scene.presentation.set_predicted_body(None);
                         self.retire_pointer();
                         self.panels.npc_context.close();
                         self.control.world_controls.set_interaction(false);
                         if let Some(window) = &self.display.window {
-                            window.set_title("MMORPG — reconnecting to world");
-                        }
-                        self.display.title.clear();
-                    }
-                    NetworkUpdate::Travelling(zone) => {
-                        self.scene.presentation.set_predicted_body(None);
-                        self.retire_pointer();
-                        self.panels.npc_context.close();
-                        self.control.world_controls.set_interaction(false);
-                        if let Some(window) = &self.display.window {
-                            window
-                                .set_title(&format!("MMORPG — travelling to zone {}", zone.get()));
+                            window.set_title(&match update {
+                                NetworkUpdate::Travelling(zone) => {
+                                    format!("MMORPG — travelling to zone {}", zone.get())
+                                }
+                                _ => "MMORPG — reconnecting to world".to_owned(),
+                            });
                         }
                         self.display.title.clear();
                     }
@@ -2542,7 +2495,7 @@ impl ApplicationHandler for App {
                                     span("derived:world-build", || WorldScene::new(&scenery));
                                 // Not prepared on the thread: the plan learns the zone here.
                                 let spawn = snapshot.entities.first().and_then(|viewer| {
-                                    mmorpg_core::content_for_zone(zone)
+                                    mmorpg_greyhaven::content_for_zone(zone)
                                         .areas()
                                         .area_at(viewer.position[0], viewer.position[2])
                                         .map(|area| area.id().get())
@@ -2550,7 +2503,7 @@ impl ApplicationHandler for App {
                                 mmorpg_client::load_graph::attach_zone(&scenery, spawn);
                                 (scenery, world)
                             });
-                            let content = mmorpg_core::content_for_zone(zone);
+                            let content = mmorpg_greyhaven::content_for_zone(zone);
                             // The stage keeps showing until the zone's first frame is resident.
                             if let Some(stage) = &mut self.scene.stage {
                                 stage.entered = true;
@@ -2717,18 +2670,13 @@ impl ApplicationHandler for App {
                         self.scene.close_up,
                     )
                 } else {
-                    // First-view collision framing runs once; focus then gently adjusts it.
-                    let _ = self.scene.presentation.camera_view(
+                    // Focus gently adjusts the camera, then the view keeps clear of walls indoors.
+                    self.track_focus(now);
+                    self.scene.presentation.camera_view(
                         &mut self.control.camera,
                         &self.scene.world,
                         now,
-                    );
-                    self.track_focus(now);
-                    self.control
-                        .camera
-                        .view_above_ground(self.scene.presentation.camera_target(now), |x, z| {
-                            self.scene.world.surface_y(x, z)
-                        })
+                    )
                 };
                 if let Some(audio) = &mut self.scene.audio {
                     audio.listen(view);
@@ -2844,7 +2792,6 @@ impl ApplicationHandler for App {
                         .or(load_capture.as_deref());
                     let rendered = renderer.render(
                         &frame,
-                        &[],
                         view,
                         self.scene
                             .stage
@@ -3030,7 +2977,6 @@ mod tests {
     }
 }
 
-// Independent #28 application acceptance; no runtime behavior is added here.
 #[cfg(all(test, target_os = "linux"))]
 #[path = "../tests/support/native_pointer_application.rs"]
 mod native_pointer_application;

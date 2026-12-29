@@ -7,8 +7,11 @@ import { PLACE, type HeldPlacement, type ImportedRequest } from "../../../src/wo
 // `web/scripts/work-evidence.ts` emits it as work evidence. Imported units pose through `QuaterniusUnits.update` as the
 // world frame poses them: each looks its joints and sockets up once, and a unit asking the pose it has poses nothing.
 
+/** A bald viewer without headwear. */
+export const viewer = { headwear: "none" as const, hair: { style: "bald" as const, color: "brown" as const }, face: {} };
+
 /** The stand-in figure's joints, child after parent: a spine and two arms on the humanoid rig's names. */
-export const JOINTS: readonly [string, string | null][] = [
+const JOINTS: readonly [string, string | null][] = [
   ["pelvis", null], ["spine_01", "pelvis"], ["spine_02", "spine_01"], ["spine_03", "spine_02"],
   ["upperarm_r", "spine_03"], ["lowerarm_r", "upperarm_r"], ["hand_r", "lowerarm_r"],
   ["upperarm_l", "spine_03"], ["lowerarm_l", "upperarm_l"], ["hand_l", "lowerarm_l"],
@@ -18,7 +21,7 @@ export const JOINTS: readonly [string, string | null][] = [
 ];
 
 /** Its sockets, as a `humanoid-sockets` descriptor: hands, the right hip, the back and its quiver (which hangs). */
-export const SOCKETS = {
+const SOCKETS = {
   sockets: [
     ["hand_r.weapon", "hand_r"], ["hand_l.shield", "hand_l"], ["hip_r.stowed", "pelvis"], ["back.stowed", "spine_01"],
     ["back.quiver", "spine_01"], ["hand_r.carry", "hand_r"],
@@ -41,7 +44,7 @@ const SHEATHED: readonly HeldPlacement[] = [
 /** A turn of `angle` radians about +Y as quaternion values. */
 const turn = (angle: number): number[] => [0, Math.sin(angle / 2), 0, Math.cos(angle / 2)];
 
-export const CLIPS = new Map([
+const CLIPS = new Map([
   ["Idle", new THREE.AnimationClip("Idle", 1, [
     new THREE.QuaternionKeyframeTrack("spine_01.quaternion", [0, 1], [...turn(0), ...turn(0.3)]),
     new THREE.QuaternionKeyframeTrack("upperarm_r.quaternion", [0, 1], [...turn(0), ...turn(-0.4)]),
@@ -51,8 +54,8 @@ export const CLIPS = new Map([
   ])],
 ]);
 
-/** One stand-in figure: the rig, dressed with {@link ITEMS}, posed by the clip mixer the bundles' figures use. */
-function standIn() {
+/** One stand-in figure: the rig, dressed with `items`, posed by the clip mixer the bundles' figures use. */
+function standIn(items: Parameters<typeof carryStandIns>[2]) {
   const model = new THREE.Group();
   const joints = new Map<string, THREE.Object3D>();
   for (const [name, parent] of JOINTS) {
@@ -62,13 +65,13 @@ function standIn() {
     (parent ? joints.get(parent)! : model).add(joint);
     joints.set(name, joint);
   }
-  carryStandIns(model, SOCKETS, ITEMS);
+  carryStandIns(model, SOCKETS, items);
   return mixerPosable(model, CLIPS);
 }
 
 /** A loaded Ranger asset whose every instance is a stand-in figure. */
-export function standInUnits(): QuaterniusUnits {
-  const asset = { clips: new Map([...CLIPS].map(([name, clip]) => [name, clip.duration])), floor: 0, height: 1.8, centre: [0, 0] as [number, number], instantiate: standIn };
+export function standInUnits(items: Parameters<typeof carryStandIns>[2] = ITEMS): QuaterniusUnits {
+  const asset = { clips: new Map([...CLIPS].map(([name, clip]) => [name, clip.duration])), floor: 0, height: 1.8, centre: [0, 0] as [number, number], instantiate: () => standIn(items) };
   return new QuaterniusUnits(() => "Idle", [["Ranger", asset]]);
 }
 
@@ -142,7 +145,6 @@ function countingLookups<T>(counts: { lookups: number }, measure: () => T): T {
  */
 export function unitPoseFrames(still: number, moving: number, frames: number) {
   const units = standInUnits();
-  const viewer = { headwear: "none" as const, hair: { style: "bald" as const, color: "brown" as const }, face: {} };
   // Exercise an equally large group of retargeted fighters alongside the moving clip users.
   const turns = [0, 1, ...Array.from({ length: 18 }, () => [0, 0, 0, 1]).flat()];
   const fighters = Array.from({ length: moving }, (_, index) => ({

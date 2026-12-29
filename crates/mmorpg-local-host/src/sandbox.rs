@@ -15,12 +15,12 @@
 //! the partner's hands as the fight starts ([`Fight::trainee`], [`partner_record`]), and
 //! [`fight_items`] lists what the page's picker offers.
 
-use mmorpg_core::sandbox::{self, Opponent};
 use mmorpg_core::{
     CharacterLocation, CharacterRecord, CreatureTemplateId, Equipment, EquipmentSlot, ItemId,
     PLAYER_HALF_EXTENTS_UNITS, ZoneSimulation,
 };
 use mmorpg_fight_bot::{Bot, Skill};
+use mmorpg_greyhaven::sandbox::{self, Opponent};
 use serde::{Deserialize, Serialize};
 
 use crate::action_lab::LabSetup;
@@ -238,14 +238,17 @@ impl Fight {
     }
 
     /// The trainee as this fight starts it (#1908): `entry` (the record that entered) at the
-    /// start, at full health with its class resource full ([`fighter`]), holding the items the
+    /// start, at full health with its class resource full, holding the items the
     /// fight names in place of its own. The host admits this record as the trainee enters or
     /// the fight starts again; the fight has no other way to arm it.
     pub fn trainee(&self, entry: &CharacterRecord) -> Result<CharacterRecord, LocalZoneError> {
         let mut record = entry.clone();
         record.equipment = with_hands(&record.equipment, self.main_hand, self.off_hand)
             .map_err(|error| LocalZoneError::Zone(mmorpg_core::ZoneError::new(error)))?;
-        Ok(fighter(&record))
+        record.location = location(sandbox::START, sandbox::START_FACING);
+        crate::scenario::restore_health(&mut record);
+        record.resource = record.class.class.resource().max(record.level);
+        Ok(record)
     }
 
     /// The sparring partner's brain, with its dice from the fight seed. Idle partners have none.
@@ -340,7 +343,7 @@ fn with_hands(
     Equipment::from_slots(slots).map_err(|_| "the fight's items do not fit the hands".to_owned())
 }
 
-/// The sandbox's fight kits for the page (#1908, `mmorpg_core::sandbox::fight_kits`), the
+/// The sandbox's fight kits for the page (#1908, `mmorpg_greyhaven::sandbox::fight_kits`), the
 /// catalog items that have a fight weapon and the shields, as JSON: `{kits: [{name, weapon,
 /// mainHand, offHand}], weapons: [{id, name, weapon, bothHands, takesShield}], shields: [{id,
 /// name}]}`. A kit's `offHand` is its shield item, or 0 for an empty off hand; `weapon` is a
@@ -410,17 +413,6 @@ pub fn partner_record(partner: &PartnerDto) -> Result<CharacterRecord, LocalZone
     let (at, facing) = sandbox::placement(partner.distance, partner.bearing);
     record.location = location(at, facing);
     Ok(record)
-}
-
-/// The trainee as every fight starts it: `entry` (the record that entered) at the start, at full
-/// health with its class resource full.
-#[must_use]
-pub fn fighter(entry: &CharacterRecord) -> CharacterRecord {
-    let mut record = entry.clone();
-    record.location = location(sandbox::START, sandbox::START_FACING);
-    crate::scenario::restore_health(&mut record);
-    record.resource = record.class.class.resource().max(record.level);
-    record
 }
 
 #[cfg(test)]
@@ -540,6 +532,11 @@ mod tests {
         assert_eq!(held(""), [Some(3), Some(5)]);
         assert_eq!(held(r#""mainHand":32,"#), [Some(32), None]);
         assert_eq!(held(r#""offHand":0,"#), [Some(3), None]);
+        let bare = Fight::parse(&partner("").replace("standard", "none")).unwrap();
+        assert_eq!(
+            self::hands(&partner_record(bare.partner.as_ref().unwrap()).unwrap()),
+            [None, None]
+        );
         assert_eq!(held(r#""mainHand":64,"offHand":66,"#), [Some(64), Some(66)]);
         // The Pine Buckler is an off-hand item.
         assert!(Fight::parse(&partner(r#""mainHand":5,"#)).is_err());
@@ -552,6 +549,7 @@ mod tests {
     /// fight weapon, and the shields.
     #[test]
     fn the_picker_offers_the_fight_kits_as_items() {
+        mmorpg_greyhaven::install();
         let items = fight_items();
         let kits: Vec<_> = items["kits"]
             .as_array()

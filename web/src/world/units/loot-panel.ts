@@ -2,7 +2,8 @@ import type { EntityRef } from "../../entity-ref";
 import type { ProjectionView } from "../../replication";
 import type { ContentCatalog } from "../catalog";
 import { LootState, type LootIntent } from "./loot-state";
-
+import { PanelWindow } from "./panel-window";
+import { setText } from "../../dom";
 export type LootElements = {
   panel: HTMLElement;
   toggle: HTMLButtonElement;
@@ -46,34 +47,30 @@ export function lootTarget(snapshot: ProjectionView): EntityRef | null {
 }
 
 /** Accessible received rewards and claim intent. No local settlement or reward generation. */
-export class LootPanel {
+export class LootPanel extends PanelWindow {
   readonly #state = new LootState();
   readonly #elements: LootElements;
   readonly #send: (intent: LootIntent) => void;
-  readonly #onOpen: () => void;
   #catalog: ContentCatalog | null = null;
   #name = "Corpse loot";
   #empty = "Select an owned corpse and move within reach.";
 
   constructor(elements: LootElements, send: (intent: LootIntent) => void, onOpen: () => void) {
+    super(elements, () => {
+      onOpen();
+      send((latest) => {
+        const target = lootTarget(latest);
+        return target ? { kind: "select-target", target } : null;
+      });
+    });
     this.#elements = elements;
     this.#send = send;
-    this.#onOpen = onOpen;
-    elements.toggle.addEventListener("click", () => this.toggle());
-    elements.close.addEventListener("click", () => this.close());
     elements.claim.addEventListener("click", () => {
       const intent = this.#state.claimIntent();
       if (intent !== null) {
         this.#send(intent);
       }
       this.#render();
-    });
-    elements.panel.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        this.close();
-      }
     });
     this.reset();
   }
@@ -84,43 +81,11 @@ export class LootPanel {
     this.#state.reset(snapshot);
     this.#name = "Corpse loot";
     this.#empty = snapshot?.viewer.fight ? "Move within reach of a corpse with rewards." : "Select an owned corpse and move within reach.";
-    this.#elements.panel.hidden = true;
-    this.#elements.toggle.setAttribute("aria-expanded", "false");
+    this.close(false);
     if (snapshot !== null) {
       this.update(snapshot);
     }
     this.#render();
-  }
-
-  get open(): boolean {
-    return !this.#elements.panel.hidden;
-  }
-
-  toggle(): void {
-    if (!this.#elements.panel.hidden) {
-      this.close();
-      return;
-    }
-    this.#onOpen();
-    this.#elements.panel.hidden = false;
-    this.#elements.toggle.setAttribute("aria-expanded", "true");
-    this.#send((latest) => {
-      const target = lootTarget(latest);
-      return target ? { kind: "select-target", target } : null;
-    });
-    this.#elements.close.focus();
-  }
-
-  close(returnFocus = true): boolean {
-    if (this.#elements.panel.hidden) {
-      return false;
-    }
-    this.#elements.panel.hidden = true;
-    this.#elements.toggle.setAttribute("aria-expanded", "false");
-    if (returnFocus) {
-      this.#elements.toggle.focus();
-    }
-    return true;
   }
 
   update(snapshot: ProjectionView): void {
@@ -160,12 +125,10 @@ export class LootPanel {
         rewardText += ` · ${item.name} × ${stack.quantity}${suffix}`;
       }
     }
-    for (const [element, text] of [[title, this.#name], [rewards, rewardText],
-      [feedback, this.#state.feedback], [copper, `Copper: ${this.#state.copper}`]] as const) {
-      if (element.textContent !== text) {
-        element.textContent = text;
-      }
-    }
+    setText(title, this.#name);
+    setText(rewards, rewardText);
+    setText(feedback, this.#state.feedback);
+    setText(copper, `Copper: ${this.#state.copper}`);
     claim.disabled = !this.#state.canClaim;
   }
 }

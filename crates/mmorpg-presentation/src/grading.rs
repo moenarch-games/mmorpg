@@ -3,6 +3,7 @@
 //! three-lighting (`Lighting.colorGrading`) apply them in the tone-mapping pass, blended over
 //! the day and darker and warmer under the Wolfrun ruins' canopy. Renderer-neutral numbers; each
 //! client maps them field for field. Presentation only.
+use crate::lighting::{golden_hour, smoothstep};
 
 /// One section's terms (Bevy `ColorGradingSection`): saturation, contrast, then the ASC CDL
 /// `(i × gain + lift)^(1 / gamma)`.
@@ -231,14 +232,6 @@ pub fn forest_weight(x: f64, z: f64) -> f32 {
     (t * t * (3. - 2. * t)) as f32
 }
 
-/// Greyhaven's grade with the sun at `elevation` degrees, `forest` of the way into a forest
-/// interior ([`forest_weight`]) and `interior` of the way into a cave or building, where the
-/// grade fades out (their own exposure is the cave adaptation's).
-#[must_use]
-pub fn greyhaven(elevation: f32, forest: f32, interior: f32) -> Grade {
-    graded(&GREYHAVEN, elevation, forest, interior)
-}
-
 /// A look's grade at three hours of the day, blended by the sun's height as Greyhaven's is.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -255,17 +248,14 @@ pub const GREYHAVEN: Hours = Hours {
     night: NIGHT,
 };
 
-/// [`greyhaven`] over another look's `hours` (#1722, `crate::look`): the same blend by the
-/// sun's height, the same canopy and the same fade indoors.
+/// The grade of a look's `hours` (#1722, `crate::look`) with the sun at `elevation` degrees,
+/// `forest` of the way into a forest interior ([`forest_weight`]) and `interior` of the way into a
+/// cave or building, where the grade fades out (their own exposure is the cave adaptation's).
 #[must_use]
 pub fn graded(hours: &Hours, elevation: f32, forest: f32, interior: f32) -> Grade {
-    let smooth = |edge0: f32, edge1: f32, x: f32| {
-        let t = ((x - edge0) / (edge1 - edge0)).clamp(0., 1.);
-        t * t * (3. - 2. * t)
-    };
-    let golden = 1. - smooth(4., 30., elevation);
+    let golden = golden_hour(elevation);
     // Dusk keeps the amber; night's cool grade comes with the deepening twilight.
-    let night = 1. - smooth(-12., -3., elevation);
+    let night = 1. - smoothstep(-12., -3., elevation);
     let outdoors = hours
         .day
         .lerp(&hours.golden, golden)
@@ -274,7 +264,7 @@ pub fn graded(hours: &Hours, elevation: f32, forest: f32, interior: f32) -> Grad
     let forest = forest.clamp(0., 1.) * (1. - night);
     outdoors
         .lerp(
-            &forest_interior(&outdoors, smooth(0., 12., elevation)),
+            &forest_interior(&outdoors, smoothstep(0., 12., elevation)),
             forest,
         )
         .lerp(&Grade::IDENTITY, interior.clamp(0., 1.))
@@ -286,9 +276,9 @@ mod tests {
 
     #[test]
     fn the_grade_is_emerald_by_day_amber_at_golden_hour_and_cool_at_night() {
-        let noon = greyhaven(60., 0., 0.);
-        let golden = greyhaven(3., 0., 0.);
-        let night = greyhaven(-20., 0., 0.);
+        let noon = graded(&GREYHAVEN, 60., 0., 0.);
+        let golden = graded(&GREYHAVEN, 3., 0., 0.);
+        let night = graded(&GREYHAVEN, -20., 0., 0.);
         assert_eq!(noon, DAY);
         assert!(noon.tint < 0., "emerald: towards green");
         assert!(golden.temperature > noon.temperature, "amber: warmer");
@@ -302,15 +292,15 @@ mod tests {
         assert_eq!(forest_weight(-92., 48. + 40.), 0.);
         let between = forest_weight(-92., 48. + 26.);
         assert!(between > 0. && between < 1.);
-        let woods = greyhaven(40., 0., 0.);
-        let ruins = greyhaven(40., 1., 0.);
+        let woods = graded(&GREYHAVEN, 40., 0., 0.);
+        let ruins = graded(&GREYHAVEN, 40., 1., 0.);
         assert!(ruins.exposure < woods.exposure);
         assert!(ruins.temperature > woods.temperature);
     }
 
     #[test]
     fn caves_and_buildings_draw_ungraded() {
-        let inside = greyhaven(60., 1., 1.).to_array();
+        let inside = graded(&GREYHAVEN, 60., 1., 1.).to_array();
         for (graded, identity) in inside.iter().zip(Grade::IDENTITY.to_array()) {
             assert!((graded - identity).abs() < 1e-6);
         }

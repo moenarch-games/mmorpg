@@ -1,6 +1,6 @@
-//! How a character's body moves: run and jump speeds, the grounded walk and jump step
-//! ([`walk`]), the dodge roll, climbing, cradled support in steep creases ([`cradle`]) and surface
-//! hazards. Built on `sim-foundation`; it knows nothing of combat, zones or authored content.
+//! How a character's body moves: run and jump speeds, the walk ([`walk`]), the dodge
+//! roll, climbing, cradled support in steep creases ([`cradle`]) and surface hazards.
+//! Built on `sim-foundation`; it knows nothing of combat, zones or authored content.
 #![forbid(unsafe_code)]
 // No platform-libm float functions in authoritative code (clippy.toml, #1109).
 #![cfg_attr(not(test), warn(clippy::disallowed_methods))]
@@ -18,9 +18,7 @@ pub use feel::{Feel, Footing};
 pub use posture::Posture;
 pub use roll::Roll;
 
-use sim_foundation::collision::{
-    self, MAX_CONTENT_COORDINATE_UNITS, MAX_STATIC_COLLIDERS, XzBounds,
-};
+use sim_foundation::collision::{self, MAX_CONTENT_COORDINATE_UNITS, MAX_STATIC_COLLIDERS};
 use sim_foundation::{TICK_HZ, ZoneError, entity, physics, subunits_per_tick, ticks_from_ms, trig};
 
 /// Character collision box: 0.6 m × 1.8 m × 0.6 m, shared with clients.

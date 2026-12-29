@@ -1,8 +1,11 @@
 //! Damage buckets read and history rows copied from continuous practice (#1466).
 use mmorpg_core::training::{Attack, Journal, Outcome, Range};
-use mmorpg_core::{ZoneId, ZoneSimulation, greyhaven_vale};
+use mmorpg_core::{ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
 
 fn main() {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let content = greyhaven_vale::content();
     let mut host = ZoneSimulation::with_content(ZoneId::new(1), content.clone()).unwrap();
     host.add_player(1).unwrap();

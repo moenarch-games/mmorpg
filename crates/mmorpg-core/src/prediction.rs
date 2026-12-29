@@ -67,7 +67,7 @@ impl MovementPredictor {
     /// Fails when the content cannot host a player.
     pub fn new(zone_id: ZoneId, content: Arc<ZoneContent>) -> Result<Self, ZoneError> {
         // Movement prediction draws nothing, so it needs no world seed (#1111).
-        let mut zone = ZoneSimulation::without_creatures(zone_id, content, 0)?;
+        let mut zone = ZoneSimulation::without_creatures_in(zone_id, content, 0, false)?;
         zone.add_player(PLAYER)?;
         Ok(Self {
             zone,
@@ -89,19 +89,6 @@ impl MovementPredictor {
         let from = self.zone.launch_point(EntityRef::Player(PLAYER)).ok()?;
         let (point, rays) = self.zone.fight_ground(PLAYER, from, aim, reach);
         Some((crate::physics::to_units(point), radius, rays))
-    }
-
-    /// Predicts by `walk` and `rules` from now on, as the zone it predicts was retuned (#1763,
-    /// [`ZoneSimulation::retune`]). Returns whether anything changed.
-    ///
-    /// # Errors
-    /// When the walk or the rules are outside their bounds.
-    pub fn retune(
-        &mut self,
-        walk: sim_movement::Feel,
-        rules: crate::CombatRules,
-    ) -> Result<bool, ZoneError> {
-        self.zone.retune(walk, rules)
     }
 
     /// Starts again from the zone's projection at `tick`: the own body's centre (units), its
@@ -336,12 +323,6 @@ impl MovementPredictor {
                 witness,
             ),
         })
-    }
-
-    /// The tick the prediction stands at.
-    #[must_use]
-    pub const fn tick(&self) -> u64 {
-        self.zone.tick
     }
 
     /// The predicted centre in exact units, and the facing.

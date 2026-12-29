@@ -1,18 +1,16 @@
-//! Spell visuals and actor actions, observed from authoritative projections.
+//! Spell visuals, observed from authoritative projections.
 //!
 //! An effect starts from a projection event (or from the viewer's own cast, aura or guard
 //! state), lives for a fixed time or while its cast, aura or guard lasts, and expires on its own.
-//! Every visible actor (except NPCs) plays its own attempts: swings, casts that hold while they
-//! run, and releases. Death and interrupts end an action. Nothing here feeds back into the zone.
+//! Nothing here feeds back into the zone.
 use super::{
-    animation::{Action, Stance},
     kit::*,
     kit_effects::{Instance, KitEffects},
 };
 use crate::{Draw, colour::rgb, geometry::V};
 use mmorpg_core::{
     AbilityEffect, AbilityId, AbilityUser, AuraKind, CreatureAttack, CreatureFamily, EntityRef,
-    PlayerClass, StrikeAim, StrikeHeight, TICK_HZ, ZoneEvent, ZoneSnapshot,
+    PlayerClass, StrikeAim, StrikeHeight, TICK_HZ, ZoneEvent, ZoneSnapshot, ability::ids,
 };
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -251,20 +249,17 @@ impl Anchor {
     }
 }
 
+/// A cast under way.
 #[derive(Clone, Copy)]
-struct ActorAction {
-    stance: Stance,
+struct Cast {
     start: f64,
     duration: f64,
-    hold: bool,
     ability: u32,
-    release: bool,
-    /// The viewer's own projected cast progress, which wins over the clock.
-    projected: Option<f64>,
+    /// The viewer's own projected cast, which stays past its clock.
+    projected: bool,
 }
 
 const MAX_EFFECTS: usize = 24;
-const ACTION_SECONDS: f64 = 0.3;
 const SWEEP_SECONDS: f64 = 0.34;
 /// How long a basic strike's trail lasts past its contact: its follow-through frames and the
 /// afterimage behind them (#1802).
@@ -313,19 +308,10 @@ const BLOCK_SECONDS: f64 = 0.45;
 /// A timed landing strike's dust burst (#928).
 const REWARD_BURST_SECONDS: f64 = 0.45;
 const DANGER_BURST_SECONDS: f64 = 0.35;
-const FROST_NOVA: u32 = 10;
-const BLIZZARD: u32 = 12;
-const LIGHTNING_BEAM: u32 = 22;
 /// The beam's reach and the cone's, metres (the zone's 20 m and 8 m).
 const BEAM_METRES: f64 = 20.;
 const CONE_METRES: f64 = 8.;
 const CONE_HALF_ANGLE: f64 = PI / 6.;
-const BARRIER: u32 = 11;
-const DRAIN_LIFE: u32 = 28;
-const BONE_SHIELD: u32 = 29;
-const HOLY_BEAM: u32 = 36;
-const DIVINE_SHIELD: u32 = 37;
-const BARKSKIN: u32 = 41;
 /// Vines rise this long (#934). Every condition plays its end this long once the zone lifts
 /// it, early or on time (#956), the length of the root and freeze art's end clips, and wanes to
 /// this fraction of its strength over the aura's life.
@@ -353,8 +339,7 @@ const GUARD_SIDE: f64 = PI / 6.;
 pub struct Effects {
     effects: Vec<Effect>,
     next: u64,
-    actions: BTreeMap<EntityRef, ActorAction>,
-    casts: BTreeMap<EntityRef, ActorAction>,
+    casts: BTreeMap<EntityRef, Cast>,
     dead: BTreeSet<EntityRef>,
     /// The attack each beast began last (#1770), which its miss winds it after.
     attacks: BTreeMap<EntityRef, CreatureAttack>,
@@ -366,8 +351,8 @@ pub struct Effects {
     keep_hits: bool,
     /// The one reversible local contact effect, never part of kept hit history.
     provisional_contact: Option<u64>,
-    /// ID, source and start of the basic trail that accompanied a provisional clip.
-    provisional_slash: Option<(u64, EntityRef, f64)>,
+    /// ID and source of the basic trail that accompanied a provisional clip.
+    provisional_slash: Option<(u64, EntityRef)>,
     /// Until when each unit's timed swing (#679) draws its own trail.
     timed: BTreeMap<EntityRef, f64>,
 }
@@ -398,65 +383,65 @@ const fn part_colour(part: mmorpg_core::hurt::BodyPart) -> u32 {
     }
 }
 
-/// Each ability's caster pose, visual and accent colour.
-fn presentation(id: u32) -> (Option<Stance>, Option<Visual>, u32) {
+/// Whether each ability is cast or performed with the body, its visual and accent colour.
+fn presentation(id: u32) -> (bool, Option<Visual>, u32) {
     match id {
-        1 => (Some(Stance::Sword), Some(Visual::Swing), 0xe0a15c),
-        2 => (Some(Stance::Sword), None, 0x9fb4c8),
-        3 => (None, None, 0x7fd08a),
-        4 => (Some(Stance::Sword), Some(Visual::Swing), 0xd9a066),
+        1 => (true, Some(Visual::Swing), 0xe0a15c),
+        2 => (true, None, 0x9fb4c8),
+        3 => (false, None, 0x7fd08a),
+        4 => (true, Some(Visual::Swing), 0xd9a066),
         // The zone's own arrows fly for the shots (#286).
-        5 => (Some(Stance::Bow), None, 0xc9b36a),
-        6 => (Some(Stance::Bow), None, 0x7fc05a),
-        7 => (Some(Stance::Bow), None, 0xb0a58c),
-        8 => (None, None, 0xf2c14e),
-        9 => (Some(Stance::Staff), Some(Visual::Projectile), 0xff8a3d),
-        10 => (Some(Stance::Staff), Some(Visual::Ring), 0x8fd8ff),
-        11 => (Some(Stance::Staff), Some(Visual::Bubble), 0xb69cff),
-        12 => (Some(Stance::Staff), Some(Visual::Shards), 0xa8e4ff),
-        13 => (Some(Stance::Staff), Some(Visual::Projectile), 0x7d9a4a),
-        14 => (Some(Stance::Staff), None, 0xe7dcc0),
-        15 => (Some(Stance::Bow), None, 0x8a6a4a),
-        18 => (Some(Stance::Sword), None, 0x8a7a5a),
-        21 => (Some(Stance::Staff), Some(Visual::Cone), 0x9fdcff),
-        22 => (Some(Stance::Staff), Some(Visual::Beam), 0xc8dcff),
-        23 => (Some(Stance::Staff), Some(Visual::Chain), 0xb9a8ff),
-        24 => (Some(Stance::Sword), None, 0xd8452c),
+        5 => (true, None, 0xc9b36a),
+        6 => (true, None, 0x7fc05a),
+        7 => (true, None, 0xb0a58c),
+        8 => (false, None, 0xf2c14e),
+        9 => (true, Some(Visual::Projectile), 0xff8a3d),
+        10 => (true, Some(Visual::Ring), 0x8fd8ff),
+        11 => (true, Some(Visual::Bubble), 0xb69cff),
+        12 => (true, Some(Visual::Shards), 0xa8e4ff),
+        13 => (true, Some(Visual::Projectile), 0x7d9a4a),
+        14 => (true, None, 0xe7dcc0),
+        15 => (true, None, 0x8a6a4a),
+        18 => (true, None, 0x8a7a5a),
+        21 => (true, Some(Visual::Cone), 0x9fdcff),
+        22 => (true, Some(Visual::Beam), 0xc8dcff),
+        23 => (true, Some(Visual::Chain), 0xb9a8ff),
+        24 => (true, None, 0xd8452c),
         // The Necromancer (#301): shadow violet bolts, a green curse and drain, a bone ward.
-        26 => (Some(Stance::Staff), Some(Visual::Projectile), 0x8a4dff),
-        27 => (Some(Stance::Staff), Some(Visual::Projectile), 0x7dff8a),
-        28 => (Some(Stance::Staff), Some(Visual::Drain), 0x6fe07a),
-        29 => (Some(Stance::Staff), Some(Visual::Bubble), 0xe6dfc8),
+        26 => (true, Some(Visual::Projectile), 0x8a4dff),
+        27 => (true, Some(Visual::Projectile), 0x7dff8a),
+        28 => (true, Some(Visual::Drain), 0x6fe07a),
+        29 => (true, Some(Visual::Bubble), 0xe6dfc8),
         // The Rogue (#302): steel and poison-green dagger swings, a gouge and a rush.
-        30 => (Some(Stance::Sword), Some(Visual::Swing), 0xc4c9cc),
-        31 => (Some(Stance::Sword), Some(Visual::Swing), 0x8fd14f),
-        32 => (Some(Stance::Sword), None, 0xd9b26a),
-        33 => (None, None, 0xf2d24e),
+        30 => (true, Some(Visual::Swing), 0xc4c9cc),
+        31 => (true, Some(Visual::Swing), 0x8fd14f),
+        32 => (true, None, 0xd9b26a),
+        33 => (false, None, 0xf2d24e),
         // The Cleric (#303): a gold smite and beam, a soft green-gold renew, a white-gold ward.
-        34 => (Some(Stance::Staff), Some(Visual::Projectile), 0xffd65a),
-        35 => (Some(Stance::Staff), None, 0xd8f0a0),
-        36 => (Some(Stance::Staff), Some(Visual::Beam), 0xffe9a0),
-        37 => (Some(Stance::Staff), Some(Visual::Bubble), 0xfff3c8),
+        34 => (true, Some(Visual::Projectile), 0xffd65a),
+        35 => (true, None, 0xd8f0a0),
+        36 => (true, Some(Visual::Beam), 0xffe9a0),
+        37 => (true, Some(Visual::Bubble), 0xfff3c8),
         // The Druid (#304): a green wrath, brown-green roots, a leafy rejuvenation, a bark ward.
-        38 => (Some(Stance::Staff), Some(Visual::Projectile), 0x7fd65a),
+        38 => (true, Some(Visual::Projectile), 0x7fd65a),
         // Its vines follow the zone's aura (#956), not the cast.
-        39 => (Some(Stance::Staff), None, 0x6b8a3a),
-        40 => (Some(Stance::Staff), None, 0x9ee07a),
-        41 => (Some(Stance::Staff), Some(Visual::Bubble), 0xa07a4a),
+        39 => (true, None, 0x6b8a3a),
+        40 => (true, None, 0x9ee07a),
+        41 => (true, Some(Visual::Bubble), 0xa07a4a),
         // The Rogue's throws (#290): the zone's own knives, flasks and bombs fly.
-        42 => (Some(Stance::Sword), None, 0xc4c9cc),
-        43 => (Some(Stance::Sword), None, 0x8fe05a),
-        44 => (Some(Stance::Sword), None, 0xffa23a),
+        42 => (true, None, 0xc4c9cc),
+        43 => (true, None, 0x8fe05a),
+        44 => (true, None, 0xffa23a),
         // Raise Skeleton (#295): a bone-white raising cast.
-        45 => (Some(Stance::Staff), None, 0xe6dfc8),
+        45 => (true, None, 0xe6dfc8),
         // Call Companion (#296): a leaf-green calling cast.
-        46 => (Some(Stance::Staff), None, 0x7fc46a),
+        46 => (true, None, 0x7fc46a),
         // The movement kit (#294): the Warden's landing ring, the Ranger's hook line and the
         // Arcanist's blink flash at the place it arrives.
-        51 => (Some(Stance::Sword), Some(Visual::Ring), 0xc98a4a),
-        52 => (Some(Stance::Bow), Some(Visual::Projectile), 0xd8c27a),
-        53 => (Some(Stance::Staff), Some(Visual::Ring), 0xb69cff),
-        _ => (None, None, 0xffffff),
+        51 => (true, Some(Visual::Ring), 0xc98a4a),
+        52 => (true, Some(Visual::Projectile), 0xd8c27a),
+        53 => (true, Some(Visual::Ring), 0xb69cff),
+        _ => (false, None, 0xffffff),
     }
 }
 
@@ -554,18 +539,6 @@ impl Effects {
             Some(contact + SLASH_TAIL_SECONDS),
             now,
         );
-        self.actions.insert(
-            source,
-            ActorAction {
-                stance: Stance::Sword,
-                start: now,
-                duration: ACTION_SECONDS,
-                hold: false,
-                ability: 0,
-                release: false,
-                projected: None,
-            },
-        );
     }
 
     /// The local basic clip and trail start on the same presentation clock.
@@ -580,21 +553,13 @@ impl Effects {
         {
             self.clear_provisional_slash();
             self.begin_slash(source, family, variant, contact, aim, now);
-            self.provisional_slash = Some((self.next, source, now));
+            self.provisional_slash = Some((self.next, source));
         }
     }
 
     pub(super) fn clear_provisional_slash(&mut self) {
-        if let Some((id, source, started)) = self.provisional_slash.take() {
+        if let Some((id, _)) = self.provisional_slash.take() {
             self.effects.retain(|effect| effect.id != id);
-            // Do not remove a later authoritative action on the same actor.
-            if self
-                .actions
-                .get(&source)
-                .is_some_and(|action| action.start.to_bits() == started.to_bits())
-            {
-                self.actions.remove(&source);
-            }
         }
     }
 
@@ -663,7 +628,14 @@ impl Effects {
             return;
         }
         if let Some(a) = target.and_then(|t| anchors.get(&t)) {
-            self.add(Visual::Shards, BLIZZARD, source, target, None, now);
+            self.add(
+                Visual::Shards,
+                ids::BLIZZARD.get(),
+                source,
+                target,
+                None,
+                now,
+            );
             if let Some(effect) = self.effects.last_mut() {
                 effect.ground = Some(a.feet);
             }
@@ -688,7 +660,14 @@ impl Effects {
                 .iter()
                 .any(|e| e.visual == Visual::Drain && e.source == source)
         {
-            self.add(Visual::Drain, DRAIN_LIFE, source, target, None, now);
+            self.add(
+                Visual::Drain,
+                ids::DRAIN_LIFE.get(),
+                source,
+                target,
+                None,
+                now,
+            );
         }
     }
 
@@ -873,9 +852,7 @@ impl Effects {
             .map(|e| e.entity())
             .collect();
         let gone = |e: &EntityRef| !visible.contains(e);
-        for actions in [&mut self.actions, &mut self.casts] {
-            actions.retain(|e, _| !gone(e));
-        }
+        self.casts.retain(|e, _| !gone(e));
         self.attacks.retain(|e, _| !gone(e));
         self.effects
             .retain(|e| !gone(&e.source) && e.target.is_none_or(|t| !gone(&t)));
@@ -892,11 +869,6 @@ impl Effects {
             .collect();
         for (index, event) in s.events.iter().enumerate() {
             match *event {
-                // A player's basic strike swings from its wind-up (#885), not again on contact.
-                ZoneEvent::AttackPerformed {
-                    source: EntityRef::Player(_),
-                    ..
-                } => {}
                 ZoneEvent::SwingBegan {
                     source,
                     startup,
@@ -946,7 +918,7 @@ impl Effects {
                     // here would put the blade ribbon one network round trip behind the clip.
                     if self
                         .provisional_slash
-                        .is_some_and(|(_, actor, _)| actor == source)
+                        .is_some_and(|(_, actor)| actor == source)
                     {
                         if matched_start == Some(index) {
                             self.provisional_slash = None;
@@ -956,21 +928,6 @@ impl Effects {
                     }
                     self.begin_slash(source, family, variant, contact, aim, now);
                 }
-                ZoneEvent::AttackPerformed { source, .. }
-                | ZoneEvent::StrikeBegan { source, .. } => {
-                    self.actions.insert(
-                        source,
-                        ActorAction {
-                            stance: Stance::Sword,
-                            start: now,
-                            duration: ACTION_SECONDS,
-                            hold: false,
-                            ability: 0,
-                            release: false,
-                            projected: None,
-                        },
-                    );
-                }
                 ZoneEvent::CastStarted {
                     source,
                     target,
@@ -978,21 +935,18 @@ impl Effects {
                     ticks,
                 } => {
                     let id = ability.get();
-                    if let Some(stance) = presentation(id).0 {
+                    if presentation(id).0 {
                         self.casts.insert(
                             source,
-                            ActorAction {
-                                stance,
+                            Cast {
                                 start: now,
                                 duration: f64::from(ticks) / f64::from(TICK_HZ),
-                                hold: true,
                                 ability: id,
-                                release: false,
-                                projected: None,
+                                projected: false,
                             },
                         );
                     }
-                    if id == BLIZZARD {
+                    if ability == ids::BLIZZARD {
                         self.shards(source, target, now, anchors);
                     }
                     // The footprint fills over the zone's wind-up and ends with it (#1770): a
@@ -1008,10 +962,10 @@ impl Effects {
                         let seconds = f64::from(ticks) / f64::from(TICK_HZ);
                         self.add(warning, id, source, None, Some(seconds), now);
                     }
-                    if matches!(id, LIGHTNING_BEAM | HOLY_BEAM) {
+                    if matches!(ability, ids::LIGHTNING_BEAM | ids::HOLY_BEAM) {
                         self.beam(id, source, now);
                     }
-                    if id == DRAIN_LIFE {
+                    if ability == ids::DRAIN_LIFE {
                         self.drain(source, target, now);
                     }
                 }
@@ -1021,24 +975,9 @@ impl Effects {
                     ability,
                 } => {
                     let id = ability.get();
-                    let (stance, visual, _) = presentation(id);
-                    let release = self.casts.get(&source).is_some_and(|c| c.ability == id);
-                    if release {
+                    let (_, visual, _) = presentation(id);
+                    if self.casts.get(&source).is_some_and(|c| c.ability == id) {
                         self.casts.remove(&source);
-                    }
-                    if let Some(stance) = stance {
-                        self.actions.insert(
-                            source,
-                            ActorAction {
-                                stance,
-                                start: now,
-                                duration: ACTION_SECONDS,
-                                hold: false,
-                                ability: id,
-                                release,
-                                projected: None,
-                            },
-                        );
                     }
                     if let Some(visual) = visual
                         && let Some(duration) = timed(visual)
@@ -1063,18 +1002,6 @@ impl Effects {
                     aim,
                 } => {
                     // The zone's outcome, not the input, drives the sweep: its aim, and hit or whiff.
-                    self.actions.insert(
-                        source,
-                        ActorAction {
-                            stance: Stance::Sword,
-                            start: now,
-                            duration: SWEEP_SECONDS,
-                            hold: false,
-                            ability: ability.get(),
-                            release: false,
-                            projected: None,
-                        },
-                    );
                     self.add(
                         Visual::Sweep {
                             aim,
@@ -1136,9 +1063,6 @@ impl Effects {
                     let id = ability.get();
                     if self.casts.get(&target).is_some_and(|c| c.ability == id) {
                         self.casts.remove(&target);
-                    }
-                    if self.actions.get(&target).is_some_and(|a| a.ability == id) {
-                        self.actions.remove(&target);
                     }
                     if Footprint::of(id).is_some() {
                         self.end_danger(target);
@@ -1269,7 +1193,6 @@ impl Effects {
         }
         // Death wins even when the same projection also contains an accepted attempt.
         for entity in &self.dead {
-            self.actions.remove(entity);
             self.casts.remove(entity);
         }
     }
@@ -1278,26 +1201,19 @@ impl Effects {
     fn sync(&mut self, s: &ZoneSnapshot, now: f64, anchors: &BTreeMap<EntityRef, Anchor>) {
         let viewer = EntityRef::Player(s.viewer_id);
         let cast = s.viewer.cast;
-        match cast.and_then(|c| presentation(c.ability.get()).0.map(|stance| (c, stance))) {
-            Some((c, stance)) if !s.viewer.dead => {
+        match cast.filter(|c| !s.viewer.dead && presentation(c.ability.get()).0) {
+            Some(c) => {
                 self.casts.insert(
                     viewer,
-                    ActorAction {
-                        stance,
+                    Cast {
                         start: now - f64::from(c.elapsed) / f64::from(TICK_HZ),
                         duration: f64::from(c.total) / f64::from(TICK_HZ),
-                        hold: true,
                         ability: c.ability.get(),
-                        release: false,
-                        projected: Some(if c.total > 0 {
-                            f64::from(c.elapsed) / f64::from(c.total)
-                        } else {
-                            1.
-                        }),
+                        projected: true,
                     },
                 );
             }
-            _ => {
+            None => {
                 self.casts.remove(&viewer);
             }
         }
@@ -1310,8 +1226,8 @@ impl Effects {
                 .iter()
                 .find(|a| {
                     matches!(
-                        a.ability.get(),
-                        BARRIER | BONE_SHIELD | DIVINE_SHIELD | BARKSKIN
+                        a.ability,
+                        ids::ARCANE_BARRIER | ids::BONE_SHIELD | ids::DIVINE_SHIELD | ids::BARKSKIN
                     ) && a.kind == AuraKind::Absorb
                 })
                 .map(|a| a.ability.get())
@@ -1322,7 +1238,9 @@ impl Effects {
                 return true;
             }
             if e.visual == Visual::Shards {
-                return casts.get(&e.source).is_some_and(|c| c.ability == BLIZZARD);
+                return casts
+                    .get(&e.source)
+                    .is_some_and(|c| c.ability == ids::BLIZZARD.get());
             }
             if e.visual == Visual::Beam {
                 return casts.get(&e.source).is_some_and(|c| c.ability == e.ability);
@@ -1330,21 +1248,21 @@ impl Effects {
             if e.visual == Visual::Drain {
                 return casts
                     .get(&e.source)
-                    .is_some_and(|c| c.ability == DRAIN_LIFE);
+                    .is_some_and(|c| c.ability == ids::DRAIN_LIFE.get());
             }
             e.source == viewer && ward == Some(e.ability)
         });
-        if cast.is_some_and(|c| c.channel && c.ability.get() == BLIZZARD) && !s.viewer.dead {
+        if cast.is_some_and(|c| c.channel && c.ability == ids::BLIZZARD) && !s.viewer.dead {
             self.shards(viewer, s.viewer.target, now, anchors);
         }
         if let Some(c) = cast
             && c.channel
-            && matches!(c.ability.get(), LIGHTNING_BEAM | HOLY_BEAM)
+            && matches!(c.ability, ids::LIGHTNING_BEAM | ids::HOLY_BEAM)
             && !s.viewer.dead
         {
             self.beam(c.ability.get(), viewer, now);
         }
-        if cast.is_some_and(|c| c.channel && c.ability.get() == DRAIN_LIFE) && !s.viewer.dead {
+        if cast.is_some_and(|c| c.channel && c.ability == ids::DRAIN_LIFE) && !s.viewer.dead {
             self.drain(viewer, s.viewer.target, now);
         }
         // The raised shield follows the zone's guard: its lane, and protecting, suspended or broken.
@@ -1382,63 +1300,6 @@ impl Effects {
         {
             self.add(Visual::Bubble, ward, viewer, None, None, now);
         }
-    }
-
-    /// The action `entity` plays at `now`, if any; NPCs and the dead play none.
-    #[must_use]
-    pub fn action_for(&self, entity: EntityRef, now: f64) -> Option<Action> {
-        if matches!(entity, EntityRef::Npc(_)) || self.dead.contains(&entity) {
-            return None;
-        }
-        for action in [self.actions.get(&entity), self.casts.get(&entity)]
-            .into_iter()
-            .flatten()
-        {
-            if let Some(progress) = action.projected {
-                return Some(Action {
-                    stance: action.stance,
-                    progress: progress.min(1.),
-                    hold: true,
-                });
-            }
-            let elapsed = now - action.start;
-            if elapsed >= action.duration {
-                continue;
-            }
-            let progress = (elapsed / action.duration.max(0.001)).clamp(0., 1.);
-            return Some(Action {
-                stance: action.stance,
-                progress: if action.release {
-                    0.5 + progress / 2.
-                } else {
-                    progress
-                },
-                hold: action.hold,
-            });
-        }
-        None
-    }
-
-    /// The viewer's own cast, draw or swing over its locomotion.
-    #[must_use]
-    pub fn action(&self, s: &ZoneSnapshot, now: f64) -> Option<Action> {
-        if s.viewer.dead {
-            return None;
-        }
-        if let Some(c) = s.viewer.cast
-            && let Some(stance) = presentation(c.ability.get()).0
-        {
-            return Some(Action {
-                stance,
-                progress: if c.total > 0 {
-                    (f64::from(c.elapsed) / f64::from(c.total)).min(1.)
-                } else {
-                    1.
-                },
-                hold: true,
-            });
-        }
-        self.action_for(EntityRef::Player(s.viewer_id), now)
     }
 
     /// Draws of every live effect at `now`; stable IDs, only transforms change. With `kit`, the
@@ -1487,15 +1348,6 @@ impl Effects {
         }
     }
 
-    /// The contacts kept (#1817): striker, target, its struck part and where on it, oldest first.
-    #[must_use]
-    pub fn kept_hits(&self) -> Vec<(EntityRef, EntityRef, mmorpg_core::hurt::BodyPart, [i16; 3])> {
-        self.kept
-            .iter()
-            .map(|kept| (kept.source, kept.target, kept.part, kept.landed.offset))
-            .collect()
-    }
-
     pub fn nodes(
         &mut self,
         r: &mut Resources,
@@ -1503,9 +1355,8 @@ impl Effects {
         anchors: &BTreeMap<EntityRef, Anchor>,
         mut kit: Option<&mut Vec<Instance>>,
     ) -> Vec<Draw> {
-        for actions in [&mut self.actions, &mut self.casts] {
-            actions.retain(|_, a| a.projected.is_some() || now - a.start < a.duration);
-        }
+        self.casts
+            .retain(|_, cast| cast.projected || now - cast.start < cast.duration);
         let casts = &self.casts;
         self.effects.retain(|e| match e.duration {
             Some(d) => now - e.start < d,
@@ -1520,7 +1371,7 @@ impl Effects {
         for e in &self.effects {
             if kit.is_some()
                 && (matches!(e.visual, Visual::Impact { .. })
-                    || (e.visual == Visual::Ring && e.ability == FROST_NOVA))
+                    || (e.visual == Visual::Ring && e.ability == ids::FROST_NOVA.get()))
             {
                 continue;
             }
@@ -2299,8 +2150,9 @@ impl Effects {
 mod tests {
     use super::*;
     use mmorpg_core::{
-        CreatureId, EntityFlags, EntityKind, EntitySnapshot, ZoneId, ZoneSimulation, greyhaven_vale,
+        CreatureId, EntityFlags, EntityKind, EntitySnapshot, ZoneId, ZoneSimulation,
     };
+    use mmorpg_greyhaven::greyhaven_vale;
     use std::sync::LazyLock;
 
     const BRUTE: EntityRef = EntityRef::Creature(CreatureId::new(4));
@@ -2385,7 +2237,6 @@ mod tests {
         assert_eq!(trails.len(), 1);
         assert_eq!(trails[0].id, id);
         assert!((trails[0].start - 0.1).abs() < 1e-9);
-        assert!((effects.actions[&source].start - 0.1).abs() < 1e-9);
         effects.clear_provisional_slash();
         assert!(effects.effects.iter().any(|effect| effect.id == id));
 
@@ -2393,7 +2244,6 @@ mod tests {
         let denied = effects.provisional_slash.unwrap().0;
         effects.clear_provisional_slash();
         assert!(!effects.effects.iter().any(|effect| effect.id == denied));
-        assert!(!effects.actions.contains_key(&source));
     }
 
     #[test]
@@ -2408,7 +2258,7 @@ mod tests {
             rise: 0,
         };
         effects.predict_contact(source, BRUTE, guess, 0.1);
-        assert!(effects.kept_hits().is_empty());
+        assert!(effects.kept.is_empty());
         let actual = super::super::combat_marks::Landed {
             offset: [10, 30, 5],
             ..guess
@@ -2448,12 +2298,12 @@ mod tests {
         assert_eq!(contacts.len(), 1);
         assert!(contacts[0].visual == (Visual::Contact { landed: actual }));
         assert!((contacts[0].start - 0.1).abs() < 1e-9);
-        assert_eq!(effects.kept_hits().len(), 1);
+        assert_eq!(effects.kept.len(), 1);
         effects.clear_provisional_contact();
-        assert_eq!(effects.kept_hits()[0].3, actual.offset);
+        assert_eq!(effects.kept[0].landed.offset, actual.offset);
         effects.predict_contact(source, BRUTE, guess, 0.3);
         effects.clear_provisional_contact();
-        assert_eq!(effects.kept_hits().len(), 1);
+        assert_eq!(effects.kept.len(), 1);
         assert_eq!(
             effects
                 .effects
@@ -2480,17 +2330,17 @@ mod tests {
         let first = contact([10, 0, 0]);
         let second = contact([20, 0, 0]);
         effects.replace_hit_marks(&[first, second]);
-        assert_eq!(effects.kept_hits().len(), 2);
+        assert_eq!(effects.kept.len(), 2);
         assert!(effects.effects.is_empty());
         // Re-seeking does not accumulate duplicate marks; rewinding removes future marks.
         effects.replace_hit_marks(&[first, second]);
-        assert_eq!(effects.kept_hits().len(), 2);
+        assert_eq!(effects.kept.len(), 2);
         effects.replace_hit_marks(&[first]);
-        assert_eq!(effects.kept_hits()[0].3, [10, 0, 0]);
-        assert_eq!(effects.kept_hits().len(), 1);
+        assert_eq!(effects.kept[0].landed.offset, [10, 0, 0]);
+        assert_eq!(effects.kept.len(), 1);
         effects.keep_hits(false);
         effects.replace_hit_marks(&[first]);
-        assert!(effects.kept_hits().is_empty());
+        assert!(effects.kept.is_empty());
     }
 
     #[test]
@@ -2507,7 +2357,7 @@ mod tests {
         assert_eq!(Footprint::of(47), Some(Footprint::Ring { radius: 4.5 }));
         assert_eq!(Footprint::of(48), Some(Footprint::Ring { radius: 7. }));
         // A class spell is no creature special.
-        assert_eq!(Footprint::of(FROST_NOVA), None);
+        assert_eq!(Footprint::of(ids::FROST_NOVA.get()), None);
         // The smash's arc lies ahead of its facing, within its reach and half angle.
         let arc = Footprint::of(OVERHEAD_SMASH).unwrap();
         for (at, _) in arc.edge([0., 0., 0.], 0., 1., 0.5) {

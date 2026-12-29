@@ -90,7 +90,7 @@ function contentKey(positions: Float32Array, indices: Uint32Array, levels: reado
 }
 
 /**
- * `geometry`'s shadow levels (`shadowLevels`' result) as soon as they are simplified away from the caller, or null
+ * `geometry`'s shadow levels (`levelGeometries`) as soon as they are simplified away from the caller, or null
  * when `geometry` does not simplify (nothing to draw instead of it). The caller's thread only hashes the geometry.
  */
 export function bakeShadowLevels(geometry: THREE.BufferGeometry, levels: readonly ShadowLevel[]): Promise<THREE.BufferGeometry[] | null> {

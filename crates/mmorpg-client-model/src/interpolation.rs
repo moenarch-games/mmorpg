@@ -208,20 +208,13 @@ fn interpolate<S: Borrow<ZoneSnapshot>>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::snapshot;
-    use mmorpg_core::{EntityFlags, EntityKind, EntitySnapshot, ZoneId};
+    use crate::test_support::{snapshot, unit};
+    use mmorpg_core::{EntityKind, EntitySnapshot, ZoneId};
 
     fn player(id: u32, x: i32, facing: u16) -> EntitySnapshot {
         EntitySnapshot {
-            kind: EntityKind::Player,
-            id,
-            appearance: 0,
-            position: [x, 90, 0],
-            velocity: [0; 3],
             facing,
-            level: 1,
-            health_percent: 100,
-            flags: EntityFlags::default(),
+            ..unit(EntityKind::Player, id, [x, 90, 0])
         }
     }
 
@@ -245,7 +238,6 @@ mod tests {
 
     #[test]
     fn draws_two_ticks_behind_the_newest_and_closes_the_gap_while_it_stalls() {
-        assert_eq!(INTERPOLATION_DELAY_TICKS, 2);
         let mut history = SnapshotHistory::default();
         for tick in 0..=10 {
             history.push(moving(tick));

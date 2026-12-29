@@ -6,7 +6,7 @@
 //!
 //! - **Collision.** The movement capsule (`physics::capsule_dimensions` of the body's box, the
 //!   posture trim of #1605 for a player) against the posed mesh: how far the mesh reaches past
-//!   its radius across, past its top and below its bottom, how much air it leaves either side,
+//!   its radius across and past its top, how much air it leaves either side,
 //!   and the share of vertices outside it.
 //! - **Hurt.** The volumes the zone places for that tick (a player's from `hitbox_debug`, a
 //!   beast's from its pose or track as the zone picks it) against the mesh: per part the share of
@@ -24,20 +24,18 @@ use mmorpg_core::hurt::{self, PoseBlend};
 use mmorpg_core::physics::Vec3i;
 use std::fmt::Write as _;
 
-/// Centimetres a zone unit is.
-const CM_PER_UNIT: f32 = 1.;
 /// The player's height in centimetres.
 const PLAYER_CM: f32 = 180.;
 
 /// One posed mesh in a body frame, centimetres: feet at the origin, facing +Z.
-struct Mesh {
-    points: Vec<[f32; 3]>,
-    joints: Vec<String>,
+pub(super) struct Mesh {
+    pub(super) points: Vec<[f32; 3]>,
+    pub(super) joints: Vec<String>,
     triangles: Vec<[usize; 3]>,
 }
 
 /// `character` posed by `layers`, carried by `to_cm` into the body frame in centimetres.
-fn pose_mesh(
+pub(super) fn pose_mesh(
     character: &Model,
     layers: &[Layer],
     hold: Option<&Hold>,
@@ -112,18 +110,6 @@ fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
 
 fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn segment_distance(p: [f32; 3], a: [f32; 3], b: [f32; 3]) -> f32 {
-    let (d, ap) = (sub(b, a), sub(p, a));
-    let length = dot(d, d);
-    let t = if length <= 0. {
-        0.
-    } else {
-        (dot(ap, d) / length).clamp(0., 1.)
-    };
-    let q = [a[0] + d[0] * t, a[1] + d[1] * t, a[2] + d[2] * t];
-    dot(sub(p, q), sub(p, q)).sqrt()
 }
 
 /// How far `p` lies outside every capsule (0 inside one).
@@ -286,11 +272,11 @@ impl Collider {
         let bottom = trim[0] as f32;
         let box_top = height - trim[1] as f32;
         Self {
-            r: r * CM_PER_UNIT,
-            bottom: bottom * CM_PER_UNIT,
+            r,
+            bottom,
             // A body wider than tall is a ball on its feet, above its box (#1692).
-            top: box_top.max(bottom + 2. * r) * CM_PER_UNIT,
-            box_top: box_top * CM_PER_UNIT,
+            top: box_top.max(bottom + 2. * r),
+            box_top,
         }
     }
 
@@ -319,9 +305,9 @@ struct FrameStats {
     /// Every vertex: share outside every volume, 95th percentile and largest distance (cm).
     body: [f32; 3],
     /// Collision: share of vertices outside the capsule, how far past its radius across (cm,
-    /// within its height), past its top, below its bottom, and the air either side across and
+    /// within its height), past its top, and the air either side across and
     /// fore and aft (radius less the mesh's half width and half length).
-    capsule: [f32; 6],
+    capsule: [f32; 5],
     /// The mesh's furthest reach from the vertical axis and its lowest and highest point (cm).
     extent: [f32; 3],
     /// The mesh's furthest reach across and fore and aft of the vertical axis (cm).
@@ -347,7 +333,7 @@ fn compare(
     };
     // Collision.
     let mut out = 0usize;
-    let (mut across, mut above, mut below) = (0f32, 0f32, 0f32);
+    let (mut across, mut above) = (0f32, 0f32);
     let (mut half_x, mut half_z, mut reach) = (0f32, 0f32, 0f32);
     let (mut low, mut high) = (f32::MAX, f32::MIN);
     // The body's width and length leave its wings out (owner decision 2026-12-08 on #1692): a
@@ -371,7 +357,6 @@ fn compare(
             across = across.max(xz - collider.r);
         }
         above = above.max(p[1] - collider.top);
-        below = below.max(collider.bottom - p[1]);
         if !wing(joint) {
             half_x = half_x.max(p[0].abs());
             half_z = half_z.max(p[2].abs());
@@ -385,7 +370,6 @@ fn compare(
         out as f32 / n,
         across,
         above,
-        below,
         collider.r - half_x,
         collider.r - half_z,
     ];
@@ -459,17 +443,15 @@ impl Worst {
         self.frames += 1;
         self.first
             .get_or_insert([stats.extent[2], stats.half[0], stats.half[1]]);
-        let [share, across, above, below, air_x, air_z] = stats.capsule;
+        let [share, across, above, air_x, air_z] = stats.capsule;
         self.see("capsule.out%", share * 100., at);
         self.see("capsule.across", across, at);
         self.see("capsule.above", above, at);
-        self.see("capsule.below", below, at);
         // Air is reported as its largest (the capsule widest past the mesh).
         self.see("capsule.air_x", air_x, at);
         self.see("capsule.air_z", air_z, at);
         self.see("mesh.reach", stats.extent[0], at);
         self.see("mesh.high", stats.extent[2], at);
-        self.see("mesh.-low", -stats.extent[1], at);
         if !stats.hurt {
             return;
         }
@@ -519,7 +501,7 @@ type Shipped = (String, [i32; 3], Vec<(String, i32)>);
 
 /// The shipped body of a beast `kind`.
 fn shipped(kind: Kind) -> Option<Shipped> {
-    let content = mmorpg_core::greyhaven_vale::content();
+    let content = mmorpg_greyhaven::greyhaven_vale::content();
     let templates: Vec<_> = content
         .creature_templates()
         .iter()
@@ -594,28 +576,16 @@ fn beast_clips(kind: Kind, character: &Model) -> Vec<BeastClip> {
         };
         add(label, vec![clip], ticks, shape);
     }
-    if let (Some(family), Some(bites)) = (family(kind), clips.bites) {
-        for heavy in [false, true] {
-            let attack = if heavy {
-                CreatureAttack::Heavy
-            } else {
-                CreatureAttack::Quick
-            };
-            let Some(contact) = mmorpg_core::contact_ticks(family, attack) else {
-                continue;
-            };
-            let first = bites.attacks[usize::from(attack.code())];
-            let mut timeline = vec![first];
-            if let Some((next, _)) = bites.follow {
-                timeline.push(next);
-            }
-            add(
-                if heavy { "bite-heavy" } else { "bite-quick" },
-                timeline,
-                u64::from(contact) + 1,
-                Shape::Track(HurtTrack::Bite(plan, heavy)),
-            );
-        }
+    for heavy in [false, true] {
+        let Some((_, contact, timeline)) = bite(kind, heavy) else {
+            continue;
+        };
+        add(
+            if heavy { "bite-heavy" } else { "bite-quick" },
+            timeline,
+            u64::from(contact) + 1,
+            Shape::Track(HurtTrack::Bite(plan, heavy)),
+        );
     }
     if reacting_beasts().contains(&kind) {
         for &reaction in <HitReaction as strum::VariantArray>::VARIANTS {
@@ -631,19 +601,6 @@ fn beast_clips(kind: Kind, character: &Model) -> Vec<BeastClip> {
     let death = clips.deaths.map_or(clips.death, |deaths| deaths[0]);
     add("death", vec![death], ticks(duration(death)), Shape::None);
     list
-}
-
-/// The clip and its time `seconds` into `timeline`.
-fn at_time(character: &Model, timeline: &[&'static str], seconds: f32) -> (&'static str, f32) {
-    let mut left = seconds;
-    for (index, &clip) in timeline.iter().enumerate() {
-        let duration = character.clips[clip].duration;
-        if left <= duration || index + 1 == timeline.len() {
-            return (clip, left.clamp(0., duration));
-        }
-        left -= duration;
-    }
-    unreachable!("a timeline has a clip")
 }
 
 /// One body plan's audit: its clips' worst values.
@@ -833,35 +790,7 @@ fn track_name(track: Option<(HurtTrack, u64, u16)>) -> String {
 impl Driver {
     /// The subject's body this tick, drawn and simulated, in its frame.
     fn seen(&mut self, striker: Option<&str>) -> Seen {
-        let projection = self
-            .zone
-            .snapshot_for_player(SUBJECT)
-            .expect("a projection");
-        let seconds = projection.tick as f64 / f64::from(mmorpg_core::TICK_HZ);
-        self.presenter.push(&projection, seconds);
-        let units: Vec<_> = projection
-            .entities
-            .iter()
-            .map(|record| SampledUnit {
-                record: record.clone(),
-                centre: self.presenter.rendered(record.position),
-                yaw: (f64::from(record.facing) / 65_536. * std::f64::consts::TAU) as f32,
-            })
-            .collect();
-        let frame = self.presenter.frame(&FrameInput {
-            snapshot: &projection,
-            units: &units,
-            viewer: Viewer::default(),
-            seconds,
-            dt: 1. / f64::from(mmorpg_core::TICK_HZ),
-            reduced_motion: false,
-            bar_yaw: 0.,
-        });
-        let unit = frame
-            .imported
-            .iter()
-            .find(|unit| unit.entity == EntityRef::Player(SUBJECT))
-            .expect("the presenter draws the subject");
+        let (projection, unit) = self.drawn();
         let debug = self.zone.hitbox_debug();
         let body = debug
             .bodies
@@ -927,7 +856,7 @@ impl Driver {
                 )
             });
         let blade = striker.and_then(|striker| {
-            let (joint, frame, ends) = striking(unit.loadout, striker)?;
+            let (joint, frame, ends) = super::super::blade_sweeps::striking(unit.loadout, striker)?;
             let held = mul(
                 &character.joint(joint, &unit.animation.layers)?.elements,
                 &frame,
@@ -959,35 +888,6 @@ impl Driver {
     fn step_seen(&mut self, striker: Option<&str>) -> Seen {
         self.zone.advance_tick().expect("a tick");
         self.seen(striker)
-    }
-}
-
-/// What strikes for `striker` (a joint the clip records) with `loadout` in hand: the joint, the
-/// frame along which the weapon lies and its two ends (metres), as the blade sweeps measure it.
-fn striking(loadout: Option<Loadout>, striker: &str) -> Option<(&'static str, M4, [f32; 2])> {
-    let descriptor: serde_json::Value =
-        serde_json::from_slice(ranger_file(ranger_bundle::SOCKETS)).expect("sockets");
-    let item = loadout.and_then(|loadout| {
-        let items = &super::super::Equipment::loadout(loadout).items;
-        if loadout == Loadout::BowAndQuiver {
-            let (joint, socket) = socket(&descriptor, BOW_HAND_SOCKET);
-            return (joint == striker)
-                .then(|| (items[0].0.floor, items[0].0.height, joint, socket));
-        }
-        items
-            .iter()
-            .find(|(_, joint, _)| *joint == striker)
-            .map(|(item, joint, socket)| (item.floor, item.height, *joint, *socket))
-    });
-    match (item, striker) {
-        (Some((floor, height, joint, socket)), _) => {
-            Some((joint, socket.elements, [floor, floor + height]))
-        }
-        (None, "hand_r" | "hand_l") => {
-            let (joint, socket) = socket(&descriptor, &format!("{striker}.weapon"));
-            Some((joint, socket.elements, [0., 0.08]))
-        }
-        _ => None,
     }
 }
 
@@ -1216,7 +1116,6 @@ fn audit_humanoid(
                 gaps.push((offset, gap));
             }
         }
-        let start = frames.first().map_or(contact_tick, |seen| seen.tick);
         rows.push(StrikeRow {
             family,
             variant,
@@ -1227,8 +1126,6 @@ fn audit_humanoid(
                     .find(|(at, _)| *at == offset)
                     .map(|(_, gap)| *gap)
             }),
-            blade: frames.iter().map(|seen| seen.blade).collect::<Option<_>>(),
-            contact: contact_tick.saturating_sub(start),
         });
         let worst_gap =
             gaps.iter().copied().fold(
@@ -1621,9 +1518,6 @@ fn report_bound(report: &mut String, plan: BodyPlan, height_cm: f32, audited: &A
 fn report_bites(report: &mut String, kind: Kind, height_cm: f32) {
     let character = &asset(kind).model;
     let plan = kind.body_plan();
-    let (Some(family), Some(bites)) = (family(kind), kind.clips().bites) else {
-        return;
-    };
     let k = height_cm / 1_000.;
     let joints_of = |part: BodyPart| -> Vec<&'static str> {
         groups(kind)
@@ -1637,22 +1531,11 @@ fn report_bites(report: &mut String, kind: Kind, height_cm: f32) {
         .filter(|joints| !joints.is_empty())
         .unwrap_or_else(|| joints_of(BodyPart::Arm));
     for heavy in [false, true] {
-        let attack = if heavy {
-            CreatureAttack::Heavy
-        } else {
-            CreatureAttack::Quick
-        };
-        let (Some(contact), Some(blow)) = (
-            mmorpg_core::contact_ticks(family, attack),
-            hurt::blow_point(plan, heavy),
-        ) else {
+        let (Some((_, contact, timeline)), Some(blow)) =
+            (bite(kind, heavy), hurt::blow_point(plan, heavy))
+        else {
             continue;
         };
-        let first = bites.attacks[usize::from(attack.code())];
-        let mut timeline = vec![first];
-        if let Some((next, _)) = bites.follow {
-            timeline.push(next);
-        }
         let total: f32 = timeline
             .iter()
             .map(|clip| character.clips[*clip].duration)
@@ -1697,11 +1580,6 @@ struct StrikeRow {
     clip: &'static str,
     /// The gap each tick from −4 to +2 around contact (cm).
     gaps: [Option<f32>; 7],
-    /// The drawn weapon (grip, far end) each tick from the strike's first, in its frame (cm),
-    /// if it holds one every tick.
-    blade: Option<Vec<[[f32; 3]; 2]>>,
-    /// Ticks from the strike's first to its contact.
-    contact: u64,
 }
 
 /// The whole audit: the report's parts and what the body description is generated from.

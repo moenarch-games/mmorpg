@@ -4,7 +4,7 @@
 //! The directory never touches gameplay: zones consume a versioned [`PartyState`] view per
 //! character, through trusted host inputs the party service submits, and keep every kill,
 //! reward and loot decision. Each operation is fenced by the issuing zone's lease
-//! ([`PartyAuthority::transact`]) and refusals leave the directory untouched: a duplicate
+//! ([`DirectoryAuthority::transact`]) and refusals leave the directory untouched: a duplicate
 //! or stale operation fails closed.
 //!
 //! Members are [`CharacterId`]s, independent of sessions and zones, so a handoff changes only
@@ -13,15 +13,16 @@
 //! leaves.
 
 use std::collections::BTreeMap;
-use std::fmt;
 
 use mmorpg_core::{
     CharacterId, MAX_PARTY_MEMBERS, PartyInvite, PartyMember, PartyRefusal, PartyRoster,
     PartyState, PlayerId, ZoneId,
 };
 
-use crate::shared_directory::{DecodeFailure, DirectoryError, StoredDirectory};
-use crate::{ControlPlaneError, ZoneDirectory, ZoneLease};
+use crate::ZoneLease;
+use crate::shared_directory::{
+    DecodeFailure, DirectoryAuthority, DirectoryError, Reader, StoredDirectory, encode_text,
+};
 
 /// An unanswered invite lapses after one minute.
 pub const PARTY_INVITE_TTL_MS: u64 = 60_000;
@@ -188,7 +189,8 @@ impl PartyDirectory {
     }
 
     /// `invitee` answers yes: it joins, the party forming around a solo inviter. A duplicate
-    /// or lapsed answer is refused as gone.
+    /// or lapsed answer is refused as gone, and so is one whose inviter logged out and is
+    /// forgotten ([`Self::sweep`]): nothing could expire that member from the party.
     pub fn accept(
         &mut self,
         invitee: &CharacterId,
@@ -199,6 +201,7 @@ impl PartyDirectory {
             .invites
             .get(&invite_id)
             .filter(|invite| invite.invitee == *invitee && invite.expires_at_ms > now_ms)
+            .filter(|invite| self.presence.contains_key(&invite.inviter))
             .ok_or(PartyRefusal::InviteGone)?
             .clone();
         if self.party_of(invitee).is_some() {
@@ -216,7 +219,6 @@ impl PartyDirectory {
                 party.members.push(invitee.clone());
                 party.version = party.version.wrapping_add(1);
                 self.membership.insert(invitee.clone(), id);
-                self.drop_invites_of(None, invitee);
             }
             None => {
                 let id = self.fresh_id();
@@ -230,11 +232,10 @@ impl PartyDirectory {
                 );
                 self.membership.insert(invite.inviter.clone(), id);
                 self.membership.insert(invitee.clone(), id);
-                self.drop_invites_of(None, invitee);
                 self.drop_invites_of(None, &invite.inviter);
             }
         }
-        self.invites.remove(&invite_id);
+        self.drop_invites_of(None, invitee);
         Ok(())
     }
 
@@ -323,7 +324,7 @@ impl PartyDirectory {
     }
 
     /// Lapses expired invites and members offline past [`PARTY_OFFLINE_EXPIRY_MS`], and forgets
-    /// offline characters no party needs.
+    /// offline characters no party needs, with their views.
     pub fn sweep(&mut self, now_ms: u64) {
         self.invites
             .retain(|_, invite| invite.expires_at_ms > now_ms);
@@ -351,6 +352,10 @@ impl PartyDirectory {
         self.presence.retain(|character, presence| {
             presence.offline_since_ms.is_none() || membership.contains_key(character)
         });
+        // A zone still holding a forgotten view gets a newer one ([`Self::view`]).
+        let presence = &self.presence;
+        self.views
+            .retain(|character, _| presence.contains_key(character));
     }
 
     /// The view of `character` as of now, its revision advanced when its content changed and
@@ -462,7 +467,7 @@ impl PartyDirectory {
     }
 
     /// Reads a stored directory; malformed bytes fail closed.
-    pub fn decode(bytes: &[u8]) -> Result<Self, PartyStoreError> {
+    pub fn decode(bytes: &[u8]) -> Result<Self, DecodeFailure> {
         let mut reader = Reader { bytes, offset: 0 };
         let mut directory = Self {
             next_id: reader.u64()?,
@@ -521,7 +526,7 @@ impl PartyDirectory {
             directory.views.insert(character, (revision, state));
         }
         if reader.offset != bytes.len() {
-            return Err(PartyStoreError::corrupt());
+            return Err(DecodeFailure::Malformed);
         }
         Ok(directory)
     }
@@ -542,7 +547,7 @@ impl StoredDirectory for PartyDirectory {
 
     fn decode(format: i16, bytes: &[u8]) -> Result<Self, DecodeFailure> {
         match format {
-            1 => Self::decode(bytes).map_err(|_| DecodeFailure::Malformed),
+            1 => Self::decode(bytes),
             _ => Err(DecodeFailure::UnknownFormat),
         }
     }
@@ -567,7 +572,7 @@ fn encode_view(out: &mut Vec<u8>, state: &PartyState) {
     }
 }
 
-fn decode_view(reader: &mut Reader<'_>) -> Result<PartyState, PartyStoreError> {
+fn decode_view(reader: &mut Reader<'_>) -> Result<PartyState, DecodeFailure> {
     let roster = if reader.u8()? != 0 {
         let party = reader.u64()?;
         let version = reader.u32()?;
@@ -605,115 +610,6 @@ fn decode_view(reader: &mut Reader<'_>) -> Result<PartyState, PartyStoreError> {
     })
 }
 
-fn encode_text(out: &mut Vec<u8>, text: &str) {
-    out.push(text.len() as u8);
-    out.extend_from_slice(text.as_bytes());
-}
-
-struct Reader<'a> {
-    bytes: &'a [u8],
-    offset: usize,
-}
-
-impl Reader<'_> {
-    fn take(&mut self, count: usize) -> Result<&[u8], PartyStoreError> {
-        let end = self
-            .offset
-            .checked_add(count)
-            .ok_or_else(PartyStoreError::corrupt)?;
-        let slice = self
-            .bytes
-            .get(self.offset..end)
-            .ok_or_else(PartyStoreError::corrupt)?;
-        self.offset = end;
-        Ok(slice)
-    }
-
-    fn u8(&mut self) -> Result<u8, PartyStoreError> {
-        Ok(self.take(1)?[0])
-    }
-
-    fn u32(&mut self) -> Result<u32, PartyStoreError> {
-        Ok(u32::from_be_bytes(
-            self.take(4)?
-                .try_into()
-                .map_err(|_| PartyStoreError::corrupt())?,
-        ))
-    }
-
-    fn u64(&mut self) -> Result<u64, PartyStoreError> {
-        Ok(u64::from_be_bytes(
-            self.take(8)?
-                .try_into()
-                .map_err(|_| PartyStoreError::corrupt())?,
-        ))
-    }
-
-    fn text(&mut self) -> Result<String, PartyStoreError> {
-        let length = usize::from(self.u8()?);
-        std::str::from_utf8(self.take(length)?)
-            .map(str::to_owned)
-            .map_err(|_| PartyStoreError::corrupt())
-    }
-
-    fn character(&mut self) -> Result<CharacterId, PartyStoreError> {
-        CharacterId::new(self.text()?).map_err(|_| PartyStoreError::corrupt())
-    }
-}
-
-/// A failed directory transaction: the zone's lease is not current or the store is unavailable.
-/// A directory transaction applies nothing.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum PartyStoreError {
-    Fenced,
-    Backend(String),
-}
-
-impl PartyStoreError {
-    #[must_use]
-    pub fn corrupt() -> Self {
-        Self::Backend("stored party directory is malformed".to_owned())
-    }
-}
-
-impl fmt::Display for PartyStoreError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Fenced => formatter.write_str("the zone's lease is not current"),
-            Self::Backend(cause) => write!(formatter, "party store failed: {cause}"),
-        }
-    }
-}
-
-impl std::error::Error for PartyStoreError {}
-
-impl From<DirectoryError> for PartyStoreError {
-    fn from(error: DirectoryError) -> Self {
-        match error {
-            DirectoryError::Fenced => Self::Fenced,
-            error => Self::Backend(error.to_string()),
-        }
-    }
-}
-
-impl From<ControlPlaneError> for PartyStoreError {
-    fn from(error: ControlPlaneError) -> Self {
-        Self::Backend(error.to_string())
-    }
-}
-
-/// A store of the one party directory. Each transaction checks the issuing zone's lease (when
-/// it has one) and applies all or nothing, linearized with every other host's. A shared store
-/// may run `body` twice, the second time on a directory another host changed meanwhile
-/// ([`crate::shared_directory`]), so `body` only assigns its outputs.
-pub trait PartyAuthority {
-    fn transact(
-        &mut self,
-        issuer: Option<&ZoneLease>,
-        body: &mut dyn FnMut(&mut PartyDirectory, u64),
-    ) -> Result<(), PartyStoreError>;
-}
-
 /// The single-process directory for hosts without a shared store. Its zones are one
 /// process's, so there is no lease to fence and a restart starts it empty.
 #[derive(Debug)]
@@ -738,38 +634,14 @@ impl Default for LocalParties {
     }
 }
 
-impl PartyAuthority for LocalParties {
+impl DirectoryAuthority<PartyDirectory> for LocalParties {
     fn transact(
         &mut self,
         _issuer: Option<&ZoneLease>,
         body: &mut dyn FnMut(&mut PartyDirectory, u64),
-    ) -> Result<(), PartyStoreError> {
+    ) -> Result<(), DirectoryError> {
         let now = self.started.elapsed().as_millis();
         body(&mut self.directory, u64::try_from(now).unwrap_or(u64::MAX));
-        Ok(())
-    }
-}
-
-/// [`PartyAuthority`] over the in-memory zone directory, for tests and reference
-/// composition: a stale or expired lease is fenced.
-pub struct ReferenceParties<'a> {
-    pub zones: &'a ZoneDirectory,
-    pub parties: &'a mut PartyDirectory,
-    pub now_tick: u64,
-}
-
-impl PartyAuthority for ReferenceParties<'_> {
-    fn transact(
-        &mut self,
-        issuer: Option<&ZoneLease>,
-        body: &mut dyn FnMut(&mut PartyDirectory, u64),
-    ) -> Result<(), PartyStoreError> {
-        if let Some(lease) = issuer {
-            self.zones
-                .ensure_current(lease, self.now_tick)
-                .map_err(|_| PartyStoreError::Fenced)?;
-        }
-        body(self.parties, self.now_tick);
         Ok(())
     }
 }
@@ -882,6 +754,38 @@ mod tests {
     }
 
     #[test]
+    fn views_of_characters_who_left_play_are_forgotten() {
+        let (mut directory, invite) = pair();
+        directory.accept(&character("bren"), invite, 1).unwrap();
+        for name in ["aria", "bren"] {
+            directory.view(&character(name), 0);
+        }
+        directory.leave(&character("bren")).unwrap();
+        let held = directory.view(&character("aria"), 0).revision;
+        directory.view(&character("bren"), 0);
+        present(&mut directory, 1, &[("aria", 1)], 2);
+        directory.sweep(2);
+        assert_eq!(directory.views.len(), 1, "bren logged out without a party");
+        assert_eq!(directory.view(&character("aria"), held).revision, held);
+        // A zone that still holds an old view of the returning character gets a newer one.
+        present(&mut directory, 1, &[("aria", 1), ("bren", 5)], 3);
+        assert!(directory.view(&character("bren"), held + 7).revision > held + 7);
+    }
+
+    #[test]
+    fn an_invite_of_a_forgotten_inviter_is_gone() {
+        let (mut directory, invite) = pair();
+        // Aria logs out. Without a party she is forgotten, so she could never expire from one.
+        present(&mut directory, 1, &[("bren", 2)], 1);
+        directory.sweep(1);
+        assert_eq!(
+            directory.accept(&character("bren"), invite, 2),
+            Err(PartyRefusal::InviteGone)
+        );
+        assert!(roster_of(&mut directory, "bren").is_none());
+    }
+
+    #[test]
     fn duplicate_and_stale_operations_fail_closed() {
         let (mut directory, invite) = pair();
         directory.accept(&character("bren"), invite, 1).unwrap();
@@ -907,44 +811,6 @@ mod tests {
             directory.leave(&character("bren")),
             Err(PartyRefusal::NotInParty)
         );
-    }
-
-    #[test]
-    fn a_fenced_zone_changes_nothing() {
-        let mut zones = ZoneDirectory::new(100).unwrap();
-        let mut hosts = crate::HostRegistry::new(1_000).unwrap();
-        let host = crate::HostId::new("host").unwrap();
-        hosts.register(host.clone(), 0).unwrap();
-        let lease = zones
-            .assign(ZoneId::new(1), host.clone(), &hosts, 0)
-            .unwrap();
-        let mut directory = PartyDirectory::new();
-        {
-            let mut parties = ReferenceParties {
-                zones: &zones,
-                parties: &mut directory,
-                now_tick: 1,
-            };
-            parties
-                .transact(Some(&lease), &mut |directory, now| {
-                    present(directory, 1, &[("aria", 1), ("bren", 2)], now);
-                })
-                .unwrap();
-        }
-        zones
-            .reassign(ZoneId::new(1), lease.epoch, host, &hosts, 2)
-            .unwrap();
-        let mut parties = ReferenceParties {
-            zones: &zones,
-            parties: &mut directory,
-            now_tick: 3,
-        };
-        let before = parties.parties.clone();
-        let result = parties.transact(Some(&lease), &mut |_directory, _now| {
-            panic!("a fenced transaction must not run")
-        });
-        assert_eq!(result, Err(PartyStoreError::Fenced));
-        assert_eq!(*parties.parties, before);
     }
 
     #[test]

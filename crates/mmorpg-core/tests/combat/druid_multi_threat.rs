@@ -9,8 +9,9 @@ use std::sync::Arc;
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
     AbilityId, CanonicalCreatureSnapshot, CanonicalZoneSnapshot, CreatureAi, CreatureId, EntityRef,
-    MinionId, MinionOrder, TICK_HZ, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation, greyhaven_vale,
+    MinionId, MinionOrder, TICK_HZ, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 
 /// Three of the field marauders: the wolf's (straight through the gate), the rooted one and the
 /// Druid's own.

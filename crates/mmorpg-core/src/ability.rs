@@ -20,20 +20,9 @@ pub const MAX_COOLDOWNS: usize = 20;
 /// Zone-RNG jitter added whenever a creature's ability timer starts.
 pub const CREATURE_ABILITY_JITTER_TICKS: u16 = ticks_from_ms(1_000);
 
-/// A global ability ID; 0 is never an ability.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct AbilityId(u32);
-
-impl AbilityId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
-
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
+sim_foundation::id_newtypes! {
+    /// A global ability ID; 0 is never an ability.
+    pub struct AbilityId;
 }
 
 /// Who may use an ability: a class from its unlock level, or a creature
@@ -100,7 +89,7 @@ impl AbilityRange {
 }
 
 /// What an aura does; the wire value is 1 + its discriminant.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, strum::VariantArray)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum AuraKind {
     DamageOverTime,
     HealOverTime,
@@ -159,24 +148,6 @@ impl AuraKind {
             11 => Some(Self::Exposed),
             12 => Some(Self::Judged),
             _ => None,
-        }
-    }
-
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::DamageOverTime => "damage_over_time",
-            Self::HealOverTime => "heal_over_time",
-            Self::Absorb => "absorb",
-            Self::Root => "root",
-            Self::Snare => "snare",
-            Self::Stun => "stun",
-            Self::Haste => "haste",
-            Self::Corpse => "corpse",
-            Self::Shapeshift => "shapeshift",
-            Self::Chilled => "chilled",
-            Self::Exposed => "exposed",
-            Self::Judged => "judged",
         }
     }
 }
@@ -554,8 +525,7 @@ impl Ability {
         )
     }
 
-    /// Whether the ability flies freely along the facing without a target: every shot (#517;
-    /// earlier Aimed Shot #286, Firebolt #289, Throwing Knife #290 and the aimed specials).
+    /// Whether the ability flies freely along the facing without a target: every shot (#517).
     #[must_use]
     pub const fn aims_freely(&self) -> bool {
         self.projectile.is_some()

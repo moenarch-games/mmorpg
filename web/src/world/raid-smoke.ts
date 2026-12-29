@@ -128,11 +128,6 @@ export class RaidSmoke {
     }
   }
 
-  /** Live puffs, for tests and debug readouts. */
-  get puffCount(): number {
-    return this.#puffs.length;
-  }
-
   clear(): void {
     while (this.#puffs.length > 0) { this.#retire(this.#puffs.length - 1); }
     this.#owed = 0;

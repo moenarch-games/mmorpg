@@ -72,11 +72,6 @@ impl ManagedWorld {
         })
     }
 
-    #[must_use]
-    pub fn invitations(&self) -> Option<&Invitations> {
-        self.invitations.as_ref()
-    }
-
     pub fn status(&self) -> ShareStatus {
         let mut status = self
             .shared
@@ -109,7 +104,7 @@ impl ManagedWorld {
         let content = crate::shared_assets::installed_directory().and_then(|path| {
             crate::shared_assets::Catalogue::open(
                 &path,
-                mmorpg_core::content_for_zone(mmorpg_core::ZoneId::new(1)).revision(),
+                mmorpg_greyhaven::content_for_zone(mmorpg_core::ZoneId::new(1)).revision(),
             )
         });
         if let Err(error) = &content {
@@ -454,7 +449,7 @@ mod tests {
         let asking = participant.clone();
         let admission = tokio::spawn(async move {
             access
-                .authorize("lobby".into(), "zone-1".into(), asking, proof)
+                .authorize_gated("lobby".into(), "zone-1".into(), asking, proof, || true)
                 .await
         });
         let hex = crate::guest_access::hex(key.public_key().as_ref());

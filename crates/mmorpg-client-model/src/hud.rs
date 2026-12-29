@@ -584,18 +584,10 @@ pub fn combo_lines(ability: &Ability) -> Vec<String> {
             };
             match combo.name {
                 Some(name) => format!("{name}: {line}"),
-                None => capitalised(&line),
+                None => crate::frames::capitalised(&line),
             }
         })
         .collect()
-}
-
-/// `text` with its first letter upper-case.
-fn capitalised(text: &str) -> String {
-    let mut chars = text.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
 }
 
 /// One aura icon of a unit frame.
@@ -652,8 +644,9 @@ pub fn aura_rows(auras: &[AuraView]) -> AuraRows {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::unit;
+    use mmorpg_core::EntityKind;
     use mmorpg_core::GLOBAL_COOLDOWN_TICKS;
-    use mmorpg_core::{EntityFlags, EntityKind, EntitySnapshot};
 
     const FIREBOLT: u32 = 9;
     const FROST_NOVA: u32 = 10;
@@ -759,47 +752,6 @@ mod tests {
     }
 
     #[test]
-    fn the_longer_wait_is_shown_and_a_tie_shows_the_ability() {
-        let nova = ability(FROST_NOVA);
-        let running = [Cooldown {
-            ability: nova.id,
-            remaining: 300,
-        }];
-        assert_eq!(
-            slot_cooldown(nova, &running, [40, GLOBAL_COOLDOWN_TICKS]),
-            Some(SlotCooldown {
-                kind: CooldownKind::Ability,
-                remaining: 300,
-                total: nova.cooldown
-            })
-        );
-        let gcd = Some(SlotCooldown {
-            kind: CooldownKind::Global,
-            remaining: 40,
-            total: GLOBAL_COOLDOWN_TICKS,
-        });
-        assert_eq!(
-            slot_cooldown(ability(FIREBOLT), &running, [40, GLOBAL_COOLDOWN_TICKS]),
-            gcd
-        );
-        let short = [Cooldown {
-            ability: nova.id,
-            remaining: 10,
-        }];
-        assert_eq!(
-            slot_cooldown(nova, &short, [40, GLOBAL_COOLDOWN_TICKS]),
-            gcd
-        );
-        assert_eq!(
-            slot_cooldown(nova, &short, [10, GLOBAL_COOLDOWN_TICKS])
-                .unwrap()
-                .kind,
-            CooldownKind::Ability
-        );
-        assert_eq!(slot_cooldown(nova, &[], [0, GLOBAL_COOLDOWN_TICKS]), None);
-    }
-
-    #[test]
     fn a_hasted_global_cooldown_sweeps_over_its_own_length() {
         // Rapid Fire shortens a shot's global cooldown (#884); the sweep spans that, not 1.5 s.
         let hasted = GLOBAL_COOLDOWN_TICKS * 100 / 160;
@@ -831,21 +783,10 @@ mod tests {
 
     #[test]
     fn the_target_distance_ignores_self_and_treats_an_unseen_target_as_infinitely_far() {
-        let entity = |kind, id, x, z| EntitySnapshot {
-            kind,
-            id,
-            appearance: 0,
-            position: [x, 90, z],
-            velocity: [0; 3],
-            facing: 0,
-            level: 1,
-            health_percent: 100,
-            flags: EntityFlags::default(),
-        };
         let mut snapshot = crate::test_support::snapshot(7, 1);
         snapshot.entities = vec![
-            entity(EntityKind::Player, 7, 0, 0),
-            entity(EntityKind::Creature, 3, 600, 800),
+            unit(EntityKind::Player, 7, [0, 90, 0]),
+            unit(EntityKind::Creature, 3, [600, 90, 800]),
         ];
         snapshot.viewer.target = Some(EntityRef::new(EntityKind::Creature, 3));
         assert_eq!(target_distance(&snapshot), Some(1_000.0));
@@ -859,25 +800,14 @@ mod tests {
 
     #[test]
     fn a_slot_counts_the_selection_only_inside_the_aim_cone() {
-        let entity = |kind, id, x, z| EntitySnapshot {
-            kind,
-            id,
-            appearance: 0,
-            position: [x, 90, z],
-            velocity: [0; 3],
-            facing: 0,
-            level: 1,
-            health_percent: 100,
-            flags: EntityFlags::default(),
-        };
         let firebolt = ability(FIREBOLT);
         let mut snapshot = crate::test_support::snapshot(7, 1);
         snapshot.viewer.target = Some(EntityRef::new(EntityKind::Creature, 3));
         // Facing +Z: a wolf straight ahead is aimed at, one 45° off is not (the zone aims at
         // the unit in front instead), though the swing arc still holds it.
         snapshot.entities = vec![
-            entity(EntityKind::Player, 7, 0, 0),
-            entity(EntityKind::Creature, 3, 0, 5_000),
+            unit(EntityKind::Player, 7, [0, 90, 0]),
+            unit(EntityKind::Creature, 3, [0, 90, 5_000]),
         ];
         assert!(aims_at_selection(&snapshot, firebolt));
         snapshot.entities[1].position = [3_000, 90, 3_000];

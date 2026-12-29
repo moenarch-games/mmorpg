@@ -13,19 +13,20 @@ Each video carries a burned-in caption with the option and delay.
 These recordings are a scripted bot, not the owner's playtest (#680 decision A).
 """
 import argparse
-import functools
-import http.server
 import re
-import threading
+import sys
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "scripts" / "lib"))
+from harness import GPU_FLAGS, SOFTWARE_GL_FLAGS, serve_dist
+
 OPTIONS = [("baseline", "1 · Baseline (interpolated)"), ("predicted", "2 · Predicted movement"),
            ("rewind", "3 · Predicted + hit rewind")]
 DELAYS = [50, 100, 150]
-GPU_ARGS = ["--enable-gpu", "--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist"]
+GPU_ARGS = [*GPU_FLAGS(), "--enable-features=Vulkan"]
 SIZE = {"width": 1280, "height": 720}
 
 
@@ -67,16 +68,6 @@ def timeline():
         heroic(base + 10.1)
         hold(base + 10.4, 1.4, "KeyD")
     return sorted(events)
-
-
-class Handler(http.server.SimpleHTTPRequestHandler):
-    def do_GET(self):
-        if self.path.startswith("/mmorpg/"):
-            self.path = self.path[len("/mmorpg"):]
-        super().do_GET()
-
-    def log_message(self, *_args):
-        pass
 
 
 CAPTION = """(text) => {
@@ -143,13 +134,10 @@ def main():
     parser.add_argument("--swiftshader", action="store_true", help="software rendering instead of the host GPU")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    dist = ROOT / "web" / "dist"
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(dist)))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    url = f"http://127.0.0.1:{server.server_port}/mmorpg/"
+    server = serve_dist()
     log = []
     with sync_playwright() as playwright:
-        launch_args = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] if args.swiftshader else GPU_ARGS
+        launch_args = SOFTWARE_GL_FLAGS if args.swiftshader else GPU_ARGS
         browser = playwright.chromium.launch(args=launch_args)
         page = browser.new_page()
         page.goto("about:blank")
@@ -160,7 +148,7 @@ def main():
             for delay in DELAYS:
                 if args.cell and f"{option}:{delay}" not in args.cell:
                     continue
-                print("recorded", record(browser, url, args.out, option, label, delay, log), flush=True)
+                print("recorded", record(browser, server.url, args.out, option, label, delay, log), flush=True)
         browser.close()
     server.shutdown()
     (args.out / "session-log.txt").write_text("\n".join(log) + "\n")

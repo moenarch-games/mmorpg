@@ -25,6 +25,7 @@ fn stack(quantity: u16) -> Option<ItemStack> {
 
 #[test]
 fn moves_are_queued_owned_sequenced_and_recover_before_consumption() {
+    mmorpg_greyhaven::install();
     let mut zone = zone();
     let initial = zone.snapshot().unwrap();
     assert_eq!(initial.players[0].inventory.slots()[0], stack(3));
@@ -128,6 +129,7 @@ fn invalid_moves_are_feedback_and_do_not_mutate_bags_or_revisions() {
 
 #[test]
 fn full_destination_death_and_revision_exhaustion_fail_without_partial_mutation() {
+    mmorpg_greyhaven::install();
     let mut original = zone();
     let content = Arc::clone(original.content());
     let mut state = original.snapshot().unwrap();

@@ -6,14 +6,12 @@
 //! commands replay to the same outcome.
 use crate::support;
 
-use std::sync::Arc;
-
 use mmorpg_core::ability::ids;
-use mmorpg_core::greyhaven_vale::{self, traps};
 use mmorpg_core::{
-    CanonicalZoneSnapshot, CreatureId, EntityRef, ForcedState, ZoneCommand, ZoneEvent, ZoneId,
+    CanonicalZoneSnapshot, CreatureId, EntityRef, ForcedState, ZoneCommand, ZoneEvent,
     ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, traps};
 use support::{arena, classes};
 
 const PLAYER: u32 = 1;
@@ -46,44 +44,31 @@ struct Outcome {
 /// at `fight.bandit`, both on the Hollow's ground.
 fn start(fight: &Fight) -> ZoneSimulation {
     let content = greyhaven_vale::content();
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
-    zone.add_player(PLAYER).unwrap();
-    zone.apply_command(
-        PLAYER,
-        1,
-        ZoneCommand::ChooseClass {
-            class: WARDEN,
-            sex: 0,
-        },
-    )
-    .unwrap();
-    zone.advance_tick().unwrap();
-    let zone = classes::at_level(zone, PLAYER, 6);
     let terrain = greyhaven_vale::terrain();
     let ground = |at: [i32; 2]| terrain.height_at(at[0], at[1]);
-    let mut state = zone.snapshot().unwrap();
-    state.players[0].position = [
-        fight.warden[0] as f32,
-        (ground(fight.warden) + 95) as f32,
-        fight.warden[1] as f32,
-    ];
-    state.players[0].quests.taught.insert(ids::SHIELD_BASH);
-    state.players[0].combat.abilities.resource = 100;
-    let record = state
-        .creatures
-        .iter_mut()
-        .find(|creature| creature.creature_id == BANDIT)
-        .unwrap();
-    record.position = [
-        fight.bandit[0] as f32,
-        (ground(fight.bandit) + 95) as f32,
-        fight.bandit[1] as f32,
-    ];
-    if let Some(forced) = fight.forced {
-        state.forced.push((bandit(), forced));
-        state.forced.sort_by_key(|&(unit, _)| unit);
-    }
-    ZoneSimulation::from_snapshot(state, content).unwrap()
+    classes::hero(&content, WARDEN, 6, |state| {
+        state.players[0].position = [
+            fight.warden[0] as f32,
+            (ground(fight.warden) + 95) as f32,
+            fight.warden[1] as f32,
+        ];
+        state.players[0].quests.taught.insert(ids::SHIELD_BASH);
+        state.players[0].combat.abilities.resource = 100;
+        let record = state
+            .creatures
+            .iter_mut()
+            .find(|creature| creature.creature_id == BANDIT)
+            .unwrap();
+        record.position = [
+            fight.bandit[0] as f32,
+            (ground(fight.bandit) + 95) as f32,
+            fight.bandit[1] as f32,
+        ];
+        if let Some(forced) = fight.forced {
+            state.forced.push((bandit(), forced));
+            state.forced.sort_by_key(|&(unit, _)| unit);
+        }
+    })
 }
 
 /// Settles the fight a moment, then bashes the bandit and watches 3 s.

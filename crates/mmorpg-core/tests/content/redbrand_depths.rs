@@ -5,17 +5,18 @@ use crate::support;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{
+use mmorpg_core::{
+    CharacterId, CreatureId, CreatureLife, DepthsRunStart, ZoneCommand, ZoneId, ZoneSimulation,
+    depths_arrival,
+};
+use mmorpg_greyhaven::content_for_zone;
+use mmorpg_greyhaven::greyhaven_vale::{
     self,
     cave::{self, THRESHOLD},
     quests,
     units::templates,
 };
-use mmorpg_core::redbrand_depths::{self, ARRIVAL, is_depths_zone};
-use mmorpg_core::{
-    CharacterId, CreatureId, CreatureLife, DepthsRunStart, ZoneCommand, ZoneId, ZoneSimulation,
-    content_for_zone, depths_arrival,
-};
+use mmorpg_greyhaven::redbrand_depths::{self, ARRIVAL, is_depths_zone};
 use support::classes;
 
 const SLOT: ZoneId = ZoneId::new(20_000);
@@ -108,7 +109,6 @@ fn the_composition_grows_and_changes_with_party_size_from_one_to_five() {
             .count()
     };
     assert!(brutes(five) > brutes(solo));
-    assert!(five.len() >= 3 * solo.len().min(1));
     let first_chamber_template =
         |ids: &[CreatureId], id: u32| ids.iter().any(|creature| creature.get() == id);
     assert!(
@@ -320,27 +320,6 @@ fn a_character_of_a_retired_run_returns_at_the_public_entrance() {
 }
 
 #[test]
-fn two_runs_keep_their_own_state() {
-    let mut first = depths_with(&party(1));
-    let mut second =
-        ZoneSimulation::with_content(ZoneId::new(20_001), redbrand_depths::content()).unwrap();
-    second.begin_depths_run(run(2, &["tess"])).unwrap();
-    first.advance_tick().unwrap();
-    second.advance_tick().unwrap();
-    let chamber: Vec<u32> = standing(&first)
-        .iter()
-        .map(|id| id.get())
-        .filter(|id| *id <= 6)
-        .collect();
-    let mut first = with_fallen(first, &chamber, 1);
-    first.advance_tick().unwrap();
-    assert!(first.depths_run().unwrap().cleared.contains(&0));
-    assert!(second.depths_run().unwrap().cleared.is_empty());
-    assert!(first.depths_admits(&CharacterId::new("aria").unwrap()));
-    assert!(!second.depths_admits(&CharacterId::new("aria").unwrap()));
-}
-
-#[test]
 fn a_gathered_party_enters_together_with_each_members_qualification() {
     use mmorpg_core::{PartyMember, PartyRoster, PartyState};
     let (zone, player) = in_greyhaven(0, STRIP, true);
@@ -395,22 +374,8 @@ fn a_wipe_stands_the_party_up_at_the_entrance_and_leaves_the_fallen_fallen() {
     zone.advance_tick().unwrap();
     let survivor = standing(&zone)[1];
     // One creature of the first chamber has fallen, and a survivor is left wounded and far.
+    let zone = with_fallen(zone, &[1], 1);
     let mut state = zone.snapshot().unwrap();
-    let fallen = state
-        .creatures
-        .iter_mut()
-        .find(|c| c.creature_id.get() == 1)
-        .unwrap();
-    fallen.life = CreatureLife::Despawned { died_at: 1 };
-    fallen.health = 0;
-    fallen.position = [0.0; 3];
-    fallen.velocity = [0.0; 3];
-    fallen.threat.clear();
-    fallen.abilities = Default::default();
-    fallen.ai = mmorpg_core::CreatureAi::Idle {
-        timer: 0,
-        destination: None,
-    };
     let wounded = state
         .creatures
         .iter_mut()

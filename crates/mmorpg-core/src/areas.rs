@@ -17,20 +17,9 @@ pub const MAX_AREA_NAME_BYTES: usize = 64;
 /// Side of an index cell, in units (16 m).
 const INDEX_CELL: i32 = 1_600;
 
-/// Stable identifier of a named area within one content revision.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct AreaId(u32);
-
-impl AreaId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
-
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
+sim_foundation::id_newtypes! {
+    /// Stable identifier of a named area within one content revision.
+    pub struct AreaId;
 }
 
 /// A named XZ polygon in simulation units.
@@ -176,7 +165,7 @@ impl Area {
 
 /// Whether edge `a`→`b` crosses the ray from `(x, z)` towards +x, half-open in z so that
 /// polygons sharing an edge never both claim a point on it.
-pub(crate) fn crosses(a: [i32; 2], b: [i32; 2], x: i32, z: i32) -> bool {
+pub fn crosses(a: [i32; 2], b: [i32; 2], x: i32, z: i32) -> bool {
     if (a[1] > z) == (b[1] > z) {
         return false;
     }

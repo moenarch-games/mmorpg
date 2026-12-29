@@ -84,10 +84,6 @@ pub struct FightWeapon {
     pub name: String,
     /// `blade`, `axe`, `mace`, `staff`, `wand` or `bow`.
     pub kind: String,
-    /// One in each hand.
-    pub dual: bool,
-    /// Whether its basic chain looses shots instead of striking.
-    pub ranged: bool,
 }
 
 /// The zone's fresh fighters this tick.
@@ -324,8 +320,6 @@ pub fn weapons() -> FightWeapons {
                     GearKind::None => "none",
                 }
                 .to_owned(),
-                dual: weapon.gear.dual,
-                ranged: weapon.ranged,
             }
         })
         .collect();
@@ -354,11 +348,6 @@ mod tests {
                 "sword",
                 "wand"
             ]
-        );
-        let bow = &weapons[1];
-        assert_eq!(
-            (bow.kind.as_str(), bow.ranged, bow.dual),
-            ("bow", true, false)
         );
         let kinds: Vec<_> = weapons.iter().map(|weapon| weapon.kind.as_str()).collect();
         assert_eq!(

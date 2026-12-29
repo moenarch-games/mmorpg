@@ -43,15 +43,8 @@ impl PipelineCacheFile {
         if std::env::var("MMORPG_PIPELINE_CACHE").is_ok_and(|value| value == "off") {
             return None;
         }
-        Self::in_dir(info, &cache_dir()?)
-    }
-
-    /// The cache file of the adapter `info` describes in `dir`; None off Vulkan.
-    #[must_use]
-    pub fn in_dir(info: &wgpu::AdapterInfo, dir: &Path) -> Option<Self> {
-        let key = wgpu::util::pipeline_cache_key(info)?;
         Some(Self {
-            path: dir.join(key),
+            path: cache_dir()?.join(wgpu::util::pipeline_cache_key(info)?),
         })
     }
 
@@ -98,35 +91,4 @@ pub(crate) fn create(
     // cache directory (`PipelineCacheFile::write`); render-engine creates the cache with
     // `fallback: true`, so wgpu replaces a truncated, foreign or outdated file with an empty one.
     unsafe { render_engine::renderer::create_pipeline_cache(device, bytes.as_deref()) }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn vulkan() -> wgpu::AdapterInfo {
-        let mut info = wgpu::AdapterInfo::new(wgpu::DeviceType::DiscreteGpu, wgpu::Backend::Vulkan);
-        info.name = "Test GPU".into();
-        info.vendor = 0x10de;
-        info.device = 0x2489;
-        info.driver = "NVIDIA".into();
-        info.driver_info = "595.99".into();
-        info
-    }
-
-    /// The file is named by adapter, driver and backend in the cache directory; off Vulkan there
-    /// is none.
-    #[test]
-    fn one_file_per_vulkan_adapter() {
-        let dir = Path::new("/caches/mmorpg/pipelines");
-        let file = PipelineCacheFile::in_dir(&vulkan(), dir).expect("a Vulkan adapter has a key");
-        assert_eq!(file.path().parent(), Some(dir));
-        assert_eq!(
-            file.path().file_name().and_then(|name| name.to_str()),
-            wgpu::util::pipeline_cache_key(&vulkan()).as_deref()
-        );
-        let mut gl = vulkan();
-        gl.backend = wgpu::Backend::Gl;
-        assert!(PipelineCacheFile::in_dir(&gl, dir).is_none());
-    }
 }

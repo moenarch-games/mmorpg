@@ -32,11 +32,17 @@ The browser and the native client draw the same selection screens from one descr
   The crest draws on, the gem lights, the title settles, and after about 3.3 s the splash
   dissolves into the selection screen; a click (or, in the browser, a key) skips it, and reduced
   motion shows the finished crest, then fades. The browser's stage loader turns its arc around
-  the same crest.
+  the same crest. In the browser the splash stays until the game's script runs, says that it is
+  loading, and offers a reload when the script cannot be downloaded or started. The page then opens
+  on the mode its address names; `front-end.ts` holds the tabs' words until the module arrives.
+- **Loading shows its progress.** Under the crest the browser counts the download of the game's
+  module in percent (`web/src/stage-loader.ts`). After 15 s without a byte it says that the download
+  has stalled; a download that fails says so, with the browser's reason and a **Reload the page**
+  button. A return visit reads the stored module and counts nothing.
 - **The stage shows only the real character.** The browser veils its stage with a turning
   gold sigil ("Preparing your character…") until the real model can stand there in its class
   outfit (at most 1.5 s more for the outfit), then lifts the veil; there is no stand-in figure.
-  If the model fails to load, selection reports the missing bundle. WebGL 2 reveals the joined world once the viewer has a posed figure, including when a different character was selected after the stage first appeared. The native client
+  If the model fails to load, the stage says so and offers a reload. WebGL 2 reveals the joined world once the viewer has a posed figure, including when a different character was selected after the stage first appeared. The native client
   draws its own stage and loads nothing of the zone until Enter World
   ([NATIVE_CLIENT.md](NATIVE_CLIENT.md)).
 

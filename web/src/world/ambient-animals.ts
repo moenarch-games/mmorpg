@@ -5,7 +5,7 @@ import { loadBundleGltfs } from "./static-bundle";
 import { litObject } from "./lighting";
 import type { AmbientAnimalsSource } from "./scenery";
 import { releaseMixer, retainedBundle } from "./zone-lifecycle";
-import { ClipDetail, type ClipWork } from "./clip-detail";
+import { ClipDetail } from "./clip-detail";
 import { HeldMatrices, shareSkeletons } from "./held-matrices";
 import { bundleUrl, presentationAssets } from "./presentation-assets";
 import { mergedTemplate } from "./skin-materials";
@@ -22,7 +22,56 @@ const WILD_PREFIX = "greyhaven.wild.";
  * `lift` and `radius`: the species' bounding sphere, its centre `lift` metres above the feet (#1095). `held`: its
  * subtree's world matrices, recomputed only in a frame it moved or sampled its clip (#1257).
  */
-type Animal = { root: THREE.Object3D; held: HeldMatrices; mixer: THREE.AnimationMixer; actions: (THREE.AnimationAction | null)[]; clip: number; time: number; lift: number; radius: number };
+type Animal = ClipAnimal & { held: HeldMatrices; lift: number; radius: number };
+
+/** One drawn clone of a skinned species (#419, #1019): its own skeleton and mixer, and the clip pose it holds. */
+export type ClipAnimal = { root: THREE.Object3D; mixer: THREE.AnimationMixer; actions: (THREE.AnimationAction | null)[]; clip: number; time: number };
+
+/**
+ * A skinned clone of `gltf`'s merged template (one draw per skin, #1420), made once from the untouched, retained scene:
+ * its own skeleton per skin (#1257), shared geometry, lit like the rest of the world (#600).
+ */
+export function cloneAnimal(gltf: GLTF, name: string, clips: readonly string[]): ClipAnimal {
+  const scene = cloneSkinned(mergedTemplate(gltf.scene));
+  shareSkeletons(scene);
+  const root = litObject(scene);
+  root.name = name;
+  root.matrixAutoUpdate = false;
+  const mixer = new THREE.AnimationMixer(root);
+  const actions = clips.map((name) => {
+    const clip = gltf.animations.find((animation) => animation.name === name);
+    return clip ? mixer.clipAction(clip) : null;
+  });
+  return { root, mixer, actions, clip: -1, time: NaN };
+}
+
+/** Releases what a clone owns for its zone (#1005): its mixer and skeletons. */
+export function releaseAnimal({ mixer, root }: ClipAnimal): void {
+  releaseMixer(mixer);
+  root.traverse((object) => { if ((object as THREE.SkinnedMesh).isSkinnedMesh) { (object as THREE.SkinnedMesh).skeleton.dispose(); } });
+}
+
+/**
+ * Poses `animal` in clip `index` at `seconds`; whether it sampled. A model without the clip (`Eat` on a pig or sheep)
+ * rests in `Idle`, and an unchanged pose (still, or a held clip) is not sampled again.
+ */
+export function poseAnimal(animal: ClipAnimal, index: number, seconds: number): boolean {
+  const clip = animal.actions[index] ? index : 0;
+  const action = animal.actions[clip];
+  if (!action) { return false; }
+  const duration = action.getClip().duration;
+  const time = duration > 0 ? seconds % duration : 0;
+  if (animal.clip === clip && animal.time === time) { return false; }
+  if (animal.clip !== clip) {
+    animal.mixer.stopAllAction();
+    action.play();
+    animal.clip = clip;
+  }
+  action.time = time;
+  animal.time = time;
+  animal.mixer.update(0);
+  return true;
+}
 
 /** A species' bounding sphere around its feet, with room for its clips' reach; a generous default if unmeasurable. */
 function speciesBounds(scene: THREE.Object3D): { lift: number; radius: number } {
@@ -43,7 +92,6 @@ export class AmbientAnimals {
   readonly #source: AmbientAnimalsSource;
   #animals: Animal[] = [];
   #loading: Promise<boolean> | null = null;
-  #changed = false;
   #rootsRevision = 0;
   #disposed = false;
   #last: { camera: THREE.Camera; seconds: number; animate: boolean } | null = null;
@@ -85,25 +133,12 @@ export class AmbientAnimals {
     // A zone replaced while the bundles loaded keeps nothing (#1005).
     if (this.#disposed) { return; }
     const bounds = new Map([...loaded].map(([key, gltf]) => [key, speciesBounds(gltf.scene)]));
-    this.#animals = entries.map((key, index) => {
+    this.#animals = entries.map((key) => {
       const gltf = loaded.get(key)!;
-      // Each animal is a skinned clone of its species' merged template (one draw per skin, #1420), made once from the
-      // untouched, retained scene: its own skeleton, shared geometry.
-      const scene = cloneSkinned(mergedTemplate(gltf.scene));
-      shareSkeletons(scene);
-      // Lit like the rest of the world (#600).
-      const root = litObject(scene);
-      root.name = entries[index]!;
-      root.matrixAutoUpdate = false;
-      const mixer = new THREE.AnimationMixer(root);
-      const actions = this.#source.clips.map((name) => {
-        const clip = gltf.animations.find((animation) => animation.name === name);
-        return clip ? mixer.clipAction(clip) : null;
-      });
-      return { root, held: new HeldMatrices(root), mixer, actions, clip: -1, time: NaN, ...bounds.get(key)! };
+      const animal = cloneAnimal(gltf, key, this.#source.clips);
+      return { ...animal, held: new HeldMatrices(animal.root), ...bounds.get(key)! };
     });
     this.#detail = new ClipDetail(this.#animals.length);
-    this.#changed = true;
     this.#rootsRevision += 1;
     if (this.#last) { this.update(this.#last.camera, this.#last.seconds, this.#last.animate); }
   }
@@ -115,12 +150,8 @@ export class AmbientAnimals {
   dispose(): void {
     if (this.#disposed) { return; }
     this.#disposed = true;
-    for (const animal of this.#animals) {
-      releaseMixer(animal.mixer);
-      animal.root.traverse((object) => { if ((object as THREE.SkinnedMesh).isSkinnedMesh) { (object as THREE.SkinnedMesh).skeleton.dispose(); } });
-    }
+    this.#animals.forEach(releaseAnimal);
     this.#animals = [];
-    this.#changed = true;
     this.#rootsRevision += 1;
   }
 
@@ -152,40 +183,14 @@ export class AmbientAnimals {
         animal.root.matrixWorldNeedsUpdate = true;
       }
       if (!detail.sample(index, x, y, z, animal.radius)) { continue; }
-      // A model without the clip (`Eat` on a pig or sheep) rests in `Idle`.
-      const clip = animal.actions[frame[at + 16]!] ? frame[at + 16]! : 0;
-      const action = animal.actions[clip];
-      if (!action) { continue; }
-      const duration = action.getClip().duration;
-      const time = duration > 0 ? frame[at + 17]! % duration : 0;
-      // An unchanged pose (still, or a held clip) is not sampled again.
-      if (animal.clip === clip && animal.time === time) { continue; }
-      if (animal.clip !== clip) {
-        animal.mixer.stopAllAction();
-        action.play();
-        animal.clip = clip;
-      }
-      action.time = time;
-      animal.time = time;
-      animal.mixer.update(0);
-      animal.held.touch();
+      if (poseAnimal(animal, frame[at + 16]!, frame[at + 17]!)) { animal.held.touch(); }
     }
-  }
-
-  /** The latest frame's clip work (`ambient-clips`, #1095). */
-  get clipWork(): Readonly<ClipWork> { return this.#detail.work; }
-
-  /** The drawn roots, and whether the set changed since the last call. */
-  roots(): { roots: THREE.Object3D[]; changed: boolean } {
-    const changed = this.#changed;
-    this.#changed = false;
-    return { roots: this.#animals.map((animal) => animal.root), changed };
   }
 
   /** Moves whenever the drawn roots may change (the world frame's root registry, #1060). */
   get rootsRevision(): number { return this.#rootsRevision; }
 
-  /** Appends the drawn roots without consuming `roots()`'s change flag. */
+  /** Appends the drawn roots. */
   collectRoots(into: THREE.Object3D[]): void {
     for (const animal of this.#animals) { into.push(animal.root); }
   }

@@ -7,11 +7,12 @@ use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
-    AbilityId, CreatureId, EntityRef, Flight, SpawnGrid, StaticCollider, ZoneAreas, ZoneCommand,
-    ZoneContent, ZoneDefinition, ZoneEvent, ZoneId, ZoneSimulation,
+    AbilityId, CreatureId, EntityRef, Flight, SpawnGrid, StaticCollider, ZoneAreas, ZoneContent,
+    ZoneDefinition, ZoneEvent, ZoneSimulation,
 };
 use support::arena::{self, NORTHWARD, WOLF};
-use support::classes;
+use support::damage_to;
+use support::solo::Solo;
 
 fn wolf(id: u32) -> EntityRef {
     EntityRef::Creature(CreatureId::new(id))
@@ -64,45 +65,11 @@ fn shoot(
     facing: u16,
     ability: AbilityId,
 ) -> (ZoneSimulation, Vec<ZoneEvent>) {
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(9), content).unwrap();
-    zone.add_player(1).unwrap();
-    let zone = classes::at_level(zone, 1, 6);
-    let mut state = zone.snapshot().unwrap();
-    state.players[0].position = [0.0, 90.0, 0.0];
-    let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
-    let commands = [
-        ZoneCommand::ChooseClass { class: 1, sex: 0 },
-        arena::stand(facing),
-        // A selected target does not matter: aimed specials always fly along the facing.
-        ZoneCommand::UseAbility {
-            ability: ability.get(),
-            target: None,
-            facing: None,
-        },
-    ];
-    let mut events = Vec::new();
-    for (sequence, command) in (1..).zip(commands) {
-        zone.apply_command(1, sequence, command).unwrap();
-        zone.advance_tick().unwrap();
-        events.extend(zone.snapshot_for_player(1).unwrap().events);
-    }
-    for _ in 0..30 {
-        zone.advance_tick().unwrap();
-        events.extend(zone.snapshot_for_player(1).unwrap().events);
-    }
-    (zone, events)
-}
-
-fn damage_to(events: &[ZoneEvent], unit: EntityRef) -> u32 {
-    events
-        .iter()
-        .filter_map(|event| match *event {
-            ZoneEvent::DamageDealt { target, amount, .. } if target == unit => {
-                Some(u32::from(amount))
-            }
-            _ => None,
-        })
-        .sum()
+    let mut ranger = Solo::hero(content, 1, 6, Some([0.0, 0.0]), facing);
+    // A selected target does not matter: aimed specials always fly along the facing.
+    ranger.use_ability(ability, None);
+    ranger.ticks(31);
+    (ranger.zone, ranger.events)
 }
 
 #[test]

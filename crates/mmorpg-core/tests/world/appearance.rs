@@ -8,8 +8,9 @@ use std::sync::Arc;
 use mmorpg_core::{
     Age, Appearance, AppearanceView, CharacterId, ClassChoice, Face, FaceControl, FaceDetail,
     HairColour, HairStyle, Iris, Physique, PhysiqueParam, PlayerClass, Sex, ZoneCommand, ZoneId,
-    ZoneSimulation, greyhaven_vale,
+    ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 
 fn zone() -> ZoneSimulation {
     ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap()

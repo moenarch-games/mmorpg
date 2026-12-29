@@ -1,20 +1,12 @@
 //! The Outpost layout's houses and decoration composed after base generation.
 //!
-//! Core parses and validates the layout (`mmorpg_core::greyhaven_vale::layout`); its lamps and
+//! Core parses and validates the layout (`mmorpg_greyhaven::greyhaven_vale::layout`); its lamps and
 //! signposts collide there (#577), and this draws each decoration where core put it.
-use mmorpg_core::greyhaven_vale::layout::{self as core_layout, DecorationKind};
-use mmorpg_core::{ZoneDefinition, greyhaven_vale};
-
-pub use core_layout::Decoration;
+use mmorpg_core::ZoneDefinition;
+use mmorpg_greyhaven::greyhaven_vale;
+use mmorpg_greyhaven::greyhaven_vale::layout::{self as core_layout, DecorationKind};
 
 use crate::{Prop, PropKind, Scenery, base_half_extents, base_scenery, dressing_prop};
-
-/// The layout's decorations, validated by core.
-pub fn decorations(source: &str) -> Result<Vec<Decoration>, String> {
-    core_layout::parse(source)
-        .map(|layout| layout.decoration)
-        .map_err(|error| error.to_string())
-}
 
 /// The drawn kind of a decoration prefab.
 #[must_use]
@@ -23,21 +15,6 @@ pub const fn kind(kind: DecorationKind) -> PropKind {
         DecorationKind::Lamp => PropKind::Lamp,
         DecorationKind::Signpost => PropKind::Signpost,
         DecorationKind::Flowers => PropKind::Flowers,
-    }
-}
-
-fn house(collider: &mmorpg_core::StaticCollider) -> Prop {
-    Prop {
-        kind: PropKind::House,
-        position: [
-            collider.position[0],
-            collider.position[1] - collider.half_extents[1],
-            collider.position[2],
-        ],
-        yaw: 0,
-        scale_permille: 1_000,
-        collider: Some(collider.id),
-        half_extents: collider.half_extents,
     }
 }
 
@@ -125,7 +102,7 @@ fn dress(
     scenery.props.retain_mut(|prop| {
         if let Some(id) = prop.collider.filter(|id| (103..=106).contains(id)) {
             // Elden's walk-in house (#158) collides through its parts; its anchor stands for it.
-            let anchor = (id == mmorpg_core::greyhaven_vale::ids::MARSHAL_HOUSE)
+            let anchor = (id == mmorpg_greyhaven::greyhaven_vale::ids::MARSHAL_HOUSE)
                 .then(crate::marshal_house_anchor);
             if let Some(collider) = anchor.as_ref().or_else(|| {
                 definition
@@ -133,7 +110,7 @@ fn dress(
                     .iter()
                     .find(|collider| collider.id == id)
             }) {
-                *prop = house(collider);
+                *prop = Prop::of_collider(PropKind::House, collider);
             } else {
                 return false;
             }
@@ -145,7 +122,9 @@ fn dress(
         .iter()
         .filter(|collider| (60_000..65_000).contains(&collider.id))
     {
-        scenery.props.push(house(collider));
+        scenery
+            .props
+            .push(Prop::of_collider(PropKind::House, collider));
     }
     let dressing: Vec<Prop> = layout
         .dressing()
@@ -168,12 +147,7 @@ fn dress(
                 .colliders()
                 .iter()
                 .filter(|collider| greyhaven_vale::ids::MARKET.contains(&collider.id))
-                .map(|collider| {
-                    crate::Rect::around(
-                        [collider.position[0], collider.position[2]],
-                        [collider.half_extents[0], collider.half_extents[2]],
-                    )
-                }),
+                .map(crate::Rect::of_collider),
         )
         .collect();
     scenery.props.retain(|prop| {

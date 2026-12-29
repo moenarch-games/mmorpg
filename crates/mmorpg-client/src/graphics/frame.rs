@@ -1,7 +1,6 @@
 //! The application's renderer-neutral draw frames on render-engine (#529): meshes and
 //! materials live in its `World` behind stable handles, the lighting is its physical `Scene`
-//! (sun, moon, sky, cascaded shadows, sky ambient light, fog, point lights), and the combat HUD
-//! is drawn over its tone-mapped output.
+//! (sun, moon, sky, cascaded shadows, sky ambient light, fog, point lights).
 use super::{
     ClientError,
     particles::{Effects, STEP_SECONDS},
@@ -10,10 +9,9 @@ use super::{
 use crate::{
     camera::CameraView,
     environment::Lighting,
-    hud::{HudRect, MAX_HUD_RECTS},
+    srgb::decode as linear,
     world::{DrawBatch, DrawMaterial, DrawSkin, DrawTexture, SceneDraw, WaterSurface, WorldFrame},
 };
-use bytemuck::{Pod, Zeroable};
 use mmorpg_presentation::{
     ground::{Ground, Layer, MASK_CUTOFF, OVERLAY_ALPHA},
     lighting::{self, SceneLight},
@@ -25,8 +23,8 @@ use render_engine::{
     grass::{GrassSpecies, GrassTile, GrassView, TileSplit},
     height_fog::{HeightFog, LightShafts, MistShape, MistVolume},
     material::{
-        AlphaMode, FlowSpace, NormalMapSpace, StandardMaterial, WaterMaterial, WaterReflections,
-        WaterVolume,
+        AlphaMode, FlowSpace, NormalMapSpace, StandardMaterial, TextureData, WaterMaterial,
+        WaterReflections, WaterVolume,
     },
     mesh::MeshData,
     quality::{QualityProfile, ResolvedQuality},
@@ -65,8 +63,8 @@ pub const EMISSIVE_NITS: f32 = lighting::EMISSIVE_NITS;
 /// The shared sun cascades (`mmorpg_presentation::lighting::SUN_SHADOWS`), four of them here.
 ///
 /// Their cost controls are the browser's (`web/src/world/lighting.ts`, #1083; here #1335): a
-/// caster under [`shadow::MIN_CASTER_TEXELS`] of a cascade casts nothing there, and the far
-/// cascades take turns ([`shadow::CASCADE_UPDATE_INTERVALS`]).
+/// caster under [`lighting::MIN_CASTER_TEXELS`] of a cascade casts nothing there, and the far
+/// cascades take turns ([`lighting::CASCADE_UPDATE_INTERVALS`]).
 pub const SUN_SHADOWS: SunShadows = SunShadows {
     num_cascades: lighting::sun_cascades(Host::Native),
     min_distance: lighting::SUN_SHADOWS.min_distance as f32,
@@ -75,17 +73,9 @@ pub const SUN_SHADOWS: SunShadows = SunShadows {
     overlap_proportion: lighting::SUN_SHADOWS.overlap_proportion as f32,
     depth_bias: lighting::SUN_SHADOWS.depth_bias as f32,
     normal_bias: lighting::SUN_SHADOWS.normal_bias as f32,
-    min_caster_texels: shadow::MIN_CASTER_TEXELS,
-    cascade_update_intervals: shadow::CASCADE_UPDATE_INTERVALS,
+    min_caster_texels: lighting::MIN_CASTER_TEXELS,
+    cascade_update_intervals: lighting::CASCADE_UPDATE_INTERVALS,
 };
-
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct HudInstance {
-    min: [f32; 2],
-    max: [f32; 2],
-    color: [f32; 3],
-}
 
 struct CachedMesh {
     id: MeshId,
@@ -116,10 +106,12 @@ struct CachedMaterial {
     batches: u32,
     /// A ground material before a review look's colour shift (#1722).
     ground: Option<StandardMaterial>,
+    /// Keeps the textures it draws with from being freed.
+    _texture: Option<crate::world::DrawTexture>,
 }
 
 /// A material's exact field bits.
-type MaterialKey = ([u32; 15], Option<[u32; 23]>);
+type MaterialKey = ([u32; 18], Option<[u32; 23]>);
 
 /// A [`DrawBatch`] resolved into instances once (#588). It stays valid while the batch lives,
 /// drawn or culled, and is dropped with it; its meshes and materials stay resident until then.
@@ -146,13 +138,6 @@ fn drawn(draw: &SceneDraw) -> bool {
     draw.material.opacity > 0. && !draw.mesh.indices().is_empty()
 }
 
-fn linear(c: f32) -> f32 {
-    if c <= 0.04045 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
-}
 fn linear3(c: [f32; 3]) -> Vec3 {
     Vec3::from(c.map(linear))
 }
@@ -267,6 +252,10 @@ fn mesh_data(mesh: &Mesh) -> MeshData {
 fn material_key(m: &DrawMaterial) -> MaterialKey {
     let [r, g, b] = m.color.map(f32::to_bits);
     let [er, eg, eb] = m.emissive.map(f32::to_bits);
+    let [normal, metallic_roughness, occlusion, emissive] = m
+        .texture
+        .as_ref()
+        .map_or([0; 4], |t| t.maps().map(|map| map.map_or(0, |n| n.id + 1)));
     let fields = [
         r,
         g,
@@ -285,14 +274,15 @@ fn material_key(m: &DrawMaterial) -> MaterialKey {
         m.texture.as_ref().map_or(0, |t| t.id + 1),
         m.texture.as_ref().map_or(0, |t| t.roughness.to_bits()),
         m.texture.as_ref().map_or(0, |t| t.metallic.to_bits()),
+        normal,
+        metallic_roughness,
+        occlusion,
+        emissive,
+        // No cutoff is a NaN's bits, which no cutoff has.
         m.texture
             .as_ref()
-            .and_then(|t| t.normal.as_ref())
-            .map_or(0, |n| n.id + 1),
-        m.texture
-            .as_ref()
-            .and_then(|t| t.metallic_roughness.as_ref())
-            .map_or(0, |n| n.id + 1),
+            .and_then(|t| t.alpha_cutoff)
+            .map_or(u32::MAX, f32::to_bits),
     ];
     (fields, m.water.as_ref().map(water_key))
 }
@@ -319,6 +309,9 @@ fn grass_species() -> [GrassSpecies; 4] {
         stiffness: s.stiffness,
         edge_noise: s.edge_noise,
         broad_blades: s.broad_blades,
+        // Nothing moves through the grass yet (render-engine#590): no blade reads these.
+        recovery: GrassSpecies::MEADOW.recovery,
+        trail_tint: GrassSpecies::MEADOW.trail_tint,
     })
 }
 
@@ -340,6 +333,8 @@ fn grass_tile(tile: &mmorpg_presentation::grass::FieldTile) -> GrassTile {
         samples: tile.samples,
         heights: tile.heights.clone(),
         coverage: tile.coverage.clone(),
+        // Four species fit the first set.
+        coverage_1: Vec::new(),
         scatter: Vec::new(),
         split: TileSplit::AntiDiagonal,
     }
@@ -532,22 +527,24 @@ impl GroundGpu {
     }
 }
 
-/// An imported animal's material (#1001): its base-colour texture sampled per fragment over the
-/// vertex colours' factor, with its authored roughness and metalness (an animal is dielectric, a
-/// garment layer its library's, #1338); a garment layer's or held item's normal
-/// map (#1338, #1699) where the mesh has tangents (render-engine skips it on a mesh without),
-/// and a held item's metallic-roughness map scaling both factors (#1699).
+/// An imported model's textured material (#1001): its base-colour texture `id` sampled per
+/// fragment over the vertex colours' factor, with its authored roughness and metalness (a garment
+/// layer its library's, #1338); its `maps` ([`DrawTexture::maps`]), uploaded: the normal map
+/// (#1338, #1699) where the mesh has tangents (render-engine skips it on a mesh without), the
+/// metallic-roughness map scaling both factors (#1699), the occlusion and emissive maps (#1962).
 fn textured_material(
     m: &DrawMaterial,
     texture: &DrawTexture,
     id: TextureId,
-    normal: Option<TextureId>,
-    metallic_roughness: Option<TextureId>,
+    maps: [Option<TextureId>; 4],
 ) -> StandardMaterial {
+    let [normal, metallic_roughness, occlusion, emissive] = maps;
     StandardMaterial {
         base_color_texture: Some(id),
         normal_map_texture: normal,
         metallic_roughness_texture: metallic_roughness,
+        occlusion_texture: occlusion,
+        emissive_texture: emissive,
         perceptual_roughness: texture.roughness,
         metallic: texture.metallic,
         ..standard_material(m)
@@ -561,7 +558,10 @@ fn standard_material(m: &DrawMaterial) -> StandardMaterial {
         // Match the shared browser presentation's wet/translucent surface response.
         perceptual_roughness: if m.opacity < 1. { 0.3 } else { 0.86 },
         metallic: if m.opacity < 1. { 0. } else { 0.02 },
-        alpha_mode: if m.opacity < 1. {
+        // A masked card is cut at its texture's alpha (#1962).
+        alpha_mode: if let Some(cutoff) = m.texture.as_ref().and_then(|t| t.alpha_cutoff) {
+            AlphaMode::Mask(cutoff)
+        } else if m.opacity < 1. {
             AlphaMode::Blend
         } else {
             AlphaMode::Opaque
@@ -837,6 +837,10 @@ pub(super) struct Review {
     /// Temporal anti-aliasing (`Some(true)`) or 4× MSAA (`Some(false)`) instead of the
     /// player's choice (#1791).
     pub taa: Option<bool>,
+    /// The ambient life (#1698) drawn, and lit by the scene's lights (#1759); unlit draws it
+    /// as before #1759.
+    pub life: bool,
+    pub life_lit: bool,
 }
 
 impl Review {
@@ -854,6 +858,8 @@ impl Review {
         hidden: None,
         mist: None,
         taa: None,
+        life: true,
+        life_lit: true,
     };
 }
 
@@ -1501,7 +1507,7 @@ pub(super) struct FrameRenderer {
     /// The ground layer textures (#525), uploaded with the first ground material.
     ground: GroundGpu,
     /// Imported animals' base-colour textures (#1001) by `DrawTexture::id`, uploaded once.
-    textures: FxHashMap<u32, TextureId>,
+    textures: FxHashMap<u32, (TextureId, Weak<TextureData>)>,
     viewport: Viewport,
     /// The graphics preset's shadow profile resolved for this device (render-engine #202,
     /// #1383); `High` keeps the scene as built.
@@ -1564,11 +1570,6 @@ pub(super) struct FrameRenderer {
     training_drawn: Vec<(mmorpg_core::CreatureId, crate::world::NatureDraw)>,
     /// This frame's listed (not retained) instances; the allocation is kept across frames.
     instances: Vec<Instance>,
-    hud_pipeline: wgpu::RenderPipeline,
-    hud_buffer: wgpu::Buffer,
-    /// Mesh uploads (new or rewritten), reuses, uploaded vertex bytes and palette uploads.
-    #[cfg(test)]
-    observation: [u64; 4],
     /// The last frame's CPU spans and work counts (#692).
     #[cfg(test)]
     profile: super::profile::FrameProfile,
@@ -1579,10 +1580,6 @@ pub(super) struct FrameRenderer {
     particle_timer: Option<super::profile::GpuTimer>,
     #[cfg(test)]
     particle_step_timed: bool,
-    /// The last frame's main-thread milliseconds, for the browser profile (#1291): collecting
-    /// its instances, render-engine's `prepare`, its `encode`, and finishing and submitting.
-    #[cfg(target_arch = "wasm32")]
-    stages: [f64; 4],
 }
 
 impl FrameRenderer {
@@ -1629,46 +1626,6 @@ impl FrameRenderer {
         // otherwise (render-engine#94, #725): each fragment shades only its cluster's point
         // lights instead of all of Greyhaven's lamps and campfires.
         let mut viewport = Viewport::new(&renderer, width, height);
-        let hud_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("combat HUD"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../hud.wgsl").into()),
-        });
-        let hud_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("combat HUD"),
-            bind_group_layouts: &[],
-            immediate_size: 0,
-        });
-        const HA: [wgpu::VertexAttribute; 3] =
-            wgpu::vertex_attr_array![0=>Float32x2,1=>Float32x2,2=>Float32x3];
-        let hud_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("combat HUD"),
-            layout: Some(&hud_layout),
-            vertex: wgpu::VertexState {
-                module: &hud_shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: mem::size_of::<HudInstance>() as u64,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &HA,
-                })],
-            },
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &hud_shader,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: renderer.pipeline_cache(),
-        });
         let quality = QualityProfile::High.resolve(&renderer.capabilities());
         // High's local reflections on water (#1530); `set_quality` keeps them to the profile.
         viewport.set_water_reflections(&renderer, water_reflections(QualityProfile::High));
@@ -1717,15 +1674,6 @@ impl FrameRenderer {
             nature_scratch: Vec::new(),
             training_drawn: Vec::new(),
             instances: Vec::new(),
-            hud_pipeline,
-            hud_buffer: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("combat HUD"),
-                size: (MAX_HUD_RECTS * mem::size_of::<HudInstance>()) as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
-            #[cfg(test)]
-            observation: [0; 4],
             #[cfg(test)]
             profile: Default::default(),
             #[cfg(test)]
@@ -1734,8 +1682,6 @@ impl FrameRenderer {
             particle_timer: None,
             #[cfg(test)]
             particle_step_timed: false,
-            #[cfg(target_arch = "wasm32")]
-            stages: [0.0; 4],
         };
         // Review only (#1722, #1727): `MMORPG_LOOK=<name>` (`look::NAMES`: painterly, grounded,
         // storybook, blend-painterly, blend-grounded; or `base`, the look before #1727) draws
@@ -1759,10 +1705,9 @@ impl FrameRenderer {
 
     /// The pipeline variants the zone draws with (#1758): what the world holds, the kits'
     /// materials ([`kit_materials`]) in the preset's foliage look, the skinned figures
-    /// (garments, residents, monsters), the water and the grass field (#1760); natively also the
-    /// sky. In the browser
-    /// these all compile in the background; the sky, the particle variants and the underwater
-    /// part would compile synchronously, holding up the GPU process, so they stay with the frame
+    /// (garments, residents, monsters), the water, the grass field (#1760) and the
+    /// sky. In the browser these all compile in the background; the particle simulation and the
+    /// underwater part would compile synchronously, holding up the GPU process, so they stay with the frame
     /// that first needs them, as do natively the particles (the first effect) and the underwater
     /// part (the first dive): on a cold driver cache, compiling all of them up front cost more
     /// than the frames it spared.
@@ -1770,7 +1715,7 @@ impl FrameRenderer {
         Warmup {
             skinned: true,
             water: true,
-            sky: cfg!(not(target_arch = "wasm32")),
+            sky: true,
             // The grass field (#1760) draws at every preset, before its first tile arrives: with
             // a cold shader cache the WebGPU page's first grass frame stalled for seconds.
             grass: true,
@@ -1838,16 +1783,10 @@ impl FrameRenderer {
         self.viewport.light_assignment()
     }
 
-    /// What render-engine's last `prepare` did, for the browser profile (#1291).
+    /// What render-engine's last `prepare` did, for the browser page.
     #[cfg(target_arch = "wasm32")]
     pub(super) fn prepare_work(&self) -> render_engine::renderer::PrepareWork {
         self.viewport.work()
-    }
-
-    /// The last frame's stages (`stages`).
-    #[cfg(target_arch = "wasm32")]
-    pub(super) fn stages(&self) -> [f64; 4] {
-        self.stages
     }
 
     #[cfg(test)]
@@ -1884,19 +1823,8 @@ impl FrameRenderer {
     }
 
     #[cfg(test)]
-    pub(super) fn observation(&self) -> ([u64; 4], usize) {
-        (self.observation, self.meshes.len())
-    }
-
-    #[cfg(test)]
     pub(super) fn environment_emitter_count(&self) -> usize {
         self.effects.environment_emitters()
-    }
-
-    /// The running ambient-life emitters and the sites their last choice looked at (#1698).
-    #[cfg(test)]
-    pub(super) fn ambient_life(&self) -> (usize, usize) {
-        self.effects.life()
     }
 
     #[cfg(test)]
@@ -1925,7 +1853,7 @@ impl FrameRenderer {
             &mut self.world,
             &frame.particle_sites,
             self.ambient_particles,
-            self.ambient_particles && self.phase0,
+            self.ambient_particles && self.phase0 && self.review.life,
             &[],
             frame.particle_seconds,
             frame.particles_animated,
@@ -2010,7 +1938,7 @@ impl FrameRenderer {
 
     /// Review only (#1698): draws without ambient occlusion, bloom, the fog's sun glow and the
     /// ambient life, for before/after shots in one build. Cheap every frame.
-    #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub(super) fn show_phase0(&mut self, shown: bool) {
         if shown != self.phase0 {
             self.phase0 = shown;
@@ -2065,6 +1993,7 @@ impl FrameRenderer {
                 }
             }
         }
+        self.effects.light_life(&mut self.world, review.life_lit);
         self.review = review;
         self.apply_post();
         self.apply_water();
@@ -2074,7 +2003,7 @@ impl FrameRenderer {
     /// Review only (#1705): draws without phase 1's foliage wind, backlit leaves,
     /// alpha-to-coverage, kept back-face normals and colour grade, for before/after shots in
     /// one build. Cheap every frame.
-    #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub(super) fn show_phase1(&mut self, shown: bool) {
         if shown != self.phase1 {
             self.phase1 = shown;
@@ -2232,7 +2161,7 @@ impl FrameRenderer {
     /// Review only (#1530): draws the water as before Water v2, without its effects
     /// (render-engine#229), local reflections (#228) or underwater optics (#230), for
     /// before/after shots in one build; shown, the profile's water tier. Cheap every frame.
-    #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub(super) fn show_water_effects(&mut self, shown: bool) {
         if shown != self.water_v2 {
             self.water_v2 = shown;
@@ -2285,12 +2214,8 @@ impl FrameRenderer {
     /// resource's geometry changed. Skinned units keep their bind pose; only their palettes move.
     /// With it the mesh's simplified levels: a skinned draw's simplified bind pose (#1335,
     /// #1709), made with the mesh.
-    fn mesh(&mut self, draw: &SceneDraw) -> (MeshId, shadow::UnitLevels) {
-        self.mesh_of(&draw.resource_key, &draw.mesh, draw)
-    }
-
-    /// [`Self::mesh`] for `mesh` under `key`: `draw`'s own, or one of its authored levels of
-    /// detail over its vertices (#1735).
+    /// `mesh` under `key` is `draw`'s own, or one of its authored levels of detail over its
+    /// vertices (#1735).
     fn mesh_of(
         &mut self,
         key: &crate::world::ResourceKey,
@@ -2307,31 +2232,17 @@ impl FrameRenderer {
             // A review drawing figures without their authored levels (#1735) remakes the runtime
             // ones; a shipped mesh is always drawn the one way.
             if cached.source.ptr_eq(&source) && cached.authored == authored {
-                #[cfg(test)]
-                {
-                    self.observation[1] += 1;
-                }
                 return (cached.id, cached.levels);
             }
             cached.source = source;
             cached.authored = authored;
             let data = mesh_data_of(mesh, draw);
-            #[cfg(test)]
-            {
-                self.observation[0] += 1;
-                self.observation[2] += (data.positions.len() * 64 + data.indices.len() * 4) as u64;
-            }
             self.world.set_mesh(cached.id, &data);
             shadow::remove_proxies(&mut self.world, cached.levels.proxies);
             cached.levels = proxies(&mut self.world, draw, &data);
             return (cached.id, cached.levels);
         }
         let data = mesh_data_of(mesh, draw);
-        #[cfg(test)]
-        {
-            self.observation[0] += 1;
-            self.observation[2] += (data.positions.len() * 64 + data.indices.len() * 4) as u64;
-        }
         let id = self.world.add_mesh(&data);
         let levels = proxies(&mut self.world, draw, &data);
         self.meshes.insert(
@@ -2360,7 +2271,7 @@ impl FrameRenderer {
             palette.clear();
             palette.extend(skin.palette.iter().map(Mat4::from_cols_array));
         };
-        let cached = match skins.get_mut(&skin.figure) {
+        match skins.get_mut(&skin.figure) {
             Some(cached) => {
                 cached.used = true;
                 if std::ptr::addr_eq(cached.palette.as_ptr(), Arc::as_ptr(&skin.palette)) {
@@ -2384,12 +2295,7 @@ impl FrameRenderer {
                 );
                 id
             }
-        };
-        #[cfg(test)]
-        {
-            self.observation[3] += 1;
         }
-        cached
     }
 
     fn material(&mut self, material: &DrawMaterial) -> MaterialId {
@@ -2409,26 +2315,24 @@ impl FrameRenderer {
                     used: true,
                     batches: 0,
                     ground: None,
+                    _texture: None,
                 };
             }
             let standard = match &material.ground {
                 Some(draw) => ground.material(material, draw.ground),
                 None => match &material.texture {
                     Some(texture) => {
-                        let id = *textures
-                            .entry(texture.id)
-                            .or_insert_with(|| world.add_texture(&texture.data));
-                        let normal = texture.normal.as_ref().map(|normal| {
-                            *textures
-                                .entry(normal.id)
-                                .or_insert_with(|| world.add_texture(&normal.data))
-                        });
-                        let metallic_roughness = texture.metallic_roughness.as_ref().map(|map| {
-                            *textures
-                                .entry(map.id)
-                                .or_insert_with(|| world.add_texture(&map.data))
-                        });
-                        textured_material(material, texture, id, normal, metallic_roughness)
+                        let mut upload = |id: u32, data: &Arc<TextureData>| {
+                            textures
+                                .entry(id)
+                                .or_insert_with(|| (world.add_texture(data), Arc::downgrade(data)))
+                                .0
+                        };
+                        let id = upload(texture.id, &texture.data);
+                        let maps = texture
+                            .maps()
+                            .map(|map| map.map(|map| upload(map.id, &map.data)));
+                        textured_material(material, texture, id, maps)
                     }
                     None => standard_material(material),
                 },
@@ -2443,6 +2347,7 @@ impl FrameRenderer {
                 used: true,
                 batches: 0,
                 ground,
+                _texture: material.texture.clone(),
             }
         });
         entry.used = true;
@@ -2452,7 +2357,7 @@ impl FrameRenderer {
     /// `draw`'s instance; `seen` (the eye and the metres a pixel spans one metre from it) draws
     /// a skinned figure's coarser level far away (#1709, [`shadow::UnitLevels::camera_mesh`]).
     fn instance(&mut self, draw: &SceneDraw, seen: Option<([f32; 3], f32)>) -> Instance {
-        let (mesh, levels) = self.mesh(draw);
+        let (mesh, levels) = self.mesh_of(&draw.resource_key, &draw.mesh, draw);
         let mesh = seen.map_or(mesh, |(eye, pixel)| {
             let m = &draw.model.elements;
             let distance = Vec3::new(m[12], m[13], m[14]).distance(Vec3::from(eye));
@@ -2504,7 +2409,6 @@ impl FrameRenderer {
         } = self;
         let cached = batches.get_mut(&key).expect("resolved above");
         if cached.drawn {
-            cached.drawn = true;
             instances.extend_from_slice(&cached.instances);
             return;
         }
@@ -2736,6 +2640,7 @@ impl FrameRenderer {
             materials,
             skins,
             batches,
+            textures,
             ..
         } = self;
         skins.retain(|_, cached| {
@@ -2786,6 +2691,14 @@ impl FrameRenderer {
             }
             keep
         });
+        // After the materials, which hold the textures they draw with.
+        textures.retain(|_, (id, source)| {
+            let keep = source.strong_count() > 0;
+            if !keep {
+                world.remove_texture(*id);
+            }
+            keep
+        });
     }
 
     /// The page's World detail setting (`graphics.world_detail`) picks the grass view of the
@@ -2827,14 +2740,8 @@ impl FrameRenderer {
         queue: &wgpu::Queue,
         target: &wgpu::TextureView,
         frame: &WorldFrame,
-        hud: &[HudRect],
         view: CameraView,
     ) -> Result<(), ClientError> {
-        if hud.len() > MAX_HUD_RECTS {
-            return Err("too many combat HUD rectangles".into());
-        }
-        #[cfg(target_arch = "wasm32")]
-        let mut marks = vec![web_time::Instant::now()];
         #[cfg(test)]
         let resolving = web_time::Instant::now();
         self.instances.clear();
@@ -2894,7 +2801,7 @@ impl FrameRenderer {
             &mut self.world,
             &frame.particle_sites,
             self.ambient_particles,
-            self.ambient_particles && self.phase0,
+            self.ambient_particles && self.phase0 && self.review.life,
             &frame.impacts,
             frame.particle_seconds,
             frame.particles_animated,
@@ -2966,28 +2873,13 @@ impl FrameRenderer {
         if self.viewport.height_fog() != mist.as_ref() {
             self.viewport.set_height_fog(mist);
         }
-        #[cfg(target_arch = "wasm32")]
-        marks.push(web_time::Instant::now());
         #[cfg(test)]
         let started = web_time::Instant::now();
         self.renderer
             .prepare(&mut self.viewport, &self.world, &scene, &self.instances);
-        #[cfg(target_arch = "wasm32")]
-        marks.push(web_time::Instant::now());
         #[cfg(test)]
         {
             self.profile.prepare = started.elapsed();
-        }
-        let hud_instances: Vec<_> = hud
-            .iter()
-            .map(|r| HudInstance {
-                min: r.min,
-                max: r.max,
-                color: r.color,
-            })
-            .collect();
-        if !hud_instances.is_empty() {
-            queue.write_buffer(&self.hud_buffer, 0, bytemuck::cast_slice(&hud_instances));
         }
         // The dynamic render scale times the frame on the GPU; the test profile's own timer
         // takes the timestamps there instead.
@@ -3014,8 +2906,6 @@ impl FrameRenderer {
         if let Some((_, Some(timer))) = &mut self.auto_scale {
             timer.end(&mut encoder);
         }
-        #[cfg(target_arch = "wasm32")]
-        marks.push(web_time::Instant::now());
         #[cfg(test)]
         {
             self.profile.encode = started.elapsed();
@@ -3030,40 +2920,12 @@ impl FrameRenderer {
                 timer.resolve(&mut encoder);
             }
         }
-        if !hud_instances.is_empty() {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("combat HUD"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(&self.hud_pipeline);
-            pass.set_vertex_buffer(0, self.hud_buffer.slice(..));
-            pass.draw(0..6, 0..u32::try_from(hud_instances.len())?);
-        }
         queue.submit([encoder.finish()]);
         if let Some((control, Some(timer))) = &mut self.auto_scale {
             timer.submitted();
             if let Some(gpu_ms) = timer.poll(device) {
                 self.viewport
                     .set_render_scale(&self.renderer, control.update(gpu_ms));
-            }
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            marks.push(web_time::Instant::now());
-            for (stage, span) in self.stages.iter_mut().zip(marks.windows(2)) {
-                *stage = (span[1] - span[0]).as_secs_f64() * 1e3;
             }
         }
         Ok(())
@@ -3095,6 +2957,54 @@ mod tests {
             "midnight moon shines down"
         );
         assert!(noon.camera.ev100 > night.camera.ev100);
+    }
+
+    /// A masked creature card (#1962) draws with its cutoff and maps, under a key of its own.
+    #[test]
+    fn a_textured_draw_lowers_its_maps_and_cutoff() {
+        let data = Arc::new(TextureData {
+            width: 1,
+            height: 1,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            levels: vec![vec![255; 4]],
+            sampler: Default::default(),
+        });
+        let map = |id| {
+            Some(crate::world::MaterialMap {
+                id,
+                data: Arc::clone(&data),
+            })
+        };
+        let texture = DrawTexture {
+            id: 0,
+            data: Arc::clone(&data),
+            roughness: 1.,
+            metallic: 1.,
+            normal: map(1),
+            metallic_roughness: map(2),
+            occlusion: map(2),
+            emissive: map(3),
+            alpha_cutoff: Some(0.4),
+        };
+        let material = |texture: &DrawTexture| DrawMaterial {
+            color: [1.; 3],
+            emissive: [1.; 3],
+            opacity: 1.,
+            unlit: false,
+            double_sided: true,
+            ground: None,
+            water: None,
+            texture: Some(texture.clone()),
+        };
+        let mode = |texture| standard_material(&material(texture)).alpha_mode;
+        assert_eq!(mode(&texture), AlphaMode::Mask(0.4));
+        let mut opaque = texture.clone();
+        opaque.alpha_cutoff = None;
+        assert_eq!(mode(&opaque), AlphaMode::Opaque);
+        let mut dark = texture.clone();
+        dark.occlusion = None;
+        let keys = [&texture, &opaque, &dark].map(|t| material_key(&material(t)));
+        assert!(keys[0] != keys[1] && keys[0] != keys[2] && keys[1] != keys[2]);
     }
 
     #[test]
@@ -3141,11 +3051,10 @@ mod tests {
     }
 
     #[test]
-    fn unnormalled_meshes_are_flat_shaded_with_linear_vertex_colors() {
+    fn unnormalled_meshes_are_flat_shaded() {
         let mesh = Mesh::unit_cube();
         let data = mesh_data(&mesh);
         assert_eq!(data.positions.len(), data.indices.len());
         assert_eq!(data.normals.len(), data.positions.len());
-        assert!(data.colors.is_empty() || data.colors.len() == data.positions.len());
     }
 }

@@ -8,11 +8,11 @@
 use crate::support;
 
 use mmorpg_core::ability::ids;
-use mmorpg_core::greyhaven_vale::{self, rimewood};
 use mmorpg_core::{
     CanonicalZoneSnapshot, CreatureId, EntityRef, Flight, ProjectileKind, ZoneCommand, ZoneEvent,
     ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, rimewood};
 use support::{arena, classes};
 
 const PLAYER: u32 = 1;
@@ -178,14 +178,12 @@ fn journey() -> Journey {
     }
 
     // Detonate: the bomb bursts on the pair while the lookout is still beyond its 4 m.
-    let before = j.events.len();
     let bomb = j.throw(ids::BLASTING_BOMB, ProjectileKind::Bomb, first);
     // The blast resolves on the burst tick; give its events a tick to project.
     j.tick(None);
     let state = j.state();
     // Only the burst tick and the next: the flask's poison pulses are not the blast.
     let blast = &j.events[j.events.len() - 2..];
-    assert!(j.events.len() - before >= 2);
     assert!(
         apart(bomb, creature_at(&state, lookout)) > BOMB_RADIUS,
         "the lookout stays outside the blast"

@@ -23,8 +23,12 @@ blender --python content/world/authoring/atlas_blender.py -- import         # ed
 blender --background artifacts/world-atlas/continent.blend --python content/world/authoring/atlas_blender.py -- export
 ```
 
-`uv` resolves the generator's two dependencies (numpy, Pillow) from the script header. Blender
+`uv` resolves the generator's authoring dependencies (NumPy, Pillow and Shapely) from the script header. Blender
 5.2.2 LTS is optional, as for the Outpost layout bridge (`scripts/dev-blender.sh`).
+
+### Regional landscape candidates
+
+The [r077 wooded hills build](reviews/r077-wooded-hills/README.md) takes the atlas ground and shared borders through working-site selection, track routing, terrain grading and woodland dressing. The review includes an offline 3D tour and a regional map.
 
 ## Constraints: established versus provisional
 
@@ -469,8 +473,7 @@ The preservation rules:
   continuing after the highest ever used (`lastGeneratedId`), so a deleted id is never reused.
   The Blender export writes back only moved geometry, refuses to overwrite a newer edit, and leaves an untouched file
   byte-identical.
-- **The build checks its own side effects.** It verifies that `content/world/` and
-  `content/greyhaven/` are unchanged by it.
+- **The build checks its own side effects.** It verifies that `content/world/` is unchanged by it.
 
 ## Integration with existing authoring
 
@@ -490,7 +493,7 @@ anchor, and from then on the zone's content is the authority there.
 
 ## Consistency checks
 
-`atlas.py check` runs 61 checks and fails on any violation. These are tests of the result:
+`atlas.py check` runs 60 checks and fails on any violation. These are tests of the result:
 each one can fail when an edit breaks the geography.
 
 - **Coast and scale:** one continent plus the declared islands, with 250–420 km² of land.
@@ -511,8 +514,8 @@ each one can fail when an edit breaks the geography.
 - **Kingdoms:** each has a connected mainland territory of at least eight regions that borders
   the Crown.
 - **Roads:** every leg routes over land, and roads leave Greyhaven only at declared exits.
-- **Reproducibility and preservation:** two builds give the same fingerprint, and neither
-  `content/world/` nor `content/greyhaven/` changes during a build.
+- **Reproducibility and preservation:** two builds give the same fingerprint, and
+  `content/world/` does not change during a build.
 
 Two further checks are guaranteed by construction rather than tested. Every land cell drains
 to the sea or a sink, and every flow step descends: both are properties of the priority-flood

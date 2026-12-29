@@ -2,7 +2,7 @@
 //! Runtime clients read only the committed result; hosts read only core collision, which places
 //! each composition's collision generated from the kit's art in the same frame
 //! (`greyhaven_vale::kit_buildings`).
-use mmorpg_core::greyhaven_vale::kit_buildings;
+use mmorpg_greyhaven::greyhaven_vale::kit_buildings;
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -49,15 +49,6 @@ const FORT_PIECES: [&str; 13] = [
     "threshold",
 ];
 
-fn turn([x, z]: [i32; 2], quarters: u8) -> [i32; 2] {
-    match quarters % 4 {
-        0 => [x, z],
-        1 => [z, -x],
-        2 => [-x, -z],
-        _ => [-z, x],
-    }
-}
-
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (definition, scenery) = mmorpg_scenery::layout::exporter_input(std::env::args().nth(1))?;
     let mut compositions: Compositions = serde_json::from_str(include_str!(
@@ -100,7 +91,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             )
             .into());
         }
-        let half = turn(building.half, building.quarters).map(i32::abs);
+        let half = mmorpg_core::trig::turn_quarters(building.half, building.quarters).map(i32::abs);
         let bounds = mesh.bounds()?;
         if half != [bounds.half_extents[0], bounds.half_extents[2]] {
             return Err(format!(

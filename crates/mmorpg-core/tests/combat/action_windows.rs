@@ -1,6 +1,5 @@
 //! #379's concrete timing scenario: an authored 50 ms buffer and 200 ms actionable window,
-//! resolved on the authoritative 60 Hz tick (16⅔ ms) rather than rounded to 30 Hz. The
-//! effective boundaries are documented in `docs/ARCHITECTURE.md` (Simulation rate).
+//! resolved on the authoritative 60 Hz tick (16⅔ ms) rather than rounded to 30 Hz.
 use mmorpg_core::TICK_HZ;
 use mmorpg_core::action::{BlockReason, EdgeStatus, Window};
 
@@ -18,7 +17,9 @@ fn a_50_ms_buffer_and_200_ms_window_resolve_on_whole_60_hz_ticks() {
     assert_eq!(WINDOW.buffer_ticks(), 3);
     assert_eq!(WINDOW.open_after_ticks(), 12);
     assert_eq!(WINDOW.actionable_ticks(), 12);
-    let statuses: Vec<_> = (0..=26).map(|elapsed| WINDOW.status_at(elapsed)).collect();
+    let statuses: Vec<_> = (0..=26)
+        .map(|elapsed| WINDOW.ticks().status_at(elapsed))
+        .collect();
     let too_early = EdgeStatus::Blocked(BlockReason::TooEarly);
     let expired = EdgeStatus::Blocked(BlockReason::Expired);
     // Ticks 0–8 (0–133 ms after the anchor) are too early.

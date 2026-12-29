@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ArtPrefetch } from "../src/world/art-prefetch";
-import { isOutpostArea, kitNearArea, kitNearPoint, shelteredOutpost } from "../src/world/crater-streaming";
+import { isOutpostArea, kitNearPoint, shelteredOutpost } from "../src/world/crater-streaming";
 import type { PlacedKitSource } from "../src/world/placed-kit";
 
 const outpost = { id: 1, name: "Greyhaven Outpost", minXz: [-3500, -1300], maxXz: [3500, 5300] } as const;
@@ -25,8 +25,6 @@ test("placed kit downloads include near-rim art, not unrelated distant placement
     kit: "nature", entries: [], placements: [placement(x, z)],
     lods: () => { throw new Error("not used in proximity tests"); },
   });
-  expect(kitNearArea(source(45, 20), outpost, 100, 5000)).toBe(true);
-  expect(kitNearArea(source(170, 20), outpost, 100, 5000)).toBe(false);
   expect(kitNearPoint(source(45, 20), [0, 2000], 100, 6000)).toBe(true);
   expect(kitNearPoint(source(170, 20), [0, 2000], 100, 6000)).toBe(false);
   expect(kitNearPoint(source(170, 20), [12000, 2000], 100, 6000)).toBe(true);

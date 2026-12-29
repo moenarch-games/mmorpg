@@ -1,16 +1,12 @@
 //! Ramps (#59): Greyhaven's mill loading dock has a shallow cart ramp a player walks up and
 //! down, grounded on its slope, and a steep chute nobody can climb; both stand clear of every
 //! other collider, flush against the dock, and collide as their drawn wedges (#683).
+use crate::support::placed;
 
-use std::sync::Arc;
+use mmorpg_core::trig::facing::{EAST, SOUTH, WEST};
+use mmorpg_core::{RampRise, ZoneCommand, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale::{self, MILL_RAMPS, ids};
 
-use mmorpg_core::greyhaven_vale::{self, MILL_RAMPS, ids};
-use mmorpg_core::{RampRise, ZoneCommand, ZoneId, ZoneSimulation};
-
-/// Yaw 0 faces +Z; a quarter turn faces +X.
-const EAST: u16 = 16_384;
-const WEST: u16 = 49_152;
-const NORTH_FACING_PLUS_Z: u16 = 0;
 /// The dock stands on Millbrook Farm's terrace (#423).
 const TERRACE: f32 = greyhaven_vale::basin::TERRACE_Y as f32;
 
@@ -21,13 +17,9 @@ struct Walker {
 
 impl Walker {
     fn at(feet: [f32; 2]) -> Self {
-        let content = greyhaven_vale::content();
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-        zone.add_player(1).unwrap();
-        let mut state = zone.snapshot().unwrap();
-        state.players[0].position = [feet[0], TERRACE + 90.0, feet[1]];
+        let centre = [feet[0], TERRACE + 90.0, feet[1]];
         Self {
-            zone: ZoneSimulation::from_snapshot(state, content).unwrap(),
+            zone: placed(greyhaven_vale::content(), centre),
             sequence: 0,
         }
     }
@@ -112,7 +104,7 @@ fn nobody_climbs_the_steep_chute() {
     assert!(chute.slope_degrees() > 55.0);
     // 2 m north of the chute, walking south into it (+Z) for 3 s.
     let mut walker = Walker::at([8_250.0, 1_500.0]);
-    let path = walker.walk(NORTH_FACING_PLUS_Z, mmorpg_core::golden::t30(90) as _);
+    let path = walker.walk(SOUTH, mmorpg_core::golden::t30(90) as _);
     let [_, y, z] = *path.last().unwrap();
     assert!(
         z < 1_800.0 && y < TERRACE + 90.0 + 75.0,

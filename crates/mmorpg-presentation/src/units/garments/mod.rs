@@ -53,8 +53,7 @@ impl std::error::Error for GarmentError {}
 pub const MALE_STATURE_METRES: f64 = 1.8196;
 
 /// The model scale that draws a humanoid figure for a collision `height`: one factor for every
-/// figure (#1332). Each client used to fit each figure's own rest bounds to the height, which drew
-/// the woman as tall as the man, her head and held items about 10 % larger.
+/// figure (#1332).
 #[must_use]
 pub fn figure_scale(height: f64) -> f64 {
     height / MALE_STATURE_METRES
@@ -63,7 +62,7 @@ pub fn figure_scale(height: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::units::imported::{Figure, Hat};
+    use crate::units::imported::Figure;
     use std::collections::BTreeMap;
 
     /// A two-mesh library in the descriptor's shape.
@@ -300,16 +299,5 @@ mod tests {
         cache.sweep();
         assert!(cache.is_empty());
         assert_eq!(cache.work().evictions, 1);
-    }
-
-    #[test]
-    fn every_figure_draws_at_the_mans_scale() {
-        assert!((figure_scale(MALE_STATURE_METRES) - 1.).abs() < 1e-12);
-        // The headwear choice the outfit dresses by: the viewer's hood keeps the hood.
-        assert_eq!(
-            items::wardrobe(&items::RANGER_OUTFIT, [], Some(Some(Hat::Helm)))
-                .map(|worn| worn.len()),
-            Some(6)
-        );
     }
 }

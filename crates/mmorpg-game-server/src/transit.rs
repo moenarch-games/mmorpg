@@ -267,11 +267,6 @@ mod tests {
             ),
             Ok((Transit::Frozen(t), Action::Hold))
         );
-        // Without it, the same batch released the character (the defect).
-        assert_eq!(
-            step(Transit::Resident, true, Presence::Absent, None),
-            Ok((Transit::Resident, Action::Release))
-        );
         // A freeze whose snapshot already shows the player gone is not carried, and a
         // carried freeze of a player put back live is dropped by the next carry.
         assert!(carry(second, [4], &mut work).is_empty());

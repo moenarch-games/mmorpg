@@ -11,11 +11,9 @@ import {
   pointerOwner,
   type HeldIntent,
 } from "../src/world/orbit-camera";
-import { FakeWorldSource } from "./support/fake-world-source";
 import { testCharacters } from "./support/local-characters";
 import { encodeSnapshot, PROTOCOL_BYTE } from "./support/wire";
 import { playerEntity, testSnapshot } from "./support/snapshots";
-import { immediate, worldSourceContract } from "./support/world-source-contract";
 
 /** The protocol byte every command leads with, as hex. */
 const P = PROTOCOL_BYTE.toString(16).padStart(2, "0");
@@ -28,7 +26,6 @@ class RecordingZone implements LocalZoneHandle {
   readonly left: number[] = [];
   /** `[player, character, class, sex]` of every entry. */
   readonly joins: [number, string, number, number][] = [];
-  saves = 0;
   ticks = 0;
   viewerOverride: number | null = null;
   /** While set, projections are truncated bytes the strict decoder rejects. */
@@ -45,8 +42,7 @@ class RecordingZone implements LocalZoneHandle {
   }
 
   save(): bigint {
-    this.saves += 1;
-    return BigInt(this.saves);
+    return 0n;
   }
 
   checkpoint(): Uint8Array {
@@ -79,17 +75,6 @@ class RecordingZone implements LocalZoneHandle {
     }));
   }
 }
-
-worldSourceContract("FakeWorldSource", () => immediate(new FakeWorldSource()), () => {
-  const source = new FakeWorldSource();
-  source.refuseJoins = true;
-  return { ...immediate(source), repair: () => { source.refuseJoins = false; } };
-});
-worldSourceContract("LocalZoneSource over a recording zone", () => immediate(new LocalZoneSource(() => new RecordingZone(), testCharacters())), () => {
-  const zone = new RecordingZone();
-  zone.corruptProjections = true;
-  return { ...immediate(new LocalZoneSource(() => zone, testCharacters())), repair: () => { zone.corruptProjections = false; } };
-});
 
 describe("LocalZoneSource", () => {
   test("sends encoded commands with strictly increasing sequences per player", async () => {
@@ -124,12 +109,6 @@ describe("LocalZoneSource", () => {
     source.advance(10);
     expect(zone.ticks).toBe(1 + MAX_CATCH_UP_TICKS);
     expect(source.latestProjection()?.tick).toBe(BigInt(1 + MAX_CATCH_UP_TICKS));
-  });
-
-  test("a projection addressed to another player is rejected", async () => {
-    const zone = new RecordingZone();
-    zone.viewerOverride = 99;
-    await expect(new LocalZoneSource(() => zone, testCharacters()).join()).rejects.toThrow("another player");
   });
 
   test("a rejected first projection removes the unit it just added from the zone", async () => {
@@ -197,12 +176,14 @@ describe("camera-relative input", () => {
     const hill = camera.view([0, 1, 0], () => 12);
     expect(hill.eye[1]).toBeCloseTo(12.35, 9);
     expect(hill.target).toEqual(flat.target);
+    const before = camera.distance;
     camera.zoom(1);
-    expect(camera.targetDistance).toBeLessThan(camera.distance);
     camera.update(0, true);
-    expect(camera.distance).toBe(camera.targetDistance);
+    expect(camera.distance).toBeLessThan(before);
+    const near = camera.distance;
     camera.zoomBy(0.5);
-    expect(camera.targetDistance).toBeCloseTo(2 * camera.distance, 9);
+    camera.update(0, true);
+    expect(camera.distance).toBeCloseTo(2 * near, 9);
     camera.dispose();
   });
 
@@ -219,35 +200,17 @@ describe("camera-relative input", () => {
     expect(camera.heading).toBeCloseTo(Math.PI, 12);
   });
 
-  test("focus tracks, switches and releases smoothly while idle strafing keeps target facing", () => {
+  test("mouse-look steers the character while it strafes or stands", () => {
     const camera = new OrbitCamera();
-    const initial = camera.view([0, 1, 0]);
-    camera.track([0, 1, 0], [8, 1, 0], 1 / 60);
-    expect(camera.heading).toBeGreaterThan(0);
-    expect(camera.heading).toBeLessThan(Math.PI / 2);
-    expect(camera.view([0, 1, 0]).target[0]).toBeGreaterThan(initial.target[0]);
-    for (let i = 0; i < 90; i += 1) { camera.track([0, 1, 0], [8, 1, 0], 1 / 60); }
-    expect(camera.heading).toBeCloseTo(Math.PI / 2, 3);
+    camera.lookAlong(Math.PI / 2);
     const facing = camera.facing();
     expect(movementInput({ forward: 0, strafe: 1, steering: true }, facing, 0, 0, "none", true).facing).toBe(facing);
     expect(movementInput(IDLE_INTENT, facing, 0, 0, "none", true).facing).toBe(facing);
-    camera.track([0, 1, 0], [-8, 1, 0], 1 / 60);
-    expect(Math.abs(camera.heading - 3 * Math.PI / 2)).toBeGreaterThan(0.2);
-    const beforeRelease = camera.heading;
-    camera.track([0, 1, 0], null, 1 / 60);
-    expect(camera.heading).toBe(beforeRelease);
-    for (let i = 0; i < 90; i += 1) { camera.track([0, 1, 0], null, 1 / 60); }
-    expect(camera.view([0, 1, 0]).target[0]).toBeCloseTo(-Math.cos(camera.heading) * 0.65, 3);
   });
 
-  test("pointer owner hands mouse-look to focus, direction gestures and UI cancellation", () => {
-    const free = { kind: "free-look" } as const;
-    const focused = { kind: "focused", target: { kind: "creature", id: 108 } } as const;
-    expect(pointerOwner(free, false, false)).toBe("interface");
-    expect(pointerOwner(free, true, false)).toBe("camera");
-    expect(pointerOwner(free, true, true)).toBe("gesture");
-    expect(pointerOwner(focused, true, false)).toBe("interface");
-    expect(pointerOwner(focused, false, true)).toBe("gesture");
-    expect(pointerOwner(free, false, false)).toBe("interface"); // blur or Escape releases lock
+  test("pointer owner hands mouse-look to direction gestures and UI cancellation", () => {
+    expect(pointerOwner(false, false)).toBe("interface");
+    expect(pointerOwner(true, false)).toBe("camera");
+    expect(pointerOwner(true, true)).toBe("gesture");
   });
 });

@@ -9,8 +9,9 @@ use std::sync::Arc;
 use mmorpg_core::physics::{DebrisBody, PieceShape, Vec3i};
 use mmorpg_core::{
     CanonicalZoneSnapshot, CreatureId, CreatureSpawn, Debris, PropKind, WaterChannel, WaterVolume,
-    ZoneAreas, ZoneContent, ZoneId, ZoneSimulation, greyhaven_vale,
+    ZoneAreas, ZoneContent, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 use support::arena::{self, GRAVEYARD};
 
 /// Ticks per second.
@@ -62,9 +63,7 @@ fn zone(
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
     zone.add_player(1).unwrap();
     let mut state = zone.snapshot().unwrap();
-    #[allow(clippy::cast_possible_truncation)]
     let ground = content.definition().ground_at(at[0] as i32, at[1] as i32);
-    #[allow(clippy::cast_precision_loss)]
     let y = ground.max(greyhaven_vale::brook::SURFACE) as f32 + 90.0;
     state.players[0].position = [at[0], y, at[1]];
     edit(&mut state);
@@ -142,7 +141,6 @@ fn a_lid_in_the_brook_floats_drifts_downstream_and_beaches_where_it_ends() {
     // speed, downstream (the last segment runs east).
     let afloat = lid(&snapshots[usize::try_from(2 * HZ).unwrap()]).expect("the lid floats");
     let depth = afloat.position[1] - (surface + float_offset(PropKind::Barrel, 3.0));
-    #[allow(clippy::cast_precision_loss)]
     let current = greyhaven_vale::brook::CURRENT as f32 / HZ as f32;
     assert!(depth.abs() < 1.0, "the lid floats {depth} units off");
     assert!(

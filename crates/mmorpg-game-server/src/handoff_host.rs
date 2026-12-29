@@ -44,7 +44,7 @@ use mmorpg_characters::{CharacterLease, EntryBackend, StoreError};
 use mmorpg_control_plane::{HandoffAuthority, ZoneLease};
 use mmorpg_core::{
     CharacterId, CharacterLocation, CharacterTransfer, ClassChoice, Departure, PlayerId,
-    TransferId, ZoneId, ZoneSimulation,
+    TransferId, ZoneId,
 };
 use tokio::net::TcpListener;
 
@@ -71,6 +71,12 @@ const DEPARTURE_POLL: Duration = Duration::from_millis(50);
 pub trait ZoneInputs: Send + Sync + 'static {
     /// Whether the zones are served; host inputs need a serving host.
     fn serving(&self) -> bool;
+    /// Applies a trusted input to the zone itself, whatever its sessions are doing.
+    fn submit_to_zone(
+        &self,
+        id: &MatchId,
+        payload: &[u8],
+    ) -> impl Future<Output = Result<(), String>> + Send;
     /// Applies a trusted host input to `player`'s current connection.
     fn submit(
         &self,
@@ -84,6 +90,12 @@ pub trait ZoneInputs: Send + Sync + 'static {
 impl ZoneInputs for LiveMatchHost<ZoneGameServerAdapter> {
     fn serving(&self) -> bool {
         self.is_serving()
+    }
+
+    async fn submit_to_zone(&self, id: &MatchId, payload: &[u8]) -> Result<(), String> {
+        self.submit_match_input(id, payload)
+            .await
+            .map_err(|error| error.to_string())
     }
 
     async fn submit(
@@ -119,6 +131,16 @@ pub struct LocalZone {
     pub channel: HandoffChannel,
 }
 
+/// A departure this host could not settle yet: its player stays frozen until it is.
+#[derive(Clone)]
+struct Unsettled {
+    zone: ZoneId,
+    player: PlayerId,
+    lease: CharacterLease,
+    /// Where the session goes if the destination accepted.
+    redirect: Redirect,
+}
+
 #[derive(Clone)]
 struct Inbound {
     transfer: CharacterTransfer,
@@ -134,7 +156,7 @@ struct Inbound {
 pub const ARRIVAL_CLAIM_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// How soon an expired arrival is looked at again while its source has not retired, or while the
-/// character store could not be reached.
+/// handoff authority or the character store could not be reached.
 const ARRIVAL_RECHECK: Duration = Duration::from_secs(5);
 
 /// The characters a handoff host's zones hold, as its transfers use them
@@ -154,16 +176,6 @@ pub trait HostCharacters: Send + 'static {
         id: &MatchId,
         player: PlayerId,
     ) -> Result<Option<CharacterLease>, String>;
-    /// The departing character's offer is out: it is between hosts until the
-    /// offer settles, neither live nor writable here.
-    fn set_aside(&mut self, id: &MatchId, player: PlayerId) {
-        let _ = (id, player);
-    }
-    /// The departure settled: `Some` when the character is this zone's again,
-    /// `None` when the destination holds it.
-    fn settle(&mut self, id: &MatchId, player: PlayerId, kept: Option<CharacterLease>) {
-        let _ = (id, player, kept);
-    }
     /// Destination, before the arrival goes live: binds the accepted arrival to
     /// the claiming session. Returns the host inputs the session needs first
     /// (the character's reward receipts).
@@ -193,7 +205,7 @@ impl<B: EntryBackend + Send + 'static> HostCharacters for DevCharacterStorage<B>
         _zone: ZoneId,
         step: impl FnOnce(&mut dyn HandoffStore) -> T,
     ) -> Result<T, String> {
-        Ok(step(self))
+        Ok(step(&mut self.store))
     }
 
     fn session_lease(
@@ -202,20 +214,6 @@ impl<B: EntryBackend + Send + 'static> HostCharacters for DevCharacterStorage<B>
         player: PlayerId,
     ) -> Result<Option<CharacterLease>, String> {
         Ok(self.leases.get(&(id.clone(), player)).cloned())
-    }
-
-    /// The lease leaves the live set while the offer is out: a save pass in
-    /// between must not take it for a lost session and release it.
-    fn set_aside(&mut self, id: &MatchId, player: PlayerId) {
-        self.leases.remove(&(id.clone(), player));
-    }
-
-    fn settle(&mut self, id: &MatchId, player: PlayerId, kept: Option<CharacterLease>) {
-        let key = (id.clone(), player);
-        match kept {
-            Some(lease) => self.leases.insert(key, lease),
-            None => self.leases.remove(&key),
-        };
     }
 
     fn adopt_arrival(
@@ -261,9 +259,8 @@ pub struct HandoffHost<
     inbound: Mutex<BTreeMap<TransferId, Inbound>>,
     /// The inbound transfers by the deadline their client has to claim them (#1146).
     arrivals: Mutex<ArrivalDeadlines<TransferId>>,
-    /// Accepted departures whose retirement this host could not confirm yet
-    /// (#1096): the zone and the redirect their frozen sessions still wait for.
-    unretired: Mutex<BTreeMap<TransferId, (ZoneId, CharacterId, Redirect)>>,
+    /// Departures whose outcome this host could not settle yet, accepted (#1096) or not.
+    unsettled: Mutex<BTreeMap<TransferId, Unsettled>>,
     link_timeout: Duration,
     next_transfer: AtomicU64,
     /// Departure polls and the destination links that failed to connect (#1152).
@@ -304,7 +301,7 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> HandoffHost<S, Z, L> {
             sessions: Mutex::default(),
             inbound: Mutex::default(),
             arrivals: Mutex::default(),
-            unretired: Mutex::default(),
+            unsettled: Mutex::default(),
             link_timeout,
             // Transfer IDs only need to be unique; start at a random point.
             next_transfer: AtomicU64::new(RandomState::new().hash_one(std::process::id())),
@@ -452,13 +449,13 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> HandoffHost<S, Z, L> {
         if !self.host.serving() {
             return;
         }
-        self.retry_retirements();
+        self.settle_departures();
         self.expire_arrivals(Instant::now());
         // The operator's gauges (#1358): two stores per poll, off the zone tick.
         for (gauge, waiting) in [
             (
-                &self.counters.awaiting_retirement,
-                lock(&self.unretired).map(|u| u.len()),
+                &self.counters.unsettled_departures,
+                lock(&self.unsettled).map(|u| u.len()),
             ),
             (
                 &self.counters.awaiting_claim,
@@ -526,40 +523,60 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> HandoffHost<S, Z, L> {
         });
     }
 
-    /// Source: confirms the retirements that failed after their destination
-    /// accepted (#1096). The destination owns those characters whatever
-    /// happens here; this releases their frozen sessions to it.
-    fn retry_retirements(&self) {
-        let Ok(pending) = lock(&self.unretired).map(|unretired| unretired.clone()) else {
+    /// Source: settles the departures an earlier poll could not, from their handoff records.
+    /// An accepted one releases its frozen session to the destination, which owns the
+    /// character whatever happens here (#1096). One nobody accepted puts its player back.
+    fn settle_departures(&self) {
+        let Ok(pending) = lock(&self.unsettled).map(|unsettled| unsettled.clone()) else {
             return;
         };
-        for (transfer_id, (zone_id, character, redirect)) in pending {
-            let Some(zone) = self.zones.get(&zone_id) else {
+        for (transfer_id, departure) in pending {
+            let Some(zone) = self.zones.get(&departure.zone) else {
                 continue;
             };
-            let mut live = self.live(zone, None);
-            live.redirect = Some(redirect);
-            let retired = lock(&self.storage).and_then(|mut storage| {
+            let epoch = lock(&self.sessions).ok().and_then(|sessions| {
+                sessions
+                    .get(&(zone.match_id.clone(), departure.player))
+                    .copied()
+            });
+            let mut live = self.live(zone, Some((departure.player, epoch.unwrap_or_default())));
+            live.redirect = Some(departure.redirect.clone());
+            let settled = lock(&self.storage).and_then(|mut storage| {
                 let mut authority = lock(&self.authority)?;
-                storage
-                    .with_store(zone_id, |store| {
-                        retire_outbound(
+                let outcome = storage
+                    .with_store(departure.zone, |store| {
+                        reconcile_outbound(
                             &mut live,
                             store,
                             &mut **authority,
                             &zone.lease,
-                            &character,
+                            &departure.lease.character_id,
                             transfer_id,
                         )
                     })?
-                    .map_err(message)
+                    .map_err(message)?;
+                self.settled(zone, departure.player, &outcome)
             });
-            if retired.is_ok()
-                && let Ok(mut unretired) = lock(&self.unretired)
+            if settled.is_ok()
+                && let Ok(mut unsettled) = lock(&self.unsettled)
             {
-                unretired.remove(&transfer_id);
+                unsettled.remove(&transfer_id);
             }
         }
+    }
+
+    /// A departure has its outcome: a retired character is the destination's, and its session
+    /// here is over.
+    fn settled(
+        &self,
+        zone: &LocalZone,
+        player: PlayerId,
+        outcome: &OutboundOutcome,
+    ) -> Result<(), String> {
+        if *outcome == OutboundOutcome::Retired {
+            lock(&self.sessions)?.remove(&(zone.match_id.clone(), player));
+        }
+        Ok(())
     }
 
     /// Destination: gives up the arrivals whose client did not claim them by their deadline
@@ -599,9 +616,13 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> HandoffHost<S, Z, L> {
             Ok(())
         };
         if let Some(lease) = &inbound.lease {
-            let retired = source_retired(&mut **lock(&self.authority)?, transfer_id);
-            if !retired.map_err(message)? {
-                return recheck(self);
+            let retired = lock(&self.authority).and_then(|mut authority| {
+                source_retired(&mut **authority, transfer_id).map_err(message)
+            });
+            // An authority that cannot answer is asked again, like one that says "not yet".
+            if !matches!(retired, Ok(true)) {
+                recheck(self)?;
+                return retired.map(|_| ());
             }
             match storage.release_arrival(inbound.transfer.record.location.zone_id, lease) {
                 Ok(()) => {}
@@ -682,7 +703,6 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> HandoffHost<S, Z, L> {
             // offering to this host at the same moment, and its link handler here needs both
             // guards, as do this host's claims and saves. The frozen character is neither
             // live nor writable meanwhile (its handoff is pending in the store).
-            storage.set_aside(&zone.match_id, due.player);
             drop(authority);
             drop(storage);
             let offered = self.runtime.block_on(self.links.offer(
@@ -725,23 +745,26 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> HandoffHost<S, Z, L> {
                 ),
             })
             .unwrap_or_else(|error| Err(HandoffError::Host(error)));
-        if offered.is_ok() || outcome == Ok(OutboundOutcome::Retired) {
-            // The destination holds the character's lease now.
-            storage.settle(&zone.match_id, due.player, None);
-            lock(&self.sessions)?.remove(&key);
-        } else if remote {
-            // Still this host's character: its lease is live here again.
-            storage.settle(&zone.match_id, due.player, Some(lease.clone()));
-        }
-        if offered.is_ok()
-            && outcome.is_err()
-            && let Some(redirect) = live.redirect.clone()
-        {
-            // Accepted, but the retirement is unconfirmed: confirm it on a later poll.
-            lock(&self.unretired)?.insert(
-                transfer_id,
-                (zone.lease.zone_id, lease.character_id.clone(), redirect),
-            );
+        match &outcome {
+            Ok(outcome) => self.settled(zone, due.player, outcome)?,
+            // Accepted or not, the outcome is unconfirmed: a later poll settles it.
+            Err(_) => {
+                if offered.is_ok() {
+                    self.settled(zone, due.player, &OutboundOutcome::Retired)?;
+                }
+                lock(&self.unsettled)?.insert(
+                    transfer_id,
+                    Unsettled {
+                        zone: source_zone,
+                        player: due.player,
+                        lease,
+                        redirect: Redirect {
+                            destination: destination_zone,
+                            route: route.session.clone(),
+                        },
+                    },
+                );
+            }
         }
         drop(authority);
         drop(storage);
@@ -923,7 +946,15 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> TransferZone for LiveZo
         let (player, _) = self
             .session
             .ok_or_else(|| HandoffError::Host("no session to restore".into()))?;
-        self.submit(&take_back_input(transfer_id))?;
+        // To the zone, not the session: its player may have disconnected or left meanwhile.
+        self.handoffs
+            .runtime
+            .block_on(
+                self.handoffs
+                    .host
+                    .submit_to_zone(&self.zone.match_id, &take_back_input(transfer_id)),
+            )
+            .map_err(HandoffError::Host)?;
         Ok(player)
     }
 
@@ -942,11 +973,9 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> TransferZone for LiveZo
                 Err(HandoffError::Invalid("a different transfer has this ID"))
             };
         }
-        // Validate against this zone's content without touching the live zone.
+        // Validate against this zone's content without touching the live zone, or building one.
         let zone_id = self.zone_id();
-        let mut scratch =
-            ZoneSimulation::with_content(zone_id, mmorpg_core::content_for_zone(zone_id))?;
-        scratch.stage_transfer(transfer.clone())?;
+        transfer.validate(zone_id, &mmorpg_greyhaven::content_for_zone(zone_id))?;
         self.inbound()?.insert(
             transfer_id,
             Inbound {
@@ -957,11 +986,6 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> TransferZone for LiveZo
         );
         crate::crash_point::reached("destination-staged");
         Ok(())
-    }
-
-    fn has_staged(&self, transfer_id: TransferId) -> bool {
-        self.inbound()
-            .is_ok_and(|inbound| inbound.contains_key(&transfer_id))
     }
 
     fn discard(&mut self, transfer_id: TransferId) {
@@ -986,17 +1010,15 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> TransferZone for LiveZo
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(feature = "postgres")]
 pub(crate) use postgres_host::purge_settled_handoffs;
 #[cfg(feature = "postgres")]
-pub use postgres_host::{HandoffHostConfig, serve_handoff_character_host};
+pub use {crate::persistence::serve_handoff_character_host, postgres_host::HandoffHostConfig};
 
 #[cfg(feature = "postgres")]
 mod postgres_host {
-    use std::collections::BTreeMap;
-    use std::error::Error;
     use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -1004,12 +1026,9 @@ mod postgres_host {
     use mmorpg_control_plane::HostId;
     use mmorpg_control_plane::postgres::PostgresHandoffs;
     use mmorpg_core::ZoneId;
-    use tokio::sync::mpsc;
 
-    use super::ZoneRoute;
     use crate::dev_characters::message;
-
-    type HostResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
+    use crate::persistence::HandoffSettings;
 
     /// A trusted-LAN zone host whose zone grants, journals, characters and
     /// handoff records live in one PostgreSQL database shared with its peer
@@ -1018,17 +1037,10 @@ mod postgres_host {
         pub database_url: String,
         pub host_id: HostId,
         pub zone_ids: Vec<ZoneId>,
-        /// Where this host's transfer link listens, `host:port`.
-        pub link_address: String,
-        /// How to reach the hosts of other zones.
-        pub routes: BTreeMap<ZoneId, ZoneRoute>,
+        pub handoff: HandoffSettings,
         pub reconnect_grace_ticks: u64,
         /// Zone grant lifetime; grants renew every third of it.
         pub grant_ttl: Duration,
-        /// Bounds every database statement and link request.
-        pub timeout: Duration,
-        /// How long an emptied Redbrand Depths run stays resumable (#404).
-        pub depths_grace: Duration,
         /// The operator vouches that this host ID's previous process is stopped, so its
         /// unexpired grants are taken back at once (`MMORPG_CONFIRM_SOURCE_STOPPED=1`).
         pub confirmed_stopped: bool,
@@ -1041,39 +1053,6 @@ mod postgres_host {
         /// The storage limits, pacing and checkpoint store both durable hosts read
         /// (`MMORPG_*`, [`crate::settings::DurableSettings`]).
         pub durable: crate::settings::DurableSettings,
-    }
-
-    /// Serves the configured zones durably (journals, checkpoints, character
-    /// commits fenced by the zone grants) and hands characters to and from the
-    /// peer hosts. A restart recovers the zones from their checkpoints and
-    /// journals.
-    pub async fn serve_handoff_character_host(
-        config: HandoffHostConfig,
-        transport: game_server::MatchHostWebTransportConfig,
-        status: game_server::MatchHostStatusConfig,
-        shutdown: mpsc::Receiver<()>,
-    ) -> HostResult<()> {
-        crate::persistence::serve_trusted_lan_host(
-            config.database_url,
-            config.host_id,
-            config.zone_ids,
-            config.reconnect_grace_ticks,
-            config.grant_ttl,
-            config.confirmed_stopped,
-            config.checkpoint_directory,
-            crate::persistence::HandoffSettings {
-                link_address: config.link_address,
-                routes: config.routes,
-                timeout: config.timeout,
-                depths_grace: config.depths_grace,
-            },
-            config.invites,
-            config.durable,
-            transport,
-            status,
-            shutdown,
-        )
-        .await
     }
 
     /// How long settled handoff records stay (#1146): a lost step of a settled transfer can be
@@ -1121,6 +1100,10 @@ mod postgres_host {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use crate::handoff_host::serve_handoff_character_host;
+        use crate::test_database::Database;
+        use std::collections::BTreeMap;
+        use tokio::sync::mpsc;
 
         /// #1142: a serving host never migrates; it refuses a database whose
         /// schema is behind this build, naming the migration step. Needs
@@ -1128,30 +1111,10 @@ mod postgres_host {
         /// databases); skipped without it.
         #[tokio::test]
         async fn a_serving_host_refuses_a_schema_it_would_have_to_migrate() {
-            let Ok(url) = std::env::var("MMORPG_CHARACTERS_POSTGRES_URL") else {
+            let Some(database) = Database::create("mmorpg_unmigrated", |_| {}) else {
                 return;
             };
-            let name = format!(
-                "mmorpg_unmigrated_{}_{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
-            );
-            let mut scratch = url::Url::parse(&url).unwrap();
-            scratch.set_path(&format!("/{name}"));
-            let scratch = scratch.to_string();
-            let admin_url = url.clone();
-            let create = name.clone();
-            tokio::task::spawn_blocking(move || {
-                let mut admin = mmorpg_postgres::connect(&admin_url).unwrap();
-                admin
-                    .batch_execute(&format!("CREATE DATABASE {create}"))
-                    .unwrap();
-            })
-            .await
-            .unwrap();
+            let scratch = database.url.clone();
 
             let serve = |database_url: String| async move {
                 let (_stop, shutdown) = mpsc::channel(1);
@@ -1160,12 +1123,14 @@ mod postgres_host {
                         database_url,
                         host_id: HostId::new("unmigrated-host").unwrap(),
                         zone_ids: vec![ZoneId::new(901)],
-                        link_address: "127.0.0.1:0".into(),
-                        routes: BTreeMap::new(),
+                        handoff: HandoffSettings {
+                            link_address: "127.0.0.1:0".into(),
+                            routes: BTreeMap::new(),
+                            timeout: Duration::from_secs(5),
+                            depths_grace: Duration::from_secs(1),
+                        },
                         reconnect_grace_ticks: 1,
                         grant_ttl: Duration::from_secs(3),
-                        timeout: Duration::from_secs(5),
-                        depths_grace: Duration::from_secs(1),
                         confirmed_stopped: false,
                         checkpoint_directory: Some(
                             std::env::temp_dir()
@@ -1209,7 +1174,7 @@ mod postgres_host {
 
             // One migration behind: refused, and the database is left as it was.
             let behind = scratch.clone();
-            let lock_url = url.clone();
+            let lock_url = std::env::var("MMORPG_CHARACTERS_POSTGRES_URL").unwrap();
             tokio::task::spawn_blocking(move || {
                 // Migrations create cluster-wide roles: one test database at a time
                 // (the lock the transfer tests take, #1139).
@@ -1252,15 +1217,6 @@ mod postgres_host {
             .await
             .unwrap();
             assert_eq!(applied, Some(previous));
-
-            tokio::task::spawn_blocking(move || {
-                let mut admin = mmorpg_postgres::connect(&url).unwrap();
-                admin
-                    .batch_execute(&format!("DROP DATABASE {name} WITH (FORCE)"))
-                    .unwrap();
-            })
-            .await
-            .unwrap();
         }
     }
 }

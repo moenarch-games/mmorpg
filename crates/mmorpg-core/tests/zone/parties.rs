@@ -1,21 +1,19 @@
 //! Party rewards (#404, Atlas 5.3.6 and 5.4.5): a tapper's eligible party members share kill
 //! XP, kill-objective credit and loot eligibility, while strangers and members out of range
 //! get nothing; stale directory views fail closed.
-use crate::support;
+use crate::support::{self, command, kill, restore};
 
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CanonicalZoneSnapshot, CreatureId, CreatureLife, EntityRef, ErrorCode, ItemId, LootClaim,
-    LootOutcome, LootTable, Npc, NpcId, NpcRole, PartyMember, PartyRoster, PartyState, Quest,
-    QuestEntry, QuestId, QuestObjective, QuestRewards, ZoneCommand, ZoneEvent, ZoneId,
-    ZoneSimulation,
+    CanonicalZoneSnapshot, CreatureId, EntityRef, ErrorCode, ItemId, LootOutcome, LootTable, Npc,
+    NpcId, NpcRole, PartyMember, PartyRoster, PartyState, Quest, QuestEntry, QuestId,
+    QuestObjective, QuestRewards, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
 };
 use support::arena::{self, WOLF};
 
 const FUR: ItemId = ItemId::new(1);
 const CREATURE: CreatureId = CreatureId::new(1);
-const TARGET: EntityRef = EntityRef::Creature(CREATURE);
 const HUNT: QuestId = QuestId::new(1);
 const LEADER: u32 = 1;
 const MATE: u32 = 2;
@@ -103,42 +101,6 @@ fn zone() -> ZoneSimulation {
     zone
 }
 
-fn restore(zone: &mut ZoneSimulation, change: impl FnOnce(&mut CanonicalZoneSnapshot)) {
-    let mut state = zone.snapshot().unwrap();
-    change(&mut state);
-    *zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
-}
-
-fn command(zone: &mut ZoneSimulation, player: u32, command: ZoneCommand) {
-    let sequence = zone
-        .snapshot()
-        .unwrap()
-        .players
-        .iter()
-        .find(|record| record.player_id == player)
-        .unwrap()
-        .last_sequence
-        + 1;
-    zone.apply_command(player, sequence, command).unwrap();
-}
-
-fn kill(zone: &mut ZoneSimulation) -> LootClaim {
-    command(zone, LEADER, ZoneCommand::SelectTarget(Some(TARGET)));
-    for _ in 0..180 {
-        if let Some(swing) = arena::swing_at(zone, LEADER, TARGET) {
-            command(zone, LEADER, swing);
-        }
-        zone.advance_tick().unwrap();
-        if let CreatureLife::Corpse { died_at } = zone.snapshot().unwrap().creatures[0].life {
-            return LootClaim {
-                creature: CREATURE,
-                died_at,
-            };
-        }
-    }
-    panic!("the wolf did not die");
-}
-
 fn player_view(zone: &ZoneSimulation, player: u32) -> mmorpg_core::CanonicalPlayerSnapshot {
     zone.snapshot()
         .unwrap()
@@ -156,18 +118,23 @@ fn experience(zone: &ZoneSimulation, player: u32) -> u32 {
     player_view(zone, player).combat.experience
 }
 
+/// The zone with the leader and the mate in one party.
+fn partied_zone() -> ZoneSimulation {
+    let mut zone = zone();
+    for player in [LEADER, MATE] {
+        assert!(
+            zone.apply_party_state(player, party(5, LEADER, MATE))
+                .unwrap()
+        );
+    }
+    zone
+}
+
 #[test]
 fn a_shared_kill_credits_party_members_once_and_leaves_strangers_out() {
-    let mut zone = zone();
-    assert!(
-        zone.apply_party_state(LEADER, party(5, LEADER, MATE))
-            .unwrap()
-    );
-    assert!(
-        zone.apply_party_state(MATE, party(5, LEADER, MATE))
-            .unwrap()
-    );
-    kill(&mut zone);
+    mmorpg_greyhaven::install();
+    let mut zone = partied_zone();
+    kill(&mut zone, 1);
 
     for member in [LEADER, MATE] {
         assert_eq!(
@@ -195,15 +162,8 @@ fn a_shared_kill_credits_party_members_once_and_leaves_strangers_out() {
 
 #[test]
 fn a_member_out_of_range_or_with_a_view_not_yet_updated_shares_nothing() {
-    let mut zone = zone();
-    assert!(
-        zone.apply_party_state(LEADER, party(5, LEADER, MATE))
-            .unwrap()
-    );
-    assert!(
-        zone.apply_party_state(MATE, party(5, LEADER, MATE))
-            .unwrap()
-    );
+    mmorpg_greyhaven::install();
+    let mut zone = partied_zone();
     restore(&mut zone, |state| {
         let mate = state
             .players
@@ -212,7 +172,7 @@ fn a_member_out_of_range_or_with_a_view_not_yet_updated_shares_nothing() {
             .unwrap();
         mate.position = mmorpg_core::physics::from_units([9_000, 90, 0]);
     });
-    kill(&mut zone);
+    kill(&mut zone, 1);
     assert_eq!(progress(&zone, MATE), 0);
     assert_eq!(experience(&zone, MATE), 0);
 
@@ -222,22 +182,15 @@ fn a_member_out_of_range_or_with_a_view_not_yet_updated_shares_nothing() {
         zone.apply_party_state(LEADER, party(5, LEADER, MATE))
             .unwrap()
     );
-    kill(&mut zone);
+    kill(&mut zone, 1);
     assert_eq!(progress(&zone, MATE), 0);
 }
 
 #[test]
 fn party_members_can_claim_the_corpse_and_strangers_cannot() {
-    let mut zone = zone();
-    assert!(
-        zone.apply_party_state(LEADER, party(5, LEADER, MATE))
-            .unwrap()
-    );
-    assert!(
-        zone.apply_party_state(MATE, party(5, LEADER, MATE))
-            .unwrap()
-    );
-    let claim = kill(&mut zone);
+    mmorpg_greyhaven::install();
+    let mut zone = partied_zone();
+    let claim = kill(&mut zone, 1);
 
     assert!(
         zone.snapshot_for_player(MATE)
@@ -282,8 +235,60 @@ fn party_members_can_claim_the_corpse_and_strangers_cannot() {
     assert_eq!(leader.copper, 0);
 }
 
+/// A collect quest's drop is its tapper's alone (5.4.5): a mate who loots first leaves it.
+#[test]
+fn a_mate_who_loots_first_leaves_the_tapper_its_quest_item() {
+    const PELT: ItemId = ItemId::new(10);
+    const HIDES: QuestId = QuestId::new(2);
+    mmorpg_greyhaven::install();
+    let zone = zone();
+    let mut quests = zone.content().quests().to_vec();
+    quests.push(Quest {
+        id: HIDES,
+        objectives: vec![QuestObjective::Collect {
+            item: PELT,
+            count: 1,
+            source: WOLF,
+        }],
+        ..quests[0].clone()
+    });
+    let content = zone.content().as_ref().clone().with_quests(quests).unwrap();
+    let mut state = zone.snapshot().unwrap();
+    state.content_revision = content.revision();
+    state.players[0].quests.entries.push(QuestEntry {
+        quest: HIDES,
+        progress: Default::default(),
+    });
+    let mut zone = ZoneSimulation::from_snapshot(state, Arc::new(content)).unwrap();
+    for player in [LEADER, MATE] {
+        zone.apply_party_state(player, party(5, LEADER, MATE))
+            .unwrap();
+    }
+    let claim = kill(&mut zone, 1);
+    restore(&mut zone, |state| {
+        for player in &mut state.players {
+            player.position = state.creatures[0].position;
+        }
+    });
+
+    command(&mut zone, MATE, ZoneCommand::Loot(claim));
+    zone.advance_tick().unwrap();
+    let mate = player_view(&zone, MATE);
+    assert!(mate.copper > 0);
+    assert_eq!(mate.inventory.count(PELT), 0);
+
+    // The corpse survives a restart with only the quest item left on it.
+    restore(&mut zone, |_| {});
+    command(&mut zone, LEADER, ZoneCommand::Loot(claim));
+    zone.advance_tick().unwrap();
+    let leader = player_view(&zone, LEADER);
+    assert_eq!((leader.copper, leader.inventory.count(PELT)), (0, 1));
+    assert_eq!(zone.snapshot().unwrap().creatures[0].loot, None);
+}
+
 #[test]
 fn stale_party_views_fail_closed_and_the_canonical_view_round_trips() {
+    mmorpg_greyhaven::install();
     let mut zone = zone();
     assert!(
         zone.apply_party_state(LEADER, party(5, LEADER, MATE))
@@ -319,16 +324,9 @@ fn stale_party_views_fail_closed_and_the_canonical_view_round_trips() {
 
 #[test]
 fn removing_a_player_drops_its_party_view_and_passes_a_corpse_to_the_party() {
-    let mut zone = zone();
-    assert!(
-        zone.apply_party_state(LEADER, party(5, LEADER, MATE))
-            .unwrap()
-    );
-    assert!(
-        zone.apply_party_state(MATE, party(5, LEADER, MATE))
-            .unwrap()
-    );
-    kill(&mut zone);
+    mmorpg_greyhaven::install();
+    let mut zone = partied_zone();
+    kill(&mut zone, 1);
     assert!(zone.remove_player(LEADER));
     assert_eq!(zone.party_revision(LEADER), 0);
     let state = zone.snapshot().unwrap();
@@ -356,14 +354,9 @@ fn restored_without_players(zone: &ZoneSimulation) -> CanonicalZoneSnapshot {
 
 #[test]
 fn a_playerless_snapshot_equals_restoring_and_removing_every_player() {
-    let mut zone = zone();
-    for player in [LEADER, MATE] {
-        assert!(
-            zone.apply_party_state(player, party(5, LEADER, MATE))
-                .unwrap()
-        );
-    }
-    kill(&mut zone);
+    mmorpg_greyhaven::install();
+    let mut zone = partied_zone();
+    kill(&mut zone, 1);
     // Players select each other, so departures clear selections too.
     command(
         &mut zone,

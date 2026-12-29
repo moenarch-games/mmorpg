@@ -15,16 +15,16 @@ const ROOF_WOOD: u32 = 0x6d4a2d;
 const STONE: u32 = 0xaaa396;
 const STONE_DARK: u32 = 0x7c766c;
 const STONE_LIGHT: u32 = 0xc7c0b0;
-const WOOD: u32 = 0x8d6641;
-const DARK: u32 = 0x5f4430;
+pub(crate) const WOOD: u32 = 0x8d6641;
+pub(crate) const DARK: u32 = 0x5f4430;
 const LIGHT: u32 = 0xb08a5b;
-const IRON: u32 = 0x55585e;
+pub(crate) const IRON: u32 = 0x55585e;
 const BARN: u32 = 0x9b3b2c;
 const TRIM: u32 = 0xefe6d2;
 const WINDOW: u32 = 0x2e3a4a;
 const WINDOW_LIT: u32 = 0xf2c46a;
 const DOOR: u32 = 0x4a3222;
-const CANVAS: u32 = 0xd9cbad;
+pub(crate) const CANVAS: u32 = 0xd9cbad;
 const BANNER: u32 = 0x2f5f8f;
 const RUNE: u32 = 0x7fe6ff;
 const GLOW: u32 = 0xffd98a;
@@ -164,15 +164,7 @@ fn target(s: &Scenery, g: &TerrainGrid, p: &Prop) -> [f64; 2] {
     if count > 0. {
         plaza = plaza.map(|v| v / count);
     }
-    if matches!(
-        p.kind,
-        PropKind::Keep
-            | PropKind::Inn
-            | PropKind::Smithy
-            | PropKind::House
-            | PropKind::Well
-            | PropKind::Waystone
-    ) {
+    if matches!(p.kind, PropKind::Keep | PropKind::Smithy | PropKind::House) {
         return plaza;
     }
     let (x, z) = (metres(p.position[0]), metres(p.position[2]));
@@ -695,13 +687,11 @@ fn brook_turf() -> Geometry {
 }
 
 /// Short brook turf and woodland ferns are shared instanced, walk-through scenery.
-/// The isolated six-blade pyramid clumps elsewhere in Greyhaven are intentionally
-/// omitted; saved Outpost grass placements and gameplay collision are unchanged.
 pub(crate) fn ground_cover(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) {
     if !s.greyhaven() {
         return;
     }
-    use mmorpg_core::greyhaven_vale::{SPAWN_PLAZA, VALE_BOUNDS};
+    use mmorpg_greyhaven::greyhaven_vale::{SPAWN_PLAZA, VALE_BOUNDS};
 
     let blade = blade();
     let bank_grass = brook_turf();
@@ -710,8 +700,7 @@ pub(crate) fn ground_cover(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) {
         let angle = i as f64 * TAU / 8.;
         let reach = 0.55 + 0.05 * f64::from(i % 3);
         let spine = |t: f64| [0., 0.48 * (t * PI * 0.9).sin(), reach * t];
-        // Small paired leaflets follow an arched stem rather than one broad spike.
-        // Reuse the existing blade primitive and one shared mesh for every plant.
+        // Small paired leaflets follow an arched stem.
         for segment in 0..5 {
             let a = spine(f64::from(segment) / 5.);
             let z = spine(f64::from(segment + 1) / 5.);
@@ -757,7 +746,7 @@ pub(crate) fn ground_cover(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) {
             .iter()
             .filter(|mesh| {
                 // The mill and the world dressing's rocks (#683) stand on the bank.
-                mmorpg_core::greyhaven_vale::fort::BROOK_MILL.contains(&mesh.id)
+                mmorpg_greyhaven::greyhaven_vale::fort::BROOK_MILL.contains(&mesh.id)
                     || crate::world_dressing::stand_in(s, mesh.id).is_some()
                     || crate::world_dressing::own_collider(s, mesh.id)
             })
@@ -779,7 +768,7 @@ pub(crate) fn ground_cover(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) {
             }),
     );
 
-    let bank_channels: Vec<_> = mmorpg_core::greyhaven_vale::brook::waters()
+    let bank_channels: Vec<_> = mmorpg_greyhaven::greyhaven_vale::brook::waters()
         .into_iter()
         .filter_map(|water| water.channel)
         .map(|mut channel| {
@@ -808,14 +797,14 @@ pub(crate) fn ground_cover(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) {
     );
     for ([x, z], seed) in roots {
         if !VALE_BOUNDS.contains(x, z)
-            || mmorpg_core::greyhaven_vale::beyond_core(x, z) > 0
+            || mmorpg_greyhaven::greyhaven_vale::beyond_core(x, z) > 0
             || (SPAWN_PLAZA.contains(x, z) && !in_brook_cover(x, z))
             || s.road_distance([x, z]) < if in_brook_cover(x, z) { 35 } else { 240 }
             || s.water_distance_within([x, z], 230) < if in_brook_cover(x, z) { 100 } else { 230 }
             || if in_brook_cover(x, z) {
                 bank_channels.iter().any(|channel| channel.contains(x, z))
             } else {
-                mmorpg_core::greyhaven_vale::brook::wet_ground(x, z)
+                mmorpg_greyhaven::greyhaven_vale::brook::wet_ground(x, z)
             }
             || s.farmland().iter().any(|field| field.distance([x, z]) == 0)
             || s.terrain_holes
@@ -827,12 +816,13 @@ pub(crate) fn ground_cover(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) {
 
         let c = ((x - g.origin[0]).div_euclid(g.step) as usize).min(g.columns - 1);
         let r = ((z - g.origin[1]).div_euclid(g.step) as usize).min(g.rows - 1);
-        let (density, wooded) = match g.biomes[r * g.columns + c].name() {
-            "woods" => (0.92, true),
-            "meadow" => (0.56, false),
-            "hub" => (0.42, false),
-            "hollow" => (0.34, false),
-            "shore" | "foothills" | "plaza" if in_brook_cover(x, z) => (0.8, false),
+        let wooded = match g.biomes[r * g.columns + c].name() {
+            "woods" => true,
+            "meadow" | "hub" | "hollow" | "shore" | "foothills" | "plaza"
+                if in_brook_cover(x, z) =>
+            {
+                false
+            }
             _ => continue,
         };
         let density = if in_brook_cover(x, z) {
@@ -840,12 +830,8 @@ pub(crate) fn ground_cover(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) {
             let patch = noise(metres(x), metres(z), 4.2, 51392.);
             let glade = noise(metres(x), metres(z), 15., 51393.);
             ((patch - 0.22) * 3.5).clamp(0., 1.) * (0.75 + glade * 0.25)
-        } else if wooded {
-            density
         } else {
-            // Open ground gathers its turf in patches over about 12 m (#816).
-            let patch = noise(metres(x), metres(z), 12., 51394.);
-            density * ((patch - 0.35) * 2.5).clamp(0., 1.)
+            0.92
         };
         if hash(&[seed[0], seed[1], 179.]) > density {
             continue;
@@ -923,7 +909,6 @@ fn cliff(m: &mut Model, p: &Prop, climbable: bool, scenery: &Scenery, frame: Aff
     if !climbable {
         return;
     }
-    let [hx, hy, hz] = half(p);
     let mut put = |c, shape, a| m.handholds.push((c, shape, a));
     if let Some(mesh) = scenery
         .collision_surfaces
@@ -941,8 +926,6 @@ fn cliff(m: &mut Model, p: &Prop, climbable: bool, scenery: &Scenery, frame: Aff
         }
         // Authored cliffs are already in world axes; their prop frame only translates them.
         crate::handholds::cliff(&geometry, seed(p), &mut put);
-    } else {
-        crate::handholds::block(&[([hx, hz], 0., hy * 2.)], seed(p), &mut put);
     }
 }
 
@@ -1003,167 +986,145 @@ fn campfire(m: &mut Model, p: &Prop, index: usize, f: Affine) -> Animated {
 /// A cave's roof slab (#159): rock with a mossy cap, drawn as its own part so clients can
 /// cut it away while the viewer stands under it.
 fn cave_roof(p: &Prop, index: usize, scenery: &Scenery) -> Animated {
-    if let Some(mesh) = scenery
+    let mesh = scenery
         .collision_surfaces
         .iter()
         .find(|mesh| Some(mesh.id) == p.collider)
-    {
-        let [cx, cy, cz] = p.position.map(metres);
-        let mut geometry = Geometry::default();
-        // The Sunken Shrine's cave cover lies in Stillwater's bed and under its shore (#1343):
-        // its top takes the bed's colour under the water and the meadow's grass ashore, so it
-        // reads as the ground it closes, not as a slab laid on it.
-        let lake = mmorpg_core::greyhaven_vale::ids::SHRINE_CAVE_ROOF
-            .contains(&mesh.id)
-            .then(mmorpg_core::greyhaven_vale::stillwater_lake);
-        // The top faces that show the ground they stand for, by its layer: turf ashore, the
-        // bed's sand, gravel and silt under the water.
-        let mut tops: std::collections::BTreeMap<crate::ground::Layer, Geometry> =
-            std::collections::BTreeMap::new();
-        for triangle in &mesh.triangles {
-            let points = triangle.map(|i| {
-                let v = mesh.vertices[i as usize];
-                [
-                    metres(v[0] + mesh.position[0]) - cx,
-                    metres(v[1] + mesh.position[1]) - cy,
-                    metres(v[2] + mesh.position[2]) - cz,
-                ]
-            });
-            // The textured underside is a one-sided static surface in cliffs, visible to
-            // interior cameras even while the outer mound is cut away for an overhead view.
-            if crate::cliffs::ceiling_face(points) {
+        .expect("every cave roof has an authored mesh");
+    let [cx, cy, cz] = p.position.map(metres);
+    let mut geometry = Geometry::default();
+    // The Sunken Shrine's cave cover lies in Stillwater's bed and under its shore (#1343):
+    // its top takes the bed's colour under the water and the meadow's grass ashore, so it
+    // reads as the ground it closes, not as a slab laid on it.
+    let lake = mmorpg_greyhaven::greyhaven_vale::ids::SHRINE_CAVE_ROOF
+        .contains(&mesh.id)
+        .then(mmorpg_greyhaven::greyhaven_vale::stillwater_lake);
+    // The top faces that show the ground they stand for, by its layer: turf ashore, the
+    // bed's sand, gravel and silt under the water.
+    let mut tops: std::collections::BTreeMap<crate::ground::Layer, Geometry> =
+        std::collections::BTreeMap::new();
+    for triangle in &mesh.triangles {
+        let points = triangle.map(|i| {
+            let v = mesh.vertices[i as usize];
+            [
+                metres(v[0] + mesh.position[0]) - cx,
+                metres(v[1] + mesh.position[1]) - cy,
+                metres(v[2] + mesh.position[2]) - cz,
+            ]
+        });
+        // The textured underside is a one-sided static surface in cliffs, visible to
+        // interior cameras even while the outer mound is cut away for an overhead view.
+        if crate::cliffs::ceiling_face(points) {
+            continue;
+        }
+        let world = points.map(|v| [v[0] + cx, v[1] + cy, v[2] + cz]);
+        // The stone's tone and moss vary in world space, so adjacent shrine cells' joined
+        // shore has no per-cell colour seams.
+        let mut color = crate::cliffs::landscape_color(world);
+        if let Some(lake) = &lake {
+            let centre: V =
+                std::array::from_fn(|axis| world.iter().map(|v| v[axis]).sum::<f64>() / 3.);
+            let [ux, uz] = [centre[0], centre[2]].map(|v| (v * 100.).round() as i32);
+            let level = metres(lake.surface);
+            let u: V = std::array::from_fn(|i| world[1][i] - world[0][i]);
+            let v: V = std::array::from_fn(|i| world[2][i] - world[0][i]);
+            let up = norm([
+                u[1] * v[2] - u[2] * v[1],
+                u[2] * v[0] - u[0] * v[2],
+                u[0] * v[1] - u[1] * v[0],
+            ])[1]
+                > 0.6;
+            let wet = lake.contains(ux, uz);
+            if !wet && up && centre[1] > level - 0.5 {
+                let land = tops.entry(crate::ground::Layer::Grass).or_default();
+                land.face(&world);
+                // Per corner, so neighbouring faces blend like the terrain's own grass; the
+                // trench the cover closes reads as cliff rock, which its top is not.
+                land.colors.extend(world.iter().map(|&[x, _, z]| {
+                    let biome = match scenery
+                        .biome_of((x * 100.).round() as i32, (z * 100.).round() as i32)
+                    {
+                        mmorpg_scenery::Biome::Rock => mmorpg_scenery::Biome::Meadow,
+                        biome => biome,
+                    };
+                    rgb(tone(biome, x, z)).map(f64::from)
+                }));
                 continue;
             }
-            let world = points.map(|v| [v[0] + cx, v[1] + cy, v[2] + cz]);
-            // The stone's tone and moss vary in world space, so adjacent shrine cells' joined
-            // shore has no per-cell colour seams.
-            let mut color = crate::cliffs::landscape_color(world);
-            if let Some(lake) = &lake {
-                let centre: V =
-                    std::array::from_fn(|axis| world.iter().map(|v| v[axis]).sum::<f64>() / 3.);
-                let [ux, uz] = [centre[0], centre[2]].map(|v| (v * 100.).round() as i32);
-                let level = metres(lake.surface);
-                let u: V = std::array::from_fn(|i| world[1][i] - world[0][i]);
-                let v: V = std::array::from_fn(|i| world[2][i] - world[0][i]);
-                let up = norm([
-                    u[1] * v[2] - u[2] * v[1],
-                    u[2] * v[0] - u[0] * v[2],
-                    u[0] * v[1] - u[1] * v[0],
-                ])[1]
-                    > 0.6;
-                let wet = lake.contains(ux, uz);
-                if !wet && up && centre[1] > level - 0.5 {
-                    let land = tops.entry(crate::ground::Layer::Grass).or_default();
-                    land.face(&world);
-                    // Per corner, so neighbouring faces blend like the terrain's own grass; the
-                    // trench the cover closes reads as cliff rock, which its top is not.
-                    land.colors.extend(world.iter().map(|&[x, _, z]| {
-                        let biome = match scenery
-                            .biome_of((x * 100.).round() as i32, (z * 100.).round() as i32)
-                        {
-                            mmorpg_scenery::Biome::Rock => mmorpg_scenery::Biome::Meadow,
-                            biome => biome,
-                        };
-                        rgb(tone(biome, x, z)).map(f64::from)
+            if wet && world.iter().all(|v| v[1] < level - 0.02) {
+                let (layer, bed_color) =
+                    crate::ground::lake_bed_ground(level - centre[1], centre[0], centre[2]);
+                if up {
+                    // Sand, gravel or silt as the bed round it lays them there.
+                    let top = tops.entry(layer).or_default();
+                    top.face(&world);
+                    top.colors.extend(world.iter().map(|&[x, y, z]| {
+                        let (_, color) = crate::ground::lake_bed_ground(level - y, x, z);
+                        rgb(color).map(f64::from)
                     }));
                     continue;
                 }
-                if wet && world.iter().all(|v| v[1] < level - 0.02) {
-                    let (layer, bed_color) =
-                        crate::ground::lake_bed_ground(level - centre[1], centre[0], centre[2]);
-                    if up {
-                        // Sand, gravel or silt as the bed round it lays them there.
-                        let top = tops.entry(layer).or_default();
-                        top.face(&world);
-                        top.colors.extend(world.iter().map(|&[x, y, z]| {
-                            let (_, color) = crate::ground::lake_bed_ground(level - y, x, z);
-                            rgb(color).map(f64::from)
-                        }));
-                        continue;
-                    }
-                    color = bed_color;
-                }
+                color = bed_color;
             }
-            let first = geometry.p.len();
-            geometry.face(&points);
-            geometry.colors.extend(std::iter::repeat_n(
-                rgb(color).map(f64::from),
-                geometry.p.len() - first,
-            ));
         }
-        crate::ground::project_rock(&mut geometry);
-        let mut rock_material = material(0xffffff, false);
-        rock_material.ground = Some(crate::ground::Ground::near(
-            crate::ground::Layer::Rock,
-            false,
+        let first = geometry.p.len();
+        geometry.face(&points);
+        geometry.colors.extend(std::iter::repeat_n(
+            rgb(color).map(f64::from),
+            geometry.p.len() - first,
         ));
-        let mut draws = vec![Draw {
-            id: format!("authored-cave-roof-{index}"),
-            resource_key: format!("scenery:authored-cave-roof-{index}"),
-            geometry: Arc::new(geometry),
-            model: matrix(ID),
-            material: rock_material,
-        }];
-        for (layer, mut top) in tops {
-            // Projected in world space like the terrain's own ground, then moved into the
-            // roof's frame.
-            crate::ground::project_top(&mut top, layer);
-            for v in &mut top.p {
-                *v = [v[0] - cx, v[1] - cy, v[2] - cz];
-            }
-            let mut top_material = material(0xffffff, false);
-            top_material.ground = Some(crate::ground::Ground::near(layer, false));
-            let name = layer.name();
-            draws.push(Draw {
-                id: format!("authored-cave-roof-{index}-{name}"),
-                resource_key: format!("scenery:authored-cave-roof-{index}-{name}"),
-                geometry: Arc::new(top),
-                model: matrix(ID),
-                material: top_material,
-            });
+    }
+    crate::ground::project_rock(&mut geometry);
+    let mut rock_material = material(0xffffff, false);
+    rock_material.ground = Some(crate::ground::Ground::near(
+        crate::ground::Layer::Rock,
+        false,
+    ));
+    let mut draws = vec![Draw {
+        id: format!("authored-cave-roof-{index}"),
+        resource_key: format!("scenery:authored-cave-roof-{index}"),
+        geometry: Arc::new(geometry),
+        model: matrix(ID),
+        material: rock_material,
+    }];
+    for (layer, mut top) in tops {
+        // Projected in world space like the terrain's own ground, then moved into the
+        // roof's frame.
+        crate::ground::project_top(&mut top, layer);
+        for v in &mut top.p {
+            *v = [v[0] - cx, v[1] - cy, v[2] - cz];
         }
-        let [hx, _, hz] = p.half_extents.map(metres);
-        return Animated {
-            draws,
-            motion: Motion::Roof {
-                at: [cx, cy, cz],
-                min: [cx - hx, cz - hz],
-                max: [cx + hx, cz + hz],
-            },
-        };
+        let mut top_material = material(0xffffff, false);
+        top_material.ground = Some(crate::ground::Ground::near(layer, false));
+        let name = layer.name();
+        draws.push(Draw {
+            id: format!("authored-cave-roof-{index}-{name}"),
+            resource_key: format!("scenery:authored-cave-roof-{index}-{name}"),
+            geometry: Arc::new(top),
+            model: matrix(ID),
+            material: top_material,
+        });
     }
-    let [hx, hy, hz] = half(p);
-    let t = hy * 2.;
-    let s = seed(p);
-    let mut m = Model::new(Cull::Always);
-    m.box_at(ROCK_DARK, [0., t * 0.3, 0.], [hx, t * 0.3, hz]);
-    m.box_at(ROCK, [0., t * 0.8, 0.], [hx - 0.2, t * 0.2, hz - 0.2]);
-    m.box_at(MOSS, [0., t + 0.06, 0.], [hx - 0.8, 0.08, hz - 0.8]);
-    for i in 0..((hx * hz / 8.).round().clamp(4., 24.) as usize) {
-        let j = i as f64;
-        let size = 0.8 + hash(&[s * 1e6, j, 3.]) * 1.4;
-        let x = (hash(&[s * 1e6, j, 1.]) * 2. - 1.) * (hx - size);
-        let z = (hash(&[s * 1e6, j, 2.]) * 2. - 1.) * (hz - size);
-        m.put(
-            if i % 2 == 0 { ROCK } else { ROCK_DARK },
-            blob(0, false, 0.3, s + j),
-            at(x, t, z, size, size * 0.5, size * 0.9),
-        );
-    }
-    let at = [
-        metres(p.position[0]),
-        metres(p.position[1]),
-        metres(p.position[2]),
-    ];
-    animated(
-        m,
-        |part| format!("cave-roof-{index}-{part}"),
-        Motion::Roof {
-            at,
-            min: [at[0] - hx, at[2] - hz],
-            max: [at[0] + hx, at[2] + hz],
+    let [hx, _, hz] = p.half_extents.map(metres);
+    Animated {
+        draws,
+        motion: Motion::Roof {
+            at: [cx, cy, cz],
+            min: [cx - hx, cz - hz],
+            max: [cx + hx, cz + hz],
         },
-    )
+    }
+}
+/// A well's stone ring of radius `r` and height `h` (m), its dark rim and the water inside.
+fn curb(m: &mut Model, r: f64, h: f64) {
+    let ring = || frustum(16, 1., false, true, 0.5);
+    m.put(STONE, ring(), at(0., 0., 0., r, h, r));
+    m.put(STONE_DARK, ring(), at(0., h - 0.1, 0., r, 0.1, r));
+    m.put(
+        0x23384a,
+        disc(16),
+        at(0., h + 0.005, 0., r * 0.68, 1., r * 0.68),
+    );
 }
 fn sails(index: usize, hub: V, yaw: f64) -> Animated {
     let mut m = Model::new(Cull::Always);
@@ -1210,21 +1171,7 @@ pub(crate) fn lamp_lights(s: &Scenery, g: &TerrainGrid) -> Vec<V> {
                 .and_then(|id| crate::world_dressing::stand_in(s, id))
                 != Some(Kit::SettlementProps)
         })
-        .map(|p| {
-            let f = if p.kind.graybox() {
-                compose(&[
-                    translate(
-                        metres(p.position[0]),
-                        metres(p.position[1]),
-                        metres(p.position[2]),
-                    ),
-                    ry(yaw(p)),
-                ])
-            } else {
-                frame(p, g, 0.)
-            };
-            point(f, lamp_glass(half(p)[1] * 2.))
-        })
+        .map(|p| point(frame(p, g, 0.), lamp_glass(half(p)[1] * 2.)))
         .collect()
 }
 
@@ -1266,9 +1213,9 @@ pub(crate) fn build(
         // The shrine (#431) is asset-tooling's kit, an ordinary placed kit (`crate::world_dressing`).
         // Elden's house (#158) is its walk-in bundle too.
         if matches!(p.kind, PropKind::Inn | PropKind::ShrineKit)
-            || p.collider == Some(mmorpg_core::greyhaven_vale::ids::MARSHAL_HOUSE)
+            || p.collider == Some(mmorpg_greyhaven::greyhaven_vale::ids::MARSHAL_HOUSE)
             || p.collider
-                .is_some_and(|id| mmorpg_core::greyhaven_vale::ids::PALISADE.contains(&id))
+                .is_some_and(|id| mmorpg_greyhaven::greyhaven_vale::ids::PALISADE.contains(&id))
         {
             continue;
         }
@@ -1304,7 +1251,6 @@ pub(crate) fn build(
         if matches!(
             p.kind,
             PropKind::Keep
-                | PropKind::Inn
                 | PropKind::House
                 | PropKind::Farmhouse
                 | PropKind::Smithy
@@ -1368,21 +1314,7 @@ pub(crate) fn build(
             }
             PropKind::Well => {
                 let r = hx.min(hz);
-                m.put(
-                    STONE,
-                    frustum(16, 1., false, true, 0.5),
-                    at(0., 0., 0., r, 1., r),
-                );
-                m.put(
-                    STONE_DARK,
-                    frustum(16, 1., false, true, 0.5),
-                    at(0., 0.90, 0., r, 0.10, r),
-                );
-                m.put(
-                    0x23384a,
-                    disc(16),
-                    at(0., 1.005, 0., r * 0.68, 1., r * 0.68),
-                );
+                curb(&mut m, r, 1.);
                 for sx in [-1., 1.] {
                     m.box_at(WOOD, [sx * r * 0.84, 1.8, 0.], [0.105, 1., 0.105]);
                 }
@@ -1915,7 +1847,7 @@ pub(crate) fn build(
             .collider
             .and_then(|id| crate::world_dressing::stand_in(s, id));
         if let Some(id) = p.collider.filter(|&id| {
-            mmorpg_core::greyhaven_vale::fort::dresses(id) || stand_in == Some(Kit::Outpost)
+            mmorpg_greyhaven::greyhaven_vale::fort::dresses(id) || stand_in == Some(Kit::Outpost)
         }) {
             animations.push(animated(
                 m,
@@ -2003,24 +1935,10 @@ pub(crate) fn build(
         if entry != "settlement.props.well-windlass" {
             continue;
         }
-        let (_, [r, h, _]) = mmorpg_core::greyhaven_vale::village_props::curb();
+        let (_, [r, h, _]) = mmorpg_greyhaven::greyhaven_vale::village_props::curb();
         let (r, h) = (metres(r), metres(h) * 2.);
         let mut m = Model::new(Cull::Always);
-        m.put(
-            STONE,
-            frustum(16, 1., false, true, 0.5),
-            at(0., 0., 0., r, h, r),
-        );
-        m.put(
-            STONE_DARK,
-            frustum(16, 1., false, true, 0.5),
-            at(0., h - 0.1, 0., r, 0.1, r),
-        );
-        m.put(
-            0x23384a,
-            disc(16),
-            at(0., h + 0.005, 0., r * 0.68, 1., r * 0.68),
-        );
+        curb(&mut m, r, h);
         for part in m.parts {
             b.instance(
                 "settlement-curb",
@@ -2064,6 +1982,7 @@ mod ground_cover_tests {
 
     #[test]
     fn short_turf_reaches_the_settlement_and_its_roots_follow_the_ground() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let grid = scenery.terrain_grid(crate::TERRAIN_STEP_UNITS);
         let mut batcher = Batcher::default();
@@ -2075,14 +1994,13 @@ mod ground_cover_tests {
             .filter(|draw| draw.id.contains("greyhaven-brook-turf"))
             .collect();
         assert!(!turf.is_empty());
-        assert!(
-            turf.iter()
-                .any(|draw| mmorpg_core::greyhaven_vale::SPAWN_PLAZA.contains(
-                    (draw.model[12] * 100.) as i32,
-                    (draw.model[14] * 100.) as i32
-                ))
-        );
-        let water = mmorpg_core::greyhaven_vale::brook::channel();
+        assert!(turf.iter().any(
+            |draw| mmorpg_greyhaven::greyhaven_vale::SPAWN_PLAZA.contains(
+                (draw.model[12] * 100.) as i32,
+                (draw.model[14] * 100.) as i32
+            )
+        ));
+        let water = mmorpg_greyhaven::greyhaven_vale::brook::channel();
         for draw in turf {
             let m = draw.model.map(f64::from);
             for p in draw

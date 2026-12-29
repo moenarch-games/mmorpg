@@ -4,7 +4,7 @@
 The art is the only collision source: everything here is read from what the clients draw, and
 the zone reads only the committed output, so a new art release changes no collision until this
 is rerun and its diff reviewed (TECH-008/TECH-009). It writes the following files under
-`crates/mmorpg-core/content/collision/`:
+`crates/mmorpg-greyhaven/content/collision/`:
 
 - `kit-rooms.json`: the walk-in kits' descriptor solids and a hull of each detachable
   roof. The same pass emits the room volumes and placements for both clients in
@@ -22,11 +22,11 @@ is rerun and its diff reviewed (TECH-008/TECH-009). It writes the following file
   quarter turns into the composition's frame (origin at the footprint's floor centre, door in
   the +Z wall). Each part says whether it lies within the footprint (`body`), outside it
   (`outside`: corners, chimney, verges) or is the door (`door`); the zone places the parts at
-  every building's frame (`mmorpg_core::greyhaven_vale::kit_buildings`).
+  every building's frame (`mmorpg_greyhaven::greyhaven_vale::kit_buildings`).
 - `settlement-props.json`: each `settlement.props` asset's solid proxies, one closed part each in
   its own frame, which the zone places where its content stands the props: the villages'
   clutter, the market square, the walk-in houses' furniture and the Outpost layout's lamps and
-  signposts (`mmorpg_core::greyhaven_vale::settlement_props`).
+  signposts (`mmorpg_greyhaven::greyhaven_vale::settlement_props`).
 - `structures.json`: the structures no kit declares collision for collide as the convex hulls of
   the objects they draw. The authored fort bundle's objects (`web/public/authored/greyhaven-fort`:
   the Outpost's keep, palisade, towers and gates, Millbrook's barn and windmill, the brook mill,
@@ -67,7 +67,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 AUTHORING = ROOT / 'content/greyhaven/authoring'
 DRESSING = ROOT / 'content/greyhaven/dressing'
-OUT = ROOT / 'crates/mmorpg-core/content/collision'
+OUT = ROOT / 'crates/mmorpg-greyhaven/content/collision'
 # Each kit by its asset-key prefix: the fetched bundle and its descriptor attachment.
 KITS = {
     'crag.kit.': (ROOT / 'web/public/scenery/crag.kit', 'crag-descriptor'),
@@ -88,6 +88,11 @@ KITS = {
     # The ruins' hero trees' trunks and mossy boulders (#1706).
     'greyhaven-old-growth.kit.': (ROOT / 'web/public/scenery/greyhaven-old-growth.kit',
                                   'greyhaven-old-growth-descriptor'),
+    # The cathedral forests' trunks and fallen wood (#1302).
+    'greyhaven-pines.kit.': (ROOT / 'web/public/scenery/greyhaven-pines.kit',
+                             'greyhaven-pines-descriptor'),
+    'greyhaven-deadwood.kit.': (ROOT / 'web/public/scenery/greyhaven-deadwood.kit',
+                                'greyhaven-deadwood-descriptor'),
 }
 # The procedural models walked as a whole: one hull of all they draw.
 WHOLE = ('Ramp',)
@@ -232,21 +237,27 @@ def asset_grip(entry):
     return None
 
 
-def kit_assets(value):
-    """Every entry with a `collisionMesh`, or else `collisionProxies` boxes, by key, wherever
-    the descriptor lists it, with the grip it declares."""
-    found = {}
+def entries(value):
+    """Every object with a `key`, wherever the descriptor lists it, a parent before its children."""
     if isinstance(value, dict):
-        key = value.get('key')
-        if isinstance(key, str) and isinstance(value.get('collisionMesh'), dict):
-            found[key] = (value['collisionMesh'], asset_grip(value))
-        elif isinstance(key, str) and isinstance(value.get('collisionProxies'), list):
-            found[key] = (boxes_mesh(value['collisionProxies']), asset_grip(value))
-        for child in value.values():
-            found.update(kit_assets(child))
-    elif isinstance(value, list):
-        for child in value:
-            found.update(kit_assets(child))
+        if isinstance(value.get('key'), str):
+            yield value
+        value = value.values()
+    elif not isinstance(value, list):
+        return
+    for child in value:
+        yield from entries(child)
+
+
+def kit_assets(value):
+    """Every entry with a `collisionMesh`, or else `collisionProxies` boxes, by key, with the grip
+    it declares."""
+    found = {}
+    for entry in entries(value):
+        if isinstance(entry.get('collisionMesh'), dict):
+            found[entry['key']] = (entry['collisionMesh'], asset_grip(entry))
+        elif isinstance(entry.get('collisionProxies'), list):
+            found[entry['key']] = (boxes_mesh(entry['collisionProxies']), asset_grip(entry))
     return found
 
 
@@ -434,25 +445,13 @@ def settlement_props():
     """Each `settlement.props` asset's solid proxies, one closed part each in its own frame (feet
     at y = 0, front toward +Z) in units, in the descriptor's order. The zone places them where
     its own content puts the props: the villages' clutter, the market square and the walk-in
-    houses' furniture (`mmorpg_core::greyhaven_vale::settlement_props`). A paper-thin proxy (a
+    houses' furniture (`mmorpg_greyhaven::greyhaven_vale::settlement_props`). A paper-thin proxy (a
     rug's) is walked over and collides not at all."""
     bundle, name = KITS['settlement.props.']
     kit, digest = descriptor(bundle, name)
     sources = {name: {'descriptor': digest, 'bundle': release(bundle)}}
-    assets = {}
-
-    def collect(value):
-        if isinstance(value, dict):
-            key = value.get('key')
-            if isinstance(key, str) and isinstance(value.get('collisionProxies'), list):
-                assets[key] = value['collisionProxies']
-            for child in value.values():
-                collect(child)
-        elif isinstance(value, list):
-            for child in value:
-                collect(child)
-
-    collect(kit)
+    assets = {entry['key']: entry['collisionProxies'] for entry in entries(kit)
+              if isinstance(entry.get('collisionProxies'), list)}
     lines = header('settlement-props', sources) + ['"assets":{']
     for a, (key, proxies) in enumerate(sorted(assets.items())):
         parts = []
@@ -641,8 +640,7 @@ def fort(sources):
             shape = hull(points)
             if shape is None or thin(shape[0]):
                 continue
-            low = [min(v[i] for v in shape[0]) for i in range(3)]
-            high = [max(v[i] for v in shape[0]) for i in range(3)]
+            low, high = extents(shape[0])
             centre = [(low[i] + high[i]) / 2 for i in range(3)]
             # The smallest region the whole object fits in, else the smallest its centre lies in.
             body = next((b for b in bodies if all(
@@ -748,22 +746,15 @@ def kit_structure(structure, kits, sources):
 
 
 def aid_proxies(value):
-    """Every climbing aid piece's solid and `climbable` collision proxies, by key, wherever the
-    descriptor lists it, with the height its climb tops out at (`climb.topOut.parapetTop`) or
+    """Every climbing aid piece's solid and `climbable` collision proxies, by key, with the height its climb tops out at (`climb.topOut.parapetTop`) or
     `None`: the entries that declare how they are climbed (`climb.grip`)."""
     found = {}
-    if isinstance(value, dict):
-        key = value.get('key')
-        climb = value.get('climb')
-        if isinstance(key, str) and isinstance(climb, dict) and climb.get('grip') in GRIPS:
-            proxies = [proxy for proxy in value.get('collisionProxies') or []
+    for entry in entries(value):
+        climb = entry.get('climb')
+        if isinstance(climb, dict) and climb.get('grip') in GRIPS:
+            proxies = [proxy for proxy in entry.get('collisionProxies') or []
                        if proxy.get('tag') in ('solid', 'climbable')]
-            found[key] = (proxies, (climb.get('topOut') or {}).get('parapetTop'))
-        for child in value.values():
-            found.update(aid_proxies(child))
-    elif isinstance(value, list):
-        for child in value:
-            found.update(aid_proxies(child))
+            found[entry['key']] = (proxies, (climb.get('topOut') or {}).get('parapetTop'))
     return found
 
 

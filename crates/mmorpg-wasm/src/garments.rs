@@ -144,14 +144,6 @@ impl GarmentWardrobe {
             });
     }
 
-    /// Whether scene `entry`/`variant` has been added.
-    #[wasm_bindgen(js_name = hasScene)]
-    #[must_use]
-    pub fn has_scene(&self, entry: &str, variant: &str) -> bool {
-        self.scenes
-            .contains_key(&(entry.to_owned(), variant.to_owned()))
-    }
-
     /// The garment scenes (`entry/variant`) `figure` wears for class `class` (its id; empty for
     /// the unclassed look) or the resident whose key it is (`Resident::key`, #1646) with the
     /// armour `drops` (catalog item ids) under the headwear `hat`
@@ -184,9 +176,8 @@ impl GarmentWardrobe {
 
     /// Resolves and merges what `figure` wears (see [`Self::scenes_for`]) shaped by the morph
     /// weights `morphs` (JSON `{"build.heavy": 0.4, …}`), and holds the merge until
-    /// [`Self::release`]. JSON `{"key", "merged", "hidden", "forcesOff", "parts": [{"family",
-    /// "layer"}], "work": {…}}`, or `null` when the look is not in the library; `merged` is true
-    /// when this call merged it (no other character wore it).
+    /// [`Self::release`]. JSON `{"key", "hidden", "forcesOff", "parts": [{"family", "layer"}]}`,
+    /// or `null` when the look is not in the library.
     ///
     /// # Errors
     /// When the figure has no rig, a scene is missing, or the merge cannot bind.
@@ -210,7 +201,6 @@ impl GarmentWardrobe {
             .get(&figure)
             .ok_or_else(|| JsError::new(&format!("no rig for {}", figure.body())))?;
         let key = resolved.key();
-        let before = self.cache.work().merges;
         let scenes = &self.scenes;
         let merged = self
             .cache
@@ -224,8 +214,6 @@ impl GarmentWardrobe {
                 )
             })
             .map_err(|error| JsError::new(&error.to_string()))?;
-        let fresh = self.cache.work().merges > before;
-        let work = merged.work;
         let parts: Vec<serde_json::Value> = merged
             .parts
             .iter()
@@ -235,17 +223,9 @@ impl GarmentWardrobe {
         Ok(Some(
             serde_json::json!({
                 "key": key.to_string(),
-                "merged": fresh,
                 "hidden": resolved.hidden,
                 "forcesOff": resolved.forces_off,
                 "parts": parts,
-                "work": {
-                    "primitives": work.primitives,
-                    "vertices": work.vertices,
-                    "triangles": work.triangles,
-                    "morphTerms": work.morph_terms,
-                    "parts": work.parts,
-                },
             })
             .to_string(),
         ))

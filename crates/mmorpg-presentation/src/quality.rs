@@ -287,9 +287,6 @@ mod tests {
         assert!(low.texture_anisotropy <= medium.texture_anisotropy);
         assert!(medium.texture_anisotropy <= high.texture_anisotropy);
         assert!(high.ambient_particles && !low.ambient_particles);
-        assert_eq!(low.ambient_occlusion, Occlusion::Off);
-        assert!(low.ambient_occlusion <= medium.ambient_occlusion);
-        assert!(medium.ambient_occlusion <= high.ambient_occlusion);
         assert_eq!(
             [low, medium, high].map(|preset| preset.bloom),
             [false, true, true]

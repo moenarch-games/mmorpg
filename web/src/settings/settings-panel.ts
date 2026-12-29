@@ -23,7 +23,6 @@ export type SettingsPanelElements = {
 };
 
 export type CharacterBindings = {
-  characterId: string;
   characterName: string;
   profile: Profile;
   /** Saves and installs a confirmed profile; returns why it failed, or null. */
@@ -121,14 +120,6 @@ export class SettingsPanel {
     this.#returnFocus = null;
   }
 
-  #categories(): string[] {
-    const preferences = this.#preferences;
-    if (!preferences) {
-      return [];
-    }
-    return settingCategories(preferences.presentation());
-  }
-
   #render(): void {
     const preferences = this.#preferences;
     const { categories, content, status } = this.#elements;
@@ -141,7 +132,7 @@ export class SettingsPanel {
     this.#elements.categorySelect.hidden = this.#importPreview !== null;
     this.#elements.search.disabled = this.#importPreview !== null;
     if (this.#importPreview) { this.#renderImport(preferences, this.#importPreview); return; }
-    const keys = this.#categories();
+    const keys = settingCategories(preferences.presentation());
     this.#category ??= keys[0] ?? null;
     categories.replaceChildren(...keys.map((key) => {
       const button = document.createElement("button");
@@ -446,10 +437,6 @@ export class SettingsPanel {
       return;
     }
     const changed = preferences.states().filter((state) => state.overridden);
-    if (changed.length === 0) {
-      this.#elements.status.textContent = "All settings already use their defaults.";
-      return;
-    }
     const labels = changed.map((state) => {
       const entry = preferences.presentation().find((candidate) => candidate.id === state.id);
       return entry ? text(entry.metadata.label_key) : state.id;

@@ -21,7 +21,7 @@ from harness import ROOT, free_port
 
 
 def verify_meshes(revision):
-    kit = json.loads((ROOT / "crates/mmorpg-core/content/collision/settlement-props.json").read_bytes())
+    kit = json.loads((ROOT / "crates/mmorpg-greyhaven/content/collision/settlement-props.json").read_bytes())
     for placement in revision["diff"]["add"]["placements"]:
         x, y, z = placement["position"]
         quarter = placement["yaw"] // 16384

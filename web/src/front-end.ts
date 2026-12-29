@@ -1,4 +1,13 @@
-import { frontEndModes, gameMenu, resetCharacterConfirmation, resetCharacterLabel, type Confirmation, type FrontEndMode, type ModeCard } from "./generated/mmorpg-wasm/mmorpg_wasm.js";
+import { frontEndModes, gameMenu, type FrontEndMode, type ModeCard } from "./generated/mmorpg-wasm/mmorpg_wasm.js";
+
+/**
+ * The browser's modes until the zone simulation's module has loaded, so the page opens on the screen its address asks
+ * for; `tests/front-end.test.ts` holds them to the shared front end.
+ */
+export const OPENING_CARDS: readonly ModeCard[] = [
+  { mode: "world", label: "Greyhaven Vale", heading: "Choose your character", tagline: "Your characters and how they look" },
+  { mode: "battle-royale", label: "Battle Royale", heading: "Pick your loadout", tagline: "Class, equipment and a look for this match" },
+];
 
 /**
  * The selection screen's mode tabs (`mmorpg_client_model::front_end`, drawn the same by the native
@@ -10,16 +19,28 @@ export class ModeTabs {
   readonly #activity: HTMLSelectElement;
   readonly #title: HTMLElement;
   readonly #tagline: HTMLElement;
-  #cards: ModeCard[] = [];
+  #cards: readonly ModeCard[] = OPENING_CARDS;
 
   constructor(nav: HTMLElement, activity: HTMLSelectElement, title: HTMLElement, tagline: HTMLElement) {
     this.#nav = nav; this.#activity = activity; this.#title = title; this.#tagline = tagline;
     activity.addEventListener("change", () => this.sync());
+    nav.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") { return; }
+      event.preventDefault();
+      const index = this.#cards.findIndex((card) => card.mode === this.#activity.value);
+      const next = this.#cards[(index + (event.key === "ArrowRight" ? 1 : this.#cards.length - 1)) % this.#cards.length];
+      if (next) { this.#choose(next.mode); this.#nav.querySelector<HTMLElement>(`[data-mode="${next.mode}"]`)?.focus(); }
+    });
+    this.#draw();
   }
 
-  /** Draws the tabs once the zone simulation's module has loaded. */
+  /** Takes the shared front end's own cards once the zone simulation's module has loaded. */
   ready(): void {
     this.#cards = frontEndModes();
+    this.#draw();
+  }
+
+  #draw(): void {
     this.#nav.replaceChildren(...this.#cards.map((card) => {
       const tab = document.createElement("button");
       tab.type = "button";
@@ -30,17 +51,10 @@ export class ModeTabs {
       tab.addEventListener("click", () => this.#choose(card.mode));
       return tab;
     }));
-    this.#nav.addEventListener("keydown", (event) => {
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") { return; }
-      event.preventDefault();
-      const index = this.#cards.findIndex((card) => card.mode === this.#activity.value);
-      const next = this.#cards[(index + (event.key === "ArrowRight" ? 1 : this.#cards.length - 1)) % this.#cards.length];
-      if (next) { this.#choose(next.mode); this.#nav.querySelector<HTMLElement>(`[data-mode="${next.mode}"]`)?.focus(); }
-    });
     this.sync();
   }
 
-  /** The current mode's card, once loaded. */
+  /** The current mode's card. */
   get current(): ModeCard | undefined {
     return this.#cards.find((card) => card.mode === this.#activity.value);
   }
@@ -67,6 +81,17 @@ export class ModeTabs {
   }
 }
 
+/** The browser tab's title: the screen or world the visitor is in, then the game. */
+export function pageTitle(mode: FrontEndMode, inside: "world" | "practice" | "arena" | "scenario" | null): string {
+  switch (inside) {
+    case "practice": return "Practice arena · Battle Royale";
+    case "arena": return "Match · Battle Royale";
+    case "scenario": return "Review scenario · Greyhaven MMORPG";
+    case "world": return "Greyhaven Vale · Greyhaven MMORPG";
+    case null: return mode === "battle-royale" ? "Pick your loadout · Battle Royale" : "Choose your character · Greyhaven MMORPG";
+  }
+}
+
 /**
  * Labels the game menu's buttons (#636) for `mode` from the shared front end; a button whose
  * action the mode's menu lacks (Reset Character outside Greyhaven, #1525) is hidden.
@@ -79,14 +104,4 @@ export function labelGameMenu(mode: FrontEndMode, buttons: Partial<Record<string
     button.hidden = !entry;
     if (entry) { button.textContent = entry.label; }
   }
-}
-
-/** What Reset Character (#1525) explains before the player confirms it, from the shared front end. */
-export function resetCharacterPrompt(): Confirmation {
-  return resetCharacterConfirmation();
-}
-
-/** The game menu's Reset Character label (#1588): with the time its cooldown still runs, from the shared front end. */
-export function resetCharacterButtonLabel(resetCooldownTicks: number): string {
-  return resetCharacterLabel(resetCooldownTicks);
 }

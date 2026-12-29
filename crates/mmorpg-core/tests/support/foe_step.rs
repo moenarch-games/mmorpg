@@ -3,11 +3,13 @@
 //! fight on their skeletons stand round each, close enough to fight it at once; `far` brutes
 //! stand beyond every player's aggro range. Each measured tick counts what the foes' attack side
 //! did: foes ticked, samples of their clubs' lines and bodies placed for those samples.
-//! Shared by `mmorpg-core`'s `foe_step` test and `foe_step_work` example.
+//! Shared by `mmorpg-core`'s `foe_step` test and `step_work` example.
 //! Counters only; nothing is timed.
 #![allow(dead_code)]
 
 use std::{error::Error, sync::Arc};
+
+use crate::work_ground;
 
 use mmorpg_core::{
     CreatureBehaviour, CreatureFamily, CreatureId, CreatureSpawn, CreatureTemplate,
@@ -37,7 +39,7 @@ pub struct FoeStepRun {
 
 /// Where player `index` (from 0) stands: a row along X, 10 m apart.
 fn spot(index: usize) -> Result<[i32; 2], Box<dyn Error>> {
-    Ok([i32::try_from(index)? * 1_000 - 16_000, 0])
+    work_ground::row(index, -16_000)
 }
 
 /// Where the brutes stand round a player (units from its feet): before it and to its sides,
@@ -93,12 +95,7 @@ fn content(fighters: usize, near: usize, far: usize) -> Result<Arc<ZoneContent>,
     }
     // The rest stand far south, beyond every player's aggro range.
     for index in 0..far {
-        let value = i32::try_from(index)?;
-        let at = [
-            (value % 16) * 1_500 - 12_000,
-            -30_000 - (value / 16) * 1_500,
-        ];
-        spawns.push(spawn(spawns.len(), at)?);
+        spawns.push(spawn(spawns.len(), work_ground::far_south(index)?)?);
     }
     Ok(Arc::new(
         ZoneContent::new(

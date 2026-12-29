@@ -192,7 +192,7 @@ pub(crate) struct HostedPersistenceConfig {
     pub content: Arc<ZoneContent>,
     pub match_id: MatchId,
     pub startup: Startup,
-    pub authority: Option<Arc<mmorpg_control_plane::LocalZonePermit>>,
+    pub authority: Arc<mmorpg_control_plane::LocalZonePermit>,
     /// The zone takes part in cross-zone handoff: its journal may hold
     /// waystone departures, which recovery replays as the live zone ran them.
     pub handoffs: bool,
@@ -219,9 +219,24 @@ pub(crate) struct PersistenceWorker {
     cancellation: blocking::SyncSender<Cancel>,
     thread: Option<thread::JoinHandle<()>>,
 }
-enum Cancel {
+/// What [`spawn_canceller`]'s thread is told.
+pub(super) enum Cancel {
     Query,
     Stop,
+}
+/// The thread that cancels the running statement of every connection in `tokens` on demand.
+pub(super) fn spawn_canceller(
+    name: &str,
+    tokens: Vec<mmorpg_postgres::Canceller>,
+    commands: blocking::Receiver<Cancel>,
+) -> std::io::Result<thread::JoinHandle<()>> {
+    thread::Builder::new().name(name.into()).spawn(move || {
+        while let Ok(Cancel::Query) = commands.recv() {
+            for token in &tokens {
+                let _ = token.cancel();
+            }
+        }
+    })
 }
 enum Request {
     Tick {
@@ -350,19 +365,13 @@ impl HostedPersistence {
     pub(crate) async fn start(
         config: HostedPersistenceConfig,
     ) -> Result<(Arc<Self>, RecoveryImage, PersistenceWorker), PersistenceError> {
-        if config.authority.is_none() {
-            return Err(error(
-                "replicated zone persistence requires a confirmed local authority permit",
-            ));
+        let permit = &config.authority;
+        if !permit.lease().same_authority(&config.fence.lease) {
+            return Err(error("storage permit differs from journal authority"));
         }
-        if let Some(permit) = &config.authority {
-            if !permit.lease().same_authority(&config.fence.lease) {
-                return Err(error("storage permit differs from journal authority"));
-            }
-            permit
-                .ensure_current(config.fence.lease.zone_id)
-                .map_err(error)?;
-        }
+        permit
+            .ensure_current(config.fence.lease.zone_id)
+            .map_err(error)?;
         if config.checkpoint_interval_ticks == 0 {
             return Err(error("checkpoint interval must be positive"));
         }
@@ -910,9 +919,8 @@ struct State {
     /// Transfer steps waiting for the zone's next tick.
     queued: Vec<Queued>,
     cancelled: Arc<AtomicBool>,
-    authority: Option<Arc<mmorpg_control_plane::LocalZonePermit>>,
+    authority: Arc<mmorpg_control_plane::LocalZonePermit>,
     ops: Option<Arc<crate::operations::ZoneOps>>,
-    ops_work: crate::operations::OpsWork,
 }
 impl State {
     fn holder(&self) -> LeaseHolder {
@@ -1061,12 +1069,9 @@ impl State {
         Ok(())
     }
     fn ensure_authority(&self) -> Result<(), PersistenceError> {
-        if let Some(permit) = &self.authority {
-            permit
-                .ensure_current(self.fence.lease.zone_id)
-                .map_err(error)?;
-        }
-        Ok(())
+        self.authority
+            .ensure_current(self.fence.lease.zone_id)
+            .map_err(error)
     }
     fn claim(
         &mut self,
@@ -1193,8 +1198,18 @@ impl State {
         self.ensure_authority()
             .map_err(|cause| StoreError::Backend(cause.to_string()))?;
         let receipts = if let Some(maximum) = self.receipt_limit {
-            self.journal
-                .reward_receipts(&id, &self.reward_lives, self.reward_floors, maximum)?
+            let loaded =
+                self.journal
+                    .reward_receipts(&id, &self.reward_lives, self.reward_floors, maximum);
+            // A lease this claim just took goes back, or the character could enter nowhere.
+            if matches!(loaded, Err(StoreError::AdmissionRefused(_)))
+                && !self.bindings.contains_key(&id)
+                && !self.arrivals.contains_key(&id)
+            {
+                self.journal
+                    .characters(|store| store.release(&acquired.lease, None))?;
+            }
+            loaded?
         } else {
             Vec::new()
         };
@@ -1403,10 +1418,9 @@ impl State {
     /// character the restored zone holds live continues when the store still leases it to
     /// this zone (an earlier epoch), with no handoff pending, at exactly the revision and
     /// record the snapshot wrote: its lease passes to this epoch and its session continues
-    /// into reconnect grace. A checkpoint written before ADR 0023 names no revisions; its
-    /// records must match instead. Any other character moved on after the snapshot (it
-    /// logged out, was handed off, or a later write made the store newer): its session
-    /// ends without a write, and its next login is admitted from the store.
+    /// into reconnect grace. Any other character moved on after the snapshot (it logged out,
+    /// was handed off, or a later write made the store newer): its session ends without a
+    /// write, and its next login is admitted from the store.
     ///
     /// After a `wal` replay (`wal`: the worker's facts as of the last replayed frame) the
     /// revisions are the frame's and the zone's records are newer than the store's: the
@@ -1438,10 +1452,8 @@ impl State {
                     committed.leased_by.is_some_and(|held| {
                         held.zone_id == holder.zone_id && held.zone_epoch < holder.zone_epoch
                     }) && (wal.is_some() || committed.record == stored.record)
-                        && match expected.get(stored.record.character_id.as_str()) {
-                            Some(revision) => committed.revision == *revision,
-                            None => expected.is_empty() && wal.is_none(),
-                        }
+                        && expected.get(stored.record.character_id.as_str())
+                            == Some(&committed.revision)
                 })
             };
         let acquired = self
@@ -1864,7 +1876,6 @@ impl State {
                 self.position,
                 self.journal.retained(),
                 started.elapsed(),
-                &mut self.ops_work,
             );
         }
         self.ensure_authority()?;
@@ -1944,30 +1955,31 @@ impl State {
         let mut snapshot_writes = Vec::new();
         let mut characters = BTreeMap::new();
         for (id, binding) in &self.bindings {
-            if !binding.in_zone() {
+            let Some(record) = binding.latest.as_ref().filter(|_| binding.in_zone()) else {
                 continue;
-            }
+            };
             let revision = match written.get(id) {
                 Some(true) => continue,
                 Some(false) => binding.acquired.revision + 1,
-                None => match binding.latest.as_ref() {
-                    Some(record) => match binding
-                        .write(record, false, work)
-                        .map_err(CheckpointFailure::Fatal)?
-                    {
-                        Some(write) => {
-                            snapshot_writes.push(write);
-                            binding.acquired.revision + 1
-                        }
-                        None => binding.acquired.revision,
-                    },
+                None => match binding
+                    .write(record, false, work)
+                    .map_err(CheckpointFailure::Fatal)?
+                {
+                    Some(write) => {
+                        snapshot_writes.push(write);
+                        binding.acquired.revision + 1
+                    }
                     None => binding.acquired.revision,
                 },
             };
             characters.insert(id.as_str().to_owned(), revision);
         }
         let started = std::time::Instant::now();
-        let published = self.publish_snapshot(characters);
+        let published = self
+            .position
+            .checked_add(1)
+            .ok_or_else(|| CheckpointFailure::Fatal(error("journal positions exhausted")))
+            .and_then(|position| self.publish_snapshot(position, characters));
         let uploaded = started.elapsed();
         let verified = match published {
             Ok(verified) => Some(verified),
@@ -2005,23 +2017,19 @@ impl State {
         Ok(cancelled)
     }
 
-    /// Prepares and uploads the checkpoint object of the last batch at the stream's next
-    /// position, with the in-zone characters' revisions in its reference.
+    /// Prepares and uploads the checkpoint object of the last batch at `position`, with the
+    /// in-zone characters' revisions in its reference.
     fn publish_snapshot(
         &mut self,
+        position: u64,
         characters: BTreeMap<String, u64>,
     ) -> Result<super::checkpoints::VerifiedCheckpoint, CheckpointFailure> {
-        let position = self
-            .position
-            .checked_add(1)
-            .ok_or_else(|| CheckpointFailure::Fatal(error("journal positions exhausted")))?;
         let prepared = self
             .objects
             .prepare(
                 &self.fence,
                 position,
                 self.content.revision(),
-                mmorpg_protocol::PROTOCOL_ID,
                 &self.last_image,
             )
             .map_err(checkpoint_error)?
@@ -2090,12 +2098,8 @@ impl State {
         let image = object_io(
             &self.runtime,
             &self.cancelled,
-            self.objects.load(
-                &self.fence,
-                &reference,
-                self.content.revision(),
-                mmorpg_protocol::PROTOCOL_ID,
-            ),
+            self.objects
+                .load(&self.fence, &reference, self.content.revision()),
         )
         .map_err(error)?;
         let (position, image) = self
@@ -2230,28 +2234,9 @@ impl State {
         self.ensure_authority().map_err(CheckpointFailure::Fatal)?;
         self.last_attempt_tick = self.last_image.current_tick;
         self.snapshot_tick = self.last_image.current_tick;
-        let prepared = self
-            .objects
-            .prepare(
-                &self.fence,
-                self.position,
-                self.content.revision(),
-                mmorpg_protocol::PROTOCOL_ID,
-                &self.last_image,
-            )
-            .map_err(checkpoint_error)?;
-        let verified = object_io(
-            &self.runtime,
-            &self.cancelled,
-            self.objects.upload(&prepared),
-        )
-        .map_err(checkpoint_error)?;
-        self.ensure_authority().map_err(CheckpointFailure::Fatal)?;
+        let verified = self.publish_snapshot(self.position, BTreeMap::new())?;
         self.journal
             .publish_checkpoint(&verified)
-            .map_err(|cause| CheckpointFailure::Fatal(error(cause)))?;
-        self.journal
-            .prune()
             .map_err(|cause| CheckpointFailure::Fatal(error(cause)))?;
         self.ensure_authority().map_err(CheckpointFailure::Fatal)
     }
@@ -2321,21 +2306,11 @@ fn run(
         }
     };
     journal.set_cancellation(Arc::clone(&cancelled));
-    let tokens = journal.cancellers();
-    let canceller = match thread::Builder::new()
-        .name("mmorpg-persistence-cancel".into())
-        .spawn(move || {
-            while let Ok(command) = cancellations.recv() {
-                match command {
-                    Cancel::Query => {
-                        for token in &tokens {
-                            let _ = token.cancel();
-                        }
-                    }
-                    Cancel::Stop => break,
-                }
-            }
-        }) {
+    let canceller = match spawn_canceller(
+        "mmorpg-persistence-cancel",
+        journal.cancellers(),
+        cancellations,
+    ) {
         Ok(thread) => thread,
         Err(cause) => {
             let _ = ready.send(Err(error(cause)));
@@ -2468,10 +2443,7 @@ fn run(
                         }
                         Request::CancelPending { player, reply } => {
                             let result = state.cancel_pending(player);
-                            let failed = matches!(
-                                &result,
-                                Err(StoreError::Backend(_) | StoreError::Corrupt(_))
-                            );
+                            let failed = store_fatal(&result);
                             let _ = reply.send(result.map_err(error));
                             failed
                         }
@@ -2633,12 +2605,7 @@ fn initialize(
             let image = object_io(
                 &runtime,
                 &cancelled,
-                objects.load(
-                    &config.fence,
-                    &reference,
-                    config.content.revision(),
-                    mmorpg_protocol::PROTOCOL_ID,
-                ),
+                objects.load(&config.fence, &reference, config.content.revision()),
             )
             .map_err(error)?;
             // A world written before ADR 0023 may still hold a journal suffix after its
@@ -2777,6 +2744,7 @@ fn initialize(
         ));
     }
     let tick = image.current_tick;
+    let snapshot_tick = reference.as_ref().map_or(tick, |reference| reference.tick);
     let mut state = State {
         journal,
         objects,
@@ -2790,8 +2758,10 @@ fn initialize(
         receipt_limit: zone.reward_history().map(|history| history.max_known_ids),
         last_image: image,
         checkpoint_interval: config.checkpoint_interval_ticks,
-        last_attempt_tick: tick,
-        snapshot_tick: reference.as_ref().map_or(tick, |reference| reference.tick),
+        // The next snapshot is due an interval after the last one published, not after the tick
+        // recovered at.
+        last_attempt_tick: snapshot_tick,
+        snapshot_tick,
         crash_loss: config.crash_loss,
         wal: None,
         replay: config
@@ -2810,7 +2780,6 @@ fn initialize(
         queued: Vec::new(),
         authority: config.authority,
         ops: config.ops,
-        ops_work: Default::default(),
         cancelled,
     };
     if bootstrap && !records.is_empty() {
@@ -2895,12 +2864,6 @@ fn initialize(
             state.ops.clone(),
         )?);
     }
-    // A recovered writer's next snapshot is due an interval after the last one published,
-    // not after the tick it recovered at (a legacy journal suffix replayed above stays
-    // retained until then).
-    if !bootstrap && let Ok(reference) = state.journal.checkpoint_reference() {
-        state.last_attempt_tick = reference.tick;
-    }
     if let Some(ops) = &state.ops {
         let limits = state.journal.limits();
         ops.set_limits(
@@ -2908,10 +2871,7 @@ fn initialize(
             limits.max_retained_batches,
             limits.max_replay_ticks,
         );
-        let checkpoint = state
-            .journal
-            .checkpoint_reference()
-            .map_or(tick, |reference| reference.tick);
+        let checkpoint = state.snapshot_tick;
         ops.recovered(tick, checkpoint);
         eprintln!(
             "ops event=zone-recovered zone={} epoch={} tick={tick} checkpoint_tick={checkpoint} bootstrap={bootstrap}",
@@ -2940,11 +2900,127 @@ fn object_io<T>(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::postgres::{install_writer, migrate, record_retirement};
+pub(super) mod tests {
+    use super::super::postgres::{
+        install_writer, migrate, record_retirement, within_receipt_bound,
+    };
     use super::*;
     use mmorpg_control_plane::{HostId, ZoneLease};
-    use mmorpg_core::{ClassChoice, PlayerClass, Sex, ZoneId, ZoneSimulation, greyhaven_vale};
+    use mmorpg_core::{ClassChoice, PlayerClass, Sex, ZoneId, ZoneSimulation};
+    use mmorpg_greyhaven::greyhaven_vale;
+
+    /// A character over the zone's receipt bound is refused alone; a store that failed or
+    /// holds bad data still stops the worker.
+    #[test]
+    fn a_character_over_the_receipt_bound_does_not_stop_the_zone() {
+        assert!(within_receipt_bound(4, 4).is_ok());
+        let over = within_receipt_bound(5, 4);
+        assert!(over.is_err());
+        assert!(!store_fatal(&over));
+        for fatal in [
+            StoreError::Backend("connection lost".into()),
+            StoreError::Corrupt("bad entry".into()),
+        ] {
+            assert!(store_fatal(&Err::<(), _>(fatal)));
+        }
+    }
+
+    /// The replicated PostgreSQL and S3 services of an explicit test run.
+    #[derive(Clone)]
+    pub(in crate::persistence) struct Services {
+        pub primary: String,
+        standby: String,
+        endpoint: String,
+        bucket: String,
+    }
+    impl Services {
+        /// `None` unless every service is configured.
+        pub(in crate::persistence) fn from_env() -> Option<Self> {
+            Some(Self {
+                primary: std::env::var("MMORPG_CHARACTERS_POSTGRES_URL").ok()?,
+                standby: std::env::var("MMORPG_POSTGRES_STANDBY_URL").ok()?,
+                endpoint: std::env::var("MMORPG_CHECKPOINT_S3_ENDPOINT").ok()?,
+                bucket: std::env::var("MMORPG_CHECKPOINT_S3_BUCKET").ok()?,
+            })
+        }
+
+        /// Migrates, and installs `host` as the first writer of a zone of its own.
+        pub(in crate::persistence) async fn new_zone(&self, host: &str) -> StreamFence {
+            let (url, host_id) = (self.primary.clone(), HostId::new(host).unwrap());
+            tokio::task::spawn_blocking(move || {
+                let mut client = mmorpg_postgres::connect(&url).unwrap();
+                migrate(&mut client).unwrap();
+                client
+                    .execute("SELECT pg_advisory_lock($1)", &[&0x4d4d_5a4a_5445_5354_i64])
+                    .unwrap();
+                let zone: i64 = client
+                    .query_one(
+                        "SELECT coalesce(max(zone_id),1000)+1 FROM mmorpg_persistence.streams",
+                        &[],
+                    )
+                    .unwrap()
+                    .get(0);
+                install_writer(
+                    &mut client,
+                    ZoneLease {
+                        zone_id: ZoneId::new(zone.try_into().unwrap()),
+                        host_id,
+                        epoch: 1,
+                        expires_at_tick: 1000,
+                    },
+                    0,
+                )
+                .unwrap()
+            })
+            .await
+            .unwrap()
+        }
+
+        /// A Greyhaven zone's worker on these services under the snapshot policy.
+        pub(in crate::persistence) fn config(
+            &self,
+            authority: Arc<mmorpg_control_plane::LocalZonePermit>,
+            fence: StreamFence,
+            match_id: MatchId,
+            startup: Startup,
+        ) -> HostedPersistenceConfig {
+            HostedPersistenceConfig {
+                primary_url: self.primary.clone(),
+                durability: Durability::Replicated {
+                    standby_url: self.standby.clone(),
+                },
+                database_timeout: Duration::from_secs(5),
+                fence,
+                journal_limits: JournalLimits {
+                    max_batch_bytes: 1024 * 1024,
+                    max_retained_bytes: 4 * 1024 * 1024,
+                    max_retained_batches: 100,
+                    max_replay_ticks: 100,
+                },
+                objects: CheckpointStore::S3(S3Config {
+                    endpoint: self.endpoint.clone(),
+                    bucket: self.bucket.clone(),
+                    region: "us-east-1".into(),
+                    allow_http: true,
+                }),
+                checkpoint_limits: CheckpointLimits {
+                    max_compressed_bytes: 1024 * 1024,
+                    max_decoded_bytes: 4 * 1024 * 1024,
+                    timeout: Duration::from_secs(5),
+                },
+                checkpoint_interval_ticks: 50,
+                content: greyhaven_vale::content(),
+                match_id,
+                startup,
+                authority,
+                handoffs: false,
+                ops: None,
+                crash_loss: CrashLoss::Snapshot,
+                wal: None,
+                replay_recording: false,
+            }
+        }
+    }
 
     #[tokio::test]
     async fn hosted_worker_snapshots_characters_and_recovers_from_s3() {
@@ -2961,42 +3037,11 @@ mod tests {
     }
 
     async fn hosted_worker_round_trip(ticks: u32, end_session: bool) {
-        let (Ok(primary), Ok(standby), Ok(endpoint), Ok(bucket)) = (
-            std::env::var("MMORPG_CHARACTERS_POSTGRES_URL"),
-            std::env::var("MMORPG_POSTGRES_STANDBY_URL"),
-            std::env::var("MMORPG_CHECKPOINT_S3_ENDPOINT"),
-            std::env::var("MMORPG_CHECKPOINT_S3_BUCKET"),
-        ) else {
+        let Some(services) = Services::from_env() else {
             return;
         };
-        let setup_url = primary.clone();
-        let fence = tokio::task::spawn_blocking(move || {
-            let mut client = mmorpg_postgres::connect(&setup_url).unwrap();
-            migrate(&mut client).unwrap();
-            client
-                .execute("SELECT pg_advisory_lock($1)", &[&0x4d4d_5a4a_5445_5354_i64])
-                .unwrap();
-            let zone: i64 = client
-                .query_one(
-                    "SELECT coalesce(max(zone_id),1000)+1 FROM mmorpg_persistence.streams",
-                    &[],
-                )
-                .unwrap()
-                .get(0);
-            install_writer(
-                &mut client,
-                ZoneLease {
-                    zone_id: ZoneId::new(zone.try_into().unwrap()),
-                    host_id: HostId::new("hosted-test").unwrap(),
-                    epoch: 1,
-                    expires_at_tick: 1000,
-                },
-                0,
-            )
-            .unwrap()
-        })
-        .await
-        .unwrap();
+        let primary = services.primary.clone();
+        let fence = services.new_zone("hosted-test").await;
         let content = greyhaven_vale::content();
         let adapter = || {
             let mut adapter =
@@ -3016,41 +3061,12 @@ mod tests {
                 )
                 .unwrap(),
             );
-            HostedPersistenceConfig {
-                primary_url: primary.clone(),
-                durability: Durability::Replicated {
-                    standby_url: standby.clone(),
-                },
-                database_timeout: Duration::from_secs(5),
+            services.config(
+                authority,
                 fence,
-                journal_limits: JournalLimits {
-                    max_batch_bytes: 1024 * 1024,
-                    max_retained_bytes: 4 * 1024 * 1024,
-                    max_retained_batches: 100,
-                    max_replay_ticks: 100,
-                },
-                objects: CheckpointStore::S3(S3Config {
-                    endpoint: endpoint.clone(),
-                    bucket: bucket.clone(),
-                    region: "us-east-1".into(),
-                    allow_http: true,
-                }),
-                checkpoint_limits: CheckpointLimits {
-                    max_compressed_bytes: 1024 * 1024,
-                    max_decoded_bytes: 4 * 1024 * 1024,
-                    timeout: Duration::from_secs(5),
-                },
-                checkpoint_interval_ticks: 50,
-                content: Arc::clone(&content),
-                match_id: MatchId::new("hosted-test").unwrap(),
+                MatchId::new("hosted-test").unwrap(),
                 startup,
-                authority: Some(authority),
-                handoffs: false,
-                ops: None,
-                crash_loss: CrashLoss::Snapshot,
-                wal: None,
-                replay_recording: false,
-            }
+            )
         };
         let (storage, ready, worker) = HostedPersistence::start(make_config(
             fence.clone(),
@@ -3172,7 +3188,7 @@ mod tests {
         .await
         .unwrap();
         let recovery_config = make_config(successor, Startup::Recover);
-        let recovered_authority = Arc::clone(recovery_config.authority.as_ref().unwrap());
+        let recovered_authority = Arc::clone(&recovery_config.authority);
         let (storage, image, worker) = HostedPersistence::start(recovery_config).await.unwrap();
         let mut restored = MatchRuntime::restore_from_recovery(adapter(), image).unwrap();
         assert_eq!(restored.snapshot().unwrap(), snapshot);

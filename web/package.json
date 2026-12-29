@@ -6,7 +6,8 @@
   "scripts": {
     "build": "bun install --frozen-lockfile && bun scripts/warden-icon-package.ts && bun scripts/build-wasm.ts && tsc --noEmit && vite build && bun scripts/build-asset-cache.ts",
     "build:wasm": "bun scripts/build-wasm.ts",
-    "dev": "bun install --frozen-lockfile && bun scripts/warden-icon-package.ts && bun scripts/build-wasm.ts --dev-content && vite",
+    "prepare:dev": "bun install --frozen-lockfile && bun scripts/warden-icon-package.ts && bun scripts/build-wasm.ts --dev-content",
+    "dev": "bun run prepare:dev && vite",
     "test": "bun test"
   },
   "dependencies": {
@@ -17,7 +18,7 @@
     "@moritzbrantner/input-bindings-web": "github:moritzbrantner/input-bindings#dist/input-bindings-web",
     "@moritzbrantner/maps": "github:moritzbrantner/maps#main",
     "@moritzbrantner/settings-browser": "github:moritzbrantner/settings#browser-dist",
-    "@moritzbrantner/three-d-renderer": "github:moritzbrantner/3d-lab#main",
+    "@moritzbrantner/three-d-renderer": "github:moritzbrantner/3d-lab#dist/three-d-renderer",
     "@moritzbrantner/three-lighting": "github:moritzbrantner/render-engine#dist/three-lighting",
     "@moritzbrantner/ui": "github:moritzbrantner/ui#main",
     "meshoptimizer": "1.1.1",

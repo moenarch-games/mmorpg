@@ -1,7 +1,7 @@
 import { wolfCoat } from "./wolf-coat";
 import { FightRig, type FightLines } from "./fight-rig";
 import * as THREE from "three";
-import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
+import type { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import type { ThreeSceneRenderer } from "@moritzbrantner/three-d-renderer";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -10,12 +10,11 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 import { mergeUnitMeshes, releaseUnit, type MergedUnit } from "./merged-unit";
 import { attachLevels, FigureLevels, loadLevels, type FigureChain } from "./figure-lods";
 import { holdWhileHidden } from "../held-matrices";
+import { SharedKtx2Loader } from "../shared-textures";
 import type { EntityRef } from "../../entity-ref";
 import { loadGraph } from "../../load-graph/load-graph";
-import {
-  bodyLodChain, carriedPlacements, clearArmPose, declaredChains, equipmentTables, figureAppearance, figureScale, garmentShell, loadoutAttachments,
-  offhandArmPose, offhandSocket, onBodySurface, seatPlace, surfaceJoints, varyPreset,
-} from "../wasm-runtime";
+import { wasm } from "../../wasm";
+import { bodyLodChain, declaredChains, figureAppearance, loadoutAttachments, offhandSocket, surfaceJoints, varyPreset } from "../wasm-runtime";
 import { faceEditorOptions, faceLook, randomAppearance, type FaceDetailLook, type FaceDetailSave, type FaceEditorOptions, type RandomLook } from "../character-picker";
 import { garmentLitMaterial, isGarmentMaterial, Wardrobe } from "./garment-wardrobe";
 import { ChainSway, declareChains } from "./chain-sway";
@@ -25,6 +24,7 @@ import {
 } from "./equipment-models";
 import type { FigureKeys } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { bundleUrl, presentationAssets } from "../presentation-assets";
+import { fetchJson, retriedLoader, retrying } from "./retried-loads";
 import { BASE_FAMILY, clipFamilies, FamilyClips, starterFamilies } from "./clip-families";
 import { PLACE, type ChoreCarry, type ClassOutfit, type ClipLayer, type Hair as PresentedHair, type HeldPlacement, type ImportedModelKind, type ImportedRequest, type LayerMask, type Loadout as CarriedLoadout } from "../unit-presenter";
 
@@ -101,7 +101,7 @@ let equipment: EquipmentTables | null = null;
 
 /** The shared equipment tables, read from the module once; needs the module loaded. */
 function equipmentOf(): EquipmentTables {
-  equipment ??= JSON.parse(equipmentTables()) as EquipmentTables;
+  equipment ??= JSON.parse(wasm.equipmentTables()) as EquipmentTables;
   return equipment;
 }
 
@@ -210,13 +210,10 @@ export function physiqueShape(physique: PhysiqueLook, controls: Readonly<Record<
  */
 function applyPhysique(model: THREE.Object3D, physique: PhysiqueLook, support: PhysiqueSupport): void {
   const { build, jaw } = physiqueShape(physique, support.controls);
+  setMorphs(model, build);
   model.traverse((child) => {
     if (!(child instanceof THREE.Mesh) || !child.morphTargetInfluences || !child.morphTargetDictionary) { return; }
     const influences = child.morphTargetInfluences;
-    for (const [target, weight] of Object.entries(build)) {
-      const index = child.morphTargetDictionary[target];
-      if (index !== undefined) { influences[index] = weight; }
-    }
     // The jaw composes with the chosen face option, which set these keys already.
     for (const [target, weight] of Object.entries(jaw)) {
       const index = child.morphTargetDictionary[target];
@@ -291,12 +288,15 @@ type Posable = {
 type Asset = {
   /** Clip durations in seconds by name. */
   clips: Map<string, number>;
-  /** Clip roles and strike contact times by name, from the bundle's `humanoid-clips` (Ranger only). */
-  motions?: ReadonlyMap<string, ClipMotion>;
   /** The bundle's `humanoid-clips` descriptor JSON (Ranger only), for the shared presenter (#500). */
   descriptor?: string;
   instantiate(dress: Dress): Posable;
-  /** Loads the residents' appearance presets (#418), Ranger only; resolves once they can be drawn. */
+  /**
+   * Loads what every resident and humanoid enemy wears from the garment library (#1646), Ranger only: both bodies, their
+   * outfits, whatever their variations may draw and what they carry. False when some of it cannot be had.
+   */
+  loadResidentLooks?: () => Promise<boolean>;
+  /** Loads the residents' presets on the Ranger figures (#418), Ranger only, for a page without their library looks. */
   loadResidents?: () => Promise<void>;
   /**
    * Whether a class starter outfit preset (#379) can be drawn, Ranger only; the first ask starts
@@ -309,8 +309,6 @@ type Asset = {
    * resident wears the plain preset.
    */
   variedReady?: (preset: string, seed: number, figure: string) => boolean;
-  /** The face features the drawn entry supports (#411); null when it carries no face morphs. */
-  face?: FaceLook | null;
   playerReady?: (figure: string) => boolean;
   playerOptions?: (figure: string) => PlayerAppearanceOptions | undefined;
   knightReady?: () => boolean;
@@ -689,11 +687,11 @@ const gripFrames = new Float64Array(42);
 const gripTrunk = new Float64Array(9);
 const gripHeld = new THREE.Matrix4();
 
-/** Writes `matrix`'s translation and rotation as frame `index` of {@link gripFrames}. */
-function gripFrame(matrix: THREE.Matrix4, index: number): void {
+/** Writes `matrix`'s translation and rotation as frame `index` of `frames`. */
+function gripFrame(matrix: THREE.Matrix4, index: number, frames = gripFrames): void {
   matrix.decompose(swordPosition, swordRotation, swordScale);
-  swordPosition.toArray(gripFrames, index * 7);
-  swordRotation.toArray(gripFrames, index * 7 + 3);
+  swordPosition.toArray(frames, index * 7);
+  swordRotation.toArray(frames, index * 7 + 3);
 }
 
 /**
@@ -730,7 +728,7 @@ function poseOffhand(model: THREE.Object3D, arm: OffhandArm | null, layers: read
     swordJoint.multiplyMatrices(swordInverse, joint.matrixWorld);
     swordPosition.setFromMatrixPosition(swordJoint).toArray(gripTrunk, index * 3);
   });
-  const rotations = offhandArmPose(gripFrames, arm.point, gripTrunk, weight);
+  const rotations = wasm.offhandArmPose(gripFrames, arm.point, gripTrunk, weight);
   if (rotations.length !== 12) { return; }
   [upper, lower, hand].forEach((joint, index) => {
     joint.quaternion.fromArray(rotations, index * 4);
@@ -814,7 +812,7 @@ function surfaceAtRest(model: THREE.Object3D): Surface | null {
     const joint = model.getObjectByName(name);
     if (joint) { restPoint.setFromMatrixPosition(restMatrix.multiplyMatrices(restInverse, joint.matrixWorld)).toArray(diagonal, index * 3); }
   }
-  const surface = { joints, shell: garmentShell(joints, contact), rest, contact, diagonal };
+  const surface = { joints, shell: wasm.garmentShell(joints, contact), rest, contact, diagonal };
   surfaces.set(model, surface);
   return surface;
 }
@@ -830,7 +828,7 @@ function seated(surface: Surface | null, place: Place, points: Float64Array, acr
   const joint = surface?.rest.get(place.joint.name);
   if (!surface || !joint || points.length === 0) { return place; }
   seatScratch.set(place.matrix.elements);
-  const matrix = new THREE.Matrix4().fromArray(seatPlace(seatScratch, joint, points, surface.joints, surface.shell, surface.contact,
+  const matrix = new THREE.Matrix4().fromArray(wasm.seatPlace(seatScratch, joint, points, surface.joints, surface.shell, surface.contact,
     across ? surface.diagonal : NO_DIAGONAL));
   return { joint: place.joint, matrix };
 }
@@ -848,7 +846,7 @@ function seatWorn(model: THREE.Object3D, held: HeldItems | null): void {
   if (!held) { return; }
   const surface = surfaceAtRest(model);
   for (const item of held.items) {
-    if (!onBodySurface(item.socket)) { continue; }
+    if (!wasm.onBodySurface(item.socket)) { continue; }
     item.home = seated(surface, item.home, pointsOfItem(item, 256));
     item.holder.matrix.copy(item.home.matrix);
   }
@@ -898,10 +896,7 @@ function poseBook(model: THREE.Object3D, arm: BookArm | null, layers: readonly C
   swordInverse.copy(model.matrixWorld).invert();
   const [parent, upper, lower, hand] = arm.joints as [THREE.Object3D, THREE.Object3D, THREE.Object3D, THREE.Object3D];
   [parent, upper, lower, hand].forEach((joint, index) => {
-    swordJoint.multiplyMatrices(swordInverse, joint.matrixWorld);
-    swordJoint.decompose(swordPosition, swordRotation, swordScale);
-    swordPosition.toArray(bookFrames, index * 7);
-    swordRotation.toArray(bookFrames, index * 7 + 3);
+    gripFrame(swordJoint.multiplyMatrices(swordInverse, joint.matrixWorld), index, bookFrames);
   });
   arm.body.forEach((joint, index) => {
     swordJoint.multiplyMatrices(swordInverse, joint.matrixWorld);
@@ -911,7 +906,7 @@ function poseBook(model: THREE.Object3D, arm: BookArm | null, layers: readonly C
   for (let index = 0; index < arm.points.length; index += 3) {
     restPoint.fromArray(arm.points, index).applyMatrix4(bookHolder).toArray(arm.world, index);
   }
-  const rotations = clearArmPose(bookFrames, arm.world, bookBody, surface.shell, weight);
+  const rotations = wasm.clearArmPose(bookFrames, arm.world, bookBody, surface.shell, weight);
   if (rotations.length !== 12) { return; }
   [upper, lower, hand].forEach((joint, index) => {
     joint.quaternion.fromArray(rotations, index * 4);
@@ -933,23 +928,6 @@ function socketsOf(descriptor: unknown): Map<string, Socket> {
     sockets.set(entry.id, { id: entry.id, joint: entry.joint, matrix });
   }
   return sockets;
-}
-
-/**
- * A clip's `humanoid-clips` motion data: its semantic role and the contact time of a strike. A bow clip's draw reaches
- * each unit through the unit frame (#1089).
- */
-export type ClipMotion = { role: string | null; contactSeconds: number | null };
-
-/** Reads the `humanoid-clips-v1` attachment by clip name. */
-export function clipMotionsOf(descriptor: unknown): Map<string, ClipMotion> {
-  const value = descriptor as { schema?: unknown; clips?: unknown } | null;
-  if (value?.schema !== "humanoid-clips-v1" || !Array.isArray(value.clips)) {
-    throw new Error("The Ranger bundle's humanoid-clips attachment is not humanoid-clips-v1.");
-  }
-  type Entry = { name: string; role?: string; contact?: { seconds?: number } };
-  return new Map((value.clips as Entry[]).map((clip) =>
-    [clip.name, { role: clip.role ?? null, contactSeconds: typeof clip.contact?.seconds === "number" ? clip.contact.seconds : null }]));
 }
 
 /** A bundle item on a figure socket. */
@@ -984,7 +962,7 @@ export function carriedItems(loadout: CarriedLoadout | null, weaponDrawn: boolea
   const choice = `${loadout}|${weaponDrawn}|${bowInHand}`;
   let placed = carriedPlacementsByChoice.get(choice);
   if (!placed) {
-    placed = JSON.parse(carriedPlacements(loadout, weaponDrawn ?? undefined, bowInHand)) as HeldPlacement[];
+    placed = JSON.parse(wasm.carriedPlacements(loadout, weaponDrawn ?? undefined, bowInHand)) as HeldPlacement[];
     carriedPlacementsByChoice.set(choice, placed);
   }
   return placed;
@@ -1135,7 +1113,7 @@ function socketPlace(model: THREE.Object3D, held: HeldItems, item: HeldItem, id:
     place = socket && joint ? { joint, matrix: gripPlace(socket.matrix, item.scale, item.gripInverse) } : null;
     // A back, hip or belt place sits on the body's surface (#1718 slice 2b).
     // Stowed across the back (on the chest's joint), a long haft or blade lies diagonally.
-    if (place && onBodySurface(id)) { place = seated(surfaces.get(model) ?? null, place, pointsOfItem(item, 256), place.joint.name === "spine_03"); }
+    if (place && wasm.onBodySurface(id)) { place = seated(surfaces.get(model) ?? null, place, pointsOfItem(item, 256), place.joint.name === "spine_03"); }
     item.places.set(id, place);
   }
   return place;
@@ -1464,7 +1442,6 @@ type FigureBundle = {
   /** Its clips: the base family loaded, the others on first use (#898). */
   sources: FamilyClips<THREE.AnimationClip>;
   sockets: ReadonlyMap<string, Socket>;
-  motions: ReadonlyMap<string, ClipMotion>;
   /** The `humanoid-clips` descriptor JSON, for the shared presenter's traversal data (#500). */
   descriptor: string;
   appearance: unknown;
@@ -1508,9 +1485,9 @@ type FacialWear = {
   ageSkin?: string;
 };
 
-/** The Redbrand faction kit's directory beside the figures (`presets::REDBRAND_KIT`, #675). */
+/** The Redbrand faction kit's directory beside the figures (#675). */
 const REDBRAND_KIT = "redbrand.kit";
-/** The hair and beard kit's directory beside the figures (`presets::HAIR_KIT`, #677). */
+/** The hair and beard kit's directory beside the figures (#677). */
 const HAIR_KIT = "hair.kit";
 /** The man's body's painted head skins (`headSkins.entry`), whose stubble and age materials a look wears (#1373, #1372). */
 const HEAD_SKIN_ENTRY = "skin.head";
@@ -1549,16 +1526,12 @@ function facialPiece(hair: Hair): string | null {
 async function loadKit(directory: string, attachmentName: string, absent: string): Promise<{ descriptor: unknown; scenes: Map<string, string> } | null> {
   const base = new URL(`${import.meta.env.BASE_URL}characters/${directory}/`, window.location.href);
   try {
-    const response = await fetch(new URL("manifest.json", base));
-    if (!response.ok) { throw new Error(`manifest.json ${response.status}`); }
     type KitAsset = { key: string; variant: string; path: string; attachments?: { name?: string; path?: string }[] };
-    const assets = ((await response.json()) as { assets?: KitAsset[] }).assets ?? [];
+    const assets = ((await retrying(() => fetchJson(new URL("manifest.json", base)))) as { assets?: KitAsset[] }).assets ?? [];
     const attachment = assets.flatMap((asset) => asset.attachments ?? []).find((item) => item.name === attachmentName);
     if (!attachment?.path) { throw new Error(`no ${attachmentName}`); }
-    const descriptor = await fetch(new URL(attachment.path, base));
-    if (!descriptor.ok) { throw new Error(`${attachment.path} ${descriptor.status}`); }
     return {
-      descriptor: await descriptor.json(),
+      descriptor: await retrying(() => fetchJson(new URL(attachment.path!, base))),
       scenes: new Map(assets.map((asset) => [`${asset.key}/${asset.variant}`, new URL(asset.path, base).href])),
     };
   } catch (error) {
@@ -1576,7 +1549,11 @@ async function loadKit(directory: string, attachmentName: string, absent: string
 async function loadFigure(loader: GLTFLoader, character: string, keys: readonly string[], hair: readonly string[],
   rest: string): Promise<FigureBundle> {
   const url = (path: string) => releaseUrl(path, character);
-  const json = (path: string): Promise<unknown> => releaseJson(path, character);
+  const generic = character === figureKeys().bodyMale || character === figureKeys().bodyFemale;
+  // Every figure's downloads are tried again. One Ranger figure stands in for the other, but a dropped connection takes
+  // both, and without either the page never offers Enter World.
+  const source = retriedLoader(loader);
+  const json = (path: string): Promise<unknown> => retrying(() => releaseJson(path, character));
   // The Redbrand faction kit's figures and armour (#675) and the hair kit's pieces, fitted to the
   // male head (#677), ride with the male's entries; their metadata loads beside his own.
   // The textured hair kit's styles (#1373) are fitted to both player bodies' heads.
@@ -1614,7 +1591,6 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
   const library = base?.file ?? entry.clips;
   if (!library) { throw new Error(`The ${character} download index has no shared clips.`); }
   // A generic body's levels of detail (#1735): its default entry's levels and the chain its dressed figures switch by.
-  const generic = character === figureKeys().bodyMale || character === figureKeys().bodyFemale;
   const lods = generic ? Promise.all([
     loadLevels(loader, url(`${character}.default.lods.gltf`)),
     fetch(url(`${character.replaceAll(".", "-")}.lods.json`)).then((response) => {
@@ -1626,15 +1602,14 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
     return null;
   }) : Promise.resolve(null);
   const [gltf, animationLibrary, sockets, descriptor, ownAppearance, [kit, hairKit, texturedKit], levels] = await Promise.all([
-    loader.loadAsync(url(entryFile(entry, ".gltf"))),
-    loader.loadAsync(url(library)),
+    source.loadAsync(url(entryFile(entry, ".gltf"))),
+    source.loadAsync(url(library)),
     json(entryFile(entry, ".humanoid-sockets.json")).then(socketsOf),
     json(entryFile(entry, ".humanoid-clips.json")),
     json(entryFile(entry, ".humanoid-appearance.json")),
     kits,
     lods,
   ]);
-  const motions = clipMotionsOf(descriptor);
   const kitScene = (id: string) => kit?.scenes.get(id) ?? hairKit?.scenes.get(id) ?? texturedKit?.scenes.get(id);
   const appearance = figureAppearance(character, ownAppearance, kit?.descriptor ?? null, hairKit?.descriptor ?? null,
     texturedKit?.descriptor ?? null);
@@ -1654,7 +1629,7 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
   if (!face) { console.info(`The ${character} bundle has no face morphs for its drawn entry; faces keep the base shape.`); }
   const load = async (key: string, variant?: string) => {
     const path = (variant !== undefined ? kitScene(`${key}/${variant}`) : undefined) ?? entryUrl(key, variant);
-    const { scene, gripInverse } = await loadGripped(loader, path, (scene) => {
+    const { scene, gripInverse } = await loadGripped(source, path, (scene) => {
       if (fitsMaleHead(character) && key === "hair.long") {
         // The male long locks are authored lower than the buzzed scalp in the same asset.
         // Lift only the locks so the scalp stays seated on the head.hair socket.
@@ -1759,7 +1734,7 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
   withSecondaryPoses(loaded, descriptor);
   const sources = new FamilyClips(loaded, new Map([...loaded].map(([name, clip]) => [name, clip.duration])), base ? families : [],
     async (family) => {
-      const clips = new Map((await loader.loadAsync(url(family.file))).animations.map((clip) => [clip.name, clip]));
+      const clips = new Map((await source.loadAsync(url(family.file))).animations.map((clip) => [clip.name, clip]));
       withSecondaryPoses(clips, descriptor);
       return clips;
     });
@@ -1870,7 +1845,7 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
     }
     return chain ?? null;
   };
-  return { character, gltf, lodChain, sources, sockets, motions, descriptor: JSON.stringify(descriptor), appearance, appearanceText: JSON.stringify(appearance), look, face, options, physique: physiqueSupport(appearance, entry.variant, gltf.scene), scene, wear, carryChores, itemsReady, loadItems, complexionMap, bounds };
+  return { character, gltf, lodChain, sources, sockets, descriptor: JSON.stringify(descriptor), appearance, appearanceText: JSON.stringify(appearance), look, face, options, physique: physiqueSupport(appearance, entry.variant, gltf.scene), scene, wear, carryChores, itemsReady, loadItems, complexionMap, bounds };
 }
 
 /**
@@ -1919,6 +1894,8 @@ type RangerFigures = {
   first: Promise<FigureBundle>;
   /** The garment library (#1332): undefined while loading (the first ask starts it), null without the kit. */
   garments(): Wardrobe | null | undefined;
+  /** The garment library once it has loaded, null without the kit; starts its load. */
+  loadGarments(): Promise<Wardrobe | null>;
   /** The garment library if it loaded, without starting its load. */
   peekGarments(): Wardrobe | null | undefined;
 };
@@ -1969,12 +1946,16 @@ function rangerFigures(loader: GLTFLoader, rest: () => string): RangerFigures {
   };
   // The garment library (#1332), loaded on first ask: undefined while loading, null without it.
   let wardrobe: Wardrobe | null | undefined;
-  let loadingWardrobe: Promise<void> | null = null;
+  let loadingWardrobe: Promise<Wardrobe | null> | null = null;
+  const loadGarments = (): Promise<Wardrobe | null> => {
+    loadingWardrobe ??= Wardrobe.load(loader).then((loaded) => { wardrobe = loaded; return loaded; });
+    return loadingWardrobe;
+  };
   const garments = (): Wardrobe | null | undefined => {
-    loadingWardrobe ??= Wardrobe.load(loader).then((loaded) => { wardrobe = loaded; });
+    void loadGarments();
     return wardrobe;
   };
-  return { figures, failed, figure, playerReady, first, garments, peekGarments: () => wardrobe };
+  return { figures, failed, figure, playerReady, first, garments, loadGarments, peekGarments: () => wardrobe };
 }
 
 /**
@@ -2298,6 +2279,30 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
     wear(model, worn, hairKey, hair ? look.tints.get(`tint.${hair.color}`) : undefined);
     return shaped(model);
   };
+  const loadResidentLooks = async (): Promise<boolean> => {
+    const wardrobe = await set.loadGarments();
+    if (!wardrobe) { return false; }
+    const { hair, facialHair } = equipmentOf().hairCatalogue;
+    const dressed = await Promise.all(presentationAssets().residents.map(async ({ key, female, loadout }) => {
+      const sex = female ? "female" : "male";
+      // A guard, villager or bandit may have any hair and beard its body offers, face marks and a painted age.
+      const items = [
+        ...Object.values(hair).flatMap((row) => (row.entry && row[sex] ? [row.entry] : [])),
+        ...Object.values(facialHair).flatMap((piece) => (piece?.startsWith("beard.") ? [piece] : [])),
+        HEAD_SKIN_ENTRY, COMPLEXION_ENTRY,
+        ...residentChores(key).map((chore) => chore.item),
+        ...lookItems((loadout ?? null) as Loadout, null, null),
+      ];
+      const [garments] = await Promise.all([
+        wardrobe.preload(sex, key),
+        figure(female ? figureKeys().bodyFemale : figureKeys().bodyMale).then((body) => body.loadItems(items)),
+      ]);
+      return garments;
+    }));
+    // A woman playing with the viewer stands in her Ranger figure until she is dressed, so it is at hand as well.
+    void figure(figureKeys().female).then((woman) => woman.loadItems()).catch(() => {});
+    return dressed.every(Boolean);
+  };
   let pending: Promise<void> | null = null;
   /** Every figure's residents (and the male's enemies) with everything they may wear, all or none (#418, #39, #493). */
   const loadResidents = () => {
@@ -2329,12 +2334,12 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
     });
     return false;
   };
-  // The figures share their clips' names and lengths; the male's strike timings once he has loaded.
+  // The figures share their clips' names and lengths.
   const clips = new Map(lead.sources.durations());
   const itemsReady = (character: string, wanted: readonly string[]): boolean =>
     playerReady(character) && (figures.get(character)?.itemsReady(wanted) ?? false);
-  return { clips, descriptor: lead.descriptor, get motions() { return figures.get(figureKeys().male)?.motions ?? lead.motions; }, worldReady, itemsReady,
-    instantiate, loadResidents, outfitReady, variedReady, face: lead.face, playerReady, knightReady, garmentsReady, dressSettled, lookEntries,
+  return { clips, descriptor: lead.descriptor, worldReady, itemsReady,
+    instantiate, loadResidentLooks, loadResidents, outfitReady, variedReady, playerReady, knightReady, garmentsReady, dressSettled, lookEntries,
     playerFailed: (character) => failedFigures.has(character),
     playerOptions: (character) => figures.get(character)?.options,
     playerFace: (character) => figures.get(character)?.face,
@@ -2578,9 +2583,9 @@ export async function residentLooks(appearance: unknown, look: Pick<HeadLook, "t
 
 export class QuaterniusUnits {
   readonly #loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  readonly #textures = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
+  readonly #textures = new SharedKtx2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
   /** The world bundles' transcoder (`ktx2Loader`), apart from the figures' (#1459). */
-  readonly #worldTextures = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
+  readonly #worldTextures = new SharedKtx2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
   /**
    * The equipment release's items by key, through the figures' own loader (#1910): what the fresh fighters' drawer
    * places on the zone's weapon lines. Ask only once the renderer is configured, as for a figure.
@@ -2609,6 +2614,7 @@ export class QuaterniusUnits {
   #rootsChanged = false;
   #rootsRevision = 0;
   #residents: Promise<boolean> | null = null;
+  /** Whether the residents' presets on the Ranger figures loaded, which only a page without their library looks does. */
   #residentsLoaded = false;
   /** The picker's selection (#979): its figure and look load before any optional art. */
   #player: PlayerSelection = { figure: figureKeys().male, keys: () => [] };
@@ -2723,13 +2729,19 @@ export class QuaterniusUnits {
   }
 
   /**
-   * Loads the residents' appearance presets (#418) after the Ranger; settles true once they can
-   * be drawn, false when they failed (those residents stay hidden).
+   * Loads what the residents and humanoid enemies are drawn in, after the Ranger: their garment library looks (#1646).
+   * Only when those cannot be had do their presets on the Ranger figures (#418) load in their place, about 20 MB that no
+   * other page draws. Settles true once every resident can be drawn, false when both failed (those residents stay hidden).
    */
   preloadResidents(): Promise<boolean> {
     this.#residents ??= this.preload("Ranger").then(async (ready) => {
       const asset = this.#assets.get("Ranger");
       if (!ready || typeof asset !== "object" || !asset.loadResidents) { return false; }
+      const dressed = await asset.loadResidentLooks?.().catch((error: unknown) => {
+        console.warn("The residents' garment library looks failed to load; they wear their presets.", error);
+        return false;
+      });
+      if (dressed) { return true; }
       await asset.loadResidents();
       await asset.worldReady;
       this.#residentsLoaded = true;
@@ -2751,7 +2763,6 @@ export class QuaterniusUnits {
     return this.#loaded.splice(0);
   }
 
-  /** Poses every requested unit and drops the instances of units not requested. */
   /**
    * The face features the loaded Ranger supports (#411): undefined while it loads, null when it
    * failed or carries no face morphs.
@@ -2820,7 +2831,6 @@ export class QuaterniusUnits {
     return asset.playerReady?.(figure) ? "ready" : "loading";
   }
 
-  /** Wear options come from entries actually loaded for this figure. */
   playerOutfitReady(preset: string, sex: "male" | "female"): boolean {
     if (sex === "male") { return this.outfitReady(preset); }
     const asset = this.#assets.get("Ranger");
@@ -3041,7 +3051,7 @@ export class QuaterniusUnits {
     // Every humanoid figure at one scale, the collision height over the man's stature (#1332): a female NPC stays her
     // `stature.ofMale` of him. A player body's posable scale lifts it to the one player stature (#1370).
     // Animals fit their own rest bounds.
-    const fit = instance.kind === "Ranger" ? figureScale(unit.heightMetres) : unit.heightMetres / (posable.bounds ?? asset).height;
+    const fit = instance.kind === "Ranger" ? wasm.figureScale(unit.heightMetres) : unit.heightMetres / (posable.bounds ?? asset).height;
     root.scale.setScalar(fit * (posable.scale ?? 1));
     if (unit.wolfLines) this.fitted.add(unit.wolfLines);
     if (unit.fightLines) {
@@ -3119,7 +3129,7 @@ export class QuaterniusUnits {
    * world-space extent of its posed skeleton, its head joint and its `hand_l`/`hand_r` joints (metres, rounded to 0.1 mm; the
    * hands frame grip close-ups, #503); null when no model is drawn.
    */
-  pose(id: string): { clip: string; role: string | null; time: number; layers: readonly ClipLayer[]; tint: readonly number[] | null; root: number[]; skeleton: number[]; head: number[] | null;
+  pose(id: string): { clip: string; time: number; layers: readonly ClipLayer[]; tint: readonly number[] | null; root: number[]; skeleton: number[]; head: number[] | null;
     hands: { l: number[] | null; r: number[] | null } } | null {
     const instance = this.#instances.get(id);
     if (!instance) { return null; }
@@ -3134,7 +3144,7 @@ export class QuaterniusUnits {
     const hands = { l: joint("hand_l"), r: joint("hand_r") };
     const { position, rotation, scale } = instance.root;
     return {
-      clip: instance.clip, role: this.#motion(instance)?.role ?? null, time: round(instance.time), layers: instance.layers.map((layer) => ({ ...layer, time: round(layer.time), weight: round(layer.weight) })),
+      clip: instance.clip, time: round(instance.time), layers: instance.layers.map((layer) => ({ ...layer, time: round(layer.time), weight: round(layer.weight) })),
       tint: instance.tint ?? null,
       root: [position.x, position.y, position.z, rotation.y, scale.x].map(round),
       skeleton: extent.isEmpty() ? [] : [...extent.min.toArray(), ...extent.max.toArray()].map(round), head, hands,
@@ -3158,13 +3168,6 @@ export class QuaterniusUnits {
     }
     return { feet: instance.root.position, yaw: instance.root.rotation.y, items };
   }
-
-  #motion(instance: Instance): ClipMotion | undefined {
-    const asset = this.#assets.get(instance.kind);
-    return typeof asset === "object" ? asset.motions?.get(instance.clip) : undefined;
-  }
-
-
 
   /**
    * Hidden figures the picker created to compile the entry's unit programs (#1812, `warm`): off the drawn roots and

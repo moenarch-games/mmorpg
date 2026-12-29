@@ -194,6 +194,7 @@ impl Host {
 
 #[test]
 fn a_connected_party_claim_withdraws_on_disconnect_and_on_cross_party_aoe() {
+    mmorpg_greyhaven::install();
     use mmorpg_core::ability::ids::{FIREBOLT, FROST_NOVA, SMITE};
     let mut host = Host::new(true);
     host.hit(0, FIREBOLT.get(), FIRST);
@@ -273,6 +274,7 @@ fn a_connected_party_claim_withdraws_on_disconnect_and_on_cross_party_aoe() {
 
 #[test]
 fn an_outside_heal_withdraws_the_claim_without_changing_reward_ownership() {
+    mmorpg_greyhaven::install();
     use mmorpg_core::ability::ids::{FIREBOLT, RENEW};
     let mut host = Host::new(true);
     host.party([0, 1], 11, 1);
@@ -296,6 +298,7 @@ fn an_outside_heal_withdraws_the_claim_without_changing_reward_ownership() {
 
 #[test]
 fn a_solo_wolf_withdraws_its_claim_when_it_leashes() {
+    mmorpg_greyhaven::install();
     let mut host = Host::new(false);
     host.hit(0, mmorpg_core::ability::ids::FIREBOLT.get(), FIRST);
     let zone = host.runtime.simulation().zone();

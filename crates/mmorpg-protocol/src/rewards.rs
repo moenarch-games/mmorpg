@@ -127,9 +127,6 @@ fn decode_key_ids(
             rare: u32::from_be_bytes(take(payload, offset)?),
         }
     } else {
-        if !(1..=5).contains(&code) {
-            return Err(error("unknown reward key tag"));
-        }
         let creature = CreatureId::new(u32::from_be_bytes(take(payload, offset)?));
         let life = u64::from_be_bytes(take(payload, offset)?);
         match code {

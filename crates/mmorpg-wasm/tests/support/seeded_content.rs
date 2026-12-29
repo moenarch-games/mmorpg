@@ -71,8 +71,8 @@ pub fn child(path: &Path) {
     host.join().expect("a player joins");
     host.tick().expect("the zone ticks");
     let projection = entry_projection_hash();
-    let builds = mmorpg_core::greyhaven_vale::base_builds();
-    let definitions = mmorpg_core::greyhaven_vale::definition_builds();
+    let builds = mmorpg_greyhaven::greyhaven_vale::base_builds();
+    let definitions = mmorpg_greyhaven::greyhaven_vale::definition_builds();
     println!(
         "seeded-content-entry {} {builds} {definitions} {projection}",
         u8::from(seeded)

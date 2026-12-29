@@ -2,14 +2,12 @@
 //! engages as one, the Brute holds the front, the Bandit flanks inside one swing arc of it and
 //! falls back after its swings, the Crossbowman keeps its distance and shoots, and the fight
 //! replays exactly, also through a mid-fight restore.
-use std::sync::Arc;
-
-use mmorpg_core::greyhaven_vale::{self, ids, redbrand_patrol};
 use mmorpg_core::physics::{from_units, to_units};
 use mmorpg_core::{
-    CreatureAi, CreatureBehaviour, CreatureId, EntityRef, PatrolRole, ZoneContent, ZoneEvent,
-    ZoneId, ZoneSimulation, ability::ids::CROSSBOW_BOLT, golden::t30, trig,
+    CreatureAi, CreatureBehaviour, CreatureId, EntityRef, PatrolRole, ZoneEvent, ZoneId,
+    ZoneSimulation, ability::ids::CROSSBOW_BOLT, golden::t30, trig,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, ids};
 
 const BRUTE: CreatureId = CreatureId::new(1_700);
 const BANDIT: CreatureId = CreatureId::new(1_701);
@@ -19,10 +17,6 @@ const ROAD: [i32; 2] = [9_700, -12_250];
 /// A Redbrand's melee reach against a player: its sword's (#1539) plus the player's half-width.
 const REACH: i64 = (mmorpg_core::attack_reach(mmorpg_core::CreatureFamily::Redbrand)
     + mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[0]) as i64;
-
-fn content() -> Arc<ZoneContent> {
-    greyhaven_vale::content()
-}
 
 fn xz(position: [f32; 3]) -> [i64; 2] {
     let [x, _, z] = to_units(position);
@@ -44,7 +38,7 @@ fn bearing(from: [i64; 2], to: [i64; 2]) -> u16 {
 
 /// A zone with one level 5 player standing on the road beside the patrol.
 fn zone() -> ZoneSimulation {
-    let content = content();
+    let content = greyhaven_vale::content();
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), content.clone()).unwrap();
     zone.add_player(1).unwrap();
     let mut state = zone.snapshot().unwrap();
@@ -81,7 +75,7 @@ fn look(zone: &ZoneSimulation) -> Fight {
 
 #[test]
 fn the_patrol_has_its_three_roles_and_posts_clear_of_other_fights() {
-    let content = content();
+    let content = greyhaven_vale::content();
     let roles: Vec<_> = content.patrols().iter().map(|member| member.role).collect();
     assert_eq!(
         roles,
@@ -94,7 +88,6 @@ fn the_patrol_has_its_three_roles_and_posts_clear_of_other_fights() {
     let definition = content.definition();
     for member in content.patrols() {
         let spawn = content.creature_spawn(member.creature).unwrap();
-        assert!(redbrand_patrol::SPAWN_IDS.contains(&spawn.id.get()));
         let template = content.creature_template(spawn.template).unwrap();
         let reach = spawn.wander_radius + template.half_extents[0];
         let [x, z] = spawn.position;
@@ -201,10 +194,34 @@ fn the_patrol_engages_by_role_and_replays_exactly() {
         replay.snapshot_for_player(1).unwrap();
     }
     assert_eq!(replay.snapshot().unwrap(), zone.snapshot().unwrap());
-    let mut restored = ZoneSimulation::from_snapshot(checkpoint.unwrap(), content()).unwrap();
+    let mut restored =
+        ZoneSimulation::from_snapshot(checkpoint.unwrap(), greyhaven_vale::content()).unwrap();
     for _ in t30(90) + 1..t30(180) {
         restored.advance_tick().unwrap();
         restored.snapshot_for_player(1).unwrap();
     }
     assert_eq!(restored.snapshot().unwrap(), zone.snapshot().unwrap());
+}
+
+/// The Bandit falls back over the start of its swing interval (#1633: the recovery share is
+/// Greyhaven's patrol tuning).
+#[test]
+fn recovery_covers_the_start_of_the_swing_interval() {
+    use mmorpg_core::patrol::recovering;
+    mmorpg_greyhaven::install();
+    assert!(recovering(66, 66));
+    assert!(recovering(41, 66));
+    assert!(!recovering(40, 66));
+    assert!(!recovering(0, 66));
+}
+
+/// The Crossbowman keeps its band (#1633: the band is Greyhaven's patrol tuning).
+#[test]
+fn a_marksman_keeps_its_band() {
+    use mmorpg_core::patrol::marksman_step;
+    mmorpg_greyhaven::install();
+    assert_eq!(marksman_step(400 * 400, true), Some(true));
+    assert_eq!(marksman_step(1_000 * 1_000, true), Some(false));
+    assert_eq!(marksman_step(1_000 * 1_000, false), None);
+    assert_eq!(marksman_step(1_800 * 1_800, true), None);
 }

@@ -39,7 +39,6 @@ pub mod paint;
 mod redbrand_depths;
 mod sandbox;
 mod seam_test;
-pub mod shrine;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -48,8 +47,9 @@ use strum::{IntoEnumIterator, VariantArray};
 
 pub use geometry::Rect;
 use geometry::{Ellipse, Rng, polyline_distance, splitmix64, value_noise};
-use mmorpg_core::greyhaven_vale::{self, PLAYABLE_BOUNDS, SPAWN_PLAZA, dressing, ids};
-use mmorpg_core::{AreaId, StaticCollider, XzBounds, trig};
+use mmorpg_core::rng::{FNV1A, fnv1a};
+use mmorpg_core::{StaticCollider, XzBounds, trig};
+use mmorpg_greyhaven::greyhaven_vale::{self, SPAWN_PLAZA, dressing, ids};
 pub use outpost_grass::outpost_grass_placements;
 pub use redbrand_depths::redbrand_depths_scenery;
 pub use sandbox::sandbox_scenery;
@@ -151,12 +151,12 @@ pub enum PropKind {
     /// A loading dock (#59): a stone block with a plank deck, fitted to its collider.
     LoadingDock,
     /// A Sunken Shrine collider (#431): drawn by asset-tooling's shrine kit where the world
-    /// dressing places it ([`shrine`]), never procedurally.
+    /// dressing places it, never procedurally.
     ShrineKit,
     /// A ladder (#490): two rails and rungs up its collider, against a tower.
     Ladder,
     /// A climbable rope (#621): a column from the face it hangs down out to the rope's axis
-    /// (`mmorpg_core::greyhaven_vale::Rope`).
+    /// (`mmorpg_greyhaven::greyhaven_vale::Rope`).
     Rope,
     /// Graybox level geometry (#552), each fitted exactly to its collider box with a lighter
     /// walkable top: a wall, parapet or solid column;
@@ -298,6 +298,19 @@ pub struct Prop {
 }
 
 impl Prop {
+    /// An unturned prop fitted to the box it collides with.
+    pub(crate) fn of_collider(kind: PropKind, collider: &StaticCollider) -> Self {
+        let [x, y, z] = collider.position;
+        Self {
+            kind,
+            position: [x, y - collider.half_extents[1], z],
+            yaw: 0,
+            scale_permille: 1_000,
+            collider: Some(collider.id),
+            half_extents: collider.half_extents,
+        }
+    }
+
     /// Axis-aligned XZ bounds of the rotated body footprint.
     #[must_use]
     pub fn footprint(&self) -> Rect {
@@ -482,23 +495,6 @@ impl TerrainGrid {
         let [x1, z1] = self.sample_xz(self.columns - 1, self.rows - 1);
         [self.origin[0], self.origin[1], x1, z1]
     }
-
-    #[must_use]
-    pub fn vertex(&self, column: usize, row: usize) -> Option<([i32; 3], [u8; 3])> {
-        if column >= self.columns || row >= self.rows {
-            return None;
-        }
-        let index = row * self.columns + column;
-        let offset = |count: usize| i32::try_from(count).ok()?.checked_mul(self.step);
-        Some((
-            [
-                self.origin[0] + offset(column)?,
-                *self.heights.get(index)?,
-                self.origin[1] + offset(row)?,
-            ],
-            *self.colors.get(index)?,
-        ))
-    }
 }
 
 /// Terrain grids already derived from a [`Scenery`] (#526): deriving one walks every road and
@@ -572,11 +568,12 @@ fn rock_kind(collider: &StaticCollider) -> PropKind {
 
 pub fn visual_kind(collider: &StaticCollider) -> Option<PropKind> {
     let id = collider.id;
-    // The region's settlements and landmarks (#818) reuse the Vale's visuals.
-    if let Some(building) = greyhaven_vale::settlements::building(id) {
+    // The settlements and landmarks (#818), the farmland (#424), the highlands (#425) and the wetlands (#426)
+    // reuse the Vale's visuals.
+    if let Some(building) = greyhaven_vale::settlements::region_building(id) {
         use greyhaven_vale::settlements::Building;
         return Some(match building {
-            Building::House => PropKind::House,
+            Building::House | Building::Ruin => PropKind::House,
             Building::Farmhouse => PropKind::Farmhouse,
             Building::Barn => PropKind::Barn,
             Building::Windmill => PropKind::Windmill,
@@ -591,14 +588,14 @@ pub fn visual_kind(collider: &StaticCollider) -> Option<PropKind> {
             Building::Stone | Building::Waystone => PropKind::Waystone,
             Building::MineEntrance => PropKind::MineEntrance,
             Building::Rock => PropKind::Cliff,
+            Building::Palisade => PropKind::PalisadeSegment,
+            Building::GatePost => PropKind::GatePost,
         });
     }
     let kind = match id {
         ids::KEEP => PropKind::Keep,
         _ if greyhaven_vale::fort::TOWER_BODIES.contains(&id) => PropKind::Keep,
         ids::INN => PropKind::Inn,
-        // The smithy and house 105 are drawn by asset-tooling's Outpost kit (#420) at
-        // in the world dressing data, their blockouts only while the kit is not drawn.
         ids::SMITHY => PropKind::Smithy,
         ids::WELL => PropKind::Well,
         ids::WAYSTONE => PropKind::Waystone,
@@ -614,42 +611,6 @@ pub fn visual_kind(collider: &StaticCollider) -> Option<PropKind> {
         _ if ids::GATE_POSTS.contains(&id) => PropKind::GatePost,
         _ if ids::GRAVESTONES.contains(&id) => PropKind::Gravestone,
         _ if ids::FENCES.contains(&id) || ids::FARMLAND_FENCES.contains(&id) => PropKind::Fence,
-        // Farmland and Hamlets (#424) reuses the Vale's building visuals; its landmark tower is
-        // a keep, like the Eastwater watchtower.
-        _ if ids::FARMLAND_BUILDINGS.contains(&id) => {
-            use greyhaven_vale::farmland::Building;
-            match greyhaven_vale::farmland::building(id)? {
-                Building::House => PropKind::House,
-                Building::Farmhouse => PropKind::Farmhouse,
-                Building::Barn => PropKind::Barn,
-                Building::Windmill => PropKind::Windmill,
-                Building::Well => PropKind::Well,
-                Building::Tower => PropKind::Keep,
-            }
-        }
-        // Bandit Highlands (#425) reuses the Vale's camp, palisade and keep visuals; its crags
-        // are cliff rock.
-        _ if ids::HIGHLAND_BUILDINGS.contains(&id) => {
-            use greyhaven_vale::highlands::Building;
-            match greyhaven_vale::highlands::building(id)? {
-                Building::Tower => PropKind::Keep,
-                Building::Palisade => PropKind::PalisadeSegment,
-                Building::GatePost => PropKind::GatePost,
-                Building::Tent => PropKind::Tent,
-                Building::Campfire => PropKind::Campfire,
-                Building::Crate => PropKind::Crate,
-            }
-        }
-        // Marsh-Lake Wetlands (#426): the drowned watchtower is a keep, its standing stones are
-        // the Greyfang stones' waystones and the cottage is a ruined house, like Southmeadow's.
-        _ if ids::MARSH_BUILDINGS.contains(&id) => {
-            use greyhaven_vale::marsh::Building;
-            match greyhaven_vale::marsh::building(id)? {
-                Building::Tower => PropKind::Keep,
-                Building::Stone => PropKind::Waystone,
-                Building::Ruin => PropKind::House,
-            }
-        }
         _ if greyhaven_vale::landscape_rock(id) || ids::CAVE_WALLS.contains(&id) => PropKind::Cliff,
         ids::CAVE_ROOF => PropKind::CaveRoof,
         // The sealed threshold to the deeper cave (#160): a log barricade stand-in until the
@@ -752,73 +713,26 @@ pub fn is_dressing(id: u32) -> bool {
         )
 }
 
-/// The yaw that turns a ramp's +Z rise toward its content rise (#59).
-fn ramp_yaw(body: u32) -> u16 {
-    let rises = greyhaven_vale::ramps()
+/// The content rise of the ramp drawn over collider `body` (#59).
+fn ramp_rise(body: u32) -> mmorpg_core::RampRise {
+    greyhaven_vale::ramps()
         .iter()
         .find(|ramp| ramp.body == body)
-        .map_or(mmorpg_core::RampRise::PosZ, |ramp| ramp.rises);
-    match rises {
+        .map_or(mmorpg_core::RampRise::PosZ, |ramp| ramp.rises)
+}
+
+/// The yaw that turns a ramp's local +Z rise toward `rises`, and its box before that yaw.
+fn ramp_turn(rises: mmorpg_core::RampRise, half: [i32; 3]) -> (u16, [i32; 3]) {
+    let quarters = match rises {
         mmorpg_core::RampRise::PosZ => 0,
-        mmorpg_core::RampRise::PosX => 16_384,
-        mmorpg_core::RampRise::NegZ => 32_768,
-        mmorpg_core::RampRise::NegX => 49_152,
-    }
-}
-
-/// Stable two-byte code of a kind for hashing; independent of `Debug` output.
-const fn kind_code(kind: PropKind) -> [u8; 2] {
-    match kind {
-        PropKind::Keep => [1, 0],
-        PropKind::Inn => [2, 0],
-        PropKind::House => [3, 0],
-        PropKind::Smithy => [4, 0],
-        PropKind::Barn => [5, 0],
-        PropKind::Farmhouse => [6, 0],
-        PropKind::Windmill => [7, 0],
-        PropKind::Well => [8, 0],
-        PropKind::PalisadeSegment => [9, 0],
-        PropKind::GatePost => [10, 0],
-        PropKind::Waystone => [11, 0],
-        PropKind::Gravestone => [12, 0],
-        PropKind::Tree(TreeVariant::Oak) => [13, 1],
-        PropKind::Tree(TreeVariant::Pine) => [13, 2],
-        PropKind::Tree(TreeVariant::Birch) => [13, 3],
-        PropKind::Bush => [14, 0],
-        PropKind::Rock(RockSize::Small) => [15, 1],
-        PropKind::Rock(RockSize::Medium) => [15, 2],
-        PropKind::Rock(RockSize::Large) => [15, 3],
-        PropKind::Cliff => [16, 0],
-        PropKind::GrassTuft => [17, 0],
-        PropKind::Flowers => [18, 0],
-        PropKind::Reeds => [19, 0],
-        PropKind::Fence => [20, 0],
-        PropKind::Tent => [21, 0],
-        PropKind::Campfire => [22, 0],
-        PropKind::Crate => [23, 0],
-        PropKind::Barrel => [24, 0],
-        PropKind::Cart => [25, 0],
-        PropKind::Signpost => [26, 0],
-        PropKind::Lamp => [27, 0],
-        PropKind::MineEntrance => [28, 0],
-        PropKind::CropRow => [29, 0],
-        PropKind::Dock => [30, 0],
-        PropKind::CaveRoof => [31, 0],
-        PropKind::Ramp => [32, 0],
-        PropKind::LoadingDock => [33, 0],
-        PropKind::ShrineKit => [34, 0],
-        PropKind::Ladder => [35, 0],
-        PropKind::Rope => [37, 0],
-        PropKind::GrayboxWall => [36, 0],
-        PropKind::GrayboxTower => [36, 1],
-        PropKind::GrayboxWalkway => [36, 2],
-        PropKind::GrayboxRamp => [36, 3],
-    }
-}
-
-/// The ground an area was designed round, as a half-open rectangle (#1063).
-fn area_bounds(id: AreaId) -> XzBounds {
-    greyhaven_vale::footprint(id).unwrap_or(PLAYABLE_BOUNDS)
+        mmorpg_core::RampRise::PosX => 1,
+        mmorpg_core::RampRise::NegZ => 2,
+        mmorpg_core::RampRise::NegX => 3,
+    };
+    (
+        u16::from(quarters) * trig::YAW_QUARTER_TURN,
+        trig::turn_extents(half, quarters),
+    )
 }
 
 fn tree_variant(hash: u64) -> TreeVariant {
@@ -870,15 +784,17 @@ pub fn base_scenery() -> Scenery {
     scenery
 }
 
-/// The scenery of the content a host runs as `zone` (`mmorpg_core::content_for_zone`): a
+/// The scenery of the content a host runs as `zone` (`mmorpg_greyhaven::content_for_zone`): a
 /// Seam Test zone's (#145) or the Redbrand Depths' (#404) by its ID, Greyhaven Vale's otherwise.
 #[must_use]
 pub fn scenery_for_zone(zone: mmorpg_core::ZoneId) -> Scenery {
     match zone {
-        mmorpg_core::seam_test::WEST_ZONE | mmorpg_core::seam_test::EAST_ZONE => {
+        mmorpg_greyhaven::seam_test::WEST_ZONE | mmorpg_greyhaven::seam_test::EAST_ZONE => {
             seam_test_scenery(zone)
         }
-        zone if mmorpg_core::redbrand_depths::is_depths_zone(zone) => redbrand_depths_scenery(),
+        zone if mmorpg_greyhaven::redbrand_depths::is_depths_zone(zone) => {
+            redbrand_depths_scenery()
+        }
         mmorpg_core::sandbox::ZONE_ID => sandbox_scenery(),
         _ => greyhaven_vale_scenery(),
     }
@@ -897,8 +813,8 @@ impl SceneryBuild {
     pub fn advance(&mut self, zone: mmorpg_core::ZoneId) -> Option<Scenery> {
         if matches!(
             zone,
-            mmorpg_core::seam_test::WEST_ZONE | mmorpg_core::seam_test::EAST_ZONE
-        ) || mmorpg_core::redbrand_depths::is_depths_zone(zone)
+            mmorpg_greyhaven::seam_test::WEST_ZONE | mmorpg_greyhaven::seam_test::EAST_ZONE
+        ) || mmorpg_greyhaven::redbrand_depths::is_depths_zone(zone)
             || zone == mmorpg_core::sandbox::ZONE_ID
         {
             return Some(scenery_for_zone(zone));
@@ -924,15 +840,17 @@ impl SceneryBuild {
 
 /// The colliders of the content a host runs as `zone` as scenery places its structures: Greyhaven's
 /// that collide as they are drawn (#683) stand at their placements
-/// (`mmorpg_core::greyhaven_vale::placements`).
+/// (`mmorpg_greyhaven::greyhaven_vale::placements`).
 #[must_use]
 pub fn placements_for_zone(
     zone: mmorpg_core::ZoneId,
     colliders: &[StaticCollider],
 ) -> Vec<StaticCollider> {
     match zone {
-        mmorpg_core::seam_test::WEST_ZONE | mmorpg_core::seam_test::EAST_ZONE => colliders.to_vec(),
-        zone if mmorpg_core::redbrand_depths::is_depths_zone(zone) => colliders.to_vec(),
+        mmorpg_greyhaven::seam_test::WEST_ZONE | mmorpg_greyhaven::seam_test::EAST_ZONE => {
+            colliders.to_vec()
+        }
+        zone if mmorpg_greyhaven::redbrand_depths::is_depths_zone(zone) => colliders.to_vec(),
         mmorpg_core::sandbox::ZONE_ID => colliders.to_vec(),
         _ => greyhaven_vale::placements(colliders),
     }
@@ -1074,29 +992,16 @@ fn unmasked_greyhaven_vale_scenery() -> Scenery {
         .iter()
         .map(|(collider, kind)| match dressing::piece(collider.id) {
             Some(piece) => dressing_prop(piece),
-            None => Prop {
-                kind: *kind,
-                position: [
-                    collider.position[0],
-                    collider.position[1] - collider.half_extents[1],
-                    collider.position[2],
-                ],
-                yaw: if *kind == PropKind::Ramp {
-                    ramp_yaw(collider.id)
-                } else {
-                    0
-                },
-                scale_permille: 1_000,
-                // A ramp collides as its drawn wedge (#683); its box is given before its yaw.
-                collider: Some(collider.id),
-                half_extents: match (*kind, ramp_yaw(collider.id)) {
-                    (PropKind::Ramp, 16_384 | 49_152) => {
-                        let [x, y, z] = collider.half_extents;
-                        [z, y, x]
-                    }
-                    _ => collider.half_extents,
-                },
-            },
+            // A ramp collides as its drawn wedge (#683); its box is given before its yaw.
+            None if *kind == PropKind::Ramp => {
+                let (yaw, half_extents) = ramp_turn(ramp_rise(collider.id), collider.half_extents);
+                Prop {
+                    yaw,
+                    half_extents,
+                    ..Prop::of_collider(*kind, collider)
+                }
+            }
+            None => Prop::of_collider(*kind, collider),
         })
         .collect();
     let content = greyhaven_vale::content_with_definition(definition.clone())
@@ -1113,7 +1018,8 @@ fn unmasked_greyhaven_vale_scenery() -> Scenery {
             .static_meshes()
             .iter()
             .filter(|mesh| {
-                !greyhaven_vale::is_boundary_wall(mesh) && !greyhaven_vale::drawn_over(mesh.id)
+                !greyhaven_vale::is_boundary_wall_id(mesh.id)
+                    && !greyhaven_vale::drawn_over(mesh.id)
             })
             .cloned()
             .collect(),
@@ -1204,28 +1110,15 @@ impl Scenery {
                 }
             })
             .collect();
-        let feet =
-            |position: [i32; 3], half: [i32; 3]| [position[0], position[1] - half[1], position[2]];
-        let solids = boxes.iter().map(|(collider, kind)| Prop {
-            kind: *kind,
-            position: feet(collider.position, collider.half_extents),
-            yaw: 0,
-            scale_permille: 1_000,
-            collider: Some(collider.id),
-            half_extents: collider.half_extents,
-        });
+        let solids = boxes
+            .iter()
+            .map(|(collider, kind)| Prop::of_collider(*kind, collider));
         let wedges = ramps.iter().map(|ramp| {
-            let [x, y, z] = ramp.half_extents;
-            // The wedge rises toward local +Z; across X the box turns a quarter.
-            let (yaw, half_extents) = match ramp.rises {
-                mmorpg_core::RampRise::PosZ => (0, [x, y, z]),
-                mmorpg_core::RampRise::PosX => (16_384, [z, y, x]),
-                mmorpg_core::RampRise::NegZ => (32_768, [x, y, z]),
-                mmorpg_core::RampRise::NegX => (49_152, [z, y, x]),
-            };
+            let (yaw, half_extents) = ramp_turn(ramp.rises, ramp.half_extents);
+            let [x, y, z] = ramp.position;
             Prop {
                 kind: PropKind::GrayboxRamp,
-                position: feet(ramp.position, ramp.half_extents),
+                position: [x, y - ramp.half_extents[1], z],
                 yaw,
                 scale_permille: 1_000,
                 collider: None,
@@ -1432,44 +1325,45 @@ impl Scenery {
     /// they move the revision, not this hash.
     #[must_use]
     pub fn stable_hash(&self) -> u64 {
-        let mut hash = Fnv::default();
+        let mut hash = FNV1A;
+        let mut write = |bytes: &[u8]| hash = fnv1a(hash, bytes);
         for prop in &self.props {
-            hash.write(&kind_code(prop.kind));
+            write(prop.kind.name().as_bytes());
             for value in prop.position.iter().chain(&prop.half_extents) {
-                hash.write(&value.to_be_bytes());
+                write(&value.to_be_bytes());
             }
-            hash.write(&prop.yaw.to_be_bytes());
-            hash.write(&prop.scale_permille.to_be_bytes());
-            hash.write(&prop.collider.map_or(u64::MAX, u64::from).to_be_bytes());
+            write(&prop.yaw.to_be_bytes());
+            write(&prop.scale_permille.to_be_bytes());
+            write(&prop.collider.map_or(u64::MAX, u64::from).to_be_bytes());
         }
         for road in &self.roads {
-            hash.write(road.name.as_bytes());
-            hash.write(&road.half_width.to_be_bytes());
+            write(road.name.as_bytes());
+            write(&road.half_width.to_be_bytes());
             for point in road.points.iter().flatten() {
-                hash.write(&point.to_be_bytes());
+                write(&point.to_be_bytes());
             }
         }
         for water in &self.water {
-            hash.write(water.name.as_bytes());
+            write(water.name.as_bytes());
             for value in water.centre.iter().chain(&water.radii) {
-                hash.write(&value.to_be_bytes());
+                write(&value.to_be_bytes());
             }
-            hash.write(&water.surface.to_be_bytes());
+            write(&water.surface.to_be_bytes());
         }
         for patch in &self.surfaces {
-            hash.write(&patch.id.to_be_bytes());
-            hash.write(&[patch.kind.code()]);
+            write(&patch.id.to_be_bytes());
+            write(&[patch.kind.code()]);
             for value in patch.centre.iter().chain(&patch.radii) {
-                hash.write(&value.to_be_bytes());
+                write(&value.to_be_bytes());
             }
         }
         for grid in [self.terrain_grid(1_000), self.far_terrain_grid(6_000)] {
             for (height, color) in grid.heights.iter().zip(&grid.colors) {
-                hash.write(&height.to_be_bytes());
-                hash.write(color);
+                write(&height.to_be_bytes());
+                write(color);
             }
         }
-        hash.0
+        hash
     }
 
     /// Units from `point` to the nearest road's edge; zero or less on a road.
@@ -1759,10 +1653,7 @@ impl Relief {
     ) -> Self {
         let mut features = Vec::new();
         for (collider, kind) in structures {
-            let footprint = Rect::around(
-                [collider.position[0], collider.position[2]],
-                [collider.half_extents[0], collider.half_extents[2]],
-            );
+            let footprint = Rect::of_collider(collider);
             // Trunks get small flat patches; buildings a wider apron. Solid dressing (#577)
             // stands on the drawn surface like the scatter it replaced.
             if is_dressing(collider.id) {
@@ -1850,10 +1741,7 @@ impl Blockers {
     fn new<'a>(colliders: impl Iterator<Item = &'a StaticCollider>) -> Self {
         let mut buckets: BTreeMap<(i32, i32), Vec<Rect>> = BTreeMap::new();
         for collider in colliders {
-            let rect = Rect::around(
-                [collider.position[0], collider.position[2]],
-                [collider.half_extents[0], collider.half_extents[2]],
-            );
+            let rect = Rect::of_collider(collider);
             for cell in cells(rect) {
                 buckets.entry(cell).or_default().push(rect);
             }
@@ -2028,20 +1916,16 @@ impl Placer<'_> {
         let mut rng = Rng::new(SEED_PROPS);
         // The original 240 m valley keeps its scatter exactly; the outer valley (#159)
         // scatters from its own seed afterwards.
-        let playable = [
-            ORIGINAL_HALF_EXTENT_UNITS - 100,
-            ORIGINAL_HALF_EXTENT_UNITS - 100,
-        ];
-        let playable = [-playable[0], playable[1]];
+        let half = ORIGINAL_HALF_EXTENT_UNITS - 100;
+        let playable = XzBounds {
+            min: [-half; 2],
+            max: [half; 2],
+        };
         let within = |rng: &mut Rng, bounds: XzBounds| {
             [
                 rng.range(bounds.min[0], bounds.max[0]),
                 rng.range(bounds.min[1], bounds.max[1]),
             ]
-        };
-        let playable = XzBounds {
-            min: [playable[0], playable[0]],
-            max: [playable[1], playable[1]],
         };
         self.scatter(&mut rng, 2_400, 10_000, |rng| {
             let at = within(rng, playable);
@@ -2055,38 +1939,14 @@ impl Placer<'_> {
             );
             (meadow && FARMLAND.distance(at) > 0).then_some((PropKind::Flowers, at))
         });
-        let woods = area_bounds(greyhaven_vale::vale::WOLFRUN_WOODS);
+        let woods = greyhaven_vale::footprint(greyhaven_vale::vale::WOLFRUN_WOODS)
+            .expect("the Wolfrun Woods have a footprint");
         self.scatter(&mut rng, 160, 2_000, |rng| {
             Some((PropKind::Bush, within(rng, woods)))
         });
         // The Redbrand Hollow's loose rocks collide, so core scatters them (#577).
         // Reeds ring the lake shore, partly standing in the shallow water.
-        let mut placed = 0;
-        for _ in 0..1_000 {
-            if placed == 140 {
-                break;
-            }
-            let angle = u16::try_from(rng.next_u64() % 65_536).unwrap_or(0);
-            let offset = rng.range(-200, 80);
-            let (sin, cos) = trig::direction(angle);
-            let along = |radius: i32, unit: i32| {
-                i32::try_from(
-                    i64::from(radius + offset) * i64::from(unit) / i64::from(trig::TRIG_ONE),
-                )
-                .unwrap_or(0)
-            };
-            let at = [
-                LAKE.centre[0] + along(LAKE.radii[0], sin),
-                LAKE.centre[1] + along(LAKE.radii[1], cos),
-            ];
-            let yaw = angle.wrapping_mul(7);
-            let scale = u16::try_from(rng.range(800, 1_300)).unwrap_or(1_000);
-            if !self.roads.within(at, 50)
-                && self.place(PropKind::Reeds, at, yaw, scale, Ground::Shore)
-            {
-                placed += 1;
-            }
-        }
+        self.reeds(&mut rng, [LAKE.centre, LAKE.radii], 140, 1_000, [80, 1_300]);
         // Background forest on the slopes at least 4 m beyond the boundary walls, below the
         // rock line (#424, #810). Its stream is independent of changes to the Vale's
         // paths and local scatter.
@@ -2214,31 +2074,45 @@ impl Placer<'_> {
         for water in greyhaven_vale::marsh::WATERS {
             // About one clump per 3 m of shore.
             let target = usize::try_from((water.radii[0] + water.radii[1]) / 100).unwrap_or(0);
-            let mut placed = 0;
-            for _ in 0..target * 6 {
-                if placed == target {
-                    break;
-                }
-                let angle = u16::try_from(rng.next_u64() % 65_536).unwrap_or(0);
-                let offset = rng.range(-200, 120);
-                let (sin, cos) = trig::direction(angle);
-                let along = |radius: i32, unit: i32| {
-                    i32::try_from(
-                        i64::from(radius + offset) * i64::from(unit) / i64::from(trig::TRIG_ONE),
-                    )
-                    .unwrap_or(0)
-                };
-                let at = [
-                    water.centre[0] + along(water.radii[0], sin),
-                    water.centre[1] + along(water.radii[1], cos),
-                ];
-                let yaw = angle.wrapping_mul(7);
-                let scale = u16::try_from(rng.range(800, 1_400)).unwrap_or(1_000);
-                if !self.roads.within(at, 50)
-                    && self.place(PropKind::Reeds, at, yaw, scale, Ground::Shore)
-                {
-                    placed += 1;
-                }
+            let shore = [water.centre, water.radii];
+            self.reeds(&mut rng, shore, target, target * 6, [120, 1_400]);
+        }
+    }
+
+    /// Up to `target` reeds in `tries` round the shore ellipse `[centre, radii]`, at most
+    /// `farthest` beyond it and `largest` in scale.
+    fn reeds(
+        &mut self,
+        rng: &mut Rng,
+        [centre, radii]: [[i32; 2]; 2],
+        target: usize,
+        tries: usize,
+        [farthest, largest]: [i32; 2],
+    ) {
+        let mut placed = 0;
+        for _ in 0..tries {
+            if placed == target {
+                break;
+            }
+            let angle = u16::try_from(rng.next_u64() % 65_536).unwrap_or(0);
+            let offset = rng.range(-200, farthest);
+            let (sin, cos) = trig::direction(angle);
+            let along = |radius: i32, unit: i32| {
+                i32::try_from(
+                    i64::from(radius + offset) * i64::from(unit) / i64::from(trig::TRIG_ONE),
+                )
+                .unwrap_or(0)
+            };
+            let at = [
+                centre[0] + along(radii[0], sin),
+                centre[1] + along(radii[1], cos),
+            ];
+            let yaw = angle.wrapping_mul(7);
+            let scale = u16::try_from(rng.range(800, largest)).unwrap_or(1_000);
+            if !self.roads.within(at, 50)
+                && self.place(PropKind::Reeds, at, yaw, scale, Ground::Shore)
+            {
+                placed += 1;
             }
         }
     }
@@ -2316,23 +2190,6 @@ impl Placer<'_> {
     }
 }
 
-/// 64-bit FNV-1a.
-struct Fnv(u64);
-
-impl Default for Fnv {
-    fn default() -> Self {
-        Self(0xcbf2_9ce4_8422_2325)
-    }
-}
-
-impl Fnv {
-    fn write(&mut self, bytes: &[u8]) {
-        for byte in bytes {
-            self.0 = (self.0 ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2365,6 +2222,7 @@ mod tests {
     /// roads and far outside them.
     #[test]
     fn road_bounds_answer_like_road_distance() {
+        mmorpg_greyhaven::install();
         let scenery = base_scenery();
         let roads = RoadBounds::new(&scenery.roads);
         let mut rng = Rng::new(855);

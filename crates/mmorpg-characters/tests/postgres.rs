@@ -10,9 +10,8 @@ use std::time::Duration;
 
 use mmorpg_characters::postgres::migrate;
 use mmorpg_characters::{CharacterStore, LeaseHolder, PostgresEntries, StoreError};
-use mmorpg_core::{
-    CharacterId, ClassChoice, PlayerClass, Sex, ZoneId, ZoneSimulation, greyhaven_vale,
-};
+use mmorpg_core::{CharacterId, ClassChoice, PlayerClass, Sex, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -166,6 +165,15 @@ fn character_and_journal_updates_commit_or_roll_back_together() {
                 Ok(())
             })
         };
+    let journal_ids =
+        |store: &CharacterStore<mmorpg_characters::postgres::PostgresTransactionEntries<'_>>| {
+            store.backend().with_sql(|transaction| {
+                let rows = transaction
+                    .query("SELECT id FROM character_test_journal ORDER BY id", &[])
+                    .map_err(|error| StoreError::Backend(error.to_string()))?;
+                Ok(rows.iter().map(|row| row.get(0)).collect::<Vec<i32>>())
+            })
+        };
     let aborted: Result<(), StoreError> = entries.transaction(|store| {
         insert_journal(store, 1)?;
         store.commit_at_revision(&acquired.lease, 0, &saved)?;
@@ -176,14 +184,7 @@ fn character_and_journal_updates_commit_or_roll_back_together() {
     assert_eq!(observer.committed(&character).unwrap(), None);
     entries
         .transaction(|store| {
-            store.backend().with_sql(|transaction| {
-                let count: i64 = transaction
-                    .query_one("SELECT count(*) FROM character_test_journal", &[])
-                    .map_err(|error| StoreError::Backend(error.to_string()))?
-                    .get(0);
-                assert_eq!(count, 0);
-                Ok(())
-            })?;
+            assert!(journal_ids(store)?.is_empty());
             insert_journal(store, 1)?;
             store.commit_at_revision(&acquired.lease, 0, &saved)
         })
@@ -213,20 +214,10 @@ fn character_and_journal_updates_commit_or_roll_back_together() {
             actual: 1
         }
     );
-    entries
-        .transaction(|store| {
-            store.backend().with_sql(|transaction| {
-                let ids: Vec<i32> = transaction
-                    .query("SELECT id FROM character_test_journal ORDER BY id", &[])
-                    .map_err(|error| StoreError::Backend(error.to_string()))?
-                    .into_iter()
-                    .map(|row| row.get(0))
-                    .collect();
-                assert_eq!(ids, [1]);
-                Ok(())
-            })
-        })
-        .unwrap();
+    assert_eq!(
+        entries.transaction(|store| journal_ids(store)).unwrap(),
+        [1]
+    );
     assert_eq!(observer.committed(&character).unwrap().unwrap().revision, 1);
 
     // PostgreSQL's COMMIT command can otherwise silently roll back an aborted
@@ -239,18 +230,10 @@ fn character_and_journal_updates_commit_or_roll_back_together() {
         })
     });
     assert!(swallowed.is_err());
-    entries
-        .transaction(|store| {
-            store.backend().with_sql(|transaction| {
-                let count: i64 = transaction
-                    .query_one("SELECT count(*) FROM character_test_journal", &[])
-                    .map_err(|error| StoreError::Backend(error.to_string()))?
-                    .get(0);
-                assert_eq!(count, 1);
-                Ok(())
-            })
-        })
-        .unwrap();
+    assert_eq!(
+        entries.transaction(|store| journal_ids(store)).unwrap(),
+        [1]
+    );
 }
 
 #[test]

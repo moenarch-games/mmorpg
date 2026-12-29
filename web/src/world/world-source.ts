@@ -31,7 +31,6 @@ export function interpolated(elapsedTicks: number, ownBody: Float64Array | null 
   return { kind: "interpolated", elapsedTicks, ownBody };
 }
 
-/** The class and sex a new player chooses on entry; the zone takes the choice once. */
 /**
  * The character to enter as. `id` names the durable character; a local zone
  * leases and resumes it. Online clients resolve a persistent alias for the
@@ -86,7 +85,6 @@ export type WorldSource = {
    */
   setPlayback?(playback: SandboxPlayback | null): void;
   playback?(): SandboxPlayback | null;
-  /**
   /**
    * Enters the world as a new player and resolves to its ID once the first
    * projection addressed to it arrived. Rejects while joined. A join that

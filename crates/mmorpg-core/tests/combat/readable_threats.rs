@@ -8,7 +8,7 @@ use crate::support;
 
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::combat_tuning;
+use mmorpg_core::combat_tuning;
 use mmorpg_core::physics::to_units;
 use mmorpg_core::{
     BOAR_RUSH_TICKS, CanonicalCreatureSnapshot, CreatureAi, CreatureAttack, CreatureBehaviour,
@@ -39,12 +39,7 @@ fn content() -> Arc<ZoneContent> {
 }
 
 fn boar(zone: &ZoneSimulation) -> CanonicalCreatureSnapshot {
-    zone.snapshot()
-        .unwrap()
-        .creatures
-        .into_iter()
-        .find(|creature| creature.creature_id == TUSKER)
-        .unwrap()
+    support::creature(zone, TUSKER)
 }
 
 /// What the player saw in a tick, and where the boar stood.
@@ -247,9 +242,8 @@ fn a_winded_boar_takes_the_punish_windows_extra_damage() {
 #[test]
 fn a_boar_fight_replays_exactly_and_restores_while_winded() {
     let length = mmorpg_core::golden::t30(300) as usize;
-    let (zone, seen) = fight(length, true);
+    let (_, seen) = fight(length, true);
     assert_eq!(seen, fight(length, true).1);
-    drop(zone);
     let at = seen
         .iter()
         .position(|tick| tick.winded > 0)

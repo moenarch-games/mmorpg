@@ -1,54 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { PREVIEW_CHARACTER } from "../src/character-selection.ts";
 import {
-  DEFAULT_CHARACTER_APPEARANCE,
-  HAT_OPTIONS,
-  equipmentForAppearance,
   loadCharacter,
-  rotateYawOffset,
   saveCharacter,
   storageKeyForCharacter,
 } from "../src/character-customization.ts";
-
-function memoryStorage() {
-  const values = new Map();
-  return {
-    getItem(key) { return values.get(key) ?? null; },
-    setItem(key, value) { values.set(key, value); },
-  };
-}
+import { MemoryStorage } from "./support/local-characters.ts";
 
 describe("character customization prototype", () => {
-  test("offers the class outfit's headwear and three MVP hat styles", () => {
-    expect(HAT_OPTIONS.map((option) => option.id)).toEqual([
-      "class",
-      "wayfarer-hood",
-      "ranger-cap",
-      "ironcrest-helm",
-      "none",
-    ]);
-  });
-
-  test("changes only the head equipment for appearance", () => {
-    const equipment = equipmentForAppearance(PREVIEW_CHARACTER, { hat: "ironcrest-helm" });
-    expect(equipment[0]).toEqual({ slot: "Head", name: "Ironcrest Helm", accent: "#858e91" });
-    expect(equipment.slice(1)).toEqual(PREVIEW_CHARACTER.equipment.slice(1));
-  });
-
-  test("rotates attachment offsets with the avatar yaw", () => {
-    expect(rotateYawOffset(0, 0.58, 0.04)).toEqual([0.58, 0.04]);
-
-    const quarterTurn = rotateYawOffset(Math.PI / 2, 0.58, 0.04);
-    expect(quarterTurn[0]).toBeCloseTo(0.04);
-    expect(quarterTurn[1]).toBeCloseTo(-0.58);
-
-    const halfTurn = rotateYawOffset(Math.PI, 0.58, 0.04);
-    expect(halfTurn[0]).toBeCloseTo(-0.58);
-    expect(halfTurn[1]).toBeCloseTo(-0.04);
-  });
-
   test("round-trips a versioned character save by exact character identity", () => {
-    const storage = memoryStorage();
+    const storage = new MemoryStorage();
     const appearance = {
       hat: "ranger-cap", hair: "box-braids", hairColor: "grey", face: { face: "face.broad", nose: "nose.long" },
       facialHair: "walrus", facialHairColor: "black",
@@ -61,14 +22,11 @@ describe("character customization prototype", () => {
   });
 
   test("returns null when no saved character exists", () => {
-    expect(loadCharacter(memoryStorage(), PREVIEW_CHARACTER.id)).toBeNull();
-    expect(DEFAULT_CHARACTER_APPEARANCE).toEqual({
-      hat: "wayfarer-hood", hair: "parted", hairColor: "brown", face: {}, facialHair: "clean-shaven", facialHairColor: "hair", detail: {},
-    });
+    expect(loadCharacter(new MemoryStorage(), PREVIEW_CHARACTER.id)).toBeNull();
   });
 
   test("version 2 saves keep their hair and read clean-shaven (#1373)", () => {
-    const storage = memoryStorage();
+    const storage = new MemoryStorage();
     storage.setItem(storageKeyForCharacter(PREVIEW_CHARACTER.id), JSON.stringify({
       schemaVersion: 2,
       characterId: PREVIEW_CHARACTER.id,
@@ -80,7 +38,7 @@ describe("character customization prototype", () => {
   });
 
   test("version 3 saves keep their facial hair and read the authored face detail (#1372)", () => {
-    const storage = memoryStorage();
+    const storage = new MemoryStorage();
     const key = storageKeyForCharacter(PREVIEW_CHARACTER.id);
     storage.setItem(key, JSON.stringify({
       schemaVersion: 3,
@@ -102,7 +60,7 @@ describe("character customization prototype", () => {
   });
 
   test("fails closed for mismatched or malformed saved character data", () => {
-    const storage = memoryStorage();
+    const storage = new MemoryStorage();
     const key = storageKeyForCharacter(PREVIEW_CHARACTER.id);
     storage.setItem(key, JSON.stringify({
       schemaVersion: 1,
@@ -120,7 +78,7 @@ describe("character customization prototype", () => {
   });
 
   test("saves from before hair read with the starter hair", () => {
-    const storage = memoryStorage();
+    const storage = new MemoryStorage();
     storage.setItem(storageKeyForCharacter(PREVIEW_CHARACTER.id), JSON.stringify({
       schemaVersion: 1,
       characterId: PREVIEW_CHARACTER.id,
@@ -132,7 +90,7 @@ describe("character customization prototype", () => {
   });
 
   test("version 1 saves read with the default face; malformed faces fail closed", () => {
-    const storage = memoryStorage();
+    const storage = new MemoryStorage();
     const key = storageKeyForCharacter(PREVIEW_CHARACTER.id);
     storage.setItem(key, JSON.stringify({
       schemaVersion: 1,

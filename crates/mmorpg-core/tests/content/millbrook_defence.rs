@@ -2,59 +2,17 @@
 //! sites from timber carried from the farm's pile, *Hold Until Dawn* (45) runs a quest-started
 //! defence whose standing farmfolk, not the raiders slain, decide it, and *After the Raid* (46)
 //! credits the aid actually given in its aftermath. Everything is decided by the zone, once.
-use crate::support;
+use super::quest_player::{Player, chain_to, turned_in};
+use super::quest_world::refusal;
 
-use std::sync::Arc;
-
-use mmorpg_core::greyhaven_vale::{self, millbrook_defence as farm, quests};
-use mmorpg_core::incidents::raid as tuning;
 use mmorpg_core::{
-    CONSTRUCTION_STAND_TICKS, CharacterId, CharacterLocation, EntityKind, ErrorCode, NpcId,
-    PieceId, QuestId, QuestLog, RaidNotice, RaidOutcome, RaidResolution, ZoneCommand, ZoneEvent,
-    ZoneId, ZoneSimulation,
+    CONSTRUCTION_STAND_TICKS, EntityKind, ErrorCode, PieceId, QuestId, RaidNotice, RaidOutcome,
+    RaidResolution, ZoneCommand, ZoneEvent,
 };
-use support::classes;
-
-const GREYHAVEN: ZoneId = ZoneId::new(1);
-
-struct Player {
-    zone: ZoneSimulation,
-    sequence: u32,
-}
+use mmorpg_greyhaven::greyhaven_vale::{millbrook_defence as farm, quests};
+use mmorpg_greyhaven::incidents::raid as tuning;
 
 impl Player {
-    fn send(&mut self, command: ZoneCommand) -> Vec<ZoneEvent> {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
-        self.zone.advance_tick().unwrap();
-        self.zone.snapshot_for_player(1).unwrap().events
-    }
-
-    /// Edits the canonical state and restores it, as recovery would.
-    fn restore(&mut self, edit: impl FnOnce(&mut mmorpg_core::CanonicalZoneSnapshot)) {
-        let mut state = self.zone.snapshot().unwrap();
-        edit(&mut state);
-        let content = Arc::clone(self.zone.content());
-        self.zone = ZoneSimulation::from_snapshot(state, content).unwrap();
-    }
-
-    /// Moves the player's body to stand at `[x, z]`, as walking there would.
-    fn stand_at(&mut self, [x, z]: [i32; 2]) {
-        let y = self.zone.content().definition().ground_at(x, z) + 90;
-        self.restore(|state| {
-            state.players[0].position = [x as f32, y as f32, z as f32];
-            state.players[0].velocity = [0.; 3];
-        });
-        for _ in 0..3 {
-            self.zone.advance_tick().unwrap();
-        }
-    }
-
-    fn beside(&mut self, npc: NpcId) {
-        let [x, z] = self.zone.npc_placement(npc).unwrap().position;
-        self.stand_at([x + 150, z + 150]);
-    }
-
     fn quest(&mut self, quest: QuestId, accept: bool) -> Vec<ZoneEvent> {
         self.beside(quests::OSRIC_MILL);
         self.send(if accept {
@@ -71,17 +29,8 @@ impl Player {
         })
     }
 
-    fn progress(&self, quest: QuestId) -> Option<[u8; 3]> {
-        self.log()
-            .entry(quest)
-            .map(|entry| [entry.progress[0], entry.progress[1], entry.progress[2]])
-    }
-
-    fn log(&self) -> QuestLog {
-        self.zone
-            .capture_character(1, CharacterId::new("farmhand").unwrap())
-            .unwrap()
-            .quests
+    fn open_progress(&self, quest: QuestId) -> Option<[u8; 3]> {
+        self.log().entry(quest).map(|entry| entry.progress)
     }
 
     fn piece_health(&self, piece: PieceId) -> u32 {
@@ -123,14 +72,7 @@ impl Player {
     }
 }
 
-fn refusal(events: &[ZoneEvent]) -> Option<ErrorCode> {
-    events.iter().find_map(|event| match event {
-        ZoneEvent::Error { code, .. } => Some(*code),
-        _ => None,
-    })
-}
-
-fn notices(events: &[ZoneEvent]) -> Vec<RaidNotice> {
+pub(super) fn notices(events: &[ZoneEvent]) -> Vec<RaidNotice> {
     events
         .iter()
         .filter_map(|event| match event {
@@ -142,39 +84,7 @@ fn notices(events: &[ZoneEvent]) -> Vec<RaidNotice> {
 
 /// A level 5 Warden who turned in `done` and every quest before it, beside Osric.
 fn farmhand(done: QuestId) -> Player {
-    let mut donor = ZoneSimulation::with_content(GREYHAVEN, greyhaven_vale::content()).unwrap();
-    donor.add_player(1).unwrap();
-    let mut donor = classes::at_level(donor, 1, 5);
-    donor
-        .apply_command(1, 1, ZoneCommand::ChooseClass { class: 0, sex: 0 })
-        .unwrap();
-    donor.advance_tick().unwrap();
-    let mut record = donor
-        .capture_character(1, CharacterId::new("farmhand").unwrap())
-        .unwrap();
-    let content = greyhaven_vale::content();
-    let mut completed = std::collections::BTreeSet::new();
-    let mut next = Some(done);
-    while let Some(quest) = next {
-        completed.insert(quest);
-        next = content.quest(quest).unwrap().prerequisite;
-    }
-    record.quests = QuestLog {
-        taught: Default::default(),
-        entries: Vec::new(),
-        completed,
-        outcomes: Default::default(),
-    };
-    let [x, z] = content.npc(quests::OSRIC_MILL).unwrap().position;
-    record.location = CharacterLocation {
-        zone_id: GREYHAVEN,
-        position: [x + 150, 1_190, z + 150],
-        facing: 0,
-    };
-    let mut zone = ZoneSimulation::with_content(GREYHAVEN, content).unwrap();
-    zone.admit_character(1, &record).unwrap();
-    zone.advance_tick().unwrap();
-    let mut player = Player { zone, sequence: 10 };
+    let mut player = Player::saved(5, turned_in(chain_to(done)), quests::OSRIC_MILL);
     // Ten days on, at the same hour of the day: late enough to step back over any timer.
     player.restore(|state| state.tick += 10 * u64::from(mmorpg_core::DAY_TICKS));
     player.beside(quests::OSRIC_MILL);
@@ -214,7 +124,7 @@ fn barricades_rise_from_carried_timber_and_stand_for_a_while() {
     );
     assert_eq!(player.piece_health(farm::NORTH_BARRICADE), 0);
     assert_eq!(
-        player.progress(quests::quest_named("Barricades at Millbrook")),
+        player.open_progress(quests::quest_named("Barricades at Millbrook")),
         Some([0, 0, 0])
     );
     // The second raises it: full health, its collider, and the build objective done once.
@@ -225,7 +135,7 @@ fn barricades_rise_from_carried_timber_and_stand_for_a_while() {
     assert_eq!((site.materials, site.builders.is_empty()), (0, true));
     assert!(site.raised.is_some());
     assert_eq!(
-        player.progress(quests::quest_named("Barricades at Millbrook")),
+        player.open_progress(quests::quest_named("Barricades at Millbrook")),
         Some([1, 0, 0])
     );
     // More timber at a standing barricade is only set down on the ground.
@@ -237,7 +147,7 @@ fn barricades_rise_from_carried_timber_and_stand_for_a_while() {
             .is_some_and(|load| load.placed.is_some())
     );
     assert_eq!(
-        player.progress(quests::quest_named("Barricades at Millbrook")),
+        player.open_progress(quests::quest_named("Barricades at Millbrook")),
         Some([1, 0, 0])
     );
 
@@ -247,7 +157,7 @@ fn barricades_rise_from_carried_timber_and_stand_for_a_while() {
     player.carry_timber_to(farm::EAST_BARRICADE);
     assert_eq!(player.piece_health(farm::EAST_BARRICADE), 90);
     assert_eq!(
-        player.progress(quests::quest_named("Barricades at Millbrook")),
+        player.open_progress(quests::quest_named("Barricades at Millbrook")),
         Some([1, 1, 0])
     );
     let events = player.quest(quests::quest_named("Barricades at Millbrook"), false);
@@ -289,7 +199,7 @@ fn defender() -> Player {
     let mut player = farmhand(quests::quest_named("Barricades at Millbrook"));
     let events = player.quest(quests::quest_named("Hold Until Dawn"), true);
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert!(player.zone.defence_ready());
+    assert!(player.zone.defence_ready_at(0));
     let events = player.send(ZoneCommand::QuestAction {
         npc: quests::OSRIC_MILL,
     });
@@ -342,7 +252,7 @@ fn hold_until_dawn_holds_when_the_farmfolk_stand() {
     assert!(last.defence);
     assert_eq!(last.outcome, RaidOutcome::Defended);
     assert_eq!(
-        player.progress(quests::quest_named("Hold Until Dawn")),
+        player.open_progress(quests::quest_named("Hold Until Dawn")),
         Some([1, 0, 0])
     );
     // The aftermath: the two struck farmfolk need tending; the barn took no damage.
@@ -367,7 +277,7 @@ fn an_overrun_defence_completes_nothing_and_is_tried_again_once_the_farm_recover
     let events = end_defence(&mut player, [0, 0, farm::CIVILIAN_HEALTH]);
     assert_eq!(notices(&events), vec![RaidNotice::Overrun]);
     assert_eq!(
-        player.progress(quests::quest_named("Hold Until Dawn")),
+        player.open_progress(quests::quest_named("Hold Until Dawn")),
         Some([0, 0, 0])
     );
     // Not again while the fallen lie wounded …
@@ -377,7 +287,6 @@ fn an_overrun_defence_completes_nothing_and_is_tried_again_once_the_farm_recover
     });
     assert_eq!(refusal(&events), Some(ErrorCode::SiteNotReady));
     // … but once they recovered by themselves.
-    let at = player.zone.raid().last.unwrap().at;
     let tick = player.zone.current_tick();
     player.restore(|state| {
         state.raid.last = Some(RaidResolution {
@@ -385,7 +294,6 @@ fn an_overrun_defence_completes_nothing_and_is_tried_again_once_the_farm_recover
             ..state.raid.last.unwrap()
         });
     });
-    assert!(at > 0);
     player.zone.advance_tick().unwrap();
     assert!(player.zone.raid().aftermath.is_empty());
     let events = player.send(ZoneCommand::QuestAction {
@@ -467,7 +375,7 @@ fn after_the_raid_credits_the_aid_actually_given() {
     let events = player.send(ZoneCommand::RaidAid { task: marta });
     assert_eq!(refusal(&events), None, "{events:?}");
     assert_eq!(
-        player.progress(quests::quest_named("After the Raid")),
+        player.open_progress(quests::quest_named("After the Raid")),
         Some([0, 1, 0])
     );
     let events = player.send(ZoneCommand::RaidAid { task: marta });
@@ -479,7 +387,7 @@ fn after_the_raid_credits_the_aid_actually_given() {
     let events = player.send(ZoneCommand::RaidAid { task: 0 });
     assert_eq!(refusal(&events), None, "{events:?}");
     assert_eq!(
-        player.progress(quests::quest_named("After the Raid")),
+        player.open_progress(quests::quest_named("After the Raid")),
         Some([1, 1, 0])
     );
     assert!(player.zone.raid().damage < 500);

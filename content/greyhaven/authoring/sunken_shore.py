@@ -3,7 +3,7 @@ Coarse, closed collision geometry in game metres; no rendering asset or kit repl
 """
 import bpy, bmesh, math, json, pathlib
 ROOT=pathlib.Path(__file__).resolve().parents[3]
-OUT=ROOT/'crates/mmorpg-core/content/collision/sunken-shore.json'
+OUT=ROOT/'crates/mmorpg-greyhaven/content/collision/sunken-shore.json'
 NAME='Stillwater shrine rock shelf'
 old=bpy.data.collections.get(NAME)
 linked=[s for s in bpy.data.scenes if old and old.name in s.collection.children]

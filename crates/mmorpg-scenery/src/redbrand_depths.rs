@@ -2,7 +2,7 @@
 //! collider. Presentation only; it comes straight from the depths' colliders so what is drawn
 //! is what collides.
 
-use mmorpg_core::redbrand_depths;
+use mmorpg_greyhaven::redbrand_depths;
 
 use crate::{Prop, PropKind, Scenery};
 
@@ -18,21 +18,7 @@ pub fn redbrand_depths_scenery() -> Scenery {
         .colliders()
         .iter()
         .filter(|collider| collider.id != FLOOR_COLLIDER)
-        .map(|collider| {
-            let half = collider.half_extents;
-            Prop {
-                kind: PropKind::Cliff,
-                position: [
-                    collider.position[0],
-                    collider.position[1] - half[1],
-                    collider.position[2],
-                ],
-                yaw: 0,
-                scale_permille: 1_000,
-                collider: Some(collider.id),
-                half_extents: half,
-            }
-        })
+        .map(|collider| Prop::of_collider(PropKind::Cliff, collider))
         .collect();
     props.sort_by_key(|prop| (prop.position[0], prop.position[2], prop.collider));
     scenery.props = props;

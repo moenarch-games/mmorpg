@@ -3,7 +3,7 @@
   "area": "Farmland and Hamlets",
   "creatures": [
     {
-      "note": "The farmland hamlets' creatures (#859), for the hamlets' quests; each wander disc keeps clear of the hamlets' structures, roads, fields and every resident's way. Spawn IDs 1400-1419 are the hamlets' (`hamlet_creatures::SPAWN_IDS`). Here, rats about the western hamlet's granary barn and its haystack.",
+      "note": "The farmland hamlets' creatures (#859), for the hamlets' quests; each wander disc keeps clear of the hamlets' structures, roads, fields and every resident's way. Spawn IDs 1400-1419 are the hamlets'. Here, rats about the western hamlet's granary barn and its haystack.",
       "creature": "Grain Rat",
       "spawns": [
         {"id": 1400, "at": [-12100, 34300], "facing": "east"},

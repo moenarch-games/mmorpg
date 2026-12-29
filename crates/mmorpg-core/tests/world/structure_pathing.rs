@@ -31,7 +31,7 @@ fn piece(id: u32, x: i32, z: i32, half: [i32; 3]) -> StructurePiece {
     }
 }
 
-/// Flat ground, `walls` and `pieces`, and an aggressive wolf at `wolf`.
+/// Flat ground, `walls` and `pieces`, and `creature` at `at`.
 fn content(
     walls: Vec<StaticCollider>,
     pieces: Vec<StructurePiece>,
@@ -39,25 +39,9 @@ fn content(
     at: [i32; 2],
 ) -> Arc<ZoneContent> {
     let template = creature.id;
-    let mut definition_colliders = vec![StaticCollider {
-        id: 1,
-        position: [0, -50, 0],
-        half_extents: [10_000, 50, 10_000],
-    }];
-    definition_colliders.extend(walls);
-    let definition = mmorpg_core::ZoneDefinition::with_spawn_grid(
-        mmorpg_core::STANDARD_GRAVITY,
-        mmorpg_core::SpawnGrid {
-            origin: [0, 0],
-            columns: 32,
-            spacing: 100,
-        },
-        definition_colliders,
-    )
-    .unwrap();
     Arc::new(
         ZoneContent::new(
-            definition,
+            arena::ground_with([0, 0], walls),
             mmorpg_core::ZoneAreas::default(),
             vec![creature],
             vec![arena::spawn(1, template, at)],
@@ -118,23 +102,19 @@ fn a_creature_walks_around_a_wall_in_its_way() {
 fn a_destroyed_piece_opens_the_way_and_the_sight_line() {
     // A box of four wall pieces around the boar 15 m south; only the north wall faces the
     // arcanist. The boar is neutral: it never leaves on its own.
-    let boar_box = |north_health: u32| {
-        let mut north = piece(1, 0, -1_250, [300, 125, 20]);
-        north.health = north_health;
-        vec![
-            north,
-            piece(2, 0, -1_650, [300, 125, 20]),
-            piece(3, -320, -1_450, [20, 125, 220]),
-            piece(4, 320, -1_450, [20, 125, 220]),
-        ]
-    };
+    let boar_box = vec![
+        piece(1, 0, -1_250, [300, 125, 20]),
+        piece(2, 0, -1_650, [300, 125, 20]),
+        piece(3, -320, -1_450, [20, 125, 220]),
+        piece(4, 320, -1_450, [20, 125, 220]),
+    ];
     let boar = mmorpg_core::CreatureTemplate {
         health: 400,
         ..arena::boar()
     };
     let mut zone = ZoneSimulation::with_content(
         ZoneId::new(9),
-        content(Vec::new(), boar_box(10), boar, [0, -1_450]),
+        content(Vec::new(), boar_box, boar, [0, -1_450]),
     )
     .unwrap();
     zone.add_player(1).unwrap();
@@ -200,6 +180,41 @@ fn a_destroyed_piece_opens_the_way_and_the_sight_line() {
         view.viewer.cast.is_some(),
         "the cast starts through the gap"
     );
+}
+
+#[test]
+fn a_creature_pressing_toward_an_unreachable_player_searches_no_route_every_tick() {
+    // The player stands in a closed 8 m court; the wolf runs up to its wall and stays there.
+    let wall = |id, x, z, half_extents| StaticCollider {
+        id,
+        position: [x, 150, z - 3_000],
+        half_extents,
+    };
+    let content = content(
+        vec![
+            wall(2, 0, -400, [420, 150, 20]),
+            wall(3, 0, 400, [420, 150, 20]),
+            wall(4, -400, 0, [20, 150, 420]),
+            wall(5, 400, 0, [20, 150, 420]),
+        ],
+        Vec::new(),
+        arena::wolf(500, [1, 1]),
+        [0, -3_900],
+    );
+    let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
+    zone.add_player(1).unwrap();
+    let mut state = zone.snapshot().unwrap();
+    state.players[0].position[2] = -3_000.0;
+    let mut zone = ZoneSimulation::from_snapshot(state, content).unwrap();
+    let mut searched = 0;
+    for _ in 0..180 {
+        zone.advance_tick().unwrap();
+        searched += zone.tick_work().routes_searched;
+    }
+    let [_, z] = wolf_at(&zone);
+    assert!((-3_500.0..-3_400.0).contains(&z), "at the wall, not {z}");
+    // One search per cell of its way there.
+    assert!((1..=6).contains(&searched), "{searched} searches");
 }
 
 #[test]

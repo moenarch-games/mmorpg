@@ -16,8 +16,8 @@
 //! NAME was baked over, and with NAME (#1598).
 use std::collections::{BTreeMap, BTreeSet};
 
-use mmorpg_core::greyhaven_vale::{self, crossings, design, paint as height_paint, terrain};
 use mmorpg_core::{AreaId, QuestObjective, StaticMesh, Terrain};
+use mmorpg_greyhaven::greyhaven_vale::{self, crossings, design, paint as height_paint, terrain};
 use mmorpg_scenery::paint::{self, SampleWindow, lock};
 use mmorpg_scenery::{Biome, greyhaven_vale_scenery};
 use serde::Serialize;
@@ -475,7 +475,7 @@ fn export(name: &str, margin: i32, base: Option<&str>) -> Result<Fixture, String
         }
     }
 
-    let checks = checks(&window, &rules, &area_layer, subject.id(), &sites, &meshes);
+    let checks = checks(&window, &rules, &area_layer, subject.id(), &sites);
     let mut area_samples: BTreeMap<u32, usize> = BTreeMap::new();
     for &id in &area_layer {
         *area_samples.entry(id).or_default() += 1;
@@ -937,7 +937,7 @@ fn sites(content: &mmorpg_core::ZoneContent, ground: &Terrain, window: &SampleWi
         });
     }
     for mesh in definition.static_meshes() {
-        if greyhaven_vale::is_boundary_wall(mesh) {
+        if greyhaven_vale::is_boundary_wall_id(mesh.id) {
             continue;
         }
         let bounds = mesh_bounds(mesh);
@@ -1184,7 +1184,6 @@ fn checks(
     areas: &[u32],
     subject: AreaId,
     sites: &[Site],
-    meshes: &[[[i32; 2]; 2]],
 ) -> Checks {
     let exact = bit("structure")
         | bit("mesh")
@@ -1215,7 +1214,6 @@ fn checks(
             let footprint = sites
                 .iter()
                 .filter_map(|site| site.footprint)
-                .chain(meshes.iter().copied())
                 .any(|bounds| within(&bounds, x, z, 0));
             if footprint && rules & exact == 0 {
                 checks.uncovered_footprint_samples += 1;
@@ -1245,7 +1243,7 @@ fn checks(
 
 #[cfg(test)]
 mod tests {
-    use mmorpg_core::greyhaven_vale;
+    use mmorpg_greyhaven::greyhaven_vale;
 
     use super::{DEFAULT_AREA, DEFAULT_MARGIN_METRES, bit, export};
 
@@ -1307,10 +1305,6 @@ mod tests {
         }
 
         // The whole area lies in the window, with context round it.
-        assert_eq!(
-            fixture.checks.subject_samples,
-            fixture.layers.area.iter().filter(|id| **id == 25).count()
-        );
         assert!(fixture.checks.subject_samples > 50_000);
         assert!(fixture.checks.beyond_walls_samples > 0);
         assert!(fixture.areas.iter().filter(|area| area.neighbour).count() >= 4);

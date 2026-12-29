@@ -22,7 +22,7 @@
 use crate::entity::{PLAYER_BODY_BASE, SUMMONED_BODY_BASE, SUMMONED_BODY_SLOTS, body_id};
 use crate::physics::{BodyId, RigidBody, Vec3i};
 use crate::zone::{physics_error, vector};
-use crate::{EntityRef, ErrorCode, PlayerId, ZoneError, ZoneSimulation};
+use crate::{ErrorCode, PlayerId, ZoneError, ZoneSimulation};
 
 /// Where an obstacle rises, along the caster's facing (4 m).
 pub const SUMMON_DISTANCE_UNITS: i32 = 400;
@@ -44,7 +44,7 @@ pub const MAX_SUMMONED_TERRAIN: usize = crate::MAX_PLAYERS_PER_ZONE * 2;
 pub const MAX_VISIBLE_SUMMONED: usize = 4;
 
 /// What was summoned.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, strum::VariantArray)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum SummonedTerrainKind {
     /// A 4 m wide, 3 m tall sheet of ice across the caster's facing.
     IceWall,
@@ -117,10 +117,6 @@ pub struct SummonedTerrain {
 }
 
 impl SummonedTerrain {
-    fn half(self) -> [i32; 3] {
-        self.kind.half_extents()
-    }
-
     const fn body(self) -> BodyId {
         BodyId(SUMMONED_BODY_BASE + (self.id as u64) % SUMMONED_BODY_SLOTS)
     }
@@ -129,7 +125,7 @@ impl SummonedTerrain {
         RigidBody::turned_box(
             self.body(),
             vector(self.centre),
-            vector(self.half()),
+            vector(self.kind.half_extents()),
             self.facing,
         )
     }
@@ -158,7 +154,7 @@ impl SummonedTerrain {
 
     /// The point of its footprint nearest `(x, z)`, world XZ, and that point's squared distance.
     fn nearest_on_footprint(self, x: i32, z: i32) -> ([i64; 2], i64) {
-        let [hx, _, hz] = self.half().map(i64::from);
+        let [hx, _, hz] = self.kind.half_extents().map(i64::from);
         let [lx, lz] = self.to_local([
             i64::from(x) - i64::from(self.centre[0]),
             i64::from(z) - i64::from(self.centre[2]),
@@ -171,7 +167,7 @@ impl SummonedTerrain {
     /// The nearest point of the whole box to `point` (units), and its squared distance.
     fn nearest_point(self, point: [i32; 3]) -> ([i32; 3], i64) {
         let ([x, z], xz) = self.nearest_on_footprint(point[0], point[2]);
-        let [_, hy, _] = self.half().map(i64::from);
+        let [_, hy, _] = self.kind.half_extents().map(i64::from);
         let y = i64::from(point[1]).clamp(
             i64::from(self.centre[1]) - hy,
             i64::from(self.centre[1]) + hy,
@@ -189,7 +185,7 @@ impl SummonedTerrain {
 
     /// Whether a unit body of `half` centred on `at` stands within its footprint.
     fn touches_unit(self, at: Vec3i, half: Vec3i) -> bool {
-        let [hx, hy, hz] = self.half();
+        let [hx, hy, hz] = self.kind.half_extents();
         if at.y - half.y > self.centre[1] + hy || at.y + half.y < self.centre[1] - hy {
             return false;
         }
@@ -237,10 +233,16 @@ impl ZoneSimulation {
             .map(|obstacle| obstacle.id)
     }
 
-    /// The static ground below `(x, z)` near feet at `feet_y`, if any stands in reach.
-    fn ground_near(&self, x: i32, z: i32, feet_y: i32) -> Option<i32> {
-        let top = feet_y + GROUND_PROBE_UP_UNITS;
-        let probe = GROUND_PROBE_UP_UNITS + GROUND_PROBE_DOWN_UNITS;
+    /// The static ground below `(x, z)` from `up` units over feet at `feet_y` to `down` under them, if any
+    /// stands in reach: its height and how upright (Y) its normal is.
+    pub(crate) fn ground_near(
+        &self,
+        [x, z]: [i32; 2],
+        feet_y: i32,
+        [up, down]: [i32; 2],
+    ) -> Option<(i32, f32)> {
+        let top = feet_y + up;
+        let probe = up + down;
         #[allow(clippy::cast_precision_loss)]
         let hit = self.world.cast_ray(
             [x as f32, top as f32, z as f32],
@@ -251,7 +253,8 @@ impl ZoneSimulation {
             return None;
         }
         #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
-        Some(top - (hit.fraction * probe as f32).round() as i32)
+        let height = top - (hit.fraction * probe as f32).round() as i32;
+        Some((height, hit.normal[1]))
     }
 
     /// The placement of `kind` in front of `player_id`, or why it is refused.
@@ -266,11 +269,7 @@ impl ZoneSimulation {
             .ok_or_else(|| ZoneError::new("unknown player"))?;
         let facing = player.facing;
         let centre = self.player_position(player_id)?;
-        let body = self
-            .world
-            .body(body_id(EntityRef::Player(player_id)))
-            .ok_or_else(|| ZoneError::new("player physics body is missing"))?;
-        let feet = centre.y - body.half_extents().y;
+        let feet = centre.y - self.player_body(player_id)?.half_extents().y;
         let (sin, cos) = crate::trig::direction(facing);
         let along = |value: i32| {
             let q16 = i64::from(value) * i64::from(SUMMON_DISTANCE_UNITS);
@@ -291,14 +290,15 @@ impl ZoneSimulation {
         let across = (along_rotation(hx, cos), -along_rotation(hx, sin));
         let (right_x, right_z) = (at.x + across.0, at.z + across.1);
         let (left_x, left_z) = (at.x - across.0, at.z - across.1);
-        let Some(mut bottom) = self.ground_near(at.x, at.z, feet) else {
+        let reach = [GROUND_PROBE_UP_UNITS, GROUND_PROBE_DOWN_UNITS];
+        let Some((mut bottom, _)) = self.ground_near([at.x, at.z], feet, reach) else {
             return Ok(Err(ErrorCode::NoRoom));
         };
         if (bottom - feet).abs() > GROUND_PROBE_UP_UNITS {
             return Ok(Err(ErrorCode::NoRoom));
         }
         for (x, z) in [(right_x, right_z), (left_x, left_z)] {
-            if let Some(ground) = self.ground_near(x, z, feet) {
+            if let Some((ground, _)) = self.ground_near([x, z], feet, reach) {
                 bottom = bottom.min(ground);
             }
         }

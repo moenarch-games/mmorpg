@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 pub mod accounts;
+mod baselines;
 mod character_admission;
 mod claim_waits;
 mod crash_point;
@@ -41,9 +42,7 @@ pub use dev_characters::{
     DevCharacterService, DevCharacterStorage, MAX_CONSECUTIVE_SAVE_FAILURES, SaveFailure,
     SaveReport,
 };
-pub use dev_host::{
-    DevelopmentCharacterHostConfig, serve_development_character_host, serve_managed_character_host,
-};
+pub use dev_host::{DevelopmentCharacterHostConfig, serve_development_character_host};
 mod fenced_runtime;
 pub mod handoff;
 pub mod handoff_host;
@@ -52,6 +51,9 @@ pub mod instance;
 mod off_runtime;
 pub mod party;
 mod published;
+#[cfg(all(test, feature = "postgres"))]
+#[path = "../tests/support/database.rs"]
+mod test_database;
 pub mod transfer_link;
 pub mod transit;
 pub mod world_seed;
@@ -75,9 +77,6 @@ use mmorpg_protocol::{
 pub const MAX_UNCLAIMED_SESSIONS: usize = 32;
 /// An unclaimed session leaves the zone this long (30 s) after it joined (#1141).
 pub const CLAIM_TIMEOUT_TICKS: u64 = mmorpg_core::long_ticks_from_ms(30_000) as u64;
-
-pub const PINNED_GAME_SERVER_REVISION: &str = "0817c9da548eeb44914a403f7515ab3bffdfbe47";
-pub const PINNED_PHYSICS_ENGINE_REVISION: &str = "1b98f84d409796b2a15b84f3fa4ed7f03a11f8bd";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ZoneHostBuildError {
@@ -262,8 +261,12 @@ impl ZoneGameServerAdapter {
 
     #[must_use]
     pub fn new(zone_id: ZoneId) -> Self {
+        Self::over(ZoneSimulation::new(zone_id))
+    }
+
+    fn over(zone: ZoneSimulation) -> Self {
         Self {
-            zone: ZoneSimulation::new(zone_id).into(),
+            zone: zone.into(),
             characters: Default::default(),
             parked_characters: Default::default(),
             character_ownership: None,
@@ -303,28 +306,7 @@ impl ZoneGameServerAdapter {
         content: Arc<ZoneContent>,
         world_seed: u64,
     ) -> Result<Self, mmorpg_core::ZoneError> {
-        Ok(Self {
-            zone: ZoneSimulation::with_world_seed(zone_id, content, world_seed)?.into(),
-            characters: Default::default(),
-            parked_characters: Default::default(),
-            character_ownership: None,
-            requires_character_claims: false,
-            authority: None,
-            departing: Default::default(),
-            held_back: Default::default(),
-            sheet_acks: Default::default(),
-            sheet_encodings: Default::default(),
-            handoffs: None,
-            parties: None,
-            instances: None,
-            threshold_held: Default::default(),
-            claim_deadlines: Default::default(),
-            releases: None,
-            recovery_departures: Default::default(),
-            diagnostics: None,
-            outbox: Default::default(),
-            feedback: Default::default(),
-        })
+        ZoneSimulation::with_world_seed(zone_id, content, world_seed).map(Self::over)
     }
 
     #[must_use]
@@ -334,11 +316,6 @@ impl ZoneGameServerAdapter {
 
     pub fn zone_mut(&mut self) -> &mut ZoneSimulation {
         &mut self.zone
-    }
-
-    #[must_use]
-    pub fn into_zone(self) -> ZoneSimulation {
-        self.zone.into_zone()
     }
 }
 
@@ -419,7 +396,7 @@ pub fn build_zone_matches_in_world(
             let match_id = zone_match_id(zone_id).map_err(ZoneHostBuildError::MatchId)?;
             let simulation = ZoneGameServerAdapter::with_world_seed(
                 zone_id,
-                mmorpg_core::content_for_zone(zone_id),
+                mmorpg_greyhaven::content_for_zone(zone_id),
                 world_seed,
             )
             .map_err(ZoneHostBuildError::Content)?;
@@ -525,6 +502,15 @@ impl GameSimulation for ZoneGameServerAdapter {
         self.admit_stored_character(player_id, payload)
     }
 
+    fn apply_match_input(&mut self, payload: &[u8]) -> Result<(), SimulationError> {
+        self.ensure_authority()?;
+        if self.apply_take_back(payload)? {
+            Ok(())
+        } else {
+            Err(SimulationError::new("unknown match input"))
+        }
+    }
+
     fn advance_tick(&mut self) -> Result<(), SimulationError> {
         self.ensure_authority()?;
         // The ending tick's feedback, for players it was not projected for (#1449).
@@ -535,7 +521,8 @@ impl GameSimulation for ZoneGameServerAdapter {
         self.zone.advance_tick().map_err(map_zone_error)?;
         if let Some(diagnostics) = &self.diagnostics {
             diagnostics.record_tick(
-                diagnostics::TickReading::of(&self.zone),
+                self.zone.player_count(),
+                &self.zone.tick_work(),
                 &mut diagnostics::DiagnosticsWork::default(),
             );
         }
@@ -737,6 +724,7 @@ mod tests {
 
     #[test]
     fn adapter_keeps_canonical_and_player_scoped_snapshots_separate() {
+        mmorpg_greyhaven::install();
         let mut adapter = ZoneGameServerAdapter::new(ZoneId::new(7));
         // One default spawn row: player 24 stands beyond player 1's 45 m radius.
         for player_id in 1..=24 {
@@ -762,6 +750,7 @@ mod tests {
 
     #[test]
     fn shared_game_server_runtime_drives_the_same_zone_authority() {
+        mmorpg_greyhaven::install();
         let adapter = ZoneGameServerAdapter::new(ZoneId::new(9));
         let mut runtime = MatchRuntime::new(adapter, 120);
         let lease = runtime
@@ -801,6 +790,7 @@ mod tests {
 
     #[test]
     fn game_server_recovery_restores_zone_and_reconnect_state() {
+        mmorpg_greyhaven::install();
         let zone_id = ZoneId::new(9);
         let previous_token = ReconnectToken([7; RECONNECT_TOKEN_BYTES]);
         let replacement_token = ReconnectToken([8; RECONNECT_TOKEN_BYTES]);
@@ -842,7 +832,7 @@ mod tests {
         // On the instant walk (#1763): the swing pressed with the first step is a running strike
         // only when that step is already at a run.
         let content = std::sync::Arc::new(
-            (*mmorpg_core::greyhaven_vale::content())
+            (*mmorpg_greyhaven::greyhaven_vale::content())
                 .clone()
                 .with_movement_feel(mmorpg_core::WalkFeel::INSTANT),
         );
@@ -902,7 +892,7 @@ mod tests {
         let canonical = decode_canonical_snapshot(&expected).unwrap();
         assert_eq!(
             canonical.creatures.len(),
-            mmorpg_core::greyhaven_vale::content()
+            mmorpg_greyhaven::greyhaven_vale::content()
                 .creature_spawns()
                 .len(),
             "the vale's creatures are hosted"
@@ -992,9 +982,9 @@ mod tests {
 
         // Each first player starts on spawn slot 0 of the hosted vale, and runs up the movement
         // feel's start ramp (#1763): `ticks` of it from `from`, rounded to the wire's whole units.
-        let [spawn_x, spawn_z] = mmorpg_core::greyhaven_vale::SPAWN_GRID.origin;
+        let [spawn_x, spawn_z] = mmorpg_greyhaven::greyhaven_vale::SPAWN_GRID.origin;
         let ramp = |from: i32, ticks: u32, sign: f32| {
-            let feel = mmorpg_core::greyhaven_vale::content().movement_feel();
+            let feel = mmorpg_greyhaven::greyhaven_vale::content().movement_feel();
             let run = mmorpg_core::RUN_SPEED_SUBUNITS_PER_TICK;
             let mut drive = [0, 0];
             let mut covered = 0;
@@ -1029,7 +1019,7 @@ mod tests {
         let hosted = |seed| {
             ZoneGameServerAdapter::with_world_seed(
                 zone_id,
-                mmorpg_core::greyhaven_vale::content(),
+                mmorpg_greyhaven::greyhaven_vale::content(),
                 seed,
             )
             .unwrap()

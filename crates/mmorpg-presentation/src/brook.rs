@@ -10,10 +10,8 @@ use crate::{
     ground::{self, Ground, Layer},
     terrain::{noise, surface},
 };
-use mmorpg_core::{
-    WaterChannel,
-    greyhaven_vale::{brook as content, lake},
-};
+use mmorpg_core::WaterChannel;
+use mmorpg_greyhaven::greyhaven_vale::{brook as content, lake};
 use mmorpg_scenery::{Scenery, TerrainGrid};
 use std::sync::Arc;
 
@@ -44,8 +42,6 @@ fn stream_draw(id: &str, g: Geometry, current: i32) -> Draw {
     d
 }
 
-/// The authored course with its corners cut (Chaikin, twice) and stations at most a metre apart,
-/// so the drawn water follows a curve. The polyline itself stays the physics lane and the bed.
 /// The village brook as drawn: it goes underground at the sink ([`crate::river`]), one authored
 /// point before the physics lane ends at the old drain, which lies behind the sink's rock.
 pub(crate) fn village_drawn() -> &'static [[i32; 2]] {
@@ -53,9 +49,11 @@ pub(crate) fn village_drawn() -> &'static [[i32; 2]] {
     &points[..points.len() - 1]
 }
 
+/// The authored course with its corners cut (Chaikin, twice) and stations at most a metre apart,
+/// so the drawn water follows a curve. The polyline itself stays the physics lane and the bed.
 pub(crate) fn water_course(points: &[[i32; 2]]) -> Vec<[f64; 2]> {
     let course: Vec<[f64; 2]> = points.iter().map(|point| point.map(metres)).collect();
-    let line = mmorpg_core::greyhaven_vale::design::corner_cut(&course, 2, false);
+    let line = mmorpg_greyhaven::greyhaven_vale::design::corner_cut(&course, 2, false);
     let mut stations = vec![line[0]];
     for pair in line.windows(2) {
         let (a, b) = (pair[0], pair[1]);
@@ -411,7 +409,7 @@ pub(crate) fn build(
     let level = metres(content::SURFACE) + 0.012;
     water.push(draw("greyhaven-waterfall", cascade(), 0x9fb8af, 0.56));
     // The region's rivers (#816), each reach at its own surface.
-    for river in &mmorpg_core::greyhaven_vale::design::data().rivers {
+    for river in &mmorpg_greyhaven::greyhaven_vale::design::data().rivers {
         for (index, reach) in river.reaches.iter().enumerate() {
             water.push(stream_draw(
                 &format!(
@@ -426,7 +424,7 @@ pub(crate) fn build(
                     None,
                     None,
                 ),
-                mmorpg_core::greyhaven_vale::design::RIVER_CURRENT,
+                mmorpg_greyhaven::greyhaven_vale::design::RIVER_CURRENT,
             ));
         }
     }
@@ -644,7 +642,6 @@ pub(crate) fn build(
     }]
 }
 
-/// A short straight current animation must not sweep foam or glints over dry banks.
 /// The south palisade's culvert over the brook: its post and lintel stones, drawn at their
 /// placements. They are the culvert's final art, which it collides as (#683): with the
 /// batcher's `drawn` set, each stone is recorded as a drawn part of its collider.
@@ -654,7 +651,7 @@ pub(crate) fn culvert(b: &mut Batcher) {
         .filter(|c| (content::CULVERT_POST..=content::CULVERT_TOP).contains(&c.id))
     {
         // Where a terrain candidate moves it (#1598), as the zone's collider.
-        let by = mmorpg_core::greyhaven_vale::world_changes::moved(c.id).unwrap_or([0; 3]);
+        let by = mmorpg_greyhaven::greyhaven_vale::world_changes::moved(c.id).unwrap_or([0; 3]);
         let p = [0, 1, 2].map(|axis| metres(c.position[axis] + by[axis]));
         let h = c.half_extents.map(metres);
         let shape = box_shape();
@@ -674,6 +671,7 @@ pub(crate) fn culvert(b: &mut Batcher) {
     }
 }
 
+/// A short straight current animation must not sweep foam or glints over dry banks.
 fn wet_flow(g: &TerrainGrid, shape: &Geometry, start: [f64; 3], end: [f64; 3], level: f64) -> bool {
     (0..=16).all(|step| {
         let t = f64::from(step) / 16.;
@@ -722,7 +720,7 @@ const STILLWATER_REED_BEDS: [f64; 3] = [-165., 36., -128.];
 /// Stillwater's reeds: a handful of clumps in each of a few beds, rooted in its ankle-deep
 /// margin, so the shore keeps its open views across the water.
 fn stillwater_reeds(b: &mut Batcher, g: &TerrainGrid) {
-    let lake = mmorpg_core::greyhaven_vale::stillwater_lake();
+    let lake = mmorpg_greyhaven::greyhaven_vale::stillwater_lake();
     let [cx, cz] = lake.centre.map(metres);
     let [rx, rz] = lake.radii.map(metres);
     let level = metres(lake.surface);
@@ -788,6 +786,7 @@ mod tests {
 
     #[test]
     fn currents_stay_in_water_and_foam_is_local_to_disturbances() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let grid = scenery.terrain_grid(crate::TERRAIN_STEP_UNITS);
         let mut animated = vec![];
@@ -808,11 +807,7 @@ mod tests {
             );
         }
         for part in &animated {
-            if !part
-                .draws
-                .iter()
-                .any(|draw| draw.id.contains("-current-") || draw.id.contains("-foam-"))
-            {
+            if !part.draws.iter().any(|draw| draw.id.contains("-foam-")) {
                 continue;
             }
             let Motion::Flow { period, .. } = part.motion else {
@@ -860,6 +855,7 @@ mod tests {
 
     #[test]
     fn upper_water_clears_the_terrain_to_the_lake() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let grid = scenery.terrain_grid(crate::TERRAIN_STEP_UNITS);
         // Within half a metre of the centre line: Greyhaven ground 4 (#1598) shapes the banks to
@@ -893,6 +889,7 @@ mod tests {
 
     #[test]
     fn village_water_covers_the_course_and_meets_its_actual_banks() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let grid = scenery.terrain_grid(crate::TERRAIN_STEP_UNITS);
         let channel = content::channel();

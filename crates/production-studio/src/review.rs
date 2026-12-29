@@ -358,7 +358,8 @@ impl ProjectLog {
         );
     }
 
-    /// Points reference `name` at stored bytes the caller verified; `false` when it already did.
+    /// Points reference `name` at stored bytes; `false` when it already did. The caller checked the
+    /// role, the name and the bytes.
     pub(crate) fn set_reference(
         &mut self,
         actor: &Actor,
@@ -366,8 +367,6 @@ impl ProjectLog {
         name: &str,
         request: SetReference,
     ) -> Result<bool, Refusal> {
-        require(actor, Role::Producer, "only producers set references")?;
-        check_reference_name(name)?;
         if request.note.len() > 400 {
             return Err(Refusal::Invalid("note must be at most 400 bytes".into()));
         }
@@ -644,7 +643,7 @@ impl ProjectLog {
         revision: u32,
         verdict: Verdict,
         note: String,
-    ) -> Result<(), Refusal> {
+    ) -> Result<Decision, Refusal> {
         self.check_decision(actor, task, revision, verdict)?;
         if note.len() > 10_000 {
             return Err(Refusal::Invalid("a note is at most 10000 bytes".into()));
@@ -653,20 +652,21 @@ impl ProjectLog {
         current.state = verdict.state();
         current.reviewer = Some(actor.id.clone());
         current.updated_at = at;
-        current.decisions.push(Decision {
+        let decision = Decision {
             revision,
             verdict,
             reviewer: actor.id.clone(),
             note: note.clone(),
             at,
-        });
+        };
+        current.decisions.push(decision.clone());
         let action = match verdict {
             Verdict::Approve => "approved",
             Verdict::RequestChanges => "changes_requested",
             Verdict::Reject => "rejected",
         };
         self.record(actor, at, action, Some((task, revision)), note);
-        Ok(())
+        Ok(decision)
     }
 
     pub(crate) fn comment(
@@ -810,7 +810,6 @@ pub struct Revise {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LinkGithub {
-    #[serde(alias = "githubRef")]
     pub github_ref: Option<GithubRef>,
 }
 

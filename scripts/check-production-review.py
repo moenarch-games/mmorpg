@@ -26,8 +26,6 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 from harness import ROOT, SOFTWARE_GL_FLAGS
-CANDIDATE_LAYERS = ("mesh", "wireframe", "rig", "sockets", "candidate-collision", "game-sockets")
-GAME_LAYERS = ("game-proxy", "game-collision", "combat")
 REVIEWED = ("sockets", "candidate-collision", "game-sockets", "game-proxy", "game-collision", "combat")
 
 
@@ -298,16 +296,14 @@ def main() -> int:
                 assert s["timeline"]["speed"] == 0.25 and s["timeline"]["time"] != before, s["timeline"]
                 synchronized(s)
                 page.get_by_label("Speed").select_option("1")
-                clip = next((c for c in ("Run_Fwd_Loop", "Walk_Loop", "Idle_Loop") if c in clips), clips[0])
-                source.select_option(f"clip:{clip}")
-                page.get_by_label("Scrub").fill("0.3")
+                clip = play_clip(page, ("Run_Fwd_Loop", "Walk_Loop", "Idle_Loop"), 0.3)
                 s = snap(page)
                 assert s["panes"][0]["clip"] == s["panes"][1]["clip"] == clip and abs(s["panes"][1]["time"] - 0.3) < 0.02, s["panes"]
                 # The game layers follow the clip: the sample that plays it, never a stale strike of another state.
                 assert not s["sample"] or not s["sample"].startswith("attack-") or clip.startswith("Dagger"), s["sample"]
                 report["clipSample"] = s["sample"]
                 synchronized(s)
-                for lod in [o.inner_text() for o in page.get_by_role("radiogroup", name="Candidate LOD").get_by_role("radio").all()][1:]:
+                for lod in lods(page):
                     page.get_by_role("radio", name=lod, exact=True).click()
                     forced = snap(page)
                     assert f"LOD{forced['panes'][1]['lod']}" == lod, (lod, forced["panes"][1])

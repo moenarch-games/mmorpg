@@ -7,34 +7,20 @@ import type { RaidSignal } from "../replication";
  * checks again and owns the outcome.
  */
 
-export interface AidTask {
-  readonly x: number;
-  readonly z: number;
-  /** The injured guard to tend, or 0 for a breach to mend. */
-  readonly npc: number;
-}
-
 /** Whether a lost raid's aftermath still has open aid tasks. */
 export function aftermathOpen(signal: RaidSignal | null | undefined): boolean {
   return (signal?.phase ?? 0) === 0 && (signal?.aid.length ?? 0) > 0;
 }
 
-/** One raid site's spots (#530, #1019): its approximate disturbance circle and its aid tasks, in task order. */
+/** One raid site's spots (#530, #1019): its approximate disturbance circle. */
 export interface RaidSiteSpots {
   readonly area: { readonly x: number; readonly z: number; readonly radius: number };
-  readonly aid: readonly AidTask[];
 }
 
-/** Reads `raidArea()` (`[x, z, radius]` per site) and `raidAid()` (`[site, x, z, npc]` per task) into the sites. */
-export function raidSites(areas: ArrayLike<number>, tasks: ArrayLike<number>): RaidSiteSpots[] {
-  const sites = Array.from({ length: Math.floor(areas.length / 3) }, (_, index) => ({
-    area: { x: areas[index * 3]!, z: areas[index * 3 + 1]!, radius: areas[index * 3 + 2]! },
-    aid: [] as AidTask[],
-  }));
-  for (let index = 0; index + 3 < tasks.length; index += 4) {
-    sites[tasks[index]!]?.aid.push({ x: tasks[index + 1]!, z: tasks[index + 2]!, npc: tasks[index + 3]! });
-  }
-  return sites;
+/** Reads `raidArea()` (`[x, z, radius]` per site) into the sites. */
+export function raidSites(areas: ArrayLike<number>): RaidSiteSpots[] {
+  return Array.from({ length: Math.floor(areas.length / 3) }, (_, index) => (
+    { area: { x: areas[index * 3]!, z: areas[index * 3 + 1]!, radius: areas[index * 3 + 2]! } }));
 }
 
 /**

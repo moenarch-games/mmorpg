@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { NoGraphicsBackendError } from "@moritzbrantner/three-lighting/backend";
-import { DEFAULT_RENDERER, backendFailureText, backendOrder, rendererPreference, startBackend } from "../src/render-backend";
+import { backendFailureText, backendOrder, rendererPreference, startBackend } from "../src/render-backend";
 
 /** A browser with or without a WebGPU adapter and a WebGL 2 context with float render targets. */
 function browser(webgpu: boolean, webgl2: boolean) {
@@ -26,13 +26,11 @@ const init = (log: string[], failing: readonly string[] = []) => ({
 
 describe("renderer preference (#1382)", () => {
   test("the address names the backend; anything else is the staged default", () => {
-    expect(DEFAULT_RENDERER).toBe("webgl2");
     expect(rendererPreference("")).toBe("webgl2");
     expect(rendererPreference("?debug&renderer=webgpu")).toBe("webgpu");
     expect(rendererPreference("?renderer=AUTO")).toBe("auto");
     expect(rendererPreference("?renderer=webgl2")).toBe("webgl2");
     expect(rendererPreference("?renderer=vulkan")).toBe("webgl2");
-    expect(rendererPreference("?renderer=vulkan", "auto")).toBe("auto");
   });
 
   test("auto tries WebGPU before WebGL 2; a forced backend tries only itself", () => {

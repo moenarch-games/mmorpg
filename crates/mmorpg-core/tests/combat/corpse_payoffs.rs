@@ -9,8 +9,9 @@ use mmorpg_core::golden::t30;
 use mmorpg_core::{
     AuraKind, CanonicalCreatureSnapshot, CanonicalZoneSnapshot, CreatureId, CreatureLife,
     CreatureTemplate, CreatureTemplateId, EntityRef, ErrorCode, LootOutcome, LootTable,
-    RAISE_DEAD_LIMIT, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
+    MAX_MINIONS_PER_SUMMONER, MinionId, RAISE_DEAD_LIMIT, ZoneCommand, ZoneContent, ZoneSimulation,
 };
+use support::solo::{Solo, solo};
 use support::{arena, classes};
 
 const VICTIM: CreatureTemplateId = CreatureTemplateId::new(7);
@@ -55,42 +56,12 @@ fn content() -> Arc<ZoneContent> {
     )
 }
 
-struct Fight {
-    zone: ZoneSimulation,
-    sequence: u32,
-    events: Vec<ZoneEvent>,
-}
+solo!(Fight);
 
 impl Fight {
     /// A level-6 Necromancer at the origin.
     fn new() -> Self {
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(9), content()).unwrap();
-        zone.add_player(1).unwrap();
-        let mut fight = Self {
-            zone: classes::at_level(zone, 1, 6),
-            sequence: 0,
-            events: Vec::new(),
-        };
-        fight.send(ZoneCommand::ChooseClass { class: 3, sex: 1 });
-        fight.tick();
-        fight
-    }
-
-    fn send(&mut self, command: ZoneCommand) {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
-    }
-
-    fn tick(&mut self) {
-        self.zone.advance_tick().unwrap();
-        let events = self.zone.snapshot_for_player(1).unwrap().events;
-        self.events.extend(events);
-    }
-
-    fn ticks(&mut self, count: u64) {
-        for _ in 0..count {
-            self.tick();
-        }
+        Self(Solo::hero(content(), 3, 6, None, arena::NORTHWARD))
     }
 
     /// Uses `ability` toward `target` and waits out the global cooldown.
@@ -148,13 +119,7 @@ impl Fight {
 
     /// Drains and returns the error codes seen so far.
     fn errors(&mut self) -> Vec<ErrorCode> {
-        std::mem::take(&mut self.events)
-            .into_iter()
-            .filter_map(|event| match event {
-                ZoneEvent::Error { code, .. } => Some(code),
-                _ => None,
-            })
-            .collect()
+        support::errors(&std::mem::take(&mut self.0.events))
     }
 }
 
@@ -223,6 +188,36 @@ fn raise_dead_spends_the_corpse_once_and_its_helper_is_capped_and_expires() {
         0,
         "the second corpse's 10 s window passed"
     );
+}
+
+/// Raise Dead counts toward the four-minion band (Atlas 5.2.i935): with four skeletons up, the
+/// oldest crumbles for the helper, and the zone still recovers from its snapshot.
+#[test]
+fn raise_dead_with_a_full_skeleton_band_crumbles_the_oldest() {
+    let mut fight = Fight::new();
+    for _ in 0..MAX_MINIONS_PER_SUMMONER {
+        fight.cast(ids::RAISE_SKELETON, None);
+        fight.ticks(t30(120));
+    }
+    let band = |fight: &Fight| -> Vec<MinionId> {
+        let minions = fight.state().minions;
+        minions.iter().map(|record| record.minion.id).collect()
+    };
+    let skeletons = band(&fight);
+    assert_eq!(skeletons.len(), MAX_MINIONS_PER_SUMMONER);
+    fight.corrupt_to_death(FIRST);
+    assert_eq!(band(&fight), skeletons, "the whole band still stands");
+    fight.errors();
+
+    fight.cast(ids::RAISE_DEAD, None);
+    assert_eq!(fight.errors(), []);
+    assert_eq!(fight.helpers(), 1);
+    let raised = band(&fight);
+    assert_eq!(raised.len(), MAX_MINIONS_PER_SUMMONER);
+    assert_eq!(raised[..3], skeletons[1..], "the oldest skeleton crumbled");
+    let recovered =
+        ZoneSimulation::from_snapshot(fight.state(), Arc::clone(fight.zone.content())).unwrap();
+    assert_eq!(recovered.snapshot().unwrap(), fight.state());
 }
 
 #[test]

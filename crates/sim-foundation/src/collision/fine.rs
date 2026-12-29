@@ -144,7 +144,6 @@ impl Terrain {
     /// Fine sample `(i, j)` of `patch` in units, exactly (a coarse surface between samples
     /// need not be a whole unit).
     #[must_use]
-    #[allow(clippy::cast_precision_loss)]
     pub fn fine_height(&self, patch: &TerrainPatch, i: usize, j: usize) -> f64 {
         let step = f64::from(self.step);
         self.fine_scaled(patch, i, j) as f64 / (step * step)
@@ -209,7 +208,6 @@ impl Terrain {
     /// The heights (units) of the corners of the grid cell holding `(x, z)`, the fine cell where
     /// a patch refines it: its ground, triangulated or bilinear, lies between their extremes.
     #[must_use]
-    #[allow(clippy::cast_precision_loss)]
     pub fn cell_corners(&self, x: i32, z: i32) -> [f64; 4] {
         let (column, row) = self.cell_of(x, z);
         if let Some(patch) = self.patch_of(column.0, row.0) {
@@ -246,15 +244,11 @@ impl Terrain {
                 continue;
             };
             let sub = i64::from(patch.subdivision);
-            let fine = |cell: i64, first: u16| usize::try_from((cell - i64::from(first)) * sub);
-            let (Ok(i0), Ok(i1), Ok(j0), Ok(j1)) = (
-                fine(c0, patch.cell[0]),
-                fine(c1 + 1, patch.cell[0]),
-                fine(r0, patch.cell[1]),
-                fine(r1 + 1, patch.cell[1]),
-            ) else {
-                continue;
+            let fine = |cell: i64, first: u16| {
+                usize::try_from((cell - i64::from(first)) * sub).unwrap_or(0)
             };
+            let (i0, i1) = (fine(c0, patch.cell[0]), fine(c1 + 1, patch.cell[0]));
+            let (j0, j1) = (fine(r0, patch.cell[1]), fine(r1 + 1, patch.cell[1]));
             for j in j0..=j1 {
                 for i in i0..=i1 {
                     let height = self.fine_scaled(patch, i, j).div_euclid(step);

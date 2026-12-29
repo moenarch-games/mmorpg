@@ -119,8 +119,7 @@ impl ZoneSimulation {
         id: DoorId,
         open: bool,
     ) -> Option<Option<(ErrorCode, Option<EntityRef>)>> {
-        let home = self.content.home_behind(id)?.clone();
-        let npc = home.npc;
+        let npc = self.content.home_behind(id)?.npc;
         let refuse = |code| Some(Some((code, None)));
         if self.wakes.contains_key(&npc) {
             return refuse(ErrorCode::PrivateHome);
@@ -213,8 +212,8 @@ impl ZoneSimulation {
     /// close themselves.
     pub(crate) fn advance_private_homes(&mut self) -> Result<(), ZoneError> {
         let night = self.is_night_now();
-        let homes = self.content.private_homes().to_vec();
-        for home in homes {
+        let content = std::sync::Arc::clone(&self.content);
+        for home in content.private_homes() {
             let Some(door) = self.content.door(home.door).copied() else {
                 continue;
             };

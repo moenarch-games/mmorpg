@@ -331,11 +331,6 @@ impl LogicalZone {
         self.identity
     }
 
-    #[must_use]
-    pub const fn config(&self) -> LogicalZoneConfig {
-        self.config
-    }
-
     /// The next tick the barrier waits for.
     #[must_use]
     pub const fn tick(&self) -> SimulationTick {
@@ -468,16 +463,6 @@ impl LogicalZone {
         let before = self.ownership();
         self.entities.insert(entity_id, column);
         Ok(self.reconcile(&before))
-    }
-
-    pub fn remove(&mut self, entity_id: EntityId) -> Result<(), PartitionError> {
-        self.ensure_between_ticks()?;
-        self.entities
-            .remove(&entity_id)
-            .ok_or(PartitionError::UnknownEntity(entity_id))?;
-        self.interactions
-            .retain(|(a, b)| *a != entity_id && *b != entity_id);
-        Ok(())
     }
 
     /// Replaces the interaction edges the zone reports for the next tick and

@@ -16,8 +16,9 @@ use mmorpg_core::{CanonicalZoneSnapshot, ZoneId};
 
 use crate::{PROTOCOL_ID, ProtocolError};
 
-/// How one canonical layout differs from the current one.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// How one canonical layout differs from the current one. Declared newest first, which the decoders
+/// compare by: `layout < Layout::PreX` is every layout written since the change `X`.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Layout {
     Current,
     /// Before creatures fought as foes (#1916): the snapshot closed with its fighters and their

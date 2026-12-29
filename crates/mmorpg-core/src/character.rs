@@ -289,12 +289,7 @@ impl crate::CanonicalZoneSnapshot {
             rares: &player.rares,
             mastery: player.mastery,
             depths: player.depths,
-            // Restore caps a pre-#1370 snapshot's health at the fixed maximum.
-            health: crate::snapshot::restored_health(
-                combat.level,
-                &player.equipment,
-                combat.health,
-            ),
+            health: combat.health,
             resource: abilities.resource,
             resource_ticks: abilities.resource_ticks,
             mana_delay: abilities.mana_delay,
@@ -374,7 +369,7 @@ impl ZoneSimulation {
         player_id: PlayerId,
         class: ClassChoice,
     ) -> Result<(), ZoneError> {
-        self.require_durable_characters()?;
+        require_durable_characters(&self.content)?;
         self.add_player(player_id)?;
         if self
             .choose_class(player_id, class.class.code(), class.sex.code())
@@ -395,14 +390,14 @@ impl ZoneSimulation {
         player_id: PlayerId,
         record: &CharacterRecord,
     ) -> Result<(), ZoneError> {
-        self.require_durable_characters()?;
+        require_durable_characters(&self.content)?;
         if self.players.contains_key(&player_id) {
             return Err(ZoneError::new("player already exists in zone"));
         }
         if self.players.len() >= MAX_PLAYERS_PER_ZONE {
             return Err(ZoneError::new("zone player capacity reached"));
         }
-        self.validate_character(record)?;
+        validate_character(self.zone_id, &self.content, record)?;
         let spawn_slot = self
             .available_spawn_slot()
             .ok_or_else(|| ZoneError::new("zone spawn capacity reached"))?;
@@ -462,67 +457,64 @@ impl ZoneSimulation {
         self.players.insert(player_id, state);
         Ok(())
     }
+}
 
-    /// Validates a record a transfer brings into this zone, as admission would.
-    pub(crate) fn validate_transfer_record(
-        &self,
-        record: &CharacterRecord,
-    ) -> Result<(), ZoneError> {
-        self.require_durable_characters()?;
-        self.validate_character(record)
-    }
+/// Validates a record a transfer brings into zone `zone_id` with `content`, as admission there would.
+pub(crate) fn validate_transfer_record(
+    zone_id: ZoneId,
+    content: &crate::ZoneContent,
+    record: &CharacterRecord,
+) -> Result<(), ZoneError> {
+    require_durable_characters(content)?;
+    validate_character(zone_id, content, record)
+}
 
-    fn require_durable_characters(&self) -> Result<(), ZoneError> {
-        require_durable_characters(&self.content)
+fn validate_character(
+    zone_id: ZoneId,
+    content: &crate::ZoneContent,
+    record: &CharacterRecord,
+) -> Result<(), ZoneError> {
+    if !content.binds_abilities() {
+        return Err(ZoneError::new(
+            "a class player needs content that binds the ability catalog",
+        ));
     }
-
-    fn validate_character(&self, record: &CharacterRecord) -> Result<(), ZoneError> {
-        if !self.content.binds_abilities() {
-            return Err(ZoneError::new(
-                "a class player needs content that binds the ability catalog",
-            ));
-        }
-        // A record saved before #1370 may hold up to the retired physique's +2 %: admission caps
-        // it at the fixed maximum.
-        let max_health = crate::equipment::max_health(record.level, &record.equipment);
-        if !crate::progression::valid_progression(record.level, record.experience)
-            || record.health > crate::physique::legacy_health_ceiling(max_health)
-        {
-            return Err(ZoneError::new("character unit state is out of range"));
-        }
-        if record.reset_cooldown > crate::RESET_CHARACTER_COOLDOWN_TICKS {
-            return Err(ZoneError::new("character reset cooldown is out of range"));
-        }
-        if !record.mastery.is_valid() {
-            return Err(ZoneError::new("character weapon mastery is out of range"));
-        }
-        crate::quest::validate_log(
-            &self.content,
-            &crate::quest::fit_log(&self.content, &record.quests),
-        )?;
-        let alive = record.health > 0;
-        validate_player_abilities(
-            &CanonicalPlayerAbilities {
-                class: Some(record.class),
-                resource: record.resource,
-                resource_ticks: record.resource_ticks,
-                mana_delay: record.mana_delay,
-                global_cooldown: record.global_cooldown,
-                // The record keeps only what remains, and admission resumes it as the whole
-                // length (#985); without it a record saved mid-cooldown never enters again.
-                global_cooldown_total: record.global_cooldown,
-                cooldowns: record.cooldowns.clone(),
-                ..CanonicalPlayerAbilities::default()
-            },
-            record.level,
-            alive,
-            self.content.fight_rules(),
-        )?;
-        if record.location.zone_id == self.zone_id
-            && !within_world_limits(vector(record.location.position))
-        {
-            return Err(ZoneError::new("character position is out of range"));
-        }
-        Ok(())
+    // A record saved before #1370 may hold up to the retired physique's +2 %: admission caps
+    // it at the fixed maximum.
+    let max_health = crate::equipment::max_health(record.level, &record.equipment);
+    if !crate::progression::valid_progression(record.level, record.experience)
+        || record.health > crate::physique::legacy_health_ceiling(max_health)
+    {
+        return Err(ZoneError::new("character unit state is out of range"));
     }
+    if record.reset_cooldown > crate::RESET_CHARACTER_COOLDOWN_TICKS {
+        return Err(ZoneError::new("character reset cooldown is out of range"));
+    }
+    if !record.mastery.is_valid() {
+        return Err(ZoneError::new("character weapon mastery is out of range"));
+    }
+    crate::quest::validate_log(content, &crate::quest::fit_log(content, &record.quests))?;
+    let alive = record.health > 0;
+    validate_player_abilities(
+        &CanonicalPlayerAbilities {
+            class: Some(record.class),
+            resource: record.resource,
+            resource_ticks: record.resource_ticks,
+            mana_delay: record.mana_delay,
+            global_cooldown: record.global_cooldown,
+            // The record keeps only what remains, and admission resumes it as the whole
+            // length (#985); without it a record saved mid-cooldown never enters again.
+            global_cooldown_total: record.global_cooldown,
+            cooldowns: record.cooldowns.clone(),
+            ..CanonicalPlayerAbilities::default()
+        },
+        record.level,
+        alive,
+        content.fight_rules(),
+    )?;
+    if record.location.zone_id == zone_id && !within_world_limits(vector(record.location.position))
+    {
+        return Err(ZoneError::new("character position is out of range"));
+    }
+    Ok(())
 }

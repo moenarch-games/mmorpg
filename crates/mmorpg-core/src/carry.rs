@@ -128,20 +128,9 @@ impl LoadKind {
     }
 }
 
-/// Stable load-source identity within one content revision; `0` names none.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct LoadSpotId(u32);
-
-impl LoadSpotId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
-
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
+sim_foundation::id_newtypes! {
+    /// Stable load-source identity within one content revision; `0` names none.
+    pub struct LoadSpotId;
 }
 
 /// One authored load source (#1077).
@@ -264,7 +253,7 @@ impl ZoneSimulation {
         let footed = player.traversal == crate::Traversal::Free
             && player.roll.rolling().is_none()
             && crate::water::swim_depth(self.content.waters(), feet).is_none()
-            && crate::zone::is_grounded(&self.world, body)?;
+            && self.world.grounded(body.id());
         Ok(footed.then_some(feet))
     }
 
@@ -301,7 +290,7 @@ impl ZoneSimulation {
         let Some(feet) = self.footing(player_id)? else {
             return Ok(Some((ErrorCode::NoFooting, None)));
         };
-        match source {
+        let source = match source {
             Some(source) => {
                 let content = Arc::clone(&self.content);
                 let Some(spot) = content.load_spot(source) else {
@@ -316,23 +305,21 @@ impl ZoneSimulation {
                 if self.loads.len() >= MAX_ZONE_LOADS && !self.loads.contains_key(&player_id) {
                     return Ok(Some((ErrorCode::InvalidTarget, None)));
                 }
+                source
             }
             None => {
-                let Some(placed) = self.loads.get(&player_id).and_then(|load| load.placed) else {
+                let Some((source, placed)) = self
+                    .loads
+                    .get(&player_id)
+                    .and_then(|load| Some((load.source, load.placed?)))
+                else {
                     return Ok(Some((ErrorCode::InvalidTarget, None)));
                 };
                 if !within(placed.at, LOAD_REACH_UNITS, feet) {
                     return Ok(Some((ErrorCode::OutOfRange, None)));
                 }
+                source
             }
-        }
-        let source = match source {
-            Some(source) => source,
-            None => self
-                .loads
-                .get(&player_id)
-                .map(|load| load.source)
-                .ok_or_else(|| ZoneError::new("lifted load is absent"))?,
         };
         self.loads.insert(
             player_id,
@@ -372,16 +359,21 @@ impl ZoneSimulation {
 
     /// Puts the player's carried load down at `feet`.
     fn place_load(&mut self, player_id: PlayerId, feet: [i32; 3], now: u64) {
-        let facing = self
-            .players
-            .get(&player_id)
-            .map_or(0, |player| player.facing);
+        let placed = self.placed_at(player_id, feet, now);
         if let Some(load) = self.loads.get_mut(&player_id) {
-            load.placed = Some(PlacedLoad {
-                at: feet,
-                facing,
-                until: now + u64::from(PLACED_LOAD_TICKS),
-            });
+            load.placed = Some(placed);
+        }
+    }
+
+    /// A load the player sets down at `feet`, turned as they are.
+    fn placed_at(&self, player_id: PlayerId, feet: [i32; 3], now: u64) -> PlacedLoad {
+        PlacedLoad {
+            at: feet,
+            facing: self
+                .players
+                .get(&player_id)
+                .map_or(0, |player| player.facing),
+            until: now + u64::from(PLACED_LOAD_TICKS),
         }
     }
 
@@ -408,13 +400,34 @@ impl ZoneSimulation {
         if !self.carrying(player_id) {
             return Ok(());
         }
-        match self.footing(player_id)? {
-            Some(feet) => self.place_load(player_id, feet, self.tick),
-            None => {
-                self.loads.remove(&player_id);
-            }
-        }
+        match self.released_load(player_id)? {
+            Some(load) => self.loads.insert(player_id, load),
+            None => self.loads.remove(&player_id),
+        };
         Ok(())
+    }
+
+    /// What is left of the player's load once they depart: a carried one set down where they
+    /// stand, `None` without footing.
+    fn released_load(&self, player_id: PlayerId) -> Result<Option<LoadState>, ZoneError> {
+        let Some(&load) = self.loads.get(&player_id) else {
+            return Ok(None);
+        };
+        if !load.carried() {
+            return Ok(Some(load));
+        }
+        Ok(self.footing(player_id)?.map(|feet| LoadState {
+            placed: Some(self.placed_at(player_id, feet, self.tick)),
+            ..load
+        }))
+    }
+
+    /// Loads in player-ID order as if every player departed, for a playerless snapshot.
+    pub(crate) fn departed_loads(&self) -> Vec<LoadState> {
+        self.loads
+            .keys()
+            .filter_map(|&player_id| self.released_load(player_id).unwrap_or(None))
+            .collect()
     }
 
     /// Drops every load of the quests the player abandons: a source no active quest needs

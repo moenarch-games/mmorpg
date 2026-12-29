@@ -9,9 +9,8 @@
 //! action names an action-bar slot, never an ability: what a slot use does
 //! stays with the session and the zone.
 use input_bindings_core::{
-    ActionRegistry, ContextLayer, InputRuntime, InputRuntimeOptions, InputStroke, KeyMatch,
-    KeyStroke, Modifiers, RuntimeActionPhase, RuntimeDecision, RuntimeDispatchReason,
-    SemanticControlState,
+    ContextLayer, InputRuntime, InputRuntimeOptions, InputStroke, KeyMatch, KeyStroke, Modifiers,
+    RuntimeActionPhase, RuntimeDecision, RuntimeDispatchReason, SemanticControlState,
 };
 use std::collections::BTreeMap;
 use strum::{IntoEnumIterator, VariantArray};
@@ -168,30 +167,23 @@ pub(crate) fn slot_releases(decisions: &[RuntimeDecision]) -> impl Iterator<Item
         })
 }
 
-const WORLD: &str = "world";
-const GAMEPLAY: &str = "gameplay";
-const COMBAT: &str = "combat";
-const EXPLORATION: &str = "exploration";
-const CASTING: &str = "casting";
+pub(crate) const WORLD: &str = "world";
+pub(crate) const GAMEPLAY: &str = "gameplay";
+pub(crate) const COMBAT: &str = "combat";
+pub(crate) const EXPLORATION: &str = "exploration";
+pub(crate) const CASTING: &str = "casting";
 
 /// The catalog has no chords, so no timeout is ever pending and the runtime
 /// needs no clock: every event carries the same timestamp.
-const NO_CLOCK_MS: u64 = 0;
-
-/// The catalog every [`ControlAction`] comes from: the actions both clients
-/// bind, with their keyboard and pad defaults, as the browser loads them.
-#[must_use]
-pub fn native_action_registry() -> ActionRegistry {
-    crate::bindings::shared_action_registry()
-}
+pub(crate) const NO_CLOCK_MS: u64 = 0;
 
 /// winit's `KeyCode` names are the W3C physical key codes.
-fn stroke(key: KeyCode) -> InputStroke {
+fn stroke(key: KeyCode, modifiers: Modifiers) -> InputStroke {
     InputStroke::Keyboard(KeyStroke {
         key: KeyMatch::Physical {
             value: format!("{key:?}"),
         },
-        modifiers: Modifiers::default(),
+        modifiers,
     })
 }
 
@@ -203,25 +195,20 @@ impl KeyboardSources {
     pub(crate) fn down(&mut self, key: KeyCode, modifiers: Modifiers) -> InputStroke {
         self.0
             .entry(key)
-            .or_insert_with(|| {
-                InputStroke::Keyboard(KeyStroke {
-                    key: KeyMatch::Physical {
-                        value: format!("{key:?}"),
-                    },
-                    modifiers,
-                })
-            })
+            .or_insert_with(|| stroke(key, modifiers))
             .clone()
     }
     pub(crate) fn up(&mut self, key: KeyCode) -> InputStroke {
-        self.0.remove(&key).unwrap_or_else(|| stroke(key))
+        self.0
+            .remove(&key)
+            .unwrap_or_else(|| stroke(key, Modifiers::default()))
     }
     pub(crate) fn clear(&mut self) {
         self.0.clear();
     }
 }
 
-fn layer(id: &str) -> ContextLayer {
+pub(crate) fn layer(id: &str) -> ContextLayer {
     ContextLayer {
         id: id.to_owned(),
         blocks_lower: false,
@@ -287,18 +274,9 @@ impl NativeControls {
     }
 
     /// Apply a foundation-validated character profile and retire held actions.
-    pub fn set_profile(
-        &mut self,
-        profile: Option<input_bindings_core::Profile>,
-    ) -> Result<(), String> {
-        let report = input_bindings_core::validate_registry(
-            &crate::bindings::action_registry(),
-            profile.as_ref(),
-        );
-        if !report.valid || !report.diagnostics.is_empty() {
-            return Err(format!("Invalid control profile: {:?}", report.diagnostics));
-        }
-        let decision = self.runtime.update_profile(profile);
+    pub fn set_profile(&mut self, profile: input_bindings_core::Profile) -> Result<(), String> {
+        crate::bindings::validate_profile(&profile)?;
+        let decision = self.runtime.update_profile(Some(profile));
         self.apply(&[decision]);
         Ok(())
     }

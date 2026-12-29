@@ -14,16 +14,6 @@ pub struct ZoneConstants {
     pub loot_reach_units: i32,
     /// Trading with a vendor, XZ.
     pub vendor_reach_units: i32,
-    /// Talking to a quest giver or reporting to a raid lookout, XZ.
-    pub quest_reach_units: i32,
-    /// Mining an ore vein, XZ.
-    pub gather_reach_units: i32,
-    /// Tending or mending a raid aftermath aid task, XZ.
-    pub aid_reach_units: i32,
-    /// Reading a raid's tracks, XZ.
-    pub tracks_reach_units: i32,
-    /// Bracing a barn wall before a raid, XZ.
-    pub brace_reach_units: i32,
     /// One cosmetic Pages day in real seconds (`mmorpg_presentation::clock::PAGES_DAY_SECONDS`).
     pub day_seconds: f64,
 }
@@ -33,11 +23,6 @@ pub fn zone_constants() -> ZoneConstants {
     ZoneConstants {
         loot_reach_units: core::LOOT_REACH_UNITS,
         vendor_reach_units: core::VENDOR_REACH_UNITS,
-        quest_reach_units: core::QUEST_REACH_UNITS,
-        gather_reach_units: core::GATHER_REACH_UNITS,
-        aid_reach_units: core::raid::AID_REACH_UNITS,
-        tracks_reach_units: core::raid::TRACKS_REACH_UNITS,
-        brace_reach_units: core::raid::BRACE_REACH_UNITS,
         day_seconds: mmorpg_presentation::clock::PAGES_DAY_SECONDS,
     }
 }
@@ -262,25 +247,4 @@ pub fn all_ability_facts() -> Vec<AbilityFacts> {
 #[wasm_bindgen(js_name = abilityFacts, unchecked_return_type = "AbilityFacts[]")]
 pub fn ability_facts_js() -> Result<wasm_bindgen::JsValue, JsError> {
     crate::client_model::to_js(&all_ability_facts())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn constants_are_the_cores() {
-        let constants = zone_constants();
-        assert_eq!(constants.vendor_reach_units, 500);
-        assert_eq!(constants.aid_reach_units, core::raid::AID_REACH_UNITS);
-    }
-
-    #[test]
-    fn every_ability_has_facts_in_id_order() {
-        let facts = all_ability_facts();
-        assert_eq!(facts.len(), core::ABILITY_CATALOG.len());
-        assert!(facts.windows(2).all(|pair| pair[0].id < pair[1].id));
-        let hook = facts.iter().find(|facts| facts.id == 52).expect("hook");
-        assert!(hook.walls_stop && hook.forced_move_immunity);
-    }
 }

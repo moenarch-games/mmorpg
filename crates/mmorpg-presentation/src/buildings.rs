@@ -8,10 +8,8 @@
 //! eases toward the replicated state over [`SWING_SECONDS`]; the roof and ceiling are hidden
 //! while the viewer stands inside the room. Presentation only: the zone's door bodies and
 //! building colliders decide everything.
-use mmorpg_core::{
-    DoorId,
-    greyhaven_vale::{cottages, inn, marshal_house, structures},
-};
+use mmorpg_core::DoorId;
+use mmorpg_greyhaven::greyhaven_vale::{cottages, inn, marshal_house, structures};
 use mmorpg_scenery::Scenery;
 
 use crate::{
@@ -56,10 +54,6 @@ impl Spec {
     #[must_use]
     pub fn door_entry(&self) -> Option<&'static str> {
         self.door.and_then(|_| self.entries.last().copied())
-    }
-
-    fn hidden_inside(&self, key: &str) -> bool {
-        self.hidden.contains(&key)
     }
 }
 
@@ -142,15 +136,6 @@ impl Spec {
         let room = body.interior.ok_or("missing mausoleum interior")?;
         if room.roof != "mausoleum-walk-in-roof" {
             return Err("unexpected mausoleum roof".into());
-        }
-        if std::iter::once(&room.volume)
-            .chain(&body.collision_proxies)
-            .any(|v| {
-                !v.center.iter().all(|x| x.is_finite())
-                    || !v.size.iter().all(|x| x.is_finite() && *x > 0.)
-            })
-        {
-            return Err("invalid mausoleum volume".into());
         }
         Ok(Self {
             bundle: "monuments.kit",
@@ -489,7 +474,7 @@ impl WalkIn {
                 } else {
                     building
                 },
-                visible: !(interior && spec.hidden_inside(key)),
+                visible: !(interior && spec.hidden.contains(&key)),
             })
             .collect()
     }
@@ -641,6 +626,7 @@ mod tests {
 
     #[test]
     fn mausoleum_room_hides_only_the_roof_and_clears_the_camera_with_a_lamp() {
+        mmorpg_greyhaven::install();
         let mut room = building(Spec::mausoleum(KIT_ROOMS, [0; 3], 0).unwrap());
         let feet = [1.5, 0.28, -0.6];
         assert!(room.inside(feet));
@@ -677,6 +663,7 @@ mod tests {
     /// lamp comes on.
     #[test]
     fn a_cottage_keeps_the_worlds_daylight_and_lights_its_lamp_inside() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let mut set = WalkInSet::all(&scenery);
         let mut cottages = 0;
@@ -703,6 +690,7 @@ mod tests {
 
     #[test]
     fn the_door_eases_open_over_its_swing_and_hides_the_roof_inside() {
+        mmorpg_greyhaven::install();
         let mut inn = building(INN);
         inn.frame(false, None, 0., false);
         // The leaf waits for the palm to meet it (#619).
@@ -749,6 +737,7 @@ mod tests {
 
     #[test]
     fn eldens_house_turns_its_door_toward_the_square() {
+        mmorpg_greyhaven::install();
         let mut house = building(MARSHAL_HOUSE);
         let parts = house.frame(false, Some([-24., 0., 37.]), 0., false);
         assert!(parts.iter().all(|part| part.visible

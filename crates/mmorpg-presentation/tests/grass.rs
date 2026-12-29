@@ -1,7 +1,7 @@
 //! The grass field's tiles (#1760): thick on Barrowdown's green, never inside a house, on a lane
 //! or in water, rooted on the drawn ground; the Outpost's composed ground grows where its cards
 //! stood and nowhere else.
-use mmorpg_core::greyhaven_vale::settlements::{self, Building};
+use mmorpg_greyhaven::greyhaven_vale::settlements::{self, Building};
 use mmorpg_presentation::{
     StaticScene,
     grass::{FIELD_STEP, FieldTile, GRASS_CARDS, Grass},
@@ -27,8 +27,17 @@ fn units(v: f64) -> i32 {
     (v * 100.).round() as i32
 }
 
+/// The tile whose square holds `(x, z)` metres, if any.
+fn tile_at(grass: &Grass, x: f64, z: f64) -> Option<usize> {
+    (0..grass.tile_count()).find(|&index| {
+        let [x0, z0, x1, z1] = grass.tile_rect(index);
+        (x0..x1).contains(&x) && (z0..z1).contains(&z)
+    })
+}
+
 #[test]
 fn the_field_grows_round_barrowdown_but_not_in_its_houses_on_its_lanes_or_in_water() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let scene = StaticScene::new(&scenery);
     let grass = Grass::new(&scene, &scenery);
@@ -41,7 +50,7 @@ fn the_field_grows_round_barrowdown_but_not_in_its_houses_on_its_lanes_or_in_wat
         })
         .map(|prop| prop.footprint())
         .collect();
-    let index = grass.tile_at(530., 650.).unwrap();
+    let index = tile_at(&grass, 530., 650.).unwrap();
     let tile = grass.tile(index).expect("Barrowdown grows grass");
     let n = tile.samples as usize;
     assert_eq!(tile.heights.len(), n * n);
@@ -82,6 +91,7 @@ fn the_field_grows_round_barrowdown_but_not_in_its_houses_on_its_lanes_or_in_wat
 
 #[test]
 fn the_outposts_composed_ground_grows_where_its_cards_stood() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let scene = StaticScene::new(&scenery);
     let grass = Grass::new(&scene, &scenery);
@@ -147,6 +157,7 @@ fn the_outposts_composed_ground_grows_where_its_cards_stood() {
 
 #[test]
 fn nothing_grows_on_the_fields() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let scene = StaticScene::new(&scenery);
     let grass = Grass::new(&scene, &scenery);
@@ -156,9 +167,7 @@ fn nothing_grows_on_the_fields() {
     for field in fields.iter().take(4) {
         let centre =
             [field.min[0] + field.max[0], field.min[1] + field.max[1]].map(|v| f64::from(v) / 200.);
-        let Some(tile) = grass
-            .tile_at(centre[0], centre[1])
-            .and_then(|index| grass.tile(index))
+        let Some(tile) = tile_at(&grass, centre[0], centre[1]).and_then(|index| grass.tile(index))
         else {
             continue;
         };

@@ -1,14 +1,11 @@
 //! The page's per-tick projection frame (#1084).
 //!
-//! Before #1084 every ingested projection crossed to the page as one complete plain object built
-//! through `serde-wasm-bindgen`: each visible unit an object with nested position, velocity and
-//! flag objects, beside every projectile, piece of debris, trap, chat line and event, although the
-//! page reads only the units and a few panel answers (the presenters read the rest from the
-//! session's [`crate::projections::ProjectionStore`]). Now the page's view
-//! ([`crate::wire::ProjectionPage`]) carries only the viewer's own state, its sheets and the
-//! events its panels answer, and the units cross as one `Int32Array` of fixed-stride records laid
-//! out here and read by `web/src/projected-units.ts`: the JS objects a tick materialises no longer
-//! grow with the units projected (`page-frame` in `.performance/contract.json`).
+//! The page's view ([`crate::wire::ProjectionPage`]) carries only the viewer's own state, its
+//! sheets and the events its panels answer (the presenters read the rest from the session's
+//! [`crate::projections::ProjectionStore`]), and the units cross as one `Int32Array` of
+//! fixed-stride records laid out here and read by `web/src/projected-units.ts`: the JS objects a
+//! tick materialises do not grow with the units projected (`page-frame` in
+//! `.performance/contract.json`).
 
 use mmorpg_core as core;
 

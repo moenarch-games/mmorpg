@@ -17,7 +17,6 @@ MAX_QUEUED_DATAGRAMS = 4096
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server-port", type=int, required=True)
-    parser.add_argument("--listen-port", type=int, default=0)
     parser.add_argument("--rtt-ms", type=int, choices=(0, 50, 100, 150), required=True)
     args = parser.parse_args()
 
@@ -27,7 +26,7 @@ def main():
     sequence = itertools.count()
     upstreams = {}
     with selectors.DefaultSelector() as selector, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as front:
-        front.bind(("127.0.0.1", args.listen_port))
+        front.bind(("127.0.0.1", 0))
         front.setblocking(False)
         selector.register(front, selectors.EVENT_READ)
         print(json.dumps({"port": front.getsockname()[1], "rtt_ms": args.rtt_ms}), flush=True)

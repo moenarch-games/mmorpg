@@ -25,13 +25,13 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use mmorpg_core::greyhaven_vale::settlement_model::{self, Layer, PlaceKind, Sourced};
-use mmorpg_core::greyhaven_vale::{self, cottages, settlements};
 use mmorpg_core::{
     CreatureTemplate, CreatureTemplateId, ItemId, LootOutcome, Npc, NpcId, NpcRole, Quest, QuestId,
-    QuestObjective, ZoneContent, item_catalog, item_finds, item_origin, item_template, item_value,
-    loot_table, redbrand_depths,
+    QuestObjective, ZoneContent, item_catalog, item_finds, item_template,
 };
+use mmorpg_greyhaven::greyhaven_vale::settlement_model::{self, Layer, PlaceKind, Sourced};
+use mmorpg_greyhaven::greyhaven_vale::{self, cottages, settlements};
+use mmorpg_greyhaven::{item_origin, item_value, loot_table, redbrand_depths};
 
 const USAGE: &str = "usage: content-coherence [--out FILE]";
 
@@ -57,6 +57,7 @@ const FENFORD_PEOPLE: [&str; 5] = [
 const CHORES: &str = include_str!("../../../content/greyhaven/chores.json");
 
 fn main() -> ExitCode {
+    mmorpg_greyhaven::install();
     let mut out = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -311,27 +312,14 @@ impl Report {
         let mut found = Vec::new();
         for quest in self.content.quests() {
             for objective in &quest.objectives {
-                let template = match *objective {
-                    QuestObjective::Kill { template, .. }
-                    | QuestObjective::DefeatWithLoan { template, .. }
-                    | QuestObjective::Crush { template, .. }
-                    | QuestObjective::Outflank { template, .. }
-                    | QuestObjective::Collect {
-                        source: template, ..
-                    } => Some(template),
-                    _ => None,
-                };
-                if let Some(template) = template
+                if let Some(template) = Self::target_of(objective)
                     && !spawned.contains(&template)
                 {
-                    found.push((
-                        Class::Contradiction,
-                        format!(
-                            "quest {} *{}* needs {} but no spawn of that template exists",
-                            quest.id.get(),
-                            quest.name,
-                            self.template(template)
-                        ),
+                    found.push(format!(
+                        "quest {} *{}* needs {} but no spawn of that template exists",
+                        quest.id.get(),
+                        quest.name,
+                        self.template(template)
                     ));
                 }
                 let consumed = match *objective {
@@ -343,25 +331,20 @@ impl Report {
                 if let Some(item) = consumed
                     && !self.sources.contains_key(&item)
                 {
-                    found.push((
-                        Class::Contradiction,
-                        format!(
-                            "quest {} *{}* consumes {} but nothing grants it",
-                            quest.id.get(),
-                            quest.name,
-                            item_name(item)
-                        ),
+                    found.push(format!(
+                        "quest {} *{}* consumes {} but nothing grants it",
+                        quest.id.get(),
+                        quest.name,
+                        item_name(item)
                     ));
                 }
             }
         }
-        for (class, text) in found {
-            self.findings.push(Finding {
-                class,
-                domain: "quests",
-                text,
-            });
-        }
+        self.findings.extend(found.into_iter().map(|text| Finding {
+            class: Class::Contradiction,
+            domain: "quests",
+            text,
+        }));
     }
 
     /// An NPC's role marker matches what it does.
@@ -883,7 +866,7 @@ impl Report {
             ),
             (
                 "Incidents".into(),
-                mmorpg_core::content_sources::files()
+                mmorpg_greyhaven::sources::files()
                     .iter()
                     .filter(|f| f.kind.starts_with("incident-"))
                     .count(),

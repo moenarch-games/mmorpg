@@ -1,26 +1,21 @@
-import { findEntity, type ResourceKind, type StrikeAim, type StrikeHeight, type StrikeSide, type ProjectionView } from "../../replication";
+import { wasm } from "../../wasm";
+import { setText } from "../../dom";
+import type { StrikeAim, StrikeHeight, StrikeSide, ProjectionView } from "../../replication";
 import type { ContentCatalog } from "../catalog";
-import { artworkOf, glyphOf } from "./ability-presentation";
+import { abilityIcon } from "./ability-icon";
 import { ActionBarCache, resourceName, sweepDegrees, tooltipText, type SlotState } from "./ability-state";
 import { panelViews, type AuraRow, type AuraRows } from "./panel-views";
 import { BlowClock, castBarView, predictedStart, type PredictedStart } from "./cast-bar";
 import { HEROIC_STRIKE_ABILITY } from "./directed-strike";
-import { CombatTextFeed, INTERRUPT_FLASH_MS, combatTextMs, maxFloatingTexts, viewerInterrupted } from "./combat-text";
+import { CombatTextFeed, INTERRUPT_FLASH_MS, combatTextMs, maxFloatingTexts } from "./combat-text";
 import { hudTexts } from "./hud-texts";
 
 /** The aim and guard grids' layout, built before the WASM module loads: high row first, left column first. */
 const AIM_ROWS: readonly StrikeHeight[] = ["high", "middle", "low"];
 const AIM_COLUMNS: readonly StrikeSide[] = ["left", "centre", "right"];
 
-/**
- * The class kit's DOM: action bar, player and target frames with auras, both cast bars and the
- * floating combat text. Every value comes from the decoded projection and the exported catalog;
- * the only output is `onUse` / `onCancel` intent, which the zone validates. Elements are written
- * only when their value changes.
- */
 export type ClassHudCallbacks = { onUse: (slot: number) => void };
 
-const SVG = "http://www.w3.org/2000/svg";
 const LONG_PRESS_MS = 450;
 const TOOLTIP_MARGIN_PX = 8;
 /** Slots 1–10, then the Shift row 11–20 (#294). */
@@ -32,12 +27,6 @@ function part<T extends HTMLElement>(root: HTMLElement, name: string): T {
     throw new Error(`The class HUD is missing ${name}`);
   }
   return element;
-}
-
-function setText(element: HTMLElement, text: string): void {
-  if (element.textContent !== text) {
-    element.textContent = text;
-  }
 }
 
 function setStyle(element: HTMLElement, name: string, value: string): void {
@@ -56,30 +45,20 @@ function setData(element: HTMLElement, name: string, value: string | null): void
   }
 }
 
-function glyphElement(glyph: string, accent: string): SVGSVGElement {
-  const svg = document.createElementNS(SVG, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("focusable", "false");
-  const path = document.createElementNS(SVG, "path");
-  path.setAttribute("d", glyph);
-  path.setAttribute("fill", accent);
-  path.setAttribute("fill-rule", "evenodd");
-  svg.append(path);
-  return svg;
-}
-
 type SlotElements = {
   button: HTMLButtonElement;
-  keybind: HTMLElement;
   /** The directed-strike binding hint on the Heroic Strike slot (Atlas 5.2.57). */
   alt: HTMLElement | null;
   timer: HTMLElement;
   unlock: HTMLElement;
 };
 
-const RESOURCE_CLASS: Record<ResourceKind, string> = { rage: "rage", focus: "focus", mana: "mana", faith: "faith" };
-
+/**
+ * The class kit's DOM: action bar, player and target frames with auras, both cast bars and the
+ * floating combat text. Every value comes from the decoded projection and the exported catalog;
+ * the only output is `onUse`, which the zone validates. Elements are written only when their value
+ * changes.
+ */
 export class ClassHud {
   readonly #callbacks: ClassHudCallbacks;
   readonly #bar: HTMLElement;
@@ -95,7 +74,7 @@ export class ClassHud {
   /** The action bar of the projection and catalog the slots show (#1091). */
   readonly #barStates = new ActionBarCache();
   #barCatalog: ContentCatalog | null = null;
-  #longPress: { slot: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  #longPress: { timer: ReturnType<typeof setTimeout> } | null = null;
   #suppressClick = false;
   #lastPointerType = "";
   #interruptUntil = 0;
@@ -258,7 +237,7 @@ export class ClassHud {
       return;
     }
     this.#tick = snapshot.tick;
-    if (viewerInterrupted(snapshot)) {
+    if (wasm.viewerInterrupted(snapshot)) {
       this.#interruptUntil = now + INTERRUPT_FLASH_MS;
     }
     this.#blows ??= new BlowClock();
@@ -313,7 +292,7 @@ export class ClassHud {
     const key = states.map((state) => state.ability).join(",");
     if (key !== this.#slotKey) {
       this.#slotKey = key;
-      this.#buildSlots(states.map((state) => state.ability), catalog);
+      this.#buildSlots(states.map((state) => state.ability));
     }
     this.#slotStates = states;
     states.forEach((state, index) => {
@@ -354,36 +333,18 @@ export class ClassHud {
     });
   }
 
-  #buildSlots(ids: readonly number[], catalog: ContentCatalog): void {
+  #buildSlots(ids: readonly number[]): void {
     this.#cancelLongPress();
     this.#hideTooltip();
     this.#slots = ids.map((id, index) => {
-      const ability = catalog.abilities.get(id);
-      const { glyph, accent } = glyphOf(id);
       const button = document.createElement("button");
       button.type = "button";
       button.className = "action-slot";
       button.tabIndex = -1;
-      button.dataset.slot = String(index + 1);
       button.dataset.ability = String(id);
-      button.setAttribute("aria-label", `${ability?.name ?? "Ability"} (key ${KEYBIND_LABELS[index]})`);
       const icon = document.createElement("span");
       icon.className = "slot-icon";
-      const artwork = artworkOf(id);
-      if (artwork) {
-        const image = document.createElement("img");
-        image.src = artwork.regular;
-        image.srcset = `${artwork.regular} 1x, ${artwork.highDpi} 2x`;
-        image.alt = "";
-        image.setAttribute("aria-hidden", "true");
-        image.draggable = false;
-        image.decoding = "async";
-        image.width = 64;
-        image.height = 64;
-        icon.append(image);
-      } else {
-        icon.append(glyphElement(glyph, accent));
-      }
+      icon.append(abilityIcon(id));
       const sweep = document.createElement("span");
       sweep.className = "slot-sweep";
       const keybind = document.createElement("kbd");
@@ -440,7 +401,6 @@ export class ClassHud {
         if (event.pointerType === "touch") {
           this.#cancelLongPress();
           this.#longPress = {
-            slot: index,
             timer: setTimeout(() => {
               this.#longPress = null;
               this.#suppressClick = true;
@@ -456,7 +416,7 @@ export class ClassHud {
           }
         });
       }
-      return { button, keybind, timer, unlock, alt };
+      return { button, timer, unlock, alt };
     });
     this.#bar.replaceChildren(...this.#slots.map((slot) => slot.button));
     for (const slot of this.#slots) {
@@ -497,7 +457,7 @@ export class ClassHud {
     tooltip.replaceChildren();
     const title = document.createElement("strong");
     title.textContent = tip.title;
-    tooltip.append(title);
+    tooltip.append(abilityIcon(id), title);
     for (const line of tip.lines) {
       const row = document.createElement("span");
       row.textContent = line;
@@ -568,7 +528,7 @@ export class ClassHud {
     const resource = viewer.resource;
     this.#player.resource.parentElement!.hidden = resource === null;
     if (resource) {
-      setData(this.#player.resource.parentElement!, "resource", RESOURCE_CLASS[resource.kind]);
+      setData(this.#player.resource.parentElement!, "resource", resource.kind);
       this.#fillBar(this.#player.resource, provisionalResource ?? resource.value, resource.max);
       setText(this.#player.resourceText, `${resourceName(resource.kind)} ${provisionalResource === undefined ? resource.value : `≈${Math.round(provisionalResource)}`} / ${resource.max}`);
     }
@@ -585,7 +545,7 @@ export class ClassHud {
   #updateTarget(snapshot: ProjectionView, catalog: ContentCatalog, provisionalHealth?: number, provisionalDamage?: number): void {
     const target = snapshot.viewer.target;
     const units = snapshot.units;
-    const record = findEntity(snapshot, target);
+    const record = snapshot.units.indexOf(target);
     const frame = this.#target;
     frame.root.hidden = target === null;
     if (target === null) {
@@ -656,7 +616,6 @@ export class ClassHud {
     }
     this.#auraSignatures.set(container, signature);
     container.replaceChildren(...auras.map((aura) => {
-      const { glyph, accent } = glyphOf(aura.ability);
       const icon = document.createElement("span");
       icon.className = "aura-icon";
       icon.dataset.polarity = aura.polarity;
@@ -667,7 +626,7 @@ export class ClassHud {
       const timer = document.createElement("span");
       timer.className = "aura-timer";
       timer.textContent = aura.timer;
-      icon.append(glyphElement(glyph, accent), timer);
+      icon.append(abilityIcon(aura.ability), timer);
       return icon;
     }));
   }

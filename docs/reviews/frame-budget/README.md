@@ -92,9 +92,9 @@ Ti, 1920×1080, 120 frames, medians; triangles are camera plus reflections, then
 
 ruins-glade's figures mostly stood beyond #1709's quarter-pixel distances already; the crowd's
 nearer rows gain most. asset-tooling #1002 moves the switches to about 5 / 10 / 20 m (and adds a
-lod4 and an impostor) in the descriptors alone. `figure_lod_shots` draws the Ranger, the Warden
+lod4 and an impostor) in the descriptors alone. Shots of the Ranger, the Warden
 in plate and a farmer near, just past the first switch and past the last, at their levels and at
-lod0: the pairs match.
+lod0 matched in pairs.
 
 ## Setup
 
@@ -483,6 +483,10 @@ WebGL 2 GPU time per pass, median ms:
 | caster-texels8 | 14.30–14.36 (0 %) | 22.01–22.19 (1 %) | 12.05–12.14 (1 %) | 25.33–25.61 (1 %) | 13.93–13.96 (0 %) | 13.75–13.87 (1 %) |
 | reflections-medium | 12.07–13.57 (12 %) | 15.57–15.70 (1 %) | 7.59–9.67 (27 %) | 16.11–16.25 (1 %) | 9.76–11.25 (15 %) | 9.85–12.12 (23 %) |
 | reflections-off | 11.51–11.53 (0 %) | 12.64–17.83 (41 %) | 6.51–10.67 (64 %) | 12.41–16.44 (32 %) | 6.82–9.54 (40 %) | 8.29–10.67 (28 %) |
+
+## Unconfirmed lead: `bloom_upsample` in `woods` (#1790)
+
+An agent's sweep on 2026-12-09 (main `eca23975`) measured the `bloom_upsample` pass at **1.34 ms in `woods` against 0.12–0.13 ms in every other view**. The pass runs at constant resolution, so a tenfold spread is suspicious. It comes from **one native run on a shared GPU and is unconfirmed**; the sweep listed it for routing to render-engine ([finding](https://github.com/moenarch-games/mmorpg/issues/1790#issuecomment-7543107110)). The earlier runs in this report do not show it: `native-runs.json` has 0.12 ms for the pass in `woods` in the 1080p experiments, as in the other poses.
 
 ## What one level coarser looks like
 

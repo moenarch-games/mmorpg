@@ -5,11 +5,11 @@
 use crate::support;
 
 use mmorpg_core::ability::ids;
-use mmorpg_core::greyhaven_vale::{self, signal_post};
 use mmorpg_core::{
     CanonicalZoneSnapshot, CreatureAi, CreatureId, EntityRef, ZoneCommand, ZoneEvent, ZoneId,
     ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, signal_post};
 use support::{arena, classes};
 
 const PLAYER: u32 = 1;
@@ -49,15 +49,24 @@ fn start(answer: Answer) -> ZoneSimulation {
 }
 
 /// The zone, every command it was given by tick and every event the player saw.
-struct Journey {
-    zone: ZoneSimulation,
+pub(super) struct Journey {
+    pub(super) zone: ZoneSimulation,
     commands: Vec<(usize, ZoneCommand)>,
     events: Vec<Vec<ZoneEvent>>,
     sequence: u32,
 }
 
 impl Journey {
-    fn tick(&mut self, command: Option<ZoneCommand>) -> &[ZoneEvent] {
+    pub(super) fn new(zone: ZoneSimulation) -> Self {
+        Self {
+            zone,
+            commands: Vec::new(),
+            events: Vec::new(),
+            sequence: 0,
+        }
+    }
+
+    pub(super) fn tick(&mut self, command: Option<ZoneCommand>) -> &[ZoneEvent] {
         if let Some(command) = command {
             self.sequence += 1;
             self.commands.push((self.events.len(), command));
@@ -71,19 +80,38 @@ impl Journey {
         self.events.last().unwrap()
     }
 
-    /// Ticks until `done`, at most `limit` ticks.
-    fn until(&mut self, limit: usize, done: impl Fn(&CanonicalZoneSnapshot) -> bool) {
+    /// Ticks with `command` first until `done`, at most `limit` ticks.
+    pub(super) fn until(
+        &mut self,
+        limit: usize,
+        mut command: Option<ZoneCommand>,
+        done: impl Fn(&CanonicalZoneSnapshot) -> bool,
+    ) {
         for _ in 0..limit {
             if done(&self.zone.snapshot().unwrap()) {
                 return;
             }
-            self.tick(None);
+            self.tick(command.take());
         }
         panic!("not reached in {limit} ticks");
     }
 
-    fn state(&self) -> CanonicalZoneSnapshot {
+    pub(super) fn state(&self) -> CanonicalZoneSnapshot {
         self.zone.snapshot().unwrap()
+    }
+
+    /// The same commands on the same ticks from `start` give the same zone and the same events.
+    pub(super) fn replays(&self, start: ZoneSimulation) {
+        let mut replay = Self::new(start);
+        let mut commands = self.commands.iter().peekable();
+        for tick in 0..self.events.len() {
+            let command = commands
+                .next_if(|(at, _)| *at == tick)
+                .map(|&(_, command)| command);
+            replay.tick(command);
+        }
+        assert_eq!(replay.events, self.events);
+        assert_eq!(replay.state(), self.state());
     }
 }
 
@@ -116,19 +144,14 @@ fn engaged(state: &CanonicalZoneSnapshot) -> Vec<CreatureId> {
 }
 
 fn journey(answer: Answer) -> Journey {
-    let mut j = Journey {
-        zone: start(answer),
-        commands: Vec::new(),
-        events: Vec::new(),
-        sequence: 0,
-    };
+    let mut j = Journey::new(start(answer));
     let signaler = EntityRef::Creature(signal_post::SIGNALER);
     j.tick(Some(ZoneCommand::ChooseClass {
         class: ROGUE,
         sex: 0,
     }));
     // The signaler notices the Rogue and, standing still, raises his horn.
-    j.until(200, calling);
+    j.until(200, None, calling);
     let state = j.state();
     assert!(matches!(
         ai(&state, signal_post::PARTNER),
@@ -184,29 +207,10 @@ fn journey(answer: Answer) -> Journey {
     j
 }
 
-/// The same commands on the same ticks give the same zone and the same events.
-fn replays(played: &Journey, answer: Answer) {
-    let mut replay = Journey {
-        zone: start(answer),
-        commands: Vec::new(),
-        events: Vec::new(),
-        sequence: 0,
-    };
-    let mut commands = played.commands.iter().peekable();
-    for tick in 0..played.events.len() {
-        let command = commands
-            .next_if(|(at, _)| *at == tick)
-            .map(|&(_, command)| command);
-        replay.tick(command);
-    }
-    assert_eq!(replay.events, played.events);
-    assert_eq!(replay.state(), played.state());
-}
-
 #[test]
 fn the_signalers_call_brings_one_partner_unless_interrupted_or_cut_short_and_replays_exactly() {
     for answer in [Answer::Gouge, Answer::Nothing, Answer::Kill] {
         let played = journey(answer);
-        replays(&played, answer);
+        played.replays(start(answer));
     }
 }

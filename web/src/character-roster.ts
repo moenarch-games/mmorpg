@@ -13,7 +13,7 @@ import { bindingProfileKey } from "./settings/binding-profiles";
 import { characterEntryKey } from "./world/local-characters";
 
 const ROSTER_SCHEMA_VERSION = 1;
-const ROSTER_KEY = "mmorpg.offline-roster.v1";
+export const ROSTER_KEY = "mmorpg.offline-roster.v1";
 const MAX_ROSTER_BYTES = 8192;
 
 export type CharacterRosterStorage = Pick<Storage, "getItem" | "setItem">;
@@ -43,20 +43,6 @@ function decodeStoredCharacter(value: unknown): CharacterPreview {
     throw new Error("Local character roster contains an invalid character.");
   }
   return localCharacterPreview(stored.id, stored.name, stored.classId, stored.sex);
-}
-
-export function characterRosterStorageKey(): string {
-  return ROSTER_KEY;
-}
-
-/**
- * Storage key of the retired offline game checkpoint (position and waystone
- * progress). The browser no longer writes or loads these; existing ones still
- * retire their character ID so a new character never reuses it.
- */
-export function legacyCheckpointKey(characterId: string): string {
-  if (!characterId || characterId.length > 128) throw new Error("A valid character ID is required.");
-  return `mmorpg.offline-demo.v1.${characterId}`;
 }
 
 export function loadCreatedCharacters(storage: CharacterRosterStorage): CharacterPreview[] {
@@ -128,14 +114,13 @@ export function saveCreatedCharacters(
 }
 
 /**
- * True while a stored character entry, a legacy game checkpoint, an appearance save, a pending physique or a key-binding profile still exists for `characterId`.
+ * True while a stored character entry, an appearance save, a pending physique or a key-binding profile still exists for `characterId`.
  * Such an identity must not be reissued to a new character, even when the roster
  * entry itself was lost or reset. Unreadable storage retains nothing.
  */
 export function hasRetainedCharacterSaves(storage: CharacterRosterStorage, characterId: string): boolean {
   try {
     return storage.getItem(characterEntryKey(characterId)) !== null ||
-      storage.getItem(legacyCheckpointKey(characterId)) !== null ||
       storage.getItem(storageKeyForCharacter(characterId)) !== null ||
       storage.getItem(pendingPhysiqueKey(characterId)) !== null ||
       storage.getItem(bindingProfileKey(characterId)) !== null;

@@ -377,17 +377,7 @@ impl Summary {
                     .filter(|result| result.cell.class == class && select(&result.cell))
                     .collect();
                 let ttk = median(cells.iter().filter_map(|result| result.ttk_s).collect());
-                let (deaths, fights) = cells.iter().fold((0, 0), |(d, f), result| {
-                    (d + result.deaths, f + result.fights)
-                });
-                (
-                    class,
-                    (
-                        ttk.map(round),
-                        round(f64::from(deaths) * 100.0 / f64::from(fights.max(1))),
-                        cells.len(),
-                    ),
-                )
+                (class, (ttk.map(round), death_rate(&cells), cells.len()))
             })
             .collect()
     }
@@ -402,7 +392,7 @@ impl Summary {
             results.len(),
             fights,
             self.seeds,
-            mmorpg_core::greyhaven_vale::content().revision(),
+            mmorpg_greyhaven::greyhaven_vale::content().revision(),
         );
         let _ = writeln!(out, "## Target bands (proposed)\n");
         let _ = writeln!(
@@ -428,23 +418,7 @@ impl Summary {
             "\nA class whose TTK in one fight is below {}× or above {}× the classes' median is flagged too.\n",
             CLASS_SPREAD[0], CLASS_SPREAD[1]
         );
-        type Select = Box<dyn Fn(&Cell) -> bool>;
-        let columns: Vec<(&str, Select)> = vec![
-            (
-                "normal ×1",
-                Box::new(|cell: &Cell| cell.tier == Tier::Normal && cell.pull == 1),
-            ),
-            (
-                "normal ×2",
-                Box::new(|cell: &Cell| cell.tier == Tier::Normal && cell.pull == 2),
-            ),
-            (
-                "normal ×3",
-                Box::new(|cell: &Cell| cell.tier == Tier::Normal && cell.pull == 3),
-            ),
-            ("heavy ×1", Box::new(|cell: &Cell| cell.tier == Tier::Heavy)),
-            ("elite ×1", Box::new(|cell: &Cell| cell.tier == Tier::Elite)),
-        ];
+        let columns = columns();
         let _ = writeln!(
             out,
             "## Time-to-kill per class and tier\n\nMedian TTK in seconds over the won cells / death rate over every fight.\n"
@@ -503,15 +477,12 @@ impl Summary {
                         return "—".into();
                     }
                     let ttk = median(cells.iter().filter_map(|result| result.ttk_s).collect());
-                    let (deaths, fights) = cells.iter().fold((0, 0), |(d, f), result| {
-                        (d + result.deaths, f + result.fights)
-                    });
                     let taken = mean(cells.iter().map(|result| result.damage_taken_pct));
                     let downtime = mean(cells.iter().filter_map(|result| result.downtime_share));
                     format!(
                         "{} / {}% / {} / {}",
                         ttk.map_or("—".into(), |ttk| format!("{ttk:.1}")),
-                        round(f64::from(deaths) * 100.0 / f64::from(fights.max(1))),
+                        death_rate(&cells),
                         taken.map_or("—".into(), |value| format!("{value:.0}")),
                         downtime.map_or("—".into(), |value| format!("{value:.0}")),
                     )
@@ -574,9 +545,6 @@ impl Summary {
         for cells in templates.values() {
             let cell = &cells[0].cell;
             let ttk = median(cells.iter().filter_map(|result| result.ttk_s).collect());
-            let (deaths, fights) = cells.iter().fold((0, 0), |(d, f), result| {
-                (d + result.deaths, f + result.fights)
-            });
             let taken = mean(cells.iter().map(|result| result.damage_taken_pct)).unwrap_or(0.0);
             let _ = writeln!(
                 out,
@@ -588,7 +556,7 @@ impl Summary {
                 cell.level,
                 cell.creature_health,
                 ttk.map_or("—".into(), |ttk| format!("{ttk:.1}")),
-                round(f64::from(deaths) * 100.0 / f64::from(fights.max(1))),
+                death_rate(cells),
                 taken,
             );
         }
@@ -672,35 +640,13 @@ pub fn csv(results: &[CellResult]) -> String {
 /// cells in the same order.
 #[must_use]
 pub fn skill_comparison(unskilled: &[CellResult], skilled: &[CellResult]) -> String {
-    let deaths = |results: &[&CellResult]| {
-        let (deaths, fights) = results.iter().fold((0, 0), |(d, f), result| {
-            (d + result.deaths, f + result.fights)
-        });
-        round(f64::from(deaths) * 100.0 / f64::from(fights.max(1)))
-    };
     let taken = |results: &[&CellResult]| {
         mean(results.iter().map(|result| result.damage_taken_pct)).map_or(0.0, round)
     };
     let mut out = String::from(
         "\n## Skilled against unskilled play (#1770)\n\nThe baseline uses the novice fight bot with dodging disabled. The skilled run uses the expert preset for reaction time, aim, dodging and decisions. Death rate over every fight, unskilled → skilled.\n\n",
     );
-    type Select = Box<dyn Fn(&Cell) -> bool>;
-    let columns: Vec<(&str, Select)> = vec![
-        (
-            "normal ×1",
-            Box::new(|cell: &Cell| cell.tier == Tier::Normal && cell.pull == 1),
-        ),
-        (
-            "normal ×2",
-            Box::new(|cell: &Cell| cell.tier == Tier::Normal && cell.pull == 2),
-        ),
-        (
-            "normal ×3",
-            Box::new(|cell: &Cell| cell.tier == Tier::Normal && cell.pull == 3),
-        ),
-        ("heavy ×1", Box::new(|cell: &Cell| cell.tier == Tier::Heavy)),
-        ("elite ×1", Box::new(|cell: &Cell| cell.tier == Tier::Elite)),
-    ];
+    let columns = columns();
     let header: Vec<&str> = columns.iter().map(|(name, _)| *name).collect();
     let _ = writeln!(
         out,
@@ -719,8 +665,8 @@ pub fn skill_comparison(unskilled: &[CellResult], skilled: &[CellResult]) -> Str
                 }
                 format!(
                     "{}% → {}%",
-                    deaths(&before),
-                    deaths(&pick(skilled, &select))
+                    death_rate(&before),
+                    death_rate(&pick(skilled, &select))
                 )
             })
             .collect();
@@ -751,13 +697,43 @@ pub fn skill_comparison(unskilled: &[CellResult], skilled: &[CellResult]) -> Str
             out,
             "| {name} | {} | {}% → {}% | {} → {} |",
             tier.name(),
-            deaths(&before),
-            deaths(&after),
+            death_rate(&before),
+            death_rate(&after),
             taken(&before),
             taken(&after),
         );
     }
     out
+}
+
+/// The share of the cells' fights that ended in the player's death, in percent.
+fn death_rate(cells: &[&CellResult]) -> f64 {
+    let (deaths, fights) = cells.iter().fold((0, 0), |(d, f), result| {
+        (d + result.deaths, f + result.fights)
+    });
+    round(f64::from(deaths) * 100.0 / f64::from(fights.max(1)))
+}
+
+type Select = Box<dyn Fn(&Cell) -> bool>;
+
+/// The fights a class table shows, one column each.
+fn columns() -> Vec<(&'static str, Select)> {
+    vec![
+        (
+            "normal ×1",
+            Box::new(|cell| cell.tier == Tier::Normal && cell.pull == 1),
+        ),
+        (
+            "normal ×2",
+            Box::new(|cell| cell.tier == Tier::Normal && cell.pull == 2),
+        ),
+        (
+            "normal ×3",
+            Box::new(|cell| cell.tier == Tier::Normal && cell.pull == 3),
+        ),
+        ("heavy ×1", Box::new(|cell| cell.tier == Tier::Heavy)),
+        ("elite ×1", Box::new(|cell| cell.tier == Tier::Elite)),
+    ]
 }
 
 /// The results whose cell `select` picks.

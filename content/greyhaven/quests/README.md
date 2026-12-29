@@ -2,7 +2,7 @@
 
 One file per area or storyline (`<chain>.json`): its quests, keyed by name, and the evidence spots,
 load sources, attitudes and confrontations they use. `mmorpg-core` compiles the files in and loads
-them once (`crates/mmorpg-core/src/content/greyhaven_vale/quests.rs`, #1607); the zone validates
+them once (`crates/mmorpg-greyhaven/src/greyhaven_vale/quests.rs`, #1607); the zone validates
 the result when it binds it. The files are part of the [tuning loop](../../../docs/TUNING.md):
 the editor checks them against `content/schemas/quests.schema.json`, `check-content` runs the
 loader over them, and `bun run dev` reloads the local zone on an edit. A new file is also listed

@@ -9,7 +9,8 @@
 use std::error::Error;
 use std::time::Instant;
 
-use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale};
+use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_protocol::pack_snapshot;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -96,6 +97,8 @@ fn publish(zone: &mut ZoneSimulation, players: u32) -> Result<String> {
 }
 
 fn main() -> Result<()> {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let mut scenarios = Vec::new();
     for players in POPULATIONS {
         let mut zone = populated(players)?;

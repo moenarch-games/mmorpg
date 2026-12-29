@@ -156,7 +156,7 @@ fn a_press_in_the_queue_window_fires_on_the_tick_the_global_cooldown_ends() {
 fn the_sandbox_holds_a_press_in_the_shipped_queue_window() {
     // #1840: the combat sandbox fights by the tuning file's rules, so a press made with its
     // whole queue window of global cooldown left fires as the cooldown ends.
-    let rules = mmorpg_core::sandbox::empty().combat_rules();
+    let rules = mmorpg_greyhaven::sandbox::empty().combat_rules();
     let window = rules.queue_window_ticks;
     assert!(window > 0, "{rules:?}");
     let mut rogue = Fighter::new(rules, 4, SOUTH, [0, -120]);
@@ -320,7 +320,6 @@ fn magnetism_and_tolerance_reach_a_little_past_the_traced_blade_and_never_less()
             .unwrap_or(0)
     };
     let [exact, forgiven] = [widest(CombatRules::NONE), widest(forgiving)];
-    println!("widest at 1.5 m: exact {exact}°, forgiven {forgiven}°");
     assert!(
         forgiven > exact && forgiven <= exact + 14,
         "exact {exact}°, forgiven {forgiven}°"
@@ -353,7 +352,6 @@ fn magnetism_and_tolerance_reach_a_little_past_the_traced_blade_and_never_less()
             .unwrap_or(0)
     };
     let [exact, forgiven] = [farthest(CombatRules::NONE), farthest(forgiving)];
-    println!("farthest ahead: exact {exact}, forgiven {forgiven} units");
     // The arcade sword's slash (#1802) comes in steeper, so the turned blade reaches a step further.
     assert!(
         forgiven > exact && forgiven <= exact + 20,

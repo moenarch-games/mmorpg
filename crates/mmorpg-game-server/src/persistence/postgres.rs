@@ -33,6 +33,44 @@ const MIGRATIONS: [&str; 3] = [
     include_str!("../../migrations/0003_route_reads.sql"),
 ];
 
+/// The receipts `reward_receipts` reads: this zone's from the asked lives on, of the world's
+/// finite loot and of this character, and this character's that no creature dropped.
+///
+/// Receipts are kept for as long as the world, so each creature's are looked up by its life in
+/// the source indexes: as one condition over the table, every claim compared every receipt of
+/// the zone's history with every creature. `MATERIALIZED` and `OFFSET 0` hold the planner to
+/// those lookups; it cannot know how few receipts the current lives have.
+const REWARD_RECEIPTS: &str = "\
+WITH lives AS MATERIALIZED (
+  SELECT creature,life FROM unnest($4::bigint[],$5::bigint[]) AS lives(creature,life)
+), relevant AS MATERIALIZED (
+  SELECT receipt.* FROM lives CROSS JOIN LATERAL (
+    SELECT * FROM mmorpg_persistence.grants
+    WHERE world_owned AND world_id=$1::text::uuid AND zone_id=$2
+      AND source_creature=lives.creature AND source_life>=lives.life
+    OFFSET 0) AS receipt
+  UNION ALL
+  SELECT receipt.* FROM lives CROSS JOIN LATERAL (
+    SELECT * FROM mmorpg_persistence.grants
+    WHERE NOT world_owned AND character_id=$3 AND world_id=$1::text::uuid AND zone_id=$2
+      AND source_creature=lives.creature AND source_life>=lives.life
+    OFFSET 0) AS receipt
+  UNION ALL
+  SELECT * FROM mmorpg_persistence.grants
+  WHERE character_id=$3 AND source_creature IS NULL AND reward_key IS NOT NULL
+    AND CASE
+      WHEN octet_length(reward_key)<>6 THEN true
+      WHEN get_byte(reward_key,1) NOT IN (7,8,11) THEN true
+      ELSE world_id=$1::text::uuid AND zone_id=$2
+        AND ((get_byte(reward_key,2)::bigint<<24)|(get_byte(reward_key,3)::bigint<<16)
+          |(get_byte(reward_key,4)::bigint<<8)|get_byte(reward_key,5)::bigint)
+          >= CASE get_byte(reward_key,1) WHEN 11 THEN $9::bigint ELSE $8::bigint END
+    END
+)
+SELECT grant_id,character_id,world_id::text,zone_id,source_creature,source_life,world_owned,
+  CASE WHEN octet_length(reward_key)::bigint<=$7 THEN reward_key ELSE NULL END AS key
+FROM relevant WHERE reward_key IS NOT NULL ORDER BY grant_id LIMIT $6";
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct StreamFence {
     pub lease: ZoneLease,
@@ -103,8 +141,7 @@ pub(crate) struct CheckpointReference {
     pub protocol_id: u32,
     /// Every in-zone character's store revision as the snapshot wrote it (ADR 0023): recovery
     /// continues a character only while the store still holds exactly this revision. Empty
-    /// in a checkpoint written before ADR 0023 (an upgraded world), which recovery compares by
-    /// record instead.
+    /// in a bootstrapped, reset or upgraded world's first checkpoint, which holds no characters.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub characters: std::collections::BTreeMap<String, u64>,
 }
@@ -374,7 +411,7 @@ pub(crate) struct PostgresJournal {
     replication: Option<ReplicaBarrier>,
     cancelled: Arc<AtomicBool>,
     directory_fencing: bool,
-    /// The stream's retained journal after this writer's last commit or prune, in
+    /// The stream's retained journal after this writer's last commit, in
     /// bytes and batches (#1358): what the operator status shows of backpressure.
     retained: (u64, u64),
 }
@@ -388,16 +425,8 @@ impl PostgresJournal {
         let mut entries = PostgresEntries::connect(url, timeout)?;
         entries.transaction(|store| {
             store.backend().with_sql(|transaction| {
-                let version: Option<i32> = transaction
-                    .query_one(
-                        "SELECT max(version) FROM mmorpg_persistence.migrations",
-                        &[],
-                    )
-                    .map_err(sql)?
-                    .get(0);
-                if version != Some(SCHEMA_VERSION) {
-                    return Err(corrupt("unsupported persistence schema"));
-                }
+                mmorpg_postgres::require_schema(transaction, "mmorpg_persistence", SCHEMA_VERSION)
+                    .map_err(sql)?;
                 check_fence(transaction, &fence, false, false)?;
                 Ok(())
             })
@@ -748,7 +777,7 @@ impl PostgresJournal {
         self.confirm_commit()?;
         Ok(cancelled)
     }
-    /// The retained journal (bytes, batches) as of this writer's last commit or prune.
+    /// The retained journal (bytes, batches) as of this writer's last commit.
     pub(crate) fn retained(&self) -> (u64, u64) {
         self.retained
     }
@@ -821,9 +850,6 @@ impl PostgresJournal {
             let stream = check_fence(transaction, &self.fence, false, self.directory_fencing)?;
             let world = &self.fence.world_id;
             let totals = transaction.query_one("SELECT count(*)::bigint, count(*) FILTER (WHERE timeline=$2)::bigint, count(*) FILTER (WHERE world_owned)::bigint, count(DISTINCT character_id)::bigint FROM mmorpg_persistence.grants WHERE world_id=$1::text::uuid", &[world, &integer(self.fence.timeline)?]).map_err(sql)?;
-            // Finite world loot is granted once per creature life; two receipts for one life
-            // would be a duplicated payout.
-            let duplicates = transaction.query("SELECT zone_id,source_creature,source_life,count(*)::bigint FROM mmorpg_persistence.grants WHERE world_id=$1::text::uuid AND world_owned GROUP BY 1,2,3 HAVING count(*)>1 ORDER BY 4 DESC,1,2,3 LIMIT 10", &[world]).map_err(sql)?;
             // A receipt anchored past the journal's committed end was never committed by it.
             let ahead: i64 = transaction.query_one("SELECT count(*)::bigint FROM mmorpg_persistence.grants WHERE world_id=$1::text::uuid AND zone_id=$2 AND timeline=$3 AND journal_position>$4", &[world, &i64::from(self.fence.lease.zone_id.get()), &integer(self.fence.timeline)?, &stream.get::<_, i64>("last_position")]).map_err(sql)?.get(0);
             let top = transaction.query("SELECT character_id,count(*)::bigint,count(reward_key)::bigint FROM mmorpg_persistence.grants WHERE world_id=$1::text::uuid GROUP BY 1 ORDER BY 2 DESC,1 LIMIT 5", &[world]).map_err(sql)?;
@@ -832,9 +858,6 @@ impl PostgresJournal {
                 None => Vec::new(),
             };
             let mut anomalies = Vec::new();
-            for row in &duplicates {
-                anomalies.push(serde_json::json!({"kind": "world-loot-granted-twice", "zone": row.get::<_, i64>(0), "creature": row.get::<_, Option<i64>>(1), "life": row.get::<_, Option<i64>>(2), "receipts": row.get::<_, i64>(3)}));
-            }
             if ahead > 0 {
                 anomalies.push(serde_json::json!({"kind": "receipts-past-journal-end", "zone": self.fence.lease.zone_id.get(), "receipts": ahead}));
             }
@@ -887,8 +910,9 @@ impl PostgresJournal {
         self.limits
     }
 
-    /// The object upload/readback verifier is the only production caller. This
-    /// SQL layer publishes metadata, never treats a successful PUT as a checkpoint.
+    /// Publishes a new zone's initial checkpoint; every later one commits with
+    /// [`Self::commit_cold`]. The object upload/readback verifier is the only production caller.
+    /// This SQL layer publishes metadata, never treats a successful PUT as a checkpoint.
     pub(crate) fn publish_checkpoint(
         &mut self,
         verified: &super::checkpoints::VerifiedCheckpoint,
@@ -899,21 +923,12 @@ impl PostgresJournal {
         let encoded = serde_json::to_vec(reference).map_err(sql)?;
         self.entries.transaction(|store| store.backend().with_sql(|transaction| {
             let stream = check_fence(transaction, &self.fence, true, self.directory_fencing)?;
-            let position = unsigned(stream.get("last_position"))?;
-            let previous: Option<i64> = stream.get("checkpoint_position");
-            if previous == Some(integer(reference.position)?) {
-                if stream.get::<_, Option<Vec<u8>>>("checkpoint_ref").as_deref() == Some(encoded.as_slice()) {
-                    return Ok(());
-                }
-                return Err(failure("checkpoint position already has a different immutable reference"));
+            if reference.position != 0
+                || unsigned(stream.get("last_position"))? != 0
+                || stream.get::<_, Option<Vec<u8>>>("checkpoint_ref").is_some()
+            {
+                return Err(failure("an initial checkpoint cannot replace an active journal"));
             }
-            if reference.position > position || previous.is_some_and(|old| reference.position < old as u64) { return Err(failure("checkpoint reference moved outside committed history")); }
-            if reference.position > 0 {
-                let row = transaction.query_opt("SELECT tick FROM mmorpg_persistence.journal WHERE zone_id=$1 AND timeline=$2 AND position=$3", &[
-                    &i64::from(self.fence.lease.zone_id.get()), &integer(self.fence.timeline)?, &integer(reference.position)?,
-                ]).map_err(sql)?.ok_or_else(|| failure("checkpoint journal anchor is unavailable"))?;
-                if unsigned(row.get(0))? != reference.tick { return Err(failure("checkpoint tick differs from journal anchor")); }
-            } else if position != 0 { return Err(failure("initial checkpoint cannot replace an active journal")); }
             transaction.execute("UPDATE mmorpg_persistence.streams SET checkpoint_position=$2,checkpoint_tick=$3,checkpoint_ref=$4,last_tick=CASE WHEN last_position=0 THEN $3 ELSE last_tick END WHERE zone_id=$1", &[
                 &i64::from(self.fence.lease.zone_id.get()), &integer(reference.position)?, &integer(reference.tick)?, &encoded,
             ]).map_err(sql)?;
@@ -921,24 +936,8 @@ impl PostgresJournal {
         }))?;
         self.confirm_commit()
     }
-    pub(crate) fn prune(&mut self) -> Result<(), StoreError> {
-        self.check_cancelled()?;
-        let retained = self.entries.transaction(|store| store.backend().with_sql(|transaction| {
-            let row = check_fence(transaction, &self.fence, true, self.directory_fencing)?;
-            let through: Option<i64> = row.get("checkpoint_position");
-            let through = through.ok_or_else(|| failure("cannot prune without a committed checkpoint"))?;
-            let removed = transaction.query_one("WITH removed AS (DELETE FROM mmorpg_persistence.journal WHERE zone_id=$1 AND timeline=$2 AND position <= $3 RETURNING byte_length) SELECT count(*)::bigint,coalesce(sum(byte_length),0)::bigint FROM removed", &[
-                &i64::from(self.fence.lease.zone_id.get()), &integer(self.fence.timeline)?, &through,
-            ]).map_err(sql)?;
-            let count: i64 = removed.get(0); let bytes: i64 = removed.get(1);
-            transaction.execute("UPDATE mmorpg_persistence.streams SET retained_batches=retained_batches-$2,retained_bytes=retained_bytes-$3 WHERE zone_id=$1", &[&i64::from(self.fence.lease.zone_id.get()), &count, &bytes]).map_err(sql)?;
-            Ok((unsigned(row.get("retained_bytes"))?.saturating_sub(unsigned(bytes)?), unsigned(row.get("retained_batches"))?.saturating_sub(unsigned(count)?)))
-        }))?;
-        self.retained = retained;
-        self.confirm_commit()
-    }
     /// Capture a stable reference before object I/O. Recovery verifies that it
-    /// is still current when reading the suffix, so concurrent pruning cannot
+    /// is still current when reading the suffix, so a concurrent snapshot cannot
     /// turn a missing range into a successful restore.
     pub(crate) fn checkpoint_reference(&mut self) -> Result<CheckpointReference, StoreError> {
         self.entries.transaction(|store| {
@@ -989,7 +988,7 @@ impl PostgresJournal {
                 return Err(corrupt("journal suffix exceeds recovery limits or has inconsistent ticks"));
             }
             // Inspect lengths before materializing bytea values. Holding the
-            // stream share lock excludes normal journal commit/prune writers.
+            // stream share lock excludes normal commit writers.
             let bounds = transaction.query_one(
                 "SELECT count(*)::bigint,coalesce(sum(octet_length(replay)::bigint+octet_length(sessions)::bigint+64),0)::bigint,coalesce(max(octet_length(replay)::bigint+octet_length(sessions)::bigint+64),0)::bigint FROM mmorpg_persistence.journal WHERE zone_id=$1 AND timeline=$2 AND position>$3",
                 &[&i64::from(self.fence.lease.zone_id.get()), &integer(self.fence.timeline)?, &integer(reference.position)?],
@@ -1060,32 +1059,56 @@ impl PostgresJournal {
             .copied()
             .map(integer)
             .collect::<Result<_, _>>()?;
-        self.entries.transaction(|store| store.backend().with_sql(|transaction| {
-            check_fence(transaction, &self.fence, false, self.directory_fencing)?;
-            let rows = transaction.query(
-                "SELECT grant_id,character_id,world_id::text,zone_id,source_creature,source_life,world_owned,CASE WHEN octet_length(reward_key)::bigint<=$7 THEN reward_key ELSE NULL END AS key FROM mmorpg_persistence.grants WHERE reward_key IS NOT NULL AND ((world_id=$1::text::uuid AND zone_id=$2 AND (world_owned OR character_id=$3) AND EXISTS (SELECT 1 FROM unnest($4::bigint[],$5::bigint[]) AS lives(creature,life) WHERE source_creature=lives.creature AND source_life>=lives.life)) OR (character_id=$3 AND source_creature IS NULL AND CASE WHEN octet_length(reward_key)<>6 THEN true WHEN get_byte(reward_key,1) NOT IN (7,8,11) THEN true ELSE world_id=$1::text::uuid AND zone_id=$2 AND ((get_byte(reward_key,2)::bigint<<24)|(get_byte(reward_key,3)::bigint<<16)|(get_byte(reward_key,4)::bigint<<8)|get_byte(reward_key,5)::bigint) >= CASE get_byte(reward_key,1) WHEN 11 THEN $9::bigint ELSE $8::bigint END END)) ORDER BY grant_id LIMIT $6",
-                &[&self.fence.world_id, &i64::from(self.fence.lease.zone_id.get()), &character.as_str(), &creatures, &generations, &(i64::from(maximum)+1), &integer(mmorpg_protocol::MAX_REWARD_RECEIPT_BYTES as u64)?, &i64::from(floors.raid), &i64::from(floors.cart)],
-            ).map_err(sql)?;
-            if rows.len() as u64 > u64::from(maximum) { return Err(failure("the character's stored reward receipts exceed the zone's receipt bound; admission refused")); }
-            let mut keys = std::collections::BTreeSet::new();
-            for row in rows {
-                let bytes: Option<Vec<u8>> = row.get("key");
-                let key = mmorpg_protocol::decode_reward_receipt(&bytes.ok_or_else(|| corrupt("oversized reward receipt metadata"))?).map_err(sql)?;
-                let owner = CharacterId::new(row.get::<_, String>(1)).map_err(sql)?;
-                let world: String = row.get(2);
-                let zone: u32 = unsigned(row.get(3))?.try_into().map_err(sql)?;
-                let expected = GrantId::for_reward(&world, mmorpg_core::ZoneId::new(zone), &owner, key).map_err(sql)?;
-                let source = key.creature_life();
-                if row.get::<_, String>(0) != expected.as_str()
-                    || row.get::<_, bool>("world_owned") != key.world_owned()
-                    || row.get::<_, Option<i64>>("source_creature") != source.map(|(id, _)| i64::from(id.get()))
-                    || row.get::<_, Option<i64>>("source_life") != source.map(|(_, life)| integer(life)).transpose()? {
-                    return Err(corrupt("reward receipt metadata differs from stable grant identity"));
+        self.entries.transaction(|store| {
+            store.backend().with_sql(|transaction| {
+                check_fence(transaction, &self.fence, false, self.directory_fencing)?;
+                let rows = transaction
+                    .query(
+                        REWARD_RECEIPTS,
+                        &[
+                            &self.fence.world_id,
+                            &i64::from(self.fence.lease.zone_id.get()),
+                            &character.as_str(),
+                            &creatures,
+                            &generations,
+                            &(i64::from(maximum) + 1),
+                            &integer(mmorpg_protocol::MAX_REWARD_RECEIPT_BYTES as u64)?,
+                            &i64::from(floors.raid),
+                            &i64::from(floors.cart),
+                        ],
+                    )
+                    .map_err(sql)?;
+                within_receipt_bound(rows.len(), maximum)?;
+                let mut keys = std::collections::BTreeSet::new();
+                for row in rows {
+                    let bytes: Option<Vec<u8>> = row.get("key");
+                    let key = mmorpg_protocol::decode_reward_receipt(
+                        &bytes.ok_or_else(|| corrupt("oversized reward receipt metadata"))?,
+                    )
+                    .map_err(sql)?;
+                    let owner = CharacterId::new(row.get::<_, String>(1)).map_err(sql)?;
+                    let world: String = row.get(2);
+                    let zone: u32 = unsigned(row.get(3))?.try_into().map_err(sql)?;
+                    let expected =
+                        GrantId::for_reward(&world, mmorpg_core::ZoneId::new(zone), &owner, key)
+                            .map_err(sql)?;
+                    let source = key.creature_life();
+                    if row.get::<_, String>(0) != expected.as_str()
+                        || row.get::<_, bool>("world_owned") != key.world_owned()
+                        || row.get::<_, Option<i64>>("source_creature")
+                            != source.map(|(id, _)| i64::from(id.get()))
+                        || row.get::<_, Option<i64>>("source_life")
+                            != source.map(|(_, life)| integer(life)).transpose()?
+                    {
+                        return Err(corrupt(
+                            "reward receipt metadata differs from stable grant identity",
+                        ));
+                    }
+                    keys.insert(key);
                 }
-                keys.insert(key);
-            }
-            Ok(keys.into_iter().collect())
-        }))
+                Ok(keys.into_iter().collect())
+            })
+        })
     }
 
     #[cfg(test)]
@@ -1303,13 +1326,22 @@ fn unsigned(value: i64) -> Result<u64, StoreError> {
         .try_into()
         .map_err(|_| corrupt("negative persisted counter"))
 }
-fn failure(message: impl Into<String>) -> StoreError {
+/// Whether an admission that replays `receipts` stored receipts fits the zone's bound.
+pub(super) fn within_receipt_bound(receipts: usize, maximum: u32) -> Result<(), StoreError> {
+    if receipts as u64 > u64::from(maximum) {
+        return Err(StoreError::AdmissionRefused(
+            "the character's stored reward receipts exceed the zone's receipt bound",
+        ));
+    }
+    Ok(())
+}
+pub(super) fn failure(message: impl Into<String>) -> StoreError {
     StoreError::Backend(message.into())
 }
 fn corrupt(message: impl Into<String>) -> StoreError {
     StoreError::Corrupt(message.into())
 }
-fn sql(error: impl std::fmt::Display) -> StoreError {
+pub(super) fn sql(error: impl std::fmt::Display) -> StoreError {
     failure(error.to_string())
 }
 
@@ -1351,6 +1383,92 @@ mod tests {
             let bytes = mmorpg_protocol::encode_reward_receipt(key).unwrap();
             assert!(bytes.len() != 6 || ![7, 8, 11].contains(&bytes[1]));
         }
+    }
+
+    /// The receipts of `REWARD_RECEIPTS`, as one condition over the whole table.
+    const EVERY_RECEIPT: &str = "SELECT grant_id FROM mmorpg_persistence.grants WHERE reward_key IS NOT NULL AND ((world_id=$1::text::uuid AND zone_id=$2 AND (world_owned OR character_id=$3) AND EXISTS (SELECT 1 FROM unnest($4::bigint[],$5::bigint[]) AS lives(creature,life) WHERE source_creature=lives.creature AND source_life>=lives.life)) OR (character_id=$3 AND source_creature IS NULL AND CASE WHEN octet_length(reward_key)<>6 THEN true WHEN get_byte(reward_key,1) NOT IN (7,8,11) THEN true ELSE world_id=$1::text::uuid AND zone_id=$2 AND ((get_byte(reward_key,2)::bigint<<24)|(get_byte(reward_key,3)::bigint<<16)|(get_byte(reward_key,4)::bigint<<8)|get_byte(reward_key,5)::bigint) >= CASE get_byte(reward_key,1) WHEN 11 THEN $9::bigint ELSE $8::bigint END END)) AND octet_length(reward_key)::bigint<=$7 ORDER BY grant_id LIMIT $6";
+
+    #[test]
+    fn a_claim_finds_its_receipts_by_index_as_if_it_read_them_all() {
+        let Ok(url) = std::env::var("MMORPG_CHARACTERS_POSTGRES_URL") else {
+            return;
+        };
+        let mut client = mmorpg_postgres::connect(&url).unwrap();
+        migrate(&mut client).unwrap();
+        let mut history = client.transaction().unwrap();
+        // Rolled back at the end. The receipts need no characters' records, only their names.
+        history
+            .batch_execute(
+                "SET LOCAL session_replication_role = replica;
+                INSERT INTO mmorpg_persistence.grants (grant_id,character_id,zone_id,world_id,timeline,journal_position,record_revision,reward_key,source_creature,source_life,world_owned)
+                SELECT 'history/'||kill||'/'||kind,'looter-'||kill%7,900000+(kill%11=0)::int,'00000000-0000-0000-0000-00000000f00d',0,0,1,decode('0102','hex'),kill%40,kill/40+1,kind<2
+                FROM generate_series(0,9999) kill,generate_series(0,3) kind;
+                INSERT INTO mmorpg_persistence.grants (grant_id,character_id,zone_id,world_id,timeline,journal_position,record_revision,reward_key)
+                SELECT 'history/own/'||owner||'/'||n,'looter-'||owner,900000+(n%5=0)::int,'00000000-0000-0000-0000-00000000f00d',0,0,1,
+                    decode('01'||(ARRAY['05','07','08','0b'])[n%4+1]||lpad(to_hex(n),8,'0'),'hex')
+                FROM generate_series(0,6) owner,generate_series(0,59) n;
+                ANALYZE mmorpg_persistence.grants;",
+            )
+            .unwrap();
+        let world = "00000000-0000-0000-0000-00000000f00d";
+        // From the lives still to come, over the last few, to the whole history of some.
+        for (owner, zone, back, creatures, limit) in [
+            ("looter-3", 900_000_i64, 0_i64, 40_i64, 4097_i64),
+            ("looter-3", 900_000, 2, 40, 4097),
+            ("looter-0", 900_001, 3, 45, 4097),
+            ("looter-5", 900_000, 300, 6, 100_000),
+            ("looter-5", 900_000, 2, 40, 9),
+            ("nobody", 900_000, 1, 40, 4097),
+            ("looter-1", 900_000, 0, 0, 4097),
+        ] {
+            let ids: Vec<i64> = (0..creatures).collect();
+            let lives = vec![(251 - back).max(1); ids.len()];
+            let mut found = |statement: &str| -> Vec<String> {
+                history
+                    .query(
+                        statement,
+                        &[
+                            &world, &zone, &owner, &ids, &lives, &limit, &64_i64, &20_i64, &30_i64,
+                        ],
+                    )
+                    .unwrap()
+                    .iter()
+                    .map(|row| row.get(0))
+                    .collect()
+            };
+            assert_eq!(
+                found(REWARD_RECEIPTS),
+                found(EVERY_RECEIPT),
+                "{owner} in {zone}, {back} lives back"
+            );
+        }
+        let ids: Vec<i64> = (0..40).collect();
+        let plan: Vec<String> = history
+            .query(
+                &format!("EXPLAIN {REWARD_RECEIPTS}"),
+                &[
+                    &world,
+                    &900_000_i64,
+                    &"looter-3",
+                    &ids,
+                    &vec![251_i64; 40],
+                    &4097_i64,
+                    &64_i64,
+                    &20_i64,
+                    &30_i64,
+                ],
+            )
+            .unwrap()
+            .iter()
+            .map(|row| row.get(0))
+            .collect();
+        for index in ["grants_world_source", "grants_personal_source"] {
+            assert!(plan.iter().any(|line| line.contains(index)), "{plan:#?}");
+        }
+        assert!(
+            !plan.iter().any(|line| line.contains("Seq Scan on grants")),
+            "{plan:#?}"
+        );
     }
 
     #[test]
@@ -1400,24 +1518,22 @@ mod tests {
             max_retained_batches: 2,
             max_replay_ticks: 2,
         };
-        let mut journal = if let Ok(standby) = std::env::var("MMORPG_POSTGRES_STANDBY_URL") {
-            PostgresJournal::connect_replicated(
-                &url,
-                &standby,
-                fence.clone(),
-                Duration::from_secs(5),
-                limits,
-            )
-            .unwrap()
-        } else {
-            PostgresJournal::connect_development(
-                &url,
-                fence.clone(),
-                Duration::from_secs(5),
-                limits,
-            )
-            .unwrap()
+        let connect = |fence| {
+            if let Ok(standby) = std::env::var("MMORPG_POSTGRES_STANDBY_URL") {
+                PostgresJournal::connect_replicated(
+                    &url,
+                    &standby,
+                    fence,
+                    Duration::from_secs(5),
+                    limits,
+                )
+                .unwrap()
+            } else {
+                PostgresJournal::connect_development(&url, fence, Duration::from_secs(5), limits)
+                    .unwrap()
+            }
         };
+        let mut journal = connect(fence.clone());
         let reference = CheckpointReference {
             version: 1,
             zone_id: zone.get(),
@@ -1452,7 +1568,8 @@ mod tests {
             })
             .unwrap();
         let mut simulation =
-            ZoneSimulation::with_content(zone, mmorpg_core::greyhaven_vale::content()).unwrap();
+            ZoneSimulation::with_content(zone, mmorpg_greyhaven::greyhaven_vale::content())
+                .unwrap();
         simulation
             .create_character(
                 1,
@@ -1605,20 +1722,17 @@ mod tests {
         coordinator.execute("UPDATE mmorpg_persistence.journal SET digest=decode(repeat('00',32),'hex') WHERE zone_id=$1", &[&zone_number]).unwrap();
         assert!(journal.recover_suffix(&reference, image).is_err());
         let latest = CheckpointReference {
-            position: 1,
+            position: 2,
             tick: 1,
-            object_key: "test/checkpoint-1.zst".into(),
+            object_key: "test/checkpoint-2.zst".into(),
             ..reference
         };
         journal
-            .publish_checkpoint(
-                &super::super::checkpoints::VerifiedCheckpoint::for_sql_test(latest.clone()),
-            )
-            .unwrap();
-        journal.prune().unwrap();
-        journal
-            .publish_checkpoint(
-                &super::super::checkpoints::VerifiedCheckpoint::for_sql_test(latest.clone()),
+            .commit_cold(
+                1,
+                &[],
+                &TickTransfers::default(),
+                Some(&super::super::checkpoints::VerifiedCheckpoint::for_sql_test(latest.clone())),
             )
             .unwrap();
         assert_eq!(
@@ -1661,19 +1775,7 @@ mod tests {
         assert_eq!(successor.world_id, fence.world_id);
         assert_eq!(successor.timeline, fence.timeline + 1);
         assert!(journal.checkpoint_reference().is_err());
-        let mut restarted = if let Ok(standby) = std::env::var("MMORPG_POSTGRES_STANDBY_URL") {
-            PostgresJournal::connect_replicated(
-                &url,
-                &standby,
-                successor,
-                Duration::from_secs(5),
-                limits,
-            )
-            .unwrap()
-        } else {
-            PostgresJournal::connect_development(&url, successor, Duration::from_secs(5), limits)
-                .unwrap()
-        };
+        let mut restarted = connect(successor);
         assert_eq!(
             restarted
                 .reward_receipts(&character, &lives, rewound, 8)

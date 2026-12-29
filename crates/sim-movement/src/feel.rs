@@ -59,7 +59,7 @@ impl Feel {
         roll_cancel_ticks: crate::roll::ROLL_TICKS,
     };
 
-    /// The run and jump speeds this crate defines, backpedalling and strafing at this feel's
+    /// The run speed this crate defines, backpedalling and strafing at this feel's
     /// percent of the run, rounded down to a whole 15 units a second (a whole number of
     /// subunits per tick).
     #[must_use]
@@ -68,7 +68,6 @@ impl Feel {
             forward: crate::RUN_SPEED_SUBUNITS_PER_TICK,
             backward: percent_of_run(self.backpedal_percent),
             strafe: percent_of_run(self.strafe_percent),
-            jump: crate::JUMP_VELOCITY_SUBUNITS_PER_TICK,
         }
     }
 
@@ -131,24 +130,12 @@ impl Footing {
 /// arrives in `ticks`); `0` ticks arrives at once. Integer and order-free.
 #[must_use]
 pub fn approach(drive: [i32; 2], target: [i32; 2], run: i32, ticks: u16) -> [i32; 2] {
-    if ticks == 0 || drive == target {
+    if ticks == 0 {
         return target;
     }
     let step = (i64::from(run.max(1)) + i64::from(ticks) - 1) / i64::from(ticks);
-    let delta = [
-        i64::from(target[0]) - i64::from(drive[0]),
-        i64::from(target[1]) - i64::from(drive[1]),
-    ];
-    let squared = delta[0] * delta[0] + delta[1] * delta[1];
-    let length = i64::try_from(u64::try_from(squared).unwrap_or(0).isqrt()).unwrap_or(i64::MAX);
-    if length <= step {
-        return target;
-    }
-    let moved = |axis: usize| {
-        let along = delta[axis] * step / length;
-        i32::try_from(i64::from(drive[axis]) + along).unwrap_or(target[axis])
-    };
-    [moved(0), moved(1)]
+    let step = i32::try_from(step).unwrap_or(i32::MAX);
+    crate::surface::slip(drive, target, step)
 }
 
 /// The drive one tick on, toward `target` (the intent's velocity, already scaled by whatever
@@ -164,10 +151,7 @@ pub fn drive(feel: Feel, run: i32, drive: [i32; 2], target: [i32; 2], supported:
     if !supported {
         return approach(drive, target, run, feel.air_accelerate_ticks);
     }
-    let length = |v: [i32; 2]| {
-        let squared = i64::from(v[0]).pow(2) + i64::from(v[1]).pow(2);
-        i64::try_from(u64::try_from(squared).unwrap_or(0).isqrt()).unwrap_or(i64::MAX)
-    };
+    let length = |[x, z]: [i32; 2]| crate::trig::xz_length(x, z) as i64;
     let step = |ticks: u16| {
         if ticks == 0 {
             i64::MAX

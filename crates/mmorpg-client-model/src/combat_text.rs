@@ -3,7 +3,9 @@
 //! and mastery texts a stream of projections adds. Purely cosmetic: events are lossy, and
 //! everything shown already appears in the frames and logs. The native client draws the texts
 //! over their units; the browser calls them through `mmorpg-wasm` and lists them in its HUD.
-use mmorpg_core::{AuraKind, EntityRef, StrikeHeight, ZoneEvent, ZoneSnapshot};
+use mmorpg_core::{AuraKind, EntityRef, ZoneEvent, ZoneSnapshot};
+
+use crate::frames::lane_name;
 
 /// How long a floating text lives, in milliseconds.
 pub const COMBAT_TEXT_MS: u64 = 1_400;
@@ -40,14 +42,6 @@ pub struct CombatText {
     pub kind: CombatTextKind,
     pub text: String,
     pub anchor: EntityRef,
-}
-
-const fn lane_name(lane: StrikeHeight) -> &'static str {
-    match lane {
-        StrikeHeight::Low => "low",
-        StrikeHeight::Middle => "middle",
-        StrikeHeight::High => "high",
-    }
 }
 
 /// Whether the viewer's damage in this projection can only have come from a damage-over-time
@@ -343,15 +337,8 @@ impl CombatTextFeed {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::{CreatureId, ZoneId, ZoneSimulation, greyhaven_vale};
-
-    fn snapshot() -> ZoneSnapshot {
-        let content = greyhaven_vale::content();
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(1), content).unwrap();
-        zone.add_player(1).unwrap();
-        zone.advance_tick().unwrap();
-        zone.snapshot_for_player(1).unwrap()
-    }
+    use crate::test_support::snapshot;
+    use mmorpg_core::{CreatureId, StrikeHeight};
 
     const YOU: EntityRef = EntityRef::Player(1);
     const WOLF: EntityRef = EntityRef::Creature(CreatureId::new(1));
@@ -365,7 +352,7 @@ mod tests {
 
     #[test]
     fn events_become_texts_over_the_unit_they_concern() {
-        let mut snapshot = snapshot();
+        let mut snapshot = snapshot(1, 1);
         snapshot.events = vec![
             ZoneEvent::DamageDealt {
                 source: YOU,
@@ -400,7 +387,7 @@ mod tests {
 
     #[test]
     fn only_the_viewers_guard_floats_its_block_and_break() {
-        let mut snapshot = snapshot();
+        let mut snapshot = snapshot(1, 1);
         let other = EntityRef::Player(2);
         snapshot.events = vec![
             ZoneEvent::Blocked {
@@ -433,7 +420,7 @@ mod tests {
 
     #[test]
     fn a_feed_takes_each_projection_once_and_floats_a_piercing_shot_through_two() {
-        let mut snapshot = snapshot();
+        let mut snapshot = snapshot(1, 1);
         let hit = |id| ZoneEvent::DamageDealt {
             source: YOU,
             target: EntityRef::Creature(CreatureId::new(id)),
@@ -481,7 +468,7 @@ mod tests {
 
     #[test]
     fn a_mastery_level_gained_in_play_floats_its_unlock_once() {
-        let mut snapshot = snapshot();
+        let mut snapshot = snapshot(1, 1);
         let mut feed = CombatTextFeed::default();
         snapshot.viewer.mastery.sword.level = mmorpg_core::LEAPING_SLASH_LEVEL - 1;
         assert!(

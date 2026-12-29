@@ -1,9 +1,8 @@
 //! The authored manifest of each body plan (#1692): the only hand-written part of its body
-//! description. Everything else (the volumes, the footprint, the striking part's path, the
-//! drawn blade) is measured from the shipped model and clips by the generator ([`super`]).
+//! description. Everything else (the volumes, the footprint, the striking part's path) is
+//! measured from the shipped model and clips by the generator ([`super`]).
 //!
-//! - The joints whose vertices each volume fits ([`groups`]): a beast's two-joint leg is two
-//!   volumes (#1692), its upper leg and its shin with the paw, so neither spans the bent joint.
+//! - The joints whose vertices each volume fits ([`groups`]).
 //!   A monster's arm and leg are three each (#1724): its upper arm, forearm and hand, its thigh,
 //!   shin and foot, so none spans a bent joint.
 //! - What each attack strikes with ([`striking_part`]): the jaw, a claw, a paw, the horns or a
@@ -231,40 +230,6 @@ pub(super) const HUMANOID: [Segment; 18] = {
     ]
 };
 
-/// Whether `kind`'s legs are split in two (#1692): each leg two [`groups`] in a row, its upper
-/// leg then its lower. A monster's three are kept apart (#1724).
-const fn split_legs(kind: Kind) -> bool {
-    !matches!(
-        kind,
-        Kind::Ranger
-            | Kind::Adder
-            | Kind::Bat
-            | Kind::Crayfish
-            | Kind::Mirefin
-            | Kind::Ogre
-            | Kind::Skeleton
-    )
-}
-
-/// `kind`'s [`groups`] with each split leg one volume again (#1692), as a creature's blow is
-/// measured until it strikes from its declared part.
-pub(super) fn whole_legs(kind: Kind) -> Vec<(BodyPart, Vec<&'static str>)> {
-    let mut whole: Vec<(BodyPart, Vec<&'static str>)> = Vec::new();
-    let mut upper = true;
-    for (part, joints) in fitted_groups(kind) {
-        if part == BodyPart::Leg && split_legs(kind) {
-            if !upper && let Some((_, leg)) = whole.last_mut() {
-                leg.extend_from_slice(joints);
-                upper = true;
-                continue;
-            }
-            upper = false;
-        }
-        whole.push((part, joints.to_vec()));
-    }
-    whole
-}
-
 const FINGERS_L: [&str; 20] = [
     "index_01_l",
     "index_02_l",
@@ -302,24 +267,31 @@ pub(super) fn groups(kind: Kind) -> Vec<Group> {
 
 /// The volumes of `kind` fitted part by part (#1539, #1692), in order: the head and torso first,
 /// then the limbs left before right. A body with a joint-chain skeleton keeps these for its
-/// blow, measured from whole legs ([`whole_legs`]).
+/// blow, a beast's leg one volume.
 pub(super) fn fitted_groups(kind: Kind) -> Vec<Group> {
     use BodyPart::{Arm, Head, Leg, Tail, Torso, Wing};
-    // A two-joint leg is two volumes (#1692): its upper leg, then its shin and paw.
-    const QUADRUPED: [Group; 10] = [
+    const QUADRUPED: [Group; 6] = [
         (Head, &["Head", "Jaw", "Neck", "EarL", "EarR"]),
-        (Torso, &["Body", "Hips", "Chest"]),
-        (Leg, &["LegFL"]),
-        (Leg, &["ShinFL", "PawFL"]),
-        (Leg, &["LegFR"]),
-        (Leg, &["ShinFR", "PawFR"]),
-        (Leg, &["LegHL"]),
-        (Leg, &["ShinHL", "PawHL"]),
-        (Leg, &["LegHR"]),
-        (Leg, &["ShinHR", "PawHR"]),
+        (
+            Torso,
+            &[
+                "Body",
+                "Hips",
+                "Spine",
+                "Chest",
+                "ShoulderFL",
+                "ShoulderFR",
+                "ShoulderHL",
+                "ShoulderHR",
+            ],
+        ),
+        (Leg, &["LegFL", "ShinFL", "PawFL"]),
+        (Leg, &["LegFR", "ShinFR", "PawFR"]),
+        (Leg, &["LegHL", "ShinHL", "PawHL"]),
+        (Leg, &["LegHR", "ShinHR", "PawHR"]),
     ];
     // The paws ride IK foot joints, which hold no volume.
-    const RUNNER: [Group; 10] = [
+    const RUNNER: [Group; 6] = [
         (
             Head,
             &[
@@ -341,42 +313,35 @@ pub(super) fn fitted_groups(kind: Kind) -> Vec<Group> {
                 "FrontShoulder.R",
             ],
         ),
-        (Leg, &["FrontUpperLeg.L"]),
-        (Leg, &["FrontLowerLeg.L"]),
-        (Leg, &["FrontUpperLeg.R"]),
-        (Leg, &["FrontLowerLeg.R"]),
-        (Leg, &["BackLeg.L", "BackUpperLeg.L"]),
-        (Leg, &["BackLowerLeg.L"]),
-        (Leg, &["BackLeg.R", "BackUpperLeg.R"]),
-        (Leg, &["BackLowerLeg.R"]),
+        (Leg, &["FrontUpperLeg.L", "FrontLowerLeg.L"]),
+        (Leg, &["FrontUpperLeg.R", "FrontLowerLeg.R"]),
+        (Leg, &["BackLeg.L", "BackUpperLeg.L", "BackLowerLeg.L"]),
+        (Leg, &["BackLeg.R", "BackUpperLeg.R", "BackLowerLeg.R"]),
     ];
     match kind {
-        Kind::Ranger => HUMANOID
-            .iter()
-            .map(|segment| (segment.part, segment.joints))
-            .collect(),
+        Kind::Ranger => unreachable!("a humanoid is its joint-chain skeleton"),
         Kind::Wolf | Kind::Stag => RUNNER.to_vec(),
         Kind::Rat => vec![
             (Head, &["Neck", "Head"]),
             (Torso, &["Body", "Back", "Hips", "Torso", "Shoulders"]),
-            (Leg, &["FrontLeg.L", "FrontUpLeg.L", "FrontLowLeg.L"]),
-            (Leg, &["FrontFoot.L"]),
-            (Leg, &["FrontLeg.R", "FrontUpLeg.R", "FrontLowLeg.R"]),
-            (Leg, &["FrontFoot.R"]),
-            (Leg, &["BackLeg.L", "BackUpLeg.L", "BackLowLeg.L"]),
-            (Leg, &["BackFoot.L"]),
-            (Leg, &["BackLeg.R", "BackUpLeg.R", "BackLowLeg.R"]),
-            (Leg, &["BackFoot.R"]),
+            (
+                Leg,
+                &["FrontLeg.L", "FrontUpLeg.L", "FrontLowLeg.L", "FrontFoot.L"],
+            ),
+            (
+                Leg,
+                &["FrontLeg.R", "FrontUpLeg.R", "FrontLowLeg.R", "FrontFoot.R"],
+            ),
+            (
+                Leg,
+                &["BackLeg.L", "BackUpLeg.L", "BackLowLeg.L", "BackFoot.L"],
+            ),
+            (
+                Leg,
+                &["BackLeg.R", "BackUpLeg.R", "BackLowLeg.R", "BackFoot.R"],
+            ),
         ],
-        Kind::Boar | Kind::Bear | Kind::Ram | Kind::Badger => QUADRUPED.to_vec(),
-        Kind::Lynx => {
-            let mut groups = QUADRUPED.to_vec();
-            groups[6] = (Leg, &["LegHL", "ShinHL"]);
-            groups[7] = (Leg, &["PawHL"]);
-            groups[8] = (Leg, &["LegHR", "ShinHR"]);
-            groups[9] = (Leg, &["PawHR"]);
-            groups
-        }
+        Kind::Boar | Kind::Bear | Kind::Ram | Kind::Badger | Kind::Lynx => QUADRUPED.to_vec(),
         Kind::Lurker => {
             let mut groups = QUADRUPED.to_vec();
             groups.push((Tail, &["Tail1", "Tail2", "Tail3"]));
@@ -386,22 +351,14 @@ pub(super) fn fitted_groups(kind: Kind) -> Vec<Group> {
             (Head, &["FangL", "FangR"]),
             (Torso, &["Body"]),
             (Torso, &["Abdomen"]),
-            (Leg, &["LegL1"]),
-            (Leg, &["ShinL1"]),
-            (Leg, &["LegL2"]),
-            (Leg, &["ShinL2"]),
-            (Leg, &["LegL3"]),
-            (Leg, &["ShinL3"]),
-            (Leg, &["LegL4"]),
-            (Leg, &["ShinL4"]),
-            (Leg, &["LegR1"]),
-            (Leg, &["ShinR1"]),
-            (Leg, &["LegR2"]),
-            (Leg, &["ShinR2"]),
-            (Leg, &["LegR3"]),
-            (Leg, &["ShinR3"]),
-            (Leg, &["LegR4"]),
-            (Leg, &["ShinR4"]),
+            (Leg, &["LegL1", "ShinL1"]),
+            (Leg, &["LegL2", "ShinL2"]),
+            (Leg, &["LegL3", "ShinL3"]),
+            (Leg, &["LegL4", "ShinL4"]),
+            (Leg, &["LegR1", "ShinR1"]),
+            (Leg, &["LegR2", "ShinR2"]),
+            (Leg, &["LegR3", "ShinR3"]),
+            (Leg, &["LegR4", "ShinR4"]),
         ],
         Kind::Adder => vec![
             (Head, &["Head", "Jaw", "Tongue"]),
@@ -480,10 +437,8 @@ pub(super) fn fitted_groups(kind: Kind) -> Vec<Group> {
             (Torso, &["Body"]),
             (Arm, &["ArmFL", "HandFL"]),
             (Arm, &["ArmFR", "HandFR"]),
-            (Leg, &["ThighHL", "ShinHL"]),
-            (Leg, &["FootHL"]),
-            (Leg, &["ThighHR", "ShinHR"]),
-            (Leg, &["FootHR"]),
+            (Leg, &["ThighHL", "ShinHL", "FootHL"]),
+            (Leg, &["ThighHR", "ShinHR", "FootHR"]),
         ],
     }
 }
@@ -544,7 +499,7 @@ pub(super) fn skeleton(kind: Kind) -> Option<&'static [Segment]> {
     Some(match kind {
         Kind::Ranger => &HUMANOID,
         Kind::Wolf | Kind::Stag => &RUNNER_SKELETON,
-        Kind::Bear | Kind::Boar => &HOOFED_SKELETON,
+        Kind::Bear | Kind::Boar => &BEAR_SKELETON,
         Kind::Ram => &RAM_SKELETON,
         Kind::Badger => &BADGER_SKELETON,
         Kind::Lynx => &LYNX_SKELETON,
@@ -665,47 +620,25 @@ const RUNNER_SKELETON: [Segment; 18] = [
     ),
 ];
 
-/// The bear's and the boar's (#1718 slice 3): the body from the hips to the skull's joint, the
-/// head on to the muzzle, and each leg hip–knee–hoof, the shin ending at its tip (no paw bone).
-/// The tail holds no volume.
-const HOOFED_SKELETON: [Segment; 10] = [
-    seg(B, Bone("Body"), Bone("Head"), &["Body"]),
+/// The bear's and the boar's (#1979, their shared rig of asset-tooling #961): the spine from the
+/// hips to the chest and on to the skull's joint, from there the head to the muzzle and the jaw to
+/// its own tip, each leg hip–knee–paw–toes. The shoulders' skin counts to the trunk they hang
+/// from, the bear's six neck vertices to the chest; the tail holds no volume.
+const BEAR_SKELETON: [Segment; 16] = [
     seg(
-        H,
-        Bone("Head"),
-        Tip("Head"),
-        &["Head", "Jaw", "EarL", "EarR"],
+        B,
+        Bone("Body"),
+        Bone("Chest"),
+        &["Body", "Spine", "ShoulderHL", "ShoulderHR"],
     ),
-    seg(L, Bone("LegFL"), Bone("ShinFL"), &["LegFL"]),
-    seg(L, Bone("ShinFL"), Tip("ShinFL"), &["ShinFL"]),
-    seg(L, Bone("LegFR"), Bone("ShinFR"), &["LegFR"]),
-    seg(L, Bone("ShinFR"), Tip("ShinFR"), &["ShinFR"]),
-    seg(L, Bone("LegHL"), Bone("ShinHL"), &["LegHL"]),
-    seg(L, Bone("ShinHL"), Tip("ShinHL"), &["ShinHL"]),
-    seg(L, Bone("LegHR"), Bone("ShinHR"), &["LegHR"]),
-    seg(L, Bone("ShinHR"), Tip("ShinHR"), &["ShinHR"]),
-];
-
-/// The ram's (#1718 slice 3): as [`HOOFED_SKELETON`], the body to the neck and the neck to the
-/// skull's joint.
-const RAM_SKELETON: [Segment; 11] = [
-    seg(B, Bone("Body"), Bone("Neck"), &["Body"]),
-    seg(H, Bone("Neck"), Bone("Head"), &["Neck"]),
+    seg(
+        B,
+        Bone("Chest"),
+        Bone("Head"),
+        &["Chest", "ShoulderFL", "ShoulderFR", "Neck"],
+    ),
     seg(H, Bone("Head"), Tip("Head"), &["Head", "EarL", "EarR"]),
-    seg(L, Bone("LegFL"), Bone("ShinFL"), &["LegFL"]),
-    seg(L, Bone("ShinFL"), Tip("ShinFL"), &["ShinFL"]),
-    seg(L, Bone("LegFR"), Bone("ShinFR"), &["LegFR"]),
-    seg(L, Bone("ShinFR"), Tip("ShinFR"), &["ShinFR"]),
-    seg(L, Bone("LegHL"), Bone("ShinHL"), &["LegHL"]),
-    seg(L, Bone("ShinHL"), Tip("ShinHL"), &["ShinHL"]),
-    seg(L, Bone("LegHR"), Bone("ShinHR"), &["LegHR"]),
-    seg(L, Bone("ShinHR"), Tip("ShinHR"), &["ShinHR"]),
-];
-
-/// The badger's (#1718 slice 3): as [`HOOFED_SKELETON`], each leg hip–knee–paw–claws.
-const BADGER_SKELETON: [Segment; 14] = [
-    seg(B, Bone("Body"), Bone("Head"), &["Body"]),
-    seg(H, Bone("Head"), Tip("Head"), &["Head", "Jaw"]),
+    seg(H, Bone("Head"), Tip("Jaw"), &["Jaw"]),
     seg(L, Bone("LegFL"), Bone("ShinFL"), &["LegFL"]),
     seg(L, Bone("ShinFL"), Bone("PawFL"), &["ShinFL"]),
     seg(L, Bone("PawFL"), Tip("PawFL"), &["PawFL"]),
@@ -720,19 +653,109 @@ const BADGER_SKELETON: [Segment; 14] = [
     seg(L, Bone("PawHR"), Tip("PawHR"), &["PawHR"]),
 ];
 
-/// The lynx's (#1718 slice 3): the spine from the hips to the chest and the neck, the neck to
-/// the skull's joint and the head to the muzzle, each leg hip–knee–paw–toes. The tail holds no
-/// volume.
-const LYNX_SKELETON: [Segment; 16] = [
-    seg(B, Bone("Hips"), Bone("Chest"), &["Hips"]),
-    seg(B, Bone("Chest"), Bone("Neck"), &["Chest"]),
-    seg(H, Bone("Neck"), Bone("Head"), &["Neck"]),
+/// The ram's (#1718 slice 3, on its rig of asset-tooling #1298): the spine from the hips to the
+/// chest and the neck, from there one segment through the skull to the muzzle (its curled horns
+/// widen it, so a ball about the skull alone would be half air), each ear from the skull to its
+/// tip, each leg hip–knee–ankle–hoof. The shoulders' skin counts to the trunk they hang from; the
+/// tail holds no volume.
+const RAM_SKELETON: [Segment; 17] = [
+    seg(
+        B,
+        Bone("Body"),
+        Bone("Chest"),
+        &["Body", "Spine", "ShoulderHL", "ShoulderHR"],
+    ),
+    seg(
+        B,
+        Bone("Chest"),
+        Bone("Neck"),
+        &["Chest", "ShoulderFL", "ShoulderFR"],
+    ),
+    seg(H, Bone("Neck"), Tip("Head"), &["Neck", "Head", "Jaw"]),
+    seg(H, Bone("Head"), Tip("EarL"), &["EarL"]),
+    seg(H, Bone("Head"), Tip("EarR"), &["EarR"]),
+    seg(L, Bone("LegFL"), Bone("ShinFL"), &["LegFL"]),
+    seg(L, Bone("ShinFL"), Bone("PawFL"), &["ShinFL"]),
+    seg(L, Bone("PawFL"), Tip("PawFL"), &["PawFL"]),
+    seg(L, Bone("LegFR"), Bone("ShinFR"), &["LegFR"]),
+    seg(L, Bone("ShinFR"), Bone("PawFR"), &["ShinFR"]),
+    seg(L, Bone("PawFR"), Tip("PawFR"), &["PawFR"]),
+    seg(L, Bone("LegHL"), Bone("ShinHL"), &["LegHL"]),
+    seg(L, Bone("ShinHL"), Bone("PawHL"), &["ShinHL"]),
+    seg(L, Bone("PawHL"), Tip("PawHL"), &["PawHL"]),
+    seg(L, Bone("LegHR"), Bone("ShinHR"), &["LegHR"]),
+    seg(L, Bone("ShinHR"), Bone("PawHR"), &["ShinHR"]),
+    seg(L, Bone("PawHR"), Tip("PawHR"), &["PawHR"]),
+];
+
+/// The badger's (#1718 slice 3, on its rig of asset-tooling #1298): the spine from the hips to the
+/// chest and on to the skull's joint, from there the head to the muzzle, and each leg
+/// knee–paw–claws. Its short upper legs lie inside the trunk and carry almost no skin, which counts
+/// to the trunk; the tail holds no volume.
+const BADGER_SKELETON: [Segment; 11] = [
+    seg(
+        B,
+        Bone("Body"),
+        Bone("Chest"),
+        &[
+            "Body",
+            "Spine",
+            "ShoulderHL",
+            "ShoulderHR",
+            "LegHL",
+            "LegHR",
+        ],
+    ),
+    seg(
+        B,
+        Bone("Chest"),
+        Bone("Head"),
+        &[
+            "Chest",
+            "ShoulderFL",
+            "ShoulderFR",
+            "LegFL",
+            "LegFR",
+            "Neck",
+        ],
+    ),
     seg(
         H,
         Bone("Head"),
         Tip("Head"),
         &["Head", "Jaw", "EarL", "EarR"],
     ),
+    seg(L, Bone("ShinFL"), Bone("PawFL"), &["ShinFL"]),
+    seg(L, Bone("PawFL"), Tip("PawFL"), &["PawFL"]),
+    seg(L, Bone("ShinFR"), Bone("PawFR"), &["ShinFR"]),
+    seg(L, Bone("PawFR"), Tip("PawFR"), &["PawFR"]),
+    seg(L, Bone("ShinHL"), Bone("PawHL"), &["ShinHL"]),
+    seg(L, Bone("PawHL"), Tip("PawHL"), &["PawHL"]),
+    seg(L, Bone("ShinHR"), Bone("PawHR"), &["ShinHR"]),
+    seg(L, Bone("PawHR"), Tip("PawHR"), &["PawHR"]),
+];
+
+/// The lynx's (#1718 slice 3, on its rig of asset-tooling #1298): the spine from the hips to the
+/// chest and the neck, the neck to the skull's joint, from there the head to the muzzle and each
+/// tall ear to its centre, each leg hip–knee–paw–toes. The shoulders' skin counts to the trunk they
+/// hang from; the tail holds no volume.
+const LYNX_SKELETON: [Segment; 18] = [
+    seg(
+        B,
+        Bone("Hips"),
+        Bone("Chest"),
+        &["Hips", "Spine", "ShoulderHL", "ShoulderHR"],
+    ),
+    seg(
+        B,
+        Bone("Chest"),
+        Bone("Neck"),
+        &["Chest", "ShoulderFL", "ShoulderFR"],
+    ),
+    seg(H, Bone("Neck"), Bone("Head"), &["Neck"]),
+    seg(H, Bone("Head"), Tip("Head"), &["Head", "Jaw"]),
+    seg(H, Bone("Head"), Joint::Centre("EarL"), &["EarL"]),
+    seg(H, Bone("Head"), Joint::Centre("EarR"), &["EarR"]),
     seg(L, Bone("LegFL"), Bone("ShinFL"), &["LegFL"]),
     seg(L, Bone("ShinFL"), Bone("PawFL"), &["ShinFL"]),
     seg(L, Bone("PawFL"), Tip("PawFL"), &["PawFL"]),

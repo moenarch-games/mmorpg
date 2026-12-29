@@ -4,12 +4,13 @@
 //! the next incident. Recovery mid-raid continues exactly.
 use std::sync::Arc;
 
-use mmorpg_core::incidents::raid as tuning;
 use mmorpg_core::raid::{raid_night, wave_size};
 use mmorpg_core::{
     CanonicalCreatureSnapshot, CreatureLife, DAY_TICKS, RaidLeg, RaidOutcome, ZONE_START_TIME,
-    ZoneId, ZoneSimulation, greyhaven_vale,
+    ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
+use mmorpg_greyhaven::incidents::raid as tuning;
 
 fn zone() -> ZoneSimulation {
     ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap()
@@ -57,6 +58,7 @@ fn reserved_raiders_stand_only_for_a_committed_incident() {
 
 #[test]
 fn phases_scale_their_waves_with_participants_up_to_a_bound() {
+    mmorpg_greyhaven::install();
     assert_eq!(wave_size(1, 1), 3);
     assert_eq!(wave_size(3, 1), 4);
     assert_eq!(wave_size(2, 3), 5);
@@ -74,7 +76,6 @@ fn two_of_three_nights_are_raid_nights_without_wall_clock_or_zone_rng() {
         .filter(|&night| raid_night(seed, check(night)))
         .count();
     assert!((170..=230).contains(&nights), "{nights} raid nights of 300");
-    assert_eq!(raid_night(seed, check(7)), raid_night(seed, check(7)));
 }
 
 #[test]

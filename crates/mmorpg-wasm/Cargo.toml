@@ -16,6 +16,7 @@ strum.workspace = true
 mmorpg-characters.workspace = true
 mmorpg-character-wasm.workspace = true
 mmorpg-core.workspace = true
+mmorpg-greyhaven.workspace = true
 # The shared Battle Royale fortress content (#552), the one definition of its collision.
 battle-royale-core.workspace = true
 mmorpg-protocol.workspace = true
@@ -40,13 +41,7 @@ wasm-bindgen = "0.2"
 [features]
 # The dev build's tuning loop only (#1591, `bun run dev`): exports `devCheckContent` and
 # `devInstallContent`. Never in the Pages build.
-dev-content = ["mmorpg-core/dev-content"]
-
-[dev-dependencies]
-# Parity evidence only: the local host must match the network host's session
-# semantics and projection bytes. Never a normal dependency (no tokio in WASM).
-game-server.workspace = true
-mmorpg-game-server.workspace = true
+dev-content = ["mmorpg-greyhaven/dev-content"]
 
 [lints]
 workspace = true

@@ -1,11 +1,11 @@
 //! The asset names the browser loads by (#1573): bundle directories, entry keys and icon files,
 //! as `mmorpg-presentation` names them for both clients, read once per page.
 use mmorpg_presentation::{
-    assets::{MAX_IMPACT_EFFECTS, WARDEN_ICONS},
+    assets::{ABILITY_ICONS_BUNDLE, MAX_IMPACT_EFFECTS, WARDEN_ICONS},
     buildings::{INN, MARSHAL_HOUSE},
     crag, ground,
     units::{
-        imported::{Figure, Kind, LOD_VARIANTS, WILDLIFE_BUNDLE},
+        imported::{Figure, Kind, LOD_VARIANTS, Loadout, Resident, WILDLIFE_BUNDLE},
         kit_effects::{SPELL_BUNDLE, STRIKE_BUNDLE},
     },
 };
@@ -41,6 +41,20 @@ pub struct WardenIconFiles {
     pub high_dpi: String,
 }
 
+/// Whom the residents and humanoid enemies are drawn as from the garment library (#1646), for the
+/// page to load ahead of the units.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct ResidentWear {
+    /// Its outfit in the library (`Resident::key`).
+    pub key: String,
+    /// Whether it stands on the woman's body.
+    pub female: bool,
+    /// The loadout it carries, if any.
+    #[tsify(optional)]
+    pub loadout: Option<String>,
+}
+
 /// The asset names and bounds both clients load by. Bundle paths are relative to the fetched
 /// bundles' root (`web/public`), without a trailing slash.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
@@ -73,8 +87,12 @@ pub struct PresentationAssets {
     pub fit_heights_cm: BTreeMap<String, u32>,
     /// The humanoid figures' character keys.
     pub figures: FigureKeys,
+    /// Every resident and humanoid enemy.
+    pub residents: Vec<ResidentWear>,
     /// The Warden's ability illustrations.
     pub warden_icons: Vec<WardenIconFiles>,
+    /// The other abilities' icons (#1968), files named by ability ID and size.
+    pub ability_icons_bundle: String,
     /// Most live impact effects at once.
     pub max_impact_effects: u32,
 }
@@ -116,6 +134,14 @@ fn assets() -> PresentationAssets {
             body_male: Figure::Male.body().to_owned(),
             body_female: Figure::Female.body().to_owned(),
         },
+        residents: Resident::VARIANTS
+            .iter()
+            .map(|resident| ResidentWear {
+                key: resident.key().to_owned(),
+                female: resident.figure() == Figure::Female,
+                loadout: resident.loadout().map(Loadout::name).map(str::to_owned),
+            })
+            .collect(),
         warden_icons: WARDEN_ICONS
             .iter()
             .map(|icon| WardenIconFiles {
@@ -124,6 +150,7 @@ fn assets() -> PresentationAssets {
                 high_dpi: icon.high_dpi.to_owned(),
             })
             .collect(),
+        ability_icons_bundle: ABILITY_ICONS_BUNDLE.to_owned(),
         max_impact_effects: MAX_IMPACT_EFFECTS,
     }
 }

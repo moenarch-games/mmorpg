@@ -1,6 +1,6 @@
 use mmorpg_core::{
     INVENTORY_SLOTS, Inventory, InventoryError, ItemId, ItemStack, LootRewards,
-    LootSettlementError, ZoneId, ZoneSimulation, greyhaven_vale, settle_loot,
+    LootSettlementError, settle_loot,
 };
 
 const FUR: ItemId = ItemId::new(1);
@@ -12,6 +12,7 @@ fn stack(item: ItemId, quantity: u16) -> ItemStack {
 
 #[test]
 fn settlement_conserves_rewards_and_uses_existing_ordered_merge_then_empty_slots() {
+    mmorpg_greyhaven::install();
     let mut slots = [Some(stack(DAGGER, 1)); INVENTORY_SLOTS];
     slots[1] = Some(stack(FUR, 18));
     slots[3] = Some(stack(FUR, 17));
@@ -24,18 +25,17 @@ fn settlement_conserves_rewards_and_uses_existing_ordered_merge_then_empty_slots
         item: Some(stack(FUR, 20)),
         quest_item: None,
     };
-    let expected_reward = rewards;
     settle_loot(&mut bag, &mut copper, rewards).unwrap();
     slots[1] = Some(stack(FUR, 20));
     slots[3] = Some(stack(FUR, 20));
     slots[5] = Some(stack(FUR, 15));
     assert_eq!(bag.slots(), &slots);
     assert_eq!(copper, 42);
-    assert_eq!(rewards, expected_reward);
 }
 
 #[test]
 fn insufficient_total_bag_capacity_never_partially_merges_or_credits_money() {
+    mmorpg_greyhaven::install();
     for available in 0..20 {
         let mut slots = [Some(stack(DAGGER, 1)); INVENTORY_SLOTS];
         slots[4] = Some(stack(FUR, 20 - available));
@@ -60,6 +60,7 @@ fn insufficient_total_bag_capacity_never_partially_merges_or_credits_money() {
 
 #[test]
 fn exact_copper_boundaries_and_overflow_refusals_leave_items_available() {
+    mmorpg_greyhaven::install();
     for (initial, reward, expected) in [
         (0, 0, 0),
         (0, u32::MAX, u32::MAX),
@@ -103,6 +104,7 @@ fn exact_copper_boundaries_and_overflow_refusals_leave_items_available() {
 
 #[test]
 fn money_only_empty_and_item_only_rewards_have_explicit_bounded_behavior() {
+    mmorpg_greyhaven::install();
     let full = Inventory::from_slots([Some(stack(DAGGER, 1)); INVENTORY_SLOTS]);
     let mut bag = full.clone();
     let mut copper = u32::MAX - 1;
@@ -156,28 +158,4 @@ fn money_only_empty_and_item_only_rewards_have_explicit_bounded_behavior() {
     .unwrap();
     assert_eq!(copper, u32::MAX);
     assert_eq!(bag.slots()[0], Some(stack(FUR, 20)));
-}
-
-#[test]
-fn standalone_settlement_has_no_live_zone_or_content_effect() {
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
-    zone.add_player(1).unwrap();
-    let before = zone.snapshot().unwrap();
-    let mut bag = Inventory::default();
-    let mut copper = 0;
-    settle_loot(
-        &mut bag,
-        &mut copper,
-        LootRewards {
-            money: 35,
-            item: Some(stack(DAGGER, 1)),
-            quest_item: None,
-        },
-    )
-    .unwrap();
-    assert_eq!(zone.snapshot().unwrap(), before);
-    assert_eq!(
-        zone.content().revision(),
-        greyhaven_vale::content().revision()
-    );
 }

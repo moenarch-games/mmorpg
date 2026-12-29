@@ -607,17 +607,6 @@ export class LabLibrary {
     this.#write(library);
     return saved;
   }
-
-  removeScenario(name: string): void {
-    const library = this.#read();
-    library.scenarios = library.scenarios.filter((entry) => entry.name !== name);
-    this.#write(library);
-  }
-}
-
-/** The input-to-effect delays of a run's action commands, in ticks, by command index. */
-export function delays(run: LabRun): Map<number, number> {
-  return new Map(run.commands.flatMap((command) => command.delayTicks === null ? [] : [[command.index, command.delayTicks] as const]));
 }
 
 /** A short form of an event's or command's `Debug` text for tables. */

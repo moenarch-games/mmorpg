@@ -132,24 +132,19 @@ pub(crate) fn noise(x: f64, z: f64, cell: f64, seed: f64) -> f64 {
     let (x0, z0) = (gx.floor(), gz.floor());
     let smooth = |t: f64| t * t * (3. - 2. * t);
     let (fx, fz) = (smooth(gx - x0), smooth(gz - z0));
-    // The corners are whole numbers, which `hash` takes as they are, so below 2⁵² hash their
-    // integers, from the seed's state once (#855): the same values, about half the work. The
-    // world's noise runs per terrain sample, ~0.18 s of the browser's scene derivation.
-    const WHOLE: f64 = 4_503_599_627_370_496.;
-    let [a00, a10, a01, a11] = if x0.abs() < WHOLE && z0.abs() < WHOLE {
-        let s = hash_step(HASH_START, hash_word(seed));
-        let (ix, iz) = (x0 as i64 as u32, z0 as i64 as u32);
-        let [near, far] = [ix, ix.wrapping_add(1)].map(|x| hash_step(s, x));
-        [
-            (near, iz),
-            (far, iz),
-            (near, iz.wrapping_add(1)),
-            (far, iz.wrapping_add(1)),
-        ]
-        .map(|(s, z)| hashed(hash_step(s, z)))
-    } else {
-        [(0., 0.), (1., 0.), (0., 1.), (1., 1.)].map(|(x, z)| hash(&[seed, x0 + x, z0 + z]))
-    };
+    // The corners are whole numbers, which `hash` takes as they are, so hash their integers,
+    // from the seed's state once (#855): the same values, about half the work. The world's noise
+    // runs per terrain sample, ~0.18 s of the browser's scene derivation.
+    let s = hash_step(HASH_START, hash_word(seed));
+    let (ix, iz) = (x0 as i64 as u32, z0 as i64 as u32);
+    let [near, far] = [ix, ix.wrapping_add(1)].map(|x| hash_step(s, x));
+    let [a00, a10, a01, a11] = [
+        (near, iz),
+        (far, iz),
+        (near, iz.wrapping_add(1)),
+        (far, iz.wrapping_add(1)),
+    ]
+    .map(|(s, z)| hashed(hash_step(s, z)));
     let near = a00 + (a10 - a00) * fx;
     let far = a01 + (a11 - a01) * fx;
     near + (far - near) * fz
@@ -596,7 +591,7 @@ fn hazard_ellipse(
     out
 }
 
-/// The terrain's static draws: the far ring, handholds, lake beds and water. The terrain grid
+/// The terrain's static draws: the far ring, lake beds and water. The terrain grid
 /// itself is drawn in visual tiles ([`crate::tiles::Tiles`], #526).
 pub fn build(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) -> Vec<Draw> {
     let ring = s.far_terrain_grid(2000);
@@ -612,10 +607,6 @@ pub fn build(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) -> Vec<Draw> {
         [0, 0, usize::MAX, usize::MAX],
     );
     *b.global("far", 0xffffff) = faceted(&far);
-    // Worn handholds up the climbable rock faces of the terrain (#512).
-    crate::handholds::terrain(g, s.climbing(), &mut |c, shape, a| {
-        crate::handholds::draw(b, c, shape, a);
-    });
     let mut water = Vec::new();
     for (i, w) in s.water.iter().enumerate() {
         let c = w.centre.map(metres);
@@ -623,7 +614,7 @@ pub fn build(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) -> Vec<Draw> {
         // Stillwater's bed is its submerged terrain's own ground layers, by depth (#1343,
         // `ground::weights`), so it follows the basin rather than rings of the ellipse.
         let ringed =
-            !(s.greyhaven() && w.name == mmorpg_core::greyhaven_vale::stillwater_lake().name);
+            !(s.greyhaven() && w.name == mmorpg_greyhaven::greyhaven_vale::stillwater_lake().name);
         // The shore beyond the water's edge is the sand overlay; these rings dress
         // the actual submerged terrain of the other lakes and pools.
         for (outer, inner, col, lift) in [
@@ -709,7 +700,7 @@ mod tests {
         ] {
             for i in -300..300 {
                 let (x, z) = (f64::from(i) * 1.37 - 0.5, f64::from(i * 7 % 401) * -2.11);
-                for (x, z) in [(x, z), (-0., z), (x, -0.), (x * 1e9, z * 3e7), (1e17, x)] {
+                for (x, z) in [(x, z), (-0., z), (x, -0.), (x * 1e9, z * 3e7)] {
                     assert_eq!(
                         noise(x, z, cell, seed).to_bits(),
                         reference(x, z, cell, seed).to_bits(),

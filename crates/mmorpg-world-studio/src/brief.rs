@@ -85,7 +85,7 @@ impl Brief<'_> {
              ## Your task\n\
              Reconcile what now disagrees with the new ground. Look at what stands in or near the \
              changed area: roads and paths in `content/greyhaven/landscape.json`, forests, spawns, \
-             NPC and quest positions, region colliders under `crates/mmorpg-core/src/content/greyhaven_vale/`, \
+             NPC and quest positions, region colliders under `crates/mmorpg-greyhaven/src/greyhaven_vale/`, \
              and scenery. Decide what the new shape of the land asks for and make those authored changes, \
              keeping anything that still works. Make creative choices where the data leaves them open, \
              and say what you chose.\n\n\

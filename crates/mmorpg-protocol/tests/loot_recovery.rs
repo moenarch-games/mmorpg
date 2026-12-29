@@ -1,6 +1,8 @@
 //! Continue pending, refused and consumed claims through real canonical bytes.
 #[path = "../../mmorpg-core/tests/support/arena.rs"]
 mod arena;
+#[path = "support/recovery.rs"]
+mod recovery;
 
 use std::sync::Arc;
 
@@ -8,16 +10,7 @@ use mmorpg_core::{
     CreatureId, EntityRef, INVENTORY_SLOTS, Inventory, ItemId, ItemStack, LootOutcome, LootTable,
     ZoneCommand, ZoneId, ZoneSimulation,
 };
-use mmorpg_protocol::{decode_canonical_snapshot, encode_canonical_snapshot, pack_snapshot};
-
-fn recovered(zone: &ZoneSimulation) -> ZoneSimulation {
-    let bytes = encode_canonical_snapshot(&zone.snapshot().unwrap()).unwrap();
-    ZoneSimulation::from_snapshot(
-        decode_canonical_snapshot(&bytes).unwrap(),
-        Arc::clone(zone.content()),
-    )
-    .unwrap()
-}
+use recovery::{continue_equally, recovered};
 
 fn corpse() -> ZoneSimulation {
     corpse_dropping(ItemId::new(1), 2)
@@ -67,23 +60,9 @@ fn corpse_dropping(item: ItemId, quantity: u16) -> ZoneSimulation {
     panic!("corpse was not generated");
 }
 
-fn continue_equally(left: &mut ZoneSimulation, right: &mut ZoneSimulation, ticks: usize) {
-    for _ in 0..ticks {
-        left.advance_tick().unwrap();
-        right.advance_tick().unwrap();
-        assert_eq!(
-            encode_canonical_snapshot(&left.snapshot().unwrap()).unwrap(),
-            encode_canonical_snapshot(&right.snapshot().unwrap()).unwrap()
-        );
-        assert_eq!(
-            pack_snapshot(&left.snapshot_for_player(1).unwrap()).unwrap(),
-            pack_snapshot(&right.snapshot_for_player(1).unwrap()).unwrap()
-        );
-    }
-}
-
 #[test]
 fn pending_and_consumed_claims_survive_wire_recovery_without_double_credit() {
+    mmorpg_greyhaven::install();
     let mut zone = corpse();
     let claim = zone.snapshot_for_player(1).unwrap().loot.unwrap().claim;
     zone.apply_command(1, 1_003, ZoneCommand::Loot(claim))
@@ -106,6 +85,7 @@ fn pending_and_consumed_claims_survive_wire_recovery_without_double_credit() {
 
 #[test]
 fn refusal_checkpoints_retain_the_exact_reward_and_dedicated_rng_state() {
+    mmorpg_greyhaven::install();
     let mut zone = corpse();
     let claim = zone.snapshot_for_player(1).unwrap().loot.unwrap().claim;
     let mut state = zone.snapshot().unwrap();
@@ -128,6 +108,7 @@ fn refusal_checkpoints_retain_the_exact_reward_and_dedicated_rng_state() {
 
 #[test]
 fn a_looted_weapon_is_equipped_and_both_continue_identically_from_canonical_bytes() {
+    mmorpg_greyhaven::install();
     let shortsword = ItemId::new(3);
     let mut zone = corpse_dropping(shortsword, 1);
     let claim = zone.snapshot_for_player(1).unwrap().loot.unwrap().claim;

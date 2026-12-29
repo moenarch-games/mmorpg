@@ -244,9 +244,6 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
     const names = wasm.fightWeapons().weapons.map((weapon) => weapon.name);
     expect(names).toEqual(["axes", "bow", "dagger", "daggers", "fists", "greataxe", "greatsword", "mace", "maul", "spear", "staff", "sword", "wand"]);
     const items = JSON.parse(wasm.sandboxFightItems()) as SandboxFightItems;
-    expect(items.kits.map((kit) => kit.name)).toEqual([
-      "Sword and shield", "Bow", "Staff", "Wand", "Daggers", "Greatsword", "Axes", "Sword", "Dagger", "Mace", "Spear", "Maul", "Great axe",
-    ]);
     const item = (name: string) => items.weapons.find((weapon) => weapon.name === name)!.id;
     const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
     try {

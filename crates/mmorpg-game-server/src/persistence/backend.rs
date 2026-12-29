@@ -74,17 +74,11 @@ impl GlobalBackend {
         if config.timeout.is_zero() {
             return Err(error("global backend timeout must be positive"));
         }
-        let mut target = Target::parse(&config.coordinator_primary_url).map_err(error)?;
-        target.config_mut().connect_timeout(config.timeout);
         let Connection {
             client: mut coordinator,
             canceller: coordinator_canceller,
-        } = target.connect().map_err(error)?;
-        let millis = config.timeout.as_millis().max(1);
-        coordinator
-            .batch_execute(&format!(
-                "SET statement_timeout={millis}; SET lock_timeout={millis}"
-            ))
+        } = Target::parse(&config.coordinator_primary_url)
+            .and_then(|target| target.connect_bounded(config.timeout))
             .map_err(error)?;
         // Connection never performs schema changes. Operators explicitly run
         // the directory/journal migrations with the independently privileged role.
@@ -263,11 +257,8 @@ impl GlobalBackend {
         let mut transaction = self.coordinator.transaction().map_err(error)?;
         directory::retire_in(&mut transaction, &fence.lease).map_err(error)?;
         postgres::record_retirement_in(&mut transaction, &fence)?;
-        if let Err(cause) = transaction.commit() {
-            self.fenced = true;
-            return Err(error(cause));
-        }
-        self.confirm()
+        let committed = transaction.commit();
+        self.settle(committed)
     }
     pub(crate) fn reset_retired(
         &mut self,
@@ -288,6 +279,15 @@ impl GlobalBackend {
         } else {
             Ok(())
         }
+    }
+    /// Settles a transaction whose commit answered `committed`: an uncertain commit fences the
+    /// backend, a known one is confirmed on the standby.
+    fn settle(&mut self, committed: Result<(), ::postgres::Error>) -> Result<(), StoreError> {
+        if let Err(cause) = committed {
+            self.fenced = true;
+            return Err(error(cause));
+        }
+        self.confirm()
     }
     fn confirm(&mut self) -> Result<(), StoreError> {
         let Some(replication) = &mut self.replication else {
@@ -343,11 +343,8 @@ impl GlobalBackend {
             };
             postgres::record_retirement_in(&mut transaction, &fence)?;
         }
-        if let Err(cause) = transaction.commit() {
-            self.fenced = true;
-            return Err(error(cause));
-        }
-        self.confirm()?;
+        let committed = transaction.commit();
+        self.settle(committed)?;
         Ok(true)
     }
     pub(crate) fn grant(
@@ -371,11 +368,8 @@ impl GlobalBackend {
         .map_err(error)?;
         let fence =
             postgres::install_writer_in(&mut transaction, grant.lease().clone(), expected_epoch)?;
-        if let Err(cause) = transaction.commit() {
-            self.fenced = true;
-            return Err(error(cause));
-        }
-        self.confirm()?;
+        let committed = transaction.commit();
+        self.settle(committed)?;
         let permit = match LocalZonePermit::from_confirmed_lease(
             grant.lease().clone(),
             grant.requested_at(),
@@ -418,11 +412,8 @@ impl GlobalBackend {
         let mut transaction = self.coordinator.transaction().map_err(error)?;
         let renewed = directory::renew_in(&mut transaction, &active.grant, ttl, requested_at)
             .map_err(error)?;
-        if let Err(cause) = transaction.commit() {
-            self.fenced = true;
-            return Err(error(cause));
-        }
-        self.confirm()?;
+        let committed = transaction.commit();
+        self.settle(committed)?;
         active
             .permit
             .renew_confirmed(renewed.lease(), renewed.requested_at(), renewed.valid_for())
@@ -441,11 +432,8 @@ impl GlobalBackend {
         let mut transaction = self.coordinator.transaction().map_err(error)?;
         directory::retire_in(&mut transaction, active.grant.lease()).map_err(error)?;
         postgres::record_retirement_in(&mut transaction, &active.fence)?;
-        if let Err(cause) = transaction.commit() {
-            self.fenced = true;
-            return Err(error(cause));
-        }
-        self.confirm()
+        let committed = transaction.commit();
+        self.settle(committed)
     }
     /// CQRS read: no zone lookup, RPC or simulation access. A fixed read-only
     /// standby snapshot excludes later unconfirmed primary writes even if this
@@ -477,7 +465,8 @@ mod tests {
     use super::*;
     use crate::persistence::postgres::{JournalLimits, PostgresJournal};
     use mmorpg_characters::LeaseHolder;
-    use mmorpg_core::{ClassChoice, PlayerClass, Sex, ZoneSimulation, greyhaven_vale};
+    use mmorpg_core::{ClassChoice, PlayerClass, Sex, ZoneSimulation};
+    use mmorpg_greyhaven::greyhaven_vale;
 
     fn role(url: &str, role: &str) -> String {
         let separator = if url.contains('?') { '&' } else { '?' };

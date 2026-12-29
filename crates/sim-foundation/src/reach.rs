@@ -24,10 +24,7 @@ pub const fn xz_distance(a: [i32; 2], b: [i32; 2]) -> i64 {
         && dz >= i32::MIN as i64
         && dz <= i32::MAX as i64
     {
-        let length = trig::xz_length(dx as i32, dz as i32);
-        if length <= i64::MAX as u64 {
-            return length as i64;
-        }
+        return trig::xz_length(dx as i32, dz as i32) as i64;
     }
     i64::MAX
 }
@@ -143,7 +140,8 @@ pub fn polyline_distance_squared(point: [i32; 2], points: &[[i32; 2]]) -> Option
 
 /// The squared XZ distance from `point` to the bounding box of `a`–`b`, zero inside it or where
 /// an offset is too large to square in 64 bits: never more than [`segment_distance_squared`].
-const fn box_distance_squared(point: [i32; 2], a: [i32; 2], b: [i32; 2]) -> u128 {
+#[must_use]
+pub const fn box_distance_squared(point: [i32; 2], a: [i32; 2], b: [i32; 2]) -> u128 {
     const NARROW: u64 = 1 << 31;
     let (x, z) = (
         axis_gap(point[0], a[0], b[0]),

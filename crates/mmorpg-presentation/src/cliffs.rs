@@ -9,7 +9,7 @@ use mmorpg_scenery::{Prop, PropKind, Scenery};
 
 use crate::{
     Draw, Group,
-    batching::{Cull, material},
+    batching::{Cull, bounds, material},
     colour::{mix, rgb, shade},
     geometry::matrix,
     geometry::metres,
@@ -99,20 +99,7 @@ fn rock(prop: &Prop) -> Geometry {
 }
 
 fn group(id: String, geometry: Geometry) -> Group {
-    let min = std::array::from_fn(|axis| {
-        geometry
-            .p
-            .iter()
-            .map(|v| v[axis * 2])
-            .fold(f64::INFINITY, f64::min)
-    });
-    let max = std::array::from_fn(|axis| {
-        geometry
-            .p
-            .iter()
-            .map(|v| v[axis * 2])
-            .fold(f64::NEG_INFINITY, f64::max)
-    });
+    let (min, max) = bounds(geometry.p.iter().copied());
     let mut material = material(0xffffff, false);
     material.ground = Some(Ground::near(Layer::Rock, false));
     Group {
@@ -196,8 +183,8 @@ pub(crate) fn groups(scenery: &Scenery) -> Vec<Group> {
         .filter(|mesh| {
             // The shrine kit already supplies its vaulted interior ceiling. Its authored
             // exterior is animated below; a second static underside would overlap the kit.
-            !mmorpg_core::greyhaven_vale::fort::dresses(mesh.id)
-                && !mmorpg_core::greyhaven_vale::ids::SHRINE_CAVE_ROOF.contains(&mesh.id)
+            !mmorpg_greyhaven::greyhaven_vale::fort::dresses(mesh.id)
+                && !mmorpg_greyhaven::greyhaven_vale::ids::SHRINE_CAVE_ROOF.contains(&mesh.id)
                 // The Wolfrun Den's kit always draws over its collider (#963).
                 && !crate::world_dressing::own_collider(scenery, mesh.id)
         })
@@ -218,12 +205,12 @@ pub(crate) fn groups(scenery: &Scenery) -> Vec<Group> {
                 // Root caps sit within the solid roof; omitting them from the visible skin
                 // also keeps an overhead cutaway free of floating ceiling decorations.
                 let ceiling_detail =
-                    mmorpg_core::greyhaven_vale::ids::CAVE_CEILING_DETAILS.contains(&mesh.id);
+                    mmorpg_greyhaven::greyhaven_vale::ids::CAVE_CEILING_DETAILS.contains(&mesh.id);
                 if (roof || ceiling_detail) && !ceiling_face(points) {
                     continue;
                 }
                 let landscape =
-                    stand_in.is_some() || mmorpg_core::greyhaven_vale::landscape_rock(mesh.id);
+                    stand_in.is_some() || mmorpg_greyhaven::greyhaven_vale::landscape_rock(mesh.id);
                 let color = if landscape {
                     landscape_color(points)
                 } else {

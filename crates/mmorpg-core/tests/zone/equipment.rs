@@ -80,6 +80,7 @@ fn health(zone: &ZoneSimulation) -> [u32; 2] {
 
 #[test]
 fn equipping_unequipping_and_swapping_share_the_bag_revision_and_sheet() {
+    mmorpg_greyhaven::install();
     let mut zone = restored(starter_bag(), &[], None);
     let before = zone.snapshot().unwrap().players[0].inventory_revision;
     assert!(step(&mut zone, 1, ZoneCommand::EquipItem { bag_slot: 1 }).is_empty());
@@ -117,6 +118,7 @@ fn equipping_unequipping_and_swapping_share_the_bag_revision_and_sheet() {
 
 #[test]
 fn every_refusal_leaves_bag_equipment_health_and_revision_unchanged() {
+    mmorpg_greyhaven::install();
     let mut full = [stack(FUR, 20); INVENTORY_SLOTS];
     full[15] = stack(SHORTSWORD, 1);
     let cases: [(Bag, Option<u32>, u64, ZoneCommand, ErrorCode); 9] = [
@@ -219,6 +221,7 @@ fn every_refusal_leaves_bag_equipment_health_and_revision_unchanged() {
 
 #[test]
 fn health_follows_the_gear_maximum_and_never_falls_below_one() {
+    mmorpg_greyhaven::install();
     let base = player_max_health(1);
     let mut bag = starter_bag();
     bag[2] = stack(TUNIC, 1);
@@ -238,14 +241,10 @@ fn health_follows_the_gear_maximum_and_never_falls_below_one() {
         assert_eq!(health(&zone), [expected, base], "from {current}");
     }
 
-    // Recovery bounds health by the gear-aware maximum. A snapshot saved before #1370 may hold the
-    // retired physique's +2 %: that is capped at the maximum, never refused or healed; more fails.
+    // Recovery bounds health by the gear-aware maximum.
     let zone = restored(starter_bag(), &[TUNIC], None);
     let mut state = zone.snapshot().unwrap();
     state.players[0].combat.health = base + 11;
-    let capped = ZoneSimulation::from_snapshot(state.clone(), Arc::clone(zone.content())).unwrap();
-    assert_eq!(health(&capped), [base + 10, base + 10]);
-    state.players[0].combat.health = (base + 10) * 103 / 100 + 1;
     assert!(ZoneSimulation::from_snapshot(state.clone(), Arc::clone(zone.content())).is_err());
     state.players[0].combat.health = base + 10;
     state.players[0].equipment = Equipment::default();
@@ -307,6 +306,7 @@ fn hits_swinging(zone: &mut ZoneSimulation, ticks: u64, swinging: bool) -> Vec<(
 
 #[test]
 fn the_primary_stat_raises_swings_and_the_projected_melee_range() {
+    mmorpg_greyhaven::install();
     let content = classes::arena(
         vec![arena::wolf(1_000, [1, 1])],
         vec![arena::spawn(1, WOLF, [-200, 0])],
@@ -363,6 +363,7 @@ fn the_primary_stat_raises_swings_and_the_projected_melee_range() {
 
 #[test]
 fn intellect_adds_to_each_direct_bolt_and_nova_hit() {
+    mmorpg_greyhaven::install();
     let content = classes::arena(
         vec![arena::wolf(1_000, [1, 1])],
         vec![arena::spawn(1, WOLF, [-400, 0])],
@@ -409,6 +410,7 @@ fn intellect_adds_to_each_direct_bolt_and_nova_hit() {
 
 #[test]
 fn intellect_adds_to_every_blizzard_and_drain_life_pulse() {
+    mmorpg_greyhaven::install();
     let content = classes::arena(
         vec![arena::wolf(5_000, [1, 1])],
         vec![arena::spawn(1, WOLF, [-400, 0])],

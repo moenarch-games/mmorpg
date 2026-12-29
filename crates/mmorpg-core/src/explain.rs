@@ -94,7 +94,6 @@ pub enum Step {
         ball: Option<([i32; 3], i32)>,
         slack: i32,
         facing: u16,
-        half_arc: u16,
         /// Something blocks combat between the two (a wall, a safe area).
         blocked: bool,
         lands: bool,
@@ -232,7 +231,7 @@ impl ZoneSimulation {
         let Some(player) = self.players.get(&player_id) else {
             return;
         };
-        let profile = crate::melee::strike_profile_of(player, pending.family, pending.variant);
+        let profile = crate::melee::strike_profile(player, pending.family, pending.variant);
         let [x, y, z] = strike.feet;
         let feet = sim_foundation::physics::Vec3i::new(x, y, z);
         let near: Vec<EntityRef> = self
@@ -327,7 +326,7 @@ impl ZoneSimulation {
         }
         let heavy = attack == CreatureAttack::Heavy;
         let ball = match source {
-            EntityRef::Creature(id) => self.creature_blow_ball(id, heavy),
+            EntityRef::Creature(_) => self.blow_ball(source, heavy),
             _ => None,
         };
         let facing = match source {
@@ -339,7 +338,6 @@ impl ZoneSimulation {
             ball,
             slack: crate::CREATURE_ATTACK_SLACK_UNITS,
             facing,
-            half_arc: crate::BITE_HALF_ARC,
             blocked,
             lands,
             attacker: self.debug_body(source),
@@ -512,13 +510,10 @@ impl ZoneSimulation {
                 percent: attack.damage(100),
             });
         }
-        if let crate::unit::Swing::Hit { amount, critical } = outcome {
-            let raw = if critical {
-                roll.base * 3 / 2
-            } else {
-                roll.base
-            };
-            let before = attack.damage(raw);
+        if let crate::unit::Swing::Hit { amount: raw, .. } = roll.swing
+            && let crate::unit::Swing::Hit { amount, .. } = outcome
+        {
+            let before = attack.damage(u32::from(raw));
             if before > 0 && u32::from(amount) != before {
                 factors.push(Factor {
                     name: "boss attempt profile",
@@ -592,9 +587,7 @@ impl ZoneSimulation {
         {
             factors.push(Factor {
                 name: "winded: punish window",
-                percent: u32::from(
-                    crate::content::greyhaven_vale::combat_tuning::winded().damage_percent,
-                ),
+                percent: u32::from(crate::content::combat_tuning::winded().damage_percent),
             });
         }
         self.explained(

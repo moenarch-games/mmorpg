@@ -81,7 +81,7 @@ and their then-open work.
 
 The village occupies a rounded, asymmetric basin with an adjoining northern lobe. Fixed-seed integer weathering varies the cliff outline and shoulders. The heightfield is still authoritative: scenery samples the same terrain, and the six existing switchback lanes override the weathering. This is separate from visual terrain tile LOD and the authored Redbrand Cave meshes.
 
-`mmorpg-core/src/content/greyhaven_vale/brook.rs` authors Stillwater's upper inflow and rim outlet, the west-cliff waterfall and a narrow brook through the village, a timber footbridge, and a low drainage opening through the southern palisade. Its centimetre centreline supplies the shallow terrain bed and a `WaterChannel` footprint. Existing wading/swimming rules apply; foam motion is cosmetic. Each channel carries an authored downstream current (#667, `WaterChannel::current`: brook 0.6 m/s, inflow 0.9 m/s, outlet 1.2 m/s, tuning only) along its centreline, which floats and drifts debris, sliding props and boulders and carries swimmers and deep waders; see [floating and currents](#floating-and-currents-667). The upstream river enters the existing Stillwater ellipse; its outlet loops around the rim to the waterfall. Both upper channels share the lake's surface height. Neither water shape introduces another movement solver.
+`mmorpg-greyhaven/src/greyhaven_vale/brook.rs` authors Stillwater's upper inflow and rim outlet, the west-cliff waterfall and a narrow brook through the village, a timber footbridge, and a low drainage opening through the southern palisade. Its centimetre centreline supplies the shallow terrain bed and a `WaterChannel` footprint. Existing wading/swimming rules apply; foam motion is cosmetic. Each channel carries an authored downstream current (#667, `WaterChannel::current`: brook 0.6 m/s, inflow 0.9 m/s, outlet 1.2 m/s, tuning only) along its centreline, which floats and drifts debris, sliding props and boulders and carries swimmers and deep waders; see [floating and currents](#floating-and-currents-667). The upstream river enters the existing Stillwater ellipse; its outlet loops around the rim to the waterfall. Both upper channels share the lake's surface height. Neither water shape introduces another movement solver.
 
 The bridge deck, approaches, rails and culvert are ordinary stable-ID colliders/ramps. Channel points and width participate in the immutable content revision. Rebuilding or recovering a zone therefore uses the same terrain, water and colliders; there is no protocol or canonical-state layout change.
 
@@ -168,7 +168,7 @@ beds dress cottage fronts. Residents retain ordinary existing looks and interact
 
 Revision checks: the 16 core basin/brook tests (including all four gates and a wall push),
 `brook_water_clears_the_actual_terrain_triangles`,
-`named_greyhaven_residents_have_presets_and_classes_their_weapons`, native
+`named_greyhaven_residents_have_presets`, native
 `every_placed_kit_entry_loads_from_the_live_bundles`, format and the browser/WASM production
 build passed. The updated browser overview is `artifacts/greyhaven-brook/in-game-polished.png`.
 The keep/gate/watchtower geometry and six authored colour/normal images are committed;
@@ -262,10 +262,9 @@ Policy source revision remains `625cb04ca568aebc8d45c90033e107a05e9bd2a0`.
 The existing barn, farmhouse and windmill now share the authored Greyhaven bundle instead
 of their procedural blockouts. `fortifications.py` models oxblood plank walls, barn bracing,
 a closed loft hatch, limewashed farmhouse walls, timber windows, a chimney and slate roofs.
-Four additional colour/normal PNGs describe painted boards and lime plaster. All geometry
+Two additional colour/normal PNGs describe painted boards. All geometry
 is repository-authored and MIT-licensed; the existing glTF/static-bundle import path remains
 unchanged. The windmill retains the shared animated sails and reduced-motion behaviour.
-Blender shows a separate stationary sail preview, deliberately excluded from the export.
 
 The buildings keep Millbrook's established footprint and 11 m terrace. Barn/farmhouse bodies
 retain collider IDs 200/201. The square windmill box is replaced by a closed, tapered

@@ -14,11 +14,10 @@ use mmorpg_core::action::{
     InterruptionRule, Outcome, Precision, Region, RuleId, WindowModifier,
 };
 use mmorpg_core::{
-    Aura, CanonicalPlayerSnapshot, CreatureBehaviour, CreatureTemplate, EntityRef, ErrorCode,
-    PlayerCombatPolicy, StrikeAim, StrikeHeight, StrikeSide, ZoneAreas, ZoneCommand, ZoneContent,
-    ZoneEvent, ZoneId, ZoneSimulation,
+    Aura, CanonicalPlayerSnapshot, EntityRef, ErrorCode, PlayerCombatPolicy, StrikeAim,
+    StrikeHeight, StrikeSide, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
 };
-use support::arena::{self, GRAVEYARD, WOLF};
+use support::arena;
 
 const SOUTH: u16 = 32_768;
 const IMPACT: u64 = mmorpg_core::COMBO_IMPACT_TICKS as u64;
@@ -73,24 +72,10 @@ static CANCELLING: ActionGraph = ActionGraph {
 };
 
 fn content() -> Arc<ZoneContent> {
-    let template = CreatureTemplate {
-        behaviour: CreatureBehaviour::Neutral,
-        ..arena::wolf(5_000, [1, 1])
-    };
     Arc::new(
-        ZoneContent::new(
-            arena::ground(),
-            ZoneAreas::default(),
-            vec![template],
-            vec![arena::spawn(1, WOLF, [0, -150])],
-            Vec::new(),
-            GRAVEYARD,
-        )
-        .unwrap()
-        .with_creature_abilities(Default::default())
-        .unwrap()
-        // A hostile second Warden can stun the first.
-        .with_player_combat(PlayerCombatPolicy::FreeForAll),
+        arena::neutral_wolf(5_000, [0, -150])
+            // A hostile second Warden can stun the first.
+            .with_player_combat(PlayerCombatPolicy::FreeForAll),
     )
 }
 
@@ -426,8 +411,7 @@ fn a_configured_stun_suspends_or_cancels_the_opening() {
 
 #[test]
 fn invalid_configurations_are_refused() {
-    action::validate().unwrap();
-    PRECISE.validate().unwrap();
+    action::BASELINE.validate().unwrap();
     static OUTSIDE: [EdgeDef; 1] = [EdgeDef {
         precision: Some(Precision {
             after_open_ms: 500,

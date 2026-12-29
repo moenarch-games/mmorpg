@@ -14,8 +14,7 @@ use mmorpg_core::{FacialHair, HairColour, HairStyle};
 
 use super::imported::Figure;
 
-/// A kit a fitted piece comes from, with the directory `scripts/fetch-bundles.sh` fetches it to
-/// under `characters/`.
+/// A kit a fitted piece comes from.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum HairKit {
     /// The hair and beard kit (#677): each piece one entry, in the tintable `hair-1` variant
@@ -26,18 +25,6 @@ pub enum HairKit {
     /// The textured hair kit (asset-tooling #557): each style one entry with a `male` and a
     /// `female` variant, positioned by the kit's own fit socket of that head.
     Textured,
-}
-
-impl HairKit {
-    /// The kit's directory under `characters/`; the body's own hair lives in the body's.
-    #[must_use]
-    pub const fn directory(self) -> Option<&'static str> {
-        match self {
-            Self::HairKit => Some("hair.kit"),
-            Self::Body => None,
-            Self::Textured => Some(TEXTURED_HAIR_KIT),
-        }
-    }
 }
 
 /// The textured hair kit's directory under `characters/` (asset-tooling #557).
@@ -329,9 +316,8 @@ pub const fn colour_option(colour: HairColour) -> &'static ColourOption {
 }
 
 /// The editor capability metadata of `figure` (#1373, for the browser editor now and the native
-/// one of #1374): the hair, facial hair and colours that body offers, each `{id, label}` by the
-/// option's stable key, colours with their swatch. `facialHairColours` begins with `hair`, which
-/// follows the hair colour.
+/// one of #1374): the hair and facial hair that body offers, each `{id, label}` by the option's
+/// stable key.
 #[must_use]
 pub fn editor_options(figure: Figure) -> serde_json::Value {
     let hair: Vec<_> = HAIR
@@ -344,21 +330,9 @@ pub fn editor_options(figure: Figure) -> serde_json::Value {
         .filter(|row| row.offered(figure))
         .map(|row| serde_json::json!({"id": row.option.key(), "label": row.label}))
         .collect();
-    let colours: Vec<_> = COLOURS
-        .iter()
-        .map(|row| {
-            serde_json::json!({"id": row.colour.key(), "label": row.label, "swatch": row.swatch})
-        })
-        .collect();
-    let mut facial_colours = vec![serde_json::json!({"id": "hair", "label": "As hair"})];
-    facial_colours.extend(colours.iter().cloned());
     serde_json::json!({
-        "figure": figure.body(),
         "hair": hair,
-        "defaultHair": default_hair(figure).key(),
-        "hairColours": colours,
         "facialHair": facial,
-        "facialHairColours": facial_colours,
     })
 }
 
@@ -447,12 +421,6 @@ mod tests {
         assert!(!ids(&woman, "hair").contains(&"parted".to_owned()));
         assert_eq!(ids(&man, "facialHair").len(), 8);
         assert_eq!(ids(&woman, "facialHair"), ["clean-shaven"]);
-        assert_eq!(
-            ids(&man, "hairColours"),
-            ["brown", "black", "blond", "grey"]
-        );
-        assert_eq!(ids(&man, "facialHairColours")[0], "hair");
-        assert_eq!(woman["defaultHair"], "long");
     }
 
     #[test]

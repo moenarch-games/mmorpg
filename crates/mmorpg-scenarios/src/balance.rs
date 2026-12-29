@@ -15,7 +15,6 @@ mod sheet;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::units;
 use mmorpg_core::{
     AbilityEffect, CharacterId, CharacterLocation, CharacterRecord, ClassChoice, CreatureBehaviour,
     CreatureId, CreatureSpawn, CreatureTemplate, EphemeralCharacterBuild, FightAim, FightInput,
@@ -23,6 +22,7 @@ use mmorpg_core::{
     ZoneCommand, ZoneContent, ZoneDefinition, ZoneId, ZoneSimulation, ZoneSnapshot,
 };
 use mmorpg_fight_bot::Skill as BotSkill;
+use mmorpg_greyhaven::greyhaven_vale::units;
 use strum::VariantArray;
 
 pub use sheet::{Cell, CellResult, Summary};
@@ -80,16 +80,6 @@ pub enum Skill {
     Skilled,
 }
 
-impl Skill {
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Unskilled => "unskilled",
-            Self::Skilled => "skilled",
-        }
-    }
-}
-
 /// How hard a template is meant to be: elite, a heavy non-elite (200 health or more at its
 /// level, a large or armoured foe) or an ordinary creature.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -112,19 +102,12 @@ impl Tier {
     fn of(template: &CreatureTemplate, level: u8) -> Self {
         if template.elite {
             Self::Elite
-        } else if health_at(template, level) >= 200 {
+        } else if template.max_health(level) >= 200 {
             Self::Heavy
         } else {
             Self::Normal
         }
     }
-}
-
-/// A template's maximum health at `level`.
-#[must_use]
-pub fn health_at(template: &CreatureTemplate, level: u8) -> u32 {
-    template.health
-        + template.health_per_level * u32::from(level.saturating_sub(template.min_level))
 }
 
 /// One fight's measurements.
@@ -213,11 +196,7 @@ pub fn main(arguments: &[String]) -> ExitCode {
             }),
             "--class" => value("--class").and_then(|text| {
                 options.class = Some(
-                    PlayerClass::VARIANTS
-                        .iter()
-                        .copied()
-                        .find(|class| class.name() == text)
-                        .ok_or_else(|| format!("unknown class {text}"))?,
+                    PlayerClass::from_name(&text).ok_or_else(|| format!("unknown class {text}"))?,
                 );
                 Ok(())
             }),
@@ -248,7 +227,7 @@ pub fn main(arguments: &[String]) -> ExitCode {
     }
     if trace {
         // Every selected cell's first seed, tick by tick: for checking what a bot does.
-        mmorpg_core::greyhaven_vale::install();
+        mmorpg_greyhaven::install();
         for cell in cells(&options) {
             println!("# {cell:?}");
             let fight = fight(&cell, 0, options.skill, true);
@@ -296,7 +275,7 @@ pub fn main(arguments: &[String]) -> ExitCode {
 /// in pulls of two and three for the aggressive ordinary templates.
 #[must_use]
 pub fn cells(options: &Options) -> Vec<Cell> {
-    let hosted = mmorpg_core::greyhaven_vale::content();
+    let hosted = mmorpg_greyhaven::greyhaven_vale::content();
     let mut cells = Vec::new();
     for template in hosted.creature_templates() {
         if template.prop().is_some()
@@ -331,7 +310,7 @@ pub fn cells(options: &Options) -> Vec<Cell> {
                         name: template.name.to_string(),
                         family: format!("{:?}", template.family).to_lowercase(),
                         tier,
-                        creature_health: health_at(template, level),
+                        creature_health: template.max_health(level),
                         pull,
                     });
                 }
@@ -346,38 +325,21 @@ pub fn cells(options: &Options) -> Vec<Cell> {
 /// cell order whatever the thread count.
 #[must_use]
 pub fn run(options: &Options) -> Vec<CellResult> {
-    mmorpg_core::greyhaven_vale::install();
+    mmorpg_greyhaven::install();
     let cells = cells(options);
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let mut results: Vec<Option<CellResult>> = vec![None; cells.len()];
-    let slots = std::sync::Mutex::new(&mut results);
-    std::thread::scope(|scope| {
-        for _ in 0..options.threads {
-            scope.spawn(|| {
-                loop {
-                    let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(cell) = cells.get(index) else {
-                        break;
-                    };
-                    let fights = (0..options.seeds)
-                        .map(|seed| fight(cell, u64::from(seed), options.skill, false))
-                        .collect::<Vec<_>>();
-                    let result = CellResult::new(cell.clone(), &fights);
-                    slots.lock().expect("no worker panicked")[index] = Some(result);
-                }
-            });
-        }
-    });
-    results
-        .into_iter()
-        .map(|result| result.expect("every cell ran"))
-        .collect()
+    crate::parallel_map(options.threads, cells.len(), |index| {
+        let cell = &cells[index];
+        let fights = (0..options.seeds)
+            .map(|seed| fight(cell, u64::from(seed), options.skill, false))
+            .collect::<Vec<_>>();
+        CellResult::new(cell.clone(), &fights)
+    })
 }
 
 /// The arena a cell fights in: 200 m of flat ground, the template's creatures to the north and
 /// the hosted rules that bind to the template.
 fn arena(cell: &Cell, seed: u64) -> Arc<ZoneContent> {
-    let hosted = mmorpg_core::greyhaven_vale::content();
+    let hosted = mmorpg_greyhaven::greyhaven_vale::content();
     let template = hosted
         .creature_templates()
         .iter()
@@ -716,7 +678,7 @@ mod tests {
 
     #[test]
     fn a_cell_replays_exactly_and_the_matrix_covers_every_class() {
-        mmorpg_core::greyhaven_vale::install();
+        mmorpg_greyhaven::install();
         let options = Options {
             template: Some(1),
             ..Options::default()
@@ -742,7 +704,7 @@ mod tests {
     /// A skilled bot rolls from a boar's charges (#1770) and takes less from it.
     #[test]
     fn a_skilled_bot_rolls_from_a_boars_charges() {
-        mmorpg_core::greyhaven_vale::install();
+        mmorpg_greyhaven::install();
         let options = Options {
             template: Some(2),
             class: Some(PlayerClass::Warden),

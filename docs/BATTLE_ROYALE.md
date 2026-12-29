@@ -20,9 +20,15 @@ in portrait the status line sits under the frames and the hotbar above the thumb
 (#551). Nothing is saved, and the Greyhaven roster,
 saves and the hosted path below are untouched.
 
+A card names the goal and the first controls when a player enters (#1988, `web/src/hud/controls-help.ts`);
+it leaves after 45 s and, once closed with **Got it**, does not come back in that browser. The browser's
+game menu lists all **Controls**, with the keys of the character's profile. A visitor who came from
+another page of the same site, such as fantasy-arena's start page, gets a link back to it on the
+Loadout screen and in the game menu.
+
 ### Netcode trial (#680)
 
-Under **Practice** the route also offers a **Netcode trial**: Off (the practice above),
+Under **Practice** the route also offers, under **Developer options**, a **Netcode trial**: Off (the practice above),
 **1 · Baseline**, **2 · Predicted movement** or **3 · Predicted + hit rewind**
 ([PVP_COMBAT.md](PVP_COMBAT.md#arena-netcode-trial-680-atlas-59i680)), and a **simulated round
 trip** of none, 50, 100 or 150 ms (split into whole uplink and downlink ticks, no jitter). The
@@ -140,6 +146,20 @@ host sends a sheet only until a command acknowledges it, as a zone host does. Ru
 waits 60 s and closes over 120 s, so it reaches no spawn slot in the first two minutes of
 combat. Different versions or another arena content revision fail closed.
 
+The launchers run the selected executable with `--wire-identity` before starting a match.
+They compare its mode version, zone protocol ID and both fortress revisions with the client.
+The development launcher reads the generated Wasm. The invite launcher fetches
+`arena-wire.json` from the published Pages client that the links open. A missing manifest
+or a mismatch stops launch before lobby registration. After an update, wait for the compatible
+Pages deployment before sharing matches. Use Bun for the check and a host supporting
+`--wire-identity` (battle-royale #69 or later).
+
+For a local release pair, `bun run build` in `web/` writes the manifest from that build's
+Wasm alongside the page. Run `bun web/scripts/arena-wire.ts dist /path/to/battle-royale-host`
+from the repository root to check it separately. The hosted smoke runs this same check.
+If the identities disagree, update the appropriate lockfile as above and rebuild the pair.
+Never edit the generated IDs.
+
 With that checkout beside this one:
 
 ```sh
@@ -198,9 +218,10 @@ Build `web/dist`, build the mode host from battle-royale's `main`, then run:
 python3 scripts/smoke-browser-battle-royale.py --host /path/to/battle-royale-host
 ```
 
-This explicit smoke reuses the ordinary online smoke's TLS, ports and static-file
-handler. Two actual Chromium clients select builds, fight using normal input (Tab to target, a
-right drag to face the target since offensive abilities fire where the character faces, #517), observe
+The smoke uses the same Chromium GPU flags as the online smoke. Set
+`MMORPG_SMOKE_RENDERER=swiftshader` for software rendering.
+It reuses the online smoke's TLS, ports and static-file handler. Two actual Chromium clients select builds, fight using normal input (H to draw, a
+right drag to aim and 1 to cast, #1320), observe
 a real hit, elimination and the same winner, change class/equipment between lives,
 and enter match 2. A client screenshot and the result are written to ignored
 `artifacts/browser-battle-royale/`. It does not use a mocked transport, private health

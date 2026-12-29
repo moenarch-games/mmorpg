@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use mmorpg_core::content_sources::{self, Sources};
+use mmorpg_greyhaven::sources::{self as content_sources, Sources};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 fn report(applied: &BTreeMap<String, String>, ignored: &[String], errors: &[String]) -> String {

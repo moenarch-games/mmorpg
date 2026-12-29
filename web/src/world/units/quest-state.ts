@@ -1,6 +1,6 @@
 import type { WorldCommand } from "../../command-wire";
 import type { ObjectiveView, QuestView as ModelQuestView } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
-import { questCompleted, ticksFromMs, type QuestMarkerKind, type QuestSheet, type RaidSignal, type SetDownLoad, type ProjectionView } from "../../replication";
+import { ticksFromMs, type QuestMarkerKind, type QuestSheet, type RaidSignal, type ProjectionView } from "../../replication";
 import { wasm } from "../../wasm";
 import { panelRefusal } from "./hud-texts";
 import type { ContentCatalog, QuestRecord } from "../catalog";
@@ -15,7 +15,6 @@ export type QuestView = { quest: QuestRecord; objectives: readonly ObjectiveView
 export type QuestNpc = { npc: number; name: string; inReach: boolean };
 /** What one NPC offers the viewer: quests to accept, quests to turn in and quests still in progress. */
 export type DialogView = {
-  npc: QuestNpc;
   /** A woken private-home resident's line before its turn-ins (#158), else null. */
   greeting: string | null;
   offered: readonly QuestRecord[];
@@ -72,7 +71,6 @@ export function dialogNpc(snapshot: ProjectionView, catalog: ContentCatalog): Qu
 export function dialogView(sheet: QuestSheet, catalog: ContentCatalog, npc: QuestNpc, night = false): DialogView {
   const view = wasm.dialogView(sheet, npc.npc, night);
   return {
-    npc,
     greeting: view.greeting,
     offered: view.offered.map((quest) => record(catalog, quest)),
     replacements: view.replacements.map((quest) => record(catalog, quest)),
@@ -80,36 +78,6 @@ export function dialogView(sheet: QuestSheet, catalog: ContentCatalog, npc: Ques
     inProgress: view.inProgress.map((quest) => named(quest, catalog)),
     decision: view.decision ? { quest: record(catalog, view.decision.quest), options: view.decision.options } : null,
   };
-}
-
-/**
- * The quest evidence (#1019) a viewer centred at `at` units would inspect now, or null: the nearest spot in
- * reach an active quest of `sheet` still needs (the shared client model's rule; the zone checks it).
- */
-export function evidenceInReach(sheet: QuestSheet | null, at: readonly number[]): number | null {
-  const spot = sheet ? wasm.evidenceInReach(sheet, at[0]!, at[1]!, at[2]!) : 0;
-  return spot === 0 ? null : spot;
-}
-
-/**
- * The load (#1077) Interact lifts for a viewer centred at `at` units, seeing the set-down `loads`: 0 for its own
- * set-down load in reach, otherwise the nearest load source in reach an open delivery of `sheet` names; null when
- * there is none or while it is `carrying` one (the shared client model's rule; the zone checks it).
- */
-export function liftInReach(
-  sheet: QuestSheet | null, at: readonly number[], carrying: boolean, loads: readonly SetDownLoad[],
-): number | null {
-  const source = sheet ? wasm.liftInReach(sheet, at[0]!, at[1]!, at[2]!, carrying, [...loads]) : -1;
-  return source < 0 ? null : source;
-}
-
-/**
- * What Interact does at NPC `npc` (#1019): the label of the quest action it performs there for the active
- * quests of `sheet` ("Give Clean Bandage to Guardsman Tam Hollis"), or null when it talks (the shared client
- * model's rule; the zone checks reach, the bag, the NPC's trust and the rest again).
- */
-export function questActionAt(sheet: QuestSheet | null, npc: number): string | null {
-  return sheet ? (wasm.questActionAt(sheet, npc) ?? null) : null;
 }
 
 /**
@@ -255,10 +223,10 @@ export class QuestState {
         const name = (quest: number) => catalog.quests.get(quest)?.name ?? "Quest";
         const active = (sheet: QuestSheet, quest: number) => sheet.entries.some((entry) => entry.quest === quest);
         const accepted = after.entries.find((entry) => !active(before, entry.quest));
-        const dropped = before.entries.find((entry) => !active(after, entry.quest) && !questCompleted(after.completed, entry.quest));
+        const dropped = before.entries.find((entry) => !active(after, entry.quest) && !after.completed.includes(entry.quest));
         // The quest-completed event is cosmetic and may be lost; the sheet's turned-in set is not.
         const completed = before.entries.find(
-          (entry) => !questCompleted(before.completed, entry.quest) && questCompleted(after.completed, entry.quest),
+          (entry) => !before.completed.includes(entry.quest) && after.completed.includes(entry.quest),
         );
         if (accepted) {
           this.#feedback = `Accepted: ${name(accepted.quest)}.`;

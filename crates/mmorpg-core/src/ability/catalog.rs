@@ -21,29 +21,13 @@ use std::ops::Deref;
 use std::sync::LazyLock;
 
 use serde::Deserialize;
-use strum::VariantArray;
 
 use super::*;
 use crate::content::entries::Entries;
 use crate::content::sources::{self, File, Sources, shape};
 
-/// `[(class name, contents)]` of `content/abilities/<class>.json`, compiled in.
-macro_rules! class_files {
-    ($($stem:literal),+ $(,)?) => {
-        [$((
-            $stem,
-            include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../content/abilities/",
-                $stem,
-                ".json"
-            )),
-        )),+]
-    };
-}
-
 /// One file per playable class; the stem is [`PlayerClass::name`].
-const CLASSES: [(&str, &str); 7] = class_files!(
+const CLASSES: [(&str, &str); 7] = crate::content_files!("abilities":
     "warden",
     "ranger",
     "arcanist",
@@ -53,181 +37,109 @@ const CLASSES: [(&str, &str); 7] = class_files!(
     "druid",
 );
 
-/// Greyhaven's creature specials.
-const CREATURES: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../content/greyhaven/abilities/creatures.json"
-));
+// Greyhaven's creature specials.
+crate::content_file!(
+    CREATURES_PATH,
+    CREATURES = "greyhaven/abilities/creatures.json"
+);
 
-/// The shared statuses combos apply (#1771): Chilled, Exposed, Judged and a bite's bleed.
-const STATUSES: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../content/abilities/statuses.json"
-));
+// The shared statuses combos apply (#1771): Chilled, Exposed, Judged and a bite's bleed.
+crate::content_file!(STATUSES_PATH, STATUSES = "abilities/statuses.json");
 
-/// The statuses' path under `content/`, beside the class files but no class.
-const STATUSES_PATH: &str = "abilities/statuses.json";
-
-/// The fresh fighting rules' moves (#1896): weapon basics, charged moves and the stronger
-/// versions of class abilities, used only through [`crate::fight`]'s tables.
-const FIGHT: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../content/fight/moves.json"
-));
-
-/// The fight moves' path under `content/`.
-const FIGHT_PATH: &str = "fight/moves.json";
+// The fresh fighting rules' moves (#1896): weapon basics, charged moves and the stronger
+// versions of class abilities, used only through [`crate::fight`]'s tables.
+crate::content_file!(FIGHT_PATH, FIGHT = "fight/moves.json");
 
 pub mod ids {
     use super::AbilityId;
 
-    pub const ICE_WALL: AbilityId = AbilityId::new(49);
-    pub const EARTH_PILLAR: AbilityId = AbilityId::new(50);
-    pub const HEROIC_STRIKE: AbilityId = AbilityId::new(1);
-    pub const SHIELD_BASH: AbilityId = AbilityId::new(2);
-    pub const RALLYING_CRY: AbilityId = AbilityId::new(3);
-    pub const CLEAVE: AbilityId = AbilityId::new(4);
-    pub const AIMED_SHOT: AbilityId = AbilityId::new(5);
-    pub const SERPENT_STING: AbilityId = AbilityId::new(6);
-    pub const CONCUSSIVE_SHOT: AbilityId = AbilityId::new(7);
-    pub const RAPID_FIRE: AbilityId = AbilityId::new(8);
-    pub const FIREBOLT: AbilityId = AbilityId::new(9);
-    pub const FROST_NOVA: AbilityId = AbilityId::new(10);
-    pub const ARCANE_BARRIER: AbilityId = AbilityId::new(11);
-    pub const BLIZZARD: AbilityId = AbilityId::new(12);
-    pub const MUCK_BOLT: AbilityId = AbilityId::new(13);
-    pub const CRUDE_BANDAGE: AbilityId = AbilityId::new(14);
-    pub const CROSSBOW_BOLT: AbilityId = AbilityId::new(15);
-    pub const FIRE_BLAST: AbilityId = AbilityId::new(16);
-    pub const CHARGE: AbilityId = AbilityId::new(17);
-    pub const STOMP: AbilityId = AbilityId::new(18);
-    pub const PIERCING_SHOT: AbilityId = AbilityId::new(19);
-    pub const RICOCHET_SHOT: AbilityId = AbilityId::new(20);
-    pub const FROST_BREATH: AbilityId = AbilityId::new(21);
-    pub const LIGHTNING_BEAM: AbilityId = AbilityId::new(22);
-    pub const CHAIN_LIGHTNING: AbilityId = AbilityId::new(23);
-    pub const REDBRAND_WHIRL: AbilityId = AbilityId::new(24);
-    /// The Redbrand Brute's slow, telegraphed overhead smash (#160).
-    pub const OVERHEAD_SMASH: AbilityId = AbilityId::new(25);
-    pub const SHADOW_BOLT: AbilityId = AbilityId::new(26);
-    pub const CORRUPTION: AbilityId = AbilityId::new(27);
-    pub const DRAIN_LIFE: AbilityId = AbilityId::new(28);
-    pub const BONE_SHIELD: AbilityId = AbilityId::new(29);
-    pub const SINISTER_STRIKE: AbilityId = AbilityId::new(30);
-    pub const POISONED_BLADE: AbilityId = AbilityId::new(31);
-    pub const GOUGE: AbilityId = AbilityId::new(32);
-    pub const ADRENALINE_RUSH: AbilityId = AbilityId::new(33);
-    pub const SMITE: AbilityId = AbilityId::new(34);
-    pub const RENEW: AbilityId = AbilityId::new(35);
-    pub const HOLY_BEAM: AbilityId = AbilityId::new(36);
-    pub const DIVINE_SHIELD: AbilityId = AbilityId::new(37);
-    pub const WRATH: AbilityId = AbilityId::new(38);
-    pub const ENTANGLING_ROOTS: AbilityId = AbilityId::new(39);
-    pub const REJUVENATION: AbilityId = AbilityId::new(40);
-    pub const BARKSKIN: AbilityId = AbilityId::new(41);
-    /// The Rogue's thrown weapons (#290).
-    pub const THROWING_KNIFE: AbilityId = AbilityId::new(42);
-    pub const VENOM_FLASK: AbilityId = AbilityId::new(43);
-    pub const BLASTING_BOMB: AbilityId = AbilityId::new(44);
-    pub const RAISE_SKELETON: AbilityId = AbilityId::new(45);
-    /// The Druid's pet companion (#296).
-    pub const CALL_COMPANION: AbilityId = AbilityId::new(46);
-    /// Captain Ulric Thorn's telegraphed area attacks (#404 part 3).
-    pub const REAVERS_SWEEP: AbilityId = AbilityId::new(47);
-    pub const LAST_COMMAND: AbilityId = AbilityId::new(48);
-    /// The movement kit (#294).
-    pub const HEROIC_LEAP: AbilityId = AbilityId::new(51);
-    pub const GRAPPLING_HOOK: AbilityId = AbilityId::new(52);
-    pub const BLINK: AbilityId = AbilityId::new(53);
-    /// The Necromancer's corpse payoffs (#935).
-    pub const RAISE_DEAD: AbilityId = AbilityId::new(54);
-    pub const CORPSE_BURST: AbilityId = AbilityId::new(55);
-    /// The Cleric's reckoning (#936).
-    pub const DIVINE_RECKONING: AbilityId = AbilityId::new(56);
-    /// The Redbrand signaler's horn call for help (#952).
-    pub const SIGNAL_HORN: AbilityId = AbilityId::new(57);
-    /// The Druid's wolf form (#957) and the bite it alone may use.
-    pub const WOLF_FORM: AbilityId = AbilityId::new(58);
-    pub const SAVAGE_BITE: AbilityId = AbilityId::new(59);
-    /// The bog toad's spat glob (#1000), a creature's shot.
-    pub const BOG_SPIT: AbilityId = AbilityId::new(60);
-    /// The Rogue's thrown smoke cloud (#949).
-    pub const SMOKE_BOMB: AbilityId = AbilityId::new(61);
-    /// The shared statuses class combos apply (#1771).
-    pub const CHILLED: AbilityId = AbilityId::new(62);
-    pub const EXPOSED: AbilityId = AbilityId::new(63);
-    pub const JUDGED: AbilityId = AbilityId::new(64);
-    pub const BLEED: AbilityId = AbilityId::new(65);
+    macro_rules! handles {
+        ($($(#[$doc:meta])* $name:ident = $id:literal, $key:literal;)+) => {
+            $($(#[$doc])* pub const $name: AbilityId = AbilityId::new($id);)+
+            /// The abilities code names by handle, with their string IDs; loading checks each pair.
+            pub(super) const HANDLES: &[(&str, AbilityId)] = &[$(($key, $name)),+];
+        };
+    }
+    handles! {
+        ICE_WALL = 49, "ice-wall";
+        EARTH_PILLAR = 50, "earth-pillar";
+        HEROIC_STRIKE = 1, "heroic-strike";
+        SHIELD_BASH = 2, "shield-bash";
+        RALLYING_CRY = 3, "rallying-cry";
+        CLEAVE = 4, "cleave";
+        AIMED_SHOT = 5, "aimed-shot";
+        SERPENT_STING = 6, "serpent-sting";
+        CONCUSSIVE_SHOT = 7, "concussive-shot";
+        RAPID_FIRE = 8, "rapid-fire";
+        FIREBOLT = 9, "firebolt";
+        FROST_NOVA = 10, "frost-nova";
+        ARCANE_BARRIER = 11, "arcane-barrier";
+        BLIZZARD = 12, "blizzard";
+        MUCK_BOLT = 13, "muck-bolt";
+        CRUDE_BANDAGE = 14, "crude-bandage";
+        CROSSBOW_BOLT = 15, "crossbow-bolt";
+        FIRE_BLAST = 16, "fire-blast";
+        CHARGE = 17, "charge";
+        STOMP = 18, "stomp";
+        PIERCING_SHOT = 19, "piercing-shot";
+        RICOCHET_SHOT = 20, "ricochet-shot";
+        FROST_BREATH = 21, "frost-breath";
+        LIGHTNING_BEAM = 22, "lightning-beam";
+        CHAIN_LIGHTNING = 23, "chain-lightning";
+        REDBRAND_WHIRL = 24, "redbrand-whirl";
+        /// The Redbrand Brute's slow, telegraphed overhead smash (#160).
+        OVERHEAD_SMASH = 25, "overhead-smash";
+        SHADOW_BOLT = 26, "shadow-bolt";
+        CORRUPTION = 27, "corruption";
+        DRAIN_LIFE = 28, "drain-life";
+        BONE_SHIELD = 29, "bone-shield";
+        SINISTER_STRIKE = 30, "sinister-strike";
+        POISONED_BLADE = 31, "poisoned-blade";
+        GOUGE = 32, "gouge";
+        ADRENALINE_RUSH = 33, "adrenaline-rush";
+        SMITE = 34, "smite";
+        RENEW = 35, "renew";
+        HOLY_BEAM = 36, "holy-beam";
+        DIVINE_SHIELD = 37, "divine-shield";
+        WRATH = 38, "wrath";
+        ENTANGLING_ROOTS = 39, "entangling-roots";
+        REJUVENATION = 40, "rejuvenation";
+        BARKSKIN = 41, "barkskin";
+        /// The Rogue's thrown weapons (#290).
+        THROWING_KNIFE = 42, "throwing-knife";
+        VENOM_FLASK = 43, "venom-flask";
+        BLASTING_BOMB = 44, "blasting-bomb";
+        RAISE_SKELETON = 45, "raise-skeleton";
+        /// The Druid's pet companion (#296).
+        CALL_COMPANION = 46, "call-companion";
+        /// Captain Ulric Thorn's telegraphed area attacks (#404 part 3).
+        REAVERS_SWEEP = 47, "reavers-sweep";
+        LAST_COMMAND = 48, "last-command";
+        /// The movement kit (#294).
+        HEROIC_LEAP = 51, "heroic-leap";
+        GRAPPLING_HOOK = 52, "grappling-hook";
+        BLINK = 53, "blink";
+        /// The Necromancer's corpse payoffs (#935).
+        RAISE_DEAD = 54, "raise-dead";
+        CORPSE_BURST = 55, "corpse-burst";
+        /// The Cleric's reckoning (#936).
+        DIVINE_RECKONING = 56, "divine-reckoning";
+        /// The Redbrand signaler's horn call for help (#952).
+        SIGNAL_HORN = 57, "signal-horn";
+        /// The Druid's wolf form (#957) and the bite it alone may use.
+        WOLF_FORM = 58, "wolf-form";
+        SAVAGE_BITE = 59, "savage-bite";
+        /// The bog toad's spat glob (#1000), a creature's shot.
+        BOG_SPIT = 60, "bog-spit";
+        /// The Rogue's thrown smoke cloud (#949).
+        SMOKE_BOMB = 61, "smoke-bomb";
+        /// The shared statuses class combos apply (#1771).
+        CHILLED = 62, "chilled";
+        EXPOSED = 63, "exposed";
+        JUDGED = 64, "judged";
+        BLEED = 65, "bleed";
+    }
 }
-
-/// The abilities code names by handle, with their string IDs; loading checks each pair.
-const HANDLES: [(&str, AbilityId); 65] = [
-    ("heroic-strike", ids::HEROIC_STRIKE),
-    ("shield-bash", ids::SHIELD_BASH),
-    ("rallying-cry", ids::RALLYING_CRY),
-    ("cleave", ids::CLEAVE),
-    ("aimed-shot", ids::AIMED_SHOT),
-    ("serpent-sting", ids::SERPENT_STING),
-    ("concussive-shot", ids::CONCUSSIVE_SHOT),
-    ("rapid-fire", ids::RAPID_FIRE),
-    ("firebolt", ids::FIREBOLT),
-    ("frost-nova", ids::FROST_NOVA),
-    ("arcane-barrier", ids::ARCANE_BARRIER),
-    ("blizzard", ids::BLIZZARD),
-    ("muck-bolt", ids::MUCK_BOLT),
-    ("crude-bandage", ids::CRUDE_BANDAGE),
-    ("crossbow-bolt", ids::CROSSBOW_BOLT),
-    ("fire-blast", ids::FIRE_BLAST),
-    ("charge", ids::CHARGE),
-    ("stomp", ids::STOMP),
-    ("piercing-shot", ids::PIERCING_SHOT),
-    ("ricochet-shot", ids::RICOCHET_SHOT),
-    ("frost-breath", ids::FROST_BREATH),
-    ("lightning-beam", ids::LIGHTNING_BEAM),
-    ("chain-lightning", ids::CHAIN_LIGHTNING),
-    ("redbrand-whirl", ids::REDBRAND_WHIRL),
-    ("overhead-smash", ids::OVERHEAD_SMASH),
-    ("shadow-bolt", ids::SHADOW_BOLT),
-    ("corruption", ids::CORRUPTION),
-    ("drain-life", ids::DRAIN_LIFE),
-    ("bone-shield", ids::BONE_SHIELD),
-    ("sinister-strike", ids::SINISTER_STRIKE),
-    ("poisoned-blade", ids::POISONED_BLADE),
-    ("gouge", ids::GOUGE),
-    ("adrenaline-rush", ids::ADRENALINE_RUSH),
-    ("smite", ids::SMITE),
-    ("renew", ids::RENEW),
-    ("holy-beam", ids::HOLY_BEAM),
-    ("divine-shield", ids::DIVINE_SHIELD),
-    ("wrath", ids::WRATH),
-    ("entangling-roots", ids::ENTANGLING_ROOTS),
-    ("rejuvenation", ids::REJUVENATION),
-    ("barkskin", ids::BARKSKIN),
-    ("throwing-knife", ids::THROWING_KNIFE),
-    ("venom-flask", ids::VENOM_FLASK),
-    ("blasting-bomb", ids::BLASTING_BOMB),
-    ("raise-skeleton", ids::RAISE_SKELETON),
-    ("call-companion", ids::CALL_COMPANION),
-    ("reavers-sweep", ids::REAVERS_SWEEP),
-    ("last-command", ids::LAST_COMMAND),
-    ("ice-wall", ids::ICE_WALL),
-    ("earth-pillar", ids::EARTH_PILLAR),
-    ("heroic-leap", ids::HEROIC_LEAP),
-    ("grappling-hook", ids::GRAPPLING_HOOK),
-    ("blink", ids::BLINK),
-    ("raise-dead", ids::RAISE_DEAD),
-    ("corpse-burst", ids::CORPSE_BURST),
-    ("divine-reckoning", ids::DIVINE_RECKONING),
-    ("signal-horn", ids::SIGNAL_HORN),
-    ("wolf-form", ids::WOLF_FORM),
-    ("savage-bite", ids::SAVAGE_BITE),
-    ("bog-spit", ids::BOG_SPIT),
-    ("smoke-bomb", ids::SMOKE_BOMB),
-    ("chilled", ids::CHILLED),
-    ("exposed", ids::EXPOSED),
-    ("judged", ids::JUDGED),
-    ("bleed", ids::BLEED),
-];
 
 /// Every ability, ordered by ID (row `i` has ID `i + 1`), with its string ID. It dereferences to
 /// the abilities.
@@ -266,38 +178,15 @@ impl Deref for AbilityCatalog {
 pub static ABILITY_CATALOG: LazyLock<AbilityCatalog> =
     LazyLock::new(|| load(sources::active()).expect("committed ability catalogue is valid"));
 
-/// `abilities/<class>.json`.
-fn class_path(stem: &str) -> String {
-    format!("abilities/{stem}.json")
-}
-
-/// The creature specials' path under `content/`.
-const CREATURES_PATH: &str = "greyhaven/abilities/creatures.json";
-
 /// The files the loader reads (#1591), in the order it reads them.
 pub(crate) fn files() -> Vec<File> {
-    let mut files: Vec<File> = CLASSES
-        .iter()
-        .map(|&(stem, text)| File::new(class_path(stem), "abilities", text, shape::<FileSource>))
-        .collect();
-    files.push(File::new(
-        CREATURES_PATH,
-        "abilities",
-        CREATURES,
-        shape::<FileSource>,
-    ));
-    files.push(File::new(
-        STATUSES_PATH,
-        "abilities",
-        STATUSES,
-        shape::<FileSource>,
-    ));
-    files.push(File::new(
-        FIGHT_PATH,
-        "abilities",
-        FIGHT,
-        shape::<FileSource>,
-    ));
+    let mut files = File::dir("abilities", "abilities", &CLASSES, shape::<FileSource>);
+    let named = [
+        (CREATURES_PATH, CREATURES),
+        (STATUSES_PATH, STATUSES),
+        (FIGHT_PATH, FIGHT),
+    ];
+    files.extend(named.map(|(path, text)| File::new(path, "abilities", text, shape::<FileSource>)));
     files
 }
 
@@ -307,25 +196,21 @@ pub(crate) fn files() -> Vec<File> {
 ///
 /// What the class or creature ability files get wrong, named by path.
 pub fn load(sources: Sources) -> Result<AbilityCatalog, String> {
-    let classes: Vec<(&str, &str)> = CLASSES
-        .iter()
-        .map(|&(stem, text)| (stem, sources.text(&class_path(stem), text)))
-        .collect();
     parse_catalog(
-        &classes,
+        &sources.dir("abilities", &CLASSES),
         sources.text(CREATURES_PATH, CREATURES),
         sources.text(STATUSES_PATH, STATUSES),
         sources.text(FIGHT_PATH, FIGHT),
     )
 }
 
-#[cfg(test)]
+#[cfg(feature = "schemas")]
 pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
     vec![("abilities", schemars::schema_for!(FileSource))]
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct FileSource {
     version: u32,
@@ -338,7 +223,7 @@ struct FileSource {
 /// ability names its learn level and cost, a creature's has neither, and a status (#1771) has
 /// no range either.
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct AbilitySource {
     id: u32,
@@ -369,7 +254,7 @@ struct AbilitySource {
 /// One combo (#1771): an optional condition and the payoffs it unlocks. Omitted payoffs are
 /// neutral.
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct ComboSource {
     /// The tooltip's name for it: `Shatter`.
@@ -404,7 +289,7 @@ struct ComboSource {
 /// A combo's condition: `{ "status": "root" }` (any caster's) or `{ "aura": "serpent-sting" }`
 /// (the caster's own).
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 enum WhenSource {
     Status(StatusSource),
@@ -413,7 +298,7 @@ enum WhenSource {
 
 /// An aura kind as content names it.
 #[derive(Clone, Copy, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 enum StatusSource {
     DamageOverTime,
@@ -450,7 +335,7 @@ impl StatusSource {
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 enum RangeSource {
     Melee,
@@ -461,7 +346,7 @@ enum RangeSource {
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 enum ProjectileSource {
     Arrow,
@@ -477,7 +362,7 @@ enum ProjectileSource {
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 enum TerrainSource {
     IceWall,
@@ -486,7 +371,7 @@ enum TerrainSource {
 
 /// [`AbilityEffect`]'s numbers, named by kind; ticks are authored in milliseconds.
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 enum EffectSource {
     WeaponStrike {
@@ -1141,14 +1026,16 @@ fn resolve_combos(
                 .by_key(key)
                 .ok_or_else(|| format!("a combo names no ability {key}"))
         };
+        let mut own_dot = false;
         let condition = match &source.when {
             None => None,
             Some(WhenSource::Status(status)) => Some(ComboCondition::Kind(status.kind())),
             Some(WhenSource::Aura(key)) => {
                 let aura = named(key)?;
-                if aura.aura().is_none() {
+                let Some(spec) = aura.aura() else {
                     return Err(format!("a combo looks for {key}, which leaves no aura"));
-                }
+                };
+                own_dot = spec.kind == AuraKind::DamageOverTime;
                 Some(ComboCondition::Own(aura.id))
             }
         };
@@ -1162,8 +1049,6 @@ fn resolve_combos(
                 Some(status.id)
             }
         };
-        let own_dot = matches!(condition, Some(ComboCondition::Own(id))
-            if ability_of(catalog, id).and_then(Ability::aura).is_some_and(|spec| spec.kind == AuraKind::DamageOverTime));
         if (source.consume || source.refresh) && condition.is_none() {
             return Err("a combo consumes or refreshes only what its condition found".into());
         }
@@ -1201,13 +1086,6 @@ fn resolve_combos(
     Ok(Box::leak(combos.into_boxed_slice()))
 }
 
-/// Row `id` of a catalogue still being built.
-fn ability_of(catalog: &AbilityCatalog, id: AbilityId) -> Option<&Ability> {
-    catalog
-        .abilities
-        .get(usize::try_from(id.get().checked_sub(1)?).ok()?)
-}
-
 /// One parsed row: its string ID, the ability without combos, and its combos' source.
 type Row = (&'static str, Ability, Vec<ComboSource>);
 
@@ -1215,9 +1093,7 @@ type Row = (&'static str, Ability, Vec<ComboSource>);
 fn parse_file(file: &str, text: &str, user: AbilityUser) -> Result<Vec<Row>, String> {
     let source: FileSource =
         serde_json::from_str(text).map_err(|error| format!("{file}: {error}"))?;
-    if source.version != 1 {
-        return Err(format!("{file}: unknown version {}", source.version));
-    }
+    crate::content::sources::version(source.version).map_err(|error| format!("{file}: {error}"))?;
     source
         .abilities
         .0
@@ -1241,13 +1117,10 @@ fn parse_catalog(
 ) -> Result<AbilityCatalog, String> {
     let mut rows = Vec::new();
     for &(stem, text) in classes {
-        let class = PlayerClass::VARIANTS
-            .iter()
-            .copied()
-            .find(|class| class.name() == stem)
-            .ok_or_else(|| format!("{stem}.json names no class"))?;
+        let class =
+            PlayerClass::from_name(stem).ok_or_else(|| format!("{stem}.json names no class"))?;
         rows.extend(parse_file(
-            &class_path(stem),
+            &format!("abilities/{stem}.json"),
             text,
             AbilityUser::Class(class),
         )?);
@@ -1286,7 +1159,7 @@ fn parse_catalog(
             .map_err(|error| format!("{}: {error}", catalog.keys[index]))?;
         catalog.abilities[index].combos = resolved;
     }
-    for (key, id) in HANDLES {
+    for &(key, id) in ids::HANDLES {
         if catalog.key(id) != Some(key) {
             return Err(format!("code names ability {} {key}", id.get()));
         }
@@ -1297,21 +1170,10 @@ fn parse_catalog(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use strum::VariantArray;
 
     #[test]
-    fn the_class_list_matches_the_directory() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../content/abilities");
-        let mut listed: Vec<String> = std::fs::read_dir(path)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
-            .map(|path| path.file_stem().unwrap().to_string_lossy().into_owned())
-            .filter(|stem| stem != "statuses")
-            .collect();
-        listed.sort();
-        let mut compiled: Vec<String> = CLASSES.iter().map(|(stem, _)| (*stem).into()).collect();
-        compiled.sort();
-        assert_eq!(listed, compiled);
+    fn every_class_has_a_file() {
         assert_eq!(CLASSES.len(), PlayerClass::VARIANTS.len());
     }
 

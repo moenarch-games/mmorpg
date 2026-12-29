@@ -48,15 +48,14 @@ function Previews({ token, project, revision }: { token: string; project: string
   );
 }
 
-/** The panel in the 3D review's place. `previews` is false only in tests without a studio. */
-export function ViewerFallback({ token, project, revision, kind, reason, onRetry, previews = true }: {
+/** The panel in the 3D review's place. */
+export function ViewerFallback({ token, project, revision, kind, reason, onRetry }: {
   token: string;
   project: string;
   revision: Revision;
   kind: FallbackKind;
   reason: string;
   onRetry: () => void;
-  previews?: boolean;
 }) {
   return (
     <section className="review3d viewer-fallback" aria-labelledby="viewer-heading" data-testid="viewer-fallback">
@@ -77,7 +76,7 @@ export function ViewerFallback({ token, project, revision, kind, reason, onRetry
         <button type="button" className="primary" onClick={onRetry} data-testid="viewer-retry">Retry the 3D view</button>
       </div>
       <h4>Submitted previews</h4>
-      {previews ? <Previews token={token} project={project} revision={revision} /> : null}
+      <Previews token={token} project={project} revision={revision} />
     </section>
   );
 }

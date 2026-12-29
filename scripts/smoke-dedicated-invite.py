@@ -32,15 +32,10 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-from harness import POSTGRES_IMAGE, ROOT, free_port, host_env, postgres_port
+from harness import (POSTGRES_IMAGE, ROOT, debug_directory, free_port, host_env, localhost_certificate, migrate,
+                     postgres_port, stop_process, wait_for, wait_postgres)
 
 SERVING_LOGIN = "mmorpg_dedicated"
-
-
-def target(directory):
-    result = subprocess.check_output(["cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"],
-                                     cwd=directory, timeout=60)
-    return Path(json.loads(result)["target_directory"]) / "debug"
 
 
 def main():
@@ -56,9 +51,9 @@ def main():
                        cwd=root, check=True, timeout=1800)
         subprocess.run(["cargo", "build", "--locked", "--bin", "multiplayer-setup-service"], cwd=setup,
                        check=True, timeout=600)
-    host_binary = target(root) / "mmorpg-zone-host"
-    probe = target(root) / "examples" / "hosted-client-probe"
-    api = target(setup) / "multiplayer-setup-service"
+    host_binary = debug_directory() / "mmorpg-zone-host"
+    probe = debug_directory() / "examples" / "hosted-client-probe"
+    api = debug_directory(setup) / "multiplayer-setup-service"
     temporary_root = root / "target" / "dedicated-invite-tmp"
     temporary_root.mkdir(parents=True, exist_ok=True)
     directory = Path(tempfile.mkdtemp(prefix="world-", dir=temporary_root))
@@ -85,40 +80,22 @@ def main():
             raise RuntimeError(f"probe failed ({process.returncode}); see {directory}")
         return [json.loads(line) for line in output.splitlines() if line.startswith("{")]
 
-    def wait_for(predicate, timeout, description):
-        deadline = time.monotonic() + timeout
-        while True:
-            value = predicate()
-            if value:
-                return value
-            if time.monotonic() >= deadline:
-                raise TimeoutError(f"timed out waiting for {description}; see {directory}")
-            time.sleep(0.2)
-
     try:
         db_port = free_port()
         container = f"mmorpg-pg-1353-{os.getpid()}"
         subprocess.run(["docker", "run", "-d", "--rm", "--name", container, "-e", "POSTGRES_PASSWORD=smoke",
                         "-e", "POSTGRES_DB=mmorpg", *postgres_port(db_port), POSTGRES_IMAGE],
                        check=True, capture_output=True, timeout=120)
-        wait_for(lambda: subprocess.run(["docker", "exec", container, "pg_isready", "-U", "postgres", "-d",
-                                         "mmorpg", "-h", "127.0.0.1"], capture_output=True).returncode == 0,
-                 60, "PostgreSQL")
+        wait_postgres(container)
         clean = {key: value for key, value in os.environ.items() if not key.startswith("MMORPG_")}
-        subprocess.run([str(host_binary)], env=dict(clean, MMORPG_PERSISTENCE_MODE="migrate",
-                       MMORPG_MIGRATION_DATABASE_URL=f"postgres://postgres:smoke@127.0.0.1:{db_port}/mmorpg"),
-                       check=True, capture_output=True, timeout=120)
+        migrate(host_binary, f"postgres://postgres:smoke@127.0.0.1:{db_port}/mmorpg")
         subprocess.run(["docker", "exec", container, "psql", "-U", "postgres", "-d", "mmorpg", "-v",
                         "ON_ERROR_STOP=1", "-c", f"CREATE ROLE {SERVING_LOGIN} LOGIN PASSWORD 'serve' "
                         "IN ROLE mmorpg_zone_coordinator, mmorpg_zone_journal"],
                        check=True, capture_output=True, timeout=60)
         database = f"postgres://{SERVING_LOGIN}:serve@127.0.0.1:{db_port}/mmorpg"
 
-        certificate, key = directory / "cert.pem", directory / "key.pem"
-        subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
-                        "-nodes", "-keyout", str(key), "-out", str(certificate), "-days", "2", "-subj",
-                        "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1"],
-                       check=True, capture_output=True, timeout=60)
+        certificate, key = localhost_certificate(directory)
 
         setup_port = free_port()
         endpoint = f"http://127.0.0.1:{setup_port}"
@@ -127,7 +104,7 @@ def main():
                                TURN_URLS=f"turn:127.0.0.1:{free_port()}?transport=tcp",
                                TURN_SHARED_SECRET=secrets.token_hex(16)), "setup")
         wait_for(lambda: subprocess.run(["curl", "-sf", f"{endpoint}/health"], capture_output=True).returncode == 0,
-                 30, "setup service")
+                 30, f"setup service; see {directory}")
 
         session = dict(clean, MMORPG_TEST_SETUP_ENDPOINT=endpoint, MMORPG_WEBRTC_BIND_IP="127.0.0.1")
         serving = dict(session, **host_env(
@@ -149,7 +126,7 @@ def main():
 
         def start_host():
             host = spawn([str(host_binary)], serving, "host")
-            link = wait_for(lambda: (status() or {}).get("invitation"), 90, "a registered world link")
+            link = wait_for(lambda: (status() or {}).get("invitation"), 90, f"a registered world link; see {directory}")
             return host, link
 
         def stop_host(host):
@@ -163,7 +140,7 @@ def main():
             process = spawn([str(probe), "visit", slot, link, str(seconds)], guest_env(slot), f"guest-{slot}", True)
             if approve:
                 pending = wait_for(lambda: [g for g in (status() or {"guests": []})["guests"] if g["pending"]],
-                                   60, f"{slot}'s admission request")
+                                   60, f"{slot}'s admission request; see {directory}")
                 assert len(pending) == 1
                 owner("approve", pending[0]["code"])
             return process
@@ -249,12 +226,7 @@ def main():
         print(json.dumps({"passed": True, "receipts": receipts, "directory": str(directory)}, indent=1))
     finally:
         for process in processes:
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=30)
-                except subprocess.TimeoutExpired:
-                    process.kill()
+            stop_process(process, 30)
         for log in logs:
             log.close()
         if container:

@@ -54,7 +54,7 @@ use physics_engine::{BodyId as EngineId, CollisionLayers3d};
 use super::mover_grid::MoverGrid;
 use super::shared::{
     BOULDER_ANGULAR_DAMPING, BOULDER_DENSITY, BOULDER_LINEAR_DAMPING, Dynamic, RISER_REACH_UNITS,
-    TICKS_PER_SECOND, comes_to_rest, nearby, over_open_floor,
+    TICKS_PER_SECOND, admit, comes_to_rest, moving_mut, nearby, over_open_floor, platform_mut,
 };
 use super::{
     Aabb, BodyId, CONTACT_OFFSET_UNITS, DebrisBody, GroundedWork, Kind, PhysicsError, PieceMedium,
@@ -569,7 +569,6 @@ impl Shapes {
     }
 }
 
-/// Prepares `body`'s authored geometry, as the engine's own admission would.
 /// Authored shapes this process prepared ([`shape_preparations`]).
 static PREPARATIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -579,6 +578,7 @@ pub(super) fn shape_preparations() -> u64 {
     PREPARATIONS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Prepares `body`'s authored geometry, as the engine's own admission would.
 fn prepare_source(body: &RigidBody) -> Result<(ShapeSource, PreparedShape), PhysicsError> {
     PREPARATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let failed = |failure| engine_error("prepare authored body", failure);
@@ -640,23 +640,16 @@ const ROCK_PREPARATION_WORK: usize = 64;
 /// that dips below it masks it out (#667, [`super::shared::over_open_floor`]).
 const FLOOR_LAYER: u32 = 1 << 1;
 
-/// `body`'s engine body in a dynamic-piece world: the floor on its own layer.
-fn response_body(body: &RigidBody) -> Body {
-    let mut engine = engine_body(body);
-    if matches!(body.kind, Kind::Floor) {
-        engine.layers = CollisionLayers3d::new(FLOOR_LAYER, u32::MAX);
-    }
-    engine
-}
-
 /// [`insert_response_body`] into a dynamic-piece lane, the floor on its own layer.
 fn insert_lane_body(
     engine: &mut physics_engine::approximate::World,
     body: &RigidBody,
 ) -> Result<EngineId, PhysicsError> {
     if matches!(body.kind, Kind::Floor) {
+        let mut floor = engine_body(body);
+        floor.layers = static_layers(body);
         return engine
-            .add_body(response_body(body))
+            .add_body(floor)
             .map_err(|failure| engine_error("add lane floor", failure));
     }
     insert_response_body(engine, body)
@@ -686,7 +679,7 @@ fn piece_layers(open_floor: bool, debris: bool) -> CollisionLayers3d {
 /// A static lane body's own layers: the floor's, else every layer.
 fn static_layers(body: &RigidBody) -> CollisionLayers3d {
     if matches!(body.kind, Kind::Floor) {
-        response_body(body).layers
+        CollisionLayers3d::new(FLOOR_LAYER, u32::MAX)
     } else {
         CollisionLayers3d::ALL
     }
@@ -750,17 +743,7 @@ fn engine_body(body: &RigidBody) -> Body {
 
 impl World {
     pub fn add_body(&mut self, body: RigidBody) -> Result<(), PhysicsError> {
-        if self.bodies.contains_key(&body.id) {
-            return Err(error(format!("physics body {} already exists", body.id.0)));
-        }
-        if body
-            .position
-            .iter()
-            .chain(&body.velocity)
-            .any(|value| !value.is_finite())
-        {
-            return Err(error("physics body state must be finite"));
-        }
+        admit(&self.bodies, &body)?;
         let handle = self.insert(&body)?;
         self.handles.insert(body.id, handle);
         self.track(&body, true);
@@ -804,11 +787,7 @@ impl World {
 
     pub fn set_position(&mut self, id: BodyId, position: Vec3i) -> Result<(), PhysicsError> {
         let position = exact(position);
-        let body = self
-            .bodies
-            .get_mut(&id)
-            .filter(|body| body.is_moving())
-            .ok_or_else(|| error(format!("moving physics body {} is missing", id.0)))?;
+        let body = moving_mut(&mut self.bodies, id)?;
         if body.position == position {
             return Ok(());
         }
@@ -821,36 +800,48 @@ impl World {
             .map_err(|failure| engine_error("set_kinematic_position", failure))
     }
 
-    fn platform_mut(&mut self, id: BodyId) -> Result<&mut RigidBody, PhysicsError> {
-        self.bodies
-            .get_mut(&id)
-            .filter(|body| body.is_platform())
-            .ok_or_else(|| error(format!("platform body {} is missing", id.0)))
-    }
-
     pub fn move_platform(&mut self, id: BodyId, to: Vec3i) -> Result<(), PhysicsError> {
-        let platform = self.platform_mut(id)?;
+        let platform = platform_mut(&mut self.bodies, id)?;
         let to = exact(to);
         platform.velocity = [0, 1, 2].map(|axis| to[axis] - platform.position[axis]);
         Ok(())
     }
 
     pub fn place_platform(&mut self, id: BodyId, to: Vec3i) -> Result<(), PhysicsError> {
-        let platform = self.platform_mut(id)?;
+        let platform = platform_mut(&mut self.bodies, id)?;
         let by = [0, 1, 2].map(|axis| exact(to)[axis] - platform.position[axis]);
         self.shift_platform(id, by)
     }
 
     /// Moves platform `id`'s static box by `by`, in place (`set_static_position`).
     fn shift_platform(&mut self, id: BodyId, by: [f32; 3]) -> Result<(), PhysicsError> {
-        let platform = self.platform_mut(id)?;
+        let platform = platform_mut(&mut self.bodies, id)?;
         for (axis, delta) in platform.position.iter_mut().zip(by) {
             *axis += delta;
         }
         platform.velocity = [0.0; 3];
         let position = platform.position;
-        let (_, half) = platform_box(platform);
         let before = [0, 1, 2].map(|axis| position[axis] - by[axis]);
+        self.shift_static(id, before)
+    }
+
+    pub fn move_fixed(&mut self, id: BodyId, to: Vec3i) -> Result<(), PhysicsError> {
+        let body = self
+            .bodies
+            .get_mut(&id)
+            .filter(|body| matches!(body.kind, Kind::Fixed) && body.mesh.is_none())
+            .ok_or_else(|| error(format!("fixed physics body {} is missing", id.0)))?;
+        let before = std::mem::replace(&mut body.position, exact(to));
+        // The support answers are cast afresh, as after a replacement: a move reports a body
+        // pressed into geometry grounded where a cast from its pose, a restored zone's answer,
+        // may not.
+        self.probes.get_mut().support.clear();
+        self.shift_static(id, before)
+    }
+
+    /// Moves the engine's static box of body `id` from `before` to the body's position, in place.
+    fn shift_static(&mut self, id: BodyId, before: [f32; 3]) -> Result<(), PhysicsError> {
+        let (position, half) = platform_box(&self.bodies[&id]);
         let handle = self.handles[&id];
         self.static_changed(id);
         let revision = self.engine.static_revision();
@@ -861,10 +852,10 @@ impl World {
         Ok(())
     }
 
-    /// Keeps the cached ground probes and support tests a platform's shift cannot have changed
-    /// (#1869).
+    /// Keeps the cached ground probes and support tests that moving a static box (a platform's
+    /// #1869, a walking NPC's) cannot have changed.
     /// The shift raised the engine's static revision from `revision`, which every cached answer
-    /// is keyed by, but it changed the static geometry only inside the platform's box `before`
+    /// is keyed by, but it changed the static geometry only inside the box `before`
     /// and after it. An answer that held at `revision` for a pose out of reach of both boxes
     /// ([`near_platform`]) is the answer a fresh cast would give now, so it is carried to the new
     /// revision; one within reach stays behind and is cast again. Without this, one lift
@@ -908,18 +899,9 @@ impl World {
             QueryPose::new(collider(body), lifted(body.collider_centre())),
             Vector(0.0, -reach, 0.0),
         );
-        let filter = QueryFilter {
-            exclude: Some(self.handles[&body.id]),
-            ..QueryFilter::default()
-        };
-        let mut probes = self.probes.lock();
-        let hits = &mut probes.hits;
-        hits.clear();
-        self.engine
-            .cast_shape(cast, filter, hits)
-            .map_err(|failure| engine_error("platform support cast", failure))?;
+        let probes = self.cast_past(body, cast, "platform support cast")?;
         let min_up = libm::cosf(self.settings.max_slope);
-        Ok(hits.iter().any(|hit| {
+        Ok(probes.hits.iter().any(|hit| {
             hit.body == target
                 && (hit.starts_overlapping || hit.normal.1 >= min_up)
                 && hit.fraction * reach <= predict
@@ -927,36 +909,30 @@ impl World {
     }
 
     pub fn set_velocity(&mut self, id: BodyId, velocity: Vec3i) -> Result<(), PhysicsError> {
-        let body = self
-            .bodies
-            .get_mut(&id)
-            .filter(|body| body.is_moving())
-            .ok_or_else(|| error(format!("moving physics body {} is missing", id.0)))?;
-        body.velocity = from_subunits(velocity);
+        moving_mut(&mut self.bodies, id)?.velocity = from_subunits(velocity);
         Ok(())
     }
 
     /// Step-up for walking moves, and following ground down as far as it climbs (#1640,
     /// [`Self::step_down`]). The engine's own 5 cm snap stays for every move, so a fall or a
     /// jump is never pulled down a step.
-    #[allow(clippy::cast_precision_loss, clippy::unnecessary_wraps)]
-    pub fn set_step_up(&mut self, step_up: Option<StepUp>) -> Result<(), PhysicsError> {
+    #[allow(clippy::cast_precision_loss)]
+    pub fn set_step_up(&mut self, step_up: Option<StepUp>) {
         self.autostep = step_up.map(|step| Autostep {
             max_height: step.max_height as f32,
             min_width: step.min_width as f32,
         });
-        Ok(())
     }
 
     /// With step-up on (#1640), after a batch of moves: weightless bodies keep their own
     /// vertical motion ([`Self::unsnap_weightless`]) and walks follow steps down
     /// ([`Self::follow_steps_down`]).
     fn step_down(&mut self, moves: &[CharacterMove], walks: &[bool]) -> Result<(), PhysicsError> {
-        if self.autostep.is_none() {
+        let Some(step) = self.autostep else {
             return Ok(());
-        }
+        };
         self.unsnap_weightless(moves)?;
-        self.follow_steps_down(walks)
+        self.follow_steps_down(walks, step)
     }
 
     /// Takes back the engine's own snap to ground from a weightless body's move (#1640): a
@@ -974,20 +950,12 @@ impl World {
             if !result.grounded || snapped <= 1.0e-3 {
                 continue;
             }
-            let Some(body) = self.bodies.get_mut(&id).filter(|body| body.weightless) else {
+            if !self.bodies.get(&id).is_some_and(|body| body.weightless) {
                 continue;
-            };
+            }
             let lift = snapped.min(reach);
-            body.position[1] += lift;
-            let (position, centre) = (body.position, body.collider_centre());
-            self.movers_by_cell.moved(id, position);
-            self.probes.get_mut().support.remove(&id);
-            if let Err(failure) = self
-                .engine
-                .set_kinematic_position(result.body, lifted(centre))
-                .map_err(|failure| engine_error("set_kinematic_position", failure))
-            {
-                outcome = Err(failure);
+            outcome = self.shift_moved(id, result.body, lift);
+            if outcome.is_err() {
                 break;
             }
             result.translation.1 += lift;
@@ -997,14 +965,23 @@ impl World {
         outcome
     }
 
+    /// Shifts the just-moved body `id` by `by` along Y and tells the engine.
+    fn shift_moved(&mut self, id: BodyId, handle: EngineId, by: f32) -> Result<(), PhysicsError> {
+        let body = self.bodies.get_mut(&id).expect("a moved body is known");
+        body.position[1] += by;
+        let (position, centre) = (body.position, body.collider_centre());
+        self.movers_by_cell.moved(id, position);
+        self.probes.get_mut().support.remove(&id);
+        self.engine
+            .set_kinematic_position(handle, lifted(centre))
+            .map_err(|failure| engine_error("set_kinematic_position", failure))
+    }
+
     /// Follows a walk down a step (#1640): a walking move that left its support without rising
     /// sets the body down on walkable static support within the step height below, as the
     /// engine's snap to ground would with that reach, and reports it grounded. Only walks:
     /// a swimmer, a fall or a jump keeps its own vertical motion.
-    fn follow_steps_down(&mut self, walks: &[bool]) -> Result<(), PhysicsError> {
-        let Some(step) = self.autostep else {
-            return Ok(());
-        };
+    fn follow_steps_down(&mut self, walks: &[bool], step: Autostep) -> Result<(), PhysicsError> {
         let mut results = std::mem::take(&mut self.results);
         let mut outcome = Ok(());
         for (result, _) in results
@@ -1021,19 +998,8 @@ impl World {
                     break;
                 }
             };
-            let Some(body) = self.bodies.get_mut(&id) else {
-                continue;
-            };
-            body.position[1] -= gap;
-            let (position, centre) = (body.position, body.collider_centre());
-            self.movers_by_cell.moved(id, position);
-            self.probes.get_mut().support.remove(&id);
-            if let Err(failure) = self
-                .engine
-                .set_kinematic_position(result.body, lifted(centre))
-                .map_err(|failure| engine_error("set_kinematic_position", failure))
-            {
-                outcome = Err(failure);
+            outcome = self.shift_moved(id, result.body, -gap);
+            if outcome.is_err() {
                 break;
             }
             result.translation.1 -= gap;
@@ -1052,22 +1018,12 @@ impl World {
     }
 
     pub fn set_weightless(&mut self, id: BodyId, weightless: bool) -> Result<(), PhysicsError> {
-        let body = self
-            .bodies
-            .get_mut(&id)
-            .filter(|body| body.is_moving())
-            .ok_or_else(|| error(format!("moving physics body {} is missing", id.0)))?;
-        body.weightless = weightless;
+        moving_mut(&mut self.bodies, id)?.weightless = weightless;
         Ok(())
     }
 
     pub fn set_asleep(&mut self, id: BodyId, asleep: bool) -> Result<(), PhysicsError> {
-        let body = self
-            .bodies
-            .get_mut(&id)
-            .filter(|body| body.is_moving())
-            .ok_or_else(|| error(format!("moving physics body {} is missing", id.0)))?;
-        body.asleep = asleep;
+        moving_mut(&mut self.bodies, id)?.asleep = asleep;
         Ok(())
     }
 
@@ -1121,18 +1077,13 @@ fn prepare(terrain: &crate::Terrain) -> Prepared {
                 .iter()
                 .map(|patch| patch_heightfield(terrain, patch)),
         )
-        .map(|desc| {
-            // Content validation already bounds the grid; an engine refusal is a broken
-            // invariant.
-            PreparedHeightfield::new(&desc).expect("validated terrain is a valid heightfield")
-        })
+        .map(|desc| prepare_field(&desc))
         .collect()
 }
 
-/// Prepares `terrain` as a heightfield now, so the next world laid on it ([`World::set_terrain`])
-/// reuses it (#855: the browser does this in an idle moment before entering the world).
-pub(super) fn prepare_terrain(terrain: &crate::Terrain) {
-    drop(prepared_heightfield(terrain));
+/// Content validation already bounds the grid; an engine refusal is a broken invariant.
+fn prepare_field(desc: &HeightfieldDesc) -> PreparedHeightfield {
+    PreparedHeightfield::new(desc).expect("validated terrain is a valid heightfield")
 }
 
 /// A terrain being prepared a part at a time ([`prepare_terrain_part`]).
@@ -1148,8 +1099,8 @@ struct PartlyPrepared {
 static PARTLY: Mutex<Option<PartlyPrepared>> = Mutex::new(None);
 
 /// Prepares the next part of `terrain` (#1919): the grid's description, the grid, then one fine
-/// patch, each a part of [`prepare_terrain`] (the grid alone about 60 % of it). The last part
-/// makes the prepared terrain what [`prepare_terrain`] makes, for every world laid on it.
+/// patch, the grid alone about 60 % of the work. The last part makes the prepared terrain what
+/// [`prepared_heightfield`] gives every world laid on it.
 /// Returns whether `terrain` is prepared.
 pub(super) fn prepare_terrain_part(terrain: &crate::Terrain) -> bool {
     let known = PREPARED
@@ -1169,21 +1120,17 @@ pub(super) fn prepare_terrain_part(terrain: &crate::Terrain) -> bool {
             fields: Vec::new(),
         }),
     };
-    let prepare = |desc: &HeightfieldDesc| {
-        // Content validation already bounds the grid; an engine refusal is a broken invariant.
-        PreparedHeightfield::new(desc).expect("validated terrain is a valid heightfield")
-    };
     if state.fields.is_empty() {
         match state.grid.take() {
             None => state.grid = Some(heightfield(terrain)),
-            Some(grid) => state.fields.push(prepare(&grid)),
+            Some(grid) => state.fields.push(prepare_field(&grid)),
         }
         return false;
     }
     if let Some(patch) = terrain.patches.get(state.fields.len() - 1) {
         state
             .fields
-            .push(prepare(&patch_heightfield(terrain, patch)));
+            .push(prepare_field(&patch_heightfield(terrain, patch)));
         return false;
     }
     let fields: Prepared = std::mem::take(&mut state.fields).into();
@@ -1343,15 +1290,26 @@ impl World {
                     // above the body's centre; any other one's rise is zero, which leaves its
                     // position exact.
                     let rise = body.rise();
-                    body.position = self
+                    let left = self
                         .engine
                         .body(result.body)
-                        .map(|engine| {
-                            let [x, y, z] = lowered(engine.position);
-                            [x, y - rise, z]
-                        })
+                        .map(|engine| engine.position)
                         .ok_or_else(|| error("moved engine body vanished"))?;
+                    let [x, y, z] = lowered(left);
+                    body.position = [x, y - rise, z];
                     self.movers_by_cell.moved(id, body.position);
+                    // The body's position is canonical, the engine's pose is not: where the
+                    // offsets between them round (a low capsule under a centre past a power of
+                    // two), the engine goes on from the pose a restored body gets, and its
+                    // support is cast from there (#1951).
+                    let own = lifted(body.collider_centre());
+                    if own != left {
+                        self.engine
+                            .set_kinematic_position(result.body, own)
+                            .map_err(|failure| engine_error("set_kinematic_position", failure))?;
+                        support.remove(&id);
+                        continue;
+                    }
                 }
                 // The move's grounded result is the engine's support test at the pose it left,
                 // [`World::grounded`]'s own test, so it answers until that would differ.
@@ -1371,8 +1329,9 @@ impl World {
     }
 
     /// Advances one tick like the Rapier backend: gravity unless grounded and not rising, one
-    /// character move per moving body (all in one batch), then landing or a ceiling ends the
-    /// vertical velocity and the horizontal velocity becomes what the move realized.
+    /// character move per moving body (all in one batch), then landing, a ceiling or a fall that
+    /// moved nowhere (#1893) ends the vertical velocity and the horizontal velocity becomes what
+    /// the move realized.
     ///
     /// Moving platforms (#56) carry the units standing on them that are not rising, as on the
     /// Rapier backend: a platform's displacement is added to each rider's move, a platform that
@@ -1456,7 +1415,7 @@ impl World {
                         cached.gap
                     }
                     _ => {
-                        let gap = self.probe_ground_gap(body)?;
+                        let gap = self.probe_gap(body, GROUND_PREDICTION_UNITS)?;
                         ground_gaps.insert(
                             body.id,
                             GroundGap {
@@ -1545,8 +1504,14 @@ impl World {
         let mut moved_bodies = 0;
         for ((id, mut velocity), result) in velocities.iter().copied().zip(&self.results) {
             let moved = array(result.translation);
+            // A fall that realized no movement at all is held where it is (a body between a
+            // steep edge and the units around it, #1893): it ends like a landing, or the body
+            // would gather fall speed on the spot without limit.
+            let held =
+                velocity[1] < 0.0 && moved == [0.0; 3] && result.depenetration == Vector::ZERO;
             if (result.grounded && velocity[1] <= 0.0)
                 || (velocity[1] > 0.0 && moved[1] < velocity[1] - CEILING_TOLERANCE_UNITS)
+                || held
             {
                 velocity[1] = 0.0;
             }
@@ -1652,10 +1617,6 @@ impl World {
         Ok(hit.is_some_and(|hit| hit.fraction * reach * hit.normal.1 <= predict))
     }
 
-    fn probe_ground_gap(&self, body: &RigidBody) -> Result<Option<f32>, PhysicsError> {
-        self.probe_gap(body, GROUND_PREDICTION_UNITS)
-    }
-
     /// The gap to walkable static support within `depth` (units) beyond the contact offset
     /// below `body`.
     fn probe_gap(&self, body: &RigidBody, depth: f32) -> Result<Option<f32>, PhysicsError> {
@@ -1684,31 +1645,44 @@ impl World {
         down: Vector,
     ) -> Result<Option<QueryHit>, PhysicsError> {
         let cast = ShapeCast::new(QueryPose::new(shape, lifted(body.collider_centre())), down);
-        let filter = QueryFilter {
-            exclude: Some(self.handles[&body.id]),
-            ..QueryFilter::default()
-        };
-        let mut probes = self.probes.lock();
-        let hits = &mut probes.hits;
-        hits.clear();
-        self.engine
-            .cast_shape(cast, filter, hits)
-            .map_err(|failure| engine_error("grounded cast", failure))?;
+        let probes = self.cast_past(body, cast, "grounded cast")?;
         let open = self.open_floor(body);
-        Ok(hits.iter().find_map(|hit| {
+        Ok(probes.hits.iter().find_map(|hit| {
             (Some(hit.body) != open
                 && (hit.starts_overlapping || hit.normal.1 > 0.0)
-                && self
-                    .games
-                    .get(&hit.body.to_bits())
-                    .and_then(|game| self.bodies.get(game))
-                    .is_none_or(|body| !body.is_moving()))
+                && self.is_no_unit(hit))
             // Up within the slope limit and, on a mesh or terrain, some face at the touched
             // point too, so a palisade stake's tip or a crease of two steep terrain faces is
             // no ground (physics-engine #603, #683, #1580).
             .then(|| self.engine.support_of(hit, cast, self.settings.max_slope))
             .flatten()
         }))
+    }
+
+    /// Every hit of `cast` but `body`'s own, in the reused hit buffer.
+    fn cast_past(
+        &self,
+        body: &RigidBody,
+        cast: ShapeCast,
+        what: &str,
+    ) -> Result<MutexGuard<'_, Probes>, PhysicsError> {
+        let filter = QueryFilter {
+            exclude: Some(self.handles[&body.id]),
+            ..QueryFilter::default()
+        };
+        let mut probes = self.probes.lock();
+        probes.hits.clear();
+        self.engine
+            .cast_shape(cast, filter, &mut probes.hits)
+            .map_err(|failure| engine_error(what, failure))?;
+        Ok(probes)
+    }
+
+    fn is_no_unit(&self, hit: &QueryHit) -> bool {
+        self.games
+            .get(&hit.body.to_bits())
+            .and_then(|game| self.bodies.get(game))
+            .is_none_or(|body| !body.is_moving())
     }
 
     /// Whether a static face too steep to stand on lies just ahead of `body` along its
@@ -1735,30 +1709,17 @@ impl World {
             ),
             ahead,
         );
-        let filter = QueryFilter {
-            exclude: Some(self.handles[&body.id]),
-            ..QueryFilter::default()
-        };
-        let mut probes = self.probes.lock();
-        let hits = &mut probes.hits;
-        hits.clear();
-        self.engine
-            .cast_shape(cast, filter, hits)
-            .map_err(|failure| engine_error("riser cast", failure))?;
+        let probes = self.cast_past(body, cast, "riser cast")?;
         let min_up = libm::cosf(self.settings.max_slope);
         let (forward_x, forward_z) = (x / length, z / length);
-        Ok(hits.iter().any(|hit| {
+        Ok(probes.hits.iter().any(|hit| {
             let Vector(nx, ny, nz) = hit.normal;
             // Head-on within 45°: a walk along a wall is not slowed into a step.
             let facing = -(nx * forward_x + nz * forward_z);
             ny < min_up
                 && facing >= std::f32::consts::FRAC_1_SQRT_2 * libm::hypotf(nx, nz)
                 && facing > 0.0
-                && self
-                    .games
-                    .get(&hit.body.to_bits())
-                    .and_then(|game| self.bodies.get(game))
-                    .is_none_or(|body| !body.is_moving())
+                && self.is_no_unit(hit)
         }))
     }
 
@@ -1961,63 +1922,20 @@ impl World {
             })
     }
 
-    /// Debris (#288): free pieces keyed by their game identities `ids`.
-    pub fn step_debris(
+    /// [`Self::try_step_pieces`]; a failed step (#1151) moves none, and the zone reports it from
+    /// its tick.
+    pub fn step_pieces(
         &mut self,
-        debris: &mut [DebrisBody],
-        ids: &[u32],
+        pieces: &mut [DebrisBody],
+        ids: Option<&[u32]>,
         settle: &[bool],
-        media: &[Option<PieceMedium>],
+        options: &Dynamic<'_>,
     ) -> usize {
-        let options = Dynamic {
-            media,
-            ..Dynamic::default()
-        };
-        self.step_pieces(debris, Some(ids), settle, &options)
-            .unwrap_or_else(|failure| self.piece_failure(failure))
-    }
-
-    /// Movable props are upright boxes stopped by units' capsules.
-    pub fn step_props(
-        &mut self,
-        props: &mut [DebrisBody],
-        exclude: &[BodyId],
-        media: &[Option<PieceMedium>],
-    ) -> usize {
-        let settle = vec![true; props.len()];
-        let options = Dynamic {
-            upright: true,
-            units_block: true,
-            exclude,
-            media,
-        };
-        self.step_pieces(props, None, &settle, &options)
-            .unwrap_or_else(|failure| self.piece_failure(failure))
-    }
-
-    /// Rolling boulders (#299): free spheres; only slow ones stop at units.
-    pub fn step_boulders(
-        &mut self,
-        boulders: &mut [DebrisBody],
-        exclude: &[BodyId],
-        units_block: bool,
-        media: &[Option<PieceMedium>],
-    ) -> usize {
-        let settle = vec![true; boulders.len()];
-        let options = Dynamic {
-            upright: false,
-            units_block,
-            exclude,
-            media,
-        };
-        self.step_pieces(boulders, None, &settle, &options)
-            .unwrap_or_else(|failure| self.piece_failure(failure))
-    }
-
-    /// A failed piece step (#1151): none moved, and the zone reports it from its tick.
-    fn piece_failure(&mut self, failure: PhysicsError) -> usize {
-        self.probes.get_mut().failure.get_or_insert(failure);
-        0
+        self.try_step_pieces(pieces, ids, settle, options)
+            .unwrap_or_else(|failure| {
+                self.probes.get_mut().failure.get_or_insert(failure);
+                0
+            })
     }
 
     /// The first engine query or piece-step failure since the last call (#1151), cleared:
@@ -2031,10 +1949,6 @@ impl World {
         self.probes.lock().grounded
     }
 
-    fn has_authored_geometry(&self) -> bool {
-        self.authored > 0
-    }
-
     /// The solver passes a moving piece takes beyond the lane's one (physics-engine #521):
     /// upright props none; tumbling debris and boulders four passes in all in an authored zone
     /// and the engine's default eight in a primitive one, where four let a panel momentarily
@@ -2043,7 +1957,7 @@ impl World {
     fn extra_iterations(&self, upright: bool) -> u8 {
         if upright {
             0
-        } else if self.has_authored_geometry() {
+        } else if self.authored > 0 {
             AUTHORED_PASSES - 1
         } else {
             Config::default().velocity_iterations - 1
@@ -2110,7 +2024,7 @@ impl World {
     /// boundary. `ids` (debris) are the pieces' game identities, ascending with the slice: they
     /// key the pieces, and a resting keyed piece stays in the lane as a fixed body until it
     /// leaves the slice. Unkeyed pieces (props, boulders) all transfer every tick.
-    fn step_pieces(
+    fn try_step_pieces(
         &mut self,
         pieces: &mut [DebrisBody],
         ids: Option<&[u32]>,

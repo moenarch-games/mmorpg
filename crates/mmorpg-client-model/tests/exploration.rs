@@ -4,7 +4,8 @@
 use std::collections::BTreeSet;
 
 use mmorpg_client_model::exploration::exploration_map;
-use mmorpg_core::{QuestEntry, QuestObjective, QuestSheet, greyhaven_vale};
+use mmorpg_core::{QuestEntry, QuestObjective, QuestSheet};
+use mmorpg_greyhaven::greyhaven_vale;
 
 #[test]
 fn discoveries_and_quest_hints_follow_the_received_sheets() {
@@ -74,7 +75,7 @@ fn discoveries_and_quest_hints_follow_the_received_sheets() {
         .iter()
         .find(|candidate| candidate.id == area)
         .unwrap();
-    assert_eq!(hint.center, shown.center());
+    assert_eq!(hint.center, shown.centre);
     assert!(hint.radius > 0.0);
     assert_eq!(hint.quest, quest.get());
 

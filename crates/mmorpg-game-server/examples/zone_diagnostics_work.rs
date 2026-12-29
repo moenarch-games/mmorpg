@@ -6,9 +6,8 @@
 //! own work counters to its [`ZoneDiagnostics`], and each player projection adds the
 //! projection's counters (a fixed number of relaxed atomic updates each, whatever the
 //! zone holds). Without diagnostics the adapter does neither.
-use mmorpg_game_server::diagnostics::{
-    DiagnosticsWork, ProjectionReading, TickReading, ZoneDiagnostics,
-};
+use mmorpg_core::{ZoneTickWork, physics::StepStats};
+use mmorpg_game_server::diagnostics::{DiagnosticsWork, ProjectionReading, ZoneDiagnostics};
 
 const TICKS: u64 = 30;
 
@@ -19,15 +18,18 @@ fn zone_diagnostics_tick(players: u32, creatures: u32) -> String {
     let creatures_count = usize::try_from(creatures).expect("fits");
     for _ in 0..TICKS {
         zone.record_tick(
-            TickReading {
-                players: players_count,
+            players_count,
+            &ZoneTickWork {
                 creature_ai_evaluations: creatures_count,
                 creatures_visited: creatures_count,
-                physics_moving: players_count + creatures_count,
-                player_swings: players_count,
-                projectiles: players_count,
+                physics: Some(StepStats {
+                    moving: players_count + creatures_count,
+                    ..StepStats::default()
+                }),
+                player_swings_advanced: players_count,
+                projectiles_advanced: players_count,
                 damage_applications: players_count + creatures_count,
-                ..TickReading::default()
+                ..ZoneTickWork::default()
             },
             &mut work,
         );

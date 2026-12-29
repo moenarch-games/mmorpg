@@ -359,7 +359,7 @@ impl ZoneSimulation {
 
     /// The minion a raise of `ability` by `summoner` replaces: the oldest it raised with that
     /// ability, once those reach `limit` or its whole band is full (a Raise Dead helper, #935,
-    /// counts toward the band).
+    /// counts toward the band). A full band without one of that ability gives up its oldest.
     fn replaced_by_raise(
         &self,
         summoner: PlayerId,
@@ -367,8 +367,9 @@ impl ZoneSimulation {
         limit: usize,
     ) -> Option<MinionId> {
         let owned = self.minions_by(summoner, ability);
-        (owned.len() >= limit || self.minions_of(summoner).len() >= MAX_MINIONS_PER_SUMMONER)
-            .then(|| owned.first().copied())
+        let band = self.minions_of(summoner);
+        (owned.len() >= limit || band.len() >= MAX_MINIONS_PER_SUMMONER)
+            .then(|| owned.first().or(band.first()).copied())
             .flatten()
     }
 
@@ -449,20 +450,9 @@ impl ZoneSimulation {
     }
 
     /// The walkable static ground at `(x, z)` within [`RAISE_HEIGHT_BAND_UNITS`] of `feet`.
-    fn raise_ground(&self, [x, z]: [i32; 2], feet: i32) -> Option<i32> {
-        let top = feet + RAISE_HEIGHT_BAND_UNITS;
-        let reach = 2 * RAISE_HEIGHT_BAND_UNITS;
-        #[allow(clippy::cast_precision_loss)]
-        let hit = self.world.cast_ray(
-            [x as f32, top as f32, z as f32],
-            [0.0, -(reach as f32), 0.0],
-            Self::terrain_ground,
-        )?;
-        if hit.fraction <= 0.0 || hit.normal[1] < RAISE_WALKABLE_NORMAL_Y {
-            return None;
-        }
-        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
-        Some(top - (hit.fraction * reach as f32).round() as i32)
+    fn raise_ground(&self, at: [i32; 2], feet: i32) -> Option<i32> {
+        let (ground, upright) = self.ground_near(at, feet, [RAISE_HEIGHT_BAND_UNITS; 2])?;
+        (upright >= RAISE_WALKABLE_NORMAL_Y).then_some(ground)
     }
 
     /// Whether a minion could walk from its summoner at `from` (feet at `feet`) to `spot`: no
@@ -610,10 +600,7 @@ impl ZoneSimulation {
                 Some(body),
             )?
         {
-            self.world.set_position(body, spot).map_err(physics_error)?;
-            self.world
-                .set_velocity(body, Vec3i::ZERO)
-                .map_err(physics_error)?;
+            self.place_still(EntityRef::Minion(id), spot)?;
             if let Some(minion) = self.minions.get_mut(&id) {
                 minion.target = None;
             }

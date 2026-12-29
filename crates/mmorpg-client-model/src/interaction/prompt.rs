@@ -416,29 +416,9 @@ fn cue(
 mod tests {
     use super::*;
     use crate::interaction::{Press, press};
-    use mmorpg_core::{EntityFlags, EntitySnapshot, MAX_QUEST_OBJECTIVES, greyhaven_vale};
-
-    const VIEWER: u32 = 7;
-
-    fn unit(kind: EntityKind, id: u32, position: [i32; 3]) -> EntitySnapshot {
-        EntitySnapshot {
-            kind,
-            id,
-            appearance: 0,
-            position,
-            velocity: [0; 3],
-            facing: 0,
-            level: 1,
-            health_percent: 100,
-            flags: EntityFlags::default(),
-        }
-    }
-
-    fn viewer_at(at: [i32; 3]) -> ZoneSnapshot {
-        let mut snapshot = crate::test_support::snapshot(VIEWER, 1);
-        snapshot.entities = vec![unit(EntityKind::Player, VIEWER, at)];
-        snapshot
-    }
+    use crate::test_support::{unit, viewer_at};
+    use mmorpg_core::MAX_QUEST_OBJECTIVES;
+    use mmorpg_greyhaven::greyhaven_vale;
 
     /// The prompt names what a press does now, and its interaction is the one the press sends.
     fn agrees(snapshot: &ZoneSnapshot, content: &ZoneContent, quests: &[QuestEntry]) -> Prompt {
@@ -537,11 +517,9 @@ mod tests {
         let sacks = content.evidence_spot(spot_named("the cut sacks")).unwrap();
         let [x, y, z] = sacks.at;
         let snapshot = viewer_at([x + 20, y + mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[1], z]);
-        let mut progress = [0; MAX_QUEST_OBJECTIVES];
-        progress[..3].copy_from_slice(&[0, 0, 0]);
         let open = [QuestEntry {
             quest: quest_named("Cut Sacks, Red Rags"),
-            progress,
+            progress: [0; MAX_QUEST_OBJECTIVES],
         }];
         let inspects = agrees(&snapshot, &content, &open);
         assert_eq!(inspects.action, "Inspect the cut sacks");

@@ -5,6 +5,7 @@ members = [
   "crates/sim-combat",
   "crates/sim-fight",
   "crates/mmorpg-core",
+  "crates/mmorpg-greyhaven",
   "crates/mmorpg-protocol",
   "crates/mmorpg-game-server",
   "crates/mmorpg-control-plane",
@@ -20,7 +21,6 @@ members = [
   "crates/mmorpg-wasm",
   "crates/mmorpg-character-wasm",
   "crates/mmorpg-webgpu",
-  "crates/mmorpg-webgpu-spike",
   "crates/mmorpg-world-studio",
   "crates/production-studio",
 ]
@@ -43,6 +43,7 @@ sim-movement = { path = "crates/sim-movement" }
 sim-combat = { path = "crates/sim-combat" }
 sim-fight = { path = "crates/sim-fight" }
 mmorpg-core = { path = "crates/mmorpg-core" }
+mmorpg-greyhaven = { path = "crates/mmorpg-greyhaven" }
 mmorpg-control-plane = { path = "crates/mmorpg-control-plane" }
 mmorpg-characters = { path = "crates/mmorpg-characters" }
 mmorpg-character-wasm = { path = "crates/mmorpg-character-wasm" }
@@ -68,9 +69,6 @@ libm = "=0.2.16"
 
 # battle-royale-core builds against this workspace's mmorpg-core, not its own git copy.
 [patch."https://github.com/moritzbrantner/mmorpg.git"]
-sim-foundation = { path = "crates/sim-foundation" }
-sim-movement = { path = "crates/sim-movement" }
-sim-combat = { path = "crates/sim-combat" }
 mmorpg-core = { path = "crates/mmorpg-core" }
 
 [workspace.lints.rust]
@@ -94,6 +92,13 @@ debug = "line-tables-only"
 # Workspace crates stay at opt-level 0 in dev builds for fast incremental rebuilds.
 [profile.dev.package."*"]
 opt-level = 2
+
+# Named, because Cargo otherwise strips the debug info of build scripts, proc macros and their
+# dependencies (syn, quote, ...) unless something else in the same build links the crate too. That
+# depends on which targets a command selects, so each of CI's test shards (scripts/ci-test-shards.py)
+# rebuilt them, and whatever depends on them, next to the cached ones. Test builds inherit it.
+[profile.dev.build-override]
+debug = "line-tables-only"
 
 # Test builds (cargo test / nextest) also optimize the workspace crates: the zone, quest-chain,
 # scenario and physics A/B tests are whole-simulation runs that take minutes at opt-level 0.

@@ -84,33 +84,14 @@
   font-weight: 500;
 }
 
-.creation-progress {
-  margin: .45rem 0 0;
-  color: #cbb77c;
-  font-size: .72rem;
-  letter-spacing: .03em;
-}
-
 .character-creation [data-creation-step][hidden],
 .character-creation .creation-actions [hidden] {
   display: none;
 }
 
 .creation-review {
-  margin: .8rem 0 0;
-  padding: .85rem;
-  border-left: 2px solid var(--gold);
-  background: rgb(183 148 70 / 9%);
   color: #dce4df;
   font-size: .79rem;
-}
-
-#creation-appearance-slot .selection-section {
-  margin-top: .8rem;
-}
-
-#creation-appearance-slot .section-panel {
-  padding: .5rem 0 0;
 }
 
 .creation-close {
@@ -304,8 +285,8 @@
   position: sticky;
   bottom: 0;
   z-index: 1;
-  display: grid;
-  grid-template-columns: 1fr 1fr 1.4fr;
+  display: flex;
+  flex-wrap: wrap;
   gap: .5rem;
   margin: .7rem -1rem 0;
   padding: .6rem 1rem;
@@ -342,10 +323,6 @@
 }
 
 @media (max-width: 640px) {
-  .new-character {
-    display: flex;
-  }
-
   .character-creation {
     padding: .85rem;
   }
@@ -353,10 +330,6 @@
   .creation-actions {
     margin-inline: -.85rem;
     padding-inline: .85rem;
-  }
-
-  .class-options {
-    grid-template-columns: 1fr;
   }
 
   .creation-note {
@@ -403,10 +376,8 @@
 .creation-rail-step:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
 
 /* Inside a step the Appearance section is the step itself: no second heading, and no tabs for a one-group step. */
-#creation-appearance-slot[hidden] { display: none; }
 #creation-appearance-slot .section-heading { display: none; }
 #creation-appearance-slot .section-panel { padding: 0; }
-#creation-appearance-slot .creator-tab[hidden] { display: none; }
 #creation-appearance-slot .creator-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 [data-creation-step="body"] #creation-appearance-slot .creator-tabs,
 [data-creation-step="hair"] #creation-appearance-slot .creator-tabs,
@@ -422,8 +393,6 @@
   background: rgb(183 148 70 / 8%);
 }
 
-.creation-review[hidden] { display: none; }
-
 .creation-summary {
   display: grid;
   grid-template-columns: max-content 1fr;
@@ -437,11 +406,6 @@
 .equipment-list--compact .equipment-item { padding: .4rem .5rem; }
 
 /* Back, Skip and Continue share the row; Continue takes what is left. */
-.creation-actions {
-  display: flex;
-  flex-wrap: wrap;
-}
-
 .creation-actions button { flex: 1 1 3.5rem; }
 .creation-actions .create-confirm { flex: 1.6 1 5.5rem; }
 .creation-actions .creation-skip {
@@ -469,14 +433,9 @@
   pointer-events: none;
 }
 
-.preview-pending[hidden] { display: none; }
-
 @media (prefers-reduced-motion: reduce) {
   .creation-rail-step { transition: none; }
 }
-
-/* The pending note sits under the figure inside the preview. */
-.preview-surface { position: relative; }
 
 /* The step's controls sit directly in the creation panel, not in a second bordered card. */
 #creation-appearance-slot .selection-section {

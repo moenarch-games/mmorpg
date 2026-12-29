@@ -1,16 +1,11 @@
 import { expect, test } from "bun:test";
-import { defaultLayout, hudWidgets, layoutFromValues, layoutSettings, moveTo, panelPosition, placementOf, shown, withPlacement } from "../src/hud/hud-layout";
+import { defaultLayout, hudWidgets, layoutFromValues, moveTo, panelPosition, placementOf, shown, withPlacement } from "../src/hud/hud-layout";
 import { Preferences, SETTINGS_DEFINITIONS } from "../src/settings/preferences";
 import { wasm } from "../src/wasm";
+import { MemoryStorage } from "./support/local-characters";
 
 // The layout rules are `mmorpg-client-model`'s (#1650) and tested there; these cover the
 // browser's boundary to them: the catalogue, saving through the settings session, placement.
-
-class MemoryStorage {
-  readonly items = new Map<string, string>();
-  getItem(key: string): string | null { return this.items.get(key) ?? null; }
-  setItem(key: string, value: string): void { this.items.set(key, value); }
-}
 
 test("the catalogue holds a user setting for every shared HUD field", () => {
   // The nameplate options (#1651) sit beside the layout in the HUD category.
@@ -18,7 +13,7 @@ test("the catalogue holds a user setting for every shared HUD field", () => {
   const ids = new Set(SETTINGS_DEFINITIONS.filter((definition) => definition.id.startsWith("hud.") && !nameplates.has(definition.id))
     .map((definition) => definition.id));
   expect(SETTINGS_DEFINITIONS.filter((definition) => nameplates.has(definition.id)).length).toBe(2);
-  expect(new Set(layoutSettings(defaultLayout()).map((setting) => setting.id))).toEqual(ids);
+  expect(new Set(wasm.hudLayoutSettings(defaultLayout()).map((setting) => setting.id))).toEqual(ids);
   expect(SETTINGS_DEFINITIONS.filter((definition) => ids.has(definition.id)).every((definition) => definition.scope === "user")).toBe(true);
   expect(hudWidgets().map((widget) => widget.id)).toEqual(["player_frame", "target_frame", "party", "action_bar", "quest_tracker", "chat", "minimap"]);
 });
@@ -30,7 +25,7 @@ test("a saved layout persists as User preferences, reloads and resets to no over
   let layout = { ...defaultLayout(), uiScale: 1.25, panelOpacity: 0.5 };
   layout = withPlacement(layout, "chat", { ...placementOf(layout, "chat"), visible: false });
   layout = withPlacement(layout, "minimap", { anchor: "bottom_right", offset: [-30, -200], scale: 1.25, visible: true });
-  preferences.applyMany(layoutSettings(layout));
+  preferences.applyMany(wasm.hudLayoutSettings(layout));
   const reloaded = await Preferences.open(storage);
   const restored = layoutFromValues(reloaded.values().hud);
   expect(restored).toEqual(layout);
@@ -38,7 +33,7 @@ test("a saved layout persists as User preferences, reloads and resets to no over
   // Profile export carries the layout like any other User preference.
   expect(reloaded.exportUserProfile()).toContain("hud.minimap.anchor");
 
-  reloaded.applyMany(layoutSettings(defaultLayout()));
+  reloaded.applyMany(wasm.hudLayoutSettings(defaultLayout()));
   expect(reloaded.states().filter((state) => state.id.startsWith("hud.") && state.overridden)).toEqual([]);
   // A value outside its limits is clamped before it is stored.
   expect(layoutFromValues({ "hud.ui_scale": { type: "number", value: 9 } }).uiScale).toBe(1.5);

@@ -5,9 +5,7 @@ import * as THREE from "three";
  * `every`th frame (staggered by index) out to `farMetres`, and never off-screen or beyond. Distances are to the clip's
  * bounding sphere.
  */
-export type ClipDetailOptions = { nearMetres: number; farMetres: number; every: number };
-
-export const CLIP_DETAIL: ClipDetailOptions = { nearMetres: 40, farMetres: 150, every: 3 };
+export const CLIP_DETAIL = { nearMetres: 40, farMetres: 150, every: 3 };
 
 /** One frame's clip work (`ambient-clips` in `.performance/contract.json`). */
 export type ClipWork = {
@@ -28,7 +26,6 @@ export type ClipWork = {
  * stale pose. Without `animate` (reduced motion) a clip holds one still pose, sampled once. Presentation only.
  */
 export class ClipDetail {
-  readonly #options: ClipDetailOptions;
   readonly #frustum = new THREE.Frustum();
   readonly #clip = new THREE.Matrix4();
   readonly #sphere = new THREE.Sphere();
@@ -39,8 +36,7 @@ export class ClipDetail {
   #animate = true;
   readonly work: ClipWork;
 
-  constructor(count: number, options: ClipDetailOptions = CLIP_DETAIL) {
-    this.#options = options;
+  constructor(count: number) {
     this.#sampledAt = new Float64Array(count).fill(-Infinity);
     this.work = { placed: count, visibleNear: 0, visibleMiddle: 0, sampled: 0 };
   }
@@ -72,7 +68,7 @@ export class ClipDetail {
    * samples is counted as sampled.
    */
   sample(index: number, x: number, y: number, z: number, radius: number): boolean {
-    const { nearMetres, farMetres, every } = this.#options;
+    const { nearMetres, farMetres, every } = CLIP_DETAIL;
     const distance = Math.max(0, this.#eye.distanceTo(this.#sphere.center.set(x, y, z)) - radius);
     if (distance > farMetres || !this.visible(x, y, z, radius)) { return false; }
     const near = distance <= nearMetres;

@@ -4,8 +4,9 @@ use mmorpg_client_model::prediction::PredictedMovement;
 use mmorpg_core::{
     ClassChoice, CreatureId, CreatureSpawn, EntityRef, PlayerClass, Sex, SpawnGrid, StaticCollider,
     StrikeAim, StrikeHeight, StrikeSide, ZoneAreas, ZoneCommand, ZoneContent, ZoneDefinition,
-    ZoneEvent, ZoneId, ZoneSimulation, ZoneSnapshot, ability::ids::HEROIC_STRIKE, greyhaven_vale,
+    ZoneEvent, ZoneId, ZoneSimulation, ZoneSnapshot, ability::ids::HEROIC_STRIKE,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 
 const ZONE: ZoneId = ZoneId::new(1);
 const WOLF: EntityRef = EntityRef::Creature(CreatureId::new(108));
@@ -73,7 +74,7 @@ fn fighter_with_timing(
     // The class choice above skips the command that hands out the starter kit, and an empty main
     // hand fights unarmed (#1884): put the Warden's kit in hand as a class choice would.
     let mut slots = *canonical.players[0].equipment.slots();
-    for item in mmorpg_core::class_starter_items(PlayerClass::Warden) {
+    for item in mmorpg_greyhaven::class_starter_items(PlayerClass::Warden) {
         let slot = mmorpg_core::item_template(item)
             .and_then(|template| template.slot)
             .unwrap();

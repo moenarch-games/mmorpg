@@ -1,27 +1,22 @@
 //! World-activity experience (#916): discovering a named Greyhaven area pays its discovery
 //! experience once per character, through replay, canonical recovery and a character record's
 //! save and reload; a defended night raid pays its participants one bounded bonus.
+use super::crafting::moved;
+
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::vale;
-use mmorpg_core::incidents::raid as tuning;
 use mmorpg_core::{
-    CharacterId, ClassChoice, PLAYER_HALF_EXTENTS_UNITS, PlayerClass, RaidOutcome, RewardKey, Sex,
-    ZoneId, ZoneSimulation, discovery_experience, greyhaven_vale,
+    CharacterId, ClassChoice, PlayerClass, RaidOutcome, RewardKey, Sex, ZoneId, ZoneSimulation,
+    discovery_experience,
 };
+use mmorpg_greyhaven::greyhaven_vale;
+use mmorpg_greyhaven::greyhaven_vale::vale;
+use mmorpg_greyhaven::incidents::raid as tuning;
 
 const WARDEN: ClassChoice = ClassChoice {
     class: PlayerClass::Warden,
     sex: Sex::Male,
 };
-
-/// `zone` restored with player 1 standing on the ground at `at`.
-fn moved(zone: &ZoneSimulation, at: [i32; 2]) -> ZoneSimulation {
-    let mut state = zone.snapshot().unwrap();
-    let y = zone.definition().ground_at(at[0], at[1]) + PLAYER_HALF_EXTENTS_UNITS[1];
-    state.players[0].position = mmorpg_core::physics::from_units([at[0], y, at[1]]);
-    ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap()
-}
 
 /// `(level, experience, discovered areas)` of player 1.
 fn progress(zone: &ZoneSimulation) -> (u8, u32, Vec<mmorpg_core::AreaId>) {

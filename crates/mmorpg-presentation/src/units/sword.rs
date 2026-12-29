@@ -167,17 +167,6 @@ pub fn ribbon(placed: &PlacedTrace, frames: std::ops::Range<usize>) -> Geometry 
     geometry
 }
 
-/// The blade's point at the contact frame and its direction of travel through it, in metres
-/// and as a unit vector: where an impact flashes and which way its sparks fly.
-#[must_use]
-pub fn contact_point(placed: &PlacedTrace) -> Option<(V, V)> {
-    let metres = |p: [i32; 3]| p.map(|v| f64::from(v) / f64::from(UNITS_PER_METRE));
-    let [_, tip] = *placed.segments.get(CONTACT_FRAME)?;
-    let [_, before] = *placed.segments.get(CONTACT_FRAME.checked_sub(2)?)?;
-    let travel = [0, 1, 2].map(|axis| f64::from(tip[axis] - before[axis]));
-    Some((metres(tip), norm(travel)))
-}
-
 pub(super) fn conjugate([x, y, z, w]: Q) -> Q {
     [-x, -y, -z, w]
 }

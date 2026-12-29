@@ -54,7 +54,7 @@ export type GpuWorldReport = {
   pipelinesCompiling: number;
   /** Main-thread milliseconds of entering the zone, by step, and of the warm-up before it (#1455). */
   entry: {
-    sceneryMs: number; sceneMs: number; presentationMs: number; uploadBuildMs: number; uploadMs: number; uploadFrames: number;
+    presentationMs: number; uploadBuildMs: number; uploadMs: number; uploadFrames: number;
     /** `state`: 0 none, 1 running, 2 done, 3 ended by entering first. */
     warm: { state: number; ms: number; longestMs: number; viewerDecodeMs: number; pieces: number };
   };
@@ -68,9 +68,6 @@ function whenIdle(piece: () => void): void {
     setTimeout(piece, 50);
   }
 }
-
-/** How far the presentation's art files are (`GpuArt`): the essential ones a world waits for, and those asked for since. */
-export type BundleProgress = ArtProgress;
 
 /**
  * Greyhaven drawn on WebGPU (#1382): the native client's presentation on render-engine, compiled to WASM
@@ -93,8 +90,8 @@ export class GpuWorld {
   #artPoll: ReturnType<typeof setInterval> | null = null;
   /** The last projection pushed, by identity: a paused source hands the same one over every frame. */
   #pushed: ProjectionView | null = null;
-  /** A warm-up was asked of this renderer. */
-  #warmed: { key: string } | null = null;
+  /** A warm-up was asked of this renderer; `failed` when it could not run, so entering does the work. */
+  #warmed: { key: string; failed: boolean } | null = null;
   /** The interaction the renderer was last told. */
   #lootWindow = false;
   #npc: number | null = null;
@@ -163,7 +160,8 @@ export class GpuWorld {
     }
   }
 
-  get bundleProgress(): Readonly<BundleProgress> {
+  /** How far the presentation's art files are (`GpuArt`): the essential ones a world waits for, and those asked for since. */
+  get bundleProgress(): Readonly<ArtProgress> {
     return this.#art.progress;
   }
 
@@ -264,7 +262,7 @@ export class GpuWorld {
    */
   warm(key: string, headwear: string, projection: () => Promise<Uint8Array>): void {
     if (this.#warmed?.key === key) { return; }
-    const selection = { key };
+    const selection = { key, failed: false };
     this.#warmed = selection;
     this.#watchArt();
     const renderer = this.#renderer;
@@ -277,6 +275,7 @@ export class GpuWorld {
       });
       loadGraph.report("derived:gpu-warm", "fetching");
     } catch (error) {
+      selection.failed = true;
       console.warn("The selected character's entry could not be prepared.", error);
       return;
     }
@@ -287,11 +286,13 @@ export class GpuWorld {
         renderer.warm(bytes);
         this.#art.collect(true);
       } catch (error) {
+        selection.failed = true;
         console.warn("The selected character's entry could not be prepared.", error);
         return;
       }
       this.#warmScene(selection, renderer);
     }, (error: unknown) => {
+      selection.failed = true;
       if (selection === this.#warmed) { console.warn("The selected character's entry could not be prepared.", error); }
     });
   }
@@ -310,6 +311,18 @@ export class GpuWorld {
       };
       whenIdle(piece);
     }, () => undefined);
+  }
+
+  /**
+   * Whether nothing is left to prepare ahead of the warmed entry (#1964): its zone is built, decoded and uploaded and its
+   * pipelines compiled, or the warm-up ended without that and entering does the rest. Reads the renderer's report, so ask
+   * a few times a second at most.
+   */
+  warmSettled(): boolean {
+    if (!this.#warmed) { return false; }
+    if (this.#warmed.failed) { return true; }
+    const { entry, pipelinesCompiling } = this.report();
+    return entry.warm.state === 3 || (entry.warm.state === 2 && pipelinesCompiling === 0);
   }
 
   /** The selection switched to a source whose entry is unknown until it sends a projection. */

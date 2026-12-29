@@ -1,0 +1,289 @@
+//! Marsh-Lake Wetlands (#426, Atlas 5.1.85–5.1.86): the third major region beyond Greyhaven
+//! Vale, low wetlands east of the Vale beyond Eastwater Fen and Stillwater Lake, about as large
+//! as the Vale itself (424 m × 416 m). Like the farmland and the highlands it stays in the
+//! Greyhaven zone, so no zone boundary or loading step lies on the way.
+//!
+//! A ridge closes the Vale's eastern side behind Eastwater Fen, and the Marsh Pass leads through
+//! it. Beyond the ridge low hummocks of wet ground surround a lake and four marsh pools, all real
+//! water volumes (#274): the pools' rims are ankle-deep, two are deep enough to swim, and the
+//! Reed Path wades straight through the shallowest. The landmark is a drowned watchtower on an
+//! island in the lake, ringed by standing stones and reached along a raised causeway. Every
+//! height is sampled on the terrain grid's 4 m lattice.
+
+use super::basin::{Along, Lane};
+use super::{Road, ids, on_terrain, smooth_q10, value_noise_q10};
+use mmorpg_core::{AreaId, StaticCollider, WaterVolume, XzBounds};
+
+/// The region: the ridge and the wetlands, out to the boundary walls.
+pub const BOUNDS: XzBounds = XzBounds {
+    min: [20_800, -20_800],
+    max: [63_200, 20_800],
+};
+/// The wetlands' base level above the Vale's floor (4 m).
+pub const FLOOR_Y: i32 = 400;
+/// Every marsh water's surface: 0.15 m above the wetlands' level shores.
+pub const SURFACE_Y: i32 = FLOOR_Y + 15;
+/// The ridge (X, eastwards): its foot, the top of its western face, the top of its eastern face
+/// and the wetlands at its eastern foot.
+pub const RIDGE: [i32; 4] = [21_200, 22_000, 24_400, 25_200];
+/// The wet ground rises in low hummocks by up to this much (1.2 m) …
+pub const HUMMOCK_UNITS: i64 = 120;
+/// … and this much (0.4 m) in tussocks.
+pub const TUSSOCK_UNITS: i64 = 40;
+const SEED: u64 = 0x4d41_5253_484c_414b;
+
+/// A body of marsh water: an ellipse whose bed falls linearly from its rim to `depth` units
+/// below the shore at its centre, starting at `rim_q10` of the ellipse (Q10); outside that the
+/// water stays ankle-deep and level.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Water {
+    pub name: &'static str,
+    pub centre: [i32; 2],
+    pub radii: [i32; 2],
+    pub depth: i64,
+    pub rim_q10: i64,
+}
+
+impl Water {
+    /// The normalised ellipse distance of `(x, z)` in Q10: 1 024 on the shore.
+    #[must_use]
+    pub fn distance_q10(self, x: i32, z: i32) -> i64 {
+        let dx = i128::from(x) - i128::from(self.centre[0]);
+        let dz = i128::from(z) - i128::from(self.centre[1]);
+        let (rx, rz) = (i128::from(self.radii[0]), i128::from(self.radii[1]));
+        let squared = (dx * dx * rz * rz + dz * dz * rx * rx) * (1 << 20) / (rx * rx * rz * rz);
+        i64::try_from(mmorpg_core::trig::isqrt_wide(squared.unsigned_abs())).unwrap_or(i64::MAX)
+    }
+
+    /// Whether `(x, z)` lies in the box of twice the shore's radii: [`Self::distance_q10`] is at
+    /// least 2,048 outside it.
+    #[must_use]
+    pub fn is_near(self, x: i32, z: i32) -> bool {
+        [x, z]
+            .into_iter()
+            .zip(self.centre)
+            .zip(self.radii)
+            .all(|((value, centre), radius)| {
+                (i64::from(value) - i64::from(centre)).abs() < 2 * i64::from(radius)
+            })
+    }
+
+    /// How far (units) the bed lies below the shore at `(x, z)`.
+    #[must_use]
+    pub fn depth_at(self, x: i32, z: i32) -> i64 {
+        let distance = self.distance_q10(x, z);
+        if distance >= self.rim_q10 {
+            return 0;
+        }
+        self.depth * (self.rim_q10 - distance) / self.rim_q10
+    }
+
+    /// Roughly how far (units) `(x, z)` lies outside the shore: zero inside.
+    fn outside(self, x: i32, z: i32) -> i64 {
+        let radius = i64::from(self.radii[0].min(self.radii[1]));
+        ((self.distance_q10(x, z) - 1_024) * radius / 1_024).max(0)
+    }
+
+    /// The authoritative water volume (#274) clients draw and units wade and swim in.
+    #[must_use]
+    pub fn volume(self) -> WaterVolume {
+        WaterVolume {
+            channel: None,
+            name: self.name.to_owned(),
+            centre: self.centre,
+            radii: self.radii,
+            surface: SURFACE_Y,
+            air_pockets: Vec::new(),
+        }
+    }
+}
+
+/// The lake round the landmark island (200 m × 160 m), 6 m deep at its middle.
+pub const LAKE: Water = Water {
+    name: "Marsh Lake",
+    centre: [46_000, -2_000],
+    radii: [10_000, 8_000],
+    depth: 600,
+    rim_q10: 717,
+};
+
+/// The lake and the marsh pools.
+pub const WATERS: [Water; 5] = [
+    LAKE,
+    // The shallow ford the Reed Path wades through.
+    Water {
+        name: "Reed Ford",
+        centre: [31_000, -9_000],
+        radii: [1_800, 1_200],
+        depth: 80,
+        rim_q10: 1_024,
+    },
+    // A deep pool north of the trail, by the ruined cottage.
+    Water {
+        name: "Cottage Pool",
+        centre: [33_000, 11_000],
+        radii: [2_400, 1_600],
+        depth: 250,
+        rim_q10: 870,
+    },
+    // A shallow pool at the Heron Path's end.
+    Water {
+        name: "Heron Pool",
+        centre: [52_000, 14_000],
+        radii: [2_000, 2_000],
+        depth: 100,
+        rim_q10: 1_024,
+    },
+    // A deep pool at the Reed Path's end.
+    Water {
+        name: "Southmere",
+        centre: [55_000, -15_000],
+        radii: [2_600, 1_800],
+        depth: 200,
+        rim_q10: 870,
+    },
+];
+
+/// The authoritative water volumes of [`WATERS`].
+#[must_use]
+pub fn water_volumes() -> Vec<WaterVolume> {
+    WATERS.iter().map(|water| water.volume()).collect()
+}
+
+/// The island's level ground above the Vale's floor (5 m), out to this radius (20 m) from the
+/// lake's centre …
+pub const ISLAND_Y: i32 = 500;
+pub const ISLAND_RADIUS: i64 = 2_000;
+/// … above the lake's surface: 0.85 m.
+const _: () = assert!(ISLAND_Y > SURFACE_Y);
+
+/// The causeway: a ramp up from the lake's western shore and a raised way across the water to
+/// the island, three samples (8 m) wide, 0.45 m above the water.
+pub const CAUSEWAY: [Lane; 2] = [
+    Lane {
+        min: [34_400, -2_400],
+        max: [36_000, -1_600],
+        heights: [FLOOR_Y, 460],
+        along: Along::X,
+    },
+    Lane {
+        min: [36_000, -2_400],
+        max: [44_000, -1_600],
+        heights: [460, ISLAND_Y],
+        along: Along::X,
+    },
+];
+
+pub use super::settlements::Building;
+
+/// The island and the cottage: `(kind, footprint min, footprint max, height)`.
+pub const BUILDINGS: &[(Building, [i32; 2], [i32; 2], i32)] = &[
+    // The landmark: a watchtower 8 m square and 18 m tall in the island's middle.
+    (Building::Tower, [45_600, -2_400], [46_400, -1_600], 1_800),
+    // Five standing stones round it, open towards the causeway in the west.
+    (Building::Stone, [47_460, -2_040], [47_540, -1_960], 240),
+    (Building::Stone, [46_710, -740], [46_790, -660], 240),
+    (Building::Stone, [45_210, -740], [45_290, -660], 240),
+    (Building::Stone, [45_210, -3_340], [45_290, -3_260], 240),
+    (Building::Stone, [46_710, -3_340], [46_790, -3_260], 240),
+    // The ruined cottage east of the Cottage Pool.
+    (Building::Ruin, [36_400, 12_400], [37_200, 13_000], 300),
+];
+
+/// The wetlands east of the ridge: hummocks over [`FLOOR_Y`] that flatten towards every
+/// water's shore, the waters' beds below it and the island in the lake.
+fn wetlands(x: i32, z: i32) -> i64 {
+    let (x64, z64) = (i64::from(x), i64::from(z));
+    let shore = WATERS
+        .iter()
+        .map(|water| water.outside(x, z))
+        .min()
+        .unwrap_or(i64::MAX);
+    let dry = smooth_q10(shore, 400, 2_000);
+    let entry = smooth_q10(x64, i64::from(RIDGE[3]), i64::from(RIDGE[3]) + 2_400);
+    let wall = (i64::from(BOUNDS.max[0]) - x64).min(i64::from(BOUNDS.max[1]) - z64.abs());
+    let settle = smooth_q10(wall, 400, 2_400);
+    let hummocks = HUMMOCK_UNITS * value_noise_q10(x64, z64, 2_400, SEED) / 1_024
+        + TUSSOCK_UNITS * value_noise_q10(x64, z64, 1_000, SEED.rotate_left(13)) / 1_024;
+    let bed = WATERS
+        .iter()
+        .map(|water| water.depth_at(x, z))
+        .max()
+        .unwrap_or(0);
+    let ground = i64::from(FLOOR_Y) + hummocks * dry / 1_024 * entry / 1_024 * settle / 1_024 - bed;
+    // The island rises out of the lake and shelves (1:2) into its water.
+    let (dx, dz) = (
+        x64 - i64::from(LAKE.centre[0]),
+        z64 - i64::from(LAKE.centre[1]),
+    );
+    let radius = mmorpg_core::trig::isqrt((dx * dx + dz * dz).unsigned_abs()).cast_signed();
+    let island = i64::from(ISLAND_Y) - (radius - ISLAND_RADIUS).max(0) / 2;
+    ground.max(island)
+}
+
+/// The wetlands' own ground round their waters (#816): the causeway's lanes, and within 1.25
+/// shore radii of a water its bed, the shore's hummocks and the island, fading out by 1.8 radii
+/// into the region's ground. The ground and the weight (Q10) it carries, or `None` beyond.
+#[must_use]
+pub fn water_ground(x: i32, z: i32) -> Option<(i32, i64)> {
+    if let Some(lane) = CAUSEWAY.iter().find(|lane| lane.contains(x, z)) {
+        return Some((lane.height(x, z), 1_024));
+    }
+    let near = WATERS
+        .iter()
+        .filter(|water| water.is_near(x, z))
+        .map(|water| water.distance_q10(x, z))
+        .min()?;
+    let weight = 1_024 - smooth_q10(near, 1_280, 1_840);
+    (weight > 0).then(|| (i32::try_from(wetlands(x, z)).unwrap_or(FLOOR_Y), weight))
+}
+
+/// The third major region beyond the Vale (#426): its ridge and wetlands.
+pub const MARSH_LAKE_WETLANDS: AreaId = AreaId::new(13);
+
+pub(super) const REGION: super::Region = super::Region {
+    areas: AREAS,
+    roads: ROADS,
+    colliders,
+};
+
+/// The drowned watchtower, its standing stones and the cottage.
+fn colliders() -> Vec<StaticCollider> {
+    (*ids::MARSH_BUILDINGS.start()..)
+        .zip(BUILDINGS)
+        .map(|(id, &(_, min, max, height))| on_terrain(id, min, max, height))
+        .collect()
+}
+
+/// The region's named area as `(id, name, half-open bounds)`.
+pub const AREAS: &[(AreaId, &str, XzBounds)] =
+    &[(MARSH_LAKE_WETLANDS, "Marsh-Lake Wetlands", BOUNDS)];
+
+/// The region's roads.
+pub const ROADS: &[Road] = &[
+    // Marsh-Lake Wetlands (#426): the trail from the Fen Road (#816) to the lake, the causeway to
+    // the island and the path round the lake's north side.
+    Road {
+        name: "Marsh Trail",
+        points: &[
+            [30_000, 7_200],
+            [29_200, 4_000],
+            [29_000, 2_400],
+            [31_800, 600],
+            [34_400, -2_000],
+        ],
+    },
+    Road {
+        name: "Causeway",
+        points: &[[34_400, -2_000], [44_000, -2_000]],
+    },
+    Road {
+        name: "Reed Path",
+        points: &[
+            [29_000, 2_400],
+            [29_000, -6_000],
+            [34_000, -12_000],
+            [54_000, -12_000],
+        ],
+    },
+];

@@ -8,7 +8,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use mmorpg_core::CharacterId;
 
@@ -24,11 +24,6 @@ impl FileEntries {
         let directory = directory.into();
         fs::create_dir_all(&directory).map_err(backend)?;
         Ok(Self { directory })
-    }
-
-    #[must_use]
-    pub fn directory(&self) -> &Path {
-        &self.directory
     }
 
     fn path(&self, id: &CharacterId, extension: &str) -> PathBuf {

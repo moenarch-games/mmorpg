@@ -36,19 +36,16 @@ LANDSCAPE = Path(__file__).resolve().parents[1] / "landscape.json"
 KIT = "greyhaven-masonry.kit."
 FENCE = "settlement.props.fence"
 # The kit's frame (asset-tooling#915): a wall's origin is on its walkable top at the middle of
-# its water face, the water towards +Z; it is WALL_T thick at the top, and its foot runs BURY
+# its water face, the water towards +Z; it is WALL_T thick at the top, and its foot runs 30 cm
 # below the bed. A flight of steps is a 2 m module in place of a wall, reaching STEPS_BACK into
-# the bank; an abutment is PIER_W wide and stands PIER_PROJ proud of the wall line.
+# the bank; an abutment is PIER_W wide and stands 40 cm proud of the wall line.
 WALL_T = 60
-BURY = 30
 STEPS_W = 200
 STEP_RISE = 25
 STEP_TREAD = 32
 STEP_SILL = 36
 PIER_W = 300
-PIER_PROJ = 40
 HEIGHTS = {100: "h10", 150: "h15", 200: "h20"}
-FENCE_LENGTH = 200
 
 
 def unit(name: str, *keys) -> float:
@@ -63,7 +60,7 @@ def yaw_of(dx: float, dz: float) -> int:
 
 
 def corner_cut(points, rounds: int = 2) -> np.ndarray:
-    """mmorpg_core::greyhaven_vale::design::corner_cut, open: the drawn course of a water."""
+    """mmorpg_greyhaven::greyhaven_vale::design::corner_cut, open: the drawn course of a water."""
     line = [tuple(map(float, p)) for p in points]
     for _ in range(rounds):
         if len(line) < 3:

@@ -24,18 +24,11 @@ use std::{
     f64::consts::TAU,
 };
 
-/// The rolling releases, their bundle names and where `scripts/fetch-bundles.sh` places them
-/// under `web/public`.
-pub const STRIKE_RELEASE: &str = "strike-effects";
+/// Where `scripts/fetch-bundles.sh` places the effect bundles under `web/public`.
 pub const STRIKE_BUNDLE: &str = "effects/strike.effects";
-pub const SPELL_RELEASE: &str = "spell-effects";
 pub const SPELL_BUNDLE: &str = "effects/spell.effects";
 
-pub const ARC_CUT: &str = "strike.effects.strike-arc-cut";
-pub const ARC_HEAVY: &str = "strike.effects.strike-arc-heavy";
-pub const CLEAVE_SWEEP: &str = "strike.effects.cleave-sweep";
 pub const COMBO_GLINT: &str = "strike.effects.combo-glint";
-pub const THRUST: &str = "strike.effects.strike-thrust";
 pub const IMPACT_BURST: &str = "strike.effects.impact-burst";
 pub const GROUND_SLAM: &str = "strike.effects.ground-slam";
 pub const LUNGE_DUST: &str = "strike.effects.lunge-dust";
@@ -53,12 +46,8 @@ pub const FROST_HOLD_END: &str = "spell.effects.frost-hold-end";
 
 /// Every entry the clients load: its key, its clip and the clip's length in seconds (the
 /// bundle descriptors'); a shot has no clip.
-pub const ENTRIES: [(&str, Option<&str>, f64); 27] = [
-    (ARC_CUT, Some("Play"), 0.18),
-    (ARC_HEAVY, Some("Play"), 0.25),
-    (CLEAVE_SWEEP, Some("Play"), 0.3),
+pub const ENTRIES: [(&str, Option<&str>, f64); 23] = [
     (COMBO_GLINT, Some("Play"), 0.3),
-    (THRUST, Some("Play"), 0.15),
     (IMPACT_BURST, Some("Play"), 0.2),
     (GROUND_SLAM, Some("Play"), 0.4),
     (LUNGE_DUST, Some("Play"), 0.35),
@@ -118,15 +107,12 @@ struct Spawned {
     frame: Frame,
     start: f64,
     duration: f64,
-    /// Uniform scale of the entry: an arc drawn at its strike's reach (#1249).
-    scale: f64,
 }
 
-/// A strike waiting for its contact.
+/// A jumping strike waiting for its landing.
 #[derive(Clone, Copy, Debug)]
 struct Pending {
     source: EntityRef,
-    slam: bool,
     at: f64,
 }
 
@@ -215,10 +201,6 @@ impl KitEffects {
     }
 
     fn spawn(&mut self, key: &'static str, frame: Frame, now: f64) {
-        self.spawn_scaled(key, frame, now, 1.);
-    }
-
-    fn spawn_scaled(&mut self, key: &'static str, frame: Frame, now: f64, scale: f64) {
         let (_, duration) = entry(key);
         self.next += 1;
         self.spawned.push(Spawned {
@@ -227,7 +209,6 @@ impl KitEffects {
             frame,
             start: now,
             duration,
-            scale,
         });
         if self.spawned.len() > POOL {
             self.spawned.remove(0);
@@ -347,11 +328,12 @@ impl KitEffects {
                     }
                     // A jumping strike's landing slams the ground at its contact. Every blade's
                     // slash is drawn from its measured trace instead of an authored arc (#1817).
-                    self.pending.push(Pending {
-                        source,
-                        slam: variant == StrikeVariant::Jumping,
-                        at: now + f64::from(contact) / f64::from(TICK_HZ),
-                    });
+                    if variant == StrikeVariant::Jumping {
+                        self.pending.push(Pending {
+                            source,
+                            at: now + f64::from(contact) / f64::from(TICK_HZ),
+                        });
+                    }
                 }
                 ZoneEvent::DamageDealt {
                     source,
@@ -440,13 +422,9 @@ impl KitEffects {
             self.pending.drain(..).partition(|strike| strike.at <= now);
         self.pending = waiting;
         for strike in due {
-            let Some(a) = anchors.get(&strike.source) else {
-                continue;
-            };
-            if now - strike.at > LATE {
-                continue;
-            }
-            if strike.slam {
+            if let Some(a) = anchors.get(&strike.source)
+                && now - strike.at <= LATE
+            {
                 self.spawn(
                     GROUND_SLAM,
                     Frame {
@@ -490,7 +468,7 @@ impl KitEffects {
                 Instance {
                     id: e.id,
                     key: e.key,
-                    model: model(e.frame, [e.scale; 3]),
+                    model: model(e.frame, [1.; 3]),
                     clip,
                     time: (now - e.start) as f32,
                     tint: None,

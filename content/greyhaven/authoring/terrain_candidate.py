@@ -47,28 +47,18 @@ from PIL import Image, ImageDraw
 import channel
 import fine_ground
 import waterside
+from geography_fixture import Refused, bilinear, export_core
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 SPECS = HERE / "terrain-candidates"
 FORMAT = "mmorpg.greyhaven.terrain-candidate"
 REFINEMENT_FORMAT = "mmorpg.greyhaven.terrain-refinement"
-# Adopted refinements: content, read by crates/mmorpg-core/src/content/greyhaven_vale/refinement.rs.
+# Adopted refinements: content, read by crates/mmorpg-greyhaven/src/greyhaven_vale/refinement.rs.
 REFINEMENTS = REPO / "content" / "greyhaven" / "terrain-refinements"
-# crates/mmorpg-core/src/content/greyhaven_vale/candidate.rs reads this layout, and version 2
-# with fine patches after it (fine_ground.py, #1625).
-MAGIC = fine_ground.MAGIC_V1
 VARIABLE = "MMORPG_TERRAIN_CANDIDATE"
-# water-v2.bin: this, the block as candidate.bin's header, then (current, foam) bytes per sample.
-WATER_MAGIC = b"MMWV\x01\0\0\0"
-EXPORTER = ["cargo", "run", "-q", "--release", "--locked", "-p", "mmorpg-scenery",
-            "--example", "export-geography-fixture", "--"]
 # Slopes (rise over run) reported as steep: 30° and the 45° no unit walks up.
 STEEP = {"over30deg": 0.577, "over45deg": 1.0}
-
-
-class Refused(Exception):
-    pass
 
 
 def sha256(data: bytes) -> str:
@@ -100,28 +90,6 @@ def grid(doc: dict, layer) -> np.ndarray:
     return np.asarray(layer).reshape(w["rows"], w["columns"])
 
 
-def bilinear(heights: np.ndarray, w: dict, x: float, z: float) -> float:
-    fx = min(max((x - w["origin"][0]) / w["step"], 0), w["columns"] - 1.001)
-    fz = min(max((z - w["origin"][1]) / w["step"], 0), w["rows"] - 1.001)
-    c, r = int(fx), int(fz)
-    u, v = fx - c, fz - r
-    top = heights[r, c] * (1 - u) + heights[r, c + 1] * u
-    bottom = heights[r + 1, c] * (1 - u) + heights[r + 1, c + 1] * u
-    return float(top * (1 - v) + bottom * v)
-
-
-def between_samples(heights: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
-    """`heights` bilinear on a finer lattice of `shape` over the same extent."""
-    rows = np.linspace(0, heights.shape[0] - 1, shape[0])
-    columns = np.linspace(0, heights.shape[1] - 1, shape[1])
-    r0 = np.minimum(rows.astype(int), heights.shape[0] - 2)
-    c0 = np.minimum(columns.astype(int), heights.shape[1] - 2)
-    v, u = (rows - r0)[:, None], (columns - c0)[None, :]
-    top = heights[r0][:, c0] * (1 - u) + heights[r0][:, c0 + 1] * u
-    bottom = heights[r0 + 1][:, c0] * (1 - u) + heights[r0 + 1][:, c0 + 1] * u
-    return top * (1 - v) + bottom * v
-
-
 def slope(heights_m: np.ndarray, step_m: float) -> np.ndarray:
     gz, gx = np.gradient(heights_m, step_m)
     return np.hypot(gx, gz)
@@ -145,7 +113,7 @@ def read_body(folder: Path, name: str) -> tuple[dict, np.ndarray]:
 
 
 # A candidate's world changes beside candidate.bin, which a candidate build embeds (#1598,
-# crates/mmorpg-core/build.rs): the brook's level, moves and removals; added dressing; its
+# crates/mmorpg-greyhaven/build.rs): the brook's level, moves and removals; added dressing; its
 # collision from the one collision generator.
 WORLD_FILES = ("world.json", "dressing.json", "collision.json")
 
@@ -164,13 +132,13 @@ def with_world(doc: dict, world: dict) -> dict:
                 water = water | {"surface": surface}
             if course is not None:
                 # A new course (candidate 4): its points and their bed, as the build reads them
-                # (mmorpg_core::greyhaven_vale::candidate::brook_course).
+                # (mmorpg_greyhaven::greyhaven_vale::candidate::brook_course).
                 water = water | {"centre": course["points"][0],
                                  "channel": water["channel"] | {"points": course["points"], "bed": course["bed"]}}
                 race = course.get("millRace")
                 if race:
                     # The reach above the mill's wheel at its own level
-                    # (mmorpg_core::greyhaven_vale::brook::mill_race).
+                    # (mmorpg_greyhaven::greyhaven_vale::brook::mill_race).
                     waters.append({"name": "Greyhaven Mill Race", "centre": race["points"][0], "radii": [250, 250],
                                    "surface": race["surface"],
                                    "channel": {"current": water["channel"]["current"], "halfWidth": 250,
@@ -205,7 +173,31 @@ def write_world(out: Path, spec: dict, masonry: dict) -> None:
     subprocess.run([sys.executable, str(HERE / "collision.py"), "--candidate", str(out)], cwd=REPO, check=True)
 
 
-def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
+def read_captured_fixture(path: Path, area: str, margin_metres: int) -> bytes:
+    """Bind the exact export to its declared geography before passing it to worldgen."""
+    try:
+        text = path.read_bytes()
+        snapshot = json.loads(text)
+        recorded = snapshot.pop("fingerprint")
+        subject = snapshot["subject"]
+        canonical = json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode()
+        matches = (
+            snapshot["format"] == "mmorpg.greyhaven.geography-fixture"
+            and snapshot["version"] == 1
+            and sha256(canonical) == recorded
+            and subject["name"] == area
+            and subject["margin"] == 100 * margin_metres
+        )
+    except (OSError, ValueError, AttributeError, KeyError, TypeError) as error:
+        raise Refused(f"invalid captured fixture {path}: {error}") from error
+    if not matches:
+        raise Refused("captured fixture format, digest, area or margin differs from the requested geography")
+    return text
+
+
+def bake(spec_path: Path, worldgen: Path, out: Path, *, fixture: Path | None = None,
+         workflow: Path | None = None, editor: Path | None = None,
+         runner: Path | None = None, rerun_from: Path | None = None) -> int:
     spec_bytes = spec_path.read_bytes()
     spec = json.loads(spec_bytes)
     if spec.get("version") != 1:
@@ -220,7 +212,15 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
     if replaces and (spec.get("keepAdopted") or "channel" in spec or "waterside" in spec):
         raise Refused("a candidate that replaces a refinement has no keepAdopted, channel or waterside stage")
 
+    if fixture and replaces:
+        raise Refused("a replacement needs both accepted and unrefined exports; omit --fixture")
+
     def export(folder: Path, unrefined: bool) -> None:
+        if fixture:
+            text = read_captured_fixture(fixture, spec["area"], spec["marginMetres"])
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "fixture.json").write_bytes(text)
+            return
         subprocess.run(["uv", "run", str(HERE / "geography_fixture.py"), "--area", spec["area"],
                         "--margin", str(spec["marginMetres"]), "--out", str(folder)]
                        + (["--unrefined"] if unrefined else []), cwd=REPO, check=True)
@@ -229,8 +229,6 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
     start = time.monotonic()
     export(fixture_dir, False)
     cost["fixtureSeconds"] = round(time.monotonic() - start, 2)
-    doc = json.loads((fixture_dir / "fixture.json").read_text())
-    w = doc["window"]
     # The fixture worldgen generates from: the accepted ground's, or the ground before the
     # refinement a candidate replaces (base/).
     base_dir = fixture_dir
@@ -240,8 +238,12 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
         export(base_dir, True)
         cost["baseFixtureSeconds"] = round(time.monotonic() - start, 2)
     fixture_path = base_dir / "fixture.json"
-    base_doc = json.loads(fixture_path.read_text())
 
+    if workflow:
+        import terrain_workflow
+        if terrain_workflow.dispatch(spec_path, worldgen, out, workflow, editor, runner, rerun_from, cost):
+            raise Refused("the refinement workflow failed; see stage diagnostics above")
+        return 0
     examples = worldgen_examples(worldgen)
     amplified_dir, eroded_dir = out / "amplified", out / "eroded"
     for folder in (amplified_dir, eroded_dir):
@@ -266,6 +268,18 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
         if (Path(again) / "eroded.bin").read_bytes() != (eroded_dir / "eroded.bin").read_bytes():
             raise Refused("two erosion bakes of the same inputs differ")
 
+    return package_candidate(spec_path, worldgen, out, fixture_dir, fixture_path, amplified_dir, eroded_dir, cost)
+
+
+def package_candidate(spec_path: Path, worldgen: Path, out: Path, fixture_dir: Path, fixture_path: Path,
+                      amplified_dir: Path, eroded_dir: Path, cost: dict) -> int:
+    """The common quantization, protection, diagnostic and candidate file boundary."""
+    spec_bytes = spec_path.read_bytes()
+    spec = json.loads(spec_bytes)
+    replaces = spec.get("replaces")
+    doc = json.loads((fixture_dir / "fixture.json").read_text())
+    w = doc["window"]
+    base_doc = json.loads(fixture_path.read_text()) if replaces else doc
     eroded_header, eroded_mm = read_body(eroded_dir, "eroded")
     lattice = eroded_header["lattice"]
     if [lattice["origin"], lattice["step"], lattice["columns"], lattice["rows"]] != \
@@ -300,7 +314,7 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
 
     # A region-wide candidate keeps the refinements the owner already adopted (#1598): erosion
     # fades out towards their blocks. Their water was exact when they were baked, so the channel
-    # stage may still carve it unless the spec keeps the blocks from it too.
+    # stage may still carve it.
     adopted = adopted_blocks(w) if spec.get("keepAdopted") else np.zeros(offsets.shape, dtype=bool)
     if adopted.any():
         ramp = int(spec["erosion"].get("protectionRamp", 10))
@@ -311,10 +325,9 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
     # structures are what the later stages shape the ground for. The fixture itself, which
     # identifies the accepted content, stays as exported.
     doc = with_world(doc, spec.get("world", {}))
-    channel_report, water_v2, channel_moved = None, None, np.zeros(offsets.shape, dtype=bool)
+    channel_report, channel_moved = None, np.zeros(offsets.shape, dtype=bool)
     if "channel" in spec:
-        kept = adopted if spec["channel"].get("keepAdopted") else None
-        carved, channel_report, water_v2, channel_moved = channel.carve(doc, ground + offsets, spec["channel"], kept)
+        carved, channel_report, channel_moved = channel.carve(doc, ground + offsets, spec["channel"])
         offsets = carved - ground
         channel_report["exactProtectedMoved"] = int(np.count_nonzero(channel_moved & (protection == 2)))
         channel_report["adoptedBlockMoved"] = int(np.count_nonzero(channel_moved & adopted))
@@ -359,13 +372,6 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
         raise Refused("an offset does not fit the candidate file")
     body = fine_ground.encode(w["zoneCell"], w["columns"], w["rows"], offsets, patches)
     (out / "candidate.bin").write_bytes(body)
-    water_body = b""
-    if water_v2 is not None:
-        # Water v2's per-vertex inputs on the same block (red: current, green: foam). The
-        # candidate file carries heights only; this is the input a later water mesh reads.
-        water_body = WATER_MAGIC + np.array([w["zoneCell"][0], w["zoneCell"][1], w["columns"], w["rows"]],
-                                            dtype="<u2").tobytes() + water_v2.tobytes()
-        (out / "water-v2.bin").write_bytes(water_body)
 
     subdivision = spec["amplified"]["subdivision"]
     checks, more = measure(doc, accepted, offsets, protection, amplified_mm, subdivision, detail_ground=ground)
@@ -414,7 +420,7 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
             "fixtureSha256": sha256((fixture_dir / "fixture.json").read_bytes()),
             "worldgenCommit": git(worldgen, "rev-parse", "HEAD"),
             "worldgenDirty": bool(git(worldgen, "status", "--porcelain")),
-            "spec": str(spec_path.relative_to(REPO)),
+            "spec": str(spec_path.relative_to(REPO)) if spec_path.is_relative_to(REPO) else spec_path.name,
             "specSha256": sha256(spec_bytes),
         },
         "area": doc["subject"],
@@ -431,7 +437,6 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
             "amplifiedFingerprint": amplified_header["fingerprint"],
             "amplifiedDigest": amplified_header["digest"],
             "repeatBakeIdentical": True,
-            "waterV2Sha256": sha256(water_body) if water_body else None,
             # A candidate's world changes (#1598): what a candidate build reads beside candidate.bin.
             "world": {name: sha256((out / name).read_bytes()) for name in WORLD_FILES if (out / name).exists()},
         },
@@ -465,8 +470,8 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
     if replaced is not None:
         maps(base_doc, ground, base_offsets, protection, amplified_mm, out / "maps-unrefined",
              delta_limit=limit, patches=patches)
-    if water_v2 is not None:
-        channel_maps(doc, ground, erosion_offsets, offsets, water_v2, out / "maps")
+    if channel_report is not None:
+        channel_map(doc, erosion_offsets, offsets, out / "maps")
     print(f"{spec['name']}: {w['columns']} × {w['rows']} samples at {w['step'] // 100} m; "
           f"{checks['changedSamples']} moved, {checks['offsetCm']['min']}..{checks['offsetCm']['max']} cm; "
           f"erosion moved 0 exactly protected samples, the channel stage {checks['exactProtectedMovedByChannel']}; "
@@ -565,26 +570,21 @@ def fine_patches(spec: dict, doc: dict, ground: np.ndarray, offsets: np.ndarray,
                  amplified_mm: np.ndarray) -> list[fine_ground.Patch]:
     """The spec's fine blocks near water (#1625) as fine patches over the candidate's ground.
 
-    `source: "amplified"` (the default) keeps worldgen's amplified detail: the candidate's coarse
-    surface plus the amplified surface's departure from the unmodified one. `source: "coarse"`
-    starts flat on the candidate's coarse surface, for a later stage to shape. `gain` scales the
-    amplified departure (1 keeps it as worldgen made it). `blocks` lists the blocks, or `select`
-    picks them where the refined ground shows (select_fine_blocks). `surface: "cubic"` lays them
-    on the coarse ground's Catmull-Rom surface rather than its bilinear one, away from exactly
-    protected samples (fine_ground.cubic_surface), so the walls of a channel cut diagonally across
+    They keep worldgen's amplified detail: the candidate's coarse surface plus the amplified
+    surface's departure from the unmodified one. `gain` scales that departure (1 keeps it as
+    worldgen made it). `blocks` lists the blocks, or `select` picks them where the refined ground
+    shows (select_fine_blocks). `surface: "cubic"` lays them on the coarse ground's Catmull-Rom surface
+    rather than its bilinear one, away from exactly protected samples (fine_ground.cubic_surface), so the walls of a channel cut diagonally across
     the 4 m lattice curve instead of stepping; `smoothSamples` first smooths that ground with a
     Gaussian of so many samples, which also takes out the zigzag of such a channel's floor. Either
     way the border is held to the coarse ground and `taperSamples` fine samples blend into it."""
     fine, w = spec["fine"], doc["window"]
     subdivision, taper = fine["subdivision"], fine.get("taperSamples", 2)
-    source = fine.get("source", "amplified")
     amplified_subdivision = spec["amplified"]["subdivision"]
-    if source not in ("amplified", "coarse"):
-        raise Refused(f"unknown fine source {source}")
-    if source == "amplified" and amplified_subdivision % subdivision:
+    if amplified_subdivision % subdivision:
         raise Refused(f"the amplified surface at 1/{amplified_subdivision} cell has no samples every 1/{subdivision}")
     expected = ((w["rows"] - 1) * amplified_subdivision + 1, (w["columns"] - 1) * amplified_subdivision + 1)
-    if source == "amplified" and amplified_mm.shape != expected:
+    if amplified_mm.shape != expected:
         raise Refused(f"the amplified surface is {amplified_mm.shape}, not the window's {expected}")
     candidate = ground + offsets
     patches = []
@@ -606,14 +606,13 @@ def fine_patches(spec: dict, doc: dict, ground: np.ndarray, offsets: np.ndarray,
                 weight = fine_ground.coarse_surface(cubic_weight, w, cell, cells, subdivision)
                 cubic_ground = fine_ground.cubic_surface(smooth, w, cell, cells, subdivision)
                 surface = surface + weight * (cubic_ground - surface)
-            if source == "amplified":
-                ratio = amplified_subdivision // subdivision
-                r0 = (cell[1] - w["zoneCell"][1]) * amplified_subdivision
-                c0 = (cell[0] - w["zoneCell"][0]) * amplified_subdivision
-                rows, columns = surface.shape
-                amplified = amplified_mm[r0:r0 + (rows - 1) * ratio + 1:ratio,
-                                         c0:c0 + (columns - 1) * ratio + 1:ratio] / 10.0
-                surface = surface + gain * (amplified - fine_ground.coarse_surface(ground, w, cell, cells, subdivision))
+            ratio = amplified_subdivision // subdivision
+            r0 = (cell[1] - w["zoneCell"][1]) * amplified_subdivision
+            c0 = (cell[0] - w["zoneCell"][0]) * amplified_subdivision
+            rows, columns = surface.shape
+            amplified = amplified_mm[r0:r0 + (rows - 1) * ratio + 1:ratio,
+                                     c0:c0 + (columns - 1) * ratio + 1:ratio] / 10.0
+            surface = surface + gain * (amplified - fine_ground.coarse_surface(ground, w, cell, cells, subdivision))
             patches.append(fine_ground.patch_from_surface(candidate, w, cell, cells, subdivision, surface, taper))
         except ValueError as error:
             raise Refused(str(error)) from error
@@ -695,7 +694,7 @@ def measure(doc, ground, offsets, protection, amplified_mm, subdivision,
 
     amplified_cm = amplified_mm / 10.0
     detail = amplified_cm[::subdivision, ::subdivision] - detail_ground
-    between = amplified_cm - between_samples(detail_ground, amplified_cm.shape)
+    between = amplified_cm - fine_ground.between(detail_ground, subdivision)
     checks = {
         "samples": int(offsets.size),
         "changedSamples": int(np.count_nonzero(offsets)),
@@ -706,7 +705,6 @@ def measure(doc, ground, offsets, protection, amplified_mm, subdivision,
                      "rms": round(float(np.sqrt((offsets.astype(float) ** 2).mean())), 1),
                      "meanInSubject": round(float(offsets[subject].mean()), 1)},
         "exactProtectedSamples": int((protection == 2).sum()),
-        "exactProtectedMoved": 0,
         "blendProtectedSamples": int((protection == 1).sum()),
         "blendMeanAbsCm": round(float(np.abs(offsets[protection == 1]).mean()), 1),
         "freeMeanAbsCm": round(float(np.abs(offsets[protection == 0]).mean()), 1),
@@ -847,7 +845,8 @@ def maps(doc, ground, offsets, protection, amplified_mm, out: Path, detail_groun
             draw.rectangle([c0, r0, c0 + patch.cells[0] * scale, r0 + patch.cells[1] * scale],
                            outline=(255, 214, 0, 255), fill=(255, 214, 0, 40), width=2)
         image.save(out / "fine-blocks.png")
-    detail = amplified_mm / 1000.0 - between_samples(detail_ground / 100.0, amplified_mm.shape)
+    detail = amplified_mm / 1000.0 - fine_ground.between(
+        detail_ground / 100.0, (amplified_mm.shape[0] - 1) // (w["rows"] - 1))
     diverging(detail, 1.0).resize(size, Image.LANCZOS).save(out / "delta-amplified.png")
     mask = np.full(protection.shape + (3,), 240, dtype=np.uint8)
     mask[protection == 1] = (240, 190, 90)
@@ -873,15 +872,12 @@ def adopted_blocks(w: dict) -> np.ndarray:
     return mask
 
 
-def channel_maps(doc, ground, erosion_offsets, offsets, water_v2, out: Path) -> None:
-    """The channel stage's change and Water v2's inputs, on the other maps' frame."""
+def channel_map(doc, erosion_offsets, offsets, out: Path) -> None:
+    """The channel stage's change, on the other maps' frame."""
     w = doc["window"]
     scale = map_scale(w)
     size = (w["columns"] * scale, w["rows"] * scale)
     diverging((offsets - erosion_offsets) / 100.0, 3.0).resize(size, Image.NEAREST).save(out / "delta-channel.png")
-    rgb = np.zeros(water_v2.shape[:2] + (3,), dtype=np.uint8)
-    rgb[..., 0], rgb[..., 1] = water_v2[..., 0], water_v2[..., 1]
-    Image.fromarray(rgb).resize(size, Image.NEAREST).save(out / "water-v2.png")
 
 
 # ---- verifying a candidate build ------------------------------------------------------------
@@ -897,11 +893,7 @@ def verify(folder: Path) -> int:
     # A candidate build has its own target directory: the variable rebuilds mmorpg-core.
     target = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target")) / "terrain-candidate"
     env = os.environ | {VARIABLE: str((folder / "candidate.bin").resolve()), "CARGO_TARGET_DIR": str(target)}
-    result = subprocess.run(EXPORTER + [identity["area"]["name"], str(identity["area"]["margin"] // 100)],
-                            cwd=REPO, env=env, capture_output=True, timeout=3600)
-    if result.returncode != 0:
-        raise Refused("the candidate build's export failed:\n" + result.stderr.decode(errors="replace"))
-    built = json.loads(result.stdout)
+    built = json.loads(export_core(identity["area"]["name"], identity["area"]["margin"] // 100, env=env))
     ground = grid(doc, doc["layers"]["height"]).astype(np.int64)
     protection = grid(doc, doc["protection"]["height"])
     heights = grid(doc, built["layers"]["height"]).astype(np.int64)
@@ -1011,15 +1003,9 @@ def check_adopted(name: str) -> int:
                         "--out", scratch], cwd=REPO, check=True, stdout=subprocess.DEVNULL)
         doc = json.loads((Path(scratch) / "fixture.json").read_text())
     # The ground it was baked over: the authored ground with the refinements adopted before it.
-    result = subprocess.run(EXPORTER + [area, margin, f"before={name}"], cwd=REPO, capture_output=True, timeout=3600)
-    if result.returncode != 0:
-        raise Refused("the base ground's export failed:\n" + result.stderr.decode(errors="replace"))
-    base_doc = json.loads(result.stdout)
+    base_doc = json.loads(export_core(area, margin, f"before={name}"))
     # And with it: later refinements stacked on it are not its offsets.
-    result = subprocess.run(EXPORTER + [area, margin, f"through={name}"], cwd=REPO, capture_output=True, timeout=3600)
-    if result.returncode != 0:
-        raise Refused("the refined ground's export failed:\n" + result.stderr.decode(errors="replace"))
-    through_doc = json.loads(result.stdout)
+    through_doc = json.loads(export_core(area, margin, f"through={name}"))
     w = doc["window"]
     if [w["zoneCell"], w["columns"], w["rows"]] != [block["zoneCell"], block["columns"], block["rows"]]:
         raise Refused("the area's window is no longer the refinement's block")
@@ -1047,10 +1033,7 @@ def check_adopted(name: str) -> int:
     report["exactProtectedMovedByChannel"] = record["checks"].get("exactProtectedMovedByChannel", 0)
     if patches:
         # The content's terrain holds the refinement's fine patches as recorded (#1625).
-        result = subprocess.run(EXPORTER + [area, margin], cwd=REPO, capture_output=True, timeout=3600)
-        if result.returncode != 0:
-            raise Refused("the export failed:\n" + result.stderr.decode(errors="replace"))
-        report["finePatchesInTheContent"] = holds_patches(json.loads(result.stdout), patches)
+        report["finePatchesInTheContent"] = holds_patches(json.loads(export_core(area, margin)), patches)
     print(json.dumps(report, indent=2, sort_keys=True))
     ok = report["fileIsRecorded"] and report["worldFilesAreRecorded"] \
         and report["baseGroundIsRecorded"] and report["groundIsBasePlusOffsets"] \
@@ -1068,6 +1051,12 @@ def main() -> int:
     p.add_argument("--verify", type=Path, help="check a candidate build of this folder's candidate")
     p.add_argument("--adopt", type=Path, help="import this folder's reviewed candidate as an adopted refinement")
     p.add_argument("--check-adopted", metavar="NAME", help="check an adopted refinement against the current content")
+    p.add_argument("--fixture", type=Path, help="replay an exact captured geography fixture for this area and margin")
+    p.add_argument("--workflow", type=Path, nargs="?", const=SPECS / "refinement.workflow.json",
+                   help="bake through a saved workflow-editor document (default: Delving Heights refinement)")
+    p.add_argument("--workflow-editor", type=Path, help="built workflow-editor checkout")
+    p.add_argument("--workflow-runner", type=Path, help="built workflow-runner checkout")
+    p.add_argument("--rerun-from", type=Path, help="same-input candidate supplying runner evidence for a new erosion bake")
     args = p.parse_args()
     try:
         if args.adopt:
@@ -1078,7 +1067,30 @@ def main() -> int:
             return verify(args.verify)
         if not (args.out and args.worldgen):
             p.error("give --out DIR with --worldgen CHECKOUT, --verify DIR, --adopt DIR or --check-adopted NAME")
-        return bake(args.spec.resolve(), args.worldgen.resolve(), args.out.resolve())
+        if args.workflow and not (args.workflow_editor and args.workflow_runner):
+            p.error("--workflow requires --workflow-editor and --workflow-runner")
+        if args.rerun_from and not args.workflow:
+            p.error("--rerun-from requires --workflow")
+        if args.workflow and (args.out.exists() or args.out.is_symlink()):
+            raise Refused("the workflow output must be a new candidate directory")
+        if args.workflow:
+            # Publish the candidate only after both bakes and the shared checks succeed.
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=args.out.parent) as scratch:
+                staging = Path(scratch) / "candidate"
+                result = bake(args.spec.resolve(), args.worldgen.resolve(), staging.resolve(),
+                              fixture=args.fixture, workflow=args.workflow.resolve(),
+                              editor=args.workflow_editor.resolve(), runner=args.workflow_runner.resolve(),
+                              rerun_from=args.rerun_from.resolve() if args.rerun_from else None)
+                if result == 0:
+                    if args.out.exists() or args.out.is_symlink():
+                        raise Refused("the workflow output appeared during the bake")
+                    try:
+                        staging.rename(args.out)
+                    except OSError as error:
+                        raise Refused(f"could not publish workflow candidate: {error}") from error
+                return result
+        return bake(args.spec.resolve(), args.worldgen.resolve(), args.out.resolve(), fixture=args.fixture)
     except Refused as refusal:
         print(f"refused: {refusal}", file=sys.stderr)
         return 1

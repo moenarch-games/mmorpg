@@ -68,7 +68,7 @@ pub fn radians(aim: i16) -> f64 {
 
 /// The pitch in radians `source` aims its `family` `variant` strike at: toward the nearest
 /// other living unit ahead of it within reach, whose body spans `half(unit)[1]` units either
-/// side of its centre; level with none, and for a jumping strike, which slams.
+/// side of its centre; level with none.
 #[must_use]
 pub fn aim_of(
     snapshot: &ZoneSnapshot,
@@ -76,9 +76,6 @@ pub fn aim_of(
     (family, variant): (WeaponFamily, StrikeVariant),
     half: impl Fn(&EntitySnapshot) -> i32,
 ) -> f64 {
-    if variant == StrikeVariant::Jumping {
-        return 0.;
-    }
     let Some(striker) = snapshot
         .entities
         .iter()

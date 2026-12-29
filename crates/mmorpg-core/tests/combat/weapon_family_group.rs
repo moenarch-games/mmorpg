@@ -8,13 +8,11 @@
 //! each family can reach is `weapon_families.rs`. The fight replays identically.
 use crate::support;
 
-use std::sync::Arc;
-
-use mmorpg_core::greyhaven_vale::{self, fen_pack};
 use mmorpg_core::{
     CreatureId, EntityRef, Inventory, ItemId, ItemStack, WeaponFamily, ZoneCommand, ZoneEvent,
-    ZoneId, ZoneSimulation,
+    ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, fen_pack};
 use support::{arena, classes};
 
 const PLAYER: u32 = 1;
@@ -50,29 +48,16 @@ struct Fight {
 /// A level 4 Warden at [`START`] with the Militia Spear in its bag.
 fn warden() -> ZoneSimulation {
     let content = support::instant(&greyhaven_vale::content());
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
-    zone.add_player(PLAYER).unwrap();
-    zone.apply_command(
-        PLAYER,
-        1,
-        ZoneCommand::ChooseClass {
-            class: WARDEN,
-            sex: 0,
-        },
-    )
-    .unwrap();
-    zone.advance_tick().unwrap();
-    let zone = classes::at_level(zone, PLAYER, 4);
-    let mut state = zone.snapshot().unwrap();
-    let ground = greyhaven_vale::terrain().height_at(START[0], START[1]);
-    let player = &mut state.players[0];
-    player.position = [START[0] as f32, (ground + 95) as f32, START[1] as f32];
-    player.velocity = [0.0; 3];
-    let mut slots = *player.inventory.slots();
-    assert_eq!(slots[usize::from(SPEAR_SLOT)], None);
-    slots[usize::from(SPEAR_SLOT)] = Some(ItemStack::new(MILITIA_SPEAR, 1).unwrap());
-    player.inventory = Inventory::from_slots(slots);
-    ZoneSimulation::from_snapshot(state, content).unwrap()
+    classes::hero(&content, WARDEN, 4, |state| {
+        let ground = greyhaven_vale::terrain().height_at(START[0], START[1]);
+        let player = &mut state.players[0];
+        player.position = [START[0] as f32, (ground + 95) as f32, START[1] as f32];
+        player.velocity = [0.0; 3];
+        let mut slots = *player.inventory.slots();
+        assert_eq!(slots[usize::from(SPEAR_SLOT)], None);
+        slots[usize::from(SPEAR_SLOT)] = Some(ItemStack::new(MILITIA_SPEAR, 1).unwrap());
+        player.inventory = Inventory::from_slots(slots);
+    })
 }
 
 /// The nearest living pack wolf in view: its facing from the player and squared distance.
@@ -217,10 +202,8 @@ fn sword_and_spear_fight_the_fen_pack_differently() {
     );
     // A wolf bites from its muzzle's reach (1.2 m, #1307, #1539), inside both weapons', so the
     // pack crowds the wielder: both the sword's sweep and the spear's thrust catch more than one
-    // wolf at a time, and both see the pack's first wolves off. Since the wolves collide at
-    // their 18 cm width instead of a 40 cm post (#1692 slice 6) the pack packs tighter, often
-    // one wolf behind another along the thrust, so the spear runs through two muzzles about as
-    // often as the sword sweeps two, or more; before, the sweep caught more.
+    // wolf at a time, and both see the pack's first wolves off. The narrow wolves
+    // often stand one behind another along the thrust.
     assert!(
         sword.multi > 0 && spear.multi > 0,
         "{} | {}",

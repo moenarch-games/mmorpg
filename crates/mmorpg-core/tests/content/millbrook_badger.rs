@@ -5,18 +5,17 @@
 //! holding its ground through both and an open recovery. Its front guard turns a Warden's swing
 //! only while it hunkers between flurries; through a flurry and its recovery the same swing
 //! lands. The same zone replays the fight exactly, restored between the claw and the bite too.
+use super::creature_fight::{Tick, mid_attack, observe, restores_mid_attack};
 use crate::support;
 
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, area_at, badger, road_distance, units};
-use mmorpg_core::physics::to_units;
 use mmorpg_core::{
     BADGER_BITE_CONTACT_TICKS, BADGER_CLAW_CONTACT_TICKS, BADGER_RECOVER_TICKS, CreatureAi,
-    CreatureAttack, CreatureBehaviour, CreatureFamily, CreatureId, CreatureSpawn, EntityRef,
-    SETT_RADIUS_UNITS, ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
-    contact_ticks, follow_up,
+    CreatureAttack, CreatureFamily, CreatureId, CreatureSpawn, EntityRef, SETT_RADIUS_UNITS,
+    ZoneAreas, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, contact_ticks, follow_up,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, road_distance, units};
 use support::arena::{self, NORTHWARD};
 
 const BADGER: CreatureId = CreatureId::new(3_200);
@@ -52,15 +51,6 @@ fn content() -> Arc<ZoneContent> {
     )
 }
 
-fn badger_state(zone: &ZoneSimulation) -> mmorpg_core::CanonicalCreatureSnapshot {
-    zone.snapshot()
-        .unwrap()
-        .creatures
-        .into_iter()
-        .find(|creature| creature.creature_id == BADGER)
-        .unwrap()
-}
-
 #[test]
 fn the_millbrook_badger_keeps_a_sett_off_the_field_and_roads() {
     let content = greyhaven_vale::content();
@@ -72,8 +62,6 @@ fn the_millbrook_badger_keeps_a_sett_off_the_field_and_roads() {
     assert_eq!(badgers.len(), 1, "one badger, one sett");
     let spawn = badgers[0];
     let [x, z] = spawn.position;
-    assert!(badger::SPAWN_IDS.contains(&spawn.id.get()));
-    assert_eq!(area_at(x, z).unwrap().name(), "Millbrook Farm");
     assert!(road_distance(x, z) > 1_500, "it lies off the roads");
     for other in content.creature_spawns() {
         if other.id == spawn.id {
@@ -110,62 +98,11 @@ fn the_millbrook_badger_keeps_a_sett_off_the_field_and_roads() {
         "it noses at the sett's mouth"
     );
 
-    assert_eq!(template.family, CreatureFamily::Badger);
-    assert_eq!(template.behaviour, CreatureBehaviour::Neutral);
     assert!(template.family.territorial() && template.family.guard_drops_to_attack());
     assert!(
         content.is_shielded(template.id),
         "it hunkers behind a guard"
     );
-    assert!(
-        mmorpg_core::loot_table(template.id).is_some(),
-        "it drops loot"
-    );
-}
-
-/// One tick of the fight: the badger's XZ feet, its distance to the player, the player's
-/// health and what the player saw.
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct Tick {
-    badger: [i32; 2],
-    apart: i64,
-    health: u32,
-    began: Option<(CreatureAttack, u16)>,
-    hit: Option<(u16, bool)>,
-    missed: bool,
-}
-
-fn observe(zone: &mut ZoneSimulation) -> Tick {
-    let snapshot = zone.snapshot().unwrap();
-    let [x, _, z] = to_units(badger_state(zone).position);
-    let [px, _, pz] = to_units(snapshot.players[0].position);
-    let source = EntityRef::Creature(BADGER);
-    let mut tick = Tick {
-        badger: [x, z],
-        apart: (i64::from(px - x).pow(2) + i64::from(pz - z).pow(2)).isqrt(),
-        health: snapshot.players[0].combat.health,
-        began: None,
-        hit: None,
-        missed: false,
-    };
-    for event in &zone.snapshot_for_player(1).unwrap().events {
-        match *event {
-            ZoneEvent::CreatureAttackBegan {
-                source: from,
-                attack,
-                contact,
-            } if from == source => tick.began = Some((attack, contact)),
-            ZoneEvent::DamageTaken {
-                source: from,
-                amount,
-                critical,
-                ..
-            } if from == source => tick.hit = Some((amount, critical)),
-            ZoneEvent::Miss { source: from, .. } if from == source => tick.missed = true,
-            _ => {}
-        }
-    }
-    tick
 }
 
 /// The player walks to 4 m from the badger and watches it for 10 s, then walks on until it
@@ -174,14 +111,14 @@ fn fight(ticks: usize) -> (i64, Vec<Tick>) {
     let mut zone = ZoneSimulation::with_content(ZoneId::new(7), content()).unwrap();
     zone.add_player(1).unwrap();
     zone.apply_command(1, 1, arena::walk(NORTHWARD)).unwrap();
-    while observe(&mut zone).apart > 400 {
+    while observe(&zone, BADGER).apart > 400 {
         zone.advance_tick().unwrap();
     }
     zone.apply_command(1, 2, arena::stand(NORTHWARD)).unwrap();
     for _ in 0..mmorpg_core::golden::t30(300) {
         zone.advance_tick().unwrap();
         assert!(
-            matches!(badger_state(&zone).ai, CreatureAi::Idle { .. }),
+            matches!(support::creature(&zone, BADGER).ai, CreatureAi::Idle { .. }),
             "a badger lets a player watch it from 4 m"
         );
     }
@@ -189,13 +126,13 @@ fn fight(ticks: usize) -> (i64, Vec<Tick>) {
     let mut engaged = None;
     let mut seen = Vec::new();
     for _ in 0..20_000 {
-        if engaged.is_none() && badger_state(&zone).ai == CreatureAi::Engaged {
-            engaged = Some(observe(&mut zone).apart);
+        if engaged.is_none() && support::creature(&zone, BADGER).ai == CreatureAi::Engaged {
+            engaged = Some(observe(&zone, BADGER).apart);
             zone.apply_command(1, 4, arena::stand(NORTHWARD)).unwrap();
         }
         zone.advance_tick().unwrap();
         if let Some(at) = engaged {
-            seen.push(observe(&mut zone));
+            seen.push(observe(&zone, BADGER));
             if seen.len() == ticks {
                 return (at, seen);
             }
@@ -267,7 +204,7 @@ fn crowding_the_sett_starts_a_claw_then_bite_flurry_on_the_clips_contacts() {
             );
             assert!(step.began.is_none(), "no second began inside a flurry");
             assert_eq!(
-                step.badger, tick.badger,
+                step.feet, tick.feet,
                 "it holds its ground through the flurry"
             );
         }
@@ -308,21 +245,9 @@ fn swings_from(at: [f32; 2], seconds: u64) -> (Vec<(bool, bool)>, ZoneSimulation
         .creature_template(units::templates::MILLBROOK_BADGER)
         .unwrap()
         .swing_ticks;
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
-    zone.add_player(1).unwrap();
-    zone.apply_command(
-        1,
-        1,
-        ZoneCommand::ChooseClass {
-            class: WARDEN,
-            sex: 0,
-        },
-    )
-    .unwrap();
-    zone.advance_tick().unwrap();
-    let mut state = zone.snapshot().unwrap();
-    state.players[0].position = [at[0], 90.0, at[1]];
-    let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
+    let mut zone = support::classes::hero(&content, WARDEN, 1, |state| {
+        state.players[0].position = [at[0], 90.0, at[1]];
+    });
     let target = EntityRef::Creature(BADGER);
     let (mut outcomes, mut sequence) = (Vec::new(), 1);
     for _ in 0..mmorpg_core::golden::t30(30 * seconds) {
@@ -330,9 +255,9 @@ fn swings_from(at: [f32; 2], seconds: u64) -> (Vec<(bool, bool)>, ZoneSimulation
             sequence += 1;
             zone.apply_command(1, sequence, swing).unwrap();
         }
-        let before = open(&badger_state(&zone), swing_ticks);
+        let before = open(&support::creature(&zone, BADGER), swing_ticks);
         zone.advance_tick().unwrap();
-        let after = open(&badger_state(&zone), swing_ticks);
+        let after = open(&support::creature(&zone, BADGER), swing_ticks);
         for event in zone.snapshot_for_player(1).unwrap().events {
             match event {
                 ZoneEvent::Blocked { target: hit, .. } if hit == target => {
@@ -354,8 +279,11 @@ fn swings_from(at: [f32; 2], seconds: u64) -> (Vec<(bool, bool)>, ZoneSimulation
 
 #[test]
 fn its_guard_turns_blows_between_flurries_and_drops_through_them() {
-    let full =
-        badger_state(&ZoneSimulation::with_content(ZoneId::new(9), content()).unwrap()).health;
+    let full = support::creature(
+        &ZoneSimulation::with_content(ZoneId::new(9), content()).unwrap(),
+        BADGER,
+    )
+    .health;
     // Head-on, at its sett: a swing that finds it hunkered is turned (`swings_from` checks it
     // never stood open), and one into a flurry or its recovery lands.
     let (front, zone) = swings_from([0.0, 1_880.0], 8);
@@ -366,7 +294,7 @@ fn its_guard_turns_blows_between_flurries_and_drops_through_them() {
         landed.iter().all(|&&(_, open)| open),
         "a head-on swing lands only while it stands open: {front:?}"
     );
-    assert!(badger_state(&zone).health < full);
+    assert!(support::creature(&zone, BADGER).health < full);
     // Behind it, the first swing lands before it can come round.
     let (rear, _) = swings_from([0.0, 2_120.0], 2);
     assert_eq!(
@@ -388,36 +316,9 @@ fn a_badger_fight_replays_exactly_and_restores_between_claw_and_bite() {
 
     let mut zone = ZoneSimulation::with_content(ZoneId::new(7), content()).unwrap();
     zone.add_player(1).unwrap();
-    zone.apply_command(1, 1, arena::walk(NORTHWARD)).unwrap();
-    let mut engaged = false;
     let half = (BADGER_BITE_CONTACT_TICKS - BADGER_CLAW_CONTACT_TICKS) / 2;
-    let checkpoint = loop {
-        if !engaged && badger_state(&zone).ai == CreatureAi::Engaged {
-            engaged = true;
-            zone.apply_command(1, 2, arena::stand(NORTHWARD)).unwrap();
-        }
-        zone.advance_tick().unwrap();
-        observe(&mut zone);
-        if badger_state(&zone)
-            .attack
-            .is_some_and(|attack| attack.attack == CreatureAttack::Heavy && attack.contact == half)
-        {
-            break zone.snapshot().unwrap();
-        }
-        assert!(
-            zone.snapshot().unwrap().tick < 10_000,
-            "the badger never bit"
-        );
-    };
-    let mut restored = ZoneSimulation::from_snapshot(checkpoint, content()).unwrap();
-    let mut bitten = false;
-    for _ in 0..mmorpg_core::golden::t30(120) {
-        zone.advance_tick().unwrap();
-        restored.advance_tick().unwrap();
-        let seen = observe(&mut zone);
-        bitten |= seen.hit.is_some() || seen.missed;
-        assert_eq!(seen, observe(&mut restored));
-        assert_eq!(zone.snapshot().unwrap(), restored.snapshot().unwrap());
-    }
-    assert!(bitten, "the pending bite landed after the restore");
+    let zone = mid_attack(zone, BADGER, |attack| {
+        attack.attack == CreatureAttack::Heavy && attack.contact == half
+    });
+    restores_mid_attack(zone, BADGER);
 }

@@ -11,7 +11,7 @@ remains only the `physics-ab` A/B oracle. No new local solver
 or spatial index is used.
 
 The first asset is
-[`redbrand.json`](../crates/mmorpg-core/content/collision/redbrand.json), authored
+[`redbrand.json`](../crates/mmorpg-greyhaven/content/collision/redbrand.json), authored
 in Blender 5.2.2. It replaces the existing public cave's wall/roof boxes, adds
 floor slabs meeting the 11 m terrace and a 2.2 m elevated shelf with a sloping
 approach. There is 2 m clearance below the shelf and 2.3 m above it. The entrance,

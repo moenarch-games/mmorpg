@@ -1,5 +1,5 @@
 //! The third-person shoulder camera both clients orbit around the local character (#1058): look
-//! and zoom limits, smooth zoom, enemy-focus following, the ground floor under the eye and the
+//! and zoom limits, smooth zoom, following the body, the ground floor under the eye and the
 //! sight line's pull-in. Presentation only: its heading becomes movement intent, never an
 //! authoritative position. Each client keeps its input and render adapters.
 //!
@@ -25,9 +25,6 @@ pub const ZOOM_STEP: f64 = 0.88;
 /// Smooth zoom covers about 1 − e^(−rate × seconds) of the remaining distance.
 pub const ZOOM_RATE_PER_SECOND: f64 = 12.;
 pub const SHOULDER_OFFSET_METRES: f64 = 0.65;
-const FOCUS_TURN_RATE: f64 = 10.;
-const FOCUS_FRAMING_RATE: f64 = 7.;
-const FOCUS_FRAMING_METRES: f64 = 3.;
 /// How far in front of the first blocking surface a pulled-in eye stays.
 pub const SIGHT_CLEARANCE_METRES: f64 = 0.3;
 const START_DISTANCE_METRES: f64 = 3.5;
@@ -68,7 +65,6 @@ pub struct OrbitCamera {
     pitch: f64,
     distance: f64,
     target_distance: f64,
-    framing: [f64; 3],
     /// The follow a tool fixed ([`Self::set_follow`]); without one the movement feel's (#1763),
     /// read each frame so a dev feel panel's live tuning reaches the camera at once.
     follow: Option<mmorpg_core::CameraFeel>,
@@ -90,7 +86,6 @@ impl Default for OrbitCamera {
             pitch: RESTING_PITCH_RADIANS,
             distance: START_DISTANCE_METRES,
             target_distance: START_DISTANCE_METRES,
-            framing: [0.; 3],
             follow: None,
             lag: None,
             followed: None,
@@ -106,12 +101,6 @@ impl OrbitCamera {
             self.look_sensitivity = sensitivity;
         }
         self.invert_vertical_look = invert_vertical_look;
-    }
-
-    /// The view's pitch in radians, positive with the eye raised (looking down).
-    #[must_use]
-    pub fn pitch(&self) -> f64 {
-        self.pitch
     }
 
     /// A swing's aim from this view (#1319), yaw units, positive up: looking down from the
@@ -170,37 +159,12 @@ impl OrbitCamera {
         }
     }
 
-    /// Follows a projected opponent along the shorter turn, framing it beside the character,
-    /// and blends the framing out once focus clears; never snaps when focus is acquired,
-    /// switched or cleared.
-    pub fn track(&mut self, focus: [f64; 3], opponent: Option<[f64; 3]>, dt: f64) {
-        let dt = if dt.is_finite() { dt.max(0.) } else { 0. };
-        self.follow_body(focus, dt);
-        if let Some(opponent) = opponent {
-            let desired = (opponent[0] - focus[0]).atan2(opponent[2] - focus[2]);
-            let shorter = (desired - self.yaw).sin().atan2((desired - self.yaw).cos());
-            self.look_along(self.yaw + shorter * (1. - (-FOCUS_TURN_RATE * dt).exp()));
-        }
-        let delta = opponent.map_or([0.; 3], |point| {
-            std::array::from_fn(|axis| point[axis] - focus[axis])
-        });
-        let scale = (FOCUS_FRAMING_METRES / delta[0].hypot(delta[2]).max(1e-6)).min(1.);
-        let desired = [
-            delta[0] * scale * 0.35,
-            delta[1] * 0.2,
-            delta[2] * scale * 0.35,
-        ];
-        let blend = 1. - (-FOCUS_FRAMING_RATE * dt).exp();
-        for (current, target) in self.framing.iter_mut().zip(desired) {
-            *current += (target - *current) * blend;
-        }
-    }
-
     /// Follows the body at `focus` by the movement feel's follow (#1763): the pivot closes the
     /// gap with its horizontal and vertical time constants, never trails by more than the
     /// largest lag, snaps across a jump of over 3 m (a teleport) and stays on the body under
     /// reduced motion.
-    fn follow_body(&mut self, focus: [f64; 3], dt: f64) {
+    pub fn track(&mut self, focus: [f64; 3], dt: f64) {
+        let dt = if dt.is_finite() { dt.max(0.) } else { 0. };
         let follow = self
             .follow
             .unwrap_or_else(|| mmorpg_core::movement_feel().camera);
@@ -295,9 +259,9 @@ impl OrbitCamera {
                 focus[2] - self.yaw.cos() * horizontal + shoulder_z,
             ],
             target: [
-                focus[0] + shoulder_x + self.framing[0],
-                focus[1] + PIVOT_HEIGHT_METRES + self.framing[1],
-                focus[2] + shoulder_z + self.framing[2],
+                focus[0] + shoulder_x,
+                focus[1] + PIVOT_HEIGHT_METRES,
+                focus[2] + shoulder_z,
             ],
         }
     }
@@ -477,30 +441,6 @@ mod tests {
         assert!((hill.eye[1] - (12. + GROUND_CLEARANCE_METRES)).abs() < 1e-9);
         assert_eq!([hill.eye[0], hill.eye[2]], [flat.eye[0], flat.eye[2]]);
         assert_eq!(hill.target, flat.target);
-    }
-
-    #[test]
-    fn enemy_focus_switches_and_releases_without_a_camera_snap() {
-        let mut camera = OrbitCamera::default();
-        let focus = [0., 1., 0.];
-        let before = camera.view(focus);
-        camera.track(focus, Some([8., 1., 0.]), 1. / 60.);
-        assert!(camera.yaw() > 0. && camera.yaw() < FRAC_PI_2);
-        assert!(camera.view(focus).target[0] > before.target[0]);
-        for _ in 0..90 {
-            camera.track(focus, Some([8., 1., 0.]), 1. / 60.);
-        }
-        assert!((camera.yaw() - FRAC_PI_2).abs() < 0.001);
-        camera.track(focus, Some([-8., 1., 0.]), 1. / 60.);
-        assert!(camera.yaw() < FRAC_PI_2 + 0.5);
-        let released = camera.yaw();
-        camera.track(focus, None, 1. / 60.);
-        assert_eq!(camera.yaw(), released);
-        for _ in 0..90 {
-            camera.track(focus, None, 1. / 60.);
-        }
-        let target = camera.view(focus).target[0];
-        assert!((target + camera.yaw().cos() * SHOULDER_OFFSET_METRES).abs() < 0.001);
     }
 
     #[test]

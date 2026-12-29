@@ -440,7 +440,8 @@ impl ZoneSimulation {
             AbilityRange::Melee => crate::unit::SWING_ARC_HALF_WIDTH,
             _ => crate::unit::AIM_CONE_HALF_WIDTH,
         };
-        let melee = matches!(ability.range, AbilityRange::Melee);
+        let band =
+            matches!(ability.range, AbilityRange::Melee).then_some(crate::unit::SWING_BAND_UNITS);
         let origin = self.unit_position(EntityRef::Player(player_id))?;
         let (dir_x, dir_z) = crate::trig::direction(facing);
         // (along the facing, XZ length, squared distance, unit) of the best so far.
@@ -450,8 +451,7 @@ impl ZoneSimulation {
         let over_cover = ability
             .projectile
             .is_some_and(crate::ProjectileKind::is_thrown);
-        let covered =
-            self.facing_coverage(player_id, facing, reach, half_width, melee, over_cover)?;
+        let covered = self.coverage(player_id, facing, reach, half_width, band, over_cover)?;
         if let Some(selected) = selection.filter(|selected| covered.contains(selected)) {
             return Ok(Some(selected));
         }
@@ -467,7 +467,7 @@ impl ZoneSimulation {
             let better = best.is_none_or(|(best_along, best_length, best_distance, _)| {
                 // along / length is the cosine of the angle off the aim line.
                 let (mine, theirs) = (along * best_length, best_along * length);
-                if melee || mine == theirs {
+                if band.is_some() || mine == theirs {
                     distance < best_distance
                 } else {
                     mine > theirs
@@ -633,14 +633,7 @@ impl ZoneSimulation {
             return Ok(());
         };
         let source = EntityRef::Player(player_id);
-        self.notify_units(
-            [Some(source), target],
-            ZoneEvent::AbilityUsed {
-                source,
-                target,
-                ability: ability.id,
-            },
-        );
+        self.notify_ability_used(source, target, ability);
         // A shot carries the effect: it lands when the projectile does (#286).
         if let Some(kind) = ability.projectile {
             return match target {
@@ -698,6 +691,7 @@ impl ZoneSimulation {
         // A unit standing exactly on a knockback's centre is pushed along the caster's facing.
         let fallback = [i64::from(x), i64::from(z)];
         let (melee, bonus) = (player.melee_damage(), u32::from(player.damage_bonus()));
+        let level_bonus = |per_level| u32::from(scaled(0, per_level, level)) + bonus;
         let source = EntityRef::Player(player_id);
         let aura = |amount: u16| {
             ability.aura().map(|spec| Aura {
@@ -874,11 +868,7 @@ impl ZoneSimulation {
             }
             AbilityEffect::Bolt { damage, per_level } => {
                 if let Some(victim) = target {
-                    let amount = self
-                        .stream(victim)
-                        .inclusive(u32::from(damage[0]), u32::from(damage[1]))
-                        + u32::from(scaled(0, per_level, level))
-                        + bonus;
+                    let amount = self.damage_roll(victim, damage, level_bonus(per_level));
                     self.combo_damage(player_id, ability, victim, amount, now)?;
                 }
             }
@@ -890,11 +880,7 @@ impl ZoneSimulation {
             } => {
                 let centre = self.player_position(player_id)?;
                 for victim in self.living_hostiles_near(player_id, [centre.x, centre.z], radius)? {
-                    let amount = self
-                        .stream(victim)
-                        .inclusive(u32::from(damage[0]), u32::from(damage[1]))
-                        + u32::from(scaled(0, per_level, level))
-                        + bonus;
+                    let amount = self.damage_roll(victim, damage, level_bonus(per_level));
                     self.combo_damage(player_id, ability, victim, amount, now)?;
                     if let Some(root) = aura(0) {
                         self.hostile_aura(player_id, victim, root)?;
@@ -931,7 +917,7 @@ impl ZoneSimulation {
                             damage: damage.map(|amount| {
                                 u16::try_from(payoff.scale(amount.into())).unwrap_or(u16::MAX)
                             }),
-                            bonus: payoff.scale(u32::from(scaled(0, per_level, level)) + bonus),
+                            bonus: payoff.scale(level_bonus(per_level)),
                             knockback,
                             fallback,
                         },
@@ -953,11 +939,7 @@ impl ZoneSimulation {
                 ..
             } => {
                 for victim in self.cone_victims(player_id, range, half_angle)? {
-                    let amount = self
-                        .stream(victim)
-                        .inclusive(u32::from(damage[0]), u32::from(damage[1]))
-                        + u32::from(scaled(0, per_level, level))
-                        + bonus;
+                    let amount = self.damage_roll(victim, damage, level_bonus(per_level));
                     self.combo_damage(player_id, ability, victim, amount, now)?;
                     if let Some(snare) = aura(percent) {
                         self.hostile_aura(player_id, victim, snare)?;
@@ -975,11 +957,7 @@ impl ZoneSimulation {
                     let payoff = self.combo_hit(player_id, ability, first, now)?;
                     let jumps = jumps.saturating_add(payoff.extra_jumps);
                     for victim in self.chain_victims(player_id, first, jumps, radius)? {
-                        let amount = self
-                            .stream(victim)
-                            .inclusive(u32::from(damage[0]), u32::from(damage[1]))
-                            + u32::from(scaled(0, per_level, level))
-                            + bonus;
+                        let amount = self.damage_roll(victim, damage, level_bonus(per_level));
                         let amount = if victim == first {
                             payoff.scale(amount)
                         } else {
@@ -1014,7 +992,7 @@ impl ZoneSimulation {
                             centre,
                             radius,
                             damage,
-                            bonus: u32::from(scaled(0, per_level, level)) + bonus,
+                            bonus: level_bonus(per_level),
                             knockback: 0,
                             fallback,
                         },
@@ -1030,11 +1008,7 @@ impl ZoneSimulation {
             }
             AbilityEffect::Hook { damage, per_level } => {
                 if let Some(victim) = target {
-                    let amount = self
-                        .stream(victim)
-                        .inclusive(u32::from(damage[0]), u32::from(damage[1]))
-                        + u32::from(scaled(0, per_level, level))
-                        + bonus;
+                    let amount = self.damage_roll(victim, damage, level_bonus(per_level));
                     self.player_damages_unit(player_id, victim, amount, false, now)?;
                     let from = self.player_position(player_id)?;
                     self.pull(victim, [from.x, from.z])?;
@@ -1158,9 +1132,6 @@ impl ZoneSimulation {
         victim: EntityRef,
         effect: AbilityEffect,
     ) -> u32 {
-        if !matches!(effect, AbilityEffect::WeaponStrike { .. }) {
-            return 0;
-        }
         let Some(melee) = self
             .players
             .get(&player_id)
@@ -1180,11 +1151,7 @@ impl ZoneSimulation {
 
     /// Living creatures whose bodies lie within `radius` of `centre`, in
     /// `EntityRef` order.
-    fn living_creatures_near(
-        &self,
-        centre: [i32; 2],
-        radius: i32,
-    ) -> Result<Vec<CreatureId>, ZoneError> {
+    fn living_creatures_near(&self, centre: [i32; 2], radius: i32) -> Vec<CreatureId> {
         let mut found = Vec::new();
         for entity in self.interest.near(
             centre[0],
@@ -1206,7 +1173,7 @@ impl ZoneSimulation {
                 found.push(creature_id);
             }
         }
-        Ok(found)
+        found
     }
 
     /// Eligible opponents and creatures, in stable entity order. Safe-world creature order is unchanged.
@@ -1229,7 +1196,7 @@ impl ZoneSimulation {
             }
         }
         found.extend(
-            self.living_creatures_near(centre, radius)?
+            self.living_creatures_near(centre, radius)
                 .into_iter()
                 .map(EntityRef::Creature),
         );
@@ -1278,10 +1245,7 @@ impl ZoneSimulation {
                 continue;
             }
             let share = blast_share(distance, radius);
-            let roll = self
-                .stream(victim)
-                .inclusive(u32::from(damage[0]), u32::from(damage[1]))
-                + bonus;
+            let roll = self.damage_roll(victim, damage, bonus);
             let amount = shared_amount(roll, share);
             let before = (leap == Some(ids::HEROIC_LEAP)
                 && crate::apprenticeship::Drill::Leap.target(victim))
@@ -1348,7 +1312,7 @@ impl ZoneSimulation {
                 continue;
             };
             let share = blast_share(distance, radius);
-            let roll = self.creature_roll(creature_id, stomp.damage, stomp.bonus);
+            let roll = self.damage_roll(source, stomp.damage, stomp.bonus);
             let amount = self.creature_scaled(creature_id, shared_amount(roll, share))?;
             self.creature_damages_player(creature_id, player_id, amount, false)?;
             let push = shared_push(stomp.knockback, share);
@@ -1375,24 +1339,15 @@ impl ZoneSimulation {
     ) -> Result<Vec<(EntityRef, i64)>, ZoneError> {
         let mut units = Vec::new();
         if players {
-            let mut near: Vec<_> = self
-                .interest
-                .near(
-                    centre[0],
-                    centre[2],
-                    radius + crate::hurt_volume::HURT_BROAD_UNITS,
-                )
-                .into_iter()
-                .filter(|unit| match unit {
-                    EntityRef::Player(id) => self.players.get(id).is_some_and(|p| p.is_alive()),
-                    _ => false,
-                })
-                .collect();
-            near.sort_unstable();
-            units.extend(near);
+            let reach = radius + crate::hurt_volume::HURT_BROAD_UNITS;
+            let near = self.interest.near(centre[0], centre[2], reach);
+            units.extend(near.into_iter().filter(|unit| match unit {
+                EntityRef::Player(id) => self.players.get(id).is_some_and(|p| p.is_alive()),
+                _ => false,
+            }));
         }
         units.extend(
-            self.living_creatures_near([centre[0], centre[2]], radius)?
+            self.living_creatures_near([centre[0], centre[2]], radius)
                 .into_iter()
                 .map(EntityRef::Creature),
         );
@@ -1434,9 +1389,7 @@ impl ZoneSimulation {
             return Ok(());
         }
         // A player's cast follows the action graph's stun interruption.
-        if self
-            .ability_kind(aura.ability)
-            .is_some_and(|kind| kind == AuraKind::Stun)
+        if aura.kind() == Some(AuraKind::Stun)
             && (!matches!(target, EntityRef::Player(_)) || self.stun_cancels_cast())
         {
             self.interrupt_cast(target, Some(source), None);
@@ -1462,10 +1415,6 @@ impl ZoneSimulation {
         Ok(())
     }
 
-    fn ability_kind(&self, ability: AbilityId) -> Option<AuraKind> {
-        ability_by_id(ability)?.aura().map(|spec| spec.kind)
-    }
-
     /// Adds or refreshes an aura on a unit and reports it; an aura it
     /// evicted from a full unit is reported removed.
     pub(crate) fn put_aura(&mut self, unit: EntityRef, aura: Aura) {
@@ -1481,14 +1430,7 @@ impl ZoneSimulation {
             EntityRef::Npc(_) | EntityRef::Minion(_) => return,
         };
         if let Some(evicted) = evicted {
-            self.notify_units(
-                [Some(evicted.caster), Some(unit)],
-                ZoneEvent::AuraRemoved {
-                    source: evicted.caster,
-                    target: unit,
-                    ability: evicted.ability,
-                },
-            );
+            self.notify_aura_removed(unit, evicted);
         }
         self.notify_units(
             [Some(aura.caster), Some(unit)],
@@ -1497,6 +1439,51 @@ impl ZoneSimulation {
                 target: unit,
                 ability: aura.ability,
                 ticks: aura.remaining,
+            },
+        );
+    }
+
+    /// Reports that `aura` left `unit`, to it and to the caster.
+    pub(crate) fn notify_aura_removed(&mut self, unit: EntityRef, aura: Aura) {
+        self.notify_units(
+            [Some(aura.caster), Some(unit)],
+            ZoneEvent::AuraRemoved {
+                source: aura.caster,
+                target: unit,
+                ability: aura.ability,
+            },
+        );
+    }
+
+    fn notify_ability_used(
+        &mut self,
+        source: EntityRef,
+        target: Option<EntityRef>,
+        ability: &Ability,
+    ) {
+        self.notify_units(
+            [Some(source), target],
+            ZoneEvent::AbilityUsed {
+                source,
+                target,
+                ability: ability.id,
+            },
+        );
+    }
+
+    /// Reports `source`'s cast at `target` that broke by itself.
+    fn notify_cast_broke(
+        &mut self,
+        source: EntityRef,
+        target: Option<EntityRef>,
+        ability: &Ability,
+    ) {
+        self.notify_units(
+            [Some(source), target],
+            ZoneEvent::Interrupted {
+                source: None,
+                target: source,
+                ability: ability.id,
             },
         );
     }
@@ -1603,10 +1590,10 @@ impl ZoneSimulation {
         )
     }
 
-    /// A creature special's damage before falloff (#1263): a roll in `damage` from the
-    /// creature's own stream, plus `bonus`.
-    fn creature_roll(&mut self, creature_id: CreatureId, damage: [u16; 2], bonus: u32) -> u32 {
-        self.stream(EntityRef::Creature(creature_id))
+    /// A spell's or special's damage before falloff (#1263): a roll in `damage` from `unit`'s
+    /// stream (the victim's of a player's spell, a creature special's own), plus `bonus`.
+    fn damage_roll(&mut self, unit: EntityRef, damage: [u16; 2], bonus: u32) -> u32 {
+        self.stream(unit)
             .inclusive(u32::from(damage[0]), u32::from(damage[1]))
             + bonus
     }
@@ -1692,11 +1679,8 @@ impl ZoneSimulation {
                     ) => {
                         if period > 0 && cast.elapsed % period == 0 {
                             for victim in zone.living_hostiles_near(player_id, point, radius)? {
-                                let amount = zone
-                                    .stream(victim)
-                                    .inclusive(u32::from(damage[0]), u32::from(damage[1]))
-                                    + u32::from(scaled(0, per_level, level))
-                                    + bonus;
+                                let bonus = u32::from(scaled(0, per_level, level)) + bonus;
+                                let amount = zone.damage_roll(victim, damage, bonus);
                                 zone.combo_damage(player_id, ability, victim, amount, now)?;
                             }
                         }
@@ -1775,39 +1759,20 @@ impl ZoneSimulation {
         };
         let Some(target) = target.filter(|_| holds) else {
             self.update_player(player_id, |player| player.cast = None);
-            self.notify_units(
-                [Some(source), None],
-                ZoneEvent::Interrupted {
-                    source: None,
-                    target: source,
-                    ability: ability.id,
-                },
-            );
+            self.notify_cast_broke(source, None, ability);
             return Ok(());
         };
-        let before = self.unit_health(target);
-        let amount = self
-            .stream(target)
-            .inclusive(u32::from(damage[0]), u32::from(damage[1]))
-            + bonus;
+        let before = self.struck_health(target);
+        let amount = self.damage_roll(target, damage, bonus);
         // A combo's leech (Drain Life on its own Corruption, #1771) heals on top of the drain.
         let payoff = self.combo_hit(player_id, ability, target, now)?;
         self.player_damages_unit(player_id, target, payoff.scale(amount), false, now)?;
-        let drained = before.saturating_sub(self.unit_health(target));
+        let drained = before.saturating_sub(self.struck_health(target));
         let healed = drained + drained * payoff.leech_percent / 100;
         if healed > 0 {
             self.heal_player(player_id, source, ability.id, healed);
         }
         Ok(())
-    }
-
-    fn unit_health(&self, unit: EntityRef) -> u32 {
-        match unit {
-            EntityRef::Player(id) => self.players.get(&id).map_or(0, |player| player.health),
-            EntityRef::Creature(id) => self.creatures.get(&id).map_or(0, |unit| unit.health),
-            EntityRef::Minion(id) => self.minions.get(&id).map_or(0, |minion| minion.health),
-            EntityRef::Npc(_) => 0,
-        }
     }
 
     fn complete_player_cast(
@@ -1822,14 +1787,7 @@ impl ZoneSimulation {
             .target
             .is_none_or(|target| self.attackable_by_player(player_id, target));
         if !target_alive {
-            self.notify_units(
-                [Some(source), None],
-                ZoneEvent::Interrupted {
-                    source: None,
-                    target: source,
-                    ability: ability.id,
-                },
-            );
+            self.notify_cast_broke(source, None, ability);
             return Ok(());
         }
         if let Some(target) = cast.target
@@ -1916,43 +1874,21 @@ impl ZoneSimulation {
                 self.restart_creature_ability(creature_id, ability);
                 if !self.line_of_sight(source, target)? {
                     // The target stepped behind cover: the bolt fizzles.
-                    self.notify_units(
-                        [Some(source), Some(target)],
-                        ZoneEvent::Interrupted {
-                            source: None,
-                            target: source,
-                            ability: ability.id,
-                        },
-                    );
+                    self.notify_cast_broke(source, Some(target), ability);
                     return Ok(());
                 }
-                self.notify_units(
-                    [Some(source), Some(target)],
-                    ZoneEvent::AbilityUsed {
-                        source,
-                        target: Some(target),
-                        ability: ability.id,
-                    },
-                );
+                self.notify_ability_used(source, Some(target), ability);
                 // A shot carries the bolt: it lands when the projectile does (#286).
                 if let Some(kind) = ability.projectile {
                     return self.shoot_at(source, target, kind, ability.id);
                 }
-                let roll =
-                    self.creature_roll(creature_id, damage, u32::from(scaled(0, per_level, level)));
+                let roll = self.damage_roll(source, damage, u32::from(scaled(0, per_level, level)));
                 let amount = self.creature_scaled(creature_id, roll)?;
                 self.creature_damages_player(creature_id, player_id, amount, false)?;
             }
             AbilityEffect::Bandage { percent, .. } => {
                 self.restart_creature_ability(creature_id, ability);
-                self.notify_units(
-                    [Some(source), None],
-                    ZoneEvent::AbilityUsed {
-                        source,
-                        target: None,
-                        ability: ability.id,
-                    },
-                );
+                self.notify_ability_used(source, None, ability);
                 let content = Arc::clone(&self.content);
                 let (_, template) = Self::creature_content(&content, creature_id)?;
                 let Some(creature) = self.creatures.get_mut(&creature_id) else {
@@ -1979,14 +1915,7 @@ impl ZoneSimulation {
                 knockback,
             } => {
                 self.restart_creature_ability(creature_id, ability);
-                self.notify_units(
-                    [Some(source), None],
-                    ZoneEvent::AbilityUsed {
-                        source,
-                        target: None,
-                        ability: ability.id,
-                    },
-                );
+                self.notify_ability_used(source, None, ability);
                 self.stomp(
                     creature_id,
                     Stomp {
@@ -2012,14 +1941,7 @@ impl ZoneSimulation {
                 knockback,
             } => {
                 self.restart_creature_ability(creature_id, ability);
-                self.notify_units(
-                    [Some(source), None],
-                    ZoneEvent::AbilityUsed {
-                        source,
-                        target: None,
-                        ability: ability.id,
-                    },
-                );
+                self.notify_ability_used(source, None, ability);
                 let centre = self.unit_position(source)?;
                 let facing = self
                     .creatures
@@ -2031,11 +1953,8 @@ impl ZoneSimulation {
                     let EntityRef::Player(player_id) = victim else {
                         continue;
                     };
-                    let roll = self.creature_roll(
-                        creature_id,
-                        damage,
-                        u32::from(scaled(0, per_level, level)),
-                    );
+                    let roll =
+                        self.damage_roll(source, damage, u32::from(scaled(0, per_level, level)));
                     let amount = self.creature_scaled(creature_id, roll)?;
                     self.creature_damages_player(creature_id, player_id, amount, false)?;
                     self.knock_away(
@@ -2068,7 +1987,11 @@ impl ZoneSimulation {
             .creatures
             .get(&creature_id)
             .map_or(1, |creature| creature.level);
-        let roll = self.creature_roll(creature_id, damage, u32::from(scaled(0, per_level, level)));
+        let roll = self.damage_roll(
+            EntityRef::Creature(creature_id),
+            damage,
+            u32::from(scaled(0, per_level, level)),
+        );
         let amount = self.creature_scaled(creature_id, roll)?;
         match victim {
             EntityRef::Player(player_id) => {
@@ -2278,21 +2201,14 @@ impl ZoneSimulation {
                     self.pulse(unit, aura, spec.kind, amount, now)?;
                 }
                 if aura.remaining == 0 {
-                    self.notify_units(
-                        [Some(aura.caster), Some(unit)],
-                        ZoneEvent::AuraRemoved {
-                            source: aura.caster,
-                            target: unit,
-                            ability: aura.ability,
-                        },
-                    );
+                    self.notify_aura_removed(unit, aura);
                 }
             }
         }
         Ok(())
     }
 
-    fn unit_auras(&mut self, unit: EntityRef) -> Option<&mut Vec<Aura>> {
+    pub(crate) fn unit_auras(&mut self, unit: EntityRef) -> Option<&mut Vec<Aura>> {
         match unit {
             EntityRef::Player(player_id) => self
                 .players
@@ -2427,49 +2343,20 @@ impl ZoneSimulation {
                 ) if aura.elapsed() >= unbreakable_ticks
             )
         };
-        let auras = match unit {
-            EntityRef::Player(player_id) => self
-                .players
-                .get_mut(&player_id)
-                .map(|player| &mut player.auras),
-            EntityRef::Creature(creature_id) => self
-                .creatures
-                .get_mut(&creature_id)
-                .map(|creature| &mut creature.auras),
-            EntityRef::Npc(_) | EntityRef::Minion(_) => None,
-        };
-        let Some(auras) = auras else {
+        let Some(auras) = self.unit_auras(unit) else {
             return;
         };
         let broken: Vec<Aura> = auras.iter().copied().filter(breakable).collect();
         auras.retain(|aura| !breakable(aura));
         for aura in broken {
-            self.notify_units(
-                [Some(aura.caster), Some(unit)],
-                ZoneEvent::AuraRemoved {
-                    source: aura.caster,
-                    target: unit,
-                    ability: aura.ability,
-                },
-            );
+            self.notify_aura_removed(unit, aura);
         }
     }
 
     /// Absorb shields on a unit soak `amount` in slot order; an emptied
     /// shield is removed. Returns the damage left over.
     pub(crate) fn absorb(&mut self, unit: EntityRef, source: EntityRef, amount: u32) -> u32 {
-        let auras = match unit {
-            EntityRef::Player(player_id) => self
-                .players
-                .get_mut(&player_id)
-                .map(|player| &mut player.auras),
-            EntityRef::Creature(creature_id) => self
-                .creatures
-                .get_mut(&creature_id)
-                .map(|creature| &mut creature.auras),
-            EntityRef::Npc(_) | EntityRef::Minion(_) => None,
-        };
-        let Some(auras) = auras else {
+        let Some(auras) = self.unit_auras(unit) else {
             return amount;
         };
         let mut left = amount;
@@ -2502,14 +2389,7 @@ impl ZoneSimulation {
             );
         }
         for aura in emptied {
-            self.notify_units(
-                [Some(aura.caster), Some(unit)],
-                ZoneEvent::AuraRemoved {
-                    source: aura.caster,
-                    target: unit,
-                    ability: aura.ability,
-                },
-            );
+            self.notify_aura_removed(unit, aura);
         }
         left
     }

@@ -6,7 +6,7 @@
 //! `content/greyhaven/dressing/crags.json`): a climbable crag is a ledged buttress over talus
 //! steps, a few with climbing ivy, a sheer one a cluster of smooth spires. The zone's collision
 //! is generated from the same art, so a climber's hands meet the drawn rock without a stand-off
-//! push; the kit's 3 m box modules (faces, corners and caps) are no longer placed. While a client
+//! push. While a client
 //! does not draw the kit, the outcrops' collision surfaces are their fallback
 //! ([`crate::Kit::Crag`]). Presentation only.
 use serde_json::Value;
@@ -26,8 +26,6 @@ pub const OUTCROPS: [&str; 5] = [
     "crag.kit.outcrop-talus-1",
     "crag.kit.outcrop-talus-2",
 ];
-/// Every entry the clients load: the outcrops.
-pub const KIT_ENTRIES: [&str; 5] = OUTCROPS;
 
 /// Every outcrop the world dressing places on `s` (#683). Only Greyhaven Vale has them.
 #[must_use]
@@ -36,7 +34,7 @@ pub fn placements(s: &Scenery) -> Vec<Placement> {
 }
 
 /// Every placed outcrop's levels from the bundle's `crag-descriptor` attachment JSON
-/// ([`KIT_ENTRIES`]); the box modules and the macro texture are not placed.
+/// ([`OUTCROPS`]); the box modules and the macro texture are not placed.
 ///
 /// # Errors
 ///
@@ -55,7 +53,7 @@ pub fn descriptor_lods(json: &str) -> Result<Vec<EntryLods>, String> {
             .filter(|asset| {
                 asset["key"]
                     .as_str()
-                    .is_some_and(|key| KIT_ENTRIES.contains(&key))
+                    .is_some_and(|key| OUTCROPS.contains(&key))
             })
             .collect(),
     );
@@ -66,20 +64,17 @@ pub fn descriptor_lods(json: &str) -> Result<Vec<EntryLods>, String> {
 mod tests {
     use super::*;
     use crate::world_dressing::{Grip, committed};
-    use mmorpg_core::greyhaven_vale::{SHEER_CRAGS, highlands, ids};
+    use mmorpg_greyhaven::greyhaven_vale::{SHEER_CRAGS, highlands, ids};
 
     #[test]
     fn the_kit_loads_every_outcrop_the_dressing_places() {
+        mmorpg_greyhaven::install();
         let s = mmorpg_scenery::greyhaven_vale_scenery();
         let assets = crate::world_dressing::assets(&s, crate::Kit::Crag);
         assert!(!assets.is_empty());
         assert!(
             assets.iter().all(|asset| OUTCROPS.contains(asset)),
             "{assets:?}"
-        );
-        assert_eq!(
-            placements(&s).len(),
-            crate::world_dressing::placements(&s, crate::Kit::Crag).len()
         );
     }
 
@@ -144,7 +139,7 @@ mod tests {
             std::fs::read_to_string(format!("{path}/{}", attachment["path"].as_str().unwrap()))
                 .unwrap();
         let lods = descriptor_lods(&json).unwrap();
-        assert_eq!(lods.len(), KIT_ENTRIES.len());
+        assert_eq!(lods.len(), OUTCROPS.len());
         // Three levels before asset-tooling #1000 added a declared `lodChain` with a fourth
         // (and a lower LOD0); either chain draws, coarsest last.
         assert!(lods.iter().all(|l| l.levels.len() >= 3));

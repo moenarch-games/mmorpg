@@ -27,6 +27,10 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 REPO = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO / "content" / "world" / "authoring"))
+# These shape terrain.json: after a change to them run this script's --check.
+from atlas import blur, polyline_projection as polyline_distance, smoothstep  # noqa: E402
+
 GREYHAVEN = REPO / "content" / "greyhaven"
 OUT = REPO / "artifacts" / "greyhaven-region"
 SEED = 0x4752_4559
@@ -95,28 +99,6 @@ def fbm(X, Z, wavelength, octaves, seed):
     return total / norm
 
 
-def polyline_distance(X, Z, pts):
-    """Distance to a polyline and the distance along it of the nearest point."""
-    best = np.full(X.shape, np.inf)
-    along = np.zeros_like(X)
-    run = 0.0
-    for (ax, az), (bx, bz) in zip(pts, pts[1:]):
-        vx, vz = bx - ax, bz - az
-        length = math.hypot(vx, vz)
-        t = np.clip(((X - ax) * vx + (Z - az) * vz) / (length * length), 0, 1)
-        d = np.hypot(X - (ax + t * vx), Z - (az + t * vz))
-        closer = d < best
-        best = np.where(closer, d, best)
-        along = np.where(closer, run + t * length, along)
-        run += length
-    return best, along
-
-
-def smoothstep(e0, e1, x):
-    t = np.clip((x - e0) / (e1 - e0), 0, 1)
-    return t * t * (3 - 2 * t)
-
-
 def carve_rivers(H, X, Z, design, step):
     """Each river runs downhill: its bed follows the ground along it, never rising, `depth`
     below it, and the ground within its valley falls towards it."""
@@ -156,13 +138,6 @@ def basin_lakes(H, X, Z, design):
         shaped = np.where(e <= 1, bowl, np.minimum(H, shore))
         weight = 1 - smoothstep(1.0, 1.8, e)
         H = H * (1 - weight) + shaped * weight
-    return H
-
-
-def blur(H, passes=1):
-    for _ in range(passes):
-        P = np.pad(H, 1, mode="edge")
-        H = (P[:-2, 1:-1] + P[2:, 1:-1] + P[1:-1, :-2] + P[1:-1, 2:] + 4 * H) / 8
     return H
 
 
@@ -264,9 +239,6 @@ def preview(design, region, X, Z, H, path):
     for c in design["controls"]:
         cx, cy = px(*c["at"])
         dr.text((cx + 3, cy - 6), f"{c['height']}", fill=(255, 255, 255))
-    for z in range(-1400, 1500, 200):
-        for x in range(-1800, 1900, 200):
-            pass
     img.save(path)
 
 

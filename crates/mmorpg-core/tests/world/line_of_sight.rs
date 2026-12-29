@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
-    CreatureId, EntityRef, ErrorCode, SpawnGrid, StaticCollider, ZoneAreas, ZoneCommand,
-    ZoneContent, ZoneDefinition, ZoneEvent, ZoneId, ZoneSimulation,
+    CreatureId, EntityRef, ErrorCode, StaticCollider, ZoneAreas, ZoneCommand, ZoneContent,
+    ZoneEvent, ZoneId, ZoneSimulation,
 };
 use support::arena::{self, BOAR};
 use support::classes;
@@ -29,31 +29,16 @@ enum Between {
     Gap,
 }
 
-/// Flat ground, a neutral boar 25 m north of the spawn and, optionally, a
-/// 2 m high wall halfway between them. Classes need the bound ability catalog.
-fn content(wall: bool) -> Arc<ZoneContent> {
-    content_with(if wall {
-        Between::Wall
-    } else {
-        Between::Nothing
-    })
-}
-
+/// Flat ground, a neutral boar 25 m north of the spawn and, optionally, an
+/// obstacle halfway between them. Classes need the bound ability catalog.
 fn content_with(between: Between) -> Arc<ZoneContent> {
-    let wall = matches!(between, Between::Wall);
-    let mut colliders = vec![StaticCollider {
-        id: 1,
-        position: [0, -50, 0],
-        half_extents: [10_000, 50, 10_000],
-    }];
-    if wall {
-        colliders.push(StaticCollider {
+    let mut colliders = Vec::new();
+    match between {
+        Between::Wall => colliders.push(StaticCollider {
             id: 2,
             position: [0, 100, 1_250],
             half_extents: [400, 100, 20],
-        });
-    }
-    match between {
+        }),
         Between::Plank => colliders.push(StaticCollider {
             id: 2,
             position: [0, 100, 1_250],
@@ -65,20 +50,10 @@ fn content_with(between: Between) -> Arc<ZoneContent> {
             position: [side * 450, 100, 1_250],
             half_extents: [400, 100, 20],
         })),
-        Between::Nothing | Between::Wall | Between::Ramp => {}
+        Between::Nothing | Between::Ramp => {}
     }
-    let definition = ZoneDefinition::with_spawn_grid(
-        mmorpg_core::STANDARD_GRAVITY,
-        SpawnGrid {
-            origin: [0, 0],
-            columns: 32,
-            spacing: 100,
-        },
-        colliders,
-    )
-    .unwrap();
     let content = ZoneContent::new(
-        definition,
+        arena::ground_with([0, 0], colliders),
         ZoneAreas::default(),
         vec![arena::boar()],
         vec![arena::spawn(1, BOAR, [0, 2_500])],
@@ -104,8 +79,8 @@ fn content_with(between: Between) -> Arc<ZoneContent> {
 
 /// The first-tick events of an arcanist facing the boar that casts Fire Blast, which lands on
 /// the nearest unit it can see in front (#517).
-fn cast_firebolt(wall: bool) -> (ZoneSimulation, Vec<ZoneEvent>, u16) {
-    cast_firebolt_with(content(wall))
+fn cast_firebolt(between: Between) -> (ZoneSimulation, Vec<ZoneEvent>, u16) {
+    cast_firebolt_with(content_with(between))
 }
 
 fn cast_firebolt_with(content: Arc<ZoneContent>) -> (ZoneSimulation, Vec<ZoneEvent>, u16) {
@@ -147,7 +122,7 @@ fn cast_firebolt_with(content: Arc<ZoneContent>) -> (ZoneSimulation, Vec<ZoneEve
 
 #[test]
 fn a_static_wall_blocks_a_ranged_ability_that_a_clear_line_allows() {
-    let (blocked, events, mana) = cast_firebolt(true);
+    let (blocked, events, mana) = cast_firebolt(Between::Wall);
     assert!(
         events.contains(&ZoneEvent::Error {
             code: ErrorCode::NoTarget,
@@ -159,7 +134,7 @@ fn a_static_wall_blocks_a_ranged_ability_that_a_clear_line_allows() {
     assert_eq!(view.viewer.cast, None, "no cast starts behind cover");
     assert_eq!(view.viewer.resource.unwrap().value, mana, "nothing is paid");
 
-    let (clear, events, _) = cast_firebolt(false);
+    let (clear, events, _) = cast_firebolt(Between::Nothing);
     assert!(
         !events
             .iter()
@@ -183,18 +158,12 @@ fn refused(between: Between) -> bool {
 
 #[test]
 fn thin_planks_and_ramps_block_sight_and_a_gap_lets_it_through() {
-    let run = || {
-        for (between, blocked) in [
-            (Between::Nothing, false),
-            (Between::Plank, true),
-            (Between::Ramp, true),
-            (Between::Gap, false),
-        ] {
-            assert_eq!(refused(between), blocked, "{between:?}");
-        }
-    };
-    run();
-    // The same decisions on physics-engine (#57, physics-engine #330).
-    #[cfg(feature = "physics-ab")]
-    mmorpg_core::physics::using_backend(mmorpg_core::physics::Backend::Engine, run);
+    for (between, blocked) in [
+        (Between::Nothing, false),
+        (Between::Plank, true),
+        (Between::Ramp, true),
+        (Between::Gap, false),
+    ] {
+        assert_eq!(refused(between), blocked, "{between:?}");
+    }
 }

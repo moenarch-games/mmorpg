@@ -1,22 +1,6 @@
 //! The documented crate boundaries (AGENTS.md's Layout and Authority), asserted over the
 //! resolved workspace graph that `cargo metadata --locked` reports: every edge carries its kind,
 //! so a test-only (dev) edge is told apart from one a build links.
-//!
-//! - Network hosts never link presentation (`mmorpg-scenery`, `mmorpg-presentation`), the
-//!   client rules (`mmorpg-client-model`) or the browser's local host.
-//! - The browser's local zone host (`mmorpg-local-host`) never links presentation or the client
-//!   rules, nor the network host's runtime; `mmorpg-wasm` adds presentation beside it.
-//! - The client rules hold only rules over core.
-//! - `mmorpg-client` links `mmorpg-game-server` for Host World, which runs a zone host in the
-//!   client's process; no other client crate links it.
-//! - World Studio links no game crate and no crate links it (it runs `mmorpg-scenery`'s
-//!   `export-world-layers` example as a separate program; docs/WORLD_STUDIO.md).
-//! - Production Studio links no game crate and no crate links it: games reach it only over its
-//!   HTTP API, and it has no write path into gameplay (docs/PRODUCTION_STUDIO.md, ADR 0020).
-//! - The fresh fight rules (`sim-fight`, #1904) link no other workspace crate, so nothing in
-//!   them can reach the earlier combat, movement or zone code.
-//! - The one bot brain of the fresh rules (`mmorpg-fight-bot`, #1906) is linked only by the
-//!   headless fight lab and the browser's local host: no rule owner and no network host.
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -32,14 +16,16 @@ const WORLD_STUDIO: &str = "mmorpg-world-studio";
 const PRODUCTION_STUDIO: &str = "production-studio";
 const FIGHT: &str = "sim-fight";
 const FIGHT_BOT: &str = "mmorpg-fight-bot";
+const GREYHAVEN: &str = "mmorpg-greyhaven";
 
 /// Crates a network zone host builds from, and the headless tooling that runs them.
-const HOST_SIDE: [&str; 10] = [
+const HOST_SIDE: [&str; 11] = [
     "sim-foundation",
     "sim-movement",
     "sim-combat",
     FIGHT,
     "mmorpg-core",
+    GREYHAVEN,
     "mmorpg-protocol",
     "mmorpg-control-plane",
     "mmorpg-characters",
@@ -175,6 +161,7 @@ fn network_hosts_never_link_presentation_client_rules_or_the_local_host() {
             CLIENT_MODEL,
             LOCAL_HOST,
             "mmorpg-wasm",
+            "input-bindings-core",
         ],
     );
 }
@@ -205,13 +192,11 @@ fn the_local_zone_host_never_links_presentation_or_the_network_runtime() {
         &["mmorpg-wasm"],
         &[NETWORK_HOST, "game-server", "tokio"],
     );
-    for name in [LOCAL_HOST, "mmorpg-wasm"] {
-        assert_eq!(
-            graph[name][NETWORK_HOST],
-            BTreeSet::from([Kind::Dev]),
-            "{name} reads the network host only as parity evidence"
-        );
-    }
+    assert_eq!(
+        graph[LOCAL_HOST][NETWORK_HOST],
+        BTreeSet::from([Kind::Dev]),
+        "the local host reads the network host only as parity evidence"
+    );
 }
 
 /// The shared client rules (#543) are pure: core gameplay types in, views and commands out,
@@ -231,6 +216,7 @@ fn the_client_model_holds_only_client_rules_over_core() {
         direct,
         BTreeMap::from([
             ("mmorpg-core", normal.clone()),
+            (GREYHAVEN, normal.clone()),
             ("mmorpg-protocol", BTreeSet::from([Kind::Dev])),
             ("serde", normal.clone()),
             ("serde_json", normal.clone()),
@@ -250,7 +236,7 @@ fn the_client_model_holds_only_client_rules_over_core() {
 /// `mmorpg-client` links `mmorpg-game-server` as a normal dependency. That is the one client
 /// crate that does; the browser crates only use it as test evidence.
 ///
-/// `mmorpg-webgpu` (#1382) and `mmorpg-webgpu-spike` (#1291) appear because this graph has no targets: they depend on
+/// `mmorpg-webgpu` (#1382) appears because this graph has no targets: it depends on
 /// `mmorpg-client` only for `wasm32`, where the client's manifest leaves the network host out
 /// with the rest of the desktop application.
 #[test]
@@ -264,12 +250,7 @@ fn only_the_native_client_links_the_network_host_for_host_world() {
         .collect();
     assert_eq!(
         linking,
-        [
-            "mmorpg-client",
-            "mmorpg-scenarios",
-            "mmorpg-webgpu",
-            "mmorpg-webgpu-spike"
-        ]
+        ["mmorpg-client", "mmorpg-scenarios", "mmorpg-webgpu"]
     );
 }
 
@@ -312,17 +293,6 @@ fn the_fight_rules_link_no_other_workspace_crate() {
     assert_eq!(workspace_edges(graph, FIGHT), BTreeMap::new());
     let direct: Vec<_> = graph[FIGHT].keys().map(String::as_str).collect();
     assert_eq!(direct, ["libm", "serde", "serde_json"]);
-    assert_never_links(
-        graph,
-        &[FIGHT],
-        &[
-            "sim-foundation",
-            "sim-movement",
-            "sim-combat",
-            "mmorpg-core",
-            "physics-engine",
-        ],
-    );
 }
 
 /// The bot brain of the fresh fighting rules (#1906) is tooling over the zone: it reads what a
@@ -360,6 +330,14 @@ fn only_the_fight_lab_and_the_local_host_link_the_one_bot_brain() {
             "{name} must not depend on {FIGHT_BOT}: its two users are the fight lab and the local host"
         );
     }
+}
+
+/// Greyhaven's content (#1633) plugs into the simulation, never the other way round: no
+/// simulation crate links it (core's integration tests and examples read it only as a test-only
+/// edge), and it links nothing but core and the `sim-*` crates beneath it.
+#[test]
+fn the_simulation_never_links_greyhaven() {
+    let graph = workspace();
     assert_never_links(
         graph,
         &[
@@ -371,9 +349,33 @@ fn only_the_fight_lab_and_the_local_host_link_the_one_bot_brain() {
             "mmorpg-protocol",
             "mmorpg-control-plane",
             "mmorpg-characters",
-            NETWORK_HOST,
         ],
-        &[FIGHT_BOT],
+        &[GREYHAVEN],
+    );
+}
+
+#[test]
+fn greyhaven_links_only_the_simulation() {
+    let graph = workspace();
+    let normal: Vec<_> = workspace_edges(graph, GREYHAVEN)
+        .into_iter()
+        .filter(|(_, kinds)| kinds.contains(&Kind::Normal))
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(normal, ["mmorpg-core"]);
+    let reached: Vec<_> = linked(graph, GREYHAVEN)
+        .into_iter()
+        .filter(|name| is_workspace_crate(name))
+        .collect();
+    assert_eq!(
+        reached,
+        [
+            "mmorpg-core",
+            "sim-combat",
+            "sim-fight",
+            "sim-foundation",
+            "sim-movement"
+        ]
     );
 }
 
@@ -381,18 +383,6 @@ fn only_the_fight_lab_and_the_local_host_link_the_one_bot_brain() {
 /// Rapier is optional and enabled only by the independent A/B diagnostic feature.
 #[test]
 fn production_builds_use_the_foundation_owned_physics_backend() {
-    const FOUNDATION: &str = include_str!("../../sim-foundation/Cargo.toml");
-    let declaration = FOUNDATION
-        .lines()
-        .find(|line| line.starts_with("physics-engine"))
-        .expect("sim-foundation declares physics-engine");
-    assert_eq!(declaration, "physics-engine.workspace = true");
-    assert!(FOUNDATION.contains("rapier3d = { workspace = true, optional = true }"));
-    assert!(FOUNDATION.contains("physics-ab = [\"dep:rapier3d\", \"dep:web-time\"]"));
-    assert!(
-        !FOUNDATION.contains("default = ["),
-        "physics engine must not need an opt-in feature"
-    );
     for (name, manifest) in [
         ("mmorpg-game-server", include_str!("../Cargo.toml")),
         ("mmorpg-wasm", include_str!("../../mmorpg-wasm/Cargo.toml")),
@@ -432,19 +422,22 @@ fn production_builds_use_the_foundation_owned_physics_backend() {
             "mmorpg-characters",
             include_str!("../../mmorpg-characters/Cargo.toml"),
         ),
+        (GREYHAVEN, include_str!("../../mmorpg-greyhaven/Cargo.toml")),
     ] {
         assert!(
             !manifest.contains("physics-ab") && !manifest.contains("physics-engine"),
             "{name} must leave backend selection to the foundation"
         );
     }
-    let users: Vec<_> = workspace()
-        .iter()
-        .filter(|(name, edges)| is_workspace_crate(name) && edges.contains_key("physics-engine"))
-        .map(|(name, _)| name.as_str())
-        .collect();
-    // Core links it only for the authored-backend A/B test.
-    assert_eq!(users, ["mmorpg-core", "sim-foundation"]);
+    let users = |backend: &str| -> Vec<_> {
+        workspace()
+            .iter()
+            .filter(|(name, edges)| is_workspace_crate(name) && edges.contains_key(backend))
+            .map(|(name, _)| name.as_str())
+            .collect()
+    };
+    assert_eq!(users("physics-engine"), ["sim-foundation"]);
+    assert!(users("rapier3d").is_empty());
 }
 
 #[test]

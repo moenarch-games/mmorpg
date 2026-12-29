@@ -8,7 +8,7 @@ import type { FreshFight } from "../world/fresh-fight";
 import type { WorldView } from "../world/world-view";
 import type { ZoneWorld } from "../world/world-source";
 import { actionBindingLabels } from "./binding-labels";
-import { GAME_ACTIONS, GameControls, type GameAction, type HeldAction, type HoldPhase, type ReleasedAction } from "./game-controls";
+import { GAME_ACTIONS, GameControls, isReleasedAction, type GameAction, type HeldAction, type HoldPhase, type ReleasedAction } from "./game-controls";
 import { TouchControls, trackInputMode } from "./touch-controls";
 import { mergeHeld } from "./touch-layout";
 
@@ -20,6 +20,8 @@ type InputHost = {
   selection(): { creating: boolean; nameKeyboard: boolean; padPanel: boolean };
   selectionAction(action: GameAction): void;
   openMenu(): void;
+  /** Opens the game menu on its list of controls. */
+  showControls(): void;
   leave(): void;
   reset(): void;
 };
@@ -64,6 +66,7 @@ export function createWorldInput(host: InputHost) {
     onRelease: (action, phase) => runRelease(action, host.modal() ? "cancel" : phase),
     onInteract: () => host.view()?.interaction.touchInteract(),
     onSettings: () => requireElement<HTMLButtonElement>("#world-settings").click(),
+    onControls: host.showControls,
     onReset: host.reset,
     // On phones chat is collapsed to this button; it shows while its field has focus.
     onChat: () => {
@@ -98,13 +101,13 @@ export function createWorldInput(host: InputHost) {
       action === "ui.toggleQuestLog" || action === "ui.talk" || action === "player.releaseSpirit")) {
       return;
     }
+    if (isReleasedAction(action)) {
+      const slot = Number(action.slice("ability.slot".length));
+      if (worldView.freshFight) { host.fight()?.slot(slot - 1, "press"); return; }
+      worldView.interaction.pressSlot(slot);
+      return;
+    }
     switch (action) {
-      case "move.forward":
-      case "move.back":
-      case "move.strafeLeft":
-      case "move.strafeRight":
-      case "move.descend":
-        return;
       case "move.jump":
         // The outbox sends one Jump per counted press; the zone decides whether it lifts off.
         jumps += 1;
@@ -127,31 +130,6 @@ export function createWorldInput(host: InputHost) {
         if (worldView.freshFight) { host.fight()?.weapon(false, "press"); return; }
         worldView.interaction.swing();
         return;
-      case "ability.slot1":
-      case "ability.slot2":
-      case "ability.slot3":
-      case "ability.slot4":
-      case "ability.slot5":
-      case "ability.slot6":
-      case "ability.slot7":
-      case "ability.slot8":
-      case "ability.slot9":
-      case "ability.slot10":
-      case "ability.slot11":
-      case "ability.slot12":
-      case "ability.slot13":
-      case "ability.slot14":
-      case "ability.slot15":
-      case "ability.slot16":
-      case "ability.slot17":
-      case "ability.slot18":
-      case "ability.slot19":
-      case "ability.slot20": {
-        const slot = Number(action.slice("ability.slot".length));
-        if (worldView.freshFight) { host.fight()?.slot(slot - 1, "press"); return; }
-        worldView.interaction.pressSlot(slot);
-        return;
-      }
       case "combat.cancelCast":
         if (worldView.freshFight) { host.fight()?.cancel(); return; }
         worldView.queueIntent(cancelCast);

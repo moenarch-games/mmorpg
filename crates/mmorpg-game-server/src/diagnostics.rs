@@ -10,6 +10,7 @@
 //! enter canonical state, replay, projections or the wire, so attaching them changes
 //! no outcome. The per-tick and per-projection cost is the `zone-diagnostics-tick`
 //! operation of `.performance/contract.json`.
+use mmorpg_core::ZoneTickWork;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -88,41 +89,6 @@ pub struct ZoneDiagnostics {
     projection_bytes: AtomicU64,
 }
 
-/// What one completed zone tick did, read from its own work counters.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct TickReading {
-    pub players: usize,
-    pub creature_ai_evaluations: usize,
-    pub creatures_visited: usize,
-    pub physics_moving: usize,
-    pub physics_mover_pairs: usize,
-    pub interest_allocations: usize,
-    pub player_swings: usize,
-    pub player_casts: usize,
-    pub projectiles: usize,
-    pub damage_applications: usize,
-}
-
-impl TickReading {
-    #[must_use]
-    pub fn of(zone: &mmorpg_core::ZoneSimulation) -> Self {
-        let work = zone.tick_work();
-        let physics = work.physics.unwrap_or_default();
-        Self {
-            players: zone.player_count(),
-            creature_ai_evaluations: work.creature_ai_evaluations,
-            creatures_visited: work.creatures_visited,
-            physics_moving: physics.moving,
-            physics_mover_pairs: physics.mover_pairs,
-            interest_allocations: work.interest_query_allocations,
-            player_swings: work.player_swings_advanced,
-            player_casts: work.player_casts_advanced,
-            projectiles: work.projectiles_advanced,
-            damage_applications: work.damage_applications,
-        }
-    }
-}
-
 /// What one player projection did, read from its own work counters.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ProjectionReading {
@@ -158,29 +124,30 @@ fn count(value: usize) -> u64 {
 }
 
 impl ZoneDiagnostics {
-    /// Adds one completed tick: a fixed number of relaxed updates, whatever the zone holds.
-    pub fn record_tick(&self, reading: TickReading, work: &mut DiagnosticsWork) {
+    /// Adds one completed tick of a zone with `players`, from its own work counters: a fixed
+    /// number of relaxed updates, whatever the zone holds.
+    pub fn record_tick(&self, players: usize, tick: &ZoneTickWork, work: &mut DiagnosticsWork) {
+        let physics = tick.physics.unwrap_or_default();
         self.ticks.fetch_add(1, Ordering::Relaxed);
-        self.players
-            .store(count(reading.players), Ordering::Relaxed);
+        self.players.store(count(players), Ordering::Relaxed);
         self.creature_ai_evaluations
-            .fetch_add(count(reading.creature_ai_evaluations), Ordering::Relaxed);
+            .fetch_add(count(tick.creature_ai_evaluations), Ordering::Relaxed);
         self.creatures_visited
-            .fetch_add(count(reading.creatures_visited), Ordering::Relaxed);
+            .fetch_add(count(tick.creatures_visited), Ordering::Relaxed);
         self.physics_moving
-            .fetch_add(count(reading.physics_moving), Ordering::Relaxed);
+            .fetch_add(count(physics.moving), Ordering::Relaxed);
         self.physics_mover_pairs
-            .fetch_add(count(reading.physics_mover_pairs), Ordering::Relaxed);
+            .fetch_add(count(physics.mover_pairs), Ordering::Relaxed);
         self.interest_allocations
-            .fetch_add(count(reading.interest_allocations), Ordering::Relaxed);
+            .fetch_add(count(tick.interest_query_allocations), Ordering::Relaxed);
         self.player_swings
-            .fetch_add(count(reading.player_swings), Ordering::Relaxed);
+            .fetch_add(count(tick.player_swings_advanced), Ordering::Relaxed);
         self.player_casts
-            .fetch_add(count(reading.player_casts), Ordering::Relaxed);
+            .fetch_add(count(tick.player_casts_advanced), Ordering::Relaxed);
         self.projectiles
-            .fetch_add(count(reading.projectiles), Ordering::Relaxed);
+            .fetch_add(count(tick.projectiles_advanced), Ordering::Relaxed);
         self.damage_applications
-            .fetch_add(count(reading.damage_applications), Ordering::Relaxed);
+            .fetch_add(count(tick.damage_applications), Ordering::Relaxed);
         work.tick_updates += 11;
     }
 
@@ -232,11 +199,11 @@ mod tests {
         let mut work = DiagnosticsWork::default();
         for players in [4, 400] {
             zone.record_tick(
-                TickReading {
-                    players,
+                players,
+                &ZoneTickWork {
                     creature_ai_evaluations: players * 3,
                     damage_applications: players / 2,
-                    ..TickReading::default()
+                    ..ZoneTickWork::default()
                 },
                 &mut work,
             );

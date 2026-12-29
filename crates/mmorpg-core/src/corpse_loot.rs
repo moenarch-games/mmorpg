@@ -162,12 +162,21 @@ impl ZoneSimulation {
             .creatures
             .get_mut(&claim.creature)
             .ok_or_else(|| ZoneError::new("claimed corpse is absent"))?;
+        let tapper = creature.tapped_by == Some(player_id);
         // All checks precede the commit; refusals leave both player and corpse intact.
         if let Err(code) = player.commit_bag(bag, None) {
             return Ok(Some((code, target)));
         }
         player.copper = copper;
-        creature.loot = None;
+        // The tapper's quest item stays on the corpse when a party member takes the rest (5.4.5).
+        creature.loot = creature
+            .loot
+            .filter(|rewards| !tapper && rewards.quest_item.is_some())
+            .map(|rewards| LootRewards {
+                money: 0,
+                item: None,
+                ..rewards
+            });
         let life = creature.generation;
         if view.rewards.money != 0 {
             crate::rewards::record(

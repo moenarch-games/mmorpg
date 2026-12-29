@@ -154,7 +154,7 @@ pub fn cave_interior(viewer: Option<[f64; 3]>) -> f32 {
     let Some([x, y, z]) = viewer else {
         return 0.;
     };
-    let cave = mmorpg_core::greyhaven_vale::cave::GREYFANG;
+    let cave = mmorpg_greyhaven::greyhaven_vale::cave::GREYFANG;
     if ![x, y, z].iter().all(|v| v.is_finite()) || !(10.5..15.5).contains(&y) {
         return 0.;
     }
@@ -213,6 +213,7 @@ mod tests {
 
     #[test]
     fn greyhaven_campfires_lamps_and_its_lantern_post_cast_light() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let scene = StaticScene::new(&scenery);
         let lights = point_lights(&scene, &scenery);

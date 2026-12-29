@@ -1,14 +1,14 @@
 //! Vendor stock limits (#1589): a per-player offer counts each character's purchases, a global
 //! one the vendor's whole stock, both refill on the zone clock's period boundaries without any
 //! ticked work, and the counts are canonical, so recovery keeps them.
-use crate::support;
+use crate::support::{self, refusals};
 
 use std::sync::Arc;
 
 use mmorpg_core::{
     CharacterId, ErrorCode, INVENTORY_SLOTS, Inventory, ItemId, LimitScope, Npc, NpcId, NpcRole,
     OfferLimit, TICK_HZ, VendorLimitView, VendorOffer, VendorStock, VendorStockError, ZoneCommand,
-    ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
+    ZoneContent, ZoneId, ZoneSimulation,
 };
 use support::arena;
 
@@ -96,18 +96,6 @@ fn buy(zone: &mut ZoneSimulation, player: u32, sequence: u32, offer: u32, quanti
     .unwrap();
 }
 
-fn refusals(zone: &ZoneSimulation, player: u32) -> Vec<ErrorCode> {
-    zone.snapshot_for_player(player)
-        .unwrap()
-        .events
-        .into_iter()
-        .filter_map(|event| match event {
-            ZoneEvent::Error { code, .. } => Some(code),
-            _ => None,
-        })
-        .collect()
-}
-
 fn copper(zone: &ZoneSimulation, player: u32) -> u32 {
     zone.snapshot_for_player(player).unwrap().viewer.copper
 }
@@ -129,6 +117,7 @@ fn next_period(zone: &mut ZoneSimulation) {
 
 #[test]
 fn a_per_player_offer_counts_each_character_and_refills_each_period() {
+    mmorpg_greyhaven::install();
     let mut zone = market();
     buy(&mut zone, 1, 1, PER_PLAYER, 1);
     zone.advance_tick().unwrap();
@@ -172,6 +161,7 @@ fn a_per_player_offer_counts_each_character_and_refills_each_period() {
 
 #[test]
 fn a_global_offer_is_shared_by_everyone_and_restocks_each_period() {
+    mmorpg_greyhaven::install();
     let mut zone = market();
     buy(&mut zone, 1, 1, PER_PLAYER, 1);
     buy(&mut zone, 1, 2, GLOBAL, 1);
@@ -207,6 +197,7 @@ fn a_global_offer_is_shared_by_everyone_and_restocks_each_period() {
 
 #[test]
 fn counts_survive_recovery_and_a_characters_logout() {
+    mmorpg_greyhaven::install();
     let mut zone = market();
     buy(&mut zone, 1, 1, PER_PLAYER, 1);
     buy(&mut zone, 2, 1, GLOBAL, 2);
@@ -243,6 +234,7 @@ fn counts_survive_recovery_and_a_characters_logout() {
 
 #[test]
 fn restored_counts_and_authored_limits_are_validated() {
+    mmorpg_greyhaven::install();
     let zone = market();
     let mut state = zone.snapshot().unwrap();
     let sale = |offer, buyer, sold| mmorpg_core::VendorSale {

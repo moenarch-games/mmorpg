@@ -117,7 +117,7 @@ impl OperatorContext {
                     );
                 };
                 let label = label
-                    .map(|label| crate::diagnostics::incident::label(&label))
+                    .map(|label| crate::diagnostics::label(&label))
                     .transpose()?;
                 Ok(diagnostics.mark(label).await)
             }

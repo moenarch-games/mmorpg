@@ -6,6 +6,10 @@
 // digest every projection and the canonical snapshot after each tick. The native digests are
 // computed in this run, by running those Rust tests with `MMORPG_SIGHT_DIGEST_OUT` and
 // `MMORPG_PHYSICAL_DIGESTS_OUT`, never read from a committed file (#487).
+//
+// In CI `MMORPG_NATIVE_PARITY` keeps the browser job from compiling those Rust tests again (2-6 minutes):
+// the `rust (client)` shard, which has run them, names the directory they wrote `digest.txt` and
+// `physical.txt` to and runs this file; the browser job of the same run says `rust-job` and skips it.
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -15,32 +19,45 @@ import { fileURLToPath } from "node:url";
 import { encodeCommand, type WorldCommand } from "../src/command-wire";
 import { decodeSnapshot } from "../src/replication";
 import { testCharacters } from "./support/local-characters";
-import { localZoneModule } from "./support/local-zone-module";
+import { wasm } from "../src/wasm";
 
-const wasm = await localZoneModule();
 const repository = fileURLToPath(new URL("../..", import.meta.url));
-const native = runNativeSessions();
+const NATIVE_PARITY = process.env.MMORPG_NATIVE_PARITY || null;
+const native = NATIVE_PARITY === null ? runNativeSessions() : NATIVE_PARITY === "rust-job" ? null : readDigests(NATIVE_PARITY);
+const parityTest = test.skipIf(native === null);
 
-/** Runs the native parity tests; returns the sight digest and each physical session's. */
-function runNativeSessions(): { sight: string; physical: Map<string, string> } {
+interface NativeDigests {
+  sight: string;
+  physical: Map<string, string>;
+}
+
+/** The sight digest and each physical session's, as the native tests wrote them to `directory`. */
+function readDigests(directory: string): NativeDigests {
+  const lines = readFileSync(join(directory, "physical.txt"), "utf8").trim().split("\n");
+  return {
+    sight: readFileSync(join(directory, "digest.txt"), "utf8").trim(),
+    physical: new Map(lines.map((line) => line.split(" ") as [string, string])),
+  };
+}
+
+/** Runs the native parity tests and returns what they wrote. */
+function runNativeSessions(): NativeDigests {
   const directory = mkdtempSync(join(tmpdir(), "mmorpg-sight-"));
-  const sight = join(directory, "digest.txt");
-  const physical = join(directory, "physical.txt");
   try {
     const result = spawnSync("cargo", ["test", "--locked", "-p", "mmorpg-wasm", "--test", "sight_parity"], {
       cwd: repository,
-      env: { ...process.env, MMORPG_SIGHT_DIGEST_OUT: sight, MMORPG_PHYSICAL_DIGESTS_OUT: physical },
+      env: {
+        ...process.env,
+        MMORPG_SIGHT_DIGEST_OUT: join(directory, "digest.txt"),
+        MMORPG_PHYSICAL_DIGESTS_OUT: join(directory, "physical.txt"),
+      },
       stdio: ["ignore", "inherit", "inherit"],
       timeout: 20 * 60 * 1000,
     });
     if (result.error || result.status !== 0) {
       throw new Error(`The native parity sessions failed: ${result.error?.message ?? `exit status ${result.status}`}.`);
     }
-    const lines = readFileSync(physical, "utf8").trim().split("\n");
-    return {
-      sight: readFileSync(sight, "utf8").trim(),
-      physical: new Map(lines.map((line) => line.split(" ") as [string, string])),
-    };
+    return readDigests(directory);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -71,7 +88,7 @@ function fnv(hash: bigint, bytes: Uint8Array): bigint {
 
 const hex = (digest: bigint) => digest.toString(16).padStart(16, "0");
 
-test("the WASM build reaches the native sight session digest", () => {
+parityTest("the WASM build reaches the native sight session digest", () => {
   const zone = new wasm.LocalZone();
   const { entries } = testCharacters();
   const player = zone.enter(entries, "local-1", 2, 0, 1n);
@@ -113,8 +130,8 @@ test("the WASM build reaches the native sight session digest", () => {
   expect(started).toBe(2);
   expect(struck).toBeGreaterThan(0);
   expect(blockedHits).toBe(0);
-  expect(native.sight).toMatch(/^[0-9a-f]{16}$/);
-  expect(hex(digest)).toBe(native.sight);
+  expect(native!.sight).toMatch(/^[0-9a-f]{16}$/);
+  expect(hex(digest)).toBe(native!.sight);
 });
 
 /** `parity-sessions.json`; the native test checks what each session exercises. */
@@ -145,7 +162,7 @@ function open(session: Session): { zone: InstanceType<typeof wasm.LocalZone>; pl
 }
 
 for (const session of script.sessions) {
-  test(`the WASM build reaches the native ${session.name} session digest`, () => {
+  parityTest(`the WASM build reaches the native ${session.name} session digest`, () => {
     const { zone, players } = open(session);
     const sequences = players.map(() => 0);
     const text = new TextEncoder();
@@ -161,7 +178,7 @@ for (const session of script.sessions) {
       }
       digest = fnv(digest, text.encode(zone.canonicalDigest()));
     }
-    expect(native.physical.get(session.name)).toMatch(/^[0-9a-f]{16}$/);
-    expect(hex(digest)).toBe(native.physical.get(session.name)!);
+    expect(native!.physical.get(session.name)).toMatch(/^[0-9a-f]{16}$/);
+    expect(hex(digest)).toBe(native!.physical.get(session.name)!);
   });
 }

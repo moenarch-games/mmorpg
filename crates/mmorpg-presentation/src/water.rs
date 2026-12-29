@@ -6,7 +6,8 @@
 
 /// A water surface's material (render-engine `WaterMaterial` / three-lighting
 /// `WaterParameters`). Colours are linear RGB.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Water {
     /// Beer–Lambert absorption per metre of water the light crosses.
     pub absorption: [f32; 3],
@@ -15,6 +16,7 @@ pub struct Water {
     /// The current in metres per second: along the mesh's UVs (authored in metres, u
     /// downstream) when [`Water::along_uv`], else in world x/z.
     pub flow: [f32; 2],
+    #[serde(skip)]
     pub along_uv: bool,
     /// Wavelength of the larger ripples in metres.
     pub ripple_scale: f32,
@@ -43,6 +45,7 @@ pub struct Water {
     pub caustic_scale: f32,
     /// The surface's mesh carries per-vertex inputs ([`stream_inputs`], render-engine#229):
     /// the local current as a factor of [`Water::flow`] and the foam it allows.
+    #[serde(skip)]
     pub vertex_inputs: bool,
 }
 
@@ -97,7 +100,7 @@ const ABOVE_SURFACE_UNITS: i32 = 300;
 /// clear.
 #[must_use]
 pub fn still(name: &str) -> Water {
-    if mmorpg_core::greyhaven_vale::marsh::WATERS
+    if mmorpg_greyhaven::greyhaven_vale::marsh::WATERS
         .iter()
         .any(|marsh| marsh.name == name)
     {
@@ -267,7 +270,7 @@ pub const POOL: Water = Water {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::greyhaven_vale;
+    use mmorpg_greyhaven::greyhaven_vale;
 
     #[test]
     fn the_camera_takes_the_body_over_it_but_not_in_an_air_pocket() {

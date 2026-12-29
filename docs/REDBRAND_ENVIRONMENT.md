@@ -31,7 +31,7 @@ separate.
 
 Redbrand's seven cave walls were modelled in Blender as stratified profiles, with
 recesses and overhangs above head height. The simplified profiles are saved in
-`crates/mmorpg-core/content/collision/redbrand.json` and used directly for those
+`crates/mmorpg-greyhaven/content/collision/redbrand.json` and used directly for those
 walls' coarse presentation as well as physics collision. Fine detail comes from the
 separate PBR material, not extra collision triangles. The existing entrance,
 body-height wall contact planes, floor, sloped shelf approach and sealed deeper

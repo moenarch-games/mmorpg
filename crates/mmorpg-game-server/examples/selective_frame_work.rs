@@ -11,8 +11,9 @@
 //! logged only with the interval), so the frame carries every character. The worker only
 //! queues the frame: the WAL's writer thread writes and syncs it, and it takes no database
 //! round trip.
-use mmorpg_core::{CharacterId, ClassChoice, ZoneId, ZoneSimulation, greyhaven_vale};
+use mmorpg_core::{CharacterId, ClassChoice, ZoneId, ZoneSimulation};
 use mmorpg_game_server::persistence::{SelectiveWork, classify, evidence_outcome_frame};
+use mmorpg_greyhaven::greyhaven_vale;
 
 const ZONE: ZoneId = ZoneId::new(1);
 
@@ -53,6 +54,8 @@ fn sample(players: usize, changed: usize) -> Result<String, Error> {
 }
 
 fn main() -> Result<(), Error> {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let samples = [(4, 1), (16, 1), (64, 1), (16, 4), (16, 16)]
         .into_iter()
         .map(|(players, changed)| sample(players, changed))

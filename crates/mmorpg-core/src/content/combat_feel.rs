@@ -4,18 +4,13 @@
 //! of the content revision); the hit-stop, the hit feedback and the hit sounds' weights are
 //! presentation only ([`CombatFeel`]) and stay out of the revision.
 
-use std::sync::{LazyLock, PoisonError, RwLock};
+use std::sync::LazyLock;
 
 use serde::Deserialize;
 
 use crate::content::sources::{self, File, Sources, shape};
 
-const SOURCE: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../content/feel/combat.json"
-));
-
-const PATH: &str = "feel/combat.json";
+crate::content_file!(PATH, SOURCE = "feel/combat.json");
 
 /// A full turn in yaw units.
 const TURN: u32 = 65_536;
@@ -88,7 +83,7 @@ pub struct CombatFeel {
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Source {
     version: u32,
@@ -103,7 +98,7 @@ struct Source {
 
 /// The ability queue window (authoritative).
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Queue {
     #[serde(default, rename = "note")]
@@ -114,7 +109,7 @@ struct Queue {
 
 /// The basic strike's forgiveness (authoritative).
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Melee {
     #[serde(default, rename = "note")]
@@ -127,7 +122,7 @@ struct Melee {
 
 /// The hit-stop (presentation only).
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct HitStop {
     #[serde(default, rename = "note")]
@@ -138,7 +133,7 @@ struct HitStop {
 
 /// The hit feedback (presentation only).
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Feedback {
     #[serde(default, rename = "note")]
@@ -155,7 +150,7 @@ struct Feedback {
 
 /// The hit sounds' weights (presentation only).
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Sound {
     #[serde(default, rename = "note")]
@@ -174,11 +169,13 @@ fn within(value: u32, [low, high]: [u32; 2], name: &str, unit: &str) -> Result<u
     }
 }
 
-fn parse(text: &str) -> Result<CombatFeel, String> {
+/// Parses a combat-feel file's text, as the loop and a feel panel check an edit.
+///
+/// # Errors
+/// Why the text is no combat feel.
+pub fn parse_combat_feel(text: &str) -> Result<CombatFeel, String> {
     let source: Source = serde_json::from_str(text).map_err(|error| error.to_string())?;
-    if source.version != 1 {
-        return Err(format!("unknown version {}", source.version));
-    }
+    sources::version(source.version)?;
     let window = within(
         source.queue.window_ms,
         [0, MAX_QUEUE_WINDOW_MS],
@@ -248,18 +245,10 @@ pub(crate) fn files() -> Vec<File> {
 
 /// The combat feel of `sources`.
 pub(crate) fn load(sources: Sources) -> Result<CombatFeel, String> {
-    parse(sources.text(PATH, SOURCE)).map_err(|error| format!("{PATH}: {error}"))
+    parse_combat_feel(sources.text(PATH, SOURCE)).map_err(|error| format!("{PATH}: {error}"))
 }
 
-/// Parses a combat-feel file's text, as the loop and a feel panel check an edit.
-///
-/// # Errors
-/// Why the text is no combat feel.
-pub fn parse_combat_feel(text: &str) -> Result<CombatFeel, String> {
-    parse(text)
-}
-
-#[cfg(test)]
+#[cfg(feature = "schemas")]
 pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
     vec![("combat-feel", schemars::schema_for!(Source))]
 }
@@ -267,26 +256,11 @@ pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
 static FEEL: LazyLock<CombatFeel> =
     LazyLock::new(|| load(sources::active()).expect("committed combat feel is valid"));
 
-/// The dev feel panel's live combat feel (#1763), over the file's while set.
-static LIVE: RwLock<Option<CombatFeel>> = RwLock::new(None);
-
 /// The combat feel every authored zone and both clients start from: the tuning file's, or while
-/// a dev feel panel tunes it live ([`set_live`]), the panel's.
+/// a dev feel panel tunes it live ([`super::feel::set_live`]), the panel's.
 #[must_use]
 pub fn combat() -> CombatFeel {
-    live().unwrap_or(*FEEL)
-}
-
-/// The combat feel a dev feel panel set, if any.
-#[must_use]
-pub fn live() -> Option<CombatFeel> {
-    *LIVE.read().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// A dev feel panel's live combat feel (#1763), `None` to go back to the file's. Network hosts
-/// never set it.
-pub fn set_live(feel: Option<CombatFeel>) {
-    *LIVE.write().unwrap_or_else(PoisonError::into_inner) = feel;
+    super::feel::live().map_or(*FEEL, |(_, combat)| combat)
 }
 
 /// The tuning file's text: the compiled-in file, or the tuning loop's installed edit (#1591).
@@ -308,10 +282,10 @@ mod tests {
         assert_eq!(feel.rules.magnetism_yaw, 1_820);
         assert!(feel.hit_stop_seconds[0] < feel.hit_stop_seconds[1]);
         let long = SOURCE.replacen("\"window_ms\": 400", "\"window_ms\": 1500", 1);
-        assert!(parse(&long).unwrap_err().contains("window_ms"));
+        assert!(parse_combat_feel(&long).unwrap_err().contains("window_ms"));
         let falling = SOURCE.replacen("\"frames\": [2, 4]", "\"frames\": [4, 2]", 1);
-        assert!(parse(&falling).unwrap_err().contains("rising"));
+        assert!(parse_combat_feel(&falling).unwrap_err().contains("rising"));
         let wide = SOURCE.replacen("\"magnetism_degrees\": 10", "\"magnetism_degrees\": 45", 1);
-        assert!(parse(&wide).is_err());
+        assert!(parse_combat_feel(&wide).is_err());
     }
 }

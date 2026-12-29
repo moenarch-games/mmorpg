@@ -301,6 +301,7 @@ mod tests {
 
     #[test]
     fn the_party_sheet_travels_in_a_projection_and_is_kept_until_it_changes() {
+        mmorpg_greyhaven::install();
         let mut snapshot: mmorpg_core::ZoneSnapshot = crate::projection::tests::fixture_snapshot();
         snapshot.party = Some(state());
         let mut decoder = crate::SnapshotDecoder::new();

@@ -50,7 +50,6 @@ export class ArtPrefetch {
     this.#queued = this.#queued.filter((key) => !this.#started.has(key));
   }
 
-  started(key: string): boolean { return this.#started.has(key); }
   settled(key: string): boolean { return this.#settled.has(key); }
   /** Background pieces still waiting, in start order. */
   get queued(): readonly string[] { return this.#queued; }

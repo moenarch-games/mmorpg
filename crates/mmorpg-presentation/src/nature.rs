@@ -47,27 +47,8 @@ pub const LIMESTONE_ROCKS: [(&str, [f64; 3]); 3] = [
     ("limestone-rocks.kit.block-2", [1.4, 1.4, 1.1]),
     ("limestone-rocks.kit.block-3", [0.95, 0.9, 0.8]),
 ];
-/// The entries the limestone kit draws: the rocks' blocks and the brook sink's larger pieces
-/// ([`crate::river`]).
-pub const LIMESTONE_ENTRIES: [&str; 6] = [
-    LIMESTONE_ROCKS[0].0,
-    LIMESTONE_ROCKS[1].0,
-    LIMESTONE_ROCKS[2].0,
-    "limestone-rocks.kit.outcrop-1",
-    "limestone-rocks.kit.outcrop-2",
-    "limestone-rocks.kit.ledge",
-];
-/// The bundle's entries, sorted.
-pub const ENTRIES: [&str; 8] = [
-    BUSHES[0],
-    BUSHES[1],
-    BUSHES[2],
-    "greyhaven.nature.rock.1",
-    "greyhaven.nature.rock.2",
-    "greyhaven.nature.rock.3",
-    BROADLEAF,
-    CONIFER,
-];
+/// The bundle's entries the game places, sorted.
+pub const ENTRIES: [&str; 5] = [BUSHES[0], BUSHES[1], BUSHES[2], BROADLEAF, CONIFER];
 
 pub use crate::lod::{Lods, Placement, Shown};
 
@@ -89,8 +70,7 @@ pub fn draws(s: &Scenery, p: &Prop) -> bool {
 /// A placement's presentation variation (#1675): one integer hash of the prop's stable identity,
 /// its collider or, without one, its position in units, so every client and every export
 /// derives the same turn, pick and tint, and neighbours share none of them more often than
-/// chance. The linear `(|x| · k + |z|) mod 3` picks this replaces drew diagonal stripes of one
-/// bush, and the collider trees all faced one way.
+/// chance.
 #[derive(Clone, Copy, Debug)]
 struct Variation(u64);
 
@@ -426,7 +406,7 @@ mod tests {
     /// dressing (#1598: Greyhaven ground 4's sink is framed with the limestone kit's blocks):
     /// authored, not composed from the scenery, and placed after the committed files' own.
     fn added_by_refinements() -> usize {
-        mmorpg_core::greyhaven_vale::world_changes::dressing_sources()
+        mmorpg_greyhaven::greyhaven_vale::world_changes::dressing_sources()
             .flat_map(|source| world_dressing::parse(&[source]).unwrap())
             .filter(|placed| matches!(placed.kit(), Some(Kit::Nature | Kit::Limestone)))
             .count()
@@ -434,6 +414,7 @@ mod tests {
 
     #[test]
     fn every_tree_bush_and_unclimbable_rock_is_placed() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let placements = placements(&scenery);
         let drawn: Vec<_> = scenery
@@ -470,6 +451,7 @@ mod tests {
 
     #[test]
     fn the_committed_dressing_is_the_composed_nature() {
+        mmorpg_greyhaven::install();
         // Regenerate with `examples/export-nature-dressing.rs` when the scenery's props move.
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let composed = compose_all(&scenery);
@@ -537,6 +519,7 @@ mod tests {
     /// one way and the bush pick drew diagonal stripes.
     #[test]
     fn neighbours_vary_no_less_than_chance() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let composed = compose_all(&scenery);
         let same_mesh = |a: &Composed, b: &Composed| a.entry == b.entry;
@@ -611,19 +594,6 @@ mod tests {
             assert!(tilt.iter().all(|t| i32::from(t.abs()) <= bound), "{tilt:?}");
             assert!((0. ..0.6 * 0.15).contains(&sink), "{sink}");
         }
-    }
-
-    #[test]
-    fn the_descriptor_parses_its_lod_levels() {
-        let json = r#"{"lodSelection":{"metric":"projected-bounding-sphere-height-fraction"},
-          "assets":[{"key":"k","lods":{"boundingSphere":{"center":[0,1,0],"radius":2},
-          "levels":[{"variant":"default","minScreenSize":0.3},{"variant":"lod1","minScreenSize":0}]}}]}"#;
-        let lods = descriptor_lods(json).unwrap();
-        assert_eq!(
-            lods[0].levels,
-            [("default".into(), 0.3), ("lod1".into(), 0.)]
-        );
-        assert_eq!(lods[0].radius, 2.);
     }
 
     #[test]

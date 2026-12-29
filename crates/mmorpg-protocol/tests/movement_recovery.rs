@@ -64,6 +64,7 @@ fn assert_identical_continuation(
 
 #[test]
 fn recovery_mid_run_and_mid_jump_reproduces_the_continuation_exactly() {
+    mmorpg_greyhaven::install();
     let mut zone = ZoneSimulation::with_definition(ZoneId::new(3), definition()).unwrap();
     zone.add_player(1).unwrap();
     zone.add_player(2).unwrap();

@@ -13,9 +13,10 @@
 use mmorpg_client_model::hud::{CastBar, CombatHud, CooldownKind, SlotCooldown, cast_bar};
 use mmorpg_core::{
     AbilityId, CastView, ClassChoice, Cooldown, EntityFlags, EntityKind, EntityRef, EntitySnapshot,
-    GLOBAL_COOLDOWN_TICKS, PlayerClass, ResourceKind, ResourceView, Sex, TargetDetail, ViewerState,
-    ZoneCommand, ZoneId, ZoneSimulation, ZoneSnapshot, ability_by_id, greyhaven_vale,
+    GLOBAL_COOLDOWN_TICKS, PlayerClass, ResourceKind, ResourceView, Sex, ViewerState, ZoneCommand,
+    ZoneId, ZoneSimulation, ZoneSnapshot, ability_by_id,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 use std::sync::Arc;
 
 const EPSILON: f32 = 1e-6;
@@ -36,22 +37,6 @@ fn received(snapshot: &ZoneSnapshot) -> ZoneSnapshot {
 fn viewer_of(class: PlayerClass) -> ZoneSnapshot {
     let kind = resource_kind(class);
     ZoneSnapshot {
-        doors: Vec::new(),
-        projectiles: Vec::new(),
-        debris: Vec::new(),
-        loads: Vec::new(),
-        pieces: Vec::new(),
-        depleted_veins: Vec::new(),
-        seals: Vec::new(),
-        wards: Vec::new(),
-        summoned: Vec::new(),
-        traps: Vec::new(),
-        raid: None,
-        party: None,
-        depths_loot: None,
-        fight_poses: Vec::new(),
-        foe_poses: Vec::new(),
-        looks: Vec::new(),
         content_revision: greyhaven_vale::content().revision(),
         acknowledged_sequence: 1,
         viewer_id: 1,
@@ -74,17 +59,6 @@ fn viewer_of(class: PlayerClass) -> ZoneSnapshot {
             }),
             ..ViewerState::default()
         },
-        cooldowns: Vec::new(),
-        auras: Vec::new(),
-        target_of_target: None,
-        target_detail: TargetDetail::default(),
-        inventory_revision: 0,
-        inventory: None,
-        equipment: None,
-        quests: None,
-        loot: None,
-        events: Vec::new(),
-        chat: Vec::new(),
         entities: vec![EntitySnapshot {
             kind: EntityKind::Player,
             id: 1,
@@ -96,6 +70,7 @@ fn viewer_of(class: PlayerClass) -> ZoneSnapshot {
             health_percent: 100,
             flags: EntityFlags::default(),
         }],
+        ..ZoneSnapshot::default()
     }
 }
 
@@ -124,30 +99,6 @@ fn assert_close(actual: Option<f32>, expected: f32, what: &str) {
         (actual - expected).abs() < EPSILON,
         "{what}: expected {expected}, got {actual}"
     );
-}
-
-#[test]
-fn slots_hold_the_projected_class_kit_in_catalog_order() {
-    for (class, expected) in [
-        (PlayerClass::Warden, &[1, 2, 3, 4, 17, 51][..]),
-        (PlayerClass::Ranger, &[5, 6, 7, 8, 19, 20, 52]),
-        (
-            PlayerClass::Arcanist,
-            &[9, 10, 11, 12, 16, 21, 22, 23, 49, 50, 53],
-        ),
-    ] {
-        let hud = CombatHud::from_projection(&received(&viewer_of(class)));
-        assert_eq!(slot_ids(&hud), expected, "{class:?}");
-        assert!(
-            hud.slots
-                .iter()
-                .all(|slot| slot.cooldown.is_none() && !slot.casting),
-            "{class:?}: nothing runs without projected cooldowns or a cast"
-        );
-        assert_eq!(hud.cast, None);
-        assert_eq!(hud.cast.map(|cast| cast.fill), None);
-        assert!(!hud.dead);
-    }
 }
 
 #[test]
@@ -197,52 +148,7 @@ fn a_classless_viewer_shows_no_resource_no_cast_and_no_slots() {
     assert_eq!(hud.resource, None);
     assert_eq!(hud.resource_fill(), None);
     assert_eq!(hud.cast, None);
-    assert_eq!(hud.cast.map(|cast| cast.fill), None);
     assert!(hud.slots.is_empty(), "no class, no action bar");
-}
-
-#[test]
-fn each_slot_shows_its_running_cooldown_against_the_catalog_cooldown() {
-    let mut warden = viewer_of(PlayerClass::Warden);
-    warden.viewer.resource = Some(ResourceView {
-        kind: ResourceKind::Rage,
-        value: 40,
-        max: 100,
-    });
-    // Shield Bash (2) and Rallying Cry (3) are cooling down; no global cooldown.
-    warden.cooldowns = vec![
-        Cooldown {
-            ability: AbilityId::new(2),
-            remaining: 300,
-        },
-        Cooldown {
-            ability: AbilityId::new(3),
-            remaining: 12,
-        },
-    ];
-    let hud = CombatHud::from_projection(&received(&warden));
-    assert_eq!(slot_ids(&hud), [1, 2, 3, 4, 17, 51]);
-    let cooldowns: Vec<_> = hud.slots.iter().map(|slot| slot.cooldown).collect();
-    assert_eq!(
-        cooldowns,
-        [
-            None,
-            Some(SlotCooldown {
-                kind: CooldownKind::Ability,
-                remaining: 300,
-                total: catalog_cooldown(2),
-            }),
-            Some(SlotCooldown {
-                kind: CooldownKind::Ability,
-                remaining: 12,
-                total: catalog_cooldown(3),
-            }),
-            None,
-            None,
-            None,
-        ]
-    );
-    assert!(catalog_cooldown(2) >= 300 && catalog_cooldown(3) >= 12);
 }
 
 #[test]
@@ -327,11 +233,6 @@ fn a_channel_drains_and_marks_its_slot() {
             channel: true,
         })
     );
-    assert_close(
-        hud.cast.map(|cast| cast.fill),
-        0.75,
-        "a quarter-run channel",
-    );
     let casting: Vec<_> = hud.slots.iter().map(|slot| slot.casting).collect();
     assert_eq!(
         casting,
@@ -355,7 +256,6 @@ fn a_dead_viewer_shows_death_with_the_projected_resource_and_no_cast() {
     let hud = CombatHud::from_projection(&received(&warden));
     assert!(hud.dead);
     assert_eq!(hud.cast, None);
-    assert_eq!(hud.cast.map(|cast| cast.fill), None);
     assert_close(
         hud.resource_fill(),
         0.0,

@@ -61,11 +61,10 @@ impl OrbitCameraHandle {
         self.0.update(dt, instant);
     }
 
-    /// Follows the opponent at `opponent` (`[x, y, z]`, or empty once focus clears).
-    pub fn track(&mut self, focus: &[f64], opponent: &[f64], dt: f64) {
-        let point = |values: &[f64]| <[f64; 3]>::try_from(values).ok();
-        if let Some(focus) = point(focus) {
-            self.0.track(focus, point(opponent), dt);
+    /// Follows the body at `focus` (`[x, y, z]`).
+    pub fn track(&mut self, focus: &[f64], dt: f64) {
+        if let Ok(focus) = focus.try_into() {
+            self.0.track(focus, dt);
         }
     }
 
@@ -95,11 +94,6 @@ impl OrbitCameraHandle {
     #[wasm_bindgen(getter)]
     pub fn distance(&self) -> f64 {
         self.0.distance()
-    }
-
-    #[wasm_bindgen(getter = targetDistance)]
-    pub fn target_distance(&self) -> f64 {
-        self.0.target_distance()
     }
 
     /// Writes the view around a focus at the character's body centre into `out`.

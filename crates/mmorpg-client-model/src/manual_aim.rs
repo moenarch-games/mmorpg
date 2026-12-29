@@ -24,12 +24,6 @@ pub fn can_aim(snapshot: &ZoneSnapshot, slot: u8, ability: u32, interface_open: 
     aims_manually(ability) && !interface_open && can_draw(snapshot, slot, ability)
 }
 
-/// Whether an aim on `slot` holding `ability` is still possible in this projection.
-#[must_use]
-pub fn still_aims(snapshot: &ZoneSnapshot, slot: u8, ability: u32) -> bool {
-    can_draw(snapshot, slot, ability)
-}
-
 /// Where a throw along `facing` is expected to land, in core units: on the selection when it
 /// stands in the aim cone within the throw's reach (#884), else on the nearest attackable unit
 /// there, as the zone arcs it, otherwise on level ground the nominal lob away. A non-authoritative aid; terrain, walls and bounces are the zone's.
@@ -93,27 +87,10 @@ pub fn landing(snapshot: &ZoneSnapshot, facing: u16) -> Option<[i32; 3]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::snapshot;
-    use mmorpg_core::{ClassChoice, EntityFlags, EntityKind, EntitySnapshot, PlayerClass, Sex};
+    use crate::test_support::{snapshot, unit};
+    use mmorpg_core::{ClassChoice, EntityKind, PlayerClass, Sex};
 
     const BOMB: u32 = ids::BLASTING_BOMB.get();
-
-    fn unit(kind: EntityKind, id: u32, position: [i32; 3], attackable: bool) -> EntitySnapshot {
-        EntitySnapshot {
-            kind,
-            id,
-            appearance: 0,
-            position,
-            velocity: [0; 3],
-            facing: 0,
-            level: 6,
-            health_percent: 100,
-            flags: EntityFlags {
-                attackable,
-                ..EntityFlags::default()
-            },
-        }
-    }
 
     fn rogue() -> ZoneSnapshot {
         let mut snapshot = snapshot(1, 1);
@@ -124,7 +101,7 @@ mod tests {
         });
         snapshot
             .entities
-            .push(unit(EntityKind::Player, 1, [0, 90, 0], false));
+            .push(unit(EntityKind::Player, 1, [0, 90, 0]));
         snapshot
     }
 
@@ -152,12 +129,11 @@ mod tests {
         assert_eq!((x, y), (0, 0));
         assert!((1_150..=1_250).contains(&z), "{z}");
         // A wolf 8 m ahead takes the throw; one off to the side does not.
-        snapshot
-            .entities
-            .push(unit(EntityKind::Creature, 7, [0, 40, 800], true));
-        snapshot
-            .entities
-            .push(unit(EntityKind::Creature, 8, [500, 40, 500], true));
+        for (id, position) in [(7, [0, 40, 800]), (8, [500, 40, 500])] {
+            let mut wolf = unit(EntityKind::Creature, id, position);
+            wolf.flags.attackable = true;
+            snapshot.entities.push(wolf);
+        }
         assert_eq!(landing(&snapshot, 0), Some([0, 40, 800]));
         // Turned a quarter toward +X, neither is ahead.
         let [x, _, z] = landing(&snapshot, trig::YAW_QUARTER_TURN).unwrap();

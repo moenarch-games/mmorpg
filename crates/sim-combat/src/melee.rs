@@ -301,8 +301,8 @@ pub struct BladeSweep {
     pub tip_units: i32,
     /// The farthest it turns from the facing, either side, in degrees, while ahead.
     pub half_arc_degrees: u32,
-    /// Its lowest and highest point above the striker's feet, in units: measured, not yet
-    /// the height band (the clips swing at a standing human's height).
+    /// Its lowest and highest point above the striker's feet, in units (the clips swing
+    /// at a standing human's height).
     pub low_units: i32,
     pub high_units: i32,
 }
@@ -549,25 +549,6 @@ impl FamilyMelee {
     }
 }
 
-/// The longest wind-up any strike has, which bounds a pending strike's contact countdown.
-pub const MAX_CONTACT_TICKS: u16 = {
-    let mut longest = 0;
-    let mut family = 0;
-    while family < WeaponFamily::ALL.len() {
-        let row = FamilyMelee::of(WeaponFamily::ALL[family]);
-        let mut variant = 0;
-        while variant < StrikeVariant::ALL.len() {
-            let ticks = row.strike(StrikeVariant::ALL[variant]).contact_ticks;
-            if ticks > longest {
-                longest = ticks;
-            }
-            variant += 1;
-        }
-        family += 1;
-    }
-    longest
-};
-
 /// The longest strike interval or landing recovery, which bounds the chain window.
 pub const MAX_INTERVAL_TICKS: u16 = {
     let mut longest = 0;
@@ -684,7 +665,6 @@ mod tests {
             }
         }
         // The great weapons wind up and recover longest (#1073).
-        assert_eq!(MAX_CONTACT_TICKS, ticks_from_ms(767));
         assert_eq!(MAX_INTERVAL_TICKS, ticks_from_ms(1_600));
     }
 

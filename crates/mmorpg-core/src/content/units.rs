@@ -95,13 +95,6 @@ impl CreatureFamily {
         )
     }
 
-    /// Pouncers (#989) begin their attack from [`crate::POUNCE_LEAP_UNITS`] beyond their reach,
-    /// close in at a stalk, and leap the gap on the attack's lunge.
-    #[must_use]
-    pub const fn pounces(self) -> bool {
-        matches!(self, Self::Lynx)
-    }
-
     /// Territorial families (#997) are neutral, but a living player who comes within
     /// [`Self::territory_units`] of an idle one is a threat it engages.
     #[must_use]

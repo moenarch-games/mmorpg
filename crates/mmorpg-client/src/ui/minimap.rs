@@ -4,7 +4,7 @@
 //! Its rules (zoom radii, dot classes, the heading projection, the raid
 //! disturbance and the landmark range) are `mmorpg_client_model::minimap`'s (#1280).
 use egui::{Color32, Pos2, Shape, Stroke, Vec2, epaint::CircleShape};
-use mmorpg_client_model::minimap::{self as rules, DotClass, Rgb};
+use mmorpg_client_model::minimap::{self as rules, Rgb};
 use mmorpg_core::{QuestMarker, QuestSheet, UNITS_PER_METRE, ZoneContent, ZoneSnapshot};
 use mmorpg_presentation::minimap::MinimapLayers;
 use mmorpg_scenery::Scenery;
@@ -19,10 +19,6 @@ pub(crate) const fn color(rgb: Rgb) -> Color32 {
 /// A shared colour at straight `alpha`, as egui's.
 pub(crate) fn translucent(rgb: Rgb, alpha: u8) -> Color32 {
     Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], alpha)
-}
-
-const fn dot_color(class: DotClass) -> Color32 {
-    color(rules::dot_color(class))
 }
 
 /// The native minimap paints the shared vector layers directly in egui.
@@ -191,9 +187,9 @@ impl Minimap {
         for area in exploration
             .areas
             .iter()
-            .filter(|area| area.discovered && rules::landmark_in_range(area.center(), origin))
+            .filter(|area| area.discovered && rules::landmark_in_range(area.centre, origin))
         {
-            let at = to_screen(area.center());
+            let at = to_screen(area.centre);
             if (at - centre).length() > radius - 6.0 {
                 continue;
             }
@@ -208,15 +204,13 @@ impl Minimap {
                 color(rules::LABEL_COLOR),
                 Stroke::new(1.0, color(rules::LABEL_OUTLINE_COLOR)),
             ));
-            if diameter >= 150.0 {
-                painter.text(
-                    at + Vec2::new(0.0, s + 1.0),
-                    egui::Align2::CENTER_TOP,
-                    &area.name,
-                    egui::FontId::proportional(10.0),
-                    color(rules::LABEL_COLOR),
-                );
-            }
+            painter.text(
+                at + Vec2::new(0.0, s + 1.0),
+                egui::Align2::CENTER_TOP,
+                &area.name,
+                egui::FontId::proportional(10.0),
+                color(rules::LABEL_COLOR),
+            );
         }
         // Units beyond the rim sit on it, pointing at them.
         for entity in &snapshot.entities {
@@ -233,7 +227,7 @@ impl Minimap {
             painter.circle(
                 at,
                 3.2,
-                dot_color(rules::dot_class(entity)),
+                color(rules::dot_color(rules::dot_class(entity))),
                 Stroke::new(1.0, Color32::from_black_alpha(150)),
             );
         }
@@ -268,11 +262,7 @@ impl Minimap {
         let facing = f32::from(viewer.facing) / 65_536.0 * std::f32::consts::TAU;
         let pointing = [facing.sin(), facing.cos()];
         let tip = to_screen([origin[0] + pointing[0], origin[1] + pointing[1]]) - centre;
-        let dir = if tip.length() > 0.0 {
-            tip.normalized()
-        } else {
-            Vec2::new(0.0, -1.0)
-        };
+        let dir = tip.normalized();
         let side = Vec2::new(-dir.y, dir.x);
         painter.add(Shape::convex_polygon(
             vec![

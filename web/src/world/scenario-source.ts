@@ -1,4 +1,5 @@
-import type { FightSkeletons, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type * as Wasm from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { FightSkeleton, FoeSkeleton, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { encodeCommand, type WorldCommand } from "../command-wire";
 import { FixedTickClock } from "../demo-clock";
 import { ProjectionDecoder, ticksFromMs, type ProjectionView } from "../replication";
@@ -13,32 +14,7 @@ function bytesOf(text: string): Uint8Array {
 }
 
 /** The subset of a wasm-bindgen `LocalZone` made by `LocalZone.forScenario` that this source drives. */
-export type ScenarioZoneHandle = {
-  readonly scenarioPlayer: number | undefined;
-  submit(player: number, sequence: number, command: Uint8Array): boolean;
-  tick(): bigint;
-  currentTick(): bigint;
-  projection(player: number): Uint8Array;
-  /** The Action Lab's read of the action graph after the last tick, as JSON (#381). */
-  actionInspection?(player: number): string | undefined;
-  /** The canonical-snapshot digest, for checking that a replay reproduces a recording (#382). */
-  canonicalDigest?(): string;
-  /** The zone's hit geometry for the hitbox debug overlay (#1311). */
-  hitboxDebug?(): HitboxView;
-  /** The zone's fresh fighters this tick (#1904); undefined outside a fight that plays by the fresh rules. */
-  fightSkeletons?(): FightSkeletons | undefined;
-  /** The combat sandbox's fight as JSON (#1783). */
-  sandboxFight?(): string;
-  setSandboxFight?(fight: string): void;
-  resetSandbox?(): void;
-  /** The sandbox fight's recording and the one before it (#1784), as JSON. */
-  sandboxRecording?(): string | undefined;
-  previousSandboxRecording?(): string | undefined;
-  /** Whether a bot plays the trainee in the sandbox's fight, and its commands before the coming tick (#1906). */
-  sandboxBotPlays?(): boolean;
-  sandboxBotCommands?(): Uint8Array;
-  free(): void;
-};
+export type ScenarioZoneHandle = Wasm.LocalZone;
 
 /** One recorded tick of a scenario: the projection and, in the Action Lab, the graph inspection JSON. */
 export type ScenarioFrame = { tick: bigint; snapshot: ProjectionView; inspection: string | null };
@@ -166,11 +142,6 @@ export class ScenarioSource implements WorldSource {
   /** The recorded ticks, oldest first. */
   get frames(): readonly ScenarioFrame[] {
     return this.#frames;
-  }
-
-  /** The tick the view shows: a scrubbed past tick, or null for live. */
-  get scrubTick(): bigint | null {
-    return this.#scrub;
   }
 
   /**

@@ -4,6 +4,7 @@
 // itself, and the reference model a revision declares for the ghost layer (#1622). Nothing here writes.
 
 import { api, ApiError, type ArtifactRef, type Revision } from "../api";
+import { sha256 } from "../terrain/review";
 import { catalogueClip, catalogueOf, rewriteUris, type Catalogue, type CatalogueFile, type CatalogueSource, type Release } from "./compose";
 import { clipLibraries, parseGeometryExport, referenceModel, type CandidateManifest, type GeometryExport } from "./review";
 
@@ -11,11 +12,6 @@ import { clipLibraries, parseGeometryExport, referenceModel, type CandidateManif
 export class Unsupported extends Error {}
 
 export type Integrity = { name: string; expected: string; actual: string | null; ok: boolean; note: string };
-
-export async function sha256(bytes: ArrayBuffer): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 /** Fetches a referenced file and checks its bytes against the manifest's digest. */
 export async function verified(token: string, project: string, ref: ArtifactRef, integrity: Integrity[], also?: { sha256: string; byteLength: number }) {
@@ -171,5 +167,3 @@ function mediaType(uri: string): string {
   if (uri.endsWith(".jpg") || uri.endsWith(".jpeg")) { return "image/jpeg"; }
   return "application/octet-stream";
 }
-
-export type { Catalogue };

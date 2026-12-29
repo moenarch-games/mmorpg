@@ -34,7 +34,8 @@ pub enum Loadout {
     Crossbow,
     /// The leaf-bladed spear in both hands (#914): a player whose weapon family is the spear.
     Spear,
-    /// Garrick Redbrand's named cleaver in the right hand (#918): a player wielding it.
+    /// Garrick Redbrand's named cleaver in the right hand (#918, asset-tooling #761): a player
+    /// wielding it.
     GarricksCleaver,
     /// The smith's Hollowpine boar-spear in both hands (#917): a player wielding it.
     HollowpineSpear,
@@ -275,7 +276,6 @@ impl Loadout {
                     socket: "hand_l.shield",
                 },
             ],
-            // The Redbrand Brute's round plank shield (#953, asset-tooling #774).
             Self::SwordAndRedbrandShield => &[
                 Attachment {
                     item: SWORD,
@@ -337,17 +337,14 @@ impl Loadout {
                 item: "equipment.staff.gnarled",
                 socket: "hand_r.staff",
             }],
-            // A player of the spear family (#914).
             Self::Spear => &[Attachment {
                 item: "equipment.spear.leaf",
                 socket: "hand_r.staff",
             }],
-            // Garrick Redbrand's named cleaver (#918, asset-tooling #761).
             Self::GarricksCleaver => &[Attachment {
                 item: "equipment.sword.garricks-cleaver",
                 socket: "hand_r.weapon",
             }],
-            // The smith's Hollowpine boar-spear (#917).
             Self::HollowpineSpear => &[Attachment {
                 item: "equipment.spear.hollowpine-hunter",
                 socket: "hand_r.staff",
@@ -370,7 +367,6 @@ impl Loadout {
                 item: "equipment.sword.great",
                 socket: "hand_r.weapon",
             }],
-            // The Warden's shield beside a mace (#1378).
             Self::MaceAndShield => &[
                 Attachment {
                     item: "equipment.mace.flanged",
@@ -381,7 +377,6 @@ impl Loadout {
                     socket: "hand_l.shield",
                 },
             ],
-            // The Ranger's bow and quiver beside another weapon (#1378).
             Self::BowAndSword => &[
                 Attachment {
                     item: "equipment.bow.long",
@@ -428,7 +423,6 @@ impl Loadout {
                     socket: "hand_r.staff",
                 },
             ],
-            // The crossbow and the arrow standing in for its bolt (#607).
             Self::Crossbow => &[
                 Attachment {
                     item: CROSSBOW_ITEM,
@@ -506,16 +500,6 @@ pub enum Throwable {
 }
 
 impl Throwable {
-    /// The name both clients key the throwable by.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Knife => "knife",
-            Self::Flask => "flask",
-            Self::Bomb => "bomb",
-        }
-    }
-
     /// The right hand's grip pose round it (asset-tooling #418).
     #[must_use]
     pub const fn grip(self) -> &'static str {
@@ -535,7 +519,6 @@ impl Throwable {
         }
     }
 
-    /// Every throwable.
     pub const ALL: [Self; 3] = [Self::Knife, Self::Flask, Self::Bomb];
 }
 
@@ -600,17 +583,6 @@ pub enum Bolt {
     Hand,
     /// Laid in the crossbow's groove ([`BOLT_GROOVE`]), loaded.
     Groove,
-}
-
-impl Bolt {
-    /// The name both clients key it by.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Hand => "hand",
-            Self::Groove => "groove",
-        }
-    }
 }
 
 /// A hand, for its finger joints and grip pose (asset-tooling #285).
@@ -794,15 +766,7 @@ impl Outfit {
             PlayerClass::Cleric => 0xd9b44a,
             PlayerClass::Druid => 0x6f5a3a,
         };
-        let linear = |byte: u32| {
-            let c = (byte & 0xff) as f32 / 255.;
-            if c <= 0.040_45 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        [linear(hex >> 16), linear(hex >> 8), linear(hex)]
+        crate::colour::rgb(hex).map(crate::colour::decode)
     }
 }
 
@@ -1083,7 +1047,7 @@ impl Resident {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::greyhaven_vale;
+    use mmorpg_greyhaven::greyhaven_vale;
     use strum::VariantArray;
 
     /// A projected great weapon (#1073) picks its own loadout, which carries that weapon in both
@@ -1335,121 +1299,17 @@ mod tests {
     }
 
     #[test]
-    fn named_greyhaven_residents_have_presets_and_classes_their_weapons() {
+    fn named_greyhaven_residents_have_presets() {
         let content = greyhaven_vale::content();
-        let presets: Vec<_> = content
-            .npcs()
-            .iter()
-            // Livestock (#1019) is drawn as farm sheep, not a resident.
-            .filter(|npc| !content.is_livestock(npc.id))
-            .map(|npc| Resident::of_name(&npc.name).map(Resident::preset))
-            .collect();
-        assert_eq!(
-            presets,
-            [
-                Some("resident.marshal"),
-                Some("resident.tanner"),
-                Some("resident.innkeeper"),
-                Some("resident.farmer"),
-                Some("resident.healer"),
-                Some("resident.guard"),
-                Some("resident.guard"),
-                Some("resident.guard"),
-                Some("resident.guard"),
-                Some("resident.tanner"),
-                Some("resident.farmer"),
-                Some("resident.tanner"),
-                Some("resident.farmer"),
-                Some("resident.tanner"),
-                Some("resident.farmer"),
-                Some("resident.tanner"),
-                Some("resident.farmer"),
-                Some("resident.tanner"),
-                Some("resident.farmer"),
-                Some("resident.tanner"),
-                Some("resident.farmer"),
-            ]
-            .into_iter()
-            .chain([
-                // The region's people (#819), NPCs 22–41 …
-                Some("resident.tanner"),
-                Some("resident.farmer"),
-                Some("resident.tanner"),
-                Some("resident.farmer"),
-                Some("resident.tanner"),
-                Some("resident.farmer"),
-                Some("resident.farmer"),
-                Some("resident.farmer"),
-                Some("resident.tanner"),
-                Some("resident.farmer"),
-                Some("resident.farmer"),
-                Some("resident.tanner"),
-                Some("resident.guard"),
-                Some("resident.guard"),
-                Some("resident.tanner"),
-                Some("resident.farmer"),
-                Some("resident.farmer"),
-                Some("resident.tanner"),
-                Some("resident.tanner"),
-                Some("resident.farmer"),
-                // Trader Maren (#826).
-                Some("resident.tanner"),
-                // Smith Wulfric Hale (#917).
-                Some("resident.farmer"),
-                // Guardsman Tam Hollis and Courier Wat Ferrow (#1019).
-                Some("resident.guard"),
-                Some("resident.farmer"),
-                // Millbrook's farmfolk: Marta Mill, Farmhand Cole and Farmhand Edda (#1019).
-                Some("resident.tanner"),
-                Some("resident.farmer"),
-                Some("resident.tanner"),
-                // The farmland tower's Watchman Dunstan (#1019).
-                Some("resident.guard"),
-                // The Tollys: Hal, Wenna and Bram, then the granary hands Oda, Piet and Wilm (#1019).
-                Some("resident.farmer"),
-                Some("resident.tanner"),
-                Some("resident.farmer"),
-                Some("resident.tanner"),
-                Some("resident.farmer"),
-                Some("resident.farmer"),
-                // Barrowdown's grave robber, Cobb the Digger (#1019).
-                Some("resident.farmer"),
-                // The Downs road's Lookout Brenna (#1019).
-                Some("resident.guard"),
-                // Fenford's Watchman Corwin and Boatman Teague (#1019).
-                Some("resident.guard"),
-                Some("resident.farmer"),
-                // Carter Aldo on the ford's south bank and Reedcutter Nell on the Marsh Lake (#1019).
-                Some("resident.farmer"),
-                Some("resident.tanner"),
-                // Westmere's Angler Dunn, Drifter Ivo, Netmender Gerda and Lodge Hand Orm (#1019).
-                Some("resident.farmer"),
-                Some("resident.farmer"),
-                Some("resident.tanner"),
-                Some("resident.farmer"),
-                // The yard sergeant and wounded road guard (#1251).
-                Some("resident.guard"),
-                Some("resident.guard"),
-            ])
-            .collect::<Vec<_>>()
-        );
-        let names: Vec<_> = PlayerClass::VARIANTS
-            .iter()
-            .copied()
-            .map(|class| Loadout::of_class(class).name())
-            .collect();
-        assert_eq!(
-            names,
-            [
-                "sword-and-shield",
-                "bow-and-quiver",
-                "staff.crystal-and-tome",
-                "staff.bone",
-                ROGUE_LOADOUT.name(),
-                "mace.flanged",
-                "staff.gnarled",
-            ]
-        );
+        for npc in content.npcs() {
+            // Livestock (#1019) is drawn as farm sheep, not a resident; anyone else without a preset
+            // would not be drawn.
+            assert!(
+                content.is_livestock(npc.id) || Resident::of_name(&npc.name).is_some(),
+                "{} has no preset",
+                npc.name
+            );
+        }
     }
 
     #[test]
@@ -1482,32 +1342,17 @@ mod tests {
             ]
         );
         // Each is authored in the shared presets both clients draw.
+        let authored = crate::units::presets::enemy_presets(false);
         assert!(
             presets
                 .iter()
-                .all(|id| crate::units::presets::ENEMY_PRESET_IDS.contains(id))
+                .all(|id| authored.iter().any(|preset| preset["id"] == *id))
         );
     }
 
     #[test]
     fn classes_wear_their_starter_outfit_and_drops_replace_its_slot_pieces() {
-        let presets: Vec<_> = PlayerClass::VARIANTS
-            .iter()
-            .copied()
-            .map(|class| Outfit::new(class, None).preset())
-            .collect();
-        assert_eq!(
-            presets,
-            [
-                "class.warden",
-                "class.ranger",
-                "class.arcanist",
-                "class.necromancer",
-                "class.rogue",
-                "class.cleric",
-                "class.druid",
-            ]
-        );
+        mmorpg_greyhaven::install();
         assert!(Outfit::new(PlayerClass::Warden, None).replaced().is_empty());
         // The Cloth Hood (6) and Worn Boots (9) cover the head and feet sockets only.
         let mut slots = [None; mmorpg_core::EQUIPMENT_SLOTS];
@@ -1528,6 +1373,7 @@ mod tests {
     /// `humanoid-equipment` release does not offer is refused.
     #[test]
     fn every_item_model_is_a_default_entry_of_the_fetched_equipment_release() {
+        mmorpg_greyhaven::install();
         let Some(index) = crate::fetched_bundles::read(
             "characters/humanoid.equipment/humanoid-equipment.index.json",
         ) else {

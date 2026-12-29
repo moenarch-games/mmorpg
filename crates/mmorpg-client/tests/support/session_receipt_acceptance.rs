@@ -1,22 +1,28 @@
 //! Already-received native interaction feedback must survive GUI snapshot coalescing.
 //! This does not promise recovery of lost network datagrams.
 use super::*;
-use mmorpg_core::{ErrorCode, NpcId, ZoneId, greyhaven_vale};
+use mmorpg_core::{ErrorCode, NpcId, ZoneId};
+use mmorpg_greyhaven::greyhaven_vale;
 #[path = "native_pointer_host.rs"]
 mod host;
 
-#[tokio::test]
-async fn hosted_movement_predicts_and_reconciles_using_the_live_session_sequences() {
+async fn hosted_session() -> (host::LocalHost, ClientSession) {
     let id = ZoneId::new(1);
     let content = greyhaven_vale::content();
     let host = host::LocalHost::start(
         mmorpg_game_server::ZoneGameServerAdapter::with_content(id, Arc::clone(&content)).unwrap(),
         id,
     );
-    let mut session =
+    let session =
         ClientSession::connect(&host.url, Some(&host.certificate), id, content.revision())
             .await
             .unwrap();
+    (host, session)
+}
+
+#[tokio::test]
+async fn hosted_movement_predicts_and_reconciles_using_the_live_session_sequences() {
+    let (_host, mut session) = hosted_session().await;
     let first = session.receive_snapshot().await.unwrap();
     let first_position = first.entities[0].position.map(f64::from);
     let (updates, receiver) = watch::channel(NetworkUpdate::Waiting);
@@ -51,16 +57,7 @@ async fn hosted_movement_predicts_and_reconciles_using_the_live_session_sequence
 
 #[tokio::test]
 async fn actual_transport_refusal_survives_two_publications_before_gui_consumption() {
-    let id = ZoneId::new(1);
-    let content = greyhaven_vale::content();
-    let host = host::LocalHost::start(
-        mmorpg_game_server::ZoneGameServerAdapter::with_content(id, Arc::clone(&content)).unwrap(),
-        id,
-    );
-    let mut session =
-        ClientSession::connect(&host.url, Some(&host.certificate), id, content.revision())
-            .await
-            .unwrap();
+    let (_host, mut session) = hosted_session().await;
     session
         .send_command(ZoneCommand::BuyItem {
             npc: NpcId::new(3),
@@ -87,10 +84,6 @@ async fn actual_transport_refusal_survives_two_publications_before_gui_consumpti
     })
     .await
     .expect("real host must emit and real ClientSession must decode range refusal");
-    eprintln!(
-        "RECEIPT_TRANSPORT tick={} ack={} events={:?}",
-        refusal.tick, refusal.acknowledged_sequence, refusal.events
-    );
     let quiet = loop {
         let next = session.receive_snapshot().await.unwrap();
         if next.tick > refusal.tick && next.events.is_empty() {

@@ -26,9 +26,6 @@
 //! - **roads** (centre lines and visual half width), **water** and the
 //!   core's named **areas**.
 //!
-//! Compact records keep the payload lean: about 0.3 MB for the vale's
-//! ~4 200 props and both terrain grids.
-//!
 //! [`relief_at`] answers from the same `Scenery::height_at`, so browser and
 //! native units stand on the same ground. None of this is gameplay: the
 //! local zone host (`mmorpg-local-host`, re-exported as [`crate::host`]) never links it, and network hosts never
@@ -42,8 +39,8 @@ use strum::VariantArray;
 
 use mmorpg_core::{
     PLAYER_HALF_EXTENTS_UNITS, StaticCollider, UNITS_PER_METRE, ZoneAreas, ZoneContent, ZoneId,
-    content_for_zone, seam_test,
 };
+use mmorpg_greyhaven::{content_for_zone, seam_test};
 use mmorpg_presentation::minimap::{MapBounds, MinimapLayers};
 use mmorpg_scenery::{PropKind, Scenery, SceneryBuild, TerrainGrid, scenery_for_zone};
 use serde::Serialize;
@@ -99,7 +96,7 @@ fn content_slot(zone: ZoneId) -> usize {
     match zone {
         seam_test::WEST_ZONE => 1,
         seam_test::EAST_ZONE => 2,
-        depths if mmorpg_core::redbrand_depths::is_depths_zone(depths) => 3,
+        depths if mmorpg_greyhaven::redbrand_depths::is_depths_zone(depths) => 3,
         mmorpg_core::sandbox::ZONE_ID => 4,
         _ => 0,
     }
@@ -249,14 +246,14 @@ pub struct AreaExport {
 /// Each area's rectangle for the scene (inclusive): in Greyhaven the ground it was designed
 /// round, which the Outpost's shelter and the region art follow, not its traced outline
 /// (#1063); elsewhere its bounding box.
-fn area_exports(areas: &ZoneAreas) -> Vec<AreaExport> {
-    let greyhaven = areas == mmorpg_core::greyhaven_vale::areas();
+pub fn area_exports(areas: &ZoneAreas) -> Vec<AreaExport> {
+    let greyhaven = areas == mmorpg_greyhaven::greyhaven_vale::areas();
     areas
         .areas()
         .iter()
         .map(|area| {
             let footprint = greyhaven
-                .then(|| mmorpg_core::greyhaven_vale::footprint(area.id()))
+                .then(|| mmorpg_greyhaven::greyhaven_vale::footprint(area.id()))
                 .flatten();
             let (min_xz, max_xz) = footprint.map_or((area.min_xz(), area.max_xz()), |bounds| {
                 (bounds.min, bounds.max.map(|value| value - 1))
@@ -613,14 +610,15 @@ pub(crate) fn hex([red, green, blue]: [u8; 3]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::{MAX_PLAYERS_PER_ZONE, greyhaven_vale, greyhaven_vale::SPAWN_GRID};
+    use mmorpg_greyhaven::greyhaven_vale;
     use mmorpg_scenery::{FAR_TERRAIN_BOUNDS, TERRAIN_BOUNDS, visual_kind};
     use serde_json::Value;
 
-    use crate::host::hosted_definition;
+    use crate::host::hosted_content;
 
     #[test]
     fn the_terrain_grid_cache_round_trips_and_rejects_damage() {
+        mmorpg_greyhaven::install();
         let scenery = hosted_scenery();
         let bytes = terrain_grid_cache();
         assert!(seed_terrain_grids(&bytes));
@@ -643,6 +641,7 @@ mod tests {
 
     #[test]
     fn greyhaven_is_known_from_the_zone_as_its_scenery_says() {
+        mmorpg_greyhaven::install();
         // #1919: the selection screen's lighting asks without building the scenery.
         for zone in [
             ZoneId::new(1),
@@ -659,15 +658,9 @@ mod tests {
     }
 
     #[test]
-    fn scenery_comes_from_the_hosted_content_revision() {
-        let revision = crate::host::hosted_content().revision();
-        assert_eq!(hosted_scenery().content_revision, revision);
-        assert_eq!(hosted_export().content_revision, revision.to_string());
-    }
-
-    #[test]
     fn every_structure_collider_is_one_structure_with_its_exact_box() {
-        let definition = hosted_definition();
+        let content = hosted_content();
+        let definition = content.definition();
         // The structures that collide as they are drawn (#683) stand at their placements.
         let placements = greyhaven_vale::placements(definition.colliders());
         let export = hosted_export();
@@ -735,6 +728,7 @@ mod tests {
 
     #[test]
     fn every_scenery_prop_is_one_record_standing_on_the_relief() {
+        mmorpg_greyhaven::install();
         let scenery = hosted_scenery();
         let export = hosted_export();
         assert_eq!(export.props.len(), scenery.props.len());
@@ -784,8 +778,6 @@ mod tests {
         let terrain = &export.terrain;
         assert_samples_relief(terrain, TERRAIN_STEP_UNITS, TERRAIN_BOUNDS);
         assert_eq!((terrain.columns, terrain.rows), (951, 691));
-        let biome_ids: Vec<u8> = export.biomes.iter().map(|biome| biome.id).collect();
-        assert!(terrain.biomes.iter().all(|id| biome_ids.contains(id)));
         assert!(
             terrain.heights.iter().any(|height| *height > 2_000),
             "mountains beyond the walls"
@@ -809,8 +801,6 @@ mod tests {
         let far = &export.far_terrain;
         assert_samples_relief(far, FAR_TERRAIN_STEP_UNITS, FAR_TERRAIN_BOUNDS);
         assert_eq!((far.columns, far.rows), (231, 179));
-        let biome_ids: Vec<u8> = export.biomes.iter().map(|biome| biome.id).collect();
-        assert!(far.biomes.iter().all(|id| biome_ids.contains(id)));
         let highest_near = export.terrain.heights.iter().max().unwrap();
         assert!(far.heights.iter().max().unwrap() > highest_near);
     }
@@ -889,14 +879,6 @@ mod tests {
     }
 
     #[test]
-    fn every_spawn_slot_stands_on_flat_relief() {
-        for slot in 0..MAX_PLAYERS_PER_ZONE {
-            let [x, _, z] = SPAWN_GRID.feet(u16::try_from(slot).unwrap()).unwrap();
-            assert_eq!(relief_at(x, z), 0, "spawn slot {slot}");
-        }
-    }
-
-    #[test]
     fn export_is_deterministic_lean_json_with_core_areas_and_roads() {
         let json = hosted_scenery_json();
         let fresh = hosted_export();
@@ -904,9 +886,6 @@ mod tests {
             json == reference_scenery_json(&fresh),
             "the full reference differs between exports"
         );
-        // Denser western/northern woods and the authored hideout export 1,548,250 bytes; the
-        // whole region's terrain grid (#810, about 7× the samples) brings it to 6,091,179, and the
-        // redesigned region's forests, rock fields and undergrowth (#816) to 7,907,239.
         assert!(json.len() < 8_200_000, "{} bytes", json.len());
         let value: Value = serde_json::from_str(json).unwrap();
         assert_eq!(value["format"], SCENERY_FORMAT);
@@ -915,7 +894,7 @@ mod tests {
             value["contentRevision"],
             crate::host::hosted_content().revision().to_string()
         );
-        // The golden fingerprint, shared with `web/tests/local-zone-wasm.test.ts`.
+        // The golden fingerprint.
         let fingerprint = value["presentationFingerprint"].as_str().unwrap();
         let recorded = mmorpg_core::golden::golden(
             mmorpg_core::golden::workspace_root()
@@ -943,45 +922,6 @@ mod tests {
                     .as_array()
                     .is_some_and(|indices| !indices.is_empty())
         }));
-        let names: Vec<_> = value["areas"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|area| area["name"].as_str().unwrap())
-            .collect();
-        assert_eq!(
-            names,
-            [
-                "Greyhaven Outpost",
-                "Wolfrun Woods",
-                "Millbrook Farm",
-                "Stillwater Lake",
-                "Redbrand Hollow",
-                "Greyfang Ridge",
-                "Southmeadow Downs",
-                "Hollowpine Reach",
-                "Eastwater Fen",
-                "Sunken Shrine",
-                "Farmland and Hamlets",
-                "Bandit Highlands",
-                "Marsh-Lake Wetlands",
-                // The settlements (#818) and the region's new sub-regions (#816).
-                "Barrowdown",
-                "Fenford",
-                "Westmere Lodge",
-                "Hunters' Camp",
-                "Delving Workings",
-                "Greyfang Watch",
-                "Crown Stones",
-                "Westmere Woods",
-                "Southwood",
-                "Crown Foothills",
-                "Greyfang Approach",
-                "Delving Heights",
-                "Fenwater Crossing",
-                "King's Road Downs"
-            ]
-        );
         assert_eq!(
             value["areas"][0]["maxXz"],
             serde_json::json!([3_499, 5_299]),

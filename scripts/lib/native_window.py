@@ -3,14 +3,11 @@
 Only used on its privately owned Xvfb display. No user display or clipboard is touched.
 """
 import ctypes as C
-import os
 import time
-from PIL import ImageGrab
 
 class Pointer:
 
     def __init__(self, display):
-        self.display = display
         self.x = C.CDLL('libX11.so.6')
         self.t = C.CDLL('libXtst.so.6')
         self.x.XOpenDisplay.argtypes = [C.c_char_p]
@@ -29,6 +26,8 @@ class Pointer:
         self.x.XRaiseWindow.argtypes = [D, W]
         self.x.XFlush.argtypes = [D]
         self.x.XSync.argtypes = [D, C.c_int]
+        self.x.XInternAtom.argtypes = [D, C.c_char_p, C.c_int]
+        self.x.XInternAtom.restype = W
         self.x.XStringToKeysym.argtypes = [C.c_char_p]
         self.x.XStringToKeysym.restype = W
         self.x.XKeysymToKeycode.argtypes = [D, W]
@@ -78,9 +77,6 @@ class Pointer:
         self.key(name, False)
         time.sleep(0.05)
 
-    def capture(self, path):
-        ImageGrab.grab(xdisplay=self.display).save(path)
-
     def close(self, window):
         W = C.c_ulong
         D = C.c_void_p
@@ -90,10 +86,7 @@ class Pointer:
 
         class Event(C.Structure):
             _fields_ = [('type', C.c_int), ('serial', W), ('send_event', C.c_int), ('display', D), ('window', W), ('message_type', W), ('format', C.c_int), ('data', Data)]
-        self.x.XInternAtom.argtypes = [D, C.c_char_p, C.c_int]
-        self.x.XInternAtom.restype = W
         self.x.XSendEvent.argtypes = [D, W, C.c_int, C.c_long, D]
-        self.x.XSync.argtypes = [D, C.c_int]
         event = Event()
         event.type = 33
         event.display = self.d
@@ -110,8 +103,6 @@ class Pointer:
         x = self.x
         x.XCreateSimpleWindow.argtypes = [D, W, C.c_int, C.c_int, C.c_uint, C.c_uint, C.c_uint, W, W]
         x.XCreateSimpleWindow.restype = W
-        x.XInternAtom.argtypes = [D, C.c_char_p, C.c_int]
-        x.XInternAtom.restype = W
         x.XConvertSelection.argtypes = [D, W, W, W, W, W]
         x.XPending.argtypes = [D]
         x.XPending.restype = C.c_int

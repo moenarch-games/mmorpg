@@ -15,7 +15,8 @@
 //! Tooling only: nothing here is a rule.
 use std::fmt::Write as _;
 
-use mmorpg_core::{Terrain, WaterVolume, greyhaven_vale};
+use mmorpg_core::{Terrain, WaterVolume};
+use mmorpg_greyhaven::greyhaven_vale;
 use serde_json::{Value, json};
 
 /// Metres between channel samples.

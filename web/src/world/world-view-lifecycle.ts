@@ -8,7 +8,7 @@ import { wasm } from "../wasm";
 import { AmbientAnimals } from "./ambient-animals";
 import { ArtPrefetch } from "./art-prefetch";
 import { CompositionKit } from "./composition-kit";
-import { isOutpostArea, kitNearArea, kitNearPoint, shelteredOutpost } from "./crater-streaming";
+import { isOutpostArea, kitNearPoint, shelteredOutpost } from "./crater-streaming";
 import { EntryPrebuild, STATIC_PARTS, type DerivedParts, type EntryPreview, type PrebuildWork } from "./entry-prebuild";
 import type { GrassSpeciesParams } from "@moritzbrantner/three-lighting";
 import { Grass } from "./grass";
@@ -254,8 +254,8 @@ class PresentedZone {
   readonly gather: PlacedKit;
   readonly kits: readonly PlacedKit[];
   readonly #placedKits: PlacedKitEntry[];
-  /** Each area's entry kits (#1811, `entryKits`): the placed kits Enter World waits for there. */
-  readonly #entryKits = new Map<number, ReadonlySet<string>>();
+  /** Each area's entry kits (`#entryKits`), read from the shared plan once. */
+  readonly #entryKitsByArea = new Map<number, ReadonlySet<string>>();
   readonly #onProgress: () => void;
   readonly #regions: RegionArt | null;
   readonly buildMs: number;
@@ -303,9 +303,7 @@ class PresentedZone {
     // starting area's pieces, and play fetches each area the player approaches.
     this.ambient = this.#lifetime.own(new AmbientAnimals(world.scenery.ambient));
     this.livestock = this.#lifetime.own(new Livestock(world.scenery.livestock));
-    this.#regions = gpuDrawn ? null : new RegionArt(world, models, this.inn, this.outpost, this.settlement, this.ambient, () => {
-      if (!this.#lifetime.retired) { onProgress(); }
-    });
+    this.#regions = gpuDrawn ? null : new RegionArt(world, models, this.inn, this.outpost, this.settlement, this.ambient, this.#onProgress);
     this.showVeins([]);
     this.occluders = occluders(world);
     this.buildMs = performance.now() - started;
@@ -363,8 +361,7 @@ class PresentedZone {
 
   /**
    * Review only: every region's art and every placed kit, wherever the avatar stands (#1598). Resolves once every
-   * placed kit has loaded or failed, at most a minute on: review shots waited only for the ambient animals, and the
-   * first Wolfrun ruins pose was shot before the monuments and shrine kits had arrived (#1705).
+   * placed kit has loaded or failed, at most a minute on, so no review pose is shot before its art (#1705).
    */
   fetchAllArt(): Promise<void> {
     this.#regions?.fetch(null);
@@ -384,32 +381,39 @@ class PresentedZone {
    */
   entryArtReady(id: number): boolean {
     if (!(this.#regions?.entryReady(id) ?? false)) { return false; }
-    let kits = this.#entryKits.get(id);
+    const kits = this.#entryKits(id);
+    return this.#placedKits.every((entry) => entry.settled || !kits.has(entry.source.kit));
+  }
+
+  /**
+   * The placed kits of area `id`'s surroundings (#1811, `entryKits`): the one list the page both requests
+   * (`#loadKitsForArea`) and waits for (`entryArtReady`), so entry never waits for a kit nobody asked for (#1972).
+   */
+  #entryKits(id: number): ReadonlySet<string> {
+    let kits = this.#entryKitsByArea.get(id);
     if (!kits) {
       kits = new Set(wasm.entryKits(id));
-      this.#entryKits.set(id, kits);
+      this.#entryKitsByArea.set(id, kits);
     }
-    return this.#placedKits.every((entry) => entry.settled || !kits.has(entry.source.kit));
+    return kits;
   }
 
   buildThrough(part: number): void {
     while (this.staticParts < part) { this.buildStaticPart(); }
   }
 
-  /** Prepare only the authored kits around the selected area, including the Outpost cliff rim. */
+  /**
+   * Prepare the nature kit, which the shared plan counts with the static world of every area, and only the authored kits
+   * around the selected area, including the Outpost cliff rim.
+   */
   #loadKitsForArea(area: Area): void {
-    const units = this.scenery.scenery.unitsPerMetre;
+    const kits = this.#entryKits(area.id);
     for (const entry of this.#placedKits) {
-      if (!entry.requested && kitNearArea(entry.source, area, units, 5_000)) {
+      if (!entry.requested && (entry.kit === this.nature || kits.has(entry.source.kit))) {
         entry.requested = true;
         loadPlacedKit(entry, this.#onProgress);
       }
     }
-  }
-
-  /** The ordinary placed kit of the shared inventory (#683) called `name`, if the zone has it. */
-  inventoryKit(name: string): PlacedKit | null {
-    return this.#placedKits.find(({ source }) => source.bundle && source.kit === name)?.kit ?? null;
   }
 
   /** Whether an inventory kit that replaces stand-in `name` draws (#1011): the static scene then hides that fallback. */
@@ -466,7 +470,7 @@ class PresentedZone {
     } else if (part === GROUND_PART) {
       this.ground = this.#lifetime.own(new Ground(content.terrainStream(), this.scene!.surfaces, this.scene!.cutaways));
       this.ground.setAnisotropy(this.settings().anisotropy);
-      void this.ground.load(this.models.ktx2Loader).then(
+      void this.ground.load().then(
         () => loadGraph.report("part:terrain", "warmed"),
         () => loadGraph.report("part:terrain", "failed"),
       );

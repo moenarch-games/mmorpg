@@ -17,6 +17,13 @@ impl Rect {
         }
     }
 
+    /// The ground under a collider's box.
+    #[must_use]
+    pub const fn of_collider(collider: &mmorpg_core::StaticCollider) -> Self {
+        let ([x, _, z], [hx, _, hz]) = (collider.position, collider.half_extents);
+        Self::around([x, z], [hx, hz])
+    }
+
     #[must_use]
     pub const fn expanded(self, margin: i32) -> Self {
         Self {
@@ -46,13 +53,7 @@ impl Rect {
 /// Distance from `point` to the segment `a–b`, rounded down to whole units.
 #[must_use]
 pub fn segment_distance(point: [i32; 2], a: [i32; 2], b: [i32; 2]) -> i64 {
-    root(segment_squared(point, a, b))
-}
-
-/// The squared distance [`segment_distance`] takes the root of, rounded down to whole units²: the
-/// core's one segment metric (#1281).
-fn segment_squared(point: [i32; 2], a: [i32; 2], b: [i32; 2]) -> u128 {
-    mmorpg_core::reach::segment_distance_squared(point, a, b)
+    root(mmorpg_core::reach::segment_distance_squared(point, a, b))
 }
 
 /// The root of a squared distance, rounded down to whole units.

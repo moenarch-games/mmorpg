@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { PROTOCOL_ID } from "./support/wire";
-import { encodeCommand } from "../src/command-wire";
+import { encodeCommand, type WorldCommand } from "../src/command-wire";
 import { TICK_HZ } from "../src/replication";
 import {
   arrivalText, copyConfig, importFile, exportBundle, insertCopy, isMovement, LabLibrary, LOCAL_NETWORK, moveCommand, movementRule, NETWORK_PRESETS, PROMOTION_FORMAT,
@@ -8,20 +8,10 @@ import {
   setMovementRule, setRuleApplies, slidingSlashSample, chargedBashSample, swimmingSample, traversalSample, SCENARIO_FORMAT,
   type ConfigCheck, type LabComparison, type LabConfig, type LabRun, type LabScenario,
 } from "../src/world/lab-experiment";
-import { ScenarioSource, type ScenarioZoneHandle } from "../src/world/scenario-source";
-import { localZoneModule } from "./support/local-zone-module";
+import { ScenarioSource } from "../src/world/scenario-source";
+import { wasm } from "../src/wasm";
+import { MemoryStorage } from "./support/local-characters";
 
-type LabModule = {
-  LocalZone: { forActionLab(...args: unknown[]): ScenarioZoneHandle; new (): { contentRevision(): bigint; free(): void } };
-  actionLabBaseline(): string;
-  actionLabCheck(config: string): string;
-  actionLabRun(scenario: string, config: string, network: string): string;
-  actionLabCompare(scenario: string, a: string, b: string, network: string): string;
-  actionLabChanges(from: string, to: string): string;
-};
-
-// Builds crates/mmorpg-wasm for wasm32 and runs wasm-bindgen, like `bun run build`.
-const wasm = (await localZoneModule()) as unknown as LabModule;
 const TICK_SECONDS = 1 / TICK_HZ;
 const SETUP = { className: "warden", level: 6, gear: "standard" as const, mainHand: 0, resource: 60 };
 
@@ -30,17 +20,22 @@ const baseline = () => JSON.parse(wasm.actionLabBaseline()) as LabConfig;
 const check = (config: LabConfig) => JSON.parse(wasm.actionLabCheck(JSON.stringify(config))) as ConfigCheck;
 const LOCAL = JSON.stringify(LOCAL_NETWORK);
 
-/** Plays a jump and an attack in the real lab and keeps them as a scenario. */
-function record(): LabScenario {
-  const source = new ScenarioSource(zone(null));
+/** What `ticks` ticks of the real lab under `config` record, with `commands` sent before theirs. */
+function play(config: LabConfig | null, ticks: number, commands: Readonly<Record<number, WorldCommand>>) {
+  const source = new ScenarioSource(zone(config));
   void source.join();
-  for (let tick = 0; tick < 60; tick += 1) {
-    if (tick === 3) { source.sendCommand({ kind: "jump" }); }
-    if (tick === 20) { source.sendCommand({ kind: "swing", facing: 0 }); }
+  for (let tick = 0; tick < ticks; tick += 1) {
+    if (commands[tick]) { source.sendCommand(commands[tick]); }
     source.advance(TICK_SECONDS);
   }
   const recording = source.recording();
   source.leave();
+  return recording;
+}
+
+/** Plays a jump and an attack in the real lab and keeps them as a scenario. */
+function record(): LabScenario {
+  const recording = play(null, 60, { 3: { kind: "jump" }, 20: { kind: "swing", facing: 0 } });
   const revision = new wasm.LocalZone();
   const contentRevision = String(revision.contentRevision());
   revision.free();
@@ -153,16 +148,9 @@ describe("Action Lab experiments (#382)", () => {
     expect(check(late).error).toContain("OutlastsSource");
     // Run west over the plateau (#1322), jump, let go: production's air drive brakes the released run
     // over the feel's `air_accelerate_ms` (#1763, no longer at once), the sample flies on its momentum.
-    const source = new ScenarioSource(zone(null));
-    void source.join();
-    for (let tick = 0; tick < 50; tick += 1) {
-      if (tick === 1) { source.sendCommand({ kind: "move", forward: 1, strafe: 0, facing: 49_152 }); }
-      if (tick === 20) { source.sendCommand({ kind: "jump" }); }
-      if (tick === 22) { source.sendCommand({ kind: "move", forward: 0, strafe: 0, facing: 49_152 }); }
-      source.advance(TICK_SECONDS);
-    }
-    const recording = source.recording();
-    source.leave();
+    const recording = play(null, 50, {
+      1: { kind: "move", forward: 1, strafe: 0, facing: 49_152 }, 20: { kind: "jump" }, 22: { kind: "move", forward: 0, strafe: 0, facing: 49_152 },
+    });
     const scenario: LabScenario = { ...record(), name: "running jump", ticks: recording.ticks, commands: [...recording.commands], recorded: null };
     const comparison = JSON.parse(wasm.actionLabCompare(JSON.stringify(scenario), JSON.stringify(production), JSON.stringify(sample), LOCAL)) as LabComparison;
     expect(comparison.divergesAt).not.toBeNull();
@@ -201,8 +189,7 @@ describe("Action Lab experiments (#382)", () => {
     expect(check(jumping).error).toContain("BadAuthored(0, Input)");
     expect(removeAuthored(sample, 0).edges.map((edge) => edge.id)).toEqual(["SlashToShieldBash", "CleaveToSlash"]);
     // The authored action rides along in a saved version and its promotion request (#383).
-    const storage = new Map<string, string>();
-    const library = new LabLibrary({ getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) } as unknown as Storage);
+    const library = new LabLibrary(new MemoryStorage() as unknown as Storage);
     const saved = library.saveConfig(sample, check(sample).identity!);
     expect(saved.config.authored).toEqual(sample.authored);
     const reloaded = library.configs.find((entry) => entry.version === saved.version)!;
@@ -211,17 +198,10 @@ describe("Action Lab experiments (#382)", () => {
     expect(request.config.authored).toEqual(sample.authored);
     expect(check(request.config).identity).toBe(check(sample).identity);
     // Walk west at the wolves and strike: the sample winds up, then the ordinary strike resolves.
-    const source = new ScenarioSource(zone(null));
-    void source.join();
-    for (let tick = 0; tick < 60; tick += 1) {
-      if (tick === 1) { source.sendCommand({ kind: "move", forward: 1, strafe: 0, facing: 49_152 }); }
-      if (tick === 10) {
-        source.sendCommand({ kind: "directed-strike", ability: 1, facing: 49_152, aim: { side: "centre", height: "low" } });
-      }
-      source.advance(TICK_SECONDS);
-    }
-    const recording = source.recording();
-    source.leave();
+    const recording = play(null, 60, {
+      1: { kind: "move", forward: 1, strafe: 0, facing: 49_152 },
+      10: { kind: "directed-strike", ability: 1, facing: 49_152, aim: { side: "centre", height: "low" } },
+    });
     const scenario: LabScenario = { ...record(), name: "sliding slash", ticks: recording.ticks, commands: [...recording.commands], recorded: null };
     const comparison = JSON.parse(wasm.actionLabCompare(JSON.stringify(scenario), JSON.stringify(production), JSON.stringify(sample), LOCAL)) as LabComparison;
     expect(comparison.divergesAt).not.toBeNull();
@@ -243,15 +223,9 @@ describe("Action Lab experiments (#382)", () => {
     expect(check(long).error).toContain("BadAuthored(0, Charge)");
 
     // Press Shield Bash, hold 300 ms, release: the charge runs until the release.
-    const source = new ScenarioSource(zone(charged));
-    void source.join();
-    for (let tick = 0; tick < 60; tick += 1) {
-      if (tick === 2) { source.sendCommand({ kind: "use-ability", ability: 2, target: null, facing: null }); }
-      if (tick === 20) { source.sendCommand({ kind: "release-ability", ability: 2, retired: false }); }
-      source.advance(TICK_SECONDS);
-    }
-    const recording = source.recording();
-    source.leave();
+    const recording = play(charged, 60, {
+      2: { kind: "use-ability", ability: 2, target: null, facing: null }, 20: { kind: "release-ability", ability: 2, retired: false },
+    });
     const scenario: LabScenario = { ...record(), name: "charged bash", ticks: recording.ticks, commands: [...recording.commands], recorded: null };
     const run = JSON.parse(wasm.actionLabRun(JSON.stringify(scenario), JSON.stringify(charged), LOCAL)) as LabRun;
     const charging = run.ticks.filter((tick) => tick.regions.some((region) => region.startsWith("Authored(0)·Startup"))).length;
@@ -270,8 +244,7 @@ describe("Action Lab diagnostics and promotion (#383)", () => {
     expect(comparison.regressions).toEqual([]);
     expect(comparison.a.commands.find((command) => command.label.startsWith("Jump"))?.decision?.input).toBe("Jump");
 
-    const storage = new Map<string, string>();
-    const library = new LabLibrary({ getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) } as unknown as Storage);
+    const library = new LabLibrary(new MemoryStorage() as unknown as Storage);
     const longer = copyConfig(production, "Longer bash window");
     longer.edges[0]!.actionableMs = 800;
     longer.edges[1]!.actionableMs = 800;

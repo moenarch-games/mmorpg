@@ -38,7 +38,7 @@ pub const STRIKE_ARC_HALF_WIDTH: u16 = YAW_QUARTER_TURN / 3;
 pub const STRIKE_SIDE_OFFSET: u16 = 4_551;
 
 /// Which way the sword sweeps relative to the strike facing.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, strum::VariantArray)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum StrikeSide {
     Left,
     Centre,
@@ -79,7 +79,7 @@ impl StrikeSide {
 }
 
 /// How high the sword sweeps.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, strum::VariantArray)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum StrikeHeight {
     Low,
     Middle,
@@ -384,8 +384,7 @@ impl ZoneSimulation {
     }
 
     /// The squared XZ distance and accepted contact when `sweep` from the player's body
-    /// covers it: within reach, inside the arc, overlapping the height band and
-    /// in line of sight. Eligibility is the caller's. With `rewind` (#680) the
+    /// touches it in line of sight. Eligibility is the caller's. With `rewind` (#680) the
     /// body is where it stood that many ticks ago, if the zone remembers it.
     pub(crate) fn sweep_hit(
         &self,
@@ -410,11 +409,9 @@ impl ZoneSimulation {
         else {
             return Ok(None);
         };
-        // The shared swing geometry: reach, arc (a volume on the striker is always in it) and
-        // the height band above the striker's feet.
         let mut work = sim_combat::hurt::HurtWork::default();
         let contact = sweep.contact(feet, &hurt, &mut work);
-        self.count_hurt(work);
+        self.hurt_counters.add(work);
         let Some(contact) = contact else {
             return Ok(None);
         };

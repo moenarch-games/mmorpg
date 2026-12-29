@@ -32,14 +32,6 @@ pub struct MapArea {
     pub discovered: bool,
 }
 
-impl MapArea {
-    /// Where the area's name goes, in metres.
-    #[must_use]
-    pub fn center(&self) -> [f32; 2] {
-        self.centre
-    }
-}
-
 /// What a point of interest is (#1063); each kind has its own marker.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum PointKind {
@@ -244,6 +236,9 @@ fn points(content: &ZoneContent, areas: &[MapArea], sheet: Option<&QuestSheet>) 
 /// area, inspect objectives (#1019) the area their evidence lies in, kill and collect objectives the area most of their creatures spawn in. Talking to an
 /// NPC already has its quest marker, and the depths boss is no place on this map.
 fn quest_hints(content: &ZoneContent, sheet: &QuestSheet, areas: &[MapArea]) -> Vec<QuestHint> {
+    let area_at = |x, z| content.areas().area_at(x, z).map(Area::id);
+    let centre_area = |[x, z]: [i32; 2]| area_at(x, z);
+    let npc_area = |npc| content.npc(npc).and_then(|npc| centre_area(npc.position));
     let mut hints = Vec::new();
     for entry in &sheet.entries {
         let Some(quest) = content.quest(entry.quest) else {
@@ -255,155 +250,84 @@ fn quest_hints(content: &ZoneContent, sheet: &QuestSheet, areas: &[MapArea]) -> 
                 continue;
             }
             let area = match *objective {
-                QuestObjective::Explore { area } | QuestObjective::Retrieve { area, .. } => {
-                    Some(area)
-                }
+                QuestObjective::Explore { area }
+                | QuestObjective::Retrieve { area, .. }
+                | QuestObjective::Escort { area, .. } => Some(area),
+                // The trial's and the boulder's foes (#1019) like kills; a structure the area it
+                // stands in; an escort the area it leads to. NPC actions have their marker.
                 QuestObjective::Kill { template, .. }
                 | QuestObjective::Collect {
                     source: template, ..
-                } => creature_area(content, template),
-                // Evidence (#1019) hints at the area around its spot, never the spot itself.
-                QuestObjective::Inspect { spot } => content
-                    .evidence_spot(spot)
-                    .filter(|spot| !spot.hidden())
-                    .and_then(|spot| {
-                        content
-                            .areas()
-                            .area_at(spot.at[0], spot.at[2])
-                            .map(Area::id)
-                    }),
-                // The trial's and the boulder's foes (#1019) like kills; a structure the area it
-                // stands in; an escort the area it leads to. NPC actions have their marker.
-                QuestObjective::DefeatWithLoan { template, .. }
+                }
+                | QuestObjective::DefeatWithLoan { template, .. }
                 | QuestObjective::Crush { template, .. }
                 | QuestObjective::Outflank { template, .. } => creature_area(content, template),
-                QuestObjective::Demolish { piece } => content
+                // Evidence (#1019) hints at the area around its spot, never the spot itself; so do
+                // a rubbing at its inscription and a lay at its spot. A hidden find hints at
+                // nothing: its quest log reads the landmark directions instead.
+                QuestObjective::Inspect { spot }
+                | QuestObjective::Transcribe { spot, .. }
+                | QuestObjective::Lay { spot, .. } => content
+                    .evidence_spot(spot)
+                    .filter(|spot| !spot.hidden())
+                    .and_then(|spot| area_at(spot.at[0], spot.at[2])),
+                // A build (#1019) hints at the area its site stands in.
+                QuestObjective::Demolish { piece } | QuestObjective::Build { piece } => content
                     .pieces()
                     .iter()
                     .find(|candidate| candidate.id == piece)
-                    .and_then(|piece| {
-                        content
-                            .areas()
-                            .area_at(piece.position[0], piece.position[2])
-                            .map(Area::id)
-                    }),
-                QuestObjective::Escort { area, .. } => Some(area),
+                    .and_then(|piece| area_at(piece.position[0], piece.position[2])),
                 // A delivery (#1077) hints at where its load is fetched; its NPC has its marker.
-                QuestObjective::DeliverLoad { source, .. } => {
-                    content.load_spot(source).and_then(|spot| {
-                        content
-                            .areas()
-                            .area_at(spot.at[0], spot.at[2])
-                            .map(Area::id)
-                    })
-                }
-                // A build (#1019) hints at the area its site stands in; a defence and the aid
-                // after it at the raid site's.
-                QuestObjective::Build { piece } => content
-                    .pieces()
-                    .iter()
-                    .find(|candidate| candidate.id == piece)
-                    .and_then(|piece| {
-                        content
-                            .areas()
-                            .area_at(piece.position[0], piece.position[2])
-                            .map(Area::id)
-                    }),
-                // The site the defence's NPC keeps, or the aid quest's ender keeps (#1019).
-                QuestObjective::Drill { drill } => content.npc(drill.steward())
-                    .and_then(|npc| content.areas().area_at(npc.position[0],npc.position[1])).map(Area::id),
-                QuestObjective::Defend { npc } => {
-                    content.raid_of_steward(npc).and_then(|(_, site)| {
-                        let [x, z] = site.centre();
-                        content.areas().area_at(x, z).map(Area::id)
-                    })
-                }
+                QuestObjective::DeliverLoad { source, .. } => content
+                    .load_spot(source)
+                    .and_then(|spot| area_at(spot.at[0], spot.at[2])),
+                // A defence and the aid after it hint at the raid site's area: the site the
+                // defence's NPC keeps, or the aid quest's ender keeps (#1019).
+                QuestObjective::Drill { drill } => npc_area(drill.steward()),
+                QuestObjective::Defend { npc } => content
+                    .raid_of_steward(npc)
+                    .and_then(|(_, site)| centre_area(site.centre())),
                 QuestObjective::Aid { .. } => content
                     .raid_of_steward(quest.ender)
                     .map(|(_, site)| site)
                     .or_else(|| content.raid())
-                    .and_then(|site| {
-                        let [x, z] = site.centre();
-                        content.areas().area_at(x, z).map(Area::id)
-                    }),
+                    .and_then(|site| centre_area(site.centre())),
                 // A homecoming (#1019) hints at the area its destination NPC stands in, a recruit
-                // at where its NPC stands: it carries no quest marker. The Downs road's patrol
-                // (#1019) is watched and called out at its lookout, the ford's cart (#1019) at its
-                // carter.
+                // or a decision at where its NPC stands: it carries no quest marker. The Downs
+                // road's patrol (#1019) is watched and called out at its lookout, the ford's cart
+                // (#1019) at its carter, a stray where it was found.
                 QuestObjective::EscortTo { to: npc, .. }
                 | QuestObjective::Recruit { npc }
                 | QuestObjective::Sight { npc }
                 | QuestObjective::Ambush { npc }
                 | QuestObjective::Crossing { npc }
+                | QuestObjective::Decide { npc }
+                | QuestObjective::Herd { npc }
                 // Westmere's pedlar (#1019): a lead hints at where its NPC stands.
-                | QuestObjective::Lead { npc, .. } => content
-                    .npc(npc)
-                    .and_then(|npc| content.areas().area_at(npc.position[0], npc.position[1]))
-                    .map(Area::id),
-                // A rubbing (#1019) hints at the area round its inscription, an unsealing at the area
-                // its seal's first glyph lies in. A hidden find hints at nothing: its quest log reads
-                // the landmark directions instead.
-                QuestObjective::Transcribe { spot, .. } => content
-                    .evidence_spot(spot)
-                    .filter(|spot| !spot.hidden())
-                    .and_then(|spot| {
-                        content
-                            .areas()
-                            .area_at(spot.at[0], spot.at[2])
-                            .map(Area::id)
-                    }),
-                // The ring's measure (#1019) hints at the area its first stone stands in.
+                | QuestObjective::Lead { npc, .. } => npc_area(npc),
+                // The ring's measure (#1019) hints at the area its first stone stands in, an
+                // unsealing at the area its seal's first glyph lies in.
                 QuestObjective::WorkInOrder { sequence, .. } => content
                     .sequence(sequence)
                     .and_then(|sequence| content.mechanism(*sequence.mechanisms.first()?))
-                    .and_then(|stone| {
-                        content
-                            .areas()
-                            .area_at(stone.at[0], stone.at[2])
-                            .map(Area::id)
-                    }),
+                    .and_then(|stone| area_at(stone.at[0], stone.at[2])),
                 QuestObjective::Unseal { piece } => content
                     .seal(piece)
                     .and_then(|seal| content.mechanism(*seal.mechanisms.first()?))
-                    .and_then(|glyph| {
-                        content
-                            .areas()
-                            .area_at(glyph.at[0], glyph.at[2])
-                            .map(Area::id)
-                    }),
+                    .and_then(|glyph| area_at(glyph.at[0], glyph.at[2])),
                 QuestObjective::Talk { .. }
                 | QuestObjective::DefeatThorn
                 | QuestObjective::UseItem { .. }
                 | QuestObjective::Interview { .. } => None,
-                // A decision (#1019) hints at where its NPC stands: it carries no quest marker.
-                QuestObjective::Decide { npc } => content
-                    .npc(npc)
-                    .and_then(|npc| content.areas().area_at(npc.position[0], npc.position[1]))
-                    .map(Area::id),
-                // The flock (#1019): a stray hints at where it was found, a watch at its fold, a lay
-                // at the area round its spot.
-                QuestObjective::Herd { npc } => content
-                    .npc(npc)
-                    .and_then(|npc| content.areas().area_at(npc.position[0], npc.position[1]))
-                    .map(Area::id),
-                QuestObjective::Watch { .. } => content.watch().and_then(|watch| {
-                    let [x, z] = watch.centre;
-                    content.areas().area_at(x, z).map(Area::id)
-                }),
-                QuestObjective::Lay { spot, .. } => content
-                    .evidence_spot(spot)
-                    .filter(|spot| !spot.hidden())
-                    .and_then(|spot| {
-                        content
-                            .areas()
-                            .area_at(spot.at[0], spot.at[2])
-                            .map(Area::id)
-                    }),
+                // The flock's (#1019) watch hints at its fold.
+                QuestObjective::Watch { .. } => {
+                    content.watch().and_then(|watch| centre_area(watch.centre))
+                }
             };
             let Some(area) = area.and_then(|id| areas.iter().find(|area| area.id == id)) else {
                 continue;
             };
-            let center = area.center();
+            let center = area.centre;
             hints.push(QuestHint {
                 quest: quest.id.get(),
                 label: objective_label(*objective, content),

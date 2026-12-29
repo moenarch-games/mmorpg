@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use mmorpg_core::rng::ZoneRng;
 use tokio::net::UdpSocket;
 use tokio::sync::{Mutex, mpsc};
 use tokio::time::Instant;
@@ -44,26 +45,12 @@ pub struct Relay {
     pub counters: Arc<Counters>,
 }
 
-/// A small seeded generator (SplitMix64) for loss decisions.
-#[derive(Clone, Copy, Debug)]
-pub struct Rng(pub u64);
-
-impl Rng {
-    pub fn next_u64(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-
-    /// Uniform in `0.0..1.0`.
-    pub fn unit(&mut self) -> f64 {
-        // 53 random mantissa bits; exact in f64.
-        #[allow(clippy::cast_precision_loss)]
-        let value = (self.next_u64() >> 11) as f64 / (1_u64 << 53) as f64;
-        value
-    }
+/// Uniform in `0.0..1.0`.
+pub fn unit(rng: &mut ZoneRng) -> f64 {
+    // 53 random mantissa bits; exact in f64.
+    #[allow(clippy::cast_precision_loss)]
+    let value = (rng.next_u64() >> 11) as f64 / (1_u64 << 53) as f64;
+    value
 }
 
 /// Sends what `queue` hands it once each datagram's due time comes; constant delay keeps
@@ -93,7 +80,7 @@ pub async fn start(
     let listener = Arc::new(UdpSocket::bind("127.0.0.1:0").await?);
     let address = listener.local_addr()?;
     let counters = Arc::new(Counters::default());
-    let rng = Arc::new(Mutex::new(Rng(seed)));
+    let rng = Arc::new(Mutex::new(ZoneRng::from_state(seed)));
     let flows: Arc<Mutex<HashMap<SocketAddr, Queue>>> = Arc::default();
     let task_counters = Arc::clone(&counters);
     tokio::spawn(async move {
@@ -107,7 +94,7 @@ pub async fn start(
                 .up_bytes
                 .fetch_add(length as u64, Ordering::Relaxed);
             task_counters.up_datagrams.fetch_add(1, Ordering::Relaxed);
-            if impairment.loss > 0.0 && rng.lock().await.unit() < impairment.loss {
+            if impairment.loss > 0.0 && unit(&mut *rng.lock().await) < impairment.loss {
                 task_counters.dropped.fetch_add(1, Ordering::Relaxed);
                 continue;
             }
@@ -143,7 +130,7 @@ pub async fn start(
                             .down_bytes
                             .fetch_add(length as u64, Ordering::Relaxed);
                         counters.down_datagrams.fetch_add(1, Ordering::Relaxed);
-                        if impairment.loss > 0.0 && rng.lock().await.unit() < impairment.loss {
+                        if impairment.loss > 0.0 && unit(&mut *rng.lock().await) < impairment.loss {
                             counters.dropped.fetch_add(1, Ordering::Relaxed);
                             continue;
                         }

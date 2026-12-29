@@ -31,19 +31,7 @@ fn content(at: [i32; 2], facing: u16, aggressive: bool) -> Arc<ZoneContent> {
         facing,
         ..arena::spawn(1, WOLF, at)
     };
-    Arc::new(
-        ZoneContent::new(
-            arena::ground(),
-            Default::default(),
-            vec![template],
-            vec![spawn],
-            vec![],
-            arena::GRAVEYARD,
-        )
-        .unwrap()
-        .with_creature_abilities(Default::default())
-        .unwrap(),
-    )
+    support::classes::arena(vec![template], vec![spawn])
 }
 
 fn zone(content: Arc<ZoneContent>) -> ZoneSimulation {
@@ -157,6 +145,7 @@ fn struck(at: [i32; 2], facing: u16) -> bool {
 
 #[test]
 fn a_blade_reaches_a_head_turned_toward_it_where_the_same_body_broadside_is_out_of_reach() {
+    mmorpg_greyhaven::install();
     // 1.8 m south: the wolf's head, 0.8 m ahead of its centre, is in the sword's reach when it
     // faces the Warden; broadside its nearest volume is its flank, out of it.
     let at = [0, -180];

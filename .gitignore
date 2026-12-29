@@ -12,6 +12,7 @@ __pycache__/
 /web/public/sounds/
 /web/public/effects/strike.effects/
 /web/public/effects/spell.effects/
+/web/public/interface/
 
 /web/public/basis/
 /web/public/luts/
@@ -29,4 +30,3 @@ __pycache__/
 # Production Studio reviewer inbox
 /crates/production-studio/frontend/node_modules/
 /crates/production-studio/frontend/dist/
-/web/webgpu-spike/pkg/

@@ -1,11 +1,11 @@
 //! An outflank objective (#1019) counts only a final blow struck from outside the creature's
-//! front arc. Moved from `combat.rs`'s unit tests (#1633).
+//! front arc.
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, quests};
 use mmorpg_core::{
     CreatureId, EntityRef, MAX_QUEST_OBJECTIVES, QuestEntry, QuestId, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, quests};
 
 /// A zone with player 1 on *The River's Teeth* (#1019) standing `offset` units from crayfish
 /// `id`, which it tapped and which faces north.

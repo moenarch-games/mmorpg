@@ -32,25 +32,15 @@ pub const MAX_TRAP_HITS: usize = 32;
 /// Rocks one fall can drop.
 pub const MAX_ROCKS: usize = 8;
 
-/// Rocks fall at this acceleration (milliunits per tick², about 9.8 m/s²).
-const ROCK_GRAVITY_MILLIUNITS: i64 = 1_090;
+/// Rocks fall at this acceleration: 9.81 m/s² in milliunits per tick².
+const ROCK_GRAVITY_MILLIUNITS: i64 = 981_000 / (crate::TICK_HZ as i64 * crate::TICK_HZ as i64);
 /// How far below a volume's floor feet still count (a unit standing a little sunken).
 const FLOOR_MARGIN_UNITS: f32 = 8.0;
 
-/// A trap's stable authored ID.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct TrapId(u32);
-
-impl TrapId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
-
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
+sim_foundation::id_newtypes! {
+    /// A trap's stable authored ID.
+    #[derive(Default)]
+    pub struct TrapId;
 }
 
 /// A volume over the ground: a rectangle in XZ from `floor` up to `height` above it.
@@ -299,7 +289,6 @@ pub enum TrapKind {
     Spikes,
 }
 
-/// One trap.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Trap {
     pub id: TrapId,
@@ -395,7 +384,6 @@ pub struct TrapView {
     pub age: u16,
 }
 
-/// A trap's zone state.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct TrapRuntime {
     /// The tick a pressure trap last fired, until it re-arms.

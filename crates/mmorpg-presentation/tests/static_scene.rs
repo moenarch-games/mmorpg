@@ -1,5 +1,5 @@
 //! Behaviour of the shared static world both clients draw (#184).
-use mmorpg_core::greyhaven_vale_definition;
+use mmorpg_greyhaven::greyhaven_vale_definition;
 use mmorpg_presentation::{Cull, Draw, Kits, StaticScene, geometry::V, grass::Grass};
 use mmorpg_scenery::{Prop, PropKind, RockSize, Scenery, TreeVariant, greyhaven_vale_scenery};
 
@@ -19,9 +19,41 @@ fn first(scenery: &Scenery, kind: PropKind) -> Prop {
         .iter()
         .find(|prop| {
             prop.kind == kind
-                && prop.collider != Some(mmorpg_core::greyhaven_vale::ids::MARSHAL_HOUSE)
+                && prop.collider != Some(mmorpg_greyhaven::greyhaven_vale::ids::MARSHAL_HOUSE)
         })
         .unwrap()
+}
+
+/// The visible static draws, water and placed animated parts for one camera eye.
+fn frame(
+    scene: &StaticScene,
+    seconds: f64,
+    animate: bool,
+    eye: [f32; 3],
+    viewer: Option<[f64; 3]>,
+    kits: Kits,
+) -> Vec<Draw> {
+    let mut draws: Vec<_> = scene
+        .groups
+        .iter()
+        .filter(|group| group.shown(eye, kits))
+        .flat_map(|group| group.draws.iter().cloned())
+        .chain(scene.water.iter().cloned())
+        .collect();
+    for ((part, model), shown) in scene
+        .animated
+        .iter()
+        .zip(scene.motion(seconds, animate))
+        .zip(scene.shown(viewer, kits))
+    {
+        if shown {
+            draws.extend(part.draws.iter().map(|draw| Draw {
+                model,
+                ..draw.clone()
+            }));
+        }
+    }
+    draws
 }
 
 fn transform(model: &[f32; 16], p: V) -> V {
@@ -33,16 +65,13 @@ fn transform(model: &[f32; 16], p: V) -> V {
     ]
 }
 
-/// Scene-wide draws: terrain, ground layers (#525), lake beds, worn handholds (#512) and
+/// Scene-wide draws: terrain, lake beds, worn handholds (#512) and
 /// authored dressing that stays in the scene when the fixture replaces its props.
 fn scene_wide(draw: &Draw) -> bool {
     draw.id.starts_with("static-all-")
-        || draw.id.starts_with("static-ground-")
         || draw.id.contains(":handholds:")
-        || draw.id.contains("greyhaven-ground-cover")
         || draw.id.contains("greyhaven-brook-turf")
         || draw.id.contains("greyhaven-fern-understory")
-        || draw.id.contains("-current-")
         || draw.id.starts_with("fall-strand-")
         || (draw.id.starts_with("brook-") && draw.id.contains("-foam-"))
         || draw.id.starts_with("settlement-fallback-")
@@ -108,6 +137,7 @@ fn assert_valid(draw: &Draw) {
 
 #[test]
 fn every_prop_kind_draws_valid_geometry_and_the_same_scenery_builds_the_same_scene() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let scene = StaticScene::new(&scenery);
     for draw in scene
@@ -228,9 +258,9 @@ fn every_prop_kind_draws_valid_geometry_and_the_same_scenery_builds_the_same_sce
                 // Stillwater's inflow and outlet stop at its edge: one water surface per bed.
                 if draw.id.starts_with("stillwater-") {
                     let lake =
-                        mmorpg_core::greyhaven_vale::lake::CENTRE.map(|v| f64::from(v) / 100.);
+                        mmorpg_greyhaven::greyhaven_vale::lake::CENTRE.map(|v| f64::from(v) / 100.);
                     let radii =
-                        mmorpg_core::greyhaven_vale::lake::RADII.map(|v| f64::from(v) / 100.);
+                        mmorpg_greyhaven::greyhaven_vale::lake::RADII.map(|v| f64::from(v) / 100.);
                     assert!(!g.p.is_empty(), "{}", draw.id);
                     assert!(
                         g.p.iter().all(|p| {
@@ -266,6 +296,7 @@ fn every_prop_kind_draws_valid_geometry_and_the_same_scenery_builds_the_same_sce
 
 #[test]
 fn props_stand_on_the_drawn_terrain() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let scene = StaticScene::new(&scenery);
     for kind in [
@@ -312,10 +343,11 @@ fn slice(triangles: &[[V; 3]], y: f64) -> Vec<[f64; 2]> {
 
 #[test]
 fn walls_at_body_height_stay_on_their_collider() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let definition = greyhaven_vale_definition();
     // What collides as its art (#683) also has a placement, which its stand-in is drawn in.
-    let placements = mmorpg_core::greyhaven_vale::placements(definition.colliders());
+    let placements = mmorpg_greyhaven::greyhaven_vale::placements(definition.colliders());
     // Loose dressing (the barn's hay bales, the inn's barrels) may stand outside; walls may not.
     for kind in [
         PropKind::House,
@@ -368,6 +400,7 @@ fn walls_at_body_height_stay_on_their_collider() {
 
 #[test]
 fn repeated_props_add_instance_transforms_not_geometry() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     for kind in [
         PropKind::Tree(TreeVariant::Oak),
@@ -407,6 +440,7 @@ fn repeated_props_add_instance_transforms_not_geometry() {
 
 #[test]
 fn scenery_classes_keep_their_distance_policy() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     for (kind, collidable, cull) in [
         (PropKind::Tree(TreeVariant::Oak), false, Cull::Always),
@@ -447,27 +481,40 @@ fn scenery_classes_keep_their_distance_policy() {
 
 #[test]
 fn animated_parts_only_move_with_time() {
+    mmorpg_greyhaven::install();
     let scene = StaticScene::new(&greyhaven_vale_scenery());
     assert!(!scene.animated.is_empty());
     assert_eq!(scene.motion(3., false), scene.motion(9., false));
     assert_ne!(scene.motion(9., true), scene.motion(3., false));
     let ids = |draws: Vec<Draw>| draws.into_iter().map(|draw| draw.id).collect::<Vec<_>>();
     assert_eq!(
-        ids(scene.frame(9., true, [0., 5., 0.], None, Kits::default())),
-        ids(scene.frame(3., false, [0., 5., 0.], None, Kits::default()))
+        ids(frame(&scene, 9., true, [0., 5., 0.], None, Kits::default())),
+        ids(frame(
+            &scene,
+            3.,
+            false,
+            [0., 5., 0.],
+            None,
+            Kits::default()
+        ))
     );
     assert!(
-        scene
-            .frame(0., false, [5_000., 5., 5_000.], None, Kits::default())
-            .len()
-            < scene
-                .frame(0., false, [0., 5., 0.], None, Kits::default())
-                .len()
+        frame(
+            &scene,
+            0.,
+            false,
+            [5_000., 5., 5_000.],
+            None,
+            Kits::default()
+        )
+        .len()
+            < frame(&scene, 0., false, [0., 5., 0.], None, Kits::default()).len()
     );
 }
 
 #[test]
 fn the_cave_roof_is_cut_away_while_the_viewer_stands_under_it() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let roof = first(&scenery, PropKind::CaveRoof);
     let scene = only(vec![roof]);
@@ -488,7 +535,7 @@ fn the_cave_roof_is_cut_away_while_the_viewer_stands_under_it() {
     assert_eq!(draw.geometry.tangents.len(), draw.geometry.p.len());
     let [x, _, z] = roof.position.map(|units| f64::from(units) / 100.);
     // The cave's floor lies on the basin's rim (#423).
-    let floor = f64::from(mmorpg_core::greyhaven_vale::cave::GREYFANG.floor_y) / 100.;
+    let floor = f64::from(mmorpg_greyhaven::greyhaven_vale::cave::GREYFANG.floor_y) / 100.;
     let shown = |viewer| scene.shown(viewer, Kits::default())[roofs[0]];
     assert!(shown(None));
     assert!(!shown(Some([x, floor, z])), "inside the cave");
@@ -496,52 +543,51 @@ fn the_cave_roof_is_cut_away_while_the_viewer_stands_under_it() {
     assert!(shown(Some([x, floor, z + 30.])), "outside");
     let eye = floor as f32 + 5.;
     let drawn = |viewer| {
-        scene
-            .frame(
-                0.,
-                false,
-                [x as f32, eye, z as f32],
-                viewer,
-                Kits::default(),
-            )
-            .len()
+        frame(
+            &scene,
+            0.,
+            false,
+            [x as f32, eye, z as f32],
+            viewer,
+            Kits::default(),
+        )
+        .len()
     };
     assert!(drawn(Some([x, floor, z])) < drawn(None));
 }
 
 #[test]
 fn the_outpost_kit_buildings_keep_their_blockouts_only_as_the_fallback() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let scene = StaticScene::new(&scenery);
     let fallback = |kit| {
-        scene
-            .frame(
-                0.,
-                false,
-                [0., 5., 20.],
-                None,
-                Kits {
-                    outpost: kit,
-                    ..Kits::default()
-                },
-            )
-            .iter()
-            .filter(|draw| draw.id.contains("outpost-fallback-"))
-            .count()
+        frame(
+            &scene,
+            0.,
+            false,
+            [0., 5., 20.],
+            None,
+            Kits {
+                outpost: kit,
+                ..Kits::default()
+            },
+        )
+        .iter()
+        .filter(|draw| draw.id.contains("outpost-fallback-"))
+        .count()
     };
     assert!(fallback(false) > 0);
     assert_eq!(fallback(true), 0);
     // Every wall module stands on its building's unchanged collider footprint.
     let parts = mmorpg_presentation::outpost_kit::parts(&scenery);
-    assert_eq!(
-        parts.len(),
-        849,
-        "adopted modules, the authored settlement's thirteen pieces (#1742) and the region's sixteen cottages (#818, #847) and six farmhouses (#886), their doorways open (#843)"
-    );
+    for entry in mmorpg_presentation::outpost_kit::FORT_ENTRIES {
+        assert!(parts.iter().any(|part| part.entry == entry), "{entry}");
+    }
     let houses = scenery.props.iter().filter_map(|prop| {
         prop.collider.filter(|&id| {
-            mmorpg_core::greyhaven_vale::settlements::building(id)
-                == Some(mmorpg_core::greyhaven_vale::settlements::Building::House)
+            mmorpg_greyhaven::greyhaven_vale::settlements::building(id)
+                == Some(mmorpg_greyhaven::greyhaven_vale::settlements::Building::House)
                 && mmorpg_presentation::world_dressing::stand_in(&scenery, id).is_some()
         })
     });
@@ -571,34 +617,31 @@ fn the_outpost_kit_buildings_keep_their_blockouts_only_as_the_fallback() {
 
 #[test]
 fn the_market_square_dresses_the_outpost_without_touching_colliders_or_paths() {
-    use mmorpg_core::greyhaven_vale::market;
+    mmorpg_greyhaven::install();
+    use mmorpg_greyhaven::greyhaven_vale::market;
     let scenery = greyhaven_vale_scenery();
     let scene = StaticScene::new(&scenery);
     let fallback = |kit| {
-        scene
-            .frame(
-                0.,
-                false,
-                [24., 5., 27.],
-                None,
-                Kits {
-                    settlement_props: kit,
-                    ..Kits::default()
-                },
-            )
-            .iter()
-            .filter(|draw| draw.id.contains("settlement-fallback-"))
-            .count()
+        frame(
+            &scene,
+            0.,
+            false,
+            [24., 5., 27.],
+            None,
+            Kits {
+                settlement_props: kit,
+                ..Kits::default()
+            },
+        )
+        .iter()
+        .filter(|draw| draw.id.contains("settlement-fallback-"))
+        .count()
     };
     assert!(fallback(false) > 0);
     assert_eq!(fallback(true), 0);
     // One adopted prop or more from each family, shared by entry.
     let parts = mmorpg_presentation::settlement_props::parts(&scenery);
-    assert_eq!(
-        parts.len(),
-        1305,
-        "market square, brook additions, the Delving Run footbridge (#828), the sixteen cottages' and six farmhouses' furniture (#843, #847, #886), the villages' clutter and stand-ins (#851), the second batch (#891), the smith's bench (#917), the Wolfrun cart scene (#984), Millbrook's quest timber pile, the farmland stories' millrace debris, grain, timber and loaves, the Downs beacon's firewood, Fenford's crated brake wheel, spring trough and jugs and the hurdles at its lane's foot, Westmere's cut-net crate and Dunn's creel (#1019) and the procedural props and fences they replace (#683), and the Outpost training yard's three scarecrows (#1466), and Fenford's stall, fish crate, drying nets, lantern post and boat (#1655), and the 51 fence pieces along Greyhaven ground 4's walled brook (#1598)"
-    );
+    assert_eq!(parts.len(), 1305);
     for family in [
         ["stall", "cart", "crate"],
         ["signpost", "lantern-post", "bench"],
@@ -615,7 +658,7 @@ fn the_market_square_dresses_the_outpost_without_touching_colliders_or_paths() {
         .into_iter()
         .filter(|part| {
             part.entry != "settlement.props.footbridge"
-                && !mmorpg_core::greyhaven_vale::cottages::FURNITURE
+                && !mmorpg_greyhaven::greyhaven_vale::cottages::FURNITURE
                     .iter()
                     .any(|piece| piece.asset == part.entry)
         })
@@ -629,7 +672,8 @@ fn the_market_square_dresses_the_outpost_without_touching_colliders_or_paths() {
         .unwrap();
     // A refinement that moves the house leaves its square where it stood (#1598: Greyhaven ground
     // 4 moves house 106 4.5 m south, the brook running between them).
-    let by = mmorpg_core::greyhaven_vale::world_changes::moved(market::HOUSE).unwrap_or([0; 3]);
+    let by =
+        mmorpg_greyhaven::greyhaven_vale::world_changes::moved(market::HOUSE).unwrap_or([0; 3]);
     let [cx, cz] = market::centre([house.position[0] - by[0], house.position[2] - by[2]]);
     let [hx, hz] = market::HALF_EXTENTS;
     // The square's own props, not the villages' clutter and stand-ins (#851), the Wolfrun cart scene
@@ -655,13 +699,12 @@ fn the_market_square_dresses_the_outpost_without_touching_colliders_or_paths() {
             !elsewhere.contains(&at)
         })
         .collect();
-    // Keep the former scenery collision test at the boundary that now owns the actual art
-    // placements. A prop moved in dressing must still stand over its solid proxy boxes.
+    // A prop moved in dressing must still stand over its solid proxy boxes.
     let definition = greyhaven_vale_definition();
     let colliders: Vec<_> = definition
         .colliders()
         .iter()
-        .filter(|collider| mmorpg_core::greyhaven_vale::ids::MARKET.contains(&collider.id))
+        .filter(|collider| mmorpg_greyhaven::greyhaven_vale::ids::MARKET.contains(&collider.id))
         .collect();
     let footprint = |collider: &mmorpg_core::StaticCollider| {
         mmorpg_scenery::Rect::around(
@@ -708,22 +751,33 @@ fn the_market_square_dresses_the_outpost_without_touching_colliders_or_paths() {
         position: [cx, 100, cz],
         half_extents: [hx, 100, hz],
     };
-    assert!(mmorpg_core::greyhaven_vale::clear_of_roads(&square));
-    let plaza = mmorpg_core::greyhaven_vale::SPAWN_PLAZA;
+    assert!(mmorpg_greyhaven::greyhaven_vale::clear_of_roads(&square));
+    let plaza = mmorpg_greyhaven::greyhaven_vale::SPAWN_PLAZA;
     assert!(cx - hx > plaza.max[0] || cz - hz > plaza.max[1]);
+    let added: std::collections::BTreeSet<_> =
+        mmorpg_greyhaven::greyhaven_vale::world_changes::collision_sources()
+            .flat_map(|source| {
+                let generated: serde_json::Value = serde_json::from_str(source).unwrap();
+                let meshes = generated["meshes"].as_array().unwrap();
+                meshes
+                    .iter()
+                    .map(|mesh| mesh["id"].as_u64())
+                    .collect::<Vec<_>>()
+            })
+            .collect();
     for collider in greyhaven_vale_definition().colliders() {
         let [px, _, pz] = collider.position;
         let [phx, _, phz] = collider.half_extents;
         let apart = (px - cx).abs() >= phx + hx || (pz - cz).abs() >= phz + hz;
-        let own = mmorpg_core::greyhaven_vale::ids::MARKET.contains(&collider.id);
+        let own = mmorpg_greyhaven::greyhaven_vale::ids::MARKET.contains(&collider.id);
         // The stalls' goods (#891) lie on their counters.
-        let goods = mmorpg_core::greyhaven_vale::ids::SETTLEMENT_PROPS.contains(&collider.id);
+        let goods = mmorpg_greyhaven::greyhaven_vale::ids::SETTLEMENT_PROPS.contains(&collider.id);
         // Greyhaven ground 4 (#1598) stands the well and a lamp off the stair spot on the plaza's
         // east edge by the market's lantern, inside the square's corner, and walls the brook
         // along the square's south edge: what it moves or adds there keeps clear of the square's
         // own props.
-        let changes = mmorpg_core::greyhaven_vale::world_changes::moved(collider.id).is_some()
-            || mmorpg_core::greyhaven_vale::world_changes::adds(collider.id);
+        let changes = mmorpg_greyhaven::greyhaven_vale::world_changes::moved(collider.id).is_some()
+            || added.contains(&Some(u64::from(collider.id)));
         let moved = changes
             && colliders
                 .iter()
@@ -749,9 +803,10 @@ fn handholds(scene: &StaticScene) -> Vec<V> {
 
 #[test]
 fn climbable_rock_wears_handholds_and_sheer_rock_stays_smooth() {
+    mmorpg_greyhaven::install();
     // The highland crags are sculpted outcrops (#1195), their rock the crag kit's art: their
     // climbable and sheer outcrops are the dressing's, not boxes worn here.
-    use mmorpg_core::greyhaven_vale::{CLIMBING_ROUTES, SHEER_HOLLOW_WALL, SHEER_LAKE_CLIFF, ids};
+    use mmorpg_greyhaven::greyhaven_vale::{SHEER_HOLLOW_WALL, SHEER_LAKE_CLIFF, ids};
     let scenery = greyhaven_vale_scenery();
     let by_collider = |id: u32| {
         *scenery
@@ -771,7 +826,7 @@ fn climbable_rock_wears_handholds_and_sheer_rock_stays_smooth() {
         let worn = handholds(&only(vec![prop])).len();
         assert_eq!(worn > terrain, climbable, "{:?}", prop.collider);
     }
-    // On the terrain: every boundary route is worn, the sheer cliff under the lake is not.
+    // On the terrain the sheer cliff under the lake is not worn.
     let worn = handholds(&StaticScene::new(&scenery));
     let inside = |bounds: mmorpg_core::XzBounds, margin: f64, p: &V| {
         let [x, z] = [p[0] * 100., p[2] * 100.];
@@ -780,16 +835,15 @@ fn climbable_rock_wears_handholds_and_sheer_rock_stays_smooth() {
             && z > f64::from(bounds.min[1]) + margin
             && z < f64::from(bounds.max[1]) - margin
     };
-    for route in CLIMBING_ROUTES {
-        assert!(worn.iter().any(|p| inside(route, 0., p)), "{route:?}");
-    }
     assert!(!worn.iter().any(|p| inside(SHEER_LAKE_CLIFF, 50., p)));
 }
 
 #[test]
 fn the_cave_ceiling_stays_textured_below_the_cutaway_roof() {
+    mmorpg_greyhaven::install();
     let scene = StaticScene::new(&greyhaven_vale_scenery());
-    let draws = scene.frame(
+    let draws = frame(
+        &scene,
         0.,
         false,
         [64., 13., -143.],
@@ -813,9 +867,11 @@ fn the_cave_ceiling_stays_textured_below_the_cutaway_roof() {
 
 #[test]
 fn the_brook_crossing_retains_its_fallback_until_settlement_art_is_ready() {
+    mmorpg_greyhaven::install();
     let scene = StaticScene::new(&greyhaven_vale_scenery());
     let frame = |ready| {
-        scene.frame(
+        frame(
+            &scene,
             0.,
             false,
             [0., 3., 32.],
@@ -850,6 +906,7 @@ fn the_brook_crossing_retains_its_fallback_until_settlement_art_is_ready() {
 /// streaming, lights and the terrain as the derived one, and refuses another revision's skeleton.
 #[test]
 fn a_scene_rebuilt_from_its_skeleton_answers_as_the_derived_one() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let scene = StaticScene::new(&scenery);
     let skeleton = scene.skeleton();

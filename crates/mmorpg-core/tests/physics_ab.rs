@@ -82,8 +82,8 @@ const SLOPE_STEP_UNITS: f32 = 0.5;
 const CLIMBS: [(&str, usize); 1] = [("vale-wolf-hunt", 1_501)];
 /// Scripted players bounded with [`SCRIPTED_POSITION_TOLERANCE_UNITS`] only up to a tick, by
 /// workload, player and tick (#1660): `vale-roll`'s crag roller rolls in under the buttress's
-/// overhang on its low capsule (#1605) and presses on into it, where Rapier's controller
-/// creeps along the overhang about 1° off head-on and the engine's stops (difference 8 in
+/// overhang on its low capsule (#1605) and presses on into it, where both
+/// controllers creep along the overhang about 1° off head-on at different paces (difference 8 in
 /// `docs/PHYSICS_AB.md`). It is bounded to the tick it meets the overhang and compared after;
 /// every other scripted player stays bounded on every tick.
 const BOUNDED_UNTIL: [(&str, u32, u64); 1] = [("vale-roll", 2, 37)];
@@ -119,6 +119,10 @@ fn ground_heights_agree((x, z, left): (i32, i32, f32), right: f32) -> bool {
 }
 /// A unit at rest this many ticks must be grounded.
 const REST_TICKS: usize = 3;
+/// A unit within this gap (units) of another unit below it may be held up by that unit: both
+/// bodies keep their contact offsets apart, and a body wedged against a steep edge beside them
+/// rests a little further off (#1893).
+const HELD_BY_UNIT_GAP: f32 = 1.0;
 /// Penetration is checked on every this-many-th tick (and the last), over every content box.
 const PENETRATION_EVERY: usize = mmorpg_core::golden::t30(10) as usize;
 /// Query parity is checked on Rapier's state every this-many-th tick (and the last).
@@ -362,16 +366,29 @@ fn check_invariants(
                 })
             });
             // A weightless unit (a swimmer #274, a climber #490) rests without ground under it.
+            // So does a unit held up by another unit's body (on its head): another unit is no
+            // ground (#271), and its held fall ends each tick (#1893).
             if rested
                 && unit.body.exact_velocity() == [0.0; 3]
                 && !unit.grounded
                 && !unit.body.weightless()
+                && !held_by_unit(unit, units)
             {
                 return Err(format!("{:?} rests ungrounded at tick {tick}", unit.unit));
             }
         }
     }
     Ok(())
+}
+
+/// Whether `unit` touches another unit below it, which may hold it up (#1893).
+fn held_by_unit(unit: &UnitBody, units: &[UnitBody]) -> bool {
+    let y = unit.body.exact_position()[1];
+    units.iter().any(|other| {
+        other.unit != unit.unit
+            && other.body.exact_position()[1] < y
+            && capsule_gap(unit, other) <= HELD_BY_UNIT_GAP
+    })
 }
 
 /// The gap between two upright capsules given as unit bodies (their game centres).
@@ -423,7 +440,7 @@ fn check_ogre(
 
 /// Millbrook Farm's terrace (#423), which the dock, its ramps and the hoist stand on.
 #[allow(clippy::cast_precision_loss)]
-const TERRACE: f32 = mmorpg_core::greyhaven_vale::basin::TERRACE_Y as f32;
+const TERRACE: f32 = mmorpg_greyhaven::greyhaven_vale::basin::TERRACE_Y as f32;
 
 /// The ramp walk on one backend (#59): the walker is on the dock's deck when it turns back and
 /// on the ground at the end; the chute never lets the other player onto the dock.
@@ -452,9 +469,9 @@ fn check_mill_ramps(trace: &Trace) -> std::result::Result<(), String> {
 /// The climb (#490): the climber ends standing on the crag's domed crown, within 2.5 m of its
 /// peak (#1195), the mantler on the dock's deck within a unit of it.
 fn check_wall_climb(trace: &Trace) -> Result<()> {
-    use mmorpg_core::greyhaven_vale::ids;
+    use mmorpg_greyhaven::greyhaven_vale::ids;
     let last = trace.snapshots.last().ok_or("empty climb trace")?;
-    let content = mmorpg_core::greyhaven_vale::content();
+    let content = mmorpg_greyhaven::greyhaven_vale::content();
     let top = |collider: &mmorpg_core::StaticCollider| {
         #[allow(clippy::cast_precision_loss)]
         let top = (collider.position[1] + collider.half_extents[1]) as f32;
@@ -489,7 +506,7 @@ fn check_wall_climb(trace: &Trace) -> Result<()> {
 /// The rolls (#516): every player rolls at some tick, the crag roller never climbs, and the
 /// dock roller ends on the ground beyond the deck's edge.
 fn check_rolls(trace: &Trace) -> Result<()> {
-    use mmorpg_core::greyhaven_vale::ids;
+    use mmorpg_greyhaven::greyhaven_vale::ids;
     for player in 0..drivers::ROLL_PLAYERS.len() {
         if !trace
             .snapshots
@@ -506,7 +523,7 @@ fn check_rolls(trace: &Trace) -> Result<()> {
     {
         return Err("the crag roller climbs".into());
     }
-    let content = mmorpg_core::greyhaven_vale::content();
+    let content = mmorpg_greyhaven::greyhaven_vale::content();
     let deck = content
         .definition()
         .colliders()
@@ -544,6 +561,25 @@ fn check_mill_hoist(trace: &Trace) -> Result<()> {
 /// `debris` oracle bound for every piece.
 const DEBRIS_REST_TOLERANCE_UNITS: f32 = 150.0;
 
+/// Every piece of debris stays finite and above the ground, and despawns by the end.
+fn assert_debris_stays_and_leaves(name: &str, backend: &str, trace: &Trace) {
+    for piece in trace.snapshots.iter().flat_map(|snapshot| &snapshot.debris) {
+        assert!(
+            piece.body.is_valid() && piece.body.position[1] > -2.0,
+            "{name} on {backend}: piece {} at {:?}",
+            piece.id,
+            piece.body.position
+        );
+    }
+    assert!(
+        trace
+            .snapshots
+            .last()
+            .is_some_and(|last| last.debris.is_empty()),
+        "{name} on {backend}: debris did not despawn"
+    );
+}
+
 /// Both crates break into six panels each on each backend, at the same tick; every piece stays
 /// finite and above the ground, settles before it despawns, and rests near Rapier's.
 fn check_crate_smash(name: &str, rapier: &Trace, engine: &Trace) {
@@ -562,25 +598,10 @@ fn check_crate_smash(name: &str, rapier: &Trace, engine: &Trace) {
             broke(trace).is_some(),
             "{name} on {backend}: crates did not break"
         );
-        let pieces = trace.snapshots.iter().flat_map(|snapshot| &snapshot.debris);
-        for piece in pieces {
-            assert!(
-                piece.body.is_valid() && piece.body.position[1] > -2.0,
-                "{name} on {backend}: piece {} at {:?}",
-                piece.id,
-                piece.body.position
-            );
-        }
+        assert_debris_stays_and_leaves(name, backend, trace);
         assert!(
             lying(trace).iter().all(|piece| piece.body.resting),
             "{name} on {backend}: a piece still moves when the debris despawns"
-        );
-        assert!(
-            trace
-                .snapshots
-                .last()
-                .is_some_and(|last| last.debris.is_empty()),
-            "{name} on {backend}: debris did not despawn"
         );
     }
     assert_eq!(
@@ -636,21 +657,7 @@ fn check_barrel_chain(name: &str, rapier: &Trace, engine: &Trace) {
             mmorpg_core::MAX_DEBRIS_PER_TICK,
             "{name} on {backend}"
         );
-        for piece in trace.snapshots.iter().flat_map(|snapshot| &snapshot.debris) {
-            assert!(
-                piece.body.is_valid() && piece.body.position[1] > -2.0,
-                "{name} on {backend}: piece {} at {:?}",
-                piece.id,
-                piece.body.position
-            );
-        }
-        assert!(
-            trace
-                .snapshots
-                .last()
-                .is_some_and(|last| last.debris.is_empty()),
-            "{name} on {backend}: debris did not despawn"
-        );
+        assert_debris_stays_and_leaves(name, backend, trace);
     }
     assert_eq!(
         thrown(rapier),
@@ -664,7 +671,7 @@ fn check_barrel_chain(name: &str, rapier: &Trace, engine: &Trace) {
 /// the end the heavy crate dropped into Stillwater has settled at the depth its density gives
 /// and the boulder sinks.
 fn check_brook_float(name: &str, rapier: &Trace, engine: &Trace) {
-    use mmorpg_core::greyhaven_vale::{brook, lake};
+    use mmorpg_greyhaven::greyhaven_vale::{brook, lake};
     let broke = |trace: &Trace| {
         trace
             .snapshots
@@ -1165,21 +1172,16 @@ fn check_workload(workload: Workload) -> Result<()> {
         }
     }
     if matches!(workload, Workload::Climb) {
-        // On each backend the climber ends on the crag's top and the mantler on the dock's
-        // deck (#490).
         for (trace, backend) in [(&rapier, "rapier"), (&engine, "engine")] {
             check_wall_climb(trace).map_err(|failure| format!("{name} on {backend}: {failure}"))?;
         }
     }
     if matches!(workload, Workload::Roll) {
-        // On each backend every player rolls, the crag stops one without a climb and the
-        // dock roller lands on the ground beyond the deck (#516).
         for (trace, backend) in [(&rapier, "rapier"), (&engine, "engine")] {
             check_rolls(trace).map_err(|failure| format!("{name} on {backend}: {failure}"))?;
         }
     }
     if matches!(workload, Workload::MillHoist) {
-        // On each backend the hoist carries its rider to the gallery (#56).
         for (trace, backend) in [(&rapier, "rapier"), (&engine, "engine")] {
             check_mill_hoist(trace).map_err(|failure| format!("{name} on {backend}: {failure}"))?;
         }
@@ -1188,7 +1190,7 @@ fn check_workload(workload: Workload) -> Result<()> {
         // On each backend the fight breaks pieces of the post (#305).
         for (trace, backend) in [(&rapier, "rapier"), (&engine, "engine")] {
             let last = trace.snapshots.last().ok_or("empty watch post trace")?;
-            let content = mmorpg_core::greyhaven_vale::content();
+            let content = mmorpg_greyhaven::greyhaven_vale::content();
             let damaged: Vec<_> = last
                 .pieces
                 .iter()
@@ -1224,7 +1226,7 @@ fn check_workload(workload: Workload) -> Result<()> {
                 .find(|unit| unit.creature_id.get() == 413)
                 .unwrap();
             let centre = mmorpg_core::physics::to_units(target.position);
-            let content = mmorpg_core::greyhaven_vale::content();
+            let content = mmorpg_greyhaven::greyhaven_vale::content();
             for id in damaged_ids(trace) {
                 let piece = content
                     .pieces()
@@ -1394,15 +1396,11 @@ fn check_workload(workload: Workload) -> Result<()> {
             horizontal <= 2.0 && vertical <= 6.0,
             "{name}: players diverge by Δxz={horizontal} Δy={vertical}"
         );
-    }
-    if matches!(workload, Workload::MillRamps) {
         for (trace, backend) in [(&rapier, "rapier"), (&engine, "engine")] {
             check_mill_ramps(trace).map_err(|failure| format!("{name} on {backend}: {failure}"))?;
         }
     }
     if matches!(workload, Workload::OgreBrawl) {
-        // On each backend the ogre's body blocks every player, it shoves the ones in its
-        // way and its stomps land (#297).
         for (check, backend) in [(&rapier_check, "rapier"), (&engine_check, "engine")] {
             println!(
                 "  {name} on {backend}: ogre–player gap ≥ {:.4}, {} shoved player-ticks, stomped={}",

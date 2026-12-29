@@ -5,12 +5,13 @@ use crate::support;
 
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::units::templates::{GARRICK_REDBRAND, REDBRAND_BANDIT};
 use mmorpg_core::{
-    CanonicalZoneSnapshot, CreatureBehaviour, CreatureId, CreatureLife, CreatureTemplate,
-    EntityRef, EquipmentSlot, Inventory, ItemId, ItemQuality, ItemStack, LootClaim, LootOutcome,
-    ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, item_find, loot_table,
+    CanonicalZoneSnapshot, CreatureBehaviour, CreatureId, CreatureTemplate, EntityRef,
+    EquipmentSlot, Inventory, ItemId, ItemQuality, ItemStack, LootClaim, LootOutcome, ZoneAreas,
+    ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, item_find,
 };
+use mmorpg_greyhaven::greyhaven_vale::units::templates::{GARRICK_REDBRAND, REDBRAND_BANDIT};
+use mmorpg_greyhaven::loot_table;
 use support::arena::{self, GRAVEYARD, WOLF};
 
 const SOUTH: u16 = 32_768;
@@ -99,6 +100,7 @@ fn strike(weapon: ItemId, creature: [i32; 2]) -> (u16, bool, u16) {
 
 #[test]
 fn two_finds_of_one_base_item_play_differently() {
+    mmorpg_greyhaven::install();
     let ahead = [0, -200];
     let (base, _, base_strength) = strike(SHORTSWORD, ahead);
     let (fine, _, fine_strength) = strike(FINE_SHORTSWORD, ahead);
@@ -137,25 +139,9 @@ fn corpse_zone(table_of: mmorpg_core::CreatureTemplateId, zone_id: u32) -> ZoneS
 
 /// Kills the creature; its corpse's claim and rolled item.
 fn kill(zone: &mut ZoneSimulation) -> (LootClaim, Option<ItemId>) {
-    send(zone, ZoneCommand::SelectTarget(Some(CREATURE)));
-    for _ in 0..600 {
-        if let Some(swing) = arena::swing_at(zone, 1, CREATURE) {
-            send(zone, swing);
-        }
-        zone.advance_tick().unwrap();
-        let state = zone.snapshot().unwrap();
-        if let CreatureLife::Corpse { died_at } = state.creatures[0].life {
-            let claim = LootClaim {
-                creature: CreatureId::new(1),
-                died_at,
-            };
-            return (
-                claim,
-                state.creatures[0].loot.unwrap().item.map(ItemStack::item),
-            );
-        }
-    }
-    panic!("creature did not die");
+    let claim = support::kill(zone, 1);
+    let loot = zone.snapshot().unwrap().creatures[0].loot;
+    (claim, loot.unwrap().item.map(ItemStack::item))
 }
 
 fn reload(state: &CanonicalZoneSnapshot, zone: &ZoneSimulation) -> ZoneSimulation {
@@ -164,6 +150,7 @@ fn reload(state: &CanonicalZoneSnapshot, zone: &ZoneSimulation) -> ZoneSimulatio
 
 #[test]
 fn garricks_cleaver_drops_from_his_encounter_and_a_looted_find_saves_and_replays() {
+    mmorpg_greyhaven::install();
     let garrick = loot_table(GARRICK_REDBRAND).unwrap();
     assert!(
         garrick

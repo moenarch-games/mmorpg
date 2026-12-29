@@ -11,13 +11,8 @@
 //! The controller's contact queries go through [`super::queries`], exact closed forms for the
 //! upright capsules and boxes the zone uses, ahead of parry's general GJK/EPA path.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-#[cfg(feature = "physics-ab")]
-use std::{
-    collections::BTreeSet,
-    sync::atomic::{AtomicU64, Ordering},
-};
 
 use rapier3d::control::{CharacterAutostep, CharacterLength, KinematicCharacterController};
 use rapier3d::parry::query::{
@@ -26,13 +21,13 @@ use rapier3d::parry::query::{
 use rapier3d::prelude::{
     Capsule, ColliderBuilder, ColliderHandle, Cuboid, Group, InteractionGroups,
     InteractionTestMode, PhysicsWorld, Pose, QueryFilter, Ray as RapierRay, RigidBodyBuilder,
-    RigidBodyHandle, Rotation, SharedShape, Vector,
+    RigidBodyHandle, Rotation, Shape, SharedShape, Vector,
 };
 
 use super::queries::UprightShapes;
 use super::shared::{
     BOULDER_ANGULAR_DAMPING, BOULDER_DENSITY, BOULDER_LINEAR_DAMPING, Dynamic, TICKS_PER_SECOND,
-    comes_to_rest, nearby, over_open_floor,
+    admit, comes_to_rest, moving_mut, nearby, over_open_floor, platform_mut,
 };
 use super::{
     Aabb, BodyId, CONTACT_OFFSET_UNITS, DebrisBody, Kind, PhysicsError, PieceMedium, PieceShape,
@@ -94,8 +89,6 @@ pub(super) struct World {
     handles: BTreeMap<BodyId, Handles>,
     /// The rolling bodies (#1640), as on the Physics Engine arm.
     stepless: BTreeSet<BodyId>,
-    #[cfg(feature = "physics-ab")]
-    controller_collisions: AtomicU64,
 }
 
 impl fmt::Debug for World {
@@ -116,11 +109,6 @@ impl Clone for World {
         world.bodies = self.bodies.clone();
         world.ground = self.ground.clone();
         world.rebuild();
-        #[cfg(feature = "physics-ab")]
-        world.controller_collisions.store(
-            self.controller_collisions.load(Ordering::Relaxed),
-            Ordering::Relaxed,
-        );
         world
     }
 }
@@ -161,6 +149,31 @@ fn raised(body: &RigidBody, position: [f32; 3]) -> Vector {
 fn body_capsule(body: &RigidBody) -> Capsule {
     let (half_segment, radius) = body.capsule();
     Capsule::new_y(half_segment / UNITS_PER_METRE, radius / UNITS_PER_METRE)
+}
+
+fn body_of(collider: &rapier3d::prelude::Collider) -> BodyId {
+    BodyId(u64::try_from(collider.user_data).unwrap_or(u64::MAX))
+}
+
+/// The first hit `first` finds below an ID and within a fraction of `translation`. Rapier breaks
+/// equally near hits by its tree order; the game breaks them by body ID (#57), like
+/// physics-engine: look for a lower ID at the same distance (within a thousandth of a unit)
+/// until none.
+fn lowest_tied(
+    translation: [f32; 3],
+    first: impl Fn(Option<BodyId>, f32) -> Option<RayHit>,
+) -> Option<RayHit> {
+    let length = translation
+        .iter()
+        .map(|axis| axis * axis)
+        .sum::<f32>()
+        .sqrt();
+    let tie = TIE_UNITS / length;
+    let mut hit = first(None, 1.0)?;
+    while let Some(lower) = first(Some(hit.body), hit.fraction + tie) {
+        hit = lower;
+    }
+    Some(hit)
 }
 
 fn units(value: Vector) -> [f32; 3] {
@@ -221,106 +234,52 @@ fn insert(world: &mut PhysicsWorld, body: &RigidBody) -> Handles {
             handle,
             &mut world.bodies,
         );
-        Handles {
+        return Handles {
             body: Some(handle),
             collider,
-        }
-    } else if let Some(mesh) = &body.mesh {
+        };
+    }
+    let mut position = body.position;
+    let shape = if let Some(mesh) = &body.mesh {
+        position = super::from_units(mesh.position);
         let vertices = mesh
             .vertices
             .iter()
             .map(|v| metres(super::from_units(*v)))
             .collect();
-        let shape = SharedShape::trimesh(vertices, mesh.triangles.clone())
-            .expect("validated static triangle mesh");
-        let collider = world.colliders.insert(
-            ColliderBuilder::new(shape)
-                .translation(metres(super::from_units(mesh.position)))
-                .user_data(user_data)
-                .build(),
-        );
-        Handles {
-            body: None,
-            collider,
+        SharedShape::trimesh(vertices, mesh.triangles.clone())
+            .expect("validated static triangle mesh")
+    } else {
+        match body.kind {
+            Kind::Ramp(rises) => wedge(body.half_extents, rises),
+            Kind::Rock(shape) => {
+                let points: Vec<_> = shape
+                    .hull(body.half_extents)
+                    .into_iter()
+                    .map(|[x, y, z]| Vector::new(x, y, z) / UNITS_PER_METRE)
+                    .collect();
+                SharedShape::convex_hull(&points)
+                    .unwrap_or_else(|| SharedShape::new(cuboid(body.half_extents)))
+            }
+            Kind::TurnedBox { half, .. } => SharedShape::new(cuboid(half)),
+            Kind::Sphere => SharedShape::ball(exact(body.half_extents)[0] / UNITS_PER_METRE),
+            Kind::Floor => SharedShape::halfspace(Vector::Y),
+            Kind::Fixed | Kind::Platform | Kind::Moving => {
+                SharedShape::new(cuboid(body.half_extents))
+            }
         }
-    } else if let Kind::Ramp(rises) = body.kind {
-        let collider = world.colliders.insert(
-            ColliderBuilder::new(wedge(body.half_extents, rises))
-                .translation(metres(body.position))
-                .user_data(user_data)
-                .build(),
-        );
-        Handles {
-            body: None,
-            collider,
-        }
-    } else if let Kind::Rock(shape) = body.kind {
-        let points: Vec<_> = shape
-            .hull(body.half_extents)
-            .into_iter()
-            .map(|[x, y, z]| Vector::new(x, y, z) / UNITS_PER_METRE)
-            .collect();
-        let hull = SharedShape::convex_hull(&points)
-            .unwrap_or_else(|| SharedShape::new(cuboid(body.half_extents)));
-        let collider = world.colliders.insert(
-            ColliderBuilder::new(hull)
-                .translation(metres(body.position))
-                .user_data(user_data)
-                .build(),
-        );
-        Handles {
-            body: None,
-            collider,
-        }
-    } else if let Kind::TurnedBox { half, yaw } = body.kind {
+    };
+    let mut collider = ColliderBuilder::new(shape)
+        .translation(metres(position))
+        .user_data(user_data);
+    if let Kind::TurnedBox { yaw, .. } = body.kind {
         #[allow(clippy::cast_precision_loss)]
         let angle = f32::from(yaw) / 65_536.0 * std::f32::consts::TAU;
-        let collider = world.colliders.insert(
-            ColliderBuilder::new(SharedShape::new(cuboid(half)))
-                .translation(metres(body.position))
-                .rotation(Vector::Y * angle)
-                .user_data(user_data)
-                .build(),
-        );
-        Handles {
-            body: None,
-            collider,
-        }
-    } else if matches!(body.kind, Kind::Sphere) {
-        let collider = world.colliders.insert(
-            ColliderBuilder::new(SharedShape::ball(
-                exact(body.half_extents)[0] / UNITS_PER_METRE,
-            ))
-            .translation(metres(body.position))
-            .user_data(user_data)
-            .build(),
-        );
-        Handles {
-            body: None,
-            collider,
-        }
-    } else if matches!(body.kind, Kind::Floor) {
-        let collider = world.colliders.insert(
-            ColliderBuilder::new(SharedShape::halfspace(Vector::Y))
-                .translation(metres(body.position))
-                .user_data(user_data)
-                .build(),
-        );
-        Handles {
-            body: None,
-            collider,
-        }
-    } else {
-        let collider = world.colliders.insert(
-            ColliderBuilder::new(SharedShape::new(cuboid(body.half_extents)))
-                .translation(metres(body.position))
-                .user_data(user_data)
-                .build(),
-        );
-        Handles {
-            body: None,
-            collider,
-        }
+        collider = collider.rotation(Vector::Y * angle);
+    }
+    Handles {
+        body: None,
+        collider: world.colliders.insert(collider.build()),
     }
 }
 
@@ -494,70 +453,11 @@ impl World {
             bodies: BTreeMap::new(),
             handles: BTreeMap::new(),
             stepless: BTreeSet::new(),
-            #[cfg(feature = "physics-ab")]
-            controller_collisions: AtomicU64::new(0),
-        }
-    }
-
-    /// Diagnostic narrow-phase pairs after the latest authoritative tick. The game also
-    /// uses controller sweeps, which need not create a persistent Rapier contact pair.
-    #[cfg(feature = "physics-ab")]
-    pub fn contact_profile(&self) -> super::RapierContactProfile {
-        let mut candidates = BTreeSet::new();
-        let mut active = BTreeSet::new();
-        for contact in self.world.contact_pairs() {
-            let body_id = |handle| {
-                self.world
-                    .colliders
-                    .get(handle)
-                    .and_then(|collider| u64::try_from(collider.user_data).ok())
-                    .map(BodyId)
-            };
-            let (Some(a), Some(b)) = (body_id(contact.collider1), body_id(contact.collider2))
-            else {
-                continue;
-            };
-            if a == b {
-                continue;
-            }
-            let pair = (a.min(b), a.max(b));
-            candidates.insert(pair);
-            if contact.has_any_active_contact() {
-                active.insert(pair);
-            }
-        }
-        let mut degrees = BTreeMap::<BodyId, usize>::new();
-        let mut active_degrees = BTreeMap::<BodyId, usize>::new();
-        for &(a, b) in &candidates {
-            *degrees.entry(a).or_default() += 1;
-            *degrees.entry(b).or_default() += 1;
-        }
-        for &(a, b) in &active {
-            *active_degrees.entry(a).or_default() += 1;
-            *active_degrees.entry(b).or_default() += 1;
-        }
-        super::RapierContactProfile {
-            pair_candidates: candidates.len(),
-            active_pairs: active.len(),
-            incident_bodies: degrees.len(),
-            max_body_degree: degrees.values().copied().max().unwrap_or(0),
-            max_active_degree: active_degrees.values().copied().max().unwrap_or(0),
-            controller_collisions: self.controller_collisions.load(Ordering::Relaxed),
         }
     }
 
     pub fn add_body(&mut self, body: RigidBody) -> Result<(), PhysicsError> {
-        if self.bodies.contains_key(&body.id) {
-            return Err(error(format!("physics body {} already exists", body.id.0)));
-        }
-        if body
-            .position
-            .iter()
-            .chain(&body.velocity)
-            .any(|value| !value.is_finite())
-        {
-            return Err(error("physics body state must be finite"));
-        }
+        admit(&self.bodies, &body)?;
         if in_fixed_world(&body) {
             self.fixed = None;
         }
@@ -568,7 +468,6 @@ impl World {
         Ok(())
     }
 
-    /// Replaces an existing body, for example a door leaf moving to its other box.
     pub fn replace_body(&mut self, body: RigidBody) -> Result<(), PhysicsError> {
         if self.remove_body(body.id).is_none() {
             return Err(error(format!("physics body {} is missing", body.id.0)));
@@ -613,18 +512,12 @@ impl World {
         self.bodies.get(&id)
     }
 
-    /// Places a moving body at `position` without resolving contact: placement by the zone
-    /// (respawns, evade resets, recovery), never movement.
     pub fn set_position(&mut self, id: BodyId, position: Vec3i) -> Result<(), PhysicsError> {
         self.place(id, exact(position))
     }
 
     fn place(&mut self, id: BodyId, position: [f32; 3]) -> Result<(), PhysicsError> {
-        let body = self
-            .bodies
-            .get_mut(&id)
-            .filter(|body| body.is_moving())
-            .ok_or_else(|| error(format!("moving physics body {} is missing", id.0)))?;
+        let body = moving_mut(&mut self.bodies, id)?;
         if body.position == position {
             return Ok(());
         }
@@ -638,26 +531,28 @@ impl World {
         Ok(())
     }
 
-    /// The platform `id` (#56), mutably.
-    fn platform_mut(&mut self, id: BodyId) -> Result<&mut RigidBody, PhysicsError> {
-        self.bodies
-            .get_mut(&id)
-            .filter(|body| body.is_platform())
-            .ok_or_else(|| error(format!("platform body {} is missing", id.0)))
-    }
-
     pub fn move_platform(&mut self, id: BodyId, to: Vec3i) -> Result<(), PhysicsError> {
-        let platform = self.platform_mut(id)?;
+        let platform = platform_mut(&mut self.bodies, id)?;
         let to = exact(to);
         platform.velocity = [0, 1, 2].map(|axis| to[axis] - platform.position[axis]);
         Ok(())
     }
 
     pub fn place_platform(&mut self, id: BodyId, to: Vec3i) -> Result<(), PhysicsError> {
-        let platform = self.platform_mut(id)?;
+        let platform = platform_mut(&mut self.bodies, id)?;
         platform.velocity = [0.0; 3];
         let by = [0, 1, 2].map(|axis| exact(to)[axis] - platform.position[axis]);
         self.shift_platform(id, by)
+    }
+
+    pub fn move_fixed(&mut self, id: BodyId, to: Vec3i) -> Result<(), PhysicsError> {
+        let half_extents = self
+            .bodies
+            .get(&id)
+            .filter(|body| matches!(body.kind, Kind::Fixed) && body.mesh.is_none())
+            .map(|body| body.half_extents)
+            .ok_or_else(|| error(format!("fixed physics body {} is missing", id.0)))?;
+        self.replace_body(RigidBody::fixed(id, to, half_extents))
     }
 
     /// Moves platform `id`'s box by `by` (units) and its collider with it.
@@ -665,7 +560,7 @@ impl World {
         if by == [0.0; 3] {
             return Ok(());
         }
-        let platform = self.platform_mut(id)?;
+        let platform = platform_mut(&mut self.bodies, id)?;
         for (axis, delta) in platform.position.iter_mut().zip(by) {
             *axis += delta;
         }
@@ -699,26 +594,20 @@ impl World {
     }
 
     pub fn set_velocity(&mut self, id: BodyId, velocity: Vec3i) -> Result<(), PhysicsError> {
-        let body = self
-            .bodies
-            .get_mut(&id)
-            .filter(|body| body.is_moving())
-            .ok_or_else(|| error(format!("moving physics body {} is missing", id.0)))?;
-        body.velocity = from_subunits(velocity);
+        moving_mut(&mut self.bodies, id)?.velocity = from_subunits(velocity);
         Ok(())
     }
 
     /// Step-up for walking moves, which also snap down as far as they climb (#1640), as the
     /// Physics Engine arm.
-    #[allow(clippy::cast_precision_loss, clippy::unnecessary_wraps)]
-    pub fn set_step_up(&mut self, step_up: Option<StepUp>) -> Result<(), PhysicsError> {
+    #[allow(clippy::cast_precision_loss)]
+    pub fn set_step_up(&mut self, step_up: Option<StepUp>) {
         let metres = |units: i32| units as f32 / UNITS_PER_METRE;
         self.controller.autostep = step_up.map(|step| CharacterAutostep {
             max_height: CharacterLength::Absolute(metres(step.max_height)),
             min_width: CharacterLength::Absolute(metres(step.min_width)),
             include_dynamic_bodies: false,
         });
-        Ok(())
     }
 
     pub fn set_stepless(&mut self, id: BodyId, stepless: bool) {
@@ -730,22 +619,12 @@ impl World {
     }
 
     pub fn set_weightless(&mut self, id: BodyId, weightless: bool) -> Result<(), PhysicsError> {
-        let body = self
-            .bodies
-            .get_mut(&id)
-            .filter(|body| body.is_moving())
-            .ok_or_else(|| error(format!("moving physics body {} is missing", id.0)))?;
-        body.weightless = weightless;
+        moving_mut(&mut self.bodies, id)?.weightless = weightless;
         Ok(())
     }
 
     pub fn set_asleep(&mut self, id: BodyId, asleep: bool) -> Result<(), PhysicsError> {
-        let body = self
-            .bodies
-            .get_mut(&id)
-            .filter(|body| body.is_moving())
-            .ok_or_else(|| error(format!("moving physics body {} is missing", id.0)))?;
-        body.asleep = asleep;
+        moving_mut(&mut self.bodies, id)?.asleep = asleep;
         Ok(())
     }
 
@@ -841,7 +720,6 @@ impl World {
         self.refresh();
     }
 
-    /// The height (units) of the authored ground straight below or above `(x, z)`, if any.
     #[must_use]
     pub fn terrain_height(&self, x: i32, z: i32) -> Option<f32> {
         let ground = self.ground.as_ref()?;
@@ -862,10 +740,6 @@ impl World {
         Some(top - time_of_impact * UNITS_PER_METRE)
     }
 
-    /// Advances one tick: each moving body, in ID order, gains gravity and asks the character
-    /// controller where its velocity leads. Landing on ground or meeting a ceiling ends its
-    /// vertical velocity.
-    ///
     /// Moving platforms (#56) carry the units standing on them that are not rising: a
     /// platform's displacement is added to each rider's move. A platform that does not rise
     /// moves before the units and a rising one after them, so neither runs into its riders.
@@ -1005,8 +879,10 @@ impl World {
             }
             let to = [from[0] + moved[0], from[1] + moved[1], from[2] + moved[2]];
             let supported = grounded && self.ground_below(body, to);
+            // A fall that realized no movement at all is held where it is and ends (#1893).
             if (supported && velocity[1] <= 0.0)
                 || (velocity[1] > 0.0 && vertical_contact && moved[1] < velocity[1] - 1.0e-3)
+                || (velocity[1] < 0.0 && moved == [0.0; 3])
             {
                 velocity[1] = 0.0;
             }
@@ -1027,7 +903,7 @@ impl World {
             if displacement[1] > 0.0 {
                 self.shift_platform(platform, displacement)?;
             }
-            self.platform_mut(platform)?.velocity = [0.0; 3];
+            platform_mut(&mut self.bodies, platform)?.velocity = [0.0; 3];
         }
         Ok(StepStats {
             moving: moving_count,
@@ -1080,8 +956,6 @@ impl World {
                 self.open_floor(body, from),
             ),
         );
-        #[cfg(feature = "physics-ab")]
-        let mut collisions = 0_u64;
         let mut vertical_contact = false;
         let (mut hits, mut level_hits) = (0_u32, 0_u32);
         let movement = controller.move_shape(
@@ -1109,15 +983,8 @@ impl World {
                     || collision.hit.normal1.y.abs() >= self.controller.max_slope_climb_angle.cos();
                 hits += 1;
                 level_hits += u32::from(collision.hit.normal1.y >= LEVEL_NORMAL_Y);
-                #[cfg(feature = "physics-ab")]
-                {
-                    collisions += 1;
-                }
             },
         );
-        #[cfg(feature = "physics-ab")]
-        self.controller_collisions
-            .fetch_add(collisions, Ordering::Relaxed);
         Ok((
             units(movement.translation),
             movement.grounded,
@@ -1238,7 +1105,6 @@ impl World {
         None
     }
 
-    /// Whether a moving body stands on static ground.
     #[must_use]
     pub fn grounded(&self, id: BodyId) -> bool {
         self.bodies
@@ -1247,8 +1113,6 @@ impl World {
             .is_some_and(|body| self.ground_below(body, body.position))
     }
 
-    /// Every body whose shape intersects the box, in ID order.
-    ///
     /// Rapier's `intersect_shape` silently skips cuboid–heightfield pairs (parry reports them
     /// unsupported), so the terrain never shows up here. Door probes (`door::leaf_blocked`)
     /// only look for units, so that is harmless for now.
@@ -1261,16 +1125,23 @@ impl World {
         centre: [f32; 3],
         half_extents: [f32; 3],
     ) -> Result<Vec<BodyId>, PhysicsError> {
+        self.overlap_shape(centre, &Cuboid::new(metres(half_extents)))
+    }
+
+    fn overlap_shape(
+        &self,
+        centre: [f32; 3],
+        shape: &dyn Shape,
+    ) -> Result<Vec<BodyId>, PhysicsError> {
         let queries = self.world.broad_phase.as_query_pipeline(
             &self.queries,
             &self.world.bodies,
             &self.world.colliders,
             QueryFilter::default(),
         );
-        let shape = Cuboid::new(metres(half_extents));
         let mut hits: Vec<_> = queries
-            .intersect_shape(Pose::from_translation(metres(centre)), &shape)
-            .map(|(_, collider)| BodyId(u64::try_from(collider.user_data).unwrap_or(u64::MAX)))
+            .intersect_shape(Pose::from_translation(metres(centre)), shape)
+            .map(|(_, collider)| body_of(collider))
             .collect();
         hits.sort_unstable();
         hits.dedup();
@@ -1282,12 +1153,6 @@ impl World {
         centre: [f32; 3],
         half_extents: [f32; 3],
     ) -> Result<Vec<BodyId>, PhysicsError> {
-        let queries = self.world.broad_phase.as_query_pipeline(
-            &self.queries,
-            &self.world.bodies,
-            &self.world.colliders,
-            QueryFilter::default(),
-        );
         // As `capsule_dimensions` and `capsule_lift`: a wide body is a ball on its feet (#1692).
         let radius = half_extents[0].max(half_extents[2]);
         let shape = Capsule::new_y(
@@ -1296,17 +1161,9 @@ impl World {
         );
         let lift = (radius - half_extents[1]).max(0.0);
         let [x, y, z] = centre;
-        let mut hits: Vec<_> = queries
-            .intersect_shape(Pose::from_translation(metres([x, y + lift, z])), &shape)
-            .map(|(_, collider)| BodyId(u64::try_from(collider.user_data).unwrap_or(u64::MAX)))
-            .collect();
-        hits.sort_unstable();
-        hits.dedup();
-        Ok(hits)
+        self.overlap_shape([x, y + lift, z], &shape)
     }
 
-    /// Whether a body accepted by `blocks` lies on the segment from `origin` along
-    /// `translation` (units), strictly before its end.
     pub fn segment_blocked(
         &self,
         origin: Vec3i,
@@ -1321,10 +1178,7 @@ impl World {
         // The terrain sees the segment a hundredth of a unit aside ([`Self::cast_ray`]).
         [false, true].into_iter().any(|on_terrain| {
             let predicate = |handle, collider: &rapier3d::prelude::Collider| {
-                terrain.contains(&handle) == on_terrain
-                    && blocks(BodyId(
-                        u64::try_from(collider.user_data).unwrap_or(u64::MAX),
-                    ))
+                terrain.contains(&handle) == on_terrain && blocks(body_of(collider))
             };
             let queries = self.world.broad_phase.as_query_pipeline(
                 &self.queries,
@@ -1350,9 +1204,6 @@ impl World {
             .map_or(&[], |ground| ground.colliders.as_slice())
     }
 
-    /// The first body accepted by `hits` on the segment from `origin` along `translation`
-    /// (units), with the hit's fraction of the segment and its surface normal (#286). Rapier
-    /// rays see every collider kind, terrain heightfield included.
     pub fn cast_ray(
         &self,
         origin: [f32; 3],
@@ -1362,9 +1213,6 @@ impl World {
         if translation == [0.0; 3] {
             return None;
         }
-        let body = |collider: &rapier3d::prelude::Collider| {
-            BodyId(u64::try_from(collider.user_data).unwrap_or(u64::MAX))
-        };
         let ray = RapierRay::new(metres(origin), metres(translation));
         // The terrain's heightfields see the ray a hundredth of a unit aside ([`aside`]); every
         // other collider sees the ray itself.
@@ -1374,7 +1222,7 @@ impl World {
         let first = |below: Option<BodyId>, reach: f32| {
             let cast = |on_terrain: bool| {
                 let predicate = |handle, collider: &rapier3d::prelude::Collider| {
-                    let id = body(collider);
+                    let id = body_of(collider);
                     terrain.contains(&handle) == on_terrain
                         && below.is_none_or(|below| id < below)
                         && hits(id)
@@ -1397,26 +1245,13 @@ impl World {
                 }
                 (other, ground) => other.or(ground)?,
             };
-            Some((body(self.world.colliders.get(handle)?), hit))
+            Some(RayHit {
+                body: body_of(self.world.colliders.get(handle)?),
+                fraction: hit.time_of_impact,
+                normal: [hit.normal.x, hit.normal.y, hit.normal.z],
+            })
         };
-        // Rapier breaks equally near hits by its tree order; the game breaks them by body ID
-        // (#57), like physics-engine: look for a lower ID at the same distance (within a
-        // thousandth of a unit) until none.
-        let length = translation
-            .iter()
-            .map(|axis| axis * axis)
-            .sum::<f32>()
-            .sqrt();
-        let tie = TIE_UNITS / length;
-        let (mut id, mut hit) = first(None, 1.0)?;
-        while let Some((lower, tied)) = first(Some(id), hit.time_of_impact + tie) {
-            (id, hit) = (lower, tied);
-        }
-        Some(RayHit {
-            body: id,
-            fraction: hit.time_of_impact,
-            normal: [hit.normal.x, hit.normal.y, hit.normal.z],
-        })
+        lowest_tied(translation, first)
     }
 
     pub fn cast_shape(
@@ -1468,14 +1303,11 @@ impl World {
         open: Option<ColliderHandle>,
         hits: impl Fn(BodyId) -> bool,
     ) -> Option<RayHit> {
-        let body = |collider: &rapier3d::prelude::Collider| {
-            BodyId(u64::try_from(collider.user_data).unwrap_or(u64::MAX))
-        };
         let velocity = metres(translation);
         // The first accepted hit below `below` (an ID), within `reach` of the sweep.
         let first = |below: Option<BodyId>, reach: f32| {
             let predicate = |_, collider: &rapier3d::prelude::Collider| {
-                let id = body(collider);
+                let id = body_of(collider);
                 below.is_none_or(|below| id < below) && hits(id)
             };
             let queries = self.world.broad_phase.as_query_pipeline(
@@ -1495,25 +1327,14 @@ impl World {
                     compute_impact_geometry_on_penetration: true,
                 },
             )?;
-            Some((body(self.world.colliders.get(handle)?), hit))
+            // `normal2` is the target's outward normal at the contact, in world space.
+            Some(RayHit {
+                body: body_of(self.world.colliders.get(handle)?),
+                fraction: hit.time_of_impact,
+                normal: [hit.normal2.x, hit.normal2.y, hit.normal2.z],
+            })
         };
-        // Ties within a thousandth of a unit go to the lower body ID, as for rays.
-        let length = translation
-            .iter()
-            .map(|axis| axis * axis)
-            .sum::<f32>()
-            .sqrt();
-        let tie = TIE_UNITS / length;
-        let (mut id, mut hit) = first(None, 1.0)?;
-        while let Some((lower, tied)) = first(Some(id), hit.time_of_impact + tie) {
-            (id, hit) = (lower, tied);
-        }
-        // `normal2` is the target's outward normal at the contact, in world space.
-        Some(RayHit {
-            body: id,
-            fraction: hit.time_of_impact,
-            normal: [hit.normal2.x, hit.normal2.y, hit.normal2.z],
-        })
+        lowest_tied(translation, first)
     }
 
     /// Rapier keeps no response worlds: every dynamic step rebuilds its own.
@@ -1525,75 +1346,12 @@ impl World {
     /// Rapier builds its query pipeline with each step; nothing to prepare.
     pub fn prepare_queries(&self) {}
 
-    /// Advances `debris` (#288) one tick: Rapier steps a world of the pieces still moving as
-    /// dynamic bodies, the settled ones and the fixed geometry around them, rebuilt from the
-    /// game's state in slice order like every step here. A piece that slows below the rest
-    /// thresholds settles once `settle` allows it. Returns how many pieces moved.
-    ///
     /// Rapier gap (#288): rebuilding each tick drops the solver's warm-start contact impulses,
     /// so a resting stack jitters; pieces settle into fixed obstacles instead of sleeping.
-    pub fn step_debris(
-        &self,
-        debris: &mut [DebrisBody],
-        _ids: &[u32],
-        settle: &[bool],
-        media: &[Option<PieceMedium>],
-    ) -> usize {
-        self.step_pieces(
-            debris,
-            settle,
-            &Dynamic {
-                media,
-                ..Dynamic::default()
-            },
-        )
-    }
-
-    /// Movable props (#58) slide upright under gravity and impulses, stopped by the fixed world
-    /// and by units.
-    pub fn step_props(
-        &self,
-        props: &mut [DebrisBody],
-        exclude: &[BodyId],
-        media: &[Option<PieceMedium>],
-    ) -> usize {
-        let settle = vec![true; props.len()];
-        self.step_pieces(
-            props,
-            &settle,
-            &Dynamic {
-                upright: true,
-                units_block: true,
-                exclude,
-                media,
-            },
-        )
-    }
-
-    /// Rolling boulders (#299): free spheres, stopped by units only when slow.
-    pub fn step_boulders(
-        &self,
-        boulders: &mut [DebrisBody],
-        exclude: &[BodyId],
-        units_block: bool,
-        media: &[Option<PieceMedium>],
-    ) -> usize {
-        let settle = vec![true; boulders.len()];
-        self.step_pieces(
-            boulders,
-            &settle,
-            &Dynamic {
-                upright: false,
-                units_block,
-                exclude,
-                media,
-            },
-        )
-    }
-
-    fn step_pieces(
+    pub fn step_pieces(
         &self,
         pieces: &mut [DebrisBody],
+        _ids: Option<&[u32]>,
         settle: &[bool],
         options: &Dynamic<'_>,
     ) -> usize {

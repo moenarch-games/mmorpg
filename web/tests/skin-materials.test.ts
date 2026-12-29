@@ -35,6 +35,20 @@ describe("ambient animals draw one mesh per skin (#1420)", () => {
     expect(merged.skeleton.bones).toEqual(sources[0]!.skeleton.bones);
   });
 
+  test("the merged material shades with the vertex's roughness in every branch of LitMaterial's shader", () => {
+    const scene = species(4);
+    mergeSkinMaterials(scene);
+    const merged = scene.children.find((child): child is THREE.SkinnedMesh => (child as THREE.SkinnedMesh).isSkinnedMesh)!;
+    const material = merged.material as THREE.ShaderMaterial;
+    const shader = { vertexShader: material.vertexShader, fragmentShader: material.fragmentShader, uniforms: material.uniforms };
+    material.onBeforeCompile(shader as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
+    // One read left as it was gave every part the merged material's own roughness, 1.
+    const own = /m\.perceptualRoughness = perceptualRoughness;/g;
+    expect(material.fragmentShader.match(own)?.length).toBeGreaterThan(0);
+    expect(shader.fragmentShader.match(own)).toBeNull();
+    expect(shader.fragmentShader).toContain("m.perceptualRoughness = vSkinRoughness;");
+  });
+
   test("a blended material keeps its skin as it was", () => {
     const scene = species(3);
     const blended = scene.children.find((child): child is THREE.SkinnedMesh => (child as THREE.SkinnedMesh).isSkinnedMesh)!;

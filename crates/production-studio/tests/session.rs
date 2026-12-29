@@ -7,7 +7,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use axum::routing::post;
-use http_body_util::BodyExt;
 use production_studio::auth::{Access, Config, check_serving};
 use production_studio::limit::MAX_FAILURES;
 use production_studio::manifest::Sha256;
@@ -16,6 +15,8 @@ use production_studio::session::Sessions;
 use production_studio::studio::Studio;
 use serde_json::{Value, json};
 use tower::ServiceExt;
+
+mod support;
 
 const ACCOUNTS: &str = "https://moenarch.test/accounts/";
 const ORIGIN: &str = "https://moenarch.test";
@@ -120,16 +121,7 @@ producers = [{{ name = "asset-tooling", token_sha256 = "{}" }}]
         if let Some(origin) = origin {
             request = request.header("origin", origin);
         }
-        let response = router(Arc::clone(&self.app))
-            .oneshot(request.body(body).unwrap())
-            .await
-            .unwrap();
-        let status = response.status();
-        let bytes = response.into_body().collect().await.unwrap().to_bytes();
-        (
-            status,
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        )
+        support::answer(&self.app, request.body(body).unwrap()).await
     }
 
     async fn submit(&self) -> u64 {

@@ -11,7 +11,7 @@ two sheer crags (`SHEER` below, the content's 4 and 12) have no climbable rock a
 keeps the rope up its smooth overhanging face (#621), down to the crown of its buttress.
 `GROUPS` and `IVY` below are the layout; the kit's rocks and the ground decide everything else.
 
-1. Export the highlands' ground and bodies (the same arguments as `SITE` and `HALF`):
+1. Export the highlands' ground and bodies:
 
        cargo run -p mmorpg-scenery --example export-site-context -- \\
            --centre 0,-45000 --half 20000,17000 > artifacts/crags/site.json
@@ -29,29 +29,34 @@ keeps the rope up its smooth overhanging face (#621), down to the crown of its b
 
 In Blender each crag is drawn in the collection `Highland crags as outcrop groups (1195)`: the
 kit's outcrops (orange object colour where climbable, blue where sheer, in the viewport's
-object-colour shading), the ivy, the drawn ground round it and the old box in grey wireframe;
+object-colour shading), the ivy and the drawn ground round it;
 once generated, the committed collision is in red wireframe in its hidden `collision` child.
 Rerunning replaces only that collection's crag and collision children.
 """
 import json
 import math
 import pathlib
+import sys
 
 try:
     import bpy
 except ImportError:  # headless export
     bpy = None
 
-ROOT = pathlib.Path(__file__).resolve().parents[3]
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from collision import descriptor  # noqa: E402
+from dressing import UNITS, add_collider, context, material, sample, write_placements  # noqa: E402
+from hollow_cliffs import ray  # noqa: E402
+
+ROOT = HERE.parents[2]
 CRAG = ROOT / 'web/public/scenery/crag.kit'
 CLIMBING = ROOT / 'web/public/scenery/climbing.kit'
 CONTEXT = ROOT / 'artifacts/crags/site.json'
 OUT = ROOT / 'content/greyhaven/dressing/crags.json'
-COLLISION = ROOT / 'crates/mmorpg-core/content/collision/greyhaven-dressing.json'
+COLLISION = ROOT / 'crates/mmorpg-greyhaven/content/collision/greyhaven-dressing.json'
 NAME = 'Highland crags as outcrop groups (1195)'
 
-SITE = (0, -45000)
-HALF = (20000, 17000)
 # The crags by their index in `highlands::CRAGS`, at the centre of their old footprint (units).
 # Each outcrop: (asset, offset from the centre (x, z metres), yaw in degrees (+Z toward +X),
 # scale (x, y, z thousandths), grip). The first outcrop is the crag's core; a climbable core's
@@ -192,33 +197,11 @@ VINE_PITCH = 2.0
 VINE_TOP_HEIGHT = 1.0
 VINE_BELOW_TOP = 0.1
 VINE_OUT = 0.05
-UNITS = 100
-
-
-def crag_descriptor():
-    manifest = json.loads((CRAG / 'manifest.json').read_text())
-    for asset in manifest['assets']:
-        for attachment in asset.get('attachments', []):
-            if attachment.get('name') == 'crag-descriptor':
-                value = json.loads((CRAG / attachment['path']).read_text())
-                return {entry['key']: entry for entry in value['outcrops']['entries']}
-    raise SystemExit(f'{CRAG} attaches no crag-descriptor; run scripts/fetch-bundles.sh')
-
-
-def context():
-    if not CONTEXT.exists():
-        raise SystemExit(f'{CONTEXT} is missing; export the site context first (see the docstring)')
-    return json.loads(CONTEXT.read_text())
 
 
 def ground(site, x, z):
     """The lower of the physical ground and the drawn surface at `(x, z)` units."""
-    column = round((x - site['origin'][0]) / site['step'])
-    row = round((z - site['origin'][1]) / site['step'])
-    if not (0 <= column < site['columns'] and 0 <= row < site['rows']):
-        raise SystemExit('the site context does not cover the crags; widen HALF')
-    index = row * site['columns'] + column
-    return min(site['ground'][index], site['surface'][index])
+    return min(sample(site, x, z))
 
 
 def frame(yaw_degrees, scale):
@@ -282,33 +265,6 @@ def world_mesh(kit, placed):
     return vertices, rock['collisionMesh']['triangles']
 
 
-def ray(mesh, origin, direction):
-    """The nearest hit along `direction` from `origin` (Möller-Trumbore), or None."""
-    vertices, triangles = mesh
-    best = None
-    for a, b, c in triangles:
-        p0, p1, p2 = vertices[a], vertices[b], vertices[c]
-        e1 = [p1[i] - p0[i] for i in range(3)]
-        e2 = [p2[i] - p0[i] for i in range(3)]
-        p = [direction[1] * e2[2] - direction[2] * e2[1], direction[2] * e2[0] - direction[0] * e2[2],
-             direction[0] * e2[1] - direction[1] * e2[0]]
-        det = sum(e1[i] * p[i] for i in range(3))
-        if abs(det) < 1e-9:
-            continue
-        t0 = [origin[i] - p0[i] for i in range(3)]
-        u = sum(t0[i] * p[i] for i in range(3)) / det
-        if not 0 <= u <= 1:
-            continue
-        q = [t0[1] * e1[2] - t0[2] * e1[1], t0[2] * e1[0] - t0[0] * e1[2], t0[0] * e1[1] - t0[1] * e1[0]]
-        v = sum(direction[i] * q[i] for i in range(3)) / det
-        if v < 0 or u + v > 1:
-            continue
-        t = sum(e2[i] * q[i] for i in range(3)) / det
-        if t > 0 and (best is None or t < best):
-            best = t
-    return best
-
-
 def ivy(kit, site, placed):
     """Climbing ivy down a near-vertical face of a few climbable crags' cores: a ragged top
     under the reach and 2 m strips down to the ground, each standing on the face's collision at
@@ -358,11 +314,7 @@ def ivy(kit, site, placed):
 
 
 def write(placed):
-    lines = ['{', '  "version": 1,', '  "area": "highland-crags",', '  "placements": [']
-    lines += ['    ' + json.dumps(p, separators=(',', ':')) + (',' if i + 1 < len(placed) else '')
-              for i, p in enumerate(placed)]
-    lines += ['  ]', '}']
-    OUT.write_text('\n'.join(lines) + '\n')
+    write_placements(OUT, 'highland-crags', placed)
     rocks = [p for p in placed if 'collider' in p]
     print(f'Wrote {len(rocks)} outcrops ({sum(p["grip"] == "rock" for p in rocks)} climbable) and '
           f'{len(placed) - len(rocks)} ivy pieces into {OUT.relative_to(ROOT)}')
@@ -392,15 +344,6 @@ def review(site, placed):
         root.children.link(library)
     library.hide_viewport = library.hide_render = True
 
-    def material(name, colour, alpha=1.0):
-        mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
-        mat.use_nodes = True
-        shader = next(n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
-        shader.inputs['Base Color'].default_value = (*colour, 1)
-        shader.inputs['Roughness'].default_value = 0.9
-        mat.diffuse_color = (*colour, alpha)
-        return mat
-
     keys = sorted({p['asset'] for p in placed})
     modules = {}
     for key in keys:
@@ -420,7 +363,6 @@ def review(site, placed):
     tints = {'rock': material('Crag climbable (1195)', (0.85, 0.45, 0.15)),
              'sheer': material('Crag sheer (1195)', (0.2, 0.4, 0.85))}
     grass = material('Crag ground (1195)', (0.30, 0.34, 0.22))
-    old = material('Crag old box (1195)', (0.5, 0.5, 0.5))
     wire = material('Crag collision (1195)', (0.9, 0.1, 0.1))
     generated = {}
     if COLLISION.exists():
@@ -429,14 +371,6 @@ def review(site, placed):
     collision = bpy.data.collections.new(f'{NAME} collision')
     root.children.link(collision)
     collision.hide_viewport = collision.hide_render = True
-    boxes = {}
-    highlands = ROOT / 'crates/mmorpg-core/src/content/greyhaven_vale/highlands.rs'
-    import re
-    text = highlands.read_text()
-    block = text[text.index('pub const CRAGS'):text.index('/// Level ground')].replace('_', '')
-    for index, found in enumerate(re.findall(
-            r'\(\[(-?\d+), (-?\d+)\], \[(-?\d+), (-?\d+)\], (-?\d+)\)', block)):
-        boxes[index] = tuple(map(int, found))
 
     for crag, centre, _ in GROUPS:
         collection = bpy.data.collections.new(f'{NAME} crag {FIRST_CRAG + crag}')
@@ -456,18 +390,6 @@ def review(site, placed):
         mesh.from_pydata(vertices, [], faces)
         mesh.materials.append(grass)
         collection.objects.link(bpy.data.objects.new(f'crag {FIRST_CRAG + crag} ground', mesh))
-        # The old box, for comparison.
-        if crag in boxes:
-            x0, z0, x1, z1, height = boxes[crag]
-            base = min(ground(site, x, z) for x in (x0, x1) for z in (z0, z1))
-            mesh = bpy.data.meshes.new(f'crag {crag} old box')
-            corners = [blender_point(x, y, z) for x in (x0, x1) for y in (base, base + height) for z in (z0, z1)]
-            mesh.from_pydata(corners, [], [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6),
-                                            (0, 2, 6, 4), (1, 5, 7, 3)])
-            mesh.materials.append(old)
-            obj = bpy.data.objects.new(f'crag {FIRST_CRAG + crag} old box', mesh)
-            obj.display_type = 'WIRE'
-            collection.objects.link(obj)
         prefix = f'highland-crag-{crag}-'
         for placement in [p for p in placed if p['id'].startswith(prefix)]:
             x, y, z = placement['position']
@@ -485,19 +407,13 @@ def review(site, placed):
                 collection.objects.link(obj)
             item = generated.get(placement.get('collider'))
             if item:
-                px, py, pz = item['position']
-                mesh = bpy.data.meshes.new(f'collider {item["id"]}')
-                mesh.from_pydata([blender_point(px + vx, py + vy, pz + vz) for vx, vy, vz in item['vertices']],
-                                 [], [tuple(t) for t in item['triangles']])
-                mesh.materials.append(wire)
-                obj = bpy.data.objects.new(f'collider {item["id"]}', mesh)
-                obj.display_type = 'WIRE'
-                collision.objects.link(obj)
+                add_collider(collision, item, wire)
 
 
 def main():
-    kit = crag_descriptor()
-    site = context()
+    crags, _ = descriptor(CRAG, 'crag-descriptor')
+    kit = {entry['key']: entry for entry in crags['outcrops']['entries']}
+    site = context(CONTEXT)
     placed = placements(kit, site)
     placed += ivy(kit, site, placed)
     write(placed)

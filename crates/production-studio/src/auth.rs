@@ -24,7 +24,7 @@ use crate::github::GithubConfig;
 use crate::manifest::Sha256;
 use crate::review::{Actor, Role};
 use crate::session::{MoenarchConfig, Sessions};
-use crate::studio::check_project;
+use crate::studio::{check_project, random_hex};
 
 /// Signature algorithms an ID token may use; never `none` or a shared secret (`HS*`).
 const ALLOWED_ALGORITHMS: [Algorithm; 9] = [
@@ -334,11 +334,7 @@ pub struct DevTokens {
 
 impl DevTokens {
     pub fn mint() -> Result<Self, String> {
-        let token = || -> Result<String, String> {
-            let mut bytes = [0_u8; 24];
-            getrandom::fill(&mut bytes).map_err(|error| error.to_string())?;
-            Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
-        };
+        let token = || random_hex(24).map_err(|error| error.to_string());
         Ok(Self {
             reviewer: format!("dev-reviewer-{}", token()?),
             producer: format!("dev-producer-{}", token()?),

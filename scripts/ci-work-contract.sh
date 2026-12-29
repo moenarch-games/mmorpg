@@ -29,11 +29,14 @@ if [[ "${MODE}" == structure ]]; then
   exit 0
 fi
 
-# coding-tooling gives the evidence collector ten minutes; compiling the release work examples and
-# WASM module on a cold runner takes longer, so build them first and let the collector only measure.
-start=${SECONDS}
-python3 "${ROOT_DIR}/scripts/operation-work.py" --prebuild
-echo "Work examples and WASM built in $(( SECONDS - start )) s."
+# CI measures the evidence in parts on parallel runners and names their directory (scripts/operation-work.py).
+if [[ -z "${OPERATION_WORK_PARTS:-}" ]]; then
+  # coding-tooling gives the evidence collector ten minutes; compiling the release work examples and
+  # WASM module on a cold runner takes longer, so build them first and let the collector only measure.
+  start=${SECONDS}
+  python3 "${ROOT_DIR}/scripts/operation-work.py" --prebuild
+  echo "Work examples and WASM built in $(( SECONDS - start )) s."
+fi
 
 start=${SECONDS}
 bun "${work}/src/router.ts" performance work --root "${ROOT_DIR}"

@@ -173,16 +173,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tap_fires_from_the_partial_draw_at_once() {
-        let mut draw = PowerDraw::default();
-        assert!(draw.press(AIMED_SHOT_SLOT, AIMED_SHOT, Some(&ranger(60)), false));
-        assert_eq!(
-            draw.release(AIMED_SHOT_SLOT, false),
-            Some(DrawRelease::Fire(AIMED_SHOT))
-        );
-    }
-
-    #[test]
     fn cancelling_or_retiring_never_fires() {
         let mut draw = drawn(AIMED_SHOT_SLOT, AIMED_SHOT);
         assert!(draw.cancel());

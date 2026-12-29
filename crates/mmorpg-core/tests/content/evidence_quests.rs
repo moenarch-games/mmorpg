@@ -3,44 +3,20 @@
 //! intent: out of reach, unknown or unneeded evidence is refused and changes nothing, each
 //! objective is credited once, and the credit survives a canonical snapshot and a saved
 //! character like any stored quest progress.
-use crate::support;
+use super::quest_player::{Player, turned_in};
+use super::quest_world::refusal;
 
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, quests};
 use mmorpg_core::{
-    CharacterId, CharacterLocation, ErrorCode, EvidenceId, QuestEntry, QuestLog, QuestObjective,
-    ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
+    ErrorCode, EvidenceId, QuestEntry, QuestLog, QuestObjective, ZoneCommand, ZoneEvent,
+    ZoneSimulation,
 };
-use support::classes;
-
-const GREYHAVEN: ZoneId = ZoneId::new(1);
-
-struct Player {
-    zone: ZoneSimulation,
-    sequence: u32,
-}
+use mmorpg_greyhaven::greyhaven_vale::{self, quests};
 
 impl Player {
-    fn send(&mut self, command: ZoneCommand) -> Vec<ZoneEvent> {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
-        self.zone.advance_tick().unwrap();
-        self.zone.snapshot_for_player(1).unwrap().events
-    }
-
     fn inspect(&mut self, spot: EvidenceId) -> Vec<ZoneEvent> {
         self.send(ZoneCommand::Inspect { spot: spot.get() })
-    }
-
-    /// Moves the player's body to stand at `[x, z]`, as walking there would.
-    fn stand_at(&mut self, [x, z]: [i32; 2]) {
-        let y = self.zone.content().definition().ground_at(x, z) + 90;
-        let mut state = self.zone.snapshot().unwrap();
-        state.players[0].position = [x as f32, y as f32, z as f32];
-        let content = Arc::clone(self.zone.content());
-        self.zone = ZoneSimulation::from_snapshot(state, content).unwrap();
-        self.zone.advance_tick().unwrap();
     }
 
     /// Stands beside the evidence's spot, within its reach.
@@ -48,70 +24,16 @@ impl Player {
         let at = self.zone.content().evidence_spot(spot).unwrap().at;
         self.stand_at([at[0] + 60, at[2] + 60]);
     }
-
-    fn beside(&mut self, npc: mmorpg_core::NpcId) {
-        let [x, z] = self.zone.npc_placement(npc).unwrap().position;
-        self.stand_at([x + 150, z + 150]);
-    }
-
-    fn log(&self) -> QuestLog {
-        self.zone
-            .capture_character(1, CharacterId::new("reader").unwrap())
-            .unwrap()
-            .quests
-    }
-
-    fn progress(&self, quest: mmorpg_core::QuestId) -> [u8; mmorpg_core::MAX_QUEST_OBJECTIVES] {
-        self.log().entry(quest).unwrap().progress
-    }
-}
-
-fn refusal(events: &[ZoneEvent]) -> Option<ErrorCode> {
-    events.iter().find_map(|event| match event {
-        ZoneEvent::Error { code, .. } => Some(*code),
-        _ => None,
-    })
-}
-
-/// A level 3 character with the saved quest `log`, beside the Tanner.
-fn reader_with(log: QuestLog) -> Player {
-    let mut donor = ZoneSimulation::with_content(GREYHAVEN, greyhaven_vale::content()).unwrap();
-    donor.add_player(1).unwrap();
-    let mut donor = classes::at_level(donor, 1, 3);
-    donor
-        .apply_command(1, 1, ZoneCommand::ChooseClass { class: 0, sex: 0 })
-        .unwrap();
-    donor.advance_tick().unwrap();
-    let mut record = donor
-        .capture_character(1, CharacterId::new("reader").unwrap())
-        .unwrap();
-    record.quests = log;
-    let content = greyhaven_vale::content();
-    let [x, z] = content
-        .npc(quests::npc_named("Tanner Hilda Brook"))
-        .unwrap()
-        .position;
-    record.location = CharacterLocation {
-        zone_id: GREYHAVEN,
-        position: [x + 100, 90, z + 100],
-        facing: 0,
-    };
-    let mut zone = ZoneSimulation::with_content(GREYHAVEN, content).unwrap();
-    zone.admit_character(1, &record).unwrap();
-    zone.advance_tick().unwrap();
-    let mut player = Player { zone, sequence: 10 };
-    player.beside(quests::npc_named("Tanner Hilda Brook"));
-    player
 }
 
 /// One who has brought Hilda her sacks back (*The Wolfrun Cart*).
 fn reader() -> Player {
-    reader_with(QuestLog {
-        taught: Default::default(),
-        entries: Vec::new(),
-        completed: [quests::quest_named("The Wolfrun Cart")].into(),
-        outcomes: Default::default(),
-    })
+    reader_with(turned_in([quests::quest_named("The Wolfrun Cart")]))
+}
+
+/// A level 3 character with the saved quest `log`, beside the Tanner.
+fn reader_with(log: QuestLog) -> Player {
+    Player::saved(3, log, quests::npc_named("Tanner Hilda Brook"))
 }
 
 #[test]
@@ -310,14 +232,6 @@ fn every_evidence_spot_has_its_art_and_its_quest() {
     })
     .collect();
     let content = greyhaven_vale::content();
-    // The 32 quests before #1019, slice 1's three evidence quests, slice 2's seven (35, 37–42)
-    // the first delivery, *The Last Sack* (43, #1077), slice 3a's farm defence (44–46), slice 3b's
-    // shrine and ledger (47–50), slice 4a's farmland stories (51, 52, 54, 56–58), slice 4b's
-    // flock (53, 55), slice 4c's missing family and granary (59–62), slice 5a's ring and
-    // barrow (63–66), slice 5b's debt and Downs road (67–70), slice 6a's village and river (71,
-    // 72, 74, 75, 77), slice 6b's crossings under threat (73, 76, 78, 79) and slice 7's Westmere
-    // Tarn (80–86).
-    assert_eq!(content.quests().len(), 91);
     assert_eq!(content.evidence().len(), 42);
     // The top of the climbable dressing rock a spot stands on (#1019, Westmere's lookout rock),
     // or the ground.

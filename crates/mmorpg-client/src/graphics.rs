@@ -2,9 +2,6 @@
 mod frame;
 pub mod pipeline_cache;
 pub(crate) use frame::EMISSIVE_NITS;
-/// Greyhaven's frame-time views in a browser (#1291).
-#[cfg(target_arch = "wasm32")]
-pub mod browser;
 /// The browser page's world on WebGPU (#1382).
 #[cfg(target_arch = "wasm32")]
 pub mod page;
@@ -12,12 +9,9 @@ mod particles;
 #[cfg(test)]
 mod profile;
 mod shadow;
-use crate::{
-    ClientError,
-    camera::CameraView,
-    hud::HudRect,
-    world::{SceneDraw, WorldFrame, WorldScene},
-};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::world::{SceneDraw, WorldScene};
+use crate::{ClientError, camera::CameraView, world::WorldFrame};
 #[cfg(any(test, not(target_arch = "wasm32")))]
 use std::sync::Arc;
 use std::time::Duration;
@@ -131,6 +125,10 @@ impl SceneRenderer {
                 // The five storage textures per stage the ambient occlusion needs, where the
                 // adapter has them.
                 required_limits: render_engine::renderer::renderer_limits(&adapter.limits()),
+                // Small blocks: the default's 64 and 128 MiB of upload memory lie in the 256 MiB
+                // window the desktop maps graphics memory through too, on a card without resizable
+                // BAR (render-engine#682).
+                memory_hints: wgpu::MemoryHints::MemoryUsage,
                 ..Default::default()
             })
             .await?;
@@ -176,12 +174,11 @@ impl SceneRenderer {
         &mut self,
         target: &wgpu::TextureView,
         frame: &WorldFrame,
-        hud: &[HudRect],
         view: CameraView,
         overlay: Option<&mut dyn Overlay>,
     ) -> Result<(), ClientError> {
         self.frame
-            .render(&self.device, &self.queue, target, frame, hud, view)?;
+            .render(&self.device, &self.queue, target, frame, view)?;
         match overlay {
             Some(overlay) => overlay.paint(OverlayTarget {
                 device: &self.device,
@@ -375,7 +372,6 @@ impl WindowRenderer {
     pub fn render(
         &mut self,
         frame: &WorldFrame,
-        hud: &[HudRect],
         view: CameraView,
         bodies: &[(mmorpg_core::EntityRef, SceneDraw)],
         overlay: Option<&mut dyn Overlay>,
@@ -405,7 +401,6 @@ impl WindowRenderer {
         self.renderer.render(
             &target.texture.create_view(&Default::default()),
             frame,
-            hud,
             view,
             overlay,
         )?;
@@ -447,25 +442,12 @@ impl WindowRenderer {
         Ok(colors)
     }
 }
-/// Explicit native GPU smoke over the production frame adapter.
-pub async fn render_offscreen(
-    world: &WorldScene,
-    units: &[SceneDraw],
-    hud: &[HudRect],
-    view: CameraView,
-) -> Result<usize, ClientError> {
-    let mut frame = world.frame(0., true, view.eye, None);
-    frame.draws.extend_from_slice(units);
-    render_offscreen_frame(&frame, hud, view).await
-}
-
 /// Reads the complete production frame, including asynchronously installed ambient detail.
 pub async fn render_offscreen_frame(
     frame: &WorldFrame,
-    hud: &[HudRect],
     view: CameraView,
 ) -> Result<usize, ClientError> {
-    let bytes = readback(frame, hud, view, SMOKE_SIZE, None).await?;
+    let bytes = readback(frame, view, SMOKE_SIZE, None).await?;
     if let Some(path) = std::env::var_os("MMORPG_SMOKE_FRAME") {
         image::save_buffer(
             std::path::Path::new(&path),
@@ -491,14 +473,12 @@ const SMOKE_SIZE: [u32; 2] = [640, 360];
 
 pub(crate) async fn readback(
     frame: &WorldFrame,
-    hud: &[HudRect],
     view: CameraView,
     [width, height]: [u32; 2],
     overlay: Option<&mut dyn Overlay>,
 ) -> Result<Vec<u8>, ClientError> {
     readback_sequence(
         std::iter::once((frame.clone(), view)),
-        hud,
         [width, height],
         overlay,
         0,
@@ -511,7 +491,6 @@ pub(crate) async fn readback(
 /// screenshot may fast-forward GPU particles without hundreds of full Greyhaven draw passes.
 async fn readback_sequence(
     frames: impl IntoIterator<Item = (WorldFrame, CameraView)>,
-    hud: &[HudRect],
     [width, height]: [u32; 2],
     mut overlay: Option<&mut dyn Overlay>,
     #[allow(unused_variables)] prewarm_steps: u32,
@@ -520,9 +499,6 @@ async fn readback_sequence(
     let (mut renderer, texture) = offscreen([width, height]).await?;
     let view = texture.create_view(&Default::default());
     let mut frames = frames.into_iter().peekable();
-    if frames.peek().is_none() {
-        return Err("native readback requires at least one frame".into());
-    }
     #[cfg(test)]
     let mut first = true;
     while let Some((frame, camera)) = frames.next() {
@@ -540,7 +516,6 @@ async fn readback_sequence(
         renderer.render(
             &view,
             &frame,
-            hud,
             camera,
             if last { overlay.take() } else { None },
         )?;
@@ -594,7 +569,7 @@ async fn readback_each(
     }
     let view = texture.create_view(&Default::default());
     for (index, (frame, camera)) in frames.into_iter().enumerate() {
-        renderer.render(&view, &frame, &[], camera, None)?;
+        renderer.render(&view, &frame, camera, None)?;
         each(
             index,
             texture_pixels(&renderer, &texture, size, Duration::from_secs(30))?,
@@ -662,72 +637,16 @@ async fn offscreen_frame_pixels(
 ) -> Result<Vec<u8>, ClientError> {
     let mut frame = frame.clone();
     frame.draws.extend_from_slice(units);
-    readback(&frame, &[], view, SMOKE_SIZE, None).await
+    readback(&frame, view, SMOKE_SIZE, None).await
 }
-// Compatibility for the existing explicit GPU regression fixtures. The live
-// application submits SceneDraws directly; these boxes use that same adapter.
 #[cfg(test)]
-async fn offscreen_pixels(
-    world: &WorldScene,
-    boxes: &[crate::presentation::SceneBox],
-    hud: &[HudRect],
-    view: CameraView,
-) -> Result<Vec<u8>, ClientError> {
-    let mut frame = world.frame(0., false, view.eye, None);
-    let cube = Arc::new(three_d_core::Mesh::unit_cube());
-    for (i, b) in boxes.iter().enumerate() {
-        let (s, c) = b.yaw.sin_cos();
-        let [x, y, z] = b.size;
-        let [tx, ty, tz] = b.position;
-        frame.draws.push(SceneDraw {
-            id: format!("compatibility-box-{i}").into(),
-            resource_key: "compatibility-cube".into(),
-            mesh: Arc::clone(&cube),
-            model: three_d_animation::Mat4 {
-                elements: [
-                    c * x,
-                    0.,
-                    -s * x,
-                    0.,
-                    0.,
-                    y,
-                    0.,
-                    0.,
-                    s * z,
-                    0.,
-                    c * z,
-                    0.,
-                    tx,
-                    ty,
-                    tz,
-                    1.,
-                ],
-            },
-            material: crate::world::DrawMaterial {
-                color: b.color.map(|v| {
-                    if v <= 0.0031308 {
-                        v * 12.92
-                    } else {
-                        1.055 * v.powf(1. / 2.4) - 0.055
-                    }
-                }),
-                opacity: 1.,
-                unlit: false,
-                emissive: [0.; 3],
-                double_sided: false,
-                ground: None,
-                water: None,
-                texture: None,
-            },
-            skin: None,
-        });
-    }
-    readback(&frame, hud, view, SMOKE_SIZE, None).await
+async fn offscreen_pixels(world: &WorldScene, view: CameraView) -> Result<Vec<u8>, ClientError> {
+    let frame = world.frame(0., false, view.eye, None);
+    readback(&frame, view, SMOKE_SIZE, None).await
 }
-/// The views `outpost_frame_time` and the browser profile (`browser`, #1291) time, the debug
-/// viewpoints of the same names in `web/src/world/world-view.ts`.
-#[cfg(any(test, target_arch = "wasm32"))]
-pub(crate) const FRAME_TIME_VIEWS: [(&str, CameraView); 4] = [
+/// The views `outpost_frame_time` times, the debug viewpoints of the same names in `web/src/world/world-view.ts`.
+#[cfg(test)]
+const FRAME_TIME_VIEWS: [(&str, CameraView); 4] = [
     ("hub", debug_view([5.0, 8.5, 31.0], [-14.0, 3.0, 4.0])),
     ("woods", debug_view([-41.0, 18.0, 16.0], [-69.0, 14.0, 0.0])),
     ("vale", debug_view([0.0, 70.0, 95.0], [0.0, 0.0, -10.0])),
@@ -737,7 +656,7 @@ pub(crate) const FRAME_TIME_VIEWS: [(&str, CameraView); 4] = [
     ),
 ];
 
-#[cfg(any(test, target_arch = "wasm32"))]
+#[cfg(test)]
 const fn debug_view(eye: [f32; 3], target: [f32; 3]) -> CameraView {
     CameraView {
         field_of_view_degrees: 50.0,
@@ -748,28 +667,60 @@ const fn debug_view(eye: [f32; 3], target: [f32; 3]) -> CameraView {
 
 /// Where the `crowd` view of `outpost_frame_time` looks: the hub plaza's first two spawn
 /// rows, where the crowd's players stand.
-#[cfg(any(test, target_arch = "wasm32"))]
-pub(crate) const CROWD_VIEW: CameraView = debug_view([0.0, 9.0, 32.0], [0.0, 1.0, 13.0]);
+#[cfg(test)]
+const CROWD_VIEW: CameraView = debug_view([0.0, 9.0, 32.0], [0.0, 1.0, 13.0]);
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{camera::OrbitCamera, presentation::Presentation};
-    use mmorpg_core::{ZoneId, ZoneSimulation, greyhaven_vale};
+    use mmorpg_core::{ZoneId, ZoneSimulation};
+    use mmorpg_greyhaven::greyhaven_vale;
     use mmorpg_scenery::greyhaven_vale_scenery;
     use std::time::Instant;
+
+    /// Greyhaven with one player in it, a Warden (class 0, sex 1).
+    fn greyhaven_presentation(reduced_motion: bool) -> (WorldScene, Presentation, Instant) {
+        let content = greyhaven_vale::content();
+        let mut zone = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+        zone.add_player(1).unwrap();
+        let choose = mmorpg_core::ZoneCommand::ChooseClass { class: 0, sex: 1 };
+        zone.apply_command(1, 1, choose).unwrap();
+        zone.advance_tick().unwrap();
+        let scenery = greyhaven_vale_scenery();
+        let world = WorldScene::new(&scenery);
+        let now = Instant::now();
+        let mut presentation = Presentation::new(1, scenery, content, now).unwrap();
+        presentation.set_reduced_motion(reduced_motion);
+        presentation
+            .push(zone.snapshot_for_player(1).unwrap(), now)
+            .unwrap();
+        (world, presentation, now)
+    }
+
+    /// The frame at `now` with the levels of detail and their cross-fades settled at `view`.
+    fn settled_frame(
+        presentation: &mut Presentation,
+        world: &WorldScene,
+        now: Instant,
+        view: CameraView,
+    ) -> WorldFrame {
+        for step in 0..4 {
+            let _ = presentation.frame(world, now - Duration::from_millis(250 * (4 - step)), view);
+        }
+        presentation.frame(world, now, view)
+    }
+
+    fn save_png(path: &std::path::Path, pixels: &[u8], [width, height]: [u32; 2]) {
+        image::save_buffer(path, pixels, width, height, image::ExtendedColorType::Rgba8).unwrap();
+    }
 
     #[test]
     #[ignore = "requires a GPU; regression for bounded native world entry"]
     fn preloading_advances_even_when_each_upload_slice_has_expired() {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
-            let instance = wgpu::Instance::default();
-            let adapter = instance.request_adapter(&Default::default()).await.unwrap();
-            let mut renderer =
-                SceneRenderer::new(&adapter, wgpu::TextureFormat::Rgba8UnormSrgb, 32, 32)
-                    .await
-                    .unwrap();
+            let (mut renderer, _texture) = offscreen([32, 32]).await.unwrap();
             let frame = WorldFrame {
                 eye: [0.; 3],
                 forward: [0.; 2],
@@ -814,35 +765,12 @@ mod tests {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
             let scenery = greyhaven_vale_scenery();
-            for [x, z] in [
-                [1_050, 650],
-                [250, 950],
-                [-850, 1_050],
-                [-1_100, 2_950],
-                [1_050, 2_950],
-            ] {
-                assert_eq!(scenery.height_at(x, z), 0);
-            }
             let world = WorldScene::new(&scenery);
             for (name, view) in [
-                (
-                    "relief",
-                    CameraView {
-                        field_of_view_degrees: 50.0,
-                        eye: [20.0, 8.0, 39.0],
-                        target: [0.0, 0.0, 18.0],
-                    },
-                ),
-                (
-                    "hub",
-                    CameraView {
-                        field_of_view_degrees: 50.0,
-                        eye: [5.0, 8.5, 31.0],
-                        target: [-14.0, 3.0, 4.0],
-                    },
-                ),
+                ("relief", debug_view([20.0, 8.0, 39.0], [0.0, 0.0, 18.0])),
+                ("hub", FRAME_TIME_VIEWS[0].1),
             ] {
-                let pixels = offscreen_pixels(&world, &[], &[], view).await.unwrap();
+                let pixels = offscreen_pixels(&world, view).await.unwrap();
                 let colours: std::collections::BTreeSet<_> = pixels
                     .as_chunks::<4>()
                     .0
@@ -1052,10 +980,6 @@ mod tests {
                 renderer.frame.enable_gpu_timing(&renderer.device);
             }
             let particles_enabled = std::env::var_os("MMORPG_PROFILE_NO_PARTICLES").is_none();
-            // `MMORPG_PROFILE_PHASE3=off` draws without the ground mist, its light shafts and
-            // the reflections' coarser nature (#1713): the same build's before; `both` times
-            // each view without them as `<view>@before`, then with them.
-            let phase3 = std::env::var("MMORPG_PROFILE_PHASE3").unwrap_or_default();
             // `MMORPG_PROFILE_VARIANTS=<name>:<knob>,<knob>;<name>:…` times each view once per
             // variant as `<view>@<name>` (#1719), in one process: `nograss` leaves out the
             // meadow grass and flowers, `floors=<four digits>` sets the coarsest level settled
@@ -1063,7 +987,8 @@ mod tests {
             // and `phase3=off` override the preset, `figlods=off` draws dressed figures at lod0
             // (#1735), `detail=off` draws kit stone without its detail normals and moss (#1745),
             // `aa=taa|msaa` anti-aliases temporally or by 4× MSAA and `crown=off` draws trees
-            // without their crown volume (#1791);
+            // without their crown volume (#1791), `life=off|unlit` draws without the ambient
+            // life or with it unlit, as before #1759;
             // an empty variant is the shipped frame. An
             // area's art pass before it (#1750): `hide=<x0>/<z0>/<x1>/<z1>` leaves out the meadow
             // and old-growth kits' placements in that rectangle (metres), `mist=<path>` draws the
@@ -1112,6 +1037,10 @@ mod tests {
                                         "detail" => review.surface_detail = value != "off",
                                         "aa" => review.taa = Some(value == "taa"),
                                         "crown" => review.crown = value != "off",
+                                        "life" => {
+                                            review.life = value != "off";
+                                            review.life_lit = value != "unlit";
+                                        }
                                         "animals" => animals = value != "off",
                                         "hide" => {
                                             let rect: Vec<f32> = value
@@ -1161,17 +1090,7 @@ mod tests {
                         })
                         .collect();
                     if timed.is_empty() {
-                        if phase3 == "both" {
-                            timed.push((
-                                format!("{name}@before"),
-                                view,
-                                crowd,
-                                hour,
-                                (false, true),
-                                shipped,
-                            ));
-                        }
-                        timed.push((name, view, crowd, hour, (phase3 != "off", true), shipped));
+                        timed.push((name, view, crowd, hour, (true, true), shipped));
                     }
                     timed
                 })
@@ -1305,7 +1224,7 @@ mod tests {
                     frame.particles_animated &= particles_enabled;
                     let rendering = Instant::now();
                     presents.push(ms(rendering - begin));
-                    renderer.render(&target, &frame, &[], view, None).unwrap();
+                    renderer.render(&target, &frame, view, None).unwrap();
                     renderer
                         .device
                         .poll(wgpu::PollType::Wait {
@@ -1384,7 +1303,7 @@ mod tests {
                         frame.lighting.set_hour(hour);
                     }
                     // The timed renderer draws the shot, so the graphics preset applies to it.
-                    renderer.render(&target, &frame, &[], view, None).unwrap();
+                    renderer.render(&target, &frame, view, None).unwrap();
                     let pixels = texture_pixels(
                         &renderer,
                         &target_texture,
@@ -1392,14 +1311,7 @@ mod tests {
                         Duration::from_secs(120),
                     )
                     .unwrap();
-                    image::save_buffer(
-                        directory.join(format!("frame-{name}.png")),
-                        &pixels,
-                        size[0],
-                        size[1],
-                        image::ExtendedColorType::Rgba8,
-                    )
-                    .unwrap();
+                    save_png(&directory.join(format!("frame-{name}.png")), &pixels, size);
                 }
                 println!("view={name} raw frame_ms=[{}]", list(&frames));
                 println!("view={name} raw render_ms=[{}]", list(&renders));
@@ -1420,39 +1332,14 @@ mod tests {
         runtime.block_on(async {
             let scenery = greyhaven_vale_scenery();
             let world = WorldScene::new(&scenery);
-            let view = CameraView {
-                field_of_view_degrees: 50.0,
-                eye: [5.0, 8.5, 31.0],
-                target: [-14.0, 3.0, 4.0],
-            };
-            let adapter = wgpu::Instance::default()
-                .request_adapter(&Default::default())
-                .await
-                .unwrap();
-            let mut renderer =
-                SceneRenderer::new(&adapter, wgpu::TextureFormat::Rgba8UnormSrgb, 640, 360)
-                    .await
-                    .unwrap();
-            let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("particle lifetime"),
-                size: wgpu::Extent3d {
-                    width: 640,
-                    height: 360,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8UnormSrgb,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            });
+            let view = FRAME_TIME_VIEWS[0].1;
+            let (mut renderer, target) = offscreen([640, 360]).await.unwrap();
             let target = target.create_view(&Default::default());
             let first = world.frame(0.0, true, view.eye, None);
             let sites = &first.particle_sites;
             assert!(!sites.campfires.is_empty() && !sites.mist.is_empty());
             let environment = 3 * sites.campfires.len() + sites.mist.len();
-            renderer.render(&target, &first, &[], view, None).unwrap();
+            renderer.render(&target, &first, view, None).unwrap();
             assert_eq!(renderer.frame.environment_emitter_count(), environment);
 
             // Repeated confirmed impacts at 60 Hz for two thirds of a second, then quiet.
@@ -1477,7 +1364,7 @@ mod tests {
                 if step % 2 == 0 {
                     frame.impacts = impacts.to_vec();
                 }
-                renderer.render(&target, &frame, &[], moved, None).unwrap();
+                renderer.render(&target, &frame, moved, None).unwrap();
             }
             assert_eq!(renderer.frame.environment_emitter_count(), environment);
             let alive = renderer.frame.alive_particles().await;
@@ -1497,7 +1384,7 @@ mod tests {
             for _ in 0..60 {
                 seconds += 1.0 / 60.0;
                 let frame = world.frame(seconds, true, moved.eye, None);
-                renderer.render(&target, &frame, &[], moved, None).unwrap();
+                renderer.render(&target, &frame, moved, None).unwrap();
             }
             let after = impact_alive(&renderer.frame.alive_particles().await);
             assert!(after.iter().all(|count| *count == 0), "{after:?}");
@@ -1509,7 +1396,6 @@ mod tests {
                 .render(
                     &target,
                     &next.frame(seconds, true, moved.eye, None),
-                    &[],
                     moved,
                     None,
                 )
@@ -1523,7 +1409,6 @@ mod tests {
                 .render(
                     &target,
                     &next.frame(seconds + 0.016, false, moved.eye, None),
-                    &[],
                     moved,
                     None,
                 )
@@ -1558,17 +1443,14 @@ mod tests {
             };
             let size = [1280, 720];
             let save = |name: &str, pixels: &[u8]| {
-                image::save_buffer(
-                    directory.join(format!("particles-{name}.png")),
+                save_png(
+                    &directory.join(format!("particles-{name}.png")),
                     pixels,
-                    size[0],
-                    size[1],
-                    image::ExtendedColorType::Rgba8,
-                )
-                .unwrap();
+                    size,
+                );
             };
             let shot = |frames: Vec<(WorldFrame, CameraView)>, prewarm: u32| {
-                readback_sequence(frames, &[], size, None, prewarm, Duration::from_secs(120))
+                readback_sequence(frames, size, None, prewarm, Duration::from_secs(120))
             };
             let mut daytime = None;
             for (name, hour) in [("campfire-day", 15.0), ("campfire-night", 22.0)] {
@@ -1656,7 +1538,6 @@ mod tests {
     #[test]
     #[ignore = "requires a GPU; manual lighting evidence"]
     fn greyhaven_lighting_shots() {
-        use mmorpg_core::ZoneCommand;
         let Some(directory) = std::env::var_os("MMORPG_LIGHTING_SHOTS") else {
             return;
         };
@@ -1664,21 +1545,7 @@ mod tests {
         std::fs::create_dir_all(&directory).unwrap();
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
-            let content = greyhaven_vale::content();
-            let mut zone =
-                ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-            zone.add_player(1).unwrap();
-            zone.apply_command(1, 1, ZoneCommand::ChooseClass { class: 0, sex: 1 })
-                .unwrap();
-            zone.advance_tick().unwrap();
-            let projection = zone.snapshot_for_player(1).unwrap();
-            let scenery = greyhaven_vale_scenery();
-            let world = WorldScene::new(&scenery);
-            let now = Instant::now();
-            let mut presentation =
-                Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
-            presentation.set_reduced_motion(true);
-            presentation.push(projection, now).unwrap();
+            let (world, mut presentation, now) = greyhaven_presentation(true);
             let hub = presentation.camera_view(&mut OrbitCamera::default(), &world, now);
             let lights = world.frame(0.0, false, hub.eye, None).lighting.point_lights;
             let near = |light: &crate::environment::PointLight| CameraView {
@@ -1728,30 +1595,15 @@ mod tests {
             // (scripts/capture-browser-reference.py).
             let mut manifest = Vec::new();
             for (index, (name, hour, view)) in shots.enumerate() {
-                // Settle the trees' cross-fades at this view before the shot.
                 let now = now + Duration::from_secs(2 * index as u64);
-                for step in 0..4 {
-                    let _ = presentation.frame(
-                        &world,
-                        now - Duration::from_millis(250 * (4 - step)),
-                        view,
-                    );
-                }
-                let mut frame = presentation.frame(&world, now, view);
+                let mut frame = settled_frame(&mut presentation, &world, now, view);
                 if let Some(hour) = hour {
                     // The shot's hour sets the fog colour too, as in the browser capture
                     // (render-engine#102); the content's lights stay.
                     frame.lighting.set_hour(hour);
                 }
-                let pixels = readback(&frame, &[], view, size, None).await.unwrap();
-                image::save_buffer(
-                    directory.join(format!("re9-{name}.png")),
-                    &pixels,
-                    size[0],
-                    size[1],
-                    image::ExtendedColorType::Rgba8,
-                )
-                .unwrap();
+                let pixels = readback(&frame, view, size, None).await.unwrap();
+                save_png(&directory.join(format!("re9-{name}.png")), &pixels, size);
                 println!("saved re9-{name}.png");
                 manifest.push(serde_json::json!({
                     "name": name,
@@ -1778,7 +1630,6 @@ mod tests {
     #[test]
     #[ignore = "requires a GPU; scripts/smoke-native.py --review-shots runs this explicitly"]
     fn review_pose_shots() {
-        use mmorpg_core::ZoneCommand;
         let Some(directory) = std::env::var_os("MMORPG_REVIEW_SHOTS") else {
             return;
         };
@@ -1813,289 +1664,20 @@ mod tests {
         assert!(!views.is_empty(), "the review poses name no fixed pose");
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
-            let content = greyhaven_vale::content();
-            let mut zone =
-                ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-            zone.add_player(1).unwrap();
-            zone.apply_command(1, 1, ZoneCommand::ChooseClass { class: 0, sex: 1 })
-                .unwrap();
-            zone.advance_tick().unwrap();
-            let projection = zone.snapshot_for_player(1).unwrap();
-            let scenery = greyhaven_vale_scenery();
-            let world = WorldScene::new(&scenery);
-            let now = Instant::now();
-            let mut presentation =
-                Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
-            presentation.set_reduced_motion(true);
-            presentation.push(projection, now).unwrap();
+            let (world, mut presentation, now) = greyhaven_presentation(true);
             let size = [1440, 900];
             for (index, (name, view, hour)) in views.into_iter().enumerate() {
-                // Settle the levels of detail at this view before the shot.
                 let now = now + Duration::from_secs(2 * index as u64);
-                for step in 0..4 {
-                    let _ = presentation.frame(
-                        &world,
-                        now - Duration::from_millis(250 * (4 - step)),
-                        view,
-                    );
-                }
-                let mut frame = presentation.frame(&world, now, view);
+                let mut frame = settled_frame(&mut presentation, &world, now, view);
                 if let Some(hour) = hour {
                     // The sky, sun and fog at the pose's hour, as `greyhaven_lighting_shots`.
                     frame.lighting.set_hour(hour);
                 }
-                let pixels = readback(&frame, &[], view, size, None).await.unwrap();
+                let pixels = readback(&frame, view, size, None).await.unwrap();
                 let path = directory.join(format!("{name}.png"));
-                image::save_buffer(
-                    &path,
-                    &pixels,
-                    size[0],
-                    size[1],
-                    image::ExtendedColorType::Rgba8,
-                )
-                .unwrap();
+                save_png(&path, &pixels, size);
                 println!("saved {}", path.display());
             }
-        });
-    }
-
-    /// Water v2 evidence (#1530), in `MMORPG_WATER_SHOTS`: Greyhaven's shores by day and dusk,
-    /// the brook at its crossing and close up, a Stillwater panorama, the lake from under its
-    /// surface and at its waterline, each as `<shot>-before.png` (the water as before Water
-    /// v2: no waves, foam, caustics, local currents, reflections or underwater optics) and
-    /// `<shot>-after.png`, 1280×720 at the high preset; `dive-NNN.png`, a camera crossing
-    /// Stillwater's surface with the ripples moving; and `cost.json`, each shot's median GPU
-    /// time per pass and CPU prepare and encode over 60 frames before and after.
-    #[test]
-    #[ignore = "requires a GPU; manual water evidence"]
-    fn greyhaven_water_shots() {
-        use mmorpg_core::ZoneCommand;
-        let Some(directory) = std::env::var_os("MMORPG_WATER_SHOTS") else {
-            return;
-        };
-        let directory = std::path::PathBuf::from(directory);
-        std::fs::create_dir_all(&directory).unwrap();
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        runtime.block_on(async {
-            let content = greyhaven_vale::content();
-            let mut zone =
-                ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-            zone.add_player(1).unwrap();
-            zone.apply_command(1, 1, ZoneCommand::ChooseClass { class: 0, sex: 1 })
-                .unwrap();
-            zone.advance_tick().unwrap();
-            let projection = zone.snapshot_for_player(1).unwrap();
-            let scenery = greyhaven_vale_scenery();
-            let world = WorldScene::new(&scenery);
-            let start = Instant::now();
-            let mut presentation =
-                Presentation::new(1, scenery.clone(), Arc::clone(&content), start).unwrap();
-            presentation.set_reduced_motion(true);
-            presentation.push(projection, start).unwrap();
-            let lake = greyhaven_vale::stillwater_lake().surface as f32 / 100.;
-            let ground = |x: f32, z: f32| world.surface_y(x, z);
-            let at = |eye: [f32; 2], above: f32, target: [f32; 3]| {
-                debug_view([eye[0], ground(eye[0], eye[1]) + above, eye[1]], target)
-            };
-            let shots = [
-                (
-                    "shore-day",
-                    10.0,
-                    at([-63.5, -49.0], 1.9, [-82.0, lake, -56.0]),
-                ),
-                (
-                    "shore-dusk",
-                    18.3,
-                    at([-63.5, -49.0], 1.9, [-82.0, lake, -56.0]),
-                ),
-                ("bridge", 15.0, at([7.0, 29.0], 1.9, [0.0, 0.3, 32.0])),
-                (
-                    "brook-close",
-                    13.0,
-                    debug_view([-3.0, 1.7, 28.5], [-9.0, -0.1, 32.3]),
-                ),
-                (
-                    "lake-panorama",
-                    14.0,
-                    debug_view([-56.0, 33.0, -39.0], [-87.0, 11.0, -53.0]),
-                ),
-                (
-                    "under",
-                    13.0,
-                    debug_view([-82.0, lake - 1.4, -51.0], [-94.0, lake - 2.2, -57.0]),
-                ),
-                (
-                    "waterline",
-                    13.0,
-                    debug_view([-80.0, lake + 0.03, -50.0], [-95.0, lake, -58.0]),
-                ),
-            ];
-            let size = [1280, 720];
-            let instance = wgpu::Instance::default();
-            let adapter = instance.request_adapter(&Default::default()).await.unwrap();
-            let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-            let mut renderer = SceneRenderer::new(&adapter, format, size[0], size[1])
-                .await
-                .unwrap();
-            let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("water shots"),
-                size: wgpu::Extent3d {
-                    width: size[0],
-                    height: size[1],
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &[],
-            });
-            let target = texture.create_view(&Default::default());
-            let timed = renderer
-                .device
-                .features()
-                .contains(wgpu::Features::TIMESTAMP_QUERY);
-            if timed {
-                renderer.frame.enable_gpu_timing(&renderer.device);
-            }
-            let info = adapter.get_info();
-            println!(
-                "adapter={} backend={:?} driver={} {} gpu_timestamps={timed}",
-                info.name, info.backend, info.driver, info.driver_info
-            );
-            let save = |name: &str, pixels: &[u8]| {
-                image::save_buffer(
-                    directory.join(format!("{name}.png")),
-                    pixels,
-                    size[0],
-                    size[1],
-                    image::ExtendedColorType::Rgba8,
-                )
-                .unwrap();
-            };
-            let median = |values: &mut Vec<f64>| {
-                values.sort_by(f64::total_cmp);
-                values.get(values.len() / 2).copied().unwrap_or(f64::NAN)
-            };
-            let ms = |span: Duration| span.as_secs_f64() * 1e3;
-            let mut costs = Vec::new();
-            for (index, (name, hour, view)) in shots.into_iter().enumerate() {
-                let now = start + Duration::from_secs(2 * index as u64);
-                for step in 0..4 {
-                    let _ = presentation.frame(
-                        &world,
-                        now - Duration::from_millis(250 * (4 - step)),
-                        view,
-                    );
-                }
-                let mut frame = presentation.frame(&world, now, view);
-                frame.lighting.set_hour(hour);
-                let mut cost = serde_json::Map::new();
-                for (state, shown) in [("before", false), ("after", true)] {
-                    renderer.frame.show_water_effects(shown);
-                    let mut gpu = Vec::new();
-                    let mut prepare = Vec::new();
-                    let mut encode = Vec::new();
-                    let mut passes: Vec<(&str, Vec<f64>)> = Vec::new();
-                    for sample in 0..70 {
-                        renderer.render(&target, &frame, &[], view, None).unwrap();
-                        renderer
-                            .device
-                            .poll(wgpu::PollType::Wait {
-                                submission_index: None,
-                                timeout: Some(Duration::from_secs(120)),
-                            })
-                            .unwrap();
-                        if sample < 10 {
-                            continue;
-                        }
-                        let profile = renderer.frame.profile();
-                        prepare.push(ms(profile.prepare));
-                        encode.push(ms(profile.encode));
-                        let Some(spans) = renderer
-                            .frame
-                            .gpu_passes(&renderer.device, &renderer.queue)
-                            .unwrap()
-                        else {
-                            continue;
-                        };
-                        gpu.push(spans.iter().map(|(_, span)| span).sum());
-                        for (label, span) in spans {
-                            match passes.iter_mut().find(|(seen, _)| *seen == label) {
-                                Some((_, samples)) => samples.push(span),
-                                None => passes.push((label, vec![span])),
-                            }
-                        }
-                    }
-                    let pixels =
-                        texture_pixels(&renderer, &texture, size, Duration::from_secs(10)).unwrap();
-                    save(&format!("{name}-{state}"), &pixels);
-                    let passes: serde_json::Map<_, _> = passes
-                        .into_iter()
-                        .map(|(label, mut spans)| (label.to_owned(), median(&mut spans).into()))
-                        .collect();
-                    println!(
-                        "shot={name} {state} gpu_ms={:.3} prepare_ms={:.3} encode_ms={:.3} passes={}",
-                        median(&mut gpu),
-                        median(&mut prepare),
-                        median(&mut encode),
-                        serde_json::Value::Object(passes.clone()),
-                    );
-                    cost.insert(
-                        state.to_owned(),
-                        serde_json::json!({
-                            "gpuMs": median(&mut gpu),
-                            "prepareMs": median(&mut prepare),
-                            "encodeMs": median(&mut encode),
-                            "passes": passes,
-                        }),
-                    );
-                }
-                costs.push(serde_json::json!({
-                    "name": name,
-                    "hour": hour,
-                    "eye": view.eye,
-                    "target": view.target,
-                    "cost": cost,
-                }));
-            }
-            // A camera diving into Stillwater and up again, the ripples moving.
-            presentation.set_reduced_motion(false);
-            renderer.frame.show_water_effects(true);
-            const DIVE_FRAMES: usize = 96;
-            for index in 0..DIVE_FRAMES {
-                let phase = index as f32 / (DIVE_FRAMES - 1) as f32;
-                // From 1.2 m above the surface to 1.6 m under it and back.
-                let dive = (std::f32::consts::PI * phase).sin();
-                let view = debug_view(
-                    [
-                        -74.0 - 6.0 * phase,
-                        lake + 1.2 - 2.8 * dive,
-                        -48.0 - 3.0 * phase,
-                    ],
-                    [-95.0, lake - 0.8, -58.0],
-                );
-                let now = start + Duration::from_millis(60_000 + 40 * index as u64);
-                let mut frame = presentation.frame(&world, now, view);
-                frame.lighting.set_hour(13.0);
-                renderer.render(&target, &frame, &[], view, None).unwrap();
-                let pixels =
-                    texture_pixels(&renderer, &texture, size, Duration::from_secs(10)).unwrap();
-                save(&format!("dive-{index:03}"), &pixels);
-            }
-            let report = serde_json::json!({
-                "adapter": info.name,
-                "backend": format!("{:?}", info.backend),
-                "driver": format!("{} {}", info.driver, info.driver_info),
-                "size": size,
-                "shots": costs,
-            });
-            std::fs::write(
-                directory.join("cost.json"),
-                serde_json::to_string_pretty(&report).unwrap() + "\n",
-            )
-            .unwrap();
         });
     }
 
@@ -2109,7 +1691,6 @@ mod tests {
     #[test]
     #[ignore = "requires a GPU; manual review evidence"]
     fn review_walk_frames() {
-        use mmorpg_core::ZoneCommand;
         let (Some(directory), Some(path)) = (
             std::env::var_os("MMORPG_REVIEW_WALK"),
             std::env::var_os("MMORPG_REVIEW_WALK_PATH"),
@@ -2198,20 +1779,7 @@ mod tests {
         let count = (keys[keys.len() - 1].0 * fps).floor() as usize + 1;
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
-            let content = greyhaven_vale::content();
-            let mut zone =
-                ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-            zone.add_player(1).unwrap();
-            zone.apply_command(1, 1, ZoneCommand::ChooseClass { class: 0, sex: 1 })
-                .unwrap();
-            zone.advance_tick().unwrap();
-            let projection = zone.snapshot_for_player(1).unwrap();
-            let scenery = greyhaven_vale_scenery();
-            let world = WorldScene::new(&scenery);
-            let now = Instant::now();
-            let mut presentation =
-                Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
-            presentation.push(projection, now).unwrap();
+            let (world, mut presentation, now) = greyhaven_presentation(false);
             let frames = (0..count).map(|index| {
                 let seconds = index as f32 / fps;
                 let view = view_at(seconds);
@@ -2227,418 +1795,16 @@ mod tests {
                 size,
                 walk["antiAliasing"] == "taa",
                 |index, pixels| {
-                    image::save_buffer(
-                        directory.join(format!("frame-{index:04}.png")),
+                    save_png(
+                        &directory.join(format!("frame-{index:04}.png")),
                         &pixels,
-                        size[0],
-                        size[1],
-                        image::ExtendedColorType::Rgba8,
-                    )
-                    .unwrap();
+                        size,
+                    );
                 },
             )
             .await
             .unwrap();
             println!("saved {count} frames in {}", directory.display());
-        });
-    }
-
-    /// The render plan's phase 0 natively (#1698): Greyhaven at a few poses, at 1920 × 1080,
-    /// before (no ambient occlusion, bloom, sun glow or ambient life) and after, at each
-    /// preset. Writes `<pose>-<preset>-<before|after>.png` and `cost.json` (GPU time per pass and
-    /// CPU prepare and encode, medians of 60 frames) into `MMORPG_PHASE0_SHOTS`.
-    #[test]
-    #[ignore = "requires a GPU; manual render evidence"]
-    fn greyhaven_phase0_shots() {
-        greyhaven_phase_shots("MMORPG_PHASE0_SHOTS", 0);
-    }
-
-    /// The render plan's phase 1 natively (#1705): as [`greyhaven_phase0_shots`], before
-    /// (still foliage, cut-out edges, no backlight, flipped back faces, ungraded, no ambient
-    /// occlusion) and after, into `MMORPG_PHASE1_SHOTS`, at the Wolfrun ruins' key-art poses and
-    /// the woods. With `MMORPG_PHASE1_FEATURES=1` also each feature alone over the before
-    /// (`wind`, `backlight`, `coverage`, `grading`, `ssao`) and `ssao-rescale`: ambient
-    /// occlusion on while the render scale steps every 20 frames as the automatic scale does,
-    /// its slowest frame reported (render-engine #285).
-    #[test]
-    #[ignore = "requires a GPU; manual render evidence"]
-    fn greyhaven_phase1_shots() {
-        greyhaven_phase_shots("MMORPG_PHASE1_SHOTS", 1);
-    }
-
-    fn greyhaven_phase_shots(directory_variable: &str, phase: u8) {
-        use mmorpg_core::ZoneCommand;
-        use mmorpg_presentation::{
-            ambient_life::Kind,
-            quality::{GraphicsQuality, Occlusion, QualityPreset},
-        };
-        let Some(directory) = std::env::var_os(directory_variable) else {
-            return;
-        };
-        let features = std::env::var_os("MMORPG_PHASE1_FEATURES").is_some();
-        // A phase's states at one preset: its name, the preset drawn, whether the phase's
-        // effects show and whether the render scale steps.
-        type State = (&'static str, QualityPreset, bool, bool);
-        let states = |preset: QualityPreset| -> Vec<State> {
-            if phase == 0 {
-                return vec![
-                    ("before", preset, false, false),
-                    ("after", preset, true, false),
-                ];
-            }
-            let before = QualityPreset {
-                foliage_wind: false,
-                backlit_leaves: false,
-                alpha_to_coverage: false,
-                color_grading: false,
-                ambient_occlusion: Occlusion::Off,
-                ..preset
-            };
-            let mut states = vec![
-                ("before", before, false, false),
-                ("after", preset, true, false),
-            ];
-            if features {
-                states.extend([
-                    (
-                        "wind",
-                        QualityPreset {
-                            foliage_wind: true,
-                            ..before
-                        },
-                        true,
-                        false,
-                    ),
-                    (
-                        "backlight",
-                        QualityPreset {
-                            backlit_leaves: true,
-                            ..before
-                        },
-                        true,
-                        false,
-                    ),
-                    (
-                        "coverage",
-                        QualityPreset {
-                            alpha_to_coverage: true,
-                            ..before
-                        },
-                        true,
-                        false,
-                    ),
-                    (
-                        "grading",
-                        QualityPreset {
-                            color_grading: true,
-                            ..before
-                        },
-                        true,
-                        false,
-                    ),
-                    (
-                        "ssao",
-                        QualityPreset {
-                            ambient_occlusion: preset.ambient_occlusion,
-                            ..before
-                        },
-                        true,
-                        false,
-                    ),
-                    ("ssao-rescale", preset, true, true),
-                ]);
-            }
-            states
-        };
-        let directory = std::path::PathBuf::from(directory);
-        std::fs::create_dir_all(&directory).unwrap();
-        let only: Option<Vec<String>> = std::env::var("MMORPG_PHASE0_ONLY")
-            .ok()
-            .map(|names| names.split(',').map(str::to_owned).collect());
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        runtime.block_on(async {
-            let content = greyhaven_vale::content();
-            let mut zone =
-                ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-            zone.add_player(1).unwrap();
-            zone.apply_command(1, 1, ZoneCommand::ChooseClass { class: 0, sex: 1 })
-                .unwrap();
-            zone.advance_tick().unwrap();
-            let projection = zone.snapshot_for_player(1).unwrap();
-            let scenery = greyhaven_vale_scenery();
-            let world = WorldScene::new(&scenery);
-            let start = Instant::now();
-            let mut presentation =
-                Presentation::new(1, scenery.clone(), Arc::clone(&content), start).unwrap();
-            presentation.push(projection, start).unwrap();
-            let ground = |x: f32, z: f32| world.surface_y(x, z);
-            // The woods: the dust site nearest the Wolfrun approach, looking towards the sun.
-            let probe = presentation.frame(&world, start, debug_view([0.; 3], [1., 0., 0.]));
-            let woods = probe
-                .particle_sites
-                .life
-                .sites()
-                .iter()
-                .filter(|site| site.kind == Kind::Dust)
-                .min_by(|a, b| {
-                    let d = |s: &&mmorpg_presentation::ambient_life::Site| {
-                        (s.centre[0] + 110.).hypot(s.centre[2] - 20.)
-                    };
-                    d(a).total_cmp(&d(b))
-                })
-                .map(|site| [site.centre[0], site.centre[2]])
-                .unwrap();
-            let towards_sun = |hour: f32, eye: [f32; 2], above: f32| {
-                let sun = super::frame::DAY_CYCLE.to_sun(hour);
-                let flat = render_engine::glam::Vec2::new(sun.x, sun.z)
-                    .normalize_or(render_engine::glam::Vec2::X);
-                let y = ground(eye[0], eye[1]) + above;
-                debug_view(
-                    [eye[0], y, eye[1]],
-                    [eye[0] + flat.x * 30., y + 1.5, eye[1] + flat.y * 30.],
-                )
-            };
-            let phase1_shots = [
-                // The Wolfrun ruins' key art (#1693, `scripts/review-poses.json`) and the woods.
-                (
-                    "wolfrun-ruins-arch",
-                    17.6,
-                    debug_view([-76.5, 12.7, 47.7], [-92., 13., 47.6]),
-                ),
-                (
-                    "wolfrun-ruins-glade",
-                    12.5,
-                    debug_view([-100.5, 14.2, 55.2], [-84., 11.6, 44.5]),
-                ),
-                (
-                    "wolfrun-ruins-dusk",
-                    18.75,
-                    debug_view([-92.8, 12.7, 52.], [-101., 12.4, 46.6]),
-                ),
-                ("woods-golden", 17.4, towards_sun(17.4, woods, 1.8)),
-            ];
-            let phase0_shots = [
-                ("woods-golden", 17.4, towards_sun(17.4, woods, 1.8)),
-                ("woods-night", 22.5, towards_sun(10., woods, 1.8)),
-                (
-                    "stillwater-night",
-                    21.5,
-                    debug_view([-63.5, 13.74, -49.], [-82., 11.15, -56.]),
-                ),
-                (
-                    "barrowdown-cottage",
-                    10.,
-                    debug_view([521.5, 11., 642.], [516., 10.5, 636.5]),
-                ),
-                (
-                    "meadow-hillside",
-                    16.5,
-                    debug_view([530., 35., 640.], [750., 0., 620.]),
-                ),
-                // The Wolfrun ruins' glade at dusk (#1693): its authored fireflies.
-                (
-                    "wolfrun-ruins-dusk",
-                    18.75,
-                    debug_view([-92.8, 12.7, 52.], [-101., 12.4, 46.6]),
-                ),
-                (
-                    "wolfrun-ruins-glade",
-                    12.5,
-                    debug_view([-100.5, 14.2, 55.2], [-84., 11.6, 44.5]),
-                ),
-            ];
-            let shots: Vec<_> = if phase == 0 {
-                phase0_shots.into_iter().collect()
-            } else {
-                phase1_shots.into_iter().collect()
-            };
-            let size = [1920, 1080];
-            let instance = wgpu::Instance::default();
-            let adapter = instance.request_adapter(&Default::default()).await.unwrap();
-            let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-            let mut renderer = SceneRenderer::new(&adapter, format, size[0], size[1])
-                .await
-                .unwrap();
-            let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("phase 0 shots"),
-                size: wgpu::Extent3d {
-                    width: size[0],
-                    height: size[1],
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &[],
-            });
-            let target = texture.create_view(&Default::default());
-            let timed = renderer
-                .device
-                .features()
-                .contains(wgpu::Features::TIMESTAMP_QUERY);
-            if timed {
-                renderer.frame.enable_gpu_timing(&renderer.device);
-            }
-            let info = adapter.get_info();
-            println!(
-                "adapter={} backend={:?} driver={} {} gpu_timestamps={timed}",
-                info.name, info.backend, info.driver, info.driver_info
-            );
-            let median = |values: &mut Vec<f64>| {
-                values.sort_by(f64::total_cmp);
-                values.get(values.len() / 2).copied().unwrap_or(f64::NAN)
-            };
-            let ms = |span: Duration| span.as_secs_f64() * 1e3;
-            let mut costs = Vec::new();
-            // One presentation clock through every render, so the particles always step forwards.
-            let mut clock = 0u64;
-            for (name, hour, view) in shots {
-                if only
-                    .as_ref()
-                    .is_some_and(|only| !only.iter().any(|o| o == name))
-                {
-                    continue;
-                }
-                let mut cost = serde_json::Map::new();
-                for quality in GraphicsQuality::ALL {
-                    for (state, preset, shown, rescale) in states(*quality.preset()) {
-                        let scale = preset.render_scale as f32;
-                        renderer.set_quality(&crate::settings::Graphics {
-                            quality,
-                            preset,
-                            render_scale: RenderScale::Fixed(scale),
-                            temporal_anti_aliasing: false,
-                        });
-                        if phase == 0 {
-                            renderer.frame.show_phase0(shown);
-                        } else {
-                            renderer.frame.show_phase1(shown);
-                        }
-                        let mut gpu = Vec::new();
-                        let mut prepare = Vec::new();
-                        let mut encode = Vec::new();
-                        let mut wall = Vec::new();
-                        let mut passes: Vec<(&str, Vec<f64>)> = Vec::new();
-                        for sample in 0..300 {
-                            // The first 240 frames (4 s) let the art stream in and the ambient
-                            // life populate; the last 60 are measured.
-                            clock += 1;
-                            let at = start + Duration::from_millis(1000 / 60 * clock);
-                            let mut frame = presentation.frame(&world, at, view);
-                            frame.lighting.set_hour(hour);
-                            if sample == 0 {
-                                // Every art the pose draws, uploaded before the first frame.
-                                for _ in 0..20 {
-                                    let deadline = Instant::now() + Duration::from_secs(5);
-                                    if renderer.frame.preload(&frame, deadline) {
-                                        break;
-                                    }
-                                }
-                            }
-                            if rescale && sample >= 240 && sample % 20 == 0 {
-                                // The automatic scale's steps (render-engine #285's rebuilds).
-                                let steps = [1., 0.85, 0.7, 0.85];
-                                renderer.frame.set_quality(
-                                    &preset,
-                                    RenderScale::Fixed(scale * steps[sample / 20 % 4]),
-                                    false,
-                                );
-                            }
-                            let began = Instant::now();
-                            renderer.render(&target, &frame, &[], view, None).unwrap();
-                            renderer
-                                .device
-                                .poll(wgpu::PollType::Wait {
-                                    submission_index: None,
-                                    timeout: Some(Duration::from_secs(120)),
-                                })
-                                .unwrap();
-                            if sample < 240 {
-                                continue;
-                            }
-                            let profile = renderer.frame.profile();
-                            prepare.push(ms(profile.prepare));
-                            wall.push(ms(began.elapsed()));
-                            encode.push(ms(profile.encode));
-                            let Some(spans) = renderer
-                                .frame
-                                .gpu_passes(&renderer.device, &renderer.queue)
-                                .unwrap()
-                            else {
-                                continue;
-                            };
-                            gpu.push(spans.iter().map(|(_, span)| span).sum());
-                            for (label, span) in spans {
-                                match passes.iter_mut().find(|(seen, _)| *seen == label) {
-                                    Some((_, samples)) => samples.push(span),
-                                    None => passes.push((label, vec![span])),
-                                }
-                            }
-                        }
-                        let pixels =
-                            texture_pixels(&renderer, &texture, size, Duration::from_secs(10))
-                                .unwrap();
-                        image::save_buffer(
-                            directory.join(format!("{name}-{}-{state}.png", quality.name())),
-                            &pixels,
-                            size[0],
-                            size[1],
-                            image::ExtendedColorType::Rgba8,
-                        )
-                        .unwrap();
-                        let passes: serde_json::Map<_, _> = passes
-                            .into_iter()
-                            .map(|(label, mut spans)| (label.to_owned(), median(&mut spans).into()))
-                            .collect();
-                        let (life, sites) = renderer.frame.ambient_life();
-                        let wall_max = wall.iter().copied().fold(0., f64::max);
-                        let gpu_max = gpu.iter().copied().fold(0., f64::max);
-                        println!(
-                            "shot={name} {} {state} wall_ms={:.3} wall_max_ms={wall_max:.3} gpu_ms={:.3} gpu_max_ms={gpu_max:.3} prepare_ms={:.3} encode_ms={:.3} life_emitters={life} sites={sites} passes={}",
-                            quality.name(),
-                            median(&mut wall),
-                            median(&mut gpu),
-                            median(&mut prepare),
-                            median(&mut encode),
-                            serde_json::Value::Object(passes.clone()),
-                        );
-                        cost.insert(
-                            format!("{}-{state}", quality.name()),
-                            serde_json::json!({
-                                "gpuMs": median(&mut gpu),
-                                "prepareMs": median(&mut prepare),
-                                "wallMs": median(&mut wall),
-                                "wallMaxMs": wall_max,
-                                "gpuMaxMs": gpu_max,
-                                "encodeMs": median(&mut encode),
-                                "ambientLifeEmitters": life,
-                                "passes": passes,
-                            }),
-                        );
-                    }
-                }
-                costs.push(serde_json::json!({
-                    "name": name,
-                    "hour": hour,
-                    "eye": view.eye,
-                    "target": view.target,
-                    "cost": cost,
-                }));
-            }
-            let report = serde_json::json!({
-                "adapter": info.name,
-                "backend": format!("{:?}", info.backend),
-                "driver": format!("{} {}", info.driver, info.driver_info),
-                "size": size,
-                "shots": costs,
-            });
-            std::fs::write(
-                directory.join("cost.json"),
-                serde_json::to_string_pretty(&report).unwrap() + "\n",
-            )
-            .unwrap();
         });
     }
 
@@ -2711,16 +1877,9 @@ mod tests {
                 // The bend eases in over the wind-up; shoot it at the contact.
                 let frame = presentation.frame(&world, now, view);
                 let size = [960, 720];
-                let pixels = readback(&frame, &[], view, size, None).await.unwrap();
+                let pixels = readback(&frame, view, size, None).await.unwrap();
                 let path = directory.join(format!("strike-{name}.png"));
-                image::save_buffer(
-                    &path,
-                    &pixels,
-                    size[0],
-                    size[1],
-                    image::ExtendedColorType::Rgba8,
-                )
-                .unwrap();
+                save_png(&path, &pixels, size);
                 println!("saved {}", path.display());
             }
         });
@@ -2863,287 +2022,12 @@ mod tests {
                     };
                     let frame = presentation.frame(&world, now, view);
                     let size = [960, 720];
-                    let pixels = readback(&frame, &[], view, size, None).await.unwrap();
+                    let pixels = readback(&frame, view, size, None).await.unwrap();
                     let path = directory.join(format!("{name}-{view_name}.png"));
-                    image::save_buffer(
-                        &path,
-                        &pixels,
-                        size[0],
-                        size[1],
-                        image::ExtendedColorType::Rgba8,
-                    )
-                    .unwrap();
+                    save_png(&path, &pixels, size);
                     println!("saved {}", path.display());
                 }
             }
-        });
-    }
-
-    /// Close-up garment evidence (#1053): the viewer's male Warden in its class outfit and
-    /// plates (or the class whose code is `MMORPG_GARMENT_CLASS`: 1 draws the Ranger in the
-    /// garment library, #1338) and Tanner Hilda Brook in her skirt and belt, from the front and
-    /// the side, as `<unit>-<side>.png` in `MMORPG_GARMENT_SHOTS`.
-    #[test]
-    #[ignore = "requires a GPU; manual garment-fit evidence"]
-    fn garment_fit_shots() {
-        use mmorpg_core::{EntityKind, PlayerClass, ZoneCommand};
-        let Some(directory) = std::env::var_os("MMORPG_GARMENT_SHOTS") else {
-            return;
-        };
-        let class = std::env::var("MMORPG_GARMENT_CLASS")
-            .ok()
-            .and_then(|code| code.parse().ok())
-            .and_then(PlayerClass::from_code)
-            .unwrap_or(PlayerClass::Warden);
-        let directory = std::path::PathBuf::from(directory);
-        std::fs::create_dir_all(&directory).unwrap();
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        runtime.block_on(async {
-            let content = greyhaven_vale::content();
-            let mut zone =
-                ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-            zone.add_player(1).unwrap();
-            let choice = ZoneCommand::ChooseClass {
-                class: class.code(),
-                sex: 1,
-            };
-            zone.apply_command(1, 1, choice).unwrap();
-            zone.advance_tick().unwrap();
-            let projection = zone.snapshot_for_player(1).unwrap();
-            let units: Vec<(&str, [f32; 3])> = projection
-                .entities
-                .iter()
-                .filter_map(|unit| {
-                    let name = match (unit.kind, unit.id) {
-                        (EntityKind::Player, 1) => class.name(),
-                        (EntityKind::Npc, 2) => "hilda",
-                        _ => return None,
-                    };
-                    Some((
-                        name,
-                        mmorpg_presentation::geometry::position_f32(unit.position),
-                    ))
-                })
-                .collect();
-            let scenery = greyhaven_vale_scenery();
-            let world = WorldScene::new(&scenery);
-            let now = Instant::now();
-            let mut presentation =
-                Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
-            presentation.set_reduced_motion(true);
-            // The class's own headwear, as a new character starts.
-            presentation.set_default_appearance(class);
-            presentation.push(projection, now).unwrap();
-            let size = [960, 960];
-            let mut index = 0;
-            let mut manifest = Vec::new();
-            for (name, at) in units {
-                for (side, offset) in [("front", [0.3, 0.0, 1.7]), ("side", [1.7, 0.0, 0.3])] {
-                    for (sign, label) in [(1.0f32, ""), (-1.0, "-back")] {
-                        let view = CameraView {
-                            field_of_view_degrees: 60.0,
-                            eye: [
-                                at[0] + sign * offset[0],
-                                at[1] + 1.3,
-                                at[2] + sign * offset[2],
-                            ],
-                            target: [at[0], at[1] + 0.85, at[2]],
-                        };
-                        index += 1;
-                        let now = now + Duration::from_secs(2 * index);
-                        for step in 0..4 {
-                            let _ = presentation.frame(
-                                &world,
-                                now - Duration::from_millis(250 * (4 - step)),
-                                view,
-                            );
-                        }
-                        let frame = presentation.frame(&world, now, view);
-                        let pixels = readback(&frame, &[], view, size, None).await.unwrap();
-                        let path = directory.join(format!("{name}-{side}{label}.png"));
-                        image::save_buffer(
-                            &path,
-                            &pixels,
-                            size[0],
-                            size[1],
-                            image::ExtendedColorType::Rgba8,
-                        )
-                        .unwrap();
-                        println!("saved {}", path.display());
-                        manifest.push(serde_json::json!({
-                            "name": format!("{name}-{side}{label}"),
-                            "hour": frame.lighting.hour,
-                            "fieldOfViewDegrees": view.field_of_view_degrees,
-                            "eye": view.eye,
-                            "target": view.target,
-                        }));
-                    }
-                }
-            }
-            let manifest = serde_json::json!({ "size": size, "shots": manifest });
-            std::fs::write(
-                directory.join("views.json"),
-                serde_json::to_string_pretty(&manifest).unwrap() + "\n",
-            )
-            .unwrap();
-        });
-    }
-
-    /// Dressed figures at their levels of detail (#1735): the male Ranger, the Warden in plate
-    /// and a farmer on the Outpost plaza, each shot near (lod0), just past the body chain's
-    /// first switch and past its last, at their authored levels and again at lod0, cropped
-    /// round the figure and enlarged without filtering, as
-    /// `<figure>-<near|switch|far>-<lods|lod0>.png` in `MMORPG_FIGURE_LOD_SHOTS`.
-    #[test]
-    #[ignore = "requires a GPU; manual level-of-detail evidence"]
-    fn figure_lod_shots() {
-        use mmorpg_core::{EntityKind, EntitySnapshot, PlayerClass, ZoneCommand};
-        use mmorpg_presentation::units::imported::Resident;
-        let Some(directory) = std::env::var_os("MMORPG_FIGURE_LOD_SHOTS") else {
-            return;
-        };
-        let directory = std::path::PathBuf::from(directory);
-        std::fs::create_dir_all(&directory).unwrap();
-        let descriptor: serde_json::Value = serde_json::from_str(
-            &std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(
-                "../../web/public/characters/humanoid.body.male/humanoid-body-male.lods.json",
-            ))
-            .unwrap(),
-        )
-        .unwrap();
-        let chain = mmorpg_presentation::lod::body_lods(&descriptor, "default").unwrap();
-        let fov: f32 = 50.;
-        let tan = (f64::from(fov).to_radians() / 2.).tan();
-        // Where a level ends on the high preset: its threshold's distance.
-        let ends = |level: usize| chain.radius / (chain.levels[level].1 * tan);
-        let last = chain.levels.len() - 2;
-        let distances = [
-            ("near", 4.),
-            ("switch", ends(0) * 1.12),
-            ("far", ends(last) * 1.25),
-        ];
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        runtime.block_on(async {
-            let content = greyhaven_vale::content();
-            let mut zone =
-                ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-            for (player, class) in [(1, PlayerClass::Ranger), (2, PlayerClass::Warden)] {
-                zone.add_player(player).unwrap();
-                zone.apply_command(
-                    player,
-                    1,
-                    ZoneCommand::ChooseClass {
-                        class: class.code(),
-                        sex: 0,
-                    },
-                )
-                .unwrap();
-            }
-            zone.advance_tick().unwrap();
-            let mut projection = zone.snapshot_for_player(1).unwrap();
-            let scenery = greyhaven_vale_scenery();
-            let world = WorldScene::new(&scenery);
-            let farmer = content
-                .npcs()
-                .iter()
-                .find(|npc| Resident::of_name(&npc.name) == Some(Resident::Farmer))
-                .unwrap();
-            let ranger = projection
-                .entities
-                .iter()
-                .find(|unit| unit.kind == EntityKind::Player && unit.id == 1)
-                .cloned()
-                .unwrap();
-            projection
-                .entities
-                .retain(|unit| unit.kind == EntityKind::Player);
-            projection.entities.push(EntitySnapshot {
-                kind: EntityKind::Npc,
-                id: farmer.id.get(),
-                appearance: farmer.id.get(),
-                ..ranger.clone()
-            });
-            // Side by side on the plaza, four metres apart, on the ground.
-            let metre = mmorpg_core::UNITS_PER_METRE;
-            let lift =
-                ranger.position[1] - scenery.ground_at(ranger.position[0], ranger.position[2]);
-            let mut figures = Vec::new();
-            for (index, unit) in projection.entities.iter_mut().enumerate() {
-                let [x, z] = [(index as i32 - 1) * 4 * metre, 8 * metre];
-                unit.position = [x, scenery.ground_at(x, z) + lift, z];
-                unit.facing = 0;
-                let name = match unit.kind {
-                    EntityKind::Npc => "farmer",
-                    _ if unit.id == 1 => "ranger",
-                    _ => "warden",
-                };
-                figures.push((
-                    name,
-                    mmorpg_presentation::geometry::position_f32(unit.position),
-                ));
-            }
-            projection.entities.sort_by_key(|unit| (unit.kind, unit.id));
-            let now = Instant::now();
-            let mut presentation =
-                Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
-            presentation.set_reduced_motion(true);
-            presentation.push(projection, now).unwrap();
-            let size = [1280_u32, 720];
-            let mut index = 0;
-            for (name, at) in figures {
-                for (label, distance) in distances {
-                    let distance = distance as f32;
-                    let centre = [at[0], at[1] + chain.centre[1] as f32, at[2]];
-                    // From the front and a little above, the figure at the frame's centre.
-                    let view = CameraView {
-                        field_of_view_degrees: fov,
-                        eye: [
-                            centre[0],
-                            centre[1] + distance * 0.25,
-                            centre[2] + distance * 0.97,
-                        ],
-                        target: centre,
-                    };
-                    for (levels, drawn) in [(true, "lods"), (false, "lod0")] {
-                        crate::presentation::review_figure_lods(levels);
-                        index += 1;
-                        let now = now + Duration::from_secs(2 * index);
-                        for step in 0..4 {
-                            let _ = presentation.frame(
-                                &world,
-                                now - Duration::from_millis(250 * (4 - step)),
-                                view,
-                            );
-                        }
-                        let frame = presentation.frame(&world, now, view);
-                        let pixels = readback(&frame, &[], view, size, None).await.unwrap();
-                        let image = image::RgbaImage::from_raw(size[0], size[1], pixels).unwrap();
-                        // The sphere's projected diameter and a margin, enlarged to 512 px.
-                        let across = (chain.radius / (f64::from(distance) * tan)
-                            * f64::from(size[1])
-                            * 1.1) as u32;
-                        let across = across.clamp(16, size[1]);
-                        let crop = image::imageops::crop_imm(
-                            &image,
-                            (size[0] - across) / 2,
-                            (size[1] - across) / 2,
-                            across,
-                            across,
-                        )
-                        .to_image();
-                        let crop = image::imageops::resize(
-                            &crop,
-                            512,
-                            512,
-                            image::imageops::FilterType::Nearest,
-                        );
-                        let path = directory.join(format!("{name}-{label}-{drawn}.png"));
-                        crop.save(&path).unwrap();
-                        println!("saved {} ({distance:.1} m)", path.display());
-                    }
-                }
-            }
-            crate::presentation::review_figure_lods(true);
         });
     }
 
@@ -3154,7 +2038,8 @@ mod tests {
     #[test]
     #[ignore = "requires a GPU; manual resident evidence"]
     fn resident_shots() {
-        use mmorpg_core::{EntityFlags, EntityKind, EntitySnapshot, ZoneCommand, redbrand_depths};
+        use mmorpg_core::{EntityFlags, EntityKind, EntitySnapshot, ZoneCommand};
+        use mmorpg_greyhaven::redbrand_depths;
         use mmorpg_presentation::units::imported::Resident;
         use strum::VariantArray;
         let Some(directory) = std::env::var_os("MMORPG_RESIDENT_SHOTS") else {
@@ -3296,16 +2181,9 @@ mod tests {
                         );
                     }
                     let frame = presentation.frame(&world, now, view);
-                    let pixels = readback(&frame, &[], view, size, None).await.unwrap();
+                    let pixels = readback(&frame, view, size, None).await.unwrap();
                     let path = directory.join(format!("{name}.png"));
-                    image::save_buffer(
-                        &path,
-                        &pixels,
-                        size[0],
-                        size[1],
-                        image::ExtendedColorType::Rgba8,
-                    )
-                    .unwrap();
+                    save_png(&path, &pixels, size);
                     println!("saved {}", path.display());
                     manifest.push(serde_json::json!({
                         "name": name,
@@ -3333,30 +2211,7 @@ mod tests {
 
     impl Recorder {
         async fn new(size: [u32; 2]) -> Self {
-            let instance = wgpu::Instance::default();
-            let adapter = instance.request_adapter(&Default::default()).await.unwrap();
-            let renderer = SceneRenderer::new(
-                &adapter,
-                wgpu::TextureFormat::Rgba8UnormSrgb,
-                size[0],
-                size[1],
-            )
-            .await
-            .unwrap();
-            let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("combat video"),
-                size: wgpu::Extent3d {
-                    width: size[0],
-                    height: size[1],
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8UnormSrgb,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &[],
-            });
+            let (renderer, texture) = offscreen(size).await.unwrap();
             let target = texture.create_view(&Default::default());
             Self {
                 renderer,
@@ -3368,7 +2223,7 @@ mod tests {
 
         fn shoot(&mut self, frame: &WorldFrame, camera: CameraView) -> Vec<u8> {
             self.renderer
-                .render(&self.target, frame, &[], camera, None)
+                .render(&self.target, frame, camera, None)
                 .unwrap();
             texture_pixels(
                 &self.renderer,
@@ -4245,7 +3100,7 @@ mod tests {
                                 // The Brute's case (#1770) faces the Brute alone of its family.
                                 && (act != Monster(mmorpg_core::CreatureFamily::Redbrand)
                                     || template.id
-                                        == mmorpg_core::greyhaven_vale::units::templates::REDBRAND_BRUTE)
+                                        == mmorpg_greyhaven::greyhaven_vale::units::templates::REDBRAND_BRUTE)
                                 && (matches!(act, Struck(..))
                                     || matches!(
                                         template.behaviour,
@@ -4340,7 +3195,7 @@ mod tests {
                         .terrain()
                         .map_or(0, |terrain| terrain.height_at(x, z))
                         .max(
-                            mmorpg_core::greyhaven_vale::landscape_rock_top([x, z])
+                            mmorpg_greyhaven::greyhaven_vale::landscape_rock_top([x, z])
                                 .unwrap_or(i32::MIN),
                         );
                     [x, ground, z]
@@ -4350,10 +3205,7 @@ mod tests {
                 let gap = match act {
                     Directed(_) => 110,
                     Cleave => 130,
-                    Chain => std::env::var("MMORPG_COMBAT_GAP")
-                        .ok()
-                        .and_then(|g| g.parse().ok())
-                        .unwrap_or(130),
+                    Chain => 130,
                     Running => 650,
                     Shot => 600,
                     Jump | Roll | Land | Recover | Death | Beast | Monster(_) | Raise | Rim
@@ -5479,710 +4331,282 @@ mod tests {
         });
     }
 
-    /// Projected looks evidence (#1371): four Arcanists (bare-headed in their outfit) in a row, a man
-    /// and a woman each in the
-    /// default look and in a chosen one (hair, colour, face and cosmetic morphs), as everyone
-    /// sees them through the projection, as `looks-row.png` and a close-up of each in
-    /// `MMORPG_APPEARANCE_SHOTS`.
+    /// The `greyhaven-monsters` creatures at the shipped game camera (#1962): the Hill Ogre and a
+    /// Mirefin Lurker before a Warden, and a Necromancer's raised skeleton, each as
+    /// `<creature>/native.png` in `MMORPG_CREATURE_SHOTS`, 1440×900 at noon. Beside it lie the
+    /// projections that led there and the camera, as the combat-mark recordings, so
+    /// `scripts/review-shots.py --combat-recordings DIR --still` draws the same moment in both
+    /// browser renderers.
     #[test]
-    #[ignore = "requires a GPU; manual appearance evidence"]
-    fn appearance_shots() {
+    #[ignore = "requires a GPU; manual creature material evidence"]
+    fn creature_shots() {
         use mmorpg_core::{
-            Appearance, ClassChoice, Face, HairColour, HairStyle, Physique, PhysiqueParam,
-            PlayerClass, Sex,
+            CharacterId, CharacterRecord, ClassChoice, PLAYER_HALF_EXTENTS_UNITS, PlayerClass, Sex,
+            ZoneCommand,
         };
-        let Some(directory) = std::env::var_os("MMORPG_APPEARANCE_SHOTS") else {
+        use mmorpg_greyhaven::greyhaven_vale::units::templates;
+        let Some(directory) = std::env::var_os("MMORPG_CREATURE_SHOTS") else {
             return;
         };
         let directory = std::path::PathBuf::from(directory);
-        std::fs::create_dir_all(&directory).unwrap();
-        // `MMORPG_APPEARANCE_CLASS` (a class code) dresses them in another class: 0 the Warden,
-        // sword in hand, shows her weapons at the man's world size.
-        let class = std::env::var("MMORPG_APPEARANCE_CLASS")
-            .ok()
-            .and_then(|code| code.parse().ok())
-            .and_then(PlayerClass::from_code)
-            .unwrap_or(PlayerClass::Arcanist);
-        let chosen = |hair, hair_colour, face, glutes| Appearance {
-            physique: Physique::NEUTRAL
-                .with(PhysiqueParam::GluteFullness, glutes)
-                .unwrap()
-                .with(PhysiqueParam::JawWidth, 8_500)
-                .unwrap(),
-            hair,
-            hair_colour,
-            face: Face::from_codes(face).unwrap(),
-            ..Appearance::DEFAULT
-        };
-        let looks = [
-            ("man-default", Sex::Male, Appearance::DEFAULT),
-            (
-                "man-chosen",
-                Sex::Male,
-                chosen(HairStyle::Long, HairColour::Blond, [1, 2, 1, 1], 5_000),
-            ),
-            ("woman-default", Sex::Female, Appearance::DEFAULT),
-            (
-                "woman-chosen",
-                Sex::Female,
-                chosen(HairStyle::Long, HairColour::Black, [2, 1, 0, 1], 9_000),
-            ),
-        ];
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
             let content = greyhaven_vale::content();
-            let mut zone =
-                ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-            for (index, (_, sex, look)) in looks.iter().enumerate() {
-                let player = u32::try_from(index).unwrap() + 1;
-                let choice = ClassChoice { class, sex: *sex };
-                zone.create_character(player, choice).unwrap();
-                zone.customize_appearance(player, *look).unwrap();
-            }
-            // In a row along x, 1.3 m apart, all facing +z.
-            let mut state = zone.snapshot().unwrap();
-            let origin = state.players[0].position;
-            for (index, player) in state.players.iter_mut().enumerate() {
-                // 130 units: 1.3 m.
-                let along = 130. * index as f32;
-                player.position = [origin[0] + along, origin[1], origin[2]];
-                player.facing = 0;
-                // Weapons in hand.
-                player.combat.weapon_drawn = true;
-            }
-            let zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
-            let projection = zone.snapshot_for_player(1).unwrap();
-            let at = |id: u32| {
-                let unit = projection
-                    .entities
-                    .iter()
-                    .find(|unit| unit.id == id)
-                    .expect("every player is projected");
-                mmorpg_presentation::geometry::position_f32(unit.position)
-            };
             let scenery = greyhaven_vale_scenery();
             let world = WorldScene::new(&scenery);
-            let now = Instant::now();
-            let mut presentation =
-                Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
-            presentation.set_reduced_motion(true);
-            presentation.push(projection.clone(), now).unwrap();
-            let (first, last) = (at(1), at(4));
-            let centre = std::array::from_fn::<f32, 3, _>(|i| (first[i] + last[i]) / 2.);
-            let mut shots = vec![(
-                "looks-row".to_owned(),
-                [1600, 900],
-                CameraView {
-                    field_of_view_degrees: 45.0,
-                    eye: [centre[0], centre[1] + 1.2, centre[2] + 5.2],
-                    target: [centre[0], centre[1] + 0.6, centre[2]],
-                },
-            )];
-            // From their right front: the right hands and what they hold.
-            shots.push((
-                "looks-row-right".to_owned(),
-                [1600, 900],
-                CameraView {
-                    field_of_view_degrees: 45.0,
-                    eye: [first[0] - 2.6, centre[1] + 1.0, centre[2] + 3.2],
-                    target: [centre[0], centre[1] + 0.3, centre[2]],
-                },
-            ));
-            for (index, (name, _, _)) in looks.iter().enumerate() {
-                let head = at(u32::try_from(index).unwrap() + 1);
-                shots.push((
-                    format!("{name}-face"),
-                    [800, 800],
-                    CameraView {
-                        field_of_view_degrees: 30.0,
-                        eye: [head[0], head[1] + 0.75, head[2] + 0.95],
-                        target: [head[0], head[1] + 0.68, head[2]],
+            let spawn = |template, id: Option<u32>| {
+                content
+                    .creature_spawns()
+                    .iter()
+                    .find(|spawn| {
+                        spawn.template == template && id.is_none_or(|id| spawn.id.get() == id)
+                    })
+                    .expect("the creature spawns in the vale")
+                    .position
+            };
+            let [ogre_x, ogre_z] = spawn(templates::HILL_OGRE, None);
+            // Lurker 800 stands on Eastwater Fen's wet ground; most others swim.
+            let [lurker_x, lurker_z] = spawn(templates::MIREFIN_LURKER, Some(800));
+            let warden = PlayerClass::Warden;
+            for (name, class, [x, z], facing, ticks) in [
+                ("hill-ogre", warden, [ogre_x + 60, ogre_z - 420], 0, 20),
+                (
+                    "mirefin-lurker",
+                    warden,
+                    [lurker_x - 220, lurker_z - 130],
+                    16_384,
+                    20,
+                ),
+                // On Millbrook Farm's flat yard, once the skeleton has risen behind its master.
+                ("skeleton", PlayerClass::Necromancer, [6_900, 4_400], 0, 200),
+            ] {
+                let case = directory.join(name);
+                std::fs::create_dir_all(&case).unwrap();
+                let mut zone =
+                    ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+                let mut record = CharacterRecord::fresh(
+                    ZoneId::new(1),
+                    Arc::clone(&content),
+                    ClassChoice {
+                        class,
+                        sex: Sex::Male,
                     },
-                ));
-            }
-            for (index, (name, size, view)) in shots.into_iter().enumerate() {
-                let now = now + Duration::from_secs(2 * (index as u64 + 1));
-                for step in 0..4 {
-                    let _ = presentation.frame(
-                        &world,
-                        now - Duration::from_millis(250 * (4 - step)),
-                        view,
-                    );
-                }
-                let frame = presentation.frame(&world, now, view);
-                let pixels = readback(&frame, &[], view, size, None).await.unwrap();
-                let path = directory.join(format!("native-{}-{name}.png", class.name()));
-                image::save_buffer(
-                    &path,
-                    &pixels,
-                    size[0],
-                    size[1],
-                    image::ExtendedColorType::Rgba8,
+                    CharacterId::new(name.to_owned()).unwrap(),
                 )
                 .unwrap();
+                record.level = 10;
+                record
+                    .quests
+                    .taught
+                    .insert(mmorpg_core::ability::ids::RAISE_SKELETON);
+                record.location.position = [x, zone.stand_y(x, z, PLAYER_HALF_EXTENTS_UNITS), z];
+                record.location.facing = facing;
+                zone.admit_character(1, &record).unwrap();
+                if class == PlayerClass::Necromancer {
+                    zone.apply_command(
+                        1,
+                        1,
+                        ZoneCommand::UseAbility {
+                            ability: mmorpg_core::ability::ids::RAISE_SKELETON.get(),
+                            target: None,
+                            facing: Some(facing),
+                        },
+                    )
+                    .unwrap();
+                }
+                let start = Instant::now();
+                let mut presentation =
+                    Presentation::new(1, scenery.clone(), Arc::clone(&content), start).unwrap();
+                presentation.set_reduced_motion(true);
+                let mut camera = OrbitCamera::default();
+                camera.look_along(f32::from(facing) / 65_536. * std::f32::consts::TAU);
+                let mut shot = None;
+                for tick in 0..ticks {
+                    zone.advance_tick().unwrap();
+                    let projection = zone.snapshot_for_player(1).unwrap();
+                    let packed = mmorpg_protocol::pack_snapshot(&projection).unwrap();
+                    std::fs::write(case.join(format!("{tick:03}.bin")), packed.payload).unwrap();
+                    let focus = mmorpg_presentation::geometry::position_f32(
+                        projection.entities[0].position,
+                    );
+                    let view = camera.view_above_ground(focus, |x, z| world.surface_y(x, z));
+                    let now = start + Duration::from_secs_f64(f64::from(tick) / 60.);
+                    presentation.push(projection, now).unwrap();
+                    shot = Some((presentation.frame(&world, now, view), view));
+                }
+                let (mut frame, view) = shot.unwrap();
+                frame.lighting.set_hour(12.);
+                std::fs::write(
+                    case.join("camera.json"),
+                    serde_json::json!({
+                        "eye": view.eye,
+                        "target": view.target,
+                        "fov": view.field_of_view_degrees,
+                    })
+                    .to_string(),
+                )
+                .unwrap();
+                let size = [1440, 900];
+                let pixels = readback(&frame, view, size, None).await.unwrap();
+                let path = case.join("native.png");
+                save_png(&path, &pixels, size);
                 println!("saved {}", path.display());
             }
         });
     }
 
-    /// Hair evidence (#1373): four men and four women in a row, each in a fitted nondefault
-    /// hairstyle, colour and facial hair (the hair kit's, the woman's own and the textured kit's in
-    /// either fit), as everyone sees them through the projection: `hair-row.png`, and a front and
-    /// a back close-up of each head, in `MMORPG_HAIR_SHOTS`. `MMORPG_APPEARANCE_CLASS` dresses them
-    /// in another class: 0 the Warden, whose plate helm hides the hair and keeps the beard. Then
-    /// one man and one woman walk a few metres (`walk-<body>.mp4`, side and back views, needs
-    /// `ffmpeg`) so the hair and braids follow the animation.
+    /// A Young Boar and a Brown Bear watched as they wander, then fought to their deaths by a
+    /// Warden who runs from them once (#1979), at the shipped game camera at noon:
+    /// `<beast>/<tick>.png` in `MMORPG_BEAST_SHOTS`, 960×600 every eighth tick of what they do.
     #[test]
-    #[ignore = "requires a GPU and ffmpeg; manual hair evidence"]
-    fn hair_shots() {
+    #[ignore = "requires a GPU; manual beast evidence"]
+    fn beast_shots() {
         use mmorpg_core::{
-            Appearance, ClassChoice, FacialHair, HairColour, HairStyle, PlayerClass, Sex,
-            ZoneCommand,
+            CharacterId, CharacterRecord, ClassChoice, EntityKind, PLAYER_HALF_EXTENTS_UNITS,
+            PlayerClass, Sex, ZoneCommand,
         };
-        let Some(directory) = std::env::var_os("MMORPG_HAIR_SHOTS") else {
+        use mmorpg_greyhaven::greyhaven_vale::units::templates;
+        let Some(directory) = std::env::var_os("MMORPG_BEAST_SHOTS") else {
             return;
         };
         let directory = std::path::PathBuf::from(directory);
-        std::fs::create_dir_all(&directory).unwrap();
-        let class = std::env::var("MMORPG_APPEARANCE_CLASS")
-            .ok()
-            .and_then(|code| code.parse().ok())
-            .and_then(PlayerClass::from_code)
-            .unwrap_or(PlayerClass::Arcanist);
-        let look = |hair, hair_colour, facial_hair, facial_hair_colour| Appearance {
-            hair,
-            hair_colour,
-            facial_hair,
-            facial_hair_colour,
-            ..Appearance::DEFAULT
-        };
-        use FacialHair::{CleanShaven, FullBeard, Moustache, Stubble};
-        use HairColour::{Black, Blond, Brown, Grey};
-        use HairStyle::{
-            Balding, BoxBraids, Buns, CurlyBun, LooseCurls, RoundedAfro, ShortCoils, Tied,
-        };
-        let looks = [
-            ("man-tied", Sex::Male, look(Tied, Black, Stubble, None)),
-            (
-                "man-balding",
-                Sex::Male,
-                look(Balding, Grey, FullBeard, Some(Grey)),
-            ),
-            (
-                "man-short-coils",
-                Sex::Male,
-                look(ShortCoils, Black, Moustache, None),
-            ),
-            (
-                "man-afro",
-                Sex::Male,
-                look(RoundedAfro, Brown, CleanShaven, None),
-            ),
-            (
-                "woman-buns",
-                Sex::Female,
-                look(Buns, Blond, CleanShaven, None),
-            ),
-            (
-                "woman-box-braids",
-                Sex::Female,
-                look(BoxBraids, Black, CleanShaven, Some(Brown)),
-            ),
-            (
-                "woman-loose-curls",
-                Sex::Female,
-                look(LooseCurls, Brown, CleanShaven, None),
-            ),
-            (
-                "woman-curly-bun",
-                Sex::Female,
-                look(CurlyBun, Grey, CleanShaven, None),
-            ),
-        ];
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
             let content = greyhaven_vale::content();
             let scenery = greyhaven_vale_scenery();
             let world = WorldScene::new(&scenery);
-            // A zone of `looks` in a row along x, 1.3 m apart, all facing +z.
-            let zone_of = |looks: &[(&str, Sex, Appearance)]| {
+            for (name, template, level) in [
+                ("young-boar", templates::YOUNG_BOAR, 3),
+                ("brown-bear", templates::BROWN_BEAR, 8),
+            ] {
+                let case = directory.join(name);
+                std::fs::create_dir_all(&case).unwrap();
+                let spawn = content
+                    .creature_spawns()
+                    .iter()
+                    .find(|spawn| spawn.template == template)
+                    .expect("the beast spawns in the vale");
+                let beast = spawn.id.get();
+                let [x, z] = [spawn.position[0], spawn.position[1] - 900];
                 let mut zone =
                     ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-                for (index, (_, sex, look)) in looks.iter().enumerate() {
-                    let player = u32::try_from(index).unwrap() + 1;
-                    zone.create_character(player, ClassChoice { class, sex: *sex })
-                        .unwrap();
-                    zone.customize_appearance(player, *look).unwrap();
-                }
-                let mut state = zone.snapshot().unwrap();
-                let origin = state.players[0].position;
-                for (index, player) in state.players.iter_mut().enumerate() {
-                    player.position = [origin[0] + 130. * index as f32, origin[1], origin[2]];
-                    player.facing = 0;
-                }
-                ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap()
-            };
-            let zone = zone_of(&looks);
-            let projection = zone.snapshot_for_player(1).unwrap();
-            let at = |projection: &mmorpg_core::ZoneSnapshot, id: u32| {
-                let unit = projection
-                    .entities
-                    .iter()
-                    .find(|unit| unit.id == id)
-                    .expect("every player is projected");
-                mmorpg_presentation::geometry::position_f32(unit.position)
-            };
-            let now = Instant::now();
-            let mut presentation =
-                Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
-            presentation.set_reduced_motion(true);
-            presentation.push(projection.clone(), now).unwrap();
-            let (first, last) = (at(&projection, 1), at(&projection, 8));
-            let centre = std::array::from_fn::<f32, 3, _>(|i| (first[i] + last[i]) / 2.);
-            let mut shots = vec![(
-                "hair-row".to_owned(),
-                [1800, 800],
-                CameraView {
-                    field_of_view_degrees: 45.0,
-                    eye: [centre[0], centre[1] + 1.0, centre[2] + 7.0],
-                    target: [centre[0], centre[1] + 0.5, centre[2]],
-                },
-            )];
-            for (index, (name, _, _)) in looks.iter().enumerate() {
-                let head = at(&projection, u32::try_from(index).unwrap() + 1);
-                for (side, z) in [("face", 1.), ("back", -1.)] {
-                    shots.push((
-                        format!("{name}-{side}"),
-                        [700, 700],
-                        CameraView {
-                            field_of_view_degrees: 30.0,
-                            eye: [head[0] + 0.35 * z, head[1] + 0.8, head[2] + 1.05 * z],
-                            target: [head[0], head[1] + 0.62, head[2]],
-                        },
-                    ));
-                }
-            }
-            for (index, (name, size, view)) in shots.into_iter().enumerate() {
-                let now = now + Duration::from_secs(2 * (index as u64 + 1));
-                for step in 0..4 {
-                    let _ = presentation.frame(
-                        &world,
-                        now - Duration::from_millis(250 * (4 - step)),
-                        view,
-                    );
-                }
-                let frame = presentation.frame(&world, now, view);
-                let pixels = readback(&frame, &[], view, size, None).await.unwrap();
-                let path = directory.join(format!("native-{}-{name}.png", class.name()));
-                image::save_buffer(
-                    &path,
-                    &pixels,
-                    size[0],
-                    size[1],
-                    image::ExtendedColorType::Rgba8,
+                let mut record = CharacterRecord::fresh(
+                    ZoneId::new(1),
+                    Arc::clone(&content),
+                    ClassChoice {
+                        class: PlayerClass::Warden,
+                        sex: Sex::Male,
+                    },
+                    CharacterId::new(name.to_owned()).unwrap(),
                 )
                 .unwrap();
-                println!("saved {}", path.display());
-            }
-            // A man and a woman walk 2 s forward; side and back views follow them.
-            let view_size = [480, 480];
-            let mut recorder = Recorder::new(view_size).await;
-            for walker in [looks[2], looks[5]] {
-                let (name, sex, _) = walker;
-                let body = if sex == Sex::Male { "man" } else { "woman" };
-                let mut zone = zone_of(&[walker]);
+                record.level = level;
+                record.location.position = [x, zone.stand_y(x, z, PLAYER_HALF_EXTENTS_UNITS), z];
+                record.location.facing = 0;
+                zone.admit_character(1, &record).unwrap();
                 let start = Instant::now();
-                let at_tick = |tick: u32| start + Duration::from_micros(u64::from(tick) * 16_667);
                 let mut presentation =
                     Presentation::new(1, scenery.clone(), Arc::clone(&content), start).unwrap();
                 presentation.set_reduced_motion(false);
-                let frames_dir = directory.join(format!("walk-{body}.frames"));
-                let _ = std::fs::remove_dir_all(&frames_dir);
-                std::fs::create_dir_all(&frames_dir).unwrap();
-                let composite = [view_size[0] * 2, view_size[1]];
-                for tick in 0..150u32 {
-                    let forward = i8::from((20..120).contains(&tick));
-                    let walk = ZoneCommand::Move {
-                        forward,
-                        strafe: 0,
-                        facing: 0,
+                let mut camera = OrbitCamera::default();
+                let mut sequence = 0;
+                let mut fallen = 0;
+                // The tick the fight starts, and the one the Warden stops running away.
+                let fight = 900;
+                let mut flight = None;
+                let mut frames = Vec::new();
+                for tick in 0..3_600_u32 {
+                    let projection = zone.snapshot_for_player(1).unwrap();
+                    let of = |kind, id| {
+                        projection
+                            .entities
+                            .iter()
+                            .find(|unit| unit.kind == kind && unit.id == id)
                     };
-                    zone.apply_command(1, tick + 1, walk).unwrap();
-                    zone.advance_tick().unwrap();
-                    let snapshot = zone.snapshot_for_player(1).unwrap();
-                    let feet = at(&snapshot, 1);
-                    presentation.push(snapshot, at_tick(tick + 1)).unwrap();
-                    let mut pixels = vec![0u8; (composite[0] * composite[1] * 4) as usize];
-                    let cameras = [
-                        CameraView {
-                            field_of_view_degrees: 40.,
-                            eye: [feet[0] + 3.2, feet[1] + 1.2, feet[2] + 0.4],
-                            target: [feet[0], feet[1] + 0.5, feet[2]],
-                        },
-                        CameraView {
-                            field_of_view_degrees: 40.,
-                            eye: [feet[0] + 1.0, feet[1] + 1.4, feet[2] - 2.8],
-                            target: [feet[0], feet[1] + 0.6, feet[2]],
-                        },
-                    ];
-                    for (index, camera) in cameras.into_iter().enumerate() {
-                        let frame = presentation.frame(&world, at_tick(tick + 1), camera);
-                        let view = recorder.shoot(&frame, camera);
-                        for row in 0..view_size[1] {
-                            let from = (row * view_size[0] * 4) as usize;
-                            let to =
-                                ((row * composite[0] + index as u32 * view_size[0]) * 4) as usize;
-                            let width = (view_size[0] * 4) as usize;
-                            pixels[to..to + width].copy_from_slice(&view[from..from + width]);
-                        }
+                    let warden = of(EntityKind::Player, 1).unwrap();
+                    let Some(foe) = of(EntityKind::Creature, beast) else {
+                        break;
+                    };
+                    let [dx, dz] = [0, 2].map(|axis| foe.position[axis] - warden.position[axis]);
+                    let facing =
+                        mmorpg_core::trig::yaw_from_vector(dx, dz).unwrap_or(warden.facing);
+                    let mut send = |command| {
+                        sequence += 1;
+                        // A press the zone refuses (mid-reaction) is simply not made.
+                        let _ = zone.apply_command(1, sequence, command);
+                    };
+                    if tick == fight {
+                        send(ZoneCommand::SetWeaponDrawn(true));
                     }
-                    image::save_buffer(
-                        frames_dir.join(format!("{tick:05}.png")),
-                        &pixels,
-                        composite[0],
-                        composite[1],
-                        image::ExtendedColorType::Rgba8,
-                    )
-                    .unwrap();
-                }
-                let video = directory.join(format!("native-walk-{body}-{name}.mp4"));
-                let status = std::process::Command::new("ffmpeg")
-                    .args(["-loglevel", "error", "-y", "-framerate", "60", "-i"])
-                    .arg(frames_dir.join("%05d.png"))
-                    .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20"])
-                    .arg(&video)
-                    .status()
-                    .unwrap();
-                assert!(status.success(), "ffmpeg failed for {body}");
-                std::fs::remove_dir_all(&frames_dir).unwrap();
-                println!("saved {}", video.display());
-            }
-        });
-    }
-
-    /// Face evidence (#1372): three men and three women with distinct saved faces (skin tone,
-    /// iris, age, face controls and marks) beside a default man and woman, as everyone sees them
-    /// through the projection: `face-row.png` at gameplay distance, and a front and a
-    /// three-quarter close-up of each face, in `MMORPG_FACE_SHOTS`. `MMORPG_APPEARANCE_CLASS`
-    /// dresses them in another class (default Arcanist, whose hood is down).
-    #[test]
-    #[ignore = "requires a GPU; manual face evidence"]
-    fn face_shots() {
-        use mmorpg_core::{
-            Age, Appearance, ClassChoice, FaceControl, FaceDetail, FacialHair, HairColour,
-            HairStyle, Iris, PlayerClass, Sex, value_byte,
-        };
-        let Some(directory) = std::env::var_os("MMORPG_FACE_SHOTS") else {
-            return;
-        };
-        let directory = std::path::PathBuf::from(directory);
-        std::fs::create_dir_all(&directory).unwrap();
-        let class = std::env::var("MMORPG_APPEARANCE_CLASS")
-            .ok()
-            .and_then(|code| code.parse().ok())
-            .and_then(PlayerClass::from_code)
-            .unwrap_or(PlayerClass::Arcanist);
-        let face = |tone: f32,
-                    iris,
-                    age,
-                    controls: &[(FaceControl, f32)],
-                    marks: [f32; 6],
-                    hair,
-                    facial_hair| {
-            let mut detail = FaceDetail {
-                iris,
-                age,
-                marks: marks.map(|mark| {
-                    // In 0..=255 by the clamp.
-                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                    let byte = (mark.clamp(0., 1.) * 255.).round() as u8;
-                    byte
-                }),
-                ..FaceDetail::DEFAULT
-            };
-            for (control, value) in controls {
-                detail.controls[*control as usize] = value_byte(*value);
-            }
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let skin_tone = (tone * 255.).round() as u8;
-            Appearance {
-                hair,
-                hair_colour: HairColour::Black,
-                facial_hair,
-                skin_tone,
-                detail,
-                ..Appearance::DEFAULT
-            }
-        };
-        use FaceControl::{
-            BrowRidge, CheekFullness, Cheekbones, ChinProjection, EyeSize, FaceLength, FaceWidth,
-            JawAngle, LowerLip, NoseBridge, NoseLength, NoseWidth, UpperLip,
-        };
-        let looks = [
-            ("man-default", Sex::Male, Appearance::DEFAULT),
-            (
-                "man-stern-deep",
-                Sex::Male,
-                face(
-                    0.95,
-                    Iris::Amber,
-                    Age::MiddleAged,
-                    &[(JawAngle, 1.), (BrowRidge, 0.95), (ChinProjection, 0.85)],
-                    [0., 0., 1., 0., 0., 0.],
-                    HairStyle::Buzzed,
-                    FacialHair::CleanShaven,
-                ),
-            ),
-            (
-                "man-old-fair",
-                Sex::Male,
-                face(
-                    0.,
-                    Iris::Blue,
-                    Age::Old,
-                    &[(FaceLength, 0.9), (NoseLength, 0.9), (CheekFullness, 0.1)],
-                    [0.6, 1., 0., 0., 0., 0.],
-                    HairStyle::Bald,
-                    FacialHair::Stubble,
-                ),
-            ),
-            (
-                "man-round-olive",
-                Sex::Male,
-                face(
-                    0.45,
-                    Iris::Green,
-                    Age::Young,
-                    &[(FaceWidth, 1.), (CheekFullness, 1.), (NoseWidth, 0.9)],
-                    [0., 0., 0., 0., 1., 0.],
-                    HairStyle::ShortCoils,
-                    FacialHair::CleanShaven,
-                ),
-            ),
-            ("woman-default", Sex::Female, Appearance::DEFAULT),
-            (
-                "woman-freckled-fair",
-                Sex::Female,
-                face(
-                    0.05,
-                    Iris::Green,
-                    Age::Young,
-                    &[(EyeSize, 1.), (NoseLength, 0.1), (UpperLip, 0.9)],
-                    [1., 0., 0., 0., 0., 0.],
-                    HairStyle::Long,
-                    FacialHair::CleanShaven,
-                ),
-            ),
-            (
-                "woman-regal-brown",
-                Sex::Female,
-                face(
-                    0.8,
-                    Iris::Hazel,
-                    Age::MiddleAged,
-                    &[(Cheekbones, 1.), (NoseBridge, 0.9), (LowerLip, 0.95)],
-                    [0., 0., 0., 1., 0., 0.],
-                    HairStyle::BoxBraids,
-                    FacialHair::CleanShaven,
-                ),
-            ),
-            (
-                "woman-weathered-tan",
-                Sex::Female,
-                face(
-                    0.6,
-                    Iris::Grey,
-                    Age::Weathered,
-                    &[(FaceWidth, 0.15), (JawAngle, 0.9), (EyeSize, 0.2)],
-                    [0., 0., 0., 0., 0., 1.],
-                    HairStyle::CurlyBun,
-                    FacialHair::CleanShaven,
-                ),
-            ),
-        ];
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        runtime.block_on(async {
-            let content = greyhaven_vale::content();
-            let scenery = greyhaven_vale_scenery();
-            let world = WorldScene::new(&scenery);
-            let mut zone =
-                ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-            for (index, (_, sex, look)) in looks.iter().enumerate() {
-                let player = u32::try_from(index).unwrap() + 1;
-                zone.create_character(player, ClassChoice { class, sex: *sex })
-                    .unwrap();
-                zone.customize_appearance(player, *look).unwrap();
-            }
-            let mut state = zone.snapshot().unwrap();
-            let origin = state.players[0].position;
-            for (index, player) in state.players.iter_mut().enumerate() {
-                player.position = [origin[0] + 130. * index as f32, origin[1], origin[2]];
-                player.facing = 0;
-            }
-            let zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
-            let projection = zone.snapshot_for_player(1).unwrap();
-            let at = |id: u32| {
-                let unit = projection
-                    .entities
-                    .iter()
-                    .find(|unit| unit.id == id)
-                    .expect("every player is projected");
-                mmorpg_presentation::geometry::position_f32(unit.position)
-            };
-            let now = Instant::now();
-            let mut presentation =
-                Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
-            presentation.set_reduced_motion(true);
-            presentation.push(projection.clone(), now).unwrap();
-            let (first, last) = (at(1), at(8));
-            let centre = std::array::from_fn::<f32, 3, _>(|i| (first[i] + last[i]) / 2.);
-            let mut shots = vec![(
-                "face-row".to_owned(),
-                [1800, 800],
-                CameraView {
-                    field_of_view_degrees: 45.0,
-                    eye: [centre[0], centre[1] + 1.0, centre[2] + 7.0],
-                    target: [centre[0], centre[1] + 0.5, centre[2]],
-                },
-            )];
-            for (index, (name, _, _)) in looks.iter().enumerate() {
-                let head = at(u32::try_from(index).unwrap() + 1);
-                for (side, x, z) in [("front", 0., 0.75), ("three-quarter", 0.42, 0.62)] {
-                    shots.push((
-                        format!("{name}-{side}"),
-                        [700, 700],
-                        CameraView {
-                            field_of_view_degrees: 24.0,
-                            eye: [head[0] + x, head[1] + 0.7, head[2] + z],
-                            target: [head[0], head[1] + 0.665, head[2] + 0.08],
-                        },
-                    ));
-                }
-            }
-            for (index, (name, size, view)) in shots.into_iter().enumerate() {
-                let now = now + Duration::from_secs(2 * (index as u64 + 1));
-                for step in 0..4 {
-                    let _ = presentation.frame(
-                        &world,
-                        now - Duration::from_millis(250 * (4 - step)),
-                        view,
-                    );
-                }
-                let frame = presentation.frame(&world, now, view);
-                let pixels = readback(&frame, &[], view, size, None).await.unwrap();
-                let path = directory.join(format!("native-{}-{name}.png", class.name()));
-                image::save_buffer(
-                    &path,
-                    &pixels,
-                    size[0],
-                    size[1],
-                    image::ExtendedColorType::Rgba8,
-                )
-                .unwrap();
-                println!("saved {}", path.display());
-            }
-        });
-    }
-
-    /// The rare enemies natively (#1388): Ironback in its Southwood hollow and the Redbrand
-    /// Deserter at his northern camp, each with a Warden a few metres off facing it, as they come
-    /// through the projection, as `native-<rare>.png` and `native-<rare>-side.png` in
-    /// `MMORPG_RARE_SHOTS`.
-    #[test]
-    #[ignore = "requires a GPU; manual rare enemy evidence"]
-    fn rare_shots() {
-        use mmorpg_core::{ClassChoice, EntityKind, PLAYER_HALF_EXTENTS_UNITS, PlayerClass, Sex};
-        let Some(directory) = std::env::var_os("MMORPG_RARE_SHOTS") else {
-            return;
-        };
-        let directory = std::path::PathBuf::from(directory);
-        std::fs::create_dir_all(&directory).unwrap();
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        runtime.block_on(async {
-            let content = greyhaven_vale::content();
-            let scenery = greyhaven_vale_scenery();
-            let world = WorldScene::new(&scenery);
-            for (name, rare, offset) in [
-                ("ironback", 3_300, [420, 380]),
-                ("redbrand-deserter", 3_301, [380, 420]),
-            ] {
-                let mut zone =
-                    ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-                zone.create_character(
-                    1,
-                    ClassChoice {
-                        class: PlayerClass::Warden,
-                        sex: Sex::Female,
-                    },
-                )
-                .unwrap();
-                let mut state = zone.snapshot().unwrap();
-                let creature = state
-                    .creatures
-                    .iter()
-                    .find(|creature| creature.creature_id.get() == rare)
-                    .unwrap();
-                let [x, _, z] = mmorpg_core::physics::to_units(creature.position);
-                let feet = [x + offset[0], z + offset[1]];
-                let y = zone.stand_y(feet[0], feet[1], PLAYER_HALF_EXTENTS_UNITS);
-                state.players[0].position = mmorpg_core::physics::from_units([feet[0], y, feet[1]]);
-                state.players[0].facing =
-                    mmorpg_core::trig::yaw_from_vector(-offset[0], -offset[1]).unwrap_or(0);
-                state.players[0].combat.weapon_drawn = true;
-                let zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
-                let projection = zone.snapshot_for_player(1).unwrap();
-                let unit = projection
-                    .entities
-                    .iter()
-                    .find(|unit| unit.kind == EntityKind::Creature && unit.id == rare)
-                    .expect("the rare is in view");
-                let at = mmorpg_presentation::geometry::position_f32(unit.position);
-                let now = Instant::now();
-                let mut presentation =
-                    Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
-                presentation.set_reduced_motion(true);
-                presentation.push(projection.clone(), now).unwrap();
-                let shots = [
-                    (
-                        format!("native-{name}"),
-                        CameraView {
-                            field_of_view_degrees: 45.0,
-                            eye: [at[0] - 3.2, at[1] + 1.4, at[2] + 3.6],
-                            target: [at[0] + 0.6, at[1] + 0.4, at[2] + 0.8],
-                        },
-                    ),
-                    (
-                        format!("native-{name}-side"),
-                        CameraView {
-                            field_of_view_degrees: 45.0,
-                            eye: [at[0] + 3.8, at[1] + 1.3, at[2] - 0.6],
-                            target: [at[0], at[1] + 0.4, at[2]],
-                        },
-                    ),
-                ];
-                for (index, (file, view)) in shots.into_iter().enumerate() {
-                    let now = now + Duration::from_secs(2 * (index as u64 + 1));
-                    for step in 0..4 {
-                        let _ = presentation.frame(
-                            &world,
-                            now - Duration::from_millis(250 * (4 - step)),
-                            view,
+                    if foe.health_percent < 80 && flight.is_none() {
+                        flight = Some(tick + 150);
+                    }
+                    let fleeing = flight.is_some_and(|until| tick < until);
+                    let [from, to] = [warden.position, foe.position]
+                        .map(mmorpg_presentation::geometry::position_f32);
+                    let near = (to[0] - from[0]).hypot(to[2] - from[2]) < 1.8;
+                    if tick > fight && tick % 6 == 0 && !foe.flags.dead {
+                        send(ZoneCommand::Move {
+                            forward: i8::from(fleeing || !near),
+                            strafe: 0,
+                            facing: if fleeing {
+                                facing.wrapping_add(32_768)
+                            } else {
+                                facing
+                            },
+                        });
+                    }
+                    if tick > fight && tick % 50 == 0 && near && !fleeing && !foe.flags.dead {
+                        send(ZoneCommand::Swing { facing, aim: None });
+                    }
+                    // Standing still before the fight shows once.
+                    let shown =
+                        tick % 8 == 0 && (tick > fight || tick == 120 || foe.velocity != [0, 0, 0]);
+                    if shown {
+                        println!(
+                            "{name} {tick}: health {} velocity {:?} reaction {:?} dead {}",
+                            foe.health_percent, foe.velocity, foe.flags.reaction, foe.flags.dead
                         );
                     }
-                    let frame = presentation.frame(&world, now, view);
-                    let size = [1440, 900];
-                    let pixels = readback(&frame, &[], view, size, None).await.unwrap();
-                    let path = directory.join(format!("{file}.png"));
-                    image::save_buffer(
-                        &path,
-                        &pixels,
-                        size[0],
-                        size[1],
-                        image::ExtendedColorType::Rgba8,
-                    )
-                    .unwrap();
-                    println!("saved {}", path.display());
+                    fallen += u32::from(foe.flags.dead);
+                    // Beside the pair, so the beast is seen from its flank.
+                    camera.look_along(
+                        f32::from(facing) / 65_536. * std::f32::consts::TAU
+                            + std::f32::consts::FRAC_PI_3,
+                    );
+                    let focus = mmorpg_presentation::geometry::position_f32(foe.position);
+                    let view = camera.view_above_ground(focus, |x, z| world.surface_y(x, z));
+                    let now = start + Duration::from_secs_f64(f64::from(tick) / 60.);
+                    presentation.push(projection, now).unwrap();
+                    let mut frame = presentation.frame(&world, now, view);
+                    if shown {
+                        frame.lighting.set_hour(12.);
+                        frames.push((tick, frame, view));
+                    }
+                    if fallen > 120 {
+                        break;
+                    }
+                    zone.advance_tick().unwrap();
                 }
+                let ticks: Vec<_> = frames.iter().map(|&(tick, ..)| tick).collect();
+                let size = [960, 600];
+                readback_each(
+                    frames.into_iter().map(|(_, frame, view)| (frame, view)),
+                    size,
+                    false,
+                    |index, pixels| {
+                        image::save_buffer(
+                            case.join(format!("{:04}.png", ticks[index])),
+                            &pixels,
+                            size[0],
+                            size[1],
+                            image::ExtendedColorType::Rgba8,
+                        )
+                        .unwrap();
+                    },
+                )
+                .await
+                .unwrap();
             }
         });
     }
@@ -6246,7 +4670,7 @@ mod tests {
                     "{case:?}"
                 );
                 for (phase, frame) in [("contact", impact), ("expired", expired)] {
-                    let pixels = readback(&frame, &[], view, size, None).await.unwrap();
+                    let pixels = readback(&frame, view, size, None).await.unwrap();
                     image::save_buffer(
                         case.join(format!("native-{phase}.png")),
                         &pixels,
@@ -6256,89 +4680,6 @@ mod tests {
                     )
                     .unwrap();
                 }
-            }
-        });
-    }
-
-    /// Reviewable ground evidence (#525): the woods, vale, lake and hub debug viewpoints and a
-    /// walking-height view of the Outpost road at noon, and the climbing kit (#621), as PNGs in
-    /// `MMORPG_GROUND_SHOTS`.
-    #[test]
-    #[ignore = "requires a GPU; manual ground evidence"]
-    fn greyhaven_ground_shots() {
-        use mmorpg_core::ZoneCommand;
-        let Some(directory) = std::env::var_os("MMORPG_GROUND_SHOTS") else {
-            return;
-        };
-        let directory = std::path::PathBuf::from(directory);
-        std::fs::create_dir_all(&directory).unwrap();
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        runtime.block_on(async {
-            let content = greyhaven_vale::content();
-            let mut zone =
-                ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-            zone.add_player(1).unwrap();
-            zone.apply_command(1, 1, ZoneCommand::ChooseClass { class: 1, sex: 0 })
-                .unwrap();
-            zone.advance_tick().unwrap();
-            let projection = zone.snapshot_for_player(1).unwrap();
-            let scenery = greyhaven_vale_scenery();
-            let world = WorldScene::new(&scenery);
-            let now = Instant::now();
-            let mut presentation =
-                Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
-            presentation.push(projection, now).unwrap();
-            let view = |eye: [f32; 3], target: [f32; 3]| CameraView {
-                field_of_view_degrees: 50.0,
-                eye,
-                target,
-            };
-            // `DEBUG_VIEWPOINTS` in web/src/world/world-view.ts, and a walking-height view.
-            let views = [
-                ("woods", view([-41.0, 18.0, 16.0], [-69.0, 14.0, 0.0])),
-                ("vale", view([0.0, 70.0, 95.0], [0.0, 0.0, -10.0])),
-                ("lake", view([-56.0, 33.0, -39.0], [-87.0, 11.0, -53.0])),
-                ("hub", view([5.0, 8.5, 31.0], [-14.0, 3.0, 4.0])),
-                ("road", view([2.0, 2.2, 30.0], [-6.0, 0.5, 12.0])),
-                // The wood and rock materials (#53): the market props and a limestone outcrop.
-                ("market", view([15.6, 2.6, 27.1], [23.5, 0.6, 30.4])),
-                ("rock", view([-2.2, 2.6, 78.2], [-6.5, 0.5, 82.0])),
-                // The terrain tiles' levels and the distant ranges (#526).
-                (
-                    "overview",
-                    view([-150.0, 160.0, 560.0], [260.0, 0.0, -300.0]),
-                ),
-                (
-                    "mountains",
-                    view([300.0, 60.0, -560.0], [420.0, 40.0, -900.0]),
-                ),
-                // The climbing kit (#621): the watchtower's ladder, the sheer crag's rope and
-                // the ivy up the highland escarpment's climbing route.
-                ("ladder", view([169.5, 7.8, -55.0], [167.0, 6.3, -58.0])),
-                ("rope", view([-137.5, 31.0, -348.5], [-134.0, 29.5, -354.0])),
-                ("ivy", view([118.0, 4.0, -205.0], [123.5, 6.0, -213.0])),
-            ];
-            let size = [1280, 800];
-            for (index, (name, view)) in views.into_iter().enumerate() {
-                let now = now + Duration::from_secs(2 * index as u64);
-                for step in 0..4 {
-                    let _ = presentation.frame(
-                        &world,
-                        now - Duration::from_millis(250 * (4 - step)),
-                        view,
-                    );
-                }
-                let mut frame = presentation.frame(&world, now, view);
-                frame.lighting.hour = 12.0;
-                let pixels = readback(&frame, &[], view, size, None).await.unwrap();
-                image::save_buffer(
-                    directory.join(format!("{name}.png")),
-                    &pixels,
-                    size[0],
-                    size[1],
-                    image::ExtendedColorType::Rgba8,
-                )
-                .unwrap();
             }
         });
     }
@@ -6424,114 +4765,18 @@ mod tests {
             } else {
                 projection
             };
-            // The Characters screen on the selection stage, with two roster characters.
-            let selection_evidence =
-                std::env::var("MMORPG_NATIVE_SELECTION_EVIDENCE").as_deref() == Ok("1");
-            // The appearance editor (#1374): `<group>:<female|male|new>` opens that group on Mira
-            // (female), Aelric (male) or the creation draft, in a fixed random look.
-            let creator_evidence = std::env::var("MMORPG_NATIVE_CREATOR_EVIDENCE")
-                .ok()
-                .and_then(|value| {
-                    let (group, who) = value.split_once(':')?;
-                    let group = mmorpg_client_model::creator::CreatorGroup::ALL
-                        .into_iter()
-                        .find(|candidate| candidate.id() == group)?;
-                    let sex = if who == "male" {
-                        mmorpg_core::Sex::Male
-                    } else {
-                        mmorpg_core::Sex::Female
-                    };
-                    let look = mmorpg_presentation::units::creator::random_look(
-                        match sex {
-                            mmorpg_core::Sex::Male => {
-                                mmorpg_presentation::units::imported::Figure::Male
-                            }
-                            mmorpg_core::Sex::Female => {
-                                mmorpg_presentation::units::imported::Figure::Female
-                            }
-                        },
-                        crate::presentation::body_descriptor(sex),
-                        if who == "male" { 11 } else { 4 },
-                    );
-                    // The man shows hair and a beard, whatever the seed drew.
-                    let mut look = look;
-                    if sex == mmorpg_core::Sex::Male {
-                        look.hair = mmorpg_core::HairStyle::Swept;
-                        look.facial_hair = mmorpg_core::FacialHair::ShortBeard;
-                    }
-                    Some((group, who.to_owned(), sex, look))
-                });
-            let selection_evidence = selection_evidence || creator_evidence.is_some();
             let now = Instant::now();
-            let (scenery, world, mut presentation) = if selection_evidence {
-                let scenery = crate::stage::scenery(&content);
-                let world = crate::stage::world(&scenery);
-                let presentation = crate::stage::presentation(
-                    scenery.clone(),
-                    Arc::clone(&content),
-                    ZoneId::new(1),
-                    now,
-                )
-                .unwrap();
-                (scenery, world, presentation)
-            } else {
-                let scenery = greyhaven_vale_scenery();
-                let world = WorldScene::new(&scenery);
-                let mut presentation =
-                    Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
-                presentation.push(projection.clone(), now).unwrap();
-                (scenery, world, presentation)
-            };
+            let scenery = greyhaven_vale_scenery();
+            let world = WorldScene::new(&scenery);
+            let mut presentation =
+                Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
+            presentation.push(projection.clone(), now).unwrap();
             let mut camera = OrbitCamera::default();
-            let view = if selection_evidence {
-                crate::stage::framed_camera(
-                    camera.view([0.0; 3]).field_of_view_degrees,
-                    creator_evidence
-                        .as_ref()
-                        .map_or(0.0, |(group, ..)| group.framing().close_up()),
-                )
-            } else {
-                presentation.camera_view(&mut camera, &world, now)
-            };
-            let frame = if selection_evidence {
-                // The previewed Warden turned to face the camera, as the window does.
-                let choice = match &creator_evidence {
-                    Some((_, _, mmorpg_core::Sex::Female, look)) => {
-                        presentation.set_preview_look(Some(look.view()));
-                        mmorpg_core::ClassChoice {
-                            class: mmorpg_core::PlayerClass::Ranger,
-                            sex: mmorpg_core::Sex::Female,
-                        }
-                    }
-                    Some((_, _, mmorpg_core::Sex::Male, look)) => {
-                        presentation.set_preview_look(Some(look.view()));
-                        mmorpg_core::ClassChoice {
-                            class: mmorpg_core::PlayerClass::Warden,
-                            sex: mmorpg_core::Sex::Male,
-                        }
-                    }
-                    None => mmorpg_core::ClassChoice {
-                        class: mmorpg_core::PlayerClass::Warden,
-                        sex: mmorpg_core::Sex::Male,
-                    },
-                };
-                presentation.set_default_appearance(choice.class);
-                // Every group but Body shows the head bare: the face close-ups do, and the Hair
-                // evidence picks No hat so the hair shows.
-                if creator_evidence.as_ref().is_some_and(|(group, ..)| {
-                    *group != mmorpg_client_model::creator::CreatorGroup::Body
-                }) {
-                    presentation.set_headwear(None).unwrap();
-                }
-                presentation.set_preview(Some((choice, crate::stage::FACING_CAMERA)));
-                presentation.frame(&world, now, view)
-            } else {
-                let mut frame = world.frame(0.0, false, view.eye, None);
-                frame
-                    .draws
-                    .extend(presentation.unit_draws(now, view).iter().cloned());
-                frame
-            };
+            let view = presentation.camera_view(&mut camera, &world, now);
+            let mut frame = world.frame(0.0, false, view.eye, None);
+            frame
+                .draws
+                .extend(presentation.unit_draws(now, view).iter().cloned());
 
             let mut ui = GameUi::new(&scenery);
             let settings_evidence =
@@ -6547,32 +4792,6 @@ mod tests {
                 ui.settings
                     .bindings
                     .select_character(Some("settings-evidence"));
-            }
-            if selection_evidence {
-                use crate::roster::{Headwear, Roster};
-                let mut roster = Roster::default();
-                roster
-                    .create(
-                        "Aelric Stormward",
-                        mmorpg_core::PlayerClass::Warden,
-                        mmorpg_core::Sex::Male,
-                        Headwear::IroncrestHelm,
-                        mmorpg_core::Appearance::DEFAULT,
-                    )
-                    .unwrap();
-                roster
-                    .create(
-                        "Mira Ashvale",
-                        mmorpg_core::PlayerClass::Ranger,
-                        mmorpg_core::Sex::Female,
-                        Headwear::RangerCap,
-                        mmorpg_core::Appearance::DEFAULT,
-                    )
-                    .unwrap();
-                ui.set_roster(Ok(roster));
-                if let Some((group, who, _, look)) = &creator_evidence {
-                    ui.show_creator_evidence(who, *group, *look);
-                }
             }
             let names = |entity| presentation.unit_name(entity);
             // Cosmetic combat events float over the units they concern.
@@ -6610,13 +4829,13 @@ mod tests {
             let hud = CombatHud::from_projection(&projection);
             let ui_frame = UiFrame {
                 combat_overlay: Default::default(),
-                snapshot: (!selection_evidence).then_some(&projection),
+                snapshot: Some(&projection),
                 content: &content,
                 hud: Some(&hud),
                 names: &names,
                 forward: [view.target[0] - view.eye[0], view.target[2] - view.eye[2]],
                 connection: None,
-                choosing: selection_evidence,
+                choosing: false,
                 labels: presentation.labels(),
                 project: &|point| {
                     project_to_viewport(view, size, point).map(|[x, y]| egui::pos2(x, y))
@@ -6625,7 +4844,7 @@ mod tests {
                 interact_prompt: None,
             };
             assert!(
-                selection_evidence || presentation.labels().len() > 1,
+                presentation.labels().len() > 1,
                 "the presented units carry nameplate anchors"
             );
             let context = egui::Context::default();
@@ -6633,19 +4852,7 @@ mod tests {
             context.set_pixels_per_point(scale);
             let mut paint = EguiPaint::default();
             // Passes advance time so window layout and fade-in animations settle.
-            // The opening splash at this many milliseconds, over the selection stage.
-            let splash_ms = std::env::var("MMORPG_NATIVE_SPLASH_EVIDENCE_MS")
-                .ok()
-                .and_then(|ms| ms.parse::<u64>().ok());
-            if splash_ms.is_some() {
-                ui.play_splash();
-            }
             for pass in 0..10 {
-                let at = splash_ms.map_or(now, |ms| {
-                    now + std::time::Duration::from_millis(
-                        ms * u64::try_from(pass).unwrap_or(0) / 9,
-                    )
-                });
                 let input = egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -6661,13 +4868,13 @@ mod tests {
                     ..Default::default()
                 };
                 let output = context.run_pass(input, |ctx| {
-                    let intents = ui.show(ctx, &ui_frame, &mut npc, at);
+                    let intents = ui.show(ctx, &ui_frame, &mut npc, now);
                     assert!(intents.is_empty(), "showing alone sends nothing");
                 });
                 let _ = paint.prepare(&context, output);
             }
-            let bare = readback(&frame, &[], view, size, None).await.unwrap();
-            let shown = readback(&frame, &[], view, size, Some(&mut paint))
+            let bare = readback(&frame, view, size, None).await.unwrap();
+            let shown = readback(&frame, view, size, Some(&mut paint))
                 .await
                 .unwrap();
             save_frame(
@@ -6679,12 +4886,6 @@ mod tests {
                     "warden.ppm"
                 } else if world_map_evidence {
                     "world-map.ppm"
-                } else if let Some((group, who, ..)) = &creator_evidence {
-                    &*Box::leak(format!("creator-{}-{who}.ppm", group.id()).into_boxed_str())
-                } else if splash_ms.is_some() {
-                    "splash.ppm"
-                } else if selection_evidence {
-                    "selection.ppm"
                 } else if let Some(view) = reset_evidence.as_deref() {
                     if view == "confirm" {
                         "reset-confirm.ppm"
@@ -6725,10 +4926,8 @@ mod tests {
             ui::{GameUi, UiFrame, overlay::EguiPaint},
         };
         use mmorpg_client_model::hud::CombatHud;
-        use mmorpg_core::{
-            EntityKind, EntityRef, NpcId, UNITS_PER_METRE, ZoneCommand,
-            greyhaven_vale::units::templates::TIMBER_WOLF,
-        };
+        use mmorpg_core::{EntityKind, EntityRef, NpcId, UNITS_PER_METRE, ZoneCommand};
+        use mmorpg_greyhaven::greyhaven_vale::units::templates::TIMBER_WOLF;
         let Some(directory) = std::env::var_os("MMORPG_NAMEPLATE_SHOTS") else {
             return;
         };
@@ -6891,7 +5090,7 @@ mod tests {
                     });
                     let _ = paint.prepare(&context, output);
                 }
-                let pixels = readback(&frame, &[], view, size, Some(&mut paint))
+                let pixels = readback(&frame, view, size, Some(&mut paint))
                     .await
                     .unwrap();
                 image::save_buffer(
@@ -6906,82 +5105,11 @@ mod tests {
             }
         });
     }
-
-    #[test]
-    #[ignore = "requires a GPU; scripts/smoke-native.py runs this explicitly"]
-    fn the_projected_combat_hud_changes_gpu_pixels() {
-        use mmorpg_client_model::hud::{CombatHud, class_kit};
-        use mmorpg_core::{PlayerClass, ZoneCommand};
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        runtime.block_on(async {
-            let content = greyhaven_vale::content();
-            let mut zone =
-                ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-            zone.add_player(1).unwrap();
-            zone.apply_command(1, 1, ZoneCommand::ChooseClass { class: 2, sex: 0 })
-                .unwrap();
-            zone.advance_tick().unwrap();
-            let projection = zone.snapshot_for_player(1).unwrap();
-            let hud = CombatHud::from_projection(&projection);
-            assert_eq!(
-                hud.slots
-                    .iter()
-                    .map(|slot| slot.ability)
-                    .collect::<Vec<_>>(),
-                // The kit's own list, which `class_kits_hold_the_catalog_order` pins (#1161).
-                class_kit(PlayerClass::Arcanist),
-                "the complete Arcanist kit fills the bar"
-            );
-            let mut drained = hud.clone();
-            if let Some(resource) = &mut drained.resource {
-                resource.value /= 2;
-            }
-            let scenery = greyhaven_vale_scenery();
-            let world = WorldScene::new(&scenery);
-            let view = CameraView {
-                field_of_view_degrees: 50.0,
-                eye: [5.0, 8.5, 31.0],
-                target: [-14.0, 3.0, 4.0],
-            };
-            let mut frames = Vec::new();
-            for rects in [
-                Vec::new(),
-                crate::hud::rects(&hud),
-                crate::hud::rects(&drained),
-            ] {
-                frames.push(offscreen_pixels(&world, &[], &rects, view).await.unwrap());
-            }
-            save_smoke_frame("combat-hud.ppm", &frames[1]);
-            let changed = |left: &[u8], right: &[u8]| {
-                left.as_chunks::<4>()
-                    .0
-                    .iter()
-                    .zip(right.as_chunks::<4>().0)
-                    .filter(|(left, right)| left != right)
-                    .count()
-            };
-            let shown = changed(&frames[0], &frames[1]);
-            let drained = changed(&frames[1], &frames[2]);
-            assert!(
-                shown >= 1_000,
-                "the HUD must cover the frame: {shown} pixels"
-            );
-            assert!(
-                drained >= 100,
-                "a projected resource change must move the bar: {drained} pixels"
-            );
-            println!("combat HUD changed {shown} GPU pixels, half the mana {drained}");
-        });
-    }
 }
 
 #[cfg(test)]
 #[path = "../tests/support/world_gpu_acceptance.rs"]
 mod world_gpu_acceptance;
-
-#[cfg(test)]
-#[path = "../tests/support/skinned_allocation_observation.rs"]
-mod skinned_allocation_observation;
 
 #[cfg(test)]
 #[path = "../tests/support/structure_visuals.rs"]

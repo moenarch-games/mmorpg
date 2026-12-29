@@ -7,10 +7,10 @@
 //! previewed character standing at the origin, addressed to no real player,
 //! never sent and never mistaken for the zone's (the window keeps it in its
 //! own [`Presentation`], apart from the zone's).
-use crate::{ClientError, camera::CameraView, presentation::Presentation, world::WorldScene};
+use crate::{ClientError, camera::CameraView, presentation::Presentation};
 use mmorpg_core::{
-    DAY_TICKS, EntityFlags, EntityKind, EntitySnapshot, StaticCollider, TargetDetail, ViewerState,
-    ZONE_START_TIME, ZoneContent, ZoneId, ZoneSnapshot,
+    DAY_TICKS, EntityFlags, EntityKind, EntitySnapshot, StaticCollider, ZONE_START_TIME,
+    ZoneContent, ZoneId, ZoneSnapshot,
 };
 use mmorpg_scenery::{PropKind, Scenery};
 use std::sync::Arc;
@@ -94,12 +94,6 @@ pub fn scenery(content: &ZoneContent) -> Scenery {
     Scenery::graybox(content.revision(), &boxes(), &[], &[])
 }
 
-/// The stage's static geometry, cheap beside a zone's.
-#[must_use]
-pub fn world(scenery: &Scenery) -> WorldScene {
-    WorldScene::new(scenery)
-}
-
 /// The tick at which the zone clock reads mid-afternoon, the browser stage's light.
 fn afternoon() -> u64 {
     let day = u64::from(DAY_TICKS);
@@ -111,22 +105,9 @@ fn afternoon() -> u64 {
 fn projection(content: &ZoneContent, zone_id: ZoneId) -> ZoneSnapshot {
     ZoneSnapshot {
         content_revision: content.revision(),
-        acknowledged_sequence: 0,
         viewer_id: VIEWER,
         zone_id,
         tick: afternoon(),
-        viewer: ViewerState::default(),
-        cooldowns: Vec::new(),
-        auras: Vec::new(),
-        target_of_target: None,
-        target_detail: TargetDetail::default(),
-        inventory_revision: 0,
-        inventory: None,
-        equipment: None,
-        quests: None,
-        loot: None,
-        events: Vec::new(),
-        chat: Vec::new(),
         entities: vec![EntitySnapshot {
             kind: EntityKind::Player,
             id: VIEWER,
@@ -139,22 +120,7 @@ fn projection(content: &ZoneContent, zone_id: ZoneId) -> ZoneSnapshot {
             health_percent: 100,
             flags: EntityFlags::default(),
         }],
-        doors: Vec::new(),
-        projectiles: Vec::new(),
-        debris: Vec::new(),
-        loads: Vec::new(),
-        pieces: Vec::new(),
-        depleted_veins: Vec::new(),
-        seals: Vec::new(),
-        wards: Vec::new(),
-        summoned: Vec::new(),
-        traps: Vec::new(),
-        raid: None,
-        party: None,
-        depths_loot: None,
-        fight_poses: Vec::new(),
-        foe_poses: Vec::new(),
-        looks: Vec::new(),
+        ..ZoneSnapshot::default()
     }
 }
 
@@ -197,7 +163,7 @@ mod tests {
 
     #[test]
     fn the_stage_presents_only_the_previewed_character_in_the_afternoon() {
-        let content = mmorpg_core::content_for_zone(ZoneId::new(1));
+        let content = mmorpg_greyhaven::content_for_zone(ZoneId::new(1));
         let scenery = scenery(&content);
         assert_eq!(scenery.props.len(), boxes().len());
         assert!(!scenery.greyhaven());

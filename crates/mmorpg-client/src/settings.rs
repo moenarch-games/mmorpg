@@ -119,7 +119,6 @@ pub struct UserPreferenceChange {
     pub before: SettingValue,
     pub after: SettingValue,
     pub operation: &'static str,
-    pub apply_mode: settings_core::ApplyMode,
 }
 
 /// An isolated, validated replacement. Confirmation rechecks its baseline and
@@ -191,62 +190,40 @@ impl Preferences {
             })
             .map(|category| category.key)
             .collect();
-        let scopes = [SettingScope::User, SettingScope::Device]
-            .into_iter()
-            .map(|scope| {
-                Ok((
-                    scope,
-                    Scope {
-                        state: SettingsState::new(),
-                        preserved: PreservedEntries::new(scope).map_err(message)?,
-                    },
-                ))
-            })
-            .collect::<Result<_, String>>()?;
+        let user = Scope {
+            state: SettingsState::new(),
+            preserved: PreservedEntries::new(SettingScope::User).map_err(message)?,
+        };
         Ok(Self {
             registry,
-            scopes,
+            scopes: BTreeMap::from([(SettingScope::User, user)]),
             presentation,
             categories,
             text: catalog.text,
         })
     }
 
-    /// Load each durable scope independently. Unreadable data keeps safe defaults
+    /// Load the User snapshot. Unreadable data keeps safe defaults
     /// and returns a visible diagnostic; loading never rewrites the source file.
     pub fn load(directory: &Path) -> Result<(Self, Vec<String>), String> {
         let mut preferences = Self::new()?;
         let mut problems = Vec::new();
-        for (scope, name) in durable_scopes() {
-            let path = directory.join(name);
-            match std::fs::read_to_string(&path) {
-                Ok(json) => match preferences.import(scope, &json) {
-                    Ok(diagnostics) => problems.extend(diagnostics),
-                    Err(error) => problems.push(format!("{}: {error}", path.display())),
-                },
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        let path = directory.join(USER_FILE);
+        match std::fs::read_to_string(&path) {
+            Ok(json) => match preferences.import(SettingScope::User, &json) {
+                Ok(diagnostics) => problems.extend(diagnostics),
                 Err(error) => problems.push(format!("{}: {error}", path.display())),
-            }
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => problems.push(format!("{}: {error}", path.display())),
         }
         Ok((preferences, problems))
     }
 
-    /// Persist delta-only User and Device snapshots to separate atomic targets.
+    /// Persist the delta-only User snapshot atomically.
     /// A failed replacement leaves the previous complete snapshot recoverable.
     pub fn save(&self, directory: &Path) -> Result<(), String> {
-        for (scope, _) in durable_scopes() {
-            self.save_scope(directory, scope)?;
-        }
-        Ok(())
-    }
-
-    pub fn save_scope(&self, directory: &Path, scope: SettingScope) -> Result<(), String> {
-        let name = durable_scopes()
-            .into_iter()
-            .find(|(known, _)| *known == scope)
-            .map(|(_, name)| name)
-            .ok_or("Unsupported durable scope")?;
-        atomic_write(&directory.join(name), self.export(scope)?.as_bytes())
+        self.export_user_file(&directory.join(USER_FILE))
     }
 
     pub fn export_user_file(&self, path: &Path) -> Result<(), String> {
@@ -263,7 +240,7 @@ impl Preferences {
             .registry
             .iter()
             .filter(|(_, definition)| definition.scope == SettingScope::User)
-            .filter_map(|(id, definition)| {
+            .filter_map(|(id, _)| {
                 let before_override = before.override_value(id);
                 let after_override = after.override_value(id);
                 if before_override == after_override {
@@ -280,7 +257,6 @@ impl Preferences {
                     } else {
                         "Change override"
                     },
-                    apply_mode: definition.apply_mode,
                 })
             })
             .collect();
@@ -314,7 +290,7 @@ impl Preferences {
             &preview.candidate.preserved,
         )
         .map_err(message)?;
-        atomic_write(&directory.join("settings.user.json"), json.as_bytes())?;
+        atomic_write(&directory.join(USER_FILE), json.as_bytes())?;
         self.scopes
             .insert(SettingScope::User, preview.candidate.clone());
         Ok(())
@@ -335,19 +311,10 @@ impl Preferences {
         Ok(self.scopes[&scope].state.override_value(&id).is_some())
     }
     pub fn reset_many(&mut self, ids: &[String]) -> Result<(), String> {
-        let targets = ids
-            .iter()
-            .map(|id| self.known(id))
-            .collect::<Result<Vec<_>, _>>()?;
-        for (id, scope) in targets {
-            self.scopes
-                .get_mut(&scope)
-                .expect("known scope")
-                .state
-                .reset(&self.registry, &id)
-                .map_err(message)?;
+        for id in ids {
+            self.known(id)?;
         }
-        Ok(())
+        ids.iter().try_for_each(|id| self.reset(id))
     }
 
     pub fn definition(&self, raw_id: &str) -> Result<&SettingDefinition, String> {
@@ -498,12 +465,8 @@ pub fn atomic_write(path: &Path, contents: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-fn durable_scopes() -> [(SettingScope, &'static str); 2] {
-    [
-        (SettingScope::User, "settings.user.json"),
-        (SettingScope::Device, "settings.device.json"),
-    ]
-}
+const USER_FILE: &str = "settings.user.json";
+
 /// A settings value as the shared HUD definition reads it.
 fn hud_value(value: &SettingValue) -> HudValue {
     match value {
@@ -548,8 +511,10 @@ mod tests {
             .collect();
         // The nameplate options (#1651) sit beside the layout in the HUD category.
         use mmorpg_client_model::nameplates::{NAMEPLATE_SCALE, NAMEPLATES, SCALE};
-        let shared: BTreeSet<String> = HudLayout::setting_ids()
+        let shared: BTreeSet<String> = HudLayout::default()
+            .to_settings()
             .into_iter()
+            .map(|(id, _)| id)
             .chain([NAMEPLATES.to_owned(), NAMEPLATE_SCALE.to_owned()])
             .collect();
         assert_eq!(catalogued, shared);
@@ -602,7 +567,7 @@ mod tests {
 
         // Reset HUD to defaults leaves no HUD override behind.
         preferences.set_hud_layout(&HudLayout::default()).unwrap();
-        for id in HudLayout::setting_ids() {
+        for (id, _) in HudLayout::default().to_settings() {
             assert!(!preferences.overridden(&id).unwrap(), "{id}");
         }
     }
@@ -785,14 +750,13 @@ mod import_tests {
     }
 
     #[test]
-    fn user_import_is_isolated_replaces_user_deltas_and_leaves_device_bytes_alone() {
+    fn user_import_is_isolated_and_replaces_user_deltas() {
         let directory = tempfile::tempdir().unwrap();
         let mut destination = Preferences::new().unwrap();
         destination
             .set(FIELD_OF_VIEW, SettingValue::Integer(65))
             .unwrap();
         destination.save(directory.path()).unwrap();
-        let device_before = std::fs::read(directory.path().join("settings.device.json")).unwrap();
         let mut source = Preferences::new().unwrap();
         source
             .set(LOOK_SENSITIVITY, SettingValue::Number(2.0))
@@ -828,10 +792,6 @@ mod import_tests {
         assert_eq!(
             destination.value(LOOK_SENSITIVITY).unwrap(),
             &SettingValue::Number(2.0)
-        );
-        assert_eq!(
-            std::fs::read(directory.path().join("settings.device.json")).unwrap(),
-            device_before
         );
         assert_eq!(
             Preferences::load(directory.path())
@@ -881,11 +841,10 @@ mod import_tests {
             &SettingValue::Integer(60)
         );
         assert!(destination.preview_user_import("broken").is_err());
-        assert!(
-            destination
-                .preview_user_import(&source.export(SettingScope::Device).unwrap())
-                .is_err()
-        );
+        let user = source.export(SettingScope::User).unwrap();
+        let device = user.replacen("\"user\"", "\"device\"", 1);
+        assert_ne!(device, user);
+        assert!(destination.preview_user_import(&device).is_err());
     }
 
     #[test]

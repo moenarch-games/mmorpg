@@ -133,11 +133,6 @@ export class HudArrangement {
     this.#host.onEditingChange(false);
   }
 
-  /** Edit HUD's draft changed. */
-  edited(): void {
-    this.apply();
-  }
-
   /** Save: the draft becomes User preferences; Edit HUD stays open if saving failed. */
   save(layout: HudLayout): string | null {
     const problem = this.#host.save(layout);
@@ -200,7 +195,7 @@ class HudEditor {
 
   update(layout: HudLayout): void {
     this.draft = layout;
-    this.#arrangement.edited();
+    this.#arrangement.apply();
   }
 
   cancel(): void {
@@ -244,7 +239,6 @@ class HudEditor {
     const handle = document.createElement("button");
     handle.type = "button";
     handle.className = "hud-handle";
-    handle.dataset.hudWidget = widget.id;
     handle.textContent = widget.contextual ? `${widget.label} (shown in context)` : widget.label;
     handle.setAttribute("aria-label", `Move ${widget.label}: drag, or arrow keys; plus and minus scale`);
     handle.addEventListener("focus", () => { if (this.#selected !== widget.id) this.select(widget.id); });

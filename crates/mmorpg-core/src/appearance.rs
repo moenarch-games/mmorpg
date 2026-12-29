@@ -17,12 +17,16 @@
 //! body has no buzzed or parted hair and no beards): an option the drawn body lacks shows that body's default
 //! while the choice itself is kept, so neither an older catalogue nor a body change erases it.
 
+use serde::{Deserialize, Serialize};
+
 use crate::Physique;
 
 /// A hairstyle: the kit hair the presentation draws, or none. Codes 0–3 are #1371's; the rest
 /// (#1373) append, so every saved code keeps its meaning. Which body each style fits is
 /// presentation's catalogue (`mmorpg_presentation::units::appearance::HAIR`).
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(
+    Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize,
+)]
 pub enum HairStyle {
     #[default]
     Parted,
@@ -67,20 +71,6 @@ impl HairStyle {
         Self::CurlyBun,
     ];
 
-    #[must_use]
-    pub const fn code(self) -> u8 {
-        self as u8
-    }
-
-    #[must_use]
-    pub const fn from_code(code: u8) -> Option<Self> {
-        if (code as usize) < Self::ALL.len() {
-            Some(Self::ALL[code as usize])
-        } else {
-            None
-        }
-    }
-
     /// The stable id the browser saves use (#376); the kit entry is `hair.<key>` except for
     /// parted (`hair.simple-parted`).
     #[must_use]
@@ -104,16 +94,13 @@ impl HairStyle {
             Self::CurlyBun => "curly-bun",
         }
     }
-
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|style| style.key() == key)
-    }
 }
 
 /// A hair colour: one of the kits' hair tints; the eyebrows and facial hair follow it unless
 /// [`Appearance::facial_hair_colour`] names their own. Grey (#1373) appends.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(
+    Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize,
+)]
 pub enum HairColour {
     #[default]
     Brown,
@@ -126,22 +113,6 @@ impl HairColour {
     /// Every colour in code order.
     pub const ALL: [Self; 4] = [Self::Brown, Self::Black, Self::Blond, Self::Grey];
 
-    #[must_use]
-    pub const fn code(self) -> u8 {
-        self as u8
-    }
-
-    #[must_use]
-    pub const fn from_code(code: u8) -> Option<Self> {
-        match code {
-            0 => Some(Self::Brown),
-            1 => Some(Self::Black),
-            2 => Some(Self::Blond),
-            3 => Some(Self::Grey),
-            _ => None,
-        }
-    }
-
     /// The stable id the browser saves used (#376).
     #[must_use]
     pub const fn key(self) -> &'static str {
@@ -151,11 +122,6 @@ impl HairColour {
             Self::Blond => "blond",
             Self::Grey => "grey",
         }
-    }
-
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|colour| colour.key() == key)
     }
 
     /// The code of an optional colour (#1373): 0 for none (follow the hair), else the colour's
@@ -184,7 +150,9 @@ impl HairColour {
 
 /// Facial hair (#1373): explicit clean-shaven, the body's painted stubble or one hair kit beard
 /// (#677). Bodies without facial hair (the woman's) show clean-shaven and keep the choice.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(
+    Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize,
+)]
 pub enum FacialHair {
     #[default]
     CleanShaven,
@@ -210,20 +178,6 @@ impl FacialHair {
         Self::Walrus,
     ];
 
-    #[must_use]
-    pub const fn code(self) -> u8 {
-        self as u8
-    }
-
-    #[must_use]
-    pub const fn from_code(code: u8) -> Option<Self> {
-        if (code as usize) < Self::ALL.len() {
-            Some(Self::ALL[code as usize])
-        } else {
-            None
-        }
-    }
-
     /// The stable id saves use.
     #[must_use]
     pub const fn key(self) -> &'static str {
@@ -238,14 +192,8 @@ impl FacialHair {
             Self::Walrus => "walrus",
         }
     }
-
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|option| option.key() == key)
-    }
 }
 
-/// Number of face features.
 pub const FACE_FEATURES: usize = 4;
 
 /// One face feature (#411): the bundles' `humanoid-appearance.face` features, each with the
@@ -284,11 +232,6 @@ impl FaceFeature {
         }
     }
 
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|feature| feature.key() == key)
-    }
-
     /// The code of the option id `option`, if this feature offers it.
     #[must_use]
     pub fn option_code(self, option: &str) -> Option<u8> {
@@ -300,8 +243,17 @@ impl FaceFeature {
 }
 
 /// One option code per [`FaceFeature`], each below that feature's option count.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "[u8; FACE_FEATURES]")]
 pub struct Face([u8; FACE_FEATURES]);
+
+impl TryFrom<[u8; FACE_FEATURES]> for Face {
+    type Error = InvalidAppearance;
+
+    fn try_from(codes: [u8; FACE_FEATURES]) -> Result<Self, InvalidAppearance> {
+        Self::from_codes(codes)
+    }
+}
 
 impl Face {
     /// Every feature at its default.
@@ -435,15 +387,12 @@ impl FaceControl {
             Self::MouthCorners => "mouthCorners",
         }
     }
-
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|control| control.key() == key)
-    }
 }
 
 /// An iris colour (#1372): one of the bodies' `complexion.irises`; brown is the eye's own.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(
+    Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize,
+)]
 pub enum Iris {
     #[default]
     Brown,
@@ -467,20 +416,6 @@ impl Iris {
         Self::Grey,
     ];
 
-    #[must_use]
-    pub const fn code(self) -> u8 {
-        self as u8
-    }
-
-    #[must_use]
-    pub const fn from_code(code: u8) -> Option<Self> {
-        if (code as usize) < Self::ALL.len() {
-            Some(Self::ALL[code as usize])
-        } else {
-            None
-        }
-    }
-
     /// The stable id saves use; the bundles' option is `iris.<key>`.
     #[must_use]
     pub const fn key(self) -> &'static str {
@@ -494,16 +429,13 @@ impl Iris {
             Self::Grey => "grey",
         }
     }
-
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|iris| iris.key() == key)
-    }
 }
 
 /// A face's apparent age (#1372): one of the bodies' `ages`, its morphs and painted skin or
 /// wrinkles. Cosmetic only, like every look value.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(
+    Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize,
+)]
 pub enum Age {
     #[default]
     Adult,
@@ -522,20 +454,6 @@ impl Age {
         Self::Old,
         Self::Weathered,
     ];
-
-    #[must_use]
-    pub const fn code(self) -> u8 {
-        self as u8
-    }
-
-    #[must_use]
-    pub const fn from_code(code: u8) -> Option<Self> {
-        if (code as usize) < Self::ALL.len() {
-            Some(Self::ALL[code as usize])
-        } else {
-            None
-        }
-    }
 
     /// The stable id saves use.
     #[must_use]
@@ -559,11 +477,6 @@ impl Age {
             Self::Old => "age.old",
             Self::Weathered => "age.weathered",
         }
-    }
-
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|age| age.key() == key)
     }
 }
 
@@ -618,17 +531,42 @@ impl Mark {
             Self::NoseScar => "overlay.scar.nose",
         }
     }
-
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|mark| mark.key() == key)
-    }
 }
+
+/// `from_key` over a catalogue's `ALL` and `key`, and with `coded` its `code` and `from_code`: its place in `ALL`.
+macro_rules! catalogue {
+    ($($option:ident),+) => {$(impl $option {
+        #[must_use]
+        pub fn from_key(key: &str) -> Option<Self> {
+            Self::ALL.into_iter().find(|option| option.key() == key)
+        }
+    })+};
+    (coded $($option:ident),+) => {
+        catalogue!($($option),+);
+        $(impl $option {
+            #[must_use]
+            pub const fn code(self) -> u8 {
+                self as u8
+            }
+
+            #[must_use]
+            pub const fn from_code(code: u8) -> Option<Self> {
+                if (code as usize) < Self::ALL.len() {
+                    Some(Self::ALL[code as usize])
+                } else {
+                    None
+                }
+            }
+        })+
+    };
+}
+catalogue!(coded HairStyle, HairColour, FacialHair, Iris, Age);
+catalogue!(FaceControl, Mark);
 
 /// A face's fine detail (#1372): the continuous controls, iris, age and marks. Every value is a
 /// byte: a control's `0..=255` spans `[0, 1]` with [`FaceDetail::NEUTRAL`] exactly 0.5 (as the
 /// projected morphs), a mark's `0..=255` its strength with 0 none.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
 pub struct FaceDetail {
     /// In [`FaceControl::ALL`] order.
     pub controls: [u8; FACE_CONTROLS],
@@ -656,7 +594,6 @@ impl FaceDetail {
         marks: [0; MARKS],
     };
 
-    /// The control's byte.
     #[must_use]
     pub const fn control(&self, control: FaceControl) -> u8 {
         self.controls[control as usize]
@@ -768,7 +705,7 @@ impl Appearance {
 /// cosmetic morphs to a byte (1/255, finer than any renderer resolves), nothing else. The face
 /// detail (#1372) travels to a viewer for its nearest players only
 /// ([`crate::MAX_FACE_DETAILS`]); the others' views carry [`FaceDetail::DEFAULT`].
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
 pub struct AppearanceView {
     pub hair: HairStyle,
     pub hair_colour: HairColour,
@@ -788,7 +725,6 @@ impl Default for AppearanceView {
 }
 
 impl AppearanceView {
-    /// The default look's view.
     pub const DEFAULT: Self = Self {
         hair: HairStyle::Parted,
         hair_colour: HairColour::Brown,
@@ -799,12 +735,6 @@ impl AppearanceView {
         skin_tone: DEFAULT_SKIN_TONE,
         detail: FaceDetail::DEFAULT,
     };
-
-    /// The skin tone in `[0, 1]`.
-    #[must_use]
-    pub fn skin_tone_value(&self) -> f32 {
-        f32::from(self.skin_tone) / 255.
-    }
 
     /// The colour the eyebrows, stubble and beard take: their own or the hair's.
     #[must_use]
@@ -819,9 +749,7 @@ impl AppearanceView {
     /// order): [`Self::NEUTRAL_MORPH`] is exactly 0.5, 0 and 255 the ends.
     #[must_use]
     pub fn morph(&self, index: usize) -> f32 {
-        let signed = ((f32::from(self.morphs[index]) - f32::from(Self::NEUTRAL_MORPH)) / 127.)
-            .clamp(-1., 1.);
-        0.5 + signed / 2.
+        byte_value(self.morphs[index])
     }
 }
 
@@ -865,7 +793,6 @@ impl crate::ZoneSimulation {
         Ok(())
     }
 
-    /// `player_id`'s appearance.
     #[must_use]
     pub fn player_appearance(&self, player_id: crate::PlayerId) -> Option<Appearance> {
         self.players.get(&player_id).map(|player| player.appearance)
@@ -921,7 +848,6 @@ mod tests {
         );
         assert_eq!(Appearance::default(), Appearance::DEFAULT);
         for feature in FaceFeature::ALL {
-            assert_eq!(FaceFeature::from_key(feature.key()), Some(feature));
             assert!(feature.options()[0].ends_with(".base"));
             for (code, option) in feature.options().iter().enumerate() {
                 assert_eq!(feature.option_code(option), u8::try_from(code).ok());

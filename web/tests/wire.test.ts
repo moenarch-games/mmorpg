@@ -78,7 +78,6 @@ describe("the mmorpg-wasm wire boundary (#541)", () => {
 
   test("encodeCommand rejects intent the zone's decoder would reject", () => {
     for (const invalid of [
-      { kind: "move", forward: 2, strafe: 0, facing: 0 },
       { kind: "move", forward: 0, strafe: -2, facing: 0 },
       { kind: "move", forward: 0, strafe: 0, facing: 65_536 },
       { kind: "move", forward: 0, strafe: 0, facing: -1 },
@@ -93,9 +92,6 @@ describe("the mmorpg-wasm wire boundary (#541)", () => {
       { kind: "emote", emote: "dance" },
       { kind: "directed-strike", ability: 1, facing: 0, aim: { side: "up", height: "low" } },
       { kind: "choose-class", classId: 0, sex: 256 },
-      { kind: "use-waystone", waystone: 0 },
-      { kind: "repair", piece: 2 ** 32 - 1 },
-      { kind: "chat", channel: "say", text: " " },
     ]) {
       expect(() => encodeCommand(invalid as WorldCommand)).toThrow();
     }

@@ -119,7 +119,7 @@ impl WorldMapWindow {
     ) -> bool {
         let mut open = true;
         if !self.centred {
-            if let Some(at) = viewer_point(snapshot) {
+            if let Some((at, _)) = viewer(snapshot) {
                 self.center = at;
             }
             self.centred = true;
@@ -567,7 +567,7 @@ fn explored(
     }
     if labels {
         for area in map.areas.iter().filter(|area| area.discovered) {
-            if let Some(at) = zone(area.center()) {
+            if let Some(at) = zone(area.centre) {
                 painter.text(
                     at,
                     Align2::CENTER_CENTER,
@@ -685,12 +685,6 @@ fn viewer(snapshot: Option<&ZoneSnapshot>) -> Option<(LonLat, f64)> {
     );
     let yaw = f64::from(me.facing) / 65_536.0 * std::f64::consts::TAU;
     Some((at, model::bearing(yaw)))
-}
-
-/// Where to open the map: on the viewer.
-#[must_use]
-pub fn viewer_point(snapshot: Option<&ZoneSnapshot>) -> Option<LonLat> {
-    viewer(snapshot).map(|(at, _)| at)
 }
 
 impl Default for WorldMapWindow {

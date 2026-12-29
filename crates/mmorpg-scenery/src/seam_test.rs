@@ -5,12 +5,13 @@
 //! zone behind its seam (which nobody reaches: the crossing hands them over first) is not
 //! drawn.
 
-use mmorpg_core::seam_test::{EAST_ZONE, SHIFT, STONE, WEST_ZONE};
-use mmorpg_core::{ZoneId, content_for_zone};
+use mmorpg_core::ZoneId;
+use mmorpg_greyhaven::content_for_zone;
+use mmorpg_greyhaven::seam_test::{EAST_ZONE, SHIFT, STONE, WEST_ZONE};
 
 use crate::{Prop, PropKind, Scenery};
 
-/// Half the zones' depth, as in `mmorpg_core::seam_test`.
+/// Half the zones' depth, as in `mmorpg_greyhaven::seam_test`.
 const HALF_DEPTH: i32 = 3_000;
 const WALL_HALF_HEIGHT: i32 = 200;
 const WALL_HALF_THICKNESS: i32 = 50;

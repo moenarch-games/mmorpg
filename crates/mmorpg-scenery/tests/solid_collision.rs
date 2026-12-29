@@ -1,8 +1,9 @@
 //! Everything in Greyhaven that looks solid collides (#577): every placed prop of a solid kind
 //! inside the walls is drawn from a collider of the hosted content, and the market square's
 //! kit props each have their collision proxies. Foliage alone stays walk-through.
-use mmorpg_core::greyhaven_vale::{self, ids};
-use mmorpg_core::{StaticCollider, greyhaven_vale_definition};
+use mmorpg_core::StaticCollider;
+use mmorpg_greyhaven::greyhaven_vale::{self, ids};
+use mmorpg_greyhaven::greyhaven_vale_definition;
 use mmorpg_scenery::{PropKind, Rect, greyhaven_vale_scenery};
 
 /// Whether a kind looks solid. Every kind decides here, so a new prop kind cannot ship
@@ -61,6 +62,7 @@ fn footprint(collider: &StaticCollider) -> Rect {
 
 #[test]
 fn every_solid_prop_inside_the_walls_has_its_collider() {
+    mmorpg_greyhaven::install();
     let definition = greyhaven_vale_definition();
     // The structures that collide as they are drawn (#683) stand at their placements.
     let placements = greyhaven_vale::placements(definition.colliders());
@@ -106,6 +108,7 @@ fn every_solid_prop_inside_the_walls_has_its_collider() {
 
 #[test]
 fn foliage_stays_walk_through() {
+    mmorpg_greyhaven::install();
     for prop in &greyhaven_vale_scenery().props {
         if !solid(prop.kind) {
             assert_eq!(prop.collider, None, "{prop:?}");

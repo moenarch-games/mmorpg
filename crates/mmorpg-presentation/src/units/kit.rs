@@ -112,9 +112,6 @@ pub fn child(f: Frame, p: V, q: Q) -> Frame {
 pub fn offset(f: Frame, p: V) -> Frame {
     child(f, p, IQ)
 }
-pub fn tilt(pitch: f64, roll: f64, yaw: f64) -> Q {
-    qm(qm(qa(1, yaw), qa(0, pitch)), qa(2, roll))
-}
 pub fn model(f: Frame, s: V) -> [f32; 16] {
     let len = f.q.iter().map(|v| v * v).sum::<f64>().sqrt();
     let [x, y, z, w] = f.q.map(|v| v / len);
@@ -148,52 +145,6 @@ impl Resources {
                 .entry(key.into())
                 .or_insert_with(|| Arc::new(build())),
         )
-    }
-    pub fn draw(&mut self, id: String, shape: &str, c: u32, f: Frame, s: V) -> Draw {
-        let key = format!("humanoid:{shape}");
-        let mesh = self.mesh(&key, || match shape {
-            "limb" => {
-                let mut g = Geometry::default();
-                g.add(&frustum(8, 0.78, true, true, 0.), rx(PI));
-                g
-            }
-            "skirt" => {
-                let mut g = Geometry::default();
-                g.add(&frustum(10, 1.45, true, false, 0.), rx(PI));
-                g
-            }
-            "post" => frustum(8, 1., true, true, 0.),
-            "blob" => blob(1, true, 0., 0.),
-            "box" => box_shape(),
-            "cone" => frustum(8, 0., true, true, 0.),
-            "disc" => frustum(14, 1., false, true, 0.),
-            _ => frustum(
-                4,
-                shape
-                    .strip_prefix("torso-")
-                    .and_then(|s| s.parse::<f64>().ok())
-                    .unwrap_or(100.)
-                    / 100.,
-                false,
-                true,
-                0.5,
-            ),
-        });
-        Draw {
-            id,
-            resource_key: key,
-            geometry: mesh,
-            model: model(f, s),
-            material: Material {
-                color: rgb(c),
-                emissive: [0.; 3],
-                opacity: 1.,
-                unlit: false,
-                double_sided: false,
-                ground: None,
-                water: None,
-            },
-        }
     }
     pub fn primitive(&mut self, id: String, shape: Primitive, c: u32, f: Frame) -> Draw {
         let key = format!("unit-primitive:{shape:?}");
@@ -269,16 +220,6 @@ fn sphere(r: f64) -> Geometry {
     }
     g
 }
-pub fn root(p: V, yaw: f64, pivot: f64, lay: Option<(Q, f64)>) -> Frame {
-    let base = Frame { p, q: qa(1, yaw) };
-    if let Some((q, lift)) = lay {
-        let [x, y, z] = qr(q, [0., pivot, 0.]);
-        child(base, [-x, lift - y, -z], q)
-    } else {
-        base
-    }
-}
-
 /// A flat annulus in the XZ plane facing up: outer radius `r`, band width `w` (#1649).
 fn ring(r: f64, w: f64) -> Geometry {
     const SEGMENTS: u32 = 40;

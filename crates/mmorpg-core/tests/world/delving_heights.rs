@@ -4,10 +4,12 @@
 //! candidate build (`docs/TERRAIN_CANDIDATE.md`), for the candidate's.
 //!
 //! `MMORPG_ROUTE_TRAIL=<file>` writes the walked trail as CSV for the review's route profile.
+use crate::support::route::walk;
+
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale;
-use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_core::{ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
 
 /// The Delving Run's footbridge and the road either side of it.
 const BRIDGE: [[i32; 2]; 5] = [
@@ -31,7 +33,7 @@ const HILLSIDE: [[i32; 2]; 7] = [
 /// The bridge deck's reach along the Track, in units: off the ground by design.
 const DECK: [i32; 2] = [68_000, 72_400];
 
-fn player_at(feet: [i32; 2]) -> ZoneSimulation {
+pub(super) fn player_at(feet: [i32; 2]) -> ZoneSimulation {
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
     zone.add_player(1).unwrap();
     let mut state = zone.snapshot().unwrap();
@@ -40,59 +42,12 @@ fn player_at(feet: [i32; 2]) -> ZoneSimulation {
     ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap()
 }
 
-fn feet(zone: &ZoneSimulation) -> [f32; 3] {
-    let [x, y, z] = zone.snapshot().unwrap().players[0].position;
-    [x, y - 90.0, z]
-}
-
-/// The heading from `from` toward `to`: 0 faces +Z, 16 384 faces +X.
-fn heading(from: [f32; 3], to: [i32; 2]) -> u16 {
-    let angle = (to[0] as f32 - from[0]).atan2(to[1] as f32 - from[2]);
-    (angle.rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU * 65_536.0) as u32 as u16
-}
-
-/// Walks the player through `waypoints`, returning every tick's feet. Panics when a waypoint is
-/// not reached in time or the player moves more than half a metre in one tick.
-fn walk(zone: &mut ZoneSimulation, sequence: &mut u32, waypoints: &[[i32; 2]]) -> Vec<[f32; 3]> {
-    let mut trail = vec![feet(zone)];
-    for &goal in waypoints {
-        let mut ticks: u64 = 0;
-        loop {
-            let at = feet(zone);
-            if (goal[0] as f32 - at[0]).hypot(goal[1] as f32 - at[2]) < 150.0 {
-                break;
-            }
-            assert!(
-                ticks < mmorpg_core::golden::t30(2_400),
-                "stuck at {at:?} on the way to {goal:?}"
-            );
-            *sequence += 1;
-            let facing = heading(at, goal);
-            let step = ZoneCommand::Move {
-                forward: 1,
-                strafe: 0,
-                facing,
-            };
-            zone.apply_command(1, *sequence, step).unwrap();
-            zone.advance_tick().unwrap();
-            let next = feet(zone);
-            assert!(
-                (next[0] - at[0]).hypot(next[2] - at[2]) <= 50.0 && (next[1] - at[1]).abs() <= 50.0,
-                "{at:?} -> {next:?}"
-            );
-            trail.push(next);
-            ticks += 1;
-        }
-    }
-    trail
-}
-
 #[test]
 fn the_track_bridge_and_hillside_are_walked_on_the_ground() {
     let mut zone = player_at(BRIDGE[0]);
     let mut sequence = 0;
-    let mut trail = walk(&mut zone, &mut sequence, &BRIDGE[1..]);
-    trail.extend(walk(&mut zone, &mut sequence, &HILLSIDE));
+    let mut trail = walk(&mut zone, &mut sequence, &BRIDGE[1..], 150.0, 2_400);
+    trail.extend(walk(&mut zone, &mut sequence, &HILLSIDE, 150.0, 2_400));
 
     let definition = zone.content().definition();
     let mut rows = String::from("x,z,feet,ground\n");

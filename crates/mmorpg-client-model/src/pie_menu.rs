@@ -344,7 +344,6 @@ pub const fn owner_name(owner: MouseOwner) -> &'static str {
     use crate::mouse_owner::{Gesture, Hold};
     match owner {
         MouseOwner::FreeLook => OWNER_NAMES[0],
-        MouseOwner::Focus => OWNER_NAMES[1],
         MouseOwner::Gesture(Gesture::Hold(Hold::Strike)) => OWNER_NAMES[2],
         MouseOwner::Gesture(Gesture::Hold(Hold::Guard)) => OWNER_NAMES[3],
         MouseOwner::Gesture(Gesture::Aim) => OWNER_NAMES[4],
@@ -394,11 +393,6 @@ impl WheelUsage {
         if ms.is_finite() && ms > 0.0 {
             *self.owner_ms.entry(owner_name(owner)).or_default() += ms;
         }
-    }
-
-    #[must_use]
-    pub fn tally(&self) -> WheelTally {
-        self.tally
     }
 
     /// The counters as stable, readable JSON.
@@ -507,7 +501,7 @@ mod tests {
             opening: 0,
             ring: None,
         });
-        let wheel = Wheel::context(&view, &mmorpg_core::greyhaven_vale::content());
+        let wheel = Wheel::context(&view, &mmorpg_greyhaven::greyhaven_vale::content());
         assert_eq!(
             wheel.sectors(),
             &[
@@ -547,7 +541,7 @@ mod tests {
 
     #[test]
     fn the_context_wheel_follows_the_selection() {
-        let content = mmorpg_core::greyhaven_vale::content();
+        let content = mmorpg_greyhaven::greyhaven_vale::content();
         let mut view = snapshot(1, 1);
         view.viewer.class = Some(ClassChoice {
             class: PlayerClass::Warden,
@@ -605,9 +599,8 @@ mod tests {
         tally.cancelled(WheelKind::Context);
         usage.add(tally);
         usage.spend(MouseOwner::FreeLook, 1500.0);
-        usage.spend(MouseOwner::Focus, 250.0);
         let back = WheelUsage::from_json(&usage.to_json());
-        assert_eq!(back.tally(), usage.tally());
+        assert_eq!(back.tally, usage.tally);
         assert!(usage.to_json().contains("\"free_look\": 1500.0"));
         assert_eq!(WheelUsage::from_json("not json"), WheelUsage::default());
     }

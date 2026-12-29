@@ -4,8 +4,12 @@
 //! Counters only; nothing is timed.
 #[path = "../tests/support/creature_tick.rs"]
 mod creature_tick;
+#[path = "../tests/support/work_ground.rs"]
+mod work_ground;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let samples = creature_tick::SCALE_POINTS
         .iter()
         .map(|&(idle, active)| creature_tick::sample(idle, active))

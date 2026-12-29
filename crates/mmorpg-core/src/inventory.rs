@@ -9,20 +9,9 @@ use crate::equipment::{EquipmentSlot, ItemStats};
 
 pub const INVENTORY_SLOTS: usize = 16;
 
-/// Stable catalog identity. Zero and unknown values fail closed on lookup.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct ItemId(u32);
-
-impl ItemId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
-
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
+sim_foundation::id_newtypes! {
+    /// Stable catalog identity. Zero and unknown values fail closed on lookup.
+    pub struct ItemId;
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -100,7 +89,7 @@ impl ItemTemplate {
         }
         match self.slot {
             Some(_) if self.max_stack != 1 => Err("gear stacks to one"),
-            None if self.stats != ItemStats::NONE => Err("only gear has stats"),
+            None if self.stats != ItemStats::default() => Err("only gear has stats"),
             _ if self.weapon.is_some() && self.slot != Some(EquipmentSlot::MainHand) => {
                 Err("a weapon goes in the main hand")
             }
@@ -119,9 +108,28 @@ pub fn item_catalog() -> &'static [ItemTemplate] {
     crate::ruleset::active().items()
 }
 
+/// What one unit of a catalog item is worth, and its category; `None` for an unknown item. The
+/// running game's [`crate::ruleset::Ruleset`] holds it.
+#[must_use]
+pub fn item_value(item: ItemId) -> Option<crate::ItemValue> {
+    crate::ruleset::active().value(item)
+}
+
+/// The items a new character of `class` starts with equipped (#1884): its class's starter
+/// weapon in the main hand, and the Warden's starter shield. An empty main hand fights unarmed,
+/// and under the fresh fighting rules not at all, so this is what gives a new character a
+/// weapon it can fight with (#1908). The running game's [`crate::ruleset::Ruleset`] holds them.
+pub fn class_starter_items(class: crate::PlayerClass) -> impl Iterator<Item = ItemId> {
+    crate::ruleset::active()
+        .starters()
+        .iter()
+        .filter(move |(starter, _)| *starter == class)
+        .map(|&(_, item)| item)
+}
+
 /// The stacks every new player's bag starts with ([`Inventory::starter`]); loading the catalog
 /// checks each fits its item.
-pub(crate) const STARTER_GRANT: [(ItemId, u16); 2] = [(ItemId::new(1), 3), (ItemId::new(2), 1)];
+pub const STARTER_GRANT: [(ItemId, u16); 2] = [(ItemId::new(1), 3), (ItemId::new(2), 1)];
 
 /// Which great weapon a two-handed item is (#1073): they share one
 /// [`WeaponFamily::TwoHanded`] row and differ only in the model and strike clip clients show.

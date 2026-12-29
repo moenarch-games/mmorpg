@@ -30,12 +30,14 @@ describe("garment shader patch", () => {
   test.each(["texture", "LIT_SAMPLE"])("%s reads the normal array at the vertex's layer and chosen UV", (sample) => {
     const material = garmentLitMaterial(familyMaterial(true));
     const read = /\b(?:texture|LIT_SAMPLE)\(normalMapTexture, LIT_NORMAL_MAP_UV\)/g;
-    expect(material.fragmentShader.match(read)).toHaveLength(1);
+    // More than one since three-lighting's layered surfaces read it too: one left as it was fails to compile.
+    expect(material.fragmentShader.match(read)?.length).toBeGreaterThan(0);
     material.fragmentShader = material.fragmentShader.replace(read, `${sample}(normalMapTexture, LIT_NORMAL_MAP_UV)`);
     const shader = compiled(material);
     expect(shader.vertexShader).toContain("vGarmentLayer = garmentLayer;");
     expect(shader.fragmentShader).toContain("uniform highp sampler2DArray normalMapTexture;");
     expect(shader.fragmentShader).toContain(`${sample}(normalMapTexture, vec3(LIT_NORMAL_MAP_UV, vGarmentLayer))`);
+    expect(shader.fragmentShader.match(read)).toBeNull();
     expect(shader.fragmentShader).toContain("texture(garmentAlbedo, vec3(vUv, vGarmentLayer))");
   });
 

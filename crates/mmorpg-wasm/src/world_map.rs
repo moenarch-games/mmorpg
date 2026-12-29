@@ -39,15 +39,6 @@ pub struct WorldMapRegion {
     pub zone: Option<String>,
 }
 
-/// The region under `[longitude, latitude]`, or `null` over the sea.
-#[wasm_bindgen(js_name = worldMapRegionAt, unchecked_return_type = "WorldMapRegion | null")]
-pub fn world_map_region_at(longitude: f64, latitude: f64) -> Result<JsValue, JsError> {
-    let found = model::world_map()
-        .region_at([longitude, latitude])
-        .map(region);
-    crate::client_model::to_js(&found)
-}
-
 /// The region with this id (the hovered map feature), or `null`.
 #[wasm_bindgen(js_name = worldMapRegion, unchecked_return_type = "WorldMapRegion | null")]
 pub fn world_map_region(id: &str) -> Result<JsValue, JsError> {
@@ -90,13 +81,10 @@ pub struct WorldMapPalette {
 #[serde(rename_all = "camelCase")]
 pub struct WorldMapRules {
     pub palette: WorldMapPalette,
-    /// The zoom the map opens at.
     pub open_zoom: f64,
-    /// The closest zoom.
     pub max_zoom: f64,
 }
 
-/// The world map's colours and zooms.
 #[wasm_bindgen(js_name = worldMapRules)]
 pub fn world_map_rules() -> Result<tsify::Ts<WorldMapRules>, JsError> {
     use crate::scenery::hex;

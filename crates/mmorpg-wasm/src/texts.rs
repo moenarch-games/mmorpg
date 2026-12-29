@@ -12,33 +12,20 @@ use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 
 use crate::client_model::{ProjectionArg, core_snapshot, to_js};
-use crate::host::hosted_content;
-use crate::wire::{ErrorCode, StrikeHeight};
+use crate::wire::{ErrorCode, StrikeHeight, mirror};
 
-/// The panel a refusal answers.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
-#[serde(rename_all = "kebab-case")]
-pub enum RefusalContext {
-    Vendor,
-    Loot,
-    Bag,
-    Equip,
-    Unequip,
-    Quest,
-}
-
-impl From<RefusalContext> for texts::RefusalContext {
-    fn from(context: RefusalContext) -> Self {
-        match context {
-            RefusalContext::Vendor => Self::Vendor,
-            RefusalContext::Loot => Self::Loot,
-            RefusalContext::Bag => Self::Bag,
-            RefusalContext::Equip => Self::Equip,
-            RefusalContext::Unequip => Self::Unequip,
-            RefusalContext::Quest => Self::Quest,
-        }
+mirror!(
+    /// The panel a refusal answers.
+    #[serde(rename_all = "kebab-case")]
+    RefusalContext = texts::RefusalContext {
+        Vendor,
+        Loot,
+        Bag,
+        Equip,
+        Unequip,
+        Quest
     }
-}
+);
 
 /// What one projection's combat HUD says.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
@@ -50,8 +37,6 @@ pub struct HudTexts {
     /// The line of the projection's last event that has words, or `null` when none has (no
     /// events, or only ones that show on the body instead): the line shown before stays.
     pub feedback: Option<String>,
-    /// The viewer's target's name, or `null` without one.
-    pub target_name: Option<String>,
     /// The target frame's heading (#1231): name, level and claim; `null` without a target.
     pub target_title: Option<String>,
     /// `Out of sight` or `Dead` in place of the target's health bar; `null` while it shows.
@@ -80,13 +65,13 @@ pub struct GuardHud {
 }
 
 /// The content a projection of zone `zone` names its units from: the Battle Royale practice
-/// arena's own (its training targets are template 1, Greyhaven's Timber Wolf, #1852), else the
-/// hosted content.
-fn names_content(zone: mmorpg_core::ZoneId) -> std::sync::Arc<mmorpg_core::ZoneContent> {
+/// arena's own (its training targets are template 1, Greyhaven's Timber Wolf, #1852), else that
+/// zone's, so the depths' own creatures have their names.
+pub(crate) fn names_content(zone: mmorpg_core::ZoneId) -> std::sync::Arc<mmorpg_core::ZoneContent> {
     if zone == crate::host::ARENA_ZONE_ID {
         mmorpg_local_host::arena::content()
     } else {
-        hosted_content()
+        mmorpg_greyhaven::content_for_zone(zone)
     }
 }
 
@@ -102,7 +87,7 @@ pub fn hud_texts(snapshot: ProjectionArg) -> Result<JsValue, JsError> {
             .iter()
             .find(|unit| unit.entity() == target)
     });
-    let target_name = target.map(|target| texts::unit_name_in(target, &snapshot, &content));
+    let name = target.map(|target| texts::unit_name_in(target, &snapshot, &content));
     to_js(&HudTexts {
         status: texts::status_line(&snapshot, &content),
         // The tick's last event that has words: the silent ones (a wind-up, where a blow landed,
@@ -113,13 +98,10 @@ pub fn hud_texts(snapshot: ProjectionArg) -> Result<JsValue, JsError> {
             .rev()
             .find_map(|event| texts::event_line(event, &snapshot, &content))
             .map(|(_, text)| text),
-        target_title: target_name
-            .as_deref()
-            .map(|name| frames::target_title(name, unit)),
+        target_title: name.map(|name| frames::target_title(&name, unit)),
         target_status: target
             .and_then(|_| frames::target_status(unit))
             .map(str::to_owned),
-        target_name,
         guard: frames::guard_display(snapshot.viewer.guard).map(|guard| GuardHud {
             lane: guard.lane.into(),
             state: match guard.state {

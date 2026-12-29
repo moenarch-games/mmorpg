@@ -129,11 +129,6 @@ fn validate_movement(id: ActionId, phase: Phase, movement: Movement) -> Result<(
     Ok(())
 }
 
-/// Checks the shared actions and the baseline graph for consistency.
-pub fn validate() -> Result<(), GraphError> {
-    BASELINE.validate()
-}
-
 impl ActionGraph {
     /// The definition of `id` in this graph.
     #[must_use]

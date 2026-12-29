@@ -8,59 +8,26 @@ use std::sync::Arc;
 use mmorpg_core::ability::ids;
 use mmorpg_core::golden::t30;
 use mmorpg_core::{
-    CreatureId, EntityKind, EntityRef, MinionOrder, ZoneCommand, ZoneContent, ZoneEvent, ZoneId,
+    CreatureId, EntityKind, EntityRef, MinionOrder, ZoneCommand, ZoneContent, ZoneEvent,
     ZoneSimulation,
 };
 use support::arena::{self, WOLF};
 use support::classes;
+use support::solo::{Solo, solo};
 
 const WOLF_UNIT: EntityRef = EntityRef::Creature(CreatureId::new(1));
 
-struct Druid {
-    zone: ZoneSimulation,
-    sequence: u32,
-    events: Vec<ZoneEvent>,
-}
+solo!(Druid);
 
 impl Druid {
     /// A level-6 Druid at the origin facing north.
     fn new(content: Arc<ZoneContent>) -> Self {
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(9), content).unwrap();
-        zone.add_player(1).unwrap();
-        let mut druid = Self {
-            zone: classes::at_level(zone, 1, 6),
-            sequence: 0,
-            events: Vec::new(),
-        };
-        druid.send(ZoneCommand::ChooseClass { class: 6, sex: 1 });
-        druid.tick();
-        druid
-    }
-
-    fn send(&mut self, command: ZoneCommand) {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
-    }
-
-    fn tick(&mut self) {
-        self.zone.advance_tick().unwrap();
-        let events = self.zone.snapshot_for_player(1).unwrap().events;
-        self.events.extend(events);
-    }
-
-    fn ticks(&mut self, count: u64) {
-        for _ in 0..count {
-            self.tick();
-        }
+        Self(Solo::hero(content, 6, 6, None, arena::NORTHWARD))
     }
 
     /// Casts Call Companion and waits out its cast and cooldown.
     fn call(&mut self) {
-        self.send(ZoneCommand::UseAbility {
-            ability: ids::CALL_COMPANION.get(),
-            target: None,
-            facing: None,
-        });
+        self.use_ability(ids::CALL_COMPANION, None);
         self.ticks(t30(330));
     }
 

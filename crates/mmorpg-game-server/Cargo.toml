@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 game-server = { workspace = true, features = ["webrtc-transport"] }
 mmorpg-core.workspace = true
+mmorpg-greyhaven.workspace = true
 mmorpg-characters.workspace = true
 mmorpg-control-plane.workspace = true
 mmorpg-protocol.workspace = true
@@ -60,7 +61,6 @@ base64 = "=0.22.1"
 # Reads the committed upgrade fixture's checkpoint objects (#1357).
 zstd = { version = "=0.14.3", default-features = false }
 tempfile = "=3.27.0"
-wtransport = { version = "=0.7.2", default-features = false, features = ["ring", "self-signed"] }
 
 [lints]
 workspace = true

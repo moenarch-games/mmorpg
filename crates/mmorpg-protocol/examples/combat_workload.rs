@@ -7,7 +7,9 @@ mod combat_workload;
 mod greyhaven_workload;
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let content = mmorpg_core::greyhaven_vale::content();
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
+    let content = mmorpg_greyhaven::greyhaven_vale::content();
     for fixture in combat_workload::FIXTURES {
         let r = combat_workload::measure(fixture)?;
         println!(

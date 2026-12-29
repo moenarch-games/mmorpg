@@ -4,13 +4,14 @@
 //! recovery, and spent veins regrow on their own deterministic schedule.
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::ore::ORE_PER_VEIN;
 use mmorpg_core::{
     BOAR_HIDE, BOAR_TUSK, ClassChoice, CreatureId, CreatureLife, EquipmentSlot,
     HOLLOWPINE_BOAR_SPEAR, IRON_ORE, ItemId, ItemQuality, ItemTrait, NpcId,
-    PLAYER_HALF_EXTENTS_UNITS, PlayerClass, Sex, StrikeVariant, WeaponFamily, ZoneCommand,
-    ZoneEvent, ZoneId, ZoneSimulation, greyhaven_vale, item_find, shaped_strike, smith_stock,
+    PLAYER_HALF_EXTENTS_UNITS, PlayerClass, Sex, StrikeVariant, WeaponFamily, ZoneCommand, ZoneId,
+    ZoneSimulation, item_find, shaped_strike,
 };
+use mmorpg_greyhaven::greyhaven_vale::ore::ORE_PER_VEIN;
+use mmorpg_greyhaven::{greyhaven_vale, smith_stock};
 
 const WARDEN: ClassChoice = ClassChoice {
     class: PlayerClass::Warden,
@@ -29,7 +30,7 @@ fn restore(zone: &ZoneSimulation) -> ZoneSimulation {
 }
 
 /// `zone` restored with player 1 standing on the ground at `at`.
-fn moved(zone: &ZoneSimulation, at: [i32; 2]) -> ZoneSimulation {
+pub(super) fn moved(zone: &ZoneSimulation, at: [i32; 2]) -> ZoneSimulation {
     let mut state = zone.snapshot().unwrap();
     let y = zone.definition().ground_at(at[0], at[1]) + PLAYER_HALF_EXTENTS_UNITS[1];
     state.players[0].position = mmorpg_core::physics::from_units([at[0], y, at[1]]);
@@ -42,15 +43,7 @@ fn act(zone: &mut ZoneSimulation, command: ZoneCommand) -> Vec<mmorpg_core::Erro
     let sequence = zone.snapshot().unwrap().players[0].last_sequence + 1;
     zone.apply_command(1, sequence, command).unwrap();
     zone.advance_tick().unwrap();
-    zone.snapshot_for_player(1)
-        .unwrap()
-        .events
-        .into_iter()
-        .filter_map(|event| match event {
-            ZoneEvent::Error { code, .. } => Some(code),
-            _ => None,
-        })
-        .collect()
+    crate::support::refusals(zone, 1)
 }
 
 fn count(zone: &ZoneSimulation, item: ItemId) -> u32 {

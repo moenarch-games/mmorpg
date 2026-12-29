@@ -11,9 +11,9 @@ use crate::{
     ClientError,
     network::{ClientSession, SessionError},
 };
-use mmorpg_core::{
-    EntityKind, ZoneCommand, ZoneId, ZoneSnapshot, content_for_zone, trig, waystone,
-};
+use mmorpg_core::reach::xz_distance as distance;
+use mmorpg_core::{EntityKind, ZoneCommand, ZoneId, ZoneSnapshot, trig, waystone};
+use mmorpg_greyhaven::content_for_zone;
 use mmorpg_protocol::RedirectNotice;
 
 /// Close enough to a waystone to unlock and use it (reach is 8 m).
@@ -41,11 +41,6 @@ fn feet(snapshot: &ZoneSnapshot) -> Result<[i32; 2], ClientError> {
         .find(|entity| entity.kind == EntityKind::Player && entity.id == snapshot.viewer_id)
         .ok_or("the projection lacks the player's own unit")?;
     Ok([own.position[0], own.position[2]])
-}
-
-fn distance(a: [i32; 2], b: [i32; 2]) -> i64 {
-    let [dx, dz] = [i64::from(b[0] - a[0]), i64::from(b[1] - a[1])];
-    (dx * dx + dz * dz).isqrt()
 }
 
 /// What one snapshot told the journey.

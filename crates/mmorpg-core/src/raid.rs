@@ -200,24 +200,6 @@ pub enum AidChore {
     Tend,
 }
 
-impl AidChore {
-    /// Content name, as the quest files (`content/greyhaven/quests/`) spell it.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Mend => "mend",
-            Self::Tend => "tend",
-        }
-    }
-
-    #[must_use]
-    pub fn from_name(name: &str) -> Option<Self> {
-        [Self::Mend, Self::Tend]
-            .into_iter()
-            .find(|chore| chore.name() == name)
-    }
-}
-
 /// One of a site's civilians (#1019): an NPC standing at `at` beside the objective, whom a
 /// defence's raiders strike first, with `health` to lose.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -299,14 +281,7 @@ impl RaidSite {
     /// Aid task `index` (#1019): an authored one or a civilian's.
     #[must_use]
     pub fn task(&self, index: u32) -> Option<AidTask> {
-        let index = index as usize;
-        match index.checked_sub(self.aid.len()) {
-            None => self.aid.get(index).copied(),
-            Some(civilian) => self.civilians.get(civilian).map(|civilian| AidTask {
-                kind: AidKind::TendGuard(civilian.npc),
-                at: civilian.at,
-            }),
-        }
+        self.tasks().get(index as usize).copied()
     }
 
     /// The civilian of task `index`, if it is a civilian's.
@@ -389,9 +364,7 @@ impl RaidSite {
     /// The horizontal distance from `at` to the footprint, squared.
     fn footprint_distance_squared(&self, at: [i32; 2]) -> i64 {
         let [min, max] = self.footprint;
-        let gap =
-            |value: i32, low: i32, high: i32| i64::from((low - value).max(value - high).max(0));
-        gap(at[0], min[0], max[0]).pow(2) + gap(at[1], min[1], max[1]).pow(2)
+        i64::try_from(crate::reach::box_distance_squared(at, min, max)).unwrap_or(i64::MAX)
     }
 
     /// The approach and slot that reserve `raider`.
@@ -733,7 +706,11 @@ impl RaidState {
         let last_ok = self.last.is_none_or(|last| {
             last.at <= now && last.incident >= 1 && last.incident <= self.incidents
         });
-        if !active_ok || !last_ok || self.damage > tuning().objective_integrity {
+        // A game without incident tuning (#1633) runs no raid, so it holds no damage.
+        let integrity = crate::ruleset::active()
+            .incidents()
+            .map_or(0, |tuning| tuning.raid.objective_integrity);
+        if !active_ok || !last_ok || self.damage > integrity {
             return Err(ZoneError::new("raid state is out of range"));
         }
         Ok(())
@@ -907,16 +884,9 @@ impl ZoneSimulation {
         }
         // Committed between ticks, so the earlier incident's receipts expire here (#1128).
         let before = self.rewards.is_some().then(|| self.incident_floors());
-        self.commit_incident(now)?;
+        self.commit(0, now, Vec::new())?;
         self.expire_incident_receipts(before);
         Ok(true)
-    }
-
-    /// Whether the night raid target's defence may start now (#1019); see
-    /// [`Self::defence_ready_at`].
-    #[must_use]
-    pub fn defence_ready(&self) -> bool {
-        self.defence_ready_at(0)
     }
 
     /// Whether raid site `site`'s defence may start now (#1019): the site has civilians, no
@@ -1023,7 +993,6 @@ impl ZoneSimulation {
                 RaidLeg::Camp => member.waypoint == 0,
             };
             legs && record.life == crate::CreatureLife::Alive
-                && site.slot_of(record.creature_id).is_some()
                 && (1..=state.incidents).contains(&member.incident)
                 && member.since <= self.tick
                 && member
@@ -1037,12 +1006,6 @@ impl ZoneSimulation {
         Ok(())
     }
 
-    /// A creature's raid membership.
-    #[must_use]
-    pub fn raid_member(&self, creature: CreatureId) -> Option<RaidMember> {
-        self.creatures.get(&creature).and_then(|state| state.raid)
-    }
-
     /// Where a creature leashes, evades and wanders: a raider's anchor, a pack wolf's place in
     /// its pack's range (#912), otherwise its spawn.
     pub(crate) fn creature_home(&self, id: CreatureId, spawn: &crate::CreatureSpawn) -> [i32; 2] {
@@ -1054,10 +1017,6 @@ impl ZoneSimulation {
             .or_else(|| self.den_home(id))
             .or_else(|| self.roam_home(id))
             .unwrap_or(spawn.position)
-    }
-
-    fn commit_incident(&mut self, now: u64) -> Result<(), ZoneError> {
-        self.commit(0, now, Vec::new())
     }
 
     /// Commits a raid at site `site`, or a defence with its `civilians`' health (#1019).
@@ -1103,11 +1062,8 @@ impl ZoneSimulation {
                 .first()
                 .and_then(|&raider| self.content.creature_spawn(raider))
                 .map_or([0, 0], |spawn| spawn.position);
-            let watched = self
-                .interest
-                .near(staging[0], staging[1], tuning().staging_watch_radius_units)
-                .into_iter()
-                .any(|entity| matches!(entity, EntityRef::Player(_)));
+            let radius = tuning().staging_watch_radius_units;
+            let watched = self.interest.player_near(staging[0], staging[1], radius);
             ways.push((watched, index));
         }
         ways.sort_unstable();
@@ -1217,7 +1173,7 @@ impl ZoneSimulation {
         }
         if time_of_day(now) == tuning().trigger_time {
             if self.raid_eligible(now) && raid_night(self.rng_seed(), now) {
-                self.commit_incident(now)?;
+                self.commit(0, now, Vec::new())?;
             }
             // Without a raid, the evening's tracks and preparations expire (5.1.69).
             self.raid.scouted.clear();
@@ -1346,16 +1302,12 @@ impl ZoneSimulation {
             return Ok(());
         };
         let key = crate::RewardKey::RaidDefence { incident };
-        let radius = i64::from(tuning().participant_radius_units);
+        let radius = tuning().participant_radius_units;
         for player_id in self.raid.rewarded.clone() {
             let Ok(at) = self.player_position(player_id) else {
                 continue;
             };
-            let (dx, dz) = (
-                i64::from(at.x) - i64::from(x),
-                i64::from(at.z) - i64::from(z),
-            );
-            if dx * dx + dz * dz > radius * radius
+            if !crate::reach::within_xz([at.x, at.z], [x, z], radius)
                 || !crate::rewards::allowed(&self.rewards, player_id, key)
             {
                 continue;
@@ -1616,23 +1568,21 @@ impl ZoneSimulation {
         } else {
             RaidNotice::Overrun
         };
-        let [x, z] = site.centre();
-        let near: Vec<PlayerId> = self
-            .interest
-            .near(x, z, tuning().signal_radius_units)
-            .into_iter()
-            .filter_map(|entity| match entity {
-                EntityRef::Player(id) => Some(id),
-                _ => None,
-            })
-            .collect();
-        for player in near {
-            self.notify(player, ZoneEvent::Raid { notice });
-        }
+        self.notify_raid(site, notice);
         let state = self.site_raid(index);
         // A quest defence site's defence always forces a breach (#1019).
         state.aftermath = defence_aftermath(site, incident, state.damage, index > 0);
         self.place_npcs(false)
+    }
+
+    /// Tells the players near `site`.
+    fn notify_raid(&mut self, site: &RaidSite, notice: RaidNotice) {
+        let [x, z] = site.centre();
+        for entity in self.interest.near(x, z, tuning().signal_radius_units) {
+            if let EntityRef::Player(player) = entity {
+                self.notify(player, ZoneEvent::Raid { notice });
+            }
+        }
     }
 
     /// Loss when the integrity ran out; otherwise the next phase, or a defence after the last.
@@ -1702,19 +1652,8 @@ impl ZoneSimulation {
                 RaidOutcome::Defended => RaidNotice::Held,
                 RaidOutcome::Lost => RaidNotice::Fell,
             };
-            if let Some([x, z]) = self.content.raid().map(RaidSite::centre) {
-                let near: Vec<PlayerId> = self
-                    .interest
-                    .near(x, z, tuning().signal_radius_units)
-                    .into_iter()
-                    .filter_map(|entity| match entity {
-                        EntityRef::Player(id) => Some(id),
-                        _ => None,
-                    })
-                    .collect();
-                for player in near {
-                    self.notify(player, ZoneEvent::Raid { notice });
-                }
+            if let Some(site) = content.raid() {
+                self.notify_raid(site, notice);
             }
         }
         // Only the raiders it concerns change (#1086): the site's own (#1019).
@@ -1789,9 +1728,7 @@ impl ZoneSimulation {
         let at = self.unit_position(EntityRef::Creature(id))?;
         Ok(self
             .interest
-            .near(at[0], at[2], crate::INTEREST_RADIUS_UNITS)
-            .into_iter()
-            .any(|entity| matches!(entity, EntityRef::Player(_))))
+            .player_near(at[0], at[2], crate::INTEREST_RADIUS_UNITS))
     }
 
     /// A raider leaves the world without a corpse and stays gone until a later incident

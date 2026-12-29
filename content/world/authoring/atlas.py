@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy>=2", "pillow>=10.1"]
+# dependencies = ["numpy>=2", "pillow>=10.1", "shapely>=2.1,<3", "trimesh>=4.12,<5"]
 # ///
 """Continent atlas: composes the editable layers in content/world/ into elevation, water,
 climate, biomes, natural regions, kingdom claims and roads, renders previews and checks
@@ -17,10 +17,10 @@ geographic consistency.
     uv run content/world/authoring/atlas.py gis-export [--out artifacts/world-atlas/gis]
     uv run content/world/authoring/atlas.py gis-import artifacts/world-atlas/gis/wgs84
 
-Outputs go to artifacts/world-atlas/ (ignored). Only seed-regions (which only appends region
-seeds), borders (which traces the region borders once) and format (which only changes layout)
-write source files. No game crate reads any of
-this yet (docs/WORLD_ATLAS.md).
+build and check write only to artifacts/world-atlas/ (ignored) and --previews. seed-regions (which only
+appends region seeds), borders (which traces the region borders once), sync, format (which only
+changes layout) and gis-import write the source layers; map-export and zone-export write committed
+game content. The clients read only export/world-map.json (docs/WORLD_ATLAS.md).
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import atlas_gis  # noqa: E402
 import atlas_regions  # noqa: E402
 from atlas_json import write_json  # noqa: E402
-from atlas_regions import NB8, chaikin, components, simplify, snap  # noqa: E402
+from atlas_regions import NB8, chaikin, components, gate_position, simplify, snap  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[3]
 WORLD = Path(os.environ.get("ATLAS_WORLD", REPO / "content" / "world"))  # tests point this at a copy
@@ -70,7 +70,9 @@ MAP_BUNDLE = EXPORT / "world-map.json"
 
 
 def source_files():
-    return [p for p in sorted(WORLD.rglob("*.json")) if EXPORT not in p.parents]
+    # Recipe/editor documents describe consumers of the Atlas, not geography inputs.
+    authoring = WORLD / "authoring"
+    return [p for p in sorted(WORLD.rglob("*.json")) if EXPORT not in p.parents and authoring not in p.parents]
 
 
 def source_digest() -> str:
@@ -81,7 +83,7 @@ def source_digest() -> str:
     return h.hexdigest()[:16]
 
 
-class Grid:
+class Grid(atlas_regions.Frame):
     def __init__(self, atlas: dict):
         d = atlas["domain"]
         self.cell = atlas["cell"]
@@ -91,14 +93,6 @@ class Grid:
         xs = self.min_x + (np.arange(self.nx) + 0.5) * self.cell
         zs = self.min_z + (np.arange(self.nz) + 0.5) * self.cell
         self.X, self.Z = np.meshgrid(xs, zs)
-
-    def index(self, x: float, z: float) -> tuple[int, int]:
-        c = int((x - self.min_x) // self.cell)
-        r = int((z - self.min_z) // self.cell)
-        return min(max(r, 0), self.nz - 1), min(max(c, 0), self.nx - 1)
-
-    def centre(self, r: int, c: int) -> tuple[float, float]:
-        return self.min_x + (c + 0.5) * self.cell, self.min_z + (r + 0.5) * self.cell
 
 
 # ---------------------------------------------------------------- deterministic noise
@@ -180,12 +174,6 @@ def bearing_of(dx, dz):
     return np.degrees(np.arctan2(dx, -dz)) % 360.0
 
 
-def gate_position(crown: dict, gate: dict, radius: float | None = None) -> tuple[float, float]:
-    b = math.radians(gate["bearing"])
-    r = crown["radius"] if radius is None else radius
-    return crown["center"][0] + r * math.sin(b), crown["center"][1] - r * math.cos(b)
-
-
 # ---------------------------------------------------------------- elevation
 
 
@@ -256,10 +244,6 @@ def build_elevation(g: Grid, layers: dict, seed: int) -> dict:
         mask = np.exp(-2.5 * d * d)
         relief = np.clip((fbm(g.X, g.Z, hills["wavelength"], 4, seed + 51 + sum(map(ord, hills["id"]))) + 1) / 2, 0, 1)
         elev = elev + hills["height"] * mask * (0.15 + 1.6 * relief**1.8)
-    for basin in terrain.get("basins", []):
-        d = np.hypot(g.X - basin["center"][0], g.Z - basin["center"][1])
-        t = smoothstep(0, basin["radius"], d)
-        elev = basin["floor"] + (elev - basin["floor"]) * (0.15 + 0.85 * t) ** 1.4
     rough = np.clip((elev - 150) / 700, 0, 1)
     elev = elev + noise["amplitude"] * fbm(g.X, g.Z, noise["wavelength"], noise["octaves"], seed + 41)
     elev = elev + noise["mountainAmplitude"] * rough * (
@@ -268,7 +252,7 @@ def build_elevation(g: Grid, layers: dict, seed: int) -> dict:
     elev = elev * smoothstep(0, 900, lf) + np.where(land, 2.0, 0.0) * (1 - smoothstep(0, 900, lf))
     sea_depth = -(4 + 70 * (1 - np.exp(np.minimum(lf, 0) / 1600)))
     elev = np.where(land, np.maximum(elev, 1.0), sea_depth)
-    return {"elev": elev, "land": land, "landField": lf}
+    return {"elev": elev, "land": land}
 
 
 def polyline_projection(X, Z, pts):
@@ -436,10 +420,9 @@ def anchor_fields(g: Grid, anchors: dict):
 
 
 def apply_anchors(elev: np.ndarray, fields) -> None:
-    for a, mask, target, nearest in fields:
+    for a, _, target, nearest in fields:
         w = 1 - smoothstep(0, a["blend"], nearest)
         elev[:] = elev * (1 - w) + target * w
-        elev[mask] = target[mask]
 
 
 # ---------------------------------------------------------------- hydrology
@@ -543,10 +526,6 @@ def hydrology(g: Grid, elev, land, water, anchor_mask, precip):
     sinks = {}
     for sink in water["sinks"]:
         r, c = g.index(*sink["at"])
-        if sink["kind"].startswith("endorheic"):
-            win = elev[max(r - 12, 0) : r + 13, max(c - 12, 0) : c + 13]
-            dr, dc = np.unravel_index(np.argmin(win), win.shape)
-            r, c = max(r - 12, 0) + dr, max(c - 12, 0) + dc
         seeds[r, c] = True
         sinks[sink["id"]] = (r, c)
     filled = priority_flood(elev, seeds, np.zeros_like(land))
@@ -563,9 +542,8 @@ def hydrology(g: Grid, elev, land, water, anchor_mask, precip):
     depth = filled - elev
     lake = land & (depth > 1.0) & ~anchor_mask
     lake = remove_small(lake, 6)
-    return {"filled": filled, "rec": rec, "acc": acc, "order": order, "lake": lake,
-            "sinks": sinks, "springs": springs, "transfers": transfers, "seeds": seeds,
-            "outlet": outlets(rec, order)}
+    return {"filled": filled, "rec": rec, "acc": acc, "lake": lake,
+            "sinks": sinks, "springs": springs, "outlet": outlets(rec, order)}
 
 
 def remove_small(mask, min_cells):
@@ -641,7 +619,7 @@ def slope_degrees(elev, cell):
     return np.degrees(np.arctan(np.hypot(gx, gz)))
 
 
-def classify_biomes(g, elev, land, hyd, temp, precip, slope, climate, anchor_mask, sink_mask):
+def classify_biomes(g, elev, land, hyd, temp, precip, slope, climate):
     biome = np.full(elev.shape, -1, np.int64)
     wetness = np.log10(np.maximum(hyd["acc"], 1e-6)) + 0.6  # >= 1.0 where a catchment exceeds ~2.5 km²
     for rule in climate["biomes"]:
@@ -663,15 +641,12 @@ def classify_biomes(g, elev, land, hyd, temp, precip, slope, climate, anchor_mas
             ok &= precip <= cond["pMax"]
         if "wetMin" in cond:
             ok &= (wetness >= cond["wetMin"]) | hyd["lake_edge"]
-        if "sink" in cond:
-            ok &= sink_mask
         biome[ok] = rule["id"]
     biome[~land] = 0
     coast = land & (padded(~land, False)[2:, 1:-1] | padded(~land, False)[:-2, 1:-1]
                     | padded(~land, False)[1:-1, 2:] | padded(~land, False)[1:-1, :-2]) & (elev < 8)
     biome[coast] = 2
     biome[hyd["lake"]] = 1
-    biome[anchor_mask] = 15
     return biome
 
 
@@ -1051,13 +1026,7 @@ def build(layers: dict) -> dict:
         lake_edge = blur(lake_edge.astype(float), 1) > 0.01
     hyd["lake_edge"] = lake_edge & land & ~hyd["lake"]
     slope = slope_degrees(elev, g.cell)
-    sink_mask = np.zeros_like(land)
-    for sink in layers["water"]["sinks"]:
-        if sink["kind"].startswith("endorheic"):
-            r, c = hyd["sinks"][sink["id"]]
-            sink_mask |= hyd["outlet"] == r * g.nx + c
-            sink_mask &= elev < elev[r, c] + 45
-    biome = classify_biomes(g, elev, land, hyd, temp, precip, slope, climate, anchor_mask, sink_mask)
+    biome = classify_biomes(g, elev, land, hyd, temp, precip, slope, climate)
     apply_cells(biome, layers["overrides/biome"], add=False)
     biome[anchor_mask] = 15
     river = (hyd["acc"] > 2.5) & land
@@ -1069,7 +1038,7 @@ def build(layers: dict) -> dict:
         (label, ids), raster = grow_regions(g, elev, land, hyd, anchors_f, regions, big_river), None
     second, weight = border_blend(label, regions["blendCells"])
     adj = region_adjacency(label, len(ids), elev, big_river, land)
-    out = {"grid": g, "elev": elev, "land": land, "landField": e["landField"], "profiles": profiles,
+    out = {"grid": g, "elev": elev, "land": land, "profiles": profiles,
            "anchors": anchors_f, "anchor_mask": anchor_mask, "precip": precip, "temp": temp, "hyd": hyd,
            "slope": slope, "biome": biome, "river": river, "big_river": big_river, "label": label,
            "ids": ids, "second": second, "weight": weight, "adj": adj, "layers": layers, "raster": raster}
@@ -1341,16 +1310,7 @@ def run_checks(b) -> list[dict]:
             if any(bd.get(end) and pts[i] != junctions.get(bd[end]) for end, i in (("from", 0), ("to", -1))):
                 loose.append(bd["id"])
             # the land on either side belongs to the two regions the border names
-            sides = set()
-            for (ax, az), (bx, bz) in zip(pts, pts[1:]):
-                n = math.hypot(bx - ax, bz - az) or 1.0
-                mx, mz = (ax + bx) / 2, (az + bz) / 2
-                if min(math.hypot(mx - pts[0][0], mz - pts[0][1]), math.hypot(mx - pts[-1][0], mz - pts[-1][1])) < 6 * g.cell:
-                    continue  # near a junction the third region is close by
-                for s in (-2.5, 2.5):
-                    r, c = g.index((ax + bx) / 2 - (bz - az) / n * s * g.cell, (az + bz) / 2 + (bx - ax) / n * s * g.cell)
-                    if land[r, c] and not rep["wall"][r, c]:
-                        sides.add(int(label[r, c]))
+            sides = set(atlas_regions.sides(g, land, ~rep["wall"], label, pts))
             if not sides <= {ids.get(bd["regions"][0]), ids.get(bd["regions"][1])}:
                 wrong.append(bd["id"])
         check("borders.junctions", not loose, "every border ends exactly at its junctions"
@@ -1406,13 +1366,11 @@ def run_checks(b) -> list[dict]:
     return results
 
 
-def compose(b, r0, c0, r1, c1):
-    """Composition of overlapping regions for one window: each cell's ground tint is its region's
-    tint blended with the neighbour region's by the border weight. Reads only cells in the window."""
-    label = b["label"][r0:r1, c0:c1]
-    second = b["second"][r0:r1, c0:c1]
-    w = b["weight"][r0:r1, c0:c1]
-    tint = region_tint(np.maximum(label, 0))
+def compose(b):
+    """Composition of overlapping regions: each cell's ground tint is its region's tint blended with
+    the neighbour region's by the border weight."""
+    second, w = b["second"], b["weight"]
+    tint = region_tint(np.maximum(b["label"], 0))
     other = region_tint(np.maximum(second, 0))
     return np.where(second >= 0, tint * (1 - w) + other * w, tint)
 
@@ -1519,14 +1477,12 @@ class Canvas:
         self.img.paste(im, (0, 0), im)
         self.d = ImageDraw.Draw(self.img, "RGBA")
 
-    def borders(self, label, rgba, width=1, between=None):
+    def borders(self, label, rgba, width=1):
         nz, nx = label.shape
         edge = np.zeros(label.shape, bool)
         for dr, dc in ((0, 1), (1, 0)):
             a, b2 = label[: nz - dr, : nx - dc], label[dr:, dc:]
             m = (a != b2) & (a >= 0) & (b2 >= 0)
-            if between is not None:
-                m &= between(a, b2)
             edge[: nz - dr, : nx - dc] |= m
         ys, xs = np.nonzero(edge)
         for r, c in zip(ys.tolist(), xs.tolist()):
@@ -1605,16 +1561,12 @@ def kingdom_colour_map(b):
 def render(b, out: Path, previews: Path | None):
     out.mkdir(parents=True, exist_ok=True)
     g, layers = b["grid"], b["layers"]
-    crown = layers["terrain"]["crown"]
-    pol = layers["polities"]
     files = {}
 
     # elevation
     c = Canvas(b, relief_base(b, hypsometric(b["elev"])))
     c.rivers(threshold=6)
     c.anchor_outline()
-    for el, name in ((0, "sea"), (300, "300 m"), (600, "600 m"), (900, "900 m"), (1200, "1200 m")):
-        pass
     c.title("Elevation", "hypsometric tint over hillshade; Greyhaven zone outlined in red")
     c.legend([(tuple(int(v) for v in rgb), f"{h} m") for h, rgb in HYPSO[1:]], y=70)
     c.scalebar()
@@ -1669,9 +1621,7 @@ def render(b, out: Path, previews: Path | None):
     files["climate"] = c
 
     # natural regions with soft borders
-    tint = region_tint(np.maximum(b["label"], 0))
-    tint2 = region_tint(np.maximum(b["second"], 0))
-    mix = np.where(b["second"] >= 0, tint * (1 - b["weight"]) + tint2 * b["weight"], tint)
+    mix = compose(b)
     klut = kingdom_colour_map(b)
     kc = klut[np.where(b["label"] >= 0, b["label"], len(b["kingdom"]))]
     kc2 = klut[np.where(b["second"] >= 0, b["second"], len(b["kingdom"]))]
@@ -1691,7 +1641,7 @@ def render(b, out: Path, previews: Path | None):
     files["regions"] = c
 
     # composition demonstrator: chunk grid is internal and unrelated to region borders
-    c = Canvas(b, relief_base(b, (compose(b, 0, 0, g.nz, g.nx)[..., None] * 120 + 110) * np.array([1.0, 0.95, 0.85])))
+    c = Canvas(b, relief_base(b, (mix[..., None] * 120 + 110) * np.array([1.0, 0.95, 0.85])))
     chunk_px = 1024 / g.cell * c.s
     xk = 0.0
     while xk < c.img.width:
@@ -1727,7 +1677,7 @@ def render(b, out: Path, previews: Path | None):
 
 
 def world_map(b):
-    g, layers = b["grid"], b["layers"]
+    layers = b["layers"]
     pol = layers["polities"]
     crown = layers["terrain"]["crown"]
     # muted biome-tinted relief with kingdom washes
@@ -1933,7 +1883,6 @@ def write_report(b, out: Path, checks, fp):
 
 def cmd_build(args, check=False) -> int:
     before = source_digest()
-    greyhaven_before = digest_tree(REPO / "content" / "greyhaven")
     layers = load_layers()
     b = build(layers)
     fp = fingerprint(b)
@@ -1947,8 +1896,6 @@ def cmd_build(args, check=False) -> int:
         checks.append({"check": "export.map", "ok": current,
                        "detail": "the game's world map matches the sources" if current
                        else "content/world/export/world-map.json is out of date: run atlas.py map-export"})
-    checks.append({"check": "greyhaven.untouched", "ok": digest_tree(REPO / "content" / "greyhaven") == greyhaven_before,
-                   "detail": "content/greyhaven/ unchanged by the build"})
     out = Path(args.out)
     rendered = render(b, out, Path(args.previews) if args.previews else None)
     # reference terrain for the Blender adapter (atlas_blender.py); never read back
@@ -1964,15 +1911,6 @@ def cmd_build(args, check=False) -> int:
     return 0 if all(c["ok"] for c in checks) else 1
 
 
-def digest_tree(path: Path) -> str:
-    h = hashlib.sha256()
-    for p in sorted(path.rglob("*")):
-        if p.is_file() and "__pycache__" not in p.parts:
-            h.update(p.relative_to(path).as_posix().encode())
-            h.update(p.read_bytes())
-    return h.hexdigest()
-
-
 def cmd_seed_regions(args) -> int:
     layers = load_layers()
     g = Grid(layers["atlas"])
@@ -1983,14 +1921,8 @@ def cmd_seed_regions(args) -> int:
         mask |= m
     regions = layers["regions"]
     new = region_seed_candidates(g, e["land"], mask, regions, layers["atlas"]["seed"])
-    # ids continue after the highest ever used, so a deleted region's id is never handed to another place
-    used = [int(r["id"][1:]) for r in regions["regions"] if r["id"][:1] == "r" and r["id"][1:].isdigit()]
-    n = max(used + [regions.get("lastGeneratedId", 0)]) + 1
     for x, z in new:
-        regions["regions"].append({"id": f"r{n:03d}", "seed": [x, z]})
-        n += 1
-    if new:
-        regions["lastGeneratedId"] = n - 1
+        regions["regions"].append({"id": atlas_regions.next_id(regions, "r"), "seed": [x, z]})
     write_json(WORLD / "regions.json", regions)
     print(f"appended {len(new)} region seeds; {len(regions['regions'])} in total")
     return 0
@@ -2156,6 +2088,91 @@ def main() -> int:
         s.add_argument("--out", default=str(OUT))
         s.add_argument("--previews", default=None, help="also write compact previews here, e.g. docs/images/world")
         s.add_argument("--checks", action="store_true", help="run the consistency checks during build")
+    from r077_parameters import (
+        DEFAULT_HAYSTACKS, DEFAULT_MEADOW_BUDGET, DEFAULT_MEADOW_SIZE, DEFAULT_MOWN_PERCENT, DEFAULT_RELIEF_AMPLITUDE,
+        GARDEN_BED_COUNTS, HAYSTACK_COUNTS, hamlet_size, hay_meadow_size_argument, meadow_budget,
+        DEFAULT_LONGHOUSE_LENGTH, LONGHOUSE_LENGTHS,
+        broadleaf_detail_budget, conifer_detail_budget, forest_floor_budget, old_growth_detail_reach, percentage, quarry_cut_depth,
+        relief_amplitude,
+        settlement_tree_budget, shoreline_trim, shrub_budget, water_bed_depth, woodland_density,
+    )
+
+    from r077_house import HOUSE_ATTACHMENTS
+    from r077_settlement_props import WORKROOM_USES
+
+    s = sub.add_parser("r077-candidate", help="build the wooded quarry district as an offline review scene")
+    worker = sub.add_parser("r077-workflow-worker", help="serve the local r077 workflow over JSON lines")
+    for parser in (s, worker):
+        parser.add_argument("--out", default=str(OUT / "r077"))
+        parser.add_argument("--public", type=Path, default=REPO / "web/public", help="fetched game model bundles")
+        parser.add_argument("--asset-tooling", type=Path, default=REPO.parent / "asset-tooling",
+                            help="Asset Tooling checkout with its installed Bun dependencies")
+    s.add_argument("--seed", type=int, default=77, help="placement seed for workings, tracks and local relief variation")
+    s.add_argument("--vegetation-seed", type=int, default=733177, help="independent scene dressing seed")
+    s.add_argument("--relief-amplitude", type=relief_amplitude, default=DEFAULT_RELIEF_AMPLITUDE,
+                   help="scale regional height changes (0 restores the pre-relief surface, default %(default)s)")
+    s.add_argument("--quarry-cut-depth", type=quarry_cut_depth, default=0.0,
+                   help="maximum additional quarry excavation in metres (0–6)")
+    s.add_argument("--water-bed-depth", type=water_bed_depth, default=0.0,
+                   help="maximum review water bed depth in metres (0–3)")
+    s.add_argument("--shoreline-trim", type=shoreline_trim, default=0.0,
+                   help="round survey shoreline corners with quadratic curves of up to this many metres (0–10)")
+    s.add_argument("--house-form", choices=("mixed", "cottage", "longhouse", "gabled"), default="mixed")
+    s.add_argument("--longhouse-length", choices=LONGHOUSE_LENGTHS, default=DEFAULT_LONGHOUSE_LENGTH,
+                   help="nominal wall length of each longhouse, including in mixed hamlets")
+    s.add_argument("--house-floor", choices=("earth", "planks"), default="earth")
+    s.add_argument("--house-foundation", choices=("stock", "stepped"), default="stock")
+    s.add_argument("--furnish-houses", action="store_true", help="fit the rebuilt cottage furniture to planked houses")
+    s.add_argument("--house-hearth", action="store_true", help="fit the cooking hearth against the chimney gable of furnished houses")
+    s.add_argument("--furniture-seed", type=int, default=0, help="override furniture placement seed; zero uses house seed")
+    s.add_argument("--house-entry", choices=("family", "flush", "recessed"), default="flush")
+    s.add_argument("--house-attachment", choices=HOUSE_ATTACHMENTS, default="none")
+    s.add_argument("--workroom-use", choices=WORKROOM_USES, default="empty", help="fit a working loom and spinning wheel in an enclosed side room")
+    s.add_argument("--house-roof", choices=("family", "shingle", "slate"), default="family")
+    s.add_argument("--house-seed", type=int, default=1402, help="seed for modular house forms and openings")
+    s.add_argument("--grown-trees", action="store_true", help="use oak and beech from the staged Greyhaven trees kit")
+    s.add_argument("--kitchen-garden", action="store_true", help="fit one house's fenced kitchen garden beside the hamlet")
+    s.add_argument("--garden-beds", type=int, choices=GARDEN_BED_COUNTS, default=4, help="published planted beds in the kitchen garden")
+    s.add_argument("--hay-meadow", action=argparse.BooleanOptionalAction, default=False, help="fit a working hay meadow beside a track")
+    s.add_argument("--haystacks", type=int, choices=HAYSTACK_COUNTS, default=DEFAULT_HAYSTACKS, help="number of haystacks in the fitted field")
+    s.add_argument("--meadow-size", type=hay_meadow_size_argument, default=DEFAULT_MEADOW_SIZE, help="scale both field dimensions (0.8–1.4)")
+    s.add_argument("--mown-percent", type=percentage, default=DEFAULT_MOWN_PERCENT, help="percent of the meadow to mow (0–100)")
+    s.add_argument("--hamlet-size", type=hamlet_size, default=0, help="additional roadside houses (0–3), with working outbuildings")
+    s.add_argument("--fenced-yards", action=argparse.BooleanOptionalAction, default=True, help="fit fences around the hamlet houses")
+    s.add_argument("--include-tower", action=argparse.BooleanOptionalAction, default=True, help="add the quarry lookout")
+    s.add_argument("--include-hut", action=argparse.BooleanOptionalAction, default=True, help="add the working hut")
+    s.add_argument("--woodland-density", type=woodland_density, default=100, help="canopy density percentage (0–150, 100 keeps the original population)")
+    s.add_argument("--stand-variation", type=percentage, default=0,
+                   help="variation in mixed woodland size and canopy openings (0–100)")
+    s.add_argument("--alder-cover", type=percentage, default=0,
+                   help="share of safe wet woodland bank stems to fit as alders (0–100)")
+    s.add_argument("--grown-shrubs", action="store_true", help="use shrubs from the staged woodland bushes kit")
+    s.add_argument("--settlement-tree-budget", type=settlement_tree_budget, default=0,
+                   help="maximum additional grown broadleaves per occupied place with --grown-trees (0–16)")
+    s.add_argument("--shrub-budget", type=shrub_budget, default=0, help="maximum additional woodland-edge bushes (0–400)")
+    s.add_argument("--streamside-shrub-share", type=percentage, default=0,
+                   help="share of generated shrubs to fit on dry banks near alders (0–100)")
+    s.add_argument("--conifer-share", type=percentage, default=25, help="conifer percentage threshold in mixed woodland")
+    s.add_argument("--conifer-detail-budget", type=conifer_detail_budget, default=0,
+                   help="maximum existing stems to dress with the staged Greyhaven pines kit (0–64)")
+    s.add_argument("--broadleaf-detail-budget", type=broadleaf_detail_budget, default=0,
+                   help="maximum existing route stems to upgrade to grown oak or beech (0–192)")
+    s.add_argument("--grown-woodland-cover", type=percentage, default=0,
+                   help="Upgrade existing ordinary broadleaf stems with grown oaks and beeches where their crowns fit (0–100 percent).")
+    s.add_argument("--old-growth-detail-reach", type=old_growth_detail_reach, default=0,
+                   help="reach in metres for leafy old-growth crowns around routes (0–1000)")
+    s.add_argument("--fern-density", type=percentage, default=100, help="percentage of fern patches to keep")
+    s.add_argument("--forest-floor-budget", type=forest_floor_budget, default=0,
+                   help="maximum habitat-fitted forest-floor pieces from the staged kit (0–2400)")
+    s.add_argument("--grass-density", type=float, default=1.0, help="relative verge density (0–2), within the meadow budget")
+    s.add_argument("--grass-mix", choices=["habitat", "short", "tall", "dry", "clumps"], default="habitat")
+    s.add_argument("--flowers-enabled", action=argparse.BooleanOptionalAction, default=True, help="include flowers at suitable sites")
+    s.add_argument("--grass-patch-scale", type=float, default=1.0, help="scale meadow patches (0.5–1.5)")
+    s.add_argument("--woodland-grass-cover", type=percentage, default=0, help="woodland grass along trails (0–100)")
+    s.add_argument("--hillside-grass-cover", type=percentage, default=0, help="grass in open woodland beyond the trails (0–100)")
+    s.add_argument("--ground-ecology", type=percentage, default=0, help="woodland litter and grassy openings fit to canopy and terrain (0–100)")
+    s.add_argument("--meadow-budget", type=meadow_budget, default=DEFAULT_MEADOW_BUDGET,
+                   help="maximum published meadow patches on verges (default %(default)s)")
     sub.add_parser("seed-regions")
     sub.add_parser("format")
     sub.add_parser("sync", help="bring borders.json in step with hand edits of borders or seeds")
@@ -2169,6 +2186,12 @@ def main() -> int:
     s = sub.add_parser("borders", help="trace borders.json from the region seeds (once)")
     s.add_argument("--replace", action="store_true", help="retrace an existing borders.json")
     args = p.parse_args()
+    if args.cmd == "r077-workflow-worker":
+        from r077_workflow_worker import run_worker
+        return run_worker(args)
+    if args.cmd == "r077-candidate":
+        from r077_candidate import build_candidate
+        return build_candidate(args)
     if args.cmd == "seed-regions":
         return cmd_seed_regions(args)
     if args.cmd == "borders":

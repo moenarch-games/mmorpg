@@ -2,8 +2,7 @@
 //! importable. The renderer consumes these bytes; there is no embedded cat fallback.
 use mmorpg_game_server::shared_assets::{AssetFile, HostManifest, chunk_request, verify};
 use std::{
-    fs::{self, File},
-    io::Write,
+    fs,
     path::{Path, PathBuf},
 };
 
@@ -21,7 +20,11 @@ impl VerifiedBundle {
         revision: u64,
     ) -> Result<Self, String> {
         let manifest = catalogue.manifest.clone();
-        compatible(&manifest, revision)?;
+        // The manifest must belong to this world's content revision, keep the supported bundle
+        // format and agree with its own declared identity and closure. No build-time snapshot of
+        // the rolling art release is compared (#1158): the guest uses whatever release the host
+        // serves, and every file must still match the SHA-256 and length the host declares for it.
+        manifest.validate(revision)?;
         let mut files = Vec::new();
         for file in &manifest.files {
             let mut bytes = Vec::new();
@@ -33,13 +36,6 @@ impl VerifiedBundle {
         }
         Ok(Self { manifest, files })
     }
-}
-/// The host's manifest must belong to this world's content revision, keep the supported bundle
-/// format and agree with its own declared identity and closure. No build-time snapshot of the
-/// rolling art release is compared (#1158): the guest uses whatever release the host serves,
-/// and every file must still match the SHA-256 and length the host declares for it.
-fn compatible(manifest: &HostManifest, revision: u64) -> Result<(), String> {
-    manifest.validate(revision)
 }
 #[derive(Clone, Default, Debug)]
 pub struct Receipt {
@@ -73,21 +69,7 @@ impl Cache {
     }
     fn install(&self, file: &AssetFile, bytes: &[u8]) -> Result<(), String> {
         verify(file, bytes)?;
-        let temporary =
-            tempfile::NamedTempFile::new_in(&self.directory).map_err(|e| e.to_string())?;
-        temporary
-            .as_file()
-            .write_all(bytes)
-            .map_err(|e| e.to_string())?;
-        temporary.as_file().sync_all().map_err(|e| e.to_string())?;
-        temporary
-            .persist(self.directory.join(&file.sha256))
-            .map_err(|e| e.to_string())?;
-        #[cfg(unix)]
-        File::open(&self.directory)
-            .and_then(|f| f.sync_all())
-            .map_err(|e| e.to_string())?;
-        Ok(())
+        crate::settings::atomic_write(&self.directory.join(&file.sha256), bytes)
     }
     pub async fn retrieve<F, R>(
         &self,
@@ -99,7 +81,7 @@ impl Cache {
         F: FnMut(Vec<u8>) -> R,
         R: std::future::Future<Output = Result<Vec<u8>, String>>,
     {
-        compatible(&manifest, revision)?;
+        manifest.validate(revision)?;
         let mut receipt = Receipt {
             manifest_identity: manifest.identity()?,
             ..Receipt::default()
@@ -130,7 +112,6 @@ impl Cache {
                     bytes
                 }
             };
-            verify(file, &bytes)?;
             receipt.files_verified += 1;
             files.push((file.path.clone(), bytes));
         }
@@ -172,7 +153,7 @@ pub async fn load_for_session(
     if let Some(client) = session.content_client().await {
         Some(tokio::spawn(receive(
             client,
-            mmorpg_core::content_for_zone(mmorpg_core::ZoneId::new(1)).revision(),
+            mmorpg_greyhaven::content_for_zone(mmorpg_core::ZoneId::new(1)).revision(),
         )))
     } else if session.is_peer_session() {
         Some(tokio::spawn(async {
@@ -180,7 +161,8 @@ pub async fn load_for_session(
         }))
     } else if session.zone_id() == mmorpg_core::ZoneId::new(1) {
         Some(tokio::task::spawn_blocking(|| {
-            let revision = mmorpg_core::content_for_zone(mmorpg_core::ZoneId::new(1)).revision();
+            let revision =
+                mmorpg_greyhaven::content_for_zone(mmorpg_core::ZoneId::new(1)).revision();
             let catalogue = mmorpg_game_server::shared_assets::Catalogue::open(
                 &mmorpg_game_server::shared_assets::installed_directory()?,
                 revision,

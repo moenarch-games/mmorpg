@@ -1,7 +1,7 @@
 //! Divine Reckoning (#936): a Cleric's pool against each enemy grows only from that enemy's
 //! hits on the Cleric and nearby allies, survives heals and recovery, holds its cap, converts
 //! and consumes only the target's pool, ends when the fight does, and replays exactly.
-use crate::support;
+use crate::support::{self, restored};
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -39,16 +39,6 @@ fn content() -> Arc<ZoneContent> {
             arena::spawn(HOUND.get(), HOUND_TEMPLATE, [-3_500, -5_000]),
         ],
     )
-}
-
-/// The zone restored from its canonical snapshot after `edit`, as a recovering host would.
-fn restored(
-    zone: &ZoneSimulation,
-    edit: impl FnOnce(&mut CanonicalZoneSnapshot),
-) -> ZoneSimulation {
-    let mut state = zone.snapshot().unwrap();
-    edit(&mut state);
-    ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap()
 }
 
 fn place(state: &mut CanonicalZoneSnapshot, player: u32, [x, z]: [f32; 2]) {

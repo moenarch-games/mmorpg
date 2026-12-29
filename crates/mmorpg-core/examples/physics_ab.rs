@@ -11,9 +11,8 @@
 //! fresh zone, alternating which backend goes first each round so the pairs share machine
 //! state. A sample is one tick's physics path: the wall-clock time the zone spent inside
 //! `physics::World` calls while applying the tick's inputs and advancing it (the step, every
-//! gameplay query, body updates), as `World::spent_nanos` counts it. Debris (#288) stays on
-//! Rapier in both arms and is excluded. Setup (building the zone, physics included) is
-//! timed separately.
+//! gameplay query, body updates), as `World::spent_nanos` counts it. Setup (building the
+//! zone, physics included) is timed separately.
 
 // Shared with the A/B test, which also checks scenario expectations and recovery.
 #[allow(dead_code)]
@@ -49,12 +48,6 @@ struct Samples {
     /// The most moving bodies and bodies any step reported.
     moving: usize,
     bodies: usize,
-    contact_candidates: Vec<u64>,
-    active_contacts: Vec<u64>,
-    max_contact_degree: usize,
-    max_active_degree: usize,
-    max_incident_bodies: usize,
-    controller_collisions: u64,
     operations: Option<WorldOperationProfile>,
     mutation_nanos: Vec<u64>,
 }
@@ -103,12 +96,6 @@ fn mutation_nanos(profile: WorldOperationProfile) -> u64 {
         + profile.position_sets.nanos
 }
 
-fn count_per_tick(total: u64, ticks: usize) -> String {
-    #[allow(clippy::cast_precision_loss)]
-    let mean = total as f64 / ticks.max(1) as f64;
-    format!("{mean:.2}")
-}
-
 fn measure(workload: &Workload, backend: Backend, samples: &mut Samples, keep: bool) -> Result<()> {
     using_backend(backend, || {
         let started = Instant::now();
@@ -118,12 +105,6 @@ fn measure(workload: &Workload, backend: Backend, samples: &mut Samples, keep: b
         let start_ops = run.zone.physics().operation_profile();
         let mut ticks = Vec::with_capacity(workload.ticks());
         let mut whole_ticks = Vec::with_capacity(workload.ticks());
-        let mut last_collisions = run
-            .zone
-            .physics()
-            .rapier_contacts()
-            .map(|contacts| contacts.controller_collisions)
-            .unwrap_or(0);
         while !run.finished() {
             let before = run.zone.physics().spent_nanos();
             let tick_start = Instant::now();
@@ -134,23 +115,6 @@ fn measure(workload: &Workload, backend: Backend, samples: &mut Samples, keep: b
             if let Some(stats) = run.zone.tick_work().physics {
                 samples.moving = samples.moving.max(stats.moving);
                 samples.bodies = samples.bodies.max(stats.bodies);
-            }
-            // Post-tick diagnostics are intentionally outside both timing windows.
-            if keep && let Some(contacts) = run.zone.physics().rapier_contacts() {
-                samples
-                    .contact_candidates
-                    .push(u64::try_from(contacts.pair_candidates)?);
-                samples
-                    .active_contacts
-                    .push(u64::try_from(contacts.active_pairs)?);
-                samples.max_contact_degree =
-                    samples.max_contact_degree.max(contacts.max_body_degree);
-                samples.max_active_degree =
-                    samples.max_active_degree.max(contacts.max_active_degree);
-                samples.max_incident_bodies =
-                    samples.max_incident_bodies.max(contacts.incident_bodies);
-                samples.controller_collisions += contacts.controller_collisions - last_collisions;
-                last_collisions = contacts.controller_collisions;
             }
         }
         if keep {
@@ -252,8 +216,7 @@ fn main() -> Result<()> {
     println!(
         "- sample: one 60 Hz tick including scripted inputs and all zone gameplay; physics \
          portion is timed within World calls (including debris and props); microseconds. \
-         Post-tick contact inspection is excluded from both timed windows; it may still \
-         perturb subsequent cache state. Setup is separate.\n"
+         Setup is separate.\n"
     );
     println!(
         "| workload | ticks | moving / bodies | backend | physics median | physics p95 | complete median | complete p95 | physics share | setup (physics) | engine / rapier, median of paired rounds |"
@@ -277,7 +240,7 @@ fn main() -> Result<()> {
         )
         .into());
     }
-    let mut contact_rows = Vec::new();
+    let mut operation_rows = Vec::new();
     for workload in matched {
         let mut rapier = Samples::default();
         let mut engine = Samples::default();
@@ -311,8 +274,6 @@ fn main() -> Result<()> {
         ] {
             samples.ticks.sort_unstable();
             samples.whole_ticks.sort_unstable();
-            samples.contact_candidates.sort_unstable();
-            samples.active_contacts.sort_unstable();
             samples.mutation_nanos.sort_unstable();
             samples.setup.sort_unstable();
             samples.setup_physics.sort_unstable();
@@ -340,29 +301,10 @@ fn main() -> Result<()> {
                 },
             );
             let ops = samples.operations.unwrap_or_default();
-            let contacts = if backend == Backend::Rapier {
-                format!(
-                    "{} / {} | {} / {} | {} / {} | {} | {}",
-                    percentile(&samples.contact_candidates, 50),
-                    samples.contact_candidates.last().copied().unwrap_or(0),
-                    percentile(&samples.active_contacts, 50),
-                    samples.active_contacts.last().copied().unwrap_or(0),
-                    samples.max_incident_bodies,
-                    samples.max_contact_degree,
-                    samples.max_active_degree,
-                    count_per_tick(
-                        samples.controller_collisions,
-                        samples.contact_candidates.len()
-                    ),
-                )
-            } else {
-                "n/a | n/a | n/a | n/a | n/a".to_owned()
-            };
-            contact_rows.push(format!(
-                "| {} | {} | {} | {} | {} / {} / {}/{} / {} / {} | {} |",
+            operation_rows.push(format!(
+                "| {} | {} | {} | {} / {} / {}/{} / {} / {} | {} |",
                 workload.name(),
                 backend.name(),
-                contacts,
                 ops.steps.calls,
                 ops.removals.calls,
                 ops.replacements.calls,
@@ -375,13 +317,13 @@ fn main() -> Result<()> {
         }
     }
     println!(
-        "\n- Rapier contact candidates are unique body pairs in its narrow phase, not Physics Engine cache entries; active contacts and kinematic controller collision callbacks are different quantities. Physics Engine's character-only adapter does not call its persistent `World::step`, so no cache measurement is exposed here. Mutation timings cover successful public calls, not internal platform shifts during `step`.\n"
+        "\n- Mutation timings cover successful public calls, not internal platform shifts during `step`.\n"
     );
     println!(
-        "| workload | backend | Rapier pairs median/max | active median/max | incident bodies / maximum degree | maximum active degree | controller collisions/tick | steps | remove / replace / platform changed/scheduled / place platform / set position | mutation time per run (median µs) |"
+        "| workload | backend | steps | remove / replace / platform changed/scheduled / place platform / set position | mutation time per run (median µs) |"
     );
-    println!("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|");
-    for row in contact_rows {
+    println!("|---|---|---:|---:|---:|");
+    for row in operation_rows {
         println!("{row}");
     }
     Ok(())

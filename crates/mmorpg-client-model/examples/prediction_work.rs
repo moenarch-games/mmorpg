@@ -1,12 +1,13 @@
 //! Deterministic work of the shared hosted movement predictor. Nothing is timed.
 
 use mmorpg_client_model::prediction::PredictedMovement;
-use mmorpg_core::{ZoneCommand, ZoneId, greyhaven_vale};
+use mmorpg_core::{ZoneCommand, ZoneId};
+use mmorpg_greyhaven::greyhaven_vale::{self, units::templates::TIMBER_WOLF};
 use serde_json::json;
 
 // Keep exercising the earlier directed-strike predictor on its own rules.
 fn solo_work() -> serde_json::Value {
-    let arena = mmorpg_core::sandbox::content(&[]).unwrap();
+    let arena = mmorpg_greyhaven::sandbox::content(&[]).unwrap();
     let content = std::sync::Arc::new(
         arena
             .as_ref()
@@ -18,7 +19,6 @@ fn solo_work() -> serde_json::Value {
     use mmorpg_core::{
         ClassChoice, CreatureId, EntityKind, EntityRef, MeleeStance, PlayerClass, ResourceKind,
         ResourceView, Sex, WeaponFamily, ZoneEvent, ZoneSimulation,
-        greyhaven_vale::units::templates::TIMBER_WOLF,
     };
     let mut zone =
         ZoneSimulation::with_content(mmorpg_core::sandbox::ZONE_ID, content.clone()).unwrap();
@@ -84,6 +84,8 @@ fn solo_work() -> serde_json::Value {
 }
 
 fn main() {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let samples = [3, 6, 9, 180].map(|pending_ticks| {
         let content = greyhaven_vale::content();
         let mut prediction = PredictedMovement::new(ZoneId::new(1), content.clone()).unwrap();

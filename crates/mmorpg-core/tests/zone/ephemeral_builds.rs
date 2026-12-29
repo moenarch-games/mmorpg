@@ -1,8 +1,9 @@
 //! Temporary builds use ordinary character rules, with an explicit no-durable-export boundary.
 use mmorpg_core::{
     CharacterId, CharacterPersistence, ClassChoice, EphemeralCharacterBuild, ItemId,
-    MAX_PLAYER_LEVEL, PlayerClass, Sex, ZoneId, ZoneSimulation, greyhaven_vale,
+    MAX_PLAYER_LEVEL, PlayerClass, Sex, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 use std::sync::Arc;
 use strum::VariantArray;
 
@@ -21,6 +22,7 @@ fn choice(class: PlayerClass) -> ClassChoice {
 
 #[test]
 fn all_supported_classes_seed_legal_max_level_state_and_restore_exactly() {
+    mmorpg_greyhaven::install();
     for &class in PlayerClass::VARIANTS {
         let build = EphemeralCharacterBuild::standard(choice(class)).unwrap();
         let content = content();
@@ -80,7 +82,7 @@ fn temporary_lives_cannot_overwrite_or_import_durable_progress() {
         .capture_character(1, CharacterId::new("existing-ranger").unwrap())
         .unwrap();
     let original = record.clone();
-    let build = EphemeralCharacterBuild::from_character(&record);
+    let build = EphemeralCharacterBuild::new(record.class, *record.equipment.slots()).unwrap();
     let mut temporary = ZoneSimulation::with_content(ZoneId::new(100), content()).unwrap();
     temporary.admit_ephemeral(1, &build).unwrap();
     assert_eq!(build.class(), record.class);
@@ -105,6 +107,7 @@ fn temporary_lives_cannot_overwrite_or_import_durable_progress() {
 
 #[test]
 fn admission_and_selection_fail_closed_before_mutating_ordinary_zones() {
+    mmorpg_greyhaven::install();
     let class = choice(PlayerClass::Warden);
     let build = EphemeralCharacterBuild::standard(class).unwrap();
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();

@@ -23,18 +23,16 @@
 //! static geometry. A restored world answers as the unbroken run would, and nothing is stored.
 
 use sim_foundation::entity::PLAYER_BODY_BASE;
-use sim_foundation::physics::{BodyId, RayHit, World};
+use sim_foundation::physics::{BodyId, CONTACT_OFFSET_UNITS, RayHit, World};
 
 /// How far (units) the casts look. A body resting in a crease sits within the controller's
 /// contact offset (a quarter unit) of the faces; one this far from them still moves.
 pub const CRADLE_REACH_UNITS: f32 = 2.0;
-/// The controller's contact offset (units): how far a body resting against a face keeps from it.
-const CONTACT_OFFSET: f32 = 0.25;
 /// How far (units) the cast for a face the body already touches looks: the contact offset,
 /// with as much again to spare.
-const TOUCH_REACH_UNITS: f32 = 2.0 * CONTACT_OFFSET;
+const TOUCH_REACH_UNITS: f32 = 2.0 * CONTACT_OFFSET_UNITS;
 /// The steepest support either physics backend stands on: cos 45°.
-const WALKABLE_UP: f32 = core::f32::consts::FRAC_1_SQRT_2;
+pub(crate) const WALKABLE_UP: f32 = core::f32::consts::FRAC_1_SQRT_2;
 
 /// Casts made by cradle reads, for the `cradle-reads` work contract.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -262,7 +260,7 @@ mod tests {
             sliding += usize::from(world.body(BODY).unwrap().exact_position()[2] > -200.0);
         }
         assert!(sliding > 0, "slid down the face");
-        let mut world = world_without_bodies();
+        let mut world = self::world(Vec::new());
         drop_in(&mut world, [0, 500, 0], 1);
         let mut work = CradleWork::default();
         assert!(!cradled_counted(&world, BODY, &mut work));
@@ -310,9 +308,5 @@ mod tests {
         let mut work = CradleWork::default();
         assert!(cradled_counted(&world, BODY, &mut work), "at {resting:?}");
         assert_eq!(work, CradleWork { reads: 1, casts: 3 });
-    }
-
-    fn world_without_bodies() -> World {
-        world(Vec::new())
     }
 }

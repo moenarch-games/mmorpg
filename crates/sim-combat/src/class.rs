@@ -35,20 +35,29 @@ pub enum PlayerClass {
     Warden,
     Ranger,
     Arcanist,
-    /// Shadow bolts, curses and life drain (#301); summoned minions follow in #295.
+    /// Shadow bolts, curses, life drain (#301) and summoned minions (#295).
     Necromancer,
-    /// Dagger strikes, poison and stuns on focus (#302); thrown weapons, traps and dashes
-    /// follow in #290, #300 and #294.
+    /// Dagger strikes, poison and stuns on focus (#302).
     Rogue,
     /// Holy bolts and beams, heals and shields on faith (#303); heals and shields also land on
-    /// a selected friendly player. Knockback blasts follow later.
+    /// a selected friendly player.
     Cleric,
-    /// Nature bolts, roots, heals and bark on mana (#304); the pet companion follows in #296
-    /// and stone walls in #293. No shapeshift.
+    /// Nature bolts, roots, heals and bark on mana (#304), a wolf companion (#296) and a wolf
+    /// form (#957).
     Druid,
 }
 
 impl PlayerClass {
+    /// The class [`Self::name`] names.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        let named = |class: &Self| class.name() == name;
+        <Self as strum::VariantArray>::VARIANTS
+            .iter()
+            .copied()
+            .find(named)
+    }
+
     #[must_use]
     pub const fn from_code(code: u8) -> Option<Self> {
         match code {

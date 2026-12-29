@@ -115,7 +115,6 @@ def import_scene(args: argparse.Namespace) -> None:
 
     data = json.loads(Path(args.context).read_text(encoding="utf-8"))
     layout_source = Path(args.layout).read_bytes()
-    layout = json.loads(layout_source)
 
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete(use_global=False)
@@ -238,7 +237,6 @@ def import_scene(args: argparse.Namespace) -> None:
     scene = bpy.context.scene
     scene["gh_source_sha256"] = hashlib.sha256(layout_source).hexdigest()
     scene["gh_base_houses"] = json.dumps(data["base_houses"], sort_keys=True)
-    scene["gh_layout_path"] = str(Path(args.layout).resolve())
     bpy.ops.wm.save_as_mainfile(filepath=str(Path(args.blend).resolve()))
     print(f"Greyhaven editable Outpost created: {args.blend}")
 

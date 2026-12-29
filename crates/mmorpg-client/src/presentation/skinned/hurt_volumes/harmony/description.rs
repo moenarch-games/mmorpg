@@ -34,7 +34,7 @@ const SOURCES: [&str; 4] = [
 
 /// Every beast template: its plan, name and box height (cm).
 fn templates() -> Vec<(BodyPlan, String, i32)> {
-    let content = mmorpg_core::greyhaven_vale::content();
+    let content = mmorpg_greyhaven::greyhaven_vale::content();
     content
         .creature_templates()
         .iter()
@@ -77,7 +77,7 @@ fn inputs() -> String {
     add(format!("{:?}", templates()).as_bytes());
     // The collision boxes the agreement measures (#1692 slice 6): every template's, the wolf
     // form's trim and the companion's box.
-    let content = mmorpg_core::greyhaven_vale::content();
+    let content = mmorpg_greyhaven::greyhaven_vale::content();
     let boxes: Vec<[i32; 3]> = content
         .creature_templates()
         .iter()
@@ -101,18 +101,8 @@ fn inputs() -> String {
 fn measured_path(kind: Kind, heavy: bool) -> Option<(StrikingPart, u16, Vec<[i32; 3]>)> {
     let plan = kind.body_plan();
     let striking = super::super::manifest::striking_part(plan, heavy)?;
-    let (family, bites) = (family(kind)?, kind.clips().bites?);
-    let attack = if heavy {
-        CreatureAttack::Heavy
-    } else {
-        CreatureAttack::Quick
-    };
-    let contact = mmorpg_core::contact_ticks(family, attack)?;
+    let (attack, contact, timeline) = bite(kind, heavy)?;
     let character = &asset(kind).model;
-    let mut timeline = vec![bites.attacks[usize::from(attack.code())]];
-    if let Some((next, _)) = bites.follow {
-        timeline.push(next);
-    }
     // A monster's path is the tip its kit records the strike at (#1724), where its blow is
     // ([`recorded_strike`]), carried by its striking joint through the clips; that joint has to
     // be the declared part's, or its held weapon's.
@@ -152,7 +142,7 @@ fn measured_path(kind: Kind, heavy: bool) -> Option<(StrikingPart, u16, Vec<[i32
                 kind,
                 &posed(kind, character, clip, time),
                 clip,
-                super::super::manifest::whole_legs(kind),
+                super::super::manifest::fitted_groups(kind),
             )
             .iter()
             .filter(|volume| volume.part == striking.part())
@@ -175,22 +165,11 @@ fn worst_source(worst: &Worst, key: &str) -> String {
     format!("Worst {{ value: {}, at: {at:?} }}", cm(value))
 }
 
-/// The plan's bound reach less the furthest any living frame of `audited` reaches (cm).
-fn bound_margin(audited: &Audited) -> Option<i32> {
-    let bound = hurt::plan_bound(audited.plan);
-    let reach = audited
-        .clips
-        .iter()
-        .filter(|(clip, _)| clip != "death")
-        .filter_map(|(_, worst)| worst.get("mesh.reach").map(|(v, _)| *v))
-        .fold(f32::NAN, f32::max);
-    (bound.reach > 0 && reach.is_finite())
-        .then(|| cm(bound.reach as f32 * audited.sizes[1] / 1_000. - reach))
-}
-
 fn body_source(audited: &Audited) -> String {
     let mut fits = String::new();
-    for (clip, worst) in &audited.clips {
+    // A body that only rescales the wolf's model fits as the wolf does.
+    let rescaled = audited.plan == BodyPlan::Wolf && audited.body != "Wolf";
+    for (clip, worst) in audited.clips.iter().filter(|_| !rescaled) {
         let Some((outside, at, part)) = worst.empty.clone().filter(|_| worst.hurt_frames > 0)
         else {
             continue;
@@ -212,7 +191,7 @@ fn body_source(audited: &Audited) -> String {
     let [drawn, hurt, boxed] = audited.sizes.map(cm);
     let c = audited.collider;
     format!(
-        "    BodyAgreement {{\n        body: {:?},\n        plan: BodyPlan::{:?},\n        height_of: {:?},\n        drawn_cm: {drawn},\n        hurt_cm: {hurt},\n        box_cm: {boxed},\n        capsule: [{}, {}],\n        idle: [{}, {}, {}],\n        bound_margin_cm: {:?},\n        fits: &[{fits}\n        ],\n    }},\n",
+        "    BodyAgreement {{\n        body: {:?},\n        plan: BodyPlan::{:?},\n        height_of: {:?},\n        drawn_cm: {drawn},\n        hurt_cm: {hurt},\n        box_cm: {boxed},\n        capsule: [{}, {}],\n        idle: [{}, {}, {}],\n        fits: &[{fits}\n        ],\n    }},\n",
         audited.body,
         audited.plan,
         audited.height_of,
@@ -221,7 +200,6 @@ fn body_source(audited: &Audited) -> String {
         cm(idle[0]),
         cm(idle[1]),
         cm(idle[2]),
-        bound_margin(audited),
     )
 }
 
@@ -280,11 +258,6 @@ fn point(p: [i32; 3]) -> String {
     format!("[{}, {}, {}]", p[0], p[1], p[2])
 }
 
-/// Thousandths of the player's height of a point in centimetres.
-fn thousandths(p: [f32; 3]) -> [i32; 3] {
-    p.map(|v| (v * 1_000. / PLAYER_CM).round() as i32)
-}
-
 fn description(all: &All) -> String {
     let heights = super::super::manifest::HEIGHTS
         .iter()
@@ -293,21 +266,12 @@ fn description(all: &All) -> String {
         })
         .collect::<String>();
     let mut shapes = String::new();
-    let mut parts = String::new();
     for &plan in BodyPlan::VARIANTS {
         let shape = super::super::manifest::collision_shape(plan);
         let _ = writeln!(
             shapes,
             "        BodyPlan::{plan:?} => CollisionShape::{shape:?},"
         );
-        for heavy in [false, true] {
-            if let Some(part) = super::super::manifest::striking_part(plan, heavy) {
-                let _ = writeln!(
-                    parts,
-                    "        (BodyPlan::{plan:?}, {heavy}) => StrikingPart::{part:?},"
-                );
-            }
-        }
     }
     // Each body with a joint-chain skeleton (#1718): the humanoid's and the four-legged beasts'.
     let mut skeleton = String::new();
@@ -373,28 +337,6 @@ fn description(all: &All) -> String {
             );
         }
     }
-    let mut blades = String::new();
-    for row in &all.strikes {
-        let Some(blade) = &row.blade else {
-            continue;
-        };
-        let frames = blade
-            .iter()
-            .map(|[grip, far]| {
-                format!(
-                    "[{}, {}]",
-                    point(thousandths(*grip)),
-                    point(thousandths(*far))
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        let _ = writeln!(
-            blades,
-            "        (WeaponFamily::{:?}, StrikeVariant::{:?}) => {{ const F: &[[[i16; 3]; 2]] = &[{frames}]; BladeTrack {{ contact: {}, frames: F }} }},",
-            row.family, row.variant, row.contact
-        );
-    }
     format!(
         "//! Each body plan's description (#1692), measured from the model and clips both clients draw
 //! for it, with its authored manifest's values (`mmorpg-client`'s `hurt_volumes/manifest.rs`).
@@ -403,10 +345,9 @@ fn description(all: &All) -> String {
 
 use super::super::BodyPlan;
 use super::{{
-    BladeTrack, BodyHeight, CollisionShape, Footprint, JointKind, JointLimit, Skeleton, StrikePath,
+    BodyHeight, CollisionShape, Footprint, JointKind, JointLimit, Skeleton, StrikePath,
     StrikingPart,
 }};
-use crate::melee::{{StrikeVariant, WeaponFamily}};
 
 /// Each body's one height (manifest).
 #[rustfmt::skip]
@@ -419,15 +360,6 @@ pub const HEIGHTS: &[BodyHeight] = &[
 pub const fn collision_shape(plan: BodyPlan) -> CollisionShape {{
     match plan {{
 {shapes}    }}
-}}
-
-/// What `plan`'s quick or `heavy` attack strikes with (manifest).
-#[must_use]
-#[rustfmt::skip]
-pub const fn striking_part(plan: BodyPlan, heavy: bool) -> Option<StrikingPart> {{
-    Some(match (plan, heavy) {{
-{parts}        _ => return None,
-    }})
 }}
 
 /// `plan`'s joint-chain skeleton (manifest, #1718), if its volumes are one.
@@ -456,15 +388,6 @@ pub const fn strike_path(plan: BodyPlan, heavy: bool) -> Option<StrikePath> {{
 {paths}        _ => return None,
     }})
 }}
-
-/// The drawn weapon each tick the clients play `family`'s `variant` strike, if it holds one.
-#[must_use]
-#[rustfmt::skip]
-pub const fn blade_track(family: WeaponFamily, variant: StrikeVariant) -> Option<BladeTrack> {{
-    Some(match (family, variant) {{
-{blades}        _ => return None,
-    }})
-}}
 "
     )
 }
@@ -472,6 +395,7 @@ pub const fn blade_track(family: WeaponFamily, variant: StrikeVariant) -> Option
 #[test]
 #[ignore = "measures every body (minutes): MMORPG_UPDATE_FIXTURES=1 regenerates (#1692)"]
 fn body_description_follows_the_models() {
+    mmorpg_greyhaven::install();
     let all = audit_all(None);
     let inputs = inputs();
     let generated = [

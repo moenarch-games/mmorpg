@@ -208,20 +208,4 @@ mod tests {
         assert_eq!(east, [87, 50]);
         assert_eq!(west, [-87, 50]);
     }
-
-    #[test]
-    fn recovery_covers_the_start_of_the_swing_interval() {
-        assert!(recovering(66, 66));
-        assert!(recovering(41, 66));
-        assert!(!recovering(40, 66));
-        assert!(!recovering(0, 66));
-    }
-
-    #[test]
-    fn a_marksman_keeps_its_band() {
-        assert_eq!(marksman_step(400 * 400, true), Some(true));
-        assert_eq!(marksman_step(1_000 * 1_000, true), Some(false));
-        assert_eq!(marksman_step(1_000 * 1_000, false), None);
-        assert_eq!(marksman_step(1_800 * 1_800, true), None);
-    }
 }

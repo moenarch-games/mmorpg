@@ -170,7 +170,6 @@ export class FaceDetailEditor {
     input.min = String(min);
     input.max = String(max);
     input.step = String(step);
-    input.dataset.faceDetail = key;
     input.addEventListener("input", () => {
       this.#detail = this.#with(key, Number(input.value));
       this.#events.preview(this.#detail);

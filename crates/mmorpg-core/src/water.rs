@@ -162,6 +162,33 @@ pub struct WaterVolume {
 }
 
 impl WaterVolume {
+    /// The box `[min x, max x, min z, max z]` (inclusive, units) outside which this volume
+    /// matters to nothing: its footprint and its air pockets.
+    pub(crate) fn bounds(&self) -> [i32; 4] {
+        let mut bounds = [i32::MAX, i32::MIN, i32::MAX, i32::MIN];
+        let mut hold = |[x, z]: [i32; 2], [rx, rz]: [i32; 2]| {
+            bounds = [
+                bounds[0].min(x.saturating_sub(rx)),
+                bounds[1].max(x.saturating_add(rx)),
+                bounds[2].min(z.saturating_sub(rz)),
+                bounds[3].max(z.saturating_add(rz)),
+            ];
+        };
+        match &self.channel {
+            Some(channel) => {
+                for &point in &channel.points {
+                    hold(point, [channel.half_width; 2]);
+                }
+            }
+            None => hold(self.centre, self.radii),
+        }
+        for pocket in &self.air_pockets {
+            hold([pocket.min[0], pocket.min[2]], [0; 2]);
+            hold([pocket.max[0], pocket.max[2]], [0; 2]);
+        }
+        bounds
+    }
+
     /// Whether `(x, z)` lies inside the water footprint (its boundary included).
     #[must_use]
     pub fn contains(&self, x: i32, z: i32) -> bool {
@@ -177,6 +204,22 @@ impl WaterVolume {
             return false;
         }
         Self::in_ellipse(dx, dz, rx, rz)
+    }
+
+    /// The exact maths of [`Self::contains`] alone, without the box test in front of it (#1874),
+    /// for the tests that check the box never changes an answer.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn contains_exactly(&self, x: i32, z: i32) -> bool {
+        match &self.channel {
+            Some(channel) => channel.contains_exactly(i64::from(x), i64::from(z)),
+            None => Self::in_ellipse(
+                i128::from(x) - i128::from(self.centre[0]),
+                i128::from(z) - i128::from(self.centre[1]),
+                i128::from(self.radii[0]),
+                i128::from(self.radii[1]),
+            ),
+        }
     }
 
     /// The exact ellipse test of [`Self::contains`] alone.
@@ -289,27 +332,6 @@ impl WaterMode {
     #[must_use]
     pub const fn swims(self) -> bool {
         matches!(self, Self::Swimming | Self::Submerged)
-    }
-
-    #[must_use]
-    pub const fn code(self) -> u8 {
-        match self {
-            Self::Dry => 0,
-            Self::Wading => 1,
-            Self::Swimming => 2,
-            Self::Submerged => 3,
-        }
-    }
-
-    #[must_use]
-    pub const fn from_code(code: u8) -> Option<Self> {
-        match code {
-            0 => Some(Self::Dry),
-            1 => Some(Self::Wading),
-            2 => Some(Self::Swimming),
-            3 => Some(Self::Submerged),
-            _ => None,
-        }
     }
 }
 
@@ -432,7 +454,7 @@ impl crate::ZoneSimulation {
     pub(crate) fn water_depth_at(&self, x: i32, z: i32) -> Option<i32> {
         let water = self
             .content()
-            .waters()
+            .waters_over(x, z)
             .iter()
             .find(|water| water.contains(x, z))?;
         Some(water.surface - self.ground_y(x, z))
@@ -469,7 +491,7 @@ impl crate::ZoneSimulation {
         height: i32,
         goal: Option<i32>,
     ) -> Option<i32> {
-        let waters = self.content().waters();
+        let waters = self.content().waters_over(feet[0], feet[2]);
         if !WaterMode::of_body(waters, feet, height).swims() {
             return None;
         }
@@ -483,7 +505,10 @@ impl crate::ZoneSimulation {
 
     /// The water mode of a player body centred at `centre`.
     pub(crate) fn player_water_mode(&self, centre: crate::physics::Vec3i) -> WaterMode {
-        WaterMode::of_player(self.content().waters(), [centre.x, centre.y, centre.z])
+        WaterMode::of_player(
+            self.content().waters_over(centre.x, centre.z),
+            [centre.x, centre.y, centre.z],
+        )
     }
 
     /// The water mode of a unit's body; NPCs and missing bodies are dry.
@@ -496,7 +521,7 @@ impl crate::ZoneSimulation {
         };
         let (centre, half) = (body.position(), body.half_extents());
         WaterMode::of_body(
-            self.content().waters(),
+            self.content().waters_over(centre.x, centre.z),
             [centre.x, centre.y - half.y, centre.z],
             2 * half.y,
         )
@@ -639,66 +664,6 @@ mod tests {
                 remaining: BREATH_REFILL_PER_TICK,
                 drowning: 0
             }
-        );
-    }
-
-    /// The exact maths alone, without the box test in front of it (#1874).
-    fn holds_exactly(water: &WaterVolume, x: i32, z: i32) -> bool {
-        match &water.channel {
-            Some(channel) => channel.contains_exactly(i64::from(x), i64::from(z)),
-            None => WaterVolume::in_ellipse(
-                i128::from(x) - i128::from(water.centre[0]),
-                i128::from(z) - i128::from(water.centre[1]),
-                i128::from(water.radii[0]),
-                i128::from(water.radii[1]),
-            ),
-        }
-    }
-
-    #[test]
-    fn the_box_test_never_changes_a_footprint_answer() {
-        let content = crate::greyhaven_vale::content();
-        let (mut inside, mut outside) = (0, 0);
-        for water in content.waters() {
-            // The footprint's own box, and as much again on every side.
-            let (xs, zs): (Vec<i32>, Vec<i32>) = match &water.channel {
-                Some(channel) => channel
-                    .points
-                    .iter()
-                    .map(|point| (point[0], point[1]))
-                    .unzip(),
-                None => (vec![water.centre[0]], vec![water.centre[1]]),
-            };
-            let reach = match &water.channel {
-                Some(channel) => [channel.half_width; 2],
-                None => water.radii,
-            };
-            let low = [
-                xs.iter().min().unwrap() - reach[0],
-                zs.iter().min().unwrap() - reach[1],
-            ];
-            let high = [
-                xs.iter().max().unwrap() + reach[0],
-                zs.iter().max().unwrap() + reach[1],
-            ];
-            let span = [high[0] - low[0], high[1] - low[1]];
-            for i in -24..=72 {
-                for j in -24..=72 {
-                    let x = low[0] + span[0] * i / 48;
-                    let z = low[1] + span[1] * j / 48;
-                    let held = holds_exactly(water, x, z);
-                    assert_eq!(water.contains(x, z), held, "{} at ({x}, {z})", water.name);
-                    if held {
-                        inside += 1;
-                    } else {
-                        outside += 1;
-                    }
-                }
-            }
-        }
-        assert!(
-            inside > 0 && outside > 0,
-            "{inside} inside, {outside} outside"
         );
     }
 

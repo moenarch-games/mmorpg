@@ -175,28 +175,15 @@ impl MeleeState {
     }
 }
 
-/// The melee family a player strikes with: the main-hand weapon's, else the class's own
-/// weapon (the Warden's sword, the Ranger's bow, the Rogue's daggers, the Cleric's mace,
-/// the other casters' staves), else bare hands.
 /// A strike of `family` as the main-hand weapon shapes it: its find's trait (#918) while the
 /// weapon is of that family.
-fn strike_profile(
+pub(crate) fn strike_profile(
     state: &PlayerState,
     family: WeaponFamily,
     variant: StrikeVariant,
 ) -> StrikeProfile {
     let main_hand = state.equipment.item(crate::EquipmentSlot::MainHand);
     crate::shaped_strike(family, variant, main_hand)
-}
-
-/// The strike profile a pending strike of `family` and `variant` resolves with, for the hitbox
-/// debug view (#1311): the same one its contact uses.
-pub(crate) fn strike_profile_of(
-    state: &PlayerState,
-    family: WeaponFamily,
-    variant: StrikeVariant,
-) -> StrikeProfile {
-    strike_profile(state, family, variant)
 }
 
 /// The strike table's row of a sword strike (#1802); `None` for another family's.

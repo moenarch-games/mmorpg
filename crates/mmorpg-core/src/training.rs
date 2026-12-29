@@ -1,7 +1,7 @@
 //! Private combat practice (#1466): a yard whose stationary dummies a player strikes alone,
 //! with a damage journal and resets. A zone's content binds its yard
 //! ([`crate::ZoneContent::with_training_yard`]); Greyhaven's is the Outpost's,
-//! `content/greyhaven/practice-yard.json` ([`crate::greyhaven_vale::practice_yard`]).
+//! `content/greyhaven/practice-yard.json` (`mmorpg_greyhaven::greyhaven_vale::practice_yard`).
 use crate::{CreatureId, CreatureTemplateId, EntityRef, PlayerId, ZoneSimulation};
 
 /// Every yard holds this many dummies; the journal and the wire name one by its index.
@@ -30,7 +30,6 @@ impl Yard {
         (0..3).all(|axis| (self.min[axis]..=self.max[axis]).contains(&point[axis]))
     }
 
-    /// The dummies' creature IDs.
     #[must_use]
     pub fn targets(self) -> [CreatureId; DUMMY_COUNT] {
         self.dummies.map(|dummy| dummy.id)
@@ -44,7 +43,6 @@ impl Yard {
             .position(|dummy| target == EntityRef::Creature(dummy.id))
     }
 
-    /// Whether `target` is one of the yard's dummies.
     #[must_use]
     pub fn holds(self, target: EntityRef) -> bool {
         self.dummy_index(target).is_some()
@@ -69,7 +67,7 @@ impl ZoneSimulation {
 }
 
 /// Training-only controls over the authenticated sender's own character.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, strum::VariantArray)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Control {
     ResetResource = 0,
@@ -364,24 +362,11 @@ impl ZoneSimulation {
                 session.journal = Journal::default();
                 session.journal.view.started = now;
             }
-            Control::ResetCooldowns => {
-                p.global_cooldown = 0;
-                p.global_cooldown_total = 0;
-                p.cooldowns.clear();
-            }
+            Control::ResetCooldowns => p.reset_cooldowns(),
             Control::ResetResource | Control::RefillResource => {
-                let Some(choice) = p.class else {
+                if !p.reset_resource(control == Control::RefillResource) {
                     return Some((crate::ErrorCode::NoClass, None));
-                };
-                let kind = choice.class.resource();
-                p.resource = crate::class::ResourceClock {
-                    value: if control == Control::RefillResource {
-                        kind.max(p.level)
-                    } else {
-                        kind.start(p.level)
-                    },
-                    ..Default::default()
-                };
+                }
             }
         }
         None
@@ -807,7 +792,7 @@ impl Range {
                 }
             }
             view.strike = p.melee.pending.map(|pending| {
-                let profile = crate::melee::strike_profile_of(p, pending.family, pending.variant);
+                let profile = crate::melee::strike_profile(p, pending.family, pending.variant);
                 self.zone
                     .strike_descriptor(self.player, p.facing, pending, profile)
             });

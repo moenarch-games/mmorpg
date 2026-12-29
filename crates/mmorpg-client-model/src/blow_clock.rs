@@ -105,9 +105,8 @@ impl BlowClock {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::{
-        AbilityId, CastView, CreatureAttack, CreatureId, ZoneId, ZoneSimulation, greyhaven_vale,
-    };
+    use mmorpg_core::{AbilityId, CastView, CreatureAttack, CreatureId, ZoneId, ZoneSimulation};
+    use mmorpg_greyhaven::greyhaven_vale;
     use std::sync::LazyLock;
 
     /// One real projection, the fields each case sets changed.

@@ -1,15 +1,14 @@
 //! Development-only Blender scene context from the real Greyhaven content and scenery.
 //! No authoring data or Blender dependency enters either runtime.
-use mmorpg_core::greyhaven_vale;
+use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_scenery::PropKind;
 use serde_json::json;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let source = greyhaven_vale::layout::SOURCE;
     let definition = greyhaven_vale::layout::compile(source)?;
-    greyhaven_vale::content_with_definition(definition.clone())?;
     let scenery = mmorpg_scenery::layout::compose(source, &definition)?;
-    let decorations = mmorpg_scenery::layout::decorations(source)?;
+    let decorations = greyhaven_vale::layout::parse(source)?.decoration;
     let region = greyhaven_vale::layout::REGION;
 
     let house = |collider: &mmorpg_core::StaticCollider| {

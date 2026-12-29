@@ -20,7 +20,6 @@ pub struct Structures {
     pieces: Vec<StructurePiece>,
     seen: BTreeMap<PieceId, Seen>,
     cube: Arc<Geometry>,
-    initialized: bool,
     ground: BTreeMap<PieceId, f64>,
 }
 impl Structures {
@@ -30,7 +29,6 @@ impl Structures {
             pieces: pieces.to_vec(),
             seen: BTreeMap::new(),
             cube: Arc::new(box_shape()),
-            initialized: false,
             ground: pieces.iter().map(|piece| (piece.id, 0.0)).collect(),
         }
     }
@@ -86,11 +84,7 @@ impl Structures {
             if entry.stage != stage {
                 *entry = Seen {
                     stage,
-                    changed: if self.initialized {
-                        seconds
-                    } else {
-                        f64::NEG_INFINITY
-                    },
+                    changed: seconds,
                 };
             }
             let age = (seconds - entry.changed).max(0.0);
@@ -201,7 +195,6 @@ impl Structures {
                 }
             }
         }
-        self.initialized = true;
         draws
     }
     fn draw(
@@ -242,7 +235,7 @@ mod tests {
     use super::*;
     #[test]
     fn projection_changes_drive_bounded_debris_and_rebuild_without_cold_replay() {
-        let pieces = mmorpg_core::greyhaven_vale::watch_post();
+        let pieces = mmorpg_greyhaven::greyhaven_vale::watch_post();
         let destroyed = [PieceView {
             piece: pieces[0].id,
             stage: PieceStage::Destroyed,
@@ -286,7 +279,7 @@ mod tests {
     }
     #[test]
     fn missing_deck_stays_missing_and_roof_cutaway_only_hides_standing_deck() {
-        let pieces = mmorpg_core::greyhaven_vale::watch_post();
+        let pieces = mmorpg_greyhaven::greyhaven_vale::watch_post();
         let mut presenter = Structures::new(&pieces);
         let viewer = Some([-35.0, 0.0, -117.0]);
         let inside = presenter.frame(&[], 0.0, viewer, true);

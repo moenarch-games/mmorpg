@@ -14,8 +14,11 @@
 //! and WebGPU client turn it into a render-engine GPU emitter, the WebGL 2 client into
 //! three-lighting's CPU port of the same emitter, so the same seed spawns the same particles.
 //! Every one is cosmetic: the graphics preset thins it (render-engine's `cosmetic_particles`)
-//! or, on `low`, turns it off with the other ambient particles. [`sprite`] draws the sprites.
+//! or, on `low`, turns it off with the other ambient particles. The day kinds (butterflies,
+//! dust, leaves) are shaded by the scene's lights (#1759); fireflies glow in their own HDR
+//! colour. [`sprite`] draws the sprites.
 //! Presentation only: nothing here reads or feeds gameplay.
+use crate::geometry::metres_f32;
 use crate::lod::Placement;
 use crate::nature::{BROADLEAF, CONIFER};
 use mmorpg_core::rng::splitmix64;
@@ -36,10 +39,6 @@ const LEAF_TREES: u32 = 4;
 const EDGE_TREES: u32 = 2;
 /// Most particles alive at one site.
 const MAX_PER_SITE: u32 = 160;
-/// Whether the day kinds (butterflies, dust, leaves) are shaded by the scene's lights. Not yet:
-/// render-engine's lit alpha-blended particles stall frames and thin other emitters (its #285),
-/// so they draw their own colour and live only by day, until that is fixed.
-const LIT: bool = false;
 
 /// What lives at a site.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -178,6 +177,27 @@ impl AmbientLife {
             });
         }
         Self { sites }
+    }
+
+    /// The sites of the zone `scenery` presents: its woods among `placements`, its water and, in
+    /// Greyhaven, the authored sites.
+    #[must_use]
+    pub fn of_scenery(scenery: &mmorpg_scenery::Scenery, placements: &[Placement]) -> Self {
+        let water: Vec<_> = (scenery.water.iter())
+            .map(|water| {
+                let [x, z] = water.centre.map(metres_f32);
+                (
+                    [x, metres_f32(water.surface), z],
+                    water.radii.map(metres_f32),
+                )
+            })
+            .collect();
+        let life = Self::derive(placements, &water);
+        if scenery.greyhaven() {
+            life.with_sites(greyhaven_sites())
+        } else {
+            life
+        }
     }
 
     /// These sites and `authored` ones after them.
@@ -488,7 +508,7 @@ pub fn emitter(site: &Site, index: u32, hour: f32) -> Emitter {
                 size_over_life: vec![(0.0, [0.2, 0.2])],
                 color_over_life: fade([1.0; 3], &[(0.0, 0.0), (0.1, 1.0), (0.9, 1.0), (1.0, 0.0)]),
                 sprite: Sprite::Butterfly,
-                lit: LIT,
+                lit: true,
                 additive: false,
                 depth_fade: 0.05,
                 ..base()
@@ -504,7 +524,7 @@ pub fn emitter(site: &Site, index: u32, hour: f32) -> Emitter {
                 size_over_life: vec![(0.0, [0.04, 0.04])],
                 color_over_life: fade([1.0; 3], &[(0.0, 0.0), (0.2, 0.6), (0.8, 0.6), (1.0, 0.0)]),
                 sprite: Sprite::Soft,
-                lit: LIT,
+                lit: true,
                 additive: true,
                 depth_fade: 0.0,
                 ..base()
@@ -520,7 +540,7 @@ pub fn emitter(site: &Site, index: u32, hour: f32) -> Emitter {
                 size_over_life: vec![(0.0, [0.15, 0.15])],
                 color_over_life: fade([1.0; 3], &[(0.0, 0.0), (0.05, 1.0), (0.9, 1.0), (1.0, 0.0)]),
                 sprite: Sprite::Leaf,
-                lit: LIT,
+                lit: true,
                 additive: false,
                 depth_fade: 0.1,
                 ..base()
@@ -656,6 +676,7 @@ mod tests {
 
     #[test]
     fn greyhaven_authored_sites_parse() {
+        mmorpg_greyhaven::install();
         // Each stands on Greyhaven's drawn ground (the Wolfrun ruins' glade, #1693, among them).
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         for site in greyhaven_sites() {

@@ -1,7 +1,8 @@
 //! Scenery of the combat sandbox (#1783): flat ground and palisades along its walls, nothing
 //! else, so the fight stays in view.
 
-use mmorpg_core::{content_for_zone, sandbox};
+use mmorpg_core::sandbox;
+use mmorpg_greyhaven::content_for_zone;
 
 use crate::{Prop, PropKind, Scenery};
 

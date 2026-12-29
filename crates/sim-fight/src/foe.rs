@@ -25,23 +25,19 @@
 
 use std::collections::BTreeMap;
 
-use crate::fighter::{Body, acting, dressed, unspun};
+use crate::fighter::{Body, FALL_SECONDS, FLINCH_TICKS, acting, dressed, unspun};
 use crate::figure::{self, Capsule, Channels, Ease, Gear, Line, Part, Parts, STRAIGHT, Stand, V};
 use crate::motion::Motion;
-use crate::rules::{Rules, centimetres, gear_of, ticks};
+use crate::rules::{Rules, centimetres, gear_of, parse, ticks, version};
 use crate::source::{self, Reaction};
 use crate::{SWEEP_STEPS, TICK_HZ};
 
-/// A flinch lasts this long (0.25 s), as a fighter's.
-pub(crate) const FLINCH_TICKS: u8 = 15;
 /// A humanoid foe's stride, in radians a second at a full walk; a wolf's.
 const HUMANOID_GAIT: f32 = 10.0;
 const WOLF_GAIT: f32 = 16.0;
 /// How fast a beast's crouch and stretch ease off between attacks, in shares a second.
 const CROUCH_EASE: f32 = 4.0;
 const STRETCH_EASE: f32 = 5.0;
-/// A dead body has fallen over after this long.
-const FALL_SECONDS: f32 = 0.35;
 /// The capsule of a wolf's head that bites: the neck and head.
 const WOLF_HEAD: usize = 1;
 /// How many capsules a wolf has.
@@ -201,9 +197,7 @@ impl Foes {
     /// Names the foe and what is wrong: JSON that does not parse, a motion or stance that is
     /// not written, a motion without a cut, an attack that is neither a motion nor a lunge.
     pub fn from_json(rules: &Rules, text: &str) -> Result<Self, String> {
-        let source: source::Foes =
-            serde_json::from_str(text).map_err(|error| format!("foes: {error}"))?;
-        Self::compile(rules, &source)
+        Self::compile(rules, &parse("foes", text)?)
     }
 
     /// The foes of the parsed file.
@@ -212,9 +206,7 @@ impl Foes {
     ///
     /// As [`Self::from_json`], without the parse errors.
     pub fn compile(rules: &Rules, source: &source::Foes) -> Result<Self, String> {
-        if source.version != 1 {
-            return Err(format!("foes: version {} is not 1", source.version));
-        }
+        version("foes", source.version)?;
         let mut kinds = BTreeMap::new();
         for (name, foe) in &source.foes {
             let what = format!("foe {name}");

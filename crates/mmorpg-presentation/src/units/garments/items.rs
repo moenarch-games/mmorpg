@@ -118,16 +118,6 @@ const RANGER_LOOK: &[ZoneLook] = &[
     look("metal", "iron", "iron"),
 ];
 
-/// The Peasant's linen shirt with tan leather and brass (`peasant`).
-const PEASANT_LOOK: &[ZoneLook] = &[
-    look("cloth", "linen", "linen"),
-    look("leather", "leather", "tan"),
-    look("metal", "brass", "brass"),
-];
-
-/// The Peasant's walnut wool trousers.
-const PEASANT_TROUSERS_LOOK: &[ZoneLook] = &[look("cloth", "wool", "walnut")];
-
 /// The Ranger's hood, the one item in the `helm` slot.
 pub const RANGER_HOOD: GarmentItem = wear(HELM_SLOT, "ranger.hood", RANGER_LOOK);
 /// The Ranger's tunic.
@@ -143,16 +133,6 @@ pub const RANGER_OUTFIT: [GarmentItem; 7] = [
     wear("legs", "ranger.trousers", RANGER_LOOK),
     wear("boots", "ranger.boots", RANGER_LOOK),
 ];
-
-/// The Peasant's shirt.
-pub const PEASANT_SHIRT: GarmentItem = wear("chest", "peasant.shirt", PEASANT_LOOK);
-/// The Peasant's trousers.
-pub const PEASANT_TROUSERS: GarmentItem = wear("legs", "peasant.trousers", PEASANT_TROUSERS_LOOK);
-/// The Peasant's boots.
-pub const PEASANT_BOOTS: GarmentItem = wear("boots", "peasant.boots", PEASANT_LOOK);
-
-/// The Peasant's shirt, trousers and boots.
-pub const PEASANT_OUTFIT: [GarmentItem; 3] = [PEASANT_SHIRT, PEASANT_TROUSERS, PEASANT_BOOTS];
 
 /// The Warden (`class.warden`): the knight's plate in steel over a teal arming coat, a teal
 /// tabard edged in ash.
@@ -743,17 +723,6 @@ pub const DROP_STEEL: &[ZoneLook] = &[
     look("metal", "steel", "steel"),
 ];
 
-/// The plate drops in hammered iron over russet wool and black leather (`drop.iron`).
-pub const DROP_IRON: &[ZoneLook] = &[
-    look("cloth", "wool", "russet"),
-    look("trim", "wool", "charcoal"),
-    look("lining", "linen", "linen"),
-    look("patch", "wool", "russet"),
-    look("leather", "leather.dark", "black"),
-    look("sole", "leather.dark", "black"),
-    look("metal", "iron", "iron"),
-];
-
 /// The plate drops in blackened steel over woad wool (`drop.blackened`).
 pub const DROP_BLACKENED: &[ZoneLook] = &[
     look("cloth", "wool.fine", "woad"),
@@ -1013,6 +982,7 @@ mod tests {
 
     #[test]
     fn every_drop_garment_is_an_armour_item_in_its_slot() {
+        mmorpg_greyhaven::install();
         let slot = |slot: EquipmentSlot| match slot {
             EquipmentSlot::Head => Some(HELM_SLOT),
             EquipmentSlot::Chest => Some("chest"),

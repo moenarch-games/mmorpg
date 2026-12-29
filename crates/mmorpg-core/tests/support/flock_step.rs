@@ -3,7 +3,7 @@
 //! measurement, while a watch over a three-sheep flock runs with its two wolves held at their gaps
 //! and `idle` players stand far off. Each measured tick counts the flock step's work: strays
 //! visited, ways tested and prowlers visited. Shared by `mmorpg-core`'s `flock_step` test and
-//! `flock_step_work` example. Counters only; nothing is timed.
+//! `step_work` example. Counters only; nothing is timed.
 #![allow(dead_code)]
 
 use std::{error::Error, sync::Arc};

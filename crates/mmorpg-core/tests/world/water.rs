@@ -1,22 +1,19 @@
 //! Stillwater Lake's water (#274, Atlas 5.1.41–5.1.42): wading, swimming, diving, breath
 //! and drowning in the deepened basin.
+use crate::support::placed;
+
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, lake, lake_depth, shrine, terrain};
+use mmorpg_core::trig::facing::{EAST, NORTH, SOUTH, WEST};
 use mmorpg_core::water::{
     BREATH_MAX_TICKS, BREATH_REFILL_PER_TICK, DROWN_INTERVAL_TICKS, FLOAT_DEPTH_UNITS,
 };
-use mmorpg_core::{WaterMode, ZoneCommand, ZoneId, ZoneSimulation};
-
-/// World-axis heading of forward movement toward +X.
-const INTO_LAKE: u16 = 49_152;
+use mmorpg_core::{WaterMode, ZoneCommand, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale::{self, lake, shrine, terrain};
 
 fn zone_with_player_at(centre: [i32; 3]) -> ZoneSimulation {
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
-    zone.add_player(1).unwrap();
-    let mut state = zone.snapshot().unwrap();
-    state.players[0].position = mmorpg_core::physics::from_units(centre);
-    ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap()
+    let centre = mmorpg_core::physics::from_units(centre);
+    placed(greyhaven_vale::content(), centre)
 }
 
 fn feet_y(zone: &ZoneSimulation) -> f32 {
@@ -51,7 +48,7 @@ fn the_basin_is_about_nine_metres_deep_with_walkable_banks() {
                 terrain::ORIGIN[0] + column * terrain::STEP,
                 terrain::ORIGIN[1] + row * terrain::STEP,
             ];
-            if lake_depth(x, z) == 0 && lake_depth(x + terrain::STEP, z + terrain::STEP) == 0 {
+            if lake::depth(x, z) == 0 && lake::depth(x + terrain::STEP, z + terrain::STEP) == 0 {
                 continue;
             }
             deepest = deepest.max(lake::SHORE_Y - height(column, row));
@@ -75,7 +72,7 @@ fn the_basin_is_about_nine_metres_deep_with_walkable_banks() {
     }
     assert!((800..=1_000).contains(&deepest), "deepest {deepest}");
     assert_eq!(
-        lake_depth(lake::CENTRE[0] + lake::RADII[0], lake::CENTRE[1]),
+        lake::depth(lake::CENTRE[0] + lake::RADII[0], lake::CENTRE[1]),
         0
     );
 }
@@ -92,7 +89,7 @@ fn a_player_wades_in_and_swims_at_the_surface_without_touching_the_floor() {
         ZoneCommand::Move {
             forward: 1,
             strafe: 0,
-            facing: INTO_LAKE,
+            facing: WEST,
         },
     )
     .unwrap();
@@ -117,7 +114,7 @@ fn a_player_wades_in_and_swims_at_the_surface_without_touching_the_floor() {
     // Floating: the feet hold 1.4 m under the surface, far above the 9 m floor.
     run(&mut zone, mmorpg_core::golden::t30(60) as _);
     let [x, _, z] = zone.snapshot().unwrap().players[0].position;
-    assert!(lake_depth(x as i32, z as i32) > 300, "out over deep water");
+    assert!(lake::depth(x as i32, z as i32) > 300, "out over deep water");
     assert!(
         // Within 3 units: the bank can drop under the wading feet the tick swimming begins.
         (feet_y(&zone) - (lake::SURFACE - FLOAT_DEPTH_UNITS) as f32).abs() <= 3.0,
@@ -132,7 +129,6 @@ fn a_player_wades_in_and_swims_at_the_surface_without_touching_the_floor() {
 /// the east bank was a one-way drop (#985), whose wall a floating swimmer met at its feet.
 #[test]
 fn a_swimmer_climbs_out_on_every_side_of_the_lake() {
-    use mmorpg_core::trig::facing::{EAST, NORTH, SOUTH, WEST};
     let start = [
         lake::CENTRE[0] + 600,
         lake::SURFACE - FLOAT_DEPTH_UNITS + 90,
@@ -236,5 +232,71 @@ fn drowning_kills_through_the_normal_death_rules() {
         breath(&zone),
         BREATH_MAX_TICKS,
         "the dead hold no breath clock"
+    );
+}
+
+/// The box test in front of a footprint's exact maths never changes its answer (#1874), over
+/// every Greyhaven water.
+#[test]
+fn the_box_test_never_changes_a_footprint_answer() {
+    let content = greyhaven_vale::content();
+    let (mut inside, mut outside) = (0, 0);
+    for water in content.waters() {
+        // The footprint's own box, and as much again on every side.
+        let (xs, zs): (Vec<i32>, Vec<i32>) = match &water.channel {
+            Some(channel) => channel
+                .points
+                .iter()
+                .map(|point| (point[0], point[1]))
+                .unzip(),
+            None => (vec![water.centre[0]], vec![water.centre[1]]),
+        };
+        let reach = match &water.channel {
+            Some(channel) => [channel.half_width; 2],
+            None => water.radii,
+        };
+        let low = [
+            xs.iter().min().unwrap() - reach[0],
+            zs.iter().min().unwrap() - reach[1],
+        ];
+        let high = [
+            xs.iter().max().unwrap() + reach[0],
+            zs.iter().max().unwrap() + reach[1],
+        ];
+        let span = [high[0] - low[0], high[1] - low[1]];
+        for i in -24..=72 {
+            for j in -24..=72 {
+                let x = low[0] + span[0] * i / 48;
+                let z = low[1] + span[1] * j / 48;
+                let held = water.contains_exactly(x, z);
+                assert_eq!(water.contains(x, z), held, "{} at ({x}, {z})", water.name);
+                // The volumes left out by their bounds would not have changed an answer either.
+                if (i + j) % 6 == 0 {
+                    let feet = [x, water.surface - 300, z];
+                    let asked = |waters: &[mmorpg_core::WaterVolume]| {
+                        (
+                            WaterMode::of_feet(waters, feet),
+                            mmorpg_core::water::swim_depth(waters, feet),
+                            mmorpg_core::water::current_push(waters, feet),
+                        )
+                    };
+                    assert_eq!(
+                        asked(content.waters_over(x, z)),
+                        asked(content.waters()),
+                        "{} at {feet:?}",
+                        water.name
+                    );
+                }
+                if held {
+                    inside += 1;
+                } else {
+                    outside += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        inside > 0 && outside > 0,
+        "{inside} inside, {outside} outside"
     );
 }

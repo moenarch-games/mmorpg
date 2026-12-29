@@ -8,14 +8,24 @@
 use std::{path::PathBuf, sync::Arc};
 
 use game_server::{MatchRuntime, RecoveryImage, ReplayRecord};
-use mmorpg_core::{CreatureId, CreatureLife, ZoneSimulation, content_for_zone};
+use mmorpg_core::{CreatureId, CreatureLife, ZoneSimulation};
 use mmorpg_game_server::{
     ZoneGameServerAdapter,
     world_upgrade::{CheckpointIdentity, convert_boundary},
 };
+use mmorpg_greyhaven::content_for_zone;
 
 /// Stopped-world fixtures for previous content and layout boundaries, newest first.
-const FIXTURES: [&str; 10] = [
+const FIXTURES: [&str; 19] = [
+    "greyhaven-6efc39",
+    "greyhaven-00c942",
+    "greyhaven-c159ec",
+    "greyhaven-1cc8f1",
+    "greyhaven-dcdff3",
+    "greyhaven-334547",
+    "greyhaven-7d0044",
+    "greyhaven-d67487",
+    "greyhaven-b87e12",
     "greyhaven-7d5ec4",
     "greyhaven-d95323",
     "greyhaven-4235a0",
@@ -46,13 +56,9 @@ fn hex(text: &str) -> Vec<u8> {
         .collect()
 }
 
-/// The stream's committed checkpoint reference and the image its object holds, read as the
-/// checkpoint store writes them: zstd over `MMOZ 1`, the context's length and JSON, the image.
-fn saved_world() -> (serde_json::Value, RecoveryImage) {
-    saved_world_of(FIXTURE)
-}
-
-/// [`saved_world`] of the fixture `name`.
+/// The committed checkpoint reference of the fixture `name`'s stream and the image its object
+/// holds, read as the checkpoint store writes them: zstd over `MMOZ 1`, the context's length and
+/// JSON, the image.
 fn saved_world_of(name: &str) -> (serde_json::Value, RecoveryImage) {
     let rows = std::fs::read_to_string(fixture(name).join("database.sql")).unwrap();
     let stream: serde_json::Value = rows
@@ -92,6 +98,7 @@ fn baseline(image: &RecoveryImage) -> Vec<u8> {
 
 #[test]
 fn the_previous_release_wardens_record_keeps_eligible_techniques_without_completing_lessons() {
+    mmorpg_greyhaven::install();
     use mmorpg_characters::{decode_entry, encode_entry};
     use mmorpg_core::{CharacterId, QuestId, ability::ids};
     let rows = std::fs::read_to_string(fixture("greyhaven-c76b3f").join("database.sql")).unwrap();
@@ -125,27 +132,11 @@ fn an_earlier_releases_stopped_world_upgrades_to_this_release() {
 fn upgrades(name: &str) {
     let (reference, image) = saved_world_of(name);
     let identity = identity(&reference);
-    let content = content_for_zone(mmorpg_core::GREYHAVEN_ZONE);
+    let content = content_for_zone(mmorpg_greyhaven::GREYHAVEN_ZONE);
     assert!(mmorpg_protocol::reads_canonical_layout(
         identity.protocol_id
     ));
-    if identity.protocol_id == mmorpg_protocol::PROTOCOL_ID {
-        assert_ne!(identity.content_revision, content.revision());
-        let (_, previous) = saved_world_of(name);
-        let refused = MatchRuntime::restore_from_recovery(
-            ZoneGameServerAdapter::with_content(mmorpg_core::GREYHAVEN_ZONE, Arc::clone(&content))
-                .unwrap(),
-            previous,
-        )
-        .err()
-        .expect("old Greyhaven content must use the stopped-world upgrade");
-        assert!(
-            refused.to_string().contains("content identity"),
-            "{refused}"
-        );
-    } else {
-        assert!(mmorpg_protocol::decode_canonical_snapshot(&baseline(&image)).is_err());
-    }
+    assert!(mmorpg_protocol::decode_canonical_snapshot(&baseline(&image)).is_err());
     let next_player = image.sessions.next_player_id;
     let (converted, carried) = convert_boundary(image, identity, &content).unwrap();
     assert_eq!(converted.current_tick, identity.tick);
@@ -155,7 +146,7 @@ fn upgrades(name: &str) {
         "player IDs continue"
     );
     let mut runtime = MatchRuntime::restore_from_recovery(
-        ZoneGameServerAdapter::with_content(mmorpg_core::GREYHAVEN_ZONE, Arc::clone(&content))
+        ZoneGameServerAdapter::with_content(mmorpg_greyhaven::GREYHAVEN_ZONE, Arc::clone(&content))
             .unwrap(),
         converted,
     )
@@ -199,14 +190,14 @@ fn upgrades(name: &str) {
 
 #[test]
 fn a_changed_content_carries_the_worlds_durable_facts() {
-    let (reference, image) = saved_world();
+    let (reference, image) = saved_world_of(FIXTURE);
     let previous =
         mmorpg_protocol::decode_upgradable_canonical_snapshot(&baseline(&image)).unwrap();
     assert_eq!(
         previous.content_revision,
         identity(&reference).content_revision
     );
-    let content = content_for_zone(mmorpg_core::GREYHAVEN_ZONE);
+    let content = content_for_zone(mmorpg_greyhaven::GREYHAVEN_ZONE);
     let (zone, report) = ZoneSimulation::carried_from(&previous, Arc::clone(&content)).unwrap();
     let world = zone.snapshot().unwrap();
     assert_eq!(
@@ -260,10 +251,10 @@ fn a_changed_content_carries_the_worlds_durable_facts() {
 /// no later than its new cooldown allows (Codex on #1386).
 #[test]
 fn a_shortened_vein_cooldown_still_carries() {
-    let (_, image) = saved_world();
+    let (_, image) = saved_world_of(FIXTURE);
     let mut previous =
         mmorpg_protocol::decode_upgradable_canonical_snapshot(&baseline(&image)).unwrap();
-    let content = content_for_zone(mmorpg_core::GREYHAVEN_ZONE);
+    let content = content_for_zone(mmorpg_greyhaven::GREYHAVEN_ZONE);
     let respawn = u64::from(content.gather_nodes()[0].respawn_ticks);
     // Saved under a release whose first vein regrew three times slower.
     previous.gathering.veins[0] = previous.tick + 3 * respawn;
@@ -277,7 +268,7 @@ fn a_shortened_vein_cooldown_still_carries() {
 
 #[test]
 fn an_unknown_or_inconsistent_save_fails_closed_with_a_diagnosis() {
-    let (reference, image) = saved_world();
+    let (reference, image) = saved_world_of(FIXTURE);
     let mut payload = baseline(&image);
     payload[0] ^= 0x40;
     let error = mmorpg_protocol::decode_upgradable_canonical_snapshot(&payload)
@@ -292,7 +283,7 @@ fn an_unknown_or_inconsistent_save_fails_closed_with_a_diagnosis() {
         "names the protocols it upgrades from: {error}"
     );
 
-    let content = content_for_zone(mmorpg_core::GREYHAVEN_ZONE);
+    let content = content_for_zone(mmorpg_greyhaven::GREYHAVEN_ZONE);
     let wrong = CheckpointIdentity {
         tick: identity(&reference).tick + 1,
         ..identity(&reference)

@@ -19,7 +19,12 @@ ensure_dev_certificate "$TLS_DIR"
 mkdir -p "$LOG_DIR"
 certificate_hash="$(dev_certificate_hash "$TLS_DIR/cert.pem" | tr '+/' '-_' | tr -d '=')"
 readonly certificate_hash
-cargo build --manifest-path "$MODE_ROOT/Cargo.toml" --locked -p battle-royale-game-server --bin battle-royale-host
+# shellcheck source-path=SCRIPTDIR source=lib/arena-host.sh
+source "$ROOT_DIR/scripts/lib/arena-host.sh"
+host_binary=$(build_arena_host "$MODE_ROOT")
+readonly host_binary
+(cd "$ROOT_DIR/web" && bun run prepare:dev)
+bun "$ROOT_DIR/web/scripts/arena-wire.ts" dev "$host_binary"
 host_pid=''
 web_pid=''
 cleanup() {
@@ -36,10 +41,10 @@ trap 'exit 130' INT TERM
 setsid env -u BATTLE_ROYALE_RECOVERY_DIR BATTLE_ROYALE_CERT_PEM="$TLS_DIR/cert.pem" BATTLE_ROYALE_KEY_PEM="$TLS_DIR/key.pem" \
   BATTLE_ROYALE_MATCH_IDS="${BATTLE_ROYALE_MATCH_IDS:-1,2,3,4}" BATTLE_ROYALE_PORT="$TRANSPORT_PORT" \
   BATTLE_ROYALE_STATUS_PORT="$STATUS_PORT" \
-  cargo run --manifest-path "$MODE_ROOT/Cargo.toml" --locked -p battle-royale-game-server --bin battle-royale-host \
+  "$host_binary" \
   >"$LOG_DIR/host.log" 2>&1 &
 host_pid=$!
-(cd "$ROOT_DIR/web" && exec setsid bun run dev --host 127.0.0.1 --port "$WEB_PORT") >"$LOG_DIR/web.log" 2>&1 &
+(cd "$ROOT_DIR/web" && exec setsid bun run vite --host 127.0.0.1 --port "$WEB_PORT") >"$LOG_DIR/web.log" 2>&1 &
 web_pid=$!
 printf 'Open in two tabs:\nhttp://127.0.0.1:%s/mmorpg/?activity=battle-royale&arenaServer=https://127.0.0.1:%s/game/matches/br-0000000000000001&certHash=%s\n' \
   "$WEB_PORT" "$TRANSPORT_PORT" "$certificate_hash"

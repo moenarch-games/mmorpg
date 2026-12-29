@@ -1,21 +1,22 @@
 //! Captain Ulric Thorn and his shared loot (#404 part 3): attempts, adds by frozen party size,
 //! wipe retries, completion, and Need/Greed settled once with committed grants.
-use crate::support;
+use crate::support::{self, restored};
 
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, units::templates};
-use mmorpg_core::redbrand_depths::{self, THORN, THORN_TEMPLATE};
 use mmorpg_core::{
-    CharacterId, CharacterLocation, CreatureId, CreatureLife, DepthsRunStart, DropState, DropView,
-    EntityRef, RollChoice, ZoneCommand, ZoneId, ZoneSimulation,
+    BossAttempt, BossOutcome, CharacterId, CharacterLocation, CharacterRecord, CreatureLife,
+    DepthsRunStart, DropState, DropView, EntityRef, RollChoice, ZoneCommand, ZoneId,
+    ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
+use mmorpg_greyhaven::redbrand_depths::{self, THORN, THORN_TEMPLATE};
 use support::{arena, classes};
 
 const SLOT: ZoneId = ZoneId::new(20_000);
 const GREYHAVEN: ZoneId = ZoneId::new(1);
 /// Every chamber of the depths cleared, as a bit mask.
-const ALL_CLEARED: u8 = 0b111;
+pub(super) const ALL_CLEARED: u8 = 0b111;
 
 /// The chamber indices of a bit mask.
 fn chambers(mask: u8) -> std::collections::BTreeSet<u32> {
@@ -30,8 +31,8 @@ fn names(size: usize) -> Vec<&'static str> {
     ["aria", "bren", "cole", "dana", "elis"][..size].to_vec()
 }
 
-/// A level 6 character standing inside Thorn's chamber.
-fn record(name: &str, player: u32, z: i32) -> mmorpg_core::CharacterRecord {
+/// A level 6 character.
+fn record(name: &str) -> CharacterRecord {
     let mut donor = ZoneSimulation::with_content(GREYHAVEN, greyhaven_vale::content()).unwrap();
     donor.add_player(1).unwrap();
     let mut donor = classes::at_level(donor, 1, 6);
@@ -39,43 +40,67 @@ fn record(name: &str, player: u32, z: i32) -> mmorpg_core::CharacterRecord {
         .apply_command(1, 1, ZoneCommand::ChooseClass { class: 0, sex: 0 })
         .unwrap();
     donor.advance_tick().unwrap();
-    let mut record = donor.capture_character(1, id(name)).unwrap();
-    record.location = CharacterLocation {
-        zone_id: SLOT,
-        position: [13_000, 90, z],
-        facing: 16_384,
-    };
-    let _ = player;
-    record
+    donor.capture_character(1, id(name)).unwrap()
 }
 
-/// A depths run for `roster` with its chambers cleared, the party standing in Thorn's chamber.
-fn fight(roster: &[&str], cleared: u8) -> ZoneSimulation {
+/// Depths run `run_id` for `roster`, its chambers cleared by the mask, the party standing in
+/// Thorn's chamber.
+pub(super) fn thorn_fight(roster: &[CharacterRecord], run_id: u64, cleared: u8) -> ZoneSimulation {
     let mut zone = ZoneSimulation::with_content(SLOT, redbrand_depths::content()).unwrap();
     zone.begin_depths_run(DepthsRunStart {
-        run_id: 7,
-        roster: roster.iter().map(|name| id(name)).collect(),
+        run_id,
+        roster: roster
+            .iter()
+            .map(|record| record.character_id.clone())
+            .collect(),
         cleared: chambers(cleared),
         checkpoint: true,
         outcome: None,
     })
     .unwrap();
-    for (index, name) in roster.iter().enumerate() {
-        let player = u32::try_from(index).unwrap() + 1;
-        let z = -300 + i32::try_from(index).unwrap() * 150;
-        zone.admit_character(player, &record(name, player, z))
-            .unwrap();
+    for ((player, offset), record) in (1..).zip(0..).zip(roster) {
+        let mut record = record.clone();
+        record.location = CharacterLocation {
+            zone_id: SLOT,
+            position: [13_000, 90, -300 + offset * 150],
+            facing: 16_384,
+        };
+        zone.admit_character(player, &record).unwrap();
     }
     zone
 }
 
+fn fight(roster: &[&str], cleared: u8) -> ZoneSimulation {
+    let roster: Vec<_> = roster.iter().map(|name| record(name)).collect();
+    thorn_fight(&roster, 7, cleared)
+}
+
+/// The finished fight's outcome.
+fn boss_outcome(zone: &ZoneSimulation) -> &BossOutcome {
+    zone.depths_run().unwrap().boss.outcome.as_ref().unwrap()
+}
+
+/// The fight's running attempt.
+fn boss_attempt(zone: &ZoneSimulation) -> &BossAttempt {
+    zone.depths_run().unwrap().boss.attempt.as_ref().unwrap()
+}
+
+/// A restarted host with aria's run rebound from the directory's `outcome`.
+fn rebind(outcome: BossOutcome) -> ZoneSimulation {
+    let mut zone = ZoneSimulation::with_content(SLOT, redbrand_depths::content()).unwrap();
+    zone.begin_depths_run(DepthsRunStart {
+        run_id: 7,
+        roster: vec![id("aria")],
+        cleared: chambers(ALL_CLEARED),
+        checkpoint: true,
+        outcome: Some(outcome),
+    })
+    .unwrap();
+    zone
+}
+
 fn boss(zone: &ZoneSimulation) -> mmorpg_core::CanonicalCreatureSnapshot {
-    zone.snapshot()
-        .unwrap()
-        .creatures
-        .into_iter()
-        .find(|creature| creature.creature_id == THORN)
-        .unwrap()
+    support::creature(zone, THORN)
 }
 
 fn alive(zone: &ZoneSimulation, creature: u32) -> bool {
@@ -87,24 +112,14 @@ fn alive(zone: &ZoneSimulation, creature: u32) -> bool {
         .is_some_and(|c| c.life == CreatureLife::Alive)
 }
 
-fn tick(zone: &mut ZoneSimulation, n: u64) {
+pub(super) fn tick(zone: &mut ZoneSimulation, n: u64) {
     for _ in 0..n {
         zone.advance_tick().unwrap();
     }
 }
 
-fn edit(
-    zone: ZoneSimulation,
-    change: impl FnOnce(&mut mmorpg_core::CanonicalZoneSnapshot),
-) -> ZoneSimulation {
-    let mut state = zone.snapshot().unwrap();
-    let content = Arc::clone(zone.content());
-    change(&mut state);
-    ZoneSimulation::from_snapshot(state, content).unwrap()
-}
-
 fn set_boss_health(zone: ZoneSimulation, health: u32) -> ZoneSimulation {
-    edit(zone, |state| {
+    restored(&zone, |state| {
         let thorn = state
             .creatures
             .iter_mut()
@@ -115,7 +130,7 @@ fn set_boss_health(zone: ZoneSimulation, health: u32) -> ZoneSimulation {
 }
 
 /// Engages Thorn: the party is inside his chamber, so aggro starts the attempt.
-fn engage(zone: &mut ZoneSimulation) {
+pub(super) fn engage(zone: &mut ZoneSimulation) {
     tick(zone, 2);
     assert!(alive(zone, THORN.get()), "Thorn stands");
     for _ in 0..400 {
@@ -128,12 +143,12 @@ fn engage(zone: &mut ZoneSimulation) {
 }
 
 /// Kills an engaged Thorn with real melee swings from the party.
-fn kill(mut zone: ZoneSimulation, players: u32) -> ZoneSimulation {
+pub(super) fn kill(mut zone: ZoneSimulation, players: u32) -> ZoneSimulation {
     zone = set_boss_health(zone, 1);
     let target = EntityRef::Creature(THORN);
     let mut sequence: u32 = 1_000;
     for _ in 0..1_500 {
-        if zone.depths_run().unwrap().completed() {
+        if zone.depths_run().unwrap().boss.outcome.is_some() {
             return zone;
         }
         for player in 1..=players {
@@ -142,7 +157,7 @@ fn kill(mut zone: ZoneSimulation, players: u32) -> ZoneSimulation {
                 zone.apply_command(player, sequence, command).unwrap();
             }
         }
-        zone = edit(zone, |state| {
+        zone = restored(&zone, |state| {
             for player in &mut state.players {
                 if player.position[0] < 13_100.0 {
                     player.position[0] = 13_100.0;
@@ -224,13 +239,7 @@ fn a_complete_solo_run_calls_two_adds_and_drops_one_item_for_the_solo_hero() {
     let mut zone = fight(&["aria"], ALL_CLEARED);
     engage(&mut zone);
     assert_eq!(
-        zone.depths_run()
-            .unwrap()
-            .boss
-            .attempt
-            .as_ref()
-            .unwrap()
-            .eligible,
+        boss_attempt(&zone).eligible,
         vec![id("aria")],
         "the eligible snapshot is who stood in his chamber when he engaged"
     );
@@ -244,7 +253,7 @@ fn a_complete_solo_run_calls_two_adds_and_drops_one_item_for_the_solo_hero() {
     assert_eq!(attempt.phase, 1);
     let mut zone = kill(zone, 1);
     let run = zone.depths_run().unwrap().clone();
-    assert!(run.completed());
+    assert!(run.boss.outcome.is_some());
     assert!(
         !alive(&zone, 31) && !alive(&zone, 32),
         "his adds leave with him"
@@ -276,25 +285,9 @@ fn a_complete_solo_run_calls_two_adds_and_drops_one_item_for_the_solo_hero() {
     assert_eq!(record.depths.receipt_run, 7);
     assert!(record.depths.credited);
     // Duplicates and late answers change nothing.
-    let delivered = zone
-        .depths_run()
-        .unwrap()
-        .boss
-        .outcome
-        .clone()
-        .unwrap()
-        .drops;
+    let delivered = boss_outcome(&zone).drops.clone();
     roll(&mut zone, 1, 2_001, 0, RollChoice::Greed);
-    assert_eq!(
-        zone.depths_run()
-            .unwrap()
-            .boss
-            .outcome
-            .as_ref()
-            .unwrap()
-            .drops,
-        delivered
-    );
+    assert_eq!(boss_outcome(&zone).drops, delivered);
 }
 
 #[test]
@@ -315,26 +308,9 @@ fn a_full_party_run_scales_adds_and_mechanics_with_the_frozen_profile_not_multip
     // Into his last phase: the second attack alternates in for a party of three or more.
     let mut zone = set_boss_health(zone, 200);
     tick(&mut zone, 1);
-    assert_eq!(
-        zone.depths_run()
-            .unwrap()
-            .boss
-            .attempt
-            .as_ref()
-            .unwrap()
-            .phase,
-        2
-    );
+    assert_eq!(boss_attempt(&zone).phase, 2);
     let zone = kill(zone, 5);
-    let drops = zone
-        .depths_run()
-        .unwrap()
-        .boss
-        .outcome
-        .as_ref()
-        .unwrap()
-        .drops
-        .clone();
+    let drops = boss_outcome(&zone).drops.clone();
     assert_eq!(drops.len(), 2, "a party of five shares two items");
     assert_ne!(drops[0].item, drops[1].item, "distinct items of the pool");
 }
@@ -347,7 +323,7 @@ fn a_wipe_resets_the_attempt_within_the_run_and_a_later_kill_counts_once() {
     tick(&mut zone, 1);
     assert!(alive(&zone, 31));
     // Everyone falls; the wipe resolves.
-    let mut zone = edit(zone, |state| {
+    let mut zone = restored(&zone, |state| {
         for player in &mut state.players {
             player.combat.health = 0;
         }
@@ -374,24 +350,14 @@ fn a_wipe_resets_the_attempt_within_the_run_and_a_later_kill_counts_once() {
     );
     assert_eq!(run.run_id, 7, "the same run, the same frozen profile");
     // The second attempt wins; only one outcome is ever recorded.
-    let mut zone = edit(zone, |state| {
+    let mut zone = restored(&zone, |state| {
         for player in &mut state.players {
             player.position = [13_000.0, 90.0, 0.0];
         }
     });
     engage(&mut zone);
     let zone = kill(zone, 1);
-    assert_eq!(
-        zone.depths_run()
-            .unwrap()
-            .boss
-            .outcome
-            .as_ref()
-            .unwrap()
-            .drops
-            .len(),
-        1
-    );
+    assert_eq!(boss_outcome(&zone).drops.len(), 1);
 }
 
 #[test]
@@ -414,32 +380,14 @@ fn need_outranks_greed_passes_and_silence_fall_to_a_manual_claim_and_full_bags_w
     let mut zone = complete(&names(2), ALL_CLEARED);
     roll(&mut zone, 1, 3_000, 0, RollChoice::Pass);
     roll(&mut zone, 2, 3_000, 0, RollChoice::Pass);
-    assert_eq!(
-        zone.depths_run()
-            .unwrap()
-            .boss
-            .outcome
-            .as_ref()
-            .unwrap()
-            .drops[0]
-            .state,
-        DropState::Held
-    );
+    assert_eq!(boss_outcome(&zone).drops[0].state, DropState::Held);
     zone.apply_command(1, 3_001, ZoneCommand::ClaimDepthsDrop { run: 7, drop: 0 })
         .unwrap();
     zone.apply_command(2, 3_001, ZoneCommand::ClaimDepthsDrop { run: 7, drop: 0 })
         .unwrap();
     tick(&mut zone, 1);
     commit(&mut zone);
-    let item_held = zone
-        .depths_run()
-        .unwrap()
-        .boss
-        .outcome
-        .as_ref()
-        .unwrap()
-        .drops[0]
-        .item;
+    let item_held = boss_outcome(&zone).drops[0].item;
     assert!(
         bag_has(&zone, 1, item_held) ^ bag_has(&zone, 2, item_held),
         "exactly one character holds the claimed item"
@@ -450,31 +398,16 @@ fn need_outranks_greed_passes_and_silence_fall_to_a_manual_claim_and_full_bags_w
     let deadline = u64::from(redbrand_depths::ROLL_TICKS) + 2;
     tick(&mut zone, deadline);
     assert_eq!(
-        zone.depths_run()
-            .unwrap()
-            .boss
-            .outcome
-            .as_ref()
-            .unwrap()
-            .drops[0]
-            .state,
+        boss_outcome(&zone).drops[0].state,
         DropState::Held,
         "an unanswered window expires into a held item, not a free award"
     );
 
     // A winner with a full bag keeps the item reserved until it fits.
     let mut zone = complete(&["aria"], ALL_CLEARED);
-    let item = zone
-        .depths_run()
-        .unwrap()
-        .boss
-        .outcome
-        .as_ref()
-        .unwrap()
-        .drops[0]
-        .item;
+    let item = boss_outcome(&zone).drops[0].item;
     let filler = mmorpg_core::ItemStack::new(mmorpg_core::ItemId::new(1), 1).unwrap();
-    zone = edit(zone, |state| {
+    zone = restored(&zone, |state| {
         state.players[0].inventory =
             mmorpg_core::Inventory::from_slots([Some(filler); mmorpg_core::INVENTORY_SLOTS]);
     });
@@ -482,21 +415,13 @@ fn need_outranks_greed_passes_and_silence_fall_to_a_manual_claim_and_full_bags_w
     commit(&mut zone);
     assert!(!bag_has(&zone, 1, item), "no room yet");
     assert!(matches!(
-        &zone
-            .depths_run()
-            .unwrap()
-            .boss
-            .outcome
-            .as_ref()
-            .unwrap()
-            .drops[0]
-            .state,
+        &boss_outcome(&zone).drops[0].state,
         DropState::Awarded {
             delivered: false,
             ..
         }
     ));
-    let mut zone = edit(zone, |state| {
+    let mut zone = restored(&zone, |state| {
         let mut slots = [Some(filler); mmorpg_core::INVENTORY_SLOTS];
         slots[0] = None;
         state.players[0].inventory = mmorpg_core::Inventory::from_slots(slots);
@@ -517,27 +442,8 @@ fn a_recovered_run_never_rerolls_or_regrants_and_a_fresh_run_is_a_new_identity()
     assert_eq!(record.inventory.count(item), 1);
 
     // A restarted host rebinds the run from the directory: no second boss, no new roll.
-    let mut restarted = ZoneSimulation::with_content(SLOT, redbrand_depths::content()).unwrap();
-    restarted
-        .begin_depths_run(DepthsRunStart {
-            run_id: 7,
-            roster: vec![id("aria")],
-            cleared: chambers(ALL_CLEARED),
-            checkpoint: true,
-            outcome: Some(report.outcome.clone()),
-        })
-        .unwrap();
-    assert_eq!(
-        restarted
-            .depths_run()
-            .unwrap()
-            .boss
-            .outcome
-            .as_ref()
-            .unwrap()
-            .confirmed,
-        report.outcome.version
-    );
+    let mut restarted = rebind(report.outcome.clone());
+    assert_eq!(boss_outcome(&restarted).confirmed, report.outcome.version);
     tick(&mut restarted, 3);
     assert!(
         !alive(&restarted, THORN.get()),
@@ -560,16 +466,7 @@ fn a_recovered_run_never_rerolls_or_regrants_and_a_fresh_run_is_a_new_identity()
     let mut lost = record.clone();
     lost.depths = mmorpg_core::DepthsRecord::default();
     lost.inventory = mmorpg_core::Inventory::from_slots([None; mmorpg_core::INVENTORY_SLOTS]);
-    let mut restarted = ZoneSimulation::with_content(SLOT, redbrand_depths::content()).unwrap();
-    restarted
-        .begin_depths_run(DepthsRunStart {
-            run_id: 7,
-            roster: vec![id("aria")],
-            cleared: chambers(ALL_CLEARED),
-            checkpoint: true,
-            outcome: Some(report.outcome.clone()),
-        })
-        .unwrap();
+    let mut restarted = rebind(report.outcome.clone());
     restarted.admit_character(1, &lost).unwrap();
     tick(&mut restarted, 2);
     assert_eq!(
@@ -588,30 +485,8 @@ fn a_recovered_run_never_rerolls_or_regrants_and_a_fresh_run_is_a_new_identity()
         open.outcome.drops[0].state,
         DropState::Rolling { .. }
     ));
-    let mut restarted = ZoneSimulation::with_content(SLOT, redbrand_depths::content()).unwrap();
-    restarted
-        .begin_depths_run(DepthsRunStart {
-            run_id: 7,
-            roster: vec![id("aria")],
-            cleared: chambers(ALL_CLEARED),
-            checkpoint: true,
-            outcome: Some(open.outcome),
-        })
-        .unwrap();
-    assert_eq!(
-        restarted
-            .depths_run()
-            .unwrap()
-            .boss
-            .outcome
-            .as_ref()
-            .unwrap()
-            .drops[0]
-            .state,
-        DropState::Held
-    );
-    let _ = CreatureId::new(30);
-    let _ = templates::REDBRAND_BANDIT;
+    let restarted = rebind(open.outcome);
+    assert_eq!(boss_outcome(&restarted).drops[0].state, DropState::Held);
 }
 
 #[test]
@@ -627,23 +502,14 @@ fn eligibility_is_the_chamber_at_the_pull_and_a_disconnected_winner_may_answer_o
         facing: 0,
     };
     zone.admit_character(2, &record).unwrap();
-    let mut zone = edit(zone, |state| {
+    let mut zone = restored(&zone, |state| {
         let player = state.players.iter_mut().find(|p| p.player_id == 2).unwrap();
         player.position = [-9_000.0, 90.0, 0.0];
     });
     engage(&mut zone);
-    assert_eq!(
-        zone.depths_run()
-            .unwrap()
-            .boss
-            .attempt
-            .as_ref()
-            .unwrap()
-            .eligible,
-        vec![id("aria")]
-    );
+    assert_eq!(boss_attempt(&zone).eligible, vec![id("aria")]);
     let zone = kill(zone, 1);
-    let mut zone = edit(zone, |state| {
+    let mut zone = restored(&zone, |state| {
         let player = state.players.iter_mut().find(|p| p.player_id == 2).unwrap();
         player.position = [13_000.0, 90.0, 300.0];
     });
@@ -660,14 +526,7 @@ fn eligibility_is_the_chamber_at_the_pull_and_a_disconnected_winner_may_answer_o
     .unwrap();
     zone.advance_tick().unwrap();
     assert!(matches!(
-        zone.depths_run()
-            .unwrap()
-            .boss
-            .outcome
-            .as_ref()
-            .unwrap()
-            .drops[0]
-            .state,
+        boss_outcome(&zone).drops[0].state,
         DropState::Rolling { .. }
     ));
 
@@ -680,35 +539,14 @@ fn eligibility_is_the_chamber_at_the_pull_and_a_disconnected_winner_may_answer_o
     zone.admit_character(2, &bren).unwrap();
     tick(&mut zone, 2);
     roll(&mut zone, 2, 6_001, 0, RollChoice::Pass);
-    let settled = zone
-        .depths_run()
-        .unwrap()
-        .boss
-        .outcome
-        .as_ref()
-        .unwrap()
-        .drops[0]
-        .state
-        .clone();
+    let settled = boss_outcome(&zone).drops[0].state.clone();
     assert!(matches!(
         &settled,
         DropState::Awarded { winner, need: false, .. } if *winner == id("aria")
     ));
     let replayed =
         ZoneSimulation::from_snapshot(zone.snapshot().unwrap(), Arc::clone(zone.content()));
-    assert_eq!(
-        replayed
-            .unwrap()
-            .depths_run()
-            .unwrap()
-            .boss
-            .outcome
-            .as_ref()
-            .unwrap()
-            .drops[0]
-            .state,
-        settled
-    );
+    assert_eq!(boss_outcome(&replayed.unwrap()).drops[0].state, settled);
 }
 
 #[test]
@@ -727,14 +565,7 @@ fn a_completed_run_never_stands_thorn_again_and_a_stale_outcome_is_fenced() {
     .unwrap();
     zone.advance_tick().unwrap();
     assert!(matches!(
-        zone.depths_run()
-            .unwrap()
-            .boss
-            .outcome
-            .as_ref()
-            .unwrap()
-            .drops[0]
-            .state,
+        boss_outcome(&zone).drops[0].state,
         DropState::Rolling { .. }
     ));
     // A stale confirmation of a later version than exists cannot deliver.

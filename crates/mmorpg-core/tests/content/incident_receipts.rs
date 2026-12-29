@@ -2,14 +2,16 @@
 //! dropped once the incident can no longer pay, so a long-lived character is admitted with only
 //! the receipts still relevant, no incident pays twice across its expiry, and recovery across an
 //! expiry continues exactly like the unbroken run.
-use std::sync::Arc;
+use super::hunt_outing::tick_at;
+use super::reward_capacity::copper;
+use crate::support::restored;
 
-use mmorpg_core::incidents::raid as tuning;
 use mmorpg_core::{
-    CanonicalZoneSnapshot, CreatureAi, DAY_TICKS, EntityRef, PlayerId, QuestId, RaidOutcome,
-    RaidResolution, RewardKey, ThreatEntry, ZONE_START_TIME, ZoneId, ZoneSimulation,
-    greyhaven_vale,
+    CreatureAi, EntityRef, PlayerId, QuestId, RaidOutcome, RaidResolution, RewardKey, ThreatEntry,
+    ZONE_START_TIME, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
+use mmorpg_greyhaven::incidents::raid as tuning;
 
 /// A zone at a late tick with reward tracking at `(known, 16)` and `players` players at the
 /// barn, each having discovered every area so only incident rewards count.
@@ -26,15 +28,6 @@ fn zone_with(players: u32, known: u32) -> ZoneSimulation {
             player.discoveries = zone.content().discoveries().iter().copied().collect();
         }
     })
-}
-
-fn restored(
-    zone: &ZoneSimulation,
-    edit: impl FnOnce(&mut CanonicalZoneSnapshot),
-) -> ZoneSimulation {
-    let mut state = zone.snapshot().unwrap();
-    edit(&mut state);
-    ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap()
 }
 
 /// Puts `players` on the threat table of the running incident's first raider.
@@ -63,16 +56,6 @@ fn receipts(zone: &ZoneSimulation, player: PlayerId) -> Vec<RewardKey> {
         .get(&player)
         .map(|keys| keys.iter().copied().collect())
         .unwrap_or_default()
-}
-
-fn copper(zone: &ZoneSimulation, player: PlayerId) -> u32 {
-    zone.snapshot()
-        .unwrap()
-        .players
-        .iter()
-        .find(|record| record.player_id == player)
-        .unwrap()
-        .copper
 }
 
 #[test]
@@ -186,11 +169,6 @@ fn a_raid_pays_once_across_its_expiry_and_recovery_continues_exactly() {
     );
 }
 
-/// The tick of `time` (ticks since midnight) on zone day `day`.
-fn tick_at(day: u64, time: u32) -> u64 {
-    day * u64::from(DAY_TICKS) + u64::from(time - ZONE_START_TIME)
-}
-
 #[test]
 fn a_cart_day_expires_as_its_ambush_hold_ends_and_recovers_exactly() {
     let content = greyhaven_vale::content();
@@ -203,7 +181,7 @@ fn a_cart_day_expires_as_its_ambush_hold_ends_and_recovers_exactly() {
     // The last tick of the hold comes next.
     let last = tick_at(
         ambush,
-        arrival + mmorpg_core::incidents::cart().hold_ticks - 1,
+        arrival + mmorpg_greyhaven::incidents::cart().hold_ticks - 1,
     );
     let mut zone = restored(&zone_with(1, 64), |state| state.tick = last - 1);
     let day = mmorpg_core::cart::incident(last);

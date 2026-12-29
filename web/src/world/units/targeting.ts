@@ -11,16 +11,6 @@ export function nextTabTarget(snapshot: ProjectionView): EntityRef | null {
   return wasm.nextTabTarget(snapshot) ?? null;
 }
 
-/** Only a living, projected opponent can own combat camera focus. NPC dialogue is not focus. */
-export function combatFocus(snapshot: ProjectionView): EntityRef | null {
-  const selected = snapshot.viewer.target;
-  if (!selected || snapshot.viewer.dead) { return null; }
-  const units = snapshot.units;
-  const entity = units.indexOf(selected);
-  return entity >= 0 && (selected.kind === "creature" || selected.kind === "player") && units.has(entity, "attackable") && !units.has(entity, "dead")
-    ? selected : null;
-}
-
 /** Small hand movements should not cancel an intentional click. */
 export const CLICK_SLOP_PIXELS = 6;
 export const TOUCH_CLICK_SLOP_PIXELS = 12;
@@ -65,9 +55,4 @@ export class PointerClick {
   reset(): void {
     this.#press = null;
   }
-}
-
-/** Existing secondary-button attack gesture, sharing the camera's click/drag threshold. */
-export class SecondaryClick extends PointerClick {
-  constructor() { super(2); }
 }

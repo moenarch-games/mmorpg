@@ -30,7 +30,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::support::arena;
-use mmorpg_core::{WaterMode, ZoneCommand, ZoneContent, ZoneId, ZoneSimulation, greyhaven_vale};
+use mmorpg_core::{WaterMode, ZoneCommand, ZoneContent, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
 
 /// Ticks a dropped body settles before it counts as stuck.
 const SETTLE: usize = 150;

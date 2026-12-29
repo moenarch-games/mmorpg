@@ -18,7 +18,7 @@
 //! returns to its spawn at rest, so the trap recurs. Its motion, spin, return timer and pusher are
 //! canonical ([`CanonicalBoulder`]), so a restored zone continues a roll exactly.
 
-use crate::entity::{EntityRef, body_id, is_unit_body};
+use crate::entity::{EntityRef, body_id};
 use crate::physics::{
     BodyId, DebrisBody, PieceShape, RigidBody, Vec3i, capsule_dimensions, capsule_lift,
 };
@@ -63,9 +63,7 @@ pub struct BoulderState {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CanonicalBoulder {
     pub creature_id: CreatureId,
-    pub spin: [f32; 3],
-    pub pusher: Option<PlayerId>,
-    pub idle: u16,
+    pub state: BoulderState,
 }
 
 /// A walking unit shouldering a boulder this tick.
@@ -139,10 +137,7 @@ impl ZoneSimulation {
             for unit in self.interest.near(cx, cz, reach) {
                 let by = match unit {
                     EntityRef::Player(player) => Some(player),
-                    EntityRef::Creature(creature) if !self.is_prop(unit) => {
-                        let _ = creature;
-                        None
-                    }
+                    EntityRef::Creature(_) if !self.is_prop(unit) => None,
                     _ => continue,
                 };
                 if !self.unit_alive_now(unit) {
@@ -151,7 +146,7 @@ impl ZoneSimulation {
                 let Some(body) = self.world.body(body_id(unit)) else {
                     continue;
                 };
-                if !is_unit_body(body.id()) || !touches(centre, radius, body) {
+                if !touches(centre, radius, body) {
                     continue;
                 }
                 let [vx, _, vz] = body.exact_velocity();
@@ -395,12 +390,9 @@ impl ZoneSimulation {
         self.prop_motion
             .iter()
             .filter_map(|(&creature_id, motion)| {
-                motion.boulder.map(|state| CanonicalBoulder {
-                    creature_id,
-                    spin: state.spin,
-                    pusher: state.pusher,
-                    idle: state.idle,
-                })
+                motion
+                    .boulder
+                    .map(|state| CanonicalBoulder { creature_id, state })
             })
             .collect()
     }
@@ -416,18 +408,14 @@ impl ZoneSimulation {
             return Err(ZoneError::new("snapshot boulders do not match the zone"));
         }
         for (record, id) in boulders.iter().zip(expected) {
-            if record.creature_id != id || !record.spin.iter().all(|axis| axis.is_finite()) {
+            if record.creature_id != id || !record.state.spin.iter().all(|axis| axis.is_finite()) {
                 return Err(ZoneError::new("snapshot boulders do not match the zone"));
             }
             let motion = self
                 .prop_motion
                 .get_mut(&id)
                 .ok_or_else(|| ZoneError::new("snapshot boulders do not match the zone"))?;
-            motion.boulder = Some(BoulderState {
-                spin: record.spin,
-                pusher: record.pusher,
-                idle: record.idle,
-            });
+            motion.boulder = Some(record.state);
         }
         Ok(())
     }

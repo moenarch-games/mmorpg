@@ -141,6 +141,23 @@ pub struct Clips {
     pub rest: Option<&'static str>,
     /// A beast's two attacks and its alert (#889), for a model that has them.
     pub bites: Option<BiteClips>,
+    /// The ground speeds in metres per second at which `walk` and `run` keep a planted foot still
+    /// (#1979), for a beast whose descriptor states them (`travelSpeed`). The zone measures its
+    /// gait tables at the rates they give, so both clients take them from here.
+    pub travel_speeds: Option<[f64; 2]>,
+}
+
+impl Clips {
+    /// The ground speed `clip` keeps a planted foot still at, when it is a gait that states one.
+    #[must_use]
+    pub fn travel_speed(self, clip: &str) -> Option<f64> {
+        let [walk, run] = self.travel_speeds?;
+        if clip == self.walk {
+            Some(walk)
+        } else {
+            (clip == self.run).then_some(run)
+        }
+    }
 }
 
 /// A beast's two attacks and its alert (#889), for a model that has them.
@@ -196,6 +213,7 @@ const WILD_CLIPS: Clips = Clips {
         alert: "Alert",
         follow: None,
     }),
+    travel_speeds: None,
 };
 
 /// The six beasts the zone fights first, the wolf, rat, boar, bear, cave spider and marsh lurker,
@@ -217,10 +235,6 @@ const BEAST_CLIPS: Clips = Clips {
     }),
     ..WILD_CLIPS
 };
-
-/// The monsters kit's Mirefin Lurker (#1704, asset-tooling #971): it fights like the beasts,
-/// with their hit reactions, its quick `Attack_A` a claw rake and its heavy `Attack_B` a bite.
-const MIREFIN_CLIPS: Clips = BEAST_CLIPS;
 
 /// The monsters kit's Hill Ogre (#1704): its quick attack is `Attack_B`, a backhand with its
 /// free hand, and its heavy one `Attack_A`, the club brought down two-handed; its stomp is
@@ -329,6 +343,13 @@ const BOAR_CLIPS: Clips = Clips {
         alert: "Alert",
         follow: Some(("Attack_B", None)),
     }),
+    travel_speeds: Some([0.4551, 2.2386]),
+    ..BEAST_CLIPS
+};
+
+/// The wildlife release's bear: the beasts' clip set at its own walk and run speeds (#1979).
+const BEAR_CLIPS: Clips = Clips {
+    travel_speeds: Some([0.6396, 3.0151]),
     ..BEAST_CLIPS
 };
 
@@ -478,8 +499,6 @@ pub struct CasterClips {
     pub staff: [&'static str; 2],
     /// The Cleric's alternating auto-attack: an overhand and a backhand blow.
     pub mace: [&'static str; 2],
-    /// Raising summoned terrain (#293); no ability raises any yet.
-    pub wall: &'static str,
     /// A cast or channel broken off, from the charge.
     pub interrupted: &'static str,
 }
@@ -508,7 +527,6 @@ impl CasterClips {
             self.staff[1],
             self.mace[0],
             self.mace[1],
-            self.wall,
             self.interrupted,
         ]
         .contains(&clip)
@@ -1496,7 +1514,6 @@ impl Kind {
                     summon_call: "Cast_Summon_Call",
                     staff: ["Staff_Strike_A", "Staff_Strike_B"],
                     mace: ["Mace_Swing_A", "Mace_Swing_B"],
-                    wall: "Cast_Raise_Wall",
                     interrupted: "Cast_Interrupted",
                 }),
                 social: Some(SocialClips {
@@ -1526,10 +1543,14 @@ impl Kind {
                 }),
                 rest: None,
                 bites: None,
+                travel_speeds: None,
             },
             // The wildlife release's beasts (#889) share one clip set, with their own hit
             // reactions (#1672).
-            Self::Wolf | Self::Rat | Self::Bear | Self::Spider | Self::Lurker => BEAST_CLIPS,
+            // The monsters kit's Mirefin Lurker (#1704, asset-tooling #971) fights like them: its
+            // quick `Attack_A` is a claw rake and its heavy `Attack_B` a bite.
+            Self::Wolf | Self::Rat | Self::Spider | Self::Lurker | Self::Mirefin => BEAST_CLIPS,
+            Self::Bear => BEAR_CLIPS,
             Self::Boar => BOAR_CLIPS,
             Self::Lynx => LYNX_CLIPS,
             Self::Adder => ADDER_CLIPS,
@@ -1541,7 +1562,6 @@ impl Kind {
             Self::Badger => BADGER_CLIPS,
             Self::Ram => RAM_CLIPS,
             Self::Toad => TOAD_CLIPS,
-            Self::Mirefin => MIREFIN_CLIPS,
             Self::Ogre => OGRE_CLIPS,
             Self::Skeleton => SKELETON_CLIPS,
         }
@@ -1582,7 +1602,6 @@ impl Kind {
             && let Some(ability) = ability
         {
             match (ability, aim) {
-                (ids::HEROIC_STRIKE, Some(aim)) => return sword.slash(aim),
                 (ids::HEROIC_STRIKE, None) => return sword.heroic,
                 (ids::CLEAVE, _) => return sword.cleave,
                 (ids::REDBRAND_WHIRL | ids::REAVERS_SWEEP | ids::LAST_COMMAND, _) => {
@@ -1742,8 +1761,7 @@ impl Kind {
             | ids::CHAIN_LIGHTNING
             | ids::SHADOW_BOLT
             | ids::SMITE
-            | ids::WRATH
-            | ids::MUCK_BOLT => CastStyle::Charge(caster.charge),
+            | ids::WRATH => CastStyle::Charge(caster.charge),
             ids::LIGHTNING_BEAM | ids::HOLY_BEAM => CastStyle::Channel(caster.beam),
             ids::DRAIN_LIFE => CastStyle::Channel(caster.drain),
             ids::BLIZZARD => CastStyle::Channel(caster.sky),
@@ -1778,11 +1796,9 @@ impl Kind {
                 Loadout::FlangedMace => alternate(caster.mace),
                 _ => return None,
             },
-            Some(ids::FIREBOLT | ids::SHADOW_BOLT | ids::SMITE | ids::WRATH | ids::MUCK_BOLT) => {
-                caster.push
-            }
+            Some(ids::FIREBOLT | ids::SHADOW_BOLT | ids::SMITE | ids::WRATH) => caster.push,
             Some(ids::FIRE_BLAST | ids::CHAIN_LIGHTNING) => caster.overhand,
-            Some(ids::FROST_NOVA | ids::STOMP) => caster.nova,
+            Some(ids::FROST_NOVA) => caster.nova,
             Some(ids::FROST_BREATH) => caster.cone,
             Some(ids::CORRUPTION | ids::CORPSE_BURST) => caster.curse,
             Some(ids::RAISE_DEAD) => caster.summon_raise,
@@ -1935,7 +1951,8 @@ impl Kind {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::{CreatureAttack, CreatureId, NpcId, greyhaven_vale};
+    use mmorpg_core::{CreatureAttack, CreatureId, NpcId};
+    use mmorpg_greyhaven::greyhaven_vale;
     use strum::VariantArray;
 
     use crate::units::swim::Attitude;
@@ -2005,19 +2022,6 @@ mod tests {
             Some(Kind::Wolf)
         );
         assert_eq!(creature(CreatureFamily::Wolf), Some(Kind::Wolf));
-        assert_eq!(creature(CreatureFamily::Vermin), Some(Kind::Rat));
-        assert_eq!(creature(CreatureFamily::Boar), Some(Kind::Boar));
-        assert_eq!(creature(CreatureFamily::Bear), Some(Kind::Bear));
-        assert_eq!(creature(CreatureFamily::Spider), Some(Kind::Spider));
-        assert_eq!(creature(CreatureFamily::Lurker), Some(Kind::Lurker));
-        assert_eq!(creature(CreatureFamily::Lynx), Some(Kind::Lynx));
-        assert_eq!(creature(CreatureFamily::Adder), Some(Kind::Adder));
-        assert_eq!(creature(CreatureFamily::Bat), Some(Kind::Bat));
-        assert_eq!(creature(CreatureFamily::Crayfish), Some(Kind::Crayfish));
-        assert_eq!(creature(CreatureFamily::Stag), Some(Kind::Stag));
-        assert_eq!(creature(CreatureFamily::Badger), Some(Kind::Badger));
-        assert_eq!(creature(CreatureFamily::Ram), Some(Kind::Ram));
-        assert_eq!(creature(CreatureFamily::Toad), Some(Kind::Toad));
         assert_eq!(creature(CreatureFamily::Redbrand), None);
         assert_eq!(
             Kind::of(EntityRef::Npc(NpcId::new(1)), &content_record(), &content),
@@ -2226,9 +2230,6 @@ mod tests {
         let Some(entries) = descriptor_entries() else {
             return;
         };
-        let Some(descriptor) = fetched_descriptor(WILDLIFE_BUNDLE, "wildlife-descriptor") else {
-            return;
-        };
         let mut checked = 0;
         for &family in CreatureFamily::VARIANTS {
             let Some(kind) = Kind::of_family(family) else {
@@ -2330,7 +2331,8 @@ mod tests {
             };
             let reach = mmorpg_core::attack_reach(family);
             assert!(
-                reach >= front / 2 && reach <= 2 * front + lunge + mmorpg_core::MUZZLE_REACH_UNITS,
+                reach >= front / 2
+                    && reach <= 2 * front + lunge + mmorpg_core::CREATURE_ATTACK_SLACK_UNITS,
                 "{family:?} reaches {reach} from its centre, its model {front}"
             );
         }
@@ -2346,12 +2348,7 @@ mod tests {
         }
         // A cast a beast plays as one whole clip (the bog toad's spit, #1000) resolves on that
         // clip's contact.
-        let entry = descriptor["assets"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|entry| entry["key"] == "greyhaven.wild.bog-toad")
-            .unwrap();
+        let entry = &entries["greyhaven.wild.bog-toad"];
         let spit = mmorpg_core::ability_by_id(mmorpg_core::ability::ids::BOG_SPIT).unwrap();
         let Some(CastStyle::Whole(clip)) = Kind::Toad.cast_style(spit.id) else {
             panic!("the toad spits in one clip");

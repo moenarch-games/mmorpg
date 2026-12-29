@@ -25,6 +25,7 @@ use mmorpg_core::action::{
     MovementRule, Override, Partner, Phase, Precision, RuleEffect, RuleId, Scope, Setting,
     TimedFollowUp, Trigger, Window, WindowModifier,
 };
+use mmorpg_core::rng::{FNV1A, fnv1a};
 use mmorpg_core::{AbilityId, EntityRef, ItemId, PlayerClass, ZoneCommand, ZoneEvent};
 use mmorpg_protocol::{
     PROTOCOL_ID, decode_command, encode_canonical_snapshot, encode_observed_command,
@@ -672,7 +673,7 @@ impl Config {
         let mut rules = self.clone();
         rules.name.clear();
         let text = serde_json::to_string(&rules).unwrap_or_default();
-        format!("exp-{:016x}", fnv1a(text.as_bytes()))
+        format!("exp-{:016x}", fnv1a(FNV1A, text.as_bytes()))
     }
 
     /// The validated graph this configuration describes. The definitions are
@@ -833,13 +834,6 @@ impl Config {
         }
         Ok(Box::leak(Box::new(graph)))
     }
-}
-
-/// 64-bit FNV-1a, for identities and digests (not security).
-fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    })
 }
 
 /// The lab setup of a scenario, as the page carries it.
@@ -1010,7 +1004,7 @@ impl Network {
         } else {
             let mut bytes = seed.to_be_bytes().to_vec();
             bytes.extend_from_slice(&(index as u64).to_be_bytes());
-            fnv1a(&bytes) % (jitter + 1)
+            fnv1a(FNV1A, &bytes) % (jitter + 1)
         };
         u32::from(mmorpg_core::ticks_from_ms(self.round_trip_ms)) + roll as u32
     }
@@ -1020,7 +1014,7 @@ impl Network {
 pub fn digest(host: &LocalZoneHost) -> Result<u64, String> {
     let snapshot = host.zone().snapshot().map_err(|error| error.to_string())?;
     let bytes = encode_canonical_snapshot(&snapshot).map_err(|error| format!("{error:?}"))?;
-    Ok(fnv1a(&bytes))
+    Ok(fnv1a(FNV1A, &bytes))
 }
 
 /// One replayed tick.
@@ -1366,7 +1360,7 @@ pub fn run(scenario: &ScenarioFile, config: &Config, network: &Network) -> Resul
             resource: summary.final_resource,
             position,
             speed,
-            digest: format!("{:016x}", fnv1a(&bytes)),
+            digest: format!("{:016x}", fnv1a(FNV1A, &bytes)),
             edges,
         });
     }

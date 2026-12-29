@@ -3,7 +3,7 @@
 //! palette, which the renderer skins on the GPU (#595); picking poses a clicked body itself.
 //! Presentation only; the authoritative body box still comes from content.
 use crate::world::{
-    AuthoredShadows, DrawKey, DrawMaterial, DrawSkin, DrawTexture, Influences, NormalTexture,
+    AuthoredShadows, DrawKey, DrawMaterial, DrawSkin, DrawTexture, Influences, MaterialMap,
     ResourceKey, SceneDraw, keys::Part,
 };
 use mmorpg_presentation::units::{
@@ -12,10 +12,10 @@ use mmorpg_presentation::units::{
     grip,
     hair::{self as hair_catalogue, HairKit},
     imported::{
-        BEND_CLIP, BOLT_GROOVE, BOLT_HAND_SOCKET, BOLT_SCALE, BOW_DRAW_AXIS, BOW_HAND_SOCKET,
-        BOW_NOCK_JOINT, BOW_STOWED_SOCKET, Bolt, BowShot, CROSSBOW_LEFT_JOINT, CROSSBOW_SOCKET,
-        Carry, CrossbowCarry, DAGGER_SHEATH_SOCKETS, DROP_ARMOR_OUTFIT, Figure, HAIR_SOCKET,
-        HAIR_VARIANT, HEADWEAR_SOCKET, Joint, Kind, Layer, Loadout, Mask, Outfit, STARTER_HAIR,
+        Attachment, BEND_CLIP, BOLT_GROOVE, BOLT_HAND_SOCKET, BOLT_SCALE, BOW_DRAW_AXIS,
+        BOW_HAND_SOCKET, BOW_NOCK_JOINT, BOW_STOWED_SOCKET, Bolt, BowShot, CROSSBOW_LEFT_JOINT,
+        CROSSBOW_SOCKET, Carry, CrossbowCarry, DAGGER_SHEATH_SOCKETS, DROP_ARMOR_OUTFIT, Figure,
+        HAIR_SOCKET, HEADWEAR_SOCKET, Joint, Kind, Layer, Loadout, Mask, Outfit, STARTER_HAIR,
         THROWABLE_BELT_SOCKET, THROWABLE_SOCKET, Throwable, UPPER_BODY_ROOT, draw_meters, gripped,
         stow_socket,
     },
@@ -43,6 +43,7 @@ pub(super) use residents::{resident_look, residents_drawable};
 
 use super::keyframes::{M4, mul, trs};
 // glTF base colours are linear; the native mesh path expects sRGB vertex colours.
+use crate::nature::resolve;
 use crate::srgb::encode as srgb;
 
 const IDENTITY: M4 = [
@@ -272,18 +273,6 @@ fn rgba_texture(
     ))
 }
 
-/// A fresh [`DrawTexture::id`]: every imported image is its own upload.
-/// How much of a glTF material [`Model`] keeps for the renderer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Texturing {
-    /// Base-colour texels baked into the vertex colours.
-    Baked,
-    /// The base-colour texture sampled per fragment (an animal, #1001).
-    BaseColour,
-    /// The base colour, normal and metallic-roughness maps and factors (held items, #1699).
-    Material,
-}
-
 /// Image `index` of an imported glTF as a texture (`linear`, or sRGB), with its upload id:
 /// decoded and given an id once per encoded image, so the levels of an item and the items
 /// sharing an atlas upload it once (#1699).
@@ -321,6 +310,7 @@ fn shared_upload(
         .clone()
 }
 
+/// A fresh [`DrawTexture::id`]: every imported image is its own upload.
 fn next_texture_id() -> u32 {
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
@@ -334,25 +324,26 @@ struct Rest {
 }
 
 #[derive(Clone, Copy)]
-enum Path {
+pub(super) enum Path {
     Translation,
     Rotation,
     Scale,
+    Weight,
 }
 
 #[derive(Clone)]
-struct Channel {
-    node: usize,
-    path: Path,
+pub(super) struct Channel {
+    pub(super) node: usize,
+    pub(super) path: Path,
     step: bool,
     times: Vec<f32>,
     values: Vec<[f32; 4]>,
 }
 
 #[derive(Clone)]
-struct Clip {
-    duration: f32,
-    channels: Vec<Channel>,
+pub(super) struct Clip {
+    pub(super) duration: f32,
+    pub(super) channels: Vec<Channel>,
 }
 
 /// A family's clips with their lengths in seconds, as its download index declares them.
@@ -363,25 +354,19 @@ pub(super) type ClipFamily = (&'static str, &'static str, FamilyClips);
 
 /// A figure's shared clips (#898, asset-tooling #733): the base family, decoded with every model
 /// that plays them, and each other family's embedded file, decoded on the first use of one of its
-/// clips. A release without families decodes its combined file up front.
+/// clips.
 pub(super) struct ClipLibrary {
     base: Vec<u8>,
     families: Vec<(&'static [u8], FamilyClips)>,
 }
 
 impl ClipLibrary {
-    /// From a figure's `CLIP_FAMILIES` and `CLIPS` (the combined file), read through `file`.
-    fn new(
-        families: &'static [ClipFamily],
-        combined: &str,
-        file: impl Fn(&str) -> &'static [u8],
-    ) -> Self {
-        let Some((_, base, _)) = families.iter().find(|(family, ..)| *family == "base") else {
-            return Self {
-                base: packed_glb(file(combined)),
-                families: Vec::new(),
-            };
-        };
+    /// From a figure's `CLIP_FAMILIES`, read through `file`.
+    fn new(families: &'static [ClipFamily], file: impl Fn(&str) -> &'static [u8]) -> Self {
+        let (_, base, _) = families
+            .iter()
+            .find(|(family, ..)| *family == "base")
+            .expect("a figure publishes its base clip family");
         Self {
             base: packed_glb(file(base)),
             families: families
@@ -427,7 +412,7 @@ impl Clips {
             .get_or_init(|| {
                 let (document, buffers, _) =
                     import_glb(&packed_glb(family.file)).expect("a clip family is valid glTF");
-                let mut clips = read_clips(&document, &buffers, |node| {
+                let mut clips = read_clips(&document, &buffers, false, |node| {
                     let name = node.name().expect("shared animation targets a named joint");
                     *self
                         .nodes
@@ -470,10 +455,12 @@ impl std::ops::Index<&str> for Clips {
     }
 }
 
-/// Every animation of `document` as a clip, its channels bound to the model's nodes by `bind`.
-fn read_clips(
+/// Every animation of `document` as a clip, its channels bound to the model's nodes by `bind`;
+/// morph weight channels are left out unless `weights`.
+pub(super) fn read_clips(
     document: &gltf::Document,
     buffers: &[gltf::buffer::Data],
+    weights: bool,
     bind: impl Fn(gltf::Node) -> usize,
 ) -> BTreeMap<String, Clip> {
     let mut clips = BTreeMap::new();
@@ -495,7 +482,14 @@ fn read_clips(
                 ),
                 O::Scales(v) => (Path::Scale, v.map(|[x, y, z]| [x, y, z, 0.]).collect()),
                 O::Rotations(v) => (Path::Rotation, v.into_f32().collect()),
-                O::MorphTargetWeights(_) => continue,
+                O::MorphTargetWeights(_) if !weights => continue,
+                // One weight per key: every mesh whose weights play has a single target.
+                O::MorphTargetWeights(v) => {
+                    let flat: Vec<f32> = v.into_f32().collect();
+                    let per = (flat.len() / times.len().max(1)).max(1);
+                    let first = flat.chunks(per).map(|w| [w[0], 0., 0., 0.]);
+                    (Path::Weight, first.collect())
+                }
             };
             let interpolation = channel.sampler().interpolation();
             if interpolation == gltf::animation::Interpolation::CubicSpline {
@@ -538,7 +532,6 @@ fn add_secondary(
         }
         for (joint, rotations) in &pose.joints {
             let Some(node) = node(joint) else { continue };
-            #[allow(clippy::cast_precision_loss)]
             let times = (0..rotations.len())
                 .map(|frame| frame as f32 / pose.sample_rate)
                 .collect();
@@ -554,7 +547,7 @@ fn add_secondary(
 }
 
 impl Channel {
-    fn sample(&self, t: f32) -> [f32; 4] {
+    pub(super) fn sample(&self, t: f32) -> [f32; 4] {
         let rotation = matches!(self.path, Path::Rotation);
         super::keyframes::sample(&self.times, &self.values, self.step, rotation, t)
     }
@@ -583,11 +576,11 @@ struct Primitive {
     uvs: Arc<[[f32; 2]]>,
     /// Named morph targets (the face, age and build keys), shared between clones.
     targets: Arc<[Target]>,
-    /// Its base-colour texture when sampled per fragment (an animal, #1001); `colors` then hold
-    /// only the colour factor.
+    /// Its textured material when sampled per fragment (a creature, #1001, #1962); `colors` then
+    /// hold only the colour factor and the file's vertex colour.
     texture: Option<DrawTexture>,
     /// Per-vertex tangents (xyz, w the bitangent sign) for the texture's normal map: a merged
-    /// garment's (#1338); empty otherwise.
+    /// garment's (#1338), a creature's (#1962) or an item's (#1699); empty otherwise.
     tangents: Arc<[[f32; 4]]>,
     /// Its glTF primitive's index in its node's mesh, which a level of detail names it by.
     source: usize,
@@ -602,6 +595,26 @@ struct Target {
     name: String,
     positions: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
+}
+
+/// Composed head textures (#1372) by their key, with the crop each covers in UV units.
+type PaintedHeads = HashMap<String, Option<(DrawTexture, [f32; 4])>>;
+
+fn painted_heads() -> &'static Mutex<PaintedHeads> {
+    static PAINTED: OnceLock<Mutex<PaintedHeads>> = OnceLock::new();
+    PAINTED.get_or_init(Mutex::default)
+}
+
+/// Drops the painted heads no model wears any more.
+fn sweep_painted() {
+    painted_heads()
+        .lock()
+        .expect("the painted head cache is not poisoned")
+        .retain(|_, painted| {
+            painted
+                .as_ref()
+                .is_none_or(|(texture, _)| Arc::strong_count(&texture.data) > 1)
+        });
 }
 
 /// One imported model: rest hierarchy, skinned primitives and named clips.
@@ -839,47 +852,50 @@ impl LevelIndices {
     }
 }
 
+/// Skips a test because `what` (with its verb) not fetched, which only `MMORPG_ALLOW_MISSING_BUNDLES=1` allows
+/// (#1158): the skip is printed, never silent.
+#[cfg(test)]
+#[track_caller]
+fn skip_unfetched(what: &str) {
+    assert_eq!(
+        std::env::var("MMORPG_ALLOW_MISSING_BUNDLES").as_deref(),
+        Ok("1"),
+        "{what} not fetched: run scripts/fetch-bundles.sh"
+    );
+    eprintln!("SKIPPED: {what} not fetched");
+}
+
+/// A joint transform as its position and rotation.
+fn frame_of(m: &M4) -> Frame {
+    Frame {
+        p: [m[12], m[13], m[14]].map(f64::from),
+        q: rotation_of(m).map(f64::from),
+    }
+}
+
 impl Model {
     pub fn parse(bytes: &[u8], rest_clip: &'static str) -> Result<Self, gltf::Error> {
         Self::parse_with_clips(bytes, rest_clip, None, false)
     }
 
-    /// [`Self::parse`] keeping each base-colour texture for per-fragment sampling at the mesh's
-    /// UVs (#1001) instead of baking its texels into the vertex colours: the animals, whose
-    /// fur, hide and feather detail lies between their vertices.
+    /// [`Self::parse`] keeping each textured glTF material whole for per-fragment sampling at the
+    /// mesh's UVs (#1001) instead of baking its base-colour texels into the vertex colours: its
+    /// base colour, normal, metallic-roughness, occlusion and emissive maps, its factors and its
+    /// alpha cutoff, the normal map in the file's tangents or, without them, in tangents
+    /// generated over the UVs. The creatures, whose fur, hide and bone detail lies in their maps
+    /// (#1962), and the held and worn equipment (#1699), whose painted atlases (asset-tooling
+    /// #969) carry wood grain, worn steel and leather.
     pub fn parse_textured(bytes: &[u8], rest_clip: &'static str) -> Result<Self, gltf::Error> {
         Self::parse_with_clips(bytes, rest_clip, None, true)
     }
 
-    /// [`Self::parse_textured`] with the whole glTF material (#1699): its base colour, normal and
-    /// metallic-roughness maps and factors, the normal map in tangents generated over its UVs.
-    /// The held and worn equipment, whose painted atlases (asset-tooling #969) carry wood grain,
-    /// worn steel and leather in their maps.
-    pub fn parse_material(bytes: &[u8]) -> Result<Self, gltf::Error> {
-        Self::parse_texturing(bytes, "", None, Texturing::Material)
-    }
-
+    /// [`Self::parse_textured`] when `textured`, else [`Self::parse`], with `library`'s clips.
     fn parse_with_clips(
         bytes: &[u8],
         rest_clip: &'static str,
         library: Option<&ClipLibrary>,
         textured: bool,
     ) -> Result<Self, gltf::Error> {
-        let texturing = if textured {
-            Texturing::BaseColour
-        } else {
-            Texturing::Baked
-        };
-        Self::parse_texturing(bytes, rest_clip, library, texturing)
-    }
-
-    fn parse_texturing(
-        bytes: &[u8],
-        rest_clip: &'static str,
-        library: Option<&ClipLibrary>,
-        texturing: Texturing,
-    ) -> Result<Self, gltf::Error> {
-        let textured = texturing != Texturing::Baked;
         let (document, buffers, images) = import_glb(bytes)?;
         // Each image uploads once however many materials, levels and models sample it.
         let upload = |index: usize, linear: bool| {
@@ -958,24 +974,27 @@ impl Model {
                     .and_then(|_| {
                         let index = pbr.base_color_texture()?.texture().source().index();
                         let (id, data) = upload(index, false)?;
-                        // The whole material keeps its linear maps; an animal is dielectric.
-                        let material = texturing == Texturing::Material;
-                        let linear = |texture: Option<gltf::Texture<'_>>| {
-                            let (id, data) =
-                                upload(texture.filter(|_| material)?.source().index(), true)?;
-                            Some(NormalTexture { id, data })
+                        let map = |texture: Option<gltf::Texture<'_>>, linear: bool| {
+                            let (id, data) = upload(texture?.source().index(), linear)?;
+                            Some(MaterialMap { id, data })
                         };
+                        let material = primitive.material();
                         Some(DrawTexture {
                             id,
                             data,
                             roughness: pbr.roughness_factor(),
-                            metallic: if material { pbr.metallic_factor() } else { 0. },
-                            normal: linear(
-                                primitive.material().normal_texture().map(|t| t.texture()),
-                            ),
-                            metallic_roughness: linear(
+                            metallic: pbr.metallic_factor(),
+                            normal: map(material.normal_texture().map(|t| t.texture()), true),
+                            metallic_roughness: map(
                                 pbr.metallic_roughness_texture().map(|t| t.texture()),
+                                true,
                             ),
+                            occlusion: map(material.occlusion_texture().map(|t| t.texture()), true),
+                            emissive: map(material.emissive_texture().map(|t| t.texture()), false),
+                            // The cutoff is on the texel times the factor's alpha.
+                            alpha_cutoff: (material.alpha_mode()
+                                == gltf::material::AlphaMode::Mask)
+                                .then(|| material.alpha_cutoff().unwrap_or(0.5) / base[3]),
                         })
                     });
                 let texture = texture.filter(|_| sampled.is_none());
@@ -991,7 +1010,19 @@ impl Model {
                             )
                         })
                         .collect(),
-                    _ => vec![Color3::new(factor[0], factor[1], factor[2]); positions.len()],
+                    // A whole material's factor times the file's linear vertex colour (#1962).
+                    _ => match reader.read_colors(0).filter(|_| textured) {
+                        Some(colors) => colors
+                            .into_rgb_f32()
+                            .map(|c| {
+                                let c: [f32; 3] = std::array::from_fn(|i| srgb(base[i] * c[i]));
+                                Color3::new(c[0], c[1], c[2])
+                            })
+                            .collect(),
+                        None => {
+                            vec![Color3::new(factor[0], factor[1], factor[2]); positions.len()]
+                        }
+                    },
                 };
                 let targets: Arc<[Target]> = reader
                     .read_morph_targets()
@@ -1008,13 +1039,20 @@ impl Model {
                     || (0..u32::try_from(positions.len()).unwrap_or(0)).collect(),
                     |i| i.into_u32().collect(),
                 );
-                // A normal map's frame, over the UVs it is painted at (#1699).
+                // A normal map's frame: the file's, which the map was baked in (#1962), or one over
+                // the UVs it is painted at (#1699).
                 let tangents: Arc<[[f32; 4]]> =
                     if sampled.as_ref().is_some_and(|t| t.normal.is_some()) {
-                        mmorpg_presentation::units::garments::tangents(
-                            &positions, &normals, &uvs, &indices,
-                        )
-                        .into()
+                        reader
+                            .read_tangents()
+                            .map(Iterator::collect::<Vec<_>>)
+                            .filter(|tangents| tangents.len() == positions.len())
+                            .unwrap_or_else(|| {
+                                mmorpg_presentation::units::garments::tangents(
+                                    &positions, &normals, &uvs, &indices,
+                                )
+                            })
+                            .into()
                     } else {
                         Arc::from([])
                     };
@@ -1067,7 +1105,7 @@ impl Model {
                     }
                 }
                 let (base, buffers, _) = import_glb(&library.base)?;
-                let loaded = read_clips(&base, &buffers, |node| {
+                let loaded = read_clips(&base, &buffers, false, |node| {
                     let name = node.name().expect("shared animation targets a named joint");
                     *nodes
                         .get(name)
@@ -1090,7 +1128,7 @@ impl Model {
                 }
             }
             None => Clips {
-                loaded: read_clips(&document, &buffers, |node| node.index()),
+                loaded: read_clips(&document, &buffers, false, |node| node.index()),
                 ..Clips::default()
             },
         };
@@ -1237,6 +1275,17 @@ impl Model {
         self.globals_of(&local)
     }
 
+    /// The left arm's nodes: what it hangs from, the upper arm, the lower arm and the hand.
+    fn left_arm(&self) -> Option<[usize; 4]> {
+        let upper = self.node("upperarm_l")?;
+        Some([
+            self.parents[upper]?,
+            upper,
+            self.node("lowerarm_l")?,
+            self.node("hand_l")?,
+        ])
+    }
+
     /// Fits the left arm of the local transforms `local` to a two-handed `hold` (#1718,
     /// [`grip::offhand_fit`]) by as much as the pose's grips hold the shaft
     /// ([`grip::offhand_weight`]); a pose without both grips keeps the clip's arm.
@@ -1258,25 +1307,13 @@ impl Model {
         if weight <= 0. {
             return;
         }
-        let (Some(main), Some(upper), Some(lower), Some(hand)) = (
-            self.node(hold.0),
-            self.node("upperarm_l"),
-            self.node("lowerarm_l"),
-            self.node("hand_l"),
-        ) else {
+        let (Some(main), Some(arm)) = (self.node(hold.0), self.left_arm()) else {
             return;
-        };
-        let Some(parent) = self.parents[upper] else {
-            return;
-        };
-        let frame = |m: &M4| Frame {
-            p: [m[12], m[13], m[14]].map(f64::from),
-            q: rotation_of(m).map(f64::from),
         };
         let globals = self.globals_of(local);
-        let held = frame(&mul(&globals[main], &hold.1));
-        let frames = [parent, upper, lower, hand].map(|i| frame(&globals[i]));
-        let at = |name: &str| self.node(name).map(|node| frame(&globals[node]).p);
+        let held = frame_of(&mul(&globals[main], &hold.1));
+        let frames = arm.map(|i| frame_of(&globals[i]));
+        let at = |name: &str| self.node(name).map(|node| frame_of(&globals[node]).p);
         let trunk = match (at("pelvis"), at("spine_03"), at("neck_01")) {
             (Some(pelvis), Some(chest), Some(neck)) => grip::trunk([pelvis, chest, neck]).to_vec(),
             _ => Vec::new(),
@@ -1285,11 +1322,11 @@ impl Model {
             frames,
             held,
             hold.2.map(f64::from),
-            frame(&hold.3),
+            frame_of(&hold.3),
             &trunk,
             weight,
         ) {
-            for (node, q) in [upper, lower, hand].into_iter().zip(rotations) {
+            for (&node, q) in arm[1..].iter().zip(rotations) {
                 local[node].r = q.map(|v| v as f32);
             }
         }
@@ -1385,25 +1422,14 @@ impl Model {
         if weight <= 0. {
             return;
         }
-        let (Some(upper), Some(lower), Some(hand)) = (
-            self.node("upperarm_l"),
-            self.node("lowerarm_l"),
-            self.node("hand_l"),
-        ) else {
+        let Some(arm) = self.left_arm() else {
             return;
-        };
-        let Some(parent) = self.parents[upper] else {
-            return;
-        };
-        let frame = |m: &M4| Frame {
-            p: [m[12], m[13], m[14]].map(f64::from),
-            q: rotation_of(m).map(f64::from),
         };
         let globals = self.globals_of(local);
         let Some(body) = self.surface_of(&globals) else {
             return;
         };
-        let held = mul(&globals[hand], socket);
+        let held = mul(&globals[arm[3]], socket);
         let world: Vec<[f64; 3]> = points
             .iter()
             .map(|p| {
@@ -1414,9 +1440,9 @@ impl Model {
                 })
             })
             .collect();
-        let frames = [parent, upper, lower, hand].map(|i| frame(&globals[i]));
+        let frames = arm.map(|i| frame_of(&globals[i]));
         if let Some(rotations) = surface::clear_fit(frames, &world, &body, weight) {
-            for (node, q) in [upper, lower, hand].into_iter().zip(rotations) {
+            for (&node, q) in arm[1..].iter().zip(rotations) {
                 local[node].r = q.map(|v| v as f32);
             }
         }
@@ -1459,30 +1485,12 @@ impl Model {
     /// Up to `most` of this model's vertices in its rest pose, sampled evenly: an item's shape
     /// in its own frame (its origin its grip).
     fn rest_points(&self, most: usize) -> Vec<[f32; 3]> {
-        let palette = self.palette(&self.globals(&[]));
         let all: Vec<[f32; 3]> = self
-            .primitives
+            .rests()
             .iter()
-            .flat_map(|primitive| primitive.positions.iter().zip(&primitive.influences))
-            .filter_map(|(position, influences)| {
-                let mut at = [0.; 3];
-                let mut total = 0.;
-                for &(slot, weight) in influences {
-                    if weight <= 0. {
-                        continue;
-                    }
-                    let m = &palette[usize::from(slot)];
-                    for (r, axis) in at.iter_mut().enumerate() {
-                        *axis += weight
-                            * (m[r] * position[0]
-                                + m[4 + r] * position[1]
-                                + m[8 + r] * position[2]
-                                + m[12 + r]);
-                    }
-                    total += weight;
-                }
-                (total > 0.).then(|| at.map(|axis| axis / total))
-            })
+            .flatten()
+            .flat_map(|(_, mesh)| mesh.vertices())
+            .map(|p| [p.x, p.y, p.z])
             .collect();
         let step = all.len().div_ceil(most.max(1)).max(1);
         all.into_iter().step_by(step).collect()
@@ -1614,11 +1622,7 @@ impl Model {
     /// Turns [`UPPER_BODY_ROOT`] `radians` up about the model's +X axis (its facing is +Z),
     /// as the browser's `bendUpperBody` does (#1315).
     fn bend(&self, local: &mut [Rest], radians: f32) {
-        let Some(spine) = self
-            .names
-            .iter()
-            .position(|name| name.as_deref() == Some(UPPER_BODY_ROOT))
-        else {
+        let Some(spine) = self.node(UPPER_BODY_ROOT) else {
             return;
         };
         let Some(parent) = self.parents[spine] else {
@@ -1670,6 +1674,7 @@ impl Model {
                         Path::Translation => r.t = [v[0], v[1], v[2]],
                         Path::Rotation => r.r = v,
                         Path::Scale => r.s = [v[0], v[1], v[2]],
+                        Path::Weight => {}
                     }
                 }
             }
@@ -1697,6 +1702,7 @@ impl Model {
                             1
                         }
                         Path::Scale => 2,
+                        Path::Weight => continue,
                     };
                     let (sum, weight) = &mut sums[channel.node][index];
                     for (s, x) in sum.iter_mut().zip(v) {
@@ -1783,9 +1789,9 @@ impl Model {
     }
 
     /// The level of detail the figure placed at `placement` is drawn at (#1735): its chain's
-    /// level at the detail this thread draws at ([`with_item_detail`]), within the levels it
-    /// has; 0 (lod0) without a chain or a detail.
-    fn drawn_level(&self, placement: &three_d_animation::Mat4) -> usize {
+    /// level at the detail this thread draws at ([`with_item_detail`]), at most `coarsest`;
+    /// 0 (lod0) without a chain or a detail.
+    fn drawn_level(&self, placement: &three_d_animation::Mat4, coarsest: usize) -> usize {
         let (Some(lods), Some(detail)) = (self.lods, ITEM_DETAIL.get()) else {
             return 0;
         };
@@ -1793,14 +1799,7 @@ impl Model {
         let scale = f64::from(m[0].hypot(m[1]).hypot(m[2]));
         lods.chain
             .level(lods.chain.radius * scale * detail.per_metre, detail.bias)
-            .min(self.level_binds.len())
-            .min(
-                if AUTHORED_LEVELS.load(std::sync::atomic::Ordering::Relaxed) {
-                    self.level_binds.len()
-                } else {
-                    0
-                },
-            )
+            .min(coarsest)
     }
 
     /// Gives the figure the levels of detail `lods` (#1735), its primitives' authored indices
@@ -1986,8 +1985,6 @@ impl Model {
         neutral: f32,
         key: &str,
     ) {
-        type Painted = HashMap<String, Option<(DrawTexture, [f32; 4])>>;
-        static PAINTED: OnceLock<Mutex<Painted>> = OnceLock::new();
         let chosen = |p: &Primitive| {
             p.material.as_deref() == Some(material)
                 && p.node.as_ref().is_some_and(|node| nodes.contains(node))
@@ -2010,14 +2007,12 @@ impl Model {
         if bounds[0] > bounds[2] || width < 1. || height < 1. {
             return;
         }
-        let painted = PAINTED
-            .get_or_init(Mutex::default)
+        let painted = painted_heads()
             .lock()
             .expect("the painted head cache is not poisoned")
             .entry(key.to_owned())
             .or_insert_with(|| {
                 // In range by the clamps.
-                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                 let pixel = |value: f32, size: f32| (value * size).clamp(0., size) as u32;
                 let x0 = pixel(bounds[0], width).saturating_sub(2);
                 let y0 = pixel(bounds[1], height).saturating_sub(2);
@@ -2058,6 +2053,9 @@ impl Model {
                     metallic: 0.,
                     normal: None,
                     metallic_roughness: None,
+                    occlusion: None,
+                    emissive: None,
+                    alpha_cutoff: None,
                 };
                 // The crop in UV units: offset and size.
                 let crop = [
@@ -2277,12 +2275,12 @@ impl Model {
         tint: Option<[f32; 3]>,
         hidden: &[String],
     ) -> Vec<SceneDraw> {
-        let level = self.drawn_level(&placement);
         let coarsest = if AUTHORED_LEVELS.load(std::sync::atomic::Ordering::Relaxed) {
             self.level_binds.len()
         } else {
             0
         };
+        let level = self.drawn_level(&placement, coarsest);
         let near_level = SHADOW_NEAR_LEVEL.min(coarsest).max(level);
         let [drawn, near, far] =
             [level, near_level, coarsest].map(|level| self.level_binds(level).unwrap_or(&[]));
@@ -2360,10 +2358,6 @@ mod ranger_bundle {
 }
 
 /// The female figure's bundle (#493): her sockets, clips, appearance and entries.
-#[allow(
-    dead_code,
-    reason = "only the male figure carries the bow whose draw MOTIONS holds"
-)]
 mod ranger_female_bundle {
     include!(concat!(env!("OUT_DIR"), "/ranger_female_bundle.rs"));
 }
@@ -2610,22 +2604,6 @@ pub(super) fn shared_cat(
     Ok((model, clips))
 }
 
-/// Normalizes `base`'s directory joined with a relative `uri` ("../../resources/x.bin").
-fn resolve(base: &str, uri: &str) -> String {
-    let mut parts: Vec<&str> = base.split('/').collect();
-    parts.pop();
-    for part in uri.split('/') {
-        match part {
-            ".." => {
-                parts.pop();
-            }
-            "." | "" => {}
-            part => parts.push(part),
-        }
-    }
-    parts.join("/")
-}
-
 type ImportedGltf = (
     gltf::Document,
     Vec<gltf::buffer::Data>,
@@ -2756,18 +2734,15 @@ pub(super) fn bundle_glb<'a>(entry: &str, files: impl crate::bundled::Lookup<'a>
 
 /// A published GLB, such as a figure's shared clip library (#866), with its packed views decoded.
 fn packed_glb(bytes: &[u8]) -> Vec<u8> {
-    let chunk = |at: usize| {
-        let length = u32::from_le_bytes(bytes[at..at + 4].try_into().expect("a chunk length"));
-        &bytes[at + 8..at + 8 + length as usize]
-    };
-    let text = chunk(12);
-    let json: serde_json::Value = serde_json::from_slice(text).expect("the GLB's JSON chunk");
-    let bin = (20 + text.len() < bytes.len()).then(|| chunk(20 + text.len()));
+    let packed = gltf::binary::Glb::from_slice(bytes).expect("a GLB");
+    let json: serde_json::Value =
+        serde_json::from_slice(&packed.json).expect("the GLB's JSON chunk");
+    let bin = packed.bin;
     // The binary chunk is buffer 0; a meshopt fallback buffer holds nothing.
     let buffers = list_of(&json["buffers"])
         .iter()
         .enumerate()
-        .map(|(index, buffer)| match bin {
+        .map(|(index, buffer)| match &bin {
             Some(bin) if index == 0 && buffer.get("uri").is_none() => bin.to_vec(),
             _ => Vec::new(),
         })
@@ -2862,27 +2837,17 @@ fn glb<'a>(
         bin.push(0);
     }
     json["buffers"] = serde_json::json!([{"byteLength": bin.len()}]);
-    let mut text = serde_json::to_vec(&json).expect("JSON serializes");
-    while !text.len().is_multiple_of(4) {
-        text.push(b' ');
-    }
-    let length = 12 + 8 + text.len() + 8 + bin.len();
-    let mut glb = Vec::with_capacity(length);
-    let word = |value: usize| {
-        u32::try_from(value)
-            .expect("bundle fits a GLB")
-            .to_le_bytes()
+    let glb = gltf::binary::Glb {
+        // `to_vec` writes the header itself.
+        header: gltf::binary::Header {
+            magic: *b"glTF",
+            version: 2,
+            length: 0,
+        },
+        json: serde_json::to_vec(&json).expect("JSON serializes").into(),
+        bin: Some(bin.into()),
     };
-    glb.extend_from_slice(b"glTF");
-    glb.extend_from_slice(&2_u32.to_le_bytes());
-    glb.extend_from_slice(&word(length));
-    glb.extend_from_slice(&word(text.len()));
-    glb.extend_from_slice(b"JSON");
-    glb.extend_from_slice(&text);
-    glb.extend_from_slice(&word(bin.len()));
-    glb.extend_from_slice(b"BIN\0");
-    glb.extend_from_slice(&bin);
-    glb
+    glb.to_vec().expect("bundle fits a GLB")
 }
 
 /// The Warden's carried items: a model each and the joint and socket it is held at.
@@ -3128,7 +3093,7 @@ impl ItemLods {
         let parsed = crate::bundled::aside(|| {
             files
                 .ready(path)
-                .then(|| Model::parse_material(&ranger_model(path)).ok())
+                .then(|| Model::parse_textured(&ranger_model(path), "").ok())
                 .flatten()
         })??;
         Some(model.get_or_init(|| parsed))
@@ -3301,52 +3266,55 @@ fn socket_transform<'a>(
 }
 
 impl Equipment {
-    /// Bundle items imported once, each held at its `humanoid-sockets` socket.
-    fn of(items: &[(&str, &str)]) -> Self {
-        let descriptor: serde_json::Value =
-            serde_json::from_slice(ranger_file(ranger_bundle::SOCKETS))
-                .expect("the sockets descriptor is JSON");
-        Self::on(&descriptor, items)
-    }
-
     /// A resident's chore item (#904) on its socket of `figure`, imported once; `None` when the
     /// build has no such item or the figure no such socket, and the hands stay empty.
     pub fn chore(figure: Figure, chore: Chore) -> Option<&'static Self> {
-        type Chores = HashMap<(Figure, &'static str, &'static str), Option<&'static Equipment>>;
+        Self::carried(residents::sockets(figure), 1., chore)
+    }
+
+    /// A chore item on its socket of `descriptor`, scaled about its grip.
+    fn carried(
+        descriptor: &'static serde_json::Value,
+        scale: f32,
+        chore: Chore,
+    ) -> Option<&'static Self> {
+        type Chores = HashMap<(usize, &'static str, &'static str), Option<&'static Equipment>>;
         static CHORES: OnceLock<Mutex<Chores>> = OnceLock::new();
+        let sockets = std::ptr::from_ref(descriptor) as usize;
         *CHORES
             .get_or_init(Mutex::default)
             .lock()
             .expect("the chore item cache is not poisoned")
-            .entry((figure, chore.item, chore.socket))
+            .entry((sockets, chore.item, chore.socket))
             .or_insert_with(|| {
-                let sockets = match figure {
-                    Figure::Male => ranger_file(ranger_bundle::SOCKETS),
-                    Figure::Female => residents::file(figure, ranger_female_bundle::SOCKETS),
-                };
-                let descriptor: serde_json::Value =
-                    serde_json::from_slice(sockets).expect("the sockets descriptor is JSON");
                 let entry = format!("{}/default", chore.item);
-                let (_, path) = ranger_bundle::ENTRIES
+                ranger_bundle::ENTRIES
                     .iter()
                     .find(|(key, _)| *key == entry)?;
-                socket_of(&descriptor, chore.socket)?;
-                Some(&*Box::leak(Box::new(Self::on(
-                    &descriptor,
-                    &[(path, chore.socket)],
-                ))))
+                socket_of(descriptor, chore.socket)?;
+                let at = Attachment {
+                    item: chore.item,
+                    socket: chore.socket,
+                };
+                let mut item = Self::on(descriptor, &[at]);
+                item.hold_at(scale);
+                Some(&*Box::leak(Box::new(item)))
             })
     }
 
-    /// [`Self::of`] at the sockets of `descriptor`.
-    fn on(descriptor: &serde_json::Value, items: &[(&str, &str)]) -> Self {
+    /// Bundle items, each held at its socket of the `humanoid-sockets` `descriptor`.
+    fn on(descriptor: &serde_json::Value, attachments: &[Attachment]) -> Self {
+        let items: Vec<_> = attachments
+            .iter()
+            .map(|at| (equipment_path(at.item), at.socket))
+            .collect();
         let bolt = |entry: &str, socket_id: &str| {
             entry == ranger_bundle::ARROW && socket_id == BOLT_HAND_SOCKET
         };
         let items_of: Vec<_> = items
             .iter()
             .map(|&(entry, socket_id)| {
-                let model = Model::parse_material(&ranger_model(entry))
+                let model = Model::parse_textured(&ranger_model(entry), "")
                     .expect("a bundle item is valid glTF");
                 let (joint, mut matrix) = socket(descriptor, socket_id);
                 if bolt(entry, socket_id) {
@@ -3428,17 +3396,11 @@ impl Equipment {
                 .map(|(index, (_, (model, ..)))| (index, model.rest_points(BOOK_POINTS))),
             seats: Mutex::default(),
             items: items_of,
-            stowed: items
+            // Each item stows where the shared presentation says (#802): a great weapon across
+            // the back (#1073).
+            stowed: attachments
                 .iter()
-                .map(|&(_, hand)| {
-                    let socket_id = match hand {
-                        "hand_r.weapon" => "hip_r.stowed",
-                        "hand_l.weapon" => "hip_l.stowed",
-                        "hand_l.shield" | "hand_r.staff" | CROSSBOW_SOCKET => "back.stowed",
-                        _ => return None,
-                    };
-                    socket_of(descriptor, socket_id)
-                })
+                .map(|at| socket_of(descriptor, stow_socket(at.item, at.socket)?))
                 .collect(),
             hanging: items
                 .iter()
@@ -3448,15 +3410,7 @@ impl Equipment {
             sheaths,
             throwables,
             crossbow,
-            chains: items
-                .iter()
-                .map(|&(entry, _)| {
-                    ranger_bundle::ENTRIES
-                        .iter()
-                        .find(|(_, path)| *path == entry)
-                        .map_or("", |(_, path)| *path)
-                })
-                .collect(),
+            chains: items.iter().map(|&(entry, _)| entry).collect(),
         }
     }
 
@@ -3468,7 +3422,6 @@ impl Equipment {
         *crossbow.left.get_or_init(|| {
             let reload = Kind::Ranger.clips().crossbow?.reload;
             let [start, _] = ranger_motions().get(reload)?.crossbow?.left_hand?;
-            #[allow(clippy::cast_possible_truncation)]
             let pose = [Layer::single(reload, start as f32)];
             let left = character.joint(CROSSBOW_LEFT_JOINT, &pose)?.inverse()?;
             let (_, joint, socket) = &self.items[crossbow.index];
@@ -3517,7 +3470,7 @@ impl Equipment {
         }
         MODELS[index]
             .get_or_init(|| {
-                Model::parse_material(&ranger_model(path)).expect("a throwable is valid glTF")
+                Model::parse_textured(&ranger_model(path), "").expect("a throwable is valid glTF")
             })
             .draws_placed(&id.part(item.into()), held, &[], tint)
     }
@@ -3526,54 +3479,25 @@ impl Equipment {
     /// attaches them ([`Loadout::attachments`], #1012), imported once per loadout. The bow rests
     /// in its bind pose on the back.
     pub fn loadout(loadout: Loadout) -> &'static Self {
-        static LOADOUTS: [OnceLock<Equipment>; Loadout::VARIANTS.len()] =
-            [const { OnceLock::new() }; Loadout::VARIANTS.len()];
-        let index = Loadout::VARIANTS
-            .iter()
-            .position(|&each| each == loadout)
-            .expect("every loadout is listed");
-        LOADOUTS[index].get_or_init(|| {
-            let items: Vec<_> = loadout
-                .attachments()
-                .iter()
-                .map(|at| (equipment_path(at.item), at.socket))
-                .collect();
-            let mut equipment = Self::of(&items);
-            // Each item stows where the shared presentation says (#802): a great weapon across
-            // the back (#1073).
-            let descriptor: serde_json::Value =
-                serde_json::from_slice(ranger_file(ranger_bundle::SOCKETS))
-                    .expect("the sockets descriptor is JSON");
-            equipment.stowed = loadout
-                .attachments()
-                .iter()
-                .map(|at| stow_socket(at.item, at.socket).and_then(|id| socket_of(&descriptor, id)))
-                .collect();
-            equipment
-        })
+        Self::loadout_on(Figure::Male, loadout)
     }
 
     /// The authored headwear item worn on the head (#374), as the shared presentation dresses it
     /// ([`Hat::attachments`], #1059); the hood is the character's own part and the class
     /// headwear the outfit's (#379).
     pub fn headwear(hat: Hat) -> Option<&'static Self> {
-        static HEADWEAR: [OnceLock<Equipment>; Hat::ALL.len()] =
-            [const { OnceLock::new() }; Hat::ALL.len()];
-        let attachments = hat.attachments();
-        if attachments.is_empty() {
-            return None;
-        }
-        let index = Hat::ALL
-            .iter()
-            .position(|&each| each == hat)
-            .expect("every headwear is listed");
-        Some(HEADWEAR[index].get_or_init(|| {
-            let items: Vec<_> = attachments
-                .iter()
-                .map(|at| (equipment_path(at.item), at.socket))
-                .collect();
-            Self::of(&items)
-        }))
+        Self::headwear_on(Figure::Male, hat)
+    }
+
+    /// The sockets a player's items sit on, and the body they are of: the woman's own, else the
+    /// Ranger's.
+    fn body_sockets(figure: Figure) -> (Figure, &'static serde_json::Value) {
+        garments::sockets(figure)
+            .filter(|_| figure == Figure::Female)
+            .map_or_else(
+                || (Figure::Male, residents::sockets(Figure::Male)),
+                |own| (figure, own),
+            )
     }
 }
 
@@ -3638,10 +3562,7 @@ pub fn hides_hair(hat: Option<Hat>) -> bool {
 impl Equipment {
     /// `model` alone, on the `head.hair` socket: a hair kit piece (#677).
     fn on_head_hair(model: Model) -> Self {
-        let descriptor: serde_json::Value =
-            serde_json::from_slice(ranger_file(ranger_bundle::SOCKETS))
-                .expect("the sockets descriptor is JSON");
-        let (joint, matrix) = socket(&descriptor, HAIR_SOCKET);
+        let (joint, matrix) = socket(residents::sockets(Figure::Male), HAIR_SOCKET);
         Self {
             offhand: None,
             surface: Vec::new(),
@@ -3668,29 +3589,14 @@ impl Equipment {
         let built = crate::bundled::whole(|| {
             let key = STARTER_HAIR.entry();
             let mut hair = residents::kit_hair(key).map_or_else(
-                || {
-                    // The legacy Ranger hair, in its tintable variant, where the bundle has it.
-                    let id = format!("{key}/{HAIR_VARIANT}");
-                    let legacy = ranger_bundle::ENTRIES
-                        .iter()
-                        .find(|(entry, _)| *entry == id)
-                        .map(|&(_, path)| path)
-                        .filter(|&path| ranger_bundle::files().contains(path));
-                    legacy
-                        .filter(|path| ranger_bundle::files().ready(path))
-                        .map_or_else(|| Self::of(&[]), |path| Self::of(&[(path, HAIR_SOCKET)]))
-                },
+                || Self::on(residents::sockets(Figure::Male), &[]),
                 Self::on_head_hair,
             );
             if hair.items.is_empty() {
                 return hair;
             }
             let look = residents::look(Figure::Male);
-            let materials = look["hair"]
-                .as_array()
-                .and_then(|styles| styles.iter().find(|style| style["entry"] == key))
-                .map(|style| strings(&style["tintMaterials"]))
-                .unwrap_or_default();
+            let materials = tint_materials(look, key);
             let tint = look["tints"]
                 .as_array()
                 .and_then(|tints| tints.iter().find(|tint| tint["id"] == "tint.brown"))
@@ -3731,9 +3637,9 @@ impl Equipment {
                 let (mut model, sockets, materials) = match fit.kit {
                     HairKit::HairKit => (
                         residents::kit_hair(entry)?,
-                        garments::sockets(figure).cloned().or_else(|| {
-                            serde_json::from_slice(ranger_file(ranger_bundle::SOCKETS)).ok()
-                        })?,
+                        garments::sockets(figure)
+                            .unwrap_or_else(|| residents::sockets(Figure::Male))
+                            .clone(),
                         tint_materials(residents::look(Figure::Male), entry),
                     ),
                     HairKit::Body => {
@@ -3755,11 +3661,7 @@ impl Equipment {
                         let (translation, rotation) =
                             hair_catalogue::kit_fit_socket(kit, fit.variant)?;
                         let model = residents::textured_hair(entry, fit.variant)?;
-                        let materials = kit["hair"]
-                            .as_array()
-                            .and_then(|styles| styles.iter().find(|style| style["entry"] == entry))
-                            .map(|style| strings(&style["tintMaterials"]))
-                            .unwrap_or_default();
+                        let materials = tint_materials(kit, entry);
                         // The kit's fit socket on the body's head joint: the piece's Head lands
                         // on the figure's whatever height the kit fitted it at.
                         let joint = socket_of(garments::sockets(figure)?, HAIR_SOCKET)?.0;
@@ -3887,38 +3789,15 @@ impl Equipment {
     /// [`Self::chore`] has it, the woman's on her own socket at the man's world size
     /// (`appearance::held_item_scale`); `None` when the build has no such item or socket.
     pub fn player_chore(figure: Figure, chore: Chore) -> Option<&'static Self> {
-        let Some(descriptor) = garments::sockets(figure).filter(|_| figure == Figure::Female)
-        else {
-            return Self::chore(Figure::Male, chore);
-        };
-        type Chores = HashMap<(&'static str, &'static str), Option<&'static Equipment>>;
-        static CHORES: OnceLock<Mutex<Chores>> = OnceLock::new();
-        *CHORES
-            .get_or_init(Mutex::default)
-            .lock()
-            .expect("the player chore cache is not poisoned")
-            .entry((chore.item, chore.socket))
-            .or_insert_with(|| {
-                let entry = format!("{}/default", chore.item);
-                let (_, path) = ranger_bundle::ENTRIES
-                    .iter()
-                    .find(|(key, _)| *key == entry)?;
-                socket_of(descriptor, chore.socket)?;
-                let mut item = Self::on(descriptor, &[(path, chore.socket)]);
-                item.hold_at(garments::held_scale(figure));
-                Some(&*Box::leak(Box::new(item)))
-            })
+        let (figure, descriptor) = Self::body_sockets(figure);
+        Self::carried(descriptor, garments::held_scale(figure), chore)
     }
 
     /// [`Self::headwear`] on `figure`'s generic body (#1371): on the woman's own head socket. It
     /// follows her body, so it takes no held-item scale.
     pub fn headwear_on(figure: Figure, hat: Hat) -> Option<&'static Self> {
-        let Some(descriptor) = garments::sockets(figure).filter(|_| figure == Figure::Female)
-        else {
-            return Self::headwear(hat);
-        };
-        static HEADWEAR: [OnceLock<Equipment>; Hat::ALL.len()] =
-            [const { OnceLock::new() }; Hat::ALL.len()];
+        static HEADWEAR: [[OnceLock<Equipment>; Hat::ALL.len()]; 2] =
+            [const { [const { OnceLock::new() }; Hat::ALL.len()] }; 2];
         let attachments = hat.attachments();
         if attachments.is_empty() {
             return None;
@@ -3927,41 +3806,23 @@ impl Equipment {
             .iter()
             .position(|&each| each == hat)
             .expect("every headwear is listed");
-        Some(HEADWEAR[index].get_or_init(|| {
-            let items: Vec<_> = attachments
-                .iter()
-                .map(|at| (equipment_path(at.item), at.socket))
-                .collect();
-            Self::on(descriptor, &items)
-        }))
+        let (figure, descriptor) = Self::body_sockets(figure);
+        Some(HEADWEAR[figure as usize][index].get_or_init(|| Self::on(descriptor, attachments)))
     }
 
     /// [`Self::loadout`] on `figure`'s generic body (#1371): the woman's weapons and props on her
     /// own sockets, so they sit in her hands, scaled about their grips to the man's world size
     /// (`appearance::held_item_scale`); the man's are the Ranger's.
     pub fn loadout_on(figure: Figure, loadout: Loadout) -> &'static Self {
-        let Some(descriptor) = garments::sockets(figure).filter(|_| figure == Figure::Female)
-        else {
-            return Self::loadout(loadout);
-        };
-        static LOADOUTS: [OnceLock<Equipment>; Loadout::VARIANTS.len()] =
-            [const { OnceLock::new() }; Loadout::VARIANTS.len()];
+        static LOADOUTS: [[OnceLock<Equipment>; Loadout::VARIANTS.len()]; 2] =
+            [const { [const { OnceLock::new() }; Loadout::VARIANTS.len()] }; 2];
         let index = Loadout::VARIANTS
             .iter()
             .position(|&each| each == loadout)
             .expect("every loadout is listed");
-        LOADOUTS[index].get_or_init(|| {
-            let items: Vec<_> = loadout
-                .attachments()
-                .iter()
-                .map(|at| (equipment_path(at.item), at.socket))
-                .collect();
-            let mut equipment = Self::on(descriptor, &items);
-            equipment.stowed = loadout
-                .attachments()
-                .iter()
-                .map(|at| stow_socket(at.item, at.socket).and_then(|id| socket_of(descriptor, id)))
-                .collect();
+        let (figure, descriptor) = Self::body_sockets(figure);
+        LOADOUTS[figure as usize][index].get_or_init(|| {
+            let mut equipment = Self::on(descriptor, loadout.attachments());
             equipment.hold_at(garments::held_scale(figure));
             equipment
         })
@@ -4348,13 +4209,7 @@ fn ranger_model(path: &str) -> Vec<u8> {
 /// The male figure's shared clip library (#898), its base family decoded once.
 fn ranger_clips() -> &'static ClipLibrary {
     static CLIPS: OnceLock<ClipLibrary> = OnceLock::new();
-    CLIPS.get_or_init(|| {
-        ClipLibrary::new(
-            ranger_bundle::CLIP_FAMILIES,
-            ranger_bundle::CLIPS,
-            ranger_file,
-        )
-    })
+    CLIPS.get_or_init(|| ClipLibrary::new(ranger_bundle::CLIP_FAMILIES, ranger_file))
 }
 
 /// The model file of an imported unit kind at `level`: asset-tooling's Ranger humanoid for
@@ -4436,16 +4291,14 @@ pub(super) fn attachments_ready(
 }
 
 /// The published durations drive the presenter's humanoid playback before a particular body is decoded.
-pub(super) fn ranger_durations() -> Option<impl Iterator<Item = (String, f32)>> {
-    (!ranger_bundle::CLIP_FAMILIES.is_empty()).then(|| {
-        ranger_bundle::CLIP_FAMILIES
-            .iter()
-            .flat_map(|(_, _, clips)| {
-                clips
-                    .iter()
-                    .map(|(name, duration)| ((*name).to_owned(), *duration))
-            })
-    })
+pub(super) fn ranger_durations() -> impl Iterator<Item = (String, f32)> {
+    ranger_bundle::CLIP_FAMILIES
+        .iter()
+        .flat_map(|(_, _, clips)| {
+            clips
+                .iter()
+                .map(|(name, duration)| ((*name).to_owned(), *duration))
+        })
 }
 
 pub(super) fn ranger_model_ready() -> bool {
@@ -4470,14 +4323,13 @@ pub(super) fn asset_ready(kind: Kind) -> bool {
 /// Whether [`asset_at`] can decode `kind` at `level` now (#1704).
 pub(super) fn asset_ready_at(kind: Kind, level: u8) -> bool {
     match kind.entry_key() {
-        None if ranger_durations().is_some() => {
+        None => {
             let files = ranger_bundle::files();
             files.ready(ranger_bundle::MOTIONS)
                 & files.ready(ranger_bundle::SOCKETS)
                 & files.ready(ranger_bundle::APPEARANCE)
                 & ranger_female_bundle::files().ready(ranger_female_bundle::APPEARANCE)
         }
-        None => ranger_model_ready(),
         Some(_) => entry_path(kind, level).is_some_and(|(path, files)| files.ready(path)),
     }
 }
@@ -4515,8 +4367,8 @@ pub(super) fn asset_at(kind: Kind, level: u8) -> &'static Asset {
                 .and_then(wild_rest_clip)
                 .unwrap_or(kind.clips().idle),
             matches!(kind, Kind::Ranger).then(ranger_clips),
-            // The beasts and monsters sample their textures per fragment like the ambient
-            // animals (#1001).
+            // The beasts and monsters sample their whole material per fragment like the ambient
+            // animals (#1001, #1962).
             kind.entry_key().is_some(),
         )
         .expect("an imported unit model is valid glTF")
@@ -4532,7 +4384,6 @@ pub(super) fn asset_at(kind: Kind, level: u8) -> &'static Asset {
 impl Model {
     /// A monster stands on its glTF origin, its body `height` metres tall (#1704): fitted by
     /// its body, not by rest bounds its club or sword reaches past. `None` keeps the bounds.
-    #[allow(clippy::cast_possible_truncation)]
     fn standing_on_origin(mut self, height: Option<f64>) -> Self {
         if let Some(height) = height {
             self.floor = 0.;
@@ -4664,13 +4515,7 @@ mod rolling_ranger_tests {
     #[test]
     fn layered_poses_drive_each_region_from_its_own_clip() {
         let model = &asset(Kind::Ranger).model;
-        let node = |name: &str| {
-            model
-                .names
-                .iter()
-                .position(|n| n.as_deref() == Some(name))
-                .expect(name)
-        };
+        let node = |name: &str| model.node(name).expect(name);
         let (hand, calf, pelvis) = (node("hand_r"), node("calf_l"), node("pelvis"));
         let upper = |node: usize| model.joints[node].upper;
         assert!(upper(hand) && !upper(calf) && !upper(pelvis));
@@ -4714,6 +4559,20 @@ mod rolling_ranger_tests {
     fn angle(from: [f32; 4], to: [f32; 4]) -> f32 {
         let relative = kit::qm(qconj(from), to);
         2. * relative[3].abs().min(1.).acos()
+    }
+
+    fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
+        a.iter()
+            .zip(b)
+            .map(|(a, b)| (a - b).powi(2))
+            .sum::<f32>()
+            .sqrt()
+    }
+
+    /// Where `character`'s joint `name` is in `pose`.
+    fn joint_at(character: &Model, pose: &[Layer], name: &str) -> [f32; 3] {
+        let at = character.joint(name, pose).expect(name);
+        [12, 13, 14].map(|i| at.elements[i])
     }
 
     #[test]
@@ -4838,17 +4697,7 @@ mod rolling_ranger_tests {
                 .expect("the bow draws");
             [12, 13, 14].map(|i| draw.model.elements[i])
         };
-        let joint = |name: &str| {
-            let at = character.joint(name, &pose).expect(name);
-            [12, 13, 14].map(|i| at.elements[i])
-        };
-        let distance = |a: [f32; 3], b: [f32; 3]| {
-            a.iter()
-                .zip(b)
-                .map(|(a, b)| (a - b).powi(2))
-                .sum::<f32>()
-                .sqrt()
-        };
+        let joint = |name: &str| joint_at(character, &pose, name);
         let (hand, back) = (joint(bow.hand.0), joint("spine_03"));
         let (held, stowed) = (origin(Some(shot)), origin(None));
         assert!(
@@ -4902,17 +4751,7 @@ mod rolling_ranger_tests {
                 .expect("the right dagger draws");
             [12, 13, 14].map(|i| draw.model.elements[i])
         };
-        let joint = |name: &str| {
-            let at = character.joint(name, &pose).expect(name);
-            [12, 13, 14].map(|i| at.elements[i])
-        };
-        let distance = |a: [f32; 3], b: [f32; 3]| {
-            a.iter()
-                .zip(b)
-                .map(|(a, b)| (a - b).powi(2))
-                .sum::<f32>()
-                .sqrt()
-        };
+        let joint = |name: &str| joint_at(character, &pose, name);
         let sheathed = Carry {
             sheathed: [false, true],
             ..Carry::default()
@@ -4981,13 +4820,6 @@ mod rolling_ranger_tests {
         let reloaded = reload.reloaded.expect("reloadedSeconds");
         let at = |time: f64| [Layer::single("Crossbow_Reload", time as f32)];
         let position = |m: &M4| [m[12], m[13], m[14]];
-        let distance = |a: [f32; 3], b: [f32; 3]| {
-            a.iter()
-                .zip(b)
-                .map(|(a, b)| (a - b).powi(2))
-                .sum::<f32>()
-                .sqrt()
-        };
         let hand = |name: &str, time: f64| character.joint(name, &at(time)).expect(name).elements;
         let offset = equipment.hand_off(crossbow, character).expect("a hand-off");
         let (_, joint, socket) = &equipment.items[crossbow.index];
@@ -5009,22 +4841,6 @@ mod rolling_ranger_tests {
             "the bolt is laid at {:?} in the crossbow's frame",
             position(&measured)
         );
-    }
-
-    #[test]
-    fn shared_ranger_clips_bind_to_character_joints() {
-        let model = &asset(Kind::Ranger).model;
-        let clip = &model.clips["Walk_Loop"];
-        assert!(clip.duration > 0.);
-        assert!(!clip.channels.is_empty());
-        assert!(
-            clip.channels
-                .iter()
-                .all(|channel| channel.node < model.rest.len())
-        );
-        assert!(model.height > 0.);
-        let palette = |time| model.palette(&model.globals(&[Layer::single("Walk_Loop", time)]));
-        assert_ne!(palette(0.), palette(clip.duration * 0.25));
     }
 
     #[test]
@@ -5064,6 +4880,7 @@ mod rolling_ranger_tests {
     /// places must still exist in the fetched release and load as drawable glTF.
     #[test]
     fn every_placed_kit_entry_loads_from_the_live_bundles() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let mut budget = usize::MAX;
         for part in mmorpg_presentation::outpost_kit::parts(&scenery) {
@@ -5386,6 +5203,132 @@ mod fit {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod textured_material_tests {
+    use super::*;
+
+    /// The GLB of one masked card with an ORM map, a normal map and an emissive map, its
+    /// `TANGENT` left out unless `tangents`.
+    fn card(tangents: bool) -> Vec<u8> {
+        let mut bin = Vec::new();
+        let mut views = Vec::new();
+        let mut append = |bytes: &[u8]| {
+            views.push(serde_json::json!(
+                {"buffer": 0, "byteOffset": bin.len(), "byteLength": bytes.len()}
+            ));
+            bin.extend_from_slice(bytes);
+            bin.resize(bin.len().next_multiple_of(4), 0);
+        };
+        let floats = |values: &[f32]| -> Vec<u8> {
+            values
+                .iter()
+                .flat_map(|value| value.to_le_bytes())
+                .collect()
+        };
+        append(&floats(&[0., 0., 0., 1., 0., 0., 0., 1., 0.]));
+        append(&floats(&[0., 0., 1., 0., 0., 1., 0., 0., 1.]));
+        append(&floats(&[0., 0., 1., 0., 0., 1.]));
+        // Not what the UVs give, which is +X: the frame the file's map was baked in.
+        append(&floats(&[0., 1., 0., -1.].repeat(3)));
+        append(&floats(&[0.5; 9]));
+        for colour in [[9, 9, 9, 40], [128, 128, 255, 255], [1, 2, 3, 255], [7; 4]] {
+            let mut png = std::io::Cursor::new(Vec::new());
+            image::RgbaImage::from_pixel(1, 1, image::Rgba(colour))
+                .write_to(&mut png, image::ImageFormat::Png)
+                .unwrap();
+            append(&png.into_inner());
+        }
+        let mut attributes =
+            serde_json::json!({"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2, "COLOR_0": 4});
+        if tangents {
+            attributes["TANGENT"] = 3.into();
+        }
+        let accessor = |view: usize, kind: &str| {
+            serde_json::json!({"bufferView": view, "componentType": 5126, "count": 3, "type": kind,
+                "min": [0., 0., 0.], "max": [1., 1., 0.]})
+        };
+        let image =
+            |index: usize| serde_json::json!({"bufferView": 5 + index, "mimeType": "image/png"});
+        let mut json = serde_json::to_vec(&serde_json::json!({
+            "asset": {"version": "2.0"},
+            "scenes": [{"nodes": [0]}],
+            "nodes": [{"mesh": 0}],
+            "meshes": [{"primitives": [{"attributes": attributes, "material": 0}]}],
+            "materials": [{
+                "alphaMode": "MASK",
+                "alphaCutoff": 0.3,
+                "emissiveFactor": [1., 1., 1.],
+                "emissiveTexture": {"index": 3},
+                "normalTexture": {"index": 1},
+                "occlusionTexture": {"index": 2},
+                "pbrMetallicRoughness": {
+                    "baseColorFactor": [0.5, 1., 1., 0.5],
+                    "baseColorTexture": {"index": 0},
+                    "metallicRoughnessTexture": {"index": 2},
+                },
+            }],
+            "textures": (0..4).map(|index| serde_json::json!({"source": index})).collect::<Vec<_>>(),
+            "images": (0..4).map(image).collect::<Vec<_>>(),
+            "accessors": [accessor(0, "VEC3"), accessor(1, "VEC3"), accessor(2, "VEC2"),
+                accessor(3, "VEC4"), accessor(4, "VEC3")],
+            "bufferViews": views,
+            "buffers": [{"byteLength": bin.len()}],
+        }))
+        .unwrap();
+        json.resize(json.len().next_multiple_of(4), b' ');
+        let mut glb = b"glTF".to_vec();
+        for word in [2, 28 + json.len() + bin.len(), json.len()] {
+            glb.extend(u32::try_from(word).unwrap().to_le_bytes());
+        }
+        glb.extend(b"JSON");
+        glb.extend(json);
+        glb.extend(u32::try_from(bin.len()).unwrap().to_le_bytes());
+        glb.extend(b"BIN\0");
+        glb.extend(bin);
+        glb
+    }
+
+    /// A creature's draw carries its glTF material whole (#1962): every map, the cutoff of a
+    /// masked card, the file's vertex colour and the tangents its normal map was baked in.
+    #[test]
+    fn a_textured_draw_keeps_the_files_material_and_tangents() {
+        let model = Model::parse_textured(&card(true), "").unwrap();
+        let draws =
+            model.draws_placed(&"card".into(), three_d_animation::Mat4::IDENTITY, &[], None);
+        let texture = draws[0].material.texture.as_ref().unwrap();
+        assert!(texture.maps().iter().all(Option::is_some));
+        let orm = texture.metallic_roughness.as_ref().unwrap();
+        assert_eq!(
+            orm.id,
+            texture.occlusion.as_ref().unwrap().id,
+            "a packed map uploads once"
+        );
+        let format = |map: &Option<MaterialMap>| map.as_ref().unwrap().data.format;
+        assert_eq!(
+            format(&texture.emissive),
+            render_engine::wgpu::TextureFormat::Rgba8UnormSrgb
+        );
+        assert_eq!(
+            format(&texture.occlusion),
+            render_engine::wgpu::TextureFormat::Rgba8Unorm
+        );
+        assert_eq!([texture.roughness, texture.metallic], [1.; 2]);
+        // 0.3 on the texel times the factor's alpha of 0.5.
+        assert_eq!(texture.alpha_cutoff, Some(0.6));
+        let attributes = draws[0].mesh.attributes();
+        let colour = attributes.colors.as_ref().unwrap()[0];
+        assert!((colour.r - srgb(0.25)).abs() < 1e-5 && (colour.g - srgb(0.5)).abs() < 1e-5);
+        let tangent = attributes.tangents.as_ref().unwrap()[0];
+        assert_eq!([tangent.x, tangent.y, tangent.w], [0., 1., -1.]);
+    }
+
+    #[test]
+    fn a_file_without_tangents_gets_them_from_its_uvs() {
+        let model = Model::parse_textured(&card(false), "").unwrap();
+        assert_eq!(model.primitives[0].tangents[..], [[1., 0., 0., 1.]; 3]);
     }
 }
 

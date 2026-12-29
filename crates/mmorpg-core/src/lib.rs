@@ -9,6 +9,11 @@
 //! [`ZoneSimulation::advance_tick`]. Physics integration and collision stay in
 //! Physics Engine, embedded in [`physics`] (#648; Rapier only under the `physics-ab`
 //! diagnostics); wire formats live in `mmorpg-protocol`.
+//!
+//! Core authors no game (#1633): a game's content (Greyhaven's, in `mmorpg-greyhaven`) plugs in
+//! as [`ZoneContent`] and installs the rules core reads process-wide as its [`ruleset`]; core
+//! never depends on it. [`authoring`] gathers the content-loading helpers such a crate builds
+//! with.
 
 pub mod ability;
 pub mod action;
@@ -17,6 +22,7 @@ mod appearance;
 pub mod apprenticeship;
 mod areas;
 mod aura;
+pub mod authoring;
 mod boss;
 mod boulder;
 mod breakable;
@@ -78,7 +84,7 @@ mod movable;
 mod nav;
 mod npc_quest;
 mod party;
-mod patrol;
+pub mod patrol;
 #[cfg(feature = "physics-ab")]
 pub mod physics_ab;
 mod physique;
@@ -139,7 +145,7 @@ pub use appearance::{
 pub use areas::{Area, AreaId, MAX_AREA_NAME_BYTES, ZoneAreas};
 pub use aura::{Aura, CastState, Cooldown};
 pub use boss::{BossEncounter, BossRules, MAX_ENCOUNTER_PLAYERS, MAX_SCALING_PARTICIPANTS};
-pub use boulder::{CanonicalBoulder, IMPACT_SPEED, RETURN_TICKS, WALK_PUSH_SPEED};
+pub use boulder::{BoulderState, CanonicalBoulder, IMPACT_SPEED, RETURN_TICKS, WALK_PUSH_SPEED};
 pub use breakable::{
     DEBRIS_TICKS, Debris, DebrisPiece, DebrisView, EXPLOSION_DAMAGE, EXPLOSION_KNOCKBACK_UNITS,
     EXPLOSION_RADIUS_UNITS, MAX_DEBRIS, MAX_DEBRIS_PER_TICK, MAX_VISIBLE_DEBRIS, debris_pieces,
@@ -169,23 +175,12 @@ pub use contact::BladeContact;
 pub use content::combat_feel::{
     CombatFeel, CombatRules, HitFeedback, combat as combat_feel, parse_combat_feel,
 };
+pub use content::combat_tuning;
 pub use content::feel::{CameraFeel, MovementFeel, movement as movement_feel, parse_movement_feel};
 pub use content::fight::{
     FightArms, FightKit, FightRules, FightWeapon, SLOTS as FIGHT_SLOTS, rules as fight_rules,
 };
-pub use content::greyhaven_vale::ZONE as GREYHAVEN_ZONE;
-pub use content::greyhaven_vale::economy::{
-    fenford_trader_stock, loot_table, smith_stock, starter_vendor_stock,
-};
-pub use content::greyhaven_vale::items::{class_starter_items, item_origin, item_value};
-pub use content::greyhaven_vale::waystones::{
-    BARROWDOWN, FENFORD, GREYHAVEN_OUTPOST, WESTMERE_LODGE,
-};
-pub use content::greyhaven_vale::{self, greyhaven_vale_definition};
 pub use content::incidents;
-pub use content::redbrand_depths;
-pub use content::seam_test::{self, content_for_zone};
-pub use content::seam_test::{SEAM_TEST_EAST, SEAM_TEST_WEST};
 pub use content::sources as content_sources;
 pub use content::{
     CharacterPersistence, CreatureBehaviour, CreatureFamily, CreatureSpawn, CreatureTemplate,
@@ -214,7 +209,7 @@ pub use creature_attack::{
     BAT_FLIGHT_SPEED_SUBUNITS_PER_TICK, BAT_RECOVER_TICKS, BITE_HALF_ARC, BOAR_ALERT_TICKS,
     BOAR_RECOVER_TICKS, BOAR_RUSH_SPEED_SUBUNITS_PER_TICK, BOAR_RUSH_TICKS, BOAR_RUSH_UNITS,
     CRAYFISH_CONTACT_TICKS, CRAYFISH_RECOVER_TICKS, CRAYFISH_SCUTTLE_SPEED_SUBUNITS_PER_TICK,
-    CREATURE_ATTACK_SLACK_UNITS, CreatureAttack, HEAVY_ATTACK_ODDS, Lunge, MUZZLE_REACH_UNITS,
+    CREATURE_ATTACK_SLACK_UNITS, CreatureAttack, HEAVY_ATTACK_ODDS, Lunge,
     POUNCE_LEAP_SPEED_SUBUNITS_PER_TICK, POUNCE_LEAP_TICKS, POUNCE_LEAP_UNITS,
     POUNCE_RECOVER_TICKS, PendingAttack, RAM_ALERT_TICKS, RAM_RECOVER_TICKS,
     RAM_RUSH_SPEED_SUBUNITS_PER_TICK, RAM_RUSH_TICKS, RAM_RUSH_UNITS, RAM_SHOVE_UNITS,
@@ -236,15 +231,12 @@ pub use depths::{
 pub use depths_boss::{
     BossAttempt, BossDrop, BossOutcome, BossProgress, BossReport, DepthsBoss, DepthsDropView,
     DepthsLootView, DropState, DropView, MAX_BOSS_DROPS, RollChoice, RollWin, equippable,
-    pick_winner, resolve_roll, roll_for,
 };
 pub use door::{
     CanonicalDoor, DOOR_COOLDOWN_TICKS, DOOR_REACH_UNITS, Door, DoorBox, DoorId, DoorView,
-    NPC_SIGHT_HEIGHT_UNITS,
 };
 pub use encounter::{
     ClaimedEncounter, ClaimedEncounterId, EncounterBlocker, EncounterParty, EncounterWork,
-    MAX_CLAIMED_ENCOUNTER_CREATURES,
 };
 pub use entity::{CreatureId, CreatureTemplateId, EntityKind, EntityRef, MinionId, NpcId};
 pub use ephemeral::EphemeralCharacterBuild;
@@ -296,7 +288,7 @@ pub use hurt_volume::WOLF_FORM_HALF_EXTENTS_UNITS;
 pub use interest::{InterestMaintenanceStats, InterestQueryStats, PlayerProjection};
 pub use inventory::{
     GreatWeapon, INVENTORY_SLOTS, Inventory, InventoryError, ItemId, ItemStack, ItemTemplate,
-    item_catalog, item_template,
+    class_starter_items, item_catalog, item_template, item_value,
 };
 pub use landmark::{Landmark, LandmarkKind};
 pub use loot::{
@@ -312,7 +304,7 @@ pub use mastery::{
 pub use mechanism::{
     MAX_MECHANISM_REACH_UNITS, MAX_SEAL_MECHANISMS, MAX_SEALS, MAX_SEQUENCE_MECHANISMS, Mechanism,
     MechanismId, MechanismSequence, SEAL_OPEN_TICKS, SEAL_WINDOW_TICKS, Seal, SealState, SealView,
-    SequenceId, WARD_EXPOSED_TICKS, Ward, WardState, WardView,
+    SequenceId, WARD_EXPOSED_TICKS, Ward, WardState,
 };
 pub use melee::{
     JUMP_STRIKE_AIR_TICKS, MeleeState, PendingStrike, STRIKE_HITS, sword_row as sword_row_of,
@@ -348,13 +340,14 @@ pub use projectile::{
     MAX_VISIBLE_PROJECTILES, MISSILE_FLIGHT_HEIGHT_UNITS, MISSILE_SPEED_UNITS,
     PIERCE_DAMAGE_PERCENT, PIERCE_HITS, Projectile, ProjectileKind, ProjectileView,
     RICOCHET_BOUNCES, STUCK_IN_UNIT_TICKS, STUCK_TICKS, THROW_RANGE_UNITS, THROW_RISE_UNITS,
-    THROW_SPEED_UNITS, THROWN_FLIGHT_TICKS,
 };
 pub use projection::{
     AuraView, CastView, EntityFlags, EntitySnapshot, GuardView, PlayerLook, ProjectionWork,
     PublicationRound, ResourceView, SheetStamp, SheetStamps, TargetDetail, ViewerState,
     ZoneSnapshot,
 };
+#[doc(hidden)]
+pub use quest::QuestRequest;
 pub use quest::{
     DecisionOption, MAX_DECISION_BYTES, MAX_DECISION_COPPER, MAX_DECISION_OPTIONS,
     MAX_QUEST_EXPERIENCE, MAX_QUEST_LOG, MAX_QUEST_NAME_BYTES, MAX_QUEST_OBJECTIVES,
@@ -392,9 +385,8 @@ pub use sim_combat::class::{ClassChoice, PlayerClass, RAGE_PER_HIT_DEALT, Resour
 pub use sim_combat::hurt;
 pub use sim_combat::melee::{
     BladeSweep, CHAIN_LENGTH, CHAIN_WINDOW_TICKS, FOLLOW_UP_WINDOW_TICKS, FamilyMelee,
-    LANDING_STRIKE_RECOVERY_PERCENT, LANDING_STRIKE_TOLERANCE_TICKS, MAX_CONTACT_TICKS,
-    MAX_INTERVAL_TICKS, StrikeProfile, StrikeReward, StrikeVariant, TARGET_RADIUS_UNITS,
-    WeaponFamily, blade_sweep,
+    LANDING_STRIKE_RECOVERY_PERCENT, LANDING_STRIKE_TOLERANCE_TICKS, MAX_INTERVAL_TICKS,
+    StrikeProfile, StrikeReward, StrikeVariant, TARGET_RADIUS_UNITS, WeaponFamily, blade_sweep,
 };
 pub use sim_combat::melee::{
     Cell as StrikeCell, Cut, MAX_CLEAVE, ReactionClass, StrikeId, StrikeRow, directed_trace,
@@ -455,7 +447,6 @@ pub use vendor::{
     BuyRates, Buyer, ItemCategory, ItemValue, LimitScope, MAX_BUY_RATE_PERCENT, MAX_LIMITED_OFFERS,
     MAX_OFFER_LIMIT, MAX_REFILL_TICKS, MAX_VENDOR_SALES, OfferLimit, VENDOR_REACH_UNITS,
     VendorLimitView, VendorOffer, VendorSale, VendorStock, VendorStockError, VendorTradeError,
-    settle_purchase, settle_sale,
 };
 pub use water::{AirPocket, Breath, WaterChannel, WaterMode, WaterVolume};
 pub use waystone::{
@@ -688,19 +679,17 @@ pub enum ZoneCommand {
 }
 
 /// The authoritative feel a dev feel panel tunes live (#1763): the walk and the combat rules,
-/// while the panel set either. A client's local zones and its predictor retune to it
+/// while the panel set them. A client's local zones retune to it
 /// ([`ZoneSimulation::retune`]) at the same tick boundary; network hosts never read it.
 #[must_use]
 pub fn live_tuning() -> Option<(WalkFeel, CombatRules)> {
-    (content::feel::live().is_some() || content::combat_feel::live().is_some())
-        .then(|| (movement_feel().walk, combat_feel().rules))
+    content::feel::live().map(|(movement, combat)| (movement.walk, combat.rules))
 }
 
 /// A dev feel panel's live movement and combat feel (#1763), `None` for the tuning file's. The
-/// presentation reads it at once; local zones and predictors retune to its authoritative part.
-pub fn set_live_feel(movement: Option<MovementFeel>, combat: Option<CombatFeel>) {
-    content::feel::set_live(movement);
-    content::combat_feel::set_live(combat);
+/// presentation reads it at once; local zones retune to its authoritative part.
+pub fn set_live_feel(feel: Option<(MovementFeel, CombatFeel)>) {
+    content::feel::set_live(feel);
 }
 
 /// The movement and combat feel files' text (#1763): what a feel panel starts from and saves
@@ -709,6 +698,3 @@ pub fn set_live_feel(movement: Option<MovementFeel>, combat: Option<CombatFeel>)
 pub fn feel_sources() -> (&'static str, &'static str) {
     (content::feel::source(), content::combat_feel::source())
 }
-
-#[cfg(test)]
-mod quest_transition_tests;

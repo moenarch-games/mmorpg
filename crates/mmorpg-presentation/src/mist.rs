@@ -87,16 +87,8 @@ impl Area {
         t * t * (3. - 2. * t)
     }
 
-    /// The mist at `presence` ([`Area::presence`]) under a sun `elevation` in degrees, in the
-    /// distance fog's sRGB `fog_color` at that hour ([`lighting::Fog::at`]).
-    #[must_use]
-    pub fn fog(&self, presence: f32, fog_color: [f32; 3], elevation: f32) -> HeightFog {
-        let mut fog = self.sky(fog_color, elevation);
-        fog.volumes = self.scaled(presence).collect();
-        fog
-    }
-
-    /// The colour, glow and shaft distance of [`Area::fog`], without volumes.
+    /// The mist's colour, glow and shaft distance, without volumes, under a sun `elevation` in
+    /// degrees, in the distance fog's sRGB `fog_color` at that hour ([`lighting::Fog::at`]).
     fn sky(&self, fog_color: [f32; 3], elevation: f32) -> HeightFog {
         let up = lighting::sun_up(elevation);
         let golden = lighting::golden_hour(elevation);
@@ -317,17 +309,16 @@ mod tests {
         let between = area.presence(x + f64::from(area.reach[0] + area.reach[1]) / 2., z);
         assert!(between > 0. && between < 1.);
         assert_eq!(area.presence(x + f64::from(area.reach[1]) + 1., z), 0.);
-        let full = area.fog(1., [0.5; 3], 20.);
-        let half = area.fog(0.5, [0.5; 3], 20.);
-        assert_eq!(half.volumes[0].density * 2., full.volumes[0].density);
+        let density = |presence| area.scaled(presence).next().unwrap().density;
+        assert_eq!(density(0.5) * 2., density(1.));
     }
 
     #[test]
     fn the_glow_is_strongest_at_golden_hour_and_gone_at_night() {
         let area = &greyhaven()[0];
-        let noon = area.fog(1., [0.5; 3], 60.);
-        let golden = area.fog(1., [0.5; 3], 5.);
-        let night = area.fog(1., [0.5; 3], -20.);
+        let noon = area.sky([0.5; 3], 60.);
+        let golden = area.sky([0.5; 3], 5.);
+        let night = area.sky([0.5; 3], -20.);
         assert!(golden.glow[3] > noon.glow[3] && noon.glow[3] > 0.);
         assert_eq!(night.glow[3], 0.);
         // Stronger than the distance fog's own glow (#1698).

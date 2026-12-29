@@ -11,7 +11,7 @@ use game_server::{
     encode_snapshot_fragments, encode_welcome, snapshot_hash,
 };
 use mmorpg_core::ZoneId;
-use mmorpg_game_server::zone_match_id;
+use mmorpg_game_server::{guest_access::hex, zone_match_id};
 
 const FIXTURE: &str = include_str!("../../../fixtures/protocol/session-frames-v3.hex");
 const TOKEN: [u8; 16] = [
@@ -19,10 +19,6 @@ const TOKEN: [u8; 16] = [
 ];
 /// A datagram budget small enough to split the fragmented fixture snapshot into three.
 const FRAGMENT_BUDGET: usize = game_server::SNAPSHOT_FRAGMENT_HEADER_BYTES + 24;
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
 
 fn unhex(text: &str) -> Vec<u8> {
     (0..text.len())

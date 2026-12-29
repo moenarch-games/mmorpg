@@ -2,8 +2,8 @@
 //! graph (#413, Atlas 5.9.1–5.9.3): the movement region runs for every
 //! class, action phases author bounded movement that the physics controller
 //! resolves, and edges out of a landing let a run → jump → aerial attack →
-//! landing → follow-up path compose from ordinary actions. Experimental
-//! graphs author all of it; the production graph keeps today's movement.
+//! landing → follow-up path compose from ordinary actions. The landing edges
+//! are experimental; the baseline authors only basic-strike movement (#1247).
 use crate::support;
 
 use std::sync::Arc;
@@ -15,11 +15,10 @@ use mmorpg_core::action::{
     Region, Scope, Setting, Verdict, Window,
 };
 use mmorpg_core::{
-    CreatureBehaviour, CreatureId, CreatureTemplate, EntityRef, PlayerClass, StrikeAim,
-    StrikeHeight, StrikeSide, ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneId,
-    ZoneSimulation,
+    CreatureId, EntityRef, PlayerClass, StrikeAim, StrikeHeight, StrikeSide, ZoneCommand, ZoneEvent,
 };
-use support::arena::{self, GRAVEYARD, WOLF};
+use support::arena;
+use support::solo::{Solo, solo};
 
 const NORTH: u16 = 0;
 const SOUTH: u16 = 32_768;
@@ -97,69 +96,16 @@ static RANGER_STEERS: ActionGraph = ActionGraph {
     ..TRAVERSAL
 };
 
-fn content() -> Arc<ZoneContent> {
-    let template = CreatureTemplate {
-        behaviour: CreatureBehaviour::Neutral,
-        ..arena::wolf(5_000, [1, 1])
-    };
-    Arc::new(
-        ZoneContent::new(
-            arena::ground(),
-            ZoneAreas::default(),
-            vec![template],
-            vec![arena::spawn(1, WOLF, [0, -150])],
-            Vec::new(),
-            GRAVEYARD,
-        )
-        .unwrap()
-        .with_creature_abilities(Default::default())
-        .unwrap(),
-    )
-}
-
-struct Hero {
-    zone: ZoneSimulation,
-    sequence: u32,
-}
+solo!(Hero);
 
 impl Hero {
     /// A level-2 hero of `class` (a Warden has Shield Bash) with a full
     /// resource, running `graph`.
     fn new(class: PlayerClass, graph: &'static ActionGraph) -> Self {
-        let content = content();
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
-        zone.add_player(1).unwrap();
-        let mut hero = Self { zone, sequence: 0 };
-        hero.send(ZoneCommand::ChooseClass {
-            class: class.code(),
-            sex: 0,
-        });
-        hero.send(arena::stand(SOUTH));
-        hero.ticks(mmorpg_core::golden::t30(20));
-        let mut state = hero.zone.snapshot().unwrap();
-        let player = &mut state.players[0].combat;
-        player.level = 2;
-        player.health = mmorpg_core::unit::player_max_health(2);
-        player.abilities.resource = 100;
-        hero.zone = ZoneSimulation::from_snapshot(state, content).unwrap();
+        let content = Arc::new(arena::neutral_wolf(5_000, [0, -150]));
+        let mut hero = Self(Solo::level_two(content, class.code(), SOUTH));
         hero.zone.set_action_graph(graph).unwrap();
         hero
-    }
-
-    fn send(&mut self, command: ZoneCommand) {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
-    }
-
-    fn tick(&mut self) -> Vec<ZoneEvent> {
-        self.zone.advance_tick().unwrap();
-        self.zone.snapshot_for_player(1).unwrap().events
-    }
-
-    fn ticks(&mut self, count: u64) {
-        for _ in 0..count {
-            self.tick();
-        }
     }
 
     fn inspect(&self) -> action::ActionInspection {

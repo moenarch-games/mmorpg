@@ -9,6 +9,7 @@ use workload::{SCALE_POINTS, measure};
 
 #[test]
 fn fight_work_follows_the_fighters_and_the_bodies_near_them() {
+    mmorpg_greyhaven::install();
     for (fighters, near, far) in SCALE_POINTS {
         let run = measure(fighters, near, far).unwrap();
         let label = format!("{fighters}/{near}/{far}");

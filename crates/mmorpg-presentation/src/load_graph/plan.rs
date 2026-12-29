@@ -135,8 +135,6 @@ pub struct PartSpec {
     pub name: String,
     /// The glTF entries decoded for it; empty when the plan does not know them.
     pub entries: Vec<String>,
-    /// Whether it has materials of its own.
-    pub material: bool,
     /// The pipeline families it draws with (`pipeline:<family>`).
     pub pipelines: Vec<&'static str>,
     /// Derived work it needs first (`derived:<name>`).
@@ -175,11 +173,6 @@ impl LoadPlan {
     #[must_use]
     pub fn position(&self, id: &str) -> Option<usize> {
         self.index.get(id).copied()
-    }
-
-    /// The nodes of tier `tier` and earlier: what a phase waiting for `tier` waits for.
-    pub fn through(&self, tier: Tier) -> impl Iterator<Item = &Node> {
-        self.nodes.iter().filter(move |node| node.tier <= tier)
     }
 
     /// Whether the plan claims to list every file under the directory `file` sits in, so that
@@ -239,10 +232,8 @@ impl PlanBuilder {
             decoded.push(self.node(NodeKind::Decoded, entry, tier, &files));
         }
         let mut deps = vec![self.node(NodeKind::Upload, &spec.name, tier, &decoded)];
-        if spec.material {
-            let upload = deps[0].clone();
-            deps.push(self.node(NodeKind::Material, &spec.name, tier, &[upload]));
-        }
+        let upload = deps[0].clone();
+        deps.push(self.node(NodeKind::Material, &spec.name, tier, &[upload]));
         for family in &spec.pipelines {
             deps.push(self.node(NodeKind::Pipeline, family, tier, &[]));
         }
@@ -400,7 +391,6 @@ mod tests {
         let figure = PartSpec {
             name: "Ranger".into(),
             entries: vec!["figure".into()],
-            material: true,
             pipelines: vec!["skinned"],
             derived: Vec::new(),
         };

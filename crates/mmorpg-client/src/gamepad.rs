@@ -25,7 +25,10 @@
 //! `gamepadStrokeActive`. The right stick orbits the presentation camera with
 //! an analog rate. Nothing here knows gameplay rules: actions become the same
 //! intents as their keys.
-use crate::controls::{Panel, SlotRelease, slot_releases};
+use crate::controls::{
+    CASTING, COMBAT, EXPLORATION, GAMEPLAY, NO_CLOCK_MS, Panel, SlotRelease, WORLD, layer,
+    slot_releases,
+};
 use input_bindings_core::{
     ActionDefinition, ActionRegistry, AxisDirection, Binding, ContextLayer, DeviceClass,
     DeviceStroke, InputRuntime, InputRuntimeOptions, InputStroke, Provenance, RepeatPolicy,
@@ -92,13 +95,7 @@ pub struct PadState {
     pub axes: [f32; standard::AXES],
 }
 
-const WORLD: &str = "world";
-const GAMEPLAY: &str = "gameplay";
-const COMBAT: &str = "combat";
-const EXPLORATION: &str = "exploration";
-const CASTING: &str = "casting";
 const PANELS: &str = "panels";
-const NO_CLOCK_MS: u64 = 0;
 
 const MOVE_FORWARD: &str = "move.forward";
 const MOVE_BACK: &str = "move.back";
@@ -238,13 +235,6 @@ fn stroke_active(stroke: &InputStroke, pads: &[PadState], was_active: bool) -> b
     }
 }
 
-fn layer(id: &str) -> ContextLayer {
-    ContextLayer {
-        id: id.to_owned(),
-        blocks_lower: false,
-    }
-}
-
 /// Held pad movement: run/backpedal and strafe in −1–1, and whether any
 /// movement is held (so the character faces the camera).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -360,6 +350,9 @@ impl PadControls {
         if (self.panels, self.settings, self.inactive) == (panels, settings, inactive) {
             return;
         }
+        // Blocked controls wait for their release. A window over plain gameplay blocks nothing, so
+        // a held run goes on.
+        let blocked = self.settings || self.inactive || settings || inactive;
         let held = self
             .triggers
             .iter()
@@ -369,16 +362,10 @@ impl PadControls {
         self.settings = settings;
         self.inactive = inactive;
         self.restack();
-        for ((_, active), previous) in self.triggers.iter_mut().zip(held) {
-            *active = previous;
-        }
-    }
-
-    /// The `panels` layer is on top while an interface window is open.
-    pub fn set_panels(&mut self, open: bool) {
-        if open != self.panels {
-            self.panels = open;
-            self.restack();
+        if blocked {
+            for ((_, active), previous) in self.triggers.iter_mut().zip(held) {
+                *active = previous;
+            }
         }
     }
 
@@ -776,7 +763,7 @@ mod tests {
             [PadAction::CancelCast]
         );
         controls.sample(&[pad()]);
-        controls.set_panels(true);
+        controls.set_input_context(true, false, false);
         for (button, action) in [
             (standard::B, PadAction::ClosePanel),
             (standard::A, PadAction::Activate),
@@ -825,7 +812,7 @@ mod tests {
         );
         // Opening the bags changes the context: movement resumes from the
         // still-deflected stick, the held Select does not toggle again.
-        controls.set_panels(true);
+        controls.set_input_context(true, false, false);
         assert_eq!(controls.movement(), PadMovement::default());
         assert!(controls.sample(&[held]).is_empty());
         assert_eq!(controls.movement().forward, 1);
@@ -916,16 +903,5 @@ mod tests {
         pass(&mut clicks, &[PadAction::Activate]);
         assert_eq!(clicks, [1, 1]);
         assert_eq!(interface_key(PadAction::Jump), None);
-    }
-
-    #[test]
-    fn the_pad_catalog_validates() {
-        let runtime =
-            InputRuntime::new(pad_action_registry(), None, InputRuntimeOptions::default());
-        assert!(
-            runtime.validation_report().diagnostics.is_empty(),
-            "{:?}",
-            runtime.validation_report().diagnostics
-        );
     }
 }

@@ -123,13 +123,7 @@ impl Fight {
     }
 
     fn creature(&self, id: CreatureId) -> CanonicalCreatureSnapshot {
-        self.zone
-            .snapshot()
-            .unwrap()
-            .creatures
-            .into_iter()
-            .find(|creature| creature.creature_id == id)
-            .unwrap()
+        support::creature(&self.zone, id)
     }
 
     fn resource(&self) -> u16 {
@@ -425,6 +419,7 @@ fn a_warden_builds_rage_and_spends_it_on_strikes_bashes_cries_and_cleaves() {
 
 #[test]
 fn a_ranger_spends_focus_on_shots_stings_snares_and_haste() {
+    mmorpg_greyhaven::install();
     let content = classes::arena(
         vec![arena::wolf(300, [1, 1])],
         vec![
@@ -856,8 +851,7 @@ fn recovery_rejects_aura_amounts_no_player_level_reaches() {
     assert_eq!(checkpoint.players[0].combat.abilities.auras[0].amount, 44);
     assert!(restore(ids::ARCANE_BARRIER, t30u16(600) - 1, 92).is_ok());
     // Serpent Sting at level 10: 30 + 4 × 9 = 66; Rallying Cry: 30 % of
-    // 185 + 15 stamina × 5 = 260, +2 % for amounts saved under the retired
-    // physique (#633, #1370) = 265, rounded up: 80.
+    // 185 + 15 stamina × 5 = 260, rounded up: 78.
     // (Amounts are checked before reachability, so these Arcanist-borne
     // records still fail on their amount alone.)
     for (ability, remaining, amount) in [
@@ -865,7 +859,7 @@ fn recovery_rejects_aura_amounts_no_player_level_reaches() {
         (ids::ARCANE_BARRIER, t30u16(600) - 1, u16::MAX),
         (ids::ARCANE_BARRIER, t30u16(600) - 1, 0),
         (ids::SERPENT_STING, t30u16(450) - 1, 67),
-        (ids::RALLYING_CRY, t30u16(300) - 1, 81),
+        (ids::RALLYING_CRY, t30u16(300) - 1, 79),
         (ids::RALLYING_CRY, t30u16(300) - 1, 0),
         (ids::FROST_NOVA, t30u16(180) - 1, 1),
     ] {

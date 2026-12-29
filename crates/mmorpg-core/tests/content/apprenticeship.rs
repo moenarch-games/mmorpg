@@ -7,8 +7,9 @@ use mmorpg_core::apprenticeship::{
 };
 use mmorpg_core::{
     CanonicalZoneSnapshot, CharacterId, CreatureId, EntityRef, ErrorCode, FightAim, FightInput,
-    GREYHAVEN_ZONE, NpcId, QuestId, ZoneCommand, ZoneEvent, ZoneSimulation,
+    NpcId, QuestId, ZoneCommand, ZoneEvent, ZoneSimulation,
 };
+use mmorpg_greyhaven::GREYHAVEN_ZONE;
 use std::sync::Arc;
 
 struct Recruit {
@@ -18,7 +19,7 @@ struct Recruit {
 
 impl Recruit {
     fn new(level: u8, previous: &[u32]) -> Self {
-        Self::with_content(level, previous, mmorpg_core::greyhaven_vale::content())
+        Self::with_content(level, previous, mmorpg_greyhaven::greyhaven_vale::content())
     }
 
     fn with_content(level: u8, previous: &[u32], content: Arc<mmorpg_core::ZoneContent>) -> Self {
@@ -165,15 +166,7 @@ fn broken_patrol_requires_the_recruits_charged_knockback() {
     me.ticks(10);
     me.change(|_| {});
     me.ticks(72);
-    let at = me
-        .zone
-        .snapshot()
-        .unwrap()
-        .creatures
-        .iter()
-        .find(|c| c.creature_id == ROAD_RAIDER)
-        .unwrap()
-        .position;
+    let at = me.creature(ROAD_RAIDER).position;
     assert!(
         (at[0] - GUARD_AT[0] as f32).hypot(at[2] - GUARD_AT[1] as f32) > 300.0,
         "raider: {at:?}"
@@ -304,13 +297,7 @@ fn courtyard_rage_and_strike_earn_pay_without_granting_a_technique() {
 
 impl Recruit {
     fn creature(&self, id: CreatureId) -> mmorpg_core::CanonicalCreatureSnapshot {
-        self.zone
-            .snapshot()
-            .unwrap()
-            .creatures
-            .into_iter()
-            .find(|c| c.creature_id == id)
-            .unwrap()
+        crate::support::creature(&self.zone, id)
     }
 
     fn swing(&mut self, id: CreatureId) {
@@ -391,11 +378,7 @@ fn the_scouts_horn_can_be_interrupted_after_an_abandoned_lesson() {
     me.stand([3_550, 2_500]);
     // Rage for the bash comes without blows: a critical one staggers the scout out of the call
     // it began (#1627), and an interrupted call is put off for its whole cooldown.
-    let mut state = me.zone.snapshot().unwrap();
-    for player in &mut state.players {
-        player.combat.abilities.resource = 100;
-    }
-    me.zone = ZoneSimulation::from_snapshot(state, Arc::clone(me.zone.content())).unwrap();
+    me.change(|state| state.players[0].combat.abilities.resource = 100);
     // Sitting out an uninterrupted call is ordinary combat. The provoking blow lands before
     // the call begins.
     me.swing(SCOUT);
@@ -476,7 +459,7 @@ fn the_farm_demands_real_damage_healing_and_a_two_raider_leap_landing() {
 #[test]
 fn the_oath_starts_aldos_crossing_without_fenford_prerequisites_and_cleaves_its_ambush() {
     use mmorpg_core::apprenticeship::{STAND_YOUR_GROUND, WARDENS_OATH};
-    use mmorpg_core::greyhaven_vale::fenford::{CARTER_ALDO, REED_BANDITS};
+    use mmorpg_greyhaven::greyhaven_vale::fenford::{CARTER_ALDO, REED_BANDITS};
     let mut me = Recruit::new(
         6,
         &[

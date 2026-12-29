@@ -124,8 +124,6 @@ pub struct WaystoneOffer {
     pub name: &'static str,
     /// The unlocked other stones, in ID order.
     pub destinations: Vec<(WaystoneId, &'static str)>,
-    /// Stones of the network the viewer has not unlocked.
-    pub undiscovered: usize,
     /// The panel's footer: a hint without destinations, else the undiscovered count, else empty.
     pub status: String,
 }
@@ -160,7 +158,6 @@ pub fn waystone_offer(snapshot: &ZoneSnapshot, content: &ZoneContent) -> Option<
         here,
         name: waystone(here).map_or("Waystone", |site| site.name.as_str()),
         destinations,
-        undiscovered,
         status,
     })
 }
@@ -187,6 +184,7 @@ mod tests {
 
     #[test]
     fn loot_rows_count_down_rounding_up_and_name_each_state() {
+        mmorpg_greyhaven::install();
         let tick_hz = u64::from(TICK_HZ);
         let rows = depths_loot_rows(
             &view(&[
@@ -248,7 +246,7 @@ mod tests {
 
     #[test]
     fn the_waystone_panel_offers_the_unlocked_other_stones() {
-        let content = mmorpg_core::greyhaven_vale::content();
+        let content = mmorpg_greyhaven::greyhaven_vale::content();
         let stone = waystones()
             .iter()
             .find(|site| waystone_within_reach(&content, site.stone) == Some(site.id))

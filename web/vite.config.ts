@@ -1,5 +1,5 @@
 import { buildStarterClips } from "./scripts/starter-clips";
-import { cpSync, mkdirSync, readFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig, searchForWorkspaceRoot, type Plugin } from "vite";
 import { logoSvg, splashHtml } from "./scripts/ui-logo";
@@ -46,6 +46,8 @@ if (Boolean(certificate) !== Boolean(privateKey)) {
 
 export default defineConfig({
   base: "/mmorpg/",
+  // The zone simulation's size, for its download progress (src/wasm.ts): it is built before Vite starts.
+  define: { "import.meta.env.WASM_BYTES": String(statSync(new URL("./src/generated/mmorpg-wasm/mmorpg_wasm_bg.wasm", import.meta.url), { throwIfNoEntry: false })?.size ?? 0) },
   // The tuning loop (#1591): dev server only.
   plugins: [sharedInterface, contentReload(contentRoot), {
     name: "humanoid-starter-clips",

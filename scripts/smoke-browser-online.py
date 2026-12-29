@@ -41,14 +41,13 @@ import sys
 import tempfile
 import time
 import unittest
-import urllib.error
 import urllib.parse
-import urllib.request
 
 from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-from harness import GPU_FLAGS, GREYHAVEN_ZONE, ROOT, SOFTWARE_GL_FLAGS, free_port, host_env, serve_dist
+from harness import (GPU_FLAGS, GREYHAVEN_ZONE, ROOT, SOFTWARE_GL_FLAGS, frames, free_port, host_env, localhost_certificate,
+                     serve_dist, stop_process, wait_ready)
 ARTIFACTS = Path(os.environ.get("MMORPG_ONLINE_SMOKE_ARTIFACTS", ROOT / "artifacts" / "browser-online"))
 # The renderer preference the pages open with (#1382): WebGL 2 on the host GPU unless set.
 RENDERER = os.environ.get("MMORPG_SMOKE_RENDERER", "webgl2")
@@ -60,7 +59,6 @@ GPU_ARGS = GPU_FLAGS(webgpu=True)
 ENTRY_TIMEOUT_MS = 15_000 if SOFTWARE else 90_000
 TICK_HZ = 60
 GRACE_TICKS = TICK_HZ
-READY_TIMEOUT_S = 60
 # Units per metre; the run must carry the character well past its neighbours on the spawn grid.
 MIN_RUN_UNITS = 300
 # The hub to Timber Wolf 108's den along the vale-wolf-hunt scenario's route, which CI keeps walkable: south onto
@@ -86,13 +84,7 @@ def build_zone_host() -> Path:
 
 
 def development_certificate(directory: Path) -> tuple[Path, Path, str]:
-    certificate, key = directory / "cert.pem", directory / "key.pem"
-    subprocess.run(
-        ["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
-         "-keyout", str(key), "-out", str(certificate), "-sha256", "-days", "10", "-nodes",
-         "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1"],
-        check=True, capture_output=True, timeout=60,
-    )
+    certificate, key = localhost_certificate(directory)
     der = ssl.PEM_cert_to_DER_cert(certificate.read_text())
     return certificate, key, base64.b64encode(hashlib.sha256(der).digest()).decode()
 
@@ -134,17 +126,7 @@ class OnlineAcceptance(unittest.TestCase):
         cls.cleanups.append(log.close)
         cls.host = subprocess.Popen([str(executable)], cwd=ROOT, env=environment, stdout=log, stderr=subprocess.STDOUT)
         cls.cleanups.append(cls.stop_host)
-        deadline = time.monotonic() + READY_TIMEOUT_S
-        while True:
-            if cls.host.poll() is not None:
-                raise RuntimeError(f"The zone host exited with {cls.host.returncode}:\n{cls.host_log.read_text()}")
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{status_port}/readyz", timeout=1):
-                    break
-            except (urllib.error.URLError, OSError):
-                if time.monotonic() > deadline:
-                    raise RuntimeError("The zone host did not become ready.") from None
-                time.sleep(0.1)
+        wait_ready(cls.host, status_port, f"the zone host (log {cls.host_log})")
 
         cls.server = serve_dist(dist)
         cls.cleanups.append(lambda: (cls.server.shutdown(), cls.server.server_close(), cls.server.thread.join()))
@@ -158,13 +140,7 @@ class OnlineAcceptance(unittest.TestCase):
 
     @classmethod
     def stop_host(cls):
-        if cls.host.poll() is None:
-            cls.host.terminate()
-            try:
-                cls.host.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                cls.host.kill()
-                cls.host.wait()
+        stop_process(cls.host)
 
     @classmethod
     def tearDownClass(cls):
@@ -233,16 +209,10 @@ class OnlineAcceptance(unittest.TestCase):
             deadline = time.monotonic() + ENTRY_TIMEOUT_MS / 1000
             while page.evaluate("window.__valeDebug.graphics().worldState") != "drawing":
                 self.assertLess(time.monotonic(), deadline, f"The WebGPU world draws the hosted zone: {page.evaluate('window.__valeDebug.graphics()')}; console errors: {console[-5:]}")
-                self.frames(page, 30)
+                frames(page, 30)
             self.assertEqual(page.evaluate("window.__valeDebug.graphics().backend"), "webgpu")
         self.players.append({"name": name, "context": context, "page": page, "errors": errors})
         return page
-
-    def frames(self, page, count=3):
-        page.evaluate("""count => new Promise(resolve => {
-          function next() { if (--count <= 0) resolve(); else requestAnimationFrame(next); }
-          requestAnimationFrame(next);
-        })""", count)
 
     def wait_for(self, page, expression: str, argument=None, timeout_ms=15_000):
         page.wait_for_function(expression, arg=argument, timeout=timeout_ms)
@@ -317,12 +287,11 @@ class OnlineAcceptance(unittest.TestCase):
         page.mouse.move(cx, cy)
         page.mouse.down(button="right")
         page.mouse.move(cx, cy + 8)
-        import math
         desired = round(math.atan2(x-unit["position"][0], z-unit["position"][2])*65536/(2*math.pi)) % 65536
         delta = (desired-self.route_camera_yaw[page]+32768) % 65536-32768
         page.mouse.move(cx-delta*(2*math.pi/65536)/0.006, cy+8, steps=4)
         self.route_camera_yaw[page] = desired
-        self.frames(page, 2)
+        frames(page, 2)
         page.mouse.up(button="right")
 
     def nearby(self, pages):
@@ -519,7 +488,7 @@ class OnlineAcceptance(unittest.TestCase):
         actor_id = self.projection(actor)["viewerId"]
         self.wait_for(watcher, "id => window.__valeDebug.projection().entities.some(entity => entity.kind === 'player' && entity.id === id)", actor_id)
         actor.keyboard.down("KeyW")
-        self.frames(actor, 6)
+        frames(actor, 6)
         actor.locator("#world-settings").click()
         expect(actor.locator("#settings-dialog")).to_be_visible()
         opened = self.projection(actor)["tick"]
@@ -655,7 +624,7 @@ class OnlineAcceptance(unittest.TestCase):
           || (e.kind === 'ability-used' && e.source.kind === 'player' && e.source.id === id)))""", viewer_id, timeout_ms=10_000)
         # The imported bow figure's release clip starts at the zone's answer and passes the wind-up's 0.31 s about 20
         # frames later: sample 40, so the accepted shot's check is not a race (#1863). A refusal plays no release.
-        self.frames(page, 40)
+        frames(page, 40)
         return page.evaluate("() => ({pressedAt: window.__pressedAt, samples: window.__windup.slice()})")
 
     @staticmethod
@@ -756,7 +725,7 @@ class OnlineAcceptance(unittest.TestCase):
         opener.keyboard.press("e")
         for page in (opener, watcher):
             self.wait_for(page, f"{door} === true")
-        self.frames(watcher, 20)
+        frames(watcher, 20)
         watcher.screenshot(path=str(ARTIFACTS / "door-watcher-open.png"))
         # A leaf stays put for DOOR_COOLDOWN_TICKS (1.5 s) after it moves; a GPU page's 20 frames are far shorter,
         # and the zone refused the close as DoorBusy (#1863). Close once the cooldown has passed.
@@ -841,9 +810,9 @@ class OnlineAcceptance(unittest.TestCase):
 
         # W runs the runner forward; the watcher sees it through its own projections.
         runner.keyboard.down("KeyW")
-        self.frames(runner, 30)
+        frames(runner, 30)
         runner.keyboard.up("KeyW")
-        self.frames(runner, 4)
+        frames(runner, 4)
         self.wait_for(watcher, """([id, start, distance]) => {
           const unit = window.__valeDebug.projection().entities.find(e => e.kind === 'player' && e.id === id);
           return unit && Math.hypot(unit.position[0] - start[0], unit.position[2] - start[2]) > distance;

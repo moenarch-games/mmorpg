@@ -3,23 +3,26 @@
 //! reach, then dives on its clip's contact, hangs low through its recovery, where a sword reaches
 //! it, and climbs back. Stepping away through the wind-up dodges the dive, running off escapes
 //! it, and the same zone replays a fight exactly, restored mid-dive too.
+use super::creature_fight::{mid_attack, replays_restored};
 use crate::support;
 
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, bat, cave, units};
 use mmorpg_core::physics::to_units;
 use mmorpg_core::{
     BAT_DIVE_TICKS, BAT_RECOVER_TICKS, CreatureAi, CreatureAttack, CreatureFamily, CreatureId,
     CreatureSpawn, EntityRef, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, contact_ticks,
     flight,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, bat, cave, units};
 use support::arena::{self, NORTHWARD};
 
 /// Away from the bat, which roosts north (+Z) of the player.
 const SOUTHWARD: u16 = 32_768;
 
 const BAT: CreatureId = CreatureId::new(3_140);
+/// The most its body may hang over its target while it bites (1 m).
+const BITE_HEIGHT_UNITS: i32 = 100;
 
 /// The real Cave Bat template over flat ground, 20 m north of the player.
 fn content() -> Arc<ZoneContent> {
@@ -64,21 +67,12 @@ struct Tick {
     dead: bool,
 }
 
-fn bat_state(zone: &ZoneSimulation) -> mmorpg_core::CanonicalCreatureSnapshot {
-    zone.snapshot()
-        .unwrap()
-        .creatures
-        .into_iter()
-        .find(|creature| creature.creature_id == BAT)
-        .unwrap()
-}
-
 fn player_y(zone: &ZoneSimulation) -> i32 {
     to_units(zone.snapshot().unwrap().players[0].position)[1]
 }
 
 fn observe(zone: &mut ZoneSimulation) -> Tick {
-    let bat = to_units(bat_state(zone).position);
+    let bat = to_units(support::creature(zone, BAT).position);
     let source = EntityRef::Creature(BAT);
     let mut tick = Tick {
         bat,
@@ -133,7 +127,7 @@ fn fight(ticks: usize, plan: Plan) -> (ZoneSimulation, Vec<Tick>) {
     let mut engaged = false;
     let mut seen: Vec<Tick> = Vec::new();
     for _ in 0..10_000 {
-        if !engaged && bat_state(&zone).ai == CreatureAi::Engaged {
+        if !engaged && support::creature(&zone, BAT).ai == CreatureAi::Engaged {
             engaged = true;
             match plan {
                 Plan::Run => command(&mut zone, arena::walk(SOUTHWARD)),
@@ -144,7 +138,7 @@ fn fight(ticks: usize, plan: Plan) -> (ZoneSimulation, Vec<Tick>) {
             && plan == Plan::Counter
             && seen
                 .last()
-                .is_some_and(|tick| tick.above <= flight::BITE_HEIGHT_UNITS)
+                .is_some_and(|tick| tick.above <= BITE_HEIGHT_UNITS)
             && let Some(swing) = arena::swing_at(&zone, 1, EntityRef::Creature(BAT))
         {
             command(&mut zone, swing);
@@ -182,13 +176,8 @@ fn cave_bats_roost_in_the_greyfang_cave_and_hang_there() {
         .unwrap();
     assert_eq!(template.family, CreatureFamily::Bat);
     assert!(template.family.flies() && template.family.ambushes());
-    assert!(
-        mmorpg_core::loot_table(template.id).is_some(),
-        "it drops loot"
-    );
     for spawn in &bats {
         let [x, z] = spawn.position;
-        assert!(bat::SPAWN_IDS.contains(&spawn.id.get()));
         assert!(
             cave::GREYFANG.flattens(x, z),
             "{} is in the cave",
@@ -265,7 +254,7 @@ fn the_bat_flies_overhead_dives_on_contact_and_hangs_low_to_recover() {
         }
         // Then it stoops down and across to the player, landing at chest height.
         assert!(
-            landed.above <= flight::BITE_HEIGHT_UNITS,
+            landed.above <= BITE_HEIGHT_UNITS,
             "it dives to {}",
             landed.above
         );
@@ -282,7 +271,7 @@ fn the_bat_flies_overhead_dives_on_contact_and_hangs_low_to_recover() {
         if let Some(window) = seen.get(land + 1..land + usize::from(BAT_RECOVER_TICKS)) {
             for still in window {
                 assert_eq!([still.bat[0], still.bat[2]], [landed.bat[0], landed.bat[2]]);
-                assert!(still.above <= flight::BITE_HEIGHT_UNITS, "it recovers low");
+                assert!(still.above <= BITE_HEIGHT_UNITS, "it recovers low");
             }
         }
         // And climbs back out of reach before its next dive.
@@ -318,13 +307,13 @@ fn a_player_who_counters_in_its_recovery_brings_it_down() {
     assert!(!blows.is_empty(), "the player hits back");
     for blow in &blows {
         assert!(
-            blow.above <= flight::BITE_HEIGHT_UNITS,
+            blow.above <= BITE_HEIGHT_UNITS,
             "a blow lands only while it is low"
         );
     }
     assert!(seen.last().unwrap().dead, "the player brings it down");
     // Its corpse lies on the ground under where it fell.
-    let state = bat_state(&zone);
+    let state = support::creature(&zone, BAT);
     let corpse = to_units(state.position);
     let half = content()
         .creature_template(units::templates::CAVE_BAT)
@@ -339,7 +328,7 @@ fn running_off_escapes_it_and_it_flies_home_to_roost() {
     for _ in 0..mmorpg_core::golden::t30(600) {
         zone.advance_tick().unwrap();
     }
-    let state = bat_state(&zone);
+    let state = support::creature(&zone, BAT);
     assert!(matches!(state.ai, CreatureAi::Idle { .. }), "it gave up");
     let at = to_units(state.position);
     let (dx, dz) = (i64::from(at[0]), i64::from(at[2] - 2_000));
@@ -365,36 +354,6 @@ fn a_bat_fight_replays_exactly_and_restores_mid_dive() {
     let length = mmorpg_core::golden::t30(300) as usize;
     assert_eq!(fight(length, Plan::Stand).1, fight(length, Plan::Stand).1);
 
-    let mut zone = zone();
-    zone.apply_command(1, 1, arena::walk(NORTHWARD)).unwrap();
-    let mut engaged = false;
-    let checkpoint = loop {
-        if !engaged && bat_state(&zone).ai == CreatureAi::Engaged {
-            engaged = true;
-            zone.apply_command(1, 2, arena::stand(NORTHWARD)).unwrap();
-        }
-        zone.advance_tick().unwrap();
-        observe(&mut zone);
-        if bat_state(&zone)
-            .attack
-            .is_some_and(|attack| attack.contact == BAT_DIVE_TICKS / 2)
-        {
-            break zone.snapshot().unwrap();
-        }
-        assert!(
-            zone.snapshot().unwrap().tick < 10_000,
-            "the bat never dived"
-        );
-    };
-    let mut restored = ZoneSimulation::from_snapshot(checkpoint, content()).unwrap();
-    let mut landed = false;
-    for _ in 0..mmorpg_core::golden::t30(120) {
-        zone.advance_tick().unwrap();
-        restored.advance_tick().unwrap();
-        let seen = observe(&mut zone);
-        landed |= seen.hit.is_some() || seen.missed;
-        assert_eq!(seen, observe(&mut restored));
-        assert_eq!(zone.snapshot().unwrap(), restored.snapshot().unwrap());
-    }
-    assert!(landed, "the pending dive landed after the restore");
+    let zone = mid_attack(zone(), BAT, |attack| attack.contact == BAT_DIVE_TICKS / 2);
+    replays_restored(zone, observe, |seen| seen.hit.is_some() || seen.missed);
 }

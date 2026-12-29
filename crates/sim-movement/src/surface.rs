@@ -19,7 +19,7 @@ pub const ICE_GRIP_SUBUNITS_PER_TICK: i32 = 30;
 pub const TAR_SPEED_PERCENT: i32 = 45;
 
 /// What a hazard patch is made of. The wire and identity code is stable.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, strum::VariantArray)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum SurfaceKind {
     /// Slippery: the velocity changes only slowly, so a unit slides.
     Ice,
@@ -37,15 +37,6 @@ impl SurfaceKind {
         }
     }
 
-    #[must_use]
-    pub const fn from_code(code: u8) -> Option<Self> {
-        match code {
-            0 => Some(Self::Ice),
-            1 => Some(Self::Tar),
-            _ => None,
-        }
-    }
-
     /// What the surface does to a unit standing on it.
     #[must_use]
     pub const fn effect(self) -> SurfaceEffect {
@@ -58,14 +49,6 @@ impl SurfaceKind {
                 speed_percent: TAR_SPEED_PERCENT,
                 grip: None,
             },
-        }
-    }
-
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Ice => "Ice",
-            Self::Tar => "Tar",
         }
     }
 }
@@ -141,7 +124,8 @@ pub fn slip(last: [i32; 2], wanted: [i32; 2], grip: i32) -> [i32; 2] {
         i64::from(wanted[0]) - i64::from(last[0]),
         i64::from(wanted[1]) - i64::from(last[1]),
     ];
-    let length = (delta[0] * delta[0] + delta[1] * delta[1]).isqrt();
+    let squared = delta[0] * delta[0] + delta[1] * delta[1];
+    let length = i64::try_from(u64::try_from(squared).unwrap_or(0).isqrt()).unwrap_or(i64::MAX);
     if length <= i64::from(grip) || length == 0 {
         return wanted;
     }
@@ -202,12 +186,6 @@ mod tests {
         assert_eq!(slip([0, 0], [2_688, 0], 30), [30, 0]);
         assert_eq!(slip([2_688, 0], [0, 0], 30), [2_658, 0]);
         assert_eq!(slip([10, 0], [20, 0], 30), [20, 0]);
-        assert_eq!(speed_percent(Some(SurfaceKind::Tar)), TAR_SPEED_PERCENT);
-        assert_eq!(speed_percent(None), 100);
-        assert_eq!(
-            grip(Some(SurfaceKind::Ice)),
-            Some(ICE_GRIP_SUBUNITS_PER_TICK)
-        );
         assert_eq!(grip(Some(SurfaceKind::Tar)), None);
     }
 

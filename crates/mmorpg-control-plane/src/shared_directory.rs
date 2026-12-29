@@ -19,6 +19,8 @@
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use mmorpg_core::CharacterId;
+
 use crate::ZoneLease;
 
 /// Why a stored encoding does not decode.
@@ -64,6 +66,62 @@ pub fn decode_row<D: StoredDirectory>(row: &StoredRow) -> Result<D, DirectoryErr
         known: D::FORMAT,
         failure,
     })
+}
+
+pub(crate) fn encode_text(out: &mut Vec<u8>, text: &str) {
+    out.push(text.len() as u8);
+    out.extend_from_slice(text.as_bytes());
+}
+
+pub(crate) struct Reader<'a> {
+    pub(crate) bytes: &'a [u8],
+    pub(crate) offset: usize,
+}
+
+impl Reader<'_> {
+    pub(crate) fn take(&mut self, count: usize) -> Result<&[u8], DecodeFailure> {
+        let end = self
+            .offset
+            .checked_add(count)
+            .ok_or(DecodeFailure::Malformed)?;
+        let slice = self
+            .bytes
+            .get(self.offset..end)
+            .ok_or(DecodeFailure::Malformed)?;
+        self.offset = end;
+        Ok(slice)
+    }
+
+    pub(crate) fn u8(&mut self) -> Result<u8, DecodeFailure> {
+        Ok(self.take(1)?[0])
+    }
+
+    pub(crate) fn u32(&mut self) -> Result<u32, DecodeFailure> {
+        Ok(u32::from_be_bytes(
+            self.take(4)?
+                .try_into()
+                .map_err(|_| DecodeFailure::Malformed)?,
+        ))
+    }
+
+    pub(crate) fn u64(&mut self) -> Result<u64, DecodeFailure> {
+        Ok(u64::from_be_bytes(
+            self.take(8)?
+                .try_into()
+                .map_err(|_| DecodeFailure::Malformed)?,
+        ))
+    }
+
+    pub(crate) fn text(&mut self) -> Result<String, DecodeFailure> {
+        let length = usize::from(self.u8()?);
+        std::str::from_utf8(self.take(length)?)
+            .map(str::to_owned)
+            .map_err(|_| DecodeFailure::Malformed)
+    }
+
+    pub(crate) fn character(&mut self) -> Result<CharacterId, DecodeFailure> {
+        CharacterId::new(self.text()?).map_err(|_| DecodeFailure::Malformed)
+    }
 }
 
 /// A failed directory transaction, which applies nothing.
@@ -121,15 +179,6 @@ impl fmt::Display for DirectoryError {
 
 impl std::error::Error for DirectoryError {}
 
-/// What a locked write did.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Written {
-    /// The row now holds the new encoding at this revision.
-    Stored(u64),
-    /// The body changed nothing on the moved row, which stays at this revision.
-    Unchanged(u64),
-}
-
 /// The encoding to store under the lock, or `None` to store nothing. Gets the store's clock and
 /// the row when it moved since the revision the write expected.
 pub type Apply<'a> =
@@ -147,14 +196,27 @@ pub trait DirectoryRow {
     ) -> Result<(u64, Option<StoredRow>), DirectoryError>;
     /// Under the row's lock, and fenced by `issuer` until it commits: stores what `apply`
     /// returns in `format`, at the next revision, keeping the replaced encoding as the
-    /// previous one.
+    /// previous one. Returns the row's revision after the call, unchanged when `apply` stored
+    /// nothing.
     fn write(
         &mut self,
         issuer: Option<&ZoneLease>,
         known: u64,
         format: i16,
         apply: &mut Apply<'_>,
-    ) -> Result<Written, DirectoryError>;
+    ) -> Result<u64, DirectoryError>;
+}
+
+/// A store of the one directory `D`. Each transaction checks the issuing zone's lease (when it
+/// has one) and applies all or nothing, linearized with every other host's. A shared store may
+/// run `body` twice, the second time on a directory another host changed meanwhile, so `body`
+/// only assigns its outputs.
+pub trait DirectoryAuthority<D> {
+    fn transact(
+        &mut self,
+        issuer: Option<&ZoneLease>,
+        body: &mut dyn FnMut(&mut D, u64),
+    ) -> Result<(), DirectoryError>;
 }
 
 /// The work a [`SharedDirectory`] did, for `directory-poll` in `.performance/contract.json`.
@@ -193,10 +255,10 @@ impl<D: StoredDirectory, R: DirectoryRow> SharedDirectory<D, R> {
     pub const fn work(&self) -> DirectoryWork {
         self.work
     }
+}
 
-    /// Runs `body` on the directory as of now and stores what it changed; see the module
-    /// documentation.
-    pub fn transact(
+impl<D: StoredDirectory, R: DirectoryRow> DirectoryAuthority<D> for SharedDirectory<D, R> {
+    fn transact(
         &mut self,
         issuer: Option<&ZoneLease>,
         body: &mut dyn FnMut(&mut D, u64),
@@ -222,7 +284,7 @@ impl<D: StoredDirectory, R: DirectoryRow> SharedDirectory<D, R> {
         let expected = *revision;
         work.locked_writes += 1;
         let mut stored = None;
-        let written = row.write(issuer, expected, D::FORMAT, &mut |now, moved| {
+        let revision = row.write(issuer, expected, D::FORMAT, &mut |now, moved| {
             let Some(moved) = moved else {
                 let bytes = next.encode();
                 stored = Some(next.clone());
@@ -236,9 +298,7 @@ impl<D: StoredDirectory, R: DirectoryRow> SharedDirectory<D, R> {
             stored = Some(again);
             Ok(bytes)
         })?;
-        if let (Written::Stored(revision) | Written::Unchanged(revision), Some(directory)) =
-            (written, stored)
-        {
+        if let Some(directory) = stored {
             *cached = Some((revision, directory));
         }
         Ok(())
@@ -317,11 +377,11 @@ pub fn repair<D: StoredDirectory>(
 }
 
 /// The row in memory, for tests and work samples: a clone is another host's connection to the
-/// same row. It has no zone grants, so it fences nothing.
+/// same row. It has no zone grants, so it fences nothing, and its clock
+/// stands at 0.
 #[derive(Clone, Debug)]
 pub struct MemoryRow {
     row: Arc<Mutex<KeptRow>>,
-    clock: Arc<Mutex<u64>>,
 }
 
 impl MemoryRow {
@@ -329,7 +389,6 @@ impl MemoryRow {
     pub fn new(format: i16) -> Self {
         Self {
             row: Arc::new(Mutex::new(KeptRow::empty(format))),
-            clock: Arc::default(),
         }
     }
 
@@ -347,15 +406,6 @@ impl MemoryRow {
     pub fn store(&self, kept: KeptRow) {
         self.with(|row| *row = kept);
     }
-
-    /// Sets the store's clock.
-    pub fn set_clock(&self, now_ms: u64) {
-        *self.clock.lock().unwrap_or_else(PoisonError::into_inner) = now_ms;
-    }
-
-    fn now(&self) -> u64 {
-        *self.clock.lock().unwrap_or_else(PoisonError::into_inner)
-    }
 }
 
 impl DirectoryRow for MemoryRow {
@@ -364,9 +414,8 @@ impl DirectoryRow for MemoryRow {
         _issuer: Option<&ZoneLease>,
         known: Option<u64>,
     ) -> Result<(u64, Option<StoredRow>), DirectoryError> {
-        let now = self.now();
         Ok((
-            now,
+            0,
             self.with(|row| (known != Some(row.current.revision)).then(|| row.current.clone())),
         ))
     }
@@ -377,12 +426,11 @@ impl DirectoryRow for MemoryRow {
         known: u64,
         format: i16,
         apply: &mut Apply<'_>,
-    ) -> Result<Written, DirectoryError> {
-        let now = self.now();
+    ) -> Result<u64, DirectoryError> {
         let mut row = self.row.lock().unwrap_or_else(PoisonError::into_inner);
         let moved = (row.current.revision != known).then(|| row.current.clone());
-        let Some(state) = apply(now, moved)? else {
-            return Ok(Written::Unchanged(row.current.revision));
+        let Some(state) = apply(0, moved)? else {
+            return Ok(row.current.revision);
         };
         let revision = row.current.revision + 1;
         let previous = std::mem::replace(
@@ -394,7 +442,7 @@ impl DirectoryRow for MemoryRow {
             },
         );
         row.previous = Some(previous);
-        Ok(Written::Stored(revision))
+        Ok(revision)
     }
 }
 

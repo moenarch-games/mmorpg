@@ -30,7 +30,23 @@ enum Phase {
     },
 }
 
+/// A zone's connections to its host's services: every adapter of that zone gets the same ones, the
+/// first and each one built after a suspension.
+#[derive(Clone, Default)]
+pub(super) struct ZoneServices {
+    pub releases: Arc<crate::operations::ReleaseQueue>,
+    pub parties: crate::party::PartyChannel,
+}
+
+impl ZoneServices {
+    pub fn attach(&self, adapter: &mut ZoneGameServerAdapter) {
+        adapter.attach_releases(Arc::clone(&self.releases));
+        adapter.attach_parties(self.parties.clone());
+    }
+}
+
 pub(super) struct ZoneLifecycle {
+    services: BTreeMap<MatchId, ZoneServices>,
     stores: BTreeMap<MatchId, Arc<HostedPersistence>>,
     permits: BTreeMap<MatchId, Arc<LocalZonePermit>>,
     phases: Mutex<BTreeMap<MatchId, Phase>>,
@@ -44,6 +60,7 @@ impl ZoneLifecycle {
     pub(super) fn new(
         stores: BTreeMap<MatchId, Arc<HostedPersistence>>,
         permits: BTreeMap<MatchId, Arc<LocalZonePermit>>,
+        services: BTreeMap<MatchId, ZoneServices>,
         policy: SuspensionPolicy,
         proposed_grace: Option<Duration>,
         timeout: Duration,
@@ -56,6 +73,7 @@ impl ZoneLifecycle {
         Self {
             stores,
             permits,
+            services,
             phases: Mutex::new(phases),
             clock: Instant::now(),
             grace: policy.effective_grace(proposed_grace),
@@ -187,12 +205,16 @@ impl ColdMatchResolver<ZoneGameServerAdapter> for ZoneLifecycle {
                 let image = frozen_resume(store.cold_restore().await?, input);
                 let mut adapter = ZoneGameServerAdapter::with_content(
                     permit.lease().zone_id,
-                    mmorpg_core::content_for_zone(permit.lease().zone_id),
+                    mmorpg_greyhaven::content_for_zone(permit.lease().zone_id),
                 )
                 .map_err(error)?
                 .with_authority(Arc::clone(permit))
                 .map_err(error)?;
                 adapter.require_durable_character_claims();
+                self.services
+                    .get(id)
+                    .ok_or_else(|| error("zone has no services"))?
+                    .attach(&mut adapter);
                 let measurements = self.diagnostics.as_ref().map(|diagnostics| {
                     diagnostics.instrument(permit.lease().zone_id, &mut adapter, None)
                 });
@@ -226,57 +248,21 @@ impl ColdMatchResolver<ZoneGameServerAdapter> for ZoneLifecycle {
 mod tests {
     use super::*;
     use crate::{
-        persistence::{
-            checkpoints::{CheckpointLimits, S3Config},
-            hosted::{CheckpointStore, Durability, HostedPersistenceConfig, Startup},
-            postgres::{JournalLimits, install_writer, migrate},
-        },
+        persistence::hosted::{Startup, tests::Services},
         zone_match_id,
     };
     use game_server::{
         BrowserRoutePrefix, MatchHost, MatchHostWebTransportConfig, SnapshotPersistence,
         WELCOME_BYTES, decode_welcome,
     };
-    use mmorpg_control_plane::{HostId, ZoneLease};
-    use mmorpg_core::ZoneId;
     use tokio::sync::mpsc;
     use wtransport::{ClientConfig, Endpoint, Identity};
 
     #[tokio::test]
     #[ignore = "requires replicated PostgreSQL and S3; run explicitly with configured test services"]
     async fn durable_empty_zone_unloads_freezes_and_cold_admits_without_prewarming() {
-        let primary = std::env::var("MMORPG_CHARACTERS_POSTGRES_URL").unwrap();
-        let standby = std::env::var("MMORPG_POSTGRES_STANDBY_URL").unwrap();
-        let endpoint = std::env::var("MMORPG_CHECKPOINT_S3_ENDPOINT").unwrap();
-        let bucket = std::env::var("MMORPG_CHECKPOINT_S3_BUCKET").unwrap();
-        let setup = primary.clone();
-        let fence = tokio::task::spawn_blocking(move || {
-            let mut client = mmorpg_postgres::connect(&setup).unwrap();
-            migrate(&mut client).unwrap();
-            client
-                .execute("SELECT pg_advisory_lock($1)", &[&0x4d4d_5a4a_5445_5354_i64])
-                .unwrap();
-            let zone: i64 = client
-                .query_one(
-                    "SELECT coalesce(max(zone_id),1000)+1 FROM mmorpg_persistence.streams",
-                    &[],
-                )
-                .unwrap()
-                .get(0);
-            install_writer(
-                &mut client,
-                ZoneLease {
-                    zone_id: ZoneId::new(zone.try_into().unwrap()),
-                    host_id: HostId::new("suspension-test").unwrap(),
-                    epoch: 1,
-                    expires_at_tick: 1000,
-                },
-                0,
-            )
-            .unwrap()
-        })
-        .await
-        .unwrap();
+        let services = Services::from_env().expect("the replicated test services");
+        let fence = services.new_zone("suspension-test").await;
         let permit = Arc::new(
             LocalZonePermit::from_confirmed_lease(
                 fence.lease.clone(),
@@ -286,47 +272,18 @@ mod tests {
             .unwrap(),
         );
         let id = zone_match_id(fence.lease.zone_id).unwrap();
-        let content = mmorpg_core::greyhaven_vale::content();
+        let content = mmorpg_greyhaven::greyhaven_vale::content();
         let mut adapter =
             ZoneGameServerAdapter::with_content(fence.lease.zone_id, Arc::clone(&content)).unwrap();
         adapter.zone_mut().enable_reward_tracking(256, 64).unwrap();
         let mut genesis = MatchRuntime::new_with_replay_capture(adapter, 1);
         let image = genesis.checkpoint_replay().unwrap();
-        let (storage, image, worker) = HostedPersistence::start(HostedPersistenceConfig {
-            primary_url: primary,
-            durability: Durability::Replicated {
-                standby_url: standby,
-            },
-            database_timeout: Duration::from_secs(5),
-            fence: fence.clone(),
-            journal_limits: JournalLimits {
-                max_batch_bytes: 1024 * 1024,
-                max_retained_bytes: 4 * 1024 * 1024,
-                max_retained_batches: 100,
-                max_replay_ticks: 100,
-            },
-            objects: CheckpointStore::S3(S3Config {
-                endpoint,
-                bucket,
-                region: "us-east-1".into(),
-                allow_http: true,
-            }),
-            checkpoint_limits: CheckpointLimits {
-                max_compressed_bytes: 1024 * 1024,
-                max_decoded_bytes: 4 * 1024 * 1024,
-                timeout: Duration::from_secs(5),
-            },
-            checkpoint_interval_ticks: 50,
-            content: Arc::clone(&content),
-            match_id: id.clone(),
-            startup: Startup::Bootstrap(image),
-            authority: Some(Arc::clone(&permit)),
-            handoffs: false,
-            ops: None,
-            crash_loss: crate::persistence::hosted::CrashLoss::Snapshot,
-            wal: None,
-            replay_recording: false,
-        })
+        let (storage, image, worker) = HostedPersistence::start(services.config(
+            Arc::clone(&permit),
+            fence.clone(),
+            id.clone(),
+            Startup::Bootstrap(image),
+        ))
         .await
         .unwrap();
         let runtime = MatchRuntime::restore_from_recovery(
@@ -342,6 +299,7 @@ mod tests {
         let lifecycle = Arc::new(ZoneLifecycle::new(
             BTreeMap::from([(id.clone(), Arc::clone(&storage))]),
             BTreeMap::from([(id.clone(), permit)]),
+            BTreeMap::from([(id.clone(), ZoneServices::default())]),
             SuspensionPolicy::new(Duration::ZERO, Duration::ZERO, Duration::ZERO).unwrap(),
             None,
             Duration::from_secs(10),

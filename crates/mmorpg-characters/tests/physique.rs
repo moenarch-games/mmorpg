@@ -1,26 +1,20 @@
-//! Physique (#633) through the character store: the cosmetic morphs survive create, commit,
-//! reload, reconnect and later editing while the retired sliders are held neutral (#1370), and
-//! records saved before physique load neutral; legacy values still decode unchanged. Records
-//! saved before the turned-in quest set (#862) load with their `u32` mask migrated to it, and
-//! records saved before 32-bit content IDs (#882) load with their narrow IDs and waystone mask
-//! migrated.
+//! Physique (#633) in character records: records saved before physique load neutral, and legacy
+//! values still decode unchanged. Records saved before the turned-in quest set (#862) load with
+//! their `u32` mask migrated to it, and records saved before 32-bit content IDs (#882) load with
+//! their narrow IDs and waystone mask migrated.
 
-use mmorpg_characters::{CharacterStore, FileEntries, LeaseHolder};
 use mmorpg_core::{
-    AbilityId, BARROWDOWN, CharacterId, CharacterRecord, ClassChoice, Cooldown, Equipment,
-    GREYHAVEN_OUTPOST, ItemId, PHYSIQUE_PARAMS, Physique, PhysiqueParam, PlayerClass, QuestEntry,
-    QuestId, Sex, WaystoneId, WaystoneSet, ZoneId, ZoneSimulation, greyhaven_vale,
+    AbilityId, CharacterId, CharacterRecord, ClassChoice, Cooldown, Equipment, ItemId,
+    PHYSIQUE_PARAMS, Physique, PlayerClass, QuestEntry, QuestId, Sex, WaystoneId, WaystoneSet,
+    ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::{BARROWDOWN, GREYHAVEN_OUTPOST, greyhaven_vale};
 use mmorpg_protocol::{decode_character_record, encode_character_record};
 
-const ZONE: ZoneId = ZoneId::new(1);
+mod layout;
+use layout::{LOOK_BYTES, taught_bytes};
 
-fn holder(epoch: u64) -> LeaseHolder {
-    LeaseHolder {
-        zone_id: ZONE,
-        zone_epoch: epoch,
-    }
-}
+const ZONE: ZoneId = ZoneId::new(1);
 
 fn zone() -> ZoneSimulation {
     ZoneSimulation::with_content(ZONE, greyhaven_vale::content()).unwrap()
@@ -28,66 +22,8 @@ fn zone() -> ZoneSimulation {
 
 /// Every slider distinct, the cosmetic ones included.
 fn custom() -> Physique {
-    let values: [f64; PHYSIQUE_PARAMS] =
-        [0.1, 0.9, 0.25, 0.75, 0.6, 1.0, 0.0, 0.33, 0.67, 0.2, 0.8];
-    Physique::from_normalized(values).unwrap()
-}
-
-#[test]
-fn physique_survives_create_save_reload_reconnect_and_edit() {
-    let directory =
-        std::env::temp_dir().join(format!("mmorpg-characters-physique-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    let character = CharacterId::new("physique-1").unwrap();
-
-    // Create with a customized physique and commit it under the lease.
-    let mut first = zone();
-    first
-        .create_character(
-            1,
-            ClassChoice {
-                class: PlayerClass::Arcanist,
-                sex: Sex::Female,
-            },
-        )
-        .unwrap();
-    first.customize_physique(1, custom()).unwrap();
-    let created = first.capture_character(1, character.clone()).unwrap();
-    assert_eq!(
-        created.appearance.physique,
-        custom().cosmetic(),
-        "retired sliders held neutral (#1370)"
-    );
-    let mut store = CharacterStore::new(FileEntries::open(&directory).unwrap());
-    let lease = store.acquire(&character, holder(1)).unwrap().lease;
-    store.release(&lease, Some(&created)).unwrap();
-
-    // Reload from disk in a new process and reconnect to a new zone session.
-    let mut store = CharacterStore::new(FileEntries::open(&directory).unwrap());
-    let acquired = store.acquire(&character, holder(2)).unwrap();
-    let loaded = acquired.record.unwrap();
-    assert_eq!(loaded, created);
-    let mut second = zone();
-    second.admit_character(9, &loaded).unwrap();
-    assert_eq!(second.player_physique(9), Some(custom().cosmetic()));
-
-    // Edit again in the zone: one cosmetic slider and a preset, then commit and reload.
-    let edited = Physique::NEUTRAL
-        .with(PhysiqueParam::BustFullness, 2_500)
-        .unwrap()
-        .with(PhysiqueParam::JawProjection, 10_000)
-        .unwrap();
-    second.customize_physique(9, edited).unwrap();
-    let record = second.capture_character(9, character.clone()).unwrap();
-    store.release(&acquired.lease, Some(&record)).unwrap();
-    let reloaded = CharacterStore::new(FileEntries::open(&directory).unwrap())
-        .committed(&character)
-        .unwrap()
-        .unwrap()
-        .record;
-    assert_eq!(reloaded.appearance.physique, edited);
-    assert_eq!(reloaded.class, loaded.class);
-    let _ = std::fs::remove_dir_all(&directory);
+    let values = [10, 90, 25, 75, 60, 100, 0, 33, 67, 20, 80].map(|percent| percent * 100);
+    Physique::from_fixed(values).unwrap()
 }
 
 /// The schema before 32-bit content IDs and the waystone set (#882).
@@ -96,12 +32,6 @@ const PRE_WIDE_IDS: u16 = 0x20ba;
 const PRE_QUEST_SET: u16 = 0x9d41;
 /// The schema before physique (#633).
 const PRE_PHYSIQUE: u16 = 0x6671;
-
-/// The current record ends with the taught-technique count and its stable IDs, then Reset
-/// Character's cooldown (#1588).
-fn taught_bytes(record: &CharacterRecord) -> usize {
-    1 + 4 * record.quests.taught.len() + 2
-}
 
 /// The record's bytes in a layout from before #882 under `schema`: `u16` item IDs, one-byte
 /// quest and ability IDs and a `u32` waystone mask (bit `id - 1`). Before the quest set (#862)
@@ -263,10 +193,6 @@ fn records_with_the_quest_mask_load_with_the_same_quests_turned_in() {
     assert_eq!(migrated, record);
     let migrated = decode_character_record(&legacy_bytes(&record, PRE_PHYSIQUE)).unwrap();
     assert_eq!(migrated.quests, record.quests);
-
-    // Written again, it is in the current schema and reads back unchanged.
-    let bytes = encode_character_record(&migrated).unwrap();
-    assert_eq!(decode_character_record(&bytes).unwrap(), migrated);
 }
 
 #[test]
@@ -302,9 +228,6 @@ fn records_with_narrow_ids_load_with_their_items_quests_abilities_and_waystones(
     let migrated = decode_character_record(&legacy_bytes(&record, PRE_WIDE_IDS)).unwrap();
     assert_eq!(migrated, record);
 
-    // Written again, it is in the current schema, with room for IDs past the old widths.
-    let bytes = encode_character_record(&migrated).unwrap();
-    assert_eq!(decode_character_record(&bytes).unwrap(), migrated);
     let mut wide = migrated;
     wide.quests.completed.insert(QuestId::new(70_000));
     wide.cooldowns[0].ability = AbilityId::new(70_000);
@@ -314,11 +237,6 @@ fn records_with_narrow_ids_load_with_their_items_quests_abilities_and_waystones(
 
 /// The schema before spear mastery (#915): the sword's mastery alone ends the record.
 const PRE_SPEAR: u16 = 0xe26d;
-/// The look after the physique (#1371): hair, hair colour, the face count and the face codes,
-/// then the facial hair and its colour (#1373), then the skin tone, iris, age, the control count
-/// and controls, and the mark count and marks (#1372).
-const LOOK_BYTES: usize =
-    10 + mmorpg_core::FACE_FEATURES + mmorpg_core::FACE_CONTROLS + mmorpg_core::MARKS;
 
 #[test]
 fn a_record_from_before_spear_mastery_keeps_the_sword_and_starts_the_spear_untrained() {

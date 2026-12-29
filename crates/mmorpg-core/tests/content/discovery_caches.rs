@@ -4,12 +4,15 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::discoveries::{self, FEN_CACHE, HUNTERS_CACHE, LOOKOUT_CACHE};
-use mmorpg_core::greyhaven_vale::units::templates::OLD_SCARBACK;
 use mmorpg_core::{
     CharacterId, ClassChoice, CreatureAi, CreatureBehaviour, CreatureLife, DiscoveryCache,
-    PLAYER_HALF_EXTENTS_UNITS, PlayerClass, RewardKey, Sex, ZoneId, ZoneSimulation, greyhaven_vale,
+    PLAYER_HALF_EXTENTS_UNITS, PlayerClass, RewardKey, Sex, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
+use mmorpg_greyhaven::greyhaven_vale::discoveries::{
+    self, FEN_CACHE, HUNTERS_CACHE, LOOKOUT_CACHE,
+};
+use mmorpg_greyhaven::greyhaven_vale::units::templates::OLD_SCARBACK;
 
 const WARDEN: ClassChoice = ClassChoice {
     class: PlayerClass::Warden,
@@ -133,7 +136,6 @@ fn every_cache_is_guarded_and_one_by_an_elite() {
     for cache in discoveries::caches() {
         assert!(!cache.guards.is_empty(), "{}", cache.name);
         for guard in &cache.guards {
-            assert!(discoveries::SPAWN_IDS.contains(&guard.get()));
             let spawn = content.creature_spawn(*guard).unwrap();
             let template = content.creature_template(spawn.template).unwrap();
             assert_eq!(template.behaviour, CreatureBehaviour::Aggressive);

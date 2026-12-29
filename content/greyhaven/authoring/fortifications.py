@@ -36,7 +36,7 @@ def sides(n):
     return n if LEVEL == 0 else max(4, round(n * (.75, .5, .34)[LEVEL - 1]))
 # Collision is not authored here (#683): content/greyhaven/authoring/collision.py generates it from
 # the exported art, each body taking the objects in its region of content/greyhaven/fort-bodies.json.
-# The simplified solids recorded below only shaped the art's old collision and are no output.
+# Rerun it after this script.
 COLLECTION = 'Greyhaven authored fortifications'
 old = bpy.data.collections.get(COLLECTION)
 if old:
@@ -44,7 +44,7 @@ if old:
     bpy.data.collections.remove(old)
 collection = bpy.data.collections.new(COLLECTION)
 bpy.context.scene.collection.children.link(collection)
-objects, collision = [], []
+objects = []
 rng = np.random.default_rng(513)
 N = 512
 v,u = np.mgrid[0:N,0:N] / N
@@ -156,36 +156,21 @@ def stockade_run(name,a,b,half,bottom,top,crown,teeth,mat):
         fs+=[(k,k+1,k+4),(k+1,k+2,k+4),(k+2,k+3,k+4),(k+3,k,k+4)]
     mesh(name+' crowns',vs,fs,mat)
 
-def solid_record(id,vs,fs):
-    triangles=[]
-    centre=sum((Vector(v) for v in vs),Vector())/len(vs)
-    for face in fs:
-        f=list(face)
-        a,b,c=(Vector(vs[i]) for i in f[:3])
-        if (b-a).cross(c-a).dot((a+b+c)/3-centre)<0:f.reverse()
-        for i in range(1,len(f)-1):triangles.append([f[0],f[i],f[i+1]])
-    collision.append(dict(id=id,position=[0,0,0],vertices=[[round(v*100) for v in p] for p in vs],triangles=triangles))
-
-def roof(name,x,z,w,d,y,rise,mat,body=None,open_gables=False):
+def roof(name,x,z,w,d,y,rise,mat,open_gables=False):
     vs=[(x-w,y,z-d),(x+w,y,z-d),(x+w,y,z+d),(x-w,y,z+d),(x-w,y+rise,z),(x+w,y+rise,z)]
     fs=[(0,3,2,1),(0,1,5,4),(3,4,5,2),(0,4,3),(1,2,5)]
     mesh(name,vs,fs[:3] if open_gables else fs,mat)
-    if body is not None:solid_record(body,vs,fs)
 
 # Keep: dressed stone hall, four engaged round turrets, slate roof and an inset portal.
 box('Keep ashlar hall',(-17,5,1),(9,5,6),stone_mat,.07)
 if upto(2):box('Keep battered plinth',(-17,.3,1),(9.05,.3,6.05),trim,.05)
 if upto(1):
     for y in [3.4,7.0,9.85]: box('Keep string course',(-17,y,1),(9.035,.105,6.035),trim,.025)
-roof('Keep slate hall roof',-17,1,9.2,6.2,10.05,3.1,slate_mat,65000)
-for i,(x,z) in enumerate([(-24.35,-3.35),(-9.65,-3.35),(-24.35,5.35),(-9.65,5.35)]):
+roof('Keep slate hall roof',-17,1,9.2,6.2,10.05,3.1,slate_mat)
+for x,z in [(-24.35,-3.35),(-9.65,-3.35),(-24.35,5.35),(-9.65,5.35)]:
     cylinder('Keep round tower',(x,0,z),1.55,12.0,stone_mat,16)
     if upto(2):cylinder('Keep tower cornice',(x,11.6,z),1.6,.4,trim,16)
     cylinder('Keep conical slate cap',(x,12,z),1.6,3.0,slate_mat,16,0)
-    # Simple closed sixteen-sided solid through the tower and its cap.
-    vs=[(x+1.55*math.sin(j*math.tau/16),h,z+1.55*math.cos(j*math.tau/16)) for h in [0,12] for j in range(16)]+[(x,15,z)]
-    fs=[tuple(range(15,-1,-1))]+[(j,(j+1)%16,(j+1)%16+16,j+16) for j in range(16)]+[(j+16,(j+1)%16+16,32) for j in range(16)]
-    solid_record(65001+i,vs,fs)
     for h in [5,9.4]:
         if upto(2):box('Tower arrow slit',(x,h,z+1.553),(.11,.6,.012),dark)
         if upto(1):box('Tower slit sill',(x,h-.65,z+1.57),(.22,.08,.09),trim,.02)
@@ -202,7 +187,7 @@ if upto(1):
     for x in [-18.23,-15.77]:box('Portal dressed jamb',(x,1.55,7.12),(.14,1.55,.17),trim,.03)
     for j in range(9):
         a=j*math.pi/8
-        o=box('Portal voussoir',(-17+1.22*math.cos(a),3.10+1.22*math.sin(a),7.12),(.22,.17,.18),trim,.025);o.rotation_euler[1]=0 # stones are individual worn dressings
+        box('Portal voussoir',(-17+1.22*math.cos(a),3.10+1.22*math.sin(a),7.12),(.22,.17,.18),trim,.025) # stones are individual worn dressings
 if upto(0):
     for x in [-17.55,-16.45]:
         for y in [.7,2.2]:box('Door iron strap',(x,y,7.05),(.5,.07,.04),iron)
@@ -215,13 +200,12 @@ if upto(2):
 
 
 # A broken roof silhouette and deeper facade details give the small frontier keep a lived-in
-# shape. Dormers and stacks have coarse closed collision; trim stays within those surfaces.
-for i,x in enumerate([-20.5,-13.5]):
+# shape. Trim stays within the dormers' and stacks' surfaces.
+for x in [-20.5,-13.5]:
     front,back=5.95,3.85
     section=[(x-.85,10.45),(x+.85,10.45),(x+.85,12.0),(x,12.85),(x-.85,12.0)]
     vs=[(px,py,z) for z in [back,front] for px,py in section]
     fs=[(4,3,2,1,0),(5,6,7,8,9)]+[(j,(j+1)%5,(j+1)%5+5,j+5) for j in range(5)]
-    solid_record(65067+i,vs,fs)
     mesh('Keep stone dormer',vs,fs[:4]+fs[6:],stone_mat)
     mesh('Keep dormer slate slopes',vs,fs[4:6],slate_mat)
     if upto(2):box('Dormer dark glass',(x,11.63,front+.013),(.50,.43,.018),dark)
@@ -230,12 +214,10 @@ for i,x in enumerate([-20.5,-13.5]):
         for y in [11.12,12.14]:box('Dormer stone sill',(x,y,front+.08),(.63,.07,.12),trim,.02)
         box('Dormer oak mullion',(x,11.64,front+.055),(.035,.43,.04),wood_mat)
         for side in [-1,1]:beam('Dormer gable verge',(x,12.9,front+.06),(x+side*.94,11.96,front+.06),.075,trim)
-for i,(x,z) in enumerate([(-22.0,-.6),(-12.0,1.8)]):
+for x,z in [(-22.0,-.6),(-12.0,1.8)]:
     box('Keep masonry chimney',(x,13.1,z),(.48,1.4,.54),stone_mat,.035)
     if upto(2):box('Keep chimney cap',(x,14.45,z),(.60,.14,.66),trim,.025)
     if upto(1):box('Keep soot mouth',(x,14.60,z),(.36,.015,.42),dark)
-    vs=[(x+sx*.60,y,z+sz*.66) for y in [11.7,14.60] for sx,sz in [(-1,-1),(1,-1),(1,1),(-1,1)]]
-    solid_record(65065+i,vs,BOX_FACES)
 if upto(2):
     for z in [-5.2,7.2]:
         beam('Keep roof eave fascia',(-26.25,10.08,z),(-7.75,10.08,z),.095,wood_mat)
@@ -273,7 +255,6 @@ for x in [-22,-19,-15,-12]:
 
 
 # The square's well uses a stone ring and a working-looking timber winding frame.
-# Its simplified body is closed (the well cannot be entered); the visible shaft is inset.
 PIECE='well'
 x,z=11,30;n=sides(16)
 vs=[(x+r*math.sin(j*math.tau/n),y,z+r*math.cos(j*math.tau/n))
@@ -282,9 +263,6 @@ fs=[(row*n+j,row*n+(j+1)%n,(row+1)*n+(j+1)%n,(row+1)*n+j)
     for row in range(3) for j in range(n)]
 mesh('Well weathered stone lining',vs,fs,stone_mat)
 if upto(1):cylinder('Well dark inset shaft',(x,.34,z),.68,.02,dark,16)
-body=[(x+math.sin(j*math.tau/n),y,z+math.cos(j*math.tau/n)) for y in [0,1] for j in range(n)]
-body_faces=[tuple(range(n-1,-1,-1)),tuple(range(n,2*n))]+[(j,(j+1)%n,(j+1)%n+n,j+n) for j in range(n)]
-solid_record(107,body,body_faces)
 for side in [-1,1]:
     box('Well oak upright',(x+side*.84,1.8,z),(.105,1.0,.105),wood_mat,.015)
     if upto(0):
@@ -296,22 +274,18 @@ if upto(1):
     beam('Well crank handgrip',(x+1.08,1.56,z),(x+1.28,1.56,z),.055,wood_mat)
 rope_mat=flat('well hemp',(.30,.24,.14))
 if upto(1):cylinder('Well hanging rope',(x,.62,z),.025,1.27,rope_mat,7)
-roof('Well slate canopy',x,z,1.25,.95,2.78,.62,slate_mat,65069)
+roof('Well slate canopy',x,z,1.25,.95,2.78,.62,slate_mat)
 if upto(1):
     for side in [-1,1]:beam('Well canopy fascia',(x-1.28,2.77,z+side*.95),(x+1.28,2.77,z+side*.95),.06,wood_mat)
 
 # The eight old straight palisades become one faceted perimeter with three road gates and the brook mill.
 PATHS={110:[(-3,-10),(-27,-10),(-31,-6)],111:[(3,-10),(27,-10),(31,-6)],112:[(-32,40),(-28,50),(-6.5,50)],113:[(3,50),(28,50),(33,42)],114:[(-31,-6),(-34,5),(-33,13),(-32,17)],115:[(-32,23),(-34,30),(-32,40)],116:[(31,-6),(34,4),(34,13),(32,17)],117:[(32,23),(34,32),(33,42)]}
-extra_wall_id=65050
 SIDE={110:'north',111:'north',112:'south',113:'south',114:'west',115:'west',116:'east',117:'east'}
 for id,points in PATHS.items():
     PIECE='palisade-'+SIDE[id]
     wall_vs,wall_fs=[],[]
-    for segment,(a,b) in enumerate(zip(points,points[1:])):
+    for a,b in zip(points,points[1:]):
         ax,az=a;bx,bz=b;dx,dz=bx-ax,bz-az;length=math.hypot(dx,dz);nx,nz=-dz/length*.30,dx/length*.30
-        vs=[(x+nx*s,y,z+nz*s) for y in [0,3] for x,z,s in [(ax,az,-1),(bx,bz,-1),(bx,bz,1),(ax,az,1)]]
-        solid_record(id if segment==0 else extra_wall_id,vs,BOX_FACES)
-        if segment: extra_wall_id+=1
         count=math.ceil(length/.43)
         if LEVEL>=2:
             # Far off the logs merge into one flat-faced run with a crown every log (lod2) or
@@ -331,7 +305,7 @@ for id,points in PATHS.items():
             beam('Palisade inside brace',(ax+dx*t+nx*4,0,az+dz*t+nz*4),(ax+dx*t,2.1,az+dz*t),.10,wood_mat)
 
 
-# Four timber watchtowers, matching simple solid support bodies, with covered lookout decks.
+# Four timber watchtowers with covered lookout decks.
 for i,(x,z) in enumerate([(-27,-7),(27,-7),(-30,40),(31,40)]):
     PIECE='palisade-'+('north' if i<2 else 'south')
     if upto(2):box('Watchtower stone footing',(x,.32,z),(1.4,.32,1.4),stone_mat,.05)
@@ -346,7 +320,7 @@ for i,(x,z) in enumerate([(-27,-7),(27,-7),(-30,40),(31,40)]):
         for h in [5.8,6.35]:
             beam('Lookout rail',(x-1.35,h,z+s*1.35),(x+1.35,h,z+s*1.35),.085,wood_mat)
             beam('Lookout side rail',(x+s*1.35,h,z-1.35),(x+s*1.35,h,z+1.35),.085,wood_mat)
-    roof('Watchtower slate cover',x,z,1.7,1.7,7.1,1.6,slate_mat,65010+i)
+    roof('Watchtower slate cover',x,z,1.7,1.7,7.1,1.6,slate_mat)
     if upto(2):box('Watchtower banner',(x,4.0,z+1.375),(.42,.7,.025),blue)
 # Road-gate frames retain their existing openings; the western bay becomes the mill.
 for i,(x,z,turn) in enumerate([(0,-10,0),(0,50,0),(-32,20,1),(32,20,1)]):
@@ -358,7 +332,6 @@ for i,(x,z,turn) in enumerate([(0,-10,0),(0,50,0),(-32,20,1),(32,20,1)]):
         # This opening belongs to the brook mill below, not a road gate.
         continue
     gatebox('Gate lintel',(0,4.15,0),(3.15,.22,.4),wood_mat)
-    roof_start=len(objects)
     roof('Gate slate canopy',0,0,3.3,.85,4.37,.85,slate_mat)
     canopy=objects[-1]
     for v in canopy.data.vertices:
@@ -374,30 +347,19 @@ for i,(x,z,turn) in enumerate([(0,-10,0),(0,50,0),(-32,20,1),(32,20,1)]):
             for y in [.4,2.25]:gatebox('Gate leaf strap',(side*3.6,y,.54),(.8,.07,.04),iron)
     if upto(2):gatebox('Gate heraldic board',(0,4.15,.46),(.5,.45,.06),blue)
     if upto(1):gatebox('Gate board device',(0,4.15,.54),(.12,.3,.025),gold)
-    # Header blocks jumping/climbing into the lintel while keeping 3.9 m head clearance.
-    hx,hz=(.4,3.15) if turn else (3.15,.4)
-    vs=[(x+sx*hx,3.93+sy*.44,z+sz*hz) for sx,sy,sz in [(-1,0,-1),(1,0,-1),(1,0,1),(-1,0,1),(-1,1,-1),(1,1,-1),(1,1,1),(-1,1,1)]]
-    solid_record(65020+i,vs,BOX_FACES)
 # Western brook mill: the north-bank building grows out of the palisade. Its
 # covered southern bay is a water passage, with a narrow towpath on the dry bank.
-# Coarse solids are authored here beside the art, never inferred from render detail.
-def mill_solid(id, name, c, h, mat):
-    box(name,c,h,mat,.025)
-    x,y,z=c;hx,hy,hz=h
-    vs=[(x+sx*hx,y+sy*hy,z+sz*hz) for sx,sy,sz in
-        [(-1,-1,-1),(1,-1,-1),(1,-1,1),(-1,-1,1),(-1,1,-1),(1,1,-1),(1,1,1),(-1,1,1)]]
-    solid_record(id,vs,BOX_FACES)
 
 PIECE='mill'
-mill_solid(65121,'Brook mill rubble foundation',(-32,.32,14),(3.5,.62,3),stone_mat)
-mill_solid(65122,'Brook mill oak upper storey',(-32,2.65,14),(3.5,1.75,3),wood_mat)
+box('Brook mill rubble foundation',(-32,.32,14),(3.5,.62,3),stone_mat,.025)
+box('Brook mill oak upper storey',(-32,2.65,14),(3.5,1.75,3),wood_mat,.025)
 # The original western posts and lintel identities remain around the opening.
 # Their visible form is masonry supporting the mill's covered wheel bay.
 for z in [17.4,22.6]:
     box('Mill passage stone pier',(-32,1.9,z),(.4,2.1,.4),stone_mat,.045)
     if upto(2):box('Mill passage pier cap',(-32,3.85,z),(.48,.12,.48),trim,.02)
-mill_solid(65022,'Mill passage oak crossbeam',(-32,4.15,20),(.4,.22,3.15),wood_mat)
-roof('Brook mill long slate roof',-32,16.6,3.85,6.85,4.4,2.45,slate_mat,65123)
+box('Mill passage oak crossbeam',(-32,4.15,20),(.4,.22,3.15),wood_mat,.025)
+roof('Brook mill long slate roof',-32,16.6,3.85,6.85,4.4,2.45,slate_mat)
 # Framing, closed loading door, shuttered windows and a hoist make the river-facing
 # wall readable at player height; the mill interior is not an accessible room.
 if upto(1):
@@ -418,13 +380,8 @@ if upto(1):
     beam('Mill roof inner brace',(-32,3.1,17.4),(-32,4.1,18.5),.12,wood_mat)
 if upto(2):
     for x in [-35.55,-28.45]:beam('Mill roof long fascia',(x,4.39,9.7),(x,4.39,23.5),.085,wood_mat)
-# Undershot wheel: its lower paddles meet the existing shallow water. A closed
-# 16-sided envelope is the simplified static contact shape, independent of spokes.
-x,y,z=-33.1,1.03,19.65;radius=1.22;width=1.0;n=16
-vs=[(x+radius*math.cos(j*math.tau/n),y+radius*math.sin(j*math.tau/n),z+dz)
-    for dz in [-width/2,width/2] for j in range(n)]
-fs=[tuple(range(n-1,-1,-1)),tuple(range(n,2*n))]+[(j,(j+1)%n,(j+1)%n+n,j+n) for j in range(n)]
-solid_record(65124,vs,fs)
+# Undershot wheel: its lower paddles meet the existing shallow water.
+x,y,z=-33.1,1.03,19.65;radius=1.22;width=1.0
 if LEVEL>=2:
     # Far off the wheel is its closed envelope.
     m=sides(16)
@@ -454,31 +411,26 @@ if upto(2):
     box('Brook wheel axle bearing',(x,y,17.15),(.29,.30,.18),stone_mat,.035)
 # A rough stone towpath bridges the soft bank cut, clear of the wheel at z <=20.15.
 # Its top meets the surrounding terrain; it does not dam the watercourse.
-mill_solid(65125,'Mill bank towpath',(-32,-.04,21.35),(3.6,.10,.65),stone_mat)
+box('Mill bank towpath',(-32,-.04,21.35),(3.6,.10,.65),stone_mat,.025)
 if upto(1):
     for px in [-35.2,-34.3,-33.4,-32.5,-31.6,-30.7,-29.8,-28.9]:
         box('Mill worn towpath flag',(px,.073,21.35),(.43,.013,.62),trim,.012)
 
 # Taper the two land approaches into the lower bank. The south apron stops
 # before the downstream bend, keeping the stream's bed and water passage open.
-for id,name,outline,tops in [
-    (65126,'Mill village-side stone apron',[(-28.4,20.7),(-26.9,20.7),(-26.9,22),(-28.4,22)],[.06,-.35,-.35,.06]),
-    (65127,'Mill west-bank stone apron',[(-35.6,22),(-31.5,22),(-31.5,23.2),(-35.6,23.2)],[.06,.06,-.35,-.35]),
+for name,outline,tops in [
+    ('Mill village-side stone apron',[(-28.4,20.7),(-26.9,20.7),(-26.9,22),(-28.4,22)],[.06,-.35,-.35,.06]),
+    ('Mill west-bank stone apron',[(-35.6,22),(-31.5,22),(-31.5,23.2),(-35.6,23.2)],[.06,.06,-.35,-.35]),
 ]:
     vs=[(x,-.5,z) for x,z in outline]+[(x,y,z) for (x,z),y in zip(outline,tops)]
     mesh(name,vs,BOX_FACES,stone_mat)
-    solid_record(id,vs,BOX_FACES)
 
-# Millbrook's three existing closed buildings: local geometry is placed on their unchanged
+# Millbrook's two closed buildings, the barn and the windmill: local geometry is placed on their unchanged
 # content footprints. The windmill keeps the game's shared animated sail assembly.
 red_mat=material('barn-oxblood',np.clip(wood*np.array([1.25,.72,.56]),0,1),wood_height,.9,2)
-pv,pu=np.mgrid[0:N,0:N]/N
-plaster_h=.5+.055*noise+.025*np.sin(pu*math.tau*3)*np.sin(pv*math.tau*5)
-plaster_base=.48+.055*noise+.025*np.sin(pu*math.tau*3)*np.sin(pv*math.tau*2)
-plaster_mat=material('lime-plaster',np.stack([plaster_base,plaster_base*.94,plaster_base*.79],axis=2),plaster_h,.96,2.8)
 warm_window=flat('farm warm glass',(.20,.12,.052))
 
-def farm_place(start,solid_start,x,z,quarter,base=11):
+def farm_place(start,x,z,quarter,base=11):
     # Positive game yaw turns +Z toward +X, as the shared procedural building placement does.
     a=quarter*math.pi/2;c,s=math.cos(a),math.sin(a)
     def world(gx,gy,gz):return (x+c*gx+s*gz,base+gy,z-s*gx+c*gz)
@@ -486,8 +438,6 @@ def farm_place(start,solid_start,x,z,quarter,base=11):
         for v in obj.data.vertices:
             gx,gy,gz=v.co.x,v.co.z,-v.co.y;px,py,pz=world(gx,gy,gz);v.co=(px,-pz,py)
         obj.data.update()
-    for record in collision[solid_start:]:
-        record['vertices']=[[round(v*100) for v in world(*(q/100 for q in p))] for p in record['vertices']]
 
 def gable_panel(name,w,d,base,rise,mat):
     for sign in [-1,1]:mesh(name,[(-w,base,sign*d),(w,base,sign*d),(0,base+rise,sign*d)],[(0,1,2)],mat)
@@ -506,16 +456,14 @@ def farm_window(x,y,z,side=False,outward=1):
 
 # Barn: oxblood plank walls over a stone sill, heavy bracing, a steep roof and closed loft.
 PIECE='barn'
-start,solid_start=len(objects),len(collision)
+start=len(objects)
 box('Millbrook barn masonry sill',(0,.30,0),(6,.30,8),stone_mat,.05)
 box('Millbrook barn plank hall',(0,3.8,0),(6,3.2,8),red_mat,.025)
 # Long ridge runs along local Z; rotate the existing roof primitive through a quarter turn.
-roof_start=len(objects);roof('Millbrook barn slate roof',0,0,8.25,6.25,7,4.2,slate_mat,65060,open_gables=True)
+roof_start=len(objects);roof('Millbrook barn slate roof',0,0,8.25,6.25,7,4.2,slate_mat,open_gables=True)
 for obj in objects[roof_start:]:
     for v in obj.data.vertices:v.co.x,v.co.y=-v.co.y,v.co.x
     obj.data.update()
-for record in collision[solid_start:]:
-    record['vertices']=[[p[2],p[1],-p[0]] for p in record['vertices']]
 gable_panel('Millbrook barn gable',6,8,7,4.2,red_mat)
 for side in [-1,1] if upto(1) else []:
     for z in [-7.8,-3.9,0,3.9,7.8]:
@@ -536,48 +484,36 @@ if upto(1):
         beam('Barn door diagonal',(side*.12,.25,8.15),(side*1.55,4.1,8.15),.085,wood_mat)
         if upto(0):
             for y in [.7,3.6]:box('Barn forged hinge',(side*.85,y,8.17),(.65,.055,.025),iron)
-farm_place(start,solid_start,80,44,2)
+farm_place(start,80,44,2)
 
-# Millbrook's farmhouse is the Outpost kit's walk-in farmhouse (#886), placed by the world dressing.
-
-# Tapered mill tower: exact closed 20-sided collision instead of the old invisible square
-# corners. Its animated sails retain their existing hub at local (0,8.9,2.85).
+# Tapered 20-sided mill tower. Its animated sails retain their existing hub at local (0,8.9,2.85).
 PIECE='windmill'
-start,solid_start=len(objects),len(collision)
+start=len(objects)
 n=sides(20);vs=[(r*math.sin(j*math.tau/n),y,r*math.cos(j*math.tau/n)) for y,r in [(0,2.5),(8,1.95)] for j in range(n)]
 fs=[tuple(range(n-1,-1,-1)),tuple(range(n,2*n))]+[(j,(j+1)%n,(j+1)%n+n,j+n) for j in range(n)]
-mesh('Millbrook tapering stone windmill',vs,fs,stone_mat);solid_record(202,vs,fs)
+mesh('Millbrook tapering stone windmill',vs,fs,stone_mat)
 if upto(1):
     for y,r in [(.15,2.50),(3.0,2.30),(6.5,2.06)]:cylinder('Mill stone belt',(0,y,0),r,.13,trim,20,r-.012)
 cylinder('Mill conical slate cap',(0,8,0),2.24,2.6,slate_mat,20,0)
-vs=[(2.24*math.sin(j*math.tau/n),8,2.24*math.cos(j*math.tau/n)) for j in range(n)]+[(0,10.6,0)]
-solid_record(65062,vs,[tuple(range(n-1,-1,-1))]+[(j,(j+1)%n,n) for j in range(n)])
 if upto(2):box('Mill closed oak door',(0,1.1,2.43),(.47,1.1,.055),wood_mat)
 if upto(1):
     for x in [-.54,.54]:box('Mill door stone jamb',(x,1.18,2.44),(.09,1.18,.09),trim,.025)
     box('Mill portal lintel',(0,2.36,2.44),(.63,.10,.13),trim,.035)
     farm_window(0,4.9,2.18)
 if upto(2):box('Mill timber axle housing',(0,8.9,2.35),(.22,.22,.50),wood_mat)
-vs=[(sx*.22,8.68+sy*.44,2.35+sz*.50) for sx,sy,sz in [(-1,0,-1),(1,0,-1),(1,0,1),(-1,0,1),(-1,1,-1),(1,1,-1),(1,1,1),(-1,1,1)]]
-solid_record(65064,vs,BOX_FACES)
 # The existing hoist must disembark beside the axle, rather than into its solid housing.
 # Keep the complete shaft open (world x <= 89 m), with the gallery at its 8 m stop.
-gallery_parts=[(65103,'Mill east gallery deck',(-2.75,7.9,3.02),(1.75,.10,1.60))]
-for i,(x,z) in enumerate([(-1.15,1.57),(-1.15,4.47),(-4.35,1.57),(-4.35,4.47)]):
-    gallery_parts.append((65104+i,'Mill gallery upright',(x,4.55,z),(.12,4.55,.12)))
-gallery_parts += [(65108,'Mill gallery outer rail',(-4.35,8.85,3.02),(.08,.08,1.50)),
-    (65109,'Mill gallery front rail',(-2.75,8.85,4.47),(1.68,.08,.08)),
-    (65110,'Mill gallery back rail',(-2.75,8.85,1.57),(1.68,.08,.08))]
-for id,name,c,h in gallery_parts:
+gallery_parts=[('Mill east gallery deck',(-2.75,7.9,3.02),(1.75,.10,1.60))]
+for x,z in [(-1.15,1.57),(-1.15,4.47),(-4.35,1.57),(-4.35,4.47)]:
+    gallery_parts.append(('Mill gallery upright',(x,4.55,z),(.12,4.55,.12)))
+gallery_parts += [('Mill gallery outer rail',(-4.35,8.85,3.02),(.08,.08,1.50)),
+    ('Mill gallery front rail',(-2.75,8.85,4.47),(1.68,.08,.08)),
+    ('Mill gallery back rail',(-2.75,8.85,1.57),(1.68,.08,.08))]
+for name,c,h in gallery_parts:
     if upto(1 if 'rail' in name else 2):box(name,c,h,wood_mat,.015)
-    x,y,z=c;hx,hy,hz=h
-    vs=[(x+sx*hx,y+sy*hy,z+sz*hz) for sx,sy,sz in
-        [(-1,-1,-1),(1,-1,-1),(1,-1,1),(-1,-1,1),(-1,1,-1),(1,1,-1),(1,1,1),(-1,1,1)]]
-    solid_record(id,vs,BOX_FACES)
-farm_place(start,solid_start,88,21,2)
+farm_place(start,88,21,2)
 
-# The Redbrand quarry's three closed tents and four supply crates (#1195). Cloth folds are visual;
-# each tent's simplified filled prism supplies stable-ID collision independently of them.
+# The Redbrand quarry's three closed tents and four supply crates (#1195).
 cv,cu=np.mgrid[0:N,0:N]/N
 weave=.5+.018*np.sin(cu*math.tau*128)*np.sin(cv*math.tau*128)+.02*noise
 cloth_base=.43+.07*noise+.035*np.sin(cu*math.tau*3)*np.cos(cv*math.tau*2)
@@ -588,11 +524,10 @@ camp_tents=[(tent['id'],*tent['at'],camp['base'],tent['quarter']) for tent in ca
 # The Hollow's three tents and supply crates, then the Redbrand camp's tents and stockade.
 for id,x,z,base,quarter in [(420,-2.5,-127,11,0),(421,0.5,-100.5,11,2),(422,-12.5,-126.5,11,0)]+camp_tents:
     PIECE='hollow' if id in (420,421,422) else 'redbrand'
-    start,solid_start=len(objects),len(collision)
+    start=len(objects)
     section=[(-1.5,0),(1.5,0),(1.5,.35),(0,2.2),(-1.5,.35)]
     vs=[(xx,yy,zz) for zz in [-1.5,1.5] for xx,yy in section]
     fs=[(4,3,2,1,0),(5,6,7,8,9)]+[(j,(j+1)%5,(j+1)%5+5,j+5) for j in range(5)]
-    solid_record(id,vs,fs)
     # Low canvas skirts and closed end flaps follow the same contact footprint; far off the
     # prism's own slopes stand for the draped canvas.
     mesh('Hollow tent canvas skirt',vs,[fs[2],fs[3],fs[-1]]+(fs[4:6] if LEVEL>=2 else []),cloth)
@@ -618,11 +553,11 @@ for id,x,z,base,quarter in [(420,-2.5,-127,11,0),(421,0.5,-100.5,11,2),(422,-12.
     if upto(0):
         beam('Hollow tent closed flap seam',(0,.04,1.515),(0,2.17,1.515),.012,seam)
         beam('Hollow tent ridge binding',(0,2.2,-1.5),(0,2.2,1.5),.018,seam)
-    farm_place(start,solid_start,x,z,quarter,base)
+    farm_place(start,x,z,quarter,base)
 
 PIECE='hollow'
 for x,z in [(7.5,-107.5),(7.5,-106.3),(6.3,-106.9),(5.5,-119.5)]:
-    start,solid_start=len(objects),len(collision)
+    start=len(objects)
     if upto(2):box('Hollow supply crate boards',(0,.5,0),(.475,.5,.475),wood_mat,.018)
     for side in [-1,1] if upto(1) else []:
         for axis in [-1,1]:
@@ -634,17 +569,13 @@ for x,z in [(7.5,-107.5),(7.5,-106.3),(6.3,-106.9),(5.5,-119.5)]:
         if upto(0):
             for xx in [-.43,.43]:
                 for yy in [.14,.86]:box('Hollow crate iron nail',(xx,yy,side*.495),(.018,.018,.005),iron)
-    farm_place(start,solid_start,x,z,0)
+    farm_place(start,x,z,0)
 
 # The north-side hideout follows the low cave shoulder, leaving a six-metre gate.
-# Decorative log tips are separate from the closed low-detail collision prisms.
 PIECE='redbrand'
 for segment in camp['palisades']:
     ax,az=segment['from'];bx,bz=segment['to'];base=camp['base']
-    dx,dz=bx-ax,bz-az;length=math.hypot(dx,dz);nx,nz=-dz/length*.16,dx/length*.16
-    outline=[(ax+nx,az+nz),(bx+nx,bz+nz),(bx-nx,bz-nz),(ax-nx,az-nz)]
-    vs=[(x,y,z) for y in [base-.15,base+2.25] for x,z in outline]
-    solid_record(segment['id'],vs,BOX_FACES)
+    dx,dz=bx-ax,bz-az;length=math.hypot(dx,dz)
     count=math.ceil(length/.28)
     if LEVEL>=2:
         stockade_run('Redbrand stockade run',(ax,az),(bx,bz),.155,base-.15,base+2.05,.28,count+1 if LEVEL==2 else math.ceil((count+1)/3),wood_mat)
@@ -658,14 +589,7 @@ for segment in camp['palisades']:
             sharpened_log('Redbrand sharpened stockade',(x,base-.15,z),.155,height,.28,wood_mat,7)
     if upto(2):
         for y in [base+.6,base+1.6]:beam('Redbrand stockade binding rail',(ax,y,az),(bx,y,bz),.065,wood_mat)
-# Reuse the game's animated fire and light. This preview is intentionally outside the
-# exported static bundle, so it cannot duplicate the shared presentation flame/ring.
-x,z=camp['fire']['at'];base=camp['base'];n=12
-vs=[(x+.65*math.sin(i*math.tau/n),y,z+.65*math.cos(i*math.tau/n)) for y in [base-.05,base+.15] for i in range(n)]
-fs=[tuple(range(n-1,-1,-1)),tuple(range(n,2*n))]+[(i,(i+1)%n,(i+1)%n+n,i+n) for i in range(n)]
-solid_record(camp['fire']['id'],vs,fs)
-preview_fire=mesh('Redbrand campfire authoring preview',vs,fs,stone_mat)
-objects.remove(preview_fire)
+# The shared presentation draws the campfire, its flame and its stone ring: it is deliberately not in this bundle.
 
 # The deeper public-cave threshold stays sealed. Dress its unchanged solid footprint with
 # closed oak boards and heavy braces, rather than suggesting an open continuation.
@@ -734,12 +658,6 @@ for south in [False,True]:
         plank=mesh('Brook sloped approach plank',board,BOX_FACES,wood_mat)
         bridge_grain(plank,(1,0,0))
     if upto(2):box('Brook bedded stone sill',(0,-.12,36 if south else 28),(1.52,.12,.12),stone_mat,.02)
-
-# The fern bed north of the north wall is the old-growth kit's ferns now, placed as world
-# dressing (content/greyhaven/dressing/outpost.json, #1742).
-
-# Short brook turf is shared instanced presentation geometry. The former isolated
-# garden/bank blade clumps are removed from this static architecture bundle.
 
 # Apply bevels and join each piece by material for compact, standard static glTFs, the
 # materials in one order (the coarser levels lack only some of them).
@@ -821,29 +739,4 @@ assets[0]['attachments']=[dict(name='greyhaven-fort-descriptor',path='descriptor
     byteLength=len(data),sha256=hashlib.sha256(data).hexdigest())]
 manifest=dict(assets=assets,authoring='content/greyhaven/authoring/fortifications.py',license='MIT',coordinateSystem='right-handed-y-up',unit='metre')
 (OUT/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
-# The basin crags (65030-65032), basin buttresses (65094-65102), brook spurs (65128-65136) and
-# Stillwater shore rocks (65070-65093) are world dressing now (#683):
-# content/greyhaven/dressing/vale.json places the crag kit's outcrops and talus. collision.py
-# generates their collision, and this bundle's, from the art: rerun it after this script.
 for asset in assets:print('Authored',asset['key'],asset['variant'],asset['observations']['triangles'],'triangles')
-
-# Authoring-only preview of the existing shared animated sail assembly; excluded from glTF.
-# The game keeps Motion::Sail and reduced-motion behaviour in mmorpg-presentation.
-preview_name='Millbrook sails - game animation preview'
-old=bpy.data.collections.get(preview_name)
-if old:
-    for obj in list(old.objects):bpy.data.objects.remove(obj,do_unlink=True)
-    bpy.data.collections.remove(old)
-collection=bpy.data.collections.new(preview_name);bpy.context.scene.collection.children.link(collection)
-canvas=flat('sail linen preview',(.65,.58,.44))
-start,solid_start=len(objects),len(collision)
-box('Mill animated hub preview',(0,8.9,2.85),(.32,.32,.22),wood_mat)
-for arm in range(4):
-    a=arm*math.pi/2;begin=len(objects)
-    box('Mill sail spar preview',(0,12.0,2.90),(.1,3.1,.1),wood_mat)
-    box('Mill sail linen preview',(.62,12.5,2.93),(.5,2.3,.03),canvas)
-    for y in [1.6,2.8,4.,5.2]:box('Mill sail lath preview',(.62,8.9+y,2.97),(.56,.04,.03),wood_mat)
-    for obj in objects[begin:]:
-        for v in obj.data.vertices:
-            x,y=v.co.x,v.co.z-8.9;v.co.x=x*math.cos(a)-y*math.sin(a);v.co.z=8.9+x*math.sin(a)+y*math.cos(a)
-farm_place(start,solid_start,88,21,2)

@@ -14,6 +14,8 @@
 //! the body on the ground at the origin; lengths are shares of the body's height. Angles are
 //! degrees. The world is metres. Sine and cosine are `libm`'s, so every host solves alike.
 
+use serde::Deserialize;
+
 /// A point or direction.
 pub type V = [f32; 3];
 
@@ -100,7 +102,8 @@ impl Patch {
 }
 
 /// How a pose is approached.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, PartialEq)]
+#[serde(rename_all = "kebab-case")]
 pub enum Ease {
     #[default]
     Linear,
@@ -431,7 +434,8 @@ impl Stand {
 pub const REFERENCE_HEIGHT: f32 = 1.8;
 
 /// What a weapon is on the skeleton.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq)]
+#[serde(rename_all = "kebab-case")]
 pub enum GearKind {
     Blade,
     Axe,
@@ -444,6 +448,7 @@ pub enum GearKind {
     /// Held upright in the off hand, drawn with the main hand: a shot leaves the off hand.
     Bow,
     /// Empty hands: the weapon's line has no length and lies in the main hand.
+    #[serde(rename = "fists")]
     None,
 }
 
@@ -466,7 +471,8 @@ pub struct Gear {
 }
 
 /// Which limb a motion strikes with.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, PartialEq)]
+#[serde(rename_all = "kebab-case")]
 pub enum Limb {
     /// The weapon in the main hand.
     #[default]
@@ -555,7 +561,7 @@ const SHIELD_RADIUS: f32 = 0.32;
 /// The body in `pose` where `stand` puts it, holding `gear`.
 #[must_use]
 pub fn parts(pose: &Channels, stand: &Stand, gear: &Gear) -> Parts {
-    let grip = gear.two_handed.then(|| gear.off_grip / stand.height);
+    let grip = gear.two_handed.then_some(gear.off_grip / stand.height);
     let skeleton = solve(pose, grip);
     equipped(&skeleton, stand, gear)
 }

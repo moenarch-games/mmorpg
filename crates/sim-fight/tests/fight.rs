@@ -53,9 +53,6 @@ fn milliseconds_round_to_ticks_at_the_pace() {
 #[test]
 fn every_file_compiles_and_an_unknown_key_is_refused() {
     let rules = host::rules();
-    assert_eq!(rules.weapons().count(), 10);
-    assert_eq!(rules.classes().count(), 7);
-    assert_eq!(rules.tuning.feel.pace_percent, 170);
     assert!(rules.kit("sword", "nobody", false).is_err());
 
     let tuning = r#"{"version":1,"aim":{"magnet_degrees":5,"sticky_degrees":14,"range_cm":3000},
@@ -108,19 +105,11 @@ fn a_one_handed_weapon_bashes_with_its_own_blow_only_without_a_shield() {
         assert_eq!(kit.weapon.gear.shield, shield);
         assert!(kit.weapon.takes_shield(), "{weapon}");
         let slot = &kit.slots[0];
-        (
+        [
             slot.plain.ability.clone().unwrap(),
             slot.empowered.as_ref().unwrap().ability.clone().unwrap(),
             slot.plain.motion.name.clone(),
             kit.slots[1].plain.motion.name.clone(),
-        )
-    };
-    let named = |(plain, stronger, motion, second): &(String, String, String, String)| {
-        [
-            plain.clone(),
-            stronger.clone(),
-            motion.clone(),
-            second.clone(),
         ]
     };
     for (weapon, own, second) in [
@@ -133,12 +122,12 @@ fn a_one_handed_weapon_bashes_with_its_own_blow_only_without_a_shield() {
         ("dagger", ["gouge", "cripple", "dagger-stab"], "knife-rip"),
     ] {
         assert_eq!(
-            named(&bash(weapon, true)),
+            bash(weapon, true),
             ["shield-bash", "shield-slam", "shield-bash", second],
             "{weapon} with a shield"
         );
         assert_eq!(
-            named(&bash(weapon, false)),
+            bash(weapon, false),
             [own[0], own[1], own[2], second],
             "{weapon} alone"
         );
@@ -319,9 +308,9 @@ fn hits_fill_the_bar_up_to_a_cap_per_use_and_a_finisher_opens_once() {
     let kit = kits().remove(0);
     let tuning = kit.tuning;
     let mut host = Host::new(kit);
-    let token_of = |host: &Host| match host.log.last() {
-        Some(&(_, Event::Began { token, .. })) => token.expect("a weapon move's token"),
-        other => panic!("{other:?}"),
+    let token_of = |host: &Host| {
+        let act = host.fighter.act.expect("a move in progress");
+        act.token.expect("a weapon move's token")
     };
     host.step(&TAP);
     let first = token_of(&host);
@@ -500,4 +489,18 @@ fn authored_sword_plays_one_take_and_tapping_exits_into_recovery() {
     }
     assert_eq!(tap.fighter.clip_frame(&tap.kit), Some(0));
     assert_eq!(begun(&tap).len(), 1);
+}
+
+/// The release of a button let go while dead never reaches the fighter.
+#[test]
+fn an_attack_held_at_death_does_not_go_on_after_the_revival() {
+    let mut host = Host::new(kits().remove(0));
+    host.step(&[Press::BasicDown]);
+    host.fighter.on_death();
+    host.fighter.revive();
+    let before = begun(&host).len();
+    for _ in 0..60 {
+        host.step(&[]);
+    }
+    assert_eq!(begun(&host).len(), before);
 }

@@ -5,13 +5,11 @@
 //! lives here; each authored zone is its own submodule.
 
 pub mod combat_feel;
+pub mod combat_tuning;
 pub(crate) mod entries;
 pub mod feel;
 pub mod fight;
-pub mod greyhaven_vale;
 pub mod incidents;
-pub mod redbrand_depths;
-pub mod seam_test;
 pub mod sources;
 mod units;
 mod zone_content;
@@ -220,14 +218,10 @@ fn validate_spawn_grid(grid: SpawnGrid, colliders: &[StaticCollider]) -> Result<
             "spawn grid needs columns and non-overlapping slots",
         ));
     }
-    // The slots in order up to the first that fails on its own (overflow or range), whose error
-    // stands only if no earlier slot overlaps a collider, as when every slot was checked in turn.
     let mut centers = Vec::with_capacity(MAX_PLAYERS_PER_ZONE);
-    let mut failure = None;
     for slot in 0..MAX_PLAYERS_PER_ZONE {
         let Some(feet) = u16::try_from(slot).ok().and_then(|slot| grid.feet(slot)) else {
-            failure = Some("spawn grid overflows");
-            break;
+            return Err(ZoneError::new("spawn grid overflows"));
         };
         let center = [feet[0], body[1], feet[2]];
         let inside = (0..3).all(|axis| {
@@ -240,8 +234,9 @@ fn validate_spawn_grid(grid: SpawnGrid, colliders: &[StaticCollider]) -> Result<
             within_content_range(min) && within_content_range(max)
         });
         if !inside {
-            failure = Some("spawn slot lies outside the content coordinate range");
-            break;
+            return Err(ZoneError::new(
+                "spawn slot lies outside the content coordinate range",
+            ));
         }
         centers.push(center.map(i64::from));
     }
@@ -278,5 +273,5 @@ fn validate_spawn_grid(grid: SpawnGrid, colliders: &[StaticCollider]) -> Result<
             return Err(ZoneError::new("spawn slot overlaps a static collider"));
         }
     }
-    failure.map_or(Ok(()), |message| Err(ZoneError::new(message)))
+    Ok(())
 }

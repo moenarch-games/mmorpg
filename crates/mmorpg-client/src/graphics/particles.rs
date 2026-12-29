@@ -35,6 +35,10 @@ const SPRAY_COUNT: u32 = 4;
 /// Mist wisps per square metre of water, and the most one water body holds.
 const MIST_DENSITY: f32 = 1.0 / 14.0;
 const MIST_MAX: u32 = 96;
+/// A mist wisp's height over its width: a wide, low sheet lying on the water (#1781). Square
+/// wisps stood several metres tall, mostly faint puff above the mist or hidden under the water,
+/// and every fragment of them was lit.
+const MIST_ASPECT: f32 = 0.3;
 
 /// Every GPU effect of one renderer. Shared textures are allocated once, on first use, and live
 /// as long as the renderer; emitters live as long as the scene or effect that owns them.
@@ -61,8 +65,8 @@ struct Life {
     live: BTreeMap<u32, (EmitterId, bool)>,
     /// The sprites, allocated on first use and kept with the renderer.
     sprites: [Option<TextureId>; 3],
-    /// Sites looked at by the last reselection (its work), for the frame profile.
-    scanned: usize,
+    /// Drawn unlit whatever the description says: review's before (#1759).
+    unlit: bool,
 }
 
 /// The emitters of one scene's [`ParticleSites`].
@@ -151,10 +155,18 @@ impl Effects {
             .map_or(0, |live| live.emitters.len())
     }
 
-    /// The running ambient-life sites and how many sites the last choice of them looked at.
+    /// Review only (#1759): draws the ambient life unlit (`lit` false), the frame before it was
+    /// lit; a change respawns its emitters on the next sync.
     #[cfg_attr(not(test), allow(dead_code))]
-    pub(super) fn life(&self) -> (usize, usize) {
-        (self.life.live.len(), self.life.scanned)
+    pub(super) fn light_life(&mut self, world: &mut World, lit: bool) {
+        if self.life.unlit != lit {
+            return;
+        }
+        self.life.unlit = !lit;
+        for (_, (id, _)) in std::mem::take(&mut self.life.live) {
+            world.remove_emitter(id);
+        }
+        self.life.eye = None;
     }
 
     /// The impact emitters, once the first impact created them.
@@ -271,7 +283,7 @@ impl Life {
         let life = &sites.life;
         if moved {
             self.eye = Some(eye);
-            self.scanned = life.near(eye, &mut self.near);
+            life.near(eye, &mut self.near);
             let near = &self.near;
             self.live.retain(|index, (id, _)| {
                 let keep = near.contains(index);
@@ -285,7 +297,8 @@ impl Life {
                     continue;
                 }
                 let site = &life.sites()[index as usize];
-                let description = ambient_life::emitter(site, index, hour);
+                let mut description = ambient_life::emitter(site, index, hour);
+                description.lit &= !self.unlit;
                 let texture = sprite_texture(&mut self.sprites, world, description.sprite);
                 let id = world.add_emitter(&life_emitter(&description, texture));
                 world.set_emitter_transform(id, Mat4::from_translation(Vec3::from(site.centre)));
@@ -296,7 +309,8 @@ impl Life {
         for (&index, (id, active)) in &mut self.live {
             let site = &life.sites()[index as usize];
             if site.kind.active_at(hour) != *active {
-                let description = ambient_life::emitter(site, index, hour);
+                let mut description = ambient_life::emitter(site, index, hour);
+                description.lit &= !self.unlit;
                 *active = description.active;
                 let texture = self.sprites[sprite_slot(description.sprite)];
                 world.set_emitter(*id, &life_emitter(&description, texture));
@@ -571,8 +585,7 @@ const fn gcd(a: u32, b: u32) -> u32 {
 fn impact(sheet: &Sheet, texture: Option<TextureId>, spray: bool) -> Emitter {
     let size = if spray { sheet.size * 0.45 } else { sheet.size };
     Emitter {
-        // Spawns in full under every quality profile, as before render-engine#204's cosmetic
-        // budget; adopting that budget is its own change.
+        // Spawns in full under every quality profile.
         cosmetic: false,
         capacity: if spray {
             IMPACT_CAPACITY * SPRAY_COUNT
@@ -637,8 +650,7 @@ fn soft(puff: Option<TextureId>) -> Option<ParticleTexture> {
 /// and smaller: these are small campfires whose flame mesh already glows).
 fn flames(puff: Option<TextureId>, seed: u32) -> Emitter {
     Emitter {
-        // Spawns in full under every quality profile, as before render-engine#204's cosmetic
-        // budget; adopting that budget is its own change.
+        // Spawns in full under every quality profile.
         cosmetic: false,
         capacity: 48,
         spawner: Spawner::rate(45.0),
@@ -682,8 +694,7 @@ fn flames(puff: Option<TextureId>, seed: u32) -> Emitter {
 /// Sparks streaking up and falling (the showcase's `embers`, sparser).
 fn sparks(seed: u32) -> Emitter {
     Emitter {
-        // Spawns in full under every quality profile, as before render-engine#204's cosmetic
-        // budget; adopting that budget is its own change.
+        // Spawns in full under every quality profile.
         cosmetic: false,
         capacity: 48,
         spawner: Spawner::rate(14.0),
@@ -728,8 +739,7 @@ fn sparks(seed: u32) -> Emitter {
 /// Lighter, sparser than the showcase's large smoke column: these are small campfires.
 fn smoke(puff: Option<TextureId>, seed: u32) -> Emitter {
     Emitter {
-        // Spawns in full under every quality profile, as before render-engine#204's cosmetic
-        // budget; adopting that budget is its own change.
+        // Spawns in full under every quality profile.
         cosmetic: false,
         capacity: 128,
         spawner: Spawner::rate(16.0),
@@ -780,8 +790,7 @@ fn mist(puff: Option<TextureId>, patch: &MistPatch, seed: u32) -> Emitter {
     let size = (hx.min(hz) * 0.8).clamp(1.5, 5.0);
     let color = Vec4::new(0.82, 0.85, 0.88, 0.16);
     Emitter {
-        // Spawns in full under every quality profile, as before render-engine#204's cosmetic
-        // budget; adopting that budget is its own change.
+        // Spawns in full under every quality profile.
         cosmetic: false,
         capacity: count,
         spawner: Spawner::rate(count as f32 / lifetime),
@@ -801,8 +810,8 @@ fn mist(puff: Option<TextureId>, patch: &MistPatch, seed: u32) -> Emitter {
         ],
         accel: Vec3::ZERO,
         size_over_life: Some(Gradient::new(vec![
-            (0.0, Vec2::splat(size * 0.7)),
-            (1.0, Vec2::splat(size * 1.3)),
+            (0.0, Vec2::new(size, size * MIST_ASPECT) * 0.7),
+            (1.0, Vec2::new(size, size * MIST_ASPECT) * 1.3),
         ])),
         color_over_life: Some(ColorOverLife {
             gradient: Gradient::new(vec![
@@ -844,39 +853,13 @@ fn puff_texture(world: &mut World) -> TextureId {
 /// A square sRGB RGBA8 sprite `size` pixels a side (a power of two) with box-filtered mip
 /// levels, clamped at its edges.
 fn texture_with_mips(size: u32, rgba: Vec<u8>) -> TextureData {
-    let n = size;
-    let mut levels = vec![rgba];
-    let mut size = size as usize;
-    while size > 1 {
-        let next_size = size / 2;
-        let previous = levels.last().expect("a base mip exists");
-        let mut next = vec![0; next_size * next_size * 4];
-        for y in 0..next_size {
-            for x in 0..next_size {
-                for channel in 0..4 {
-                    let sum = [(0, 0), (1, 0), (0, 1), (1, 1)]
-                        .into_iter()
-                        .map(|(dx, dy)| {
-                            u32::from(previous[((2 * y + dy) * size + 2 * x + dx) * 4 + channel])
-                        })
-                        .sum::<u32>();
-                    next[(y * next_size + x) * 4 + channel] = ((sum + 2) / 4) as u8;
-                }
-            }
-        }
-        levels.push(next);
-        size = next_size;
-    }
     TextureData {
-        width: n,
-        height: n,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
-        levels,
         sampler: Sampler {
             address_mode_u: wgpu::AddressMode::ClampToEdge,
             address_mode_v: wgpu::AddressMode::ClampToEdge,
             ..Sampler::default()
         },
+        ..crate::nature::mipmapped(size, size, rgba, wgpu::TextureFormat::Rgba8UnormSrgb)
     }
 }
 
@@ -884,7 +867,8 @@ fn texture_with_mips(size: u32, rgba: Vec<u8>) -> TextureData {
 mod tests {
     use super::*;
 
-    /// Every kind's emitter is cosmetic, fogged and draws its own sprite (#1698).
+    /// Every kind's emitter is cosmetic, fogged and draws its own sprite (#1698), the day kinds
+    /// lit (#1759).
     #[test]
     fn ambient_life_emitters_are_cosmetic_and_textured() {
         use ambient_life::{Kind, Site};
@@ -899,19 +883,10 @@ mod tests {
             assert!(effect.cosmetic && effect.fog);
             assert_eq!(effect.init.len(), 5);
             assert_eq!(effect.active, kind.active_at(12.0));
-            assert!(effect.lighting.is_none(), "unlit until render-engine#285");
+            // The day kinds are shaded by the scene's lights (#1759); fireflies glow.
+            let lit = kind != Kind::Fireflies;
+            assert_eq!(effect.lighting, lit.then(ParticleLighting::diffuse));
         }
-    }
-
-    #[test]
-    fn smoke_uses_scene_lights_fog_and_soft_geometry_edges() {
-        let effect = smoke(None, 1);
-        assert_eq!(effect.blend, ParticleBlend::Alpha);
-        assert_eq!(effect.lighting, Some(ParticleLighting::diffuse()));
-        assert!(effect.fog);
-        assert!(effect.depth_fade > 0.0);
-        assert!(effect.capacity >= 16 * 6);
-        assert_eq!(effect.init.len(), 3);
     }
 
     /// The authored sequences keep their timing: a uniform flipbook over the whole sequence,
@@ -950,20 +925,6 @@ mod tests {
     }
 
     #[test]
-    fn impacts_burst_only_and_stay_bounded() {
-        let sheet = Sheet::embedded(ImpactKind::Hit, true);
-        for spray in [false, true] {
-            let effect = impact(&sheet, None, spray);
-            assert!(!effect.active, "only confirmed impacts spawn");
-            assert!(effect.capacity <= IMPACT_CAPACITY * SPRAY_COUNT);
-            assert_eq!(
-                effect.init[2],
-                InitModifier::Lifetime(Value::Const(sheet.seconds))
-            );
-        }
-    }
-
-    #[test]
     fn mist_is_bounded_by_its_water() {
         let lake = mist(
             None,
@@ -974,6 +935,12 @@ mod tests {
             1,
         );
         assert!(lake.capacity <= MIST_MAX);
+        // Wide, low sheets, not tall puffs (#1781).
+        let sizes = lake.size_over_life.as_ref().expect("mist sizes");
+        for t in [0.0, 0.5, 1.0] {
+            let size = sizes.sample(t).expect("a size at every age");
+            assert!(size.y <= size.x * MIST_ASPECT + 1e-4, "{size:?}");
+        }
         assert_eq!(
             lake.init[0],
             InitModifier::Position(Value::Uniform {

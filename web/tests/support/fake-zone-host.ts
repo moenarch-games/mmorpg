@@ -58,15 +58,8 @@ export class ManualClock implements SessionClock {
 }
 
 export const TICK_MS = 1_000 / TICK_HZ;
-/**
- * Command payload lengths by tag (chat, tag 16, carries its own text length): move, jump, select target, start and stop attack, release
- * spirit, move item, loot, use ability, cancel cast, choose class, equip and unequip item, buy and sell item, emote, and accept,
- * complete and abandon quest, directed strike, guard, use door, repair and rise.
- */
-const COMMAND_LENGTHS = new Map([
-  [1, 6], [2, 2], [3, 7], [4, 6], [6, 2], [7, 6], [8, 14], [9, 11], [10, 2], [11, 4], [12, 3], [13, 3],
-  [14, 12], [15, 12], [17, 3], [18, 10], [19, 11], [20, 6], [21, 10], [22, 3], [23, 7], [24, 6], [25, 3],
-]);
+/** Payload lengths by tag of the commands the tests send. */
+const COMMAND_LENGTHS = new Map([[1, 6], [2, 2], [3, 7], [4, 6], [6, 2], [11, 4], [15, 12]]);
 /**
  * Wraps a command with the sheet revisions the client holds (#544, #882): a `u16` held mask, then a `u32` revision per
  * held sheet (#897).
@@ -74,7 +67,7 @@ const COMMAND_LENGTHS = new Map([
 const ACKNOWLEDGED_TAG = 31;
 
 /** The command inside an acknowledgement, which every online command arrives in. */
-function unwrapAcknowledged(payload: Uint8Array): Uint8Array {
+export function unwrapAcknowledged(payload: Uint8Array): Uint8Array {
   if (payload[1] !== ACKNOWLEDGED_TAG) {
     return payload;
   }
@@ -118,14 +111,11 @@ type HostLink = {
 };
 
 export type FakeZoneHostOptions = {
-  zoneId?: number;
   contentRevision?: bigint;
   /** Ticks a disconnected player keeps its unit and resume token (game-server's reconnect grace). */
   graceTicks?: bigint;
   /** The connection's datagram budget; larger snapshot frames are fragmented. */
   datagramBytes?: number;
-  prefix?: string;
-  origin?: string;
 };
 
 /**
@@ -142,13 +132,11 @@ export type FakeZoneHostOptions = {
  */
 export class FakeZoneHost {
   readonly clock: ManualClock;
-  readonly zoneId: number;
+  readonly zoneId = 1;
   /** The revision the host's projections carry; tests change it to simulate a different build. */
   contentRevision: bigint;
   readonly graceTicks: bigint;
   datagramBytes: number;
-  readonly #prefix: string;
-  readonly #origin: string;
   tick = 0n;
   /** While set, admissions and resumes are refused at the handshake. */
   refuseSessions = false;
@@ -167,16 +155,13 @@ export class FakeZoneHost {
 
   constructor(clock: ManualClock, options: FakeZoneHostOptions = {}) {
     this.clock = clock;
-    this.zoneId = options.zoneId ?? 1;
     this.contentRevision = options.contentRevision ?? 2n;
     this.graceTicks = options.graceTicks ?? 0n;
     this.datagramBytes = options.datagramBytes ?? 1_200;
-    this.#prefix = options.prefix ?? "/game";
-    this.#origin = options.origin ?? "https://127.0.0.1:4433";
   }
 
   get url(): string {
-    return `${this.#origin}${this.#prefix}/matches/zone-${this.zoneId}`;
+    return `https://127.0.0.1:4433/game/matches/zone-${this.zoneId}`;
   }
 
   /** Ticks at `TICK_HZ` on the clock until `stop`. */

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One real two-browser Battle Royale fight, result and between-life edit/next match.
 
-Build web/dist and pass the pinned battle-royale-host executable with --host.
+Build web/dist and pass the matching battle-royale-host executable with --host.
 Reuses the online smoke's certificate, disposable ports and static-file handler.
 """
 from __future__ import annotations
@@ -16,30 +16,27 @@ import socket
 import subprocess
 import sys
 import tempfile
-import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-from harness import ROOT, SOFTWARE_GL_FLAGS, free_port, serve_dist
+from harness import ROOT, SOFTWARE_GL_FLAGS, free_port, serve_dist, start_process, wait_ready
 HELPERS = runpy.run_path(str(ROOT / "scripts" / "smoke-browser-online.py"))
 ARTIFACTS = ROOT / "artifacts" / "browser-battle-royale"
 SOURCE = "window.__valeDebug.worldSource()"
-# Signed yaw units (65536 per turn) from the viewer's facing to its selected target.
-AIM_ERROR = f"""(() => {{
+# Signed yaw units (65536 per turn) from the viewer's facing to the other player.
+AIM_ERROR = f"""opponent => {{
   const p = {SOURCE}.latestProjection();
   const u = p.units;
   const self = u.find("player", p.viewerId);
-  const target = u.indexOf(p.viewer.target);
+  const target = u.find("player", opponent);
   const bearing = Math.atan2(u.x(target) - u.x(self), u.z(target) - u.z(self)) / (2 * Math.PI) * 65536;
   return ((Math.round(bearing - u.facing(self)) % 65536) + 98304) % 65536 - 32768;
-}})()"""
+}}"""
 
 
-def face_target(page):
+def face_target(page, opponent):
     """Turns the character toward its target with a right drag, as a player does (#517 free aim)."""
     page.mouse.move(800, 500)
     page.mouse.down(button="right")
@@ -47,7 +44,7 @@ def face_target(page):
         x = 800.0
         units_per_pixel = None
         for _ in range(30):
-            error = page.evaluate(AIM_ERROR)
+            error = page.evaluate(AIM_ERROR, opponent)
             if abs(error) < 1200:
                 return
             if units_per_pixel is None:
@@ -58,15 +55,17 @@ def face_target(page):
             x += step
             page.mouse.move(x, 500, steps=4)
             page.wait_for_timeout(150)
-            turned = before - page.evaluate(AIM_ERROR)
+            turned = before - page.evaluate(AIM_ERROR, opponent)
             if abs(turned) > 50:
                 units_per_pixel = turned / step
-        raise AssertionError(f"could not face the target: {page.evaluate(AIM_ERROR)} yaw units off")
+        raise AssertionError(f"could not face the target: {page.evaluate(AIM_ERROR, opponent)} yaw units off")
     finally:
         page.mouse.up(button="right")
 
 
 def run(host_binary: Path):
+    subprocess.run(["bun", str(ROOT / "web/scripts/arena-wire.ts"), "dist", str(host_binary.resolve())],
+                   check=True, timeout=30)
     ARTIFACTS.mkdir(parents=True, exist_ok=True)
     with ExitStack() as cleanup:
         directory = cleanup.enter_context(tempfile.TemporaryDirectory(prefix="mmorpg-arena-smoke-"))
@@ -79,35 +78,15 @@ def run(host_binary: Path):
                            BATTLE_ROYALE_STATUS_PORT=str(status_port), BATTLE_ROYALE_CERT_PEM=str(certificate),
                            BATTLE_ROYALE_KEY_PEM=str(key), BATTLE_ROYALE_ROUTE_PREFIX="/game",
                            BATTLE_ROYALE_RECONNECT_GRACE_TICKS="300", BATTLE_ROYALE_DRAIN_GRACE_MS="0")
-        log = cleanup.enter_context((ARTIFACTS / "host.log").open("w"))
-        host = subprocess.Popen([str(host_binary.resolve())], env=environment, stdout=log, stderr=subprocess.STDOUT)
-        def stop():
-            if host.poll() is None:
-                host.terminate()
-                try:
-                    host.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    host.kill()
-                    host.wait()
-        cleanup.callback(stop)
-        deadline = time.monotonic() + 30
-        while True:
-            if host.poll() is not None:
-                raise RuntimeError("Battle Royale host exited; see artifacts/browser-battle-royale/host.log")
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{status_port}/readyz", timeout=1):
-                    break
-            except (urllib.error.URLError, OSError):
-                if time.monotonic() > deadline:
-                    raise RuntimeError("Battle Royale host did not become ready") from None
-                time.sleep(.1)
+        host = start_process(cleanup, ARTIFACTS, "host", [str(host_binary.resolve())], environment)
+        wait_ready(host, status_port, "Battle Royale host (log artifacts/browser-battle-royale/host.log)")
         server = serve_dist()
         cleanup.callback(lambda: (server.shutdown(), server.server_close(), server.thread.join()))
         route = f"https://127.0.0.1:{transport_port}/game/matches/br-0000000000000001"
         url = server.url + "?" + urllib.parse.urlencode(
             {"debug": "", "activity": "battle-royale", "arenaServer": route, "certHash": certificate_hash})
         playwright = cleanup.enter_context(sync_playwright())
-        browser = playwright.chromium.launch(args=SOFTWARE_GL_FLAGS)
+        browser = playwright.chromium.launch(args=SOFTWARE_GL_FLAGS if HELPERS["SOFTWARE"] else HELPERS["GPU_ARGS"])
         cleanup.callback(browser.close)
         pages = []
         errors = []
@@ -132,13 +111,18 @@ def run(host_binary: Path):
             page.wait_for_function(
                 f"{SOURCE}.predicted && {SOURCE}.hitRewind === false && {SOURCE}.shown().ownBody !== null")
         first.locator("#world").focus()
-        first.keyboard.press("Tab")
-        first.wait_for_function(f"{SOURCE}.latestProjection()?.viewer.target?.kind === 'player'")
+        # Tab no longer selects (#1320). Draw the weapon and aim the bolt at the
+        # other player's projected body, using the live controller for all input.
+        opponent = second.evaluate(f"{SOURCE}.latestProjection().viewerId")
+        first.wait_for_function(f"id => {SOURCE}.latestProjection().units.find('player', id) >= 0", arg=opponent)
+        if not first.evaluate(f"{SOURCE}.latestProjection().viewer.weaponDrawn"):
+            first.keyboard.press("h")
+        first.wait_for_function(f"{SOURCE}.latestProjection().viewer.weaponDrawn")
         initial = second.evaluate(f"{SOURCE}.latestProjection().viewer.health")
         first.mouse.move(1000, 600)
         first.mouse.wheel(0, 600)
-        face_target(first)
-        first.wait_for_function(f"{SOURCE}.latestProjection()?.viewer.target?.kind === 'player'")
+        face_target(first, opponent)
+        first.locator("#world").focus()
         first.keyboard.press("1")
         second.wait_for_function(f"{SOURCE}.latestProjection()?.viewer.health < {initial}", timeout=10_000)
         first.screenshot(path=str(ARTIFACTS / "pvp-hit.png"))
@@ -178,6 +162,6 @@ def run(host_binary: Path):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host", type=Path, required=True, help="built battle-royale-host at the documented compatible pin")
+    parser.add_argument("--host", type=Path, required=True, help="built battle-royale-host from the compatible checkout")
     args = parser.parse_args()
     run(args.host)

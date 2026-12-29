@@ -19,17 +19,17 @@
 
 use std::collections::BTreeMap;
 
-use mmorpg_characters::{EntryBackend, EntryChange, LeaseHolder, StoreError};
-use mmorpg_core::greyhaven_vale::{inn, structures};
-use mmorpg_core::{CharacterId, ClassChoice, PlayerClass, Sex, ZoneCommand, ZoneEvent};
+use mmorpg_characters::{LeaseHolder, MemoryEntries};
+use mmorpg_core::rng::{FNV1A, fnv1a};
+use mmorpg_core::{Appearance, CharacterId, ClassChoice, PlayerClass, Sex, ZoneCommand, ZoneEvent};
+use mmorpg_greyhaven::greyhaven_vale::{inn, structures};
 use mmorpg_protocol::{decode_snapshot, encode_command};
 use mmorpg_wasm::host::{LOCAL_ZONE_ID, LocalZoneHost};
 
 /// Walk east through the spawn plaza to pass south of the lower market, then turn toward the
 /// smithy crates from open ground. For the second shot, step north until the inn lies
 /// between the caster and the remaining crate (#517: missiles fly where the caster faces). The
-/// walk's start and stop ramps (#1763) leave the caster short of where an instant walk stood,
-/// so the last leg starts 5 ticks earlier than it did, putting the inn's west wall in the way.
+/// ticks allow for the walk's start and stop ramps (#1763, content/feel/movement.json).
 const MOVES: [(u64, i8, u16); 5] = [
     (0, 1, 16_384),
     (100, 1, 24_576),
@@ -44,28 +44,6 @@ const FIREBOLT: u32 = 9;
 const TICKS: u64 = 520;
 /// When set, the path this test writes the native digest to (16 hex digits and a newline).
 const DIGEST_OUT: &str = "MMORPG_SIGHT_DIGEST_OUT";
-
-#[derive(Default)]
-struct Memory(BTreeMap<String, Vec<u8>>);
-
-impl EntryBackend for Memory {
-    fn read(&self, id: &CharacterId) -> Result<Option<Vec<u8>>, StoreError> {
-        Ok(self.0.get(id.as_str()).cloned())
-    }
-
-    fn update(&mut self, id: &CharacterId, change: &mut EntryChange<'_>) -> Result<(), StoreError> {
-        let next = change(self.0.get(id.as_str()).map(Vec::as_slice))?;
-        self.0.insert(id.as_str().to_owned(), next);
-        Ok(())
-    }
-}
-
-/// FNV-1a over every byte, 64-bit.
-fn fnv(hash: u64, bytes: &[u8]) -> u64 {
-    bytes.iter().fold(hash, |hash, &byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    })
-}
 
 #[test]
 fn the_sight_session_digest_is_deterministic_and_handed_to_the_browser_build() {
@@ -89,15 +67,16 @@ fn the_sight_session_digest_is_deterministic_and_handed_to_the_browser_build() {
 /// both sight decisions.
 fn sight_session() -> u64 {
     let mut host = LocalZoneHost::new().unwrap();
-    let mut store = mmorpg_characters::CharacterStore::new(Memory::default());
+    let mut store = mmorpg_characters::CharacterStore::new(MemoryEntries::default());
     let player = host
-        .enter(
+        .enter_with_appearance(
             &mut store,
             CharacterId::new("local-1").unwrap(),
             ClassChoice {
                 class: PlayerClass::Arcanist,
                 sex: Sex::Female,
             },
+            Appearance::DEFAULT,
             LeaseHolder {
                 zone_id: LOCAL_ZONE_ID,
                 zone_epoch: 1,
@@ -110,7 +89,7 @@ fn sight_session() -> u64 {
         host.submit(player, sequence, &encode_command(command))
             .unwrap();
     };
-    let mut digest = 0xcbf2_9ce4_8422_2325_u64;
+    let mut digest = FNV1A;
     let (mut struck, mut blocked_hits, mut started) = (0, 0, 0);
     let mut stuck_in_inn = false;
     let (wall_min, wall_max) = structures::walk_in_parts("greyhaven.inn")
@@ -161,7 +140,7 @@ fn sight_session() -> u64 {
             });
         }
         // The whole projection, broken props' debris included (#1109).
-        digest = fnv(digest, &projection);
+        digest = fnv1a(digest, &projection);
         for event in snapshot.events {
             match event {
                 ZoneEvent::CastStarted { .. } => started += 1,
@@ -312,7 +291,7 @@ fn check_coverage(name: &str, seen: &Seen) {
 /// Plays one scripted session and digests every player's projection and the canonical
 /// snapshot (every f32 position and velocity, which projections round) after each tick.
 fn physical_session(session: &Session) -> (u64, Seen) {
-    let mut store = mmorpg_characters::CharacterStore::new(Memory::default());
+    let mut store = mmorpg_characters::CharacterStore::new(MemoryEntries::default());
     let (mut host, players) = match (session.world.as_str(), &session.lab) {
         ("greyhaven", _) => {
             let mut host = LocalZoneHost::new().unwrap();
@@ -329,7 +308,8 @@ fn physical_session(session: &Session) -> (u64, Seen) {
                         zone_id: LOCAL_ZONE_ID,
                         zone_epoch: 1,
                     };
-                    host.enter(&mut store, id, choice, holder).unwrap()
+                    host.enter_with_appearance(&mut store, id, choice, Appearance::DEFAULT, holder)
+                        .unwrap()
                 })
                 .collect();
             (host, players)
@@ -355,7 +335,7 @@ fn physical_session(session: &Session) -> (u64, Seen) {
         }
     };
     let mut sequences = vec![0_u32; players.len()];
-    let mut digest = 0xcbf2_9ce4_8422_2325_u64;
+    let mut digest = FNV1A;
     let start = host.zone().snapshot().unwrap();
     let spawns: BTreeMap<_, _> = start
         .creatures
@@ -377,7 +357,7 @@ fn physical_session(session: &Session) -> (u64, Seen) {
         host.tick().unwrap();
         for &player in &players {
             let projection = host.projection(player).unwrap();
-            digest = fnv(digest, &projection);
+            digest = fnv1a(digest, &projection);
             let mut cone = false;
             for event in decode_snapshot(&projection).unwrap().events {
                 use mmorpg_core::EntityRef::{Creature, Player};
@@ -408,7 +388,7 @@ fn physical_session(session: &Session) -> (u64, Seen) {
             }
         }
         let canonical = mmorpg_wasm::lab_experiment::digest(&host).unwrap();
-        digest = fnv(digest, format!("{canonical:016x}").as_bytes());
+        digest = fnv1a(digest, format!("{canonical:016x}").as_bytes());
         let state = host.zone().snapshot().unwrap();
         for (index, body) in state.players.iter().enumerate() {
             let (low, high) = &mut seen.heights[index];
@@ -418,7 +398,7 @@ fn physical_session(session: &Session) -> (u64, Seen) {
             seen.drift[index] = seen.drift[index].max((body.position[2] - from).abs());
         }
         for boulder in &state.boulders {
-            seen.boulder_pushed += u32::from(boulder.pusher.is_some());
+            seen.boulder_pushed += u32::from(boulder.state.pusher.is_some());
             let at = state
                 .creatures
                 .iter()

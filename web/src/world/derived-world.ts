@@ -70,6 +70,9 @@ export type DerivedWorldMessage =
  * The worker also answers `projection` (#1919), from when its content is in until `stop` (Enter World): the selected
  * character's expected entry projection, a read-only zone copy that blocked the picker for a third of a second on the
  * page. It resolves to null once the worker failed or was stopped, and the page then makes it itself.
+ *
+ * `stop` ends only the projections at once: the entry waits for the five answers, so the worker ends after the last of
+ * them (#1964). One that never got the nature placements ends there, with null for the rest.
  */
 export type DerivedWorld = {
   supplyCached(grids: Uint8Array | null, content: Int32Array | null): void;
@@ -100,7 +103,7 @@ function createWorker(): DerivedWorldWorker | null {
   }
 }
 
-/** Starts the derivation in a worker; the page ends it with `stop`, and a failure ends it too. */
+/** Starts the derivation in a worker; it ends with the page's `stop` and its last answer, or with a failure. */
 export function deriveWorld(module: WebAssembly.Module, create: () => DerivedWorldWorker | null = createWorker): DerivedWorld {
   const worker = create();
   if (!worker) {
@@ -110,15 +113,11 @@ export function deriveWorld(module: WebAssembly.Module, create: () => DerivedWor
       far: Promise.resolve(null), grass: Promise.resolve(null),
     };
   }
-  let ended = false;
+  let stopped = false;
+  let supplied = false;
+  let answered = false;
   let nextProjection = 0;
   const projections = new Map<number, (bytes: Uint8Array | null) => void>();
-  const end = () => {
-    ended = true;
-    worker.terminate();
-    for (const settle of projections.values()) { settle(null); }
-    projections.clear();
-  };
   let settleContent: (value: Int32Array | null) => void = () => {};
   let settleScenery: (value: DerivedScenery | null) => void = () => {};
   let settleScene: (value: DerivedScene | null) => void = () => {};
@@ -129,13 +128,23 @@ export function deriveWorld(module: WebAssembly.Module, create: () => DerivedWor
   const scene = new Promise<DerivedScene | null>((resolve) => { settleScene = resolve; });
   const far = new Promise<DerivedFarLevels | null>((resolve) => { settleFar = resolve; });
   const grass = new Promise<Uint8Array | null>((resolve) => { settleGrass = resolve; });
-  const fail = (message: string) => {
-    console.warn(`Deriving the world in a worker failed; the page derives it instead: ${message}`);
+  const endProjections = () => {
+    stopped = true;
+    for (const settle of projections.values()) { settle(null); }
+    projections.clear();
+  };
+  /** Ends the worker; what it has not answered is null, so nothing waits for it any more. */
+  const end = () => {
+    worker.terminate();
+    endProjections();
     settleContent(null);
     settleScenery(null);
     settleScene(null);
     settleFar(null);
     settleGrass(null);
+  };
+  const fail = (message: string) => {
+    console.warn(`Deriving the world in a worker failed; the page derives it instead: ${message}`);
     end();
   };
   worker.onmessage = ({ data }) => {
@@ -149,7 +158,10 @@ export function deriveWorld(module: WebAssembly.Module, create: () => DerivedWor
     } else if (data.kind === "far") {
       settleFar({ prefix: data.prefix, levels: data.levels });
     } else if (data.kind === "grass") {
+      // The last answer.
       settleGrass(data.grass);
+      answered = true;
+      if (stopped) { end(); }
     } else if (data.kind === "projection") {
       projections.get(data.id)?.(data.bytes);
       projections.delete(data.id);
@@ -164,16 +176,19 @@ export function deriveWorld(module: WebAssembly.Module, create: () => DerivedWor
   worker.postMessage({ kind: "module", module });
   return {
     supplyCached: (grids, content) => { worker.postMessage({ kind: "cached", grids, content }); },
-    supplyNature: (bytes) => { worker.postMessage({ kind: "nature", bytes }); },
+    supplyNature: (bytes) => {
+      supplied = true;
+      worker.postMessage({ kind: "nature", bytes });
+    },
     projection: (request) => {
-      if (ended) { return Promise.resolve(null); }
+      if (stopped) { return Promise.resolve(null); }
       const id = nextProjection++;
       return new Promise<Uint8Array | null>((resolve) => {
         projections.set(id, resolve);
         worker.postMessage({ kind: "projection", id, request });
       });
     },
-    stop: end,
+    stop: () => { if (answered || !supplied) { end(); } else { endProjections(); } },
     content, scenery, scene, far, grass,
   };
 }

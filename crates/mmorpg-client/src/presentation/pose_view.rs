@@ -52,12 +52,7 @@ impl PoseView {
     }
 }
 
-pub(super) type Body = (
-    &'static skinned::Model,
-    Mat4,
-    skinned::Posed,
-    Vec<SceneDraw>,
-);
+pub(super) type Body = (super::UnitModel, Mat4, skinned::Posed, Vec<SceneDraw>);
 
 pub(super) struct HeldUnit {
     source: ImportedUnit,

@@ -22,7 +22,7 @@
   },
   "taskKnowledge": {
     "schemaVersion": 1,
-    "alwaysInstructions": ["README.md", "CONTEXT.md", ".conventions/index.md"],
+    "alwaysInstructions": ["README.md", "CONTEXT.md"],
     "completion": {
       "tier": "full"
     },
@@ -92,6 +92,7 @@
           "web/src/world/unit-presenter.ts",
           "web/src/world/impact-effects.ts",
           "web/src/world/units/ability-presentation.ts",
+          "web/src/world/units/ability-icon.ts",
           "web/src/world/units/combat-hud.ts",
           "web/src/world/units/hud-texts.ts",
           "crates/mmorpg-client-model/src/texts.rs",
@@ -215,8 +216,7 @@
           "web/src/world/units/progression-hud.ts",
           "web/src/world/units/character-pane.ts",
           "web/src/character-selection.ts",
-          "crates/mmorpg-client/src/ui/ability_art.rs",
-          "crates/mmorpg-client/src/hud.rs"
+          "crates/mmorpg-client/src/ui/ability_art.rs"
         ],
         "instructions": ["docs/decisions/atlas.md", "docs/PROGRESSION.md", "docs/INVENTORY.md", "docs/SAVE_LOAD.md"],
         "conventionRefs": ["AGENT-006", "DESIGN-006", "REPO-019", "TEST-001"],
@@ -250,7 +250,7 @@
           "crates/mmorpg-core/src/supply.rs",
           "crates/mmorpg-core/src/cart.rs",
           "crates/mmorpg-core/src/rewards.rs",
-          "crates/mmorpg-core/src/content/greyhaven_vale/quests.rs",
+          "crates/mmorpg-greyhaven/src/greyhaven_vale/quests.rs",
           "content/greyhaven/quests/**",
           "crates/mmorpg-core/tests/zone/quests.rs",
           "crates/mmorpg-core/tests/content/reward_capacity.rs",
@@ -274,7 +274,7 @@
         "examples": [
           { "path": "crates/mmorpg-core/src/quest.rs" },
           { "path": "crates/mmorpg-core/src/npc_quest.rs" },
-          { "path": "crates/mmorpg-core/src/content/greyhaven_vale/quests.rs" },
+          { "path": "crates/mmorpg-greyhaven/src/greyhaven_vale/quests.rs" },
           { "path": "crates/mmorpg-core/src/crossing.rs" },
           { "path": "crates/mmorpg-core/src/rewards.rs" },
           { "path": "content/greyhaven/quests/the-greyhaven-chain.json" },
@@ -299,10 +299,10 @@
           "crates/mmorpg-core/src/patrol.rs",
           "crates/mmorpg-core/src/npc_quest.rs",
           "crates/mmorpg-core/src/vendor.rs",
-          "crates/mmorpg-core/src/content/greyhaven_vale/cart.rs",
-          "crates/mmorpg-core/src/content/greyhaven_vale/crossings.rs",
-          "crates/mmorpg-core/src/content/greyhaven_vale/raid.rs",
-          "crates/mmorpg-core/src/content/greyhaven_vale/hunt.rs",
+          "crates/mmorpg-greyhaven/src/greyhaven_vale/cart.rs",
+          "crates/mmorpg-greyhaven/src/greyhaven_vale/crossings.rs",
+          "crates/mmorpg-greyhaven/src/greyhaven_vale/raid.rs",
+          "crates/mmorpg-greyhaven/src/greyhaven_vale/hunt.rs",
           "crates/mmorpg-core/tests/content/merchant_cart.rs",
           "crates/mmorpg-core/tests/content/fenford_crossings.rs",
           "crates/mmorpg-core/tests/world/crossings.rs",
@@ -349,7 +349,6 @@
           "crates/mmorpg-client/src/bindings.rs",
           "crates/mmorpg-client/src/controls.rs",
           "crates/mmorpg-client/src/gamepad.rs",
-          "crates/mmorpg-client/src/hud.rs",
           "crates/mmorpg-client/src/ui/**",
           "crates/mmorpg-presentation/src/minimap.rs",
           "crates/mmorpg-presentation/src/units/mod.rs",
@@ -446,7 +445,7 @@
       },
       {
         "id": "native-core",
-        "paths": ["crates/mmorpg-core/**", "crates/sim-foundation/**", "crates/sim-movement/**", "crates/sim-combat/**", "crates/sim-fight/**"],
+        "paths": ["crates/mmorpg-core/**", "crates/mmorpg-greyhaven/**", "crates/sim-foundation/**", "crates/sim-movement/**", "crates/sim-combat/**", "crates/sim-fight/**"],
         "instructions": ["docs/ARCHITECTURE.md", "docs/INTEREST_WORKLOADS.md", "docs/SCENARIOS.md"],
         "conventionRefs": ["RUST-001", "RUST-002", "TEST-001"],
         "capabilities": ["test:unit"],

@@ -5,7 +5,7 @@ import "@moritzbrantner/maps/styles.css";
 import { wasm } from "../wasm";
 import type { ExplorationMap } from "./exploration";
 import type { WorldMapRules } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
-import { areaPolygon, metresPerPixel, pointMarker, pointStyles, type PointKind, type PointStyle } from "./map-features";
+import { DEGREES_PER_METRE, areaPolygon, metresPerPixel, pointMarker, pointStyles, type PointKind, type PointStyle } from "./map-features";
 
 /**
  * The world map (M): the continent atlas drawn by the Maps library's own flat runtime
@@ -49,12 +49,11 @@ function collection(features: Feature[], name = "feature"): Collection {
 
 /** A triangle pointing along `bearing` (degrees from north) around a map point, `size` metres long. */
 function headingTriangle([lon, lat]: [number, number], bearing: number, size: number): Feature {
-  const metre = 1 / 111_319.49; // degrees per metre at the equator, where the map sits
   const point = (along: number, across: number): [number, number] => {
     const b = (bearing * Math.PI) / 180;
     const east = along * Math.sin(b) + across * Math.cos(b);
     const north = along * Math.cos(b) - across * Math.sin(b);
-    return [lon + east * metre, lat + north * metre];
+    return [lon + east * DEGREES_PER_METRE, lat + north * DEGREES_PER_METRE];
   };
   const ring = [point(size, 0), point(-size * 0.45, size * 0.55), point(-size * 0.2, 0), point(-size * 0.45, -size * 0.55), point(size, 0)];
   return { type: "Feature", id: "self-heading", geometry: { type: "Polygon", coordinates: [ring] }, properties: {} };
@@ -127,10 +126,9 @@ function WorldMapPanel({ self, exploration, onClose }: { self: () => MapSelf | n
   const marker = useMemo(() => {
     if (!me) return null;
     const at = mapPoint(me.x, me.z);
-    // about 18 px long at any zoom (Web Mercator, 512 px tiles, at the equator)
-    const metresPerPixel = 40_075_016.7 / (512 * 2 ** view.zoom);
+    // about 18 px long at any zoom
     return {
-      heading: collection([headingTriangle(at, wasm.worldMapBearing(me.yaw), 18 * metresPerPixel)]),
+      heading: collection([headingTriangle(at, wasm.worldMapBearing(me.yaw), 18 * metresPerPixel(view.zoom))]),
       point: collection([{ type: "Feature", id: "self", geometry: { type: "Point", coordinates: at }, properties: {} }]),
     };
   }, [me, view.zoom]);

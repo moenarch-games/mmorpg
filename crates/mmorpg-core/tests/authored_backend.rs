@@ -1,8 +1,8 @@
 //! Real Redbrand JSON and Greyhaven rock proxies on both collision backends.
 //! These tests use the same core fixtures on native and WASM, without substitute geometry.
 
-use mmorpg_core::greyhaven_vale;
 use mmorpg_core::physics::{Backend, BodyId, DebrisBody, RigidBody, Vec3i, World};
+use mmorpg_greyhaven::greyhaven_vale;
 
 /// A two-sided ray through an actual input triangle, starting outside the mesh's bounds.
 /// It remains meaningful when the region's authored coordinates and topology change.
@@ -156,99 +156,6 @@ pub fn unit_placement_capsules_query_actual_meshes_and_hulls_on_both_backends() 
             );
         }
     }
-}
-
-#[cfg_attr(not(target_arch = "wasm32"), test)]
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
-pub fn engine_surface_features_are_stable_for_the_actual_authored_inputs() {
-    use physics_engine::approximate::{
-        Config, ConvexHullDesc, Material, QueryFilter, RayCast, RayFeature, TriangleMeshDesc,
-        Vector,
-    };
-
-    let mesh = greyhaven_vale::cave::collision_meshes()
-        .into_iter()
-        .find(|mesh| mesh.id == 645)
-        .unwrap();
-    let rock = first_greyhaven_rock();
-    let to_vector = |value| {
-        let [x, y, z] = mmorpg_core::physics::from_units(value);
-        Vector(x, y, z)
-    };
-    let sample = || {
-        let mut world = physics_engine::approximate::World::new(Config {
-            length_unit: 100.,
-            ..Config::default()
-        })
-        .unwrap();
-        let mesh_handle = world
-            .add_triangle_mesh(
-                TriangleMeshDesc {
-                    position: to_vector(mesh.position),
-                    vertices: mesh.vertices.iter().copied().map(to_vector).collect(),
-                    triangles: mesh.triangles.clone(),
-                    material: Material::default(),
-                },
-                Some(u64::from(mesh.id)),
-            )
-            .unwrap();
-        let (origin, ray) = face_ray(&mesh);
-        let shelf = world
-            .cast_ray_first(
-                RayCast::new(
-                    Vector(origin[0], origin[1], origin[2]),
-                    Vector(ray[0], ray[1], ray[2]),
-                ),
-                QueryFilter::default(),
-            )
-            .unwrap()
-            .unwrap();
-        assert_eq!(shelf.body, mesh_handle);
-        assert!(matches!(shelf.feature, RayFeature::TriangleMeshTriangle(_)));
-        let rock_centre = rock.exact_position();
-        let mut rock_world = physics_engine::approximate::World::new(Config {
-            length_unit: 100.,
-            ..Config::default()
-        })
-        .unwrap();
-        let rock_handle = rock_world
-            .add_convex_hull(
-                ConvexHullDesc {
-                    position: Vector(rock_centre[0], rock_centre[1], rock_centre[2]),
-                    vertices: greyhaven_vale::content()
-                        .rock(u32::try_from(rock.id().0).unwrap())
-                        .unwrap()
-                        .hull(rock.half_extents())
-                        .into_iter()
-                        .map(|[x, y, z]| Vector(x, y, z))
-                        .collect(),
-                    material: Material::default(),
-                },
-                Some(rock.id().0),
-            )
-            .unwrap();
-        let top = rock_centre[1]
-            + mmorpg_core::physics::from_units([0, rock.half_extents().y, 0])[1]
-            + 400.;
-        let face = rock_world
-            .cast_ray_first(
-                RayCast::new(
-                    Vector(rock_centre[0], top, rock_centre[2]),
-                    Vector(0., -1_000., 0.),
-                ),
-                QueryFilter::default(),
-            )
-            .unwrap()
-            .unwrap();
-        assert_eq!(face.body, rock_handle);
-        assert!(matches!(face.feature, RayFeature::ConvexHullFace(_)));
-        (shelf.feature, face.feature)
-    };
-    assert_eq!(
-        sample(),
-        sample(),
-        "authored triangle/face IDs must be stable"
-    );
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

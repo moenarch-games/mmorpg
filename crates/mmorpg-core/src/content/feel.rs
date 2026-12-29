@@ -8,14 +8,10 @@ use std::sync::{LazyLock, PoisonError, RwLock};
 
 use serde::Deserialize;
 
+use crate::CombatFeel;
 use crate::content::sources::{self, File, Sources, shape};
 
-const SOURCE: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../content/feel/movement.json"
-));
-
-const PATH: &str = "feel/movement.json";
+crate::content_file!(PATH, SOURCE = "feel/movement.json");
 
 /// The shoulder camera's follow (presentation only), time constants in seconds.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,7 +53,7 @@ impl MovementFeel {
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Source {
     version: u32,
@@ -71,7 +67,7 @@ struct Source {
 
 /// The walk and jump (authoritative).
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Walk {
     #[serde(default, rename = "note")]
@@ -94,7 +90,7 @@ struct Walk {
 
 /// The dodge roll's windows (authoritative); the roll lasts 600 ms.
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Roll {
     #[serde(default, rename = "note")]
@@ -107,7 +103,7 @@ struct Roll {
 
 /// The drawn body's turn (presentation only).
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Turn {
     #[serde(default, rename = "note")]
@@ -118,7 +114,7 @@ struct Turn {
 
 /// The shoulder camera's follow (presentation only).
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Camera {
     #[serde(default, rename = "note")]
@@ -146,11 +142,13 @@ fn seconds(ms: u32, max_ms: u32, name: &str) -> Result<f64, String> {
     Ok(f64::from(ms) / 1000.)
 }
 
-fn parse(text: &str) -> Result<MovementFeel, String> {
+/// Parses a movement-feel file's text, as the loop and the feel panel check an edit.
+///
+/// # Errors
+/// Why the text is no movement feel.
+pub fn parse_movement_feel(text: &str) -> Result<MovementFeel, String> {
     let source: Source = serde_json::from_str(text).map_err(|error| error.to_string())?;
-    if source.version != 1 {
-        return Err(format!("unknown version {}", source.version));
-    }
+    sources::version(source.version)?;
     let Walk {
         backpedal_percent,
         strafe_percent,
@@ -219,18 +217,10 @@ pub(crate) fn files() -> Vec<File> {
 
 /// The movement feel of `sources`.
 pub(crate) fn load(sources: Sources) -> Result<MovementFeel, String> {
-    parse(sources.text(PATH, SOURCE)).map_err(|error| format!("{PATH}: {error}"))
+    parse_movement_feel(sources.text(PATH, SOURCE)).map_err(|error| format!("{PATH}: {error}"))
 }
 
-/// Parses a movement-feel file's text, as the loop and the feel panel check an edit.
-///
-/// # Errors
-/// Why the text is no movement feel.
-pub fn parse_movement_feel(text: &str) -> Result<MovementFeel, String> {
-    parse(text)
-}
-
-#[cfg(test)]
+#[cfg(feature = "schemas")]
 pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
     vec![("movement-feel", schemars::schema_for!(Source))]
 }
@@ -238,26 +228,26 @@ pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
 static FEEL: LazyLock<MovementFeel> =
     LazyLock::new(|| load(sources::active()).expect("committed movement feel is valid"));
 
-/// The dev feel panel's live movement feel (#1763), over the file's while set.
-static LIVE: RwLock<Option<MovementFeel>> = RwLock::new(None);
+/// The dev feel panel's live movement and combat feel (#1763), over the files' while set.
+static LIVE: RwLock<Option<(MovementFeel, CombatFeel)>> = RwLock::new(None);
 
 /// The movement feel every zone, predictor and client starts from: the tuning file's, or while
 /// a dev feel panel tunes it live ([`set_live`]), the panel's. A zone keeps the feel its content
 /// was built with until it is retuned ([`crate::ZoneSimulation::retune`]).
 #[must_use]
 pub fn movement() -> MovementFeel {
-    live().unwrap_or(*FEEL)
+    live().map_or(*FEEL, |(movement, _)| movement)
 }
 
-/// The movement feel a dev feel panel set, if any.
+/// The movement and combat feel a dev feel panel set, if any.
 #[must_use]
-pub fn live() -> Option<MovementFeel> {
+pub fn live() -> Option<(MovementFeel, CombatFeel)> {
     *LIVE.read().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// A dev feel panel's live movement feel (#1763), `None` to go back to the file's. Network hosts
-/// never set it: it is for a client's own local zones (the browser's local host and sandbox).
-pub fn set_live(feel: Option<MovementFeel>) {
+/// A dev feel panel's live movement and combat feel (#1763), `None` to go back to the files'. Network
+/// hosts never set it: it is for a client's own local zones (the browser's local host and sandbox).
+pub fn set_live(feel: Option<(MovementFeel, CombatFeel)>) {
     *LIVE.write().unwrap_or_else(PoisonError::into_inner) = feel;
 }
 
@@ -291,8 +281,12 @@ mod tests {
         assert!(feel.walk.is_valid());
         assert!(feel.walk.accelerate_ticks > 0, "{feel:?}");
         let late = SOURCE.replacen("\"cancel_ms\": 433", "\"cancel_ms\": 700", 1);
-        assert!(parse(&late).unwrap_err().contains("cancel_ms"));
+        assert!(
+            parse_movement_feel(&late)
+                .unwrap_err()
+                .contains("cancel_ms")
+        );
         let slow = SOURCE.replacen("\"strafe_percent\": 90", "\"strafe_percent\": 5", 1);
-        assert!(parse(&slow).is_err());
+        assert!(parse_movement_feel(&slow).is_err());
     }
 }

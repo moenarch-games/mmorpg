@@ -11,18 +11,9 @@
 
 use std::error::Error;
 
-use mmorpg_core::{CreatureId, EntityRef, NpcId, PlayerId, ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_core::{CreatureId, EntityRef, PlayerId, ZoneCommand, ZoneId, ZoneSimulation};
 
 use super::greyhaven_workload::{self, Fixture};
-
-/// A unit a bot step names.
-#[derive(Clone, Debug)]
-enum Unit {
-    None,
-    Bot(usize),
-    Creature(u32),
-    Npc(u32),
-}
 
 #[derive(Clone, Debug)]
 enum Action {
@@ -32,14 +23,13 @@ enum Action {
         forward: i8,
         strafe: i8,
         facing: Option<u16>,
-        at: Option<Unit>,
+        at: Option<EntityRef>,
     },
-    Jump,
-    SelectTarget(Unit),
+    SelectTarget(EntityRef),
     /// A swing (#517) toward a fixed facing, or aimed at a unit as the bot runner aims it.
     Swing {
         facing: Option<u16>,
-        at: Option<Unit>,
+        at: Option<EntityRef>,
     },
     ReleaseSpirit,
 }
@@ -155,27 +145,20 @@ impl BotScenario {
                 .position(|bot| bot == name)
                 .ok_or_else(|| format!("unknown bot {name}"))
         };
-        let unit = |spec: &str| -> Result<Unit, String> {
-            if spec == "none" {
-                return Ok(Unit::None);
-            }
-            let (kind, value) = spec
-                .split_once(':')
-                .ok_or_else(|| format!("bad unit {spec}"))?;
-            let id = || value.parse::<u32>().map_err(|_| format!("bad unit {spec}"));
-            Ok(match kind {
-                "bot" => Unit::Bot(bot(value)?),
-                "creature" => Unit::Creature(id()?),
-                "npc" => Unit::Npc(id()?),
-                _ => return Err(format!("bad unit {spec}")),
-            })
+        // The replayed scenarios name creatures alone.
+        let unit = |spec: &str| -> Result<EntityRef, String> {
+            let id = spec
+                .strip_prefix("creature:")
+                .and_then(|id| id.parse().ok());
+            let id = id.ok_or_else(|| format!("unit {spec} is not replayed"))?;
+            Ok(EntityRef::Creature(CreatureId::new(id)))
         };
         let facing = |step: &toml::Table| -> Result<Option<u16>, String> {
             step.contains_key("facing")
                 .then(|| integer(step, "facing"))
                 .transpose()
         };
-        let at = |step: &toml::Table| -> Result<Option<Unit>, String> {
+        let at = |step: &toml::Table| -> Result<Option<EntityRef>, String> {
             step.contains_key("entity")
                 .then(|| unit(text(step, "entity")?))
                 .transpose()
@@ -193,7 +176,6 @@ impl BotScenario {
                     facing: facing(step)?,
                     at: at(step)?,
                 },
-                "jump" => Action::Jump,
                 "select_target" => Action::SelectTarget(unit(text(step, "entity")?)?),
                 "swing" => Action::Swing {
                     facing: facing(step)?,
@@ -351,8 +333,8 @@ pub const ROLL_PLAYERS: [(u32, [f32; 2], bool); 3] = [
 /// collision its art generates (#683), a few centimetres under its ramps.
 #[must_use]
 pub fn dock_deck() -> f32 {
-    use mmorpg_core::greyhaven_vale::{basin, ids};
-    let content = mmorpg_core::greyhaven_vale::content();
+    use mmorpg_greyhaven::greyhaven_vale::{basin, ids};
+    let content = mmorpg_greyhaven::greyhaven_vale::content();
     let dock = content
         .definition()
         .static_meshes()
@@ -399,23 +381,14 @@ fn roll_commands(tick: usize) -> Vec<(u32, ZoneCommand)> {
 
 /// The roll workload's zone: [`ROLL_PLAYERS`] placed with their feet on the terrain or the dock.
 fn roll_zone() -> Result<ZoneSimulation, Box<dyn Error>> {
-    let content = mmorpg_core::greyhaven_vale::content();
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(1), std::sync::Arc::clone(&content))?;
-    for &(player, ..) in &ROLL_PLAYERS {
-        zone.add_player(player)?;
-    }
+    let zone = placed_zone(&ROLL_PLAYERS.map(|(player, at, _)| (player, at)))?;
     let mut state = zone.snapshot()?;
-    for &(player, [x, z], on_dock) in &ROLL_PLAYERS {
-        let lift = if on_dock { dock_deck() } else { 0.0 };
-        let snapshot = state
-            .players
-            .iter_mut()
-            .find(|snapshot| snapshot.player_id == player)
-            .ok_or("missing roll player")?;
-        #[allow(clippy::cast_precision_loss)]
-        let y = zone.ground_probe(x as i32, z as i32) as f32 + lift + 90.0;
-        snapshot.position = [x, y, z];
+    for (snapshot, (.., on_dock)) in state.players.iter_mut().zip(ROLL_PLAYERS) {
+        if on_dock {
+            snapshot.position[1] += dock_deck();
+        }
     }
+    let content = std::sync::Arc::clone(zone.content());
     Ok(ZoneSimulation::from_snapshot(state, content)?)
 }
 
@@ -483,9 +456,7 @@ pub static TRAVERSAL_GRAPH: mmorpg_core::action::ActionGraph = mmorpg_core::acti
 pub const TRAVERSAL_TICKS: usize = mmorpg_core::golden::t30(240) as usize;
 
 /// A Warden and a Ranger in the outpost, by ID and feet XZ.
-// The authored eastern cottages now occupy the old crate-side flight path. Keep this
-// momentum/air-control workload on the level spawn plaza; authored contacts have their
-// own real-mesh side, underside and cave traversal/recovery regressions.
+// On the level spawn plaza, for momentum and air control: authored contacts have their own tests.
 const TRAVERSAL_PLAYERS: [(u32, [f32; 2]); 2] = [(1, [-1_000.0, 2_200.0]), (2, [-890.0, 2_200.0])];
 
 /// The traversal commands at `tick` (30 Hz): run, jump, let go (player 1) or turn back
@@ -580,7 +551,7 @@ fn barrel_chain_zone() -> Result<ZoneSimulation, Box<dyn Error>> {
 
 /// Greyhaven with the barrel chain's sixteen powder barrels.
 fn barrel_chain_content() -> Result<std::sync::Arc<mmorpg_core::ZoneContent>, Box<dyn Error>> {
-    let hosted = mmorpg_core::greyhaven_vale::content();
+    let hosted = mmorpg_greyhaven::greyhaven_vale::content();
     let barrel = hosted
         .creature_templates()
         .iter()
@@ -598,7 +569,7 @@ fn barrel_chain_content() -> Result<std::sync::Arc<mmorpg_core::ZoneContent>, Bo
         wander_radius: 0,
         levels: None,
     });
-    Ok(mmorpg_core::greyhaven_vale::content_with_extra_spawns(
+    Ok(mmorpg_greyhaven::greyhaven_vale::content_with_extra_spawns(
         spawns,
     )?)
 }
@@ -641,7 +612,7 @@ pub const BROOK_FLOAT_TICKS: usize = mmorpg_core::golden::t30(240) as usize;
 /// it (Greyhaven ground 4's, #1598), the Warden 0.8 m upstream inside an unarmed strike's reach
 /// (#1249), facing downstream.
 pub fn brook_float_site() -> ([i32; 2], [f32; 2], u16) {
-    let points = mmorpg_core::greyhaven_vale::brook::village();
+    let points = mmorpg_greyhaven::greyhaven_vale::brook::village();
     let length = |pair: &[[i32; 2]]| {
         f64::from(pair[1][0] - pair[0][0]).hypot(f64::from(pair[1][1] - pair[0][1]))
     };
@@ -659,9 +630,8 @@ pub fn brook_float_site() -> ([i32; 2], [f32; 2], u16) {
     let barrel = middle.map(|axis| axis.round() as i32);
     #[allow(clippy::cast_possible_truncation)]
     let warden = [0, 1].map(|axis| (middle[axis] - 80.0 * along[axis]) as f32);
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let facing = ((along[0].atan2(along[1]) / std::f64::consts::TAU).rem_euclid(1.0) * 65_536.0)
-        .round() as u32 as u16;
+    let [east, north] = [0, 1].map(|axis| reach[1][axis] - reach[0][axis]);
+    let facing = mmorpg_core::trig::yaw_from_vector(east, north).expect("the reach has a length");
     (barrel, warden, facing)
 }
 
@@ -681,7 +651,7 @@ pub const BROOK_FLOAT_LAKE: [[f32; 2]; 2] = [[-9_200.0, -5_300.0], [-8_000.0, -5
 /// Greyhaven with a barrel in the brook ([`brook_float_site`]) and a heavy crate and a boulder on
 /// Stillwater's south shore.
 fn brook_float_content() -> Result<std::sync::Arc<mmorpg_core::ZoneContent>, Box<dyn Error>> {
-    let hosted = mmorpg_core::greyhaven_vale::content();
+    let hosted = mmorpg_greyhaven::greyhaven_vale::content();
     let template = |kind| {
         hosted
             .creature_templates()
@@ -698,23 +668,25 @@ fn brook_float_content() -> Result<std::sync::Arc<mmorpg_core::ZoneContent>, Box
         wander_radius: 0,
         levels: None,
     };
-    Ok(mmorpg_core::greyhaven_vale::content_with_extra_spawns([
-        spawn(
-            BROOK_FLOAT_BARREL,
-            template(mmorpg_core::PropKind::Barrel)?,
-            brook_float_site().0,
-        ),
-        spawn(
-            BROOK_FLOAT_CRATE,
-            template(mmorpg_core::PropKind::HeavyCrate)?,
-            [-9_000, -6_700],
-        ),
-        spawn(
-            BROOK_FLOAT_BOULDER,
-            template(mmorpg_core::PropKind::Boulder)?,
-            [-9_200, -6_700],
-        ),
-    ])?)
+    Ok(mmorpg_greyhaven::greyhaven_vale::content_with_extra_spawns(
+        [
+            spawn(
+                BROOK_FLOAT_BARREL,
+                template(mmorpg_core::PropKind::Barrel)?,
+                brook_float_site().0,
+            ),
+            spawn(
+                BROOK_FLOAT_CRATE,
+                template(mmorpg_core::PropKind::HeavyCrate)?,
+                [-9_000, -6_700],
+            ),
+            spawn(
+                BROOK_FLOAT_BOULDER,
+                template(mmorpg_core::PropKind::Boulder)?,
+                [-9_200, -6_700],
+            ),
+        ],
+    )?)
 }
 
 /// The brook-float zone: the players placed, the Warden at level 6, the crate and the boulder
@@ -727,7 +699,7 @@ fn brook_float_zone() -> Result<ZoneSimulation, Box<dyn Error>> {
         player.combat.health = mmorpg_core::unit::player_max_health(6);
     }
     #[allow(clippy::cast_precision_loss)]
-    let surface = mmorpg_core::greyhaven_vale::lake::SURFACE as f32;
+    let surface = mmorpg_greyhaven::greyhaven_vale::lake::SURFACE as f32;
     for creature in &mut state.creatures {
         let (at, over) = match creature.creature_id.get() {
             BROOK_FLOAT_CRATE => (BROOK_FLOAT_LAKE[0], 40.0),
@@ -1056,7 +1028,7 @@ pub const MILL_HOIST_TICKS: usize = mmorpg_core::golden::t30(640) as usize;
 /// The hoist ride's commands: player 1 stands on the resting hoist from the start and walks
 /// east onto the windmill's gallery once the hoist is up.
 fn mill_hoist_commands(tick: usize) -> Vec<(u32, ZoneCommand)> {
-    let top = mmorpg_core::greyhaven_vale::MILL_HOIST;
+    let top = mmorpg_greyhaven::greyhaven_vale::MILL_HOIST;
     let up = usize::try_from(top.dwell + top.travel_ticks()).expect("ticks fit");
     let walk = |forward| ZoneCommand::Move {
         forward,
@@ -1075,15 +1047,15 @@ fn mill_hoist_commands(tick: usize) -> Vec<(u32, ZoneCommand)> {
 
 /// The hoist ride's initial zone: Greyhaven with player 1 on the resting hoist.
 fn mill_hoist_zone() -> Result<ZoneSimulation, Box<dyn Error>> {
-    let content = mmorpg_core::greyhaven_vale::content();
+    let content = mmorpg_greyhaven::greyhaven_vale::content();
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), std::sync::Arc::clone(&content))?;
     zone.add_player(1)?;
     let mut state = zone.snapshot()?;
-    let [x, _, z] = mmorpg_core::greyhaven_vale::MILL_HOIST.low;
+    let [x, _, z] = mmorpg_greyhaven::greyhaven_vale::MILL_HOIST.low;
     #[allow(clippy::cast_precision_loss)]
     let feet = [
         x as f32,
-        (mmorpg_core::greyhaven_vale::basin::TERRACE_Y + 90) as f32,
+        (mmorpg_greyhaven::greyhaven_vale::basin::TERRACE_Y + 90) as f32,
         z as f32,
     ];
     state.players[0].position = feet;
@@ -1170,7 +1142,7 @@ fn traversal_zone(players: &[(u32, [f32; 2])]) -> Result<ZoneSimulation, Box<dyn
 
 /// Greyhaven with `players` placed at their feet XZ, standing on the ground.
 fn placed_zone(players: &[(u32, [f32; 2])]) -> Result<ZoneSimulation, Box<dyn Error>> {
-    placed_zone_in(mmorpg_core::greyhaven_vale::content(), players)
+    placed_zone_in(mmorpg_greyhaven::greyhaven_vale::content(), players)
 }
 
 /// [`placed_zone`] in `content`.
@@ -1224,7 +1196,7 @@ impl Workload {
         match self {
             Self::BarrelChain => barrel_chain_content(),
             Self::BrookFloat => brook_float_content(),
-            _ => Ok(mmorpg_core::greyhaven_vale::content()),
+            _ => Ok(mmorpg_greyhaven::greyhaven_vale::content()),
         }
     }
 
@@ -1307,7 +1279,7 @@ impl Run {
             Workload::Bots(scenario) => (
                 ZoneSimulation::with_content(
                     ZoneId::new(scenario.zone),
-                    mmorpg_core::greyhaven_vale::content(),
+                    mmorpg_greyhaven::greyhaven_vale::content(),
                 )?,
                 scenario.bots.len(),
             ),
@@ -1376,27 +1348,17 @@ impl Run {
     }
 
     /// A move or swing's facing: the fixed one, else aimed at `at` as the bot runner aims (#517).
-    /// The entity a step names.
-    fn unit(&self, at: Option<&Unit>) -> Option<EntityRef> {
-        match at {
-            Some(Unit::Bot(bot)) => self.player(*bot).map(EntityRef::Player),
-            Some(Unit::Creature(id)) => Some(EntityRef::Creature(CreatureId::new(*id))),
-            Some(Unit::Npc(id)) => Some(EntityRef::Npc(NpcId::new(*id))),
-            Some(Unit::None) | None => None,
-        }
-    }
-
     fn facing(
         &self,
         bot: usize,
         facing: Option<u16>,
-        at: Option<&Unit>,
+        at: Option<EntityRef>,
     ) -> Result<u16, Box<dyn Error>> {
         if let Some(facing) = facing {
             return Ok(facing);
         }
         let player = self.player(bot).ok_or("bot has not joined")?;
-        Ok(aim(&self.zone, player, self.unit(at)))
+        Ok(aim(&self.zone, player, at))
     }
 
     /// Applies this tick's inputs, then advances the zone one tick.
@@ -1454,11 +1416,7 @@ impl Run {
                 };
                 for (player, command) in commands {
                     let sequence = self.next_sequence(player);
-                    let outcome = match self.zone.apply_command(player, sequence, command) {
-                        Ok(()) => "applied".to_owned(),
-                        Err(error) => format!("refused: {error}"),
-                    };
-                    self.outcomes.push(outcome);
+                    self.submit(player, sequence, command);
                 }
             }
             Workload::Bots(scenario) => {
@@ -1498,12 +1456,17 @@ impl Run {
             };
             let sequence = self.sequences[bot];
             self.sequences[bot] += 1;
-            let outcome = match self.zone.apply_command(player, sequence, command) {
-                Ok(()) => "applied".to_owned(),
-                Err(error) => format!("refused: {error}"),
-            };
-            self.outcomes.push(outcome);
+            self.submit(player, sequence, command);
         }
+    }
+
+    /// Applies `command` and records whether the zone took it.
+    fn submit(&mut self, player: PlayerId, sequence: u32, command: ZoneCommand) {
+        let outcome = match self.zone.apply_command(player, sequence, command) {
+            Ok(()) => "applied".to_owned(),
+            Err(error) => format!("refused: {error}"),
+        };
+        self.outcomes.push(outcome);
     }
 
     /// The next command sequence of a scripted (non-bot) player.
@@ -1537,24 +1500,16 @@ impl Run {
                 ZoneCommand::Move {
                     forward: *forward,
                     strafe: *strafe,
-                    facing: self.facing(step.bot, *facing, at.as_ref())?,
+                    facing: self.facing(step.bot, *facing, *at)?,
                 }
             }
-            Action::Jump => ZoneCommand::Jump,
-            Action::SelectTarget(unit) => ZoneCommand::SelectTarget(match unit {
-                Unit::None => None,
-                Unit::Bot(bot) => Some(EntityRef::Player(
-                    self.player(*bot).ok_or("target bot has not joined")?,
-                )),
-                Unit::Creature(id) => Some(EntityRef::Creature(CreatureId::new(*id))),
-                Unit::Npc(id) => Some(EntityRef::Npc(NpcId::new(*id))),
-            }),
+            Action::SelectTarget(unit) => ZoneCommand::SelectTarget(Some(*unit)),
             Action::Swing { facing, at } => {
                 let player = self.player(step.bot).ok_or("bot has not joined")?;
-                let toward = self.facing(step.bot, *facing, at.as_ref())?;
+                let toward = self.facing(step.bot, *facing, *at)?;
                 // Aimed at a unit beyond its weapon's reach, the bot steps in first (#1249) and
                 // stops once within it ([`Self::follow_step_ins`], #1391).
-                let target = self.unit(at.as_ref());
+                let target = *at;
                 let stepping = facing
                     .is_none()
                     .then(|| step_in(&self.zone, player, target))
@@ -1578,11 +1533,7 @@ impl Run {
         let player = self.player(step.bot).ok_or("bot has not joined")?;
         let sequence = self.sequences[step.bot];
         self.sequences[step.bot] += 1;
-        let outcome = match self.zone.apply_command(player, sequence, command) {
-            Ok(()) => "applied".to_owned(),
-            Err(error) => format!("refused: {error}"),
-        };
-        self.outcomes.push(outcome);
+        self.submit(player, sequence, command);
         Ok(())
     }
 }

@@ -15,7 +15,7 @@
   overflow: auto;
 }
 /* Panels flow in the grid; the absolute placement of the older layout no longer applies. */
-.character-select :is(.selection-brand, .roster-panel, .selection-actions) {
+.character-select :is(.selection-brand, .selection-actions) {
   position: relative;
   inset: auto;
   width: auto;
@@ -52,6 +52,7 @@
   pointer-events: auto;
 }
 .preview-surface {
+  position: relative;
   flex: 1;
   min-height: 14rem;
   border-radius: 1rem;
@@ -71,14 +72,12 @@
   width: min(100%, 36rem);
   padding: .85rem 1rem;
 }
-.continuation-panel .world-destination { margin-bottom: .6rem; }
 .continuation-panel .world-destination span { color: var(--ui-color-text-muted); font-size: .74rem; }
 .continuation-controls { display: flex; flex-wrap: wrap; align-items: stretch; gap: .6rem; }
 .continuation-controls .enter-world { flex: 1 1 13rem; margin: 0; }
 .continuation-secondary { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.continuation-secondary .activity-choice { display: flex; align-items: center; gap: .4rem; font-size: .72rem; color: var(--ui-color-text-muted); }
 .continuation-secondary .selection-settings { width: auto; margin: 0; padding: .45rem .8rem; }
-.selection-note { margin: .55rem 0 0; font-size: .68rem; color: #a3b1a7; }
+.selection-note { margin: .55rem 0 0; font-size: .68rem; line-height: 1.35; color: #a3b1a7; }
 
 /* The sections: each header is a real button; only its own panel opens or closes. */
 .selection-sidebar {
@@ -92,8 +91,6 @@
   pointer-events: auto;
 }
 .selection-sections { display: flex; flex-direction: column; gap: .7rem; }
-.character-select .roster-panel { padding: 0; border: 0; background: none; box-shadow: none; backdrop-filter: none; }
-.character-select .roster-panel::before { content: none; }
 .selection-section {
   border: 1px solid var(--panel-border);
   background: linear-gradient(145deg, rgb(17 25 28 / 92%), rgb(7 12 15 / 90%));
@@ -142,9 +139,6 @@
 }
 .section-toggle[aria-expanded="true"] .section-chevron { transform: rotate(-135deg) translateY(-.1rem); }
 .section-panel { padding: 0 1rem 1rem; }
-.section-panel[hidden] { display: none; }
-.character-select .section-panel .panel-label { display: block; }
-.character-select .new-character { display: flex; }
 .section-panel .character-subtitle { margin: 0 0 .2rem; }
 .section-panel .equipment-heading { margin-top: .4rem; }
 
@@ -185,16 +179,19 @@
 #character-toggle:focus-visible,
 #vendor-toggle:focus-visible,
 #quest-log-toggle:focus-visible,
-#game-menu-toggle:focus-visible,
+#game-menu-toggle:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
 .world-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; }
 /*
  * The stage loader: until the real character can stand on the stage, a veil covers the 3D scene
  * (beneath the panels, which stay usable) and a gold sigil turns over the character's spot. The
  * veil lifts once, onto the character; it is never a stand-in figure.
  */
-.preview-surface { display: flex; }
+.preview-frame { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); }
+.preview-frame > * { grid-area: 1 / 1; }
 .stage-loader {
+  position: relative;
   margin: auto;
+  max-width: 100%;
   display: grid;
   justify-items: center;
   gap: var(--ui-space-md);
@@ -214,7 +211,29 @@
 .stage-loader[data-state="revealed"]::before,
 .stage-loader[data-state="failed"]::before { opacity: 0; }
 .stage-loader[data-state="revealed"] > * { opacity: 0; transform: scale(.94); }
+.stage-loader[hidden] { display: none; }
 .stage-loader[data-state="failed"] .stage-loader-sigil { display: none; }
+.stage-loader-progress { display: flex; align-items: center; gap: .6rem; color: var(--ui-color-text-muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
+.stage-loader-progress[hidden], .stage-loader[data-state="failed"] .stage-loader-progress { display: none; }
+.stage-loader-progress progress { width: min(14rem, 45vw); height: .5rem; accent-color: var(--ui-color-gold); }
+.stage-loader-progress span:empty { display: none; }
+/* A stalled or failed start: readable over the stage, or over a character already on it, with the way to try again. */
+.stage-loader:is([data-stalled], [data-state="failed"]) { padding: 1rem 1.25rem; border: 1px solid var(--panel-border); border-radius: .5rem; background: rgb(9 14 17 / 92%); }
+.stage-loader:is([data-stalled], [data-state="failed"]) .stage-loader-text { max-width: 26rem; color: var(--ui-color-text); font-size: .9rem; letter-spacing: 0; line-height: 1.5; }
+.stage-loader-reload {
+  min-height: 2.75rem;
+  padding: .5rem 1.2rem;
+  border: 1px solid var(--ui-color-gold);
+  border-radius: .3rem;
+  background: #182522;
+  color: var(--ui-color-gold-bright);
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.stage-loader-reload:hover { background: #30453d; }
+.stage-loader-reload:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+.stage-loader:not([data-stalled], [data-state="failed"]) .stage-loader-reload { display: none; }
 .stage-loader-text { margin: 0; color: var(--ui-color-text-muted); font-size: .8rem; letter-spacing: .06em; text-align: center; }
 
 /* The logo's mark (content/ui/logo.json), its gem breathing, with an arc turning around it. */
@@ -261,7 +280,6 @@
   .preview-surface { min-height: 8rem; }
 }
 @media (max-width: 600px) {
-  .equipment-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .continuation-controls .enter-world { flex-basis: 100%; }
   /* Rows of buttons beside the minimap; a single column would reach the unit frames. */
   .world-toolbar { gap: .3rem; align-items: stretch; }
@@ -296,8 +314,58 @@
 }
 .game-menu button:hover { background: #30453d; }
 .game-menu button:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+.way-back { color: var(--ui-color-gold-bright); font-size: .85rem; text-underline-offset: .2em; }
+.way-back[hidden] { display: none; }
+.way-back:focus-visible { outline: 2px solid var(--ui-color-focus); outline-offset: 3px; }
+.selection-brand .way-back { display: inline-block; margin-bottom: .5rem; padding: .2rem 0; }
+.selection-brand .way-back[hidden] { display: none; }
+.game-menu .way-back { display: block; margin-top: .9rem; padding: .5rem 0; text-align: center; }
+
+/* The controls (hud/controls-help.ts): the whole list in the game menu, the first of it on a card beside the world. */
+.controls-help { max-width: 24rem; }
+.controls-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: .45rem .9rem; margin: 0; font-size: .85rem; line-height: 1.35; }
+.controls-list dt { display: flex; gap: .2rem; }
+.controls-list dd { margin: 0; color: #cfdcd2; }
+.controls-note { margin: .8rem 0 0; color: var(--ui-color-text-muted); font-size: .78rem; }
+.entry-help {
+  position: fixed;
+  z-index: 3;
+  bottom: 5.5rem;
+  left: 1rem;
+  width: min(21rem, calc(100vw - 2rem));
+  padding: .9rem 1rem 1rem;
+  border: 1px solid var(--panel-border);
+  border-radius: .5rem;
+  background: rgb(9 14 20 / 88%);
+  color: var(--ui-color-text);
+  /* The world beneath keeps its clicks and drags; only the button takes them. */
+  pointer-events: none;
+}
+.entry-help[hidden] { display: none; }
+.entry-help h2 { margin: 0 0 .3rem; font-size: 1rem; }
+.entry-help > p:not(.controls-note) { margin: 0 0 .7rem; font-size: .85rem; line-height: 1.4; }
+.entry-help button {
+  min-height: 2.5rem;
+  margin-top: .7rem;
+  padding: .4rem 1.1rem;
+  border: 1px solid var(--ui-color-gold);
+  border-radius: .3rem;
+  background: #182522;
+  color: var(--ui-color-gold-bright);
+  font: inherit;
+  font-size: .85rem;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.entry-help button:hover { background: #30453d; }
+.entry-help button:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+/* A phone has its buttons on the screen: only the goal shows, clear of the menu on the right and the hotbar below. */
+:root[data-input="touch"] .entry-help { top: 10rem; right: 6rem; bottom: auto; left: .4rem; width: auto; max-width: 21rem; padding: .7rem .8rem; }
+:root[data-input="touch"] .entry-help .controls-list { display: none; }
+:root[data-input="touch"] .controls-help .controls-note { display: none; }
+/* A short window has no room for the list between the frames and the status line. */
+@media (max-height: 720px) { .entry-help .controls-list { display: none; } }
 /* Reset Character's confirmation (#1525) takes the menu's place until answered. */
-.game-menu [hidden] { display: none; }
 .reset-character { max-width: 22rem; }
 .reset-character p { margin: 0 0 .4rem; line-height: 1.45; font-size: .92rem; color: #cfdcd2; }
 .game-menu button.danger { border-color: #8a5a3a; background: #3a2416; }

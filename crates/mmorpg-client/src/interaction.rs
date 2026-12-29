@@ -91,9 +91,8 @@ impl NpcContext {
                 (self.choice as isize + delta).rem_euclid(count as isize) as usize
             };
         } else {
-            let count = if content.vendor_stock(npc).is_some() {
-                mmorpg_core::INVENTORY_SLOTS
-                    .max(content.vendor_stock(npc).map_or(0, |s| s.offers().len()))
+            let count = if let Some(stock) = content.vendor_stock(npc) {
+                mmorpg_core::INVENTORY_SLOTS.max(stock.offers().len())
             } else {
                 self.quest_rows(content, npc).len()
             };
@@ -114,6 +113,12 @@ impl NpcContext {
             return (usize::from(option) <= decision.options.len())
                 .then_some(ZoneCommand::Decide { npc, option });
         }
+        self.row_action(content, sell)
+    }
+
+    /// The command of the selected row alone, as its own button names it.
+    pub fn row_action(&mut self, content: &ZoneContent, sell: bool) -> Option<ZoneCommand> {
+        let npc = self.npc?;
         match content.npc(npc)?.role {
             NpcRole::QuestGiver if !sell => {
                 let q = *self.quest_rows(content, npc).get(self.row)?;
@@ -131,14 +136,14 @@ impl NpcContext {
                 }
             }
             NpcRole::Vendor if sell => {
+                content.vendor_stock(npc)?;
                 // A sale is the whole stack (`mmorpg_client_model::items::sale`), so it waits for
                 // the current bag sheet: an omitted newer sheet is loading, not an empty slot.
                 let stack = (*self.inventory.as_ref()?.slots().get(self.row)?)?;
                 Some(ZoneCommand::SellItem {
                     npc,
                     bag_slot: u8::try_from(self.row).ok()?,
-                    quantity: sale(content.vendor_stock(npc)?, stack.item(), stack.quantity())
-                        .quantity,
+                    quantity: stack.quantity(),
                 })
             }
             NpcRole::Vendor => {
@@ -285,79 +290,6 @@ fn dialogue_pages(quest: &mmorpg_core::Quest, content: &ZoneContent) -> Vec<Stri
         .collect()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use mmorpg_core::{ZoneId, ZoneSimulation, greyhaven_vale};
-
-    #[test]
-    fn every_catalog_offer_and_bag_slot_remains_reachable() {
-        let content = greyhaven_vale::content();
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(1), content.clone()).unwrap();
-        zone.add_player(1).unwrap();
-        let snapshot = zone.snapshot_for_player(1).unwrap();
-        let mut context = NpcContext::default();
-        context.observe(&snapshot);
-        let npc = NpcId::new(3);
-        context.open(npc);
-        for row in 0..mmorpg_core::INVENTORY_SLOTS {
-            assert_eq!(context.row, row);
-            let action = context.action(&content, false);
-            if row < content.vendor_stock(npc).unwrap().offers().len() {
-                assert_eq!(
-                    action,
-                    Some(ZoneCommand::BuyItem {
-                        npc,
-                        offer: u32::try_from(row).unwrap(),
-                        quantity: 1
-                    })
-                );
-            } else {
-                assert_eq!(action, None);
-            }
-            let sale = context.action(&content, true);
-            assert_eq!(
-                sale.is_some(),
-                snapshot.inventory.as_ref().unwrap().slots()[row].is_some()
-            );
-            context.navigate(&content, 1, false);
-        }
-        assert_eq!(context.row, 0);
-    }
-
-    #[test]
-    fn new_bag_revision_cannot_reuse_an_omitted_older_sheet() {
-        let content = greyhaven_vale::content();
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(1), content.clone()).unwrap();
-        zone.add_player(1).unwrap();
-        let mut snapshot = zone.snapshot_for_player(1).unwrap();
-        let mut context = NpcContext::default();
-        context.observe(&snapshot);
-        context.open(NpcId::new(3));
-        assert!(context.action(&content, true).is_some());
-        let bag = snapshot.inventory.take();
-        let stack = bag.as_ref().unwrap().slots()[0].unwrap();
-        snapshot.inventory_revision += 1;
-        snapshot.quests = None;
-        context.observe(&snapshot);
-        assert!(context.inventory.is_none());
-        assert!(context.text(&content).contains("sheet pending"));
-        // A sale is the whole stack, so it waits for the current sheet.
-        assert_eq!(context.action(&content, true), None);
-        snapshot.inventory = bag;
-        context.observe(&snapshot);
-        assert_eq!(
-            context.action(&content, true),
-            Some(ZoneCommand::SellItem {
-                npc: NpcId::new(3),
-                bag_slot: 0,
-                quantity: stack.quantity()
-            })
-        );
-        assert!(context.quests.is_none());
-    }
-}
-
 /// The Interact prompt and its cue (#1649): the shared rule's
 /// [`mmorpg_client_model::interaction::prompt`], read again once per projection, quest sheet
 /// and bindings revision rather than every frame. A hint only; the press resolves the ladder
@@ -408,5 +340,122 @@ impl InteractPrompt {
                 prompt.blocked,
             )
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mmorpg_core::{ZoneId, ZoneSimulation};
+    use mmorpg_greyhaven::greyhaven_vale;
+
+    #[test]
+    fn every_catalog_offer_and_bag_slot_remains_reachable() {
+        let content = greyhaven_vale::content();
+        let mut zone = ZoneSimulation::with_content(ZoneId::new(1), content.clone()).unwrap();
+        zone.add_player(1).unwrap();
+        let snapshot = zone.snapshot_for_player(1).unwrap();
+        let mut context = NpcContext::default();
+        context.observe(&snapshot);
+        let npc = NpcId::new(3);
+        context.open(npc);
+        for row in 0..mmorpg_core::INVENTORY_SLOTS {
+            assert_eq!(context.row, row);
+            let action = context.action(&content, false);
+            if row < content.vendor_stock(npc).unwrap().offers().len() {
+                assert_eq!(
+                    action,
+                    Some(ZoneCommand::BuyItem {
+                        npc,
+                        offer: u32::try_from(row).unwrap(),
+                        quantity: 1
+                    })
+                );
+            } else {
+                assert_eq!(action, None);
+            }
+            let sale = context.action(&content, true);
+            assert_eq!(
+                sale.is_some(),
+                snapshot.inventory.as_ref().unwrap().slots()[row].is_some()
+            );
+            context.navigate(&content, 1, false);
+        }
+        assert_eq!(context.row, 0);
+    }
+
+    /// Gwen awaits the decision of "The Unpaid Ale" and offers another quest: a button does what
+    /// it says, and only the dialog's keys take the open decision.
+    #[test]
+    fn a_quest_button_never_answers_an_open_decision() {
+        let content = greyhaven_vale::content();
+        let ale = mmorpg_core::QuestId::new(67);
+        let quest = content.quest(ale).unwrap();
+        let mut progress = [0; mmorpg_core::MAX_QUEST_OBJECTIVES];
+        for (done, objective) in progress.iter_mut().zip(&quest.objectives).take(2) {
+            *done = objective.required();
+        }
+        let gwen = quest.giver;
+        let mut context = NpcContext {
+            quests: Some(QuestSheet {
+                class: Some(mmorpg_core::PlayerClass::Warden),
+                level: 6,
+                completed: quest.prerequisite.into_iter().collect(),
+                entries: vec![mmorpg_core::QuestEntry {
+                    quest: ale,
+                    progress,
+                }],
+                markers: Vec::new(),
+            }),
+            ..NpcContext::default()
+        };
+        context.open(gwen);
+        assert!(context.decision(&content).is_some());
+        assert_eq!(
+            context.action(&content, false),
+            Some(ZoneCommand::Decide {
+                npc: gwen,
+                option: 1
+            })
+        );
+        for row in 0..context.quest_rows(&content, gwen).len() {
+            context.row = row;
+            assert!(!matches!(
+                context.row_action(&content, false),
+                Some(ZoneCommand::Decide { .. })
+            ));
+        }
+    }
+
+    #[test]
+    fn new_bag_revision_cannot_reuse_an_omitted_older_sheet() {
+        let content = greyhaven_vale::content();
+        let mut zone = ZoneSimulation::with_content(ZoneId::new(1), content.clone()).unwrap();
+        zone.add_player(1).unwrap();
+        let mut snapshot = zone.snapshot_for_player(1).unwrap();
+        let mut context = NpcContext::default();
+        context.observe(&snapshot);
+        context.open(NpcId::new(3));
+        assert!(context.action(&content, true).is_some());
+        let bag = snapshot.inventory.take();
+        let stack = bag.as_ref().unwrap().slots()[0].unwrap();
+        snapshot.inventory_revision += 1;
+        snapshot.quests = None;
+        context.observe(&snapshot);
+        assert!(context.inventory.is_none());
+        assert!(context.text(&content).contains("sheet pending"));
+        // A sale is the whole stack, so it waits for the current sheet.
+        assert_eq!(context.action(&content, true), None);
+        snapshot.inventory = bag;
+        context.observe(&snapshot);
+        assert_eq!(
+            context.action(&content, true),
+            Some(ZoneCommand::SellItem {
+                npc: NpcId::new(3),
+                bag_slot: 0,
+                quantity: stack.quantity()
+            })
+        );
+        assert!(context.quests.is_none());
     }
 }

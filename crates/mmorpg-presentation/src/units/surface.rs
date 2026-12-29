@@ -5,9 +5,9 @@
 //! adapters apply the same rules; nothing here decides a hit.
 
 use super::{
+    grip,
     imported::{Hand, Held, Layer, Mask},
-    kit::{Frame, Q, qm, qr},
-    sword::{between, blend, conjugate},
+    kit::{Frame, Q},
 };
 use crate::geometry::{V, add, dot, length, norm, sub};
 
@@ -173,6 +173,28 @@ pub fn gap(points: &[V], body: &Body) -> f64 {
         .fold(f64::MAX, f64::min)
 }
 
+/// The middle of the item whose vertices are at `points`, and the segment of `body` whose surface
+/// lies nearest it with the nearest point on the segment's axis.
+fn nearest_axis(points: &[V], body: &Body) -> Option<(V, (V, V), V)> {
+    if points.is_empty() {
+        return None;
+    }
+    let count = points.len() as f64;
+    let middle = points
+        .iter()
+        .fold([0.; 3], |sum, &p| add(sum, p))
+        .map(|v| v / count);
+    body.segments
+        .iter()
+        .zip(&body.reach)
+        .map(|(&(a, b), reach)| {
+            let (at, t) = nearest_on(middle, a, b);
+            ((a, b), at, length(sub(middle, at)) - reach_at(reach, t))
+        })
+        .min_by(|x, y| x.2.total_cmp(&y.2))
+        .map(|(ends, at, _)| (middle, ends, at))
+}
+
 /// The shift that sets the item whose vertices are at `points` (model space) on the body's
 /// surface: away from the nearest capsule's axis through the item's middle, by as far as its
 /// deepest vertex lies inside the body, or back toward it by as far as its nearest vertex
@@ -184,23 +206,7 @@ pub fn seat_shift(points: &[V], body: &Body) -> Option<V> {
 
 /// [`seat_shift`], counting into `tests` the vertices it tests against the body.
 fn seat_shift_counted(points: &[V], body: &Body, tests: &mut usize) -> Option<V> {
-    if points.is_empty() {
-        return None;
-    }
-    let count = points.len() as f64;
-    let middle = points
-        .iter()
-        .fold([0.; 3], |sum, &p| add(sum, p))
-        .map(|v| v / count);
-    let (axis, _) = body
-        .segments
-        .iter()
-        .zip(&body.reach)
-        .map(|(&(a, b), reach)| {
-            let (at, t) = nearest_on(middle, a, b);
-            (at, length(sub(middle, at)) - reach_at(reach, t))
-        })
-        .min_by(|x, y| x.1.total_cmp(&y.1))?;
+    let (middle, _, axis) = nearest_axis(points, body)?;
     let out = sub(middle, axis);
     if length(out) < 1e-6 {
         return None;
@@ -238,24 +244,7 @@ pub const CONTACT_REACH: f64 = 0.015;
 /// pushed out sideways, not up the leg). `None` for an item on the axis.
 #[must_use]
 pub fn normal_at(points: &[V], body: &Body) -> Option<V> {
-    if points.is_empty() {
-        return None;
-    }
-    let count = points.len() as f64;
-    let middle = points
-        .iter()
-        .fold([0.; 3], |sum, &p| add(sum, p))
-        .map(|v| v / count);
-    let ((a, b), at) = body
-        .segments
-        .iter()
-        .zip(&body.reach)
-        .map(|(&(a, b), reach)| {
-            let (at, t) = nearest_on(middle, a, b);
-            ((a, b), (at, length(sub(middle, at)) - reach_at(reach, t)))
-        })
-        .min_by(|x, y| x.1.1.total_cmp(&y.1.1))
-        .map(|(ends, (at, _))| (ends, at))?;
+    let (middle, (a, b), at) = nearest_axis(points, body)?;
     let out = sub(middle, at);
     let along = norm(sub(b, a));
     let square = sub(out, along.map(|v| v * dot(out, along)));
@@ -334,16 +323,18 @@ pub fn touch(points: &[V], seating: &Seating<'_>, grip: Option<V>) -> f64 {
     .map_or_else(|| gap(points, seating.body), |shift| -shift)
 }
 
+/// How far `points` spread along `axis`.
+fn extent(points: &[V], axis: usize) -> f64 {
+    let low = points.iter().map(|p| p[axis]).fold(f64::MAX, f64::min);
+    let high = points.iter().map(|p| p[axis]).fold(f64::MIN, f64::max);
+    (high - low).max(0.)
+}
+
 /// Whether an item whose vertices are at `points` (its own frame, its length along +Y) is long
 /// and narrow: a haft or blade a body carries diagonally across its back, not a shield.
 #[must_use]
 pub fn long_and_narrow(points: &[V]) -> bool {
-    let extent = |axis: usize| {
-        let low = points.iter().map(|p| p[axis]).fold(f64::MAX, f64::min);
-        let high = points.iter().map(|p| p[axis]).fold(f64::MIN, f64::max);
-        (high - low).max(0.)
-    };
-    let (x, y, z) = (extent(0), extent(1), extent(2));
+    let (x, y, z) = (extent(points, 0), extent(points, 1), extent(points, 2));
     y > LONG_ITEM && x.max(z) < NARROW_SHARE * y
 }
 
@@ -394,12 +385,7 @@ pub fn seat_place(
         // Along the back's own plane, so the whole haft lies against it, not only where it touches.
         let along = norm(sub(along, out.map(|v| v * dot(along, out))));
         // Its narrowest side against the back.
-        let extent = |axis: usize| {
-            let low = points.iter().map(|p| p[axis]).fold(f64::MAX, f64::min);
-            let high = points.iter().map(|p| p[axis]).fold(f64::MIN, f64::max);
-            high - low
-        };
-        let (flat, side) = if extent(2) <= extent(0) {
+        let (flat, side) = if extent(points, 2) <= extent(points, 0) {
             (2, 0)
         } else {
             (0, 2)
@@ -443,25 +429,6 @@ pub fn seat_place(
     product(&inverse(joint), &world)
 }
 
-/// `socket` (an item's place in its `joint`'s frame) moved so the item, whose vertices are at
-/// `points` in its own frame, sits on the body's surface ([`seat_shift`]), the joint at `joint`
-/// in model space; the socket as it is without a shift.
-#[must_use]
-pub fn seat(socket: Frame, joint: Frame, points: &[V], body: &Body) -> Frame {
-    let placed = |p: V| {
-        let in_joint = add(socket.p, qr(socket.q, p));
-        add(joint.p, qr(joint.q, in_joint))
-    };
-    let world: Vec<V> = points.iter().map(|&p| placed(p)).collect();
-    match seat_shift(&world, body) {
-        Some(shift) => Frame {
-            p: add(socket.p, qr(conjugate(joint.q), shift)),
-            q: socket.q,
-        },
-        None => socket,
-    }
-}
-
 /// How firmly a book rests on the left hand this frame (the `Grip_Book_L` finger layer the
 /// presenter eases in while the book is in hand and no cast frees it): the clearing's weight.
 #[must_use]
@@ -495,17 +462,11 @@ pub fn clear_fit_counted(
     weight: f32,
     tests: &mut usize,
 ) -> Option<[Q; 3]> {
-    let [parent, upper, lower, hand] = frames;
-    let world = points;
-    let shift = seat_shift_counted(world, body, tests)?;
+    let [_, upper, lower, hand] = frames;
+    let shift = seat_shift_counted(points, body, tests)?;
     // Out only: an item clear of the body stays where the clip holds it.
-    *tests += world.len();
-    let clear = world
-        .iter()
-        .map(|&p| body.outside(p))
-        .fold(f64::MAX, f64::min)
-        >= 0.;
-    if clear {
+    *tests += points.len();
+    if gap(points, body) >= 0. {
         return None;
     }
     let wanted = add(hand.p, shift);
@@ -523,47 +484,20 @@ pub fn clear_fit_counted(
     let along = (a * a - b * b + distance * distance) / (2. * distance);
     let out = (a * a - along * along).max(0.).sqrt();
     // The elbow bends in the plane the clip bends it in.
-    let clip_axis = norm(sub(hand.p, upper.p));
-    let clip_bend = sub(
-        sub(lower.p, upper.p),
-        clip_axis.map(|v| v * dot(sub(lower.p, upper.p), clip_axis)),
-    );
-    let pole = if length(clip_bend) > 1e-4 {
-        clip_bend
-    } else {
-        [1., -1., 0.]
-    };
-    let off = sub(pole, direction.map(|v| v * dot(pole, direction)));
-    let bend = if length(off) > 1e-6 {
-        norm(off)
-    } else {
-        norm(sub([0., -1., 0.], direction.map(|v| v * -direction[1])))
-    };
+    let bend = grip::square_bend(grip::clip_pole(&frames), direction);
     let elbow = add(
         add(upper.p, direction.map(|v| v * along)),
         bend.map(|v| v * out),
     );
-    let upper_q = qm(between(sub(lower.p, upper.p), sub(elbow, upper.p)), upper.q);
-    let lower_q = qm(between(sub(hand.p, lower.p), sub(wrist, elbow)), lower.q);
-    let original = [
-        qm(conjugate(parent.q), upper.q),
-        qm(conjugate(upper.q), lower.q),
-        qm(conjugate(lower.q), hand.q),
-    ];
-    let fitted = [
-        qm(conjugate(parent.q), upper_q),
-        qm(conjugate(upper_q), lower_q),
-        qm(conjugate(lower_q), hand.q),
-    ];
-    let weight = f64::from(weight.clamp(0., 1.));
-    Some(std::array::from_fn(|i| {
-        blend(original[i], fitted[i], weight)
-    }))
+    Some(grip::blended(frames, elbow, wrist, hand.q, weight))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::kit::IQ;
+    use super::super::{
+        kit::{IQ, qm, qr},
+        sword::conjugate,
+    };
     use super::*;
 
     /// A trunk standing on the origin: pelvis at 0.9 m, chest at 1.25 m, neck at 1.45 m, thighs
@@ -590,18 +524,12 @@ mod tests {
             [0., -0.2, -0.04],
         ];
         for depth in [-0.3, -0.12, -0.02] {
-            let socket = Frame {
-                p: [0., 1.1, depth],
-                q: IQ,
-            };
-            let joint = Frame { p: [0.; 3], q: IQ };
-            let seated = seat(socket, joint, &item, &body);
-            let gap = item
-                .iter()
-                .map(|&p| body.outside(add(seated.p, p)))
-                .fold(f64::MAX, f64::min);
+            let at = [0., 1.1, depth];
+            let shift = seat_shift(&item.map(|p| add(at, p)), &body).unwrap();
+            let seated = add(at, shift);
+            let gap = gap(&item.map(|p| add(seated, p)), &body);
             assert!(gap.abs() < 1e-3, "{depth}: {gap}");
-            assert!(seated.p[2] < 0., "it stays behind the body");
+            assert!(seated[2] < 0., "it stays behind the body");
         }
     }
     #[test]

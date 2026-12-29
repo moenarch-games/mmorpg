@@ -52,7 +52,7 @@ pub const MAX_CROSSING_RAIDERS: usize = 6;
 /// Most points a crossing's route may have.
 pub const MAX_CROSSING_ROUTE_POINTS: usize = 16;
 /// A raider running for the cart stops this close (1.4 m).
-pub(crate) const STRIKE_STOP_UNITS: i32 = 140;
+pub const STRIKE_STOP_UNITS: i32 = 140;
 
 /// One raider of a crossing (#1019): a reserved creature spawn standing `after_ticks` into it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -268,21 +268,7 @@ impl ZoneSimulation {
                 continue;
             };
             if run.rests_until > 0 {
-                let mut standing = false;
-                for raider in &crossing.raiders {
-                    self.tick_work.crossing_raiders_visited += 1;
-                    if let Some(state) = self.creatures.get(&raider.creature)
-                        && state.is_alive()
-                    {
-                        // A raider still fighting when the crossing ended leaves once it is over.
-                        if state.out_of_fight() {
-                            self.retire_raider(raider.creature, now)?;
-                        } else {
-                            standing = true;
-                        }
-                    }
-                }
-                if now >= run.rests_until && !standing {
+                if now >= run.rests_until {
                     self.crossing_runs.remove(&crossing.npc);
                 }
                 continue;

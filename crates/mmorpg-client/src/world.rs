@@ -2,7 +2,6 @@
 //! both clients draw the same procedural terrain, roads, water and props; this
 //! module lowers those draws into immutable meshes once (render-engine uploads each
 //! resource once) and only selects visible groups and animated transforms per frame.
-//! Legacy blockout fields remain available for picking and tests.
 pub(crate) mod geometry;
 pub(crate) mod keys;
 pub use crate::environment::Lighting;
@@ -19,8 +18,9 @@ pub struct DrawMaterial {
     pub double_sided: bool,
     /// A terrain ground layer's draw (#525): textured from the `greyhaven-terrain` bundle.
     pub ground: Option<GroundMaterial>,
-    /// An imported animal's glTF base-colour texture (#1001), sampled per fragment at the
-    /// mesh's UVs; its vertex colours then hold only the material's colour factor.
+    /// An imported model's glTF base-colour texture (#1001) and its material's other maps,
+    /// sampled per fragment at the mesh's UVs; its vertex colours then hold only the material's
+    /// colour factor and the file's own vertex colour.
     pub texture: Option<DrawTexture>,
     /// A water surface (#1342): render-engine's `WaterMaterial` with this preset.
     pub water: Option<WaterSurface>,
@@ -49,16 +49,38 @@ pub struct DrawTexture {
     pub metallic: f32,
     /// Its tangent-space normal map (a garment texture layer's, #1338), drawn when the mesh
     /// has tangents.
-    pub normal: Option<NormalTexture>,
+    pub normal: Option<MaterialMap>,
     /// Its glTF metallic-roughness map (roughness in G, metalness in B, linear), which scales
-    /// `roughness` and `metallic` per fragment: a held item's (#1699).
-    pub metallic_roughness: Option<NormalTexture>,
+    /// `roughness` and `metallic` per fragment: a held item's (#1699) or a creature's (#1962).
+    pub metallic_roughness: Option<MaterialMap>,
+    /// Its glTF occlusion map (in R, linear; often the same image as `metallic_roughness`),
+    /// which darkens the ambient light (#1962).
+    pub occlusion: Option<MaterialMap>,
+    /// Its glTF emissive map (sRGB), which scales [`DrawMaterial::emissive`] (#1962).
+    pub emissive: Option<MaterialMap>,
+    /// Its glTF `MASK` cutoff: a fragment whose texture alpha is below it is not drawn, so a
+    /// card keeps only its strands (#1962). None: the alpha is not read.
+    pub alpha_cutoff: Option<f32>,
 }
 
-/// A linear (not sRGB) texture uploaded once by `id`: a tangent-space normal map (OpenGL
-/// convention) or a metallic-roughness map.
+impl DrawTexture {
+    /// Its maps beside the base colour, in a fixed order.
+    #[must_use]
+    pub fn maps(&self) -> [Option<&MaterialMap>; 4] {
+        [
+            self.normal.as_ref(),
+            self.metallic_roughness.as_ref(),
+            self.occlusion.as_ref(),
+            self.emissive.as_ref(),
+        ]
+    }
+}
+
+/// A texture of a glTF material beside its base colour, uploaded once by `id`: a tangent-space
+/// normal map (OpenGL convention), a metallic-roughness or an occlusion map, all linear, or an
+/// sRGB emissive map.
 #[derive(Clone, Debug)]
-pub struct NormalTexture {
+pub struct MaterialMap {
     /// Unique per imported image, from the same counter as [`DrawTexture::id`].
     pub id: u32,
     pub data: Arc<render_engine::material::TextureData>,
@@ -69,9 +91,8 @@ impl PartialEq for DrawTexture {
         self.id == other.id
             && self.roughness.to_bits() == other.roughness.to_bits()
             && self.metallic.to_bits() == other.metallic.to_bits()
-            && self.normal.as_ref().map(|n| n.id) == other.normal.as_ref().map(|n| n.id)
-            && self.metallic_roughness.as_ref().map(|m| m.id)
-                == other.metallic_roughness.as_ref().map(|m| m.id)
+            && self.alpha_cutoff.map(f32::to_bits) == other.alpha_cutoff.map(f32::to_bits)
+            && self.maps().map(|map| map.map(|m| m.id)) == other.maps().map(|map| map.map(|m| m.id))
     }
 }
 
@@ -241,28 +262,10 @@ impl ParticleSites {
                 half: [metres(water.radii[0]) * 0.75, metres(water.radii[1]) * 0.75],
             })
             .collect();
-        let water: Vec<_> = scenery
-            .water
-            .iter()
-            .map(|water| {
-                (
-                    [
-                        metres(water.centre[0]),
-                        metres(water.surface),
-                        metres(water.centre[1]),
-                    ],
-                    [metres(water.radii[0]), metres(water.radii[1])],
-                )
-            })
-            .collect();
-        let mut life = mmorpg_presentation::ambient_life::AmbientLife::derive(placements, &water);
-        if scenery.greyhaven() {
-            life = life.with_sites(mmorpg_presentation::ambient_life::greyhaven_sites());
-        }
         Self {
             campfires,
             mist,
-            life,
+            life: mmorpg_presentation::ambient_life::AmbientLife::of_scenery(scenery, placements),
         }
     }
 }
@@ -352,15 +355,13 @@ impl WorldFrame {
             .chain(&self.draws)
     }
 }
-use crate::presentation::SceneBox;
 use mmorpg_presentation::StaticScene;
 use mmorpg_presentation::geometry::metres_f32 as metres;
-use mmorpg_scenery::{Prop, PropKind, RockSize, Scenery, TreeVariant};
+use mmorpg_scenery::Scenery;
 
 /// Everything static the renderer uploads once per zone.
 #[derive(Clone, Debug)]
 pub struct WorldScene {
-    pub props: Vec<SceneBox>,
     /// Additional caller-authored presentation geometry, rendered and picked with the world.
     pub additional_draws: Vec<SceneDraw>,
     scene: StaticScene,
@@ -625,18 +626,6 @@ impl WorldScene {
     }
 
     pub(crate) fn from_static(scenery: &Scenery, scene: StaticScene) -> Self {
-        let mut props = Vec::new();
-        for prop in &scenery.props {
-            // Collider-backed props are their exact physics body; decorations stand on the
-            // physical ground (their y) raised by the presentation relief.
-            let relief = if prop.collider.is_some() {
-                0
-            } else {
-                scenery.height_at(prop.position[0], prop.position[2])
-            };
-            let base = metres(prop.position[1] + relief);
-            blockout(prop, base, &mut props);
-        }
         let mut lowering = Lowering::default();
         let statics = Locked::new(Statics::new(&scene));
         let grass = Arc::new(mmorpg_presentation::grass::Grass::new(&scene, scenery));
@@ -655,7 +644,10 @@ impl WorldScene {
         // The crag kit's rock modules over the highland crags (#668).
         placements.extend(mmorpg_presentation::crag::placements(scenery));
         // The market square's wooden props through their packaged PBR materials (#53).
-        placements.extend(mmorpg_presentation::settlement_props::placements(scenery));
+        placements.extend(mmorpg_presentation::world_dressing::placements(
+            scenery,
+            mmorpg_presentation::Kit::SettlementProps,
+        ));
         // The authored fort's pieces, each with its levels of detail (#1742).
         placements.extend(mmorpg_presentation::world_dressing::kit_placements(
             scenery,
@@ -732,8 +724,10 @@ impl WorldScene {
             point_lights,
             particle_sites,
             water_bodies: if scenery.greyhaven() {
-                mmorpg_presentation::water::bodies(mmorpg_core::greyhaven_vale::content().waters())
-                    .into()
+                mmorpg_presentation::water::bodies(
+                    mmorpg_greyhaven::greyhaven_vale::content().waters(),
+                )
+                .into()
             } else {
                 Arc::new([])
             },
@@ -741,7 +735,6 @@ impl WorldScene {
             grass,
             water_draws,
             animated,
-            props,
             scene,
         }
     }
@@ -808,8 +801,6 @@ impl WorldScene {
             .animated
             .iter()
             .zip(self.scene.motion(seconds, animate))
-            // The native build embeds the Outpost kit (#420) and the settlement props (#421),
-            // which the presentation draws, so the static scene never shows their fallbacks.
             .zip(self.scene.shown(viewer, kits))
             .filter_map(|(placed, shown)| shown.then_some(placed))
         {
@@ -944,271 +935,13 @@ impl WorldScene {
     }
 }
 
-const STONE: [f32; 3] = [0.42, 0.41, 0.38];
-const DARK_STONE: [f32; 3] = [0.27, 0.26, 0.25];
-const WOOD: [f32; 3] = [0.36, 0.23, 0.12];
-const DARK_WOOD: [f32; 3] = [0.22, 0.14, 0.08];
-const PLASTER: [f32; 3] = [0.72, 0.66, 0.52];
-const ROOF: [f32; 3] = [0.42, 0.14, 0.09];
-const THATCH: [f32; 3] = [0.55, 0.45, 0.22];
-const LEAVES: [f32; 3] = [0.11, 0.3, 0.08];
-const NEEDLES: [f32; 3] = [0.05, 0.19, 0.08];
-const BIRCH_LEAVES: [f32; 3] = [0.3, 0.46, 0.12];
-
-/// Kind-specific blockout: the first box of every collider-backed prop is
-/// its exact collider body, so structures render where physics has them.
-fn blockout(prop: &Prop, base: f32, boxes: &mut Vec<SceneBox>) {
-    let half = prop.half_extents.map(metres);
-    let size = half.map(|value| value * 2.0);
-    let [x, _, z] = prop.position.map(metres);
-    let yaw = f32::from(prop.yaw) / 65_536.0 * std::f32::consts::TAU;
-    let scale = f32::from(prop.scale_permille) / 1_000.0;
-    let top = base + size[1];
-    let mut part = |offset: [f32; 3], size: [f32; 3], color: [f32; 3]| {
-        // Offsets are local to the prop and turn with its yaw.
-        let (sin, cos) = (yaw.sin(), yaw.cos());
-        boxes.push(SceneBox {
-            position: [
-                x + offset[0] * cos + offset[2] * sin,
-                offset[1],
-                z + offset[2] * cos - offset[0] * sin,
-            ],
-            size,
-            color,
-            yaw,
-        });
-    };
-    let body = |part: &mut dyn FnMut([f32; 3], [f32; 3], [f32; 3]), color| {
-        part([0.0, base + half[1], 0.0], size, color);
-    };
-    let roof = |part: &mut dyn FnMut([f32; 3], [f32; 3], [f32; 3]), color| {
-        part(
-            [0.0, top + 0.25, 0.0],
-            [size[0] + 0.6, 0.5, size[2] + 0.6],
-            color,
-        );
-        part(
-            [0.0, top + 0.9, 0.0],
-            [size[0] + 0.2, 0.8, size[2] * 0.45],
-            color,
-        );
-    };
-    match prop.kind {
-        PropKind::Keep => {
-            body(&mut part, STONE);
-            part(
-                [0.0, top + 0.3, 0.0],
-                [size[0] + 0.4, 0.6, size[2] + 0.4],
-                DARK_STONE,
-            );
-            part(
-                [half[0] - 1.5, top + 2.5, half[2] - 1.5],
-                [3.0, 5.0, 3.0],
-                STONE,
-            );
-        }
-        PropKind::Inn | PropKind::House | PropKind::Farmhouse => {
-            body(&mut part, PLASTER);
-            roof(
-                &mut part,
-                if prop.kind == PropKind::Inn {
-                    ROOF
-                } else {
-                    THATCH
-                },
-            );
-        }
-        PropKind::Smithy => {
-            body(&mut part, DARK_STONE);
-            roof(&mut part, DARK_WOOD);
-            part([half[0] - 0.6, top + 1.5, 0.0], [0.8, 3.0, 0.8], STONE);
-        }
-        PropKind::Barn => {
-            body(&mut part, [0.45, 0.1, 0.06]);
-            roof(&mut part, DARK_WOOD);
-        }
-        PropKind::Windmill => {
-            body(&mut part, STONE);
-            part(
-                [0.0, top + 1.0, 0.0],
-                [size[0] * 0.8, 2.0, size[2] * 0.8],
-                DARK_WOOD,
-            );
-            let hub = [0.0, top + 1.0, -half[2] - 0.4];
-            part(hub, [0.5, 11.0, 0.2], PLASTER);
-            part(hub, [11.0, 0.5, 0.2], PLASTER);
-        }
-        PropKind::Well => {
-            body(&mut part, STONE);
-            part([half[0] - 0.1, base + 1.2, 0.0], [0.15, 2.4, 0.15], WOOD);
-            part([-half[0] + 0.1, base + 1.2, 0.0], [0.15, 2.4, 0.15], WOOD);
-            part(
-                [0.0, base + 2.5, 0.0],
-                [size[0] + 0.4, 0.2, size[2] + 0.4],
-                ROOF,
-            );
-        }
-        PropKind::PalisadeSegment | PropKind::Fence => body(&mut part, WOOD),
-        PropKind::GatePost => {
-            body(&mut part, DARK_WOOD);
-            part(
-                [0.0, top + 0.15, 0.0],
-                [size[0] + 0.2, 0.3, size[2] + 0.2],
-                STONE,
-            );
-        }
-        PropKind::Waystone => {
-            body(&mut part, [0.3, 0.34, 0.4]);
-            part(
-                [0.0, top + 0.2, 0.0],
-                [size[0] * 0.8, 0.4, size[2] * 0.8],
-                [0.2, 0.9, 0.95],
-            );
-        }
-        PropKind::Gravestone | PropKind::Cliff | PropKind::CaveRoof => body(&mut part, DARK_STONE),
-        PropKind::Rock(size_class) => {
-            body(
-                &mut part,
-                match size_class {
-                    RockSize::Large => DARK_STONE,
-                    RockSize::Medium | RockSize::Small => STONE,
-                },
-            );
-        }
-        PropKind::Tree(variant) => {
-            // The trunk is the collider (or a scaled trunk); canopies sit above heads.
-            let trunk_color = if variant == TreeVariant::Birch {
-                [0.75, 0.74, 0.68]
-            } else {
-                WOOD
-            };
-            body(&mut part, trunk_color);
-            let grow = if prop.collider.is_some() { 1.0 } else { scale };
-            match variant {
-                TreeVariant::Oak => {
-                    part(
-                        [0.0, base + 4.2 * grow, 0.0],
-                        [4.6 * grow, 3.6 * grow, 4.6 * grow],
-                        LEAVES,
-                    );
-                }
-                TreeVariant::Pine => {
-                    part(
-                        [0.0, base + 3.6 * grow, 0.0],
-                        [3.4 * grow, 2.8 * grow, 3.4 * grow],
-                        NEEDLES,
-                    );
-                    part(
-                        [0.0, base + 6.0 * grow, 0.0],
-                        [2.0 * grow, 2.4 * grow, 2.0 * grow],
-                        NEEDLES,
-                    );
-                }
-                TreeVariant::Birch => {
-                    part(
-                        [0.0, base + 4.4 * grow, 0.0],
-                        [3.0 * grow, 3.8 * grow, 3.0 * grow],
-                        BIRCH_LEAVES,
-                    );
-                }
-            }
-        }
-        PropKind::Bush => body(&mut part, [0.1, 0.26, 0.07]),
-        PropKind::GrassTuft => body(&mut part, [0.16, 0.34, 0.07]),
-        PropKind::Flowers => {
-            let palette = [
-                [0.9, 0.75, 0.1],
-                [0.55, 0.25, 0.75],
-                [0.92, 0.92, 0.88],
-                [0.8, 0.15, 0.12],
-            ];
-            let pick = usize::from(prop.yaw % 4);
-            body(&mut part, palette[pick]);
-        }
-        PropKind::Reeds => body(&mut part, [0.36, 0.42, 0.16]),
-        PropKind::Tent => {
-            body(&mut part, [0.62, 0.55, 0.42]);
-            part(
-                [0.0, top + 0.2, 0.0],
-                [size[0] * 0.3, 0.4, size[2] + 0.2],
-                DARK_WOOD,
-            );
-        }
-        PropKind::Campfire => {
-            body(&mut part, DARK_STONE);
-            part(
-                [0.0, top + 0.25, 0.0],
-                [size[0] * 0.5, 0.5, size[2] * 0.5],
-                [1.0, 0.45, 0.05],
-            );
-        }
-        PropKind::Crate => body(&mut part, [0.5, 0.36, 0.18]),
-        PropKind::Barrel => body(&mut part, DARK_WOOD),
-        PropKind::Cart => {
-            part(
-                [0.0, base + 0.6, 0.0],
-                [size[0], size[1] * 0.6, size[2]],
-                WOOD,
-            );
-            part(
-                [half[0] * 0.5, base + 0.35, half[2]],
-                [0.7, 0.7, 0.1],
-                DARK_WOOD,
-            );
-            part(
-                [half[0] * 0.5, base + 0.35, -half[2]],
-                [0.7, 0.7, 0.1],
-                DARK_WOOD,
-            );
-        }
-        PropKind::Signpost => {
-            body(&mut part, WOOD);
-            part([0.3, top - 0.25, 0.0], [0.8, 0.3, 0.06], PLASTER);
-        }
-        PropKind::Lamp => {
-            body(&mut part, DARK_WOOD);
-            part([0.0, top + 0.15, 0.0], [0.3, 0.3, 0.3], [1.0, 0.85, 0.4]);
-        }
-        PropKind::MineEntrance => {
-            // A timber frame with a dark opening on its long face: the Redbrand quarry's adit
-            // is deep along X in the sheer east wall and opens west onto the floor (#1195);
-            // a frame wide along X opens on its +Z face.
-            body(&mut part, WOOD);
-            if half[0] < half[2] {
-                part(
-                    [-half[0] - 0.02, base + 1.6, 0.0],
-                    [0.05, 3.2, size[2] * 0.6],
-                    [0.02, 0.02, 0.02],
-                );
-            } else {
-                part(
-                    [0.0, base + 1.6, half[2] + 0.02],
-                    [size[0] * 0.6, 3.2, 0.05],
-                    [0.02, 0.02, 0.02],
-                );
-            }
-        }
-        PropKind::CropRow => body(&mut part, [0.62, 0.52, 0.16]),
-        PropKind::Dock => part([0.0, base + 0.2, 0.0], size, WOOD),
-        PropKind::LoadingDock => body(&mut part, STONE),
-        PropKind::Ladder | PropKind::Rope => body(&mut part, WOOD),
-        // A ramp's wedge (#59) is no box; the shared static scene draws it. The shrine kit
-        // (#431) is drawn from its bundle. Graybox geometry (#552) is the shared static scene's.
-        PropKind::Ramp
-        | PropKind::ShrineKit
-        | PropKind::GrayboxWall
-        | PropKind::GrayboxTower
-        | PropKind::GrayboxWalkway
-        | PropKind::GrayboxRamp => {}
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn particle_sites_follow_authored_campfires_and_water_and_are_stable_across_frames() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let world = WorldScene::new(&scenery);
         let a = world.frame(0.0, true, [0.0, 4.0, 10.0], None);

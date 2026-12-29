@@ -38,22 +38,6 @@ pub fn golden(path: impl AsRef<Path>, actual: &str) -> String {
     })
 }
 
-/// [`golden`] for a byte fixture stored as one line of lowercase hex.
-///
-/// # Panics
-///
-/// As [`golden`], or when the stored file is not hex.
-#[must_use]
-pub fn golden_hex(path: impl AsRef<Path>, actual: &[u8]) -> Vec<u8> {
-    let hex: String = actual.iter().map(|byte| format!("{byte:02x}")).collect();
-    let stored = golden(path, &format!("{hex}\n"));
-    let stored = stored.trim();
-    (0..stored.len())
-        .step_by(2)
-        .map(|offset| u8::from_str_radix(&stored[offset..offset + 2], 16).expect("hex fixture"))
-        .collect()
-}
-
 /// The workspace root, for fixture paths relative to it.
 #[must_use]
 pub fn workspace_root() -> &'static Path {

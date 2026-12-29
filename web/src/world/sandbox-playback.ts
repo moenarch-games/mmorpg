@@ -1,4 +1,5 @@
-import type { FightSkeletons, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type * as Wasm from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { FightSkeleton, FoeSkeleton, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { ProjectionDecoder, TICK_HZ, type ProjectionView } from "../replication";
 import { interpolated, type ShownUnits } from "./world-source";
 
@@ -11,26 +12,7 @@ import { interpolated, type ShownUnits } from "./world-source";
  */
 
 /** The subset of a wasm-bindgen `SandboxReplay` playback drives. */
-export type ReplayHandle = {
-  readonly viewer: number;
-  readonly startTick: number;
-  readonly endTick: number;
-  readonly tick: number;
-  readonly limit: number;
-  mismatch(): string | undefined;
-  markers(): string;
-  seek(target: number, budget: number): boolean;
-  projection(player: number): Uint8Array;
-  hitboxDebug(): HitboxView;
-  /** The fresh fighters at the tick it stands at (#1904); undefined in a fight by the earlier rules. */
-  fightSkeletons?(): FightSkeletons | undefined;
-  hitContacts(): string;
-  inspect(tick: number, units: string): string;
-  inspectedGeometry(): HitboxView;
-  summary(): string;
-  compare(other: never): string;
-  free(): void;
-};
+export type ReplayHandle = Wasm.SandboxReplay;
 
 /** One decision the zone made, as the inspector shows it (#1785). */
 export type Decision = { source: string; target?: string; kind: string; title: string; lines: string[] };
@@ -84,11 +66,14 @@ export function topDownHeight(distance: number): number {
   return distance * TOP_DOWN_HEIGHT_PER_DISTANCE;
 }
 
-/** Whether `json` is a sandbox recording (`mmorpg-sandbox-recording`), for loading a file. */
+/**
+ * Whether `json` is a sandbox recording (`mmorpg-sandbox-recording`) or a headless fight lab fight the replay records
+ * as it opens it (`mmorpg-headless-fight`, `mmorpg-scenario fight-lab --record`, #1785), for loading a file.
+ */
 export function isSandboxRecording(json: string): boolean {
   try {
     const parsed = JSON.parse(json) as { format?: unknown };
-    return parsed.format === "mmorpg-sandbox-recording";
+    return parsed.format === "mmorpg-sandbox-recording" || parsed.format === "mmorpg-headless-fight";
   } catch {
     return false;
   }
@@ -243,6 +228,16 @@ export class SandboxPlayback {
   summary(): FightSummary {
     this.#summary ??= JSON.parse(this.#replay.summary()) as FightSummary;
     return this.#summary;
+  }
+
+  /** This fight played again under an Action Lab configuration's JSON, as the second recording's JSON (#1785). */
+  rerun(config: string): string {
+    return this.#replay.rerun(config);
+  }
+
+  /** The Action Lab configuration this recording was played again under, if any. */
+  get configuration(): string | undefined {
+    return this.#replay.configuration;
   }
 
   /** This recording lined up with `other`'s by ticks from their starts. */

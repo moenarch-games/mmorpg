@@ -252,6 +252,7 @@ pub(crate) mod tests {
 
     #[test]
     fn yard_projection_and_checkpoint_round_trip() {
+        mmorpg_greyhaven::install();
         let original = projection();
         let bytes = crate::encode_snapshot(&original).unwrap();
         assert_eq!(

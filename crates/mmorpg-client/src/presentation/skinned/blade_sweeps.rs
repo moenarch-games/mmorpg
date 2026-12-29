@@ -86,11 +86,6 @@ struct Trace {
     segments: Vec<[i32; 6]>,
 }
 
-/// A joint striking with itself.
-const IDENTITY: M4 = [
-    1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.,
-];
-
 /// The loadout whose weapons `family` strikes with; `None` strikes with fists and the body.
 fn loadout(family: WeaponFamily) -> Option<Loadout> {
     match family {
@@ -193,8 +188,7 @@ fn measure(
 
 /// The directed strike toward `cell` (#1802): the clip the strike table names for it, the sword
 /// in hand, timed as both clients play a timed swing in the arena's timing: its contact frame
-/// (the stand-in's row contact, which records only its hand's fastest frame) fitted to the
-/// swing's contact tick, authored speed after it.
+/// fitted to the swing's contact tick, authored speed after it.
 fn measure_directed(
     cell: mmorpg_core::StrikeCell,
     contacts: &BTreeMap<String, (String, f32)>,
@@ -206,14 +200,10 @@ fn measure_directed(
         .into_iter()
         .find(|clip| character.clips.contains_key(clip))
         .unwrap_or_else(|| panic!("no clip for {cell:?}"));
-    let (striker, recorded) = contacts
+    let (striker, contact) = contacts
         .get(clip)
         .cloned()
         .unwrap_or_else(|| panic!("{clip} records no contact"));
-    let contact = row
-        .stand_in_contact_seconds
-        .filter(|_| clip == row.clips[1])
-        .unwrap_or(recorded);
     let timing = mmorpg_core::TimedCombat::ARENA.swing;
     let zone = f32::from(mmorpg_core::swing_contact_ticks(
         mmorpg_core::ticks_from_ms(timing.startup_ms),
@@ -229,6 +219,48 @@ fn measure_directed(
     )
 }
 
+/// What strikes for `striker` (a joint the clip records) with `loadout` in hand, as a joint's frame
+/// and two ends along it (metres): the weapon that hand holds, else its fist; `None` when the joint
+/// itself strikes (a shoulder charge). The longbow rides its hand socket while drawn.
+pub(super) fn striking(
+    loadout: Option<Loadout>,
+    striker: &str,
+) -> Option<(&'static str, M4, [f32; 2])> {
+    let sockets = residents::sockets(Figure::Male);
+    let item = loadout.and_then(|loadout| {
+        let items = &Equipment::loadout(loadout).items;
+        if loadout == Loadout::BowAndQuiver {
+            let (joint, socket) = socket(sockets, BOW_HAND_SOCKET);
+            return (joint == striker).then(|| (&items[0].0, joint, socket));
+        }
+        items
+            .iter()
+            .find(|(_, joint, _)| *joint == striker)
+            .map(|(item, joint, socket)| (item, *joint, *socket))
+    });
+    match (item, striker) {
+        (Some((item, joint, socket)), _) => {
+            let ends = [item.floor, item.floor + item.height];
+            Some((joint, socket.elements, ends))
+        }
+        (None, "hand_r" | "hand_l") => {
+            let (joint, socket) = socket(sockets, &format!("{striker}.weapon"));
+            Some((joint, socket.elements, [0., FIST]))
+        }
+        (None, _) => None,
+    }
+}
+
+/// Where `m`'s origin is on `character`, standing on its feet at the zone's height (metres).
+fn placed(character: &Model, m: &M4) -> [f32; 3] {
+    let scale = HEIGHT / character.height;
+    [
+        (m[12] - character.centre[0]) * scale,
+        (m[13] - character.floor) * scale,
+        (m[14] - character.centre[1]) * scale,
+    ]
+}
+
 /// `clip` measured as `family`'s strike with `loadout`, struck by the joint `striker` whose
 /// contact frame is `contact` seconds in, each offset from the contact played at `played`.
 fn measure_clip(
@@ -240,42 +272,8 @@ fn measure_clip(
 ) -> (&'static str, [i32; 4], Trace) {
     let character = &asset(Kind::Ranger).model;
     let duration = character.clips[clip].duration;
-    // What strikes, as a joint's frame and two ends along it: the weapon the contact's hand
-    // holds, else that hand's fist, else the joint itself (a shoulder charge). The longbow rides
-    // its hand socket while drawn.
-    let descriptor: serde_json::Value =
-        serde_json::from_slice(ranger_file(ranger_bundle::SOCKETS)).expect("sockets");
-    let item = loadout.and_then(|loadout| {
-        let items = &Equipment::loadout(loadout).items;
-        if loadout == Loadout::BowAndQuiver {
-            let (joint, socket) = socket(&descriptor, BOW_HAND_SOCKET);
-            return (joint == striker).then(|| (&items[0].0, joint, socket));
-        }
-        items
-            .iter()
-            .find(|(_, joint, _)| *joint == striker)
-            .map(|(item, joint, socket)| (item, *joint, *socket))
-    });
-    let (joint, frame, ends): (&str, M4, [f32; 2]) = match (item, striker) {
-        (Some((item, joint, socket)), _) => (
-            joint,
-            socket.elements,
-            [item.floor, item.floor + item.height],
-        ),
-        (None, "hand_r" | "hand_l") => {
-            let (joint, socket) = socket(&descriptor, &format!("{striker}.weapon"));
-            (joint, socket.elements, [0., FIST])
-        }
-        (None, _) => (striker, IDENTITY, [0., 0.]),
-    };
-    let scale = HEIGHT / character.height;
-    let placed = |m: &M4| {
-        [
-            (m[12] - character.centre[0]) * scale,
-            (m[13] - character.floor) * scale,
-            (m[14] - character.centre[1]) * scale,
-        ]
-    };
+    let (joint, frame, ends) = striking(loadout, striker).unwrap_or((striker, IDENTITY, [0.; 2]));
+    let placed = |m: &M4| placed(character, m);
     let units = |metres: f32| (metres * 100.).round() as i32;
     let joint_only = ends[0] == ends[1];
     let mut segments = Vec::new();
@@ -580,16 +578,7 @@ fn every_strike_is_drawn_where_it_hits() {
     use mmorpg_presentation::units::imported::Region;
     let character = &asset(Kind::Ranger).model;
     let contacts = contacts();
-    let descriptor: serde_json::Value =
-        serde_json::from_slice(ranger_file(ranger_bundle::SOCKETS)).expect("sockets");
-    let scale = HEIGHT / character.height;
-    let placed = |m: &M4| {
-        [
-            (m[12] - character.centre[0]) * scale,
-            (m[13] - character.floor) * scale,
-            (m[14] - character.centre[1]) * scale,
-        ]
-    };
+    let placed = |m: &M4| placed(character, m);
     let distance = |p: [f32; 3], q: [f32; 3]| {
         ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2)).sqrt()
     };
@@ -632,29 +621,11 @@ fn every_strike_is_drawn_where_it_hits() {
                     .expect("authored strikes");
                 let upper = standing && region == Region::Upper;
                 let (striker, contact) = contacts[clip].clone();
-                let items = &Equipment::loadout(loadout).items;
-                // The longbow is in hand while a bow-only loadout's weapon is drawn.
-                let item = if loadout == Loadout::BowAndQuiver {
-                    let (joint, socket) = socket(&descriptor, BOW_HAND_SOCKET);
-                    (joint == striker).then(|| (&items[0].0, joint, socket))
-                } else {
-                    items
-                        .iter()
-                        .find(|(_, joint, _)| *joint == striker)
-                        .map(|(item, joint, socket)| (item, *joint, *socket))
-                };
-                let (joint, frame, ends): (&str, M4, [f32; 2]) = match (item, striker.as_str()) {
-                    (Some((item, joint, socket)), _) => (
-                        joint,
-                        socket.elements,
-                        [item.floor, item.floor + item.height],
-                    ),
-                    (None, "hand_r" | "hand_l") => {
-                        let (joint, socket) = socket(&descriptor, &format!("{striker}.weapon"));
-                        (joint, socket.elements, [0., FIST])
-                    }
-                    (None, _) => (striker.as_str(), IDENTITY, [0., 0.]),
-                };
+                let (joint, frame, ends) = striking(Some(loadout), &striker).unwrap_or((
+                    striker.as_str(),
+                    IDENTITY,
+                    [0.; 2],
+                ));
                 let time = contact.clamp(0., character.clips[clip].duration);
                 let pose = if upper {
                     vec![

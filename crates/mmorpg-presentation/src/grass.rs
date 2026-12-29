@@ -25,6 +25,7 @@ use serde::Serialize;
 use crate::{
     StaticScene,
     geometry::metres,
+    ground::smoothstep,
     terrain::{self, ground_biomes, noise},
     tiles::TILE_CELLS,
 };
@@ -42,11 +43,8 @@ pub const GRASS_CARDS: [&str; 4] = [
     "greyhaven-meadow.kit.grass-dry",
 ];
 
-/// Indices into [`SPECIES`] and a tile's coverage channels.
+/// The short grass's index into [`SPECIES`] and a tile's coverage channels.
 pub const SHORT: usize = 0;
-pub const TALL: usize = 1;
-pub const CLUMP: usize = 2;
-pub const DRY: usize = 3;
 
 /// The ground details whose ids start with these were composed by the art direction (#1693,
 /// #1737, #1750): within their placements' bounds the meadow kit's grass placements alone decide
@@ -266,12 +264,72 @@ const BANK_METRES: f64 = 6.;
 
 /// A grass card of the meadow kit placed as ground detail: its species and where it stands.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Card {
+pub struct Card {
     species: usize,
     x: f64,
     z: f64,
     /// Its density's reach, in metres.
     reach: f64,
+}
+
+impl Card {
+    /// Resolve a published meadow grass asset into its production coverage source.
+    #[must_use]
+    pub fn from_asset(asset: &str, x: f64, z: f64, scale: f64) -> Option<Self> {
+        let species = GRASS_CARDS.iter().position(|&entry| entry == asset)?;
+        Some(Self {
+            species,
+            x,
+            z,
+            reach: CARD_REACH[species] * scale,
+        })
+    }
+
+    /// The inclusive XZ footprint of the influence.
+    #[must_use]
+    pub fn bounds(self) -> [f64; 4] {
+        [
+            self.x - self.reach,
+            self.z - self.reach,
+            self.x + self.reach,
+            self.z + self.reach,
+        ]
+    }
+}
+
+/// Accumulate the meadow cards' density onto a square lattice in production species order.
+#[must_use]
+pub fn project_cards<'a>(
+    cards: impl IntoIterator<Item = &'a Card>,
+    origin: [f64; 2],
+    step: f64,
+    samples: usize,
+) -> Vec<[f64; 4]> {
+    let [x0, z0] = origin;
+    let mut coverage = vec![[0.; 4]; samples * samples];
+    for card in cards {
+        let [xmin, zmin, xmax, zmax] = card.bounds();
+        for l in span(zmin, zmax, z0, step, samples) {
+            for k in span(xmin, xmax, x0, step, samples) {
+                let (x, z) = (x0 + k as f64 * step, z0 + l as f64 * step);
+                let d2 = ((x - card.x).powi(2) + (z - card.z).powi(2)) / (card.reach * card.reach);
+                if d2 < 1. {
+                    coverage[l * samples + k][card.species] += CARD_GAIN * (1. - d2) * (1. - d2);
+                }
+            }
+        }
+    }
+    coverage
+}
+
+fn coverage_byte(value: f64) -> u8 {
+    (value.clamp(0., 1.) * 255.).round() as u8
+}
+
+/// Quantize accumulated coverage to the renderer's four-byte representation.
+#[must_use]
+pub fn pack_coverage(coverage: [f64; 4], gain: f64) -> [u8; 4] {
+    coverage.map(|value| coverage_byte(value * gain))
 }
 
 /// One tile of the field: heights and the coverage of each of [`SPECIES`] on a lattice of
@@ -336,11 +394,6 @@ fn span(lo: f64, hi: f64, origin: f64, step: f64, n: usize) -> std::ops::Range<u
     }
 }
 
-fn smoothstep(lo: f64, hi: f64, v: f64) -> f64 {
-    let t = ((v - lo) / (hi - lo)).clamp(0., 1.);
-    t * t * (3. - 2. * t)
-}
-
 impl Grass {
     /// The cover over `scene`'s terrain, which was built from `s`. Built once per scene, apart
     /// from it, so a scene that draws no grass pays nothing for it.
@@ -403,7 +456,7 @@ impl Grass {
         }
         // The walk-in cottages (#843) have no house box, but nothing grows on their floors.
         if s.greyhaven() {
-            use mmorpg_core::greyhaven_vale::cottages;
+            use mmorpg_greyhaven::greyhaven_vale::cottages;
             blocked.extend(
                 cottages::cottages()
                     .iter()
@@ -419,9 +472,6 @@ impl Grass {
             f64::NEG_INFINITY,
         ]; COMPOSED.len()];
         for placed in crate::world_dressing::placed(s) {
-            let Some(species) = GRASS_CARDS.iter().position(|e| *e == placed.asset) else {
-                continue;
-            };
             if !placed.ground_detail {
                 continue;
             }
@@ -432,12 +482,10 @@ impl Grass {
                 .map(|v| f64::from(v) / 1000.)
                 .fold(0., f64::max)
                 .max(0.5);
-            cards.push(Card {
-                species,
-                x,
-                z,
-                reach: CARD_REACH[species] * scale,
-            });
+            let Some(card) = Card::from_asset(&placed.asset, x, z, scale) else {
+                continue;
+            };
+            cards.push(card);
             if let Some(k) = COMPOSED.iter().position(|p| placed.id.starts_with(p)) {
                 let a = &mut area[k];
                 *a = [a[0].min(x), a[1].min(z), a[2].max(x), a[3].max(z)];
@@ -478,20 +526,6 @@ impl Grass {
         self.tiles[0] * self.tiles[1]
     }
 
-    /// The tile whose square holds `(x, z)` metres, if any.
-    #[must_use]
-    pub fn tile_at(&self, x: f64, z: f64) -> Option<usize> {
-        let g = &self.grid;
-        let size = TILE_CELLS as f64 * metres(g.step);
-        let [ox, oz] = g.origin.map(metres);
-        let (column, row) = (((x - ox) / size).floor(), ((z - oz) / size).floor());
-        (column >= 0.
-            && row >= 0.
-            && (column as usize) < self.tiles[0]
-            && (row as usize) < self.tiles[1])
-            .then(|| row as usize * self.tiles[0] + column as usize)
-    }
-
     /// Tile `index`'s square, metres `[x0, z0, x1, z1]`.
     #[must_use]
     pub fn tile_rect(&self, index: usize) -> [f64; 4] {
@@ -528,11 +562,11 @@ impl Grass {
         if self.greyhaven {
             let units = |v: f64| (v * 100.).round() as i32;
             let (ux, uz) = (units(x), units(z));
-            let river = mmorpg_core::greyhaven_vale::design::river_distance(ux, uz);
+            let river = mmorpg_greyhaven::greyhaven_vale::design::river_distance(ux, uz);
             if river != i64::MAX {
                 nearest = nearest.min(river as f64 / 100.);
             }
-            if mmorpg_core::greyhaven_vale::brook::wet_ground(ux, uz) {
+            if mmorpg_greyhaven::greyhaven_vale::brook::wet_ground(ux, uz) {
                 nearest = nearest.min(0.);
             }
         }
@@ -577,22 +611,19 @@ impl Grass {
         let (c0, r0) = (column * TILE_CELLS, row * TILE_CELLS);
         let rect = self.tile_rect(index);
         let [x0, z0, ..] = rect;
-        let overlaps = |r: [f64; 4], by: f64| {
-            r[0] - by <= rect[2]
-                && r[2] + by >= rect[0]
-                && r[1] - by <= rect[3]
-                && r[3] + by >= rect[1]
+        let overlaps = |r: [f64; 4], by: f64, of: [f64; 4]| {
+            r[0] - by <= of[2] && r[2] + by >= of[0] && r[1] - by <= of[3] && r[3] + by >= of[1]
         };
         let cards: Vec<&Card> = self
             .cards
             .iter()
-            .filter(|card| overlaps([card.x, card.z, card.x, card.z], card.reach))
+            .filter(|card| overlaps([card.x, card.z, card.x, card.z], card.reach, rect))
             .collect();
         let composed: Vec<[f64; 4]> = self
             .composed
             .iter()
             .copied()
-            .filter(|area| overlaps(*area, COMPOSED_FEATHER))
+            .filter(|area| overlaps(*area, COMPOSED_FEATHER, rect))
             .collect();
         // The grid samples' turf as species coverage, and how near water each is.
         let side = TILE_CELLS + 1;
@@ -618,9 +649,8 @@ impl Grass {
                 grows = true;
                 let bank =
                     1. - ((wet[j * side + i] - SHORE[1]) / (BANK_METRES - SHORE[1])).clamp(0., 1.);
-                // The old clumps' cover was the share of ground they stood on; blades cover the
-                // ground at a higher coverage (render-engine sharpens it around one half into
-                // tufts and clearings), so its square root, in stands over a few metres.
+                // Turf is a share of ground; render-engine sharpens coverage around one half into tufts
+                // and clearings, so take its square root, in stands over a few metres.
                 let stands = 0.8 + 0.2 * noise(x, z, 5., 6103.);
                 let lush = (turf * stands).sqrt();
                 let shares = Self::shares(g.biomes[k], x, z, bank, paint);
@@ -682,12 +712,7 @@ impl Grass {
                 let near: Vec<[f64; 4]> = composed
                     .iter()
                     .copied()
-                    .filter(|area| {
-                        area[0] - COMPOSED_FEATHER <= cell[2]
-                            && area[2] + COMPOSED_FEATHER >= cell[0]
-                            && area[1] - COMPOSED_FEATHER <= cell[3]
-                            && area[3] + COMPOSED_FEATHER >= cell[1]
-                    })
+                    .filter(|area| overlaps(*area, COMPOSED_FEATHER, cell))
                     .collect();
                 // Each cell writes its own samples; the shared edges belong to the cell before.
                 let first = |at: usize| usize::from(at > 0);
@@ -729,22 +754,12 @@ impl Grass {
             }
         }
         // The cards' density, smoothed onto the lattice, each as its own species.
-        let mut cards_cover = vec![[0f64; 4]; if cards.is_empty() { 0 } else { n * n }];
-        for card in &cards {
-            for l in span(card.z - card.reach, card.z + card.reach, z0, fine, n) {
-                for k in span(card.x - card.reach, card.x + card.reach, x0, fine, n) {
-                    let (x, z) = (x0 + k as f64 * fine, z0 + l as f64 * fine);
-                    let d2 =
-                        ((x - card.x).powi(2) + (z - card.z).powi(2)) / (card.reach * card.reach);
-                    if d2 < 1. {
-                        cards_cover[l * n + k][card.species] += CARD_GAIN * (1. - d2) * (1. - d2);
-                    }
+        if !cards.is_empty() {
+            let cards_cover = project_cards(cards, [x0, z0], fine, n);
+            for (cover, cards) in coverage.iter_mut().zip(cards_cover) {
+                for (c, card) in cover.iter_mut().zip(cards) {
+                    *c = c.max(card.min(1.));
                 }
-            }
-        }
-        for (cover, cards) in coverage.iter_mut().zip(&cards_cover) {
-            for (c, card) in cover.iter_mut().zip(cards) {
-                *c = c.max(card.min(1.));
             }
         }
         // Bare ground: footprints, holes, fields and the plaza; then the roads.
@@ -789,7 +804,7 @@ impl Grass {
         }
         let coverage: Vec<[u8; 4]> = coverage
             .into_iter()
-            .map(|cover| cover.map(|c| (c.clamp(0., 1.) * 255.).round() as u8))
+            .map(|cover| cover.map(coverage_byte))
             .collect();
         let grown = coverage.iter().any(|cover| cover.iter().any(|&c| c > 0));
         grown.then_some(FieldTile {

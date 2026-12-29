@@ -313,12 +313,6 @@ impl Dressing {
         )
     }
 
-    /// The platforms a lift piece draws (their procedural pillars are its fallback).
-    #[must_use]
-    pub fn platforms(&self) -> BTreeSet<PlatformId> {
-        self.lifts.iter().map(|lift| lift.platform).collect()
-    }
-
     /// The graybox props ([`crate::Kit::Graybox`]) over dressed bodies, sorted, for
     /// [`crate::Kits::dressed`]; `prop_bodies` is each graybox prop's body by prop index.
     #[must_use]

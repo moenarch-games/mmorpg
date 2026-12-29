@@ -1,42 +1,16 @@
-import type { FightSkeletons, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type * as Wasm from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { FightSkeleton, FoeSkeleton, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { encodeCommand, type WorldCommand } from "../command-wire";
 import { FixedTickClock } from "../demo-clock";
 import { ProjectionDecoder, ticksFromMs, type ProjectionView } from "../replication";
-import type { CharacterEntries, LocalCharacters } from "./local-characters";
+import { wasm } from "../wasm";
+import type { LocalCharacters } from "./local-characters";
 import { botOverrides, sandboxBotCommands, sandboxHost, type SandboxHost } from "./sandbox";
 import type { SandboxPlayback } from "./sandbox-playback";
 import { classChoiceCodes, DEFAULT_JOIN_CHARACTER, interpolated, type JoinCharacter, type LinkState, type ShownUnits, type WorldSource } from "./world-source";
 
 /** The subset of the wasm-bindgen `LocalZone` this source drives. */
-export type LocalZoneHandle = {
-  /** Leases and spawns a stored character, creating it with the class choice if it was never stored. */
-  enter(entries: CharacterEntries, characterId: string, classId: number, sex: number, zoneEpoch: bigint, physique?: Uint16Array, look?: Uint8Array): number;
-  /** The one-time migration of the page's old look save into a stored character (#1371); whether it changed. */
-  migrateSavedLook?(entries: CharacterEntries, characterId: string, look: Uint8Array, zoneEpoch: bigint): boolean;
-  /** Commits the player's character. */
-  save(entries: CharacterEntries, player: number): bigint;
-  /** Commits and releases the player's character and removes its unit. */
-  exit(entries: CharacterEntries, player: number): bigint;
-  submit(player: number, sequence: number, command: Uint8Array): boolean;
-  tick(): bigint;
-  projection(player: number): Uint8Array;
-  /** The world without its players, to save. */
-  checkpoint(): Uint8Array;
-  /** The zone's hit geometry for the hitbox debug overlay (#1311). */
-  hitboxDebug?(): HitboxView;
-  /** The zone's fresh fighters this tick (#1904); undefined outside a fight that plays by the fresh rules. */
-  fightSkeletons?(): FightSkeletons | undefined;
-  /** The combat sandbox's fight as JSON (#1783). */
-  sandboxFight?(): string;
-  setSandboxFight?(fight: string): void;
-  resetSandbox?(): void;
-  /** The sandbox fight's recording and the one before it (#1784), as JSON. */
-  sandboxRecording?(): string | undefined;
-  previousSandboxRecording?(): string | undefined;
-  /** Whether a bot plays the trainee in the sandbox's fight, and its commands before the coming tick (#1906). */
-  sandboxBotPlays?(): boolean;
-  sandboxBotCommands?(): Uint8Array;
-};
+export type LocalZoneHandle = Wasm.LocalZone;
 
 /**
  * A local zone resumed from a saved world checkpoint, or a fresh one without it; throws (or rejects) for an unusable
@@ -148,7 +122,7 @@ export class LocalZoneSource implements WorldSource {
         const physique = character.physique ? Uint16Array.from(character.physique) : undefined;
         const look = character.look ?? undefined;
         // A character stored before the durable look (#1371) takes the page's old save's hair and face once.
-        if (look) { zone.migrateSavedLook?.(this.#characters.entries, character.id, look, this.#characters.nextZoneEpoch()); }
+        if (look) { wasm.migrateSavedLook(this.#characters.entries, character.id, look, this.#characters.nextZoneEpoch()); }
         player = zone.enter(this.#characters.entries, character.id, choice.classId, choice.sex, this.#characters.nextZoneEpoch(), physique, look);
       } catch (error) {
         releaseBoth();

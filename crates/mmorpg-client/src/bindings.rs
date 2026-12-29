@@ -6,13 +6,12 @@
 //! imports too: ids, titles, contexts, default keys, pad buttons, stick thresholds and the pad
 //! guard rule. The native client adds only its world, interaction and pad-navigation actions.
 use input_bindings_core::{
-    ActionDefinition, ActionRegistry, ConfigurationDiagnosticSeverity, DeviceStroke, InputStroke,
-    PortableBindingPatch, PortableConfigurationV1, Profile, portable_configuration_from_profile,
+    ActionDefinition, ActionRegistry, ConfigurationDiagnosticSeverity, PortableBindingPatch,
+    PortableConfigurationV1, Profile, portable_configuration_from_profile,
     profile_from_portable_configuration, resolve_portable_configuration, validate_registry,
 };
 use std::{
     collections::BTreeMap,
-    io::Write,
     path::{Path, PathBuf},
     sync::OnceLock,
 };
@@ -83,16 +82,7 @@ pub fn action_registry() -> ActionRegistry {
         crate::gamepad::pad_action_registry(),
     ] {
         for action in registry.actions {
-            if let Some(existing) = actions.get_mut(&action.id) {
-                existing.defaults.extend(action.defaults);
-                for device in action.allowed_devices {
-                    if !existing.allowed_devices.contains(&device) {
-                        existing.allowed_devices.push(device);
-                    }
-                }
-            } else {
-                actions.insert(action.id.clone(), action);
-            }
+            actions.insert(action.id.clone(), action);
         }
     }
     // The shared catalog names its categories; the native-only actions take theirs by id prefix.
@@ -102,8 +92,6 @@ pub fn action_registry() -> ActionRegistry {
     {
         action.category_path = vec![
             match action.id.split('.').next().unwrap_or("") {
-                "move" => "Movement",
-                "combat" | "ability" | "target" | "player" | "minions" => "Combat",
                 "world" | "interaction" => "World",
                 _ => "Interface",
             }
@@ -143,59 +131,6 @@ fn profile_path(directory: &Path, character: &str) -> Result<PathBuf, String> {
     Ok(directory.join("bindings").join(format!("{encoded}.json")))
 }
 
-/// Native profiles saved before the shared catalog (#1284) name a shared action's pad defaults
-/// `{action}.pad{n}`; the catalog numbers them after the action's keys, as the browser always did.
-/// The native-only pad actions keep their `.pad{n}` ids, so only a shared action's are renamed.
-fn rename_legacy_pad_bindings(configuration: &mut PortableConfigurationV1) {
-    let renamed = |id: &mut String| {
-        let Some((action, index)) = id.rsplit_once(".pad") else {
-            return;
-        };
-        let Ok(index) = index.parse::<usize>() else {
-            return;
-        };
-        let current = shared_catalog()
-            .actions
-            .iter()
-            .find(|shared| shared.id == action)
-            .and_then(|shared| {
-                shared
-                    .defaults
-                    .iter()
-                    .filter(|binding| {
-                        binding.sequence.iter().any(|stroke| {
-                            matches!(
-                                stroke,
-                                InputStroke::Device(
-                                    DeviceStroke::GamepadButton { .. }
-                                        | DeviceStroke::GamepadAxis { .. }
-                                )
-                            )
-                        })
-                    })
-                    .nth(index)
-            });
-        if let Some(binding) = current {
-            id.clone_from(&binding.id);
-        }
-    };
-    // An added binding never had a default's id; renaming one could only collide.
-    for patch in &mut configuration.patches {
-        match patch {
-            PortableBindingPatch::Add { .. } => {}
-            PortableBindingPatch::Remove { binding_id, .. } => renamed(binding_id),
-            PortableBindingPatch::Replace {
-                binding_id,
-                binding,
-                ..
-            } => {
-                renamed(binding_id);
-                renamed(&mut binding.id);
-            }
-        }
-    }
-}
-
 pub fn load(directory: &Path, character: &str) -> Result<Profile, String> {
     let path = profile_path(directory, character)?;
     let json = match std::fs::read_to_string(path) {
@@ -214,7 +149,6 @@ pub fn load(directory: &Path, character: &str) -> Result<Profile, String> {
         | PortableBindingPatch::Replace { action_id, .. }) = patch;
         !shared_catalog().retired_bindings.contains(action_id)
     });
-    rename_legacy_pad_bindings(&mut configuration);
     let report = resolve_portable_configuration(
         &configuration,
         &action_registry(),
@@ -260,18 +194,7 @@ pub fn save(directory: &Path, character: &str, profile: &Profile) -> Result<(), 
     }
     let json = serde_json::to_vec(&configuration).map_err(|error| error.to_string())?;
     let path = profile_path(directory, character)?;
-    let parent = path.parent().ok_or("Missing binding directory")?;
-    let write = || -> Result<(), Box<dyn std::error::Error>> {
-        std::fs::create_dir_all(parent)?;
-        let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-        temporary.write_all(&json)?;
-        temporary.as_file().sync_all()?;
-        temporary.persist(&path)?;
-        #[cfg(unix)]
-        std::fs::File::open(parent)?.sync_all()?;
-        Ok(())
-    };
-    write().map_err(|error| error.to_string())
+    crate::settings::atomic_write(&path, &json)
 }
 
 #[cfg(test)]
@@ -332,7 +255,7 @@ mod tests {
             binding_id: "move.jump.1".into(),
         });
         let mut keyboard = crate::controls::NativeControls::new();
-        keyboard.set_profile(Some(profile.clone())).unwrap();
+        keyboard.set_profile(profile.clone()).unwrap();
         assert_eq!(
             keyboard.key_down(winit::keyboard::KeyCode::KeyJ, false),
             vec![crate::controls::ControlAction::Jump]
@@ -386,68 +309,31 @@ mod tests {
     }
 
     #[test]
-    fn a_profile_saved_before_the_shared_catalog_keeps_its_pad_bindings() {
-        use input_bindings_core::{
-            Binding, PORTABLE_CONFIGURATION_SCHEMA_VERSION, PortableBindingPatch,
+    fn a_profile_with_a_retired_companion_binding_keeps_its_other_remaps() {
+        use input_bindings_core::PORTABLE_CONFIGURATION_SCHEMA_VERSION;
+        let remove = |action: &str, binding: &str| PortableBindingPatch::Remove {
+            action_id: action.into(),
+            binding_id: binding.into(),
         };
-        let registry = action_registry();
-        let default = |id: &str| -> Binding {
-            registry
-                .actions
-                .iter()
-                .flat_map(|action| &action.defaults)
-                .find(|binding| binding.id == id)
-                .unwrap()
-                .clone()
-        };
-        let mut select = default("ui.toggleCharacter.1");
-        select.id = "ui.toggleCharacter.pad0".into();
-        let legacy = PortableConfigurationV1 {
+        let saved = PortableConfigurationV1 {
             schema_version: PORTABLE_CONFIGURATION_SCHEMA_VERSION,
             registry_version: 1,
             profile_id: "character:a".into(),
             preset_id: None,
             patches: vec![
-                PortableBindingPatch::Remove {
-                    action_id: "minions.attack".into(),
-                    binding_id: "minions.attack.0".into(),
-                },
-                PortableBindingPatch::Remove {
-                    action_id: "move.jump".into(),
-                    binding_id: "move.jump.pad0".into(),
-                },
-                PortableBindingPatch::Replace {
-                    action_id: "ui.toggleCharacter".into(),
-                    binding_id: "ui.toggleCharacter.pad0".into(),
-                    binding: select,
-                },
-                // A native-only pad action keeps its id.
-                PortableBindingPatch::Remove {
-                    action_id: "ui.closePanel".into(),
-                    binding_id: "ui.closePanel.pad0".into(),
-                },
+                remove("minions.attack", "minions.attack.0"),
+                remove("ui.closePanel", "ui.closePanel.pad0"),
             ],
         };
         let dir = tempfile::tempdir().unwrap();
         let path = profile_path(dir.path(), "a").unwrap();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
-        let profile = load(dir.path(), "a").unwrap();
-        // In the foundation's canonical patch order.
+        std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
         assert_eq!(
-            profile.patches,
-            [
-                BindingPatch::Remove {
-                    binding_id: "move.jump.1".into()
-                },
-                BindingPatch::Remove {
-                    binding_id: "ui.closePanel.pad0".into()
-                },
-                BindingPatch::Replace {
-                    binding_id: "ui.toggleCharacter.1".into(),
-                    binding: default("ui.toggleCharacter.1"),
-                },
-            ]
+            load(dir.path(), "a").unwrap().patches,
+            [BindingPatch::Remove {
+                binding_id: "ui.closePanel.pad0".into()
+            }]
         );
     }
 }

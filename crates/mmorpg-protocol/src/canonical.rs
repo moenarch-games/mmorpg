@@ -13,14 +13,14 @@ use mmorpg_core::{
 };
 
 use crate::ProtocolError;
-use crate::codec::Codec;
+use crate::codec::{Codec, Field};
 use crate::fighters::{decode_fights, encode_fights, skip_fight_pacing};
 use crate::inventory::{decode_equipment, decode_inventory, encode_equipment, encode_inventory};
 use crate::wire::{
     CANONICAL_SNAPSHOT_SCOPE, decode_entity_ref, decode_optional_yaw, decode_u8_count,
     decode_u16_count, encode_common_header, encode_entity_ref, encode_optional_yaw,
     encode_u8_count, encode_u16_count, ensure_fully_consumed, read_bool, read_f32_vector, read_u8,
-    take,
+    read_vector, take,
 };
 
 const SELECT_TARGET_INTENT: u8 = 1;
@@ -379,13 +379,7 @@ fn encode_vendor_sales(
             None => payload.push(GLOBAL_SALE),
             Some(mmorpg_core::Buyer::Character(character)) => {
                 payload.push(CHARACTER_SALE);
-                let bytes = character.as_str().as_bytes();
-                payload.push(encode_u8_count(
-                    bytes.len(),
-                    mmorpg_core::MAX_CHARACTER_ID_BYTES,
-                    "character ID is too long",
-                )?);
-                payload.extend_from_slice(bytes);
+                crate::character::encode_character_id(payload, character)?;
             }
             Some(mmorpg_core::Buyer::Session(player)) => {
                 payload.push(SESSION_SALE);
@@ -414,24 +408,9 @@ fn decode_vendor_sales(
         .map(|_| {
             let buyer = match read_u8(payload, offset)? {
                 GLOBAL_SALE => None,
-                CHARACTER_SALE => {
-                    let length = decode_u8_count(
-                        payload,
-                        offset,
-                        mmorpg_core::MAX_CHARACTER_ID_BYTES,
-                        "character ID is too long",
-                    )?;
-                    let end = *offset + length;
-                    let id = payload
-                        .get(*offset..end)
-                        .ok_or_else(|| ProtocolError::new("payload is truncated"))?;
-                    *offset = end;
-                    let character = std::str::from_utf8(id)
-                        .ok()
-                        .and_then(|id| mmorpg_core::CharacterId::new(id).ok())
-                        .ok_or_else(|| ProtocolError::new("character ID is invalid"))?;
-                    Some(mmorpg_core::Buyer::Character(character))
-                }
+                CHARACTER_SALE => Some(mmorpg_core::Buyer::Character(
+                    crate::character::decode_character_id(payload, offset)?,
+                )),
                 SESSION_SALE => Some(mmorpg_core::Buyer::Session(u32::from_be_bytes(take(
                     payload, offset,
                 )?))),
@@ -572,11 +551,7 @@ fn decode_crossings(payload: &[u8], offset: &mut usize) -> Result<Crossings, Pro
             let progress = u32::from_be_bytes(take(payload, offset)?);
             let health = u32::from_be_bytes(take(payload, offset)?);
             let [stood, halted] = take(payload, offset)?;
-            let halted = match halted {
-                0 => false,
-                1 => true,
-                _ => return Err(ProtocolError::new("a crossing's halt is invalid")),
-            };
+            let [halted] = crate::wire::read_flags(halted)?;
             Ok(mmorpg_core::CrossingRun {
                 npc,
                 started,
@@ -1112,616 +1087,559 @@ impl Codec for CanonicalPlayerSnapshot {
     }
 
     fn decode(payload: &[u8], offset: &mut usize) -> Result<Self, ProtocolError> {
-        Self::decode_in(payload, offset, crate::upgrade::Layout::Current)
+        decode_player(payload, offset, crate::upgrade::Layout::Current)
     }
 }
 
-/// A record as an earlier canonical layout wrote it (#1357).
-trait DecodeIn: Sized {
-    fn decode_in(
-        payload: &[u8],
-        offset: &mut usize,
-        layout: crate::upgrade::Layout,
-    ) -> Result<Self, ProtocolError>;
-}
-
-impl DecodeIn for CanonicalPlayerSnapshot {
-    /// A player as `layout` wrote it (#1357), in the current shape.
-    fn decode_in(
-        payload: &[u8],
-        offset: &mut usize,
-        layout: crate::upgrade::Layout,
-    ) -> Result<Self, ProtocolError> {
-        let player_id = u32::from_be_bytes(take(payload, offset)?);
-        let position = read_f32_vector(payload, offset)?;
-        let velocity = read_f32_vector(payload, offset)?;
-        let facing = u16::from_be_bytes(take(payload, offset)?);
-        let forward = i8::from_be_bytes(take(payload, offset)?);
-        let strafe = i8::from_be_bytes(take(payload, offset)?);
-        let flags = read_u8(payload, offset)?;
-        use crate::upgrade::Layout;
-        let [jump_pending, has_training, has_environmental_damage] = match layout {
-            Layout::Current | Layout::PreFirstContact | Layout::PreResetCooldown => {
-                crate::wire::read_flags(flags)?
-            }
-            Layout::PreEncounterClaim | Layout::PreApprenticeship => {
-                let [jump, training] = crate::wire::read_flags(flags)?;
-                [jump, training, false]
-            }
-            _ => {
-                let [jump] = crate::wire::read_flags(flags)?;
-                [jump, false, false]
-            }
-        };
-        let rise = i8::from_be_bytes(take(payload, offset)?);
-        let breath = mmorpg_core::Breath {
-            remaining: u16::from_be_bytes(take(payload, offset)?),
-            drowning: u16::from_be_bytes(take(payload, offset)?),
-        };
-        let last_sequence = u32::from_be_bytes(take(payload, offset)?);
-        let spawn_slot = u16::from_be_bytes(take(payload, offset)?);
-        let inventory_revision = u64::from_be_bytes(take(payload, offset)?);
-        let inventory = decode_inventory(payload, offset)?;
-        let equipment = decode_equipment(payload, offset)?;
-        let copper = u32::from_be_bytes(take(payload, offset)?);
-        let level = read_u8(payload, offset)?;
-        let experience = u32::from_be_bytes(take(payload, offset)?);
-        let health = u32::from_be_bytes(take(payload, offset)?);
-        let target = decode_entity_ref(payload, offset)?;
-        let swing_queued = read_bool(payload, offset)?;
-        let swing_aim = crate::wire::decode_swing_aim(take(payload, offset)?)?;
-        let weapon_drawn = read_bool(payload, offset)?;
-        let swing_timer = u16::from_be_bytes(take(payload, offset)?);
-        let combat_timer = u16::from_be_bytes(take(payload, offset)?);
-        let calm_ticks = u16::from_be_bytes(take(payload, offset)?);
-        let environmental_damage_until = if has_environmental_damage {
-            u64::from_be_bytes(take(payload, offset)?)
-        } else {
-            0
-        };
-        let intent_count = decode_u8_count(
-            payload,
-            offset,
-            MAX_PENDING_INTENTS,
-            "player has too many pending intents",
-        )?;
-        let mut intents = Vec::with_capacity(intent_count);
-        let mut lateness = Vec::with_capacity(intent_count);
-        for _ in 0..intent_count {
-            lateness.push(read_u8(payload, offset)?);
-            let code = read_u8(payload, offset)?;
-            if code == LOOT_INTENT {
-                intents.push(PlayerIntent::Loot(crate::loot::decode_claim(
-                    payload, offset,
-                )?));
-                continue;
-            }
-            if code == SKIN_INTENT {
-                intents.push(PlayerIntent::Skin(mmorpg_core::CreatureId::new(
-                    u32::from_be_bytes(take(payload, offset)?),
-                )));
-                continue;
-            }
-            if code == GATHER_INTENT {
-                intents.push(PlayerIntent::Gather(u32::from_be_bytes(take(
-                    payload, offset,
-                )?)));
-                continue;
-            }
-            if code == QUEST_ACTION_INTENT {
-                intents.push(PlayerIntent::QuestAction(mmorpg_core::NpcId::new(
-                    u32::from_be_bytes(take(payload, offset)?),
-                )));
-                continue;
-            }
-            if code == INSPECT_INTENT {
-                intents.push(PlayerIntent::Inspect(u32::from_be_bytes(take(
-                    payload, offset,
-                )?)));
-                continue;
-            }
-            if code == DECIDE_INTENT {
-                let npc = mmorpg_core::NpcId::new(u32::from_be_bytes(take(payload, offset)?));
-                intents.push(PlayerIntent::Decide(npc, read_u8(payload, offset)?));
-                continue;
-            }
-            if code == TRAINING_INTENT {
-                let control = mmorpg_core::training::Control::from_code(read_u8(payload, offset)?)
-                    .ok_or_else(|| ProtocolError::new("invalid training control"))?;
-                intents.push(PlayerIntent::Training(control));
-                continue;
-            }
-            if code == OPERATE_INTENT {
-                intents.push(PlayerIntent::Operate(u32::from_be_bytes(take(
-                    payload, offset,
-                )?)));
-                continue;
-            }
-            if code == LIFT_INTENT {
-                intents.push(PlayerIntent::Lift(
-                    match u32::from_be_bytes(take(payload, offset)?) {
-                        0 => None,
-                        source => Some(mmorpg_core::LoadSpotId::new(source)),
-                    },
-                ));
-                continue;
-            }
-            if code == SET_DOWN_INTENT {
-                intents.push(PlayerIntent::SetDown);
-                continue;
-            }
-            if code == USE_ABILITY_INTENT {
-                let ability = u32::from_be_bytes(take(payload, offset)?);
-                intents.push(PlayerIntent::UseAbility {
-                    ability,
-                    target: decode_entity_ref(payload, offset)?,
-                    facing: decode_optional_yaw(payload, offset)?,
-                });
-                continue;
-            }
-            if code == DIRECTED_STRIKE_INTENT {
-                let ability = u32::from_be_bytes(take(payload, offset)?);
-                let [high, low, side, height] = take(payload, offset)?;
-                intents.push(PlayerIntent::DirectedStrike {
-                    ability,
-                    facing: u16::from_be_bytes([high, low]),
-                    aim: crate::wire::decode_aim([side, height])?,
-                });
-                continue;
-            }
-            if code == FIGHT_INTENT {
-                let input = mmorpg_core::FightInput::from_code(read_u8(payload, offset)?)
-                    .ok_or_else(|| ProtocolError::new("unknown fight input"))?;
-                intents.push(PlayerIntent::Fight {
-                    input,
-                    aim: mmorpg_core::FightAim {
-                        yaw: u16::from_be_bytes(take(payload, offset)?),
-                        pitch: i16::from_be_bytes(take(payload, offset)?),
-                    },
-                });
-                continue;
-            }
-            if code == SWING_INTENT {
-                intents.push(PlayerIntent::Swing {
-                    facing: u16::from_be_bytes(take(payload, offset)?),
-                    aim: crate::wire::decode_swing_aim(take(payload, offset)?)?,
-                });
-                continue;
-            }
-            if code == GUARD_INTENT {
-                intents.push(PlayerIntent::Guard(crate::wire::decode_lane(read_u8(
-                    payload, offset,
-                )?)?));
-                continue;
-            }
-            if code == SET_WEAPON_DRAWN_INTENT {
-                intents.push(PlayerIntent::SetWeaponDrawn(read_bool(payload, offset)?));
-                continue;
-            }
-            if code == USE_DOOR_INTENT {
-                let door = u32::from_be_bytes(take(payload, offset)?);
-                let open = read_u8(payload, offset)?;
-                intents.push(PlayerIntent::UseDoor {
-                    door: mmorpg_core::DoorId::new(door),
-                    open: match open {
-                        0 => false,
-                        1 => true,
-                        _ => return Err(ProtocolError::new("door state must be 0 or 1")),
-                    },
-                });
-                continue;
-            }
-            if code == SIT_INTENT {
-                let seat = u32::from_be_bytes(take(payload, offset)?);
-                intents.push(PlayerIntent::Sit(
-                    (seat != 0).then(|| mmorpg_core::SeatId::new(seat)),
-                ));
-                continue;
-            }
-            if code == REPAIR_INTENT {
-                let piece = u32::from_be_bytes(take(payload, offset)?);
-                intents.push(PlayerIntent::Repair(crate::wire::decode_piece(piece)));
-                continue;
-            }
-            if code == COMMAND_MINIONS_INTENT {
-                intents.push(PlayerIntent::CommandMinions(
-                    crate::wire::decode_minion_order(payload, offset)?,
-                ));
-                continue;
-            }
-            if code == CHOOSE_CLASS_INTENT {
-                let [class, sex] = take(payload, offset)?;
-                intents.push(PlayerIntent::ChooseClass { class, sex });
-                continue;
-            }
-            if code == ACCEPT_QUEST_INTENT || code == COMPLETE_QUEST_INTENT {
-                let npc = mmorpg_core::NpcId::new(u32::from_be_bytes(take(payload, offset)?));
-                let quest = u32::from_be_bytes(take(payload, offset)?);
-                intents.push(if code == ACCEPT_QUEST_INTENT {
-                    PlayerIntent::AcceptQuest { npc, quest }
-                } else {
-                    PlayerIntent::CompleteQuest {
-                        npc,
-                        quest,
-                        choice: read_u8(payload, offset)?,
-                    }
-                });
-                continue;
-            }
-            if code == ABANDON_QUEST_INTENT {
-                intents.push(PlayerIntent::AbandonQuest {
-                    quest: u32::from_be_bytes(take(payload, offset)?),
-                });
-                continue;
-            }
-            if code == USE_WAYSTONE_INTENT {
-                intents.push(PlayerIntent::UseWaystone(crate::wire::decode_waystone(
-                    u32::from_be_bytes(take(payload, offset)?),
-                )?));
-                continue;
-            }
-            if code == RAID_AID_INTENT {
-                intents.push(PlayerIntent::RaidAid(u32::from_be_bytes(take(
-                    payload, offset,
-                )?)));
-                continue;
-            }
-            if code == NOTICE_INTENT {
-                let wire = u16::from_be_bytes(take(payload, offset)?);
-                intents.push(PlayerIntent::Notice(crate::wire::decode_error_code(wire)?));
-                continue;
-            }
-            if code == ROLL_DEPTHS_DROP_INTENT {
-                let run = u64::from_be_bytes(take(payload, offset)?);
-                let drop = read_u8(payload, offset)?;
-                let choice = crate::depths::decode_choice(read_u8(payload, offset)?)?;
-                intents.push(PlayerIntent::RollDepthsDrop { run, drop, choice });
-                continue;
-            }
-            if code == CLAIM_DEPTHS_DROP_INTENT {
-                let run = u64::from_be_bytes(take(payload, offset)?);
-                let drop = read_u8(payload, offset)?;
-                intents.push(PlayerIntent::ClaimDepthsDrop { run, drop });
-                continue;
-            }
-            if code == RAID_PREPARE_INTENT {
-                intents.push(PlayerIntent::RaidPrepare(crate::raid::decode_prep(take(
-                    payload, offset,
-                )?)?));
-                continue;
-            }
-            if code == CHAT_INTENT {
-                intents.push(PlayerIntent::Chat(crate::chat::decode_message(
-                    payload, offset,
-                )?));
-                continue;
-            }
-            if code == BUY_ITEM_INTENT || code == SELL_ITEM_INTENT {
-                let npc = mmorpg_core::NpcId::new(u32::from_be_bytes(take(payload, offset)?));
-                let index = u32::from_be_bytes(take(payload, offset)?);
-                let quantity = u16::from_be_bytes(take(payload, offset)?);
-                intents.push(if code == BUY_ITEM_INTENT {
-                    PlayerIntent::BuyItem {
-                        npc,
-                        offer: index,
-                        quantity,
-                    }
-                } else {
-                    PlayerIntent::SellItem {
-                        npc,
-                        bag_slot: u8::try_from(index).map_err(|_| {
-                            ProtocolError::new("sell intent bag slot is out of range")
-                        })?,
-                        quantity,
-                    }
-                });
-                continue;
-            }
-            if code == EQUIP_ITEM_INTENT {
-                let [bag_slot] = take(payload, offset)?;
-                intents.push(PlayerIntent::EquipItem { bag_slot });
-                continue;
-            }
-            if code == UNEQUIP_ITEM_INTENT {
-                let [equipment_slot] = take(payload, offset)?;
-                intents.push(PlayerIntent::UnequipItem { equipment_slot });
-                continue;
-            }
-            if code == MOVE_ITEM_INTENT {
-                let [source, destination, high, low, reserved] = take(payload, offset)?;
-                if reserved != 0 {
-                    return Err(ProtocolError::new("malformed pending inventory intent"));
-                }
-                intents.push(PlayerIntent::MoveItem {
-                    source,
-                    destination,
-                    quantity: u16::from_be_bytes([high, low]),
-                });
-                continue;
-            }
-            let target = decode_entity_ref(payload, offset)?;
-            intents.push(match (code, target) {
-                (SELECT_TARGET_INTENT, target) => PlayerIntent::SelectTarget(target),
-                (RELEASE_SPIRIT_INTENT, None) => PlayerIntent::ReleaseSpirit,
-                (RESET_CHARACTER_INTENT, None) => PlayerIntent::ResetCharacter,
-                (CANCEL_CAST_INTENT, None) => PlayerIntent::CancelCast,
-                _ => return Err(ProtocolError::new("malformed pending intent")),
-            });
+/// A player as `layout` wrote it (#1357), in the current shape.
+fn decode_player(
+    payload: &[u8],
+    offset: &mut usize,
+    layout: crate::upgrade::Layout,
+) -> Result<CanonicalPlayerSnapshot, ProtocolError> {
+    let player_id = u32::from_be_bytes(take(payload, offset)?);
+    let position = read_f32_vector(payload, offset)?;
+    let velocity = read_f32_vector(payload, offset)?;
+    let facing = u16::from_be_bytes(take(payload, offset)?);
+    let forward = i8::from_be_bytes(take(payload, offset)?);
+    let strafe = i8::from_be_bytes(take(payload, offset)?);
+    let flags = read_u8(payload, offset)?;
+    use crate::upgrade::Layout;
+    let [jump_pending, has_training, has_environmental_damage] = match layout {
+        Layout::Current | Layout::PreFirstContact | Layout::PreResetCooldown => {
+            crate::wire::read_flags(flags)?
         }
-        let intents = intents
-            .into_iter()
-            .zip(lateness)
-            .map(|(intent, late)| mmorpg_core::QueuedIntent { intent, late })
-            .collect();
-        let intents_dropped = read_bool(payload, offset)?;
-        let last_observed = u64::from_be_bytes(take(payload, offset)?);
-        let event_count = decode_u8_count(
-            payload,
-            offset,
-            MAX_EVENTS_PER_PLAYER,
-            "player has too many events",
-        )?;
-        let mut events = Vec::with_capacity(event_count);
-        for _ in 0..event_count {
-            events.push(ZoneEvent::decode(payload, offset)?);
+        Layout::PreEncounterClaim | Layout::PreApprenticeship => {
+            let [jump, training] = crate::wire::read_flags(flags)?;
+            [jump, training, false]
         }
-        let class_code = read_u8(payload, offset)?;
-        let class = ClassChoice::from_appearance(u32::from(class_code));
-        if class_code != 0 && class.is_none() {
-            return Err(ProtocolError::new("unknown class choice"));
+        _ => {
+            let [jump] = crate::wire::read_flags(flags)?;
+            [jump, false, false]
         }
-        let resource = u16::from_be_bytes(take(payload, offset)?);
-        let resource_ticks = u16::from_be_bytes(take(payload, offset)?);
-        let mana_delay = u16::from_be_bytes(take(payload, offset)?);
-        let global_cooldown = u16::from_be_bytes(take(payload, offset)?);
-        let global_cooldown_total = u16::from_be_bytes(take(payload, offset)?);
-        let cooldown_count = decode_u8_count(
-            payload,
-            offset,
-            MAX_COOLDOWNS,
-            "player has too many cooldowns",
-        )?;
-        let mut cooldowns = Vec::with_capacity(cooldown_count);
-        for _ in 0..cooldown_count {
-            let ability = AbilityId::new(u32::from_be_bytes(take(payload, offset)?));
-            cooldowns.push(Cooldown {
+    };
+    let rise = i8::from_be_bytes(take(payload, offset)?);
+    let breath = mmorpg_core::Breath {
+        remaining: u16::from_be_bytes(take(payload, offset)?),
+        drowning: u16::from_be_bytes(take(payload, offset)?),
+    };
+    let last_sequence = u32::from_be_bytes(take(payload, offset)?);
+    let spawn_slot = u16::from_be_bytes(take(payload, offset)?);
+    let inventory_revision = u64::from_be_bytes(take(payload, offset)?);
+    let inventory = decode_inventory(payload, offset)?;
+    let equipment = decode_equipment(payload, offset)?;
+    let copper = u32::from_be_bytes(take(payload, offset)?);
+    let level = read_u8(payload, offset)?;
+    let experience = u32::from_be_bytes(take(payload, offset)?);
+    let health = u32::from_be_bytes(take(payload, offset)?);
+    let target = decode_entity_ref(payload, offset)?;
+    let swing_queued = read_bool(payload, offset)?;
+    let swing_aim = crate::wire::decode_swing_aim(take(payload, offset)?)?;
+    let weapon_drawn = read_bool(payload, offset)?;
+    let swing_timer = u16::from_be_bytes(take(payload, offset)?);
+    let combat_timer = u16::from_be_bytes(take(payload, offset)?);
+    let calm_ticks = u16::from_be_bytes(take(payload, offset)?);
+    let environmental_damage_until = if has_environmental_damage {
+        u64::from_be_bytes(take(payload, offset)?)
+    } else {
+        0
+    };
+    let intent_count = decode_u8_count(
+        payload,
+        offset,
+        MAX_PENDING_INTENTS,
+        "player has too many pending intents",
+    )?;
+    let mut intents = Vec::with_capacity(intent_count);
+    let mut lateness = Vec::with_capacity(intent_count);
+    for _ in 0..intent_count {
+        lateness.push(read_u8(payload, offset)?);
+        let code = read_u8(payload, offset)?;
+        if code == LOOT_INTENT {
+            intents.push(PlayerIntent::Loot(crate::loot::decode_claim(
+                payload, offset,
+            )?));
+            continue;
+        }
+        if code == SKIN_INTENT {
+            intents.push(PlayerIntent::Skin(mmorpg_core::CreatureId::new(
+                u32::from_be_bytes(take(payload, offset)?),
+            )));
+            continue;
+        }
+        if code == GATHER_INTENT {
+            intents.push(PlayerIntent::Gather(u32::from_be_bytes(take(
+                payload, offset,
+            )?)));
+            continue;
+        }
+        if code == QUEST_ACTION_INTENT {
+            intents.push(PlayerIntent::QuestAction(mmorpg_core::NpcId::new(
+                u32::from_be_bytes(take(payload, offset)?),
+            )));
+            continue;
+        }
+        if code == INSPECT_INTENT {
+            intents.push(PlayerIntent::Inspect(u32::from_be_bytes(take(
+                payload, offset,
+            )?)));
+            continue;
+        }
+        if code == DECIDE_INTENT {
+            let npc = mmorpg_core::NpcId::new(u32::from_be_bytes(take(payload, offset)?));
+            intents.push(PlayerIntent::Decide(npc, read_u8(payload, offset)?));
+            continue;
+        }
+        if code == TRAINING_INTENT {
+            let control = mmorpg_core::training::Control::from_code(read_u8(payload, offset)?)
+                .ok_or_else(|| ProtocolError::new("invalid training control"))?;
+            intents.push(PlayerIntent::Training(control));
+            continue;
+        }
+        if code == OPERATE_INTENT {
+            intents.push(PlayerIntent::Operate(u32::from_be_bytes(take(
+                payload, offset,
+            )?)));
+            continue;
+        }
+        if code == LIFT_INTENT {
+            intents.push(PlayerIntent::Lift(
+                match u32::from_be_bytes(take(payload, offset)?) {
+                    0 => None,
+                    source => Some(mmorpg_core::LoadSpotId::new(source)),
+                },
+            ));
+            continue;
+        }
+        if code == SET_DOWN_INTENT {
+            intents.push(PlayerIntent::SetDown);
+            continue;
+        }
+        if code == USE_ABILITY_INTENT {
+            let ability = u32::from_be_bytes(take(payload, offset)?);
+            intents.push(PlayerIntent::UseAbility {
                 ability,
-                remaining: u16::from_be_bytes(take(payload, offset)?),
+                target: decode_entity_ref(payload, offset)?,
+                facing: decode_optional_yaw(payload, offset)?,
             });
+            continue;
         }
-        let abilities = CanonicalPlayerAbilities {
-            class,
-            resource,
-            resource_ticks,
-            mana_delay,
-            global_cooldown,
-            global_cooldown_total,
-            cooldowns,
-            cast: decode_cast(payload, offset)?,
-            auras: decode_auras(payload, offset)?,
-            guard: mmorpg_core::GuardState {
-                raised: crate::wire::decode_lane(read_u8(payload, offset)?)?,
-                broken: u16::from_be_bytes(take(payload, offset)?),
-            },
-            reckoning: {
-                let count = decode_u8_count(
-                    payload,
-                    offset,
-                    mmorpg_core::MAX_RECKONING_POOLS,
-                    "player has too many reckoning pools",
-                )?;
-                let mut pools = Vec::with_capacity(count);
-                for _ in 0..count {
-                    pools.push(mmorpg_core::Harm {
-                        creature: CreatureId::new(u32::from_be_bytes(take(payload, offset)?)),
-                        amount: u16::from_be_bytes(take(payload, offset)?),
-                    });
+        if code == DIRECTED_STRIKE_INTENT {
+            let ability = u32::from_be_bytes(take(payload, offset)?);
+            let [high, low, side, height] = take(payload, offset)?;
+            intents.push(PlayerIntent::DirectedStrike {
+                ability,
+                facing: u16::from_be_bytes([high, low]),
+                aim: crate::wire::decode_aim([side, height])?,
+            });
+            continue;
+        }
+        if code == FIGHT_INTENT {
+            let input = mmorpg_core::FightInput::from_code(read_u8(payload, offset)?)
+                .ok_or_else(|| ProtocolError::new("unknown fight input"))?;
+            intents.push(PlayerIntent::Fight {
+                input,
+                aim: mmorpg_core::FightAim {
+                    yaw: u16::from_be_bytes(take(payload, offset)?),
+                    pitch: i16::from_be_bytes(take(payload, offset)?),
+                },
+            });
+            continue;
+        }
+        if code == SWING_INTENT {
+            intents.push(PlayerIntent::Swing {
+                facing: u16::from_be_bytes(take(payload, offset)?),
+                aim: crate::wire::decode_swing_aim(take(payload, offset)?)?,
+            });
+            continue;
+        }
+        if code == GUARD_INTENT {
+            intents.push(PlayerIntent::Guard(crate::wire::decode_lane(read_u8(
+                payload, offset,
+            )?)?));
+            continue;
+        }
+        if code == SET_WEAPON_DRAWN_INTENT {
+            intents.push(PlayerIntent::SetWeaponDrawn(read_bool(payload, offset)?));
+            continue;
+        }
+        if code == USE_DOOR_INTENT {
+            let door = u32::from_be_bytes(take(payload, offset)?);
+            intents.push(PlayerIntent::UseDoor {
+                door: mmorpg_core::DoorId::new(door),
+                open: read_bool(payload, offset)?,
+            });
+            continue;
+        }
+        if code == SIT_INTENT {
+            let seat = u32::from_be_bytes(take(payload, offset)?);
+            intents.push(PlayerIntent::Sit(
+                (seat != 0).then(|| mmorpg_core::SeatId::new(seat)),
+            ));
+            continue;
+        }
+        if code == REPAIR_INTENT {
+            let piece = u32::from_be_bytes(take(payload, offset)?);
+            intents.push(PlayerIntent::Repair(crate::wire::decode_piece(piece)));
+            continue;
+        }
+        if code == COMMAND_MINIONS_INTENT {
+            intents.push(PlayerIntent::CommandMinions(
+                crate::wire::decode_minion_order(payload, offset)?,
+            ));
+            continue;
+        }
+        if code == CHOOSE_CLASS_INTENT {
+            let [class, sex] = take(payload, offset)?;
+            intents.push(PlayerIntent::ChooseClass { class, sex });
+            continue;
+        }
+        if code == ACCEPT_QUEST_INTENT || code == COMPLETE_QUEST_INTENT {
+            let npc = mmorpg_core::NpcId::new(u32::from_be_bytes(take(payload, offset)?));
+            let quest = u32::from_be_bytes(take(payload, offset)?);
+            intents.push(if code == ACCEPT_QUEST_INTENT {
+                PlayerIntent::AcceptQuest { npc, quest }
+            } else {
+                PlayerIntent::CompleteQuest {
+                    npc,
+                    quest,
+                    choice: read_u8(payload, offset)?,
                 }
-                pools
-            },
-        };
-        let landing = mmorpg_core::LandingState {
-            airborne: read_bool(payload, offset)?,
-            recovery: u16::from_be_bytes(take(payload, offset)?),
-            attacked_airborne: read_bool(payload, offset)?,
-        };
-        let traversal = decode_traversal(payload, offset)?;
-        let sitting = match (
-            read_u8(payload, offset)?,
-            u32::from_be_bytes(take(payload, offset)?),
-        ) {
-            (0, 0) => mmorpg_core::Sitting::No,
-            (1, 0) => mmorpg_core::Sitting::Ground,
-            (2, seat) if seat != 0 => mmorpg_core::Sitting::On(mmorpg_core::SeatId::new(seat)),
-            _ => return Err(ProtocolError::new("player sit code is out of range")),
-        };
-        let roll = decode_roll(payload, offset)?;
-        let strike_recovery = u16::from_be_bytes(take(payload, offset)?);
-        let repairing = crate::wire::decode_piece(u32::from_be_bytes(take(payload, offset)?));
-        let combo_target = decode_entity_ref(payload, offset)?;
-        let combo_elapsed = u16::from_be_bytes(take(payload, offset)?);
-        let combo_hits = read_u8(payload, offset)?;
-        let combo = if let Some(target) = combo_target {
-            Some(mmorpg_core::ComboOpening {
-                target,
-                elapsed: combo_elapsed,
-                hits: combo_hits,
-            })
-        } else if combo_elapsed != 0 || combo_hits != 0 {
-            return Err(ProtocolError::new("absent combo has nonzero fields"));
-        } else {
-            None
-        };
-        let swing = decode_swing(payload, offset)?;
-        let melee = decode_melee(payload, offset, layout)?;
-        let chat_ready_at = u64::from_be_bytes(take(payload, offset)?);
-        let chat_count = decode_u8_count(
-            payload,
-            offset,
-            MAX_CHAT_PER_TICK,
-            "player heard too many chat lines",
-        )?;
-        let mut chat = Vec::with_capacity(chat_count);
-        for _ in 0..chat_count {
-            chat.push(crate::chat::decode_line(payload, offset)?);
+            });
+            continue;
         }
-        let mut quests =
-            crate::quest::decode_log(payload, offset, crate::quest::QuestIdWidth::Word, true)?;
-        quests.taught = if matches!(
-            layout,
-            Layout::Current
-                | Layout::PreFirstContact
-                | Layout::PreResetCooldown
-                | Layout::PreEncounterClaim
-        ) {
-            crate::quest::decode_taught(payload, offset)?
-        } else {
-            class.map_or_else(Default::default, |choice| {
-                mmorpg_core::apprenticeship::previously_taught(choice.class, level)
-            })
-        };
-        let waystones = crate::wire::decode_waystones(payload, offset)?;
-        let discoveries = crate::wire::decode_discoveries(payload, offset)?;
-        let caches = crate::wire::decode_caches(payload, offset)?;
-        let mastery = crate::wire::decode_mastery(payload, offset, true)?;
-        let practice = crate::wire::decode_practice(payload, offset)?;
-        let character = crate::character::decode_optional_character(payload, offset)?;
-        let depths = crate::character::decode_depths_record(payload, offset)?;
-        let appearance = match layout {
-            crate::upgrade::Layout::Current
-            | crate::upgrade::Layout::PreFoes
-            | crate::upgrade::Layout::PreEquippedWeapon
-            | crate::upgrade::Layout::PreSkeleton
-            | crate::upgrade::Layout::PreFight
-            | crate::upgrade::Layout::PreWinded
-            | crate::upgrade::Layout::PreFooting
-            | crate::upgrade::Layout::PreTrackTails
-            | crate::upgrade::Layout::PreHitReactions
-            | crate::upgrade::Layout::PreFirstContact
-            | crate::upgrade::Layout::PreVendorLimits
-            | crate::upgrade::Layout::PreResetCooldown
-            | crate::upgrade::Layout::PreResetCharacter
-            | crate::upgrade::Layout::PreEncounterClaim
-            | crate::upgrade::Layout::PreApprenticeship
-            | crate::upgrade::Layout::PreTraining => {
-                crate::character::decode_appearance(payload, offset)?
+        if code == ABANDON_QUEST_INTENT {
+            intents.push(PlayerIntent::AbandonQuest {
+                quest: u32::from_be_bytes(take(payload, offset)?),
+            });
+            continue;
+        }
+        if code == USE_WAYSTONE_INTENT {
+            intents.push(PlayerIntent::UseWaystone(crate::wire::decode_waystone(
+                u32::from_be_bytes(take(payload, offset)?),
+            )?));
+            continue;
+        }
+        if code == RAID_AID_INTENT {
+            intents.push(PlayerIntent::RaidAid(u32::from_be_bytes(take(
+                payload, offset,
+            )?)));
+            continue;
+        }
+        if code == NOTICE_INTENT {
+            let wire = u16::from_be_bytes(take(payload, offset)?);
+            intents.push(PlayerIntent::Notice(crate::wire::decode_error_code(wire)?));
+            continue;
+        }
+        if code == ROLL_DEPTHS_DROP_INTENT {
+            let run = u64::from_be_bytes(take(payload, offset)?);
+            let drop = read_u8(payload, offset)?;
+            let choice = crate::depths::decode_choice(read_u8(payload, offset)?)?;
+            intents.push(PlayerIntent::RollDepthsDrop { run, drop, choice });
+            continue;
+        }
+        if code == CLAIM_DEPTHS_DROP_INTENT {
+            let run = u64::from_be_bytes(take(payload, offset)?);
+            let drop = read_u8(payload, offset)?;
+            intents.push(PlayerIntent::ClaimDepthsDrop { run, drop });
+            continue;
+        }
+        if code == RAID_PREPARE_INTENT {
+            intents.push(PlayerIntent::RaidPrepare(crate::raid::decode_prep(take(
+                payload, offset,
+            )?)?));
+            continue;
+        }
+        if code == CHAT_INTENT {
+            intents.push(PlayerIntent::Chat(crate::chat::decode_message(
+                payload, offset,
+            )?));
+            continue;
+        }
+        if code == BUY_ITEM_INTENT || code == SELL_ITEM_INTENT {
+            let npc = mmorpg_core::NpcId::new(u32::from_be_bytes(take(payload, offset)?));
+            let index = u32::from_be_bytes(take(payload, offset)?);
+            let quantity = u16::from_be_bytes(take(payload, offset)?);
+            intents.push(if code == BUY_ITEM_INTENT {
+                PlayerIntent::BuyItem {
+                    npc,
+                    offer: index,
+                    quantity,
+                }
+            } else {
+                PlayerIntent::SellItem {
+                    npc,
+                    bag_slot: u8::try_from(index)
+                        .map_err(|_| ProtocolError::new("sell intent bag slot is out of range"))?,
+                    quantity,
+                }
+            });
+            continue;
+        }
+        if code == EQUIP_ITEM_INTENT {
+            let [bag_slot] = take(payload, offset)?;
+            intents.push(PlayerIntent::EquipItem { bag_slot });
+            continue;
+        }
+        if code == UNEQUIP_ITEM_INTENT {
+            let [equipment_slot] = take(payload, offset)?;
+            intents.push(PlayerIntent::UnequipItem { equipment_slot });
+            continue;
+        }
+        if code == MOVE_ITEM_INTENT {
+            let [source, destination, high, low, reserved] = take(payload, offset)?;
+            if reserved != 0 {
+                return Err(ProtocolError::new("malformed pending inventory intent"));
             }
-            // Before #1372 the look ended at the facial hair: the default skin tone and face.
-            crate::upgrade::Layout::PreFaceDetail | crate::upgrade::Layout::PreRare => {
-                crate::character::decode_appearance_in(
-                    payload,
-                    offset,
-                    crate::character::LookLayout::PreFaceDetail,
-                )?
-            }
-            // Before #1373 the look ended at the face: clean-shaven, brows in the hair colour.
-            crate::upgrade::Layout::PreFacialHair => crate::character::decode_appearance_in(
+            intents.push(PlayerIntent::MoveItem {
+                source,
+                destination,
+                quantity: u16::from_be_bytes([high, low]),
+            });
+            continue;
+        }
+        let target = decode_entity_ref(payload, offset)?;
+        intents.push(match (code, target) {
+            (SELECT_TARGET_INTENT, target) => PlayerIntent::SelectTarget(target),
+            (RELEASE_SPIRIT_INTENT, None) => PlayerIntent::ReleaseSpirit,
+            (RESET_CHARACTER_INTENT, None) => PlayerIntent::ResetCharacter,
+            (CANCEL_CAST_INTENT, None) => PlayerIntent::CancelCast,
+            _ => return Err(ProtocolError::new("malformed pending intent")),
+        });
+    }
+    let intents = intents
+        .into_iter()
+        .zip(lateness)
+        .map(|(intent, late)| mmorpg_core::QueuedIntent { intent, late })
+        .collect();
+    let intents_dropped = read_bool(payload, offset)?;
+    let last_observed = u64::from_be_bytes(take(payload, offset)?);
+    let event_count = decode_u8_count(
+        payload,
+        offset,
+        MAX_EVENTS_PER_PLAYER,
+        "player has too many events",
+    )?;
+    let mut events = Vec::with_capacity(event_count);
+    for _ in 0..event_count {
+        events.push(ZoneEvent::decode(payload, offset)?);
+    }
+    let class_code = read_u8(payload, offset)?;
+    let class = ClassChoice::from_appearance(u32::from(class_code));
+    if class_code != 0 && class.is_none() {
+        return Err(ProtocolError::new("unknown class choice"));
+    }
+    let resource = u16::from_be_bytes(take(payload, offset)?);
+    let resource_ticks = u16::from_be_bytes(take(payload, offset)?);
+    let mana_delay = u16::from_be_bytes(take(payload, offset)?);
+    let global_cooldown = u16::from_be_bytes(take(payload, offset)?);
+    let global_cooldown_total = u16::from_be_bytes(take(payload, offset)?);
+    let cooldown_count = decode_u8_count(
+        payload,
+        offset,
+        MAX_COOLDOWNS,
+        "player has too many cooldowns",
+    )?;
+    let mut cooldowns = Vec::with_capacity(cooldown_count);
+    for _ in 0..cooldown_count {
+        let ability = AbilityId::new(u32::from_be_bytes(take(payload, offset)?));
+        cooldowns.push(Cooldown {
+            ability,
+            remaining: u16::from_be_bytes(take(payload, offset)?),
+        });
+    }
+    let abilities = CanonicalPlayerAbilities {
+        class,
+        resource,
+        resource_ticks,
+        mana_delay,
+        global_cooldown,
+        global_cooldown_total,
+        cooldowns,
+        cast: decode_cast(payload, offset)?,
+        auras: decode_auras(payload, offset)?,
+        guard: mmorpg_core::GuardState {
+            raised: crate::wire::decode_lane(read_u8(payload, offset)?)?,
+            broken: u16::from_be_bytes(take(payload, offset)?),
+        },
+        reckoning: {
+            let count = decode_u8_count(
                 payload,
                 offset,
-                crate::character::LookLayout::PreFacialHair,
-            )?,
-            // Before #1371 a player kept its physique alone: the default look.
-            crate::upgrade::Layout::PreAppearance => mmorpg_core::Appearance {
-                physique: crate::character::decode_physique(payload, offset)?,
-                ..mmorpg_core::Appearance::DEFAULT
-            },
-        };
-        let rares = match layout {
-            crate::upgrade::Layout::Current
-            | crate::upgrade::Layout::PreFoes
-            | crate::upgrade::Layout::PreEquippedWeapon
-            | crate::upgrade::Layout::PreSkeleton
-            | crate::upgrade::Layout::PreFight
-            | crate::upgrade::Layout::PreWinded
-            | crate::upgrade::Layout::PreFooting
-            | crate::upgrade::Layout::PreTrackTails
-            | crate::upgrade::Layout::PreHitReactions
-            | crate::upgrade::Layout::PreFirstContact
-            | crate::upgrade::Layout::PreVendorLimits
-            | crate::upgrade::Layout::PreResetCooldown
-            | crate::upgrade::Layout::PreResetCharacter
-            | crate::upgrade::Layout::PreEncounterClaim
-            | crate::upgrade::Layout::PreApprenticeship
-            | crate::upgrade::Layout::PreTraining
-            | crate::upgrade::Layout::PreFaceDetail => crate::wire::decode_rares(payload, offset)?,
-            // Before #1388 no player had recorded a rare.
-            crate::upgrade::Layout::PreRare
-            | crate::upgrade::Layout::PreFacialHair
-            | crate::upgrade::Layout::PreAppearance => std::collections::BTreeSet::new(),
-        };
-        let reset_cooldown = match layout {
-            crate::upgrade::Layout::Current | crate::upgrade::Layout::PreFirstContact => {
-                u16::from_be_bytes(take(payload, offset)?)
+                mmorpg_core::MAX_RECKONING_POOLS,
+                "player has too many reckoning pools",
+            )?;
+            let mut pools = Vec::with_capacity(count);
+            for _ in 0..count {
+                pools.push(mmorpg_core::Harm {
+                    creature: CreatureId::new(u32::from_be_bytes(take(payload, offset)?)),
+                    amount: u16::from_be_bytes(take(payload, offset)?),
+                });
             }
-            // Before #1588 Reset Character had no cooldown: ready.
-            _ => 0,
-        };
-        Ok(CanonicalPlayerSnapshot {
-            reset_cooldown,
-            quests,
-            waystones,
-            discoveries,
-            caches,
-            rares,
-            mastery,
-            practice,
-            character,
-            depths,
-            appearance,
-            chat_ready_at,
-            chat,
-            player_id,
-            position,
-            velocity,
-            facing,
-            forward,
-            strafe,
-            jump_pending,
-            rise,
-            breath,
-            last_sequence,
-            spawn_slot,
-            inventory,
-            copper,
-            inventory_revision,
-            equipment,
-            combat: CanonicalPlayerCombat {
-                training: has_training
-                    .then(|| crate::training::decode_session(payload, offset).map(Box::new))
-                    .transpose()?,
-                level,
-                experience,
-                health,
-                target,
-                swing_queued,
-                swing_aim,
-                swing_timer,
-                combat_timer,
-                environmental_damage_until,
-                weapon_drawn,
-                calm_ticks,
-                intents,
-                intents_dropped,
-                last_observed,
-                events,
-                abilities,
-                landing,
-                traversal,
-                sitting,
-                roll,
-                // The snapshot's closing tails set it (#1692).
-                tail: None,
-                // So do its closing footings (#1763).
-                footing: mmorpg_core::Footing::STILL,
-                combo,
-                strike_recovery,
-                swing,
-                melee,
-                fight: mmorpg_core::FightState::default(),
-                repairing,
-            },
+            pools
+        },
+    };
+    let landing = mmorpg_core::LandingState {
+        airborne: read_bool(payload, offset)?,
+        recovery: u16::from_be_bytes(take(payload, offset)?),
+        attacked_airborne: read_bool(payload, offset)?,
+    };
+    let traversal = decode_traversal(payload, offset)?;
+    let sitting = match (
+        read_u8(payload, offset)?,
+        u32::from_be_bytes(take(payload, offset)?),
+    ) {
+        (0, 0) => mmorpg_core::Sitting::No,
+        (1, 0) => mmorpg_core::Sitting::Ground,
+        (2, seat) if seat != 0 => mmorpg_core::Sitting::On(mmorpg_core::SeatId::new(seat)),
+        _ => return Err(ProtocolError::new("player sit code is out of range")),
+    };
+    let roll = decode_roll(payload, offset)?;
+    let strike_recovery = u16::from_be_bytes(take(payload, offset)?);
+    let repairing = crate::wire::decode_piece(u32::from_be_bytes(take(payload, offset)?));
+    let combo_target = decode_entity_ref(payload, offset)?;
+    let combo_elapsed = u16::from_be_bytes(take(payload, offset)?);
+    let combo_hits = read_u8(payload, offset)?;
+    let combo = if let Some(target) = combo_target {
+        Some(mmorpg_core::ComboOpening {
+            target,
+            elapsed: combo_elapsed,
+            hits: combo_hits,
         })
+    } else if combo_elapsed != 0 || combo_hits != 0 {
+        return Err(ProtocolError::new("absent combo has nonzero fields"));
+    } else {
+        None
+    };
+    let swing = decode_swing(payload, offset)?;
+    let melee = decode_melee(payload, offset, layout)?;
+    let chat_ready_at = u64::from_be_bytes(take(payload, offset)?);
+    let chat_count = decode_u8_count(
+        payload,
+        offset,
+        MAX_CHAT_PER_TICK,
+        "player heard too many chat lines",
+    )?;
+    let mut chat = Vec::with_capacity(chat_count);
+    for _ in 0..chat_count {
+        chat.push(crate::chat::decode_line(payload, offset)?);
     }
+    let mut quests =
+        crate::quest::decode_log(payload, offset, crate::quest::QuestIdWidth::Word, true)?;
+    quests.taught = if layout < Layout::PreApprenticeship {
+        crate::quest::decode_taught(payload, offset)?
+    } else {
+        class.map_or_else(Default::default, |choice| {
+            mmorpg_core::apprenticeship::previously_taught(choice.class, level)
+        })
+    };
+    let waystones = crate::wire::decode_waystones(payload, offset)?;
+    let discoveries = crate::wire::decode_discoveries(payload, offset)?;
+    let caches = crate::wire::decode_caches(payload, offset)?;
+    let mastery = crate::wire::decode_mastery(payload, offset, true)?;
+    let practice = crate::wire::decode_practice(payload, offset)?;
+    let character = crate::character::decode_optional_character(payload, offset)?;
+    let depths = crate::character::decode_depths_record(payload, offset)?;
+    let appearance = match layout {
+        // Before #1372 the look ended at the facial hair: the default skin tone and face.
+        crate::upgrade::Layout::PreFaceDetail | crate::upgrade::Layout::PreRare => {
+            crate::character::decode_appearance_in(
+                payload,
+                offset,
+                crate::character::LookLayout::PreFaceDetail,
+            )?
+        }
+        // Before #1373 the look ended at the face: clean-shaven, brows in the hair colour.
+        crate::upgrade::Layout::PreFacialHair => crate::character::decode_appearance_in(
+            payload,
+            offset,
+            crate::character::LookLayout::PreFacialHair,
+        )?,
+        // Before #1371 a player kept its physique alone: the default look.
+        crate::upgrade::Layout::PreAppearance => mmorpg_core::Appearance {
+            physique: crate::character::decode_physique(payload, offset)?,
+            ..mmorpg_core::Appearance::DEFAULT
+        },
+        _ => crate::character::decode_appearance(payload, offset)?,
+    };
+    // Before #1388 no player had recorded a rare.
+    let rares = if layout < Layout::PreRare {
+        crate::wire::decode_rares(payload, offset)?
+    } else {
+        std::collections::BTreeSet::new()
+    };
+    let reset_cooldown = match layout {
+        crate::upgrade::Layout::Current | crate::upgrade::Layout::PreFirstContact => {
+            u16::from_be_bytes(take(payload, offset)?)
+        }
+        // Before #1588 Reset Character had no cooldown: ready.
+        _ => 0,
+    };
+    Ok(CanonicalPlayerSnapshot {
+        reset_cooldown,
+        quests,
+        waystones,
+        discoveries,
+        caches,
+        rares,
+        mastery,
+        practice,
+        character,
+        depths,
+        appearance,
+        chat_ready_at,
+        chat,
+        player_id,
+        position,
+        velocity,
+        facing,
+        forward,
+        strafe,
+        jump_pending,
+        rise,
+        breath,
+        last_sequence,
+        spawn_slot,
+        inventory,
+        copper,
+        inventory_revision,
+        equipment,
+        combat: CanonicalPlayerCombat {
+            training: has_training
+                .then(|| crate::training::decode_session(payload, offset).map(Box::new))
+                .transpose()?,
+            level,
+            experience,
+            health,
+            target,
+            swing_queued,
+            swing_aim,
+            swing_timer,
+            combat_timer,
+            environmental_damage_until,
+            weapon_drawn,
+            calm_ticks,
+            intents,
+            intents_dropped,
+            last_observed,
+            events,
+            abilities,
+            landing,
+            traversal,
+            sitting,
+            roll,
+            // The snapshot's closing tails set it (#1692).
+            tail: None,
+            // So do its closing footings (#1763).
+            footing: mmorpg_core::Footing::STILL,
+            combo,
+            strike_recovery,
+            swing,
+            melee,
+            fight: mmorpg_core::FightState::default(),
+            repairing,
+        },
+    })
 }
 
 /// 19 bytes (#490, #500): kind (0 free, 1 released, 2 climbing, 3 mantling), ticks, wall yaw,
@@ -1930,16 +1848,12 @@ impl CreatureClaim {
         offset: &mut usize,
         layout: crate::upgrade::Layout,
     ) -> Result<Self, ProtocolError> {
-        let [tapped, has_claim, has_environmental_damage] = if matches!(
-            layout,
-            crate::upgrade::Layout::Current
-                | crate::upgrade::Layout::PreFirstContact
-                | crate::upgrade::Layout::PreResetCooldown
-        ) {
-            crate::wire::read_flags(read_u8(payload, offset)?)?
-        } else {
-            [read_bool(payload, offset)?, false, false]
-        };
+        let [tapped, has_claim, has_environmental_damage] =
+            if layout < crate::upgrade::Layout::PreEncounterClaim {
+                crate::wire::read_flags(read_u8(payload, offset)?)?
+            } else {
+                [read_bool(payload, offset)?, false, false]
+            };
         let tapper = u32::from_be_bytes(take(payload, offset)?);
         let tapped_by = match (tapped, tapper) {
             (true, tapper) => Some(tapper),
@@ -2056,151 +1970,149 @@ impl Codec for CanonicalCreatureSnapshot {
     }
 
     fn decode(payload: &[u8], offset: &mut usize) -> Result<Self, ProtocolError> {
-        Self::decode_in(payload, offset, crate::upgrade::Layout::Current)
+        decode_creature(payload, offset, crate::upgrade::Layout::Current)
     }
 }
 
-impl DecodeIn for CanonicalCreatureSnapshot {
-    fn decode_in(
-        payload: &[u8],
-        offset: &mut usize,
-        layout: crate::upgrade::Layout,
-    ) -> Result<Self, ProtocolError> {
-        let creature_id = CreatureId::new(u32::from_be_bytes(take(payload, offset)?));
-        let generation = u64::from_be_bytes(take(payload, offset)?);
-        if generation == 0 {
-            return Err(ProtocolError::new("invalid creature life identity"));
-        }
-        let rng_state = u64::from_be_bytes(take(payload, offset)?);
-        let level = read_u8(payload, offset)?;
-        let health = u32::from_be_bytes(take(payload, offset)?);
-        let facing = u16::from_be_bytes(take(payload, offset)?);
-        let position = read_f32_vector(payload, offset)?;
-        let velocity = read_f32_vector(payload, offset)?;
-        let life_code = read_u8(payload, offset)?;
-        let died_at = u64::from_be_bytes(take(payload, offset)?);
-        let life = match (life_code, died_at) {
-            (ALIVE, 0) => CreatureLife::Alive,
-            (CORPSE, died_at) => CreatureLife::Corpse { died_at },
-            (DESPAWNED, died_at) => CreatureLife::Despawned { died_at },
-            _ => return Err(ProtocolError::new("malformed creature life cycle")),
-        };
-        let ai_code = read_u8(payload, offset)?;
-        let timer = u16::from_be_bytes(take(payload, offset)?);
-        let has_destination = read_bool(payload, offset)?;
-        let destination = [
-            i32::from_be_bytes(take(payload, offset)?),
-            i32::from_be_bytes(take(payload, offset)?),
-        ];
-        let destination = match (has_destination, destination) {
-            (true, destination) => Some(destination),
-            (false, [0, 0]) => None,
-            (false, _) => return Err(ProtocolError::new("malformed creature destination")),
-        };
-        let ai = match (ai_code, timer, destination) {
-            (IDLE, timer, destination) => CreatureAi::Idle { timer, destination },
-            (ENGAGED, 0, None) => CreatureAi::Engaged,
-            (EVADING, ticks, None) => CreatureAi::Evading { ticks },
-            (RALLYING, ticks, Some(point)) => CreatureAi::Rallying { ticks, point },
-            (TRAILING, ticks, None) => CreatureAi::Trailing {
-                player: u32::from_be_bytes(take(payload, offset)?),
-                ticks,
-            },
-            _ => return Err(ProtocolError::new("malformed creature AI state")),
-        };
-        let threat_count = decode_u8_count(
-            payload,
-            offset,
-            MAX_THREAT_ENTRIES,
-            "creature threat table exceeds its capacity",
-        )?;
-        let mut threat = Vec::with_capacity(threat_count);
-        for _ in 0..threat_count {
-            let entity: Option<EntityRef> = decode_entity_ref(payload, offset)?;
-            let entity = entity.ok_or_else(|| ProtocolError::new("threat entry needs a unit"))?;
-            threat.push(ThreatEntry {
-                entity,
-                threat: u32::from_be_bytes(take(payload, offset)?),
-            });
-        }
-        let swing_timer = u16::from_be_bytes(take(payload, offset)?);
-        let attack = decode_creature_attack(payload, offset)?;
-        let combat_timer = u16::from_be_bytes(take(payload, offset)?);
-        let wary_ticks = u16::from_be_bytes(take(payload, offset)?);
-        let CreatureClaim {
-            tapped_by,
-            claimed_at,
-            environmental_damage_until,
-        } = CreatureClaim::decode(payload, offset, layout)?;
-        let loot = if read_bool(payload, offset)? {
-            Some(crate::loot::decode_rewards(payload, offset)?)
-        } else {
-            None
-        };
-        let loot_party_count = decode_u8_count(
-            payload,
-            offset,
-            mmorpg_core::MAX_PARTY_MEMBERS,
-            "corpse loot party is too large",
-        )?;
-        let mut loot_party = Vec::with_capacity(loot_party_count);
-        for _ in 0..loot_party_count {
-            loot_party.push(u32::from_be_bytes(take(payload, offset)?));
-        }
-        let abilities = CanonicalCreatureAbilities {
-            ability_timer: u16::from_be_bytes(take(payload, offset)?),
-            cast: decode_cast(payload, offset)?,
-            auras: decode_auras(payload, offset)?,
-        };
-        let encounter = if read_bool(payload, offset)? {
-            let mut lists = [Vec::new(), Vec::new()];
-            for players in &mut lists {
-                let count = decode_u8_count(
-                    payload,
-                    offset,
-                    MAX_ENCOUNTER_PLAYERS,
-                    "boss encounter exceeds its capacity",
-                )?;
-                for _ in 0..count {
-                    players.push(u32::from_be_bytes(take(payload, offset)?));
-                }
-            }
-            let [participants, contributors] = lists;
-            Some(mmorpg_core::BossEncounter {
-                participants,
-                contributors,
-            })
-        } else {
-            None
-        };
-        let raid = crate::raid::decode_member(payload, offset)?;
-        Ok(CanonicalCreatureSnapshot {
-            generation,
-            rng_state,
-            creature_id,
-            level,
-            health,
-            facing,
-            position,
-            velocity,
-            life,
-            ai,
-            threat,
-            swing_timer,
-            attack,
-            combat_timer,
-            wary_ticks,
-            winded: 0,
-            tapped_by,
-            claimed_at,
-            environmental_damage_until,
-            loot,
-            loot_party,
-            abilities,
-            encounter,
-            raid,
-        })
+fn decode_creature(
+    payload: &[u8],
+    offset: &mut usize,
+    layout: crate::upgrade::Layout,
+) -> Result<CanonicalCreatureSnapshot, ProtocolError> {
+    let creature_id = CreatureId::new(u32::from_be_bytes(take(payload, offset)?));
+    let generation = u64::from_be_bytes(take(payload, offset)?);
+    if generation == 0 {
+        return Err(ProtocolError::new("invalid creature life identity"));
     }
+    let rng_state = u64::from_be_bytes(take(payload, offset)?);
+    let level = read_u8(payload, offset)?;
+    let health = u32::from_be_bytes(take(payload, offset)?);
+    let facing = u16::from_be_bytes(take(payload, offset)?);
+    let position = read_f32_vector(payload, offset)?;
+    let velocity = read_f32_vector(payload, offset)?;
+    let life_code = read_u8(payload, offset)?;
+    let died_at = u64::from_be_bytes(take(payload, offset)?);
+    let life = match (life_code, died_at) {
+        (ALIVE, 0) => CreatureLife::Alive,
+        (CORPSE, died_at) => CreatureLife::Corpse { died_at },
+        (DESPAWNED, died_at) => CreatureLife::Despawned { died_at },
+        _ => return Err(ProtocolError::new("malformed creature life cycle")),
+    };
+    let ai_code = read_u8(payload, offset)?;
+    let timer = u16::from_be_bytes(take(payload, offset)?);
+    let has_destination = read_bool(payload, offset)?;
+    let destination = [
+        i32::from_be_bytes(take(payload, offset)?),
+        i32::from_be_bytes(take(payload, offset)?),
+    ];
+    let destination = match (has_destination, destination) {
+        (true, destination) => Some(destination),
+        (false, [0, 0]) => None,
+        (false, _) => return Err(ProtocolError::new("malformed creature destination")),
+    };
+    let ai = match (ai_code, timer, destination) {
+        (IDLE, timer, destination) => CreatureAi::Idle { timer, destination },
+        (ENGAGED, 0, None) => CreatureAi::Engaged,
+        (EVADING, ticks, None) => CreatureAi::Evading { ticks },
+        (RALLYING, ticks, Some(point)) => CreatureAi::Rallying { ticks, point },
+        (TRAILING, ticks, None) => CreatureAi::Trailing {
+            player: u32::from_be_bytes(take(payload, offset)?),
+            ticks,
+        },
+        _ => return Err(ProtocolError::new("malformed creature AI state")),
+    };
+    let threat_count = decode_u8_count(
+        payload,
+        offset,
+        MAX_THREAT_ENTRIES,
+        "creature threat table exceeds its capacity",
+    )?;
+    let mut threat = Vec::with_capacity(threat_count);
+    for _ in 0..threat_count {
+        let entity: Option<EntityRef> = decode_entity_ref(payload, offset)?;
+        let entity = entity.ok_or_else(|| ProtocolError::new("threat entry needs a unit"))?;
+        threat.push(ThreatEntry {
+            entity,
+            threat: u32::from_be_bytes(take(payload, offset)?),
+        });
+    }
+    let swing_timer = u16::from_be_bytes(take(payload, offset)?);
+    let attack = decode_creature_attack(payload, offset)?;
+    let combat_timer = u16::from_be_bytes(take(payload, offset)?);
+    let wary_ticks = u16::from_be_bytes(take(payload, offset)?);
+    let CreatureClaim {
+        tapped_by,
+        claimed_at,
+        environmental_damage_until,
+    } = CreatureClaim::decode(payload, offset, layout)?;
+    let loot = if read_bool(payload, offset)? {
+        Some(crate::loot::decode_rewards(payload, offset)?)
+    } else {
+        None
+    };
+    let loot_party_count = decode_u8_count(
+        payload,
+        offset,
+        mmorpg_core::MAX_PARTY_MEMBERS,
+        "corpse loot party is too large",
+    )?;
+    let mut loot_party = Vec::with_capacity(loot_party_count);
+    for _ in 0..loot_party_count {
+        loot_party.push(u32::from_be_bytes(take(payload, offset)?));
+    }
+    let abilities = CanonicalCreatureAbilities {
+        ability_timer: u16::from_be_bytes(take(payload, offset)?),
+        cast: decode_cast(payload, offset)?,
+        auras: decode_auras(payload, offset)?,
+    };
+    let encounter = if read_bool(payload, offset)? {
+        let mut lists = [Vec::new(), Vec::new()];
+        for players in &mut lists {
+            let count = decode_u8_count(
+                payload,
+                offset,
+                MAX_ENCOUNTER_PLAYERS,
+                "boss encounter exceeds its capacity",
+            )?;
+            for _ in 0..count {
+                players.push(u32::from_be_bytes(take(payload, offset)?));
+            }
+        }
+        let [participants, contributors] = lists;
+        Some(mmorpg_core::BossEncounter {
+            participants,
+            contributors,
+        })
+    } else {
+        None
+    };
+    let raid = crate::raid::decode_member(payload, offset)?;
+    Ok(CanonicalCreatureSnapshot {
+        generation,
+        rng_state,
+        creature_id,
+        level,
+        health,
+        facing,
+        position,
+        velocity,
+        life,
+        ai,
+        threat,
+        swing_timer,
+        attack,
+        combat_timer,
+        wary_ticks,
+        winded: 0,
+        tapped_by,
+        claimed_at,
+        environmental_damage_until,
+        loot,
+        loot_party,
+        abilities,
+        encounter,
+        raid,
+    })
 }
 
 pub fn decode_canonical_snapshot(payload: &[u8]) -> Result<CanonicalZoneSnapshot, ProtocolError> {
@@ -2221,68 +2133,21 @@ pub(crate) fn decode_canonical_in(
         layout.protocol_id(),
     )?;
     // Purchase counts (#1589) close a current snapshot alone.
-    let vendor_sales_written = matches!(
-        layout,
-        crate::upgrade::Layout::Current
-            | crate::upgrade::Layout::PreFoes
-            | crate::upgrade::Layout::PreEquippedWeapon
-            | crate::upgrade::Layout::PreSkeleton
-            | crate::upgrade::Layout::PreFight
-            | crate::upgrade::Layout::PreWinded
-            | crate::upgrade::Layout::PreFooting
-            | crate::upgrade::Layout::PreTrackTails
-            | crate::upgrade::Layout::PreHitReactions
-            | crate::upgrade::Layout::PreFirstContact
-    );
+    let vendor_sales_written = layout < crate::upgrade::Layout::PreVendorLimits;
     // Hit reactions (#1627) close the snapshots since them.
-    let reactions_written = matches!(
-        layout,
-        crate::upgrade::Layout::Current
-            | crate::upgrade::Layout::PreFoes
-            | crate::upgrade::Layout::PreEquippedWeapon
-            | crate::upgrade::Layout::PreSkeleton
-            | crate::upgrade::Layout::PreFight
-            | crate::upgrade::Layout::PreWinded
-            | crate::upgrade::Layout::PreFooting
-            | crate::upgrade::Layout::PreTrackTails
-    );
+    let reactions_written = layout < crate::upgrade::Layout::PreHitReactions;
     // Action tails (#1692) close the snapshots since them.
-    let tails_written = matches!(
-        layout,
-        crate::upgrade::Layout::Current
-            | crate::upgrade::Layout::PreFoes
-            | crate::upgrade::Layout::PreEquippedWeapon
-            | crate::upgrade::Layout::PreSkeleton
-            | crate::upgrade::Layout::PreFight
-            | crate::upgrade::Layout::PreWinded
-            | crate::upgrade::Layout::PreFooting
-    );
+    let tails_written = layout < crate::upgrade::Layout::PreTrackTails;
     // Footings (#1763) close the snapshots since them.
-    let footings_written = matches!(
-        layout,
-        crate::upgrade::Layout::Current
-            | crate::upgrade::Layout::PreFoes
-            | crate::upgrade::Layout::PreEquippedWeapon
-            | crate::upgrade::Layout::PreSkeleton
-            | crate::upgrade::Layout::PreFight
-            | crate::upgrade::Layout::PreWinded
-    );
+    let footings_written = layout < crate::upgrade::Layout::PreFooting;
     // Winded creatures (#1770) close the snapshots since them.
-    let winded_written = matches!(
-        layout,
-        crate::upgrade::Layout::Current
-            | crate::upgrade::Layout::PreFoes
-            | crate::upgrade::Layout::PreEquippedWeapon
-            | crate::upgrade::Layout::PreSkeleton
-            | crate::upgrade::Layout::PreFight
-    );
+    let winded_written = layout < crate::upgrade::Layout::PreWinded;
     // Fighters (#1904) close the snapshots since them, until #1908 each with the fight weapon
     // it had taken in hand; the release before them closed with the pacing of its first fresh
     // rules (#1896), which no fighter plays by any more.
     let weapon_written = layout == crate::upgrade::Layout::PreEquippedWeapon;
     let foes_written = layout == crate::upgrade::Layout::Current;
-    let fights_written =
-        weapon_written || foes_written || layout == crate::upgrade::Layout::PreFoes;
+    let fights_written = layout < crate::upgrade::Layout::PreSkeleton;
     let pacing_written = layout == crate::upgrade::Layout::PreSkeleton;
     // The header names the release that wrote the bytes; the body reads as its shape.
     let layout = layout.decodes_as();
@@ -2298,11 +2163,7 @@ pub(crate) fn decode_canonical_in(
     )?;
     let mut players = Vec::with_capacity(player_count);
     for _ in 0..player_count {
-        players.push(CanonicalPlayerSnapshot::decode_in(
-            payload,
-            &mut offset,
-            layout,
-        )?);
+        players.push(decode_player(payload, &mut offset, layout)?);
     }
     let creature_count = decode_u16_count(
         payload,
@@ -2312,11 +2173,7 @@ pub(crate) fn decode_canonical_in(
     )?;
     let mut creatures = Vec::with_capacity(creature_count);
     for _ in 0..creature_count {
-        creatures.push(CanonicalCreatureSnapshot::decode_in(
-            payload,
-            &mut offset,
-            layout,
-        )?);
+        creatures.push(decode_creature(payload, &mut offset, layout)?);
     }
     let doors = decode_canonical_doors(payload, &mut offset)?;
     let (next_projectile, mut projectiles) = decode_projectiles(payload, &mut offset)?;
@@ -2863,10 +2720,7 @@ fn decode_flock(payload: &[u8], offset: &mut usize) -> Result<Flock, ProtocolErr
     let strays = (0..count)
         .map(|_| {
             let npc = mmorpg_core::NpcId::new(u32::from_be_bytes(take(payload, offset)?));
-            let position = [
-                i32::from_be_bytes(take(payload, offset)?),
-                i32::from_be_bytes(take(payload, offset)?),
-            ];
+            let position = Field::read(payload, offset)?;
             let facing = u16::from_be_bytes(take(payload, offset)?);
             let [x, z] = take(payload, offset)?;
             let driver = match take(payload, offset)? {
@@ -2939,12 +2793,7 @@ fn decode_escorts(
                 return Err(ProtocolError::new("an escort trail exceeds its count"));
             }
             let trail = (0..points)
-                .map(|_| {
-                    Ok([
-                        i32::from_be_bytes(take(payload, offset)?),
-                        i32::from_be_bytes(take(payload, offset)?),
-                    ])
-                })
+                .map(|_| Field::read(payload, offset))
                 .collect::<Result<_, ProtocolError>>()?;
             Ok(mmorpg_core::EscortState {
                 npc,
@@ -3039,9 +2888,7 @@ fn decode_rewind_history(
         for _ in 0..bodies {
             let entity = crate::wire::decode_entity_ref(payload, offset)?
                 .ok_or_else(|| ProtocolError::new("hit rewind body needs a unit"))?;
-            let centre = [(); 3].map(|()| take(payload, offset).map(i32::from_be_bytes));
-            let [x, y, z] = centre;
-            frame.bodies.push((entity, [x?, y?, z?]));
+            frame.bodies.push((entity, read_vector(payload, offset)?));
         }
         frames.push(frame);
     }
@@ -3177,11 +3024,7 @@ fn decode_summoned_terrain(
             let kind = mmorpg_core::SummonedTerrainKind::from_code(read_u8(payload, offset)?)
                 .ok_or_else(|| ProtocolError::new("unknown summoned terrain kind"))?;
             let caster = u32::from_be_bytes(take(payload, offset)?);
-            let centre = [
-                i32::from_be_bytes(take(payload, offset)?),
-                i32::from_be_bytes(take(payload, offset)?),
-                i32::from_be_bytes(take(payload, offset)?),
-            ];
+            let centre = read_vector(payload, offset)?;
             Ok(mmorpg_core::SummonedTerrain {
                 id,
                 kind,
@@ -3578,12 +3421,13 @@ fn encode_boulders(
     );
     for boulder in boulders {
         payload.extend_from_slice(&boulder.creature_id.get().to_be_bytes());
-        for component in boulder.spin {
+        let state = boulder.state;
+        for component in state.spin {
             payload.extend_from_slice(&component.to_be_bytes());
         }
-        payload.push(u8::from(boulder.pusher.is_some()));
-        payload.extend_from_slice(&boulder.pusher.unwrap_or(0).to_be_bytes());
-        payload.extend_from_slice(&boulder.idle.to_be_bytes());
+        payload.push(u8::from(state.pusher.is_some()));
+        payload.extend_from_slice(&state.pusher.unwrap_or(0).to_be_bytes());
+        payload.extend_from_slice(&state.idle.to_be_bytes());
     }
     Ok(())
 }
@@ -3602,9 +3446,11 @@ fn decode_boulders(
         let idle = u16::from_be_bytes(take(payload, offset)?);
         boulders.push(mmorpg_core::CanonicalBoulder {
             creature_id,
-            spin,
-            pusher: has_pusher.then_some(pusher),
-            idle,
+            state: mmorpg_core::BoulderState {
+                spin,
+                pusher: has_pusher.then_some(pusher),
+                idle,
+            },
         });
     }
     Ok(boulders)
@@ -3801,14 +3647,6 @@ fn encode_forced(
     Ok(())
 }
 
-fn decode_flag(payload: &[u8], offset: &mut usize) -> Result<bool, ProtocolError> {
-    match crate::wire::read_u8(payload, offset)? {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(ProtocolError::new("invalid forced-movement flag")),
-    }
-}
-
 fn decode_forced(
     payload: &[u8],
     offset: &mut usize,
@@ -3819,13 +3657,10 @@ fn decode_forced(
     for _ in 0..count {
         let unit = decode_entity_ref(payload, offset)?
             .ok_or_else(|| ProtocolError::new("a forced move needs a unit"))?;
-        let moving = if decode_flag(payload, offset)? {
-            let velocity = [
-                i32::from_be_bytes(take(payload, offset)?),
-                i32::from_be_bytes(take(payload, offset)?),
-            ];
+        let moving = if read_bool(payload, offset)? {
+            let velocity = Field::read(payload, offset)?;
             let remaining = u16::from_be_bytes(take(payload, offset)?);
-            let charge = if decode_flag(payload, offset)? {
+            let charge = if read_bool(payload, offset)? {
                 let target = decode_entity_ref(payload, offset)?
                     .ok_or_else(|| ProtocolError::new("a charge needs a target"))?;
                 Some((target, i32::from_be_bytes(take(payload, offset)?)))
@@ -3836,27 +3671,15 @@ fn decode_forced(
                 0 => None,
                 id => Some(mmorpg_core::AbilityId::new(id)),
             };
-            let patrol = if matches!(
-                layout,
-                crate::upgrade::Layout::Current
-                    | crate::upgrade::Layout::PreFirstContact
-                    | crate::upgrade::Layout::PreResetCooldown
-                    | crate::upgrade::Layout::PreEncounterClaim
-            ) {
+            let patrol = if layout < crate::upgrade::Layout::PreApprenticeship {
                 match crate::wire::read_u8(payload, offset)? {
                     0 => None,
                     1 => Some(mmorpg_core::PatrolImpact::Approach {
-                        from: [
-                            i32::from_be_bytes(take(payload, offset)?),
-                            i32::from_be_bytes(take(payload, offset)?),
-                        ],
+                        from: Field::read(payload, offset)?,
                     }),
                     2 => Some(mmorpg_core::PatrolImpact::Knockback {
                         by: u32::from_be_bytes(take(payload, offset)?),
-                        from: [
-                            i32::from_be_bytes(take(payload, offset)?),
-                            i32::from_be_bytes(take(payload, offset)?),
-                        ],
+                        from: Field::read(payload, offset)?,
                     }),
                     _ => return Err(ProtocolError::new("unknown patrol impact")),
                 }
@@ -3919,6 +3742,7 @@ fn decode_canonical_doors(
 pub(crate) mod tests {
     use super::*;
     use crate::decode_snapshot;
+    use crate::upgrade::Layout;
     use mmorpg_core::{ErrorCode, NpcId, ZoneDefinition, ZoneEvent, ZoneId, ZoneSimulation};
 
     fn queued(intents: impl IntoIterator<Item = PlayerIntent>) -> Vec<mmorpg_core::QueuedIntent> {
@@ -3928,6 +3752,35 @@ pub(crate) mod tests {
     /// The shared canonical golden snapshot (`fixtures/protocol/canonical-snapshot.hex`).
     pub(crate) fn snapshot() -> CanonicalZoneSnapshot {
         let wolf = EntityRef::Creature(CreatureId::new(4));
+        let idle = CanonicalCreatureSnapshot {
+            generation: 1,
+            rng_state: 0,
+            loot: None,
+            creature_id: CreatureId::new(6),
+            level: 1,
+            health: 30,
+            facing: 3,
+            position: [500.0, 45.0, 200.0],
+            velocity: [8.0, 0.0, 0.0],
+            life: CreatureLife::Alive,
+            ai: CreatureAi::Idle {
+                timer: 290,
+                destination: Some([-5, 900]),
+            },
+            threat: Vec::new(),
+            swing_timer: 0,
+            attack: None,
+            combat_timer: 0,
+            wary_ticks: 0,
+            winded: 0,
+            tapped_by: None,
+            claimed_at: None,
+            environmental_damage_until: 0,
+            loot_party: Vec::new(),
+            abilities: CanonicalCreatureAbilities::default(),
+            encounter: None,
+            raid: None,
+        };
         CanonicalZoneSnapshot {
             parties: vec![(
                 7,
@@ -3956,9 +3809,11 @@ pub(crate) mod tests {
             next_debris: 8,
             boulders: vec![mmorpg_core::CanonicalBoulder {
                 creature_id: CreatureId::new(925),
-                spin: [0.1, 0.0, -0.2],
-                pusher: Some(7),
-                idle: 42,
+                state: mmorpg_core::BoulderState {
+                    spin: [0.1, 0.0, -0.2],
+                    pusher: Some(7),
+                    idle: 42,
+                },
             }],
             traps: vec![mmorpg_core::CanonicalTrap {
                 id: mmorpg_core::TrapId::new(3),
@@ -4430,13 +4285,8 @@ pub(crate) mod tests {
                     raid: None,
                 },
                 CanonicalCreatureSnapshot {
-                    generation: 1,
-                    rng_state: 0,
-                    loot: None,
                     creature_id: CreatureId::new(5),
-                    level: 1,
                     health: 0,
-                    facing: 3,
                     position: [300.0, 45.0, 200.0],
                     velocity: [0.0; 3],
                     life: CreatureLife::Corpse { died_at: 90 },
@@ -4444,18 +4294,7 @@ pub(crate) mod tests {
                         timer: 0,
                         destination: None,
                     },
-                    threat: Vec::new(),
-                    swing_timer: 0,
-                    attack: None,
-                    combat_timer: 0,
-                    wary_ticks: 0,
-                    winded: 0,
                     tapped_by: Some(8),
-                    claimed_at: None,
-                    environmental_damage_until: 0,
-                    loot_party: Vec::new(),
-                    abilities: CanonicalCreatureAbilities::default(),
-                    encounter: None,
                     raid: Some(mmorpg_core::RaidMember {
                         incident: 2,
                         leg: mmorpg_core::RaidLeg::Retreat,
@@ -4463,61 +4302,17 @@ pub(crate) mod tests {
                         anchor: [6_400, -1_200],
                         since: 5,
                     }),
+                    ..idle.clone()
                 },
+                idle.clone(),
                 CanonicalCreatureSnapshot {
-                    generation: 1,
-                    rng_state: 0,
-                    loot: None,
-                    creature_id: CreatureId::new(6),
-                    level: 1,
-                    health: 30,
-                    facing: 3,
-                    position: [500.0, 45.0, 200.0],
-                    velocity: [8.0, 0.0, 0.0],
-                    life: CreatureLife::Alive,
-                    ai: CreatureAi::Idle {
-                        timer: 290,
-                        destination: Some([-5, 900]),
-                    },
-                    threat: Vec::new(),
-                    swing_timer: 0,
-                    attack: None,
-                    combat_timer: 0,
-                    wary_ticks: 0,
-                    winded: 0,
-                    tapped_by: None,
-                    claimed_at: None,
-                    environmental_damage_until: 0,
-                    loot_party: Vec::new(),
-                    abilities: CanonicalCreatureAbilities::default(),
-                    encounter: None,
-                    raid: None,
-                },
-                CanonicalCreatureSnapshot {
-                    generation: 1,
-                    rng_state: 0,
-                    loot: None,
                     creature_id: CreatureId::new(7),
-                    level: 1,
                     health: 12,
-                    facing: 3,
                     position: [700.0, 45.0, 200.0],
                     velocity: [0.0, 0.0, 24.0],
                     life: CreatureLife::Alive,
                     ai: CreatureAi::Evading { ticks: 44 },
-                    threat: Vec::new(),
-                    swing_timer: 0,
-                    attack: None,
-                    combat_timer: 0,
-                    wary_ticks: 0,
-                    winded: 0,
-                    tapped_by: None,
-                    claimed_at: None,
-                    environmental_damage_until: 0,
-                    loot_party: Vec::new(),
-                    abilities: CanonicalCreatureAbilities::default(),
-                    encounter: None,
-                    raid: None,
+                    ..idle
                 },
             ],
             pieces: vec![mmorpg_core::CanonicalPiece {
@@ -4764,6 +4559,7 @@ pub(crate) mod tests {
 
     #[test]
     fn canonical_loot_stream_balance_rewards_and_pending_fences_round_trip() {
+        mmorpg_greyhaven::install();
         let mut state = snapshot();
         state.loot_rng_state = 0xfedc_ba98_7654_3210;
         state.players[0].copper = u32::MAX;
@@ -4798,6 +4594,7 @@ pub(crate) mod tests {
 
     #[test]
     fn canonical_class_casts_cooldowns_auras_and_creature_abilities_round_trip() {
+        mmorpg_greyhaven::install();
         let mut state = snapshot();
         let wolf = EntityRef::Creature(CreatureId::new(4));
         let blizzard = AbilityId::new(12);
@@ -4953,6 +4750,7 @@ pub(crate) mod tests {
 
     #[test]
     fn canonical_snapshot_round_trip_preserves_continuation_state() {
+        mmorpg_greyhaven::install();
         let snapshot = snapshot();
         let encoded = encode_canonical_snapshot(&snapshot).unwrap();
         assert_eq!(
@@ -5004,6 +4802,7 @@ pub(crate) mod tests {
     /// A pending Reset Character (#1525) is a bare intent code, like a spirit release.
     #[test]
     fn a_pending_reset_character_round_trips() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         snapshot.players[0].combat.intents = queued([PlayerIntent::ResetCharacter]);
         let encoded = encode_canonical_snapshot(&snapshot).unwrap();
@@ -5053,6 +4852,18 @@ pub(crate) mod tests {
         }
     }
 
+    /// Stamps `encoded` with `layout`'s ID: this release's own decoder refuses it, and the upgrade
+    /// reads it as `expected`.
+    #[track_caller]
+    fn reads_as(layout: Layout, encoded: &mut [u8], expected: &CanonicalZoneSnapshot) {
+        encoded[..3].copy_from_slice(&layout.protocol_id().to_be_bytes()[1..]);
+        assert!(decode_canonical_snapshot(encoded).is_err());
+        assert_eq!(
+            &crate::upgrade::decode_upgradable_canonical_snapshot(encoded).unwrap(),
+            expected
+        );
+    }
+
     /// `snapshot`, which holds no foe, as the layouts before foes (#1916) wrote it: without the
     /// empty foes' closing `u16` count.
     fn encode_before_foes(snapshot: &CanonicalZoneSnapshot) -> Vec<u8> {
@@ -5083,27 +4894,20 @@ pub(crate) mod tests {
     /// reactions: its worlds read as this one's with none running.
     #[test]
     fn the_layout_before_hit_reactions_reads_with_none_running() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         assert!(!snapshot.reactions.is_empty());
-        let current = encode_canonical_snapshot(&snapshot).unwrap();
-        assert_eq!(decode_canonical_snapshot(&current).unwrap(), snapshot);
         snapshot.reactions.clear();
         without_tails(&mut snapshot);
         let mut encoded = encode_before_reactions(&snapshot);
-        assert!(current.len() > encoded.len());
-        let previous = crate::upgrade::Layout::PreHitReactions.protocol_id();
-        encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
-        assert!(decode_canonical_snapshot(&encoded).is_err());
-        assert_eq!(
-            crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
-            snapshot
-        );
+        reads_as(Layout::PreHitReactions, &mut encoded, &snapshot);
     }
 
     /// The release before action tails (#1692) wrote this layout without its closing tails: its
     /// worlds read as this one's with no body finishing a roll or landing.
     #[test]
     fn the_layout_before_action_tails_reads_with_none() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         assert!(
             snapshot
@@ -5111,26 +4915,19 @@ pub(crate) mod tests {
                 .iter()
                 .any(|player| player.combat.tail.is_some())
         );
-        let current = encode_canonical_snapshot(&snapshot).unwrap();
-        assert_eq!(decode_canonical_snapshot(&current).unwrap(), snapshot);
         without_tails(&mut snapshot);
         let mut encoded = encode_before_foes(&snapshot);
         // Without the empty tails', footings', winded creatures', fighters' and their shots'
         // closing `u16` counts.
         encoded.truncate(encoded.len() - 10);
-        let previous = crate::upgrade::Layout::PreTrackTails.protocol_id();
-        encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
-        assert!(decode_canonical_snapshot(&encoded).is_err());
-        assert_eq!(
-            crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
-            snapshot
-        );
+        reads_as(Layout::PreTrackTails, &mut encoded, &snapshot);
     }
 
     /// The release before movement feel (#1763) wrote this layout without its closing footings:
     /// its worlds read as this one's with every walk still and no jump buffered.
     #[test]
     fn the_layout_before_footings_reads_every_walk_still() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         assert!(
             snapshot
@@ -5138,8 +4935,6 @@ pub(crate) mod tests {
                 .iter()
                 .any(|player| player.combat.footing != mmorpg_core::Footing::STILL)
         );
-        let current = encode_canonical_snapshot(&snapshot).unwrap();
-        assert_eq!(decode_canonical_snapshot(&current).unwrap(), snapshot);
         for player in &mut snapshot.players {
             player.combat.footing = mmorpg_core::Footing::STILL;
         }
@@ -5148,19 +4943,14 @@ pub(crate) mod tests {
         // Without the empty footings', winded creatures', fighters' and their shots' closing
         // `u16` counts.
         encoded.truncate(encoded.len() - 8);
-        let previous = crate::upgrade::Layout::PreFooting.protocol_id();
-        encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
-        assert!(decode_canonical_snapshot(&encoded).is_err());
-        assert_eq!(
-            crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
-            snapshot
-        );
+        reads_as(Layout::PreFooting, &mut encoded, &snapshot);
     }
 
     /// The release before winded creatures (#1770) wrote this layout without its closing winded
     /// creatures: its worlds read as this one's with no beast standing winded.
     #[test]
     fn the_layout_before_winded_creatures_reads_with_none() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         assert!(
             snapshot
@@ -5168,25 +4958,18 @@ pub(crate) mod tests {
                 .iter()
                 .any(|creature| creature.winded > 0)
         );
-        let current = encode_canonical_snapshot(&snapshot).unwrap();
-        assert_eq!(decode_canonical_snapshot(&current).unwrap(), snapshot);
         without_winded(&mut snapshot);
         let mut encoded = encode_before_foes(&snapshot);
         // Without the empty winded creatures', fighters' and their shots' closing `u16` counts.
         encoded.truncate(encoded.len() - 6);
-        let previous = crate::upgrade::Layout::PreWinded.protocol_id();
-        encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
-        assert!(decode_canonical_snapshot(&encoded).is_err());
-        assert_eq!(
-            crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
-            snapshot
-        );
+        reads_as(Layout::PreWinded, &mut encoded, &snapshot);
     }
 
     /// The release before the fresh fighting rules (#1896) wrote this layout without its closing
     /// fighters: its worlds read as this one's with every fighter at rest.
     #[test]
     fn the_layout_before_the_fresh_fight_reads_every_fighter_at_rest() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         assert!(
             snapshot
@@ -5194,19 +4977,11 @@ pub(crate) mod tests {
                 .iter()
                 .any(|player| !player.combat.fight.is_quiet())
         );
-        let current = encode_canonical_snapshot(&snapshot).unwrap();
-        assert_eq!(decode_canonical_snapshot(&current).unwrap(), snapshot);
         without_fights(&mut snapshot);
         let mut encoded = encode_before_foes(&snapshot);
         // Without the empty fighters' and their shots' closing `u16` counts.
         encoded.truncate(encoded.len() - 4);
-        let previous = crate::upgrade::Layout::PreFight.protocol_id();
-        encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
-        assert!(decode_canonical_snapshot(&encoded).is_err());
-        assert_eq!(
-            crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
-            snapshot
-        );
+        reads_as(Layout::PreFight, &mut encoded, &snapshot);
     }
 
     /// The release before the fighter's skeleton (#1904) closed its snapshot with the pacing of
@@ -5214,6 +4989,7 @@ pub(crate) mod tests {
     /// paced stands at rest.
     #[test]
     fn the_layout_before_the_skeleton_reads_every_fighter_at_rest() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         without_fights(&mut snapshot);
         let mut encoded = encode_before_foes(&snapshot);
@@ -5227,13 +5003,7 @@ pub(crate) mod tests {
             encoded.extend_from_slice(&ticks.to_be_bytes());
         }
         encoded.push(1);
-        let previous = crate::upgrade::Layout::PreSkeleton.protocol_id();
-        encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
-        assert!(decode_canonical_snapshot(&encoded).is_err());
-        assert_eq!(
-            crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
-            snapshot
-        );
+        reads_as(Layout::PreSkeleton, &mut encoded, &snapshot);
         // A pacing that names no player is refused.
         let unknown = encoded.len() - 15;
         encoded[unknown..unknown + 4].copy_from_slice(&u32::MAX.to_be_bytes());
@@ -5245,6 +5015,7 @@ pub(crate) mod tests {
     /// weapon read past, and a fighter that was not at rest only for it stands at rest.
     #[test]
     fn the_layout_before_the_equipped_weapon_reads_past_a_fighters_weapon() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         snapshot.foes.clear();
         let fighters = snapshot
@@ -5304,6 +5075,7 @@ pub(crate) mod tests {
     /// malformed one is refused, and a shot's token names a shot.
     #[test]
     fn a_fighter_round_trips_whole_and_a_malformed_one_is_refused() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         snapshot.foes.clear();
         let fighter = snapshot.players[0].combat.fight;
@@ -5330,6 +5102,7 @@ pub(crate) mod tests {
     /// Hit reactions refuse an unknown reaction code (#1627).
     #[test]
     fn hit_reactions_refuse_an_unknown_code() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         without_tails(&mut snapshot);
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
@@ -5345,6 +5118,7 @@ pub(crate) mod tests {
     /// struck none yet: its bytes lack the units struck, a count and the units.
     #[test]
     fn the_layout_before_first_contact_reads_pending_strikes_as_unstruck() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         snapshot.reactions.clear();
         without_tails(&mut snapshot);
@@ -5362,13 +5136,7 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!((encoded[count], struck[count]), (0, 1));
         encoded.remove(count);
-        let previous = crate::upgrade::Layout::PreFirstContact.protocol_id();
-        encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
-        assert!(decode_canonical_snapshot(&encoded).is_err());
-        assert_eq!(
-            crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
-            snapshot
-        );
+        reads_as(Layout::PreFirstContact, &mut encoded, &snapshot);
     }
 
     /// Worlds the two releases before Reset Character's cooldown (#1588) saved read with every
@@ -5376,6 +5144,7 @@ pub(crate) mod tests {
     /// the commands. Neither wrote purchase counts (#1589).
     #[test]
     fn the_pre_cooldown_layouts_read_every_player_ready() {
+        mmorpg_greyhaven::install();
         let mut snapshot = without_pending_strikes();
         snapshot.vendor_sales.clear();
         for player in &mut snapshot.players {
@@ -5402,13 +5171,7 @@ pub(crate) mod tests {
             crate::upgrade::Layout::PreResetCooldown,
             crate::upgrade::Layout::PreResetCharacter,
         ] {
-            let mut encoded = old.clone();
-            encoded[..3].copy_from_slice(&layout.protocol_id().to_be_bytes()[1..]);
-            assert!(decode_canonical_snapshot(&encoded).is_err());
-            assert_eq!(
-                crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
-                snapshot
-            );
+            reads_as(layout, &mut old, &snapshot);
         }
     }
 
@@ -5417,25 +5180,20 @@ pub(crate) mod tests {
     /// offer starts full.
     #[test]
     fn the_layout_before_vendor_limits_reads_without_purchase_counts() {
+        mmorpg_greyhaven::install();
         let mut snapshot = without_pending_strikes();
-        let current = encode_canonical_snapshot(&snapshot).unwrap();
+        assert!(!snapshot.vendor_sales.is_empty());
         snapshot.vendor_sales.clear();
         let mut encoded = encode_before_reactions(&snapshot);
         // An empty count list is its `u16` count alone.
         encoded.truncate(encoded.len() - 2);
-        assert!(current.len() > encoded.len());
-        let previous = crate::upgrade::Layout::PreVendorLimits.protocol_id();
-        encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
-        assert!(decode_canonical_snapshot(&encoded).is_err());
-        assert_eq!(
-            crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
-            snapshot
-        );
+        reads_as(Layout::PreVendorLimits, &mut encoded, &snapshot);
     }
 
     /// Purchase counts round-trip by buyer kind and refuse an unknown buyer tag (#1589).
     #[test]
     fn purchase_counts_round_trip_and_refuse_an_unknown_buyer() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         snapshot.reactions.clear();
         without_tails(&mut snapshot);
@@ -5452,6 +5210,7 @@ pub(crate) mod tests {
 
     #[test]
     fn pending_trades_round_trip_with_exact_records() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         let npc = mmorpg_core::NpcId::new(0x0102_0304);
         snapshot.players[0].combat.intents = queued([
@@ -5491,6 +5250,7 @@ pub(crate) mod tests {
 
     #[test]
     fn quest_logs_and_pending_quest_intents_round_trip_with_exact_records() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         let npc = mmorpg_core::NpcId::new(0x0102_0304);
         snapshot.players[0].combat.intents = queued([
@@ -5574,6 +5334,7 @@ pub(crate) mod tests {
 
     #[test]
     fn canonical_decoding_rejects_malformed_unit_state() {
+        mmorpg_greyhaven::install();
         let encoded = encode_canonical_snapshot(&snapshot()).unwrap();
         // Player 7's queued-swing flag follows its target reference.
         let player = 16 + 32 + 2;
@@ -5643,6 +5404,7 @@ pub(crate) mod tests {
 
     #[test]
     fn canonical_equipment_rejects_unknown_and_misplaced_items() {
+        mmorpg_greyhaven::install();
         let encoded = encode_canonical_snapshot(&snapshot()).unwrap();
         // Player 7's equipment follows its 104-byte inventory block (revision and slots).
         let equipment = 16 + 32 + 2 + 44 + 104;
@@ -5664,6 +5426,7 @@ pub(crate) mod tests {
 
     #[test]
     fn canonical_wire_restores_a_zone_and_its_content_identity() {
+        mmorpg_greyhaven::install();
         let mut zone =
             ZoneSimulation::with_definition(ZoneId::new(1), ZoneDefinition::default()).unwrap();
         zone.add_player(1).unwrap();
@@ -5688,6 +5451,7 @@ pub(crate) mod tests {
     }
     #[test]
     fn canonical_combo_keeps_player_and_creature_target_kinds_distinct() {
+        mmorpg_greyhaven::install();
         for target in [
             EntityRef::Player(2),
             EntityRef::Creature(CreatureId::new(2)),
@@ -5729,6 +5493,7 @@ pub(crate) mod tests {
 
     #[test]
     fn canonical_claim_and_world_interference_round_trip() {
+        mmorpg_greyhaven::install();
         let snapshot = claimed_snapshot();
         let encoded = encode_canonical_snapshot(&snapshot).unwrap();
         assert_eq!(decode_canonical_snapshot(&encoded).unwrap(), snapshot);
@@ -5736,6 +5501,7 @@ pub(crate) mod tests {
 
     #[test]
     fn canonical_players_and_creatures_round_trip() {
+        mmorpg_greyhaven::install();
         use crate::codec::generate::{CASES, Gen, round_trip};
         let sample = snapshot();
         assert!(!sample.players.is_empty() && !sample.creatures.is_empty());

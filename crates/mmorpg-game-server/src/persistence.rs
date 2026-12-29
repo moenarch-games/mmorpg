@@ -3,14 +3,12 @@ mod backend;
 mod checkpoints;
 mod global_worker;
 mod serving;
-pub(crate) use serving::serve_trusted_lan_host;
 pub use serving::{
     HandoffSettings, migrate_postgres_schemas, repair_postgres_directories,
-    serve_postgres_character_host, upgrade_postgres_world,
+    serve_handoff_character_host, serve_postgres_character_host, upgrade_postgres_world,
 };
 mod hosted;
 mod operator;
-#[cfg(feature = "postgres")]
 pub(crate) mod postgres;
 #[cfg(test)]
 mod recovery_tests;

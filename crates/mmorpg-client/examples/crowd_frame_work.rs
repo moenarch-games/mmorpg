@@ -7,7 +7,8 @@
 #![allow(unsafe_code)]
 
 use mmorpg_client::{camera::CameraView, presentation::Presentation, world::WorldScene};
-use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale};
+use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_scenery::greyhaven_vale_scenery;
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -114,10 +115,6 @@ fn crowd(players: u32, world: &WorldScene) -> CrowdWork {
         }
         figures.into_values().max().unwrap_or(0)
     };
-    eprintln!(
-        "{players} players: the heaviest figure draws {} triangles at the crowd view",
-        heaviest(&frame.draws)
-    );
     let mut palettes = BTreeSet::new();
     let (mut palette_matrices, mut largest_palette) = (0, 0);
     for skin in &skinned {
@@ -196,6 +193,8 @@ fn crowd(players: u32, world: &WorldScene) -> CrowdWork {
 }
 
 fn main() {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let world = WorldScene::new(&scenery);
     let mut page = Vec::new();

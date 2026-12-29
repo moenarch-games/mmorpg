@@ -16,9 +16,10 @@
 //! A roster is a count byte, then per character its appearance code, its committed
 //! level (0 before its first commit) and its ID as a length-prefixed ASCII string.
 
-use mmorpg_core::{CharacterId, ClassChoice, MAX_CHARACTER_ID_BYTES};
+use mmorpg_core::{CharacterId, ClassChoice};
 
 use crate::ProtocolError;
+use crate::character::{decode_character_id, encode_character_id};
 use crate::wire::{decode_u8_count, encode_u8_count, read_u8};
 
 /// An account host's answer to the character capability request `[1, 0]`.
@@ -70,7 +71,7 @@ pub fn encode_roster(roster: &[RosterEntry]) -> Result<Vec<u8>, ProtocolError> {
     for entry in roster {
         payload.push(appearance_byte(entry.class)?);
         payload.push(entry.level.unwrap_or(0));
-        encode_id(&mut payload, &entry.character_id)?;
+        encode_character_id(&mut payload, &entry.character_id)?;
     }
     Ok(payload)
 }
@@ -90,7 +91,7 @@ pub fn decode_roster(payload: &[u8]) -> Result<Vec<RosterEntry>, ProtocolError> 
     for _ in 0..count {
         let class = class_from_byte(read_u8(body, &mut offset)?)?;
         let level = Some(read_u8(body, &mut offset)?).filter(|level| *level > 0);
-        let character_id = decode_id(body, &mut offset)?;
+        let character_id = decode_character_id(body, &mut offset)?;
         roster.push(RosterEntry {
             character_id,
             class,
@@ -139,33 +140,6 @@ fn appearance_byte(class: ClassChoice) -> Result<u8, ProtocolError> {
 fn class_from_byte(byte: u8) -> Result<ClassChoice, ProtocolError> {
     ClassChoice::from_appearance(u32::from(byte))
         .ok_or_else(|| ProtocolError::new("invalid character class"))
-}
-
-fn encode_id(payload: &mut Vec<u8>, id: &CharacterId) -> Result<(), ProtocolError> {
-    payload.push(encode_u8_count(
-        id.as_str().len(),
-        MAX_CHARACTER_ID_BYTES,
-        "character ID is too long",
-    )?);
-    payload.extend_from_slice(id.as_str().as_bytes());
-    Ok(())
-}
-
-fn decode_id(payload: &[u8], offset: &mut usize) -> Result<CharacterId, ProtocolError> {
-    let length = decode_u8_count(
-        payload,
-        offset,
-        MAX_CHARACTER_ID_BYTES,
-        "character ID is too long",
-    )?;
-    let end = offset
-        .checked_add(length)
-        .filter(|end| *end <= payload.len())
-        .ok_or_else(|| ProtocolError::new("truncated character ID"))?;
-    let id = std::str::from_utf8(&payload[*offset..end])
-        .map_err(|_| ProtocolError::new("invalid character ID"))?;
-    *offset = end;
-    CharacterId::new(id).map_err(|_| ProtocolError::new("invalid character ID"))
 }
 
 #[cfg(test)]

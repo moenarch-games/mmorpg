@@ -26,19 +26,23 @@ jobs:
       pages-validation: ${{ steps.pages-scope.outputs.pages-validation }}
       allow-skipped: ${{ steps.pages-scope.outputs.allow-skipped }}
       rust: ${{ steps.pages-scope.outputs.rust }}
-      rust_partitions: ${{ steps.detect.outputs.rust_partitions }}
+      rust_shards: ${{ steps.detect.outputs.rust_shards }}
       clippy: ${{ steps.pages-scope.outputs.clippy }}
       work-contract: ${{ steps.pages-scope.outputs.work-contract }}
       runtime-budgets: ${{ steps.pages-scope.outputs.runtime-budgets }}
       physics-ab: ${{ steps.pages-scope.outputs.physics-ab }}
       studio-frontend: ${{ steps.pages-scope.outputs.studio-frontend }}
-      docs_only: ${{ steps.detect.outputs.docs_only }}
-      rust_changed: ${{ steps.detect.outputs.rust_changed }}
       settings_only: ${{ steps.detect.outputs.settings_only }}
       full_validation: ${{ steps.detect.outputs.full_validation }}
       browser_evidence: ${{ steps.detect.outputs.browser_evidence }}
       asset_cache_key: ${{ steps.assets.outputs.key }}
       asset_cache_paths: ${{ steps.assets.outputs.paths }}
+      # The merge queue's use of the pull request's result; `hit` is never true elsewhere.
+      hit: ${{ steps.passed.outputs.hit }}
+      key: ${{ steps.passed.outputs.key }}
+      run_url: ${{ steps.passed.outputs.run_url }}
+      tested: ${{ steps.pages-scope.outputs.tested }}
+      allow-skipped-on-hit: ${{ steps.pages-scope.outputs.allow-skipped-on-hit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -93,7 +97,7 @@ jobs:
                   # CI installers, and the lint, test-runner and work-contract configuration. The
                   # shared input action catalog is content/settings/input-actions.json (#1284).
                   fixtures/*|web/public/*) rust_changed=true ;;
-                  scripts/review-poses.json|scripts/fetch-bundles.sh|scripts/ci-*) rust_changed=true ;;
+                  scripts/review-poses.json|scripts/fetch-bundles.sh|scripts/bundles*.json|scripts/ci-*) rust_changed=true ;;
                   .config/*|clippy.toml|.performance/*) rust_changed=true ;;
                   # This workflow defines the Rust jobs; a change to it runs them before it lands (#1417).
                   .github/workflows/validate.yml) rust_changed=true ;;
@@ -127,12 +131,12 @@ jobs:
             settings_only=false
           fi
           printf 'settings_only=%s\n' "$settings_only" >> "$GITHUB_OUTPUT"
-          # The workspace tests are throughput-bound (about 46 CPU-minutes on a 4-core runner), so they
-          # run as three nextest partitions on parallel runners (#1417); the settings shortcut needs one.
+          # The workspace tests run in shards on parallel runners (#1417, scripts/ci-test-shards.py); the
+          # settings shortcut needs one runner.
           if [[ "$settings_only" == "true" ]]; then
-            echo 'rust_partitions=[1]' >> "$GITHUB_OUTPUT"
+            echo 'rust_shards=[{"shard": "settings", "partition": "1/1"}]' >> "$GITHUB_OUTPUT"
           else
-            echo 'rust_partitions=[1, 2, 3]' >> "$GITHUB_OUTPUT"
+            echo "rust_shards=$(python3 scripts/ci-test-shards.py matrix)" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Validate the work-complexity contract's structure
@@ -162,6 +166,10 @@ jobs:
             exit 0
           fi
           cd scripts/blender && python3 -m unittest test_greyhaven_layout
+
+      - name: Test the bundle fetch
+        # Its authenticated fallback, with a stubbed curl (#1975): CI rarely takes that path itself.
+        run: python3 -m unittest scripts/test_fetch_bundles.py
 
       - name: Resolve the asset cache identity
         id: assets
@@ -194,14 +202,9 @@ jobs:
               return re.fullmatch(expression, path) is not None
 
           def included(value, patterns):
-              selected = False
-              for pattern in patterns:
-                  negative = pattern.startswith("!")
-                  if matches(value, pattern[1:] if negative else pattern):
-                      selected = not negative
-              return selected
+              return any(matches(value, pattern) for pattern in patterns)
 
-          specs = {'studio-frontend': {'paths': ['crates/mmorpg-world-studio/frontend/**', '.github/workflows/validate.yml']}, 'pages-validation': {'types': ['opened', 'synchronize', 'reopened', 'labeled', 'unlabeled'], 'paths': ['web/**', 'content/**', 'fixtures/protocol/session-frames-v3.hex', 'fixtures/scenery/**', 'crates/mmorpg-core/**', 'crates/mmorpg-protocol/**', 'crates/mmorpg-wasm/**', 'crates/mmorpg-local-host/**', 'crates/mmorpg-control-plane/**', 'crates/mmorpg-scenery/**', 'crates/sim-foundation/**', 'crates/sim-movement/**', 'crates/sim-combat/**', 'crates/mmorpg-presentation/**', 'crates/mmorpg-client-model/**', 'crates/mmorpg-characters/**','Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'scripts/smoke-browser.py', '.github/workflows/pages.yml']}}
+          specs = {'studio-frontend': {'paths': ['crates/mmorpg-world-studio/frontend/**', 'crates/production-studio/frontend/**', 'crates/production-studio/fixtures/textures/**', '.github/workflows/validate.yml']}, 'pages-validation': {'paths': ['web/**', 'content/**', 'fixtures/protocol/session-frames-v3.hex', 'fixtures/scenery/**', 'crates/mmorpg-core/**', 'crates/mmorpg-greyhaven/**', 'crates/mmorpg-protocol/**', 'crates/mmorpg-wasm/**', 'crates/mmorpg-local-host/**', 'crates/mmorpg-control-plane/**', 'crates/mmorpg-scenery/**', 'crates/sim-foundation/**', 'crates/sim-movement/**', 'crates/sim-combat/**', 'crates/mmorpg-presentation/**', 'crates/mmorpg-client-model/**', 'crates/mmorpg-characters/**','Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'scripts/smoke-browser.py', 'scripts/bundles*.json', '.github/workflows/pages.yml']}}
           pr = os.environ["GITHUB_EVENT_NAME"] in ("pull_request", "merge_group")
           event = json.loads(os.environ.get("PR_EVENT", "{}"))
           paths = []
@@ -213,14 +216,8 @@ jobs:
               active = pr
               if active and event.get("action") in ["labeled", "unlabeled"]:
                   active = event.get("label", {}).get("name") in ["browser-evidence", "full-validation"]
-              if active and spec.get("branches"):
-                  active = included(event["pull_request"]["base"]["ref"], spec["branches"])
-              if active and spec.get("branches-ignore"):
-                  active = not included(event["pull_request"]["base"]["ref"], spec["branches-ignore"])
               if active and paths and spec.get("paths"):
                   active = any(included(path, spec["paths"]) for path in paths)
-              if active and paths and spec.get("paths-ignore"):
-                  active = any(not included(path, spec["paths-ignore"]) for path in paths)
               # An empty comparison is not evidence that a required validation is out of scope.
               selected[job] = active
           # The workspace tests, format and `cargo check` run where Rust changed and under full validation.
@@ -235,6 +232,7 @@ jobs:
           code = os.environ.get("RUST_CHANGED") == "true" or not paths or any(
               path.startswith("web/") or path in ["scripts/runtime_budget.py", "scripts/test_runtime_budget.py", "scripts/operation-work.py"] for path in paths)
           selected["work-contract"] = os.environ.get("FULL_VALIDATION") == "true" or (pr and code and not relabelled)
+          selected["work-evidence"] = selected["work-contract"]
           # The Rapier A/B test runs only where its own inputs change (#1390; #1117 keeps it out of
           # ordinary runs): its drivers and workloads, the bot scenarios it replays, this file, and
           # the code both backends move characters with (#1660): sim-foundation's physics and
@@ -247,16 +245,53 @@ jobs:
               for job, active in selected.items():
                   print(f"{job}={str(active).lower()}", file=output)
               print("allow-skipped=" + json.dumps([job for job, active in selected.items() if not active]), file=output)
+              # What a pull request's result can stand for in the merge queue: every selected job but Clippy,
+              # which pull requests leave to the queue.
+              tested = [job for job, active in selected.items() if active and job != "clippy"]
+              print("tested=" + json.dumps(["scope", *tested] if pr and tested else []), file=output)
+              print("allow-skipped-on-hit=" + json.dumps([job for job, active in selected.items() if job != "clippy" or not active]), file=output)
+
+      # The merge queue takes the pull request's result when everything the validation reads is the
+      # same (owner decision 2026-12-26): every file, the base, the selected jobs, the live build of
+      # each bundle without a pin and the tools CI installs at their latest release. When one of them
+      # cannot be read, nothing is reused. merge-ready stores the pass of a pull request.
+      - name: Read what the validation takes from outside the repository
+        id: outside
+        if: steps.pages-scope.outputs.tested != '[]'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          if ! outside="$(scripts/ci-outside-inputs.sh)" || ! base="$(git rev-parse --verify "$BASE_SHA^{tree}")"; then
+            echo '::warning::Could not read every outside input; this run reuses no result and leaves none.'
+            exit 0
+          fi
+          printf '%s\nbase %s\n' "$outside" "$base" | tee "$RUNNER_TEMP/outside-inputs"
+          echo "digest=$(sha256sum "$RUNNER_TEMP/outside-inputs" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Look for the pull request's result on the same inputs
+        id: passed
+        if: steps.outside.outputs.digest != ''
+        uses: moritzbrantner/reusable-workflows/.github/actions/passed-before@f6c8fec9aa1342de18cea8cf65d3e8cafe6efde1
+        with:
+          mode: tree
+          merge_queue: "true"
+          extra: >-
+            outside=${{ steps.outside.outputs.digest }}
+            jobs=${{ steps.pages-scope.outputs.tested }}
+            full=${{ steps.detect.outputs.full_validation }}
+            settings=${{ steps.detect.outputs.settings_only }}
+            browser=${{ steps.detect.outputs.browser_evidence }}
 
   rust:
-    # Format, `cargo check` and the workspace tests, the tests split into nextest partitions on
-    # parallel runners (#1417): one 4-core runner took 11-18 minutes for them alone. Every
-    # partition compiles the test binaries from main's warm dependency cache, which is faster
-    # than shipping a built archive between jobs. The native client's gamepad backend (gilrs)
-    # links libudev; the dev and test builds read the fetched asset bundles.
-    name: rust (${{ matrix.partition }})
+    # Format, `cargo check`, the examples and the workspace tests, the tests in shards on parallel
+    # runners (#1417). A shard compiles only the test binaries it runs (scripts/ci-test-shards.py), from
+    # main's warm dependency cache; an archive of all of them is 1.8 GB. The native client's gamepad
+    # backend (gilrs) links libudev; the dev and test builds read the fetched asset bundles.
+    name: rust (${{ matrix.shard }} ${{ matrix.partition }})
     needs: scope
-    if: needs.scope.outputs.rust == 'true'
+    if: needs.scope.outputs.rust == 'true' && needs.scope.outputs.hit != 'true'
     runs-on: ubuntu-latest
     # Tests plus `cargo check` exceeded 45 minutes when several PRs validated at once (2026-11-21).
     timeout-minutes: 60
@@ -265,14 +300,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        partition: ${{ fromJSON(needs.scope.outputs.rust_partitions) }}
+        include: ${{ fromJSON(needs.scope.outputs.rust_shards) }}
     concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-rust-${{ matrix.partition }}
+      group: ${{ github.workflow }}-${{ github.ref }}-rust-${{ matrix.shard }}-${{ matrix.partition }}
       cancel-in-progress: true
     env:
       FULL_VALIDATION: ${{ needs.scope.outputs.full_validation }}
       SETTINGS_ONLY: ${{ needs.scope.outputs.settings_only }}
-      PARTITION: ${{ matrix.partition }}/${{ strategy.job-total }}
+      SHARD: ${{ matrix.shard }}
+      PARTITION: ${{ matrix.partition }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -284,7 +320,7 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: rust
+          shared-key: rust-tests
           save-if: false
       - name: Restore the asset bundles
         if: needs.scope.outputs.asset_cache_key != ''
@@ -319,31 +355,61 @@ jobs:
             scripts/ci-install-nextest.sh
           fi
       - name: Check formatting
-        if: matrix.partition == 1
+        if: matrix.shard == 'client' || matrix.shard == 'settings'
         run: cargo fmt --all -- --check
       - name: Test the native dev script and typecheck the asset authoring adapter
-        if: matrix.partition == 1 && env.FULL_VALIDATION == 'true'
+        if: matrix.shard == 'client' && env.FULL_VALIDATION == 'true'
         run: |
           python3 scripts/test-dev-native.py
           cd web && bunx --no-install tsc --noEmit -p tsconfig.assets.json
       # Ordinary runs test the production configuration: Physics Engine only, without the
       # `physics-ab` feature that compiles Rapier (owner decision 2026-11-23, #1117); full
       # validation's --all-features adds the Rapier A/B comparison. GPU tests are #[ignore]d. The
-      # long journeys start first within each partition (.config/nextest.toml, #540).
+      # long journeys start first within each shard (.config/nextest.toml, #540).
       - name: Test
         run: |
           set -euo pipefail
-          if [[ "$FULL_VALIDATION" == "true" ]]; then
-            cargo nextest run --workspace --all-features --locked --partition "count:${PARTITION}"
-          elif [[ "$SETTINGS_ONLY" == "true" ]]; then
+          if [[ "$SETTINGS_ONLY" == "true" ]]; then
             cargo test -p mmorpg-client --lib settings::tests --locked
-          else
-            cargo nextest run --workspace --locked --partition "count:${PARTITION}"
+            exit 0
           fi
+          features=()
+          if [[ "$FULL_VALIDATION" == "true" ]]; then features=(--all-features); fi
+          targets="$(python3 scripts/ci-test-shards.py args "$SHARD" "${features[@]}")"
+          mapfile -t targets <<< "$targets"
+          if [[ "$SHARD" == "client" ]]; then
+            # Its Pages reference tests load the release WASM module and build it when it is missing: five
+            # minutes inside a test, less beside the build of the test binaries. nextest then runs the
+            # binaries it listed; a second Cargo build would compile mmorpg-client again.
+            (cd web && exec bun -e 'import { buildWasm } from "./scripts/build-wasm"; buildWasm();') &
+            wasm=$!
+            cargo metadata --format-version 1 --locked > "$RUNNER_TEMP/metadata.json"
+            cargo nextest list --workspace --locked "${features[@]}" "${targets[@]}" \
+              --list-type binaries-only --message-format json > "$RUNNER_TEMP/binaries.json"
+            wait "$wasm"
+            # The browser plays the native parity sessions' scripts and must reach the digests they write.
+            parity="$RUNNER_TEMP/native-parity"
+            mkdir "$parity"
+            MMORPG_SIGHT_DIGEST_OUT="$parity/digest.txt" MMORPG_PHYSICAL_DIGESTS_OUT="$parity/physical.txt" \
+              cargo nextest run --cargo-metadata "$RUNNER_TEMP/metadata.json" \
+              --binaries-metadata "$RUNNER_TEMP/binaries.json" --partition "count:${PARTITION}"
+            cd web && MMORPG_NATIVE_PARITY="$parity" bun test tests/sight-parity.test.ts
+            exit 0
+          fi
+          cargo nextest run --workspace --locked "${features[@]}" "${targets[@]}" --partition "count:${PARTITION}"
+      # The shards build only the examples that hold tests; these are the others, as a plain
+      # `cargo test` compiles them.
+      - name: Build the examples
+        if: matrix.shard == 'client'
+        run: |
+          features=()
+          if [[ "$FULL_VALIDATION" == "true" ]]; then features=(--all-features); fi
+          cargo build --workspace --examples --profile test --locked "${features[@]}"
       # Full validation builds only the WASM target here: Clippy and nextest (--all-features)
       # already compile and link every native target (#1087). Ordinary runs keep `cargo check`.
+      # In the shard that is done first.
       - name: Build
-        if: matrix.partition == 1
+        if: (matrix.shard == 'core' && matrix.partition == '2/2') || matrix.shard == 'settings'
         run: |
           set -euo pipefail
           if [[ "$FULL_VALIDATION" == "true" ]]; then
@@ -355,8 +421,9 @@ jobs:
           fi
 
   clippy:
-    # In the merge queue for Rust changes and under full validation, beside `rust`, from the same
-    # dependency cache (seed-cargo-cache lints once when it seeds it).
+    # In the merge queue for Rust changes, also when the other jobs' results are the pull request's,
+    # and under full validation, beside `rust`, from the same dependency cache (seed-cargo-cache
+    # lints once when it seeds it).
     needs: scope
     if: needs.scope.outputs.clippy == 'true'
     runs-on: ubuntu-latest
@@ -375,7 +442,7 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: rust
+          shared-key: rust-tests
           save-if: false
       - name: Restore the asset bundles
         if: needs.scope.outputs.asset_cache_key != ''
@@ -400,20 +467,25 @@ jobs:
           RUSTDOCFLAGS: -D rustdoc::broken_intra_doc_links
         run: cargo doc --workspace --no-deps --all-features --locked
 
-  work-contract:
-    # The work-complexity contract (.performance/contract.json, #1120) against deterministic counters
-    # from the Rust work examples and the browser measurements (web/scripts/work-evidence.ts), on every
-    # PR and merge-queue run that changes Rust or browser code and under full validation (#1256).
-    # Its release and WASM dependencies have their own cache, seeded on main (#1417): restored from the
+  work-evidence:
+    # The measurements of the work-complexity contract, for `work-contract` to check: the Rust work
+    # examples and the browser operations, in parts on parallel runners (`PARTS` in
+    # scripts/operation-work.py). In one job their release builds ran one after another for 15-20 minutes.
+    # The release and WASM dependencies have their own cache, seeded on main (#1417): restored from the
     # test cache they compiled from scratch in every run.
+    name: work-evidence (${{ matrix.part }})
     needs: scope
-    if: needs.scope.outputs.work-contract == 'true'
+    if: needs.scope.outputs.work-contract == 'true' && needs.scope.outputs.hit != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [zone, client, page, browser]
     concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-work-contract
+      group: ${{ github.workflow }}-${{ github.ref }}-work-evidence-${{ matrix.part }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -454,7 +526,46 @@ jobs:
           export PATH="$HOME/.bun/bin:$PATH"
           (cd web && bun install --frozen-lockfile)
           scripts/fetch-bundles.sh
+      - name: Measure
+        env:
+          PART: ${{ matrix.part }}
+        run: python3 scripts/operation-work.py --part "$PART" "artifacts/work-evidence/$PART.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: work-evidence-${{ matrix.part }}
+          path: artifacts/work-evidence/
+          if-no-files-found: error
+          retention-days: 7
+
+  work-contract:
+    # The work-complexity contract (.performance/contract.json, #1120) against deterministic counters
+    # from the Rust work examples and the browser measurements (web/scripts/work-evidence.ts), on every
+    # PR and merge-queue run that changes Rust or browser code and under full validation (#1256).
+    needs: [scope, work-evidence]
+    if: needs.scope.outputs.work-contract == 'true' && needs.scope.outputs.hit != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-work-contract
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: work-evidence-*
+          path: artifacts/work-evidence
+          merge-multiple: true
+      - name: Install Bun
+        env:
+          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+        run: scripts/ci-install-bun.sh
       - name: Check the work-complexity contract
+        env:
+          OPERATION_WORK_PARTS: ${{ github.workspace }}/artifacts/work-evidence
         run: scripts/ci-work-contract.sh
 
   runtime-budgets:
@@ -466,7 +577,7 @@ jobs:
     # the base shares warns of a slower runner (#1686, Atlas 7.1.i1686). Main's own pushes still fail on
     # a breach. The browser frame budgets need a GPU and run through scripts/profile-browser.py --budgets.
     needs: scope
-    if: needs.scope.outputs.runtime-budgets == 'true'
+    if: needs.scope.outputs.runtime-budgets == 'true' && needs.scope.outputs.hit != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -484,6 +595,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           prefix-key: runtime-budgets
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Restore main's runtime baseline
         if: github.event_name != 'push'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -516,11 +628,14 @@ jobs:
     # Physics Engine against Rapier (docs/PHYSICS_AB.md) when a PR or merge-queue run changes the
     # test's own inputs (#1390). Full validation already runs it through --all-features.
     needs: scope
-    if: needs.scope.outputs.physics-ab == 'true'
+    if: needs.scope.outputs.physics-ab == 'true' && needs.scope.outputs.hit != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: read
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-physics-ab
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -599,7 +714,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cache: [rust, work-contract]
+        # rust-cache's key leaves out Cargo.toml's profiles: a profile change that rebuilds the
+        # dependencies needs a new name here and in the jobs that restore it.
+        cache: [rust-tests, work-contract]
     concurrency:
       group: ${{ github.workflow }}-seed-cargo-cache-${{ matrix.cache }}
       cancel-in-progress: false
@@ -654,7 +771,7 @@ jobs:
           CACHE: ${{ matrix.cache }}
         run: |
           set -euo pipefail
-          if [[ "$CACHE" == "rust" ]]; then
+          if [[ "$CACHE" == "rust-tests" ]]; then
             cargo test --workspace --no-run --locked
             (cd web && bun scripts/build-wasm.ts)
             cargo check --workspace --locked
@@ -664,13 +781,17 @@ jobs:
           fi
 
   studio-frontend:
-    # World Studio's frontend has no tests; its build runs where its inputs change (#1163).
+    # The two studio frontends, where their inputs change (#1163). World Studio's has no tests and is
+    # only built; Production Studio's is tested and built.
     needs: scope
-    if: needs.scope.outputs.studio-frontend == 'true'
+    if: needs.scope.outputs.studio-frontend == 'true' && needs.scope.outputs.hit != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-studio-frontend
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -684,6 +805,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
         run: scripts/ci-install-wasm-bindgen.sh && scripts/ci-install-bun.sh
+      - name: Test and build the Production Studio frontend
+        working-directory: crates/production-studio/frontend
+        run: |
+          export PATH="$HOME/.bun/bin:$PATH"
+          bun install --frozen-lockfile
+          bun test
+          bun run build
       - name: Build the World Studio frontend
         working-directory: crates/mmorpg-world-studio/frontend
         run: |
@@ -693,11 +821,15 @@ jobs:
 
   pages-validation:
     needs: scope
-    if: needs.scope.outputs.pages-validation == 'true'
+    if: needs.scope.outputs.pages-validation == 'true' && needs.scope.outputs.hit != 'true'
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-pages-validation
+      cancel-in-progress: true
     uses: ./.github/workflows/pages.yml
     with:
       full_validation: ${{ needs.scope.outputs.full_validation == 'true' }}
       browser_evidence: ${{ needs.scope.outputs.browser_evidence == 'true' }}
+      parity_in_rust_job: ${{ needs.scope.outputs.rust == 'true' && needs.scope.outputs.settings_only != 'true' }}
     secrets: inherit
     permissions:
       contents: read
@@ -711,13 +843,16 @@ jobs:
       github.event.label.name == 'browser-evidence' || github.event.label.name == 'full-validation'))) &&
       'merge-ready' || 'validation-summary' }}
     if: ${{ always() }}
-    needs: [scope, rust, clippy, work-contract, runtime-budgets, physics-ab, studio-frontend, pages-validation]
+    needs: [scope, rust, clippy, work-evidence, work-contract, runtime-budgets, physics-ab, studio-frontend, pages-validation]
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: moritzbrantner/reusable-workflows/.github/actions/merge-ready@858803b5ce092c1bc9981f215ceab43066bc1ca8
+      - uses: moritzbrantner/reusable-workflows/.github/actions/merge-ready@f6c8fec9aa1342de18cea8cf65d3e8cafe6efde1
         with:
           needs: ${{ toJSON(needs) }}
-          required: '["scope", "rust", "clippy", "work-contract", "runtime-budgets", "physics-ab", "studio-frontend", "pages-validation"]'
-          allow-skipped: ${{ needs.scope.outputs.allow-skipped || '[]' }}
+          required: '["scope", "rust", "clippy", "work-evidence", "work-contract", "runtime-budgets", "physics-ab", "studio-frontend", "pages-validation"]'
+          allow-skipped: ${{ (needs.scope.outputs.hit == 'true' && needs.scope.outputs.allow-skipped-on-hit) || needs.scope.outputs.allow-skipped || '[]' }}
+          # Remembers a pull request's pass for the merge queue.
+          passed-tree: ${{ github.event_name == 'pull_request' && 'scope' || '' }}
+          passed-tree-required: ${{ needs.scope.outputs.tested != '[]' && needs.scope.outputs.tested || '' }}

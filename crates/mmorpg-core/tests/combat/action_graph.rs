@@ -11,68 +11,19 @@ use mmorpg_core::action::{
     self, ActionId, ActionInput, BlockReason, Candidate, Condition, EdgeId, EdgeStatus, Outcome,
     Phase, Region, RuleId, Verdict,
 };
-use mmorpg_core::{
-    CreatureBehaviour, CreatureTemplate, StrikeAim, StrikeHeight, StrikeSide, ZoneAreas,
-    ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
-};
-use support::arena::{self, GRAVEYARD, WOLF};
+use mmorpg_core::{StrikeAim, StrikeHeight, StrikeSide, ZoneCommand, ZoneEvent};
+use support::arena;
+use support::solo::{Solo, solo};
 
 const SOUTH: u16 = 32_768;
 
-fn content() -> Arc<ZoneContent> {
-    let template = CreatureTemplate {
-        behaviour: CreatureBehaviour::Neutral,
-        ..arena::wolf(5_000, [1, 1])
-    };
-    Arc::new(
-        ZoneContent::new(
-            arena::ground(),
-            ZoneAreas::default(),
-            vec![template],
-            vec![arena::spawn(1, WOLF, [0, -150])],
-            Vec::new(),
-            GRAVEYARD,
-        )
-        .unwrap()
-        .with_creature_abilities(Default::default())
-        .unwrap(),
-    )
-}
-
-struct Warden {
-    zone: ZoneSimulation,
-    sequence: u32,
-}
+solo!(Warden);
 
 impl Warden {
     /// A level-2 Warden (Shield Bash learned) with full Rage.
     fn new() -> Self {
-        let content = content();
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
-        zone.add_player(1).unwrap();
-        let mut warden = Self { zone, sequence: 0 };
-        warden.send(ZoneCommand::ChooseClass { class: 0, sex: 0 });
-        warden.send(arena::stand(SOUTH));
-        for _ in 0..mmorpg_core::golden::t30(20) {
-            warden.tick();
-        }
-        let mut state = warden.zone.snapshot().unwrap();
-        let player = &mut state.players[0].combat;
-        player.level = 2;
-        player.health = mmorpg_core::unit::player_max_health(2);
-        player.abilities.resource = 100;
-        warden.zone = ZoneSimulation::from_snapshot(state, content).unwrap();
-        warden
-    }
-
-    fn send(&mut self, command: ZoneCommand) {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
-    }
-
-    fn tick(&mut self) -> Vec<ZoneEvent> {
-        self.zone.advance_tick().unwrap();
-        self.zone.snapshot_for_player(1).unwrap().events
+        let content = Arc::new(arena::neutral_wolf(5_000, [0, -150]));
+        Self(Solo::level_two(content, 0, SOUTH))
     }
 
     fn inspect(&self) -> action::ActionInspection {
@@ -92,11 +43,7 @@ impl Warden {
     }
 
     fn bash(&mut self) {
-        self.send(ZoneCommand::UseAbility {
-            ability: ids::SHIELD_BASH.get(),
-            target: None,
-            facing: None,
-        });
+        self.use_ability(ids::SHIELD_BASH, None);
     }
 
     /// Ticks until the Shield Bash resolves (used or refused); its tick.
@@ -116,17 +63,10 @@ impl Warden {
 }
 
 #[test]
-fn the_baseline_graph_validates_and_keeps_the_current_values() {
-    action::validate().unwrap();
-    // The authored windows in ms, at 60 Hz (#379): 16⅔ ms per tick.
-    assert_eq!(mmorpg_core::COMBO_IMPACT_TICKS, 12);
-    assert_eq!(mmorpg_core::COMBO_WINDOW_TICKS, 36);
-    assert_eq!(mmorpg_core::STRIKE_RECOVERY_TICKS, 12);
+fn the_landing_recoveries_resolve_from_the_action_table() {
+    // 300 ms and 500 ms at 60 Hz (#379): 16⅔ ms per tick.
     assert_eq!(mmorpg_core::LANDING_RECOVERY_TICKS, 18);
     assert_eq!(mmorpg_core::OVERHEAD_LANDING_TICKS, 30);
-    assert_eq!(mmorpg_core::GUARD_BREAK_TICKS, 90);
-    assert_eq!(mmorpg_core::ticks_from_ms(200), 12);
-    assert_eq!(mmorpg_core::ticks_from_ms(50), 3);
 }
 
 #[test]

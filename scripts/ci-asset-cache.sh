@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Writes the Actions cache `key` and `paths` of the asset-tooling downloads to $GITHUB_OUTPUT. The
-# key follows every live release's identity, the script that fetches them and their manifest. When a
+# key follows every release's identity (the live one, or the pinned build), the script that fetches them and their manifest. When a
 # release cannot be reached it writes neither, so the job runs without the cache. A restored copy
 # is only an optimisation: fetch-bundles.sh still compares every rolling release with the live one.
 set -euo pipefail
