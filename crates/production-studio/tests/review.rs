@@ -11,12 +11,14 @@ use http_body_util::BodyExt;
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use production_studio::auth::{Access, Config, DevTokens, Verifier, check_serving};
 use production_studio::manifest::Sha256;
-use production_studio::server::{App, router, unix_now};
+use production_studio::server::{App, unix_now};
 use production_studio::studio::Studio;
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
 use serde_json::{Value, json};
 use tower::ServiceExt;
+
+mod support;
 
 const ISSUER: &str = "https://id.example";
 const AUDIENCE: &str = "production-studio";
@@ -138,14 +140,7 @@ impl Harness {
             .header("content-type", "application/json")
             .body(body)
             .unwrap();
-        let response = router(Arc::clone(&self.app))
-            .oneshot(request)
-            .await
-            .unwrap();
-        let status = response.status();
-        let bytes = response.into_body().collect().await.unwrap().to_bytes();
-        let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-        (status, value)
+        support::answer(&self.app, request).await
     }
 
     async fn get(&self, uri: &str, token: &str) -> (StatusCode, Value) {

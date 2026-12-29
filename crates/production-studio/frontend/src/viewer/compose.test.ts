@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
 
 import {
-  attachMatrix, catalogueClip, catalogueOf, dressedChoices, figureFor, fits, heldScale, hiddenRegions, inverseRigid, looksWith, multiply, partLevel, partSources,
-  preferredLook, rewriteUris, socketChoices, sourceLabel, trs,
+  attachMatrix, catalogueClip, catalogueOf, dressedChoices, figureFor, fits, heldScale, hiddenRegions, looksWith, partLevel, partSources,
+  preferredLook, rewriteUris, socketChoices, sourceLabel,
   type Catalogue, type CatalogueItem, type FigureEntry, type Look, type TaskRow,
 } from "./compose";
 
@@ -136,9 +136,8 @@ describe("try on", () => {
     const grip = new THREE.Vector3(0, 0.05, 0).applyMatrix4(new THREE.Matrix4().fromArray(got));
     expect(grip.toArray().map((v) => Number(v.toFixed(9)))).toEqual(s.translation.map((v) => Number(v.toFixed(9))));
     // An identity grip is the socket itself.
-    expect(attachMatrix(male, male.sockets[0], catalogue.items[1]).map((v) => Number(v.toFixed(9)))).toEqual(trs(male.sockets[0].translation, male.sockets[0].rotation).map((v) => Number(v.toFixed(9))));
-    const round = multiply(trs([1, 2, 3], [0, Math.SQRT1_2, 0, Math.SQRT1_2]), inverseRigid([1, 2, 3], [0, Math.SQRT1_2, 0, Math.SQRT1_2]));
-    round.forEach((value, i) => expect(value).toBeCloseTo(i % 5 === 0 ? 1 : 0, 9));
+    const bare = new THREE.Matrix4().compose(new THREE.Vector3(...s.translation), new THREE.Quaternion(...s.rotation), new THREE.Vector3(1, 1, 1));
+    attachMatrix(male, male.sockets[0], catalogue.items[1]).forEach((value, i) => expect(value).toBeCloseTo(bare.elements[i], 9));
   });
 
   test("the class loadout dresses its items where the figure offers them", () => {

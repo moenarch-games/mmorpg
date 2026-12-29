@@ -230,7 +230,7 @@ function ReviewViewer({ token, project, revision, previous, onAnchor, request, o
         ...review.view,
         camera: { ...review.view.camera, kind: loaded.exported ? "game" : "orbit", distance: humanoid ? loaded.exported!.camera.startDistanceMetres : distances.near },
         timeline: humanoid
-          ? { ...timeline({ mode: "game", state: "attack", duration: sequenceDuration(gameSequence(loaded.subject, "attack")), loop: true }) }
+          ? { ...timeline({ mode: "game", state: "attack", duration: sequenceDuration(gameSequence(loaded.subject, "attack")) }) }
           : timeline({ mode: "clip", clip: clips[0] ?? null, duration: clips[0] ? review.clipDuration(clips[0]) : 0 }),
       };
       review.setView(first);

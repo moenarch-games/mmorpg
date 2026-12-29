@@ -68,10 +68,13 @@ export function approvedStages(task: Task, revision: number): Set<Stage> {
   return approved;
 }
 
+export async function sha256(bytes: ArrayBuffer): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export async function verifiedBytes(ref: ArtifactRef, blob: Blob): Promise<ArrayBuffer> {
   const bytes = await blob.arrayBuffer();
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  const actual = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-  if (actual !== ref.sha256 || bytes.byteLength !== ref.bytes) { throw new Error(`${ref.name}: evidence does not match the reviewed bytes`); }
+  if (await sha256(bytes) !== ref.sha256 || bytes.byteLength !== ref.bytes) { throw new Error(`${ref.name}: evidence does not match the reviewed bytes`); }
   return bytes;
 }
