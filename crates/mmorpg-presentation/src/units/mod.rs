@@ -202,9 +202,6 @@ pub struct FrameInput<'a> {
     pub seconds: f64,
     pub dt: f64,
     pub reduced_motion: bool,
-    /// Camera heading. Health bars, which faced it, moved into the clients' screen-space
-    /// nameplates (#1651); kept so camera-facing draws need no new input.
-    pub bar_yaw: f32,
 }
 
 /// What the viewer's own windows say (#619): the clients report them each frame, and the shared
@@ -2475,8 +2472,7 @@ impl UnitPresenter {
                     strike_pitch: self.aims.get(&entity).map(strike_aim::StrikeAim::pitch),
                 },
             );
-            // The projected velocity is in units per tick; the animators read metres per second
-            // (#515: a fixed 30 Hz scale halved every speed once the zone ran at 60 Hz).
+            // The projected velocity is in units per tick; the animators read metres per second.
             let v = unit.record.velocity.map(velocity_metres_per_second);
             let loc = self
                 .animators
@@ -2883,7 +2879,6 @@ impl UnitPresenter {
             {
                 out.draws.push(trail);
             }
-            // Health shows in each client's screen-space nameplate (#1651), not as world boxes.
             if entity.kind() != EntityKind::Player && snapshot.viewer.target == Some(entity) {
                 let mut ring = self.resources.primitive(
                     format!("{id}-target-ring"),
@@ -2949,18 +2944,9 @@ impl UnitPresenter {
         self.training_guides
             .append(snapshot, &self.content, &mut out.draws);
         self.platforms(&mut out, snapshot);
-        let viewer = input
-            .units
-            .iter()
-            .find(|unit| unit.record.entity() == EntityRef::Player(self.player_id))
-            .map(|unit| {
-                let half = self.half(unit.record.entity(), &unit.record);
-                [
-                    f64::from(unit.centre[0]),
-                    f64::from(unit.centre[1] - half[1]),
-                    f64::from(unit.centre[2]),
-                ]
-            });
+        let viewer = anchors
+            .get(&EntityRef::Player(self.player_id))
+            .map(|anchor| anchor.feet);
         self.traps(&mut out.draws, snapshot, viewer);
         out.draws.extend(
             self.structures
@@ -2991,14 +2977,7 @@ impl UnitPresenter {
             {
                 continue;
             }
-            let entity = unit.record.entity();
-            let half = self.half(entity, &unit.record);
-            let feet = [
-                f64::from(unit.centre[0]),
-                f64::from(unit.centre[1] - half[1]),
-                f64::from(unit.centre[2]),
-            ];
-            let yaw = f64::from(unit.yaw);
+            let effects::Anchor { feet, yaw, .. } = anchors[&unit.record.entity()];
             // The wheels roll with the ground covered along the heading.
             let travelled = feet[0] * yaw.sin() + feet[2] * yaw.cos();
             let id = format!("npc-{}", unit.record.id);
@@ -3793,7 +3772,6 @@ mod tests {
             seconds,
             dt: 1. / 60.,
             reduced_motion: false,
-            bar_yaw: 0.,
         };
         let shown = |frame: &UnitFrame| {
             frame

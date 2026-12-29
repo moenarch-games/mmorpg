@@ -232,7 +232,6 @@ fn training_guides() -> Vec<String> {
                     seconds: 0.,
                     dt: 0.,
                     reduced_motion: false,
-                    bar_yaw: 0.,
                 });
                 let mut draws = 0;
                 for draw in drawing.draws {
@@ -332,7 +331,6 @@ fn combat_marks() -> Vec<String> {
                 seconds: 0.1,
                 dt: 0.1,
                 reduced_motion: false,
-                bar_yaw: 0.,
             });
             let marked = presenter.combat_mark_work();
             // One environmental miss runs the authored ray path with no unit confirmation.

@@ -812,7 +812,6 @@ impl Presentation {
             seconds,
             dt,
             reduced_motion: self.reduced_motion,
-            bar_yaw: (view.target[0] - view.eye[0]).atan2(view.target[2] - view.eye[2]),
         });
         self.camera_kick = frame.kick;
         let mut draws: Vec<_> = frame

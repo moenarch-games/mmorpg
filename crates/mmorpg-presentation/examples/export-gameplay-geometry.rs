@@ -440,7 +440,6 @@ impl Run {
             seconds,
             dt: 1. / f64::from(TICK_HZ),
             reduced_motion: false,
-            bar_yaw: 0.,
         });
         let Some(unit) = frame
             .imported

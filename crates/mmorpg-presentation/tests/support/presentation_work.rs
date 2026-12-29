@@ -301,7 +301,6 @@ pub fn crowd(characters: usize, moving: usize, frames: usize) -> UnitWork {
             seconds,
             dt: 1. / 60.,
             reduced_motion: false,
-            bar_yaw: 0.,
         });
         for draw in &out.draws {
             let fresh = !uploaded.contains_key(&draw.resource_key);

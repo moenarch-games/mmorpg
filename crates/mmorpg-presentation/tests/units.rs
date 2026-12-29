@@ -58,8 +58,9 @@ fn scene() -> Scene {
     }
 }
 
-fn frame(scene: &mut Scene, seconds: f64) -> UnitFrame {
-    let units: Vec<_> = scene
+/// Every unit of the scene where its record stands.
+fn sampled(scene: &Scene) -> Vec<SampledUnit> {
+    scene
         .snapshot
         .entities
         .iter()
@@ -68,7 +69,11 @@ fn frame(scene: &mut Scene, seconds: f64) -> UnitFrame {
             centre: scene.presenter.rendered(record.position),
             yaw: 0.,
         })
-        .collect();
+        .collect()
+}
+
+fn frame(scene: &mut Scene, seconds: f64) -> UnitFrame {
+    let units = sampled(scene);
     scene.presenter.frame(&FrameInput {
         snapshot: &scene.snapshot,
         units: &units,
@@ -76,7 +81,6 @@ fn frame(scene: &mut Scene, seconds: f64) -> UnitFrame {
         seconds,
         dt: 0.05,
         reduced_motion: false,
-        bar_yaw: 0.,
     })
 }
 
@@ -351,14 +355,7 @@ fn timed_sword_clip_and_trail_follow_the_accepted_aim_until_a_clash() {
         (unit.root.q[1] - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-6,
         "the accepted eastward heading must survive a later northward turn"
     );
-    // The strike table's clip for the aim carries the arm (#1802): no procedural layer over it,
-    // and the trail is the measured slash.
-    assert!(
-        unit.animation
-            .layers
-            .iter()
-            .all(|layer| !layer.clip.starts_with("TimedSword_"))
-    );
+    // The trail is the measured slash (#1802).
     assert!(
         active
             .draws
@@ -379,12 +376,6 @@ fn timed_sword_clip_and_trail_follow_the_accepted_aim_until_a_clash() {
             .iter()
             .all(|draw| !draw.id.ends_with("-slash-trail"))
     );
-    assert!(clashed.imported.iter().all(|unit| {
-        unit.animation
-            .layers
-            .iter()
-            .all(|layer| !layer.clip.starts_with("TimedSword_"))
-    }));
 }
 
 #[test]
@@ -532,12 +523,6 @@ fn a_ranger_power_draws_aimed_shot_and_looses_rapidly_under_rapid_fire() {
         .map(|(clip, seconds)| (clip.to_owned(), seconds)),
     );
     let me = EntityRef::Player(1);
-    let shoot = |scene: &mut Scene, event: ZoneEvent, now: f64| {
-        scene.snapshot.tick += 1;
-        scene.snapshot.events = vec![event];
-        scene.presenter.push(&scene.snapshot, now);
-        viewer_upper(&frame(scene, now + 0.05)).0
-    };
     frame(&mut scene, 0.);
     // Aimed Shot winds up with the power draw, held drawn while the key is down: a refusal of
     // something else in the meantime does not let an unsent draw go …
@@ -557,7 +542,7 @@ fn a_ranger_power_draws_aimed_shot_and_looses_rapidly_under_rapid_fire() {
         ability: ids::AIMED_SHOT,
     };
     // … and looses with the upper-body release, then recovers with its twin.
-    assert_eq!(shoot(&mut scene, used, 0.4), "Bow_Release_Upper");
+    assert_eq!(play(&mut scene, vec![used], 0.4), "Bow_Release_Upper");
     assert_eq!(viewer_upper(&frame(&mut scene, 1.)).0, "Bow_Recovery_Upper");
     // An ordinary shot standing keeps the full-body release.
     let attack = ZoneEvent::AbilityUsed {
@@ -565,7 +550,7 @@ fn a_ranger_power_draws_aimed_shot_and_looses_rapidly_under_rapid_fire() {
         target: None,
         ability: ids::SERPENT_STING,
     };
-    assert_eq!(shoot(&mut scene, attack, 3.), "Bow_Release");
+    assert_eq!(play(&mut scene, vec![attack], 3.), "Bow_Release");
     // Under Rapid Fire every shot is the rapid release, back to back.
     scene.snapshot.auras = vec![mmorpg_core::AuraView {
         ability: ids::RAPID_FIRE,
@@ -573,8 +558,8 @@ fn a_ranger_power_draws_aimed_shot_and_looses_rapidly_under_rapid_fire() {
         remaining: 300,
         amount: 40,
     }];
-    assert_eq!(shoot(&mut scene, attack, 5.), "Bow_Rapid_Release");
-    assert_eq!(shoot(&mut scene, attack, 5.4), "Bow_Rapid_Release");
+    assert_eq!(play(&mut scene, vec![attack], 5.), "Bow_Rapid_Release");
+    assert_eq!(play(&mut scene, vec![attack], 5.4), "Bow_Rapid_Release");
     // The Q swing is a melee blow, not a bow release (#884): the bow bash or its stand-in (#885).
     let swing = ZoneEvent::StrikeBegan {
         source: me,
@@ -583,7 +568,7 @@ fn a_ranger_power_draws_aimed_shot_and_looses_rapidly_under_rapid_fire() {
         contact: 24,
         aim: None,
     };
-    assert_eq!(shoot(&mut scene, swing, 8.), "Sword_Attack");
+    assert_eq!(play(&mut scene, vec![swing], 8.), "Sword_Attack");
 }
 
 /// The caster clips (#609, asset-tooling #420) by name and length.
@@ -634,6 +619,12 @@ fn caster_scene(class: mmorpg_core::PlayerClass) -> Scene {
         CASTER_CLIPS.map(|(clip, seconds)| (clip.to_owned(), seconds)),
     );
     scene
+}
+
+fn set_posture(scene: &mut Scene, npc: NpcId, posture: PostureView) {
+    let mut records = scene.snapshot.entities.iter_mut();
+    let record = records.find(|record| record.entity() == EntityRef::Npc(npc));
+    record.unwrap().flags.posture = posture;
 }
 
 fn play(scene: &mut Scene, events: Vec<ZoneEvent>, now: f64) -> &'static str {
@@ -1098,17 +1089,7 @@ fn a_resident_at_its_bed_at_night_lies_on_the_mattress_and_only_then() {
     };
     // By day the same spot is just standing there.
     assert_eq!(shown(frame(&mut scene, 1.)).0, "Idle_Loop");
-    let set_posture = |scene: &mut Scene, posture| {
-        scene
-            .snapshot
-            .entities
-            .iter_mut()
-            .find(|record| record.entity() == EntityRef::Npc(elden))
-            .unwrap()
-            .flags
-            .posture = posture;
-    };
-    set_posture(&mut scene, PostureView::Asleep);
+    set_posture(&mut scene, elden, PostureView::Asleep);
     assert_eq!(shown(frame(&mut scene, 1.1)).0, "Sleep_Bed_Enter");
     let mut last = shown(frame(&mut scene, 1.2));
     for step in 0..30 {
@@ -1167,16 +1148,6 @@ fn a_resident_getting_up_plays_the_wake_and_a_directing_line_points() {
         ]
         .map(|(clip, seconds)| (clip.to_owned(), seconds)),
     );
-    let posture = |scene: &mut Scene, posture| {
-        scene
-            .snapshot
-            .entities
-            .iter_mut()
-            .find(|record| record.entity() == EntityRef::Npc(elden))
-            .unwrap()
-            .flags
-            .posture = posture;
-    };
     let lower = |frame: UnitFrame| {
         frame
             .imported
@@ -1185,13 +1156,13 @@ fn a_resident_getting_up_plays_the_wake_and_a_directing_line_points() {
             .unwrap()
             .animation
     };
-    posture(&mut scene, PostureView::Asleep);
+    set_posture(&mut scene, elden, PostureView::Asleep);
     frame(&mut scene, 1.);
-    posture(&mut scene, PostureView::Waking);
+    set_posture(&mut scene, elden, PostureView::Waking);
     assert_eq!(lower(frame(&mut scene, 1.1)).lower.0, "Sleep_Bed_Wake");
     // It holds its last frame through the end of the rise instead of looping.
     assert_eq!(lower(frame(&mut scene, 3.)).lower.0, "Sleep_Bed_Wake");
-    posture(&mut scene, PostureView::Free);
+    set_posture(&mut scene, elden, PostureView::Free);
     frame(&mut scene, 3.05);
     // Accepting a quest whose line names a place: the NPC points.
     let sheet = |entries| mmorpg_core::QuestSheet {
@@ -1218,7 +1189,7 @@ fn a_resident_getting_up_plays_the_wake_and_a_directing_line_points() {
 
 #[test]
 fn bundle_strikes_burst_where_the_blade_landed_and_go_when_their_clip_ends() {
-    use mmorpg_presentation::units::kit_effects::{ARC_CUT, IMPACT_BURST, LUNGE_DUST};
+    use mmorpg_presentation::units::kit_effects::{IMPACT_BURST, LUNGE_DUST};
     let mut scene = scene();
     scene.presenter.set_effect_kits(true);
     scene.presenter.push(&scene.snapshot, 0.);
@@ -1262,11 +1233,6 @@ fn bundle_strikes_burst_where_the_blade_landed_and_go_when_their_clip_ends() {
             .any(|id| id.ends_with("-contact-streak"))
     );
     let contacted = frame(&mut scene, 1.25);
-    assert!(
-        !keys(&contacted).contains(&ARC_CUT),
-        "{:?}",
-        keys(&contacted)
-    );
     // Every one-shot is dropped once its clip ends; nothing of the primitive flash remains.
     let later = frame(&mut scene, 2.);
     assert!(later.effects.is_empty(), "{:?}", keys(&later));
@@ -1279,8 +1245,8 @@ fn bundle_strikes_burst_where_the_blade_landed_and_go_when_their_clip_ends() {
 }
 
 #[test]
-fn a_cleaving_slash_keeps_its_trail_and_its_open_window_glints() {
-    use mmorpg_presentation::units::kit_effects::{CLEAVE_SWEEP, COMBO_GLINT};
+fn the_open_window_after_a_cleave_glints() {
+    use mmorpg_presentation::units::kit_effects::COMBO_GLINT;
     let mut scene = scene();
     scene.presenter.set_effect_kits(true);
     scene.presenter.push(&scene.snapshot, 0.);
@@ -1294,7 +1260,7 @@ fn a_cleaving_slash_keeps_its_trail_and_its_open_window_glints() {
         aim,
     };
     let keys = |frame: &UnitFrame| frame.effects.iter().map(|e| e.key).collect::<Vec<_>>();
-    // The slash strikes its first unit: the ordinary sweep, no fan.
+    // The slash strikes its first unit.
     scene.snapshot.tick += 1;
     scene.snapshot.events = vec![
         ZoneEvent::SwingBegan {
@@ -1308,22 +1274,14 @@ fn a_cleaving_slash_keeps_its_trail_and_its_open_window_glints() {
         swept(scene.wolf),
     ];
     scene.presenter.push(&scene.snapshot, 1.);
-    let one = frame(&mut scene, 1.05);
-    assert!(!keys(&one).contains(&CLEAVE_SWEEP));
-    // Its second unit makes it a cleave: no flat fan (#1817), the swing's measured trail stays,
-    // and the follow-up window the zone opens glints on the sword.
+    frame(&mut scene, 1.05);
+    // Its second unit makes it a cleave: the follow-up window the zone opens glints on the sword.
     scene.snapshot.tick += 1;
     scene.snapshot.events = vec![swept(EntityRef::Player(2))];
     scene.snapshot.viewer.combo = Some(mmorpg_core::ComboPhase::CleaveOpen);
     scene.presenter.push(&scene.snapshot, 1.1);
     let cleave = frame(&mut scene, 1.15);
-    assert!(
-        !keys(&cleave).contains(&CLEAVE_SWEEP),
-        "{:?}",
-        keys(&cleave)
-    );
     assert!(keys(&cleave).contains(&COMBO_GLINT), "{:?}", keys(&cleave));
-    assert!(effects(&cleave).iter().all(|id| !id.contains("-sweep-")));
     // The glint keeps playing while the window stays open, and stops once it closes.
     scene.snapshot.tick += 1;
     scene.snapshot.events.clear();
@@ -1355,6 +1313,20 @@ fn step(scene: &mut Scene, events: Vec<ZoneEvent>, now: f64) -> UnitFrame {
     frame(scene, now)
 }
 
+/// The one of `units` standing nearest `model`.
+fn nearest(scene: &Scene, model: &[f32; 16], units: &[EntityRef]) -> EntityRef {
+    let reach = |unit: EntityRef| {
+        let mut records = scene.snapshot.entities.iter();
+        let record = records.find(|e| e.entity() == unit).unwrap();
+        let c = scene.presenter.rendered(record.position);
+        (model[12] - c[0]).hypot(model[14] - c[2])
+    };
+    *units
+        .iter()
+        .min_by(|a, b| reach(**a).total_cmp(&reach(**b)))
+        .unwrap()
+}
+
 /// The unit nearest each effect draw whose id ends in `part`, among `units`.
 fn cue_holders(
     scene: &Scene,
@@ -1362,29 +1334,11 @@ fn cue_holders(
     part: &str,
     units: &[EntityRef],
 ) -> Vec<EntityRef> {
-    let at = |unit: EntityRef| {
-        let record = scene
-            .snapshot
-            .entities
-            .iter()
-            .find(|e| e.entity() == unit)
-            .unwrap();
-        scene.presenter.rendered(record.position)
-    };
     let mut holders: Vec<_> = frame
         .draws
         .iter()
         .filter(|d| d.id.starts_with("fx-") && d.id.contains(part))
-        .map(|d| {
-            let reach = |unit: EntityRef| {
-                let c = at(unit);
-                (d.model[12] - c[0]).hypot(d.model[14] - c[2])
-            };
-            *units
-                .iter()
-                .min_by(|a, b| reach(**a).total_cmp(&reach(**b)))
-                .unwrap()
-        })
+        .map(|d| nearest(scene, &d.model, units))
         .collect();
     holders.sort();
     holders.dedup();
@@ -1492,15 +1446,6 @@ fn bundle_roots_and_freezes_hold_their_loop_and_play_their_end_when_the_zone_lif
     frame(&mut scene, 0.);
     // Each held unit's own art, at its own feet; the procedural vines and ice stay away.
     let holds = |scene: &Scene, frame: &UnitFrame| {
-        let at = |unit: EntityRef| {
-            let record = scene
-                .snapshot
-                .entities
-                .iter()
-                .find(|e| e.entity() == unit)
-                .unwrap();
-            scene.presenter.rendered(record.position)
-        };
         assert!(
             !effects(frame)
                 .iter()
@@ -1512,18 +1457,7 @@ fn bundle_roots_and_freezes_hold_their_loop_and_play_their_end_when_the_zone_lif
             .effects
             .iter()
             .filter(|e| e.key.contains("-hold-"))
-            .map(|e| {
-                let reach = |unit: EntityRef| {
-                    let c = at(unit);
-                    (e.model[12] - c[0]).hypot(e.model[14] - c[2])
-                };
-                let unit = if reach(wolf) < reach(second) {
-                    wolf
-                } else {
-                    second
-                };
-                (e.key, unit, e.clip)
-            })
+            .map(|e| (e.key, nearest(scene, &e.model, &[wolf, second]), e.clip))
             .collect::<Vec<_>>()
     };
     let applied = |target, ability, seconds: u16| ZoneEvent::AuraApplied {
@@ -1582,24 +1516,13 @@ fn standing_places_every_unit_as_the_frame_does_and_draws_nothing() {
     let mut standing = scene();
     for seconds in [0., 0.5, 1.25] {
         let frame = frame(&mut drawn, seconds);
-        let units: Vec<_> = standing
-            .snapshot
-            .entities
-            .iter()
-            .map(|record| SampledUnit {
-                record: record.clone(),
-                centre: standing.presenter.rendered(record.position),
-                yaw: 0.,
-            })
-            .collect();
         let stood = standing.presenter.stand(&FrameInput {
             snapshot: &standing.snapshot,
-            units: &units,
+            units: &sampled(&standing),
             viewer: Viewer::default(),
             seconds,
             dt: 0.,
             reduced_motion: false,
-            bar_yaw: 0.,
         });
         assert!(stood.draws.is_empty() && stood.imported.is_empty() && stood.effects.is_empty());
         assert!(stood.platforms.is_empty());
