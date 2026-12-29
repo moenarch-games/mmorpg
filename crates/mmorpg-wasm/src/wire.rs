@@ -1193,7 +1193,7 @@ pub struct TrapState {
 
 /// The night raid as seen near its target (#530): the assault phase (1–3, or 0 once it resolved
 /// while the barn still recovers) and the barn's integrity in percent.
-/// `aid` holds the indices of the aid tasks a lost raid left open, in `raidAid()` order (#531,
+/// `aid` holds the indices of the aid tasks a lost raid left open, in content order (#531,
 /// #882). `signs` is set on a forewarned evening, when the scouts' tracks lie on the approach,
 /// and `scouted` once the viewer read them; `warned` once the guards accepted a report for the
 /// coming or running raid, and `braced` holds the indices of its braced spots in `raidPrep()`

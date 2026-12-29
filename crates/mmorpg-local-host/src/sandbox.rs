@@ -591,6 +591,11 @@ mod tests {
         assert_eq!(held(""), [Some(3), Some(5)]);
         assert_eq!(held(r#""mainHand":32,"#), [Some(32), None]);
         assert_eq!(held(r#""offHand":0,"#), [Some(3), None]);
+        let bare = Fight::parse(&partner("").replace("standard", "none")).unwrap();
+        assert_eq!(
+            self::hands(&partner_record(bare.partner.as_ref().unwrap()).unwrap()),
+            [None, None]
+        );
         assert_eq!(held(r#""mainHand":64,"offHand":66,"#), [Some(64), Some(66)]);
         // The Pine Buckler is an off-hand item.
         assert!(Fight::parse(&partner(r#""mainHand":5,"#)).is_err());

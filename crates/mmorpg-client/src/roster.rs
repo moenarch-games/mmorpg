@@ -71,7 +71,7 @@ impl Headwear {
         Self::VARIANTS.iter().copied().find(|hat| hat.id() == id)
     }
 
-    /// The browser's `defaultAppearanceForClass`.
+    /// The headwear `class`'s starter outfit comes with.
     #[must_use]
     pub const fn for_class(class: PlayerClass) -> Self {
         match class {

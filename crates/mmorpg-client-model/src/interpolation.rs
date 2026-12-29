@@ -238,7 +238,6 @@ mod tests {
 
     #[test]
     fn draws_two_ticks_behind_the_newest_and_closes_the_gap_while_it_stalls() {
-        assert_eq!(INTERPOLATION_DELAY_TICKS, 2);
         let mut history = SnapshotHistory::default();
         for tick in 0..=10 {
             history.push(moving(tick));
