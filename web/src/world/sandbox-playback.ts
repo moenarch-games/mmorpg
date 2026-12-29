@@ -1,5 +1,5 @@
 import type * as Wasm from "../generated/mmorpg-wasm/mmorpg_wasm.js";
-import type { FightSkeleton, FoeSkeleton, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { FightSkeletons, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { ProjectionDecoder, TICK_HZ, type ProjectionView } from "../replication";
 import { interpolated, type ShownUnits } from "./world-source";
 
