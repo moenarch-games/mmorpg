@@ -231,12 +231,14 @@ pub fn lods() -> Vec<EntryLods> {
     sources()
         .iter()
         .flat_map(|source| {
-            let lods = match source.descriptor {
-                crag_descriptor::DESCRIPTOR => mmorpg_presentation::crag::descriptor_lods,
-                settlement_descriptor::DESCRIPTOR => {
-                    mmorpg_presentation::settlement_props::descriptor_lods
-                }
-                _ => mmorpg_presentation::nature::descriptor_lods,
+            // Compared, not matched: a constant pattern of a descriptor this long exceeds the
+            // compiler's limit (the crag kit's, since it lists its collision pieces).
+            let lods = if source.descriptor == crag_descriptor::DESCRIPTOR {
+                mmorpg_presentation::crag::descriptor_lods
+            } else if source.descriptor == settlement_descriptor::DESCRIPTOR {
+                mmorpg_presentation::settlement_props::descriptor_lods
+            } else {
+                mmorpg_presentation::nature::descriptor_lods
             };
             lods(source.descriptor).unwrap_or_else(|error| {
                 panic!("the descriptor of {} is valid: {error}", source.keys[0])
