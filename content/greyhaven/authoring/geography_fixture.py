@@ -131,24 +131,15 @@ def classify(policy: dict, names: list[str], bits: np.ndarray) -> tuple[dict, li
             if rank[policy["rules"][first][layer]] != exact:
                 continue
             claimed = (bits >> i) & 1 == 1
-            for j, second in edits[a + 1:]:
+            for j, second in edits[a + 1:] + locks:
                 if rank[policy["rules"][second][layer]] != exact:
                     continue
+                # A pair the policy orders, an edit and a lock too (#1598), is no conflict.
                 if first in order and second in order:
                     continue
                 both = claimed & ((bits >> j) & 1 == 1)
                 if both.any():
                     conflicts.append({"layer": layer, "rules": [first, second], "samples": int(both.sum()),
-                                      "first": int(np.flatnonzero(both)[0])})
-            for j, lock in locks:
-                if rank[policy["rules"][lock][layer]] != exact:
-                    continue
-                # A lock the policy orders against the edit (#1598) is no conflict either.
-                if first in order and lock in order:
-                    continue
-                both = claimed & ((bits >> j) & 1 == 1)
-                if both.any():
-                    conflicts.append({"layer": layer, "rules": [first, lock], "samples": int(both.sum()),
                                       "first": int(np.flatnonzero(both)[0])})
     return out, conflicts
 
@@ -156,11 +147,12 @@ def classify(policy: dict, names: list[str], bits: np.ndarray) -> tuple[dict, li
 # ---------------------------------------------------------------- the zone's export and the atlas
 
 
-def export_core(area: str, margin: int, unrefined: bool = False) -> bytes:
-    result = subprocess.run(EXPORTER + [area, str(margin)] + (["unrefined"] if unrefined else []),
-                            cwd=REPO, capture_output=True, timeout=1800)
+def export_core(area: str, margin: int, *options: str, env: dict | None = None) -> bytes:
+    """The example's export with its `options` (`unrefined`, `before=NAME`, `through=NAME`)."""
+    arguments = [area, str(margin), *options]
+    result = subprocess.run(EXPORTER + arguments, cwd=REPO, env=env, capture_output=True, timeout=3600)
     if result.returncode != 0:
-        raise Refused("export-geography-fixture failed:\n" + result.stderr.decode(errors="replace"))
+        raise Refused(f"export-geography-fixture {arguments} failed:\n" + result.stderr.decode(errors="replace"))
     return result.stdout
 
 
@@ -184,16 +176,15 @@ def crop(grid: dict, w: dict, margin: int) -> dict:
             "heights": heights[r0:r1 + 1, c0:c1 + 1].reshape(-1).tolist()}
 
 
-def bilinear(grid: dict, x: float, z: float) -> float:
-    step, (ox, oz) = grid["step"], grid["origin"]
-    h = np.asarray(grid["heights"], dtype=float).reshape(grid["rows"], grid["columns"])
-    c = min(max((x - ox) / step, 0), grid["columns"] - 1.001)
-    r = min(max((z - oz) / step, 0), grid["rows"] - 1.001)
+def bilinear(heights: np.ndarray, w: dict, x: float, z: float) -> float:
+    """`heights` at `(x, z)`, on the grid `w` (origin, step, columns, rows)."""
+    c = min(max((x - w["origin"][0]) / w["step"], 0), w["columns"] - 1.001)
+    r = min(max((z - w["origin"][1]) / w["step"], 0), w["rows"] - 1.001)
     c0, r0 = int(c), int(r)
     fc, fr = c - c0, r - r0
-    top = h[r0, c0] * (1 - fc) + h[r0, c0 + 1] * fc
-    bottom = h[r0 + 1, c0] * (1 - fc) + h[r0 + 1, c0 + 1] * fc
-    return top * (1 - fr) + bottom * fr
+    top = heights[r0, c0] * (1 - fc) + heights[r0, c0 + 1] * fc
+    bottom = heights[r0 + 1, c0] * (1 - fc) + heights[r0 + 1, c0 + 1] * fc
+    return float(top * (1 - fr) + bottom * fr)
 
 
 def atlas_context(core: dict, layers: dict, region_grid: dict) -> dict:
@@ -209,13 +200,13 @@ def atlas_context(core: dict, layers: dict, region_grid: dict) -> dict:
     by_id = {r["id"]: r for r in layers["regions"]["regions"]}
     junctions = {j["id"]: j["at"] for j in layers["borders"]["junctions"]}
     w = core["window"]
-    terrain = {"origin": w["origin"], "step": w["step"], "columns": w["columns"], "rows": w["rows"],
-               "heights": core["layers"]["height"]}
+    terrain = np.asarray(core["layers"]["height"], float).reshape(w["rows"], w["columns"])
+    coarse = np.asarray(region_grid["heights"], float).reshape(region_grid["rows"], region_grid["columns"])
 
     def ground(x: int, z: int) -> int:
         inside = (w["origin"][0] <= x <= w["origin"][0] + (w["columns"] - 1) * w["step"]
                   and w["origin"][1] <= z <= w["origin"][1] + (w["rows"] - 1) * w["step"])
-        return int(round(bilinear(terrain if inside else region_grid, x, z)))
+        return int(round(bilinear(terrain, w, x, z) if inside else bilinear(coarse, region_grid, x, z)))
 
     borders, neighbours = [], set()
     for border in layers["borders"]["borders"]:
@@ -348,7 +339,7 @@ def sha256(path: Path) -> str:
 def build(area: str, margin: int, unrefined: bool = False) -> tuple[bytes, bytes, dict, np.ndarray, dict]:
     policy = json.loads(POLICY.read_text())
     sources = declared_sources(policy)
-    core = json.loads(export_core(area, margin, unrefined))
+    core = json.loads(export_core(area, margin, *(["unrefined"] if unrefined else [])))
     if core.get("format") != "mmorpg.greyhaven.geography-core" or core.get("version") != 1:
         raise Refused(f"unknown core export {core.get('format')!r} {core.get('version')!r}")
     extra_names, extra_bits, edits = edit_rules(core, sources)
