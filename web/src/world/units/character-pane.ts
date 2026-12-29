@@ -1,13 +1,14 @@
 import type { WorldCommand } from "../../command-wire";
 import type { StatTotals, ViewerState, ProjectionView } from "../../replication";
-import type { ContentCatalog, ItemStats } from "../catalog";
+import type { ContentCatalog } from "../catalog";
 import type { BagState } from "./bag-state";
-
+import { PanelWindow } from "./panel-window";
+import { setText } from "../../dom";
 // Slot titles, attribute names and each item's detail line are `mmorpg-client-model`'s `items` (#1280), carried by the
 // catalog export; the pane only lays them out.
 
 /** Stat totals in the order of the catalog's `attributeNames`. */
-const STAT_KEYS: readonly (keyof ItemStats)[] = ["stamina", "strength", "agility", "intellect"];
+const STAT_KEYS: readonly (keyof StatTotals)[] = ["stamina", "strength", "agility", "intellect"];
 
 export type CharacterSlotView = {
   slot: number;
@@ -87,7 +88,7 @@ export type CharacterElements = {
  * The character pane over the shared received bag cache: it draws equipment and totals from the
  * last self sheet and sends only `UnequipItem`; the zone decides every swap, health change and refusal.
  */
-export class CharacterPane {
+export class CharacterPane extends PanelWindow {
   readonly #elements: CharacterElements;
   readonly #state: BagState;
   readonly #send: (command: WorldCommand, onSent: (sequence: number | null) => void) => void;
@@ -98,18 +99,10 @@ export class CharacterPane {
   #viewer: ViewerState | null = null;
 
   constructor(elements: CharacterElements, state: BagState, send: (command: WorldCommand, onSent: (sequence: number | null) => void) => void) {
+    super(elements);
     this.#elements = elements;
     this.#state = state;
     this.#send = send;
-    elements.toggle.addEventListener("click", () => this.toggle());
-    elements.close.addEventListener("click", () => this.close());
-    elements.panel.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        this.close();
-      }
-    });
     this.reset();
   }
 
@@ -121,15 +114,13 @@ export class CharacterPane {
     elements.stats.replaceChildren();
     this.#slotText = [];
     this.#unequip = [];
-    for (const [slot, label] of catalog.equipmentSlots.entries()) {
+    for (const slot of catalog.equipmentSlots.keys()) {
       const row = document.createElement("li");
       row.className = "equipment-slot";
-      row.dataset.slot = String(slot);
       const text = document.createElement("span");
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = "Unequip";
-      button.setAttribute("aria-label", `Unequip ${label.toLowerCase()}`);
       button.addEventListener("click", () => {
         const command = this.#state.unequip(slot);
         if (command) {
@@ -156,35 +147,8 @@ export class CharacterPane {
   /** Closes the pane and forgets the viewer; the shared bag cache is reset by its owner. */
   reset(snapshot: ProjectionView | null = null): void {
     this.#viewer = snapshot?.viewer ?? null;
-    this.#elements.panel.hidden = true;
-    this.#elements.toggle.setAttribute("aria-expanded", "false");
+    this.close(false);
     this.render();
-  }
-
-  get open(): boolean {
-    return !this.#elements.panel.hidden;
-  }
-
-  toggle(): void {
-    if (!this.#elements.panel.hidden) {
-      this.close();
-      return;
-    }
-    this.#elements.panel.hidden = false;
-    this.#elements.toggle.setAttribute("aria-expanded", "true");
-    this.#elements.close.focus();
-  }
-
-  close(returnFocus = true): boolean {
-    if (this.#elements.panel.hidden) {
-      return false;
-    }
-    this.#elements.panel.hidden = true;
-    this.#elements.toggle.setAttribute("aria-expanded", "false");
-    if (returnFocus) {
-      this.#elements.toggle.focus();
-    }
-    return true;
   }
 
   /** Takes the viewer of a projection the shared bag cache already accepted. */
@@ -208,11 +172,5 @@ export class CharacterPane {
     for (const [index, value] of this.#values.entries()) {
       setText(value, model.rows[index]?.value ?? "—");
     }
-  }
-}
-
-function setText(element: HTMLElement, text: string): void {
-  if (element.textContent !== text) {
-    element.textContent = text;
   }
 }

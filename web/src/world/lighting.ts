@@ -207,7 +207,7 @@ export function linearRgb(color: string | number): Vec3 {
   return [value.r, value.g, value.b];
 }
 
-function linear(channel: number): number {
+export function linear(channel: number): number {
   return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
 }
 
@@ -340,8 +340,8 @@ export function litObject<T extends THREE.Object3D>(root: T): T {
 /**
  * One frame's lighting inputs: the hour, whether the atmosphere draws the sky (the world) or the page shows through
  * (the selection stage), the fog colour (`#rrggbb`, null for none) and the point lights.
+ * `seconds`: the presentation clock water ripples move with (#1342, three-lighting `Lighting.time`); 0 when omitted.
  */
-/** `seconds`: the presentation clock water ripples move with (#1342, three-lighting `Lighting.time`); 0 when omitted. */
 export type LightingFrame = {
   hour: number; sky: boolean; interior: number; fog: boolean; pointLights: Float32Array | null; seconds?: number;
   /** Projected player's X and Z in metres, absent on the character stage and in the arena. */
@@ -614,7 +614,6 @@ export class GreyhavenLighting {
     this.#configure(lighting, dayCycle, frame, eye);
     const steps = lighting.prepareSteps(renderer, scene, camera);
     this.#configuredFor = steps;
-    this.prepareWork.preparations += 1;
     // Enter World has no turntable to keep smooth: the next step goes in the next task.
     const next = this.#pace === ENTRY_PACE ? nextTask : nextIdle;
     const step = (budget: number): boolean => {
@@ -624,8 +623,6 @@ export class GreyhavenLighting {
         this.#configuredFor = steps;
       }
       const done = links ? links.hold(() => steps.step(budget)) : steps.step(budget);
-      this.prepareWork.steps += 1;
-      this.prepareWork.longestStepMs = Math.max(this.prepareWork.longestStepMs, steps.work.longestStepMs);
       return done;
     };
     return (async () => {
@@ -641,9 +638,6 @@ export class GreyhavenLighting {
 
   /** The stepped prepare the lighting was last configured for; null once a frame configured it for itself. */
   #configuredFor: object | null = null;
-
-  /** What the stepped prepares did (`?debug`'s prebuild report, #580). */
-  readonly prepareWork = { preparations: 0, steps: 0, longestStepMs: 0 };
 
   /** The renderer `draw` last drew with: the one `prepareRoots` compiles for. */
   #renderer: THREE.WebGLRenderer | null = null;

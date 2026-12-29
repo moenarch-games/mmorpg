@@ -46,8 +46,6 @@
   transform: translate(-50%, -50%);
 }
 
-.touch-stick[hidden] { display: none; }
-
 .touch-stick-knob {
   position: absolute;
   top: 50%;
@@ -70,7 +68,6 @@
   font-size: .8rem;
 }
 
-.touch-pill[hidden] { display: none; }
 .touch-interact { border-color: rgb(229 207 134 / 70%); color: #f5de97; }
 
 /* Chat and the compact menu sit left of the shrunken minimap. */
@@ -95,7 +92,6 @@
   background: rgb(9 14 20 / 88%);
 }
 
-.touch-menu[hidden] { display: none; }
 .touch-menu-item { border-radius: .5rem; text-align: left; }
 
 /* Context buttons (target, attack, interact, release) stack above the jump button. */
@@ -145,8 +141,6 @@
 .touch-face[data-empty="true"] .slot-key { background: none; color: rgb(255 255 255 / 55%); }
 .touch-face .slot-key { top: 50%; left: 50%; transform: translate(-50%, -50%); }
 .touch-face:not([data-empty="true"]) .slot-key { top: auto; bottom: 2px; left: 50%; transform: translateX(-50%); }
-.touch-face .slot-icon { position: absolute; inset: 0; display: grid; place-items: center; }
-.touch-face .slot-icon img { width: 100%; height: 100%; object-fit: cover; }
 .touch-face .slot-icon svg { width: 68%; height: 68%; }
 .touch-face[data-face="south"] { left: 2.85rem; bottom: 0; }
 .touch-face[data-face="east"] { right: 0; top: 2.85rem; }

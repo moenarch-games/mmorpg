@@ -97,13 +97,7 @@
           <section class="selection-section" aria-label="Characters">
             <h2 class="section-heading"><button id="characters-toggle" class="section-toggle" type="button" aria-expanded="true" aria-controls="characters-panel"><span class="section-title">Characters</span><span id="character-name" class="section-summary">Aelric Stormward</span><span class="section-chevron" aria-hidden="true"></span></button></h2>
             <div id="characters-panel" class="section-panel">
-            <div id="character-roster" class="character-roster">
-              <button class="roster-character is-selected" type="button" data-character-id="aelric-stormward" aria-pressed="true">
-                <span class="roster-portrait">AS</span>
-                <span class="roster-copy"><strong>Aelric Stormward</strong><small>18 Warden · Male · Greyhaven</small></span>
-                <span class="roster-check" aria-hidden="true">◆</span>
-              </button>
-            </div>
+            <div id="character-roster" class="character-roster"></div>
             <button id="create-character" class="new-character" type="button" aria-label="Create character">
               <span aria-hidden="true">＋</span>
               <span class="roster-copy"><strong>Create character</strong><small>Choose class and sex</small></span>
@@ -208,36 +202,7 @@
 
               <fieldset class="creation-options" data-creation-step="0">
                 <legend>Class</legend>
-                <div class="class-options">
-                  <label class="class-option">
-                    <input type="radio" name="characterClass" value="warden" checked />
-                    <span><strong>Warden</strong><small>Armored frontline fighter</small></span>
-                  </label>
-                  <label class="class-option">
-                    <input type="radio" name="characterClass" value="ranger" />
-                    <span><strong>Ranger</strong><small>Mobile ranged scout</small></span>
-                  </label>
-                  <label class="class-option">
-                    <input type="radio" name="characterClass" value="arcanist" />
-                    <span><strong>Arcanist</strong><small>Arcane ranged spellcaster</small></span>
-                  </label>
-                  <label class="class-option">
-                    <input type="radio" name="characterClass" value="necromancer" />
-                    <span><strong>Necromancer</strong><small>Shadow caster who drains life</small></span>
-                  </label>
-                  <label class="class-option">
-                    <input type="radio" name="characterClass" value="rogue" />
-                    <span><strong>Rogue</strong><small>Dagger fighter who poisons and stuns</small></span>
-                  </label>
-                  <label class="class-option">
-                    <input type="radio" name="characterClass" value="cleric" />
-                    <span><strong>Cleric</strong><small>Holy caster who heals and shields allies</small></span>
-                  </label>
-                  <label class="class-option">
-                    <input type="radio" name="characterClass" value="druid" />
-                    <span><strong>Druid</strong><small>Nature caster who roots foes and heals allies</small></span>
-                  </label>
-                </div>
+                <div class="class-options"></div>
               </fieldset>
 
               <fieldset class="creation-options" data-creation-step="1" hidden>

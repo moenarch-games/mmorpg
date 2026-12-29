@@ -1,5 +1,3 @@
-import type { CharacterClassId } from "./character-selection";
-
 /**
  * Headwear: the class starter outfit's own (asset-tooling #379: its hood, helm, mask or circlet,
  * or none where it has none), a hood, an authored item, or nothing.
@@ -84,19 +82,13 @@ export type CharacterAppearance = {
   facialHair: FacialHairStyle; facialHairColor: FacialHairColor; detail: FaceDetail;
 };
 
-/**
- * Saves from before hair (#376) read with this hair, saves from before faces (#411) with the default face, saves
- * from before facial hair (#1373) clean-shaven with brows in the hair colour and saves from before the face detail
- * (#1372) with the authored skin and face.
- */
+/** What a stored save without the field reads as; the facial hair colour "hair" follows the hair. */
 const DEFAULT_LOOK = { hair: "parted", hairColor: "brown", face: {}, facialHair: "clean-shaven", facialHairColor: "hair", detail: {} } as const;
 
 export const DEFAULT_CHARACTER_APPEARANCE: CharacterAppearance = { hat: "wayfarer-hood", ...DEFAULT_LOOK };
 
 /** Every class starts in its starter outfit (asset-tooling #379), its own headwear included. */
-export function defaultAppearanceForClass(_classId: CharacterClassId): CharacterAppearance {
-  return { hat: "class", ...DEFAULT_LOOK };
-}
+export const CLASS_APPEARANCE: CharacterAppearance = { hat: "class", ...DEFAULT_LOOK };
 /**
  * Version 2 adds `appearance.face` (#411), version 3 `facialHair` and `facialHairColor` (#1373), version 4 `detail`
  * (#1372); older saves still load, with the default face, clean-shaven and the authored skin and face detail.

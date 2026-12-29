@@ -1,3 +1,4 @@
+import type * as Wasm from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { TICK_HZ } from "../replication";
 import { decodeCatalog, type ContentCatalog } from "./catalog";
 import type { LocalCharacters } from "./local-characters";
@@ -6,21 +7,7 @@ import { nextTask, PREPARE_STEP_MS } from "./paced-links";
 import { createSceneryProvider, type SceneryContent, type SceneryExportParts, type SceneryProvider } from "./scenery";
 
 /** The initialised wasm-bindgen module surface the local world needs. */
-export type LocalZoneModule = SceneryContent & {
-  LocalZone: {
-    /** The content revision a fresh zone hosts, without building one (#855). */
-    hostedContentRevision(): bigint;
-  };
-  /** The same zones built in steps (#1919). */
-  LocalZoneBuild: {
-    withWorldSeed(worldSeed: bigint): LocalZoneBuildHandle;
-    fromCheckpoint(checkpoint: Uint8Array): LocalZoneBuildHandle;
-  };
-  /** The versioned content catalog export. */
-  catalog(): string;
-  /** The rate the local host advances at (`mmorpg_core::TICK_HZ`). */
-  tickHz(): number;
-};
+export type LocalZoneModule = SceneryContent;
 
 export type LocalWorld = { source: LocalZoneSource; scenery: SceneryProvider; catalog: ContentCatalog };
 
@@ -48,13 +35,7 @@ export function createLocalWorld(module: LocalZoneModule, characters: LocalChara
 }
 
 /** The wasm-bindgen `LocalZoneBuild`: a local zone built a part at a time (#1919). */
-export type LocalZoneBuildHandle = {
-  /** Adds up to `colliders` more of the static world; true when only `finish` is left. */
-  step(colliders: number): boolean;
-  /** The built zone; consumes the build. */
-  finish(): LocalZoneHandle;
-  free(): void;
-};
+export type LocalZoneBuildHandle = Wasm.LocalZoneBuild;
 
 /**
  * Authored colliders one call of a build's step adds: a few milliseconds of the zone's 15,000 colliders when their

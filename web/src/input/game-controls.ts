@@ -18,18 +18,8 @@ import type { HeldIntent } from "../world/orbit-camera";
 // are `content/settings/input-actions.json`, in `input-bindings`' own registry format, which the
 // native client reads too (#1284); this file adds only the browser's screen and menu actions.
 
-/** Every action id the browser binds: the shared catalog's, then the browser-only ones. */
-export const GAME_ACTIONS = [
-  "move.forward",
-  "move.back",
-  "move.strafeLeft",
-  "move.strafeRight",
-  "move.jump",
-  "move.roll",
-  "move.descend",
-  "target.next",
-  "combat.toggleWeapon",
-  "combat.swing",
+/** Ability slots act on their press and also report its release (#414): hold-to-charge and chords. */
+export const RELEASED_ACTIONS = [
   "ability.slot1",
   "ability.slot2",
   "ability.slot3",
@@ -50,6 +40,22 @@ export const GAME_ACTIONS = [
   "ability.slot18",
   "ability.slot19",
   "ability.slot20",
+] as const;
+export type ReleasedAction = (typeof RELEASED_ACTIONS)[number];
+
+/** Every action id the browser binds: the shared catalog's, then the browser-only ones. */
+export const GAME_ACTIONS = [
+  "move.forward",
+  "move.back",
+  "move.strafeLeft",
+  "move.strafeRight",
+  "move.jump",
+  "move.roll",
+  "move.descend",
+  "target.next",
+  "combat.toggleWeapon",
+  "combat.swing",
+  ...RELEASED_ACTIONS,
   "combat.directedStrike",
   "combat.guard",
   "wheel.fixed",
@@ -258,31 +264,6 @@ export type HeldAction = (typeof HELD_ACTIONS)[number];
  * a profile or screen change) and must never act.
  */
 export type HoldPhase = "press" | "release" | "cancel";
-
-/** Ability slots act on their press and also report its release (#414): hold-to-charge and chords. */
-export const RELEASED_ACTIONS = [
-  "ability.slot1",
-  "ability.slot2",
-  "ability.slot3",
-  "ability.slot4",
-  "ability.slot5",
-  "ability.slot6",
-  "ability.slot7",
-  "ability.slot8",
-  "ability.slot9",
-  "ability.slot10",
-  "ability.slot11",
-  "ability.slot12",
-  "ability.slot13",
-  "ability.slot14",
-  "ability.slot15",
-  "ability.slot16",
-  "ability.slot17",
-  "ability.slot18",
-  "ability.slot19",
-  "ability.slot20",
-] as const;
-export type ReleasedAction = (typeof RELEASED_ACTIONS)[number];
 
 export type GameControlsOptions = {
   screen: () => ControlScreen;

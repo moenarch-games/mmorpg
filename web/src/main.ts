@@ -4,7 +4,7 @@ import { SandboxPanel } from "./world/sandbox-panel";
 import { FeelPanelView } from "./world/feel-panel";
 import { SandboxTimeline } from "./world/sandbox-timeline";
 import type { SandboxFightItems, SandboxTemplate } from "./world/sandbox";
-import type { FightWeapon } from "./generated/mmorpg-wasm/mmorpg_wasm.js";
+import { resetCharacterConfirmation, resetCharacterLabel, type FightWeapon } from "./generated/mmorpg-wasm/mmorpg_wasm.js";
 import stagePieces from "../../content/ui/character-stage.json";
 import { onlineCharacterId } from "./world/online-character-identity";
 import { enableFrameProfile, profileBegin, profileEnd, profiling } from "./world/frame-profile";
@@ -28,7 +28,7 @@ import { loadGraph, type ProgramInfo } from "./load-graph/load-graph";
 import { LoadOverlay, saveLoadReport } from "./load-graph/load-overlay";
 import type { LocalWorld } from "./world/local-world";
 import { LocalCharacters, VisitStorage } from "./world/local-characters";
-import { actionLabDefinitions, createScenarioWorld, importedRestClip, labExperiments, loadLocalWorld, prewarmLocalZone, presentZone, soundManifest, stopWorldBuildWorker, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
+import { actionLabDefinitions, createScenarioWorld, importedRestClip, labExperiments, loadLocalWorld, prewarmLocalZone, presentZone, stopWorldBuildWorker, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
 import { usePickerBindings } from "./world/character-picker";
 import { WorldSound } from "./world/world-sound";
 import { ActionLabPanel, labQuery } from "./world/action-lab";
@@ -42,9 +42,8 @@ import { AccountSignIn } from "./session/account-signin";
 import { OnlineZoneSource } from "./world/online-zone-source";
 import { BattleRoyaleEntry, matchStatus } from "./world/battle-royale/entry";
 import { ControlsHelp, type ControlsPlace } from "./hud/controls-help";
-import { ModeTabs, labelGameMenu, pageTitle,resetCharacterButtonLabel, resetCharacterPrompt } from "./front-end";
+import { ModeTabs, labelGameMenu, pageTitle } from "./front-end";
 import { HudArrangement } from "./hud/hud-editor";
-import { layoutSettings } from "./hud/hud-layout";
 import { publishTopbarEdge } from "./hud/topbar-edge";
 import { createArenaWorld, createPracticeWorld } from "./world/battle-royale/world";
 import "./world/battle-royale/style.css";
@@ -125,8 +124,7 @@ if (previousPage) {
   }
 }
 // The HUD that shows for the whole session. A panel that shows only on demand (the party invite, Captain Thorn's loot)
-// stays its owner's: shown here, it stayed up empty when its owner had already read the session's first projection
-// (online, #1863).
+// stays its owner's, which may already have read the session's first projection (#1863).
 const worldUi = [...document.querySelectorAll<HTMLElement>("[data-world-ui]")];
 
 // A transparent canvas: the CSS sky shows through behind the world. Everything is lit and drawn through
@@ -256,19 +254,18 @@ function refreshArenaWorld(): void {
     showActivity();
     return;
   }
-  const local = localEntry.world;
   arenaRoute = null;
   arenaError = null;
   session.clearFailure();
   try {
     if (arenaEntry.selected && arenaEntry.practice) {
       const base = entry.selectedCharacter();
-      const practice = createPracticeWorld(local, () => ({ character: arenaEntry.character(base), equipment: arenaEntry.equipment() }), arenaEntry.netcodeTrial());
+      const practice = createPracticeWorld(() => ({ character: arenaEntry.character(base), equipment: arenaEntry.equipment() }), arenaEntry.netcodeTrial());
       arenaRoute = { kind: "practice", ...practice };
     } else if (arenaEntry.selected) {
       const server = arenaEntry.server();
       if (server) {
-        const arena = createArenaWorld(local, server, () => arenaEntry.equipment(), arenaEntry.hostedBaselineDiagnostic());
+        const arena = createArenaWorld(server, () => arenaEntry.equipment(), arenaEntry.hostedBaselineDiagnostic());
         arenaRoute = { kind: "arena", server, ...arena };
       }
     }
@@ -318,7 +315,7 @@ function showArenaMatch(target: SessionTarget): void {
 
 let worldSound: Promise<void> | undefined;
 function startWorldSound(): void {
-  worldSound ??= WorldSound.open(soundManifest).then(sound => { if (sound) worldView.attachSound(sound); });
+  worldSound ??= WorldSound.open(wasm.soundManifest).then(sound => { if (sound) worldView.attachSound(sound); });
 }
 const worldElements = {
   canvas,
@@ -459,7 +456,7 @@ const hudArrangement = new HudArrangement({
   save: (layout) => {
     if (!loadedPreferences) { return "Settings are still loading."; }
     try {
-      loadedPreferences.applyMany(layoutSettings(layout));
+      loadedPreferences.applyMany(wasm.hudLayoutSettings(layout));
     } catch (error) {
       return `The HUD layout was not saved: ${errorMessage(error)}`;
     }
@@ -525,7 +522,6 @@ function applyPreferences(preferences: ClientPreferences): void {
     selectionGpu()?.setGraphicsQuality(preferences);
   }
   selectionGpu()?.setReducedMotion(preferences.reduceMotion === "reduce" || preferences.reduceMotion === "system" && matchMedia("(prefers-reduced-motion: reduce)").matches);
-  document.documentElement.dataset.graphicsQuality = preferences.graphicsQuality;
   if (maxPixelRatio !== preferences.maxPixelRatio || renderScale !== preferences.renderScale) {
     if (preferences.renderScale === "auto" && renderScale !== "auto") autoScale.reset();
     maxPixelRatio = preferences.maxPixelRatio;
@@ -607,7 +603,6 @@ const settingsPanel = new SettingsPanel({
     syncBindingProfile();
     const characterId = entry.roster.selected();
     return {
-      characterId,
       characterName: entry.selectedCharacter().name,
       profile: boundProfile,
       save: (profile) => {
@@ -650,8 +645,6 @@ if (new URLSearchParams(window.location.search).has("debug")) {
     complete: (view: ProjectionView | ZoneSnapshot | null) => (view ? completeProjection(view) : null),
     pageView: (snapshot: ZoneSnapshot) => standInView(snapshot),
     projectionReplay: () => new ProjectionDecoder(),
-    // A complete projection's wire bytes, which `projectionReplay` decodes: review scenes over the real presenter (#1651).
-    encodeSnapshot: (snapshot: ZoneSnapshot) => wasm.encodeSnapshot(snapshot),
     // Which backend draws, why, and the WebGPU world's counters (#1382); `loseGraphicsDevice` loses its device.
     graphics: () => graphics?.report(),
     loseGraphicsDevice: () => graphics?.loseDevice(),
@@ -662,15 +655,9 @@ if (new URLSearchParams(window.location.search).has("debug")) {
       loadGraph: loadGraph.exportReport() }),
     // The selection stage's figure and whether the selected look (its body, garments and hair) still loads (#1459).
     selectionStage: () => ({ ...(selectionGpu() ? previewStatus : worldView?.selectionPreviewStatus(entry.preview.look(true))), lookLoading: selectionGpu() ? !previewStatus.outfit : worldView?.selectionLookLoading() }),
-    // Zone presentation lifecycle (#1005): live three resource counts, and presenting another zone's scenery (the
-    // Depths are 20000) while the local host stays where it is; `null` follows the host's zone again.
+    // Zone presentation lifecycle (#1005): live three resource counts.
     rendererMemory: () => (drawTarget ? { ...drawTarget.info.memory, programs: drawTarget.info.programs?.length ?? 0, retainedBundles: presentation.retainedBundleCount() } : null),
-    presentZone: (zoneId: number | null) => {
-      debugPresentedZone = zoneId;
-      const world = currentTarget()?.world ?? chosenTarget()?.world;
-      if (world && zoneId !== null) { presentWorldZone(world, zoneId); }
-      return world ? zoneInView.get(world) ?? 1 : 1;
-    } } });
+  } });
 }
 // The load graph overlay (#1810): shown with `?loading`; F2 toggles it and Shift+F2 saves its JSON export in any build.
 if (new URLSearchParams(window.location.search).has("loading")) { loadOverlay.toggle(); }
@@ -690,10 +677,6 @@ if (hitboxesOn || hitboxParams.has("debug")) {
     hitboxesOn = !hitboxesOn;
     if (!hitboxesOn) worldView?.showHitboxes(null, [0, 0, 0], performance.now());
   });
-  Object.assign(window, { __hitboxes: (on: boolean) => {
-    hitboxesOn = on;
-    if (!on) worldView?.showHitboxes(null, [0, 0, 0], performance.now());
-  } });
 }
 
 // Opt-in per-frame phase timings for scripts/profile-browser.py (#546).
@@ -871,11 +854,9 @@ function createOnlineEntry(local: LocalWorld, server: ZoneServer): Extract<Sessi
 
 /** The scenery revision belongs to its world, even after switching to another prepared route. */
 const zoneInView = new WeakMap<ZoneWorld, number>();
-/** A zone `?debug` shows regardless of the local host's (#1005), or null. */
-let debugPresentedZone: number | null = null;
 
 function followLocalZone(target: SessionTarget): void {
-  if (debugPresentedZone !== null || (target.kind !== "local" && target.kind !== "scenario")) { return; }
+  if (target.kind !== "local" && target.kind !== "scenario") { return; }
   const world = target.world;
   const zone = world.source.latestProjection()?.zoneId;
   if (zone !== undefined) { presentWorldZone(world, zone); }
@@ -960,16 +941,11 @@ function sampleAutoScale(frameMilliseconds: number): void {
   const timer = gpuFrameTimer();
   const samples = timer?.supported ? timer.take() : [frameMilliseconds];
   for (const sample of samples) {
-    autoScaleSamples.push(sample);
-    if (autoScaleSamples.length > 120) autoScaleSamples.shift();
     if (autoScale.sample(sample) !== null) resize();
   }
 }
-/** The latest samples Auto read, for `?debug` review (#1107). */
-const autoScaleSamples: number[] = [];
 if (new URLSearchParams(window.location.search).has("debug")) {
   Object.assign(window, {
-    __renderScale: () => ({ setting: renderScale, scale: autoScale.scale, timed: gpuTimer?.supported ?? false, timer: gpuTimer?.state, samples: [...autoScaleSamples] }),
     // The graphics preset in effect and what the lighting resolved it to on this context (#1383).
     __graphicsQuality: () => ({
       quality: appliedPreferences?.graphicsQuality ?? null, auto: appliedPreferences?.graphicsQualityAuto ?? null,
@@ -1135,8 +1111,7 @@ publishTopbarEdge(document);
 // Every sandbox fight is recorded and plays back here (#1784): its timeline, speed, steps and free camera.
 /** Whether the sandbox analysis overlay drew last frame, so it is hidden once when it ends (#1785). */
 let analysisShown = false;
-// Without storage (a denied or private browser) fights are not saved; reading `localStorage` there threw before the
-// page started (#1852).
+// Without storage (a denied or private browser) fights are not saved (#1852).
 const sandboxStorage = browserStorage();
 const sandboxTimeline = new SandboxTimeline(document.body, {
   createReplay: (json) => new wasm.SandboxReplay(json),
@@ -1546,7 +1521,7 @@ function openGameMenu(): void {
 /** Reset Character's cooldown (#1588) on its menu entry, kept current while the menu is open. */
 function showResetCooldown(): void {
   if (resetCharacterButton.hidden) { return; }
-  const label = resetCharacterButtonLabel(worldView.resetCooldown);
+  const label = resetCharacterLabel(worldView.resetCooldown);
   if (resetCharacterButton.textContent !== label) { resetCharacterButton.textContent = label; }
 }
 
@@ -1573,7 +1548,7 @@ function showControlsHelp(): void {
  * it in combat with the usual feedback.
  */
 function confirmResetCharacter(): void {
-  const prompt = resetCharacterPrompt();
+  const prompt = resetCharacterConfirmation();
   requireElement<HTMLElement>("#reset-character-title").textContent = prompt.title;
   requireElement<HTMLElement>("#reset-character-body").textContent = prompt.body;
   requireElement<HTMLButtonElement>("#reset-character-cancel").textContent = prompt.cancel;

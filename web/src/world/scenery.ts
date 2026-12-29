@@ -1,9 +1,10 @@
+import type * as Wasm from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import { strictDecoder } from "./strict-json";
 import type { CompositionKitSource } from "./composition-kit";
-import type { KitBundle, KitLodsHandle, PlacedKitSource } from "./placed-kit";
+import type { KitBundle, PlacedKitSource } from "./placed-kit";
 import type { LayeredSurface } from "./layered-surface";
 import type { KitSurfaceDetail } from "./surface-detail";
 import type { DrawnKits, StaticSceneContent } from "./scenery-nodes";
-import type { UnitPresenterHandle } from "./unit-presenter";
 import { prepSpots, type RaidPrepSpots } from "./raid-prep";
 import { raidSites, type RaidSiteSpots } from "./raid-aid";
 /**
@@ -52,16 +53,7 @@ export type SceneryExportParts = {
 };
 
 /** The WASM `SceneryExport` handle (`mmorpg-wasm`, #1085). */
-export type SceneryExportHandle = {
-  metadata(): string;
-  terrainHeights(): Int32Array;
-  terrainBiomes(): Uint8Array;
-  farTerrainHeights(): Int32Array;
-  farTerrainBiomes(): Uint8Array;
-  props(): Int32Array;
-  structures(): Int32Array;
-  free(): void;
-};
+export type SceneryExportHandle = Wasm.SceneryExport;
 
 /** Reads every part of `handle` once, then frees it. */
 export function sceneryExportParts(handle: SceneryExportHandle): SceneryExportParts {
@@ -142,83 +134,10 @@ export type Scenery = {
 };
 
 /** What the WASM module exposes about static zone content. */
-export type SceneryContent = StaticSceneContent & {
-  scenery(): SceneryExportHandle;
-  /** The shared unit presenter (#184) of one joined player. */
-  UnitPresenter: new (player: number) => UnitPresenterHandle;
-  /** The shared walk-in building presenters (#158, #1286): door swings and interior looks of every building at once. */
-  WalkInSet: new () => WalkInSetHandle;
-  /** The walk-in cottages' roof parts among the Outpost kit placements: index, then house collider (#843). */
-  cottageRoofs(): Uint32Array;
-  /**
-   * The one kit API (#1085): a kit's bundle entries, per placement its entry, 16 model floats and building wear, and for
-   * the placed kits the shared level selection. Kits are Greyhaven's trees, rocks and bushes (`nature`, #49), its
-   * ladders, ropes and ivy (`climbing`, #621), crags (`crag`), ore veins (`gather`), every ordinary placed kit, the
-   * Outpost kit buildings (`outpost`, #420, entries `<key>` or `<key>/<variant>`, wear blended from the kit's wear
-   * masks), the market square's settlement props (`settlement`, #421) and the ambient animals at rest (`ambient`, #419).
-   */
-  kitEntries(kit: string): string[];
-  kitKeys(kit: string): string[];
-  settlementTrainingTargets(): Uint32Array;
-  kitModels(kit: string): Float32Array;
-  kitWear(kit: string): Float32Array;
-  /** Per placement its base-colour multiplier (#1675): a placed kit's colour variation, 1 for the other kits. */
-  kitTints(kit: string): Float32Array;
-  KitLods: new (kit: string, descriptor: string) => KitLodsHandle;
-  /** The ordinary placed kits of the shared inventory (#683) as JSON: per kit its name, bundle directory, descriptor and label. */
-  placedKits(): string;
-  /** A placed kit descriptor's layered surface (#732) as JSON at Greyhaven's weathering, or undefined for a baked kit. */
-  kitSurface(descriptor: string): string | undefined;
-  /** A placed kit descriptor's surface detail (#1745) as JSON, or undefined without a `surfaceDetail` block. */
-  kitSurfaceDetail(descriptor: string): string | undefined;
-  /** Greyhaven's ambient animals (#419) in `kitKeys("ambient")` order: clip names and per animal 16 model floats, clip index and clip time. */
-  ambientAnimalClips(): string[];
-  ambientAnimalFrame(seconds: number, animate: boolean): Float32Array;
-  /** The farm animal entry the zone's livestock (#1019) is drawn with. */
-  livestockSpecies(): string;
-  /** The rest clip an imported unit model is measured in. */
-  importedRestClip(kind: string): string | undefined;
-  areaAt(x: number, z: number): number | undefined;
-  /** Each raid site's disturbance circle (#530, #1019): `[x, z, radius]` units per site, the night raid target first. */
-  raidArea(): Int32Array;
-  /** Each raid site's aftermath aid tasks (#531, #1019): `[site, x, z, npc]` units per task, npc 0 for a breach. */
-  raidAid(): Int32Array;
-  /** The ore veins (#917) as `[x, z]` units each, in wire order. */
-  gatherNodes(): Int32Array;
-  /** Each ore vein's `gather` kit placements, `[full, spent]` per vein in wire order (#917). */
-  veinSlots(): Uint32Array;
-  /** The night raid target's forewarning spots (#532): tracks `[x, z]`, lookout NPC, then `[x, z]` per brace; empty without one. */
-  raidPrep(): Int32Array;
-  reliefAt(x: number, z: number): number;
-  /** Per area, the imported unit models its creatures use (#240), as JSON. */
-  regionModels(): string;
-};
+export type SceneryContent = StaticSceneContent & typeof Wasm;
 
-/**
- * The WASM walk-in buildings (`mmorpg_presentation::buildings::WalkInSet`, #1286). Building facts are read once by index;
- * each per-frame question answers for every building in one call.
- */
-export type WalkInSetHandle = {
-  count(): number;
-  /** Building `index`'s bundle directory under `buildings/`, its door and the door leaf's entry. */
-  bundle(index: number): string;
-  door(index: number): number;
-  doorEntry(index: number): string;
-  /** Building `index`'s bundle entries, in `frame` order. */
-  entries(index: number): string[];
-  /** The walk-in cottage building `index` is, by its house collider (#843), or 0. */
-  cottage(index: number): number;
-  /** Every building's entries, building by building: 16 column-major model floats then 1 shown / 0 hidden each; `open` lists open doors, `viewer` is feet in metres or empty. */
-  frame(open: Uint32Array, viewer: Float64Array, dt: number, reducedMotion: boolean): Float32Array;
-  /** The eye after every building's indoor boom. */
-  camera(viewer: Float64Array, eye: Float64Array, target: Float64Array, dt: number, reduced: boolean): Float64Array;
-  /** The strongest interior look at the viewer's feet. */
-  lighting(viewer: Float64Array): number;
-  /** The lit buildings' lamps, eight floats each. */
-  pointLights(): Float64Array;
-  /** The walk-in cottages whose room feet at `viewer` stand in. */
-  cottagesInside(viewer: Float64Array): Uint32Array;
-};
+/** The WASM walk-in buildings (`mmorpg_presentation::buildings::WalkInSet`, #1286). */
+export type WalkInSetHandle = Wasm.WalkInSet;
 
 /** The shared presenter's ambient animal loops (`mmorpg_presentation::ambient`, #419). */
 export type AmbientAnimalsSource = {
@@ -240,7 +159,7 @@ export type SceneryProvider = {
   /** The graybox props a drawn composition kit dresses, sorted (arena only, #526). */
   readonly dressedProps?: () => Uint32Array;
   /** A fresh shared unit presenter for `player`. */
-  unitPresenter(player: number): UnitPresenterHandle;
+  unitPresenter(player: number): Wasm.UnitPresenter;
   /** The walk-in buildings' presenters, or null where there are none. */
   readonly buildings: { set(): WalkInSetHandle | null };
   /** The Outpost kit buildings' entries and placed modules (#420), column-major matrices in metres. */
@@ -268,7 +187,6 @@ export type SceneryProvider = {
   /** Greyhaven's cosmetic ambient animals (#419). */
   readonly ambient: AmbientAnimalsSource;
   readonly livestock: LivestockSource;
-  importedRestClip(kind: string): string;
   /** The named core area at `(x, z)` in units, if any. */
   areaAt(x: number, z: number): Area | null;
   /**
@@ -296,37 +214,9 @@ const PROP_RECORD_FIELDS = 9;
 const STRUCTURE_RECORD_FIELDS = 8;
 const KNOWN_KINDS: ReadonlySet<string> = new Set(PROP_KINDS);
 
-type Json = Record<string, unknown>;
-
-function fail(message: string): never {
-  throw new Error(`Invalid scenery: ${message}.`);
-}
-
-function object(value: unknown, keys: readonly string[], name: string): Json {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    fail(`${name} must be an object`);
-  }
-  const record = value as Json;
-  const actual = Object.keys(record);
-  if (actual.length !== keys.length || keys.some((key) => !Object.hasOwn(record, key))) {
-    fail(`${name} must have exactly ${keys.join(", ")}`);
-  }
-  return record;
-}
-
-function int(value: unknown, name: string, min = -(2 ** 31), max = 2 ** 31 - 1): number {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
-    fail(`${name} must be an integer in [${min}, ${max}]`);
-  }
-  return value;
-}
-
-function list(value: unknown, name: string, maximum: number): readonly unknown[] {
-  if (!Array.isArray(value) || value.length > maximum) {
-    fail(`${name} must be an array of at most ${maximum} entries`);
-  }
-  return value;
-}
+const decoder = strictDecoder("scenery");
+const { object, int, list, text } = decoder;
+const fail: (message: string) => never = decoder.fail;
 
 function integers(value: unknown, length: number, name: string, min?: number): number[] {
   const entries = list(value, name, length);
@@ -344,13 +234,6 @@ function xz(value: unknown, name: string, min?: number): XZ {
 function xyz(value: unknown, name: string, min?: number): XYZ {
   const [x = 0, y = 0, z = 0] = integers(value, 3, name, min);
   return [x, y, z];
-}
-
-function text(value: unknown, name: string): string {
-  if (typeof value !== "string" || value.trim().length === 0 || value.length > 64) {
-    fail(`${name} must be non-empty text`);
-  }
-  return value;
 }
 
 function color(value: unknown, name: string): Color {
@@ -562,13 +445,7 @@ export function decodeScenery(parts: SceneryExportParts): Scenery {
   if (root.format !== FORMAT) {
     fail(`unsupported format ${String(root.format)}`);
   }
-  if (typeof root.contentRevision !== "string" || !/^(0|[1-9][0-9]{0,19})$/.test(root.contentRevision)) {
-    fail("content revision must be a canonical decimal u64");
-  }
-  const contentRevision = BigInt(root.contentRevision);
-  if (contentRevision > 0xffff_ffff_ffff_ffffn) {
-    fail("content revision exceeds u64");
-  }
+  const contentRevision = decoder.revision(root.contentRevision);
   if (typeof root.presentationFingerprint !== "string" || !/^[0-9a-f]{16}$/.test(root.presentationFingerprint)) {
     fail("presentation fingerprint must be a canonical hexadecimal u64");
   }
@@ -712,14 +589,7 @@ export function createSceneryProvider(content: SceneryContent, exported?: Scener
       };
     })(),
     livestock: { species: content.livestockSpecies(), clips: content.ambientAnimalClips() },
-    importedRestClip(kind) {
-      const clip = content.importedRestClip(kind);
-      if (clip === undefined) {
-        throw new Error(`No imported unit model ${kind}.`);
-      }
-      return clip;
-    },
-    raidSites: raidSites(content.raidArea(), content.raidAid()),
+    raidSites: raidSites(content.raidArea()),
     raidPrep: prepSpots(content.raidPrep()),
     areaAt(x, z) {
       const id = content.areaAt(Math.round(x), Math.round(z));

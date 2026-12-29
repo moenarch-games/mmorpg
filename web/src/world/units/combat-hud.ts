@@ -1,3 +1,4 @@
+import { setText } from "../../dom";
 import type { ProjectionView } from "../../replication";
 import { hudTexts } from "./hud-texts";
 
@@ -49,9 +50,9 @@ export class CombatHud {
   /** Writes the status from the newest projection and the feedback line until it fades. */
   update(snapshot: ProjectionView, now: number): void {
     const texts = hudTexts(snapshot);
-    write(this.#status, texts.status);
+    setText(this.#status, texts.status);
     if (snapshot.tick !== this.#tick) { this.#read(snapshot.tick, texts.feedback, now); }
-    write(this.#feedback, this.#latest && this.#latest.until > now ? this.#latest.text : "");
+    setText(this.#feedback, this.#latest && this.#latest.until > now ? this.#latest.text : "");
   }
 
   #read(tick: bigint, feedback: string | null, now: number): void {
@@ -59,11 +60,5 @@ export class CombatHud {
     if (feedback !== null) {
       this.#latest = { text: feedback, until: now + FEEDBACK_MS };
     }
-  }
-}
-
-function write(line: HudLine, text: string): void {
-  if (line.textContent !== text) {
-    line.textContent = text;
   }
 }

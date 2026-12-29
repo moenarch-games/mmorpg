@@ -2,22 +2,13 @@ import { TICK_HZ, type ResourceKind, type ProjectionView } from "../../replicati
 import type { SlotState } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { wasm } from "../../wasm";
 import type { AbilityRecord, ContentCatalog } from "../catalog";
-import { presentationOf } from "./ability-presentation";
+import { ABILITY_PRESENTATION } from "./ability-presentation";
 
 export type { SlotCooldown, SlotState } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
 
 /**
- * What each action bar slot shows for a projection, in slot order: the shared client model's
- * slot rules (`mmorpg-client-model`, #543), the same the native client draws. None of it decides
- * whether a use succeeds; the zone answers every `UseAbility` itself.
- */
-export function actionBar(snapshot: ProjectionView): SlotState[] {
-  return wasm.actionBar(snapshot);
-}
-
-/**
- * The action bar decoded once per projection (#1091): `actionBar` hands the whole projection to the module, so a frame
- * that shows the same projection again (a frame rate above the tick rate, a paused zone) reuses what the bar shows.
+ * The action bar decoded once per projection (#1091): the shared client model's slot rules (`mmorpg-client-model`, #543) read the whole
+ * projection, so a frame that shows the same projection again (a frame rate above the tick rate, a paused zone) reuses what the bar shows.
  */
 export class ActionBarCache {
   #snapshot: ProjectionView | null = null;
@@ -30,7 +21,7 @@ export class ActionBarCache {
     }
     this.#snapshot = snapshot;
     this.#decodes += 1;
-    return actionBar(snapshot);
+    return wasm.actionBar(snapshot);
   }
 
   /** Forgets the projection, so the next one is decoded and painted whatever it is. */
@@ -81,7 +72,7 @@ export type Tooltip = {
  * practice lesson of `slot`, the slot's state in the current projection (`null` outside the action bar).
  */
 export function tooltipText(ability: AbilityRecord, catalog: ContentCatalog, slot: SlotState | null): Tooltip {
-  const presentation = presentationOf(ability.id);
+  const presentation = ABILITY_PRESENTATION.get(ability.id);
   const resource = [...catalog.classes.values()].find((record) => record.name === ability.user)?.resource;
   const lines: string[] = [];
   lines.push(ability.cost > 0 && resource ? `${ability.cost} ${RESOURCE_NAMES[resource]}` : "No cost");

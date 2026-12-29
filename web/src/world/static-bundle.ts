@@ -8,8 +8,7 @@ import { litObject } from "./lighting";
 let sharedKtx2: KTX2Loader | undefined;
 
 /**
- * Sets the KTX2 transcoder every bundle load uses unless it is given its own: the world view's, which the renderer
- * configured. Any asset-tooling bundle may ship KTX2 (`KHR_texture_basisu`) textures (asset-tooling#511).
+ * Sets the KTX2 transcoder every bundle load uses: the world view's, which the renderer configured. Any asset-tooling bundle may ship KTX2 (`KHR_texture_basisu`) textures (asset-tooling#511).
  */
 export function useBundleKtx2Loader(loader: KTX2Loader): void {
   sharedKtx2 = loader;
@@ -18,10 +17,9 @@ export function useBundleKtx2Loader(loader: KTX2Loader): void {
 /**
  * The glTF of each of `keys` in the gltf-resources bundle at `base`, loaded with plain three.js: a
  * key names its `default` variant, `<key>/<variant>` another one. At most `concurrency` glTFs load at once (all by
- * default), so a kit of many pieces does not exhaust the browser's connections. `ktx2` transcodes KTX2
- * (`KHR_texture_basisu`) textures, such as the Greyhaven terrain's (asset-tooling#475).
+ * default), so a kit of many pieces does not exhaust the browser's connections.
  */
-export async function loadBundleGltfs(base: string, keys: readonly string[], concurrency = Infinity, ktx2?: KTX2Loader): Promise<GLTF[]> {
+export async function loadBundleGltfs(base: string, keys: readonly string[], concurrency = Infinity): Promise<GLTF[]> {
   const url = (path: string) => new URL(path, new URL(base, window.location.href)).href;
   const response = await fetch(url("manifest.json"));
   if (!response.ok) {
@@ -29,8 +27,7 @@ export async function loadBundleGltfs(base: string, keys: readonly string[], con
   }
   const assets = ((await response.json()) as { assets?: { key: string; variant: string; path: string }[] }).assets ?? [];
   const loader = new GLTFLoader();
-  const textures = ktx2 ?? sharedKtx2;
-  if (textures) { loader.setKTX2Loader(textures); }
+  if (sharedKtx2) { loader.setKTX2Loader(sharedKtx2); }
   const paths = keys.map((key) => {
     const [name, variant = "default"] = key.split("/");
     const entry = assets.find((asset) => asset.key === name && asset.variant === variant);
@@ -51,8 +48,8 @@ export async function loadBundleGltfs(base: string, keys: readonly string[], con
   return gltfs;
 }
 
-/** The text of attachment `name` on entry `key` (its `variant`) in the gltf-resources bundle at `base`. */
-export async function readBundleAttachment(base: string, key: string, variant: string, name: string): Promise<string> {
+/** The text of attachment `name` in the gltf-resources bundle at `base`: on entry `key` and `variant`, or on whichever entry has it. */
+export async function readBundleAttachment(base: string, name: string, key?: string, variant?: string): Promise<string> {
   const url = (path: string) => new URL(path, new URL(base, window.location.href)).href;
   const response = await fetch(url("manifest.json"));
   if (!response.ok) {
@@ -60,10 +57,10 @@ export async function readBundleAttachment(base: string, key: string, variant: s
   }
   type Asset = { key: string; variant: string; attachments?: { name: string; path: string }[] };
   const assets = ((await response.json()) as { assets?: Asset[] }).assets ?? [];
-  const attachment = assets.find((asset) => asset.key === key && asset.variant === variant)
-    ?.attachments?.find((candidate) => candidate.name === name);
+  const attachment = assets.filter((asset) => key === undefined || asset.key === key && asset.variant === variant)
+    .flatMap((asset) => asset.attachments ?? []).find((candidate) => candidate.name === name);
   if (!attachment) {
-    throw new Error(`The static bundle has no ${name} on ${key}/${variant}.`);
+    throw new Error(`The static bundle has no ${name}${key === undefined ? "" : ` on ${key}/${variant}`}.`);
   }
   const text = await fetch(url(attachment.path));
   if (!text.ok) {
@@ -76,8 +73,8 @@ export async function readBundleAttachment(base: string, key: string, variant: s
  * The scenes of `keys` in the bundle at `base` for the walk-in buildings and the kit modules, lit like the rest of the
  * world, their materials shared across entries so the batches (#615) draw one call per material, not per entry.
  */
-export async function loadStaticBundle(base: string, keys: readonly string[], ktx2?: KTX2Loader): Promise<Object3D[]> {
-  const gltfs = await loadBundleGltfs(base, keys, Infinity, ktx2);
+export async function loadStaticBundle(base: string, keys: readonly string[]): Promise<Object3D[]> {
+  const gltfs = await loadBundleGltfs(base, keys);
   shareMaterials(gltfs);
   return gltfs.map((gltf, index) => {
     // Lit like the rest of the world (#600).

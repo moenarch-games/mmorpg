@@ -5,8 +5,6 @@ import type { NameplateView } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
 
 import type { NameplateMode } from "../../settings/preferences";
 
-export type { NameplateMode } from "../../settings/preferences";
-
 /** A world point's place on the page in CSS pixels, or null behind the eye. */
 export type ScreenPoint = (point: readonly [number, number, number]) => { x: number; y: number } | null;
 
@@ -132,11 +130,6 @@ export class NameplateLayer {
         this.#plates.delete(key);
       }
     }
-  }
-
-  /** The last arrangement's rectangle tests, for the work evidence. */
-  get overlapTests(): number {
-    return this.#rules.overlapTests();
   }
 
   clear(): void {

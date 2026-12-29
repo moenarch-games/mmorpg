@@ -2,8 +2,6 @@ import type { AimPress, BeginHold, Click, EndedGesture, GestureAim, HoldKind, Mo
 import type { ProjectionView } from "../../replication";
 import { wasm } from "../../wasm";
 
-export type { AimPress, BeginHold, Click, EndedGesture, GestureAim, HoldKind, MouseOwnerKind, WheelKindName, WheelReleaseView, WheelView };
-
 /**
  * One mouse owner at a time (#636, Atlas 5.2.i636-2): the shared `mmorpg-client-model` state
  * machine the native client also runs. Free look, a strike or guard hold, manual aim or a

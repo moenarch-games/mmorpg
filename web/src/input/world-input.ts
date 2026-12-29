@@ -7,7 +7,7 @@ import type { WorldInput } from "../world/world-interaction";
 import type { WorldView } from "../world/world-view";
 import type { ZoneWorld } from "../world/world-source";
 import { actionBindingLabels } from "./binding-labels";
-import { GAME_ACTIONS, GameControls, type GameAction, type HeldAction, type HoldPhase, type ReleasedAction } from "./game-controls";
+import { GAME_ACTIONS, GameControls, isReleasedAction, type GameAction, type HeldAction, type HoldPhase, type ReleasedAction } from "./game-controls";
 import { TouchControls, trackInputMode } from "./touch-controls";
 import { mergeHeld } from "./touch-layout";
 
@@ -97,13 +97,11 @@ export function createWorldInput(host: InputHost) {
       action === "ui.toggleQuestLog" || action === "ui.talk" || action === "player.releaseSpirit")) {
       return;
     }
+    if (isReleasedAction(action)) {
+      worldView.interaction.pressSlot(Number(action.slice("ability.slot".length)));
+      return;
+    }
     switch (action) {
-      case "move.forward":
-      case "move.back":
-      case "move.strafeLeft":
-      case "move.strafeRight":
-      case "move.descend":
-        return;
       case "move.jump":
         // The outbox sends one Jump per counted press; the zone decides whether it lifts off.
         jumps += 1;
@@ -124,29 +122,6 @@ export function createWorldInput(host: InputHost) {
       case "combat.swing":
         worldView.interaction.swing();
         return;
-      case "ability.slot1":
-      case "ability.slot2":
-      case "ability.slot3":
-      case "ability.slot4":
-      case "ability.slot5":
-      case "ability.slot6":
-      case "ability.slot7":
-      case "ability.slot8":
-      case "ability.slot9":
-      case "ability.slot10":
-      case "ability.slot11":
-      case "ability.slot12":
-      case "ability.slot13":
-      case "ability.slot14":
-      case "ability.slot15":
-      case "ability.slot16":
-      case "ability.slot17":
-      case "ability.slot18":
-      case "ability.slot19":
-      case "ability.slot20": {
-        worldView.interaction.pressSlot(Number(action.slice("ability.slot".length)));
-        return;
-      }
       case "combat.cancelCast":
         worldView.queueIntent(cancelCast);
         return;

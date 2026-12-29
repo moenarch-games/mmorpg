@@ -555,25 +555,6 @@ export class BatchedRoots {
   }
 }
 
-/** A shared static-scene geometry as three draws it (3d-lab's `createIndexedMeshGeometry`: sRGB vertex colours made linear). */
-function sceneGeometry(geometry: StaticBatch["node"]["geometry"]): THREE.BufferGeometry {
-  const built = new THREE.BufferGeometry();
-  built.setAttribute("position", new THREE.Float32BufferAttribute(geometry.positions.flat(), 3));
-  built.setIndex([...geometry.indices]);
-  if (geometry.normals) {
-    built.setAttribute("normal", new THREE.Float32BufferAttribute(geometry.normals.flat(), 3));
-  } else {
-    built.computeVertexNormals();
-  }
-  if (geometry.colors) {
-    const colors = new Float32Array(geometry.colors.length * 3);
-    const color = new THREE.Color();
-    geometry.colors.forEach(([r, g, b], index) => color.setRGB(r, g, b, THREE.SRGBColorSpace).toArray(colors, index * 3));
-    built.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-  }
-  return built;
-}
-
 /** The kits a client draws (`SceneryMotion.kits`) with the stream's dressed props, for a group stream update. */
 export type StreamKits = { outpost: boolean; settlementProps: boolean; nature: boolean; limestone: boolean; climbing: boolean; crag: boolean; dressed: Uint32Array };
 
@@ -642,7 +623,11 @@ export class BatchedScenery {
     this.#water = scene.water.length;
     // Their own batches: the parts move every frame, and only their matrices re-upload.
     this.#animatedDraws = scene.animated.flat().map((node) => {
-      const geometry = sceneGeometry(node.geometry as StaticBatch["node"]["geometry"]);
+      const { positions, normals, colors, indices } = node.geometry as StaticBatch["node"]["geometry"];
+      const geometry = groupGeometry({
+        positions: Float32Array.from(positions.flat()), normals: Float32Array.from(normals!.flat()),
+        colors: colors ? Float32Array.from(colors.flat()) : null, indices: Uint32Array.from(indices),
+      });
       return this.#animated.add(geometry, this.#material(node, geometry.hasAttribute("color")), new THREE.Matrix4(), new THREE.Color(node.color ?? 0xffffff), "animated");
     });
     this.#placed = new Float32Array(this.#animatedDraws.length * 16).fill(Number.NaN);
@@ -730,11 +715,6 @@ export class BatchedScenery {
     resident.placed.batch.remove(resident.placed);
     if (resident.shadow) { resident.shadow.batch.remove(resident.shadow); }
     this.#resident[index] = null;
-  }
-
-  /** How many of a `SceneryFrame`'s leading nodes the batches draw (the static groups); water and animated parts follow. */
-  get statics(): number {
-    return this.#resident.length;
   }
 
   /** The nodes of a frame the batches do not draw: the water. */

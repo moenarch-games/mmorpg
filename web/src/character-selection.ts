@@ -60,7 +60,6 @@ export type CharacterPreview = {
   classId: CharacterClassId;
   className: string;
   level: number;
-  location: string;
   /** The items a Battle Royale loadout chose; other characters wear what their record holds. */
   equipment?: readonly EquipmentItem[];
 };
@@ -161,7 +160,6 @@ export function localCharacterPreview(
     classId,
     className: definition.name,
     level: 1,
-    location: "Greyhaven Outpost",
   };
 }
 
@@ -191,7 +189,6 @@ export function draftCharacterPreview(draft: CharacterCreationDraft): CharacterP
     classId: draft.classId,
     className: definition.name,
     level: 1,
-    location: "Greyhaven Outpost",
   };
 }
 
@@ -203,5 +200,4 @@ export const PREVIEW_CHARACTER: CharacterPreview = {
   classId: "warden",
   className: "Warden",
   level: 18,
-  location: "Greyhaven Outpost",
 };

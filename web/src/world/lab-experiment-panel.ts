@@ -7,7 +7,8 @@
  */
 import { wireCatalog } from "../replication";
 import { ticksFromMs } from "../replication";
-import { element, type LabSetup } from "./action-lab";
+import { node as element } from "../dom";
+import type { LabSetup } from "./action-lab";
 import {
   addLandingEdge, copyConfig, exportBundle, importFile, arrivalText, insertCopy, isMovement, LANDING_EDGES, LOCAL_NETWORK, MOVEMENT_PHASES, moveCommand,
   movementRule, NETWORK_PRESETS, promoteCommand, promotionFileName, promotionRequest, recoveryOverride, removeAuthored, removeCommand, removeEdge,

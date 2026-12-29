@@ -87,11 +87,6 @@ export class GpuFrameTimer {
     return this.#ext !== null;
   }
 
-  /** Queries waiting for their result and whether one is open, for `?debug` review. */
-  get state(): { pending: number; open: boolean } {
-    return { pending: this.#pending.length, open: this.#open !== null };
-  }
-
   begin(): void {
     // Timer queries cannot nest: one open at a time, and none while a profiler's per-pass timing runs (the caller's).
     if (!this.#ext || this.#open || this.#pending.length >= MAX_PENDING_QUERIES) return;

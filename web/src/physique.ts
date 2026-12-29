@@ -84,8 +84,8 @@ export type PhysiqueEditorOptions = {
   model: PhysiqueModel;
   /** Saves `values`; resolves the status to show, rejects with the reason it was not saved. */
   confirm(values: readonly number[]): Promise<string>;
-  /** Where the jaw sliders go (#1374: the creator's Face group); beside the body's by default. */
-  faceRoot?: HTMLElement;
+  /** Where the jaw sliders go (#1374: the creator's Face group). */
+  faceRoot: HTMLElement;
 };
 
 const percent = (model: PhysiqueModel, value: number) => Math.round((value / model.scale) * 100);
@@ -167,12 +167,8 @@ export class PhysiqueEditor {
     this.#status.setAttribute("role", "status");
 
     const [body, face] = groups;
-    if (options.faceRoot && face) {
-      options.faceRoot.replaceChildren(face);
-      root.replaceChildren(disclosure, body!, cosmeticNote, this.#status);
-    } else {
-      root.replaceChildren(disclosure, ...groups, cosmeticNote, this.#status);
-    }
+    options.faceRoot.replaceChildren(face!);
+    root.replaceChildren(disclosure, body!, cosmeticNote, this.#status);
     this.#render();
   }
 
@@ -280,6 +276,5 @@ export class PhysiqueEditor {
       input.setAttribute("aria-valuetext", `${shown}%`);
       output.textContent = `${shown}%`;
     }
-    this.#root.dataset.dirty = String(this.dirty);
   }
 }

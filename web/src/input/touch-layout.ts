@@ -1,7 +1,7 @@
 import type { Axis } from "../command-wire";
 import type { EntityRef } from "../entity-ref";
 import type { ProjectionView } from "../replication";
-import type { InteractPress } from "../world/interaction";
+import type { InteractPress } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import type { HeldIntent } from "../world/orbit-camera";
 import { zoneConstants } from "../zone-constants";
 import { isReleasedAction, type GameAction, type HoldPhase, type ReleasedAction } from "./game-controls";

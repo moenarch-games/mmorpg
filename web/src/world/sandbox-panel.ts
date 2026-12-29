@@ -1,3 +1,4 @@
+import { node } from "../dom";
 import type { TrainingControl } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import type { ProjectionView } from "../replication";
 import type { ContentCatalog } from "./catalog";
@@ -63,13 +64,6 @@ export function swordDuel(items: SandboxFightItems, templates: readonly SandboxT
 
 const GEARS: readonly SandboxGear[] = ["standard", "starter", "none"];
 const BEHAVIOURS: readonly SandboxBehaviour[] = ["spar", "idle"];
-
-function node<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]):
-  HTMLElementTagNameMap[K] {
-  const made = Object.assign(document.createElement(tag), props);
-  made.append(...children);
-  return made;
-}
 
 function number(name: string, value: number, min: number, max: number, step = 1): HTMLInputElement {
   return node("input", { type: "number", name, value: String(value), min: String(min), max: String(max), step: String(step) });
@@ -141,7 +135,6 @@ export class SandboxPanel {
     };
     this.#root.append(node("h3", {}, "Combat sandbox"), this.#status);
     section("Fight", this.#fightList,
-      // The fight starts again with the same items in hand (#1908).
       button("Sword vs wolf", () => {
         if (!this.fight) return;
         this.#sticks.checked = false;
@@ -163,7 +156,6 @@ export class SandboxPanel {
       // A fighter fights with what it has equipped (#1908): the picker equips catalog items for the fight.
       label("Weapon", this.#weapon),
       label("Shield", this.#shield),
-      // Two bots to watch (#1906): a bot plays the viewer's fighter against a sparring partner or the creatures.
       label("A bot plays my fighter", this.#bot),
       label("Its skill", this.#botSkill),
       // The fresh rules' controls (#1896, #1904): what the keys do while the box is ticked.
@@ -199,7 +191,6 @@ export class SandboxPanel {
     section("Sparring partner",
       label("Class", this.#partnerClass), label("Level", this.#partnerLevel), label("Gear", this.#partnerGear),
       label("Main hand", this.#partnerMainHand), label("Off hand", this.#partnerOffHand),
-      // Under the new rules a sparring partner fights with the items in its hands, through the bot brain (#1906), at this skill.
       label("Skill (new rules)", this.#partnerSkill),
       label("Behaviour", this.#behaviour), label("Distance (m)", this.#partnerDistance), label("Bearing (° right)", this.#partnerBearing),
       button("Set partner", () => this.#setPartner()),

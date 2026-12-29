@@ -46,8 +46,8 @@ for a TypeScript-owned position and waystone flag; those controls are gone.
   takes each change too; an old save migrates into a record stored before the look once
   ([character creation](CHARACTER_CREATION.md));
 - old checkpoints under `mmorpg.offline-demo.v1.<characterId>` are neither read nor
-  written nor migrated. Their bytes are left untouched, and a character ID that still
-  has one, or a stored character entry, is never issued to a new character.
+  written nor migrated, their bytes are left untouched. A character ID that still has
+  an appearance save or a stored character entry is never issued to a new character.
 
 ## Turn your character
 

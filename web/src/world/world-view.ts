@@ -31,7 +31,7 @@ import {
 import type { SceneryFrame, SceneryScene } from "./scenery-nodes";
 import { markStartup } from "../startup-marks";
 import type { DerivedParts, EntryPreview } from "./entry-prebuild";
-import { FrameStages, PanelGate, RootRegistry, emptyFrameWork, fixedRootEntry, rootEntry, type FrameWork } from "./frame-stages";
+import { FrameStages, PanelGate, RootRegistry, emptyFrameWork, fixedRootEntry, rootEntry } from "./frame-stages";
 import type { GreyhavenLighting } from "./lighting";
 import { PREPARE_STEP_MS } from "./paced-links";
 import type { PacedLinkWork } from "./paced-links";
@@ -47,6 +47,7 @@ import { presentationAssets } from "./presentation-assets";
 import { RaidSmoke } from "./raid-smoke";
 import { AmbientLife } from "./ambient-life";
 import { type RaidSiteSpots, raidSiteAt } from "./raid-aid";
+import { importedRestClip } from "./wasm-runtime";
 import type { RaidPrepSpots } from "./raid-prep";
 import { RaidSigns } from "./raid-signs";
 import { useBundleKtx2Loader } from "./static-bundle";
@@ -56,7 +57,7 @@ import { SharedUnits, type AnimationBlend, type ImportedModelKind, type Imported
 
 import { BagsPanel, type BagsElements } from "./units/bags-panel";
 import { CharacterPane, type CharacterElements } from "./units/character-pane";
-import type { GraphicsPreferences, WorldDetail } from "../settings/preferences";
+import type { GraphicsPreferences, NameplateMode, WorldDetail } from "../settings/preferences";
 import { ClassHud } from "./units/class-hud";
 import { CombatHud } from "./units/combat-hud";
 import { LootPanel, type LootElements } from "./units/loot-panel";
@@ -71,24 +72,18 @@ import { nearestAnimal, projectedUnit, type ProjectedUnit } from "./units/projec
 import { ProgressionHud } from "./units/progression-hud";
 import { WorldViewLifecycle } from "./world-view-lifecycle";
 import { WorldInteraction, type Intent, type WorldInput } from "./world-interaction";
-import type { InteractPrompt } from "./interaction";
+import type { InteractPrompt } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { WorldPicking } from "./units/world-picking";
 import { carriedItems, QuaterniusUnits, type FaceFeature, type Hair, type Headwear } from "./units/quaternius-units";
 import { interpolated, type WorldSource, type ZoneWorld } from "./world-source";
 import { topDownHeight } from "./sandbox-playback";
 import type { AudioPreferences, WorldSound } from "./world-sound";
 import { profileFacts, profilePhase, profiling } from "./frame-profile";
-import { NameplateLayer, type NameplateMode } from "./units/nameplates";
+import { NameplateLayer } from "./units/nameplates";
 
 /** No Interact cue (#1649): nothing to ring. */
 const NO_CUE: readonly number[] = [];
 
-/**
- * The in-world presentation: static scenery, animated units, the orbit
- * camera and its input, the CSS sky, the minimap and the F3 overlay. It reads
- * decoded player-scoped projections from the world source and sends intent
- * through the movement outbox; it owns no gameplay rules.
- */
 /**
  * A played-back sandbox fight's free camera (#1784): orbit the viewer (`follow`) or `unit`, hold a `detached` point the
  * movement keys fly, or look `top-down` on `unit` (or the viewer).
@@ -227,7 +222,6 @@ class WorldFrame {
   /** The zone tick whose hour lights the frame. */
   tick = 0n;
   animate = false;
-  units!: SharedUnits;
   presented!: ReturnType<SharedUnits["frame"]>;
   ownBody: Float64Array | null = null;
   /** Each presented unit's feet by entity key; cleared and refilled every frame. */
@@ -245,9 +239,6 @@ class WorldFrame {
   dayFraction = 0;
 }
 
-/** Panels each received projection reaches, and panels the latest projection redraws when it changes. */
-const RECEIVED_PANELS = 9;
-const LATEST_PANELS = 3;
 const NO_NODES: readonly RendererSceneNode[] = [];
 const NO_KICK = [0, 0, 0] as const;
 /** How fast a played-back fight's detached camera flies under the movement keys, in metres a second (#1784). */
@@ -271,6 +262,12 @@ function sameRoots(roots: readonly THREE.Object3D[], submitted: ReadonlySet<THRE
   return true;
 }
 
+/**
+ * The in-world presentation: static scenery, animated units, the orbit
+ * camera and its input, the CSS sky, the minimap and the F3 overlay. It reads
+ * decoded player-scoped projections from the world source and sends intent
+ * through the movement outbox; it owns no gameplay rules.
+ */
 export class WorldView {
   readonly #renderer: ThreeSceneRenderer;
   readonly #camera: THREE.PerspectiveCamera;
@@ -521,9 +518,9 @@ export class WorldView {
       this.#bags.close();
       this.#character.close(false);
     });
-    // Leaving the chat field hands the keyboard back to the world.
     this.#depthsLoot = new DepthsLootPanel(elements.depthsLoot, (command) => this.queueIntent(() => command));
     this.#party = new PartyFrame(elements.party, (request) => this.#sendParty(request));
+    // Leaving the chat field hands the keyboard back to the world.
     this.#chat = new ChatFrame(elements.chat, (command) => this.queueIntent(() => command), () => elements.canvas.focus(), (parsed) => {
       const request = this.#party.request(parsed);
       if (typeof request === "string") {
@@ -642,12 +639,12 @@ export class WorldView {
     this.#lifecycle.invalidateBackend();
   }
 
-  /** Whether the loaded world is drawn on WebGPU. */
   get #selectionGpu(): GpuWorld | null {
     if (this.#lifecycle.loaded && !this.#gpuDrawn) return null;
     return this.#gpu;
   }
 
+  /** Whether the loaded world is drawn on WebGPU. */
   get gpuDrawn(): boolean {
     return this.#gpuDrawn;
   }
@@ -674,7 +671,6 @@ export class WorldView {
     if (this.#audioPreferences) { sound.setPreferences(this.#audioPreferences); }
   }
 
-  /** Applies the Settings volume and mute preferences. */
   showCombatGeometry(enabled: boolean): void {
     if (this.#combatGeometry && !enabled) this.#hitboxes.hide();
     this.#combatGeometry = enabled;
@@ -750,7 +746,6 @@ export class WorldView {
     this.#units?.units.setLodBias(quality.lodBias);
     this.#textureAnisotropy = quality.textureAnisotropy;
     this.#zone?.ground?.setAnisotropy(quality.textureAnisotropy);
-    this.#graphics = preferences;
     this.#gpu?.setGraphicsQuality(preferences);
   }
 
@@ -848,7 +843,7 @@ export class WorldView {
     this.#vendor.load(world.catalog);
     this.#quests.load(world.catalog, world.scenery.raidPrep?.lookout ?? null);
     this.#minimap.reset();
-    this.#restClip = (kind) => world.scenery.importedRestClip(kind);
+    this.#restClip = importedRestClip;
     this.#figureKnown = true;
     this.#raidSites = world.scenery.raidSites;
     this.#raidPrep = world.scenery.raidPrep;
@@ -961,8 +956,8 @@ export class WorldView {
   /**
    * One step of the figures of the expected entry's projection (what the selected character sees on joining, the same
    * throwaway projection the WebGPU world warms with, #1455), created hidden through the world's own unit path so the
-   * prebuild prepare compiles their skinned programs in the world's passes while the picker shows (#1812). Before, the
-   * entry's prepare compiled them after Enter World. They stay until the world's first frame keeps those programs alive.
+   * prebuild prepare compiles their skinned programs in the world's passes while the picker shows (#1812). They stay
+   * until the world's first frame keeps those programs alive.
    * The first step presents the projection's units; each later one makes figures for `WARM_FIGURE_BUDGET_MS` (#1919: all
    * of them in one task took half a second). True once every figure whose art has loaded is made.
    */
@@ -1361,12 +1356,6 @@ export class WorldView {
 
   closeVendor(): boolean { return this.#vendor.close(); }
 
-  /** Talks to the selected or nearest quest giver: the NPC dialog. */
-  toggleQuestDialog(): void {
-    if (!this.#requireFreeHands()) { return; }
-    this.#quests.toggleDialog();
-  }
-
   toggleQuestLog(): void {
     this.#quests.toggleLog();
   }
@@ -1490,13 +1479,6 @@ export class WorldView {
     this.#stages.run(frame);
   }
 
-  /** Deterministic work since the last call (the `world-frame` budget, #1060); the counters restart from zero. */
-  takeFrameWork(): FrameWork {
-    const work = { ...this.#frameWork };
-    Object.assign(this.#frameWork, emptyFrameWork());
-    return work;
-  }
-
   /** Input: the static scene once, then queued intents, the guard lane and movement out to the source. */
   #inputStage(frame: WorldFrame): void {
     const { world, input, now } = frame;
@@ -1551,7 +1533,6 @@ export class WorldView {
       this.#chat.update(received);
       this.#party.update(received);
       this.#depthsLoot.update(received);
-      this.#frameWork.panelRenders += RECEIVED_PANELS;
     }
     const projection = source.latestProjection();
     if (!projection) {
@@ -1585,7 +1566,6 @@ export class WorldView {
     const units = this.#units.units;
     const combat = source.combatOverlay?.();
     frame.combatOverlay = combat;
-    frame.units = units;
     if (!this.#units.kitPlatforms && this.#zone?.fortress?.drawn) {
       // The fortress kit's lifts (#591) replace the presenter's pillars once drawn.
       this.#units.kitPlatforms = true;
@@ -2027,8 +2007,7 @@ export class WorldView {
     const roots = this.#rootRegistry.roots;
     // No scene background: `Lighting` clears its own frame, and three would clear to the background again in each of its
     // passes, wiping the sky (#600). The environment's fog still fogs the unlit sprites.
-    const { background: _background, ...withoutBackground } = environment;
-    const rendererFrame = { camera, nodes, instanceBatches: this.#plan?.groundOnly ? [] : sceneFrame.instanceBatches, environment: withoutBackground };
+    const rendererFrame = { camera, nodes, instanceBatches: this.#plan?.groundOnly ? [] : sceneFrame.instanceBatches, environment };
     if (this.#lifecycle.preparation?.figuresOnly) {
       // Enter World making its figures in steps (#580): nothing drawn or prepared until they exist.
       frame.stopped = true;
@@ -2124,7 +2103,6 @@ export class WorldView {
     this.#bags.update(projection);
     this.#character.update(projection);
     this.#loot.update(projection);
-    this.#frameWork.panelRenders += LATEST_PANELS;
   }
 
   /** Hides a map view's inhabitants (and on a ground map everything but the ground), and shows what it no longer hides. */
@@ -2369,8 +2347,6 @@ export class WorldView {
   /** Debug-only hooks for screenshots and measurements; the simulation never sees them. */
   debugApi() {
     return {
-      /** The staged frame's work since the last call (#1060): stage calls, panel redraws and root-list rebuilds. */
-      takeFrameWork: () => this.takeFrameWork(),
       /** The garment library's cache work and the dressed characters' draws (#1332). */
       garments: () => this.#models.garmentWork(),
       setPresentationTime: (seconds: number | null) => {
@@ -2391,7 +2367,6 @@ export class WorldView {
       trainingGeometryDrawn: () => this.#gpuDrawn
         ? this.#gpu?.report().trainingGeometry === true
         : this.#lastEffectNodes.some(({ id }) => id === "fx-training-guides"),
-      viewpoints: Object.keys(DEBUG_VIEWPOINTS),
       flyTo: (name: string) => {
         const viewpoint = DEBUG_VIEWPOINTS[name];
         if (!viewpoint) {
@@ -2423,8 +2398,6 @@ export class WorldView {
         this.#lighting.setFoliageEffects(shown);
         this.#gpu?.setFoliageEffects(shown);
       },
-      /** The WebGL 2 page's ambient life (#1698): its running emitters and last frame's work. */
-      ambientLife: () => this.#ambientLife.work,
       /** Stops (or resumes) advancing the world source, so captures at several poses see one zone state (#753). */
       holdWorld: (hold: boolean) => {
         this.#holdWorld = hold;
@@ -2460,8 +2433,7 @@ export class WorldView {
         if (!reliefAt) { throw new Error("Scenery is not loaded"); }
         return reliefAt(x, z);
       },
-      /** Node IDs the last frame drew for one unit, e.g. `unit-creature-108`. */
-      /** Includes `<identity>-model` while the unit is drawn by its imported Quaternius model. */
+      /** Node IDs the last frame drew for one unit, e.g. `unit-creature-108`: includes `<identity>-model` while the unit is drawn by its imported Quaternius model. */
       unitNodeIds: (identity: string) => [
         ...this.#lastUnitNodes.filter((node) => node.id.startsWith(`${identity}-`)).map((node) => node.id),
         ...(this.#models.has(identity) ? [`${identity}-model`] : []),
@@ -2470,52 +2442,21 @@ export class WorldView {
       unitModelPose: (identity: string) => this.#models.pose(identity),
       /** The viewer's layered clips last frame (#384), including a local wind-up (Atlas 6.6.10), or null. */
       viewerAnimation: () => structuredClone(this.#viewerAnimation),
-      /**
-       * The fresh fighters (#1904): the players the zone's skeletons draw, what the last frame drew of them, those of
-       * them with a fitted character model, and the item models in their hands with the factor each was fitted
-       * to its weapon line by (#1910).
-       */
-      freshFighters: () => {
-        const players = [...this.#fighters.players];
-        return {
-          players, ...this.#fighters.drawn, artModels: players.filter((player) => this.#models.has(`unit-player-${player}`)),
-          held: this.#fighters.held,
-        };
-      },
       /** Copies of actual submitted geometry transforms, never a simulation control. */
       unitNodes: (identity: string) => structuredClone(this.#lastUnitNodes.filter((node) => node.id.startsWith(`${identity}-`))),
       /** The walk-in inn (#158): whether its bundle loaded and which entries the last frame showed. */
       inn: () => this.#zone?.inn.observe(presentationAssets().innBundle) ?? null,
-      /** Elden's private home (#158), likewise. */
-      marshalHouse: () => this.#zone?.inn.observe(presentationAssets().marshalHouseBundle) ?? null,
       /** The Outpost kit buildings (#420): whether their modules loaded and which are placed. */
       outpost: () => this.#zone?.outpost.observe() ?? null,
-      fortifications: () => this.#zone?.fortifications.observe() ?? null,
       /** The Battle Royale fortress kit (#591): whether it is drawn, its entries, pieces and drawn levels. */
       fortress: () => this.#zone?.fortress?.observe() ?? null,
-      /** The market square's settlement props (#421): whether they loaded and which are placed. */
-      settlement: () => this.#zone?.settlement.observe() ?? null,
       /** Greyhaven's trees, rocks and bushes (#49): whether the bundle loaded, and how many instances each entry level draws. */
       nature: () => this.#zone?.nature.observe() ?? null,
       /** Greyhaven's ladders, ropes and ivy (#621): whether the climbing kit loaded, and how many instances each part level draws. */
       climbing: () => this.#zone?.climbing.observe() ?? null,
-      /** Greyhaven's highland crags (#668): whether the crag kit loaded, and how many instances each module level draws. */
-      crag: () => this.#zone?.crag.observe() ?? null,
-      /** The limestone blocks Greyhaven's rocks are drawn as (asset-tooling#536), likewise. */
-      limestone: () => this.#zone?.inventoryKit("limestone")?.observe() ?? null,
-      /** The stones along Greyhaven's watercourses (asset-tooling#538), likewise. */
-      river: () => this.#zone?.inventoryKit("river")?.observe() ?? null,
-      /** Any ordinary placed kit of the shared inventory (#683) by name, likewise. */
-      placedKit: (name: string) => this.#zone?.inventoryKit(name)?.observe() ?? null,
       ground: () => this.#zone?.ground?.observe() ?? null,
       /** The grass field (#1760): its tiles, squares in view and blades drawn last frame, or null without one. */
       grass: () => this.#zone?.grass?.observe() ?? null,
-      /** The walk-in cottages (#843) the viewer stands in, and how many Outpost kit parts are cottage roofs. */
-      cottages: (feet: [number, number, number]) => ({ inside: [...(this.#zone?.inn.cottagesInside(feet) ?? [])], roofs: this.#zone?.outpost.cottageRoofCount() ?? 0 }),
-      /** Applies a world detail level as the setting would. */
-      setWorldDetail: (detail: WorldDetail) => this.setWorldDetail(detail),
-      /** The static groups (#526): how many exist, are resident, and of the merged ones are in their batches. */
-      staticStream: () => this.#zone?.sceneryBatches?.observe() ?? null,
       /** The ambient animals (#419): whether they loaded, and each one's entry, clip and feet. */
       ambient: () => this.#zone?.ambient.observe() ?? null,
       /** The strike and spell effect bundles (#894): whether they loaded, their entries and the effects last shown. */

@@ -1,3 +1,4 @@
+import { node } from "../dom";
 import type { ProjectionView } from "../replication";
 import { TICK_HZ } from "../replication";
 import type { EntityRef } from "../entity-ref";
@@ -70,13 +71,6 @@ export function seconds(ticks: number): string {
 }
 
 type Saved = { name: string; json: string };
-
-function node<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]):
-  HTMLElementTagNameMap[K] {
-  const made = Object.assign(document.createElement(tag), props);
-  made.append(...children);
-  return made;
-}
 
 function download(name: string, text: string): void {
   const link = node("a", { href: URL.createObjectURL(new Blob([text], { type: "application/json" })), download: name });
@@ -255,7 +249,7 @@ export class SandboxTimeline {
     this.#fillSaved();
   }
 
-  /** Keep the playhead and the camera when toggling geometry, including while paused. */
+  /** Whether the hit geometry shows over the playback. */
   get combatGeometry(): boolean {
     return !this.#root.hidden && this.#geometry.checked;
   }
