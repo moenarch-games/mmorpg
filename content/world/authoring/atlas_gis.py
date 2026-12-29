@@ -280,7 +280,7 @@ def export(b, out: Path, digest: str, road_simplify=20.0):
                         for u in terrain.get("uplands", [])],
             "water": [feature(point(s["at"]), {"id": s["id"], "name": s["name"], "kind": kind[:-1]}, s["id"])
                       for kind in ("lakes", "sinks", "springs") for s in water[kind]],
-            "gates": [feature(point(gate_xy(crown, gt)), {"id": gt["id"], "name": gt["name"], "floor": gt["floor"]}, gt["id"])
+            "gates": [feature(point(atlas_regions.gate_position(crown, gt)), {"id": gt["id"], "name": gt["name"], "floor": gt["floor"]}, gt["id"])
                       for gt in crown["gates"]],
             "roads": [feature({"type": "MultiLineString", "coordinates": [[to(*p) for p in simplify(
                 [g.centre(r, c) for r, c in leg], road_simplify)] for leg in road["legs"] if leg]},
@@ -409,7 +409,7 @@ def map_bundle(b, digest):
             "settlements": [feature({"type": "Point", "coordinates": to(*s["at"])},
                                     {"id": s["id"], "name": s["name"], "kind": s["kind"], "kingdom": s.get("kingdom")}, s["id"])
                             for s in pol["settlements"]],
-            "gates": [feature({"type": "Point", "coordinates": to(*gate_xy(crown, gt))}, {"id": gt["id"], "name": gt["name"]}, gt["id"])
+            "gates": [feature({"type": "Point", "coordinates": to(*atlas_regions.gate_position(crown, gt))}, {"id": gt["id"], "name": gt["name"]}, gt["id"])
                       for gt in crown["gates"]],
             "landmarks": landmarks,
             "zones": zones,
@@ -433,11 +433,6 @@ def write_bundle(bundle) -> str:
     text = "\n".join(out) + "\n"
     assert json.loads(text) == bundle
     return text
-
-
-def gate_xy(crown, gate):
-    b = math.radians(gate["bearing"])
-    return crown["center"][0] + crown["radius"] * math.sin(b), crown["center"][1] - crown["radius"] * math.cos(b)
 
 
 # ---------------------------------------------------------------- import
@@ -496,11 +491,9 @@ def import_edits(d: Path, layers: dict):
     apply(regions["regions"], read_layer(d, "seeds"), "seed", "seeds", "Point")
     for f in read_layer(d, "seeds"):
         if not (f.get("properties") or {}).get("id") and f["geometry"]["type"] == "Point":
-            used = [int(r["id"][1:]) for r in regions["regions"] if r["id"][:1] == "r" and r["id"][1:].isdigit()]
-            n = max(used + [regions.get("lastGeneratedId", 0)]) + 1
-            regions["regions"].append({"id": f"r{n:03d}", "seed": xz(f["geometry"]["coordinates"])})
-            regions["lastGeneratedId"] = n
-            summary["newRegions"].append(f"r{n:03d}")
+            new = {"id": atlas_regions.next_id(regions, "r"), "seed": xz(f["geometry"]["coordinates"])}
+            regions["regions"].append(new)
+            summary["newRegions"].append(new["id"])
     apply(layers["polities"]["settlements"], read_layer(d, "settlements"), "at", "settlements", "Point")
     apply(layers["water"]["rivers"], read_layer(d, "rivers"), "points", "rivers", "LineString")
     apply(layers["terrain"]["ridges"], read_layer(d, "ridges"), "points", "ridges", "LineString")

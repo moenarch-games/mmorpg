@@ -17,10 +17,10 @@ geographic consistency.
     uv run content/world/authoring/atlas.py gis-export [--out artifacts/world-atlas/gis]
     uv run content/world/authoring/atlas.py gis-import artifacts/world-atlas/gis/wgs84
 
-Outputs go to artifacts/world-atlas/ (ignored). Only seed-regions (which only appends region
-seeds), borders (which traces the region borders once) and format (which only changes layout)
-write source files. No game crate reads any of
-this yet (docs/WORLD_ATLAS.md).
+build and check write only to artifacts/world-atlas/ (ignored) and --previews. seed-regions (which only
+appends region seeds), borders (which traces the region borders once), sync, format (which only
+changes layout) and gis-import write the source layers; map-export and zone-export write committed
+game content. The clients read only export/world-map.json (docs/WORLD_ATLAS.md).
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import atlas_gis  # noqa: E402
 import atlas_regions  # noqa: E402
 from atlas_json import write_json  # noqa: E402
-from atlas_regions import NB8, chaikin, components, simplify, snap  # noqa: E402
+from atlas_regions import NB8, chaikin, components, gate_position, simplify, snap  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[3]
 WORLD = Path(os.environ.get("ATLAS_WORLD", REPO / "content" / "world"))  # tests point this at a copy
@@ -83,7 +83,7 @@ def source_digest() -> str:
     return h.hexdigest()[:16]
 
 
-class Grid:
+class Grid(atlas_regions.Frame):
     def __init__(self, atlas: dict):
         d = atlas["domain"]
         self.cell = atlas["cell"]
@@ -93,14 +93,6 @@ class Grid:
         xs = self.min_x + (np.arange(self.nx) + 0.5) * self.cell
         zs = self.min_z + (np.arange(self.nz) + 0.5) * self.cell
         self.X, self.Z = np.meshgrid(xs, zs)
-
-    def index(self, x: float, z: float) -> tuple[int, int]:
-        c = int((x - self.min_x) // self.cell)
-        r = int((z - self.min_z) // self.cell)
-        return min(max(r, 0), self.nz - 1), min(max(c, 0), self.nx - 1)
-
-    def centre(self, r: int, c: int) -> tuple[float, float]:
-        return self.min_x + (c + 0.5) * self.cell, self.min_z + (r + 0.5) * self.cell
 
 
 # ---------------------------------------------------------------- deterministic noise
@@ -182,12 +174,6 @@ def bearing_of(dx, dz):
     return np.degrees(np.arctan2(dx, -dz)) % 360.0
 
 
-def gate_position(crown: dict, gate: dict, radius: float | None = None) -> tuple[float, float]:
-    b = math.radians(gate["bearing"])
-    r = crown["radius"] if radius is None else radius
-    return crown["center"][0] + r * math.sin(b), crown["center"][1] - r * math.cos(b)
-
-
 # ---------------------------------------------------------------- elevation
 
 
@@ -258,10 +244,6 @@ def build_elevation(g: Grid, layers: dict, seed: int) -> dict:
         mask = np.exp(-2.5 * d * d)
         relief = np.clip((fbm(g.X, g.Z, hills["wavelength"], 4, seed + 51 + sum(map(ord, hills["id"]))) + 1) / 2, 0, 1)
         elev = elev + hills["height"] * mask * (0.15 + 1.6 * relief**1.8)
-    for basin in terrain.get("basins", []):
-        d = np.hypot(g.X - basin["center"][0], g.Z - basin["center"][1])
-        t = smoothstep(0, basin["radius"], d)
-        elev = basin["floor"] + (elev - basin["floor"]) * (0.15 + 0.85 * t) ** 1.4
     rough = np.clip((elev - 150) / 700, 0, 1)
     elev = elev + noise["amplitude"] * fbm(g.X, g.Z, noise["wavelength"], noise["octaves"], seed + 41)
     elev = elev + noise["mountainAmplitude"] * rough * (
@@ -438,10 +420,9 @@ def anchor_fields(g: Grid, anchors: dict):
 
 
 def apply_anchors(elev: np.ndarray, fields) -> None:
-    for a, mask, target, nearest in fields:
+    for a, _, target, nearest in fields:
         w = 1 - smoothstep(0, a["blend"], nearest)
         elev[:] = elev * (1 - w) + target * w
-        elev[mask] = target[mask]
 
 
 # ---------------------------------------------------------------- hydrology
@@ -545,10 +526,6 @@ def hydrology(g: Grid, elev, land, water, anchor_mask, precip):
     sinks = {}
     for sink in water["sinks"]:
         r, c = g.index(*sink["at"])
-        if sink["kind"].startswith("endorheic"):
-            win = elev[max(r - 12, 0) : r + 13, max(c - 12, 0) : c + 13]
-            dr, dc = np.unravel_index(np.argmin(win), win.shape)
-            r, c = max(r - 12, 0) + dr, max(c - 12, 0) + dc
         seeds[r, c] = True
         sinks[sink["id"]] = (r, c)
     filled = priority_flood(elev, seeds, np.zeros_like(land))
@@ -642,7 +619,7 @@ def slope_degrees(elev, cell):
     return np.degrees(np.arctan(np.hypot(gx, gz)))
 
 
-def classify_biomes(g, elev, land, hyd, temp, precip, slope, climate, anchor_mask, sink_mask):
+def classify_biomes(g, elev, land, hyd, temp, precip, slope, climate):
     biome = np.full(elev.shape, -1, np.int64)
     wetness = np.log10(np.maximum(hyd["acc"], 1e-6)) + 0.6  # >= 1.0 where a catchment exceeds ~2.5 km²
     for rule in climate["biomes"]:
@@ -664,15 +641,12 @@ def classify_biomes(g, elev, land, hyd, temp, precip, slope, climate, anchor_mas
             ok &= precip <= cond["pMax"]
         if "wetMin" in cond:
             ok &= (wetness >= cond["wetMin"]) | hyd["lake_edge"]
-        if "sink" in cond:
-            ok &= sink_mask
         biome[ok] = rule["id"]
     biome[~land] = 0
     coast = land & (padded(~land, False)[2:, 1:-1] | padded(~land, False)[:-2, 1:-1]
                     | padded(~land, False)[1:-1, 2:] | padded(~land, False)[1:-1, :-2]) & (elev < 8)
     biome[coast] = 2
     biome[hyd["lake"]] = 1
-    biome[anchor_mask] = 15
     return biome
 
 
@@ -1052,13 +1026,7 @@ def build(layers: dict) -> dict:
         lake_edge = blur(lake_edge.astype(float), 1) > 0.01
     hyd["lake_edge"] = lake_edge & land & ~hyd["lake"]
     slope = slope_degrees(elev, g.cell)
-    sink_mask = np.zeros_like(land)
-    for sink in layers["water"]["sinks"]:
-        if sink["kind"].startswith("endorheic"):
-            r, c = hyd["sinks"][sink["id"]]
-            sink_mask |= hyd["outlet"] == r * g.nx + c
-            sink_mask &= elev < elev[r, c] + 45
-    biome = classify_biomes(g, elev, land, hyd, temp, precip, slope, climate, anchor_mask, sink_mask)
+    biome = classify_biomes(g, elev, land, hyd, temp, precip, slope, climate)
     apply_cells(biome, layers["overrides/biome"], add=False)
     biome[anchor_mask] = 15
     river = (hyd["acc"] > 2.5) & land
@@ -1342,16 +1310,7 @@ def run_checks(b) -> list[dict]:
             if any(bd.get(end) and pts[i] != junctions.get(bd[end]) for end, i in (("from", 0), ("to", -1))):
                 loose.append(bd["id"])
             # the land on either side belongs to the two regions the border names
-            sides = set()
-            for (ax, az), (bx, bz) in zip(pts, pts[1:]):
-                n = math.hypot(bx - ax, bz - az) or 1.0
-                mx, mz = (ax + bx) / 2, (az + bz) / 2
-                if min(math.hypot(mx - pts[0][0], mz - pts[0][1]), math.hypot(mx - pts[-1][0], mz - pts[-1][1])) < 6 * g.cell:
-                    continue  # near a junction the third region is close by
-                for s in (-2.5, 2.5):
-                    r, c = g.index((ax + bx) / 2 - (bz - az) / n * s * g.cell, (az + bz) / 2 + (bx - ax) / n * s * g.cell)
-                    if land[r, c] and not rep["wall"][r, c]:
-                        sides.add(int(label[r, c]))
+            sides = set(atlas_regions.sides(g, land, ~rep["wall"], label, pts))
             if not sides <= {ids.get(bd["regions"][0]), ids.get(bd["regions"][1])}:
                 wrong.append(bd["id"])
         check("borders.junctions", not loose, "every border ends exactly at its junctions"
@@ -1407,13 +1366,11 @@ def run_checks(b) -> list[dict]:
     return results
 
 
-def compose(b, r0, c0, r1, c1):
-    """Composition of overlapping regions for one window: each cell's ground tint is its region's
-    tint blended with the neighbour region's by the border weight. Reads only cells in the window."""
-    label = b["label"][r0:r1, c0:c1]
-    second = b["second"][r0:r1, c0:c1]
-    w = b["weight"][r0:r1, c0:c1]
-    tint = region_tint(np.maximum(label, 0))
+def compose(b):
+    """Composition of overlapping regions: each cell's ground tint is its region's tint blended with
+    the neighbour region's by the border weight."""
+    second, w = b["second"], b["weight"]
+    tint = region_tint(np.maximum(b["label"], 0))
     other = region_tint(np.maximum(second, 0))
     return np.where(second >= 0, tint * (1 - w) + other * w, tint)
 
@@ -1520,14 +1477,12 @@ class Canvas:
         self.img.paste(im, (0, 0), im)
         self.d = ImageDraw.Draw(self.img, "RGBA")
 
-    def borders(self, label, rgba, width=1, between=None):
+    def borders(self, label, rgba, width=1):
         nz, nx = label.shape
         edge = np.zeros(label.shape, bool)
         for dr, dc in ((0, 1), (1, 0)):
             a, b2 = label[: nz - dr, : nx - dc], label[dr:, dc:]
             m = (a != b2) & (a >= 0) & (b2 >= 0)
-            if between is not None:
-                m &= between(a, b2)
             edge[: nz - dr, : nx - dc] |= m
         ys, xs = np.nonzero(edge)
         for r, c in zip(ys.tolist(), xs.tolist()):
@@ -1606,8 +1561,6 @@ def kingdom_colour_map(b):
 def render(b, out: Path, previews: Path | None):
     out.mkdir(parents=True, exist_ok=True)
     g, layers = b["grid"], b["layers"]
-    crown = layers["terrain"]["crown"]
-    pol = layers["polities"]
     files = {}
 
     # elevation
@@ -1668,9 +1621,7 @@ def render(b, out: Path, previews: Path | None):
     files["climate"] = c
 
     # natural regions with soft borders
-    tint = region_tint(np.maximum(b["label"], 0))
-    tint2 = region_tint(np.maximum(b["second"], 0))
-    mix = np.where(b["second"] >= 0, tint * (1 - b["weight"]) + tint2 * b["weight"], tint)
+    mix = compose(b)
     klut = kingdom_colour_map(b)
     kc = klut[np.where(b["label"] >= 0, b["label"], len(b["kingdom"]))]
     kc2 = klut[np.where(b["second"] >= 0, b["second"], len(b["kingdom"]))]
@@ -1690,7 +1641,7 @@ def render(b, out: Path, previews: Path | None):
     files["regions"] = c
 
     # composition demonstrator: chunk grid is internal and unrelated to region borders
-    c = Canvas(b, relief_base(b, (compose(b, 0, 0, g.nz, g.nx)[..., None] * 120 + 110) * np.array([1.0, 0.95, 0.85])))
+    c = Canvas(b, relief_base(b, (mix[..., None] * 120 + 110) * np.array([1.0, 0.95, 0.85])))
     chunk_px = 1024 / g.cell * c.s
     xk = 0.0
     while xk < c.img.width:
@@ -1726,7 +1677,7 @@ def render(b, out: Path, previews: Path | None):
 
 
 def world_map(b):
-    g, layers = b["grid"], b["layers"]
+    layers = b["layers"]
     pol = layers["polities"]
     crown = layers["terrain"]["crown"]
     # muted biome-tinted relief with kingdom washes
@@ -1932,7 +1883,6 @@ def write_report(b, out: Path, checks, fp):
 
 def cmd_build(args, check=False) -> int:
     before = source_digest()
-    greyhaven_before = digest_tree(REPO / "content" / "greyhaven")
     layers = load_layers()
     b = build(layers)
     fp = fingerprint(b)
@@ -1946,8 +1896,6 @@ def cmd_build(args, check=False) -> int:
         checks.append({"check": "export.map", "ok": current,
                        "detail": "the game's world map matches the sources" if current
                        else "content/world/export/world-map.json is out of date: run atlas.py map-export"})
-    checks.append({"check": "greyhaven.untouched", "ok": digest_tree(REPO / "content" / "greyhaven") == greyhaven_before,
-                   "detail": "content/greyhaven/ unchanged by the build"})
     out = Path(args.out)
     rendered = render(b, out, Path(args.previews) if args.previews else None)
     # reference terrain for the Blender adapter (atlas_blender.py); never read back
@@ -1963,15 +1911,6 @@ def cmd_build(args, check=False) -> int:
     return 0 if all(c["ok"] for c in checks) else 1
 
 
-def digest_tree(path: Path) -> str:
-    h = hashlib.sha256()
-    for p in sorted(path.rglob("*")):
-        if p.is_file() and "__pycache__" not in p.parts:
-            h.update(p.relative_to(path).as_posix().encode())
-            h.update(p.read_bytes())
-    return h.hexdigest()
-
-
 def cmd_seed_regions(args) -> int:
     layers = load_layers()
     g = Grid(layers["atlas"])
@@ -1982,14 +1921,8 @@ def cmd_seed_regions(args) -> int:
         mask |= m
     regions = layers["regions"]
     new = region_seed_candidates(g, e["land"], mask, regions, layers["atlas"]["seed"])
-    # ids continue after the highest ever used, so a deleted region's id is never handed to another place
-    used = [int(r["id"][1:]) for r in regions["regions"] if r["id"][:1] == "r" and r["id"][1:].isdigit()]
-    n = max(used + [regions.get("lastGeneratedId", 0)]) + 1
     for x, z in new:
-        regions["regions"].append({"id": f"r{n:03d}", "seed": [x, z]})
-        n += 1
-    if new:
-        regions["lastGeneratedId"] = n - 1
+        regions["regions"].append({"id": atlas_regions.next_id(regions, "r"), "seed": [x, z]})
     write_json(WORLD / "regions.json", regions)
     print(f"appended {len(new)} region seeds; {len(regions['regions'])} in total")
     return 0

@@ -39,8 +39,9 @@ REPO = Path(__file__).resolve().parents[3]
 GREYHAVEN = REPO / "content" / "greyhaven"
 OUT = REPO / "artifacts" / "greyhaven-areas"
 sys.path.insert(0, str(REPO / "content" / "world" / "authoring"))
+from atlas import inside_polygon  # noqa: E402
 from atlas_gis import trace_arcs  # noqa: E402
-from atlas_regions import chaikin, components, simplify  # noqa: E402
+from atlas_regions import Frame, chaikin, components, nearest_on, simplify  # noqa: E402
 
 CELL = 4.0  # metres
 UNITS = 100  # units per metre
@@ -60,7 +61,9 @@ def load(name: str):
     return json.loads((GREYHAVEN / name).read_text())
 
 
-class Grid:
+class Grid(Frame):
+    cell = CELL
+
     def __init__(self, outline):
         xs = [p[0] for p in outline]
         zs = [p[1] for p in outline]
@@ -71,26 +74,10 @@ class Grid:
         self.X = self.min_x + (np.arange(self.nx) + 0.5) * CELL
         self.Z = self.min_z + (np.arange(self.nz) + 0.5) * CELL
 
-    def index(self, x, z):
-        r = int((z - self.min_z) // CELL)
-        c = int((x - self.min_x) // CELL)
-        return min(max(r, 0), self.nz - 1), min(max(c, 0), self.nx - 1)
-
-    def centre(self, r, c):
-        return self.min_x + (c + 0.5) * CELL, self.min_z + (r + 0.5) * CELL
-
 
 def inside(g: Grid, polygon) -> np.ndarray:
     """Cells whose centre lies inside `polygon` (metres), even-odd."""
-    X, Z = np.meshgrid(g.X, g.Z)
-    out = np.zeros(X.shape, bool)
-    pts = list(polygon)
-    for (ax, az), (bx, bz) in zip(pts, pts[1:] + pts[:1]):
-        if az == bz:
-            continue
-        hit = ((az > Z) != (bz > Z)) & (X < ax + (Z - az) * (bx - ax) / (bz - az))
-        out ^= hit
-    return out
+    return inside_polygon(*np.meshgrid(g.X, g.Z), list(polygon))
 
 
 def ellipse(g: Grid, centre, radii) -> np.ndarray:
@@ -335,15 +322,8 @@ def ring_path(points, a, b, length):
     total = cum[-1]
 
     def at(x, z):
-        best = (math.inf, 0, 0.0)
-        for k, ((ax, az), (bx, bz)) in enumerate(zip(ring, ring[1:])):
-            vx, vz = bx - ax, bz - az
-            t = max(0.0, min(1.0, ((x - ax) * vx + (z - az) * vz) / ((vx * vx + vz * vz) or 1.0)))
-            d = math.hypot(x - ax - t * vx, z - az - t * vz)
-            if d < best[0]:
-                best = (d, k, t)
-        _, k, t = best
-        return cum[k] + t * (cum[k + 1] - cum[k])
+        _, k, foot = nearest_on(ring, x, z)
+        return cum[k] + math.dist(ring[k], foot)
 
     s0, s1 = at(*a), at(*b)
     forward = (s1 - s0) % total
@@ -366,19 +346,6 @@ def ring_path(points, a, b, length):
             inner.append(list(points[k]))
             k = (k - 1) % n
     return inner
-
-
-def nearest_on_ring(points, x, z):
-    ring = points + points[:1]
-    best = (math.inf, (x, z))
-    for (ax, az), (bx, bz) in zip(ring, ring[1:]):
-        vx, vz = bx - ax, bz - az
-        t = max(0.0, min(1.0, ((x - ax) * vx + (z - az) * vz) / ((vx * vx + vz * vz) or 1.0)))
-        px, pz = ax + t * vx, az + t * vz
-        d = math.hypot(x - px, z - pz)
-        if d < best[0]:
-            best = (d, (px, pz))
-    return best[1]
 
 
 def left_label(lab, v, w):
@@ -405,7 +372,7 @@ def trace(g: Grid, label, outline):
     placed = {}
     for v in nodes:
         around = {int(lab[v[0] - 1, v[1] - 1]), int(lab[v[0] - 1, v[1]]), int(lab[v[0], v[1] - 1]), int(lab[v[0], v[1]])}
-        placed[v] = nearest_on_ring(outline, *xz(v)) if -1 in around else xz(v)
+        placed[v] = nearest_on(outline + outline[:1], *xz(v))[2] if -1 in around else xz(v)
     arcs = []  # (left, right, points in units, start node, end node)
     for pair, path in chains:
         left = left_label(lab, path[0], path[1])
@@ -492,13 +459,12 @@ def centre_of(g: Grid, label, k):
 def segments_cross(arcs) -> list[str]:
     """Pairs of border segments that cross: the traced rings must be simple and disjoint."""
     segs = []
-    for n, (_, _, pts, s, e) in enumerate(arcs):
+    for _, _, pts, s, _ in arcs:
         ring = pts + pts[:1] if s is None else pts
-        for i, (p, q) in enumerate(zip(ring, ring[1:])):
-            segs.append((n, i, len(ring) - 1, p, q, s is None))
+        segs += zip(ring, ring[1:])
     bucket = {}
     size = 2000
-    for k, (_, _, _, p, q, _) in enumerate(segs):
+    for k, (p, q) in enumerate(segs):
         for bx in range(min(p[0], q[0]) // size, max(p[0], q[0]) // size + 1):
             for bz in range(min(p[1], q[1]) // size, max(p[1], q[1]) // size + 1):
                 bucket.setdefault((bx, bz), []).append(k)
@@ -511,8 +477,7 @@ def segments_cross(arcs) -> list[str]:
     for ks in bucket.values():
         for x in range(len(ks)):
             for y in range(x + 1, len(ks)):
-                s1, s2 = segs[ks[x]], segs[ks[y]]
-                p1, q1, p2, q2 = s1[3], s1[4], s2[3], s2[4]
+                (p1, q1), (p2, q2) = segs[ks[x]], segs[ks[y]]
                 if len({p1, q1, p2, q2}) < 4:
                     continue  # neighbours along a border, or borders meeting at a corner
                 if orient(p1, q1, p2) * orient(p1, q1, q2) < 0 and orient(p2, q2, p1) * orient(p2, q2, q1) < 0:

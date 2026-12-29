@@ -145,10 +145,17 @@ def nearest_on(points, x, z):
     return best
 
 
+def gate_position(crown, gate, radius=None):
+    """The gate's (x, z) on the Crown's ring, or on a ring of `radius`."""
+    b = math.radians(gate["bearing"])
+    r = crown["radius"] if radius is None else radius
+    return crown["center"][0] + r * math.sin(b), crown["center"][1] - r * math.cos(b)
+
+
 def next_id(doc, kind):
-    key = "lastBorderId" if kind == "b" else "lastJunctionId"
-    items = doc["borders"] if kind == "b" else doc["junctions"]
-    used = [int(x["id"][1:]) for x in items if x["id"][1:].isdigit()]
+    """The next id of a border (b), junction (j) or region (r), recorded so a deleted id is never reused."""
+    key, items = {"b": ("lastBorderId", "borders"), "j": ("lastJunctionId", "junctions"), "r": ("lastGeneratedId", "regions")}[kind]
+    used = [int(x["id"][1:]) for x in doc[items] if x["id"][1:].isdigit()]
     n = max(used + [doc.get(key, 0)]) + 1
     doc[key] = n
     return f"{kind}{n:03d}"

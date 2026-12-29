@@ -150,9 +150,7 @@ def cmd_import(blend: Path):
     crown = terrain["crown"]
     empty("crown centre", crown["center"], land, "CIRCLE", size=crown["radius"] / 1000.0, props={"atlas": "crown"})
     for gate in crown["gates"]:
-        b = math.radians(gate["bearing"])
-        at = [crown["center"][0] + crown["radius"] * math.sin(b), crown["center"][1] - crown["radius"] * math.cos(b)]
-        empty(f"gate {gate['id']}", at, land, "CONE", 0.3, props={"atlas": "gate", "id": gate["id"]})
+        empty(f"gate {gate['id']}", atlas_regions.gate_position(crown, gate), land, "CONE", 0.3, props={"atlas": "gate", "id": gate["id"]})
     wet = collection("Water", root)
     for r in water["rivers"]:
         poly(f"river {r['id']}", r["points"], wet, props={"atlas": "river", "id": r["id"]})
@@ -454,15 +452,10 @@ def cmd_export():
         o = objs.get("region", {}).get(r["id"])
         if o and moved(position(o), list(o["at"]), r["seed"], f"region {r['id']}'s seed"):
             r["seed"] = position(o)
-    # new regions continue the id sequence the generator uses, never reusing a deleted id
-    used = [int(r["id"][1:]) for r in d["regions"] if r["id"][:1] == "r" and r["id"][1:].isdigit()]
-    n = max(used + [d.get("lastGeneratedId", 0)]) + 1
     added = []
     for o in sorted(extra_regions, key=lambda o: o.name):
-        d["regions"].append({"id": f"r{n:03d}", "seed": position(o)})
-        added.append(f"r{n:03d}")
-        d["lastGeneratedId"] = n
-        n += 1
+        added.append(atlas_regions.next_id(d, "r"))
+        d["regions"].append({"id": added[-1], "seed": position(o)})
 
     d = docs["polities.json"]
     for s in d["settlements"]:
