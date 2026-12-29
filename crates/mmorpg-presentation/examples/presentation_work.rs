@@ -435,24 +435,9 @@ const WATER_BODIES: [usize; 3] = [8, 32, 80];
 /// sites again only after moving [`ambient_life::RESELECT_METRES`], each time looking at every
 /// site once; at most [`ambient_life::MAX_ACTIVE_SITES`] run, so as many emitters change.
 fn ambient_life_walk(scenery: &mmorpg_scenery::Scenery) -> Vec<String> {
-    use mmorpg_presentation::ambient_life::{self, AmbientLife, RESELECT_METRES};
+    use mmorpg_presentation::ambient_life::{AmbientLife, RESELECT_METRES};
     let placements = mmorpg_presentation::nature::placements(scenery);
-    let water: Vec<_> = scenery
-        .water
-        .iter()
-        .map(|water| {
-            let metres = |units: i32| units as f32 / 100.;
-            (
-                [
-                    metres(water.centre[0]),
-                    metres(water.surface),
-                    metres(water.centre[1]),
-                ],
-                [metres(water.radii[0]), metres(water.radii[1])],
-            )
-        })
-        .collect();
-    let life = AmbientLife::derive(&placements, &water).with_sites(ambient_life::greyhaven_sites());
+    let life = AmbientLife::of_scenery(scenery, &placements);
     [256, 1024, 4096]
         .into_iter()
         .map(|frames| {

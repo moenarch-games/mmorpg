@@ -17,12 +17,16 @@
 //! body has no buzzed or parted hair and no beards): an option the drawn body lacks shows that body's default
 //! while the choice itself is kept, so neither an older catalogue nor a body change erases it.
 
+use serde::{Deserialize, Serialize};
+
 use crate::Physique;
 
 /// A hairstyle: the kit hair the presentation draws, or none. Codes 0–3 are #1371's; the rest
 /// (#1373) append, so every saved code keeps its meaning. Which body each style fits is
 /// presentation's catalogue (`mmorpg_presentation::units::appearance::HAIR`).
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(
+    Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize,
+)]
 pub enum HairStyle {
     #[default]
     Parted,
@@ -94,7 +98,9 @@ impl HairStyle {
 
 /// A hair colour: one of the kits' hair tints; the eyebrows and facial hair follow it unless
 /// [`Appearance::facial_hair_colour`] names their own. Grey (#1373) appends.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(
+    Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize,
+)]
 pub enum HairColour {
     #[default]
     Brown,
@@ -144,7 +150,9 @@ impl HairColour {
 
 /// Facial hair (#1373): explicit clean-shaven, the body's painted stubble or one hair kit beard
 /// (#677). Bodies without facial hair (the woman's) show clean-shaven and keep the choice.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(
+    Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize,
+)]
 pub enum FacialHair {
     #[default]
     CleanShaven,
@@ -235,8 +243,17 @@ impl FaceFeature {
 }
 
 /// One option code per [`FaceFeature`], each below that feature's option count.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "[u8; FACE_FEATURES]")]
 pub struct Face([u8; FACE_FEATURES]);
+
+impl TryFrom<[u8; FACE_FEATURES]> for Face {
+    type Error = InvalidAppearance;
+
+    fn try_from(codes: [u8; FACE_FEATURES]) -> Result<Self, InvalidAppearance> {
+        Self::from_codes(codes)
+    }
+}
 
 impl Face {
     /// Every feature at its default.
@@ -373,7 +390,9 @@ impl FaceControl {
 }
 
 /// An iris colour (#1372): one of the bodies' `complexion.irises`; brown is the eye's own.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(
+    Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize,
+)]
 pub enum Iris {
     #[default]
     Brown,
@@ -414,7 +433,9 @@ impl Iris {
 
 /// A face's apparent age (#1372): one of the bodies' `ages`, its morphs and painted skin or
 /// wrinkles. Cosmetic only, like every look value.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(
+    Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize,
+)]
 pub enum Age {
     #[default]
     Adult,
@@ -545,7 +566,7 @@ catalogue!(FaceControl, Mark);
 /// A face's fine detail (#1372): the continuous controls, iris, age and marks. Every value is a
 /// byte: a control's `0..=255` spans `[0, 1]` with [`FaceDetail::NEUTRAL`] exactly 0.5 (as the
 /// projected morphs), a mark's `0..=255` its strength with 0 none.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
 pub struct FaceDetail {
     /// In [`FaceControl::ALL`] order.
     pub controls: [u8; FACE_CONTROLS],
@@ -684,7 +705,7 @@ impl Appearance {
 /// cosmetic morphs to a byte (1/255, finer than any renderer resolves), nothing else. The face
 /// detail (#1372) travels to a viewer for its nearest players only
 /// ([`crate::MAX_FACE_DETAILS`]); the others' views carry [`FaceDetail::DEFAULT`].
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
 pub struct AppearanceView {
     pub hair: HairStyle,
     pub hair_colour: HairColour,

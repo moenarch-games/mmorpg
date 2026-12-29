@@ -29,8 +29,7 @@ use mmorpg_wasm::host::{LOCAL_ZONE_ID, LocalZoneHost};
 /// Walk east through the spawn plaza to pass south of the lower market, then turn toward the
 /// smithy crates from open ground. For the second shot, step north until the inn lies
 /// between the caster and the remaining crate (#517: missiles fly where the caster faces). The
-/// walk's start and stop ramps (#1763) leave the caster short of where an instant walk stood,
-/// so the last leg starts 5 ticks earlier than it did, putting the inn's west wall in the way.
+/// ticks allow for the walk's start and stop ramps (#1763, content/feel/movement.json).
 const MOVES: [(u64, i8, u16); 5] = [
     (0, 1, 16_384),
     (100, 1, 24_576),

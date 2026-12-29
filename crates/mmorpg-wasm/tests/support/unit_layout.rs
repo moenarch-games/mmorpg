@@ -4,69 +4,22 @@
 //! presenter and lays the frame out for the page; a counting allocator counts what the adapter's
 //! own steps (sampling and layout, not the shared presenter) allocate. Counters only; nothing is
 //! timed.
-// The counting allocator is the workspace's one opt-in to unsafe code (Atlas 7.1.i1055).
-#![allow(unsafe_code)]
 
-use std::{
-    alloc::{GlobalAlloc, Layout, System},
-    cell::Cell,
-    collections::BTreeSet,
-    rc::Rc,
-    sync::Arc,
-};
+use std::{collections::BTreeSet, rc::Rc, sync::Arc};
 
-use mmorpg_core::{
-    CreatureFamily, EntityFlags, EntityKind, EntitySnapshot, ZoneId, ZoneSimulation, ZoneSnapshot,
-};
+use mmorpg_core::{EntityFlags, EntityKind, EntitySnapshot, ZoneId, ZoneSimulation, ZoneSnapshot};
 use mmorpg_wasm::{
     scenery::presented_content,
     unit_layout::{HEADER_WORDS, Header, kind_code},
     units::Units,
 };
 
-/// Counts this thread's allocations, so parallel tests do not count each other's.
-struct Counting;
-
-thread_local! {
-    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
-}
-
-fn count() {
-    let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
-}
-
-// SAFETY: every call forwards to `System`; counting touches only a const-initialised cell.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        count();
-        // SAFETY: the caller upholds `GlobalAlloc::alloc`'s contract.
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        count();
-        // SAFETY: as above.
-        unsafe { System.alloc_zeroed(layout) }
-    }
-
-    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        count();
-        // SAFETY: as above.
-        unsafe { System.realloc(pointer, layout, size) }
-    }
-
-    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
-        // SAFETY: as above.
-        unsafe { System.dealloc(pointer, layout) }
-    }
-}
-
-#[global_allocator]
-static ALLOCATOR: Counting = Counting;
-
-fn allocations() -> usize {
-    ALLOCATIONS.with(Cell::get)
-}
+#[path = "../../../mmorpg-core/tests/support/counting_alloc.rs"]
+mod counting_alloc;
+#[path = "../../../mmorpg-presentation/tests/support/wolf_crowd.rs"]
+mod wolf_crowd;
+use counting_alloc::allocations;
+use wolf_crowd::wolf_crowd;
 
 /// What laying out the measured frames cost.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -90,39 +43,7 @@ pub struct LayoutRun {
 /// `frames` measured frames.
 #[must_use]
 pub fn crowd(characters: usize, frames: usize) -> LayoutRun {
-    let content = presented_content();
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content))
-        .expect("the vale admits a zone");
-    zone.add_player(1).expect("the viewer joins");
-    let mut snapshot: ZoneSnapshot = zone.snapshot_for_player(1).expect("the viewer projects");
-    let spawn = content
-        .creature_spawns()
-        .iter()
-        .find(|spawn| {
-            content
-                .creature_template(spawn.template)
-                .is_some_and(|template| template.family == CreatureFamily::Wolf)
-        })
-        .expect("the vale has wolves");
-    let viewer = snapshot.entities[0].clone();
-    for index in 0..characters {
-        let (column, row) = ((index % 8) as i32, (index / 8) as i32);
-        snapshot.entities.push(EntitySnapshot {
-            kind: EntityKind::Creature,
-            id: spawn.id.get() + u32::try_from(index).expect("a small crowd") * 10_000,
-            appearance: spawn.template.get(),
-            position: [
-                viewer.position[0] + 300 + column * 250,
-                viewer.position[1],
-                viewer.position[2] + (row - 4) * 250,
-            ],
-            velocity: [0; 3],
-            facing: 0,
-            level: 2,
-            health_percent: 100,
-            flags: EntityFlags::default(),
-        });
-    }
+    let mut snapshot = wolf_crowd(&presented_content(), characters);
     let mut units = Units::new(1);
     units
         .model_ready(
