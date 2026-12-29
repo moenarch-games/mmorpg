@@ -22,8 +22,8 @@
     },
     {
       "release": "humanoid-body-female",
-      "filesUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/humanoid-body-female-v1/SHA256SUMS",
-      "filesSha256": "e9c457305cc6723def86c90222924915cea0a6f98e91b9dd5e126ab9212e72c3"
+      "filesUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/humanoid-body-female-v4/SHA256SUMS",
+      "filesSha256": "b0309be080645e6f538b7ada4cba0d8cb8c19de089c7d6196192811a1f29531b"
     },
     {
       "release": "redbrand-kit",
