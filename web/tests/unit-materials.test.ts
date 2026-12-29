@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
 import { mixerPosable, QuaterniusUnits } from "../src/world/units/quaternius-units";
-import { request } from "./support/work/unit-pose";
+import { request, viewer } from "./support/work/unit-pose";
 
 // A changed look draws its new figure with the same shaders as the old one (#855). The old figure's materials outlive it
 // by two updates, so three still holds their linked programs when the new figure first draws, instead of deleting and
@@ -20,9 +20,7 @@ describe("dropped unit materials", () => {
     const asset = { clips: new Map([["Idle", 1]]), floor: 0, height: 1.8, centre: [0, 0] as [number, number], instantiate };
     return new QuaterniusUnits(() => "Idle", [["Ranger", asset]]);
   }
-  const viewer = { headwear: "none" as const, hair: { style: "bald" as const, color: "brown" as const }, face: {} };
-
-  /** The drawn unit's materials, each reporting when it is disposed. */
+    /** The drawn unit's materials, each reporting when it is disposed. */
   function watched(presented: QuaterniusUnits, disposed: Set<THREE.Material>): THREE.Material[] {
     const materials: THREE.Material[] = [];
     presented.pickables()[0]!.object.traverse((object) => {

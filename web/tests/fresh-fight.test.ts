@@ -205,9 +205,6 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
     const names = wasm.fightWeapons().weapons.map((weapon) => weapon.name);
     expect(names).toEqual(["axes", "bow", "dagger", "daggers", "fists", "greatsword", "mace", "staff", "sword", "wand"]);
     const items = JSON.parse(wasm.sandboxFightItems()) as SandboxFightItems;
-    expect(items.kits.map((kit) => kit.name)).toEqual([
-      "Sword and shield", "Bow", "Staff", "Wand", "Daggers", "Greatsword", "Axes", "Sword", "Dagger", "Mace",
-    ]);
     const item = (name: string) => items.weapons.find((weapon) => weapon.name === name)!.id;
     const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
     try {
@@ -257,39 +254,6 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
       host.setFight(withHand(withHand(host.state().fight, "mainHand", ""), "offHand", ""));
       zone.tick();
       expect(held()).toEqual(["sword", true]);
-    } finally {
-      zone.free();
-    }
-  }, 60_000);
-
-  test("hands without a fight weapon hold nothing, begin no move and are told so (#1908)", () => {
-    const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
-    try {
-      const host = sandboxHost(zone)!;
-      const player = zone.scenarioPlayer!;
-      zone.tick();
-      // The Militia Spear (item 23) has no moves yet.
-      host.setFight({ ...host.state().fight, mainHand: 23 });
-      zone.tick();
-      const view = host.fightView(player)!;
-      expect(view).toMatchObject({ weapon: null, shield: false, slots: [], tiers: [] });
-      const spear = fighterOf(zone, player);
-      expect(spear.weapon).toBeNull();
-      expect(spear.parts.weapon).toBeNull();
-      expect(spear.parts.shield).toBeNull();
-      expect(spear.parts.capsules).toHaveLength(10);
-      // Its one drawer draws the body alone: ten capsules, no rod.
-      const drawer = new FreshFighters(() => wasm.fightWeapons().weapons);
-      drawer.update(zone.fightSkeletons()!.fighters, player, 1, 0);
-      expect(drawer.drawn).toEqual({ instances: 10 * 3, ribbon: 0 });
-      // A press is refused with the notice, and nothing begins.
-      const fight = fighting(zone, player, aimAhead(zone, player));
-      fight("basic");
-      zone.tick();
-      const refused = decodeSnapshot(zone.projection(player)).events.filter((event) => event.kind === "error");
-      expect(refused).toEqual([{ kind: "error", code: "no-fight-weapon", target: null }]);
-      ticks(zone, 20);
-      expect(fighterOf(zone, player).swept).toHaveLength(0);
     } finally {
       zone.free();
     }

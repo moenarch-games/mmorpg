@@ -120,9 +120,6 @@ describe("BatchedRoots", () => {
   });
 });
 
-// The `static-batch-views` budget (#1113, `.performance/contract.json`): a fixed view of placed kit modules issues the
-// sub-draws of the ground cells it sees, however far the placements reach. `support/work/static-batch-views.ts` measures
-// it; `web/scripts/work-evidence.ts` emits it.
 describe("static-batch-views", () => {
   test("a view's sub-draws stay bounded as the placed region grows", () => {
     const small = staticBatchView(256);

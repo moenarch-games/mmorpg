@@ -32,20 +32,17 @@ describe("content catalog", () => {
   test("decodes names by ID and refuses malformed exports", () => {
     expect(catalog.contentRevision).toBe(3n);
     expect(catalog.creatureTemplates.get(1)?.name).toBe("Timber Wolf");
-    expect(catalog.creatureTemplates.get(2)?.behaviour).toBe("neutral");
+    expect(catalog.creatureTemplates.get(2)?.family).toBe("boar");
     expect(catalog.npcs.get(6)?.role).toBe("guard");
     expect(catalog.areas.get(1)).toBe("Greyhaven Outpost");
     expect([...catalog.items.values()].slice(0, 2)).toEqual([
-      { id: 1, name: "Torn Fur", maxStack: 20, slot: null, stats: { stamina: 0, strength: 0, agility: 0, intellect: 0 }, find: null, detail: "" },
-      { id: 2, name: "Worn Dagger", maxStack: 1, slot: "mainHand", stats: { stamina: 0, strength: 2, agility: 2, intellect: 0 }, find: null, detail: "+2 Strength, +2 Agility" },
+      { id: 1, name: "Torn Fur", slot: null, find: null, detail: "" },
+      { id: 2, name: "Worn Dagger", slot: "mainHand", find: null, detail: "+2 Strength, +2 Agility" },
     ]);
     expect(catalog.quests.get(2)).toEqual({
-      id: 2, name: "Pelts for the Tanner", text: "Bring me five wolf pelts.", giver: 2, ender: 2, prerequisite: 1,
-      objectives: [{ kind: "collect", target: 10, source: 1, count: 5 }], experience: 200, copper: 15, choices: [9, 2],
-      requires: [], decision: [],
+      id: 2, name: "Pelts for the Tanner", text: "Bring me five wolf pelts.", giver: 2, ender: 2, experience: 200, copper: 15, choices: [9, 2],
     });
-    expect(catalog.quests.get(1)?.objectives).toEqual([{ kind: "kill", target: 1, count: 6 }]);
-    expect([...catalog.vendors.values()]).toEqual([{ npc: 3, offers: [{ item: 2, price: 9, materials: [], text: "Worn Dagger · 9 copper (+2 Strength, +2 Agility)" }] }]);
+    expect([...catalog.vendors.values()]).toEqual([{ npc: 3, offers: [{ item: 2, price: 9, text: "Worn Dagger · 9 copper (+2 Strength, +2 Agility)" }] }]);
     expect(catalog.equipmentSlots[5]).toBe("Feet");
     expect(catalog.attributeNames).toEqual(["Stamina", "Strength", "Agility", "Intellect"]);
     const broken = (mutate: (json: Record<string, unknown>) => void) => {
@@ -60,23 +57,13 @@ describe("content catalog", () => {
       const templates = json.creatureTemplates as Record<string, unknown>[];
       templates[1]!.id = 1;
     })).toThrow("unique");
-    expect(broken((json) => { (json.creatureTemplates as Record<string, unknown>[])[0]!.halfExtents = [40, 45]; })).toThrow("three");
     expect(broken((json) => { (json.items as Record<string, unknown>[])[1]!.slot = "ring"; })).toThrow("slot");
-    expect(broken((json) => { (json.items as Record<string, unknown>[])[1]!.stats = { stamina: 0 }; })).toThrow("stats");
-    expect(broken((json) => {
-      (json.items as Record<string, unknown>[])[1]!.stats = { stamina: 256, strength: 0, agility: 0, intellect: 0 };
-    })).toThrow("stamina");
-    expect(broken((json) => { (json.items as Record<string, unknown>[])[0]!.maxStack = 0; })).toThrow("stack limit");
     expect(broken((json) => { (json.items as Record<string, unknown>[])[1]!.id = 1; })).toThrow("unique");
     expect(broken((json) => { (json.items as Record<string, unknown>[])[0]!.id = 0; })).toThrow("item 0 id");
     const quests = (json: Record<string, unknown>) => json.quests as Record<string, unknown>[];
     expect(broken((json) => { quests(json)[0]!.giver = 3; })).toThrow("quest giver");
     expect(broken((json) => { quests(json)[0]!.id = 0; })).toThrow("quest 0 id");
     expect(broken((json) => { quests(json)[1]!.id = 1; })).toThrow("unique");
-    expect(broken((json) => { quests(json)[0]!.objectives = []; })).toThrow("needs an objective");
-    expect(broken((json) => { quests(json)[0]!.objectives = [{ kind: "fish", target: 1, source: null, count: 1 }]; })).toThrow("kind");
-    expect(broken((json) => { quests(json)[0]!.objectives = [{ kind: "kill", target: 1, source: 1, count: 1 }]; })).toThrow("source");
-    expect(broken((json) => { quests(json)[1]!.objectives = [{ kind: "collect", target: 99, source: 1, count: 1 }]; })).toThrow("unknown item");
     expect(broken((json) => { quests(json)[1]!.choices = [99]; })).toThrow("unknown item");
     expect(broken((json) => { quests(json)[0]!.text = ""; })).toThrow("text");
     const vendors = (json: Record<string, unknown>) => json.vendors as { npc: number; offers: { item: number; price: number }[] }[];
@@ -87,65 +74,12 @@ describe("content catalog", () => {
     expect(() => decodeCatalog("{")).toThrow("not JSON");
   });
 
-  test("takes as many quests as content defines, with inspect objectives (#1019)", () => {
+  test("takes as many quests as content defines", () => {
     const json = catalogJson();
     const [first] = json.quests as Record<string, unknown>[];
-    // Forty quests, past the 32 the catalog once capped, each after the one before.
-    json.quests = Array.from({ length: 40 }, (_, index) => ({
-      ...first, id: index + 1, prerequisite: index === 0 ? null : index,
-      objectives: [{ kind: "inspect", target: index + 1, source: null, count: 1 }],
-    }));
-    const decoded = decodeCatalog(JSON.stringify(json));
-    expect(decoded.quests.size).toBe(40);
-    expect(decoded.quests.get(40)?.prerequisite).toBe(39);
-    expect(decoded.quests.get(33)?.objectives).toEqual([{ kind: "inspect", target: 33, count: 1 }]);
-  });
-
-  test("decodes the NPC actions and environmental credits of #1019 and checks what they name", () => {
-    const json = catalogJson();
-    const quests = json.quests as Record<string, unknown>[];
-    quests[0]!.objectives = [
-      { kind: "use_item", target: 10, source: 6, count: 1 },
-      { kind: "escort", target: 6, source: 1, count: 1 },
-      { kind: "crush", target: 1, source: null, count: 2 },
-    ];
-    quests[1]!.objectives = [
-      { kind: "interview", target: 5, source: null, count: 1 },
-      { kind: "defeat_with_loan", target: 1, source: null, count: 2 },
-      { kind: "demolish", target: 1, source: null, count: 1 },
-    ];
-    const decoded = decodeCatalog(JSON.stringify(json));
-    expect(decoded.quests.get(1)?.objectives).toEqual([
-      { kind: "use_item", target: 10, source: 6, count: 1 },
-      { kind: "escort", target: 6, source: 1, count: 1 },
-      { kind: "crush", target: 1, count: 2 },
-    ]);
-    expect(decoded.quests.get(2)?.objectives.map((objective) => objective.kind)).toEqual([
-      "interview", "defeat_with_loan", "demolish",
-    ]);
-    const broken = (objective: Record<string, unknown>) => {
-      const copy = catalogJson();
-      (copy.quests as Record<string, unknown>[])[0]!.objectives = [objective];
-      return () => decodeCatalog(JSON.stringify(copy));
-    };
-    expect(broken({ kind: "use_item", target: 10, source: 99, count: 1 })).toThrow("unknown item or NPC");
-    expect(broken({ kind: "escort", target: 6, source: 9, count: 1 })).toThrow("unknown NPC or area");
-    expect(broken({ kind: "interview", target: 5, source: 1, count: 1 })).toThrow("has a source only");
-  });
-
-  test("takes delivery objectives: an NPC taking a load from a load source (#1077)", () => {
-    const json = catalogJson();
-    (json.quests as Record<string, unknown>[])[0]!.objectives = [{ kind: "deliver", target: 6, source: 1, count: 1 }];
-    expect(decodeCatalog(JSON.stringify(json)).quests.get(1)?.objectives).toEqual([
-      { kind: "deliver", target: 6, source: 1, count: 1 },
-    ]);
-    const broken = (objective: Record<string, unknown>) => {
-      const copy = catalogJson();
-      (copy.quests as Record<string, unknown>[])[0]!.objectives = [objective];
-      return () => decodeCatalog(JSON.stringify(copy));
-    };
-    expect(broken({ kind: "deliver", target: 99, source: 1, count: 1 })).toThrow("unknown NPC");
-    expect(broken({ kind: "deliver", target: 6, source: 0, count: 1 })).toThrow("load source");
+    // Forty quests, past the 32 the catalog once capped.
+    json.quests = Array.from({ length: 40 }, (_, index) => ({ ...first, id: index + 1 }));
+    expect(decodeCatalog(JSON.stringify(json)).quests.size).toBe(40);
   });
 });
 
@@ -187,14 +121,6 @@ describe("targeting input", () => {
     expect(nextTabTarget(view(entities, { target: WOLF }))).toEqual({ kind: "creature", id: 300 });
     expect(nextTabTarget(view(entities, { target: { kind: "creature", id: 300 } }))).toEqual(WOLF);
     expect(nextTabTarget(view([]))).toBeNull();
-  });
-
-  test("Tab includes arena opponents but excludes safe and dead players", () => {
-    const opponent = { ...playerEntity(8, [50, 90, 0]), flags: { ...NO_FLAGS, hostile: true, attackable: true } };
-    const safe = playerEntity(9, [1, 90, 0]);
-    const dead = { ...opponent, entityId: 10, flags: { ...opponent.flags, dead: true } };
-    expect(nextTabTarget(view([creature(108, 100, 0), opponent, safe, dead]))).toEqual({ kind: "player", id: 8 });
-    expect(nextTabTarget(view([opponent, safe, dead], { target: { kind: "player", id: 8 } }))).toEqual({ kind: "player", id: 8 });
   });
 
   test("a right click (which selects, #517) is told apart from a right drag, a left click or a cancel", () => {

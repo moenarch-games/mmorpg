@@ -19,9 +19,8 @@ import { fileURLToPath } from "node:url";
 import { encodeCommand, type WorldCommand } from "../src/command-wire";
 import { decodeSnapshot } from "../src/replication";
 import { testCharacters } from "./support/local-characters";
-import { localZoneModule } from "./support/local-zone-module";
+import { wasm } from "../src/wasm";
 
-const wasm = await localZoneModule();
 const repository = fileURLToPath(new URL("../..", import.meta.url));
 const NATIVE_PARITY = process.env.MMORPG_NATIVE_PARITY || null;
 const native = NATIVE_PARITY === null ? runNativeSessions() : NATIVE_PARITY === "rust-job" ? null : readDigests(NATIVE_PARITY);

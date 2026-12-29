@@ -5,7 +5,7 @@ import { physiqueShape, physiqueSupport, playerStatureScale } from "../src/world
 import { committedPhysique, customizePhysique, physiqueModel } from "../src/world/character-picker";
 import { createLocalWorld } from "../src/world/local-world";
 import { MemoryStorage, testCharacters } from "./support/local-characters";
-import { localZoneModule } from "./support/local-zone-module";
+import { wasm } from "../src/wasm";
 
 // The picker's cosmetic physique (#634, Atlas 5.1.i1370): the layout is mmorpg-core's, through mmorpg-wasm.
 describe("physique picker", () => {
@@ -59,7 +59,7 @@ describe("physique picker", () => {
     savePendingPhysique(pending, "local-1", legacy);
     expect(loadPendingPhysique(pending, model, "local-1")).toEqual(kept);
 
-    const world = createLocalWorld(await localZoneModule(), characters);
+    const world = createLocalWorld(wasm, characters);
     await world.source.join({ id: "local-1", classId: "warden", sex: "female", physique: legacy });
     world.source.leave();
     expect(committedPhysique(characters, "local-1")).toEqual(kept);

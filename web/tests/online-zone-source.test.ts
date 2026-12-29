@@ -10,7 +10,8 @@ import {
   OnlineZoneSource,
   MAX_RECEIVED_PROJECTIONS,
 } from "../src/world/online-zone-source";
-import { FakeZoneHost, ManualClock, TICK_MS, type FakeZoneHostOptions } from "./support/fake-zone-host";
+import { FakeZoneHost, ManualClock, TICK_MS, unwrapAcknowledged, type FakeZoneHostOptions } from "./support/fake-zone-host";
+import { decodeCommandFrame } from "./support/session-host-frames";
 import { worldSourceContract } from "./support/world-source-contract";
 import { PROTOCOL_BYTE } from "./support/wire";
 import { entitiesOf } from "./support/snapshots";
@@ -104,15 +105,7 @@ describe("OnlineZoneSource", () => {
     await clock.until(source.join());
     let lose = true;
     host.toHost = (datagram) => {
-      // The frame header, then the jump inside its sheet acknowledgement (#544): the `u16` held mask and a `u32` revision
-      // per held sheet (#897).
-      let held = ((datagram[10] ?? 0) << 8) | (datagram[11] ?? 0);
-      let revisions = 0;
-      for (; held !== 0; held &= held - 1) {
-        revisions += 1;
-      }
-      const command = 8 + 2 + 2 + 4 * revisions;
-      const jump = datagram.byteLength === command + 1 && datagram[command] === 2;
+      const jump = Buffer.from(unwrapAcknowledged(decodeCommandFrame(datagram).payload)).toString("hex") === JUMP;
       if (jump && lose) {
         lose = false;
         return [];

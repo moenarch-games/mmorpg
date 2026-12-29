@@ -82,14 +82,6 @@ exercise zero/full interior coverage and reject invalid pins/calibration.
 Pages CI checks out the exact producer, reproduces both saved packages and
 runs these cases. The accepted grass selection is unchanged.
 
-Writes stage and verify the complete generated output set before replacing
-changed files with atomic same-filesystem renames. Identical files retain
-their inode and timestamp. The manifest is replaced last, and a caught
-replacement error rolls back files already replaced. An interruption between
-file replacements can leave a mixed generation; `--check` detects it and a
-successful `--write` reconciles it. Individual durable files are never partially
-written.
-
 ## Shared client consumption
 
 The adapter also emits `flattened.heights.rs`, including the field's exact

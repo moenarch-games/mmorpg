@@ -1,10 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
-import { request, standInUnits, unitPoseFrames } from "./support/work/unit-pose";
+import { request, standInUnits, unitPoseFrames, viewer } from "./support/work/unit-pose";
 
-// The `unit-pose-frame` budget (#1089, `.performance/contract.json`): an imported unit looks its joints and sockets up
-// once, allocates no matrices to pose, and a unit asking the pose it has poses nothing. `support/work/unit-pose.ts`
-// measures it; `scripts/work-evidence.ts` emits the same measurement.
+// The `unit-pose-frame` budget of `.performance/contract.json` (#1089).
 describe("unit-pose-frame", () => {
   test("a warm frame looks up no names, allocates no matrices and poses only the units that changed", () => {
     for (const [still, moving] of [[8, 0], [0, 8], [8, 8], [32, 8], [8, 32]] as const) {
@@ -16,8 +14,7 @@ describe("unit-pose-frame", () => {
 
   test("the frame's placements move, show and hide held items; unplaced they ride as dressed", () => {
     const units = standInUnits();
-    const viewer = { headwear: "none" as const, hair: { style: "bald" as const, color: "brown" as const }, face: {} };
-    const joint = (name: string) => units.pickables()[0]!.object.getObjectByName(name)!;
+        const joint = (name: string) => units.pickables()[0]!.object.getObjectByName(name)!;
     /** The item holders under joint `name`, shown or hidden. */
     const holders = (name: string, shown: boolean) => joint(name).children.filter((child) => child instanceof THREE.Group && child.visible === shown).length;
     // Sheathed: the sword on the hip, the shield taken to the upper arm where it was, the chore item shown in hand.
@@ -40,7 +37,6 @@ describe("unit-pose-frame", () => {
 
   test("a still unit keeps its pose; the same pose in new objects is the same pose", () => {
     const units = standInUnits();
-    const viewer = { headwear: "none" as const, hair: { style: "bald" as const, color: "brown" as const }, face: {} };
     units.update([request(0, true, 0)], viewer);
     const before = units.pose("unit-0")!;
     units.update([request(0, true, 1)], viewer);

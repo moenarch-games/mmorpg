@@ -1,9 +1,8 @@
 /**
- * Work evidence for the browser operations of `.performance/contract.json` (#1120): `world-frame`, `scenery-frame`,
- * `static-batch-views`, `ambient-clips`, `sun-shadow-casters`, `entry-prebuild`, `paced-program-links`, `scene-matrix-frame`, `unit-held-items`, `stick-figure-frame`, `fresh-fighter-frame`, `unit-pose-frame`, `kit-rest-frames`, `ambient-skin-draws`, `grass-field-frame`, `projection-rules`, `page-frame`, `hud-texts`, `panel-views`, `walk-in-frame`, `scenery-decode` and `gpu-world-frame`. Each is measured by the same helper in `tests/support/work/` that its bun test
- * asserts through, at every scale point the contract declares, and written as `{ "operations": [...] }` to the path
- * given as the first argument; `scripts/operation-work.py` merges it with the Rust examples' samples. Counters only;
- * nothing is timed.
+ * Work evidence for the browser operations of `.performance/contract.json` (#1120), the keys of `MEASUREMENTS` below.
+ * Each is measured by the same helper in `tests/support/work/` that its bun test asserts through, at every scale point
+ * the contract declares, and written as `{ "operations": [...] }` to the path given as the first argument;
+ * `scripts/operation-work.py` merges it with the Rust examples' samples. Counters only; nothing is timed.
  *
  * A new browser operation adds a helper under `tests/support/work/`, calls it from its test and adds its id to
  * `MEASUREMENTS` below.

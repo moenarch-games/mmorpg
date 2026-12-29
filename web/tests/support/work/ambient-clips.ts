@@ -8,7 +8,7 @@ import { CLIP_DETAIL, ClipDetail } from "../../../src/world/clip-detail";
 export const RADIUS = 1;
 
 /** Frames each scale point of `ambient-clips` runs. */
-export const WARM_CLIP_FRAMES = 64;
+const WARM_CLIP_FRAMES = 64;
 
 /** A camera at the origin looking down -z. */
 export function camera(): THREE.PerspectiveCamera {
