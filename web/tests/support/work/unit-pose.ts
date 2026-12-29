@@ -44,7 +44,7 @@ const SHEATHED: readonly HeldPlacement[] = [
 /** A turn of `angle` radians about +Y as quaternion values. */
 const turn = (angle: number): number[] => [0, Math.sin(angle / 2), 0, Math.cos(angle / 2)];
 
-const CLIPS = new Map([
+export const CLIPS = new Map([
   ["Idle", new THREE.AnimationClip("Idle", 1, [
     new THREE.QuaternionKeyframeTrack("spine_01.quaternion", [0, 1], [...turn(0), ...turn(0.3)]),
     new THREE.QuaternionKeyframeTrack("upperarm_r.quaternion", [0, 1], [...turn(0), ...turn(-0.4)]),
