@@ -167,7 +167,7 @@ Leases are named by identity `(zone, host, epoch)`. `source` and `destination` a
 
 After every step the runner reads the directory, epoch floor and handoff records, then checks:
 
-- `single_writer`: at most one granted lease per zone is currently valid, no zone epoch was granted twice, and every directory owner came from a grant;
+- `single_writer`: no zone epoch was granted twice, which with one directory lease per zone leaves at most one valid writer, and every directory owner came from a grant;
 - `epoch_fenced`: a successful fenced operation presented the current, unexpired epoch; epoch floors never regress; a rejected operation changed no state;
 - `handoff_idempotent`: a transfer keeps its ticket and never regresses, repeating a reached phase changes nothing, and each entity has at most one unfinished transfer;
 - `retire_after_accept`: a transfer is committed, which retires the source, only after acceptance was observed.

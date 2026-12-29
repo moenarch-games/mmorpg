@@ -24,9 +24,9 @@ fn captures_agree(
     tick: u64,
     last: bool,
     adapter: &mmorpg_game_server::ZoneGameServerAdapter,
-) -> Result<usize, String> {
+) -> Result<(), String> {
     if !tick.is_multiple_of(CAPTURE_SAMPLE_TICKS) && !last {
-        return Ok(0);
+        return Ok(());
     }
     let zone = adapter.zone();
     let snapshot = zone.snapshot().map_err(|error| error.to_string())?;
@@ -36,7 +36,6 @@ fn captures_agree(
         })
         .transpose()
         .map_err(|error| error.to_string())?;
-    let mut compared = 0;
     for player in &snapshot.players {
         let id = mmorpg_core::CharacterId::new(format!("sampled-{}", player.player_id))
             .map_err(|error| error.to_string())?;
@@ -58,9 +57,8 @@ fn captures_agree(
                 player.player_id
             ));
         }
-        compared += usize::from(read.is_some());
     }
-    Ok(compared)
+    Ok(())
 }
 
 fn check(path: &Path) -> Result<(), Failed> {
@@ -82,25 +80,7 @@ fn check(path: &Path) -> Result<(), Failed> {
     if report.to_json_lines() != run()?.to_json_lines() {
         return Err("two runs of the scenario differ".into());
     }
-    let actual = report.to_text();
-    let expected_path = path.with_extension("expected");
-    if support::updating() {
-        std::fs::write(&expected_path, &actual)?;
-    } else {
-        let expected = std::fs::read_to_string(&expected_path).unwrap_or_default();
-        if expected != actual {
-            return Err(format!(
-                "scenario output changed; rerun with MMORPG_SCENARIOS_UPDATE=1 if intentional:\n\
-                 --- expected\n{expected}--- actual\n{actual}"
-            )
-            .into());
-        }
-    }
-    if !report.passed() {
-        return Err(format!("checked-in scenario must pass:\n{actual}").into());
-    }
-    support::check_json_matches_text(&report);
-    Ok(())
+    Ok(support::check_golden(path, &report)?)
 }
 
 fn main() {

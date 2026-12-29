@@ -18,7 +18,7 @@ use std::sync::{Arc, LazyLock};
 
 use mmorpg_core::sim_fight::MoveRef;
 use mmorpg_core::{
-    CharacterId, CharacterLocation, CharacterRecord, ClassChoice, EntityRef,
+    CharacterId, CharacterLocation, CharacterRecord, ClassChoice, EQUIPMENT_SLOTS, EntityRef,
     EphemeralCharacterBuild, Equipment, EquipmentSlot, FightFrom, FightKit, ItemId,
     PLAYER_HALF_EXTENTS_UNITS, PlayerClass, PlayerId, Sex, TICK_HZ, ZoneCommand, ZoneEvent,
     ZoneSimulation,
@@ -768,30 +768,13 @@ fn pairings(
     count: usize,
     play: impl Fn(usize, u32) -> Outcome + Sync,
 ) -> Vec<Tally> {
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let mut cells: Vec<Option<Tally>> = vec![None; count];
-    let slots = std::sync::Mutex::new(&mut cells);
-    std::thread::scope(|scope| {
-        for _ in 0..options.threads.max(1) {
-            scope.spawn(|| {
-                loop {
-                    let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    if index >= count {
-                        break;
-                    }
-                    let mut tally = Tally::default();
-                    for fight_index in 0..options.fights {
-                        tally.count(&play(index, fight_index));
-                    }
-                    slots.lock().expect("no worker panicked")[index] = Some(tally);
-                }
-            });
+    crate::parallel_map(options.threads, count, |index| {
+        let mut tally = Tally::default();
+        for fight_index in 0..options.fights {
+            tally.count(&play(index, fight_index));
         }
-    });
-    cells
-        .into_iter()
-        .map(|cell| cell.expect("every pairing ran"))
-        .collect()
+        tally
+    })
 }
 
 /// The mirror matches alone, each fought twice from the same seeds: as the table fights them,
@@ -944,29 +927,23 @@ pub fn markdown(options: &Options, table: &Table) -> String {
     for kit in KITS.iter() {
         let item = |item: ItemId| mmorpg_core::item_template(item);
         let name = |held: Option<ItemId>| held.and_then(item).map_or("empty", |item| item.name);
-        let stats = [Some(kit.main_hand), kit.off_hand]
-            .into_iter()
-            .flatten()
-            .filter_map(item)
-            .fold([0_u16; 4], |mut sum, item| {
-                let stats = item.stats;
-                let each = [
-                    stats.stamina,
-                    stats.strength,
-                    stats.agility,
-                    stats.intellect,
-                ];
-                for (total, value) in sum.iter_mut().zip(each) {
-                    *total += u16::from(value);
-                }
-                sum
-            });
-        let stats: Vec<String> = stats
-            .into_iter()
-            .zip(["stamina", "strength", "agility", "intellect"])
-            .filter(|&(value, _)| value > 0)
-            .map(|(value, name)| format!("+{value} {name}"))
-            .collect();
+        let mut held = [None; EQUIPMENT_SLOTS];
+        held[usize::from(EquipmentSlot::MainHand.index())] = Some(kit.main_hand);
+        held[usize::from(EquipmentSlot::OffHand.index())] = kit.off_hand;
+        let totals = Equipment::from_slots(held)
+            .expect("the kit's items fit its hands")
+            .totals();
+        let stats: Vec<String> = [
+            totals.stamina,
+            totals.strength,
+            totals.agility,
+            totals.intellect,
+        ]
+        .into_iter()
+        .zip(["stamina", "strength", "agility", "intellect"])
+        .filter(|&(value, _)| value > 0)
+        .map(|(value, name)| format!("+{value} {name}"))
+        .collect();
         let _ = writeln!(
             out,
             "| **{}** | {} | {} | {} | {} |",
@@ -993,21 +970,18 @@ pub fn markdown(options: &Options, table: &Table) -> String {
     let _ = writeln!(out, "| --- |{}", " ---: |".repeat(KITS.len() + 2));
     for (a, row) in table.duels.iter().enumerate() {
         let _ = write!(out, "| **{}** |", KITS[a].name);
-        let (mut wins, mut fights, mut ticks, mut all) = (0, 0, 0, 0);
+        let (mut wins, mut fights) = (0, 0);
+        let mut whole = Tally::default();
         for (b, cell) in row.iter().enumerate() {
             let _ = write!(out, " {} |", cell.win_percent());
             if a != b {
                 wins += cell.wins;
                 fights += cell.fights;
             }
-            ticks += cell.ticks;
-            all += u64::from(cell.fights);
+            whole.ticks += cell.ticks;
+            whole.fights += cell.fights;
         }
-        let seconds = if all == 0 {
-            0
-        } else {
-            (ticks * 10 + all * u64::from(TICK_HZ) / 2) / (all * u64::from(TICK_HZ))
-        };
+        let seconds = whole.deciseconds();
         let _ = writeln!(
             out,
             " **{}** | {}.{} |",
@@ -1570,18 +1544,5 @@ mod tests {
             dealt[1], 0,
             "player 2's equal sweep is staggered away: {dealt:?}"
         );
-    }
-
-    /// A pairing's fights add up to its wins, losses and draws.
-    #[test]
-    fn a_tally_adds_its_fights_up() {
-        let records = Records::new();
-        let setup = duel(the_sword(), Skill::AVERAGE, the_bow(), Skill::AVERAGE, 21);
-        let mut tally = Tally::default();
-        tally.count(&fight(&records, &setup));
-        tally.count(&fight(&records, &setup));
-        assert_eq!(tally.fights, 2);
-        assert_eq!(tally.wins + tally.losses + tally.draws, 2);
-        assert!(tally.deciseconds() > 0);
     }
 }

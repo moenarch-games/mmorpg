@@ -23,13 +23,35 @@ pub fn scenario_files(tool: &str) -> Vec<PathBuf> {
     files
 }
 
+/// `report` passes and reproduces the scenario's `.expected` file byte for byte, or rewrites it.
+pub fn check_golden(path: &Path, report: &Report) -> Result<(), String> {
+    let actual = report.to_text();
+    let expected_path = path.with_extension("expected");
+    if updating() {
+        std::fs::write(&expected_path, &actual).map_err(|error| error.to_string())?;
+    } else {
+        let expected = std::fs::read_to_string(&expected_path).unwrap_or_default();
+        if expected != actual {
+            return Err(format!(
+                "scenario output changed; rerun with MMORPG_SCENARIOS_UPDATE=1 if intentional:\n\
+                 --- expected\n{expected}--- actual\n{actual}"
+            ));
+        }
+    }
+    if !report.passed() {
+        return Err(format!("checked-in scenario must pass:\n{actual}"));
+    }
+    check_json_matches_text(report);
+    Ok(())
+}
+
 /// Whether expected outputs are being rewritten instead of compared.
-pub fn updating() -> bool {
+fn updating() -> bool {
     std::env::var_os("MMORPG_SCENARIOS_UPDATE").is_some() || mmorpg_core::golden::updating()
 }
 
 /// `report`'s JSON lines agree with its text lines and end with its result.
-pub fn check_json_matches_text(report: &Report) {
+fn check_json_matches_text(report: &Report) {
     let json = report.to_json_lines();
     let lines = json
         .lines()

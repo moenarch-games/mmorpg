@@ -103,19 +103,12 @@ impl Tier {
     fn of(template: &CreatureTemplate, level: u8) -> Self {
         if template.elite {
             Self::Elite
-        } else if health_at(template, level) >= 200 {
+        } else if template.max_health(level) >= 200 {
             Self::Heavy
         } else {
             Self::Normal
         }
     }
-}
-
-/// A template's maximum health at `level`.
-#[must_use]
-pub fn health_at(template: &CreatureTemplate, level: u8) -> u32 {
-    template.health
-        + template.health_per_level * u32::from(level.saturating_sub(template.min_level))
 }
 
 /// One fight's measurements.
@@ -318,7 +311,7 @@ pub fn cells(options: &Options) -> Vec<Cell> {
                         name: template.name.to_string(),
                         family: format!("{:?}", template.family).to_lowercase(),
                         tier,
-                        creature_health: health_at(template, level),
+                        creature_health: template.max_health(level),
                         pull,
                     });
                 }
@@ -335,30 +328,13 @@ pub fn cells(options: &Options) -> Vec<Cell> {
 pub fn run(options: &Options) -> Vec<CellResult> {
     mmorpg_greyhaven::install();
     let cells = cells(options);
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let mut results: Vec<Option<CellResult>> = vec![None; cells.len()];
-    let slots = std::sync::Mutex::new(&mut results);
-    std::thread::scope(|scope| {
-        for _ in 0..options.threads {
-            scope.spawn(|| {
-                loop {
-                    let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(cell) = cells.get(index) else {
-                        break;
-                    };
-                    let fights = (0..options.seeds)
-                        .map(|seed| fight(cell, u64::from(seed), options.skill, false))
-                        .collect::<Vec<_>>();
-                    let result = CellResult::new(cell.clone(), &fights);
-                    slots.lock().expect("no worker panicked")[index] = Some(result);
-                }
-            });
-        }
-    });
-    results
-        .into_iter()
-        .map(|result| result.expect("every cell ran"))
-        .collect()
+    crate::parallel_map(options.threads, cells.len(), |index| {
+        let cell = &cells[index];
+        let fights = (0..options.seeds)
+            .map(|seed| fight(cell, u64::from(seed), options.skill, false))
+            .collect::<Vec<_>>();
+        CellResult::new(cell.clone(), &fights)
+    })
 }
 
 /// The arena a cell fights in: 200 m of flat ground, the template's creatures to the north and
