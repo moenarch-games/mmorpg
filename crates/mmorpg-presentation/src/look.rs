@@ -236,7 +236,7 @@ impl Look {
         Some(Self::from_json(json).expect("a shipped look parses"))
     }
 
-    /// The grade at the sun's `elevation`, as [`grading::greyhaven`] blends it, over this look's
+    /// The grade at the sun's `elevation`, as [`grading::graded`] blends it, over this look's
     /// hours and its share of the canopy grade.
     #[must_use]
     pub fn grade(&self, elevation: f32, forest: f32, interior: f32) -> Grade {
@@ -316,7 +316,7 @@ mod tests {
             assert_ne!(look, Look::default(), "{name}");
             assert_ne!(
                 look.grade(40., 0., 0.),
-                grading::greyhaven(40., 0., 0.),
+                grading::graded(&grading::GREYHAVEN, 40., 0., 0.),
                 "{name}"
             );
         }
@@ -332,7 +332,7 @@ mod tests {
         for elevation in [-20., 3., 60.] {
             assert_eq!(
                 look.grade(elevation, 1., 0.),
-                grading::greyhaven(elevation, 1., 0.)
+                grading::graded(&grading::GREYHAVEN, elevation, 1., 0.)
             );
         }
         let light = SceneLight::new(0.6, 0., true, 1., 0.);

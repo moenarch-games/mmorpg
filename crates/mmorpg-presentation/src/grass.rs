@@ -25,6 +25,7 @@ use serde::Serialize;
 use crate::{
     StaticScene,
     geometry::metres,
+    ground::smoothstep,
     terrain::{self, ground_biomes, noise},
     tiles::TILE_CELLS,
 };
@@ -393,11 +394,6 @@ fn span(lo: f64, hi: f64, origin: f64, step: f64, n: usize) -> std::ops::Range<u
     }
 }
 
-fn smoothstep(lo: f64, hi: f64, v: f64) -> f64 {
-    let t = ((v - lo) / (hi - lo)).clamp(0., 1.);
-    t * t * (3. - 2. * t)
-}
-
 impl Grass {
     /// The cover over `scene`'s terrain, which was built from `s`. Built once per scene, apart
     /// from it, so a scene that draws no grass pays nothing for it.
@@ -530,20 +526,6 @@ impl Grass {
         self.tiles[0] * self.tiles[1]
     }
 
-    /// The tile whose square holds `(x, z)` metres, if any.
-    #[must_use]
-    pub fn tile_at(&self, x: f64, z: f64) -> Option<usize> {
-        let g = &self.grid;
-        let size = TILE_CELLS as f64 * metres(g.step);
-        let [ox, oz] = g.origin.map(metres);
-        let (column, row) = (((x - ox) / size).floor(), ((z - oz) / size).floor());
-        (column >= 0.
-            && row >= 0.
-            && (column as usize) < self.tiles[0]
-            && (row as usize) < self.tiles[1])
-            .then(|| row as usize * self.tiles[0] + column as usize)
-    }
-
     /// Tile `index`'s square, metres `[x0, z0, x1, z1]`.
     #[must_use]
     pub fn tile_rect(&self, index: usize) -> [f64; 4] {
@@ -629,22 +611,19 @@ impl Grass {
         let (c0, r0) = (column * TILE_CELLS, row * TILE_CELLS);
         let rect = self.tile_rect(index);
         let [x0, z0, ..] = rect;
-        let overlaps = |r: [f64; 4], by: f64| {
-            r[0] - by <= rect[2]
-                && r[2] + by >= rect[0]
-                && r[1] - by <= rect[3]
-                && r[3] + by >= rect[1]
+        let overlaps = |r: [f64; 4], by: f64, of: [f64; 4]| {
+            r[0] - by <= of[2] && r[2] + by >= of[0] && r[1] - by <= of[3] && r[3] + by >= of[1]
         };
         let cards: Vec<&Card> = self
             .cards
             .iter()
-            .filter(|card| overlaps([card.x, card.z, card.x, card.z], card.reach))
+            .filter(|card| overlaps([card.x, card.z, card.x, card.z], card.reach, rect))
             .collect();
         let composed: Vec<[f64; 4]> = self
             .composed
             .iter()
             .copied()
-            .filter(|area| overlaps(*area, COMPOSED_FEATHER))
+            .filter(|area| overlaps(*area, COMPOSED_FEATHER, rect))
             .collect();
         // The grid samples' turf as species coverage, and how near water each is.
         let side = TILE_CELLS + 1;
@@ -670,9 +649,8 @@ impl Grass {
                 grows = true;
                 let bank =
                     1. - ((wet[j * side + i] - SHORE[1]) / (BANK_METRES - SHORE[1])).clamp(0., 1.);
-                // The old clumps' cover was the share of ground they stood on; blades cover the
-                // ground at a higher coverage (render-engine sharpens it around one half into
-                // tufts and clearings), so its square root, in stands over a few metres.
+                // Turf is a share of ground; render-engine sharpens coverage around one half into tufts
+                // and clearings, so take its square root, in stands over a few metres.
                 let stands = 0.8 + 0.2 * noise(x, z, 5., 6103.);
                 let lush = (turf * stands).sqrt();
                 let shares = Self::shares(g.biomes[k], x, z, bank, paint);
@@ -734,12 +712,7 @@ impl Grass {
                 let near: Vec<[f64; 4]> = composed
                     .iter()
                     .copied()
-                    .filter(|area| {
-                        area[0] - COMPOSED_FEATHER <= cell[2]
-                            && area[2] + COMPOSED_FEATHER >= cell[0]
-                            && area[1] - COMPOSED_FEATHER <= cell[3]
-                            && area[3] + COMPOSED_FEATHER >= cell[1]
-                    })
+                    .filter(|area| overlaps(*area, COMPOSED_FEATHER, cell))
                     .collect();
                 // Each cell writes its own samples; the shared edges belong to the cell before.
                 let first = |at: usize| usize::from(at > 0);

@@ -962,6 +962,7 @@ mod tests {
             lods[0].levels,
             [("default".into(), 0.3), ("lod1".into(), 0.)]
         );
+        assert_eq!(lods[0].radius, 2.);
         assert_eq!(lods[0].centre, [0., 1., 0.]);
         assert_eq!(lods[0].bounds, Some([[-1., 0., -1.], [1., 2., 1.]]));
         assert!(descriptor_lods(&serde_json::json!({"lodSelection": {"metric": "x"}})).is_err());

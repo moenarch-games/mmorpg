@@ -2450,7 +2450,7 @@ pub(crate) fn placed_kit(
             CLIMBING.get(|_| climbing::placements(scenery::hosted_scenery())),
         )),
         "crag" => Ok((
-            &crag::KIT_ENTRIES,
+            &crag::OUTCROPS,
             CRAG.get(|_| crag::placements(scenery::hosted_scenery())),
         )),
         other => {

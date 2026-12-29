@@ -5,8 +5,8 @@
 //! water, and a low-poly model for every scenery prop. The native client lowers
 //! these draws to wgpu meshes; `mmorpg-wasm` exports the same draws to the
 //! browser renderer. Geometry is built once per scenery value and never copied
-//! per frame: [`StaticScene::frame`] only selects visible groups and
-//! [`StaticScene::motion`] only computes the animated parts' transforms.
+//! per frame: [`StaticScene::shown`] only tells which animated parts are drawn and
+//! [`StaticScene::motion`] only computes their transforms.
 //!
 //! [`units`] draws units under the earlier combat rules: procedural and imported
 //! figures, their poses, effects and clip choice. A fighter under the fresh rules is
@@ -619,7 +619,7 @@ impl StaticScene {
     /// The scene of `scenery` from its [`Self::skeleton`] `bytes`, without draws: no group,
     /// water or animated part carries geometry, so motion, visibility, streaming, lights and
     /// the terrain tiles (built here over the skeleton's weights) answer as [`Self::new`]'s
-    /// would, but [`Self::frame`] draws nothing static. The tiles hold no far levels or far
+    /// would, but nothing static is drawn. The tiles hold no far levels or far
     /// chunks either: such a client receives them where the scene was derived, or builds one
     /// with [`tiles::Tiles::far_level`] (#855). `None` for damaged bytes or another content
     /// revision's.
@@ -703,39 +703,6 @@ impl StaticScene {
             })
             .collect()
     }
-
-    /// Visible static draws, water and placed animated parts for one camera eye; `kits`
-    /// as for [`Self::shown`].
-    #[must_use]
-    pub fn frame(
-        &self,
-        seconds: f64,
-        animate: bool,
-        eye: [f32; 3],
-        viewer: Option<[f64; 3]>,
-        kits: Kits,
-    ) -> Vec<Draw> {
-        let mut draws: Vec<_> = self
-            .groups
-            .iter()
-            .filter(|group| group.shown(eye, kits))
-            .flat_map(|group| group.draws.iter().cloned())
-            .collect();
-        draws.extend(self.water.iter().cloned());
-        for (part, model) in self
-            .animated
-            .iter()
-            .zip(self.motion(seconds, animate))
-            .zip(self.shown(viewer, kits))
-            .filter_map(|(placed, shown)| shown.then_some(placed))
-        {
-            draws.extend(part.draws.iter().map(|draw| Draw {
-                model,
-                ..draw.clone()
-            }));
-        }
-        draws
-    }
 }
 
 fn motion(motion: Motion, t: f64, animate: bool) -> Affine {
@@ -748,11 +715,7 @@ fn motion(motion: Motion, t: f64, animate: bool) -> Affine {
             period,
             phase,
         } => {
-            let f = if animate {
-                (t / period + phase).rem_euclid(1.)
-            } else {
-                phase.rem_euclid(1.)
-            };
+            let f = (t / period + phase).rem_euclid(1.);
             let p = std::array::from_fn::<_, 3, _>(|i| start[i] + (end[i] - start[i]) * f);
             translate(p[0], p[1], p[2])
         }

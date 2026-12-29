@@ -5,12 +5,8 @@
 //! undrawn while the eye is neither in the cave nor at the lake: from anywhere else the ground
 //! hides it, yet the camera, its shadows and the water's reflections drew all of it
 //! (`docs/reviews/frame-budget/`, 14 tunnel cells of 6,528 triangles each). Presentation only.
+use crate::geometry::metres;
 use mmorpg_greyhaven::greyhaven_vale::{lake, shrine};
-
-/// Centimetres to metres.
-fn metres(cm: i32) -> f64 {
-    f64::from(cm) / 100.
-}
 
 /// The authored frame's cave beyond its mouth and first cell, to the vault's end wall: the
 /// cells there are out of sight through the mouth from above the water.

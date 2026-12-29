@@ -764,7 +764,6 @@ mod tests {
             &PartSpec {
                 name: "Ranger".into(),
                 entries: vec!["figure".into()],
-                material: false,
                 pipelines: vec!["skinned"],
                 derived: Vec::new(),
             },
