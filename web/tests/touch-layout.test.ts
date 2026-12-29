@@ -39,19 +39,19 @@ test("context buttons follow nearby loot, the Interact ladder and opponents (#12
   const door = { kind: "command" as const, command: { kind: "use-door" as const, door: 3, open: true }, label: "Open" };
 
   const idle = touchContext(pageView(testSnapshot({ ...base, entities: [playerEntity(1, [0, 90, 0])] })), { ...inputs, next: door });
-  expect(idle).toEqual({ combat: false, dead: false, weaponDrawn: false, interact: "use", label: "Open" });
+  expect(idle).toEqual({ combat: false, dead: false, weaponDrawn: false, interact: "use", label: "Open", npc: null });
   // In an arena (#551) target and attack show from the first moment, before any fight.
   const arena = touchContext(pageView(testSnapshot({ ...base, entities: [playerEntity(1, [0, 90, 0])] })), { ...inputs, arena: true });
   expect(arena).toMatchObject({ combat: true, dead: false });
   const vendor = touchContext(pageView(testSnapshot({ ...base, entities: [playerEntity(1, [0, 90, 0]), npc(8, 450), npc(7, 300)] })),
     { ...inputs, next: { kind: "talk", npc: 7, selected: false } });
-  expect(vendor).toMatchObject({ interact: "vendor", label: "Trade" });
+  expect(vendor).toMatchObject({ interact: "vendor", label: "Trade", npc: { kind: "npc", id: 7 } });
   const fight = touchContext(pageView(testSnapshot({ ...base, entities: [playerEntity(1, [0, 90, 0]), wolf, corpse, npc(8, 100)] })),
     { ...inputs, next: { kind: "talk", npc: 8, selected: false } });
   expect(fight).toMatchObject({ combat: true, interact: "loot", label: "Loot" });
   const dead = touchContext(pageView({ ...testSnapshot({ ...base, entities: [playerEntity(1, [0, 90, 0])] }),
     viewer: { ...HEALTHY_VIEWER, health: 0, dead: true } }), inputs);
-  expect(dead).toEqual({ combat: false, dead: true, weaponDrawn: false, interact: null, label: "" });
+  expect(dead).toEqual({ combat: false, dead: true, weaponDrawn: false, interact: null, label: "", npc: null });
 });
 
 test("a lifted face releases its slot; a cancelled pointer or retirement releases it retired (#485)", () => {
