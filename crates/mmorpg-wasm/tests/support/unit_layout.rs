@@ -161,7 +161,7 @@ pub fn crowd(characters: usize, frames: usize) -> LayoutRun {
         units.sample(&input).expect("sampled");
         let sampled = allocations() - before;
         let presented = units
-            .present(viewer, seconds, 1. / 60., false, 0.)
+            .present(viewer, seconds, 1. / 60., false)
             .expect("presented");
         let before = allocations();
         units.write(&presented);

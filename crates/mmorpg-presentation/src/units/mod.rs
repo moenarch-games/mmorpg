@@ -1,5 +1,5 @@
-//! Shared unit presentation (#184 part 2): procedural units and imported figures,
-//! locomotion and action poses, spell visuals and target rings, and the
+//! Shared unit presentation (#184 part 2): imported figures and procedural props, their
+//! locomotion, spell visuals and target rings, and the
 //! clip choice for imported models. Both clients feed it sampled (interpolated)
 //! units and their latest projection; each client then skins its imported models
 //! with its own provider and draws everything else exactly as returned.
@@ -3542,13 +3542,13 @@ impl UnitPresenter {
         if kind == PropKind::TrainingDummy {
             return breakables::training_target(&mut self.resources, id, root, t);
         }
-        return breakables::standing(
+        breakables::standing(
             &mut self.resources,
             id,
             root,
             kind,
             f64::from(t.half_extents[1]) / f64::from(UNITS_PER_METRE),
-        );
+        )
     }
 }
 

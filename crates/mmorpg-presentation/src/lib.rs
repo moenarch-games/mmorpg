@@ -8,8 +8,8 @@
 //! per frame: [`StaticScene::shown`] only tells which animated parts are drawn and
 //! [`StaticScene::motion`] only computes their transforms.
 //!
-//! [`units`] draws units under the earlier combat rules: procedural and imported
-//! figures, their poses, effects and clip choice. A fighter under the fresh rules is
+//! [`units`] draws units under the earlier combat rules: imported figures and procedural
+//! props, their effects and clip choice. A fighter under the fresh rules is
 //! not posed here: its skeleton and combat motions belong to `sim-fight`, and the
 //! picture takes them as given (ADR 0025, Atlas 5.2.i1914).
 //!
