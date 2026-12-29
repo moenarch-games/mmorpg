@@ -39,9 +39,11 @@ trunks are their own colliders, unchanged.
 Units are centimetres in the zone frame; yaw is degrees here (a piece's +Z, its front, turns
 toward +X), written as 65 536 per turn.
 """
-import json
 import math
 import pathlib
+
+from dressing import context, lowest, sample, write_placements
+from meadow_cover import mix, noise, unit
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 CONTEXT = ROOT / 'artifacts/wolfrun-ruins/site.json'
@@ -238,37 +240,6 @@ ROOTS = [
 OLD_GROWTH = 'greyhaven-old-growth.kit.'
 
 
-def context():
-    if not CONTEXT.exists():
-        raise SystemExit(f'{CONTEXT} is missing; export the site context first (see the docstring)')
-    return json.loads(CONTEXT.read_text())
-
-
-def sample(site, x, z):
-    """The physical ground and the drawn surface at a point, units."""
-    column = round((x - site['origin'][0]) / site['step'])
-    row = round((z - site['origin'][1]) / site['step'])
-    if not (0 <= column < site['columns'] and 0 <= row < site['rows']):
-        raise SystemExit('the site context does not cover the ruins; widen --half')
-    index = row * site['columns'] + column
-    return site['ground'][index], site['surface'][index]
-
-
-def lowest(site, centre, half_extents, yaw):
-    """The lowest ground or drawn surface under a footprint, units."""
-    c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
-    hx, hz = half_extents
-    low = None
-    steps = 6
-    for i in range(steps + 1):
-        for j in range(steps + 1):
-            x, z = -hx + 2 * hx * i / steps, -hz + 2 * hz * j / steps
-            height = min(sample(site, centre[0] + (c * x + s * z) * UNITS,
-                                centre[1] + (-s * x + c * z) * UNITS))
-            low = height if low is None else min(low, height)
-    return low
-
-
 def yaw_units(degrees):
     return round(degrees % 360 / 360 * 65536) % 65536
 
@@ -356,32 +327,6 @@ GRASS_WAY = ['greyhaven-meadow.kit.grass-dry', 'greyhaven-meadow.kit.grass-short
 FLOWERS = ['greyhaven-meadow.kit.flowers-white', 'greyhaven-meadow.kit.flowers-yellow',
            'greyhaven-meadow.kit.flowers-mixed', 'greyhaven-meadow.kit.flowers-white']
 STONES = ['river-stones.kit.bed-1', 'river-stones.kit.bed-2']
-
-
-def mix(*values):
-    """A stable 64-bit hash of integers (splitmix64 steps)."""
-    h = 0x9E3779B97F4A7C15
-    for v in values:
-        h = (h ^ (v & 0xFFFFFFFFFFFFFFFF)) * 0xBF58476D1CE4E5B9 & 0xFFFFFFFFFFFFFFFF
-        h = (h ^ (h >> 27)) * 0x94D049BB133111EB & 0xFFFFFFFFFFFFFFFF
-        h ^= h >> 31
-    return h
-
-
-def unit(*values):
-    return mix(*values) / 2 ** 64
-
-
-def noise(x, z, cell, seed):
-    """Smooth value noise in [0, 1] over cells of `cell` units."""
-    gx, gz = x / cell, z / cell
-    ix, iz = math.floor(gx), math.floor(gz)
-    fx, fz = gx - ix, gz - iz
-    sx, sz = fx * fx * (3 - 2 * fx), fz * fz * (3 - 2 * fz)
-    corner = lambda a, b: unit(seed, ix + a, iz + b)
-    top = corner(0, 0) + (corner(1, 0) - corner(0, 0)) * sx
-    bottom = corner(0, 1) + (corner(1, 1) - corner(0, 1)) * sx
-    return top + (bottom - top) * sz
 
 
 def obstacles(site):
@@ -516,15 +461,11 @@ def forest_floor(site):
 
 
 def write(placed):
-    lines = ['{', '  "version": 1,', '  "area": "wolfrun-ruins",', '  "placements": [']
-    lines += ['    ' + json.dumps(p, separators=(',', ':')) + (',' if i + 1 < len(placed) else '')
-              for i, p in enumerate(placed)]
-    lines += ['  ]', '}']
-    OUT.write_text('\n'.join(lines) + '\n')
+    write_placements(OUT, 'wolfrun-ruins', placed)
     solid = sum('collider' in p for p in placed)
     print(f'Wrote {len(placed)} placements, colliders {FIRST_COLLIDER}-'
           f'{FIRST_COLLIDER + solid - 1}, into {OUT.relative_to(ROOT)}')
 
 
 if __name__ == '__main__':
-    write(placements(context()))
+    write(placements(context(CONTEXT)))

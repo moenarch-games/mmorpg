@@ -37,6 +37,9 @@ import json
 import math
 import pathlib
 
+from dressing import context, footprint_distance, write_placements
+from meadow_cover import mix, noise, thin, unit
+
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 CONTEXT = ROOT / 'artifacts/stillwater-style/site.json'
 NATURE = ROOT / 'content/greyhaven/dressing/nature.json'
@@ -71,38 +74,6 @@ GRASS_OPEN = ['grass-short', 'grass-dry', 'grass-short', 'grass-clump']
 FLOWERS = ['flowers-white', 'flowers-yellow', 'flowers-white', 'flowers-mixed']
 FERNS = ['fern-hartstongue', 'fern-polypody', 'fern-hartstongue-small', 'fern-polypody']
 TINT = [-4, 0, 4]
-
-
-def mix(*values):
-    """A stable 64-bit hash of integers (splitmix64 steps), as `wolfrun_ruins.py`."""
-    h = 0x9E3779B97F4A7C15
-    for v in values:
-        h = (h ^ (v & 0xFFFFFFFFFFFFFFFF)) * 0xBF58476D1CE4E5B9 & 0xFFFFFFFFFFFFFFFF
-        h = (h ^ (h >> 27)) * 0x94D049BB133111EB & 0xFFFFFFFFFFFFFFFF
-        h ^= h >> 31
-    return h
-
-
-def unit(*values):
-    return mix(*values) / 2 ** 64
-
-
-def noise(x, z, cell, seed):
-    """Smooth value noise in [0, 1] over cells of `cell` units."""
-    gx, gz = x / cell, z / cell
-    ix, iz = math.floor(gx), math.floor(gz)
-    fx, fz = gx - ix, gz - iz
-    sx, sz = fx * fx * (3 - 2 * fx), fz * fz * (3 - 2 * fz)
-    corner = lambda a, b: unit(seed, ix + a, iz + b)
-    top = corner(0, 0) + (corner(1, 0) - corner(0, 0)) * sx
-    bottom = corner(0, 1) + (corner(1, 1) - corner(0, 1)) * sx
-    return top + (bottom - top) * sz
-
-
-def context():
-    if not CONTEXT.exists():
-        raise SystemExit(f'{CONTEXT} is missing; export the site context first (see the docstring)')
-    return json.loads(CONTEXT.read_text())
 
 
 class Site:
@@ -158,13 +129,7 @@ class Site:
 
     def standing(self, x, z):
         """Metres to the nearest standing footprint (negative inside one)."""
-        best = math.inf
-        for bx, bz, hx, hz in self.boxes:
-            ox, oz = abs(x - bx) - hx, abs(z - bz) - hz
-            if ox <= 0 and oz <= 0:
-                return -1
-            best = min(best, math.hypot(max(ox, 0), max(oz, 0)) / UNITS)
-        return best
+        return footprint_distance(self.boxes, x, z)
 
     def shade(self, x, z):
         """Metres to the nearest bank tree's trunk."""
@@ -219,20 +184,8 @@ def cover_candidates(site):
 
 
 def ground_cover(site):
-    candidates = cover_candidates(site)
-
-    def picked(k):
-        return [c for c in candidates if unit(3, c[0], c[1]) < c[4] * k]
-
-    low, high = 0.0, 1.0
-    if len(picked(1.0)) > BUDGET:
-        for _ in range(30):
-            mid = (low + high) / 2
-            low, high = (mid, high) if len(picked(mid)) <= BUDGET else (low, mid)
-    else:
-        low = 1.0
     out = []
-    for i, j, x, z, _, pool, flower, water in picked(low):
+    for i, j, x, z, _, pool, flower, water in thin(cover_candidates(site), BUDGET):
         if flower and unit(4, i, j) < 0.55:
             kind, scale = FLOWERS[mix(5, i, j) % len(FLOWERS)], 750 + int(unit(6, i, j) * 350)
         else:
@@ -285,16 +238,12 @@ def forest_floor(site):
 
 
 def write(placed):
-    lines = ['{', '  "version": 1,', '  "area": "stillwater-shore",', '  "placements": [']
-    lines += ['    ' + json.dumps(p, separators=(',', ':')) + (',' if i + 1 < len(placed) else '')
-              for i, p in enumerate(placed)]
-    lines += ['  ]', '}']
-    OUT.write_text('\n'.join(lines) + '\n')
+    write_placements(OUT, 'stillwater-shore', placed)
     counts = collections.Counter(p['asset'].rsplit('.', 1)[1] for p in placed)
     print(f'Wrote {len(placed)} placements into {OUT.relative_to(ROOT)}: '
           + ', '.join(f'{kind} {count}' for kind, count in sorted(counts.items())))
 
 
 if __name__ == '__main__':
-    site = Site(context())
+    site = Site(context(CONTEXT))
     write(ground_cover(site) + forest_floor(site))
