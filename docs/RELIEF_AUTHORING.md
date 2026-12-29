@@ -105,8 +105,8 @@ half-metre field changes 4,517 nodes; the scenery regression checksum becomes
 remains content revision 4, fingerprint `5738a86de795e940`, snapshot v7/command v2.
 
 The debug `relief` and `hub` camera poses show the plaza, road and building
-approaches without moving the character. Browser acceptance records screenshots
-and scene-work/flat-approach evidence under `artifacts/browser/outpost-relief-*`.
+approaches without moving the character. Browser acceptance saves them as
+`artifacts/browser/viewpoint-relief.png` and `viewpoint-hub.png`.
 Native smoke explicitly renders the same poses on the GPU; setting
 `MMORPG_SMOKE_FRAME_DIR` saves their PPM frames. Tests verify every source and
 selected node, shared WASM/grid consumption, unchanged surrounding scenery,

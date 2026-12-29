@@ -25,36 +25,16 @@ fn run_control_plane(text: &str) -> Result<Report, String> {
 
 #[test]
 fn control_plane_scenarios_match_expected_output() {
-    let mut mismatches = Vec::new();
+    let mut failures = Vec::new();
     for path in support::scenario_files("control-plane") {
         let text = std::fs::read_to_string(&path).unwrap();
         let report =
             run_control_plane(&text).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-        let actual = report.to_text();
-        let expected_path = path.with_extension("expected");
-        if support::updating() {
-            std::fs::write(&expected_path, &actual).unwrap();
-        } else {
-            let expected = std::fs::read_to_string(&expected_path).unwrap_or_default();
-            if expected != actual {
-                mismatches.push(format!(
-                    "{}\n--- expected\n{expected}--- actual\n{actual}",
-                    path.display()
-                ));
-            }
+        if let Err(error) = support::check_golden(&path, &report) {
+            failures.push(format!("{}: {error}", path.display()));
         }
-        assert!(
-            report.passed(),
-            "checked-in scenario {} must pass:\n{actual}",
-            path.display()
-        );
-        support::check_json_matches_text(&report);
     }
-    assert!(
-        mismatches.is_empty(),
-        "scenario output changed; rerun with MMORPG_SCENARIOS_UPDATE=1 if intentional:\n{}",
-        mismatches.join("\n")
-    );
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 #[test]
@@ -390,11 +370,11 @@ fn invalid_scenarios_are_rejected_at_load() {
         ),
         (
             "name = \"x\"\nzone = 1\nticks = 2\n[[bots]]\nname = \"a\"\n[[expect]]\nkind = \"event\"\nbot = \"a\"\nevent = \"error:typo\"\ntick = 1",
-            "must be damage_dealt",
+            "must be attack_performed",
         ),
         (
             "name = \"x\"\nzone = 1\nticks = 2\n[[bots]]\nname = \"a\"\n[[expect]]\nkind = \"health\"\nbot = \"a\"\nhealth = 50\nby_tick = 1",
-            "by_tick only for sees, event, unit and resource",
+            "by_tick only for sees, event, unit, resource and chat",
         ),
         (
             "name = \"x\"\nzone = 1\nticks = 2\n[[bots]]\nname = \"a\"\n[[steps]]\ntick = 0\nbot = \"a\"\naction = \"choose_class\"\nclass = \"warden\"",

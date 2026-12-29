@@ -41,7 +41,7 @@ from pathlib import Path
 from playwright.sync_api import TimeoutError as PlaywrightTimeout, expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-from harness import DIST, GPU_FLAGS, ROOT, serve_dist
+from harness import DIST, GPU_FLAGS, ROOT, frames, serve_dist
 
 ARTIFACTS = ROOT / "artifacts" / "graphics-backends"
 # WebGL 2 through ANGLE on the host's Vulkan driver, as the review and profile scripts launch it.
@@ -58,10 +58,8 @@ class GraphicsBackends(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if not (DIST / "index.html").is_file():
-            raise unittest.SkipTest("web/dist is not built: run (cd web && bun run build)")
         ARTIFACTS.mkdir(parents=True, exist_ok=True)
-        cls.server = serve_dist(DIST)
+        cls.server = serve_dist()
         cls.url = cls.server.url
         cls.playwright = sync_playwright().start()
 
@@ -95,15 +93,9 @@ class GraphicsBackends(unittest.TestCase):
         expect(page.locator(".hud")).to_be_visible()
         page.locator("#world").focus()
 
-    def frames(self, page, count=30):
-        page.evaluate("""count => new Promise(resolve => {
-          function next() { if (--count <= 0) resolve(); else requestAnimationFrame(next); }
-          requestAnimationFrame(next);
-        })""", count)
-
     def finish(self, page, name):
         """The test's screenshot and report; a page error fails it."""
-        self.frames(page)
+        frames(page, 30)
         page.screenshot(path=str(ARTIFACTS / f"{name}.png"))
         report = page.evaluate(GRAPHICS)
         self.summary[name] = report
@@ -118,9 +110,9 @@ class GraphicsBackends(unittest.TestCase):
         """W runs the character forward: the zone moves it, whatever draws it."""
         start = self.position(page)
         page.keyboard.down("KeyW")
-        self.frames(page, 60)
+        frames(page, 60)
         page.keyboard.up("KeyW")
-        self.frames(page, 10)
+        frames(page, 10)
         moved = self.position(page)
         self.assertGreater(abs(moved[0] - start[0]) + abs(moved[2] - start[2]), 100, "The character ran forward")
 
@@ -185,7 +177,7 @@ class GraphicsBackends(unittest.TestCase):
         selected = None
         for npc in npcs:
             page.evaluate("([x, y, z]) => window.__valeDebug.flyToPose([x + 3, y + 2.2, z + 3], [x, y + 1, z])", npc["at"])
-            self.frames(page, 20)
+            frames(page, 20)
             page.mouse.click(640, 360)
             try:
                 page.wait_for_function(
@@ -420,7 +412,7 @@ class GraphicsBackends(unittest.TestCase):
         expect(page.locator(".graphics-notice")).to_be_hidden(timeout=10_000)
         deadline = time.monotonic() + 30
         while self.webgl_pixels(page) <= 32 and time.monotonic() < deadline:
-            self.frames(page, 20)
+            frames(page, 20)
         report = self.finish(page, "webgl2-context-restored")
         self.assertEqual((report["backend"], report["contextLosses"]), ("webgl2", 1))
         self.assertGreater(self.webgl_pixels(page), 32, "three.js draws the world again on the restored context")

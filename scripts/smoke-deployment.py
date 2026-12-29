@@ -36,26 +36,9 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-from harness import GREYHAVEN_ZONE, ROOT, free_port
+from harness import GREYHAVEN_ZONE, ROOT, debug_directory, free_port, wait_for
 
 CTL = ROOT / "deploy" / "greyhaven" / "greyhavenctl"
-
-
-def target(directory):
-    result = subprocess.check_output(["cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"],
-                                     cwd=directory, timeout=60)
-    return Path(json.loads(result)["target_directory"]) / "debug"
-
-
-def wait_for(predicate, timeout, description):
-    deadline = time.monotonic() + timeout
-    while True:
-        value = predicate()
-        if value:
-            return value
-        if time.monotonic() >= deadline:
-            raise TimeoutError(f"timed out waiting for {description}")
-        time.sleep(0.5)
 
 
 class Instance:
@@ -151,8 +134,8 @@ def main():
                        cwd=ROOT, check=True, timeout=1800)
         subprocess.run(["cargo", "build", "--locked", "--bin", "multiplayer-setup-service"], cwd=setup,
                        check=True, timeout=600)
-    probe = target(ROOT) / "examples" / "hosted-client-probe"
-    api = target(setup) / "multiplayer-setup-service"
+    probe = debug_directory() / "examples" / "hosted-client-probe"
+    api = debug_directory(setup) / "multiplayer-setup-service"
     image = options.image or subprocess.run([str(CTL), "build"], check=True, capture_output=True, text=True,
                                             timeout=3600).stdout.strip()
 

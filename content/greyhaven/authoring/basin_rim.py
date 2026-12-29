@@ -52,14 +52,15 @@ except ImportError:  # headless export
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from hollow_cliffs import earclip, orient, check_closed, ray  # noqa: E402
+from dressing import UNITS, add_mesh, add_vines, material, review_child, review_root, write_placements  # noqa: E402
+from hollow_cliffs import (VINE_OUT, VINE_PITCH, VINE_TOP_HEIGHT, check_closed, earclip, orient, ray,  # noqa: E402
+                           smooth as smoothstep, vine_height, wave, with_area)
 
 ROOT = HERE.parents[2]
 CONTEXT = ROOT / 'artifacts/basin/context.json'
 COLLISION = ROOT / 'crates/mmorpg-greyhaven/content/collision/basin-rim.json'
 DRESSING_OUT = ROOT / 'content/greyhaven/dressing/basin-rim.json'
 NAME = 'Basin rock band (1195 part 4)'
-UNITS = 100
 FIRST_ID = 45_000
 
 # Rings this far apart along the outline (m).
@@ -137,21 +138,6 @@ CASCADE = [(-48.0, 10.35), (-46.4, 10.8), (-45.8, 4.8), (-44.0, 1.4), (-42.4, 0.
 FALL_Z = (23.0, 25.0)
 # Ivy (#621's kit) down a few climbable faces: rings (by index along the outline from its start).
 IVY_EVERY = 37
-VINE_PITCH = 2.0
-VINE_TOP_HEIGHT = 1.0
-VINE_OUT = 0.05
-
-
-def wave(*keys):
-    """A fixed, smooth pseudo-random value in [-1, 1] for these keys."""
-    a = sum(k * m for k, m in zip(keys, (2.713, 1.371, 0.719, 3.17)))
-    b = sum(k * m for k, m in zip(keys, (0.931, -2.113, 0.373, -1.57)))
-    return 0.6 * math.sin(a) + 0.4 * math.sin(b + 1.3)
-
-
-def smoothstep(a, b, x):
-    t = min(1.0, max(0.0, (x - a) / (b - a)))
-    return t * t * (3 - 2 * t)
 
 
 class Lattice:
@@ -658,9 +644,6 @@ def band_extent(rings, wide, smooth):
         for d in sorted(steps):
             if front - 4.6 <= d < front:
                 front = d
-        for d in sorted(steps, reverse=True):
-            if back < d <= back + 4.6:
-                back = d
         for d in sorted(steps):
             if back < d <= back + 4.6:
                 back = d
@@ -712,8 +695,6 @@ def skins(rings, wide, smooth):
                 row.append(-math.inf)
             elif ring.keep[k] is not None:
                 row.append(ring.keep[k])
-            elif ring.fall[k] is not None:
-                row.append(ring.hi[k] + CLEAR)
             else:
                 row.append(ring.hi[k] + CLEAR)
         need.append(row)
@@ -1045,7 +1026,7 @@ def rasterise(meshes, cell=0.25):
 
 def check(meshes, rings, lattice, lanes, cell=0.25):
     """Every stepped terrain cell in the band's reach is under its skin, and no lane or channel
-    is: returns the worst misses for the report."""
+    is: returns the worst misses, and the cells the band does not reach, for the report."""
     top = rasterise(meshes, cell)
     poking, covered = [], []
     for (cx, cz), y in top.items():
@@ -1073,9 +1054,8 @@ def check(meshes, rings, lattice, lanes, cell=0.25):
             seen.add(key)
             if key not in top and lanes.height(x, z, -0.1) is None and not in_channel(x, z) \
                     and not in_fall(x, z):
-                span = 1.0
                 if lattice.stepped(x, z):
-                    bare.append((span, x, z))
+                    bare.append((x, z))
     return sorted(poking, reverse=True), sorted(covered, reverse=True), sorted(bare, reverse=True)
 
 
@@ -1085,14 +1065,8 @@ def mesh_entry(id, grip, vertices, triangles):
     centre = [round((min(xs) + max(xs)) / 2 * UNITS), 0, round((min(zs) + max(zs)) / 2 * UNITS)]
     units = [[round(x * UNITS) - centre[0], round(y * UNITS), round(z * UNITS) - centre[2]]
              for x, y, z in vertices]
-    kept = []
-    for a, b, c in triangles:
-        u = [units[b][i] - units[a][i] for i in range(3)]
-        v = [units[c][i] - units[a][i] for i in range(3)]
-        cross = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
-        if any(cross):
-            kept.append([a, b, c])
-    return {'id': id, 'position': centre, 'vertices': units, 'triangles': kept, 'grip': grip}
+    return {'id': id, 'position': centre, 'vertices': units, 'triangles': with_area(units, triangles),
+            'grip': grip}
 
 
 def ivy(rings, groups, meshes, ids):
@@ -1153,77 +1127,32 @@ def ivy(rings, groups, meshes, ids):
 
 def write(entries, placed):
     COLLISION.write_text(json.dumps(entries, separators=(',', ':')) + '\n')
-    lines = ['{', '  "version": 1,', '  "area": "village-basin-rim",', '  "placements": [']
-    lines += ['    ' + json.dumps(p, separators=(',', ':')) + (',' if i + 1 < len(placed) else '')
-              for i, p in enumerate(placed)]
-    lines += ['  ]', '}']
-    DRESSING_OUT.write_text('\n'.join(lines) + '\n')
+    write_placements(DRESSING_OUT, 'village-basin-rim', placed)
 
 
 def review(meshes, ids, placed, lattice):
     """The Blender review collection. Game (x, y, z) metres are Blender (x, -z, y)."""
-    root = bpy.data.collections.get(NAME) or bpy.data.collections.new(NAME)
-    if root.name not in bpy.context.scene.collection.children:
-        bpy.context.scene.collection.children.link(root)
-    for child in list(root.children):
-        for obj in list(child.objects):
-            bpy.data.objects.remove(obj, do_unlink=True)
-        bpy.data.collections.remove(child)
-    for obj in list(root.objects):
-        bpy.data.objects.remove(obj, do_unlink=True)
-
-    def material(name, colour):
-        mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
-        mat.use_nodes = True
-        shader = next(n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
-        shader.inputs['Base Color'].default_value = (*colour, 1)
-        shader.inputs['Roughness'].default_value = 0.92
-        mat.diffuse_color = (*colour, 1)
-        return mat
-
-    tints = {'rock': material('Basin band climbable (1195 4)', (0.85, 0.45, 0.15)),
-             'sheer': material('Basin band sheer (1195 4)', (0.2, 0.4, 0.85))}
-    grass = material('Basin band ground (1195 4)', (0.30, 0.34, 0.22))
-    leaf = material('Basin band ivy (1195 4)', (0.15, 0.45, 0.12))
-
-    def child(label):
-        collection = bpy.data.collections.new(f'{NAME} {label}')
-        root.children.link(collection)
-        return collection
-
-    def add(collection, name, vertices, faces, mat):
-        data = bpy.data.meshes.new(name)
-        data.from_pydata([(x, -z, y) for x, y, z in vertices], [], faces)
-        data.update()
-        for polygon in data.polygons:
-            polygon.use_smooth = False
-        data.materials.append(mat)
-        obj = bpy.data.objects.new(name, data)
-        obj.color = mat.diffuse_color
-        collection.objects.link(obj)
-        return obj
+    root = review_root(NAME)
+    tints = {'rock': material('Basin band climbable (1195 4)', (0.85, 0.45, 0.15), 0.92),
+             'sheer': material('Basin band sheer (1195 4)', (0.2, 0.4, 0.85), 0.92)}
+    grass = material('Basin band ground (1195 4)', (0.30, 0.34, 0.22), 0.92)
+    leaf = material('Basin band ivy (1195 4)', (0.15, 0.45, 0.12), 0.92)
 
     cols, rows = lattice.columns, lattice.rows
     ground = [(lattice.ox + c * lattice.step, lattice.h[r * cols + c], lattice.oz + r * lattice.step)
               for r in range(rows) for c in range(cols)]
     faces = [(r * cols + c, r * cols + c + 1, (r + 1) * cols + c + 1, (r + 1) * cols + c)
              for r in range(rows - 1) for c in range(cols - 1)]
-    add(child('terrain lattice'), 'Basin terrain (4 m lattice)', ground, faces, grass)
-    band = child('segments')
+    add_mesh(review_child(root, 'terrain lattice'), 'Basin terrain (4 m lattice)', ground, faces, grass,
+             grass.diffuse_color)
+    band = review_child(root, 'segments')
     for id, grip in ids:
         vertices, triangles = meshes[id]
-        obj = add(band, f'Basin rim {id} ({grip})', vertices, triangles, tints[grip])
+        obj = add_mesh(band, f'Basin rim {id} ({grip})', vertices, triangles, tints[grip],
+                       tints[grip].diffuse_color)
         obj['collider_id'] = id
         obj['grip'] = grip
-    dressing = child('ivy')
-    for p in placed:
-        x, y, z = (v / UNITS for v in p['position'])
-        turn = p['yaw'] / 65536 * math.tau
-        height = VINE_TOP_HEIGHT if p['asset'].endswith('vine-top') else VINE_PITCH
-        sx, sz = math.cos(turn) * 0.5, -math.sin(turn) * 0.5
-        quad = [(x - sx, y, z - sz), (x + sx, y, z + sz), (x + sx, y + height, z + sz),
-                (x - sx, y + height, z - sz)]
-        add(dressing, p['id'], quad, [(0, 1, 2, 3)], leaf)
+    add_vines(review_child(root, 'ivy'), placed, vine_height, leaf, leaf.diffuse_color)
 
 
 def main():
@@ -1257,7 +1186,7 @@ def main():
         print(f'  {id} {grip:5} {span:5.1f} m  ({a.x:6.1f}, {a.z:6.1f}) -> ({b.x:6.1f}, {b.z:6.1f})')
     print(f'terrain over the skin: {len(poking)} cells, worst {poking[:3]}')
     print(f'skin over keep-clear ground: {len(covered)} cells, worst {covered[:3]}')
-    print(f'stepped cells the band misses: {len(bare)}, worst {bare[:3]}')
+    print(f'stepped cells the band misses: {len(bare)}, such as {bare[:3]}')
     if bpy is not None:
         review(meshes, ids, placed, lattice)
     return meshes, rings

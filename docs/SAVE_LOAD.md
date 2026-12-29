@@ -78,8 +78,7 @@ fences a superseded page. Commits happen every 150 ticks, never per frame.
 and WASM module: mouse/keyboard/touch rotation, rendered front/reset parity, pointer
 cancellation, entering the world, moving, jumping, orbiting, leaving and re-entering,
 denied storage, character creation, and mobile layout. It checks that leaving stores the
-character, that re-entry resumes it where it left and that no save controls claim to
-persist world progress, and it
+character and that re-entry resumes it where it left, and it
 retains screenshots and a JSON error report under `artifacts/browser`.
 
 Build `web/` first, then install the optional runner:

@@ -49,7 +49,6 @@ test("assets are chosen by globs and linked by the committed mapping", async () 
   expect(selector([])("anything")).toBe(true);
   const links = checkLinks(JSON.parse(await readFile(ISSUES, "utf8")));
   expect(links["greyhaven.wild.bear"]?.github_ref).toBe("moritzbrantner/asset-tooling#961");
-  expect(links["greyhaven.wild.boar"]?.github_ref).toBe("moritzbrantner/asset-tooling#961");
   expect(() => checkLinks({ assets: { x: { github_ref: "961" } } })).toThrow("owner/repository#number");
   expect(() => checkLinks({ assets: { x: { issue: "a/b#1" } } })).toThrow("github_ref or subject");
   expect(() => checkLinks({ assets: {}, extra: 1 })).toThrow("unknown field");

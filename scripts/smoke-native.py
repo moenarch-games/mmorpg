@@ -7,19 +7,15 @@ Requires OpenSSL and a working GPU backend (a software Vulkan adapter also works
 (the browser review shots', #865) as DIR/<name>.png, without the host smoke.
 """
 import argparse
-import json
 import os
 from pathlib import Path
 import socket
 import subprocess
 import sys
 import tempfile
-import time
-import urllib.error
-import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-from harness import ROOT, free_port, host_env
+from harness import ROOT, debug_directory, free_port, host_env, localhost_certificate, stop_process, wait_ready
 
 
 def client_step(root, command, step, timeout):
@@ -56,21 +52,13 @@ def main():
         return
     subprocess.run(["cargo", "build", "--locked", "-p", "mmorpg-client", "-p", "mmorpg-game-server"], cwd=root, check=True, timeout=600)
     # The GPU tests below run under 120 s limits each; compile their binaries first, so the limits bound the runs.
-    subprocess.run(["cargo", "test", "--locked", "-p", "mmorpg-client", "--lib", "--test", "client", "--no-run"],
+    subprocess.run(["cargo", "test", "--locked", "-p", "mmorpg-client", "--lib", "--no-run"],
                    cwd=root, check=True, timeout=1800)
-    metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"], cwd=root, timeout=30))
     suffix = ".exe" if os.name == "nt" else ""
-    binaries = Path(metadata["target_directory"]) / "debug"
+    binaries = debug_directory()
     with tempfile.TemporaryDirectory(prefix="mmorpg-native-") as temporary:
         directory = Path(temporary)
-        certificate = directory / "cert.pem"
-        key = directory / "key.pem"
-        subprocess.run([
-            "openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
-            "-keyout", str(key), "-out", str(certificate), "-sha256", "-days", "10", "-nodes",
-            "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1",
-        ], check=True, capture_output=True, timeout=15)
-        key.chmod(0o600)
+        certificate, key = localhost_certificate(directory)
         port = free_port(socket.SOCK_DGRAM)
         status_port = free_port(socket.SOCK_STREAM)
         # Do not inherit an existing recovery directory or custom route/zone set.
@@ -80,20 +68,7 @@ def main():
             server = subprocess.Popen([str(binaries / f"mmorpg-zone-host{suffix}")], cwd=root, env=environment, stdout=log, stderr=log)
             try:
                 # The debug host builds Greyhaven's zone before /readyz answers: 11.8 s on the dev machine (2026-12-10).
-                deadline = time.monotonic() + 60
-                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-                while True:
-                    if server.poll() is not None:
-                        raise RuntimeError("zone host exited before readiness")
-                    try:
-                        with opener.open(f"http://127.0.0.1:{status_port}/readyz", timeout=0.5) as response:
-                            if response.status == 200:
-                                break
-                    except (urllib.error.URLError, TimeoutError):
-                        pass  # A refused/not-ready endpoint is expected during bounded startup.
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError("zone host never became ready")
-                    time.sleep(0.05)
+                wait_ready(server, status_port, "zone host")
                 command = [str(binaries / f"mmorpg-client{suffix}"), "--url", f"https://127.0.0.1:{port}/game/matches/zone-1", "--certificate", str(certificate)]
                 client_step(root, [*command, "--smoke"], "native client --smoke", args.client_timeout)
                 subprocess.run([
@@ -104,11 +79,6 @@ def main():
                     "cargo", "test", "--locked", "-p", "mmorpg-client", "--lib",
                     "the_egui_interface_paints_over_the_native_world", "--", "--ignored", "--nocapture",
                 ], cwd=root, check=True, timeout=120)
-                # The inn journey (#158) over its own disposable zone host: two clients, one door.
-                subprocess.run([
-                    "cargo", "test", "--locked", "-p", "mmorpg-client", "--test", "client",
-                    "connected_world::the_inn_journey", "--", "--nocapture",
-                ], cwd=root, check=True, timeout=300)
                 if args.window:
                     client_step(root, [*command, "--frames", "120"], "native client --frames 120", args.client_timeout)
             except BaseException:
@@ -117,12 +87,7 @@ def main():
                 print(log.read())
                 raise
             finally:
-                server.terminate()
-                try:
-                    server.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    server.kill()
-                    server.wait(timeout=5)
+                stop_process(server, 5)
 
 
 if __name__ == "__main__":

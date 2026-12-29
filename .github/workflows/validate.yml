@@ -202,14 +202,9 @@ jobs:
               return re.fullmatch(expression, path) is not None
 
           def included(value, patterns):
-              selected = False
-              for pattern in patterns:
-                  negative = pattern.startswith("!")
-                  if matches(value, pattern[1:] if negative else pattern):
-                      selected = not negative
-              return selected
+              return any(matches(value, pattern) for pattern in patterns)
 
-          specs = {'studio-frontend': {'paths': ['crates/mmorpg-world-studio/frontend/**', 'crates/production-studio/frontend/**', 'crates/production-studio/fixtures/textures/**', '.github/workflows/validate.yml']}, 'pages-validation': {'types': ['opened', 'synchronize', 'reopened', 'labeled', 'unlabeled'], 'paths': ['web/**', 'content/**', 'fixtures/protocol/session-frames-v3.hex', 'fixtures/scenery/**', 'crates/mmorpg-core/**', 'crates/mmorpg-greyhaven/**', 'crates/mmorpg-protocol/**', 'crates/mmorpg-wasm/**', 'crates/mmorpg-local-host/**', 'crates/mmorpg-control-plane/**', 'crates/mmorpg-scenery/**', 'crates/sim-foundation/**', 'crates/sim-movement/**', 'crates/sim-combat/**', 'crates/mmorpg-presentation/**', 'crates/mmorpg-client-model/**', 'crates/mmorpg-characters/**','Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'scripts/smoke-browser.py', 'scripts/bundles*.json', '.github/workflows/pages.yml']}}
+          specs = {'studio-frontend': {'paths': ['crates/mmorpg-world-studio/frontend/**', 'crates/production-studio/frontend/**', 'crates/production-studio/fixtures/textures/**', '.github/workflows/validate.yml']}, 'pages-validation': {'paths': ['web/**', 'content/**', 'fixtures/protocol/session-frames-v3.hex', 'fixtures/scenery/**', 'crates/mmorpg-core/**', 'crates/mmorpg-greyhaven/**', 'crates/mmorpg-protocol/**', 'crates/mmorpg-wasm/**', 'crates/mmorpg-local-host/**', 'crates/mmorpg-control-plane/**', 'crates/mmorpg-scenery/**', 'crates/sim-foundation/**', 'crates/sim-movement/**', 'crates/sim-combat/**', 'crates/mmorpg-presentation/**', 'crates/mmorpg-client-model/**', 'crates/mmorpg-characters/**','Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'scripts/smoke-browser.py', 'scripts/bundles*.json', '.github/workflows/pages.yml']}}
           pr = os.environ["GITHUB_EVENT_NAME"] in ("pull_request", "merge_group")
           event = json.loads(os.environ.get("PR_EVENT", "{}"))
           paths = []

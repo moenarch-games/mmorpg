@@ -51,7 +51,6 @@ permissions:
 
 jobs:
   build:
-    if: (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'browser-evidence' || github.event.label.name == 'full-validation'
     runs-on: ubuntu-latest
     # Browser acceptance runs only when `browser-evidence` asks for it, not under full validation (owner
     # decision 2026-11-23, #1130): hosted runners have no GPU, and on the software renderer the suite does not
@@ -72,27 +71,10 @@ jobs:
           # Main's runs save it. A pull request's or queue entry's own 750 MB copy reaches no other ref
           # and pushed main's caches out of the repository's 10 GB (#1417).
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # The prebuilt CLI must match the Rust crate resolved in Cargo.lock.
-      - name: Resolve wasm-bindgen version from Cargo.lock
-        id: wasm_bindgen_version
-        run: |
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import tomllib
-          with open("Cargo.lock", "rb") as lock_file:
-              packages = tomllib.load(lock_file)["package"]
-          versions = [package["version"] for package in packages if package["name"] == "wasm-bindgen"]
-          if len(versions) != 1:
-              raise SystemExit(f"Expected exactly one wasm-bindgen version, got {len(versions)}")
-          print(f"version={versions[0]}")
-          PY
-      - name: Install matching wasm-bindgen CLI
-        uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
-        with:
-          tool: wasm-bindgen@${{ steps.wasm_bindgen_version.outputs.version }}
-      - name: Install Bun
+      - name: Install the wasm-bindgen CLI and Bun
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
-        run: scripts/ci-install-bun.sh
+        run: scripts/ci-install-wasm-bindgen.sh && scripts/ci-install-bun.sh
       # Validate's seed-asset-cache job saves web/node_modules per lockfile on main (#1417), so an
       # unchanged lockfile skips rebuilding the `@moritzbrantner/maps` git dependency.
       - name: Restore web dependencies

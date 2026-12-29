@@ -171,15 +171,6 @@ impl Sight {
                     lands_in: contact,
                     ability: None,
                 }),
-                ZoneEvent::SwingBegan {
-                    source: source @ EntityRef::Creature(_),
-                    startup,
-                    ..
-                } => Some(Began {
-                    source,
-                    lands_in: u16::from(startup),
-                    ability: None,
-                }),
                 ZoneEvent::CastStarted {
                     source: source @ EntityRef::Creature(_),
                     ability,

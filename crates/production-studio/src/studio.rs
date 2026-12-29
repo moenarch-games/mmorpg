@@ -84,7 +84,7 @@ pub struct Studio {
     github: Option<Linking>,
 }
 
-fn random_hex(bytes: usize) -> std::io::Result<String> {
+pub(crate) fn random_hex(bytes: usize) -> std::io::Result<String> {
     let mut random = vec![0_u8; bytes];
     getrandom::fill(&mut random).map_err(std::io::Error::other)?;
     Ok(random.iter().map(|b| format!("{b:02x}")).collect())
@@ -319,18 +319,22 @@ impl Studio {
     /// Checks every byte reference of `manifest` against the stored bytes.
     fn verify(&self, project: &str, manifest: &Manifest) -> Result<(), Refusal> {
         for reference in manifest.references() {
-            let bytes = match self.blob(project, &reference.sha256) {
-                Err(Refusal::NotFound) => return Err(Refusal::Missing(reference.sha256.clone())),
-                other => other?,
-            };
-            if bytes.len() as u64 != reference.bytes {
-                return Err(Refusal::Invalid(format!(
-                    "{} is {} bytes, not {}",
-                    reference.name,
-                    bytes.len(),
-                    reference.bytes
-                )));
-            }
+            self.stored(project, &reference.name, &reference.sha256, reference.bytes)?;
+        }
+        Ok(())
+    }
+
+    /// Checks that the bytes `name` refers to are stored, unaltered and of the declared length.
+    fn stored(&self, project: &str, name: &str, sha: &Sha256, length: u64) -> Result<(), Refusal> {
+        let bytes = match self.blob(project, sha) {
+            Err(Refusal::NotFound) => return Err(Refusal::Missing(sha.clone())),
+            other => other?,
+        };
+        if bytes.len() as u64 != length {
+            return Err(Refusal::Invalid(format!(
+                "{name} is {} bytes, not {length}",
+                bytes.len()
+            )));
         }
         Ok(())
     }
@@ -448,16 +452,10 @@ impl Studio {
             }
         }
         self.change(project, |log, instance| {
-            log.decide(actor, now, task, revision, verdict, note)?;
-            let decision = log
-                .task(task)
-                .and_then(|current| current.decisions.last())
-                .cloned();
-            if let Some(decision) = decision {
-                self.queue_notice(instance, project, log, task, now, |id, subject| {
-                    github::decision_body(id, subject, &decision)
-                });
-            }
+            let decision = log.decide(actor, now, task, revision, verdict, note)?;
+            self.queue_notice(instance, project, log, task, now, |id, subject| {
+                github::decision_body(id, subject, &decision)
+            });
             Ok(())
         })?;
         self.wake_github();
@@ -661,21 +659,8 @@ impl Studio {
     ) -> Result<bool, Refusal> {
         require(actor, Role::Producer, "only producers set references")?;
         check_reference_name(name)?;
-        let bytes = match self.blob(project, &request.sha256) {
-            Err(Refusal::NotFound) => {
-                self.read(project, |_| ())?;
-                return Err(Refusal::Missing(request.sha256));
-            }
-            other => other?,
-        };
-        if bytes.len() as u64 != request.bytes {
-            return Err(Refusal::Invalid(format!(
-                "{} holds {} bytes, {} declared",
-                request.sha256,
-                bytes.len(),
-                request.bytes
-            )));
-        }
+        self.read(project, |_| ())?;
+        self.stored(project, name, &request.sha256, request.bytes)?;
         self.change(project, |log, _| {
             log.set_reference(actor, now, name, request)
         })

@@ -12,9 +12,7 @@ fixture's `hydrology.waters`, the volumes the rules swim in) and nowhere else:
   window's edge, adopted refinements) keep their height, and the change ramps out round them.
 
 It only lowers ground inside the water and only raises ground beside it, so it never fills one
-water's bed with another's bank. It also bakes Water v2's per-vertex inputs from the channel:
-red, the current's share of the fastest current; green, the foam allowance (riffles, rapids, the
-shallow edge). Deterministic: numpy on the fixture's grid, no randomness but name hashes.
+water's bed with another's bank. Deterministic: numpy on the fixture's grid, no randomness but name hashes.
 """
 
 from __future__ import annotations
@@ -139,36 +137,11 @@ def repair_edges(doc: dict, out: np.ndarray, heights: np.ndarray, spec: dict, we
     return low
 
 
-def with_water_overrides(doc: dict, spec: dict) -> dict:
-    """`doc` with the spec's `waters` overrides (#1598, candidate 3): a water's `surfaceCm` (the
-    brook's level, which a candidate build takes from the candidate's `world.json` too) and
-    `bedReachAboveM` (how far above its surface ground may still be carved as its bed: the
-    accepted ground beside a lowered brook stands above its new level)."""
-    overrides = spec.get("waters", {})
-    if not overrides:
-        return doc
-    unknown = set(overrides) - {water["name"] for water in doc["hydrology"]["waters"]}
-    if unknown:
-        raise ValueError(f"channel.waters names unknown waters: {sorted(unknown)}")
-    waters = []
-    for water in doc["hydrology"]["waters"]:
-        change = overrides.get(water["name"], {})
-        if "surfaceCm" in change:
-            water = water | {"surface": change["surfaceCm"]}
-        if "bedReachAboveM" in change:
-            water = water | {"bedReachAboveM": change["bedReachAboveM"]}
-        waters.append(water)
-    return doc | {"hydrology": doc["hydrology"] | {"waters": waters}}
-
-
-def carve(doc: dict, heights: np.ndarray, spec: dict,
-          kept_extra: np.ndarray | None = None) -> tuple[np.ndarray, dict, np.ndarray, np.ndarray]:
+def carve(doc: dict, heights: np.ndarray, spec: dict) -> tuple[np.ndarray, dict, np.ndarray]:
     """The channel stage over `heights` (cm, the window's grid after erosion): the new heights,
-    a report, Water v2's per-sample (current, foam) inputs as uint8 `[rows, columns, 2]` and the
-    mask of the samples it moved."""
+    a report and the mask of the samples it moved."""
     w = doc["window"]
     rows, columns, step = w["rows"], w["columns"], w["step"]
-    doc = with_water_overrides(doc, spec)
     xs = w["origin"][0] + np.arange(columns)[None, :] * step + np.zeros((rows, 1))
     zs = w["origin"][1] + np.arange(rows)[:, None] * step + np.zeros((1, columns))
     rules = np.asarray(doc["layers"]["rules"], dtype=np.int64).reshape(rows, columns)
@@ -177,8 +150,6 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
     for name in spec["keep"]:
         kept |= (rules >> bit[name]) & 1 == 1
     kept[0, :] = kept[-1, :] = kept[:, 0] = kept[:, -1] = True
-    if kept_extra is not None:
-        kept |= kept_extra
     # Structures and collision geometry by their own footprints and a margin, not by the
     # coarser `structure`/`mesh` locks (their boxes grown by 4 m cover the whole brook): what
     # stands on the ground keeps it. Under the water itself nothing stands on the ground, so the
@@ -247,9 +218,6 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
     wet = np.zeros((rows, columns), dtype=bool)  # inside some water's footprint
     under = np.zeros((rows, columns), dtype=bool)  # under some water (its own footprint)
     courses, ellipses = [], []  # the shaped waters' footprints
-    current = np.zeros((rows, columns))
-    foam = np.zeros((rows, columns))
-    fastest = max((wa["channel"]["current"] for wa in doc["hydrology"]["waters"] if "channel" in wa), default=1)
     report = {"waters": [], "skipped": []}
 
     for water in doc["hydrology"]["waters"]:
@@ -290,8 +258,7 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
             bed = surface - (edge + (deep * shoal - edge) * (1 - t ** 2))
             # Only ground near the water's level is bed: a sample high above it is the wall of a
             # ravine the channel runs in, and cutting it down would widen the ravine.
-            reach_above = water.get("bedReachAboveM", spec["bedReachAboveM"])
-            bed_ground = inside & (heights[box] <= surface + reach_above * 100)
+            bed_ground = inside & (heights[box] <= surface + spec["bedReachAboveM"] * 100)
             target = np.full(d.shape, np.inf)
             target[bed_ground] = bed[bed_ground]
             # Past the bed the bank stands above the surface at once and rises to the freeboard.
@@ -309,17 +276,6 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
             sub_wet = wet[box]
             wet[box] = sub_wet | inside | in_water
             under[box] = under[box] | in_water
-            # Water v2: the current is fastest on the centre line and over riffles; foam where
-            # the water is shallow and fast, and at the channel's ends, where it falls into the
-            # next reach or a lake.
-            speed = ch["current"] / fastest * (0.55 + 0.45 * np.clip(1 - (d / half) ** 2, 0, 1)) * (1 + 0.3 * riffle)
-            ends = np.minimum(along, length - along)
-            rapids = np.clip(1 - ends / (bank_cfg["reachM"] * 100 * 2), 0, 1) * (ch["current"] / fastest)
-            froth = np.clip(0.55 * riffle * riffle_cfg["amplitude"] * 2 + 0.6 * rapids
-                            + 0.35 * np.clip((d / half - 0.75) / 0.25, 0, 1), 0, 1)
-            sub_c, sub_f = current[box], foam[box]
-            current[box] = np.where(in_water, np.maximum(sub_c, np.clip(speed, 0, 1)), sub_c)
-            foam[box] = np.where(in_water, np.maximum(sub_f, froth), sub_f)
             courses.append((pts, half))
             report["waters"].append({"name": name, "kind": "channel", "surfaceCm": surface,
                                      "halfWidthCm": half, "bedHalfWidthCm": bed_half,
@@ -328,7 +284,7 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
                                      "riffleWavelengthM": round(wavelength / 100, 1),
                                      "lengthM": round(length / 100)})
         else:
-            lake_cfg = spec.get("lakes", {}).get(name, spec.get("lakeDefault"))
+            lake_cfg = spec.get("lakes", {}).get(name)
             if lake_cfg is None:
                 report["skipped"].append(name)
                 continue
@@ -366,8 +322,6 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
             raise_to[box] = np.maximum(raise_to[box], need)
             wet[box] = wet[box] | inside
             under[box] = under[box] | inside
-            sub_f = foam[box]
-            foam[box] = np.where(inside, np.maximum(sub_f, 0.25 * np.clip(1 - inward / shelf, 0, 1)), sub_f)
             ellipses.append(((cx, cz), (rx, rz)))
             if lake_cfg.get("rampFromKept", True) is False:
                 # A bowl falls straight to what it keeps (the plaza) instead of ramping out round it.
@@ -386,8 +340,6 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
         near = np.isfinite(lower) & (d < radius)
         share = np.clip(2 - 2 * d / radius, 0, 1)
         lower[near] = lower[near] + (np.maximum(lower[near], floor) - lower[near]) * share[near]
-        current[near] = np.minimum(current[near] * 1.2, 1)
-        foam[near] = np.maximum(foam[near], 0.6 * share[near])
 
     def stands_in_water(site) -> bool:
         (x0, z0), (x1, z1) = site["footprint"]
@@ -487,7 +439,4 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
     report["movedUnderRule"] = {name: int(np.count_nonzero((change != 0) & ((rules >> b) & 1 == 1)))
                                 for name, b in sorted(bit.items())
                                 if np.count_nonzero((change != 0) & ((rules >> b) & 1 == 1))}
-    water_v2 = np.zeros((rows, columns, 2), dtype=np.uint8)
-    water_v2[..., 0] = np.rint(np.clip(current, 0, 1) * 255).astype(np.uint8)
-    water_v2[..., 1] = np.rint(np.clip(foam, 0, 1) * 255).astype(np.uint8)
-    return out, report, water_v2, (change != 0)
+    return out, report, (change != 0)

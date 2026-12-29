@@ -16,15 +16,12 @@ import socket
 import subprocess
 import sys
 import tempfile
-import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-from harness import ROOT, SOFTWARE_GL_FLAGS, free_port, serve_dist
+from harness import ROOT, SOFTWARE_GL_FLAGS, free_port, serve_dist, start_process, wait_ready
 HELPERS = runpy.run_path(str(ROOT / "scripts" / "smoke-browser-online.py"))
 ARTIFACTS = ROOT / "artifacts" / "browser-battle-royale"
 SOURCE = "window.__valeDebug.worldSource()"
@@ -81,28 +78,8 @@ def run(host_binary: Path):
                            BATTLE_ROYALE_STATUS_PORT=str(status_port), BATTLE_ROYALE_CERT_PEM=str(certificate),
                            BATTLE_ROYALE_KEY_PEM=str(key), BATTLE_ROYALE_ROUTE_PREFIX="/game",
                            BATTLE_ROYALE_RECONNECT_GRACE_TICKS="300", BATTLE_ROYALE_DRAIN_GRACE_MS="0")
-        log = cleanup.enter_context((ARTIFACTS / "host.log").open("w"))
-        host = subprocess.Popen([str(host_binary.resolve())], env=environment, stdout=log, stderr=subprocess.STDOUT)
-        def stop():
-            if host.poll() is None:
-                host.terminate()
-                try:
-                    host.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    host.kill()
-                    host.wait()
-        cleanup.callback(stop)
-        deadline = time.monotonic() + 30
-        while True:
-            if host.poll() is not None:
-                raise RuntimeError("Battle Royale host exited; see artifacts/browser-battle-royale/host.log")
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{status_port}/readyz", timeout=1):
-                    break
-            except (urllib.error.URLError, OSError):
-                if time.monotonic() > deadline:
-                    raise RuntimeError("Battle Royale host did not become ready") from None
-                time.sleep(.1)
+        host = start_process(cleanup, ARTIFACTS, "host", [str(host_binary.resolve())], environment)
+        wait_ready(host, status_port, "Battle Royale host (log artifacts/browser-battle-royale/host.log)")
         server = serve_dist()
         cleanup.callback(lambda: (server.shutdown(), server.server_close(), server.thread.join()))
         route = f"https://127.0.0.1:{transport_port}/game/matches/br-0000000000000001"

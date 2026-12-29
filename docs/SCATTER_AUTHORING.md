@@ -106,8 +106,8 @@ mask edits cannot reuse geometry under an unchanged gameplay revision. Older
 scenery exports fail closed; gameplay snapshot/command wire stays v7/v2.
 Native static props remain instanced boxes; browser grass joins the existing
 chunk/colour/distance batches. The debug `grass` camera shows the western
-clearing without moving the player. Browser acceptance saves its frame and
-bounded scene-work evidence under `artifacts/browser/outpost-grass-*`.
+clearing without moving the player. Browser acceptance saves its frame as
+`artifacts/browser/viewpoint-grass.png`.
 
 The authoring captures and adoption checksums above describe revision 4. Corpse
 loot activation (revision 5), class abilities (revision 6), equipment

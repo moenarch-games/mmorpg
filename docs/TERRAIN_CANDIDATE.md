@@ -129,14 +129,12 @@ A spec names its fine blocks in a `fine` section:
 "fine": {
   "subdivision": 4,
   "taperSamples": 2,
-  "source": "amplified",
   "blocks": [{ "zoneCell": [503, 417], "cells": [5, 5] }]
 }
 ```
 
-`source: "amplified"` keeps worldgen's amplified detail over the candidate's coarse ground. The
-amplified subdivision must be a multiple of the fine one. `source: "coarse"` starts the blocks flat
-on the coarse ground, for a later stage to shape. With fine blocks, `candidate.bin` is `MMTC`
+The blocks keep worldgen's amplified detail over the candidate's coarse ground. The
+amplified subdivision must be a multiple of the fine one. With fine blocks, `candidate.bin` is `MMTC`
 version 2: version 1's block and offsets, then the patches. `candidate.json` reports their size
 (`checks.fine`), and `--verify` checks that the candidate build's terrain holds each patch as
 written (`finePatchesInTheBuild`). The fixture export lists a build's patches in
@@ -176,7 +174,7 @@ extend the bake:
 - `keepAdopted`: erosion fades out over `protectionRamp` samples towards every adopted
   refinement's block and leaves the block itself alone, so the ground the owner already approved
   (Delving Heights) is not eroded again. Its water was exact when it was baked, so the channel
-  stage still shapes it unless `channel.keepAdopted` is set.
+  stage still shapes it.
 - `channel`: after erosion, `channel.py` shapes the ground under and beside the zone's own water
   volumes (the fixture's `hydrology.waters`):
   - A channel gets a carved bed, shallow at the edge and deepest on the centre line (`depth`),
@@ -227,11 +225,6 @@ Delving Heights as its base, so the build applies the two in order, and `--check
 compares each refinement with the ground before it and the ground through it (the fixture
 exporter's `before=NAME` and `through=NAME`).
 
-The stage also bakes Water v2's per-vertex inputs, `water-v2.bin` (`MMWV` version 1, the block as
-in `candidate.bin`, then a byte of current and a byte of foam allowance per sample) and
-`maps/water-v2.png` (red current, green foam). The candidate file carries heights only, so no
-build reads it yet; a water mesh that samples it at its vertices is the follow-up.
-
 `cargo run --release -p mmorpg-core --example water_survey -- --json OUT.json` measures every water
 volume against the ground under it (centre and edge depth, bank height past the edge); in a
 candidate build it surveys the candidate.
@@ -261,8 +254,7 @@ also changes what stands on the ground. Three more spec sections:
   cave); a lake with `fill` is filled up to its bowl where it lay deeper, and with
   `rampFromKept: false` falls straight to what it keeps; `overWater` structures (the lakeshore
   dock on its piles) do not hold the floor under them up; `noMargin` structures (walls on a
-  plaza's edge) take no footprint margin; `waters` overrides a water's `surfaceCm` or
-  `bedReachAboveM`.
+  plaza's edge) take no footprint margin.
 
 A candidate build reads `world.json`, `dressing.json` and `collision.json` beside its
 `candidate.bin` (`mmorpg-core`'s `build.rs`, `greyhaven_vale/candidate.rs`): the brook's level

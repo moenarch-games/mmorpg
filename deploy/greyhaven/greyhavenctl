@@ -394,8 +394,6 @@ diagnose() {
       say "Hint: the database schema does not match this release; run 'greyhavenctl migrate' (or restore the backup taken before an upgrade to roll back)." ;;
     *"run the upgrade step"*)
       say "Hint: another release saved this world. Run 'greyhavenctl backup', 'migrate' and 'upgrade' for this release, or set MMORPG_IMAGE back to the release that saved it (docs/DEPLOYMENT.md#upgrade-and-rollback)." ;;
-    *"journal holds"*)
-      say "Hint: the world's journal ends past its checkpoint; only the release that wrote it may replay it. Start that release once and stop it gracefully, then upgrade." ;;
     *"checkpoint"* | *"object"* | *"S3"* | *"s3"*)
       say "Hint: the checkpoint store (RustFS) failed; check 'greyhavenctl status' and the objects container." ;;
     *"db error"* | *"connect"* | *"standby"* | *"replication"*)

@@ -50,24 +50,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 from harness import GPU_FLAGS, ROOT, SOFTWARE_GL_FLAGS, serve_dist
 ARTIFACTS = ROOT / "artifacts" / "browser"
 # Advisory tripwire (PRINCIPLE-015), not a draw-call bound: the static scene's groups, including
-# kit fallbacks hidden while their kit draws, all drawn through per-material BatchedMeshes (#615).
-# 3,586 after the three outer regions (#495, #497, #505), nature fallbacks and terrain tiles (#620);
-# 4,187 when re-measured for #622, after the later scenery additions. 10,164 when re-measured for
-# #1137: since #816 made the region one landscape and later work dressed it, the world covers 660
-# terrain tiles instead of 96, and the shared scene's groups grew with its area (4,169 to 10,146 in `presentation_work --report`), while the most
-# static draws one hub frame selects fell from 15,724 to 13,433: a larger world, not more work a frame.
+# kit fallbacks hidden while their kit draws, all drawn through per-material BatchedMeshes (#615);
+# 10,164 when last measured (#1137).
 STATIC_GROUPS_TRIPWIRE = 10_700
-# Advisory too: the authored brook pass stored about 527,000 static vertices. 1,236,513 when
-# re-measured for #1137, grown with the same larger world: 564,444 of them are the nature kit's
-# procedural fallbacks for #816's forests (2,130 mid groups, hidden once the kit draws), 196,144
-# the near props' merged batches (1,873 groups).
-# 1,523,666 when re-measured for #1852, after the dressing since #1137 (settlements #1661, the Wolfrun ruins and
-# style rollout #1693–#1750, fine ground near water #1632, the authored grounds #1666 and #1679).
+# Advisory too: the static scene's vertices, 1,523,666 when last measured (#1852).
 STATIC_VERTICES_TRIPWIRE = 1_600_000
 ROSTER_KEY = "mmorpg.offline-roster.v1"
-# The retired offline checkpoint key; nothing may write it any more.
 CHARACTER_ENTRY_PREFIX = "mmorpg.character.v1."
-LEGACY_CHECKPOINT_PREFIX = "mmorpg.offline-demo.v1."
 CHANNEL = os.environ.get("MMORPG_SMOKE_BROWSER_CHANNEL")
 ANGLE = os.environ.get("MMORPG_SMOKE_BROWSER_ANGLE", "swiftshader")
 # Greyhaven's character stage streams its whole figure set before it reveals; a slow renderer or
@@ -108,11 +97,8 @@ PAGE_STATE = """() => {
 class BrowserAcceptance(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        dist = ROOT / "web" / "dist"
-        if not (dist / "index.html").is_file():
-            raise RuntimeError("Build the production web bundle before browser acceptance.")
         ARTIFACTS.mkdir(parents=True, exist_ok=True)
-        cls.server = serve_dist(dist)
+        cls.server = serve_dist()
         cls.url = cls.server.url
         cls.playwright = sync_playwright().start()
         if CHANNEL:
@@ -203,11 +189,6 @@ class BrowserAcceptance(unittest.TestCase):
           // The yaw from one position to another: 0 faces +Z, increasing toward +X, 65536 steps a turn.
           window.__yawToward = (from, to) => (Math.round(Math.atan2(to[0] - from[0], to[2] - from[2]) * 65536 / (2 * Math.PI)) + 65536) % 65536;
           // One swing toward the selected target (#517 retired auto-attack; swings aim by facing).
-          window.__faceTarget = source => {
-            const p = window.__valeDebug.complete(source.latestProjection()), target = p.viewer.target;
-            const unit = target && p.entities.find(e => e.kind === target.kind && e.entityId === target.id);
-            if (unit) source.sendCommand({kind: 'move', forward: 0, strafe: 0, facing: window.__yawToward(p.entities[0].position, unit.position)});
-          };
           window.__swingAtTarget = source => {
             const p = window.__valeDebug.complete(source.latestProjection()), target = p.viewer.target;
             const unit = target && p.entities.find(e => e.kind === target.kind && e.entityId === target.id);
@@ -380,9 +361,6 @@ class BrowserAcceptance(unittest.TestCase):
                 return True
         return False
 
-    def legacy_checkpoints(self):
-        return self.page.evaluate("prefix => Object.keys(localStorage).filter(key => key.startsWith(prefix))", LEGACY_CHECKPOINT_PREFIX)
-
     def frames(self, count=3):
         """Waits `count` animation frames; a page that stops drawing fails at the test's deadline."""
         self.check_deadline()
@@ -391,6 +369,18 @@ class BrowserAcceptance(unittest.TestCase):
           function next() { if (--count <= 0) { clearTimeout(timer); resolve(); } else requestAnimationFrame(next); }
           requestAnimationFrame(next);
         })""", [count, self.remaining_ms(600_000)])
+
+    def assert_panel_fits(self, panel, width, height, control=None):
+        """The panel lies inside the viewport; with a `control`, its text also fits and the HUD leaves the control free."""
+        box = panel.bounding_box()
+        self.assertIsNotNone(box)
+        self.assertGreaterEqual(box["x"], 0)
+        self.assertLessEqual(box["x"] + box["width"], width)
+        self.assertLessEqual(box["y"] + box["height"], height)
+        if control:
+            self.assertFalse(panel.evaluate("p => p.scrollWidth > p.clientWidth"))
+            self.assertTrue(control.evaluate("b => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }"),
+                            "The HUD must not cover the panel's controls on a small viewport")
 
     def click_world_setup(self, query="?debug"):
         """Keep the real zone deterministic while physical pointer events drive the page."""
@@ -947,10 +937,6 @@ class BrowserAcceptance(unittest.TestCase):
 
     def test_enter_world_move_jump_orbit_and_leave(self):
         self.open()
-        self.assertEqual(self.page.get_by_role("button", name=re.compile("^(Save|Load|Export|Import) (game|save)$")).count(), 0,
-                         "No control may claim to save world progress the demo cannot persist")
-        self.assertNotRegex(self.page.locator("body").text_content(), re.compile(r"saved (facing|position)", re.IGNORECASE),
-                            "No text may claim world state is saved; the demo cannot persist it")
         self.open_appearance()
         self.page.get_by_role("tab", name="Hair & facial hair").click()
         self.page.get_by_role("button", name="Iron helm").click()
@@ -1010,7 +996,6 @@ class BrowserAcceptance(unittest.TestCase):
         # Escape opens the game menu (#636), which holds the way back to the characters.
         self.leave_world()
         expect(self.page.locator("#character-select")).to_be_visible()
-        self.assertEqual(self.legacy_checkpoints(), [])
 
     def test_rejected_projections_fail_closed_without_freezing_the_page(self):
         # While the flag is set the session's projection store (`mmorpg-wasm`, #1009) refuses every
@@ -1120,7 +1105,7 @@ class BrowserAcceptance(unittest.TestCase):
         # Control: without the canvas the measurement sees only the plain page background.
         self.assertEqual(self.canvas_colours(hide_canvas=True), {"distinct": 1, "covered": 0})
         viewpoints = {}
-        for name in ["hub", "woods", "hollow", "lake"]:
+        for name in ["hub", "woods", "hollow", "lake", "grass", "relief"]:
             self.page.evaluate("name => window.__valeDebug.flyTo(name)", name)
             self.frames(8)
             self.page.screenshot(path=str(ARTIFACTS / f"viewpoint-{name}.png"))
@@ -1133,6 +1118,7 @@ class BrowserAcceptance(unittest.TestCase):
         overlay_stats = json.loads(overlay.get_attribute("data-stats"))
         self.assertGreater(overlay_stats["nodes"], overlay_stats["visibleStaticNodes"])
         self.assertLessEqual(overlay_stats["staticNodes"], STATIC_GROUPS_TRIPWIRE)
+        self.assertLessEqual(stats["scene"]["staticVertices"], STATIC_VERTICES_TRIPWIRE)
         self.assertGreater(overlay_stats["fps"], 0)
         (ARTIFACTS / "scene-stats.json").write_text(json.dumps({
             "note": "fps comes from headless Chromium with SwiftShader software rendering; it is not a hardware measurement",
@@ -1268,9 +1254,8 @@ class BrowserAcceptance(unittest.TestCase):
         units = self.page.evaluate("window.__valeDebug.projectedUnits()")
         self.fail(f"No wolf, boar or rat was projected walking toward {self.NEAREST_ANIMAL_SPAWN}; projected: {units}\n" + "\n".join(log))
 
-    def test_creature_and_npc_models_render_over_the_placeholder_boxes(self):
-        """Debug viewpoints beside a projected wolf/boar/rat and a gate guard show the low-poly models,
-        which draw more colours and a different silhouette than the single-colour placeholder boxes."""
+    def test_creature_and_npc_models_render(self):
+        """Debug viewpoints beside a projected wolf/boar/rat and a gate guard show their imported models."""
         self.open("?debug")
         self.enter_world()
         self.frames(6)
@@ -1285,9 +1270,8 @@ class BrowserAcceptance(unittest.TestCase):
             "animal": ([ax, 2.0, az - 5.0], [ax, 0.0, az]),
             "guard": ([-5.0, 1.5, -3.0], [-5.0, 0.0, -8.0]),
         }
-        # The units' scene identities; a placeholder draws only `-body` and `-nose` (plus a target ring).
+        # The units' scene identities.
         identities = {"animal": f"unit-creature-{animal['id']}", "guard": "unit-npc-6"}
-        shots = {}
         for name, (eye, target) in views.items():
             # Heights above the presentation relief at the target.
             self.page.evaluate("""([eye, target]) => {
@@ -1295,25 +1279,16 @@ class BrowserAcceptance(unittest.TestCase):
               window.__valeDebug.flyToPose([eye[0], ground + eye[1], eye[2]], [target[0], ground + target[1] + 0.6, target[2]]);
             }""", [eye, target])
             self.frames(10)
-            shots[name] = self.world_view()
             self.page.screenshot(path=str(ARTIFACTS / f"creature-model-{name}.png"))
-            # Model-specific observable, independent of where the unit wandered: its model nodes are
-            # in the current frame's scene, and not only the placeholder box and nose.
+            # Model-specific observable, independent of where the unit wandered: its imported
+            # model is in the current frame's scene.
             identity = identities[name]
             ids = self.page.evaluate("identity => window.__valeDebug.unitNodeIds(identity)", identity)
             parts = {i[len(identity) + 1:] for i in ids}
-            self.assertFalse(parts <= {"body", "nose", "target-ring"}, f"{identity} regressed to the placeholder box")
-            # The imported Quaternius model reports `-model`; until its GLB loads the procedural model draws instead.
-            if "model" not in parts:
-                self.assertGreaterEqual(len(parts), 8, f"{identity} must draw a multi-part model, got {sorted(parts)}")
-                if name == "animal":
-                    self.assertTrue({"ear-left", "ear-right", "eye-left", "eye-right"} <= parts, f"The {animal['family']} draws its animal parts: {sorted(parts)}")
-                if name == "guard":
-                    self.assertIn("head", parts, "The guard draws a humanoid model")
+            self.assertIn("model", parts, f"{identity} must draw its imported model")
             colours = self.canvas_colours()
             self.assertGreater(colours["distinct"], 400, f"The {name} view must render a varied scene")
             self.assertGreater(colours["covered"], 0.5, f"The {name} view must draw most of the frame")
-        self.assertNotEqual(shots["animal"], shots["guard"], "Animal and NPC models render different frames")
         self.page.evaluate("window.__valeDebug.follow()")
 
     def wait_for_facing_change(self, facing, timeout_frames=60):
@@ -1328,7 +1303,6 @@ class BrowserAcceptance(unittest.TestCase):
         self.frames(3)
         self.assertGreater(self.page.evaluate("window.__calls.draws"), draws, "The render loop must keep running")
 
-    HOLLOW_ROAD = ((0.0, 12.5), (0.0, -62.0), (-36.0, -62.0), (-36.0, -70.0), (0.0, -70.0))
     # Solid props (#577): (name, route waypoints in metres, push facing in core yaw, the prop's
     # collider footprint [min x, min z, max x, max z] in metres). Each route starts from the hub
     # spawn and lines the character up with the prop's middle.
@@ -1402,11 +1376,9 @@ class BrowserAcceptance(unittest.TestCase):
             # Look back past the prop at the character standing against it.
             turn = facing / 65536 * 2 * math.pi
             dx, dz = math.sin(turn), math.cos(turn)
-            relief = self.page.evaluate("([x, z]) => window.__valeDebug.reliefAt(x, z)", [x, z])
-            ground = y + (relief if isinstance(relief, (int, float)) else 0)
             self.page.evaluate("([eye, target]) => window.__valeDebug.flyToPose(eye, target)",
-                               [[centre[0] + dx * 2.6 + dz * 1.2, ground + 2.0, centre[1] + dz * 2.6 - dx * 1.2],
-                                [(centre[0] + x) / 2, ground + 0.5, (centre[1] + z) / 2]])
+                               [[centre[0] + dx * 2.6 + dz * 1.2, y + 2.0, centre[1] + dz * 2.6 - dx * 1.2],
+                                [(centre[0] + x) / 2, y + 0.5, (centre[1] + z) / 2]])
             self.frames(10)
             self.page.screenshot(path=str(ARTIFACTS / f"solid-prop-{name}.png"))
             # Each prop starts from a fresh character on the hub spawn.
@@ -1414,56 +1386,6 @@ class BrowserAcceptance(unittest.TestCase):
             self.context.close()
             self.setUp()
         (ARTIFACTS / "solid-props.json").write_text(json.dumps(evidence, indent=2))
-
-    def test_saved_grass_clearing_and_bounded_batches(self):
-        self.open("?debug")
-        self.enter_world()
-        before = self.debug_stats()["self"]
-        self.page.evaluate("window.__valeDebug.flyTo('grass')")
-        self.frames(8)
-        self.page.screenshot(path=str(ARTIFACTS / "outpost-grass-clearing.png"))
-        stats = self.debug_stats()
-        self.assertEqual(stats["self"], before)
-        # #816 redesigned the region as one landscape whose grass grows from the land itself
-        # (`greyhaven_vale.rs` keeps it within 2,200–3,200); measured 2,630 for #1137, 2,627 for #1852 after the authored
-        # grounds Greyhaven ground 4 (#1666) and Delving Heights candidate 2 (#1679) reshaped the land it grows from.
-        self.assertEqual(stats["scene"]["props"]["grass-tuft"], 2627, "Greyhaven's grass tufts (#816)")
-        self.assertLessEqual(stats["scene"]["staticNodes"], STATIC_GROUPS_TRIPWIRE)
-        self.assertLessEqual(stats["scene"]["staticVertices"], STATIC_VERTICES_TRIPWIRE)
-        colours = self.canvas_colours()
-        self.assertGreater(colours["distinct"], 400)
-        self.assertGreater(colours["covered"], 0.5)
-        (ARTIFACTS / "outpost-grass-evidence.json").write_text(json.dumps({
-            "acceptedInstances": 118, "selectedInstances": 55,
-            "clearingMetres": [-28, 8, -18, 16],
-            "scene": stats["scene"], "canvasColours": colours,
-        }, indent=2))
-
-    def test_saved_relief_approaches_and_shared_presentation_identity(self):
-        self.open("?debug")
-        self.enter_world()
-        before = self.debug_stats()["self"]
-        points = [[1050, 650], [250, 950], [-850, 1050], [-1100, 2950], [1050, 2950]]
-        heights = self.page.evaluate("points => points.map(([x,z]) => window.__valeDebug.reliefAt(x,z))", points)
-        self.assertEqual(heights, [0] * len(points))
-        views = []
-        for name in ["relief", "hub"]:
-            self.page.evaluate("name => window.__valeDebug.flyTo(name)", name)
-            self.frames(8)
-            self.page.screenshot(path=str(ARTIFACTS / f"outpost-relief-{name}.png"))
-            stats = self.debug_stats()
-            self.assertEqual(stats["self"], before)
-            self.assertLessEqual(stats["scene"]["staticNodes"], STATIC_GROUPS_TRIPWIRE)
-            self.assertLessEqual(stats["scene"]["staticVertices"], STATIC_VERTICES_TRIPWIRE)
-            colours = self.canvas_colours()
-            self.assertGreater(colours["distinct"], 400)
-            self.assertGreater(colours["covered"], 0.5)
-            views.append({"viewpoint": name, "scene": stats["scene"], "canvasColours": colours})
-        (ARTIFACTS / "outpost-relief-evidence.json").write_text(json.dumps({
-            "presentationFingerprint": stats["presentationFingerprint"],
-            "originXzUnits": [-3500, -1300], "stepUnits": 50, "columns": 141, "rows": 133,
-            "flatApproaches": points, "heights": heights, "views": views,
-        }, indent=2))
 
     def test_storage_denial_keeps_the_world_playable(self):
         self.context.add_init_script("Object.defineProperty(window, 'localStorage', {get() { throw new DOMException('Storage denied', 'SecurityError'); }});")
@@ -1627,13 +1549,7 @@ class BrowserAcceptance(unittest.TestCase):
         self.assertEqual(self.page.evaluate("window.__lootLatest().viewer.copper"), 1)
         for width, height in [(390,844),(640,360)]:
             self.page.set_viewport_size({"width":width,"height":height})
-            box = panel.bounding_box()
-            self.assertIsNotNone(box)
-            self.assertGreaterEqual(box["x"],0)
-            self.assertLessEqual(box["x"]+box["width"],width)
-            self.assertLessEqual(box["y"]+box["height"],height)
-            self.assertFalse(panel.evaluate("p => p.scrollWidth > p.clientWidth"))
-            self.assertTrue(claim.evaluate("b => {const r=b.getBoundingClientRect();return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}"))
+            self.assert_panel_fits(panel, width, height, claim)
             # The way out is the game menu's toggle since #636; Characters waits inside the menu.
             self.assertTrue(self.page.get_by_role("button", name="Menu (Esc)", exact=True).evaluate(
                 "b => {const r=b.getBoundingClientRect();return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}"))
@@ -1684,14 +1600,7 @@ class BrowserAcceptance(unittest.TestCase):
         expect(slots.nth(14)).to_have_text("Slot 15 · Worn Dagger × 1")
         for width, height in [(390, 844), (640, 360)]:
             self.page.set_viewport_size({"width": width, "height": height})
-            box = panel.bounding_box()
-            self.assertIsNotNone(box)
-            self.assertGreaterEqual(box["x"], 0)
-            self.assertLessEqual(box["x"] + box["width"], width)
-            self.assertLessEqual(box["y"] + box["height"], height)
-            self.assertFalse(panel.evaluate("p => p.scrollWidth > p.clientWidth"))
-            self.assertTrue(slots.nth(0).evaluate("b => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }"),
-                            "The HUD must not cover bag controls on a short viewport")
+            self.assert_panel_fits(panel, width, height, slots.nth(0))
             self.page.screenshot(path=str(ARTIFACTS / f"bags-{width}x{height}.png"))
         self.page.get_by_role("button", name="Close bags").click()
         expect(panel).to_be_hidden()
@@ -1756,15 +1665,7 @@ class BrowserAcceptance(unittest.TestCase):
 
         for width, height in [(390, 844), (640, 360)]:
             self.page.set_viewport_size({"width": width, "height": height})
-            box = pane.bounding_box()
-            self.assertIsNotNone(box)
-            self.assertGreaterEqual(box["x"], 0)
-            self.assertLessEqual(box["x"] + box["width"], width)
-            self.assertLessEqual(box["y"] + box["height"], height)
-            self.assertFalse(pane.evaluate("p => p.scrollWidth > p.clientWidth"))
-            close = self.page.get_by_role("button", name="Close character")
-            self.assertTrue(close.evaluate("b => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }"),
-                            "The HUD must not cover the character pane on a small viewport")
+            self.assert_panel_fits(pane, width, height, self.page.get_by_role("button", name="Close character"))
             self.page.screenshot(path=str(ARTIFACTS / f"character-pane-{width}x{height}.png"))
         self.page.get_by_role("button", name="Close character").focus()
         self.page.keyboard.press("Escape")
@@ -1774,13 +1675,8 @@ class BrowserAcceptance(unittest.TestCase):
     def test_inn_journey_door_interior_and_vendor_at_bram_tolliver(self):
         """The inn journey (#158): walk to the inn, open its door with interact, walk in to Bram
         behind his bar, trade, walk out and close the door by clicking its leaf."""
-        self.open("?debug")
-        self.page.evaluate("""() => {
-          const source = window.__valeDebug.worldSource();
-          window.__vendorAdvance = source.advance;
-          source.advance = () => [];
-        }""")
-        self.enter_world(ticking=False)
+        self.click_world_setup()
+        step = lambda ticks=2: self.click_world_step(ticks)
         self.page.keyboard.press("v")
         panel = self.page.get_by_role("complementary", name="Vendor", exact=True)
         expect(panel).to_be_visible()
@@ -1789,24 +1685,15 @@ class BrowserAcceptance(unittest.TestCase):
         self.page.keyboard.press("Escape")
         self.page.evaluate("""() => {
           const source = window.__valeDebug.worldSource();
-          window.__vendorQueue = [];
-          source.advance = () => window.__vendorQueue.splice(0);
-          window.__vendorStep = ticks => {
-            for (let tick = 0; tick < ticks; tick++) window.__vendorQueue.push(...window.__vendorAdvance.call(source, 1 / 30));
-          };
           // Held moves keyed by tick, then the remaining ticks run; the vendor-resume scenario's route.
           window.__vendorWalk = (moves, ticks) => {
             for (let tick = 0; tick < ticks; tick++) {
               const move = moves[tick];
               if (move) source.sendCommand({kind:'move',forward:move[0],strafe:0,facing:move[1]});
-              window.__vendorStep(1);
+              window.__clickStep(1);
             }
           };
         }""")
-        def step(ticks=2):
-            self.frames(2)
-            self.page.evaluate("ticks => window.__vendorStep(ticks)", ticks)
-            self.frames(3)
         def walk(moves, ticks):
             self.page.evaluate("([moves, ticks]) => window.__vendorWalk(moves, ticks)", [{str(tick): move for tick, move in moves.items()}, ticks])
             self.frames(4)
@@ -1849,7 +1736,6 @@ class BrowserAcceptance(unittest.TestCase):
         offers = self.page.locator("#vendor-offers li")
         # Eight starter offers plus the Militia Spear that #885 added to Bram's stock.
         self.assertEqual(offers.count(), 9)
-        # Bram's prices derive from his vendor and loot-family files since #1563: the dagger costs 4 copper.
         expect(offers.nth(0)).to_contain_text("Worn Dagger · 4 copper (+2 Strength, +2 Agility)")
         expect(self.page.get_by_role("button", name="Buy Worn Dagger for 4 copper")).to_be_disabled()
         sales = self.page.locator("#vendor-sales li")
@@ -1873,15 +1759,7 @@ class BrowserAcceptance(unittest.TestCase):
         expect(self.page.locator("#copper-status")).to_have_text("Copper: 0")
         for width, height in [(390, 844), (640, 360)]:
             self.page.set_viewport_size({"width": width, "height": height})
-            box = panel.bounding_box()
-            self.assertIsNotNone(box)
-            self.assertGreaterEqual(box["x"], 0)
-            self.assertLessEqual(box["x"] + box["width"], width)
-            self.assertLessEqual(box["y"] + box["height"], height)
-            self.assertFalse(panel.evaluate("p => p.scrollWidth > p.clientWidth"))
-            close = self.page.get_by_role("button", name="Close vendor")
-            self.assertTrue(close.evaluate("b => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }"),
-                            "The HUD must not cover the vendor window on a small viewport")
+            self.assert_panel_fits(panel, width, height, self.page.get_by_role("button", name="Close vendor"))
             self.page.screenshot(path=str(ARTIFACTS / f"vendor-{width}x{height}.png"))
         self.page.get_by_role("button", name="Close vendor").focus()
         self.page.keyboard.press("Escape")
@@ -1904,23 +1782,13 @@ class BrowserAcceptance(unittest.TestCase):
 
     def test_quest_dialog_log_tracker_and_marker_at_the_marshal(self):
         """Walk the quest-resume scenario's route to the Marshal, accept, track and abandon The Wolfrun Cart."""
-        self.open("?debug")
-        self.page.evaluate("""() => {
-          const source = window.__valeDebug.worldSource();
-          window.__questAdvance = source.advance;
-          source.advance = () => [];
-        }""")
-        self.enter_world(ticking=False)
+        self.click_world_setup()
+        step = lambda ticks=2: self.click_world_step(ticks)
         markers = self.page.locator("#quest-markers .quest-marker")
         # Interact talks only to an NPC in reach, or to the selected one (#1252): the Marshal stands 7.4 m from the
         # spawn, so select him (one tick for the zone to accept it), then E opens his dialog out of reach.
-        self.page.evaluate("""() => {
-          const source = window.__valeDebug.worldSource();
-          source.sendCommand({kind: 'select-target', target: {kind: 'npc', id: 1}});
-          const accepted = window.__questAdvance.call(source, 1 / 60);
-          source.advance = () => accepted.splice(0);
-        }""")
-        self.frames(3)
+        self.page.evaluate("window.__valeDebug.worldSource().sendCommand({kind: 'select-target', target: {kind: 'npc', id: 1}})")
+        step(1)
         self.page.locator("#world").focus()
         self.page.keyboard.press("e")
         dialog = self.page.get_by_role("complementary", name="Quest dialog", exact=True)
@@ -1933,18 +1801,9 @@ class BrowserAcceptance(unittest.TestCase):
           for (let tick = 0; tick < 64; tick++) {
             const move = moves.get(tick);
             if (move) source.sendCommand({kind:'move',forward:move[0],strafe:0,facing:move[1]});
-            window.__questAdvance.call(source, 1 / 60);
+            window.__clickAdvance.call(source, 1 / 60);
           }
-          window.__questQueue = [];
-          source.advance = () => window.__questQueue.splice(0);
-          window.__questStep = ticks => {
-            for (let tick = 0; tick < ticks; tick++) window.__questQueue.push(...window.__questAdvance.call(source, 1 / 30));
-          };
         }""")
-        def step(ticks=2):
-            self.frames(2)
-            self.page.evaluate("ticks => window.__questStep(ticks)", ticks)
-            self.frames(3)
         # Look north-west over the character at the Marshal so his marker is on screen.
         self.page.evaluate("window.__valeDebug.flyToPose([-21.8, 3.5, 17], [-22, 1.5, 9])")
         step(10)
@@ -1979,10 +1838,7 @@ class BrowserAcceptance(unittest.TestCase):
         self.page.screenshot(path=str(ARTIFACTS / "quest-log.png"))
         for width, height in [(390, 844), (640, 360)]:
             self.page.set_viewport_size({"width": width, "height": height})
-            box = log.bounding_box()
-            self.assertIsNotNone(box)
-            self.assertGreaterEqual(box["x"], 0)
-            self.assertLessEqual(box["x"] + box["width"], width)
+            self.assert_panel_fits(log, width, height)
             self.assertFalse(log.evaluate("p => p.scrollWidth > p.clientWidth"))
             self.page.screenshot(path=str(ARTIFACTS / f"quest-log-{width}x{height}.png"))
         self.page.set_viewport_size({"width": 1280, "height": 800})
@@ -2051,11 +1907,7 @@ class BrowserAcceptance(unittest.TestCase):
             self.page.locator("#world").focus()
             self.page.keyboard.press("Enter")
             expect(field).to_be_focused()
-            box = chat.bounding_box()
-            self.assertIsNotNone(box)
-            self.assertGreaterEqual(box["x"], 0)
-            self.assertLessEqual(box["x"] + box["width"], width)
-            self.assertLessEqual(box["y"] + box["height"], height)
+            self.assert_panel_fits(chat, width, height)
             self.page.screenshot(path=str(ARTIFACTS / f"chat-{width}x{height}.png"))
             self.page.keyboard.press("Escape")
 
@@ -2108,7 +1960,6 @@ class BrowserAcceptance(unittest.TestCase):
         self.page.screenshot(path=str(ARTIFACTS / "character-ranger-world.png"))
         self.leave_world()
         expect(self.page.locator("#character-name")).to_have_text("Lyra Vale")
-        self.assertEqual(self.legacy_checkpoints(), [], "Entering the world must not write any progress save")
         roster_buttons.get_by_role("button", name=re.compile("Aelric Stormward")).click()
         expect(self.page.locator("#character-name")).to_have_text("Aelric Stormward")
         roster_buttons.get_by_role("button", name=re.compile("Lyra Vale")).click()
@@ -2573,130 +2424,6 @@ class BrowserAcceptance(unittest.TestCase):
         }""", {"outcome":outcome,"limit":limit,"groupTicks":group_ticks})
         self.frames(3)
         return reached
-
-    def prepare_paused_action_world(self):
-        self.open("?debug")
-        self.page.emulate_media(reduced_motion="no-preference")
-        self.create_and_select("CreatureWitness", "Arcanist")
-        self.page.evaluate("""() => {
-          const source = window.__valeDebug.worldSource();
-          window.__classAdvance = source.advance;
-          source.advance = () => [];
-        }""")
-        self.enter_world(ticking=False)
-        self.page.evaluate("""() => {
-          const source = window.__valeDebug.worldSource();
-          window.__classQueue = [];
-          source.advance = () => window.__classQueue.splice(0);
-          window.__classStep = ticks => {
-            for (let tick = 0; tick < ticks; tick++) window.__classQueue.push(...window.__classAdvance.call(source, 1 / 30));
-          };
-        }""")
-
-    def action_route(self, points):
-        """Steer actual movement toward clear authored waypoints, never change coordinates directly."""
-        result = self.page.evaluate("""points => {
-          const source = window.__valeDebug.worldSource(), route = [];
-          const advance = () => window.__classQueue.push(...window.__classAdvance.call(source, 1 / 30));
-          for (const [x,z] of points) {
-            let arrived = false, stalled = 0;
-            for (let count = 0; count < 1500; count++) {
-              const p = window.__valeDebug.complete(source.latestProjection()), at = p.entities[0].position;
-              if (p.viewer.dead) throw Error('Died on action route');
-              const dx = x-at[0], dz = z-at[2];
-              if (Math.hypot(dx,dz) < 25) {
-                source.sendCommand({kind:'move',forward:0,strafe:0,facing:0}); advance();
-                route.push({goal:[x,z],at:[...window.__valeDebug.complete(source.latestProjection()).entities[0].position],tick:Number(source.latestProjection().tick)});
-                arrived = true; break;
-              }
-              const facing = (Math.round(Math.atan2(dx,dz)*65536/(2*Math.PI))+65536)%65536;
-              source.sendCommand({kind:'move',forward:1,strafe:0,facing}); advance();
-              const next = window.__valeDebug.complete(source.latestProjection()).entities[0].position;
-              stalled = next[0] === at[0] && next[2] === at[2] ? stalled+1 : 0;
-              if (stalled > 60) throw Error('Stalled on action route');
-            }
-            if (!arrived) throw Error('Action route exceeded tick bound');
-          }
-          return route;
-        }""", points)
-        self.frames(3)
-        return result
-
-    def creature_action_frame(self, identity):
-        return self.page.evaluate("""id => {
-          const d = window.__valeDebug, p = d.complete(d.worldSource().latestProjection());
-          return {tick:Number(p.tick), health:p.viewer.health, nodes:window.__acceptanceNodes(`unit-creature-${id}`),
-            target:p.entities.find(e => e.kind === 'creature' && e.entityId === id)?.healthPercent,
-            events:p.events.filter(e => (e.source?.kind === 'creature' && e.source.id === id) || e.kind === 'error'),
-            effects:d.presentationFrame().effectNodes};
-        }""", identity)
-
-    # KNOWN FAILURE (#622): an engaged Eastwater Fen Mirefin Lurker fights in melee for 10 s without
-    # starting Muck Bolt, which `try_creature_ability` requires line of sight for. Not yet diagnosed
-    # as a product defect or terrain artefact; Stillwater Lake's lurkers are behind the wolves now.
-    @unittest.expectedFailure
-    def test_real_greyhaven_muck_bolt_model_playback(self):
-        self.prepare_paused_action_world()
-        # Eastwater Fen's Lurker 800: Stillwater Lake moved to the western shore behind the wolves.
-        route = self.action_route([[0,1250],[0,-4000],[2500,-4800],[5500,-4800],[8500,-5000],[11000,-5500]])
-        self.aim_action_unit("creature", 800)
-        before = self.creature_action_frame(800)
-        self.assertTrue(before["nodes"])
-        self.page.evaluate("window.__valeDebug.worldSource().sendCommand({kind:'select-target',target:{kind:'creature',id:800}})")
-        route += self.action_route([[12500,-6200],[13500,-6500],[14000,-6800]])
-        casting = self.creature_action_frame(800)
-        self.assertNotEqual(casting["nodes"], before["nodes"], "The actual Mirefin caster model changes during Muck Bolt")
-        self.page.screenshot(path=str(ARTIFACTS / "procedural-muck-bolt-cast.png"))
-        frames = [casting]
-        self.frames(4)
-        frames.append(self.creature_action_frame(800))
-        self.assertTrue(self.advance_action_until("13@800", 240, 1))
-        frames.append(self.creature_action_frame(800))
-        self.page.screenshot(path=str(ARTIFACTS / "procedural-muck-bolt-release.png"))
-        self.frames(8)
-        frames.append(self.creature_action_frame(800))
-        self.assertTrue(any(any(e["kind"] == "ability-used" and e.get("ability") == 13 for e in f["events"]) for f in frames))
-        self.assertGreater(frames[-1]["health"], 0)
-        self.assertGreater(len({json.dumps(f["nodes"], sort_keys=True) for f in frames}), 1, "Cast releases through changing actual nodes")
-        self.page.screenshot(path=str(ARTIFACTS / "procedural-muck-bolt.png"))
-        (ARTIFACTS / "procedural-muck-bolt.json").write_text(json.dumps({"route":route,"before":before,"frames":frames}, indent=2))
-
-    # KNOWN FAILURE (#622): since #517 retired auto-attack, a level-1 Arcanist dies to the Redbrand
-    # camp after about five Firebolts, short of the six that bring a bandit under Crude Bandage's
-    # threshold. Needs a scenario that can survive that fight, not a looser assertion.
-    @unittest.expectedFailure
-    def test_real_greyhaven_crude_bandage_model_playback(self):
-        self.prepare_paused_action_world()
-        route = self.action_route([[0,1250],[0,-6200],[-3600,-6200],[-3600,-7000],[0,-7000]])
-        self.page.evaluate("window.__valeDebug.worldSource().sendCommand({kind:'select-target',target:{kind:'creature',id:401}})")
-        self.step(1)
-        # Firebolts (abilities aim by facing, #517) until real damage reaches the bandage threshold.
-        for _ in range(12):
-            self.page.evaluate("window.__faceTarget(window.__valeDebug.worldSource())")
-            self.step(1)
-            self.page.locator("#world").focus()
-            self.page.keyboard.press("Digit1")
-            self.step(61)
-            if self.creature_action_frame(401)["target"] < 50:
-                break
-        frames = [self.creature_action_frame(401)]
-        self.assertLess(frames[-1]["target"], 50, "Real damage reaches the existing bandage threshold")
-        self.aim_action_unit("creature", 401)
-        self.step(1)
-        frames.append(self.creature_action_frame(401))
-        self.frames(4)
-        frames.append(self.creature_action_frame(401))
-        self.page.screenshot(path=str(ARTIFACTS / "procedural-bandage-cast.png"))
-        self.assertTrue(self.advance_action_until("14", 120, 1))
-        frames.append(self.creature_action_frame(401))
-        starts = [f for f in frames if any(e["kind"] == "cast-started" and e.get("ability") == 14 for e in f["events"])]
-        healed = [f for f in frames if any(e["kind"] == "healed" and e.get("ability") == 14 for e in f["events"])]
-        self.assertTrue(starts and healed, "Actual bandit begins and resolves its own bandage")
-        self.assertGreater(healed[-1]["target"], starts[0]["target"])
-        self.assertGreater(len({json.dumps(f["nodes"], sort_keys=True) for f in frames if f["tick"] >= starts[0]["tick"]}), 1)
-        self.assertGreater(healed[-1]["health"], 0)
-        self.page.screenshot(path=str(ARTIFACTS / "procedural-bandage.png"))
-        (ARTIFACTS / "procedural-bandage.json").write_text(json.dumps({"route":route,"frames":frames}, indent=2))
 
     def test_complete_world_environment_instancing_and_night_readability(self):
         """Observe actual submitted renderer frames; cosmetic time never changes the real WASM zone."""

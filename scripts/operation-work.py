@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Emits `coding-tooling/work-evidence/v1` for `.performance/contract.json` (#138, #645, #855, #1009, #1057, #1058, #1086, #1120, #1141, #1146, #1148, #1149, #1152, #1019, #1077, #949, #1139, #1358, #1421, #1449, #1496, #1548, #1526, #1584, #1583, #1625, #1605, #1904).
+"""Emits `coding-tooling/work-evidence/v1` for `.performance/contract.json`.
 
-Runs the deterministic zone (`mmorpg-protocol`, `mmorpg-core`, `sim-foundation`) and client presentation
-(`mmorpg-presentation`, `mmorpg-wasm`) work examples and the browser operations' Bun entry
-point (`web/scripts/work-evidence.ts`), and wraps their samples with the contract's suite and
+Runs every work example in `EXAMPLES` and the browser operations' Bun entry point
+(`web/scripts/work-evidence.ts`), and wraps their samples with the contract's suite and
 SHA-256. Counters only; nothing is timed.
 
 CI measures the parts on parallel runners: `--part <name> <out.json>` builds and runs one of `PARTS`, and the

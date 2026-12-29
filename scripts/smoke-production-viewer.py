@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import runpy
 import sys
 import tempfile
 from pathlib import Path
@@ -36,6 +37,8 @@ from harness import ROOT, SOFTWARE_GL_FLAGS
 _spec = importlib.util.spec_from_file_location("smoke_studio", ROOT / "scripts/smoke-production-studio.py")
 smoke = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(smoke)  # type: ignore[union-attr]
+REVIEW = runpy.run_path(str(ROOT / "scripts/check-production-review.py"))
+ready, snap, shoot = REVIEW["ready"], REVIEW["snap"], REVIEW["shoot"]
 
 FIXTURES = ROOT / "crates/production-studio/fixtures/candidates"
 
@@ -59,30 +62,8 @@ def submit(studio, folder: Path, geometry: bytes) -> int:
     return answer["task"]
 
 
-def ready(page: Page) -> dict:
-    # Polled from here: the studio's CSP refuses the string eval wait_for_function uses.
-    for _ in range(600):
-        if page.evaluate("Boolean(window.__productionReview && window.__productionReview.ready)"):
-            page.wait_for_timeout(300)
-            return snap(page)
-        problem = page.locator(".review3d .problem")
-        if problem.count():
-            raise SystemExit(f"the viewer refused: {problem.first.inner_text()}")
-        page.wait_for_timeout(100)
-    raise SystemExit("the viewer did not become ready")
-
-
-def snap(page: Page) -> dict:
-    return page.evaluate("window.__productionReview.snapshot()")
-
-
 def findings(page: Page) -> list[dict]:
     return page.evaluate("window.__productionReview.findings()")
-
-
-def shoot(page: Page, out: Path, name: str) -> None:
-    page.wait_for_timeout(250)
-    page.locator(".stage").screenshot(path=out / f"{name}.png")
 
 
 def zoomed(page: Page, out: Path, name: str) -> None:

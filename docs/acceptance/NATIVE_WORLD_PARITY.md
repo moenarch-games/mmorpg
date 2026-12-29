@@ -87,8 +87,8 @@ backing `mmorpg_wasm::scenery::relief_at(x,z)`; missing samples fail rather than
 falling back to zero. This corrects an oracle translation defect without changing
 model/material/transform/identity expectations or adding a native-only offset.
 
-`scripts/test-dev-native.py` additionally exercises edits, missing-input build
-failure and restoration for the actual embedded OBJ/manifest/material paths.
+`scripts/test-dev-native.py` additionally exercises edits of embedded inputs, a failed build
+and its recovery.
 Generated `web/dist`, WASM binding and dependency outputs must not trigger loops.
 Its fake Cargo proves watch-input classification and recovery only; actual
 locked native build and launcher smoke remain separately required.

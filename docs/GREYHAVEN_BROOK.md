@@ -262,10 +262,9 @@ Policy source revision remains `625cb04ca568aebc8d45c90033e107a05e9bd2a0`.
 The existing barn, farmhouse and windmill now share the authored Greyhaven bundle instead
 of their procedural blockouts. `fortifications.py` models oxblood plank walls, barn bracing,
 a closed loft hatch, limewashed farmhouse walls, timber windows, a chimney and slate roofs.
-Four additional colour/normal PNGs describe painted boards and lime plaster. All geometry
+Two additional colour/normal PNGs describe painted boards. All geometry
 is repository-authored and MIT-licensed; the existing glTF/static-bundle import path remains
 unchanged. The windmill retains the shared animated sails and reduced-motion behaviour.
-Blender shows a separate stationary sail preview, deliberately excluded from the export.
 
 The buildings keep Millbrook's established footprint and 11 m terrace. Barn/farmhouse bodies
 retain collider IDs 200/201. The square windmill box is replaced by a closed, tapered

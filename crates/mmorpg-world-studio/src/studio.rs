@@ -95,7 +95,6 @@ pub enum ExportState {
 #[serde(rename_all = "camelCase")]
 pub struct Export {
     id: String,
-    name: String,
     selection: Selection,
     state: ExportState,
 }
@@ -121,8 +120,6 @@ pub struct Edit {
     report: Option<ImportReport>,
     branch: Option<String>,
     worktree: Option<String>,
-    /// The prompt the agent received.
-    prompt: Option<String>,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -362,7 +359,7 @@ impl Studio {
         let collect = async {
             tokio::join!(
                 self.read_lines(job, stdout, &on_line),
-                self.read_stderr(job, stderr)
+                self.read_lines(job, stderr, &|line| Some(line.to_owned()))
             );
             let status = child.wait().await.map_err(|error| error.to_string())?;
             Ok::<_, String>(status)
@@ -387,13 +384,6 @@ impl Studio {
             if let Some(shown) = on_line(&line) {
                 self.log(job, shown);
             }
-        }
-    }
-
-    async fn read_stderr(&self, job: u64, stream: impl AsyncRead + Unpin) {
-        let mut lines = BufReader::new(stream).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
-            self.log(job, line);
         }
     }
 
@@ -423,17 +413,11 @@ impl Studio {
             return Err(Refusal::Invalid(problem.to_owned()));
         }
         let id = self.fresh_id('x');
-        let name = format!(
-            "area {}x{}",
-            selection.max_x - selection.min_x,
-            selection.max_z - selection.min_z
-        );
         self.update(|saved| {
             saved.exports.insert(
                 id.clone(),
                 Export {
                     id: id.clone(),
-                    name,
                     selection,
                     state: ExportState::Rendering,
                 },
@@ -530,7 +514,6 @@ impl Studio {
                     report: None,
                     branch: None,
                     worktree: None,
-                    prompt: None,
                 },
             );
         });
@@ -696,7 +679,6 @@ impl Studio {
             direction,
         }
         .prompt();
-        self.change_edit(id, |edit| edit.prompt = Some(prompt.clone()));
         let step = Step {
             program: self.agent.clone(),
             arguments: vec![

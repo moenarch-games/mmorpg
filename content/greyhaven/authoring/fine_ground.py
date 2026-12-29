@@ -53,7 +53,7 @@ class Patch:
         return self.cells[1] * self.subdivision + 1, self.cells[0] * self.subdivision + 1
 
 
-def _between(heights: np.ndarray, subdivision: int) -> np.ndarray:
+def between(heights: np.ndarray, subdivision: int) -> np.ndarray:
     """`heights` (samples) bilinear at every `1 / subdivision` of a cell, exactly."""
     rows, columns = heights.shape
     fine_rows = (rows - 1) * subdivision + 1
@@ -79,7 +79,7 @@ def _block(ground: np.ndarray, window: dict, cell, cells) -> np.ndarray:
 
 def coarse_surface(ground: np.ndarray, window: dict, cell, cells, subdivision: int) -> np.ndarray:
     """The coarse ground's bilinear surface (cm) at the fine samples of cells `cell` + `cells`."""
-    return _between(_block(ground, window, cell, cells), subdivision)
+    return between(_block(ground, window, cell, cells), subdivision)
 
 
 def _catmull_rom(t: np.ndarray) -> list[np.ndarray]:

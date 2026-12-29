@@ -21,15 +21,9 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-from harness import ROOT, free_port
-
-
-def target(directory):
-    result = subprocess.check_output(["cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"], cwd=directory, timeout=30)
-    return Path(json.loads(result)["target_directory"]) / "debug"
+from harness import ROOT, debug_directory, free_port, stop_process, wait_for
 
 
 def main():
@@ -46,8 +40,8 @@ def main():
     environment = dict(os.environ, RUSTC_WRAPPER="", TMPDIR=str(temporary_root))
     subprocess.run(["cargo", "build", "--locked", "-p", "mmorpg-game-server", "-p", "mmorpg-client", "--example", "hosted-client-probe", "--bin", "mmorpg-zone-host", "--bin", "mmorpg-client"], cwd=root, env=environment, check=True, timeout=900)
     subprocess.run(["cargo", "build", "--locked", "--bin", "multiplayer-setup-service"], cwd=setup, env=environment, check=True, timeout=300)
-    probe = target(root) / "examples" / "hosted-client-probe"
-    api = target(setup) / "multiplayer-setup-service"
+    probe = debug_directory() / "examples" / "hosted-client-probe"
+    api = debug_directory(setup) / "multiplayer-setup-service"
     directory = Path(tempfile.mkdtemp(prefix="native-hosting-", dir=temporary_root))
     port = free_port()
     endpoint = f"http://127.0.0.1:{port}"
@@ -60,12 +54,12 @@ def main():
         owner_install = directory / "owner-install"
         owner_install.mkdir()
         for name in ("mmorpg-client", "mmorpg-zone-host"):
-            os.link(target(root) / name, owner_install / name)
+            os.link(debug_directory() / name, owner_install / name)
         shutil.copytree(root / "web/public/scenery/greyhaven.ambient-animals", owner_install / "assets/ambient")
         guest_install = directory / "guest-install"
         guest_install.mkdir()
         client = guest_install / "mmorpg-client"
-        os.link(target(root) / "mmorpg-client", client)
+        os.link(debug_directory() / "mmorpg-client", client)
         assert not (guest_install / "assets").exists()
         bundle = json.loads((root / "web/public/scenery/greyhaven.ambient-animals/manifest.json").read_text())
         cat = next(asset for asset in bundle["assets"] if asset["key"] == "greyhaven.ambient.cat" and asset["variant"] == "default")
@@ -121,16 +115,6 @@ def main():
                     pending.append(json.loads(line))
         raise TimeoutError(f"timed out waiting for {expected}; see {directory}")
 
-    def wait_for(predicate, timeout, description):
-        deadline = time.monotonic() + timeout
-        while True:
-            value = predicate()
-            if value:
-                return value
-            if time.monotonic() >= deadline:
-                raise TimeoutError(f"timed out waiting for {description}; see {directory}")
-            time.sleep(0.1)
-
     def control(mode):
         return subprocess.check_output([str(probe), mode], cwd=root, env=owner_env, text=True, timeout=45)
 
@@ -165,7 +149,7 @@ def main():
         from native_window import Pointer
         xvfb = shutil.which("Xvfb")
         if not xvfb:
-            raise RuntimeError("The opt-in native window journey requires Xvfb and Pillow.")
+            raise RuntimeError("The opt-in native window journey requires Xvfb.")
         display_number = next(n for n in range(153, 253)
                               if not Path(f"/tmp/.X11-unix/X{n}").exists()
                               and not Path(f"/tmp/.X{n}-lock").exists())
@@ -330,17 +314,8 @@ def main():
         spawn([turnserver, "-c", str(turn_config)], turn_env, "turn", capture=False)
         service_env = dict(base, BIND_ADDR=f"127.0.0.1:{port}", ALLOWED_ORIGINS="https://moenarch.com", ROOM_TTL_SECONDS="300" if options.assets else "60", TURN_URLS=f"turn:127.0.0.1:{turn_port}", TURN_SHARED_SECRET=turn_secret)
         service = spawn([str(api)], service_env, "setup", capture=False)
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        deadline = time.monotonic() + 10
-        while True:
-            try:
-                with opener.open(f"{endpoint}/health", timeout=0.5) as response:
-                    assert response.status == 200
-                    break
-            except OSError:
-                if time.monotonic() >= deadline:
-                    raise TimeoutError("local setup service did not start")
-                time.sleep(0.1)
+        wait_for(lambda: subprocess.run(["curl", "-sf", "--noproxy", "*", "--max-time", "1", f"{endpoint}/health"],
+                                        capture_output=True).returncode == 0, 10, "local setup service")
         if options.assets:
             asset_journey()
             success = True
@@ -372,14 +347,7 @@ def main():
         control("start")
         service.terminate()
         service.wait(timeout=10)
-        deadline = time.monotonic() + 10
-        while True:
-            status = json.loads(control("status"))
-            if status["invitation"] is None:
-                break
-            if time.monotonic() >= deadline:
-                raise TimeoutError("failed signaling still advertised an invitation")
-            time.sleep(0.2)
+        wait_for(lambda: json.loads(control("status"))["invitation"] is None, 10, "failed signaling to withdraw the invitation")
         control("stop")
         print(json.dumps({"event":"hosted_native_passed", "relayed":first["relayed"], "guestTick":first["tick"], "resumedTick":resumed["tick"], "sameDurableCharacter":True, "ownerClientExit":True, "revocation":True, "staleInvitation":True, "failedSignalingHidesInvite":True, "missingAssetsVerified":False, "twoNetworkAcceptance":False}))
         success = True
@@ -392,11 +360,7 @@ def main():
         except (subprocess.SubprocessError, OSError, RuntimeError, TimeoutError):
             pass
         for process in processes:
-            try:
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=5)
+            stop_process(process, 5)
         for log in logs:
             log.close()
         if success and not options.assets:

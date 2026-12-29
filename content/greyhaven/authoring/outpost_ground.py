@@ -32,6 +32,7 @@ import json
 import math
 import pathlib
 
+from dressing import context, footprint_distance, write_placements
 from meadow_cover import mix, noise, select_meadow_cover, unit
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
@@ -64,12 +65,6 @@ FERNS = ['fern-hartstongue', 'fern-polypody', 'fern-hartstongue-small', 'fern-po
 TINT = [-4, 0, 4]
 
 
-def context():
-    if not CONTEXT.exists():
-        raise SystemExit(f'{CONTEXT} is missing; export the site context first (see the docstring)')
-    return json.loads(CONTEXT.read_text())
-
-
 class Site:
     def __init__(self, site):
         self.site = site
@@ -100,13 +95,7 @@ class Site:
 
     def wall(self, x, z):
         """Metres to the nearest standing footprint (negative inside one)."""
-        best = math.inf
-        for bx, bz, hx, hz in self.boxes:
-            ox, oz = abs(x - bx) - hx, abs(z - bz) - hz
-            if ox <= 0 and oz <= 0:
-                return -1
-            best = min(best, math.hypot(max(ox, 0), max(oz, 0)) / UNITS)
-        return best
+        return footprint_distance(self.boxes, x, z)
 
     def brook_distance(self, x, z):
         """Metres to the brook's course line."""
@@ -207,16 +196,12 @@ def forest_floor(site):
 
 
 def write(placed):
-    lines = ['{', '  "version": 1,', '  "area": "outpost-ground",', '  "placements": [']
-    lines += ['    ' + json.dumps(p, separators=(',', ':')) + (',' if i + 1 < len(placed) else '')
-              for i, p in enumerate(placed)]
-    lines += ['  ]', '}']
-    OUT.write_text('\n'.join(lines) + '\n')
+    write_placements(OUT, 'outpost-ground', placed)
     counts = collections.Counter(p['asset'].rsplit('.', 1)[1] for p in placed)
     print(f'Wrote {len(placed)} placements into {OUT.relative_to(ROOT)}: '
           + ', '.join(f'{kind} {count}' for kind, count in sorted(counts.items())))
 
 
 if __name__ == '__main__':
-    site = Site(context())
+    site = Site(context(CONTEXT))
     write(ground_cover(site) + forest_floor(site))
