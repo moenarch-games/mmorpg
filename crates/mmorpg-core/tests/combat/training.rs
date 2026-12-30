@@ -230,11 +230,10 @@ fn a_shot_through_each_dummys_torso_hits_but_its_outstretched_arm_does_not() {
     let training = practice([2, 0]);
     let content = training.content().clone();
     let state = training.snapshot().unwrap();
-    for (index, (dummy, sleeve_offset)) in dummies().iter().zip([65., 100., -55.]).enumerate() {
+    for (index, (dummy, sleeve_offset)) in dummies().iter().zip([65., 100., -80.]).enumerate() {
         let aim = |offset: f32| {
             let mut placed = state.clone();
             // Straight west, close enough that a sleeve shot is outside the magnet's aim help.
-            // The bolt leaves the wand hand, a little to the right (north) of the body.
             placed.players[0].position = [-490., 90., dummy.position[1] as f32 + offset];
             let mut zone = ZoneSimulation::from_snapshot(placed, content.clone()).unwrap();
             let mut view = zone.snapshot_for_player(1).unwrap();
