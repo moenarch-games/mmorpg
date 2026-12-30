@@ -659,20 +659,17 @@ export class WorldViewLifecycle {
   }
 
   /**
-   * What the selection frame does before drawing: wait for its first prepare, keep its submitted roots, submit changed
+   * What the selection frame does before drawing: wait for preparation, keep its submitted roots, prepare changed
    * roots, or `restore` its roots and environment after a world prepare replaced them (`selectionRootsReplaced`).
    */
-  previewFrame(changed: boolean): "wait" | "submit" | "restore" | "keep" {
+  previewFrame(changed: boolean): "wait" | "prepare" | "restore" | "keep" {
     this.#previewRootsStale ||= changed;
     if (this.#previewReadiness === "pending") { return "wait"; }
-    if (this.#previewStageReplaced) {
-      this.#previewStageReplaced = false;
-      this.#previewRootsStale = false;
-      return "restore";
-    }
-    if (!this.#previewRootsStale) { return "keep"; }
+    const restore = this.#previewStageReplaced;
+    this.#previewStageReplaced = false;
+    if (!this.#previewRootsStale) { return restore ? "restore" : "keep"; }
     this.#previewRootsStale = false;
-    return "submit";
+    return "prepare";
   }
 
   /** After preparing the world, the preview must restore its own roots and environment before drawing again. */

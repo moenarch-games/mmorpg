@@ -57,8 +57,8 @@ let FRUSTUM_REVERSED = false;
  * A drawn batch of [`StaticBatches`] that culls its instances by ground cell ([`BATCH_CELL`]) in the main view. Only the
  * main pass draws it (the shadow views give it an invisible material, so three never prepares it there), so before each
  * draw it tests each cell's sphere against that view and shows or hides the instances of the cells that came into or
- * left it. Unlike culling per instance in every view ([`drawWhole`]), the draw list is then rebuilt and re-uploaded
- * only in a frame a cell's view changes, at most once a frame.
+ * left it. With multi-draw only a cell visibility change rebuilds the draw list. Without it, each instance
+ * in a visible cell also has to intersect the view to justify a separate draw.
  */
 export class CellCulledBatch extends THREE.BatchedMesh {
   readonly #cells: Cell[] = [];
@@ -67,6 +67,9 @@ export class CellCulledBatch extends THREE.BatchedMesh {
   readonly #cellOf: number[] = [];
   /** Per instance whether the caller shows it ([`show`]), whatever its cell. */
   readonly #shown: boolean[] = [];
+  /** Without WEBGL_multi_draw three submits a separate draw for every visible instance. */
+  readonly #placed: THREE.Sphere[] = [];
+  #multiDraw = true;
   /** The clip-from-world matrix of the view it last culled for; zero until its first. */
   readonly #culledFor = new THREE.Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 
@@ -83,6 +86,7 @@ export class CellCulledBatch extends THREE.BatchedMesh {
     state.instances.push(instance);
     this.#cellOf[instance] = index;
     this.#shown[instance] = true;
+    this.#placed[instance] = placed;
   }
 
   /** Whether the caller shows `instance`. */
@@ -90,15 +94,18 @@ export class CellCulledBatch extends THREE.BatchedMesh {
     return this.#shown[instance] ?? false;
   }
 
-  /** Shows or hides `instance`; a shown one draws while its cell is in view. */
+  /** Shows or hides `instance`; a newly shown one is culled before it draws. */
   show(instance: number, visible: boolean): void {
     this.#shown[instance] = visible;
+    if (!this.#multiDraw && visible) { this.#culledFor.elements.fill(0); }
     this.setVisibleAt(instance, visible && this.#cells[this.#cellOf[instance]!]!.seen);
   }
 
   /** Grows `instance`'s cell's sphere to hold `placed` (world), where it moved; a grown cell is tested at the next draw. */
   moved(instance: number, placed: THREE.Sphere): void {
-    if (enclose(this.#cells[this.#cellOf[instance]!]!.sphere, placed)) { this.#culledFor.elements.fill(0); }
+    if (this.#placed[instance]!.equals(placed)) { return; }
+    this.#placed[instance]!.copy(placed);
+    if (enclose(this.#cells[this.#cellOf[instance]!]!.sphere, placed) || !this.#multiDraw) { this.#culledFor.elements.fill(0); }
   }
 
   /** How many cells it culls by. */
@@ -108,11 +115,14 @@ export class CellCulledBatch extends THREE.BatchedMesh {
 
   /**
    * Brings each cell's instances in line with whether `camera` sees the cell. A view unchanged since this batch's last
-   * cull (a standing camera's) tests nothing, unless a move grew a cell since.
+   * cull (a standing camera's) tests nothing until a bound changes. When each instance costs a separate
+   * draw, also test the instances inside visible cells. Shadow casters have their own batches.
    */
-  cull(camera: THREE.Camera): void {
+  cull(camera: THREE.Camera, multiDraw = true): void {
     CLIP_FROM_WORLD.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    if (this.#culledFor.equals(CLIP_FROM_WORLD)) { return; }
+    const changed = this.#multiDraw !== multiDraw;
+    if (!changed && this.#culledFor.equals(CLIP_FROM_WORLD)) { return; }
+    this.#multiDraw = multiDraw;
     this.#culledFor.copy(CLIP_FROM_WORLD);
     if (!FRUSTUM_FOR.equals(CLIP_FROM_WORLD) || FRUSTUM_REVERSED !== camera.reversedDepth) {
       FRUSTUM.setFromProjectionMatrix(CLIP_FROM_WORLD, THREE.WebGLCoordinateSystem, camera.reversedDepth);
@@ -121,14 +131,16 @@ export class CellCulledBatch extends THREE.BatchedMesh {
     }
     for (const cell of this.#cells) {
       const seen = FRUSTUM.intersectsSphere(cell.sphere);
-      if (seen === cell.seen) { continue; }
+      if (!changed && seen === cell.seen && (multiDraw || !seen)) { continue; }
       cell.seen = seen;
-      for (const instance of cell.instances) { this.setVisibleAt(instance, seen && this.#shown[instance]!); }
+      for (const instance of cell.instances) {
+        this.setVisibleAt(instance, seen && this.#shown[instance]! && (multiDraw || FRUSTUM.intersectsSphere(this.#placed[instance]!)));
+      }
     }
   }
 
   override onBeforeRender(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, geometry: THREE.BufferGeometry, material: THREE.Material, group: THREE.Group): void {
-    this.cull(camera);
+    this.cull(camera, renderer.extensions.has("WEBGL_multi_draw"));
     super.onBeforeRender(renderer, scene, camera, geometry, material, group);
   }
 }
