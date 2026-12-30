@@ -1,4 +1,6 @@
 //! Replay an actual zone's two player projections through the native sampler.
+//! The duel is fought by the earlier combat, whose swings a client winds up from their events; a
+//! fresh fighter arrives posed.
 use mmorpg_client::{camera::OrbitCamera, presentation::Presentation};
 use mmorpg_client_model::prediction::OwnBodyPose;
 use mmorpg_core::{
@@ -59,6 +61,7 @@ fn delayed_swing_and_duplicate_packets_leave_the_zone_in_charge() {
     let mut scenery = mmorpg_scenery::greyhaven_vale_scenery();
     let arena = Arc::new(
         Arc::unwrap_or_clone(greyhaven_vale::content())
+            .without_fight_rules()
             .with_player_combat(PlayerCombatPolicy::FreeForAll),
     );
     let mut zone = duel(arena.clone());
