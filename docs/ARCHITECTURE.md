@@ -41,7 +41,7 @@ A zone is a single-writer authoritative simulation. A host may own many zones an
 
 The control plane imports core domain identifiers, but never holds or mutates a `ZoneSimulation`. `game-server` continues to own session sequencing, ticks, reconnect, replay, recovery and transport. MMO composition must not fork these implementations.
 
-What each crate owns, and what it must not do, is stated in its `src/lib.rs` header; [AGENTS.md](../AGENTS.md#layout) indexes the crates, and `mmorpg-game-server/tests/dependency_boundary.rs` asserts the dependency boundaries over the resolved `cargo metadata` graph.
+What each crate owns, and what it must not do, is stated in its `src/lib.rs` header; [CRATES.md](CRATES.md) indexes the crates, and `mmorpg-game-server/tests/dependency_boundary.rs` asserts the dependency boundaries over the resolved `cargo metadata` graph.
 
 ## Authority and time
 

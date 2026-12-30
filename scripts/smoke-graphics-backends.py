@@ -27,7 +27,7 @@ Prerequisites: `scripts/fetch-bundles.sh`, `(cd web && bun run build)`, Playwrig
 and a GPU Chromium can reach through Vulkan. Run from the repository root:
     uv run --with playwright scripts/smoke-graphics-backends.py
 Hosted CI runners have no GPU: this is run on a GPU machine, like `scripts/smoke-browser.py`
-for a result (AGENTS.md).
+for a result (docs/VALIDATION.md).
 """
 from __future__ import annotations
 
