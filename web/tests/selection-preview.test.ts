@@ -8,11 +8,22 @@ describe("selection preview frames", () => {
   test("restores the stage once after a world prepare, then keeps it", () => {
     const lifecycle = new WorldViewLifecycle({} as never, {} as never);
     expect(lifecycle.previewFrame(false)).toBe("keep");
-    expect(lifecycle.previewFrame(true)).toBe("submit");
+    expect(lifecycle.previewFrame(true)).toBe("prepare");
     expect(lifecycle.previewFrame(false)).toBe("keep");
     lifecycle.selectionRootsReplaced();
-    // A look that changed meanwhile is submitted by the restore too.
-    expect(lifecycle.previewFrame(true)).toBe("restore");
+    // A changed look needs its own programs even when restoring the stage.
+    expect(lifecycle.previewFrame(true)).toBe("prepare");
+    expect(lifecycle.previewFrame(false)).toBe("keep");
+  });
+
+  test("prepares changes arriving during a pending preview before the next draw", async () => {
+    const lifecycle = new WorldViewLifecycle({} as never, {} as never);
+    lifecycle.preparingPreview(Promise.resolve());
+    expect(lifecycle.previewFrame(true)).toBe("wait");
+    expect(lifecycle.previewFrame(false)).toBe("wait");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(lifecycle.previewFrame(false)).toBe("prepare");
     expect(lifecycle.previewFrame(false)).toBe("keep");
   });
 

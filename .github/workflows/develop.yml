@@ -1,0 +1,97 @@
+name: Develop
+
+on:
+  pull_request:
+    branches: [develop]
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: develop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    name: develop-ready
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Select focused checks
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          # Push runs always compile the integrated tree, including after a cancelled run.
+          if ! git diff --no-renames --name-only "$BASE" HEAD > "$RUNNER_TEMP/changes"; then
+            echo web/ >> "$RUNNER_TEMP/changes"
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! grep -qvE '^(docs/.*\.md|[^/]+\.md)$' "$RUNNER_TEMP/changes"; then
+            echo docs=true >> "$GITHUB_OUTPUT"
+          fi
+          if grep -qE '^(web/|crates/mmorpg-(wasm|webgpu|character-wasm)/)' "$RUNNER_TEMP/changes"; then
+            echo web=true >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.scope.outputs.docs != 'true'
+        run: rustup toolchain install
+      - if: steps.scope.outputs.docs != 'true'
+        run: cargo fmt --all -- --check
+      - if: steps.scope.outputs.docs != 'true'
+        uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@main
+        with:
+          packages: libudev-dev libasound2-dev
+      - if: steps.scope.outputs.docs != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust-tests
+          save-if: ${{ github.event_name == 'push' }}
+      - id: assets
+        if: steps.scope.outputs.docs != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+        run: scripts/ci-asset-cache.sh
+      - if: steps.assets.outputs.key != ''
+        id: restore
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.assets.outputs.paths }}
+          key: ${{ steps.assets.outputs.key }}
+          restore-keys: mmorpg-assets-
+      - if: steps.scope.outputs.docs != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+        run: scripts/fetch-bundles.sh
+      - if: github.event_name == 'push' && steps.assets.outputs.key != '' && steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ steps.assets.outputs.paths }}
+          key: ${{ steps.assets.outputs.key }}
+      - name: Compile workspace
+        if: steps.scope.outputs.docs != 'true'
+        run: cargo check --workspace --locked
+      - name: Compile browser
+        if: steps.scope.outputs.web == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+        run: |
+          scripts/ci-install-bun.sh
+          scripts/ci-install-wasm-bindgen.sh
+          export PATH="$HOME/.bun/bin:$PATH"
+          cd web
+          bun run build
+      - name: Test changed simulation libraries
+        if: github.event_name == 'pull_request' && steps.scope.outputs.docs != 'true'
+        run: |
+          for crate in sim-combat sim-fight sim-foundation sim-movement; do
+            if grep -q "^crates/$crate/" "$RUNNER_TEMP/changes"; then
+              cargo test --locked -p "$crate" --lib
+            fi
+          done

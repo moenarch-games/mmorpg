@@ -2,6 +2,7 @@ name: Validate
 
 on:
   pull_request:
+    branches-ignore: [develop]
     types: [opened, synchronize, reopened, labeled, unlabeled]
   merge_group:
     types: [checks_requested]
@@ -70,6 +71,9 @@ jobs:
             fi
           fi
           printf 'browser_evidence=%s\n' "$browser_evidence" >> "$GITHUB_OUTPUT"
+          if [[ "${GITHUB_BASE_REF:-}" == main && "${GITHUB_HEAD_REF:-}" == integration/* ]]; then
+            FULL_VALIDATION=true
+          fi
           printf 'full_validation=%s\n' "$FULL_VALIDATION" >> "$GITHUB_OUTPUT"
           docs_only=false
           rust_changed=true
