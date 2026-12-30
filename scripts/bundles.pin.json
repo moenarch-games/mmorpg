@@ -12,8 +12,8 @@
   "pins": [
     {
       "release": "humanoid-ranger-male",
-      "filesUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/humanoid-ranger-male-v10/SHA256SUMS",
-      "filesSha256": "1c5e375ebc63a9231e0b0ed5409cdb8d3be540ae99770828dd44dcabe7d47330"
+      "filesUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/humanoid-ranger-male-v12/SHA256SUMS",
+      "filesSha256": "d78f15ffa0daaff0e35f0a8ef973414684244e92d2c53c040d11ef071d5bf24f"
     },
     {
       "release": "humanoid-ranger-female",
