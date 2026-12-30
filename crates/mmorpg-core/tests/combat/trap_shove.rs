@@ -16,6 +16,8 @@ use support::{arena, classes};
 
 const PLAYER: u32 = 1;
 const WARDEN: u8 = 0;
+/// The Warden's slot of Shield Bash (`content/fight/classes/warden.json`).
+const SHIELD_BASH: u8 = 0;
 /// A camp bandit near the pit (spawn 400, 7.5 m north of it at the gateway's inner end).
 const BANDIT: CreatureId = CreatureId::new(400);
 /// The pit's centre; it spans 1.5 m either side along X and 1 m along Z.
@@ -81,19 +83,12 @@ fn play(fight: &Fight) -> Outcome {
         zone.apply_command(PLAYER, commands.len() as u32 + 1, command)
             .unwrap();
     };
-    send(&mut zone, ZoneCommand::SelectTarget(Some(bandit())));
     for tick in 0..mmorpg_core::ticks_from_ms(3_500) {
         if tick == 10 {
             let (facing, _) = arena::aim_at(&zone, PLAYER, bandit()).unwrap();
             send(&mut zone, arena::stand(facing));
-            send(
-                &mut zone,
-                ZoneCommand::UseAbility {
-                    ability: ids::SHIELD_BASH.get(),
-                    target: Some(bandit()),
-                    facing: Some(facing),
-                },
-            );
+            let bash = arena::slot_at(&zone, PLAYER, bandit(), SHIELD_BASH).unwrap();
+            send(&mut zone, bash);
         }
         zone.advance_tick().unwrap();
         let view = zone.snapshot_for_player(PLAYER).unwrap();
@@ -206,7 +201,7 @@ fn a_shield_bash_shoves_a_bandit_into_the_spike_pit_and_only_then() {
     let immune = play(&Fight {
         forced: Some(ForcedState {
             moving: None,
-            immune: 20,
+            immune: mmorpg_core::ticks_from_ms(1_000),
         }),
         ..SHOVE
     });

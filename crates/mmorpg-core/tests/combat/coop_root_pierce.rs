@@ -40,7 +40,7 @@ fn creature(id: CreatureId) -> EntityRef {
 
 /// Level 4 Druid and Ranger joined to the hosted Greyhaven content, at their starts.
 fn duo() -> ZoneSimulation {
-    let content = greyhaven_vale::content();
+    let content = support::earlier(&greyhaven_vale::content());
     let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
     zone.add_player(DRUID).unwrap();
     zone.add_player(RANGER).unwrap();

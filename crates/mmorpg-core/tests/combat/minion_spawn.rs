@@ -255,7 +255,14 @@ fn skeletons_raised_at_the_wolfrun_rim_rise_on_the_rim() {
     for [x, z] in [[-5_000, -2_800], [-4_900, -3_600]] {
         let ground = rim_ground(&content, [x, z]);
         let mut summoner = summoner(Arc::clone(&content), Some([x, ground, z]), WEST);
-        summoner.raise();
+        // Greyhaven plays the fresh rules: the Necromancer's fourth slot raises the skeleton.
+        summoner.send(ZoneCommand::Fight {
+            input: mmorpg_core::FightInput::Ability(3),
+            aim: mmorpg_core::FightAim {
+                yaw: WEST,
+                pitch: 0,
+            },
+        });
         summoner.ticks(t30(60));
         let minions = summoner.minions();
         assert_eq!(minions.len(), 1, "at {x}, {z}: {:?}", summoner.errors());

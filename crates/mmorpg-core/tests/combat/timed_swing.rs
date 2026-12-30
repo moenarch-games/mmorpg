@@ -99,9 +99,11 @@ fn swing_begin_reports_its_accepted_heading_after_a_later_turn() {
 }
 
 #[test]
-fn greyhaven_adopts_the_approved_timing_and_recovers_a_running_swing() {
+fn a_running_swing_recovers_on_greyhavens_ground_which_itself_plays_the_fresh_rules() {
     let content = mmorpg_greyhaven::greyhaven_vale::content();
-    assert_eq!(content.timed_combat(), Some(TimedCombat::ARENA));
+    assert!(content.fight_rules().is_some());
+    assert_eq!(content.timed_combat(), None);
+    let content = support::earlier(&content);
     assert_eq!(content.player_combat_policy(), PlayerCombatPolicy::Safe);
     let mut state = duel(&content, [0, 0], 100).snapshot().unwrap();
     state.players[0]

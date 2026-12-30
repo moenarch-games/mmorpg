@@ -221,12 +221,19 @@ pub(crate) fn creature_reach(template: &crate::CreatureTemplate, target: EntityR
         .ceil() as i32;
     let blow =
         crate::creature_attack::attack_reach_at(template.family, 2 * template.half_extents[1]);
-    (blow.max(body) + target_half_width(target)).max(SMALL_BITER_UNITS)
+    let reach = blow.max(body) + target_half_width(target);
+    if y <= SMALL_BITER_HALF_HEIGHT && crate::lunge(template.family).is_none() {
+        reach.max(SMALL_BITER_UNITS)
+    } else {
+        reach
+    }
 }
 
-/// The nearest (XZ centre distance) any creature begins a blow from. A dagger strikes nothing at
-/// a fighter's own feet: closer than this it passes over a rat, whatever the lean.
+/// The nearest (XZ centre distance) a small biter, no taller than a rat, begins its blow from.
+/// A dagger strikes nothing at a fighter's own feet: closer than this it passes over the rat,
+/// whatever the lean.
 const SMALL_BITER_UNITS: i32 = 80;
+const SMALL_BITER_HALF_HEIGHT: i32 = 25;
 
 /// [`creature_reach`] of `family`'s common template ([`crate::family_height`]).
 #[cfg_attr(not(any(test, feature = "physics-ab")), allow(dead_code))]

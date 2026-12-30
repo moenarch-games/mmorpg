@@ -24,7 +24,7 @@ const BOMB_RADIUS: f32 = 400.0;
 
 /// A level 6 Rogue 14.5 m east of the pair, facing them.
 fn start() -> ZoneSimulation {
-    let content = greyhaven_vale::content();
+    let content = support::earlier(&greyhaven_vale::content());
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), content).unwrap();
     zone.add_player(PLAYER).unwrap();
     let zone = classes::at_level(zone, PLAYER, 6);

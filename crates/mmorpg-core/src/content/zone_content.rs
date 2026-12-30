@@ -554,6 +554,16 @@ impl ZoneContent {
         self
     }
 
+    /// The same content by the earlier combat, which Battle Royale still plays (#1943): tests
+    /// keep those rules covered on Greyhaven's ground until they are deleted.
+    #[must_use]
+    pub fn without_fight_rules(mut self) -> Self {
+        self.fight_rules = None;
+        self.foes.clear();
+        self.fingerprint = self.compute_fingerprint();
+        self
+    }
+
     /// Gives creature templates the foe they are under the bound fresh fighting rules (#1916):
     /// such a creature fights on its foe's body by its attacks instead of its own. The combat
     /// sandbox gives Greyhaven's (`fight` in its creature files); the revision records them.
