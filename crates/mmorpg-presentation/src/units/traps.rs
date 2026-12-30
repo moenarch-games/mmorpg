@@ -17,9 +17,11 @@ use crate::geometry::{V, cross, metres};
 
 /// Traps within this range (metres) of the viewer are drawn.
 const DRAW_RANGE_METRES: f64 = 90.;
-/// An armed plate's middle above the floor, and a spent one's, sunk into its kerb (metres).
-const PLATE_ARMED: f64 = 0.035;
-const PLATE_SPENT: f64 = 0.004;
+/// How far the cave's drawn floor rides over the zone's: a plate and its kerb lie on it (metres).
+const FLOOR_SKIN: f64 = 0.06;
+/// An armed plate's middle above that floor, and a spent one's, sunk into its kerb (metres).
+const PLATE_ARMED: f64 = 0.045;
+const PLATE_SPENT: f64 = 0.002;
 /// How long a plate takes to sink, and before it re-arms to rise again (seconds).
 const PLATE_SINKS_SECONDS: f64 = 0.12;
 const PLATE_RISES_SECONDS: f64 = 1.;
@@ -78,7 +80,8 @@ fn plate(pieces: &mut Pieces<'_>, trap: &Trap, age: Option<u32>, at: impl Fn([i3
         return;
     };
     let id = trap.id.get();
-    let floor = at([plate.centre[0], plate.floor, plate.centre[1]]);
+    let mut floor = at([plate.centre[0], plate.floor, plate.centre[1]]);
+    floor[1] += FLOOR_SKIN;
     let scale = [metres(plate.half[0]) / 0.7, 1., metres(plate.half[1]) / 0.7];
     let sunk = age.map_or(0., |age| {
         let since = f64::from(age) / f64::from(TICK_HZ);
