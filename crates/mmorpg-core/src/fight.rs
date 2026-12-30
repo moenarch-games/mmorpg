@@ -209,7 +209,7 @@ impl FightInput {
 
     /// Whether the input asks for a move to begin, which hands without a fight weapon cannot
     /// (#1908): a press, not a let-go or a calling off.
-    const fn begins(self) -> bool {
+    pub(crate) const fn begins(self) -> bool {
         matches!(
             self,
             Self::Basic | Self::Hold | Self::Ability(_) | Self::Place(_)
@@ -582,10 +582,10 @@ fn at_rest(fighter: &sim_fight::Fighter) -> bool {
 }
 
 /// Public pose only. No pending attacks, aim, hit ledger or private bar.
-/// Angles use sixteenths of a degree. Sampled clips instead carry their exact frame.
+/// Angles use sixteenths of a degree. Sampled clips instead carry their exact frame and lean.
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum FightMotion {
-    Frame(u16),
+    Frame(sim_fight::clip::Sample),
     Angles([i16; sim_fight::figure::CHANNELS]),
 }
 
@@ -680,7 +680,7 @@ impl ZoneSimulation {
         let player = self.players.get(&id)?;
         let kit = &kit_of(rules, player).kit;
         let fighter = &player.fight.fighter;
-        let motion = match fighter.clip_frame(kit) {
+        let motion = match fighter.clip_sample(kit) {
             Some(frame) => FightMotion::Frame(frame),
             None => {
                 #[allow(clippy::cast_possible_truncation)]
@@ -710,7 +710,7 @@ pub struct FightSkeleton {
     /// The fighter is between combat poses. A dressed model may play its ordinary clips.
     pub at_rest: bool,
     /// Baked body frame and its world facing for the local dressed rig.
-    pub clip: Option<(u16, [f32; 2])>,
+    pub clip: Option<(sim_fight::clip::Sample, [f32; 2])>,
     /// What the hands hold, as the equipped items say. Without a fight weapon the hands are
     /// empty: there is no weapon line to draw (`parts.weapon` has no length).
     pub arms: FightArms,
@@ -2239,7 +2239,7 @@ impl ZoneSimulation {
             clip: player
                 .fight
                 .fighter
-                .clip_frame(&kit.kit)
+                .clip_sample(&kit.kit)
                 .map(|id| (id, stand.forward)),
             arms: kit.arms,
             models: models_of(kit.arms, &player.equipment),

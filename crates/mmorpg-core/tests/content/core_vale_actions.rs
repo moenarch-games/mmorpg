@@ -345,6 +345,9 @@ fn the_courier_turns_hostile_when_shown_his_pass_and_is_back_after_his_fall() {
         }
     }
     assert_eq!(world.progress(1, quest), [1, 1, 1]);
+    // The weapon is put away once the last stroke is over.
+    world.send(1, arena::let_go());
+    world.ticks(120);
     world.send(1, ZoneCommand::SetWeaponDrawn(false));
     let events = world.turn_in(1, quests::npc_named("Marshal Elden Greywatch"), quest, 0);
     assert_eq!(refusal(&events), None, "{events:?}");
@@ -440,6 +443,7 @@ fn the_smiths_trial_counts_kills_with_the_loaned_weapon_and_takes_it_back() {
                 None => world.ticks(1),
             }
         }
+        world.send(1, arena::let_go());
         world.send(1, ZoneCommand::SetWeaponDrawn(false));
     };
 

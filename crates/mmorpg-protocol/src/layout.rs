@@ -264,7 +264,10 @@ mod tests {
         for (name, motion) in [
             (
                 "projected-player-sample",
-                mmorpg_core::FightMotion::Frame(12),
+                mmorpg_core::FightMotion::Frame(mmorpg_core::sim_fight::clip::Sample {
+                    frame: 12,
+                    lean: -13,
+                }),
             ),
             (
                 "projected-player-angles",

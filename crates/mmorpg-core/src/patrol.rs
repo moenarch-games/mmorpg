@@ -66,8 +66,12 @@ pub const FLANK_YAW: u16 = 10_923;
 /// Whether a skirmisher that swung `swing_ticks` ago, with `timer` ticks left, is recovering.
 #[must_use]
 pub fn recovering(timer: u16, swing_ticks: u16) -> bool {
-    let recovery = (u32::from(swing_ticks) * u32::from(tuning().recovery_percent) / 100) as u16;
-    timer > swing_ticks.saturating_sub(recovery)
+    timer > swing_ticks.saturating_sub(recovery(swing_ticks))
+}
+
+/// The recovery share of a skirmisher's swing `interval`.
+fn recovery(interval: u16) -> u16 {
+    (u32::from(interval) * u32::from(tuning().recovery_percent) / 100) as u16
 }
 
 /// Where a skirmisher stands against `target`: `standoff` units from it, [`FLANK_YAW`] off the
@@ -109,6 +113,17 @@ pub fn marksman_step(distance_squared: i64, sight: bool) -> Option<bool> {
 /// A creature's step this tick: its velocity and its facing, if it turns.
 type Step = ([i32; 2], Option<u16>);
 
+impl crate::ZoneContent {
+    /// Ticks a foe's patrol role adds to its cooldown (#1916): a skirmisher's recovery. Its
+    /// attack alone fills most of the cooldown, so without them it never falls back.
+    pub(crate) fn patrol_pause(&self, id: CreatureId, cooldown: u16) -> u16 {
+        match self.patrol_member(id) {
+            Some(member) if member.role == PatrolRole::Skirmisher => recovery(cooldown),
+            _ => 0,
+        }
+    }
+}
+
 impl ZoneSimulation {
     /// Creature `id`'s patrol role step against its chase target (#911): its velocity and
     /// facing, or `None` when its role leaves the ordinary chase in charge.
@@ -148,8 +163,17 @@ impl ZoneSimulation {
                     .get(&id)
                     .map_or(0, |creature| creature.swing_timer);
                 let template = Self::creature_content(&self.content, id)?.1;
-                let reach = crate::ai::creature_reach(template, target);
-                let standoff = if recovering(timer, swing_ticks) {
+                // A foe of the fresh rules (#1916) has its own reach and speed, and is back in
+                // reach by the end of the pause its role adds to its cooldown.
+                let (reach, speed, away) = match self.foe_rules(id) {
+                    Some(foe) => (foe.reach, foe.speed, timer > recovery(foe.cooldown[0]) / 2),
+                    None => (
+                        crate::ai::creature_reach(template, target),
+                        crate::CREATURE_RUN_SPEED_SUBUNITS_PER_TICK,
+                        recovering(timer, swing_ticks),
+                    ),
+                };
+                let standoff = if away {
                     reach + tuning().recovery_standoff_units
                 } else {
                     reach - 2 * crate::ARRIVAL_RADIUS_UNITS
@@ -160,7 +184,7 @@ impl ZoneSimulation {
                     [0, 0]
                 } else {
                     let (px, pz) = offset(here, point);
-                    steer(px, pz, crate::CREATURE_RUN_SPEED_SUBUNITS_PER_TICK)
+                    steer(px, pz, speed)
                 };
                 Ok(Some((velocity, facing)))
             }

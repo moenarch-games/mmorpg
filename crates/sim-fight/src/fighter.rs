@@ -300,14 +300,14 @@ impl Default for Fighter {
 
 /// How far a strike leans down (up, when negative) to follow the look, in degrees: the angle
 /// from the eyes to where the aim's line passes at the move's reach ahead of the body, by the
-/// feel's share, at most 45° down and 20° up.
+/// feel's share, at most 65° down (a rat at the feet, for a short blade) and 20° up.
 ///
 /// `eye_height` and `aim_height` are heights above the same ground (the demo's eyes are at
 /// 0.89 of the body's height); `aim_height` is the aim line's at `reach` metres ahead.
 #[must_use]
 pub fn dip(feel: &Feel, eye_height: f32, aim_height: f32, reach: f32) -> f32 {
     let degrees = libm::atan2f(eye_height - aim_height, reach).to_degrees();
-    degrees.clamp(-20.0, 45.0) * f32::from(feel.strike_pitch_percent) / 100.0
+    degrees.clamp(-20.0, 65.0) * f32::from(feel.strike_pitch_percent) / 100.0
 }
 
 /// One tick's working view: the host's facts, and what this tick itself already changed.
@@ -956,10 +956,7 @@ impl Fighter {
             let mut pose = acting(&mv.motion, stance, at, act.from_pose.as_ref());
             // A strike follows the look up and down: the body leans into it for as long as
             // the motion lasts.
-            let left = f32::from(mv.motion.ticks) - at;
-            pose[LEAN] += act.dip
-                * Ease::Smooth.of(at / BLEND_TICKS)
-                * Ease::Smooth.of(left / DIP_FADE_TICKS);
+            pose[LEAN] += act.dip * Ease::Smooth.of(at / BLEND_TICKS) * dip_left(&mv.motion, at);
             pose
         } else if let (true, Some(tier)) = (self.charge > 0, kit.weapon.charged.first()) {
             let full = f32::from(tier.hold.max(1));
@@ -971,6 +968,11 @@ impl Fighter {
         let life = (self.alive, self.fallen);
         dressed(pose, &self.body, self.gait, self.flinch, life)
     }
+}
+
+/// The share of a strike's lean left `at` ticks into its motion: it eases off before the end.
+fn dip_left(motion: &Motion, at: f32) -> f32 {
+    Ease::Smooth.of((f32::from(motion.ticks) - at) / DIP_FADE_TICKS)
 }
 
 /// The pose of `motion` `at` ticks in, over `stance`, blended out of `from` (the pose the
@@ -1057,9 +1059,29 @@ impl Fighter {
     #[must_use]
     pub fn parts(&self, kit: &Kit, stand: &Stand) -> Parts {
         if let Some((clip, tick)) = self.clip(kit) {
-            return clip.parts(tick, 0., stand, &kit.weapon.gear);
+            let lean = self.clip_lean(kit, f32::from(tick));
+            return clip.parts(tick, 0., lean, stand, &kit.weapon.gear);
         }
         figure::parts(&self.channels(kit, None), stand, &kit.weapon.gear)
+    }
+
+    /// How far a sampled strike leans to follow the look, `at` ticks in, in degrees: out of the
+    /// lean the body had when the move began, as a posed strike blends out of its last pose.
+    pub(crate) fn clip_lean(&self, kit: &Kit, at: f32) -> f32 {
+        use channel::LEAN;
+        let Some((act, mv)) = self
+            .act
+            .as_ref()
+            .and_then(|act| Some((act, kit.mv(act.mv)?)))
+        else {
+            return 0.0;
+        };
+        let before = act
+            .from_pose
+            .as_ref()
+            .map_or(0.0, |pose| pose[LEAN] - kit.stance[LEAN]);
+        let into = Ease::Smooth.of(at / BLEND_TICKS);
+        (before + (act.dip - before) * into) * dip_left(&mv.motion, at)
     }
 
     /// The lines the cutting limb lies along at `sample` of [`SWEEP_STEPS`] between the last
@@ -1070,15 +1092,13 @@ impl Fighter {
         let (mv, tick) = self.doing(kit)?;
         let limb = mv.motion.cut?.limb;
         if let Some(clip) = mv.motion.clip {
-            return Some(
-                clip.parts(
-                    tick.saturating_sub(1),
-                    f32::from(sample) / f32::from(SWEEP_STEPS),
-                    stand,
-                    &kit.weapon.gear,
-                )
-                .limb(limb),
+            let (from, through) = (
+                tick.saturating_sub(1),
+                f32::from(sample) / f32::from(SWEEP_STEPS),
             );
+            let lean = self.clip_lean(kit, f32::from(from) + through);
+            let parts = clip.parts(from, through, lean, stand, &kit.weapon.gear);
+            return Some(parts.limb(limb));
         }
         let at = f32::from(tick) - 1.0 + f32::from(sample) / f32::from(SWEEP_STEPS);
         let pose = self.channels(kit, Some(at));

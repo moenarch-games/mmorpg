@@ -5,18 +5,22 @@
 //! Wolfrun Cart* (#984), takes the supply sacks back from Timber Wolves to
 //! Tanner Hilda Brook, then follows the Millbrook Road to Farmer Osric Mill for *The Missing
 //! Farmhand*. Every outcome comes from the real content, AI and zone RNG.
-use mmorpg_core::ability::ids;
 use mmorpg_core::{
-    EntityKind, NpcId, NpcMarker, QuestId, QuestMarker, QuestSheet, ZoneCommand, ZoneEvent, ZoneId,
-    ZoneSimulation, ZoneSnapshot,
+    EntityKind, EntityRef, FightAim, FightInput, NpcId, NpcMarker, QuestId, QuestMarker,
+    QuestSheet, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation, ZoneSnapshot,
 };
 use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_greyhaven::greyhaven_vale::quests::{item_named, npc_named, quest_named};
 use mmorpg_greyhaven::greyhaven_vale::vale;
 
+use crate::support::arena;
+
 /// Generous bound on the whole run (about 28 minutes of game time).
 const MAX_TICKS: u64 = 30 * 60 * 28;
 const TIMBER_WOLF: u32 = 1;
+/// The Warden's slot that holds Heroic Strike and its cost (`content/fight/classes/warden.json`).
+const HEROIC_STRIKE: u8 = 1;
+const HEROIC_STRIKE_COST: u16 = 25;
 /// The plaza's west edge, where every trip starts and ends.
 const HUB: [i32; 2] = [-1_800, 2_000];
 /// Each trip ends within quest reach of the NPC, arrival slack included.
@@ -101,6 +105,9 @@ struct Script {
     sequence: u32,
     /// The held movement last sent.
     held: (i8, i8, u16),
+    /// The creature it hunts: the script's own choice, since no enemy is selected (Atlas
+    /// 5.2.i1896-2).
+    prey: Option<EntityRef>,
     ticks: u64,
     view: ZoneSnapshot,
     sheet: QuestSheet,
@@ -125,6 +132,7 @@ impl Script {
             zone,
             sequence: 0,
             held: (0, 0, 0),
+            prey: None,
             ticks: 0,
             view,
             sheet,
@@ -215,6 +223,12 @@ impl Script {
         false
     }
 
+    /// Leaves its prey and lets go of the basic attack.
+    fn give_up(&mut self) {
+        self.prey = None;
+        self.send(arena::let_go());
+    }
+
     fn rage(&self) -> u16 {
         self.view.viewer.resource.map_or(0, |rage| rage.value)
     }
@@ -233,7 +247,7 @@ impl Script {
         }
         if let Some(loot) = self.view.loot {
             self.send(ZoneCommand::Loot(loot.claim));
-            self.send(ZoneCommand::SelectTarget(None));
+            self.give_up();
             self.tick();
             return true;
         }
@@ -241,28 +255,19 @@ impl Script {
             .view
             .entities
             .iter()
-            .find(|unit| Some(unit.entity()) == self.view.viewer.target)
+            .find(|unit| Some(unit.entity()) == self.prey)
             .cloned();
         if let Some(unit) = target {
             if !unit.flags.dead {
-                if self.steer(unit.position, 180) {
-                    // In reach: swing at it (#517) and spend rage on Heroic Strike.
-                    let me = self.me();
-                    self.send(ZoneCommand::Swing {
-                        facing: mmorpg_core::trig::yaw_from_vector(
-                            unit.position[0] - me[0],
-                            unit.position[2] - me[2],
-                        )
-                        .unwrap_or(0),
-                        aim: None,
-                    });
-                    if self.rage() >= 15 {
-                        self.send(ZoneCommand::UseAbility {
-                            ability: ids::HEROIC_STRIKE.get(),
-                            target: None,
-                            facing: None,
-                        });
-                    }
+                if self.steer(unit.position, 140) {
+                    // In reach: strike at it (#517) and spend rage on Heroic Strike.
+                    let input = if self.rage() >= HEROIC_STRIKE_COST {
+                        FightInput::Ability(HEROIC_STRIKE)
+                    } else {
+                        FightInput::Basic
+                    };
+                    let aim = FightAim::between(self.me(), unit.position).unwrap_or_default();
+                    self.send(ZoneCommand::Fight { input, aim });
                 }
                 self.tick();
                 return true;
@@ -272,7 +277,7 @@ impl Script {
                 self.tick();
                 return true;
             }
-            self.send(ZoneCommand::SelectTarget(None));
+            self.give_up();
         }
         let attacker = self
             .view
@@ -282,7 +287,7 @@ impl Script {
             .min_by_key(|unit| unit.id)
             .map(|unit| unit.entity());
         if let Some(attacker) = attacker {
-            self.send(ZoneCommand::SelectTarget(Some(attacker)));
+            self.prey = Some(attacker);
             self.tick();
             return true;
         }
@@ -386,7 +391,7 @@ impl Script {
                 })
                 .map(|unit| unit.entity());
             match prey {
-                Some(wolf) => self.send(ZoneCommand::SelectTarget(Some(wolf))),
+                Some(wolf) => self.prey = Some(wolf),
                 // Wait in the clearing for a respawn.
                 None => {
                     self.steer([-8_000, 0, 0], 300);

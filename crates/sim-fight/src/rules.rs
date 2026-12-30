@@ -636,7 +636,7 @@ pub(crate) fn measure(kit: &mut Kit) {
             let (stepped, parts) = if let Some(clip) = motion.clip {
                 (
                     (0..tick).map(|t| clip.travel(t)).sum::<f32>(),
-                    clip.parts(tick, 0., &stand, &gear),
+                    clip.parts(tick, 0., 0., &stand, &gear),
                 )
             } else {
                 (

@@ -1837,10 +1837,13 @@ impl ZoneSimulation {
         let spread = self
             .stream(source)
             .below(u32::from(most.saturating_sub(least)) + 1);
+        let pause = self.content.patrol_pause(creature_id, least);
         if self.foe_begin(creature_id, heavy)
             && let Some(creature) = self.creatures.get_mut(&creature_id)
         {
-            creature.swing_timer = least.saturating_add(u16::try_from(spread).unwrap_or(0));
+            creature.swing_timer = least
+                .saturating_add(u16::try_from(spread).unwrap_or(0))
+                .saturating_add(pause);
             creature.combat_timer = COMBAT_LINGER_TICKS;
         }
         Ok(())

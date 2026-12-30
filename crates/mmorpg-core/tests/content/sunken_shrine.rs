@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use mmorpg_core::water::{BREATH_MAX_TICKS, TRAIL_TICKS};
 use mmorpg_core::{
-    CreatureAi, CreatureId, EntityRef, QuestEntry, QuestLog, ThreatEntry, WaterMode, ZoneCommand,
-    ZoneEvent, ZoneId, ZoneSimulation,
+    CreatureAi, CreatureId, EntityRef, FightInput, QuestEntry, QuestLog, ThreatEntry, WaterMode,
+    ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
 };
 use mmorpg_greyhaven::greyhaven_vale::quests::{item_named, npc_named, quest_named};
 use mmorpg_greyhaven::greyhaven_vale::{self, lake, shrine};
@@ -319,30 +319,18 @@ fn a_lurker_drops_a_player_who_dives_and_divers_cannot_attack() {
     assert!(after.threat.is_empty());
     assert!(matches!(after.ai, CreatureAi::Evading { .. }));
 
-    zone.apply_command(
-        1,
-        1,
-        ZoneCommand::SelectTarget(Some(EntityRef::Creature(LURKER))),
-    )
-    .unwrap();
-    // A swing from under water at the lurker above whiffs (#517) on its contact tick (#885).
-    zone.apply_command(
-        1,
-        2,
-        ZoneCommand::Swing {
-            facing: 0,
-            aim: None,
-        },
-    )
-    .unwrap();
-    let events = run(&mut zone, mmorpg_core::golden::t30(20) as _);
-    assert!(
-        events.contains(&ZoneEvent::AttackPerformed {
-            source: EntityRef::Player(1),
-            target: None,
-        }),
-        "{events:?}"
-    );
+    // An attack from under water at the lurker above touches nothing.
+    let strike =
+        crate::support::arena::fight_at(&zone, 1, EntityRef::Creature(LURKER), FightInput::Basic);
+    zone.apply_command(1, 1, strike.unwrap()).unwrap();
+    let mut events = run(&mut zone, 1);
+    let fighter = zone.snapshot().unwrap().players[0]
+        .combat
+        .fight
+        .fighter
+        .clone();
+    assert!(fighter.act.is_some(), "the diver strikes: {fighter:?}");
+    events.extend(run(&mut zone, mmorpg_core::golden::t30(60) as _));
     assert!(
         !events
             .iter()

@@ -6,10 +6,12 @@ use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
-    ClassChoice, EntityKind, ItemId, PlayerClass, Sex, ZoneCommand, ZoneId, ZoneSimulation,
-    item_template,
+    ClassChoice, EntityKind, EntityRef, FightAim, FightInput, ItemId, PlayerClass, Sex,
+    ZoneCommand, ZoneId, ZoneSimulation, item_template,
 };
 use mmorpg_greyhaven::greyhaven_vale;
+
+use crate::support::arena;
 
 /// Ten seconds of ticks per fight; far more than any marauder needs.
 const MAX_TICKS: u64 = 30 * 60 * 20;
@@ -18,6 +20,9 @@ const START: [i32; 3] = [8_050, greyhaven_vale::basin::TERRACE_Y + 90, 3_000];
 /// Rats north of this line forage within the marauders' aggro radius.
 const RAT_LINE_Z: i32 = 4_600;
 const GRAIN_RAT: u32 = 3;
+/// The Warden's slot that holds Heroic Strike and its cost (`content/fight/classes/warden.json`).
+const HEROIC_STRIKE: u8 = 1;
+const HEROIC_STRIKE_COST: u16 = 25;
 const FIELD_MARAUDER: u32 = 4;
 
 struct Script {
@@ -25,6 +30,8 @@ struct Script {
     sequence: u32,
     walking: bool,
     facing: u16,
+    /// The unit it fights or loots: no enemy is selected (Atlas 5.2.i1896-2).
+    target: Option<EntityRef>,
 }
 
 impl Script {
@@ -88,6 +95,7 @@ fn a_new_warden_reaches_level_two_and_equips_a_marauder_drop() {
         sequence: 0,
         walking: false,
         facing: 0,
+        target: None,
     };
     let drop;
     let mut claimed_gear = None;
@@ -116,13 +124,14 @@ fn a_new_warden_reaches_level_two_and_equips_a_marauder_drop() {
                 claimed_gear = Some(stack.item());
             }
             script.send(ZoneCommand::Loot(loot.claim));
+            script.send(arena::let_go());
             continue;
         }
         let me = view.entities[0].position;
         let target = view
             .entities
             .iter()
-            .find(|unit| Some(unit.entity()) == view.viewer.target);
+            .find(|unit| Some(unit.entity()) == script.target);
         // A living target that is not fighting back gives way to the nearest attacker.
         if let Some(unit) = target
             && !unit.flags.dead
@@ -137,7 +146,7 @@ fn a_new_warden_reaches_level_two_and_equips_a_marauder_drop() {
                     (dx * dx + dz * dz, other.id)
                 })
         {
-            script.send(ZoneCommand::SelectTarget(Some(attacker.entity())));
+            script.target = Some(attacker.entity());
             continue;
         }
         // A living target is fought in melee; an owned corpse is walked up to
@@ -157,21 +166,18 @@ fn a_new_warden_reaches_level_two_and_equips_a_marauder_drop() {
                 unit.position
             };
             script.approach(me, goal);
-            // In reach, swing at it (#517) and spend rage on Heroic Strike.
+            // In reach, strike at it (#517) and spend rage on Heroic Strike.
             let (dx, dz) = (unit.position[0] - me[0], unit.position[2] - me[2]);
             let reach = i64::from(mmorpg_core::unit::PLAYER_REACH_UNITS);
             if !unit.flags.dead && i64::from(dx).pow(2) + i64::from(dz).pow(2) <= reach.pow(2) {
-                script.send(ZoneCommand::Swing {
-                    facing: mmorpg_core::trig::yaw_from_vector(dx, dz).unwrap_or(0),
-                    aim: None,
-                });
-                if view.viewer.resource.is_some_and(|rage| rage.value >= 15) {
-                    script.send(ZoneCommand::UseAbility {
-                        ability: ids::HEROIC_STRIKE.get(),
-                        target: None,
-                        facing: None,
-                    });
-                }
+                let rage = view.viewer.resource.map_or(0, |rage| rage.value);
+                let input = if rage >= HEROIC_STRIKE_COST {
+                    FightInput::Ability(HEROIC_STRIKE)
+                } else {
+                    FightInput::Basic
+                };
+                let aim = FightAim::between(me, unit.position).unwrap_or_default();
+                script.send(ZoneCommand::Fight { input, aim });
             }
             continue;
         }
@@ -228,21 +234,23 @@ fn a_new_warden_reaches_level_two_and_equips_a_marauder_drop() {
                 )
             });
         if let Some(unit) = next {
-            script.send(ZoneCommand::SelectTarget(Some(unit.entity())));
+            script.target = Some(unit.entity());
         }
     }
 
     let (bag_slot, item) = drop;
     let before = script.zone.snapshot_for_player(1).unwrap();
+    let worn = script.zone.snapshot().unwrap().players[0].equipment;
     script.send(ZoneCommand::EquipItem { bag_slot });
     script.zone.advance_tick().unwrap();
     let after = script.zone.snapshot_for_player(1).unwrap();
     let slot = usize::from(item_template(item).unwrap().slot.unwrap().index());
     let equipment = after.equipment.expect("equipping sends the sheet");
     assert_eq!(equipment.slots()[slot], Some(item));
+    // What the drop replaced, a starter weapon or nothing, takes its place in the bag.
     assert_eq!(
         after.inventory.as_ref().unwrap().slots()[usize::from(bag_slot)].map(|stack| stack.item()),
-        None
+        worn.slots()[slot]
     );
     assert!(after.viewer.level >= 2);
     assert!(

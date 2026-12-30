@@ -241,6 +241,25 @@ pub fn swing_at(
     }
 }
 
+/// Lets go of the basic attack [`swing_at`] holds under the fresh fighting rules, as before a
+/// weapon is put away.
+pub fn let_go() -> ZoneCommand {
+    ZoneCommand::Fight {
+        input: FightInput::BasicUp,
+        aim: FightAim::default(),
+    }
+}
+
+/// Class slot `slot` of the fresh fighting rules, aimed at `target` as [`fight_at`] aims.
+pub fn slot_at(
+    zone: &mmorpg_core::ZoneSimulation,
+    player: u32,
+    target: mmorpg_core::EntityRef,
+    slot: u8,
+) -> Option<ZoneCommand> {
+    fight_at(zone, player, target, FightInput::Ability(slot))
+}
+
 /// `input` of the fresh fighting rules, aimed from `player`'s centre at `target`'s in the player's
 /// projection; `None` while either is out of view.
 pub fn fight_at(

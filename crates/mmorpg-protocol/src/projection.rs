@@ -687,7 +687,7 @@ pub(crate) fn read_foe(
 
 fn pose_bytes(pose: &mmorpg_core::FightPose) -> usize {
     9 + match pose.motion {
-        mmorpg_core::FightMotion::Frame(_) => 2,
+        mmorpg_core::FightMotion::Frame(_) => 4,
         mmorpg_core::FightMotion::Angles(angles) => angles.len() * 2,
     }
 }
@@ -708,10 +708,11 @@ pub(crate) fn encode_pose(
     }
     match pose.motion {
         FightMotion::Frame(frame) => {
-            if !mmorpg_core::sim_fight::clip::valid_frame(frame) {
+            if !frame.is_valid() {
                 return Err(ProtocolError::new("invalid fighter frame"));
             }
-            payload.extend_from_slice(&frame.to_be_bytes());
+            payload.extend_from_slice(&frame.frame.to_be_bytes());
+            payload.extend_from_slice(&frame.lean.to_be_bytes());
         }
         FightMotion::Angles(angles) => {
             for angle in angles {
@@ -737,8 +738,11 @@ pub(crate) fn read_pose(
         u32::from_be_bytes(take(payload, offset)?),
     ];
     let motion = if flags & 2 != 0 {
-        let frame = u16::from_be_bytes(take(payload, offset)?);
-        if !mmorpg_core::sim_fight::clip::valid_frame(frame) {
+        let frame = mmorpg_core::sim_fight::clip::Sample {
+            frame: u16::from_be_bytes(take(payload, offset)?),
+            lean: i16::from_be_bytes(take(payload, offset)?),
+        };
+        if !frame.is_valid() {
             return Err(ProtocolError::new("invalid fighter frame"));
         }
         FightMotion::Frame(frame)

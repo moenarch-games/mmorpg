@@ -307,7 +307,10 @@ mod tests {
                 return;
             };
             let model = dressed.model;
-            for motion in [FightMotion::Frame(16), FightMotion::Angles([0; 25])] {
+            for motion in [
+                FightMotion::Frame(mmorpg_core::sim_fight::clip::Sample { frame: 16, lean: 0 }),
+                FightMotion::Angles([0; 25]),
+            ] {
                 let pose = FightPose {
                     player: 1,
                     hands: [3, 0],
