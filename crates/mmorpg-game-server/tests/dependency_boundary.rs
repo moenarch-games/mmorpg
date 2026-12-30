@@ -1,4 +1,4 @@
-//! The documented crate boundaries (AGENTS.md's Layout and Authority), asserted over the
+//! The documented crate boundaries (docs/CRATES.md and the Authority section of AGENTS.md), asserted over the
 //! resolved workspace graph that `cargo metadata --locked` reports: every edge carries its kind,
 //! so a test-only (dev) edge is told apart from one a build links.
 use std::collections::{BTreeMap, BTreeSet};
