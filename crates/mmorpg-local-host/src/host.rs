@@ -354,7 +354,7 @@ impl LocalZoneHost {
     ) -> Result<(Self, PlayerId), LocalZoneError> {
         let mut content = Scenario::OgreCombat.content(seed);
         if let Some(rules) = rules {
-            content = Arc::new((*content).clone().with_fight_rules(rules));
+            content = Arc::new((*content).clone().with_trial_rules(rules));
         }
         let record = setup.record(&content)?;
         Self::with_ephemeral(content, &record)

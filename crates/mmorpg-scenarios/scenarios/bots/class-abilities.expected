@@ -377,7 +377,7 @@ t=1641 warden p1 e1 ack16 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_com
 t=1642 arcanist fight -> applied seq=17 epoch=1 input=Hold facing=34224 pitch=-709
 t=1643 warden p1 e1 ack16 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_combat rage0/100 | ranger p2 e1 ack10 (-8471,1190,1571) sees[arcanist,warden] focus100/100 | arcanist p3 e1 ack17 (-8476,1190,1661) sees[ranger,warden] mana110/110
 t=1644 expect ranger event damage_observed bot:warden ok events[observed:warden>creature:108:4]
-t=1644 warden p1 e1 ack16 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_combat rage6/100 events[dealt:creature:108:4] | ranger p2 e1 ack10 (-8471,1190,1571) sees[arcanist,warden] focus100/100 events[observed:warden>creature:108:4] | arcanist p3 e1 ack17 (-8476,1190,1661) sees[ranger,warden] mana110/110 events[observed:warden>creature:108:4]
+t=1644 warden p1 e1 ack16 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_combat rage6/100 events[dealt:creature:108:4,contact:warden>creature:108:leg] | ranger p2 e1 ack10 (-8471,1190,1571) sees[arcanist,warden] focus100/100 events[observed:warden>creature:108:4] | arcanist p3 e1 ack17 (-8476,1190,1661) sees[ranger,warden] mana110/110 events[observed:warden>creature:108:4]
 t=1645 expect arcanist unit bot:arcanist fighting_pose ok L1 hp100% (-8476,1190,1661) []
 t=1645 warden p1 e1 ack16 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_combat rage6/100 | ranger p2 e1 ack10 (-8471,1190,1571) sees[arcanist,warden] focus100/100 | arcanist p3 e1 ack17 (-8476,1190,1661) sees[ranger,warden] mana110/110
 t=1650 warden swing -> applied seq=17 epoch=1 entity=creature:108 facing=43912 pitch=-4266 release seq=18 epoch=1
@@ -392,7 +392,7 @@ t=1667 expect warden resource ok rage=6/100
 t=1667 warden p1 e1 ack21 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_combat rage6/100 | ranger p2 e1 ack10 (-8471,1190,1571) sees[arcanist,warden] focus100/100 | arcanist p3 e1 ack18 (-8476,1190,1661) sees[ranger,warden] mana110/110
 t=1670 warden swing -> applied seq=22 epoch=1 entity=creature:108 facing=43912 pitch=-4266 release seq=23 epoch=1
 t=1671 warden p1 e1 ack23 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_combat rage6/100 | ranger p2 e1 ack10 (-8471,1190,1571) sees[arcanist,warden] focus100/100 | arcanist p3 e1 ack18 (-8476,1190,1661) sees[ranger,warden] mana110/110
-t=1672 warden p1 e1 ack23 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_combat rage12/100 events[dealt:creature:108:6] | ranger p2 e1 ack10 (-8471,1190,1571) sees[arcanist,warden] focus100/100 events[observed:warden>creature:108:6] | arcanist p3 e1 ack18 (-8476,1190,1661) sees[ranger,warden] mana110/110 events[observed:warden>creature:108:6]
+t=1672 warden p1 e1 ack23 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_combat rage12/100 events[dealt:creature:108:6,contact:warden>creature:108:leg] | ranger p2 e1 ack10 (-8471,1190,1571) sees[arcanist,warden] focus100/100 events[observed:warden>creature:108:6] | arcanist p3 e1 ack18 (-8476,1190,1661) sees[ranger,warden] mana110/110 events[observed:warden>creature:108:6]
 t=1680 warden swing -> applied seq=24 epoch=1 entity=creature:108 facing=43912 pitch=-4266 release seq=25 epoch=1
 t=1681 warden p1 e1 ack25 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_combat rage12/100 | ranger p2 e1 ack10 (-8471,1190,1571) sees[arcanist,warden] focus100/100 | arcanist p3 e1 ack18 (-8476,1190,1661) sees[ranger,warden] mana110/110
 t=1690 warden swing -> applied seq=26 epoch=1 entity=creature:108 facing=43912 pitch=-4266 release seq=27 epoch=1
@@ -403,7 +403,7 @@ t=1710 warden swing -> applied seq=30 epoch=1 entity=creature:108 facing=43912 p
 t=1711 warden p1 e1 ack31 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_combat rage12/100 | ranger p2 e1 ack10 (-8471,1190,1571) sees[arcanist,warden] focus100/100 | arcanist p3 e1 ack18 (-8476,1190,1661) sees[ranger,warden] mana110/110
 t=1720 warden swing -> applied seq=32 epoch=1 entity=creature:108 facing=43912 pitch=-4266 release seq=33 epoch=1
 t=1721 warden p1 e1 ack33 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_combat rage12/100 | ranger p2 e1 ack10 (-8471,1190,1571) sees[arcanist,warden] focus100/100 | arcanist p3 e1 ack18 (-8476,1190,1661) sees[ranger,warden] mana110/110
-t=1724 warden p1 e1 ack33 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_combat rage22/100 events[dealt:creature:108:8] | ranger p2 e1 ack10 (-8471,1190,1571) sees[arcanist,warden] focus100/100 events[observed:warden>creature:108:8] | arcanist p3 e1 ack18 (-8476,1190,1661) sees[ranger,warden] mana110/110 events[observed:warden>creature:108:8]
+t=1724 warden p1 e1 ack33 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_combat rage22/100 events[dealt:creature:108:8,contact:warden>creature:108:leg] | ranger p2 e1 ack10 (-8471,1190,1571) sees[arcanist,warden] focus100/100 events[observed:warden>creature:108:8] | arcanist p3 e1 ack18 (-8476,1190,1661) sees[ranger,warden] mana110/110 events[observed:warden>creature:108:8]
 t=1730 warden swing -> applied seq=34 epoch=1 entity=creature:108 facing=43912 pitch=-4266 release seq=35 epoch=1
 t=1731 warden p1 e1 ack35 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_combat rage22/100 | ranger p2 e1 ack10 (-8471,1190,1571) sees[arcanist,warden] focus100/100 | arcanist p3 e1 ack18 (-8476,1190,1661) sees[ranger,warden] mana110/110
 t=1740 warden swing -> applied seq=36 epoch=1 entity=creature:108 facing=43912 pitch=-4266 release seq=37 epoch=1
@@ -420,16 +420,16 @@ t=1780 warden swing -> applied seq=44 epoch=1 entity=creature:108 facing=43912 p
 t=1781 warden p1 e1 ack45 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_combat rage22/100 | ranger p2 e1 ack10 (-8471,1190,1571) sees[arcanist,warden] focus100/100 | arcanist p3 e1 ack18 (-8476,1190,1661) sees[ranger,warden] mana110/110
 t=1800 warden p1 e1 ack45 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_combat rage22/100 | ranger p2 e1 ack10 (-8471,1190,1571) sees[arcanist,warden] focus100/100 | arcanist p3 e1 ack18 (-8476,1190,1661) sees[ranger,warden] mana110/110
 t=1824 expect warden resource ok rage=28/100
-t=1824 warden p1 e1 ack45 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_combat rage28/100 events[dealt:creature:108:5] | ranger p2 e1 ack10 (-8471,1190,1571) sees[arcanist,warden] focus100/100 events[observed:warden>creature:108:5] | arcanist p3 e1 ack18 (-8476,1190,1661) sees[ranger,warden] mana110/110 events[observed:warden>creature:108:5]
+t=1824 warden p1 e1 ack45 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_combat rage28/100 events[dealt:creature:108:5,contact:warden>creature:108:leg] | ranger p2 e1 ack10 (-8471,1190,1571) sees[arcanist,warden] focus100/100 events[observed:warden>creature:108:5] | arcanist p3 e1 ack18 (-8476,1190,1661) sees[ranger,warden] mana110/110 events[observed:warden>creature:108:5]
 t=1840 warden fight -> applied seq=46 epoch=1 input=Ability(1) facing=43912 pitch=-4266
 t=1841 warden p1 e1 ack46 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_combat rage3/100 | ranger p2 e1 ack10 (-8471,1190,1571) sees[arcanist,warden] focus100/100 | arcanist p3 e1 ack18 (-8476,1190,1661) sees[ranger,warden] mana110/110
 t=1842 warden fight -> applied seq=47 epoch=1 input=Ability(1) facing=43912 pitch=-4266
 t=1843 warden p1 e1 ack47 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_combat rage3/100 | ranger p2 e1 ack10 (-8471,1190,1571) sees[arcanist,warden] focus100/100 | arcanist p3 e1 ack18 (-8476,1190,1661) sees[ranger,warden] mana110/110
-t=1865 expect warden event ability_used ok events[used:warden:1,dealt:creature:108:12]
-t=1865 expect warden event damage_dealt creature:108 ok events[used:warden:1,dealt:creature:108:12]
+t=1865 expect warden event ability_used ok events[used:warden:1,dealt:creature:108:12,contact:warden>creature:108:leg]
+t=1865 expect warden event damage_dealt creature:108 ok events[used:warden:1,dealt:creature:108:12,contact:warden>creature:108:leg]
 t=1865 expect ranger event damage_observed bot:warden ok events[used:warden:1,observed:warden>creature:108:12]
 t=1865 expect warden resource ok rage=3/100
-t=1865 warden p1 e1 ack47 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_combat rage3/100 events[used:warden:1,dealt:creature:108:12] | ranger p2 e1 ack10 (-8471,1190,1571) sees[arcanist,warden] focus100/100 events[used:warden:1,observed:warden>creature:108:12] | arcanist p3 e1 ack18 (-8476,1190,1661) sees[ranger,warden] mana110/110 events[used:warden:1,observed:warden>creature:108:12]
+t=1865 warden p1 e1 ack47 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_combat rage3/100 events[used:warden:1,dealt:creature:108:12,contact:warden>creature:108:leg] | ranger p2 e1 ack10 (-8471,1190,1571) sees[arcanist,warden] focus100/100 events[used:warden:1,observed:warden>creature:108:12] | arcanist p3 e1 ack18 (-8476,1190,1661) sees[ranger,warden] mana110/110 events[used:warden:1,observed:warden>creature:108:12]
 t=1870 arcanist fight -> applied seq=19 epoch=1 input=Ability(1) facing=34224 pitch=-709
 t=1871 warden p1 e1 ack47 (-8477,1190,1056) sees[ranger,arcanist] hp46/50 in_combat rage3/100 | ranger p2 e1 ack10 (-8471,1190,1571) sees[arcanist,warden] focus100/100 | arcanist p3 e1 ack19 (-8476,1190,1661) sees[ranger,warden] mana77/110
 t=1872 arcanist fight -> applied seq=20 epoch=1 input=Ability(1) facing=34224 pitch=-709

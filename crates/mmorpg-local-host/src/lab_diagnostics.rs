@@ -181,19 +181,58 @@ mod tests {
 
     #[test]
     fn a_move_that_no_longer_lands_is_a_regression() {
-        // Up to the wolves and strike; a blade a tenth as long touches fewer of them.
-        let walk = |forward| ZoneCommand::Move {
-            forward,
-            strafe: 0,
-            facing: 40_000,
-        };
-        let mut commands = vec![(1, walk(1)), (40, walk(0))];
-        commands.extend((9..18).map(|step| (step * 5, press(FightInput::Basic))));
-        let mut scenario = scenario(&commands);
-        scenario.ticks = 300;
-        let mut short = Config::baseline();
-        short.edits = vec![edit("fight/weapons/sword.json", "/gear/length_cm", 12)];
-        let comparison = compare(&scenario, &Config::baseline(), &short, &Network::LOCAL).unwrap();
+        // Turn to the nearest wolf, walk to it and hold the basic attack; the same inputs in a
+        // posed chain that swings a stub of a blade land fewer moves.
+        let mut scenario = scenario(&[]);
+        scenario.ticks = 420;
+        let setup = scenario.setup.setup().unwrap();
+        let (mut host, player) = crate::host::LocalZoneHost::action_lab(setup, 0, None).unwrap();
+        let mut commands = Vec::new();
+        for tick in 0..scenario.ticks {
+            if tick % 6 == 5 {
+                let view = host.zone().snapshot_for_player(player).unwrap();
+                let from = view.entities[0].position;
+                let offset = |unit: &mmorpg_core::EntitySnapshot| {
+                    [0, 2].map(|axis| (unit.position[axis] - from[axis]) as f32)
+                };
+                let wolves = view.entities.iter().filter(|unit| {
+                    unit.kind == mmorpg_core::EntityKind::Creature && unit.health_percent > 0
+                });
+                let away = |[x, z]: [f32; 2]| x.hypot(z);
+                let near = wolves
+                    .map(offset)
+                    .min_by(|a, b| away(*a).total_cmp(&away(*b)));
+                let to = near.expect("the pack is in sight");
+                let turn = to[0].atan2(to[1]) / std::f32::consts::TAU * 65_536.0;
+                let yaw = (turn.round() as i32).rem_euclid(65_536) as u16;
+                let walk = ZoneCommand::Move {
+                    forward: i8::from(away(to) > 150.0),
+                    strafe: 0,
+                    facing: yaw,
+                };
+                let aim = mmorpg_core::FightAim { yaw, pitch: 0 };
+                let input = if tick % 12 == 5 {
+                    FightInput::Basic
+                } else {
+                    FightInput::BasicUp
+                };
+                for command in [walk, ZoneCommand::Fight { input, aim }] {
+                    let bytes = mmorpg_protocol::encode_command(command);
+                    let sequence = commands.len() as u32 + 1;
+                    host.submit(player, sequence, &bytes).unwrap();
+                    commands.push((tick, command));
+                }
+            }
+            host.tick().unwrap();
+        }
+        scenario.commands = crate::lab_experiment::tests::scenario(&commands).commands;
+        let mut stub = Config::baseline();
+        let sword = "fight/weapons/sword.json";
+        stub.edits = vec![
+            edit(sword, "/gear/length_cm", 12),
+            edit(sword, "/chain/0/recovery_ms", 340),
+        ];
+        let comparison = compare(&scenario, &Config::baseline(), &stub, &Network::LOCAL).unwrap();
         let landed = comparison.a.moves.iter().any(|one| one.hits > 0);
         assert!(
             landed,

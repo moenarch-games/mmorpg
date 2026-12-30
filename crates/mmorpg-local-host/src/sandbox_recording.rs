@@ -590,8 +590,6 @@ pub struct Replay {
     contact_limit: usize,
     contacts: VecDeque<ZoneEvent>,
     mismatch: Option<Mismatch>,
-    /// Whether the recording plays by a configuration, whose rules `content` then carries.
-    configured: bool,
 }
 
 impl Replay {
@@ -639,9 +637,8 @@ impl Replay {
         {
             return Err("the recording's commands are out of order".to_owned());
         }
-        let configured = recording.config.is_some();
         let content = configured_content(content, recording.config.as_ref())?;
-        let zone = restore(&recording.start, &content, configured)?;
+        let zone = restore(&recording.start, &content)?;
         if zone.current_tick() != recording.start_tick
             || fnv1a(FNV1A, &recording.start) != digests[0]
         {
@@ -665,7 +662,6 @@ impl Replay {
             contact_limit: limit,
             contacts: VecDeque::new(),
             mismatch: None,
-            configured,
         })
     }
 
@@ -747,7 +743,7 @@ impl Replay {
             .range(..=tick)
             .next_back()
             .ok_or("no restore point precedes the tick")?;
-        self.zone = restore(&point.bytes, &self.content, self.configured)?;
+        self.zone = restore(&point.bytes, &self.content)?;
         self.contacts.clone_from(&point.contacts);
         if self.zone.current_tick() != at {
             return Err("a restore point is at the wrong tick".to_owned());
@@ -851,20 +847,12 @@ fn configured_content(
         return Ok(content);
     };
     let rules = config.rules()?;
-    Ok(Arc::new((*content).clone().with_fight_rules(rules)))
+    Ok(Arc::new((*content).clone().with_trial_rules(rules)))
 }
 
-/// A sandbox zone restored from canonical `bytes`. A `configured` one's rules are not those of the
-/// recorded start, so it takes that state over onto its own content.
-fn restore(
-    bytes: &[u8],
-    content: &Arc<ZoneContent>,
-    configured: bool,
-) -> Result<ZoneSimulation, String> {
-    let mut snapshot = decode_canonical_snapshot(bytes).map_err(|error| format!("{error:?}"))?;
-    if configured {
-        snapshot.content_revision = content.revision();
-    }
+/// A sandbox zone restored from canonical `bytes` onto `content`.
+fn restore(bytes: &[u8], content: &Arc<ZoneContent>) -> Result<ZoneSimulation, String> {
+    let snapshot = decode_canonical_snapshot(bytes).map_err(|error| format!("{error:?}"))?;
     let mut zone = ZoneSimulation::from_snapshot(snapshot, Arc::clone(content))
         .map_err(|error| error.to_string())?;
     zone.enable_sandbox_entry();
@@ -933,7 +921,7 @@ fn resimulate(script: &Script, config: Option<Config>) -> Result<Recording, Stri
     }
     let tolerant = config.is_some();
     let content = configured_content(content, config.as_ref())?;
-    let mut zone = restore(script.start, &content, tolerant)?;
+    let mut zone = restore(script.start, &content)?;
     let start_tick = zone.current_tick();
     if script.end_tick < start_tick
         || script.end_tick - start_tick > MAX_RECORDING_TICKS

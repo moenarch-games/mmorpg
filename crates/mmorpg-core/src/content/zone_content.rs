@@ -554,6 +554,15 @@ impl ZoneContent {
         self
     }
 
+    /// The same content tried under other fresh fighting rules, by the Action Lab in an unsaved
+    /// world only: the revision stays the shipped content's, so two trials' states compare and a
+    /// recorded start restores under either.
+    #[must_use]
+    pub fn with_trial_rules(mut self, rules: &'static crate::FightRules) -> Self {
+        self.fight_rules = Some(rules);
+        self
+    }
+
     /// The same content by the earlier combat, which Battle Royale still plays (#1943): tests
     /// keep those rules covered on Greyhaven's ground until they are deleted.
     #[must_use]

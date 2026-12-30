@@ -815,21 +815,21 @@ pub(crate) mod tests {
         ]);
         let shipped = run(&scenario, &Config::baseline(), &Network::LOCAL).unwrap();
         let quicker = run(&scenario, &config, &Network::LOCAL).unwrap();
-        let startup = |run: &Run| {
+        let length = |run: &Run| {
             let ticks = run.ticks.iter();
             ticks
-                .filter(|tick| tick.regions[1] == "chain 1·Startup")
+                .filter(|tick| tick.regions[1].starts_with("chain 1"))
                 .count()
         };
-        assert_ne!(startup(&shipped), startup(&quicker));
+        assert_ne!(length(&shipped), length(&quicker));
     }
 
     #[test]
     fn a_scenario_replays_deterministically_and_compares() {
         let scenario = scenario(&[
             (2, ZoneCommand::Jump),
-            (50, press(FightInput::Basic)),
-            (51, press(FightInput::BasicUp)),
+            (75, press(FightInput::Basic)),
+            (76, press(FightInput::BasicUp)),
         ]);
         let baseline = Config::baseline();
         let first = run(&scenario, &baseline, &Network::LOCAL).unwrap();
@@ -846,7 +846,7 @@ pub(crate) mod tests {
         let mut slower = baseline.clone();
         slower.edits = vec![edit("fight/tuning.json", "/feel/pace_percent", 220)];
         let changed = compare(&scenario, &baseline, &slower, &Network::LOCAL).unwrap();
-        assert!(changed.diverges_at.is_some_and(|tick| tick > 50));
+        assert!(changed.diverges_at.is_some_and(|tick| tick > 75));
     }
 
     #[test]
