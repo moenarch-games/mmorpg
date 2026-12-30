@@ -9,10 +9,10 @@ use mmorpg_greyhaven::greyhaven_vale;
 use std::sync::Arc;
 use winit::keyboard::KeyCode;
 
-/// What a client receives for `snapshot`: one trip through the wire codec.
+/// What a client receives for `snapshot`: one trip through the wire codec, as a host packs it.
 fn received(snapshot: &ZoneSnapshot) -> ZoneSnapshot {
-    let payload = mmorpg_protocol::encode_snapshot(snapshot).expect("fixture is encodable");
-    mmorpg_protocol::decode_snapshot(&payload).expect("fixture decodes")
+    let packed = mmorpg_protocol::pack_snapshot(snapshot).expect("a host packs it");
+    mmorpg_protocol::decode_snapshot(&packed.payload).expect("fixture decodes")
 }
 
 /// The second row (#294): Shift+Digit binds slots 11–20, and Digit alone stays on the first row.

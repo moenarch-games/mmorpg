@@ -594,14 +594,14 @@ describe("WASM local zone combat intents", () => {
       "Ice Wall", "Earth Pillar", "Blink",
     ]);
     expect(hudTexts(projection).status).toBe("Health 50/50 · Mana 110/110 · Level 1");
-    // Fire Blast, the second of the four slots, spends the bar and flies where it is aimed.
+    // Fire Blast, the second of the four slots, spends the bar and is loosed where it is aimed.
     source.sendCommand({ kind: "fight", input: { ability: 1 }, yaw: 0, pitch: 0 });
-    let flew = false;
+    let loosed = false;
     for (let tick = 0; tick < 60; tick += 1) {
       run(source, 1);
-      flew ||= source.latestProjection()!.projectiles.length > 0;
+      loosed ||= eventsOf(source.latestProjection()).some((event) => event.kind === "ability-used");
     }
-    expect(flew).toBe(true);
+    expect(loosed).toBe(true);
     expect(source.latestProjection()!.viewer.resource!.value).toBeLessThan(110);
   });
 

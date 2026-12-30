@@ -42,7 +42,7 @@ function play(config: LabConfig | null, ticks: number, commands: Readonly<Record
 /** Plays a cut and then a jump in the real lab and keeps them as a scenario. */
 function record(): LabScenario {
   const recording = play(null, 90, {
-    3: { kind: "fight", input: "basic", aim: AIM }, 4: { kind: "fight", input: "basic-up", aim: AIM }, 80: { kind: "jump" },
+    3: { kind: "fight", input: "basic", ...AIM }, 4: { kind: "fight", input: "basic-up", ...AIM }, 80: { kind: "jump" },
   });
   const revision = new wasm.LocalZone();
   const contentRevision = String(revision.contentRevision());
@@ -60,7 +60,7 @@ describe("Action Lab experiments (#382)", () => {
     expect(isMovement(recorded(encodeCommand({ kind: "move", forward: 1, strafe: 0, facing: 0 })))).toBe(true);
     expect(isMovement(recorded(encodeCommand({ kind: "rise", rise: 1 })))).toBe(true);
     expect(isMovement(recorded(encodeCommand({ kind: "jump" })))).toBe(false);
-    expect(isMovement(recorded(encodeCommand({ kind: "fight", input: "basic", aim: AIM })))).toBe(false);
+    expect(isMovement(recorded(encodeCommand({ kind: "fight", input: "basic", ...AIM })))).toBe(false);
   });
 
   test("a recorded scenario replays deterministically and reproduces its recording", async () => {

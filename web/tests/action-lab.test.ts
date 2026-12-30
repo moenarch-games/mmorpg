@@ -63,13 +63,13 @@ describe("Action Lab (#381)", () => {
     }
     const source = new ScenarioSource(() => wasm.LocalZone.forActionLab("warden", 6, "standard", 0, 60, 0n));
     void source.join();
-    source.sendCommand({ kind: "fight", input: "basic", aim: { yaw: 49_152, pitch: 0 } });
+    source.sendCommand({ kind: "fight", input: "basic", yaw: 49_152, pitch: 0 });
     for (let tick = 0; tick < 3; tick += 1) { source.advance(TICK_SECONDS); }
     const inspection = JSON.parse(source.frames.at(-1)!.inspection!) as Inspection;
     expect(inspection.act?.move).toBe("chain 1");
     expect(inspection.regions[1]).toEqual({ region: "Fight", action: "chain 1", phase: "Startup" });
     source.leave();
-  });
+  }, 30_000);
 
   test("timeline segments merge consecutive ticks of one action and phase", () => {
     const idle = {

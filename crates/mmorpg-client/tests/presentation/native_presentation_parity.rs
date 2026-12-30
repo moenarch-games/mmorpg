@@ -69,11 +69,12 @@ fn every_class_and_sex_is_drawn_as_the_ranger_humanoid() {
                 .any(|draw| draw.id.to_string().contains("-item-0-")),
             "class {class}'s first item"
         );
-        // Hands hold what is equipped (#1908): only the Warden starts with a shield beside.
-        let second = draws
+        // Hands hold what is equipped (#1908): only the Warden starts with a shield, whose place
+        // is after a second weapon's.
+        let shield = draws
             .iter()
-            .any(|draw| draw.id.to_string().contains("-item-1-"));
-        assert_eq!(second, class == 0, "class {class}'s second item");
+            .any(|draw| draw.id.to_string().contains("-item-2-"));
+        assert_eq!(shield, class == 0, "class {class}'s shield");
         assert!(
             draws
                 .iter()
