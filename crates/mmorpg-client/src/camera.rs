@@ -1,6 +1,6 @@
 //! The native adapter of the shared third-person shoulder camera (`mmorpg-client-model`'s
 //! [`camera`](mmorpg_client_model::camera), #1058): the field of view and `f32` render views
-//! around the shared look, zoom, focus-following and ground rules. Presentation only: its heading
+//! around the shared look, zoom, body-following and ground rules. Presentation only: its heading
 //! becomes movement intent, but never an authoritative position.
 use mmorpg_client_model::camera as rules;
 use mmorpg_core::EntityRef;
@@ -118,13 +118,10 @@ impl OrbitCamera {
         self.rules.look_along(f64::from(heading));
     }
 
-    /// Follow the projected opponent in the shortest direction; blend out framing on clear.
-    pub fn track(&mut self, self_position: [f32; 3], opponent: Option<[f32; 3]>, dt: f32) {
-        self.rules.track(
-            self_position.map(f64::from),
-            opponent.map(|point| point.map(f64::from)),
-            f64::from(dt),
-        );
+    /// Follows the character at `self_position` by the movement feel.
+    pub fn track(&mut self, self_position: [f32; 3], dt: f32) {
+        self.rules
+            .track(self_position.map(f64::from), f64::from(dt));
     }
 
     /// Raise the eye above the actual rendered terrain, preserving the target.
@@ -148,17 +145,6 @@ impl OrbitCamera {
     #[must_use]
     pub fn facing(&self) -> u16 {
         self.rules.facing()
-    }
-
-    /// The horizontal direction the camera looks in, in radians.
-    #[must_use]
-    pub fn yaw(&self) -> f32 {
-        self.rules.yaw() as f32
-    }
-
-    #[must_use]
-    pub fn distance(&self) -> f32 {
-        self.rules.distance() as f32
     }
 
     #[must_use]
@@ -192,19 +178,6 @@ mod tests {
             normal.view([0.0; 3]).target,
             sensitive.view([0.0; 3]).target
         );
-    }
-
-    #[test]
-    fn wheel_zoom_eases_in_through_the_frame_update() {
-        let mut camera = OrbitCamera::default();
-        let start = camera.distance();
-        camera.zoom(1.0);
-        assert_eq!(camera.distance(), start, "the view eases, it does not jump");
-        camera.update(1.0 / 60.0, false);
-        assert!(camera.distance() < start);
-        camera.zoom(1.0);
-        camera.update(0.0, true);
-        assert!((camera.distance() - start * 0.88_f32.powi(2)).abs() < 1e-4);
     }
 
     #[test]

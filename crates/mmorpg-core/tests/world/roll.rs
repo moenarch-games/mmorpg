@@ -1,63 +1,14 @@
 //! The dodge roll (#516) through the public zone API: direction from held movement or straight
 //! back, distance, the cooldown, and where a roll cannot start.
+use super::posture::Player;
+use mmorpg_core::trig::facing::EAST;
+
 use std::sync::Arc;
 
 use mmorpg_core::roll::{ROLL_COOLDOWN_TICKS, ROLL_TICKS};
-use mmorpg_core::{
-    Roll, StaticCollider, TraversalView, ZoneCommand, ZoneDefinition, ZoneId, ZoneSimulation,
-};
-
-/// Facing +x: yaw 16 384 points along `direction` = (sin, cos) = (1, 0).
-const EAST: u16 = 16_384;
-
-fn zone() -> ZoneSimulation {
-    let ground = StaticCollider {
-        id: 1,
-        position: [0, -50, 0],
-        half_extents: [10_000, 50, 10_000],
-    };
-    let definition = ZoneDefinition::new(mmorpg_core::STANDARD_GRAVITY, vec![ground]).unwrap();
-    let mut zone = ZoneSimulation::with_definition(ZoneId::new(1), definition).unwrap();
-    zone.add_player(1).unwrap();
-    zone
-}
-
-struct Player {
-    zone: ZoneSimulation,
-    sequence: u32,
-}
+use mmorpg_core::{Roll, TraversalView, ZoneCommand, ZoneSimulation};
 
 impl Player {
-    fn new() -> Self {
-        let mut player = Self {
-            zone: zone(),
-            sequence: 0,
-        };
-        player.send(ZoneCommand::Move {
-            forward: 0,
-            strafe: 0,
-            facing: EAST,
-        });
-        player.ticks(5);
-        player
-    }
-
-    fn send(&mut self, command: ZoneCommand) {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
-    }
-
-    fn ticks(&mut self, count: u16) {
-        for _ in 0..count {
-            self.zone.advance_tick().unwrap();
-        }
-    }
-
-    fn feet(&self) -> [i32; 3] {
-        let state = &self.zone.snapshot().unwrap().players[0];
-        mmorpg_core::physics::to_units(state.position)
-    }
-
     fn roll(&self) -> Roll {
         self.zone.snapshot().unwrap().players[0].combat.roll
     }
@@ -71,7 +22,7 @@ impl Player {
 
 #[test]
 fn standing_still_rolls_straight_back_four_and_a_half_metres() {
-    let mut player = Player::new();
+    let mut player = Player::new(&[]);
     let start = player.feet();
     player.send(ZoneCommand::Roll);
     assert_eq!(player.roll(), Roll::Pending);
@@ -92,7 +43,7 @@ fn standing_still_rolls_straight_back_four_and_a_half_metres() {
 
 #[test]
 fn a_roll_follows_the_held_movement_and_ignores_later_intent() {
-    let mut player = Player::new();
+    let mut player = Player::new(&[]);
     let start = player.feet();
     // The character's right is direction(facing − 90°): +z while facing east.
     player.send(ZoneCommand::Move {
@@ -120,7 +71,7 @@ fn a_roll_follows_the_held_movement_and_ignores_later_intent() {
 
 #[test]
 fn a_roll_cannot_be_chained_until_its_cooldown_ends() {
-    let mut player = Player::new();
+    let mut player = Player::new(&[]);
     player.send(ZoneCommand::Roll);
     player.ticks(1);
     // A press mid-roll is dropped, not buffered.
@@ -140,7 +91,7 @@ fn a_roll_cannot_be_chained_until_its_cooldown_ends() {
 
 #[test]
 fn an_airborne_press_is_dropped() {
-    let mut player = Player::new();
+    let mut player = Player::new(&[]);
     player.send(ZoneCommand::Jump);
     player.ticks(5);
     player.send(ZoneCommand::Roll);
@@ -150,7 +101,7 @@ fn an_airborne_press_is_dropped() {
 
 #[test]
 fn a_restored_zone_continues_the_roll_exactly() {
-    let mut player = Player::new();
+    let mut player = Player::new(&[]);
     player.send(ZoneCommand::Roll);
     player.ticks(10);
     let snapshot = player.zone.snapshot().unwrap();

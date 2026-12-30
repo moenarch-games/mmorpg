@@ -144,31 +144,34 @@ export function encodeBuild(character: JoinCharacter, equipment: ArenaEquipment)
   return bytes;
 }
 
-/** The mode refuses progression, gear changes and revival throughout an admitted life. */
+/**
+ * What the match host takes in `phase`; anything else it refuses.
+ * The mode refuses progression, gear changes and revival throughout an admitted life.
+ */
 export function canSendCharacterCommand(command: WorldCommand, phase: MatchPhase): boolean {
   if (phase === "finished") { return false; }
   switch (command.kind) {
     case "move":
     case "jump":
     case "roll":
-    case "rise":
     case "select-target":
     case "set-weapon-drawn":
-    // A look (#1371) is cosmetic: it changes nothing a match counts.
-    case "customize-appearance":
     case "chat":
     case "emote":
-    // A release never acts by itself; it only ends a hold (#414).
-    case "release-ability":
       return true;
     case "swing":
-    case "fight":
     case "use-ability":
+    // A release only ends a hold (#414), and a hold starts in combat.
+    case "release-ability":
     case "directed-strike":
     case "guard":
     case "cancel-cast":
-    case "command-minions":
       return phase === "combat";
+    // The arena has no water to rise in, fights by the earlier rules and takes no minion orders.
+    case "rise":
+    case "fight":
+    case "command-minions":
+    case "customize-appearance":
     case "training":
     case "loot":
     case "release-spirit":

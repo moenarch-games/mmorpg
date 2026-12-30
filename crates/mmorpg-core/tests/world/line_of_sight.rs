@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
-    CreatureId, EntityRef, ErrorCode, SpawnGrid, StaticCollider, ZoneAreas, ZoneCommand,
-    ZoneContent, ZoneDefinition, ZoneEvent, ZoneId, ZoneSimulation,
+    CreatureId, EntityRef, ErrorCode, StaticCollider, ZoneAreas, ZoneCommand, ZoneContent,
+    ZoneEvent, ZoneId, ZoneSimulation,
 };
 use support::arena::{self, BOAR};
 use support::classes;
@@ -32,11 +32,7 @@ enum Between {
 /// Flat ground, a neutral boar 25 m north of the spawn and, optionally, an
 /// obstacle halfway between them. Classes need the bound ability catalog.
 fn content_with(between: Between) -> Arc<ZoneContent> {
-    let mut colliders = vec![StaticCollider {
-        id: 1,
-        position: [0, -50, 0],
-        half_extents: [10_000, 50, 10_000],
-    }];
+    let mut colliders = Vec::new();
     match between {
         Between::Wall => colliders.push(StaticCollider {
             id: 2,
@@ -56,18 +52,8 @@ fn content_with(between: Between) -> Arc<ZoneContent> {
         })),
         Between::Nothing | Between::Ramp => {}
     }
-    let definition = ZoneDefinition::with_spawn_grid(
-        mmorpg_core::STANDARD_GRAVITY,
-        SpawnGrid {
-            origin: [0, 0],
-            columns: 32,
-            spacing: 100,
-        },
-        colliders,
-    )
-    .unwrap();
     let content = ZoneContent::new(
-        definition,
+        arena::ground_with([0, 0], colliders),
         ZoneAreas::default(),
         vec![arena::boar()],
         vec![arena::spawn(1, BOAR, [0, 2_500])],

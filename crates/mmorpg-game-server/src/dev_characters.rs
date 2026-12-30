@@ -74,10 +74,9 @@ impl std::fmt::Display for PersistError {
 
 pub struct DevCharacterStorage<B: EntryBackend = FileEntries> {
     ownership: Option<Arc<File>>,
-    /// The host epoch every zone's leases use in file mode.
+    /// The host epoch every zone's leases use: a newer epoch of the same zone supersedes a held
+    /// lease on the next acquisition.
     epoch: u64,
-    /// Per-zone lease epochs (handoff mode: the zones' control-plane grants).
-    zone_epochs: BTreeMap<ZoneId, u64>,
     pub(crate) store: CharacterStore<B>,
     pub(crate) leases: BTreeMap<Key, CharacterLease>,
     released: BTreeSet<Key>,
@@ -159,7 +158,6 @@ impl DevCharacterStorage<FileEntries> {
         Ok(Self {
             ownership: Some(Arc::new(ownership)),
             epoch,
-            zone_epochs: BTreeMap::new(),
             store,
             leases: BTreeMap::new(),
             released: BTreeSet::new(),
@@ -169,52 +167,12 @@ impl DevCharacterStorage<FileEntries> {
     }
 }
 
-/// The trusted-LAN handoff host's side of the handoff steps' store seam
-/// (#1139): the shared store itself. Its leases stay with the host, which
-/// takes a departing character out of its live set while the transfer runs.
-impl<B: EntryBackend> crate::handoff::HandoffStore for DevCharacterStorage<B> {
-    fn begin_handoff(
-        &mut self,
-        lease: &CharacterLease,
-        transfer: &mmorpg_core::CharacterTransfer,
-        to: LeaseHolder,
-    ) -> Result<(), StoreError> {
-        self.store.begin_handoff(lease, transfer, to)
-    }
-
-    fn complete_handoff(
-        &mut self,
-        id: &CharacterId,
-        transfer_id: mmorpg_core::TransferId,
-    ) -> Result<mmorpg_characters::Acquired, StoreError> {
-        self.store.complete_handoff(id, transfer_id)
-    }
-
-    fn cancel_handoff(
-        &mut self,
-        id: &CharacterId,
-        transfer_id: mmorpg_core::TransferId,
-    ) -> Result<bool, StoreError> {
-        self.store.cancel_handoff(id, transfer_id)
-    }
-
-    fn pending_handoff(
-        &mut self,
-        id: &CharacterId,
-    ) -> Result<Option<mmorpg_characters::PendingHandoff>, StoreError> {
-        self.store.pending_handoff(id)
-    }
-}
-
 impl<B: EntryBackend> DevCharacterStorage<B> {
-    /// A store shared by several hosts: each zone's leases use that zone's
-    /// control-plane epoch. A held lease of an older epoch of the same zone
-    /// is superseded on the next acquisition.
-    pub fn shared(store: CharacterStore<B>, zone_epochs: BTreeMap<ZoneId, u64>) -> Self {
+    /// A store shared by several in-process hosts (tests), each with its zone's epoch.
+    pub fn shared(store: CharacterStore<B>, epoch: u64) -> Self {
         Self {
             ownership: None,
-            epoch: 0,
-            zone_epochs,
+            epoch,
             store,
             leases: BTreeMap::new(),
             released: BTreeSet::new(),
@@ -226,11 +184,7 @@ impl<B: EntryBackend> DevCharacterStorage<B> {
     pub(crate) fn holder(&self, zone_id: ZoneId) -> LeaseHolder {
         LeaseHolder {
             zone_id,
-            zone_epoch: self
-                .zone_epochs
-                .get(&zone_id)
-                .copied()
-                .unwrap_or(self.epoch),
+            zone_epoch: self.epoch,
         }
     }
 
@@ -383,9 +337,6 @@ impl<B: EntryBackend> DevCharacterStorage<B> {
         }
         // Abruptly lost sessions keep their last periodic commit. Stronger reward
         // acknowledgement/crash journaling belongs to #40, not this dev adapter.
-        // A character leaving through a transfer is never live here, and its
-        // handoff takes its lease out of this set before this storage owner is
-        // free again (also while it offers the transfer to another host, #1098).
         let departed: Vec<_> = self
             .leases
             .iter()
@@ -495,29 +446,19 @@ fn checkpoint_characters(
         .map_err(message)
 }
 
-pub struct DevCharacterService<B: EntryBackend = FileEntries> {
+#[derive(Clone)]
+pub struct DevCharacterService {
     host: LiveMatchHost<ZoneGameServerAdapter>,
-    storage: Arc<Mutex<DevCharacterStorage<B>>>,
+    storage: Arc<Mutex<DevCharacterStorage>>,
     runtime: tokio::runtime::Handle,
     /// Locked only while `storage` is.
     baselines: Option<Arc<Mutex<crate::baselines::Baselines>>>,
 }
 
-impl<B: EntryBackend> Clone for DevCharacterService<B> {
-    fn clone(&self) -> Self {
-        Self {
-            host: self.host.clone(),
-            storage: Arc::clone(&self.storage),
-            runtime: self.runtime.clone(),
-            baselines: self.baselines.clone(),
-        }
-    }
-}
-
-impl<B: EntryBackend> DevCharacterService<B> {
+impl DevCharacterService {
     pub(crate) fn with_shared_storage(
         host: LiveMatchHost<ZoneGameServerAdapter>,
-        storage: Arc<Mutex<DevCharacterStorage<B>>>,
+        storage: Arc<Mutex<DevCharacterStorage>>,
     ) -> Self {
         Self {
             host,
@@ -662,7 +603,7 @@ impl<B: EntryBackend> DevCharacterService<B> {
     }
 }
 
-impl<B: EntryBackend + Send + 'static> MatchControlService for DevCharacterService<B> {
+impl MatchControlService for DevCharacterService {
     fn handle(
         &self,
         id: &MatchId,
@@ -812,10 +753,7 @@ mod tests {
     }
 
     fn storage(entries: &MemoryEntries) -> DevCharacterStorage<MemoryEntries> {
-        DevCharacterStorage::shared(
-            CharacterStore::new(entries.clone()),
-            BTreeMap::from([(ZONE, 1)]),
-        )
+        DevCharacterStorage::shared(CharacterStore::new(entries.clone()), 1)
     }
 
     /// Players 1, 2 and 3 as characters "player-1" … in zone 1.

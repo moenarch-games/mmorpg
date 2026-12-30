@@ -1,3 +1,4 @@
+import { node } from "../dom";
 import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import type { FightComparison, FightSummary, Inspection } from "./sandbox-playback";
 import { describeMarker, seconds } from "./sandbox-timeline";
@@ -7,13 +8,6 @@ import { describeMarker, seconds } from "./sandbox-timeline";
  * marker, from the zone's own decision log at its tick), the fight summary, and the comparison of two recordings on
  * one timeline. Pure DOM over what the replay reports; nothing here decides anything.
  */
-
-function node<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]):
-  HTMLElementTagNameMap[K] {
-  const made = Object.assign(document.createElement(tag), props);
-  made.append(...children);
-  return made;
-}
 
 /** The inspector's contents for `inspection`: the marker, then each decision's title and lines. */
 export function inspectorContent(inspection: Inspection): Node[] {

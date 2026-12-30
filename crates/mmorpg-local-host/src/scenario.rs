@@ -6,12 +6,16 @@
 //! authored creatures. Combat, AI and collision stay in `mmorpg-core`, and no
 //! record reaches the page's character storage. Network hosts never see it.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
-use strum::VariantArray;
 
 use mmorpg_core::{
-    CharacterId, CharacterLocation, CharacterRecord, ClassChoice, PLAYER_HALF_EXTENTS_UNITS,
-    PlayerClass, Sex, ZoneContent, unit::player_max_health,
+    CharacterId, CharacterLocation, CharacterRecord, ClassChoice, MAX_QUEST_OBJECTIVES,
+    PLAYER_HALF_EXTENTS_UNITS, PlayerClass, QuestEntry, QuestId, Sex, ZoneContent,
+    unit::player_max_health,
+};
+use mmorpg_greyhaven::greyhaven_vale::quests::{
+    GARRICK_REDBRAND_QUEST, SCOUT_THE_LAKE, quest_named,
 };
 
 use crate::host::{LOCAL_ZONE_ID, LocalZoneError, hosted_content};
@@ -20,7 +24,9 @@ use crate::host::{LOCAL_ZONE_ID, LocalZoneError, hosted_content};
 const WOLFRUN_NOTCH: [i32; 3] = [-4_664, 716, -2_025];
 
 /// A named starting situation; its name is the page's `?scenario=` value.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, strum::VariantArray)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, strum::EnumString, strum::IntoStaticStr)]
+#[cfg_attr(test, derive(strum::VariantArray))]
+#[strum(serialize_all = "kebab-case")]
 pub enum Scenario {
     /// A level 5 Warden 15 m north of the Southmeadow Hill Ogre (#297), facing it.
     OgreCombat,
@@ -30,13 +36,10 @@ pub enum Scenario {
     /// A level 8 Arcanist at the eastern edge of Wolfrun Woods, facing the wolf pack, to try
     /// Frost Breath, Lightning Beam and Chain Lightning (#292).
     ArcanistPack,
-    /// A level 5 Warden on Stillwater Lake's west shore with *The Sunken Shrine* accepted,
+    /// A level 5 Warden on Stillwater Lake's east shore with *The Sunken Shrine* accepted,
     /// facing the lake: dive to the shrine, swim the cave past its air pocket to the altar,
     /// and meet the lurkers on the way (#274).
     SunkenShrine,
-    /// A level 6 Warden before the Greyfang cave mouth with *Deeper into the Hollow* accepted,
-    /// facing in: Redbrand Bandits, Crossbowmen and two shield-bearing Brutes hold the outer
-    /// cavern and the inner chamber with its sealed threshold (#160).
     /// A level 6 Warden on the Redbrand quarry's south spur, a step south of the boulder trap
     /// (#299), facing it: walk north to roll it off the rim into the gateway, or Shield Bash it.
     BoulderTrap,
@@ -44,6 +47,9 @@ pub enum Scenario {
     /// walk west into the spikes, or step north or south to go round them, or back a bandit up
     /// to the pit and Shield Bash it in (#955).
     RedbrandTraps,
+    /// A level 6 Warden before the Greyfang cave mouth with *Deeper into the Hollow* accepted,
+    /// facing in: Redbrand Bandits, Crossbowmen and two shield-bearing Brutes hold the outer
+    /// cavern and the inner chamber with its sealed threshold (#160).
     RedbrandCavern,
     /// A level 6 Warden standing in the Redbrand Hollow threshold with the Garrick chain turned
     /// in: the first tick enters a private run of the depths (#404).
@@ -114,13 +120,11 @@ pub enum Scenario {
     RedbrandBandage,
     /// A level 6 Ranger with full focus 13 m east of a Wolfrun wolf, facing it, to review the
     /// ranged clips (#607): shots while walking or strafing play the upper-body bow cycle over
-    /// the gait …
+    /// the gait; Rapid Fire gives back-to-back rapid releases …
     RangerMovingShots,
-    /// … Rapid Fire's back-to-back rapid releases …
-    RangerRapidFire,
     /// … and Aimed Shot's and Piercing Shot's power draw, loosed with the upper-body release.
     RangerPowerDraw,
-    /// A level 8 Warden 12 m north of a Greyfang Ridge Redbrand Crossbowman, facing it: it
+    /// A level 8 Warden 12 m south of a Greyfang Ridge Redbrand Crossbowman, facing it: it
     /// carries its crossbow, aims, fires Crossbow Bolt and reloads (#607).
     RedbrandCrossbowman,
     /// A level 8 Arcanist with full mana 13 m east of a Wolfrun wolf, facing it, to review the
@@ -151,13 +155,13 @@ pub enum Scenario {
     /// A level 4 Warden 12 m west of a Highland Ram on its Crown Foothills slope (#999), facing
     /// it: walk within 7 m to meet its stamp, rush and shove.
     HighlandRam,
-    /// A level 3 Warden 17 m south of a Bog Toad on the Heron Pool's rim (#1000), facing it:
+    /// A level 3 Warden 17 m north of a Bog Toad on the Heron Pool's rim (#1000), facing it:
     /// its spit at range, its hop up close.
     BogToad,
     /// A level 4 Warden 12 m west of a Mirefin Lurker on Eastwater Fen's wet ground (#1704),
     /// facing it: its claw rake and its bite.
     MirefinFen,
-    /// A level 6 Necromancer 3 m south of a Grain Rat on Millbrook Farm's flat yard (#1704),
+    /// A level 6 Necromancer 3 m north of a Grain Rat on Millbrook Farm's flat yard (#1704),
     /// facing it: raise a skeleton and send it at the rat.
     RaisedSkeleton,
     /// A level 10 Warden on the Greyfang cave's north approach, where the Redbrand cavern review
@@ -204,89 +208,18 @@ pub enum Scenario {
 impl Scenario {
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
-        Self::VARIANTS
-            .iter()
-            .copied()
-            .find(|scenario| scenario.name() == name)
+        name.parse().ok()
     }
 
     #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::OgreCombat => "ogre-combat",
-            Self::RangerRange => "ranger-range",
-            Self::ArcanistPack => "arcanist-pack",
-            Self::SunkenShrine => "sunken-shrine",
-            Self::BoulderTrap => "boulder-trap",
-            Self::RedbrandTraps => "redbrand-traps",
-            Self::RedbrandCavern => "redbrand-cavern",
-            Self::RedbrandDepths => "redbrand-depths",
-            Self::RedbrandThorn => "redbrand-thorn",
-            Self::NecromancerDrain => "necromancer-drain",
-            Self::RogueMelee => "rogue-melee",
-            Self::ClericHoly => "cleric-holy",
-            Self::DruidNature => "druid-nature",
-            Self::MantleLow => "mantle-low",
-            Self::MantleMid => "mantle-mid",
-            Self::MantleHigh => "mantle-high",
-            Self::Climb => "climb",
-            Self::ClimbLadder => "climb-ladder",
-            Self::ClimbRope => "climb-rope",
-            Self::WardenSlashes => "warden-slashes",
-            Self::WardenGuards => "warden-guards",
-            Self::WardenCharge => "warden-charge",
-            Self::WardenCleave => "warden-cleave",
-            Self::WardenStun => "warden-stun",
-            Self::WardenRespawn => "warden-respawn",
-            Self::RedbrandWhirl => "redbrand-whirl",
-            Self::RedbrandSmash => "redbrand-smash",
-            Self::Grips => "grips",
-            Self::RogueDaggers => "rogue-daggers",
-            Self::RogueThrows => "rogue-throws",
-            Self::RedbrandBandage => "redbrand-bandage",
-            Self::RangerMovingShots => "ranger-moving-shots",
-            Self::RangerRapidFire => "ranger-rapid-fire",
-            Self::RangerPowerDraw => "ranger-power-draw",
-            Self::RedbrandCrossbowman => "redbrand-crossbowman",
-            Self::ArcanistCasts => "arcanist-casts",
-            Self::NecromancerCasts => "necromancer-casts",
-            Self::ClericCasts => "cleric-casts",
-            Self::DruidCasts => "druid-casts",
-            Self::WardenWarcry => "warden-warcry",
-            Self::GreyhavenDowns => "greyhaven-downs",
-            Self::VillageErrands => "village-errands",
-            Self::BadgerSett => "badger-sett",
-            Self::HighlandRam => "highland-ram",
-            Self::BogToad => "bog-toad",
-            Self::MirefinFen => "mirefin-fen",
-            Self::RaisedSkeleton => "raised-skeleton",
-            Self::GreyfangMouth => "greyfang-mouth",
-            Self::RogueRedbrands => "rogue-redbrands",
-            Self::Ironback => "ironback",
-            Self::RedbrandDeserter => "redbrand-deserter",
-            Self::HurtVolumesWarden => "hurt-volumes-warden",
-            Self::HurtVolumesRanger => "hurt-volumes-ranger",
-            Self::WolfrunNotch => "wolfrun-notch",
-            Self::SandboxBoars => "sandbox-boars",
-            Self::SandboxSpar => "sandbox-spar",
-            Self::FreshWarden => "fresh-warden",
-            Self::FreshRanger => "fresh-ranger",
-            Self::FreshArcanist => "fresh-arcanist",
-        }
+    pub fn name(self) -> &'static str {
+        self.into()
     }
 
     const fn class(self) -> ClassChoice {
         match self {
-            Self::FreshWarden => ClassChoice {
-                class: PlayerClass::Warden,
-                sex: Sex::Female,
-            },
             Self::FreshRanger => ClassChoice {
                 class: PlayerClass::Ranger,
-                sex: Sex::Female,
-            },
-            Self::FreshArcanist => ClassChoice {
-                class: PlayerClass::Arcanist,
                 sex: Sex::Female,
             },
             Self::OgreCombat
@@ -307,6 +240,7 @@ impl Scenario {
             | Self::RedbrandDeserter
             | Self::SandboxBoars
             | Self::SandboxSpar
+            | Self::FreshWarden
             | Self::WolfrunNotch => ClassChoice {
                 class: PlayerClass::Warden,
                 sex: Sex::Female,
@@ -353,13 +287,12 @@ impl Scenario {
             // The ranged clips were reviewed on the male figure (asset-tooling #419).
             Self::RangerRange
             | Self::RangerMovingShots
-            | Self::RangerRapidFire
             | Self::RangerPowerDraw
             | Self::HurtVolumesRanger => ClassChoice {
                 class: PlayerClass::Ranger,
                 sex: Sex::Male,
             },
-            Self::ArcanistPack => ClassChoice {
+            Self::ArcanistPack | Self::FreshArcanist => ClassChoice {
                 class: PlayerClass::Arcanist,
                 sex: Sex::Female,
             },
@@ -388,9 +321,9 @@ impl Scenario {
         }
     }
 
-    /// The ogre is level 5, so the Warden is too.
     const fn level(self) -> u8 {
         match self {
+            // The ogre is level 5, so the Warden is too.
             Self::OgreCombat | Self::SunkenShrine => 5,
             // The boss review: enough health to survive reading the fight (#404).
             Self::RedbrandThorn | Self::GreyfangMouth => 10,
@@ -425,7 +358,6 @@ impl Scenario {
             Self::RogueDaggers
             | Self::RogueThrows
             | Self::RangerMovingShots
-            | Self::RangerRapidFire
             | Self::RangerPowerDraw
             | Self::NecromancerCasts
             | Self::RaisedSkeleton
@@ -482,14 +414,13 @@ impl Scenario {
             Self::WardenCharge
             | Self::RogueThrows
             | Self::RangerMovingShots
-            | Self::RangerRapidFire
             | Self::RangerPowerDraw
             | Self::ArcanistCasts
             | Self::NecromancerCasts
             | Self::ClericCasts
             | Self::DruidCasts
             | Self::WardenWarcry => ([-4_900, -3_600], 49_152),
-            // 12 m north of Redbrand Crossbowman 600 at (-1 350, -17 250); facing south at it.
+            // 12 m south of Redbrand Crossbowman 600 at (-1 350, -17 250); facing north at it.
             Self::RedbrandCrossbowman => ([-1_350, -16_050], 32_768),
             // In the quarry's gateway, 12 m west of the camp's nearest bandits; facing east.
             Self::WardenStun => ([-2_900, -11_300], 16_384),
@@ -503,12 +434,12 @@ impl Scenario {
             Self::Grips => ([-500, -1_100], 0),
             // On the relocated lake's east shore; facing west across the water.
             Self::SunkenShrine => ([-6_200, -5_300], 49_152),
-            // On the authored north approach; face south through the concealed mouth (#644).
             // On the quarry's south spur, just south of the boulder trap, facing north over the
             // gateway (#299, #1195).
             Self::BoulderTrap => ([-2_350, -9_810], 32_768),
             // Just east of the camp's spike pit, facing west into it (#300).
             Self::RedbrandTraps => ([-1_150, -11_550], 49_152),
+            // On the authored north approach; face south through the concealed mouth (#644).
             Self::RedbrandCavern | Self::GreyfangMouth => ([6_400, -15_600], 0),
             // In the threshold strip's corner, facing the barred doorway to the east; the door's
             // Brute is three metres off and has not struck yet.
@@ -529,12 +460,12 @@ impl Scenario {
             Self::BadgerSett => ([9_260, 8_880], 16_384),
             // 12 m west of Highland Ram 3220 at (-86 000, -52 000), outside its 7 m; facing east.
             Self::HighlandRam => ([-87_200, -52_000], 16_384),
-            // On the Heron Pool's level rim 17.6 m south of Bog Toad 3240 at (54 124, 14 880);
-            // facing north at it.
+            // On the Heron Pool's level rim 17.6 m north of Bog Toad 3240 at (54 124, 14 880);
+            // facing south at it.
             Self::BogToad => ([54_124, 13_120], 0),
             // 12 m west of Mirefin Lurker 800 at (14 850, -7 100); facing east at it.
             Self::MirefinFen => ([13_650, -7_100], 16_384),
-            // 3 m south of Grain Rat 203 at (6 900, 4 700); facing north at it.
+            // 3 m north of Grain Rat 203 at (6 900, 4 700); facing south at it.
             Self::RaisedSkeleton => ([6_900, 4_400], 0),
             // On the quarry gateway's floor along its north side, 14 m west-south-west of Redbrand
             // Bandit 401 at (-1 600, -10 300), the first bandit a Rogue walking east comes near;
@@ -684,60 +615,31 @@ impl Scenario {
             &format!("scenario-{}", self.name()),
             self.location(),
         )?;
-        if self == Self::SunkenShrine {
-            use mmorpg_greyhaven::greyhaven_vale::quests::{SCOUT_THE_LAKE, quest_named};
+        let through = |last: QuestId| (1..=last.get()).map(QuestId::new).collect();
+        let (accepted, completed): (_, BTreeSet<_>) = match self {
             // The chain through *Scout the Lake* turned in; the shrine quest accepted.
-            record.quests = mmorpg_core::QuestLog {
-                taught: Default::default(),
-                entries: vec![mmorpg_core::QuestEntry {
-                    quest: quest_named("The Sunken Shrine"),
-                    progress: [0; mmorpg_core::MAX_QUEST_OBJECTIVES],
-                }],
-                completed: (1..=SCOUT_THE_LAKE.get())
-                    .map(mmorpg_core::QuestId::new)
-                    .collect(),
-                outcomes: Default::default(),
-            };
-        }
-        if matches!(self, Self::RedbrandDepths | Self::RedbrandThorn) {
-            use mmorpg_greyhaven::greyhaven_vale::quests::GARRICK_REDBRAND_QUEST;
-            record.quests = mmorpg_core::QuestLog {
-                taught: Default::default(),
-                entries: Vec::new(),
-                completed: (1..=GARRICK_REDBRAND_QUEST.get())
-                    .map(mmorpg_core::QuestId::new)
-                    .collect(),
-                outcomes: Default::default(),
-            };
-        }
-        if self == Self::RedbrandCavern {
-            use mmorpg_greyhaven::greyhaven_vale::quests::quest_named;
+            Self::SunkenShrine => (Some("The Sunken Shrine"), through(SCOUT_THE_LAKE)),
+            Self::RedbrandDepths | Self::RedbrandThorn => (None, through(GARRICK_REDBRAND_QUEST)),
             // The Garrick chain through *Return to Greyhaven* turned in; quest 11 accepted.
-            record.quests = mmorpg_core::QuestLog {
-                taught: Default::default(),
-                entries: vec![mmorpg_core::QuestEntry {
-                    quest: quest_named("Deeper into the Hollow"),
-                    progress: [0; mmorpg_core::MAX_QUEST_OBJECTIVES],
-                }],
-                completed: (1..=quest_named("Return to Greyhaven").get())
-                    .map(mmorpg_core::QuestId::new)
-                    .collect(),
-                outcomes: Default::default(),
-            };
-        }
-        if self == Self::GreyhavenDowns {
-            use mmorpg_greyhaven::greyhaven_vale::quests::quest_named;
+            Self::RedbrandCavern => (
+                Some("Deeper into the Hollow"),
+                through(quest_named("Return to Greyhaven")),
+            ),
             // *The Wolfrun Cart* turned in; the errand to Barrowdown accepted.
-            record.quests = mmorpg_core::QuestLog {
-                taught: Default::default(),
-                entries: vec![mmorpg_core::QuestEntry {
-                    quest: quest_named("Word from the Downs"),
-                    progress: [0; mmorpg_core::MAX_QUEST_OBJECTIVES],
-                }],
-                completed: [quest_named("The Wolfrun Cart")].into(),
-                outcomes: Default::default(),
-            };
-        }
+            Self::GreyhavenDowns => (
+                Some("Word from the Downs"),
+                [quest_named("The Wolfrun Cart")].into(),
+            ),
+            _ => (None, BTreeSet::new()),
+        };
+        record.quests.completed = completed;
+        record.quests.entries = accepted
+            .map(|name| QuestEntry {
+                quest: quest_named(name),
+                progress: [0; MAX_QUEST_OBJECTIVES],
+            })
+            .into_iter()
+            .collect();
         record.quests.taught =
             mmorpg_core::apprenticeship::previously_taught(self.class().class, self.level());
         if self.class().class == PlayerClass::Warden && self.level() >= 6 {
@@ -746,23 +648,17 @@ impl Scenario {
         }
         if matches!(
             self,
-            Self::RogueDaggers | Self::RogueThrows | Self::RogueRedbrands
+            Self::RogueDaggers
+                | Self::RogueThrows
+                | Self::RogueRedbrands
+                | Self::RangerMovingShots
+                | Self::RangerPowerDraw
+                | Self::ArcanistCasts
+                | Self::NecromancerCasts
+                | Self::ClericCasts
+                | Self::DruidCasts
         ) {
-            // Full focus, so every Rogue ability can be tried at once (#603).
-            record.resource = PlayerClass::Rogue.resource().max(self.level());
-        }
-        if matches!(
-            self,
-            Self::RangerMovingShots | Self::RangerRapidFire | Self::RangerPowerDraw
-        ) {
-            // Full focus, so every Ranger shot can be tried at once (#607).
-            record.resource = PlayerClass::Ranger.resource().max(self.level());
-        }
-        if matches!(
-            self,
-            Self::ArcanistCasts | Self::NecromancerCasts | Self::ClericCasts | Self::DruidCasts
-        ) {
-            // A full pool, so every caster ability can be tried at once (#609).
+            // A full pool, so every ability can be tried at once (#603, #607, #609).
             record.resource = self.class().class.resource().max(self.level());
         }
         if self == Self::WolfrunNotch {
@@ -820,6 +716,7 @@ pub(crate) fn restore_health(record: &mut CharacterRecord) {
 mod tests {
     use super::*;
     use mmorpg_core::{CanonicalPlayerSnapshot, ZoneCommand, ZoneSimulation};
+    use strum::VariantArray;
 
     fn players(zone: &ZoneSimulation) -> Vec<CanonicalPlayerSnapshot> {
         let mut players = zone.snapshot().unwrap().players;

@@ -382,7 +382,7 @@ impl Run {
                 },
                 "hurtVolume": {
                     "shape": "capsules",
-                    "bodyPlan": BodyPlan::Humanoid.name(),
+                    "bodyPlan": "humanoid",
                     "volumes": body
                         .volumes
                         .iter()
@@ -440,7 +440,6 @@ impl Run {
             seconds,
             dt: 1. / f64::from(TICK_HZ),
             reduced_motion: false,
-            bar_yaw: 0.,
         });
         let Some(unit) = frame
             .imported
@@ -949,7 +948,7 @@ pub fn export(options: &Options) -> Result<Value, String> {
                     },
                     "hurtVolume": {
                         "shape": "capsules",
-                        "bodyPlan": BodyPlan::Humanoid.name(),
+                        "bodyPlan": "humanoid",
                         "parts": hurt::hurt_volumes(BodyPlan::Humanoid, HurtPose::Stand)
                             .iter()
                             .map(|volume| volume.part.name())

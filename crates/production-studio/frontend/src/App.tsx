@@ -6,6 +6,7 @@ import { KIND_FILTERS, matchesKind, type KindFilter } from "./queue";
 import { formatRoute, parseRoute, type Route } from "./route";
 import { TaskView } from "./TaskView";
 
+// In the order the inbox filter lists them.
 export const STATE_LABEL: Record<TaskState, string> = {
   pending: "Pending",
   in_review: "In review",
@@ -19,11 +20,7 @@ type Assignment = "all" | "mine" | "unassigned";
 
 const STATE_FILTERS: { value: StateFilter; label: string }[] = [
   { value: "open", label: "Awaiting a decision" },
-  { value: "pending", label: "Pending" },
-  { value: "in_review", label: "In review" },
-  { value: "changes_requested", label: "Changes requested" },
-  { value: "rejected", label: "Rejected" },
-  { value: "approved", label: "Approved" },
+  ...(Object.keys(STATE_LABEL) as TaskState[]).map((value) => ({ value, label: STATE_LABEL[value] })),
   { value: "all", label: "Every task" },
 ];
 

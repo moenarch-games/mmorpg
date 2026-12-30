@@ -281,16 +281,23 @@ impl ZoneSimulation {
         Ok(())
     }
 
-    /// Sets the [`Activity::Decide`] bit of every resting creature a player came near, by the
-    /// pace's own test, and of every one whose asleep body something changed (#1086).
-    pub(crate) fn wake_resting_creatures(&mut self) {
-        let mut scratch = std::mem::take(&mut self.creature_scratch);
-        self.world.take_disturbed_sleepers(&mut scratch.bodies);
-        for body in scratch.bodies.drain(..) {
+    /// Sets the [`Activity::Decide`] bit of every creature whose asleep body something changed (#1086).
+    pub(crate) fn wake_disturbed_sleepers(&mut self) {
+        let mut disturbed = std::mem::take(&mut self.creature_scratch.bodies);
+        self.world.take_disturbed_sleepers(&mut disturbed);
+        for body in disturbed.drain(..) {
             if let Some(EntityRef::Creature(id)) = crate::entity::entity_of(body) {
                 self.creatures.wake(Activity::Decide, id);
             }
         }
+        self.creature_scratch.bodies = disturbed;
+    }
+
+    /// Sets the [`Activity::Decide`] bit of every resting creature a player came near, by the
+    /// pace's own test, and of every one whose asleep body something changed (#1086).
+    pub(crate) fn wake_resting_creatures(&mut self) {
+        self.wake_disturbed_sleepers();
+        let mut scratch = std::mem::take(&mut self.creature_scratch);
         scratch.cells.clear();
         scratch.cells.extend(
             self.players
@@ -572,6 +579,8 @@ impl ZoneSimulation {
         let foe_rules = self.foe_rules(id);
         let foe_move = match chase {
             Some((_, to)) if foe_rules.is_some() => {
+                // On its way round an obstacle it turns to the next corner, in an attack to its target.
+                let to = route.filter(|_| !self.foe_busy(id)).unwrap_or(to);
                 let (dx, dz) = offset(here, to);
                 self.foe_move(id, yaw_from_vector(dx, dz))
             }
@@ -708,8 +717,15 @@ impl ZoneSimulation {
                 Some((_, _)) if route.is_some() => {
                     let (dx, dz) = offset(here, route.unwrap_or(here));
                     (
-                        steer(dx, dz, CREATURE_RUN_SPEED_SUBUNITS_PER_TICK),
-                        yaw_from_vector(dx, dz),
+                        steer(
+                            dx,
+                            dz,
+                            foe_rules
+                                .map_or(CREATURE_RUN_SPEED_SUBUNITS_PER_TICK, |rules| rules.speed),
+                        ),
+                        foe_move
+                            .and_then(|motion| motion.facing)
+                            .or_else(|| yaw_from_vector(dx, dz)),
                     )
                 }
                 Some(_) if pounce.is_some() => pounce.unwrap_or(([0, 0], None)),

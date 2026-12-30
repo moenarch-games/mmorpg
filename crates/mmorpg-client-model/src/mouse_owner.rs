@@ -6,7 +6,6 @@
 //! | Owner | Mouse motion | Left click | Right click |
 //! | --- | --- | --- | --- |
 //! | Free look | Camera and heading | Select under crosshair | Cancels a cast |
-//! | Focus | Cursor; camera tracks target | Select or click UI | Cancels a cast |
 //! | Strike or guard hold | Direction and lane | Nothing | Cancel, no attack |
 //! | Manual aim | Aim | Throw (armed style) | Cancel, no attack |
 //! | Wheel | Pick a sector | Run the sector (tap-opened) | Cancel, no action |
@@ -28,7 +27,7 @@ pub enum Hold {
     Guard,
 }
 
-/// A temporary owner that takes the mouse from free look or focus.
+/// A temporary owner that takes the mouse from free look.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gesture {
     Hold(Hold),
@@ -42,7 +41,6 @@ pub enum Gesture {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MouseOwner {
     FreeLook,
-    Focus,
     Gesture(Gesture),
 }
 
@@ -101,7 +99,7 @@ struct Aiming {
 /// What a left click means under the current owner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LeftClick {
-    /// Free look selects under the crosshair, focus under the cursor (or clicks the UI).
+    /// Free look selects under the crosshair (or clicks the UI).
     Select,
     /// A wheel ends and runs the pointed-at action; the centre or a gap runs nothing.
     Pick(Option<WheelAction>),
@@ -154,7 +152,6 @@ pub enum WheelRelease {
 /// The mouse owner state machine shared by native and browser.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MouseOwners {
-    focus: bool,
     gesture: Option<Gesture>,
     hold_camera: HoldCamera,
     aim_style: AimStyle,
@@ -173,7 +170,6 @@ impl MouseOwners {
     pub fn owner(&self) -> MouseOwner {
         match self.gesture {
             Some(gesture) => MouseOwner::Gesture(gesture),
-            None if self.focus => MouseOwner::Focus,
             None => MouseOwner::FreeLook,
         }
     }
@@ -181,11 +177,6 @@ impl MouseOwners {
     #[must_use]
     pub fn gesture(&self) -> Option<Gesture> {
         self.gesture
-    }
-
-    /// Follows the combat focus (a selected opponent the camera tracks).
-    pub fn set_focus(&mut self, focus: bool) {
-        self.focus = focus;
     }
 
     pub fn set_hold_camera(&mut self, hold_camera: HoldCamera) {
@@ -250,8 +241,8 @@ impl MouseOwners {
         })
     }
 
-    /// A held press of `slot` starts a manual aim of `ability` (#649); only from free look or
-    /// focus. Callers check the ability aims manually ([`crate::manual_aim::can_aim`]).
+    /// A held press of `slot` starts a manual aim of `ability` (#649); only from free look.
+    /// Callers check the ability aims manually ([`crate::manual_aim::can_aim`]).
     pub fn begin_aim(&mut self, slot: u8, ability: u32) -> bool {
         let started = self.begin_free(Gesture::Aim);
         if started {
@@ -285,7 +276,7 @@ impl MouseOwners {
         }
     }
 
-    /// The wheel's key went down (#653): opens `wheel` from free look or focus, never during a
+    /// The wheel's key went down (#653): opens `wheel` from free look, never during a
     /// hold or aim, and never empty. A press while a wheel is open (tap-to-open) closes it.
     /// Returns whether the wheel is open now.
     pub fn open_wheel(&mut self, wheel: Wheel) -> bool {
@@ -392,7 +383,7 @@ impl MouseOwners {
     /// Mouse motion in pixels. A gesture accumulates it; returns whether the camera turns too.
     pub fn motion(&mut self, dx: f64, dy: f64) -> bool {
         let Some(gesture) = self.gesture else {
-            return !self.focus;
+            return true;
         };
         let limit = 2.0 * GESTURE_THRESHOLD_PX;
         for (axis, delta) in self.offset.iter_mut().zip([dx, dy]) {
@@ -401,7 +392,7 @@ impl MouseOwners {
             }
         }
         match gesture {
-            Gesture::Hold(_) => self.hold_camera == HoldCamera::Free && !self.focus,
+            Gesture::Hold(_) => self.hold_camera == HoldCamera::Free,
             // Aiming steers the same shoulder camera.
             Gesture::Aim => true,
             Gesture::Wheel => false,
@@ -507,16 +498,13 @@ mod tests {
         assert!(owners.motion(5.0, 0.0), "free look turns the camera");
         assert_eq!(owners.left_click(), LeftClick::Select);
         assert_eq!(owners.right_click(), RightClick::CancelCast);
-        owners.set_focus(true);
-        assert_eq!(owners.owner(), MouseOwner::Focus);
-        assert!(!owners.motion(5.0, 0.0), "focus frees the cursor");
         assert_eq!(owners.left_click(), LeftClick::Select);
         owners.set_aim_style(AimStyle::Armed);
         assert!(owners.begin_aim(6, BOMB));
         assert!(!owners.open_wheel(wheel()), "no wheel during an aim");
         assert_eq!(owners.begin_hold(Hold::Strike), Begin::Refused);
         assert_eq!(owners.left_click(), LeftClick::Throw(BOMB));
-        assert_eq!(owners.owner(), MouseOwner::Focus);
+        assert_eq!(owners.owner(), MouseOwner::FreeLook);
         assert!(owners.open_wheel(wheel()));
         assert_eq!(owners.right_click(), RightClick::Cancel(Gesture::Wheel));
     }
@@ -588,7 +576,6 @@ mod tests {
     #[test]
     fn a_held_aim_throws_once_on_its_own_release_and_never_on_a_cancel() {
         let mut owners = MouseOwners::default();
-        owners.set_focus(true);
         assert!(owners.begin_aim(6, BOMB));
         assert_eq!(owners.aiming(), Some(BOMB));
         assert!(
@@ -602,7 +589,7 @@ mod tests {
         );
         assert_eq!(owners.release_aim(5, false), None, "another key");
         assert_eq!(owners.release_aim(6, false), Some(BOMB));
-        assert_eq!(owners.owner(), MouseOwner::Focus, "the focus is kept");
+        assert_eq!(owners.owner(), MouseOwner::FreeLook);
         assert_eq!(owners.release_aim(6, false), None, "no second throw");
         // Right click, a retired key or an interruption end it without a throw.
         owners.begin_aim(6, BOMB);

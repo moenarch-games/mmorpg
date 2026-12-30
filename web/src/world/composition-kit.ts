@@ -71,7 +71,7 @@ export class CompositionKit {
 
   async #load(): Promise<void> {
     const { bundle, descriptor } = this.#source;
-    const json = await readBundleAttachment(bundle, descriptor.key, descriptor.variant, descriptor.attachment);
+    const json = await readBundleAttachment(bundle, descriptor.attachment, descriptor.key, descriptor.variant);
     const dressing = this.#source.dress(json);
     const variants = new Map(dressing.lods.map((entry) => [entry.key, entry.variants]));
     const levels = dressing.entries.map((key) => variants.get(key) ?? ["default"]);

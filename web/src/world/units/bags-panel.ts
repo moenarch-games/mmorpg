@@ -2,7 +2,8 @@ import type { WorldCommand } from "../../command-wire";
 import type { ProjectionView } from "../../replication";
 import type { ContentCatalog } from "../catalog";
 import { BagState } from "./bag-state";
-
+import { PanelWindow } from "./panel-window";
+import { setText } from "../../dom";
 export type BagsElements = {
   panel: HTMLElement;
   toggle: HTMLButtonElement;
@@ -17,7 +18,7 @@ export type BagsElements = {
 };
 
 /** DOM controls send bounded intent; only received self sheets draw stacks. */
-export class BagsPanel {
+export class BagsPanel extends PanelWindow {
   readonly #state = new BagState();
   readonly #elements: BagsElements;
   readonly #buttons: HTMLButtonElement[];
@@ -26,13 +27,13 @@ export class BagsPanel {
   #selected: number | null = null;
 
   constructor(elements: BagsElements, send: (command: WorldCommand, onSent: (sequence: number | null) => void) => void) {
+    super(elements);
     this.#elements = elements;
     this.#send = send;
     this.#buttons = Array.from({ length: 16 }, (_, slot) => {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "bag-slot";
-      button.dataset.slot = String(slot);
       button.addEventListener("click", () => this.#click(slot));
       elements.slots.append(button);
       return button;
@@ -45,15 +46,6 @@ export class BagsPanel {
       }
       this.#render();
     });
-    elements.toggle.addEventListener("click", () => this.toggle());
-    elements.close.addEventListener("click", () => this.close());
-    elements.panel.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        this.close();
-      }
-    });
     this.reset();
   }
 
@@ -65,36 +57,11 @@ export class BagsPanel {
   reset(snapshot: ProjectionView | null = null): void {
     this.#state.reset(snapshot);
     this.#selected = null;
-    this.#elements.panel.hidden = true;
-    this.#elements.toggle.setAttribute("aria-expanded", "false");
+    this.close(false);
     if (snapshot) {
       this.#state.update(snapshot);
     }
     this.#render();
-  }
-
-  get open(): boolean {
-    return !this.#elements.panel.hidden;
-  }
-
-  toggle(): void {
-    if (!this.#elements.panel.hidden) {
-      this.close();
-      return;
-    }
-    this.#elements.panel.hidden = false;
-    this.#elements.toggle.setAttribute("aria-expanded", "true");
-    this.#elements.close.focus();
-  }
-
-  close(): boolean {
-    if (this.#elements.panel.hidden) {
-      return false;
-    }
-    this.#elements.panel.hidden = true;
-    this.#elements.toggle.setAttribute("aria-expanded", "false");
-    this.#elements.toggle.focus();
-    return true;
   }
 
   update(snapshot: ProjectionView): void {
@@ -136,27 +103,18 @@ export class BagsPanel {
 
   #render(): void {
     const { status, feedback, selection, quantity, equip } = this.#elements;
-    if (status.textContent !== this.#state.status) {
-      status.textContent = this.#state.status;
-    }
-    if (feedback.textContent !== this.#state.feedback) {
-      feedback.textContent = this.#state.feedback;
-    }
+    setText(status, this.#state.status);
+    setText(feedback, this.#state.feedback);
     quantity.disabled = this.#selected === null || !this.#state.canMoveItems;
     const selectedStack = this.#selected === null ? null : this.#state.slots?.[this.#selected];
     const selectedItem = selectedStack ? this.#catalog?.items.get(selectedStack.itemId) : null;
     // A find names its quality, trait and source beside the move hint (#918).
     const detail = selectedItem?.find ? ` ${selectedItem.name}: ${selectedItem.detail}.` : "";
     const hint = this.#selected === null ? "Choose an occupied slot." : `Move from slot ${this.#selected + 1}. Choose a quantity and destination.${detail}`;
-    if (selection.textContent !== hint) {
-      selection.textContent = hint;
-    }
+    setText(selection, hint);
     equip.hidden = !selectedItem?.slot;
     equip.disabled = !this.#state.canChangeEquipment;
-    const equipText = selectedItem?.slot ? `Equip ${selectedItem.name}` : "Equip";
-    if (equip.textContent !== equipText) {
-      equip.textContent = equipText;
-    }
+    setText(equip, selectedItem?.slot ? `Equip ${selectedItem.name}` : "Equip");
     for (const [slot, button] of this.#buttons.entries()) {
       const stack = this.#state.slots?.[slot];
       const item = stack ? this.#catalog?.items.get(stack.itemId) : null;
@@ -167,10 +125,7 @@ export class BagsPanel {
       if (stack) {
         content = `${item?.name} × ${stack.quantity}`;
       }
-      const text = `Slot ${slot + 1} · ${content}`;
-      if (button.textContent !== text) {
-        button.textContent = text;
-      }
+      setText(button, `Slot ${slot + 1} · ${content}`);
       const stats = item?.detail ?? "";
       if (stats) {
         button.title = stats;

@@ -53,7 +53,6 @@ class GraphicsNotice {
     window.clearTimeout(this.#timer);
     this.#text.textContent = text;
     this.#root.setAttribute("role", actions.length > 0 ? "alertdialog" : "status");
-    this.#root.dataset.kind = actions.length > 0 ? "error" : "status";
     this.#actions.replaceChildren(...actions.map(({ label, run }) => {
       const button = document.createElement("button");
       button.type = "button";

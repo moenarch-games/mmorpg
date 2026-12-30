@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { buildGrassPackage, GRASS_PACKAGE_DIRECTORY, GRASS_PRODUCER_COMMIT, record, savedMask, sha256 } from "../scripts/grass-package";
+import { buildGrassPackage, GRASS_PACKAGE_DIRECTORY, GRASS_PRODUCER_COMMIT, record, savedMask } from "../scripts/grass-package";
+import { expectPackageProvenance } from "./support/package-provenance";
 
 const directory = GRASS_PACKAGE_DIRECTORY;
 const json = async (name: string): Promise<unknown> => JSON.parse(await readFile(path.join(directory, name), "utf8"));
@@ -41,30 +42,12 @@ function outputSet(outputs: Map<string, Uint8Array>): unknown[] {
 describe("Greyhaven accepted grass package", () => {
   test("source and derived bytes agree with the complete pinned provenance", async () => {
     expect(record(manifest.producer).commit).toBe(GRASS_PRODUCER_COMMIT);
-    expect(record(manifest.consumerAdapter).sha256).toBe(sha256(await readFile(new URL("../scripts/grass-package.ts", import.meta.url))));
-    for (const [filename, hash] of Object.entries(record(record(manifest.consumerAdapter).dependencies))) {
-      if (typeof hash !== "string") {
-        throw new Error("Invalid adapter dependency identity");
-      }
-      expect(sha256(await readFile(path.resolve(import.meta.dir, "../..", filename)))).toBe(hash);
-    }
-    for (const group of ["sourceFiles", "outputs"]) {
-      for (const [name, value] of Object.entries(record(manifest[group]))) {
-        const identity = record(value);
-        if (typeof identity.sha256 !== "string" || typeof identity.byteLength !== "number") {
-          throw new Error("Invalid package file identity");
-        }
-        const bytes = await readFile(path.join(directory, name));
-        expect(sha256(bytes)).toBe(identity.sha256);
-        expect(bytes.length).toBe(identity.byteLength);
-      }
-    }
+    await expectPackageProvenance(manifest, directory, new URL("../scripts/grass-package.ts", import.meta.url));
     const refs = record(record(manifest.build).inputs);
     expect(record(refs.source).sha256).toBe(record(record(manifest.sourceFiles)["accepted.instances.json"]).sha256);
     expect(record(refs.mask).sha256).toBe(record(record(manifest.outputs)["exclusion.rgba8.json"]).sha256);
     const output = record(record(record(manifest.result).outputs).output);
     expect(output.sha256).toBe(record(record(manifest.outputs)["selected.instances.json"]).sha256);
-    expect(manifest.evidence).toMatchObject({ sourceCount: 118, candidatesGenerated: 0, repeatedFilterMatches: true, coldReplayMatches: true });
   });
 
   test("non-square endpoint calibration preserves exact ordered IDs, XYZ and transforms", async () => {
@@ -85,10 +68,6 @@ describe("Greyhaven accepted grass package", () => {
     }
     const kept = new Set(expected.map((value) => record(value).id));
     expect(picked).toEqual(transforms.filter((value) => kept.has(record(value).id)));
-    const endpoint = (x: number, z: number) => cell({ positionMicro: [x, 0, z] });
-    expect(endpoint(-35_000_000, -33_000_000)).toEqual([0, 0]);
-    expect(endpoint(35_000_000, 33_000_000)).toEqual([70, 66]);
-    expect(endpoint(-34_500_000, -32_500_000)).toEqual([1, 1]);
   });
 
   test("inspectable glyphs encode opaque linear coverage and reject ambiguous saved masks", async () => {

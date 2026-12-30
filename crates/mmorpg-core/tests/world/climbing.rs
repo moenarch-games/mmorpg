@@ -148,15 +148,15 @@ fn over(collider: &StaticCollider, feet: [f32; 3]) -> bool {
     })
 }
 
-/// A highland crag's outcrop (#1195): its collision is generated from the art, and it climbs
-/// only where its dressing placement sets `"grip": "rock"`.
-fn outcrop(id: u32) -> mmorpg_core::StaticMesh {
+/// Static mesh `id`: a structure's, crag's or rock's collision generated from its art (#683). It
+/// climbs only where its dressing placement sets `"grip": "rock"` (#1195).
+fn mesh(id: u32) -> mmorpg_core::StaticMesh {
     greyhaven_vale::content()
         .definition()
         .static_meshes()
         .iter()
         .find(|mesh| mesh.id == id)
-        .unwrap_or_else(|| panic!("no outcrop {id}"))
+        .unwrap_or_else(|| panic!("no static mesh {id}"))
         .clone()
 }
 
@@ -165,7 +165,7 @@ fn outcrop(id: u32) -> mmorpg_core::StaticMesh {
 /// mantles over its crown onto the top.
 #[test]
 fn a_player_climbs_a_climbable_outcrop_crag_and_mantles_onto_it() {
-    let rock = outcrop(*ids::HIGHLAND_CRAGS.start());
+    let rock = mesh(*ids::HIGHLAND_CRAGS.start());
     let crag = rock.bounds().unwrap();
     assert_eq!(
         greyhaven_vale::climbing().collider(rock.id),
@@ -234,7 +234,7 @@ fn a_sheer_outcrop_crag_refuses_a_climber() {
     // the second's talus east of it.
     let [east, west] = [16_384, 49_152];
     for (index, facing) in greyhaven_vale::SHEER_CRAGS.into_iter().zip([west, east]) {
-        let rock = outcrop(ids::HIGHLAND_CRAGS.start() + index as u32);
+        let rock = mesh(ids::HIGHLAND_CRAGS.start() + index as u32);
         assert_eq!(climbing.collider(rock.id), None, "crag {index}");
         let crag = rock.bounds().unwrap();
         let side = if facing == west { 1 } else { -1 };
@@ -266,17 +266,6 @@ fn a_player_mantles_the_mill_dock_from_the_yard() {
     assert!((feet[1] - top(&dock)).abs() < 2.0, "on its deck: {feet:?}");
 }
 
-/// A generated structure's collision (#683).
-fn drawn(id: u32) -> mmorpg_core::StaticMesh {
-    greyhaven_vale::content()
-        .definition()
-        .static_meshes()
-        .iter()
-        .find(|mesh| mesh.id == id)
-        .unwrap_or_else(|| panic!("no generated collision for {id}"))
-        .clone()
-}
-
 /// Palisades are sheer and pointed (#683, owner decision 2026-11-29, superseding #490's
 /// climbing timber): the Outpost's and the stronghold's collide as their stakes are drawn, so a
 /// player walking into one and jumping grabs nothing and mantles onto nothing: no stake top is
@@ -294,7 +283,7 @@ fn a_palisade_cannot_be_climbed_or_mantled() {
         let mut player = Player::at(start);
         player.walk_into(NORTH);
         let foot = player.feet()[1];
-        let stakes = drawn(id).bounds().unwrap();
+        let stakes = mesh(id).bounds().unwrap();
         let top = (stakes.position[1] + stakes.half_extents[1]) as f32;
         assert!(top - foot > 300.0, "palisade {id}'s crowns within reach");
         player.refused(NORTH);
@@ -307,7 +296,7 @@ fn a_palisade_cannot_be_climbed_or_mantled() {
 fn nobody_walks_along_the_outpost_palisade() {
     const WEST: u16 = 49_152;
     let id = *ids::PALISADE.start();
-    let stakes = drawn(id).bounds().unwrap();
+    let stakes = mesh(id).bounds().unwrap();
     let top = stakes.position[1] + stakes.half_extents[1];
     let mut player = Player::at([-1_350, -800]);
     let mut state = player.zone.snapshot().unwrap();
@@ -358,7 +347,7 @@ fn a_barns_roof_is_solid_up_to_its_ridge() {
         let mut world = World::new(Vec3i::new(0, -64, 0));
         for &body in &bodies {
             world
-                .add_body(RigidBody::static_mesh(&drawn(body)).unwrap())
+                .add_body(RigidBody::static_mesh(&mesh(body)).unwrap())
                 .unwrap();
         }
         let [x, _, z] = footprint.position;
@@ -485,7 +474,7 @@ fn a_player_climbs_the_greyfang_lookouts_ladder_onto_its_deck() {
 #[test]
 fn a_player_climbs_the_rope_up_the_sheer_crag() {
     let rope = collider(*ids::ROPES.start() + 2);
-    let crag = outcrop(greyhaven_vale::ROPES[2].host).bounds().unwrap();
+    let crag = mesh(greyhaven_vale::ROPES[2].host).bounds().unwrap();
     let [x, _, z] = rope.position;
     let mut player = Player::at([x, z + 200]);
     player.walk_into(NORTH);
@@ -778,10 +767,7 @@ fn a_player_climbs_the_quarry_benches_across_a_segment_seam_onto_the_rim() {
     for id in [401, 402] {
         assert_eq!(greyhaven_vale::climbing().collider(id), Some(Grip::Rock));
     }
-    let (west, east) = (
-        outcrop(401).bounds().unwrap(),
-        outcrop(402).bounds().unwrap(),
-    );
+    let (west, east) = (mesh(401).bounds().unwrap(), mesh(402).bounds().unwrap());
     // The seam: the ring 401's mesh ends and 402's begins with, on the north wall's foot at
     // (-10.98, -134.01) m, its face turned 9° east of due north (`hollow_cliffs.py`).
     let (player, benches) = climb_the_benches([-1_068, -13_200], 34_368);
@@ -810,7 +796,7 @@ fn a_player_climbs_the_south_wall_across_the_rope_segments_seam() {
 /// mesh sets `"grip": "sheer"`, and a player walking into it from the floor cannot grab it.
 #[test]
 fn the_quarrys_sheer_east_wall_refuses_a_climber() {
-    let wall = outcrop(greyhaven_vale::SHEER_HOLLOW_WALL);
+    let wall = mesh(greyhaven_vale::SHEER_HOLLOW_WALL);
     assert_eq!(greyhaven_vale::climbing().collider(wall.id), None);
     let bounds = wall.bounds().unwrap();
     let east = 16_384;
@@ -951,13 +937,7 @@ fn the_basin_rims_sheer_cliff_refuses_a_climber() {
 /// rock surface and climbs it.
 #[test]
 fn a_player_climbs_a_dressed_basin_crag() {
-    let crag = greyhaven_vale::content()
-        .definition()
-        .static_meshes()
-        .iter()
-        .find(|mesh| mesh.id == *greyhaven_vale::fort::BASIN_CRAGS.start())
-        .unwrap()
-        .clone();
+    let crag = mesh(*greyhaven_vale::fort::BASIN_CRAGS.start());
     let [x, _, z] = crag.position;
     // From the east, downhill of it: the brook spur stands south of it.
     let west = 49_152;
@@ -986,13 +966,7 @@ fn a_player_climbs_a_dressed_basin_crag() {
 /// stops them.
 #[test]
 fn a_player_walks_onto_a_dressed_buttress_apron() {
-    let buttress = greyhaven_vale::content()
-        .definition()
-        .static_meshes()
-        .iter()
-        .find(|mesh| mesh.id == *greyhaven_vale::fort::BASIN_ROCKS.start())
-        .unwrap()
-        .clone();
+    let buttress = mesh(*greyhaven_vale::fort::BASIN_ROCKS.start());
     let [x, _, z] = buttress.position;
     // The rock's own extent south of its origin at the foot.
     let south = buttress
@@ -1017,13 +991,7 @@ fn a_player_walks_onto_a_dressed_buttress_apron() {
 /// shore beside it.
 #[test]
 fn a_player_mantles_a_dressed_shore_rock_and_walks_past_it() {
-    let rock = greyhaven_vale::content()
-        .definition()
-        .static_meshes()
-        .iter()
-        .find(|mesh| mesh.id == *greyhaven_vale::fort::SHORE_ROCKS.start())
-        .unwrap()
-        .clone();
+    let rock = mesh(*greyhaven_vale::fort::SHORE_ROCKS.start());
     let [x, y, z] = rock.position;
     let east = rock.vertices.iter().map(|v| v[0]).max().unwrap();
     let top = y + rock.vertices.iter().map(|v| v[1]).max().unwrap();

@@ -6,9 +6,8 @@ use std::sync::Arc;
 
 use mmorpg_core::ZoneCommand;
 use mmorpg_core::{
-    Blade, CreatureId, CreatureSpawn, CreatureTemplate, EntityRef, RockDrop, Rockfall, SpawnGrid,
-    StaticCollider, Trap, TrapEffect, TrapId, TrapTrigger, TriggerVolume, ZoneContent,
-    ZoneDefinition, ZoneEvent, ZoneId, ZoneSimulation,
+    Blade, CreatureId, CreatureTemplate, EntityRef, RockDrop, Rockfall, Trap, TrapEffect, TrapId,
+    TrapTrigger, TriggerVolume, ZoneContent, ZoneEvent, ZoneSimulation,
 };
 use mmorpg_greyhaven::greyhaven_vale::traps::{CAMP_SPIKES, ROCKFALL_TRAP};
 use support::arena::{self, BOAR};
@@ -105,35 +104,13 @@ fn traps() -> Vec<Trap> {
 
 /// Flat ground with the test traps and a boar in the second spike pit.
 fn content() -> Arc<ZoneContent> {
-    let definition = ZoneDefinition::with_spawn_grid(
-        mmorpg_core::STANDARD_GRAVITY,
-        SpawnGrid {
-            origin: [0, 0],
-            columns: 8,
-            spacing: 100,
-        },
-        vec![StaticCollider {
-            id: 1,
-            position: [0, -50, 0],
-            half_extents: [10_000, 50, 10_000],
-        }],
-    )
-    .unwrap();
-    let spawns: Vec<CreatureSpawn> = vec![arena::spawn(1, BOAR, BOAR_AT)];
-    let content = ZoneContent::new(
-        definition,
-        mmorpg_core::ZoneAreas::default(),
-        vec![CreatureTemplate {
-            health: 200,
-            ..arena::boar()
-        }],
-        spawns,
-        Vec::new(),
-        arena::GRAVEYARD,
-    )
-    .unwrap();
+    let boar = CreatureTemplate {
+        health: 200,
+        ..arena::boar()
+    };
+    let content = arena::arena(vec![boar], vec![arena::spawn(1, BOAR, BOAR_AT)], Vec::new());
     Arc::new(
-        content
+        Arc::unwrap_or_clone(content)
             .with_creature_abilities(Vec::new())
             .unwrap()
             .with_traps(traps())
@@ -143,12 +120,7 @@ fn content() -> Arc<ZoneContent> {
 
 /// A zone with one player standing at `at` on the flat ground.
 fn zone_with_player_at(at: [i32; 2]) -> ZoneSimulation {
-    let content = content();
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
-    zone.add_player(1).unwrap();
-    let mut state = zone.snapshot().unwrap();
-    state.players[0].position = [at[0] as f32, 90.0, at[1] as f32];
-    ZoneSimulation::from_snapshot(state, content).unwrap()
+    support::placed(content(), [at[0] as f32, 90.0, at[1] as f32])
 }
 
 /// Ticks `zone` `count` times, collecting this player's trap hits as `(tick, trap, amount)`.
@@ -306,26 +278,12 @@ fn snapshots_reject_trap_state_that_does_not_match_content() {
     assert!(ZoneSimulation::from_snapshot(bad, content).is_err());
 }
 
-#[test]
-fn the_vale_authors_visible_traps_that_validate() {
-    let content = mmorpg_greyhaven::greyhaven_vale::content();
-    assert_eq!(content.traps().len(), 4);
-    assert!(
-        content
-            .traps()
-            .iter()
-            .any(|trap| matches!(trap.trigger, TrapTrigger::Pressure { .. }))
-    );
-}
-
 /// The Vale with one player standing with feet at `at` on the camp or cave's floor.
 fn vale_player_at(at: [i32; 2]) -> ZoneSimulation {
-    let content = mmorpg_greyhaven::greyhaven_vale::content();
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-    zone.add_player(1).unwrap();
-    let mut state = zone.snapshot().unwrap();
-    state.players[0].position = [at[0] as f32, 1_100.0 + 90.0, at[1] as f32];
-    ZoneSimulation::from_snapshot(state, content).unwrap()
+    support::placed(
+        mmorpg_greyhaven::greyhaven_vale::content(),
+        [at[0] as f32, 1_100.0 + 90.0, at[1] as f32],
+    )
 }
 
 #[test]

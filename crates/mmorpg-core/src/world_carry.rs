@@ -57,7 +57,7 @@ impl ZoneSimulation {
         Ok(())
     }
 
-    /// [`Self::carried_from`] onto `zone`, the static world of [`Self::without_creatures`] for
+    /// [`Self::carried_from`] onto `zone`, the static world of [`Self::without_creatures_in`] for
     /// `previous`'s zone and world seed on the new content, which [`Self::check_carriable`]
     /// admitted.
     pub(crate) fn carry_onto(

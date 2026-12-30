@@ -3,17 +3,16 @@
 //! [`mmorpg_presentation::audio`] turns each received projection into cues and fades; this
 //! module plays them from the embedded CC0 `combat-sounds` bundle, places the listener at the
 //! camera, suspends while the window is unfocused or minimised and applies the volume and mute
-//! preferences through the `settings` audio adapter. Without an output device every call is
+//! preferences. Without an output device every call is
 //! silent; the visual telegraph never depends on sound.
-use std::{convert::Infallible, time::Instant};
+use std::time::Instant;
 
 use game_audio::{
     AudioSettingsCommand, CueEvent, Director, DirectorConfig, EntityId, KiraBackend, SoundManifest,
     settings::{SettingValue as AudioValue, keys},
 };
 use mmorpg_presentation::audio::AudioOp;
-use settings_adapters::{AdapterDescriptor, AudioSettingsAdapter, DomainSettingsAdapter};
-use settings_core::{SettingChange, SettingValue};
+use settings_core::SettingValue;
 
 use crate::{camera::CameraView, settings::Preferences};
 
@@ -29,8 +28,7 @@ pub const SETTINGS: [&str; 4] = [
     keys::MUTED,
 ];
 
-/// The `settings` audio adapter: maps the catalog's audio preferences to mixer commands. The
-/// definitions themselves live in the shared catalog, so its descriptor adds none.
+/// Maps the shared catalog's audio preferences to mixer commands.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AudioPreferences;
 
@@ -46,24 +44,6 @@ impl AudioPreferences {
         AudioSettingsCommand::from_setting(id, value)
     }
 }
-
-impl DomainSettingsAdapter for AudioPreferences {
-    type Command = AudioSettingsCommand;
-    type Error = Infallible;
-
-    fn descriptor(&self) -> AdapterDescriptor {
-        AdapterDescriptor::new([])
-    }
-
-    fn command_for_change(
-        &self,
-        change: &SettingChange,
-    ) -> Result<Option<Self::Command>, Infallible> {
-        Ok(Self::command(change.id.as_str(), &change.after))
-    }
-}
-
-impl AudioSettingsAdapter for AudioPreferences {}
 
 /// The combat-sounds manifest with mmorpg's cues, as both clients play it.
 ///

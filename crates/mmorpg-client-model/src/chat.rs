@@ -79,13 +79,7 @@ pub fn parse_chat_input(raw: &str) -> Result<ZoneCommand, String> {
 
 /// The core chat text rule as a sentence: "Chat text must not be blank."
 fn text(raw: &str) -> Result<ChatText, String> {
-    ChatText::new(raw).map_err(|error| {
-        let message = error.message();
-        let mut chars = message.chars();
-        chars.next().map_or_else(String::new, |first| {
-            format!("{}{}.", first.to_uppercase(), chars.as_str())
-        })
-    })
+    ChatText::new(raw).map_err(|error| format!("{}.", crate::frames::capitalised(error.message())))
 }
 
 /// One log: the newest [`MAX_LOG_LINES`] lines and how many were ever added,

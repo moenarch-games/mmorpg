@@ -44,3 +44,9 @@ test("one frame's arrangement answers index, place, opacity, scale and body per 
   expect(placed[8]!).toBeLessThan(placed[2]!);
   expect(plates.overlapTests()).toBeGreaterThan(0);
 });
+
+test("a boss only the Depths' content knows has its name (#2034)", () => {
+  const thorn = { ...playerEntity(30, [500, 90, 0]), kind: "creature" as const, appearance: 16, flags: { ...FLAGS, hostile: true, attackable: true } };
+  const views = new wasm.Nameplates().observe({ ...projection(), zoneId: 20_000, entities: [playerEntity(1, [0, 90, 0]), thorn] }, new Uint32Array());
+  expect(views.map((view) => view.name)).toEqual(["Captain Ulric Thorn"]);
+});

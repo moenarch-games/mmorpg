@@ -3574,7 +3574,6 @@ dependencies = [
  "rustc-hash 2.1.3",
  "serde",
  "serde_json",
- "settings-adapters",
  "settings-core",
  "settings-presentation",
  "sha2 0.11.1",
@@ -3623,7 +3622,6 @@ dependencies = [
  "libm",
  "libtest-mimic",
  "mmorpg-greyhaven",
- "physics-engine",
  "rapier3d",
  "schemars 1.2.3",
  "serde",
@@ -3743,6 +3741,7 @@ version = "0.1.0"
 dependencies = [
  "mmorpg-core",
  "mmorpg-greyhaven",
+ "strum",
 ]
 
 [[package]]
@@ -3781,12 +3780,10 @@ name = "mmorpg-wasm"
 version = "0.1.0"
 dependencies = [
  "battle-royale-core",
- "game-server",
  "mmorpg-character-wasm",
  "mmorpg-characters",
  "mmorpg-client-model",
  "mmorpg-core",
- "mmorpg-game-server",
  "mmorpg-greyhaven",
  "mmorpg-local-host",
  "mmorpg-presentation",
@@ -3811,17 +3808,6 @@ dependencies = [
  "mmorpg-greyhaven",
  "mmorpg-presentation",
  "mmorpg-protocol",
- "serde_json",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
-]
-
-[[package]]
-name = "mmorpg-webgpu-spike"
-version = "0.1.0"
-dependencies = [
- "mmorpg-client",
  "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -5192,7 +5178,6 @@ dependencies = [
  "clap",
  "getrandom 0.4.3",
  "http-body-util",
- "hyper",
  "hyper-rustls",
  "hyper-util",
  "jsonwebtoken",
@@ -6688,16 +6673,6 @@ checksum = "66cf8fedced2fcf12406bcb34223dffb92eaf34908ede12fed414c82b7f00b3e"
 dependencies = [
  "base16ct",
  "serde",
-]
-
-[[package]]
-name = "settings-adapters"
-version = "0.1.0"
-source = "git+https://github.com/moritzbrantner/settings.git?branch=main#9f06ea3520ce954431c18af0c302cd2acaee3c9b"
-dependencies = [
- "serde",
- "settings-core",
- "thiserror 2.0.21",
 ]
 
 [[package]]

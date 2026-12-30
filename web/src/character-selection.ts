@@ -1,7 +1,6 @@
 export type EquipmentItem = {
   slot: string;
   name: string;
-  accent: string;
 };
 
 export type CharacterClassId = "warden" | "ranger" | "arcanist" | "necromancer" | "rogue" | "cleric" | "druid";
@@ -11,7 +10,6 @@ export type CharacterClassDefinition = {
   id: CharacterClassId;
   name: string;
   summary: string;
-  starterEquipment: readonly EquipmentItem[];
 };
 
 export const CHARACTER_CLASSES: readonly CharacterClassDefinition[] = [
@@ -19,92 +17,36 @@ export const CHARACTER_CLASSES: readonly CharacterClassDefinition[] = [
     id: "warden",
     name: "Warden",
     summary: "Armored frontline fighter",
-    starterEquipment: [
-      { slot: "Head", name: "Wayfarer's Hood", accent: "#b7c6bd" },
-      { slot: "Shoulders", name: "Greywatch Mantle", accent: "#6e8f84" },
-      { slot: "Chest", name: "Warden's Brigandine", accent: "#718d84" },
-      { slot: "Hands", name: "Ashwood Grips", accent: "#8b7255" },
-      { slot: "Feet", name: "Trailbound Boots", accent: "#745d49" },
-      { slot: "Main hand", name: "Oathkeeper Blade", accent: "#c7b66d" },
-    ],
   },
   {
     id: "ranger",
     name: "Ranger",
     summary: "Mobile ranged scout",
-    starterEquipment: [
-      { slot: "Head", name: "Ranger's Cap", accent: "#6f875f" },
-      { slot: "Shoulders", name: "Pinewatch Mantle", accent: "#617c63" },
-      { slot: "Chest", name: "Trailseeker Jerkin", accent: "#72845d" },
-      { slot: "Hands", name: "Tracker Gloves", accent: "#8a7354" },
-      { slot: "Feet", name: "Pathfinder Boots", accent: "#66523f" },
-      { slot: "Main hand", name: "Ashwood Longbow", accent: "#a88355" },
-    ],
   },
   {
     id: "arcanist",
     name: "Arcanist",
     summary: "Arcane ranged spellcaster",
-    starterEquipment: [
-      { slot: "Head", name: "Wayfarer's Hood", accent: "#b7c6bd" },
-      { slot: "Shoulders", name: "Starweave Mantle", accent: "#817aa1" },
-      { slot: "Chest", name: "Adept's Robe", accent: "#6e718f" },
-      { slot: "Hands", name: "Runed Gloves", accent: "#776886" },
-      { slot: "Feet", name: "Softstep Boots", accent: "#5f536a" },
-      { slot: "Main hand", name: "Emberglass Staff", accent: "#bd895f" },
-    ],
   },
   {
     id: "necromancer",
     name: "Necromancer",
     summary: "Shadow caster who drains life",
-    starterEquipment: [
-      { slot: "Head", name: "Wayfarer's Hood", accent: "#b7c6bd" },
-      { slot: "Shoulders", name: "Ossuary Mantle", accent: "#4b3e5e" },
-      { slot: "Chest", name: "Duskweave Robe", accent: "#3d3548" },
-      { slot: "Hands", name: "Gravebound Wraps", accent: "#5a4b6a" },
-      { slot: "Feet", name: "Ashen Slippers", accent: "#2c2536" },
-      { slot: "Main hand", name: "Bonewood Staff", accent: "#e6dfc8" },
-    ],
   },
   {
     id: "rogue",
     name: "Rogue",
     summary: "Dagger fighter who poisons and stuns",
-    starterEquipment: [
-      { slot: "Head", name: "Wayfarer's Hood", accent: "#b7c6bd" },
-      { slot: "Shoulders", name: "Shadowstitch Mantle", accent: "#4f4038" },
-      { slot: "Chest", name: "Cutpurse Jerkin", accent: "#45413d" },
-      { slot: "Hands", name: "Quickfinger Gloves", accent: "#3a2e26" },
-      { slot: "Feet", name: "Hushstep Boots", accent: "#2a2826" },
-      { slot: "Main hand", name: "Steel Dirk", accent: "#c4c9cc" },
-    ],
   },
   {
     id: "cleric",
     name: "Cleric",
     summary: "Holy caster who heals and shields allies",
-    starterEquipment: [
-      { slot: "Head", name: "Wayfarer's Hood", accent: "#b7c6bd" },
-      { slot: "Shoulders", name: "Gilded Mantle", accent: "#d9b44a" },
-      { slot: "Chest", name: "Vestal Robe", accent: "#e8e4da" },
-      { slot: "Hands", name: "Linen Wraps", accent: "#f2efe6" },
-      { slot: "Feet", name: "Pilgrim Sandals", accent: "#c9a23e" },
-      { slot: "Main hand", name: "Sunlit Staff", accent: "#f4f1e8" },
-    ],
   },
   {
     id: "druid",
     name: "Druid",
     summary: "Nature caster who roots foes and heals allies",
-    starterEquipment: [
-      { slot: "Head", name: "Wayfarer's Hood", accent: "#b7c6bd" },
-      { slot: "Shoulders", name: "Barkweave Mantle", accent: "#6f5a3a" },
-      { slot: "Chest", name: "Mossweave Robe", accent: "#5e6b3e" },
-      { slot: "Hands", name: "Leaf Wraps", accent: "#4d5a33" },
-      { slot: "Feet", name: "Root-Bound Boots", accent: "#3e3626" },
-      { slot: "Main hand", name: "Gnarled Staff", accent: "#4a3524" },
-    ],
   },
 ];
 
@@ -118,8 +60,8 @@ export type CharacterPreview = {
   classId: CharacterClassId;
   className: string;
   level: number;
-  location: string;
-  equipment: readonly EquipmentItem[];
+  /** The items a Battle Royale loadout chose; other characters wear what their record holds. */
+  equipment?: readonly EquipmentItem[];
 };
 
 export type CharacterCreationDraft = {
@@ -142,10 +84,6 @@ export function characterClass(classId: CharacterClassId): CharacterClassDefinit
     throw new Error(`Unknown character class: ${classId}`);
   }
   return definition;
-}
-
-export function starterEquipmentForClass(classId: CharacterClassId): EquipmentItem[] {
-  return characterClass(classId).starterEquipment.map((item) => ({ ...item }));
 }
 
 /**
@@ -222,8 +160,6 @@ export function localCharacterPreview(
     classId,
     className: definition.name,
     level: 1,
-    location: "Greyhaven Outpost",
-    equipment: starterEquipmentForClass(classId),
   };
 }
 
@@ -253,8 +189,6 @@ export function draftCharacterPreview(draft: CharacterCreationDraft): CharacterP
     classId: draft.classId,
     className: definition.name,
     level: 1,
-    location: "Greyhaven Outpost",
-    equipment: starterEquipmentForClass(draft.classId),
   };
 }
 
@@ -266,6 +200,4 @@ export const PREVIEW_CHARACTER: CharacterPreview = {
   classId: "warden",
   className: "Warden",
   level: 18,
-  location: "Greyhaven Outpost",
-  equipment: starterEquipmentForClass("warden"),
 };

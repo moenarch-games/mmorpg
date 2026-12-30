@@ -24,7 +24,7 @@
 //! it explicitly, and reports what the copy holds.
 //!
 //! Replay reproduces the simulation's work only, never disk, network or CPU contention.
-use crate::ZoneGameServerAdapter;
+use crate::{ZoneGameServerAdapter, guest_access::hex};
 use game_server::{RecoveryImage, ReplayLog, ReplayRecord, verify_replay};
 use mmorpg_core::{ChatMessage, PlayerIntent, ZoneCommand, ZoneId};
 use serde_json::{Value, json};
@@ -467,10 +467,6 @@ fn read(path: &Path) -> Result<(Vec<u8>, ReplaySlice)> {
     Ok((bytes, slice))
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 /// `mmorpg-zone-host --replay SLICE`: replays one slice and reports the canonical state.
 pub fn replay_file(path: &Path) -> Result<Value> {
     let (bytes, slice) = read(path)?;
@@ -528,9 +524,29 @@ pub fn export(source: &Path, destination: &Path, include_chat: bool) -> Result<V
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_server::{MatchRuntime, ReconnectToken};
-    use mmorpg_core::{ChatChannel, ChatText, ClassChoice, ZoneSimulation};
+    use game_server::{MatchRuntime, ReconnectToken, SessionLease};
+    use mmorpg_core::{CharacterId, CharacterRecord, ChatChannel, ChatText, ClassChoice};
     use mmorpg_greyhaven::greyhaven_vale;
+
+    /// A session that a stored Ranger `name` of `zone` is admitted for.
+    fn admit(
+        runtime: &mut MatchRuntime<ZoneGameServerAdapter>,
+        token: u8,
+        zone: ZoneId,
+        name: &str,
+    ) -> SessionLease {
+        let lease = runtime.admit(ReconnectToken([token; 16])).unwrap();
+        let record = CharacterRecord::fresh(
+            zone,
+            mmorpg_greyhaven::content_for_zone(zone),
+            ClassChoice::from_appearance(4).unwrap(),
+            CharacterId::new(name).unwrap(),
+        )
+        .unwrap();
+        let input = ZoneGameServerAdapter::character_admission_input(&record).unwrap();
+        runtime.submit_host_input(lease.player_id, &input).unwrap();
+        lease
+    }
 
     /// A short journal of the real zone from a committed-style baseline: a stored
     /// character admitted, one chat line and a few ticks.
@@ -549,16 +565,7 @@ mod tests {
         };
         let mut runtime = MatchRuntime::new_with_replay_capture(adapter(), 20);
         runtime.checkpoint_replay().unwrap();
-        let lease = runtime.admit(ReconnectToken([3; 16])).unwrap();
-        let mut scratch = ZoneSimulation::with_content(zone, greyhaven_vale::content()).unwrap();
-        scratch
-            .create_character(99, ClassChoice::from_appearance(4).unwrap())
-            .unwrap();
-        let record = scratch
-            .capture_character(99, mmorpg_core::CharacterId::new("slice-ranger").unwrap())
-            .unwrap();
-        let input = ZoneGameServerAdapter::character_admission_input(&record).unwrap();
-        runtime.submit_host_input(lease.player_id, &input).unwrap();
+        let lease = admit(&mut runtime, 3, zone, "slice-ranger");
         runtime.advance_tick().unwrap();
         let chat = mmorpg_protocol::encode_command(ZoneCommand::Chat {
             channel: ChatChannel::Say,
@@ -604,26 +611,12 @@ mod tests {
         let mut runtime = MatchRuntime::new_with_replay_capture(live, 20);
         let mut sessions = Vec::new();
         for index in 0..4u8 {
-            let lease = runtime.admit(ReconnectToken([index + 1; 16])).unwrap();
-            let mut scratch =
-                ZoneSimulation::with_content(zone, mmorpg_greyhaven::content_for_zone(zone))
-                    .unwrap();
-            scratch
-                .create_character(99, ClassChoice::from_appearance(4).unwrap())
-                .unwrap();
-            let record = scratch
-                .capture_character(
-                    99,
-                    mmorpg_core::CharacterId::new(format!("bot-{index}")).unwrap(),
-                )
-                .unwrap();
-            runtime
-                .submit_host_input(
-                    lease.player_id,
-                    &ZoneGameServerAdapter::character_admission_input(&record).unwrap(),
-                )
-                .unwrap();
-            sessions.push(lease);
+            sessions.push(admit(
+                &mut runtime,
+                index + 1,
+                zone,
+                &format!("bot-{index}"),
+            ));
         }
         let mut sequence = 0;
         for tick in 0..300 {
@@ -784,20 +777,7 @@ mod tests {
         let started = pipeline.recorder.journal().unwrap().records().len();
         // A batch captured mid-tick: an admission after its tick's checkpoint waits for the
         // batch that ends on the next one.
-        let lease = pipeline.runtime.admit(ReconnectToken([3; 16])).unwrap();
-        let mut scratch =
-            ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
-        scratch
-            .create_character(99, ClassChoice::from_appearance(4).unwrap())
-            .unwrap();
-        let record = scratch
-            .capture_character(99, mmorpg_core::CharacterId::new("slice-ranger").unwrap())
-            .unwrap();
-        let input = ZoneGameServerAdapter::character_admission_input(&record).unwrap();
-        pipeline
-            .runtime
-            .submit_host_input(lease.player_id, &input)
-            .unwrap();
+        let lease = admit(&mut pipeline.runtime, 3, ZoneId::new(1), "slice-ranger");
         pipeline.partial_batch();
         assert_eq!(
             pipeline.recorder.journal().unwrap().records().len(),

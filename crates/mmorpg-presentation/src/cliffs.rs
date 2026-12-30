@@ -9,7 +9,7 @@ use mmorpg_scenery::{Prop, PropKind, Scenery};
 
 use crate::{
     Draw, Group,
-    batching::{Cull, material},
+    batching::{Cull, bounds, material},
     colour::{mix, rgb, shade},
     geometry::matrix,
     geometry::metres,
@@ -99,20 +99,7 @@ fn rock(prop: &Prop) -> Geometry {
 }
 
 fn group(id: String, geometry: Geometry) -> Group {
-    let min = std::array::from_fn(|axis| {
-        geometry
-            .p
-            .iter()
-            .map(|v| v[axis * 2])
-            .fold(f64::INFINITY, f64::min)
-    });
-    let max = std::array::from_fn(|axis| {
-        geometry
-            .p
-            .iter()
-            .map(|v| v[axis * 2])
-            .fold(f64::NEG_INFINITY, f64::max)
-    });
+    let (min, max) = bounds(geometry.p.iter().copied());
     let mut material = material(0xffffff, false);
     material.ground = Some(Ground::near(Layer::Rock, false));
     Group {

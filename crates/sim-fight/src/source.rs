@@ -21,6 +21,8 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
+use crate::figure::{Ease, GearKind, Limb};
+
 /// `tuning.json`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -161,17 +163,6 @@ pub struct Cut {
     pub with: Limb,
 }
 
-/// Which limb a cut strikes with.
-#[derive(Clone, Copy, Debug, Default, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Limb {
-    #[default]
-    Weapon,
-    OffArm,
-    OffWeapon,
-    Both,
-}
-
 /// Where a release leaves from: the weapon, or the main hand for a throw.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "kebab-case")]
@@ -179,16 +170,6 @@ pub enum ReleaseFrom {
     #[default]
     Weapon,
     MainHand,
-}
-
-#[derive(Clone, Copy, Debug, Default, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Ease {
-    #[default]
-    Linear,
-    In,
-    Out,
-    Smooth,
 }
 
 #[derive(Debug, Deserialize)]
@@ -260,19 +241,6 @@ const fn thin() -> u32 {
     4
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum GearKind {
-    Fists,
-    Blade,
-    Axe,
-    Mace,
-    Club,
-    Staff,
-    Wand,
-    Bow,
-}
-
 /// One move: its motion, and the weapon's own strike or an ability by string ID.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -319,8 +287,8 @@ pub enum AimHelp {
     Sticky,
 }
 
-/// The weapon's own blow.
-#[derive(Clone, Copy, Debug, Deserialize)]
+/// The weapon's own blow. What it costs its target is the host's.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Strike {
     /// Its share of the weapon's damage.

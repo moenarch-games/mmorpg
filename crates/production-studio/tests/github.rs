@@ -11,14 +11,14 @@ use axum::body::Body;
 use axum::extract::{Path as Route, State};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use axum::routing::get;
-use http_body_util::BodyExt;
 use production_studio::auth::{Access, Config, DevTokens};
 use production_studio::github::{self, Github};
 use production_studio::manifest::Sha256;
-use production_studio::server::{App, router, unix_now};
+use production_studio::server::{App, unix_now};
 use production_studio::studio::Studio;
 use serde_json::{Value, json};
-use tower::ServiceExt;
+
+mod support;
 
 const REVIEWER: &str = "dev-reviewer-test";
 const PRODUCER: &str = "dev-producer-test";
@@ -216,16 +216,7 @@ impl Harness {
             .header("content-type", "application/json")
             .body(body)
             .unwrap();
-        let response = router(Arc::clone(&self.app))
-            .oneshot(request)
-            .await
-            .unwrap();
-        let status = response.status();
-        let bytes = response.into_body().collect().await.unwrap().to_bytes();
-        (
-            status,
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        )
+        support::answer(&self.app, request).await
     }
 
     async fn send(
@@ -262,7 +253,7 @@ impl Harness {
             "game_revision": "mmorpg@ce91f31d",
         });
         if let Some(github_ref) = github_ref {
-            // asset-tooling writes the issue's camelCase name; snake_case is accepted as well.
+            // The accepted alias of `github_ref` (#1669).
             manifest["githubRef"] = json!(github_ref);
         }
         self.send(

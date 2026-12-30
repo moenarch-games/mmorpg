@@ -74,7 +74,7 @@ Formats: command tag 30 (`UseWaystone`), canonical intent 23, error codes 36 and
 
 The persistence host's storage worker (`persistence::hosted`) keeps its characters as bindings it writes inside each tick's `commit_tick` transaction, not in the handoff host's storage. Part 1 lets the handoff steps run against that worker; part 2 ([below](#one-durable-host-1139-part-2)) makes it the only storage a handoff host has.
 
-**One store seam.** The handoff steps reach the character store through `handoff::HandoffStore` (begin, complete, cancel, pending, retire). `CharacterStore` and `DevCharacterStorage` implement it (the latter now only for the in-process `handoff_host` tests). The worker implements it through `HostedHandoffs`, a blocking client of the worker thread.
+**One store seam.** The handoff steps reach the character store through `handoff::HandoffStore` (begin, complete, cancel, pending, retire). `CharacterStore` implements it (now only for the in-process `handoff_host` tests). The worker implements it through `HostedHandoffs`, a blocking client of the worker thread.
 
 **Phases journalled with ticks.** Each binding has a transit state (`transit::Transit`: Resident, Frozen, Departing, Returning), decided per tick by the pure `transit::step`. Frozen and staged transfers stay host-phase state; the canonical layout does not change.
 

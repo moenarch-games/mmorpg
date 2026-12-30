@@ -51,12 +51,6 @@ impl SmokeCloud {
 }
 
 impl ZoneSimulation {
-    /// The standing smoke clouds (#949), oldest first.
-    #[must_use]
-    pub fn smoke_clouds(&self) -> &[SmokeCloud] {
-        &self.smoke
-    }
-
     /// A Smoke Bomb thrown by `caster` bursts at `centre` (#949): a cloud of `radius` stands
     /// there for `duration` ticks from `now`.
     pub(crate) fn raise_smoke(
@@ -159,11 +153,6 @@ impl ZoneSimulation {
             self.tick_work.smoke_clouds_visited += self.smoke.len();
             self.smoke.retain(|cloud| now < cloud.until);
         }
-    }
-
-    /// Canonical standing clouds, oldest first.
-    pub(crate) fn canonical_smoke(&self) -> Vec<SmokeCloud> {
-        self.smoke.clone()
     }
 
     /// Restores the standing clouds from a snapshot taken at `tick`.

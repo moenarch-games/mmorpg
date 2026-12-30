@@ -136,7 +136,6 @@ fn every_cache_is_guarded_and_one_by_an_elite() {
     for cache in discoveries::caches() {
         assert!(!cache.guards.is_empty(), "{}", cache.name);
         for guard in &cache.guards {
-            assert!(discoveries::SPAWN_IDS.contains(&guard.get()));
             let spawn = content.creature_spawn(*guard).unwrap();
             let template = content.creature_template(spawn.template).unwrap();
             assert_eq!(template.behaviour, CreatureBehaviour::Aggressive);

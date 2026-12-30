@@ -2,11 +2,13 @@
 //! dropped once the incident can no longer pay, so a long-lived character is admitted with only
 //! the receipts still relevant, no incident pays twice across its expiry, and recovery across an
 //! expiry continues exactly like the unbroken run.
-use std::sync::Arc;
+use super::hunt_outing::tick_at;
+use super::reward_capacity::copper;
+use crate::support::restored;
 
 use mmorpg_core::{
-    CanonicalZoneSnapshot, CreatureAi, DAY_TICKS, EntityRef, PlayerId, QuestId, RaidOutcome,
-    RaidResolution, RewardKey, ThreatEntry, ZONE_START_TIME, ZoneId, ZoneSimulation,
+    CreatureAi, EntityRef, PlayerId, QuestId, RaidOutcome, RaidResolution, RewardKey, ThreatEntry,
+    ZONE_START_TIME, ZoneId, ZoneSimulation,
 };
 use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_greyhaven::incidents::raid as tuning;
@@ -26,15 +28,6 @@ fn zone_with(players: u32, known: u32) -> ZoneSimulation {
             player.discoveries = zone.content().discoveries().iter().copied().collect();
         }
     })
-}
-
-fn restored(
-    zone: &ZoneSimulation,
-    edit: impl FnOnce(&mut CanonicalZoneSnapshot),
-) -> ZoneSimulation {
-    let mut state = zone.snapshot().unwrap();
-    edit(&mut state);
-    ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap()
 }
 
 /// Puts `players` on the threat table of the running incident's first raider.
@@ -63,16 +56,6 @@ fn receipts(zone: &ZoneSimulation, player: PlayerId) -> Vec<RewardKey> {
         .get(&player)
         .map(|keys| keys.iter().copied().collect())
         .unwrap_or_default()
-}
-
-fn copper(zone: &ZoneSimulation, player: PlayerId) -> u32 {
-    zone.snapshot()
-        .unwrap()
-        .players
-        .iter()
-        .find(|record| record.player_id == player)
-        .unwrap()
-        .copper
 }
 
 #[test]
@@ -184,11 +167,6 @@ fn a_raid_pays_once_across_its_expiry_and_recovery_continues_exactly() {
         receipts(&zone, 3).is_empty(),
         "an ended incident is not loaded"
     );
-}
-
-/// The tick of `time` (ticks since midnight) on zone day `day`.
-fn tick_at(day: u64, time: u32) -> u64 {
-    day * u64::from(DAY_TICKS) + u64::from(time - ZONE_START_TIME)
 }
 
 #[test]

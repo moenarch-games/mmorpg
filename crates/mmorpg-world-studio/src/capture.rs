@@ -335,7 +335,6 @@ impl Headless {
 }
 
 /// Writes one area's layers and Krita document.
-#[allow(clippy::too_many_arguments)]
 async fn write_region(
     page: &Page,
     grid: &Grid,

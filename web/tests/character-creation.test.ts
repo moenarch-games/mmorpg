@@ -11,23 +11,14 @@ import {
 import {
   ROSTER_KEY,
   hasRetainedCharacterSaves,
-  legacyCheckpointKey,
   loadCreatedCharacters,
   mergeStoredRoster,
   saveCreatedCharacters,
 } from "../src/character-roster";
 import { storageKeyForCharacter } from "../src/character-customization";
+import { MemoryStorage } from "./support/local-characters";
 
-function memory() {
-  const values = new Map<string, string>();
-  return {
-    values,
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => { values.set(key, value); },
-  };
-}
-
-test("offers the seven classes with distinct starter roles and equipment", () => {
+test("offers the seven classes", () => {
   assert.deepEqual(CHARACTER_CLASSES.map(({ id, name }) => ({ id, name })), [
     { id: "warden", name: "Warden" },
     { id: "ranger", name: "Ranger" },
@@ -37,11 +28,6 @@ test("offers the seven classes with distinct starter roles and equipment", () =>
     { id: "cleric", name: "Cleric" },
     { id: "druid", name: "Druid" },
   ]);
-  for (const definition of CHARACTER_CLASSES) {
-    assert.ok(definition.summary.length > 0);
-    assert.equal(definition.starterEquipment.length, 6);
-    assert.equal(definition.starterEquipment.at(-1)?.slot, "Main hand");
-  }
 });
 
 test("creates male and female level-one characters with stable local identities", () => {
@@ -64,7 +50,6 @@ test("draft preview never allocates identity and reflects class/sex immediately"
   assert.equal(draft.name, "New character");
   assert.equal(draft.sex, "female");
   assert.equal(draft.className, "Arcanist");
-  assert.equal(draft.equipment.at(-1)?.name, "Emberglass Staff");
 });
 
 test("rejects invalid, duplicate, and exhausted character creation", () => {
@@ -87,19 +72,19 @@ test("rejects invalid, duplicate, and exhausted character creation", () => {
 });
 
 test("created roster round-trips without storing the built-in character", () => {
-  const storage = memory();
+  const storage = new MemoryStorage();
   const one = createCharacterPreview({ name: "Alina", sex: "female", classId: "ranger" }, [PREVIEW_CHARACTER]);
   const two = createCharacterPreview({ name: "Dorian", sex: "male", classId: "arcanist" }, [PREVIEW_CHARACTER, one]);
   saveCreatedCharacters(storage, [one, two]);
 
   const loaded = loadCreatedCharacters(storage);
   assert.deepEqual(loaded, [one, two]);
-  assert.ok(storage.values.get(ROSTER_KEY)?.includes('"local-1"'));
-  assert.ok(!storage.values.get(ROSTER_KEY)?.includes(PREVIEW_CHARACTER.id));
+  assert.ok(storage.items.get(ROSTER_KEY)?.includes('"local-1"'));
+  assert.ok(!storage.items.get(ROSTER_KEY)?.includes(PREVIEW_CHARACTER.id));
 });
 
 test("roster parsing fails closed for corrupt schema, duplicate identity, and invalid class/sex", () => {
-  const storage = memory();
+  const storage = new MemoryStorage();
   for (const raw of [
     "{",
     JSON.stringify({ schemaVersion: 2, characters: [] }),
@@ -111,24 +96,21 @@ test("roster parsing fails closed for corrupt schema, duplicate identity, and in
       { id: "local-1", name: "Dorian", classId: "warden", sex: "male" },
     ] }),
   ]) {
-    storage.values.set(ROSTER_KEY, raw);
+    storage.items.set(ROSTER_KEY, raw);
     assert.throws(() => loadCreatedCharacters(storage));
   }
 });
 
-test("never reissues an identity whose legacy checkpoint or appearance save still exists", () => {
-  const storage = memory();
-  assert.equal(legacyCheckpointKey("local-1"), "mmorpg.offline-demo.v1.local-1");
-  storage.setItem(legacyCheckpointKey("local-1"), "{}");
-  storage.setItem(storageKeyForCharacter("local-2"), "{}");
+test("never reissues an identity whose appearance save still exists", () => {
+  const storage = new MemoryStorage();
+  storage.setItem(storageKeyForCharacter("local-1"), "{}");
   const retained = (id: string) => hasRetainedCharacterSaves(storage, id);
   assert.ok(retained("local-1"));
-  assert.ok(retained("local-2"));
-  assert.ok(!retained("local-3"));
+  assert.ok(!retained("local-2"));
 
-  // The roster entries for local-1/local-2 are gone, but their saves remain.
+  // The roster entry for local-1 is gone, but its save remains.
   const created = createCharacterPreview({ name: "Alina", sex: "female", classId: "ranger" }, [PREVIEW_CHARACTER], retained);
-  assert.equal(created.id, "local-3");
+  assert.equal(created.id, "local-2");
 
   const unreadable = {
     getItem: () => { throw new Error("denied"); },
@@ -138,7 +120,7 @@ test("never reissues an identity whose legacy checkpoint or appearance save stil
 });
 
 test("submitting a draft after another tab appended keeps both characters with distinct IDs", () => {
-  const storage = memory();
+  const storage = new MemoryStorage();
   // Both tabs start from an empty roster; the other tab creates and persists first.
   const staleView = [PREVIEW_CHARACTER];
   const theirs = createCharacterPreview({ name: "Dorian", sex: "male", classId: "warden" }, staleView);

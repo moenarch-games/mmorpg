@@ -8,7 +8,7 @@
 //! fields and the tower stand on level ground. Like the Vale's, every height is sampled on the
 //! terrain grid's 4 m lattice.
 
-use super::{Road, ids, on_terrain};
+use super::{ids, on_terrain};
 use mmorpg_core::{AreaId, StaticCollider, XzBounds};
 
 /// The region, out to the boundary walls.
@@ -49,17 +49,7 @@ pub(super) const LEVEL: [([i32; 2], [i32; 2]); 4] = [
     ([-400, 42_600], [2_400, 45_400]),
 ];
 
-/// What a farmland structure looks like.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Building {
-    House,
-    Farmhouse,
-    Barn,
-    Windmill,
-    Well,
-    /// The keep-style landmark tower.
-    Tower,
-}
+pub use super::settlements::Building;
 
 /// The hamlets' buildings and the landmark: `(kind, footprint min, footprint max, height)`.
 pub const BUILDINGS: &[(Building, [i32; 2], [i32; 2], i32)] = &[
@@ -119,7 +109,8 @@ pub const FARMLAND_AND_HAMLETS: AreaId = AreaId::new(11);
 
 pub(super) const REGION: super::Region = super::Region {
     areas: AREAS,
-    roads: ROADS,
+    // The King's Road and the hamlets' lanes are designed with the other roads (#816, [`super::design`]).
+    roads: &[],
     colliders,
 };
 
@@ -138,19 +129,6 @@ fn colliders() -> Vec<StaticCollider> {
         .collect()
 }
 
-/// The farmland building a collider ID belongs to (#424).
-#[must_use]
-pub fn building(id: u32) -> Option<Building> {
-    let index = id.checked_sub(*ids::FARMLAND_BUILDINGS.start())?;
-    BUILDINGS
-        .get(usize::try_from(index).ok()?)
-        .map(|building| building.0)
-}
-
 /// The region's named area as `(id, name, half-open bounds)`.
 pub const AREAS: &[(AreaId, &str, XzBounds)] =
     &[(FARMLAND_AND_HAMLETS, "Farmland and Hamlets", BOUNDS)];
-
-/// The region's roads: the King's Road and the hamlets' lanes are designed with the region's
-/// other roads (#816, [`super::design`]).
-pub const ROADS: &[Road] = &[];

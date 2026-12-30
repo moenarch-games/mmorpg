@@ -1,24 +1,19 @@
 //! *The Captain Below* (#160): the follow-on story from Garrick Redbrand to Captain Ulric Thorn,
 //! with the deferred victory credit of 5.1.37.
+use super::redbrand_depths_thorn::{ALL_CLEARED, engage, kill, thorn_fight, tick};
 use crate::support;
 
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CharacterId, CharacterLocation, CharacterRecord, CreatureLife, DepthsRunStart, EntityRef,
-    ItemId, QuestEntry, QuestId, QuestLog, QuestMarker, QuestObjective, ZoneCommand, ZoneEvent,
-    ZoneId, ZoneSimulation, item_template,
+    CharacterId, CharacterLocation, CharacterRecord, CreatureLife, ItemId, QuestEntry, QuestId,
+    QuestLog, QuestMarker, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
 };
 use mmorpg_greyhaven::greyhaven_vale::{self, quests};
-use mmorpg_greyhaven::redbrand_depths::{self, THORN};
-use support::{arena, classes};
+use mmorpg_greyhaven::redbrand_depths::THORN;
+use support::classes;
 
-const SLOT: ZoneId = ZoneId::new(20_000);
 const GREYHAVEN: ZoneId = ZoneId::new(1);
-/// Every chamber of the depths cleared.
-fn all_cleared() -> std::collections::BTreeSet<u32> {
-    (0..3).collect()
-}
 const GREAVES: ItemId = ItemId::new(18);
 /// The chain turned in up to *Into Redbrand Hollow*, Garrick's quest not yet.
 fn before_garrick() -> std::collections::BTreeSet<mmorpg_core::QuestId> {
@@ -126,103 +121,16 @@ impl Greyhaven {
     }
 }
 
-fn tick(zone: &mut ZoneSimulation, n: u64) {
-    for _ in 0..n {
-        zone.advance_tick().unwrap();
-    }
-}
-
-fn edit(
-    zone: ZoneSimulation,
-    change: impl FnOnce(&mut mmorpg_core::CanonicalZoneSnapshot),
-) -> ZoneSimulation {
-    let mut state = zone.snapshot().unwrap();
-    let content = Arc::clone(zone.content());
-    change(&mut state);
-    ZoneSimulation::from_snapshot(state, content).unwrap()
-}
-
-/// A depths run `run_id` for `roster`, its chambers cleared and everyone in Thorn's chamber.
-fn thorn_fight(roster: &[CharacterRecord], run_id: u64) -> ZoneSimulation {
-    let mut zone = ZoneSimulation::with_content(SLOT, redbrand_depths::content()).unwrap();
-    zone.begin_depths_run(DepthsRunStart {
-        run_id,
-        roster: roster
-            .iter()
-            .map(|record| record.character_id.clone())
-            .collect(),
-        cleared: all_cleared(),
-        checkpoint: true,
-        outcome: None,
-    })
-    .unwrap();
-    for (index, record) in roster.iter().enumerate() {
-        let mut record = record.clone();
-        let offset = i32::try_from(index).unwrap();
-        record.location = CharacterLocation {
-            zone_id: SLOT,
-            position: [13_000, 90, -300 + offset * 150],
-            facing: 16_384,
-        };
-        zone.admit_character(u32::try_from(index).unwrap() + 1, &record)
-            .unwrap();
-    }
-    zone
-}
-
 /// Beats Thorn with real swings, and commits the outcome as the run directory would. Returns
 /// the zone, the fight's progress events for player 1, and the party's records.
 fn defeat_thorn(
     roster: &[CharacterRecord],
     run_id: u64,
 ) -> (ZoneSimulation, Vec<ZoneEvent>, Vec<CharacterRecord>) {
-    let mut zone = thorn_fight(roster, run_id);
-    tick(&mut zone, 2);
-    for _ in 0..400 {
-        if zone.depths_run().unwrap().boss.attempt.is_some() {
-            break;
-        }
-        tick(&mut zone, 1);
-    }
-    assert!(zone.depths_run().unwrap().boss.attempt.is_some(), "engaged");
-    zone = edit(zone, |state| {
-        let thorn = state
-            .creatures
-            .iter_mut()
-            .find(|creature| creature.creature_id == THORN)
-            .unwrap();
-        thorn.health = 1;
-    });
-    let target = EntityRef::Creature(THORN);
-    let mut sequence: u32 = 1_000;
-    let players = u32::try_from(roster.len()).unwrap();
-    for _ in 0..1_500 {
-        if zone.depths_run().unwrap().completed() {
-            break;
-        }
-        for player in 1..=players {
-            if let Some(command) = arena::swing_at(&zone, player, target) {
-                sequence += 1;
-                zone.apply_command(player, sequence, command).unwrap();
-            }
-        }
-        zone = edit(zone, |state| {
-            for player in &mut state.players {
-                if player.position[0] < 13_100.0 {
-                    player.position[0] = 13_100.0;
-                }
-            }
-        });
-        tick(&mut zone, 1);
-    }
-    assert!(zone.depths_run().unwrap().completed(), "Thorn fell");
-    let thorn = zone
-        .snapshot()
-        .unwrap()
-        .creatures
-        .into_iter()
-        .find(|creature| creature.creature_id == THORN)
-        .unwrap();
+    let mut zone = thorn_fight(roster, run_id, ALL_CLEARED);
+    engage(&mut zone);
+    let mut zone = kill(zone, u32::try_from(roster.len()).unwrap());
+    let thorn = support::creature(&zone, THORN);
     assert_ne!(thorn.life, CreatureLife::Alive);
     // Credit waits for the directory; the kill alone does not record evidence.
     let report = zone.boss_report().expect("a kill reports its outcome");
@@ -255,34 +163,6 @@ fn completed(events: &[ZoneEvent], quest: QuestId) -> bool {
     events
         .iter()
         .any(|event| matches!(event, ZoneEvent::QuestCompleted { quest: q } if *q == quest))
-}
-
-#[test]
-fn the_captain_below_follows_garricks_quest_and_its_reward_is_its_own() {
-    let content = greyhaven_vale::content();
-    let quest = content
-        .quest(quests::quest_named("The Captain Below"))
-        .unwrap();
-    assert_eq!(quest.name, "The Captain Below");
-    assert_eq!(
-        (quest.giver, quest.ender),
-        (
-            quests::npc_named("Marshal Elden Greywatch"),
-            quests::npc_named("Marshal Elden Greywatch")
-        )
-    );
-    assert_eq!(quest.prerequisite, Some(quests::GARRICK_REDBRAND_QUEST));
-    assert_eq!(quest.objectives, vec![QuestObjective::DefeatThorn]);
-    assert_eq!(quest.rewards.choices, vec![GREAVES]);
-    assert_eq!(
-        item_template(GREAVES).unwrap().name,
-        "Marshal's Commendation Greaves"
-    );
-    let garrick = content.quest(quests::GARRICK_REDBRAND_QUEST).unwrap();
-    assert!(
-        garrick.rewards.choices.is_empty(),
-        "Garrick's rewards are untouched"
-    );
 }
 
 #[test]

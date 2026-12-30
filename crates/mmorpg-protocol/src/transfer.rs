@@ -12,7 +12,7 @@ use mmorpg_core::{CharacterTransfer, TransferId, TransferMotion, ZoneId};
 
 use crate::ProtocolError;
 use crate::character::{decode_character_record, encode_character_record};
-use crate::wire::{read_u8, take};
+use crate::wire::{read_bool, read_u8, take};
 
 /// Identity of the layout above: a random token, not a counter (ADR 0006).
 pub const CHARACTER_TRANSFER_WIRE_VERSION: u8 = 0x28;
@@ -63,11 +63,7 @@ pub fn decode_character_transfer(payload: &[u8]) -> Result<CharacterTransfer, Pr
     for component in &mut velocity {
         *component = i32::from_be_bytes(take(payload, offset)?);
     }
-    let weapon_drawn = match read_u8(payload, offset)? {
-        0 => false,
-        1 => true,
-        _ => return Err(ProtocolError::new("invalid transfer weapon mode")),
-    };
+    let weapon_drawn = read_bool(payload, offset)?;
     let length = usize::try_from(u32::from_be_bytes(take(payload, offset)?)).unwrap_or(usize::MAX);
     if length > MAX_TRANSFER_RECORD_BYTES {
         return Err(ProtocolError::new("transferred record is too large"));

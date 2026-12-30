@@ -2,11 +2,13 @@
 //! a tick wait in the canonical deferred backlog, are paid oldest first within a bounded number
 //! of ticks, survive recovery exactly, and a zone whose receipt bound is exhausted keeps
 //! ticking until room frees.
+use crate::support::restored;
+
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CanonicalZoneSnapshot, CreatureAi, EntityRef, MAX_PLAYERS_PER_ZONE, PlayerId, RewardKey,
-    ThreatEntry, ZoneId, ZoneSimulation,
+    CreatureAi, EntityRef, MAX_PLAYERS_PER_ZONE, PlayerId, RewardKey, ThreatEntry, ZoneId,
+    ZoneSimulation,
 };
 use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_greyhaven::incidents::raid as tuning;
@@ -33,15 +35,6 @@ fn zone_with(players: u32, known: u32, grants: u16) -> ZoneSimulation {
     ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap()
 }
 
-fn restored(
-    zone: &ZoneSimulation,
-    edit: impl FnOnce(&mut CanonicalZoneSnapshot),
-) -> ZoneSimulation {
-    let mut state = zone.snapshot().unwrap();
-    edit(&mut state);
-    ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap()
-}
-
 /// Starts a raid whose first raider was struck by every one of `defenders`.
 fn defended_raid(zone: &ZoneSimulation, defenders: &[PlayerId]) -> ZoneSimulation {
     let mut zone = restored(zone, |_| {});
@@ -63,7 +56,7 @@ fn defended_raid(zone: &ZoneSimulation, defenders: &[PlayerId]) -> ZoneSimulatio
     })
 }
 
-fn copper(zone: &ZoneSimulation, player: PlayerId) -> u32 {
+pub(super) fn copper(zone: &ZoneSimulation, player: PlayerId) -> u32 {
     zone.snapshot()
         .unwrap()
         .players

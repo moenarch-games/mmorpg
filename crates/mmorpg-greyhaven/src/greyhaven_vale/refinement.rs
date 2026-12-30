@@ -12,6 +12,7 @@ use serde::Deserialize;
 
 use super::{candidate, terrain};
 use mmorpg_core::Terrain;
+use mmorpg_core::rng::{FNV1A, fnv1a};
 
 /// An adopted refinement's file under `content/greyhaven/terrain-refinements/`.
 macro_rules! refinement_file {
@@ -100,12 +101,7 @@ struct Record {
 
 /// FNV-1a over little-endian values, the identity the import records hold.
 fn fingerprint(values: impl Iterator<Item = i32>) -> String {
-    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-    for value in values {
-        for byte in value.to_le_bytes() {
-            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
-        }
-    }
+    let hash = values.fold(FNV1A, |hash, value| fnv1a(hash, &value.to_le_bytes()));
     format!("{hash:016x}")
 }
 

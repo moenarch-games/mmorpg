@@ -39,8 +39,6 @@ schemas = ["dep:schemars"]
 # Greyhaven content for the integration tests and the workload examples (#1633): the crate
 # depends on this one, which is legal for tests and examples only; unit tests never use it.
 mmorpg-greyhaven.workspace = true
-# The authored-backend A/B test drives the production engine directly.
-physics-engine.workspace = true
 # Reads the bot scenario files the physics A/B test replays.
 toml = { version = "=1.2.0", default-features = false, features = ["parse", "serde", "std"] }
 libtest-mimic.workspace = true

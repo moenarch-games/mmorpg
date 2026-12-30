@@ -3,6 +3,8 @@
 //! one in finite time, optional aid that closes a task once and speeds the shared restoration
 //! without touching the cooldown, and participation rewards granted once per incident and
 //! character to defenders and helpers only.
+use crate::support::restored;
+
 use std::sync::Arc;
 
 use mmorpg_core::{
@@ -22,29 +24,20 @@ fn rewarded() -> (u8, u32, u32) {
     (2, tuning().reward_experience - 100, tuning().reward_copper)
 }
 
-/// A zone at a late tick with reward tracking and `feet.len()` players standing at `feet`.
-fn zone_at(feet: &[[i32; 2]]) -> ZoneSimulation {
+/// A zone at `tick` with reward tracking and `feet.len()` players standing at `feet`.
+pub(super) fn zone_at(tick: u64, feet: &[[i32; 2]]) -> ZoneSimulation {
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
     zone.enable_reward_tracking(64, 16).unwrap();
     for (index, _) in feet.iter().enumerate() {
         zone.add_player(u32::try_from(index).unwrap() + 1).unwrap();
     }
     let mut state = zone.snapshot().unwrap();
-    state.tick = 100_000;
+    state.tick = tick;
     for (player, at) in state.players.iter_mut().zip(feet) {
         player.position = mmorpg_core::physics::from_units([at[0], 1_190, at[1]]);
         // The farm was discovered before (#916): only raid rewards count here.
         player.discoveries = zone.content().discoveries().iter().copied().collect();
     }
-    ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap()
-}
-
-fn restored(
-    zone: &ZoneSimulation,
-    edit: impl FnOnce(&mut mmorpg_core::CanonicalZoneSnapshot),
-) -> ZoneSimulation {
-    let mut state = zone.snapshot().unwrap();
-    edit(&mut state);
     ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap()
 }
 
@@ -60,7 +53,7 @@ fn lose_raid(mut zone: ZoneSimulation) -> ZoneSimulation {
 }
 
 /// `(level, xp, copper)` of a player.
-fn purse(zone: &ZoneSimulation, player: PlayerId) -> (u8, u32, u32) {
+pub(super) fn purse(zone: &ZoneSimulation, player: PlayerId) -> (u8, u32, u32) {
     let state = zone.snapshot().unwrap();
     let record = state
         .players
@@ -114,7 +107,7 @@ fn a_lost_raid_injures_the_gate_guards_and_the_farm_recovers_on_its_own_in_order
     let posts = [east, south].map(|npc| (content.npc(npc).unwrap().position, 100));
     let (east, south) = (east.get(), south.get());
     // A viewer by the farmhouse, a metre from the shelter.
-    let mut zone = zone_at(&[[5_600, 4_650]]);
+    let mut zone = zone_at(100_000, &[[5_600, 4_650]]);
     zone = lose_raid(zone);
     assert_eq!(zone.raid().aftermath, open_from(0));
     assert_eq!(
@@ -163,7 +156,7 @@ fn aid_closes_a_task_once_speeds_the_shared_restoration_and_rewards_each_helper_
     let tasks = tasks();
     // Player 1 by the east gate guard's shelter, player 2 by the north breach, player 3 in town.
     let near = |task: usize| [tasks[task].at[0] - 100, tasks[task].at[1]];
-    let mut zone = lose_raid(zone_at(&[near(2), near(0), [0, 2_000]]));
+    let mut zone = lose_raid(zone_at(100_000, &[near(2), near(0), [0, 2_000]]));
     let incident = zone.raid().last.unwrap().incident;
     let before = zone.raid().damage;
 
@@ -216,7 +209,7 @@ fn aid_closes_a_task_once_speeds_the_shared_restoration_and_rewards_each_helper_
 
 #[test]
 fn defenders_who_fought_are_rewarded_once_and_bystanders_are_not() {
-    let mut zone = zone_at(&[[6_900, 3_000], [7_000, 3_000]]);
+    let mut zone = zone_at(100_000, &[[6_900, 3_000], [7_000, 3_000]]);
     assert!(zone.begin_raid().unwrap());
     zone = restored(&zone, |state| {
         let raider = state

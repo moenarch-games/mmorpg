@@ -5,12 +5,13 @@ use crate::support;
 
 use std::sync::Arc;
 
+use mmorpg_core::action;
 use mmorpg_core::{
-    CHAIN_WINDOW_TICKS, CreatureBehaviour, CreatureTemplate, EntityRef, FOLLOW_UP_WINDOW_TICKS,
-    FamilyMelee, LANDING_STRIKE_TOLERANCE_TICKS, StrikeReward, StrikeVariant, WeaponFamily,
-    ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
+    CHAIN_WINDOW_TICKS, EntityRef, FOLLOW_UP_WINDOW_TICKS, FamilyMelee,
+    LANDING_STRIKE_TOLERANCE_TICKS, StrikeReward, StrikeVariant, WeaponFamily, ZoneCommand,
+    ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
 };
-use support::arena::{self, GRAVEYARD, WOLF};
+use support::arena;
 
 const SOUTH: u16 = 32_768;
 const NORTH: u16 = 0;
@@ -18,23 +19,7 @@ const SWORD: FamilyMelee = FamilyMelee::of(WeaponFamily::Sword);
 
 /// A sturdy neutral creature 1.5 m south of the spawn at the origin.
 fn content() -> Arc<ZoneContent> {
-    let template = CreatureTemplate {
-        behaviour: CreatureBehaviour::Neutral,
-        ..arena::wolf(50_000, [1, 1])
-    };
-    Arc::new(
-        ZoneContent::new(
-            arena::ground(),
-            ZoneAreas::default(),
-            vec![template],
-            vec![arena::spawn(1, WOLF, [0, -150])],
-            Vec::new(),
-            GRAVEYARD,
-        )
-        .unwrap()
-        .with_creature_abilities(Default::default())
-        .unwrap(),
-    )
+    Arc::new(arena::neutral_wolf(50_000, [0, -150]))
 }
 
 struct Striker {
@@ -208,11 +193,11 @@ fn a_press_after_the_window_starts_the_chain_over() {
     assert_eq!(strikes[0].variant, StrikeVariant::First);
 }
 
-#[test]
-fn a_running_strike_lunges_its_distance_and_ends_the_chain() {
-    mmorpg_greyhaven::install();
-    // Running north, away from the creature, so nothing stops the lunge.
+/// A Warden under `graph` with its running strike begun and the movement keys let go, and the
+/// strike. It runs north, away from the creature, so nothing stops the lunge.
+fn running_strike(graph: &'static action::ActionGraph) -> (Striker, Vec<Began>) {
     let mut warden = Striker::new(0, NORTH);
+    warden.zone.set_action_graph(graph).unwrap();
     warden.send(arena::walk(NORTH));
     for _ in 0..20 {
         warden.tick();
@@ -224,6 +209,13 @@ fn a_running_strike_lunges_its_distance_and_ends_the_chain() {
     let (strikes, _) = warden.run(10, began);
     assert_eq!(strikes[0].variant, StrikeVariant::Running);
     warden.send(arena::stand(NORTH));
+    (warden, strikes)
+}
+
+#[test]
+fn a_running_strike_lunges_its_distance_and_ends_the_chain() {
+    mmorpg_greyhaven::install();
+    let (mut warden, strikes) = running_strike(&action::BASELINE);
     let from = warden.position();
     // Standing intent no longer stops the body: the lunge carries it to the contact.
     warden.run(120, contact);
@@ -625,21 +617,8 @@ mod graph {
     /// behind it that can stun it.
     fn duel() -> Striker {
         let content = Arc::new(
-            ZoneContent::new(
-                arena::ground(),
-                ZoneAreas::default(),
-                vec![CreatureTemplate {
-                    behaviour: CreatureBehaviour::Neutral,
-                    ..arena::wolf(50_000, [1, 1])
-                }],
-                vec![arena::spawn(1, WOLF, [0, -150])],
-                Vec::new(),
-                GRAVEYARD,
-            )
-            .unwrap()
-            .with_creature_abilities(Default::default())
-            .unwrap()
-            .with_player_combat(mmorpg_core::PlayerCombatPolicy::FreeForAll),
+            Arc::unwrap_or_clone(content())
+                .with_player_combat(mmorpg_core::PlayerCombatPolicy::FreeForAll),
         );
         let mut zone = ZoneSimulation::with_content(ZoneId::new(9), content).unwrap();
         zone.add_player(1).unwrap();
@@ -837,19 +816,7 @@ mod graph {
 
     /// How far a running strike's lunge carries a Warden running north under `graph`.
     fn lunge_distance(graph: &'static ActionGraph) -> f32 {
-        let mut warden = Striker::new(0, NORTH);
-        warden.zone.set_action_graph(graph).unwrap();
-        warden.send(arena::walk(NORTH));
-        for _ in 0..20 {
-            warden.tick();
-        }
-        warden.send(ZoneCommand::Swing {
-            facing: NORTH,
-            aim: None,
-        });
-        let (strikes, _) = warden.run(10, began);
-        assert_eq!(strikes[0].variant, StrikeVariant::Running);
-        warden.send(arena::stand(NORTH));
+        let (mut warden, _) = running_strike(graph);
         let from = warden.position();
         warden.run(120, contact);
         let to = warden.position();
@@ -920,19 +887,7 @@ mod graph {
 
     /// How far a Warden slides in the second after its running strike's contact, standing.
     fn running_recovery(graph: &'static ActionGraph) -> f32 {
-        let mut warden = Striker::new(0, NORTH);
-        warden.zone.set_action_graph(graph).unwrap();
-        warden.send(arena::walk(NORTH));
-        for _ in 0..20 {
-            warden.tick();
-        }
-        warden.send(ZoneCommand::Swing {
-            facing: NORTH,
-            aim: None,
-        });
-        let (strikes, _) = warden.run(10, began);
-        assert_eq!(strikes[0].variant, StrikeVariant::Running);
-        warden.send(arena::stand(NORTH));
+        let (mut warden, _) = running_strike(graph);
         warden.run(120, contact);
         let from = warden.position();
         for _ in 0..60 {

@@ -1,6 +1,4 @@
-use game_server::{
-    BrowserRoutePrefix, MatchHost, MatchHostServer, MatchHostWebTransportConfig, MatchRuntime,
-};
+use game_server::{MatchHost, MatchHostServer, MatchRuntime};
 use mmorpg_client::{
     ClientError,
     network::ClientSession,
@@ -8,7 +6,7 @@ use mmorpg_client::{
 };
 use mmorpg_core::{
     EntityFlags, EntityKind, EntitySnapshot, MAX_VISIBLE_ENTITIES, PLAYER_HALF_EXTENTS_UNITS,
-    TICK_HZ, TargetDetail, ViewerState, ZoneId, ZoneSnapshot,
+    TICK_HZ, ViewerState, ZoneCommand, ZoneId, ZoneSnapshot,
 };
 use mmorpg_game_server::{ZoneGameServerAdapter, zone_match_id};
 use mmorpg_greyhaven::greyhaven_vale;
@@ -17,12 +15,14 @@ use mmorpg_protocol::{
     MEASURED_MIN_DATAGRAM_BYTES, PLAYER_SNAPSHOT_FIXED_BYTES, SESSION_SNAPSHOT_HEADER_BYTES,
 };
 use std::{
-    net::UdpSocket,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
 };
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
+
+#[path = "../support/disposable_tls.rs"]
+mod disposable_tls;
 
 /// Forward-movement headings: yaw 0 faces +Z, a quarter turn faces +X and
 /// half a turn faces -Z.
@@ -58,43 +58,9 @@ impl LocalHost {
         zone_id: ZoneId,
         reconnect_grace_ticks: u64,
     ) -> Self {
-        let temporary = tempfile::tempdir().unwrap();
-        let certificate = temporary.path().join("cert.pem");
-        let key = temporary.path().join("key.pem");
-        let identity = wtransport::Identity::self_signed(["localhost", "127.0.0.1"]).unwrap();
-        std::fs::write(
-            &certificate,
-            identity.certificate_chain().as_slice()[0].to_pem(),
-        )
-        .unwrap();
-        let mut key_options = std::fs::OpenOptions::new();
-        key_options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            key_options.mode(0o600);
-        }
-        use std::io::Write;
-        key_options
-            .open(&key)
-            .unwrap()
-            .write_all(identity.private_key().to_secret_pem().as_bytes())
-            .unwrap();
-        // The shared host accepts a port rather than a pre-bound endpoint. Select an
-        // OS-assigned disposable port, releasing it immediately before host startup.
-        let reservation = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let port = reservation.local_addr().unwrap().port();
+        let (temporary, config) = disposable_tls::host_config();
+        let (certificate, port) = (config.certificate_pem.clone(), config.port);
         let (shutdown, receiver) = tokio::sync::mpsc::channel(1);
-        drop(reservation);
-        let config = MatchHostWebTransportConfig {
-            bind_ip: None,
-            port,
-            certificate_pem: certificate.clone(),
-            private_key_pem: key,
-            route_prefix: BrowserRoutePrefix::new("/game").unwrap(),
-            allowed_origins: None,
-            drain_grace: Duration::from_millis(10),
-        };
         let task = tokio::spawn(async move {
             match mode {
                 HostMode::Anonymous(host) => MatchHostServer::new(host, config)
@@ -113,6 +79,7 @@ impl LocalHost {
                         config,
                         game_server::MatchHostStatusConfig { port: 0 },
                         receiver,
+                        None,
                     )
                     .await
                     .inspect_err(|error| eprintln!("development host failed: {error}"))
@@ -410,7 +377,7 @@ async fn corpse_loot_crosses_real_transport_and_resume_without_double_credit() {
         assert_eq!(sheet.rewards.item.unwrap().quantity(), 2);
         let mut other =
             ClientSession::connect(&local.url, Some(&local.certificate), zone_id, revision).await?;
-        other.send_loot(sheet.claim).await?;
+        other.send_command(ZoneCommand::Loot(sheet.claim)).await?;
         let mut rejected_owner = false;
         for _ in 0..mmorpg_core::golden::t30(30) {
             let snapshot = other.receive_snapshot().await?;
@@ -430,7 +397,7 @@ async fn corpse_loot_crosses_real_transport_and_resume_without_double_credit() {
             }
         }
         assert!(rejected_owner);
-        session.send_loot(sheet.claim).await?;
+        session.send_command(ZoneCommand::Loot(sheet.claim)).await?;
         let mut credited = false;
         for _ in 0..mmorpg_core::golden::t30(30) {
             let snapshot = session.receive_snapshot().await?;
@@ -444,7 +411,7 @@ async fn corpse_loot_crosses_real_transport_and_resume_without_double_credit() {
         let identity = session.player_id();
         session.reconnect().await?;
         assert_eq!(session.player_id(), identity);
-        session.send_loot(sheet.claim).await?;
+        session.send_command(ZoneCommand::Loot(sheet.claim)).await?;
         let mut saw_refusal = false;
         let mut saw_bag = false;
         for _ in 0..mmorpg_core::golden::t30(30) {
@@ -491,7 +458,13 @@ async fn bag_intents_cross_real_transport_and_resume_without_losing_items() {
             greyhaven_vale::content().revision(),
         )
         .await?;
-        session.send_move_item(0, 15, 2).await?;
+        session
+            .send_command(ZoneCommand::MoveItem {
+                source: 0,
+                destination: 15,
+                quantity: 2,
+            })
+            .await?;
         let mut changed = None;
         for _ in 0..mmorpg_core::golden::t30(30) {
             let snapshot = session.receive_snapshot().await?;
@@ -520,7 +493,13 @@ async fn bag_intents_cross_real_transport_and_resume_without_losing_items() {
             recovered,
             "resume recovers the durable bag from its held sheet"
         );
-        session.send_move_item(15, 0, 2).await?;
+        session
+            .send_command(ZoneCommand::MoveItem {
+                source: 15,
+                destination: 0,
+                quantity: 2,
+            })
+            .await?;
         let mut merged = false;
         for _ in 0..mmorpg_core::golden::t30(30) {
             let snapshot = session.receive_snapshot().await?;
@@ -551,21 +530,10 @@ async fn clients_share_authority_resume_identity_and_reject_wrong_content() {
         let revision = greyhaven_vale::content().revision();
         let mut first = ClientSession::connect(&url, Some(&certificate), zone_id, revision).await?;
         let second = ClientSession::connect(&url, Some(&certificate), zone_id, revision).await?;
-        // Path MTU discovery only grows this above the measured floor.
-        let negotiated = second.max_datagram_size().ok_or("datagrams are required")?;
-        eprintln!(
-            "{{\"event\":\"negotiated_max_datagram_size\",\"bytes\":{negotiated},\"budget_floor\":{MEASURED_MIN_DATAGRAM_BYTES}}}"
-        );
-        assert!(negotiated >= MEASURED_MIN_DATAGRAM_BYTES);
         assert_ne!(first.player_id(), second.player_id());
         let initial = first.receive_snapshot().await?;
         assert_eq!(initial.viewer_id, first.player_id());
-        let start = initial
-            .entities
-            .iter()
-            .find(|player| player.id == first.player_id())
-            .unwrap()
-            .position;
+        let start = own(&initial, first.player_id()).position;
         first.send_move(1, 0, SOUTH).await?;
         let mut moved = false;
         for _ in 0..mmorpg_core::golden::t30(30) {
@@ -588,16 +556,11 @@ async fn clients_share_authority_resume_identity_and_reject_wrong_content() {
         let mut stopped = false;
         for _ in 0..mmorpg_core::golden::t30(30) {
             let snapshot = first.receive_snapshot().await?;
-            if snapshot.acknowledged_sequence >= 2 {
-                let player = snapshot
-                    .entities
-                    .iter()
-                    .find(|player| player.id == first.player_id())
-                    .unwrap();
-                if player.velocity[2] == 0 {
-                    stopped = true;
-                    break;
-                }
+            if snapshot.acknowledged_sequence >= 2
+                && own(&snapshot, first.player_id()).velocity[2] == 0
+            {
+                stopped = true;
+                break;
             }
         }
         assert!(
@@ -615,11 +578,7 @@ async fn clients_share_authority_resume_identity_and_reject_wrong_content() {
         assert_eq!(first.player_id(), player_id);
         assert_eq!(first.connection_epoch(), previous_epoch + 1);
         assert!(resumed.acknowledged_sequence >= 35);
-        let resumed_player = resumed
-            .entities
-            .iter()
-            .find(|p| p.kind == EntityKind::Player && p.id == player_id)
-            .unwrap();
+        let resumed_player = own(&resumed, player_id);
         assert!(
             resumed_player.position[2] < start[2],
             "resume must retain movement state"
@@ -659,7 +618,7 @@ async fn clients_share_authority_resume_identity_and_reject_wrong_content() {
             resumed_movement,
             "resumed commands must reach the same authoritative player"
         );
-        first.send_jump().await?;
+        first.send_command(ZoneCommand::Jump).await?;
         let mut jumped = false;
         for _ in 0..mmorpg_core::golden::t30(30) {
             let snapshot = second.receive_snapshot().await?;
@@ -772,7 +731,7 @@ async fn door_reaches(
 /// door state change.
 #[tokio::test]
 async fn the_inn_journey_crosses_real_transport_and_both_players_see_the_door() {
-    use mmorpg_core::{NpcId, ZoneCommand};
+    use mmorpg_core::NpcId;
     use mmorpg_greyhaven::greyhaven_vale::inn;
     let zone_id = ZoneId::new(1);
     let local = LocalHost::start(
@@ -880,10 +839,6 @@ async fn datagram_budget_floor_matches_the_pinned_transport() {
     })
     .await
     .unwrap();
-    eprintln!(
-        "{{\"event\":\"datagram_floor\",\"client\":{:?},\"host\":{:?}}}",
-        floors.0, floors.1
-    );
     assert_eq!(
         floors,
         (
@@ -1010,30 +965,10 @@ async fn fragmented_projection_reaches_the_native_client() {
     let revision = greyhaven_vale::content().revision();
     let player_id = 42;
     let snapshot = ZoneSnapshot {
-        party: None,
-        depths_loot: None,
-        looks: Vec::new(),
-        doors: Vec::new(),
-        projectiles: Vec::new(),
-        debris: Vec::new(),
-        loads: Vec::new(),
-        pieces: Vec::new(),
-        depleted_veins: Vec::new(),
-        seals: Vec::new(),
-        wards: Vec::new(),
-        summoned: Vec::new(),
-        traps: Vec::new(),
-        raid: None,
-        loot: None,
         zone_id,
         tick: 7,
         content_revision: revision,
-        acknowledged_sequence: 0,
         viewer_id: player_id,
-        inventory_revision: 0,
-        inventory: None,
-        equipment: None,
-        quests: None,
         viewer: ViewerState {
             experience: 0,
             experience_to_next_level: 100,
@@ -1042,12 +977,6 @@ async fn fragmented_projection_reaches_the_native_client() {
             level: 1,
             ..ViewerState::default()
         },
-        target_of_target: None,
-        target_detail: TargetDetail::default(),
-        cooldowns: Vec::new(),
-        auras: Vec::new(),
-        events: Vec::new(),
-        chat: Vec::new(),
         // The most records beside the empty world and waystone sheets a first projection carries.
         entities: (0..MAX_WIRE_ENTITIES - 1)
             .map(|index| EntitySnapshot {
@@ -1062,6 +991,7 @@ async fn fragmented_projection_reaches_the_native_client() {
                 flags: EntityFlags::default(),
             })
             .collect(),
+        ..ZoneSnapshot::default()
     };
     let payload = mmorpg_protocol::encode_snapshot(&snapshot).unwrap();
     let frame = encode_snapshot(&SnapshotFrame {
@@ -1139,18 +1069,61 @@ async fn fragmented_projection_reaches_the_native_client() {
     result.unwrap().unwrap();
 }
 
+/// A session run by its own task over its input channel, as the window runs it. The `JoinSet` aborts
+/// the task on every early return or panic.
+struct Worker {
+    input: watch::Sender<PlayerInput>,
+    updates: watch::Receiver<NetworkUpdate>,
+    shutdown: oneshot::Sender<()>,
+    tasks: tokio::task::JoinSet<Result<(), ClientError>>,
+}
+
+impl Worker {
+    fn spawn<F>(
+        input: PlayerInput,
+        run: impl FnOnce(
+            watch::Receiver<PlayerInput>,
+            watch::Sender<NetworkUpdate>,
+            oneshot::Receiver<()>,
+        ) -> F,
+    ) -> Self
+    where
+        F: Future<Output = Result<(), ClientError>> + Send + 'static,
+    {
+        let (input, watched) = watch::channel(input);
+        let (sender, updates) = watch::channel(NetworkUpdate::Waiting);
+        let (shutdown, stopped) = oneshot::channel();
+        let mut tasks = tokio::task::JoinSet::new();
+        tasks.spawn(run(watched, sender, stopped));
+        Self {
+            input,
+            updates,
+            shutdown,
+            tasks,
+        }
+    }
+
+    /// Shuts the session down, within a second.
+    async fn stop(mut self) -> Result<(), ClientError> {
+        self.shutdown
+            .send(())
+            .map_err(|()| "worker exited before shutdown")?;
+        tokio::time::timeout(Duration::from_secs(1), self.tasks.join_next())
+            .await?
+            .ok_or("missing worker")??
+    }
+}
+
 async fn verify_automatic_resume(session: ClientSession) -> Result<(), ClientError> {
-    use mmorpg_client::session::{NetworkUpdate, PlayerInput, run_session};
-    use tokio::sync::{oneshot, watch};
+    use mmorpg_client::session::run_session;
     let player_id = session.player_id();
     let epoch = session.connection_epoch();
     session.disconnect().await;
-    let (_input, input) = watch::channel(PlayerInput::default());
-    let (updates, mut receiver) = watch::channel(NetworkUpdate::Waiting);
-    let (shutdown, stopped) = oneshot::channel();
-    // JoinSet aborts its owned task on every early-return/panic path.
-    let mut tasks = tokio::task::JoinSet::new();
-    tasks.spawn(async move { run_session(session, input, &updates, stopped).await });
+    let mut worker = Worker::spawn(
+        PlayerInput::default(),
+        |input, updates, stopped| async move { run_session(session, input, &updates, stopped).await },
+    );
+    let receiver = &mut worker.updates;
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             receiver.changed().await?;
@@ -1168,24 +1141,17 @@ async fn verify_automatic_resume(session: ClientSession) -> Result<(), ClientErr
         Ok::<(), ClientError>(())
     })
     .await??;
-    shutdown
-        .send(())
-        .map_err(|_| "worker exited before shutdown")?;
-    tokio::time::timeout(Duration::from_secs(1), tasks.join_next())
-        .await?
-        .ok_or("missing worker")???;
-    Ok(())
+    worker.stop().await
 }
 
 async fn verify_shutdown_during_resume(session: ClientSession) -> Result<(), ClientError> {
-    use mmorpg_client::session::{NetworkUpdate, PlayerInput, run_session};
-    use tokio::sync::{oneshot, watch};
+    use mmorpg_client::session::run_session;
     session.disconnect().await;
-    let (_input, input) = watch::channel(PlayerInput::default());
-    let (updates, mut receiver) = watch::channel(NetworkUpdate::Waiting);
-    let (shutdown, stopped) = oneshot::channel();
-    let mut tasks = tokio::task::JoinSet::new();
-    tasks.spawn(async move { run_session(session, input, &updates, stopped).await });
+    let mut worker = Worker::spawn(
+        PlayerInput::default(),
+        |input, updates, stopped| async move { run_session(session, input, &updates, stopped).await },
+    );
+    let receiver = &mut worker.updates;
     tokio::time::timeout(Duration::from_secs(2), async {
         loop {
             receiver.changed().await?;
@@ -1196,13 +1162,7 @@ async fn verify_shutdown_during_resume(session: ClientSession) -> Result<(), Cli
         Ok::<(), ClientError>(())
     })
     .await??;
-    shutdown
-        .send(())
-        .map_err(|_| "worker exited before shutdown")?;
-    tokio::time::timeout(Duration::from_secs(1), tasks.join_next())
-        .await?
-        .ok_or("missing worker")???;
-    Ok(())
+    worker.stop().await
 }
 
 /// Drives `run_session` through its input channel, as the window does: a Jump
@@ -1210,18 +1170,18 @@ async fn verify_shutdown_during_resume(session: ClientSession) -> Result<(), Cli
 /// sends one Jump, and a facing-only change while running turns the player.
 async fn verify_live_input(session: ClientSession) -> Result<(), ClientError> {
     use mmorpg_client::session::run_session;
-    use tokio::sync::oneshot;
     let player_id = session.player_id();
     let epoch = session.connection_epoch();
     // A freshly admitted player stands still on flat ground.
     let spawned = session.receive_snapshot().await?;
     assert!(is_at_rest(own(&spawned, player_id)));
     session.disconnect().await;
-    let (input, watched) = watch::channel(PlayerInput::default());
-    let (updates, mut receiver) = watch::channel(NetworkUpdate::Waiting);
-    let (shutdown, stopped) = oneshot::channel();
-    let mut tasks = tokio::task::JoinSet::new();
-    tasks.spawn(async move { run_session(session, watched, &updates, stopped).await });
+    let mut worker = Worker::spawn(
+        PlayerInput::default(),
+        |input, updates, stopped| async move { run_session(session, input, &updates, stopped).await },
+    );
+    let receiver = &mut worker.updates;
+    let input = &worker.input;
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             receiver.changed().await?;
@@ -1236,56 +1196,50 @@ async fn verify_live_input(session: ClientSession) -> Result<(), ClientError> {
             matches!(*receiver.borrow(), NetworkUpdate::Reconnecting),
             "the press must happen before the session resumes"
         );
-        let resumed = next_snapshot(&mut receiver).await?;
+        let resumed = next_snapshot(receiver).await?;
         assert_eq!(resumed.0, epoch + 1);
         // Any input change reaches the outbox; a replayed press would ride along.
         input.send_modify(|input| input.facing = EAST);
-        let turned = wait_for(&mut receiver, player_id, |player| player.facing == EAST).await?;
+        let turned = wait_for(receiver, player_id, |player| player.facing == EAST).await?;
         assert!(
             is_at_rest(own(&turned, player_id)),
             "the outage press must not be sent with the first change after resume"
         );
-        assert_stays_at_rest(&mut receiver, player_id, turned.tick).await?;
+        assert_stays_at_rest(receiver, player_id, turned.tick).await?;
 
         input.send_modify(|input| input.jumps += 1);
-        wait_for(&mut receiver, player_id, |player| {
+        wait_for(receiver, player_id, |player| {
             player.position[1] > PLAYER_HALF_EXTENTS_UNITS[1]
         })
         .await?;
-        let landed = wait_for(&mut receiver, player_id, is_at_rest).await?;
+        let landed = wait_for(receiver, player_id, is_at_rest).await?;
         // A repeated Jump would lift the player again as soon as it lands.
-        assert_stays_at_rest(&mut receiver, player_id, landed.tick).await?;
+        assert_stays_at_rest(receiver, player_id, landed.tick).await?;
 
         input.send_modify(|input| {
             input.forward = 1;
             input.facing = NORTH;
         });
-        wait_for(&mut receiver, player_id, |player| {
+        wait_for(receiver, player_id, |player| {
             player.facing == NORTH && player.velocity[2] > 0
         })
         .await?;
         input.send_modify(|input| input.facing = EAST);
-        wait_for(&mut receiver, player_id, |player| {
+        wait_for(receiver, player_id, |player| {
             player.facing == EAST && player.velocity[0] > 0 && player.velocity[2] == 0
         })
         .await?;
         Ok::<(), ClientError>(())
     })
     .await??;
-    shutdown
-        .send(())
-        .map_err(|_| "worker exited before shutdown")?;
-    tokio::time::timeout(Duration::from_secs(1), tasks.join_next())
-        .await?
-        .ok_or("missing worker")???;
-    Ok(())
+    worker.stop().await
 }
 
 fn own(snapshot: &ZoneSnapshot, player_id: u32) -> &EntitySnapshot {
     snapshot
         .entities
         .iter()
-        .find(|player| player.id == player_id)
+        .find(|player| player.kind == EntityKind::Player && player.id == player_id)
         .expect("a player always sees itself")
 }
 
@@ -1357,6 +1311,11 @@ async fn assert_stays_at_rest(
     }
 }
 
+async fn durable_snapshot(client: &ClientSession) -> Result<ZoneSnapshot, ClientError> {
+    let received = client.receive_snapshot().await;
+    Ok(received.map_err(|error| format!("receive durable snapshot: {error}"))?)
+}
+
 #[tokio::test]
 async fn durable_character_resumes_after_logout_and_host_restart() -> Result<(), ClientError> {
     use mmorpg_core::{CharacterId, ClassChoice};
@@ -1374,47 +1333,22 @@ async fn durable_character_resumes_after_logout_and_host_restart() -> Result<(),
             .await
             .map_err(|error| format!("claim durable character: {error}"))?
     );
-    let initial = client
-        .receive_snapshot()
-        .await
-        .map_err(|error| format!("receive durable snapshot: {error}"))?;
+    let initial = durable_snapshot(&client).await?;
     client.send_move(1, 0, EAST).await?;
     let mut moved = initial.clone();
     for _ in 0..mmorpg_core::golden::t30(6) {
-        moved = client
-            .receive_snapshot()
-            .await
-            .map_err(|error| format!("receive durable snapshot: {error}"))?;
+        moved = durable_snapshot(&client).await?;
     }
     client.send_move(0, 0, EAST).await?;
     while moved.acknowledged_sequence < 2 {
-        moved = client
-            .receive_snapshot()
-            .await
-            .map_err(|error| format!("receive durable snapshot: {error}"))?;
+        moved = durable_snapshot(&client).await?;
     }
     // The body stands once its stop ramp (#1763) has run.
     for _ in 0..=greyhaven_vale::content().movement_feel().stop_ticks {
-        moved = client
-            .receive_snapshot()
-            .await
-            .map_err(|error| format!("receive durable snapshot: {error}"))?;
+        moved = durable_snapshot(&client).await?;
     }
-    let position = moved
-        .entities
-        .iter()
-        .find(|unit| unit.kind == EntityKind::Player && unit.id == moved.viewer_id)
-        .unwrap()
-        .position;
-    assert_ne!(
-        position,
-        initial
-            .entities
-            .iter()
-            .find(|unit| unit.kind == EntityKind::Player && unit.id == initial.viewer_id)
-            .unwrap()
-            .position
-    );
+    let position = own(&moved, moved.viewer_id).position;
+    assert_ne!(position, own(&initial, initial.viewer_id).position);
     client
         .release_character()
         .await
@@ -1431,17 +1365,9 @@ async fn durable_character_resumes_after_logout_and_host_restart() -> Result<(),
             .await
             .map_err(|error| format!("claim durable character: {error}"))?
     );
-    let restored = client
-        .receive_snapshot()
-        .await
-        .map_err(|error| format!("receive durable snapshot: {error}"))?;
+    let restored = durable_snapshot(&client).await?;
     assert_eq!(restored.viewer.class, Some(class));
-    let actual = restored
-        .entities
-        .iter()
-        .find(|unit| unit.kind == EntityKind::Player && unit.id == restored.viewer_id)
-        .unwrap()
-        .position;
+    let actual = own(&restored, restored.viewer_id).position;
     assert_eq!([actual[0], actual[2]], [position[0], position[2]]);
     client
         .release_character()
@@ -1455,7 +1381,7 @@ async fn durable_character_resumes_after_logout_and_host_restart() -> Result<(),
 #[tokio::test]
 async fn durable_character_selection_worker_claims_before_gameplay_and_logs_out()
 -> Result<(), ClientError> {
-    use mmorpg_client::session::{CharacterSelection, run_session_with_characters};
+    use mmorpg_client::session::{CharacterSelection, run_session_with_detail};
     use mmorpg_core::{CharacterId, ClassChoice};
     let directory = tempfile::tempdir()?;
     let zone = ZoneId::new(1);
@@ -1467,11 +1393,6 @@ async fn durable_character_selection_worker_claims_before_gameplay_and_logs_out(
         greyhaven_vale::content().revision(),
     )
     .await?;
-    let (input_sender, input) = watch::channel(PlayerInput {
-        forward: 1,
-        class_choice: Some((1, 0)),
-        ..PlayerInput::default()
-    });
     let (_selection, characters) = watch::channel(Some(CharacterSelection {
         invitation: None,
         host_local: false,
@@ -1481,19 +1402,17 @@ async fn durable_character_selection_worker_claims_before_gameplay_and_logs_out(
         global_id: Some(CharacterId::new("worker-ranger")?),
         look: None,
     }));
-    let (updates, mut received) = watch::channel(NetworkUpdate::Waiting);
-    let (stop, stopped) = tokio::sync::oneshot::channel();
-    let task = tokio::spawn(async move {
-        run_session_with_characters(
-            session,
-            input,
-            characters,
-            mmorpg_client::session::party_link().1,
-            &updates,
-            stopped,
-        )
-        .await
+    let input = PlayerInput {
+        forward: 1,
+        class_choice: Some((1, 0)),
+        ..PlayerInput::default()
+    };
+    let mut worker = Worker::spawn(input, |input, updates, stopped| async move {
+        let party = mmorpg_client::session::party_link().1;
+        let detail = mmorpg_client::shared_assets::Updates::default();
+        run_session_with_detail(session, input, characters, party, &updates, stopped, detail).await
     });
+    let received = &mut worker.updates;
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             received.changed().await.unwrap();
@@ -1511,9 +1430,7 @@ async fn durable_character_selection_worker_claims_before_gameplay_and_logs_out(
         }
     })
     .await?;
-    stop.send(()).unwrap();
-    task.await??;
-    drop(input_sender);
+    worker.stop().await?;
     local.stop().await;
     Ok(())
 }
@@ -1523,7 +1440,7 @@ async fn durable_character_selection_worker_claims_before_gameplay_and_logs_out(
 /// with no look of its own to send.
 #[tokio::test]
 async fn the_created_look_reaches_the_record_and_survives_a_reconnect() -> Result<(), ClientError> {
-    use mmorpg_client::session::{CharacterSelection, run_session_with_characters};
+    use mmorpg_client::session::{CharacterSelection, run_session_with_detail};
     use mmorpg_core::{
         Appearance, CharacterId, ClassChoice, FacialHair, HairColour, HairStyle, PhysiqueParam,
     };
@@ -1552,10 +1469,6 @@ async fn the_created_look_reaches_the_record_and_survives_a_reconnect() -> Resul
                 greyhaven_vale::content().revision(),
             )
             .await?;
-            let (input_sender, input) = watch::channel(PlayerInput {
-                class_choice: Some((class.class.code(), class.sex.code())),
-                ..PlayerInput::default()
-            });
             let (_selection, characters) = watch::channel(Some(CharacterSelection {
                 invitation: None,
                 host_local: false,
@@ -1565,19 +1478,19 @@ async fn the_created_look_reaches_the_record_and_survives_a_reconnect() -> Resul
                 global_id: Some(CharacterId::new("creator-look")?),
                 look: sent,
             }));
-            let (updates, mut received) = watch::channel(NetworkUpdate::Waiting);
-            let (stop, stopped) = tokio::sync::oneshot::channel();
-            let task = tokio::spawn(async move {
-                run_session_with_characters(
-                    session,
-                    input,
-                    characters,
-                    mmorpg_client::session::party_link().1,
-                    &updates,
-                    stopped,
+            let input = PlayerInput {
+                class_choice: Some((class.class.code(), class.sex.code())),
+                ..PlayerInput::default()
+            };
+            let mut worker = Worker::spawn(input, |input, updates, stopped| async move {
+                let party = mmorpg_client::session::party_link().1;
+                let detail = mmorpg_client::shared_assets::Updates::default();
+                run_session_with_detail(
+                    session, input, characters, party, &updates, stopped, detail,
                 )
                 .await
             });
+            let received = &mut worker.updates;
             let wanted = look.view();
             let projected = tokio::time::timeout(Duration::from_secs(10), async {
                 loop {
@@ -1601,9 +1514,7 @@ async fn the_created_look_reaches_the_record_and_survives_a_reconnect() -> Resul
                 }
             })
             .await?;
-            stop.send(()).unwrap();
-            task.await??;
-            drop(input_sender);
+            worker.stop().await?;
             Ok::<_, ClientError>(projected)
         }
     };

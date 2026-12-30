@@ -25,6 +25,8 @@ use std::time::{Duration, Instant};
 use game_server::{
     BrowserRoutePrefix, MatchId, ReconnectToken, SnapshotReassembler, WELCOME_BYTES, Welcome,
 };
+use mmorpg_core::reach::xz_distance as distance;
+use mmorpg_core::rng::ZoneRng;
 use mmorpg_core::{
     EntityKind, EntityRef, EntitySnapshot, PlayerClass, Sex, ZoneCommand, ZoneId, ZoneSnapshot,
     trig,
@@ -36,7 +38,7 @@ use wtransport::endpoint::endpoint_side::Client;
 use wtransport::tls::Certificate;
 use wtransport::{ClientConfig, Connection, Endpoint, VarInt};
 
-use relay::{Impairment, Rng};
+use relay::Impairment;
 
 pub const SCHEMA: &str = "mmorpg.load-run/v2";
 const USAGE: &str = "usage: mmorpg-scenario load --zone ZONE=https://HOST:PORT/game/matches/zone-ZONE [--zone ...] --cert CERT.pem --players N [--mix crowd|dispersed|seam] [--seconds S] [--warmup S] [--join-rate PER_S] [--command-hz HZ] [--delay-ms MS] [--loss SHARE] [--churn-per-minute N] [--sites N] [--prefix ID] [--seed N] [--threads N] [--out FILE]";
@@ -455,7 +457,7 @@ struct Bot {
     highest_tick: Option<(ZoneId, u64)>,
     /// Whether the current rollback's position jump was measured.
     back_measured: bool,
-    rng: Rng,
+    rng: ZoneRng,
     stats: BotStats,
 }
 
@@ -476,14 +478,9 @@ fn class_for(index: usize) -> (PlayerClass, Sex) {
     (classes[index % classes.len()], sex)
 }
 
-fn distance(a: [i32; 2], b: [i32; 2]) -> i64 {
-    let [dx, dz] = [i64::from(b[0] - a[0]), i64::from(b[1] - a[1])];
-    (dx * dx + dz * dz).isqrt()
-}
-
-fn exponential(rng: &mut Rng, per_minute: f64) -> Option<Duration> {
+fn exponential(rng: &mut ZoneRng, per_minute: f64) -> Option<Duration> {
     (per_minute > 0.0).then(|| {
-        let u = rng.unit().max(1e-9);
+        let u = relay::unit(rng).max(1e-9);
         Duration::from_secs_f64(-u.ln() * 60.0 / per_minute)
     })
 }
@@ -982,18 +979,12 @@ impl Bot {
         }
         let url = routes.relayed(&notice.route)?;
         tokio::time::timeout(FOLLOW_TIMEOUT, async {
-            loop {
-                match self.enter(&url, notice.destination).await {
-                    Ok(()) => break Ok::<(), String>(()),
-                    Err(_) if started.elapsed() < FOLLOW_TIMEOUT => {
-                        tokio::time::sleep(RECONNECT_SETTLE).await;
-                    }
-                    Err(error) => break Err(error),
-                }
+            while self.enter(&url, notice.destination).await.is_err() {
+                tokio::time::sleep(RECONNECT_SETTLE).await;
             }
         })
         .await
-        .map_err(|_| "destination did not take the character".to_owned())??;
+        .map_err(|_| "destination did not take the character".to_owned())?;
         loop {
             if let Received::Snapshot(snapshot) = self.receive().await?
                 && snapshot.zone_id == notice.destination
@@ -1016,7 +1007,6 @@ struct Shared {
     config: Config,
     routes: Routes,
     window: Window,
-    stop: Instant,
     timeline: Timeline,
 }
 
@@ -1069,7 +1059,7 @@ async fn run_bot(index: usize, shared: Arc<Shared>, certificate: Certificate) ->
         progress: None,
         highest_tick: None,
         back_measured: false,
-        rng: Rng(config.seed ^ (index as u64).wrapping_mul(0x9E37_79B9)),
+        rng: ZoneRng::from_state(config.seed ^ (index as u64).wrapping_mul(0x9E37_79B9)),
         stats: BotStats::default(),
     };
     let joined = Instant::now();
@@ -1107,7 +1097,7 @@ async fn run_bot(index: usize, shared: Arc<Shared>, certificate: Certificate) ->
     let mut resumed_once = false;
     loop {
         let now = Instant::now();
-        if now >= shared.stop {
+        if now >= shared.window.end {
             break;
         }
         if next_churn.is_some_and(|due| now >= due) {
@@ -1218,7 +1208,7 @@ async fn run_bot(index: usize, shared: Arc<Shared>, certificate: Certificate) ->
     // joins and logouts. Each waits for its commit; since #1449 a zone's logouts wait for
     // the same group commit at once instead of one by one (#1359).
     #[allow(clippy::cast_precision_loss)]
-    let slot = shared.stop + Duration::from_secs_f64(index as f64 / config.join_rate);
+    let slot = shared.window.end + Duration::from_secs_f64(index as f64 / config.join_rate);
     while (settle.elapsed() < Duration::from_secs(10)
         && stable_since.elapsed() < Duration::from_secs(2))
         || Instant::now() < slot
@@ -1322,7 +1312,6 @@ async fn run(config: Config) -> Result<Value, String> {
         config: config.clone(),
         routes: Routes { relays },
         window,
-        stop: window.end,
         timeline: Timeline::new(total.ceil() as usize),
     });
     let mut tasks = Vec::new();

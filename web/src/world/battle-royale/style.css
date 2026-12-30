@@ -31,7 +31,6 @@ body[data-activity="battle-royale"] .continuation-secondary .selection-settings 
   backdrop-filter: blur(18px);
   pointer-events: auto;
 }
-.loadout-panel[hidden] { display: none; }
 .loadout-heading {
   margin: var(--ui-space-xs) 0 0;
   color: var(--ui-color-text-heading);
@@ -96,7 +95,6 @@ body[data-activity="battle-royale"] .continuation-secondary .selection-settings 
 
 /* Arena route in the bottom bar: Practice or Hosted, the server when hosted. */
 .arena-route { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-sm) var(--ui-space-md); }
-.arena-route[hidden] { display: none; }
 .arena-mode { display: inline-flex; border: 1px solid var(--ui-color-border); border-radius: var(--ui-radius-control); overflow: hidden; }
 .arena-mode label { position: relative; cursor: pointer; }
 .arena-mode input { position: absolute; opacity: 0; pointer-events: none; }
@@ -104,7 +102,6 @@ body[data-activity="battle-royale"] .continuation-secondary .selection-settings 
 .arena-mode input:checked + span { background: var(--ui-color-accent-fill); color: var(--ui-color-text); box-shadow: inset 0 -2px 0 var(--ui-color-gold); }
 .arena-mode input:focus-visible + span { outline: 2px solid var(--ui-color-focus); outline-offset: -2px; }
 .arena-hosted { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-sm); font-size: .78rem; color: var(--ui-color-text-muted); }
-.arena-hosted[hidden] { display: none; }
 .arena-hosted > label { display: flex; align-items: center; gap: var(--ui-space-sm); }
 .arena-hosted #arena-server { width: min(26rem, 60vw); }
 /* Options only a tester needs: closed, on a line of their own when open. */
@@ -129,7 +126,6 @@ body[data-activity="battle-royale"] .continuation-secondary .selection-settings 
 
 /* The match status while playing. */
 .arena-status { position: fixed; z-index: 9; top: 5.5rem; left: 50%; transform: translateX(-50%); display: grid; gap: .25rem; text-align: center; padding: .6rem 1rem; color: var(--ui-color-text); background: #17231feb; border: 1px solid var(--ui-color-accent); border-radius: var(--ui-radius-control); pointer-events: auto; }
-.arena-status[hidden] { display: none; }
 .arena-status span { font-size: .85rem; }
 .arena-status button { color: inherit; background: var(--ui-color-accent-fill); border: 1px solid var(--ui-color-accent); border-radius: var(--ui-radius-control); padding: .45rem; }
 @media (max-width: 600px) { .arena-status { top: 6rem; max-width: 85vw; } }

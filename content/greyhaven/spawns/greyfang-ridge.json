@@ -34,7 +34,7 @@
       ]
     },
     {
-      "note": "The Greyfang cave bats (#995) hang either side of the tip of the outer cavern's one low rock, the stalactite by the north mouth's passage (`bat::ROOST`, collider 660), 3.2 m over the floor. A player who walks under them within 4 m is their target: they drop off the roost, fly over the player's head out of a sword's reach and dive one at a time, each dive telegraphed by a flaring hiss. A bat flies slower than a player runs and gives up 15 m from its roost, so the cave mouth is always an escape. Spawn IDs 3140-3159 are theirs (`bat::SPAWN_IDS`).",
+      "note": "The Greyfang cave bats (#995) hang either side of the tip of the outer cavern's one low rock, the stalactite by the north mouth's passage (`bat::ROOST`, collider 660), 3.2 m over the floor. A player who walks under them within 4 m is their target: they drop off the roost, fly over the player's head out of a sword's reach and dive one at a time, each dive telegraphed by a flaring hiss. A bat flies slower than a player runs and gives up 15 m from its roost, so the cave mouth is always an escape. Spawn IDs 3140-3159 are theirs.",
       "creature": "Cave Bat",
       "wander": 0,
       "spawns": [

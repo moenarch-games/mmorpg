@@ -189,7 +189,7 @@ export class EntryPrebuild<Entry> {
     const pending = this.#pending();
     if (pending === null || pending === "waiting") { return; }
     this.work.slices += 1;
-    const started = typeof performance === "undefined" ? 0 : performance.now();
+    const started = performance.now();
     if (pending === "static") {
       if (this.#target.buildStaticPart()) { this.work.staticParts += 1; } else { this.work.staticPieces += 1; }
     } else if (pending === "compose") {
@@ -227,6 +227,5 @@ export class EntryPrebuild<Entry> {
 
 /** A slice in the browser's performance timeline (`vale:prebuild:<step>`), for profiles and traces. */
 function measure(step: string, start: number): void {
-  if (typeof performance === "undefined" || typeof performance.measure !== "function") { return; }
   performance.measure(`vale:prebuild:${step}`, { start, end: performance.now() });
 }

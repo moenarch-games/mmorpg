@@ -3,19 +3,13 @@
 //! target and knocks it back on arrival.
 use crate::support;
 
-/// [`mmorpg_core::golden::t30`] as a `usize` tick count.
-fn t30u(ticks: u64) -> usize {
-    usize::try_from(mmorpg_core::golden::t30(ticks)).unwrap()
-}
-
 use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
-use mmorpg_core::{
-    CreatureId, EntityRef, SpawnGrid, StaticCollider, ZoneAreas, ZoneCommand, ZoneContent,
-    ZoneDefinition, ZoneEvent, ZoneId, ZoneSimulation,
-};
+use mmorpg_core::golden::t30;
+use mmorpg_core::{CreatureId, EntityRef, StaticCollider, ZoneAreas, ZoneContent, ZoneEvent};
 use support::arena::{self, NORTHWARD, WOLF};
+use support::solo::{Solo, solo};
 
 pub(super) const WARDEN: u8 = 0;
 const ARCANIST: u8 = 2;
@@ -26,22 +20,6 @@ pub(super) fn creature(id: u32) -> EntityRef {
 
 /// Flat ground plus `walls`, with sturdy wolves at `spawns`.
 pub(super) fn content(walls: Vec<StaticCollider>, spawns: &[[i32; 2]]) -> Arc<ZoneContent> {
-    let mut colliders = vec![StaticCollider {
-        id: 1,
-        position: [0, -50, 0],
-        half_extents: [10_000, 50, 10_000],
-    }];
-    colliders.extend(walls);
-    let definition = ZoneDefinition::with_spawn_grid(
-        mmorpg_core::STANDARD_GRAVITY,
-        SpawnGrid {
-            origin: [-5_000, -5_000],
-            columns: 32,
-            spacing: 100,
-        },
-        colliders,
-    )
-    .unwrap();
     let spawns = spawns
         .iter()
         .zip(1..)
@@ -49,7 +27,7 @@ pub(super) fn content(walls: Vec<StaticCollider>, spawns: &[[i32; 2]]) -> Arc<Zo
         .collect();
     Arc::new(
         ZoneContent::new(
-            definition,
+            arena::ground_with([-5_000, -5_000], walls),
             ZoneAreas::default(),
             vec![arena::wolf(2_000, [1, 1])],
             spawns,
@@ -62,61 +40,19 @@ pub(super) fn content(walls: Vec<StaticCollider>, spawns: &[[i32; 2]]) -> Arc<Zo
     )
 }
 
-pub(super) struct Caster {
-    pub(super) zone: ZoneSimulation,
-    sequence: u32,
-    events: Vec<ZoneEvent>,
-}
+solo!(pub(super) Caster);
 
 impl Caster {
+    /// A level-6 hero at the origin facing north, with a full resource.
     pub(super) fn new(content: Arc<ZoneContent>, class: u8) -> Self {
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(9), content).unwrap();
-        zone.add_player(1).unwrap();
-        let zone = support::classes::at_level(zone, 1, 6);
-        let mut state = zone.snapshot().unwrap();
-        state.players[0].position = [0.0, 90.0, 0.0];
-        let zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
-        let mut caster = Self {
-            zone,
-            sequence: 0,
-            events: Vec::new(),
-        };
-        caster.send(ZoneCommand::ChooseClass { class, sex: 0 });
-        caster.send(arena::stand(NORTHWARD));
-        caster.tick();
-        // Enough rage or mana for every test ability.
-        let mut state = caster.zone.snapshot().unwrap();
-        state.players[0].combat.abilities.resource = 100;
-        caster.zone =
-            ZoneSimulation::from_snapshot(state, Arc::clone(caster.zone.content())).unwrap();
-        caster
-    }
-
-    pub(super) fn send(&mut self, command: ZoneCommand) {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
-    }
-
-    pub(super) fn tick(&mut self) {
-        self.zone.advance_tick().unwrap();
-        let events = self.zone.snapshot_for_player(1).unwrap().events;
-        self.events.extend(events);
-    }
-
-    pub(super) fn ticks(&mut self, count: usize) {
-        for _ in 0..count {
-            self.tick();
-        }
+        Self(Solo::hero(content, class, 6, Some([0.0, 0.0]), NORTHWARD).charged())
     }
 
     /// Turns to face `target` (#517), then uses `ability`.
     pub(super) fn cast(&mut self, ability: mmorpg_core::AbilityId, target: EntityRef) {
-        self.send(arena::face(&self.zone, 1, target));
-        self.send(ZoneCommand::UseAbility {
-            ability: ability.get(),
-            target: Some(target),
-            facing: None,
-        });
+        let facing = arena::face(&self.zone, 1, target);
+        self.send(facing);
+        self.use_ability(ability, Some(target));
     }
 
     pub(super) fn refusals(&self) -> Vec<&ZoneEvent> {
@@ -133,13 +69,8 @@ impl Caster {
     }
 
     /// A creature's XZ body position.
-    fn creature_at(&self, id: u32) -> [f32; 2] {
-        let state = self.zone.snapshot().unwrap();
-        let creature = state
-            .creatures
-            .iter()
-            .find(|creature| creature.creature_id == CreatureId::new(id))
-            .unwrap();
+    pub(super) fn creature_at(&self, id: u32) -> [f32; 2] {
+        let creature = support::creature(&self.zone, CreatureId::new(id));
         [creature.position[0], creature.position[2]]
     }
 
@@ -154,7 +85,7 @@ fn shield_bash_knocks_its_target_back_once_and_grants_immunity() {
     let mut warden = Caster::new(content(Vec::new(), &[[0, 200]]), WARDEN);
     let before = warden.creature_at(1)[1];
     warden.cast(ids::SHIELD_BASH, creature(1));
-    warden.ticks(t30u(12));
+    warden.ticks(t30(12));
     let after = warden.creature_at(1)[1];
     assert!(
         after - before > 200.0,
@@ -177,7 +108,7 @@ fn a_wall_stops_a_knockback() {
     };
     let mut warden = Caster::new(content(vec![wall], &[[0, 200]]), WARDEN);
     warden.cast(ids::SHIELD_BASH, creature(1));
-    warden.ticks(t30u(12));
+    warden.ticks(t30(12));
     assert!(
         warden.creature_at(1)[1] < 300.0,
         "{:?}",
@@ -199,7 +130,7 @@ fn fire_blast_hurls_back_what_it_sees_and_walls_shield_the_rest() {
     );
     let before = [arcanist.creature_at(1), arcanist.creature_at(3)];
     arcanist.cast(ids::FIRE_BLAST, creature(1));
-    arcanist.ticks(t30u(45 + 12));
+    arcanist.ticks(t30(45 + 12));
     assert!(
         arcanist.damaged(creature(1)),
         "the centre burns: {:?}",
@@ -218,7 +149,7 @@ fn fire_blast_hurls_back_what_it_sees_and_walls_shield_the_rest() {
 fn charge_rushes_at_the_target_and_knocks_it_back() {
     let mut warden = Caster::new(content(Vec::new(), &[[0, 1_450]]), WARDEN);
     warden.cast(ids::CHARGE, creature(1));
-    warden.ticks(t30u(30));
+    warden.ticks(t30(30));
     let [_, warden_z] = warden.player_at();
     assert!(warden_z > 1_000.0, "the Warden rushed north: {warden_z}");
     let forced = warden.zone.snapshot().unwrap().forced;
@@ -260,7 +191,7 @@ fn a_charge_needs_a_path_as_wide_as_the_warden() {
     // A 1 m gap lets the charge through.
     let mut wide = Caster::new(content(posts(100), &[[0, 1_450]]), WARDEN);
     wide.cast(ids::CHARGE, creature(1));
-    wide.ticks(t30u(30));
+    wide.ticks(t30(30));
     assert!(wide.refusals().is_empty(), "{:?}", wide.refusals());
     assert!(wide.player_at()[1] > 1_000.0, "{:?}", wide.player_at());
 }

@@ -561,6 +561,25 @@ fn check_mill_hoist(trace: &Trace) -> Result<()> {
 /// `debris` oracle bound for every piece.
 const DEBRIS_REST_TOLERANCE_UNITS: f32 = 150.0;
 
+/// Every piece of debris stays finite and above the ground, and despawns by the end.
+fn assert_debris_stays_and_leaves(name: &str, backend: &str, trace: &Trace) {
+    for piece in trace.snapshots.iter().flat_map(|snapshot| &snapshot.debris) {
+        assert!(
+            piece.body.is_valid() && piece.body.position[1] > -2.0,
+            "{name} on {backend}: piece {} at {:?}",
+            piece.id,
+            piece.body.position
+        );
+    }
+    assert!(
+        trace
+            .snapshots
+            .last()
+            .is_some_and(|last| last.debris.is_empty()),
+        "{name} on {backend}: debris did not despawn"
+    );
+}
+
 /// Both crates break into six panels each on each backend, at the same tick; every piece stays
 /// finite and above the ground, settles before it despawns, and rests near Rapier's.
 fn check_crate_smash(name: &str, rapier: &Trace, engine: &Trace) {
@@ -579,25 +598,10 @@ fn check_crate_smash(name: &str, rapier: &Trace, engine: &Trace) {
             broke(trace).is_some(),
             "{name} on {backend}: crates did not break"
         );
-        let pieces = trace.snapshots.iter().flat_map(|snapshot| &snapshot.debris);
-        for piece in pieces {
-            assert!(
-                piece.body.is_valid() && piece.body.position[1] > -2.0,
-                "{name} on {backend}: piece {} at {:?}",
-                piece.id,
-                piece.body.position
-            );
-        }
+        assert_debris_stays_and_leaves(name, backend, trace);
         assert!(
             lying(trace).iter().all(|piece| piece.body.resting),
             "{name} on {backend}: a piece still moves when the debris despawns"
-        );
-        assert!(
-            trace
-                .snapshots
-                .last()
-                .is_some_and(|last| last.debris.is_empty()),
-            "{name} on {backend}: debris did not despawn"
         );
     }
     assert_eq!(
@@ -653,21 +657,7 @@ fn check_barrel_chain(name: &str, rapier: &Trace, engine: &Trace) {
             mmorpg_core::MAX_DEBRIS_PER_TICK,
             "{name} on {backend}"
         );
-        for piece in trace.snapshots.iter().flat_map(|snapshot| &snapshot.debris) {
-            assert!(
-                piece.body.is_valid() && piece.body.position[1] > -2.0,
-                "{name} on {backend}: piece {} at {:?}",
-                piece.id,
-                piece.body.position
-            );
-        }
-        assert!(
-            trace
-                .snapshots
-                .last()
-                .is_some_and(|last| last.debris.is_empty()),
-            "{name} on {backend}: debris did not despawn"
-        );
+        assert_debris_stays_and_leaves(name, backend, trace);
     }
     assert_eq!(
         thrown(rapier),
@@ -1182,21 +1172,16 @@ fn check_workload(workload: Workload) -> Result<()> {
         }
     }
     if matches!(workload, Workload::Climb) {
-        // On each backend the climber ends on the crag's top and the mantler on the dock's
-        // deck (#490).
         for (trace, backend) in [(&rapier, "rapier"), (&engine, "engine")] {
             check_wall_climb(trace).map_err(|failure| format!("{name} on {backend}: {failure}"))?;
         }
     }
     if matches!(workload, Workload::Roll) {
-        // On each backend every player rolls, the crag stops one without a climb and the
-        // dock roller lands on the ground beyond the deck (#516).
         for (trace, backend) in [(&rapier, "rapier"), (&engine, "engine")] {
             check_rolls(trace).map_err(|failure| format!("{name} on {backend}: {failure}"))?;
         }
     }
     if matches!(workload, Workload::MillHoist) {
-        // On each backend the hoist carries its rider to the gallery (#56).
         for (trace, backend) in [(&rapier, "rapier"), (&engine, "engine")] {
             check_mill_hoist(trace).map_err(|failure| format!("{name} on {backend}: {failure}"))?;
         }
@@ -1411,15 +1396,11 @@ fn check_workload(workload: Workload) -> Result<()> {
             horizontal <= 2.0 && vertical <= 6.0,
             "{name}: players diverge by Δxz={horizontal} Δy={vertical}"
         );
-    }
-    if matches!(workload, Workload::MillRamps) {
         for (trace, backend) in [(&rapier, "rapier"), (&engine, "engine")] {
             check_mill_ramps(trace).map_err(|failure| format!("{name} on {backend}: {failure}"))?;
         }
     }
     if matches!(workload, Workload::OgreBrawl) {
-        // On each backend the ogre's body blocks every player, it shoves the ones in its
-        // way and its stomps land (#297).
         for (check, backend) in [(&rapier_check, "rapier"), (&engine_check, "engine")] {
             println!(
                 "  {name} on {backend}: ogre–player gap ≥ {:.4}, {} shoved player-ticks, stomped={}",

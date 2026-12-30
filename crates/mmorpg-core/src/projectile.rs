@@ -30,10 +30,8 @@
 //! to rest under gravity and friction, and bursts when it touches a unit or after
 //! [`BOMB_FUSE_TICKS`]. A burst stays visible for [`BURST_TICKS`] where it happened.
 //!
-//! Rapier gap noted for physics-engine parity: no continuous projectile body is used; a
-//! per-tick ray sweep stands in for CCD on a thin, fast body. A bomb is likewise a swept point
-//! with its own restitution and friction rather than a Rapier dynamic ball, so it bounces the
-//! same on both backends and leaves no body in the world.
+//! No projectile is a body in the world: each is a point swept by a ray per tick, a bomb with its own
+//! restitution and friction.
 
 use crate::ability::Shot;
 use crate::entity::{EntityRef, body_id, entity_of};
@@ -705,19 +703,8 @@ impl ZoneSimulation {
                 projectile.position = add(point, scale(n, BOUNCE_CLEARANCE_UNITS));
                 projectile.bounces += 1;
                 self.projectiles.insert(id, projectile);
-                if !practice && let Some(piece) = self.piece_of_body(hit.body) {
-                    self.damage_piece(
-                        piece,
-                        crate::PROJECTILE_PIECE_DAMAGE,
-                        now,
-                        match projectile.owner {
-                            crate::EntityRef::Player(player) => Some(player),
-                            _ => None,
-                        },
-                    )?;
-                }
-                if !practice && let Some(obstacle) = self.summoned_of_body(hit.body) {
-                    self.damage_summoned(obstacle, crate::PROJECTILE_SUMMONED_DAMAGE);
+                if !practice {
+                    self.chip(projectile.owner, hit.body, now)?;
                 }
                 continue;
             }
@@ -733,51 +720,47 @@ impl ZoneSimulation {
                     self.projectiles.insert(id, projectile);
                     continue;
                 }
-                projectile.flight = match self.unit_centre(victim) {
-                    Some(centre) => Flight::Stuck {
-                        unit: Some(victim),
-                        offset: sub(point, centre),
-                        remaining: STUCK_IN_UNIT_TICKS,
-                    },
-                    None => Flight::Stuck {
-                        unit: None,
-                        offset: point,
-                        remaining: STUCK_TICKS,
-                    },
-                };
+                projectile.flight = self.stuck(unit, point);
                 self.projectiles.insert(id, projectile);
                 continue;
             }
-            projectile.flight = match unit.and_then(|unit| Some((unit, self.unit_centre(unit)?))) {
-                Some((unit, centre)) => Flight::Stuck {
-                    unit: Some(unit),
-                    offset: sub(point, centre),
-                    remaining: STUCK_IN_UNIT_TICKS,
-                },
-                None => Flight::Stuck {
-                    unit: None,
-                    offset: point,
-                    remaining: STUCK_TICKS,
-                },
-            };
+            projectile.flight = self.stuck(unit, point);
             self.projectiles.insert(id, projectile);
             if let Some(unit) = unit {
                 self.projectile_strikes(projectile, unit, 100, now)?;
-            } else if !practice && let Some(piece) = self.piece_of_body(hit.body) {
-                // A shot into a destructible piece chips it (#305).
-                self.damage_piece(
-                    piece,
-                    crate::PROJECTILE_PIECE_DAMAGE,
-                    now,
-                    match projectile.owner {
-                        crate::EntityRef::Player(player) => Some(player),
-                        _ => None,
-                    },
-                )?;
-            } else if !practice && let Some(obstacle) = self.summoned_of_body(hit.body) {
-                // A shot into summoned terrain (#293) chips it.
-                self.damage_summoned(obstacle, crate::PROJECTILE_SUMMONED_DAMAGE);
+            } else if !practice {
+                self.chip(projectile.owner, hit.body, now)?;
             }
+        }
+        Ok(())
+    }
+
+    /// The flight of a shot that comes to rest at `point`: in `unit`, or without one in the world.
+    fn stuck(&self, unit: Option<EntityRef>, point: [f32; 3]) -> Flight {
+        match unit.and_then(|unit| Some((unit, self.unit_centre(unit)?))) {
+            Some((unit, centre)) => Flight::Stuck {
+                unit: Some(unit),
+                offset: sub(point, centre),
+                remaining: STUCK_IN_UNIT_TICKS,
+            },
+            None => Flight::Stuck {
+                unit: None,
+                offset: point,
+                remaining: STUCK_TICKS,
+            },
+        }
+    }
+
+    /// A shot into a destructible piece (#305) or summoned terrain (#293) chips it.
+    fn chip(&mut self, owner: EntityRef, body: BodyId, now: u64) -> Result<(), ZoneError> {
+        if let Some(piece) = self.piece_of_body(body) {
+            let by = match owner {
+                EntityRef::Player(player) => Some(player),
+                _ => None,
+            };
+            self.damage_piece(piece, crate::PROJECTILE_PIECE_DAMAGE, now, by)?;
+        } else if let Some(obstacle) = self.summoned_of_body(body) {
+            self.damage_summoned(obstacle, crate::PROJECTILE_SUMMONED_DAMAGE);
         }
         Ok(())
     }
@@ -848,7 +831,7 @@ impl ZoneSimulation {
                 first = Some((step, unit));
             }
         }
-        self.count_hurt(work);
+        self.hurt_counters.add(work);
         let Some((step, unit)) = first else {
             return solid;
         };

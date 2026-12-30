@@ -58,15 +58,8 @@ export class ManualClock implements SessionClock {
 }
 
 export const TICK_MS = 1_000 / TICK_HZ;
-/**
- * Command payload lengths by tag (chat, tag 16, carries its own text length): move, jump, select target, start and stop attack, release
- * spirit, move item, loot, use ability, cancel cast, choose class, equip and unequip item, buy and sell item, emote, and accept,
- * complete and abandon quest, directed strike, guard, use door, repair and rise.
- */
-const COMMAND_LENGTHS = new Map([
-  [1, 6], [2, 2], [3, 7], [4, 6], [6, 2], [7, 6], [8, 14], [9, 11], [10, 2], [11, 4], [12, 3], [13, 3],
-  [14, 12], [15, 12], [17, 3], [18, 10], [19, 11], [20, 6], [21, 10], [22, 3], [23, 7], [24, 6], [25, 3],
-]);
+/** Payload lengths by tag of the commands the tests send. */
+const COMMAND_LENGTHS = new Map([[1, 6], [2, 2], [3, 7], [4, 6], [6, 2], [11, 4], [15, 12]]);
 /**
  * Wraps a command with the sheet revisions the client holds (#544, #882): a `u16` held mask, then a `u32` revision per
  * held sheet (#897).
@@ -74,7 +67,7 @@ const COMMAND_LENGTHS = new Map([
 const ACKNOWLEDGED_TAG = 31;
 
 /** The command inside an acknowledgement, which every online command arrives in. */
-function unwrapAcknowledged(payload: Uint8Array): Uint8Array {
+export function unwrapAcknowledged(payload: Uint8Array): Uint8Array {
   if (payload[1] !== ACKNOWLEDGED_TAG) {
     return payload;
   }

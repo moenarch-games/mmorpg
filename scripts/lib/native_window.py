@@ -3,14 +3,11 @@
 Only used on its privately owned Xvfb display. No user display or clipboard is touched.
 """
 import ctypes as C
-import os
 import time
-from PIL import ImageGrab
 
 class Pointer:
 
     def __init__(self, display):
-        self.display = display
         self.x = C.CDLL('libX11.so.6')
         self.t = C.CDLL('libXtst.so.6')
         self.x.XOpenDisplay.argtypes = [C.c_char_p]
@@ -79,9 +76,6 @@ class Pointer:
         time.sleep(0.05)
         self.key(name, False)
         time.sleep(0.05)
-
-    def capture(self, path):
-        ImageGrab.grab(xdisplay=self.display).save(path)
 
     def close(self, window):
         W = C.c_ulong

@@ -4,7 +4,7 @@
 //! saved panel goes. The browser lays out each panel's contents with CSS itself.
 use mmorpg_client_model::hud_layout::{
     self as model, Anchor, EFFECTIVE_SCALE, HudLayout, HudValue, HudWidget, INTERFACE_SCALE,
-    MAX_OFFSET, MIN_HANDLE, NUDGE, NUDGE_FAST, OPACITY, PANEL_SCALE, SCALE_STEP,
+    MIN_HANDLE, NUDGE, NUDGE_FAST, OPACITY, PANEL_SCALE, SCALE_STEP,
 };
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -22,7 +22,7 @@ export type HudPlacement = { anchor: HudAnchor; offset: [number, number]; scale:
 export type HudLayout = { uiScale: number; panelOpacity: number; widgets: HudPlacement[] };
 export type HudLimits = {
   panelScale: [number, number]; interfaceScale: [number, number]; effectiveScale: [number, number];
-  opacity: [number, number]; maxOffset: number; nudge: number; nudgeFast: number; scaleStep: number;
+  opacity: [number, number]; nudge: number; nudgeFast: number; scaleStep: number;
   minHandle: [number, number];
 };
 /** A HUD setting and its value, or `null` where the value is the default (reset it). */
@@ -59,7 +59,6 @@ struct Limits {
     interface_scale: [f32; 2],
     effective_scale: [f32; 2],
     opacity: [f32; 2],
-    max_offset: i32,
     nudge: f32,
     nudge_fast: f32,
     scale_step: f32,
@@ -75,7 +74,6 @@ pub fn hud_limits() -> Result<JsValue, JsError> {
         interface_scale: pair(INTERFACE_SCALE),
         effective_scale: pair(EFFECTIVE_SCALE),
         opacity: pair(OPACITY),
-        max_offset: MAX_OFFSET,
         nudge: NUDGE,
         nudge_fast: NUDGE_FAST,
         scale_step: SCALE_STEP,

@@ -69,6 +69,7 @@ WebGL for 100 to 500 ms every few frames, which headed and new-headless Chrome n
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import math
 import os
@@ -84,7 +85,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeout, expect, sync_
 import runtime_budget
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-from harness import DIST, GPU_FLAGS, DistHandler, serve_dist
+from harness import GPU_FLAGS, DistHandler, frames, percentile, serve_dist
 
 # The `--angle` backends, with the flags each adds to harness.GPU_FLAGS when WebGPU is off.
 ANGLE_ARGS = {
@@ -238,12 +239,7 @@ def webgl_renderer(browser):
         page.close()
 
 
-def pct(values, p):
-    if not values:
-        return None
-    ordered = sorted(values)
-    index = min(len(ordered) - 1, max(0, round(p / 100 * (len(ordered) - 1))))
-    return round(ordered[index], 2)
+pct = functools.partial(percentile, digits=2)
 
 
 def dist(values):
@@ -268,10 +264,6 @@ class Session:
         self.page = self.context.new_page()
         self.errors = []
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
-        # Bytes served per Outpost kit bundle file (the local server sends Content-Length).
-        self.outpost_files = {}
-        self.page.on("response", lambda response: "/buildings/outpost.kit/" in response.url and self.outpost_files.__setitem__(
-            response.url, int(response.headers.get("content-length", "0"))))
         self.url = url + "?debug" + ("" if entry else "&profile") + QUALITY_QUERY
         if renderer:
             self.url += f"&renderer={renderer}"
@@ -303,10 +295,7 @@ class Session:
         return self.page.get_by_role("button", name=re.compile(name))
 
     def frames(self, count):
-        self.page.evaluate("""count => new Promise(resolve => {
-          function next() { if (--count <= 0) resolve(); else requestAnimationFrame(next); }
-          requestAnimationFrame(next);
-        })""", count)
+        frames(self.page, count)
 
     def take(self):
         return self.page.evaluate("""() => ({
@@ -383,13 +372,6 @@ def top_contributors(frames, field, top=15):
     ranked = sorted(totals.items(), key=lambda item: -item[1][0])
     return {"distinct": len(ranked),
             "top": [{"key": key, "calls": round(calls / n, 1), "triangles": round(triangles / n)} for key, (calls, triangles) in ranked[:top]]}
-
-
-def kit_draws(frames, prefix="Outpost kit"):
-    """Mean draw calls per frame of the meshes named `prefix…` (a kit's batches), in the main and shadow passes."""
-    n = max(len(frames), 1)
-    return {group: round(sum(c["calls"] for f in frames for c in f.get(field, []) if c["key"].startswith(prefix)) / n, 1)
-            for group, field in (("main", "mainDraws"), ("shadow", "shadowDraws"))}
 
 
 def gpu_passes(timed, coarse):
@@ -493,7 +475,6 @@ def summarize(sample, seconds):
         "trianglesPerFrame": round(sample["triangles"] / max(len(frames), 1)),
         # three's own counts per render pass and, for the main and shadow passes, per contributor (mean per frame).
         "drawsByPass": draws_by_pass(frames),
-        "outpostKitDraws": kit_draws(frames),
         "mainPassTopContributors": top_contributors(frames, "mainDraws"),
         "shadowPassTopContributors": top_contributors(frames, "shadowDraws"),
         **gpu_summary(frames, sample["gpuSupported"]),
@@ -1181,8 +1162,6 @@ def main():
     # The arena's overview: the whole fortress from above its south side.
     overview = ((0, 70, -150), (0, 0, 0)) if args.activity else "vale"
 
-    if not (DIST / "index.html").is_file():
-        raise SystemExit("Build the production web bundle first (cd web && bun run build).")
     server = serve_dist(handler=Handler)
     if args.entry:
         # Set before the first page load, so no request sees the server without them.
@@ -1252,10 +1231,6 @@ def profile_world(browser, url, args, report, overview):
     report["display"] = {"viewport": list(args.size), "deviceScaleFactor": 1, **session.renderer()}
     report["graphics"] = session.page.evaluate("window.__graphicsQuality?.() ?? null")
     session.warm(8.0 if args.renderer else 3.0)
-    if not args.activity and args.renderer != "webgpu":
-        kit = session.page.evaluate("window.__valeDebug.outpost()") or {}
-        report["outpostKit"] = {"loaded": kit.get("loaded"), "wornMaterials": kit.get("worn"), "textureBytes": kit.get("textureBytes"),
-                                "downloadBytes": sum(session.outpost_files.values()), "downloadFiles": len(session.outpost_files)}
     report["scenarios"]["idle"] = summarize(session.record(args.seconds), args.seconds)
     report["scenarios"]["idle"]["cpuProfile"] = cpu_profile(session, lambda: session.page.wait_for_timeout(args.seconds * 1000))
     trace = None

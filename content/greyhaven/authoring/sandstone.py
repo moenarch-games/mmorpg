@@ -32,13 +32,20 @@ wireframe. Rerunning replaces only that collection.
 import json
 import math
 import pathlib
+import sys
 
 try:
     import bpy
 except ImportError:  # headless export
     bpy = None
 
-ROOT = pathlib.Path(__file__).resolve().parents[3]
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from collision import descriptor  # noqa: E402
+from dressing import (UNITS, add_collider, context, lowest, material, review_child, review_root,  # noqa: E402
+                      write_placements)
+
+ROOT = HERE.parents[2]
 KIT = ROOT / 'web/public/buildings/sandstone.kit'
 CRAG = ROOT / 'web/public/scenery/crag.kit'
 CONTEXT = ROOT / 'artifacts/sandstone/site.json'
@@ -68,44 +75,6 @@ ROCKS = [
 FIRST_COLLIDER = 65200
 # How far around a footprint the ground is read for the building's foot, in metres.
 MARGIN = 0.6
-UNITS = 100
-
-
-def descriptor():
-    manifest = json.loads((KIT / 'manifest.json').read_text())
-    for asset in manifest['assets']:
-        for attachment in asset.get('attachments', []):
-            if attachment.get('name') == 'sandstone-descriptor':
-                return json.loads((KIT / attachment['path']).read_text())
-    raise SystemExit(f'{KIT} attaches no sandstone-descriptor; run scripts/fetch-bundles.sh')
-
-
-def context():
-    if not CONTEXT.exists():
-        raise SystemExit(f'{CONTEXT} is missing; export the site context first (see the docstring)')
-    return json.loads(CONTEXT.read_text())
-
-
-def lowest(site, centre, half_extents, yaw):
-    """The lowest physical ground or drawn surface under a footprint and its margin, units."""
-    turn = math.radians(yaw)
-    c, s = math.cos(turn), math.sin(turn)
-    hx, hz = half_extents[0] + MARGIN, half_extents[1] + MARGIN
-    low = None
-    steps = 8
-    for i in range(steps + 1):
-        for j in range(steps + 1):
-            x, z = -hx + 2 * hx * i / steps, -hz + 2 * hz * j / steps
-            wx = centre[0] + (c * x + s * z) * UNITS
-            wz = centre[1] + (-s * x + c * z) * UNITS
-            column = round((wx - site['origin'][0]) / site['step'])
-            row = round((wz - site['origin'][1]) / site['step'])
-            if not (0 <= column < site['columns'] and 0 <= row < site['rows']):
-                raise SystemExit('the site context does not cover the steading; widen --half')
-            index = row * site['columns'] + column
-            height = min(site['ground'][index], site['surface'][index])
-            low = height if low is None else min(low, height)
-    return low
 
 
 def placements(kit, site):
@@ -114,7 +83,7 @@ def placements(kit, site):
     for building, name, centre, yaw in BUILDINGS:
         composition = kit['compositions'][name]
         footprint = composition['footprint']
-        foot = lowest(site, centre, (footprint['width'] / 2, footprint['depth'] / 2), yaw)
+        foot = lowest(site, centre, (footprint['width'] / 2 + MARGIN, footprint['depth'] / 2 + MARGIN), yaw, 8)
         turn = math.radians(yaw)
         c, s = math.cos(turn), math.sin(turn)
         counts = {}
@@ -140,7 +109,7 @@ def placements(kit, site):
         out.append({
             'id': rock,
             'asset': asset,
-            'position': [x, lowest(site, (x, z), (1.5 - MARGIN, 1.5 - MARGIN), 0), z],
+            'position': [x, lowest(site, (x, z), (1.5, 1.5), 0, 8), z],
             'yaw': round(yaw % 360 / 360 * 65536) % 65536,
             'scale': list(scale),
             'collider': collider,
@@ -150,11 +119,7 @@ def placements(kit, site):
 
 
 def write(placed):
-    lines = ['{', '  "version": 1,', '  "area": "sandstone-steading",', '  "placements": [']
-    lines += ['    ' + json.dumps(p, separators=(',', ':')) + (',' if i + 1 < len(placed) else '')
-              for i, p in enumerate(placed)]
-    lines += ['  ]', '}']
-    OUT.write_text('\n'.join(lines) + '\n')
+    write_placements(OUT, 'sandstone-steading', placed)
     print(f'Wrote {len(placed)} placements, colliders {FIRST_COLLIDER}-'
           f'{FIRST_COLLIDER + len(placed) - 1}, into {OUT.relative_to(ROOT)}')
 
@@ -168,34 +133,10 @@ def blender_point(x, y, z):
 def review(kit, site, placed):
     from mathutils import Matrix
 
-    old = bpy.data.collections.get(NAME)
-    if old:
-        for child in list(old.children):
-            for obj in list(child.objects):
-                bpy.data.objects.remove(obj, do_unlink=True)
-            bpy.data.collections.remove(child)
-        for obj in list(old.objects):
-            bpy.data.objects.remove(obj, do_unlink=True)
-        bpy.data.collections.remove(old)
-    root = bpy.data.collections.new(NAME)
-    bpy.context.scene.collection.children.link(root)
-
-    def child(name):
-        collection = bpy.data.collections.new(f'{NAME} {name}')
-        root.children.link(collection)
-        return collection
-
-    def material(name, colour):
-        mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
-        mat.use_nodes = True
-        shader = next(n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
-        shader.inputs['Base Color'].default_value = (*colour, 1)
-        shader.inputs['Roughness'].default_value = 0.9
-        mat.diffuse_color = (*colour, 1)
-        return mat
+    root = review_root(NAME)
 
     # The drawn surface.
-    ground = child('ground')
+    ground = review_child(root, 'ground')
     columns, rows, step = site['columns'], site['rows'], site['step']
     vertices = [blender_point(site['origin'][0] + c * step, site['surface'][r * columns + c],
                               site['origin'][1] + r * step)
@@ -220,14 +161,14 @@ def review(kit, site, placed):
         return obj
 
     # The boulders and other bodies already standing there.
-    bodies = child('bodies')
+    bodies = review_child(root, 'bodies')
     stone = material('Sandstone steading boulders (683)', (0.42, 0.42, 0.40))
     for body in site['bodies']:
         box(bodies, f'body {body["id"]}', body['centre'], body['half'], stone)
 
     # The kit's modules, imported once and drawn at every placement.
     modules = {}
-    library = child('kit modules')
+    library = review_child(root, 'kit modules')
     library.hide_viewport = library.hide_render = True
     sources = [(KIT, asset['key']) for asset in kit['assets']]
     sources += [(CRAG, asset) for asset in sorted({rock[1] for rock in ROCKS})]
@@ -246,7 +187,7 @@ def review(kit, site, placed):
         modules[key] = [(obj.data, obj.matrix_world.copy()) for obj in imported if obj.type == 'MESH']
     proxies = {asset['key']: asset.get('collisionProxies', []) for asset in kit['assets']}
     red = material('Sandstone steading proxy (683)', (0.55, 0.25, 0.18))
-    steading = child('placements')
+    steading = review_child(root, 'placements')
     for placement in placed:
         x, y, z = placement['position']
         sx, sy, sz = (s / 1000 for s in placement['scale'])
@@ -272,22 +213,15 @@ def review(kit, site, placed):
     if COLLISION.exists():
         ids = {p['collider'] for p in placed}
         generated = [m for m in json.loads(COLLISION.read_text())['meshes'] if m['id'] in ids]
-        collision = child('collision')
+        collision = review_child(root, 'collision')
         wire = material('Sandstone steading collision (683)', (0.9, 0.1, 0.1))
         for item in generated:
-            px, py, pz = item['position']
-            mesh = bpy.data.meshes.new(f'collider {item["id"]}')
-            mesh.from_pydata([blender_point(px + vx, py + vy, pz + vz) for vx, vy, vz in item['vertices']],
-                             [], [tuple(t) for t in item['triangles']])
-            mesh.materials.append(wire)
-            obj = bpy.data.objects.new(f'collider {item["id"]}', mesh)
-            obj.display_type = 'WIRE'
-            collision.objects.link(obj)
+            add_collider(collision, item, wire)
 
 
 def main():
-    kit = descriptor()
-    site = context()
+    kit, _ = descriptor(KIT, 'sandstone-descriptor')
+    site = context(CONTEXT)
     placed = placements(kit, site)
     write(placed)
     if bpy is not None:

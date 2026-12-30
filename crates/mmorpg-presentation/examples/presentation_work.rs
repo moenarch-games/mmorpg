@@ -232,7 +232,6 @@ fn training_guides() -> Vec<String> {
                     seconds: 0.,
                     dt: 0.,
                     reduced_motion: false,
-                    bar_yaw: 0.,
                 });
                 let mut draws = 0;
                 for draw in drawing.draws {
@@ -332,43 +331,28 @@ fn combat_marks() -> Vec<String> {
                 seconds: 0.1,
                 dt: 0.1,
                 reduced_motion: false,
-                bar_yaw: 0.,
             });
             let marked = presenter.combat_mark_work();
             // One environmental miss runs the authored ray path with no unit confirmation.
-            view.tick += 1;
-            view.events = vec![ZoneEvent::StrikeBegan {
-                source: actor,
-                family: WeaponFamily::Sword,
-                variant: StrikeVariant::First,
-                contact: 1,
-                aim: Some(0),
-            }];
             view.entities[0].facing = 16_384;
-            presenter.push(&view, 0.15);
-            view.tick += 1;
-            view.events = vec![ZoneEvent::AttackPerformed {
-                source: actor,
-                target: None,
-            }];
-            presenter.push(&view, 0.16);
-            let cold = presenter.combat_mark_work();
-            view.tick += 1;
-            view.events = vec![ZoneEvent::StrikeBegan {
-                source: actor,
-                family: WeaponFamily::Sword,
-                variant: StrikeVariant::First,
-                contact: 1,
-                aim: Some(0),
-            }];
-            presenter.push(&view, 0.18);
-            view.tick += 1;
-            view.events = vec![ZoneEvent::AttackPerformed {
-                source: actor,
-                target: None,
-            }];
-            presenter.push(&view, 0.19);
-            let warm = presenter.combat_mark_work();
+            let [cold, warm] = [[0.15, 0.16], [0.18, 0.19]].map(|[began, performed]| {
+                view.tick += 1;
+                view.events = vec![ZoneEvent::StrikeBegan {
+                    source: actor,
+                    family: WeaponFamily::Sword,
+                    variant: StrikeVariant::First,
+                    contact: 1,
+                    aim: Some(0),
+                }];
+                presenter.push(&view, began);
+                view.tick += 1;
+                view.events = vec![ZoneEvent::AttackPerformed {
+                    source: actor,
+                    target: None,
+                }];
+                presenter.push(&view, performed);
+                presenter.combat_mark_work()
+            });
             assert_eq!(warm.static_bodies_built, 0);
             assert_eq!(warm.terrain_samples_built, 0);
             let hit_count = usize::try_from(hits).unwrap();
@@ -451,24 +435,9 @@ const WATER_BODIES: [usize; 3] = [8, 32, 80];
 /// sites again only after moving [`ambient_life::RESELECT_METRES`], each time looking at every
 /// site once; at most [`ambient_life::MAX_ACTIVE_SITES`] run, so as many emitters change.
 fn ambient_life_walk(scenery: &mmorpg_scenery::Scenery) -> Vec<String> {
-    use mmorpg_presentation::ambient_life::{self, AmbientLife, RESELECT_METRES};
+    use mmorpg_presentation::ambient_life::{AmbientLife, RESELECT_METRES};
     let placements = mmorpg_presentation::nature::placements(scenery);
-    let water: Vec<_> = scenery
-        .water
-        .iter()
-        .map(|water| {
-            let metres = |units: i32| units as f32 / 100.;
-            (
-                [
-                    metres(water.centre[0]),
-                    metres(water.surface),
-                    metres(water.centre[1]),
-                ],
-                [metres(water.radii[0]), metres(water.radii[1])],
-            )
-        })
-        .collect();
-    let life = AmbientLife::derive(&placements, &water).with_sites(ambient_life::greyhaven_sites());
+    let life = AmbientLife::of_scenery(scenery, &placements);
     [256, 1024, 4096]
         .into_iter()
         .map(|frames| {

@@ -237,10 +237,10 @@ export class BattleRoyaleEntry {
     if (!this.selected) { return base; }
     const character = this.character(base);
     const className = CHARACTER_CLASSES.find((candidate) => candidate.id === character.classId)?.name ?? base.className;
-    return { ...base, ...character, className, level: this.#presentation?.maximumLevel() ?? base.level, location: "Battle Royale",
+    return { ...base, ...character, className, level: this.#presentation?.maximumLevel() ?? base.level,
       equipment: this.#equipment.flatMap((select, slot) => {
         const item = this.#catalog?.items.get(Number(select.value));
-        return item ? [{ slot: SLOT_LABELS[slot]!, name: item.name, accent: "#b7c6bd" }] : [];
+        return item ? [{ slot: SLOT_LABELS[slot]!, name: item.name }] : [];
       }) };
   }
   server(): ZoneServer | null {

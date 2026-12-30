@@ -15,6 +15,7 @@
 //! a reappearance after an interest gap and an outfit change start from rest. Presentation
 //! only: it reads the sampled pose and never feeds back.
 
+use super::grip::wrapped;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -277,7 +278,7 @@ impl Sway {
             (motion.feet[0] - feet[0]) / seconds,
             (motion.feet[2] - feet[2]) / seconds,
         ];
-        let turn = wrap(motion.yaw - yaw) / seconds;
+        let turn = wrapped(motion.yaw - yaw) / seconds;
         let Some((smooth, smooth_turn)) = &mut self.velocity else {
             self.velocity = Some((velocity, turn));
             return self.swing(weight);
@@ -384,11 +385,6 @@ pub fn detail(distance: f64) -> f32 {
     #[allow(clippy::cast_possible_truncation)]
     let share = ((FADE_METRES - distance) / (FADE_METRES - FULL_METRES)).clamp(0., 1.) as f32;
     if distance.is_finite() { share } else { 1. }
-}
-
-fn wrap(angle: f64) -> f64 {
-    let tau = std::f64::consts::TAU;
-    (angle + std::f64::consts::PI).rem_euclid(tau) - std::f64::consts::PI
 }
 
 #[cfg(test)]
@@ -498,11 +494,6 @@ mod tests {
     }
 
     #[test]
-    fn a_fixed_timestep_replays_the_same_swing() {
-        assert_eq!(walk_then_stop(3.).0, walk_then_stop(3.).0);
-    }
-
-    #[test]
     fn a_jolt_kicks_a_standing_chain_and_it_settles() {
         let mut sway = Sway::default();
         for _ in 0..30 {
@@ -597,11 +588,5 @@ mod tests {
         let beard = chains.iter().find(|c| c.joints[0] == "beard_01").unwrap();
         assert!((beard.limit - 12f32.to_radians()).abs() < 1e-6);
         assert_eq!(chains.len(), 3);
-    }
-
-    #[test]
-    fn only_loose_sockets_hang() {
-        assert!(hangs("back.quiver") && hangs("hip_l.stowed"));
-        assert!(!hangs("hand_r.weapon") && !hangs("head.hair") && !hangs("spine_03.armor"));
     }
 }

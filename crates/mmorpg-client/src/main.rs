@@ -1,13 +1,11 @@
 #![forbid(unsafe_code)]
 
-use strum::VariantArray;
 mod desktop;
 
 use mmorpg_client::{
     ClientError,
     camera::OrbitCamera,
     graphics::render_offscreen_frame,
-    hud,
     network::{ClientSession, RouteDirectory},
     presentation::Presentation,
     session::{
@@ -89,10 +87,7 @@ impl Options {
                         "--class needs warden, ranger, arcanist, necromancer, rogue, cleric or druid",
                     )?;
                     options.class = Some(
-                        PlayerClass::VARIANTS
-                            .iter()
-                            .copied()
-                            .find(|class| class.name() == name)
+                        PlayerClass::from_name(&name)
                             .ok_or(
                                 "--class must be warden, ranger, arcanist, necromancer, rogue, cleric or druid",
                             )?,
@@ -268,7 +263,6 @@ fn main() -> Result<(), ClientError> {
                 let class = chosen.ok_or("the zone did not take the class choice")?.class;
                 let mut snapshot = session.reconnect().await?;
                 let connection_epoch = session.connection_epoch();
-                let hud = hud::rects(&mmorpg_client_model::hud::CombatHud::from_projection(&snapshot));
                 let mut presentation = Presentation::new(player_id, scenery, content, Instant::now())?;
                 let mut detail = None;
                 let mut snapshots_while_loading = 0;
@@ -316,7 +310,7 @@ fn main() -> Result<(), ClientError> {
                 // First GPU resource creation may be slow. Keep draining projections on the
                 // independent native runtime so SCTP receive windows cannot starve logout/control.
                 let handle = tokio::runtime::Handle::current();
-                let mut rendering = tokio::task::spawn_blocking(move || handle.block_on(render_offscreen_frame(&frame, &hud, view)));
+                let mut rendering = tokio::task::spawn_blocking(move || handle.block_on(render_offscreen_frame(&frame, view)));
                 let colors = loop {
                     tokio::select! {
                         rendered = &mut rendering => break rendered??,

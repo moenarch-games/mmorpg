@@ -303,9 +303,7 @@ class PresentedZone {
     // starting area's pieces, and play fetches each area the player approaches.
     this.ambient = this.#lifetime.own(new AmbientAnimals(world.scenery.ambient));
     this.livestock = this.#lifetime.own(new Livestock(world.scenery.livestock));
-    this.#regions = gpuDrawn ? null : new RegionArt(world, models, this.inn, this.outpost, this.settlement, this.ambient, () => {
-      if (!this.#lifetime.retired) { onProgress(); }
-    });
+    this.#regions = gpuDrawn ? null : new RegionArt(world, models, this.inn, this.outpost, this.settlement, this.ambient, this.#onProgress);
     this.showVeins([]);
     this.occluders = occluders(world);
     this.buildMs = performance.now() - started;
@@ -363,8 +361,7 @@ class PresentedZone {
 
   /**
    * Review only: every region's art and every placed kit, wherever the avatar stands (#1598). Resolves once every
-   * placed kit has loaded or failed, at most a minute on: review shots waited only for the ambient animals, and the
-   * first Wolfrun ruins pose was shot before the monuments and shrine kits had arrived (#1705).
+   * placed kit has loaded or failed, at most a minute on, so no review pose is shot before its art (#1705).
    */
   fetchAllArt(): Promise<void> {
     this.#regions?.fetch(null);
@@ -417,11 +414,6 @@ class PresentedZone {
         loadPlacedKit(entry, this.#onProgress);
       }
     }
-  }
-
-  /** The ordinary placed kit of the shared inventory (#683) called `name`, if the zone has it. */
-  inventoryKit(name: string): PlacedKit | null {
-    return this.#placedKits.find(({ source }) => source.bundle && source.kit === name)?.kit ?? null;
   }
 
   /** Whether an inventory kit that replaces stand-in `name` draws (#1011): the static scene then hides that fallback. */
@@ -478,7 +470,7 @@ class PresentedZone {
     } else if (part === GROUND_PART) {
       this.ground = this.#lifetime.own(new Ground(content.terrainStream(), this.scene!.surfaces, this.scene!.cutaways));
       this.ground.setAnisotropy(this.settings().anisotropy);
-      void this.ground.load(this.models.ktx2Loader).then(
+      void this.ground.load().then(
         () => loadGraph.report("part:terrain", "warmed"),
         () => loadGraph.report("part:terrain", "failed"),
       );
@@ -667,20 +659,17 @@ export class WorldViewLifecycle {
   }
 
   /**
-   * What the selection frame does before drawing: wait for its first prepare, keep its submitted roots, submit changed
+   * What the selection frame does before drawing: wait for preparation, keep its submitted roots, prepare changed
    * roots, or `restore` its roots and environment after a world prepare replaced them (`selectionRootsReplaced`).
    */
-  previewFrame(changed: boolean): "wait" | "submit" | "restore" | "keep" {
+  previewFrame(changed: boolean): "wait" | "prepare" | "restore" | "keep" {
     this.#previewRootsStale ||= changed;
     if (this.#previewReadiness === "pending") { return "wait"; }
-    if (this.#previewStageReplaced) {
-      this.#previewStageReplaced = false;
-      this.#previewRootsStale = false;
-      return "restore";
-    }
-    if (!this.#previewRootsStale) { return "keep"; }
+    const restore = this.#previewStageReplaced;
+    this.#previewStageReplaced = false;
+    if (!this.#previewRootsStale) { return restore ? "restore" : "keep"; }
     this.#previewRootsStale = false;
-    return "submit";
+    return "prepare";
   }
 
   /** After preparing the world, the preview must restore its own roots and environment before drawing again. */

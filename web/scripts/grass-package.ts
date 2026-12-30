@@ -115,7 +115,6 @@ export async function buildGrassPackage(checkout: string, directory = GRASS_PACK
       ["selected.instances.json", selectedBytes],
       ["selected.transforms.json", Buffer.from(`${JSON.stringify(selectedTransforms, null, 2)}\n`)],
       ["exclusion.rgba8.json", encodedMask],
-      ["accepted.props.rs", rustPlacements(accepted.instances, transforms)],
       ["selected.props.rs", rustPlacements(selected.instances, selectedTransforms)],
     ]);
     const consumerAdapter = { source: "web/scripts/grass-package.ts", sha256: sha256(await readFile(new URL("./grass-package.ts", import.meta.url))),

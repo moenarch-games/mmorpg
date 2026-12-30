@@ -2,29 +2,12 @@
 //! confirmed cosmetic morphs at its first entry, and a stored one is edited outside any zone under
 //! its lease. Retired build and height values are held neutral.
 
-use std::collections::BTreeMap;
-
-use mmorpg_characters::{CharacterStore, EntryBackend, EntryChange, LeaseHolder, StoreError};
+use mmorpg_characters::{CharacterStore, LeaseHolder, MemoryEntries};
 use mmorpg_core::{
     Appearance, CharacterId, ClassChoice, PHYSIQUE_PARAMS, PHYSIQUE_SCALE, Physique, PhysiqueParam,
     PlayerClass, Sex,
 };
 use mmorpg_wasm::host::{LOCAL_ZONE_ID, LocalZoneHost, customize_stored_physique};
-
-#[derive(Default)]
-struct Memory(BTreeMap<String, Vec<u8>>);
-
-impl EntryBackend for Memory {
-    fn read(&self, id: &CharacterId) -> Result<Option<Vec<u8>>, StoreError> {
-        Ok(self.0.get(id.as_str()).cloned())
-    }
-
-    fn update(&mut self, id: &CharacterId, change: &mut EntryChange<'_>) -> Result<(), StoreError> {
-        let next = change(self.0.get(id.as_str()).map(Vec::as_slice))?;
-        self.0.insert(id.as_str().to_owned(), next);
-        Ok(())
-    }
-}
 
 fn holder(zone_epoch: u64) -> LeaseHolder {
     LeaseHolder {
@@ -33,7 +16,7 @@ fn holder(zone_epoch: u64) -> LeaseHolder {
     }
 }
 
-fn committed(store: &CharacterStore<Memory>, id: &CharacterId) -> Physique {
+fn committed(store: &CharacterStore<MemoryEntries>, id: &CharacterId) -> Physique {
     store
         .committed(id)
         .unwrap()
@@ -45,7 +28,7 @@ fn committed(store: &CharacterStore<Memory>, id: &CharacterId) -> Physique {
 
 #[test]
 fn picker_physique_creates_edits_and_reloads() {
-    let mut store = CharacterStore::new(Memory::default());
+    let mut store = CharacterStore::new(MemoryEntries::default());
     let id = CharacterId::new("local-1").unwrap();
     // A page could still send a full legacy vector: only the morphs are kept.
     let sent = Physique::from_fixed([0; PHYSIQUE_PARAMS]).unwrap();

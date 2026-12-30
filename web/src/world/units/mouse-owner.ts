@@ -2,24 +2,20 @@ import type { AimPress, BeginHold, Click, EndedGesture, GestureAim, HoldKind, Mo
 import type { ProjectionView } from "../../replication";
 import { wasm } from "../../wasm";
 
-export type { AimPress, BeginHold, Click, EndedGesture, GestureAim, HoldKind, MouseOwnerKind, WheelKindName, WheelReleaseView, WheelView };
-
 /**
  * One mouse owner at a time (#636, Atlas 5.2.i636-2): the shared `mmorpg-client-model` state
- * machine the native client also runs. Free look, focus, a strike or guard hold, manual aim or a
+ * machine the native client also runs. Free look, a strike or guard hold, manual aim or a
  * wheel; it says what motion and clicks mean and never decides an outcome.
  */
 export class MouseOwnerInput {
   // Created on first use: the page builds its world view before `mmorpg-wasm` has loaded.
   #owners: InstanceType<typeof wasm.MouseOwners> | null = null;
-  #focus = false;
   #holdCamera = "locked";
   #aimStyle = "hold";
 
   get #model(): InstanceType<typeof wasm.MouseOwners> {
     if (!this.#owners) {
       this.#owners = new wasm.MouseOwners();
-      this.#owners.setFocus(this.#focus);
       this.#owners.setHoldCamera(this.#holdCamera);
       this.#owners.setAimStyle(this.#aimStyle);
     }
@@ -27,18 +23,12 @@ export class MouseOwnerInput {
   }
 
   owner(): MouseOwnerKind {
-    return this.#owners?.owner() ?? (this.#focus ? "focus" : "free-look");
+    return this.#owners?.owner() ?? "free-look";
   }
 
   /** Whether a strike, guard, aim or wheel owns the mouse. */
   get gesture(): boolean {
-    const owner = this.owner();
-    return owner !== "free-look" && owner !== "focus";
-  }
-
-  setFocus(focus: boolean): void {
-    this.#focus = focus;
-    this.#owners?.setFocus(focus);
+    return this.owner() !== "free-look";
   }
 
   setHoldCamera(value: "locked" | "free"): void {

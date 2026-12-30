@@ -21,12 +21,7 @@ impl JoinInvite {
             return Err(invalid());
         }
         let url = Url::parse(value).map_err(|_| invalid())?;
-        if url.origin().ascii_serialization() != "https://moenarch.com"
-            || url.path() != "/native.html"
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.fragment().is_some()
-        {
+        if url.fragment().is_some() {
             return Err(invalid());
         }
         let mut lobby = None;

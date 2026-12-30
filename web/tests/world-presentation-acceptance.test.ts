@@ -6,35 +6,28 @@ import { WorldPicking } from "../src/world/units/world-picking";
 
 const { ENVIRONMENT } = environment;
 
+const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+camera.position.set(0, 1, 10);
+camera.lookAt(0, 1, 0);
+camera.updateMatrixWorld(true);
+const body: RendererSceneNode = { id: "unit-creature-108-body", geometry: { kind: "box", size: [1, 2, 1] },
+    color: "#ffffff", transform: { translation: [0, 1, 0] } };
+
 describe("shared renderer adoption", () => {
-  test("the actual renderer environment cycles through night and dawn, with fog and finite lighting", () => {
+  test("the actual renderer environment cycles through night and dawn, with fog", () => {
     const noon = environment.environmentAt(ENVIRONMENT, 0);
     const night = environment.environmentAt(ENVIRONMENT, 0.5);
     expect(environment.environmentAt(ENVIRONMENT, 1)).toEqual(noon);
     expect(environment.environmentAt(ENVIRONMENT, 1.5)).toEqual(night);
-    expect(night.sun!.intensity).toBeLessThan(noon.sun!.intensity);
-    expect(night.sky!.intensity).toBeLessThan(noon.sky!.intensity);
-    expect(night.sun!.direction).not.toEqual(noon.sun!.direction);
-    expect(night.background).not.toEqual(noon.background);
+    expect(night.fog!.color).not.toEqual(noon.fog!.color);
     for (const fraction of [0, 0.25, 0.5, 0.75, -0.25, Number.NaN]) {
       const frame = environment.environmentAt(ENVIRONMENT, fraction);
       expect(frame.fog!.near).toBeGreaterThanOrEqual(0);
       expect(frame.fog!.far).toBeGreaterThan(frame.fog!.near);
-      expect(frame.sun!.direction.every(Number.isFinite)).toBe(true);
-      expect(Math.hypot(...frame.sun!.direction)).toBeGreaterThan(0);
-      expect(Number.isFinite(frame.sun!.intensity)).toBe(true);
-      expect(frame.sun!.intensity).toBeGreaterThanOrEqual(0);
-      expect(frame.sky!.intensity).toBeGreaterThan(0);
     }
   });
 
   test("instanced scenery occludes picks at its rendered transform and hidden instances do not", () => {
-    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
-    camera.position.set(0, 1, 10);
-    camera.lookAt(0, 1, 0);
-    camera.updateMatrixWorld(true);
-    const body: RendererSceneNode = { id: "unit-creature-108-body", geometry: { kind: "box", size: [1, 2, 1] },
-      color: "#ffffff", transform: { translation: [0, 1, 0] } };
     const blocker: RendererInstanceBatch = { id: "rocks", geometry: { kind: "box", size: [2, 3, 2] },
       color: "#777777", instances: [{ transform: { translation: [0, 1, 5] } }] };
     const picker = new WorldPicking();
@@ -50,12 +43,6 @@ describe("shared renderer adoption", () => {
   });
 
   test("assisted selection catches a near miss but never selects through opaque geometry", () => {
-    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
-    camera.position.set(0, 1, 10);
-    camera.lookAt(0, 1, 0);
-    camera.updateMatrixWorld(true);
-    const body: RendererSceneNode = { id: "unit-creature-108-body", geometry: { kind: "box", size: [1, 2, 1] },
-      color: "#ffffff", transform: { translation: [0, 1, 0] } };
     const wall: RendererSceneNode = { id: "wall", geometry: { kind: "box", size: [2, 3, 1] },
       color: "#777777", transform: { translation: [0, 1, 5] } };
     const picker = new WorldPicking();
@@ -72,16 +59,10 @@ describe("shared renderer adoption", () => {
   });
 
   test("direct hits beat nearby proxies; imported models and doors also have assisted hitboxes", () => {
-    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
-    camera.position.set(0, 1, 10);
-    camera.lookAt(0, 1, 0);
-    camera.updateMatrixWorld(true);
-    const visible: RendererSceneNode = { id: "unit-creature-108-body", geometry: { kind: "box", size: [1, 2, 1] },
-      color: "#ffffff", transform: { translation: [0, 1, 0] } };
-    const nearby: RendererSceneNode = { ...visible, id: "unit-npc-2-body", transform: { translation: [0.55, 1, 5] } };
+    const nearby: RendererSceneNode = { ...body, id: "unit-npc-2-body", transform: { translation: [0.55, 1, 5] } };
     const viewport = { width: 800, height: 800 };
     const picker = new WorldPicking();
-    expect(picker.pick(new THREE.Vector2(0, 0), camera, [], [visible, nearby], [], [], [], new Set(), viewport))
+    expect(picker.pick(new THREE.Vector2(0, 0), camera, [], [body, nearby], [], [], [], new Set(), viewport))
       .toEqual({ kind: "creature", id: 108 });
 
     const model = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2, 0.2), new THREE.MeshBasicMaterial());

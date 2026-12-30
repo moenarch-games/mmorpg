@@ -7,6 +7,9 @@ use std::fmt;
 
 use mmorpg_core::{CreatureId, EntityRef, EntitySnapshot, ErrorCode, NpcId, ZoneEvent};
 use serde::Deserialize;
+use strum::VariantArray;
+
+use crate::report::snake_kind;
 
 /// A unit named in a scenario: `none`, `bot:<name>`, `creature:<id>` or `npc:<id>`.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
@@ -67,11 +70,7 @@ impl UnitSpec {
     }
 }
 
-/// A feedback event kind: `attack_performed`, `strike_began` (#885), `damage_dealt`,
-/// `damage_taken`, `miss`, `died`,
-/// `evade`, `cast_started`, `ability_used`, `healed`, `aura_applied`,
-/// `aura_removed`, `interrupted`, `absorbed`, `quest_progress`,
-/// `quest_completed` or `error:<code>`.
+/// A feedback event kind: a name in [`PLAIN_EVENTS`] or `error:<code>`.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(try_from = "String")]
 pub enum EventSpec {
@@ -131,9 +130,10 @@ impl TryFrom<String> for EventSpec {
         }
         match text.strip_prefix("error:").and_then(parse_error_code) {
             Some(code) => Ok(Self::Error(code)),
-            None => Err(format!(
-                "event {text:?} must be damage_dealt, damage_taken, miss, died, evade, cast_started, ability_used, strike_swept, blocked, guard_broken, healed, aura_applied, aura_removed, interrupted, absorbed, quest_progress, quest_completed or error:<code>"
-            )),
+            None => {
+                let names = PLAIN_EVENTS.map(|(_, name)| name).join(", ");
+                Err(format!("event {text:?} must be {names} or error:<code>"))
+            }
         }
     }
 }
@@ -231,8 +231,9 @@ pub fn concerned_unit(event: &ZoneEvent, viewer: EntityRef) -> Option<EntityRef>
 }
 
 /// A presentation fact about a unit in a bot's projection.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, strum::IntoStaticStr)]
 #[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
 pub enum UnitState {
     /// In the projection and not dead.
     Alive,
@@ -249,17 +250,8 @@ pub enum UnitState {
 }
 
 impl UnitState {
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Alive => "alive",
-            Self::Dead => "dead",
-            Self::Absent => "absent",
-            Self::InCombat => "in_combat",
-            Self::OutOfCombat => "out_of_combat",
-            Self::Evading => "evading",
-            Self::TargetsViewer => "targets_viewer",
-            Self::TappedByOther => "tapped_by_other",
-        }
+    pub fn name(self) -> &'static str {
+        self.into()
     }
 
     /// Whether a unit's projected record (`None` when absent) shows this state.
@@ -282,175 +274,15 @@ impl UnitState {
 }
 
 /// Stable snake-case name of an error code.
-pub const fn error_code_name(code: ErrorCode) -> &'static str {
-    match code {
-        ErrorCode::NoTarget => "no_target",
-        ErrorCode::OutOfRange => "out_of_range",
-        ErrorCode::TargetDead => "target_dead",
-        ErrorCode::NotAttackable => "not_attackable",
-        ErrorCode::YouAreDead => "you_are_dead",
-        ErrorCode::NotDead => "not_dead",
-        ErrorCode::InvalidTarget => "invalid_target",
-        ErrorCode::TooManyIntents => "too_many_intents",
-        ErrorCode::InvalidInventoryMove => "invalid_inventory_move",
-        ErrorCode::InvalidLoot => "invalid_loot",
-        ErrorCode::NotLootOwner => "not_loot_owner",
-        ErrorCode::EmptyLoot => "empty_loot",
-        ErrorCode::MoneyOverflow => "money_overflow",
-        ErrorCode::InventoryFull => "inventory_full",
-        ErrorCode::NoClass => "no_class",
-        ErrorCode::NotLearned => "not_learned",
-        ErrorCode::NotReady => "not_ready",
-        ErrorCode::NotEnoughResource => "not_enough_resource",
-        ErrorCode::Stunned => "stunned",
-        ErrorCode::AlreadyCasting => "already_casting",
-        ErrorCode::InvalidClass => "invalid_class",
-        ErrorCode::NotEquippable => "not_equippable",
-        ErrorCode::InvalidVendor => "invalid_vendor",
-        ErrorCode::NotEnoughMoney => "not_enough_money",
-        ErrorCode::ChatThrottled => "chat_throttled",
-        ErrorCode::InvalidQuest => "invalid_quest",
-        ErrorCode::QuestLogFull => "quest_log_full",
-        ErrorCode::QuestIncomplete => "quest_incomplete",
-        ErrorCode::DoorBlocked => "door_blocked",
-        ErrorCode::LineOfSight => "line_of_sight",
-        ErrorCode::VendorClosed => "vendor_closed",
-        ErrorCode::DoorBusy => "door_busy",
-        ErrorCode::NoMinions => "no_minions",
-        ErrorCode::NotWhileSwimming => "not_while_swimming",
-        ErrorCode::HandoffCorridor => "handoff_corridor",
-        ErrorCode::InCombat => "in_combat",
-        ErrorCode::InvalidWaystone => "invalid_waystone",
-        ErrorCode::PrivateHome => "private_home",
-        ErrorCode::SeatTaken => "seat_taken",
-        ErrorCode::CannotSitHere => "cannot_sit_here",
-        ErrorCode::NoAnswer => "no_answer",
-        ErrorCode::NotAtNight => "not_at_night",
-        ErrorCode::DepthsLocked => "depths_locked",
-        ErrorCode::DepthsClosed => "depths_closed",
-        ErrorCode::DepthsWipe => "depths_wipe",
-        ErrorCode::DepthsBossOpen => "depths_boss_open",
-        ErrorCode::NoRoom => "no_room",
-        ErrorCode::NoLanding => "no_landing",
-        ErrorCode::MovementImmune => "movement_immune",
-        ErrorCode::WrongForm => "wrong_form",
-        ErrorCode::RewardsBusy => "rewards_busy",
-        ErrorCode::Distrusted => "distrusted",
-        ErrorCode::NpcBusy => "npc_busy",
-        ErrorCode::EscortLost => "escort_lost",
-        ErrorCode::NotSellable => "not_sellable",
-        ErrorCode::HandsFull => "hands_full",
-        ErrorCode::NotCarrying => "not_carrying",
-        ErrorCode::NoFooting => "no_footing",
-        ErrorCode::LoadLost => "load_lost",
-        ErrorCode::SiteNotReady => "site_not_ready",
-        ErrorCode::SealOpen => "seal_open",
-        ErrorCode::Warded => "warded",
-        ErrorCode::FlockUnsettled => "flock_unsettled",
-        ErrorCode::FlockFell => "flock_fell",
-        ErrorCode::StrayBolted => "stray_bolted",
-        ErrorCode::OutOfOrder => "out_of_order",
-        ErrorCode::StaffShown => "staff_shown",
-        ErrorCode::PatrolResting => "patrol_resting",
-        ErrorCode::PatrolArrived => "patrol_arrived",
-        ErrorCode::CartResting => "cart_resting",
-        ErrorCode::CartLost => "cart_lost",
-        ErrorCode::TooDeep => "too_deep",
-        ErrorCode::RewardsWithheld => "rewards_withheld",
-        ErrorCode::NotNight => "not_night",
-        ErrorCode::ResetNotReady => "reset_not_ready",
-        ErrorCode::SoldOut => "sold_out",
-        ErrorCode::PurchaseLimit => "purchase_limit",
-        ErrorCode::NoFightWeapon => "no_fight_weapon",
-        ErrorCode::WeaponDrawn => "weapon_drawn",
-        ErrorCode::MissingMaterials => "missing_materials",
-    }
+pub fn error_code_name(code: ErrorCode) -> String {
+    snake_kind(&format!("{code:?}"))
 }
 
 fn parse_error_code(name: &str) -> Option<ErrorCode> {
-    Some(match name {
-        "no_target" => ErrorCode::NoTarget,
-        "out_of_range" => ErrorCode::OutOfRange,
-        "target_dead" => ErrorCode::TargetDead,
-        "not_attackable" => ErrorCode::NotAttackable,
-        "you_are_dead" => ErrorCode::YouAreDead,
-        "not_dead" => ErrorCode::NotDead,
-        "invalid_target" => ErrorCode::InvalidTarget,
-        "too_many_intents" => ErrorCode::TooManyIntents,
-        "invalid_inventory_move" => ErrorCode::InvalidInventoryMove,
-        "invalid_loot" => ErrorCode::InvalidLoot,
-        "not_loot_owner" => ErrorCode::NotLootOwner,
-        "empty_loot" => ErrorCode::EmptyLoot,
-        "money_overflow" => ErrorCode::MoneyOverflow,
-        "inventory_full" => ErrorCode::InventoryFull,
-        "no_class" => ErrorCode::NoClass,
-        "not_learned" => ErrorCode::NotLearned,
-        "not_ready" => ErrorCode::NotReady,
-        "not_enough_resource" => ErrorCode::NotEnoughResource,
-        "stunned" => ErrorCode::Stunned,
-        "already_casting" => ErrorCode::AlreadyCasting,
-        "invalid_class" => ErrorCode::InvalidClass,
-        "not_equippable" => ErrorCode::NotEquippable,
-        "invalid_vendor" => ErrorCode::InvalidVendor,
-        "not_enough_money" => ErrorCode::NotEnoughMoney,
-        "chat_throttled" => ErrorCode::ChatThrottled,
-        "invalid_quest" => ErrorCode::InvalidQuest,
-        "quest_log_full" => ErrorCode::QuestLogFull,
-        "quest_incomplete" => ErrorCode::QuestIncomplete,
-        "door_blocked" => ErrorCode::DoorBlocked,
-        "line_of_sight" => ErrorCode::LineOfSight,
-        "vendor_closed" => ErrorCode::VendorClosed,
-        "door_busy" => ErrorCode::DoorBusy,
-        "no_minions" => ErrorCode::NoMinions,
-        "not_while_swimming" => ErrorCode::NotWhileSwimming,
-        "handoff_corridor" => ErrorCode::HandoffCorridor,
-        "in_combat" => ErrorCode::InCombat,
-        "invalid_waystone" => ErrorCode::InvalidWaystone,
-        "private_home" => ErrorCode::PrivateHome,
-        "seat_taken" => ErrorCode::SeatTaken,
-        "cannot_sit_here" => ErrorCode::CannotSitHere,
-        "no_answer" => ErrorCode::NoAnswer,
-        "not_at_night" => ErrorCode::NotAtNight,
-        "depths_locked" => ErrorCode::DepthsLocked,
-        "depths_closed" => ErrorCode::DepthsClosed,
-        "depths_wipe" => ErrorCode::DepthsWipe,
-        "depths_boss_open" => ErrorCode::DepthsBossOpen,
-        "no_room" => ErrorCode::NoRoom,
-        "no_landing" => ErrorCode::NoLanding,
-        "movement_immune" => ErrorCode::MovementImmune,
-        "wrong_form" => ErrorCode::WrongForm,
-        "rewards_busy" => ErrorCode::RewardsBusy,
-        "distrusted" => ErrorCode::Distrusted,
-        "npc_busy" => ErrorCode::NpcBusy,
-        "escort_lost" => ErrorCode::EscortLost,
-        "not_sellable" => ErrorCode::NotSellable,
-        "hands_full" => ErrorCode::HandsFull,
-        "not_carrying" => ErrorCode::NotCarrying,
-        "no_footing" => ErrorCode::NoFooting,
-        "load_lost" => ErrorCode::LoadLost,
-        "site_not_ready" => ErrorCode::SiteNotReady,
-        "seal_open" => ErrorCode::SealOpen,
-        "warded" => ErrorCode::Warded,
-        "flock_unsettled" => ErrorCode::FlockUnsettled,
-        "flock_fell" => ErrorCode::FlockFell,
-        "stray_bolted" => ErrorCode::StrayBolted,
-        "out_of_order" => ErrorCode::OutOfOrder,
-        "staff_shown" => ErrorCode::StaffShown,
-        "patrol_resting" => ErrorCode::PatrolResting,
-        "patrol_arrived" => ErrorCode::PatrolArrived,
-        "cart_resting" => ErrorCode::CartResting,
-        "cart_lost" => ErrorCode::CartLost,
-        "too_deep" => ErrorCode::TooDeep,
-        "rewards_withheld" => ErrorCode::RewardsWithheld,
-        "not_night" => ErrorCode::NotNight,
-        "reset_not_ready" => ErrorCode::ResetNotReady,
-        "sold_out" => ErrorCode::SoldOut,
-        "purchase_limit" => ErrorCode::PurchaseLimit,
-        "no_fight_weapon" => ErrorCode::NoFightWeapon,
-        "weapon_drawn" => ErrorCode::WeaponDrawn,
-        "missing_materials" => ErrorCode::MissingMaterials,
-        _ => return None,
-    })
+    ErrorCode::VARIANTS
+        .iter()
+        .copied()
+        .find(|code| error_code_name(*code) == name)
 }
 
 /// A compact digest token for one event; `name` renders units.
@@ -641,76 +473,7 @@ mod tests {
 
     #[test]
     fn event_specs_match_kind_and_the_concerned_unit() {
-        for code in [
-            ErrorCode::NoTarget,
-            ErrorCode::OutOfRange,
-            ErrorCode::TargetDead,
-            ErrorCode::NotAttackable,
-            ErrorCode::YouAreDead,
-            ErrorCode::NotDead,
-            ErrorCode::InvalidTarget,
-            ErrorCode::TooManyIntents,
-            ErrorCode::NoClass,
-            ErrorCode::NotLearned,
-            ErrorCode::NotReady,
-            ErrorCode::NotEnoughResource,
-            ErrorCode::Stunned,
-            ErrorCode::AlreadyCasting,
-            ErrorCode::InvalidClass,
-            ErrorCode::InvalidQuest,
-            ErrorCode::QuestLogFull,
-            ErrorCode::QuestIncomplete,
-            ErrorCode::DoorBlocked,
-            ErrorCode::LineOfSight,
-            ErrorCode::VendorClosed,
-            ErrorCode::DoorBusy,
-            ErrorCode::NoMinions,
-            ErrorCode::NotWhileSwimming,
-            ErrorCode::HandoffCorridor,
-            ErrorCode::InCombat,
-            ErrorCode::InvalidWaystone,
-            ErrorCode::PrivateHome,
-            ErrorCode::SeatTaken,
-            ErrorCode::CannotSitHere,
-            ErrorCode::NoAnswer,
-            ErrorCode::NotAtNight,
-            ErrorCode::DepthsLocked,
-            ErrorCode::DepthsClosed,
-            ErrorCode::DepthsWipe,
-            ErrorCode::DepthsBossOpen,
-            ErrorCode::NoRoom,
-            ErrorCode::NoLanding,
-            ErrorCode::MovementImmune,
-            ErrorCode::WrongForm,
-            ErrorCode::RewardsBusy,
-            ErrorCode::Distrusted,
-            ErrorCode::NpcBusy,
-            ErrorCode::EscortLost,
-            ErrorCode::NotSellable,
-            ErrorCode::HandsFull,
-            ErrorCode::NotCarrying,
-            ErrorCode::NoFooting,
-            ErrorCode::LoadLost,
-            ErrorCode::SiteNotReady,
-            ErrorCode::SealOpen,
-            ErrorCode::Warded,
-            ErrorCode::FlockUnsettled,
-            ErrorCode::FlockFell,
-            ErrorCode::StrayBolted,
-            ErrorCode::OutOfOrder,
-            ErrorCode::StaffShown,
-            ErrorCode::PatrolResting,
-            ErrorCode::PatrolArrived,
-            ErrorCode::CartResting,
-            ErrorCode::CartLost,
-            ErrorCode::TooDeep,
-            ErrorCode::RewardsWithheld,
-            ErrorCode::NotNight,
-            ErrorCode::ResetNotReady,
-            ErrorCode::SoldOut,
-            ErrorCode::PurchaseLimit,
-            ErrorCode::NoFightWeapon,
-        ] {
+        for &code in ErrorCode::VARIANTS {
             let spec = EventSpec::Error(code);
             assert_eq!(EventSpec::try_from(spec.to_string()), Ok(spec));
         }

@@ -245,17 +245,15 @@ export type TimelineState = {
   time: number;
   speed: number;
   playing: boolean;
-  loop: boolean;
 };
 
 export function timeline(initial: Partial<TimelineState> = {}): TimelineState {
-  return { mode: "clip", clip: null, state: null, duration: 0, time: 0, speed: 1, playing: false, loop: true, ...initial };
+  return { mode: "clip", clip: null, state: null, duration: 0, time: 0, speed: 1, playing: false, ...initial };
 }
 
 function wrap(state: TimelineState, time: number): number {
   if (state.duration <= 0) { return 0; }
-  if (state.loop) { return ((time % state.duration) + state.duration) % state.duration; }
-  return Math.min(Math.max(time, 0), state.duration);
+  return ((time % state.duration) + state.duration) % state.duration;
 }
 
 /** Wall-clock seconds passed while playing, at the chosen speed. */

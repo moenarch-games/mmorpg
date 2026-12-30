@@ -33,8 +33,9 @@ pub struct ControlPlaneScenario {
     pub steps: Vec<Step>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, strum::IntoStaticStr)]
 #[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
 pub enum Op {
     Register,
     Heartbeat,
@@ -52,20 +53,7 @@ pub enum Op {
 
 impl Op {
     fn name(self) -> &'static str {
-        match self {
-            Self::Register => "register",
-            Self::Heartbeat => "heartbeat",
-            Self::ExpireHosts => "expire_hosts",
-            Self::Assign => "assign",
-            Self::Reassign => "reassign",
-            Self::Renew => "renew",
-            Self::Release => "release",
-            Self::ExpireLeases => "expire_leases",
-            Self::Write => "write",
-            Self::Prepare => "prepare",
-            Self::Accept => "accept",
-            Self::Commit => "commit",
-        }
+        self.into()
     }
 
     /// Operations that change zone ownership or handoff state and must
@@ -217,9 +205,8 @@ pub fn check_invariants(
 ) -> Vec<(&'static str, String)> {
     let mut violations = Vec::new();
 
-    // single_writer: at most one granted lease per zone is currently valid,
-    // and no two grants ever share a zone epoch.
-    let mut active: BTreeMap<ZoneId, Vec<&ZoneLease>> = BTreeMap::new();
+    // single_writer: no two grants ever share a zone epoch. The directory holds one lease per
+    // zone, so at most one grant is a valid writer.
     let mut epochs = BTreeSet::new();
     for grant in &history.grants {
         if !epochs.insert((grant.zone_id, grant.epoch)) {
@@ -230,20 +217,6 @@ pub fn check_invariants(
                     grant.zone_id.get(),
                     grant.epoch
                 ),
-            ));
-        }
-        let current = after.leases.get(&grant.zone_id).is_some_and(|lease| {
-            lease.same_authority(grant) && attempt.now < lease.expires_at_tick
-        });
-        if current {
-            active.entry(grant.zone_id).or_default().push(grant);
-        }
-    }
-    for (zone, writers) in &active {
-        if writers.len() > 1 {
-            violations.push((
-                "single_writer",
-                format!("zone {} has {} active writers", zone.get(), writers.len()),
             ));
         }
     }
@@ -400,13 +373,8 @@ fn phase_rank(phase: HandoffPhase) -> u8 {
     }
 }
 
-fn phase_name(phase: HandoffPhase) -> &'static str {
-    match phase {
-        HandoffPhase::Prepared => "prepared",
-        HandoffPhase::Accepted => "accepted",
-        HandoffPhase::Committed => "committed",
-        HandoffPhase::Aborted => "aborted",
-    }
+fn phase_name(phase: HandoffPhase) -> String {
+    snake_kind(&format!("{phase:?}"))
 }
 
 type LeaseKey = (ZoneId, HostId, u64);

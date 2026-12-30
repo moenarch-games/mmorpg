@@ -12,7 +12,6 @@
 //!   its roost), out of a sword's height band. Its dive ([`crate::creature_attack`]) stoops
 //!   down to [`STRIKE_UNITS`] above the target's centre over the dive's last ticks; it hangs
 //!   there through its recovery, within the target's reach, and climbs back afterwards.
-//! - **Bite.** Its dive lands only on a target within [`BITE_HEIGHT_UNITS`] of its height.
 //! - **Leash.** Beyond [`LEASH_UNITS`] of its roost it gives up and flies home.
 //! - **Death.** Its corpse lies on the ground under the spot it fell.
 //!
@@ -30,8 +29,6 @@ pub const CRUISE_UNITS: i32 = 170;
 /// It dives to, and recovers with, its centre this far above its target's (0.3 m): chest
 /// height, where it bites and can be hit back.
 pub const STRIKE_UNITS: i32 = 30;
-/// Its bite lands only on a target whose centre is within this height of its own (1 m).
-pub const BITE_HEIGHT_UNITS: i32 = 100;
 /// It gives a fight up beyond this XZ distance from its roost (15 m): a player who runs off,
 /// out of the cave mouth, escapes it.
 pub const LEASH_UNITS: i32 = 1_500;

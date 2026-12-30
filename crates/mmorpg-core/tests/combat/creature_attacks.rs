@@ -49,13 +49,7 @@ fn fight(ticks: u64) -> (ZoneSimulation, Vec<(u64, Seen)>) {
 }
 
 fn creature_ai(zone: &ZoneSimulation) -> CreatureAi {
-    zone.snapshot()
-        .unwrap()
-        .creatures
-        .into_iter()
-        .find(|creature| creature.creature_id == HUNTER)
-        .unwrap()
-        .ai
+    support::creature(zone, HUNTER).ai
 }
 
 fn observe(zone: &mut ZoneSimulation) -> Vec<Seen> {

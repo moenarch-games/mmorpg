@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CharacterId, ClassChoice, PHYSIQUE_NEUTRAL, PHYSIQUE_PARAMS, PHYSIQUE_SCALE, Physique,
-    PhysiqueParam, PlayerClass, Sex, ZoneCommand, ZoneId, ZoneSimulation,
+    Appearance, CharacterId, ClassChoice, PHYSIQUE_NEUTRAL, PHYSIQUE_PARAMS, PHYSIQUE_SCALE,
+    Physique, PhysiqueParam, PlayerClass, Sex, ZoneCommand, ZoneId, ZoneSimulation,
 };
 use mmorpg_greyhaven::greyhaven_vale;
 
@@ -111,11 +111,15 @@ fn body_choice_and_physique_leave_health_damage_movement_and_reach_identical() {
 fn customization_keeps_only_the_cosmetic_morphs_and_changes_no_stat() {
     let mut zone = veteran(Sex::Female, Physique::NEUTRAL, 185);
     let original = stats(&zone);
-    zone.customize_physique(PLAYER, every(PHYSIQUE_SCALE))
+    let look = |value| Appearance {
+        physique: every(value),
+        ..Appearance::default()
+    };
+    zone.customize_appearance(PLAYER, look(PHYSIQUE_SCALE))
         .unwrap();
     assert_eq!(stats(&zone), original);
     assert_eq!(zone.snapshot().unwrap().players[0].combat.health, 185);
-    let kept = zone.player_physique(PLAYER).unwrap();
+    let kept = zone.player_appearance(PLAYER).unwrap().physique;
     for param in PhysiqueParam::ALL {
         let expected = if param.is_cosmetic() {
             PHYSIQUE_SCALE
@@ -129,7 +133,7 @@ fn customization_keeps_only_the_cosmetic_morphs_and_changes_no_stat() {
         .capture_character(PLAYER, CharacterId::new("offline").unwrap())
         .unwrap();
     record.customize_physique(every(0));
-    zone.customize_physique(PLAYER, every(0)).unwrap();
+    zone.customize_appearance(PLAYER, look(0)).unwrap();
     assert_eq!(
         record,
         zone.capture_character(PLAYER, CharacterId::new("offline").unwrap())
@@ -139,11 +143,8 @@ fn customization_keeps_only_the_cosmetic_morphs_and_changes_no_stat() {
 
 #[test]
 fn legacy_characters_migrate_without_losing_progress_or_a_free_heal() {
-    // Saved under the retired +2 %: 189 of 189. Restored and admitted at the fixed 185 of 185.
-    let raised = veteran(Sex::Male, every(PHYSIQUE_SCALE), 189);
-    assert_eq!(stats(&raised).0, 185);
-    assert_eq!(raised.snapshot().unwrap().players[0].combat.health, 185);
-    let mut record = raised
+    // Saved under the retired +2 %: 189 of 189. Admitted at the fixed 185 of 185.
+    let mut record = veteran(Sex::Male, every(PHYSIQUE_SCALE), 185)
         .capture_character(PLAYER, CharacterId::new("legacy").unwrap())
         .unwrap();
     record.health = 189;

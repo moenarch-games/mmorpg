@@ -133,17 +133,6 @@ impl InterestIndex {
             .map_or(&[], |&bucket| self.buckets[bucket].as_slice())
     }
 
-    /// Candidates for the interest radius around `(x, z)`, in `EntityRef` order.
-    pub(crate) fn candidates(&self, x: i32, z: i32) -> (Vec<EntityRef>, InterestQueryStats) {
-        let (buckets, stats) = self.buckets_around(x, z);
-        let mut candidates = Vec::with_capacity(stats.candidates_tested);
-        for bucket in buckets.into_iter().flatten() {
-            candidates.extend_from_slice(self.units(bucket));
-        }
-        candidates.sort_unstable();
-        (candidates, stats)
-    }
-
     /// The buckets of the nine cells around `(x, z)`, which hold every candidate for its
     /// interest radius (#1871, #1877): in a fixed order (the cells in turn), for a caller that
     /// puts the units in its own total order, as a projection's priority ranking does. An

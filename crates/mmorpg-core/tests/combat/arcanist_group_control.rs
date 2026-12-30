@@ -3,6 +3,7 @@
 //! with the lookout following, and Chain Lightning on a rooted scout jumps to the other and not
 //! to the lookout, now beyond 8 m of them. The chain's damage breaks the roots. The same
 //! commands replay to the same zone.
+use super::signal_call::Journey;
 use crate::support;
 
 use mmorpg_core::ability::ids;
@@ -34,50 +35,6 @@ fn start() -> ZoneSimulation {
     let ground = zone.content().definition().ground_at(x, z);
     state.players[0].position = mmorpg_core::physics::from_units([x, ground + 100, z]);
     ZoneSimulation::from_snapshot(state, std::sync::Arc::clone(zone.content())).unwrap()
-}
-
-/// The zone, every command it was given by tick and every event the player saw.
-struct Journey {
-    zone: ZoneSimulation,
-    commands: Vec<(usize, ZoneCommand)>,
-    events: Vec<Vec<ZoneEvent>>,
-    sequence: u32,
-}
-
-impl Journey {
-    fn tick(&mut self, command: Option<ZoneCommand>) -> &[ZoneEvent] {
-        if let Some(command) = command {
-            self.sequence += 1;
-            self.commands.push((self.events.len(), command));
-            self.zone
-                .apply_command(PLAYER, self.sequence, command)
-                .unwrap();
-        }
-        self.zone.advance_tick().unwrap();
-        let events = self.zone.snapshot_for_player(PLAYER).unwrap().events;
-        self.events.push(events);
-        self.events.last().unwrap()
-    }
-
-    /// Ticks with `command` first until `done`, at most `limit` ticks.
-    fn until(
-        &mut self,
-        limit: usize,
-        mut command: Option<ZoneCommand>,
-        done: impl Fn(&CanonicalZoneSnapshot) -> bool,
-    ) {
-        for _ in 0..limit {
-            if done(&self.zone.snapshot().unwrap()) {
-                return;
-            }
-            self.tick(command.take());
-        }
-        panic!("not reached in {limit} ticks");
-    }
-
-    fn state(&self) -> CanonicalZoneSnapshot {
-        self.zone.snapshot().unwrap()
-    }
 }
 
 /// XZ distance between the player and `creature`, units.
@@ -126,12 +83,7 @@ fn freed(events: &[ZoneEvent], unit: EntityRef) -> bool {
 }
 
 fn journey() -> Journey {
-    let mut j = Journey {
-        zone: start(),
-        commands: Vec::new(),
-        events: Vec::new(),
-        sequence: 0,
-    };
+    let mut j = Journey::new(start());
     let [first, second] = rimewood::PAIR;
     let lookout = rimewood::LOOKOUT;
     j.tick(Some(ZoneCommand::ChooseClass {
@@ -237,21 +189,5 @@ fn journey() -> Journey {
 
 #[test]
 fn frost_nova_then_chain_lightning_controls_the_rimewood_scouts_and_replays_exactly() {
-    let played = journey();
-    // The same commands on the same ticks give the same zone and the same events.
-    let mut replay = Journey {
-        zone: start(),
-        commands: Vec::new(),
-        events: Vec::new(),
-        sequence: 0,
-    };
-    let mut commands = played.commands.iter().peekable();
-    for tick in 0..played.events.len() {
-        let command = commands
-            .next_if(|(at, _)| *at == tick)
-            .map(|&(_, command)| command);
-        replay.tick(command);
-    }
-    assert_eq!(replay.events, played.events);
-    assert_eq!(replay.state(), played.state());
+    journey().replays(start());
 }

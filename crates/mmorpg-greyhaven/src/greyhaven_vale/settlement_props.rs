@@ -77,35 +77,34 @@ pub fn turned([x, z]: [i32; 2], yaw: u16) -> [i32; 2] {
     [scale(x * cos + z * sin), scale(z * cos - x * sin)]
 }
 
+/// The `(min, max)` corners round `points`.
+pub(super) fn corners(points: impl Iterator<Item = [i32; 3]>) -> ([i32; 3], [i32; 3]) {
+    let mut min = [i32::MAX; 3];
+    let mut max = [i32::MIN; 3];
+    for point in points {
+        for axis in 0..3 {
+            min[axis] = min[axis].min(point[axis]);
+            max[axis] = max[axis].max(point[axis]);
+        }
+    }
+    (min, max)
+}
+
 impl Part {
     /// Its `(min, max)` corners in the prop's frame.
     #[must_use]
     pub fn bounds(&self) -> ([i32; 3], [i32; 3]) {
-        let mut min = [i32::MAX; 3];
-        let mut max = [i32::MIN; 3];
-        for vertex in &self.vertices {
-            for axis in 0..3 {
-                min[axis] = min[axis].min(vertex[axis]);
-                max[axis] = max[axis].max(vertex[axis]);
-            }
-        }
-        (min, max)
+        corners(self.vertices.iter().copied())
     }
 
     /// Its `(min, max)` corners turned by `yaw` about the prop's origin: the axis-aligned box
     /// round it.
     #[must_use]
     pub fn turned_bounds(&self, yaw: u16) -> ([i32; 3], [i32; 3]) {
-        let mut min = [i32::MAX; 3];
-        let mut max = [i32::MIN; 3];
-        for &[x, y, z] in &self.vertices {
+        corners(self.vertices.iter().map(|&[x, y, z]| {
             let [x, z] = turned([x, z], yaw);
-            for (axis, value) in [x, y, z].into_iter().enumerate() {
-                min[axis] = min[axis].min(value);
-                max[axis] = max[axis].max(value);
-            }
-        }
-        (min, max)
+            [x, y, z]
+        }))
     }
 
     /// The part as collider `id` of a prop whose origin (its feet) stands at `origin`, turned by

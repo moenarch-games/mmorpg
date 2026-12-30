@@ -6,14 +6,12 @@
 pub mod authored;
 pub mod vault;
 use super::{ids, lake};
-pub use authored::{CELL, CLEAR, FLOOR_Y, ROOM_CLEAR, SHORE_Y, SUNKEN_SHRINE, facing};
+pub use authored::{CELL, FLOOR_Y, ROOM_CLEAR, SHORE_Y, SUNKEN_SHRINE};
 use mmorpg_core::{AirPocket, WaterVolume, XzBounds};
 
 pub const PLAZA: ([i32; 2], [i32; 2]) = lake::place_bounds(authored::PLAZA);
-pub const CAVE: ([i32; 2], [i32; 2]) = lake::place_bounds(authored::CAVE);
 pub const CAVE_Z: i32 = lake::place([0, authored::CAVE_Z])[1];
 pub const ALTAR_CHAMBER: ([i32; 2], [i32; 2]) = lake::place_bounds(authored::ALTAR_CHAMBER);
-pub const ROOM: ([i32; 2], [i32; 2]) = lake::place_bounds(authored::ROOM);
 pub const AIR_POCKET: AirPocket = {
     let (min, max) = lake::place_bounds((
         [authored::AIR_POCKET.min[0], authored::AIR_POCKET.min[2]],

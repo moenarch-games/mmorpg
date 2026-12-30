@@ -18,21 +18,6 @@ pub const fn kind(kind: DecorationKind) -> PropKind {
     }
 }
 
-fn house(collider: &mmorpg_core::StaticCollider) -> Prop {
-    Prop {
-        kind: PropKind::House,
-        position: [
-            collider.position[0],
-            collider.position[1] - collider.half_extents[1],
-            collider.position[2],
-        ],
-        yaw: 0,
-        scale_permille: 1_000,
-        collider: Some(collider.id),
-        half_extents: collider.half_extents,
-    }
-}
-
 pub fn compose(source: &str, definition: &ZoneDefinition) -> Result<Scenery, String> {
     let mut scenery = dress(base_scenery(), source, definition)?;
     // The scenery belongs to the content revision this exact definition hosts.
@@ -125,7 +110,7 @@ fn dress(
                     .iter()
                     .find(|collider| collider.id == id)
             }) {
-                *prop = house(collider);
+                *prop = Prop::of_collider(PropKind::House, collider);
             } else {
                 return false;
             }
@@ -137,7 +122,9 @@ fn dress(
         .iter()
         .filter(|collider| (60_000..65_000).contains(&collider.id))
     {
-        scenery.props.push(house(collider));
+        scenery
+            .props
+            .push(Prop::of_collider(PropKind::House, collider));
     }
     let dressing: Vec<Prop> = layout
         .dressing()
@@ -160,12 +147,7 @@ fn dress(
                 .colliders()
                 .iter()
                 .filter(|collider| greyhaven_vale::ids::MARKET.contains(&collider.id))
-                .map(|collider| {
-                    crate::Rect::around(
-                        [collider.position[0], collider.position[2]],
-                        [collider.half_extents[0], collider.half_extents[2]],
-                    )
-                }),
+                .map(crate::Rect::of_collider),
         )
         .collect();
     scenery.props.retain(|prop| {

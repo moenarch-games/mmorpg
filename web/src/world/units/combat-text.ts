@@ -1,4 +1,3 @@
-import type { ProjectionView } from "../../replication";
 import { wasm } from "../../wasm";
 
 /**
@@ -12,11 +11,6 @@ import { wasm } from "../../wasm";
  */
 export const CombatTextFeed = wasm.CombatTextFeed;
 export type CombatTextFeed = InstanceType<typeof wasm.CombatTextFeed>;
-
-/** Whether this projection interrupted the viewer's own cast. */
-export function viewerInterrupted(snapshot: ProjectionView): boolean {
-  return wasm.viewerInterrupted(snapshot);
-}
 
 let shape: { ms: number; max: number } | undefined;
 

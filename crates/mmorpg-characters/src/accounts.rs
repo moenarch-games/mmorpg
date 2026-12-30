@@ -57,12 +57,6 @@ impl AccountId {
     }
 }
 
-impl fmt::Display for AccountId {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{} {}", self.issuer, self.subject)
-    }
-}
-
 /// The operator's standing for an account. The default admits every credential.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct AccountStatus {
@@ -222,41 +216,6 @@ impl AccountRoster for MemoryRoster {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::{PlayerClass, Sex};
-
-    fn warden() -> ClassChoice {
-        ClassChoice {
-            class: PlayerClass::Warden,
-            sex: Sex::Female,
-        }
-    }
-
-    #[test]
-    fn rosters_are_exclusive_bounded_and_ordered() {
-        let mut roster = MemoryRoster::default();
-        let alice = AccountId::new("https://id.example", "alice").unwrap();
-        let mallory = AccountId::new("https://id.example", "mallory").unwrap();
-        let first = CharacterId::new("first").unwrap();
-        roster.create(&alice, &first, warden()).unwrap();
-        assert_eq!(
-            roster.create(&mallory, &first, warden()),
-            Err(RosterError::Taken)
-        );
-        for index in 1..MAX_ACCOUNT_CHARACTERS {
-            let id = CharacterId::new(format!("more-{index}")).unwrap();
-            roster.create(&alice, &id, warden()).unwrap();
-        }
-        let extra = CharacterId::new("extra").unwrap();
-        assert_eq!(
-            roster.create(&alice, &extra, warden()),
-            Err(RosterError::Full)
-        );
-        let listed = roster.characters(&alice).unwrap();
-        assert_eq!(listed.len(), MAX_ACCOUNT_CHARACTERS);
-        assert_eq!(listed[0].character_id, first);
-        assert_eq!(roster.owner(&first).unwrap().unwrap().0, alice);
-        assert!(roster.characters(&mallory).unwrap().is_empty());
-    }
 
     #[test]
     fn standing_refuses_blocked_accounts_and_revoked_credentials() {

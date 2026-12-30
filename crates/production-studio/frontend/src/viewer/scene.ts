@@ -15,7 +15,7 @@ import { ReviewKtx2Loader, transcoderPath, type TextureReport } from "./textures
 import {
   advance, boxOf, candidateFrame, chooseLod, compareByDesign, compareClips, compareCoincide, gameSequence, ghostPairing, LAYERS,
   presentationScale, sampleAt, toReviewFrame, unplace, union,
-  type Box, type CameraView, type CandidateManifest, type Finding, type GeometryExport, type LayerCounts, type LayerId, type Measured, type Overlays,
+  type Box, type CandidateManifest, type Finding, type GeometryExport, type LayerCounts, type LayerId, type Measured, type Overlays,
   type Proxy, type Sample, type Shape, type Subject, type TimelineState, type View,
 } from "./review";
 import { partLevel } from "./compose";
@@ -338,24 +338,20 @@ export class ReviewScene {
   /** Parses each level's GLB into a pane, normalized into the review frame. */
   async load(index: number, input: PaneInput): Promise<void> {
     const pane = this.panes[index];
-    for (const level of pane.levels) { pane.model.remove(level.root); disposeTree(level.root); }
-    pane.levels = [];
     pane.label = input.label;
     pane.candidate = input.candidate;
     this.primaryAsset = input.candidate.logicalAssetId;
     const frame = candidateFrame(input.candidate);
     pane.model.scale.setScalar(frame.metresPerUnit);
     pane.model.rotation.set(frame.zUp ? -Math.PI / 2 : 0, 0, 0);
-    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(this.ktx2);
     const libraries: THREE.AnimationClip[] = [];
-    for (const bytes of input.clips ?? []) { libraries.push(...(await loader.parseAsync(bytes, "")).animations); }
+    for (const bytes of input.clips ?? []) { libraries.push(...(await this.parseModel(bytes)).animations); }
     pane.libraries = libraries;
     for (const { level, bytes } of input.levels) {
-      const gltf = await loader.parseAsync(bytes, "");
-      const root = gltf.scene;
+      const { scene: root, animations } = await this.parseModel(bytes);
       root.name = `lod${level}`;
       const mixer = new THREE.AnimationMixer(root);
-      const clips = new Map([...libraries, ...gltf.animations].map((clip) => [clip.name, clip]));
+      const clips = new Map([...libraries, ...animations].map((clip) => [clip.name, clip]));
       const meshes: THREE.Mesh[] = [];
       root.traverse((object) => { if ((object as THREE.Mesh).isMesh) { meshes.push(object as THREE.Mesh); } });
       pane.model.add(root);

@@ -3,7 +3,7 @@
 //! - **Metrics.** Each zone's storage worker records what it already knows after every
 //!   committed tick and checkpoint into a [`ZoneOps`] of relaxed atomics: committed tick,
 //!   commit (publication) time, the retained journal against its limits, checkpoint age
-//!   and failures. Recording is a fixed handful of stores per tick ([`OpsWork`]); the
+//!   and failures. Recording is a fixed handful of stores per tick; the
 //!   status is computed only when an operator asks. Nothing here is per player or
 //!   per character, so the metrics stay bounded and low-cardinality.
 //! - **Releases.** [`ReleaseQueue`] lets an operator end one character's session through
@@ -48,15 +48,6 @@ pub const WAL_DELAY_BOUNDS_MS: [u64; 12] = [1, 2, 5, 10, 20, 50, 100, 150, 200, 
 /// Below this share of any journal limit left, the zone reports storage backpressure.
 const HEADROOM_WARNING_PERCENT: u64 = 25;
 
-/// Deterministic work counters of the per-tick recording (`zone-operations-tick` in
-/// `.performance/contract.json`): atomic stores per committed tick and release
-/// requests visited per tick. Nothing is timed.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct OpsWork {
-    pub metric_stores: u64,
-    pub release_requests_visited: u64,
-}
-
 /// What a zone's storage worker records for operators; relaxed atomics only.
 #[derive(Debug)]
 pub struct ZoneOps {
@@ -99,13 +90,7 @@ fn bounded(text: &str) -> String {
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
-    if line.len() > 240 {
-        let mut end = 240;
-        while !line.is_char_boundary(end) {
-            end -= 1;
-        }
-        line.truncate(end);
-    }
+    line.truncate(line.floor_char_boundary(240));
     line
 }
 
@@ -180,14 +165,7 @@ impl ZoneOps {
 
     /// One committed tick: its journal position, the retained journal after it and how
     /// long the commit (the publication gate's wait) took.
-    pub fn committed(
-        &self,
-        tick: u64,
-        position: u64,
-        retained: (u64, u64),
-        commit: Duration,
-        work: &mut OpsWork,
-    ) {
+    pub fn committed(&self, tick: u64, position: u64, retained: (u64, u64), commit: Duration) {
         let micros = u64::try_from(commit.as_micros()).unwrap_or(u64::MAX);
         self.committed_tick.store(tick, Ordering::Relaxed);
         self.position.store(position, Ordering::Relaxed);
@@ -197,7 +175,6 @@ impl ZoneOps {
         self.committed_at_ms.store(self.now_ms(), Ordering::Relaxed);
         self.retained_bytes.store(retained.0, Ordering::Relaxed);
         self.retained_batches.store(retained.1, Ordering::Relaxed);
-        work.metric_stores += 8;
     }
 
     /// A checkpoint at `tick` was published and the journal before it pruned.
@@ -454,8 +431,8 @@ pub struct TransferCounters {
     pub departure_failures: AtomicU64,
     pub arrivals: AtomicU64,
     pub arrival_refusals: AtomicU64,
-    /// Accepted departures whose retirement is not confirmed yet, as of the last poll.
-    pub awaiting_retirement: AtomicU64,
+    /// Departures whose outcome is not settled yet, as of the last poll.
+    pub unsettled_departures: AtomicU64,
     /// Arrivals accepted here and waiting for their client's claim, as of the last poll.
     pub awaiting_claim: AtomicU64,
     last_failure: Mutex<Option<String>>,
@@ -475,7 +452,7 @@ impl TransferCounters {
             "departureFailures": self.departure_failures.load(Ordering::Relaxed),
             "arrivals": self.arrivals.load(Ordering::Relaxed),
             "arrivalRefusals": self.arrival_refusals.load(Ordering::Relaxed),
-            "acceptedAwaitingRetirement": self.awaiting_retirement.load(Ordering::Relaxed),
+            "unsettledDepartures": self.unsettled_departures.load(Ordering::Relaxed),
             "arrivalsAwaitingClaim": self.awaiting_claim.load(Ordering::Relaxed),
             "lastFailure": self.last_failure.lock().unwrap_or_else(|p| p.into_inner()).clone(),
         })
@@ -578,13 +555,7 @@ impl Authorization {
 pub fn new_operation_id() -> Result<String> {
     let mut random = [0; 8];
     getrandom::fill(&mut random)?;
-    Ok(format!(
-        "op-{}",
-        random
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    ))
+    Ok(format!("op-{}", crate::guest_access::hex(&random)))
 }
 
 /// An operator request, one JSON object per connection.
@@ -911,15 +882,13 @@ mod tests {
         let zone = ZoneOps::new(901, 4);
         zone.set_limits(1_000, 100, 300);
         zone.recovered(10, 10);
-        let mut work = OpsWork::default();
-        zone.committed(11, 1, (100, 10), Duration::from_millis(2), &mut work);
-        assert_eq!(work.metric_stores, 8);
+        zone.committed(11, 1, (100, 10), Duration::from_millis(2));
         assert!(zone.degraded().is_none());
         assert_eq!(zone.headroom_percent(), 90);
         zone.checkpoint_unavailable("permission denied");
         let degraded = zone.degraded().unwrap();
         assert!(degraded.contains("zone 901 epoch 4"), "{degraded}");
-        zone.committed(90, 80, (800, 80), Duration::from_millis(3), &mut work);
+        zone.committed(90, 80, (800, 80), Duration::from_millis(3));
         assert_eq!(zone.headroom_percent(), 20);
         zone.checkpointed(90, (0, 0));
         assert!(zone.degraded().is_none());

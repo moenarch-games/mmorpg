@@ -31,10 +31,9 @@ def noise(x, z, cell, seed):
     return top + (bottom - top) * sz
 
 
-def select_meadow_cover(candidates, budget, prefix):
-    """Pick meadow patches from weighted site candidates in game centimetres."""
-    # Thin every density by one factor so the cards fit the budget: the walls, verges and banks
-    # stay the lushest, the yards' patches stay patches.
+def thin(candidates, budget):
+    """The candidates that take a card, every density (their fifth value) thinned by one factor so the
+    cards fit the budget: the walls, verges and banks stay the lushest, the yards' patches stay patches."""
     draws = [(c, unit(3, c[0], c[1])) for c in candidates]
 
     def picked(k):
@@ -46,8 +45,13 @@ def select_meadow_cover(candidates, budget, prefix):
             low, high = (mid, high) if len(picked(mid)) <= budget else (low, mid)
     else:
         low = 1.0
+    return picked(low)
+
+
+def select_meadow_cover(candidates, budget, prefix):
+    """Pick meadow patches from weighted site candidates in game centimetres."""
     out = []
-    for i, j, x, z, _, pool, flower, near_post in picked(low):
+    for i, j, x, z, _, pool, flower, near_post in thin(candidates, budget):
         if flower and unit(4, i, j) < 0.5:
             kind, scale = FLOWERS[mix(5, i, j) % len(FLOWERS)], 800 + int(unit(6, i, j) * 400)
         else:

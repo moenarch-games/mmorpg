@@ -1,14 +1,14 @@
 //! Vendor stock limits (#1589): a per-player offer counts each character's purchases, a global
 //! one the vendor's whole stock, both refill on the zone clock's period boundaries without any
 //! ticked work, and the counts are canonical, so recovery keeps them.
-use crate::support;
+use crate::support::{self, refusals};
 
 use std::sync::Arc;
 
 use mmorpg_core::{
     CharacterId, ErrorCode, INVENTORY_SLOTS, Inventory, ItemId, LimitScope, Npc, NpcId, NpcRole,
     OfferLimit, TICK_HZ, VendorLimitView, VendorOffer, VendorStock, VendorStockError, ZoneCommand,
-    ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
+    ZoneContent, ZoneId, ZoneSimulation,
 };
 use support::arena;
 
@@ -94,18 +94,6 @@ fn buy(zone: &mut ZoneSimulation, player: u32, sequence: u32, offer: u32, quanti
         },
     )
     .unwrap();
-}
-
-fn refusals(zone: &ZoneSimulation, player: u32) -> Vec<ErrorCode> {
-    zone.snapshot_for_player(player)
-        .unwrap()
-        .events
-        .into_iter()
-        .filter_map(|event| match event {
-            ZoneEvent::Error { code, .. } => Some(code),
-            _ => None,
-        })
-        .collect()
 }
 
 fn copper(zone: &ZoneSimulation, player: u32) -> u32 {

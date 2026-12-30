@@ -1,12 +1,12 @@
-import { frontEndModes, gameMenu, resetCharacterConfirmation, resetCharacterLabel, type Confirmation, type FrontEndMode, type ModeCard } from "./generated/mmorpg-wasm/mmorpg_wasm.js";
+import { frontEndModes, gameMenu, type FrontEndMode, type ModeCard } from "./generated/mmorpg-wasm/mmorpg_wasm.js";
 
 /**
  * The browser's modes until the zone simulation's module has loaded, so the page opens on the screen its address asks
  * for; `tests/front-end.test.ts` holds them to the shared front end.
  */
 export const OPENING_CARDS: readonly ModeCard[] = [
-  { mode: "world", screen: "characters", label: "Greyhaven Vale", heading: "Choose your character", tagline: "Your characters and how they look" },
-  { mode: "battle-royale", screen: "loadout", label: "Battle Royale", heading: "Pick your loadout", tagline: "Class, equipment and a look for this match" },
+  { mode: "world", label: "Greyhaven Vale", heading: "Choose your character", tagline: "Your characters and how they look" },
+  { mode: "battle-royale", label: "Battle Royale", heading: "Pick your loadout", tagline: "Class, equipment and a look for this match" },
 ];
 
 /**
@@ -104,14 +104,4 @@ export function labelGameMenu(mode: FrontEndMode, buttons: Partial<Record<string
     button.hidden = !entry;
     if (entry) { button.textContent = entry.label; }
   }
-}
-
-/** What Reset Character (#1525) explains before the player confirms it, from the shared front end. */
-export function resetCharacterPrompt(): Confirmation {
-  return resetCharacterConfirmation();
-}
-
-/** The game menu's Reset Character label (#1588): with the time its cooldown still runs, from the shared front end. */
-export function resetCharacterButtonLabel(resetCooldownTicks: number): string {
-  return resetCharacterLabel(resetCooldownTicks);
 }

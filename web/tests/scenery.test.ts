@@ -6,11 +6,9 @@ import { catalogJson } from "./support/catalog";
 import { exportHandle, exportParts, fixtureExport, fixtureScenery } from "./support/scenery-fixture";
 import { sceneryDecodeWork } from "./support/work/scenery-decode";
 
-const decode = (patch: Record<string, unknown> = {}) => fixtureScenery(patch);
-
 describe("scenery export boundary (format v3)", () => {
   test("decodes terrain, the far ring, prop records, structures, roads and areas", () => {
-    const scenery = decode();
+    const scenery = fixtureScenery();
     expect(scenery.contentRevision).toBe(7n);
     expect(scenery.terrain.columns).toBe(9);
     expect(scenery.farTerrain.columns).toBe(5);
@@ -34,7 +32,7 @@ describe("scenery export boundary (format v3)", () => {
   test("record order in the kind table does not matter, names do", () => {
     const reversed = [...PROP_KINDS].reverse();
     const props = (fixtureExport().props as number[][]).map(([kind, ...rest]) => [PROP_KINDS.length - 1 - kind!, ...rest]);
-    expect(decode({ propKinds: reversed, props }).props.map((prop) => prop.kind)).toEqual([...PROP_KINDS]);
+    expect(fixtureScenery({ propKinds: reversed, props }).props.map((prop) => prop.kind)).toEqual([...PROP_KINDS]);
   });
 
   test("fails closed on unknown or malformed content", () => {
@@ -69,7 +67,7 @@ describe("scenery export boundary (format v3)", () => {
       { areas: [{ id: 1, name: "Inverted", minXz: [1, 0], maxXz: [0, 0] }] },
       { biomes: [{ id: 0, name: "a", color: "#000000" }, { id: 0, name: "b", color: "#000000" }] },
     ]) {
-      expect(() => decode(patch), JSON.stringify(patch).slice(0, 80)).toThrow("Invalid scenery");
+      expect(() => fixtureScenery(patch), JSON.stringify(patch).slice(0, 80)).toThrow("Invalid scenery");
     }
     const parts = exportParts(base);
     for (const broken of [
@@ -92,15 +90,6 @@ describe("scenery export boundary (format v3)", () => {
       expect(exportReads).toBe(7);
     }
     expect(new Set(work.map(({ decodedObjects }) => decodedObjects)).size).toBe(1);
-  });
-
-  test("keeps the terrain arrays it was handed instead of copying them per sample (#1085)", () => {
-    const parts = exportParts(fixtureExport());
-    const scenery = decodeScenery(parts);
-    expect(scenery.terrain.heights).toBe(parts.terrainHeights);
-    expect(scenery.terrain.biomes).toBe(parts.terrainBiomes);
-    expect(scenery.farTerrain.heights).toBe(parts.farTerrainHeights);
-    expect(scenery.farTerrain.biomes).toBe(parts.farTerrainBiomes);
   });
 });
 
@@ -126,7 +115,6 @@ describe("scenery provider and local world", () => {
     ambientAnimalFrame: () => new Float32Array(18),
     livestockSpecies: () => "greyhaven.farm.sheep",
     raidArea: () => new Int32Array(),
-    raidAid: () => new Int32Array(),
     gatherNodes: () => new Int32Array(),
     veinSlots: () => new Uint32Array(),
     raidPrep: () => new Int32Array(),
@@ -166,7 +154,6 @@ describe("scenery provider and local world", () => {
         projection(): Uint8Array { throw new Error("unused"); }
         contentRevision() { return revision; }
         static hostedContentRevision() { return revision; }
-        static withWorldSeed() { return new this(); }
       },
     });
     expect(() => createLocalWorld(module(8n))).toThrow("Scenery content revision 7 does not match");

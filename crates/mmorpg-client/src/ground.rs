@@ -31,22 +31,16 @@ mod descriptor {
 #[serde(rename_all = "camelCase")]
 struct KitSampling {
     stochastic: String,
-    #[serde(default)]
     rotation: Option<String>,
-    #[serde(default)]
     weight: Option<String>,
-    #[serde(default)]
     lattice_scale_repeats: Option<f32>,
-    #[serde(default)]
     macro_metres: Option<f32>,
-    #[serde(default)]
     macro_strength: Option<f32>,
 }
 
 #[derive(serde::Deserialize)]
 struct DescriptorLayer {
     layer: String,
-    #[serde(default)]
     sampling: Option<KitSampling>,
 }
 

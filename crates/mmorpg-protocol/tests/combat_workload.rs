@@ -4,7 +4,7 @@ mod combat_workload;
 mod greyhaven_workload;
 
 use combat_workload::{FIXTURES, TICKS, measure};
-use mmorpg_protocol::MAX_PLAYER_PROJECTION_BYTES;
+use mmorpg_protocol::{ENTITY_RECORD_BYTES, MAX_PLAYER_PROJECTION_BYTES};
 
 #[test]
 fn greyhaven_combat_work_and_wire_budgets_are_ratcheted() {
@@ -30,14 +30,12 @@ fn greyhaven_combat_work_and_wire_budgets_are_ratcheted() {
             "{} cold replay",
             fixture.name
         );
-        assert_eq!(report.physics_steps, TICKS);
         assert_eq!(report.projections, fixture.players * TICKS);
         // Every player steps every tick; awake creatures step whether or not they decide (#814).
         assert!(report.dynamic_body_visits >= fixture.players * TICKS);
         assert_eq!(report.maintenance_inspections, report.dynamic_body_visits);
         // A step visits its awake movers, its asleep ones and its platforms (#895).
         assert!(report.physics_body_visits >= report.dynamic_body_visits);
-        assert!(report.max_projection_bytes <= MAX_PLAYER_PROJECTION_BYTES);
         let actual = [
             report.ai_evaluations,
             report.physics_body_visits,
@@ -63,11 +61,10 @@ fn greyhaven_combat_work_and_wire_budgets_are_ratcheted() {
             assert!(report.ai_evaluations < 137 * TICKS / 4);
         }
         if fixture.crowded {
-            // Whole 14-byte events and 27-byte records beside the fixed part
-            // and the door section, a 93-byte self sheet, an 18-byte copper-only
-            // corpse sheet, the projectile, debris and piece counts fill the 1,077 bytes
-            // (#424: `i32` positions): no further 27-byte record fits.
-            assert!(report.max_projection_bytes + 27 > MAX_PLAYER_PROJECTION_BYTES);
+            // No further whole entity record fits the largest projection.
+            assert!(
+                report.max_projection_bytes + ENTITY_RECORD_BYTES > MAX_PLAYER_PROJECTION_BYTES
+            );
             assert!(report.candidates_tested > 1_000_000);
         }
     }

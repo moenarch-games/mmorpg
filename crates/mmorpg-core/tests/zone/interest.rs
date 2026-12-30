@@ -1,10 +1,16 @@
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CanonicalPlayerCombat, CanonicalPlayerSnapshot, EntityFlags, EntityKind, EntitySnapshot,
-    INTEREST_RADIUS_UNITS, MAX_PLAYERS_PER_ZONE, MAX_VISIBLE_ENTITIES, WeaponFamily, ZoneCommand,
-    ZoneId, ZoneSimulation,
+    CanonicalPlayerSnapshot, INTEREST_RADIUS_UNITS, MAX_PLAYERS_PER_ZONE, MAX_VISIBLE_ENTITIES,
+    ZoneCommand, ZoneId, ZoneSimulation,
 };
+
+#[path = "../support/fresh_player.rs"]
+mod fresh_player;
+use fresh_player::fresh_player;
+#[path = "../support/visibility_oracle.rs"]
+mod visibility_oracle;
+use visibility_oracle::exhaustive_projection;
 
 /// Interest radius; cell width equals it, so layouts below scale with it.
 const R: i32 = INTEREST_RADIUS_UNITS;
@@ -32,106 +38,25 @@ fn zone_at(positions: &[[i32; 3]]) -> ZoneSimulation {
         .iter()
         .enumerate()
         .map(|(slot, &position)| CanonicalPlayerSnapshot {
-            copper: 0,
-            // Reverse IDs deliberately: spatial traversal must not change wire order.
-            player_id: u32::try_from(positions.len() - slot).unwrap(),
-            position: mmorpg_core::physics::from_units(position),
-            velocity: [0.0; 3],
-            facing: 0,
-            forward: 0,
-            strafe: 0,
-            jump_pending: false,
-            rise: 0,
-            breath: mmorpg_core::Breath::FULL,
             last_sequence: 3,
-            spawn_slot: u16::try_from(slot).unwrap(),
-            inventory: mmorpg_core::Inventory::default(),
-            inventory_revision: 1,
-            equipment: mmorpg_core::Equipment::default(),
-            combat: CanonicalPlayerCombat::default(),
-            chat_ready_at: 0,
-            chat: Vec::new(),
-            quests: mmorpg_core::QuestLog::default(),
-            waystones: mmorpg_core::WaystoneSet::EMPTY,
-            discoveries: std::collections::BTreeSet::new(),
-            mastery: mmorpg_core::WeaponMastery::default(),
-            practice: Vec::new(),
-            caches: std::collections::BTreeSet::new(),
-            rares: std::collections::BTreeSet::new(),
-            character: None,
-            depths: mmorpg_core::DepthsRecord::default(),
-            appearance: mmorpg_core::Appearance::DEFAULT,
-            reset_cooldown: 0,
+            // Reverse IDs deliberately: spatial traversal must not change wire order.
+            ..fresh_player(
+                u32::try_from(positions.len() - slot).unwrap(),
+                u16::try_from(slot).unwrap(),
+                position,
+            )
         })
         .collect();
     ZoneSimulation::from_snapshot(canonical, Arc::clone(empty.content())).unwrap()
 }
 
-/// Exhaustive reference: every player within the inclusive XZ radius, sorted
-/// viewer first and then by `(squared distance, kind, id)`, capped.
+/// Every player sees exactly what the exhaustive reference says.
 fn assert_matches_exhaustive(zone: &ZoneSimulation) {
     let canonical = zone.snapshot().unwrap();
     for observer in &canonical.players {
-        let distance_squared = |candidate: &CanonicalPlayerSnapshot| {
-            let (candidate, observer) = (
-                mmorpg_core::physics::to_units(candidate.position),
-                mmorpg_core::physics::to_units(observer.position),
-            );
-            let dx = i128::from(candidate[0]) - i128::from(observer[0]);
-            let dz = i128::from(candidate[2]) - i128::from(observer[2]);
-            dx * dx + dz * dz
-        };
-        let mut relevant: Vec<_> = canonical
-            .players
-            .iter()
-            .filter(|candidate| distance_squared(candidate) <= i128::from(R).pow(2))
-            .collect();
-        relevant.sort_by_key(|candidate| {
-            (
-                candidate.player_id != observer.player_id,
-                distance_squared(candidate),
-                candidate.player_id,
-            )
-        });
-        let expected: Vec<_> = relevant
-            .into_iter()
-            .take(MAX_VISIBLE_ENTITIES)
-            .map(|candidate| EntitySnapshot {
-                kind: EntityKind::Player,
-                id: candidate.player_id,
-                appearance: 0,
-                position: mmorpg_core::physics::to_units(candidate.position),
-                velocity: mmorpg_core::physics::to_units(candidate.velocity)
-                    .map(|component| component.clamp(-128, 127) as i8),
-                facing: candidate.facing,
-                level: 1,
-                health_percent: 100,
-                // A player without a weapon projects as unarmed (#914); its legs follow the
-                // zone's landing state (#1527).
-                flags: EntityFlags {
-                    weapon: Some(WeaponFamily::Unarmed),
-                    airborne: candidate.combat.landing.airborne,
-                    ..EntityFlags::default()
-                },
-            })
-            .collect();
-        let actual = zone.snapshot_for_player(observer.player_id).unwrap();
-        assert_eq!(actual.entities, expected, "observer {}", observer.player_id);
         assert_eq!(
-            (
-                actual.content_revision,
-                actual.acknowledged_sequence,
-                actual.viewer_id,
-                actual.zone_id,
-                actual.tick,
-            ),
-            (
-                canonical.content_revision,
-                observer.last_sequence,
-                observer.player_id,
-                canonical.zone_id,
-                canonical.tick,
-            ),
+            zone.snapshot_for_player(observer.player_id).unwrap(),
+            exhaustive_projection(&canonical, observer),
             "observer {}",
             observer.player_id
         );

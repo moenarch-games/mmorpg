@@ -3,31 +3,7 @@ import type { Profile } from "@moritzbrantner/input-bindings";
 import { actionBindingLabels } from "../src/input/binding-labels";
 import { GameControls, type HoldPhase } from "../src/input/game-controls";
 import { MouseOwnerInput } from "../src/world/units/mouse-owner";
-import { hudTexts } from "../src/world/units/hud-texts";
-import { playerEntity, testSnapshot } from "./support/snapshots";
-
-class FakeTarget {
-  readonly #listeners = new Map<string, Set<(event: unknown) => void>>();
-  hidden = false;
-  visibilityState = "visible";
-  addEventListener(type: string, listener: (event: unknown) => void): void {
-    const listeners = this.#listeners.get(type) ?? new Set();
-    listeners.add(listener);
-    this.#listeners.set(type, listeners);
-  }
-  removeEventListener(type: string, listener: (event: unknown) => void): void {
-    this.#listeners.get(type)?.delete(listener);
-  }
-  emit(type: string, event: unknown = {}): void {
-    for (const listener of this.#listeners.get(type) ?? []) {
-      listener(event);
-    }
-  }
-}
-
-function key(code: string) {
-  return { key: code, code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, repeat: false, preventDefault() {} };
-}
+import { FakeTarget, key } from "./support/fake-target";
 
 function holdHarness() {
   const holds: HoldPhase[] = [];
@@ -65,8 +41,7 @@ describe("directed Heroic Strike input", () => {
     mouse.beginHold("strike");
     expect(mouse.motion(30, -30)).toBe(true);
     expect(mouse.releaseHold("strike")).toBe(true);
-    mouse.setFocus(true);
-    expect(mouse.owner()).toBe("focus");
+    expect(mouse.owner()).toBe("free-look");
     expect(mouse.leftClick()).toEqual({ outcome: "select", ended: "none", ability: null, action: null });
     mouse.beginHold("strike");
     expect(mouse.interrupt()).toBe("strike");
@@ -103,14 +78,6 @@ describe("directed Heroic Strike input", () => {
       { op: "add", binding: { id: "custom.jump", action: "move.jump", sequence: [{ key: { kind: "physical", value: "KeyG" } }], when: { op: "context", id: "combat" } } },
     ]);
     expect(actionBindingLabels("combat.directedStrike", conflict)).toEqual([]);
-  });
-});
-
-describe("directed Heroic Strike presentation", () => {
-  test("feedback names the aim and whether the sweep struck", () => {
-    const snapshot = testSnapshot({ zoneId: 1, tick: 1n, contentRevision: 1n, acknowledgedSequence: 0, viewerId: 1, entities: [playerEntity(1, [0, 90, 0])] });
-    const whiff = hudTexts({ ...snapshot, events: [{ kind: "strike-swept", source: { kind: "player", id: 1 }, target: null, ability: 1, aim: { side: "right", height: "high" } }] }).feedback;
-    expect(whiff).toBe("Your high-right Heroic Strike cuts only air.");
   });
 });
 

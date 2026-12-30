@@ -4,13 +4,12 @@ import { createLocalWorld } from "../src/world/local-world";
 import { SharedUnits, appearanceCode } from "../src/world/unit-presenter";
 import { expectValidMesh } from "./support/geometry";
 import { testCharacters } from "./support/local-characters";
-import { localZoneModule } from "./support/local-zone-module";
+import { wasm } from "../src/wasm";
 import { encodeSnapshot } from "./support/wire";
 import { entitiesOf, testSnapshot } from "./support/snapshots";
 
 // The shared Rust unit presenter (#184) through the real WASM export; its models, poses and
 // effects are tested in crates/mmorpg-presentation and the native client.
-const wasm = await localZoneModule();
 
 async function joined() {
   const world = createLocalWorld(wasm, testCharacters());
@@ -29,17 +28,15 @@ describe("the shared unit presenter in the browser", () => {
   test("places every interpolated unit and hides imported units while their models load", async () => {
     const { world, projection, units } = await joined();
     const shown = world.source.shown();
-    const frame = units.frame(shown, projection, { seconds: 0, dt: 0, reducedMotion: false, barYaw: 0, look });
-    expect(frame.units.map((unit) => unit.identity).sort()).toEqual(entitiesOf(projection).map((e) => `unit-${e.kind}-${e.entityId}`).sort());
+    const frame = units.frame(shown, projection, { seconds: 0, dt: 0, reducedMotion: false, look });
+    expect(frame.units.map(({ entity }) => `unit-${entity.kind}-${entity.id}`).sort()).toEqual(entitiesOf(projection).map((e) => `unit-${e.kind}-${e.entityId}`).sort());
     expect(frame.imported).toEqual([]);
-    const viewer = frame.units.find((unit) => unit.entity.kind === "player" && unit.entity.id === projection.viewerId)!;
-    expect(viewer.body).toEqual([]);
-    expect(frame.nodes.some((node) => node.id.startsWith(`${viewer.identity}-`))).toBe(false);
+    expect(frame.nodes.some((node) => node.id.startsWith(`unit-player-${projection.viewerId}-`))).toBe(false);
     for (const node of frame.nodes) {
       if (node.geometry.kind === "mesh") { expectValidMesh(node.geometry, node.id); }
     }
     // The next frame reuses every geometry the page already holds.
-    const next = units.frame(shown, projection, { seconds: 0.1, dt: 0.1, reducedMotion: false, barYaw: 0, look });
+    const next = units.frame(shown, projection, { seconds: 0.1, dt: 0.1, reducedMotion: false, look });
     const keys = new Map(frame.nodes.map((node) => [node.geometry.kind === "mesh" ? node.geometry.resourceKey : "", node.geometry]));
     for (const node of next.nodes) {
       if (node.geometry.kind === "mesh" && keys.has(node.geometry.resourceKey)) {
@@ -51,7 +48,7 @@ describe("the shared unit presenter in the browser", () => {
   test("keeps each draw's renderer node and updates it in place from the typed layout (#1057)", async () => {
     const { world, projection, units } = await joined();
     const shown = world.source.shown();
-    const options = { dt: 0.1, reducedMotion: false, barYaw: 0, look } as const;
+    const options = { dt: 0.1, reducedMotion: false, look } as const;
     units.modelReady("Ranger", [["Idle_Loop", 2]]);
     const first = units.frame(shown, projection, { ...options, seconds: 0 });
     const nodes = new Map(first.nodes.map((node) => [node.id, node]));
@@ -75,14 +72,14 @@ describe("the shared unit presenter in the browser", () => {
     const { world, projection, units } = await joined();
     const { units: whole } = await joined();
     const shown = world.source.shown();
-    const options = { seconds: 0.25, dt: 0.1, reducedMotion: false, barYaw: 0, look } as const;
+    const options = { seconds: 0.25, dt: 0.1, reducedMotion: false, look } as const;
     const drawn = whole.frame(shown, projection, options);
     const placed = units.frame(shown, projection, { ...options, standOnly: true });
     expect(placed.nodes).toEqual([]);
     expect(placed.imported).toEqual([]);
     expect(placed.effects).toEqual([]);
     expect(placed.platforms).toEqual([]);
-    const where = (frame: typeof drawn) => frame.units.map(({ entity, identity, feet, centreY, yaw, label, record }) => ({ entity, identity, feet, centreY, yaw, label, record }));
+    const where = (frame: typeof drawn) => frame.units.map(({ entity, feet, centreY, yaw, label, record }) => ({ entity, feet, centreY, yaw, label, record }));
     expect(where(placed)).toEqual(where(drawn));
     expect(placed.kick).toEqual(drawn.kick);
     // Back to whole frames (a fallback to WebGL 2 in place), the bodies are laid out again with their geometry.
@@ -96,7 +93,7 @@ describe("the shared unit presenter in the browser", () => {
   test("a ready model is requested with its chosen clip, sword and shield and headwear", async () => {
     const { world, projection, units } = await joined();
     units.modelReady("Ranger", [["Idle_Loop", 2], ["Walk_Loop", 1], ["Jog_Fwd_Loop", 1], ["Sword_Attack", 1], ["Death01", 1], ["Idle_Shield_Loop", 1]]);
-    const frame = units.frame(world.source.shown(), projection, { seconds: 0, dt: 0, reducedMotion: false, barYaw: 0, look });
+    const frame = units.frame(world.source.shown(), projection, { seconds: 0, dt: 0, reducedMotion: false, look });
     const viewer = frame.imported.find((unit) => unit.entity.id === projection.viewerId)!;
     // The imported model itself wears the viewer's headwear (#374); no procedural hat is drawn.
     expect(viewer).toMatchObject({ kind: "Ranger", clip: "Idle_Loop", loadout: "sword-and-shield", resident: null, headwear: true, tint: null });
@@ -113,7 +110,7 @@ describe("the shared unit presenter in the browser", () => {
     const { world, projection, units } = await joined();
     units.modelReady("Ranger", [["Idle_Loop", 2], ["Walk_Loop", 1], ["Jog_Fwd_Loop", 1], ["Sword_Attack", 1], ["Death01", 1], ["Idle_Shield_Loop", 1]]);
     units.residentsReady();
-    const frame = units.frame(world.source.shown(), projection, { seconds: 0, dt: 0, reducedMotion: false, barYaw: 0, look });
+    const frame = units.frame(world.source.shown(), projection, { seconds: 0, dt: 0, reducedMotion: false, look });
     const residents = frame.imported.filter((unit) => unit.entity.kind === "npc");
     expect(residents.length).toBeGreaterThan(0);
     for (const resident of residents) {
@@ -133,7 +130,7 @@ describe("the shared unit presenter in the browser", () => {
   test("an attack press winds the viewer up until the zone answers, and abandoning lets it go (Atlas 6.6.10)", async () => {
     const { world, projection, units } = await joined();
     units.modelReady("Ranger", [["Idle_Loop", 2], ["Walk_Loop", 1], ["Jog_Fwd_Loop", 1], ["Sword_Attack", 1.5], ["Death01", 1], ["Idle_Shield_Loop", 1]]);
-    const viewerAt = (seconds: number) => units.frame(world.source.shown(), projection, { seconds, dt: 0.1, reducedMotion: false, barYaw: 0, look })
+    const viewerAt = (seconds: number) => units.frame(world.source.shown(), projection, { seconds, dt: 0.1, reducedMotion: false, look })
       .imported.find((unit) => unit.entity.id === projection.viewerId)!;
     viewerAt(0);
     units.prepare(1, 0);

@@ -21,8 +21,6 @@
 
 use mmorpg_core::{CreatureId, DiscoveryCache, ItemId};
 
-/// The discoveries' creature spawn IDs.
-pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 2_200..=2_239;
 /// The colliders generated from the sites' art.
 pub const COLLIDERS: std::ops::RangeInclusive<u32> = 65_150..=65_160;
 /// The Greyfang lookout's ladder, among [`COLLIDERS`].

@@ -19,9 +19,6 @@
 //! [`CharacterStore::commit_at_revision`] checks the expected committed revision
 //! under the same per-character lock as the lease/generation fence. The callback
 //! returns only after commit; an error rolls back its character and journal work.
-//! Failed SQL/entry updates poison the composition even when accidentally caught.
-//! Characters announced with [`CharacterStore::prefetch`] are locked and read in two
-//! statements and written in one, however many there are (#1359).
 //! A commit transport failure is uncertain and must be resolved by the journal's
 //! stable transaction identity before the host acknowledges a durable outcome.
 
@@ -59,17 +56,11 @@ impl PostgresEntries {
     /// statement and lock wait. Never migrates: a database whose schema is not
     /// this build's is refused.
     pub fn connect(url: &str, timeout: Duration) -> Result<Self, StoreError> {
-        let mut target = Target::parse(url).map_err(backend)?;
-        target.config_mut().connect_timeout(timeout);
         let mmorpg_postgres::Connection {
             mut client,
             canceller,
-        } = target.connect().map_err(backend)?;
-        let millis = timeout.as_millis().max(1);
-        client
-            .batch_execute(&format!(
-                "SET statement_timeout = {millis}; SET lock_timeout = {millis}"
-            ))
+        } = Target::parse(url)
+            .and_then(|target| target.connect_bounded(timeout))
             .map_err(backend)?;
         mmorpg_postgres::require_schema(&mut client, "mmorpg_characters", SCHEMA_VERSION)
             .map_err(backend)?;

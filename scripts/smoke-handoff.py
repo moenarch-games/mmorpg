@@ -20,7 +20,6 @@ it connects where the directory publishes its character and resolves every desti
 The route service reads through a login holding only `mmorpg_zone_routes`.
 """
 import argparse
-import json
 import os
 from pathlib import Path
 import socket
@@ -28,28 +27,10 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.error
-import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-from harness import POSTGRES_IMAGE, ROOT, free_port, host_env, postgres_port
-
-
-def wait_ready(process, status_port, name):
-    deadline = time.monotonic() + 60
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    while True:
-        if process.poll() is not None:
-            raise RuntimeError(f"{name} exited before readiness")
-        try:
-            with opener.open(f"http://127.0.0.1:{status_port}/readyz", timeout=0.5) as response:
-                if response.status == 200:
-                    return
-        except (urllib.error.URLError, TimeoutError, ConnectionError):
-            pass  # Not ready yet during bounded startup.
-        if time.monotonic() >= deadline:
-            raise TimeoutError(f"{name} never became ready")
-        time.sleep(0.1)
+from harness import (POSTGRES_IMAGE, ROOT, debug_directory, free_port, host_env, localhost_certificate, migrate,
+                     postgres_port, stop_process, wait_postgres, wait_ready)
 
 
 SERVING_LOGIN = "mmorpg_handoff"
@@ -94,14 +75,7 @@ def start_postgres(tls_directory):
         "-v", f"{tls_directory}:/tls:ro", *postgres_port(port),
         "--entrypoint", "bash", POSTGRES_IMAGE, "-c", start,
     ], text=True, timeout=300).strip()
-    deadline = time.monotonic() + 60
-    while subprocess.run(
-        ["docker", "exec", container, "pg_isready", "-U", "postgres", "-d", "mmorpg", "-h", "127.0.0.1"],
-        capture_output=True, timeout=10,
-    ).returncode != 0:
-        if time.monotonic() >= deadline:
-            raise TimeoutError("PostgreSQL never became ready")
-        time.sleep(0.2)
+    wait_postgres(container)
     return port, container
 
 
@@ -110,19 +84,6 @@ def psql(container, statement):
         "docker", "exec", container, "psql", "-U", "postgres", "-d", "mmorpg", "-v", "ON_ERROR_STOP=1",
         "-tA", "-c", statement,
     ], text=True, timeout=30).strip()
-
-
-def migrate(binaries, suffix, root, url, directory):
-    """The explicit migration step, before any host serves."""
-    environment = {key: value for key, value in os.environ.items() if not key.startswith("MMORPG_")}
-    environment.update(MMORPG_PERSISTENCE_MODE="migrate", MMORPG_MIGRATION_DATABASE_URL=url)
-    log = directory / "migrate.log"
-    with log.open("w") as output:
-        result = subprocess.run([str(binaries / f"mmorpg-zone-host{suffix}")], cwd=root, env=environment,
-                                stdout=output, stderr=output, timeout=120)
-    if result.returncode != 0:
-        print(f"--- migrate ---\n{log.read_text()}")
-        raise RuntimeError("migration failed")
 
 
 def main():
@@ -136,31 +97,23 @@ def main():
         "cargo", "build", "--locked", "-p", "mmorpg-client", "-p", "mmorpg-game-server",
         "--features", "mmorpg-game-server/postgres",
     ], cwd=root, check=True, timeout=1800)
-    metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"], cwd=root, timeout=30))
     suffix = ".exe" if os.name == "nt" else ""
-    binaries = Path(metadata["target_directory"]) / "debug"
+    binaries = debug_directory()
     container = None
     processes = []
     with tempfile.TemporaryDirectory(prefix="mmorpg-handoff-") as temporary:
         directory = Path(temporary)
         try:
-            certificate = directory / "cert.pem"
-            key = directory / "key.pem"
-            subprocess.run([
-                "openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
-                "-keyout", str(key), "-out", str(certificate), "-sha256", "-days", "10", "-nodes",
-                "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1",
-            ], check=True, capture_output=True, timeout=15)
-            key.chmod(0o600)
+            certificate, key = localhost_certificate(directory)
             if args.database_url is not None:
                 url = args.database_url
                 routes_url = url
-                migrate(binaries, suffix, root, url, directory)
+                migrate(binaries / f"mmorpg-zone-host{suffix}", url)
             else:
                 authority = database_certificates(directory / "database")
                 port, container = start_postgres(directory / "database")
                 tls = f"sslmode=verify-full&sslrootcert={authority}"
-                migrate(binaries, suffix, root, f"postgres://postgres:smoke@127.0.0.1:{port}/mmorpg?{tls}", directory)
+                migrate(binaries / f"mmorpg-zone-host{suffix}", f"postgres://postgres:smoke@127.0.0.1:{port}/mmorpg?{tls}")
                 # The serving login holds the serving roles only: no rights to change schemas. The
                 # hosts are durable (#1139): zone grants and journals besides the characters.
                 psql(container, f"CREATE ROLE {SERVING_LOGIN} LOGIN PASSWORD 'serve' "
@@ -227,12 +180,7 @@ def main():
             raise
         finally:
             for _, process, log in processes:
-                process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=5)
+                stop_process(process, 5)
                 log.close()
             if container is not None:
                 subprocess.run(["docker", "stop", container], capture_output=True, timeout=60)

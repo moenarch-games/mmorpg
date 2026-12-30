@@ -23,7 +23,7 @@
 //! alpha is [`OVERLAY_ALPHA`], below the cut-off, and its vertex alpha the weight divided by it,
 //! so the main pass still cuts at `weight × height alpha` while every shadow texel is cut away.
 use crate::colour::{mix, rgb, shade};
-use crate::geometry::{Geometry, V, metres, metres_of, norm, overlaps};
+use crate::geometry::{Geometry, V, cross, dot, metres, metres_of, norm, overlaps, sub};
 use crate::terrain::{SampleNormals, ground_biomes, height, noise, surface};
 use mmorpg_greyhaven::greyhaven_vale::brook;
 use mmorpg_scenery::{Biome, Scenery, TerrainGrid};
@@ -139,7 +139,7 @@ impl Ground {
 /// Ground meshes by draw, in draw order.
 pub(crate) type Layers = BTreeMap<Ground, Geometry>;
 
-fn smoothstep(lo: f64, hi: f64, v: f64) -> f64 {
+pub(crate) fn smoothstep(lo: f64, hi: f64, v: f64) -> f64 {
     let t = ((v - lo) / (hi - lo)).clamp(0., 1.);
     t * t * (3. - 2. * t)
 }
@@ -189,18 +189,10 @@ pub(crate) fn lake_bed_ground(depth: f64, x: f64, z: f64) -> (Layer, u32) {
 /// The tangent along `u` for a vertex with normal `n` whose texture `u` and `v` run along
 /// `du` and `dv`: Gram-Schmidt onto the surface, with MikkTSpace's bitangent sign.
 fn tangent(n: V, du: V, dv: V) -> [f64; 4] {
-    let d = n[0] * du[0] + n[1] * du[1] + n[2] * du[2];
+    let d = dot(n, du);
     let t = norm([du[0] - n[0] * d, du[1] - n[1] * d, du[2] - n[2] * d]);
-    let b = [
-        n[1] * t[2] - n[2] * t[1],
-        n[2] * t[0] - n[0] * t[2],
-        n[0] * t[1] - n[1] * t[0],
-    ];
-    let sign = if b[0] * dv[0] + b[1] * dv[1] + b[2] * dv[2] < 0. {
-        -1.
-    } else {
-        1.
-    };
+    let b = cross(n, t);
+    let sign = if dot(b, dv) < 0. { -1. } else { 1. };
     [t[0], t[1], t[2], sign]
 }
 
@@ -434,8 +426,7 @@ impl Weights {
 fn blur(g: &TerrainGrid, field: &[f64], radius: isize) -> Vec<f64> {
     let (columns, rows) = (g.columns as isize, g.rows as isize);
     let taps = (2 * radius + 1) as f64;
-    // Row by row, each sum in tap order (#855: the same sums as per sample with its grid
-    // position divided out, at a fraction of the cost).
+    // Row by row, each sum in tap order: the results equal the per-sample sums (#855).
     let mut across = vec![0.; field.len()];
     for r in 0..rows {
         let row = &field[(r * columns) as usize..((r + 1) * columns) as usize];
@@ -474,10 +465,6 @@ pub(crate) fn weights(s: &Scenery, g: &TerrainGrid) -> Weights {
     let count = g.columns * g.rows;
     let grounds = ground_biomes(g);
     let step = metres(g.step);
-    let position = |i: usize| {
-        let [x, z] = g.index_xz(i);
-        (x, z)
-    };
     let raw: Vec<f64> = (0..count)
         .map(|i| {
             let (c, r) = ((i % g.columns) as isize, (i / g.columns) as isize);
@@ -523,9 +510,8 @@ pub(crate) fn weights(s: &Scenery, g: &TerrainGrid) -> Weights {
     let mut layers: [Vec<f64>; OVERLAYS.len()] = std::array::from_fn(|_| vec![0.; count]);
     let mut colors: [Vec<u32>; OVERLAYS.len()] = std::array::from_fn(|_| vec![0; count]);
     for i in 0..count {
-        let (ux, uz) = position(i);
+        let [ux, uz] = g.index_xz(i);
         let (x, z) = (metres(ux), metres(uz));
-        // Breakup at two scales so no edge follows the 4 m grid.
         let breakup = breakup(x, z);
         // Shores, mud and sand reach no farther than 12 m from water (#855).
         let water = s.water_distance_within([ux, uz], 1_200);
@@ -561,8 +547,7 @@ pub(crate) fn weights(s: &Scenery, g: &TerrainGrid) -> Weights {
         } else {
             0.
         });
-        // Exposed soil and washed grit break up the brook slice's flat turf. These
-        // reuse existing masked layers; roads and physical support remain unchanged.
+        // Exposed soil and washed grit break up the brook slice's flat turf.
         let brook_slice = s.greyhaven() && (-54. ..40.).contains(&x) && (12. ..65.).contains(&z);
         let wash = if brook_slice {
             smoothstep(0.48, 0.76, noise(x + z * 0.35, z, 4.5, 51398.))
@@ -571,9 +556,7 @@ pub(crate) fn weights(s: &Scenery, g: &TerrainGrid) -> Weights {
             0.
         };
         let gravel = gravel.max(wash * 0.92);
-        // Leaf litter under the woods, the heart's and the region's designed forests (#816)
-        // alike: its texture is turned off the grid (`Projection::Turned`), so its repeat no
-        // longer reads as stripes.
+        // Leaf litter under the heart's and the region's designed forests alike (#816).
         let forest = smoothstep(0.3, 0.7, woods[i] + 0.45 * breakup);
         let mud = if shore > 0. {
             (1. - smoothstep(2., 6.5, shore + 3.5 * breakup)).max(if marsh {
@@ -733,21 +716,14 @@ impl Projection {
 pub(crate) fn coarse_rock_face(g: &mut Geometry, points: [V; 3], normals: [V; 3], colors: [V; 3]) {
     let first = g.p.len() as u32;
     let [p, q, r] = points;
-    let u: V = std::array::from_fn(|axis| q[axis] - p[axis]);
-    let v: V = std::array::from_fn(|axis| r[axis] - p[axis]);
-    let face = norm([
-        u[1] * v[2] - u[2] * v[1],
-        u[2] * v[0] - u[0] * v[2],
-        u[0] * v[1] - u[1] * v[0],
-    ]);
+    let face = norm(cross(sub(q, p), sub(r, p)));
     let (du, dv) = Projection::of(Layer::Rock, [face; 3]).axes();
     let tile = Layer::Rock.tile_metres();
     g.p.extend(points);
     g.n.extend(normals);
     g.colors.extend(colors);
     for (p, n) in points.into_iter().zip(normals) {
-        let dot = |d: V| p[0] * d[0] + p[1] * d[1] + p[2] * d[2];
-        g.uv.push([dot(du) / tile, dot(dv) / tile]);
+        g.uv.push([dot(p, du) / tile, dot(p, dv) / tile]);
         g.tangents.push(tangent(n, du, dv));
     }
     g.indices.extend([first, first + 1, first + 2]);

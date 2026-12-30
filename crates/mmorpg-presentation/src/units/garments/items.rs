@@ -723,17 +723,6 @@ pub const DROP_STEEL: &[ZoneLook] = &[
     look("metal", "steel", "steel"),
 ];
 
-/// The plate drops in hammered iron over russet wool and black leather (`drop.iron`).
-pub const DROP_IRON: &[ZoneLook] = &[
-    look("cloth", "wool", "russet"),
-    look("trim", "wool", "charcoal"),
-    look("lining", "linen", "linen"),
-    look("patch", "wool", "russet"),
-    look("leather", "leather.dark", "black"),
-    look("sole", "leather.dark", "black"),
-    look("metal", "iron", "iron"),
-];
-
 /// The plate drops in blackened steel over woad wool (`drop.blackened`).
 pub const DROP_BLACKENED: &[ZoneLook] = &[
     look("cloth", "wool.fine", "woad"),

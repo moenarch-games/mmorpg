@@ -21,20 +21,9 @@ pub const EVIDENCE_HEIGHT_UNITS: i32 = 200;
 /// The widest reach content may give a spot: 5 m, as far as a quest giver's.
 pub const MAX_EVIDENCE_REACH_UNITS: i32 = crate::QUEST_REACH_UNITS;
 
-/// Stable evidence identity within one content revision; `0` names none.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct EvidenceId(u32);
-
-impl EvidenceId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
-
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
+sim_foundation::id_newtypes! {
+    /// Stable evidence identity within one content revision; `0` names none.
+    pub struct EvidenceId;
 }
 
 /// One authored piece of quest evidence (#1019).

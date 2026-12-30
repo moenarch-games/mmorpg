@@ -31,19 +31,7 @@ fn content(at: [i32; 2], facing: u16, aggressive: bool) -> Arc<ZoneContent> {
         facing,
         ..arena::spawn(1, WOLF, at)
     };
-    Arc::new(
-        ZoneContent::new(
-            arena::ground(),
-            Default::default(),
-            vec![template],
-            vec![spawn],
-            vec![],
-            arena::GRAVEYARD,
-        )
-        .unwrap()
-        .with_creature_abilities(Default::default())
-        .unwrap(),
-    )
+    support::classes::arena(vec![template], vec![spawn])
 }
 
 fn zone(content: Arc<ZoneContent>) -> ZoneSimulation {

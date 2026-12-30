@@ -1,3 +1,5 @@
+import { node } from "../dom";
+
 /**
  * The dev feel panel (#1763): F6 in a dev build (or with `?feel`) opens every movement and combat feel knob of
  * `content/feel/movement.json` and `content/feel/combat.json`, while the page hosts the world itself (the local world,
@@ -31,13 +33,6 @@ export interface FeelModel {
   edited(): boolean;
   texts(): string;
   saved(): void;
-}
-
-function node<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]):
-  HTMLElementTagNameMap[K] {
-  const made = Object.assign(document.createElement(tag), props);
-  made.append(...children);
-  return made;
 }
 
 /** A knob's value as it reads: milliseconds whole, metres and decibels to two places. */

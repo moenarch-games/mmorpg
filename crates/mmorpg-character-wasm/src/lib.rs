@@ -81,6 +81,45 @@ pub fn committed_area(entries: &CharacterEntries, character: &str) -> Result<Opt
     }))
 }
 
+/// The items in `equipment` as JSON rows of `slot` and `name`, in slot order.
+fn worn_items(equipment: &[Option<mmorpg_core::ItemId>]) -> String {
+    let rows: Vec<_> = equipment
+        .iter()
+        .flatten()
+        .filter_map(|&item| {
+            let template = mmorpg_core::item_template(item)?;
+            Some(serde_json::json!({
+                "slot": mmorpg_client_model::items::slot_title(template.slot?),
+                "name": template.name,
+            }))
+        })
+        .collect();
+    serde_json::Value::from(rows).to_string()
+}
+
+/// What a stored character wears ([`worn_items`]), or `undefined` if it was never stored.
+#[wasm_bindgen(js_name = committedEquipment)]
+pub fn committed_equipment(
+    entries: &CharacterEntries,
+    character: &str,
+) -> Result<Option<String>, JsError> {
+    let id = character_id(character)?;
+    store(entries)
+        .committed(&id)
+        .map(|committed| committed.map(|committed| worn_items(committed.record.equipment.slots())))
+        .map_err(|error| JsError::new(&error.to_string()))
+}
+
+/// What a new character of `class` enters with ([`worn_items`]).
+#[wasm_bindgen(js_name = starterEquipment)]
+pub fn starter_equipment(class: u8) -> Result<String, JsError> {
+    let class = mmorpg_core::PlayerClass::from_code(class)
+        .ok_or_else(|| JsError::new(&format!("no class {class}")))?;
+    mmorpg_greyhaven::greyhaven_vale::install();
+    let kit: Vec<_> = mmorpg_core::class_starter_items(class).map(Some).collect();
+    Ok(worn_items(&kit))
+}
+
 /// The physique layout (#634, #1370) for the picker, as JSON: the fixed-point scale and neutral
 /// value and the eleven values in canonical order (`key`, `cosmetic`). Only the cosmetic morphs
 /// are player choices; the retired ones are held neutral. All of it is `mmorpg-core`'s; the page
@@ -304,17 +343,6 @@ pub fn face_look(descriptor: &str, detail: &str) -> Result<String, JsError> {
     .to_string())
 }
 
-/// The editable look of appearance bytes (#1372), as the page's save holds it: the face detail
-/// JSON `appearanceFromSave` reads back (`skinTone`, `iris`, `age`, `controls`, `marks`).
-///
-/// # Errors
-///
-/// For bytes that are not an appearance.
-#[wasm_bindgen(js_name = faceDetailOf)]
-pub fn face_detail_of(look: &[u8]) -> Result<String, JsError> {
-    Ok(detail_save(&appearance(look)?).to_string())
-}
-
 /// The creator's shared layout (#1374, `mmorpg_client_model::creator::layout`): its six groups in
 /// order with their headings, hints and preview framing, and the group of each part, face
 /// feature and descriptor control group, so the page groups its Appearance section as the
@@ -329,7 +357,7 @@ pub fn creator_model() -> String {
 /// `humanoid-appearance` `descriptor` JSON and `seed` (#1374, the shared
 /// `units::creator::random_look`: only what the body offers), in the page's save shape: `hair`,
 /// `hairColor`, `face` (feature id to option id), `facialHair`, `facialHairColor` (`hair` follows
-/// the hair), `detail` ([`face_detail_of`]'s) and `physique` (the eleven fixed-point values).
+/// the hair), `detail` (`detail_save`'s) and `physique` (the eleven fixed-point values).
 ///
 /// # Errors
 ///
@@ -385,24 +413,6 @@ fn detail_save(look: &mmorpg_core::Appearance) -> serde_json::Value {
         "controls": controls,
         "marks": marks,
     })
-}
-
-/// The committed look of a stored character as appearance bytes, or `undefined` if it was never
-/// stored (#1371).
-#[wasm_bindgen(js_name = committedAppearance)]
-pub fn committed_appearance(
-    entries: &CharacterEntries,
-    character: &str,
-) -> Result<Option<Vec<u8>>, JsError> {
-    let id = character_id(character)?;
-    store(entries)
-        .committed(&id)
-        .map(|committed| {
-            committed.map(|committed| {
-                mmorpg_protocol::encode_appearance_bytes(&committed.record.appearance.cosmetic())
-            })
-        })
-        .map_err(|error| JsError::new(&error.to_string()))
 }
 
 /// Saves the editor's look `look` (appearance bytes) to a stored character outside any zone,

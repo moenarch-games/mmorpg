@@ -135,7 +135,7 @@ impl Foe {
             (
                 "Hit",
                 117,
-                8. * (1. - f32::from(self.flinch) / f32::from(crate::foe::FLINCH_TICKS))
+                8. * (1. - f32::from(self.flinch) / f32::from(crate::fighter::FLINCH_TICKS))
                     .clamp(0., 1.),
             )
         } else if self.moving > 0.05 {

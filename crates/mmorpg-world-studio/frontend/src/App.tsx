@@ -5,7 +5,7 @@ import { SiteReview } from "./SiteReview";
 import { lngLatToWorld, metresPerPixel, selectionAround, worldToLngLat, type Selection } from "./world";
 
 type Job = { id: number; label: string; status: "queued" | "running" | "finished" | "failed"; log: string[] };
-type Export = { id: string; name: string; selection: Selection; state: "rendering" | "ready" | "failed" };
+type Export = { id: string; selection: Selection; state: "rendering" | "ready" | "failed" };
 type Report = {
   height: { changed: number; skippedLocked: number; lowestMetres: number; highestMetres: number };
   biome: { changed: number };
@@ -17,7 +17,6 @@ type Edit = {
   report: Report | null;
   branch: string | null;
   worktree: string | null;
-  prompt: string | null;
 };
 type State = { tilesReady: boolean; jobs: Job[]; exports: Export[]; edits: Edit[] };
 

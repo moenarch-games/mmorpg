@@ -15,19 +15,9 @@
 
 use crate::ZoneError;
 
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct PlatformId(u32);
-
-impl PlatformId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
-
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
+sim_foundation::id_newtypes! {
+    #[derive(Default)]
+    pub struct PlatformId;
 }
 
 /// One authored platform: its physics body (in the static collider namespace), its box and

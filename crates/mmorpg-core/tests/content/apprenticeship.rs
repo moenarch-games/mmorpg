@@ -159,15 +159,7 @@ fn broken_patrol_requires_the_recruits_actual_rush_and_knockback() {
     me.ticks(10);
     me.change(|_| {});
     me.ticks(72);
-    let at = me
-        .zone
-        .snapshot()
-        .unwrap()
-        .creatures
-        .iter()
-        .find(|c| c.creature_id == ROAD_RAIDER)
-        .unwrap()
-        .position;
+    let at = me.creature(ROAD_RAIDER).position;
     assert!(
         (at[0] - GUARD_AT[0] as f32).hypot(at[2] - GUARD_AT[1] as f32) > 300.0,
         "raider: {at:?}"
@@ -249,13 +241,7 @@ fn courtyard_rage_and_strike_are_earned_before_the_marshal_teaches_the_technique
 
 impl Recruit {
     fn creature(&self, id: CreatureId) -> mmorpg_core::CanonicalCreatureSnapshot {
-        self.zone
-            .snapshot()
-            .unwrap()
-            .creatures
-            .into_iter()
-            .find(|c| c.creature_id == id)
-            .unwrap()
+        crate::support::creature(&self.zone, id)
     }
 
     fn swing(&mut self, id: CreatureId) {
@@ -332,11 +318,7 @@ fn the_scouts_horn_can_be_interrupted_after_an_abandoned_lesson() {
     me.stand([3_550, 2_500]);
     // Rage for the bash comes without blows: a critical one staggers the scout out of the call
     // it began (#1627), and an interrupted call is put off for its whole cooldown.
-    let mut state = me.zone.snapshot().unwrap();
-    for player in &mut state.players {
-        player.combat.abilities.resource = 100;
-    }
-    me.zone = ZoneSimulation::from_snapshot(state, Arc::clone(me.zone.content())).unwrap();
+    me.change(|state| state.players[0].combat.abilities.resource = 100);
     // Sitting out an uninterrupted call is ordinary combat. The provoking blow lands before
     // the call begins.
     me.swing(SCOUT);

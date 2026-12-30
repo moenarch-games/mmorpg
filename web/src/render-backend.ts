@@ -16,14 +16,14 @@ export type RendererPreference = "auto" | "webgpu" | "webgl2";
  * opt-in (`?renderer=auto` or `?renderer=webgpu`) until its world has the three.js client's whole gameplay
  * presentation, then this becomes `auto`.
  */
-export const DEFAULT_RENDERER: RendererPreference = "webgl2";
+const DEFAULT_RENDERER: RendererPreference = "webgl2";
 
 const PREFERENCES: readonly RendererPreference[] = ["auto", "webgpu", "webgl2"];
 
 /** The address's `?renderer=`; anything else is the default, so a mistyped value still starts the game. */
-export function rendererPreference(search: string, fallback: RendererPreference = DEFAULT_RENDERER): RendererPreference {
+export function rendererPreference(search: string): RendererPreference {
   const named = new URLSearchParams(search).get("renderer")?.toLowerCase();
-  return PREFERENCES.find((preference) => preference === named) ?? fallback;
+  return PREFERENCES.find((preference) => preference === named) ?? DEFAULT_RENDERER;
 }
 
 /** The backends a preference tries, in order. */

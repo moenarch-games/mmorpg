@@ -1,9 +1,11 @@
-// Compose and try on (#1541), apart from three.js so they are tested directly: which look a figure
+// Compose and try on (#1541), apart from the drawn scene so they are tested directly: which look a figure
 // part belongs to, where each other part of it comes from (its own candidate, or the accepted
 // release), which part level a pane draws, which catalogue items fit each socket and the exact
 // transform an item rides its socket by. The game supplies all of it in its geometry export's
 // `catalogue` (docs/GAMEPLAY_GEOMETRY_EXPORT.md); the studio interprets nothing else. Choices here
 // are viewer state only: they never touch the candidate, its review identity or a decision.
+
+import * as THREE from "three";
 
 // ---------------------------------------------------------------------------------------------
 // The game's catalogue
@@ -160,49 +162,19 @@ export function heldScale(figure: FigureEntry, socket: CatalogueSocket): number 
   return accepts.includes("armor") || accepts.includes("hair") ? 1 : figure.heldItemScale;
 }
 
-/** A column-major 4×4 matrix. */
-export type Mat4 = number[];
-
-export function trs(t: readonly number[], q: readonly number[], s = 1): Mat4 {
-  const [x, y, z, w] = q;
-  const xx = x * x, yy = y * y, zz = z * z, xy = x * y, xz = x * z, yz = y * z, wx = w * x, wy = w * y, wz = w * z;
-  return [
-    (1 - 2 * (yy + zz)) * s, 2 * (xy + wz) * s, 2 * (xz - wy) * s, 0,
-    2 * (xy - wz) * s, (1 - 2 * (xx + zz)) * s, 2 * (yz + wx) * s, 0,
-    2 * (xz + wy) * s, 2 * (yz - wx) * s, (1 - 2 * (xx + yy)) * s, 0,
-    t[0], t[1], t[2], 1,
-  ];
-}
-
-export function multiply(a: Mat4, b: Mat4): Mat4 {
-  const out = new Array<number>(16).fill(0);
-  for (let column = 0; column < 4; column++) {
-    for (let row = 0; row < 4; row++) {
-      let sum = 0;
-      for (let k = 0; k < 4; k++) { sum += a[k * 4 + row] * b[column * 4 + k]; }
-      out[column * 4 + row] = sum;
-    }
-  }
-  return out;
-}
-
-/** The inverse of a rigid frame (rotation and translation). */
-export function inverseRigid(t: readonly number[], q: readonly number[]): Mat4 {
-  const conjugate = [-q[0], -q[1], -q[2], q[3]];
-  const r = trs([0, 0, 0], conjugate);
-  const p = [-(r[0] * t[0] + r[4] * t[1] + r[8] * t[2]), -(r[1] * t[0] + r[5] * t[1] + r[9] * t[2]), -(r[2] * t[0] + r[6] * t[1] + r[10] * t[2])];
-  return trs(p, conjugate);
-}
+const frameMatrix = (frame: { translation: Vec3; rotation: Quat }, scale = 1) =>
+  new THREE.Matrix4().compose(new THREE.Vector3(...frame.translation), new THREE.Quaternion(...frame.rotation), new THREE.Vector3(scale, scale, scale));
 
 /**
  * The item's transform in its socket's joint frame, as both clients attach socket items: the socket's offset, the held
  * scale about the grip, then the item moved so its attach frame (`grip`) lands on the socket.
  */
-export function attachMatrix(figure: FigureEntry, socket: CatalogueSocket, item: CatalogueItem): Mat4 {
+export function attachMatrix(figure: FigureEntry, socket: CatalogueSocket, item: CatalogueItem): number[] {
   const frameName = socket.attachFrame ?? "grip";
   const frame = item.frames.find((each) => each.name === frameName);
-  const grip = frame ? inverseRigid(frame.translation, frame.rotation) : trs([0, 0, 0], [0, 0, 0, 1]);
-  return multiply(trs(socket.translation, socket.rotation, heldScale(figure, socket)), grip);
+  const matrix = frameMatrix(socket, heldScale(figure, socket));
+  if (frame) { matrix.multiply(frameMatrix(frame).invert()); }
+  return matrix.elements;
 }
 
 /** The try-on choices of a look's class loadout: its dressed items on their sockets, where the figure has them. */

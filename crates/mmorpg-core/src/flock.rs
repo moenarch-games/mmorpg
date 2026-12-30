@@ -260,8 +260,7 @@ impl ZoneSimulation {
                 crate::CREATURE_WALK_SPEED_SUBUNITS_PER_TICK,
             )
         } else {
-            let health = state.flock.clone();
-            match self.nearest_sheep(&health, here)? {
+            match self.nearest_sheep(watch, &state.flock, here)? {
                 Some((_, at)) => (
                     at,
                     BITE_STOP_UNITS,
@@ -288,12 +287,10 @@ impl ZoneSimulation {
     /// first in flock order on a tie: its index and feet.
     fn nearest_sheep(
         &self,
+        watch: &HedgeWatch,
         health: &[u32],
         here: [i32; 2],
     ) -> Result<Option<(usize, [i32; 2])>, ZoneError> {
-        let Some(watch) = self.content.watch() else {
-            return Ok(None);
-        };
         let mut nearest: Option<(i64, usize, [i32; 2])> = None;
         for (index, (&sheep, &health)) in watch.flock.iter().zip(health).enumerate() {
             if health == 0 {
@@ -325,18 +322,15 @@ impl ZoneSimulation {
     /// One stray's step: see the module documentation.
     fn advance_stray(&mut self, stray: &Stray, now: u64) -> Result<(), ZoneError> {
         let npc = stray.npc;
-        let post = self
+        let definition = self
             .content
             .npc(npc)
-            .map(|definition| definition.position)
             .ok_or_else(|| ZoneError::new("stray npc is missing"))?;
+        let post = definition.position;
         let mut state = self.strays.get(&npc).cloned().unwrap_or(StrayState {
             npc,
             position: post,
-            facing: self
-                .content
-                .npc(npc)
-                .map_or(0, |definition| definition.facing),
+            facing: definition.facing,
             velocity: [0, 0],
             driver: None,
             still: 0,
@@ -513,7 +507,7 @@ impl ZoneSimulation {
             if !ready {
                 continue;
             }
-            let Some((sheep, feet)) = self.nearest_sheep(&state.flock, here)? else {
+            let Some((sheep, feet)) = self.nearest_sheep(watch, &state.flock, here)? else {
                 continue;
             };
             if xz_distance(here, feet) > i64::from(BITE_REACH_UNITS) {

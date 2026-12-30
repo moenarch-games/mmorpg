@@ -3,7 +3,7 @@ import { FrameRate } from "../src/world/debug-overlay";
 
 describe("frame rate", () => {
   test("measures frames per second over a sliding window", () => {
-    const rate = new FrameRate(1_000);
+    const rate = new FrameRate();
     expect(rate.fps).toBe(0);
     for (let frame = 0; frame <= 120; frame += 1) {
       rate.sample(frame * 20);

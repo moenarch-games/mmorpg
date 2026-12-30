@@ -6,10 +6,9 @@ use crate::support;
 use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
-use mmorpg_core::{
-    EntityRef, ErrorCode, SummonedTerrainKind, ZoneCommand, ZoneContent, ZoneId, ZoneSimulation,
-};
+use mmorpg_core::{EntityRef, ErrorCode, SummonedTerrainKind, ZoneContent, ZoneSimulation};
 use support::arena::{self, BOAR};
+use support::solo::{Solo, solo};
 
 const ARCANIST: u8 = 2;
 const NORTH: u16 = 0;
@@ -30,60 +29,23 @@ fn content(boar_z: i32) -> Arc<ZoneContent> {
     )
 }
 
-struct Arcanist {
-    zone: ZoneSimulation,
-    sequence: u32,
-}
+solo!(Arcanist);
 
 impl Arcanist {
     fn new(boar_z: i32) -> Self {
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(9), content(boar_z)).unwrap();
-        zone.add_player(1).unwrap();
-        let zone = support::classes::at_level(zone, 1, 8);
-        let mut arcanist = Self { zone, sequence: 0 };
-        arcanist.send(ZoneCommand::ChooseClass {
-            class: ARCANIST,
-            sex: 0,
-        });
-        arcanist.send(arena::stand(NORTH));
-        arcanist.ticks(1);
-        arcanist
-    }
-
-    fn send(&mut self, command: ZoneCommand) {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
-    }
-
-    fn ticks(&mut self, count: u32) {
-        for _ in 0..count {
-            self.zone.advance_tick().unwrap();
-        }
+        Self(Solo::hero(content(boar_z), ARCANIST, 8, None, NORTH))
     }
 
     fn cast(&mut self, ability: mmorpg_core::AbilityId) -> Vec<ErrorCode> {
         // Any earlier global cooldown has run out by now.
         self.ticks(u32::from(mmorpg_core::GLOBAL_COOLDOWN_TICKS) + 1);
-        self.send(ZoneCommand::UseAbility {
-            ability: ability.get(),
-            target: None,
-            facing: None,
-        });
-        self.zone.advance_tick().unwrap();
+        self.use_ability(ability, None);
+        self.tick();
         self.errors()
     }
 
     fn errors(&self) -> Vec<ErrorCode> {
-        self.zone
-            .snapshot_for_player(1)
-            .unwrap()
-            .events
-            .iter()
-            .filter_map(|event| match event {
-                mmorpg_core::ZoneEvent::Error { code, .. } => Some(*code),
-                _ => None,
-            })
-            .collect()
+        support::refusals(&self.zone, 1)
     }
 
     fn z(&self) -> i32 {
@@ -147,7 +109,7 @@ fn a_wall_blocks_walking_a_shot_and_sight() {
         state.players[0].combat.abilities.resource = 100;
     });
     assert_eq!(caster.cast(ids::FIREBOLT), []);
-    caster.ticks(mmorpg_core::golden::t30(150) as _);
+    caster.ticks(mmorpg_core::golden::t30(150));
     assert_eq!(
         caster.walls()[0].health,
         start - mmorpg_core::PROJECTILE_SUMMONED_DAMAGE,
@@ -182,7 +144,7 @@ fn a_destroyed_or_expired_wall_stops_blocking() {
         state.players[0].combat.abilities.resource = 100;
     });
     assert_eq!(caster.cast(ids::FIREBOLT), []);
-    caster.ticks(mmorpg_core::golden::t30(150) as _);
+    caster.ticks(mmorpg_core::golden::t30(150));
     assert!(caster.walls().is_empty(), "the shot destroyed it");
     caster.walk_north(mmorpg_core::golden::t30(120) as _);
     let z = caster.z();
@@ -241,7 +203,7 @@ fn recasting_replaces_the_callers_own_wall() {
     let mut caster = Arcanist::new(2_000);
     assert_eq!(caster.cast(ids::EARTH_PILLAR), []);
     let first = caster.walls()[0].id;
-    caster.ticks(mmorpg_core::golden::t30(390) as _);
+    caster.ticks(mmorpg_core::golden::t30(390));
     caster.restored(|state| {
         state.players[0].combat.abilities.resource = 100;
     });

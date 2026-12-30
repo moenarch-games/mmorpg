@@ -72,11 +72,6 @@ impl ManagedWorld {
         })
     }
 
-    #[must_use]
-    pub fn invitations(&self) -> Option<&Invitations> {
-        self.invitations.as_ref()
-    }
-
     pub fn status(&self) -> ShareStatus {
         let mut status = self
             .shared

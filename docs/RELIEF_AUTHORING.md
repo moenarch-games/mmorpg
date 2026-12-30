@@ -82,20 +82,11 @@ exercise zero/full interior coverage and reject invalid pins/calibration.
 Pages CI checks out the exact producer, reproduces both saved packages and
 runs these cases. The accepted grass selection is unchanged.
 
-Writes stage and verify the complete generated output set before replacing
-changed files with atomic same-filesystem renames. Identical files retain
-their inode and timestamp. The manifest is replaced last, and a caught
-replacement error rolls back files already replaced. An interruption between
-file replacements can leave a mixed generation; `--check` detects it and a
-successful `--write` reconciles it. Individual durable files are never partially
-written.
-
 ## Shared client consumption
 
-The adapter also emits `flattened.heights.rs` and `source.heights.rs`, including
-the field's exact origin, step, dimensions and signed-centimetre samples. The
-first is compiled into shared scenery; the second supplies the independent
-original-capture regression in tests. No JSON parser or asset-tooling operation
+The adapter also emits `flattened.heights.rs`, including the field's exact
+origin, step, dimensions and signed-centimetre samples. It is compiled into
+shared scenery. No JSON parser or asset-tooling operation
 runs in either client.
 
 `Scenery::height_at` samples this field inside its inclusive Outpost footprint
@@ -114,8 +105,8 @@ half-metre field changes 4,517 nodes; the scenery regression checksum becomes
 remains content revision 4, fingerprint `5738a86de795e940`, snapshot v7/command v2.
 
 The debug `relief` and `hub` camera poses show the plaza, road and building
-approaches without moving the character. Browser acceptance records screenshots
-and scene-work/flat-approach evidence under `artifacts/browser/outpost-relief-*`.
+approaches without moving the character. Browser acceptance saves them as
+`artifacts/browser/viewpoint-relief.png` and `viewpoint-hub.png`.
 Native smoke explicitly renders the same poses on the GPU; setting
 `MMORPG_SMOKE_FRAME_DIR` saves their PPM frames. Tests verify every source and
 selected node, shared WASM/grid consumption, unchanged surrounding scenery,

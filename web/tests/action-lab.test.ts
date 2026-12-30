@@ -5,10 +5,8 @@ import {
   type Inspection,
 } from "../src/world/action-lab";
 import { scenarioChoice, ScenarioSource } from "../src/world/scenario-source";
-import { localZoneModule } from "./support/local-zone-module";
+import { wasm } from "../src/wasm";
 
-// Builds crates/mmorpg-wasm for wasm32 and runs wasm-bindgen, like `bun run build`.
-const wasm = await localZoneModule();
 const TICK_SECONDS = 1 / TICK_HZ;
 
 describe("Action Lab (#381)", () => {
@@ -48,7 +46,7 @@ describe("Action Lab (#381)", () => {
     expect(source.shownFrame()?.tick).toBe(4n);
     expect(source.shown()).toEqual({ kind: "exact", units: source.shownFrame()!.snapshot.units });
     source.setPaused(false);
-    expect(source.scrubTick).toBeNull();
+    expect(source.shownFrame()?.tick).toBe(11n);
     expect(() => wasm.LocalZone.forActionLab("warden", 0, "standard", 0, undefined, 0n)).toThrow();
     const graph = JSON.parse(wasm.actionGraph()) as ActionGraph;
     expect(graph.edges[0]?.id).toBe("SlashToShieldBash");

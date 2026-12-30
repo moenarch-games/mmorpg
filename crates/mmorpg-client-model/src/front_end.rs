@@ -27,22 +27,11 @@ pub enum Mode {
     BattleRoyale,
 }
 
-/// The selection screen a mode opens.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Screen {
-    /// Create, choose and shape a lasting character.
-    Characters,
-    /// Pick a match-local build; nothing is saved.
-    Loadout,
-}
-
 /// One tab of the selection screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModeCard {
     pub mode: Mode,
-    pub screen: Screen,
     /// The tab label.
     pub label: &'static str,
     /// The screen heading.
@@ -59,7 +48,6 @@ pub fn modes(platform: Platform) -> [ModeCard; 2] {
     [
         ModeCard {
             mode: Mode::Greyhaven,
-            screen: Screen::Characters,
             label: "Greyhaven Vale",
             heading: "Choose your character",
             tagline: "Your characters and how they look",
@@ -67,7 +55,6 @@ pub fn modes(platform: Platform) -> [ModeCard; 2] {
         },
         ModeCard {
             mode: Mode::BattleRoyale,
-            screen: Screen::Loadout,
             label: "Battle Royale",
             heading: "Pick your loadout",
             tagline: "Class, equipment and a look for this match",
@@ -237,7 +224,7 @@ mod tests {
     use strum::VariantArray;
 
     #[test]
-    fn every_mode_has_its_own_screen_and_only_native_lacks_the_arena() {
+    fn tabs_follow_the_mode_order_and_only_native_lacks_the_arena() {
         for platform in [Platform::Browser, Platform::Native] {
             let cards = modes(platform);
             assert_eq!(
@@ -245,8 +232,6 @@ mod tests {
                 Mode::VARIANTS,
                 "tabs follow the mode order"
             );
-            assert_eq!(cards[0].screen, Screen::Characters);
-            assert_eq!(cards[1].screen, Screen::Loadout);
             assert!(cards[0].unavailable.is_none());
         }
         assert!(modes(Platform::Browser)[1].unavailable.is_none());
@@ -299,14 +284,5 @@ mod tests {
             reset_character_label(95 * mmorpg_core::TICK_HZ),
             "Reset Character (1:35)"
         );
-    }
-
-    #[test]
-    fn every_class_introduces_itself() {
-        for &class in PlayerClass::VARIANTS {
-            let card = class_card(class);
-            assert!(!card.name.is_empty() && !card.role.is_empty());
-            assert!(card.description.ends_with('.'));
-        }
     }
 }

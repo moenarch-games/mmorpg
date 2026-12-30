@@ -22,10 +22,10 @@ use mmorpg_core::hurt::{BodyPart, BodyPlan, Gait, HurtLoop, HurtPose, HurtTrack,
 use mmorpg_core::{
     CreatureAttack, CreatureFamily, EntityRef, Equipment, GreatWeapon, HitReaction, ItemId,
     PlayerClass, PlayerCombatPolicy, SpawnGrid, StaticCollider, StrikeVariant, WeaponFamily,
-    ZoneAreas, ZoneCommand, ZoneContent, ZoneDefinition, ZoneId, ZoneSimulation,
+    ZoneAreas, ZoneCommand, ZoneContent, ZoneDefinition, ZoneId, ZoneSimulation, ZoneSnapshot,
 };
 use mmorpg_presentation::units::imported::{GaitPace, creature_gait, melee_clips};
-use mmorpg_presentation::units::{FrameInput, SampledUnit, UnitPresenter, Viewer};
+use mmorpg_presentation::units::{FrameInput, ImportedUnit, SampledUnit, UnitPresenter, Viewer};
 use strum::VariantArray;
 
 const TABLE: &str = concat!(
@@ -45,7 +45,7 @@ fn family(kind: Kind) -> Option<CreatureFamily> {
 /// kind and heights.
 mod animal_support;
 mod manifest;
-use manifest::{Group, Joint, groups, whole_legs};
+use manifest::{Group, Joint, fitted_groups, groups};
 
 /// A pose's frame: its clip and seconds in, or `None` where the model has no such pose.
 fn frame(kind: Kind, character: &Model, pose: HurtPose) -> Option<(&'static str, f32)> {
@@ -75,28 +75,40 @@ fn frame(kind: Kind, character: &Model, pose: HurtPose) -> Option<(&'static str,
             Some((clip, contact.clamp(0., duration(clip))))
         }
         HurtPose::Attack { heavy } => {
-            let family = family(kind)?;
-            let bites = clips.bites?;
-            let attack = if heavy {
-                CreatureAttack::Heavy
-            } else {
-                CreatureAttack::Quick
-            };
-            let contact = f32::from(mmorpg_core::contact_ticks(family, attack)?)
-                / f32::from(mmorpg_core::TICK_HZ);
-            let first = bites.attacks[usize::from(attack.code())];
-            // A wind-up clip runs on into the strike clip whose contact is the zone's (#989), as a
-            // flurry's claw runs on into its bite (#998).
-            let next = bites
-                .follow
-                .map(|(next, _)| next)
-                .filter(|_| contact > duration(first));
-            Some(match next {
-                Some(next) => (next, (contact - duration(first)).clamp(0., duration(next))),
-                None => (first, contact.clamp(0., duration(first))),
-            })
+            let (_, contact, timeline) = bite(kind, heavy)?;
+            let seconds = f32::from(contact) / f32::from(mmorpg_core::TICK_HZ);
+            Some(at_time(character, &timeline, seconds))
         }
     }
+}
+
+/// `kind`'s `heavy` or quick attack, the zone's contact tick and the clips it plays in a row: a
+/// wind-up clip runs on into the strike clip whose contact is the zone's (#989), as a flurry's claw
+/// runs on into its bite (#998).
+fn bite(kind: Kind, heavy: bool) -> Option<(CreatureAttack, u16, Vec<&'static str>)> {
+    let attack = if heavy {
+        CreatureAttack::Heavy
+    } else {
+        CreatureAttack::Quick
+    };
+    let bites = kind.clips().bites?;
+    let contact = mmorpg_core::contact_ticks(family(kind)?, attack)?;
+    let first = bites.attacks[usize::from(attack.code())];
+    let next = bites.follow.map(|(next, _)| next);
+    Some((attack, contact, [first].into_iter().chain(next).collect()))
+}
+
+/// The clip and its time `seconds` into `timeline`.
+fn at_time(character: &Model, timeline: &[&'static str], seconds: f32) -> (&'static str, f32) {
+    let mut left = seconds;
+    for (index, &clip) in timeline.iter().enumerate() {
+        let duration = character.clips[clip].duration;
+        if left <= duration || index + 1 == timeline.len() {
+            return (clip, left.clamp(0., duration));
+        }
+        left -= duration;
+    }
+    unreachable!("a timeline has a clip")
 }
 
 /// The zone's player body height in metres, which every humanoid's volumes are thousandths of.
@@ -132,74 +144,11 @@ fn figure_frame(
 }
 
 /// The model's vertices posed by `clip` at `time`, in the body's frame and thousandths of its
-/// height, each with the joint carrying most of it. A humanoid is the figure drawn standing on
-/// the origin facing +Z at the zone's height; a beast its model fitted to its own height.
+/// height ([`body_frame`]), each with the joint carrying most of it.
 fn posed(kind: Kind, character: &Model, clip: &'static str, time: f32) -> Vec<([f32; 3], String)> {
     let layers = [Layer::single(clip, time)];
-    if kind == Kind::Ranger {
-        let rest = Frame {
-            p: [0.; 3],
-            q: [0., 0., 0., 1.],
-        };
-        return posed_by(
-            character,
-            &layers,
-            figure_frame(character, rest, PLAYER_HEIGHT_METRES, [0.; 3], 0),
-        );
-    }
-    let scale = 1_000. / character.height;
-    let (centre, floor) = (character.centre, character.floor);
-    posed_by(character, &layers, |at| {
-        [
-            (at[0] - centre[0]) * scale,
-            (at[1] - floor) * scale,
-            (at[2] - centre[1]) * scale,
-        ]
-    })
-}
-
-/// The model's vertices posed by `layers` and carried by `to_body` from its space into the
-/// body's frame, each with the joint carrying most of it.
-fn posed_by(
-    character: &Model,
-    layers: &[Layer],
-    to_body: impl Fn([f32; 3]) -> [f32; 3],
-) -> Vec<([f32; 3], String)> {
-    let globals = character.globals(layers);
-    let palette = character.palette(&globals);
-    let mut points = Vec::new();
-    for primitive in &character.primitives {
-        for (position, influences) in primitive.positions.iter().zip(&primitive.influences) {
-            let mut at = [0.; 3];
-            let mut total = 0.;
-            for &(slot, weight) in influences {
-                if weight <= 0. {
-                    continue;
-                }
-                let m = &palette[usize::from(slot)];
-                for (r, axis) in at.iter_mut().enumerate() {
-                    *axis += weight
-                        * (m[r] * position[0]
-                            + m[4 + r] * position[1]
-                            + m[8 + r] * position[2]
-                            + m[12 + r]);
-                }
-                total += weight;
-            }
-            if total <= 0. {
-                continue;
-            }
-            let Some(&(slot, _)) = influences.iter().max_by(|a, b| a.1.total_cmp(&b.1)) else {
-                continue;
-            };
-            let node = character.slots[usize::from(slot)].0;
-            let Some(name) = character.names[node].clone() else {
-                continue;
-            };
-            points.push((to_body(at.map(|axis| axis / total)), name));
-        }
-    }
-    points
+    let mesh = harmony::pose_mesh(character, &layers, None, body_frame(kind, character));
+    mesh.points.into_iter().zip(mesh.joints).collect()
 }
 
 /// The `share` quantile of `values`.
@@ -716,14 +665,6 @@ const LIMIT_MARGIN: f64 = 0.087;
 /// Frames a second each clip is sampled at for the limits.
 const LIMIT_SAMPLES_PER_SECOND: f32 = 30.;
 
-/// A model-space joint transform as a frame.
-fn frame_of(m: &M4) -> Frame {
-    Frame {
-        p: [m[12], m[13], m[14]].map(f64::from),
-        q: rotation_of(m).map(f64::from),
-    }
-}
-
 /// `v` in thousandths.
 fn thousandths_of(v: [f64; 3]) -> [i32; 3] {
     v.map(|axis| (axis * 1_000.).round() as i32)
@@ -927,16 +868,15 @@ fn measure(kind: Kind, pose: HurtPose) -> Option<(String, Vec<Volume>)> {
     Some((format!("{clip} at {time:.3} s"), volumes))
 }
 
-/// `kind`'s volumes in `pose` with each two-joint leg one volume ([`whole_legs`]), as before
-/// the legs were split (#1692).
-fn whole_legs_at(kind: Kind, pose: HurtPose) -> Vec<Volume> {
+/// `kind`'s volumes in `pose` with each two-joint leg one volume ([`fitted_groups`]).
+fn fitted_at(kind: Kind, pose: HurtPose) -> Vec<Volume> {
     let character = &asset(kind).model;
     let (clip, time) = frame(kind, character, pose).expect("a measured pose");
     fitted_to(
         kind,
         &posed(kind, character, clip, time),
         clip,
-        whole_legs(kind),
+        fitted_groups(kind),
     )
 }
 
@@ -1049,18 +989,7 @@ fn blow_of(kind: Kind, heavy: bool, volumes: &[Volume]) -> (BodyPart, [i32; 3], 
     };
     let gap = |volume: &Volume| {
         let [a, b] = volume.ends.map(|end| end.map(|axis| axis as f32));
-        let ab: [f32; 3] = std::array::from_fn(|i| b[i] - a[i]);
-        let ap: [f32; 3] = std::array::from_fn(|i| at[i] - a[i]);
-        let length = ab.iter().map(|v| v * v).sum::<f32>();
-        let t = if length > 0. {
-            (ab.iter().zip(&ap).map(|(x, y)| x * y).sum::<f32>() / length).clamp(0., 1.)
-        } else {
-            0.
-        };
-        (0..3)
-            .map(|i| (ap[i] - t * ab[i]).powi(2))
-            .sum::<f32>()
-            .sqrt()
+        segment_distance(at, a, b)
     };
     let nearest = volumes
         .iter()
@@ -1087,7 +1016,7 @@ fn pose_source(pose: HurtPose) -> String {
         HurtPose::Move => "Move".into(),
         HurtPose::Air => "Air".into(),
         HurtPose::JumpStrike(family) => format!("JumpStrike(WeaponFamily::{family:?})"),
-        HurtPose::Attack { heavy } => format!("Attack {{ heavy: {heavy} }}"),
+        HurtPose::Attack { .. } => unreachable!("an attack is listed by blow_point"),
     }
 }
 
@@ -1101,6 +1030,16 @@ fn table() -> String {
             let Some((frame, volumes)) = measure(kind, pose) else {
                 continue;
             };
+            // An attack's volumes are its bite track's (`measure_bites`).
+            if let HurtPose::Attack { heavy } = pose {
+                // A beast strikes from its declared part, a paw from the whole leg (#1692); a
+                // monster from its recorded strike position (#1704).
+                let (part, [x, y, z], radius) = blow_of(kind, heavy, &fitted_at(kind, pose));
+                blows += &format!(
+                    "        ({plan:?}, {heavy}) => BlowPoint {{ part: {part:?}, at: [{x}, {y}, {z}], radius: {radius} }},\n"
+                );
+                continue;
+            }
             let list = volumes
                 .iter()
                 .map(volume_source)
@@ -1110,14 +1049,6 @@ fn table() -> String {
                 "        // {frame}\n        ({plan:?}, {}) => {{ const V: &[HurtVolume] = &[{list}]; V }},\n",
                 pose_source(pose)
             );
-            if let HurtPose::Attack { heavy } = pose {
-                // A beast strikes from its declared part, a paw from the whole leg (#1692); a
-                // monster from its recorded strike position (#1704).
-                let (part, [x, y, z], radius) = blow_of(kind, heavy, &whole_legs_at(kind, pose));
-                blows += &format!(
-                    "        ({plan:?}, {heavy}) => BlowPoint {{ part: {part:?}, at: [{x}, {y}, {z}], radius: {radius} }},\n"
-                );
-            }
         }
     }
     format!(
@@ -1139,7 +1070,7 @@ const fn v(part: BodyPart, a: [i16; 3], b: [i16; 3], radius: i16) -> HurtVolume 
 #[rustfmt::skip]
 pub const fn measured_volumes(plan: BodyPlan, pose: HurtPose) -> Option<&'static [HurtVolume]> {{
     use BodyPlan::{{Adder, Badger, Bat, Bear, Boar, Crayfish, Humanoid, Lurker, Lynx, Mirefin, Ogre, Ram, Rat, Skeleton, Spider, Stag, Toad, Wolf}};
-    use HurtPose::{{Air, Attack, JumpStrike, Move, Stand}};
+    use HurtPose::{{Air, JumpStrike, Move, Stand}};
     Some(match (plan, pose) {{
 {arms}        _ => return None,
     }})
@@ -1424,8 +1355,8 @@ impl Driver {
         self.look(skin)
     }
 
-    /// The zone's track for the subject now and the body drawn, fitted when `skin`.
-    fn look(&mut self, skin: bool) -> Shown {
+    /// The projection now and the subject as the presenter draws it.
+    fn drawn(&mut self) -> (ZoneSnapshot, ImportedUnit) {
         let projection = self
             .zone
             .snapshot_for_player(SUBJECT)
@@ -1448,13 +1379,19 @@ impl Driver {
             seconds,
             dt: 1. / f64::from(mmorpg_core::TICK_HZ),
             reduced_motion: false,
-            bar_yaw: 0.,
         });
         let unit = frame
             .imported
             .iter()
             .find(|unit| unit.entity == EntityRef::Player(SUBJECT))
-            .expect("the presenter draws the subject");
+            .expect("the presenter draws the subject")
+            .clone();
+        (projection, unit)
+    }
+
+    /// The zone's track for the subject now and the body drawn, fitted when `skin`.
+    fn look(&mut self, skin: bool) -> Shown {
+        let (projection, unit) = self.drawn();
         let track = self.zone.hurt_track(EntityRef::Player(SUBJECT));
         let facing = projection
             .entities
@@ -1659,13 +1596,13 @@ fn measure_reaction(reaction: HitReaction) -> (&'static str, Vec<Vec<Volume>>, u
 
 /// The beasts with hit reactions of their own (#1672, asset-tooling #945): their light and
 /// heavy hits are different clips, where the others play one `Hit` for every blow. One a body
-/// plan.
+/// plan; not the raised skeleton, a minion, which never reacts.
 fn reacting_beasts() -> Vec<Kind> {
     let mut seen = std::collections::BTreeSet::new();
     Kind::VARIANTS
         .iter()
         .copied()
-        .filter(|&kind| kind != Kind::Ranger)
+        .filter(|&kind| !matches!(kind, Kind::Ranger | Kind::Skeleton))
         .filter(|&kind| {
             kind.clips()
                 .reactions
@@ -1927,43 +1864,24 @@ fn measure_bites() -> Vec<(HurtTrack, &'static str, Vec<Vec<Volume>>)> {
     let mut measured = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     for &kind in Kind::VARIANTS {
-        let (Some(family), Some(bites)) = (family(kind), kind.clips().bites) else {
-            continue;
-        };
-        if !seen.insert(kind.body_plan()) {
+        if kind.clips().bites.is_none() || !seen.insert(kind.body_plan()) {
             continue;
         }
         let character = &asset(kind).model;
-        let duration = |clip: &str| character.clips.get(clip).map_or(0., |clip| clip.duration);
         for heavy in [false, true] {
-            let attack = if heavy {
-                CreatureAttack::Heavy
-            } else {
-                CreatureAttack::Quick
-            };
-            let Some(contact) = mmorpg_core::contact_ticks(family, attack) else {
+            let Some((_, contact, timeline)) = bite(kind, heavy) else {
                 continue;
             };
-            let first = bites.attacks[usize::from(attack.code())];
-            if duration(first) <= 0. {
-                continue;
-            }
-            let next = bites.follow.map(|(next, _)| next);
             let step = mmorpg_core::hurt::track_step(HurtTrack::Bite(kind.body_plan(), heavy));
-            let keys = (0..=contact / step + 1)
+            let keys = (0..=contact.div_ceil(step))
                 .map(|key| {
                     let seconds =
                         f32::from((key * step).min(contact)) / f32::from(mmorpg_core::TICK_HZ);
-                    let (clip, time) = match next {
-                        Some(next) if seconds > duration(first) => {
-                            (next, (seconds - duration(first)).clamp(0., duration(next)))
-                        }
-                        _ => (first, seconds.clamp(0., duration(first))),
-                    };
+                    let (clip, time) = at_time(character, &timeline, seconds);
                     volumes_at(kind, character, clip, time)
                 })
                 .collect();
-            measured.push((HurtTrack::Bite(kind.body_plan(), heavy), first, keys));
+            measured.push((HurtTrack::Bite(kind.body_plan(), heavy), timeline[0], keys));
         }
     }
     measured
@@ -2795,7 +2713,7 @@ mod surface_items {
         .expect("the Warden's look (scripts/fetch-bundles.sh)")
         .model;
         let mut rows = Vec::new();
-        for (figure, character) in [("Ranger", &asset(Kind::Ranger).model), ("Warden", warden)] {
+        for (figure, character) in [("Ranger", &asset(Kind::Ranger).model), ("Warden", &warden)] {
             let rest = character.globals(&[]);
             let body = character.surface_of(&rest).expect("a body");
             let contact = &character.rest_body().expect("a rest body").points;
@@ -2876,9 +2794,8 @@ mod surface_items {
             panic!("the tome is no two-handed item");
         };
         let hand = character.node("hand_l").expect("a left hand");
-        ["Idle_Loop", "Jog_Fwd_Loop", "Walk_Fwd_Loop"]
+        ["Idle_Loop", "Jog_Fwd_Loop", "Walk_Loop"]
             .into_iter()
-            .filter(|clip| character.clips.contains_key(clip))
             .map(|clip| {
                 let duration = character.clips[clip].duration;
                 let deepest = |kept: bool| {

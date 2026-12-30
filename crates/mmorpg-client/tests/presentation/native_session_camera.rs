@@ -133,8 +133,10 @@ fn ground_sampler_matches_independent_four_metre_triangle_barycentres() {
             {
                 continue;
             }
-            let vertices = [(c, r), (c, r + 1), (c + 1, r), (c + 1, r + 1)]
-                .map(|(c, r)| grid.vertex(c, r).unwrap().0);
+            let vertices = [(c, r), (c, r + 1), (c + 1, r), (c + 1, r + 1)].map(|(c, r)| {
+                let [x, z] = grid.sample_xz(c, r);
+                [x, grid.heights[r * grid.columns + c], z]
+            });
             let range = vertices.iter().map(|v| v[1]).max().unwrap()
                 - vertices.iter().map(|v| v[1]).min().unwrap();
             if steep.as_ref().is_none_or(|(best, _)| range > *best) {
@@ -196,12 +198,11 @@ fn no_viewer_does_not_consume_first_session_framing() {
 }
 
 #[test]
-fn default_class_appearance_matches_published_entry_without_changing_explicit_none() {
-    use mmorpg_core::{PlayerClass, ZoneCommand};
+fn a_class_shows_its_headwear_unless_none_is_chosen() {
+    use mmorpg_core::ZoneCommand;
     // Every class starts in its starter outfit's headwear (asset-tooling #379): the Warden's
-    // bascinet, the Ranger's and the Necromancer's hoods. The Arcanist's outfit has none, so
-    // its explicit none draws like its default.
-    for (class, hat) in [(0, "class"), (1, "class"), (3, "class")] {
+    // bascinet, the Ranger's and the Necromancer's hoods. The Arcanist's outfit has none.
+    for class in [0, 1, 3] {
         let content = greyhaven_vale::content();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let world = WorldScene::new(&scenery);
@@ -212,23 +213,17 @@ fn default_class_appearance_matches_published_entry_without_changing_explicit_no
         zone.advance_tick().unwrap();
         let snapshot = zone.snapshot_for_player(1).unwrap();
         let now = Instant::now();
-        let mut default = Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
-        let mut explicit = Presentation::new(1, scenery, content, now).unwrap();
-        default.set_default_appearance(PlayerClass::from_code(class).unwrap());
-        explicit.set_headwear(Some(hat)).unwrap();
-        default.push(snapshot.clone(), now).unwrap();
-        explicit.push(snapshot, now).unwrap();
-        let view = default.camera_view(&mut OrbitCamera::default(), &world, now);
-        assert_eq!(
-            default.unit_draws(now, view),
-            explicit.unit_draws(now, view),
-            "class {class} default hat differs from published entry"
-        );
-        default.set_headwear(None).unwrap();
+        let mut bare = Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
+        let mut hooded = Presentation::new(1, scenery, content, now).unwrap();
+        bare.set_headwear(None).unwrap();
+        hooded.set_headwear(Some("class")).unwrap();
+        bare.push(snapshot.clone(), now).unwrap();
+        hooded.push(snapshot, now).unwrap();
+        let view = bare.camera_view(&mut OrbitCamera::default(), &world, now);
         assert_ne!(
-            default.unit_draws(now, view),
-            explicit.unit_draws(now, view),
-            "explicit none must remain possible"
+            bare.unit_draws(now, view),
+            hooded.unit_draws(now, view),
+            "class {class} without its headwear"
         );
     }
 }

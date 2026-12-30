@@ -3,7 +3,7 @@
   "area": "Bandit Highlands",
   "creatures": [
     {
-      "note": "The Redbrand garrison's stronghold (#502): bandits round the campfire and among the tents, the Brutes guarding the keep's door with crossbowmen behind it, and sentries inside the gate, all at the templates' top level. Spawn points keep every highland tree and rock where it stands, each wander disc clear of every collider, and a viewer anywhere in the yard keeps room for other players in the 35-entity packet budget (tests/content/highland_bandits.rs). Spawn IDs 1000-1099 are the garrison's (`highland_bandits::SPAWN_IDS`).",
+      "note": "The Redbrand garrison's stronghold (#502): bandits round the campfire and among the tents, the Brutes guarding the keep's door with crossbowmen behind it, and sentries inside the gate, all at the templates' top level. Spawn points keep every highland tree and rock where it stands, each wander disc clear of every collider, and a viewer anywhere in the yard keeps room for other players in the 35-entity packet budget (tests/content/highland_bandits.rs). Spawn IDs 1000-1099 are the garrison's.",
       "levels": [5, 5],
       "wander": 300,
       "spawns": [

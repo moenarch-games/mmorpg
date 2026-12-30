@@ -14,19 +14,8 @@ const EAST: u16 = 16_384;
 const WEST: u16 = 49_152;
 const MIDDLE: StrikeAim = StrikeAim::new(StrikeSide::Centre, StrikeHeight::Middle);
 
-fn arena(timed: bool) -> Arc<ZoneContent> {
-    let content = ZoneContent::new(
-        support::arena::ground(),
-        mmorpg_core::ZoneAreas::default(),
-        vec![],
-        vec![],
-        vec![],
-        [0, 0],
-    )
-    .unwrap()
-    .with_creature_abilities(vec![])
-    .unwrap()
-    .with_player_combat(PlayerCombatPolicy::FreeForAll);
+pub(super) fn arena(timed: bool) -> Arc<ZoneContent> {
+    let content = support::arena::free_for_all();
     Arc::new(if timed {
         content.with_timed_combat(TimedCombat::ARENA).unwrap()
     } else {
@@ -35,7 +24,7 @@ fn arena(timed: bool) -> Arc<ZoneContent> {
 }
 
 /// Two players of `classes`, `gap` units apart on X, player 1 facing east toward player 2.
-fn duel(content: &Arc<ZoneContent>, classes: [u8; 2], gap: i32) -> ZoneSimulation {
+pub(super) fn duel(content: &Arc<ZoneContent>, classes: [u8; 2], gap: i32) -> ZoneSimulation {
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(content)).unwrap();
     for player in [1, 2] {
         zone.add_player(player).unwrap();
@@ -73,7 +62,7 @@ fn strike(zone: &mut ZoneSimulation, player: PlayerId, sequence: u32, facing: u1
     .unwrap();
 }
 
-fn health(zone: &ZoneSimulation, player: PlayerId) -> u32 {
+pub(super) fn health(zone: &ZoneSimulation, player: PlayerId) -> u32 {
     zone.snapshot_for_player(player).unwrap().viewer.health
 }
 
@@ -136,7 +125,7 @@ fn a_timed_swing_winds_up_visibly_then_strikes_and_restores_mid_swing_exactly() 
     let content = arena(true);
     let mut zone = duel(&content, [0, 0], 100);
     let before = health(&zone, 2);
-    let timed = zone.timed_combat().unwrap();
+    let timed = zone.content().timed_combat().unwrap();
     strike(&mut zone, 1, 2, EAST);
     zone.advance_tick().unwrap();
     // The opponent sees the wind-up coming and is not struck yet.
@@ -188,7 +177,7 @@ fn a_timed_swing_winds_up_visibly_then_strikes_and_restores_mid_swing_exactly() 
 fn a_swing_that_covers_nobody_whiffs_on_its_last_active_tick() {
     let content = arena(true);
     let mut zone = duel(&content, [0, 0], 100);
-    let timed = zone.timed_combat().unwrap();
+    let timed = zone.content().timed_combat().unwrap();
     // Swinging away from the opponent.
     strike(&mut zone, 1, 2, WEST);
     let mut whiffed = None;
@@ -221,7 +210,7 @@ fn two_swings_that_meet_clash_without_damage_and_both_recover() {
     let before = [health(&zone, 1), health(&zone, 2)];
     strike(&mut zone, 1, 2, EAST);
     strike(&mut zone, 2, 2, WEST);
-    let timed = zone.timed_combat().unwrap();
+    let timed = zone.content().timed_combat().unwrap();
     let mut clashed = false;
     for _ in 0..(timed.startup_ticks() + timed.active_ticks() + 5) {
         zone.advance_tick().unwrap();
@@ -351,7 +340,7 @@ fn ordinary_swords_parry_arrows_but_not_free_or_homing_firebolts() {
             },
         )
         .unwrap();
-        let timed = zone.timed_combat().unwrap();
+        let timed = zone.content().timed_combat().unwrap();
         let lead = i32::from(timed.startup_ticks() + timed.active_ticks() / 2);
         let speed = if class == 1 {
             mmorpg_core::ARROW_SPEED_UNITS

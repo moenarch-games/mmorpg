@@ -21,9 +21,6 @@ zone.admit_ephemeral(1, &build)?;
 
 `EphemeralCharacterBuild::new` accepts six ordered optional item IDs and validates them
 through `Equipment::from_slots`. Unknown items and wrong slots fail closed.
-`from_character(&record)` copies only class/sex and equipped choices from a real character;
-it does not copy its ID, level, XP, currency, bag, quests, health or combat continuation,
-and never mutates the record. Guest choices use the same constructor.
 
 ## Existing catalog presets
 
@@ -34,7 +31,7 @@ and never mutates the record. Guest choices use the same constructor.
 | Arcanist | Apprentice Wand (4) |
 
 The rest is the current catalog's Pine Buckler, Cloth Hood, Padded Tunic, Padded Trousers
-and Worn Boots (5–9). The catalog currently has no item-level or class restrictions and
+and Worn Boots (5–9). The catalog currently has
 only these armor choices. This does not invent top-tier PvP gear or new balance rules.
 The current supported player cap is 10, read from `MAX_PLAYER_LEVEL` rather than a
 mode-specific number. All current class ability level requirements fit that cap;

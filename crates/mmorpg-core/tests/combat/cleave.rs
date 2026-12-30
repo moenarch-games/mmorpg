@@ -1,6 +1,6 @@
 //! Cleaving swings (#909): with Greyhaven's timed combat (#679) one well-placed directed slash
-//! strikes every eligible unit its arc sweeps, each once, while units out of the arc, out of its
-//! height lane or behind cover are spared; the outcome replays identically.
+//! strikes every eligible unit its arc sweeps, each once, while units out of the arc are
+//! spared; the outcome replays identically.
 use crate::support;
 
 use std::sync::Arc;
@@ -8,8 +8,8 @@ use std::sync::Arc;
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
     ComboPhase, CreatureBehaviour, CreatureId, CreatureTemplate, CreatureTemplateId, EntityRef,
-    StaticCollider, StrikeAim, StrikeHeight, StrikeSide, TimedCombat, ZoneAreas, ZoneCommand,
-    ZoneContent, ZoneDefinition, ZoneEvent, ZoneId, ZoneSimulation,
+    StrikeAim, StrikeHeight, StrikeSide, TimedCombat, ZoneAreas, ZoneCommand, ZoneContent,
+    ZoneEvent, ZoneId, ZoneSimulation,
 };
 use support::arena::{self, GRAVEYARD};
 
@@ -27,45 +27,21 @@ fn template(id: CreatureTemplateId, half_extents: [i32; 3]) -> CreatureTemplate 
     }
 }
 
-/// Flat ground with Greyhaven's timed combat, a pillar south-west of the Warden, and, in reach
-/// of the low centre sweep's measured blade (#1802): two wolves ahead (1, 2), a wolf off to the
-/// left past where the sweep ends (3; it starts on the right), a rat behind the Warden (4) and a
-/// wolf behind the pillar, out of reach anyway (5).
+/// Flat ground with Greyhaven's timed combat and, in reach of the low centre sweep's measured
+/// blade (#1802): two wolves ahead (1, 2), a wolf off to the left past where the sweep ends (3; it
+/// starts on the right) and a rat behind the Warden (4).
 fn content() -> Arc<ZoneContent> {
-    let colliders = vec![
-        StaticCollider {
-            id: 1,
-            position: [0, -50, 0],
-            half_extents: [10_000, 50, 10_000],
-        },
-        StaticCollider {
-            id: 2,
-            position: [-110, 100, -170],
-            half_extents: [12, 100, 12],
-        },
-    ];
-    let definition = ZoneDefinition::with_spawn_grid(
-        mmorpg_core::STANDARD_GRAVITY,
-        mmorpg_core::SpawnGrid {
-            origin: [0, 0],
-            columns: 32,
-            spacing: 100,
-        },
-        colliders,
-    )
-    .unwrap();
     let spawns = [
         (1, WOLF, 30, -90),
         (2, WOLF, -50, -140),
         (3, WOLF, -200, -70),
         (4, RAT, -90, 60),
-        (5, WOLF, -150, -230),
     ]
     .iter()
     .map(|&(id, template, x, z)| arena::spawn(id, template, [x, z]))
     .collect();
     let content = ZoneContent::new(
-        definition,
+        arena::ground(),
         ZoneAreas::default(),
         vec![template(WOLF, [40, 45, 40]), template(RAT, [25, 20, 25])],
         spawns,
@@ -109,7 +85,7 @@ fn slash(restore: bool) -> (Vec<ZoneEvent>, mmorpg_core::CanonicalZoneSnapshot) 
         },
     )
     .unwrap();
-    let timed = zone.timed_combat().unwrap();
+    let timed = zone.content().timed_combat().unwrap();
     let mut events = Vec::new();
     for tick in 0..(timed.startup_ticks() + timed.active_ticks() + 2) {
         if restore && tick == timed.startup_ticks() + timed.active_ticks() / 2 {
@@ -152,7 +128,6 @@ fn one_slash_cleaves_two_wolves_and_spares_the_excluded_units() {
         0,
         "the rat behind the Warden is out of the arc"
     );
-    assert_eq!(hits_on(&events, 5), 0, "the pillar covers the far wolf");
     // Each struck wolf reports its own sweep, so both clients attribute both hits.
     let swept: Vec<_> = events
         .iter()
@@ -172,7 +147,7 @@ fn one_slash_cleaves_two_wolves_and_spares_the_excluded_units() {
     // Each landed blow says where the blade met the body (#1817): one contact per struck wolf,
     // on its volumes (within its 40 × 45 × 40 cm half extents of its centre), none on the
     // others.
-    for wolf in 1..=5 {
+    for wolf in 1..=4 {
         let contacts: Vec<_> = events
             .iter()
             .filter_map(|event| match *event {

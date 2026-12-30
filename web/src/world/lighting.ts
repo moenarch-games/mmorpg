@@ -207,7 +207,7 @@ export function linearRgb(color: string | number): Vec3 {
   return [value.r, value.g, value.b];
 }
 
-function linear(channel: number): number {
+export function linear(channel: number): number {
   return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
 }
 
@@ -340,8 +340,8 @@ export function litObject<T extends THREE.Object3D>(root: T): T {
 /**
  * One frame's lighting inputs: the hour, whether the atmosphere draws the sky (the world) or the page shows through
  * (the selection stage), the fog colour (`#rrggbb`, null for none) and the point lights.
+ * `seconds`: the presentation clock water ripples move with (#1342, three-lighting `Lighting.time`); 0 when omitted.
  */
-/** `seconds`: the presentation clock water ripples move with (#1342, three-lighting `Lighting.time`); 0 when omitted. */
 export type LightingFrame = {
   hour: number; sky: boolean; interior: number; fog: boolean; pointLights: Float32Array | null; seconds?: number;
   /** Projected player's X and Z in metres, absent on the character stage and in the arena. */
@@ -614,7 +614,6 @@ export class GreyhavenLighting {
     this.#configure(lighting, dayCycle, frame, eye);
     const steps = lighting.prepareSteps(renderer, scene, camera);
     this.#configuredFor = steps;
-    this.prepareWork.preparations += 1;
     // Enter World has no turntable to keep smooth: the next step goes in the next task.
     const next = this.#pace === ENTRY_PACE ? nextTask : nextIdle;
     const step = (budget: number): boolean => {
@@ -624,8 +623,6 @@ export class GreyhavenLighting {
         this.#configuredFor = steps;
       }
       const done = links ? links.hold(() => steps.step(budget)) : steps.step(budget);
-      this.prepareWork.steps += 1;
-      this.prepareWork.longestStepMs = Math.max(this.prepareWork.longestStepMs, steps.work.longestStepMs);
       return done;
     };
     return (async () => {
@@ -642,16 +639,14 @@ export class GreyhavenLighting {
   /** The stepped prepare the lighting was last configured for; null once a frame configured it for itself. */
   #configuredFor: object | null = null;
 
-  /** What the stepped prepares did (`?debug`'s prebuild report, #580). */
-  readonly prepareWork = { preparations: 0, steps: 0, longestStepMs: 0 };
-
   /** The renderer `draw` last drew with: the one `prepareRoots` compiles for. */
   #renderer: THREE.WebGLRenderer | null = null;
 
   /**
    * Compiles the programs of `roots`' kit materials before they first draw (#1758, render-engine #322): three-lighting's
-   * `prepare` over stand-ins of their meshes (`kitStandIns`, #1799), in every pass the last drawn frame had. With
-   * `KHR_parallel_shader_compile` it resolves once they linked; without, at once, as `prepare` does. Skinned and batched
+   * `prepare` over stand-ins of their meshes (`kitStandIns`, #1799), in every pass the last drawn frame had. Without
+   * parallel compilation, prepare yields between blocking first uses. Wait for those too before a frame can
+   * draw the joining roots and synchronously wait for all their links. Skinned and batched
    * meshes are left to their first frame: the stand-ins draw neither. Nothing before the first draw.
    */
   prepareRoots(roots: readonly THREE.Object3D[], camera: THREE.PerspectiveCamera): Promise<unknown> {
@@ -662,11 +657,8 @@ export class GreyhavenLighting {
     if (standIns.children.length === 0) { return Promise.resolve(); }
     const parallel = renderer.extensions.has("KHR_parallel_shader_compile");
     // While Enter World paces its links (#1919), the kits arriving with it are paced with them.
-    const linked = this.#pacing && parallel ? this.#pacedLinks(renderer).hold(() => lighting.prepare(renderer, standIns, camera))
+    return this.#pacing && parallel ? this.#pacedLinks(renderer).hold(() => lighting.prepare(renderer, standIns, camera))
       : lighting.prepare(renderer, standIns, camera);
-    if (parallel) { return linked; }
-    linked.catch((error: unknown) => console.warn("Preparing the kit materials' programs failed.", error));
-    return Promise.resolve();
   }
 
   #pacing = false;

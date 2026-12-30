@@ -5,9 +5,7 @@ import { PowerDrawInput } from "../src/world/units/power-draw";
 import { HEALTHY_VIEWER, testSnapshot } from "./support/snapshots";
 
 const AIMED_SHOT_SLOT = 1;
-const PIERCING_SHOT_SLOT = 5;
 const AIMED_SHOT = 5;
-const PIERCING_SHOT = 19;
 
 function ranger(overrides: Partial<ZoneSnapshot["viewer"]> = {}): ZoneSnapshot {
   return {
@@ -34,13 +32,6 @@ describe("hold-to-draw power shots (#607)", () => {
     input.release(AIMED_SHOT_SLOT, false);
     input.release(AIMED_SHOT_SLOT, false);
     expect(events).toEqual([`draw ${AIMED_SHOT}`, `fire ${AIMED_SHOT}`]);
-  });
-
-  test("a tap fires from the partial draw", () => {
-    const { input, events } = harness();
-    input.press(PIERCING_SHOT_SLOT, PIERCING_SHOT, ranger(), false);
-    input.release(PIERCING_SHOT_SLOT, false);
-    expect(events).toEqual([`draw ${PIERCING_SHOT}`, `fire ${PIERCING_SHOT}`]);
   });
 
   test("cancelling, a retired release, dying or an opened panel never fires", () => {

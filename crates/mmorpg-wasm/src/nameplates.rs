@@ -3,35 +3,36 @@
 //! says; per frame it hands the plates' projected anchors over in one typed array and gets their
 //! arranged places back in another, so a crowd costs one crossing a frame.
 use mmorpg_client_model::nameplates::{
-    self as rules, Candidate, Emphasis, NameplateMode, NameplateOptions, PlateView,
+    self as rules, Candidate, NameplateMode, NameplateOptions, PlateView,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 
 use crate::client_model::{ProjectionArg, core_snapshot, to_js};
-use crate::host::hosted_content;
-use crate::wire::EntityRef;
+use crate::texts::names_content;
+use crate::wire::{EntityRef, mirror};
 
-/// A plate's loudness, as `mmorpg-client-model` orders them.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
-#[serde(rename_all = "snake_case")]
-pub enum NameplateEmphasis {
-    Quiet,
-    Notable,
-    Party,
-    Selected,
-}
-
-/// Whose side a plate's unit is on.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
-#[serde(rename_all = "snake_case")]
-pub enum NameplateTone {
-    Hostile,
-    Npc,
-    Player,
-    Neutral,
-}
+mirror!(
+    /// A plate's loudness, as `mmorpg-client-model` orders them.
+    #[serde(rename_all = "snake_case")]
+    NameplateEmphasis = rules::Emphasis {
+        Quiet,
+        Notable,
+        Party,
+        Selected
+    }
+);
+mirror!(
+    /// Whose side a plate's unit is on.
+    #[serde(rename_all = "snake_case")]
+    NameplateTone = rules::Tone {
+        Hostile,
+        Npc,
+        Player,
+        Neutral
+    }
+);
 
 /// One unit's plate.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Tsify)]
@@ -54,18 +55,8 @@ impl From<&PlateView> for NameplateView {
             entity: view.entity.into(),
             name: view.name.clone(),
             level: view.level,
-            tone: match view.tone {
-                rules::Tone::Hostile => NameplateTone::Hostile,
-                rules::Tone::Npc => NameplateTone::Npc,
-                rules::Tone::Player => NameplateTone::Player,
-                rules::Tone::Neutral => NameplateTone::Neutral,
-            },
-            emphasis: match view.emphasis {
-                Emphasis::Quiet => NameplateEmphasis::Quiet,
-                Emphasis::Notable => NameplateEmphasis::Notable,
-                Emphasis::Party => NameplateEmphasis::Party,
-                Emphasis::Selected => NameplateEmphasis::Selected,
-            },
+            tone: view.tone.into(),
+            emphasis: view.emphasis.into(),
             tapped: view.tapped,
             health: view.health,
         }
@@ -117,7 +108,7 @@ impl Nameplates {
         #[wasm_bindgen(js_name = questNpcs)] quest_npcs: &[u32],
     ) -> Result<JsValue, JsError> {
         let snapshot = core_snapshot(&snapshot)?;
-        let content = hosted_content();
+        let content = names_content(snapshot.zone_id);
         self.views = snapshot
             .entities
             .iter()

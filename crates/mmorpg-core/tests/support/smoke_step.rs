@@ -2,19 +2,18 @@
 //! players each stand 10 m from the next with an engaged wolf beside them, blinded by the smoke
 //! cloud its player threw over it, while `idle` wolves sleep far away. Each measured tick counts
 //! the smoke work: clouds the smoke step visited and threat entries the creature decisions looked
-//! up against the clouds. Shared by `mmorpg-core`'s `smoke_step` test and `smoke_step_work`
+//! up against the clouds. Shared by `mmorpg-core`'s `smoke_step` test and `step_work`
 //! example. Counters only; nothing is timed.
 #![allow(dead_code)]
 
 use std::{error::Error, sync::Arc};
 
+use crate::work_ground::{self, far_south, spawn};
+
 use mmorpg_core::{
-    CreatureAi, CreatureBehaviour, CreatureFamily, CreatureId, CreatureSpawn, CreatureTemplate,
-    CreatureTemplateId, EntityRef, SmokeCloud, SpawnGrid, StaticCollider, ThreatEntry, ZoneAreas,
-    ZoneContent, ZoneDefinition, ZoneId, ZoneSimulation,
+    CreatureAi, EntityRef, SmokeCloud, ThreatEntry, ZoneContent, ZoneId, ZoneSimulation,
 };
 
-const WOLF: CreatureTemplateId = CreatureTemplateId::new(1);
 /// Warm ticks before the measurement: every body has settled on the ground.
 pub const WARM_UP_TICKS: usize = 4;
 /// Measured ticks; each metric is the largest of them. Warm-up and measurement stay well inside
@@ -32,75 +31,25 @@ pub struct SmokeStepRun {
 
 /// Where player `index` (from 0) stands: a row along X, 10 m apart.
 fn spot(index: usize) -> Result<[i32; 2], Box<dyn Error>> {
-    Ok([i32::try_from(index)? * 1_000 - 8_000, 0])
+    work_ground::row(index, -8_000)
 }
 
 fn content(clouds: usize, idle: usize) -> Result<Arc<ZoneContent>, Box<dyn Error>> {
-    let definition = ZoneDefinition::with_spawn_grid(
-        mmorpg_core::STANDARD_GRAVITY,
-        SpawnGrid {
-            origin: [-3_200, -3_200],
-            columns: 64,
-            spacing: 100,
-        },
-        vec![StaticCollider {
-            id: 1,
-            position: [0, -50, 0],
-            half_extents: [40_000, 50, 40_000],
-        }],
-    )?;
-    let wolf = CreatureTemplate {
-        id: WOLF,
-        name: "Work Wolf".into(),
-        family: CreatureFamily::Wolf,
-        behaviour: CreatureBehaviour::Aggressive,
-        min_level: 1,
-        max_level: 1,
-        elite: false,
-        health: 5_000,
-        health_per_level: 0,
-        damage: [1, 1],
-        damage_per_level: 0,
-        swing_ticks: 60,
-        respawn_ticks: 1_800,
-        half_extents: [40, 45, 40],
-    };
-    let spawn = |id: usize, position: [i32; 2]| -> Result<CreatureSpawn, Box<dyn Error>> {
-        Ok(CreatureSpawn {
-            id: CreatureId::new(u32::try_from(id)? + 1),
-            template: WOLF,
-            position,
-            facing: 0,
-            wander_radius: 0,
-            levels: None,
-        })
-    };
     let mut spawns = Vec::new();
     // One wolf 1.5 m north of each player.
     for index in 0..clouds {
         let [x, z] = spot(index)?;
-        spawns.push(spawn(spawns.len(), [x, z + 150])?);
+        spawns.push(spawn(spawns.len(), [x, z + 150], 0)?);
     }
     // Sleepers far south, beyond every player's wake radius.
     for index in 0..idle {
-        let value = i32::try_from(index)?;
-        let at = [
-            (value % 16) * 1_500 - 12_000,
-            -30_000 - (value / 16) * 1_500,
-        ];
-        spawns.push(spawn(spawns.len(), at)?);
+        spawns.push(spawn(spawns.len(), far_south(index)?, 0)?);
     }
-    Ok(Arc::new(
-        ZoneContent::new(
-            definition,
-            ZoneAreas::default(),
-            vec![wolf],
-            spawns,
-            Vec::new(),
-            [0, -3_000],
-        )?
-        .with_creature_abilities(Vec::new())?,
-    ))
+    work_ground::creatures(
+        work_ground::definition([-3_200, -3_200], 64)?,
+        work_ground::wolf(),
+        spawns,
+    )
 }
 
 /// The zone of the workload, warmed up: player `i + 1` fights wolf `i + 1` under its own cloud.

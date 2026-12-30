@@ -2,13 +2,14 @@
 //! wall a standing jump's feet cannot reach, a roll passes under a slab lower than a standing
 //! body, the body stays low under it once the roll ends and stands again clear of it, and a
 //! restored zone holds it as low as the unbroken run.
+use crate::support::solo::{Solo, solo};
+use crate::support::{arena, restored};
+
 use std::sync::Arc;
 
 use mmorpg_core::roll::ROLL_TICKS;
+use mmorpg_core::trig::facing::EAST;
 use mmorpg_core::{EntityRef, StaticCollider, ZoneCommand, ZoneDefinition, ZoneId, ZoneSimulation};
-
-/// Facing +x: yaw 16 384 points along `direction` = (sin, cos) = (1, 0).
-const EAST: u16 = 16_384;
 
 fn zone(obstacles: &[StaticCollider]) -> ZoneSimulation {
     let mut colliders = vec![StaticCollider {
@@ -29,29 +30,15 @@ fn zone(obstacles: &[StaticCollider]) -> ZoneSimulation {
 /// The obstacles' lane, clear of the spawn grid's slots.
 const LANE: i32 = -2_000;
 
-struct Player {
-    zone: ZoneSimulation,
-    sequence: u32,
-}
+solo!(pub(super) Player);
 
 impl Player {
-    fn new(obstacles: &[StaticCollider]) -> Self {
-        let mut player = Self {
-            zone: zone(obstacles),
-            sequence: 0,
-        };
-        player.send(ZoneCommand::Move {
-            forward: 0,
-            strafe: 0,
-            facing: EAST,
-        });
+    /// At rest at the lane's west end, facing east.
+    pub(super) fn new(obstacles: &[StaticCollider]) -> Self {
+        let mut player = Self(Solo::new(zone(obstacles)));
+        player.send(arena::stand(EAST));
         player.ticks(5);
         player
-    }
-
-    fn send(&mut self, command: ZoneCommand) {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
     }
 
     fn run(&mut self, forward: i8) {
@@ -62,13 +49,7 @@ impl Player {
         });
     }
 
-    fn ticks(&mut self, count: u16) {
-        for _ in 0..count {
-            self.zone.advance_tick().unwrap();
-        }
-    }
-
-    fn feet(&self) -> [i32; 3] {
+    pub(super) fn feet(&self) -> [i32; 3] {
         let state = &self.zone.snapshot().unwrap().players[0];
         let [x, y, z] = mmorpg_core::physics::to_units(state.position);
         [x, y - mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[1], z]
@@ -176,11 +157,7 @@ fn a_roll_passes_under_a_slab_and_the_body_stands_again_clear_of_it() {
     assert!(player.hurt_top() <= 140, "hurt top {}", player.hurt_top());
 
     // A restored zone holds the body as low.
-    let snapshot = player.zone.snapshot().unwrap();
-    let restored = Player {
-        zone: ZoneSimulation::from_snapshot(snapshot, Arc::clone(player.zone.content())).unwrap(),
-        sequence: player.sequence,
-    };
+    let restored = Player(Solo::new(restored(&player.zone, |_| ())));
     assert_eq!(restored.capsule_top(), top);
 
     // Walking on east it comes out from under the slab and stands.

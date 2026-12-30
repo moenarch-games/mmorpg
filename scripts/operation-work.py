@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Emits `coding-tooling/work-evidence/v1` for `.performance/contract.json` (#138, #645, #855, #1009, #1057, #1058, #1086, #1120, #1141, #1146, #1148, #1149, #1152, #1019, #1077, #949, #1139, #1358, #1421, #1449, #1496, #1548, #1526, #1584, #1583, #1625, #1605, #1904).
+"""Emits `coding-tooling/work-evidence/v1` for `.performance/contract.json`.
 
-Runs the deterministic zone (`mmorpg-protocol`, `mmorpg-core`, `sim-foundation`) and client presentation
-(`mmorpg-presentation`, `mmorpg-wasm`) work examples and the browser operations' Bun entry
-point (`web/scripts/work-evidence.ts`), and wraps their samples with the contract's suite and
+Runs every work example in `EXAMPLES` and the browser operations' Bun entry point
+(`web/scripts/work-evidence.ts`), and wraps their samples with the contract's suite and
 SHA-256. Counters only; nothing is timed.
 
 CI measures the parts on parallel runners: `--part <name> <out.json>` builds and runs one of `PARTS`, and the
@@ -24,19 +23,8 @@ EXAMPLES = [
     ("mmorpg-core", "training_journal_work"),
     ("mmorpg-core", "claimed_encounter_work"),
     ("mmorpg-core", "creature_tick_work"),
-    ("mmorpg-core", "escort_step_work"),
-    ("mmorpg-core", "carry_step_work"),
-    ("mmorpg-core", "smoke_step_work"),
-    ("mmorpg-core", "defence_step_work"),
-    ("mmorpg-core", "seal_step_work"),
-    ("mmorpg-core", "flock_step_work"),
-    ("mmorpg-core", "supply_step_work"),
-    ("mmorpg-core", "crossing_step_work"),
-    ("mmorpg-core", "hurt_step_work"),
-    ("mmorpg-core", "fight_step_work"),
-    ("mmorpg-core", "foe_step_work"),
-    ("mmorpg-core", "sparring_release_work"),
-    ("sim-foundation", "grounded_work"),
+    ("mmorpg-core", "step_work"),
+    ("sim-foundation", "foundation_work"),
     ("mmorpg-game-server", "claim_expiry_work"),
     ("mmorpg-game-server", "departure_poll_work"),
     ("mmorpg-game-server", "arrival_expiry_work"),
@@ -48,11 +36,8 @@ EXAMPLES = [
     ("mmorpg-game-server", "zone_diagnostics_work"),
     ("mmorpg-game-server", "replay_recorder_work"),
     ("mmorpg-control-plane", "directory_poll_work"),
-    ("sim-foundation", "mover_pairs_work"),
-    ("sim-foundation", "fine_ground_work"),
     ("sim-foundation", "blocked_walk_work"),
-    ("sim-movement", "cradle_work"),
-    ("sim-movement", "posture_work"),
+    ("sim-movement", "movement_work"),
     ("mmorpg-presentation", "presentation_work"),
     ("mmorpg-client", "crowd_frame_work"),
     ("mmorpg-client-model", "prediction_work"),

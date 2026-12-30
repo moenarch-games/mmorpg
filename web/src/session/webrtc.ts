@@ -2,6 +2,7 @@ import { decodeControlReply, encodeControlRequest, type ControlReply } from "./c
 import type { SessionConnection, SessionConnector, SessionEnd } from "./connection";
 import { RECONNECT_TOKEN_BYTES, WELCOME_BYTES } from "./frames";
 import type { SessionRoute } from "./route";
+import { describe, handled } from "./webtransport";
 
 /**
  * The browser side of game-server's WebRTC session transport (game-server ADR 0015), the
@@ -29,15 +30,6 @@ const CONTROL_TIMEOUT_MS = 5_000;
 
 type SignalEvent = { type?: unknown; from?: unknown; payload?: Record<string, unknown> };
 type Seat = { participantId: string; hostParticipantId: string; token: string; socket: WebSocket };
-
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-function handled<T>(promise: Promise<T>): Promise<T> {
-  promise.catch(() => undefined);
-  return promise;
-}
 
 function withTimeout<T>(promise: Promise<T>, milliseconds: number, message: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -218,7 +210,6 @@ async function reportPath(pc: RTCPeerConnection): Promise<void> {
   if (!pair) { return; }
   const types = [report.get(pair.localCandidateId)?.candidateType, report.get(pair.remoteCandidateId)?.candidateType];
   const relayed = types.includes("relay");
-  document.body.dataset.matchPath = relayed ? "relay" : "direct";
   console.info(`Match connection: ${relayed ? "relayed through TURN" : "direct"} (${types.join("/")}).`);
 }
 

@@ -42,18 +42,23 @@ Rerunning replaces only that collection's children.
 import json
 import math
 import pathlib
+import sys
 
 try:
     import bpy
 except ImportError:  # headless export
     bpy = None
 
-ROOT = pathlib.Path(__file__).resolve().parents[3]
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from dressing import (UNITS, add_mesh, add_vines, material, review_child, review_root,  # noqa: E402
+                      write_placements)
+
+ROOT = HERE.parents[2]
 CONTEXT = ROOT / 'artifacts/hollow/site.json'
 COLLISION = ROOT / 'crates/mmorpg-greyhaven/content/collision/redbrand.json'
 DRESSING_OUT = ROOT / 'content/greyhaven/dressing/hollow-cliffs.json'
 NAME = 'Redbrand quarry (1195 3b) built'
-UNITS = 100
 # Every mesh in redbrand.json stands on the Hollow's 11 m datum.
 DATUM = 1100
 
@@ -296,13 +301,7 @@ def height_on(profile, d):
     """The height of a ring's rising face `d` metres out from its foot, or None past its rim."""
     if d > profile[RIM][0]:
         return None
-    if d <= profile[1][0]:
-        return profile[1][1]
-    for k in range(1, RIM):
-        (o0, h0), (o1, h1) = profile[k], profile[k + 1]
-        if o0 <= d <= o1:
-            return h0 if o1 - o0 < 1e-9 else h0 + (h1 - h0) * (d - o0) / (o1 - o0)
-    return profile[RIM][1]
+    return height_across(profile, d)
 
 
 def height_across(profile, d):
@@ -452,11 +451,7 @@ def earclip(polygon):
     def cross(o, a, b):
         return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
 
-    guard = 0
     while len(left) > 3:
-        guard += 1
-        if guard > 10000:
-            raise SystemExit('a cap polygon cannot be triangulated')
         for j in range(len(left)):
             i0, i1, i2 = left[j - 1], left[j], left[(j + 1) % len(left)]
             a, b, c = polygon[i0], polygon[i1], polygon[i2]
@@ -555,9 +550,8 @@ def check_closed(id, triangles):
             raise SystemExit(f'segment {id} is not closed and consistently wound at edge {a}-{b}')
 
 
-def mesh_entry(id, grip, vertices, triangles):
-    units = [[round(x * UNITS), round(y * UNITS), round(z * UNITS)] for x, y, z in vertices]
-    # Drop any triangle that rounding to units leaves without area.
+def with_area(units, triangles):
+    """The triangles that rounding their vertices to `units` leaves with an area."""
     kept = []
     for a, b, c in triangles:
         u = [units[b][i] - units[a][i] for i in range(3)]
@@ -565,7 +559,13 @@ def mesh_entry(id, grip, vertices, triangles):
         cross = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
         if any(cross):
             kept.append([a, b, c])
-    return {'id': id, 'position': [0, DATUM, 0], 'vertices': units, 'triangles': kept, 'grip': grip}
+    return kept
+
+
+def mesh_entry(id, grip, vertices, triangles):
+    units = [[round(x * UNITS), round(y * UNITS), round(z * UNITS)] for x, y, z in vertices]
+    return {'id': id, 'position': [0, DATUM, 0], 'vertices': units,
+            'triangles': with_area(units, triangles), 'grip': grip}
 
 
 def ray(mesh, origin, direction):
@@ -650,60 +650,22 @@ def write(meshes, placed):
     kept = [m for m in existing if not 400 <= m['id'] <= 409]
     entries = kept + [mesh_entry(id, grip, *meshes[id]) for id, grip in SEGMENTS]
     COLLISION.write_text(json.dumps(sorted(entries, key=lambda m: m['id']), separators=(',', ':')) + '\n')
-    lines = ['{', '  "version": 1,', '  "area": "redbrand-hollow-cliffs",', '  "placements": [']
-    lines += ['    ' + json.dumps(p, separators=(',', ':')) + (',' if i + 1 < len(placed) else '')
-              for i, p in enumerate(placed)]
-    lines += ['  ]', '}']
-    DRESSING_OUT.write_text('\n'.join(lines) + '\n')
+    write_placements(DRESSING_OUT, 'redbrand-hollow-cliffs', placed)
     count = sum(len(meshes[id][1]) for id in ids)
     print(f'Wrote {len(ids)} quarry segments ({count} triangles) into {COLLISION.relative_to(ROOT)} '
           f'and {len(placed)} placements into {DRESSING_OUT.relative_to(ROOT)}')
 
 
-# Blender review: game (x, y, z) metres are Blender (x, -z, y).
+def vine_height(placement):
+    return VINE_TOP_HEIGHT if placement['asset'].endswith('vine-top') else VINE_PITCH
+
 
 def review(meshes, placed):
-    root = bpy.data.collections.get(NAME) or bpy.data.collections.new(NAME)
-    if root.name not in bpy.context.scene.collection.children:
-        bpy.context.scene.collection.children.link(root)
-    for child in list(root.children):
-        for obj in list(child.objects):
-            bpy.data.objects.remove(obj, do_unlink=True)
-        bpy.data.collections.remove(child)
-    for obj in list(root.objects):
-        bpy.data.objects.remove(obj, do_unlink=True)
-
-    def material(name, colour):
-        mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
-        mat.use_nodes = True
-        shader = next(n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
-        shader.inputs['Base Color'].default_value = (*colour, 1)
-        shader.inputs['Roughness'].default_value = 0.92
-        mat.diffuse_color = (*colour, 1)
-        return mat
-
-    tints = {'rock': material('Quarry built climbable (1195 3b)', (0.85, 0.45, 0.15)),
-             'sheer': material('Quarry built sheer (1195 3b)', (0.2, 0.4, 0.85))}
-    grass = material('Quarry built ground (1195 3b)', (0.30, 0.34, 0.22))
-    leaf = material('Quarry built ivy (1195 3b)', (0.15, 0.45, 0.12))
-
-    def child(label):
-        collection = bpy.data.collections.new(f'{NAME} {label}')
-        root.children.link(collection)
-        return collection
-
-    def add(collection, name, vertices, faces, mat, colour=None):
-        data = bpy.data.meshes.new(name)
-        data.from_pydata([(x, -z, y) for x, y, z in vertices], [], faces)
-        data.update()
-        for polygon in data.polygons:
-            polygon.use_smooth = False
-        data.materials.append(mat)
-        obj = bpy.data.objects.new(name, data)
-        if colour:
-            obj.color = colour
-        collection.objects.link(obj)
-        return obj
+    root = review_root(NAME)
+    tints = {'rock': material('Quarry built climbable (1195 3b)', (0.85, 0.45, 0.15), 0.92),
+             'sheer': material('Quarry built sheer (1195 3b)', (0.2, 0.4, 0.85), 0.92)}
+    grass = material('Quarry built ground (1195 3b)', (0.30, 0.34, 0.22), 0.92)
+    leaf = material('Quarry built ivy (1195 3b)', (0.15, 0.45, 0.12), 0.92)
 
     if CONTEXT.exists():
         site = json.loads(CONTEXT.read_text())
@@ -717,26 +679,18 @@ def review(meshes, placed):
                                         (site['origin'][1] + r * site['step']) / UNITS))
         faces = [(r * cols + c, r * cols + c + 1, (r + 1) * cols + c + 1, (r + 1) * cols + c)
                  for r in range(rows - 1) for c in range(cols - 1)]
-        add(child('ground'), 'Quarry ground', ground_vertices, faces, grass)
+        add_mesh(review_child(root, 'ground'), 'Quarry ground', ground_vertices, faces, grass)
 
-    walls = child('wall segments')
+    walls = review_child(root, 'wall segments')
     for id, grip in SEGMENTS:
         vertices, triangles = meshes[id]
-        obj = add(walls, f'Quarry segment {id} ({grip})',
-                  [(x, y + DATUM / UNITS, z) for x, y, z in vertices], triangles, tints[grip],
-                  colour=tints[grip].diffuse_color)
+        obj = add_mesh(walls, f'Quarry segment {id} ({grip})',
+                       [(x, y + DATUM / UNITS, z) for x, y, z in vertices], triangles, tints[grip],
+                       colour=tints[grip].diffuse_color)
         obj['collider_id'] = id
         obj['grip'] = grip
 
-    dressing = child('ivy')
-    for p in placed:
-        x, y, z = (v / UNITS for v in p['position'])
-        turn = p['yaw'] / 65536 * math.tau
-        height = VINE_TOP_HEIGHT if p['asset'].endswith('vine-top') else VINE_PITCH
-        sx, sz = math.cos(turn) * 0.5, -math.sin(turn) * 0.5
-        quad = [(x - sx, y, z - sz), (x + sx, y, z + sz), (x + sx, y + height, z + sz),
-                (x - sx, y + height, z - sz)]
-        add(dressing, p['id'], quad, [(0, 1, 2, 3)], leaf)
+    add_vines(review_child(root, 'ivy'), placed, vine_height, leaf)
 
 
 def main():

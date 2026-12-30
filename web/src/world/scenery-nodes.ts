@@ -1,3 +1,4 @@
+import type * as Wasm from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import type {
   IndexedMeshGeometry,
   Matrix4Values,
@@ -10,14 +11,7 @@ import type { CutawaySurface, TileDraw } from "./ground";
 import type { Color, PropKind, Scenery } from "./scenery";
 
 /** The grass field's tiles round the eye (#1760, `mmorpg_wasm::static_scene::GrassStream`). */
-export type GrassStreamSource = {
-  update(x: number, y: number, z: number): Uint32Array;
-  frame(index: number): Float64Array;
-  heights(index: number): Float32Array;
-  coverage(index: number): Uint8Array;
-  work(): Uint32Array;
-  free(): void;
-};
+export type GrassStreamSource = Wasm.GrassStream;
 
 /**
  * A stream or lake surface drawn with three-lighting's `WaterMaterial` (#1342), the native client's render-engine
@@ -64,23 +58,14 @@ export type StaticSceneContent = {
  * Which static groups a renderer keeps resident (#526, `mmorpg_presentation::tiles::Streamer` over
  * the layout's `groups`): the groups to build now and those to drop.
  */
-export type GroupStreamSource = {
-  /** `[built count, built…, evicted count, evicted…]` for the camera eye and drawn kits; `dressed`: the graybox props a drawn composition kit covers, sorted. */
-  update(x: number, y: number, z: number, outpost: boolean, settlementProps: boolean, nature: boolean, limestone: boolean, climbing: boolean, crag: boolean, dressed: Uint32Array): Uint32Array;
-};
+export type GroupStreamSource = Wasm.GroupStream;
 
 /**
  * The terrain's visual tiles (#526, `mmorpg_presentation::tiles`) streamed for one renderer, from the WASM owner
  * (`TerrainStream`): every tile's far level, the near levels it says to build or drop, and each tile's level per frame.
  * Tile draws are packed as `static_scene::pack` documents.
  */
-export type TerrainStreamSource = {
-  count(): number;
-  far(index: number): Float32Array;
-  near(index: number): Float32Array;
-  /** `[built count, built…, evicted count, evicted…, one level per tile (1 near, 0 far)]` for the camera eye. */
-  update(x: number, y: number, z: number): Uint32Array;
-};
+export type TerrainStreamSource = Wasm.TerrainStream;
 
 /**
  * Which asset-tooling kits the client draws: the Outpost kit buildings (#420), the market square's settlement props
@@ -140,8 +125,6 @@ export type SceneryStats = {
   staticNodes: number;
   /** Vertices stored across unique immutable geometries (instance copies are transforms). */
   staticVertices: number;
-  /** Triangles stored across the same unique geometries, before instance expansion. */
-  staticTriangles: number;
   props: Partial<Record<PropKind, number>>;
 };
 
@@ -175,7 +158,7 @@ function fail(reason: string): never {
   throw new Error(`Invalid static scene: ${reason}`);
 }
 
-function triples(values: Float32Array, start: number, count: number): [number, number, number][] {
+export function triples(values: Float32Array, start: number, count: number): [number, number, number][] {
   const out: [number, number, number][] = new Array(count);
   for (let index = 0; index < count; index += 1) {
     const at = start + index * 3;
@@ -393,7 +376,6 @@ export function buildSceneryScene(scenery: Scenery, content: StaticSceneContent,
     stats: {
       staticNodes: batches.length + surfaces.length + cutaways.length + instanceBatches.length,
       staticVertices: layout.geometries.reduce((sum, entry) => sum + entry.vertexCount, 0),
-      staticTriangles: layout.geometries.reduce((sum, entry) => sum + entry.indexCount / 3, 0),
       props: byKind,
     },
     surfaceY: (x, z) => content.surfaceY(x, z),

@@ -1,7 +1,6 @@
 import { MovementPrediction, ArenaPresentation, LocalZone, UnitPresenter } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { decodeCatalog } from "../catalog";
 import type { CompositionDressing } from "../composition-kit";
-import type { LocalWorld } from "../local-world";
 import { decodeScenery, sceneryExportParts, type SceneryProvider } from "../scenery";
 import type { ZoneServer } from "../online-config";
 import { ScenarioSource } from "../scenario-source";
@@ -35,7 +34,7 @@ export function equipmentSlots(ids: ArrayLike<number>): ArenaEquipment {
  * for any body the kit does not fit exactly and while the kit loads: the same Rust meshes and unit presenters as the
  * ordinary world.
  */
-function arenaScenery(local: LocalWorld, presentation: ArenaPresentation): SceneryProvider {
+function arenaScenery(presentation: ArenaPresentation): SceneryProvider {
   const emptyMotion = new Float32Array();
   return {
     scenery: decodeScenery(sceneryExportParts(presentation.scenery())),
@@ -74,7 +73,6 @@ function arenaScenery(local: LocalWorld, presentation: ArenaPresentation): Scene
     kits: [],
     ambient: { entries: [], clips: [], anchors: [], frame: () => emptyMotion },
     livestock: { species: "", clips: [] },
-    importedRestClip: (kind) => local.scenery.importedRestClip(kind),
     areaAt: () => null,
     raidSites: [],
     raidPrep: null,
@@ -89,7 +87,6 @@ function arenaScenery(local: LocalWorld, presentation: ArenaPresentation): Scene
  * option, chosen by its host.
  */
 export function createArenaWorld(
-  local: LocalWorld,
   server: ZoneServer,
   selectedEquipment: (character: JoinCharacter) => ArenaEquipment,
   baselineDiagnostic = false,
@@ -105,7 +102,7 @@ export function createArenaWorld(
     ...(baselineDiagnostic ? {} : { createPrediction: () => MovementPrediction.forHostedArena() }),
   });
   return {
-    world: { source, scenery: arenaScenery(local, presentation), catalog: decodeCatalog(presentation.catalog()), name: "Battle Royale", arena: true },
+    world: { source, scenery: arenaScenery(presentation), catalog: decodeCatalog(presentation.catalog()), name: "Battle Royale", arena: true },
     source,
   };
 }
@@ -117,7 +114,6 @@ export function createArenaWorld(
  * `trial` the match runs a netcode option under a simulated round trip (#680).
  */
 export function createPracticeWorld(
-  local: LocalWorld,
   build: () => { character: JoinCharacter; equipment: ArenaEquipment },
   trial: NetcodeTrial | null = null,
 ): PracticeWorld {
@@ -137,7 +133,7 @@ export function createPracticeWorld(
       return LocalZone.forPracticeArena(classId, sex, equipment);
     });
   return {
-    world: { source, scenery: arenaScenery(local, presentation), catalog: decodeCatalog(presentation.catalog()), name: "Battle Royale practice", arena: true },
+    world: { source, scenery: arenaScenery(presentation), catalog: decodeCatalog(presentation.catalog()), name: "Battle Royale practice", arena: true },
     source,
   };
 }

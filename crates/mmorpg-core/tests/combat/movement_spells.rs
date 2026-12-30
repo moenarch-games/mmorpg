@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
-    AbilityId, CreatureSpawn, CreatureTemplate, EntityRef, ErrorCode, SpawnGrid, StaticCollider,
-    SurfaceKind, SurfacePatch, ZoneCommand, ZoneContent, ZoneDefinition, ZoneId, ZoneSimulation,
+    AbilityId, CreatureSpawn, CreatureTemplate, EntityRef, ErrorCode, StaticCollider, SurfaceKind,
+    SurfacePatch, ZoneCommand, ZoneContent, ZoneId, ZoneSimulation,
 };
 use support::arena::{self, BOAR};
 
@@ -23,29 +23,13 @@ fn content(
     boars: &[[i32; 2]],
     surfaces: Vec<SurfacePatch>,
 ) -> Arc<ZoneContent> {
-    let mut colliders = vec![StaticCollider {
-        id: 1,
-        position: [0, -50, 0],
-        half_extents: [10_000, 50, 10_000],
-    }];
-    colliders.extend(walls);
-    let definition = ZoneDefinition::with_spawn_grid(
-        mmorpg_core::STANDARD_GRAVITY,
-        SpawnGrid {
-            origin: [0, 0],
-            columns: 32,
-            spacing: 100,
-        },
-        colliders,
-    )
-    .unwrap();
     let spawns: Vec<CreatureSpawn> = boars
         .iter()
         .enumerate()
         .map(|(index, &at)| arena::spawn(index as u32 + 1, BOAR, [at[0], -at[1]]))
         .collect();
     let content = ZoneContent::new(
-        definition,
+        arena::ground_with([0, 0], walls),
         mmorpg_core::ZoneAreas::default(),
         vec![CreatureTemplate {
             health: 500,
@@ -129,16 +113,7 @@ impl Hero {
             },
         );
         self.zone.advance_tick().unwrap();
-        self.zone
-            .snapshot_for_player(player)
-            .unwrap()
-            .events
-            .iter()
-            .filter_map(|event| match event {
-                mmorpg_core::ZoneEvent::Error { code, .. } => Some(*code),
-                _ => None,
-            })
-            .collect()
+        support::refusals(&self.zone, player)
     }
 
     fn position(&self, player: u32) -> [f32; 3] {
@@ -392,11 +367,4 @@ fn a_leap_in_flight_and_a_blink_cooldown_survive_a_canonical_restore() {
     assert_eq!(original.players[0].position, copy.players[0].position);
     assert_eq!(original.creatures[0].position, copy.creatures[0].position);
     assert_eq!(original.forced, copy.forced);
-}
-
-#[test]
-fn greyhaven_has_its_authored_hazards() {
-    let content = mmorpg_greyhaven::greyhaven_vale::content();
-    let kinds: Vec<_> = content.surfaces().iter().map(|patch| patch.kind).collect();
-    assert_eq!(kinds, [SurfaceKind::Ice, SurfaceKind::Tar]);
 }

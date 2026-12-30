@@ -31,19 +31,9 @@ pub const REPAIR_REACH_UNITS: i32 = 250;
 /// (owner decision 2026-10-19, Atlas 5.2.80).
 pub const REPAIR_SPEEDUP_TICKS: u32 = 4;
 
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct PieceId(u32);
-
-impl PieceId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
-
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
+sim_foundation::id_newtypes! {
+    #[derive(Default)]
+    pub struct PieceId;
 }
 
 /// A designated destructible site and its restoration policy.
@@ -338,19 +328,20 @@ impl ZoneSimulation {
         self.collapse_unsupported(now)
     }
 
+    /// Whether `piece` rests on nothing, or one of its supports stands.
+    fn piece_supported(&self, piece: &StructurePiece) -> bool {
+        piece.supports.is_empty() || piece.supports.iter().any(|&id| self.piece_stands(id))
+    }
+
     /// Destroys every standing piece none of whose supports stands, in ID order, until
     /// nothing more falls.
     fn collapse_unsupported(&mut self, now: u64) -> Result<(), ZoneError> {
         let content = Arc::clone(&self.content);
         loop {
-            let falling = content.pieces().iter().find(|piece| {
-                self.piece_stands(piece.id)
-                    && !piece.supports.is_empty()
-                    && !piece
-                        .supports
-                        .iter()
-                        .any(|support| self.piece_stands(*support))
-            });
+            let falling = content
+                .pieces()
+                .iter()
+                .find(|piece| self.piece_stands(piece.id) && !self.piece_supported(piece));
             let Some(piece) = falling else {
                 return Ok(());
             };
@@ -496,12 +487,7 @@ impl ZoneSimulation {
             {
                 continue;
             }
-            let supported = piece.supports.is_empty()
-                || piece
-                    .supports
-                    .iter()
-                    .any(|support| self.piece_stands(*support));
-            if !supported {
+            if !self.piece_supported(piece) {
                 continue;
             }
             if state.health == 0 {
@@ -636,14 +622,11 @@ impl ZoneSimulation {
             }
         }
         // A restored world holds no piece left without supports.
-        if content.pieces().iter().any(|piece| {
-            self.piece_stands(piece.id)
-                && !piece.supports.is_empty()
-                && !piece
-                    .supports
-                    .iter()
-                    .any(|support| self.piece_stands(*support))
-        }) {
+        if content
+            .pieces()
+            .iter()
+            .any(|piece| self.piece_stands(piece.id) && !self.piece_supported(piece))
+        {
             return Err(ZoneError::new("snapshot piece stands without support"));
         }
         Ok(())

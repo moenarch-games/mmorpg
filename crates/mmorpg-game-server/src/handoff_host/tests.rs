@@ -9,14 +9,14 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use game_server::{ControlContext, MatchId, MatchRuntime, ReconnectToken};
-use mmorpg_characters::{CharacterStore, EntryBackend, EntryChange, LeaseHolder, StoreError};
+use mmorpg_characters::{CharacterStore, LeaseHolder, MemoryEntries};
 use mmorpg_control_plane::{
     ControlPlaneError, HandoffAuthority, HandoffPhase, HandoffRecord, HandoffRegistry,
     HandoffTicket, HostId, HostRegistry, ReferenceAuthority, ZoneDirectory, ZoneLease,
 };
 use mmorpg_core::{
-    CharacterId, CharacterTransfer, ClassChoice, PlayerId, TransferId, WaystoneId, WaystoneSet,
-    ZoneCommand, ZoneId, ZoneSimulation,
+    CharacterId, CharacterRecord, CharacterTransfer, ClassChoice, PlayerId, TransferId, WaystoneId,
+    WaystoneSet, ZoneCommand, ZoneId, ZoneSimulation,
 };
 use mmorpg_greyhaven::{
     GREYHAVEN_OUTPOST, SEAM_TEST_EAST, SEAM_TEST_WEST, content_for_zone, seam_test,
@@ -35,23 +35,6 @@ const WEST: ZoneId = seam_test::WEST_ZONE;
 const EAST: ZoneId = seam_test::EAST_ZONE;
 /// Greyhaven's host never answers in these tests.
 const GREYHAVEN: ZoneId = ZoneId::new(1);
-
-/// Character entries every host shares, as they would share the database.
-#[derive(Clone, Default)]
-struct Entries(Arc<Mutex<BTreeMap<String, Vec<u8>>>>);
-
-impl EntryBackend for Entries {
-    fn read(&self, id: &CharacterId) -> Result<Option<Vec<u8>>, StoreError> {
-        Ok(self.0.lock().unwrap().get(id.as_str()).cloned())
-    }
-
-    fn update(&mut self, id: &CharacterId, change: &mut EntryChange<'_>) -> Result<(), StoreError> {
-        let mut entries = self.0.lock().unwrap();
-        let next = change(entries.get(id.as_str()).map(Vec::as_slice))?;
-        entries.insert(id.as_str().to_owned(), next);
-        Ok(())
-    }
-}
 
 struct ControlPlane {
     hosts: HostRegistry,
@@ -187,6 +170,24 @@ struct Zones(Arc<Mutex<BTreeMap<MatchId, MatchRuntime<ZoneGameServerAdapter>>>>)
 impl ZoneInputs for Zones {
     fn serving(&self) -> bool {
         true
+    }
+
+    fn submit_to_zone(
+        &self,
+        id: &MatchId,
+        payload: &[u8],
+    ) -> impl Future<Output = Result<(), String>> + Send {
+        let mut zones = self.0.lock().unwrap();
+        std::future::ready(
+            zones
+                .get_mut(id)
+                .ok_or_else(|| "no such zone".to_owned())
+                .and_then(|runtime| {
+                    runtime
+                        .submit_match_input(payload)
+                        .map_err(|error| error.to_string())
+                }),
+        )
     }
 
     fn submit(
@@ -332,13 +333,14 @@ impl TransferLinks for Links {
     }
 }
 
-type Host = HandoffHost<DevCharacterStorage<Entries>, Zones, Links>;
+type Host = HandoffHost<DevCharacterStorage<MemoryEntries>, Zones, Links>;
 
 /// Hosts that share one authority, one store and one link.
 struct World {
     runtime: Option<tokio::runtime::Runtime>,
     authority: Authority,
-    entries: Entries,
+    /// Every host shares the entries, as they would share the database.
+    entries: MemoryEntries,
     links: Links,
     routes: BTreeMap<ZoneId, ZoneRoute>,
     leases: BTreeMap<ZoneId, ZoneLease>,
@@ -356,6 +358,7 @@ impl Drop for World {
 struct Traveller {
     character: CharacterId,
     player: PlayerId,
+    epoch: u32,
 }
 
 /// One host and the zones it runs.
@@ -399,7 +402,7 @@ impl World {
         let mut world = Self {
             runtime: Some(runtime),
             authority,
-            entries: Entries::default(),
+            entries: MemoryEntries::default(),
             links: Links::default(),
             routes,
             leases,
@@ -425,7 +428,7 @@ impl World {
             .insert(match_id.clone(), MatchRuntime::new(adapter, 30));
         let storage = Arc::new(Mutex::new(DevCharacterStorage::shared(
             CharacterStore::new(self.entries.clone()),
-            BTreeMap::from([(zone, lease.epoch)]),
+            lease.epoch,
         )));
         let routes = self
             .routes
@@ -491,6 +494,38 @@ impl World {
     }
 }
 
+/// A fresh character of `player`'s as `zone` captures it beside its waystone, knowing both Seam
+/// Test stones and Greyhaven's.
+pub(crate) fn record_beside_stone(
+    zone: ZoneId,
+    player: PlayerId,
+    character: &CharacterId,
+) -> CharacterRecord {
+    let content = content_for_zone(zone);
+    let mut scratch = ZoneSimulation::with_content(zone, Arc::clone(&content)).unwrap();
+    scratch
+        .create_character(player, ClassChoice::from_appearance(4).unwrap())
+        .unwrap();
+    let mut state = scratch.snapshot().unwrap();
+    let body = state
+        .players
+        .iter_mut()
+        .find(|body| body.player_id == player)
+        .unwrap();
+    body.position = [
+        seam_test::STONE[0] as f32,
+        90.0,
+        seam_test::STONE[1] as f32 + 300.0,
+    ];
+    let scratch = ZoneSimulation::from_snapshot(state, content).unwrap();
+    let mut record = scratch
+        .capture_character(player, character.clone())
+        .unwrap();
+    record.waystones =
+        WaystoneSet::from_ids([GREYHAVEN_OUTPOST, SEAM_TEST_WEST, SEAM_TEST_EAST]).unwrap();
+    record
+}
+
 impl Hosted {
     fn zone(&self) -> &LocalZone {
         self.host.zones.values().next().unwrap()
@@ -514,29 +549,8 @@ impl Hosted {
         let session = runtime.admit(ReconnectToken(token)).unwrap();
         let player = session.player_id;
 
-        let content = content_for_zone(zone_id);
-        let mut scratch = ZoneSimulation::with_content(zone_id, Arc::clone(&content)).unwrap();
-        scratch
-            .create_character(player, ClassChoice::from_appearance(4).unwrap())
-            .unwrap();
-        let mut state = scratch.snapshot().unwrap();
-        let body = state
-            .players
-            .iter_mut()
-            .find(|body| body.player_id == player)
-            .unwrap();
-        body.position = [
-            seam_test::STONE[0] as f32,
-            90.0,
-            seam_test::STONE[1] as f32 + 300.0,
-        ];
-        let scratch = ZoneSimulation::from_snapshot(state, content).unwrap();
         let character = CharacterId::new(name).unwrap();
-        let mut record = scratch
-            .capture_character(player, character.clone())
-            .unwrap();
-        record.waystones =
-            WaystoneSet::from_ids([GREYHAVEN_OUTPOST, SEAM_TEST_WEST, SEAM_TEST_EAST]).unwrap();
+        let record = record_beside_stone(zone_id, player, &character);
 
         let mut store = CharacterStore::new(world.entries.clone());
         let acquired = store.acquire(&character, holder(lease)).unwrap();
@@ -565,7 +579,11 @@ impl Hosted {
             .unwrap()
             .leases
             .insert((match_id, player), acquired.lease);
-        Traveller { character, player }
+        Traveller {
+            character,
+            player,
+            epoch: session.connection_epoch,
+        }
     }
 
     fn tick(&self, ticks: usize) {
@@ -616,7 +634,7 @@ fn a_retirement_whose_commit_failed_after_the_offer_is_retried_on_the_next_poll(
         Some(holder(&world.leases[&EAST])),
         "the destination took the character's lease at its acceptance"
     );
-    assert!(a.host.unretired.lock().unwrap().contains_key(&transfer_id));
+    assert!(a.host.unsettled.lock().unwrap().contains_key(&transfer_id));
     assert!(
         a.zone().channel.frozen(transfer_id).is_some(),
         "the session stays frozen until the retirement is confirmed"
@@ -631,7 +649,7 @@ fn a_retirement_whose_commit_failed_after_the_offer_is_retried_on_the_next_poll(
         world.authority.phase(transfer_id),
         Some(HandoffPhase::Committed)
     );
-    assert!(a.host.unretired.lock().unwrap().is_empty());
+    assert!(a.host.unsettled.lock().unwrap().is_empty());
     assert!(a.zone().channel.frozen(transfer_id).is_none(), "retired");
     b.host.activate(transfer_id).unwrap();
     assert_eq!(
@@ -846,4 +864,58 @@ fn an_unclaimed_arrival_is_retried_after_an_authority_error() {
     b.host.expire_arrivals(late + ARRIVAL_RECHECK);
     assert_eq!(arrivals(), 0);
     assert_eq!(world.leased_by(&walker.character), None, "released");
+}
+
+/// Sends a traveller toward Greyhaven while neither its host nor the handoff authority
+/// answers: the player stays frozen with nothing settled.
+fn unsettled_departure(world: &World, a: &mut Hosted) -> (Traveller, TransferId) {
+    let walker = a.traveller(world, "walker", GREYHAVEN_OUTPOST);
+    a.tick(3);
+    world.authority.failing_records.store(1, Ordering::SeqCst);
+    a.poll();
+    assert_eq!(world.authority.failing_records.load(Ordering::SeqCst), 0);
+    let transfer_id = *a.host.unsettled.lock().unwrap().keys().next().unwrap();
+    assert!(a.zone().channel.frozen(transfer_id).is_some());
+    (walker, transfer_id)
+}
+
+#[test]
+fn a_departure_nobody_answered_for_is_taken_back_on_the_next_poll() {
+    let (world, mut a, _b) = World::new(Duration::from_secs(10));
+    let (walker, transfer_id) = unsettled_departure(&world, &mut a);
+
+    a.poll();
+    assert!(a.host.unsettled.lock().unwrap().is_empty());
+    assert!(a.zone().channel.frozen(transfer_id).is_none());
+    let zones = a.zones.0.lock().unwrap();
+    let adapter = zones[&a.match_id()].simulation();
+    assert!(adapter.zone().player_is_alive(walker.player).is_some());
+    assert_eq!(
+        world.leased_by(&walker.character),
+        Some(holder(&world.leases[&WEST]))
+    );
+}
+
+/// Its player gave up waiting: nobody is put back in the zone without a session.
+#[test]
+fn a_departure_whose_session_ended_leaves_the_zone_when_it_is_taken_back() {
+    let (world, mut a, _b) = World::new(Duration::from_secs(10));
+    let (walker, transfer_id) = unsettled_departure(&world, &mut a);
+    {
+        let mut zones = a.zones.0.lock().unwrap();
+        let runtime = zones.get_mut(&a.match_id()).unwrap();
+        assert!(runtime.disconnect(walker.player, walker.epoch));
+        // The harness keeps a session 30 ticks after its disconnect.
+        for _ in 0..32 {
+            runtime.advance_tick().unwrap();
+        }
+        assert_eq!(runtime.slot_count(), 0);
+    }
+
+    a.poll();
+    assert!(a.host.unsettled.lock().unwrap().is_empty());
+    assert!(a.zone().channel.frozen(transfer_id).is_none());
+    let zones = a.zones.0.lock().unwrap();
+    let adapter = zones[&a.match_id()].simulation();
+    assert_eq!(adapter.zone().player_is_alive(walker.player), None);
 }

@@ -1,15 +1,13 @@
-import type { CharacterClassId, CharacterPreview, EquipmentItem } from "./character-selection";
-
 /**
  * Headwear: the class starter outfit's own (asset-tooling #379: its hood, helm, mask or circlet,
  * or none where it has none), a hood, an authored item, or nothing.
  */
 export const HAT_OPTIONS = [
-  { id: "class", name: "Class headwear", accent: "#9a8c6a" },
-  { id: "wayfarer-hood", name: "Wayfarer's Hood", accent: "#b7c6bd" },
-  { id: "ranger-cap", name: "Ranger's Cap", accent: "#6f875f" },
-  { id: "ironcrest-helm", name: "Ironcrest Helm", accent: "#858e91" },
-  { id: "none", name: "No hat", accent: "#5b625f" },
+  { id: "class", name: "Class headwear" },
+  { id: "wayfarer-hood", name: "Wayfarer's Hood" },
+  { id: "ranger-cap", name: "Ranger's Cap" },
+  { id: "ironcrest-helm", name: "Ironcrest Helm" },
+  { id: "none", name: "No hat" },
 ] as const;
 
 export type HatStyle = (typeof HAT_OPTIONS)[number]["id"];
@@ -84,19 +82,13 @@ export type CharacterAppearance = {
   facialHair: FacialHairStyle; facialHairColor: FacialHairColor; detail: FaceDetail;
 };
 
-/**
- * Saves from before hair (#376) read with this hair, saves from before faces (#411) with the default face, saves
- * from before facial hair (#1373) clean-shaven with brows in the hair colour and saves from before the face detail
- * (#1372) with the authored skin and face.
- */
+/** What a stored save without the field reads as; the facial hair colour "hair" follows the hair. */
 const DEFAULT_LOOK = { hair: "parted", hairColor: "brown", face: {}, facialHair: "clean-shaven", facialHairColor: "hair", detail: {} } as const;
 
 export const DEFAULT_CHARACTER_APPEARANCE: CharacterAppearance = { hat: "wayfarer-hood", ...DEFAULT_LOOK };
 
 /** Every class starts in its starter outfit (asset-tooling #379), its own headwear included. */
-export function defaultAppearanceForClass(_classId: CharacterClassId): CharacterAppearance {
-  return { hat: "class", ...DEFAULT_LOOK };
-}
+export const CLASS_APPEARANCE: CharacterAppearance = { hat: "class", ...DEFAULT_LOOK };
 /**
  * Version 2 adds `appearance.face` (#411), version 3 `facialHair` and `facialHairColor` (#1373), version 4 `detail`
  * (#1372); older saves still load, with the default face, clean-shaven and the authored skin and face detail.
@@ -156,16 +148,6 @@ export function hatOption(style: HatStyle) {
   const option = HAT_OPTIONS.find((candidate) => candidate.id === style);
   if (!option) throw new Error(`Unknown hat style: ${style}`);
   return option;
-}
-
-export function equipmentForAppearance(
-  character: CharacterPreview,
-  appearance: CharacterAppearance,
-): EquipmentItem[] {
-  const hat = hatOption(appearance.hat);
-  return character.equipment.map((item) =>
-    item.slot === "Head" ? { slot: "Head", name: hat.name, accent: hat.accent } : { ...item },
-  );
 }
 
 export function storageKeyForCharacter(characterId: string): string {

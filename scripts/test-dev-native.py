@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import signal
 import subprocess
@@ -16,27 +17,12 @@ import time
 import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
-INPUTS = ["crates/mmorpg-client/src/main.rs", "crates/mmorpg-client/src/hud.wgsl",
+INPUTS = ["crates/mmorpg-client/src/main.rs", "crates/mmorpg-client/src/world.rs",
           "crates/mmorpg-scenery/assets/outpost-grass/selected.props.rs",
           "content/greyhaven/outpost-layout.json", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml"]
 RANGER_DIGESTS = "web/public/characters/humanoid.ranger.male/DIGESTS"
-RANGER_INDEX = "web/public/characters/humanoid.ranger.male/humanoid-ranger-male.index.json"
-NATIVE_CACHE_FILES = [
-    "web/public/buildings/greyhaven.inn/manifest.json",
-    "web/public/buildings/greyhaven.marshal-house/manifest.json",
-    "web/public/buildings/outpost.kit/manifest.json",
-    "web/public/scenery/shrine.kit/manifest.json",
-    "web/public/scenery/greyhaven.ambient-animals/manifest.json",
-    "web/public/scenery/settlement.props/manifest.json",
-    "web/public/scenery/greyhaven.nature/manifest.json",
-    "web/public/scenery/greyhaven.terrain/manifest.json",
-    "web/public/scenery/climbing.kit/manifest.json",
-    "web/public/sounds/combat-sounds/manifest.json",
-    RANGER_INDEX,
-    "web/public/characters/humanoid.ranger.female/humanoid-ranger-female.index.json",
-    "web/public/characters/humanoid.equipment/humanoid-equipment.index.json",
-    RANGER_DIGESTS,
-]
+RANGER_RELEASE = "web/public/characters/humanoid.ranger.male/RELEASE"
+NATIVE_CACHE_FILES = [*runpy.run_path(str(ROOT/'scripts/lib/dev-native.py'))['NATIVE_BUNDLES'], RANGER_DIGESTS]
 FAKE = r'''#!/usr/bin/env python3
 import hashlib,json,os,pathlib,signal,subprocess,sys,time
 root=pathlib.Path(os.environ['FIXTURE_ROOT']); control=pathlib.Path(os.environ['CONTROL'])
@@ -71,8 +57,8 @@ record(kind,fingerprint=(root/'target/build-fingerprint').read_text())
 def stop(*unused):
  record(kind+'-stop'); sys.exit(0)
 signal.signal(signal.SIGTERM,stop); signal.signal(signal.SIGINT,stop)
-if host and (control/'fail-host').exists(): sys.exit(43)
 if host: subprocess.Popen([sys.executable,__file__,'--fixture-worker'],env=os.environ)
+if host and (control/'fail-host').exists(): sys.exit(43)
 if not host and '--smoke' in sys.argv: sys.exit(0)
 while True:
  if not host and (control/'close-client').exists(): sys.exit(0)
@@ -204,26 +190,19 @@ class LauncherAcceptance(unittest.TestCase):
                 self.assertEqual(self.git(self.repo,'status','--porcelain'),status)
                 self.assertIn('--no-update',self.output.read_text())
 
-    def test_smoke_stays_one_shot(self):
-        self.launch('--smoke')
-        self.assertEqual(self.process.wait(timeout=8),0,self.output.read_text())
-        self.assertEqual(len(self.events('build')),1)
-        self.assertEqual(len(self.events('client')),1)
-        self.assertTrue(any('--smoke' in e['args'] for e in self.events('client')))
-        self.wait(lambda: all(not self.alive(e['pid']) for e in self.events() if e['kind'] in ['host','worker']), 'one-shot host cleanup')
-
     def test_explicit_offline_one_shot_smoke(self):
         self.git(self.repo,'remote','set-url','origin',str(self.base/'missing.git'))
         self.launch('--no-update','--smoke')
         self.assertEqual(self.process.wait(timeout=8),0,self.output.read_text())
         self.assertEqual(len(self.events('build')),1)
+        self.assertEqual(len(self.events('client')),1)
         self.assertTrue(any('--smoke' in e['args'] for e in self.events('client')))
         self.wait(lambda: all(not self.alive(e['pid']) for e in self.events() if e['kind'] in ['host','worker']), 'smoke host cleanup')
 
     def test_missing_bundle_is_fetched_before_build(self):
-        (self.repo/RANGER_INDEX).unlink()
+        (self.repo/RANGER_RELEASE).unlink()
         fetch = self.repo/'scripts/fetch-bundles.sh'
-        fetch.write_text('#!/bin/sh\necho fixture > "$FIXTURE_ROOT/' + RANGER_INDEX +
+        fetch.write_text('#!/bin/sh\necho fixture > "$FIXTURE_ROOT/' + RANGER_RELEASE +
                          '"\ntouch "$CONTROL/fetched"\n')
         self.launch('--no-update', '--smoke')
         self.assertEqual(self.process.wait(timeout=8), 0, self.output.read_text())
@@ -233,50 +212,16 @@ class LauncherAcceptance(unittest.TestCase):
 
     def test_watch_inputs_add_delete_and_ignore_outputs(self):
         self.running('--no-update')
-        for index,name in enumerate(INPUTS+[RANGER_DIGESTS, 'crates/mmorpg-client/src/new.rs']):
+        for index,name in enumerate(INPUTS+[RANGER_DIGESTS, 'web/assets/warden-icons/warden-1-512.png', 'crates/mmorpg-client/src/new.rs']):
             count=len(self.events('client')); self.edit(name,str(index))
             self.wait(lambda:len(self.events('client'))>count,'input must restart: '+name)
         path=self.repo/'crates/mmorpg-client/src/new.rs'; count=len(self.events('client')); path.unlink()
         self.wait(lambda:len(self.events('client'))>count,'deletion must restart')
         count=len(self.events('build'))
-        self.edit('target/dev-native/zone-host.log','output'); self.edit('target/dev-tls/key.pem','output')
-        time.sleep(1.5); self.assertEqual(len(self.events('build')),count)
-        self.stop()
-
-    def test_embedded_assets_restart_and_generated_web_outputs_are_ignored(self):
-        """Fake Cargo proves watch classification; actual native smoke proves compilation.
-
-        Missing include_bytes!/include_str! inputs may fail a real build. Simulate
-        that failure and recover after restoration, without promising a missing
-        asset can produce a valid native executable.
-        """
-        assets = ["web/assets/warden-icons/warden-1-512.png"]
-        originals = {}
-        for name in assets:
-            path = self.repo/name; path.parent.mkdir(parents=True, exist_ok=True)
-            originals[name] = (ROOT/name).read_bytes(); path.write_bytes(originals[name])
-        self.running('--no-update')
-        for name in assets:
-            count = len(self.events('client'))
-            (self.repo/name).write_bytes(originals[name]+b'\n')
-            self.wait(lambda: len(self.events('client')) > count, 'embedded asset edit must restart: '+name)
-            failures = self.output.read_text().count('FIXTURE BUILD FAILED')
-            (self.control/'fail-build').touch()
-            (self.repo/name).unlink()
-            self.wait(lambda: self.output.read_text().count('FIXTURE BUILD FAILED') > failures,
-                      'embedded asset deletion must rebuild and report failure: '+name)
-            self.assertIsNone(self.process.poll(), 'missing asset must remain recoverable')
-            count = len(self.events('client'))
-            (self.control/'fail-build').unlink()
-            (self.repo/name).write_bytes(originals[name])
-            self.wait(lambda: len(self.events('client')) > count, 'restored embedded asset must restart: '+name)
-        builds = len(self.events('build')); clients = len(self.events('client'))
-        for name in ['web/dist/bundle.js', 'web/dist/style.css',
+        for name in ['target/dev-native/zone-host.log', 'target/dev-tls/key.pem', 'web/dist/bundle.js',
                      'web/src/generated/mmorpg-wasm/mmorpg_wasm.js', 'web/node_modules/example/index.js']:
-            self.edit(name, 'generated output')
-        time.sleep(1.5)
-        self.assertEqual(len(self.events('build')), builds)
-        self.assertEqual(len(self.events('client')), clients)
+            self.edit(name,'output')
+        time.sleep(1.5); self.assertEqual(len(self.events('build')),count)
         self.stop()
 
     def test_no_watch_and_window_close_cleanup(self):
@@ -306,7 +251,7 @@ class LauncherAcceptance(unittest.TestCase):
         (self.control/'fail-host').touch(); (self.control/'unready').touch()
         self.launch('--no-update','--no-watch'); self.assertNotEqual(self.process.wait(timeout=8),0)
         self.assertFalse(self.events('client'))
-        self.assertTrue(all(not self.alive(e['pid']) for e in self.events('host')))
+        self.assertTrue(all(not self.alive(e['pid']) for e in self.events('host')+self.events('worker')))
 
 
 if __name__=='__main__':

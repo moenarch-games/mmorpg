@@ -1,14 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { QuestSheet } from "../src/replication";
 import { QUEST_PINS_KEY, TrackedQuests } from "../src/world/units/quest-pins";
+import { MemoryStorage } from "./support/local-characters";
 
 function sheet(entries: [number, number[]][]): QuestSheet {
   return { completed: [], entries: entries.map(([quest, progress]) => ({ quest, progress })), markers: [] };
-}
-
-function memoryStorage(): Pick<Storage, "getItem" | "setItem"> & { items: Map<string, string> } {
-  const items = new Map<string, string>();
-  return { items, getItem: (key) => items.get(key) ?? null, setItem: (key, value) => void items.set(key, value) };
 }
 
 const headings = (tracked: TrackedQuests, received: QuestSheet) =>
@@ -16,7 +12,7 @@ const headings = (tracked: TrackedQuests, received: QuestSheet) =>
 
 describe("tracked quests (#1648)", () => {
   test("three pins in the chosen order, a refused fourth, untracking and hand-in", () => {
-    const storage = memoryStorage();
+    const storage = new MemoryStorage();
     const tracked = new TrackedQuests(() => storage);
     tracked.select("local", "local-a");
     const active = sheet([[1, [0, 0, 0]], [2, [0, 0, 0]], [3, [0, 0, 0]], [4, [0, 0, 0]]]);
@@ -51,7 +47,7 @@ describe("tracked quests (#1648)", () => {
   });
 
   test("pins reload per character and world without mixing", () => {
-    const storage = memoryStorage();
+    const storage = new MemoryStorage();
     const first = new TrackedQuests(() => storage);
     first.select("local", "local-a");
     first.toggle(2);

@@ -158,7 +158,7 @@ pub(crate) fn west_lane_windows(scenery: &Scenery) -> Option<crate::Group> {
 pub(crate) fn fallbacks(scenery: &Scenery) -> Vec<crate::Group> {
     use crate::{
         Draw, Group, Kit,
-        batching::{Cull, material},
+        batching::{Cull, bounds, material},
         geometry::{Geometry, ID},
     };
     use std::sync::Arc;
@@ -175,20 +175,7 @@ pub(crate) fn fallbacks(scenery: &Scenery) -> Vec<crate::Group> {
                     })
                 }));
             }
-            let min = [0, 2].map(|axis| {
-                geometry
-                    .p
-                    .iter()
-                    .map(|v| v[axis])
-                    .fold(f64::INFINITY, f64::min)
-            });
-            let max = [0, 2].map(|axis| {
-                geometry
-                    .p
-                    .iter()
-                    .map(|v| v[axis])
-                    .fold(f64::NEG_INFINITY, f64::max)
-            });
+            let (min, max) = bounds(geometry.p.iter().copied());
             let id = format!("fort-fallback-{}", mesh.id);
             Group {
                 draws: vec![Draw {

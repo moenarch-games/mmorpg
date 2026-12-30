@@ -9,8 +9,7 @@ use std::sync::Arc;
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
     AbilityId, CanonicalZoneSnapshot, CreatureFamily, CreatureId, EntityRef, GLOBAL_COOLDOWN_TICKS,
-    SpawnGrid, StaticCollider, ZoneAreas, ZoneCommand, ZoneContent, ZoneDefinition, ZoneEvent,
-    ZoneId, ZoneSimulation,
+    ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneSimulation,
 };
 use support::arena::{self, BOAR, NORTHWARD, WOLF};
 
@@ -30,20 +29,7 @@ fn creature(id: u32) -> EntityRef {
 /// north, whose fight the wolves do not join, a wolf to the south facing south and one to the
 /// side facing the origin.
 fn content() -> Arc<ZoneContent> {
-    let definition = ZoneDefinition::with_spawn_grid(
-        mmorpg_core::STANDARD_GRAVITY,
-        SpawnGrid {
-            origin: [-5_000, -5_000],
-            columns: 32,
-            spacing: 100,
-        },
-        vec![StaticCollider {
-            id: 1,
-            position: [0, -50, 0],
-            half_extents: [10_000, 50, 10_000],
-        }],
-    )
-    .unwrap();
+    let definition = arena::ground_with([-5_000, -5_000], Vec::new());
     let spawns = [
         (BLOCKER, BOAR, [0, 200], SOUTHWARD),
         (SOUTH_WOLF, WOLF, [0, -200], SOUTHWARD),
@@ -95,23 +81,10 @@ struct Fight {
 /// stands, then strikes the side wolf.
 fn fight(front: bool) -> Fight {
     let content = content();
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
-    zone.add_player(1).unwrap();
-    let mut zone = support::classes::at_level(zone, 1, 8);
-    zone.apply_command(
-        1,
-        1,
-        ZoneCommand::ChooseClass {
-            class: ROGUE,
-            sex: 0,
-        },
-    )
-    .unwrap();
-    zone.advance_tick().unwrap();
-    let mut state = zone.snapshot().unwrap();
-    state.players[0].position = [0.0, 90.0, if front { -400.0 } else { 0.0 }];
-    state.players[0].combat.abilities.resource = 100;
-    let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
+    let mut zone = support::classes::hero(&content, ROGUE, 8, |state| {
+        state.players[0].position = [0.0, 90.0, if front { -400.0 } else { 0.0 }];
+        state.players[0].combat.abilities.resource = 100;
+    });
     let mut sequence = 1;
     let mut cast = |zone: &mut ZoneSimulation, ability: Option<AbilityId>, facing: u16| {
         sequence += 1;

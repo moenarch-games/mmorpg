@@ -11,8 +11,8 @@
 //! higher end sinks a little into the bank and the lower end's starts at most a small step above
 //! it.
 
-use super::{Road, ids};
-use mmorpg_core::{AreaId, StaticCollider, XzBounds};
+use super::ids;
+use mmorpg_core::StaticCollider;
 
 /// One footbridge: its centre (XZ), the height its ends stand at and whether it runs along X.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -64,11 +64,8 @@ pub fn is_crossing(id: u32) -> bool {
     ids::CROSSINGS.contains(&id)
 }
 
-pub const AREAS: &[(AreaId, &str, XzBounds)] = &[];
-pub const ROADS: &[Road] = &[];
-
 pub(super) const REGION: super::Region = super::Region {
-    areas: AREAS,
-    roads: ROADS,
+    areas: &[],
+    roads: &[],
     colliders,
 };

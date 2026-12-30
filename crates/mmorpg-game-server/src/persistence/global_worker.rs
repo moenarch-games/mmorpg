@@ -2,6 +2,7 @@
 //! ticks and checkpoint uploads. Only a stopped/joined host may request retirement.
 use super::{
     backend::{BackendConfig, ConfirmedZoneGrant, GlobalBackend, OwnGrant},
+    hosted::{Cancel, spawn_canceller},
     postgres::StreamFence,
 };
 use mmorpg_control_plane::{HostId, LocalZonePermit, ZoneLease};
@@ -24,10 +25,6 @@ pub(crate) struct ZoneGrant {
 enum Stop {
     Retire,
     Abandon,
-}
-enum Cancel {
-    Query,
-    Stop,
 }
 pub(crate) struct BackendWorker {
     stop: mpsc::SyncSender<Stop>,
@@ -70,22 +67,9 @@ impl BackendWorker {
                     }
                 };
                 backend.set_cancellation(Arc::clone(&worker_flag));
-                let tokens = backend.cancellers();
-                let canceller = thread::Builder::new()
-                    .name("mmorpg-global-cancel".into())
-                    .spawn(move || {
-                        while let Ok(command) = cancellations.recv() {
-                            match command {
-                                Cancel::Query => {
-                                    for token in &tokens {
-                                        let _ = token.cancel();
-                                    }
-                                }
-                                Cancel::Stop => break,
-                            }
-                        }
-                    })
-                    .map_err(|cause| cause.to_string())?;
+                let canceller =
+                    spawn_canceller("mmorpg-global-cancel", backend.cancellers(), cancellations)
+                        .map_err(|cause| cause.to_string())?;
                 let mut active = Vec::<ConfirmedZoneGrant>::new();
                 let initialized = (|| -> Result<Vec<ZoneGrant>, String> {
                     let mut result = Vec::new();
@@ -288,7 +272,7 @@ impl Drop for BackendWorker {
 
 #[cfg(test)]
 mod tests {
-    use super::super::transfer_tests::Database;
+    use super::super::transfer_tests::database;
     use super::*;
 
     /// #1097: a restarted host takes its own grant back, with its journal
@@ -297,7 +281,7 @@ mod tests {
     /// (`MMORPG_CHARACTERS_POSTGRES_URL`); skipped without it.
     #[test]
     fn a_restart_takes_its_own_grant_back_only_once_it_expired_unrenewed() {
-        let Some(database) = Database::create() else {
+        let Some(database) = database() else {
             return;
         };
         let mut backend = GlobalBackend::connect(BackendConfig {

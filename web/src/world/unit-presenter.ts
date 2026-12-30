@@ -1,7 +1,9 @@
+import type * as Wasm from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import type { IndexedMeshGeometry, Matrix4Values, RendererSceneNode } from "@moritzbrantner/three-d-renderer";
 import type { EntityRef, IngestedProjection, StrikeAim, ProjectionView } from "../replication";
 import { KIND_CODE, KINDS, UnitRecords } from "../unit-records";
 import type { ImpactFamily } from "./impact-effects";
+import { triples } from "./scenery-nodes";
 import type { ShownUnits } from "./world-source";
 import type { SoundOps } from "./world-sound";
 import type { Color } from "./scenery";
@@ -17,62 +19,7 @@ import type { FaceDetailSave } from "./character-picker";
  * presenter interpolates them itself, #1058), turns its draws into renderer nodes and keeps the
  * geometry of resources still in use.
  */
-export type UnitPresenterHandle = {
-  modelReady(kind: string, clips: string): void;
-  modelMotions(kind: string, descriptor: string): void;
-  residentsReady(): void;
-  unloadedArt(): string;
-  setBlend(lowerSeconds: number, upperSeconds: number, lowerWeight: number, upperWeight: number): void;
-  setBodyOverlay(shown: boolean): void;
-  setTrainingGeometry(shown: boolean): void;
-  setHitMarks(kept: boolean): void;
-  replaceHitMarks?(history: string): void;
-  /** The graphics preset's level-of-detail bias (#1704). */
-  setLodBias(bias: number): void;
-  setInteraction(lootWindow: boolean, npc: number | undefined): void;
-  /** The object the Interact prompt names (#1649), as its cue words; empty hides the ring. */
-  setInteractionCue?(words: Int32Array): void;
-  setKitPlatforms(platforms: Uint32Array): void;
-  setEffectKits(drawn: boolean): void;
-  setChannelOrigins(origins: Float64Array): void;
-  /** Observes the session's projection `id` from its store (#1009); false once the store no longer retains it. */
-  setCombatMarks(drawn: boolean): void;
-  push(store: IngestedProjection["store"], id: number, seconds: number): boolean;
-  pushAfterPrediction?(store: IngestedProjection["store"], id: number, seconds: number, events: Float64Array): void;
-  predictCombat?(values: Float64Array, seconds: number): void;
-  reset(): void;
-  prepare(ability: number, seconds: number): void;
-  aimPreparation(aim: StrikeAim): void;
-  preparedSent(seconds: number): void;
-  abandonPreparation(): void;
-  /** Sound cues and fades of the projections pushed since the last call (#447, #1084): `[0, entity, x, y, z]` per play, `[1, entity]` per fade. */
-  takeAudio(): Float64Array;
-  /** The cue kind and key of each play the last `takeAudio` took, one per line (each ended by `\n`). */
-  takeAudioStrings(): string;
-  /** The livestock among the last frame's units (#1019): per sheep 16 model floats, the clip index and the clip time. */
-  livestockFrame(seconds: number, animate: boolean): Float32Array;
-  /**
-   * Lays one frame out in WASM memory (#1057): read through {@link directory} and {@link memory}. The units are
-   * sampled from the pushed projections `elapsedTicks` past the newest (#1058), the viewer at `ownBody` if not empty.
-   */
-  frame(elapsedTicks: number, ownBody: Float64Array, seconds: number, dt: number, reducedMotion: boolean, barYaw: number,
-    choice: number, headwear: string, previewYaw: number): void;
-  /**
-   * Lays out where each unit stands in a frame sampled like {@link frame}, without draws, imported models, platforms or
-   * effects (#1450): the page's frame while the WebGPU world draws the units.
-   */
-  standFrame(elapsedTicks: number, ownBody: Float64Array, seconds: number, reducedMotion: boolean): void;
-  /** Lays out a frame of exactly `units` (`[kind, id, x, y, z, facing]` each), a scrubbed recording's. */
-  frameAt(units: Float64Array, seconds: number, dt: number, reducedMotion: boolean, barYaw: number,
-    choice: number, headwear: string, previewYaw: number): void;
-  /** Confirmed impacts of the projections pushed since the last call (#1058): `[kind (0 hit, 1 block), unit kind, id]` each. */
-  takeImpacts(): Uint32Array;
-  /** The address of the layout's directory: pointer, capacity and length of its words, numbers, models, vertices and indices. */
-  directory(): number;
-  memory(): WebAssembly.Memory;
-  /** The last frame's newly interned strings, each followed by a newline. */
-  freshStrings(): string;
-};
+export type UnitPresenterHandle = Wasm.UnitPresenter;
 
 export type ImportedModelKind = "Ranger" | "Wolf" | "Rat" | "Boar" | "Bear" | "Spider" | "Lurker" | "Lynx" | "Adder" | "Bat" | "Crayfish" | "Stag" | "Badger" | "Ram" | "Toad" | "Mirefin" | "Ogre" | "Skeleton";
 /** A shared presenter's `Loadout::name`; its socket items are `Loadout::attachments` (#1012). */
@@ -98,15 +45,11 @@ export type PresentedUnit = {
   entity: EntityRef;
   /** Its record in the frame's `records` (#1084); -1 for one the presenter still shows without a sample. */
   record: number;
-  /** `unit-<kind>-<id>`, the prefix of its node IDs. */
-  identity: string;
   feet: readonly [number, number, number];
   centreY: number;
   yaw: number;
   /** Nameplate anchor above its health bar. */
   label: readonly [number, number, number];
-  /** Its procedural body nodes (empty for an imported model). */
-  body: readonly RendererSceneNode[];
 };
 
 /** An imported model to skin this frame, with the clip and time the shared presenter chose. */
@@ -278,7 +221,7 @@ type UnitNode = {
   id: string; name: string; userData: Record<string, unknown> | undefined; geometry: IndexedMeshGeometry; color: Color; modelMatrix: Matrix4Values;
   unlit: true | undefined; emissive: Color | undefined; opacity: number | undefined; doubleSided: true | undefined;
 };
-type MutableUnit = Omit<PresentedUnit, "feet" | "label" | "body"> & { feet: [number, number, number]; label: [number, number, number]; body: RendererSceneNode[] };
+type MutableUnit = Omit<PresentedUnit, "feet" | "label"> & { feet: [number, number, number]; label: [number, number, number] };
 
 /** No predicted own body. */
 const NO_BODY = new Float64Array(0);
@@ -301,15 +244,6 @@ function shadowUserData(name: string): Record<string, unknown> | undefined {
   return undefined;
 }
 const CLASS_CODE = { warden: 0, ranger: 1, arcanist: 2, necromancer: 3, rogue: 4, cleric: 5, druid: 6 } as const;
-
-function triples(values: Float32Array, start: number, count: number): [number, number, number][] {
-  const out: [number, number, number][] = new Array(count);
-  for (let index = 0; index < count; index += 1) {
-    const at = start + index * 3;
-    out[index] = [values[at]!, values[at + 1]!, values[at + 2]!];
-  }
-  return out;
-}
 
 /** The appearance code `1 + class × 2 + sex` the shared presenter reads, 0 for no class. */
 export function appearanceCode(look: Pick<ViewerLook, "classId" | "sex">): number {
@@ -342,7 +276,6 @@ export class SharedUnits {
   #frameNumber = 0;
   #sounds: { words: Float64Array; strings: readonly string[] } = { words: new Float64Array(0), strings: NO_STRINGS };
   #input = new Float64Array(0);
-  #draws: RendererSceneNode[] = [];
   #frame: UnitFrameNodes & { nodes: RendererSceneNode[]; effectNodes: RendererSceneNode[]; units: PresentedUnit[]; kick: [number, number, number] } = {
     nodes: [], effectNodes: [], units: [], imported: [], platforms: [], effects: [], records: NO_RECORDS, kick: [0, 0, 0],
   };
@@ -550,9 +483,9 @@ export class SharedUnits {
    * `standOnly` lays out only where the sampled units stand and the camera kick (#1450): no nodes, imported models,
    * platforms or effects, for a page whose units the WebGPU world draws. A scrubbed frame is always laid out whole.
    */
-  frame(shown: ShownUnits, projection: ProjectionView, options: { seconds: number; dt: number; reducedMotion: boolean; barYaw: number;
+  frame(shown: ShownUnits, projection: ProjectionView, options: { seconds: number; dt: number; reducedMotion: boolean;
     look: ViewerLook; previewYaw?: number; standOnly?: boolean }): UnitFrameNodes {
-    const { seconds, dt, reducedMotion, barYaw, look } = options;
+    const { seconds, dt, reducedMotion, look } = options;
     const previewYaw = options.previewYaw ?? Number.NaN;
     if (options.standOnly && shown.kind !== "exact") {
       this.#index(projection.units);
@@ -568,10 +501,10 @@ export class SharedUnits {
         input[at + 2] = units.x(index); input[at + 3] = units.y(index); input[at + 4] = units.z(index);
         input[at + 5] = units.facing(index);
       }
-      this.#handle.frameAt(input.subarray(0, units.count * 6), seconds, dt, reducedMotion, barYaw, appearanceCode(look), look.headwear ?? "", previewYaw);
+      this.#handle.frameAt(input.subarray(0, units.count * 6), seconds, dt, reducedMotion, appearanceCode(look), look.headwear ?? "", previewYaw);
     } else {
       this.#index(projection.units);
-      this.#handle.frame(shown.elapsedTicks, shown.ownBody ?? NO_BODY, seconds, dt, reducedMotion, barYaw, appearanceCode(look),
+      this.#handle.frame(shown.elapsedTicks, shown.ownBody ?? NO_BODY, seconds, dt, reducedMotion, appearanceCode(look),
         look.headwear ?? "", previewYaw);
     }
     this.#frameNumber += 1;
@@ -673,9 +606,8 @@ export class SharedUnits {
       };
       this.#geometries[key] = words[at + 3] === 1 ? { ...geometry, colors: triples(this.#vertices, start + count * 6, count) } : geometry;
     }
-    const all = this.#draws;
     const { nodes, effectNodes } = this.#frame;
-    all.length = 0; nodes.length = 0; effectNodes.length = 0;
+    nodes.length = 0; effectNodes.length = 0;
     const drawn = this.#drawnKeys;
     drawn.length = 0;
     for (let index = 0; index < draws; index += 1) {
@@ -717,7 +649,6 @@ export class SharedUnits {
       const models = this.#models;
       for (let offset = 0, from = index * 16; offset < 16; offset += 1) { matrix[offset] = models[from + offset]!; }
       const rendered = node as unknown as RendererSceneNode;
-      all.push(rendered);
       (node.id.startsWith("fx-") ? effectNodes : nodes).push(rendered);
     }
     // The presenter resends what was not drawn in the previous frame, so only this frame's geometry is kept.
@@ -746,7 +677,7 @@ export class SharedUnits {
       let entry = this.#units.get(nodeId);
       if (!entry) {
         entry = {
-          unit: { entity: { kind: KINDS[kind]!, id }, record, identity: this.#strings[nodeId]!, feet: [0, 0, 0], centreY: 0, yaw: 0, label: [0, 0, 0], body: [] },
+          unit: { entity: { kind: KINDS[kind]!, id }, record, feet: [0, 0, 0], centreY: 0, yaw: 0, label: [0, 0, 0] },
           frame: 0,
         };
         this.#units.set(nodeId, entry);
@@ -758,8 +689,6 @@ export class SharedUnits {
       unit.centreY = numbers[at + 3]!;
       unit.yaw = numbers[at + 4]!;
       unit.label[0] = numbers[at + 5]!; unit.label[1] = numbers[at + 6]!; unit.label[2] = numbers[at + 7]!;
-      unit.body.length = 0;
-      for (let draw = words[word + 3]!; draw < words[word + 4]!; draw += 1) { unit.body.push(this.#draws[draw]!); }
       units.push(unit);
       this.#byEntity.set(entityNumber(kind, id), unit);
     }

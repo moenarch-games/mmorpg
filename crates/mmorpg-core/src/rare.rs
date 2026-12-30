@@ -21,12 +21,9 @@
 use std::sync::Arc;
 
 use crate::ai::{approach, offset};
-use crate::entity::body_id;
 use crate::physics::Vec3i;
-use crate::snapshot::CreatureAi;
 use crate::trig::yaw_from_vector;
-use crate::zone::physics_error;
-use crate::{CreatureId, EntityRef, PlayerId, ZoneError, ZoneSimulation};
+use crate::{CreatureId, PlayerId, ZoneError, ZoneSimulation};
 
 /// Most rare encounters a zone may hold.
 pub const MAX_RARES: usize = 64;
@@ -128,18 +125,6 @@ impl ZoneSimulation {
         self.roam_route(id).map(|route| route.home(self.tick))
     }
 
-    fn idle_roamer(&self, id: CreatureId) -> Option<[i32; 2]> {
-        let creature = self.creatures.get(&id)?;
-        if !creature.is_alive() || !matches!(creature.ai, CreatureAi::Idle { .. }) {
-            return None;
-        }
-        let position = self
-            .world
-            .body(body_id(EntityRef::Creature(id)))?
-            .position();
-        Some([position.x, position.z])
-    }
-
     /// Step 2 for an idle roaming rare (#1388): away from its current stop it walks there, around
     /// static geometry, for `elapsed` ticks. `None` leaves it to wander about the stop.
     pub(crate) fn roam_step(
@@ -153,7 +138,7 @@ impl ZoneSimulation {
         let Some(home) = self.roam_home(id) else {
             return Ok(None);
         };
-        let Some(here) = self.idle_roamer(id) else {
+        let Some(here) = self.idle_alive(id) else {
             return Ok(None);
         };
         if crate::reach::within_xz(here, home, wander_radius) {
@@ -188,39 +173,9 @@ impl ZoneSimulation {
                 continue;
             }
             let id = rare.creature;
-            let Some(here) = self.idle_roamer(id) else {
-                continue;
-            };
-            let to = route.home(self.tick);
-            let seen = [here, to].into_iter().any(|point| {
-                self.interest
-                    .player_near(point[0], point[1], crate::CREATURE_WAKE_RADIUS_UNITS)
-            });
-            if seen {
-                continue;
-            }
-            let (_, template) = Self::creature_content(&content, id)?;
-            let body = body_id(EntityRef::Creature(id));
-            let y = self.stand_y(to[0], to[1], template.half_extents);
-            self.world
-                .set_position(body, Vec3i::new(to[0], y, to[1]))
-                .map_err(physics_error)?;
-            self.world
-                .set_velocity(body, Vec3i::ZERO)
-                .map_err(physics_error)?;
-            if let Some(creature) = self.creatures.get_mut(&id)
-                && let CreatureAi::Idle { destination, .. } = &mut creature.ai
-            {
-                *destination = None;
-            }
+            self.continue_offscreen(id, route.home(self.tick))?;
         }
         Ok(())
-    }
-
-    /// The rares `player_id` recorded in its journal (#1388), by rare ID.
-    #[must_use]
-    pub fn recorded_rares(&self, player_id: PlayerId) -> Option<&std::collections::BTreeSet<u32>> {
-        self.players.get(&player_id).map(|player| &*player.rares)
     }
 
     /// A player earning the kill experience of `creature`'s life records it if it is a rare not

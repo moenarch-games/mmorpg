@@ -15,243 +15,18 @@
 //! each test runs in a database of its own. Without it the tests do nothing.
 mod support;
 
-use std::{
-    path::PathBuf,
-    process::{Child, Command},
-    time::Duration,
-};
+use std::{path::PathBuf, process::Command, sync::Arc, time::Duration};
 
-use game_server::{SnapshotReassembler, WELCOME_BYTES};
-use mmorpg_characters::{CharacterStore, LeaseHolder, PostgresEntries};
-use mmorpg_core::{
-    CharacterId, CharacterLocation, CharacterRecord, ClassChoice, PLAYER_HALF_EXTENTS_UNITS,
-    PlayerClass, Sex, WaystoneSet, ZoneCommand, ZoneId, ZoneSimulation, waystone,
-};
+use game_server::SnapshotReassembler;
+use mmorpg_characters::LeaseHolder;
+use mmorpg_core::{CharacterId, WaystoneSet, ZoneCommand, ZoneId, waystone};
 use mmorpg_greyhaven::{SEAM_TEST_EAST, SEAM_TEST_WEST, seam_test};
-use mmorpg_protocol::{
-    RedirectNotice, decode_redirect_notice, decode_snapshot, is_redirect_notice,
+use support::{
+    Directory, Endpoint, Frame, Process, Run, arrived, claim_request, committed, connect, control,
+    database::Database, join, migrated_database, next_frame, record, redirected, seed,
+    session_route, tcp_port, udp_port,
 };
-use wtransport::{ClientConfig, Connection, Endpoint, Identity};
-
-struct Directory(PathBuf);
-impl Drop for Directory {
-    fn drop(&mut self) {
-        if std::thread::panicking() {
-            eprintln!("handoff host logs: {}", self.0.display());
-            return;
-        }
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-struct Process(Child);
-impl Drop for Process {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-const CLASS: ClassChoice = ClassChoice {
-    class: PlayerClass::Warden,
-    sex: Sex::Female,
-};
-
-fn udp_port() -> u16 {
-    std::net::UdpSocket::bind(("127.0.0.1", 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
-fn tcp_port() -> u16 {
-    std::net::TcpListener::bind(("127.0.0.1", 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
-fn session_route(port: u16, zone: ZoneId) -> String {
-    format!("https://127.0.0.1:{port}/game/matches/zone-{}", zone.get())
-}
-
-/// A Seam Test warden placed at `position` in `zone`, with `waystones`.
-fn record(
-    id: &CharacterId,
-    zone: ZoneId,
-    position: [i32; 2],
-    waystones: WaystoneSet,
-) -> CharacterRecord {
-    let mut simulation =
-        ZoneSimulation::with_content(zone, mmorpg_greyhaven::content_for_zone(zone)).unwrap();
-    simulation.create_character(1, CLASS).unwrap();
-    let mut record = simulation.capture_character(1, id.clone()).unwrap();
-    record.location = CharacterLocation {
-        zone_id: zone,
-        position: [position[0], PLAYER_HALF_EXTENTS_UNITS[1], position[1]],
-        facing: 0,
-    };
-    record.waystones = waystones;
-    record
-}
-
-async fn seed(url: &str, records: Vec<CharacterRecord>) {
-    let url = url.to_owned();
-    tokio::task::spawn_blocking(move || {
-        let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
-        mmorpg_control_plane::postgres::migrate(&mut client).unwrap();
-        mmorpg_characters::postgres::migrate(&mut client).unwrap();
-        let mut store =
-            CharacterStore::new(PostgresEntries::connect(&url, Duration::from_secs(5)).unwrap());
-        for record in records {
-            let lease = store
-                .acquire(
-                    &record.character_id,
-                    LeaseHolder {
-                        zone_id: record.location.zone_id,
-                        zone_epoch: 0,
-                    },
-                )
-                .unwrap()
-                .lease;
-            store.release(&lease, Some(&record)).unwrap();
-        }
-    })
-    .await
-    .unwrap();
-}
-
-async fn control(connection: &Connection, payload: &[u8]) -> game_server::ControlResponse {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        let (mut send, mut receive) = connection.open_bi().await.unwrap().await.unwrap();
-        send.write_all(&game_server::encode_control_request(payload).unwrap())
-            .await
-            .unwrap();
-        send.finish().await.unwrap();
-        let mut header = [0; game_server::CONTROL_HEADER_BYTES];
-        receive.read_exact(&mut header).await.unwrap();
-        let length = usize::from(u16::from_be_bytes([header[6], header[7]]));
-        let mut frame = header.to_vec();
-        frame.resize(header.len() + length, 0);
-        receive
-            .read_exact(&mut frame[header.len()..])
-            .await
-            .unwrap();
-        game_server::decode_control_response(&frame).unwrap()
-    })
-    .await
-    .unwrap()
-}
-
-/// Connects to `route` once its host serves it, as a new session.
-async fn connect(
-    endpoint: &Endpoint<wtransport::endpoint::endpoint_side::Client>,
-    route: &str,
-) -> Connection {
-    let connection = tokio::time::timeout(Duration::from_secs(20), async {
-        loop {
-            if let Ok(connection) = endpoint.connect(route).await {
-                return connection;
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-    })
-    .await
-    .unwrap();
-    let mut stream = connection.accept_uni().await.unwrap();
-    let mut welcome = [0; WELCOME_BYTES];
-    stream.read_exact(&mut welcome).await.unwrap();
-    game_server::decode_welcome(&welcome).unwrap();
-    assert!(control(&connection, &[1, 0]).await.accepted);
-    connection
-}
-
-fn claim_request(id: &CharacterId) -> Vec<u8> {
-    let mut claim = vec![1, 1, u8::try_from(CLASS.appearance()).unwrap()];
-    claim.extend_from_slice(id.as_str().as_bytes());
-    claim
-}
-
-/// Connects to `route` once its host serves it, and claims `id`; a claim
-/// waiting for the cutover is retried.
-async fn join(
-    endpoint: &Endpoint<wtransport::endpoint::endpoint_side::Client>,
-    route: &str,
-    id: &CharacterId,
-) -> Connection {
-    let connection = connect(endpoint, route).await;
-    let claim = claim_request(id);
-    for _ in 0..50 {
-        let reply = control(&connection, &claim).await;
-        if reply.accepted {
-            return connection;
-        }
-        eprintln!(
-            "claim at {route}: {}",
-            String::from_utf8_lossy(&reply.payload)
-        );
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    panic!("claim of {} at {route} never succeeded", id.as_str());
-}
-
-enum Frame {
-    Projection(Box<mmorpg_core::ZoneSnapshot>),
-    Redirect(RedirectNotice),
-}
-
-async fn next_frame(connection: &Connection, reassembler: &mut SnapshotReassembler) -> Frame {
-    loop {
-        let datagram = connection.receive_datagram().await.unwrap();
-        if let Some(frame) = reassembler.accept(&datagram).unwrap() {
-            return if is_redirect_notice(&frame.payload) {
-                Frame::Redirect(decode_redirect_notice(&frame.payload).unwrap())
-            } else {
-                Frame::Projection(Box::new(decode_snapshot(&frame.payload).unwrap()))
-            };
-        }
-    }
-}
-
-/// Waits for the session's redirect notice, sending `command` meanwhile.
-async fn redirected(connection: &Connection, command: Option<ZoneCommand>) -> RedirectNotice {
-    let mut reassembler = SnapshotReassembler::new();
-    tokio::time::timeout(Duration::from_secs(20), async {
-        let mut sequence = 0_u32;
-        loop {
-            if let Some(command) = command {
-                sequence += 1;
-                let payload = mmorpg_protocol::encode_command(command);
-                let _ = connection
-                    .send_datagram(game_server::encode_command(sequence, &payload).unwrap());
-            }
-            if let Frame::Redirect(notice) = next_frame(connection, &mut reassembler).await {
-                return notice;
-            }
-        }
-    })
-    .await
-    .expect("the session was redirected")
-}
-
-/// Waits for the session's own unit in `zone` and returns its position.
-async fn arrived(connection: &Connection, zone: ZoneId) -> [i32; 3] {
-    let mut reassembler = SnapshotReassembler::new();
-    tokio::time::timeout(Duration::from_secs(20), async {
-        loop {
-            if let Frame::Projection(snapshot) = next_frame(connection, &mut reassembler).await
-                && snapshot.zone_id == zone
-                && snapshot.viewer.class == Some(CLASS)
-            {
-                return snapshot.entities[0].position;
-            }
-        }
-    })
-    .await
-    .expect("the character went live at the destination")
-}
+use wtransport::Connection;
 
 /// Whether the session stays live in `zone` for `period` without a redirect.
 async fn stays(connection: &Connection, zone: ZoneId, period: Duration) {
@@ -271,13 +46,13 @@ async fn stays(connection: &Connection, zone: ZoneId, period: Duration) {
 /// Seam Test West (901) and East (902) as two durable handoff hosts sharing one database,
 /// each restartable under the same host ID, and the client endpoint that plays them.
 struct Hosts {
-    database: support::Database,
+    database: Database,
     directory: Directory,
     cert: PathBuf,
     key: PathBuf,
     ports: [u16; 2],
     links: [u16; 2],
-    endpoint: std::sync::Arc<Endpoint<wtransport::endpoint::endpoint_side::Client>>,
+    endpoint: Arc<Endpoint>,
     run: u128,
 }
 
@@ -288,36 +63,14 @@ const NAMES: [&str; 2] = ["west", "east"];
 
 impl Hosts {
     async fn new() -> Option<Self> {
-        let database = support::Database::create("mmorpg_handoff_hosts")?;
-        let run = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let directory = Directory(
-            std::env::temp_dir().join(format!("mmorpg-handoff-hosts-{}-{run}", std::process::id())),
-        );
-        std::fs::create_dir_all(&directory.0).unwrap();
-        let identity = Identity::self_signed(["localhost", "127.0.0.1"]).unwrap();
-        let cert = directory.0.join("cert.pem");
-        let key = directory.0.join("key.pem");
-        identity
-            .certificate_chain()
-            .store_pemfile(&cert)
-            .await
-            .unwrap();
-        identity
-            .private_key()
-            .store_secret_pemfile(&key)
-            .await
-            .unwrap();
-        let endpoint = Endpoint::client(
-            ClientConfig::builder()
-                .with_bind_default()
-                .with_server_certificate_hashes([identity.certificate_chain().as_slice()[0].hash()])
-                .build(),
-        )
-        .unwrap()
-        .into();
+        let database = migrated_database("mmorpg_handoff_hosts")?;
+        let Run {
+            number: run,
+            directory,
+            cert,
+            key,
+            endpoint,
+        } = Run::new("mmorpg-handoff-hosts").await;
         Some(Self {
             database,
             directory,
@@ -325,7 +78,7 @@ impl Hosts {
             key,
             ports: [udp_port(), udp_port()],
             links: [tcp_port(), tcp_port()],
-            endpoint,
+            endpoint: endpoint.into(),
             run,
         })
     }
@@ -415,17 +168,7 @@ impl Hosts {
     }
 
     async fn holder(&self, id: &CharacterId) -> Option<LeaseHolder> {
-        let url = self.database.url.clone();
-        let id = id.clone();
-        tokio::task::spawn_blocking(move || {
-            CharacterStore::new(PostgresEntries::connect(&url, Duration::from_secs(5)).unwrap())
-                .committed(&id)
-                .unwrap()
-                .unwrap()
-                .leased_by
-        })
-        .await
-        .unwrap()
+        committed(&self.database.url, id).await.leased_by
     }
 
     fn character(&self, name: &str) -> CharacterId {
@@ -693,12 +436,12 @@ async fn an_arrival_refused_before_its_source_retired_is_claimed_by_a_new_sessio
     };
     let not_retired = "has not retired its source yet";
     let claim = claim_request(&walker);
-    let early = connect(&hosts.endpoint, &hosts.route(EAST)).await;
+    let (early, _) = connect(&hosts.endpoint, &hosts.route(EAST)).await;
     assert!(!control(&early, &claim).await.accepted);
     assert_eq!(refusals(not_retired), 1);
     early.close(0u32.into(), b"gone");
     // Another session is refused for the same reason, not as bound to the first.
-    let second = connect(&hosts.endpoint, &hosts.route(EAST)).await;
+    let (second, _) = connect(&hosts.endpoint, &hosts.route(EAST)).await;
     assert!(!control(&second, &claim).await.accepted);
     assert_eq!(
         refusals(not_retired),
@@ -759,23 +502,11 @@ fn edited_look() -> mmorpg_core::Appearance {
     }
 }
 
-/// Waits until `connection` sees another player wearing `look`, sending `command` meanwhile
-/// (sequence numbers from `sequence` on).
-async fn sees_look(
-    connection: &Connection,
-    look: mmorpg_core::AppearanceView,
-    command: Option<ZoneCommand>,
-) {
+/// Waits until `connection` sees another player wearing `look`.
+async fn sees_look(connection: &Connection, look: mmorpg_core::AppearanceView) {
     let mut reassembler = SnapshotReassembler::new();
     tokio::time::timeout(Duration::from_secs(20), async {
-        let mut sequence = 0_u32;
         loop {
-            if let Some(command) = command {
-                sequence += 1;
-                let payload = mmorpg_protocol::encode_command(command);
-                let _ = connection
-                    .send_datagram(game_server::encode_command(sequence, &payload).unwrap());
-            }
             if let Frame::Projection(snapshot) = next_frame(connection, &mut reassembler).await
                 && snapshot
                     .looks
@@ -847,18 +578,18 @@ async fn two_hosted_clients_see_one_look_through_an_edit_a_reconnect_and_a_trans
     let watcher = hosts.join(EAST, &east_watcher).await;
     let session = hosts.join(EAST, &traveller).await;
     assert_eq!(own_look(&session, east).await, seeded_look().view());
-    sees_look(&watcher, seeded_look().view(), None).await;
+    sees_look(&watcher, seeded_look().view()).await;
 
     // The owner's own session edits it; the watcher sees the edit.
     edit_look(&session, east, edited_look()).await;
     let edited = edited_look().cosmetic().view();
-    sees_look(&watcher, edited, None).await;
+    sees_look(&watcher, edited).await;
 
     // A reconnect keeps it: a new session for the same character wears the edit.
     drop(session);
     let session = hosts.join(EAST, &traveller).await;
     assert_eq!(own_look(&session, east).await, edited);
-    sees_look(&watcher, edited, None).await;
+    sees_look(&watcher, edited).await;
 
     // A cross-zone transfer keeps it: East → West by waystone, seen by West's watcher.
     let far_watcher = hosts.join(WEST, &west_watcher).await;
@@ -872,25 +603,14 @@ async fn two_hosted_clients_see_one_look_through_an_edit_a_reconnect_and_a_trans
     assert_eq!((notice.zone_id, notice.destination), (east, west));
     let arrived_session = join(&hosts.endpoint, &notice.route, &traveller).await;
     assert_eq!(own_look(&arrived_session, west).await, edited);
-    sees_look(&far_watcher, edited, None).await;
+    sees_look(&far_watcher, edited).await;
     assert_eq!(
         hosts.holder(&traveller).await.map(|held| held.zone_id),
         Some(west)
     );
     // The record the transfer committed holds the edited look.
-    let url = hosts.database.url.clone();
-    let id = traveller.clone();
-    let stored = tokio::task::spawn_blocking(move || {
-        CharacterStore::new(PostgresEntries::connect(&url, Duration::from_secs(5)).unwrap())
-            .committed(&id)
-            .unwrap()
-            .unwrap()
-            .record
-            .appearance
-    })
-    .await
-    .unwrap();
-    assert_eq!(stored, edited_look().cosmetic());
+    let stored = committed(&hosts.database.url, &traveller).await;
+    assert_eq!(stored.record.appearance, edited_look().cosmetic());
     drop((watcher, far_watcher, arrived_session));
 }
 
@@ -1089,7 +809,7 @@ async fn an_operator_diagnoses_an_incident_and_intervenes_through_the_audit() {
     parked.close(0u32.into(), b"client crashed");
     drop(parked);
     tokio::time::sleep(Duration::from_millis(500)).await;
-    let second = connect(&hosts.endpoint, &hosts.route(WEST)).await;
+    let (second, _) = connect(&hosts.endpoint, &hosts.route(WEST)).await;
     assert!(!control(&second, &claim_request(&resident)).await.accepted);
     drop(second);
     let inspected = operate(

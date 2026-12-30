@@ -5,10 +5,13 @@
 use std::{error::Error, sync::Arc};
 
 use mmorpg_core::{
-    CanonicalPlayerCombat, CanonicalPlayerSnapshot, CreatureLife, EntityRef,
-    PLAYER_HALF_EXTENTS_UNITS, ZoneCommand, ZoneId, ZoneSimulation,
+    CreatureLife, EntityRef, PLAYER_HALF_EXTENTS_UNITS, ZoneCommand, ZoneId, ZoneSimulation,
 };
 use mmorpg_greyhaven::greyhaven_vale;
+
+#[path = "fresh_player.rs"]
+mod fresh_player;
+use fresh_player::fresh_player;
 
 pub const TICKS: usize = 360;
 
@@ -173,45 +176,12 @@ pub fn initial_zone(fixture: Fixture) -> Result<ZoneSimulation, Box<dyn Error>> 
             placed.push(position);
             position
         };
-        state.players.push(CanonicalPlayerSnapshot {
-            copper: 0,
-            player_id: u32::try_from(index)? + 1,
-            position: mmorpg_core::physics::from_units(position),
-            velocity: [0.0; 3],
-            facing: 0,
-            forward: 0,
-            strafe: 0,
-            jump_pending: false,
-            rise: 0,
-            breath: mmorpg_core::Breath::FULL,
-            last_sequence: 0,
-            spawn_slot: u16::try_from(index)?,
-            inventory: mmorpg_core::Inventory::default(),
-            inventory_revision: 1,
-            equipment: mmorpg_core::Equipment::default(),
-            combat: if fixture.crowded {
-                CanonicalPlayerCombat {
-                    level: CROWD_LEVEL,
-                    health: mmorpg_core::unit::player_max_health(CROWD_LEVEL),
-                    ..CanonicalPlayerCombat::default()
-                }
-            } else {
-                CanonicalPlayerCombat::default()
-            },
-            chat_ready_at: 0,
-            chat: Vec::new(),
-            quests: mmorpg_core::QuestLog::default(),
-            waystones: mmorpg_core::WaystoneSet::EMPTY,
-            discoveries: std::collections::BTreeSet::new(),
-            mastery: mmorpg_core::WeaponMastery::default(),
-            practice: Vec::new(),
-            caches: std::collections::BTreeSet::new(),
-            rares: std::collections::BTreeSet::new(),
-            character: None,
-            depths: mmorpg_core::DepthsRecord::default(),
-            appearance: mmorpg_core::Appearance::DEFAULT,
-            reset_cooldown: 0,
-        });
+        let mut player = fresh_player(u32::try_from(index)? + 1, u16::try_from(index)?, position);
+        if fixture.crowded {
+            player.combat.level = CROWD_LEVEL;
+            player.combat.health = mmorpg_core::unit::player_max_health(CROWD_LEVEL);
+        }
+        state.players.push(player);
     }
     Ok(ZoneSimulation::from_snapshot(state, content)?)
 }

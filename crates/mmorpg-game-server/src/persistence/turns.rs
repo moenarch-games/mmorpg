@@ -2,8 +2,7 @@
 //!
 //! A claim or logout runs, durability wait included, while it holds its player's turn,
 //! so one player's requests run strictly one after another. Other players' requests
-//! do not wait for it: before #1449 one zone-wide turn made every join and logout wait
-//! for the previous one's commits.
+//! do not wait for it.
 use std::{
     collections::BTreeSet,
     sync::{Condvar, Mutex},

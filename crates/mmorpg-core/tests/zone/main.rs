@@ -5,6 +5,8 @@
 
 #[path = "../support/mod.rs"]
 mod support;
+#[path = "../support/work_ground.rs"]
+mod work_ground;
 
 mod carry_step;
 mod chat;

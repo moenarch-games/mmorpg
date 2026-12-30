@@ -69,8 +69,9 @@ pub struct BotSpec {
     pub returning_class: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, strum::IntoStaticStr)]
 #[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
 pub enum Action {
     Join,
     Move,
@@ -103,98 +104,21 @@ pub enum Action {
 
 impl Action {
     fn name(self) -> &'static str {
-        match self {
-            Self::Join => "join",
-            Self::Move => "move",
-            Self::Jump => "jump",
-            Self::SelectTarget => "select_target",
-            Self::Swing => "swing",
-            Self::ReleaseSpirit => "release_spirit",
-            Self::MoveItem => "move_item",
-            Self::EquipItem => "equip_item",
-            Self::UnequipItem => "unequip_item",
-            Self::BuyItem => "buy_item",
-            Self::SellItem => "sell_item",
-            Self::Chat => "chat",
-            Self::Emote => "emote",
-            Self::Loot => "loot",
-            Self::ChooseClass => "choose_class",
-            Self::UseAbility => "use_ability",
-            Self::CancelCast => "cancel_cast",
-            Self::Guard => "guard",
-            Self::UseDoor => "use_door",
-            Self::AcceptQuest => "accept_quest",
-            Self::CompleteQuest => "complete_quest",
-            Self::AbandonQuest => "abandon_quest",
-            Self::QuestAction => "quest_action",
-            Self::Sheathe => "sheathe",
-            Self::ResetCharacter => "reset_character",
-            Self::Disconnect => "disconnect",
-            Self::Reconnect => "reconnect",
-        }
+        self.into()
     }
 
     fn success(self) -> &'static str {
         match self {
             Self::Join => "joined",
-            Self::Move
-            | Self::Jump
-            | Self::SelectTarget
-            | Self::Swing
-            | Self::ReleaseSpirit
-            | Self::MoveItem
-            | Self::EquipItem
-            | Self::UnequipItem
-            | Self::BuyItem
-            | Self::SellItem
-            | Self::Chat
-            | Self::Emote
-            | Self::Loot
-            | Self::ChooseClass
-            | Self::UseAbility
-            | Self::CancelCast
-            | Self::Guard
-            | Self::UseDoor
-            | Self::AcceptQuest
-            | Self::CompleteQuest
-            | Self::AbandonQuest
-            | Self::QuestAction
-            | Self::Sheathe
-            | Self::ResetCharacter => "applied",
             Self::Disconnect => "disconnected",
             Self::Reconnect => "resumed",
+            _ => "applied",
         }
     }
 
     /// Whether the action submits a zone command through the session.
     const fn is_command(self) -> bool {
-        match self {
-            Self::Move
-            | Self::Jump
-            | Self::SelectTarget
-            | Self::Swing
-            | Self::ReleaseSpirit
-            | Self::MoveItem
-            | Self::EquipItem
-            | Self::UnequipItem
-            | Self::BuyItem
-            | Self::SellItem
-            | Self::Chat
-            | Self::Emote
-            | Self::Loot
-            | Self::ChooseClass
-            | Self::UseAbility
-            | Self::CancelCast
-            | Self::Guard
-            | Self::UseDoor
-            | Self::AcceptQuest
-            | Self::CompleteQuest
-            | Self::AbandonQuest
-            | Self::QuestAction
-            | Self::Sheathe
-            | Self::ResetCharacter => true,
-            Self::Join | Self::Disconnect | Self::Reconnect => false,
-        }
+        !matches!(self, Self::Join | Self::Disconnect | Self::Reconnect)
     }
 }
 
@@ -219,7 +143,7 @@ pub struct Step {
     /// turns toward, or the optional target of a `use_ability` step (omitted or `none`: the
     /// current selection; only friendly abilities use it, #517).
     pub entity: Option<UnitSpec>,
-    /// `choose_class`: `warden`, `ranger` or `arcanist`, passed through as
+    /// `choose_class`: a class name such as `warden`, passed through as
     /// its wire value; any other name is sent as an invalid value.
     pub class: Option<String>,
     /// `choose_class`: `female` or `male`.
@@ -266,8 +190,9 @@ pub struct Step {
     pub expect: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, strum::IntoStaticStr)]
 #[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
 pub enum ExpectKind {
     Sees,
     NotSees,
@@ -293,50 +218,15 @@ pub enum ExpectKind {
 
 impl ExpectKind {
     fn name(self) -> &'static str {
-        match self {
-            Self::Sees => "sees",
-            Self::NotSees => "not_sees",
-            Self::Position => "position",
-            Self::Acknowledged => "acknowledged",
-            Self::Identity => "identity",
-            Self::VisibleCount => "visible_count",
-            Self::Area => "area",
-            Self::Health => "health",
-            Self::Progression => "progression",
-            Self::Inventory => "inventory",
-            Self::Equipment => "equipment",
-            Self::Copper => "copper",
-            Self::Loot => "loot",
-            Self::Target => "target",
-            Self::Event => "event",
-            Self::Unit => "unit",
-            Self::Resource => "resource",
-            Self::Chat => "chat",
-            Self::Quest => "quest",
-            Self::Marker => "marker",
-        }
+        self.into()
     }
 
     /// Kinds that may wait for a condition within a window (`by_tick`).
     const fn allows_window(self) -> bool {
-        match self {
-            Self::Sees | Self::Event | Self::Unit | Self::Resource | Self::Chat => true,
-            Self::NotSees
-            | Self::Position
-            | Self::Acknowledged
-            | Self::Identity
-            | Self::VisibleCount
-            | Self::Area
-            | Self::Health
-            | Self::Progression
-            | Self::Inventory
-            | Self::Equipment
-            | Self::Copper
-            | Self::Loot
-            | Self::Target
-            | Self::Quest
-            | Self::Marker => false,
-        }
+        matches!(
+            self,
+            Self::Sees | Self::Event | Self::Unit | Self::Resource | Self::Chat
+        )
     }
 }
 
@@ -614,7 +504,7 @@ fn validate(scenario: &BotScenario) -> Result<(), String> {
             (None, Some(tick)) if expectation.kind.allows_window() => tick,
             _ => {
                 return Err(format!(
-                    "{at}: exactly one of tick/by_tick is required (by_tick only for sees, event, unit and resource)"
+                    "{at}: exactly one of tick/by_tick is required (by_tick only for sees, event, unit, resource and chat)"
                 ));
             }
         };
@@ -911,32 +801,9 @@ impl Runner<'_> {
         let index = self.bot_index(&step.bot)?;
         let (tag, detail) = match step.action {
             Action::Join => self.join(index)?,
-            Action::Move
-            | Action::Jump
-            | Action::SelectTarget
-            | Action::Swing
-            | Action::ReleaseSpirit
-            | Action::MoveItem
-            | Action::EquipItem
-            | Action::UnequipItem
-            | Action::BuyItem
-            | Action::SellItem
-            | Action::Chat
-            | Action::Emote
-            | Action::Loot
-            | Action::ChooseClass
-            | Action::UseAbility
-            | Action::CancelCast
-            | Action::Guard
-            | Action::UseDoor
-            | Action::AcceptQuest
-            | Action::CompleteQuest
-            | Action::AbandonQuest
-            | Action::QuestAction
-            | Action::Sheathe
-            | Action::ResetCharacter => self.submit(index, step)?,
             Action::Disconnect => self.disconnect(index)?,
             Action::Reconnect => self.reconnect(index)?,
+            _ => self.submit(index, step)?,
         };
         let expected = step
             .expect
@@ -1693,11 +1560,10 @@ impl Runner<'_> {
                         )
                     },
                 );
-                if view.viewer.resource.map(|resource| resource.value) == expectation.resource {
-                    Ok(shown)
-                } else {
-                    Err(format!("got {shown}"))
-                }
+                verdict(
+                    view.viewer.resource.map(|resource| resource.value) == expectation.resource,
+                    shown,
+                )
             }
             ExpectKind::Chat => {
                 let heard: Vec<String> = view
@@ -1746,33 +1612,23 @@ impl Runner<'_> {
                     (None, None, _, Some(count)) => view.chat.len() == count,
                     _ => false,
                 };
-                if matched {
-                    Ok(shown)
-                } else {
-                    Err(format!("got {shown}"))
-                }
+                verdict(matched, shown)
             }
             ExpectKind::Health => {
                 let me = &view.viewer;
                 let shown = format!("health={}/{}", me.health, me.max_health);
-                if Some(me.health) == expectation.health {
-                    Ok(shown)
-                } else {
-                    Err(format!("got {shown}"))
-                }
+                verdict(Some(me.health) == expectation.health, shown)
             }
             ExpectKind::Progression => {
                 let shown = format!(
                     "level={} xp={}/{}",
                     view.viewer.level, view.viewer.experience, view.viewer.experience_to_next_level
                 );
-                if Some(view.viewer.level) == expectation.level
-                    && Some(view.viewer.experience) == expectation.experience
-                {
-                    Ok(shown)
-                } else {
-                    Err(format!("got {shown}"))
-                }
+                verdict(
+                    Some(view.viewer.level) == expectation.level
+                        && Some(view.viewer.experience) == expectation.experience,
+                    shown,
+                )
             }
             ExpectKind::Quest => {
                 let sheet = bot.quests.as_ref().ok_or("no quest sheet received")?;
@@ -1788,15 +1644,13 @@ impl Runner<'_> {
                     || format!("quest={} {state}", quest.get()),
                     |progress| format!("quest={} {state} progress={progress:?}", quest.get()),
                 );
-                if Some(state) == expectation.quest_state.as_deref()
-                    && expectation
-                        .progress
-                        .is_none_or(|expected| Some(expected) == progress)
-                {
-                    Ok(shown)
-                } else {
-                    Err(format!("got {shown}"))
-                }
+                verdict(
+                    Some(state) == expectation.quest_state.as_deref()
+                        && expectation
+                            .progress
+                            .is_none_or(|expected| Some(expected) == progress),
+                    shown,
+                )
             }
             ExpectKind::Marker => {
                 let sheet = bot.quests.as_ref().ok_or("no quest sheet received")?;
@@ -1811,19 +1665,11 @@ impl Runner<'_> {
                         mmorpg_core::QuestMarker::Complete => "complete",
                     });
                 let shown = format!("npc={npc} marker={marker}");
-                if Some(marker) == expectation.marker.as_deref() {
-                    Ok(shown)
-                } else {
-                    Err(format!("got {shown}"))
-                }
+                verdict(Some(marker) == expectation.marker.as_deref(), shown)
             }
             ExpectKind::Copper => {
                 let shown = format!("copper={}", view.viewer.copper);
-                if Some(view.viewer.copper) == expectation.copper {
-                    Ok(shown)
-                } else {
-                    Err(format!("got {shown}"))
-                }
+                verdict(Some(view.viewer.copper) == expectation.copper, shown)
             }
             ExpectKind::Loot => {
                 let shown = view.loot.map_or_else(
@@ -1842,11 +1688,7 @@ impl Runner<'_> {
                         Some(loot.claim.creature.get()) == expectation.creature
                             && Some(loot.claim.died_at) == expectation.died_at
                     });
-                if matches {
-                    Ok(shown)
-                } else {
-                    Err(format!("got {shown}"))
-                }
+                verdict(matches, shown)
             }
             ExpectKind::Inventory => {
                 let shown = format!(
@@ -1865,11 +1707,10 @@ impl Runner<'_> {
                     let (item, quantity) =
                         stack.map_or((0, 0), |stack| (stack.item().get(), stack.quantity()));
                     let shown = format!("{shown} slot={slot} item={item} quantity={quantity}");
-                    if Some(item) != expectation.item || Some(quantity) != expectation.quantity {
-                        Err(format!("got {shown}"))
-                    } else {
-                        Ok(shown)
-                    }
+                    verdict(
+                        Some(item) == expectation.item && Some(quantity) == expectation.quantity,
+                        shown,
+                    )
                 } else {
                     Ok(shown)
                 }
@@ -1889,11 +1730,7 @@ impl Runner<'_> {
                     totals.agility,
                     totals.intellect
                 );
-                if Some(item) == expectation.item {
-                    Ok(shown)
-                } else {
-                    Err(format!("got {shown}"))
-                }
+                verdict(Some(item) == expectation.item, shown)
             }
             ExpectKind::Target => {
                 let expected = self.resolve_unit(expectation.entity.as_ref())?;
@@ -1912,15 +1749,12 @@ impl Runner<'_> {
                 let unit = self.resolve_unit(expectation.entity.as_ref())?;
                 let viewer = EntityRef::Player(view.viewer_id);
                 let shown = format!("events[{}]", self.event_tokens(view).join(","));
-                if view
-                    .events
-                    .iter()
-                    .any(|event| spec.matches(event, viewer, unit))
-                {
-                    Ok(shown)
-                } else {
-                    Err(format!("got {shown}"))
-                }
+                verdict(
+                    view.events
+                        .iter()
+                        .any(|event| spec.matches(event, viewer, unit)),
+                    shown,
+                )
             }
             ExpectKind::Unit => {
                 let state = expectation.state.ok_or("unit expectation needs a state")?;
@@ -1929,11 +1763,7 @@ impl Runner<'_> {
                     .ok_or("unit expectation needs a unit")?;
                 let record = view.entities.iter().find(|entity| entity.entity() == unit);
                 let shown = record.map_or_else(|| "absent".into(), record_summary);
-                if state.holds(record) {
-                    Ok(shown)
-                } else {
-                    Err(format!("got {shown}"))
-                }
+                verdict(state.holds(record), shown)
             }
         }
     }
@@ -2084,8 +1914,6 @@ fn player_of_entity(entity: &EntitySnapshot) -> Option<PlayerId> {
     }
 }
 
-/// The wire value of a class name; unknown names map to an invalid value
-/// so the zone, not the runner, refuses them.
 fn chat_channel(name: &str) -> Option<mmorpg_core::ChatChannel> {
     match name {
         "say" => Some(mmorpg_core::ChatChannel::Say),
@@ -2111,17 +1939,10 @@ fn emote_name(emote: mmorpg_core::Emote) -> &'static str {
     }
 }
 
+/// The wire value of a class name; unknown names map to an invalid value
+/// so the zone, not the runner, refuses them.
 fn class_code(name: &str) -> u8 {
-    match name {
-        "warden" => 0,
-        "ranger" => 1,
-        "arcanist" => 2,
-        "necromancer" => 3,
-        "rogue" => 4,
-        "cleric" => 5,
-        "druid" => 6,
-        _ => u8::MAX,
-    }
+    mmorpg_core::PlayerClass::from_name(name).map_or(u8::MAX, mmorpg_core::PlayerClass::code)
 }
 
 fn sex_code(name: &str) -> u8 {
@@ -2136,6 +1957,15 @@ fn visible_player(view: &ZoneSnapshot, player_id: PlayerId) -> Option<&EntitySna
     view.entities
         .iter()
         .find(|entity| player_of_entity(entity) == Some(player_id))
+}
+
+/// An expectation that shows `shown`, met when `ok`.
+fn verdict(ok: bool, shown: String) -> Result<String, String> {
+    if ok {
+        Ok(shown)
+    } else {
+        Err(format!("got {shown}"))
+    }
 }
 
 fn describe(expectation: &Expectation) -> String {

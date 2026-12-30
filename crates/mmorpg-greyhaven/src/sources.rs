@@ -57,7 +57,10 @@ pub fn check(sources: Sources) -> Vec<String> {
         }
     };
     let catalog = items::load(sources);
-    match (units::load(sources), &catalog) {
+    match (
+        units::load(sources).map(|(templates, _)| templates),
+        &catalog,
+    ) {
         (Ok(templates), catalog) => {
             record(practice_yard::load(sources, &templates).map(drop));
             // Vendors and quests name NPCs the area files place, and items of the catalog.
@@ -147,6 +150,34 @@ mod tests {
                 "{} is stale: regenerate it with MMORPG_UPDATE_FIXTURES=1 cargo test -p mmorpg-greyhaven --lib sources",
                 path.display()
             );
+        }
+    }
+
+    /// A directory of tuning files holds nothing else: a file there that no loader lists would be ignored.
+    #[test]
+    fn every_file_beside_a_listed_one_is_listed() {
+        let content = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content");
+        let listed: std::collections::BTreeSet<_> = files()
+            .iter()
+            .map(|file| content.join(&file.path))
+            .collect();
+        let directories: std::collections::BTreeSet<_> =
+            listed.iter().filter_map(|path| path.parent()).collect();
+        for directory in directories {
+            if directory == content.join("greyhaven") {
+                continue;
+            }
+            for entry in std::fs::read_dir(directory).unwrap() {
+                let path = entry.unwrap().path();
+                let json = path
+                    .extension()
+                    .is_some_and(|extension| extension == "json");
+                assert!(
+                    !json || listed.contains(&path),
+                    "no loader lists {}",
+                    path.display()
+                );
+            }
         }
     }
 

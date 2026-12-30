@@ -21,7 +21,6 @@ members = [
   "crates/mmorpg-wasm",
   "crates/mmorpg-character-wasm",
   "crates/mmorpg-webgpu",
-  "crates/mmorpg-webgpu-spike",
   "crates/mmorpg-world-studio",
   "crates/production-studio",
 ]
@@ -70,9 +69,6 @@ libm = "=0.2.16"
 
 # battle-royale-core builds against this workspace's mmorpg-core, not its own git copy.
 [patch."https://github.com/moritzbrantner/mmorpg.git"]
-sim-foundation = { path = "crates/sim-foundation" }
-sim-movement = { path = "crates/sim-movement" }
-sim-combat = { path = "crates/sim-combat" }
 mmorpg-core = { path = "crates/mmorpg-core" }
 
 [workspace.lints.rust]

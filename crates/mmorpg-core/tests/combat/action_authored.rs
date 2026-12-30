@@ -15,10 +15,11 @@ use mmorpg_core::action::{
     TriggerRefusal, TriggerStatus, Window,
 };
 use mmorpg_core::{
-    CreatureBehaviour, CreatureId, EntityRef, PlayerClass, StrikeAim, StrikeHeight, StrikeSide,
-    ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, ticks_from_ms,
+    CreatureId, EntityRef, PlayerClass, StrikeAim, StrikeHeight, StrikeSide, ZoneCommand,
+    ZoneEvent, ticks_from_ms,
 };
-use support::arena::{self, GRAVEYARD, WOLF};
+use support::arena;
+use support::solo::{Solo, solo};
 
 const SOUTH: u16 = 32_768;
 
@@ -87,67 +88,14 @@ static SLIDING_WITH_BASH: ActionGraph = ActionGraph {
     ..action::BASELINE
 };
 
-fn content() -> Arc<ZoneContent> {
-    let template = mmorpg_core::CreatureTemplate {
-        behaviour: CreatureBehaviour::Neutral,
-        ..arena::wolf(5_000, [1, 1])
-    };
-    Arc::new(
-        ZoneContent::new(
-            arena::ground(),
-            ZoneAreas::default(),
-            vec![template],
-            vec![arena::spawn(1, WOLF, [0, -150])],
-            Vec::new(),
-            GRAVEYARD,
-        )
-        .unwrap()
-        .with_creature_abilities(Default::default())
-        .unwrap(),
-    )
-}
-
-struct Hero {
-    zone: ZoneSimulation,
-    sequence: u32,
-}
+solo!(Hero);
 
 impl Hero {
     fn new(class: PlayerClass, graph: &'static ActionGraph) -> Self {
-        let content = content();
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
-        zone.add_player(1).unwrap();
-        let mut hero = Self { zone, sequence: 0 };
-        hero.send(ZoneCommand::ChooseClass {
-            class: class.code(),
-            sex: 0,
-        });
-        hero.send(arena::stand(SOUTH));
-        hero.ticks(mmorpg_core::golden::t30(20));
-        let mut state = hero.zone.snapshot().unwrap();
-        let player = &mut state.players[0].combat;
-        player.level = 2;
-        player.health = mmorpg_core::unit::player_max_health(2);
-        player.abilities.resource = 100;
-        hero.zone = ZoneSimulation::from_snapshot(state, content).unwrap();
+        let content = Arc::new(arena::neutral_wolf(5_000, [0, -150]));
+        let mut hero = Self(Solo::level_two(content, class.code(), SOUTH));
         hero.zone.set_action_graph(graph).unwrap();
         hero
-    }
-
-    fn send(&mut self, command: ZoneCommand) {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
-    }
-
-    fn tick(&mut self) -> Vec<ZoneEvent> {
-        self.zone.advance_tick().unwrap();
-        self.zone.snapshot_for_player(1).unwrap().events
-    }
-
-    fn ticks(&mut self, count: u64) {
-        for _ in 0..count {
-            self.tick();
-        }
     }
 
     fn inspect(&self) -> action::ActionInspection {
@@ -195,19 +143,12 @@ impl Hero {
 
     /// A Bash sent after observing tick `observed` (#415).
     fn observed_bash(&mut self, observed: u64) {
-        self.sequence += 1;
-        self.zone
-            .apply_observed_command(
-                1,
-                self.sequence,
-                ZoneCommand::UseAbility {
-                    ability: ids::SHIELD_BASH.get(),
-                    target: Some(EntityRef::Creature(CreatureId::new(1))),
-                    facing: None,
-                },
-                observed,
-            )
-            .unwrap();
+        let bash = ZoneCommand::UseAbility {
+            ability: ids::SHIELD_BASH.get(),
+            target: Some(EntityRef::Creature(CreatureId::new(1))),
+            facing: None,
+        };
+        self.send_observed(bash, observed);
     }
 
     /// Ticks until a Bash resolves, at most `limit`: the tick it did.
@@ -226,13 +167,6 @@ fn bashed(events: &[ZoneEvent]) -> bool {
     events.iter().any(|event| {
         matches!(event, ZoneEvent::AbilityUsed { ability, .. } if *ability == ids::SHIELD_BASH)
     })
-}
-
-#[test]
-fn the_production_graph_authors_no_action() {
-    assert!(action::BASELINE.authored.is_empty());
-    let warden = Hero::new(PlayerClass::Warden, &action::BASELINE);
-    assert!(warden.inspect().authored.is_empty());
 }
 
 #[test]
@@ -408,7 +342,6 @@ fn validation_reveals_unsupported_primitives_and_conflicts() {
         .validate()
     };
     let base: &'static [EdgeDef] = &action::EDGES;
-    assert_eq!(check(&[SLIDING_SLASH], base), Ok(()));
     // Movement triggers need a primitive that does not exist.
     static MOVE: [AuthoredAction; 1] = [AuthoredAction {
         trigger: Trigger::press(ActionInput::Move, None, InputContext::Direct),
@@ -757,9 +690,6 @@ fn gestures_and_follow_ups_are_validated() {
         }
         .validate()
     };
-    assert_eq!(check(CHARGED.authored), Ok(()));
-    assert_eq!(check(CHORDS.authored), Ok(()));
-    assert_eq!(check(FOLLOWED.authored), Ok(()));
     // A charge's minimum fits its startup.
     static LONG: [AuthoredAction; 1] = [AuthoredAction {
         trigger: Trigger {

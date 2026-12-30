@@ -49,6 +49,7 @@ macro_rules! mirror {
         }
     };
 }
+pub(crate) use mirror;
 
 mirror!(
     #[serde(rename_all = "lowercase")]
@@ -276,7 +277,6 @@ mirror!(
     ErrorCode = core::ErrorCode {
         NoTarget,
         OutOfRange,
-        TargetDead,
         NotAttackable,
         YouAreDead,
         NotDead,
@@ -508,6 +508,11 @@ mirror!(
         Overrun
     }
 );
+mirror!(
+    /// The viewer's answer to a boss drop's roll window (#404).
+    #[serde(rename_all = "lowercase")]
+    RollChoice = core::RollChoice { Need, Greed, Pass }
+);
 
 /// Unit identity shared by commands and projections.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
@@ -529,14 +534,6 @@ impl From<EntityRef> for core::EntityRef {
     fn from(entity: EntityRef) -> Self {
         Self::new(entity.kind.into(), entity.id)
     }
-}
-
-fn entity(entity: Option<core::EntityRef>) -> Option<EntityRef> {
-    entity.map(Into::into)
-}
-
-fn core_entity(entity: Option<EntityRef>) -> Option<core::EntityRef> {
-    entity.map(Into::into)
 }
 
 /// Presentation flags of a visible unit.
@@ -838,12 +835,10 @@ impl From<VendorLimitState> for core::VendorLimitView {
 pub struct ViewerState {
     #[serde(default)]
     pub trainer_access: [u8; 2],
-    #[serde(default)]
     #[tsify(
         type = "{ started: bigint; total: bigint; hits: number; crits: number; rolling: number; log: { tick: bigint; ability: number; dummy: number; damage: number; outcome: 'hit' | 'critical' | 'miss' | 'block' }[] } | null"
     )]
     pub training: Option<core::training::TrainingView>,
-    #[serde(default)]
     pub claimed_encounter: Option<ClaimedEncounterId>,
     pub copper: u32,
     pub experience: u32,
@@ -863,7 +858,6 @@ pub struct ViewerState {
     /// The length the running global cooldown began with, haste included (#885).
     pub global_cooldown_total: u16,
     /// Ticks until Reset Character may be used again (#1588); 0 when it is ready.
-    #[serde(default)]
     pub reset_cooldown: u16,
     /// What the viewer's hit reaction holds now (#1627): its actions' ticks left and whether its
     /// movement too; absent while it acts freely.
@@ -897,7 +891,6 @@ pub struct ViewerState {
     pub rares: Vec<u32>,
     /// The limited vendor offers (#1589) the viewer or, for a global limit, anyone bought from
     /// this refill period, by `(npc, offer)`; an offer without one is full.
-    #[serde(default)]
     pub vendor_limits: Vec<VendorLimitState>,
 }
 
@@ -951,11 +944,10 @@ pub struct StatTotals {
 pub struct DepthsDropView {
     pub drop: u8,
     pub item_id: u32,
-    pub item_name: String,
     pub state: DepthsDropState,
 }
 
-/// A boss drop's state: `answer` is the viewer's `need`/`greed`/`pass` or null.
+/// A boss drop's state: `answer` is the viewer's or null.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(
     tag = "kind",
@@ -967,7 +959,7 @@ pub enum DepthsDropState {
     Rolling {
         #[tsify(type = "bigint")]
         deadline: u64,
-        answer: Option<String>,
+        answer: Option<RollChoice>,
         may_need: bool,
     },
     Held {
@@ -993,11 +985,6 @@ pub struct DepthsLootView {
 
 impl From<&core::DepthsLootView> for DepthsLootView {
     fn from(view: &core::DepthsLootView) -> Self {
-        let choice = |choice: core::RollChoice| match choice {
-            core::RollChoice::Need => "need",
-            core::RollChoice::Greed => "greed",
-            core::RollChoice::Pass => "pass",
-        };
         Self {
             run_id: view.run_id,
             drops: view
@@ -1006,8 +993,6 @@ impl From<&core::DepthsLootView> for DepthsLootView {
                 .map(|drop| DepthsDropView {
                     drop: drop.drop,
                     item_id: drop.item.get(),
-                    item_name: core::item_template(drop.item)
-                        .map_or_else(|| "Unknown item".to_owned(), |item| item.name.to_owned()),
                     state: match drop.state {
                         core::DropView::Rolling {
                             deadline,
@@ -1015,7 +1000,7 @@ impl From<&core::DepthsLootView> for DepthsLootView {
                             may_need,
                         } => DepthsDropState::Rolling {
                             deadline,
-                            answer: answer.map(|answer| choice(answer).to_owned()),
+                            answer: answer.map(Into::into),
                             may_need,
                         },
                         core::DropView::Held { claimable } => DepthsDropState::Held { claimable },
@@ -1037,55 +1022,45 @@ impl From<&core::DepthsLootView> for DepthsLootView {
     }
 }
 
-impl TryFrom<&DepthsLootView> for core::DepthsLootView {
-    type Error = String;
-
+impl From<&DepthsLootView> for core::DepthsLootView {
     /// The pool a page view carries, for the panel rules that read it back (#1280).
-    fn try_from(view: &DepthsLootView) -> Result<Self, String> {
-        let choice = |answer: &str| match answer {
-            "need" => Ok(core::RollChoice::Need),
-            "greed" => Ok(core::RollChoice::Greed),
-            "pass" => Ok(core::RollChoice::Pass),
-            other => Err(format!("unknown roll answer {other}")),
-        };
-        Ok(Self {
+    fn from(view: &DepthsLootView) -> Self {
+        Self {
             run_id: view.run_id,
             drops: view
                 .drops
                 .iter()
-                .map(|drop| {
-                    Ok(core::DepthsDropView {
-                        drop: drop.drop,
-                        item: core::ItemId::new(drop.item_id),
-                        state: match &drop.state {
-                            DepthsDropState::Rolling {
-                                deadline,
-                                answer,
-                                may_need,
-                            } => core::DropView::Rolling {
-                                deadline: *deadline,
-                                answer: answer.as_deref().map(choice).transpose()?,
-                                may_need: *may_need,
-                            },
-                            DepthsDropState::Held { claimable } => core::DropView::Held {
-                                claimable: *claimable,
-                            },
-                            DepthsDropState::Awarded {
-                                won,
-                                roll,
-                                need,
-                                pending,
-                            } => core::DropView::Awarded {
-                                won: *won,
-                                roll: *roll,
-                                need: *need,
-                                pending: *pending,
-                            },
+                .map(|drop| core::DepthsDropView {
+                    drop: drop.drop,
+                    item: core::ItemId::new(drop.item_id),
+                    state: match &drop.state {
+                        DepthsDropState::Rolling {
+                            deadline,
+                            answer,
+                            may_need,
+                        } => core::DropView::Rolling {
+                            deadline: *deadline,
+                            answer: answer.map(Into::into),
+                            may_need: *may_need,
                         },
-                    })
+                        DepthsDropState::Held { claimable } => core::DropView::Held {
+                            claimable: *claimable,
+                        },
+                        DepthsDropState::Awarded {
+                            won,
+                            roll,
+                            need,
+                            pending,
+                        } => core::DropView::Awarded {
+                            won: *won,
+                            roll: *roll,
+                            need: *need,
+                            pending: *pending,
+                        },
+                    },
                 })
-                .collect::<Result<_, String>>()?,
-        })
+                .collect(),
+        }
     }
 }
 
@@ -1218,7 +1193,7 @@ pub struct TrapState {
 
 /// The night raid as seen near its target (#530): the assault phase (1–3, or 0 once it resolved
 /// while the barn still recovers) and the barn's integrity in percent.
-/// `aid` holds the indices of the aid tasks a lost raid left open, in `raidAid()` order (#531,
+/// `aid` holds the indices of the aid tasks a lost raid left open, in content order (#531,
 /// #882). `signs` is set on a forewarned evening, when the scouts' tracks lie on the approach,
 /// and `scouted` once the viewer read them; `warned` once the guards accepted a report for the
 /// coming or running raid, and `braced` holds the indices of its braced spots in `raidPrep()`
@@ -1488,7 +1463,7 @@ impl From<core::ZoneEvent> for ZoneEvent {
         match event {
             E::AttackPerformed { source, target } => Self::AttackPerformed {
                 source: source.into(),
-                target: entity(target),
+                target: target.map(Into::into),
             },
             E::DamageDealt {
                 source,
@@ -1545,11 +1520,11 @@ impl From<core::ZoneEvent> for ZoneEvent {
                 killer,
             } => Self::Died {
                 entity: died.into(),
-                killer: entity(killer),
+                killer: killer.map(Into::into),
             },
             E::Error { code, target } => Self::Error {
                 code: code.into(),
-                target: entity(target),
+                target: target.map(Into::into),
             },
             E::CastStarted {
                 source,
@@ -1558,7 +1533,7 @@ impl From<core::ZoneEvent> for ZoneEvent {
                 ticks,
             } => Self::CastStarted {
                 source: source.into(),
-                target: entity(target),
+                target: target.map(Into::into),
                 ability: ability.get(),
                 ticks,
             },
@@ -1568,7 +1543,7 @@ impl From<core::ZoneEvent> for ZoneEvent {
                 ability,
             } => Self::AbilityUsed {
                 source: source.into(),
-                target: entity(target),
+                target: target.map(Into::into),
                 ability: ability.get(),
             },
             E::StrikeSwept {
@@ -1578,7 +1553,7 @@ impl From<core::ZoneEvent> for ZoneEvent {
                 aim,
             } => Self::StrikeSwept {
                 source: source.into(),
-                target: entity(target),
+                target: target.map(Into::into),
                 ability: ability.get(),
                 aim: aim.into(),
             },
@@ -1714,7 +1689,7 @@ impl From<core::ZoneEvent> for ZoneEvent {
                 target,
                 ability,
             } => Self::Interrupted {
-                source: entity(source),
+                source: source.map(Into::into),
                 target: target.into(),
                 ability: ability.get(),
             },
@@ -1754,7 +1729,7 @@ impl From<ZoneEvent> for core::ZoneEvent {
         match event {
             E::AttackPerformed { source, target } => Self::AttackPerformed {
                 source: source.into(),
-                target: core_entity(target),
+                target: target.map(Into::into),
             },
             E::DamageDealt {
                 source,
@@ -1811,11 +1786,11 @@ impl From<ZoneEvent> for core::ZoneEvent {
                 killer,
             } => Self::Died {
                 entity: died.into(),
-                killer: core_entity(killer),
+                killer: killer.map(Into::into),
             },
             E::Error { code, target } => Self::Error {
                 code: code.into(),
-                target: core_entity(target),
+                target: target.map(Into::into),
             },
             E::CastStarted {
                 source,
@@ -1824,7 +1799,7 @@ impl From<ZoneEvent> for core::ZoneEvent {
                 ticks,
             } => Self::CastStarted {
                 source: source.into(),
-                target: core_entity(target),
+                target: target.map(Into::into),
                 ability: AbilityId::new(ability),
                 ticks,
             },
@@ -1834,7 +1809,7 @@ impl From<ZoneEvent> for core::ZoneEvent {
                 ability,
             } => Self::AbilityUsed {
                 source: source.into(),
-                target: core_entity(target),
+                target: target.map(Into::into),
                 ability: AbilityId::new(ability),
             },
             E::StrikeSwept {
@@ -1844,7 +1819,7 @@ impl From<ZoneEvent> for core::ZoneEvent {
                 aim,
             } => Self::StrikeSwept {
                 source: source.into(),
-                target: core_entity(target),
+                target: target.map(Into::into),
                 ability: AbilityId::new(ability),
                 aim: aim.into(),
             },
@@ -1980,7 +1955,7 @@ impl From<ZoneEvent> for core::ZoneEvent {
                 target,
                 ability,
             } => Self::Interrupted {
-                source: core_entity(source),
+                source: source.map(Into::into),
                 target: target.into(),
                 ability: AbilityId::new(ability),
             },
@@ -2127,107 +2102,10 @@ pub struct ZoneSnapshot {
     /// Pieces of broken props, nearest first (#288).
     pub debris: Vec<DebrisState>,
     /// Loads set down near the viewer, nearest first (#1077).
-    #[serde(default)]
-    #[tsify(optional)]
     pub loads: Vec<SetDownLoad>,
     /// The public looks of the projected players with a class, in player order (#1371).
-    #[serde(default)]
-    #[tsify(optional)]
-    pub looks: Vec<PlayerLookState>,
-}
-
-/// A projected player's public look (#1371): `mmorpg-core`'s stable option codes and the
-/// cosmetic morphs to a byte.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
-#[serde(rename_all = "camelCase")]
-pub struct PlayerLookState {
-    pub player: u32,
-    pub hair: u8,
-    pub hair_colour: u8,
-    pub face: [u8; core::FACE_FEATURES],
-    pub morphs: [u8; 4],
-    /// The facial hair code (#1373); absent reads clean-shaven.
-    #[serde(default)]
-    #[tsify(optional)]
-    pub facial_hair: u8,
-    /// The facial hair's own colour, 0 following the hair, else a colour code plus one.
-    #[serde(default)]
-    #[tsify(optional)]
-    pub facial_hair_colour: u8,
-    /// The skin tone byte (#1372); absent reads the default tone.
-    #[serde(default = "default_skin_tone")]
-    #[tsify(optional)]
-    pub skin_tone: u8,
-    /// The iris and age codes (#1372); absent read brown and adult.
-    #[serde(default)]
-    #[tsify(optional)]
-    pub iris: u8,
-    #[serde(default)]
-    #[tsify(optional)]
-    pub age: u8,
-    /// The face controls (#1372), a byte each with 128 neutral; absent reads all neutral.
-    #[serde(default = "neutral_controls")]
-    #[tsify(optional)]
-    pub controls: [u8; core::FACE_CONTROLS],
-    /// The marks' strengths (#1372); absent reads unmarked.
-    #[serde(default)]
-    #[tsify(optional)]
-    pub marks: [u8; core::MARKS],
-}
-
-const fn default_skin_tone() -> u8 {
-    core::DEFAULT_SKIN_TONE
-}
-
-const fn neutral_controls() -> [u8; core::FACE_CONTROLS] {
-    core::FaceDetail::DEFAULT.controls
-}
-
-impl From<&core::PlayerLook> for PlayerLookState {
-    fn from(look: &core::PlayerLook) -> Self {
-        let detail = &look.look.detail;
-        Self {
-            player: look.player,
-            hair: look.look.hair.code(),
-            hair_colour: look.look.hair_colour.code(),
-            face: look.look.face.codes(),
-            morphs: look.look.morphs,
-            facial_hair: look.look.facial_hair.code(),
-            facial_hair_colour: core::HairColour::optional_code(look.look.facial_hair_colour),
-            skin_tone: look.look.skin_tone,
-            iris: detail.iris.code(),
-            age: detail.age.code(),
-            controls: detail.controls,
-            marks: detail.marks,
-        }
-    }
-}
-
-impl TryFrom<&PlayerLookState> for core::PlayerLook {
-    type Error = String;
-
-    fn try_from(look: &PlayerLookState) -> Convert<Self> {
-        let unknown = || format!("player {} has an unknown look", look.player);
-        Ok(Self {
-            player: look.player,
-            look: core::AppearanceView {
-                hair: core::HairStyle::from_code(look.hair).ok_or_else(unknown)?,
-                hair_colour: core::HairColour::from_code(look.hair_colour).ok_or_else(unknown)?,
-                face: core::Face::from_codes(look.face).map_err(|_| unknown())?,
-                morphs: look.morphs,
-                facial_hair: core::FacialHair::from_code(look.facial_hair).ok_or_else(unknown)?,
-                facial_hair_colour: core::HairColour::from_optional_code(look.facial_hair_colour)
-                    .ok_or_else(unknown)?,
-                skin_tone: look.skin_tone,
-                detail: core::FaceDetail {
-                    controls: look.controls,
-                    iris: core::Iris::from_code(look.iris).ok_or_else(unknown)?,
-                    age: core::Age::from_code(look.age).ok_or_else(unknown)?,
-                    marks: look.marks,
-                },
-            },
-        })
-    }
+    #[tsify(type = "unknown[]")]
+    pub looks: Vec<core::PlayerLook>,
 }
 
 /// The page's per-tick view of an ingested projection (#1009, #1084): the viewer's own state,
@@ -2432,7 +2310,7 @@ impl From<&core::ZoneSnapshot> for ZoneSnapshot {
                     }
                 })
                 .collect(),
-            looks: snapshot.looks.iter().map(PlayerLookState::from).collect(),
+            looks: snapshot.looks.clone(),
         }
     }
 }
@@ -2470,7 +2348,7 @@ impl ProjectionPage {
                 dead: viewer.dead,
                 in_combat: viewer.in_combat,
                 weapon_drawn: viewer.weapon_drawn,
-                target: entity(viewer.target),
+                target: viewer.target.map(Into::into),
                 class_choice: viewer.class.map(|choice| ClassChoice {
                     class_id: choice.class.into(),
                     sex: choice.sex.into(),
@@ -2522,7 +2400,7 @@ impl ProjectionPage {
                 })
                 .collect(),
             auras: snapshot.auras.iter().map(Into::into).collect(),
-            target_of_target: entity(snapshot.target_of_target),
+            target_of_target: snapshot.target_of_target.map(Into::into),
             target_detail: TargetDetail {
                 cast: snapshot.target_detail.cast.map(Into::into),
                 auras: snapshot
@@ -2718,7 +2596,7 @@ impl TryFrom<&ZoneSnapshot> for core::ZoneSnapshot {
                 dead: viewer.dead,
                 in_combat: viewer.in_combat,
                 weapon_drawn: viewer.weapon_drawn,
-                target: core_entity(viewer.target),
+                target: viewer.target.map(Into::into),
                 class: viewer.class_choice.map(|choice| core::ClassChoice {
                     class: choice.class_id.into(),
                     sex: choice.sex.into(),
@@ -2781,7 +2659,7 @@ impl TryFrom<&ZoneSnapshot> for core::ZoneSnapshot {
                 })
                 .collect(),
             auras: snapshot.auras.iter().map(Into::into).collect(),
-            target_of_target: core_entity(snapshot.target_of_target),
+            target_of_target: snapshot.target_of_target.map(Into::into),
             target_detail: core::TargetDetail {
                 cast: snapshot.target_detail.cast.map(Into::into),
                 auras: snapshot
@@ -2867,7 +2745,7 @@ impl TryFrom<&ZoneSnapshot> for core::ZoneSnapshot {
             wards: snapshot
                 .wards
                 .iter()
-                .map(|ward| core::WardView {
+                .map(|ward| core::WardState {
                     mechanism: core::MechanismId::new(ward.mechanism),
                     exposed_until: ward.exposed_until,
                 })
@@ -2903,16 +2781,8 @@ impl TryFrom<&ZoneSnapshot> for core::ZoneSnapshot {
             }),
             // The party sheet only informs the page's own frame; nothing presents it back.
             party: None,
-            looks: snapshot
-                .looks
-                .iter()
-                .map(core::PlayerLook::try_from)
-                .collect::<Convert<_>>()?,
-            depths_loot: snapshot
-                .depths_loot
-                .as_ref()
-                .map(core::DepthsLootView::try_from)
-                .transpose()?,
+            looks: snapshot.looks.clone(),
+            depths_loot: snapshot.depths_loot.as_ref().map(Into::into),
         })
     }
 }
@@ -3122,7 +2992,7 @@ pub enum WorldCommand {
         #[tsify(type = "bigint")]
         run: u64,
         drop: u8,
-        choice: String,
+        choice: RollChoice,
     },
     /// Takes a held boss drop (#404).
     ClaimDepthsDrop {
@@ -3178,7 +3048,7 @@ impl TryFrom<&WorldCommand> for core::ZoneCommand {
             C::Jump => Self::Jump,
             C::Roll => Self::Roll,
             C::Rise { rise } => Self::Rise(axis(rise)?),
-            C::SelectTarget { target } => Self::SelectTarget(core_entity(target)),
+            C::SelectTarget { target } => Self::SelectTarget(target.map(Into::into)),
             C::Swing { facing, aim } => Self::Swing {
                 facing,
                 aim: aim.map(mmorpg_core::trace::clamp_aim),
@@ -3207,7 +3077,7 @@ impl TryFrom<&WorldCommand> for core::ZoneCommand {
                 facing,
             } => Self::UseAbility {
                 ability,
-                target: core_entity(target),
+                target: target.map(Into::into),
                 facing,
             },
             C::ReleaseAbility { ability, retired } => Self::ReleaseAbility { ability, retired },
@@ -3301,12 +3171,7 @@ impl TryFrom<&WorldCommand> for core::ZoneCommand {
             C::RollDepthsDrop { run, drop, choice } => Self::RollDepthsDrop {
                 run,
                 drop,
-                choice: match choice.as_str() {
-                    "need" => core::RollChoice::Need,
-                    "greed" => core::RollChoice::Greed,
-                    "pass" => core::RollChoice::Pass,
-                    other => return Err(format!("unknown roll choice {other}")),
-                },
+                choice: choice.into(),
             },
             C::ClaimDepthsDrop { run, drop } => Self::ClaimDepthsDrop { run, drop },
             C::RaidPrepare { step } => Self::RaidPrepare {
@@ -3364,13 +3229,6 @@ pub struct WireCatalog {
     pub protocol_id: u32,
     /// A full breath: 30 s submerged.
     pub breath_max_ticks: u16,
-    pub global_cooldown_ticks: u16,
-    /// Ticks a broken guard recovers.
-    pub guard_break_ticks: u16,
-    /// Unit kinds in `EntityRef` order.
-    pub entity_kinds: Vec<EntityKind>,
-    /// Emotes in wire order.
-    pub emotes: Vec<EmoteName>,
 }
 
 #[must_use]
@@ -3378,21 +3236,15 @@ pub fn wire_catalog() -> WireCatalog {
     WireCatalog {
         protocol_id: mmorpg_protocol::PROTOCOL_ID,
         breath_max_ticks: core::water::BREATH_MAX_TICKS,
-        global_cooldown_ticks: core::GLOBAL_COOLDOWN_TICKS,
-        guard_break_ticks: core::GUARD_BREAK_TICKS,
-        entity_kinds: EntityKind::ALL.to_vec(),
-        emotes: EmoteName::ALL.to_vec(),
     }
 }
 
-/// Decodes a player projection with the Rust decoder.
 pub fn decode_snapshot(payload: &[u8]) -> Convert<ZoneSnapshot> {
     mmorpg_protocol::decode_snapshot(payload)
         .map(|snapshot| ZoneSnapshot::from(&snapshot))
         .map_err(|error| error.to_string())
 }
 
-/// Encodes a projection with the Rust encoder; tests use it to feed the browser real bytes.
 pub fn encode_snapshot(snapshot: &ZoneSnapshot) -> Convert<Vec<u8>> {
     mmorpg_protocol::encode_snapshot(&core::ZoneSnapshot::try_from(snapshot)?)
         .map_err(|error| error.to_string())
@@ -3411,6 +3263,7 @@ pub fn encode_observed_command(command: &WorldCommand, observed: u64) -> Convert
 
 /// Whether encoded (plain, observed or acknowledged) command bytes are movement intent (Move
 /// or Rise).
+#[wasm_bindgen(js_name = isMovementCommand)]
 #[must_use]
 pub fn is_movement_command(payload: &[u8]) -> bool {
     matches!(
@@ -3419,9 +3272,9 @@ pub fn is_movement_command(payload: &[u8]) -> bool {
     )
 }
 
-pub fn decode_redirect_notice(payload: &[u8]) -> Convert<RedirectNotice> {
-    let notice =
-        mmorpg_protocol::decode_redirect_notice(payload).map_err(|error| error.to_string())?;
+#[wasm_bindgen(js_name = decodeRedirectNotice)]
+pub fn decode_redirect_notice(payload: &[u8]) -> Result<Ts<RedirectNotice>, JsError> {
+    let notice = mmorpg_protocol::decode_redirect_notice(payload)?;
     Ok(RedirectNotice {
         zone_id: notice.zone_id.get(),
         tick: notice.tick,
@@ -3429,7 +3282,8 @@ pub fn decode_redirect_notice(payload: &[u8]) -> Convert<RedirectNotice> {
         transfer_id: notice.transfer_id.get(),
         cutover_sequence: notice.cutover_sequence,
         route: notice.route,
-    })
+    }
+    .into_ts()?)
 }
 
 fn js_error(message: impl AsRef<str>) -> JsError {
@@ -3525,24 +3379,11 @@ pub fn encode_observed_command_js(
     encode_observed_command(&command.to_rust()?, observed).map_err(js_error)
 }
 
-#[wasm_bindgen(js_name = isMovementCommand)]
-#[must_use]
-pub fn is_movement_command_js(payload: &[u8]) -> bool {
-    is_movement_command(payload)
-}
-
 /// Whether a session snapshot payload is a redirect notice rather than a player projection.
 #[wasm_bindgen(js_name = isRedirectNotice)]
 #[must_use]
 pub fn is_redirect_notice_js(payload: &[u8]) -> bool {
     mmorpg_protocol::is_redirect_notice(payload)
-}
-
-#[wasm_bindgen(js_name = decodeRedirectNotice)]
-pub fn decode_redirect_notice_js(payload: &[u8]) -> Result<Ts<RedirectNotice>, JsError> {
-    Ok(decode_redirect_notice(payload)
-        .map_err(js_error)?
-        .into_ts()?)
 }
 
 #[wasm_bindgen(js_name = wireCatalog)]

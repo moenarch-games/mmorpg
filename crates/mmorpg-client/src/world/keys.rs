@@ -223,9 +223,7 @@ impl DrawKey {
         if let Some(name) = self.named() {
             name.starts_with(prefix)
         } else {
-            self.base_name()
-                .is_some_and(|name| name.starts_with(prefix))
-                || self.to_string().starts_with(prefix)
+            self.to_string().starts_with(prefix)
         }
     }
 }

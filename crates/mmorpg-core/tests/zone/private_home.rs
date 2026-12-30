@@ -3,11 +3,13 @@
 //! him to the doorway, he takes the turn-in from the doorstep but offers no new quests, and
 //! after a minute idle he closes the door and goes back to bed. Recovery mid-wake continues
 //! exactly.
+use crate::support::refusals;
+
 use std::sync::Arc;
 
 use mmorpg_core::{
     DAY_TICKS, DUSK, ErrorCode, HOUR_TICKS, NpcId, PRIVATE_DOOR_CLOSE_TICKS, QuestEntry, QuestId,
-    QuestLog, WAKE_IDLE_TICKS, WAKE_RISE_TICKS, ZONE_START_TIME, ZoneCommand, ZoneEvent, ZoneId,
+    QuestLog, WAKE_IDLE_TICKS, WAKE_RISE_TICKS, ZONE_START_TIME, ZoneCommand, ZoneId,
     ZoneSimulation,
 };
 use mmorpg_greyhaven::greyhaven_vale::{self, marshal_house};
@@ -20,7 +22,8 @@ fn cart_quest() -> QuestId {
 /// Ends with Elden: *Scout the Lake* (#984 moved the first quest's turn-in to the Tanner).
 const SCOUT: QuestId = greyhaven_vale::quests::SCOUT_THE_LAKE;
 
-fn at(time: u32) -> u64 {
+/// The tick whose time of day is `time`, on the zone's first day.
+pub(super) fn at(time: u32) -> u64 {
     u64::from((time + DAY_TICKS - ZONE_START_TIME) % DAY_TICKS)
 }
 
@@ -64,22 +67,10 @@ fn lake_scouted() -> QuestLog {
     }
 }
 
-fn errors(zone: &ZoneSimulation) -> Vec<ErrorCode> {
-    zone.snapshot_for_player(1)
-        .unwrap()
-        .events
-        .into_iter()
-        .filter_map(|event| match event {
-            ZoneEvent::Error { code, .. } => Some(code),
-            _ => None,
-        })
-        .collect()
-}
-
 fn command(zone: &mut ZoneSimulation, sequence: u32, command: ZoneCommand) -> Vec<ErrorCode> {
     zone.apply_command(1, sequence, command).unwrap();
     zone.advance_tick().unwrap();
-    errors(zone)
+    refusals(zone, 1)
 }
 
 fn door_open(zone: &ZoneSimulation) -> bool {

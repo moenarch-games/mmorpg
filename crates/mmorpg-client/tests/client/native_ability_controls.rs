@@ -94,17 +94,6 @@ fn sheathed_controls_use_no_combat_keys() {
     }
 }
 
-#[test]
-fn action_ids_are_the_shared_semantic_ids() {
-    for (_, slot) in SLOT_KEYS {
-        assert_eq!(
-            ControlAction::AbilitySlot(slot).id(),
-            format!("ability.slot{slot}")
-        );
-    }
-    assert_eq!(ControlAction::CancelCast.id(), "combat.cancelCast");
-}
-
 /// Both clients load one catalog file (#1284), so its defaults are the browser's by
 /// construction; pin the combat ones so an edit cannot silently move them.
 #[test]
@@ -311,13 +300,13 @@ fn a_character_rebind_moves_through_semantic_state_and_retires_the_old_hold() {
         value: "KeyJ".into(),
     };
     controls
-        .set_profile(Some(Profile {
+        .set_profile(Profile {
             id: "character-a".into(),
             patches: vec![BindingPatch::Replace {
                 binding_id: binding.id.clone(),
                 binding,
             }],
-        }))
+        })
         .unwrap();
     assert_eq!(controls.movement().forward, 0);
     controls.key_up(winit::keyboard::KeyCode::KeyW);
@@ -345,13 +334,13 @@ fn modifier_rebinding_releases_the_original_activation_when_modifiers_change() {
     };
     stroke.modifiers.ctrl = true;
     controls
-        .set_profile(Some(Profile {
+        .set_profile(Profile {
             id: "character:a".into(),
             patches: vec![BindingPatch::Replace {
                 binding_id: binding.id.clone(),
                 binding,
             }],
-        }))
+        })
         .unwrap();
     assert!(controls.key_down(KeyCode::Space, false).is_empty());
     controls.key_up(KeyCode::Space);

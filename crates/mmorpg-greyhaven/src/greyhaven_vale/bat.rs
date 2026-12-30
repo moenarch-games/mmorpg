@@ -8,8 +8,6 @@
 //! They are ordinary spawns that respawn on their roost. Spawn IDs 3140–3159 are theirs.
 //! They hang in `content/greyhaven/spawns/greyfang-ridge.json` (#1564).
 
-/// The bats' creature spawn IDs.
-pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 3_140..=3_159;
 /// The roost: the outer cavern's stalactite (`content/collision/redbrand.json`, collider 660),
 /// whose tip hangs 3.4 m over the floor.
 pub const ROOST: [i32; 2] = [5_705, -14_148];

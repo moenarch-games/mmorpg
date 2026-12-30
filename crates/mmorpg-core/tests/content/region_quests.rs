@@ -1,93 +1,18 @@
 //! The region's quests (#820): the Marshal sends a player out to Barrowdown, where the alewife
 //! takes the turn-in and offers the next quest of her chain.
-use crate::support;
+use super::quest_player::{Player, turned_in};
 
-use std::sync::Arc;
-
-use mmorpg_core::{
-    CharacterId, CharacterLocation, QuestEntry, QuestLog, QuestObjective, ZoneCommand, ZoneEvent,
-    ZoneId, ZoneSimulation, item_template,
-};
+use mmorpg_core::{QuestEntry, QuestLog, QuestObjective, ZoneCommand, ZoneEvent, item_template};
 use mmorpg_greyhaven::greyhaven_vale::{self, quests};
-use support::classes;
-
-const GREYHAVEN: ZoneId = ZoneId::new(1);
-
-struct Player {
-    zone: ZoneSimulation,
-    sequence: u32,
-}
-
-impl Player {
-    fn send(&mut self, command: ZoneCommand) -> Vec<ZoneEvent> {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
-        self.zone.advance_tick().unwrap();
-        self.zone.snapshot_for_player(1).unwrap().events
-    }
-
-    /// Moves the player's body beside `npc`'s current placement, as walking there would.
-    fn beside(&mut self, npc: mmorpg_core::NpcId) {
-        let [x, z] = self.zone.npc_placement(npc).unwrap().position;
-        let (x, z) = (x + 150, z + 150);
-        let y = self.zone.content().definition().ground_at(x, z) + 90;
-        let mut state = self.zone.snapshot().unwrap();
-        state.players[0].position = [x as f32, y as f32, z as f32];
-        let content = Arc::clone(self.zone.content());
-        self.zone = ZoneSimulation::from_snapshot(state, content).unwrap();
-        self.zone.advance_tick().unwrap();
-    }
-
-    fn log(&self) -> QuestLog {
-        self.zone
-            .capture_character(1, CharacterId::new("walker").unwrap())
-            .unwrap()
-            .quests
-    }
-}
-
-/// A level 3 character who has finished *The Wolfrun Cart*, beside the Marshal.
-fn walker() -> Player {
-    walker_with(QuestLog {
-        taught: Default::default(),
-        entries: Vec::new(),
-        completed: [quests::quest_named("The Wolfrun Cart")].into(),
-        outcomes: Default::default(),
-    })
-}
 
 /// A level 3 character with the saved quest `log`, beside the Marshal.
-fn walker_with(log: QuestLog) -> Player {
-    let mut donor = ZoneSimulation::with_content(GREYHAVEN, greyhaven_vale::content()).unwrap();
-    donor.add_player(1).unwrap();
-    let mut donor = classes::at_level(donor, 1, 3);
-    donor
-        .apply_command(1, 1, ZoneCommand::ChooseClass { class: 0, sex: 0 })
-        .unwrap();
-    donor.advance_tick().unwrap();
-    let mut record = donor
-        .capture_character(1, CharacterId::new("walker").unwrap())
-        .unwrap();
-    record.quests = log;
-    let content = greyhaven_vale::content();
-    let [x, z] = content
-        .npc(quests::npc_named("Marshal Elden Greywatch"))
-        .unwrap()
-        .position;
-    record.location = CharacterLocation {
-        zone_id: GREYHAVEN,
-        position: [x + 100, 90, z + 100],
-        facing: 0,
-    };
-    let mut zone = ZoneSimulation::with_content(GREYHAVEN, content).unwrap();
-    zone.admit_character(1, &record).unwrap();
-    zone.advance_tick().unwrap();
-    Player { zone, sequence: 10 }
+fn walker(log: QuestLog) -> Player {
+    Player::saved(3, log, quests::npc_named("Marshal Elden Greywatch"))
 }
 
 #[test]
 fn the_marshal_sends_a_player_to_barrowdown_and_the_alewife_carries_on() {
-    let mut player = walker();
+    let mut player = walker(turned_in([quests::quest_named("The Wolfrun Cart")]));
     player.send(ZoneCommand::AcceptQuest {
         npc: quests::npc_named("Marshal Elden Greywatch"),
         quest: quests::quest_named("Word from the Downs").get(),
@@ -131,7 +56,7 @@ fn the_marshal_sends_a_player_to_barrowdown_and_the_alewife_carries_on() {
 fn characters_saved_under_the_old_wolf_quests_still_load() {
     let mut progress = [0; mmorpg_core::MAX_QUEST_OBJECTIVES];
     progress[0] = 5;
-    let player = walker_with(QuestLog {
+    let player = walker(QuestLog {
         taught: Default::default(),
         entries: vec![QuestEntry {
             quest: quests::quest_named("The Wolfrun Cart"),
@@ -148,16 +73,10 @@ fn characters_saved_under_the_old_wolf_quests_still_load() {
         }]
     );
 
-    let mut player = walker_with(QuestLog {
-        taught: Default::default(),
-        entries: Vec::new(),
-        completed: [
-            quests::quest_named("The Wolfrun Cart"),
-            quests::quest_named("Pelts for the Tanner"),
-        ]
-        .into(),
-        outcomes: Default::default(),
-    });
+    let mut player = walker(turned_in([
+        quests::quest_named("The Wolfrun Cart"),
+        quests::quest_named("Pelts for the Tanner"),
+    ]));
     player.beside(quests::npc_named("Tanner Hilda Brook"));
     let events = player.send(ZoneCommand::AcceptQuest {
         npc: quests::npc_named("Tanner Hilda Brook"),

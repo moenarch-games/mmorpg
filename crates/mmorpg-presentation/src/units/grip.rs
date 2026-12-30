@@ -135,7 +135,7 @@ pub fn offhand_fit_counted(
     weight: f32,
     work: &mut GripWork,
 ) -> Option<[Q; 3]> {
-    let [parent, upper, lower, hand] = frames;
+    let [_, upper, lower, hand] = frames;
     let (a, b) = (length(sub(lower.p, upper.p)), length(sub(hand.p, lower.p)));
     if a < 1e-5 || b < 1e-5 {
         return None;
@@ -201,27 +201,8 @@ pub fn offhand_fit_counted(
     let along = (a * a - b * b + distance * distance) / (2. * distance);
     let out = (a * a - along * along).max(0.).sqrt();
     let middle = add(upper.p, direction.map(|v| v * along));
-    // The elbow bends in the plane the clip bends it in (its offset from the shoulder–wrist
-    // line), straight down and out for an arm the clip holds straight ...
-    let clip_axis = norm(sub(hand.p, upper.p));
-    let clip_bend = sub(
-        sub(lower.p, upper.p),
-        clip_axis.map(|v| v * dot(sub(lower.p, upper.p), clip_axis)),
-    );
-    let pole = if length(clip_bend) > 1e-4 {
-        clip_bend
-    } else {
-        [1., -1., 0.]
-    };
-    let flatten = |pole: V| {
-        let off = sub(pole, direction.map(|v| v * dot(pole, direction)));
-        if length(off) > 1e-6 {
-            norm(off)
-        } else {
-            norm(sub([0., -1., 0.], direction.map(|v| v * -direction[1])))
-        }
-    };
-    let bend = flatten(pole);
+    // The elbow bends in the plane the clip bends it in ...
+    let bend = square_bend(clip_pole(&frames), direction);
     // ... pushed out of the trunk by as far as it would go in (no arm through the body), which
     // grows smoothly from nothing at the trunk's surface.
     work.candidate_arms += 1;
@@ -242,11 +223,48 @@ pub fn offhand_fit_counted(
     }
     let bend = if length(push) > 0. && out > 1e-6 {
         work.candidate_arms += 1;
-        flatten(add(bend.map(|v| v * out), push.map(|v| v * 2.)))
+        square_bend(add(bend.map(|v| v * out), push.map(|v| v * 2.)), direction)
     } else {
         bend
     };
     let elbow = add(middle, bend.map(|v| v * out));
+    Some(blended(frames, elbow, wrist, hand_q, weight))
+}
+
+/// Where the clip bends an arm of [`offhand_fit`]'s `frames`: its elbow's offset from the
+/// shoulder–wrist line, or down and out for an arm the clip holds straight.
+pub(super) fn clip_pole([_, upper, lower, hand]: &[Frame; 4]) -> V {
+    let axis = norm(sub(hand.p, upper.p));
+    let bend = sub(
+        sub(lower.p, upper.p),
+        axis.map(|v| v * dot(sub(lower.p, upper.p), axis)),
+    );
+    if length(bend) > 1e-4 {
+        bend
+    } else {
+        [1., -1., 0.]
+    }
+}
+
+/// `pole` turned square to the arm's `direction`, a unit vector.
+pub(super) fn square_bend(pole: V, direction: V) -> V {
+    let off = sub(pole, direction.map(|v| v * dot(pole, direction)));
+    if length(off) > 1e-6 {
+        norm(off)
+    } else {
+        norm(sub([0., -1., 0.], direction.map(|v| v * -direction[1])))
+    }
+}
+
+/// The local rotations (upper arm, forearm, hand) that bring the arm of `frames` to `elbow` and
+/// `wrist` with its hand turned `hand_q`, blended from the clip's by `weight`.
+pub(super) fn blended(
+    [parent, upper, lower, hand]: [Frame; 4],
+    elbow: V,
+    wrist: V,
+    hand_q: Q,
+    weight: f32,
+) -> [Q; 3] {
     let upper_q = qm(between(sub(lower.p, upper.p), sub(elbow, upper.p)), upper.q);
     let lower_q = qm(between(sub(hand.p, lower.p), sub(wrist, elbow)), lower.q);
     let fitted = [
@@ -260,9 +278,7 @@ pub fn offhand_fit_counted(
         qm(conjugate(lower.q), hand.q),
     ];
     let weight = f64::from(weight.clamp(0., 1.));
-    Some(std::array::from_fn(|i| {
-        blend(original[i], fitted[i], weight)
-    }))
+    std::array::from_fn(|i| blend(original[i], fitted[i], weight))
 }
 
 /// The left arm's limits (#1718): the shoulder's, the elbow's and the wrist's, from the body
@@ -274,7 +290,7 @@ fn arm_limits() -> [Option<JointLimit>; 3] {
 }
 
 /// An angle wrapped into (−π, π].
-fn wrapped(angle: f64) -> f64 {
+pub(super) fn wrapped(angle: f64) -> f64 {
     let turned = (angle + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU);
     turned - std::f64::consts::PI
 }

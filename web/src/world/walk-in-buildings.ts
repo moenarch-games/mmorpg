@@ -40,7 +40,6 @@ export class WalkInBuildings {
   readonly #target = new Float64Array(3);
   readonly #none = new Float64Array(0);
   #loading: Promise<boolean> | null = null;
-  #changed = false;
   #rootsRevision = 0;
   #disposed = false;
 
@@ -76,7 +75,6 @@ export class WalkInBuildings {
     if (this.#disposed) { return; }
     building.roots = entries.map((root) => root.clone());
     building.batched = new BatchedRoots(building.bundle, building.roots);
-    this.#changed = true;
     this.#rootsRevision += 1;
     place(building);
   }
@@ -94,7 +92,6 @@ export class WalkInBuildings {
       building.roots = [];
     }
     if (this.#set) { freeHandle(this.#set); }
-    this.#changed = true;
     this.#rootsRevision += 1;
   }
 
@@ -148,17 +145,10 @@ export class WalkInBuildings {
     return this.#feet;
   }
 
-  /** The drawn roots, and whether the set changed since the last call. */
-  roots(): { roots: THREE.Object3D[]; changed: boolean } {
-    const changed = this.#changed;
-    this.#changed = false;
-    return { roots: this.#buildings.flatMap((building) => building.batched ? [building.batched.root] : []), changed };
-  }
-
   /** Moves whenever the drawn roots may change (the world frame's root registry, #1060). */
   get rootsRevision(): number { return this.#rootsRevision; }
 
-  /** Appends the drawn roots without consuming `roots()`'s change flag. */
+  /** Appends the drawn roots. */
   collectRoots(into: THREE.Object3D[]): void {
     for (const building of this.#buildings) {
       if (building.batched) { into.push(building.batched.root); }

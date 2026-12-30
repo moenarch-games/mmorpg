@@ -6,7 +6,9 @@
 //! each frame and each morphed primitive is baked once at [`MORPH_STEPS`] weights, so a frame only
 //! picks meshes and matrices. Colours come from `COLOR_0` times the material, which a tint
 //! replaces.
-use super::skinned::bundle_glb;
+use super::skinned::{Clip, Path, bundle_glb, import_glb, read_clips};
+// glTF colours are linear; the native mesh path expects sRGB.
+use crate::srgb::encode as srgb;
 use crate::world::{DrawMaterial, SceneDraw};
 use mmorpg_presentation::units::kit_effects::Instance;
 use std::{
@@ -33,34 +35,6 @@ use super::keyframes::{M4, mul, trs};
 /// A morph target's position and normal offsets.
 type Target = (Vec<[f32; 3]>, Vec<[f32; 3]>);
 
-#[derive(Clone, Copy)]
-enum Path {
-    Translation,
-    Rotation,
-    Scale,
-    Weight,
-}
-
-struct Track {
-    node: usize,
-    path: Path,
-    step: bool,
-    times: Vec<f32>,
-    values: Vec<[f32; 4]>,
-}
-
-impl Track {
-    fn sample(&self, t: f32) -> [f32; 4] {
-        let rotation = matches!(self.path, Path::Rotation);
-        super::keyframes::sample(&self.times, &self.values, self.step, rotation, t)
-    }
-}
-
-struct Clip {
-    duration: f32,
-    tracks: Vec<Track>,
-}
-
 /// One primitive: its node, its meshes (one, or one per baked morph weight) and material.
 struct Part {
     node: usize,
@@ -81,18 +55,9 @@ struct Effect {
     clips: BTreeMap<String, Clip>,
 }
 
-/// glTF colours are linear; the native mesh path expects sRGB.
-fn srgb(c: f32) -> f32 {
-    if c <= 0.003_130_8 {
-        c * 12.92
-    } else {
-        1.055 * c.powf(1. / 2.4) - 0.055
-    }
-}
-
 impl Effect {
     fn parse(key: &str, bytes: &[u8]) -> Result<Self, gltf::Error> {
-        let (document, buffers, _) = super::skinned::import_glb(bytes)?;
+        let (document, buffers, _) = import_glb(bytes)?;
         let mut parents = vec![None; document.nodes().len()];
         let mut rest = Vec::new();
         for node in document.nodes() {
@@ -199,56 +164,7 @@ impl Effect {
                 });
             }
         }
-        let mut clips = BTreeMap::new();
-        for animation in document.animations() {
-            let mut tracks = Vec::new();
-            let mut duration = 0_f32;
-            for channel in animation.channels() {
-                let reader = channel.reader(|b| Some(&buffers[b.index()]));
-                let (Some(times), Some(outputs)) = (reader.read_inputs(), reader.read_outputs())
-                else {
-                    continue;
-                };
-                let times: Vec<f32> = times.collect();
-                use gltf::animation::util::ReadOutputs as O;
-                let (path, mut values): (Path, Vec<[f32; 4]>) = match outputs {
-                    O::Translations(v) => (
-                        Path::Translation,
-                        v.map(|[x, y, z]| [x, y, z, 0.]).collect(),
-                    ),
-                    O::Scales(v) => (Path::Scale, v.map(|[x, y, z]| [x, y, z, 0.]).collect()),
-                    O::Rotations(v) => (Path::Rotation, v.into_f32().collect()),
-                    // One weight per key: every effect mesh has a single target.
-                    O::MorphTargetWeights(v) => {
-                        let flat: Vec<f32> = v.into_f32().collect();
-                        let per = (flat.len() / times.len().max(1)).max(1);
-                        (
-                            Path::Weight,
-                            flat.chunks(per).map(|w| [w[0], 0., 0., 0.]).collect(),
-                        )
-                    }
-                };
-                let interpolation = channel.sampler().interpolation();
-                if interpolation == gltf::animation::Interpolation::CubicSpline {
-                    values = values.as_chunks::<3>().0.iter().map(|k| k[1]).collect();
-                }
-                if times.is_empty() || values.len() < times.len() {
-                    continue;
-                }
-                duration = duration.max(*times.last().unwrap_or(&0.));
-                tracks.push(Track {
-                    node: channel.target().node().index(),
-                    path,
-                    step: interpolation == gltf::animation::Interpolation::Step,
-                    times,
-                    values,
-                });
-            }
-            clips.insert(
-                animation.name().unwrap_or_default().to_owned(),
-                Clip { duration, tracks },
-            );
-        }
+        let clips = read_clips(&document, &buffers, true, |node| node.index());
         Ok(Self {
             rest,
             parents,
@@ -267,7 +183,7 @@ impl Effect {
             } else {
                 0.
             };
-            for track in &clip.tracks {
+            for track in &clip.channels {
                 let v = track.sample(t);
                 let node = &mut local[track.node];
                 match track.path {

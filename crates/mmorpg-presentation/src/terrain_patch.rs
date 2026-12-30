@@ -44,15 +44,20 @@ static MASKS: LazyLock<Masks> = LazyLock::new(|| {
     masks
 });
 
-/// Recipe paint and Q8 slope drive gravel and exposed rock on the existing ground mesh.
-/// Linear scalar bilinear sampling; outside the bounded patch the old weights are unchanged.
-#[must_use]
-pub fn weights(s: &Scenery, x: i32, z: i32) -> [f64; 2] {
-    weights_near(s, &mmorpg_scenery::RoadBounds::new(&s.roads), x, z)
+impl Masks {
+    /// `field` at `u` columns and `v` rows, bilinear.
+    fn sample(&self, field: &[u8], u: f64, v: f64) -> f64 {
+        let (c, r) = (u.floor() as usize, v.floor() as usize);
+        let (a, b) = (u.fract(), v.fract());
+        let at = |c, r| f64::from(field[r * self.columns + c]) / 255.;
+        (at(c, r) * (1. - a) + at(c + 1, r) * a) * (1. - b)
+            + (at(c, r + 1) * (1. - a) + at(c + 1, r + 1) * a) * b
+    }
 }
 
-/// [`weights`] with `s`'s roads and their bounds made once, for a caller asking per terrain
-/// sample (#855).
+/// Recipe paint and Q8 slope drive gravel and exposed rock on the existing ground mesh.
+/// Linear scalar bilinear sampling; outside the bounded patch the old weights are unchanged.
+/// `roads` are `s`'s with their bounds, made once by a caller asking per terrain sample (#855).
 #[must_use]
 pub(crate) fn weights_near(
     s: &Scenery,
@@ -74,17 +79,10 @@ pub(crate) fn weights_near(
     {
         return [0.; 2];
     }
-    let sample = |field: &[u8]| {
-        let (c, r) = (u.floor() as usize, v.floor() as usize);
-        let (a, b) = (u.fract(), v.fract());
-        let at = |c, r| f64::from(field[r * m.columns + c]) / 255.;
-        (at(c, r) * (1. - a) + at(c + 1, r) * a) * (1. - b)
-            + (at(c, r + 1) * (1. - a) + at(c + 1, r + 1) * a) * b
-    };
-    let coverage = 1. - sample(&m.exclusion);
-    let slope = sample(&m.slope);
-    let paint = sample(&m.gravel);
-    let meadow = sample(&m.meadow);
+    let coverage = 1. - m.sample(&m.exclusion, u, v);
+    let slope = m.sample(&m.slope, u, v);
+    let paint = m.sample(&m.gravel, u, v);
+    let meadow = m.sample(&m.meadow, u, v);
     [
         coverage * paint * (0.82 + 0.18 * slope) * (1. - 0.25 * meadow),
         coverage * paint * (slope * 3.).clamp(0., 1.),
@@ -104,14 +102,7 @@ pub(crate) fn meadow_paint(greyhaven: bool, x: f64, z: f64) -> f64 {
     if u < 0. || v < 0. || u >= (m.columns - 1) as f64 || v >= (m.rows - 1) as f64 {
         return 0.;
     }
-    let (c, r) = (u.floor() as usize, v.floor() as usize);
-    let (a, b) = (u.fract(), v.fract());
-    let at = |field: &[u8], c: usize, r: usize| f64::from(field[r * m.columns + c]) / 255.;
-    let sample = |field: &[u8]| {
-        (at(field, c, r) * (1. - a) + at(field, c + 1, r) * a) * (1. - b)
-            + (at(field, c, r + 1) * (1. - a) + at(field, c + 1, r + 1) * a) * b
-    };
-    sample(&m.meadow) * (1. - sample(&m.exclusion))
+    m.sample(&m.meadow, u, v) * (1. - m.sample(&m.exclusion, u, v))
 }
 
 #[cfg(test)]
@@ -122,8 +113,9 @@ mod tests {
     fn saved_recipe_drives_existing_layers_and_real_ground_dressing() {
         mmorpg_greyhaven::install();
         let s = mmorpg_scenery::greyhaven_vale_scenery();
-        assert_eq!(weights(&s, 7900, 18000), [0.; 2]);
-        assert!(weights(&s, 10400, 17200)[0] > 0.5);
+        let roads = mmorpg_scenery::RoadBounds::new(&s.roads);
+        assert_eq!(weights_near(&s, &roads, 7900, 18000), [0.; 2]);
+        assert!(weights_near(&s, &roads, 10400, 17200)[0] > 0.5);
         let grid = s.terrain_grid(crate::TERRAIN_STEP_UNITS);
         for entries in [&MEADOW_ENTRIES[..], &crate::river::ENTRIES[..]] {
             let placements = crate::world_dressing::ground_details(&s, entries);

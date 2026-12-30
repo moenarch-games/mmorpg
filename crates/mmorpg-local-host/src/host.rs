@@ -105,7 +105,6 @@ const LOCAL_RUN_CLOCK_MS: u64 = 0;
 const REVIEW_BOSS_HEALTH: u32 = 60;
 
 /// A sandbox recording that could not be kept (#1784): its canonical snapshot failed.
-#[allow(clippy::needless_pass_by_value)]
 fn recording_error(error: String) -> LocalZoneError {
     LocalZoneError::Zone(ZoneError::new(error))
 }
@@ -325,21 +324,6 @@ impl LocalZoneHost {
         Ok(player_id)
     }
 
-    /// Spawns a new player and chooses its class (0 Warden, 1 Ranger,
-    /// 2 Arcanist) and sex (0 female, 1 male) as its first command, under
-    /// sequence 1, so the client's own commands start at sequence 2. The
-    /// zone refuses an invalid choice with an event in the next tick.
-    pub fn join_as(&mut self, class: u8, sex: u8) -> Result<PlayerId, LocalZoneError> {
-        let player_id = self.join()?;
-        let choice =
-            mmorpg_protocol::encode_command(mmorpg_core::ZoneCommand::ChooseClass { class, sex });
-        if let Err(error) = self.submit(player_id, 1, &choice) {
-            self.leave(player_id);
-            return Err(error);
-        }
-        Ok(player_id)
-    }
-
     /// A fresh world for the review scenario (#371): its reseeded content
     /// and its ephemeral character admitted as player 1, whose commands start
     /// at sequence 1. The character holds no lease, so `save` and `exit`
@@ -556,25 +540,10 @@ impl LocalZoneHost {
     /// character's lease as `holder`, then admits the committed record, or
     /// creates the character with `class` and commits it at once when it has
     /// never been stored. The player's commands start at sequence 1.
-    pub fn enter<B: EntryBackend>(
-        &mut self,
-        store: &mut CharacterStore<B>,
-        character_id: CharacterId,
-        class: ClassChoice,
-        holder: LeaseHolder,
-    ) -> Result<PlayerId, LocalZoneError> {
-        self.enter_with_appearance(
-            store,
-            character_id,
-            class,
-            Appearance::DEFAULT.with_physique(Physique::NEUTRAL),
-            holder,
-        )
-    }
-
-    /// [`Self::enter`], creating a never-stored character with `appearance` (#1371: the look the
-    /// picker confirmed before the character's first entry; retired physique values are held
-    /// neutral). A stored character keeps its own.
+    ///
+    /// A never-stored character is created with `appearance` (#1371: the look the picker confirmed
+    /// before the character's first entry; retired physique values are held neutral). A stored
+    /// character keeps its own.
     pub fn enter_with_appearance<B: EntryBackend>(
         &mut self,
         store: &mut CharacterStore<B>,
@@ -724,8 +693,8 @@ impl LocalZoneHost {
     /// (`mmorpg_control_plane::instance`), and the character moves by the same freeze, stage and
     /// activate, with no second authority to fence.
     /// A dev feel panel's live tuning (#1763, [`mmorpg_core::live_tuning`]): every zone this host
-    /// keeps (the one played, the one away and the sandbox's home) plays the tick by it; the page's
-    /// prediction retunes to it at the same tick boundary. Nothing changes while no panel tunes.
+    /// keeps (the one played, the one away and the sandbox's home) plays the tick by it.
+    /// Nothing changes while no panel tunes.
     fn follow_live_tuning(&mut self) {
         let Some((walk, rules)) = mmorpg_core::live_tuning() else {
             return;
@@ -1123,6 +1092,10 @@ impl LocalZoneHost {
     /// Moves a character at the threshold into the Redbrand Depths, or one at the exit home.
     fn settle_depths(&mut self) -> Result<(), ZoneError> {
         for request in self.threshold_held.pending(self.zone.threshold_requests()) {
+            // Mid-climb or mid-roll it goes on a later tick.
+            if !self.zone.free_to_transfer(request.player) {
+                continue;
+            }
             let Some(candidates) =
                 entry_candidates(&request, |player| self.character_of(player).ok())
             else {
@@ -1144,6 +1117,7 @@ impl LocalZoneHost {
         }
         if is_depths_zone(self.zone.zone_id())
             && let Some(leaving) = self.zone.departures().into_iter().next()
+            && self.zone.free_to_transfer(leaving.player)
         {
             let character = self.character_of(leaving.player)?;
             let transfer = self.fresh_transfer()?;
@@ -1341,10 +1315,16 @@ mod tests {
         CommandOutcome, MatchRuntime, RECONNECT_TOKEN_BYTES, ReconnectToken, RuntimeError,
     };
     use mmorpg_core::{EntityKind, ErrorCode, ZoneCommand, trig::YAW_QUARTER_TURN};
-    use mmorpg_game_server::build_zone_matches;
+    use mmorpg_game_server::{ZoneGameServerAdapter, build_zone_matches};
     use mmorpg_protocol::{decode_snapshot, encode_command};
 
     const EAST: u16 = YAW_QUARTER_TURN;
+
+    /// The network runtime of the same zone, with `grace` ticks to reconnect.
+    fn network(grace: u64) -> MatchRuntime<ZoneGameServerAdapter> {
+        let mut matches = build_zone_matches([LOCAL_ZONE_ID]).unwrap();
+        MatchRuntime::new(matches.remove(0).1, grace)
+    }
 
     fn run(facing: u16) -> Vec<u8> {
         encode_command(ZoneCommand::Move {
@@ -1352,6 +1332,14 @@ mod tests {
             strafe: 0,
             facing,
         })
+    }
+
+    /// Joins and chooses a class as the player's first command.
+    fn join_as(host: &mut LocalZoneHost, class: u8, sex: u8) -> PlayerId {
+        let player = host.join().unwrap();
+        let choice = encode_command(ZoneCommand::ChooseClass { class, sex });
+        host.submit(player, 1, &choice).unwrap();
+        player
     }
 
     fn own_position(host: &LocalZoneHost, player_id: PlayerId) -> [i32; 3] {
@@ -1484,161 +1472,42 @@ mod tests {
         assert_eq!(viewer.health, viewer.max_health);
     }
 
+    /// `?scenario=` names are read by scripts, so each is spelled out. Each start is admitted into
+    /// a world and read back from its projection.
     #[test]
-    fn the_ranger_range_starts_a_level_6_ranger_near_the_wolf_pack() {
-        assert_eq!(
-            Scenario::from_name("ranger-range"),
-            Some(Scenario::RangerRange)
-        );
-        let (host, player) = LocalZoneHost::scenario(Scenario::RangerRange, 0).unwrap();
-        let start = own_position(&host, player);
-        assert_eq!([start[0], start[2]], [-5_000, -4_800]);
-        assert_eq!(
-            decode_snapshot(&host.projection(player).unwrap())
-                .unwrap()
-                .viewer
-                .level,
-            6
-        );
-    }
-
-    #[test]
-    fn the_arcanist_pack_starts_a_level_8_arcanist_before_the_marauders() {
-        assert_eq!(
-            Scenario::from_name("arcanist-pack"),
-            Some(Scenario::ArcanistPack)
-        );
-        let (host, player) = LocalZoneHost::scenario(Scenario::ArcanistPack, 0).unwrap();
-        let start = own_position(&host, player);
-        assert_eq!([start[0], start[2]], [-5_000, -2_800]);
-        let viewer = decode_snapshot(&host.projection(player).unwrap())
-            .unwrap()
-            .viewer;
-        assert_eq!(viewer.level, 8);
-    }
-
-    #[test]
-    fn the_necromancer_drain_starts_a_level_6_necromancer_before_the_pack() {
-        assert_eq!(
-            Scenario::from_name("necromancer-drain"),
-            Some(Scenario::NecromancerDrain)
-        );
-        let (host, player) = LocalZoneHost::scenario(Scenario::NecromancerDrain, 0).unwrap();
-        let viewer = decode_snapshot(&host.projection(player).unwrap())
-            .unwrap()
-            .viewer;
-        assert_eq!(viewer.level, 6);
-        assert_eq!(
-            viewer.class.map(|choice| choice.class),
-            Some(mmorpg_core::PlayerClass::Necromancer)
-        );
-    }
-
-    #[test]
-    fn the_rogue_melee_starts_a_level_6_rogue_before_the_pack() {
-        assert_eq!(
-            Scenario::from_name("rogue-melee"),
-            Some(Scenario::RogueMelee)
-        );
-        let (host, player) = LocalZoneHost::scenario(Scenario::RogueMelee, 0).unwrap();
-        let viewer = decode_snapshot(&host.projection(player).unwrap())
-            .unwrap()
-            .viewer;
-        assert_eq!(viewer.level, 6);
-        assert_eq!(
-            viewer.class.map(|choice| choice.class),
-            Some(mmorpg_core::PlayerClass::Rogue)
-        );
-    }
-
-    #[test]
-    fn the_cleric_holy_starts_a_level_6_cleric_without_faith() {
-        assert_eq!(
-            Scenario::from_name("cleric-holy"),
-            Some(Scenario::ClericHoly)
-        );
-        let (host, player) = LocalZoneHost::scenario(Scenario::ClericHoly, 0).unwrap();
-        let viewer = decode_snapshot(&host.projection(player).unwrap())
-            .unwrap()
-            .viewer;
-        assert_eq!(viewer.level, 6);
-        assert_eq!(
-            viewer.class.map(|choice| choice.class),
-            Some(mmorpg_core::PlayerClass::Cleric)
-        );
-        assert_eq!(viewer.resource.map(|resource| resource.value), Some(0));
-    }
-
-    #[test]
-    fn the_druid_nature_starts_a_level_6_druid_on_mana() {
-        assert_eq!(
-            Scenario::from_name("druid-nature"),
-            Some(Scenario::DruidNature)
-        );
-        let (host, player) = LocalZoneHost::scenario(Scenario::DruidNature, 0).unwrap();
-        let viewer = decode_snapshot(&host.projection(player).unwrap())
-            .unwrap()
-            .viewer;
-        assert_eq!(viewer.level, 6);
-        assert_eq!(
-            viewer.class.map(|choice| choice.class),
-            Some(mmorpg_core::PlayerClass::Druid)
-        );
-        assert_eq!(
-            viewer.resource.map(|resource| resource.kind),
-            Some(mmorpg_core::ResourceKind::Mana)
-        );
-    }
-
-    #[test]
-    fn the_sunken_shrine_starts_on_the_lake_shore_with_the_quest_accepted() {
-        assert_eq!(
-            Scenario::from_name("sunken-shrine"),
-            Some(Scenario::SunkenShrine)
-        );
-        let (host, player) = LocalZoneHost::scenario(Scenario::SunkenShrine, 0).unwrap();
-        let start = own_position(&host, player);
-        assert_eq!([start[0], start[2]], [-6_200, -5_300]);
-        let quests = decode_snapshot(&host.projection(player).unwrap())
-            .unwrap()
-            .quests
-            .unwrap();
-        assert_eq!(quests.entries[0].quest.get(), 10);
-    }
-
-    #[test]
-    fn the_greyhaven_downs_start_on_barrowdown_lane_with_the_errand_accepted() {
-        assert_eq!(
-            Scenario::from_name("greyhaven-downs"),
-            Some(Scenario::GreyhavenDowns)
-        );
-        let (host, player) = LocalZoneHost::scenario(Scenario::GreyhavenDowns, 0).unwrap();
-        let start = own_position(&host, player);
-        assert_eq!([start[0], start[2]], [54_700, 65_000]);
-        let quests = decode_snapshot(&host.projection(player).unwrap())
-            .unwrap()
-            .quests
-            .unwrap();
-        assert_eq!(
-            quests.entries[0].quest,
-            mmorpg_greyhaven::greyhaven_vale::quests::quest_named("Word from the Downs")
-        );
-    }
-
-    #[test]
-    fn the_redbrand_cavern_starts_before_the_cave_with_quest_11_accepted() {
-        assert_eq!(
-            Scenario::from_name("redbrand-cavern"),
-            Some(Scenario::RedbrandCavern)
-        );
-        let (host, player) = LocalZoneHost::scenario(Scenario::RedbrandCavern, 0).unwrap();
-        let start = own_position(&host, player);
-        assert_eq!([start[0], start[2]], [6_400, -15_600]);
-        let quests = decode_snapshot(&host.projection(player).unwrap())
-            .unwrap()
-            .quests
-            .unwrap();
-        assert_eq!(quests.entries[0].quest.get(), 11);
+    fn review_scenarios_start_their_class_and_level_where_they_say() {
+        use mmorpg_core::{PlayerClass::*, ResourceKind};
+        use mmorpg_greyhaven::greyhaven_vale::quests::quest_named;
+        let downs = quest_named("Word from the Downs").get();
+        for (name, class, level, at, quest) in [
+            ("ranger-range", Ranger, 6, [-5_000, -4_800], None),
+            ("arcanist-pack", Arcanist, 8, [-5_000, -2_800], None),
+            ("necromancer-drain", Necromancer, 6, [-5_000, -2_800], None),
+            ("rogue-melee", Rogue, 6, [-5_000, -2_800], None),
+            ("cleric-holy", Cleric, 6, [-5_000, -2_800], None),
+            ("druid-nature", Druid, 6, [-5_000, -2_800], None),
+            ("sunken-shrine", Warden, 5, [-6_200, -5_300], Some(10)),
+            ("greyhaven-downs", Warden, 4, [54_700, 65_000], Some(downs)),
+            ("redbrand-cavern", Warden, 6, [6_400, -15_600], Some(11)),
+        ] {
+            let scenario = Scenario::from_name(name).unwrap();
+            let (host, player) = LocalZoneHost::scenario(scenario, 0).unwrap();
+            let start = own_position(&host, player);
+            assert_eq!([start[0], start[2]], at, "{name}");
+            let snapshot = decode_snapshot(&host.projection(player).unwrap()).unwrap();
+            let viewer = snapshot.viewer;
+            assert_eq!(viewer.level, level, "{name}");
+            assert_eq!(viewer.class.map(|choice| choice.class), Some(class));
+            let quests = snapshot.quests.unwrap();
+            let accepted = quests.entries.first().map(|entry| entry.quest.get());
+            assert_eq!(accepted, quest, "{name}");
+            let resource = viewer.resource.unwrap();
+            match class {
+                Cleric => assert_eq!(resource.value, 0, "faith starts empty"),
+                Druid => assert_eq!(resource.kind, ResourceKind::Mana),
+                _ => {}
+            }
+        }
     }
 
     /// Moves the player's body to `at` (body centre) in the live zone.
@@ -1790,7 +1659,6 @@ mod tests {
         )
         .unwrap();
         let (mut host, player) = LocalZoneHost::with_ephemeral(content, &record).unwrap();
-        host.zone.enable_sandbox_entry();
         let wolf = sandbox_zone::opponent_templates()
             .into_iter()
             .find(|(_, name, _)| name == "Timber Wolf")
@@ -1890,6 +1758,38 @@ mod tests {
     }
 
     #[test]
+    fn a_roll_into_a_depths_strip_does_not_end_the_visit() {
+        let roll = |host: &mut LocalZoneHost, player, facing| {
+            let turn = ZoneCommand::Move {
+                forward: 0,
+                strafe: 0,
+                facing,
+            };
+            for (sequence, command) in [(1, turn), (2, ZoneCommand::Roll)] {
+                host.submit(player, sequence, &encode_command(command))
+                    .unwrap();
+            }
+            host.tick().unwrap();
+        };
+        // Toward the wall behind each strip, so the roll ends inside it.
+        let (mut host, player) = LocalZoneHost::scenario(Scenario::RedbrandDepths, 0).unwrap();
+        roll(&mut host, player, 49_152);
+        assert_eq!(host.zone_id(), LOCAL_ZONE_ID, "it is still rolling");
+
+        let (mut host, player) = LocalZoneHost::scenario(Scenario::RedbrandDepths, 0).unwrap();
+        host.tick().unwrap();
+        let exit = redbrand_depths::content().handoff_corridors()[0].crossing;
+        let middle = (exit.min[0] + exit.max[0]) as f32 / 2.0;
+        teleport(&mut host, player, [middle, 90.0, 0.0]);
+        roll(&mut host, player, 16_384);
+        assert!(is_depths_zone(host.zone_id()), "it is still rolling");
+        for _ in 0..mmorpg_core::TICK_HZ {
+            host.tick().unwrap();
+        }
+        assert_eq!(host.zone_id(), LOCAL_ZONE_ID, "it left once the roll ended");
+    }
+
+    #[test]
     fn a_qualified_character_enters_the_depths_and_walks_back_out() {
         let (mut host, player) = LocalZoneHost::scenario(Scenario::RedbrandDepths, 0).unwrap();
         assert_eq!(host.zone_id(), LOCAL_ZONE_ID);
@@ -1966,7 +1866,7 @@ mod tests {
     #[test]
     fn an_unqualified_character_is_refused_at_the_threshold() {
         let mut host = LocalZoneHost::new().unwrap();
-        let player = host.join_as(0, 1).unwrap();
+        let player = join_as(&mut host, 0, 1);
         for _ in 0..3 {
             host.tick().unwrap();
         }
@@ -2006,7 +1906,7 @@ mod tests {
     #[test]
     fn selection_preview_uses_the_saved_position_class_and_look() {
         let mut host = LocalZoneHost::new().unwrap();
-        let viewer = host.join_as(0, 1).unwrap();
+        let viewer = join_as(&mut host, 0, 1);
         host.tick().unwrap();
         let checkpoint = host.world_checkpoint().unwrap();
         let mut record = host
@@ -2038,7 +1938,7 @@ mod tests {
     #[test]
     fn a_world_checkpoint_resumes_the_world_without_its_players() {
         let mut host = LocalZoneHost::new().unwrap();
-        let player = host.join_as(0, 1).unwrap();
+        let player = join_as(&mut host, 0, 1);
         for _ in 0..90 {
             host.tick().unwrap();
         }
@@ -2083,7 +1983,7 @@ mod tests {
             build.finish().unwrap()
         };
         let play = |host: &mut LocalZoneHost| {
-            let player = host.join_as(0, 1).unwrap();
+            let player = join_as(host, 0, 1);
             for sequence in 2..32 {
                 host.submit(player, sequence, &run(EAST)).unwrap();
                 host.tick().unwrap();
@@ -2108,30 +2008,6 @@ mod tests {
         assert_eq!(canonical(&restored_in_steps), canonical(&restored));
         assert_eq!(play(&mut restored_in_steps), play(&mut restored));
         assert_eq!(canonical(&restored_in_steps), canonical(&restored));
-    }
-
-    #[test]
-    fn joining_with_a_class_spends_sequence_one_on_the_choice() {
-        let mut host = LocalZoneHost::new().unwrap();
-        let player = host.join_as(2, 0).unwrap();
-        assert_eq!(
-            host.submit(player, 1, &run(EAST)).unwrap(),
-            SubmitOutcome::IgnoredStale
-        );
-        host.tick().unwrap();
-        let snapshot = decode_snapshot(&host.projection(player).unwrap()).unwrap();
-        assert_eq!(snapshot.acknowledged_sequence, 1);
-        assert_eq!(
-            snapshot.viewer.class.map(|choice| choice.class),
-            Some(mmorpg_core::PlayerClass::Arcanist)
-        );
-        assert_eq!(snapshot.entities[0].appearance, 5);
-        // An invalid choice is a gameplay refusal, not a join failure.
-        let other = host.join_as(9, 9).unwrap();
-        host.tick().unwrap();
-        let snapshot = decode_snapshot(&host.projection(other).unwrap()).unwrap();
-        assert_eq!(snapshot.viewer.class, None);
-        assert_eq!(snapshot.events.len(), 1);
     }
 
     #[test]
@@ -2177,12 +2053,7 @@ mod tests {
     #[test]
     fn session_rules_match_the_network_runtime() {
         let mut local = LocalZoneHost::new().unwrap();
-        let (_, adapter) = build_zone_matches([LOCAL_ZONE_ID])
-            .unwrap()
-            .into_iter()
-            .next()
-            .unwrap();
-        let mut network = MatchRuntime::new(adapter, 120);
+        let mut network = network(120);
         let lease = network
             .admit(ReconnectToken([1; RECONNECT_TOKEN_BYTES]))
             .unwrap();
@@ -2230,12 +2101,7 @@ mod tests {
     fn combat_intents_project_identically_on_both_hosts() {
         use mmorpg_core::{EntityRef, NpcId};
         let mut local = LocalZoneHost::new().unwrap();
-        let (_, adapter) = build_zone_matches([LOCAL_ZONE_ID])
-            .unwrap()
-            .into_iter()
-            .next()
-            .unwrap();
-        let mut network = MatchRuntime::new(adapter, 120);
+        let mut network = network(120);
         let lease = network
             .admit(ReconnectToken([4; RECONNECT_TOKEN_BYTES]))
             .unwrap();
@@ -2307,12 +2173,7 @@ mod tests {
             (100, SessionStep::Join),
         ];
         let mut local = LocalZoneHost::new().unwrap();
-        let (_, adapter) = build_zone_matches([LOCAL_ZONE_ID])
-            .unwrap()
-            .into_iter()
-            .next()
-            .unwrap();
-        let mut network = MatchRuntime::new(adapter, GRACE_TICKS);
+        let mut network = network(GRACE_TICKS);
         let mut tokens = 0_u8;
         let mut session = None;
         let mut sequence = 0_u32;

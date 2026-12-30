@@ -1,10 +1,11 @@
 import * as world from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { EquipmentItem } from "../character-selection";
 import type { PhysiqueModel } from "../physique";
 import type { LocalCharacters } from "./local-characters";
 
 /** The same character bindings are linked into both browser Wasm modules. */
 export type PickerBindings = Pick<typeof world,
-  "committedArea" | "committedLevel" | "physiqueModel" | "committedPhysique" | "customizePhysique"
+  "committedArea" | "committedLevel" | "committedEquipment" | "starterEquipment" | "physiqueModel" | "committedPhysique" | "customizePhysique"
   | "appearanceFromSave" | "faceEditorOptions" | "creatorModel" | "randomAppearance" | "customizeAppearance">;
 
 let picker: PickerBindings = world;
@@ -22,6 +23,17 @@ export function committedArea(characters: LocalCharacters, characterId: string):
 /** The committed level of a stored local character, or null if it was never played. */
 export function committedLevel(characters: LocalCharacters, characterId: string): number | null {
   return picker.committedLevel(characters.entries, characterId) ?? null;
+}
+
+/** What a stored local character wears, or null if it was never played. */
+export function committedEquipment(characters: LocalCharacters, characterId: string): EquipmentItem[] | null {
+  const worn = picker.committedEquipment(characters.entries, characterId);
+  return worn === undefined ? null : JSON.parse(worn) as EquipmentItem[];
+}
+
+/** What a new character of the class with wire value `classId` enters with; call after the module loaded. */
+export function starterEquipment(classId: number): EquipmentItem[] {
+  return JSON.parse(picker.starterEquipment(classId)) as EquipmentItem[];
 }
 
 /** `mmorpg-core`'s physique layout (#634, #1370): the values and which are cosmetic; call after the module loaded. */

@@ -4,13 +4,10 @@
 //! one side ends authoritative: the source with its player live again, or
 //! the destination holding the lease and, once activated, the live player.
 
-use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use mmorpg_characters::{
-    CharacterLease, CharacterStore, EntryBackend, EntryChange, LeaseHolder, StoreError,
-};
+use mmorpg_characters::{CharacterLease, CharacterStore, LeaseHolder, MemoryEntries, StoreError};
 use mmorpg_control_plane::{
     ControlPlaneError, HandoffPhase, HandoffRegistry, HostId, HostRegistry, ReferenceAuthority,
     ZoneDirectory, ZoneLease,
@@ -20,9 +17,9 @@ use mmorpg_core::{
     ZoneCommand, ZoneId, ZoneSimulation,
 };
 use mmorpg_game_server::handoff::{
-    HandoffError, InboundOutcome, OutboundOutcome, OutboundRequest, Resolution, accept_inbound,
-    activate_inbound, begin_outbound, handoff_id, holder, reconcile_inbound, reconcile_outbound,
-    resolve_pending_handoff, retire_outbound,
+    HandoffError, OutboundOutcome, OutboundRequest, Resolution, accept_inbound, activate_inbound,
+    begin_outbound, handoff_id, holder, reconcile_outbound, resolve_pending_handoff,
+    retire_outbound,
 };
 use mmorpg_game_server::transfer_link::{
     LinkError, TransferLink, TransferLinkHandler, serve_transfer_link,
@@ -35,21 +32,6 @@ const EAST: ZoneId = ZoneId::new(2);
 /// The source's player and the player ID the destination gives the arrival.
 const WALKER: u32 = 1;
 const ARRIVAL: u32 = 7;
-
-#[derive(Default)]
-struct MemoryEntries(BTreeMap<String, Vec<u8>>);
-
-impl EntryBackend for MemoryEntries {
-    fn read(&self, id: &CharacterId) -> Result<Option<Vec<u8>>, StoreError> {
-        Ok(self.0.get(id.as_str()).cloned())
-    }
-
-    fn update(&mut self, id: &CharacterId, change: &mut EntryChange<'_>) -> Result<(), StoreError> {
-        let next = change(self.0.get(id.as_str()).map(Vec::as_slice))?;
-        self.0.insert(id.as_str().to_owned(), next);
-        Ok(())
-    }
-}
 
 type Store = CharacterStore<MemoryEntries>;
 
@@ -226,6 +208,18 @@ impl World {
         )
     }
 
+    fn retire(&mut self, transfer: u64) {
+        retire_outbound(
+            &mut self.west,
+            &mut self.store,
+            &mut self.control.authority(),
+            &self.west_lease,
+            &character(),
+            transfer_id(transfer),
+        )
+        .unwrap();
+    }
+
     fn activate(&mut self, transfer: u64) -> Result<(), HandoffError> {
         activate_inbound(
             &mut self.east,
@@ -306,15 +300,7 @@ fn a_transfer_moves_the_live_character_and_its_lease_once() {
         Err(StoreError::StaleLease)
     );
 
-    retire_outbound(
-        &mut world.west,
-        &mut world.store,
-        &mut world.control.authority(),
-        &world.west_lease,
-        &character(),
-        transfer_id(1),
-    )
-    .unwrap();
+    world.retire(1);
     world.activate(1).unwrap();
     assert_eq!((live(&world.west), live(&world.east)), (0, 1));
     world.assert_single_authority();
@@ -360,15 +346,7 @@ fn an_altered_offer_is_refused_and_the_committed_copy_goes_live() {
     forged.record.copper += 1;
     assert_eq!(world.accept(forged).unwrap(), lease);
     assert_eq!(world.east.staged_transfer(transfer_id(1)), Some(&transfer));
-    retire_outbound(
-        &mut world.west,
-        &mut world.store,
-        &mut world.control.authority(),
-        &world.west_lease,
-        &character(),
-        transfer_id(1),
-    )
-    .unwrap();
+    world.retire(1);
     world.activate(1).unwrap();
     world.assert_single_authority();
     let live = world.east.capture_character(ARRIVAL, character()).unwrap();
@@ -485,7 +463,7 @@ fn a_destination_that_stops_after_accepting_still_ends_up_owning_the_character()
 fn a_destination_whose_lease_move_failed_retries_from_the_handoff_record() {
     let mut world = world();
     let transfer = world.begin(6).unwrap();
-    world.east.stage_transfer(transfer).unwrap();
+    world.east.stage_transfer(transfer.clone()).unwrap();
     world
         .control
         .handoffs
@@ -496,27 +474,11 @@ fn a_destination_whose_lease_move_failed_retries_from_the_handoff_record() {
             world.control.now,
         )
         .unwrap();
-    // The store write after acceptance failed; the staged copy is kept.
-    let outcome = reconcile_inbound(
-        &mut world.east,
-        &mut world.store,
-        &mut world.control.authority(),
-        &world.east_lease,
-        &character(),
-        transfer_id(6),
-    )
-    .unwrap();
-    assert!(matches!(outcome, InboundOutcome::Accepted(_)));
+    // The store write after acceptance failed; the staged copy is kept, and a resent offer
+    // completes it.
+    world.accept(transfer).unwrap();
     assert_eq!(world.leased_by(), Some(holder(&world.east_lease)));
-    retire_outbound(
-        &mut world.west,
-        &mut world.store,
-        &mut world.control.authority(),
-        &world.west_lease,
-        &character(),
-        transfer_id(6),
-    )
-    .unwrap();
+    world.retire(6);
     world.activate(6).unwrap();
     world.assert_single_authority();
     assert_eq!(live(&world.east), 1);

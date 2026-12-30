@@ -71,7 +71,7 @@ impl Headwear {
         Self::VARIANTS.iter().copied().find(|hat| hat.id() == id)
     }
 
-    /// The browser's `defaultAppearanceForClass`.
+    /// The headwear `class`'s starter outfit comes with.
     #[must_use]
     pub const fn for_class(class: PlayerClass) -> Self {
         match class {
@@ -262,16 +262,8 @@ impl Roster {
             return Ok(());
         };
         let raw = encode(&self.characters);
-        let write = || -> std::io::Result<()> {
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir)?;
-            }
-            // Replace atomically so a crash never leaves half a roster.
-            let partial = path.with_extension("json.partial");
-            std::fs::write(&partial, raw.as_bytes())?;
-            std::fs::rename(&partial, path)
-        };
-        write().map_err(|error| format!("Could not save the local character roster: {error}"))
+        crate::settings::atomic_write(path, raw.as_bytes())
+            .map_err(|error| format!("Could not save the local character roster: {error}"))
     }
 }
 
@@ -348,12 +340,7 @@ fn decode(raw: &str) -> Result<Vec<LocalCharacter>, String> {
         let name = normalize_name(name).map_err(|_| invalid())?;
         let class = fields["classId"]
             .as_str()
-            .and_then(|id| {
-                PlayerClass::VARIANTS
-                    .iter()
-                    .copied()
-                    .find(|c| c.name() == id)
-            })
+            .and_then(PlayerClass::from_name)
             .ok_or_else(invalid)?;
         let sex = match fields["sex"].as_str() {
             Some("male") => Sex::Male,

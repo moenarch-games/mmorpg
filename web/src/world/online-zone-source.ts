@@ -8,6 +8,7 @@ import { decodeWelcome, type SnapshotFrame, type Welcome } from "../session/fram
 import { parseSessionRoute, reconnectUrl, type SessionRoute } from "../session/route";
 import { SequencedOutbox, type Delivery } from "../session/sequenced-outbox";
 import { SnapshotReassembler } from "../session/snapshot-reassembler";
+import { describe } from "../session/webtransport";
 import { loadWasm, wasm } from "../wasm";
 import type { PartyRequestInput } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { OwnBodyPrediction, type PredictionHandle } from "./own-body-prediction";
@@ -97,10 +98,6 @@ type Phase =
  */
 function deliveryOf(command: WorldCommand): Delivery {
   return command.kind === "move" ? "latest" : "reliable";
-}
-
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
@@ -749,7 +746,7 @@ export class OnlineZoneSource implements WorldSource {
     this.#classAcknowledged = true;
   }
 
-  async #authenticate(link: Link, capability: { accepted: boolean; payload: Uint8Array }): Promise<Uint8Array> {
+  async #authenticate(link: Link, capability: { accepted: boolean; payload: Uint8Array }): Promise<void> {
     if (!this.#account || !link.connection.control || !capability.accepted ||
         !sameBytes(capability.payload, new Uint8Array([1, 5]))) {
       throw new Error("Account sign-in requires a configured account world.");
@@ -760,7 +757,6 @@ export class OnlineZoneSource implements WorldSource {
       this.#account.forget();
       throw new Error("The world refused account sign-in. Enter again to sign in.");
     }
-    return response.payload;
   }
 
   #claimRequest(characterId: string): Uint8Array {

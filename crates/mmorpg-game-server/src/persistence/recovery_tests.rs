@@ -11,10 +11,11 @@
 
 use super::hosted::{CrashLoss, HostedPersistence, PersistenceWorker, Startup};
 use super::postgres::StreamFence;
-use super::transfer_tests::Database;
+use super::transfer_tests::database;
 use super::upgrade_tests::{Coordinator, attack, config};
 use super::wal::WalSettings;
 use crate::ZoneGameServerAdapter;
+use crate::test_database::Database;
 use game_server::{
     MatchRuntime, ReconnectToken, ReplayLog, ReplayRecord, SnapshotCommitBatch, SnapshotCommitter,
 };
@@ -94,7 +95,7 @@ impl World {
         handoffs: bool,
         replay_recording: bool,
     ) -> Option<Self> {
-        let database = Database::create()?;
+        let database = database()?;
         let mut coordinator = Coordinator(mmorpg_postgres::connect(&database.url).unwrap());
         let fence = coordinator.grant(ZONE, "recovery", 0);
         let content = content_for_zone(ZONE);
@@ -299,15 +300,51 @@ impl World {
             sequence: 0,
         };
         assert!(
-            self.handle
-                .block_on(
-                    self.service
-                        .admitted(session.player, CharacterId::new(name).unwrap())
-                )
-                .unwrap(),
+            self.admitted(session.player, name),
             "the batch shows the character live"
         );
         (session, stored, receipts)
+    }
+
+    /// Whether the worker holds `player`'s binding of the character `name`.
+    fn admitted(&self, player: u32, name: &str) -> bool {
+        self.handle
+            .block_on(
+                self.service
+                    .admitted(player, CharacterId::new(name).unwrap()),
+            )
+            .unwrap()
+    }
+
+    /// Whether `player` plays a character in the live zone.
+    fn live_character(&self, player: u32) -> bool {
+        self.live.simulation().character_id(player).is_some()
+    }
+
+    /// Logs `session` out and commits the ticks that release its character.
+    fn logout(&mut self, session: &Session) {
+        self.live
+            .submit_host_input(session.player, &[1, 2])
+            .unwrap();
+        self.ticks(2);
+    }
+
+    /// Whether the live zone holds `player`'s receipt for killing the creature, so that life
+    /// never pays it again.
+    fn holds_kill_receipt(&self, player: u32) -> bool {
+        self.live
+            .simulation()
+            .zone()
+            .reward_history()
+            .and_then(|history| history.players.get(&player))
+            .is_some_and(|held| {
+                held.iter().any(|key| {
+                    matches!(
+                        key,
+                        RewardKey::KillExperience { creature, .. } if *creature == self.creature
+                    )
+                })
+            })
     }
 
     fn command(&mut self, session: &mut Session, command: ZoneCommand) {
@@ -513,8 +550,8 @@ fn after_baseline(log: &ReplayLog) -> ReplayLog {
     suffix
 }
 
-/// The zone's WAL segments on the machine whose log is `wal`, by file name, with their sizes.
-fn segments(wal: &std::path::Path) -> Vec<(String, u64)> {
+/// The files of the zone's WAL on the machine whose log is `wal`, with their sizes.
+fn segments(wal: &std::path::Path) -> Vec<(std::path::PathBuf, u64)> {
     let mut found = Vec::new();
     let mut pending = vec![wal.to_owned()];
     while let Some(directory) = pending.pop() {
@@ -526,10 +563,7 @@ fn segments(wal: &std::path::Path) -> Vec<(String, u64)> {
             if entry.file_type().unwrap().is_dir() {
                 pending.push(entry.path());
             } else {
-                found.push((
-                    entry.file_name().into_string().unwrap(),
-                    entry.metadata().unwrap().len(),
-                ));
+                found.push((entry.path(), entry.metadata().unwrap().len()));
             }
         }
     }
@@ -539,20 +573,16 @@ fn segments(wal: &std::path::Path) -> Vec<(String, u64)> {
 
 /// The one segment of the zone's log, which every snapshot starts anew.
 fn segment(wal: &std::path::Path) -> std::path::PathBuf {
-    let mut pending = vec![wal.to_owned()];
-    let mut found = Vec::new();
-    while let Some(directory) = pending.pop() {
-        for entry in std::fs::read_dir(&directory).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                pending.push(path);
-            } else if path.extension().is_some_and(|extension| extension == "wal") {
-                found.push(path);
-            }
-        }
-    }
+    let mut found = segments(wal);
+    found.retain(|(path, _)| path.extension().is_some_and(|extension| extension == "wal"));
     assert_eq!(found.len(), 1, "{found:?}");
-    found.remove(0)
+    found.remove(0).0
+}
+
+/// Leaves a torn last frame in the segment `path`, as a machine crash mid-write does.
+fn tear(path: &std::path::Path) {
+    let mut torn = std::fs::OpenOptions::new().append(true).open(path).unwrap();
+    std::io::Write::write_all(&mut torn, b"MWAL\0\0\x10\0partial").unwrap();
 }
 
 /// `wal`: a crash loses nothing the log took. Recovery replays the log after the snapshot to
@@ -599,13 +629,7 @@ fn a_wal_crash_recovers_the_last_logged_tick_and_pays_once() {
     world.crash();
     let path = segment(&world.wal);
     assert!(std::fs::metadata(&path).unwrap().len() > 0);
-    // A torn last frame, as a machine crash mid-write leaves it.
-    let mut torn = std::fs::OpenOptions::new()
-        .append(true)
-        .open(&path)
-        .unwrap();
-    std::io::Write::write_all(&mut torn, b"MWAL\0\0\x10\0partial").unwrap();
-    drop(torn);
+    tear(&path);
     let recovered = world.recover();
     assert!(recovered.departures.is_empty(), "both characters continue");
     assert_eq!(world.live.current_tick(), crashed_at);
@@ -625,11 +649,7 @@ fn a_wal_crash_recovers_the_last_logged_tick_and_pays_once() {
     world.reconnect(&mut warden);
     world.ticks(2);
     let left = world.record(&warden, "wal-warden");
-    world
-        .live
-        .submit_host_input(warden.player, &[1, 2])
-        .unwrap();
-    world.ticks(2);
+    world.logout(&warden);
     let entry = world.entry("wal-warden").unwrap();
     assert_eq!((entry.record, entry.leased_by), (left, None));
     assert_eq!(world.kill_grants("wal-warden"), 1);
@@ -791,11 +811,7 @@ fn a_crash_rolls_back_to_the_last_snapshot_and_the_character_continues() {
 
     // Logout persists exactly what the character last had, with its one kill grant.
     let left = world.record(&warden, "snapshot-warden");
-    world
-        .live
-        .submit_host_input(warden.player, &[1, 2])
-        .unwrap();
-    world.ticks(2);
+    world.logout(&warden);
     let entry = world.entry("snapshot-warden").unwrap();
     assert_eq!(entry.record, left);
     assert_eq!(entry.leased_by, None);
@@ -827,11 +843,7 @@ fn events_write_rewards_at_once_and_recovery_ends_the_newer_session() {
     assert_eq!(recovered.departures, vec![warden.player]);
     world.ticks(2);
     assert!(
-        world
-            .live
-            .simulation()
-            .character_id(warden.player)
-            .is_none(),
+        !world.live_character(warden.player),
         "the recovered session ended"
     );
     assert!(world.handle.block_on(world.service.can_suspend()).unwrap());
@@ -875,11 +887,7 @@ fn a_logout_after_the_snapshot_stands_through_a_crash() {
     world.snapshot();
     world.ticks(3);
     let left = world.record(&leaver, "logout-leaver");
-    world
-        .live
-        .submit_host_input(leaver.player, &[1, 2])
-        .unwrap();
-    world.ticks(2);
+    world.logout(&leaver);
     assert!(
         world
             .handle
@@ -892,30 +900,9 @@ fn a_logout_after_the_snapshot_stands_through_a_crash() {
     let recovered = world.crash_and_recover();
     assert_eq!(recovered.departures, vec![leaver.player]);
     world.ticks(2);
-    assert!(
-        world
-            .live
-            .simulation()
-            .character_id(leaver.player)
-            .is_none()
-    );
-    assert!(
-        world
-            .live
-            .simulation()
-            .character_id(stayer.player)
-            .is_some()
-    );
-    assert!(
-        world
-            .handle
-            .block_on(
-                world
-                    .service
-                    .admitted(stayer.player, CharacterId::new("logout-stayer").unwrap())
-            )
-            .unwrap()
-    );
+    assert!(!world.live_character(leaver.player));
+    assert!(world.live_character(stayer.player));
+    assert!(world.admitted(stayer.player, "logout-stayer"));
     assert_eq!(world.entry("logout-leaver").unwrap().leased_by, None);
 }
 
@@ -964,12 +951,7 @@ fn selective_a_crash_mid_reward_keeps_the_reward_once_and_the_session() {
 
     world.crash();
     let path = segment(&world.wal);
-    let mut torn = std::fs::OpenOptions::new()
-        .append(true)
-        .open(&path)
-        .unwrap();
-    std::io::Write::write_all(&mut torn, b"MWAL\0\0\x10\0partial").unwrap();
-    drop(torn);
+    tear(&path);
     let recovered = world.recover();
     assert!(recovered.departures.is_empty(), "the warden continues");
     assert!(
@@ -991,17 +973,7 @@ fn selective_a_crash_mid_reward_keeps_the_reward_once_and_the_session() {
     let readmitted = warden;
     world.reconnect(&mut warden);
     world.ticks(2);
-    let held = world
-        .live
-        .simulation()
-        .zone()
-        .reward_history()
-        .and_then(|history| history.players.get(&warden.player).cloned())
-        .unwrap_or_default();
-    assert!(held.iter().any(|key| matches!(
-        key,
-        RewardKey::KillExperience { creature, .. } if *creature == world.creature
-    )));
+    assert!(world.holds_kill_receipt(warden.player));
 
     let recovered = world.crash_and_recover();
     assert!(recovered.departures.is_empty());
@@ -1015,11 +987,7 @@ fn selective_a_crash_mid_reward_keeps_the_reward_once_and_the_session() {
         (left.level, left.experience, left.copper),
         (killed.level, killed.experience, killed.copper)
     );
-    world
-        .live
-        .submit_host_input(warden.player, &[1, 2])
-        .unwrap();
-    world.ticks(2);
+    world.logout(&warden);
     let entry = world.entry("selective-warden").unwrap();
     assert_eq!((entry.record, entry.leased_by), (left, None));
     assert_eq!(world.kill_grants("selective-warden"), 1);
@@ -1099,11 +1067,7 @@ fn selective_drops_an_outcome_a_later_logout_superseded() {
     world.snapshot();
     world.kill(&mut leaver);
     let left = world.record(&leaver, "selective-leaver");
-    world
-        .live
-        .submit_host_input(leaver.player, &[1, 2])
-        .unwrap();
-    world.ticks(2);
+    world.logout(&leaver);
     let entry = world.entry("selective-leaver").unwrap();
     assert_eq!((&entry.record, entry.leased_by), (&left, None));
     assert_eq!(world.kill_grants("selective-leaver"), 1);
@@ -1111,20 +1075,8 @@ fn selective_drops_an_outcome_a_later_logout_superseded() {
     let recovered = world.crash_and_recover();
     assert_eq!(recovered.departures, vec![leaver.player]);
     world.ticks(2);
-    assert!(
-        world
-            .live
-            .simulation()
-            .character_id(leaver.player)
-            .is_none()
-    );
-    assert!(
-        world
-            .live
-            .simulation()
-            .character_id(stayer.player)
-            .is_some()
-    );
+    assert!(!world.live_character(leaver.player));
+    assert!(world.live_character(stayer.player));
     assert_eq!(world.entry("selective-leaver").unwrap(), entry);
     assert_eq!(world.kill_grants("selective-leaver"), 1);
 }
@@ -1260,18 +1212,8 @@ fn selective_a_reward_a_cancelled_freeze_wrote_is_not_paid_again() {
         "the world rolled back to the snapshot"
     );
     assert_eq!(world.record(&warden, "freeze-warden"), walked);
-    let held = world
-        .live
-        .simulation()
-        .zone()
-        .reward_history()
-        .and_then(|history| history.players.get(&warden.player).cloned())
-        .unwrap_or_default();
     assert!(
-        held.iter().any(|key| matches!(
-            key,
-            RewardKey::KillExperience { creature, .. } if *creature == world.creature
-        )),
+        world.holds_kill_receipt(warden.player),
         "the readmitted warden holds the kill's receipt the freeze wrote"
     );
 

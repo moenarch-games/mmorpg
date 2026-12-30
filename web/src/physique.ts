@@ -84,8 +84,8 @@ export type PhysiqueEditorOptions = {
   model: PhysiqueModel;
   /** Saves `values`; resolves the status to show, rejects with the reason it was not saved. */
   confirm(values: readonly number[]): Promise<string>;
-  /** Where the jaw sliders go (#1374: the creator's Face group); beside the body's by default. */
-  faceRoot?: HTMLElement;
+  /** Where the jaw sliders go (#1374: the creator's Face group). */
+  faceRoot: HTMLElement;
 };
 
 const percent = (model: PhysiqueModel, value: number) => Math.round((value / model.scale) * 100);
@@ -167,18 +167,14 @@ export class PhysiqueEditor {
     this.#status.setAttribute("role", "status");
 
     const [body, face] = groups;
-    if (options.faceRoot && face) {
-      options.faceRoot.replaceChildren(face);
-      root.replaceChildren(disclosure, body!, cosmeticNote, this.#status);
-    } else {
-      root.replaceChildren(disclosure, ...groups, cosmeticNote, this.#status);
-    }
+    options.faceRoot.replaceChildren(face!);
+    root.replaceChildren(disclosure, body!, cosmeticNote, this.#status);
     this.#render();
   }
 
   /** Reconcile availability from the base/LOD actually loaded by the renderer. */
-  setCapabilities(supported: readonly string[], female: boolean, knight = false): void {
-    const key = JSON.stringify([supported, female, knight]);
+  setCapabilities(supported: readonly string[]): void {
+    const key = JSON.stringify(supported);
     if (key === this.#capabilityKey) { return; }
     this.#capabilityKey = key;
     this.#supported = new Set(supported);
@@ -189,11 +185,6 @@ export class PhysiqueEditor {
     const unavailable = cosmetic.filter((param) => !supported.includes(param.key)).map((param) => label(param.key));
     const notes: string[] = [];
     if (supported.length > 0 && unavailable.length > 0) { notes.push(`Unavailable on this body: ${unavailable.join(", ")}. Saved values are kept.`); }
-    if (female) {
-      notes.push(knight
-        ? "This body wears the archer outfit, or fitted knight armor for Warden and equipped armor. Other class outfits are unavailable."
-        : "This body wears the fitted archer outfit; class armor is unavailable.");
-    }
     this.#cosmeticNote.textContent = notes.join(" ");
     this.#cosmeticNote.hidden = notes.length === 0;
     this.#render();
@@ -285,6 +276,5 @@ export class PhysiqueEditor {
       input.setAttribute("aria-valuetext", `${shown}%`);
       output.textContent = `${shown}%`;
     }
-    this.#root.dataset.dirty = String(this.dirty);
   }
 }

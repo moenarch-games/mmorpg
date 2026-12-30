@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 
 use serde::Deserialize;
 
+use mmorpg_core::rng::{FNV1A, fnv1a};
 use mmorpg_core::trig::isqrt;
 use mmorpg_core::{Terrain, WaterChannel, WaterVolume};
 
@@ -87,14 +88,7 @@ impl Forest {
     /// The outline's bounding rectangle `[min, max]`.
     #[must_use]
     pub fn bounds(&self) -> [[i32; 2]; 2] {
-        let mut bounds = [[i32::MAX; 2], [i32::MIN; 2]];
-        for point in &self.polygon {
-            for axis in 0..2 {
-                bounds[0][axis] = bounds[0][axis].min(point[axis]);
-                bounds[1][axis] = bounds[1][axis].max(point[axis]);
-            }
-        }
-        bounds
+        polygon_bounds(&self.polygon)
     }
 
     /// Whether `(x, z)` lies inside the outline (even–odd rule).
@@ -189,13 +183,6 @@ pub struct Design {
     pub heart: Vec<[i32; 2]>,
 }
 
-/// A stable seed from a name.
-fn seed_of(name: &str) -> u64 {
-    name.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    })
-}
-
 /// River surfaces drop by at most this much between consecutive reaches.
 const REACH_DROP_UNITS: i32 = 120;
 /// A river channel's bed lies this far below its surface.
@@ -262,7 +249,19 @@ fn curved(points: &[[f64; 2]]) -> Vec<[i32; 2]> {
     out
 }
 
-fn length(a: [i32; 2], b: [i32; 2]) -> i64 {
+/// A polygon's bounding rectangle `[min, max]`.
+pub(super) fn polygon_bounds(polygon: &[[i32; 2]]) -> [[i32; 2]; 2] {
+    let mut bounds = [[i32::MAX; 2], [i32::MIN; 2]];
+    for point in polygon {
+        for axis in 0..2 {
+            bounds[0][axis] = bounds[0][axis].min(point[axis]);
+            bounds[1][axis] = bounds[1][axis].max(point[axis]);
+        }
+    }
+    bounds
+}
+
+pub(super) fn length(a: [i32; 2], b: [i32; 2]) -> i64 {
     let (dx, dz) = (i64::from(b[0] - a[0]), i64::from(b[1] - a[1]));
     i64::try_from(isqrt((dx * dx + dz * dz).unsigned_abs())).unwrap_or(0)
 }
@@ -315,9 +314,8 @@ fn reaches(terrain: &Terrain, points: &[[i32; 2]]) -> Vec<Reach> {
 
 fn parse(design: &str, terrain: &str) -> Result<Design, String> {
     let source: Source = serde_json::from_str(design).map_err(|error| error.to_string())?;
-    if source.version != 1 {
-        return Err(format!("unknown design version {}", source.version));
-    }
+    mmorpg_core::content_sources::version(source.version)
+        .map_err(|error| format!("design: {error}"))?;
     let grid: TerrainSource = serde_json::from_str(terrain).map_err(|error| error.to_string())?;
     if grid.version != 1
         || grid.heights.len() != usize::from(grid.rows)
@@ -388,7 +386,7 @@ fn parse(design: &str, terrain: &str) -> Result<Design, String> {
         .forests
         .into_iter()
         .map(|forest| Forest {
-            seed: seed_of(&forest.name),
+            seed: fnv1a(FNV1A, forest.name.as_bytes()),
             name: forest.name,
             species: forest.species,
             spacing: units(forest.spacing),
@@ -400,7 +398,7 @@ fn parse(design: &str, terrain: &str) -> Result<Design, String> {
         .rockfields
         .into_iter()
         .map(|field| Rockfield {
-            seed: seed_of(&field.name),
+            seed: fnv1a(FNV1A, field.name.as_bytes()),
             name: field.name,
             spacing: units(field.spacing),
             cover: field.cover.min(100),
@@ -435,13 +433,7 @@ const HEART_SWELL_UNITS: i64 = 1_500;
 
 /// The heart outline's bounding rectangle, grown by the swell.
 static HEART_BOUNDS: LazyLock<[[i32; 2]; 2]> = LazyLock::new(|| {
-    let mut bounds = [[i32::MAX; 2], [i32::MIN; 2]];
-    for point in &data().heart {
-        for axis in 0..2 {
-            bounds[0][axis] = bounds[0][axis].min(point[axis]);
-            bounds[1][axis] = bounds[1][axis].max(point[axis]);
-        }
-    }
+    let bounds = polygon_bounds(&data().heart);
     let swell = i32::try_from(HEART_SWELL_UNITS).unwrap_or(0);
     [
         bounds[0].map(|value| value - swell),
@@ -916,21 +908,12 @@ fn nearest_point(points: &[[i32; 2]], x: i32, z: i32) -> Option<(i64, [i32; 2])>
     points
         .windows(2)
         .map(|pair| {
-            let [ax, az] = pair[0].map(i64::from);
-            let [bx, bz] = pair[1].map(i64::from);
-            let (vx, vz) = (bx - ax, bz - az);
-            let length2 = (vx * vx + vz * vz).max(1);
-            let t = (((i64::from(x) - ax) * vx + (i64::from(z) - az) * vz) * 1_024 / length2)
-                .clamp(0, 1_024);
-            let point = [
-                i32::try_from(ax + vx * t / 1_024).unwrap_or(x),
-                i32::try_from(az + vz * t / 1_024).unwrap_or(z),
-            ];
-            let (dx, dz) = (i64::from(x - point[0]), i64::from(z - point[1]));
-            (
-                i64::try_from(isqrt((dx * dx + dz * dz).unsigned_abs())).unwrap_or(i64::MAX),
-                point,
-            )
+            let (distance2, t) = segment_distance2(pair[0], pair[1], x, z);
+            let point = [0, 1].map(|axis| {
+                let [a, b] = [pair[0][axis], pair[1][axis]].map(i64::from);
+                i32::try_from(a + (b - a) * t / 1_024).unwrap_or(0)
+            });
+            (root(distance2), point)
         })
         .min_by_key(|(distance, _)| *distance)
 }

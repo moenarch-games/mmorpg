@@ -18,8 +18,6 @@ use super::units::templates::{REDBRAND_BANDIT, REDBRAND_CROSSBOWMAN, REDBRAND_PA
 pub const LOOKOUT: NpcId = NpcId::new(61);
 /// Where she stands, by the beacon on the rise west of the road.
 pub const LOOKOUT_AT: [i32; 2] = [65_500, 57_500];
-/// The patrol's creature spawn IDs.
-pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 2_950..=2_952;
 /// The packbearer, the patrol's carrier.
 pub const PACKBEARER: CreatureId = CreatureId::new(2_950);
 /// The bandit who leads and the crossbowman at the rear.

@@ -8,10 +8,9 @@ use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
-    STRIKE_RECOVERY_TICKS, StrikeAim, StrikeHeight, StrikeSide, ZoneAreas, ZoneCommand,
-    ZoneContent, ZoneId, ZoneSimulation,
+    STRIKE_RECOVERY_TICKS, StrikeAim, StrikeHeight, StrikeSide, ZoneCommand, ZoneId, ZoneSimulation,
 };
-use support::arena::{self, GRAVEYARD};
+use support::{arena, classes};
 
 const SOUTH: u16 = 32_768;
 
@@ -23,19 +22,7 @@ struct Warden {
 impl Warden {
     /// A level-1 Warden on flat ground with full Rage.
     fn new() -> Self {
-        let content = Arc::new(
-            ZoneContent::new(
-                arena::ground(),
-                ZoneAreas::default(),
-                Vec::new(),
-                Vec::new(),
-                Vec::new(),
-                GRAVEYARD,
-            )
-            .unwrap()
-            .with_creature_abilities(Default::default())
-            .unwrap(),
-        );
+        let content = classes::arena(Vec::new(), Vec::new());
         let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
         zone.add_player(1).unwrap();
         let mut warden = Self { zone, sequence: 0 };

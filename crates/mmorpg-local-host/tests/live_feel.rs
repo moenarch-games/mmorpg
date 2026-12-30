@@ -13,10 +13,8 @@ fn a_live_feel_retunes_the_local_zone_from_the_next_tick_and_back() {
     let slow = movement.replacen("\"accelerate_ms\": 100", "\"accelerate_ms\": 500", 1);
     assert_ne!(slow, movement);
     let combat = mmorpg_core::parse_combat_feel(combat).unwrap();
-    mmorpg_core::set_live_feel(
-        Some(mmorpg_core::parse_movement_feel(&slow).unwrap()),
-        Some(combat),
-    );
+    let slow = mmorpg_core::parse_movement_feel(&slow).unwrap();
+    mmorpg_core::set_live_feel(Some((slow, combat)));
     host.tick().unwrap();
     assert_ne!(
         host.content_revision(),
@@ -26,7 +24,7 @@ fn a_live_feel_retunes_the_local_zone_from_the_next_tick_and_back() {
 
     // The panel's Revert plays the files again: the zone is back on its own revision.
     let file = mmorpg_core::parse_movement_feel(movement).unwrap();
-    mmorpg_core::set_live_feel(Some(file), Some(combat));
+    mmorpg_core::set_live_feel(Some((file, combat)));
     host.tick().unwrap();
     assert_eq!(host.content_revision(), before);
 }

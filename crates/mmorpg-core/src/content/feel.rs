@@ -8,14 +8,10 @@ use std::sync::{LazyLock, PoisonError, RwLock};
 
 use serde::Deserialize;
 
+use crate::CombatFeel;
 use crate::content::sources::{self, File, Sources, shape};
 
-const SOURCE: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../content/feel/movement.json"
-));
-
-const PATH: &str = "feel/movement.json";
+crate::content_file!(PATH, SOURCE = "feel/movement.json");
 
 /// The shoulder camera's follow (presentation only), time constants in seconds.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -152,9 +148,7 @@ fn seconds(ms: u32, max_ms: u32, name: &str) -> Result<f64, String> {
 /// Why the text is no movement feel.
 pub fn parse_movement_feel(text: &str) -> Result<MovementFeel, String> {
     let source: Source = serde_json::from_str(text).map_err(|error| error.to_string())?;
-    if source.version != 1 {
-        return Err(format!("unknown version {}", source.version));
-    }
+    sources::version(source.version)?;
     let Walk {
         backpedal_percent,
         strafe_percent,
@@ -234,26 +228,26 @@ pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
 static FEEL: LazyLock<MovementFeel> =
     LazyLock::new(|| load(sources::active()).expect("committed movement feel is valid"));
 
-/// The dev feel panel's live movement feel (#1763), over the file's while set.
-static LIVE: RwLock<Option<MovementFeel>> = RwLock::new(None);
+/// The dev feel panel's live movement and combat feel (#1763), over the files' while set.
+static LIVE: RwLock<Option<(MovementFeel, CombatFeel)>> = RwLock::new(None);
 
 /// The movement feel every zone, predictor and client starts from: the tuning file's, or while
 /// a dev feel panel tunes it live ([`set_live`]), the panel's. A zone keeps the feel its content
 /// was built with until it is retuned ([`crate::ZoneSimulation::retune`]).
 #[must_use]
 pub fn movement() -> MovementFeel {
-    live().unwrap_or(*FEEL)
+    live().map_or(*FEEL, |(movement, _)| movement)
 }
 
-/// The movement feel a dev feel panel set, if any.
+/// The movement and combat feel a dev feel panel set, if any.
 #[must_use]
-pub fn live() -> Option<MovementFeel> {
+pub fn live() -> Option<(MovementFeel, CombatFeel)> {
     *LIVE.read().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// A dev feel panel's live movement feel (#1763), `None` to go back to the file's. Network hosts
-/// never set it: it is for a client's own local zones (the browser's local host and sandbox).
-pub fn set_live(feel: Option<MovementFeel>) {
+/// A dev feel panel's live movement and combat feel (#1763), `None` to go back to the files'. Network
+/// hosts never set it: it is for a client's own local zones (the browser's local host and sandbox).
+pub fn set_live(feel: Option<(MovementFeel, CombatFeel)>) {
     *LIVE.write().unwrap_or_else(PoisonError::into_inner) = feel;
 }
 

@@ -21,8 +21,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mmorpg_core::{EntityRef, EntitySnapshot, TICK_HZ, ZoneEvent, ZoneSnapshot};
 
-/// The asset-tooling bundle the cues play (asset-tooling#297, rolling release `combat-sounds`).
-pub const BUNDLE: &str = "combat-sounds";
 /// Cue kind of a dangerous special's wind-up; mmorpg adds it to the bundle's manifest.
 pub const WINDUP: &str = "danger.windup";
 /// Cue kind of a beast's strong wind-up (#1770): a heavy attack, or one that winds up at least
@@ -368,38 +366,14 @@ mod tests {
 
     fn snapshot(tick: u64, entities: Vec<EntitySnapshot>, events: Vec<ZoneEvent>) -> ZoneSnapshot {
         ZoneSnapshot {
-            doors: Vec::new(),
-            projectiles: Vec::new(),
-            debris: Vec::new(),
-            loads: Vec::new(),
-            pieces: Vec::new(),
-            depleted_veins: Vec::new(),
-            seals: Vec::new(),
-            wards: Vec::new(),
-            summoned: Vec::new(),
-            traps: Vec::new(),
-            raid: None,
-            party: None,
-            depths_loot: None,
-            looks: Vec::new(),
             content_revision: 6,
             acknowledged_sequence: 1,
             viewer_id: 1,
             zone_id: ZoneId::new(1),
             tick,
-            viewer: mmorpg_core::ViewerState::default(),
-            cooldowns: Vec::new(),
-            auras: Vec::new(),
-            target_of_target: None,
-            target_detail: mmorpg_core::TargetDetail::default(),
-            inventory_revision: 1,
-            inventory: None,
-            equipment: None,
-            loot: None,
             events,
-            chat: Vec::new(),
             entities,
-            quests: None,
+            ..ZoneSnapshot::default()
         }
     }
 

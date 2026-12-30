@@ -9,9 +9,11 @@ use mmorpg_core::ability::ids;
 use mmorpg_core::{
     CreatureBehaviour, CreatureId, CreatureTemplate, CreatureTemplateId, EntityRef, ErrorCode,
     GLOBAL_COOLDOWN_TICKS, StaticCollider, StrikeAim, StrikeHeight, StrikeSide, ZoneAreas,
-    ZoneCommand, ZoneContent, ZoneDefinition, ZoneEvent, ZoneId, ZoneSimulation,
+    ZoneCommand, ZoneContent, ZoneEvent, ZoneSimulation,
 };
 use support::arena::{self, GRAVEYARD};
+use support::errors;
+use support::solo::{Solo, solo};
 
 const PLAYER: EntityRef = EntityRef::Player(1);
 /// Spawn slots fill +X/+Z from the origin, so creatures stand to the south.
@@ -47,28 +49,12 @@ fn content(
     colliders: Vec<StaticCollider>,
     creatures: &[(u32, CreatureTemplateId, i32, i32)],
 ) -> Arc<ZoneContent> {
-    let mut definition_colliders = vec![StaticCollider {
-        id: 1,
-        position: [0, -50, 0],
-        half_extents: [10_000, 50, 10_000],
-    }];
-    definition_colliders.extend(colliders);
-    let definition = ZoneDefinition::with_spawn_grid(
-        mmorpg_core::STANDARD_GRAVITY,
-        mmorpg_core::SpawnGrid {
-            origin: [0, 0],
-            columns: 32,
-            spacing: 100,
-        },
-        definition_colliders,
-    )
-    .unwrap();
     let spawns = creatures
         .iter()
         .map(|&(id, template, x, z)| arena::spawn(id, template, [x, z]))
         .collect();
     let content = ZoneContent::new(
-        definition,
+        arena::ground_with([0, 0], colliders),
         ZoneAreas::default(),
         templates(),
         spawns,
@@ -81,36 +67,14 @@ fn content(
     Arc::new(content)
 }
 
-struct Warden {
-    zone: ZoneSimulation,
-    sequence: u32,
-}
+solo!(Warden);
 
 impl Warden {
-    /// A level-1 Warden (or another class) at the origin with full Rage.
+    /// A level-1 Warden (or another class) settled at the origin with full Rage.
     fn new(content: Arc<ZoneContent>, class: u8) -> Self {
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
-        zone.add_player(1).unwrap();
-        let mut warden = Self { zone, sequence: 0 };
-        warden.send(ZoneCommand::ChooseClass { class, sex: 0 });
-        // Settle onto the ground.
-        for _ in 0..20 {
-            warden.tick();
-        }
-        let mut state = warden.zone.snapshot().unwrap();
-        state.players[0].combat.abilities.resource = 100;
-        warden.zone = ZoneSimulation::from_snapshot(state, content).unwrap();
-        warden
-    }
-
-    fn send(&mut self, command: ZoneCommand) {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
-    }
-
-    fn tick(&mut self) -> Vec<ZoneEvent> {
-        self.zone.advance_tick().unwrap();
-        self.zone.snapshot_for_player(1).unwrap().events
+        let mut solo = Solo::hero(content, class, 1, None, arena::NORTHWARD);
+        solo.ticks(20);
+        Self(solo.charged())
     }
 
     fn strike(&mut self, facing: u16, side: StrikeSide, height: StrikeHeight) -> Vec<ZoneEvent> {
@@ -171,16 +135,6 @@ fn damage_to(events: &[ZoneEvent], creature: u32) -> bool {
         matches!(event, ZoneEvent::DamageDealt { target, amount, .. }
             if *target == EntityRef::Creature(CreatureId::new(creature)) && *amount > 0)
     })
-}
-
-fn errors(events: &[ZoneEvent]) -> Vec<ErrorCode> {
-    events
-        .iter()
-        .filter_map(|event| match event {
-            ZoneEvent::Error { code, .. } => Some(*code),
-            _ => None,
-        })
-        .collect()
 }
 
 #[test]
@@ -301,14 +255,9 @@ fn only_a_learned_heroic_strike_has_a_directed_mode() {
         aim: StrikeAim::new(StrikeSide::Centre, LOW),
     });
     assert_eq!(errors(&warden.tick()), [ErrorCode::NotLearned]);
-    let mut poor = warden.zone.snapshot().unwrap();
-    poor.players[0].combat.abilities.resource = 10;
-    let mut poor = Warden {
-        zone: ZoneSimulation::from_snapshot(poor, Arc::clone(warden.zone.content())).unwrap(),
-        sequence: warden.sequence,
-    };
+    warden.restore(|state| state.players[0].combat.abilities.resource = 10);
     assert_eq!(
-        errors(&poor.strike(SOUTH, StrikeSide::Centre, LOW)),
+        errors(&warden.strike(SOUTH, StrikeSide::Centre, LOW)),
         [ErrorCode::NotEnoughResource]
     );
 }

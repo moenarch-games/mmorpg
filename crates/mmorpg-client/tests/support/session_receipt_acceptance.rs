@@ -6,18 +6,23 @@ use mmorpg_greyhaven::greyhaven_vale;
 #[path = "native_pointer_host.rs"]
 mod host;
 
-#[tokio::test]
-async fn hosted_movement_predicts_and_reconciles_using_the_live_session_sequences() {
+async fn hosted_session() -> (host::LocalHost, ClientSession) {
     let id = ZoneId::new(1);
     let content = greyhaven_vale::content();
     let host = host::LocalHost::start(
         mmorpg_game_server::ZoneGameServerAdapter::with_content(id, Arc::clone(&content)).unwrap(),
         id,
     );
-    let mut session =
+    let session =
         ClientSession::connect(&host.url, Some(&host.certificate), id, content.revision())
             .await
             .unwrap();
+    (host, session)
+}
+
+#[tokio::test]
+async fn hosted_movement_predicts_and_reconciles_using_the_live_session_sequences() {
+    let (_host, mut session) = hosted_session().await;
     let first = session.receive_snapshot().await.unwrap();
     let first_position = first.entities[0].position.map(f64::from);
     let (updates, receiver) = watch::channel(NetworkUpdate::Waiting);
@@ -52,16 +57,7 @@ async fn hosted_movement_predicts_and_reconciles_using_the_live_session_sequence
 
 #[tokio::test]
 async fn actual_transport_refusal_survives_two_publications_before_gui_consumption() {
-    let id = ZoneId::new(1);
-    let content = greyhaven_vale::content();
-    let host = host::LocalHost::start(
-        mmorpg_game_server::ZoneGameServerAdapter::with_content(id, Arc::clone(&content)).unwrap(),
-        id,
-    );
-    let mut session =
-        ClientSession::connect(&host.url, Some(&host.certificate), id, content.revision())
-            .await
-            .unwrap();
+    let (_host, mut session) = hosted_session().await;
     session
         .send_command(ZoneCommand::BuyItem {
             npc: NpcId::new(3),

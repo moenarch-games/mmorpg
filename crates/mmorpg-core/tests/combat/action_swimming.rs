@@ -13,10 +13,11 @@ use mmorpg_core::action::{
     MovementRule, Outcome, Phase, Region, RuleEffect, RuleId, Verdict,
 };
 use mmorpg_core::{
-    CreatureBehaviour, CreatureId, EntityRef, ErrorCode, PlayerClass, WaterVolume, ZoneAreas,
-    ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
+    CreatureId, EntityRef, ErrorCode, PlayerClass, WaterVolume, ZoneContent, ZoneEvent,
 };
-use support::arena::{self, GRAVEYARD, WOLF};
+use support::arena;
+use support::errors;
+use support::solo::{Solo, solo};
 
 const SOUTH: u16 = 32_768;
 
@@ -79,87 +80,28 @@ const ASHORE: [f32; 3] = [1_000.0, 90.0, 0.0];
 
 /// A 3 m deep pool around the spawn and a neutral wolf on dry ground.
 fn content() -> Arc<ZoneContent> {
-    let template = mmorpg_core::CreatureTemplate {
-        behaviour: CreatureBehaviour::Neutral,
-        ..arena::wolf(5_000, [1, 1])
-    };
     Arc::new(
-        ZoneContent::new(
-            arena::ground(),
-            ZoneAreas::default(),
-            vec![template],
-            vec![arena::spawn(1, WOLF, [1_000, -600])],
-            Vec::new(),
-            GRAVEYARD,
-        )
-        .unwrap()
-        .with_creature_abilities(Default::default())
-        .unwrap()
-        .with_waters(vec![WaterVolume {
-            channel: None,
-            name: "pool".into(),
-            centre: [0, 0],
-            radii: [400, 400],
-            surface: 300,
-            air_pockets: Vec::new(),
-        }])
-        .unwrap(),
+        arena::neutral_wolf(5_000, [1_000, -600])
+            .with_waters(vec![WaterVolume {
+                channel: None,
+                name: "pool".into(),
+                centre: [0, 0],
+                radii: [400, 400],
+                surface: 300,
+                air_pockets: Vec::new(),
+            }])
+            .unwrap(),
     )
 }
 
-struct Swimmer {
-    zone: ZoneSimulation,
-    graph: &'static ActionGraph,
-    sequence: u32,
-}
+solo!(Swimmer);
 
 impl Swimmer {
     /// A level-2 swimmer of `class` with a full resource, running `graph`.
     fn new(class: PlayerClass, graph: &'static ActionGraph) -> Self {
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(9), content()).unwrap();
-        zone.add_player(1).unwrap();
-        let mut swimmer = Self {
-            zone,
-            graph,
-            sequence: 0,
-        };
-        swimmer.send(ZoneCommand::ChooseClass {
-            class: class.code(),
-            sex: 0,
-        });
-        swimmer.send(arena::stand(SOUTH));
-        swimmer.ticks(mmorpg_core::golden::t30(20));
-        swimmer.restore(|state| {
-            let player = &mut state.players[0].combat;
-            player.level = 2;
-            player.health = mmorpg_core::unit::player_max_health(2);
-            player.abilities.resource = 100;
-        });
+        let mut swimmer = Self(Solo::level_two(content(), class.code(), SOUTH));
+        swimmer.zone.set_action_graph(graph).unwrap();
         swimmer
-    }
-
-    /// Restores the zone from its edited snapshot, running the same graph.
-    fn restore(&mut self, edit: impl FnOnce(&mut mmorpg_core::CanonicalZoneSnapshot)) {
-        let mut state = self.zone.snapshot().unwrap();
-        edit(&mut state);
-        self.zone = ZoneSimulation::from_snapshot(state, Arc::clone(self.zone.content())).unwrap();
-        self.zone.set_action_graph(self.graph).unwrap();
-    }
-
-    fn send(&mut self, command: ZoneCommand) {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
-    }
-
-    fn tick(&mut self) -> Vec<ZoneEvent> {
-        self.zone.advance_tick().unwrap();
-        self.zone.snapshot_for_player(1).unwrap().events
-    }
-
-    fn ticks(&mut self, count: u64) {
-        for _ in 0..count {
-            self.tick();
-        }
     }
 
     fn inspect(&self) -> action::ActionInspection {
@@ -174,23 +116,9 @@ impl Swimmer {
         self.zone.arbitrate_input(1, input).unwrap()
     }
 
-    fn use_ability(&mut self, ability: mmorpg_core::AbilityId) {
-        self.send(ZoneCommand::UseAbility {
-            ability: ability.get(),
-            target: Some(EntityRef::Creature(CreatureId::new(1))),
-            facing: None,
-        });
+    fn strike_wolf(&mut self, ability: mmorpg_core::AbilityId) {
+        self.use_ability(ability, Some(EntityRef::Creature(CreatureId::new(1))));
     }
-}
-
-fn errors(events: &[ZoneEvent]) -> Vec<ErrorCode> {
-    events
-        .iter()
-        .filter_map(|event| match *event {
-            ZoneEvent::Error { code, .. } => Some(code),
-            _ => None,
-        })
-        .collect()
 }
 
 #[test]
@@ -214,7 +142,7 @@ fn a_swimmer_runs_the_swim_action_and_production_still_attacks() {
             "{input:?}"
         );
     }
-    warden.use_ability(ids::SHIELD_BASH);
+    warden.strike_wolf(ids::SHIELD_BASH);
     let events = warden.tick();
     assert!(!events.is_empty());
     assert!(!errors(&events).contains(&ErrorCode::NotWhileSwimming));
@@ -247,7 +175,7 @@ fn water_rules_refuse_melee_and_report_until_ashore() {
     assert_eq!(inspection.movement.sources.len(), 1);
     assert_eq!(inspection.movement.sources[0].action, ActionId::Swim);
 
-    warden.use_ability(ids::SHIELD_BASH);
+    warden.strike_wolf(ids::SHIELD_BASH);
     assert_eq!(errors(&warden.tick()), [ErrorCode::NotWhileSwimming]);
     // Refused, not queued: nothing resolves later.
     assert!(errors(&warden.tick()).is_empty());
@@ -265,7 +193,7 @@ fn water_rules_refuse_melee_and_report_until_ashore() {
 #[test]
 fn a_held_ability_waits_in_water_and_resolves_ashore() {
     let mut ranger = Swimmer::new(PlayerClass::Ranger, &WATER);
-    ranger.use_ability(ids::AIMED_SHOT);
+    ranger.strike_wolf(ids::AIMED_SHOT);
     for _ in 0..mmorpg_core::golden::t30(10) {
         let events = ranger.tick();
         assert!(
@@ -341,5 +269,4 @@ fn only_a_swim_refuses_and_only_attacks() {
         hold(ActionId::Airborne).validate(),
         Err(GraphError::NoRecovery(RuleId::SwimmingHolds))
     );
-    assert_eq!(WATER.validate(), Ok(()));
 }

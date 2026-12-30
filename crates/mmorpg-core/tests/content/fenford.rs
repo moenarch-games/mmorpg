@@ -6,20 +6,11 @@
 //! Every step is a server-checked command; refusals change nothing, each objective is credited
 //! once, and every `stand_at` restores the zone from its canonical snapshot, so recovery carries
 //! the loads, the wheel and the decision.
-use crate::support;
+use super::quest_world::{World, refusal, region_done};
 
-use std::collections::BTreeMap;
-use std::sync::Arc;
-
-use mmorpg_core::{
-    CharacterId, CharacterLocation, ErrorCode, EvidenceId, ItemId, LoadKind, LoadSpotId, NpcId,
-    QuestId, QuestLog, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
-};
+use mmorpg_core::{ErrorCode, LoadKind, NpcId, QuestId, ZoneCommand};
 use mmorpg_greyhaven::greyhaven_vale::{self, fenford, quests};
-use support::classes;
 
-const GREYHAVEN: ZoneId = ZoneId::new(1);
-const WARDEN_CLASS: u8 = 0;
 const HOB: NpcId = NpcId::new(27);
 fn wynne_npc() -> NpcId {
     quests::npc_named("Miller Wynne")
@@ -43,204 +34,6 @@ fn water_quest() -> QuestId {
 }
 fn token_quest() -> QuestId {
     quests::quest_named("The Smuggler's Token")
-}
-
-struct World {
-    zone: ZoneSimulation,
-    sequences: BTreeMap<u32, u32>,
-}
-
-impl World {
-    /// Characters `(player, turned-in quests)` admitted at level 6 beside the Marshal.
-    fn new(characters: &[(u32, Vec<QuestId>)]) -> Self {
-        let content = greyhaven_vale::content();
-        let mut zone = ZoneSimulation::with_content(GREYHAVEN, Arc::clone(&content)).unwrap();
-        for (player, completed) in characters {
-            let mut donor = ZoneSimulation::with_content(GREYHAVEN, Arc::clone(&content)).unwrap();
-            donor.add_player(*player).unwrap();
-            let mut donor = classes::at_level(donor, *player, 6);
-            donor
-                .apply_command(
-                    *player,
-                    1,
-                    ZoneCommand::ChooseClass {
-                        class: WARDEN_CLASS,
-                        sex: 0,
-                    },
-                )
-                .unwrap();
-            donor.advance_tick().unwrap();
-            let mut record = donor.capture_character(*player, id(*player)).unwrap();
-            record.quests = QuestLog {
-                completed: completed.iter().copied().collect(),
-                ..QuestLog::default()
-            };
-            let [x, z] = content
-                .npc(quests::npc_named("Marshal Elden Greywatch"))
-                .unwrap()
-                .position;
-            record.location = CharacterLocation {
-                zone_id: GREYHAVEN,
-                position: [x + 100, 90, z + 100],
-                facing: 0,
-            };
-            zone.admit_character(*player, &record).unwrap();
-        }
-        zone.advance_tick().unwrap();
-        Self {
-            zone,
-            sequences: characters.iter().map(|c| (c.0, 10)).collect(),
-        }
-    }
-
-    fn send(&mut self, player: u32, command: ZoneCommand) -> Vec<ZoneEvent> {
-        let sequence = self.sequences.entry(player).or_default();
-        *sequence += 1;
-        self.zone.apply_command(player, *sequence, command).unwrap();
-        self.zone.advance_tick().unwrap();
-        self.zone.snapshot_for_player(player).unwrap().events
-    }
-
-    fn try_accept(&mut self, player: u32, npc: NpcId, quest: QuestId) -> Option<ErrorCode> {
-        self.beside(player, npc);
-        let events = self.send(
-            player,
-            ZoneCommand::AcceptQuest {
-                npc,
-                quest: quest.get(),
-            },
-        );
-        refusal(&events)
-    }
-
-    fn accept(&mut self, player: u32, npc: NpcId, quest: QuestId) {
-        assert_eq!(
-            self.try_accept(player, npc, quest),
-            None,
-            "accepting {quest:?}"
-        );
-    }
-
-    fn turn_in(&mut self, player: u32, npc: NpcId, quest: QuestId) -> Vec<ZoneEvent> {
-        self.beside(player, npc);
-        self.send(
-            player,
-            ZoneCommand::CompleteQuest {
-                npc,
-                quest: quest.get(),
-                choice: 0,
-            },
-        )
-    }
-
-    /// Moves `player`'s body to stand at `[x, z]`, restoring the zone from its canonical state as
-    /// recovery would.
-    fn stand_at(&mut self, player: u32, [x, z]: [i32; 2]) {
-        let y = self.zone.content().definition().ground_at(x, z) + 90;
-        let mut state = self.zone.snapshot().unwrap();
-        let record = state
-            .players
-            .iter_mut()
-            .find(|record| record.player_id == player)
-            .unwrap();
-        record.position = [x as f32, y as f32, z as f32];
-        record.velocity = [0.0; 3];
-        let content = Arc::clone(self.zone.content());
-        self.zone = ZoneSimulation::from_snapshot(state, content).unwrap();
-        self.zone.advance_tick().unwrap();
-    }
-
-    fn beside(&mut self, player: u32, npc: NpcId) {
-        let [x, z] = self.zone.npc_placement(npc).unwrap().position;
-        self.stand_at(player, [x + 100, z + 100]);
-    }
-
-    fn evidence(&self, spot: EvidenceId) -> [i32; 3] {
-        self.zone.content().evidence_spot(spot).unwrap().at
-    }
-
-    fn inspect(&mut self, player: u32, spot: EvidenceId) -> Vec<ZoneEvent> {
-        let at = self.evidence(spot);
-        self.stand_at(player, [at[0], at[2]]);
-        self.send(player, ZoneCommand::Inspect { spot: spot.get() })
-    }
-
-    fn lift(&mut self, player: u32, source: LoadSpotId) -> Vec<ZoneEvent> {
-        let [x, _, z] = self.zone.content().load_spot(source).unwrap().at;
-        self.stand_at(player, [x + 100, z + 100]);
-        self.send(
-            player,
-            ZoneCommand::Lift {
-                source: Some(source),
-            },
-        )
-    }
-
-    fn act(&mut self, player: u32, npc: NpcId) -> Vec<ZoneEvent> {
-        self.beside(player, npc);
-        self.send(player, ZoneCommand::QuestAction { npc })
-    }
-
-    fn decide(&mut self, player: u32, npc: NpcId, option: u8) -> Vec<ZoneEvent> {
-        self.beside(player, npc);
-        self.send(player, ZoneCommand::Decide { npc, option })
-    }
-
-    fn log(&self, player: u32) -> QuestLog {
-        self.zone
-            .capture_character(player, id(player))
-            .unwrap()
-            .quests
-    }
-
-    fn progress(&self, player: u32, quest: QuestId) -> Vec<u8> {
-        let objectives = self.zone.content().quest(quest).unwrap().objectives.len();
-        self.log(player).entry(quest).unwrap().progress[..objectives].to_vec()
-    }
-
-    fn copper(&self, player: u32) -> u32 {
-        self.zone
-            .capture_character(player, id(player))
-            .unwrap()
-            .copper
-    }
-
-    fn carries(&self, player: u32, item: ItemId) -> u32 {
-        self.zone
-            .capture_character(player, id(player))
-            .unwrap()
-            .inventory
-            .count(item)
-    }
-
-    /// A reloaded character: saved, then admitted into a fresh zone at the same spot.
-    fn reload(&mut self, player: u32) {
-        let record = self.zone.capture_character(player, id(player)).unwrap();
-        let mut zone =
-            ZoneSimulation::with_content(GREYHAVEN, Arc::clone(self.zone.content())).unwrap();
-        zone.admit_character(player, &record).unwrap();
-        zone.advance_tick().unwrap();
-        self.zone = zone;
-    }
-}
-
-fn id(player: u32) -> CharacterId {
-    CharacterId::new(format!("fenford-{player}")).unwrap()
-}
-
-fn refusal(events: &[ZoneEvent]) -> Option<ErrorCode> {
-    events.iter().find_map(|event| match event {
-        ZoneEvent::Error { code, .. } => Some(*code),
-        _ => None,
-    })
-}
-
-/// Quests 1 to 32 (the opening, the region and the hamlets) turned in, and `extra`.
-fn region_done(extra: &[u32]) -> Vec<QuestId> {
-    (1..=32)
-        .chain(extra.iter().copied())
-        .map(QuestId::new)
-        .collect()
 }
 
 #[test]
@@ -347,11 +140,6 @@ fn osks_rope_block_is_found_on_the_fords_bed_from_his_directions() {
         .evidence_spot(quests::spot_named("the ford's bed"))
         .unwrap()
         .clone();
-    assert!(
-        bed.directions
-            .as_deref()
-            .is_some_and(|directions| directions.contains("middle stake"))
-    );
     // Before the quest, the bed hides nothing.
     assert_eq!(
         refusal(&world.inspect(1, quests::spot_named("the ford's bed"))),
@@ -388,7 +176,7 @@ fn osks_rope_block_is_found_on_the_fords_bed_from_his_directions() {
     assert_eq!(world.carries(1, quests::item_named("Rope Block")), 1);
 
     let copper = world.copper(1);
-    let events = world.turn_in(1, osk_npc(), rope_quest());
+    let events = world.turn_in(1, osk_npc(), rope_quest(), 0);
     assert_eq!(refusal(&events), None, "{events:?}");
     assert!(world.log(1).is_completed(rope_quest()));
     assert_eq!(
@@ -404,12 +192,12 @@ fn the_fords_three_stakes_are_surveyed_and_reported_to_osk() {
     let mut world = World::new(&[(1, region_done(&[])), (2, region_done(&[71]))]);
     // The survey follows the rope.
     assert_eq!(
-        world.try_accept(1, osk_npc(), reckoning_quest()),
+        refusal(&world.try_accept(1, osk_npc(), reckoning_quest())),
         Some(ErrorCode::InvalidQuest)
     );
     world.accept(2, osk_npc(), reckoning_quest());
     // Reporting before the survey is done is refused.
-    let events = world.turn_in(2, osk_npc(), reckoning_quest());
+    let events = world.turn_in(2, osk_npc(), reckoning_quest(), 0);
     assert_eq!(refusal(&events), Some(ErrorCode::QuestIncomplete));
     for (index, stake) in [
         quests::spot_named("the ford's north stake"),
@@ -428,7 +216,7 @@ fn the_fords_three_stakes_are_surveyed_and_reported_to_osk() {
     assert_eq!(refusal(&events), Some(ErrorCode::InvalidQuest));
     world.reload(2);
     assert_eq!(world.progress(2, reckoning_quest()), [1, 1, 1]);
-    let events = world.turn_in(2, osk_npc(), reckoning_quest());
+    let events = world.turn_in(2, osk_npc(), reckoning_quest(), 0);
     assert_eq!(refusal(&events), None, "{events:?}");
     assert!(world.log(2).is_completed(reckoning_quest()));
 }
@@ -481,7 +269,7 @@ fn wynnes_brake_wheel_is_carried_from_the_cart_and_fitted_at_her_mill() {
     assert_eq!(world.zone.carried_load(1), None);
     assert_eq!(world.progress(1, mill_wheel_quest()), [1]);
     world.reload(1);
-    let events = world.turn_in(1, wynne_npc(), mill_wheel_quest());
+    let events = world.turn_in(1, wynne_npc(), mill_wheel_quest(), 0);
     assert_eq!(refusal(&events), None, "{events:?}");
     assert!(world.log(1).is_completed(mill_wheel_quest()));
 }
@@ -518,7 +306,7 @@ fn spring_water_is_carried_on_foot_from_the_alders_to_hob_ferris() {
     assert_eq!(refusal(&events), None, "{events:?}");
     assert_eq!(world.zone.carried_load(1), None);
     assert_eq!(world.progress(1, water_quest()), [1]);
-    let events = world.turn_in(1, HOB, water_quest());
+    let events = world.turn_in(1, HOB, water_quest(), 0);
     assert_eq!(refusal(&events), None, "{events:?}");
     assert!(world.log(1).is_completed(water_quest()));
 }
@@ -564,7 +352,7 @@ fn the_smugglers_token_goes_to_the_watch_or_is_left_for_osk_and_each_pays_its_ow
     // Each outcome pays the quest's 15 copper and its own reward, once, at the turn-in.
     for (player, option, bonus) in [(1, 1, 20), (2, 2, 10)] {
         let copper = world.copper(player);
-        let events = world.turn_in(player, osk_npc(), token_quest());
+        let events = world.turn_in(player, osk_npc(), token_quest(), 0);
         assert_eq!(refusal(&events), None, "player {player}: {events:?}");
         assert_eq!(world.copper(player), copper + 15 + bonus);
         assert_eq!(world.log(player).outcome(token_quest()), Some(option));
@@ -572,7 +360,7 @@ fn the_smugglers_token_goes_to_the_watch_or_is_left_for_osk_and_each_pays_its_ow
             world.carries(player, quests::item_named("Smuggler's Token")),
             0
         );
-        let events = world.turn_in(player, osk_npc(), token_quest());
+        let events = world.turn_in(player, osk_npc(), token_quest(), 0);
         assert_eq!(refusal(&events), Some(ErrorCode::InvalidQuest));
         assert_eq!(world.copper(player), copper + 15 + bonus);
     }

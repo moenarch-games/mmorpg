@@ -19,7 +19,6 @@ jsonwebtoken = { version = "=12.0.0", default-features = false, features = ["aws
 # Moenarch sessions, verified with the account service over its private plain-HTTP listener
 # (ADR 0021), with the HTTP/1 client of the hyper axum already links.
 http-body-util = "=0.1.5"
-hyper = { version = "=1.13.0", default-features = false, features = ["client", "http1"] }
 hyper-util = { version = "=0.1.21", default-features = false, features = ["client-legacy", "http1", "tokio"] }
 # Reviewer decisions and comments posted to the linked GitHub issue or pull request (#1669), over
 # HTTPS with the bundled web PKI roots, so the host needs no system certificate store.

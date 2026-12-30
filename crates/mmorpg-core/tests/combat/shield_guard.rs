@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use mmorpg_core::{
     CREATURE_TURN_PER_TICK, CanonicalZoneSnapshot, CreatureBehaviour, CreatureId, EntityRef,
-    FLANK_FRONT_HALF_ARC, ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
+    FLANK_FRONT_HALF_ARC, ZoneAreas, ZoneContent, ZoneEvent, ZoneSimulation,
 };
 use support::arena::{self, WOLF};
 
@@ -80,21 +80,9 @@ struct Fight {
 /// A level-1 Warden standing at `at` swings at the shield-bearer whenever it may, for 6 s.
 fn fight(at: [f32; 2]) -> Fight {
     let content = content();
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
-    zone.add_player(1).unwrap();
-    zone.apply_command(
-        1,
-        1,
-        ZoneCommand::ChooseClass {
-            class: WARDEN,
-            sex: 0,
-        },
-    )
-    .unwrap();
-    zone.advance_tick().unwrap();
-    let mut state = zone.snapshot().unwrap();
-    state.players[0].position = [at[0], 90.0, at[1]];
-    let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
+    let mut zone = support::classes::hero(&content, WARDEN, 1, |state| {
+        state.players[0].position = [at[0], 90.0, at[1]];
+    });
     let target = EntityRef::Creature(SHIELD_BEARER);
     let shield_bearer = |zone: &ZoneSimulation| {
         zone.snapshot()

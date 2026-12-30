@@ -95,12 +95,6 @@ impl Timeline {
         ease(span(self.title[0], self.title[1], ms))
     }
 
-    /// The splash's opacity at `ms`: whole until the hold ends, then fading to 0.
-    #[must_use]
-    pub fn opacity(&self, ms: u32) -> f32 {
-        1.0 - span(self.hold, self.hold + self.fade, ms)
-    }
-
     /// When the splash is gone.
     #[must_use]
     pub const fn end(&self) -> u32 {
@@ -204,13 +198,11 @@ mod tests {
     }
 
     #[test]
-    fn the_timeline_draws_then_holds_then_fades() {
+    fn the_timeline_draws_ring_then_gem() {
         let timeline = Logo::shared().timeline_ms;
         assert_eq!(timeline.progress(Phase::Ring, 0), 0.0);
         assert_eq!(timeline.progress(Phase::Ring, timeline.ring[1]), 1.0);
         assert!(timeline.progress(Phase::Gem, timeline.land[0]) == 0.0);
-        assert_eq!(timeline.opacity(timeline.hold), 1.0);
-        assert_eq!(timeline.opacity(timeline.end()), 0.0);
     }
 
     #[test]

@@ -235,11 +235,6 @@ fn aura(ability: AbilityId, amount: u16) -> Aura {
     }
 }
 
-/// A root from anyone's Frost Nova.
-fn rooted() -> Aura {
-    aura(ids::FROST_NOVA, 0)
-}
-
 #[test]
 fn shield_bash_and_gouge_leave_the_target_exposed_and_exposed_takes_more_from_anyone() {
     for (class, ability) in [(WARDEN, ids::SHIELD_BASH), (ROGUE, ids::GOUGE)] {
@@ -329,7 +324,11 @@ fn chain_lightning_jumps_once_more_from_a_rooted_target() {
             .count()
     };
     assert_eq!(chain(&[]), 3, "the target and two jumps");
-    assert_eq!(chain(&[rooted()]), 4, "a root conducts one more");
+    assert_eq!(
+        chain(&[aura(ids::FROST_NOVA, 0)]),
+        4,
+        "a root conducts one more"
+    );
 }
 
 #[test]

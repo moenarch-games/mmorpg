@@ -27,7 +27,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-from harness import DIST, GPU_FLAGS, serve_dist
+from harness import GPU_FLAGS, frames, serve_dist
 
 GPU_ARGS = GPU_FLAGS(angle="gl")
 # web/src/world/environment.ts: one zone day, and presentation time 0 is noon.
@@ -42,13 +42,6 @@ def presentation_seconds(hour: float) -> float:
     return (hour - 12.0) % 24.0 / 24.0 * DAY_SECONDS
 
 
-def frames(page, count):
-    page.evaluate("""count => new Promise(resolve => {
-      function next() { if (--count <= 0) resolve(); else requestAnimationFrame(next); }
-      requestAnimationFrame(next);
-    })""", count)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("views", type=Path, help="views.json from greyhaven_lighting_shots")
@@ -60,8 +53,6 @@ def main():
     width, height = manifest["size"]
     shots = [shot for shot in manifest["shots"] if not args.only or shot["name"] in args.only]
 
-    if not (DIST / "index.html").is_file():
-        raise SystemExit("Build the production web bundle first (cd web && bun run build).")
     server = serve_dist()
     args.out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as playwright:

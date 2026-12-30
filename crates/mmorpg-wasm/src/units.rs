@@ -70,8 +70,6 @@ pub struct Units {
     audio_strings: String,
     /// Confirmed impacts of the projections pushed since the page last took them.
     impacts: VecDeque<[u32; 3]>,
-    /// The look the page is editing (#1371), drawn on the viewer instead of the projected one.
-    viewer_look: Option<mmorpg_core::AppearanceView>,
 }
 
 /// The unit a page names by its kind code (0 player, 1 creature, 2 npc, 3 minion) and id.
@@ -118,25 +116,7 @@ impl Units {
             audio_ops: Vec::new(),
             audio_strings: String::new(),
             impacts: VecDeque::new(),
-            viewer_look: None,
         }
-    }
-
-    /// Draws `look` on the viewer while the page edits it (#1371); `None` draws the projected
-    /// look again.
-    pub fn set_viewer_look(&mut self, look: Option<mmorpg_core::Appearance>) {
-        self.viewer_look = look.map(|look| look.view());
-    }
-
-    /// The viewer's own look in the latest projection (#1371), `None` before its looks sheet.
-    #[must_use]
-    pub fn own_look(&self) -> Option<mmorpg_core::AppearanceView> {
-        let snapshot = self.latest.as_ref()?;
-        snapshot
-            .looks
-            .binary_search_by_key(&self.player_id, |look| look.player)
-            .ok()
-            .map(|at| snapshot.looks[at].look)
     }
 
     /// An imported model finished loading; `clips` is its `[[name, seconds], …]` JSON.
@@ -414,15 +394,13 @@ impl Units {
         seconds: f64,
         dt: f64,
         reduced_motion: bool,
-        bar_yaw: f32,
         choice: u32,
         headwear: &str,
         preview_yaw: f32,
     ) -> Result<(), String> {
-        let mut viewer = viewer(choice, headwear, preview_yaw)?;
-        viewer.look = self.viewer_look;
+        let viewer = viewer(choice, headwear, preview_yaw)?;
         self.interpolate(elapsed_ticks, own_body, seconds)?;
-        let frame = self.present(viewer, seconds, dt, reduced_motion, bar_yaw)?;
+        let frame = self.present(viewer, seconds, dt, reduced_motion)?;
         self.write(&frame);
         Ok(())
     }
@@ -450,7 +428,6 @@ impl Units {
             seconds,
             dt: 0.,
             reduced_motion,
-            bar_yaw: 0.,
         });
         self.write(&frame);
         Ok(())
@@ -469,15 +446,13 @@ impl Units {
         seconds: f64,
         dt: f64,
         reduced_motion: bool,
-        bar_yaw: f32,
         choice: u32,
         headwear: &str,
         preview_yaw: f32,
     ) -> Result<(), String> {
-        let mut viewer = viewer(choice, headwear, preview_yaw)?;
-        viewer.look = self.viewer_look;
+        let viewer = viewer(choice, headwear, preview_yaw)?;
         self.sample(units)?;
-        let frame = self.present(viewer, seconds, dt, reduced_motion, bar_yaw)?;
+        let frame = self.present(viewer, seconds, dt, reduced_motion)?;
         self.write(&frame);
         Ok(())
     }
@@ -588,7 +563,6 @@ impl Units {
         seconds: f64,
         dt: f64,
         reduced_motion: bool,
-        bar_yaw: f32,
     ) -> Result<UnitFrame, String> {
         let snapshot = self.latest.as_ref().ok_or("no projection yet")?;
         Ok(self.presenter.frame(&FrameInput {
@@ -598,7 +572,6 @@ impl Units {
             seconds,
             dt,
             reduced_motion,
-            bar_yaw,
         }))
     }
 

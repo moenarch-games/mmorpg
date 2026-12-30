@@ -234,21 +234,27 @@ def asset_grip(entry):
     return None
 
 
-def kit_assets(value):
-    """Every entry with a `collisionMesh`, or else `collisionProxies` boxes, by key, wherever
-    the descriptor lists it, with the grip it declares."""
-    found = {}
+def entries(value):
+    """Every object with a `key`, wherever the descriptor lists it, a parent before its children."""
     if isinstance(value, dict):
-        key = value.get('key')
-        if isinstance(key, str) and isinstance(value.get('collisionMesh'), dict):
-            found[key] = (value['collisionMesh'], asset_grip(value))
-        elif isinstance(key, str) and isinstance(value.get('collisionProxies'), list):
-            found[key] = (boxes_mesh(value['collisionProxies']), asset_grip(value))
-        for child in value.values():
-            found.update(kit_assets(child))
-    elif isinstance(value, list):
-        for child in value:
-            found.update(kit_assets(child))
+        if isinstance(value.get('key'), str):
+            yield value
+        value = value.values()
+    elif not isinstance(value, list):
+        return
+    for child in value:
+        yield from entries(child)
+
+
+def kit_assets(value):
+    """Every entry with a `collisionMesh`, or else `collisionProxies` boxes, by key, with the grip
+    it declares."""
+    found = {}
+    for entry in entries(value):
+        if isinstance(entry.get('collisionMesh'), dict):
+            found[entry['key']] = (entry['collisionMesh'], asset_grip(entry))
+        elif isinstance(entry.get('collisionProxies'), list):
+            found[entry['key']] = (boxes_mesh(entry['collisionProxies']), asset_grip(entry))
     return found
 
 
@@ -402,20 +408,8 @@ def settlement_props():
     bundle, name = KITS['settlement.props.']
     kit, digest = descriptor(bundle, name)
     sources = {name: {'descriptor': digest, 'bundle': release(bundle)}}
-    assets = {}
-
-    def collect(value):
-        if isinstance(value, dict):
-            key = value.get('key')
-            if isinstance(key, str) and isinstance(value.get('collisionProxies'), list):
-                assets[key] = value['collisionProxies']
-            for child in value.values():
-                collect(child)
-        elif isinstance(value, list):
-            for child in value:
-                collect(child)
-
-    collect(kit)
+    assets = {entry['key']: entry['collisionProxies'] for entry in entries(kit)
+              if isinstance(entry.get('collisionProxies'), list)}
     lines = header('settlement-props', sources) + ['"assets":{']
     for a, (key, proxies) in enumerate(sorted(assets.items())):
         parts = []
@@ -604,8 +598,7 @@ def fort(sources):
             shape = hull(points)
             if shape is None or thin(shape[0]):
                 continue
-            low = [min(v[i] for v in shape[0]) for i in range(3)]
-            high = [max(v[i] for v in shape[0]) for i in range(3)]
+            low, high = extents(shape[0])
             centre = [(low[i] + high[i]) / 2 for i in range(3)]
             # The smallest region the whole object fits in, else the smallest its centre lies in.
             body = next((b for b in bodies if all(
@@ -711,22 +704,15 @@ def kit_structure(structure, kits, sources):
 
 
 def aid_proxies(value):
-    """Every climbing aid piece's solid and `climbable` collision proxies, by key, wherever the
-    descriptor lists it, with the height its climb tops out at (`climb.topOut.parapetTop`) or
+    """Every climbing aid piece's solid and `climbable` collision proxies, by key, with the height its climb tops out at (`climb.topOut.parapetTop`) or
     `None`: the entries that declare how they are climbed (`climb.grip`)."""
     found = {}
-    if isinstance(value, dict):
-        key = value.get('key')
-        climb = value.get('climb')
-        if isinstance(key, str) and isinstance(climb, dict) and climb.get('grip') in GRIPS:
-            proxies = [proxy for proxy in value.get('collisionProxies') or []
+    for entry in entries(value):
+        climb = entry.get('climb')
+        if isinstance(climb, dict) and climb.get('grip') in GRIPS:
+            proxies = [proxy for proxy in entry.get('collisionProxies') or []
                        if proxy.get('tag') in ('solid', 'climbable')]
-            found[key] = (proxies, (climb.get('topOut') or {}).get('parapetTop'))
-        for child in value.values():
-            found.update(aid_proxies(child))
-    elif isinstance(value, list):
-        for child in value:
-            found.update(aid_proxies(child))
+            found[entry['key']] = (proxies, (climb.get('topOut') or {}).get('parapetTop'))
     return found
 
 

@@ -11,7 +11,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const CRATE = "mmorpg-wasm";
@@ -107,15 +107,6 @@ function cargoTargetDirectory(): string {
   return metadata.target_directory;
 }
 
-/** Deletes only a path strictly inside `web/src/generated`. */
-function removeGenerated(path: string): void {
-  const inside = relative(generatedRoot, path);
-  if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) {
-    throw new Error(`Refusing to delete ${path} outside ${generatedRoot}.`);
-  }
-  rmSync(path, { recursive: true, force: true });
-}
-
 /** Builds the release WASM module of `crate` and returns its generated bindings directory. */
 function buildModule(crate: string, features: string[] = []): string {
   const artifact = crate.replaceAll("-", "_");
@@ -131,13 +122,13 @@ function buildModule(crate: string, features: string[] = []): string {
   }
   mkdirSync(generatedRoot, { recursive: true });
   const staging = join(generatedRoot, `.${crate}-${process.pid}`);
-  removeGenerated(staging);
+  rmSync(staging, { recursive: true, force: true });
   try {
     run(bindgenCli, ["--target", "web", "--out-name", artifact, "--out-dir", staging, wasm], TOOL_TIMEOUT_MS);
-    removeGenerated(generated);
+    rmSync(generated, { recursive: true, force: true });
     renameSync(staging, generated);
   } finally {
-    removeGenerated(staging);
+    rmSync(staging, { recursive: true, force: true });
   }
   return generated;
 }

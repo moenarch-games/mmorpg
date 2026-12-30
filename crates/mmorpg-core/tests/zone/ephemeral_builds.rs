@@ -82,7 +82,7 @@ fn temporary_lives_cannot_overwrite_or_import_durable_progress() {
         .capture_character(1, CharacterId::new("existing-ranger").unwrap())
         .unwrap();
     let original = record.clone();
-    let build = EphemeralCharacterBuild::from_character(&record);
+    let build = EphemeralCharacterBuild::new(record.class, *record.equipment.slots()).unwrap();
     let mut temporary = ZoneSimulation::with_content(ZoneId::new(100), content()).unwrap();
     temporary.admit_ephemeral(1, &build).unwrap();
     assert_eq!(build.class(), record.class);

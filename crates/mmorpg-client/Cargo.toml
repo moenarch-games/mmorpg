@@ -12,7 +12,6 @@ image = { version = "=0.25.10", default-features = false, features = ["png", "jp
 # Transcodes the KTX2 (Basis Universal) ground textures (asset-tooling#475); pure Rust.
 basisu = "=0.1.0"
 serde_json = "=1.0.154"
-sha2 = "=0.11.1"
 serde = { version = "=1.0.229", features = ["derive"] }
 gltf = { version = "=1.4.1", default-features = false, features = ["import", "utils", "names", "extras"] }
 mmorpg-core.workspace = true
@@ -23,7 +22,7 @@ mmorpg-presentation.workspace = true
 mmorpg-client-model.workspace = true
 wgpu = "=30.0.1"
 egui = { version = "=0.37.0", default-features = false, features = ["default_fonts"] }
-bytemuck = { version = "=1.25.2", features = ["derive"] }
+bytemuck = "=1.25.2"
 # Lighting and rendering (#529): sun/moon, sky, cascaded shadows, sky ambient light, fog and
 # point lights, measured against Bevy in its own repository.
 render-engine = { git = "https://github.com/moritzbrantner/render-engine.git", branch = "main" }
@@ -37,7 +36,7 @@ web-time = "=1.1.0"
 rustc-hash = "=2.1.3"
 
 # The desktop application: window, input, audio, network, settings, identity and the host it can
-# run. The browser spike (#1291) builds only the presentation and rendering modules (`lib.rs`).
+# run. The browser (`mmorpg-webgpu`) builds only the presentation and rendering modules (`lib.rs`).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # Browser-based desktop sign-in for account worlds (ADR 0017).
 openidconnect = { version = "=4.1.0", default-features = false, features = ["reqwest", "timing-resistant-secret-traits"] }
@@ -50,7 +49,6 @@ ring = "=0.17.14"
 tempfile = "=3.27.0"
 settings-presentation = { git = "https://github.com/moritzbrantner/settings.git", branch = "main" }
 settings-core = { git = "https://github.com/moritzbrantner/settings.git", branch = "main" }
-settings-adapters = { git = "https://github.com/moritzbrantner/settings.git", branch = "main" }
 # The shared audio director on kira (#447); Linux builds need ALSA headers (libasound2-dev).
 game-audio = { git = "https://github.com/moritzbrantner/game-audio.git", branch = "main", features = ["kira"] }
 # Decodes the EXT_meshopt_compression views of the Ranger downloads (#866): meshoptimizer's own decoder.
@@ -85,7 +83,6 @@ web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
 fetched-bundles = []
 
 [build-dependencies]
-sha2 = "=0.11.1"
 serde_json = "=1.0.154"
 
 [dev-dependencies]

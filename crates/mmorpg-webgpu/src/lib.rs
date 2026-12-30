@@ -313,7 +313,6 @@ impl WorldRenderer {
     }
 
     /// The next animation frame's camera (metres, degrees) and optional predicted viewer pose.
-    #[allow(clippy::too_many_arguments)]
     pub fn frame(
         &self,
         eye_x: f32,
@@ -478,8 +477,6 @@ impl WorldRenderer {
                 "buildMs": status.build_ms,
                 "renderMs": status.render_ms,
                 "entry": {
-                    "sceneryMs": status.entry.scenery_ms,
-                    "sceneMs": status.entry.scene_ms,
                     "presentationMs": status.entry.presentation_ms,
                     "uploadBuildMs": status.entry.upload_build_ms,
                     "uploadMs": status.entry.upload_ms,

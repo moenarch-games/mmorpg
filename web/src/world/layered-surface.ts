@@ -10,7 +10,6 @@ export type LayeredSurface = {
   /** The bundle entry holding the shared library's materials. */
   library: string;
   layers: Record<"limestone" | "moss" | "soil", { material: string; tileMetres: number }>;
-  weathering: string;
   moss: number;
   cavity: number;
   mossRamp: number;

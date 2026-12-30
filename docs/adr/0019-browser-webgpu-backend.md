@@ -34,11 +34,11 @@ A lost WebGPU device is recovered by `render-engine-web` onto a new one, and the
 - The character screen prepares the selected location in slices. The WebGPU module can reuse the scenery worker's terrain grids, weights and scene identity. The page's texture worker converts requested character and ground textures. Entry and the WebGPU picker share the main thread and fitted player caches. [Cold-entry timings and matched views](../PRESENTATION_WORKLOADS.md#static-webgpu-art-by-area-and-detail-level-1480).
 - Every piece of unit art has two states in the native presentation, at hand or not, and every cache of it must keep only whole results. A new reader of an optional bundle that forgets to ask first panics on the page; `tests/presentation/streamed_art.rs` runs the presentation as such a page and fails the same way.
 - `wasm-bindgen` moves to 0.2.130, the version `render-engine-web` requires; the `maps` dependency moves with it, because CI builds it with the CLI at this repository's locked version.
-- `mmorpg-webgpu-spike` remains the measurement page of #1291, still embedding its files.
+- `mmorpg-webgpu-spike`, the measurement page of #1291, first stayed beside this backend. It was removed once its question was answered (owner decision 2026-12-28, #2024); `scripts/profile-browser.py --renderer webgpu` measures the shipped world. The spike's numbers stay in [PRESENTATION_WORKLOADS.md](../PRESENTATION_WORKLOADS.md).
 
 ## Alternatives not taken
 
 - **three.js's WebGPU renderer.** It would need render-engine's lighting ported a third time (TSL), and would not reuse the native presentation, which is what #1291 measured.
 - **render-engine on wgpu's WebGL 2 backend as the fallback.** It cannot run there (storage buffers, compute, cube-array and multisampled depth textures; render-engine's `docs/webgl2-fallback.md`).
 - **One module for the zone host and the renderer.** Every WebGL 2 visitor would download the renderer; the projection hand-over would be free, but it costs about a tenth of a millisecond a tick as it is.
-- **Embedding the assets** as the spike does: a 341 MB module nobody could load.
+- **Embedding the assets** as the spike did: a 341 MB module nobody could load.

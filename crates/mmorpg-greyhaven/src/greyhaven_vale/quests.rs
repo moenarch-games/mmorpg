@@ -22,10 +22,10 @@ use std::sync::LazyLock;
 use serde::Deserialize;
 use strum::VariantArray;
 
-use super::files::content_files;
 use super::items::Catalog;
 use mmorpg_core::apprenticeship::{self, Drill};
 use mmorpg_core::authoring::Entries;
+use mmorpg_core::content_files;
 use mmorpg_core::content_sources::{self as sources, File, Note, Sources, shape};
 use mmorpg_core::{
     AidChore, AreaId, Confrontation, CreatureId, CreatureTemplate, CreatureTemplateId,
@@ -140,7 +140,7 @@ pub fn hooks() -> Vec<(String, QuestObjective)> {
 }
 
 /// One file per chain; the stem names it.
-const FILES: [(&str, &str); 13] = content_files!("quests":
+const FILES: [(&str, &str); 13] = content_files!("greyhaven/quests":
     "barrowdown", "fenford", "greyfang-watch", "hildas-cart", "lises-fold", "millbrook-farm",
     "southwood-hunt", "the-apprenticeship", "the-greyhaven-chain", "the-hamlets",
     "the-marshals-tasks", "the-sunken-shrine", "westmere-tarn",
@@ -459,13 +459,7 @@ pub(crate) struct Parsed {
 fn classes(names: Vec<String>) -> Result<Vec<PlayerClass>, String> {
     names
         .into_iter()
-        .map(|name| {
-            PlayerClass::VARIANTS
-                .iter()
-                .copied()
-                .find(|class| class.name() == name)
-                .ok_or_else(|| format!("unknown class {name}"))
-        })
+        .map(|name| PlayerClass::from_name(&name).ok_or_else(|| format!("unknown class {name}")))
         .collect()
 }
 
@@ -688,9 +682,7 @@ fn parse(
         let file = format!("quests/{stem}.json");
         let source: Source =
             serde_json::from_str(text).map_err(|error| format!("{file}: {error}"))?;
-        if source.version != 1 {
-            return Err(format!("{file}: unknown version {}", source.version));
-        }
+        sources::version(source.version).map_err(|error| format!("{file}: {error}"))?;
         sources.push((file, source));
     }
 
@@ -968,7 +960,7 @@ fn check_handles(parsed: &Parsed, npcs: &[Npc]) -> Result<(), String> {
 
 /// The quest files the loaders read (#1591).
 pub(crate) fn files() -> Vec<File> {
-    File::dir("quests", "quests", &FILES, shape::<Source>)
+    File::dir("greyhaven/quests", "quests", &FILES, shape::<Source>)
 }
 
 /// The quests of `sources`, their names resolved against `templates`, `npcs` and `catalog`.
@@ -978,7 +970,12 @@ pub(crate) fn load(
     npcs: &[Npc],
     catalog: &Catalog,
 ) -> Result<Parsed, String> {
-    parse(&sources.dir("quests", &FILES), templates, npcs, catalog)
+    parse(
+        &sources.dir("greyhaven/quests", &FILES),
+        templates,
+        npcs,
+        catalog,
+    )
 }
 
 #[cfg(test)]
@@ -1016,10 +1013,6 @@ static PARSED: LazyLock<Parsed> = LazyLock::new(|| {
 });
 
 /// Every quest, ordered by ID; the zone validates them when it binds them.
-///
-/// # Panics
-///
-/// When the committed quest files do not load.
 #[must_use]
 pub fn quests() -> Vec<Quest> {
     PARSED.quests.clone()
@@ -1027,40 +1020,24 @@ pub fn quests() -> Vec<Quest> {
 
 /// The evidence the quests' objectives name (#1019), ordered by ID; the world dressing draws each
 /// piece at its spot.
-///
-/// # Panics
-///
-/// When the committed quest files do not load.
 #[must_use]
 pub fn evidence() -> Vec<EvidenceSpot> {
     PARSED.evidence.clone()
 }
 
 /// The load sources the quests' deliveries name (#1077), ordered by ID.
-///
-/// # Panics
-///
-/// When the committed quest files do not load.
 #[must_use]
 pub fn loads() -> Vec<LoadSpot> {
     PARSED.loads.clone()
 }
 
 /// How the quests' NPCs regard interviewers (#1019).
-///
-/// # Panics
-///
-/// When the committed quest files do not load.
 #[must_use]
 pub fn attitudes() -> Vec<NpcAttitude> {
     PARSED.attitudes.clone()
 }
 
 /// The NPCs who turn hostile when shown an item or fought over a decision (#1019).
-///
-/// # Panics
-///
-/// When the committed quest files do not load.
 #[must_use]
 pub fn confrontations() -> Vec<Confrontation> {
     PARSED.confrontations.clone()
@@ -1068,10 +1045,6 @@ pub fn confrontations() -> Vec<Confrontation> {
 
 /// The NPCs who leave a character's world after its quest decision (#1019), as the decision
 /// options' `departs` name them.
-///
-/// # Panics
-///
-/// When the committed quest files do not load.
 #[must_use]
 pub fn departures() -> Vec<NpcDeparture> {
     PARSED.departures.clone()
@@ -1152,12 +1125,6 @@ pub fn item_named(name: &str) -> ItemId {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::greyhaven_vale::files::{listed, stems};
-
-    #[test]
-    fn every_chain_file_is_listed() {
-        assert_eq!(stems(&FILES), listed("quests"));
-    }
 
     #[test]
     fn every_hook_is_a_distinct_name() {

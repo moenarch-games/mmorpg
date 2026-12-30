@@ -134,11 +134,7 @@ pub fn member_named<'a>(names: impl IntoIterator<Item = &'a str>, name: &str) ->
 /// The character name to announce, shortened to fit the wire limit.
 #[must_use]
 pub fn announced_name(name: &str) -> Option<String> {
-    let mut end = MAX_PARTY_NAME_BYTES.min(name.len());
-    while !name.is_char_boundary(end) {
-        end -= 1;
-    }
-    let short = name[..end].trim();
+    let short = name[..name.floor_char_boundary(MAX_PARTY_NAME_BYTES)].trim();
     valid_party_name(short).then(|| short.to_owned())
 }
 

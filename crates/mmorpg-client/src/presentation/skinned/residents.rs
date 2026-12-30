@@ -9,8 +9,8 @@
 //! skins and headwear) are simply absent. Presentation only.
 use super::{
     ClipLibrary, Equipment, Model, Plates, Posed, SecondaryPose, appearance, bundle_glb,
-    decode_glb_image, ranger_bundle, ranger_clips, ranger_female_bundle, ranger_file, secondary_of,
-    socket, strings,
+    decode_glb_image, list_of as list, ranger_bundle, ranger_clips, ranger_female_bundle,
+    ranger_file, secondary_of, socket, strings,
 };
 use crate::world::SceneDraw;
 use mmorpg_presentation::units::{
@@ -291,7 +291,7 @@ pub(super) fn look(figure: Figure) -> &'static Value {
     }
 }
 
-fn sockets(figure: Figure) -> &'static Value {
+pub(super) fn sockets(figure: Figure) -> &'static Value {
     static MALE: OnceLock<Value> = OnceLock::new();
     static FEMALE: OnceLock<Value> = OnceLock::new();
     let (cell, path) = match figure {
@@ -324,11 +324,9 @@ pub(super) fn clips(figure: Figure) -> &'static ClipLibrary {
     match figure {
         Figure::Male => ranger_clips(),
         Figure::Female => FEMALE.get_or_init(|| {
-            ClipLibrary::new(
-                ranger_female_bundle::CLIP_FAMILIES,
-                ranger_female_bundle::CLIPS,
-                |path| file(figure, path),
-            )
+            ClipLibrary::new(ranger_female_bundle::CLIP_FAMILIES, |path| {
+                file(figure, path)
+            })
         }),
     }
 }
@@ -342,10 +340,6 @@ pub(super) fn secondary(figure: Figure) -> &'static BTreeMap<String, SecondaryPo
             FEMALE.get_or_init(|| secondary_of(file(figure, ranger_female_bundle::MOTIONS)))
         }
     }
-}
-
-fn list(value: &Value) -> &[Value] {
-    value.as_array().map_or(&[], Vec::as_slice)
 }
 
 /// `[r, g, b, …]` as a linear colour.

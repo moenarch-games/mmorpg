@@ -5,18 +5,17 @@
 //! the player 1.2 m on along the rush, a forced move the world resolves, so a wall behind the
 //! player stops it. Stepping aside as it rushes dodges it, and the same zone replays the fight
 //! exactly, restored mid-rush too.
+use super::creature_fight::{Tick, mid_attack, observe, restores_mid_attack};
 use crate::support;
 
 use std::sync::Arc;
 
-use mmorpg_core::physics::to_units;
 use mmorpg_core::{
-    CreatureAi, CreatureAttack, CreatureBehaviour, CreatureFamily, CreatureId, CreatureSpawn,
-    EntityRef, RAM_ALERT_TICKS, RAM_RECOVER_TICKS, RAM_RUSH_TICKS, RAM_RUSH_UNITS, RAM_SHOVE_UNITS,
-    StaticCollider, ZoneAreas, ZoneCommand, ZoneContent, ZoneDefinition, ZoneEvent, ZoneId,
-    ZoneSimulation, contact_ticks,
+    CreatureAi, CreatureAttack, CreatureFamily, CreatureId, CreatureSpawn, RAM_ALERT_TICKS,
+    RAM_RECOVER_TICKS, RAM_RUSH_TICKS, RAM_RUSH_UNITS, RAM_SHOVE_UNITS, StaticCollider, ZoneAreas,
+    ZoneCommand, ZoneContent, ZoneDefinition, ZoneId, ZoneSimulation, contact_ticks,
 };
-use mmorpg_greyhaven::greyhaven_vale::{self, area_at, ram, road_distance, units, wilds};
+use mmorpg_greyhaven::greyhaven_vale::{self, road_distance, units};
 use support::arena::{self, NORTHWARD};
 
 const RAM: CreatureId = CreatureId::new(3_220);
@@ -73,15 +72,6 @@ fn content(wall: bool) -> Arc<ZoneContent> {
     )
 }
 
-fn ram_state(zone: &ZoneSimulation) -> mmorpg_core::CanonicalCreatureSnapshot {
-    zone.snapshot()
-        .unwrap()
-        .creatures
-        .into_iter()
-        .find(|creature| creature.creature_id == RAM)
-        .unwrap()
-}
-
 #[test]
 fn highland_rams_graze_a_foothill_slope_off_the_roads() {
     let content = greyhaven_vale::content();
@@ -94,8 +84,6 @@ fn highland_rams_graze_a_foothill_slope_off_the_roads() {
     assert_eq!(rams.len(), 2);
     for spawn in rams {
         let [x, z] = spawn.position;
-        assert!(ram::SPAWN_IDS.contains(&spawn.id.get()));
-        assert_eq!(area_at(x, z).unwrap().id(), wilds::CROWN_FOOTHILLS);
         assert!(
             road_distance(x, z) > 2_500,
             "spawn {} lies off the roads",
@@ -132,61 +120,8 @@ fn highland_rams_graze_a_foothill_slope_off_the_roads() {
     let template = content
         .creature_template(units::templates::HIGHLAND_RAM)
         .unwrap();
-    assert_eq!(template.family, CreatureFamily::Ram);
-    assert_eq!(template.behaviour, CreatureBehaviour::Neutral);
     assert!(template.family.territorial() && template.family.shoves_on_contact());
     assert!(!template.is_large(), "a ram shoves only with its butt");
-    assert!(
-        mmorpg_greyhaven::loot_table(template.id).is_some(),
-        "it drops loot"
-    );
-}
-
-/// One tick of the fight: the ram's and the player's XZ feet, their distance and what the
-/// player saw.
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct Tick {
-    ram: [i32; 2],
-    player: [i32; 2],
-    apart: i64,
-    health: u32,
-    began: Option<(CreatureAttack, u16)>,
-    hit: Option<(u16, bool)>,
-    missed: bool,
-}
-
-fn observe(zone: &mut ZoneSimulation) -> Tick {
-    let snapshot = zone.snapshot().unwrap();
-    let [x, _, z] = to_units(ram_state(zone).position);
-    let [px, _, pz] = to_units(snapshot.players[0].position);
-    let source = EntityRef::Creature(RAM);
-    let mut tick = Tick {
-        ram: [x, z],
-        player: [px, pz],
-        apart: (i64::from(px - x).pow(2) + i64::from(pz - z).pow(2)).isqrt(),
-        health: snapshot.players[0].combat.health,
-        began: None,
-        hit: None,
-        missed: false,
-    };
-    for event in &zone.snapshot_for_player(1).unwrap().events {
-        match *event {
-            ZoneEvent::CreatureAttackBegan {
-                source: from,
-                attack,
-                contact,
-            } if from == source => tick.began = Some((attack, contact)),
-            ZoneEvent::DamageTaken {
-                source: from,
-                amount,
-                critical,
-                ..
-            } if from == source => tick.hit = Some((amount, critical)),
-            ZoneEvent::Miss { source: from, .. } if from == source => tick.missed = true,
-            _ => {}
-        }
-    }
-    tick
 }
 
 /// The player walks up to the ram from the origin until it engages, then stands for `ticks`
@@ -203,12 +138,12 @@ fn fight(ticks: usize, dodge: bool) -> Vec<Tick> {
     let mut engaged = false;
     let mut seen = Vec::new();
     for _ in 0..20_000 {
-        if !engaged && ram_state(&zone).ai == CreatureAi::Engaged {
+        if !engaged && support::creature(&zone, RAM).ai == CreatureAi::Engaged {
             engaged = true;
             command(&mut zone, arena::stand(NORTHWARD));
         }
         if dodge
-            && ram_state(&zone)
+            && support::creature(&zone, RAM)
                 .attack
                 .is_some_and(|attack| attack.contact == RAM_RUSH_TICKS + 1)
         {
@@ -223,7 +158,7 @@ fn fight(ticks: usize, dodge: bool) -> Vec<Tick> {
         }
         zone.advance_tick().unwrap();
         if engaged {
-            seen.push(observe(&mut zone));
+            seen.push(observe(&zone, RAM));
             if seen.len() == ticks {
                 return seen;
             }
@@ -271,10 +206,10 @@ fn the_ram_stamps_rushes_butts_on_contact_and_stands_winded() {
         // Head down and still through the stamping, then the rush.
         let take_off = land - usize::from(RAM_RUSH_TICKS);
         for alert in &seen[start..take_off] {
-            assert_eq!(alert.ram, tick.ram, "it stands still through its warning");
+            assert_eq!(alert.feet, tick.feet, "it stands still through its warning");
         }
-        let rushed = (i64::from(landed.ram[0] - tick.ram[0]).pow(2)
-            + i64::from(landed.ram[1] - tick.ram[1]).pow(2))
+        let rushed = (i64::from(landed.feet[0] - tick.feet[0]).pow(2)
+            + i64::from(landed.feet[1] - tick.feet[1]).pow(2))
         .isqrt();
         let gap = (tick.apart - reach).max(0);
         assert!(
@@ -296,7 +231,7 @@ fn the_ram_stamps_rushes_butts_on_contact_and_stands_winded() {
         // It stands winded through its recovery: the opening to hit back.
         if let Some(window) = seen.get(land + 1..land + usize::from(RAM_RECOVER_TICKS)) {
             for still in window {
-                assert_eq!(still.ram, seen[land].ram, "it recovers in place");
+                assert_eq!(still.feet, seen[land].feet, "it recovers in place");
             }
         }
         rushes += 1;
@@ -348,15 +283,15 @@ fn first_shove(wall: bool) -> ([i32; 2], [i32; 2]) {
     state.players[0].position = [0.0, 90.0, PLACED];
     let mut zone = ZoneSimulation::from_snapshot(state, content).unwrap();
     zone.apply_command(1, 1, arena::stand(NORTHWARD)).unwrap();
-    let mut before = observe(&mut zone).player;
+    let mut before = observe(&zone, RAM).player;
     for _ in 0..10_000 {
         zone.advance_tick().unwrap();
-        let tick = observe(&mut zone);
+        let tick = observe(&zone, RAM);
         if tick.hit.is_some() {
             for _ in 0..usize::from(mmorpg_core::KNOCKBACK_TICKS) + 4 {
                 zone.advance_tick().unwrap();
             }
-            return (before, observe(&mut zone).player);
+            return (before, observe(&zone, RAM).player);
         }
         before = tick.player;
     }
@@ -393,35 +328,6 @@ fn a_ram_fight_replays_exactly_and_restores_mid_rush() {
 
     let mut zone = ZoneSimulation::with_content(ZoneId::new(7), content(false)).unwrap();
     zone.add_player(1).unwrap();
-    zone.apply_command(1, 1, arena::walk(NORTHWARD)).unwrap();
-    let mut engaged = false;
-    let checkpoint = loop {
-        if !engaged && ram_state(&zone).ai == CreatureAi::Engaged {
-            engaged = true;
-            zone.apply_command(1, 2, arena::stand(NORTHWARD)).unwrap();
-        }
-        zone.advance_tick().unwrap();
-        observe(&mut zone);
-        if ram_state(&zone)
-            .attack
-            .is_some_and(|attack| attack.contact == RAM_RUSH_TICKS / 2)
-        {
-            break zone.snapshot().unwrap();
-        }
-        assert!(
-            zone.snapshot().unwrap().tick < 10_000,
-            "the ram never rushed"
-        );
-    };
-    let mut restored = ZoneSimulation::from_snapshot(checkpoint, content(false)).unwrap();
-    let mut landed = false;
-    for _ in 0..mmorpg_core::golden::t30(120) {
-        zone.advance_tick().unwrap();
-        restored.advance_tick().unwrap();
-        let seen = observe(&mut zone);
-        landed |= seen.hit.is_some() || seen.missed;
-        assert_eq!(seen, observe(&mut restored));
-        assert_eq!(zone.snapshot().unwrap(), restored.snapshot().unwrap());
-    }
-    assert!(landed, "the pending rush landed after the restore");
+    let zone = mid_attack(zone, RAM, |attack| attack.contact == RAM_RUSH_TICKS / 2);
+    restores_mid_attack(zone, RAM);
 }

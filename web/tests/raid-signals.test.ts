@@ -36,10 +36,9 @@ describe("night raid signals (#530)", () => {
 });
 
 describe("night raid aftermath aid (#531)", () => {
-  test("each raid site keeps its own tasks, and a player aids at the site nearest it (#1019)", () => {
-    // Millbrook's two tasks and the granary's one, as `raidArea()` and `raidAid()` export them.
-    const sites = raidSites([7_400, 4_800, 3_500, -11_400, 36_000, 3_500], [0, 8_000, 3_450, 0, 0, 5_700, 4_500, 9, 1, -11_550, 35_000, 0]);
-    expect(sites.map((site) => site.aid.length)).toEqual([2, 1]);
+  test("a player aids at the raid site nearest it (#1019)", () => {
+    // Millbrook and the granary, as `raidArea()` exports them.
+    const sites = raidSites([7_400, 4_800, 3_500, -11_400, 36_000, 3_500]);
     expect(raidSiteAt(sites, 8_000, 3_450)).toBe(sites[0]!);
     const granary = raidSiteAt(sites, -11_550, 35_000)!;
     expect(granary).toBe(sites[1]!);

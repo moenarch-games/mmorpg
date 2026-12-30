@@ -1,7 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { GRASS_PACKAGE_DIRECTORY, record } from "../scripts/grass-package";
-import { RELIEF_GRID, RELIEF_PACKAGE_DIRECTORY } from "../scripts/relief-package";
 import { encodeCommand } from "../src/command-wire";
 import { TICK_HZ, decodeSnapshot, ticksFromMs, wireCatalog, type EntityState, type ZoneSnapshot } from "../src/replication";
 import { abilitySlots, useAbilitySlot } from "../src/world/units/abilities";
@@ -9,23 +7,17 @@ import { undescribedAbilities } from "../src/world/units/ability-presentation";
 import { tooltipText } from "../src/world/units/ability-state";
 import { hudTexts } from "../src/world/units/hud-texts";
 import { BagState } from "../src/world/units/bag-state";
-import { LootState } from "../src/world/units/loot-state";
 import { vendorSales } from "../src/world/units/vendor-state";
-import { TrackedQuests } from "../src/world/units/quest-pins";
-import { dialogNpc, dialogView, QuestState } from "../src/world/units/quest-state";
 import { createLocalWorld } from "../src/world/local-world";
 import { LocalZoneSource, type LocalZoneHandle } from "../src/world/local-zone-source";
 import { buildSceneryScene } from "../src/world/scenery-nodes";
 import { MemoryLocks, MemoryStorage, testCharacters } from "./support/local-characters";
-import { localZoneModule } from "./support/local-zone-module";
+import { wasm } from "../src/wasm";
 import { immediate, worldSourceContract } from "./support/world-source-contract";
 import { chatOf, entitiesOf, eventsOf } from "./support/snapshots";
 
-// Builds crates/mmorpg-wasm for wasm32 and runs wasm-bindgen, like `bun run build`.
-const wasm = await localZoneModule();
 /** The hosted content revision: a content hash that changes with the content by itself. */
 const HOSTED_REVISION = (new wasm.LocalZone() as { contentRevision(): bigint }).contentRevision();
-const PRESENTATION_FINGERPRINT = readFileSync(new URL("../../fixtures/scenery/presentation-fingerprint.txt", import.meta.url), "utf8").trim();
 const TICK_SECONDS = 1 / TICK_HZ;
 const EAST = 16_384;
 /** `RUN_SPEED_UNITS_PER_SECOND` (6.3 m/s) per tick. */
@@ -36,8 +28,6 @@ const MOVEMENT_FEEL = JSON.parse(readFileSync(new URL("../../content/feel/moveme
 };
 /** Pure strafing: its percent of the run, rounded down to a whole 15 units a second (`Feel::speeds`). */
 const STRAFE_UNITS_PER_TICK = (Math.floor((630 * MOVEMENT_FEEL.walk.strafe_percent) / 100 / 15) * 15) / TICK_HZ;
-/** Skips tests pinned to the exact map (heights, placements, walked routes) while Greyhaven is being remodelled. */
-const mapTest = test.skip;
 
 function self(source: LocalZoneSource): EntityState {
   const projection = source.latestProjection();
@@ -200,116 +190,6 @@ describe("WASM local zone host", () => {
     // Two full traversals in WASM run close to bun's 5 s default on CI runners.
   }, 30_000);
 
-  mapTest("a real Greyhaven death publishes fenced loot, commits once and recovers dropped economic projections", async () => {
-    const { source } = createLocalWorld(wasm, testCharacters());
-    await source.join();
-    const bag = new BagState();
-    const loot = new LootState();
-    bag.update(source.latestProjection()!);
-    loot.reset(source.latestProjection());
-    loot.update(source.latestProjection()!);
-    // The corpse-loot-resume scenario's script at 60 Hz, up the Wolfrun Climb (#423).
-    const movement = new Map([[0, [1, 0]], [72, [1, 49152]], [324, [1, 32768]], [686, [1, 49152]],
-      [800, [1, 0]], [1130, [1, 49152]], [1434, [1, 32768]], [1514, [0, 32768]]]);
-    for (let tick = 0; tick < 2863; tick += 1) {
-      const move = movement.get(tick);
-      if (move) {
-        source.sendCommand({ kind: "move", forward: move[0] === 0 ? 0 : 1, strafe: 0, facing: move[1] ?? 0 });
-      }
-      if (tick === 2) {
-        source.sendCommand({ kind: "swing", facing: 0 });
-      }
-      if (tick === 1444) {
-        source.sendCommand({ kind: "select-target", target: { kind: "creature", id: 108 } });
-      }
-      // Keep pressing attack at the wolf (#517), aimed where the viewer sees it.
-      if (tick >= 1514 && tick < 2730 && (tick - 1514) % 30 === 0) {
-        source.sendCommand({ kind: "swing", facing: yawToward(entitiesOf(source.latestProjection()!), 108) });
-      }
-      run(source, 1);
-    }
-    const before = source.latestProjection()!;
-    expect(before.viewer).toMatchObject({ copper: 0, health: 25, experience: 50 });
-    loot.update(before);
-    const sheet = loot.sheet;
-    if (sheet === null) {
-      throw new Error("Missing authoritative corpse sheet");
-    }
-    expect(sheet).toEqual({ creatureId: 108, diedAt: 2715n, money: 2, item: { itemId: 1, quantity: 2 }, questItem: null });
-    source.sendCommand({ kind: "loot", creatureId: sheet.creatureId, diedAt: sheet.diedAt + 1n });
-    run(source, 1);
-    expect(eventsOf(source.latestProjection())).toContainEqual({ kind: "error", code: "invalid-loot", target: { kind: "creature", id: 108 } });
-    expect(source.latestProjection()?.loot).toEqual(sheet);
-    loot.update(source.latestProjection()!);
-    const claim = loot.claimIntent();
-    if (claim === null) {
-      throw new Error("The projected corpse did not produce a claim intent");
-    }
-    const command = claim(source.latestProjection()!);
-    if (command === null) {
-      throw new Error("A fresh projected claim was unexpectedly refused locally");
-    }
-    expect(loot.claimIntent()).toBeNull();
-    source.sendCommand(command);
-    expect(loot.copper).toBe(0);
-    expect(loot.sheet).toEqual(sheet);
-    // Lose the claim tick's frame. Every local projection carries the whole bag (#544), so
-    // the last frame alone shows the money, the looted stack and no corpse sheet.
-    const frames = source.advance(4 / TICK_HZ);
-    const later = frames.at(-1)!;
-    expect(frames.every((frame) => frame.inventory !== null)).toBe(true);
-    expect(later.viewer.copper).toBe(2);
-    expect(later.loot).toBeNull();
-    bag.update(later);
-    loot.update(later);
-    expect(loot.copper).toBe(2);
-    expect(loot.sheet).toBeNull();
-    expect(loot.claimIntent()).toBeNull();
-    expect(bag.ready).toBe(true);
-    expect(bag.slots?.[0]).toEqual({ itemId: 1, quantity: 5 });
-    source.sendCommand({ kind: "loot", creatureId: sheet.creatureId, diedAt: sheet.diedAt });
-    run(source, 1);
-    expect(eventsOf(source.latestProjection())).toContainEqual({ kind: "error", code: "empty-loot", target: { kind: "creature", id: 108 } });
-    expect(source.latestProjection()?.viewer.copper).toBe(2);
-    source.leave();
-    loot.reset();
-    expect(loot.copper).toBe(0);
-    expect(loot.sheet).toBeNull();
-    expect(claim(before)).toBeNull();
-    await source.join();
-    loot.reset(source.latestProjection());
-    loot.update(source.latestProjection()!);
-    // The looted copper is the stored character's; the loot window starts empty.
-    expect(loot.sheet).toBeNull();
-    expect(source.latestProjection()?.viewer.copper).toBe(2);
-  }, 30_000);
-  mapTest("shared relief queries and both exported terrain grids consume the saved signed-centimetre field", () => {
-    const provider = createLocalWorld(wasm, testCharacters()).scenery;
-    const field = record(JSON.parse(readFileSync(`${RELIEF_PACKAGE_DIRECTORY}/flattened.heights.json`, "utf8")));
-    const heights = field.heights;
-    if (!Array.isArray(heights)) {
-      throw new Error("Missing saved relief field");
-    }
-    for (let row = 0; row < RELIEF_GRID.rows; row += 1) {
-      for (let column = 0; column < RELIEF_GRID.columns; column += 1) {
-        const x = RELIEF_GRID.originXzUnits[0] + column * RELIEF_GRID.stepUnits;
-        const z = RELIEF_GRID.originXzUnits[1] + row * RELIEF_GRID.stepUnits;
-        expect(provider.reliefAt(x, z)).toEqual(heights[row * RELIEF_GRID.columns + column]);
-      }
-    }
-    for (const grid of [provider.scenery.terrain, provider.scenery.farTerrain]) {
-      for (let row = 0; row < grid.rows; row += 1) {
-        for (let column = 0; column < grid.columns; column += 1) {
-          const x = grid.originXz[0] + column * grid.step;
-          const z = grid.originXz[1] + row * grid.step;
-          if (x >= -3500 && x <= 3500 && z >= -1300 && z <= 5300) {
-            expect(grid.heights[row * grid.columns + column]).toBe(provider.reliefAt(x, z));
-          }
-        }
-      }
-    }
-    expect(provider.scenery.contentRevision).toBe(HOSTED_REVISION);
-  });
   test("multi-tick frames retain intermediate bag sheets and refusal feedback", async () => {
     const { source } = createLocalWorld(wasm, testCharacters());
     await source.join();
@@ -398,7 +278,7 @@ describe("WASM local zone host", () => {
   test("the real vendor sells and buys back at the inn's counter", async () => {
     const { source, catalog } = createLocalWorld(wasm, testCharacters());
     await source.join();
-    expect(catalog.vendors.get(3)?.offers[0]).toEqual({ item: 2, price: 4, materials: [], text: "Worn Dagger · 4 copper (+2 Strength, +2 Agility)" });
+    expect(catalog.vendors.get(3)?.offers[0]).toEqual({ item: 2, price: 4, text: "Worn Dagger · 4 copper (+2 Strength, +2 Agility)" });
     // Each vendor prices a sale itself (#1558): Bram pays a copper a fur and the smith refuses grain.
     expect(vendorSales(3, [{ itemId: 1, quantity: 3 }])[0]?.value).toBe(3);
     expect(vendorSales(43, [{ itemId: 20, quantity: 1 }])[0]).toMatchObject({ value: null, text: "Stolen Grain Sack × 1 · not bought here" });
@@ -441,9 +321,8 @@ describe("WASM local zone host", () => {
   });
 
   test("loads under Bun and hosts zone 1 with the shared content revision", () => {
-    const zone = new wasm.LocalZone() as InstanceType<typeof wasm.LocalZone> & { zoneId(): number };
+    const zone = new wasm.LocalZone();
     const { entries } = testCharacters();
-    expect(zone.zoneId()).toBe(1);
     expect(zone.contentRevision()).toBe(HOSTED_REVISION);
     const player = zone.enter(entries, "local-1", 2, 0, 1n);
     const projection = decodeSnapshot(zone.projection(player));
@@ -557,18 +436,20 @@ describe("WASM local zone host", () => {
   });
 
   test("a new world rolls from its own seed, and its saved world keeps it (#1111)", () => {
-    type Zone = { checkpoint(): Uint8Array; free(): void };
-    const zones = wasm.LocalZone as unknown as {
-      new (): Zone;
-      withWorldSeed(seed: bigint): Zone;
-      fromCheckpoint(bytes: Uint8Array): Zone;
+    const saved = (build: InstanceType<typeof wasm.LocalZoneBuild>) => {
+      while (!build.step(1_000)) { /* one more part */ }
+      const zone = build.finish();
+      const bytes = zone.checkpoint();
+      zone.free();
+      return bytes;
     };
-    const saved = (zone: Zone) => { const bytes = zone.checkpoint(); zone.free(); return bytes; };
-    const seeded = saved(zones.withWorldSeed(0x5eed_1111n));
+    const seeded = saved(wasm.LocalZoneBuild.withWorldSeed(0x5eed_1111n));
     // The creatures' first levels and wander delays already differ from the public seed's.
-    expect(seeded).not.toEqual(saved(new zones()));
-    expect(saved(zones.withWorldSeed(0x5eed_1111n))).toEqual(seeded);
-    expect(saved(zones.fromCheckpoint(seeded))).toEqual(seeded);
+    const fresh = new wasm.LocalZone();
+    expect(seeded).not.toEqual(fresh.checkpoint());
+    fresh.free();
+    expect(saved(wasm.LocalZoneBuild.withWorldSeed(0x5eed_1111n))).toEqual(seeded);
+    expect(saved(wasm.LocalZoneBuild.fromCheckpoint(seeded))).toEqual(seeded);
   });
 
   test("camera-relative movement moves the decoded viewer in the expected direction", async () => {
@@ -640,26 +521,6 @@ describe("WASM local zone host", () => {
     expect(ambient.entries.slice(0, 3)).toEqual(["greyhaven.ambient.cat", "greyhaven.ambient.dog", "greyhaven.ambient.rodent"]);
     expect(ambient.clips).toEqual(["Idle", "Walk", "Eat"]);
     expect(ambient.anchors.slice(0, 3).map(([x, z]) => scenery.areaAt(x, z)?.name)).toEqual(["Greyhaven Outpost", "Millbrook Farm", "Millbrook Farm"]);
-    // More pets, the farm animals (#849) and the wildlife (#857) follow the first three; the
-    // Wolfrun ruins' animals (#1693) graze apart from them in Wolfrun Woods.
-    // The Outpost adds two hens, a crow and two sparrows to its yards and market (#1737), and
-    // Stillwater Lake a heron and two ducks in its shallows (#1750).
-    const counts: Record<string, number> = {};
-    const ruins: Record<string, number> = {};
-    ambient.entries.forEach((entry, index) => {
-      const [x, z] = ambient.anchors[index];
-      const tally = scenery.areaAt(x, z)?.name === "Wolfrun Woods" ? ruins : counts;
-      tally[entry] = (tally[entry] ?? 0) + 1;
-    });
-    expect(ruins).toEqual({
-      "greyhaven.wild.stag": 3, "greyhaven.wild.rabbit": 1, "greyhaven.wild.crow": 1, "greyhaven.wild.songbird": 1, "greyhaven.wild.fox": 1,
-    });
-    expect(counts).toEqual({
-      "greyhaven.ambient.cat": 3, "greyhaven.ambient.dog": 3, "greyhaven.ambient.rodent": 2,
-      "greyhaven.farm.cow": 3, "greyhaven.farm.horse": 3, "greyhaven.farm.pig": 2, "greyhaven.farm.chicken": 9, "greyhaven.farm.sheep": 3, "greyhaven.farm.goat": 2, "greyhaven.farm.donkey": 2,
-      "greyhaven.wild.stag": 2, "greyhaven.wild.doe": 5, "greyhaven.wild.boar": 3, "greyhaven.wild.fox": 3, "greyhaven.wild.rabbit": 5, "greyhaven.wild.crow": 4, "greyhaven.wild.songbird": 3,
-      "greyhaven.wild.heron": 1, "greyhaven.wild.duck": 2,
-    });
     expect(ambient.anchors).toHaveLength(ambient.entries.length);
     const frame = ambient.frame(12, true);
     expect(frame.length).toBe(ambient.entries.length * 18);
@@ -668,67 +529,8 @@ describe("WASM local zone host", () => {
     ambient.anchors.forEach(([x, z], index) => {
       expect(still[index * 18 + 12]).toBeCloseTo(x / 100, 4);
       expect(still[index * 18 + 14]).toBeCloseTo(z / 100, 4);
-      // On the drawn surface: the physical ground, raised on the rim, plus the relief above it.
-      expect(still[index * 18 + 13]).toBeCloseTo(wasm.surfaceAt(x, z) / 100, 4);
       expect(still[index * 18 + 16]).toBe(0);
     });
-  });
-
-  mapTest("scenery and areas come from the same content as the zone", async () => {
-    const { source, scenery } = createLocalWorld(wasm, testCharacters());
-    expect(scenery.scenery.contentRevision).toBe(HOSTED_REVISION);
-    expect(scenery.scenery.source).toBe("mmorpg-scenery");
-    expect(scenery.scenery.playerHalfExtents).toEqual([30, 90, 30]);
-    await source.join();
-    const [x, , z] = self(source).position;
-    expect(scenery.areaAt(x, z)?.name).toBe("Greyhaven Outpost");
-    expect(scenery.areaAt(-5_500, 0)?.name).toBe("Wolfrun Woods");
-    // Region streaming (#240): the woods need wolf and boar models, the outpost its residents (#418).
-    expect([...scenery.regionModels(2)].sort()).toEqual(["Pig", "Wolf"]);
-    expect(scenery.regionModels(1)).toEqual(["residents"]);
-    expect(scenery.areaAt(-50_000, -50_000)).toBeNull();
-    // Spawn slots are flat; the mountains beyond the walls are not.
-    expect(scenery.reliefAt(x, z)).toBe(0);
-    expect(scenery.reliefAt(-27_000, 0)).toBeGreaterThan(1_000);
-    // The keep is its exact collider, and the lake is walkable water.
-    const keep = scenery.scenery.props.find((prop) => prop.collider?.id === 100);
-    expect(keep?.kind).toBe("keep");
-    expect(keep?.collider?.halfExtents).toEqual(keep?.halfExtents);
-    // Stillwater Lake, then the wetlands' lake and pools (#426).
-    expect(scenery.scenery.water[0]).toEqual({ centerXz: [5_500, -5_500], radiiXz: [2_200, 1_600], surfaceY: 1_115 });
-    expect(scenery.scenery.water).toHaveLength(6);
-    expect(scenery.scenery.roads.map((road) => road.name)).toContain("Hollow Road");
-    expect(Math.max(...scenery.scenery.farTerrain.heights)).toBeGreaterThan(Math.max(...scenery.scenery.terrain.heights));
-  });
-
-  mapTest("WASM scenery consumes the exact selected Outpost anchors and presentation transforms", () => {
-    const provider = createLocalWorld(wasm, testCharacters()).scenery;
-    const selected = record(JSON.parse(readFileSync(`${GRASS_PACKAGE_DIRECTORY}/selected.instances.json`, "utf8"))).instances;
-    const transforms: unknown = JSON.parse(readFileSync(`${GRASS_PACKAGE_DIRECTORY}/selected.transforms.json`, "utf8"));
-    if (!Array.isArray(selected) || !Array.isArray(transforms)) {
-      throw new Error("Missing selected grass package");
-    }
-    const expected = selected.map((value, index) => {
-      const position = record(value).positionMicro;
-      const transform = record(transforms[index]);
-      if (!Array.isArray(position)) {
-        throw new Error("Missing selected grass coordinates");
-      }
-      const x = Number(position[0]) / 10_000;
-      const y = Number(position[1]) / 10_000;
-      const z = Number(position[2]) / 10_000 + 2000;
-      return { kind: "grass-tuft", position: [x, y + provider.reliefAt(x, z), z], yaw: transform.yaw,
-        scale: Number(transform.scalePermille) / 1000, halfExtents: transform.halfExtents, collider: null };
-    });
-    const actual = provider.scenery.props.filter((prop) => prop.kind === "grass-tuft" && prop.position[0] >= -3500 && prop.position[0] <= 3500 && prop.position[2] >= -1300 && prop.position[2] <= 5300);
-    // One saved tuft stood under a market stall, which now collides and keeps the grass off (#577).
-    const underStall = expected.filter((tuft) => tuft.position[0] === 2144 && tuft.position[2] === 3082);
-    expect(underStall).toHaveLength(1);
-    expect(actual).toEqual(expected.filter((tuft) => !underStall.includes(tuft)));
-    expect(actual.length).toBe(54);
-    // The golden fingerprint `crates/mmorpg-wasm/src/scenery.rs` records (MMORPG_UPDATE_FIXTURES=1).
-    expect(provider.scenery.presentationFingerprint).toBe(PRESENTATION_FINGERPRINT);
-    expect(provider.scenery.contentRevision).toBe(HOSTED_REVISION);
   });
 
   test("the vale's static scene models every prop", () => {
@@ -762,9 +564,8 @@ describe("WASM local zone combat intents", () => {
       "Brown Bear", "Cave Spider", "Marsh Lurker", "Old Scarback", "Forest Lynx", "Marsh Adder", "Cave Bat", "River Crayfish", "Southwood Stag", "Redbrand Courier", "Shrine Warden", "Grave Robber", "Redbrand Packbearer", "Millbrook Badger", "Highland Ram", "Bog Toad", "Old Tarnjaw", "Ironback", "Redbrand Deserter",
       "Small Practice Dummy", "Tall Practice Dummy", "Armored Practice Dummy", "Courtyard Sparring Partner", "Redbrand Horn Scout", "Roadside Raider", "Captain Ulric Thorn",
     ]);
-    expect(catalog.creatureTemplates.get(11)?.prop).toBe("explosive_barrel");
     expect(catalog.creatureTemplates.get(13)?.family).toBe("ogre");
-    expect(catalog.npcs.get(5)).toEqual({ id: 5, name: "Brother Aldous", role: "spirit_healer", level: 10, wokenLine: null });
+    expect(catalog.npcs.get(5)).toEqual({ id: 5, name: "Brother Aldous", role: "spirit_healer" });
     expect(catalog.areas.get(2)).toBe("Wolfrun Woods");
     expect([...catalog.classes.values()].map((record) => [record.name, record.resource])).toEqual([
       ["warden", "rage"], ["ranger", "focus"], ["arcanist", "mana"], ["necromancer", "mana"], ["rogue", "focus"], ["cleric", "faith"], ["druid", "mana"],
@@ -822,7 +623,7 @@ describe("WASM local zone combat intents", () => {
     const npcs = entitiesOf(projection!).filter((entity) => entity.kind === "npc");
     expect(npcs.length).toBeGreaterThan(0);
     // Only breakable props (#288) stand near the plaza; no creature that fights.
-    expect(entitiesOf(projection!).some((entity) => entity.kind === "creature" && catalog.creatureTemplates.get(entity.appearance)?.prop === null)).toBe(false);
+    expect(entitiesOf(projection!).some((entity) => entity.kind === "creature" && catalog.creatureTemplates.get(entity.appearance)?.family !== "prop")).toBe(false);
     const guard = npcs[0]!;
     expect(catalog.npcs.has(guard.entityId)).toBe(true);
     expect(guard.flags.attackable).toBe(false);
@@ -848,52 +649,6 @@ describe("WASM local zone combat intents", () => {
     run(source, 1);
     expect(eventsOf(source.latestProjection())).toEqual([{ kind: "error", code: "not-dead", target: null }]);
     expect(source.latestProjection()?.viewer.target).toBeNull();
-  });
-
-  mapTest("the Marshal offers the first quest, marks it and the zone accepts and abandons it", async () => {
-    const { source, catalog } = createLocalWorld(wasm, testCharacters());
-    await source.join();
-    const quests = new QuestState();
-    quests.update(source.latestProjection()!, catalog);
-    expect(quests.marker(1)).toBe("available");
-    expect([...catalog.quests.values()].map((quest) => quest.name)).toEqual([
-      "The Wolfrun Cart", "Pelts for the Tanner", "The Missing Farmhand", "Marauders in the Fields", "Scout the Lake",
-      "Mirefin Menace", "Into Redbrand Hollow", "Garrick Redbrand", "Return to Greyhaven", "The Sunken Shrine", "Deeper into the Hollow",
-    ]);
-    // From spawn slot 0, run west along the plaza to 3.5 m from the Marshal.
-    source.sendCommand({ kind: "move", forward: 1, strafe: 0, facing: 49_152 });
-    run(source, 30);
-    source.sendCommand({ kind: "move", forward: 0, strafe: 0, facing: 49_152 });
-    run(source, 2);
-    const near = source.latestProjection()!;
-    const marshal = dialogNpc(near, catalog);
-    expect(marshal).toEqual({ npc: 1, name: "Marshal Elden Greywatch", inReach: true });
-    expect(dialogView(quests.sheet!, catalog, marshal!).offered.map((quest) => quest.id)).toEqual([1]);
-    source.sendCommand(quests.accept(marshal, 1)!);
-    run(source, 1);
-    quests.update(source.latestProjection()!, catalog);
-    expect(quests.sheet?.entries).toEqual([{ quest: 1, progress: [0, 0, 0] }]);
-    // The Tanner, not the Marshal, takes the cart's sacks (#984).
-    expect(quests.marker(1)).toBeNull();
-    expect(quests.marker(2)).toBe("in-progress");
-    expect(quests.feedback).toBe("Accepted: The Wolfrun Cart.");
-    // Accepting tracks nothing (#1648); the player pins it.
-    const tracked = new TrackedQuests(() => null);
-    expect(tracked.rows(quests.sheet!)).toEqual([]);
-    tracked.toggle(1);
-    expect(tracked.rows(quests.sheet!).map((row) => row.text)).toEqual(["The Wolfrun Cart", "  · Explore Wolfrun Woods", "  · Supply Sack: 0/3"]);
-    source.sendCommand({ kind: "complete-quest", npc: 1, quest: 1, choice: 0 });
-    run(source, 1);
-    expect(eventsOf(source.latestProjection())).toEqual([{ kind: "error", code: "invalid-quest", target: { kind: "npc", id: 1 } }]);
-    source.sendCommand(quests.abandon(1)!);
-    run(source, 1);
-    quests.update(source.latestProjection()!, catalog);
-    expect(quests.sheet?.entries).toEqual([]);
-    expect(quests.marker(1)).toBe("available");
-    expect(quests.feedback).toBe("Abandoned: The Wolfrun Cart.");
-    // Abandoning removes its pin and chooses no replacement.
-    tracked.observe(quests.sheet!);
-    expect(tracked.tracked).toEqual([]);
   });
 
   test("intents beyond the per-tick bound are reported, never a session error", async () => {

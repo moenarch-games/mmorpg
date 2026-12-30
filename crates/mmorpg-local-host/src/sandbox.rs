@@ -226,14 +226,17 @@ impl Fight {
     }
 
     /// The trainee as this fight starts it (#1908): `entry` (the record that entered) at the
-    /// start, at full health with its class resource full ([`fighter`]), holding the items the
+    /// start, at full health with its class resource full, holding the items the
     /// fight names in place of its own. The host admits this record as the trainee enters or
     /// the fight starts again; the fight has no other way to arm it.
     pub fn trainee(&self, entry: &CharacterRecord) -> Result<CharacterRecord, LocalZoneError> {
         let mut record = entry.clone();
         record.equipment = with_hands(&record.equipment, self.main_hand, self.off_hand)
             .map_err(|error| LocalZoneError::Zone(mmorpg_core::ZoneError::new(error)))?;
-        Ok(fighter(&record))
+        record.location = location(sandbox::START, sandbox::START_FACING);
+        crate::scenario::restore_health(&mut record);
+        record.resource = record.class.class.resource().max(record.level);
+        Ok(record)
     }
 
     /// The bot that plays the sparring partner (#1906): under the fresh rules a partner that
@@ -400,17 +403,6 @@ pub fn partner_record(partner: &PartnerDto) -> Result<CharacterRecord, LocalZone
     let (at, facing) = sandbox::placement(partner.distance, partner.bearing);
     record.location = location(at, facing);
     Ok(record)
-}
-
-/// The trainee as every fight starts it: `entry` (the record that entered) at the start, at full
-/// health with its class resource full.
-#[must_use]
-pub fn fighter(entry: &CharacterRecord) -> CharacterRecord {
-    let mut record = entry.clone();
-    record.location = location(sandbox::START, sandbox::START_FACING);
-    crate::scenario::restore_health(&mut record);
-    record.resource = record.class.class.resource().max(record.level);
-    record
 }
 
 /// Ticks between the partner's decisions.
@@ -599,6 +591,11 @@ mod tests {
         assert_eq!(held(""), [Some(3), Some(5)]);
         assert_eq!(held(r#""mainHand":32,"#), [Some(32), None]);
         assert_eq!(held(r#""offHand":0,"#), [Some(3), None]);
+        let bare = Fight::parse(&partner("").replace("standard", "none")).unwrap();
+        assert_eq!(
+            self::hands(&partner_record(bare.partner.as_ref().unwrap()).unwrap()),
+            [None, None]
+        );
         assert_eq!(held(r#""mainHand":64,"offHand":66,"#), [Some(64), Some(66)]);
         // The Pine Buckler is an off-hand item.
         assert!(Fight::parse(&partner(r#""mainHand":5,"#)).is_err());

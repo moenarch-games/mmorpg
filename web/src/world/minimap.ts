@@ -1,9 +1,9 @@
-import { mixColor, shadeColor, type EnvironmentStyle } from "./environment";
+import { channels, mixColor, shadeColor, type EnvironmentStyle } from "./environment";
 import {
   minimapFrame, paintMinimapLayers, rasterizeMinimapTerrain,
   type MinimapFrame, type MinimapLayers, type MinimapTerrainSource, type MinimapVectors,
 } from "./minimap-raster";
-import type { Color, MinimapGeometry, Scenery } from "./scenery";
+import type { MinimapGeometry, Scenery } from "./scenery";
 import { minimapRules, type MinimapDotClass } from "./units/panel-views";
 
 /**
@@ -18,8 +18,6 @@ import { minimapRules, type MinimapDotClass } from "./units/panel-views";
  * once per projection (`panelViews`). Only the per-frame projection runs here, held to the shared `minimap::offset`
  * by its test, since it runs for every dot every frame (Atlas 7.1.i1256).
  */
-export type { MinimapLayers } from "./minimap-raster";
-
 /** Full map resolution, in pixels per metre. */
 const PIXELS_PER_METRE = 2;
 /** The coarse local map: 1 px/m in a square reaching this far past the widest zoom plus `COARSE_MARGIN_METRES`. */
@@ -27,11 +25,6 @@ const COARSE_PIXELS_PER_METRE = 1;
 const COARSE_HALF_SIZE_METRES = 140;
 /** How far the player walks before the coarse map is re-centred. */
 export const COARSE_MARGIN_METRES = 40;
-
-function channels(color: Color): [number, number, number] {
-  const value = Number.parseInt(color.slice(1), 16);
-  return [(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff];
-}
 
 /** The whole mapped rectangle at full resolution. */
 export function fullMinimapFrame({ min, max }: Pick<MinimapGeometry, "min" | "max">): MinimapFrame {
@@ -146,6 +139,11 @@ export type MinimapUnit = { x: number; z: number; dot: MinimapDotClass };
 
 /** An approximate disturbance area (#530): a night raid's circle, centre and radius in metres. */
 export type MinimapDisturbance = { x: number; z: number; radius: number };
+
+/** How an area shows: its circle's fill and dash, and the rim pip's size, in CSS pixels. */
+type AreaStyle = { fill: string; dash: readonly number[]; pip: number };
+const DISTURBANCE_AREA: AreaStyle = { fill: "rgb(255 122 61 / 22%)", dash: [4, 3], pip: 4.5 };
+const HINT_AREA: AreaStyle = { fill: "rgb(255 211 77 / 14%)", dash: [5, 4], pip: 4 };
 
 /** What the exploration map adds to the minimap (#983), in metres: approximate quest areas and discovered landmarks. */
 export type MinimapExploration = {
@@ -262,7 +260,12 @@ export class Minimap {
     }
     context.restore();
     if (disturbance) {
-      this.#drawDisturbance(context, disturbance, self, heading, pixelsPerMetre, radius, ratio);
+      context.save();
+      context.beginPath();
+      context.arc(radius, radius, radius, 0, 2 * Math.PI);
+      context.clip();
+      this.#drawArea(context, disturbance, self, heading, pixelsPerMetre, radius, ratio, DISTURBANCE_AREA, minimapRules().disturbanceColor);
+      context.restore();
     }
     if (exploration) {
       this.#drawExploration(context, exploration, self, heading, pixelsPerMetre, radius, ratio, cssSize >= 150);
@@ -323,28 +326,7 @@ export class Minimap {
     context.arc(radius, radius, radius, 0, 2 * Math.PI);
     context.clip();
     for (const hint of exploration.hints) {
-      const [dx, dy] = minimapOffset(hint.x - self.x, hint.z - self.z, heading, this.#headingUp, pixelsPerMetre);
-      const size = hint.radius * pixelsPerMetre;
-      if (Math.hypot(dx, dy) - size < radius) {
-        context.fillStyle = "rgb(255 211 77 / 14%)";
-        context.strokeStyle = minimapRules().hintColor;
-        context.lineWidth = 1.5 * ratio;
-        context.setLineDash([5 * ratio, 4 * ratio]);
-        context.beginPath();
-        context.arc(radius + dx, radius + dy, size, 0, 2 * Math.PI);
-        context.fill();
-        context.stroke();
-        context.setLineDash([]);
-      } else {
-        const [px, py] = clampToRim([dx, dy], radius - 7 * ratio);
-        context.fillStyle = minimapRules().hintColor;
-        context.strokeStyle = "rgb(0 0 0 / 60%)";
-        context.lineWidth = ratio;
-        context.beginPath();
-        context.arc(radius + px, radius + py, 4 * ratio, 0, 2 * Math.PI);
-        context.fill();
-        context.stroke();
-      }
+      this.#drawArea(context, hint, self, heading, pixelsPerMetre, radius, ratio, HINT_AREA, minimapRules().hintColor);
     }
     context.font = `600 ${9 * ratio}px Georgia, serif`;
     context.textAlign = "center";
@@ -375,8 +357,8 @@ export class Minimap {
     context.restore();
   }
 
-  /** A soft circle over the area, or a pip on the rim pointing at it while it is off the map. */
-  #drawDisturbance(
+  /** A soft circle over the area, or a pip on the rim pointing at it while it is off the map; the map's circle is clipped. */
+  #drawArea(
     context: CanvasRenderingContext2D,
     area: MinimapDisturbance,
     self: { x: number; z: number },
@@ -384,32 +366,27 @@ export class Minimap {
     pixelsPerMetre: number,
     radius: number,
     ratio: number,
+    style: AreaStyle,
+    color: string,
   ): void {
     const [dx, dy] = minimapOffset(area.x - self.x, area.z - self.z, heading, this.#headingUp, pixelsPerMetre);
     const size = area.radius * pixelsPerMetre;
-    context.save();
     context.beginPath();
-    context.arc(radius, radius, radius, 0, 2 * Math.PI);
-    context.clip();
     if (Math.hypot(dx, dy) - size < radius) {
-      context.fillStyle = "rgb(255 122 61 / 22%)";
-      context.strokeStyle = minimapRules().disturbanceColor;
+      context.fillStyle = style.fill;
+      context.strokeStyle = color;
       context.lineWidth = 1.5 * ratio;
-      context.setLineDash([4 * ratio, 3 * ratio]);
-      context.beginPath();
+      context.setLineDash(style.dash.map((length) => length * ratio));
       context.arc(radius + dx, radius + dy, size, 0, 2 * Math.PI);
-      context.fill();
-      context.stroke();
     } else {
       const [px, py] = clampToRim([dx, dy], radius - 7 * ratio);
-      context.fillStyle = minimapRules().disturbanceColor;
+      context.fillStyle = color;
       context.strokeStyle = "rgb(0 0 0 / 60%)";
       context.lineWidth = ratio;
-      context.beginPath();
-      context.arc(radius + px, radius + py, 4.5 * ratio, 0, 2 * Math.PI);
-      context.fill();
-      context.stroke();
+      context.arc(radius + px, radius + py, style.pip * ratio, 0, 2 * Math.PI);
     }
-    context.restore();
+    context.fill();
+    context.stroke();
+    context.setLineDash([]);
   }
 }

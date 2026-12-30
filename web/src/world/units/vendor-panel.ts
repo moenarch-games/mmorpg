@@ -4,7 +4,8 @@ import type { ContentCatalog } from "../catalog";
 import type { BagState } from "./bag-state";
 import { nearestVendor, offerLimits, vendorSales, VendorState, type NearbyVendor, type OfferLimitRow } from "./vendor-state";
 import type { VendorSale } from "./panel-views";
-
+import { PanelWindow } from "./panel-window";
+import { setText } from "../../dom";
 export type VendorElements = {
   panel: HTMLElement;
   toggle: HTMLButtonElement;
@@ -15,12 +16,6 @@ export type VendorElements = {
   sales: HTMLElement;
   feedback: HTMLElement;
 };
-
-function setText(element: HTMLElement, text: string): void {
-  if (element.textContent !== text) {
-    element.textContent = text;
-  }
-}
 
 /** A list of rows, each a label and one action button, rebuilt only when its shape changes. */
 class ActionList {
@@ -65,12 +60,11 @@ class ActionList {
 }
 
 /** The vendor window: received stock, copper and bag only; the zone performs every trade. */
-export class VendorPanel {
+export class VendorPanel extends PanelWindow {
   readonly #state = new VendorState();
   readonly #elements: VendorElements;
   readonly #bag: BagState;
   readonly #send: (command: WorldCommand, onSent: (sequence: number | null) => void) => void;
-  readonly #onOpen: () => void;
   readonly #offers: ActionList;
   readonly #sales: ActionList;
   #catalog: ContentCatalog | null = null;
@@ -81,21 +75,12 @@ export class VendorPanel {
   #limits: readonly OfferLimitRow[] = [];
 
   constructor(elements: VendorElements, bag: BagState, send: (command: WorldCommand, onSent: (sequence: number | null) => void) => void, onOpen: () => void) {
+    super(elements, onOpen);
     this.#elements = elements;
     this.#bag = bag;
     this.#send = send;
-    this.#onOpen = onOpen;
     this.#offers = new ActionList(elements.offers, (offer) => this.#trade(this.#state.buy(this.#vendor, offer, this.#bag)));
     this.#sales = new ActionList(elements.sales, (slot) => this.#trade(this.#state.sell(this.#vendor, slot, this.#bag)));
-    elements.toggle.addEventListener("click", () => this.toggle());
-    elements.close.addEventListener("click", () => this.close());
-    elements.panel.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        this.close();
-      }
-    });
     this.reset();
   }
 
@@ -104,44 +89,16 @@ export class VendorPanel {
   reset(snapshot: ProjectionView | null = null): void {
     this.#state.reset();
     this.#vendor = null;
-    this.#elements.panel.hidden = true;
-    this.#elements.toggle.setAttribute("aria-expanded", "false");
+    this.close(false);
     if (snapshot) {
       this.update(snapshot);
     }
     this.#render();
   }
 
-  get open(): boolean {
-    return !this.#elements.panel.hidden;
-  }
-
   /** The vendor NPC the open window faces (#619), or null. */
   get npc(): number | null {
     return this.open ? (this.#vendor?.npc ?? null) : null;
-  }
-
-  toggle(): void {
-    if (!this.#elements.panel.hidden) {
-      this.close();
-      return;
-    }
-    this.#onOpen();
-    this.#elements.panel.hidden = false;
-    this.#elements.toggle.setAttribute("aria-expanded", "true");
-    this.#elements.close.focus();
-  }
-
-  close(returnFocus = true): boolean {
-    if (this.#elements.panel.hidden) {
-      return false;
-    }
-    this.#elements.panel.hidden = true;
-    this.#elements.toggle.setAttribute("aria-expanded", "false");
-    if (returnFocus) {
-      this.#elements.toggle.focus();
-    }
-    return true;
   }
 
   /** Takes a projection the shared bag cache already accepted. */
@@ -203,7 +160,7 @@ export class VendorPanel {
     if (!vendor || !this.open) {
       return [];
     }
-    const views = snapshot.viewer.vendorLimits ?? [];
+    const views = snapshot.viewer.vendorLimits;
     const minute = snapshot.tick / 3600n;
     const key = `${vendor.npc}|${minute}|${views.map((view) => `${view.npc},${view.offer},${view.sold},${view.refillsAt}`).join(";")}`;
     if (this.#limitCache?.key !== key) {

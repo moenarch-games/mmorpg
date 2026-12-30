@@ -8,8 +8,7 @@ use mmorpg_client_model::account::Slots;
 use mmorpg_core::{CharacterId, ClassChoice};
 use mmorpg_protocol::account::RosterEntry;
 use std::{
-    fs::{self, File, OpenOptions},
-    io::Write,
+    fs::{self, OpenOptions},
     path::Path,
 };
 
@@ -81,12 +80,7 @@ pub fn remember(directory: &Path, local_id: &str, id: &CharacterId) -> Result<()
     if bytes.len() > MAX_BYTES {
         return Err("account character file is full".into());
     }
-    let temporary = directory.join("account-characters.tmp");
-    let mut file = File::create(&temporary).map_err(|error| error.to_string())?;
-    file.write_all(&bytes)
-        .and_then(|()| file.sync_all())
-        .map_err(|error| error.to_string())?;
-    fs::rename(temporary, directory.join(FILE)).map_err(|error| error.to_string())
+    crate::settings::atomic_write(&directory.join(FILE), &bytes)
 }
 
 /// The current ID token from [`TOKEN_FILE_VARIABLE`]'s file, read anew for every session.

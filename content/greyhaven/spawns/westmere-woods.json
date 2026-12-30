@@ -3,7 +3,7 @@
   "area": "Westmere Woods",
   "creatures": [
     {
-      "note": "Three wolf packs (#816). Spawn IDs 1200-1399 are the wild sub-regions' (`wilds::SPAWN_IDS`).",
+      "note": "Three wolf packs (#816). Spawn IDs 1200-1399 are the wild sub-regions'.",
       "creature": "Timber Wolf",
       "levels": [2, 2],
       "spawns": [

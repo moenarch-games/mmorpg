@@ -36,7 +36,7 @@ What a character wears is game data (`garments::items`, #1338 f): an item names 
 | Cleric | an ivory `robe` and `sleeves.fitted`, a white `tabard` edged in weld, gold steel `plate.pauldrons`, `belt`, `footwear.sandals` |
 | Druid | `circlet.antler` in bone horn, a moss `robe` and `sleeves.tattered`, `mantle.leaves`, a straw `belt.rope`, `footwear.wraps` |
 | Cloth and leather drops | Cloth Hood: the hood in coarse undyed linen; Padded Tunic and Trousers: the Peasant's shirt and trousers in coarse ash wool; Worn Boots: the Peasant's boots in dark leather; Greyfang Scout Jerkin: the Ranger tunic dyed moss and black; Hollow-Delver's Cowl: the hood dyed charcoal |
-| Plate drops | Captain's Scarred Brigandine: `plate.cuirass` and `plate.pauldrons` in blackened steel over woad (`DROP_BLACKENED`); Marshal's Commendation Greaves: `plate.sabatons` in polished steel (`DROP_STEEL`); `DROP_IRON` is the third drop look |
+| Plate drops | Captain's Scarred Brigandine: `plate.cuirass` and `plate.pauldrons` in blackened steel over woad (`DROP_BLACKENED`); Marshal's Commendation Greaves: `plate.sabatons` in polished steel (`DROP_STEEL`) |
 | Named residents, guards and humanoid enemies | `resident_outfit` (#1646): the villagers the commoners' clothes (the labourer's, the farmwife's); the Marshal the knight's plate bareheaded under the watch's woad tabard; the guards an iron kettle hat, a woad jerkin and iron plates; the innkeeper a shirt, madder vest and apron; the farmer a sage smock and a straw hat; Brother Aldous a walnut robe and sandals; Hilda a shirt, saddle leather work apron and grey skirt on the woman's body; the marauders a patched short tunic and leg wraps; the Redbrand bandits a charcoal jerkin under a red cape, the crossbowmen a red jerkin under an iron kettle hat, the brutes iron plate under the Ironcrest helm with a red crest and a red tabard; Garrick steel plate bareheaded under a red tabard edged in gold; Thorn blackened plate over oxblood; the Deserter his faded red jerkin and a russet tattered mantle. |
 
 The Necromancer's grey skin is a body variant the library does not cover; he is drawn on the default skin.
@@ -122,16 +122,11 @@ armour plates follow her body. Female NPCs keep their authored stature.
 | Path/base | Cosmetic morphs | Clothing and other limits |
 | --- | --- | --- |
 | Browser local, male | Glutes, jaw width and projection | Existing class outfits, armor and fitted hair; no bust target |
-| Browser local, female | Bust, glutes, jaw width and projection | Archer tunic/pants and published fitted knight armor (15 body plates, no bascinet); her long hair, buns, the seven textured styles or bald; no ranger cap, iron helm, buzzed or parted entries, no beards |
+| Browser local, female | Bust, glutes, jaw width and projection | Existing class outfits and armor; her long hair, buns, the seven textured styles or bald; no ranger cap, iron helm, buzzed or parted entries, no beards |
 | Browser online / Battle Royale | Average body; editor unavailable | The morphs are not carried by those sessions |
 | Native | Projected look; no editor | Every player is drawn on the body of their body base at the player stature, with their projected hair, face and cosmetic morphs (#1371) |
 
-The female Warden wears the actual `outfit.knight`/`skin.light` with the descriptor's
-`armor.knight` pieces when those entries are available. Other equipped armor uses the knight's
-pieces only on the replaced sockets. This is a game-owned selection of an existing outfit, not
-an invented female class catalog. Older catalogs keep the archer outfit and disclose the gap.
-Other female class outfits remain unavailable. Acquisition selects the knight variants only
-when present in the release. Headwear/hair buttons follow the loaded entries and preserve
+Headwear/hair buttons follow the loaded entries and preserve
 unavailable saved choices. Three deliberate female face compositions (Refined, Bright, Resolute)
 reuse the existing face, eye, nose and mouth targets and the same appearance save.
 
@@ -198,19 +193,18 @@ The ranged clips (#607, asset-tooling #419) are picked in the shared presenter t
 - **Crossbowmen.** A Redbrand Crossbowman holds `equipment.crossbow` on `hand_r.crossbow` (`Loadout::Crossbow`), with `Grip_Crossbow_R` and `Grip_Crossbow_L`. It plays `Crossbow_Idle_Loop` out of combat and on the move, and `Crossbow_Aim_Loop` standing in combat (the projected `in_combat` flag) and through Crossbow Bolt's 1 s cast. Each shot, its 2.2 s swing and Crossbow Bolt alike, plays `Crossbow_Fire` (0.4 s) and then `Crossbow_Reload` (1.6 s).
 - **Reload.** Over the reload's `crankSeconds` the left hand plays `Grip_Crank_L`. Over `leftHandSeconds` the crossbow rides `hand_l` where it was in the world when the hand-off began, and the right hand lets go. The arrow scaled to 0.35 m (`imported::BOLT_SCALE`) stands in for the bolt, since the bundle has no bolt item. It rides `hand_r.arrow` from `boltDrawnSeconds`, lies in the groove from `reloadedSeconds` (`imported::BOLT_GROOVE`, where the hand lays it, lifted 1.5 cm out of the stock) and leaves at the fire's `crossbow.releaseSeconds` (`imported::CrossbowCarry`). The native client measures the hand-off from the reload's pose; the browser reparents the crossbow with three.js's `attach`.
 
-A bundle without these clips falls back to what played before: the full-body cycle on the upper body, the bow release, the aim wind-up and the idle arms. Review with `?scenario=ranger-moving-shots` (walk or strafe and shoot), `ranger-rapid-fire`, `ranger-power-draw` or `redbrand-crossbowman`.
+A bundle without these clips falls back to what played before: the full-body cycle on the upper body, the bow release, the aim wind-up and the idle arms. Review with `?scenario=ranger-moving-shots` (walk or strafe and shoot, or use Rapid Fire), `ranger-power-draw` or `redbrand-crossbowman`.
 
 The casters' kit (#609, asset-tooling #420) is picked in the shared presenter too (`Kind::cast_style`, `Kind::caster_strike`). The clips are cast styles shared by every school. The school should show through VFX instead. All of them play on the upper body only, except `Cast_Nova` and `Cast_Summon_Raise`, which play on the whole body standing:
 
-- **Casts.** Firebolt (9), Fire Blast (16), Chain Lightning (23), Shadow Bolt (26), Smite (34), Wrath (38) and Muck Bolt (13) loop `Cast_Charge_Loop` over the whole cast bar. When the zone resolves the cast, the bolts play `Cast_Release_Push` and the blasts `Cast_Release_Overhand`, crossfading from the charge.
+- **Casts.** Firebolt (9), Fire Blast (16), Chain Lightning (23), Shadow Bolt (26), Smite (34) and Wrath (38) loop `Cast_Charge_Loop` over the whole cast bar. When the zone resolves the cast, the bolts play `Cast_Release_Push` and the blasts `Cast_Release_Overhand`, crossfading from the charge.
 - **Channels.** Lightning Beam (22) and Holy Beam (36) loop `Cast_Channel_Beam_Loop`, Drain Life (28) `Cast_Channel_Drain_Loop` and Blizzard (12) `Cast_Channel_Sky_Loop` while they channel.
 - **Interrupts.** When the zone interrupts any of these casts or channels, the caster plays `Cast_Interrupted` (0.4 s) on the upper body instead of the spell hold's let-down.
-- **Instants.** Frost Nova (10) and Stomp (18) play `Cast_Nova`, Frost Breath (21) `Cast_Cone`, Corruption (27) `Cast_Curse_Point` and Entangling Roots (39) `Cast_Ground_Sweep`. Arcane Barrier (11), Bone Shield (29), Barkskin (41), and Divine Shield (37) cast on oneself play `Cast_Self_Ward`. Renew (35), Rejuvenation (40), and Divine Shield on another player play `Cast_Ally`. The Warden's Rallying Cry (3) plays `Warcry`.
+- **Instants.** Frost Nova (10) plays `Cast_Nova`, Frost Breath (21) `Cast_Cone`, Corruption (27) `Cast_Curse_Point` and Entangling Roots (39) `Cast_Ground_Sweep`. Arcane Barrier (11), Bone Shield (29), Barkskin (41), and Divine Shield (37) cast on oneself play `Cast_Self_Ward`. Renew (35), Rejuvenation (40), and Divine Shield on another player play `Cast_Ally`. The Warden's Rallying Cry (3) plays `Warcry`.
 - **Summons.** Raise Skeleton (45) plays `Cast_Summon_Raise` from the start of its 1.5 s cast; its `secondaryPose` plays on the robe like the traversal clips. Call Companion (46) loops the charge and then plays `Cast_Summon_Call` timed to end with the 2 s cast. Neither plays anything more when the cast resolves.
 - **Auto-attacks.** A staff holder (Arcanist, Necromancer, Druid) alternates `Staff_Strike_A` and `Staff_Strike_B`, and the Cleric's mace alternates `Mace_Swing_A` and `Mace_Swing_B`. The count is kept per unit on the client.
 - **Hands.** The caster clips key the left hand's fingers, so the left hand gets no grip over them. The two exceptions are the staff swings, which play `Grip_Staff_L` for the second hand on the staff, and a held shield, which keeps `Grip_Shield_L` (the Warden's war cry). The tome rides the back of the left hand, so `Grip_Book_L` comes back only once the arms are idle or in locomotion. The right hand keeps `Grip_Staff_R` or `Grip_Weapon_R`.
 - **Spell origin.** Each clip's `cast.channelJoint` and `cast.channelPoint` are read with its other marks (`traversal::CastMarks`). They are exposed as `Animation::channel`, and to the browser as the imported unit's `channel` (`{ joint, point }`). Each client hands the point posed on its hand back to the shared presenter (`UnitPresenter::set_channel_origins`, `setChannelOrigins` in the browser, #612). From the next frame, the Lightning and Holy Beams leave from there along the facing, Chain Lightning's first arc starts there, and Drain Life's motes end there. Without a channel point these effects use the chest, as before.
-- `Cast_Raise_Wall` is listed (`CasterClips::wall`) but no ability plays it until summoned terrain exists (#293).
 
 A bundle without these clips falls back to what played before: `Spell_Simple_Idle_Loop` held through casts and channels, `Spell_Simple_Shoot` for releases, instants and auto-attacks, and `Spell_Simple_Exit` on an interrupt. Review with `?scenario=arcanist-casts`, `necromancer-casts`, `cleric-casts`, `druid-casts` or `warden-warcry`.
 

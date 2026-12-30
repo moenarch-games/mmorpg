@@ -1,8 +1,6 @@
 //! The zone-wide parts of every player projection, built once per tick (#1056).
 //!
-//! Every viewer sees the same doors, damaged pieces, spent ore veins, seals and wards. Projecting for P
-//! recipients used to rebuild them P times for one unchanged state; they are now derived once
-//! per tick and shared, like the threatened-player set (#1006).
+//! Every viewer sees the same doors, damaged pieces, spent ore veins, seals and wards.
 //!
 //! The cached views are keyed by the tick (a vein refills at a tick without a mutation) and the
 //! revision stamps of `doors`, `pieces` and `gathering`, so any phase, command, admission or
@@ -24,7 +22,7 @@ pub(crate) struct ZoneViews {
     pub(crate) depleted_veins: Vec<u32>,
     /// The shrine's seals and wards (#1019).
     pub(crate) seals: Vec<crate::SealView>,
-    pub(crate) wards: Vec<crate::WardView>,
+    pub(crate) wards: Vec<crate::WardState>,
 }
 
 #[derive(Debug, Default)]

@@ -2,7 +2,7 @@
 //! Shrine's seal stands open past its time while `occupants` players stand in its vault, holding it
 //! open, and `idle` players stand at the Outpost far from it. Each measured tick counts the
 //! mechanism step's seals and wards visited and the bodies its chamber query returned. Shared by
-//! `mmorpg-core`'s `seal_step` test and `seal_step_work` example. Counters only; nothing is timed.
+//! `mmorpg-core`'s `seal_step` test and `step_work` example. Counters only; nothing is timed.
 #![allow(dead_code)]
 
 use std::error::Error;

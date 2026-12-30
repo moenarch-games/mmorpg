@@ -45,16 +45,6 @@ function decodeStoredCharacter(value: unknown): CharacterPreview {
   return localCharacterPreview(stored.id, stored.name, stored.classId, stored.sex);
 }
 
-/**
- * Storage key of the retired offline game checkpoint (position and waystone
- * progress). The browser no longer writes or loads these; existing ones still
- * retire their character ID so a new character never reuses it.
- */
-export function legacyCheckpointKey(characterId: string): string {
-  if (!characterId || characterId.length > 128) throw new Error("A valid character ID is required.");
-  return `mmorpg.offline-demo.v1.${characterId}`;
-}
-
 export function loadCreatedCharacters(storage: CharacterRosterStorage): CharacterPreview[] {
   const raw = storage.getItem(ROSTER_KEY);
   if (raw === null) {
@@ -124,14 +114,13 @@ export function saveCreatedCharacters(
 }
 
 /**
- * True while a stored character entry, a legacy game checkpoint, an appearance save, a pending physique or a key-binding profile still exists for `characterId`.
+ * True while a stored character entry, an appearance save, a pending physique or a key-binding profile still exists for `characterId`.
  * Such an identity must not be reissued to a new character, even when the roster
  * entry itself was lost or reset. Unreadable storage retains nothing.
  */
 export function hasRetainedCharacterSaves(storage: CharacterRosterStorage, characterId: string): boolean {
   try {
     return storage.getItem(characterEntryKey(characterId)) !== null ||
-      storage.getItem(legacyCheckpointKey(characterId)) !== null ||
       storage.getItem(storageKeyForCharacter(characterId)) !== null ||
       storage.getItem(pendingPhysiqueKey(characterId)) !== null ||
       storage.getItem(bindingProfileKey(characterId)) !== null;

@@ -8,8 +8,6 @@
 //!
 //! Release builds and wasm32 embed the bundle files; dev and test builds list them and read them
 //! from `web/public/` at first use (#1326, [`embed`]), so their binaries stay small.
-#[path = "build/warden_icons.rs"]
-mod warden_icons;
 
 use std::{
     env, fs,
@@ -57,7 +55,7 @@ const MARSHAL_HOUSE: [&str; 5] = [
     "greyhaven.marshal-house.door",
 ];
 
-/// The crag kit entries the clients place (`mmorpg_presentation::crag::KIT_ENTRIES`): the
+/// The crag kit entries the clients place (`mmorpg_presentation::crag::OUTCROPS`): the
 /// outcrops the world dressing places (#683, #1195).
 const CRAG: [&str; 5] = [
     "crag.kit.outcrop-buttress-1",
@@ -229,21 +227,13 @@ fn figure_art(figure: &Downloads, equipment: &Downloads) -> Art {
     ]
     .map(|suffix| figure.file(entry, suffix))
     .into();
-    if figure.families.is_empty() {
-        base.push(format!(
+    base.extend(figure.families.iter().map(|family| {
+        format!(
             "{}/{}",
             figure.directory,
-            entry["clips"].as_str().expect("shared clips")
-        ));
-    } else {
-        base.extend(figure.families.iter().map(|family| {
-            format!(
-                "{}/{}",
-                figure.directory,
-                family["file"].as_str().expect("a clip family file")
-            )
-        }));
-    }
+            family["file"].as_str().expect("a clip family file")
+        )
+    }));
     Art::Optional { closures, base }
 }
 
@@ -258,10 +248,6 @@ fn main() {
         println!("cargo:rustc-cfg=mmorpg_provided_bundles");
     }
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("cargo sets it"));
-    let art = manifest_dir.join("../../web/assets/warden-icons");
-    println!("cargo:rerun-if-changed={}", art.display());
-    warden_icons::validate(&art)
-        .unwrap_or_else(|cause| panic!("Warden artwork validation failed: {cause}"));
     let mut bundles = Bundles::read(&manifest_dir);
     // The figures and the kits fitted to them share one directory: the figures' `FILES` are
     // paths relative to it.
@@ -943,7 +929,7 @@ impl Downloads {
         self.file(entry, ".gltf")
     }
 
-    /// Every entry's files, textures and shared clips, and the clip family files, as published.
+    /// Every entry's files and textures, and the clip family files, as published.
     fn files(&self) -> Vec<String> {
         self.entries
             .iter()
@@ -951,7 +937,6 @@ impl Downloads {
                 ["files", "textures"]
                     .iter()
                     .flat_map(|list| entry[*list].as_array().into_iter().flatten())
-                    .chain(entry.get("clips"))
                     .filter_map(serde_json::Value::as_str)
             })
             .chain(
@@ -1009,7 +994,7 @@ impl Downloads {
     }
 }
 
-/// A Ranger figure's code (`imported::Figure`): its `SOCKETS`, shared `CLIPS`, `APPEARANCE`, clip
+/// A Ranger figure's code (`imported::Figure`): its `SOCKETS`, `CLIP_FAMILIES`, `APPEARANCE`, clip
 /// metadata `MOTIONS` and `ENTRIES` (its own and the `equipment`'s), and the appearance path.
 fn figure(figure: &Downloads, equipment: &Downloads) -> (String, String) {
     let character = figure.directory.as_str();
@@ -1018,14 +1003,17 @@ fn figure(figure: &Downloads, equipment: &Downloads) -> (String, String) {
         .unwrap_or_else(|| panic!("{character} declares its default entry"));
     let sockets = figure.file(entry, ".humanoid-sockets.json");
     let appearance = figure.file(entry, ".humanoid-appearance.json");
-    let clips = format!(
-        "{character}/{}",
-        entry["clips"].as_str().expect("shared clips")
+    assert!(
+        figure
+            .families
+            .iter()
+            .any(|family| family["family"] == "base"),
+        "{character} publishes its base clip family"
     );
     // The clips' `humanoid-clips` metadata: the bow clips' draw (#556).
     let motions = figure.file(entry, ".humanoid-clips.json");
     let code = format!(
-        "pub const SOCKETS: &str = {sockets:?};\npub const CLIPS: &str = {clips:?};\npub const CLIP_FAMILIES: &[super::ClipFamily] = &[\n{}];\npub const APPEARANCE: &str = {appearance:?};\npub const MOTIONS: &str = {motions:?};\npub const ENTRIES: &[(&str, &str)] = &[\n{}{}];\n",
+        "pub const SOCKETS: &str = {sockets:?};\npub const CLIP_FAMILIES: &[super::ClipFamily] = &[\n{}];\npub const APPEARANCE: &str = {appearance:?};\npub const MOTIONS: &str = {motions:?};\npub const ENTRIES: &[(&str, &str)] = &[\n{}{}];\n",
         figure.clip_families(),
         figure.entries(),
         equipment.entries()

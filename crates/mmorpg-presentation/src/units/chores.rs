@@ -187,12 +187,7 @@ impl Chores {
         Some(chore.and_then(|chore| self.chores.get(chore).copied()))
     }
 
-    /// Every chore, for a client that loads the items ahead.
-    pub fn items(&self) -> impl Iterator<Item = &Chore> {
-        self.chores.values()
-    }
-
-    /// Every chore of the authored table, as [`Chores::items`] lists them, without the
+    /// Every chore of the authored table, for a client that loads the items ahead, without the
     /// settlements' days (#1919): those [`Chores::get`] resolves from the zone's terrain, which a
     /// client listing the items ahead (the selection screen's equipment tables) must not build
     /// before the world-build worker seeds it.
@@ -235,7 +230,7 @@ mod tests {
     fn the_authored_items_are_the_whole_tables_items() {
         // #1919: the equipment tables list them without the settlements' days.
         let authored: Vec<_> = Chores::authored_items().collect();
-        let resolved: Vec<_> = Chores::get().items().collect();
+        let resolved: Vec<_> = Chores::get().chores.values().collect();
         assert_eq!(authored, resolved);
     }
 

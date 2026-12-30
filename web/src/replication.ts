@@ -10,12 +10,10 @@ import { UnitRecords } from "./unit-records";
 import { wasm } from "./wasm";
 
 export type {
-  AuraKind, AuraState, CastState, ChatLine, ClassChoice, ClassId, ComboPhase, CooldownState, DebrisState, DoorState, EmoteName,
-  EntityFlags, EntityKind, EntityRef, EntityState, ErrorCode, GuardState, ItemStack, LootView, MeleeStance, PieceStage, PieceState,
-  ProjectileState, ProjectionPage, QuestEntry, QuestMarker, QuestMarkerKind, QuestSheet, RaidNotice, RaidSignal, RedirectNotice, ResourceKind,
-  ResourceState, SetDownLoad, StatTotals, StrikeAim, StrikeHeight, StrikeSide, Traversal, Vector3, ViewerState, WireCatalog, ZoneEvent, ZoneSnapshot,
+  AuraState, CastState, ChatLine, EntityFlags, EntityRef, EntityState, ErrorCode, LootView, QuestMarkerKind, QuestSheet, RaidNotice, RaidSignal,
+  ResourceKind, SetDownLoad, StatTotals, StrikeAim, StrikeHeight, StrikeSide, Vector3, ViewerState, ZoneEvent, ZoneSnapshot,
 } from "./generated/mmorpg-wasm/mmorpg_wasm.js";
-export { UnitRecords, type UnitFlag } from "./unit-records";
+export { UnitRecords } from "./unit-records";
 
 /**
  * The page's view of one ingested projection (#1009, #1084): the viewer's own state, its sheets and the events its
@@ -39,7 +37,7 @@ export function ticksFromMs(ms: number): number {
 
 let catalog: WireCatalog | null = null;
 
-/** The wire facts the HUD presents (breath, cooldown and guard limits, emotes, strike lanes), from the core. */
+/** The wire facts the page presents, from the core. */
 export function wireCatalog(): WireCatalog {
   catalog ??= wasm.wireCatalog();
   return catalog;

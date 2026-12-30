@@ -12,84 +12,21 @@ use std::sync::Arc;
 use mmorpg_core::ability::ids;
 use mmorpg_core::action::{self, ActionInput, BlockReason, Candidate, EdgeId, EdgeStatus, Outcome};
 use mmorpg_core::{
-    CreatureBehaviour, CreatureTemplate, EntityRef, StrikeAim, StrikeHeight, StrikeSide, ZoneAreas,
-    ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
+    EntityRef, StrikeAim, StrikeHeight, StrikeSide, ZoneCommand, ZoneEvent, ZoneSimulation,
 };
-use support::arena::{self, GRAVEYARD, WOLF};
+use support::arena;
+use support::solo::{Solo, solo};
 
 const SOUTH: u16 = 32_768;
 const GRACE: u64 = action::LATE_INPUT_GRACE_TICKS as u64;
 
-fn content() -> Arc<ZoneContent> {
-    let template = CreatureTemplate {
-        behaviour: CreatureBehaviour::Neutral,
-        ..arena::wolf(5_000, [1, 1])
-    };
-    Arc::new(
-        ZoneContent::new(
-            arena::ground(),
-            ZoneAreas::default(),
-            vec![template],
-            vec![arena::spawn(1, WOLF, [0, -150])],
-            Vec::new(),
-            GRAVEYARD,
-        )
-        .unwrap()
-        .with_creature_abilities(Default::default())
-        .unwrap(),
-    )
-}
-
-struct Warden {
-    zone: ZoneSimulation,
-    content: Arc<ZoneContent>,
-    sequence: u32,
-}
+solo!(Warden);
 
 impl Warden {
     /// A level-2 Warden (Shield Bash learned) with full Rage facing the wolf.
     fn new() -> Self {
-        let content = content();
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
-        zone.add_player(1).unwrap();
-        let mut warden = Self {
-            zone,
-            content,
-            sequence: 0,
-        };
-        warden.send(ZoneCommand::ChooseClass { class: 0, sex: 0 });
-        warden.send(arena::stand(SOUTH));
-        for _ in 0..mmorpg_core::golden::t30(20) {
-            warden.zone.advance_tick().unwrap();
-        }
-        let mut state = warden.zone.snapshot().unwrap();
-        let player = &mut state.players[0].combat;
-        player.level = 2;
-        player.health = mmorpg_core::unit::player_max_health(2);
-        player.abilities.resource = 100;
-        warden.zone = ZoneSimulation::from_snapshot(state, Arc::clone(&warden.content)).unwrap();
-        warden
-    }
-
-    fn tick(&self) -> u64 {
-        self.zone.current_tick()
-    }
-
-    fn send(&mut self, command: ZoneCommand) {
-        self.sequence += 1;
-        self.zone.apply_command(1, self.sequence, command).unwrap();
-    }
-
-    fn send_observed(&mut self, command: ZoneCommand, observed: u64) {
-        self.sequence += 1;
-        self.zone
-            .apply_observed_command(1, self.sequence, command, observed)
-            .unwrap();
-    }
-
-    fn step(&mut self) -> Vec<ZoneEvent> {
-        self.zone.advance_tick().unwrap();
-        self.zone.snapshot_for_player(1).unwrap().events
+        let content = Arc::new(arena::neutral_wolf(5_000, [0, -150]));
+        Self(Solo::level_two(content, 0, SOUTH))
     }
 
     /// A centred directed slash into the wolf.
@@ -99,7 +36,7 @@ impl Warden {
             facing: SOUTH,
             aim: StrikeAim::new(StrikeSide::Centre, StrikeHeight::Low),
         });
-        self.step();
+        self.tick();
         assert!(
             self.zone.snapshot().unwrap().players[0]
                 .combat
@@ -118,8 +55,8 @@ impl Warden {
 
     /// Steps until the next tick resolves intents at `tick`.
     fn until_resolving(&mut self, tick: u64) {
-        while self.tick() + 1 < tick {
-            self.step();
+        while self.zone.current_tick() + 1 < tick {
+            self.tick();
         }
     }
 
@@ -135,7 +72,7 @@ impl Warden {
 
     /// Whether the Bash resolving in the next tick follows up on the wolf.
     fn bash_follows_up(&mut self) -> bool {
-        self.step().iter().any(|event| {
+        self.tick().iter().any(|event| {
             matches!(
                 event,
                 ZoneEvent::AbilityUsed { ability, target: Some(EntityRef::Creature(_)), .. }
@@ -153,7 +90,7 @@ fn a_late_bash_catches_the_window_it_observed_open() {
     // The Bash resolves four ticks after the window's last actionable tick,
     // sent while its client saw a world five ticks older.
     warden.until_resolving(close + 4);
-    let observed = warden.tick() - 5;
+    let observed = warden.zone.current_tick() - 5;
     warden.send_observed(Warden::bash(), observed);
     let arbitration = warden
         .zone
@@ -181,7 +118,10 @@ fn the_same_bash_without_enough_lateness_is_refused() {
         let close = warden.open_until();
         warden.until_resolving(close + 4);
         match observed_lateness {
-            Some(late) => warden.send_observed(Warden::bash(), warden.tick() - late),
+            Some(late) => {
+                let observed = warden.zone.current_tick() - late;
+                warden.send_observed(Warden::bash(), observed);
+            }
             None => warden.send(Warden::bash()),
         }
         assert!(!warden.bash_follows_up(), "{observed_lateness:?}");
@@ -217,7 +157,7 @@ fn a_late_bash_inside_the_window_resolves_as_before() {
     warden.slash();
     let close = warden.open_until();
     warden.until_resolving(close - 2);
-    let observed = warden.tick() - 4;
+    let observed = warden.zone.current_tick() - 4;
     warden.send_observed(Warden::bash(), observed);
     let arbitration = warden
         .zone
@@ -230,7 +170,7 @@ fn a_late_bash_inside_the_window_resolves_as_before() {
 #[test]
 fn observations_ahead_of_the_zone_or_older_than_the_last_fail_closed() {
     let mut warden = Warden::new();
-    let now = warden.tick();
+    let now = warden.zone.current_tick();
     let sequence = warden.sequence + 1;
     assert!(
         warden
@@ -265,11 +205,12 @@ fn a_late_intent_survives_a_checkpoint_before_its_tick() {
     warden.slash();
     let close = warden.open_until();
     warden.until_resolving(close + 2);
-    let observed = warden.tick() - 3;
+    let observed = warden.zone.current_tick() - 3;
     warden.send_observed(Warden::bash(), observed);
     let checkpoint = warden.zone.snapshot().unwrap();
     assert_eq!(checkpoint.players[0].combat.intents[0].late, 3);
-    warden.zone = ZoneSimulation::from_snapshot(checkpoint, Arc::clone(&warden.content)).unwrap();
+    warden.zone =
+        ZoneSimulation::from_snapshot(checkpoint, Arc::clone(warden.zone.content())).unwrap();
     assert!(warden.bash_follows_up());
 }
 

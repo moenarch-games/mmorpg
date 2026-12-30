@@ -70,3 +70,25 @@ pub fn at_level(zone: ZoneSimulation, player: u32, level: u8) -> ZoneSimulation 
     record.combat.health = player_max_health(level);
     ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap()
 }
+
+/// A zone of `content` with player 1 of `class` at `level`, restored from its snapshot changed by
+/// `edit`; the player's first sequence chose the class.
+pub fn hero(
+    content: &Arc<ZoneContent>,
+    class: u8,
+    level: u8,
+    edit: impl FnOnce(&mut mmorpg_core::CanonicalZoneSnapshot),
+) -> ZoneSimulation {
+    let id = mmorpg_core::ZoneId::new(9);
+    let mut zone = ZoneSimulation::with_content(id, Arc::clone(content)).unwrap();
+    zone.add_player(1).unwrap();
+    let mut zone = at_level(zone, 1, level);
+    zone.apply_command(
+        1,
+        1,
+        mmorpg_core::ZoneCommand::ChooseClass { class, sex: 0 },
+    )
+    .unwrap();
+    zone.advance_tick().unwrap();
+    super::restored(&zone, edit)
+}

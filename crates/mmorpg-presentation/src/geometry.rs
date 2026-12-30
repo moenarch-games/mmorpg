@@ -123,13 +123,6 @@ pub fn on_face(base: V, up: V, out: V, scale: V) -> Affine {
         t: base,
     }
 }
-/// The outward normal of a strip running `up` a slope (a unit vector) across the level
-/// `across` axis, turned to face the sky.
-#[must_use]
-pub fn slope_out(across: V, up: V) -> V {
-    let out = norm(cross(across, up));
-    if out[1] < 0. { out.map(|v| -v) } else { out }
-}
 /// Whether the open rectangles `a` and `b` (`[min x, min z, max x, max z]`) overlap.
 #[must_use]
 pub fn overlaps(a: [f64; 4], b: [f64; 4]) -> bool {
@@ -211,13 +204,7 @@ impl Geometry {
     }
     pub fn face(&mut self, c: &[V]) {
         let base = self.p.len() as u32;
-        let u = std::array::from_fn::<_, 3, _>(|i| c[1][i] - c[0][i]);
-        let v = std::array::from_fn::<_, 3, _>(|i| c[2][i] - c[0][i]);
-        let n = norm([
-            u[1] * v[2] - u[2] * v[1],
-            u[2] * v[0] - u[0] * v[2],
-            u[0] * v[1] - u[1] * v[0],
-        ]);
+        let n = norm(cross(sub(c[1], c[0]), sub(c[2], c[0])));
         self.p.extend_from_slice(c);
         self.n.extend(std::iter::repeat_n(n, c.len()));
         for i in 1..c.len() - 1 {

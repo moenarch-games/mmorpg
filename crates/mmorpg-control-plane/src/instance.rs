@@ -6,9 +6,9 @@
 //! progress (cleared chambers and the checkpoint) is reported to it as data so a restarted host
 //! can rebind the run.
 //!
-//! One [`InstanceAuthority::transact`] applies all or nothing, linearized with every host's, so
-//! two parties touching the threshold at once cannot create or join the same run, and a stale
-//! zone lease changes nothing.
+//! One [`transact`](crate::shared_directory::DirectoryAuthority::transact) applies all or
+//! nothing, linearized with every host's, so two parties touching the threshold at once cannot
+//! create or join the same run, and a stale zone lease changes nothing.
 //!
 //! Empty-run retention uses host time (`now`, milliseconds), not simulation ticks: it is a
 //! lifecycle setting and never enters deterministic gameplay.
@@ -20,15 +20,13 @@
 //! answers out as fenced host inputs and transfers, the browser's local host directly (#1160).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
 
 use mmorpg_core::{
     BossOutcome, BossReport, CharacterId, CharacterLocation, DepthsRunStart, ErrorCode,
     MAX_PARTY_MEMBERS, PlayerId, ThresholdRequest, ZoneId,
 };
 
-use crate::ZoneLease;
-use crate::shared_directory::{DecodeFailure, DirectoryError, StoredDirectory};
+use crate::shared_directory::{DecodeFailure, Reader, StoredDirectory, encode_text};
 
 /// How long an empty run stays resumable unless a host configures otherwise (15 minutes).
 pub const DEFAULT_RUN_GRACE_MS: u64 = 15 * 60 * 1_000;
@@ -329,7 +327,7 @@ impl InstanceDirectory {
     }
 
     /// Restores a stored directory; malformed bytes fail closed.
-    pub fn decode(bytes: &[u8]) -> Result<Self, InstanceStoreError> {
+    pub fn decode(bytes: &[u8]) -> Result<Self, DecodeFailure> {
         let mut reader = Reader { bytes, offset: 0 };
         let mut directory = Self {
             next_run: reader.u64()?,
@@ -352,7 +350,7 @@ impl InstanceDirectory {
             let mut cleared = BTreeSet::new();
             for _ in 0..reader.u32()? {
                 if !cleared.insert(reader.u32()?) {
-                    return Err(InstanceStoreError::corrupt());
+                    return Err(DecodeFailure::Malformed);
                 }
             }
             let checkpoint = reader.u8()? != 0;
@@ -361,14 +359,14 @@ impl InstanceDirectory {
                 0 => None,
                 1 => {
                     let version = reader.u32()?;
-                    let length = usize::try_from(reader.u32()?)
-                        .map_err(|_| InstanceStoreError::corrupt())?;
+                    let length =
+                        usize::try_from(reader.u32()?).map_err(|_| DecodeFailure::Malformed)?;
                     Some(RecordedOutcome {
                         version,
                         bytes: reader.take(length)?.to_vec(),
                     })
                 }
-                _ => return Err(InstanceStoreError::corrupt()),
+                _ => return Err(DecodeFailure::Malformed),
             };
             let mut outstanding = Vec::new();
             for _ in 0..reader.u8()? {
@@ -389,7 +387,7 @@ impl InstanceDirectory {
             );
         }
         if reader.offset != bytes.len() {
-            return Err(InstanceStoreError::corrupt());
+            return Err(DecodeFailure::Malformed);
         }
         Ok(directory)
     }
@@ -410,109 +408,11 @@ impl StoredDirectory for InstanceDirectory {
 
     fn decode(format: i16, bytes: &[u8]) -> Result<Self, DecodeFailure> {
         match format {
-            1 => Self::decode(bytes).map_err(|_| DecodeFailure::Malformed),
+            1 => Self::decode(bytes),
             _ => Err(DecodeFailure::UnknownFormat),
         }
     }
 }
-
-fn encode_text(out: &mut Vec<u8>, text: &str) {
-    out.push(text.len() as u8);
-    out.extend_from_slice(text.as_bytes());
-}
-
-struct Reader<'a> {
-    bytes: &'a [u8],
-    offset: usize,
-}
-
-impl Reader<'_> {
-    fn take(&mut self, length: usize) -> Result<&[u8], InstanceStoreError> {
-        let end = self
-            .offset
-            .checked_add(length)
-            .filter(|end| *end <= self.bytes.len())
-            .ok_or_else(InstanceStoreError::corrupt)?;
-        let value = &self.bytes[self.offset..end];
-        self.offset = end;
-        Ok(value)
-    }
-    fn u8(&mut self) -> Result<u8, InstanceStoreError> {
-        Ok(self.take(1)?[0])
-    }
-    fn u32(&mut self) -> Result<u32, InstanceStoreError> {
-        Ok(u32::from_be_bytes(
-            self.take(4)?
-                .try_into()
-                .map_err(|_| InstanceStoreError::corrupt())?,
-        ))
-    }
-    fn u64(&mut self) -> Result<u64, InstanceStoreError> {
-        Ok(u64::from_be_bytes(
-            self.take(8)?
-                .try_into()
-                .map_err(|_| InstanceStoreError::corrupt())?,
-        ))
-    }
-    fn character(&mut self) -> Result<CharacterId, InstanceStoreError> {
-        let length = usize::from(self.u8()?);
-        let text =
-            std::str::from_utf8(self.take(length)?).map_err(|_| InstanceStoreError::corrupt())?;
-        CharacterId::new(text.to_owned()).map_err(|_| InstanceStoreError::corrupt())
-    }
-}
-
-/// A failed directory transaction, which applies nothing.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum InstanceStoreError {
-    /// The issuing zone's lease is not current.
-    Fenced,
-    Backend(String),
-}
-
-impl InstanceStoreError {
-    #[must_use]
-    pub fn corrupt() -> Self {
-        Self::Backend("stored instance directory is malformed".to_owned())
-    }
-}
-
-impl fmt::Display for InstanceStoreError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Fenced => formatter.write_str("the zone lease is not current"),
-            Self::Backend(message) => write!(formatter, "instance directory: {message}"),
-        }
-    }
-}
-
-impl std::error::Error for InstanceStoreError {}
-
-impl From<DirectoryError> for InstanceStoreError {
-    fn from(error: DirectoryError) -> Self {
-        match error {
-            DirectoryError::Fenced => Self::Fenced,
-            error => Self::Backend(error.to_string()),
-        }
-    }
-}
-
-/// A store of the one run directory; `body`'s changes apply only when the transaction commits,
-/// linearized with every other host's. A shared store may run `body` twice, the second time on
-/// a directory another host changed meanwhile ([`crate::shared_directory`]), so `body` only
-/// assigns its outputs.
-pub trait InstanceAuthority {
-    fn transact(
-        &mut self,
-        issuer: Option<&ZoneLease>,
-        body: &mut dyn FnMut(&mut InstanceDirectory, u64),
-    ) -> Result<(), InstanceStoreError>;
-}
-
-// The instance flow both zone hosts run (#1160): the network host's instance service and
-// adapter (`mmorpg-game-server`) and the browser's local host (`mmorpg-local-host`) answer the
-// threshold, bind an arriving character's run and record a run's progress through these, and
-// differ only in how they move a character and reach the directory.
 
 /// Players refused at a threshold: not offered again until they leave its strip.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]

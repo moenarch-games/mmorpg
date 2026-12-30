@@ -46,8 +46,8 @@ for a TypeScript-owned position and waystone flag; those controls are gone.
   takes each change too; an old save migrates into a record stored before the look once
   ([character creation](CHARACTER_CREATION.md));
 - old checkpoints under `mmorpg.offline-demo.v1.<characterId>` are neither read nor
-  written nor migrated. Their bytes are left untouched, and a character ID that still
-  has one, or a stored character entry, is never issued to a new character.
+  written nor migrated, their bytes are left untouched. A character ID that still has
+  an appearance save or a stored character entry is never issued to a new character.
 
 ## Turn your character
 
@@ -78,8 +78,7 @@ fences a superseded page. Commits happen every 150 ticks, never per frame.
 and WASM module: mouse/keyboard/touch rotation, rendered front/reset parity, pointer
 cancellation, entering the world, moving, jumping, orbiting, leaving and re-entering,
 denied storage, character creation, and mobile layout. It checks that leaving stores the
-character, that re-entry resumes it where it left and that no save controls claim to
-persist world progress, and it
+character and that re-entry resumes it where it left, and it
 retains screenshots and a JSON error report under `artifacts/browser`.
 
 Build `web/` first, then install the optional runner:

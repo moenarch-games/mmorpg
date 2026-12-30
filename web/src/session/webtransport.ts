@@ -5,7 +5,7 @@ import { WELCOME_BYTES } from "./frames";
 /** Stops a misbehaving host from streaming an unbounded "welcome"; one extra byte proves trailing data. */
 const MAX_WELCOME_STREAM_BYTES = WELCOME_BYTES + 1;
 
-function describe(error: unknown): string {
+export function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
@@ -14,7 +14,7 @@ function describe(error: unknown): string {
  * deliberately abandoned, like a cancelled join's welcome) as handled, so a
  * dropped session never surfaces as an unhandled rejection.
  */
-function handled<T>(promise: Promise<T>): Promise<T> {
+export function handled<T>(promise: Promise<T>): Promise<T> {
   promise.catch(() => undefined);
   return promise;
 }

@@ -31,23 +31,19 @@ use std::sync::LazyLock;
 
 use serde::Deserialize;
 
-use super::files::content_files;
 use super::settlements::{self, Building};
 use super::village_props;
 use mmorpg_core::Npc;
 use mmorpg_core::authoring::Entries;
+use mmorpg_core::content_files;
 use mmorpg_core::content_sources::{self as sources, File, Note, Sources, shape};
 use mmorpg_core::{ItemCategory, NpcId, NpcRoutine};
 
-/// The archetypes file, `content/greyhaven/archetypes.json`.
-const ARCHETYPES_PATH: &str = "greyhaven/archetypes.json";
-const ARCHETYPES: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../content/greyhaven/archetypes.json"
-));
+// The archetypes file, `content/greyhaven/archetypes.json`.
+mmorpg_core::content_file!(ARCHETYPES_PATH, ARCHETYPES = "greyhaven/archetypes.json");
 
 /// One file per migrated settlement; the stem is its name in kebab case.
-const SETTLEMENTS: [(&str, &str); 1] = content_files!("settlements": "fenford");
+const SETTLEMENTS: [(&str, &str); 1] = content_files!("greyhaven/settlements": "fenford");
 
 /// How near a person's post stands to its workplace: 12 m from the place's footprint.
 const WORK_REACH: i64 = 1_200;
@@ -347,12 +343,7 @@ fn resolve<T: Clone>(layers: [(Layer, Option<&T>); 3]) -> Option<Sourced<T>> {
 
 /// The squared distance from `point` to the rectangle `(min, max)`.
 fn distance_squared(point: [i32; 2], (min, max): ([i32; 2], [i32; 2])) -> i64 {
-    let gap = |axis: usize| {
-        let below = i64::from(min[axis]) - i64::from(point[axis]);
-        let above = i64::from(point[axis]) - i64::from(max[axis]);
-        below.max(above).max(0)
-    };
-    gap(0).pow(2) + gap(1).pow(2)
+    i64::try_from(mmorpg_core::reach::box_distance_squared(point, min, max)).unwrap_or(i64::MAX)
 }
 
 fn inside(point: [i32; 2], footprint: ([i32; 2], [i32; 2])) -> bool {
@@ -494,9 +485,7 @@ fn parse_settlement(
 ) -> Result<Settlement, String> {
     let source: SettlementSource =
         serde_json::from_str(source).map_err(|error| format!("{file}: {error}"))?;
-    if source.version != 1 {
-        return Err(format!("{file}: unknown version {}", source.version));
-    }
+    sources::version(source.version).map_err(|error| format!("{file}: {error}"))?;
     let table = settlements::SETTLEMENTS
         .iter()
         .find(|settlement| settlement.name == source.settlement)
@@ -615,12 +604,7 @@ fn parse(
 ) -> Result<Settlements, String> {
     let archetypes: ArchetypesSource =
         serde_json::from_str(archetypes).map_err(|error| format!("archetypes.json: {error}"))?;
-    if archetypes.version != 1 {
-        return Err(format!(
-            "archetypes.json: unknown version {}",
-            archetypes.version
-        ));
-    }
+    sources::version(archetypes.version).map_err(|error| format!("archetypes.json: {error}"))?;
     let mut settlements: Vec<Settlement> = Vec::with_capacity(files.len());
     for (stem, source) in files {
         let file = format!("settlements/{stem}.json");
@@ -649,7 +633,7 @@ pub(crate) fn files() -> Vec<File> {
         shape::<ArchetypesSource>,
     )];
     files.extend(File::dir(
-        "settlements",
+        "greyhaven/settlements",
         "settlement",
         &SETTLEMENTS,
         shape::<SettlementSource>,
@@ -662,7 +646,7 @@ pub(crate) fn files() -> Vec<File> {
 pub(crate) fn load(sources: Sources, npcs: &[Npc]) -> Result<Settlements, String> {
     parse(
         sources.text(ARCHETYPES_PATH, ARCHETYPES),
-        &sources.dir("settlements", &SETTLEMENTS),
+        &sources.dir("greyhaven/settlements", &SETTLEMENTS),
         npcs,
         &super::units::routines(),
     )
@@ -714,13 +698,6 @@ mod tests {
 
     fn errors(overrides: &BTreeMap<String, String>) -> String {
         check(Sources::overriding(overrides)).join("\n")
-    }
-
-    #[test]
-    fn the_compiled_file_list_matches_the_content_directory() {
-        crate::install();
-        use super::super::files::{listed, stems};
-        assert_eq!(stems(&SETTLEMENTS), listed("settlements"));
     }
 
     /// Each Fenford person resolves to its places, and each property names the layer it came

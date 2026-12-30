@@ -30,7 +30,7 @@ use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 use crate::host::hosted_content;
 use crate::wire::{
     CastState, ChatChannel, ClassId, EmoteName, QuestSheet, StrikeAim, StrikeHeight, WorldCommand,
-    ZoneSnapshot,
+    ZoneSnapshot, mirror,
 };
 
 /// How many recent projection views [`remember_view`] keeps: as many as one session's store
@@ -237,45 +237,25 @@ pub fn action_bar(snapshot: ProjectionArg) -> Result<JsValue, JsError> {
     to_js(&slots)
 }
 
-/// What a floating combat text says (#1234), which picks its look.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
-#[serde(rename_all = "kebab-case")]
-pub enum CombatTextKind {
-    Damage,
-    Critical,
-    Periodic,
-    Taken,
-    Heal,
-    Absorb,
-    Interrupt,
-    Miss,
-    Block,
-    GuardBreak,
-    Cleave,
-    Flank,
-    Mastery,
-}
-
-impl From<combat_text::CombatTextKind> for CombatTextKind {
-    fn from(kind: combat_text::CombatTextKind) -> Self {
-        use combat_text::CombatTextKind as Kind;
-        match kind {
-            Kind::Damage => Self::Damage,
-            Kind::Critical => Self::Critical,
-            Kind::Periodic => Self::Periodic,
-            Kind::Taken => Self::Taken,
-            Kind::Heal => Self::Heal,
-            Kind::Absorb => Self::Absorb,
-            Kind::Interrupt => Self::Interrupt,
-            Kind::Miss => Self::Miss,
-            Kind::Block => Self::Block,
-            Kind::GuardBreak => Self::GuardBreak,
-            Kind::Cleave => Self::Cleave,
-            Kind::Flank => Self::Flank,
-            Kind::Mastery => Self::Mastery,
-        }
+mirror!(
+    /// What a floating combat text says (#1234), which picks its look.
+    #[serde(rename_all = "kebab-case")]
+    CombatTextKind = combat_text::CombatTextKind {
+        Damage,
+        Critical,
+        Periodic,
+        Taken,
+        Heal,
+        Absorb,
+        Interrupt,
+        Miss,
+        Block,
+        GuardBreak,
+        Cleave,
+        Flank,
+        Mastery
     }
-}
+);
 
 /// One floating combat text; the browser lists it in its HUD rather than over a unit.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
@@ -293,13 +273,6 @@ fn combat_texts_js(texts: Vec<combat_text::CombatText>) -> Result<JsValue, JsErr
         })
         .collect();
     to_js(&texts)
-}
-
-/// The floating texts one projection's events produce, in event order.
-#[wasm_bindgen(js_name = combatTexts, unchecked_return_type = "CombatText[]")]
-pub fn combat_texts(snapshot: ProjectionArg) -> Result<JsValue, JsError> {
-    let snapshot = core_snapshot(&snapshot)?;
-    combat_texts_js(combat_text::combat_texts(&snapshot))
 }
 
 /// Whether this projection interrupted the viewer's own cast.
@@ -590,12 +563,11 @@ impl PowerDraw {
     }
 }
 
-/// Who owns the mouse (#636): free look, focus, or the gesture holding it.
+/// Who owns the mouse (#636): free look or the gesture holding it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "kebab-case")]
 pub enum MouseOwnerKind {
     FreeLook,
-    Focus,
     Strike,
     Guard,
     Aim,
@@ -626,22 +598,11 @@ impl From<Option<mouse_owner::Gesture>> for EndedGesture {
     }
 }
 
-/// A strike or guard hold.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
-#[serde(rename_all = "kebab-case")]
-pub enum HoldKind {
-    Strike,
-    Guard,
-}
-
-impl From<HoldKind> for mouse_owner::Hold {
-    fn from(hold: HoldKind) -> Self {
-        match hold {
-            HoldKind::Strike => Self::Strike,
-            HoldKind::Guard => Self::Guard,
-        }
-    }
-}
+mirror!(
+    /// A strike or guard hold.
+    #[serde(rename_all = "kebab-case")]
+    HoldKind = mouse_owner::Hold { Strike, Guard }
+);
 
 /// What a click means: a left click selects, confirms or does nothing; a right click cancels the
 /// cast or the gesture (`ended`).
@@ -763,18 +724,12 @@ impl MouseOwners {
         use mouse_owner::{Gesture, Hold, MouseOwner};
         Ok(match self.owners.owner() {
             MouseOwner::FreeLook => MouseOwnerKind::FreeLook,
-            MouseOwner::Focus => MouseOwnerKind::Focus,
             MouseOwner::Gesture(Gesture::Hold(Hold::Strike)) => MouseOwnerKind::Strike,
             MouseOwner::Gesture(Gesture::Hold(Hold::Guard)) => MouseOwnerKind::Guard,
             MouseOwner::Gesture(Gesture::Aim) => MouseOwnerKind::Aim,
             MouseOwner::Gesture(Gesture::Wheel) => MouseOwnerKind::Wheel,
         }
         .into_ts()?)
-    }
-
-    #[wasm_bindgen(js_name = setFocus)]
-    pub fn set_focus(&mut self, focus: bool) {
-        self.owners.set_focus(focus);
     }
 
     /// The `controls.hold_camera` setting: `"free"`, otherwise locked.
@@ -1093,20 +1048,16 @@ impl MovementOutbox {
 /// One objective with its received progress.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 pub struct ObjectiveView {
-    pub label: String,
     pub text: String,
     pub current: u8,
-    pub required: u8,
     pub done: bool,
 }
 
 impl From<quest::ObjectiveView> for ObjectiveView {
     fn from(view: quest::ObjectiveView) -> Self {
         Self {
-            label: view.label,
             text: view.text,
             current: view.current,
-            required: view.required,
             done: view.done,
         }
     }
@@ -1653,8 +1604,6 @@ pub struct MapArea {
     pub rings: Vec<Vec<[f32; 2]>>,
     /// Where the area's name goes.
     pub centre: [f32; 2],
-    /// How far `centre` lies from the area's edge.
-    pub radius: f32,
     /// Discovered by the viewer, or the starting area.
     pub discovered: bool,
 }
@@ -1662,9 +1611,7 @@ pub struct MapArea {
 /// An approximate area for one open quest objective (#983, Atlas 5.1.13), a circle in metres.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Tsify)]
 pub struct QuestHint {
-    pub quest: u32,
     pub label: String,
-    pub area: u32,
     pub center: [f32; 2],
     pub radius: f32,
 }
@@ -1759,7 +1706,6 @@ pub fn exploration_map(
                 name: area.name,
                 rings: area.rings,
                 centre: area.centre,
-                radius: area.radius,
                 discovered: area.discovered,
             })
             .collect(),
@@ -1769,9 +1715,7 @@ pub fn exploration_map(
             .hints
             .into_iter()
             .map(|hint| QuestHint {
-                quest: hint.quest,
                 label: hint.label,
-                area: hint.area.get(),
                 center: hint.center,
                 radius: hint.radius,
             })

@@ -122,8 +122,6 @@ struct Fight {
     /// … and of it, while a smoke cloud stood (#949), and for how many ticks one stood.
     in_smoke: [u32; 3],
     smoke_ticks: u32,
-    /// The zone tick the fight ended on.
-    ticks: u64,
     rogue_health: u32,
     state: CanonicalZoneSnapshot,
 }
@@ -167,22 +165,9 @@ fn focus(zone: &ZoneSimulation) -> u16 {
 /// A level-8 Rogue at the origin among the three bandits plays `plan`.
 fn fight(plan: &[Step], paying: Focus) -> Fight {
     let content = content();
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
-    zone.add_player(1).unwrap();
-    let mut zone = support::classes::at_level(zone, 1, 8);
-    zone.apply_command(
-        1,
-        1,
-        ZoneCommand::ChooseClass {
-            class: ROGUE,
-            sex: 0,
-        },
-    )
-    .unwrap();
-    zone.advance_tick().unwrap();
-    let mut state = zone.snapshot().unwrap();
-    state.players[0].position = [0.0, 90.0, 0.0];
-    let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
+    let mut zone = support::classes::hero(&content, ROGUE, 8, |state| {
+        state.players[0].position = [0.0, 90.0, 0.0];
+    });
     let mut sequence = 1;
     let mut send = |zone: &mut ZoneSimulation, command: ZoneCommand| {
         sequence += 1;
@@ -229,7 +214,7 @@ fn fight(plan: &[Step], paying: Focus) -> Fight {
                 send(&mut zone, cast(ids::SMOKE_BOMB, target, facing));
                 // Until it bursts.
                 let mut flown = 0;
-                while zone.smoke_clouds().is_empty() {
+                while zone.snapshot().unwrap().smoke.is_empty() {
                     assert!(flown < 120, "the smoke bomb never burst");
                     advance(&mut zone, &mut log);
                     flown += 1;
@@ -328,7 +313,6 @@ fn fight(plan: &[Step], paying: Focus) -> Fight {
         taken: taken_while(false),
         in_smoke: taken_while(true),
         smoke_ticks: log.smoke_ticks,
-        ticks: state.tick,
         rogue_health: state.players[0].combat.health,
         state,
     }
@@ -344,7 +328,7 @@ struct Log {
 
 /// One tick, keeping the Rogue's events and whether a smoke cloud stood through it.
 fn advance(zone: &mut ZoneSimulation, log: &mut Log) {
-    let smoky = !zone.smoke_clouds().is_empty();
+    let smoky = !zone.snapshot().unwrap().smoke.is_empty();
     zone.advance_tick().unwrap();
     log.smoke_ticks += u32::from(smoky);
     let events = zone.snapshot_for_player(1).unwrap().events;
@@ -367,10 +351,6 @@ fn gouge_then_a_flank_pays_against_three_redbrands_and_the_front_stays_ordinary(
         Strike(EAST, Some(-1)),
     ];
     let encounter = fight(&plan, Focus::Full);
-    eprintln!(
-        "Gouge and flank the trio: {:?}; taken {:?} in {} ticks, {} health left",
-        encounter.strikes, encounter.taken, encounter.ticks, encounter.rogue_health
-    );
     assert_eq!(encounter.flanks(), [false, true, false, true]);
     assert!(encounter.strikes.iter().all(|strike| strike.damage > 0));
     // A flank opens in about half a second of circling, inside one global cooldown.
@@ -412,7 +392,6 @@ fn circling_one_redbrand_is_contested_but_a_gouge_or_a_switch_opens_a_flank() {
     // strike: after a flank it guards its flank for 3 s and turns faster than the Rogue can
     // circle it, so each wary circle uses up the Rogue's whole patience.
     let farm = fight(&plan(&circle_west), Focus::Full);
-    eprintln!("circling the west bandit: {:?}", farm.strikes);
     assert_eq!(farm.flanks(), [true, false, true, false, true, false]);
     assert!(
         farm.strikes
@@ -433,12 +412,10 @@ fn circling_one_redbrand_is_contested_but_a_gouge_or_a_switch_opens_a_flank() {
         ]),
         Focus::Full,
     );
-    eprintln!("switching bandits: {:?}", switch.strikes);
     assert_eq!(switch.flanks(), [true; 4]);
 
     // A Gouge freezes its victim's facing: stepping behind the blocker it holds flanks it.
     let gouged = fight(&plan(&[Strike(NORTH, Some(1))]), Focus::Full);
-    eprintln!("behind the gouged blocker: {:?}", gouged.strikes);
     assert_eq!(gouged.flanks(), [true]);
 
     // On earned focus the opening bar buys the same alternation, then one strike about every
@@ -447,10 +424,6 @@ fn circling_one_redbrand_is_contested_but_a_gouge_or_a_switch_opens_a_flank() {
     // cadence and still lets a switch back to a bandit flanked about 4 s before open a flank
     // (Atlas 5.2.i949-3).
     let earned = fight(&plan(&[Strike(WEST, Some(1)); 12]), Focus::Earned);
-    eprintln!(
-        "circling the west bandit on earned focus: {:?}",
-        earned.strikes
-    );
     let flanks = earned.flanks();
     assert_eq!(flanks[..6], [true, false, true, false, true, false]);
     assert!(flanks[6..].iter().all(|&flanked| flanked), "{flanks:?}");
@@ -492,22 +465,6 @@ fn a_smoke_bomb_keeps_two_redbrands_out_while_the_rogue_takes_the_third() {
             .map(|strike| strike.damage)
             .sum::<u32>()
     };
-    eprintln!(
-        "baseline: {:?}, taken {:?} = {} in {} ticks",
-        baseline.strikes,
-        baseline.taken,
-        total(&baseline),
-        baseline.ticks
-    );
-    eprintln!(
-        "smoke: {:?}, taken {:?} = {} in {} ticks; {:?} of it in {} ticks of smoke",
-        smoked.strikes,
-        smoked.taken,
-        total(&smoked),
-        smoked.ticks,
-        smoked.in_smoke,
-        smoked.smoke_ticks
-    );
     // The cloud stands its 4 s, and while it does only the bandit the Rogue struck hurts it.
     assert_eq!(
         smoked.smoke_ticks,
@@ -599,7 +556,7 @@ fn smoke_hides_only_its_thrower_and_only_inside_the_cloud() {
     )
     .unwrap();
     let mut flown = 0;
-    while zone.smoke_clouds().is_empty() {
+    while zone.snapshot().unwrap().smoke.is_empty() {
         assert!(flown < 120, "the smoke bomb never burst");
         zone.advance_tick().unwrap();
         flown += 1;
@@ -621,7 +578,7 @@ fn smoke_hides_only_its_thrower_and_only_inside_the_cloud() {
     for _ in 0..mmorpg_core::ability::smoke_bomb_ticks() {
         zone.advance_tick().unwrap();
     }
-    assert!(zone.smoke_clouds().is_empty());
+    assert!(zone.snapshot().unwrap().smoke.is_empty());
     for id in [NORTH, WEST, EAST] {
         assert_eq!(target_of(&zone, id), Some(EntityRef::Player(1)), "{id}");
     }

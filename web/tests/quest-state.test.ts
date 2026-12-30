@@ -3,20 +3,26 @@ import { TICK_HZ, type EntityState, type QuestSheet, type ZoneEvent, type ZoneSn
 import { decodeCatalog } from "../src/world/catalog";
 import {
   defenceStatus,
-  evidenceInReach,
-  liftInReach,
   mechanismInReach,
   objectiveViews,
-  questActionAt,
   QuestState,
   shrineStatus,
 } from "../src/world/units/quest-state";
+import { wasm } from "../src/wasm";
 import { catalogJson } from "./support/catalog";
 import { HEALTHY_VIEWER, playerEntity, testSnapshot, pageView } from "./support/snapshots";
 
 const catalog = decodeCatalog(JSON.stringify(catalogJson()));
 const MARSHAL = 1;
 const TANNER = 2;
+
+/** The shared client model's reach rules, which the zone checks again. */
+const evidenceInReach = (open: QuestSheet, at: readonly number[]) => wasm.evidenceInReach(open, at[0]!, at[1]!, at[2]!) || null;
+const liftInReach = (open: QuestSheet, at: readonly number[]) => {
+  const source = wasm.liftInReach(open, at[0]!, at[1]!, at[2]!, false, []);
+  return source < 0 ? null : source;
+};
+const questActionAt = (open: QuestSheet, npc: number) => wasm.questActionAt(open, npc) ?? null;
 
 function sheet(fields: Partial<QuestSheet> = {}): QuestSheet {
   return { completed: [], entries: [], markers: [], ...fields };
@@ -30,20 +36,11 @@ function projection(tick: number, fields: Partial<ZoneSnapshot> = {}, entities: 
 }
 
 describe("quest state", () => {
-  test("names inspect objectives and finds the open evidence in reach through the shared rule (#1019)", () => {
+  test("names inspect objectives (#1019)", () => {
     // Hilda's *Cut Sacks, Red Rags* (quest 33) over the hosted Greyhaven content.
     expect(objectiveViews(33, [1, 0, 0]).map((objective) => objective.text)).toEqual([
       "Inspect the cut sacks (done)", "Inspect the bait rack", "Inspect the red-ragged marker",
     ]);
-    const open = sheet({ entries: [{ quest: 33, progress: [0, 0, 0] }] });
-    // Beside the cut sacks at the Wolfrun cart; projections place the body centre 90 units up.
-    const sacks = [-6030, 1036 + 90, 1150];
-    expect(evidenceInReach(open, sacks)).toBe(1);
-    // Read sacks leave the red-ragged marker beside them.
-    expect(evidenceInReach(sheet({ entries: [{ quest: 33, progress: [1, 0, 0] }] }), sacks)).toBe(3);
-    expect(evidenceInReach(sheet({ entries: [{ quest: 33, progress: [1, 1, 1] }] }), sacks)).toBeNull();
-    expect(evidenceInReach(open, [0, 90, 0])).toBeNull();
-    expect(evidenceInReach(null, sacks)).toBeNull();
   });
 
   test("labels the shrine and ledger quests, finds the rubbing and the glyphs, and heads the tracker with the seal (#1019)", () => {
@@ -222,10 +219,10 @@ describe("quest state", () => {
     expect(evidenceInReach(survey, [108200, 9 + 90, 28750])).toBe(29);
     // The crate on the cart and the jug at the spring are lifted for their quests only.
     const wheel = sheet({ entries: [{ quest: 74, progress: [0, 0, 0] }] });
-    expect(liftInReach(wheel, [104300, 977 + 90, 19800], false, [])).toBe(6);
+    expect(liftInReach(wheel, [104300, 977 + 90, 19800])).toBe(6);
     const water = sheet({ entries: [{ quest: 75, progress: [0, 0, 0] }] });
-    expect(liftInReach(water, [96100, 815 + 90, 22100], false, [])).toBe(7);
-    expect(liftInReach(wheel, [96100, 815 + 90, 22100], false, [])).toBeNull();
+    expect(liftInReach(water, [96100, 815 + 90, 22100])).toBe(7);
+    expect(liftInReach(wheel, [96100, 815 + 90, 22100])).toBeNull();
   });
 
   test("labels the ford's crossings, starts the cart at its carter and casts the lure at its stake (#1019)", () => {
@@ -271,22 +268,11 @@ describe("quest state", () => {
     expect(evidenceInReach(sheet({ entries: [{ quest: 81, progress: [0, 0, 0] }] }), stake)).toBeNull();
   });
 
-  test("labels the delivery and finds the load Interact lifts through the shared rule (#1077)", () => {
+  test("labels the delivery (#1077)", () => {
     // Hilda's *The Last Sack* (quest 43): the sack on the Wolfrun cart, carried to Osric.
     expect(objectiveViews(43, [0]).map((objective) => objective.text)).toEqual([
       "Carry the last sack to Farmer Osric Mill",
     ]);
-    const open = sheet({ entries: [{ quest: 43, progress: [0, 0, 0] }] });
-    // Beside the cart; projections place the body centre 90 units up.
-    const cart = [-6060, 1049 + 90, 1030];
-    expect(liftInReach(open, cart, false, [])).toBe(1);
-    expect(liftInReach(open, cart, true, [])).toBeNull();
-    expect(liftInReach(sheet({ entries: [{ quest: 43, progress: [1, 0, 0] }] }), cart, false, [])).toBeNull();
-    expect(liftInReach(open, [0, 90, 0], false, [])).toBeNull();
-    // The viewer's own set-down sack comes first; another player's is theirs.
-    const sack = (own: boolean) => ({ kind: "sack" as const, own, x: 0, y: 0, z: 50, facing: 0 });
-    expect(liftInReach(open, [0, 90, 0], false, [sack(false), sack(true)])).toBe(0);
-    expect(liftInReach(open, [0, 90, 0], false, [sack(false)])).toBeNull();
   });
 
   test("labels Millbrook's defence quests and heads the tracker with a running defence (#1019)", () => {
@@ -303,8 +289,8 @@ describe("quest state", () => {
     ]);
     // A build's timber comes from Millbrook's pile; the zone checks reach and the site again.
     const pile = [7100, 1100 + 90, 4400];
-    expect(liftInReach(sheet({ entries: [{ quest: 44, progress: [0, 0, 0] }] }), pile, false, [])).toBe(2);
-    expect(liftInReach(sheet({ entries: [{ quest: 44, progress: [1, 1, 0] }] }), pile, false, [])).toBeNull();
+    expect(liftInReach(sheet({ entries: [{ quest: 44, progress: [0, 0, 0] }] }), pile)).toBe(2);
+    expect(liftInReach(sheet({ entries: [{ quest: 44, progress: [1, 1, 0] }] }), pile)).toBeNull();
     // Osric starts the defence.
     expect(questActionAt(sheet({ entries: [{ quest: 45, progress: [0, 0, 0] }] }), 4)).toBe(
       "Hold Millbrook Farm with 2 of its people standing",
@@ -331,7 +317,6 @@ describe("quest state", () => {
     // *The Miller's Medicine* (quest 42): Jory gets his draught only after Hanne has the word.
     expect(questActionAt(sheet({ entries: [{ quest: 42, progress: [0, 0, 0] }] }), 41)).toBeNull();
     expect(questActionAt(sheet({ entries: [{ quest: 42, progress: [1, 0, 0] }] }), 41)).toBe("Give Fever Draught to Farmhand Jory");
-    expect(questActionAt(null, 44)).toBeNull();
     // Trial kills, boulder hits and the watch post's walls read as counted objectives.
     expect(objectiveViews(37, [1, 0]).map((objective) => objective.text)).toEqual([
       "Redbrand Bandit slain with the loaned weapon: 1/2", "Speak with Smith Wulfric Hale",

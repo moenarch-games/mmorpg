@@ -5,6 +5,7 @@ use std::{error::Error, sync::Arc};
 
 pub use crate::greyhaven_workload::{FIXTURES, Fixture, TICKS};
 use crate::greyhaven_workload::{commands, initial_zone};
+use mmorpg_core::rng::{FNV1A, fnv1a};
 use mmorpg_core::{CreatureLife, ZoneEvent, ZoneSimulation};
 use mmorpg_protocol::{
     MAX_PLAYER_PROJECTION_BYTES, SnapshotDecoder, encode_canonical_snapshot,
@@ -36,21 +37,15 @@ pub struct Report {
 fn hash_record(hash: &mut u64, bytes: &[u8]) {
     // Diagnostic FNV-1a over length-prefixed payloads; direct comparisons below
     // establish recovery compatibility, rather than relying on this checksum.
-    for byte in u64::try_from(bytes.len())
-        .expect("payload length fits u64")
-        .to_be_bytes()
-        .iter()
-        .chain(bytes)
-    {
-        *hash = (*hash ^ u64::from(*byte)).wrapping_mul(0x100_0000_01b3);
-    }
+    let length = u64::try_from(bytes.len()).expect("payload length fits u64");
+    *hash = fnv1a(fnv1a(*hash, &length.to_be_bytes()), bytes);
 }
 
 pub fn measure(fixture: Fixture) -> Result<Report, Box<dyn Error>> {
     let mut zone = initial_zone(fixture)?;
     let mut reference = initial_zone(fixture)?;
     let mut report = Report {
-        trace_hash: 0xcbf2_9ce4_8422_2325,
+        trace_hash: FNV1A,
         ..Report::default()
     };
     // Each player's client acknowledges its sheets with its next command, a tick later (#544).

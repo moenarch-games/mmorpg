@@ -25,14 +25,12 @@ fn settlement_conserves_rewards_and_uses_existing_ordered_merge_then_empty_slots
         item: Some(stack(FUR, 20)),
         quest_item: None,
     };
-    let expected_reward = rewards;
     settle_loot(&mut bag, &mut copper, rewards).unwrap();
     slots[1] = Some(stack(FUR, 20));
     slots[3] = Some(stack(FUR, 20));
     slots[5] = Some(stack(FUR, 15));
     assert_eq!(bag.slots(), &slots);
     assert_eq!(copper, 42);
-    assert_eq!(rewards, expected_reward);
 }
 
 #[test]

@@ -5,17 +5,15 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CanonicalCreatureSnapshot, CharacterId, ClassChoice, CreatureAi, CreatureId, CreatureLife,
-    EntityRef, ItemId, PLAYER_HALF_EXTENTS_UNITS, PlayerClass, RewardKey, Sex, ZoneId,
-    ZoneSimulation,
+    CharacterId, ClassChoice, CreatureAi, CreatureId, CreatureLife, EntityRef, ItemId,
+    PLAYER_HALF_EXTENTS_UNITS, PlayerClass, RewardKey, Sex, ZoneId, ZoneSimulation,
 };
 use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_greyhaven::greyhaven_vale::rares::{
-    self, DESERTER_CAMPS, DESERTER_RARE, DESERTER_SPAWN, IRONBACK_HOLLOW, IRONBACK_RARE,
-    IRONBACK_SPAWN,
+    DESERTER_CAMPS, DESERTER_RARE, DESERTER_SPAWN, IRONBACK_HOLLOW, IRONBACK_RARE, IRONBACK_SPAWN,
 };
 
-use crate::support::arena;
+use crate::support::{arena, creature, restored};
 
 const WARDEN: ClassChoice = ClassChoice {
     class: PlayerClass::Warden,
@@ -34,24 +32,6 @@ fn zone(players: u32) -> ZoneSimulation {
     zone
 }
 
-fn edit(
-    zone: &ZoneSimulation,
-    change: impl FnOnce(&mut mmorpg_core::CanonicalZoneSnapshot),
-) -> ZoneSimulation {
-    let mut state = zone.snapshot().unwrap();
-    change(&mut state);
-    ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap()
-}
-
-fn creature(zone: &ZoneSimulation, id: CreatureId) -> CanonicalCreatureSnapshot {
-    zone.snapshot()
-        .unwrap()
-        .creatures
-        .into_iter()
-        .find(|creature| creature.creature_id == id)
-        .unwrap()
-}
-
 fn xz(position: [f32; 3]) -> [i32; 2] {
     let [x, _, z] = mmorpg_core::physics::to_units(position);
     [x, z]
@@ -64,7 +44,7 @@ fn distance(a: [i32; 2], b: [i32; 2]) -> f64 {
 /// `zone` with `player` standing on the ground at feet XZ `at`.
 fn place(zone: &ZoneSimulation, player: u32, at: [i32; 2]) -> ZoneSimulation {
     let y = zone.stand_y(at[0], at[1], PLAYER_HALF_EXTENTS_UNITS);
-    edit(zone, |state| {
+    restored(zone, |state| {
         let state = state
             .players
             .iter_mut()
@@ -77,7 +57,7 @@ fn place(zone: &ZoneSimulation, player: u32, at: [i32; 2]) -> ZoneSimulation {
 /// `zone` with `rare` at one health and player 1 a step south of it.
 fn beside_weakened(zone: &ZoneSimulation, rare: CreatureId) -> ZoneSimulation {
     let at = xz(creature(zone, rare).position);
-    let zone = edit(zone, |state| {
+    let zone = restored(zone, |state| {
         let state = state
             .creatures
             .iter_mut()
@@ -119,7 +99,7 @@ fn kill(zone: &mut ZoneSimulation, rare: CreatureId) {
 }
 
 fn recorded(zone: &ZoneSimulation, player: u32) -> BTreeSet<u32> {
-    zone.recorded_rares(player).unwrap().clone()
+    zone.snapshot_for_player(player).unwrap().viewer.rares
 }
 
 /// Each rare is an elite spawn of its own with a named piece, a rumour and an entry; its signs
@@ -129,11 +109,6 @@ fn every_rare_has_its_signs_where_it_keeps() {
     let content = greyhaven_vale::content();
     assert_eq!(content.rares().len(), 2);
     for rare in content.rares() {
-        assert!(
-            rares::SPAWN_IDS.contains(&rare.creature.get()),
-            "{}",
-            rare.name
-        );
         let spawn = content.creature_spawn(rare.creature).unwrap();
         let template = content.creature_template(spawn.template).unwrap();
         assert!(template.elite && template.min_level == 5, "{}", rare.name);
@@ -141,7 +116,6 @@ fn every_rare_has_its_signs_where_it_keeps() {
     }
     #[derive(serde::Deserialize)]
     struct Placement {
-        id: String,
         position: [i32; 3],
     }
     #[derive(serde::Deserialize)]
@@ -165,13 +139,6 @@ fn every_rare_has_its_signs_where_it_keeps() {
     for camp in DESERTER_CAMPS {
         assert!(signs_near(camp, 12.0) >= 3, "camp {camp:?}");
     }
-    assert!(
-        dressing
-            .placements
-            .iter()
-            .all(|placement| placement.id.starts_with("ironback-")
-                || placement.id.starts_with("deserter-"))
-    );
 }
 
 /// Ironback falls to its tapper, who takes its named jerkin from the body and records it once;
@@ -233,7 +200,7 @@ fn ironback_is_recorded_once_by_its_tapper_through_replay_recovery_and_a_saved_c
     assert_eq!(recorded(&reloaded, 1), BTreeSet::from([IRONBACK_RARE]));
 
     // Its next life: loot again, no second entry.
-    let respawned = edit(&recovered, |state| {
+    let respawned = restored(&recovered, |state| {
         let ironback = state
             .creatures
             .iter_mut()
@@ -315,7 +282,7 @@ fn the_deserter_keeps_his_round_unseen_and_walks_it_watched() {
     // Unseen: no player in the zone. Just before the first camp's time ends, he stands there;
     // a few ticks later he stands at the next stop.
     let empty = zone(0);
-    let mut unseen = edit(&empty, |state| state.tick = boundary - 3);
+    let mut unseen = restored(&empty, |state| state.tick = boundary - 3);
     for _ in 0..6 {
         unseen.advance_tick().unwrap();
     }
@@ -325,7 +292,7 @@ fn the_deserter_keeps_his_round_unseen_and_walks_it_watched() {
     // Watched from 45 m off, beyond his notice: he walks to the next stop.
     let watcher = [DESERTER_CAMPS[0][0] + 4_500, DESERTER_CAMPS[0][1] + 500];
     let watched = place(&zone(1), 1, watcher);
-    let before = edit(&watched, |state| state.tick = boundary - 3);
+    let before = restored(&watched, |state| state.tick = boundary - 3);
     let walk = route.stops[1].ticks + 60;
     let mut walked =
         ZoneSimulation::from_snapshot(before.snapshot().unwrap(), Arc::clone(before.content()))

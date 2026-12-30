@@ -28,7 +28,8 @@ fn projected(caster: &Caster, unit: EntityRef) -> Option<ReactionView> {
 #[test]
 fn a_blow_flinches_or_staggers_its_target_for_the_reactions_length() {
     let mut warden = Caster::new(content(Vec::new(), &[[0, 120]]), WARDEN);
-    warden.send(arena::face(&warden.zone, 1, creature(1)));
+    let facing = arena::face(&warden.zone, 1, creature(1));
+    warden.send(facing);
     // The warden strikes the wolf, which bites back. A flinch never runs over a bite, as the
     // clients never drew one over an attack; the first blow landing outside one flinches or
     // staggers the wolf.
@@ -380,7 +381,8 @@ fn a_critical_bite_staggers_a_caster_out_of_its_cast() {
     let mut staggered = false;
     for _ in 0..12_000 {
         if !casting {
-            cleric.send(arena::face(&cleric.zone, 1, creature(1)));
+            let facing = arena::face(&cleric.zone, 1, creature(1));
+            cleric.send(facing);
             cleric.send(smite);
         }
         cleric.tick();

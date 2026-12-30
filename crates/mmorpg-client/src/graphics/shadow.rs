@@ -210,7 +210,7 @@ fn simplify(indices: &[u32], points: &[[f32; 3]], target: usize, error: f32) -> 
     )
 }
 
-/// Its Rust port in the browser spike (#1291): the C++ library does not build for wasm32.
+/// Its Rust port in the browser: the C++ library does not build for wasm32.
 #[cfg(target_arch = "wasm32")]
 fn simplify(indices: &[u32], points: &[[f32; 3]], target: usize, error: f32) -> Vec<u32> {
     let mut out = vec![0; indices.len()];

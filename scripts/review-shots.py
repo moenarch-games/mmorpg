@@ -33,7 +33,7 @@ from pathlib import Path
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-from harness import DIST, GPU_FLAGS, ROOT, SOFTWARE_GL_FLAGS, WEBGPU_FLAGS, DistHandler, serve_dist
+from harness import GPU_FLAGS, ROOT, SOFTWARE_GL_FLAGS, WEBGPU_FLAGS, DistHandler, frames, serve_dist
 
 # ANGLE over Vulkan reaches the host GPU headless; ANGLE OpenGL falls back to SwiftShader without a display.
 GPU_ARGS = [*GPU_FLAGS(), "--enable-features=Vulkan"]
@@ -47,13 +47,6 @@ class Server(http.server.ThreadingHTTPServer):
 
 class Handler(DistHandler):
     protocol_version = "HTTP/1.1"
-
-
-def frames(page, count):
-    page.evaluate("""count => new Promise(resolve => {
-      function next() { if (--count <= 0) resolve(); else requestAnimationFrame(next); }
-      requestAnimationFrame(next);
-    })""", count)
 
 
 def pose_camera(page, pose):
@@ -170,8 +163,6 @@ def main():
     width, height = manifest["size"]
     poses = [pose for pose in manifest["poses"] if not args.only or pose["name"] in args.only]
 
-    if not (DIST / "index.html").is_file():
-        raise SystemExit("Build the production web bundle first (cd web && bun run build).")
     server = serve_dist(handler=Handler, server_class=Server)
     args.out.mkdir(parents=True, exist_ok=True)
     report = {"poses": []}

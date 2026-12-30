@@ -17,7 +17,8 @@ use game_server::{
     ControlContext, ControlServiceError, LiveMatchHost, MatchControlService, MatchId,
 };
 use mmorpg_control_plane::ZoneLease;
-use mmorpg_control_plane::party::{InviteTarget, PartyAuthority, PartyDirectory, PartyRosterEntry};
+use mmorpg_control_plane::party::{InviteTarget, PartyDirectory, PartyRosterEntry};
+use mmorpg_control_plane::shared_directory::DirectoryAuthority;
 use mmorpg_core::{CharacterId, PartyRefusal, PartyState, PlayerId, ZoneId};
 use mmorpg_protocol::party::{
     PARTY_CONTROL, PartyRequest, decode_party_state, encode_party_reply, encode_party_state,
@@ -87,11 +88,7 @@ impl ZoneGameServerAdapter {
             self.zone
                 .player_ids()
                 .filter_map(|player| {
-                    let character = self
-                        .characters
-                        .get(&player)
-                        .cloned()
-                        .or_else(|| session_character(self.zone.zone_id(), player))?;
+                    let character = session_character(self.zone.zone_id(), player)?;
                     Some((player, (character, self.zone.party_revision(player))))
                 })
                 .collect()
@@ -117,7 +114,7 @@ impl ZoneGameServerAdapter {
 }
 
 /// The trusted host input `[1, 9] · view` that sets one player's party view in its zone (ADR 0008).
-/// The party service submits it; the party PvE experiment (#1512) drives the same input.
+/// The party service submits it.
 pub fn party_input(state: &PartyState) -> Option<Vec<u8>> {
     let mut payload = vec![1, PARTY_INPUT];
     payload.extend_from_slice(&encode_party_state(state).ok()?);
@@ -144,7 +141,7 @@ pub struct PartyService {
     host: LiveMatchHost<ZoneGameServerAdapter>,
     runtime: tokio::runtime::Handle,
     /// Owns a blocking PostgreSQL client in a durable host, dropped off the runtime.
-    authority: OffRuntime<Mutex<Box<dyn PartyAuthority + Send>>>,
+    authority: OffRuntime<Mutex<Box<dyn DirectoryAuthority<PartyDirectory> + Send>>>,
     zones: BTreeMap<MatchId, PartyZone>,
     sessions: Mutex<BTreeMap<(MatchId, PlayerId), Session>>,
 }
@@ -153,7 +150,7 @@ impl PartyService {
     #[must_use]
     pub fn new(
         host: LiveMatchHost<ZoneGameServerAdapter>,
-        authority: Box<dyn PartyAuthority + Send>,
+        authority: Box<dyn DirectoryAuthority<PartyDirectory> + Send>,
         zones: BTreeMap<MatchId, PartyZone>,
     ) -> Arc<Self> {
         Arc::new(Self {

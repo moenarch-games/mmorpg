@@ -140,29 +140,23 @@ fn two_classes_on(content: Arc<ZoneContent>, classes: [u8; 2]) -> ZoneSimulation
     ZoneSimulation::from_snapshot(state, content).unwrap()
 }
 
+/// Player 2 faces player 1 and holds its shield in `lane`.
+fn raise_guard(zone: &mut ZoneSimulation, lane: mmorpg_core::StrikeHeight) {
+    let commands = [
+        support::arena::stand(49_152),
+        mmorpg_core::ZoneCommand::Guard { lane: Some(lane) },
+    ];
+    for (sequence, command) in (2..).zip(commands) {
+        zone.apply_command(2, sequence, command).unwrap();
+    }
+    zone.advance_tick().unwrap();
+}
+
 #[test]
 fn an_arena_weapon_hit_respects_the_existing_raised_shield() {
     use mmorpg_core::{EntityRef, StrikeHeight, ZoneCommand};
     let mut zone = two_players(PlayerCombatPolicy::FreeForAll);
-    zone.apply_command(
-        2,
-        2,
-        ZoneCommand::Move {
-            forward: 0,
-            strafe: 0,
-            facing: 49152,
-        },
-    )
-    .unwrap();
-    zone.apply_command(
-        2,
-        3,
-        ZoneCommand::Guard {
-            lane: Some(StrikeHeight::High),
-        },
-    )
-    .unwrap();
-    zone.advance_tick().unwrap();
+    raise_guard(&mut zone, StrikeHeight::High);
     let before = zone.snapshot_for_player(2).unwrap().viewer.health;
     zone.apply_command(
         1,
@@ -188,20 +182,7 @@ fn an_arena_weapon_hit_respects_the_existing_raised_shield() {
 }
 
 fn flat_arena() -> Arc<ZoneContent> {
-    Arc::new(
-        ZoneContent::new(
-            support::arena::ground(),
-            mmorpg_core::ZoneAreas::default(),
-            vec![],
-            vec![],
-            vec![],
-            [0, 0],
-        )
-        .unwrap()
-        .with_creature_abilities(vec![])
-        .unwrap()
-        .with_player_combat(PlayerCombatPolicy::FreeForAll),
-    )
+    Arc::new(support::arena::free_for_all())
 }
 
 /// Two opposing Wardens a metre apart, each lifted `lifts` units into the open air.
@@ -374,25 +355,7 @@ fn an_arena_firebolt_completes_its_cast_and_hits_through_a_real_projectile() {
     for guarding in [false, true] {
         let mut zone = two_classes(PlayerCombatPolicy::FreeForAll, [2, 0]);
         if guarding {
-            zone.apply_command(
-                2,
-                2,
-                ZoneCommand::Move {
-                    forward: 0,
-                    strafe: 0,
-                    facing: 49152,
-                },
-            )
-            .unwrap();
-            zone.apply_command(
-                2,
-                3,
-                ZoneCommand::Guard {
-                    lane: Some(StrikeHeight::High),
-                },
-            )
-            .unwrap();
-            zone.advance_tick().unwrap();
+            raise_guard(&mut zone, StrikeHeight::High);
         }
         let before = zone.snapshot_for_player(2).unwrap().viewer.health;
         zone.apply_command(
@@ -505,25 +468,7 @@ fn directed_arena_strikes_use_the_aimed_guard_lane_and_restore_combo_followup() 
         state.players[0].combat.level = 2;
         let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
         if guarding {
-            zone.apply_command(
-                2,
-                2,
-                ZoneCommand::Move {
-                    forward: 0,
-                    strafe: 0,
-                    facing: 49152,
-                },
-            )
-            .unwrap();
-            zone.apply_command(
-                2,
-                3,
-                ZoneCommand::Guard {
-                    lane: Some(StrikeHeight::Middle),
-                },
-            )
-            .unwrap();
-            zone.advance_tick().unwrap();
+            raise_guard(&mut zone, StrikeHeight::Middle);
         }
         let before = zone.snapshot_for_player(2).unwrap().viewer.health;
         zone.apply_command(
@@ -752,13 +697,7 @@ fn a_physics_wall_stops_aimed_melee_swings_and_directed_arena_sweeps() {
 #[test]
 fn a_charge_at_an_arena_player_restores_and_uses_existing_forced_movement() {
     use mmorpg_core::{EntityRef, ZoneCommand};
-    let content = Arc::new(
-        Arc::unwrap_or_clone(support::arena::arena(vec![], vec![], vec![]))
-            .with_creature_abilities(vec![])
-            .unwrap()
-            .with_player_combat(PlayerCombatPolicy::FreeForAll),
-    );
-    let zone = two_classes_on(content, [0, 0]);
+    let zone = two_classes_on(flat_arena(), [0, 0]);
     let mut state = zone.snapshot().unwrap();
     state.players[0].combat.level = 3;
     state.players[1].position = mmorpg_core::physics::from_units([900, 90, -2000]);

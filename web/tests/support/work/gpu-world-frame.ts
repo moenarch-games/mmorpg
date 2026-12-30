@@ -77,7 +77,7 @@ export function gpuWorldFrames(frames: number): {
       world.setInteractionCue([]);
       ownBody[0] = tick * 10 + frame;
       const presented = units.frame(interpolated(frame / frames, ownBody), projection, {
-        seconds: (tick + frame / frames) / 60, dt: 1 / (60 * frames), reducedMotion: false, barYaw: 0, look: LOOK, standOnly: true,
+        seconds: (tick + frame / frames) / 60, dt: 1 / (60 * frames), reducedMotion: false, look: LOOK, standOnly: true,
       });
       units.takeAudio();
       largestFrameUnitDraws = Math.max(largestFrameUnitDraws, presented.nodes.length + presented.imported.length + presented.platforms.length + presented.effects.length);

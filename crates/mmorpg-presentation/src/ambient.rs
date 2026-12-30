@@ -222,18 +222,6 @@ pub struct Pose {
     pub time: f64,
 }
 
-/// The bundle entries the clients load, in [`poses`] order.
-#[must_use]
-pub fn entries() -> Vec<&'static str> {
-    BEATS.iter().map(|beat| beat.key).collect()
-}
-
-/// Each animal's first waypoint in units, in [`poses`] order: where its art is needed.
-#[must_use]
-pub fn anchors() -> Vec<[i32; 2]> {
-    BEATS.iter().map(|beat| beat.path[0]).collect()
-}
-
 fn heading(from: [i32; 2], to: [i32; 2]) -> f64 {
     f64::from(to[0] - from[0]).atan2(f64::from(to[1] - from[1]))
 }

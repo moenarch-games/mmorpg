@@ -8,7 +8,9 @@
 //! character into the zone. Only those take the row's lock, and the host decodes the stored
 //! encoding once, however many polls read it.
 use mmorpg_control_plane::party::{PartyDirectory, PartyRosterEntry};
-use mmorpg_control_plane::shared_directory::{MemoryRow, SharedDirectory, StoredDirectory};
+use mmorpg_control_plane::shared_directory::{
+    DirectoryAuthority, MemoryRow, SharedDirectory, StoredDirectory,
+};
 use mmorpg_core::{CharacterId, ZoneId};
 
 const ZONE: ZoneId = ZoneId::new(901);

@@ -1,9 +1,9 @@
-//! Independent pre-presentation gameplay oracle: observing attacks must not draw
-//! extra RNG or alter health, timers, threat or physics.
+//! A golden trace of one fight, re-recordable with the other fixtures: it guards the RNG draws,
+//! health, timers, threat and positions that observing attacks must not change.
 use crate::support;
 use mmorpg_core::{CreatureId, EntityRef, ZoneCommand, ZoneId, ZoneSimulation};
 #[test]
-fn presentation_preserves_the_prechange_combat_trace() {
+fn presentation_preserves_the_combat_trace() {
     let content = support::arena::arena(
         vec![support::arena::wolf(1000, [1, 2])],
         vec![support::arena::spawn(1, support::arena::WOLF, [-180, 0])],

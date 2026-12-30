@@ -7,7 +7,7 @@
 //! proxy fitted into it: the rock's bounds map onto the box, turned by whole quarter turns.
 //! Clients draw the same rock with the same fit, so the drawn rock and its collision agree.
 
-use crate::{ZoneError, physics::Vec3i};
+use crate::{ZoneError, physics::Vec3i, trig::turn_extents};
 
 /// One rock's authored convex collision proxy, in units in the rock's own frame.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -144,23 +144,14 @@ impl RockShape {
         Ok(())
     }
 
-    /// The box's half extents before the turn, from the collider's (turned) half extents.
-    #[must_use]
-    pub const fn local_half_extents(self, half_extents: [i32; 3]) -> [i32; 3] {
-        let [x, y, z] = half_extents;
-        if self.quarters % 2 == 1 {
-            [z, y, x]
-        } else {
-            [x, y, z]
-        }
-    }
-
     /// The proxy's hull points fitted into a box of (turned) `half_extents`, relative to the
     /// box centre, in units.
     #[must_use]
     pub fn hull(self, half_extents: Vec3i) -> Vec<[f32; 3]> {
         let proxy = &PROXIES[usize::from(self.proxy).min(PROXIES.len() - 1)];
-        let half = self.local_half_extents([half_extents.x, half_extents.y, half_extents.z]);
+        // The box's half extents before the turn.
+        let half = [half_extents.x, half_extents.y, half_extents.z];
+        let half = turn_extents(half, self.quarters);
         #[allow(clippy::cast_precision_loss)]
         let fit = |axis: usize, value: i32| {
             let centre = (proxy.min[axis] + proxy.max[axis]) as f32 / 2.0;

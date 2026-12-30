@@ -18,8 +18,8 @@
 //! The happy path is [`begin_outbound`] (source) → [`accept_inbound`]
 //! (destination) → [`retire_outbound`] (source) → [`activate_inbound`]
 //! (destination). Every step is idempotent per transfer ID. After any
-//! failure, [`reconcile_outbound`] and [`reconcile_inbound`] settle a host's
-//! live frozen or staged copy from the handoff record, and
+//! failure, [`reconcile_outbound`] settles the source's frozen copy from the handoff
+//! record, a resent offer completes the destination's staged one, and
 //! [`resolve_pending_handoff`] settles a character whose hosts both lost
 //! their host-phase state: whoever next needs the character resolves it.
 //!
@@ -30,9 +30,8 @@
 //! its lease, and refuses an offer that differs from it (#1143).
 //!
 //! The steps reach the character store through one seam, [`HandoffStore`]
-//! (#1139): the store itself ([`CharacterStore`], as the trusted-LAN handoff
-//! host's [`crate::DevCharacterStorage`] uses it), or a durable zone's
-//! storage worker, which commits a freeze and a take-back with the zone's
+//! (#1139): the store itself ([`CharacterStore`], in the in-process handoff host tests), or a
+//! durable zone's storage worker, which commits a freeze and a take-back with the zone's
 //! tick under the zone's grant (`crate::persistence`).
 
 use std::fmt;
@@ -43,6 +42,7 @@ use mmorpg_characters::{
 use mmorpg_control_plane::{
     ControlPlaneError, EntityId, HandoffAuthority, HandoffPhase, HandoffTicket, ZoneLease,
 };
+use mmorpg_core::rng::{FNV1A, fnv1a};
 use mmorpg_core::{
     CharacterId, CharacterLocation, CharacterTransfer, PlayerId, TransferId, ZoneError, ZoneId,
     ZoneSimulation,
@@ -127,7 +127,6 @@ pub trait TransferZone {
     fn retire(&mut self, transfer_id: TransferId);
     /// Validates and holds an arriving transfer, not yet live.
     fn stage(&mut self, transfer: CharacterTransfer) -> Result<(), HandoffError>;
-    fn has_staged(&self, transfer_id: TransferId) -> bool;
     fn discard(&mut self, transfer_id: TransferId);
     /// Makes a staged transfer live as `player`.
     fn activate(&mut self, transfer_id: TransferId, player: PlayerId) -> Result<(), HandoffError>;
@@ -162,10 +161,6 @@ impl TransferZone for ZoneSimulation {
 
     fn stage(&mut self, transfer: CharacterTransfer) -> Result<(), HandoffError> {
         Ok(self.stage_transfer(transfer)?)
-    }
-
-    fn has_staged(&self, transfer_id: TransferId) -> bool {
-        self.staged_transfer(transfer_id).is_some()
     }
 
     fn discard(&mut self, transfer_id: TransferId) {
@@ -259,13 +254,7 @@ pub fn handoff_id(transfer_id: TransferId) -> mmorpg_control_plane::TransferId {
 /// control plane refuses the second), which fails closed.
 #[must_use]
 pub fn character_entity(character: &CharacterId) -> EntityId {
-    let hash = character
-        .as_str()
-        .bytes()
-        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-        });
-    EntityId::new(hash)
+    EntityId::new(fnv1a(FNV1A, character.as_str().as_bytes()))
 }
 
 /// The character-lease holder a zone lease grants.
@@ -362,7 +351,7 @@ where
 /// (the decision point) and takes over the character's lease with the
 /// transfer's record committed. The character is not live until
 /// [`activate_inbound`]. A refused acceptance discards the staged copy; a
-/// failure after acceptance keeps it for [`reconcile_inbound`].
+/// failure after acceptance keeps it for a resent offer.
 ///
 /// `offered` only names the transfer. What the destination stages is the
 /// store's pending copy, which the source committed under its character
@@ -540,56 +529,6 @@ where
             Ok(OutboundOutcome::Retired)
         }
         Some(HandoffPhase::Prepared) => unreachable!("a prepared transfer was aborted above"),
-    }
-}
-
-/// How a destination's transfer stands.
-#[derive(Debug, Eq, PartialEq)]
-pub enum InboundOutcome {
-    /// Aborted or never prepared: the staged copy, if any, is gone.
-    Discarded,
-    /// Prepared but this host holds no staged copy to accept; the source decides.
-    Waiting,
-    /// Accepted: the destination holds the lease. Activate once committed.
-    Accepted(Box<Acquired>),
-}
-
-/// Destination, after a failed or timed-out step: settles its staged
-/// transfer from the handoff record.
-pub fn reconcile_inbound<Z, S, A>(
-    zone: &mut Z,
-    store: &mut S,
-    authority: &mut A,
-    destination: &ZoneLease,
-    character: &CharacterId,
-    transfer_id: TransferId,
-) -> Result<InboundOutcome, HandoffError>
-where
-    Z: TransferZone + ?Sized,
-    S: HandoffStore + ?Sized,
-    A: HandoffAuthority + ?Sized,
-{
-    let id = handoff_id(transfer_id);
-    let mut current = phase(authority, transfer_id)?;
-    if current == Some(HandoffPhase::Prepared) {
-        if !zone.has_staged(transfer_id) {
-            return Ok(InboundOutcome::Waiting);
-        }
-        current = match authority.accept(id, destination) {
-            Ok(phase) => Some(phase),
-            Err(ControlPlaneError::TransferAborted(_)) => Some(HandoffPhase::Aborted),
-            Err(error) => return Err(error.into()),
-        };
-    }
-    match current {
-        None | Some(HandoffPhase::Aborted) => {
-            zone.discard(transfer_id);
-            Ok(InboundOutcome::Discarded)
-        }
-        Some(HandoffPhase::Accepted | HandoffPhase::Committed) => Ok(InboundOutcome::Accepted(
-            Box::new(store.complete_handoff(character, transfer_id)?),
-        )),
-        Some(HandoffPhase::Prepared) => unreachable!("a prepared transfer was accepted above"),
     }
 }
 

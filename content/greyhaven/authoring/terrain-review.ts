@@ -117,10 +117,9 @@ export async function prepare(folder: string, out: string, stage: Stage, histori
       && physics.verifyExit === 0 && physics.routeExit === 0 && physics.logSha256 === digest(files.get("physics-review.log") ?? new Uint8Array()),
     "Run this adapter's check-physics command: existing candidate verification and the zone's Delving Heights traversal, bound to these bytes. Missing evidence is not a pass.");
   }
-  const snapshot = digest(JSON.stringify(artifacts.map((a) => [a.name, a.sha256])));
   const terrain: TerrainReview = { schema: TERRAIN_SCHEMA, region: source.area.name, stage, historical, source: sourceName,
     settings: source.settings, seeds: source.seeds, inputs: source.input, checks: { terrain: checks, drainage: source.worldgenChecks ?? "See historical review" },
-    conflicts: { conflicts: source.conflicts ?? [], keptDepressions: source.keptDepressions ?? [], sourceFindings: source.sourceFindings ?? [] }, pairs, snapshot, parent: null };
+    conflicts: { conflicts: source.conflicts ?? [], keptDepressions: source.keptDepressions ?? [], sourceFindings: source.sourceFindings ?? [] }, pairs, snapshot: "", parent: null };
   const manifest: Manifest = { schema: "production-studio/candidate/1", asset: `terrain/greyhaven/${source.name}`, candidate: ref(sourceName),
     artifacts: artifacts.filter((a) => a.name !== sourceName), game_revision: `mmorpg@${source.input.mmorpgCommit}`,
     baseline: `content@${source.input.contentRevision}`, review_config: { terrain }, technical };

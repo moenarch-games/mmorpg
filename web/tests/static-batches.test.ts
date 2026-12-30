@@ -73,6 +73,32 @@ describe("BatchedRoots", () => {
     expect(copy.visible).toBe(true);
   });
 
+  test("without multi-draw a visible cell skips offscreen draws and follows moves within the cell", () => {
+    const near = root("near", new THREE.Mesh(box, opaque));
+    const side = root("side", new THREE.Mesh(box, opaque));
+    side.matrix.makeTranslation(20, 0, 0);
+    const batched = new BatchedRoots("kit", [near, side]);
+    const batch = batched.root.children.find((child) => child instanceof CellCulledBatch)!;
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 50);
+    camera.position.set(0, 0, 5);
+    camera.updateMatrixWorld(true);
+    expect(batch.cellCount).toBe(1);
+    batch.cull(camera, true);
+    expect(batch.getVisibleAt(1)).toBe(true);
+    batch.cull(camera, false);
+    expect(batch.getVisibleAt(0)).toBe(true);
+    expect(batch.getVisibleAt(1)).toBe(false);
+    side.matrix.makeTranslation(1, 0, 0);
+    batched.sync(1);
+    batch.cull(camera, false);
+    expect(batch.getVisibleAt(1)).toBe(true);
+    side.visible = false;
+    batched.sync(1);
+    batch.cull(camera, true);
+    expect(batch.getVisibleAt(1)).toBe(false);
+    batched.dispose();
+  });
+
   test("a drawn batch hides the cells outside the main view; shadow batches split by cell and grow as draws move", () => {
     const near = root("near", new THREE.Mesh(box, opaque), new THREE.Mesh(box, opaque));
     const far = root("far", new THREE.Mesh(box, opaque), new THREE.Mesh(box, opaque));
@@ -120,9 +146,6 @@ describe("BatchedRoots", () => {
   });
 });
 
-// The `static-batch-views` budget (#1113, `.performance/contract.json`): a fixed view of placed kit modules issues the
-// sub-draws of the ground cells it sees, however far the placements reach. `support/work/static-batch-views.ts` measures
-// it; `web/scripts/work-evidence.ts` emits it.
 describe("static-batch-views", () => {
   test("a view's sub-draws stay bounded as the placed region grows", () => {
     const small = staticBatchView(256);

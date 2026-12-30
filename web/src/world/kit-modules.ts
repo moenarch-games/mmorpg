@@ -1,25 +1,25 @@
 import * as THREE from "three";
-import type { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import { applyOutpostWear, OUTPOST_WEAR_MASKS, wearMasks } from "./outpost-wear";
 import { BatchedRoots } from "./static-batches";
 import { drawnResources, loadBundleGltfs, loadStaticBundle } from "./static-bundle";
 import { releaseMixer, retainedBundle } from "./zone-lifecycle";
-import { ClipDetail, type ClipWork } from "./clip-detail";
+import { ClipDetail } from "./clip-detail";
 
 /** The rolling `outpost-kit` bundle `scripts/fetch-bundles.sh` places in `web/public`. */
 export const OUTPOST_BUNDLE = `${import.meta.env.BASE_URL}buildings/outpost.kit/`;
 /** The rolling `settlement-props` bundle `scripts/fetch-bundles.sh` places in `web/public`. */
 export const SETTLEMENT_BUNDLE = `${import.meta.env.BASE_URL}scenery/settlement.props/`;
 
-/** A placed module; `wear` in [0, 1] ages it when its kit ships wear masks (the Outpost kit). */
-/** `cottage`: the walk-in cottage (#843) whose roof part it is, by its house collider. */
+/**
+ * A placed module; `wear` in [0, 1] ages it when its kit ships wear masks (the Outpost kit).
+ * `cottage`: the walk-in cottage (#843) whose roof part it is, by its house collider.
+ */
 export type KitPlacement = { key: string; matrix: Float32Array; wear?: number; cottage?: number; trainingTarget?: number };
 
 /**
- * How a kit loads: `ktx2` transcodes its KTX2 textures (the Outpost kit's, asset-tooling docs/outpost-kit.md), and
- * `wear` blends each placement's wear from the bundle's wear masks when it has them.
+ * How a kit loads: `wear` blends each placement's wear from the bundle's wear masks when it has them.
  */
-export type KitOptions = { ktx2?: KTX2Loader; wear?: boolean };
+export type KitOptions = { wear?: boolean };
 
 /**
  * An asset-tooling kit's static modules drawn where the shared Rust presentation places them, as
@@ -67,14 +67,14 @@ export class KitModules {
 
   async #load(): Promise<void> {
     if (this.#placements.length === 0) { return; }
-    const { ktx2, wear } = this.#options;
+    const { wear } = this.#options;
     // The modules are the bundle's, prepared once and retained for every zone that places them (#1005).
     const prepared = await retainedBundle(`kit-modules:${this.#bundle}:${wear ? "worn" : "pristine"}:${this.#entries.join(",")}`, async () => {
-      const modules = new Map((await loadStaticBundle(this.#bundle, this.#entries, ktx2)).map((root) => [root.name, root]));
+      const modules = new Map((await loadStaticBundle(this.#bundle, this.#entries)).map((root) => [root.name, root]));
       // Wear masks: every wear level then draws with the pristine materials, so in their batches. A bundle without them
       // (before asset-tooling#511) draws every building pristine.
       const masks = wear
-        ? await loadBundleGltfs(this.#bundle, [OUTPOST_WEAR_MASKS], 1, ktx2).then(([gltf]) => wearMasks(gltf!), () => null)
+        ? await loadBundleGltfs(this.#bundle, [OUTPOST_WEAR_MASKS], 1).then(([gltf]) => wearMasks(gltf!), () => null)
         : null;
       return { modules, worn: masks ? applyOutpostWear([...modules.values()], masks) : 0 };
     });
@@ -149,9 +149,6 @@ export class KitModules {
       batched.sync(index);
     }
   }
-
-  /** The latest frame's node-clip work (`ambient-clips`, #1095). */
-  get clipWork(): Readonly<ClipWork> { return this.#detail.work; }
 
   /** How many placed modules play a node clip (#891). */
   get animated(): number {

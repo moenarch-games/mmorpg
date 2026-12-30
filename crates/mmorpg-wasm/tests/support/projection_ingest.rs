@@ -37,7 +37,9 @@ fn bag(snapshot: &ZoneSnapshot) -> impl PartialEq + '_ {
 
 fn run_path(path: Path, ticks: usize, run: &mut IngestRun) {
     let mut host = LocalZoneHost::new().expect("local host");
-    let player = host.join_as(0, 1).expect("player");
+    let player = host.join().expect("player");
+    let choice = mmorpg_protocol::encode_command(ZoneCommand::ChooseClass { class: 0, sex: 1 });
+    host.submit(player, 1, &choice).expect("class");
     let mut store = ProjectionStore::new();
     let mut units = Units::new(player);
     let mut network_bytes = 0;

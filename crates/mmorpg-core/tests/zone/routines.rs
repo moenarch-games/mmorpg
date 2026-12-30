@@ -2,11 +2,14 @@
 //! the inn at dusk, opening its door, and back at dawn; her quests follow her; Bram's shop
 //! closes at night; player door toggles have a cooldown. Placements derive from the tick, so
 //! recovery mid-walk continues exactly.
+use super::private_home::at;
+use crate::support::refusals;
+
 use std::sync::Arc;
 
 use mmorpg_core::{
-    DAWN, DAY_TICKS, DUSK, ErrorCode, HOUR_TICKS, NpcId, QuestId, ZONE_START_TIME, ZoneCommand,
-    ZoneEvent, ZoneId, ZoneSimulation, is_night, time_of_day,
+    DAWN, DAY_TICKS, DUSK, ErrorCode, HOUR_TICKS, NpcId, QuestId, ZoneCommand, ZoneId,
+    ZoneSimulation, is_night, time_of_day,
 };
 use mmorpg_greyhaven::greyhaven_vale;
 
@@ -17,11 +20,6 @@ const WORK: [i32; 2] = [-2_400, 3_150];
 // Her chair at the inn's table (seat 3, #619).
 const HOME: [i32; 2] = [1_302, 10];
 
-/// The tick whose time of day is `time`, on the zone's first day.
-fn at(time: u32) -> u64 {
-    u64::from((time + DAY_TICKS - ZONE_START_TIME) % DAY_TICKS)
-}
-
 /// A zone with one player at `feet`, recovered at `tick`.
 fn zone_at(tick: u64, feet: [i32; 2]) -> ZoneSimulation {
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
@@ -30,18 +28,6 @@ fn zone_at(tick: u64, feet: [i32; 2]) -> ZoneSimulation {
     state.tick = tick;
     state.players[0].position = mmorpg_core::physics::from_units([feet[0], 90, feet[1]]);
     ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap()
-}
-
-fn errors(zone: &ZoneSimulation) -> Vec<ErrorCode> {
-    zone.snapshot_for_player(1)
-        .unwrap()
-        .events
-        .into_iter()
-        .filter_map(|event| match event {
-            ZoneEvent::Error { code, .. } => Some(code),
-            _ => None,
-        })
-        .collect()
 }
 
 fn hilda(zone: &ZoneSimulation) -> [i32; 2] {
@@ -118,12 +104,12 @@ fn bram_closes_his_shop_at_night_but_hildas_quests_follow_her_home() {
     let mut zone = zone_at(at(22 * HOUR_TICKS), [1_920, -200]);
     zone.apply_command(1, 1, sell).unwrap();
     zone.advance_tick().unwrap();
-    assert_eq!(errors(&zone), [ErrorCode::VendorClosed]);
+    assert_eq!(refusals(&zone, 1), [ErrorCode::VendorClosed]);
     // By day the same request reaches the trade itself (an empty bag slot).
     let mut zone = zone_at(at(12 * HOUR_TICKS), [1_920, -200]);
     zone.apply_command(1, 1, sell).unwrap();
     zone.advance_tick().unwrap();
-    assert_ne!(errors(&zone), [ErrorCode::VendorClosed]);
+    assert_ne!(refusals(&zone, 1), [ErrorCode::VendorClosed]);
 
     // At night, a player beside Hilda in the inn accepts her quest.
     let mut zone = zone_at(at(23 * HOUR_TICKS), [HOME[0] + 100, HOME[1]]);
@@ -141,7 +127,7 @@ fn bram_closes_his_shop_at_night_but_hildas_quests_follow_her_home() {
     )
     .unwrap();
     zone.advance_tick().unwrap();
-    assert_eq!(errors(&zone), []);
+    assert_eq!(refusals(&zone, 1), []);
     assert!(
         zone.snapshot().unwrap().players[0]
             .quests
@@ -163,7 +149,7 @@ fn bram_closes_his_shop_at_night_but_hildas_quests_follow_her_home() {
     )
     .unwrap();
     zone.advance_tick().unwrap();
-    assert_eq!(errors(&zone), [ErrorCode::OutOfRange]);
+    assert_eq!(refusals(&zone, 1), [ErrorCode::OutOfRange]);
 }
 
 #[test]
@@ -175,7 +161,7 @@ fn players_cannot_spam_the_inn_door() {
         zone.apply_command(1, sequence, ZoneCommand::UseDoor { door: DOOR, open })
             .unwrap();
         zone.advance_tick().unwrap();
-        errors(zone)
+        refusals(zone, 1)
     };
     assert_eq!(use_door(&mut zone, true), []);
     assert_eq!(use_door(&mut zone, false), [ErrorCode::DoorBusy]);

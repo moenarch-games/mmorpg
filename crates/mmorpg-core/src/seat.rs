@@ -21,20 +21,10 @@ use crate::{EntityRef, ErrorCode, NpcId, PlayerId, ZoneError, ZoneEvent, ZoneSim
 /// A player reaches a seat within this horizontal distance of its `stand` (2.5 m).
 pub const SEAT_REACH_UNITS: i32 = 250;
 
-/// A seat's stable content ID, nonzero.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct SeatId(u32);
-
-impl SeatId {
-    #[must_use]
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
-
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
+sim_foundation::id_newtypes! {
+    /// A seat's stable content ID, nonzero.
+    #[derive(Default)]
+    pub struct SeatId;
 }
 
 /// One authored seat, in units.
@@ -126,16 +116,11 @@ impl ZoneSimulation {
         player_id: PlayerId,
         requested: Option<SeatId>,
     ) -> Result<Option<(ErrorCode, Option<EntityRef>)>, ZoneError> {
-        use crate::entity::body_id;
         use crate::physics::Vec3i;
         let refuse = |code| Ok(Some((code, None)));
-        let body_ref = body_id(EntityRef::Player(player_id));
-        let body = self
-            .world
-            .body(body_ref)
-            .ok_or_else(|| ZoneError::new("player physics body is missing"))?;
+        let body = self.player_body(player_id)?;
         let centre = body.position();
-        let grounded = crate::zone::is_grounded(&self.world, body)?;
+        let grounded = self.world.grounded(body.id());
         let Some(player) = self.players.get(&player_id) else {
             return refuse(ErrorCode::InvalidTarget);
         };
@@ -178,12 +163,7 @@ impl ZoneSimulation {
             return refuse(ErrorCode::SeatTaken);
         }
         let position = Vec3i::new(seat.stand[0], centre.y, seat.stand[1]);
-        self.world
-            .set_position(body_ref, position)
-            .map_err(crate::zone::physics_error)?;
-        self.world
-            .set_velocity(body_ref, Vec3i::ZERO)
-            .map_err(crate::zone::physics_error)?;
+        self.place_still(EntityRef::Player(player_id), position)?;
         self.update_player(player_id, |player| {
             player.sitting = Sitting::On(id);
             player.facing = seat.facing;

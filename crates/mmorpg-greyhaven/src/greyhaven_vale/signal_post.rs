@@ -10,8 +10,6 @@ use mmorpg_core::{CreatureId, CreatureTemplateId, SignalCall};
 
 use super::units::templates::{REDBRAND_BANDIT, REDBRAND_CROSSBOWMAN};
 
-/// The post's creature spawn IDs.
-pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 2_800..=2_819;
 /// The bandit who calls for help.
 pub const SIGNALER: CreatureId = CreatureId::new(2_800);
 /// The crossbowman beside him, inside his assist radius.

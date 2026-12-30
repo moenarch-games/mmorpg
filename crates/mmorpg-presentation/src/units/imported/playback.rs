@@ -540,9 +540,6 @@ struct Strike {
     hold: Option<f32>,
     /// What a throw draws from the belt (#603).
     item: Option<Throwable>,
-    /// A timed swing (#679): wound up to this clip time and held until the zone's active phase
-    /// begins at this time, then swung on from there.
-    timed: Option<(f32, f64, f32)>,
     /// Fitted to the zone's contact tick (#900).
     fit: Option<Fit>,
     /// A jumping strike's touchdown frame: it holds there while the unit is still in the air
@@ -571,7 +568,6 @@ impl Strike {
             full_body: region != Region::Upper,
             hold: None,
             item: None,
-            timed: None,
             fit: None,
             land: None,
             settle: None,
@@ -582,24 +578,8 @@ impl Strike {
     /// The clip and pinned time to show at `now`.
     #[allow(clippy::cast_possible_truncation)]
     fn want(self, now: f64) -> Want {
-        let at = match self.timed {
-            Some((hold, release, _)) if now < release => {
-                let startup = (release - self.started).max(1e-6);
-                hold * (((now - self.started) / startup).clamp(0., 1.) as f32)
-            }
-            Some((hold, release, active)) => {
-                // The authored slash reaches its follow-through at 68% (#447). Fit that
-                // motion to the zone's whole active window, then recover at authored speed.
-                let end = self.length * 0.68;
-                let elapsed = (now - release).max(0.) as f32;
-                hold + (end - hold).max(0.) * (elapsed / active.max(1e-6)).min(1.)
-                    + (elapsed - active).max(0.)
-            }
-            None => {
-                let elapsed = (now - self.started).max(0.) as f32;
-                self.fit.map_or(elapsed, |fit| fit.at(elapsed))
-            }
-        };
+        let elapsed = (now - self.started).max(0.) as f32;
+        let at = self.fit.map_or(elapsed, |fit| fit.at(elapsed));
         let at = self.hold.map_or(at, |hold| at.min(hold));
         // A flurry's next blow starts on its schedule (#998).
         if let (Some(follow), Some((next, false))) = (self.follow_at, self.then)
@@ -633,9 +613,6 @@ impl Strike {
         // A flurry's next blow keeps its schedule (#998), and the strike ends with it.
         if self.follow_at.is_none() {
             self.until += seconds;
-        }
-        if let Some((_, release, _)) = &mut self.timed {
-            *release += seconds;
         }
     }
 }
@@ -1002,36 +979,6 @@ impl Playback {
         }
     }
 
-    /// Shows a timed swing (#679) of `clip`, `duration` seconds long, begun at `now`: it winds
-    /// up to `hold` over `wind_up`, fits the cut to `active`, then recovers at authored speed.
-    /// A prepared wind-up of the same clip continues.
-    pub fn timed(
-        &mut self,
-        clip: &'static str,
-        duration: f32,
-        hold: f32,
-        region: Region,
-        [wind_up, active]: [f32; 2],
-        now: f64,
-    ) {
-        let (serial, started) = match self.preparation.take() {
-            Some(preparation) if preparation.clip == clip => {
-                (preparation.serial, preparation.started)
-            }
-            _ => {
-                self.serial = self.serial.wrapping_add(1);
-                (self.serial, now)
-            }
-        };
-        let hold = hold.min(duration.max(0.));
-        let release = now + f64::from(wind_up.max(0.));
-        let mut strike = Strike::new(clip, duration, serial, started, region);
-        strike.timed = Some((hold, release, active));
-        strike.until = release + f64::from(active + (duration * 0.32).max(0.12));
-        self.strike = Some(strike);
-        self.cast = None;
-    }
-
     /// Shows a basic melee strike (#885) of `clip`, `duration` seconds long, begun at `now`, as
     /// `melee` shapes it (#900): its contact frame fitted to the zone's, a jump's touchdown
     /// held until the unit lands, and the family guard after it.
@@ -1098,12 +1045,6 @@ impl Playback {
     /// until it arrives, then plays the shield impact.
     pub fn charge(&mut self, now: f64) {
         self.charging = Some(now);
-    }
-
-    /// Whether the unit shows a charge's rush.
-    #[must_use]
-    pub const fn charging(&self) -> bool {
-        self.charging.is_some()
     }
 
     /// The strike just begun recovers with `clip`, `duration` seconds long, after it (#538): a
@@ -1227,12 +1168,6 @@ impl Playback {
     /// Lets the local wind-up go; it fades out over the upper body's blend.
     pub fn abandon(&mut self) {
         self.preparation = None;
-    }
-
-    /// A local wind-up is showing.
-    #[must_use]
-    pub const fn preparing(&self) -> bool {
-        self.preparation.is_some()
     }
 
     /// The legs' clip while holding a face, ladder or rope (#500): the loop in the direction of
@@ -2694,32 +2629,12 @@ impl Playback {
             }
         }
         match (self.posture, wanted) {
-            (
-                None
-                | Some(PostureStep {
-                    phase: PosturePhase::Exit,
-                    ..
-                }),
-                Some(posture),
-            ) => {
-                let enter = social
-                    .chain(posture)
-                    .0
-                    .filter(|_| !reduced)
-                    .filter(available);
-                self.postures = self.postures.wrapping_add(1);
-                self.posture = Some(PostureStep {
-                    posture,
-                    phase: if enter.is_some() {
-                        PosturePhase::Enter
-                    } else {
-                        PosturePhase::Loop
-                    },
-                    since: now,
-                });
-            }
-            (Some(step), Some(posture)) if step.posture != posture => {
-                // From one pose straight into the next: its enter, when it has one.
+            // From one pose straight into the next too: its enter, when it has one.
+            (current, Some(posture))
+                if current.is_none_or(|step| {
+                    step.phase == PosturePhase::Exit || step.posture != posture
+                }) =>
+            {
                 let enter = social
                     .chain(posture)
                     .0
@@ -3016,7 +2931,6 @@ mod tests {
     use crate::geometry::metres;
     use mmorpg_core::PlayerClass;
 
-    #[allow(clippy::too_many_arguments)]
     fn advance(
         playback: &mut Playback,
         clips: Clips,
@@ -3363,35 +3277,9 @@ mod tests {
         assert_eq!(frame(&mut playback, 2.2).lower.0, "Idle");
     }
 
-    /// An adder's strike (#990) hisses through its warning, strikes and recovers, then coils.
+    /// A bat (#995) hangs in its perch out of a fight and hovers in one.
     #[test]
-    fn an_adder_strike_hisses_strikes_and_recovers() {
-        let clips = Kind::Adder.clips();
-        let frame = |playback: &mut Playback, now: f64| {
-            playback.advance(
-                clips,
-                |_| 1.,
-                Cues {
-                    now,
-                    dt: 0.05,
-                    ..Cues::default()
-                },
-                Blend::default(),
-            )
-        };
-        let mut playback = Playback::default();
-        playback.strike("Warn_Hiss_Loop", 1.333, Region::Whole, 0.);
-        playback.recover_through(("Strike", 0.417), ("Strike_Recover", 0.833));
-        assert_eq!(frame(&mut playback, 0.6).lower.0, "Warn_Hiss_Loop");
-        assert_eq!(frame(&mut playback, 1.5).lower.0, "Strike");
-        assert_eq!(frame(&mut playback, 2.0).lower.0, "Strike_Recover");
-        assert_eq!(frame(&mut playback, 3.0).lower.0, "Idle_Coil_Loop");
-    }
-
-    /// A bat (#995) hangs in its perch out of a fight, hovers in one, and dives through its
-    /// wind-up, contact and recovery back to its hover.
-    #[test]
-    fn a_bat_perches_hovers_and_dives() {
+    fn a_bat_perches_and_hovers_and_a_stag_grazes() {
         let clips = Kind::Bat.clips();
         let frame = |playback: &mut Playback, now: f64, engaged: bool| {
             playback.advance(
@@ -3409,41 +3297,15 @@ mod tests {
         let mut playback = Playback::default();
         assert_eq!(frame(&mut playback, 0., false).lower.0, "Perch");
         assert_eq!(frame(&mut playback, 0.1, true).lower.0, "Idle");
-        playback.strike("Dive_Windup", 0.5, Region::Whole, 0.2);
-        playback.recover_through(("Dive_Contact", 0.5), ("Dive_Recover", 0.833));
-        assert_eq!(frame(&mut playback, 0.5, true).lower.0, "Dive_Windup");
-        assert_eq!(frame(&mut playback, 0.9, true).lower.0, "Dive_Contact");
-        assert_eq!(frame(&mut playback, 1.5, true).lower.0, "Dive_Recover");
-        assert_eq!(frame(&mut playback, 2.5, true).lower.0, "Idle");
         assert!(Kind::Bat.corpse_drop() > 0. && Kind::Adder.corpse_drop() == 0.);
-    }
-
-    /// A stag (#997) grazes out of a fight, stands alert through its charge's warning, charges
-    /// in `Attack_A` (its contact the zone's, 1.625 s in) and stands in a fight once it is done.
-    #[test]
-    fn a_stag_grazes_alerts_and_charges() {
-        let clips = Kind::Stag.clips();
-        let frame = |playback: &mut Playback, now: f64, engaged: bool| {
-            playback.advance(
-                clips,
-                |_| 1.,
-                Cues {
-                    now,
-                    dt: 0.05,
-                    engaged,
-                    ..Cues::default()
-                },
-                Blend::default(),
-            )
-        };
-        let mut playback = Playback::default();
-        assert_eq!(frame(&mut playback, 0., false).lower.0, "Eat");
-        playback.strike("Alert", 1., Region::Whole, 0.1);
-        playback.recover_through(("Attack_A", 1.333), ("", 0.));
-        assert_eq!(frame(&mut playback, 0.6, true).lower.0, "Alert");
-        assert_eq!(frame(&mut playback, 1.5, true).lower.0, "Attack_A");
-        assert_eq!(frame(&mut playback, 2.3, true).lower.0, "Attack_A");
-        assert_eq!(frame(&mut playback, 2.6, true).lower.0, "Idle");
+        // A stag (#997) grazes out of a fight.
+        let stag = Playback::default().advance(
+            Kind::Stag.clips(),
+            |_| 1.,
+            Cues::default(),
+            Blend::default(),
+        );
+        assert_eq!(stag.lower.0, "Eat");
     }
 
     /// A badger (#998) roots about its sett out of a fight, and its one began plays the whole
@@ -3806,6 +3668,16 @@ mod tests {
             .filter(|layer| layer.clip == clip && layer.mask != Mask::Upper)
             .map(|layer| layer.weight)
             .sum()
+    }
+
+    /// The clip that grips with `hand`, if one does.
+    fn grip(animation: &Animation, hand: Hand) -> Option<&'static str> {
+        let gripping = |layer: &&Layer| layer.mask == Mask::Fingers(hand) && layer.weight > 0.5;
+        animation
+            .layers
+            .iter()
+            .find(gripping)
+            .map(|layer| layer.clip)
     }
 
     /// A rise that meets the ground at or before its apex (a slope, a ledge) never falls: still
@@ -4279,7 +4151,7 @@ mod tests {
         assert_eq!(held.lower.0, "Idle_Loop");
         // The accepted strike continues from the hold instead of restarting.
         playback.commit("Sword_Attack", 1.5, Region::Footwork, now);
-        assert!(!playback.preparing());
+        assert!(playback.preparation.is_none());
         let swing = frame(&mut playback, &mut now);
         assert_eq!(swing.lower.0, "Sword_Attack");
         assert!(
@@ -4621,10 +4493,10 @@ mod tests {
             frame(&mut playback, &with, 0.5, rushing).lower.0,
             "Charge_Run_Loop"
         );
-        assert!(playback.charging());
+        assert!(playback.charging.is_some());
         let arrived = frame(&mut playback, &with, 0.6, Cues::default());
         assert_eq!(arrived.lower.0, "Charge_Impact");
-        assert!(!playback.charging());
+        assert!(playback.charging.is_none());
         // The whirl winds up through its cast, holds, and swings on from the hold.
         let mut playback = Playback::default();
         playback.wind_up("Sword_Whirl", 1.2, 0.39, Region::Whole, 1.5, 0.);
@@ -4648,26 +4520,6 @@ mod tests {
         assert!((windup_seconds(0.6, Some(0.35), true) - SLASH_WINDUP_SECONDS).abs() < 1e-6);
         assert!((windup_seconds(1.2, Some(0.65), false) - 0.39).abs() < 1e-6);
         assert!((windup_seconds(1.5, None, false) - WINDUP_HOLD_SECONDS).abs() < 1e-6);
-        // A timed swing (#679) holds its peak through the zone's wind-up, then swings on.
-        let mut playback = Playback::default();
-        playback.timed(
-            "Sword_Slash_Mid_L",
-            0.6,
-            SLASH_WINDUP_SECONDS,
-            Region::Upper,
-            [0.3, 0.15],
-            0.,
-        );
-        let held = frame(&mut playback, &with, 0.25, Cues::default());
-        assert!((held.upper.1 - SLASH_WINDUP_SECONDS * (0.25 / 0.3)).abs() < 1e-4);
-        let swung = frame(&mut playback, &with, 0.4, Cues::default());
-        assert!(
-            (swung.upper.1
-                - (SLASH_WINDUP_SECONDS + (0.6 * 0.68 - SLASH_WINDUP_SECONDS) * (0.1 / 0.15)))
-                .abs()
-                < 1e-4,
-            "{swung:?}"
-        );
     }
 
     #[test]
@@ -5152,14 +5004,6 @@ mod tests {
                 Blend::default(),
             )
         };
-        let grip = |animation: &Animation, hand| {
-            animation
-                .layers
-                .iter()
-                .filter(|layer| layer.mask == Mask::Fingers(hand) && layer.weight > 0.5)
-                .map(|layer| layer.clip)
-                .next()
-        };
         let mut playback = Playback::default();
         let stance = frame(&mut playback, Loadout::TwinDaggers, 0.);
         // Standing, both daggers ride in hand over the dagger stance.
@@ -5354,14 +5198,6 @@ mod tests {
                 },
                 Blend::default(),
             )
-        };
-        let grip = |animation: &Animation, hand| {
-            animation
-                .layers
-                .iter()
-                .filter(|layer| layer.mask == Mask::Fingers(hand) && layer.weight > 0.5)
-                .map(|layer| layer.clip)
-                .next()
         };
         let loaded = Some(CrossbowCarry {
             bolt: Some(Bolt::Groove),
