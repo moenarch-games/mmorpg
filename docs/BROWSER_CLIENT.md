@@ -105,6 +105,25 @@ A lost WebGPU device is replaced and the world uploads again (under ten seconds 
 
 `uv run --with playwright scripts/smoke-graphics-backends.py` enters the built page under every preference, with and without a WebGPU adapter, and loses and recovers the device and the WebGL context; `MMORPG_SMOKE_RENDERER=webgpu python3 scripts/smoke-browser-online.py` runs the two-page online test on WebGPU. Both need a GPU.
 
+### Checking Firefox entry
+
+On a Windows GPU with Playwright's Firefox installed, run the default renderer test against the built page from PowerShell.
+
+```powershell
+$env:SMOKE_BROWSER = "firefox"
+uv run scripts/smoke-graphics-backends.py GraphicsBackends.test_default_address_is_the_staged_webgl2
+Remove-Item Env:SMOKE_BROWSER
+```
+
+The test enters Greyhaven, waits for 30 animation frames and checks pixels on the world canvas. Compare
+`artifacts/graphics-backends/firefox/default.png` with the Chromium capture on the same machine. Record the
+Firefox version, GPU, driver and active backend with a failure. A visible HUD alone can hide a stalled canvas.
+
+On WebGL 2, check `KHR_parallel_shader_compile` and `WEBGL_multi_draw` separately. Without parallel compilation,
+character and kit preparation can wait on shader links. Without multi-draw, three.js sends a draw per visible
+part, so static scenery also culls individual parts inside visible cells. Measure the gap between animation
+frames as well as time inside the callback, since the browser can block after the callback returns.
+
 ## Characters and saves
 
 Each roster character is **durable** (Atlas 3.1.6): entering leases it from browser storage through the same `mmorpg-characters` record and lease rules zone hosts use, and its level, XP, copper, bags, equipment, quests, health, cooldowns and position are committed every five seconds, when the page is hidden and on leaving, then resumed on the next visit; the roster shows its committed level. One tab plays a character at a time (Web Locks); a reloaded page's newer local zone epoch fences the page it replaces. The world is saved beside them (Atlas 3.3.8): the local zone's checkpoint without players resumes on the next visit, one world per browser and one tab at a time; a saved world from another version is reset with a notice. There is no handoff, shared world or multiplayer authority, and browser storage is a development adapter. See [save and load](SAVE_LOAD.md).
