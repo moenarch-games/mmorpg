@@ -17,13 +17,13 @@
     },
     {
       "release": "humanoid-ranger-female",
-      "filesUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/humanoid-ranger-female-v10/SHA256SUMS",
-      "filesSha256": "428cfe3ea24aea6f986db3dd39e7c9efbf14fdade8fb9b02857a2f35e7f0d10d"
+      "filesUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/humanoid-ranger-female-v13/SHA256SUMS",
+      "filesSha256": "d9eb36a80018d20d30946795a17f10bf3e561a2cfcb2024b8b13e84b5f9fa9b5"
     },
     {
       "release": "humanoid-body-female",
-      "filesUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/humanoid-body-female-v1/SHA256SUMS",
-      "filesSha256": "e9c457305cc6723def86c90222924915cea0a6f98e91b9dd5e126ab9212e72c3"
+      "filesUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/humanoid-body-female-v4/SHA256SUMS",
+      "filesSha256": "b0309be080645e6f538b7ada4cba0d8cb8c19de089c7d6196192811a1f29531b"
     },
     {
       "release": "redbrand-kit",
@@ -92,8 +92,8 @@
     },
     {
       "release": "gatherables",
-      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/gatherables-v2/gatherables.kit.tar",
-      "tarSha256": "970b73b725bb2ae4de57a94a7130d0288ef1fd9b69bbda97385cae1817ca556d"
+      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/gatherables-v3/gatherables.kit.tar",
+      "tarSha256": "95f212decad7a9071e1402981fc0e82e56f7686700900f8ff354a030d5154e75"
     },
     {
       "release": "limestone-caves",
