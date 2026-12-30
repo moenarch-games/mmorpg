@@ -134,7 +134,7 @@ facing = 0
 [[expect]]
 kind = "event"
 bot = "alice"
-event = "strike_began"
+event = "error:not_ready"
 tick = 1
 [[expect]]
 kind = "target"
@@ -169,7 +169,7 @@ tick = 2
     // A swing never hits the guard (#517): it winds up (#885) and whiffs.
     assert!(text.contains("swing -> applied seq=2"), "{text}");
     assert!(
-        text.contains("expect alice event strike_began ok"),
+        text.contains("expect alice event error:not_ready ok"),
         "{text}"
     );
     assert!(text.contains("expect alice target npc:8 ok"), "{text}");
@@ -261,8 +261,14 @@ every = 6
         })
         .collect();
     let contact = 2 * i64::from(mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[0]);
-    let reach =
-        i64::from(mmorpg_core::FamilyMelee::of(mmorpg_core::WeaponFamily::Unarmed).step_in_units());
+    // As far as her fists reach under the fresh rules.
+    let fists = mmorpg_core::FightArms {
+        weapon: mmorpg_core::FightWeapon::named("fists"),
+        shield: false,
+    };
+    let chain = &mmorpg_core::fight_rules().kit(fists, None).kit.weapon.chain;
+    let shortest = chain.iter().map(|blow| blow.reach).fold(f32::MAX, f32::min);
+    let reach = (shortest * 100.0) as i64;
     assert!(
         distances
             .iter()
@@ -278,7 +284,8 @@ every = 6
     );
     let &(_, last) = distances.last().unwrap();
     assert!(last <= reach * reach, "{distances:?}\n{text}");
-    assert!(text.contains("strike:alice:Unarmed"), "{text}");
+    let stopped = text.find("stopped").unwrap();
+    assert!(text[stopped..].contains("alice swing -> applied"), "{text}");
 }
 
 #[test]
@@ -322,7 +329,7 @@ fn invalid_scenarios_are_rejected_at_load() {
         ),
         (
             "name = \"x\"\nzone = 1\nticks = 2\n[[bots]]\nname = \"a\"\n[[steps]]\ntick = 0\nbot = \"a\"\naction = \"join\"\nfacing = 0",
-            "facing only for move and swing",
+            "facing only for move, swing and fight",
         ),
         (
             "name = \"x\"\nzone = 1\nticks = 2\n[[bots]]\nname = \"a\"\n[[steps]]\ntick = 0\nbot = \"a\"\naction = \"move\"\nx = 1\nz = 0",
@@ -334,7 +341,7 @@ fn invalid_scenarios_are_rejected_at_load() {
         ),
         (
             "name = \"x\"\nzone = 1\nticks = 2\n[[bots]]\nname = \"a\"\n[[steps]]\ntick = 0\nbot = \"a\"\naction = \"jump\"\nfacing = 0",
-            "facing only for move and swing",
+            "facing only for move, swing and fight",
         ),
         (
             "name = \"x\"\nzone = 1\nticks = 2\n[[bots]]\nname = \"a\"\n[[steps]]\ntick = 0\nbot = \"a\"\naction = \"disconnect\"\nseq = 2",

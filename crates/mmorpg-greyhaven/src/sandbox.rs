@@ -54,14 +54,15 @@ const FIGHT_KITS: [(&str, &str, bool); 13] = [
 /// with a shield, the plainest shield. A weapon no item names yet has no kit.
 #[must_use]
 pub fn fight_kits() -> Vec<FightKitItems> {
+    let worth = |item: &mmorpg_core::ItemTemplate| {
+        crate::item_value(item.id).map_or(0, |value| value.copper)
+    };
     let plainest = |fits: &dyn Fn(&mmorpg_core::ItemTemplate) -> bool| {
         mmorpg_core::item_catalog()
             .iter()
-            .filter(|item| fits(item))
-            .min_by_key(|item| {
-                let copper = crate::item_value(item.id).map_or(u32::MAX, |value| value.copper);
-                (copper, item.id)
-            })
+            // A quest's loan is worth nothing and nobody's own weapon.
+            .filter(|item| fits(item) && worth(item) > 0)
+            .min_by_key(|item| (worth(item), item.id))
             .map(|item| item.id)
     };
     let shield_item = plainest(&|item| item.shield);

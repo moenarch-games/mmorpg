@@ -571,6 +571,11 @@ pub struct FightModels {
     pub shield: Option<&'static str>,
 }
 
+/// Whether the fighter stands still in its stance, its body as the stance alone gives it.
+fn standing(fighter: &sim_fight::Fighter) -> bool {
+    at_rest(fighter) && !fighter.body.air && fighter.body.moving <= 0.05
+}
+
 fn at_rest(fighter: &sim_fight::Fighter) -> bool {
     fighter.alive
         && fighter.act.is_none()
@@ -582,9 +587,12 @@ fn at_rest(fighter: &sim_fight::Fighter) -> bool {
 }
 
 /// Public pose only. No pending attacks, aim, hit ledger or private bar.
-/// Angles use sixteenths of a degree. Sampled clips instead carry their exact frame and lean.
+/// Angles use sixteenths of a degree. Sampled clips instead carry their exact frame and lean, and a
+/// fighter standing in its weapon's stance nothing: the public equipment gives that pose, so an
+/// idle crowd costs a projection little.
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum FightMotion {
+    Rest,
     Frame(sim_fight::clip::Sample),
     Angles([i16; sim_fight::figure::CHANNELS]),
 }
@@ -637,8 +645,10 @@ impl FightPose {
         let equipment = self.equipment()?;
         let rules = crate::fight_rules();
         let arms = arms_of(rules, &equipment);
-        let gear = &rules.kit(arms, None).kit.weapon.gear;
+        let kit = &rules.kit(arms, None).kit;
+        let gear = &kit.weapon.gear;
         let (parts, clip) = match self.motion {
+            FightMotion::Rest => (sim_fight::figure::parts(&kit.stance, stand, gear), None),
             FightMotion::Frame(frame) => (
                 sim_fight::clip::frame_parts(frame, stand, gear)?,
                 Some((frame, stand.forward)),
@@ -682,6 +692,7 @@ impl ZoneSimulation {
         let fighter = &player.fight.fighter;
         let motion = match fighter.clip_sample(kit) {
             Some(frame) => FightMotion::Frame(frame),
+            None if standing(fighter) => FightMotion::Rest,
             None => {
                 #[allow(clippy::cast_possible_truncation)]
                 let angles = fighter

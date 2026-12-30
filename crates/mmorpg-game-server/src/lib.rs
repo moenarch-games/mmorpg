@@ -842,14 +842,14 @@ mod tests {
         let token = ReconnectToken([3; RECONNECT_TOKEN_BYTES]);
         let mut runtime = MatchRuntime::new_with_replay_capture(hosted(), 120);
         let lease = runtime.admit(token).unwrap();
-        // The marshal stands beside the plaza; a swing never hits an NPC: the running strike
-        // begins (#885) and whiffs with events, not a session error.
+        // The marshal stands beside the plaza; a blow never hits an NPC: the move begins and
+        // whiffs, not a session error.
         let marshal = EntityRef::Npc(NpcId::new(1));
         for (sequence, command) in [
             ZoneCommand::SelectTarget(Some(marshal)),
-            ZoneCommand::Swing {
-                facing: 0,
-                aim: None,
+            ZoneCommand::Fight {
+                input: mmorpg_core::FightInput::Basic,
+                aim: mmorpg_core::FightAim::default(),
             },
             run(SOUTH),
         ]
@@ -869,18 +869,12 @@ mod tests {
         let projection =
             decode_snapshot(&runtime.snapshot_for(lease.player_id).unwrap().payload).unwrap();
         assert_eq!(projection.viewer.target, Some(marshal));
-        assert_eq!(
-            projection.events,
-            [mmorpg_core::ZoneEvent::StrikeBegan {
-                source: EntityRef::Player(lease.player_id),
-                family: mmorpg_core::WeaponFamily::Unarmed,
-                variant: mmorpg_core::StrikeVariant::Running,
-                contact: mmorpg_core::FamilyMelee::of(mmorpg_core::WeaponFamily::Unarmed)
-                    .running
-                    .contact_ticks,
-                aim: None,
-            }]
-        );
+        assert_eq!(projection.events, []);
+        let act = |payload: &[u8]| {
+            let state = decode_canonical_snapshot(payload).unwrap();
+            state.players[0].combat.fight.fighter.act.map(|act| act.mv)
+        };
+        assert!(act(&runtime.snapshot().unwrap().payload).is_some());
         for _ in 0..90 {
             runtime.advance_tick().unwrap();
         }

@@ -687,6 +687,7 @@ pub(crate) fn read_foe(
 
 fn pose_bytes(pose: &mmorpg_core::FightPose) -> usize {
     9 + match pose.motion {
+        mmorpg_core::FightMotion::Rest => 0,
         mmorpg_core::FightMotion::Frame(_) => 4,
         mmorpg_core::FightMotion::Angles(angles) => angles.len() * 2,
     }
@@ -700,9 +701,13 @@ pub(crate) fn encode_pose(
     if pose.equipment().is_none() {
         return Err(ProtocolError::new("invalid fighter equipment"));
     }
-    payload.push(
-        u8::from(pose.at_rest) | (u8::from(matches!(pose.motion, FightMotion::Frame(_))) << 1),
-    );
+    // Bit 0 at rest, bit 1 a sampled frame, bit 2 the stance itself, which only rests.
+    payload.push(match pose.motion {
+        FightMotion::Rest if pose.at_rest => 5,
+        FightMotion::Rest => return Err(ProtocolError::new("invalid fighter motion")),
+        FightMotion::Frame(_) => u8::from(pose.at_rest) | 2,
+        FightMotion::Angles(_) => u8::from(pose.at_rest),
+    });
     for item in pose.hands {
         payload.extend_from_slice(&item.to_be_bytes());
     }
@@ -714,6 +719,7 @@ pub(crate) fn encode_pose(
             payload.extend_from_slice(&frame.frame.to_be_bytes());
             payload.extend_from_slice(&frame.lean.to_be_bytes());
         }
+        FightMotion::Rest => {}
         FightMotion::Angles(angles) => {
             for angle in angles {
                 payload.extend_from_slice(&angle.to_be_bytes());
@@ -730,7 +736,7 @@ pub(crate) fn read_pose(
 ) -> Result<mmorpg_core::FightPose, ProtocolError> {
     use mmorpg_core::{FightMotion, FightPose};
     let flags = read_u8(payload, offset)?;
-    if flags > 3 {
+    if !matches!(flags, 0..=3 | 5) {
         return Err(ProtocolError::new("invalid fighter flags"));
     }
     let hands = [
@@ -746,6 +752,8 @@ pub(crate) fn read_pose(
             return Err(ProtocolError::new("invalid fighter frame"));
         }
         FightMotion::Frame(frame)
+    } else if flags & 4 != 0 {
+        FightMotion::Rest
     } else {
         let mut angles = [0; mmorpg_core::sim_fight::figure::CHANNELS];
         for angle in &mut angles {

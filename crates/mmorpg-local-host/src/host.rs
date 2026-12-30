@@ -2457,36 +2457,31 @@ mod tests {
         // Gouge the nearest bandit, the one in the way.
         let mut trio: Vec<u32> = engaged(&host).into_iter().collect();
         trio.sort_by_key(|&id| aim(&host, id).1);
-        let (blocker, target) = (trio[0], trio[1]);
-        let ability =
-            |ability: mmorpg_core::AbilityId, id: u32, facing: u16| ZoneCommand::UseAbility {
-                ability: ability.get(),
-                target: Some(EntityRef::Creature(CreatureId::new(id))),
-                facing: Some(facing),
-            };
+        let blocker = trio[0];
+        // The Rogue's slots of Gouge and Sinister Strike (`content/fight/classes/rogue.json`).
+        let slot = |slot: u8, yaw: u16| ZoneCommand::Fight {
+            input: mmorpg_core::FightInput::Ability(slot),
+            aim: mmorpg_core::FightAim { yaw, pitch: 0 },
+        };
+        let stunned = |host: &LocalZoneHost| {
+            let state = host.zone().snapshot().unwrap();
+            let mut creatures = state.creatures.iter();
+            let held = creatures.find(|creature| creature.creature_id.get() == blocker);
+            let auras = &held.unwrap().abilities.auras;
+            auras.iter().any(|aura| aura.ability == ids::GOUGE)
+        };
         let facing = aim(&host, blocker).0;
-        send(&mut host, ability(ids::GOUGE, blocker, facing));
-        for _ in 0..mmorpg_core::GLOBAL_COOLDOWN_TICKS {
+        send(&mut host, slot(0, facing));
+        let mut waited = 0;
+        while !stunned(&host) {
+            assert!(waited < 120, "the Gouge never landed");
             host.tick().unwrap();
-            let facing = aim(&host, target).0;
-            send(&mut host, stand(facing));
+            waited += 1;
         }
-        // Circle the next bandit inside its reach (its sword's, 1.35 m centre to centre, #1539)
-        // until the Rogue stands on its flank.
-        // The bandits crowd in that close (#1539): the Rogue first backs off a step so they string
-        // out after it, and a way round one blocked by another turns back.
-        for _ in 0..40 {
-            let facing = aim(&host, target).0;
-            send(
-                &mut host,
-                ZoneCommand::Move {
-                    forward: -1,
-                    strafe: 0,
-                    facing,
-                },
-            );
-            host.tick().unwrap();
-        }
+        // Circle it while the Gouge holds it, until the Rogue stands on its flank: a bandit on
+        // its feet turns faster than anyone runs round it. A way round blocked by another turns
+        // back.
+        let target = blocker;
         let mut circled = 0;
         let (mut strafe, mut was) = (1, [0.0, 0.0]);
         while !on_flank(&host, target) {
@@ -2517,9 +2512,9 @@ mod tests {
         }
         let facing = aim(&host, target).0;
         send(&mut host, stand(facing));
-        send(&mut host, ability(ids::SINISTER_STRIKE, target, facing));
+        send(&mut host, slot(1, facing));
         let mut flanked = false;
-        for _ in 0..2 {
+        for _ in 0..90 {
             host.tick().unwrap();
             flanked |= host
                 .zone()

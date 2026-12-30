@@ -81,6 +81,11 @@ fn units_are_drawn_once_their_art_is_handed_over_and_not_before() {
             streamed.pending_art()
         );
     }
+    // A walk-in building decodes a part or two a frame, after its last file arrived.
+    for _ in 0..10 {
+        frame += 1;
+        let _ = drawn(&mut streamed, &world, at(frame));
+    }
     let settled = drawn(&mut streamed, &world, at(frame + 1));
     assert!(!streamed.viewer_awaits_art());
     bundled::withhold(false);

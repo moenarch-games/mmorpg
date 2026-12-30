@@ -71,10 +71,9 @@ const MOVES = new Map<number, [number, number]>([
   [285, [1, 28_672]],
   [355, [0, 12_300]],
 ]);
-const TARGETS = new Map<number, number>([[4, 900], [357, 901]]);
-const INN_CAST = 359;
-const CASTS = [162, INN_CAST];
-const FIREBOLT = 9;
+// The tick and heading of each tap of the wand: at the smithy crates, then at the inn.
+const INN_SHOT = 359;
+const SHOTS = new Map<number, number>([[162, 15_500], [INN_SHOT, 12_300]]);
 const TICKS = 520;
 const FNV_OFFSET = 0xcbf29ce484222325n;
 
@@ -100,18 +99,17 @@ parityTest("the WASM build reaches the native sight session digest", () => {
   let digest = FNV_OFFSET;
   let struck = 0;
   let blockedHits = 0;
-  let started = 0;
+  let shots = 0;
+  let flying = 0;
   for (let tick = 0; tick < TICKS; tick += 1) {
     const move = MOVES.get(tick);
     if (move) {
       send({ kind: "move", forward: move[0], strafe: 0, facing: move[1] });
     }
-    const prop = TARGETS.get(tick);
-    if (prop !== undefined) {
-      send({ kind: "select-target", target: { kind: "creature", id: prop } });
-    }
-    if (CASTS.includes(tick)) {
-      send({ kind: "use-ability", ability: FIREBOLT, target: null, facing: null });
+    const yaw = SHOTS.get(tick);
+    if (yaw !== undefined) {
+      send({ kind: "fight", input: "basic", yaw, pitch: 0 });
+      send({ kind: "fight", input: "basic-up", yaw, pitch: 0 });
     }
     zone.tick();
     const projection = zone.projection(player);
@@ -120,14 +118,15 @@ parityTest("the WASM build reaches the native sight session digest", () => {
     digest = fnv(digest, projection);
     // Only the crates can take the missiles' damage: the first strikes one, the inn stops the second.
     const hits = snapshot.events.filter((event) => event.kind === "damage-dealt").length;
-    if (tick < INN_CAST) {
+    if (tick < INN_SHOT) {
       struck += hits;
     } else {
       blockedHits += hits;
     }
-    started += snapshot.events.filter((event) => event.kind === "cast-started").length;
+    if (snapshot.projectiles.length > flying) shots += 1;
+    flying = snapshot.projectiles.length;
   }
-  expect(started).toBe(2);
+  expect(shots).toBe(2);
   expect(struck).toBeGreaterThan(0);
   expect(blockedHits).toBe(0);
   expect(native!.sight).toMatch(/^[0-9a-f]{16}$/);

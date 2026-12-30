@@ -405,7 +405,9 @@ mod tests {
 
     #[test]
     fn both_presenters_get_the_selected_physics_box_and_the_actual_winding_slash() {
-        let content = greyhaven_vale::content();
+        // The earlier combat's winding slash; a fresh fighter is drawn by its own skeleton.
+        let content =
+            std::sync::Arc::new((*greyhaven_vale::content()).clone().without_fight_rules());
         let mut zone = ZoneSimulation::with_content(ZoneId::new(1), content.clone()).unwrap();
         zone.add_player(1).unwrap();
         let mut state = zone.snapshot().unwrap();

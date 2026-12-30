@@ -262,6 +262,7 @@ mod tests {
         assert_eq!(decoded.unwrap(), bar);
         layout.push_str(&describe_fields("projected-fight", &sample, &reads));
         for (name, motion) in [
+            ("projected-player-rest", mmorpg_core::FightMotion::Rest),
             (
                 "projected-player-sample",
                 mmorpg_core::FightMotion::Frame(mmorpg_core::sim_fight::clip::Sample {
@@ -277,7 +278,7 @@ mod tests {
             let pose = mmorpg_core::FightPose {
                 player: 1,
                 hands: [0; 2],
-                at_rest: false,
+                at_rest: motion == mmorpg_core::FightMotion::Rest,
                 motion,
             };
             sample.clear();

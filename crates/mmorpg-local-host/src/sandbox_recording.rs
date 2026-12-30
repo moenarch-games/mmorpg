@@ -788,21 +788,13 @@ impl Replay {
         // Only a tick whose canonical digest matched may contribute a kept contact.
         if self.contact_limit > 0 {
             let viewer = self.recording.viewer;
-            let cuts = std::iter::once(viewer)
-                .chain(self.recording.partner)
-                .flat_map(|player| {
-                    self.zone
-                        .fight_hits(player)
-                        .iter()
-                        .filter_map(move |hit| Some(hit.contact?.event(player, hit.target)))
-                });
             let recorded = self
                 .zone
                 .player_events(viewer)
                 .iter()
                 .copied()
                 .filter(|event| matches!(event, ZoneEvent::StrikeContact { .. }));
-            for event in recorded.chain(cuts) {
+            for event in recorded {
                 if self.contacts.len() == self.contact_limit {
                     self.contacts.pop_front();
                 }
