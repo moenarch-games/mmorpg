@@ -202,11 +202,9 @@ pub fn commands(
     let state = zone.snapshot()?;
     for player in &state.players {
         let sequence = u32::try_from(tick)? * 4 + 1;
-        if tick.is_multiple_of(60) {
-            if player.combat.health == 0 {
-                zone.apply_command(player.player_id, sequence, ZoneCommand::ReleaseSpirit)?;
-                continue;
-            }
+        if tick.is_multiple_of(60) && player.combat.health == 0 {
+            zone.apply_command(player.player_id, sequence, ZoneCommand::ReleaseSpirit)?;
+            continue;
         }
         // A deterministic bot target policy over canonical fixture state: the nearest creature,
         // each tick, since no enemy is selected under the fresh rules.

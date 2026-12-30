@@ -324,11 +324,7 @@ fn a_lurker_drops_a_player_who_dives_and_divers_cannot_attack() {
         crate::support::arena::fight_at(&zone, 1, EntityRef::Creature(LURKER), FightInput::Basic);
     zone.apply_command(1, 1, strike.unwrap()).unwrap();
     let mut events = run(&mut zone, 1);
-    let fighter = zone.snapshot().unwrap().players[0]
-        .combat
-        .fight
-        .fighter
-        .clone();
+    let fighter = zone.snapshot().unwrap().players[0].combat.fight.fighter;
     assert!(fighter.act.is_some(), "the diver strikes: {fighter:?}");
     events.extend(run(&mut zone, mmorpg_core::golden::t30(60) as _));
     assert!(

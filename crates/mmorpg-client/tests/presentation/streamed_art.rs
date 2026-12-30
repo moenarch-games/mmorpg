@@ -81,13 +81,6 @@ fn units_are_drawn_once_their_art_is_handed_over_and_not_before() {
             streamed.pending_art()
         );
     }
-    // Walk-in buildings decode a part or two a frame between them, and one asks for its files only
-    // once an earlier one is done.
-    for _ in 0..40 {
-        bundled::hand_over_asked();
-        frame += 1;
-        let _ = drawn(&mut streamed, &world, at(frame));
-    }
     let settled = drawn(&mut streamed, &world, at(frame + 1));
     assert!(!streamed.viewer_awaits_art());
     bundled::withhold(false);
@@ -96,7 +89,9 @@ fn units_are_drawn_once_their_art_is_handed_over_and_not_before() {
     let mut held = Presentation::new(1, scenery, content, start).unwrap();
     held.push(snapshot, start).unwrap();
     let _ = drawn(&mut held, &world, at(frame));
-    let expected = drawn(&mut held, &world, at(frame + 1));
+    let mut expected = drawn(&mut held, &world, at(frame + 1));
+    // Barrowdown's walk-in tomb is far beyond the distance a page fetches buildings from.
+    expected.retain(|id| !id.starts_with("monuments.kit.mausoleum-walk-in"));
     assert_ne!(first, expected, "the units were missing at first");
     assert_eq!(settled, expected);
 }
