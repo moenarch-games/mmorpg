@@ -61,9 +61,8 @@ use imported::{Kind, Loadout, Outfit, Playback, Reaction, Region, Resident};
 use kit::{Frame, IQ, Primitive, Resources, offset, qa, qm};
 use player::Hat;
 
-/// How fast a windmill's sails turn, and how far off they are drawn (metres).
+/// How fast a windmill's sails turn (radians a second).
 pub(crate) const SAIL_RADIANS_PER_SECOND: f64 = 0.45;
-const SAILS_SEEN_METRES: f64 = 420.;
 /// How much a corpse's imported model darkens.
 const CORPSE_TINT: f32 = 0.6;
 /// A summoned skeleton that vanishes this close to the viewer (metres, well inside the zone's
@@ -2988,21 +2987,17 @@ impl UnitPresenter {
                 seconds * SAIL_RADIANS_PER_SECOND
             };
             for &(hub, yaw) in &self.mills {
-                let far = viewer
-                    .is_some_and(|at| (at[0] - hub[0]).hypot(at[2] - hub[2]) > SAILS_SEEN_METRES);
-                if !far {
-                    out.pieces.push(workings::KitPiece {
-                        entry: workings::WINDMILL_SAILS,
-                        model: kit::model(
-                            Frame {
-                                p: hub,
-                                q: qm(qa(1, yaw), qa(2, turned)),
-                            },
-                            [1.; 3],
-                        ),
-                        fade: 1.,
-                    });
-                }
+                out.pieces.push(workings::KitPiece {
+                    entry: workings::WINDMILL_SAILS,
+                    model: kit::model(
+                        Frame {
+                            p: hub,
+                            q: qm(qa(1, yaw), qa(2, turned)),
+                        },
+                        [1.; 3],
+                    ),
+                    fade: 1.,
+                });
             }
         }
         let summoned: Vec<_> = snapshot
