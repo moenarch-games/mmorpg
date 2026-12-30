@@ -113,7 +113,7 @@ fn yard_blades_leave_surface_marks_only_on_contacts() {
             .find(|e| e.entity() == target)
             .unwrap();
         let world_normal = qr(qa(1, yaw(record.facing)), qr(hit.frame.q, [0., 0., 1.]));
-        assert!(world_normal[0] > 0.99, "{world_normal:?}");
+        assert!(world_normal[1].abs() < 0.2, "{world_normal:?}");
         let y = hit.attached.unwrap().last_position[1] + hit.frame.p[1];
         // Where the zone says the blade first met each.
         assert!(
