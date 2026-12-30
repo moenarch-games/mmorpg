@@ -43,6 +43,7 @@ fn family(kind: Kind) -> Option<CreatureFamily> {
 
 /// Each plan's authored manifest (#1692): its volumes' joints, striking parts, collision shape
 /// kind and heights.
+mod animal_support;
 mod manifest;
 use manifest::{Group, Joint, fitted_groups, groups};
 
