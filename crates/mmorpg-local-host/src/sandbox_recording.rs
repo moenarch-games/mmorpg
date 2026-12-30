@@ -29,7 +29,6 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use mmorpg_core::action::ActionGraph;
 use mmorpg_core::rng::{FNV1A, fnv1a};
 use mmorpg_core::sandbox::SandboxMove;
 use mmorpg_core::{EntityRef, ErrorCode, PlayerId, ZoneContent, ZoneEvent, ZoneSimulation};
@@ -591,8 +590,8 @@ pub struct Replay {
     contact_limit: usize,
     contacts: VecDeque<ZoneEvent>,
     mismatch: Option<Mismatch>,
-    /// The action graph of the recording's configuration, applied after every restore.
-    graph: Option<&'static ActionGraph>,
+    /// Whether the recording plays by a configuration, whose rules `content` then carries.
+    configured: bool,
 }
 
 impl Replay {
@@ -640,8 +639,9 @@ impl Replay {
         {
             return Err("the recording's commands are out of order".to_owned());
         }
-        let graph = recording.config.as_ref().map(Config::graph).transpose()?;
-        let zone = restore(&recording.start, &content, graph)?;
+        let configured = recording.config.is_some();
+        let content = configured_content(content, recording.config.as_ref())?;
+        let zone = restore(&recording.start, &content, configured)?;
         if zone.current_tick() != recording.start_tick
             || fnv1a(FNV1A, &recording.start) != digests[0]
         {
@@ -665,7 +665,7 @@ impl Replay {
             contact_limit: limit,
             contacts: VecDeque::new(),
             mismatch: None,
-            graph,
+            configured,
         })
     }
 
@@ -747,7 +747,7 @@ impl Replay {
             .range(..=tick)
             .next_back()
             .ok_or("no restore point precedes the tick")?;
-        self.zone = restore(&point.bytes, &self.content, self.graph)?;
+        self.zone = restore(&point.bytes, &self.content, self.configured)?;
         self.contacts.clone_from(&point.contacts);
         if self.zone.current_tick() != at {
             return Err("a restore point is at the wrong tick".to_owned());
@@ -842,20 +842,32 @@ fn settle(zone: &mut ZoneSimulation, leaving: Option<PlayerId>) -> Result<(), St
     Ok(())
 }
 
-/// A sandbox zone restored from canonical `bytes`, playing by `graph` when one is given.
+/// `content` with the rules of an Action Lab configuration bound, when one is given.
+fn configured_content(
+    content: Arc<ZoneContent>,
+    config: Option<&Config>,
+) -> Result<Arc<ZoneContent>, String> {
+    let Some(config) = config else {
+        return Ok(content);
+    };
+    let rules = config.rules()?;
+    Ok(Arc::new((*content).clone().with_fight_rules(rules)))
+}
+
+/// A sandbox zone restored from canonical `bytes`. A `configured` one's rules are not those of the
+/// recorded start, so it takes that state over onto its own content.
 fn restore(
     bytes: &[u8],
     content: &Arc<ZoneContent>,
-    graph: Option<&'static ActionGraph>,
+    configured: bool,
 ) -> Result<ZoneSimulation, String> {
-    let snapshot = decode_canonical_snapshot(bytes).map_err(|error| format!("{error:?}"))?;
+    let mut snapshot = decode_canonical_snapshot(bytes).map_err(|error| format!("{error:?}"))?;
+    if configured {
+        snapshot.content_revision = content.revision();
+    }
     let mut zone = ZoneSimulation::from_snapshot(snapshot, Arc::clone(content))
         .map_err(|error| error.to_string())?;
     zone.enable_sandbox_entry();
-    if let Some(graph) = graph {
-        zone.set_action_graph(graph)
-            .map_err(|error| format!("the configuration's action graph: {error:?}"))?;
-    }
     Ok(zone)
 }
 
@@ -919,8 +931,9 @@ fn resimulate(script: &Script, config: Option<Config>) -> Result<Recording, Stri
             script.content_revision
         ));
     }
-    let graph = config.as_ref().map(Config::graph).transpose()?;
-    let mut zone = restore(script.start, &content, graph)?;
+    let tolerant = config.is_some();
+    let content = configured_content(content, config.as_ref())?;
+    let mut zone = restore(script.start, &content, tolerant)?;
     let start_tick = zone.current_tick();
     if script.end_tick < start_tick
         || script.end_tick - start_tick > MAX_RECORDING_TICKS
@@ -937,7 +950,6 @@ fn resimulate(script: &Script, config: Option<Config>) -> Result<Recording, Stri
     }
     let mut recorder = Recorder::start(&zone, script.fight, seed, script.viewer, script.partner)?;
     recorder.recording.config = config;
-    let tolerant = graph.is_some();
     let mut commands = script.commands.iter().peekable();
     while zone.current_tick() < script.end_tick {
         let now = zone.current_tick();
@@ -995,16 +1007,16 @@ pub fn open(json: &str) -> Result<Recording, String> {
 
 /// `recording`'s fight played again from its start under `config` (#1785): the same commands
 /// at the same ticks, by the Action Lab's rules in place of the ones it was fought by, as a
-/// second recording to compare with the first. A fight by the fresh fighting rules plays by
-/// `content/fight/`, which no action graph changes, so it is refused.
+/// second recording to compare with the first. A configuration edits the fresh rules' files, so a
+/// fight by the earlier combat is refused.
 ///
 /// # Errors
-/// A fight by the fresh rules, an invalid configuration, or a recording of another protocol or
+/// A fight by the earlier combat, an invalid configuration, or a recording of another protocol or
 /// content.
 pub fn rerun(recording: &Recording, config: Config) -> Result<Recording, String> {
-    if recording.fight.fresh {
+    if !(recording.fight.fresh && recording.fight.authored) {
         return Err(
-            "a fight by the fresh rules plays by content/fight/, not by an Action Lab configuration"
+            "an Action Lab configuration edits the current fight rules, which this fight does not play by"
                 .to_owned(),
         );
     }
@@ -1278,36 +1290,23 @@ mod tests {
     }
 
     /// #1785: a recording played again under an Action Lab configuration is a second recording
-    /// that names it and replays under it; under the production graph it is the first again.
+    /// that names it and replays under it; under the shipped rules it is the first again.
     #[test]
     fn a_rerun_under_a_configuration_replays_under_it() {
         let (host, _, _) = fight(CHECKPOINT_TICKS + 40);
-        // Live fights play by the fresh rules; a fight of the earlier ones is only recorded.
-        let mut earlier = headless(&host.sandbox_recording().unwrap());
-        (earlier.fight.fresh, earlier.fight.authored) = (false, false);
-        (earlier.fight.partner, earlier.partner) = (None, None);
-        earlier
-            .commands
-            .retain(|command| command.player == earlier.viewer);
-        let mut zone = earlier.fight.zone(7).unwrap();
-        let warden = mmorpg_core::ClassChoice {
-            class: mmorpg_core::PlayerClass::Warden,
-            sex: mmorpg_core::Sex::Male,
-        };
-        zone.create_character(earlier.viewer, warden).unwrap();
-        let start = Recorder::start(&zone, &earlier.fight, 7, earlier.viewer, None).unwrap();
-        let start = start.recording();
-        (earlier.start, earlier.content_revision) = (start.start, start.content_revision);
-        let recording = open(&serde_json::to_string(&earlier).unwrap()).unwrap();
+        let recording = host.sandbox_recording().unwrap();
         let same = rerun(&recording, Config::baseline()).unwrap();
         assert_eq!(same.digests, recording.digests);
         assert_eq!(same.markers, recording.markers);
         assert_eq!(same.config, Some(Config::baseline()));
 
         let mut config = Config::baseline();
-        config.name = "longer window".to_owned();
-        config.edges[0].actionable_ms += 300;
-        config.edges[1].actionable_ms += 300;
+        config.name = "slower fight".to_owned();
+        config.edits = vec![crate::lab_experiment::tests::edit(
+            "fight/tuning.json",
+            "/feel/pace_percent",
+            220,
+        )];
         let other = rerun(&recording, config.clone()).unwrap();
         assert_eq!(other.config, Some(config));
         assert_eq!(other.end_tick, recording.end_tick);
@@ -1320,8 +1319,8 @@ mod tests {
         assert!(replay.seek(u64::MAX, u32::MAX).unwrap());
         assert_eq!(replay.mismatch(), None);
 
-        let mut fresh = recording;
-        fresh.fight.fresh = true;
-        assert!(rerun(&fresh, Config::baseline()).is_err());
+        let mut earlier = recording;
+        earlier.fight.fresh = false;
+        assert!(rerun(&earlier, Config::baseline()).is_err());
     }
 }

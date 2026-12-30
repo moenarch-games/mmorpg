@@ -28,7 +28,7 @@ import { loadGraph, type ProgramInfo } from "./load-graph/load-graph";
 import { LoadOverlay, saveLoadReport } from "./load-graph/load-overlay";
 import type { LocalWorld } from "./world/local-world";
 import { LocalCharacters, VisitStorage } from "./world/local-characters";
-import { actionLabDefinitions, createScenarioWorld, importedRestClip, labExperiments, loadLocalWorld, prewarmLocalZone, presentZone, stopWorldBuildWorker, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
+import { actionLabOptions, createScenarioWorld, importedRestClip, labExperiments, loadLocalWorld, prewarmLocalZone, presentZone, stopWorldBuildWorker, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
 import { usePickerBindings } from "./world/character-picker";
 import { WorldSound } from "./world/world-sound";
 import { ActionLabPanel, labQuery } from "./world/action-lab";
@@ -1429,8 +1429,7 @@ function updateActionLab(target: SessionTarget): void {
 function mountActionLab(loaded: LocalWorld, choice: ScenarioChoice, source: ScenarioSource): void {
   const setup = choice.lab;
   if (!setup) { return; }
-  const { graph, options } = actionLabDefinitions();
-  actionLab = new ActionLabPanel(actionLabRoot, graph, options, loaded.catalog, setup, {
+  actionLab = new ActionLabPanel(actionLabRoot, labExperiments.kit(setup, null), actionLabOptions(), loaded.catalog, setup, {
     togglePause: () => source.setPaused(!source.paused),
     step: () => source.step(),
     scrub: (tick) => source.scrubTo(tick === null ? null : BigInt(tick)),
@@ -1444,10 +1443,12 @@ function mountActionLab(loaded: LocalWorld, choice: ScenarioChoice, source: Scen
     replaying: () => source.replaying,
     playLive: async (next, config) => {
       source.setZoneFactory(labExperiments.zoneFactory(next, choice.seed, config));
+      actionLab?.setKit(labExperiments.kit(next, config));
       await session.restart();
     },
     replay: async (scenario, config, pauseAt) => {
       source.setZoneFactory(labExperiments.zoneFactory(scenario.setup, BigInt(scenario.seed), config));
+      actionLab?.setKit(labExperiments.kit(scenario.setup, config));
       await session.restart(() => source.replay(scenario.commands, pauseAt));
     },
     takeOver: () => source.stopReplay(),

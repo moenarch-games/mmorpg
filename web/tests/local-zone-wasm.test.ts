@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { encodeCommand } from "../src/command-wire";
 import { TICK_HZ, decodeSnapshot, ticksFromMs, wireCatalog, type EntityState, type ZoneSnapshot } from "../src/replication";
-import { abilitySlots, useAbilitySlot } from "../src/world/units/abilities";
+import { abilitySlots } from "../src/world/units/abilities";
 import { undescribedAbilities } from "../src/world/units/ability-presentation";
 import { tooltipText } from "../src/world/units/ability-state";
 import { hudTexts } from "../src/world/units/hud-texts";
@@ -24,10 +24,8 @@ const EAST = 16_384;
 const RUN_UNITS_PER_TICK = 630 / TICK_HZ;
 /** The shipped movement feel (#1763). */
 const MOVEMENT_FEEL = JSON.parse(readFileSync(new URL("../../content/feel/movement.json", import.meta.url), "utf8")) as {
-  walk: { strafe_percent: number; accelerate_ms: number; stop_ms: number };
+  walk: { accelerate_ms: number; stop_ms: number };
 };
-/** Pure strafing: its percent of the run, rounded down to a whole 15 units a second (`Feel::speeds`). */
-const STRAFE_UNITS_PER_TICK = (Math.floor((630 * MOVEMENT_FEEL.walk.strafe_percent) / 100 / 15) * 15) / TICK_HZ;
 
 function self(source: LocalZoneSource): EntityState {
   const projection = source.latestProjection();
@@ -83,12 +81,12 @@ describe("WASM local zone host", () => {
     walk(-370, 1250);
     walk(-370, 245);
     const admitted = source.latestProjection()!;
-    const target = { kind: "creature", id: 905 } as const;
     expect(admitted.viewer.training).not.toBeNull();
     expect(source.sendCommand({ kind: "training", control: "refill-resource" })).toBeNull();
-    expect(source.sendCommand({
-      kind: "use-ability", ability: 9, target, facing: yawToward(entitiesOf(admitted), target.id),
-    })).toBeNull();
+    const facing = yawToward(entitiesOf(admitted), 905);
+    for (const input of ["basic", "basic-up"] as const) {
+      expect(source.sendCommand({ kind: "fight", input, yaw: facing, pitch: 0 })).toBeNull();
+    }
     run(source, 145);
     const privateView = source.latestProjection()!;
     expect(privateView.viewer.training?.hits).toBe(1);
@@ -150,7 +148,7 @@ describe("WASM local zone host", () => {
             && Math.hypot(entity.position[0] - me.position[0], entity.position[2] - me.position[2]) < 160);
           if (foe && tick % 15 === 0) {
             walking = false;
-            send({ kind: "swing", facing: yawToward(view.entities, foe.entityId) });
+            send({ kind: "fight", input: "basic", yaw: yawToward(view.entities, foe.entityId), pitch: -4_000 });
           } else if (!foe && !walking) {
             walking = true;
             send({ kind: "move", forward: 1, strafe: 0, facing: start.facing });
@@ -475,12 +473,12 @@ describe("WASM local zone host", () => {
     expect(self(source).facing).toBe(EAST);
 
     // The character's right is yaw - 90°: facing +X, strafing right heads toward +Z. A quarter
-    // turn keeps the speed and brakes to the strafe speed within the tick (#1763).
+    // turn keeps the speed, and a fighter runs sideways as fast as ahead (Atlas 5.2.i1896).
     source.sendCommand({ kind: "move", forward: 0, strafe: 1, facing: EAST });
     run(source, 5);
     const right = self(source).position;
     expect(right[0]).toBe(east[0]);
-    expect(Math.abs(right[2] - (east[2] + 5 * STRAFE_UNITS_PER_TICK))).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(right[2] - (east[2] + 5 * RUN_UNITS_PER_TICK))).toBeLessThanOrEqual(0.5);
 
     // Letting go stops over `stop_ms` (#1763), then the body stands.
     source.sendCommand({ kind: "move", forward: 0, strafe: 0, facing: EAST });
@@ -584,7 +582,7 @@ describe("WASM local zone combat intents", () => {
     expect([1, 9, 10, 15].map(rangeLine)).toEqual(["Melee range", "30 m range", "Self", "20 m range"]);
   });
 
-  test("the chosen class reaches the zone and ability slots are refused or validated there", async () => {
+  test("the chosen class reaches the zone and its slots loose there", async () => {
     const { source, catalog } = createLocalWorld(wasm, testCharacters());
     await source.join({ id: "local-1", classId: "arcanist", sex: "female" });
     run(source, 1);
@@ -596,27 +594,27 @@ describe("WASM local zone combat intents", () => {
       "Ice Wall", "Earth Pillar", "Blink",
     ]);
     expect(hudTexts(projection).status).toBe("Health 50/50 · Mana 110/110 · Level 1");
-    // Firebolt without a target is cast along the facing (#289); Frost Nova is learned at level 2.
-    for (const slot of [1, 2]) {
-      source.sendCommand(useAbilitySlot(slot, projection, catalog)!);
+    // Fire Blast, the second of the four slots, spends the bar and flies where it is aimed.
+    source.sendCommand({ kind: "fight", input: { ability: 1 }, yaw: 0, pitch: 0 });
+    let flew = false;
+    for (let tick = 0; tick < 60; tick += 1) {
+      run(source, 1);
+      flew ||= source.latestProjection()!.projectiles.length > 0;
     }
-    run(source, 1);
-    expect(eventsOf(source.latestProjection())).toEqual([
-      { kind: "cast-started", source: { kind: "player", id: 1 }, target: null, ability: 9, ticks: ticksFromMs(2_000) },
-      { kind: "error", code: "not-learned", target: null },
-    ]);
+    expect(flew).toBe(true);
+    expect(source.latestProjection()!.viewer.resource!.value).toBeLessThan(110);
   });
 
-  test("a directed Heroic Strike reaches the zone, which validates it like the slot's ability", async () => {
-    for (const classId of ["warden", "ranger"] as const) {
-      const { source } = createLocalWorld(wasm, testCharacters());
-      await source.join({ id: "local-1", classId, sex: "male" });
-      run(source, 1);
-      // The Warden knows Heroic Strike but has no Rage. The Ranger cannot learn it.
-      source.sendCommand({ kind: "directed-strike", ability: 1, facing: 0, aim: { side: "left", height: "high" } });
-      run(source, 1);
-      expect(eventsOf(source.latestProjection())).toEqual([{ kind: "error", code: classId === "warden" ? "not-enough-resource" : "not-learned", target: null }]);
-    }
+  test("a class slot the bar cannot pay and the earlier combat are refused by the zone", async () => {
+    const { source } = createLocalWorld(wasm, testCharacters());
+    await source.join({ id: "local-1", classId: "warden", sex: "male" });
+    run(source, 1);
+    // The Warden starts without Rage.
+    source.sendCommand({ kind: "fight", input: { ability: 1 }, yaw: 0, pitch: 0 });
+    source.sendCommand({ kind: "directed-strike", ability: 1, facing: 0, aim: { side: "left", height: "high" } });
+    run(source, 1);
+    const codes = eventsOf(source.latestProjection()).map((event) => event.kind === "error" && event.code);
+    expect(codes.toSorted()).toEqual(["not-enough-resource", "not-ready"]);
   });
 
   test("hub NPCs are visible, selectable and refuse to be attacked", async () => {
@@ -632,21 +630,17 @@ describe("WASM local zone combat intents", () => {
     expect(guard.flags.attackable).toBe(false);
     const target = { kind: "npc", id: guard.entityId } as const;
     source.sendCommand({ kind: "select-target", target });
-    // A swing never hits the guard (#517): it whiffs.
-    source.sendCommand({ kind: "swing", facing: 0 });
-    run(source, 1);
-    const refused = source.latestProjection();
-    expect(refused?.viewer.target).toEqual(target);
-    const viewer = { kind: "player", id: refused!.viewerId } as const;
-    // The basic strike winds up first and lands on its contact tick (#885): the arcade sword's 0.2 s (#1802).
-    const contact = 12;
-    expect(eventsOf(refused)).toEqual([{ kind: "strike-began", source: viewer, family: "sword", variant: "first", contact }]);
-    const landed: ZoneSnapshot["events"][number][] = [];
-    for (let tick = 0; tick < contact; tick += 1) {
+    // A blow never hits the guard: it whiffs without an event of its own.
+    source.sendCommand({ kind: "fight", input: "basic", yaw: 0, pitch: 0 });
+    source.sendCommand({ kind: "fight", input: "basic-up", yaw: 0, pitch: 0 });
+    const seen: ZoneSnapshot["events"][number][] = [];
+    for (let tick = 0; tick < 60; tick += 1) {
       run(source, 1);
-      landed.push(...(eventsOf(source.latestProjection()) ?? []));
+      seen.push(...(eventsOf(source.latestProjection()) ?? []));
     }
-    expect(landed).toEqual([{ kind: "attack-performed", source: viewer, target: null }]);
+    expect(source.latestProjection()?.viewer.target).toEqual(target);
+    expect(source.latestProjection()?.viewer.weaponDrawn).toBe(true);
+    expect(seen).toEqual([]);
     source.sendCommand({ kind: "release-spirit" });
     source.sendCommand({ kind: "select-target", target: null });
     run(source, 1);
@@ -658,11 +652,11 @@ describe("WASM local zone combat intents", () => {
     const { source } = createLocalWorld(wasm, testCharacters());
     await source.join();
     for (let press = 0; press < 20; press += 1) {
-      expect(() => source.sendCommand({ kind: "cancel-cast" })).not.toThrow();
+      expect(() => source.sendCommand({ kind: "fight", input: "basic-up", yaw: 0, pitch: 0 })).not.toThrow();
     }
     run(source, 1);
     expect(eventsOf(source.latestProjection())).toEqual([{ kind: "error", code: "too-many-intents", target: null }]);
-    source.sendCommand({ kind: "cancel-cast" });
+    source.sendCommand({ kind: "fight", input: "basic-up", yaw: 0, pitch: 0 });
     run(source, 1);
     expect(eventsOf(source.latestProjection())).toEqual([]);
   });

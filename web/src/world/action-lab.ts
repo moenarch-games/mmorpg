@@ -1,7 +1,7 @@
 /**
  * The Action Lab (#381, Atlas 5.6.1/5.6.3/5.6.5): a configurable ephemeral character in a fresh
- * local world, with a statechart, a tick timeline and a property inspector synchronized to the
- * authoritative action graph `mmorpg-core` reports through `LocalZone.actionInspection`.
+ * local world, with its kit's moves, a tick timeline and an inspector synchronized to the
+ * authoritative fighter (#1896) the zone reports through `LocalZone.actionInspection`.
  *
  * The page owns no rules here: it only shows what the zone reports, pauses, steps and scrubs the
  * recorded ticks of the scenario source, and restarts the lab with another validated setup.
@@ -28,124 +28,74 @@ export type LabSetup = {
 
 export type LabOptions = { maxLevel: number; mainHand: readonly { id: number; name: string }[] };
 
-/** The authored graph from `actionGraph()`. */
-export type ActionGraph = {
-  tickHz: number;
-  regions: readonly string[];
-  actions: readonly { id: string; region: string; recoveryMs: number | null; recoveryTicks: number | null }[];
-  modifiers: readonly { action: string; condition: string; recoveryMs: number; recoveryTicks: number }[];
-  edges: readonly GraphEdge[];
-  windowModifiers: readonly { edge: string; conditions: readonly string[]; actionableDeltaMs: number }[];
-  rules: readonly { id: string; during: string; input: string; conditions: readonly string[]; effect: "Hold" | "Cancel" | "Refuse" }[];
-  interruptions: readonly { reaction: string; interrupted: string; phase: string | null; consequence: string }[];
-  /** Class-, weapon- and ability-specific values replacing the shared ones (none in production). */
-  overrides: readonly { key: string; value: string; scope: string }[];
+/** One move of a kit with its timing: `cut` and `release` are ticks into its motion. */
+export type LabMove = {
+  id: string; motion: string; ability: string | null; ticks: number; ms: number;
+  cut: readonly [number, number] | null; release: number | null;
+  recoveryTicks: number; recoveryMs: number; reachCm: number; holdMs: number; opens: boolean;
+  /** Plays a sampled take with its own timing. */
+  sampled: boolean;
 };
 
-/** An overridable value as it applies now: its key, value and origin ("baseline" or the override's scope). */
-export type EffectiveValue = { key: string; value: string; origin: string };
-
-export type GraphEdge = {
-  id: string; from: string; input: string; anchor: string;
-  openAfterMs: number; actionableMs: number; bufferMs: number;
-  openAfterTicks: number; actionableTicks: number; bufferTicks: number;
-  conditions: readonly string[]; effects: readonly string[]; priority: number;
-  precision: { afterOpenMs: number; lengthMs: number; benefits: readonly string[] } | null;
+/** The kit a fighter plays by, from `actionKit()`: its weapon, class, rule files, moves and slots. */
+export type LabKit = {
+  tickHz: number; weapon: string | null; shield: boolean; class: string | null; files: readonly string[];
+  moves: readonly LabMove[];
+  slots: readonly { cost: number; cooldownMs: number; placed: boolean }[];
 };
 
-export type BlockReason =
-  | { kind: "Condition"; condition: string }
-  | { kind: "Cancelled"; reaction: string }
-  | { kind: "SourceInactive" | "TooEarly" | "Expired" };
-export type EdgeStatus =
-  | { kind: "Open" | "Buffering" }
-  | { kind: "Suspended"; reaction: string }
-  | { kind: "Blocked"; reason: BlockReason };
-export type Verdict =
-  | { kind: "Won" | "Holding" }
-  | { kind: "Outranked"; by: string }
-  | { kind: "HeldBy" | "RefusedBy"; rule: string }
-  | { kind: "Blocked"; reason: BlockReason };
-export type Outcome =
-  | { kind: "Proceed"; candidate: string }
-  | { kind: "WaitForRule"; rule: string }
-  | { kind: "WaitForEdge"; edge: string }
-  | { kind: "Cancel" | "Refuse"; rule: string };
-
-/** `releasedAt` is null while a swim or climb holds or refuses the input: until it ends (#413, #490). */
-export type RuleReport = { rule: string; input: string; effect: "Hold" | "Cancel" | "Refuse"; releasedAt: number | null; origin: string };
+/** The rows the lab shows, in order: the body, the fighter's move, what waits or charges, what is done to it. */
+export const LAB_REGIONS: readonly string[] = ["Movement", "Fight", "Held", "State"];
 
 /** One tick's `actionInspection()`. */
 export type Inspection = {
   tick: number;
-  regions: readonly {
-    region: string; action: string | null; phase: string | null; recoveryLeft: number | null;
-    /** The ability the action runs (a cast's, or Heroic Strike for the directed slash). */
-    ability: string | null;
-    /** Ticks of a cast or channel left. */
-    activeLeft: number | null;
-    /** A basic strike's variant: the pending one, else the one that struck (#1221). */
-    strike: string | null;
-    /** Ticks left in which a basic press follows the strike up (#928, #1221). */
-    followUpLeft: number | null;
-  }[];
-  edges: readonly {
-    edge: string; priority: number; status: EdgeStatus;
-    anchorTick: number | null; bufferFrom: number | null; openFrom: number | null; openUntil: number | null;
-    precision: { from: number; until: number } | null;
-    /** Where the edge's window comes from. */
-    origin: string;
-  }[];
-  rules: readonly RuleReport[];
-  interruptions: readonly { interrupted: string; reaction: string; consequence: string; authored: boolean }[];
-  arbitrations: readonly {
-    input: string; outcome: Outcome; precise: boolean;
-    candidates: readonly { candidate: string; verdict: Verdict }[];
-  }[];
-  effective: readonly EffectiveValue[];
-  /** The authored movement the next tick's controller velocity follows (#413), and its sources. */
-  movement: {
-    movement: LabMovement;
-    /** No running phase authors movement: the intent moves the body directly. */
-    free: boolean;
-    sources: readonly { action: string; phase: string; movement: LabMovement; origin: string }[];
-  };
+  regions: readonly { region: string; action: string | null; phase: string | null }[];
+  /** The running move, the tick it is in and how far the body leans after the aim. */
+  act: { move: string; tick: number; ticks: number | null; leanDegrees: number; struck: number } | null;
+  /** The chain move the next basic press plays, and the ticks left to continue the chain. */
+  nextChain: number; chainWindow: number;
+  /** Ticks of recovery left, of the opening left, and held charge. */
+  recovery: number; opening: number; charge: number;
+  queued: string | null;
+  /** What a press of each slot would meet now. */
+  slots: readonly string[];
   /** The body after the last physics step: centre (cm), horizontal and vertical speed (cm/s). */
   motion: { position: readonly number[]; speed: number; vertical: number } | null;
-  /** The experiment's authored actions (#414) and whether their trigger would start them now. */
-  authored?: readonly AuthoredReport[];
 };
 
-/** One authored action (#414): its trigger, phase ticks and the zone's verdict on its trigger now. */
-export type AuthoredReport = {
-  slot: number; action: string; name: string; trigger: string; ticks: readonly [number, number, number];
-  status:
-    | { kind: "Running"; phase: string; elapsed: number }
-    | { kind: "Accepted" }
-    | { kind: "Buffering" }
-    | { kind: "Outranked"; by: string }
-    | { kind: "Refused"; reason: string };
-};
-
-/** "Sliding slash · Heroic Strike (WardenMelee) · Moving(Forward) · 6/18/12 t: the trigger starts it now". */
-export function explainAuthored(report: AuthoredReport): string {
-  const { status } = report;
-  const verdict = status.kind === "Running" ? `running, ${status.phase} (tick ${status.elapsed})`
-    : status.kind === "Accepted" ? "the trigger starts it now"
-      : status.kind === "Buffering" ? "a press now waits in its buffer for the follow-up window"
-      : status.kind === "Outranked" ? `a more specific ${status.by} wins`
-        : `refused: ${status.reason}`;
-  return `${report.name} · ${report.trigger} · ${report.ticks.join("/")} t: ${verdict}`;
+/** The body's speed in one line. */
+export function explainMotion(motion: Inspection["motion"]): string {
+  if (!motion) { return "—"; }
+  const vertical = motion.vertical === 0 ? "" : `, ${motion.vertical > 0 ? "↑" : "↓"} ${Math.abs(motion.vertical)} cm/s`;
+  return `${motion.speed} cm/s${vertical}`;
 }
 
-export type LabMovement = { steeringPercent: number; momentumPercent: number; maxAccelerationCms2: number | null; text: string };
+/** A move's timing in one line, e.g. `41 t (683 ms), cuts 10–19, recovers 34 t, reach 190 cm`. */
+export function explainMove(move: LabMove): string {
+  const strikes = move.cut ? `cuts ${move.cut[0]}–${move.cut[1]}` : move.release !== null ? `looses at ${move.release}` : null;
+  return [
+    ...(move.holdMs > 0 ? [`held ${move.holdMs} ms`] : []),
+    `${move.ticks} t (${move.ms} ms)`, ...(strikes ? [strikes] : []), `recovers ${move.recoveryTicks} t`,
+    ...(move.cut && move.reachCm > 0 ? [`reach ${move.reachCm} cm`] : []),
+    ...(move.opens ? ["opens"] : []),
+  ].join(", ");
+}
 
-/** The running movement as one line: what it is, from which phases, and the body's speed. */
-export function explainMovement(inspection: Pick<Inspection, "movement" | "motion">): string {
-  const { movement, free, sources } = inspection.movement;
-  const from = free ? "free (no authored phase)" : `${movement.text} from ${sources.map((source) => `${source.action}·${source.phase} (${source.origin})`).join(" + ")}`;
-  const motion = inspection.motion ? ` · ${inspection.motion.speed} cm/s${inspection.motion.vertical === 0 ? "" : `, ${inspection.motion.vertical > 0 ? "↑" : "↓"} ${Math.abs(inspection.motion.vertical)} cm/s`}` : "";
-  return `${from}${motion}`;
+/** What the fighter is doing and what comes next, as named lines. */
+export function explainFighter(inspection: Inspection): [string, string][] {
+  const { act } = inspection;
+  return [
+    ["Move", act ? `${act.move}, tick ${act.tick}${act.ticks === null ? "" : ` of ${act.ticks}`}${act.leanDegrees ? `, leaning ${act.leanDegrees}°` : ""}` : "none"],
+    ...(act ? [["Struck", String(act.struck)] as [string, string]] : []),
+    ["Recovery", inspection.recovery > 0 ? `${inspection.recovery} t left` : "free"],
+    ["Next press", `chain ${inspection.nextChain}${inspection.chainWindow > 0 ? `, for ${inspection.chainWindow} t` : ""}`],
+    ["Waiting", inspection.queued ?? "nothing"],
+    ["Charge", inspection.charge > 0 ? `${inspection.charge} t` : "none"],
+    ["Opening", inspection.opening > 0 ? `${inspection.opening} t left` : "none"],
+    ...inspection.slots.map((verdict, index) => [`Slot ${index + 1}`, verdict] as [string, string]),
+    ["Speed", explainMotion(inspection.motion)],
+  ];
 }
 
 export const LAB_SCENARIO = "action-lab";
@@ -261,77 +211,6 @@ function clipSegments(records: readonly (readonly [number, string])[]): Timeline
   return segments;
 }
 
-function reasonText(reason: BlockReason): string {
-  switch (reason.kind) {
-    case "Condition": return `condition ${reason.condition} does not hold`;
-    case "SourceInactive": return "its source action is not running";
-    case "TooEarly": return "the input is earlier than the buffer";
-    case "Expired": return "the actionable window has closed";
-    case "Cancelled": return `${reason.reaction} cancels the opening`;
-  }
-}
-
-/** A region's running action phase with what it runs and its ticks left, e.g. `Recovery (First) 12t · follow up 9t`. */
-export function describeRegion(report: Inspection["regions"][number], ticks: (left: number) => string): string {
-  const what = report.ability ?? report.strike;
-  const lefts = [report.recoveryLeft, report.activeLeft].filter((left) => left !== null).map((left) => ` ${ticks(left)}`).join("");
-  const followUp = report.followUpLeft === null ? "" : ` · follow up ${ticks(report.followUpLeft)}`;
-  return `${report.phase ?? "Active"}${what ? ` (${what})` : ""}${lefts}${followUp}`;
-}
-
-/** Why an edge is or is not usable at the inspected tick, with its absolute window ticks. */
-export function explainEdge(report: Inspection["edges"][number]): string {
-  const precision = report.precision ? `, precise ${report.precision.from}–${report.precision.until}` : "";
-  const window = report.openFrom === null ? "" : ` (buffer ${report.bufferFrom}, open ${report.openFrom}–${report.openUntil}${precision})`;
-  switch (report.status.kind) {
-    case "Open": return `Open: the input follows this edge now${window}.`;
-    case "Buffering": return `Buffering: an input now waits for tick ${report.openFrom}${window}.`;
-    case "Suspended": return `Suspended by ${report.status.reaction}: its clock stops and it holds a buffered input${window}.`;
-    case "Blocked": return `Blocked: ${reasonText(report.status.reason)}${window}.`;
-  }
-}
-
-/** What an applying compatibility rule does, until when, and why it applies to this character. */
-export function explainRule(rule: RuleReport): string {
-  // A swim's, a climb's or a roll's rule (#413, #490, #516) lasts as long as the traversal does.
-  const [during, over] = rule.rule.startsWith("Climbing") ? ["while climbing", "off the face"]
-    : rule.rule.startsWith("Rolling") ? ["while rolling", "the roll ends"] : ["while swimming", "ashore"];
-  const until = rule.releasedAt === null ? during : `tick ${rule.releasedAt}`;
-  const what = rule.effect === "Cancel" ? `${rule.input} ends the running action before ${until}`
-    : rule.effect === "Refuse" ? `refuses ${rule.input} ${until}` : `holds ${rule.input} until ${rule.releasedAt === null ? over : until}`;
-  return `${rule.rule}: ${what}${rule.origin === "baseline" ? "" : ` (${rule.origin})`}`;
-}
-
-/** What the reactions in effect do to one running action, opening or buffer. */
-export function explainInterruption(report: Inspection["interruptions"][number]): string {
-  return `${report.reaction}: ${report.consequence.toLowerCase()} ${report.interrupted}${report.authored ? "" : " (default)"}`;
-}
-
-/** What arbitration would make of one input at the next tick. */
-export function explainVerdict(verdict: Verdict): string {
-  switch (verdict.kind) {
-    case "Won": return "wins";
-    case "Holding": return "holds the input until it opens";
-    case "Outranked": return `usable, outranked by ${verdict.by}`;
-    case "HeldBy": return `held by rule ${verdict.rule}`;
-    case "RefusedBy": return `refused by rule ${verdict.rule}`;
-    case "Blocked": return `blocked: ${reasonText(verdict.reason)}`;
-  }
-}
-
-export function explainOutcome(outcome: Outcome): string {
-  switch (outcome.kind) {
-    case "Proceed": return outcome.candidate === "Direct" ? "resolves now as its ordinary use" : `resolves now through ${outcome.candidate}`;
-    case "WaitForRule": return `waits for rule ${outcome.rule}`;
-    case "WaitForEdge": return `waits for edge ${outcome.edge} to open`;
-    case "Cancel": return `resolves now and ends the running action (rule ${outcome.rule})`;
-    case "Refuse": return `is refused (rule ${outcome.rule})`;
-  }
-}
-
-/** What the inspector shows: an action node, an edge or the arbitration of the shown tick. */
-export type LabSelection = { kind: "action"; id: string } | { kind: "edge"; id: string } | { kind: "tick" };
-
 export type LabControls = {
   togglePause(): void;
   step(): void;
@@ -342,7 +221,7 @@ export type LabControls = {
   blend(blend: AnimationBlend): void;
 };
 
-/** The viewer facts the inspector shows besides the graph. */
+/** The viewer facts the inspector shows besides the fighter. */
 export type LabViewer = { level: number; health: number; maxHealth: number; resource: string | null; clip: string | null;
   /** The layered animation the shared presenter chose (#384), null when procedural. */
   animation: ViewerAnimation | null };
@@ -355,10 +234,10 @@ export function section(title: string, body: HTMLElement): HTMLDetailsElement {
   return details;
 }
 
-/** The lab's dock beside the arena: setup, playback and timeline, statechart and inspector. */
+/** The lab's dock beside the arena: setup, playback and timeline, the kit's moves and inspector. */
 export class ActionLabPanel {
   readonly #root: HTMLElement;
-  readonly #graph: ActionGraph;
+  #kit: LabKit;
   readonly #controls: LabControls;
   readonly #status = element("p", { className: "lab-status" });
   readonly #pause = element("button", { type: "button" });
@@ -370,15 +249,16 @@ export class ActionLabPanel {
   readonly #animation = element("p", { className: "lab-animation" });
   /** The presenter's animation at each live tick, so a scrubbed tick shows what was drawn then. */
   readonly #animationAt = new Map<number, AnimationRecord>();
-  #selection: LabSelection = { kind: "tick" };
+  /** The kit's move the inspector shows beside the fighter. */
+  #selection: string | null = null;
   #renderedKey = "";
   #shown: { tick: number; inspection: Inspection } | null = null;
   readonly #parsed = new WeakMap<ScenarioFrame, Inspection>();
   #first = 0;
 
-  constructor(root: HTMLElement, graph: ActionGraph, options: LabOptions, catalog: ContentCatalog, setup: LabSetup, controls: LabControls) {
+  constructor(root: HTMLElement, kit: LabKit, options: LabOptions, catalog: ContentCatalog, setup: LabSetup, controls: LabControls) {
     this.#root = root;
-    this.#graph = graph;
+    this.#kit = kit;
     this.#controls = controls;
     const collapse = element("button", { type: "button", title: "Collapse or expand the lab" }, "Hide");
     collapse.addEventListener("click", () => {
@@ -390,9 +270,15 @@ export class ActionLabPanel {
       section("Character", this.#setupForm(options, catalog, setup)),
       section("Timeline", this.#playback()),
       section("Animation", this.#blendForm()),
-      section("Statechart", this.#chart),
+      section("Moves", this.#chart),
       section("Inspector", this.#inspector),
     );
+  }
+
+  /** Shows the moves of `kit`: the arena restarted under other rules or with another character. */
+  setKit(kit: LabKit): void {
+    this.#kit = kit;
+    this.#select(null);
   }
 
   /** Adds a dock section after the timeline, such as the experiments (#382). */
@@ -526,7 +412,7 @@ export class ActionLabPanel {
     const shownAnimation = live ? text : this.#animationAt.get(shownTick ?? last)?.text ?? "not recorded";
     const readout = `${live ? "Now" : `Tick ${shownTick}`}: ${shownAnimation}`;
     if (this.#animation.textContent !== readout) { this.#animation.textContent = readout; }
-    const key = `${frames.at(-1)?.tick}|${shown?.tick}|${paused}|${JSON.stringify(this.#selection)}|${viewer.clip}|${viewer.animation?.lower[0]}|${viewer.health}|${viewer.resource}`;
+    const key = `${frames.at(-1)?.tick}|${shown?.tick}|${paused}|${this.#selection}|${viewer.clip}|${viewer.animation?.lower[0]}|${viewer.health}|${viewer.resource}`;
     if (key === this.#renderedKey) { return; }
     this.#renderedKey = key;
     // Only the timeline's window is parsed, once per recorded frame.
@@ -546,13 +432,13 @@ export class ActionLabPanel {
     this.#slider.max = String(last);
     this.#slider.value = String(shownTick ?? last);
     this.#tickInput.value = String(shownTick ?? last);
-    this.#status.textContent = `${paused ? "Paused" : "Live"} · tick ${shownTick ?? "—"}${shownTick !== null && shownTick < last ? ` of ${last}` : ""} · ${this.#graph.tickHz} Hz`;
+    this.#status.textContent = `${paused ? "Paused" : "Live"} · tick ${shownTick ?? "—"}${shownTick !== null && shownTick < last ? ` of ${last}` : ""} · ${this.#kit.tickHz} Hz`;
     this.#renderTimeline(parsed, shownTick ?? last);
     this.#renderChart();
     this.#renderInspector(viewer, shownAnimation);
   }
 
-  #select(selection: LabSelection): void {
+  #select(selection: string | null): void {
     this.#selection = selection;
     this.#renderedKey = "";
   }
@@ -563,7 +449,7 @@ export class ActionLabPanel {
     this.#first = Math.max(0, Math.min(end, last) - (TIMELINE_TICKS - 1));
     const first = this.#first;
     const visible = parsed.filter((frame) => frame.tick >= first && frame.tick < first + TIMELINE_TICKS);
-    const rows = timelineSegments(visible, this.#graph.regions);
+    const rows = timelineSegments(visible, LAB_REGIONS);
     const x = (tick: number) => ((tick - first) / TIMELINE_TICKS) * 100;
     const row = (name: string, blocks: HTMLElement[]) => {
       const head = element("span", { className: "lab-playhead" });
@@ -584,17 +470,6 @@ export class ActionLabPanel {
       });
       return row(region, blocks);
     });
-    // The shown tick's edge windows, on their own row.
-    const windows = (this.#shown?.inspection.edges ?? []).flatMap((edge) => {
-      if (edge.bufferFrom === null || edge.openFrom === null || edge.openUntil === null) { return []; }
-      const buffer = element("span", { className: "lab-window buffer", title: `${edge.edge} buffer ${edge.bufferFrom}–${edge.openFrom - 1}` });
-      buffer.style.left = `${x(edge.bufferFrom)}%`;
-      buffer.style.width = `${x(edge.openFrom) - x(edge.bufferFrom)}%`;
-      const open = element("span", { className: "lab-window open", title: `${edge.edge} open ${edge.openFrom}–${edge.openUntil}`, textContent: edge.edge });
-      open.style.left = `${x(edge.openFrom)}%`;
-      open.style.width = `${x(edge.openUntil + 1) - x(edge.openFrom)}%`;
-      return [buffer, open];
-    });
     // What the presenter drew beside the zone's actions (#384): each region's target clip.
     const recorded = [...this.#animationAt].filter(([tick]) => tick >= first && tick < first + TIMELINE_TICKS);
     const clipRow = (name: string, region: "upper" | "lower") => row(name, clipSegments(recorded.map(([tick, record]) => [tick, record[region]]))
@@ -606,134 +481,45 @@ export class ActionLabPanel {
         block.style.width = `${Math.max(x(segment.to + 1) - x(segment.from), 0.6)}%`;
         return block;
       }));
-    this.#timeline.replaceChildren(...rowsHtml, row("Edges", windows), clipRow("Upper body", "upper"), clipRow("Legs", "lower"));
+    this.#timeline.replaceChildren(...rowsHtml, clipRow("Upper body", "upper"), clipRow("Legs", "lower"));
   }
 
   #renderChart(): void {
     const inspection = this.#shown?.inspection;
-    const regions = this.#graph.regions.map((region) => {
+    const now = LAB_REGIONS.map((region) => {
       const report = inspection?.regions.find((entry) => entry.region === region);
-      const nodes = this.#graph.actions.filter((action) => action.region === region).map((action) => {
-        const active = report?.action === action.id;
-        const button = element("button", {
-          type: "button",
-          className: `lab-node${active ? " active" : ""}${this.#isSelected("action", action.id) ? " selected" : ""}`,
-          textContent: active && report?.phase
-            ? `${action.id} · ${describeRegion(report, (left) => `${left}t`)}`
-            : action.id,
-        });
-        button.addEventListener("click", () => this.#select({ kind: "action", id: action.id }));
-        return button;
-      });
-      return element("div", { className: "lab-region" }, element("h3", {}, region), ...nodes);
+      return element("div", { className: "lab-region" }, element("h3", {}, region),
+        element("span", { className: report?.action ? "" : "lab-muted" }, report?.action ? `${report.action} · ${report.phase ?? "Active"}` : "—"));
     });
-    const edges = this.#graph.edges.map((edge) => {
-      const report = inspection?.edges.find((entry) => entry.edge === edge.id);
-      const status = report?.status.kind ?? "Blocked";
+    const moves = this.#kit.moves.map((move) => {
+      const act = inspection?.act?.move === move.id ? inspection.act : null;
       const button = element("button", {
-        type: "button",
-        className: `lab-edge status-${status.toLowerCase()}${this.#isSelected("edge", edge.id) ? " selected" : ""}`,
-        textContent: `${edge.from} —${edge.input}→ · ${status}`,
-        title: report ? explainEdge(report) : edge.id,
+        type: "button", title: explainMove(move),
+        className: `lab-node${act ? " active" : ""}${this.#selection === move.id ? " selected" : ""}`,
+        textContent: `${move.id} · ${move.ability ?? move.motion}${act ? ` · ${act.tick}t` : ""}`,
       });
-      button.addEventListener("click", () => this.#select({ kind: "edge", id: edge.id }));
+      button.addEventListener("click", () => this.#select(this.#selection === move.id ? null : move.id));
       return button;
     });
-    // Edges an experiment adds (landing edges, #413) appear from the running graph's inspection.
-    for (const report of inspection?.edges ?? []) {
-      if (this.#graph.edges.some((edge) => edge.id === report.edge)) { continue; }
-      const button = element("button", {
-        type: "button",
-        className: `lab-edge status-${report.status.kind.toLowerCase()}${this.#isSelected("edge", report.edge) ? " selected" : ""}`,
-        textContent: `${report.edge} · ${report.status.kind}`,
-        title: explainEdge(report),
-      });
-      button.addEventListener("click", () => this.#select({ kind: "edge", id: report.edge }));
-      edges.push(button);
-    }
-    const movement = inspection ? [element("p", { className: "lab-muted" }, `Movement: ${explainMovement(inspection)}`)] : [];
-    const authored = (inspection?.authored ?? []).map((report) =>
-      element("li", { className: report.status.kind === "Refused" ? "lab-muted" : "" }, explainAuthored(report)));
-    const authoredList: HTMLElement[] = authored.length > 0 ? [element("ul", { className: "lab-rules" }, ...authored)] : [];
-    const rules = (inspection?.rules ?? []).map((rule) => element("li", {}, explainRule(rule)));
-    const interruptions = (inspection?.interruptions ?? []).map((report) => element("li", {}, explainInterruption(report)));
-    const tick = element("button", { type: "button", className: `lab-edge${this.#selection.kind === "tick" ? " selected" : ""}`, textContent: "Why is an input (not) legal?" });
-    tick.addEventListener("click", () => this.#select({ kind: "tick" }));
+    const kit = this.#kit;
     this.#chart.replaceChildren(
-      element("div", { className: "lab-regions" }, ...regions),
-      ...movement,
-      ...authoredList,
-      element("div", { className: "lab-edges" }, ...edges, tick),
-      rules.length > 0 ? element("ul", { className: "lab-rules" }, ...rules) : element("p", { className: "lab-muted" }, "No compatibility rule applies."),
-      ...(interruptions.length > 0 ? [element("ul", { className: "lab-rules" }, ...interruptions)] : []),
-    );
-  }
-
-  #isSelected(kind: "action" | "edge", id: string): boolean {
-    return this.#selection.kind === kind && this.#selection.id === id;
+      element("div", { className: "lab-regions" }, ...now),
+      element("p", { className: "lab-muted" }, `${kit.weapon ?? "unsupported weapon"}${kit.shield ? " and shield" : ""}, ${kit.class ?? "no class"}: choose a move to inspect it.`),
+      element("div", { className: "lab-moves" }, ...moves));
   }
 
   #renderInspector(viewer: LabViewer, animation: string): void {
     const rows: [string, string][] = [];
     const inspection = this.#shown?.inspection;
-    const selection = this.#selection;
-    if (selection.kind === "action") {
-      const action = this.#graph.actions.find((entry) => entry.id === selection.id);
-      const report = inspection?.regions.find((entry) => entry.action === selection.id);
-      rows.push(["Action", selection.id], ["Region", action?.region ?? "?"],
-        ["Recovery", selection.id === "BasicMelee" ? "the weapon's strike interval (swing timer)"
-          : action?.recoveryMs === null || !action ? "none" : `${action.recoveryMs} ms · ${action.recoveryTicks} ticks`],
-        ["Now", report
-          ? describeRegion(report, (left) => `${left} ticks left`)
-          : "not running"]);
-      for (const modifier of this.#graph.modifiers.filter((entry) => entry.action === selection.id)) {
-        rows.push([`If ${modifier.condition}`, `${modifier.recoveryMs} ms · ${modifier.recoveryTicks} ticks`]);
-      }
-      for (const rule of this.#graph.rules.filter((entry) => entry.during === selection.id)) {
-        const does = { Cancel: `${rule.input} cancels it`, Refuse: `refuses ${rule.input}`, Hold: `holds ${rule.input}` }[rule.effect];
-        rows.push([`Rule ${rule.id}`, `${does}${rule.conditions.length ? ` if ${rule.conditions.join(", ")}` : ""}`]);
-      }
-      for (const rule of this.#graph.interruptions.filter((entry) => entry.interrupted === `Action(${selection.id})` || entry.reaction === selection.id)) {
-        rows.push([`${rule.reaction} → ${rule.interrupted}`, `${rule.consequence}${rule.phase ? ` in ${rule.phase}` : ""}`]);
-      }
-      for (const source of inspection?.movement.sources.filter((entry) => entry.action === selection.id) ?? []) {
-        rows.push([`Movement · ${source.phase}`, `${source.movement.text} · ${source.origin}`]);
-      }
-    } else if (selection.kind === "edge") {
-      const edge = this.#graph.edges.find((entry) => entry.id === selection.id);
-      const report = inspection?.edges.find((entry) => entry.edge === selection.id);
-      if (edge) {
-        rows.push(["Edge", edge.id], ["From", edge.from], ["Input", edge.input], ["Anchor", edge.anchor],
-          ["Opens after", `${edge.openAfterMs} ms · ${edge.openAfterTicks} ticks`],
-          ["Actionable", `${edge.actionableMs} ms · ${edge.actionableTicks} ticks`],
-          ["Buffer", `${edge.bufferMs} ms · ${edge.bufferTicks} ticks`],
-          ["Conditions", edge.conditions.join(", ") || "none"], ["Effects", edge.effects.join(", ") || "none"],
-          ["Precision", edge.precision ? `${edge.precision.afterOpenMs} ms after opening for ${edge.precision.lengthMs} ms: ${edge.precision.benefits.join(", ")}` : "none"],
-          ["Priority", String(edge.priority)]);
-        for (const modifier of this.#graph.windowModifiers.filter((entry) => entry.edge === edge.id)) {
-          rows.push([`If ${modifier.conditions.join(", ")}`, `actionable ${modifier.actionableDeltaMs > 0 ? "+" : ""}${modifier.actionableDeltaMs} ms`]);
-        }
-      }
-      if (report) {
-        rows.push(["Status", explainEdge(report)], ["Anchor tick", String(report.anchorTick ?? "—")], ["Window from", report.origin]);
-      }
-    } else {
-      if (inspection) { rows.push(["Movement", explainMovement(inspection)]); }
-      for (const report of inspection?.authored ?? []) { rows.push([report.action, explainAuthored(report)]); }
-      for (const arbitration of inspection?.arbitrations ?? []) {
-        rows.push([arbitration.input, `${explainOutcome(arbitration.outcome)}${arbitration.precise ? " (precise)" : ""}`]);
-        for (const { candidate, verdict } of arbitration.candidates) {
-          rows.push([`  ${candidate}`, explainVerdict(verdict)]);
-        }
-      }
-      // Effective values and where each comes from (Atlas 5.7.6).
-      for (const value of inspection?.effective ?? []) {
-        rows.push([value.key, `${value.value} · ${value.origin}`]);
-      }
-      for (const entry of this.#graph.overrides) {
-        rows.push([`Override for ${entry.scope}`, `${entry.key}: ${entry.value}`]);
-      }
+    const move = this.#kit.moves.find((entry) => entry.id === this.#selection);
+    if (move) {
+      const slot = /^slot (\d)/.exec(move.id);
+      const cost = slot ? this.#kit.slots[Number(slot[1]) - 1] : undefined;
+      rows.push([move.id, explainMove(move)], ["Motion", `${move.motion}${move.sampled ? " (sampled take)" : ""}`]);
+      if (move.ability) { rows.push(["Ability", move.ability]); }
+      if (cost) { rows.push(["Cost", `${cost.cost} % of the bar`], ["Cooldown", `${cost.cooldownMs} ms`]); }
     }
+    if (inspection) { rows.push(...explainFighter(inspection)); }
     rows.push(["Level", String(viewer.level)], ["Health", `${viewer.health} / ${viewer.maxHealth}`],
       ["Resource", viewer.resource ?? "—"], ["Clip", viewer.clip ?? "procedural"], ["Animation", animation]);
     const list = element("dl");

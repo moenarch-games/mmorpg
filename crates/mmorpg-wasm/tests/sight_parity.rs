@@ -312,7 +312,7 @@ fn physical_session(session: &Session) -> (u64, Seen) {
                 Some(u16::MAX),
             )
             .unwrap();
-            let (host, player) = LocalZoneHost::action_lab(setup, 0).unwrap();
+            let (host, player) = LocalZoneHost::action_lab(setup, 0, None).unwrap();
             (host, vec![player])
         }
         (name, _) => {

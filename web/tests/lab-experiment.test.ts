@@ -3,9 +3,8 @@ import { PROTOCOL_ID } from "./support/wire";
 import { encodeCommand, type WorldCommand } from "../src/command-wire";
 import { TICK_HZ } from "../src/replication";
 import {
-  arrivalText, copyConfig, importFile, exportBundle, insertCopy, isMovement, LabLibrary, LOCAL_NETWORK, moveCommand, movementRule, NETWORK_PRESETS, PROMOTION_FORMAT,
-  promotionFileName, promotionRequest, RECORD_FORMAT, removeAuthored, removeCommand, removeEdge, ruleApplies, setAuthored,
-  setMovementRule, setRuleApplies, slidingSlashSample, chargedBashSample, swimmingSample, traversalSample, SCENARIO_FORMAT,
+  arrivalText, copyConfig, editedValue, exportBundle, importFile, insertCopy, isMovement, LabLibrary, LOCAL_NETWORK, moveCommand, NETWORK_PRESETS,
+  PROMOTION_FORMAT, promotionFileName, promotionRequest, RECORD_FORMAT, removeCommand, ruleFields, SCENARIO_FORMAT, setEdit,
   type ConfigCheck, type LabComparison, type LabConfig, type LabRun, type LabScenario,
 } from "../src/world/lab-experiment";
 import { ScenarioSource } from "../src/world/scenario-source";
@@ -14,11 +13,18 @@ import { MemoryStorage } from "./support/local-characters";
 
 const TICK_SECONDS = 1 / TICK_HZ;
 const SETUP = { className: "warden", level: 6, gear: "standard" as const, mainHand: 0, resource: 60 };
+const SWORD = "fight/weapons/sword.json";
+const TUNING = "fight/tuning.json";
+const AIM = { yaw: 49_152, pitch: 0 };
 
 const zone = (config: LabConfig | null) => () => wasm.LocalZone.forActionLab("warden", 6, "standard", 0, 60, 0n, config ? JSON.stringify(config) : undefined);
 const baseline = () => JSON.parse(wasm.actionLabBaseline()) as LabConfig;
 const check = (config: LabConfig) => JSON.parse(wasm.actionLabCheck(JSON.stringify(config))) as ConfigCheck;
-const LOCAL = JSON.stringify(LOCAL_NETWORK);
+const ruleFile = (path: string) => JSON.parse((JSON.parse(wasm.actionLabRuleFiles()) as Record<string, string>)[path]!) as unknown;
+const run = (scenario: LabScenario, config = baseline(), network = LOCAL_NETWORK) =>
+  JSON.parse(wasm.actionLabRun(JSON.stringify(scenario), JSON.stringify(config), JSON.stringify(network))) as LabRun;
+const compare = (scenario: LabScenario, a: LabConfig, b: LabConfig) =>
+  JSON.parse(wasm.actionLabCompare(JSON.stringify(scenario), JSON.stringify(a), JSON.stringify(b), JSON.stringify(LOCAL_NETWORK))) as LabComparison;
 
 /** What `ticks` ticks of the real lab under `config` record, with `commands` sent before theirs. */
 function play(config: LabConfig | null, ticks: number, commands: Readonly<Record<number, WorldCommand>>) {
@@ -33,14 +39,16 @@ function play(config: LabConfig | null, ticks: number, commands: Readonly<Record
   return recording;
 }
 
-/** Plays a jump and an attack in the real lab and keeps them as a scenario. */
+/** Plays a cut and then a jump in the real lab and keeps them as a scenario. */
 function record(): LabScenario {
-  const recording = play(null, 60, { 3: { kind: "jump" }, 20: { kind: "swing", facing: 0 } });
+  const recording = play(null, 90, {
+    3: { kind: "fight", input: "basic", aim: AIM }, 4: { kind: "fight", input: "basic-up", aim: AIM }, 80: { kind: "jump" },
+  });
   const revision = new wasm.LocalZone();
   const contentRevision = String(revision.contentRevision());
   revision.free();
   return {
-    format: SCENARIO_FORMAT, name: "jump and swing", setup: SETUP, seed: "0", contentRevision, protocolId: PROTOCOL_ID,
+    format: SCENARIO_FORMAT, name: "cut and jump", setup: SETUP, seed: "0", contentRevision, protocolId: PROTOCOL_ID,
     ticks: recording.ticks, commands: [...recording.commands],
     recorded: { config: check(baseline()).identity!, digest: recording.digest! },
   };
@@ -52,185 +60,92 @@ describe("Action Lab experiments (#382)", () => {
     expect(isMovement(recorded(encodeCommand({ kind: "move", forward: 1, strafe: 0, facing: 0 })))).toBe(true);
     expect(isMovement(recorded(encodeCommand({ kind: "rise", rise: 1 })))).toBe(true);
     expect(isMovement(recorded(encodeCommand({ kind: "jump" })))).toBe(false);
-    expect(isMovement(recorded(encodeCommand({ kind: "swing", facing: 0 })))).toBe(false);
+    expect(isMovement(recorded(encodeCommand({ kind: "fight", input: "basic", aim: AIM })))).toBe(false);
   });
 
   test("a recorded scenario replays deterministically and reproduces its recording", async () => {
     const scenario = record();
-    expect(scenario.commands.map((command) => command.tick)).toEqual([3, 20]);
-    const run = JSON.parse(wasm.actionLabRun(JSON.stringify(scenario), JSON.stringify(baseline()), LOCAL)) as LabRun;
-    expect(run.baseline).toBe(true);
-    expect(run.ticks).toHaveLength(60);
-    expect(run.reproducesRecording).toBe(true);
-    expect(run.commands[0]!.label).toStartWith("Jump");
+    expect(scenario.commands.map((command) => command.tick)).toEqual([3, 4, 80]);
+    const played = run(scenario);
+    expect(played.baseline).toBe(true);
+    expect(played.ticks).toHaveLength(90);
+    expect(played.reproducesRecording).toBe(true);
+    expect(played.commands.map((command) => command.began)).toEqual(["chain 1", null, "jump"]);
+    expect(played.moves).toMatchObject([{ name: "chain 1", cuts: true }]);
     // The arena replay reaches the same canonical state as the headless run.
     const source = new ScenarioSource(zone(null));
     await source.replay(scenario.commands);
     expect(source.sendCommand({ kind: "jump" })).toBeNull();
-    for (let tick = 0; tick < 60; tick += 1) { source.advance(TICK_SECONDS); }
-    expect(source.recording().digest).toBe(run.summary.finalDigest);
+    for (let tick = 0; tick < 90; tick += 1) { source.advance(TICK_SECONDS); }
+    expect(source.recording().digest).toBe(played.summary.finalDigest);
     source.leave();
   }, 30_000);
 
   test("edits move, copy and remove commands, and equal rules never diverge", () => {
     const scenario = record();
     const moved = moveCommand(scenario, 0, 8);
-    expect(moved.commands.map((command) => command.tick)).toEqual([8, 20]);
+    expect(moved.commands.map((command) => command.tick)).toEqual([4, 8, 80]);
     expect(moved.recorded).toBeNull();
-    expect(insertCopy(scenario, 1, 99).commands.map((command) => command.tick)).toEqual([3, 20, 59]);
-    expect(removeCommand(scenario, 0).commands).toHaveLength(1);
-    const same = JSON.parse(wasm.actionLabCompare(JSON.stringify(scenario), JSON.stringify(baseline()), JSON.stringify(baseline()), LOCAL)) as LabComparison;
-    expect(same.divergesAt).toBeNull();
-    const a = JSON.parse(wasm.actionLabRun(JSON.stringify(scenario), JSON.stringify(baseline()), LOCAL)) as LabRun;
-    const b = JSON.parse(wasm.actionLabRun(JSON.stringify(moved), JSON.stringify(baseline()), LOCAL)) as LabRun;
-    expect(a.summary.finalDigest).not.toBe(b.summary.finalDigest);
+    expect(insertCopy(scenario, 2, 99).commands.map((command) => command.tick)).toEqual([3, 4, 80, 89]);
+    expect(removeCommand(scenario, 0).commands).toHaveLength(2);
+    expect(compare(scenario, baseline(), baseline()).divergesAt).toBeNull();
+    expect(run(scenario).summary.finalDigest).not.toBe(run(moved).summary.finalDigest);
   }, 30_000);
 
   test("a latency preset delays every input one round trip and traces its arrival (#415)", () => {
     const scenario = record();
     const preset = NETWORK_PRESETS.find((entry) => entry.roundTripMs === 100)!;
-    const network = JSON.stringify({ roundTripMs: preset.roundTripMs, jitterMs: 0, compensate: true });
-    const run = JSON.parse(wasm.actionLabRun(JSON.stringify(scenario), JSON.stringify(baseline()), network)) as LabRun;
+    const late = run(scenario, baseline(), { roundTripMs: preset.roundTripMs, jitterMs: 0 });
     const rtt = Math.round((preset.roundTripMs * TICK_HZ) / 1_000);
-    expect(run.commands.map((command) => command.arrivedTick)).toEqual(scenario.commands.map((command) => command.tick + rtt));
-    expect(arrivalText(run.commands[0]!)).toStartWith(`+${rtt} t`);
-    const local = JSON.parse(wasm.actionLabRun(JSON.stringify(scenario), JSON.stringify(baseline()), LOCAL)) as LabRun;
+    expect(late.commands.map((command) => command.arrivedTick)).toEqual(scenario.commands.map((command) => command.tick + rtt));
+    expect(arrivalText(late.commands[0]!)).toBe(`+${rtt} t · began chain 1`);
+    const local = run(scenario);
     expect(arrivalText(local.commands[0]!)).toStartWith("on time");
-    expect(run.summary.finalDigest).not.toBe(local.summary.finalDigest);
+    expect(late.summary.finalDigest).not.toBe(local.summary.finalDigest);
   }, 30_000);
 
-  test("experimental configurations are validated, isolated and exportable", () => {
-    const production = baseline();
-    expect(check(production)).toMatchObject({ baseline: true, error: null });
-    const longer = copyConfig(production, "Longer bash window");
-    longer.edges[0]!.actionableMs += 300;
-    longer.edges[1]!.actionableMs += 300; // the slash's follow-ups share one window (#1014)
-    const result = check(longer);
-    expect(result.baseline).toBe(false);
-    expect(result.identity).not.toBe(check(production).identity);
-    expect(production.edges[0]!.actionableMs).toBe(baseline().edges[0]!.actionableMs);
-    const broken = copyConfig(production, "Broken");
-    broken.edges[0]!.bufferMs = broken.edges[0]!.openAfterMs + 1_000;
-    expect(check(broken).error).toContain("BufferBeforeAnchor");
-    expect(() => zone(broken)()).toThrow();
-    // A lab world under the experiment reports the experimental values; production keeps its own.
-    const effectiveWindow = (config: LabConfig | null) => {
-      const lab = zone(config)();
-      lab.tick();
-      const inspection = JSON.parse(lab.actionInspection!(lab.scenarioPlayer!)!) as { effective: { key: string; value: string }[] };
-      lab.free();
-      return inspection.effective.find((entry) => entry.key === "Window(SlashToShieldBash)")?.value;
-    };
-    expect(effectiveWindow(longer)).toContain(`actionable ${longer.edges[0]!.actionableMs} ms`);
-    expect(effectiveWindow(null)).toContain(`actionable ${production.edges[0]!.actionableMs} ms`);
-    const noHold = setRuleApplies(production, "LandingHoldsMelee", "warden", false);
-    expect(ruleApplies(noHold, "LandingHoldsMelee", "warden")).toBe(false);
-    expect(check(noHold).error).toBeNull();
-    expect(ruleApplies(setRuleApplies(noHold, "LandingHoldsMelee", "warden", true), "LandingHoldsMelee", "warden")).toBe(true);
-    const imported = importFile(exportBundle({ scenario: null, a: production, b: longer }));
-    expect(imported.b).toEqual(longer);
-    expect(() => importFile("{\"format\":\"other\"}")).toThrow();
-  }, 30_000);
+  test("the editor lists a rule file's numbers and switches; an edit back to the shipped value is none", () => {
+    const fields = ruleFields(ruleFile(SWORD));
+    expect(fields).toContainEqual({ path: "/chain/2/strike/damage_percent", value: 160 });
+    expect(fields).toContainEqual({ path: "/chain/2/opens", value: true });
+    expect(fields.some((field) => field.path === "/version")).toBe(false);
+    // Only the kit's motions, without their poses.
+    const motions = ruleFields(ruleFile("fight/motions.json"), new Set(["sword-lunge"])).map((field) => field.path);
+    expect(motions).toContain("/motions/sword-lunge/cut/from_ms");
+    expect(motions.every((path) => path.startsWith("/motions/sword-lunge/") && !path.includes("/keys/"))).toBe(true);
 
-  test("authored momentum carries a released running jump; landing edges compose (#413)", () => {
     const production = baseline();
-    // Production authors the basic strikes' movement (#1247).
-    expect((production.movement ?? []).map((rule) => `${rule.action}·${rule.phase} ${rule.conditions.join(",")}`))
-      .toEqual(["BasicMelee·Startup StandingStrike", "BasicMelee·Recovery RunningStrike", "Airborne·Active AttackedAirborne", "Landing·Recovery AttackedAirborne"]);
-    const sample = traversalSample(copyConfig(production, "Traversal sample"));
-    expect(check(sample)).toMatchObject({ baseline: false, error: null });
-    expect(sample.edges.map((edge) => edge.id)).toEqual(["SlashToShieldBash", "CleaveToSlash", "LandingToMelee", "LandingToShieldBash"]);
-    expect(movementRule(sample, "Airborne", "Active")).toMatchObject({ steeringPercent: 100, momentumPercent: 100, maxAccelerationCms2: 600 });
-    expect(removeEdge(sample, "LandingToMelee").edges).toHaveLength(3);
-    expect(check(setMovementRule(sample, "Airborne", "Active", null)).error).toBeNull();
-    const late = copyConfig(sample, "Late");
-    late.edges[2]!.openAfterMs = 600;
-    expect(check(late).error).toContain("OutlastsSource");
-    // Run west over the plateau (#1322), jump, let go: production's air drive brakes the released run
-    // over the feel's `air_accelerate_ms` (#1763, no longer at once), the sample flies on its momentum.
-    const recording = play(null, 50, {
-      1: { kind: "move", forward: 1, strafe: 0, facing: 49_152 }, 20: { kind: "jump" }, 22: { kind: "move", forward: 0, strafe: 0, facing: 49_152 },
-    });
-    const scenario: LabScenario = { ...record(), name: "running jump", ticks: recording.ticks, commands: [...recording.commands], recorded: null };
-    const comparison = JSON.parse(wasm.actionLabCompare(JSON.stringify(scenario), JSON.stringify(production), JSON.stringify(sample), LOCAL)) as LabComparison;
-    expect(comparison.divergesAt).not.toBeNull();
-    const at = (run: LabRun, tick: number) => run.ticks.find((entry) => entry.tick === tick)!;
-    // Eight ticks after the release production has shed a third of the run speed (400 ms = 24 ticks for all of it).
-    expect(at(comparison.a, 30).speed).toBeLessThan(at(comparison.a, 22).speed);
-    expect(at(comparison.b, 30).speed).toBeGreaterThan(at(comparison.a, 30).speed);
-    expect(at(comparison.b, 30).regions[0]).toBe("Airborne·Active");
-    expect(comparison.differences.length).toBeGreaterThan(0);
-  }, 30_000);
-
-  test("the swimming sample authors water refusals and holds; production authors none (#413)", () => {
-    const production = baseline();
-    expect(production.rules.filter((rule) => rule.during === "Swim")).toEqual([]);
-    const sample = swimmingSample(copyConfig(production, "Swimming sample"));
-    expect(check(sample)).toMatchObject({ baseline: false, error: null });
-    expect(sample.rules.filter((rule) => rule.during === "Swim").map((rule) => `${rule.effect} ${rule.input}`))
-      .toEqual(["Refuse WardenMelee", "Refuse ShieldBash", "Hold Ability"]);
-    expect(movementRule(sample, "Swim", "Active")).toMatchObject({ momentumPercent: 100, maxAccelerationCms2: 400 });
-    // Applying it twice changes nothing; a refusal of movement is not supported.
-    expect(swimmingSample(sample).rules).toEqual(sample.rules);
-    const moving = copyConfig(sample, "Refuse movement");
-    moving.rules.push({ id: "SwimmingRefuses", during: "Swim", input: "Jump", conditions: [], effect: "Refuse" });
-    expect(check(moving).error).not.toBeNull();
-    expect(check(setRuleApplies(sample, "SwimmingRefuses", "warden", false)).error).toBeNull();
+    const heavier = setEdit(production, SWORD, "/chain/2/strike/damage_percent", 200, 160);
+    expect(editedValue(heavier, SWORD, "/chain/2/strike/damage_percent", 160)).toBe(200);
+    expect(production.edits).toEqual([]);
+    expect(setEdit(heavier, SWORD, "/chain/2/strike/damage_percent", 160, 160)).toEqual(production);
   });
 
-  test("a new authored action validates, names unsupported primitives and replays (#414)", () => {
+  test("experimental rules are checked by the loader, isolated and exportable", () => {
     const production = baseline();
-    expect(production.authored ?? []).toEqual([]);
-    const sample = slidingSlashSample(copyConfig(production, "Sliding slash"));
-    expect(check(sample)).toMatchObject({ baseline: false, error: null });
-    expect(sample.authored).toHaveLength(1);
-    expect(sample.edges.map((edge) => edge.id)).toEqual(["SlashToShieldBash", "CleaveToSlash", "Authored(0)"]);
-    const jumping = setAuthored(sample, { ...sample.authored![0]!, input: "Jump", ability: null });
-    expect(check(jumping).error).toContain("BadAuthored(0, Input)");
-    expect(removeAuthored(sample, 0).edges.map((edge) => edge.id)).toEqual(["SlashToShieldBash", "CleaveToSlash"]);
-    // The authored action rides along in a saved version and its promotion request (#383).
-    const library = new LabLibrary(new MemoryStorage() as unknown as Storage);
-    const saved = library.saveConfig(sample, check(sample).identity!);
-    expect(saved.config.authored).toEqual(sample.authored);
-    const reloaded = library.configs.find((entry) => entry.version === saved.version)!;
-    expect(check(reloaded.config).identity).toBe(check(sample).identity);
-    const request = promotionRequest(reloaded, check(production).identity!, record(), "sliding slash");
-    expect(request.config.authored).toEqual(sample.authored);
-    expect(check(request.config).identity).toBe(check(sample).identity);
-    // Walk west at the wolves and strike: the sample winds up, then the ordinary strike resolves.
-    const recording = play(null, 60, {
-      1: { kind: "move", forward: 1, strafe: 0, facing: 49_152 },
-      10: { kind: "directed-strike", ability: 1, facing: 49_152, aim: { side: "centre", height: "low" } },
-    });
-    const scenario: LabScenario = { ...record(), name: "sliding slash", ticks: recording.ticks, commands: [...recording.commands], recorded: null };
-    const comparison = JSON.parse(wasm.actionLabCompare(JSON.stringify(scenario), JSON.stringify(production), JSON.stringify(sample), LOCAL)) as LabComparison;
-    expect(comparison.divergesAt).not.toBeNull();
-    expect(comparison.b.ticks.some((tick) => tick.regions.some((region) => region.startsWith("Authored(0)·Startup")))).toBe(true);
-  }, 30_000);
-
-  test("hold-to-charge and a timed follow-up validate, and a held Bash charges until released (#414)", () => {
-    const production = baseline();
-    const charged = chargedBashSample(copyConfig(production, "Charged bash"));
-    expect(check(charged)).toMatchObject({ baseline: false, error: null });
-    expect(charged.authored![0]).toMatchObject({ gesture: { kind: "Charge", minMs: 200 } });
-    expect(charged.authored![0]!.follows).toBeUndefined();
-    // After the sliding slash it is the slash's buffered follow-up instead.
-    const finisher = chargedBashSample(slidingSlashSample(copyConfig(production, "Finisher")));
-    expect(check(finisher).error).toBeNull();
-    expect(finisher.authored![1]!.follows).toMatchObject({ source: 0, bufferMs: 200 });
-    // A minimum beyond the startup is named.
-    const long = setAuthored(charged, { ...charged.authored![0]!, gesture: { kind: "Charge", minMs: 900 } });
-    expect(check(long).error).toContain("BadAuthored(0, Charge)");
-
-    // Press Shield Bash, hold 300 ms, release: the charge runs until the release.
-    const recording = play(charged, 60, {
-      2: { kind: "use-ability", ability: 2, target: null, facing: null }, 20: { kind: "release-ability", ability: 2, retired: false },
-    });
-    const scenario: LabScenario = { ...record(), name: "charged bash", ticks: recording.ticks, commands: [...recording.commands], recorded: null };
-    const run = JSON.parse(wasm.actionLabRun(JSON.stringify(scenario), JSON.stringify(charged), LOCAL)) as LabRun;
-    const charging = run.ticks.filter((tick) => tick.regions.some((region) => region.startsWith("Authored(0)·Startup"))).length;
-    expect(charging).toBeGreaterThan(10);
-    expect(charging).toBeLessThan(30);
+    expect(check(production)).toMatchObject({ baseline: true, error: null, sampledSword: true });
+    const quicker = setEdit(copyConfig(production, "Quicker fight"), TUNING, "/feel/pace_percent", 100, 170);
+    const result = check(quicker);
+    expect(result).toMatchObject({ baseline: false, error: null });
+    expect(result.identity).not.toBe(check(production).identity);
+    const broken = setEdit(copyConfig(production, "Broken"), SWORD, "/chain/0/motion", "no-such-motion", "sword-cut-1");
+    expect(check(broken).error).toContain("no-such-motion");
+    expect(() => zone(broken)()).toThrow();
+    // A lab world under the experiment plays the edited kit; production keeps its own.
+    const lunge = (config: LabConfig | null) => {
+      const lab = zone(config)();
+      const kit = JSON.parse(lab.actionKit(lab.scenarioPlayer!)!) as { moves: { id: string; ticks: number }[] };
+      lab.free();
+      return kit.moves.find((move) => move.id === "running")!.ticks;
+    };
+    const shipped = lunge(null);
+    expect(lunge(quicker)).toBeLessThan(shipped);
+    expect(lunge(null)).toBe(shipped);
+    // The sword's chain carries its take's own timing until an edit to that timing plays it posed.
+    expect(check(setEdit(production, SWORD, "/chain/0/recovery_ms", 200, 330))).toMatchObject({ error: null, sampledSword: false });
+    const imported = importFile(exportBundle({ scenario: null, a: production, b: quicker }));
+    expect(imported.b).toEqual(quicker);
+    expect(() => importFile("{\"format\":\"other\"}")).toThrow();
   }, 30_000);
 });
 
@@ -238,29 +153,25 @@ describe("Action Lab diagnostics and promotion (#383)", () => {
   test("runs carry explained findings, and only an explicitly chosen saved version is promoted", () => {
     const scenario = record();
     const production = baseline();
-    const comparison = JSON.parse(wasm.actionLabCompare(JSON.stringify(scenario), JSON.stringify(production), JSON.stringify(production), LOCAL)) as LabComparison;
-    // The jump-and-swing scenario never runs the directed slash: its combo edge is not exercised.
-    expect(comparison.a.findings.some((finding) => finding.kind === "unreachableTransition" && finding.severity === "note")).toBe(true);
+    const comparison = compare(scenario, production, production);
+    // The cut at the empty air touches nobody: it says so, without calling it a regression.
+    const whiff = comparison.a.findings.find((finding) => finding.kind === "whiff");
+    expect(whiff).toMatchObject({ severity: "note", summary: "chain 1 touched nobody" });
     expect(comparison.regressions).toEqual([]);
-    expect(comparison.a.commands.find((command) => command.label.startsWith("Jump"))?.decision?.input).toBe("Jump");
 
     const library = new LabLibrary(new MemoryStorage() as unknown as Storage);
-    const longer = copyConfig(production, "Longer bash window");
-    longer.edges[0]!.actionableMs = 800;
-    longer.edges[1]!.actionableMs = 800;
-    const first = library.saveConfig(longer, check(longer).identity!);
-    expect(library.saveConfig(longer, check(longer).identity!)).toEqual(first);
-    longer.edges[0]!.actionableMs = 900;
-    longer.edges[1]!.actionableMs = 900;
-    const second = library.saveConfig(longer, check(longer).identity!);
+    const damage = (percent: number) => setEdit(copyConfig(production, "Heavier chop"), SWORD, "/chain/2/strike/damage_percent", percent, 160);
+    const first = library.saveConfig(damage(200), check(damage(200)).identity!);
+    expect(library.saveConfig(damage(200), check(damage(200)).identity!)).toEqual(first);
+    const second = library.saveConfig(damage(220), check(damage(220)).identity!);
     expect([first.version, second.version]).toEqual([1, 2]);
-    expect(library.configs.map((entry) => entry.config.edges[0]!.actionableMs)).toEqual([800, 900]);
+    expect(library.configs.map((entry) => entry.config.edits[0]!.value)).toEqual([200, 220]);
 
-    const request = promotionRequest(first, check(production).identity!, scenario, "wider window");
-    expect(request).toMatchObject({ format: PROMOTION_FORMAT, version: 1, config: { edges: [{ actionableMs: 800 }, { id: "CleaveToSlash" }] } });
-    expect(promotionFileName(first)).toBe("promote-longer-bash-window-v1.json");
-    expect(JSON.parse(wasm.actionLabChanges(JSON.stringify(production), JSON.stringify(first.config))) as string[])
-      .toEqual(["edges[0].actionableMs: 600 → 800", "edges[1].actionableMs: 600 → 800"]);
+    const request = promotionRequest(first, check(production).identity!, scenario, "a final blow");
+    expect(request).toMatchObject({ format: PROMOTION_FORMAT, version: 1, config: { edits: [{ value: 200 }] } });
+    expect(promotionFileName(first)).toBe("promote-heavier-chop-v1.json");
+    expect(JSON.parse(wasm.actionLabChanges(JSON.stringify(first.config))) as string[])
+      .toEqual([`${SWORD} /chain/2/strike/damage_percent: 160 → 200`]);
     // A checked-in record imports as A (replaced) / B (promoted) for comparison and rollback.
     const imported = importFile(JSON.stringify({
       format: RECORD_FORMAT, name: first.name, version: 1, identity: first.identity, note: "", previous: production,

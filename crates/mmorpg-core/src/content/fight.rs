@@ -14,7 +14,8 @@
 //! A zone plays by these rules only when its content binds them
 //! ([`crate::ZoneContent::with_fight_rules`]), so they are part of that content's revision.
 
-use std::sync::LazyLock;
+use std::collections::BTreeMap;
+use std::sync::{LazyLock, Mutex};
 
 use sim_fight::MoveRef;
 use strum::VariantArray;
@@ -239,7 +240,7 @@ impl FightRules {
 
     /// The rules' identity for a content fingerprint.
     #[must_use]
-    pub(crate) const fn fingerprint(&self) -> u64 {
+    pub const fn fingerprint(&self) -> u64 {
         self.fingerprint
     }
 }
@@ -466,21 +467,68 @@ pub fn rules() -> &'static FightRules {
     &RULES
 }
 
-/// The sandbox's authored option samples the equipped sword chain and wolf bodies.
+/// The rules a world plays by: the sword chain and the wolf bodies from their sampled takes.
 pub fn authored_rules() -> &'static FightRules {
-    static AUTHORED: LazyLock<FightRules> = LazyLock::new(|| {
-        let mut compiled = rules().clone();
+    static AUTHORED: LazyLock<FightRules> = LazyLock::new(|| sampled(rules().clone(), true));
+    &AUTHORED
+}
+
+/// `compiled` with the wolves' sampled bodies and, when `sword`, the sampled sword chain.
+fn sampled(mut compiled: FightRules, sword: bool) -> FightRules {
+    if sword {
         for weapon in &mut compiled.weapons {
             for kit in weapon.alone.iter_mut().chain(&mut weapon.shielded) {
                 sim_fight::clip::equip_sword(&mut kit.kit);
             }
         }
-        compiled.foes.sample_wolves();
         compiled.fingerprint = fnv1a(compiled.fingerprint, sim_fight::clip::SWORD);
-        compiled.fingerprint = fnv1a(compiled.fingerprint, sim_fight::wolf::SAMPLES);
-        compiled
+    }
+    compiled.foes.sample_wolves();
+    compiled.fingerprint = fnv1a(compiled.fingerprint, sim_fight::wolf::SAMPLES);
+    compiled
+}
+
+/// Every rule file, its path under `content/` and its text as the rules read it now: what an
+/// experiment ([`experiment`]) edits.
+#[must_use]
+pub fn rule_files() -> BTreeMap<String, String> {
+    let sources = sources::active();
+    let single = [
+        (TUNING_PATH, TUNING),
+        (MOTIONS_PATH, MOTIONS),
+        (FOES_PATH, FOES),
+    ]
+    .map(|(path, text)| (path.to_owned(), sources.text(path, text).to_owned()));
+    let dirs = [
+        ("fight/weapons", &WEAPONS[..]),
+        ("fight/classes", &CLASSES[..]),
+    ];
+    let listed = dirs.into_iter().flat_map(|(dir, files)| {
+        let texts = sources.dir(dir, files).into_iter();
+        texts.map(move |(stem, text)| (format!("{dir}/{stem}.json"), text.to_owned()))
     });
-    &AUTHORED
+    single.into_iter().chain(listed).collect()
+}
+
+/// The rules of `files` (all of [`rule_files`], some of them edited), checked by the loader a
+/// build uses. `sampled_sword` plays the sword chain by its sampled take, which carries its own
+/// timing: an experiment that edits that timing plays the posed motions instead.
+///
+/// One set of rules is kept for each distinct experiment, for as long as the process runs: a zone
+/// holds its rules for its whole life. Only a tool runs experiments.
+///
+/// # Errors
+/// What the loader refuses.
+pub fn experiment(
+    files: &BTreeMap<String, String>,
+    sampled_sword: bool,
+) -> Result<&'static FightRules, String> {
+    static KEPT: Mutex<BTreeMap<u64, &'static FightRules>> = Mutex::new(BTreeMap::new());
+    let compiled = sampled(load(Sources::overriding(files))?, sampled_sword);
+    let mut kept = KEPT.lock().map_err(|_| "an experiment failed before")?;
+    Ok(kept
+        .entry(compiled.fingerprint)
+        .or_insert_with(|| Box::leak(Box::new(compiled))))
 }
 
 #[cfg(test)]

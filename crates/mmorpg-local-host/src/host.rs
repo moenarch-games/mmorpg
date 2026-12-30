@@ -345,9 +345,17 @@ impl LocalZoneHost {
     }
 
     /// A fresh world for the Action Lab (#381) with the configured ephemeral
-    /// character admitted, like a review scenario: nothing is stored.
-    pub fn action_lab(setup: LabSetup, seed: u64) -> Result<(Self, PlayerId), LocalZoneError> {
-        let content = Scenario::OgreCombat.content(seed);
+    /// character admitted, like a review scenario: nothing is stored. `rules`, an experiment's
+    /// (#382), replace the shipped fight rules in this world alone.
+    pub fn action_lab(
+        setup: LabSetup,
+        seed: u64,
+        rules: Option<&'static mmorpg_core::FightRules>,
+    ) -> Result<(Self, PlayerId), LocalZoneError> {
+        let mut content = Scenario::OgreCombat.content(seed);
+        if let Some(rules) = rules {
+            content = Arc::new((*content).clone().with_fight_rules(rules));
+        }
         let record = setup.record(&content)?;
         Self::with_ephemeral(content, &record)
     }
@@ -420,15 +428,6 @@ impl LocalZoneHost {
             last_recording: None,
             world_seed: 0,
         })
-    }
-
-    /// Runs another validated action graph (#382): the lab's experimental
-    /// rules, only ever in a fresh, unsaved lab world.
-    pub fn set_action_graph(
-        &mut self,
-        graph: &'static mmorpg_core::action::ActionGraph,
-    ) -> Result<(), mmorpg_core::action::GraphError> {
-        self.zone.set_action_graph(graph)
     }
 
     /// The hosted zone, read-only (the Action Lab inspector reads it).
