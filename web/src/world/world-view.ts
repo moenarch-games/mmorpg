@@ -1246,16 +1246,21 @@ export class WorldView {
     }
     const draw = this.#lifecycle.previewFrame(changed);
     if (draw === "wait") { return false; }
-    if (draw === "submit") {
-      this.#renderer.renderImportedRoots({ camera, roots });
-    } else if (draw === "restore") {
+    if (draw === "prepare" || draw === "restore") {
       // A prebuild prepare left the world's roots and environment (three's fog and lights) in the renderer. Drawn under
       // them, the figure's shadow and lit materials took fogged program variants, linked on the main thread behind the
       // prepare's queued links (200–500 ms, #855). The stage's own prepare puts its roots and environment back and finds
       // its programs linked, drawing nothing; the selection frame then draws as before. It keeps the prebuilt view.
       const kept = this.#lifecycle.selectionKept();
       const frame = kept ? { camera, nodes: [...stage, ...kept.nodes], instanceBatches: kept.instanceBatches } : { camera, nodes: stage };
-      void this.#renderer.prepare(frame, { roots }).catch((error: unknown) => {
+      const prepared = this.#renderer.prepare(frame, { roots });
+      // A late outfit or a different character can need new programs. Drawing
+      // immediately would wait on all those links inside one animation frame.
+      if (draw === "prepare") {
+        this.#lifecycle.preparingPreview(prepared);
+        return false;
+      }
+      void prepared.catch((error: unknown) => {
         console.warn("Restoring the selection preview failed; it draws unprepared.", error);
       });
     }

@@ -13,7 +13,7 @@ The [architecture](docs/ARCHITECTURE.md) explains how the world scales and who o
 
 ## Authority map
 
-What each workspace crate owns, and what it must not do, is stated in its own `src/lib.rs` header; [AGENTS.md](AGENTS.md#layout) indexes the crates in one line each. The game builds on these external foundations:
+What each workspace crate owns, and what it must not do, is stated in its own `src/lib.rs` header; [docs/CRATES.md](docs/CRATES.md) indexes the crates in one line each. The game builds on these external foundations:
 
 | Concern | Foundation |
 | --- | --- |
@@ -51,7 +51,7 @@ cargo build -p mmorpg-core -p mmorpg-protocol -p mmorpg-wasm --target wasm32-unk
 
 Tests that read a fetched bundle fail with the `scripts/fetch-bundles.sh` hint when it is missing, as CI fetches them first; set `MMORPG_ALLOW_MISSING_BUNDLES=1` to skip those tests locally instead (#1158).
 
-[AGENTS.md](AGENTS.md#commands) lists every command, including scenarios, fixtures, smoke tests and profiling.
+[docs/COMMANDS.md](docs/COMMANDS.md) lists every command, including scenarios, fixtures, smoke tests and profiling.
 
 ## Run the native client
 
