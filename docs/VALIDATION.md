@@ -1,19 +1,36 @@
 # Validation
 
 What CI checks and when, and the rules for formats, budgets and fixtures. What to do yourself before a push is in [AGENTS.md](../AGENTS.md#checks).
+## Development and daily integration
+
+Use `develop` for feature branches and PRs. Its required `develop-ready` job checks formatting and
+workspace compilation, builds the browser for web or Wasm adapter changes and tests changed
+simulation libraries. Every push compiles the combined workspace again. A signed GitHub
+`workflow_run` webhook wakes the T3 repair task when a Develop push fails. It verifies the current
+tip and logs before opening a repair PR. Check GitHub webhook deliveries and T3 scheduled tasks
+if a failure gets no response. Workers need the connected machine and GitHub access.
+
+At 03:00 local time the T3 integration task snapshots develop on `integration/<date>-<short-sha>`
+and opens a PR to `main`. Run that task manually for an earlier promotion. The branch prefix
+selects full validation on the PR. The main queue checks the combined result under its usual
+rules. Keep merge commits for promotions so later snapshots share ancestry with main.
+Repair the candidate in isolation and carry fixes back to develop through a PR. Resume an open
+promotion before creating another. A failed candidate stays out of main. Pages still publishes
+from main. Existing PRs against main retain their original checks.
+
 
 ## What runs where
 
 | Where | What |
 | --- | --- |
-| Every pull request that changes Rust | `cargo fmt`, `cargo check --workspace --locked`, `cargo test --workspace --locked`; GPU tests stay `#[ignore]`d (owner, 2026-10-18). The Rust tests include the native/Pages world parity tests |
-| Pull requests and merge-queue runs that change Rust or browser code | the work contract and the native runtime budgets (Atlas 7.1.i1256) |
+| Every pull request to main that changes Rust | `cargo fmt`, `cargo check --workspace --locked`, `cargo test --workspace --locked`; GPU tests stay `#[ignore]`d (owner, 2026-10-18). The Rust tests include the native/Pages world parity tests |
+| Main pull requests and merge-queue runs that change Rust or browser code | the work contract and the native runtime budgets (Atlas 7.1.i1256) |
 | Merge queue, for Rust changes | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` (owner, 2026-10-25), then `cargo doc --workspace --no-deps --all-features` with broken intra-doc links denied (owner, 2026-12-14, #1914). Both feed the required `merge-ready` check |
 | Pages builds | the browser's `bun test` suite (owner, #896) |
-| Label `full-validation`, or the `full_validation` dispatch input | the all-features Rust suite and the asset reproduction checks. No browser acceptance (owner, 2026-11-23, #1130): hosted runners have no GPU, and the suite does not finish on the software renderer |
-| Label `browser-evidence` | browser acceptance only. For a result run `scripts/smoke-browser.py` on a machine with a GPU |
+| Promotion PRs, label `full-validation` on main PRs, or the `full_validation` dispatch input | the all-features Rust suite and the asset reproduction checks. No browser acceptance (owner, 2026-11-23, #1130): hosted runners have no GPU, and the suite does not finish on the software renderer |
+| Main PR label `browser-evidence` | browser acceptance only. For a result run `scripts/smoke-browser.py` on a machine with a GPU |
 
-Changes to documentation and workflows skip the Rust compilation. Do not add the two labels to ordinary changes. When the queue rejects a pull request on a lint, fix that finding and queue it again.
+Documentation-only PRs skip Rust compilation. Do not add the two labels to ordinary changes. When the queue rejects a pull request on a lint, fix that finding and queue it again.
 
 Not routine for any change: full test suites, scenario matrices, native or browser acceptance, repeated screenshots, asset reproduction, size and performance audits (Atlas 7.1.5). The tests and their assertions stay; do not delete or weaken them.
 

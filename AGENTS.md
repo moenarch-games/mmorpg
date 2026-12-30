@@ -67,7 +67,7 @@ The aim is the requested behaviour, working (Atlas 7.1.5). These rules win over 
 2. Before a push: `cargo fmt --all`, and `cargo check -p <crate>` for the crates you touched. For the browser, `(cd web && bun run build)`.
 3. Make one inexpensive check that the requested thing works. Then stop.
 4. A failing test, or the one you are working on, runs by name: `cargo test -p mmorpg-core --test zone interest::`. New tests go as a `mod` into a themed binary (`tests/{combat,world,zone,content}` in core, `tests/{client,presentation}` in the client), not into a new file at the top of `tests/`.
-5. CI runs the rest: tests on the pull request, Clippy and the doc links in the merge queue.
+5. Development PRs run the fast checks in [docs/VALIDATION.md](docs/VALIDATION.md). The nightly integration PR runs full validation before the main queue.
 
 Look further only when something is really broken: a crash, a path that cannot be used, corrupted data, a breach of authority. Fix that cause with the smallest check that shows it. A flaky fixture, a cosmetic difference or a speculative worry does not widen the task.
 
@@ -76,5 +76,5 @@ Changed a wire or canonical layout, a hot path or a budgeted scenario? [docs/VAL
 ## Pull requests
 
 - Short: what changed, changes of format or compatibility, what you checked, what you did not. Never claim a check that did not run.
-- Integrate by GIT-006 through the merge queue.
+- Start from the latest `origin/develop` and target `develop` with auto-merge under GIT-006. Only promotion PRs go through the `main` merge queue.
 - GPU timings follow [docs/COMMANDS.md](docs/COMMANDS.md#gpu-timing).
