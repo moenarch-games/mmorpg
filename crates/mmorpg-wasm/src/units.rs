@@ -224,6 +224,11 @@ impl Units {
         self.presenter.set_effect_kits(drawn);
     }
 
+    /// Whether the page draws the `greyhaven-workings` kit's moving pieces.
+    pub fn set_workings(&mut self, drawn: bool) {
+        self.presenter.set_workings(drawn);
+    }
+
     /// The platforms the page's kit draws instead of their procedural pillar (#591).
     pub fn set_kit_platforms(&mut self, platforms: &[u32]) {
         self.presenter.set_kit_platforms(

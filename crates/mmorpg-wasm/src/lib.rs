@@ -1477,9 +1477,16 @@ pub fn static_scene_motion(seconds: f64, animate: bool) -> Vec<f32> {
 
 /// Per animated part 1 (drawn) or 0 (a cave roof cut away over the viewer's feet, metres;
 /// `viewer` is empty without one; or a kit's procedural fallback while the client draws that
-/// kit: the Outpost kit buildings, #420, or the market square's settlement props, #421).
+/// kit: the Outpost kit buildings, #420, the market square's settlement props, #421, or the
+/// workings kit's camps and stockades).
 #[wasm_bindgen(js_name = staticSceneShown)]
-pub fn static_scene_shown(viewer: &[f64], outpost_kit: bool, settlement_props: bool) -> Vec<u8> {
+pub fn static_scene_shown(
+    viewer: &[f64],
+    outpost_kit: bool,
+    settlement_props: bool,
+    _fortress_kit: bool,
+    workings_kit: bool,
+) -> Vec<u8> {
     static_scene::shown(
         viewer,
         mmorpg_presentation::Kits {
@@ -1491,6 +1498,7 @@ pub fn static_scene_shown(viewer: &[f64], outpost_kit: bool, settlement_props: b
             limestone: false,
             climbing: false,
             crag: false,
+            workings: workings_kit,
             dressed: &[],
         },
     )
@@ -1841,6 +1849,23 @@ impl UnitPresenter {
     #[wasm_bindgen(js_name = setEffectKits)]
     pub fn set_effect_kits(&mut self, drawn: bool) {
         self.0.set_effect_kits(drawn);
+    }
+
+    /// Whether the page draws the `greyhaven-workings` kit's moving pieces: each frame then
+    /// places them ([`Self::piece_keys`]) instead of plain boxes.
+    #[wasm_bindgen(js_name = setWorkings)]
+    pub fn set_workings(&mut self, drawn: bool) {
+        self.0.set_workings(drawn);
+    }
+
+    /// The moving pieces' keys in that kit's bundle, in the order a frame names them by.
+    #[wasm_bindgen(js_name = pieceKeys)]
+    #[must_use]
+    pub fn piece_keys(&self) -> Vec<String> {
+        mmorpg_presentation::units::workings::ENTRIES
+            .iter()
+            .map(|row| row.key.to_owned())
+            .collect()
     }
 
     /// The platforms (ids) the page's kit draws instead of their procedural pillar, the

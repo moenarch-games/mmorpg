@@ -292,6 +292,65 @@
         "greyhaven-forest-floor.kit.bracken",
         "greyhaven-forest-floor.kit.mushrooms"
       ]
+    },
+    {
+      "name": "workings",
+      "bundle": "kits/greyhaven-workings.kit",
+      "descriptor": "greyhaven-workings-descriptor",
+      "about": "Camps, stockades, watchtowers, the Redbrand quarry's line and cranes, a jetty, graves and standing wheat; the kit's moving pieces (traps, breakables, what mages raise) are the unit presenter's (units::workings).",
+      "standIn": "Workings",
+      "entries": [
+        "greyhaven-workings.kit.rail-a",
+        "greyhaven-workings.kit.rail-b",
+        "greyhaven-workings.kit.rail-c",
+        "greyhaven-workings.kit.mine-cart",
+        "greyhaven-workings.kit.windlass",
+        "greyhaven-workings.kit.derrick",
+        "greyhaven-workings.kit.cut-block-a",
+        "greyhaven-workings.kit.cut-block-b",
+        "greyhaven-workings.kit.cut-block-c",
+        "greyhaven-workings.kit.spoil-heap",
+        "greyhaven-workings.kit.tent",
+        "greyhaven-workings.kit.tent-worn",
+        "greyhaven-workings.kit.campfire",
+        "greyhaven-workings.kit.mine-entrance",
+        "greyhaven-workings.kit.palisade-a",
+        "greyhaven-workings.kit.palisade-b",
+        "greyhaven-workings.kit.gate-post",
+        "greyhaven-workings.kit.gate-beam",
+        "greyhaven-workings.kit.crop-wheat",
+        "greyhaven-workings.kit.dock-a",
+        "greyhaven-workings.kit.dock-b",
+        "greyhaven-workings.kit.loading-dock",
+        "greyhaven-workings.kit.ramp-cart",
+        "greyhaven-workings.kit.ramp-chute",
+        "greyhaven-workings.kit.ramp-jetty",
+        "greyhaven-workings.kit.headstone-a",
+        "greyhaven-workings.kit.headstone-b",
+        "greyhaven-workings.kit.headstone-c",
+        "greyhaven-workings.kit.tower-wall",
+        "greyhaven-workings.kit.tower-wall-slit",
+        "greyhaven-workings.kit.tower-band",
+        "greyhaven-workings.kit.tower-merlon",
+        "greyhaven-workings.kit.tower-deck",
+        "greyhaven-workings.kit.tower-door",
+        "greyhaven-workings.kit.turret-storey",
+        "greyhaven-workings.kit.turret-roof",
+        "greyhaven-workings.kit.banner",
+        "greyhaven-workings.kit.wall-torch"
+      ]
+    },
+    {
+      "name": "marsh",
+      "bundle": "scenery/greyhaven-marsh-plants.kit",
+      "descriptor": "greyhaven-marsh-plants-descriptor",
+      "about": "The walk-through reeds, cattails, rushes and sedge at the region's waters (asset-tooling#571).",
+      "entries": [
+        "greyhaven-marsh-plants.kit.cattails",
+        "greyhaven-marsh-plants.kit.reeds-edge",
+        "greyhaven-marsh-plants.kit.rushes",
+        "greyhaven-marsh-plants.kit.sedge-tussock"
+      ]
     }
   ]
 }

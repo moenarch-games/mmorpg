@@ -1,13 +1,13 @@
 //! Replicated modular structure stages and disposable cosmetic transitions (#306).
 //! No local health, support, repair timer, debris collision or gameplay prediction.
+//! A piece is laid from the `greyhaven-workings` kit's boards ([`crate::units::workings`]),
+//! stretched to its courses; a seal is the kit's carved stone.
+use crate::Draw;
 use crate::geometry::metres;
-use crate::{
-    Draw, Material,
-    geometry::matrix,
-    geometry::{Geometry, box_shape, compose, ry, rz, scale, translate},
-};
+use crate::units::kit::{Frame, Resources, qa, qm};
+use crate::units::workings::{self, Pieces};
 use mmorpg_core::{PieceId, PieceStage, PieceView, StructurePiece};
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, f64::consts::FRAC_PI_2};
 
 #[derive(Clone, Copy)]
 struct Seen {
@@ -19,7 +19,6 @@ struct Seen {
 pub struct Structures {
     pieces: Vec<StructurePiece>,
     seen: BTreeMap<PieceId, Seen>,
-    cube: Arc<Geometry>,
     ground: BTreeMap<PieceId, f64>,
 }
 impl Structures {
@@ -28,7 +27,6 @@ impl Structures {
         Self {
             pieces: pieces.to_vec(),
             seen: BTreeMap::new(),
-            cube: Arc::new(box_shape()),
             ground: pieces.iter().map(|piece| (piece.id, 0.0)).collect(),
         }
     }
@@ -56,22 +54,46 @@ impl Structures {
         presenter
     }
 
-    /// `views` is the latest complete projection (intact pieces are omitted). Clock is cosmetic.
-    /// A cold first frame snaps; only observed state changes emit debris/rebuild motion.
+    /// [`Self::frame`] while the client does not draw the kit: every board as its named box.
     #[must_use]
-    pub fn frame(
+    pub fn stand_ins(
         &mut self,
         views: &[PieceView],
         seconds: f64,
         viewer: Option<[f64; 3]>,
         reduced_motion: bool,
     ) -> Vec<Draw> {
+        let (mut draws, mut pieces) = (Vec::new(), Vec::new());
+        self.frame(
+            &mut Pieces {
+                resources: &mut Resources::default(),
+                drawn: false,
+                draws: &mut draws,
+                pieces: &mut pieces,
+            },
+            views,
+            seconds,
+            viewer,
+            reduced_motion,
+        );
+        draws
+    }
+
+    /// `views` is the latest complete projection (intact pieces are omitted). Clock is cosmetic.
+    /// A cold first frame snaps; only observed state changes emit debris/rebuild motion.
+    pub(crate) fn frame(
+        &mut self,
+        pieces: &mut Pieces<'_>,
+        views: &[PieceView],
+        seconds: f64,
+        viewer: Option<[f64; 3]>,
+        reduced_motion: bool,
+    ) {
         let seconds = if seconds.is_finite() {
             seconds.max(0.0)
         } else {
             0.0
         };
-        let mut draws = Vec::new();
         for piece in &self.pieces {
             let stage = views
                 .iter()
@@ -104,8 +126,7 @@ impl Structures {
                     1.0 - motion
                 };
                 if sunk < 1.0 {
-                    let at = [p[0], p[1] - sunk * 2.0 * h[1], p[2]];
-                    draws.push(self.draw(piece.id, 0, at, h, 0.0, [0.42, 0.44, 0.43], 1.0));
+                    seal(pieces, piece.id, [p[0], p[1] - sunk * 2.0 * h[1], p[2]], h);
                 }
                 continue;
             }
@@ -144,33 +165,14 @@ impl Structures {
                     } else {
                         0.0
                     };
-                    draws.push(self.draw(
-                        piece.id,
-                        plank,
-                        at,
-                        half,
-                        angle,
-                        if damaged {
-                            [0.25, 0.16, 0.10]
-                        } else {
-                            [0.43, 0.29, 0.16]
-                        },
-                        1.0,
-                    ));
+                    board(pieces, piece.id, plank, at, half, angle, 1.0);
                 }
             }
             if stage == PieceStage::Destroyed {
                 // The one gameplay rubble blocker is drawn exactly where content specifies it.
                 if let Some((position, extents)) = piece.rubble {
-                    draws.push(self.draw(
-                        piece.id,
-                        20,
-                        position.map(metres),
-                        extents.map(metres),
-                        0.0,
-                        [0.25, 0.18, 0.12],
-                        1.0,
-                    ));
+                    let (at, half) = (position.map(metres), extents.map(metres));
+                    board(pieces, piece.id, 20, at, half, 0.0, 1.0);
                 }
                 if age < 2.0 && !reduced_motion {
                     for shard in 0..8 {
@@ -182,57 +184,78 @@ impl Structures {
                             (p[1] + travel * 1.5 - 4.0 * travel * travel).max(ground + 0.08),
                             p[2] + angle.sin() * travel * 1.4,
                         ];
-                        draws.push(self.draw(
+                        #[allow(clippy::cast_possible_truncation)]
+                        let fade = ((2.0 - age) / 0.4).clamp(0.02, 1.0) as f32;
+                        let turn = angle + travel * 3.0;
+                        board(
+                            pieces,
                             piece.id,
                             30 + shard,
                             at,
-                            [0.22, 0.08, 0.10],
-                            angle + travel * 3.0,
-                            [0.36, 0.23, 0.13],
-                            ((2.0 - age) / 0.4).min(1.0) as f32,
-                        ));
+                            [0.34, 0.09, 0.03],
+                            turn,
+                            fade,
+                        );
                     }
                 }
             }
         }
-        draws
     }
-    fn draw(
-        &self,
-        piece: PieceId,
-        part: u32,
-        at: [f64; 3],
-        half: [f64; 3],
-        angle: f64,
-        color: [f32; 3],
-        opacity: f32,
-    ) -> Draw {
-        Draw {
-            id: format!("structure:{}:{part}", piece.get()),
-            resource_key: "structure:timber-cube-v1".into(),
-            geometry: Arc::clone(&self.cube),
-            model: matrix(compose(&[
-                translate(at[0], at[1], at[2]),
-                ry(angle * 0.3),
-                rz(angle),
-                scale(half[0], half[1], half[2]),
-            ])),
-            material: Material {
-                color,
-                emissive: [0.0; 3],
-                opacity,
-                unlit: false,
-                double_sided: false,
-                ground: None,
-                water: None,
-            },
-        }
-    }
+}
+
+/// A seal's carved stone about `at`, its carving on the wide faces.
+fn seal(pieces: &mut Pieces<'_>, piece: PieceId, at: [f64; 3], half: [f64; 3]) {
+    let (turn, scale) = if half[0] < half[2] {
+        (FRAC_PI_2, [half[2], half[1], half[0]])
+    } else {
+        (0., half)
+    };
+    pieces.scaled(
+        || format!("structure:{}:0", piece.get()),
+        workings::SEAL_STONE,
+        Frame {
+            p: at,
+            q: qa(1, turn),
+        },
+        scale,
+        1.,
+    );
+}
+
+/// One board of half extents `half` about `at`, leaning `angle` radians; `fade` of it shows. Its
+/// grain runs along its longest side.
+fn board(
+    pieces: &mut Pieces<'_>,
+    piece: PieceId,
+    part: u32,
+    at: [f64; 3],
+    half: [f64; 3],
+    angle: f64,
+    fade: f32,
+) {
+    let lean = qm(qa(1, angle * 0.3), qa(2, angle));
+    let (q, scale) = if half[2] > half[0] && half[2] > half[1] {
+        (qm(lean, qa(1, FRAC_PI_2)), [half[2], half[1], half[0]])
+    } else {
+        (lean, half)
+    };
+    pieces.scaled(
+        || format!("structure:{}:{part}", piece.get()),
+        if part % 3 == 1 {
+            workings::BOARD_B
+        } else {
+            workings::BOARD_A
+        },
+        Frame { p: at, q },
+        scale,
+        fade,
+    );
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn projection_changes_drive_bounded_debris_and_rebuild_without_cold_replay() {
         let pieces = mmorpg_greyhaven::greyhaven_vale::watch_post();
@@ -241,15 +264,15 @@ mod tests {
             stage: PieceStage::Destroyed,
         }];
         let mut presenter = Structures::new(&pieces);
-        let initial = presenter.frame(&destroyed, 0.0, None, false);
+        let initial = presenter.stand_ins(&destroyed, 0.0, None, false);
         assert!(
             initial
                 .iter()
                 .all(|draw| !draw.id.starts_with("structure:1:3")),
             "cold restore does not replay debris"
         );
-        let _ = presenter.frame(&[], 1.0, None, false);
-        let debris = presenter.frame(&destroyed, 2.0, None, false);
+        let _ = presenter.stand_ins(&[], 1.0, None, false);
+        let debris = presenter.stand_ins(&destroyed, 2.0, None, false);
         assert_eq!(
             debris
                 .iter()
@@ -257,7 +280,7 @@ mod tests {
                 .count(),
             8
         );
-        let settled = presenter.frame(&destroyed, 5.0, None, false);
+        let settled = presenter.stand_ins(&destroyed, 5.0, None, false);
         assert!(
             settled
                 .iter()
@@ -267,28 +290,22 @@ mod tests {
             settled.iter().any(|draw| draw.id == "structure:1:20"),
             "authoritative rubble remains"
         );
-        let restoring = presenter.frame(&[], 6.0, None, false);
-        let restored = presenter.frame(&[], 7.0, None, false);
+        let restoring = presenter.stand_ins(&[], 6.0, None, false);
+        let restored = presenter.stand_ins(&[], 7.0, None, false);
         assert_ne!(restoring[0].model, restored[0].model);
-        assert!(
-            restored
-                .iter()
-                .all(|draw| Arc::ptr_eq(&draw.geometry, &restored[0].geometry)),
-            "all frames share immutable geometry"
-        );
     }
     #[test]
     fn missing_deck_stays_missing_and_roof_cutaway_only_hides_standing_deck() {
         let pieces = mmorpg_greyhaven::greyhaven_vale::watch_post();
         let mut presenter = Structures::new(&pieces);
         let viewer = Some([-35.0, 0.0, -117.0]);
-        let inside = presenter.frame(&[], 0.0, viewer, true);
+        let inside = presenter.stand_ins(&[], 0.0, viewer, true);
         assert!(
             inside
                 .iter()
                 .all(|draw| !draw.id.starts_with("structure:3:"))
         );
-        let absent = presenter.frame(
+        let absent = presenter.stand_ins(
             &[PieceView {
                 piece: PieceId::new(3),
                 stage: PieceStage::Destroyed,

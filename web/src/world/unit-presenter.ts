@@ -10,6 +10,7 @@ import type { Color } from "./scenery";
 import { freeHandle } from "./zone-lifecycle";
 import { sameCue } from "./interaction-cue";
 import type { FaceDetailSave } from "./character-picker";
+import type { PresentedPiece } from "./kit-pieces";
 
 /**
  * The shared unit presentation (#184): `mmorpg-presentation` draws units with procedural art,
@@ -181,7 +182,7 @@ export type UnitFrameNodes = {
   nodes: readonly RendererSceneNode[];
   /** The presenter's spell and strike effect draws (`fx-` ids). */
   effectNodes: readonly RendererSceneNode[];
-  units: readonly PresentedUnit[]; imported: ImportedRequest[]; platforms: PlatformBase[]; effects: PresentedEffect[];
+  units: readonly PresentedUnit[]; imported: ImportedRequest[]; platforms: PlatformBase[]; effects: PresentedEffect[]; pieces: PresentedPiece[]; leans: PresentedLean[];
   /** The projected units the presented units' `record`s index (#1084). */
   records: UnitRecords;
   /** The viewer's camera kick from a blow it struck or took (#900), metres; zero under reduced motion. */
@@ -209,17 +210,21 @@ export type ViewerLook = {
  * and one into `numbers`. Strings are interned: a record holds an index into the strings sent so far.
  */
 const NONE = 0xffff_ffff;
-const HEADER = { stringsReset: 0, freshStrings: 1, draws: 2, geometries: 3, units: 4, imported: 5, platforms: 6, effects: 7, words: 8 } as const;
+const HEADER = { stringsReset: 0, freshStrings: 1, draws: 2, geometries: 3, units: 4, imported: 5, platforms: 6, effects: 7, pieces: 8, leans: 9, words: 10 } as const;
 const DRAW_UNLIT = 1;
 const DRAW_DOUBLE_SIDED = 1 << 1;
 const IMPORTED = { headwear: 1, tint: 1 << 1, swing: 1 << 2, chains: 1 << 3, bow: 1 << 4, channel: 1 << 5, aim: 1 << 6, level: 1 << 7 } as const;
 /** The directory's buffers, each `[pointer, capacity, length]`. */
 const SLOT = { words: 0, numbers: 1, models: 2, vertices: 3, indices: 4 } as const;
 
+/** A struck practice target's lean this frame: a turn (a quaternion in world axes) about its foot, metres. */
+export type PresentedLean = { target: number; turn: [number, number, number, number]; foot: [number, number, number] };
+
 /** A renderer node the presenter keeps per draw id and updates in place; absent options stay `undefined`. */
 type UnitNode = {
   id: string; name: string; userData: Record<string, unknown> | undefined; geometry: IndexedMeshGeometry; color: Color; modelMatrix: Matrix4Values;
   unlit: true | undefined; emissive: Color | undefined; opacity: number | undefined; doubleSided: true | undefined;
+  visible: false | undefined;
 };
 type MutableUnit = Omit<PresentedUnit, "feet" | "label"> & { feet: [number, number, number]; label: [number, number, number] };
 
@@ -277,7 +282,7 @@ export class SharedUnits {
   #sounds: { words: Float64Array; strings: readonly string[] } = { words: new Float64Array(0), strings: NO_STRINGS };
   #input = new Float64Array(0);
   #frame: UnitFrameNodes & { nodes: RendererSceneNode[]; effectNodes: RendererSceneNode[]; units: PresentedUnit[]; kick: [number, number, number] } = {
-    nodes: [], effectNodes: [], units: [], imported: [], platforms: [], effects: [], records: NO_RECORDS, kick: [0, 0, 0],
+    nodes: [], effectNodes: [], units: [], imported: [], platforms: [], effects: [], pieces: [], leans: [], records: NO_RECORDS, kick: [0, 0, 0],
   };
   /** Views over the layout's buffers in WASM memory, rebuilt when memory grows or a buffer moves. */
   #memory: WebAssembly.Memory | null = null;
@@ -377,6 +382,16 @@ export class SharedUnits {
   /** Whether the page draws the strike and spell effect bundles (#894): each frame's `effects` then lists what to play. */
   setEffectKits(drawn: boolean): void {
     this.#handle.setEffectKits(drawn);
+  }
+
+  /** The moving pieces' keys in the `greyhaven-workings` bundle, in the order a frame's `pieces` name them. */
+  pieceKeys(): readonly string[] {
+    return this.#handle.pieceKeys();
+  }
+
+  /** Whether the page draws that kit: each frame's `pieces` then places its moving pieces, and until then they are plain boxes. */
+  setWorkings(drawn: boolean): void {
+    this.#handle.setWorkings(drawn);
   }
 
   /**
@@ -541,6 +556,19 @@ export class SharedUnits {
       });
       cursor.word += 2; cursor.number += 20;
     }
+    frame.pieces = [];
+    for (let index = 0; index < words[HEADER.pieces]!; index += 1) {
+      const at = cursor.number;
+      frame.pieces.push({ entry: words[cursor.word]!, fade: numbers[at]!, model: Float32Array.from(numbers.subarray(at + 1, at + 17)) });
+      cursor.word += 1; cursor.number += 17;
+    }
+    frame.leans = [];
+    for (let index = 0; index < words[HEADER.leans]!; index += 1) {
+      const at = cursor.number;
+      frame.leans.push({ target: words[cursor.word]!, turn: [numbers[at]!, numbers[at + 1]!, numbers[at + 2]!, numbers[at + 3]!],
+        foot: [numbers[at + 4]!, numbers[at + 5]!, numbers[at + 6]!] });
+      cursor.word += 1; cursor.number += 7;
+    }
     this.#nodes.forEach(this.#sweepNode);
     this.#units.forEach(this.#sweepUnit);
     return frame;
@@ -628,7 +656,7 @@ export class SharedUnits {
         entry = {
           node: {
             id: strings[id]!, name, userData: shadowUserData(name), geometry, color: "#000000", modelMatrix: new Array<number>(16).fill(0) as Matrix4Values,
-            unlit: undefined, emissive: undefined, opacity: undefined, doubleSided: undefined,
+            unlit: undefined, emissive: undefined, opacity: undefined, doubleSided: undefined, visible: undefined,
           },
           frame: 0,
         };
@@ -645,6 +673,8 @@ export class SharedUnits {
       node.doubleSided = (flags & DRAW_DOUBLE_SIDED) !== 0 ? true : undefined;
       const opacity = numbers[cursor.number + index]!;
       node.opacity = opacity < 1 ? opacity : undefined;
+      // A kit piece's unseen shell is only clicked (`units/world-picking.ts`).
+      node.visible = opacity === 0 ? false : undefined;
       const matrix = node.modelMatrix;
       const models = this.#models;
       for (let offset = 0, from = index * 16; offset < 16; offset += 1) { matrix[offset] = models[from + offset]!; }

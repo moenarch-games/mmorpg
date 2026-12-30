@@ -28,7 +28,9 @@
 //!   and weight, then tint (3), swing (4), chains (6), the bow's draw in metres (`draw_meters`),
 //!   channel point (3) and strike aim (1, radians up, #1315), each only when its flag is set;
 //! - platform: `words` platform id; `numbers` base `[x, y, z]`;
-//! - effect: `words` key, clip; `numbers` time, tint `[r, g, b]` (`NaN` as authored), model (16).
+//! - effect: `words` key, clip; `numbers` time, tint `[r, g, b]` (`NaN` as authored), model (16);
+//! - piece: `words` its place in `units::workings::ENTRIES`; `numbers` fade, model (16);
+//! - lean: `words` the practice target's creature id; `numbers` its turn (4) and foot `[x, y, z]`.
 
 use std::collections::HashMap;
 
@@ -77,9 +79,11 @@ pub enum Header {
     Imported,
     Platforms,
     Effects,
+    Pieces,
+    Leans,
 }
 
-pub const HEADER_WORDS: usize = Header::Effects as usize + 1;
+pub const HEADER_WORDS: usize = Header::Leans as usize + 1;
 const GEOMETRY_WORDS: usize = 6;
 
 /// Deterministic work of the layouts written so far (`unit-frame`,
@@ -318,6 +322,16 @@ impl UnitLayout {
             );
             self.numbers.extend(effect.model.map(f64::from));
         }
+        for piece in &frame.pieces {
+            self.words.push(index(piece.entry.index()));
+            self.numbers.push(f64::from(piece.fade));
+            self.numbers.extend(piece.model.map(f64::from));
+        }
+        for lean in &frame.leans {
+            self.words.push(lean.target.get());
+            self.numbers.extend(lean.turn);
+            self.numbers.extend(lean.foot);
+        }
         let header = [
             (Header::StringsReset, u32::from(self.strings.reset)),
             (Header::FreshStrings, self.strings.fresh_count),
@@ -330,6 +344,8 @@ impl UnitLayout {
             (Header::Imported, index(frame.imported.len())),
             (Header::Platforms, index(frame.platforms.len())),
             (Header::Effects, index(frame.effects.len())),
+            (Header::Pieces, index(frame.pieces.len())),
+            (Header::Leans, index(frame.leans.len())),
         ];
         for (word, value) in header {
             self.words[word as usize] = value;

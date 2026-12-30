@@ -61,11 +61,9 @@ impl WorldPicking {
             .filter(|d| pickable(d))
             .cloned()
             .collect();
-        self.bodies = bodies
-            .iter()
-            .filter(|(_, d)| d.material.opacity > 0.)
-            .cloned()
-            .collect();
+        // A unit the kit draws is clicked by its unseen shell
+        // (`mmorpg_presentation::units::workings`).
+        self.bodies = bodies.to_vec();
     }
 
     fn world_draws(&self) -> impl Iterator<Item = &SceneDraw> {

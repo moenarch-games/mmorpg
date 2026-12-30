@@ -107,9 +107,9 @@ describe("the shared static scene in the browser", () => {
     const ground = new Ground(empty, [], [roof]);
     const batch = ground.root.children.find((child) => child instanceof BatchedMesh);
     if (!(batch instanceof BatchedMesh)) { throw new Error("roof did not enter the material batch"); }
-    ground.update([64, 30, -138], scene.shown([64, 11, -138], { outpost: false, settlementProps: false, nature: false, limestone: false, climbing: false, crag: false, fortress: false }));
+    ground.update([64, 30, -138], scene.shown([64, 11, -138], { outpost: false, settlementProps: false, nature: false, limestone: false, climbing: false, crag: false, workings: false, fortress: false }));
     expect(batch.getVisibleAt(0)).toBe(false);
-    ground.update([64, 30, -138], scene.shown(null, { outpost: false, settlementProps: false, nature: false, limestone: false, climbing: false, crag: false, fortress: false }));
+    ground.update([64, 30, -138], scene.shown(null, { outpost: false, settlementProps: false, nature: false, limestone: false, climbing: false, crag: false, workings: false, fortress: false }));
     expect(batch.getVisibleAt(0)).toBe(true);
     batch.dispose();
   });
@@ -146,7 +146,7 @@ test("the arena's static groups stream from the arena scene", () => {
 test("nature and limestone stand-ins each wait for their own bundle", () => {
   const frame = new SceneryFrame(scene);
   const groups = [...scene.batches, ...scene.instanceBatches];
-  const none = { outpost: false, settlementProps: false, nature: false, limestone: false, climbing: false, crag: false, fortress: false };
+  const none = { outpost: false, settlementProps: false, nature: false, limestone: false, climbing: false, crag: false, workings: false, fortress: false };
   // Each group's visibility from `eye` while the bundles in `drawn` are loaded.
   const visible = (eye: readonly [number, number, number], drawn: { nature: boolean; limestone: boolean }) => {
     const shown = frame.nodes(eye, { seconds: 0, animate: false, kits: { ...none, ...drawn } });
@@ -176,7 +176,7 @@ test("a kit's stand-in on the rock layer goes once its kit draws", () => {
   const batches = scene.batches.flatMap((batch, index) => rocky.includes(batch.group) ? [{ batch, index }] : []);
   expect(batches.length).toBe(rocky.length);
   const frame = new SceneryFrame(scene);
-  const none = { outpost: false, settlementProps: false, nature: false, limestone: false, climbing: false, crag: false, fortress: false };
+  const none = { outpost: false, settlementProps: false, nature: false, limestone: false, climbing: false, crag: false, workings: false, fortress: false };
   for (const { batch, index } of batches.slice(0, 5)) {
     const eye = [batch.center[0], 5, batch.center[1]] as const;
     const shown = (settlementProps: boolean) =>

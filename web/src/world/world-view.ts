@@ -43,6 +43,7 @@ import { earlierFightCommand } from "./fresh-fight";
 import { FreshFighters } from "./fresh-fighters";
 import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { KitEffects } from "./kit-effects";
+import { KitPieces } from "./kit-pieces";
 import { presentationAssets } from "./presentation-assets";
 import { RaidSmoke } from "./raid-smoke";
 import { AmbientLife } from "./ambient-life";
@@ -329,6 +330,8 @@ export class WorldView {
   #review: (ReviewCamera & { point: Vec3 | null }) | null = null;
   /** The strike and spell effect bundles (#894), drawn where the shared presenter places them. */
   readonly #kitEffects = new KitEffects();
+  /** The moving pieces of the workings kit: traps, breakables, what mages raise. */
+  readonly #kitPieces = new KitPieces();
   /** Smoke over a raided barn (#530); one permanent imported root. */
   readonly #raidSmoke = new RaidSmoke();
   /** Fireflies, butterflies, dust and leaves near the camera (#1698), the WebGL 2 page's; the WebGPU world draws its own. */
@@ -352,7 +355,7 @@ export class WorldView {
   /** Models loaded so far with their clip lengths, replayed into each new presenter. */
   readonly #loadedModels: [ImportedModelKind, [string, number][], string | null][] = [];
   /** The shared unit presenter (#184) of the current viewer. */
-  #units: { viewerId: number; units: SharedUnits; pushed: ProjectionView | null; replayMarks: ProjectionView | null; residents: boolean; kitPlatforms: boolean; effectKits: boolean } | null = null;
+  #units: { viewerId: number; units: SharedUnits; pushed: ProjectionView | null; replayMarks: ProjectionView | null; residents: boolean; kitPlatforms: boolean; effectKits: boolean; workings: boolean } | null = null;
   /** Combat sounds (#447), once the bundle loaded; silent until then. */
   #sound: WorldSound | null = null;
   #audioPreferences: AudioPreferences | null = null;
@@ -604,6 +607,7 @@ export class WorldView {
       fixedRootEntry("world", () => this.#zone?.grass ?? null, () => !this.#plan),
       fixedRootEntry("world", () => this.#impacts),
       fixedRootEntry("world", () => this.#kitEffects),
+      fixedRootEntry("world", () => this.#kitPieces),
       fixedRootEntry("world", () => this.#raidSmoke),
       fixedRootEntry("world", () => this.#ambientLife),
       fixedRootEntry("world", () => this.#raidSigns),
@@ -1566,7 +1570,7 @@ export class WorldView {
       if (this.#hitMarks) { units.setHitMarks(true); }
       if (this.#trainingGeometry) { units.setTrainingGeometry(true); }
       units.setLodBias(this.#lodBias);
-      this.#units = { viewerId: projection.viewerId, units, pushed: null, replayMarks: null, residents: false, kitPlatforms: false, effectKits: false };
+      this.#units = { viewerId: projection.viewerId, units, pushed: null, replayMarks: null, residents: false, kitPlatforms: false, effectKits: false, workings: false };
     }
     const units = this.#units.units;
     const combat = source.combatOverlay?.();
@@ -1581,6 +1585,12 @@ export class WorldView {
     if (!this.#units.effectKits && this.#kitEffects.loaded) {
       this.#units.effectKits = true;
       units.setEffectKits(true);
+    }
+    // The workings kit's moving pieces replace the presenter's plain boxes once loaded.
+    if (!this.#gpuDrawn) { void this.#kitPieces.load(() => units.pieceKeys()); }
+    if (!this.#units.workings && this.#kitPieces.loaded) {
+      this.#units.workings = true;
+      units.setWorkings(true);
     }
     const at = entitiesSelf(projection);
     // On WebGPU the whole world is resident (#1382): no region art streams in around the viewer.
@@ -1648,7 +1658,11 @@ export class WorldView {
     if (!this.#gpuDrawn) { this.#zone?.livestock.update(units.livestock(this.#seconds, animate)); }
     frame.effectNodes = presented.effectNodes;
     this.#zone?.fortress?.place(presented.platforms);
-    if (!this.#gpuDrawn) { this.#kitEffects.update(presented.effects); }
+    if (!this.#gpuDrawn) {
+      this.#kitEffects.update(presented.effects);
+      this.#kitPieces.update(presented.pieces);
+      this.#zone?.settlement.lean(presented.leans);
+    }
     const viewerModel = this.#fightPlayers.has(projection.viewerId) ? undefined : presented.imported.find((unit) => unit.entity.kind === "player" && unit.entity.id === projection.viewerId);
     this.#viewerClip = viewerModel?.clip ?? null;
     this.#viewerAnimation = viewerModel ? { upper: [viewerModel.clip, viewerModel.time], lower: viewerModel.lower, layers: viewerModel.layers } : null;
@@ -1835,7 +1849,7 @@ export class WorldView {
     }
     const { world, view, self, deltaSeconds, animate, tick } = frame;
     const outpostReady = (this.#zone?.outpost.drawn ?? false) && (this.#zone?.fortifications.drawn ?? false);
-    const kits = { outpost: outpostReady, settlementProps: this.#zone?.settlement.drawn ?? false, nature: this.#zone?.nature.drawn ?? false, limestone: this.#zone?.standInDrawn("limestone") ?? false, climbing: this.#zone?.climbing.drawn ?? false, crag: this.#zone?.crag.drawn ?? false, fortress: this.#zone?.fortress?.drawn ?? false };
+    const kits = { outpost: outpostReady, settlementProps: this.#zone?.settlement.drawn ?? false, nature: this.#zone?.nature.drawn ?? false, limestone: this.#zone?.standInDrawn("limestone") ?? false, climbing: this.#zone?.climbing.drawn ?? false, crag: this.#zone?.crag.drawn ?? false, workings: this.#zone?.standInDrawn("workings") ?? false, fortress: this.#zone?.fortress?.drawn ?? false };
     const batches = this.#zone?.sceneryBatches;
     if (batches) { batches.stream(view.eye, { ...kits, dressed: this.#zone?.fortress?.drawn ? world.scenery.dressedProps?.() ?? NO_DRESSED : NO_DRESSED }); }
     const sceneFrame = frame.sceneryFrame.nodes(view.eye, { seconds: this.#seconds, animate, viewer: [self.x, self.feetY, self.z], kits, resident: batches ? (group) => batches.resident(group) : () => true });
@@ -2034,7 +2048,7 @@ export class WorldView {
     // Submitting roots adds them to the renderer's scene, and anything later added under a submitted root is drawn without
     // it; `renderImportedRoots` also draws a whole frame, so it runs only when the set of roots changes, not each time a
     // streamed cell, tile or group joins one (a doubled frame every few metres of walking).
-    const detached = !this.#impacts.root.parent || !this.#kitEffects.root.parent || !this.#raidSmoke.root.parent || !this.#ambientLife.root.parent || !this.#raidSigns.root.parent;
+    const detached = !this.#impacts.root.parent || !this.#kitEffects.root.parent || !this.#kitPieces.root.parent || !this.#raidSmoke.root.parent || !this.#ambientLife.root.parent || !this.#raidSigns.root.parent;
     if (detached || this.#rootsStale) {
       const ready = this.#preparedRoots(roots);
       if (detached || !sameRoots(ready, this.#submittedRoots)) {
@@ -2466,6 +2480,7 @@ export class WorldView {
       ambient: () => this.#zone?.ambient.observe() ?? null,
       /** The strike and spell effect bundles (#894): whether they loaded, their entries and the effects last shown. */
       kitEffects: () => this.#kitEffects.observe(),
+      kitPieces: () => this.#kitPieces.observe(),
       /** The units of the last projection (kind, id, creature family, position in metres). */
       projectedUnits: () => this.#lastProjectedUnits,
       /** The projected animal (wolf, boar, vermin) nearest to a point in metres, or null. */

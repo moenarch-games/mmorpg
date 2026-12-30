@@ -1681,6 +1681,390 @@ mod tests {
         });
     }
 
+    /// What moves, breaks, hurts or is raised in Greyhaven, each staged by editing one projection
+    /// about its place, as `<name>.png` in `MMORPG_WORKINGS_SHOTS`, 1440×900:
+    /// the traps armed and fired, breakables whole, struck and bursting, the practice yard under a
+    /// blow, an Ice Wall and an Earth Pillar rising, worn and breaking, loads, thrown flasks, the
+    /// mill's hoist and the watch post. `MMORPG_WORKINGS_ONLY` keeps the names that contain it.
+    #[test]
+    #[ignore = "requires a GPU; manual art evidence"]
+    fn workings_shots() {
+        use mmorpg_core::{
+            CreatureId, DebrisView, EntityFlags, EntityKind, EntityRef, EntitySnapshot, LoadKind,
+            LoadView, PieceId, PieceStage, PieceView, ProjectileKind, ProjectileView, PropKind,
+            SummonedTerrainKind, SummonedView, TrapId, TrapView, ZoneSnapshot,
+        };
+        use mmorpg_greyhaven::greyhaven_vale::units::templates;
+        let Some(directory) = std::env::var_os("MMORPG_WORKINGS_SHOTS") else {
+            return;
+        };
+        let only = std::env::var("MMORPG_WORKINGS_ONLY").unwrap_or_default();
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let content = greyhaven_vale::content();
+        let terrain = greyhaven_vale::terrain();
+        let ground = |x: i32, z: i32| terrain.height_at(x, z);
+        // The viewer's own projection, stripped to the viewer, who stands at `at` (units).
+        let base = |at: [i32; 2], floor: Option<i32>| -> ZoneSnapshot {
+            let mut zone =
+                ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+            zone.add_player(1).unwrap();
+            let choose = mmorpg_core::ZoneCommand::ChooseClass { class: 0, sex: 1 };
+            zone.apply_command(1, 1, choose).unwrap();
+            zone.advance_tick().unwrap();
+            let mut snapshot = zone.snapshot_for_player(1).unwrap();
+            snapshot
+                .entities
+                .retain(|record| record.entity() == EntityRef::Player(1));
+            let half = 90;
+            snapshot.entities[0].position = [
+                at[0],
+                floor.unwrap_or_else(|| ground(at[0], at[1])) + half,
+                at[1],
+            ];
+            snapshot
+        };
+        let prop = |id: u32,
+                    template: mmorpg_core::CreatureTemplateId,
+                    at: [i32; 2],
+                    health: u8,
+                    facing: u16| {
+            let template = content.creature_template(template).unwrap();
+            EntitySnapshot {
+                kind: EntityKind::Creature,
+                id,
+                appearance: template.id.get(),
+                position: [
+                    at[0],
+                    ground(at[0], at[1]) + template.half_extents[1],
+                    at[1],
+                ],
+                velocity: [0; 3],
+                facing,
+                level: 1,
+                health_percent: health,
+                flags: EntityFlags {
+                    attackable: true,
+                    ..EntityFlags::default()
+                },
+            }
+        };
+        type Stage = (
+            &'static str,
+            CameraView,
+            // Seconds into the scene each projection arrives, and the frame's own time after it.
+            Vec<(f32, ZoneSnapshot)>,
+            f32,
+            Option<f32>,
+        );
+        let mut stages: Vec<Stage> = Vec::new();
+        // The Greyfang cave's plate and rocks.
+        let cave = greyhaven_vale::cave::GREYFANG.floor_y;
+        for (name, age) in [
+            ("plate-armed", None),
+            ("plate-falling", Some(34_u16)),
+            ("plate-spent", Some(110)),
+        ] {
+            let mut snapshot = base([5_500, -13_700], Some(cave));
+            snapshot.traps = age
+                .map(|age| TrapView {
+                    id: TrapId::new(1),
+                    age,
+                })
+                .into_iter()
+                .collect();
+            let view = debug_view([56.6, 14.1, -138.6], [59.6, 12.3, -141.7]);
+            stages.push((name, view, vec![(0., snapshot)], 0.5, None));
+        }
+        for (name, tick) in [("blades-low", 0_u64), ("blades-swung", 45)] {
+            let mut snapshot = base([6_500, -13_800], Some(cave));
+            snapshot.tick = tick;
+            let view = debug_view([64.6, 13.3, -138.9], [70.0, 12.9, -138.0]);
+            stages.push((name, view, vec![(0., snapshot)], 0.5, None));
+        }
+        stages.push((
+            "spikes",
+            debug_view([-12.2, 13.6, -112.0], [-15.5, 11.0, -115.6]),
+            vec![(0., base([-1_350, -11_350], None))],
+            0.5,
+            Some(15.),
+        ));
+        // Breakables in a row on Millbrook's grass, sound behind and struck in front.
+        let row = [
+            templates::CRATE,
+            templates::HEAVY_CRATE,
+            templates::BARREL,
+            templates::EXPLOSIVE_BARREL,
+        ];
+        let mut snapshot = base([7_250, 3_900], None);
+        for (k, template) in (0_i32..).zip(row) {
+            let id = 900 + u32::try_from(k).unwrap();
+            let x = 7_100 + k * 110;
+            snapshot
+                .entities
+                .push(prop(id, template, [x, 3_450], 100, 0));
+            snapshot
+                .entities
+                .push(prop(id + 10, template, [x + 30, 3_570], 40, 2_500));
+        }
+        snapshot
+            .entities
+            .push(prop(930, templates::FENCE, [6_900, 3_350], 100, 0));
+        snapshot
+            .entities
+            .push(prop(931, templates::FENCE, [6_860, 3_570], 40, 0));
+        let yard = debug_view([72.2, 13.3, 40.0], [72.0, 11.4, 34.8]);
+        stages.push(("breakables", yard, vec![(0., snapshot)], 0.5, Some(15.)));
+        // A crate and a powder barrel a third of a second after they broke.
+        let mut snapshot = base([7_250, 3_900], None);
+        for (at, kind, first) in [
+            ([7_120, 3_500], PropKind::Crate, 0_u16),
+            ([7_330, 3_500], PropKind::ExplosiveBarrel, 20),
+        ] {
+            let floor = ground(at[0], at[1]);
+            for (k, piece) in (0_u16..).zip(mmorpg_core::debris_pieces(kind)) {
+                let turn = f64::from(k) * 1.3;
+                let spin = [0.35 * turn.sin(), 0.3 * turn.cos(), 0.4 * (turn * 2.).sin()];
+                let w = (1. - spin.iter().map(|v| v * v).sum::<f64>()).sqrt();
+                #[allow(clippy::cast_possible_truncation)]
+                let rotation = [spin[0], spin[1], spin[2], w].map(|v| (v * 32_767.) as i16);
+                snapshot.debris.push(DebrisView {
+                    id: first + k,
+                    kind,
+                    piece: u8::try_from(k).unwrap(),
+                    position: [
+                        at[0] + piece.offset[0] * 3 + i32::from(k) * 4 - 12,
+                        floor + 70 + piece.offset[1] * 2,
+                        at[1] + piece.offset[2] * 3,
+                    ],
+                    rotation,
+                    age: 14,
+                });
+            }
+        }
+        stages.push(("bursting", yard, vec![(0., snapshot)], 0.5, Some(15.)));
+        // The practice yard: at rest, and the tall target a moment after a blow.
+        let dummies = |blow: u8| {
+            let mut snapshot = base([-480, 200], None);
+            for (id, template, at) in [
+                (905, templates::SMALL_DUMMY, [-600, 375]),
+                (906, templates::TALL_DUMMY, [-600, 200]),
+                (907, templates::ARMORED_DUMMY, [-600, 15]),
+            ] {
+                snapshot.entities.push(prop(id, template, at, 100, 16_384));
+            }
+            snapshot.events = match blow {
+                0 => Vec::new(),
+                1 => vec![mmorpg_core::ZoneEvent::StrikeBegan {
+                    source: EntityRef::Player(1),
+                    family: mmorpg_core::WeaponFamily::Sword,
+                    variant: mmorpg_core::StrikeVariant::First,
+                    contact: 12,
+                    aim: None,
+                }],
+                _ => vec![mmorpg_core::ZoneEvent::DamageDealt {
+                    source: EntityRef::Player(1),
+                    target: EntityRef::Creature(CreatureId::new(906)),
+                    amount: 20,
+                    critical: false,
+                }],
+            };
+            snapshot
+        };
+        let view = debug_view([-1.2, 2.6, 4.6], [-6.0, 1.1, 1.8]);
+        stages.push(("yard", view, vec![(0., dummies(0))], 0.5, Some(11.)));
+        stages.push((
+            "yard-struck",
+            view,
+            vec![(0., dummies(0)), (0.3, dummies(1)), (0.5, dummies(2))],
+            0.16,
+            Some(11.),
+        ));
+        // What mages raise, on the Outpost's green.
+        let raised = |kind, health: Option<u8>| {
+            let mut snapshot = base([400, 2_500], None);
+            let at = [100, 2_150];
+            snapshot.summoned = health
+                .map(|health_percent| SummonedView {
+                    id: 3,
+                    kind,
+                    centre: [
+                        at[0],
+                        ground(at[0], at[1]) + SummonedTerrainKind::half_extents(kind)[1],
+                        at[1],
+                    ],
+                    facing: 3_000,
+                    health_percent,
+                })
+                .into_iter()
+                .collect();
+            snapshot
+        };
+        let view = debug_view([5.6, 2.9, 27.6], [0.8, 1.3, 21.4]);
+        for (kind, names) in [
+            (
+                SummonedTerrainKind::IceWall,
+                ["ice-grows", "ice-stands", "ice-worn", "ice-shatters"],
+            ),
+            (
+                SummonedTerrainKind::EarthPillar,
+                [
+                    "pillar-breaks-out",
+                    "pillar-stands",
+                    "pillar-worn",
+                    "pillar-crumbles",
+                ],
+            ),
+        ] {
+            let [none, new, worn] = [None, Some(100), Some(50)].map(|health| raised(kind, health));
+            let first = (0., none.clone());
+            stages.push((
+                names[0],
+                view,
+                vec![first.clone(), (0.5, new.clone())],
+                0.2,
+                Some(15.),
+            ));
+            stages.push((
+                names[1],
+                view,
+                vec![first.clone(), (0.5, new.clone())],
+                2.,
+                Some(15.),
+            ));
+            stages.push((
+                names[2],
+                view,
+                vec![first.clone(), (0.5, worn.clone())],
+                2.,
+                Some(15.),
+            ));
+            stages.push((
+                names[3],
+                view,
+                vec![(0., worn), (0.5, none)],
+                0.3,
+                Some(15.),
+            ));
+        }
+        // Loads, flasks and bombs on the ground.
+        let mut snapshot = base([400, 2_500], None);
+        for (k, kind) in [
+            LoadKind::Crate,
+            LoadKind::Sack,
+            LoadKind::Firewood,
+            LoadKind::Hay,
+            LoadKind::Basket,
+            LoadKind::WaterJug,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let k = i32::try_from(k).unwrap();
+            let at = [-60 + k * 75, 2_300];
+            snapshot.loads.push(LoadView {
+                kind,
+                own: true,
+                at: [at[0], ground(at[0], at[1]), at[1]],
+                facing: 0,
+            });
+        }
+        for (k, kind) in [
+            ProjectileKind::Bomb,
+            ProjectileKind::Flask,
+            ProjectileKind::Smoke,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let k = i32::try_from(k).unwrap();
+            let at = [40 + k * 45, 2_400];
+            snapshot.projectiles.push(ProjectileView {
+                id: 40 + u16::try_from(k).unwrap(),
+                kind,
+                position: [at[0], ground(at[0], at[1]), at[1]],
+                yaw: 0,
+                pitch: 0,
+                stuck: false,
+                burst: false,
+            });
+        }
+        let view = debug_view([1.5, 1.7, 27.2], [1.3, 0.1, 23.2]);
+        stages.push(("loads", view, vec![(0., snapshot)], 0.5, Some(12.)));
+        // The hoist at its high stop.
+        let mut snapshot = base([8_500, 1_400], None);
+        let hoist = greyhaven_vale::MILL_HOIST;
+        snapshot.tick = u64::from(hoist.dwell + hoist.travel_ticks());
+        let view = debug_view([80.0, 15.5, 7.0], [88.0, 15.0, 18.5]);
+        stages.push(("hoist", view, vec![(0., snapshot)], 0.5, Some(15.)));
+        // The watch post, its west wall crumbling.
+        let mut snapshot = base([-3_400, -11_100], None);
+        snapshot.pieces = vec![PieceView {
+            piece: PieceId::new(1),
+            stage: PieceStage::Crumbling,
+        }];
+        let view = debug_view([-30.5, 14.2, -110.0], [-35.0, 12.2, -117.0]);
+        stages.push(("watch-post", view, vec![(0., snapshot)], 0.5, Some(15.)));
+        // The Outpost's vendor on the road with the handcart.
+        let mut zone = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+        zone.add_player(1).unwrap();
+        zone.advance_tick().unwrap();
+        let mut merchant = zone
+            .snapshot_for_player(1)
+            .unwrap()
+            .entities
+            .into_iter()
+            .find(|record| record.kind == EntityKind::Npc)
+            .expect("an NPC stands in the Outpost");
+        merchant.position = [150, ground(150, 2_200) + 90, 2_200];
+        merchant.facing = 20_000;
+        merchant.flags.posture = mmorpg_core::PostureView::Hauling;
+        let mut snapshot = base([400, 2_700], None);
+        snapshot.entities.push(merchant);
+        let view = debug_view([5.4, 2.5, 25.6], [2.2, 0.9, 21.7]);
+        stages.push(("handcart", view, vec![(0., snapshot)], 0.5, Some(12.)));
+
+        let scenery = greyhaven_vale_scenery();
+        let world = WorldScene::new(&scenery);
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            for (name, view, projections, after, hour) in stages {
+                if !name.contains(&only) {
+                    continue;
+                }
+                let start = Instant::now();
+                let mut presentation =
+                    Presentation::new(1, scenery.clone(), Arc::clone(&content), start).unwrap();
+                let mut last = start;
+                let mut shown = start;
+                for (tick, (at, mut snapshot)) in (0_u64..).zip(projections) {
+                    last = start + Duration::from_secs_f32(at);
+                    while shown < last {
+                        let _ = presentation.frame(&world, shown, view);
+                        shown += Duration::from_millis(16);
+                    }
+                    snapshot.tick += tick * 20;
+                    presentation.push(snapshot, last).unwrap();
+                    let _ = presentation.frame(&world, last, view);
+                    shown = last;
+                }
+                let end = last + Duration::from_secs_f32(after);
+                while shown < end {
+                    let _ = presentation.frame(&world, shown, view);
+                    shown += Duration::from_millis(16);
+                }
+                let mut frame = presentation.frame(&world, end, view);
+                if let Some(hour) = hour {
+                    frame.lighting.set_hour(hour);
+                }
+                let size = [1440, 900];
+                let pixels = readback(&frame, view, size, None).await.unwrap();
+                save_png(&directory.join(format!("{name}.png")), &pixels, size);
+                println!("saved {name}.png");
+            }
+        });
+    }
+
     /// A native walk-through for review (#1693): the camera eases through the keys of
     /// `MMORPG_REVIEW_WALK_PATH` (JSON: optional `size`, `fps` and `hour`, and `keys`, each an
     /// `eye` and `target` in metres, its time `at` in seconds and optionally the `hour` from it
