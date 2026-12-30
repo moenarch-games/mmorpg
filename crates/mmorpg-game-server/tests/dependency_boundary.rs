@@ -81,26 +81,32 @@ fn metadata_graph(metadata: &Value) -> Graph {
     graph
 }
 
+fn resolved_graph(target: Option<&str>) -> Graph {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    // Not offline: full metadata resolves every platform's dependencies, and a CI cache
+    // restored for Linux builds lacks Android-only crates such as `android-activity` (#1258).
+    let mut command = Command::new(cargo);
+    command.args(["metadata", "--format-version", "1", "--locked"]);
+    if let Some(target) = target {
+        command.args(["--filter-platform", target]);
+    }
+    let output = command
+        .arg("--manifest-path")
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.toml"))
+        .output()
+        .expect("cargo metadata runs");
+    assert!(
+        output.status.success(),
+        "cargo metadata failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    metadata_graph(&serde_json::from_slice(&output.stdout).expect("metadata is JSON"))
+}
+
 /// The workspace's resolved graph, read once per test binary.
 fn workspace() -> &'static Graph {
     static GRAPH: OnceLock<Graph> = OnceLock::new();
-    GRAPH.get_or_init(|| {
-        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-        let output = Command::new(cargo)
-            // Not offline: full metadata resolves every platform's dependencies, and a CI cache
-            // restored for Linux builds lacks Android-only crates such as `android-activity` (#1258).
-            .args(["metadata", "--format-version", "1", "--locked"])
-            .arg("--manifest-path")
-            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.toml"))
-            .output()
-            .expect("cargo metadata runs");
-        assert!(
-            output.status.success(),
-            "cargo metadata failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        metadata_graph(&serde_json::from_slice(&output.stdout).expect("metadata is JSON"))
-    })
+    GRAPH.get_or_init(|| resolved_graph(None))
 }
 
 /// Every crate a build of `root` links: its normal and build edges, transitively. Test-only
@@ -184,11 +190,13 @@ fn the_local_zone_host_never_links_presentation_or_the_network_runtime() {
             "wasm-bindgen",
         ],
     );
-    // mmorpg-wasm is where presentation joins it, and links no network runtime either.
-    let page = linked(graph, "mmorpg-wasm");
+    // Check the page on its shipping target. The all-platform graph also includes
+    // js-sys's optional Tokio runtime for Emscripten, which the browser never builds.
+    let browser = resolved_graph(Some("wasm32-unknown-unknown"));
+    let page = linked(&browser, "mmorpg-wasm");
     assert!(page.contains(LOCAL_HOST) && page.contains(SCENERY));
     assert_never_links(
-        graph,
+        &browser,
         &["mmorpg-wasm"],
         &[NETWORK_HOST, "game-server", "tokio"],
     );
