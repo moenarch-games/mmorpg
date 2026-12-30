@@ -1323,7 +1323,7 @@ mod tests {
         kit("bow")
     }
 
-    /// The lab's kits are the sandbox's ten, each armed with items alone (#1908): its fighter
+    /// The lab's kits are the sandbox's thirteen, each armed with items alone (#1908): its fighter
     /// holds the fight weapon its items name, with a shield only where the kit carries one.
     #[test]
     fn every_kit_arms_its_fighter_with_items() {
@@ -1341,7 +1341,10 @@ mod tests {
                 "axes",
                 "sword",
                 "dagger",
-                "mace"
+                "mace",
+                "spear",
+                "maul",
+                "greataxe"
             ]
         );
         for &kit in KITS.iter() {

@@ -1069,7 +1069,6 @@ fn a_fresh_fight_raises_no_earlier_strike_event_and_leaves_the_earlier_state_at_
     for (tick, event) in &warden.events {
         let earlier = match *event {
             ZoneEvent::StrikeBegan { .. }
-            | ZoneEvent::StrikeContact { .. }
             | ZoneEvent::StrikeSwept { .. }
             | ZoneEvent::StrikeRewarded { .. }
             | ZoneEvent::SwingBegan { .. }

@@ -49,7 +49,7 @@
       "giver": "Farmer Osric Mill",
       "ender": "Marshal Elden Greywatch",
       "prerequisite": "Stand Your Ground",
-      "text": "Carter Aldo is carrying wares across Fenford. Speak to him on the south bank to start his crossing. Draw the ambushers together, cleave through two with one swing and get his cargo across. Report to Marshal Elden as a defender.",
+      "text": "Carter Aldo is carrying wares across Fenford. Speak to him on the south bank to start his crossing. Draw the ambushers together, cleave through two with one stroke and get his cargo across. Report to Marshal Elden as a defender.",
       "objectives": [
         {"hook": "apprenticeship.cleave"},
         {"crossing": {"npc": "Carter Aldo"}}

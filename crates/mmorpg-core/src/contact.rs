@@ -61,8 +61,8 @@ impl BladeContact {
 }
 
 impl BladeContact {
-    /// The existing presentation record. The replay viewer uses this conversion locally
-    /// without publishing a strike event in a fighter's zone.
+    /// The presentation record the zone announces with the blow; the replay viewer makes the same
+    /// one from a recorded hit.
     #[must_use]
     pub const fn event(
         self,

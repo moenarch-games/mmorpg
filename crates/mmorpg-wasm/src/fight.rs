@@ -377,8 +377,11 @@ mod tests {
                 "dagger",
                 "daggers",
                 "fists",
+                "greataxe",
                 "greatsword",
                 "mace",
+                "maul",
+                "spear",
                 "staff",
                 "sword",
                 "wand"
@@ -388,7 +391,8 @@ mod tests {
         assert_eq!(
             kinds,
             [
-                "axe", "bow", "blade", "blade", "none", "blade", "mace", "staff", "blade", "wand"
+                "axe", "bow", "blade", "blade", "none", "axe", "blade", "mace", "mace", "staff",
+                "staff", "blade", "wand"
             ]
         );
     }

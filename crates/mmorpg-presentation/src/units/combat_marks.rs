@@ -127,6 +127,23 @@ impl Landed {
         add(point, norm(out).map(|v| v * SKIN))
     }
 
+    /// The announced blow as a short path of a blade `thick` metres to each side through the
+    /// contact, for a body drawn with surfaces of its own: from the contact in to the body's
+    /// upright axis at `centre`, carried along the cut.
+    fn path(self, centre: V, thick: f32) -> PlacedTrace {
+        let point = self.point(centre);
+        let axis = [centre[0], point[1], centre[2]];
+        #[allow(clippy::cast_possible_truncation)]
+        let units = |p: V| p.map(|v| (v * 100.).round() as i32);
+        #[allow(clippy::cast_possible_truncation)]
+        PlacedTrace {
+            segments: [-0.08, -0.04, 0., 0.04, 0.08]
+                .map(|along| [point, axis].map(|p| units(add(p, mul(self.cut(), along)))))
+                .into(),
+            radius: (thick * 100.).round() as i32,
+        }
+    }
+
     /// The mark's contact on `record`'s body: at the point, facing out of the body, running along
     /// the cut.
     fn contact(self, record: &mmorpg_core::EntitySnapshot, source: V) -> Contact {
@@ -224,10 +241,39 @@ pub(super) struct Marks {
     training_started: Option<u64>,
     last_tick: Option<u64>,
     environment: Option<StaticContacts>,
+    /// The fresh fighter's weapon line in the last projection, zone units, and its tick.
+    blade: Option<(u64, [[f32; 3]; 2])>,
+    /// Its stroke has left its mark: a unit's or the surroundings', one of either a stroke.
+    marked: bool,
 }
+
+/// How far a weapon's tip travels in a tick of a cut, in units: slower is a guard, a wind-up or a
+/// recovery, which marks nothing it brushes.
+const CUT_UNITS_PER_TICK: f32 = 9.0;
+/// Steps the weapon's path is drawn in between two projections.
+const BLADE_STEPS: u8 = 6;
 
 fn mul(v: V, n: f64) -> V {
     v.map(|a| a * n)
+}
+
+/// What a weapon sweeps from the line `before` to the line `now`: the drawn blade itself, not the
+/// wider path it strikes a body along, so a cut close over the ground leaves no mark there.
+fn blade_path(before: [[f32; 3]; 2], now: [[f32; 3]; 2]) -> PlacedTrace {
+    #[allow(clippy::cast_possible_truncation)]
+    let segment = |share: f32| -> [[i32; 3]; 2] {
+        std::array::from_fn(|end| {
+            std::array::from_fn(|i| {
+                (before[end][i] + (now[end][i] - before[end][i]) * share).round() as i32
+            })
+        })
+    };
+    PlacedTrace {
+        segments: (1..=BLADE_STEPS)
+            .map(|step| segment(f32::from(step) / f32::from(BLADE_STEPS)))
+            .collect(),
+        radius: 2,
+    }
 }
 
 fn metres(p: [i32; 3]) -> V {
@@ -492,7 +538,8 @@ fn against_dummy(
         ) else {
             continue;
         };
-        if best.is_none_or(|(old, _)| hit.gap < old.gap) {
+        // The parts are listed from the outside in: a blade through several marks the outer one.
+        if best.is_none_or(|(old, _)| hit.gap + 0.001 < old.gap) {
             fit_slash(&mut hit, centre, half, surface);
             best = Some((hit, surface));
         }
@@ -580,8 +627,12 @@ impl Marks {
         let Some(source) = snapshot.entities.iter().find(|e| e.entity() == viewer) else {
             return;
         };
+        if content.fight_rules().is_some() {
+            self.observe_fight(snapshot, source, content, scenery, now);
+            return;
+        }
         let item = equipment.and_then(|e| e.item(EquipmentSlot::MainHand));
-        let mut covered = None;
+        let mut covered: Option<(Option<EntityRef>, Swing)> = None;
         let mut contacts = 0;
         let mut checked_environment = false;
         let basic = self
@@ -667,23 +718,16 @@ impl Marks {
                             continue;
                         };
                         let impact = self.unit_contact(
-                            motion,
+                            |body| motion.trace(source, Some(body)),
                             source,
                             record,
                             content,
                             matches!(event, ZoneEvent::Blocked { .. }),
                             landed(snapshot, viewer, target),
                         );
-                        if let Some((mut contact, surface)) = impact {
+                        if let Some(impact) = impact {
                             self.confirmed[contacts - 1] = Some(target);
-                            let pos = super::rendered_on(scenery, record.position).map(f64::from);
-                            contact.point[1] += pos[1] - metres(record.position)[1];
-                            self.admit(
-                                contact,
-                                surface,
-                                Some((target, pos, yaw(record.facing))),
-                                now,
-                            );
+                            self.admit_on(record, impact, scenery, now);
                         }
                     }
                     continue;
@@ -701,9 +745,83 @@ impl Marks {
         self.begin(snapshot, source, equipment);
     }
 
+    /// Marks `record`'s body, which carries the mark along.
+    fn admit_on(
+        &mut self,
+        record: &mmorpg_core::EntitySnapshot,
+        (mut contact, surface): (Contact, Surface),
+        scenery: &Scenery,
+        now: f64,
+    ) {
+        let pos = super::rendered_on(scenery, record.position).map(f64::from);
+        contact.point[1] += pos[1] - metres(record.position)[1];
+        let on = (record.entity(), pos, yaw(record.facing));
+        self.admit(contact, surface, Some(on), now);
+    }
+
+    /// The marks of a fresh fighter (#1896): the zone announces where its blade met a body, and
+    /// its weapon's own line, from one projected pose to the next, marks what surrounds it.
+    fn observe_fight(
+        &mut self,
+        snapshot: &ZoneSnapshot,
+        source: &mmorpg_core::EntitySnapshot,
+        content: &ZoneContent,
+        scenery: &Scenery,
+        now: f64,
+    ) {
+        let viewer = source.entity();
+        let mut poses = snapshot.fight_poses.iter();
+        let body = poses
+            .find(|pose| pose.player == snapshot.viewer_id)
+            .and_then(|pose| pose.skeleton(source));
+        let kit = body
+            .as_ref()
+            .map(|body| &mmorpg_core::fight_rules().kit(body.arms, None).kit.weapon);
+        let (Some(body), Some(weapon)) = (body, kit.filter(|weapon| !weapon.ranged)) else {
+            self.blade = None;
+            return;
+        };
+        let line = body.parts.weapon;
+        let before = self
+            .blade
+            .replace((snapshot.tick, line))
+            .filter(|&(tick, _)| snapshot.tick <= tick + 3)
+            .map_or(line, |(_, line)| line);
+        let path = blade_path(before, line);
+        let struck = snapshot.events.iter().filter_map(|event| match *event {
+            ZoneEvent::StrikeContact { source, target, .. } if source == viewer => Some(target),
+            _ => None,
+        });
+        for (index, target) in struck.take(MAX_CONTACTS).enumerate() {
+            let mut units = snapshot.entities.iter();
+            let Some(record) = units.find(|unit| unit.entity() == target) else {
+                continue;
+            };
+            let Some(at) = landed(snapshot, viewer, target) else {
+                continue;
+            };
+            let path = at.path(metres(record.position), weapon.gear.thick);
+            if let Some(impact) =
+                self.unit_contact(|_| path, source, record, content, false, Some(at))
+            {
+                self.confirmed[index] = Some(target);
+                self.marked = true;
+                self.admit_on(record, impact, scenery, now);
+            }
+        }
+        let far: f32 = (0..3).map(|i| (line[1][i] - before[1][i]).powi(2)).sum();
+        if body.at_rest || far.sqrt() < CUT_UNITS_PER_TICK {
+            self.marked = false;
+        } else if !self.marked {
+            let last = self.marks.back().map(|mark| (mark.id, mark.born));
+            self.environment_contact(&path, content, scenery, now);
+            self.marked = self.marks.back().map(|mark| (mark.id, mark.born)) != last;
+        }
+    }
+
     fn unit_contact(
         &mut self,
-        swing: Swing,
+        trace: impl FnOnce(([i32; 3], [i32; 3])) -> PlacedTrace,
         source: &mmorpg_core::EntitySnapshot,
         record: &mmorpg_core::EntitySnapshot,
         content: &ZoneContent,
@@ -716,7 +834,7 @@ impl Marks {
         let half = template.map_or(PLAYER_HALF_EXTENTS_UNITS, |t| {
             t.body_half_extents(record.facing)
         });
-        let trace = swing.trace(source, Some((record.position, half)));
+        let trace = trace((record.position, half));
         let dummy = content.training_yard().and_then(|yard| {
             yard.dummy_index(record.entity())
                 .map(|index| yard.dummies[index])

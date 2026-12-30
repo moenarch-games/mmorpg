@@ -1520,11 +1520,12 @@ impl ZoneSimulation {
                     let centre = self.world.body(body_id(*unit)).map(|body| body.position());
                     let before = self.fight_hits(player_id).len();
                     self.fight_lands(player_id, kit, mv, token, *unit, now)?;
+                    let landed = self.fight_hits(player_id)[before..]
+                        .iter()
+                        .position(|hit| hit.target == *unit && hit.amount > 0);
+                    // A practice dummy's blow is journaled, never a hit of the fight's account.
                     if let Some(centre) = centre
-                        && let Some(frame) = self.fight_frames.get_mut(&player_id)
-                        && let Some(hit) = frame.hits[before..]
-                            .iter_mut()
-                            .find(|hit| hit.target == *unit && hit.amount > 0)
+                        && (landed.is_some() || self.is_training_dummy(*unit))
                     {
                         // Adjacent samples of the same line give its direction. On the first
                         // sample the contact encoder falls back to the fighter's facing.
@@ -1536,11 +1537,21 @@ impl ZoneSimulation {
                             [0; 3]
                         };
                         let facing = self.players.get(&player_id).map_or(0, |p| p.facing);
-                        hit.contact = Some(crate::BladeContact::from_witness(
+                        let contact = crate::BladeContact::from_witness(
                             centre,
                             facing,
                             (parts.at(touch.capsule, point), travel),
-                        ));
+                        );
+                        if let Some(landed) = landed
+                            && let Some(frame) = self.fight_frames.get_mut(&player_id)
+                        {
+                            frame.hits[before + landed].contact = Some(contact);
+                        }
+                        // Every client marks the blow where the blade met the body (#1817).
+                        self.notify_units(
+                            [Some(source), Some(*unit)],
+                            contact.event(player_id, *unit),
+                        );
                     }
                 }
             }

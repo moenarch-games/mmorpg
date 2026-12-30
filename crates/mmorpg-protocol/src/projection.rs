@@ -2434,6 +2434,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_fighter_receives_loot_without_selecting_the_dead() {
+        mmorpg_greyhaven::install();
         let mut snapshot = loot_fixture_snapshot();
         snapshot.viewer.target = None;
         snapshot.viewer.fight = Some(mmorpg_core::FightBar {

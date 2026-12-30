@@ -5,6 +5,10 @@ use mmorpg_core::{
 };
 use mmorpg_greyhaven::greyhaven_vale;
 
+fn along(yaw: u16, pitch: i16) -> mmorpg_core::FightAim {
+    mmorpg_core::FightAim { yaw, pitch }
+}
+
 #[test]
 fn yard_blades_leave_surface_marks_only_on_contacts() {
     let content = greyhaven_vale::content();
@@ -47,31 +51,32 @@ fn yard_blades_leave_surface_marks_only_on_contacts() {
                 last.unwrap()
             };
         let target = EntityRef::Creature(dummy.id);
-        practice
-            .submit(ZoneCommand::SelectTarget(Some(target)))
-            .unwrap();
-        practice
-            .submit(ZoneCommand::Swing {
-                facing: 16_384,
-                aim: Some(0),
-            })
-            .unwrap();
+        for command in along(16_384, 0).basic_attack() {
+            practice.submit(command).unwrap();
+        }
         advance(&mut practice, &mut marks, &mut frames, 60);
         assert!(
             marks.marks.is_empty(),
-            "the away swing did not touch a surface"
+            "the away swing did not touch a surface: {:?}",
+            marks
+                .marks
+                .iter()
+                .map(|m| (m.surface, m.frame.p, m.born))
+                .collect::<Vec<_>>()
         );
         if index == 0 {
             evidence("miss", &frames, None);
         }
+        // The combo sweeps up from below: it meets the tall dummy on its pole and the armoured one
+        // under its plates.
+        let expected = [Surface::Straw, Surface::Wood, Surface::Straw][index];
+        let aim = along(49_152, 2_000);
+        let press = mmorpg_core::FightInput::Basic;
+        practice
+            .submit(ZoneCommand::Fight { input: press, aim })
+            .unwrap();
         let mut landed = false;
         for _ in 0..5 {
-            practice
-                .submit(ZoneCommand::Swing {
-                    facing: 49_152,
-                    aim: Some(if index == 0 { -2400 } else { 0 }),
-                })
-                .unwrap();
             let result = advance(&mut practice, &mut marks, &mut frames, 60);
             landed |= result.viewer.training.unwrap().log.iter().any(|entry| {
                 use mmorpg_core::training::Outcome;
@@ -83,6 +88,7 @@ fn yard_blades_leave_surface_marks_only_on_contacts() {
             if marks.marks.iter().any(|mark| {
                 mark.attached
                     .is_some_and(|attached| attached.target == target)
+                    && mark.surface == expected
             }) {
                 break;
             }
@@ -94,14 +100,11 @@ fn yard_blades_leave_surface_marks_only_on_contacts() {
             .find(|mark| {
                 mark.attached
                     .is_some_and(|attached| attached.target == target)
+                    && mark.surface == expected
             })
             .unwrap_or_else(|| panic!("no mark for {}", dummy.id.get()));
         assert_eq!(hit.attached.unwrap().target, target);
         assert!(length(hit.frame.p) < 1.4);
-        assert_eq!(
-            hit.surface,
-            [Surface::Straw, Surface::Straw, Surface::Metal][index]
-        );
         let record = frames
             .last()
             .unwrap()
@@ -112,9 +115,9 @@ fn yard_blades_leave_surface_marks_only_on_contacts() {
         let world_normal = qr(qa(1, yaw(record.facing)), qr(hit.frame.q, [0., 0., 1.]));
         assert!(world_normal[0] > 0.99, "{world_normal:?}");
         let y = hit.attached.unwrap().last_position[1] + hit.frame.p[1];
-        // The arc clip's steeper first cut (#1802) meets the second dummy a little lower.
+        // Where the zone says the blade first met each.
         assert!(
-            ([1.18..1.37, 1.36..1.73, 1.29..1.54][index]).contains(&y),
+            ([0.55..0.7, 0.4..0.6, 0.7..0.95][index]).contains(&y),
             "{y}"
         );
         let normal = qr(hit.frame.q, [0., 0., 1.]);
@@ -143,11 +146,11 @@ fn authored_surfaces_receive_the_contact_of_a_real_swing() {
     let content = greyhaven_vale::content();
     let scenery = mmorpg_scenery::greyhaven_vale_scenery();
     for (name, origin, facing, aim, expected) in [
-        ("wood", [2300, 475], 0, -3500, Surface::Wood),
+        ("wood", [2300, 475], 0, 0, Surface::Wood),
         // North of the well, which Greyhaven ground 4 (#1598) moves 7 m east and 4.5 m north to
         // the plaza's east edge, as before.
-        ("stone", [1800, 2325], 0, -3500, Surface::Stone),
-        ("metal", [2450, -510], 0, -4200, Surface::Metal),
+        ("stone", [1800, 2325], 0, 0, Surface::Stone),
+        ("metal", [2450, -510], 0, 0, Surface::Metal),
         ("terrain", [100, 550], 0, -13_653, Surface::Earth),
     ] {
         let zone_id = ZoneId::new(1);
@@ -169,15 +172,9 @@ fn authored_surfaces_receive_the_contact_of_a_real_swing() {
         let mut marks = Marks::default();
         let mut equipment = start.equipment;
         let mut frames = vec![start];
-        zone.apply_command(
-            1,
-            1,
-            ZoneCommand::Swing {
-                facing,
-                aim: Some(aim),
-            },
-        )
-        .unwrap();
+        for (sequence, command) in (1..).zip(along(facing, aim).basic_attack()) {
+            zone.apply_command(1, sequence, command).unwrap();
+        }
         for _ in 0..45 {
             zone.advance_tick().unwrap();
             let snapshot = zone.snapshot_for_player(1).unwrap();
@@ -257,11 +254,11 @@ fn the_confirmed_wolf_contact_follows_its_root_and_expires() {
                 .find(|e| e.entity() == target)
                 .unwrap()
                 .position;
-            let facing =
-                mmorpg_core::trig::yaw_from_vector(to[0] - from[0], to[2] - from[2]).unwrap_or(0);
+            let aim = mmorpg_core::FightAim::between(from, to).unwrap();
             let sequence = frames.last().unwrap().acknowledged_sequence + 1;
-            zone.apply_command(1, sequence, ZoneCommand::Swing { facing, aim: None })
-                .unwrap();
+            for (sequence, command) in (sequence..).zip(aim.basic_attack()) {
+                zone.apply_command(1, sequence, command).unwrap();
+            }
         }
         zone.advance_tick().unwrap();
         let snapshot = zone.snapshot_for_player(1).unwrap();
@@ -295,6 +292,8 @@ fn the_confirmed_wolf_contact_follows_its_root_and_expires() {
         .find(|e| e.entity() == target)
         .unwrap();
     let orientation = qa(1, yaw(record.facing));
+    // The leaning cut may also have scratched the ground, whose mark stays behind.
+    marks.marks.retain(|mark| mark.attached.is_some());
     let mut paint = |marks: &mut Marks, position: V, at| {
         draws.clear();
         marks.draw(
@@ -348,7 +347,10 @@ fn the_confirmed_wolf_contact_follows_its_root_and_expires() {
     }
     let moved = moved.expect("the fighting wolf follows the player");
     let after = paint(&mut marks, moved, born + 1.).unwrap();
-    assert!(length(sub(sub(after, before), sub(moved, root))) < 0.0001);
+    assert!(
+        length(sub(sub(after, before), sub(moved, root))) < 0.0001,
+        "{after:?} {before:?} {moved:?} {root:?}"
+    );
     assert!(paint(&mut marks, moved, born + LIFETIME).is_none());
     assert!(marks.marks.is_empty());
 }

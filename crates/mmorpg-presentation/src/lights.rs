@@ -223,10 +223,15 @@ mod tests {
             .iter()
             .filter(|p| p.kind == mmorpg_scenery::PropKind::Lamp)
             .count();
-        assert!(fires > 0 && lamps > 0, "{lights:?}");
+        // The walk-in tomb at the Barrowdown Ring hangs its own light.
+        let rooms = crate::buildings::WalkIn::all(&scenery)
+            .into_iter()
+            .filter_map(|building| building.light())
+            .count();
+        assert!(fires > 0 && lamps > 0 && rooms > 0, "{lights:?}");
         assert_eq!(
             lights.len(),
-            fires + lamps + 2,
+            fires + lamps + rooms + 2,
             "a lamp post or its lantern post each, the market's and Osk's at Fenford's ford (#1655)"
         );
         let fire = lights.iter().find(|l| l.flicker.is_some()).unwrap();
