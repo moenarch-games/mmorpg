@@ -42,7 +42,7 @@ mmorpg-greyhaven.workspace = true
 # Reads the bot scenario files the physics A/B test replays.
 toml = { version = "=1.2.0", default-features = false, features = ["parse", "serde", "std"] }
 libtest-mimic.workspace = true
-wasm-bindgen = "=0.2.130"
+wasm-bindgen = "=0.2.131"
 
 # One trial per workload, so nextest runs them in parallel (#540).
 [[test]]

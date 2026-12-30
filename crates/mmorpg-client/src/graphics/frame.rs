@@ -601,6 +601,7 @@ pub fn scene(
         camera: Camera {
             eye: Vec3::from(view.eye),
             target: Vec3::from(view.target),
+            up: Vec3::Y,
             fov_y: view.field_of_view_degrees.to_radians(),
             near: mmorpg_client_model::camera::NEAR_PLANE_METRES as f32,
             ev100: light.ev100,
