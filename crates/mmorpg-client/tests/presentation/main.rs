@@ -14,4 +14,5 @@ mod native_presentation_resources;
 mod native_session_camera;
 mod native_world_frame_parity;
 mod presentation;
+mod remote_duel;
 mod streamed_art;
