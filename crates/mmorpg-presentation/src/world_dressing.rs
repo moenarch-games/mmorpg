@@ -262,7 +262,7 @@ pub const GATHERABLE_ENTRIES: [&str; 2] = [
 /// stand at their authored placements ([`kit_placements`]) or take their share of the zone's
 /// mixed inventory ([`MixedPlacements`]), optionally hiding a static-scene stand-in once drawn. `placed-kits.json` registers them once; the native client's build, the WASM host
 /// and the browser all read this one inventory, so adding such a kit is a data change plus
-/// fetching its bundle.
+/// fetching its bundle, or committing it when only this game uses it (`kits/README.md`).
 const PLACED_KITS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/placed-kits.json"));
 
 /// One ordinary placed kit from `placed-kits.json`.

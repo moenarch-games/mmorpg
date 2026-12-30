@@ -547,15 +547,19 @@ fn placed_kits(manifest_dir: &Path, bundles: &mut Bundles) {
         let name = kit["descriptor"]
             .as_str()
             .expect("a kit names its descriptor");
-        // The inventory names the kit by its place under `web/public/`, which the bundle
-        // manifest owns.
-        let kit_name = bundle.rsplit('/').next().expect("a bundle path has a name");
-        assert_eq!(
-            bundles.dest(kit_name),
-            bundle,
-            "placed-kits.json and scripts/bundles.json place {kit_name} differently"
-        );
-        let directory = bundles.dir(kit_name);
+        // The inventory names the kit by its place under `web/public/`: a model of this game's
+        // own is committed there (`kits/README.md`), any other is a bundle the manifest places.
+        let directory = if bundle.starts_with("kits/") {
+            bundles.public.join(bundle)
+        } else {
+            let kit_name = bundle.rsplit('/').next().expect("a bundle path has a name");
+            assert_eq!(
+                bundles.dest(kit_name),
+                bundle,
+                "placed-kits.json and scripts/bundles.json place {kit_name} differently"
+            );
+            bundles.dir(kit_name)
+        };
         streamed_bundle(
             &format!("placed_kit_{index}_bundle.rs"),
             &directory,

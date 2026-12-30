@@ -191,7 +191,7 @@ spurs, so the Outpost to the south sees the closed south wall.
   through the gateway, with a branch to a spoil heap in the north-east corner and a mine cart
   on the line. A hand winch stands over an old shaft on the east rim, and a wooden derrick by
   the south wall reaches over stacked cut blocks. These workings are world
-  dressing in asset-tooling's `greyhaven-workings` kit (`dressing/workings.json`), as is the
+  dressing in the `greyhaven-workings` kit (`dressing/workings.json`), as is the
   ivy on a few cuts (`dressing/hollow-cliffs.json`).
 - **Camp.** The tents, crates, fire, bandits, powder watch and spike pit turned with the
   layout onto the floor. The powder watch keeps its exact spacing. The spike pit is at the

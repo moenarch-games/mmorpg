@@ -11,7 +11,8 @@
     "             published file by file (#866) and each file is refreshed by its digest.",
     "  native     false when the native client does not embed it; build.rs uses every other",
     "             entry and fails on one it never looks up.",
-    "  about      what it is, for people."
+    "  about      what it is, for people.",
+    "Models only this game uses are no release: they are committed in web/public/kits (kits/README.md)."
   ],
   "repository": "moritzbrantner/asset-tooling",
   "bundles": [
@@ -274,12 +275,6 @@
       "dest": "interface/ability-icons",
       "release": "ability-icons",
       "about": "The ability icons both action bars show (#1968, asset-tooling#1295), named by ability ID, for every ability but the four painted Warden ones. File by file, because its archive also holds 24 MB of raw pixels."
-    },
-    {
-      "dest": "scenery/greyhaven-workings.kit",
-      "release": "greyhaven-workings",
-      "archive": "greyhaven-workings.kit",
-      "about": "The workings of Greyhaven (asset-tooling docs/greyhaven-workings.md): traps, what breaks and its pieces, practice targets, the merchant's handcart, the mill's hoist, Ice Walls and Earth Pillars, the quarry, camps, stockades, watchtowers and wheat."
     },
     {
       "dest": "scenery/greyhaven-marsh-plants.kit",

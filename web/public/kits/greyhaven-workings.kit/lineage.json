@@ -1,0 +1,26 @@
+{
+  "release": "greyhaven-workings",
+  "descriptor": {
+    "schemaVersion": 1,
+    "kind": "greyhaven-workings-descriptor",
+    "mediaType": "application/json",
+    "sha256": "4f55e8e5f1746b108520459b5688c51fb4c0398ca23627812bb2bc9238dd2c07",
+    "byteLength": 47597,
+    "metadata": {}
+  },
+  "blenderVersion": "5.3.0",
+  "recipe": {
+    "adapters/blender/greyhaven_workings.py": "f0fd0b888ce9e754c50d3e429faca7941450a17060b56f4d87298c2423948dff",
+    "adapters/blender/greyhaven_workings_pieces.py": "b4707178b5cba2c8866b6b95d8334cf992eac5527edd89031d046345fb8142cb",
+    "adapters/blender/greyhaven_workings_shapes.py": "4a8f20afdf5beced0528cb04bf5e9fbf8ab1ea18f22ad8f5f889f358951e1b16",
+    "adapters/blender/crypt_halls.py": "bee5a1e6b4004bdf1ec48cee3149e247da34c953f9de1d075b0bdbb9267288f9",
+    "adapters/blender/crypt_undead.py": "d2970b5ece3d96a759e7883e0e62cc52e6c7f996c5b9159ea34d2345624d8579"
+  },
+  "sources": {
+    "planks": "04191d71093db79b378b6b16d0f7c51560294cfd8b7c15d20456d154eb5811d7",
+    "bark": "285051e34826ace29f4ab438ad35cc1201b2aae0a6157a5f3c0bf6667bbc539e",
+    "rock": "c66de7f7b48ef1ba542c17af780787ca6d43da2160a46ff3544dd9fcdf65ca30",
+    "rockHeight": "e8ef6d94411f6b8396425426c08d9848feb0c81ac29c4a6acae28342786f17a1",
+    "mud": "5c735b1df784ab1990f4e209c55d27fa4e7a19508e40484ed5aa783266783726"
+  }
+}

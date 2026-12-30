@@ -1,4 +1,4 @@
-//! The moving pieces of asset-tooling's `greyhaven-workings` kit: traps, breakables and what they
+//! The moving pieces of the `greyhaven-workings` kit: traps, breakables and what they
 //! break into, the practice targets' roundel and plate, the merchant's handcart, loads set down,
 //! what mages raise, the mill's hoist, the boards of buildings that break and what Rogues throw.
 //!

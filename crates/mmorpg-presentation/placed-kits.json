@@ -295,7 +295,7 @@
     },
     {
       "name": "workings",
-      "bundle": "scenery/greyhaven-workings.kit",
+      "bundle": "kits/greyhaven-workings.kit",
       "descriptor": "greyhaven-workings-descriptor",
       "about": "Camps, stockades, watchtowers, the Redbrand quarry's line and cranes, a jetty, graves and standing wheat; the kit's moving pieces (traps, breakables, what mages raise) are the unit presenter's (units::workings).",
       "standIn": "Workings",

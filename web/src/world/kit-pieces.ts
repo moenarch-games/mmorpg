@@ -7,14 +7,14 @@ import { retainedBundle } from "./zone-lifecycle";
 export type PresentedPiece = { entry: number; fade: number; model: Float32Array };
 
 /** Where `scripts/fetch-bundles.sh` puts the kit; its still pieces are an ordinary placed kit (`placed-kit.ts`). */
-const BUNDLE = `${import.meta.env.BASE_URL}scenery/greyhaven-workings.kit/`;
+const BUNDLE = `${import.meta.env.BASE_URL}kits/greyhaven-workings.kit/`;
 /** Most pieces of one entry drawn at once. A piece beyond it is left out: debris (16 in view) and boards stay well below. */
 const MOST = 32;
 /** How many of the kit's files load at once. */
 const CONCURRENCY = 6;
 
 /**
- * The moving pieces of asset-tooling's `greyhaven-workings` kit, drawn where the shared Rust presenter places them
+ * The moving pieces of the `greyhaven-workings` kit, drawn where the shared Rust presenter places them
  * (`mmorpg_presentation::units::workings`), as the native client does: traps, crates and barrels and what they break
  * into, practice targets, the merchant's handcart, Ice Walls and Earth Pillars, what is thrown or set down. Each entry
  * is one instanced mesh per primitive. Until the bundle loads, or if it fails, the presenter draws plain boxes.
