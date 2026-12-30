@@ -144,6 +144,13 @@ fn sources() -> &'static [Source] {
     static ALL: OnceLock<Vec<Source>> = OnceLock::new();
     static SETTLEMENT: LazyLock<Vec<&str>> =
         LazyLock::new(mmorpg_presentation::settlement_props::entries);
+    // The workings kit's moving pieces, which the unit presenter places.
+    static MOVING: LazyLock<Vec<&str>> = LazyLock::new(|| {
+        mmorpg_presentation::units::workings::ENTRIES
+            .iter()
+            .map(|row| row.key)
+            .collect()
+    });
     ALL.get_or_init(|| {
         let kits = mmorpg_presentation::world_dressing::placed_kits();
         assert_eq!(
@@ -201,6 +208,17 @@ fn sources() -> &'static [Source] {
                     descriptor: embedded.descriptor,
                 }),
         )
+        .chain(
+            kits.iter()
+                .zip(placed_kits::KITS)
+                .filter(|(kit, _)| kit.owns(MOVING[0]))
+                .map(|(_, embedded)| Source {
+                    keys: &MOVING,
+                    entries: embedded.entries,
+                    files: embedded.files,
+                    descriptor: embedded.descriptor,
+                }),
+        )
         .collect()
     })
 }
@@ -223,6 +241,25 @@ pub fn kit_entry(key: &str) -> Option<usize> {
     kit_entries()
         .position(|(entry, _, _)| entry == key)
         .map(|index| bundled + index)
+}
+
+/// The library index of each moving piece of the workings kit, by
+/// `mmorpg_presentation::units::workings::Entry::index`.
+#[must_use]
+pub fn moving_pieces() -> &'static [usize] {
+    static PIECES: LazyLock<Vec<usize>> = LazyLock::new(|| {
+        let library = entries();
+        mmorpg_presentation::units::workings::ENTRIES
+            .iter()
+            .map(|row| {
+                library
+                    .iter()
+                    .position(|entry| *entry == row.key)
+                    .expect("the workings kit has every moving piece")
+            })
+            .collect()
+    });
+    &PIECES
 }
 
 /// Every entry's levels of detail from the embedded descriptors.

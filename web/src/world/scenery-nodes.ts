@@ -42,7 +42,7 @@ export type StaticSceneContent = {
   /** The scenery's point lights at a cosmetic clock, eight floats each (#600). */
   staticSceneInterior(viewer: Float64Array): number;
   staticScenePointLights(seconds: number, animate: boolean): Float32Array;
-  staticSceneShown(viewer: Float64Array, outpostKit: boolean, settlementProps: boolean, fortressKit: boolean): Uint8Array;
+  staticSceneShown(viewer: Float64Array, outpostKit: boolean, settlementProps: boolean, fortressKit: boolean, workingsKit: boolean): Uint8Array;
   surfaceY(x: number, z: number): number;
   /** Greyhaven's grass species (#1760, `grassSpecies`): JSON, an array of three-lighting's `GrassSpeciesParams`. */
   grassSpecies?(): string;
@@ -73,8 +73,8 @@ export type TerrainStreamSource = Wasm.TerrainStream;
  * bundle, so their stand-ins wait for it, #1011), the climbing kit's ladders and ropes (#621) and the Battle
  * Royale fortress kit (#591).
  */
-export type DrawnKits = { outpost: boolean; settlementProps: boolean; nature: boolean; limestone: boolean; climbing: boolean; crag: boolean; fortress: boolean };
-const NO_KITS: DrawnKits = { outpost: false, settlementProps: false, nature: false, limestone: false, climbing: false, crag: false, fortress: false };
+export type DrawnKits = { outpost: boolean; settlementProps: boolean; nature: boolean; limestone: boolean; climbing: boolean; crag: boolean; workings: boolean; fortress: boolean };
+const NO_KITS: DrawnKits = { outpost: false, settlementProps: false, nature: false, limestone: false, climbing: false, crag: false, workings: false, fortress: false };
 type FallbackKit = keyof DrawnKits;
 
 /** `fallback`: the kit whose procedural stand-in the group is, hidden while the client draws that kit. */
@@ -372,7 +372,7 @@ export function buildSceneryScene(scenery: Scenery, content: StaticSceneContent,
     motion: (seconds, animate) => content.staticSceneMotion(seconds, animate),
     interior: (viewer) => content.staticSceneInterior(Float64Array.from(viewer)),
     pointLights: (seconds, animate) => content.staticScenePointLights(seconds, animate),
-    shown: (viewer, kits) => content.staticSceneShown(Float64Array.from(viewer ?? []), kits.outpost, kits.settlementProps, kits.fortress),
+    shown: (viewer, kits) => content.staticSceneShown(Float64Array.from(viewer ?? []), kits.outpost, kits.settlementProps, kits.fortress, kits.workings),
     stats: {
       staticNodes: batches.length + surfaces.length + cutaways.length + instanceBatches.length,
       staticVertices: layout.geometries.reduce((sum, entry) => sum + entry.vertexCount, 0),

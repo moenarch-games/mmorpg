@@ -66,7 +66,7 @@ const BEFORE_NATURE: [&str; 7] = [
 ];
 
 /// The remaining dressing files, after the nature placements in placement order.
-const AFTER_NATURE: [&str; 17] = [
+const AFTER_NATURE: [&str; 18] = [
     // The remaining procedural barrels, crates, carts, signposts, lamps, waystones and fences
     // as settlement props over their colliders, composed offline by
     // `examples/export-prop-dressing.rs`.
@@ -172,7 +172,32 @@ const AFTER_NATURE: [&str; 17] = [
         env!("CARGO_MANIFEST_DIR"),
         "/../../content/greyhaven/dressing/cathedral-forest.json"
     )),
+    WORKINGS,
 ];
+
+/// The camps, stockades, watchtowers, quarry, jetty, graves, fields and reeds in the
+/// `greyhaven-workings` and `greyhaven-marsh-plants` kits, and the last block-built houses, barns
+/// and windmills in the kits that draw the others, composed offline by
+/// `examples/export-workings-dressing.rs`.
+const WORKINGS: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../content/greyhaven/dressing/workings.json"
+));
+
+/// Whether collider `id` keeps colliding as its prop's procedural shapes though the workings'
+/// dressing stands over it: that art keeps to those shapes, and the collision generator
+/// (`content/greyhaven/authoring/collision.py`) still reads them.
+#[must_use]
+pub fn keeps_drawn_shape(id: u32) -> bool {
+    static OVER: LazyLock<BTreeSet<u32>> = LazyLock::new(|| {
+        parse(&[WORKINGS])
+            .expect("the workings' dressing is valid")
+            .into_iter()
+            .filter_map(|placed| placed.fallback_collider)
+            .collect()
+    });
+    OVER.contains(&id)
+}
 
 fn greyhaven_sources(nature: &str) -> Vec<&str> {
     let mut sources: Vec<&str> = BEFORE_NATURE
@@ -209,7 +234,7 @@ fn refinement_changes(mut placements: Vec<Placed>) -> Vec<Placed> {
 
 /// Every kit that draws dressing, by its asset keys' prefix, with the static-scene fallback
 /// ([`Kit`]) it hides while drawn, if it has one.
-pub const KITS: [(&str, Option<Kit>); 10] = [
+pub const KITS: [(&str, Option<Kit>); 11] = [
     ("greyhaven.nature.", Some(Kit::Nature)),
     ("limestone-rocks.kit.", Some(Kit::Limestone)),
     ("crag.kit.", Some(Kit::Crag)),
@@ -222,6 +247,8 @@ pub const KITS: [(&str, Option<Kit>); 10] = [
     ("river-stones.kit.", None),
     // The basin's ore veins (#917) stand on their own generated colliders.
     ("gatherables.kit.", None),
+    // Camps, stockades, watchtowers, the quarry and what breaks or hurts.
+    ("greyhaven-workings.kit.", Some(Kit::Workings)),
 ];
 
 /// The gatherables kit's placed entries (asset-tooling#763): an ore vein and its spent look,

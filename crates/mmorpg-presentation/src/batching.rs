@@ -141,7 +141,7 @@ pub fn material(c: u32, glow: bool) -> Material {
     }
 }
 pub fn emissive(c: u32) -> bool {
-    [0x7fe6ff, 0xffd98a, 0xf2c46a, 0xff8a2a, 0xffe27a].contains(&c)
+    [0x7fe6ff, 0xffd98a, 0xf2c46a, 0xff8a2a, 0xffb03a, 0xffe27a].contains(&c)
 }
 impl Batcher {
     pub fn global(&mut self, name: &str, c: u32) -> &mut Geometry {
@@ -351,6 +351,7 @@ fn fallback_name(kit: Option<Kit>) -> &'static str {
         Some(Kit::Limestone) => ":fallback-limestone",
         Some(Kit::Climbing) => ":fallback-climbing",
         Some(Kit::Crag) => ":fallback-crag",
+        Some(Kit::Workings) => ":fallback-workings",
         // Graybox fallbacks are animated parts (`Motion::Fallback`), never batched.
         Some(Kit::Graybox(_)) => ":fallback-graybox",
     }

@@ -1,44 +1,47 @@
-//! World traps (#300) in both clients: stand-in shapes for the plate, its rocks, the swinging
-//! blades and the spike pit, placed from content and the projection's tick. A blade's pose and
-//! a rock's fall are the zone's own functions (`Blade::pose_at`, `Rockfall::rock_at`), and only a
-//! fired trap's age comes from the projection, so nothing here is simulated.
-use std::f64::consts::SQRT_2;
+//! World traps (#300) in both clients: the pressure plate and its rocks, the swinging blades and
+//! the spike pit as the `greyhaven-workings` kit's pieces ([`super::workings`]), placed from
+//! content and the projection's tick. A blade's pose and a rock's fall are the zone's own
+//! functions (`Blade::pose_at`, `Rockfall::rock_at`), and only a fired trap's age comes from the
+//! projection, so nothing here is simulated. What hurts is what is drawn: the blades fill the
+//! head's box and the stakes stand in the spikes' volume.
+use std::f64::consts::{FRAC_PI_2, PI};
 
-use mmorpg_core::{Blade, Rockfall, Trap, TrapEffect, TrapTrigger, TriggerVolume, ZoneSnapshot};
-
-use super::UnitPresenter;
-use super::kit::{Frame, IQ, Primitive, from_axes};
-use crate::{
-    Draw,
-    geometry::{V, cross, metres, metres_of},
+use mmorpg_core::{
+    Blade, Rockfall, TICK_HZ, Trap, TrapEffect, TrapTrigger, TriggerVolume, ZoneSnapshot,
 };
+
+use super::kit::{Frame, IQ, child, from_axes, qa, qm};
+use super::workings::{self, Pieces};
+use super::{UnitFrame, UnitPresenter, rendered_on};
+use crate::geometry::{V, cross, metres};
 
 /// Traps within this range (metres) of the viewer are drawn.
 const DRAW_RANGE_METRES: f64 = 90.;
-
-const PLATE_BASE: u32 = 0x3a342c;
-const PLATE: u32 = 0xa8822f;
-const PLATE_FIRED: u32 = 0x5c5240;
-const ROCK: u32 = 0x76716a;
-const ARM: u32 = 0x4d4b48;
-const HEAD: u32 = 0xc8ccd2;
-const PIT_FLOOR: u32 = 0x1c1a18;
-const PIT_RIM: u32 = 0x8b8173;
-const SPIKE: u32 = 0x6d6f73;
+/// An armed plate's middle above the floor, and a spent one's, sunk into its kerb (metres).
+const PLATE_ARMED: f64 = 0.035;
+const PLATE_SPENT: f64 = 0.004;
+/// How long a plate takes to sink, and before it re-arms to rise again (seconds).
+const PLATE_SINKS_SECONDS: f64 = 0.12;
+const PLATE_RISES_SECONDS: f64 = 1.;
+/// The rocks' cradle: where its two leaves are hinged off its middle (metres).
+const LEAF_HINGE: f64 = 0.68;
 
 impl UnitPresenter {
     /// Draws every world trap near the viewer (`viewer` is its feet, metres).
     pub(super) fn traps(
         &mut self,
-        draws: &mut Vec<Draw>,
+        out: &mut UnitFrame,
         snapshot: &ZoneSnapshot,
         viewer: Option<V>,
     ) {
         let content = std::sync::Arc::clone(&self.content);
+        let scenery = std::sync::Arc::clone(&self.scenery);
+        let at = |units: [i32; 3]| rendered_on(&scenery, units).map(f64::from);
+        let mut pieces = self.pieces(out);
         for trap in content.traps() {
             let [x, z] = trap.anchor();
-            if let Some(at) = viewer {
-                let (dx, dz) = (at[0] - metres(x), at[2] - metres(z));
+            if let Some(from) = viewer {
+                let (dx, dz) = (from[0] - metres(x), from[2] - metres(z));
                 if dx.hypot(dz) > DRAW_RANGE_METRES {
                     continue;
                 }
@@ -48,168 +51,179 @@ impl UnitPresenter {
                 .iter()
                 .find(|view| view.id == trap.id)
                 .map(|view| u32::from(view.age));
-            self.draw_plate(draws, trap, age);
+            plate(&mut pieces, trap, age, at);
             match &trap.effect {
-                TrapEffect::Rockfall(fall) => self.draw_rocks(draws, trap, fall, age),
-                TrapEffect::Blade(blade) => self.draw_blade(draws, trap, blade, snapshot.tick),
-                TrapEffect::Spikes(volume) => self.draw_spikes(draws, trap, *volume),
+                TrapEffect::Rockfall(fall) => rocks(&mut pieces, trap, fall, age, at),
+                TrapEffect::Blade(swing) => blade(&mut pieces, trap, swing, snapshot.tick, at),
+                TrapEffect::Spikes(volume) => spikes(&mut pieces, trap, *volume, at),
             }
         }
     }
+}
 
-    /// A pressure plate: a dark base and a brass top that dips and dulls once it fired.
-    fn draw_plate(&mut self, draws: &mut Vec<Draw>, trap: &Trap, age: Option<u32>) {
-        let TrapTrigger::Pressure { plate, .. } = trap.trigger else {
-            return;
-        };
-        let (cx, cz) = (f64::from(plate.centre[0]), f64::from(plate.centre[1]));
-        let centre = self.rendered([plate.centre[0], plate.floor, plate.centre[1]]);
-        let (width, depth) = (metres(plate.half[0]) * 2., metres(plate.half[1]) * 2.);
-        draws.push(self.resources.primitive(
-            format!("trap-{}-plate-base", trap.id.get()),
-            Primitive::Box([width + 0.2, 0.04, depth + 0.2]),
-            PLATE_BASE,
-            Frame {
-                p: [metres_of(cx), f64::from(centre[1]) + 0.02, metres_of(cz)],
-                q: IQ,
-            },
-        ));
-        let (lift, color) = if age.is_some() {
-            (0.03, PLATE_FIRED)
-        } else {
-            (0.06, PLATE)
-        };
-        draws.push(self.resources.primitive(
-            format!("trap-{}-plate", trap.id.get()),
-            Primitive::Box([width, 0.05, depth]),
-            color,
-            Frame {
-                p: [metres_of(cx), f64::from(centre[1]) + lift, metres_of(cz)],
-                q: IQ,
-            },
-        ));
-    }
-
-    /// Rocks wait at the top (they are the plate's other tell), fall and lie as rubble.
-    fn draw_rocks(
-        &mut self,
-        draws: &mut Vec<Draw>,
-        trap: &Trap,
-        fall: &Rockfall,
-        age: Option<u32>,
-    ) {
-        let radius = metres(fall.radius);
-        for (index, rock) in fall.rocks.iter().enumerate() {
-            let pose = fall.rock_at(rock, age.unwrap_or(0));
-            if pose.cleared {
-                continue;
-            }
-            let [x, y, z] = self.rendered(pose.centre).map(f64::from);
-            draws.push(self.resources.primitive(
-                format!("trap-{}-rock-{index}", trap.id.get()),
-                Primitive::Ball(radius),
-                ROCK,
-                Frame {
-                    p: [x, y, z],
-                    q: IQ,
-                },
-            ));
+/// Seconds until a plate fired `age` ticks ago is armed again.
+fn rearms_in(trap: &Trap, age: u32) -> f64 {
+    match trap.trigger {
+        TrapTrigger::Pressure { rearm_ticks, .. } => {
+            f64::from(rearm_ticks.saturating_sub(age)) / f64::from(TICK_HZ)
         }
+        TrapTrigger::Live => 0.,
     }
+}
 
-    /// A blade at the projection's tick: an iron arm from the pivot to a steel head.
-    fn draw_blade(&mut self, draws: &mut Vec<Draw>, trap: &Trap, blade: &Blade, tick: u64) {
-        let pose = blade.pose_at(tick);
-        let id = trap.id.get();
-        // The head and the arm are placed by the zone's pose, relief added like every unit.
-        #[allow(clippy::cast_possible_truncation)]
-        let head = self.rendered(pose.head.map(|axis| axis.round() as i32));
-        let head = head.map(f64::from);
-        let frame = Frame {
-            p: head,
-            q: {
-                let down = [-pose.arm[0], -pose.arm[1], -pose.arm[2]];
-                from_axes(pose.across, down, cross(pose.across, down))
-            },
-        };
-        let half = blade.half_extents.map(f64::from);
-        let size = [
-            metres_of(half[0]) * 2.,
-            metres_of(half[1]) * 2.,
-            metres_of(half[2]) * 2.,
-        ];
-        draws.push(self.resources.primitive(
-            format!("trap-{id}-head"),
-            Primitive::Box(size),
-            HEAD,
-            frame,
-        ));
-        let reach = metres(blade.arm);
-        let mid = [
-            head[0] - pose.arm[0] * reach / 2.,
-            head[1] - pose.arm[1] * reach / 2.,
-            head[2] - pose.arm[2] * reach / 2.,
-        ];
-        draws.push(self.resources.primitive(
-            format!("trap-{id}-arm"),
-            Primitive::Box([0.1, reach, 0.1]),
-            ARM,
-            Frame { p: mid, q: frame.q },
-        ));
-    }
+/// A pressure plate in its kerb: it stands proud while armed, sinks as it fires, lies flush while
+/// spent and rises again over its last second.
+fn plate(pieces: &mut Pieces<'_>, trap: &Trap, age: Option<u32>, at: impl Fn([i32; 3]) -> V) {
+    let TrapTrigger::Pressure { plate, .. } = trap.trigger else {
+        return;
+    };
+    let id = trap.id.get();
+    let floor = at([plate.centre[0], plate.floor, plate.centre[1]]);
+    let scale = [metres(plate.half[0]) / 0.7, 1., metres(plate.half[1]) / 0.7];
+    let sunk = age.map_or(0., |age| {
+        let since = f64::from(age) / f64::from(TICK_HZ);
+        (since / PLATE_SINKS_SECONDS)
+            .min(rearms_in(trap, age) / PLATE_RISES_SECONDS)
+            .clamp(0., 1.)
+    });
+    pieces.scaled(
+        || format!("trap-{id}-plate-base"),
+        workings::PLATE_FRAME,
+        Frame { p: floor, q: IQ },
+        scale,
+        1.,
+    );
+    let height = PLATE_ARMED + (PLATE_SPENT - PLATE_ARMED) * sunk;
+    pieces.scaled(
+        || format!("trap-{id}-plate"),
+        workings::PRESSURE_PLATE,
+        Frame {
+            p: [floor[0], floor[1] + height, floor[2]],
+            q: IQ,
+        },
+        scale,
+        1.,
+    );
+}
 
-    /// A spike pit: a dark floor edged with stones, and a grid of iron spikes (nothing hidden).
-    fn draw_spikes(&mut self, draws: &mut Vec<Draw>, trap: &Trap, volume: TriggerVolume) {
-        let id = trap.id.get();
-        let centre = self.rendered([volume.centre[0], volume.floor, volume.centre[1]]);
-        let [x, y, z] = centre.map(f64::from);
-        let (hw, hd) = (metres(volume.half[0]), metres(volume.half[1]));
-        draws.push(self.resources.primitive(
-            format!("trap-{id}-floor"),
-            Primitive::Box([2. * hw, 0.04, 2. * hd]),
-            PIT_FLOOR,
-            Frame {
-                p: [x, y + 0.03, z],
-                q: IQ,
-            },
-        ));
-        let rim = 0.18;
-        for (part, (dx, dz, w, d)) in [
-            (hw + rim / 2., 0., rim, 2. * hd + 2. * rim),
-            (-hw - rim / 2., 0., rim, 2. * hd + 2. * rim),
-            (0., hd + rim / 2., 2. * hw, rim),
-            (0., -hd - rim / 2., 2. * hw, rim),
-        ]
+/// Rocks wait in a cradle under the roof (they are the plate's other tell). Its two leaves drop
+/// open, the rocks tumble down and lie as rubble, and it shuts before the plate re-arms.
+fn rocks(
+    pieces: &mut Pieces<'_>,
+    trap: &Trap,
+    fall: &Rockfall,
+    age: Option<u32>,
+    at: impl Fn([i32; 3]) -> V,
+) {
+    let id = trap.id.get();
+    let radius = metres(fall.radius);
+    let shapes = [
+        workings::FALL_ROCK_A,
+        workings::FALL_ROCK_B,
+        workings::FALL_ROCK_C,
+    ];
+    let count = i32::try_from(fall.rocks.len()).unwrap_or(1).max(1);
+    let middle =
+        [0, 1].map(|axis| fall.rocks.iter().map(|rock| rock.at[axis]).sum::<i32>() / count);
+    let hung = at([middle[0], fall.start_y - fall.radius, middle[1]]);
+    let cradle = Frame { p: hung, q: IQ };
+    let open = age.map_or(0., |age| {
+        let since = f64::from(age) / f64::from(TICK_HZ);
+        let dropped = 1. - (-since * 5.).exp() * (since * 11.).cos();
+        (dropped * rearms_in(trap, age).clamp(0., 1.)).clamp(0., 1.25)
+    });
+    pieces.put(
+        || format!("trap-{id}-cradle"),
+        workings::ROCK_CRADLE,
+        cradle,
+    );
+    for (leaf, (x, turn)) in [(-LEAF_HINGE, 0.), (LEAF_HINGE, PI)]
         .into_iter()
         .enumerate()
-        {
-            draws.push(self.resources.primitive(
-                format!("trap-{id}-rim-{part}"),
-                Primitive::Box([w, 0.14, d]),
-                PIT_RIM,
-                Frame {
-                    p: [x + dx, y + 0.07, z + dz],
-                    q: IQ,
-                },
-            ));
-        }
-        let spacing = 0.45;
-        let (columns, rows) = ((hw / spacing).floor() as i32, (hd / spacing).floor() as i32);
-        let mut index = 0;
-        for column in -columns..=columns {
-            for row in -rows..=rows {
-                let (sx, sz) = (f64::from(column) * spacing, f64::from(row) * spacing);
-                draws.push(self.resources.primitive(
-                    format!("trap-{id}-spike-{index}"),
-                    Primitive::Box([0.1 / SQRT_2, 0.42, 0.1 / SQRT_2]),
-                    SPIKE,
-                    Frame {
-                        p: [x + sx, y + 0.21, z + sz],
-                        q: IQ,
-                    },
-                ));
-                index += 1;
-            }
-        }
+    {
+        pieces.put(
+            || format!("trap-{id}-leaf-{leaf}"),
+            workings::CRADLE_LEAF,
+            child(
+                cradle,
+                [x, 0., 0.],
+                qm(qa(1, turn), qa(2, -open * FRAC_PI_2)),
+            ),
+        );
     }
+    for (index, rock) in fall.rocks.iter().enumerate() {
+        let age = age.unwrap_or(0);
+        let pose = fall.rock_at(rock, age);
+        if pose.cleared {
+            continue;
+        }
+        // It turns as it falls and stops where it lands.
+        let falls = age
+            .min(fall.landing_age(rock))
+            .saturating_sub(u32::from(rock.delay));
+        let spin = f64::from(falls) * 0.055;
+        #[allow(clippy::cast_precision_loss)]
+        let first = index as f64 * 1.9;
+        pieces.scaled(
+            || format!("trap-{id}-rock-{index}"),
+            shapes[index % shapes.len()],
+            Frame {
+                p: at(pose.centre),
+                q: qm(qa(1, first), qm(qa(index % 2 * 2, spin), qa(2, first))),
+            },
+            [radius / 0.25; 3],
+            1.,
+        );
+    }
+}
+
+/// A blade at the projection's tick, hung from its oak beam: the whole pendulum turns about the
+/// pivot, its head where the zone has it.
+fn blade(
+    pieces: &mut Pieces<'_>,
+    trap: &Trap,
+    blade: &Blade,
+    tick: u64,
+    at: impl Fn([i32; 3]) -> V,
+) {
+    let pose = blade.pose_at(tick);
+    let id = trap.id.get();
+    let pivot = at(blade.pivot);
+    let up = pose.arm.map(|axis| -axis);
+    let hinge = pose.hinge;
+    pieces.put(
+        || format!("trap-{id}-mount"),
+        workings::BLADE_MOUNT,
+        Frame {
+            p: pivot,
+            q: from_axes(hinge, [0., 1., 0.], cross(hinge, [0., 1., 0.])),
+        },
+    );
+    // The kit's pendulum is 2.8 m long with a head of 0.2 × 0.6 × 0.7 m half extents.
+    let [across, along, wide] = blade.half_extents.map(metres);
+    let reach = metres(blade.arm);
+    pieces.scaled(
+        || format!("trap-{id}-head"),
+        workings::SWING_BLADE,
+        Frame {
+            p: pivot,
+            q: from_axes(hinge, up, cross(hinge, up)),
+        },
+        [wide / 0.7, (reach + along) / 3.4, across / 0.2],
+        1.,
+    );
+}
+
+/// A spike pit: stakes in dug earth inside a kerb of stones, as wide as the ground that hurts.
+fn spikes(pieces: &mut Pieces<'_>, trap: &Trap, volume: TriggerVolume, at: impl Fn([i32; 3]) -> V) {
+    pieces.scaled(
+        || format!("trap-{}-spikes", trap.id.get()),
+        workings::SPIKE_PIT,
+        Frame {
+            p: at([volume.centre[0], volume.floor, volume.centre[1]]),
+            q: IQ,
+        },
+        [metres(volume.half[0]) / 1.5, 1., metres(volume.half[1])],
+        1.,
+    );
 }

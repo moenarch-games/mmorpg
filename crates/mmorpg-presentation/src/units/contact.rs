@@ -54,6 +54,10 @@ pub fn hitstop_seconds(weight: f32) -> f32 {
     light + (heavy - light) * weight.clamp(0., 1.)
 }
 
+/// How long a practice target rocks after a blow (seconds), and how far a heavy one leans it.
+pub const SWAY_SECONDS: f64 = 1.6;
+const SWAY_RADIANS: f64 = 0.55;
+
 /// A confirmed blow being shown: when it landed, how heavy it was and which way it pushed
 /// (unit horizontal `[x, z]`, from the attacker toward the victim).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -74,6 +78,31 @@ impl Impact {
     #[must_use]
     pub fn live(self, now: f64) -> bool {
         now < self.started + f64::from(self.hitstop()) + feedback().settle_seconds
+    }
+
+    /// Whether a practice target still rocks from it at `now` ([`Self::sway`]).
+    #[must_use]
+    pub fn sways(self, now: f64) -> bool {
+        now < self.started + SWAY_SECONDS
+    }
+
+    /// How a practice target rocks from the blow at `now`: a turn about its foot, away from the
+    /// striker and back, dying down over [`SWAY_SECONDS`].
+    #[must_use]
+    pub fn sway(self, now: f64) -> [f64; 4] {
+        let age = now - self.started;
+        if !(0. ..SWAY_SECONDS).contains(&age) {
+            return [0., 0., 0., 1.];
+        }
+        let left = 1. - age / SWAY_SECONDS;
+        let lean = SWAY_RADIANS
+            * f64::from(0.4 + 0.6 * self.weight)
+            * left
+            * (-2.2 * age).exp()
+            * (age * 11.).sin();
+        // About the level axis across the blow: the top goes the way it was pushed.
+        let (sin, cos) = (lean / 2.).sin_cos();
+        [self.away[1] * sin, 0., -self.away[0] * sin, cos]
     }
 
     /// How far out the kick and the recoil are at `now`, 0 to 1: they snap out on contact,

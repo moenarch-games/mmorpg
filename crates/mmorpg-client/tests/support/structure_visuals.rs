@@ -36,7 +36,7 @@ fn replicated_structure_stages_change_native_pixels() {
                     stage,
                 })
                 .collect();
-            let shared = presenter.frame(&views, index as f64 * 3.0, None, false);
+            let shared = presenter.stand_ins(&views, index as f64 * 3.0, None, false);
             let mut frame = world.frame(0.0, false, view.eye, None);
             frame
                 .draws

@@ -47,7 +47,7 @@ function arenaScenery(presentation: ArenaPresentation): SceneryProvider {
       // The arena has no campfires or lamps.
       staticSceneInterior: () => 0,
       staticScenePointLights: () => emptyMotion,
-      staticSceneShown: (viewer, _outpost, _settlement, fortress) => presentation.staticSceneShown(viewer, fortress),
+      staticSceneShown: (viewer, _outpost, _settlement, fortress, _workings) => presentation.staticSceneShown(viewer, fortress),
       surfaceY: () => 0,
       terrainStream: () => presentation.terrainStream(),
       groupStream: () => presentation.groupStream(),

@@ -58,7 +58,9 @@ export class WorldPicking {
     // Test bodies first, so subsequent scenery queries stop at the closest body.
     for (const nodes of [units, scenery]) {
       for (const node of nodes) {
-        if (node.visible === false || node.opacity === 0 || node.id.endsWith("-target-ring")) {
+        // A body the workings kit draws is clicked by its unseen shell (`mmorpg_presentation::units::workings`).
+        const shell = node.id.endsWith("-shell");
+        if (!shell && (node.visible === false || node.opacity === 0) || node.id.endsWith("-target-ring")) {
           continue;
         }
         this.#material.side = node.doubleSided ? THREE.DoubleSide : THREE.FrontSide;
@@ -69,7 +71,7 @@ export class WorldPicking {
           ? { kind: kind as EntityRef["kind"], id: Number(identity[2]) }
           : null;
         // Prefer the torso and head; weapons, health bars and target rings must not enlarge a hitbox.
-        if (viewport && selected && (node.id.endsWith("-body") || node.id.endsWith("-head"))) {
+        if (viewport && selected && (node.id.endsWith("-body") || node.id.endsWith("-head") || shell)) {
           const geometry = this.#mesh.geometry;
           if (!geometry.boundingBox) { geometry.computeBoundingBox(); }
           if (geometry.boundingBox) {

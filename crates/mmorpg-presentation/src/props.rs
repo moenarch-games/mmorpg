@@ -29,6 +29,7 @@ const BANNER: u32 = 0x2f5f8f;
 const RUNE: u32 = 0x7fe6ff;
 const GLOW: u32 = 0xffd98a;
 const FIRE: u32 = 0xff8a2a;
+const BLAZE: u32 = 0xffb03a;
 const CORE: u32 = 0xffe27a;
 const EMBER: u32 = 0x3b2a22;
 const ROCK: u32 = 0x9a948a;
@@ -43,7 +44,6 @@ const GRAYBOX_WALKWAY_TOP: u32 = 0xd6ccb6;
 const GRAYBOX_RAMP: u32 = 0xb9ad94;
 const MOSS: u32 = 0x62804a;
 const CROP: u32 = 0xd8bd5a;
-const STEM: u32 = 0x93a74b;
 struct Part {
     c: u32,
     g: Geometry,
@@ -149,6 +149,22 @@ fn frame(p: &Prop, g: &TerrainGrid, extra: f64) -> Affine {
     let x = metres(p.position[0]);
     let z = metres(p.position[2]);
     compose(&[translate(x, surface(g, x, z), z), ry(yaw(p) + extra)])
+}
+/// The untrimmed parts `m` draws at `f`, as the collision generator takes them.
+fn drawn_shapes(
+    m: &Model,
+    f: Affine,
+    collider: u32,
+    kind: PropKind,
+) -> impl Iterator<Item = DrawnPart> + '_ {
+    m.parts.iter().filter(|part| !part.trim).map(move |part| {
+        let a = compose(&[f, part.a]);
+        DrawnPart {
+            collider,
+            kind,
+            points: part.g.p.iter().map(|&v| point(a, v)).collect(),
+        }
+    })
 }
 fn target(s: &Scenery, g: &TerrainGrid, p: &Prop) -> [f64; 2] {
     let mut plaza = [0.; 2];
@@ -321,7 +337,20 @@ fn house(m: &mut Model, w: f64, d: f64, h: f64, c: u32, lit: bool) {
 }
 /// Where the ladders (#490) and ropes (#621) against keep `p` drawn at `f` top out: their XZ in
 /// the model's frame.
-fn climbs_up(s: &Scenery, p: &Prop, f: Affine) -> Vec<[f64; 2]> {
+/// The frame a building's procedural model stands in on `s`, turned to the road or plaza it faces,
+/// and its half width and half depth there (metres).
+#[must_use]
+pub fn prop_frame(s: &Scenery, p: &Prop) -> (Affine, [f64; 2]) {
+    let grid = s.terrain_grid(crate::TERRAIN_STEP_UNITS);
+    let (frame, w, d, _, _) = building(s, &grid, p);
+    (frame, [w, d])
+}
+/// Where the ladders and ropes against keep `p` top out, in its model's XZ (metres).
+#[must_use]
+pub fn climbs_up(s: &Scenery, p: &Prop) -> Vec<[f64; 2]> {
+    gaps(s, p, prop_frame(s, p).0)
+}
+fn gaps(s: &Scenery, p: &Prop, f: Affine) -> Vec<[f64; 2]> {
     let [hx, _, hz] = p.half_extents;
     s.props
         .iter()
@@ -929,6 +958,56 @@ fn cliff(m: &mut Model, p: &Prop, climbable: bool, scenery: &Scenery, frame: Aff
     }
 }
 
+/// A fire `r` metres across and `h` metres high from the origin up, by the colours it glows in:
+/// tongues that lean in, twist and taper, the hot ones short and in the middle. The renderers
+/// that draw the campfires' particles draw them over it.
+pub(crate) fn flame(seed: f64, r: f64, h: f64) -> [(u32, Geometry); 3] {
+    // How many tongues, how far out they stand, how tall and how thick, of the whole.
+    [
+        (FIRE, 9, 0.74, 0.92, 0.15),
+        (BLAZE, 7, 0.50, 1., 0.15),
+        (CORE, 5, 0.24, 0.78, 0.18),
+    ]
+    .map(|(colour, tongues, out, tall, thick)| {
+        let mut fire = Geometry::default();
+        for tongue in 0..tongues {
+            let t = f64::from(tongue);
+            let turn = t / f64::from(tongues) * TAU + hash(&[seed, t]) * 0.9;
+            let high = h * tall * (0.38 + 0.62 * hash(&[t, seed, 1.]));
+            let (steps, sides) = (6_usize, 5_usize);
+            let ring = |k: usize| -> Vec<V> {
+                let up = k as f64 / steps as f64;
+                // Out at the foot, drawn in above, swaying on the way.
+                let lean = r * out * (1. - 0.75 * up);
+                let sway = r * 0.42 * up * (up * 5.2 + t * 2.1 + seed).sin();
+                let middle = [
+                    turn.sin() * lean + turn.cos() * sway,
+                    high * up,
+                    turn.cos() * lean - turn.sin() * sway,
+                ];
+                let wide = r * thick * (1.25 * (up * PI * 0.92 + 0.35).sin()).max(0.);
+                (0..sides)
+                    .map(|side| {
+                        let a = side as f64 / sides as f64 * TAU + up * 1.4;
+                        [
+                            middle[0] + a.sin() * wide,
+                            middle[1],
+                            middle[2] + a.cos() * wide,
+                        ]
+                    })
+                    .collect()
+            };
+            for k in 0..steps {
+                let (low, top) = (ring(k), ring(k + 1));
+                for side in 0..sides {
+                    let next = (side + 1) % sides;
+                    fire.face(&[low[side], low[next], top[next], top[side]]);
+                }
+            }
+        }
+        (colour, fire)
+    })
+}
 fn campfire(m: &mut Model, p: &Prop, index: usize, f: Affine) -> Animated {
     m.cull = Cull::Mid;
     let [hx, _, hz] = half(p);
@@ -947,34 +1026,19 @@ fn campfire(m: &mut Model, p: &Prop, index: usize, f: Affine) -> Animated {
         m.beam(DARK, [-dx, 0.05, -dz], [dx, 0.18, dz], 0.07, 5);
     }
     m.put(EMBER, disc(8), at(0., 0.03, 0., r * 0.7, 1., r * 0.7));
-    let mut flame = Geometry::default();
-    flame.add(
-        &frustum(6, 0., true, true, 0.),
-        at(0., 0., 0., 0.32, 0.9, 0.32),
-    );
-    flame.add(
-        &frustum(5, 0., true, true, 0.),
-        at(0.12, 0., 0.05, 0.18, 0.62, 0.18),
-    );
-    let mut core = Geometry::default();
-    core.add(
-        &frustum(5, 0., true, true, 0.),
-        at(-0.04, 0., -0.03, 0.18, 0.55, 0.18),
-    );
-    let draws = [
-        (format!("campfire-{index}-flame"), FIRE, flame),
-        (format!("campfire-{index}-core"), CORE, core),
-    ]
-    .into_iter()
-    .map(|(id, c, g)| Draw {
-        resource_key: format!("scenery:{id}"),
-        id,
-        geometry: Arc::new(g),
-        model: matrix(ID),
-        // Flames glow: they are their own light source (#529).
-        material: material(c, true),
-    })
-    .collect();
+    let draws = flame(index as f64, 0.30, 0.85)
+        .into_iter()
+        .enumerate()
+        .map(|(tongue, (c, g))| (format!("campfire-{index}-flame-{tongue}"), c, g))
+        .map(|(id, c, g)| Draw {
+            resource_key: format!("scenery:{id}"),
+            id,
+            geometry: Arc::new(g),
+            model: matrix(ID),
+            // Flames glow: they are their own light source (#529).
+            material: material(c, true),
+        })
+        .collect();
     Animated {
         draws,
         motion: Motion::Flame {
@@ -1126,6 +1190,33 @@ fn curb(m: &mut Model, r: f64, h: f64) {
         at(0., h + 0.005, 0., r * 0.68, 1., r * 0.68),
     );
 }
+/// A windmill's hub in the world (metres), 0.9 m before its cap, and the way it faces.
+fn mill(s: &Scenery, g: &TerrainGrid, p: &Prop) -> (V, f64) {
+    let (_, w, d, h, yaw) = building(s, g, p);
+    let out = w.min(d) * 0.78 + 0.9;
+    let anchor = frame(p, g, 0.).t;
+    (
+        [
+            anchor[0] + out * yaw.sin(),
+            anchor[1] + h + 0.9,
+            anchor[2] + out * yaw.cos(),
+        ],
+        yaw,
+    )
+}
+/// Every windmill's hub and facing ([`mill`]), whose sails the unit presenter turns.
+pub(crate) fn mills(s: &Scenery) -> Vec<(V, f64)> {
+    let mut windmills = s
+        .props
+        .iter()
+        .filter(|p| p.kind == PropKind::Windmill)
+        .peekable();
+    if windmills.peek().is_none() {
+        return Vec::new();
+    }
+    let grid = s.terrain_grid(crate::TERRAIN_STEP_UNITS);
+    windmills.map(|p| mill(s, &grid, p)).collect()
+}
 fn sails(index: usize, hub: V, yaw: f64) -> Animated {
     let mut m = Model::new(Cull::Always);
     m.box_at(DARK, [0.; 3], [0.32, 0.32, 0.22]);
@@ -1178,7 +1269,6 @@ pub(crate) fn lamp_lights(s: &Scenery, g: &TerrainGrid) -> Vec<V> {
 #[derive(Default)]
 pub(crate) struct PropBuild {
     next: usize,
-    reeds: BTreeMap<usize, Model>,
     windmills: usize,
     fires: usize,
     roofs: usize,
@@ -1212,8 +1302,12 @@ pub(crate) fn build(
         // The inn is asset-tooling's walk-in bundle (`crate::buildings`), not a procedural block.
         // The shrine (#431) is asset-tooling's kit, an ordinary placed kit (`crate::world_dressing`).
         // Elden's house (#158) is its walk-in bundle too.
-        if matches!(p.kind, PropKind::Inn | PropKind::ShrineKit)
-            || p.collider == Some(mmorpg_greyhaven::greyhaven_vale::ids::MARSHAL_HOUSE)
+        // A field's rows and the reeds are the `greyhaven-workings` and `greyhaven-marsh-plants`
+        // kits' (`crate::world_dressing`); nothing collides with them.
+        if matches!(
+            p.kind,
+            PropKind::Inn | PropKind::ShrineKit | PropKind::CropRow | PropKind::Reeds
+        ) || p.collider == Some(mmorpg_greyhaven::greyhaven_vale::ids::MARSHAL_HOUSE)
             || p.collider
                 .is_some_and(|id| mmorpg_greyhaven::greyhaven_vale::ids::PALISADE.contains(&id))
         {
@@ -1262,7 +1356,7 @@ pub(crate) fn build(
             (f, w, d, h, door_yaw) = building(s, g, p);
         }
         match p.kind {
-            PropKind::Keep => keep(&mut m, w, d, h, &climbs_up(s, p, f)),
+            PropKind::Keep => keep(&mut m, w, d, h, &gaps(s, p, f)),
             PropKind::Inn | PropKind::ShrineKit => {
                 unreachable!("the inn and the shrine are drawn from their bundles")
             }
@@ -1303,12 +1397,7 @@ pub(crate) fn build(
                 door(&mut m, r * 0.92, 1., 2.);
                 m.box_at(WINDOW, [0., h * 0.6, r * 0.86], [0.3, 0.4, 0.06]);
                 m.box_at(DARK, [0., h + 0.9, top + 0.45], [0.18, 0.18, 0.5]);
-                let anchor = frame(p, g, 0.).t;
-                let hub = [
-                    anchor[0] + (top + 0.9) * door_yaw.sin(),
-                    anchor[1] + h + 0.9,
-                    anchor[2] + (top + 0.9) * door_yaw.cos(),
-                ];
+                let (hub, _) = mill(s, g, p);
                 animations.push(sails(state.windmills, hub, door_yaw));
                 state.windmills += 1;
             }
@@ -1724,37 +1813,6 @@ pub(crate) fn build(
                     }
                 }
             }
-            PropKind::CropRow => {
-                m.cull = Cull::Far;
-                m.box_at(shade(0x6e4d32, 0.9), [0., 0.06, 0.], [hx, 0.08, hz * 0.8]);
-                m.cull = Cull::Near;
-                let count = (hx * 2. / 0.7).floor() as usize;
-                for i in 0..count {
-                    let x = -hx + 0.35 + i as f64 * 0.7;
-                    let j = hash(&[f64::from(p.position[2]), i as f64]);
-                    let h = 0.55 + j * 0.25;
-                    m.put(
-                        STEM,
-                        blade(),
-                        compose(&[
-                            translate(x, 0.08, 0.),
-                            ry(j * 6.),
-                            scale(0.12, h * 0.8, 0.12),
-                        ]),
-                    );
-                    m.put(
-                        CROP,
-                        blade(),
-                        compose(&[
-                            translate(x + 0.12, 0.08, 0.05),
-                            ry(j * 9. + 1.),
-                            scale(0.13, h, 0.13),
-                        ]),
-                    );
-                }
-                m.cull = Cull::Far;
-                m.box_at(mix(STEM, CROP, 0.5), [0., 0.3, 0.], [hx - 0.2, 0.12, 0.16]);
-            }
             PropKind::Waystone => {
                 m.box_at(STONE_DARK, [0., 0.12, 0.], [hx + 0.05, 0.12, hz + 0.05]);
                 m.put(
@@ -1792,54 +1850,16 @@ pub(crate) fn build(
                 );
                 m.box_at(0x6e4d32, [0., 0.06, hz + 0.55], [hx * 0.9, 0.08, 0.5]);
             }
-            PropKind::Reeds => {
-                let group = (seed(p) * 3.).floor() as usize;
-                let target = state
-                    .reeds
-                    .entry(group)
-                    .or_insert_with(|| Model::new(Cull::Always));
-                for i in 0..5 {
-                    let a = i as f64 / 5. * TAU;
-                    let h = hy
-                        * 2.
-                        * (0.8
-                            + hash(&[
-                                f64::from(p.position[0]),
-                                f64::from(p.position[2]),
-                                i as f64,
-                            ]) * 0.45);
-                    let mut local = Model::new(Cull::Always);
-                    local.put(
-                        0x8e9a52,
-                        blade(),
-                        compose(&[
-                            translate(a.sin() * hx * 1.2, -0.05, a.cos() * hx * 1.2),
-                            ry(a),
-                            rx(-0.08),
-                            scale(0.06, h, 0.06),
-                        ]),
-                    );
-                    if i % 2 == 0 {
-                        local.cylinder(
-                            0x6b4a2e,
-                            5,
-                            1.,
-                            at(
-                                a.sin() * hx * 1.2,
-                                h * 0.78,
-                                a.cos() * hx * 1.2,
-                                0.045,
-                                0.2,
-                                0.045,
-                            ),
-                        );
-                    }
-                    for mut part in local.parts {
-                        part.a = compose(&[f, part.a]);
-                        target.parts.push(part);
-                    }
-                }
-            }
+            // Left out above.
+            PropKind::CropRow | PropKind::Reeds => {}
+        }
+        // What `workings.json` dresses keeps colliding as its procedural model's shapes, which the
+        // art keeps to: they are recorded whichever kit draws over them.
+        let shaped = p
+            .collider
+            .is_some_and(crate::world_dressing::keeps_drawn_shape);
+        if shaped && let (Some(drawn), Some(collider)) = (b.drawn.as_mut(), p.collider) {
+            drawn.extend(drawn_shapes(&m, f, collider, p.kind));
         }
         // An Outpost kit building (#420) keeps its blockout as the fallback while the kit is
         // not drawn.
@@ -1860,15 +1880,15 @@ pub(crate) fn build(
             continue;
         }
         // A settlement prop placed over this prop's collider (#851, #683) replaces its procedural
-        // model, which stays only as the stand-in while the props are not drawn.
-        if let (Some(id), Some(Kit::SettlementProps)) = (p.collider, stand_in) {
+        // model, which stays only as the stand-in while the props are not drawn; so does a piece
+        // of the `greyhaven-workings` kit.
+        if let (Some(id), Some(kit @ (Kit::SettlementProps | Kit::Workings))) =
+            (p.collider, stand_in)
+        {
             animations.push(animated(
                 m,
                 |part| format!("settlement-stand-in-{id}-{part}"),
-                Motion::Fallback {
-                    frame: f,
-                    kit: Kit::SettlementProps,
-                },
+                Motion::Fallback { frame: f, kit },
             ));
             continue;
         }
@@ -1889,18 +1909,11 @@ pub(crate) fn build(
             p.kind,
             PropKind::Tree(_) | PropKind::Rock(_) | PropKind::GrassTuft
         );
-        for (c, shape, a) in m.handholds {
+        for (c, shape, a) in std::mem::take(&mut m.handholds) {
             crate::handholds::draw(b, c, shape, compose(&[f, a]));
         }
         if let (Some(drawn), Some(collider)) = (b.drawn.as_mut(), p.collider) {
-            drawn.extend(m.parts.iter().filter(|part| !part.trim).map(|part| {
-                let a = compose(&[f, part.a]);
-                DrawnPart {
-                    collider,
-                    kind: p.kind,
-                    points: part.g.p.iter().map(|&v| point(a, v)).collect(),
-                }
-            }));
+            drawn.extend(drawn_shapes(&m, f, collider, p.kind));
         }
         for part in m.parts {
             b.put(
@@ -1919,16 +1932,6 @@ pub(crate) fn build(
         return false;
     }
     b.fallback = None;
-    for (group, m) in std::mem::take(&mut state.reeds) {
-        animations.push(animated(
-            m,
-            |part| format!("reeds-{group}-{part}"),
-            Motion::Reed {
-                phase: group as f64 * 2.1,
-                ground_y: 0.,
-            },
-        ));
-    }
     // A well windlass (#891) is only its frame and drum: the bare stone curb under it, which
     // collides as the well's curb (`village_props::curb`, #683), is drawn here.
     for (entry, f) in crate::settlement_props::frames(s) {

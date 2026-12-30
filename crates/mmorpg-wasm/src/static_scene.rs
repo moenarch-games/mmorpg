@@ -49,6 +49,7 @@ pub fn fallback_name(kit: mmorpg_presentation::Kit) -> &'static str {
         mmorpg_presentation::Kit::Limestone => "limestone",
         mmorpg_presentation::Kit::Climbing => "climbing",
         mmorpg_presentation::Kit::Crag => "crag",
+        mmorpg_presentation::Kit::Workings => "workings",
         // Graybox fallbacks are animated parts per body, never batched groups.
         mmorpg_presentation::Kit::Graybox(_) => "fortress",
     }
@@ -703,6 +704,8 @@ impl GroupStream {
             limestone,
             climbing,
             crag,
+            // Its stand-ins are animated parts, never batched groups.
+            workings: false,
         };
         let mut built = Vec::new();
         let evicted = self.streamer.stream(

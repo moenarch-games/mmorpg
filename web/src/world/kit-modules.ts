@@ -4,6 +4,7 @@ import { BatchedRoots } from "./static-batches";
 import { drawnResources, loadBundleGltfs, loadStaticBundle } from "./static-bundle";
 import { releaseMixer, retainedBundle } from "./zone-lifecycle";
 import { ClipDetail } from "./clip-detail";
+import type { PresentedLean } from "./unit-presenter";
 
 /** The rolling `outpost-kit` bundle `scripts/fetch-bundles.sh` places in `web/public`. */
 export const OUTPOST_BUNDLE = `${import.meta.env.BASE_URL}buildings/outpost.kit/`;
@@ -43,6 +44,9 @@ export class KitModules {
   #mixers: { mixer: THREE.AnimationMixer; index: number; bounds: THREE.Sphere }[] = [];
   /** Which node clips sample this frame (#1095); sized once the modules load. */
   #detail = new ClipDetail(0);
+  /** The placements a blow leans now. */
+  readonly #leaning = new Set<number>();
+  readonly #lean = new THREE.Matrix4();
   /** How many materials age by wear (0 without wear masks). */
   #worn = 0;
   #disposed = false;
@@ -147,6 +151,33 @@ export class KitModules {
       if (!detail.sample(at, center.x, center.y, center.z, radius)) { continue; }
       mixer.setTime(time);
       batched.sync(index);
+    }
+  }
+
+  /** Rocks the practice targets struck a moment ago about their feet, and stands those done rocking back up. */
+  lean(leans: readonly PresentedLean[]): void {
+    const batched = this.#batched;
+    if (!batched || leans.length === 0 && this.#leaning.size === 0) { return; }
+    const done = new Set(this.#leaning);
+    for (const { target, turn, foot } of leans) {
+      const index = this.#placements.findIndex((placement) => placement.trainingTarget === target);
+      if (index < 0) { continue; }
+      const root = this.#roots[index]!;
+      root.matrix.makeTranslation(foot[0], foot[1], foot[2])
+        .multiply(this.#lean.makeRotationFromQuaternion(new THREE.Quaternion(...turn)))
+        .multiply(this.#lean.makeTranslation(-foot[0], -foot[1], -foot[2]))
+        .multiply(this.#lean.fromArray(this.#placements[index]!.matrix));
+      root.matrixWorldNeedsUpdate = true;
+      batched.sync(index);
+      this.#leaning.add(index);
+      done.delete(index);
+    }
+    for (const index of done) {
+      const root = this.#roots[index]!;
+      root.matrix.fromArray(this.#placements[index]!.matrix);
+      root.matrixWorldNeedsUpdate = true;
+      batched.sync(index);
+      this.#leaning.delete(index);
     }
   }
 

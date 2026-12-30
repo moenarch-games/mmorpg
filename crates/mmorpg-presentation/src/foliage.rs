@@ -12,7 +12,7 @@ pub enum PlantKind {
     Tree,
     /// The nature bundle's bushes.
     Bush,
-    /// The meadow kit's grass and flower cards.
+    /// The meadow kit's grass and flower cards, standing wheat and the marsh plants.
     Grass,
 }
 
@@ -26,6 +26,8 @@ pub fn plant_kind(key: &str) -> Option<PlantKind> {
         Some(PlantKind::Bush)
     } else if key.starts_with("greyhaven-meadow.kit.grass-")
         || key.starts_with("greyhaven-meadow.kit.flowers-")
+        || key.starts_with("greyhaven-marsh-plants.kit.")
+        || key == "greyhaven-workings.kit.crop-wheat"
     {
         Some(PlantKind::Grass)
     } else {
