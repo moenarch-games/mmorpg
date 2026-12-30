@@ -1299,11 +1299,16 @@ projected-fight @0 1B
 projected-fight @1 1B
 projected-fight @2 2B
 projected-fight @4 2B
+projected-player-rest @0 1B
+projected-player-rest @1 1B
+projected-player-rest @2 4B
+projected-player-rest @6 4B
 projected-player-sample @0 1B
 projected-player-sample @1 1B
 projected-player-sample @2 4B
 projected-player-sample @6 4B
 projected-player-sample @10 2B
+projected-player-sample @12 2B
 projected-player-angles @0 1B
 projected-player-angles @1 1B
 projected-player-angles @2 4B

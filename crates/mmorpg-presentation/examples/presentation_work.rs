@@ -183,7 +183,9 @@ fn training_guides() -> Vec<String> {
     use mmorpg_presentation::units::{FrameInput, UnitPresenter, Viewer};
     use std::{collections::BTreeSet, sync::Arc};
 
-    let content = greyhaven_vale::content();
+    // The winding slash the guides draw is the earlier combat's; a fresh fighter is drawn by its
+    // own skeleton.
+    let content = Arc::new((*greyhaven_vale::content()).clone().without_fight_rules());
     let scenery = Arc::new(greyhaven_vale_scenery());
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), content.clone()).unwrap();
     zone.add_player(1).unwrap();

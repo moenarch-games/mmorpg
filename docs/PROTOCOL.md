@@ -1039,8 +1039,9 @@ in place of the old trainer masks. It is clear in worlds using the earlier comba
 
 That same bit adds a pose count (u8) after the entity records, before projectiles.
 Poses correspond to the first players in visible entity order, skipping other units.
-Each has flags (bit 0 at rest, bit 1 sampled), main and off-hand item IDs (u32 each,
-zero for empty), then either a sword sample index (u16) or the 25 channels of
+Each has flags (bit 0 at rest, bit 1 sampled, bit 2 no pose sent), main and off-hand item IDs (u32 each,
+zero for empty), then a sword sample index (u16) with the lean after the aim (i16, sixteenths
+of a degree), or nothing for a fighter standing at rest (bits 0 and 2), or the 25 channels of
 `sim_fight::figure` (i16 at 16 units per channel unit). The host reserves the
 viewer and target records before fitting poses. Distant players can have no pose
 in a crowded datagram. The server alone resolves hits at full precision.

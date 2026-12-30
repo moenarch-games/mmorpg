@@ -53,7 +53,8 @@ for (const figure of ["humanoid.ranger.male", "humanoid.body.female"]) {
         units.update([unit], viewer);
         expect(units.fitted.has(parts.capsules)).toBe(true);
         if (!tick) planted.copy(foot());
-        expect(foot().angleTo(planted)).toBeLessThan(1e-5);
+        // `angleTo` takes an arccosine near 1, which turns the rig's 32-bit rounding into about this much.
+        expect(foot().angleTo(planted)).toBeLessThan(1e-4);
         const base = hips();
         if (base.angleTo(chest()) > 0.65) {
           woundUp = true;
@@ -94,7 +95,8 @@ for (const figure of ["humanoid.ranger.male", "humanoid.body.female"]) {
       expect(units.freeHands.has(parts.capsules)).toBe(true);
       units.update([body], viewer);
       expect(units.freeHands.has(parts.capsules)).toBe(false);
-      expect(foot().angleTo(planted)).toBeLessThan(1e-5);
+      // `angleTo` takes an arccosine near 1, which turns the rig's 32-bit rounding into about this much.
+      expect(foot().angleTo(planted)).toBeLessThan(1e-4);
 
       sandboxHost(zone)!.setFight(swordDuel(JSON.parse(wasm.sandboxFightItems()), JSON.parse(wasm.sandboxTemplates())));
       zone.tick();
