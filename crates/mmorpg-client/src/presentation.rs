@@ -822,11 +822,12 @@ impl Presentation {
             reduced_motion: self.reduced_motion,
         });
         self.camera_kick = frame.kick;
-        let library = crate::nature::moving_pieces();
         self.kit_pieces.clear();
         self.kit_pieces
             .extend(frame.pieces.iter().map(|piece| crate::world::NatureDraw {
-                entry: library[piece.entry.index()],
+                // Asked for with a piece only: the selection stage has none, and draws before the
+                // page has handed over the placements the library's list comes from.
+                entry: crate::nature::moving_pieces()[piece.entry.index()],
                 level: 0,
                 fade: piece.fade,
                 model: piece.model,
