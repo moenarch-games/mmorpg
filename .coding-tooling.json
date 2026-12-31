@@ -494,7 +494,7 @@
       {
         "id": "native-scenarios",
         "paths": ["crates/mmorpg-scenarios/**", "crates/mmorpg-fight-bot/**"],
-        "instructions": ["docs/SCENARIOS.md"],
+        "instructions": ["docs/SCENARIOS.md", "docs/adr/0025-one-fight-core.md", "docs/reviews/balance/README.md"],
         "conventionRefs": ["RUST-001", "RUST-002", "TEST-001"],
         "capabilities": ["test:unit"],
         "owners": ["moenarch-games/mmorpg"]

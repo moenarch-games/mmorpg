@@ -251,8 +251,11 @@
         "content/fight/weapons/dagger.json",
         "content/fight/weapons/daggers.json",
         "content/fight/weapons/fists.json",
+        "content/fight/weapons/greataxe.json",
         "content/fight/weapons/greatsword.json",
         "content/fight/weapons/mace.json",
+        "content/fight/weapons/maul.json",
+        "content/fight/weapons/spear.json",
         "content/fight/weapons/staff.json",
         "content/fight/weapons/sword.json",
         "content/fight/weapons/wand.json"
@@ -262,7 +265,11 @@
     {
       "fileMatch": [
         "content/fight/classes/arcanist.json",
+        "content/fight/classes/cleric.json",
+        "content/fight/classes/druid.json",
+        "content/fight/classes/necromancer.json",
         "content/fight/classes/ranger.json",
+        "content/fight/classes/rogue.json",
         "content/fight/classes/warden.json"
       ],
       "url": "./content/schemas/fight-class.schema.json"

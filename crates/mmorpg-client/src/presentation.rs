@@ -182,6 +182,10 @@ pub struct Presentation {
     /// The same modules drawn with their textures (#753), each with the walk-in cottage (#843)
     /// whose roof part it is: hidden while the viewer is inside it.
     outpost_textured: Vec<(crate::world::NatureDraw, Option<u32>)>,
+    /// The moving pieces of the `greyhaven-workings` kit the last [`Self::draw_units`] placed, and
+    /// how its struck practice targets lean.
+    kit_pieces: Vec<crate::world::NatureDraw>,
+    leans: Vec<mmorpg_presentation::units::workings::Lean>,
     /// The imported kinds whose models are not decoded yet (#1470): none in a build that holds
     /// its files; on a page each is decoded when a projection shows it and its files arrived.
     unloaded: Vec<Kind>,
@@ -236,6 +240,8 @@ impl Presentation {
             UnitPresenter::new(player_id, Arc::clone(&content), Arc::new(scenery.clone()));
         // The native build embeds the strike and spell effects (#894) too.
         units_presenter.set_effect_kits(true);
+        // And the `greyhaven-workings` kit, whose pieces a page draws as their files arrive.
+        units_presenter.set_workings(true);
         let mut presentation = Self {
             viewer_awaited: false,
             unloaded: Kind::VARIANTS.to_vec(),
@@ -280,6 +286,8 @@ impl Presentation {
             outpost: Vec::new(),
             outpost_pending: outpost_parts,
             outpost_textured,
+            kit_pieces: Vec::new(),
+            leans: Vec::new(),
         };
         // A build that holds its files has every model from the start; a page's arrive as its
         // projections show their units (`Self::load_art`).
@@ -814,6 +822,19 @@ impl Presentation {
             reduced_motion: self.reduced_motion,
         });
         self.camera_kick = frame.kick;
+        self.kit_pieces.clear();
+        self.kit_pieces
+            .extend(frame.pieces.iter().map(|piece| crate::world::NatureDraw {
+                // Asked for with a piece only: the selection stage has none, and draws before the
+                // page has handed over the placements the library's list comes from.
+                entry: crate::nature::moving_pieces()[piece.entry.index()],
+                level: 0,
+                fade: piece.fade,
+                model: piece.model,
+                training_target: None,
+                tint: 0,
+            }));
+        self.leans.clone_from(&frame.leans);
         let mut draws: Vec<_> = frame
             .draws
             .iter()
@@ -1104,6 +1125,25 @@ impl Presentation {
         self.item_bias = world.lod_bias();
         frame.draws.extend(self.draw_units(now, view, viewer_only));
         frame.impacts = self.take_impacts();
+        // A struck practice target's scarecrow rocks with its roundel.
+        for lean in &self.leans {
+            use render_engine::glam::{Mat4, Quat, Vec3};
+            #[allow(clippy::cast_possible_truncation)]
+            let [foot, turn] = [
+                Vec3::from(lean.foot.map(|v| v as f32)).extend(0.),
+                render_engine::glam::Vec4::from(lean.turn.map(|v| v as f32)),
+            ];
+            let foot = foot.truncate();
+            let rocked = Mat4::from_translation(foot)
+                * Mat4::from_quat(Quat::from_vec4(turn))
+                * Mat4::from_translation(-foot);
+            for draw in &mut frame.nature {
+                if draw.training_target == Some(lean.target) {
+                    draw.model = (rocked * Mat4::from_cols_array(&draw.model)).to_cols_array();
+                }
+            }
+        }
+        frame.nature.extend(self.kit_pieces.iter().copied());
         let inside = self.append_buildings(&mut frame.draws, now, view, viewer, viewer_only);
         frame.nature.extend(
             self.outpost_textured
@@ -1556,7 +1596,9 @@ fn unit_body(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<pose
     let (model, placement, posed, mut body, figure, preset) = dressed(imported)?;
     let asset = &*model;
     // A player on the woman's body holds her weapons on her own sockets (#1371).
-    if let Some(weapon) = imported
+    if let Some(fight) = &imported.fight {
+        skinned::fight::draw_gear(imported, fight, &mut body);
+    } else if let Some(weapon) = imported
         .loadout
         .map(|loadout| skinned::Equipment::loadout_on(figure, loadout))
     {
@@ -1661,9 +1703,17 @@ fn dressed(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<Dresse
         // Two hands on a great weapon or spear's haft (#1718).
         let hold = imported
             .loadout
+            .filter(|_| imported.fight.is_none())
             .and_then(|loadout| skinned::Equipment::loadout_on(player_look.figure, loadout).hold());
-        let posed =
-            asset.frame_pose_holding(&imported.animation.layers, imported.swing, hold.as_ref());
+        let posed = imported
+            .fight
+            .as_ref()
+            .and_then(|fight| {
+                asset.fight_pose(fight, &imported.animation.layers, player_look.figure)
+            })
+            .unwrap_or_else(|| {
+                asset.frame_pose_holding(&imported.animation.layers, imported.swing, hold.as_ref())
+            });
         let mut body = asset.draws_posed(&id, placement, &posed, imported.tint, &[]);
         // The player's own hair (#1371), unless a garment (a hood, helm or cowl) or the viewer's
         // headwear hides it; everyone else wears their outfit's headwear.

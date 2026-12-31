@@ -30,6 +30,8 @@ const SOUTH: u16 = 32_768;
 /// The largest per-tick work of the measured ticks.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct FightStepRun {
+    /// IDs collected for legacy player cast resolution.
+    pub player_cast_candidates: usize,
     /// Fighters the fight step ticked.
     pub fight_fighters_ticked: usize,
     /// Samples of the cutting limbs' lines.
@@ -208,6 +210,7 @@ pub fn measure(fighters: usize, near: usize, far: usize) -> Result<FightStepRun,
     for _ in 0..MEASURED_TICKS {
         zone.advance_tick()?;
         let work = zone.tick_work();
+        run.player_cast_candidates = run.player_cast_candidates.max(work.player_cast_candidates);
         run.fight_fighters_ticked = run.fight_fighters_ticked.max(work.fight_fighters_ticked);
         run.fight_sweep_samples = run.fight_sweep_samples.max(work.fight_sweep_samples);
         run.fight_cut_bodies = run.fight_cut_bodies.max(work.fight_cut_bodies);
@@ -235,8 +238,11 @@ pub fn measure(fighters: usize, near: usize, far: usize) -> Result<FightStepRun,
 pub fn sample(fighters: usize, near: usize, far: usize) -> Result<String, Box<dyn Error>> {
     let run = measure(fighters, near, far)?;
     Ok(format!(
-        "{{\"dimensions\":{{\"fighters\":{fighters},\"near\":{near},\"far\":{far}}},\"metrics\":{{\"fight_fighters_ticked\":{},\"fight_sweep_samples\":{},\"fight_cut_bodies\":{}}}}}",
-        run.fight_fighters_ticked, run.fight_sweep_samples, run.fight_cut_bodies
+        "{{\"dimensions\":{{\"fighters\":{fighters},\"near\":{near},\"far\":{far}}},\"metrics\":{{\"player_cast_candidates\":{},\"fight_fighters_ticked\":{},\"fight_sweep_samples\":{},\"fight_cut_bodies\":{}}}}}",
+        run.player_cast_candidates,
+        run.fight_fighters_ticked,
+        run.fight_sweep_samples,
+        run.fight_cut_bodies
     ))
 }
 

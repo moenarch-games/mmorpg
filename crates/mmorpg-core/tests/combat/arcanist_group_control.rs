@@ -25,7 +25,7 @@ fn scout(id: CreatureId) -> EntityRef {
 
 /// A level 7 Arcanist 20 m east of the pair.
 fn start() -> ZoneSimulation {
-    let content = greyhaven_vale::content();
+    let content = support::earlier(&greyhaven_vale::content());
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), content).unwrap();
     zone.add_player(PLAYER).unwrap();
     let zone = classes::at_level(zone, PLAYER, 7);

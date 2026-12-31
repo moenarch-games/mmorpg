@@ -44,7 +44,7 @@ const SHEATHED: readonly HeldPlacement[] = [
 /** A turn of `angle` radians about +Y as quaternion values. */
 const turn = (angle: number): number[] => [0, Math.sin(angle / 2), 0, Math.cos(angle / 2)];
 
-const CLIPS = new Map([
+export const CLIPS = new Map([
   ["Idle", new THREE.AnimationClip("Idle", 1, [
     new THREE.QuaternionKeyframeTrack("spine_01.quaternion", [0, 1], [...turn(0), ...turn(0.3)]),
     new THREE.QuaternionKeyframeTrack("upperarm_r.quaternion", [0, 1], [...turn(0), ...turn(-0.4)]),
@@ -150,8 +150,13 @@ export function unitPoseFrames(still: number, moving: number, frames: number) {
   const fighters = Array.from({ length: moving }, (_, index) => ({
     ...request(still + moving + index, true, 0), ...(index % 2 ? { fightTurns: turns } : {}), fightLines: cuttingFighter(index, 1).parts.capsules,
   }));
+  // A paused presentation clip must not wake its mixer while the fight rig keeps the grips aligned.
+  const resting = Array.from({ length: still }, (_, index) => ({
+    ...request(still + moving * 2 + index, true, 0), fightClip: index % 2 ? "free" as const : "gripped" as const,
+    fightLines: cuttingFighter(index, 1).parts.capsules,
+  }));
   const frame = (number: number) => units.update([
-    ...Array.from({ length: still + moving }, (_, index) => request(index, index < still, number)), ...fighters,
+    ...Array.from({ length: still + moving }, (_, index) => request(index, index < still, number)), ...fighters, ...resting,
   ], viewer);
   frame(0);
   frame(1);

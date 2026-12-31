@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "scope": "user",
+  "overrides": {
+    "controls.wheel_sector_1": {
+      "type": "choice",
+      "value": "target.next"
+    },
+    "controls.wheel_sector_2": {
+      "type": "choice",
+      "value": "ui.talk"
+    },
+    "controls.wheel_sector_3": {
+      "type": "choice",
+      "value": "ability.slot15"
+    },
+    "controls.wheel_sector_4": {
+      "type": "choice",
+      "value": "minions.follow"
+    }
+  }
+}

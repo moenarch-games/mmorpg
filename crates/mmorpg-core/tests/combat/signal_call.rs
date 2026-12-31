@@ -157,19 +157,17 @@ fn journey(answer: Answer) -> Journey {
         ai(&state, signal_post::PARTNER),
         CreatureAi::Idle { .. }
     ));
-    let ability = match answer {
-        Answer::Gouge => Some(ids::GOUGE),
-        Answer::Kill => Some(ids::SINISTER_STRIKE),
+    // The Rogue's slots of Gouge and Sinister Strike (`content/fight/classes/rogue.json`).
+    let slot = match answer {
+        Answer::Gouge => Some(0),
+        Answer::Kill => Some(1),
         Answer::Nothing => None,
     };
-    if let Some(ability) = ability {
+    if let Some(slot) = slot {
         let (facing, _) = arena::aim_at(&j.zone, PLAYER, signaler).unwrap();
         j.tick(Some(arena::stand(facing)));
-        j.tick(Some(ZoneCommand::UseAbility {
-            ability: ability.get(),
-            target: Some(signaler),
-            facing: Some(facing),
-        }));
+        let answer = arena::slot_at(&j.zone, PLAYER, signaler, slot);
+        j.tick(answer);
     }
     let mut called = false;
     for _ in 0..AFTERMATH_TICKS {

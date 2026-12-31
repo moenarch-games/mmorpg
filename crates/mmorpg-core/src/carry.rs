@@ -201,6 +201,9 @@ type Refusal = Option<(ErrorCode, Option<EntityRef>)>;
 /// ability, a seat, a repair, gathering, skinning or a waystone. A carrier is refused them.
 pub(crate) const fn needs_hands(intent: &crate::PlayerIntent) -> bool {
     use crate::PlayerIntent as I;
+    if let I::Fight { input, .. } = intent {
+        return input.begins();
+    }
     matches!(
         intent,
         I::Swing { .. }

@@ -17,6 +17,7 @@ pub mod contact;
 pub mod creator;
 pub mod effects;
 pub mod face;
+pub mod fight_rig;
 pub mod garments;
 pub mod grip;
 pub mod hair;
@@ -37,6 +38,7 @@ pub mod sword;
 mod training_guides;
 pub mod traps;
 pub mod traversal;
+pub mod workings;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -60,6 +62,8 @@ use imported::{Kind, Loadout, Outfit, Playback, Reaction, Region, Resident};
 use kit::{Frame, IQ, Primitive, Resources, offset, qa, qm};
 use player::Hat;
 
+/// How fast a windmill's sails turn (radians a second).
+pub(crate) const SAIL_RADIANS_PER_SECOND: f64 = 0.45;
 /// How much a corpse's imported model darkens.
 const CORPSE_TINT: f32 = 0.6;
 /// A summoned skeleton that vanishes this close to the viewer (metres, well inside the zone's
@@ -218,6 +222,7 @@ pub struct Interaction {
 /// An imported model to skin and draw this frame.
 #[derive(Clone, Debug)]
 pub struct ImportedUnit {
+    pub fight: Option<fight_rig::CombatPose>,
     pub entity: EntityRef,
     pub id: String,
     pub kind: Kind,
@@ -319,6 +324,11 @@ pub struct UnitFrame {
     pub platforms: Vec<PlatformView>,
     /// The strike and spell effects of the bundles the client draws (#894).
     pub effects: Vec<kit_effects::Instance>,
+    /// The moving pieces of the `greyhaven-workings` kit, while the client draws it
+    /// ([`UnitPresenter::set_workings`]).
+    pub pieces: Vec<workings::KitPiece>,
+    /// The practice targets that sway from a blow this frame.
+    pub leans: Vec<workings::Lean>,
     /// The viewer's camera kick from a blow it struck or took (#900), in metres: clients offset
     /// the camera's eye and target by it. Zero under reduced motion.
     pub kick: [f32; 3],
@@ -419,6 +429,10 @@ pub struct UnitPresenter {
     calm: BTreeSet<EntityRef>,
     /// Platforms a client's kit draws instead of their procedural pillar (#591).
     kit_platforms: BTreeSet<mmorpg_core::PlatformId>,
+    /// The client draws the `greyhaven-workings` kit ([`Self::set_workings`]).
+    workings: bool,
+    /// Every windmill's hub and facing, whose sails turn while the client draws the kit.
+    mills: Vec<(V, f64)>,
     /// Where each caster's spell starts in the world, as its client posed it last frame
     /// ([`UnitPresenter::set_channel_origins`]).
     channel_origins: BTreeMap<EntityRef, V>,
@@ -453,6 +467,7 @@ impl UnitPresenter {
     pub fn new(player_id: u32, content: Arc<ZoneContent>, scenery: Arc<Scenery>) -> Self {
         let structures = crate::structures::Structures::on_scenery(content.pieces(), &scenery);
         let rungs = crate::climbing::rungs(&scenery);
+        let mills = crate::props::mills(&scenery);
         Self {
             structures,
             summoned: crate::summoned::Summoned::default(),
@@ -502,6 +517,8 @@ impl UnitPresenter {
             provisional_flinch: None,
             calm: BTreeSet::new(),
             kit_platforms: BTreeSet::new(),
+            workings: false,
+            mills,
             channel_origins: BTreeMap::new(),
             interaction: Interaction::default(),
             interaction_cue: None,
@@ -539,6 +556,22 @@ impl UnitPresenter {
     /// from `origins` falls back to its chest.
     pub fn set_channel_origins(&mut self, origins: impl IntoIterator<Item = (EntityRef, V)>) {
         self.channel_origins = origins.into_iter().collect();
+    }
+
+    /// Whether the client draws the `greyhaven-workings` kit: [`UnitFrame::pieces`] then places its
+    /// moving pieces, and until then each stands as a plain box in [`UnitFrame::draws`].
+    pub fn set_workings(&mut self, drawn: bool) {
+        self.workings = drawn;
+    }
+
+    /// This frame's collector of the kit's pieces.
+    fn pieces<'a>(&'a mut self, out: &'a mut UnitFrame) -> workings::Pieces<'a> {
+        workings::Pieces {
+            resources: &mut self.resources,
+            drawn: self.workings,
+            draws: &mut out.draws,
+            pieces: &mut out.pieces,
+        }
     }
 
     /// The platforms a client's kit draws (the fortress kit's lifts, #591): their procedural
@@ -2438,8 +2471,17 @@ impl UnitPresenter {
             .map(|unit| unit.centre);
         let mut out = UnitFrame::default();
         let mut anchors = BTreeMap::new();
+        let foes: BTreeMap<_, _> = snapshot
+            .foe_poses
+            .iter()
+            .filter_map(|pose| {
+                let unit = snapshot.entities.get(usize::from(pose.index))?;
+                Some((unit.entity(), pose))
+            })
+            .collect();
         for unit in input.units {
             let entity = unit.record.entity();
+            let foe = foes.get(&entity).copied();
             // Livestock (#1019) is drawn as a farm animal ([`crate::livestock`]), not a figure.
             if crate::livestock::is_livestock(&self.content, entity) {
                 continue;
@@ -2632,7 +2674,7 @@ impl UnitPresenter {
                 let rung_lift = *rung_lift;
                 let (posture, face, bed) = self.social_cues(snapshot, unit, entity, yaw);
                 let durations = &self.durations;
-                let animation = self.playbacks.entry(entity).or_default().advance(
+                let mut animation = self.playbacks.entry(entity).or_default().advance(
                     kind.clips(),
                     |clip| {
                         durations
@@ -2701,7 +2743,9 @@ impl UnitPresenter {
                         // The Redbrand Bandit flanks and falls back on its sword footwork (#963).
                         footwork: resident == Some(Resident::RedbrandBandit)
                             && unit.record.flags.in_combat,
-                        shield_guard: shield_guards(resident, &unit.record) && !stunned,
+                        shield_guard: snapshot.viewer.fight.is_none()
+                            && shield_guards(resident, &unit.record)
+                            && !stunned,
                         // A player's loops keep the zone's phase (#1645), each resident, beast or
                         // raised skeleton keeps its own gait clock (#1692, #1724).
                         tick: match entity {
@@ -2771,14 +2815,46 @@ impl UnitPresenter {
                     }),
                     ..root
                 };
+                let fight = match entity {
+                    EntityRef::Player(id) if !shifted => snapshot
+                        .fight_poses
+                        .iter()
+                        .find(|p| p.player == id)
+                        .cloned()
+                        .map(fight_rig::CombatPose::Player),
+                    EntityRef::Creature(_) if kind == Kind::Ranger => {
+                        foe.cloned().map(fight_rig::CombatPose::Foe)
+                    }
+                    _ => None,
+                };
+                let mut combat_height = None;
+                if let Some(foe) = foe {
+                    if kind == Kind::Wolf
+                        && let Some(pose) = foe.wolf_clip()
+                    {
+                        animation.layers.clear();
+                        animation.layers.push(imported::Layer {
+                            clip: pose.clip,
+                            time: pose.seconds,
+                            weight: 1.,
+                            mask: imported::Mask::All,
+                        });
+                        combat_height = Some(f64::from(mmorpg_core::sim_fight::wolf::HEIGHT));
+                    } else if kind == Kind::Ranger {
+                        combat_height = foe.kind().map(|kind| f64::from(kind.height()));
+                    }
+                }
                 let mut imported = ImportedUnit {
+                    fight,
                     entity,
                     id: id.clone(),
                     kind,
                     root: swim::lean(root, animation.attitude, f64::from(half[1]) * 2.),
                     // The shifted Druid is drawn at the wolf form's one height (#1692), the
                     // height it is struck and collides at, on its own feet.
-                    height: if shifted {
+                    height: if let Some(height) = combat_height {
+                        height
+                    } else if shifted {
                         f64::from(position_f32(mmorpg_core::WOLF_FORM_HALF_EXTENTS_UNITS)[1]) * 2.
                     } else {
                         f64::from(half[1]) * 2.
@@ -2868,7 +2944,7 @@ impl UnitPresenter {
             } else if awaited {
                 // Its art is on its way (#1470): nothing stands in for it.
             } else {
-                out.draws.extend(self.prop(entity, unit, &id, root));
+                self.prop(&mut out, entity, unit, &id, root, seconds, reduced);
             }
             let body = start..out.draws.len();
             if !dead
@@ -2878,6 +2954,32 @@ impl UnitPresenter {
                     .and_then(|swing| swing.trail(&id, feet, mmorpg_core::DIRECTED_PITCH, seconds))
             {
                 out.draws.push(trail);
+            }
+            if let Some(mmorpg_core::FoeMotion::Humanoid {
+                ring: Some((centre, radius, fill)),
+                ..
+            }) = foe.map(|pose| &pose.motion)
+            {
+                let radius = metres(i32::from(*radius));
+                for (layer, r, opacity) in [
+                    ("area", radius, 0.22),
+                    ("windup", radius * f64::from(*fill) / 65535., 0.48),
+                ] {
+                    if r <= 0. {
+                        continue;
+                    }
+                    let mut p = centre.map(metres);
+                    p[1] += if layer == "area" { 0.025 } else { 0.035 };
+                    let mut warning = self.resources.primitive(
+                        format!("{id}-smash-{layer}"),
+                        Primitive::Post(r, 0.015),
+                        0xef4825,
+                        Frame { p, q: IQ },
+                    );
+                    warning.material.opacity = opacity;
+                    warning.material.unlit = true;
+                    out.draws.push(warning);
+                }
             }
             if entity.kind() != EntityKind::Player && snapshot.viewer.target == Some(entity) {
                 let mut ring = self.resources.primitive(
@@ -2940,35 +3042,58 @@ impl UnitPresenter {
             out.effects
                 .extend(self.kit_effects.frame(seconds, &anchors, reduced));
         }
-        self.projectiles(&mut out.draws, &mut out.effects, snapshot, seconds);
+        self.projectiles(&mut out, snapshot, seconds);
         self.training_guides
             .append(snapshot, &self.content, &mut out.draws);
         self.platforms(&mut out, snapshot);
         let viewer = anchors
             .get(&EntityRef::Player(self.player_id))
             .map(|anchor| anchor.feet);
-        self.traps(&mut out.draws, snapshot, viewer);
-        out.draws.extend(
-            self.structures
-                .frame(&snapshot.pieces, seconds, viewer, reduced),
-        );
+        self.traps(&mut out, snapshot, viewer);
+        // The windmills' sails; the static scene turns their stand-ins until the kit is drawn.
+        if self.workings {
+            let turned = if reduced {
+                0.
+            } else {
+                seconds * SAIL_RADIANS_PER_SECOND
+            };
+            for &(hub, yaw) in &self.mills {
+                out.pieces.push(workings::KitPiece {
+                    entry: workings::WINDMILL_SAILS,
+                    model: kit::model(
+                        Frame {
+                            p: hub,
+                            q: qm(qa(1, yaw), qa(2, turned)),
+                        },
+                        [1.; 3],
+                    ),
+                    fade: 1.,
+                });
+            }
+        }
         let summoned: Vec<_> = snapshot
             .summoned
             .iter()
             .map(|view| (*view, self.rendered(view.centre)))
             .collect();
-        out.draws
-            .extend(self.summoned.frame(&summoned, seconds, reduced));
+        let mut pieces = workings::Pieces {
+            resources: &mut self.resources,
+            drawn: self.workings,
+            draws: &mut out.draws,
+            pieces: &mut out.pieces,
+        };
+        self.structures
+            .frame(&mut pieces, &snapshot.pieces, seconds, viewer, reduced);
+        self.summoned
+            .frame(&mut pieces, &summoned, seconds, reduced);
         for view in &snapshot.debris {
-            let centre = self.rendered(view.position);
-            out.draws
-                .extend(breakables::piece(&mut self.resources, view, centre));
+            let centre = rendered_on(&self.scenery, view.position);
+            breakables::piece(&mut pieces, view, centre);
         }
         // Loads set down on the ground (#1077).
         for (index, load) in snapshot.loads.iter().enumerate() {
-            let base = self.rendered(load.at);
-            out.draws
-                .extend(loads::set_down(&mut self.resources, index, load, base));
+            let base = rendered_on(&self.scenery, load.at);
+            loads::set_down(&mut pieces, index, load, base);
         }
         // A merchant on its cart journey (#992) pushes its handcart.
         for unit in input.units {
@@ -2981,18 +3106,32 @@ impl UnitPresenter {
             // The wheels roll with the ground covered along the heading.
             let travelled = feet[0] * yaw.sin() + feet[2] * yaw.cos();
             let id = format!("npc-{}", unit.record.id);
-            out.draws.extend(cart::handcart(
-                &mut self.resources,
-                &id,
-                feet,
-                yaw,
-                travelled,
-            ));
+            cart::handcart(&mut pieces, &id, feet, yaw, travelled);
         }
+        let leans = &out.leans;
         self.combat_marks.draw(
             &mut self.resources,
             |target| {
                 let anchor = anchors.get(&target)?;
+                // On a swaying target they lean with it.
+                if let Some(lean) = leans
+                    .iter()
+                    .find(|lean| target == EntityRef::Creature(lean.target))
+                {
+                    let foot = Frame {
+                        p: lean.foot,
+                        q: lean.turn,
+                    };
+                    return Some(kit::child(
+                        foot,
+                        [
+                            anchor.feet[0] - lean.foot[0],
+                            anchor.centre - lean.foot[1],
+                            anchor.feet[2] - lean.foot[2],
+                        ],
+                        qa(1, anchor.yaw),
+                    ));
+                }
                 let recoil = self
                     .recoils
                     .get(&target)
@@ -3133,8 +3272,9 @@ impl UnitPresenter {
         self.sways.retain(|e, _| present.contains(e));
         self.aligns.retain(|e, _| present.contains(e));
         self.foot_locks.retain(|e, _| present.contains(e));
-        self.recoils
-            .retain(|e, impact| present.contains(e) && impact.live(seconds));
+        self.recoils.retain(|e, impact| {
+            present.contains(e) && (impact.live(seconds) || impact.sways(seconds))
+        });
         self.rung_lifts.retain(|e, _| present.contains(e));
         self.stuns
             .retain(|e, &mut until| present.contains(e) && input.seconds < until);
@@ -3234,41 +3374,34 @@ impl UnitPresenter {
         }
     }
 
-    /// Moving platforms (#56) where their schedule puts them at the projection's tick: a
-    /// stone pillar with a plank top, or where a client's kit piece stands instead. Content
-    /// and tick decide; nothing is simulated here.
+    /// Moving platforms (#56) where their schedule puts them at the projection's tick: the mill's
+    /// hoist, a braced timber shaft with a plank deck. A platform a client's kit draws goes to
+    /// [`UnitFrame::platforms`] instead (the fortress lifts, #591).
     fn platforms(&mut self, out: &mut UnitFrame, snapshot: &ZoneSnapshot) {
-        for platform in self.content.platforms() {
+        let content = Arc::clone(&self.content);
+        for platform in content.platforms() {
             let rendered = self.rendered(platform.centre_at(snapshot.tick));
-            let [x, y, z] = position_f32(platform.half_extents).map(f64::from);
+            let half = position_f32(platform.half_extents);
+            let base = [rendered[0], rendered[1] - half[1], rendered[2]];
             if self.kit_platforms.contains(&platform.id) {
                 out.platforms.push(PlatformView {
                     platform: platform.id,
-                    base: [rendered[0], rendered[1] - y as f32, rendered[2]],
+                    base,
                 });
                 continue;
             }
-            let centre = rendered.map(f64::from);
-            let id = format!("platform-{}", platform.id.get());
-            let draws = &mut out.draws;
-            draws.push(self.resources.primitive(
-                format!("{id}-pillar"),
-                Primitive::Box([2. * x, 2. * y - 0.06, 2. * z]),
-                0x8c8478,
+            let [x, y, z] = half.map(f64::from);
+            // The kit's hoist is 2 m square and 8 m high.
+            self.pieces(out).scaled(
+                || format!("platform-{}", platform.id.get()),
+                workings::MILL_HOIST,
                 Frame {
-                    p: [centre[0], centre[1] - 0.03, centre[2]],
+                    p: base.map(f64::from),
                     q: IQ,
                 },
-            ));
-            draws.push(self.resources.primitive(
-                format!("{id}-top"),
-                Primitive::Box([2. * x, 0.06, 2. * z]),
-                0x7a5a3a,
-                Frame {
-                    p: [centre[0], centre[1] + y - 0.03, centre[2]],
-                    q: IQ,
-                },
-            ));
+                [x, y / 4., z],
+                1.,
+            );
         }
     }
 
@@ -3277,13 +3410,7 @@ impl UnitPresenter {
     /// them (#894). A magic missile (#289) is a fiery ball with a
     /// short trail; a shadow missile (#301) is a violet one with a green core. A Rogue's
     /// throwing knife (#290) is a short dark grip behind a steel blade.
-    fn projectiles(
-        &mut self,
-        draws: &mut Vec<Draw>,
-        effects: &mut Vec<kit_effects::Instance>,
-        snapshot: &ZoneSnapshot,
-        seconds: f64,
-    ) {
+    fn projectiles(&mut self, out: &mut UnitFrame, snapshot: &ZoneSnapshot, seconds: f64) {
         self.bursts.retain(|id, _| {
             snapshot
                 .projectiles
@@ -3293,7 +3420,7 @@ impl UnitPresenter {
         for projectile in &snapshot.projectiles {
             let (length, width, shaft, head) = match projectile.kind {
                 ProjectileKind::Flask | ProjectileKind::Bomb | ProjectileKind::Smoke => {
-                    self.thrown(draws, projectile, snapshot.tick);
+                    self.thrown(out, projectile, snapshot.tick);
                     continue;
                 }
                 ProjectileKind::Knife => (0.22, 0.025, 0x2a2420, 0xc4c9cc),
@@ -3319,9 +3446,10 @@ impl UnitPresenter {
                 && let Some(shot) =
                     kit_effects::KitEffects::shot(projectile.id, projectile.kind, tip, seconds)
             {
-                effects.push(shot);
+                out.effects.push(shot);
                 continue;
             }
+            let draws = &mut out.draws;
             let id = format!("projectile-{}", projectile.id);
             if projectile.kind.is_magic() {
                 draws.push(self.resources.primitive(
@@ -3356,16 +3484,11 @@ impl UnitPresenter {
     /// A Rogue's thrown flask or bomb (#290): a green glass flask with a cork, or a black bomb
     /// with a glowing fuse, resting on its lowest point. Bursting, it is a glowing ball that
     /// swells to the zone's splash (3 m) or blast (4 m) radius and fades.
-    fn thrown(
-        &mut self,
-        draws: &mut Vec<Draw>,
-        projectile: &mmorpg_core::ProjectileView,
-        tick: u64,
-    ) {
+    fn thrown(&mut self, out: &mut UnitFrame, projectile: &mmorpg_core::ProjectileView, tick: u64) {
         let [x, y, z] = self.rendered(projectile.position).map(f64::from);
         let id = format!("projectile-{}", projectile.id);
         if projectile.kind == ProjectileKind::Smoke {
-            self.smoke(draws, projectile, tick, [x, y, z], &id);
+            self.smoke(out, projectile, tick, [x, y, z], &id);
             return;
         }
         let bomb = projectile.kind == ProjectileKind::Bomb;
@@ -3395,48 +3518,35 @@ impl UnitPresenter {
             #[allow(clippy::cast_possible_truncation)]
             let fade = (1. - t) as f32;
             flash.material.opacity = 0.15 + 0.6 * fade;
-            draws.push(flash);
+            out.draws.push(flash);
             return;
         }
-        let (radius, body) = if bomb {
-            (0.13, 0x2b2b2e)
+        let entry = if bomb {
+            workings::BOMB
         } else {
-            (0.09, 0x5fbf3a)
+            workings::FLASK
         };
-        let centre = [x, y + radius, z];
-        let mut shell = self.resources.primitive(
-            format!("{id}-body"),
-            Primitive::Ball(radius),
-            body,
-            Frame { p: centre, q: IQ },
+        self.pieces(out).put(
+            || format!("{id}-body"),
+            entry,
+            Frame {
+                p: [x, y, z],
+                q: IQ,
+            },
         );
-        if !bomb {
-            shell.material.opacity = 0.85;
-        }
-        draws.push(shell);
         if bomb {
             let mut spark = self.resources.primitive(
                 format!("{id}-spark"),
-                Primitive::Ball(0.04),
+                Primitive::Ball(0.035),
                 0xffc04a,
                 Frame {
-                    p: [x, y + 2. * radius + 0.03, z],
+                    p: [x + 0.05, y + 0.34, z + 0.01],
                     q: IQ,
                 },
             );
             spark.material.emissive = [1.0, 0.7, 0.2];
             spark.material.unlit = true;
-            draws.push(spark);
-        } else {
-            draws.push(self.resources.primitive(
-                format!("{id}-cork"),
-                Primitive::Box([0.05, 0.06, 0.05]),
-                0x8a6a4a,
-                Frame {
-                    p: [x, y + 2. * radius + 0.02, z],
-                    q: IQ,
-                },
-            ));
+            out.draws.push(spark);
         }
     }
 
@@ -3445,32 +3555,21 @@ impl UnitPresenter {
     /// the zone keeps its burst (the cloud's 4 s) and thins out over its last second.
     fn smoke(
         &mut self,
-        draws: &mut Vec<Draw>,
+        out: &mut UnitFrame,
         projectile: &mmorpg_core::ProjectileView,
         tick: u64,
         [x, y, z]: [f64; 3],
         id: &str,
     ) {
         if !projectile.burst {
-            let radius = 0.1;
-            draws.push(self.resources.primitive(
-                format!("{id}-body"),
-                Primitive::Ball(radius),
-                0x55585c,
+            self.pieces(out).put(
+                || format!("{id}-body"),
+                workings::SMOKE_BOMB,
                 Frame {
-                    p: [x, y + radius, z],
+                    p: [x, y, z],
                     q: IQ,
                 },
-            ));
-            draws.push(self.resources.primitive(
-                format!("{id}-cap"),
-                Primitive::Box([0.06, 0.04, 0.06]),
-                0xd8d4c8,
-                Frame {
-                    p: [x, y + 2. * radius + 0.01, z],
-                    q: IQ,
-                },
-            ));
+            );
             return;
         }
         let first = *self.bursts.entry(projectile.id).or_insert(tick);
@@ -3509,7 +3608,7 @@ impl UnitPresenter {
             #[allow(clippy::cast_possible_truncation)]
             let opacity = (0.05 + 0.4 * thin) as f32;
             puff.material.opacity = opacity;
-            draws.push(puff);
+            out.draws.push(puff);
         }
     }
 
@@ -3527,28 +3626,61 @@ impl UnitPresenter {
         }
     }
 
-    /// The procedural prop a unit without imported art is: a training target, a barrel or a cart
+    /// The prop a unit without imported art is: a practice target, a barrel, a crate
     /// (Atlas 6.2.i1470). Nothing stands in for any other unit.
-    fn prop(&mut self, entity: EntityRef, unit: &SampledUnit, id: &str, root: Frame) -> Vec<Draw> {
+    #[allow(clippy::too_many_arguments)]
+    fn prop(
+        &mut self,
+        out: &mut UnitFrame,
+        entity: EntityRef,
+        unit: &SampledUnit,
+        id: &str,
+        root: Frame,
+        seconds: f64,
+        reduced: bool,
+    ) {
+        let content = Arc::clone(&self.content);
         let template = (entity.kind() == EntityKind::Creature)
-            .then(|| {
-                self.content
-                    .creature_template(CreatureTemplateId::new(unit.record.appearance))
-            })
+            .then(|| content.creature_template(CreatureTemplateId::new(unit.record.appearance)))
             .flatten();
         let Some((kind, t)) = template.and_then(|t| Some((t.prop()?, t))) else {
-            return Vec::new();
+            return;
         };
         if kind == PropKind::TrainingDummy {
-            return breakables::training_target(&mut self.resources, id, root, t);
+            // It rocks about its foot from the last blow it took, its scarecrow with it.
+            let turn = self
+                .recoils
+                .get(&entity)
+                .filter(|_| !reduced)
+                .map_or(IQ, |hit| hit.sway(seconds));
+            let foot = [
+                root.p[0],
+                f64::from(unit.centre[1])
+                    - f64::from(t.half_extents[1]) / f64::from(UNITS_PER_METRE),
+                root.p[2],
+            ];
+            if turn != IQ {
+                out.leans.push(workings::Lean {
+                    target: mmorpg_core::CreatureId::new(entity.id()),
+                    turn,
+                    foot,
+                });
+            }
+            let root = Frame {
+                p: foot,
+                q: qm(turn, root.q),
+            };
+            breakables::training_target(&mut self.pieces(out), id, root, t);
+            return;
         }
         breakables::standing(
-            &mut self.resources,
+            &mut self.pieces(out),
             id,
             root,
             kind,
             f64::from(t.half_extents[1]) / f64::from(UNITS_PER_METRE),
-        )
+            unit.record.health_percent,
+        );
     }
 }
 

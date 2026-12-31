@@ -288,7 +288,7 @@ impl LocalZoneHost {
             review: DepthsReview::default(),
             sparring_partner: None,
             sandbox: None,
-            fight: Fight::default(),
+            fight: Fight::training(),
             last_recording: None,
             world_seed,
         }
@@ -345,9 +345,17 @@ impl LocalZoneHost {
     }
 
     /// A fresh world for the Action Lab (#381) with the configured ephemeral
-    /// character admitted, like a review scenario: nothing is stored.
-    pub fn action_lab(setup: LabSetup, seed: u64) -> Result<(Self, PlayerId), LocalZoneError> {
-        let content = Scenario::OgreCombat.content(seed);
+    /// character admitted, like a review scenario: nothing is stored. `rules`, an experiment's
+    /// (#382), replace the shipped fight rules in this world alone.
+    pub fn action_lab(
+        setup: LabSetup,
+        seed: u64,
+        rules: Option<&'static mmorpg_core::FightRules>,
+    ) -> Result<(Self, PlayerId), LocalZoneError> {
+        let mut content = Scenario::OgreCombat.content(seed);
+        if let Some(rules) = rules {
+            content = Arc::new((*content).clone().with_trial_rules(rules));
+        }
         let record = setup.record(&content)?;
         Self::with_ephemeral(content, &record)
     }
@@ -416,19 +424,10 @@ impl LocalZoneHost {
             review: DepthsReview::default(),
             sparring_partner: None,
             sandbox: None,
-            fight: Fight::default(),
+            fight: Fight::training(),
             last_recording: None,
             world_seed: 0,
         })
-    }
-
-    /// Runs another validated action graph (#382): the lab's experimental
-    /// rules, only ever in a fresh, unsaved lab world.
-    pub fn set_action_graph(
-        &mut self,
-        graph: &'static mmorpg_core::action::ActionGraph,
-    ) -> Result<(), mmorpg_core::action::GraphError> {
-        self.zone.set_action_graph(graph)
     }
 
     /// The hosted zone, read-only (the Action Lab inspector reads it).
@@ -784,7 +783,7 @@ impl LocalZoneHost {
         fight
             .check()
             .map_err(|error| LocalZoneError::Zone(ZoneError::new(error)))?;
-        self.fight = fight;
+        self.fight = fight.for_play();
         self.reset_sandbox()
     }
 
@@ -874,8 +873,7 @@ impl LocalZoneHost {
         })
     }
 
-    /// The sparring partner's commands for the coming tick, applied like a player's: the bot
-    /// brain's in a fight by the fresh rules (#1906), else the earlier sparring's.
+    /// Apply and record the bot's commands exactly as for a player.
     fn drive_partner(&mut self) -> Result<(), LocalZoneError> {
         let Some(session) = self.sandbox.as_mut() else {
             return Ok(());
@@ -883,11 +881,10 @@ impl LocalZoneHost {
         let Some((partner, Behaviour::Spar)) = session.partner else {
             return Ok(());
         };
-        let commands = match session.partner_bot.as_mut() {
-            Some(bot) => bot.play(&self.zone, partner),
-            None => sandbox_fight::spar(&self.zone, partner, session.player),
-        };
-        for command in commands {
+        let bot = session.partner_bot.as_mut().ok_or_else(|| {
+            LocalZoneError::Zone(ZoneError::new("sparring partner has no fight brain"))
+        })?;
+        for command in bot.play(&self.zone, partner) {
             session.partner_sequence += 1;
             self.zone
                 .apply_command(partner, session.partner_sequence, command)
@@ -1530,24 +1527,45 @@ mod tests {
     #[test]
     fn the_sparring_partner_swings_from_within_its_reach() {
         let (mut host, player) = LocalZoneHost::scenario(Scenario::SandboxSpar, 0).unwrap();
-        let partner = host.sandbox_partner().unwrap();
-        let (mut reached, mut short) = (0, 0);
-        for _ in 0..30 * u64::from(mmorpg_core::TICK_HZ) {
-            host.tick().unwrap();
-            for event in host.zone().player_events(partner) {
-                match *event {
-                    mmorpg_core::ZoneEvent::AttackPerformed { source, target }
-                        if source == mmorpg_core::EntityRef::Player(partner) =>
-                    {
-                        if target == Some(mmorpg_core::EntityRef::Player(player)) {
-                            reached += 1;
-                        } else {
-                            short += 1;
-                        }
+        let mut reached = 0;
+        let mut short = 0;
+        // A fresh fight has no AttackPerformed event. Count each continuous
+        // sweep once, and check its actual damage ledger before the next cut.
+        for _ in 0..20 {
+            let partner = host.sandbox_partner().unwrap();
+            let mut cut = None;
+            for _ in 0..30 * u64::from(mmorpg_core::TICK_HZ) {
+                host.tick().unwrap();
+                let zone = host.zone();
+                // Shield Bash sweeps the shield arm and can stun without dealing sword damage.
+                let swinging = zone
+                    .fight_tell(partner)
+                    .unwrap()
+                    .doing
+                    .is_some_and(|(mv, _)| {
+                        !matches!(mv, mmorpg_core::sim_fight::MoveRef::Slot { .. })
+                    });
+                let sweeping = swinging && !zone.fight_skeleton(partner).unwrap().swept.is_empty();
+                if sweeping {
+                    let landed = zone.fight_hits(partner).iter().any(|hit| {
+                        hit.target == mmorpg_core::EntityRef::Player(player) && hit.amount > 0
+                    });
+                    *cut.get_or_insert(false) |= landed;
+                } else if let Some(landed) = cut.take() {
+                    if landed {
+                        reached += 1;
+                    } else {
+                        short += 1;
                     }
-                    _ => {}
+                }
+                if reached >= 20 || zone.player_is_alive(player) != Some(true) {
+                    break;
                 }
             }
+            if reached >= 20 {
+                break;
+            }
+            host.reset_sandbox().unwrap();
         }
         assert!(
             reached >= 20 && short <= 2,
@@ -1773,7 +1791,7 @@ mod tests {
         };
         // Toward the wall behind each strip, so the roll ends inside it.
         let (mut host, player) = LocalZoneHost::scenario(Scenario::RedbrandDepths, 0).unwrap();
-        roll(&mut host, player, 49_152);
+        roll(&mut host, player, 16_384);
         assert_eq!(host.zone_id(), LOCAL_ZONE_ID, "it is still rolling");
 
         let (mut host, player) = LocalZoneHost::scenario(Scenario::RedbrandDepths, 0).unwrap();
@@ -1781,7 +1799,7 @@ mod tests {
         let exit = redbrand_depths::content().handoff_corridors()[0].crossing;
         let middle = (exit.min[0] + exit.max[0]) as f32 / 2.0;
         teleport(&mut host, player, [middle, 90.0, 0.0]);
-        roll(&mut host, player, 16_384);
+        roll(&mut host, player, 49_152);
         assert!(is_depths_zone(host.zone_id()), "it is still rolling");
         for _ in 0..mmorpg_core::TICK_HZ {
             host.tick().unwrap();
@@ -1797,6 +1815,13 @@ mod tests {
         assert!(
             is_depths_zone(host.zone_id()),
             "the first tick in the strip enters a private run"
+        );
+        assert!(host.zone().fight_view(player).is_some());
+        assert!(
+            host.zone()
+                .content()
+                .foe(redbrand_depths::THORN_TEMPLATE)
+                .is_some()
         );
         let run = host.zone().depths_run().unwrap();
         assert_eq!(run.profile(), 1);
@@ -2106,7 +2131,16 @@ mod tests {
             .admit(ReconnectToken([4; RECONNECT_TOKEN_BYTES]))
             .unwrap();
         let player = local.join().unwrap();
+        assert!(local.zone().fight_view(player).is_some());
         let commands = [
+            ZoneCommand::Fight {
+                input: mmorpg_core::FightInput::Basic,
+                aim: mmorpg_core::FightAim { yaw: 0, pitch: 0 },
+            },
+            ZoneCommand::Fight {
+                input: mmorpg_core::FightInput::BasicUp,
+                aim: mmorpg_core::FightAim { yaw: 0, pitch: 0 },
+            },
             ZoneCommand::Swing {
                 facing: 0,
                 aim: None,
@@ -2422,36 +2456,31 @@ mod tests {
         // Gouge the nearest bandit, the one in the way.
         let mut trio: Vec<u32> = engaged(&host).into_iter().collect();
         trio.sort_by_key(|&id| aim(&host, id).1);
-        let (blocker, target) = (trio[0], trio[1]);
-        let ability =
-            |ability: mmorpg_core::AbilityId, id: u32, facing: u16| ZoneCommand::UseAbility {
-                ability: ability.get(),
-                target: Some(EntityRef::Creature(CreatureId::new(id))),
-                facing: Some(facing),
-            };
+        let blocker = trio[0];
+        // The Rogue's slots of Gouge and Sinister Strike (`content/fight/classes/rogue.json`).
+        let slot = |slot: u8, yaw: u16| ZoneCommand::Fight {
+            input: mmorpg_core::FightInput::Ability(slot),
+            aim: mmorpg_core::FightAim { yaw, pitch: 0 },
+        };
+        let stunned = |host: &LocalZoneHost| {
+            let state = host.zone().snapshot().unwrap();
+            let mut creatures = state.creatures.iter();
+            let held = creatures.find(|creature| creature.creature_id.get() == blocker);
+            let auras = &held.unwrap().abilities.auras;
+            auras.iter().any(|aura| aura.ability == ids::GOUGE)
+        };
         let facing = aim(&host, blocker).0;
-        send(&mut host, ability(ids::GOUGE, blocker, facing));
-        for _ in 0..mmorpg_core::GLOBAL_COOLDOWN_TICKS {
+        send(&mut host, slot(0, facing));
+        let mut waited = 0;
+        while !stunned(&host) {
+            assert!(waited < 120, "the Gouge never landed");
             host.tick().unwrap();
-            let facing = aim(&host, target).0;
-            send(&mut host, stand(facing));
+            waited += 1;
         }
-        // Circle the next bandit inside its reach (its sword's, 1.35 m centre to centre, #1539)
-        // until the Rogue stands on its flank.
-        // The bandits crowd in that close (#1539): the Rogue first backs off a step so they string
-        // out after it, and a way round one blocked by another turns back.
-        for _ in 0..40 {
-            let facing = aim(&host, target).0;
-            send(
-                &mut host,
-                ZoneCommand::Move {
-                    forward: -1,
-                    strafe: 0,
-                    facing,
-                },
-            );
-            host.tick().unwrap();
-        }
+        // Circle it while the Gouge holds it, until the Rogue stands on its flank: a bandit on
+        // its feet turns faster than anyone runs round it. A way round blocked by another turns
+        // back.
+        let target = blocker;
         let mut circled = 0;
         let (mut strafe, mut was) = (1, [0.0, 0.0]);
         while !on_flank(&host, target) {
@@ -2482,9 +2511,9 @@ mod tests {
         }
         let facing = aim(&host, target).0;
         send(&mut host, stand(facing));
-        send(&mut host, ability(ids::SINISTER_STRIKE, target, facing));
+        send(&mut host, slot(1, facing));
         let mut flanked = false;
-        for _ in 0..2 {
+        for _ in 0..90 {
             host.tick().unwrap();
             flanked |= host
                 .zone()

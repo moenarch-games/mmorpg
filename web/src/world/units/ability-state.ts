@@ -59,17 +59,15 @@ export type Tooltip = {
   title: string;
   lines: readonly string[];
   description: string;
-  /** The shared availability line of the slot (#1647): `Not enough Rage`, `Ready in 3 seconds`, the trainer guidance, … */
+  /** The shared availability line of the slot (#1647): `Not enough Rage`, `Ready in 3 seconds`, the required level, … */
   availability: string | null;
-  /** A lent technique's practice lesson, shown beside a live availability line. */
-  note: string | null;
   /** The slot's combo lines (#1771): `Shatter: against a Chilled target, 60% more damage and consumes Chilled`. */
   combos: readonly string[];
 };
 
 /**
  * The tooltip for an ability: name, cost, range, cast time, cooldown and description, with the availability line and
- * practice lesson of `slot`, the slot's state in the current projection (`null` outside the action bar).
+ * state of `slot`, the slot's state in the current projection (`null` outside the action bar).
  */
 export function tooltipText(ability: AbilityRecord, catalog: ContentCatalog, slot: SlotState | null): Tooltip {
   const presentation = ABILITY_PRESENTATION.get(ability.id);
@@ -90,7 +88,6 @@ export function tooltipText(ability: AbilityRecord, catalog: ContentCatalog, slo
     lines,
     description: presentation?.description ?? "",
     availability: slot?.availability ?? null,
-    note: slot?.learned && slot.lessonNote !== slot.availability ? slot.lessonNote : null,
     combos: slot?.combos ?? [],
   };
 }

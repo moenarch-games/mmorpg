@@ -1,23 +1,20 @@
-//! The Action Lab sandbox (#381): a configurable ephemeral character in a
-//! fresh local world, and JSON views of `mmorpg-core`'s action graph.
+//! The Action Lab sandbox (#381): a configurable ephemeral character in a fresh local world, and
+//! JSON views of its fighter (#1896): the kit it plays by and, tick by tick, what it does.
 //!
-//! The lab owns no rules. The character is built from the ordinary creation
-//! path and validated catalog equipment (`Equipment::from_slots`), the world
-//! is the hosted content, and the inspector reads the authoritative
-//! [`ZoneSimulation::action_inspection`] and
-//! [`ZoneSimulation::arbitrate_input`]. Nothing is stored.
+//! The lab owns no rules. The character is built from the ordinary creation path and validated
+//! catalog equipment (`Equipment::from_slots`), the world is the hosted content, and the
+//! inspector reads the authoritative fighter and the kit its equipped items give it. Nothing is
+//! stored.
 
 use std::sync::Arc;
 use strum::VariantArray;
 
-use mmorpg_core::action::{
-    self, ActionId, ActionInput, AuthoredReport, BlockReason, Candidate, EdgeStatus, Effective,
-    Gesture, Movement, Origin, Outcome, Partner, Scope, Setting, Trigger, TriggerRefusal,
-    TriggerStatus, Verdict,
-};
+use mmorpg_core::sim_fight::fighter::Queued;
+use mmorpg_core::sim_fight::{Fighter, Move, MoveRef};
 use mmorpg_core::{
-    CharacterRecord, ClassChoice, EQUIPMENT_SLOTS, EphemeralCharacterBuild, Equipment, ItemId,
-    MAX_PLAYER_LEVEL, PlayerClass, PlayerId, Sex, ZoneContent, ZoneSimulation, item_template,
+    CanonicalPlayerSnapshot, CharacterRecord, ClassChoice, EQUIPMENT_SLOTS,
+    EphemeralCharacterBuild, Equipment, FightKit, ItemId, MAX_PLAYER_LEVEL, PlayerClass, PlayerId,
+    Sex, ZoneContent, ZoneSimulation, item_template,
 };
 use serde_json::{Value, json};
 
@@ -29,16 +26,6 @@ use crate::scenario::{fresh_record, restore_health};
 /// stands 7 m south-west and the pack runs west from it on the same ground (#1322; the Wolfrun
 /// Climb's landing below the rim, where it stood before, reached none of them).
 pub const LAB_LOCATION: ([i32; 2], u16) = ([-6_050, -2_000], 49_152);
-
-/// Every input the graph arbitrates, for the inspector's verdict table.
-pub(crate) const INPUTS: [ActionInput; 6] = [
-    ActionInput::WardenMelee,
-    ActionInput::ShieldBash,
-    ActionInput::GuardProtection,
-    ActionInput::Ability,
-    ActionInput::Move,
-    ActionInput::Jump,
-];
 
 /// Which validated catalog gear the lab character wears.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -179,436 +166,231 @@ pub fn main_hand_items() -> Value {
         .collect()
 }
 
-fn name<T: std::fmt::Debug>(value: T) -> String {
-    format!("{value:?}")
+fn seconds_to_ms(ticks: u16) -> u32 {
+    (u32::from(ticks) * 1_000 + u32::from(mmorpg_core::TICK_HZ) / 2)
+        / u32::from(mmorpg_core::TICK_HZ)
 }
 
-fn ticks(ms: u32) -> u16 {
-    mmorpg_core::ticks_from_ms(ms)
-}
-
-fn candidate_name(candidate: Candidate) -> String {
-    match candidate {
-        Candidate::Edge(id) => name(id),
-        Candidate::Direct => "Direct".to_owned(),
-    }
-}
-
-fn reason(reason: BlockReason) -> Value {
-    match reason {
-        BlockReason::Condition(condition) => {
-            json!({ "kind": "Condition", "condition": name(condition) })
-        }
-        BlockReason::Cancelled(by) => json!({ "kind": "Cancelled", "reaction": name(by) }),
-        other => json!({ "kind": name(other) }),
-    }
-}
-
-fn status(status: EdgeStatus) -> Value {
-    match status {
-        EdgeStatus::Blocked(why) => json!({ "kind": "Blocked", "reason": reason(why) }),
-        EdgeStatus::Suspended(by) => json!({ "kind": "Suspended", "reaction": name(by) }),
-        other => json!({ "kind": name(other) }),
-    }
-}
-
-fn verdict(verdict: Verdict) -> Value {
-    match verdict {
-        Verdict::Won => json!({ "kind": "Won" }),
-        Verdict::Holding => json!({ "kind": "Holding" }),
-        Verdict::Outranked(by) => json!({ "kind": "Outranked", "by": candidate_name(by) }),
-        Verdict::HeldBy(rule) => json!({ "kind": "HeldBy", "rule": name(rule) }),
-        Verdict::RefusedBy(rule) => json!({ "kind": "RefusedBy", "rule": name(rule) }),
-        Verdict::HeldByAuthored(slot) => {
-            json!({ "kind": "HeldBy", "rule": name(ActionId::Authored(slot)) })
-        }
-        Verdict::Blocked(why) => json!({ "kind": "Blocked", "reason": reason(why) }),
-    }
-}
-
-fn outcome(outcome: Outcome) -> Value {
-    match outcome {
-        Outcome::Proceed(candidate) => {
-            json!({ "kind": "Proceed", "candidate": candidate_name(candidate) })
-        }
-        Outcome::WaitForRule(rule) => json!({ "kind": "WaitForRule", "rule": name(rule) }),
-        Outcome::WaitForEdge(edge) => json!({ "kind": "WaitForEdge", "edge": name(edge) }),
-        // An authored action holds the input like a rule (#414).
-        Outcome::WaitForAuthored(slot) => {
-            json!({ "kind": "WaitForRule", "rule": name(ActionId::Authored(slot)) })
-        }
-        Outcome::Cancel(rule) => json!({ "kind": "Cancel", "rule": name(rule) }),
-        Outcome::Refuse(rule) => json!({ "kind": "Refuse", "rule": name(rule) }),
-    }
-}
-
-fn ability_name(id: mmorpg_core::AbilityId) -> String {
-    mmorpg_core::ability::ability_by_id(id).map_or_else(
-        || format!("ability {}", id.get()),
-        |ability| ability.name.to_owned(),
-    )
-}
-
-/// A scope as the page shows it: "class ranger", "weapon Oak Longbow",
-/// "ability Firebolt".
-fn scope_name(scope: Scope) -> String {
-    match scope {
-        Scope::Class(class) => format!("class {}", class.name()),
-        Scope::Weapon(item) => format!(
-            "weapon {}",
-            item_template(item).map_or("?", |template| template.name)
-        ),
-        Scope::Ability(id) => format!("ability {}", ability_name(id)),
-    }
-}
-
-fn origin_name(origin: Origin) -> String {
-    match origin {
-        Origin::Baseline => "baseline".to_owned(),
-        Origin::Override(scope) => scope_name(scope),
-        Origin::Authored(slot) => format!("authored action {slot}"),
-    }
-}
-
-/// A setting as `{key, value}` text.
-fn setting(setting: Setting) -> Value {
-    let value = match setting {
-        Setting::Recovery { ms, .. } => format!("{ms} ms · {} ticks", ticks(ms)),
-        Setting::Window { window, .. } => format!(
-            "opens after {} ms, actionable {} ms, buffer {} ms",
-            window.open_after_ms, window.actionable_ms, window.buffer_ms
-        ),
-        Setting::Rule { applies, .. } => if applies { "applies" } else { "off" }.to_owned(),
-        Setting::Movement { movement, .. } => movement_text(movement),
-    };
-    json!({ "key": name(setting.key()), "value": value })
-}
-
-/// "steering 20%, momentum 100%, ≤ 6 m/s²".
-fn movement_text(movement: Movement) -> String {
-    let limit = movement
-        .max_acceleration_cms2
-        .map_or_else(String::new, |cms2| {
-            format!(", ≤ {} m/s²", f64::from(cms2) / 100.0)
-        });
-    format!(
-        "steering {}%, momentum {}%{limit}",
-        movement.steering_percent, movement.momentum_percent
-    )
-}
-
-fn movement_json(movement: Movement) -> Value {
-    json!({
-        "steeringPercent": movement.steering_percent,
-        "momentumPercent": movement.momentum_percent,
-        "maxAccelerationCms2": movement.max_acceleration_cms2,
-        "text": movement_text(movement),
-    })
-}
-
-fn effective(effective: &Effective) -> Value {
-    let mut value = setting(effective.setting);
-    value["origin"] = json!(origin_name(effective.origin));
-    value
-}
-
-/// The authored graph: actions by region, edges with their windows in ms and
-/// ticks, precision windows, recovery and window modifiers, compatibility
-/// rules, interruptions and overrides.
+/// A move as the lab names it: `chain 2`, `charged 1`, `slot 3 (empowered)`, `running`.
 #[must_use]
-pub fn graph_json() -> String {
-    let graph = action::BASELINE;
-    let actions: Vec<Value> = action::ACTIONS
-        .iter()
-        .map(|def| {
-            json!({
-                "id": name(def.id),
-                "region": name(def.region),
-                "recoveryMs": def.recovery_ms,
-                "recoveryTicks": def.recovery_ms.map(ticks),
-            })
-        })
-        .collect();
-    let modifiers: Vec<Value> = action::RECOVERY_MODIFIERS
-        .iter()
-        .map(|modifier| {
-            json!({
-                "action": name(modifier.action),
-                "condition": name(modifier.condition),
-                "recoveryMs": modifier.recovery_ms,
-                "recoveryTicks": ticks(modifier.recovery_ms),
-            })
-        })
-        .collect();
-    let edges: Vec<Value> = graph
-        .edges
-        .iter()
-        .map(|def| {
-            let window = def.window;
-            let precision = def.precision.map(|precision| {
-                json!({
-                    "afterOpenMs": precision.after_open_ms,
-                    "lengthMs": precision.length_ms,
-                    "benefits": precision.benefits.iter().map(name).collect::<Vec<_>>(),
-                })
-            });
-            json!({
-                "id": name(def.id),
-                "from": name(def.from),
-                "input": name(def.input),
-                "anchor": name(def.anchor),
-                "openAfterMs": window.open_after_ms,
-                "actionableMs": window.actionable_ms,
-                "bufferMs": window.buffer_ms,
-                "openAfterTicks": window.open_after_ticks(),
-                "actionableTicks": window.actionable_ticks(),
-                "bufferTicks": window.buffer_ticks(),
-                "conditions": def.conditions.iter().copied().map(name).collect::<Vec<_>>(),
-                "effects": def.effects.iter().map(name).collect::<Vec<_>>(),
-                "precision": precision,
-                "priority": def.priority,
-            })
-        })
-        .collect();
-    let window_modifiers: Vec<Value> = graph
-        .window_modifiers
-        .iter()
-        .map(|modifier| {
-            json!({
-                "edge": name(modifier.edge),
-                "conditions": modifier.conditions.iter().copied().map(name).collect::<Vec<_>>(),
-                "actionableDeltaMs": modifier.actionable_delta_ms,
-            })
-        })
-        .collect();
-    let rules: Vec<Value> = graph
-        .rules
-        .iter()
-        .map(|rule| {
-            json!({
-                "id": name(rule.id),
-                "during": name(rule.during),
-                "input": name(rule.input),
-                "conditions": rule.conditions.iter().copied().map(name).collect::<Vec<_>>(),
-                "effect": name(rule.effect),
-            })
-        })
-        .collect();
-    let interruptions: Vec<Value> = graph
-        .interruptions
-        .iter()
-        .map(|rule| {
-            json!({
-                "reaction": name(rule.reaction),
-                "interrupted": name(rule.interrupted),
-                "phase": rule.phase.map(name),
-                "consequence": name(rule.consequence),
-            })
-        })
-        .collect();
-    let overrides: Vec<Value> = graph
-        .overrides
-        .iter()
-        .map(|entry| {
-            let mut value = setting(entry.setting);
-            value["scope"] = json!(scope_name(entry.scope));
-            value
-        })
-        .collect();
-    let movement: Vec<Value> = graph
-        .movement
-        .iter()
-        .map(|rule| {
-            json!({
-                "action": name(rule.action),
-                "phase": name(rule.phase),
-                "conditions": rule.conditions.iter().copied().map(name).collect::<Vec<_>>(),
-                "movement": movement_json(rule.movement),
-            })
-        })
-        .collect();
-    json!({
-        "tickHz": mmorpg_core::TICK_HZ,
-        "regions": ["Movement", "Offense", "Defense", "Reaction"],
-        "movement": movement,
-        "actions": actions,
-        "modifiers": modifiers,
-        "edges": edges,
-        "windowModifiers": window_modifiers,
-        "rules": rules,
-        "interruptions": interruptions,
-        "overrides": overrides,
-    })
-    .to_string()
+pub fn move_name(named: MoveRef) -> String {
+    match named {
+        MoveRef::Chain(step) => format!("chain {}", step + 1),
+        MoveRef::Charged(tier) => format!("charged {}", tier + 1),
+        MoveRef::Running => "running".to_owned(),
+        MoveRef::Backing => "backing off".to_owned(),
+        MoveRef::Airborne => "airborne".to_owned(),
+        MoveRef::Slot { slot, empowered } => {
+            let kind = if empowered { " (empowered)" } else { "" };
+            format!("slot {}{kind}", slot + 1)
+        }
+    }
 }
 
-/// "Heroic Strike (WardenMelee) · Moving(Forward)", then its gesture and
-/// follow-up window (#414): "· hold ≥ 200 ms, release", "· while Guard
-/// held", "· 100–300 ms after Authored(0) (buffer 250 ms)".
-pub(crate) fn trigger_text(trigger: Trigger) -> String {
-    let what = trigger.ability.map_or_else(
-        || name(trigger.input),
-        |id| format!("{} ({})", ability_name(id), name(trigger.input)),
+/// The part of `one`'s motion tick `tick` lies in: before its cut or release, in the cut, after.
+#[must_use]
+pub fn phase(one: &Move, tick: u16) -> &'static str {
+    let motion = &one.motion;
+    let (from, to) = motion.cut.map_or_else(
+        || {
+            motion
+                .release
+                .map_or((motion.ticks, motion.ticks), |at| (at, at))
+        },
+        |cut| (cut.from, cut.to),
     );
-    let mut text = format!("{what} · {:?}", trigger.context);
-    match trigger.gesture {
-        Gesture::Press => {}
-        Gesture::Charge { min_ms } => text.push_str(&format!(" · hold ≥ {min_ms} ms, release")),
-        Gesture::Chord(Partner::Guard) => text.push_str(" · while Guard held"),
-        Gesture::Chord(Partner::Input(input)) => {
-            text.push_str(&format!(" · while another {input:?} held"));
-        }
+    if tick <= from && to > 0 {
+        "Startup"
+    } else if tick <= to {
+        "Active"
+    } else {
+        "Recovery"
     }
-    if let Some(follow) = trigger.follows {
-        let window = follow.window;
-        text.push_str(&format!(
-            " · {}–{} ms after {:?} (buffer {} ms)",
-            window.open_after_ms,
-            window.open_after_ms + window.actionable_ms,
-            ActionId::Authored(follow.source),
-            window.buffer_ms
-        ));
-    }
-    text
 }
 
-/// One authored action (#414): its trigger, phases and whether the trigger
-/// would start it now, and why not.
-fn authored_json(report: &AuthoredReport) -> Value {
-    let status = match report.status {
-        TriggerStatus::Running { phase, elapsed } => {
-            json!({ "kind": "Running", "phase": name(phase), "elapsed": elapsed })
-        }
-        TriggerStatus::Accepted => json!({ "kind": "Accepted" }),
-        TriggerStatus::Buffering => json!({ "kind": "Buffering" }),
-        TriggerStatus::Outranked(slot) => {
-            json!({ "kind": "Outranked", "by": name(ActionId::Authored(slot)) })
-        }
-        TriggerStatus::Refused(refusal) => {
-            let why = match refusal {
-                TriggerRefusal::Class => "another class".to_owned(),
-                TriggerRefusal::Context(context) => format!("needs {context:?}"),
-                TriggerRefusal::Condition(condition) => format!("{condition:?} does not hold"),
-                TriggerRefusal::Partner(Partner::Guard) => "the chord needs Guard held".to_owned(),
-                TriggerRefusal::Partner(Partner::Input(input)) => {
-                    format!("the chord needs another {input:?} held")
-                }
-                TriggerRefusal::FollowUp(BlockReason::SourceInactive) => {
-                    "its source is not running".to_owned()
-                }
-                TriggerRefusal::FollowUp(reason) => format!("the follow-up window is {reason:?}"),
-                TriggerRefusal::Missed => "an early press lost the follow-up".to_owned(),
-                TriggerRefusal::Busy(slot) => format!("{:?} is running", ActionId::Authored(slot)),
-                TriggerRefusal::Arbitration(result) => {
-                    format!("the graph decides {}", outcome(result))
-                }
-            };
-            json!({ "kind": "Refused", "reason": why })
-        }
-    };
+fn move_json(kit: &FightKit, named: MoveRef, one: &Move) -> Value {
+    let motion = &one.motion;
+    let ability = kit
+        .ability(named)
+        .and_then(mmorpg_core::ability_by_id)
+        .map(|ability| ability.name);
+    let cut = motion.cut.map(|cut| [cut.from, cut.to]);
     json!({
-        "slot": report.slot,
-        "action": name(ActionId::Authored(report.slot)),
-        "name": report.name,
-        "trigger": trigger_text(report.trigger),
-        "ticks": report.ticks,
-        "status": status,
+        "id": move_name(named),
+        "motion": motion.name,
+        "ability": ability,
+        "ticks": motion.ticks,
+        "ms": seconds_to_ms(motion.ticks),
+        "cut": cut,
+        "release": motion.release,
+        "recoveryTicks": one.recovery,
+        "recoveryMs": seconds_to_ms(one.recovery),
+        "reachCm": (one.reach * 100.0).round(),
+        "holdMs": seconds_to_ms(one.hold),
+        "opens": one.opens,
+        // The sword's three basic cuts play a sampled take with its own timing.
+        "sampled": motion.clip.is_some(),
     })
 }
 
-/// One player's inspection after the last completed tick, with each input's
-/// arbitration at the next tick; `None` for an unknown player.
+fn kit_of(zone: &ZoneSimulation, player: &CanonicalPlayerSnapshot) -> Option<&'static FightKit> {
+    let rules = zone.content().fight_rules()?;
+    let class = player.combat.abilities.class.map(|choice| choice.class);
+    Some(rules.kit(zone.fight_view(player.player_id)?.arms, class))
+}
+
+fn record(zone: &ZoneSimulation, player: PlayerId) -> Option<CanonicalPlayerSnapshot> {
+    let players = zone.snapshot().ok()?.players;
+    players
+        .into_iter()
+        .find(|record| record.player_id == player)
+}
+
+/// The kit `player` plays by: its weapon, class and rule files, and every move with its timing in
+/// ticks and ms; `None` for an unknown player.
+#[must_use]
+pub fn kit_json(zone: &ZoneSimulation, player: PlayerId) -> Option<String> {
+    let record = record(zone, player)?;
+    let kit = kit_of(zone, &record)?;
+    let weapon = kit.arms.weapon.map(mmorpg_core::FightWeapon::name);
+    let class = kit.class.map(PlayerClass::name);
+    let files: Vec<_> = weapon
+        .map(|name| format!("fight/weapons/{name}.json"))
+        .into_iter()
+        .chain(class.map(|name| format!("fight/classes/{name}.json")))
+        .collect();
+    let moves: Vec<_> = kit
+        .kit
+        .moves()
+        .map(|(named, one)| move_json(kit, named, one))
+        .collect();
+    let slots: Vec<_> = kit
+        .kit
+        .slots
+        .iter()
+        .map(|slot| {
+            json!({ "cost": slot.cost, "cooldownMs": slot.cooldown_ms, "placed": slot.placed })
+        })
+        .collect();
+    Some(
+        json!({
+            "tickHz": mmorpg_core::TICK_HZ,
+            "weapon": weapon,
+            "shield": kit.arms.shield,
+            "class": class,
+            "files": files,
+            "moves": moves,
+            "slots": slots,
+        })
+        .to_string(),
+    )
+}
+
+/// What the lab's rows show of one tick, `Action·Phase` or empty: the body's movement, the
+/// fighter's move, what it holds or has queued, and what is done to it.
+#[must_use]
+pub fn regions(kit: &FightKit, player: &CanonicalPlayerSnapshot) -> [(String, String); 4] {
+    let fighter = &player.combat.fight.fighter;
+    let pair = |action: &str, phase: &str| (action.to_owned(), phase.to_owned());
+    let idle = || (String::new(), String::new());
+    let body = &fighter.body;
+    let movement = if body.rolling.is_some() {
+        pair("roll", "Active")
+    } else if body.air {
+        pair("airborne", "Active")
+    } else if body.moving > 0.05 {
+        pair("run", "Active")
+    } else {
+        idle()
+    };
+    let act = fighter
+        .act
+        .as_ref()
+        .and_then(|act| Some((act, kit.kit.mv(act.mv)?)));
+    let fight = if let Some((act, one)) = act {
+        (move_name(act.mv), phase(one, act.tick).to_owned())
+    } else if fighter.recovery > 0 {
+        pair("recovery", "Recovery")
+    } else {
+        idle()
+    };
+    let held = if fighter.charge > 0 {
+        pair("charge", "Startup")
+    } else if let Some(slot) = fighter.ring {
+        (format!("ring {}", slot + 1), "Startup".to_owned())
+    } else if let Some(queued) = queued_name(fighter) {
+        (format!("queued {queued}"), "Recovery".to_owned())
+    } else {
+        idle()
+    };
+    let state = if !fighter.alive {
+        pair("dead", "Active")
+    } else if body.stunned {
+        pair("stunned", "Active")
+    } else if fighter.flinch > 0 {
+        pair("flinch", "Active")
+    } else {
+        idle()
+    };
+    [movement, fight, held, state]
+}
+
+/// The rows [`regions`] fills, in order.
+pub const REGIONS: [&str; 4] = ["Movement", "Fight", "Held", "State"];
+
+/// The press that waits for the fighter, if one does.
+#[must_use]
+pub fn queued_name(fighter: &Fighter) -> Option<String> {
+    Some(match fighter.queued? {
+        Queued::Basic => "basic".to_owned(),
+        Queued::Release => "release".to_owned(),
+        Queued::Roll => "roll".to_owned(),
+        Queued::Slot { slot, .. } => format!("slot {}", slot + 1),
+    })
+}
+
+/// What a press of slot `index` would meet now.
+fn slot_verdict(view: &mmorpg_core::FightView, index: usize) -> String {
+    let slot = &view.slots[index];
+    let percent = u32::from(view.bar[0]) * 100 / u32::from(view.bar[1].max(1));
+    if slot.cooldown > 0 {
+        format!("cooling down, {} ticks left", slot.cooldown)
+    } else if percent < u32::from(slot.cost) {
+        format!("needs {} % of the bar, has {percent} %", slot.cost)
+    } else if view.opening > 0 && slot.empowered.is_some() {
+        "ready, empowered by the opening".to_owned()
+    } else {
+        "ready".to_owned()
+    }
+}
+
+/// One player's fighter after the last completed tick; `None` for an unknown player.
 #[must_use]
 pub fn inspection_json(zone: &ZoneSimulation, player: PlayerId) -> Option<String> {
-    let inspection = zone.action_inspection(player)?;
-    let regions: Vec<Value> = inspection
-        .regions
+    let record = record(zone, player)?;
+    let kit = kit_of(zone, &record)?;
+    let view = zone.fight_view(player)?;
+    let fighter = &record.combat.fight.fighter;
+    let rows: Vec<_> = REGIONS
         .iter()
-        .map(|report| {
-            json!({
-                "region": name(report.region),
-                "action": report.action.map(name),
-                "phase": report.phase.map(name),
-                "recoveryLeft": report.recovery_left,
-                "ability": report.ability.map(ability_name),
-                "activeLeft": report.active_left,
-                "strike": report.strike.map(name),
-                "followUpLeft": report.follow_up_left,
-            })
+        .zip(regions(kit, &record))
+        .map(|(region, (action, phase))| {
+            let running = (!action.is_empty()).then_some((action, phase));
+            let (action, phase) = running.unzip();
+            json!({ "region": region, "action": action, "phase": phase })
         })
         .collect();
-    let edges: Vec<Value> = inspection
-        .edges
-        .iter()
-        .map(|report| {
-            json!({
-                "edge": name(report.edge),
-                "priority": report.priority,
-                "status": status(report.status),
-                "anchorTick": report.anchor_tick,
-                "bufferFrom": report.buffer_from,
-                "openFrom": report.open_from,
-                "openUntil": report.open_until,
-                "precision": report.precision.map(|(from, until)| json!({ "from": from, "until": until })),
-                "origin": origin_name(report.origin),
-            })
+    let act = fighter.act.as_ref().map(|act| {
+        json!({
+            "move": move_name(act.mv),
+            "tick": act.tick,
+            "ticks": kit.kit.mv(act.mv).map(|one| one.motion.ticks),
+            "leanDegrees": act.dip.round(),
+            "struck": act.struck_count,
         })
-        .collect();
-    let rules: Vec<Value> = inspection
-        .rules
-        .iter()
-        .map(|report| {
-            json!({
-                "rule": name(report.rule),
-                "input": name(report.input),
-                "effect": name(report.effect),
-                "releasedAt": report.released_at,
-                "origin": origin_name(report.origin),
-            })
-        })
-        .collect();
-    let interruptions: Vec<Value> = inspection
-        .interruptions
-        .iter()
-        .map(|report| {
-            json!({
-                "interrupted": name(report.interrupted),
-                "reaction": name(report.reaction),
-                "consequence": name(report.consequence),
-                "authored": report.authored,
-            })
-        })
-        .collect();
-    let arbitrations: Vec<Value> = INPUTS
-        .into_iter()
-        .filter_map(|input| zone.arbitrate_input(player, input))
-        .map(|arbitration| {
-            json!({
-                "input": name(arbitration.input),
-                "outcome": outcome(arbitration.outcome),
-                "precise": arbitration.precise,
-                "candidates": arbitration
-                    .candidates
-                    .iter()
-                    .map(|&(candidate, v)| json!({ "candidate": candidate_name(candidate), "verdict": verdict(v) }))
-                    .collect::<Vec<_>>(),
-            })
-        })
-        .collect();
-    // The movement the next tick asks the controller for, and what contact
-    // let the body realize in the last step (#413).
-    let report = &inspection.movement;
-    let sources: Vec<Value> = report
-        .sources
-        .iter()
-        .map(|source| {
-            json!({
-                "action": name(source.action),
-                "phase": name(source.phase),
-                "movement": movement_json(source.movement),
-                "origin": origin_name(source.origin),
-            })
-        })
+    });
+    let slots: Vec<_> = (0..view.slots.len())
+        .map(|index| slot_verdict(&view, index))
         .collect();
     let hz = f32::from(mmorpg_core::TICK_HZ);
     let motion = zone.player_motion(player).map(|(position, velocity)| {
@@ -620,20 +402,17 @@ pub fn inspection_json(zone: &ZoneSimulation, player: PlayerId) -> Option<String
     });
     Some(
         json!({
-            "tick": inspection.tick,
-            "movement": {
-                "movement": movement_json(report.movement),
-                "free": report.sources.is_empty(),
-                "sources": sources,
-            },
+            "tick": zone.current_tick(),
+            "regions": rows,
+            "act": act,
+            "nextChain": fighter.chain + 1,
+            "chainWindow": fighter.chain_window,
+            "recovery": fighter.recovery,
+            "opening": view.opening,
+            "charge": fighter.charge,
+            "queued": queued_name(fighter),
+            "slots": slots,
             "motion": motion,
-            "regions": regions,
-            "edges": edges,
-            "rules": rules,
-            "interruptions": interruptions,
-            "arbitrations": arbitrations,
-            "effective": inspection.effective.iter().map(effective).collect::<Vec<_>>(),
-            "authored": inspection.authored.iter().map(authored_json).collect::<Vec<_>>(),
         })
         .to_string(),
     )
@@ -647,7 +426,7 @@ mod tests {
     #[test]
     fn a_configured_lab_character_is_inspectable_every_tick() {
         let setup = LabSetup::parse("warden", 7, "standard", 0, Some(40)).unwrap();
-        let (mut host, player) = LocalZoneHost::action_lab(setup, 0).unwrap();
+        let (mut host, player) = LocalZoneHost::action_lab(setup, 0, None).unwrap();
         let id = mmorpg_core::CharacterId::new("lab".to_owned()).unwrap();
         let record = host.zone().capture_character(player, id).unwrap();
         assert_eq!(record.level, 7);
@@ -657,34 +436,44 @@ mod tests {
         let inspection: Value =
             serde_json::from_str(&inspection_json(host.zone(), player).unwrap()).unwrap();
         assert_eq!(inspection["tick"], 1);
-        assert_eq!(inspection["regions"].as_array().unwrap().len(), 4);
         assert_eq!(
-            inspection["arbitrations"].as_array().unwrap().len(),
-            INPUTS.len()
+            inspection["regions"].as_array().unwrap().len(),
+            REGIONS.len()
         );
-        assert_eq!(
-            inspection["edges"][0]["status"]["reason"]["kind"],
-            "SourceInactive"
-        );
-        // The production graph has no overrides: every value is the baseline's.
-        let effective = inspection["effective"].as_array().unwrap();
-        assert!(!effective.is_empty());
-        assert!(effective.iter().all(|value| value["origin"] == "baseline"));
+        assert_eq!(inspection["act"], Value::Null);
+        assert_eq!(inspection["slots"][0], "ready");
+        // The press begins the chain's first move, which the next ticks show.
+        let press = mmorpg_core::ZoneCommand::Fight {
+            input: mmorpg_core::FightInput::Basic,
+            aim: mmorpg_core::FightAim::default(),
+        };
+        let press = mmorpg_protocol::encode_command(press);
+        host.submit(player, 1, &press).unwrap();
+        host.tick().unwrap();
+        host.tick().unwrap();
+        let inspection: Value =
+            serde_json::from_str(&inspection_json(host.zone(), player).unwrap()).unwrap();
+        assert_eq!(inspection["act"]["move"], "chain 1");
+        assert_eq!(inspection["regions"][1]["phase"], "Startup");
     }
 
     #[test]
-    fn setups_fail_closed_and_the_graph_exports_its_windows() {
+    fn setups_fail_closed_and_the_kit_exports_its_moves() {
         assert!(LabSetup::parse("bard", 5, "starter", 0, None).is_err());
         assert!(LabSetup::parse("warden", 0, "starter", 0, None).is_err());
         assert!(LabSetup::parse("warden", 5, "gold", 0, None).is_err());
         // A chest piece is not a main-hand item.
         let chest = LabSetup::parse("warden", 5, "none", 7, None).unwrap();
-        assert!(LocalZoneHost::action_lab(chest, 0).is_err());
-        let graph: Value = serde_json::from_str(&graph_json()).unwrap();
+        assert!(LocalZoneHost::action_lab(chest, 0, None).is_err());
+        let ranger = LabSetup::parse("ranger", 5, "starter", 0, None).unwrap();
+        let (host, player) = LocalZoneHost::action_lab(ranger, 0, None).unwrap();
+        let kit: Value = serde_json::from_str(&kit_json(host.zone(), player).unwrap()).unwrap();
         assert_eq!(
-            graph["edges"][0]["openAfterTicks"],
-            mmorpg_core::ticks_from_ms(200)
+            kit["files"],
+            json!(["fight/weapons/bow.json", "fight/classes/ranger.json"])
         );
+        assert_eq!(kit["moves"][0]["id"], "chain 1");
+        assert!(kit["moves"][0]["release"].is_u64(), "{}", kit["moves"][0]);
         assert!(main_hand_items().as_array().unwrap().len() >= 3);
     }
 }

@@ -2,9 +2,9 @@
 //!
 //! `sim-fight` holds one fighter's complete fight rules: its skeleton, its motions, what a press
 //! does and what its limb touches. It knows nothing of the game. This module plugs it into a zone
-//! whose content binds the rules ([`crate::ZoneContent::with_fight_rules`], the combat sandbox
-//! for now), and it is the only code that does. Every other zone refuses
-//! [`crate::ZoneCommand::Fight`] and keeps the earlier rules until the one switch.
+//! whose content binds the rules ([`crate::ZoneContent::with_fight_rules`]). Greyhaven, the
+//! Redbrand Depths and training share this adapter. Zones without a binding refuse
+//! [`crate::ZoneCommand::Fight`].
 //!
 //! **One owner per capability.** Under the fresh rules a player fighter gets
 //!
@@ -95,6 +95,40 @@ pub struct FightAim {
 }
 
 impl FightAim {
+    /// Convert a camera direction or the vector to a reticle contact to a command aim.
+    #[must_use]
+    pub fn from_direction(delta: [f32; 3]) -> Option<Self> {
+        if !delta.into_iter().all(f32::is_finite) {
+            return None;
+        }
+        let level = libm::hypotf(delta[0], delta[2]);
+        if level <= 0.0 && delta[1] == 0.0 {
+            return None;
+        }
+        let turn = |radians: f32| (radians * (65_536.0 / core::f32::consts::TAU)).round();
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let yaw = (turn(libm::atan2f(delta[0], delta[2])) as i32).rem_euclid(65_536) as u16;
+        #[allow(clippy::cast_possible_truncation)]
+        let pitch = (turn(libm::atan2f(delta[1], level)) as i32)
+            .clamp(i32::from(-MAX_AIM_PITCH), i32::from(MAX_AIM_PITCH)) as i16;
+        Some(FightAim { yaw, pitch })
+    }
+
+    /// Aim from one projected centre at another, including the height of a low creature.
+    #[must_use]
+    pub fn between(from: [i32; 3], to: [i32; 3]) -> Option<Self> {
+        #[allow(clippy::cast_precision_loss)]
+        let delta = std::array::from_fn(|i| (i64::from(to[i]) - i64::from(from[i])) as f32);
+        Self::from_direction(delta)
+    }
+
+    /// One tap of the basic attack. A client submits each edge with its own sequence.
+    #[must_use]
+    pub fn basic_attack(self) -> [crate::ZoneCommand; 2] {
+        [FightInput::Basic, FightInput::BasicUp]
+            .map(|input| crate::ZoneCommand::Fight { input, aim: self })
+    }
+
     /// The unit vector the aim points along, in units (X, up, Z).
     #[must_use]
     pub fn direction(self) -> [f32; 3] {
@@ -175,7 +209,7 @@ impl FightInput {
 
     /// Whether the input asks for a move to begin, which hands without a fight weapon cannot
     /// (#1908): a press, not a let-go or a calling off.
-    const fn begins(self) -> bool {
+    pub(crate) const fn begins(self) -> bool {
         matches!(
             self,
             Self::Basic | Self::Hold | Self::Ability(_) | Self::Place(_)
@@ -310,8 +344,143 @@ pub struct FightSlotView {
     pub placed: bool,
 }
 
-/// A fighter's own view of the fresh rules: what its bar and reticle show. Read from the zone by
-/// the browser's local host for now; it joins the player projection at the switch.
+/// The viewer's public combat controls. The kit supplies static ability data.
+/// Class, resources and running cooldowns already travel with the viewer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct FightBar {
+    pub weapon: Option<u8>,
+    pub shield: bool,
+    pub chain: u8,
+    pub charge: u16,
+    pub opening: u16,
+    pub ring: Option<u8>,
+}
+
+impl FightBar {
+    /// Reject unknown gear, impossible shield combinations and invalid input slots.
+    #[must_use]
+    pub fn arms(self) -> Option<FightArms> {
+        let weapon = match self.weapon {
+            Some(index) => Some(crate::FightWeapon::from_index(index)?),
+            None => None,
+        };
+        let arms = crate::fight_rules().arms(weapon, self.shield);
+        (arms.shield == self.shield
+            && self.chain < 3
+            && self.ring.is_none_or(|slot| usize::from(slot) < SLOTS))
+        .then_some(arms)
+    }
+
+    fn view(
+        self,
+        kit: &FightKit,
+        [value, max]: [u16; 2],
+        cooldowns: &[crate::Cooldown],
+    ) -> FightView {
+        let slots = (0..kit.kit.slots.len())
+            .filter_map(|index| {
+                let slot = &kit.kit.slots[index];
+                #[allow(clippy::cast_possible_truncation)]
+                let named = |empowered| MoveRef::Slot {
+                    slot: index as u8,
+                    empowered,
+                };
+                let ability = kit.ability(named(false))?;
+                Some(FightSlotView {
+                    ability,
+                    empowered: kit.ability(named(true)),
+                    cost: bar_share(max, slot.cost),
+                    cooldown: cooldowns
+                        .iter()
+                        .find(|cooldown| cooldown.ability == ability)
+                        .map_or(0, |cooldown| cooldown.remaining),
+                    cooldown_total: u16::try_from(cooldown_ticks(slot.cooldown_ms))
+                        .unwrap_or(u16::MAX),
+                    placed: slot.placed,
+                })
+            })
+            .collect();
+        #[allow(clippy::cast_possible_truncation)]
+        let tiers = kit
+            .kit
+            .weapon
+            .charged
+            .iter()
+            .enumerate()
+            .map(|(tier, one)| (one.hold, kit.ability(MoveRef::Charged(tier as u8))))
+            .collect();
+        FightView {
+            arms: kit.arms,
+            ranged: kit.kit.weapon.ranged,
+            chain: self.chain,
+            charge: self.charge,
+            tiers,
+            opening: self.opening,
+            opening_total: kit.kit.tuning.opening,
+            bar: [value, max],
+            ring: self.ring,
+            slots,
+        }
+    }
+}
+
+impl crate::ZoneSnapshot {
+    /// Reproject a connected camera's centre line from the launch point (world units).
+    /// A visible body supplies depth only. Never pull the ray toward its centre.
+    /// The zone still resolves cover, contact and creature assistance on the command.
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn fight_reticle(&self, eye: [f32; 3], toward: [f32; 3]) -> Option<FightAim> {
+        let bar = self.viewer.fight?;
+        let kit =
+            crate::fight_rules().kit(bar.arms()?, self.viewer.class.map(|choice| choice.class));
+        let mut from = self.entities.first()?.position.map(|n| n as f32);
+        from[1] += crate::projectile::LAUNCH_HEIGHT_UNITS;
+        reticle_aim(from, eye, toward, |start, direction| {
+            let mut depth = weapon_range(kit) as f32;
+            for entity in &self.entities {
+                if entity.flags.attackable
+                    && let Some(ahead) =
+                        ray_depth(start, direction, entity.position.map(|n| n as f32), depth)
+                {
+                    depth = ahead;
+                }
+            }
+            along(start, direction, depth)
+        })
+    }
+
+    /// Reach and effect radius of the currently held placement, in zone units.
+    pub(crate) fn held_placement(&self) -> Option<(i32, i32)> {
+        let bar = self.viewer.fight?;
+        let slot = bar.ring?;
+        let kit =
+            crate::fight_rules().kit(bar.arms()?, self.viewer.class.map(|choice| choice.class));
+        if self.viewer.dead || !kit.kit.slots.get(usize::from(slot))?.placed {
+            return None;
+        }
+        let ability = crate::ability_by_id(kit.ability(MoveRef::Slot {
+            slot,
+            empowered: false,
+        })?)?;
+        Some(placement(kit, ability))
+    }
+
+    /// Rebuild the four slots from this viewer's projection without access to the zone.
+    #[must_use]
+    pub fn fight_view(&self) -> Option<FightView> {
+        let bar = self.viewer.fight?;
+        let kit =
+            crate::fight_rules().kit(bar.arms()?, self.viewer.class.map(|choice| choice.class));
+        let resource = self
+            .viewer
+            .resource
+            .map_or([0, 0], |bar| [bar.value, bar.max]);
+        Some(bar.view(kit, resource, &self.cooldowns))
+    }
+}
+
+/// A fighter's bar and reticle, shared by local and connected clients.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FightView {
     /// What the hands hold, as the equipped items say: fists for an empty main hand, none for an
@@ -371,6 +540,8 @@ pub struct FightTell {
 /// One unit a fighter's move or ability hurt this tick (#1906, [`ZoneSimulation::fight_hits`]).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FightHit {
+    /// The accepted limb contact, if any. Replay geometry only.
+    pub contact: Option<crate::BladeContact>,
     pub from: FightFrom,
     pub target: EntityRef,
     /// Health it took.
@@ -400,12 +571,157 @@ pub struct FightModels {
     pub shield: Option<&'static str>,
 }
 
+/// Whether the fighter stands still in its stance, its body as the stance alone gives it.
+fn standing(fighter: &sim_fight::Fighter) -> bool {
+    at_rest(fighter) && !fighter.body.air && fighter.body.moving <= 0.05
+}
+
+fn at_rest(fighter: &sim_fight::Fighter) -> bool {
+    fighter.alive
+        && fighter.act.is_none()
+        && fighter.charge == 0
+        && fighter.ring.is_none()
+        && fighter.flinch == 0
+        && !fighter.body.stunned
+        && fighter.body.rolling.is_none()
+}
+
+/// Public pose only. No pending attacks, aim, hit ledger or private bar.
+/// Angles use sixteenths of a degree. Sampled clips instead carry their exact frame and lean, and a
+/// fighter standing in its weapon's stance nothing: the public equipment gives that pose, so an
+/// idle crowd costs a projection little.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum FightMotion {
+    Rest,
+    Frame(sim_fight::clip::Sample),
+    Angles([i16; sim_fight::figure::CHANNELS]),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct FightPose {
+    pub player: PlayerId,
+    pub hands: [u32; 2],
+    pub at_rest: bool,
+    pub motion: FightMotion,
+}
+
+impl FightPose {
+    /// Resolve only the public equipment, validating slot and two-handed restrictions.
+    #[must_use]
+    pub fn equipment(&self) -> Option<crate::Equipment> {
+        let mut slots = [None; crate::EQUIPMENT_SLOTS];
+        for (slot, item) in [
+            crate::EquipmentSlot::MainHand,
+            crate::EquipmentSlot::OffHand,
+        ]
+        .into_iter()
+        .zip(self.hands)
+        {
+            slots[usize::from(slot.index())] = (item != 0).then_some(crate::ItemId::new(item));
+        }
+        crate::Equipment::from_slots(slots).ok()
+    }
+
+    /// Rebuild the public figure at the projected centre. Strike contacts stay on the host.
+    #[must_use]
+    pub fn skeleton(&self, unit: &crate::EntitySnapshot) -> Option<FightSkeleton> {
+        if unit.entity() != EntityRef::Player(self.player) {
+            return None;
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let mut feet = in_metres(unit.position.map(|axis| axis as f32));
+        feet[1] -= HEIGHT * 0.5;
+        let stand = Stand::new(feet, heading(unit.facing), HEIGHT);
+        self.placed(&stand)
+    }
+
+    /// The same pose relative to the feet, for a client that interpolates the root itself.
+    #[must_use]
+    pub fn local_skeleton(&self) -> Option<FightSkeleton> {
+        self.placed(&Stand::new([0.; 3], [0., 1.], HEIGHT))
+    }
+
+    fn placed(&self, stand: &Stand) -> Option<FightSkeleton> {
+        let equipment = self.equipment()?;
+        let rules = crate::fight_rules();
+        let arms = arms_of(rules, &equipment);
+        let kit = &rules.kit(arms, None).kit;
+        let gear = &kit.weapon.gear;
+        let (parts, clip) = match self.motion {
+            FightMotion::Rest => (kit.at_rest(stand), None),
+            FightMotion::Frame(frame) => (
+                sim_fight::clip::frame_parts(frame, stand, gear)?,
+                Some((frame, stand.forward)),
+            ),
+            FightMotion::Angles(angles) => (
+                sim_fight::figure::parts(&angles.map(|a| f32::from(a) / 16.), stand, gear),
+                None,
+            ),
+        };
+        Some(FightSkeleton {
+            at_rest: self.at_rest,
+            clip,
+            arms,
+            models: models_of(arms, &equipment),
+            parts: parts_in_units(&parts),
+            swept: Vec::new(),
+            swept_lines: 1,
+            sweep_radius: 0.,
+        })
+    }
+}
+
+impl ZoneSimulation {
+    pub(crate) fn fight_poses(&self, entities: &[crate::EntitySnapshot]) -> Vec<FightPose> {
+        if self.content.fight_rules().is_none() {
+            return Vec::new();
+        }
+        entities
+            .iter()
+            .filter_map(|unit| match unit.entity() {
+                EntityRef::Player(id) => self.fight_pose(id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub(crate) fn fight_pose(&self, id: PlayerId) -> Option<FightPose> {
+        let rules = self.content.fight_rules()?;
+        let player = self.players.get(&id)?;
+        let kit = &kit_of(rules, player).kit;
+        let fighter = &player.fight.fighter;
+        let motion = match fighter.clip_sample(kit) {
+            Some(frame) => FightMotion::Frame(frame),
+            None if standing(fighter) => FightMotion::Rest,
+            None => {
+                #[allow(clippy::cast_possible_truncation)]
+                let angles = fighter
+                    .channels(kit, None)
+                    .map(|a| (a * 16.).round() as i16);
+                FightMotion::Angles(angles)
+            }
+        };
+        Some(FightPose {
+            player: id,
+            at_rest: at_rest(fighter),
+            motion,
+            hands: [
+                crate::EquipmentSlot::MainHand,
+                crate::EquipmentSlot::OffHand,
+            ]
+            .map(|slot| player.equipment.item(slot).map_or(0, crate::ItemId::get)),
+        })
+    }
+}
+
 /// A fighter's skeleton as the zone has it this tick, in zone units: what a client draws the
 /// fighter and its blade path from, with nothing of its own.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FightSkeleton {
+    /// The fighter is between combat poses. A dressed model may play its ordinary clips.
+    pub at_rest: bool,
     /// Baked body frame and its world facing for the local dressed rig.
-    pub clip: Option<(u16, [f32; 2])>,
+    pub clip: Option<(sim_fight::clip::Sample, [f32; 2])>,
     /// What the hands hold, as the equipped items say. Without a fight weapon the hands are
     /// empty: there is no weapon line to draw (`parts.weapon` has no length).
     pub arms: FightArms,
@@ -443,6 +759,30 @@ struct Cast {
     ground: Option<[f32; 3]>,
     shots: u8,
     spread: i32,
+}
+
+fn ray_depth(from: [f32; 3], direction: [f32; 3], at: [f32; 3], limit: f32) -> Option<f32> {
+    let delta = sub(at, from);
+    let ahead = dot(delta, direction);
+    let beside = libm::sqrtf((dot(delta, delta) - ahead * ahead).max(0.0));
+    (ahead > 0.0 && ahead <= limit && beside <= ON_LINE_UNITS).then_some(ahead)
+}
+
+fn reticle_aim(
+    from: [f32; 3],
+    eye: [f32; 3],
+    toward: [f32; 3],
+    trace: impl FnOnce([f32; 3], [f32; 3]) -> [f32; 3],
+) -> Option<FightAim> {
+    let look = sub(toward, eye);
+    let span = length(look);
+    if !span.is_finite() || span <= 0.0 {
+        return None;
+    }
+    let direction = look.map(|axis| axis / span);
+    // Ignore everything between the camera and the fighter.
+    let start = along(eye, direction, dot(sub(from, eye), direction).max(0.0));
+    FightAim::from_direction(sub(trace(start, direction), from))
 }
 
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -541,9 +881,9 @@ const fn unit_code(unit: EntityRef) -> u64 {
 /// in the item data, and a shield when its off-hand item is one and the weapon takes one. The
 /// equipped items are the only owner of this: nothing is guessed from a family or a class, and
 /// only an empty main hand uses fists.
-fn arms_of(rules: &FightRules, player: &PlayerState) -> FightArms {
-    let item = |slot| player.equipment.item(slot).and_then(crate::item_template);
-    let weapon = match player.equipment.item(crate::EquipmentSlot::MainHand) {
+fn arms_of(rules: &FightRules, equipment: &crate::Equipment) -> FightArms {
+    let item = |slot| equipment.item(slot).and_then(crate::item_template);
+    let weapon = match equipment.item(crate::EquipmentSlot::MainHand) {
         None => Some(rules.fists),
         Some(id) => crate::item_template(id).and_then(|template| template.fight),
     };
@@ -553,9 +893,9 @@ fn arms_of(rules: &FightRules, player: &PlayerState) -> FightArms {
 
 /// The models of what `arms` are (#1910): the main-hand item's for its fight weapon and the
 /// off-hand item's for a shield that is carried, each as the item data names it.
-fn models_of(arms: FightArms, player: &PlayerState) -> FightModels {
+fn models_of(arms: FightArms, equipment: &crate::Equipment) -> FightModels {
     let model = |slot| {
-        let template = crate::item_template(player.equipment.item(slot)?)?;
+        let template = crate::item_template(equipment.item(slot)?)?;
         template.model
     };
     FightModels {
@@ -572,7 +912,7 @@ fn models_of(arms: FightArms, player: &PlayerState) -> FightModels {
 /// The kit `player` plays by: the equipped weapon with class slots, fists or an unsupported item.
 fn kit_of(rules: &'static FightRules, player: &PlayerState) -> &'static FightKit {
     rules.kit(
-        arms_of(rules, player),
+        arms_of(rules, &player.equipment),
         player.class.map(|choice| choice.class),
     )
 }
@@ -743,18 +1083,12 @@ impl ZoneSimulation {
                 empowered: false,
             })
             .and_then(crate::ability_by_id);
-        let weapon = weapon_range(kit);
-        let (reach, ok) = match ability.map(|ability| (ability.effect, ability.range)) {
-            Some((AbilityEffect::Leap { distance, .. }, _)) => (
-                distance.min(weapon),
-                self.can_be_force_moved(source) && self.leap_can_start(player_id).unwrap_or(false),
-            ),
-            Some((_, range)) => (range.reach().map_or(weapon, |own| own.min(weapon)), true),
-            None => (weapon, true),
-        };
+        let reach = ability.map_or_else(|| weapon_range(kit), |one| placement(kit, one).0);
+        let ok = !ability.is_some_and(|one| matches!(one.effect, AbilityEffect::Leap { .. }))
+            || (self.can_be_force_moved(source) && self.leap_can_start(player_id).unwrap_or(false));
         match self.launch_point(source) {
             Ok(from) => Ground {
-                point: self.fight_ground(player_id, from, aim, reach),
+                point: self.fight_ground(player_id, from, aim, reach).0,
                 ok,
             },
             Err(_) => Ground {
@@ -1030,6 +1364,7 @@ impl ZoneSimulation {
             (None, None) => FightFrom::Other,
         };
         frame.hits.push(FightHit {
+            contact: None,
             from,
             target,
             amount: dealt,
@@ -1064,20 +1399,20 @@ impl ZoneSimulation {
 
     /// The capsules of `unit`'s body where it stands now, as the fight rules measure them
     /// (metres): any unit's will do for a cut, whatever skeleton it stands on.
-    fn fight_body(&self, unit: EntityRef) -> Option<Vec<Capsule>> {
-        #[allow(clippy::cast_precision_loss)]
-        let metres = |point: [i32; 3]| point.map(|axis| axis as f32 / UNITS);
+    fn fight_body(
+        &self,
+        unit: EntityRef,
+        mut parts: Option<&mut crate::contact::ContactParts>,
+    ) -> Option<Vec<Capsule>> {
         let body = self.hurt_of(unit)?;
         Some(
             body.volumes()
-                .map(|volume| {
-                    let [a, b] = volume.capsule.ends;
-                    #[allow(clippy::cast_precision_loss)]
-                    Capsule {
-                        a: metres(a),
-                        b: metres(b),
-                        r: volume.capsule.radius as f32 / UNITS,
+                .enumerate()
+                .map(|(index, volume)| {
+                    if let Some(parts) = &mut parts {
+                        parts.set(index, volume.part);
                     }
+                    capsule_in_metres(volume.capsule.ends, volume.capsule.radius)
                 })
                 .collect(),
         )
@@ -1125,7 +1460,7 @@ impl ZoneSimulation {
                 x * x + z * z <= i64::from(near) * i64::from(near)
             })
         };
-        let bodies: Vec<(EntityRef, Vec<Capsule>)> = self
+        let bodies: Vec<_> = self
             .interest
             .near(feet[0], feet[2], near)
             .into_iter()
@@ -1135,7 +1470,11 @@ impl ZoneSimulation {
                     && self.attackable_by_player(player_id, unit)
                     && !self.training_blocks(source, unit)
             })
-            .filter_map(|unit| Some((unit, self.fight_body(unit)?)))
+            .filter_map(|unit| {
+                let mut parts = crate::contact::ContactParts::default();
+                let capsules = self.fight_body(unit, Some(&mut parts))?;
+                Some((unit, capsules, parts))
+            })
             .collect();
         self.tick_work.fight_cut_bodies += bodies.len();
         let eye = crate::physics::to_units(in_units([
@@ -1153,7 +1492,7 @@ impl ZoneSimulation {
             self.tick_work.fight_sweep_samples += 1;
             for &line in lines.iter() {
                 swept.push(line.map(in_units));
-                for (unit, capsules) in &bodies {
+                for (unit, capsules, parts) in &bodies {
                     let may = self.players.get(&player_id).is_some_and(|player| {
                         player.fight.fighter.may_strike(&kit.kit, unit_code(*unit))
                     });
@@ -1170,7 +1509,61 @@ impl ZoneSimulation {
                     self.update_player(player_id, |player| {
                         player.fight.fighter.struck(unit_code(*unit));
                     });
+                    let ends = line.map(|p| crate::physics::to_units(in_units(p)));
+                    if self.explaining()
+                        && let Some(body) = self.debug_body(*unit)
+                    {
+                        let contact = crate::hitbox_debug::CutContact {
+                            player: player_id,
+                            ends,
+                            radius: crate::physics::to_units(in_units([thick; 3]))[0],
+                        };
+                        self.explained(
+                            source,
+                            Some(*unit),
+                            crate::explain::Step::Cut {
+                                contact,
+                                body,
+                                capsule: touch.capsule,
+                            },
+                        );
+                    }
+                    let centre = self.world.body(body_id(*unit)).map(|body| body.position());
+                    let before = self.fight_hits(player_id).len();
                     self.fight_lands(player_id, kit, mv, token, *unit, now)?;
+                    let landed = self.fight_hits(player_id)[before..]
+                        .iter()
+                        .position(|hit| hit.target == *unit && hit.amount > 0);
+                    // A practice dummy's blow is journaled, never a hit of the fight's account.
+                    if let Some(centre) = centre
+                        && (landed.is_some() || self.is_training_dummy(*unit))
+                    {
+                        // Adjacent samples of the same line give its direction. On the first
+                        // sample the contact encoder falls back to the fighter's facing.
+                        let travel = if sample > 1 {
+                            let previous = swept[swept.len() - 1 - swept_lines][1];
+                            let tip = swept[swept.len() - 1][1];
+                            crate::physics::to_units(std::array::from_fn(|i| tip[i] - previous[i]))
+                        } else {
+                            [0; 3]
+                        };
+                        let facing = self.players.get(&player_id).map_or(0, |p| p.facing);
+                        let contact = crate::BladeContact::from_witness(
+                            centre,
+                            facing,
+                            (parts.at(touch.capsule, point), travel),
+                        );
+                        if let Some(landed) = landed
+                            && let Some(frame) = self.fight_frames.get_mut(&player_id)
+                        {
+                            frame.hits[before + landed].contact = Some(contact);
+                        }
+                        // Every client marks the blow where the blade met the body (#1817).
+                        self.notify_units(
+                            [Some(source), Some(*unit)],
+                            contact.event(player_id, *unit),
+                        );
+                    }
                 }
             }
         }
@@ -1221,6 +1614,15 @@ impl ZoneSimulation {
         // The weapon's damage, by the move's share of it: a blow that connects always lands.
         let weapon = self.landed_damage(target, range);
         let amount = (weapon * u32::from(strike.damage_percent) / 100).max(1);
+        self.explained(
+            source,
+            Some(target),
+            crate::explain::Step::WeaponDamage {
+                weapon,
+                percent: strike.damage_percent,
+                amount,
+            },
+        );
         let before = (self.fight_health(target), self.training_hits(player_id));
         self.fight_striking(player_id, Some(mv));
         let struck = self.fight_crediting(player_id, token, |zone| {
@@ -1230,6 +1632,30 @@ impl ZoneSimulation {
         struck?;
         let landed =
             self.fight_health(target) < before.0 || self.training_hits(player_id) > before.1;
+        if landed {
+            use crate::apprenticeship::Drill;
+            if Drill::BuildRage.target(target) && !matches!(mv, MoveRef::Charged(_)) {
+                self.try_drill(player_id, Drill::BuildRage);
+            }
+            // Contacts can span ticks. The current cut already remembers distinct victims.
+            if Drill::Cleave.target(target)
+                && let Some(act) = self
+                    .players
+                    .get(&player_id)
+                    .and_then(|p| p.fight.fighter.act)
+                && Drill::Cleave
+                    .foes()
+                    .iter()
+                    .filter(|&&id| {
+                        act.struck[..usize::from(act.struck_count)]
+                            .contains(&unit_code(EntityRef::Creature(id)))
+                    })
+                    .nth(1)
+                    .is_some()
+            {
+                self.try_drill(player_id, Drill::Cleave);
+            }
+        }
         if !landed || !self.unit_alive_now(target) || self.is_prop(target) {
             return Ok(());
         }
@@ -1256,13 +1682,16 @@ impl ZoneSimulation {
                     let (x, z) = crate::trig::direction(facing);
                     away = [i64::from(x), i64::from(z)];
                 }
-                self.knock_back(
+                if self.knock_back(
                     target,
                     away,
                     i32::try_from(strike.throw_cm).unwrap_or(i32::MAX),
                     Some(player_id),
                     crate::HitReaction::Knockback,
-                );
+                ) && matches!(mv, MoveRef::Charged(_))
+                {
+                    self.patrol_push(target, player_id, [at[0], at[2]]);
+                }
             }
         }
         Ok(())
@@ -1372,6 +1801,7 @@ impl ZoneSimulation {
                 }
                 let to = cast.ground.unwrap_or_else(|| {
                     self.fight_ground(player_id, launch, aim, distance.min(weapon))
+                        .0
                 });
                 #[allow(clippy::cast_possible_truncation)]
                 let reach = (libm::hypotf(to[0] - launch[0], to[2] - launch[2]).round() as i32)
@@ -1407,15 +1837,28 @@ impl ZoneSimulation {
             }
             _ => match ability.range {
                 AbilityRange::Melee | AbilityRange::Units(_) => {
-                    let facing = self.players.get(&player_id).map_or(aim.yaw, |p| p.facing);
-                    let Some(target) = self.aimed_unit(player_id, ability, facing, None)? else {
+                    let Some(target) = self
+                        .fight_pick(player_id, kit, cast.help, aim, launch, range)
+                        .1
+                    else {
                         return Ok(Some(ErrorCode::NoTarget));
                     };
+                    if matches!(ability.effect, AbilityEffect::Reckoning { .. })
+                        && self.harm_against(player_id, Some(target)) == 0
+                    {
+                        return Ok(Some(ErrorCode::InvalidTarget));
+                    }
                     self.notify_units([Some(source), Some(target)], used(Some(target)));
                     self.apply_player_effect(player_id, ability, Some(target), now)?;
                     Ok(None)
                 }
-                AbilityRange::SelfCentred | AbilityRange::Friendly(_) => {
+                AbilityRange::Friendly(_) => {
+                    let target = self.fight_ally(player_id, kit, aim, launch, range);
+                    self.notify_units([Some(source), target], used(target));
+                    self.apply_player_effect(player_id, ability, target, now)?;
+                    Ok(None)
+                }
+                AbilityRange::SelfCentred => {
                     self.notify_units([Some(source), None], used(None));
                     self.apply_player_effect(player_id, ability, None, now)?;
                     Ok(None)
@@ -1432,11 +1875,9 @@ impl ZoneSimulation {
         Some(in_units(player.fight.fighter.shot_origin(&kit.kit, &stand)))
     }
 
-    /// The hostile unit a helped aim picks (Atlas 5.2.i1896-3): the attackable unit in sight
-    /// within `range` of `from` whose aim point lies nearest the aim line, inside the help's
-    /// cone or on the line itself; ties go to the nearer unit, then in `EntityRef` order.
-    /// `None` for an exact aim, or with nobody in the cone.
-    pub(crate) fn fight_pick(
+    /// The exact endpoint and optional aim candidate. An enemy player on the ray
+    /// keeps the exact endpoint, even with a creature in the assistance cone.
+    fn fight_pick(
         &self,
         player_id: PlayerId,
         kit: &FightKit,
@@ -1444,6 +1885,43 @@ impl ZoneSimulation {
         aim: FightAim,
         from: [f32; 3],
         range: i32,
+    ) -> ([f32; 3], Option<EntityRef>) {
+        #[allow(clippy::cast_precision_loss)]
+        let (end, direct) = self.fight_ray(player_id, from, aim.direction(), range as f32);
+        if matches!(direct, Some(EntityRef::Player(_))) {
+            return (end, direct);
+        }
+        let helped = self.pick_in_cone(kit, help, aim, from, range, |unit| {
+            matches!(unit, EntityRef::Creature(_)) && self.attackable_by_player(player_id, unit)
+        });
+        (end, helped)
+    }
+
+    /// Prefer a valid selected ally, then the ally nearest the reticle. None means self.
+    fn fight_ally(
+        &self,
+        player_id: PlayerId,
+        kit: &FightKit,
+        aim: FightAim,
+        from: [f32; 3],
+        range: i32,
+    ) -> Option<EntityRef> {
+        let eligible = |unit| matches!(unit, EntityRef::Player(id) if matches!(self.ally_refusal(player_id, id, range), Ok(None)));
+        self.players
+            .get(&player_id)?
+            .target
+            .filter(|&unit| eligible(unit))
+            .or_else(|| self.pick_in_cone(kit, AimHelp::Sticky, aim, from, range, eligible))
+    }
+
+    fn pick_in_cone(
+        &self,
+        kit: &FightKit,
+        help: AimHelp,
+        aim: FightAim,
+        from: [f32; 3],
+        range: i32,
+        eligible: impl Fn(EntityRef) -> bool,
     ) -> Option<EntityRef> {
         let tuning = &kit.kit.tuning;
         let cone = match help {
@@ -1459,7 +1937,7 @@ impl ZoneSimulation {
         // (cosine off the line, distance, unit) of the best so far.
         let mut best: Option<(f32, f32, EntityRef)> = None;
         for unit in self.interest.near(origin[0], origin[2], range) {
-            if unit == EntityRef::Player(player_id) || !self.attackable_by_player(player_id, unit) {
+            if !eligible(unit) {
                 continue;
             }
             let Some(at) = self.unit_aim(unit) else {
@@ -1505,7 +1983,8 @@ impl ZoneSimulation {
         range: i32,
         speed: f32,
     ) -> [f32; 3] {
-        if let Some(unit) = self.fight_pick(player_id, kit, help, aim, from, range)
+        let (end, picked) = self.fight_pick(player_id, kit, help, aim, from, range);
+        if let Some(unit @ EntityRef::Creature(_)) = picked
             && let Some(at) = self.unit_aim(unit)
         {
             // Lead its walk over the shot's flight; its rise and fall are not led.
@@ -1523,9 +2002,7 @@ impl ZoneSimulation {
                 at[2] + velocity[1] * ticks,
             ];
         }
-        #[allow(clippy::cast_precision_loss)]
-        self.fight_ray(player_id, from, aim.direction(), range as f32)
-            .0
+        end
     }
 
     /// The end of the aim line from `from` along `direction`: the first hostile unit on it (its
@@ -1558,12 +2035,9 @@ impl ZoneSimulation {
             let Some(at) = self.unit_aim(unit) else {
                 continue;
             };
-            let delta = sub(at, from);
-            let ahead = dot(delta, direction);
-            let beside = libm::sqrtf((dot(delta, delta) - ahead * ahead).max(0.0));
-            if ahead <= 0.0 || ahead > limit || beside > ON_LINE_UNITS {
+            let Some(ahead) = ray_depth(from, direction, at, limit) else {
                 continue;
-            }
+            };
             if first.is_none_or(|(nearest, _)| ahead < nearest) {
                 first = Some((ahead, unit));
             }
@@ -1576,13 +2050,13 @@ impl ZoneSimulation {
 
     /// The ground a placed move lands on: where the aim line from `from` first meets something
     /// solid within `range`, else the ground below the line's end.
-    fn fight_ground(
+    pub(crate) fn fight_ground(
         &self,
         player_id: PlayerId,
         from: [f32; 3],
         aim: FightAim,
         range: i32,
-    ) -> [f32; 3] {
+    ) -> ([f32; 3], u8) {
         let owner = EntityRef::Player(player_id);
         let direction = aim.direction();
         // The reach is measured along the ground, so a level aim still lands `range` away.
@@ -1600,13 +2074,14 @@ impl ZoneSimulation {
             direction[2] * reach,
         ];
         if let Some(hit) = solid(from, segment) {
-            return along(from, direction, hit.fraction * reach);
+            return (along(from, direction, hit.fraction * reach), 1);
         }
         let end = along(from, direction, reach);
-        match solid(end, [0.0, -GROUND_PROBE_UNITS, 0.0]) {
+        let point = match solid(end, [0.0, -GROUND_PROBE_UNITS, 0.0]) {
             Some(hit) => [end[0], end[1] - hit.fraction * GROUND_PROBE_UNITS, end[2]],
             None => end,
-        }
+        };
+        (point, 2)
     }
 
     /// How `player_id`'s fighter scales this tick's walk: the keys are measured from where it
@@ -1681,65 +2156,37 @@ impl ZoneSimulation {
         ]
     }
 
-    /// A fighter's own view of the fresh rules; `None` outside them or for a player not here.
-    #[must_use]
-    pub fn fight_view(&self, player_id: PlayerId) -> Option<FightView> {
+    pub(crate) fn fight_bar(&self, player: &PlayerState) -> Option<FightBar> {
         let rules = self.content.fight_rules()?;
-        let player = self.players.get(&player_id)?;
-        let kit = kit_of(rules, player);
+        let arms = arms_of(rules, &player.equipment);
         let fighter = &player.fight.fighter;
-        let max = player
-            .class
-            .map_or(0, |choice| choice.class.resource().max(player.level));
-        let slots = (0..kit.kit.slots.len())
-            .filter_map(|index| {
-                let slot = &kit.kit.slots[index];
-                #[allow(clippy::cast_possible_truncation)]
-                let named = |empowered| MoveRef::Slot {
-                    slot: index as u8,
-                    empowered,
-                };
-                let ability = kit.ability(named(false))?;
-                Some(FightSlotView {
-                    ability,
-                    empowered: kit.ability(named(true)),
-                    cost: bar_share(max, slot.cost),
-                    cooldown: player
-                        .cooldowns
-                        .iter()
-                        .find(|cooldown| cooldown.ability == ability)
-                        .map_or(0, |cooldown| cooldown.remaining),
-                    cooldown_total: u16::try_from(cooldown_ticks(slot.cooldown_ms))
-                        .unwrap_or(u16::MAX),
-                    placed: slot.placed,
-                })
-            })
-            .collect();
-        #[allow(clippy::cast_possible_truncation)]
-        let tiers = kit
-            .kit
-            .weapon
-            .charged
-            .iter()
-            .enumerate()
-            .map(|(tier, one)| (one.hold, kit.ability(MoveRef::Charged(tier as u8))))
-            .collect();
-        Some(FightView {
-            arms: kit.arms,
-            ranged: kit.kit.weapon.ranged,
+        Some(FightBar {
+            weapon: arms.weapon.map(crate::FightWeapon::index),
+            shield: arms.shield,
             chain: if fighter.chain_window > 0 {
                 fighter.chain
             } else {
                 0
             },
             charge: fighter.charge,
-            tiers,
             opening: fighter.opening,
-            opening_total: kit.kit.tuning.opening,
-            bar: [player.resource.value, max],
             ring: fighter.ring,
-            slots,
         })
+    }
+
+    /// The local host uses the same slot builder as a connected client.
+    #[must_use]
+    pub fn fight_view(&self, player_id: PlayerId) -> Option<FightView> {
+        let rules = self.content.fight_rules()?;
+        let player = self.players.get(&player_id)?;
+        let max = player
+            .class
+            .map_or(0, |choice| choice.class.resource().max(player.level));
+        Some(self.fight_bar(player)?.view(
+            kit_of(rules, player),
+            [player.resource.value, max],
+            &player.cooldowns,
+        ))
     }
 
     /// What `player_id`'s body shows whoever watches it ([`FightTell`]); `None` outside the
@@ -1808,14 +2255,16 @@ impl ZoneSimulation {
         let stand = self.fight_stand(player_id)?;
         let parts = player.fight.fighter.parts(&kit.kit, &stand);
         let frame = self.fight_frames.get(&player_id);
+        let fighter = &player.fight.fighter;
         Some(FightSkeleton {
+            at_rest: at_rest(fighter),
             clip: player
                 .fight
                 .fighter
-                .clip_frame(&kit.kit)
+                .clip_sample(&kit.kit)
                 .map(|id| (id, stand.forward)),
             arms: kit.arms,
-            models: models_of(kit.arms, player),
+            models: models_of(kit.arms, &player.equipment),
             parts: parts_in_units(&parts),
             swept: frame.map(|frame| frame.swept.clone()).unwrap_or_default(),
             sweep_radius: frame.map_or(0., |frame| frame.sweep_radius),
@@ -1851,29 +2300,11 @@ impl ZoneSimulation {
         let rules = self.content.fight_rules()?;
         let kit = kit_of(rules, self.players.get(&player_id)?);
         let from = self.launch_point(EntityRef::Player(player_id)).ok()?;
-        let look = sub(toward, eye);
-        let span = length(look);
-        if span <= 0.0 {
-            return None;
-        }
-        let direction = [look[0] / span, look[1] / span, look[2] / span];
-        // The line starts level with the fighter, so nothing between camera and fighter counts.
-        let behind = dot(sub(from, eye), direction).max(0.0);
-        let start = along(eye, direction, behind);
-        #[allow(clippy::cast_precision_loss)]
-        let (end, _) = self.fight_ray(player_id, start, direction, weapon_range(kit) as f32);
-        let delta = sub(end, from);
-        let level = libm::hypotf(delta[0], delta[2]);
-        if level <= 0.0 && delta[1] == 0.0 {
-            return None;
-        }
-        let turn = |radians: f32| (radians * (65_536.0 / core::f32::consts::TAU)).round();
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let yaw = (turn(libm::atan2f(delta[0], delta[2])) as i32).rem_euclid(65_536) as u16;
-        #[allow(clippy::cast_possible_truncation)]
-        let pitch = (turn(libm::atan2f(delta[1], level)) as i32)
-            .clamp(i32::from(-MAX_AIM_PITCH), i32::from(MAX_AIM_PITCH)) as i16;
-        Some(FightAim { yaw, pitch })
+        reticle_aim(from, eye, toward, |start, direction| {
+            #[allow(clippy::cast_precision_loss)]
+            self.fight_ray(player_id, start, direction, weapon_range(kit) as f32)
+                .0
+        })
     }
 
     /// What `input` would aim at along `aim` right now, for the fighter's reticle: the unit a
@@ -1925,24 +2356,34 @@ impl ZoneSimulation {
             .map_or(weapon, |reach| reach.min(weapon));
         let from = self.launch_point(source).ok()?;
         if placed {
-            let reach = match ability.effect {
-                AbilityEffect::Leap { distance, .. } => distance.min(weapon),
-                _ => range,
-            };
-            let radius = match ability.effect {
-                AbilityEffect::Leap { radius, .. } | AbilityEffect::Blast { radius, .. } => radius,
-                _ => 0,
-            };
-            let ground = self.fight_ground(player_id, from, aim, reach);
+            let (reach, radius) = placement(kit, ability);
+            let ground = self.fight_ground(player_id, from, aim, reach).0;
             return Some(FightAimPreview {
                 unit: None,
                 ground: Some((crate::physics::to_units(ground), radius)),
             });
         }
         Some(FightAimPreview {
-            unit: self.fight_pick(player_id, kit, help, aim, from, range),
+            unit: if ability.is_friendly() {
+                self.fight_ally(player_id, kit, aim, from, range)
+            } else {
+                self.fight_pick(player_id, kit, help, aim, from, range).1
+            },
             ground: None,
         })
+    }
+}
+
+/// Shared by the actual cast, the local preview and both connected clients.
+fn placement(kit: &FightKit, ability: &Ability) -> (i32, i32) {
+    let weapon = weapon_range(kit);
+    let reach = ability.range.reach().map_or(weapon, |own| own.min(weapon));
+    match ability.effect {
+        AbilityEffect::Leap {
+            distance, radius, ..
+        } => (distance.min(weapon), radius),
+        AbilityEffect::Blast { radius, .. } => (reach, radius),
+        _ => (reach, 0),
     }
 }
 
@@ -2082,14 +2523,13 @@ pub struct FoeSkeleton {
     pub pose: Option<sim_fight::wolf::Pose>,
     /// The actual biting volume tested on this tick, in zone units.
     pub bite: Option<Capsule>,
-    /// Attack clock for a lunging beast: now, push-off, end of bite, end of recovery.
-    pub lunge: Option<[u16; 4]>,
     /// Which foe it is: `bandit`, `brute`, `wolf`.
     pub foe: &'static str,
     /// What an attack lands on, and what each capsule is.
     pub capsules: Vec<Capsule>,
     pub parts: Vec<sim_fight::figure::Part>,
-    /// A humanoid's weapon line, from the hand to the tip.
+    /// A crossbow rests along the two hands. A club extends from grip to tip.
+    pub crossbow: bool,
     pub weapon: Option<Line>,
     /// The lines its weapon lay along through this tick's cut, sample by sample.
     pub swept: Vec<Line>,
@@ -2126,7 +2566,16 @@ impl FightBody {
     }
 }
 
-/// A capsule of the fight rules (metres) in zone units.
+/// A zone contact or hurt capsule in the fight rules’ metres.
+#[allow(clippy::cast_precision_loss)]
+fn capsule_in_metres([a, b]: [[i32; 3]; 2], radius: i32) -> Capsule {
+    Capsule {
+        a: in_metres(a.map(|axis| axis as f32)),
+        b: in_metres(b.map(|axis| axis as f32)),
+        r: radius as f32 / UNITS,
+    }
+}
+
 fn capsule_in_units(capsule: &Capsule) -> Capsule {
     Capsule {
         a: in_units(capsule.a),
@@ -2371,7 +2820,7 @@ impl ZoneSimulation {
         let bodies: Vec<(EntityRef, Vec<Capsule>)> = self
             .foe_targets(creature_id)
             .into_iter()
-            .filter_map(|unit| Some((unit, self.fight_body(unit)?)))
+            .filter_map(|unit| Some((unit, self.fight_body(unit, None)?)))
             .collect();
         self.tick_work.foe_cut_bodies += bodies.len();
         let eye = crate::physics::to_units(in_units([
@@ -2413,6 +2862,31 @@ impl ZoneSimulation {
         self.foe_strikes(creature_id, kind, target)
     }
 
+    /// The striking part of an authored animal or monster clip at contact. Its
+    /// descriptor gives the centre and radius in zone units. Resolve it against
+    /// the same capsules as the sampled wolf's jaw, without a second hit roll.
+    pub(crate) fn fight_creature_contact(
+        &self,
+        id: crate::CreatureId,
+        target: EntityRef,
+        heavy: bool,
+    ) -> bool {
+        let Some((point, radius)) = self.blow_ball(EntityRef::Creature(id), heavy) else {
+            return false;
+        };
+        let contact = capsule_in_metres([point, point], radius);
+        self.foe_touches(target, &contact)
+    }
+
+    fn foe_touches(&self, target: EntityRef, contact: &Capsule) -> bool {
+        self.hurt_of(target).is_some_and(|body| {
+            body.volumes().any(|volume| {
+                let capsule = capsule_in_metres(volume.capsule.ends, volume.capsule.radius);
+                sim_fight::sweep::touch([contact.a, contact.b], &[capsule], contact.r).is_some()
+            })
+        })
+    }
+
     /// A foe's head is driven at its prey this tick: the prey, if the head meets its body.
     fn foe_bite(
         &mut self,
@@ -2434,10 +2908,7 @@ impl ZoneSimulation {
         if !self.foe_targets(creature_id).contains(&prey) {
             return Ok(());
         }
-        let Some(capsules) = self.fight_body(prey) else {
-            return Ok(());
-        };
-        if sim_fight::sweep::touch([head.a, head.b], &capsules, head.r).is_none() {
+        if !self.foe_touches(prey, &head) {
             return Ok(());
         }
         self.foe_strikes(creature_id, kind, prey)
@@ -2555,7 +3026,11 @@ impl ZoneSimulation {
             .y as f32;
         let feet = [centre[0], centre[1] - half, centre[2]];
         let stand = sim_fight::Foe::stand(kind, in_metres(feet), heading(creature.facing));
-        Some(FightBody(creature.foe.foe.figure(kind, &stand)))
+        Some(FightBody(creature.foe.foe.figure_during(
+            kind,
+            &stand,
+            creature.special_progress(),
+        )))
     }
 
     /// How far (units) from its feet's axis a foe's body may reach (#1916): twice its height, a
@@ -2611,13 +3086,7 @@ impl ZoneSimulation {
                 }
                 crate::creature::Life::Despawned { .. } => continue,
             };
-            let figure = foe.figure(kind, &stand);
-            let weapon = match figure {
-                sim_fight::foe::FoeFigure::Humanoid(parts) => Some(parts.weapon.map(in_units)),
-                sim_fight::foe::FoeFigure::Wolf(_) | sim_fight::foe::FoeFigure::SampledWolf(_) => {
-                    None
-                }
-            };
+            let figure = foe.figure_during(kind, &stand, creature.special_progress());
             let ring = foe.ring(kind).map(|ring| FoeRing {
                 centre: in_units(ring.centre),
                 radius: ring.radius * UNITS,
@@ -2625,35 +3094,15 @@ impl ZoneSimulation {
             });
             out.push((
                 creature_id,
-                FoeSkeleton {
-                    pose: foe.wolf_pose(kind, &stand),
-                    bite: self
-                        .foe_frames
-                        .get(&creature_id)
-                        .and_then(|frame| frame.bite),
-                    foe: kind_name(kind),
-                    lunge: foe
-                        .doing(kind)
-                        .and_then(|(attack, tick)| match &attack.way {
-                            sim_fight::foe::Way::Lunge(motion) => Some([
-                                tick,
-                                motion.wind,
-                                motion.wind + motion.lunge,
-                                attack.ticks(),
-                            ]),
-                            sim_fight::foe::Way::Motion(_) => None,
-                        }),
-                    capsules: figure.capsules().iter().map(capsule_in_units).collect(),
-                    parts: figure.parts().to_vec(),
-                    weapon,
-                    swept: self
-                        .foe_frames
-                        .get(&creature_id)
-                        .map(|frame| frame.swept.clone())
-                        .unwrap_or_default(),
+                foe_picture(
+                    kind,
+                    figure,
+                    foe.wolf_pose(kind, &stand),
                     ring,
-                    alive: foe.alive,
-                },
+                    foe.alive,
+                    creature.bracing_crossbow(),
+                    self.foe_frames.get(&creature_id),
+                ),
             ));
         }
         out
@@ -2663,4 +3112,256 @@ impl ZoneSimulation {
 /// A foe's name, as its data writes it.
 fn kind_name(kind: &'static sim_fight::FoeKind) -> &'static str {
     kind.name.as_str()
+}
+
+/// Public animation data only. The entity index refers to this projection's visible prefix.
+/// Motion channels include any blend from an interrupted pose. No hit ledger is replicated.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct FoePose {
+    pub index: u8,
+    pub kind: u8,
+    pub half_height: u16,
+    pub alive: bool,
+    pub motion: FoeMotion,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum FoeMotion {
+    Humanoid {
+        crossbow: bool,
+        angles: [i16; sim_fight::figure::CHANNELS],
+        ring: Option<([i32; 3], u16, u16)>,
+    },
+    Wolf {
+        sampled: bool,
+        stride: u32,
+        shares: [u8; 3],
+        fallen: u16,
+        flinch: u8,
+        attack: Option<(u8, u16)>,
+    },
+}
+
+impl FoePose {
+    #[must_use]
+    pub const fn crossbow(&self) -> bool {
+        matches!(self.motion, FoeMotion::Humanoid { crossbow: true, .. })
+    }
+
+    #[must_use]
+    pub fn kind(&self) -> Option<&'static sim_fight::FoeKind> {
+        let rules = if matches!(self.motion, FoeMotion::Wolf { sampled: true, .. }) {
+            crate::content::fight::authored_rules()
+        } else {
+            crate::fight_rules()
+        };
+        let kind = rules.foe(rules.foe_names().nth(usize::from(self.kind))?)?;
+        match (&kind.build, &self.motion) {
+            (sim_fight::foe::Build::Humanoid { .. }, FoeMotion::Humanoid { .. }) => Some(kind),
+            (sim_fight::foe::Build::Wolf, FoeMotion::Wolf { attack, stride, .. }) => {
+                if !f32::from_bits(*stride).is_finite() {
+                    return None;
+                }
+                if let Some((id, tick)) = attack
+                    && *tick > kind.attack(*id)?.ticks()
+                {
+                    return None;
+                }
+                Some(kind)
+            }
+            _ => None,
+        }
+    }
+
+    /// Fit a humanoid to a model whose root will be scaled to the foe's height.
+    #[must_use]
+    pub fn local_parts(&self, bind_height: f32) -> Option<Parts> {
+        let kind = self.kind()?;
+        let stand = Stand::new([0.; 3], [0., 1.], bind_height);
+        Some(parts_in_units(&self.humanoid(kind, &stand)?))
+    }
+
+    /// The clip alone for a client that interpolates the animal's root.
+    #[must_use]
+    pub fn wolf_clip(&self) -> Option<sim_fight::wolf::Pose> {
+        let kind = self.kind()?;
+        self.wolf()?
+            .wolf_pose(kind, &sim_fight::Foe::stand(kind, [0.; 3], [0., 1.]))
+    }
+
+    fn wolf(&self) -> Option<sim_fight::Foe> {
+        let FoeMotion::Wolf {
+            stride,
+            shares,
+            fallen,
+            flinch,
+            attack,
+            ..
+        } = &self.motion
+        else {
+            return None;
+        };
+        let [moving, crouch, lunge] = shares.map(|v| f32::from(v) / 255.);
+        let foe = sim_fight::Foe {
+            alive: self.alive,
+            gait: f32::from_bits(*stride),
+            moving,
+            crouch,
+            lunge,
+            fallen: *fallen,
+            flinch: *flinch,
+            act: attack.map(|(attack, tick)| sim_fight::foe::FoeAct {
+                attack,
+                tick,
+                from_pose: None,
+                struck: None,
+                ring: None,
+            }),
+            ..sim_fight::Foe::REST
+        };
+        Some(foe)
+    }
+
+    fn humanoid(&self, kind: &sim_fight::FoeKind, stand: &Stand) -> Option<Parts> {
+        let sim_fight::foe::Build::Humanoid { gear, .. } = &kind.build else {
+            return None;
+        };
+        let FoeMotion::Humanoid { angles, .. } = &self.motion else {
+            return None;
+        };
+        Some(sim_fight::figure::parts(
+            &angles.map(|a| f32::from(a) / 16.),
+            stand,
+            gear,
+        ))
+    }
+
+    /// The public pose at the projected creature's feet.
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn skeleton(
+        &self,
+        entities: &[crate::EntitySnapshot],
+    ) -> Option<(crate::CreatureId, FoeSkeleton)> {
+        let unit = entities.get(usize::from(self.index))?;
+        let EntityRef::Creature(id) = unit.entity() else {
+            return None;
+        };
+        let mut feet = unit.position.map(|p| p as f32);
+        feet[1] -= f32::from(self.half_height);
+        let kind = self.kind()?;
+        let stand = sim_fight::Foe::stand(kind, in_metres(feet), heading(unit.facing));
+        let (figure, pose, ring) = match &self.motion {
+            FoeMotion::Humanoid { ring, .. } => (
+                sim_fight::foe::FoeFigure::Humanoid(self.humanoid(kind, &stand)?),
+                None,
+                ring.map(|(centre, radius, fill)| FoeRing {
+                    centre: centre.map(|v| v as f32),
+                    radius: f32::from(radius),
+                    fill: f32::from(fill) / 65535.,
+                }),
+            ),
+            FoeMotion::Wolf { .. } => {
+                let foe = self.wolf()?;
+                (foe.figure(kind, &stand), foe.wolf_pose(kind, &stand), None)
+            }
+        };
+        Some((
+            id,
+            foe_picture(kind, figure, pose, ring, self.alive, self.crossbow(), None),
+        ))
+    }
+}
+
+fn foe_picture(
+    kind: &'static sim_fight::FoeKind,
+    figure: sim_fight::foe::FoeFigure,
+    pose: Option<sim_fight::wolf::Pose>,
+    ring: Option<FoeRing>,
+    alive: bool,
+    crossbow: bool,
+    frame: Option<&FoeFrame>,
+) -> FoeSkeleton {
+    let weapon = match &figure {
+        sim_fight::foe::FoeFigure::Humanoid(parts) => {
+            let line = if crossbow {
+                [parts.hand, parts.off]
+            } else {
+                parts.weapon
+            };
+            Some(line.map(in_units))
+        }
+        _ => None,
+    };
+    FoeSkeleton {
+        crossbow,
+        pose,
+        bite: frame.and_then(|frame| frame.bite),
+        foe: kind_name(kind),
+        capsules: figure.capsules().iter().map(capsule_in_units).collect(),
+        parts: figure.parts().to_vec(),
+        weapon,
+        swept: frame.map(|frame| frame.swept.clone()).unwrap_or_default(),
+        ring,
+        alive,
+    }
+}
+
+impl ZoneSimulation {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub(crate) fn foe_poses(&self, entities: &[crate::EntitySnapshot]) -> Vec<FoePose> {
+        let Some(rules) = self.content.fight_rules() else {
+            return Vec::new();
+        };
+        entities
+            .iter()
+            .enumerate()
+            .filter_map(|(index, unit)| {
+                let EntityRef::Creature(id) = unit.entity() else {
+                    return None;
+                };
+                let kind = self.foe_kind(id)?;
+                let creature = self.creatures.get(&id)?;
+                let (_, template) = Self::creature_content(&self.content, id).ok()?;
+                let mut foe = creature.foe.foe;
+                if let crate::creature::Life::Corpse { died_at, .. } = creature.life {
+                    foe.on_death();
+                    foe.fallen =
+                        u16::try_from(self.tick.saturating_sub(died_at)).unwrap_or(u16::MAX);
+                }
+                let motion = match &kind.build {
+                    sim_fight::foe::Build::Humanoid { .. } => FoeMotion::Humanoid {
+                        crossbow: creature.bracing_crossbow(),
+                        angles: foe
+                            .pose(kind, None, creature.special_progress())
+                            .map(|a| (a * 16.).round() as i16),
+                        ring: foe.ring(kind).map(|r| {
+                            (
+                                in_units(r.centre).map(|v| v.round() as i32),
+                                (r.radius * UNITS).round() as u16,
+                                (r.fill * 65535.).round() as u16,
+                            )
+                        }),
+                    },
+                    sim_fight::foe::Build::Wolf => FoeMotion::Wolf {
+                        sampled: kind.sampled_wolf,
+                        stride: foe.gait.to_bits(),
+                        shares: [foe.moving, foe.crouch, foe.lunge]
+                            .map(|s| (s * 255.).round() as u8),
+                        fallen: foe.fallen,
+                        flinch: foe.flinch,
+                        attack: foe.act.map(|act| (act.attack, act.tick)),
+                    },
+                };
+                Some(FoePose {
+                    index: u8::try_from(index).ok()?,
+                    kind: u8::try_from(rules.foe_names().position(|name| name == kind.name)?)
+                        .ok()?,
+                    half_height: u16::try_from(template.half_extents[1]).ok()?,
+                    alive: foe.alive,
+                    motion,
+                })
+            })
+            .collect()
+    }
 }

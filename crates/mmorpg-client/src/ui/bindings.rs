@@ -51,7 +51,7 @@ impl BindingPanel {
     /// The keyboard key that triggers `action` (#1649), as the controls view names it: the
     /// character's effective bindings, or the defaults before a character is chosen; `None`
     /// when no single key is bound.
-    pub fn key_label(&self, action: &str) -> Option<String> {
+    pub fn key_label(&self, action: &str, fight: bool) -> Option<String> {
         static DEFAULTS: std::sync::OnceLock<Vec<Binding>> = std::sync::OnceLock::new();
         let bindings = if self.bindings.is_empty() {
             DEFAULTS.get_or_init(|| {
@@ -64,6 +64,7 @@ impl BindingPanel {
             .iter()
             .find(|binding| {
                 binding.action == action
+                    && matches!(&binding.when,input_bindings_core::WhenExpr::Context{id} if id=="fight")==fight
                     && matches!(binding.sequence.as_slice(), [InputStroke::Keyboard(_)])
             })
             .map(|binding| sequence_label(&binding.sequence))

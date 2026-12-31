@@ -7,7 +7,7 @@ import {
   type PortableConfigurationV1,
   type Profile,
 } from "@moritzbrantner/input-bindings";
-import { GAME_ACTION_REGISTRY, GAME_ACTION_REGISTRY_VERSION } from "../input/game-controls";
+import { RETIRED_BINDINGS, GAME_ACTION_REGISTRY, GAME_ACTION_REGISTRY_VERSION } from "../input/game-controls";
 
 /**
  * Per-character binding profiles (#41 Q21 B). `input-bindings` owns the profile, its portable
@@ -46,6 +46,10 @@ export function loadBindingProfile(storage: BindingProfileStorage, characterId: 
   }
   try {
     const configuration = JSON.parse(raw) as PortableConfigurationV1;
+    // Companion control is automatic. Keep unrelated remaps in older profiles.
+    configuration.patches = configuration.patches.filter(
+      ({ actionId }) => !RETIRED_BINDINGS.includes(actionId),
+    );
     const report = resolvePortableConfiguration(configuration, {
       registry: GAME_ACTION_REGISTRY,
       currentRegistryVersion: GAME_ACTION_REGISTRY_VERSION,

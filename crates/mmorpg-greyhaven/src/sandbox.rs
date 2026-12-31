@@ -32,7 +32,7 @@ pub struct FightKitItems {
 
 /// The kits the sandbox offers as shortcuts and the fight lab measures, in the approved demo's
 /// order: a name, the fight weapon, and whether a shield goes with it.
-const FIGHT_KITS: [(&str, &str, bool); 10] = [
+const FIGHT_KITS: [(&str, &str, bool); 13] = [
     ("Sword and shield", "sword", true),
     ("Bow", "bow", false),
     ("Staff", "staff", false),
@@ -43,6 +43,9 @@ const FIGHT_KITS: [(&str, &str, bool); 10] = [
     ("Sword", "sword", false),
     ("Dagger", "dagger", false),
     ("Mace", "mace", false),
+    ("Spear", "spear", false),
+    ("Maul", "maul", false),
+    ("Great axe", "greataxe", false),
 ];
 
 /// The sandbox's fight kits (#1908): every fight weapon as items a fighter equips, the sword
@@ -51,14 +54,15 @@ const FIGHT_KITS: [(&str, &str, bool); 10] = [
 /// with a shield, the plainest shield. A weapon no item names yet has no kit.
 #[must_use]
 pub fn fight_kits() -> Vec<FightKitItems> {
+    let worth = |item: &mmorpg_core::ItemTemplate| {
+        crate::item_value(item.id).map_or(0, |value| value.copper)
+    };
     let plainest = |fits: &dyn Fn(&mmorpg_core::ItemTemplate) -> bool| {
         mmorpg_core::item_catalog()
             .iter()
-            .filter(|item| fits(item))
-            .min_by_key(|item| {
-                let copper = crate::item_value(item.id).map_or(u32::MAX, |value| value.copper);
-                (copper, item.id)
-            })
+            // A quest's loan is worth nothing and nobody's own weapon.
+            .filter(|item| fits(item) && worth(item) > 0)
+            .min_by_key(|item| (worth(item), item.id))
             .map(|item| item.id)
     };
     let shield_item = plainest(&|item| item.shield);
@@ -123,8 +127,7 @@ pub fn content_with_clips(
     crate::greyhaven_vale::install();
     let content = floor(templates(), opponents)?
         .with_rng_seed(crate::greyhaven_vale::RNG_SEED)
-        // The same strikes, creature abilities and shields as Greyhaven's (#1783).
-        .with_timed_combat(mmorpg_core::TimedCombat::ARENA)?
+        // The same creature abilities and shields as Greyhaven's (#1783).
         .with_creature_abilities(crate::greyhaven_vale::units::creature_abilities())?
         .with_shielded(crate::greyhaven_vale::units::greyhaven_shielded())?
         // Greyhaven's movement feel, so a roll passes through a charge as it does there (#1770).
@@ -135,16 +138,9 @@ pub fn content_with_clips(
         // Greyhaven travellers keep their quest logs here; the quests wait.
         .with_carried_quests(crate::greyhaven_vale::quests::quests());
     let content = if fresh {
-        // The demo's enemies fight on their skeletons (#1916).
-        content
-            .with_fight_rules(if authored {
-                mmorpg_core::authoring::authored_fight_rules()
-            } else {
-                mmorpg_core::fight_rules()
-            })
-            .with_foes(crate::greyhaven_vale::units::foes())?
+        crate::greyhaven_vale::bind_fights(content, authored)?
     } else {
-        content
+        content.with_timed_combat(mmorpg_core::TimedCombat::ARENA)?
     };
     Ok(Arc::new(content))
 }

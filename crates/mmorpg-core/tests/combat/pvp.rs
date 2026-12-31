@@ -1,7 +1,9 @@
 //! Explicit arena policy stays outside ordinary safe-world combat.
 use crate::support;
 use mmorpg_core::ability::ids;
-use mmorpg_core::{PlayerClass, PlayerCombatPolicy, ZoneContent, ZoneId, ZoneSimulation};
+use mmorpg_core::{
+    PlayerClass, PlayerCombatPolicy, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
+};
 use mmorpg_greyhaven::greyhaven_vale;
 use std::sync::Arc;
 
@@ -29,7 +31,7 @@ fn arena_policy_is_explicit_and_bound_to_recovery_content() {
 
 #[test]
 fn an_explicit_arena_weapon_ability_uses_shared_player_damage_and_safe_world_refuses() {
-    use mmorpg_core::{EntityRef, ZoneCommand};
+    use mmorpg_core::EntityRef;
     for policy in [PlayerCombatPolicy::Safe, PlayerCombatPolicy::FreeForAll] {
         let mut zone = two_players(policy);
         let before = zone.snapshot_for_player(2).unwrap().viewer.health;
@@ -54,40 +56,69 @@ fn an_explicit_arena_weapon_ability_uses_shared_player_damage_and_safe_world_ref
         );
         assert!(!view.entities[0].flags.attackable);
 
-        zone.apply_command(
-            1,
-            2,
-            ZoneCommand::UseAbility {
-                ability: 1,
-                target: Some(EntityRef::Player(2)),
-                facing: None,
-            },
-        )
-        .unwrap();
-        zone.advance_tick().unwrap();
-        let after = zone.snapshot_for_player(2).unwrap();
-        if policy == PlayerCombatPolicy::FreeForAll {
-            assert!(after.viewer.health < before);
-            assert!(after.events.iter().any(|event| matches!(
+        let strike = slot_at(&zone, HEROIC_STRIKE);
+        zone.apply_command(1, 2, strike).unwrap();
+        let events = play_out(&mut zone);
+        let hurt = events.iter().any(|event| {
+            matches!(
                 event,
-                mmorpg_core::ZoneEvent::DamageTaken {
+                ZoneEvent::DamageTaken {
                     source: EntityRef::Player(1),
                     ..
                 }
-            )));
-        } else {
-            assert_eq!(after.viewer.health, before);
-            assert_eq!(
-                zone.snapshot_for_player(1)
-                    .unwrap()
-                    .viewer
-                    .resource
-                    .unwrap()
-                    .value,
-                40
-            );
-        }
+            )
+        });
+        assert_eq!(hurt, policy == PlayerCombatPolicy::FreeForAll);
+        let after = zone.snapshot_for_player(2).unwrap().viewer.health;
+        assert_eq!(after < before, hurt);
     }
+}
+
+/// The Warden's slot of Heroic Strike and the Necromancer's of Corruption
+/// (`content/fight/classes`).
+const HEROIC_STRIKE: u8 = 1;
+const CORRUPTION: u8 = 1;
+
+/// Class slot `slot` of player 1, aimed at player 2.
+fn slot_at(zone: &ZoneSimulation, slot: u8) -> mmorpg_core::ZoneCommand {
+    support::arena::slot_at(zone, 1, mmorpg_core::EntityRef::Player(2), slot).unwrap()
+}
+
+/// Two seconds, longer than any one move, and all player 2 saw of them.
+fn play_out(zone: &mut ZoneSimulation) -> Vec<ZoneEvent> {
+    let mut events = Vec::new();
+    for _ in 0..2 * mmorpg_core::TICK_HZ {
+        zone.advance_tick().unwrap();
+        events.extend(zone.snapshot_for_player(2).unwrap().events);
+    }
+    events
+}
+
+/// A wand's basic attack in the Greyhaven arena looses a bolt that carries the hit, and a fight
+/// restored mid-move continues exactly.
+#[test]
+fn an_arena_bolt_hits_through_a_real_projectile_and_restores_mid_move() {
+    let mut zone = two_classes(PlayerCombatPolicy::FreeForAll, [2, 0]);
+    let before = zone.snapshot_for_player(2).unwrap().viewer.health;
+    let opponent = mmorpg_core::EntityRef::Player(2);
+    let press =
+        support::arena::fight_at(&zone, 1, opponent, mmorpg_core::FightInput::Basic).unwrap();
+    zone.apply_command(1, 2, press).unwrap();
+    for _ in 0..5 {
+        zone.advance_tick().unwrap();
+    }
+    let state = zone.snapshot().unwrap();
+    assert!(state.players[0].combat.fight.fighter.act.is_some());
+    let mut restored = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
+    let mut shot = false;
+    for _ in 0..2 * mmorpg_core::TICK_HZ {
+        zone.advance_tick().unwrap();
+        restored.advance_tick().unwrap();
+        shot |= !zone.snapshot_for_player(1).unwrap().projectiles.is_empty();
+        assert_eq!(zone.snapshot().unwrap(), restored.snapshot().unwrap());
+    }
+    assert!(shot, "the bolt, not the move, carries the hit");
+    assert!(zone.snapshot_for_player(2).unwrap().viewer.health < before);
 }
 
 fn two_players(policy: PlayerCombatPolicy) -> ZoneSimulation {
@@ -155,7 +186,7 @@ fn raise_guard(zone: &mut ZoneSimulation, lane: mmorpg_core::StrikeHeight) {
 #[test]
 fn an_arena_weapon_hit_respects_the_existing_raised_shield() {
     use mmorpg_core::{EntityRef, StrikeHeight, ZoneCommand};
-    let mut zone = two_players(PlayerCombatPolicy::FreeForAll);
+    let mut zone = two_classes_on(flat_arena(), [0, 0]);
     raise_guard(&mut zone, StrikeHeight::High);
     let before = zone.snapshot_for_player(2).unwrap().viewer.health;
     zone.apply_command(
@@ -181,8 +212,20 @@ fn an_arena_weapon_hit_respects_the_existing_raised_shield() {
     )));
 }
 
+/// An arena without the fresh fighting rules: Battle Royale plays its matches by the earlier ones
+/// until it moves, so what it uses of them stays covered here.
 fn flat_arena() -> Arc<ZoneContent> {
     Arc::new(support::arena::free_for_all())
+}
+
+/// [`flat_arena`] with timed swings.
+fn timed_arena() -> Arc<ZoneContent> {
+    let timed = mmorpg_core::TimedCombat::ARENA;
+    Arc::new(
+        support::arena::free_for_all()
+            .with_timed_combat(timed)
+            .unwrap(),
+    )
 }
 
 /// Two opposing Wardens a metre apart, each lifted `lifts` units into the open air.
@@ -353,7 +396,7 @@ fn arena_swings_use_the_existing_swing_clock() {
 fn an_arena_firebolt_completes_its_cast_and_hits_through_a_real_projectile() {
     use mmorpg_core::{EntityRef, StrikeHeight, ZoneCommand};
     for guarding in [false, true] {
-        let mut zone = two_classes(PlayerCombatPolicy::FreeForAll, [2, 0]);
+        let mut zone = two_classes_on(flat_arena(), [2, 0]);
         if guarding {
             raise_guard(&mut zone, StrikeHeight::High);
         }
@@ -395,7 +438,7 @@ fn an_arena_firebolt_completes_its_cast_and_hits_through_a_real_projectile() {
 #[test]
 fn an_arena_cast_restores_and_continues_identically() {
     use mmorpg_core::{EntityRef, ZoneCommand};
-    let mut zone = two_classes(PlayerCombatPolicy::FreeForAll, [2, 0]);
+    let mut zone = two_classes_on(flat_arena(), [2, 0]);
     zone.apply_command(
         1,
         2,
@@ -422,24 +465,10 @@ fn an_arena_cast_restores_and_continues_identically() {
 
 #[test]
 fn an_arena_damage_over_time_aura_restores_and_pulses_identically() {
-    use mmorpg_core::{EntityRef, ZoneCommand};
-    let zone = two_classes(PlayerCombatPolicy::FreeForAll, [1, 0]);
-    let mut state = zone.snapshot().unwrap();
-    state.players[0].combat.level = 2;
-    let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
-    zone.apply_command(
-        1,
-        2,
-        ZoneCommand::UseAbility {
-            ability: 6,
-            target: Some(EntityRef::Player(2)),
-            facing: None,
-        },
-    )
-    .unwrap();
-    for _ in 0..mmorpg_core::golden::t30(30) {
-        zone.advance_tick().unwrap();
-    }
+    let mut zone = two_classes(PlayerCombatPolicy::FreeForAll, [3, 0]);
+    let curse = slot_at(&zone, CORRUPTION);
+    zone.apply_command(1, 2, curse).unwrap();
+    play_out(&mut zone);
     let state = zone.snapshot().unwrap();
     assert!(
         state.players[1]
@@ -447,7 +476,9 @@ fn an_arena_damage_over_time_aura_restores_and_pulses_identically() {
             .abilities
             .auras
             .iter()
-            .any(|aura| aura.ability.get() == 6)
+            .any(|aura| aura.ability == ids::CORRUPTION),
+        "{:?}",
+        state.players[1].combat.abilities.auras
     );
     let mut restored = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
     let before = zone.snapshot_for_player(2).unwrap().viewer.health;
@@ -463,7 +494,7 @@ fn an_arena_damage_over_time_aura_restores_and_pulses_identically() {
 fn directed_arena_strikes_use_the_aimed_guard_lane_and_restore_combo_followup() {
     use mmorpg_core::{EntityRef, StrikeAim, StrikeHeight, StrikeSide, ZoneCommand};
     for guarding in [false, true] {
-        let zone = two_players(PlayerCombatPolicy::FreeForAll);
+        let zone = two_classes_on(timed_arena(), [0, 0]);
         let mut state = zone.snapshot().unwrap();
         state.players[0].combat.level = 2;
         let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
@@ -482,7 +513,7 @@ fn directed_arena_strikes_use_the_aimed_guard_lane_and_restore_combo_followup() 
         )
         .unwrap();
         zone.advance_tick().unwrap();
-        let swing = zone.swing_of(1).expect("Greyhaven begins a timed sweep");
+        let swing = zone.swing_of(1).expect("a timed sweep began");
         assert_eq!(zone.snapshot_for_player(2).unwrap().viewer.health, before);
         assert!(zone.snapshot().unwrap().players[0].combat.combo.is_none());
         for _ in swing.elapsed..swing.startup + swing.active {
@@ -538,7 +569,10 @@ fn directed_arena_strikes_use_the_aimed_guard_lane_and_restore_combo_followup() 
 fn area_roots_affect_eligible_opponents_without_harming_the_caster_or_safe_players() {
     use mmorpg_core::ZoneCommand;
     for policy in [PlayerCombatPolicy::Safe, PlayerCombatPolicy::FreeForAll] {
-        let zone = two_classes(policy, [2, 0]);
+        let zone = two_classes_on(
+            Arc::new(support::arena::free_for_all().with_player_combat(policy)),
+            [2, 0],
+        );
         let mut state = zone.snapshot().unwrap();
         state.players[0].combat.level = 2;
         let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
@@ -576,26 +610,17 @@ fn area_roots_affect_eligible_opponents_without_harming_the_caster_or_safe_playe
 
 #[test]
 fn arena_death_reports_the_player_killer_and_restores_without_pve_rewards() {
-    use mmorpg_core::{EntityRef, ZoneCommand, ZoneEvent};
+    use mmorpg_core::{EntityRef, ZoneEvent};
     let zone = two_players(PlayerCombatPolicy::FreeForAll);
     let mut state = zone.snapshot().unwrap();
     state.players[1].combat.health = 1;
     let progress = (state.players[0].combat.experience, state.players[0].copper);
     let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
-    zone.apply_command(
-        1,
-        2,
-        ZoneCommand::UseAbility {
-            ability: 1,
-            target: Some(EntityRef::Player(2)),
-            facing: None,
-        },
-    )
-    .unwrap();
-    zone.advance_tick().unwrap();
-    let victim = zone.snapshot_for_player(2).unwrap();
-    assert!(victim.viewer.dead);
-    assert!(victim.events.iter().any(|event| matches!(
+    let strike = slot_at(&zone, HEROIC_STRIKE);
+    zone.apply_command(1, 2, strike).unwrap();
+    let events = play_out(&mut zone);
+    assert!(zone.snapshot_for_player(2).unwrap().viewer.dead);
+    assert!(events.iter().any(|event| matches!(
         event,
         ZoneEvent::Died {
             entity: EntityRef::Player(2),

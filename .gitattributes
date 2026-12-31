@@ -1,0 +1,2 @@
+# Built by kits/*.ts, named by their contents.
+/web/public/kits/** -text -diff linguist-generated

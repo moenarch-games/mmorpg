@@ -1,7 +1,7 @@
 # Greyhaven Vale combat through the hosted runtime. A hunter leaves the hub
 # over the mill bank crossing, climbs the Wolfrun Climb (#423) and walks Wolfrun Woods
 # along trunk-grid lines, which stay clear of trunks. Timber Wolf 108 in the
-# den clearing notices it; the hunter targets it and keeps swinging at it (#517)
+# den clearing notices it; the hunter aims each tap at it
 # until it dies. Wounded, the hunter walks on until Timber Wolf 106 engages,
 # swings at it for a while, stops and dies (later at level 2: discovering the woods pays XP,
 # #916). The wolf, left without
@@ -9,11 +9,10 @@
 # released spirit returns to the graveyard with half health and stands there:
 # movement sent while dead holds no intent. Refused intents are gameplay
 # events; every command step is applied.
-# Every step after the first leg runs 9 ticks later than before the movement feel (#1763): its
-# start ramp, after the opening swing, leaves the first leg 9 ticks short of the mill crossing.
+# The opening attack limits movement until recovery. The turn is timed to the mill crossing.
 name = "vale-wolf-hunt"
 zone = 1
-ticks = 5932
+ticks = 6732
 digest_interval = 200
 
 [[bots]]
@@ -33,7 +32,7 @@ forward = 1
 strafe = 0
 facing = 0
 
-# A swing at nothing whiffs: an event, not a session error.
+# A basic attack in empty space starts its motion without a selected enemy.
 [[steps]]
 tick = 2
 bot = "hunter"
@@ -111,13 +110,6 @@ forward = 1
 strafe = 0
 facing = 32768
 
-# Select the den wolf while approaching; it is still beyond melee reach.
-[[steps]]
-tick = 1537
-bot = "hunter"
-action = "select_target"
-entity = "creature:108"
-
 # Stand close enough to the den that Wolf 108 engages wherever it wanders, and let it come.
 [[steps]]
 tick = 1607
@@ -146,7 +138,7 @@ forward = 1
 strafe = 0
 entity = "creature:106"
 
-# Stand once near Wolf 106, target it and fight back as it engages …
+# Stand once near Wolf 106, fight back as it engages …
 [[steps]]
 tick = 3317
 bot = "hunter"
@@ -155,13 +147,7 @@ forward = 0
 strafe = 0
 facing = 32768
 
-[[steps]]
-tick = 3317
-bot = "hunter"
-action = "select_target"
-entity = "creature:106"
-
-# … swing at it, then stop swinging and keep the selection.
+# … swing at it, then stop swinging.
 [[steps]]
 tick = 3317
 bot = "hunter"
@@ -170,8 +156,7 @@ entity = "creature:106"
 until = 3533
 every = 6
 
-# A step in toward it (#1249) ends with the swinging: the hunter stands and keeps fighting back
-# only with its selection.
+# A step in toward it (#1249) ends with the swinging: the hunter stands still without attacking.
 [[steps]]
 tick = 3533
 bot = "hunter"
@@ -183,13 +168,13 @@ entity = "creature:106"
 # The dead can neither swing nor move: the walk is accepted but holds
 # nothing, so the released spirit stands at the graveyard.
 [[steps]]
-tick = 5332
+tick = 6132
 bot = "hunter"
 action = "swing"
 facing = 0
 
 [[steps]]
-tick = 5332
+tick = 6132
 bot = "hunter"
 action = "move"
 forward = 1
@@ -197,14 +182,15 @@ strafe = 0
 facing = 0
 
 [[steps]]
-tick = 5732
+tick = 6532
 bot = "hunter"
 action = "release_spirit"
 
 [[expect]]
-kind = "event"
+kind = "unit"
 bot = "hunter"
-event = "strike_began"
+entity = "bot:hunter"
+state = "fighting_pose"
 tick = 3
 
 [[expect]]
@@ -233,7 +219,7 @@ kind = "event"
 bot = "hunter"
 event = "damage_taken"
 entity = "creature:108"
-by_tick = 1809
+tick = 2212
 
 [[expect]]
 kind = "event"
@@ -252,7 +238,7 @@ tick = 3056
 [[expect]]
 kind = "target"
 bot = "hunter"
-entity = "creature:108"
+entity = "none"
 tick = 3056
 
 [[expect]]
@@ -268,69 +254,64 @@ kind = "event"
 bot = "hunter"
 event = "damage_taken"
 entity = "creature:106"
-by_tick = 3617
+tick = 3707
 
 [[expect]]
 kind = "event"
 bot = "hunter"
 event = "died"
 entity = "bot:hunter"
-by_tick = 5332
+by_tick = 6132
 
 [[expect]]
 kind = "health"
 bot = "hunter"
 health = 0
-tick = 5331
+tick = 6131
 
 [[expect]]
 kind = "unit"
 bot = "hunter"
 entity = "bot:hunter"
 state = "dead"
-tick = 5331
+tick = 6131
 
 [[expect]]
 kind = "unit"
 bot = "hunter"
 entity = "creature:106"
 state = "evading"
-by_tick = 5332
+by_tick = 6132
 
 [[expect]]
 kind = "event"
 bot = "hunter"
 event = "error:you_are_dead"
-tick = 5333
+tick = 6133
 
 [[expect]]
 kind = "target"
 bot = "hunter"
-entity = "creature:106"
-tick = 5333
+entity = "none"
+tick = 6133
 
 [[expect]]
 kind = "position"
 bot = "hunter"
-tick = 5532
-# Where the hunter fell: on Greyhaven ground 4 (#1598), with smooth steps (#1640), 16 cm from
-# where it fell before; 3 cm further since its fists step in 1 cm nearer, their hook measured
-# at the rate it is played (#1692). 27 cm further since the wolves collide at their 18 cm width,
-# not a 40 cm post (#1692 slice 6): after the first kill the pack crowds it less, so it steps in
-# from a little further along. With the movement feel's ramps (#1763) the route runs nine
-# ticks later and the fights' step-ins ease in, so it falls 70 cm north-west of that.
-position = [-9459, 1190, -1302]
+tick = 6332
+# Where the hunter fell after stepping in to punch the second wolf.
+position = [-9285, 1190, -1039]
 
 [[expect]]
 kind = "position"
 bot = "hunter"
-tick = 5734
+tick = 6534
 position = [-2000, 90, 4150]
 
 [[expect]]
 kind = "position"
 bot = "hunter"
-tick = 5932
+tick = 6732
 position = [-2000, 90, 4150]
 
 [[expect]]
@@ -338,18 +319,18 @@ kind = "unit"
 bot = "hunter"
 entity = "bot:hunter"
 state = "alive"
-tick = 5733
+tick = 6533
 
 [[expect]]
 kind = "health"
 bot = "hunter"
 health = 33
-tick = 5733
+tick = 6533
 
 [[expect]]
 kind = "area"
 bot = "hunter"
-tick = 5733
+tick = 6533
 area = "Greyhaven Outpost"
 
 [[expect]]
@@ -357,7 +338,7 @@ kind = "unit"
 bot = "hunter"
 entity = "creature:106"
 state = "absent"
-tick = 5733
+tick = 6533
 
 # XP is durable self-state: death, reconnect and release cannot erase a reward. Discovering
 # the Wolfrun Woods (75 XP, #916) and Wolf 108 (50 XP) reach level 2 with 25 XP.
@@ -380,4 +361,4 @@ kind = "progression"
 bot = "hunter"
 level = 2
 experience = 25
-tick = 5733
+tick = 6533

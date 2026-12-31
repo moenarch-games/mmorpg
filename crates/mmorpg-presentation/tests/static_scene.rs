@@ -154,10 +154,15 @@ fn every_prop_kind_draws_valid_geometry_and_the_same_scenery_builds_the_same_sce
     for &kind in PropKind::all()
         .iter()
         // Grass tufts draw nothing: the clients' grass fields grow the turf (`mmorpg_presentation::grass`).
+        // Field rows and reeds are placed kits' too (`content/greyhaven/dressing/workings.json`).
         .filter(|kind| {
             !matches!(
                 kind,
-                PropKind::Inn | PropKind::ShrineKit | PropKind::GrassTuft
+                PropKind::Inn
+                    | PropKind::ShrineKit
+                    | PropKind::GrassTuft
+                    | PropKind::CropRow
+                    | PropKind::Reeds
             )
         })
     {

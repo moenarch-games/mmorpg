@@ -545,12 +545,30 @@ impl ZoneContent {
     }
 
     /// Plays this zone by the fresh fighting rules (#1896, Atlas 5.2.i1896): no enemy selection,
-    /// weapon moves, build and spend, the opening. The combat sandbox binds
-    /// [`crate::fight_rules`]; every other zone keeps the earlier rules until the one switch.
-    /// The revision records them.
+    /// weapon moves, build and spend, the opening. Greyhaven, its dungeon and training
+    /// use authored motions. The revision records the binding.
     #[must_use]
     pub fn with_fight_rules(mut self, rules: &'static crate::FightRules) -> Self {
         self.fight_rules = Some(rules);
+        self.fingerprint = self.compute_fingerprint();
+        self
+    }
+
+    /// The same content tried under other fresh fighting rules, by the Action Lab in an unsaved
+    /// world only: the revision stays the shipped content's, so two trials' states compare and a
+    /// recorded start restores under either.
+    #[must_use]
+    pub fn with_trial_rules(mut self, rules: &'static crate::FightRules) -> Self {
+        self.fight_rules = Some(rules);
+        self
+    }
+
+    /// The same content by the earlier combat, which Battle Royale still plays (#1943): tests
+    /// keep those rules covered on Greyhaven's ground until they are deleted.
+    #[must_use]
+    pub fn without_fight_rules(mut self) -> Self {
+        self.fight_rules = None;
+        self.foes.clear();
         self.fingerprint = self.compute_fingerprint();
         self
     }

@@ -246,6 +246,109 @@ mod tests {
         });
         decoded.expect("projected encounter claim");
         layout.push_str(&describe_fields("projected-claim", &sample, &reads));
+        sample.clear();
+        let bar = mmorpg_core::FightBar {
+            weapon: mmorpg_core::FightWeapon::named("sword").map(mmorpg_core::FightWeapon::index),
+            shield: true,
+            chain: 1,
+            charge: 12,
+            opening: 48,
+            ring: None,
+        };
+        crate::projection::encode_fight_bar(&mut sample, bar).unwrap();
+        let (decoded, reads) = trace::fields(&sample, |bytes| {
+            crate::projection::read_fight_bar(bytes, &mut 0)
+        });
+        assert_eq!(decoded.unwrap(), bar);
+        layout.push_str(&describe_fields("projected-fight", &sample, &reads));
+        for (name, motion) in [
+            ("projected-player-rest", mmorpg_core::FightMotion::Rest),
+            (
+                "projected-player-sample",
+                mmorpg_core::FightMotion::Frame(mmorpg_core::sim_fight::clip::Sample {
+                    frame: 12,
+                    lean: -13,
+                }),
+            ),
+            (
+                "projected-player-angles",
+                mmorpg_core::FightMotion::Angles([-12; mmorpg_core::sim_fight::figure::CHANNELS]),
+            ),
+        ] {
+            let pose = mmorpg_core::FightPose {
+                player: 1,
+                hands: [0; 2],
+                at_rest: motion == mmorpg_core::FightMotion::Rest,
+                motion,
+            };
+            sample.clear();
+            sample.push(1);
+            crate::projection::encode_pose(&mut sample, &pose).unwrap();
+            let (decoded, reads) = trace::fields(&sample, |bytes| {
+                let mut offset = 0;
+                let _count = crate::wire::read_u8(bytes, &mut offset)?;
+                crate::projection::read_pose(bytes, &mut offset, 1)
+            });
+            assert_eq!(decoded.unwrap(), pose);
+            layout.push_str(&describe_fields(name, &sample, &reads));
+        }
+        for (name, kind, motion) in [
+            (
+                "projected-brute",
+                "brute",
+                mmorpg_core::FoeMotion::Humanoid {
+                    crossbow: false,
+                    angles: [12; 25],
+                    ring: Some(([11, -2, 7], 240, 321)),
+                },
+            ),
+            (
+                "projected-crossbow",
+                "marksman",
+                mmorpg_core::FoeMotion::Humanoid {
+                    crossbow: true,
+                    angles: [17; 25],
+                    ring: None,
+                },
+            ),
+            (
+                "projected-wolf",
+                "wolf",
+                mmorpg_core::FoeMotion::Wolf {
+                    sampled: true,
+                    stride: 7.5_f32.to_bits(),
+                    shares: [200, 0, 50],
+                    fallen: 0,
+                    flinch: 0,
+                    attack: Some((0, 5)),
+                },
+            ),
+        ] {
+            let kind = u8::try_from(
+                mmorpg_core::fight_rules()
+                    .foe_names()
+                    .position(|k| k == kind)
+                    .unwrap(),
+            )
+            .unwrap();
+            let pose = mmorpg_core::FoePose {
+                index: 2,
+                kind,
+                half_height: 90,
+                alive: true,
+                motion,
+            };
+            sample.clear();
+            sample.push(1);
+            crate::projection::encode_foe(&mut sample, &pose).unwrap();
+            let (decoded, reads) = trace::fields(&sample, |bytes| {
+                let mut offset = 0;
+                let _count = crate::wire::read_u8(bytes, &mut offset)?;
+                crate::projection::read_foe(bytes, &mut offset)
+            });
+            assert_eq!(decoded.unwrap(), pose);
+            layout.push_str(&describe_fields(name, &sample, &reads));
+        }
         for (message, snapshot) in [
             (
                 "player-snapshot",

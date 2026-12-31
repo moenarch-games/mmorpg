@@ -92,7 +92,7 @@ export class ClassHud {
   #slotStates: readonly SlotState[] = [];
   /** Whether a predicted start's global cooldown sweeps the ready slots (#1764). */
   #predictedSweep = false;
-  /** The availability line and note the open tooltip shows, so a projection that changes them redraws it. */
+  /** The availability line the open tooltip shows, so a projection that changes them redraws it. */
   #tooltipLine = "";
   readonly #aim: { root: HTMLElement; cells: HTMLElement[] };
   readonly #guard: { root: HTMLElement; cells: HTMLElement[]; label: HTMLElement };
@@ -438,8 +438,6 @@ export class ClassHud {
     setStyle(button, "--sweep", `${degrees.toFixed(1)}deg`);
     const seconds = state.cooldown?.seconds ?? null;
     setText(slot.timer, seconds === null ? "" : String(seconds));
-    // The lesson and badge are the shared slot labels (#1231).
-    setData(button, "lesson", state.lessonNote);
     setText(slot.unlock, state.badge);
   }
 
@@ -487,17 +485,12 @@ export class ClassHud {
         : "Directed strike: unbound. Assign it in Settings › Controls.";
       tooltip.append(directed);
     }
-    // The shared availability line (#1647): trainer or unlock guidance, a cooldown, a short resource or the range.
+    // The shared availability line (#1647): unlock guidance, a cooldown, a short resource or the range.
     if (tip.availability) {
       const availability = document.createElement("em");
       availability.className = "tooltip-availability";
       availability.textContent = tip.availability;
       tooltip.append(availability);
-    }
-    if (tip.note) {
-      const note = document.createElement("em");
-      note.textContent = tip.note;
-      tooltip.append(note);
     }
     tooltip.hidden = false;
     const barBox = this.#bar.getBoundingClientRect();
@@ -659,7 +652,7 @@ export class ClassHud {
   }
 }
 
-/** What an open tooltip's live lines depend on: the slot's availability line and practice note (#1647). */
+/** What an open tooltip's live lines depend on: the slot's availability line (#1647). */
 function tooltipLineKey(state: SlotState | null | undefined): string {
-  return `${state?.availability ?? ""}\u0000${state?.learned ? state.lessonNote ?? "" : ""}`;
+  return state?.availability ?? "";
 }

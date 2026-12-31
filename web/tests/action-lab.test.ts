@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { TICK_HZ } from "../src/replication";
 import {
-  describeAnimation, explainEdge, explainOutcome, explainRule, labQuery, labSetupFromQuery, parseBlend, timelineSegments, type ActionGraph,
-  type Inspection,
+  describeAnimation, explainFighter, explainMove, LAB_REGIONS, labQuery, labSetupFromQuery, parseBlend, timelineSegments, type Inspection,
+  type LabKit,
 } from "../src/world/action-lab";
 import { scenarioChoice, ScenarioSource } from "../src/world/scenario-source";
 import { wasm } from "../src/wasm";
@@ -31,9 +31,9 @@ describe("Action Lab (#381)", () => {
     expect(live.tick).toBe(10n);
     const inspection = JSON.parse(live.inspection!) as Inspection;
     expect(inspection.tick).toBe(10);
-    expect(inspection.regions.map((region) => region.region)).toEqual(["Movement", "Offense", "Defense", "Reaction"]);
-    expect(explainEdge(inspection.edges[0]!)).toBe("Blocked: its source action is not running.");
-    expect(inspection.arbitrations.map((entry) => explainOutcome(entry.outcome))).toContain("resolves now as its ordinary use");
+    expect(inspection.regions.map((region) => region.region)).toEqual([...LAB_REGIONS]);
+    expect(explainFighter(inspection)).toContainEqual(["Slot 1", "ready"]);
+    expect(explainFighter(inspection)).toContainEqual(["Move", "none"]);
 
     source.setPaused(true);
     source.advance(1);
@@ -48,39 +48,40 @@ describe("Action Lab (#381)", () => {
     source.setPaused(false);
     expect(source.shownFrame()?.tick).toBe(11n);
     expect(() => wasm.LocalZone.forActionLab("warden", 0, "standard", 0, undefined, 0n)).toThrow();
-    const graph = JSON.parse(wasm.actionGraph()) as ActionGraph;
-    expect(graph.edges[0]?.id).toBe("SlashToShieldBash");
     source.leave();
   });
 
-  test("every class runs the shared graph, whose values all come from the baseline", () => {
-    const graph = JSON.parse(wasm.actionGraph()) as ActionGraph;
-    expect(graph.overrides).toEqual([]);
-    expect(graph.rules.filter((rule) => rule.effect === "Cancel").map((rule) => rule.input)).toEqual(["Move", "Jump"]);
-    const source = new ScenarioSource(() => wasm.LocalZone.forActionLab("arcanist", 8, "standard", 0, undefined, 0n));
+  test("every class shows the kit it plays by and the move it is in", () => {
+    for (const className of ["warden", "ranger", "arcanist", "cleric", "druid", "necromancer", "rogue"]) {
+      const zone = wasm.LocalZone.forActionLab(className, 8, "standard", 0, undefined, 0n);
+      const kit = JSON.parse(zone.actionKit(zone.scenarioPlayer!)!) as LabKit;
+      zone.free();
+      expect(kit.files).toEqual([`fight/weapons/${kit.weapon}.json`, `fight/classes/${className}.json`]);
+      expect(kit.moves[0]!.id).toBe("chain 1");
+      expect(kit.slots).toHaveLength(4);
+      expect(explainMove(kit.moves[0]!)).toContain(`${kit.moves[0]!.ticks} t (`);
+    }
+    const source = new ScenarioSource(() => wasm.LocalZone.forActionLab("warden", 6, "standard", 0, 60, 0n));
     void source.join();
-    source.advance(TICK_SECONDS);
+    source.sendCommand({ kind: "fight", input: "basic", yaw: 49_152, pitch: 0 });
+    for (let tick = 0; tick < 3; tick += 1) { source.advance(TICK_SECONDS); }
     const inspection = JSON.parse(source.frames.at(-1)!.inspection!) as Inspection;
-    expect(inspection.effective.length).toBeGreaterThan(0);
-    expect(inspection.effective.every((value) => value.origin === "baseline")).toBe(true);
-    expect(inspection.arbitrations.map((entry) => entry.input)).toEqual(["WardenMelee", "ShieldBash", "GuardProtection", "Ability", "Move", "Jump"]);
+    expect(inspection.act?.move).toBe("chain 1");
+    expect(inspection.regions[1]).toEqual({ region: "Fight", action: "chain 1", phase: "Startup" });
     source.leave();
-    expect(explainOutcome({ kind: "Cancel", rule: "MovementCancelsCast" })).toBe("resolves now and ends the running action (rule MovementCancelsCast)");
-    expect(explainRule({ rule: "MovementCancelsCast", input: "Move", effect: "Cancel", releasedAt: 140, origin: "baseline" }))
-      .toBe("MovementCancelsCast: Move ends the running action before tick 140");
-    expect(explainRule({ rule: "MovementCancelsCast", input: "Jump", effect: "Cancel", releasedAt: 9, origin: "ability Firebolt" }))
-      .toBe("MovementCancelsCast: Jump ends the running action before tick 9 (ability Firebolt)");
-  });
+  }, 30_000);
 
   test("timeline segments merge consecutive ticks of one action and phase", () => {
+    const idle = {
+      act: null, nextChain: 1, chainWindow: 0, recovery: 0, opening: 0, charge: 0, queued: null, slots: [], motion: null,
+    };
     const at = (tick: number, action: string | null, phase: string | null): { tick: number; inspection: Inspection } => ({
-      tick,
-      inspection: { tick, regions: [{ region: "Movement", action, phase, recoveryLeft: null }], edges: [], rules: [], interruptions: [], arbitrations: [] },
+      tick, inspection: { ...idle, tick, regions: [{ region: "Movement", action, phase }] },
     });
-    const rows = timelineSegments([at(1, "Airborne", "Active"), at(2, "Airborne", "Active"), at(3, "Landing", "Recovery"), at(4, null, null)], ["Movement"]);
+    const rows = timelineSegments([at(1, "airborne", "Active"), at(2, "airborne", "Active"), at(3, "roll", "Active"), at(4, null, null)], ["Movement"]);
     expect(rows.get("Movement")).toEqual([
-      { action: "Airborne", phase: "Active", from: 1, to: 2 },
-      { action: "Landing", phase: "Recovery", from: 3, to: 3 },
+      { action: "airborne", phase: "Active", from: 1, to: 2 },
+      { action: "roll", phase: "Active", from: 3, to: 3 },
     ]);
   });
 });

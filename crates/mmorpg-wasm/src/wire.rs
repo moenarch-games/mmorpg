@@ -834,7 +834,10 @@ impl From<VendorLimitState> for core::VendorLimitView {
 #[tsify(missing_as_null)]
 pub struct ViewerState {
     #[serde(default)]
-    pub trainer_access: [u8; 2],
+    #[tsify(
+        type = "{ weapon: number | null; shield: boolean; chain: number; charge: number; opening: number; ring: number | null } | null"
+    )]
+    pub fight: Option<core::FightBar>,
     #[tsify(
         type = "{ started: bigint; total: bigint; hits: number; crits: number; rolling: number; log: { tick: bigint; ability: number; dummy: number; damage: number; outcome: 'hit' | 'critical' | 'miss' | 'block' }[] } | null"
     )]
@@ -2104,6 +2107,15 @@ pub struct ZoneSnapshot {
     /// Loads set down near the viewer, nearest first (#1077).
     pub loads: Vec<SetDownLoad>,
     /// The public looks of the projected players with a class, in player order (#1371).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[tsify(
+        optional,
+        type = "{ player: number; hands: [number, number]; at_rest: boolean; motion: { Frame: number } | { Angles: number[] } }[]"
+    )]
+    pub fight_poses: Vec<core::FightPose>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[tsify(optional, type = "unknown[]")]
+    pub foe_poses: Vec<core::FoePose>,
     #[tsify(type = "unknown[]")]
     pub looks: Vec<core::PlayerLook>,
 }
@@ -2310,6 +2322,8 @@ impl From<&core::ZoneSnapshot> for ZoneSnapshot {
                     }
                 })
                 .collect(),
+            fight_poses: snapshot.fight_poses.clone(),
+            foe_poses: snapshot.foe_poses.clone(),
             looks: snapshot.looks.clone(),
         }
     }
@@ -2331,7 +2345,7 @@ impl ProjectionPage {
             viewer_id: snapshot.viewer_id,
             frame,
             viewer: ViewerState {
-                trainer_access: viewer.trainer_access,
+                fight: viewer.fight,
                 training: viewer.training.clone(),
                 claimed_encounter: viewer.claimed_encounter.map(|claim| ClaimedEncounterId {
                     zone: claim.zone.get(),
@@ -2577,7 +2591,7 @@ impl TryFrom<&ZoneSnapshot> for core::ZoneSnapshot {
             zone_id: core::ZoneId::new(snapshot.zone_id),
             tick: snapshot.tick,
             viewer: core::ViewerState {
-                trainer_access: viewer.trainer_access,
+                fight: viewer.fight,
                 training: viewer.training.clone(),
                 claimed_encounter: viewer
                     .claimed_encounter
@@ -2781,6 +2795,8 @@ impl TryFrom<&ZoneSnapshot> for core::ZoneSnapshot {
             }),
             // The party sheet only informs the page's own frame; nothing presents it back.
             party: None,
+            fight_poses: snapshot.fight_poses.clone(),
+            foe_poses: snapshot.foe_poses.clone(),
             looks: snapshot.looks.clone(),
             depths_loot: snapshot.depths_loot.as_ref().map(Into::into),
         })

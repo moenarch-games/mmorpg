@@ -1,8 +1,7 @@
-//! Greyhaven's trainer-taught techniques. Permanent knowledge is keyed by catalog ID.
-//! An active lesson lends its technique only to its own encounter.
+//! Greyhaven combat drills award quest pay. Class and level determine ability access.
 //!
 //! This module is Greyhaven-bound quest policy, not a generic rule (#1575): its quest, NPC and
-//! creature IDs, the guard's and the raid's positions and [`TECHNIQUES`] are handles into
+//! creature IDs and the guard's and raid's positions are handles into
 //! Greyhaven's quests (`content/greyhaven/quests/the-apprenticeship.json`) and spawns, and its
 //! drills are the named behaviours (hooks) those quests' objectives name. Loading Greyhaven's
 //! quests checks each quest and NPC handle by name, and loading its spawns checks the wounded road
@@ -74,26 +73,22 @@ impl Drill {
             Self::BuildRage => "Build Rage with an ordinary hit on the courtyard sparring partner",
             Self::HeroicStrike => "Land Heroic Strike on the courtyard sparring partner",
             Self::SilenceHorn => "Interrupt the east gate scout's Signal Horn with Shield Bash",
-            Self::BreakPatrol => {
-                "Charge east from at least 8 m and drive the raider beyond 3 m from the wounded guard"
-            }
+            Self::BreakPatrol => "Drive the raider beyond 3 m from the wounded guard with a charge",
             Self::TakeBlow => "Take a raider's blow at Millbrook Farm",
             Self::Rally => "Recover health with Rallying Cry in the farm fight",
             Self::Leap => "Land Heroic Leap among both farm raiders",
-            Self::Cleave => "Strike two of the carter's ambushers with one Cleave",
+            Self::Cleave => "Strike two of the carter's ambushers with one sweeping blow",
         }
     }
 
-    #[must_use]
-    pub const fn technique(self) -> Option<AbilityId> {
+    /// Keep the apprenticeship's level progression independent of the action bar.
+    const fn level(self) -> u8 {
         match self {
-            Self::BuildRage | Self::TakeBlow => None,
-            Self::HeroicStrike => Some(ids::HEROIC_STRIKE),
-            Self::SilenceHorn => Some(ids::SHIELD_BASH),
-            Self::BreakPatrol => Some(ids::CHARGE),
-            Self::Rally => Some(ids::RALLYING_CRY),
-            Self::Leap => Some(ids::HEROIC_LEAP),
-            Self::Cleave => Some(ids::CLEAVE),
+            Self::BuildRage | Self::HeroicStrike => 1,
+            Self::SilenceHorn => 2,
+            Self::BreakPatrol => 3,
+            Self::TakeBlow | Self::Rally | Self::Leap => 4,
+            Self::Cleave => 6,
         }
     }
 
@@ -118,7 +113,7 @@ impl Drill {
         }
     }
 
-    fn foes(self) -> &'static [CreatureId] {
+    pub(crate) fn foes(self) -> &'static [CreatureId] {
         match self {
             Self::BuildRage | Self::HeroicStrike => &[SPARRING_PARTNER],
             Self::SilenceHorn => &[SCOUT, REINFORCEMENT],
@@ -134,24 +129,6 @@ impl Drill {
 }
 
 /// The IDs once supplied by the Warden's active class repertoire, frozen at migration.
-/// The six bit positions identify these techniques only in the compact viewer readout.
-pub const TECHNIQUES: [(AbilityId, QuestId); 6] = [
-    (ids::HEROIC_STRIKE, SOLDIERS_DISCIPLINE),
-    (ids::SHIELD_BASH, SILENCE_THE_HORN),
-    (ids::CHARGE, BROKEN_PATROL),
-    (ids::RALLYING_CRY, STAND_YOUR_GROUND),
-    (ids::HEROIC_LEAP, STAND_YOUR_GROUND),
-    (ids::CLEAVE, WARDENS_OATH),
-];
-
-#[must_use]
-pub fn trainer(id: AbilityId) -> Option<(u8, QuestId)> {
-    TECHNIQUES
-        .iter()
-        .enumerate()
-        .find_map(|(index, &(ability, quest))| (ability == id).then_some((1 << index, quest)))
-}
-
 #[must_use]
 pub fn previously_taught(class: PlayerClass, level: u8) -> BTreeSet<AbilityId> {
     if class != PlayerClass::Warden {
@@ -174,19 +151,13 @@ pub fn previously_taught(class: PlayerClass, level: u8) -> BTreeSet<AbilityId> {
 }
 
 impl crate::Quest {
-    pub fn techniques(&self) -> impl Iterator<Item = AbilityId> + '_ {
-        self.objectives
-            .iter()
-            .filter_map(|objective| match objective {
-                QuestObjective::Drill { drill } => drill.technique(),
-                _ => None,
-            })
-    }
-
     #[must_use]
     pub fn open_to(&self, class: Option<PlayerClass>, level: u8) -> bool {
-        self.techniques().all(|id| {
-            class.is_some_and(|class| crate::ability::learned(class, level, id).is_some())
+        self.objectives.iter().all(|objective| match objective {
+            QuestObjective::Drill { drill } => {
+                class == Some(PlayerClass::Warden) && level >= drill.level()
+            }
+            _ => true,
         })
     }
 }
@@ -208,15 +179,6 @@ impl ZoneSimulation {
         }
     }
 
-    fn in_exercise(&self, id: PlayerId, drill: Drill) -> bool {
-        self.at_exercise(id, drill)
-            && drill.foes().iter().any(|id| {
-                self.creatures
-                    .get(id)
-                    .is_some_and(|creature| creature.is_alive())
-            })
-    }
-
     fn at_exercise(&self, id: PlayerId, drill: Drill) -> bool {
         let Ok(at) = self.player_position(id) else {
             return false;
@@ -233,59 +195,6 @@ impl ZoneSimulation {
             return false;
         };
         crate::reach::within_xz([at.x, at.z], spawn.position, 1600)
-    }
-
-    /// The projection and both cast paths ask the same authority for a technique's status.
-    pub(crate) fn technique_access(&self, player: PlayerId, ability: AbilityId) -> Access {
-        let Some((_, quest)) = trainer(ability) else {
-            return Access::Known;
-        };
-        if self.content.log_quest(quest).is_none()
-            || self
-                .players
-                .get(&player)
-                .is_some_and(|p| p.quests.taught.contains(&ability))
-        {
-            return Access::Known;
-        }
-        if let Some(drill) = self.open_drill(player, quest)
-            && drill.technique() == Some(ability)
-            && self.in_exercise(player, drill)
-        {
-            return Access::Exercise(drill);
-        }
-        Access::Locked
-    }
-
-    /// A valid Rallying Cry keeps its remaining pulses during the farm exercise, even after
-    /// the first effective pulse advances the objective to Heroic Leap.
-    pub(crate) fn rally_can_heal(&self, player: PlayerId) -> bool {
-        self.technique_access(player, ids::RALLYING_CRY) != Access::Locked
-            || (self
-                .players
-                .get(&player)
-                .is_some_and(|p| p.quests.entry(STAND_YOUR_GROUND).is_some())
-                && self.in_exercise(player, Drill::Rally))
-    }
-
-    pub(crate) fn trainer_view(&self, player: PlayerId, checked: &mut usize) -> [u8; 2] {
-        let mut masks = [0; 2];
-        if self
-            .players
-            .get(&player)
-            .and_then(|p| p.class)
-            .is_some_and(|choice| choice.class == PlayerClass::Warden)
-        {
-            for (index, &(ability, _)) in TECHNIQUES.iter().enumerate() {
-                *checked += 1;
-                match self.technique_access(player, ability) {
-                    Access::Known => {}
-                    Access::Locked => masks[0] |= 1 << index,
-                    Access::Exercise(_) => masks[1] |= 1 << index,
-                }
-            }
-        }
-        masks
     }
 
     /// The courtyard partner is a practice opponent, not a hostile creature (#1584). It fights
@@ -386,24 +295,6 @@ impl ZoneSimulation {
             }
         }
         Ok(true)
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Access {
-    Known,
-    Locked,
-    Exercise(Drill),
-}
-
-impl Access {
-    pub(crate) fn permits(self, target: EntityRef) -> bool {
-        match self {
-            Self::Known => true,
-            Self::Exercise(Drill::SilenceHorn) => target == EntityRef::Creature(SCOUT),
-            Self::Exercise(drill) => drill.target(target),
-            Self::Locked => false,
-        }
     }
 }
 

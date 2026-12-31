@@ -17,8 +17,8 @@ function sameClaim(left: LootView | null, right: LootView | null): boolean {
 
 function eligibleSheet(snapshot: ProjectionView): LootView | null {
   const sheet = snapshot.loot;
-  if (snapshot.viewer.dead || sheet === null || snapshot.viewer.target?.kind !== "creature"
-    || snapshot.viewer.target.id !== sheet.creatureId) {
+  if (snapshot.viewer.dead || sheet === null || (!snapshot.viewer.fight && (snapshot.viewer.target?.kind !== "creature"
+    || snapshot.viewer.target.id !== sheet.creatureId))) {
     return null;
   }
   return sheet;
@@ -57,7 +57,7 @@ export class LootState {
       return false;
     }
     const sheet = eligibleSheet(snapshot);
-    const targetChanged = this.#tick >= 0n && !sameEntity(this.#target, snapshot.viewer.target);
+    const targetChanged = !snapshot.viewer.fight && this.#tick >= 0n && !sameEntity(this.#target, snapshot.viewer.target);
     const pending = this.#pending;
     if (targetChanged || !sameClaim(this.#sheet, sheet)) {
       this.#feedback = "";

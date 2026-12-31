@@ -43,6 +43,7 @@ import { earlierFightCommand } from "./fresh-fight";
 import { FreshFighters } from "./fresh-fighters";
 import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { KitEffects } from "./kit-effects";
+import { KitPieces } from "./kit-pieces";
 import { presentationAssets } from "./presentation-assets";
 import { RaidSmoke } from "./raid-smoke";
 import { AmbientLife } from "./ambient-life";
@@ -329,6 +330,8 @@ export class WorldView {
   #review: (ReviewCamera & { point: Vec3 | null }) | null = null;
   /** The strike and spell effect bundles (#894), drawn where the shared presenter places them. */
   readonly #kitEffects = new KitEffects();
+  /** The moving pieces of the workings kit: traps, breakables, what mages raise. */
+  readonly #kitPieces = new KitPieces();
   /** Smoke over a raided barn (#530); one permanent imported root. */
   readonly #raidSmoke = new RaidSmoke();
   /** Fireflies, butterflies, dust and leaves near the camera (#1698), the WebGL 2 page's; the WebGPU world draws its own. */
@@ -352,7 +355,7 @@ export class WorldView {
   /** Models loaded so far with their clip lengths, replayed into each new presenter. */
   readonly #loadedModels: [ImportedModelKind, [string, number][], string | null][] = [];
   /** The shared unit presenter (#184) of the current viewer. */
-  #units: { viewerId: number; units: SharedUnits; pushed: ProjectionView | null; replayMarks: ProjectionView | null; residents: boolean; kitPlatforms: boolean; effectKits: boolean } | null = null;
+  #units: { viewerId: number; units: SharedUnits; pushed: ProjectionView | null; replayMarks: ProjectionView | null; residents: boolean; kitPlatforms: boolean; effectKits: boolean; workings: boolean } | null = null;
   /** Combat sounds (#447), once the bundle loaded; silent until then. */
   #sound: WorldSound | null = null;
   #audioPreferences: AudioPreferences | null = null;
@@ -604,6 +607,7 @@ export class WorldView {
       fixedRootEntry("world", () => this.#zone?.grass ?? null, () => !this.#plan),
       fixedRootEntry("world", () => this.#impacts),
       fixedRootEntry("world", () => this.#kitEffects),
+      fixedRootEntry("world", () => this.#kitPieces),
       fixedRootEntry("world", () => this.#raidSmoke),
       fixedRootEntry("world", () => this.#ambientLife),
       fixedRootEntry("world", () => this.#raidSigns),
@@ -1316,12 +1320,10 @@ export class WorldView {
   }
 
   /**
-   * Whether the viewer fights by the fresh fighting rules (#1904): the zone gave its skeleton with the last frame's
-   * fighters. The earlier rules' fighting commands and key context are off while it does.
+   * The viewer's projected combat bar selects the input rules, including before a model has loaded.
    */
   get freshFight(): boolean {
-    const viewer = this.#lastProjection?.viewerId;
-    return viewer !== undefined && this.#fighters.players.has(viewer);
+    return this.#lastProjection?.viewer.fight != null;
   }
 
   /** Ticks until Reset Character may be used again (#1588): 0 when ready or before a projection. */
@@ -1498,7 +1500,7 @@ export class WorldView {
     const fresh = this.freshFight;
     for (const { intent, onSent } of this.#intents.splice(0)) {
       const command = latest ? intent(latest) : null;
-      if (command && fresh && earlierFightCommand(command)) {
+      if (command && fresh && earlierFightCommand(command, latest)) {
         onSent?.(null);
       } else if (command) {
         // Send first: an optional call would skip evaluating its argument when there is no callback.
@@ -1566,7 +1568,7 @@ export class WorldView {
       if (this.#hitMarks) { units.setHitMarks(true); }
       if (this.#trainingGeometry) { units.setTrainingGeometry(true); }
       units.setLodBias(this.#lodBias);
-      this.#units = { viewerId: projection.viewerId, units, pushed: null, replayMarks: null, residents: false, kitPlatforms: false, effectKits: false };
+      this.#units = { viewerId: projection.viewerId, units, pushed: null, replayMarks: null, residents: false, kitPlatforms: false, effectKits: false, workings: false };
     }
     const units = this.#units.units;
     const combat = source.combatOverlay?.();
@@ -1581,6 +1583,12 @@ export class WorldView {
     if (!this.#units.effectKits && this.#kitEffects.loaded) {
       this.#units.effectKits = true;
       units.setEffectKits(true);
+    }
+    // The workings kit's moving pieces replace the presenter's plain boxes once loaded.
+    if (!this.#gpuDrawn) { void this.#kitPieces.load(() => units.pieceKeys()); }
+    if (!this.#units.workings && this.#kitPieces.loaded) {
+      this.#units.workings = true;
+      units.setWorkings(true);
     }
     const at = entitiesSelf(projection);
     // On WebGPU the whole world is resident (#1382): no region art streams in around the viewer.
@@ -1637,8 +1645,14 @@ export class WorldView {
     }
     const presented = units.frame(shown, projection, { seconds: this.#seconds, dt: deltaSeconds, reducedMotion: !animate, look, standOnly: this.#gpuDrawn });
     frame.presented = presented;
-    const fighters = source.fightSkeletons?.() ?? null;
-    const foes = source.foeSkeletons?.() ?? null;
+    // Only the isolated sandbox needs full sweep geometry for debugging and playback.
+    // Even a page-hosted world must stay within its viewer's interest set.
+    const sandbox = projection.zoneId === wasm.sandboxZoneId();
+    const skeletons = this.#gpuDrawn && !this.#combatGeometry ? undefined
+      : (sandbox ? source.fightSkeletons?.() : null)
+        ?? (projection.viewer.fight ? wasm.projectedFightSkeletons(projection) : undefined);
+    const fighters = skeletons?.fighters ?? null;
+    const foes = skeletons?.foes ?? null;
     if (this.#combatGeometry) this.#hitboxes.combat(fighters, foes);
     this.#fightPlayers.clear();
     this.#fightFoes.clear();
@@ -1648,7 +1662,11 @@ export class WorldView {
     if (!this.#gpuDrawn) { this.#zone?.livestock.update(units.livestock(this.#seconds, animate)); }
     frame.effectNodes = presented.effectNodes;
     this.#zone?.fortress?.place(presented.platforms);
-    if (!this.#gpuDrawn) { this.#kitEffects.update(presented.effects); }
+    if (!this.#gpuDrawn) {
+      this.#kitEffects.update(presented.effects);
+      this.#kitPieces.update(presented.pieces);
+      this.#zone?.settlement.lean(presented.leans);
+    }
     const viewerModel = this.#fightPlayers.has(projection.viewerId) ? undefined : presented.imported.find((unit) => unit.entity.kind === "player" && unit.entity.id === projection.viewerId);
     this.#viewerClip = viewerModel?.clip ?? null;
     this.#viewerAnimation = viewerModel ? { upper: [viewerModel.clip, viewerModel.time], lower: viewerModel.lower, layers: viewerModel.layers } : null;
@@ -1685,7 +1703,7 @@ export class WorldView {
       this.#drawUnits(frame, units, presented);
     }
     this.#fighters.update(fighters, projection.viewerId, Number(projection.tick), this.#seconds, foes,
-      this.#stickFigures || this.#gpuDrawn ? null : this.#models.fitted);
+      this.#stickFigures || this.#gpuDrawn ? null : this.#models.fitted, this.#models.freeHands);
     profilePhase("units");
     if (!self) {
       throw new Error("The projection is missing the viewer's own unit.");
@@ -1694,7 +1712,7 @@ export class WorldView {
   }
 
   /** Keep each humanoid's identity and wardrobe. FreshFighters alone carries its items.
-   * A wolf uses its own bite clip on the zone's lunge clock. */
+   * Only fit a wolf to a sampled zone pose. Earlier recordings retain their capsule body. */
   #unitArt(imported: readonly ImportedRequest[]): readonly ImportedRequest[] {
     if (!this.#fightPlayers.size && !this.#fightFoes.size) return imported;
     const result: ImportedRequest[] = [];
@@ -1706,22 +1724,17 @@ export class WorldView {
       if (!lines) {
         result.push(unit);
       } else if (!this.#stickFigures && unit.kind === "Ranger" && lines.length === 10) {
-        result.push({ ...unit, ...(player?.turns ? { fightTurns: player.turns } : {}), fightLines: lines, loadout: null, channel: null, layers: [], placements: [], clip: "", time: 0 });
-      } else if (!this.#stickFigures && unit.kind === "Wolf" && foe?.foe === "wolf") {
-        if (foe?.pose) {
-          const { clip, time, feet, forward, height } = foe.pose;
-          result.push({ ...unit, wolfLines: lines, clip, time, feet, heightMetres: height, pitch: 0,
-            yaw: Math.atan2(forward[0], forward[1]), layers: [{ clip, time, weight: 1, mask: "all" }] });
-        } else if (foe?.alive && foe.lunge) {
-          // The wolf draws back through frame 5, lunges through 9 and settles by 21 (24 fps).
-          const [tick, wind, bite, end] = foe.lunge;
-          const frame = tick < wind ? 5 * tick / wind : tick < bite
-            ? 5 + 4 * (tick - wind) / (bite - wind) : 9 + 12 * (tick - bite) / (end - bite);
-          const clip = "Attack_A", time = frame / 24;
-          result.push({ ...unit, wolfLines: lines, clip, time, layers: [{ clip, time, weight: 1, mask: "all" }] });
+        const body = { ...unit, fightLines: lines, loadout: null, channel: null, placements: [] };
+        if (player?.atRest && unit.layers.length) {
+          const free = unit.layers.some(layer => /^(Climb|Ladder|Rope|Mantle|Emote)_/.test(layer.clip));
+          result.push({ ...body, fightClip: free ? "free" : "gripped" });
         } else {
-          result.push({ ...unit, wolfLines: lines });
+          result.push({ ...body, ...(player?.turns ? { fightTurns: player.turns } : {}), layers: [], clip: "", time: 0 });
         }
+      } else if (!this.#stickFigures && unit.kind === "Wolf" && foe?.pose) {
+        const { clip, time, feet, forward, height } = foe.pose;
+        result.push({ ...unit, wolfLines: lines, clip, time, feet, heightMetres: height, pitch: 0,
+          yaw: Math.atan2(forward[0], forward[1]), layers: [{ clip, time, weight: 1, mask: "all" }] });
       }
     }
     return result;
@@ -1835,7 +1848,7 @@ export class WorldView {
     }
     const { world, view, self, deltaSeconds, animate, tick } = frame;
     const outpostReady = (this.#zone?.outpost.drawn ?? false) && (this.#zone?.fortifications.drawn ?? false);
-    const kits = { outpost: outpostReady, settlementProps: this.#zone?.settlement.drawn ?? false, nature: this.#zone?.nature.drawn ?? false, limestone: this.#zone?.standInDrawn("limestone") ?? false, climbing: this.#zone?.climbing.drawn ?? false, crag: this.#zone?.crag.drawn ?? false, fortress: this.#zone?.fortress?.drawn ?? false };
+    const kits = { outpost: outpostReady, settlementProps: this.#zone?.settlement.drawn ?? false, nature: this.#zone?.nature.drawn ?? false, limestone: this.#zone?.standInDrawn("limestone") ?? false, climbing: this.#zone?.climbing.drawn ?? false, crag: this.#zone?.crag.drawn ?? false, workings: this.#zone?.standInDrawn("workings") ?? false, fortress: this.#zone?.fortress?.drawn ?? false };
     const batches = this.#zone?.sceneryBatches;
     if (batches) { batches.stream(view.eye, { ...kits, dressed: this.#zone?.fortress?.drawn ? world.scenery.dressedProps?.() ?? NO_DRESSED : NO_DRESSED }); }
     const sceneFrame = frame.sceneryFrame.nodes(view.eye, { seconds: this.#seconds, animate, viewer: [self.x, self.feetY, self.z], kits, resident: batches ? (group) => batches.resident(group) : () => true });
@@ -2034,7 +2047,7 @@ export class WorldView {
     // Submitting roots adds them to the renderer's scene, and anything later added under a submitted root is drawn without
     // it; `renderImportedRoots` also draws a whole frame, so it runs only when the set of roots changes, not each time a
     // streamed cell, tile or group joins one (a doubled frame every few metres of walking).
-    const detached = !this.#impacts.root.parent || !this.#kitEffects.root.parent || !this.#raidSmoke.root.parent || !this.#ambientLife.root.parent || !this.#raidSigns.root.parent;
+    const detached = !this.#impacts.root.parent || !this.#kitEffects.root.parent || !this.#kitPieces.root.parent || !this.#raidSmoke.root.parent || !this.#ambientLife.root.parent || !this.#raidSigns.root.parent;
     if (detached || this.#rootsStale) {
       const ready = this.#preparedRoots(roots);
       if (detached || !sameRoots(ready, this.#submittedRoots)) {
@@ -2293,14 +2306,17 @@ export class WorldView {
       centred ? 0 : ((event.clientX - rect.left) / rect.width) * 2 - 1,
       centred ? 0 : 1 - ((event.clientY - rect.top) / rect.height) * 2,
     );
-    // Every other living player is selectable: a foe to attack or a friend to heal and shield (#303).
+    // A free click on an enemy recaptures look just like a click on the ground.
     const viewerId = this.#lastProjection?.viewerId;
     const selectablePlayers = new Set<number>();
     const units = this.#lastProjection?.units;
     for (let index = 0; units && index < units.count; index += 1) {
       if (units.kind(index) === "player" && units.id(index) !== viewerId && !units.has(index, "dead")) { selectablePlayers.add(units.id(index)); }
     }
-    return this.#gpuDrawn ? this.#gpuPick(event, centred, rect, selectablePlayers) : this.#picking.pick(point, this.#camera, this.#lastSceneryNodes, this.#lastUnitNodes, this.#lastInstanceBatches, this.#models.pickables(), [...(this.#zone?.inn.pickables() ?? []), ...[this.#zone?.outpost, this.#zone?.fortifications, this.#zone?.settlement].flatMap((kit) => kit?.pickables() ?? [])], selectablePlayers, { width: rect.width, height: rect.height, pointerType: event.pointerType });
+    const picked = this.#gpuDrawn ? this.#gpuPick(event, centred, rect, selectablePlayers) : this.#picking.pick(point, this.#camera, this.#lastSceneryNodes, this.#lastUnitNodes, this.#lastInstanceBatches, this.#models.pickables(), [...(this.#zone?.inn.pickables() ?? []), ...[this.#zone?.outpost, this.#zone?.fortifications, this.#zone?.settlement].flatMap((kit) => kit?.pickables() ?? [])], selectablePlayers, { width: rect.width, height: rect.height, pointerType: event.pointerType });
+    if (picked && picked.kind !== "door" && this.freshFight
+      && earlierFightCommand({ kind: "select-target", target: picked }, this.#lastProjection)) { return null; }
+    return picked;
   }
 
   /**
@@ -2466,6 +2482,7 @@ export class WorldView {
       ambient: () => this.#zone?.ambient.observe() ?? null,
       /** The strike and spell effect bundles (#894): whether they loaded, their entries and the effects last shown. */
       kitEffects: () => this.#kitEffects.observe(),
+      kitPieces: () => this.#kitPieces.observe(),
       /** The units of the last projection (kind, id, creature family, position in metres). */
       projectedUnits: () => this.#lastProjectedUnits,
       /** The projected animal (wolf, boar, vermin) nearest to a point in metres, or null. */

@@ -8,7 +8,6 @@ use crate::support;
 
 use std::sync::Arc;
 
-use mmorpg_core::ability::ids;
 use mmorpg_core::{
     CreatureId, CreatureLife, EntityRef, PostureView, ZONE_START_TIME, ZoneCommand, ZoneId,
     ZoneSimulation,
@@ -16,6 +15,8 @@ use mmorpg_core::{
 use mmorpg_greyhaven::greyhaven_vale::{self, cart};
 use support::{arena, classes};
 
+/// The class slot that holds Sinister Strike (`content/fight/classes/rogue.json`).
+const SINISTER_STRIKE: u8 = 1;
 const ROGUE: u8 = 4;
 
 /// The first quiet and the first ambush day from day 1 on.
@@ -214,15 +215,8 @@ fn strike_once(zone: &mut ZoneSimulation, sequence: &mut u32, bandit: u32) {
     let target = EntityRef::Creature(CreatureId::new(bandit));
     let (facing, _) = arena::aim_at(zone, 1, target).unwrap();
     act(zone, sequence, arena::stand(facing));
-    act(
-        zone,
-        sequence,
-        ZoneCommand::UseAbility {
-            ability: ids::SINISTER_STRIKE.get(),
-            target: Some(target),
-            facing: Some(facing),
-        },
-    );
+    let strike = arena::slot_at(zone, 1, target, SINISTER_STRIKE).unwrap();
+    act(zone, sequence, strike);
     for _ in 0..60 {
         zone.advance_tick().unwrap();
     }

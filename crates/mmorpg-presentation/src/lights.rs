@@ -168,42 +168,28 @@ pub fn cave_interior(viewer: Option<[f64; 3]>) -> f32 {
     (depth * depth * (3. - 2. * depth)) as f32
 }
 
+/// Which way torch `index` of [`CAVE_TORCHES`] faces off its wall (x and z).
+#[must_use]
+pub fn cave_torch_faces(index: usize) -> [f64; 2] {
+    match index {
+        0 => [1., 0.],
+        1 | 2 => [-1., 0.],
+        4 => [0., -1.],
+        _ => [0., 1.],
+    }
+}
+
+/// The torches' flames; the torches are the `greyhaven-workings` kit's
+/// ([`crate::world_dressing`]).
 pub(crate) fn cave_torches(b: &mut crate::batching::Batcher, scenery: &Scenery) {
-    use crate::geometry::{Geometry, at, box_shape, frustum};
     if !scenery.greyhaven() {
         return;
     }
     for (index, [x, y, z]) in CAVE_TORCHES.into_iter().enumerate() {
-        let [nx, nz] = match index {
-            0 => [1., 0.],
-            1 | 2 => [-1., 0.],
-            4 => [0., -1.],
-            _ => [0., 1.],
-        };
-        b.global("cave-torch-iron", 0x343637).add(
-            &box_shape(),
-            at(
-                x - nx * 0.3,
-                y - 0.35,
-                z - nz * 0.3,
-                if nx == 0. { 0.025 } else { 0.3 },
-                0.025,
-                if nz == 0. { 0.025 } else { 0.3 },
-            ),
-        );
-        b.global("cave-torch-wood", 0x563d2c)
-            .add(&box_shape(), at(x, y - 0.3, z, 0.045, 0.3, 0.045));
-        b.global("cave-torch-iron", 0x343637).add(
-            &frustum(8, 1., true, true, 0.),
-            at(x, y - 0.12, z, 0.12, 0.1, 0.12),
-        );
-        let mut flame = Geometry::default();
-        flame.add(
-            &frustum(7, 0., true, true, 0.),
-            at(x, y - 0.05, z, 0.10, 0.32, 0.10),
-        );
-        b.global("cave-torch-flame", 0xff8a2a)
-            .add(&flame, crate::geometry::ID);
+        for (colour, flame) in crate::props::flame(index as f64, 0.11, 0.36) {
+            b.global("cave-torch-flame", colour)
+                .add(&flame, crate::geometry::translate(x, y, z));
+        }
     }
 }
 
@@ -223,10 +209,15 @@ mod tests {
             .iter()
             .filter(|p| p.kind == mmorpg_scenery::PropKind::Lamp)
             .count();
-        assert!(fires > 0 && lamps > 0, "{lights:?}");
+        // The walk-in tomb at the Barrowdown Ring hangs its own light.
+        let rooms = crate::buildings::WalkIn::all(&scenery)
+            .into_iter()
+            .filter_map(|building| building.light())
+            .count();
+        assert!(fires > 0 && lamps > 0 && rooms > 0, "{lights:?}");
         assert_eq!(
             lights.len(),
-            fires + lamps + 2,
+            fires + lamps + rooms + 2,
             "a lamp post or its lantern post each, the market's and Osk's at Fenford's ford (#1655)"
         );
         let fire = lights.iter().find(|l| l.flicker.is_some()).unwrap();

@@ -7,9 +7,15 @@ import { encodeCommand } from "../src/command-wire";
 import { carryStandIns, mixerPosable, QuaterniusUnits } from "../src/world/units/quaternius-units";
 import { sandboxHost } from "../src/world/sandbox";
 import { swordDuel } from "../src/world/sandbox-panel";
-import { request } from "./support/work/unit-pose";
+import { CLIPS, request } from "./support/work/unit-pose";
 
 const viewer = { headwear: "none" as const, hair: { style: "bald" as const, color: "brown" as const }, face: {} };
+
+/** The angle between two rotations by its sine: `angleTo`'s arccosine turns 32-bit rounding near zero into 1e-4. */
+const turned = (a: THREE.Quaternion, b: THREE.Quaternion) => {
+  const { x, y, z } = b.clone().invert().multiply(a);
+  return 2 * Math.asin(Math.min(Math.hypot(x, y, z), 1));
+};
 
 for (const figure of ["humanoid.ranger.male", "humanoid.body.female"]) {
   test(`${figure} follows the joint lines, independent of hurt radii`, async () => {
@@ -35,11 +41,12 @@ for (const figure of ["humanoid.ranger.male", "humanoid.body.female"]) {
     const descriptor = JSON.parse(readFileSync(file("humanoid-sockets.json"), "utf8"));
     carryStandIns(model, descriptor, []);
     const units = new QuaterniusUnits(() => "Idle", [["Ranger", {
-      clips: new Map(), floor: 0, height: 1.8, centre: [0, 0], instantiate: () => mixerPosable(model, new Map()),
+      clips: new Map(), floor: 0, height: 1.8, centre: [0, 0], instantiate: () => mixerPosable(model, CLIPS),
     }]]);
-    const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
+    const zone = wasm.LocalZone.forScenario("fresh-cleric", 0n);
     try {
       zone.tick();
+      // The mace swings by posed motions; the sword plays a sampled take, below.
       zone.submit(zone.scenarioPlayer!, 100, encodeCommand({ kind: "fight", input: "basic", yaw: 32768, pitch: 0 }));
       let cut = false, woundUp = false;
       const planted = new THREE.Quaternion();
@@ -51,7 +58,7 @@ for (const figure of ["humanoid.ranger.male", "humanoid.body.female"]) {
         units.update([unit], viewer);
         expect(units.fitted.has(parts.capsules)).toBe(true);
         if (!tick) planted.copy(foot());
-        expect(foot().angleTo(planted)).toBeLessThan(1e-5);
+        expect(turned(foot(), planted)).toBeLessThan(1e-5);
         const base = hips();
         if (base.angleTo(chest()) > 0.65) {
           woundUp = true;
@@ -79,6 +86,21 @@ for (const figure of ["humanoid.ranger.male", "humanoid.body.female"]) {
       expect(woundUp).toBe(true);
       expect(cut).toBe(true);
 
+      // Leave a cut for an ordinary clip, release both hands, then return to combat on the same rig.
+      const { parts } = zone.fightSkeletons()!.fighters[0]!;
+      const body = { ...request(1, false, 1), channel: null, fightLines: parts.capsules };
+      const clip = (time: number) => [{ clip: "Idle", mask: "all" as const, time, weight: 1 }];
+      units.update([{ ...body, fightClip: "gripped", layers: clip(0) }], viewer);
+      const start = lower();
+      units.update([{ ...body, fightClip: "gripped", layers: clip(0.75) }], viewer);
+      expect(lower().angleTo(start)).toBeGreaterThan(0.1);
+      expect(units.freeHands.has(parts.capsules)).toBe(false);
+      units.update([{ ...body, fightClip: "free", layers: clip(0.75) }], viewer);
+      expect(units.freeHands.has(parts.capsules)).toBe(true);
+      units.update([body], viewer);
+      expect(units.freeHands.has(parts.capsules)).toBe(false);
+      expect(turned(foot(), planted)).toBeLessThan(1e-5);
+
       sandboxHost(zone)!.setFight(swordDuel(JSON.parse(wasm.sandboxFightItems()), JSON.parse(wasm.sandboxTemplates())));
       zone.tick();
       zone.submit(zone.scenarioPlayer!, 101, encodeCommand({ kind: "fight", input: "basic", yaw: 32768, pitch: 0 }));
@@ -93,7 +115,9 @@ for (const figure of ["humanoid.ranger.male", "humanoid.body.female"]) {
         expect(grip.distanceTo(new THREE.Vector3().fromArray(parts.hand))).toBeLessThan(1e-5);
         const axis = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion().fromArray(socket.rotation))
           .applyQuaternion(hand.getWorldQuaternion(new THREE.Quaternion()));
-        expect(axis.angleTo(new THREE.Vector3().fromArray(parts.weapon![1]).sub(grip))).toBeLessThan(1e-4);
+        // The drawn sample carries the lean after the aim in sixteenths of a degree; the zone strikes by the exact one.
+        const halfStep = THREE.MathUtils.degToRad(1 / 32);
+        expect(axis.distanceTo(new THREE.Vector3().fromArray(parts.weapon![1]).sub(grip).normalize())).toBeLessThan(halfStep);
       }
     } finally {
       zone.free();

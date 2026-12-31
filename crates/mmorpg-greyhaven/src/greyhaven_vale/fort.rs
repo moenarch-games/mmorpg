@@ -42,7 +42,7 @@ struct Generated {
 }
 
 /// One generated mesh with its placement's or asset's grip (#1195, #683).
-#[derive(serde::Deserialize)]
+#[derive(Clone, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct GeneratedMesh {
     id: u32,
@@ -92,11 +92,23 @@ impl GripName {
     }
 }
 
+static KIT_ROOMS: std::sync::LazyLock<Generated> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../content/collision/kit-rooms.json"))
+        .expect("committed walk-in kit collision is valid")
+});
+
+/// Walk-in kit interiors draw their own parts over a single generated mesh.
+#[must_use]
+pub fn is_kit_room(id: u32) -> bool {
+    KIT_ROOMS.meshes.iter().any(|room| room.id == id)
+}
+
 fn generated() -> Generated {
     let mut generated: Generated = serde_json::from_str(include_str!(
         "../../content/collision/greyhaven-dressing.json"
     ))
     .expect("committed Greyhaven dressing collision is valid");
+    generated.meshes.extend(KIT_ROOMS.meshes.iter().cloned());
     // The terrain refinements' moved placements and added dressing (#1598): the adopted ones'
     // and a candidate's.
     for mesh in &mut generated.meshes {

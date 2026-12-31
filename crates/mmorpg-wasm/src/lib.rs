@@ -612,8 +612,8 @@ impl LocalZone {
     /// of `class` at `level` wearing `gear` (`starter`, `standard` or
     /// `none`), `main_hand` replacing its weapon unless 0, and `resource`
     /// (clamped to its maximum) unless undefined. `config`, unless undefined,
-    /// is an experimental action graph (#382, `actionLabBaseline()`'s
-    /// format) the world runs instead of the production rules. Throws for an
+    /// is an experiment on the fight rules (#382, `actionLabBaseline()`'s
+    /// format) the world plays by instead of the shipped ones. Throws for an
     /// invalid setup or configuration. The character is
     /// [`LocalZone::scenario_player`]; nothing is stored.
     #[wasm_bindgen(js_name = forActionLab)]
@@ -630,26 +630,30 @@ impl LocalZone {
         let setup = action_lab::LabSetup::parse(class, level, gear, main_hand, resource)
             .map_err(|error| JsError::new(&error))?
             .with_mastery(mastery.unwrap_or(0));
-        let (mut host, player) = LocalZoneHost::action_lab(setup, seed).map_err(js_error)?;
-        if let Some(config) = config {
-            let graph = lab_experiment::Config::parse(&config)
-                .and_then(|config| config.graph())
-                .map_err(|error| JsError::new(&error))?;
-            host.set_action_graph(graph)
-                .map_err(|error| JsError::new(&format!("{error:?}")))?;
-        }
+        let rules = config
+            .map(|config| lab_experiment::Config::parse(&config).and_then(|config| config.rules()))
+            .transpose()
+            .map_err(|error| JsError::new(&error))?;
+        let (host, player) = LocalZoneHost::action_lab(setup, seed, rules).map_err(js_error)?;
         Ok(Self {
             host,
             scenario_player: Some(player),
         })
     }
 
-    /// The player's action graph after the last completed tick, with each
-    /// input's arbitration at the next tick, as JSON (#381); undefined for an
+    /// The player's fighter after the last completed tick (#381, #1896): what it does, holds and
+    /// may begin next, as JSON; undefined for an
     /// unknown player.
     #[wasm_bindgen(js_name = actionInspection)]
     pub fn action_inspection(&self, player: u32) -> Option<String> {
         action_lab::inspection_json(self.host.zone(), player)
+    }
+
+    /// The kit the player plays by (#1896): its weapon, class, rule files and every move with its
+    /// timing, as JSON; undefined for an unknown player.
+    #[wasm_bindgen(js_name = actionKit)]
+    pub fn action_kit(&self, player: u32) -> Option<String> {
+        action_lab::kit_json(self.host.zone(), player)
     }
 
     /// The zone's hit geometry for the hitbox debug overlay (#1311): collision bodies, winding
@@ -795,43 +799,11 @@ impl LocalZone {
     /// move begins, and there are no tiers or slots), `shield` whether a shield is carried
     /// beside it, `ring` the placed slot whose ring is held or null, and a tier of a weapon's
     /// own blow has a null `ability`. Undefined outside a fight that plays by them. The local
-    /// host reads it from the zone for now; it joins the player projection at the switch.
+    /// host can inspect it directly. Connected clients read the projected fight bar.
     #[wasm_bindgen(js_name = fightView)]
     pub fn fight_view(&self, player: u32) -> Option<String> {
         let view = self.host.zone().fight_view(player)?;
-        let name = |ability: mmorpg_core::AbilityId| {
-            mmorpg_core::ability_by_id(ability).map(|ability| ability.name)
-        };
-        Some(
-            serde_json::json!({
-                "weapon": view.arms.weapon.map(mmorpg_core::FightWeapon::index),
-                "shield": view.arms.shield,
-                "ring": view.ring,
-                "ranged": view.ranged,
-                "chain": view.chain,
-                "charge": view.charge,
-                "tiers": view.tiers.iter().map(|&(hold, ability)| serde_json::json!({
-                    "hold": hold,
-                    // A weapon's own blow names no ability (#1904).
-                    "ability": ability.map(mmorpg_core::AbilityId::get),
-                    "name": ability.and_then(name),
-                })).collect::<Vec<_>>(),
-                "opening": view.opening,
-                "openingTotal": view.opening_total,
-                "bar": view.bar,
-                "slots": view.slots.iter().map(|slot| serde_json::json!({
-                    "ability": slot.ability.get(),
-                    "name": name(slot.ability),
-                    "empowered": slot.empowered.map(mmorpg_core::AbilityId::get),
-                    "empoweredName": slot.empowered.and_then(name),
-                    "cost": slot.cost,
-                    "cooldown": slot.cooldown,
-                    "cooldownTotal": slot.cooldown_total,
-                    "placed": slot.placed,
-                })).collect::<Vec<_>>(),
-            })
-            .to_string(),
-        )
+        Some(fight::view_json(&view))
     }
 
     /// The aim a fighting input carries for the centred reticle (#1896): `[yaw, pitch]` (yaw
@@ -1039,8 +1011,8 @@ impl SandboxReplay {
     }
 
     /// This recording's fight played again under an Action Lab configuration's JSON (#1785),
-    /// as the JSON of a second recording to compare with it; throws for a fight by the fresh
-    /// rules or an invalid configuration.
+    /// as the JSON of a second recording to compare with it; throws for a fight by the earlier
+    /// combat or an invalid configuration.
     pub fn rerun(&self, config: &str) -> Result<String, JsError> {
         let config = lab_experiment::Config::parse(config).map_err(|error| JsError::new(&error))?;
         let recording = sandbox_recording::rerun(self.replay.recording(), config)
@@ -1180,7 +1152,7 @@ pub fn sandbox_zone_id() -> u32 {
     mmorpg_core::sandbox::ZONE_ID.get()
 }
 
-/// The production action graph as an editable experiment configuration (#382).
+/// The shipped fight rules as an experiment configuration without edits (#382).
 #[wasm_bindgen(js_name = actionLabBaseline)]
 #[must_use]
 pub fn action_lab_baseline() -> String {
@@ -1194,14 +1166,14 @@ pub fn action_lab_check(config: &str) -> String {
     lab_experiment::check(config).to_string()
 }
 
-/// The rule values that differ between two configurations, as a JSON list of
-/// `path: old → new` lines (#383); throws for a malformed configuration.
+/// The values a configuration changes, as a JSON list of `file path: old → new` lines (#383);
+/// throws for a malformed configuration.
 #[wasm_bindgen(js_name = actionLabChanges)]
-pub fn action_lab_changes(from: &str, to: &str) -> Result<String, JsError> {
-    let from = lab_experiment::Config::parse(from).map_err(|error| JsError::new(&error))?;
-    let to = lab_experiment::Config::parse(to).map_err(|error| JsError::new(&error))?;
-    serde_json::to_string(&lab_promotion::changes(&from, &to))
-        .map_err(|error| JsError::new(&error.to_string()))
+pub fn action_lab_changes(config: &str) -> Result<String, JsError> {
+    let changes = lab_experiment::Config::parse(config)
+        .and_then(|config| lab_promotion::changes(&config))
+        .map_err(|error| JsError::new(&error))?;
+    serde_json::to_string(&changes).map_err(|error| JsError::new(&error.to_string()))
 }
 
 /// Replays a recorded lab scenario under a configuration (#382) across a
@@ -1372,12 +1344,11 @@ pub fn raid_prep() -> Vec<i32> {
         .unwrap_or_default()
 }
 
-/// The authored action graph as JSON (#380, #381): actions by region, edges
-/// with windows in ms and ticks, recovery modifiers and compatibility rules.
-#[wasm_bindgen(js_name = actionGraph)]
+/// The shipped fight rule files under `content/` as JSON, path to text: what an experiment edits.
+#[wasm_bindgen(js_name = actionLabRuleFiles)]
 #[must_use]
-pub fn action_graph() -> String {
-    action_lab::graph_json()
+pub fn action_lab_rule_files() -> String {
+    serde_json::to_string(&mmorpg_core::authoring::fight_rule_files()).unwrap_or_default()
 }
 
 /// The Action Lab's setup choices as JSON: `{maxLevel, mainHand: [{id, name}]}`.
@@ -1477,9 +1448,16 @@ pub fn static_scene_motion(seconds: f64, animate: bool) -> Vec<f32> {
 
 /// Per animated part 1 (drawn) or 0 (a cave roof cut away over the viewer's feet, metres;
 /// `viewer` is empty without one; or a kit's procedural fallback while the client draws that
-/// kit: the Outpost kit buildings, #420, or the market square's settlement props, #421).
+/// kit: the Outpost kit buildings, #420, the market square's settlement props, #421, or the
+/// workings kit's camps and stockades).
 #[wasm_bindgen(js_name = staticSceneShown)]
-pub fn static_scene_shown(viewer: &[f64], outpost_kit: bool, settlement_props: bool) -> Vec<u8> {
+pub fn static_scene_shown(
+    viewer: &[f64],
+    outpost_kit: bool,
+    settlement_props: bool,
+    _fortress_kit: bool,
+    workings_kit: bool,
+) -> Vec<u8> {
     static_scene::shown(
         viewer,
         mmorpg_presentation::Kits {
@@ -1491,6 +1469,7 @@ pub fn static_scene_shown(viewer: &[f64], outpost_kit: bool, settlement_props: b
             limestone: false,
             climbing: false,
             crag: false,
+            workings: workings_kit,
             dressed: &[],
         },
     )
@@ -1841,6 +1820,23 @@ impl UnitPresenter {
     #[wasm_bindgen(js_name = setEffectKits)]
     pub fn set_effect_kits(&mut self, drawn: bool) {
         self.0.set_effect_kits(drawn);
+    }
+
+    /// Whether the page draws the `greyhaven-workings` kit's moving pieces: each frame then
+    /// places them ([`Self::piece_keys`]) instead of plain boxes.
+    #[wasm_bindgen(js_name = setWorkings)]
+    pub fn set_workings(&mut self, drawn: bool) {
+        self.0.set_workings(drawn);
+    }
+
+    /// The moving pieces' keys in that kit's bundle, in the order a frame names them by.
+    #[wasm_bindgen(js_name = pieceKeys)]
+    #[must_use]
+    pub fn piece_keys(&self) -> Vec<String> {
+        mmorpg_presentation::units::workings::ENTRIES
+            .iter()
+            .map(|row| row.key.to_owned())
+            .collect()
     }
 
     /// The platforms (ids) the page's kit draws instead of their procedural pillar, the
@@ -2951,6 +2947,15 @@ impl MovementPrediction {
         self.inner
             .step()
             .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Placement centre and radius in zone units, only while a slot is held.
+    #[wasm_bindgen(js_name = placementPreview)]
+    pub fn placement_preview(&self, yaw: u16, pitch: i16) -> Option<Vec<i32>> {
+        let ([x, y, z], radius, _) = self
+            .inner
+            .placement_preview(mmorpg_core::FightAim { yaw, pitch })?;
+        Some(vec![x, y, z, radius])
     }
 
     /// Every projection's tick and acknowledged sequence, in order.

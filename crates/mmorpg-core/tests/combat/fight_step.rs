@@ -15,6 +15,7 @@ fn fight_work_follows_the_fighters_and_the_bodies_near_them() {
         let label = format!("{fighters}/{near}/{far}");
         // Each chain's three cuts land on the bandit before its fighter.
         assert!(run.landed >= 3 * fighters, "{label}: blows land: {run:?}");
+        assert_eq!(run.player_cast_candidates, 0, "{label}: {run:?}");
         assert_eq!(run.fight_fighters_ticked, fighters, "{label}: {run:?}");
         assert_eq!(
             run.fight_sweep_samples,

@@ -250,7 +250,10 @@ impl crate::ZoneSimulation {
             return Ok(false);
         };
         let (spawn, template) = Self::creature_content(&self.content, creature_id)?;
+        // A skeleton foe carries only its authored gear. The earlier Brute's shield
+        // must not stop projectiles or class blows in front of a two-handed club.
         if !self.content.is_shielded(spawn.template)
+            || self.content.foe(template.id).is_some()
             || !creature.is_alive()
             || crate::aura::has_kind(&creature.auras, crate::AuraKind::Stun)
         {

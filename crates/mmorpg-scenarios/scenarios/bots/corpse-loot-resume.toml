@@ -1,8 +1,7 @@
 # Kill the existing Greyhaven den wolf through the hosted runtime, then
 # reject a stale death, settle once, reject same-tick duplicates and verify
 # rewards remain consumed across reconnect and stale connection fencing.
-# Every step after the first leg runs 6 ticks later than before the movement feel (#1763): its
-# start ramp, after the opening swing, leaves the first leg 6 ticks short.
+# The opening attack limits movement until recovery. The turn is timed to the mill crossing.
 name = "corpse-loot-resume"
 zone = 1
 ticks = 2817
@@ -25,7 +24,7 @@ forward = 1
 strafe = 0
 facing = 0
 
-# A swing at nothing whiffs: an event, not a session error.
+# A basic attack in empty space starts its motion without a selected enemy.
 [[steps]]
 tick = 2
 bot = "hunter"
@@ -34,7 +33,7 @@ facing = 0
 
 # West along the trail, over the mill bank crossing at z = 2140 cm.
 [[steps]]
-tick = 91
+tick = 95
 bot = "hunter"
 action = "move"
 forward = 1
@@ -43,7 +42,7 @@ facing = 49152
 
 # At the foot of the woods' cliff, north up the Wolfrun Climb's ledge (#423) …
 [[steps]]
-tick = 343
+tick = 347
 bot = "hunter"
 action = "move"
 forward = 1
@@ -52,7 +51,7 @@ facing = 32768
 
 # … west across the hairpin landing …
 [[steps]]
-tick = 718
+tick = 722
 bot = "hunter"
 action = "move"
 forward = 1
@@ -61,7 +60,7 @@ facing = 49152
 
 # … south up the cutting into the woods …
 [[steps]]
-tick = 832
+tick = 836
 bot = "hunter"
 action = "move"
 forward = 1
@@ -70,7 +69,7 @@ facing = 0
 
 # … and west along the trunk-grid line z = 1800 into Wolfrun Woods.
 [[steps]]
-tick = 1162
+tick = 1166
 bot = "hunter"
 action = "move"
 forward = 1
@@ -79,23 +78,16 @@ facing = 49152
 
 # North along the trunk-grid line x = -8450 toward the den clearing.
 [[steps]]
-tick = 1466
+tick = 1470
 bot = "hunter"
 action = "move"
 forward = 1
 strafe = 0
 facing = 32768
 
-# Select the den wolf while approaching; it is still beyond melee reach.
-[[steps]]
-tick = 1476
-bot = "hunter"
-action = "select_target"
-entity = "creature:108"
-
 # Stand close enough to the den that Wolf 108 engages wherever it wanders, and let it come.
 [[steps]]
-tick = 1546
+tick = 1550
 bot = "hunter"
 action = "move"
 forward = 0
@@ -104,13 +96,12 @@ facing = 32768
 
 # Keep pressing attack at the wolf (#517), aimed where the hunter sees it.
 [[steps]]
-tick = 1546
+tick = 1550
 bot = "hunter"
 action = "swing"
 entity = "creature:108"
 until = 2766
-# Pressing faster than any wind-up keeps a press waiting at each contact, so no follow-up
-# window opens (#928) and every strike begins as soon as its recovery allows.
+# Tap through the fist chain as each recovery ends.
 every = 10
 
 # A step in toward the wolf (#1249) ends with the swinging: the hunter stands by its corpse.
@@ -128,28 +119,28 @@ tick = 2793
 bot = "hunter"
 action = "loot"
 creature = 108
-died_at = 2323
+died_at = 2142
 
 [[steps]]
 tick = 2795
 bot = "hunter"
 action = "loot"
 creature = 108
-died_at = 2325
+died_at = 2144
 
 [[steps]]
 tick = 2795
 bot = "hunter"
 action = "loot"
 creature = 108
-died_at = 2325
+died_at = 2144
 
 [[steps]]
 tick = 2795
 bot = "hunter"
 action = "loot"
 creature = 108
-died_at = 2325
+died_at = 2144
 seq = 11
 expect = "ignored_stale"
 
@@ -170,14 +161,14 @@ tick = 2803
 bot = "hunter"
 action = "loot"
 creature = 108
-died_at = 2325
+died_at = 2144
 
 [[steps]]
 tick = 2805
 bot = "hunter"
 action = "loot"
 creature = 108
-died_at = 2325
+died_at = 2144
 connection_epoch = 1
 expect = "rejected:stale_connection"
 
@@ -194,7 +185,7 @@ bot = "hunter"
 tick = 2790
 sheet = true
 creature = 108
-died_at = 2325
+died_at = 2144
 
 [[expect]]
 kind = "copper"
@@ -215,7 +206,7 @@ bot = "hunter"
 tick = 2794
 sheet = true
 creature = 108
-died_at = 2325
+died_at = 2144
 
 [[expect]]
 kind = "loot"

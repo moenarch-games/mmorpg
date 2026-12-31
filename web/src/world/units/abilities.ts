@@ -1,5 +1,5 @@
 import type { WorldCommand } from "../../command-wire";
-import { viewerIndex, type ProjectionView } from "../../replication";
+import type { ProjectionView } from "../../replication";
 import { wasm } from "../../wasm";
 import type { AbilityRecord, ContentCatalog } from "../catalog";
 
@@ -30,28 +30,4 @@ export function useAbilitySlot(slot: number, snapshot: ProjectionView, catalog: 
 /** Cancels the viewer's own cast or channel; nothing to send without one. */
 export function cancelCast(snapshot: ProjectionView): WorldCommand | null {
   return snapshot.viewer.cast ? { kind: "cancel-cast" } : null;
-}
-
-/** The four minion group orders (#295, Atlas 5.2.84), as the `minions.*` actions name them. */
-export type MinionAction = "attack" | "defend" | "follow" | "retreat";
-
-/**
- * A Necromancer's group order for all its minions: attack the selected unit, defend where the
- * viewer stands, follow or retreat. Nothing to send for an attack without a selection; the zone
- * checks summoner, target and range.
- */
-export function minionCommand(action: MinionAction, snapshot: ProjectionView): WorldCommand | null {
-  switch (action) {
-    case "attack": {
-      const target = snapshot.viewer.target;
-      return target ? { kind: "command-minions", order: { order: "attack", target } } : null;
-    }
-    case "defend": {
-      const me = viewerIndex(snapshot);
-      return me >= 0 ? { kind: "command-minions", order: { order: "defend", point: [snapshot.units.x(me), snapshot.units.z(me)] } } : null;
-    }
-    case "follow":
-    case "retreat":
-      return { kind: "command-minions", order: { order: action } };
-  }
 }

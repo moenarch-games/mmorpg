@@ -9,6 +9,8 @@ export type SlotFace = { name: string; source: HTMLElement };
 const MIRRORED_DATA = ["data-state", "data-resource", "data-range", "data-gcd"] as const;
 
 export type TouchControlsOptions = {
+  /** Attack and Charge take the place of Attack and Target for a four-slot fighter. */
+  fight?: () => { active: boolean; weapon(secondary: boolean, phase: HoldPhase): void } | null;
   /** Fires an existing semantic action, exactly as its key or gamepad button would. */
   onAction: (action: GameAction) => void;
   /** A face's ability slot let go (#485), exactly as its key-up (`release`) or a retirement (`cancel`). */
@@ -67,6 +69,7 @@ export class TouchControls {
   readonly #mode: HTMLButtonElement;
   readonly #menu: HTMLElement;
   readonly #menuItems = new Map<MenuAction, HTMLButtonElement>();
+  readonly #attacks = new Map<number, boolean>();
   readonly #context: { target: HTMLButtonElement; attack: HTMLButtonElement; interact: HTMLButtonElement; release: HTMLButtonElement };
   #drag: { pointerId: number; x: number; y: number } | null = null;
   #vector = { x: 0, y: 0 };
@@ -123,9 +126,33 @@ export class TouchControls {
     top.append(chat, this.#mode, menuToggle, this.#menu);
 
     const context = element("div", "touch-context");
+    const weaponButton = (secondary: boolean) => {
+      const entry = button("touch-pill", secondary ? "Target" : "Attack", (event) => {
+        const fight = this.#options.fight?.();
+        if (!fight?.active) {
+          this.#options.onAction(secondary ? "target.next" : "combat.swing");
+          return;
+        }
+        fight.weapon(secondary, "press");
+        if (event) {
+          entry.setPointerCapture?.(event.pointerId);
+          this.#attacks.set(event.pointerId, secondary);
+        } else {
+          fight.weapon(secondary, "release");
+        }
+      });
+      for (const name of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
+        entry.addEventListener(name, (event) => {
+          if (this.#attacks.delete(event.pointerId)) {
+            this.#options.fight?.()?.weapon(secondary, name === "pointerup" ? "release" : "cancel");
+          }
+        });
+      }
+      return entry;
+    };
     this.#context = {
-      target: button("touch-pill", "Target", () => this.#options.onAction("target.next")),
-      attack: button("touch-pill", "Attack", () => this.#options.onAction("combat.swing")),
+      target: weaponButton(true),
+      attack: weaponButton(false),
       interact: button("touch-pill touch-interact", "Interact", () => this.#options.onInteract()),
       release: button("touch-pill", "Release spirit", () => this.#options.onAction("player.releaseSpirit")),
     };
@@ -202,6 +229,10 @@ export class TouchControls {
   /** Releases the stick, jump, held faces, chord and menu, e.g. on blur or leaving the world. */
   reset(): void {
     this.#releaseStick();
+    for (const secondary of this.#attacks.values()) {
+      this.#options.fight?.()?.weapon(secondary, "cancel");
+    }
+    this.#attacks.clear();
     this.#jumpPointer = null;
     for (const { action, phase } of this.#held.retire()) {
       this.#options.onRelease?.(action, phase);
@@ -228,13 +259,18 @@ export class TouchControls {
     this.#mode.textContent = context.weaponDrawn ? "Sheathe" : "Draw";
     this.#mode.setAttribute("aria-label", context.weaponDrawn ? "Sheathe weapon" : "Draw weapon");
     this.#mode.disabled = context.dead;
-    this.#context.target.hidden = !context.combat;
-    this.#context.attack.hidden = !context.combat || !context.weaponDrawn;
+    const fresh = this.#options.fight?.()?.active;
+    const label = fresh ? "Charge" : "Target";
+    if (this.#context.target.textContent !== label) { this.#context.target.textContent = label; }
+    this.#context.target.hidden = fresh ? context.dead : !context.combat;
+    this.#context.attack.hidden = fresh ? context.dead : !context.combat || !context.weaponDrawn;
     this.#context.release.hidden = !context.dead;
     this.#context.interact.hidden = context.interact === null;
     if (context.interact !== null && this.#context.interact.textContent !== context.label) {
       this.#context.interact.textContent = context.label;
     }
+    this.#modifier.hidden = Boolean(fresh);
+    if (fresh) { this.#chord.reset(); }
     const page = this.#chord.page(now);
     const key = `${page}:${this.#options.facesKey()}`;
     if (key !== this.#shownKey) {
@@ -242,7 +278,7 @@ export class TouchControls {
       this.#showPage(page);
     }
     this.#mirrorSlots();
-    this.#faces.forEach((entry, index) => { entry.disabled = !context.weaponDrawn || this.#sources[index] === null; });
+    this.#faces.forEach((entry, index) => { entry.disabled = context.dead || (!fresh && !context.weaponDrawn) || this.#sources[index] === null; });
   }
 
   /** Shows the slots the next tap fires: the action bar's own icon, cooldown sweep and timer, and the slot number. */

@@ -57,8 +57,6 @@ function rewardsText(quest: QuestRecord): string {
   if (quest.copper > 0) {
     parts.push(`${quest.copper} copper`);
   }
-  const techniques = wasm.questTechniqueRewards(quest.id);
-  if (techniques) parts.push(`Learn ${techniques}`);
   return `Rewards: ${parts.join(" · ")}`;
 }
 

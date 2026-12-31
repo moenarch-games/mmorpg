@@ -220,7 +220,7 @@ fn turn(degrees: f32) -> (f32, f32) {
 }
 
 /// `v` raised by `degrees`: down turns to forward, forward to up.
-fn raised(v: V, degrees: f32) -> V {
+pub(crate) fn raised(v: V, degrees: f32) -> V {
     let (s, c) = turn(degrees);
     [v[0], c * v[1] + s * v[2], -s * v[1] + c * v[2]]
 }

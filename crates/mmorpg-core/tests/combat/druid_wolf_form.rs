@@ -32,7 +32,7 @@ impl Fight {
     fn new() -> Self {
         let mut zone = ZoneSimulation::with_content(
             ZoneId::new(1),
-            support::instant(&greyhaven_vale::content()),
+            support::instant(&support::earlier(&greyhaven_vale::content())),
         )
         .unwrap();
         zone.add_player(1).unwrap();

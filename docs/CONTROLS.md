@@ -1,25 +1,34 @@
 # Over-the-shoulder movement, focus and aiming
 
-> **Approved replacement (owner, 2026-12-12, [#1896](https://github.com/moenarch-games/mmorpg/issues/1896)).** The fighting system is being built fresh; see [Fresh fighting controls](#fresh-fighting-controls-1896). The new controls play in the combat sandbox first. The rest of this document describes what the world runs until the one switch of Atlas `5.2.i1896`.
+> **Approved replacement (owner, 2026-12-12, [#1896](https://github.com/moenarch-games/mmorpg/issues/1896)).** [Four-slot fighting](#fresh-fighting-controls-1896) applies in Greyhaven, the Redbrand Depths and training. Earlier combat controls below apply only to scenarios that still use those rules.
 
 ## Fresh fighting controls (#1896)
 
-Canonical decisions: Atlas `5.2.i1896` to `5.2.i1896-12`. Status: the fighter on its one skeleton ([#1904](https://github.com/moenarch-games/mmorpg/issues/1904), after step 1 [#1897](https://github.com/moenarch-games/mmorpg/issues/1897)) is implemented in the browser's combat sandbox: nine fight weapons and the Warden's, Ranger's and Arcanist's class slots, checked by tests and a scripted run in a real browser, not yet playtested. **A character fights with the weapon it has equipped** ([#1908](https://github.com/moenarch-games/mmorpg/issues/1908), Atlas `5.2.i1908`): the weapon is no input. The sandbox panel's **Weapon** and **Shield** pickers, and its number keys, equip catalog items for the fight and start it again; hands that hold nothing with moves (empty, or a spear) cannot attack and say so. The page draws such a fighter only from the zone's skeleton (its capsules, the weapon on the line it strikes with, the path its cut swept), sends only the edges of the inputs below, and sends none of the earlier fighting commands. Enter the sandbox from the Outpost training yard: its first fight plays by the new rules, and the panel's **New fighting rules** box turns them off and on. The tables are data, [content/fight](../content/fight/README.md). Not yet: the other four classes' kits (their weapons' moves work), block, the selected-ally override and sticky ally aim, the native client, touch and gamepad, and the keys' rebinding (the sandbox uses the defaults below).
+At Greyhaven’s practice dummies, aim directly and use ordinary weapon attacks or offensive slots. The private range shows your fighter’s pose, resource and cooldowns. Healing, summons and traversal still go to the host.
 
-The shoulder camera and its centred reticle stay as they are. **No enemy is ever selected**: a hostile move lands on what it physically hits and can see. Only allies can be selected.
+The browser training yard opens the combat sandbox with all seven class kits and the sampled sword and wolf animations. Use the **Weapon** and **Shield** pickers or number keys to equip items and restart. An empty main hand gives you fists without class slots. Spears, mauls and greataxes have their own moves. A held item without moves cannot attack. See the [move tables](../content/fight/README.md) and Atlas 5.2.i1896.
 
-| Input (default, rebindable) | Action |
+Friendly spells prefer a valid selected ally, then an ally near the reticle, then the caster. Necromancer and Druid companions attack the last creature you hit and return to defending you when it dies or escapes. Both clients use the four slots when the zone projects a fight bar.
+
+Ranged attacks against players use exact aim. Each move gives mouse and gamepad the same aim assistance against creatures. Nearby hostiles show health bars overhead even with Selected nameplates. **No enemy is ever selected**: a hostile move lands on what it physically hits and can see. You can select allies and interact with NPCs.
+
+| Default input | Action |
 | --- | --- |
-| Left mouse | The weapon's basic chain; held, it keeps chaining; its last hit is a finisher. Attacking while running forward, backing off or in the air gives a different move. |
+| Free cursor | Click a friendly player, NPC or door to interact. Click the ground or an enemy to resume mouse look. Touch drags turn the camera. |
+| Left mouse in mouse look | The weapon's basic chain; held, it keeps chaining; its last hit is a finisher. Attacking while running forward, backing off or in the air gives a different move. |
 | Right mouse | Hold to charge the weapon's charged move, release to strike. Cancels a ground placement being held. Later: block with a shield. |
 | Shift | Dodge roll, the only defence in the first step. |
 | Space | Jump. |
 | R, F, E, Q | The four class abilities, chosen from the class pool. Usable mid-chain. With a sword, mace or dagger, R is Shield Bash while a shield is worn and the weapon's own bash without one (Pommel Strike, Ram, Gouge). |
+| G | Interact with an NPC, door or object, loot the nearest eligible corpse or skin it after looting. Your ally stays selected. |
+| Gamepad X / left trigger | Hold X for the basic chain. Hold the trigger to charge and release it to strike. Disconnecting cancels the hold. |
+| Gamepad D-pad | Use the four slots. Hold a placed slot to aim and release to cast. |
+| Touch Attack / Charge | Hold for the basic chain or charged attack. Releasing Charge strikes. |
 | 1 to 9, 0 (sandbox) | Equip a starter-grade weapon and start the fight again: sword and shield, bow, staff, wand, pair of daggers, two-handed sword, pair of axes, sword alone, one dagger, mace. |
 | Escape | Game menu. |
 
 - **Aim help belongs to the move.** *Exact* lands where the reticle points. *Magnet* marks the enemy nearest the reticle, bends the shot a few degrees to meet it and leads its movement, then flies straight. *Sticky* picks within a wider cone and follows its unit; ally spells use it.
-- **Ground-placed moves** show a ring where the reticle meets the ground while the key is held and cast on release.
+- **Ground-placed moves** show a ring while held and cast on release. Connected clients use the movement predictor for terrain and cover. The zone checks the landing again on release.
 - **Ally spells** go to the ally near the reticle, else to the caster. An ally selected by party frame or party key receives them wherever the caster looks, while in sight and range.
 - **Pace.** No cast bars and no global cooldown. Basic hits fill the class bar; class abilities spend it.
 - **Combos.** An ability cuts short a basic hit's recovery. A finisher or charged hit that lands opens a short window in which the ability slots glow and the next ability is its stronger version.
@@ -106,12 +115,16 @@ While the wheel owns mouse motion, the **same over-the-shoulder camera holds its
 
 **Combos:** selecting a combat action with a quick directional flick may serve as one input in an existing timed, authored combination. Repeated menu uses should be responsive enough to sequence actions, but server authority still decides attack timing, actual struck targets, hit confirmation and legal follow-up windows. Nested or multi-stroke gesture chains may be explored later; the first implementation should reuse the current action graph and avoid inventing a new combo engine.
 
+### Companion controls
+
+Necromancer and Druid companions follow the last enemy you damaged and defend you when there is no valid quarry. The clients discard retired pet commands when loading character bindings and keep the other remaps. List retired binding IDs in `retiredBindings` in the shared input catalog. For choices that only leave the fixed wheel, use `retiredSectors`. Both clients use these lists when importing earlier wheels.
+
 ### Radial wheels as delivered (#653)
 
 Wheels are **off by default**: Settings → **Wheels** → *Radial wheels* turns them on (Atlas `5.2.i653-2`: an option, combined with the locked camera). Two held, rebindable keys open them from free look or focus, never during a strike or guard hold or an aim, nor over an open window:
 
-- **T: fixed wheel.** Eight sectors, north first and clockwise, each chosen in Settings → Wheels (*Fixed wheel: north* … *north-west*) from the action-bar slots 1–20, swing, dodge roll, next target, clear target, interact, trade, the four minion orders and the five emotes. Default: slots 1–4 from north to south-east, then dodge roll, wave, next target and cheer. An empty sector is shown as a dash and does nothing.
-- **K: context wheel.** Only what the current selection supports: a selected NPC offers *Talk / use*, *Trade* when content lists it as a vendor, and *Clear target*; a selected attackable unit offers *Swing*, the learned class abilities that reach a target (Melee or ranged), a Necromancer's *Minions: attack*, *Next target* and *Clear target*; with nothing selected it offers *Next target*, *Talk / use*, a Necromancer's *Minions: follow*, and the wave and cheer emotes. Death opens no wheel.
+- **T opens the fixed wheel.** Pick eight directions in Settings → Wheels, starting at north. West now defaults to interaction. A direction saved for enemy targeting, a manual pet order or a slot outside the current kit stays empty. The other directions keep their places.
+- **K opens the context wheel.** A fighter gets the basic attack, current class slots, roll and interaction. You can also clear a selected ally. A selected NPC offers interaction, trade where available and clear target. Both wheels follow the current weapon and show empowered abilities during an opening.
 
 The wheel appears around the screen centre while the **camera holds still** and a focused target stays focused; relative mouse motion lights the sector it points at (a 24 px dead zone in the centre). **Releasing the key out of the centre runs the lit action** (a quick flick needs no wait). A **tap** of under 250 ms in the centre keeps the wheel open: move toward a sector and **left-click** to run it, or click the centre to close it. **Right click**, a second press of the key, a held release in the centre, a window or menu, lost pointer lock or focus, death and a stun all close it **without an action**. The chosen action runs exactly as its own key would (a slot is used at once, like an action-bar click); the wheel never decides legality, cooldowns, hits or combo windows, and the zone validates every command. Native shows a vendor's wares in the NPC context, so *Trade* opens it there as *Talk* does. Both clients run the same rules: `mmorpg-client-model::pie_menu` and `mouse_owner` (the browser through `mmorpg-wasm`).
 

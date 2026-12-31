@@ -9,11 +9,63 @@
   ],
   "foes": {
     "bandit": {
+      "special_motion": "foe-tend",
       "body": { "humanoid": { "stance": "foe", "height_cm": 180, "gear": { "kind": "club", "length_cm": 95, "thickness_cm": 8 } } },
       "reach_cm": 175,
       "speed_cm_per_second": 320,
       "turn_degrees_per_second": 343.77,
       "cooldown_ms": [1800, 2600],
+      "windup_turn_degrees_per_second": 229.18,
+      "turn_stops_before_cut_ms": 117,
+      "attacks": [
+        { "name": "swing", "motion": "foe-swing", "damage_percent": 100 }
+      ]
+    },
+    "marksman": {
+      "body": { "humanoid": { "stance": "foe", "height_cm": 180, "gear": { "kind": "club", "length_cm": 75, "thickness_cm": 8 } } },
+      "special_motion": "bow-shot",
+      "reach_cm": 175,
+      "speed_cm_per_second": 320,
+      "turn_degrees_per_second": 343.77,
+      "cooldown_ms": [2200, 2900],
+      "windup_turn_degrees_per_second": 229.18,
+      "turn_stops_before_cut_ms": 117,
+      "attacks": [
+        { "name": "swing", "motion": "foe-swing", "damage_percent": 100 }
+      ]
+    },
+    "captain": {
+      "body": { "humanoid": { "stance": "foe", "height_cm": 200, "gear": { "kind": "club", "length_cm": 100, "thickness_cm": 8 } } },
+      "special_motion": "foe-swing",
+      "reach_cm": 198,
+      "speed_cm_per_second": 320,
+      "turn_degrees_per_second": 343.77,
+      "cooldown_ms": [2100, 2800],
+      "windup_turn_degrees_per_second": 229.18,
+      "turn_stops_before_cut_ms": 117,
+      "attacks": [
+        { "name": "swing", "motion": "foe-swing", "damage_percent": 100 }
+      ]
+    },
+    "enforcer": {
+      "body": { "humanoid": { "stance": "foe", "height_cm": 192, "gear": { "kind": "club", "length_cm": 102, "thickness_cm": 8 } } },
+      "special_motion": "foe-smash",
+      "reach_cm": 190,
+      "speed_cm_per_second": 320,
+      "turn_degrees_per_second": 343.77,
+      "cooldown_ms": [2100, 2800],
+      "windup_turn_degrees_per_second": 229.18,
+      "turn_stops_before_cut_ms": 117,
+      "attacks": [
+        { "name": "swing", "motion": "foe-swing", "damage_percent": 100 }
+      ]
+    },
+    "partner": {
+      "body": { "humanoid": { "stance": "foe", "height_cm": 180, "gear": { "kind": "club", "length_cm": 80, "thickness_cm": 8 } } },
+      "reach_cm": 170,
+      "speed_cm_per_second": 250,
+      "turn_degrees_per_second": 343.77,
+      "cooldown_ms": [5000, 5000],
       "windup_turn_degrees_per_second": 229.18,
       "turn_stops_before_cut_ms": 117,
       "attacks": [

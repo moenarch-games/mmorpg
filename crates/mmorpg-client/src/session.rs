@@ -6,7 +6,7 @@ use crate::{
 use mmorpg_client_model::outbox::{
     MovementCommands, MovementInput, MovementOutbox, RESEND_INTERVAL_MS,
 };
-use mmorpg_core::{EntityRef, ZoneCommand, ZoneSnapshot};
+use mmorpg_core::{EntityRef, FightAim, FightInput, ZoneCommand, ZoneSnapshot};
 use mmorpg_protocol::party::PartyRequest;
 use std::{
     sync::Arc,
@@ -56,6 +56,36 @@ pub fn party_link() -> (PartyClient, PartyLink) {
 
 const RESEND_INTERVAL: Duration = Duration::from_millis(RESEND_INTERVAL_MS as u64);
 
+/// A watch update can merge a whole click. Preserve the order and original aim of its
+/// edges, without an unbounded queue if the connection stalls.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct FightEdges {
+    serial: u32,
+    edges: [Option<(FightInput, FightAim)>; 8],
+}
+
+impl FightEdges {
+    pub fn push(&mut self, input: FightInput, aim: FightAim) {
+        self.edges[self.serial as usize % self.edges.len()] = Some((input, aim));
+        self.serial = self.serial.wrapping_add(1);
+    }
+
+    fn since(self, handled: u32) -> impl Iterator<Item = (FightInput, FightAim)> {
+        let count = self.serial.wrapping_sub(handled);
+        // Losing a release must never leave the server chaining or charging.
+        let overflow = count as usize > self.edges.len();
+        let reset = [FightInput::BasicUp, FightInput::Cancel]
+            .into_iter()
+            .filter(move |_| overflow)
+            .map(|edge| (edge, FightAim::default()));
+        reset.chain(
+            (0..if overflow { 0 } else { count }).filter_map(move |offset| {
+                self.edges[handled.wrapping_add(offset) as usize % self.edges.len()]
+            }),
+        )
+    }
+}
+
 /// Latest local input published by the window: held movement plus counted
 /// discrete presses. Each counter (`jumps`, `rolls`, `selections`, `swings`,
 /// `releases`, `ability_uses`, `ability_releases`, `cancels`) makes the session send one command
@@ -63,6 +93,9 @@ const RESEND_INTERVAL: Duration = Duration::from_millis(RESEND_INTERVAL_MS as u6
 /// replay them.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PlayerInput {
+    pub fight: FightEdges,
+    /// Local prediction only. The outbox sends no command for a moving preview.
+    pub placement_aim: Option<FightAim>,
     pub forward: i8,
     pub strafe: i8,
     pub facing: u16,
@@ -146,6 +179,7 @@ pub enum NetworkUpdate {
 /// Commands to send for one input observation, in the order of [`Outgoing::deliver`].
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 struct Outgoing {
+    fight: (FightEdges, u32),
     choose: Option<(u8, u8)>,
     /// The character's durable look (#1374), sent as the session's own edit.
     look: Option<mmorpg_core::Appearance>,
@@ -193,6 +227,11 @@ impl Outgoing {
                 .send_command(ZoneCommand::ReleaseAbility { ability, retired })
                 .await?;
         }
+        for (input, aim) in self.fight.0.since(self.fight.1) {
+            session
+                .send_command(ZoneCommand::Fight { input, aim })
+                .await?;
+        }
         if let Some(command) = self.interaction {
             session.send_command(command).await?;
         }
@@ -208,6 +247,7 @@ impl Outgoing {
 /// outbox's.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 struct Presses {
+    fight: u32,
     selections: u32,
     swings: u32,
     releases: u32,
@@ -220,6 +260,7 @@ struct Presses {
 impl Presses {
     const fn of(input: PlayerInput) -> Self {
         Self {
+            fight: input.fight.serial,
             selections: input.selections,
             swings: input.swings,
             releases: input.releases,
@@ -347,6 +388,7 @@ impl Outbox {
             .movement
             .update(movement_input(input), self.ms(now), self.dead, aimed);
         Outgoing {
+            fight: (input.fight, handled.fight),
             // The heartbeat alone retries the class choice and sends the look.
             choose: None,
             look: None,
@@ -652,7 +694,7 @@ async fn run_connected_session(
                 Err(_) => { session.release_character().await?; return Ok(()); },
             },
             _ = prediction_clock.tick() => {
-                session.step_prediction()?;
+                session.step_prediction(input.borrow().placement_aim)?;
                 None
             },
             snapshot = session.receive_snapshot() => match snapshot {
@@ -796,6 +838,33 @@ mod tests {
             },
             ..Outgoing::default()
         }
+    }
+
+    #[test]
+    fn merged_fight_edges_are_delivered_in_order_once_and_retired_on_resume() {
+        let now = Instant::now();
+        let mut input = PlayerInput::default();
+        let mut outbox = sent(input, now);
+        let aim = FightAim {
+            yaw: 123,
+            pitch: -456,
+        };
+        input.fight.push(FightInput::Hold, FightAim::default());
+        input.fight.push(FightInput::Release, aim);
+        let (edges, handled) = outbox.changes(input, now).fight;
+        assert_eq!(
+            edges.since(handled).collect::<Vec<_>>(),
+            [
+                (FightInput::Hold, FightAim::default()),
+                (FightInput::Release, aim)
+            ]
+        );
+        let (edges, handled) = outbox.changes(input, now).fight;
+        assert_eq!(edges.since(handled).count(), 0);
+        input.fight.push(FightInput::Basic, aim);
+        outbox.resume(input);
+        let (edges, handled) = outbox.changes(input, now).fight;
+        assert_eq!(edges.since(handled).count(), 0);
     }
 
     /// An outbox that has already sent `input` at `now`.

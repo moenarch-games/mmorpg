@@ -52,7 +52,6 @@ pub mod nature;
 pub mod outpost_kit;
 mod props;
 pub mod quality;
-mod quarry;
 pub mod river;
 pub mod settlement_props;
 pub mod structures;
@@ -72,7 +71,7 @@ use geometry::{Affine, Geometry, compose, ry, rz, scale, translate};
 use mmorpg_scenery::{Scenery, TerrainGrid};
 
 pub use batching::Cull;
-pub use props::{DrawnPart, drawn_parts};
+pub use props::{DrawnPart, climbs_up, drawn_parts, prop_frame};
 
 /// Terrain samples are four metres apart.
 pub const TERRAIN_STEP_UNITS: i32 = 400;
@@ -179,7 +178,8 @@ impl Group {
 /// How an animated part moves.
 #[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
 pub enum Motion {
-    /// Windmill sails turn about their hub.
+    /// Windmill sails turn about their hub: the stand-in for the `greyhaven-workings` kit's
+    /// ([`units::UnitFrame::pieces`]), hidden once the client draws that kit.
     Sail { hub: [f64; 3], yaw: f64 },
     /// Cosmetic stream or waterfall foam flowing between authored endpoints.
     Flow {
@@ -190,8 +190,6 @@ pub enum Motion {
     },
     /// A campfire flame flickers and turns.
     Flame { base: [f64; 3], seed: f64 },
-    /// Reeds sway, sheared about the ground.
-    Reed { phase: f64, ground_y: f64 },
     /// A cave roof (#159) stands at `at` (metres) and is cut away while the viewer's feet are
     /// under it: inside the XZ rect `[min, max]` and below its base.
     Roof {
@@ -231,6 +229,9 @@ pub enum Kit {
     /// the world dressing places (#683, [`world_dressing`]); the plain rock boxes with their
     /// worn handholds and the outcrops' collision surfaces are the fallback.
     Crag,
+    /// The `greyhaven-workings` kit over the procedural tents, stockades, graves, docks, mines
+    /// and watchtowers ([`world_dressing`]), which are the fallback.
+    Workings,
 }
 
 /// Which kits a client draws; the static scene hides a drawn kit's fallback.
@@ -245,6 +246,7 @@ pub struct Kits<'a> {
     pub limestone: bool,
     pub climbing: bool,
     pub crag: bool,
+    pub workings: bool,
 }
 
 impl Kits<'_> {
@@ -257,6 +259,7 @@ impl Kits<'_> {
         limestone: true,
         climbing: true,
         crag: true,
+        workings: true,
     };
 
     #[must_use]
@@ -269,6 +272,7 @@ impl Kits<'_> {
             Kit::Limestone => self.limestone,
             Kit::Climbing => self.climbing,
             Kit::Crag => self.crag,
+            Kit::Workings => self.workings,
         }
     }
 }
@@ -352,7 +356,6 @@ impl SceneBuild {
             "props",
             "ground cover",
             "brook",
-            "quarry",
             "batching",
             "cliffs",
             "terrain layers",
@@ -392,7 +395,6 @@ impl SceneBuild {
             }
             4 => {
                 lights::cave_torches(&mut self.batcher, scenery);
-                quarry::build(&mut self.batcher, scenery);
             }
             _ => (self.groups, self.work) = std::mem::take(&mut self.batcher).finish_counted(),
         }
@@ -699,6 +701,7 @@ impl StaticScene {
                     (min[0]..=max[0]).contains(&x) && (min[1]..=max[1]).contains(&z) && y < at[1]
                 }),
                 Motion::Fallback { kit, .. } => !kits.draws(kit),
+                Motion::Sail { .. } => !kits.workings,
                 _ => true,
             })
             .collect()
@@ -719,9 +722,11 @@ fn motion(motion: Motion, t: f64, animate: bool) -> Affine {
             let p = std::array::from_fn::<_, 3, _>(|i| start[i] + (end[i] - start[i]) * f);
             translate(p[0], p[1], p[2])
         }
-        Motion::Sail { hub, yaw } => {
-            compose(&[translate(hub[0], hub[1], hub[2]), ry(yaw), rz(t * 0.45)])
-        }
+        Motion::Sail { hub, yaw } => compose(&[
+            translate(hub[0], hub[1], hub[2]),
+            ry(yaw),
+            rz(t * units::SAIL_RADIANS_PER_SECOND),
+        ]),
         Motion::Flame { base, seed } => {
             let flicker = if animate {
                 [
@@ -737,20 +742,6 @@ fn motion(motion: Motion, t: f64, animate: bool) -> Affine {
                 ry(t * 0.7),
                 scale(flicker[0], flicker[1], flicker[2]),
             ])
-        }
-        Motion::Reed { phase, ground_y } => {
-            let (kx, kz) = if animate {
-                (
-                    0.045 * (t * 1.1 + phase).sin(),
-                    0.035 * (t * 0.83 + phase * 1.7).sin(),
-                )
-            } else {
-                (0., 0.)
-            };
-            Affine {
-                m: [1., kx, 0., 0., 1., 0., 0., kz, 1.],
-                t: [-kx * ground_y, 0., -kz * ground_y],
-            }
         }
     }
 }

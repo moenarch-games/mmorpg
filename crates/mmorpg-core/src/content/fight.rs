@@ -6,8 +6,7 @@
 //! compiled in, read through [`Sources`] so the dev loop reloads an edit, and joined to what only
 //! the game knows: which class a class file belongs to and which catalogue ability a move's
 //! string ID names (`content/abilities/` and `content/fight/moves.json`). Every [`FightKit`] a
-//! fighter can play by (each weapon, with a shield where it takes one, with each class that has
-//! a file and without a class, and the inactive kit for unsupported items) is compiled once at load.
+//! fighter can play by (each weapon, with a shield where it takes one, with every class and without a class, and the inactive kit for unsupported items) is compiled once at load.
 //!
 //! Which fight weapon a fighter holds is the equipped items' alone (#1908): an item names its
 //! [`FightWeapon`] in the item data, and [`FightArms`] is what a fighter's two hands give.
@@ -15,9 +14,11 @@
 //! A zone plays by these rules only when its content binds them
 //! ([`crate::ZoneContent::with_fight_rules`]), so they are part of that content's revision.
 
-use std::sync::LazyLock;
+use std::collections::BTreeMap;
+use std::sync::{LazyLock, Mutex};
 
 use sim_fight::MoveRef;
+use strum::VariantArray;
 
 use crate::content::sources::{self, File, Sources, shape};
 use crate::rng::{FNV1A, fnv1a};
@@ -27,12 +28,13 @@ crate::content_file!(TUNING_PATH, TUNING = "fight/tuning.json");
 crate::content_file!(MOTIONS_PATH, MOTIONS = "fight/motions.json");
 crate::content_file!(FOES_PATH, FOES = "fight/foes.json");
 /// One file per fight weapon, in name order; the stem is the weapon's name.
-const WEAPONS: [(&str, &str); 10] = crate::content_files!(
-    "fight/weapons": "axes", "bow", "dagger", "daggers", "fists", "greatsword", "mace", "staff", "sword", "wand"
+const WEAPONS: [(&str, &str); 13] = crate::content_files!(
+    "fight/weapons": "axes", "bow", "dagger", "daggers", "fists", "greataxe", "greatsword", "mace", "maul", "spear", "staff", "sword", "wand"
 );
 /// One file per class with slots; the stem is [`PlayerClass::name`].
-const CLASSES: [(&str, &str); 3] = crate::content_files!(
-    "fight/classes": "arcanist", "ranger", "warden");
+const CLASSES: [(&str, &str); 7] = crate::content_files!(
+    "fight/classes": "arcanist", "cleric", "druid", "necromancer", "ranger", "rogue", "warden"
+);
 
 /// The class abilities a character fights with (Atlas 5.2.i1896-7).
 pub const SLOTS: usize = sim_fight::SLOTS;
@@ -51,6 +53,16 @@ impl FightWeapon {
             .position(|&(stem, _)| stem == name)
             .and_then(|index| u8::try_from(index).ok())
             .map(Self)
+    }
+
+    /// The fight weapon at `index` among the files in name order.
+    #[must_use]
+    pub const fn from_index(index: u8) -> Option<Self> {
+        if (index as usize) < WEAPONS.len() {
+            Some(Self(index))
+        } else {
+            None
+        }
     }
 
     /// Its place among the files in name order.
@@ -111,8 +123,6 @@ impl FightKit {
 pub struct FightRules {
     /// The tuning every kit shares.
     pub tuning: sim_fight::rules::Tuning,
-    /// The classes with slots, in [`CLASSES`] order.
-    classes: Vec<PlayerClass>,
     /// Per fight weapon, in [`FightWeapon`] order.
     weapons: Vec<WeaponKits>,
     pub(crate) fists: FightWeapon,
@@ -162,7 +172,7 @@ impl FightRules {
     }
 
     /// The kit of `arms` in the hands of `class`: the weapon's moves with the class's slots
-    /// when the class has a file, else without any; for hands without a fight weapon, the kit
+    /// for a classed fighter; for hands without a fight weapon, the kit
     /// for unsupported items. Fists use only their own moves.
     #[must_use]
     pub fn kit(&self, arms: FightArms, class: Option<PlayerClass>) -> &FightKit {
@@ -173,14 +183,47 @@ impl FightRules {
         if weapon == self.fists {
             return &kits.alone[0];
         }
-        let with_class = class
-            .and_then(|class| self.classes.iter().position(|other| *other == class))
-            .map_or(0, |index| index + 1);
+        let with_class = class.map_or(0, |class| usize::from(class.code()) + 1);
         if arms.shield && !kits.shielded.is_empty() {
             &kits.shielded[with_class]
         } else {
             &kits.alone[with_class]
         }
+    }
+
+    // A cooldown or aura can outlive the weapon that started it. Restore
+    // against all kits the class can equip, including shield variants.
+    fn class_kits(&self, class: PlayerClass) -> impl Iterator<Item = &FightKit> {
+        self.weapons
+            .iter()
+            .flat_map(|weapon| weapon.alone.iter().chain(&weapon.shielded))
+            .filter(move |kit| kit.class == Some(class))
+    }
+
+    pub(crate) fn permits_cooldown(&self, class: PlayerClass, cooldown: &crate::Cooldown) -> bool {
+        self.class_kits(class).any(|kit| {
+            kit.kit.slots.iter().enumerate().any(|(index, slot)| {
+                let Ok(slot_id) = u8::try_from(index) else {
+                    return false;
+                };
+                u32::from(cooldown.remaining) <= cooldown_ticks(slot.cooldown_ms)
+                    && kit.ability(MoveRef::Slot {
+                        slot: slot_id,
+                        empowered: false,
+                    }) == Some(cooldown.ability)
+            })
+        })
+    }
+
+    pub(crate) fn permits_aura(&self, class: PlayerClass, id: AbilityId) -> bool {
+        self.class_kits(class).any(|kit| {
+            kit.abilities.iter().any(|&(_, source)| {
+                source == id
+                    || crate::ability_by_id(source).is_some_and(|ability| {
+                        ability.combos.iter().any(|combo| combo.apply == Some(id))
+                    })
+            })
+        })
     }
 
     /// The foe a creature template names (#1916): its body, attacks and what the zone's AI
@@ -190,9 +233,14 @@ impl FightRules {
         self.foes.get(name)
     }
 
+    /// Every foe's name, in name order.
+    pub fn foe_names(&self) -> impl Iterator<Item = &str> {
+        self.foes.names()
+    }
+
     /// The rules' identity for a content fingerprint.
     #[must_use]
-    pub(crate) const fn fingerprint(&self) -> u64 {
+    pub const fn fingerprint(&self) -> u64 {
         self.fingerprint
     }
 }
@@ -307,13 +355,19 @@ pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
     let rules = sim_fight::Rules::from_json(tuning, motions, &weapons, &classes).map_err(named)?;
     let foes_text = sources.text(FOES_PATH, FOES);
     let foes = sim_fight::Foes::from_json(&rules, foes_text).map_err(named)?;
-    let classed = CLASSES
-        .iter()
-        .map(|&(stem, _)| {
-            PlayerClass::from_name(stem)
-                .ok_or_else(|| format!("fight/classes/{stem}.json: {stem} names no class"))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    // Kits are indexed directly by the stable class code after the unclassed kit.
+    let mut classed = PlayerClass::VARIANTS.to_vec();
+    classed.sort_by_key(|class| class.code());
+    for (index, class) in classed.iter().enumerate() {
+        if usize::from(class.code()) != index
+            || !classes.iter().any(|&(stem, _)| stem == class.name())
+        {
+            return Err(format!(
+                "missing fight kit for class {index} ({})",
+                class.name()
+            ));
+        }
+    }
     let fists = FightWeapon::named("fists").ok_or("missing fist moves")?;
     let mut kits = Vec::with_capacity(WEAPONS.len());
     for weapon in FightWeapon::all() {
@@ -350,7 +404,6 @@ pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
     }
     Ok(FightRules {
         tuning: rules.tuning,
-        classes: classed,
         weapons: kits,
         fists,
         unsupported: FightKit {
@@ -414,21 +467,68 @@ pub fn rules() -> &'static FightRules {
     &RULES
 }
 
-/// The sandbox's authored option samples the equipped sword chain and wolf bodies.
+/// The rules a world plays by: the sword chain and the wolf bodies from their sampled takes.
 pub fn authored_rules() -> &'static FightRules {
-    static AUTHORED: LazyLock<FightRules> = LazyLock::new(|| {
-        let mut compiled = rules().clone();
+    static AUTHORED: LazyLock<FightRules> = LazyLock::new(|| sampled(rules().clone(), true));
+    &AUTHORED
+}
+
+/// `compiled` with the wolves' sampled bodies and, when `sword`, the sampled sword chain.
+fn sampled(mut compiled: FightRules, sword: bool) -> FightRules {
+    if sword {
         for weapon in &mut compiled.weapons {
             for kit in weapon.alone.iter_mut().chain(&mut weapon.shielded) {
                 sim_fight::clip::equip_sword(&mut kit.kit);
             }
         }
-        compiled.foes.sample_wolves();
         compiled.fingerprint = fnv1a(compiled.fingerprint, sim_fight::clip::SWORD);
-        compiled.fingerprint = fnv1a(compiled.fingerprint, sim_fight::wolf::SAMPLES);
-        compiled
+    }
+    compiled.foes.sample_wolves();
+    compiled.fingerprint = fnv1a(compiled.fingerprint, sim_fight::wolf::SAMPLES);
+    compiled
+}
+
+/// Every rule file, its path under `content/` and its text as the rules read it now: what an
+/// experiment ([`experiment`]) edits.
+#[must_use]
+pub fn rule_files() -> BTreeMap<String, String> {
+    let sources = sources::active();
+    let single = [
+        (TUNING_PATH, TUNING),
+        (MOTIONS_PATH, MOTIONS),
+        (FOES_PATH, FOES),
+    ]
+    .map(|(path, text)| (path.to_owned(), sources.text(path, text).to_owned()));
+    let dirs = [
+        ("fight/weapons", &WEAPONS[..]),
+        ("fight/classes", &CLASSES[..]),
+    ];
+    let listed = dirs.into_iter().flat_map(|(dir, files)| {
+        let texts = sources.dir(dir, files).into_iter();
+        texts.map(move |(stem, text)| (format!("{dir}/{stem}.json"), text.to_owned()))
     });
-    &AUTHORED
+    single.into_iter().chain(listed).collect()
+}
+
+/// The rules of `files` (all of [`rule_files`], some of them edited), checked by the loader a
+/// build uses. `sampled_sword` plays the sword chain by its sampled take, which carries its own
+/// timing: an experiment that edits that timing plays the posed motions instead.
+///
+/// One set of rules is kept for each distinct experiment, for as long as the process runs: a zone
+/// holds its rules for its whole life. Only a tool runs experiments.
+///
+/// # Errors
+/// What the loader refuses.
+pub fn experiment(
+    files: &BTreeMap<String, String>,
+    sampled_sword: bool,
+) -> Result<&'static FightRules, String> {
+    static KEPT: Mutex<BTreeMap<u64, &'static FightRules>> = Mutex::new(BTreeMap::new());
+    let compiled = sampled(load(Sources::overriding(files))?, sampled_sword);
+    let mut kept = KEPT.lock().map_err(|_| "an experiment failed before")?;
+    Ok(kept
+        .entry(compiled.fingerprint)
+        .or_insert_with(|| Box::leak(Box::new(compiled))))
 }
 
 #[cfg(test)]
@@ -449,8 +549,11 @@ mod tests {
                 "dagger",
                 "daggers",
                 "fists",
+                "greataxe",
                 "greatsword",
                 "mace",
+                "maul",
+                "spear",
                 "staff",
                 "sword",
                 "wand"
@@ -467,14 +570,8 @@ mod tests {
                 assert_eq!(arms.shield, shield && takes);
                 let bare = rules.kit(arms, None);
                 assert!(bare.kit.slots.is_empty());
-                // A class without a file has no slots yet.
-                let rogue = rules.kit(arms, Some(PlayerClass::Rogue));
-                assert!(rogue.kit.slots.is_empty());
-                for class in [
-                    PlayerClass::Warden,
-                    PlayerClass::Ranger,
-                    PlayerClass::Arcanist,
-                ] {
+                use strum::VariantArray;
+                for &class in PlayerClass::VARIANTS {
                     let kit = rules.kit(arms, Some(class));
                     if weapon == rules.fists {
                         assert!(std::ptr::eq(kit, bare));

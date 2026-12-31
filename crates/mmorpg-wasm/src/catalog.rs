@@ -412,7 +412,10 @@ mod tests {
         );
         let json = hosted_catalog_json();
         for secret in ["damage", "health", "swing", "respawn", "position", "wander"] {
-            assert!(!json.contains(secret), "the catalog exposes {secret}");
+            let at = json.find(secret);
+            let around = at.map(|at| json[..at + secret.len()].chars().rev().take(80));
+            let around = around.map(|text| text.collect::<String>().chars().rev().collect());
+            assert_eq!(around, None::<String>, "the catalog exposes {secret}");
         }
     }
 }

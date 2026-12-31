@@ -1,7 +1,5 @@
-# The Warden's shield guard through the hosted runtime (#156). A Warden walks
-# the vale-wolf-hunt route to Timber Wolf 108 and stands facing it with a
-# middle guard: the wolf's middle-height bites are blocked. Guarding high, the
-# wrong lane, lets them through again; lowering the guard is applied.
+# Retired shield lanes cannot block a bite or select a wolf in Greyhaven.
+# The Warden uses the same journey and lane commands as the earlier guard test.
 name = "warden-guard"
 zone = 1
 ticks = 2150
@@ -102,7 +100,7 @@ bot = "warden"
 action = "guard"
 lane = "middle"
 
-# The wrong lane: wolves bite middle.
+# Changing the lane also fails closed.
 [[steps]]
 tick = 1850
 bot = "warden"
@@ -118,8 +116,39 @@ lane = "none"
 [[expect]]
 kind = "event"
 bot = "warden"
-event = "blocked"
+event = "error:not_ready"
+tick = 1471
+
+[[expect]]
+kind = "event"
+bot = "warden"
+event = "error:not_ready"
+tick = 1541
+
+[[expect]]
+kind = "event"
+bot = "warden"
+event = "error:not_ready"
+tick = 1851
+
+[[expect]]
+kind = "event"
+bot = "warden"
+event = "error:not_ready"
+tick = 2051
+
+[[expect]]
+kind = "target"
+bot = "warden"
+entity = "none"
+tick = 1541
+
+[[expect]]
+kind = "event"
+bot = "warden"
+event = "damage_taken"
 entity = "creature:108"
+from_tick = 1541
 by_tick = 1850
 
 [[expect]]
@@ -127,5 +156,5 @@ kind = "event"
 bot = "warden"
 event = "damage_taken"
 entity = "creature:108"
-from_tick = 1828
+from_tick = 1851
 by_tick = 2050

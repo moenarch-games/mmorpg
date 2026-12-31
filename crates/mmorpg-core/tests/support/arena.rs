@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use mmorpg_core::{
     CreatureBehaviour, CreatureFamily, CreatureId, CreatureSpawn, CreatureTemplate,
-    CreatureTemplateId, Npc, NpcId, NpcRole, SpawnGrid, StaticCollider, ZoneAreas, ZoneCommand,
-    ZoneContent, ZoneDefinition,
+    CreatureTemplateId, FightAim, FightInput, Npc, NpcId, NpcRole, SpawnGrid, StaticCollider,
+    ZoneAreas, ZoneCommand, ZoneContent, ZoneDefinition,
 };
 
 pub const WOLF: CreatureTemplateId = CreatureTemplateId::new(1);
@@ -194,7 +194,9 @@ pub fn aim_at(
 /// A player pressing attack at `target` (#517): a swing toward it while it stands within the
 /// player's standing strike reach in its projection (#1249: where the weapon reaches), a step
 /// toward a living one just beyond (within the general melee reach), otherwise nothing,
-/// as a player closes the last step and swings once the target is in front of them.
+/// as a player closes the last step and swings once the target is in front of them. In a zone of
+/// the fresh fighting rules the attack is the basic input, aimed at the target's centre and held
+/// until the target is dead.
 pub fn swing_at(
     zone: &mmorpg_core::ZoneSimulation,
     player: u32,
@@ -202,6 +204,7 @@ pub fn swing_at(
 ) -> Option<ZoneCommand> {
     let (facing, distance) = aim_at(zone, player, target)?;
     let strike = i64::from(strike_reach(zone, player));
+    let fresh = zone.content().fight_rules().is_some();
     let reach = i64::from(mmorpg_core::unit::PLAYER_REACH_UNITS);
     let dead = zone.snapshot_for_player(player).ok().is_some_and(|view| {
         view.entities
@@ -222,6 +225,8 @@ pub fn swing_at(
         // A corpse: no step toward it; one in reach is swung at as before.
         if stepping {
             Some(stand(facing))
+        } else if fresh {
+            fight_at(zone, player, target, FightInput::BasicUp)
         } else {
             (distance <= strike.pow(2)).then_some(ZoneCommand::Swing { facing, aim: None })
         }
@@ -229,9 +234,49 @@ pub fn swing_at(
         Some(walk(facing))
     } else if stepping {
         Some(stand(facing))
+    } else if fresh {
+        fight_at(zone, player, target, FightInput::Basic)
     } else {
         Some(ZoneCommand::Swing { facing, aim: None })
     }
+}
+
+/// Lets go of the basic attack [`swing_at`] holds under the fresh fighting rules, as before a
+/// weapon is put away.
+pub fn let_go() -> ZoneCommand {
+    ZoneCommand::Fight {
+        input: FightInput::BasicUp,
+        aim: FightAim::default(),
+    }
+}
+
+/// Class slot `slot` of the fresh fighting rules, aimed at `target` as [`fight_at`] aims.
+pub fn slot_at(
+    zone: &mmorpg_core::ZoneSimulation,
+    player: u32,
+    target: mmorpg_core::EntityRef,
+    slot: u8,
+) -> Option<ZoneCommand> {
+    fight_at(zone, player, target, FightInput::Ability(slot))
+}
+
+/// `input` of the fresh fighting rules, aimed from `player`'s centre at `target`'s in the player's
+/// projection; `None` while either is out of view.
+pub fn fight_at(
+    zone: &mmorpg_core::ZoneSimulation,
+    player: u32,
+    target: mmorpg_core::EntityRef,
+    input: FightInput,
+) -> Option<ZoneCommand> {
+    let view = zone.snapshot_for_player(player).ok()?;
+    let at = |entity: mmorpg_core::EntityRef| {
+        let mut units = view.entities.iter();
+        units
+            .find(|unit| unit.entity() == entity)
+            .map(|unit| unit.position)
+    };
+    let aim = FightAim::between(at(mmorpg_core::EntityRef::Player(player))?, at(target)?)?;
+    Some(ZoneCommand::Fight { input, aim })
 }
 
 /// The shortest reach of `player`'s standing chain strikes with its projected weapon family, a

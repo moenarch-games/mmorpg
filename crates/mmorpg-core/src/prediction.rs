@@ -55,6 +55,7 @@ impl PredictedStrike {
 /// A client's prediction of its own body (#680).
 pub struct MovementPredictor {
     zone: ZoneSimulation,
+    placement: Option<(i32, i32)>,
     sequence: u32,
 }
 
@@ -68,7 +69,26 @@ impl MovementPredictor {
         // Movement prediction draws nothing, so it needs no world seed (#1111).
         let mut zone = ZoneSimulation::without_creatures_in(zone_id, content, 0, false)?;
         zone.add_player(PLAYER)?;
-        Ok(Self { zone, sequence: 0 })
+        Ok(Self {
+            zone,
+            placement: None,
+            sequence: 0,
+        })
+    }
+
+    /// Remember only the currently held move's geometry across movement replay.
+    pub fn observe_placement(&mut self, snapshot: &crate::ZoneSnapshot) {
+        self.placement = snapshot.held_placement();
+    }
+
+    /// The ground ring in zone units and the number of physics rays used. This
+    /// private world sees static cover and platforms, never other players' bodies.
+    #[must_use]
+    pub fn placement_preview(&self, aim: crate::FightAim) -> Option<([i32; 3], i32, u8)> {
+        let (reach, radius) = self.placement?;
+        let from = self.zone.launch_point(EntityRef::Player(PLAYER)).ok()?;
+        let (point, rays) = self.zone.fight_ground(PLAYER, from, aim, reach);
+        Some((crate::physics::to_units(point), radius, rays))
     }
 
     /// Starts again from the zone's projection at `tick`: the own body's centre (units), its

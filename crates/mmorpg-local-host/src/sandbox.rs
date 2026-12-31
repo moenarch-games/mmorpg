@@ -17,7 +17,7 @@
 
 use mmorpg_core::{
     CharacterLocation, CharacterRecord, CreatureTemplateId, Equipment, EquipmentSlot, ItemId,
-    PLAYER_HALF_EXTENTS_UNITS, PlayerId, ZoneCommand, ZoneSimulation,
+    PLAYER_HALF_EXTENTS_UNITS, ZoneSimulation,
 };
 use mmorpg_fight_bot::{Bot, Skill};
 use mmorpg_greyhaven::sandbox::{self, Opponent};
@@ -52,8 +52,7 @@ pub enum Behaviour {
     /// Stands where it starts: a dummy that fights back only when it is a creature.
     #[default]
     Idle,
-    /// Fights back: under the fresh rules through the one bot brain ([`Fight::partner_bot`],
-    /// #1906), under the earlier ones it closes in, circles and swings ([`spar`]).
+    /// Fights back through the same brain as the fight lab ([`Fight::partner_bot`]).
     Spar,
 }
 
@@ -144,11 +143,10 @@ pub struct PartnerDto {
 pub struct Fight {
     pub opponents: Vec<OpponentDto>,
     pub partner: Option<PartnerDto>,
-    /// Whether the fight plays by the fresh fighting rules (#1896, Atlas 5.2.i1896): absent
-    /// keeps the rules the world plays by.
+    /// Retained to identify the rules of an exported recording. Always true for live play.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fresh: bool,
-    /// Use the authored sword and wolf motions in the fresh sandbox.
+    /// Retained for procedural recordings. Live fights use authored motions.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub authored: bool,
     /// A main-hand catalog item the trainee fights the fight with (#1908), in place of the one
@@ -169,12 +167,26 @@ pub struct Fight {
 }
 
 impl Fight {
+    /// Start a playable session on the sampled motions. Recordings without the flags
+    /// retain the rule set and motion data that produced their original commands.
+    pub(crate) fn training() -> Self {
+        Self::default().for_play()
+    }
+
+    /// Imported setups keep their equipment and opponents. Only a recording can
+    /// request playback with its original rules, through [`Self::content`].
+    pub(crate) fn for_play(mut self) -> Self {
+        self.fresh = true;
+        self.authored = true;
+        self
+    }
+
     /// Parses and checks a fight: its opponents build a valid sandbox and its partner a valid
     /// character.
     pub fn parse(json: &str) -> Result<Self, String> {
         let fight: Self = serde_json::from_str(json).map_err(|error| format!("fight: {error}"))?;
         fight.check()?;
-        Ok(fight)
+        Ok(fight.for_play())
     }
 
     pub fn check(&self) -> Result<(), String> {
@@ -239,9 +251,7 @@ impl Fight {
         Ok(record)
     }
 
-    /// The bot that plays the sparring partner (#1906): under the fresh rules a partner that
-    /// spars fights through the one brain, with its dice from the fight's `seed`. `None` for a
-    /// partner that stands idle, and under the earlier rules, where [`spar`] moves it.
+    /// The sparring partner's brain, with its dice from the fight seed. Idle partners have none.
     #[must_use]
     pub fn partner_bot(&self, seed: u64) -> Option<Bot> {
         let partner = self.partner.as_ref().filter(|_| self.fresh)?;
@@ -405,78 +415,6 @@ pub fn partner_record(partner: &PartnerDto) -> Result<CharacterRecord, LocalZone
     Ok(record)
 }
 
-/// Ticks between the partner's decisions.
-const DECIDE_TICKS: u64 = 6;
-/// It swings this often while within reach.
-const SWING_TICKS: u64 = 48;
-/// It circles one way this long, then the other.
-const CIRCLE_TICKS: u64 = 90;
-
-/// The partner's commands this tick, sparring with `foe` (#1783): it draws, closes in to its
-/// weapon's standing reach (`FamilyMelee::step_in_units`, as the scenario bots step in), circles
-/// there and swings. Deterministic: it reads only the zone and its tick.
-#[must_use]
-pub fn spar(zone: &ZoneSimulation, partner: PlayerId, foe: PlayerId) -> Vec<ZoneCommand> {
-    let tick = zone.current_tick();
-    if !tick.is_multiple_of(DECIDE_TICKS) {
-        return Vec::new();
-    }
-    let (Some((me, _)), Some((them, _))) = (zone.player_motion(partner), zone.player_motion(foe))
-    else {
-        return Vec::new();
-    };
-    if zone.player_is_alive(partner) != Some(true) {
-        return Vec::new();
-    }
-    let still = ZoneCommand::Move {
-        forward: 0,
-        strafe: 0,
-        facing: 0,
-    };
-    if zone.player_is_alive(foe) != Some(true) {
-        return vec![still];
-    }
-    // Units are centimetres; the exact positions are already in them.
-    let (dx, dz) = ((them[0] - me[0]) as i32, (them[2] - me[2]) as i32);
-    let Some(facing) = mmorpg_core::trig::yaw_from_vector(dx, dz) else {
-        return vec![still];
-    };
-    let mut commands = Vec::new();
-    if tick == DECIDE_TICKS {
-        commands.push(ZoneCommand::SetWeaponDrawn(true));
-    }
-    // Within its weapon's reach: a fixed 2.2 m left a sword's swings short (#1789).
-    let reach = mmorpg_core::FamilyMelee::of(
-        zone.player_weapon_family(partner)
-            .unwrap_or(mmorpg_core::WeaponFamily::Unarmed),
-    )
-    .step_in_units();
-    let close = i64::from(dx) * i64::from(dx) + i64::from(dz) * i64::from(dz)
-        <= i64::from(reach) * i64::from(reach);
-    if close {
-        let strafe = if (tick / CIRCLE_TICKS).is_multiple_of(2) {
-            1
-        } else {
-            -1
-        };
-        commands.push(ZoneCommand::Move {
-            forward: 0,
-            strafe,
-            facing,
-        });
-        if tick.is_multiple_of(SWING_TICKS) {
-            commands.push(ZoneCommand::Swing { facing, aim: None });
-        }
-    } else {
-        commands.push(ZoneCommand::Move {
-            forward: 1,
-            strafe: 0,
-            facing,
-        });
-    }
-    commands
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -558,9 +496,12 @@ mod tests {
             armed(r#","mainHand":68"#),
             (pair, Some("daggers"), false, true)
         );
-        // The Militia Spear (23) has no moves yet: the hands hold no fight weapon.
+        // The spear uses both hands for its moves, even with a buckler equipped.
         let spear = [Some(23), Some(66)];
-        assert_eq!(armed(r#","mainHand":23"#), (spear, None, false, false));
+        assert_eq!(
+            armed(r#","mainHand":23"#),
+            (spear, Some("spear"), false, false)
+        );
         // The Pine Buckler (5) is no main hand, the spear no off hand, and no shield goes
         // beside a pair.
         for refused in [
@@ -604,10 +545,10 @@ mod tests {
         assert!(!serde_json::to_string(&own).unwrap().contains("Hand"));
     }
 
-    /// The page's picker (#1908): the sandbox's ten kits as items, every catalog item with a
+    /// The page's picker (#1908): the sandbox's kits as items, every catalog item with a
     /// fight weapon, and the shields.
     #[test]
-    fn the_picker_offers_the_ten_kits_as_items() {
+    fn the_picker_offers_the_fight_kits_as_items() {
         mmorpg_greyhaven::install();
         let items = fight_items();
         let kits: Vec<_> = items["kits"]
@@ -635,13 +576,15 @@ mod tests {
                 ("Sword", 62, 0),
                 ("Dagger", 2, 0),
                 ("Mace", 64, 0),
+                ("Spear", 23, 0),
+                ("Maul", 32, 0),
+                ("Great axe", 34, 0),
             ]
         );
         let weapons = items["weapons"].as_array().unwrap();
         assert!(weapons.iter().all(|item| item["weapon"].is_string()));
-        // No spear, maul, great hammer or great axe: their moves do not exist yet.
-        for without in [23, 26, 30, 32, 33, 34] {
-            assert!(weapons.iter().all(|item| item["id"] != without));
+        for supported in [23, 26, 30, 32, 33, 34] {
+            assert!(weapons.iter().any(|item| item["id"] == supported));
         }
         let shields: Vec<_> = items["shields"]
             .as_array()

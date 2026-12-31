@@ -62,7 +62,7 @@ pub struct EntityFlags {
     pub evading: bool,
     /// Its own target is the viewer.
     pub targets_viewer: bool,
-    /// Remaining rewards on a corpse owned by this viewer. Range is checked on claim.
+    /// Remaining rewards or, for a nearby four-slot fighter, an available skin. The zone rechecks each claim.
     pub lootable: bool,
     /// A player climbing or mantling (#490), whose facing then faces the wall, or rolling (#516).
     pub traversal: crate::TraversalView,
@@ -147,8 +147,8 @@ pub struct GuardView {
 /// The viewer's own exact unit state.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ViewerState {
-    /// Trainer technique masks in apprenticeship::TECHNIQUES order: locked, exercise-only.
-    pub trainer_access: [u8; 2],
+    /// Present only in a zone running the four-slot combat rules.
+    pub fight: Option<crate::FightBar>,
     pub training: Option<crate::training::TrainingView>,
     /// The connected isolated claim of the selected target, provided by the hosted adapter.
     pub claimed_encounter: Option<crate::ClaimedEncounterId>,
@@ -252,8 +252,8 @@ pub struct ProjectionWork {
     /// Looks listed for the appearance sheet (#1371): one per projected player with a class,
     /// read from the entity records already built, never the zone population.
     pub looks_listed: usize,
-    /// Trainer technique availability checks for this viewer only.
-    pub techniques_checked: usize,
+    /// Public fighter poses built after the interest and priority caps.
+    pub fight_poses_built: usize,
 }
 
 /// What the projections of one publication round share (#1883): every unit's record, its look
@@ -328,7 +328,7 @@ pub struct PlayerLook {
 }
 
 /// A projection addressed to `viewer_id`. Entities are in priority order: the
-/// viewer first, its target next when visible, then ascending
+/// viewer first, a nearby loot claim under four-slot rules, its visible target, then ascending
 /// `(squared XZ distance, kind, id)`, at most [`MAX_VISIBLE_ENTITIES`] records.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ZoneSnapshot {
@@ -357,13 +357,16 @@ pub struct ZoneSnapshot {
     /// Quest log, turned-in quests and NPC markers; like the bag, absent only on a client
     /// that has not received its sheet yet.
     pub quests: Option<crate::QuestSheet>,
-    /// Complete eligible selected corpse sheet.
+    /// Complete eligible corpse sheet. Four-slot fighters keep their ally target.
     pub loot: Option<crate::LootView>,
     /// Feedback the viewer received this tick.
     pub events: Vec<ZoneEvent>,
     /// Chat lines the viewer heard this tick, in delivery order.
     pub chat: Vec<crate::ChatLine>,
     pub entities: Vec<EntitySnapshot>,
+    /// Visible fighters in entity priority order.
+    pub fight_poses: Vec<crate::FightPose>,
+    pub foe_poses: Vec<crate::FoePose>,
     /// Every content door's state, in door-ID order (#158).
     pub doors: Vec<crate::DoorView>,
     /// Projectiles within the interest radius, nearest first (#286).
@@ -602,13 +605,66 @@ impl ZoneSimulation {
                 entities.push(entity);
             }
         }
+        // A corpse is an interaction, never a combat target. Reserve the second
+        // entity for the sheet so even a crowded datagram includes its owner.
+        let loot = if self.content.fight_rules().is_some() {
+            let at = [center.x, center.y, center.z];
+            let mut nearest = None;
+            for (index, entity) in entities.iter_mut().enumerate() {
+                let EntityRef::Creature(id) = entity.entity() else {
+                    continue;
+                };
+                if !entity.flags.dead || entity.flags.tapped_by_other {
+                    continue;
+                }
+                let in_reach =
+                    crate::reach::within_sphere(at, entity.position, crate::LOOT_REACH_UNITS);
+                let claim = if in_reach && entity.flags.lootable {
+                    self.loot_view_for(player_id, id)?
+                } else {
+                    None
+                };
+                if let Some(view) = claim {
+                    let distance: i64 = at
+                        .into_iter()
+                        .zip(entity.position)
+                        .map(|(a, b)| (i64::from(a) - i64::from(b)).pow(2))
+                        .sum();
+                    let key = (distance, id);
+                    if nearest.is_none_or(|(best, _, _)| key < best) {
+                        nearest = Some((key, index, view));
+                    }
+                } else if in_reach {
+                    // In this mode a corpse without a reward sheet can still be harvested.
+                    entity.flags.lootable = !self.gathering.skinned.contains(&id)
+                        && self
+                            .creatures
+                            .get(&id)
+                            .is_some_and(|c| c.corpse_open_to(player_id))
+                        && self
+                            .content
+                            .creature_template(crate::CreatureTemplateId::new(entity.appearance))
+                            .is_some_and(|t| !crate::skin_yield(t.family).is_empty());
+                }
+            }
+            nearest.map(|(_, index, view)| {
+                entities[1..=index].rotate_right(1);
+                view
+            })
+        } else if let Some(EntityRef::Creature(id)) = viewer.target {
+            self.loot_view_for(player_id, id)?
+        } else {
+            None
+        };
+        let fight_poses = self.fight_poses(&entities);
+        let foe_poses = self.foe_poses(&entities);
         let mut work = ProjectionWork {
             positions_read,
             units_ranked,
             entity_records_built,
             sheets_built: 0,
             looks_listed: 0,
-            techniques_checked: 0,
+            fight_poses_built: fight_poses.len() + foe_poses.len(),
         };
         // The face detail (#1372) of the viewer and its nearest players only, in priority order.
         for look in looks.iter_mut().skip(crate::MAX_FACE_DETAILS) {
@@ -682,7 +738,7 @@ impl ZoneSimulation {
                 tick: self.tick,
                 viewer: ViewerState {
                     claimed_encounter: None,
-                    trainer_access: self.trainer_view(player_id, &mut work.techniques_checked),
+                    fight: self.fight_bar(viewer),
                     training: self
                         .training_eligible(
                             player_id,
@@ -777,12 +833,11 @@ impl ZoneSimulation {
                         viewer.level,
                     )
                 }),
-                loot: match viewer.target {
-                    Some(EntityRef::Creature(id)) => self.loot_view_for(player_id, id)?,
-                    _ => None,
-                },
+                loot,
                 events,
                 chat: viewer.chat.clone(),
+                fight_poses,
+                foe_poses,
                 entities,
                 doors: if build_world {
                     views.doors.clone()

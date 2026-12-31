@@ -235,7 +235,7 @@ fn thrown_bombs_rest_with_a_fuse_and_burst_into_a_glow() {
 }
 
 #[test]
-fn props_stand_as_their_pieces_and_debris_flies_with_a_powder_flash() {
+fn props_and_their_debris_are_the_workings_pieces_with_a_powder_flash() {
     let mut scene = scene();
     let at = scene.snapshot.entities[0].position;
     scene.snapshot.entities.push(EntitySnapshot {
@@ -260,22 +260,31 @@ fn props_stand_as_their_pieces_and_debris_flies_with_a_powder_flash() {
         rotation: [0, 0, 0, 32_767],
         age: 2,
     }];
+    let crate_id = EntityRef::Creature(mmorpg_core::CreatureId::new(900));
+    // Until the client draws the kit, each piece stands as its plain box.
+    let boxes = frame(&mut scene, 1.);
+    assert!(boxes.pieces.is_empty());
+    assert_eq!(body(&boxes, crate_id).len(), 1);
+    assert!(boxes.draws.iter().any(|draw| draw.id == "debris-4-piece"));
+
+    scene.presenter.set_workings(true);
+    let drawn = |scene: &mut Scene| -> Vec<&'static str> {
+        let frame = frame(scene, 1.);
+        // Its body is what a click lands on.
+        let shell = body(&frame, crate_id);
+        assert!(shell.len() == 1 && shell[0].0.ends_with("-shell"));
+        frame.pieces.iter().map(|piece| piece.entry.key()).collect()
+    };
+    let keys = drawn(&mut scene);
+    assert!(keys.contains(&"greyhaven-workings.kit.crate"));
+    assert!(keys.contains(&"greyhaven-workings.kit.powder-barrel-stave"));
+    let hit = scene.snapshot.entities.len() - 1;
+    scene.snapshot.entities[hit].health_percent = 40;
+    assert!(drawn(&mut scene).contains(&"greyhaven-workings.kit.crate-cracked"));
+
     let frame = frame(&mut scene, 1.);
-    let crate_body = body(
-        &frame,
-        EntityRef::Creature(mmorpg_core::CreatureId::new(900)),
-    );
-    assert_eq!(
-        crate_body
-            .iter()
-            .filter(|(id, _)| id.contains("-piece-"))
-            .count(),
-        6,
-        "a crate is its six panels"
-    );
-    for id in ["debris-4-piece", "debris-4-flash"] {
-        assert!(frame.draws.iter().any(|draw| draw.id == id), "{id}");
-    }
+    assert!(!frame.draws.iter().any(|draw| draw.id == "debris-4-piece"));
+    assert!(frame.draws.iter().any(|draw| draw.id == "debris-4-flash"));
 }
 
 #[test]
@@ -288,7 +297,7 @@ fn the_mill_hoist_is_drawn_where_its_schedule_puts_it() {
         let top = frame
             .draws
             .iter()
-            .find(|d| d.id == "platform-1-top")
+            .find(|d| d.id == "platform-1")
             .expect("the hoist is drawn");
         top.model[13]
     };
@@ -1195,6 +1204,9 @@ fn bundle_strikes_burst_where_the_blade_landed_and_go_when_their_clip_ends() {
     scene.presenter.push(&scene.snapshot, 0.);
     frame(&mut scene, 0.);
     scene.snapshot.tick += 1;
+    // Without the viewer's own pose its blade leaves no surface mark, whose fragments would
+    // stand in for the burst.
+    scene.snapshot.fight_poses.clear();
     let viewer = EntityRef::Player(1);
     let contact = mmorpg_core::TICK_HZ / 5;
     scene.snapshot.events = vec![

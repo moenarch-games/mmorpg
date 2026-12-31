@@ -124,6 +124,7 @@ export class WorldInteraction {
   constructor(private readonly host: InteractionHost) {}
 
   get pointerOwner(): PointerOwner { return this.#pointerOwner; }
+  get wheelOpen(): boolean { return this.#mouse.owner() === "wheel"; }
   get aiming(): boolean { return this.#mouse.owner() === "aim"; }
 
   /** Resets transient targeting when the view changes worlds. */
@@ -570,6 +571,9 @@ export class WorldInteraction {
         this.host.queue(() => command);
         return;
       }
+      case "loot":
+        if (!this.host.loot.open) { this.host.loot.toggle(); }
+        return;
       case "talk":
         this.#talkTo(press.npc, press.selected);
         return;

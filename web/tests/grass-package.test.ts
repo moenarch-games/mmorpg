@@ -125,12 +125,14 @@ describe("Greyhaven accepted grass package", () => {
       await expect(buildGrassPackage(checkout!, scratch)).rejects.toThrow();
       await writeFile(path.join(scratch, "source.json"), await readFile(path.join(directory, "source.json")));
       const fractional = record(await json("accepted.instances.json"));
-      const first = record(instances(fractional)[0]);
+      // Only retained tufts reach the centimetre conversion. Keep the mask coordinates fixed.
+      const keptId = record(instances(selected)[0]).id;
+      const first = record(instances(fractional).find((value) => record(value).id === keptId));
       const position = first.positionMicro;
       if (!Array.isArray(position)) {
         throw new Error("Missing accepted position");
       }
-      position[0] = Number(position[0]) + 1;
+      position[1] = Number(position[1]) + 1;
       await writeFile(path.join(scratch, "accepted.instances.json"), JSON.stringify(fractional));
       await expect(buildGrassPackage(checkout!, scratch)).rejects.toThrow("saved grass positions must lower exactly");
       expect(await readFile(path.join(scratch, "selected.instances.json"))).toEqual(await readFile(path.join(directory, "selected.instances.json")));

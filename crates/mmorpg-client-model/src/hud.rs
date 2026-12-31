@@ -7,7 +7,7 @@
 use mmorpg_core::{
     ABILITY_CATALOG, Ability, AbilityId, AbilityRange, AbilityUser, AuraKind, AuraView, CastView,
     ComboCondition, Cooldown, EntityRef, PlayerClass, ResourceKind, ResourceView, TICK_HZ,
-    ViewerState, ZoneContent, ZoneSnapshot, ability_by_id, trig, unit,
+    ViewerState, ZoneSnapshot, ability_by_id, trig, unit,
 };
 
 /// At most this many abilities sit on the action bar: two rows, the second reached with Shift
@@ -71,8 +71,6 @@ pub struct SlotState {
     pub learned: bool,
     /// Level at which the class learns the ability.
     pub unlock_level: u8,
-    pub lesson: Option<mmorpg_core::QuestId>,
-    pub exercise: bool,
     /// The class resource is below the cost.
     pub resource_short: bool,
     /// The target is known and farther than the ability reaches.
@@ -199,12 +197,10 @@ pub fn slot_cooldown(
     }
 }
 
-/// Whether the zone has unlocked this slot or lent it for its current exercise.
+/// The level requirement is the only unlock condition for a class slot.
 #[must_use]
 pub fn usable(ability: &Ability, viewer: &ViewerState) -> bool {
     viewer.level >= ability.level
-        && mmorpg_core::apprenticeship::trainer(ability.id)
-            .is_none_or(|(bit, _)| viewer.trainer_access[0] & bit == 0)
 }
 
 /// What the slot holding `ability` shows; `distance` is [`target_distance`].
@@ -221,13 +217,9 @@ pub fn slot_state(
         AbilityRange::Friendly(_) => None,
         range => range.reach(),
     };
-    let lesson = mmorpg_core::apprenticeship::trainer(ability.id)
-        .filter(|(bit, _)| (viewer.trainer_access[0] | viewer.trainer_access[1]) & bit != 0);
     SlotState {
         ability: ability.id.get(),
         learned: usable(ability, viewer),
-        lesson: lesson.map(|(_, quest)| quest),
-        exercise: lesson.is_some_and(|(bit, _)| viewer.trainer_access[1] & bit != 0),
         unlock_level: ability.level,
         resource_short: viewer
             .resource
@@ -246,68 +238,29 @@ pub fn slot_state(
     }
 }
 
-/// What a slot says about learning its ability (#1231): the badge under its name, and the
-/// lesson that teaches a trainer's technique.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SlotLabels {
-    /// `Practice` while the technique is exercise-only, empty once learned, `Trainer` for a
-    /// locked technique with a lesson, else `Lv 4`.
-    pub badge: String,
-    /// `Learn Cleave with Marshal Hode (level 4)`, or `Practice …` while exercise-only.
-    pub lesson: Option<String>,
-}
-
-/// The learning labels of `slot`; the lesson's quest and trainer come from `content`.
+/// The level badge under an unavailable ability.
 #[must_use]
-pub fn slot_labels(slot: &SlotState, content: &ZoneContent) -> SlotLabels {
-    let lesson = slot
-        .lesson
-        .and_then(|quest| content.quest(quest))
-        .map(|quest| {
-            let trainer = content
-                .npc(quest.giver)
-                .map_or("the trainer", |npc| npc.name.as_str());
-            let verb = if slot.exercise { "Practice" } else { "Learn" };
-            format!(
-                "{verb} {} with {trainer} (level {})",
-                quest.name, slot.unlock_level
-            )
-        });
-    let badge = if slot.exercise {
-        "Practice".to_owned()
-    } else if slot.learned {
+pub fn slot_badge(slot: &SlotState) -> String {
+    if slot.learned {
         String::new()
-    } else if lesson.is_some() {
-        "Trainer".to_owned()
     } else {
         format!("Lv {}", slot.unlock_level)
-    };
-    SlotLabels { badge, lesson }
+    }
 }
 
 /// The tooltip's one plain-language availability line for `slot` (#1647, Atlas `5.2.i1647`),
 /// the same in both clients, or `None` while nothing in the projection holds the ability back.
 ///
-/// One reason is chosen, the first of: the trainer or unlock guidance of a locked slot (its
-/// [`SlotLabels::lesson`], else `Unlocks at level 6`); a stagger or fall holding every action;
+/// The first reason wins. Check the unlock level, a stagger or fall holding every action,
 /// the ability's own cooldown (`Ready in 3 seconds`); a short class resource (`Not enough
 /// Rage`, `resource` naming the viewer's); a selection the ability would aim at but cannot
 /// reach (`Target out of range`). The global cooldown only dims the slot. These are hints read
 /// from the projection: the zone still answers every use, and a slot without a selection says
 /// nothing about targets, since an ability may aim forward or land on its caster.
 #[must_use]
-pub fn availability_line(
-    slot: &SlotState,
-    labels: &SlotLabels,
-    resource: Option<ResourceKind>,
-) -> Option<String> {
+pub fn availability_line(slot: &SlotState, resource: Option<ResourceKind>) -> Option<String> {
     if !slot.learned {
-        return Some(
-            labels
-                .lesson
-                .clone()
-                .unwrap_or_else(|| format!("Unlocks at level {}", slot.unlock_level)),
-        );
+        return Some(format!("Unlocks at level {}", slot.unlock_level));
     }
     if slot.held {
         return Some("Regaining balance".to_owned());
@@ -376,7 +329,7 @@ pub fn cast_bar(cast: CastView) -> CastBar {
 pub struct CombatHud {
     pub resource: Option<ResourceView>,
     pub cast: Option<CastBar>,
-    /// The projected class kit in catalog order; empty without a class.
+    /// The projected slots in input order. Empty without a class.
     pub slots: Vec<SlotState>,
     pub dead: bool,
 }
@@ -385,6 +338,36 @@ impl CombatHud {
     #[must_use]
     pub fn from_projection(snapshot: &ZoneSnapshot) -> Self {
         let viewer = &snapshot.viewer;
+        if let Some(fight) = snapshot.fight_view() {
+            let slots = fight
+                .slots
+                .iter()
+                .map(|slot| {
+                    let empowered = slot.empowered.filter(|_| fight.opening > 0);
+                    SlotState {
+                        ability: empowered.unwrap_or(slot.ability).get(),
+                        learned: true,
+                        unlock_level: 1,
+                        resource_short: fight.bar[0] < slot.cost,
+                        out_of_range: false,
+                        casting: false,
+                        held: viewer.hold.is_some(),
+                        cooldown: (slot.cooldown > 0).then_some(SlotCooldown {
+                            kind: CooldownKind::Ability,
+                            remaining: slot.cooldown,
+                            total: slot.cooldown_total,
+                        }),
+                        combo_ready: empowered.is_some(),
+                    }
+                })
+                .collect();
+            return Self {
+                resource: viewer.resource,
+                cast: None,
+                slots,
+                dead: viewer.dead,
+            };
+        }
         let distance = target_distance(snapshot);
         // Each slot counts the selection only where the zone would aim at it (#884).
         let slots = viewer
@@ -969,17 +952,12 @@ mod tests {
     }
 
     #[test]
-    fn slot_labels_name_the_lesson_that_teaches_a_technique() {
-        let content = mmorpg_greyhaven::greyhaven_vale::content();
-        let (cleave, wardens_oath) = mmorpg_core::apprenticeship::TECHNIQUES[5];
-        let quest = content.quest(wardens_oath).unwrap();
-        let trainer = &content.npc(quest.giver).unwrap().name;
+    fn trainer_techniques_now_show_only_the_unlock_level() {
+        let cleave = mmorpg_core::ability::ids::CLEAVE;
         let slot = SlotState {
             ability: cleave.get(),
             learned: false,
             unlock_level: 4,
-            lesson: Some(wardens_oath),
-            exercise: false,
             resource_short: false,
             out_of_range: false,
             casting: false,
@@ -987,32 +965,14 @@ mod tests {
             cooldown: None,
             combo_ready: false,
         };
-        let labels = slot_labels(&slot, &content);
-        assert_eq!(labels.badge, "Trainer");
+        assert_eq!(slot_badge(&slot), "Lv 4");
         assert_eq!(
-            labels.lesson.as_deref(),
-            Some(format!("Learn {} with {trainer} (level 4)", quest.name).as_str())
-        );
-        let practice = slot_labels(
-            &SlotState {
-                exercise: true,
+            slot_badge(&SlotState {
+                learned: true,
                 ..slot
-            },
-            &content,
+            }),
+            ""
         );
-        assert_eq!(practice.badge, "Practice");
-        assert!(practice.lesson.unwrap().starts_with("Practice "));
-        let plain = SlotState {
-            lesson: None,
-            ..slot
-        };
-        assert_eq!(slot_labels(&plain, &content).badge, "Lv 4");
-        assert_eq!(slot_labels(&plain, &content).lesson, None);
-        let learned = SlotState {
-            learned: true,
-            ..plain
-        };
-        assert_eq!(slot_labels(&learned, &content).badge, "");
     }
 
     /// The availability line `ability` shows for `viewer`, `cooldowns` and the target `distance`.
@@ -1022,13 +982,8 @@ mod tests {
         cooldowns: &[Cooldown],
         distance: Option<f64>,
     ) -> Option<String> {
-        let content = mmorpg_greyhaven::greyhaven_vale::content();
         let slot = slot_state(ability, viewer, cooldowns, distance);
-        availability_line(
-            &slot,
-            &slot_labels(&slot, &content),
-            viewer.resource.map(|resource| resource.kind),
-        )
+        availability_line(&slot, viewer.resource.map(|resource| resource.kind))
     }
 
     #[test]
@@ -1131,15 +1086,12 @@ mod tests {
     }
 
     #[test]
-    fn a_locked_slot_keeps_its_trainer_and_unlock_guidance() {
-        let content = mmorpg_greyhaven::greyhaven_vale::content();
-        let (cleave, wardens_oath) = mmorpg_core::apprenticeship::TECHNIQUES[5];
+    fn a_locked_slot_shows_its_level_before_other_reasons() {
+        let cleave = mmorpg_core::ability::ids::CLEAVE;
         let slot = SlotState {
             ability: cleave.get(),
             learned: false,
             unlock_level: 4,
-            lesson: Some(wardens_oath),
-            exercise: false,
             resource_short: true,
             out_of_range: true,
             casting: false,
@@ -1147,17 +1099,8 @@ mod tests {
             cooldown: None,
             combo_ready: false,
         };
-        let labels = slot_labels(&slot, &content);
         assert_eq!(
-            availability_line(&slot, &labels, Some(ResourceKind::Rage)),
-            labels.lesson
-        );
-        let plain = SlotState {
-            lesson: None,
-            ..slot
-        };
-        assert_eq!(
-            availability_line(&plain, &slot_labels(&plain, &content), None).as_deref(),
+            availability_line(&slot, Some(ResourceKind::Rage)).as_deref(),
             Some("Unlocks at level 4")
         );
         assert_eq!(

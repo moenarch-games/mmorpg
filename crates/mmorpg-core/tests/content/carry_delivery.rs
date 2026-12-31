@@ -10,8 +10,8 @@ use super::quest_world::refusal;
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CharacterId, ErrorCode, LoadKind, LoadSpotId, PLACED_LOAD_TICKS, ZoneCommand, ZoneEvent,
-    ZoneSimulation,
+    CharacterId, ErrorCode, FightAim, FightInput, LoadKind, LoadSpotId, PLACED_LOAD_TICKS,
+    ZoneCommand, ZoneEvent, ZoneSimulation,
 };
 use mmorpg_greyhaven::greyhaven_vale::quests;
 
@@ -157,19 +157,17 @@ fn both_hands_are_busy_while_a_load_is_carried() {
             .weapon_drawn
     );
 
-    // No weapon, guard, swing, ability, seat or dodge roll while carrying, each refused with
+    let fight = |input| ZoneCommand::Fight {
+        input,
+        aim: FightAim::default(),
+    };
+    // No weapon, basic attack, charge, ability, seat or dodge roll while carrying, each refused with
     // the actionable reason.
     for command in [
         ZoneCommand::SetWeaponDrawn(true),
-        ZoneCommand::Swing {
-            facing: 0,
-            aim: None,
-        },
-        ZoneCommand::UseAbility {
-            ability: 1,
-            target: None,
-            facing: None,
-        },
+        fight(FightInput::Basic),
+        fight(FightInput::Hold),
+        fight(FightInput::Ability(0)),
         ZoneCommand::Sit { seat: None },
         ZoneCommand::Roll,
     ] {

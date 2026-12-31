@@ -449,9 +449,6 @@ impl GameUi {
                                 "Rewards: {} XP, {} copper",
                                 quest.rewards.experience, quest.rewards.copper
                             ));
-                            if let Some(techniques) = quest::technique_rewards(quest) {
-                                ui.label(format!("Learn {techniques}"));
-                            }
                             if !quest.rewards.choices.is_empty() {
                                 ui.horizontal_wrapped(|ui| {
                                     ui.label("Choose one:");
@@ -731,7 +728,7 @@ impl GameUi {
         intents: &mut Vec<UiIntent>,
     ) {
         let Some(view) = snapshot.loot else { return };
-        if self.dismissed_loot == Some(view.claim) {
+        if !self.loot_window_open(Some(snapshot)) {
             return;
         }
         let mut open = true;

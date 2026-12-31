@@ -79,7 +79,7 @@ describe("tooltips", () => {
     expect(tip.title).toBe("Firebolt");
     expect(tip.lines).toEqual(["25 Mana", "30 m range", "2 sec cast"]);
     expect(tip.description.length).toBeGreaterThan(10);
-    expect(tip.note).toBeNull();
+    expect(tip).not.toHaveProperty("note");
   });
 
   test("an instant melee ability with a cooldown", () => {
@@ -94,7 +94,7 @@ describe("tooltips", () => {
 
   test("an unlearned ability names its unlock level", () => {
     const slot = actionBar(snapshot())[3]!;
-    expect(tooltipText(blizzard, catalog, slot)).toMatchObject({ availability: "Unlocks at level 6", note: null });
+    expect(tooltipText(blizzard, catalog, slot)).toMatchObject({ availability: "Unlocks at level 6" });
   });
 
   // The shared availability line (#1647) follows each new projection.

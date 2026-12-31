@@ -1,5 +1,5 @@
 import type * as Wasm from "../generated/mmorpg-wasm/mmorpg_wasm.js";
-import type { FightSkeleton, FoeSkeleton, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { FightSkeletons, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { ProjectionDecoder, TICK_HZ, type ProjectionView } from "../replication";
 import { interpolated, type ShownUnits } from "./world-source";
 
@@ -94,7 +94,7 @@ export class SandboxPlayback {
   #latest: ProjectionView | null = null;
   #latestTick = -1;
   #hitboxes: { tick: number; view: HitboxView } | null = null;
-  #fighters: { tick: number; fighters: readonly FightSkeleton[] | null; foes: readonly FoeSkeleton[] | null } | null = null;
+  #fighters: { tick: number; poses: FightSkeletons | null } | null = null;
   #inspection: Inspection | null = null;
   #summary: FightSummary | null = null;
 
@@ -195,23 +195,13 @@ export class SandboxPlayback {
     return this.#hitboxes.view;
   }
 
-  /** The fresh fighters at the replay's tick (#1904), as the zone re-simulated them; null in a fight by the earlier rules. */
-  fightSkeletons(): readonly FightSkeleton[] | null {
-    return this.#skeletons().fighters;
-  }
-
-  /** The creatures that fight on a skeleton at the replay's tick (#1916); null in a fight by the earlier rules. */
-  foeSkeletons(): readonly FoeSkeleton[] | null {
-    return this.#skeletons().foes;
-  }
-
-  #skeletons(): { fighters: readonly FightSkeleton[] | null; foes: readonly FoeSkeleton[] | null } {
+  /** Fighters and foes share the replay tick and one zone read. */
+  fightSkeletons(): FightSkeletons | null {
     const tick = this.#replay.tick;
     if (this.#fighters?.tick !== tick) {
-      const skeletons = this.#replay.fightSkeletons?.();
-      this.#fighters = { tick, fighters: skeletons?.fighters ?? null, foes: skeletons?.foes ?? null };
+      this.#fighters = { tick, poses: this.#replay.fightSkeletons?.() ?? null };
     }
-    return this.#fighters;
+    return this.#fighters.poses;
   }
 
   /**

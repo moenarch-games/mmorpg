@@ -125,11 +125,7 @@ impl LocalHost {
 
 #[tokio::test]
 async fn outpost_practice_keeps_the_native_session_and_its_wire_sequence_separate() {
-    use mmorpg_core::{
-        EntityRef, ZoneCommand,
-        ability::ids,
-        training::{Control, Outcome},
-    };
+    use mmorpg_core::{EntityRef, ZoneCommand, training::Control};
     let zone_id = ZoneId::new(1);
     let content = greyhaven_vale::content();
     let revision = content.revision();
@@ -164,21 +160,29 @@ async fn outpost_practice_keeps_the_native_session_and_its_wire_sequence_separat
         assert!(admitted.viewer.training.is_some(), "{:?}", admitted.entities[0].position);
         let ack = admitted.acknowledged_sequence;
         let mut shown = admitted.clone();
-        let firebolt = ids::FIREBOLT.get();
-        let first = EntityRef::Creature(dummies[0].id);
-        actor.send_select_target(Some(first)).await?;
-        actor.send_command(ZoneCommand::Swing { facing: EAST, aim: Some(0) }).await?;
-        while !shown.viewer.training.as_ref().unwrap().log.iter().any(|hit| hit.outcome == Outcome::Miss) {
+
+        let tap = |from: [i32; 3], [x, z]: [i32; 2]| {
+            let aim = mmorpg_core::FightAim::between(from, [x, from[1], z]).unwrap();
+            aim.basic_attack()
+        };
+
+        // A tap aimed away from the dummies hits none of them.
+        let [x, _, z] = shown.entities[0].position;
+        for command in tap(shown.entities[0].position, [x + 500, z]) {
+            actor.send_command(command).await?;
+        }
+        while shown.tick < admitted.tick + 120 {
             shown = actor.receive_snapshot().await?;
-            assert!(shown.tick < admitted.tick + 180);
+            assert_eq!(shown.viewer.training.as_ref().unwrap().hits, 0);
         }
         for (index, dummy) in dummies.iter().enumerate() {
-            let target = EntityRef::Creature(dummy.id);
-            let facing = heading_to(shown.entities[0].position, dummy.position);
+
             actor.send_command(ZoneCommand::Training(Control::ResetCooldowns)).await?;
             actor.send_command(ZoneCommand::Training(Control::RefillResource)).await?;
-            actor.send_select_target(Some(target)).await?;
-            actor.send_command(ZoneCommand::UseAbility { ability: firebolt, target: Some(target), facing: Some(facing) }).await?;
+
+            for command in tap(shown.entities[0].position, dummy.position) {
+                actor.send_command(command).await?;
+            }
             let deadline = shown.tick + 250;
             loop {
                 shown = actor.receive_snapshot().await?;
@@ -191,7 +195,8 @@ async fn outpost_practice_keeps_the_native_session_and_its_wire_sequence_separat
             }
         }
         let report = shown.viewer.training.as_ref().unwrap();
-        assert_eq!(report.hits, 3);
+        // One stroke may meet two dummies.
+        assert!(report.hits >= 3 && report.hits as usize == report.log.len(), "{report:?}");
         assert_eq!(report.total, report.log.iter().map(|hit| u64::from(hit.damage)).sum::<u64>());
         assert_eq!(shown.viewer.health, admitted.viewer.health);
         assert_eq!(shown.viewer.experience, admitted.viewer.experience);
@@ -208,12 +213,10 @@ async fn outpost_practice_keeps_the_native_session_and_its_wire_sequence_separat
             }
         };
         assert!(observed.viewer.training.is_some(), "witness remains eligible");
-        let target = EntityRef::Creature(dummies[0].id);
-        watcher.send_command(ZoneCommand::UseAbility {
-            ability: firebolt,
-            target: Some(target),
-            facing: Some(heading_to(observed.entities[0].position, dummies[0].position)),
-        }).await?;
+
+        for command in tap(observed.entities[0].position, dummies[0].position) {
+            watcher.send_command(command).await?;
+        }
         loop {
             let mine = watcher.receive_snapshot().await?;
             assert!(mine.tick < observed.tick + 250);
@@ -878,63 +881,23 @@ async fn a_budget_packed_crowded_projection_reaches_a_client() {
         let mut previous_tick = None;
         for _ in 0..mmorpg_core::golden::t30(10) {
             let snapshot = session.receive_snapshot().await?;
-            // This session sends no command, so it acknowledges no sheet and every projection
-            // carries them all (#544): the bag sheet (revision, bag, equipment and stat totals),
-            // the quest sheet (class and level, completed count and IDs, entry count, entries,
-            // marker count, markers), no corpse sheet and an empty ability sheet.
-            let sheet_bytes = snapshot.quests.as_ref().map_or(0, |quests| {
-                136 + 1
-                    + 2
-                    + 4 * quests.completed.len()
-                    + 1
-                    + 7 * quests.entries.len()
-                    + 2
-                    + 5 * quests.markers.len()
-            }) + 1
-                + 8;
-            // The world sheet carries the content doors, the pieces that are not intact and the
-            // raid signal, the spent veins (#917) and the seals and wards (#1019), and the waystone sheet the
-            // unlocked stones (#158, #882).
-            let raid_bytes = snapshot.raid.as_ref().map_or(1, |raid| {
-                1 + 3 + 2 + 4 * raid.aid.len() + 2 + 4 * raid.braced.len()
-            });
-            let world_bytes = 2
-                + 5 * snapshot.doors.len()
-                + 2
-                + 5 * snapshot.pieces.len()
-                + raid_bytes
-                + 2
-                + 4 * snapshot.depleted_veins.len()
-                // The shrine's seals and wards (#1019).
-                + 1
-                + 6 * snapshot.seals.len()
-                + 1
-                + 12 * snapshot.wards.len()
-                + 2
-                + 4 * snapshot.viewer.waystones.len()
-                + 2
-                + 4 * snapshot.viewer.discoveries.len()
-                // The recorded rares (#1388).
-                + 2
-                + 4 * snapshot.viewer.rares.len()
-                // The limited vendor offers bought this period (#1589): NPC, offer, sold and
-                // refill tick each.
-                + 1
-                + 18 * snapshot.viewer.vendor_limits.len();
-            let expected_entities = (MAX_PLAYER_PROJECTION_BYTES
-                - PLAYER_SNAPSHOT_FIXED_BYTES
-                - sheet_bytes
-                - world_bytes)
-                / ENTITY_RECORD_BYTES;
-            assert_eq!(snapshot.entities.len(), expected_entities);
+            // Every player here stands: its pose costs its hands and a flag, no angles.
+            let standing = snapshot.fight_poses.iter();
+            assert_eq!(standing.len(), snapshot.entities.len());
+            assert!(
+                standing
+                    .clone()
+                    .all(|pose| pose.motion == mmorpg_core::FightMotion::Rest)
+            );
             assert_eq!(snapshot.entities[0].id, session.player_id());
             assert_eq!(snapshot.entities[0].kind, EntityKind::Player);
-            assert_eq!(
-                mmorpg_protocol::encode_snapshot(&snapshot)?.len(),
-                PLAYER_SNAPSHOT_FIXED_BYTES
-                    + sheet_bytes
-                    + world_bytes
-                    + expected_entities * ENTITY_RECORD_BYTES
+            // The packed projection has no room for one more.
+            let packed = mmorpg_protocol::encode_snapshot(&snapshot)?.len();
+            assert!(packed <= MAX_PLAYER_PROJECTION_BYTES);
+            assert!(
+                packed + ENTITY_RECORD_BYTES + 9 > MAX_PLAYER_PROJECTION_BYTES,
+                "{} units in {packed} bytes",
+                snapshot.entities.len()
             );
             assert!(
                 previous_tick < Some(snapshot.tick),

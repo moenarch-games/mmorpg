@@ -9,10 +9,10 @@ import { ScenarioSource, type ScenarioChoice, type ScenarioZoneHandle } from "./
 import { markStartup } from "../startup-marks";
 import { loadGraph } from "../load-graph/load-graph";
 import { deriveWorld, shareSceneSkeleton, shareTerrainGrids, type DerivedWorld } from "./derived-world";
-import type { ActionGraph, LabOptions, LabSetup } from "./action-lab";
+import type { LabKit, LabOptions, LabSetup } from "./action-lab";
 import type { FigureChain } from "./units/figure-lods";
 import type { EntryPreview } from "./entry-prebuild";
-import type { ConfigCheck, LabComparison, LabConfig, LabNetwork, LabRun, LabScenario } from "./lab-experiment";
+import type { ConfigCheck, LabComparison, LabConfig, LabNetwork, LabRuleFiles, LabRun, LabScenario } from "./lab-experiment";
 import type { ZoneWorld } from "./world-source";
 
 /** The derived-cache name of the presented scenery's terrain grids. */
@@ -235,18 +235,22 @@ export function varyPreset(appearance: unknown, id: string, seed: number): unkno
   return JSON.parse(generated.varyPreset(JSON.stringify(appearance), id, seed));
 }
 
-/** The authored action graph and the lab's setup choices (#381); call after the module loaded. */
-export function actionLabDefinitions(): { graph: ActionGraph; options: LabOptions } {
-  return { graph: JSON.parse(generated.actionGraph()) as ActionGraph, options: JSON.parse(generated.actionLabOptions()) as LabOptions };
+/** The lab's setup choices (#381); call after the module loaded. */
+export function actionLabOptions(): LabOptions {
+  return JSON.parse(generated.actionLabOptions()) as LabOptions;
 }
 
 /** What the Action Lab's experiments (#382) run in the shared simulation; call after the module loaded. */
 export type LabExperiments = {
-  /** The production graph as an editable configuration. */
+  /** The shipped rules as a configuration without edits. */
   baseline(): LabConfig;
   check(config: LabConfig): ConfigCheck;
-  /** The rule values that differ from `from` to `to`, as `path: old → new` lines (#383). */
-  changes(from: LabConfig, to: LabConfig): string[];
+  /** The values `config` changes, as `file path: old → new` lines (#383). */
+  changes(config: LabConfig): string[];
+  /** The shipped rule files an experiment edits. */
+  ruleFiles(): LabRuleFiles;
+  /** The kit a character of `setup` plays by under `config`. */
+  kit(setup: LabSetup, config: LabConfig | null): LabKit;
   /** Replays `scenario` under `config` across a simulated `network` (#415). */
   run(scenario: LabScenario, config: LabConfig, network: LabNetwork): LabRun;
   compare(scenario: LabScenario, a: LabConfig, b: LabConfig, network: LabNetwork): LabComparison;
@@ -255,17 +259,26 @@ export type LabExperiments = {
   contentRevision(): string;
 };
 
+/** A fresh lab world. */
+const labZone = (setup: LabSetup, seed: bigint, config: LabConfig | null) => generated.LocalZone.forActionLab(
+  setup.className, setup.level, setup.gear, setup.mainHand, setup.resource ?? undefined, seed, config ? JSON.stringify(config) : undefined,
+  setup.mastery || undefined);
+
 export const labExperiments: LabExperiments = {
   baseline: () => JSON.parse(generated.actionLabBaseline()) as LabConfig,
   check: (config) => JSON.parse(generated.actionLabCheck(JSON.stringify(config))) as ConfigCheck,
-  changes: (from, to) => JSON.parse(generated.actionLabChanges(JSON.stringify(from), JSON.stringify(to))) as string[],
+  changes: (config) => JSON.parse(generated.actionLabChanges(JSON.stringify(config))) as string[],
+  ruleFiles: () => new Map(Object.entries(JSON.parse(generated.actionLabRuleFiles()) as Record<string, string>)
+    .map(([path, text]) => [path, JSON.parse(text) as unknown])),
+  kit: (setup, config) => {
+    const zone = labZone(setup, 0n, config);
+    try { return JSON.parse(zone.actionKit(zone.scenarioPlayer!)!) as LabKit; } finally { zone.free(); }
+  },
   run: (scenario, config, network) =>
     JSON.parse(generated.actionLabRun(JSON.stringify(scenario), JSON.stringify(config), JSON.stringify(network))) as LabRun,
   compare: (scenario, a, b, network) =>
     JSON.parse(generated.actionLabCompare(JSON.stringify(scenario), JSON.stringify(a), JSON.stringify(b), JSON.stringify(network))) as LabComparison,
-  zoneFactory: (setup, seed, config) => () => generated.LocalZone.forActionLab(
-    setup.className, setup.level, setup.gear, setup.mainHand, setup.resource ?? undefined, seed, config ? JSON.stringify(config) : undefined,
-    setup.mastery || undefined),
+  zoneFactory: (setup, seed, config) => () => labZone(setup, seed, config),
   contentRevision: () => {
     const zone = new generated.LocalZone();
     try { return String(zone.contentRevision()); } finally { zone.free(); }

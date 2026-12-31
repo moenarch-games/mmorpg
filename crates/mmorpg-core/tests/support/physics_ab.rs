@@ -15,6 +15,24 @@ use mmorpg_core::{CreatureId, EntityRef, PlayerId, ZoneCommand, ZoneId, ZoneSimu
 
 use super::greyhaven_workload::{self, Fixture};
 
+/// Greyhaven by the earlier combat (#1943): the scripted runs below drive its charges, bolts and
+/// swings through both physics backends, as Battle Royale still does. The bot scenarios and the
+/// combat workload play the hosted content itself.
+fn earlier_greyhaven() -> std::sync::Arc<mmorpg_core::ZoneContent> {
+    earlier(&mmorpg_greyhaven::greyhaven_vale::content())
+}
+
+/// `content` by the earlier combat.
+fn earlier(content: &mmorpg_core::ZoneContent) -> std::sync::Arc<mmorpg_core::ZoneContent> {
+    std::sync::Arc::new(
+        content
+            .clone()
+            .without_fight_rules()
+            .with_timed_combat(mmorpg_core::TimedCombat::ARENA)
+            .expect("the arena timing is valid"),
+    )
+}
+
 #[derive(Clone, Debug)]
 enum Action {
     Join,
@@ -96,14 +114,29 @@ fn step_in(zone: &ZoneSimulation, player: PlayerId, target: Option<EntityRef>) -
     if unit.flags.dead {
         return None;
     }
-    let family = me
-        .flags
-        .weapon
-        .unwrap_or(mmorpg_core::WeaponFamily::Unarmed);
+    let stand_off = if let Some(bar) = view.viewer.fight {
+        let class = view.viewer.class.map(|choice| choice.class);
+        let weapon = &mmorpg_core::fight_rules()
+            .kit(bar.arms()?, class)
+            .kit
+            .weapon;
+        let reach = if weapon.ranged {
+            weapon.range
+        } else {
+            weapon.chain.iter().map(|one| one.reach).reduce(f32::min)?
+        };
+        ((reach * 100.0) as i32 - 10).max(1)
+    } else {
+        let family = me
+            .flags
+            .weapon
+            .unwrap_or(mmorpg_core::WeaponFamily::Unarmed);
+        mmorpg_core::FamilyMelee::of(family).step_in_units()
+    };
     mmorpg_core::approach::step_in_facing(
         [me.position[0], me.position[2]],
         [unit.position[0], unit.position[2]],
-        mmorpg_core::FamilyMelee::of(family).step_in_units(),
+        stand_off,
     )
 }
 
@@ -334,7 +367,7 @@ pub const ROLL_PLAYERS: [(u32, [f32; 2], bool); 3] = [
 #[must_use]
 pub fn dock_deck() -> f32 {
     use mmorpg_greyhaven::greyhaven_vale::{basin, ids};
-    let content = mmorpg_greyhaven::greyhaven_vale::content();
+    let content = earlier_greyhaven();
     let dock = content
         .definition()
         .static_meshes()
@@ -551,7 +584,7 @@ fn barrel_chain_zone() -> Result<ZoneSimulation, Box<dyn Error>> {
 
 /// Greyhaven with the barrel chain's sixteen powder barrels.
 fn barrel_chain_content() -> Result<std::sync::Arc<mmorpg_core::ZoneContent>, Box<dyn Error>> {
-    let hosted = mmorpg_greyhaven::greyhaven_vale::content();
+    let hosted = earlier_greyhaven();
     let barrel = hosted
         .creature_templates()
         .iter()
@@ -569,9 +602,9 @@ fn barrel_chain_content() -> Result<std::sync::Arc<mmorpg_core::ZoneContent>, Bo
         wander_radius: 0,
         levels: None,
     });
-    Ok(mmorpg_greyhaven::greyhaven_vale::content_with_extra_spawns(
-        spawns,
-    )?)
+    Ok(earlier(
+        &*mmorpg_greyhaven::greyhaven_vale::content_with_extra_spawns(spawns)?,
+    ))
 }
 
 /// The barrel chain's commands: face the barrels (north), target the nearest and Firebolt it.
@@ -651,7 +684,7 @@ pub const BROOK_FLOAT_LAKE: [[f32; 2]; 2] = [[-9_200.0, -5_300.0], [-8_000.0, -5
 /// Greyhaven with a barrel in the brook ([`brook_float_site`]) and a heavy crate and a boulder on
 /// Stillwater's south shore.
 fn brook_float_content() -> Result<std::sync::Arc<mmorpg_core::ZoneContent>, Box<dyn Error>> {
-    let hosted = mmorpg_greyhaven::greyhaven_vale::content();
+    let hosted = earlier_greyhaven();
     let template = |kind| {
         hosted
             .creature_templates()
@@ -668,8 +701,8 @@ fn brook_float_content() -> Result<std::sync::Arc<mmorpg_core::ZoneContent>, Box
         wander_radius: 0,
         levels: None,
     };
-    Ok(mmorpg_greyhaven::greyhaven_vale::content_with_extra_spawns(
-        [
+    Ok(earlier(
+        &*mmorpg_greyhaven::greyhaven_vale::content_with_extra_spawns([
             spawn(
                 BROOK_FLOAT_BARREL,
                 template(mmorpg_core::PropKind::Barrel)?,
@@ -685,8 +718,8 @@ fn brook_float_content() -> Result<std::sync::Arc<mmorpg_core::ZoneContent>, Box
                 template(mmorpg_core::PropKind::Boulder)?,
                 [-9_200, -6_700],
             ),
-        ],
-    )?)
+        ])?,
+    ))
 }
 
 /// The brook-float zone: the players placed, the Warden at level 6, the crate and the boulder
@@ -1047,7 +1080,7 @@ fn mill_hoist_commands(tick: usize) -> Vec<(u32, ZoneCommand)> {
 
 /// The hoist ride's initial zone: Greyhaven with player 1 on the resting hoist.
 fn mill_hoist_zone() -> Result<ZoneSimulation, Box<dyn Error>> {
-    let content = mmorpg_greyhaven::greyhaven_vale::content();
+    let content = earlier_greyhaven();
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), std::sync::Arc::clone(&content))?;
     zone.add_player(1)?;
     let mut state = zone.snapshot()?;
@@ -1142,7 +1175,7 @@ fn traversal_zone(players: &[(u32, [f32; 2])]) -> Result<ZoneSimulation, Box<dyn
 
 /// Greyhaven with `players` placed at their feet XZ, standing on the ground.
 fn placed_zone(players: &[(u32, [f32; 2])]) -> Result<ZoneSimulation, Box<dyn Error>> {
-    placed_zone_in(mmorpg_greyhaven::greyhaven_vale::content(), players)
+    placed_zone_in(earlier_greyhaven(), players)
 }
 
 /// [`placed_zone`] in `content`.
@@ -1196,7 +1229,8 @@ impl Workload {
         match self {
             Self::BarrelChain => barrel_chain_content(),
             Self::BrookFloat => brook_float_content(),
-            _ => Ok(mmorpg_greyhaven::greyhaven_vale::content()),
+            Self::Bots(_) | Self::Greyhaven(_) => Ok(mmorpg_greyhaven::greyhaven_vale::content()),
+            _ => Ok(earlier_greyhaven()),
         }
     }
 
@@ -1521,6 +1555,24 @@ impl Run {
                         strafe: 0,
                         facing: toward,
                     }
+                } else if self.zone.content().fight_rules().is_some() {
+                    let view = self.zone.snapshot_for_player(player)?;
+                    let at = |unit| view.entities.iter().find(|one| Some(one.entity()) == unit);
+                    let aim = at(Some(EntityRef::Player(player)))
+                        .zip(at(target))
+                        .and_then(|(me, it)| {
+                            mmorpg_core::FightAim::between(me.position, it.position)
+                        })
+                        .unwrap_or(mmorpg_core::FightAim {
+                            yaw: toward,
+                            pitch: 0,
+                        });
+                    // A tap: pressed and let go in one tick, as the bot runner sends it.
+                    let [down, up] = aim.basic_attack();
+                    let sequence = self.sequences[step.bot];
+                    self.sequences[step.bot] += 1;
+                    self.submit(player, sequence, down);
+                    up
                 } else {
                     ZoneCommand::Swing {
                         facing: toward,

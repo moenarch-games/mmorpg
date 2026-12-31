@@ -329,7 +329,14 @@ impl InteractPrompt {
                 mmorpg_client_model::interaction::PromptKey::Sheathe => "combat.toggleWeapon",
             };
             (
-                prompt.line(bindings.key_label(action).as_deref()),
+                prompt.line(
+                    bindings
+                        .key_label(
+                            action,
+                            snapshot.viewer.fight.is_some() && action == "world.interact",
+                        )
+                        .as_deref(),
+                ),
                 prompt.blocked,
             )
         });

@@ -14,9 +14,13 @@ const BANDIT: CreatureId = CreatureId::new(1_701);
 const CROSSBOWMAN: CreatureId = CreatureId::new(1_702);
 /// The player waits on the Greyfang Approach road, west of the patrol's posts.
 const ROAD: [i32; 2] = [9_700, -12_250];
-/// A Redbrand's melee reach against a player: its sword's (#1539) plus the player's half-width.
-const REACH: i64 = (mmorpg_core::attack_reach(mmorpg_core::CreatureFamily::Redbrand)
-    + mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[0]) as i64;
+
+/// How near a patrol member comes before it attacks, in units: its foe's reach (#1916).
+fn reach(member: CreatureId) -> i64 {
+    let content = greyhaven_vale::content();
+    let spawn = content.creature_spawn(member).unwrap();
+    (content.foe(spawn.template).unwrap().reach * 100.0).round() as i64
+}
 
 fn xz(position: [f32; 3]) -> [i64; 2] {
     let [x, _, z] = to_units(position);
@@ -138,18 +142,19 @@ fn the_patrol_engages_by_role_and_replays_exactly() {
             checkpoint = Some(zone.snapshot().unwrap());
         }
         for event in &zone.snapshot_for_player(1).unwrap().events {
-            match *event {
-                ZoneEvent::CastStarted {
-                    source: EntityRef::Creature(CROSSBOWMAN),
-                    ability,
-                    ..
-                } if ability == CROSSBOW_BOLT => bolts += 1,
-                ZoneEvent::AttackPerformed {
-                    source: EntityRef::Creature(BANDIT),
-                    ..
-                } => swung_at = Some(tick),
-                _ => {}
+            if let ZoneEvent::CastStarted {
+                source: EntityRef::Creature(CROSSBOWMAN),
+                ability,
+                ..
+            } = *event
+                && ability == CROSSBOW_BOLT
+            {
+                bolts += 1;
             }
+        }
+        // Its cooldown runs from the start of its swing.
+        if crate::support::creature(&zone, BANDIT).swing_timer > 0 {
+            swung_at = swung_at.or(Some(tick));
         }
         let fight = look(&zone);
         if fight.ai.iter().any(|&ai| ai != CreatureAi::Engaged) {
@@ -165,7 +170,7 @@ fn the_patrol_engages_by_role_and_replays_exactly() {
             );
         }
         // Brute and Bandit both in reach, inside one 100° arc: one slash cleaves both.
-        if brute <= REACH + 20 && bandit <= REACH + 20 {
+        if brute <= reach(BRUTE) + 20 && bandit <= reach(BANDIT) + 20 {
             let turn = bearing(fight.player, fight.units[1])
                 .wrapping_sub(bearing(fight.player, fight.units[0]))
                 .cast_signed()
@@ -176,7 +181,7 @@ fn the_patrol_engages_by_role_and_replays_exactly() {
             }
         }
         // After a swing the Bandit falls back out of reach.
-        if swung_at.is_some_and(|at| tick > at + t30(9)) && bandit > REACH + 50 {
+        if swung_at.is_some_and(|at| tick > at + t30(9)) && bandit > reach(BANDIT) + 50 {
             recovered = true;
         }
     }

@@ -165,6 +165,12 @@ pub enum MoveRef {
 }
 
 impl Kit {
+    /// The body of a fighter standing in its stance where `stand` puts it.
+    #[must_use]
+    pub fn at_rest(&self, stand: &crate::figure::Stand) -> crate::figure::Parts {
+        crate::figure::parts(&self.stance, stand, &self.weapon.gear)
+    }
+
     /// The move `named`, if this kit has it.
     #[must_use]
     pub fn mv(&self, named: MoveRef) -> Option<&Move> {
@@ -369,7 +375,7 @@ impl Rules {
         let slot = |index: usize| {
             let change = changes
                 .get(index)
-                .filter(|change| !(change.without_shield && shield))
+                .filter(|change| slots[index].weapon_override && !(change.without_shield && shield))
                 .cloned()
                 .unwrap_or_default();
             self.compile_slot(&slots[index].changed(&change))
@@ -636,7 +642,7 @@ pub(crate) fn measure(kit: &mut Kit) {
             let (stepped, parts) = if let Some(clip) = motion.clip {
                 (
                     (0..tick).map(|t| clip.travel(t)).sum::<f32>(),
-                    clip.parts(tick, 0., &stand, &gear),
+                    clip.parts(tick, 0., 0., &stand, &gear),
                 )
             } else {
                 (

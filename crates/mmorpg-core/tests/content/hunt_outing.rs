@@ -6,7 +6,6 @@ use crate::support;
 
 use std::sync::Arc;
 
-use mmorpg_core::ability::ids;
 use mmorpg_core::{
     CreatureLife, DAY_TICKS, EntityKind, EntityRef, NpcId, PostureView, ZONE_START_TIME,
     ZoneCommand, ZoneId, ZoneSimulation,
@@ -14,6 +13,8 @@ use mmorpg_core::{
 use mmorpg_greyhaven::greyhaven_vale::{self, hunt};
 use support::{arena, classes};
 
+/// The class slot that holds Sinister Strike (`content/fight/classes/rogue.json`).
+const SINISTER_STRIKE: u8 = 1;
 const ROGUE: u8 = 4;
 /// Sela's post at the hunters' camp.
 const CAMP: [i32; 2] = [-49_000, 78_900];
@@ -160,14 +161,8 @@ fn unwatched_outings_end_by_the_day_and_a_helper_can_turn_a_confrontation() {
     let target = EntityRef::Creature(hunt::BEAR);
     let (facing, _) = arena::aim_at(&zone, 1, target).unwrap();
     command(&mut zone, arena::stand(facing));
-    command(
-        &mut zone,
-        ZoneCommand::UseAbility {
-            ability: ids::SINISTER_STRIKE.get(),
-            target: Some(target),
-            facing: Some(facing),
-        },
-    );
+    let strike = arena::slot_at(&zone, 1, target, SINISTER_STRIKE).unwrap();
+    command(&mut zone, strike);
     for _ in 0..60 {
         zone.advance_tick().unwrap();
     }

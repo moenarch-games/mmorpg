@@ -2361,6 +2361,7 @@ pub fn drawn_over(id: u32) -> bool {
             .collect()
     });
     kit_buildings::is_part(id)
+        || fort::is_kit_room(id)
         || (structures::contains(id) && !fort::dresses(id))
         || OVER_BOXES.contains(&id)
         || village_props::is_village_prop(id)
@@ -2462,114 +2463,150 @@ fn content_with_spawns(
             )
         })
         .collect();
-    Ok(Arc::new(
-        content
-            .with_timed_combat(mmorpg_core::TimedCombat::ARENA)?
-            .with_loot_tables(tables)?
-            .with_creature_abilities(units::creature_abilities())?
-            .with_bosses(units::bosses())?
-            .with_shielded(units::greyhaven_shielded())?
-            .with_patrols(redbrand_patrol::members())?
-            .with_perches(perches())?
-            .with_signal_calls(signal_post::signal_calls())?
-            .with_vendors(economy::vendors())?
-            .with_doors(vec![
-                inn::door(ids::INN_DOOR),
-                marshal_house::door(ids::MARSHAL_HOUSE_DOOR),
-            ])?
-            .with_platforms(vec![MILL_HOIST])?
-            .with_rocks(dressing::rock_shapes())?
-            .with_structures(structure_sites(), structure_pieces())?
-            // Quests after the structures their demolish objectives name (#1019).
-            .with_evidence(quests::evidence())?
-            .with_loads(quests::loads())?
-            // Millbrook's barricades (#1019), after the pieces and the timber pile they name.
-            .with_constructions(
-                millbrook_defence::constructions()
-                    .into_iter()
-                    .chain(hamlet_stories::constructions())
-                    .chain(fenford::constructions())
-                    .collect(),
-            )?
-            // The Sunken Shrine's glyphs, seal and ward (#1019), after its seal's piece and warden,
-            // and the Barrowdown Ring's measure.
-            .with_mechanisms(
-                shrine::vault::mechanisms()
-                    .into_iter()
-                    .chain(hamlet_stories::mechanisms())
-                    .chain(barrowdown::mechanisms())
-                    .collect(),
-                vec![shrine::vault::seal(), hamlet_stories::seal()],
-                vec![shrine::vault::ward()],
-                barrowdown::sequences(),
-            )?
-            .with_quests(quests::quests())?
-            .with_seats(units::seats())?
-            .with_routines(units::routines(), units::closed_at_night())?
-            .with_private_homes(vec![marshal_house::home()])?
-            .with_waters(
-                [stillwater_lake(), shrine::cave_water()]
-                    .into_iter()
-                    .chain(marsh::water_volumes())
-                    .chain(brook::waters())
-                    .chain(brook::mill_race())
-                    .chain(design::water_volumes())
-                    .collect(),
-            )?
-            .with_surfaces(surface_hazards())?
-            .with_traps(traps::traps())?
-            .with_climbing(climbing())?
-            .with_raid(raid::millbrook_barn())?
-            // The western hamlet's granary, a quest's defence site (#1019).
-            .with_raid(granary::site())?
-            // Westmere Lodge, a quest's night-only defence site (#1019).
-            .with_raid(westmere::site())?
-            .with_dens(dens::dens())?
-            .with_hunt(hunt::outing())?
-            .with_cart(cart::journey())?
-            // The NPCs quests escort, interview or confront (#1019), after every reserved group.
-            .with_npc_quests(quests::attitudes(), quests::confrontations())?
-            // The Tollys walk home in a line behind Hal (#1019).
-            .with_escort_companions(granary::companions())?
-            // Lise's flock (#1019), after the NPC quests and every reserved group.
-            .with_flock(flock::strays(), Some(flock::watch()))?
-            // The Downs road's supply patrol (#1019), after the livestock and every reserved group.
-            .with_supply_patrols(vec![downs::patrol()])?
-            // Carter Aldo's crossing of Fenford's ford and the crayfish lure's casting stakes
-            // (#1019), after the supply patrol, the evidence and the quests.
-            .with_crossings(vec![fenford::crossing()])?
-            // Brann's lure at Westmere's beck mouth raises Old Tarnjaw (#1019).
-            .with_lures(
-                fenford::lures()
-                    .into_iter()
-                    .chain(westmere::lures())
-                    .collect(),
-            )?
-            // Who leaves a character's world after its decision (#1019), after the quests.
-            .with_departures(quests::departures())?
-            .with_caches(discoveries::caches())?
-            // The rare enemies (#1388), after every reserved group.
-            .with_rares(rares::rares())?
-            .with_landmarks(landmarks::landmarks())?
-            // Every stone of `content/greyhaven/waystones.json` (#1575).
-            .with_waystones(waystones::sites().iter().map(|site| site.id).collect())?
-            // Every named area but the Outpost, where every character starts, is a discovery (#916).
-            .with_discoveries(
-                AREAS
-                    .areas()
-                    .iter()
-                    .map(Area::id)
-                    .filter(|&id| id != vale::OUTPOST)
-                    .collect(),
-            )?
-            .with_depths_threshold(cave::depths_threshold())
-            // Players move by the tuning file's feel (#1763).
-            .with_movement_feel(mmorpg_core::movement_feel().walk)
-            .with_gather_nodes(ore::veins())?
-            .with_training_yard(practice_yard::practice_yard())?
-            // Players fight by the tuning file's queue window and forgiveness (#1764).
-            .with_combat_rules(mmorpg_core::combat_feel().rules)?,
-    ))
+    let content = content
+        .with_loot_tables(tables)?
+        .with_creature_abilities(units::creature_abilities())?
+        .with_bosses(units::bosses())?
+        .with_shielded(units::greyhaven_shielded())?
+        .with_patrols(redbrand_patrol::members())?
+        .with_perches(perches())?
+        .with_signal_calls(signal_post::signal_calls())?
+        .with_vendors(economy::vendors())?
+        .with_doors(vec![
+            inn::door(ids::INN_DOOR),
+            marshal_house::door(ids::MARSHAL_HOUSE_DOOR),
+        ])?
+        .with_platforms(vec![MILL_HOIST])?
+        .with_rocks(dressing::rock_shapes())?
+        .with_structures(structure_sites(), structure_pieces())?
+        // Quests after the structures their demolish objectives name (#1019).
+        .with_evidence(quests::evidence())?
+        .with_loads(quests::loads())?
+        // Millbrook's barricades (#1019), after the pieces and the timber pile they name.
+        .with_constructions(
+            millbrook_defence::constructions()
+                .into_iter()
+                .chain(hamlet_stories::constructions())
+                .chain(fenford::constructions())
+                .collect(),
+        )?
+        // The Sunken Shrine's glyphs, seal and ward (#1019), after its seal's piece and warden,
+        // and the Barrowdown Ring's measure.
+        .with_mechanisms(
+            shrine::vault::mechanisms()
+                .into_iter()
+                .chain(hamlet_stories::mechanisms())
+                .chain(barrowdown::mechanisms())
+                .collect(),
+            vec![shrine::vault::seal(), hamlet_stories::seal()],
+            vec![shrine::vault::ward()],
+            barrowdown::sequences(),
+        )?
+        .with_quests(quests::quests())?
+        .with_seats(units::seats())?
+        .with_routines(units::routines(), units::closed_at_night())?
+        .with_private_homes(vec![marshal_house::home()])?
+        .with_waters(
+            [stillwater_lake(), shrine::cave_water()]
+                .into_iter()
+                .chain(marsh::water_volumes())
+                .chain(brook::waters())
+                .chain(brook::mill_race())
+                .chain(design::water_volumes())
+                .collect(),
+        )?
+        .with_surfaces(surface_hazards())?
+        .with_traps(traps::traps())?
+        .with_climbing(climbing())?
+        .with_raid(raid::millbrook_barn())?
+        // The western hamlet's granary, a quest's defence site (#1019).
+        .with_raid(granary::site())?
+        // Westmere Lodge, a quest's night-only defence site (#1019).
+        .with_raid(westmere::site())?
+        .with_dens(dens::dens())?
+        .with_hunt(hunt::outing())?
+        .with_cart(cart::journey())?
+        // The NPCs quests escort, interview or confront (#1019), after every reserved group.
+        .with_npc_quests(quests::attitudes(), quests::confrontations())?
+        // The Tollys walk home in a line behind Hal (#1019).
+        .with_escort_companions(granary::companions())?
+        // Lise's flock (#1019), after the NPC quests and every reserved group.
+        .with_flock(flock::strays(), Some(flock::watch()))?
+        // The Downs road's supply patrol (#1019), after the livestock and every reserved group.
+        .with_supply_patrols(vec![downs::patrol()])?
+        // Carter Aldo's crossing of Fenford's ford and the crayfish lure's casting stakes
+        // (#1019), after the supply patrol, the evidence and the quests.
+        .with_crossings(vec![fenford::crossing()])?
+        // Brann's lure at Westmere's beck mouth raises Old Tarnjaw (#1019).
+        .with_lures(
+            fenford::lures()
+                .into_iter()
+                .chain(westmere::lures())
+                .collect(),
+        )?
+        // Who leaves a character's world after its decision (#1019), after the quests.
+        .with_departures(quests::departures())?
+        .with_caches(discoveries::caches())?
+        // The rare enemies (#1388), after every reserved group.
+        .with_rares(rares::rares())?
+        .with_landmarks(landmarks::landmarks())?
+        // Every stone of `content/greyhaven/waystones.json` (#1575).
+        .with_waystones(waystones::sites().iter().map(|site| site.id).collect())?
+        // Every named area but the Outpost, where every character starts, is a discovery (#916).
+        .with_discoveries(
+            AREAS
+                .areas()
+                .iter()
+                .map(Area::id)
+                .filter(|&id| id != vale::OUTPOST)
+                .collect(),
+        )?
+        .with_depths_threshold(cave::depths_threshold())
+        // Players move by the tuning file's feel (#1763).
+        .with_movement_feel(mmorpg_core::movement_feel().walk)
+        .with_gather_nodes(ore::veins())?
+        .with_training_yard(practice_yard::practice_yard())?
+        // Players fight by the tuning file's queue window and forgiveness (#1764).
+        .with_combat_rules(mmorpg_core::combat_feel().rules)?;
+    Ok(Arc::new(bind_fights(content, true)?))
+}
+
+/// Bind the same fighter motions and foe catalogue in training and in a world.
+/// Recordings with procedural strikes keep their original motion source.
+///
+/// # Errors
+/// A creature names an unknown foe or has no authored attack timing.
+pub(crate) fn bind_fights(
+    content: ZoneContent,
+    authored: bool,
+) -> Result<ZoneContent, mmorpg_core::ZoneError> {
+    bind_roster(content, authored, units::foes())
+}
+
+pub(crate) fn bind_roster(
+    content: ZoneContent,
+    authored: bool,
+    foes: Vec<(mmorpg_core::CreatureTemplateId, String)>,
+) -> Result<ZoneContent, mmorpg_core::ZoneError> {
+    let rules = if authored {
+        mmorpg_core::authoring::authored_fight_rules()
+    } else {
+        mmorpg_core::fight_rules()
+    };
+    let bound = content.with_fight_rules(rules).with_foes(foes)?;
+    for template in bound.creature_templates() {
+        if template.prop().is_none()
+            && bound.foe(template.id).is_none()
+            && mmorpg_core::contact_ticks(template.family, mmorpg_core::CreatureAttack::Quick)
+                .is_none()
+        {
+            return Err(mmorpg_core::ZoneError::new(format!(
+                "{} needs a foe motion or a measured attack clip",
+                template.name
+            )));
+        }
+    }
+    Ok(bound)
 }
 
 /// The complete hosted content: collision definition, areas, creatures,

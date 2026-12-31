@@ -127,7 +127,9 @@ describe("combat sandbox analysis (#1785)", () => {
       expect(playback.tick).toBe(hit.tick);
       expect(playback.inspection()).toBe(inspection);
       const kinds = inspection.decisions.map((decision) => decision.kind);
-      expect(kinds).toContain("hit-table");
+      expect(kinds).toContain("sweep");
+      expect(kinds).toContain("weapon-damage");
+      expect(inspection.geometry.strikes[0]?.slash).toHaveLength(1);
       expect(kinds).toContain("damage");
       expect(inspection.geometry.bodies.length).toBeGreaterThan(0);
       // Inspecting ran the tick exactly: the replay still reproduces every digest.

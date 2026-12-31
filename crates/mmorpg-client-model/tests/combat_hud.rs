@@ -270,7 +270,8 @@ fn a_dead_viewer_shows_death_with_the_projected_resource_and_no_cast() {
 /// cooldown on every slot and full mana (a cast pays on completion).
 #[test]
 fn a_real_cast_projection_drives_the_cast_bar_and_global_cooldown() {
-    let content = greyhaven_vale::content();
+    // Only the earlier combat has cast bars, which Battle Royale still plays (#1943).
+    let content = Arc::new((*greyhaven_vale::content()).clone().without_fight_rules());
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
     zone.add_player(1).unwrap();
     zone.apply_command(1, 1, ZoneCommand::ChooseClass { class: 2, sex: 0 })

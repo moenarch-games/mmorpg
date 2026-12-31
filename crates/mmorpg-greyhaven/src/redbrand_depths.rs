@@ -447,20 +447,30 @@ fn build() -> Result<Arc<ZoneContent>, mmorpg_core::ZoneError> {
         .into_iter()
         .filter(|(template, _)| is_depths_template(*template))
         .collect();
-    Ok(Arc::new(
-        content
-            .with_loot_tables(tables)?
-            .with_creature_abilities(abilities)?
-            .with_shielded(units::shielded())?
-            .with_bosses(vec![thorn_rules()])?
-            .with_carried_quests(quests::quests())
-            .with_handoff_corridors(vec![exit_corridor()])?
-            .with_depths_site(site())?
-            // Players move by the tuning file's feel (#1763).
-            .with_movement_feel(mmorpg_core::movement_feel().walk)
-            // The depths fight by the tuning file's queue window and forgiveness (#1764).
-            .with_combat_rules(mmorpg_core::combat_feel().rules)?,
-    ))
+    let content = content
+        .with_loot_tables(tables)?
+        .with_creature_abilities(abilities)?
+        .with_shielded(units::shielded())?
+        .with_bosses(vec![thorn_rules()])?
+        .with_carried_quests(quests::quests())
+        .with_handoff_corridors(vec![exit_corridor()])?
+        .with_depths_site(site())?
+        // Players move by the tuning file's feel (#1763).
+        .with_movement_feel(mmorpg_core::movement_feel().walk)
+        // The depths fight by the tuning file's queue window and forgiveness (#1764).
+        .with_combat_rules(mmorpg_core::combat_feel().rules)?;
+    // Thorn inherits Garrick's body and motions. The run still owns his phases and adds.
+    let foes = units::foes()
+        .into_iter()
+        .filter_map(|(id, name)| {
+            if id == units::templates::GARRICK_REDBRAND {
+                Some((THORN_TEMPLATE, name))
+            } else {
+                is_depths_template(id).then_some((id, name))
+            }
+        })
+        .collect();
+    Ok(Arc::new(greyhaven_vale::bind_roster(content, true, foes)?))
 }
 
 /// The depths content, one revision for every party size and slot.

@@ -886,9 +886,16 @@ impl ZoneSimulation {
 
     /// Step 6: swings in `EntityRef` order, players first.
     pub(crate) fn resolve_combat(&mut self, now: u64) -> Result<(), ZoneError> {
-        let players: Vec<_> = self.players.keys().copied().collect();
-        for player_id in players {
-            self.player_swing(player_id, now)?;
+        if self.content.fight_rules().is_some() {
+            // The fighter has already resolved its contacts. Only combat expiry is shared.
+            for player in self.players.values_mut() {
+                player.combat_timer = player.combat_timer.saturating_sub(1);
+            }
+        } else {
+            let players: Vec<_> = self.players.keys().copied().collect();
+            for player_id in players {
+                self.player_swing(player_id, now)?;
+            }
         }
         // Only creatures whose swing bit is set (#1086): a quiet one would change nothing.
         let mut after = None;
@@ -1442,6 +1449,16 @@ impl ZoneSimulation {
         // Under the fresh rules (#1904) a fighter hears of each unit a use of its move hurts.
         if dealt > 0 && source == EntityRef::Player(player_id) {
             self.fight_landed(player_id, target, dealt);
+            // A companion follows the last real creature hit, never a prop or a pet's hit.
+            // Follow already defends the summoner when the ordered enemy dies or escapes.
+            if !prop && !self.minions.is_empty() && self.content.fight_rules().is_some() {
+                let order = if dead {
+                    crate::MinionOrder::Follow
+                } else {
+                    crate::MinionOrder::Attack(target)
+                };
+                self.command_minions(player_id, order)?;
+            }
         }
         // Damage gives the thrower away: the creature sees through their smoke (#949).
         if !prop && !self.smoke.is_empty() && source == EntityRef::Player(player_id) {
@@ -1820,10 +1837,13 @@ impl ZoneSimulation {
         let spread = self
             .stream(source)
             .below(u32::from(most.saturating_sub(least)) + 1);
+        let pause = self.content.patrol_pause(creature_id, least);
         if self.foe_begin(creature_id, heavy)
             && let Some(creature) = self.creatures.get_mut(&creature_id)
         {
-            creature.swing_timer = least.saturating_add(u16::try_from(spread).unwrap_or(0));
+            creature.swing_timer = least
+                .saturating_add(u16::try_from(spread).unwrap_or(0))
+                .saturating_add(pause);
             creature.combat_timer = COMBAT_LINGER_TICKS;
         }
         Ok(())
@@ -1928,7 +1948,13 @@ impl ZoneSimulation {
             .get(&player_id)
             .is_some_and(|player| player.roll.invulnerable(self.content.movement_feel())));
         let blocked = !rolled_through && self.combat_blocked(source, target);
-        let lands = !rolled_through && !blocked && self.blow_lands(source, target, heavy);
+        let lands = !rolled_through
+            && !blocked
+            && if self.content.fight_rules().is_some() {
+                self.fight_creature_contact(creature_id, target, heavy)
+            } else {
+                self.blow_lands(source, target, heavy)
+            };
         self.explain_blow(source, target, pending.attack, blocked, lands);
         if !lands {
             self.creature_whiffs(source, (target, victim));
