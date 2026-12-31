@@ -165,6 +165,12 @@ pub enum MoveRef {
 }
 
 impl Kit {
+    /// The body of a fighter standing in its stance where `stand` puts it.
+    #[must_use]
+    pub fn at_rest(&self, stand: &crate::figure::Stand) -> crate::figure::Parts {
+        crate::figure::parts(&self.stance, stand, &self.weapon.gear)
+    }
+
     /// The move `named`, if this kit has it.
     #[must_use]
     pub fn mv(&self, named: MoveRef) -> Option<&Move> {

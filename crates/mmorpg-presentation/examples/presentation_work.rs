@@ -258,7 +258,7 @@ fn training_guides() -> Vec<String> {
 }
 
 fn combat_marks() -> Vec<String> {
-    use mmorpg_core::{EntityRef, StrikeVariant, WeaponFamily, ZoneEvent, ZoneId, ZoneSimulation};
+    use mmorpg_core::{EntityRef, FightMotion, FightPose, ZoneEvent, ZoneId, ZoneSimulation};
     use mmorpg_presentation::units::{FrameInput, SampledUnit, UnitPresenter, Viewer};
     use std::sync::Arc;
 
@@ -285,6 +285,22 @@ fn combat_marks() -> Vec<String> {
         flags: Default::default(),
     };
     view.entities = vec![source, target];
+    // Two samples of the sword's first cut, a tick of its sweep apart, and the blow it lands.
+    const CUT: [u16; 2] = [12, 14];
+    let cutting = |frame| FightPose {
+        player: 1,
+        hands: [62, 66],
+        at_rest: false,
+        motion: FightMotion::Frame(mmorpg_core::sim_fight::clip::Sample { frame, lean: 0 }),
+    };
+    let contact = ZoneEvent::StrikeContact {
+        source: actor,
+        target: victim,
+        offset: [0; 3],
+        part: mmorpg_core::hurt::BodyPart::Torso,
+        yaw: 49_152,
+        rise: 0,
+    };
     [1, 32, 128]
         .into_iter()
         .map(|hits| {
@@ -293,27 +309,12 @@ fn combat_marks() -> Vec<String> {
             let mut samples = 0;
             for tick in 0..hits {
                 view.tick = 2 * tick + 1;
-                view.events = vec![ZoneEvent::StrikeBegan {
-                    source: actor,
-                    family: WeaponFamily::Sword,
-                    variant: StrikeVariant::First,
-                    contact: 1,
-                    aim: Some(0),
-                }];
+                view.events.clear();
+                view.fight_poses = vec![cutting(CUT[0])];
                 presenter.push(&view, 0.);
                 view.tick += 1;
-                view.events = vec![
-                    ZoneEvent::AttackPerformed {
-                        source: actor,
-                        target: Some(victim),
-                    },
-                    ZoneEvent::DamageDealt {
-                        source: actor,
-                        target: victim,
-                        amount: 10,
-                        critical: false,
-                    },
-                ];
+                view.events = vec![contact];
+                view.fight_poses = vec![cutting(CUT[1])];
                 presenter.push(&view, 0.);
                 samples = samples.max(presenter.combat_mark_work().box_samples);
             }
@@ -338,21 +339,14 @@ fn combat_marks() -> Vec<String> {
             // One environmental miss runs the authored ray path with no unit confirmation.
             view.entities[0].facing = 16_384;
             let [cold, warm] = [[0.15, 0.16], [0.18, 0.19]].map(|[began, performed]| {
-                view.tick += 1;
-                view.events = vec![ZoneEvent::StrikeBegan {
-                    source: actor,
-                    family: WeaponFamily::Sword,
-                    variant: StrikeVariant::First,
-                    contact: 1,
-                    aim: Some(0),
-                }];
-                presenter.push(&view, began);
-                view.tick += 1;
-                view.events = vec![ZoneEvent::AttackPerformed {
-                    source: actor,
-                    target: None,
-                }];
-                presenter.push(&view, performed);
+                view.events.clear();
+                // Long enough after the last blow that the sweep starts anew.
+                view.tick += 4;
+                for (frame, now) in CUT.into_iter().zip([began, performed]) {
+                    view.tick += 1;
+                    view.fight_poses = vec![cutting(frame)];
+                    presenter.push(&view, now);
+                }
                 presenter.combat_mark_work()
             });
             assert_eq!(warm.static_bodies_built, 0);

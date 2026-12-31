@@ -648,7 +648,7 @@ impl FightPose {
         let kit = &rules.kit(arms, None).kit;
         let gear = &kit.weapon.gear;
         let (parts, clip) = match self.motion {
-            FightMotion::Rest => (sim_fight::figure::parts(&kit.stance, stand, gear), None),
+            FightMotion::Rest => (kit.at_rest(stand), None),
             FightMotion::Frame(frame) => (
                 sim_fight::clip::frame_parts(frame, stand, gear)?,
                 Some((frame, stand.forward)),
