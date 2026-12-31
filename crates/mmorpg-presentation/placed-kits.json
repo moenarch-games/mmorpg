@@ -246,7 +246,7 @@
       "name": "pines",
       "bundle": "scenery/greyhaven-pines.kit",
       "descriptor": "greyhaven-pines-descriptor",
-      "about": "The cathedral forests' conifers (#1302, asset-tooling#844): old-growth spruces, silver firs and Scots pines down to impostors, the pole-stage and young spruces, grey snags and the needle litter under them.",
+      "about": "The cathedral forests' conifers (#1302, asset-tooling#844): old-growth spruces, silver firs and Scots pines down to impostors, the pole-stage and young spruces, grey snags and the needle litter under them; the taiga's spruces, Scots and windswept pines and saplings (#2102).",
       "entries": [
         "greyhaven-pines.kit.spruce-giant",
         "greyhaven-pines.kit.spruce-giant-2",
@@ -266,7 +266,19 @@
         "greyhaven-pines.kit.pine-dead",
         "greyhaven-pines.kit.pine-dead-2",
         "greyhaven-pines.kit.pine-dead-3",
-        "greyhaven-pines.kit.needle-litter"
+        "greyhaven-pines.kit.needle-litter",
+        "greyhaven-pines.kit.spruce",
+        "greyhaven-pines.kit.spruce-2",
+        "greyhaven-pines.kit.spruce-3",
+        "greyhaven-pines.kit.scots-pine",
+        "greyhaven-pines.kit.scots-pine-2",
+        "greyhaven-pines.kit.scots-pine-3",
+        "greyhaven-pines.kit.scots-pine-windswept",
+        "greyhaven-pines.kit.scots-pine-windswept-2",
+        "greyhaven-pines.kit.scots-pine-windswept-3",
+        "greyhaven-pines.kit.pine-sapling",
+        "greyhaven-pines.kit.pine-sapling-2",
+        "greyhaven-pines.kit.pine-sapling-3"
       ]
     },
     {

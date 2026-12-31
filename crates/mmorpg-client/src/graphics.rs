@@ -770,6 +770,7 @@ mod tests {
                 nature: Vec::new(),
                 occluders: Vec::new(),
                 grass: Vec::new(),
+                look: mmorpg_presentation::look::Look::greyhaven(),
             };
             assert!((0..3).any(|_| renderer.frame.preload(&frame, Instant::now())));
         });

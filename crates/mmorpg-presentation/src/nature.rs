@@ -354,11 +354,12 @@ pub fn compose_all(s: &Scenery) -> Vec<Composed> {
     s.props.iter().filter_map(|p| composed(s, &g, p)).collect()
 }
 
-/// Every placed tree, bush and rock the bundle draws on `s`: Greyhaven's committed world
-/// dressing (#683), in file order. A zone without dressing still composes its props.
+/// Every placed tree, bush and rock the bundle draws on `s`: the zone's committed world
+/// dressing (#683, #2102: Greyhaven's, or another terrain zone's own), in file order. A zone
+/// without dressing still composes its props.
 #[must_use]
 pub fn placements(s: &Scenery) -> Vec<Placement> {
-    if s.greyhaven() {
+    if s.greyhaven() || !world_dressing::placed(s).is_empty() {
         world_dressing::placements_of(s, &[Kit::Nature, Kit::Limestone])
     } else {
         compose_all(s).iter().map(Composed::placement).collect()

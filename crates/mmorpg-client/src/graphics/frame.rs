@@ -1537,9 +1537,12 @@ pub(super) struct FrameRenderer {
     color_grading: bool,
     /// ... drawn; off only for review's before shots.
     phase1: bool,
-    /// The look drawn: Greyhaven's (#1727), or a review look (#1722); never the player's
+    /// The look drawn: the zone's (#1727, #2102), or a review look (#1722); never the player's
     /// settings.
     look: mmorpg_presentation::look::Look,
+    /// The drawn zone's look (#2102), and whether a review look replaces it.
+    zone_look: &'static mmorpg_presentation::look::Look,
+    review_look: bool,
     /// The viewport draws local reflections on water (render-engine#228).
     water_reflections: Option<WaterReflections>,
     /// The grass field's tiles the world holds, by terrain tile index (#1760) ...
@@ -1661,6 +1664,8 @@ impl FrameRenderer {
             color_grading: true,
             phase1: true,
             look: greyhaven.clone(),
+            zone_look: greyhaven,
+            review_look: false,
             water_reflections: water_reflections(QualityProfile::High),
             grass: FxHashMap::default(),
             grass_view: GrassView::HIGH,
@@ -1967,7 +1972,22 @@ impl FrameRenderer {
     /// Restyles the nature library's
     /// and the ground's materials, so call it on a change, not every frame.
     pub(super) fn set_look(&mut self, look: Option<mmorpg_presentation::look::Look>) {
-        let look = look.unwrap_or_else(|| mmorpg_presentation::look::Look::greyhaven().clone());
+        self.review_look = look.is_some();
+        self.restyle_look(look.unwrap_or_else(|| self.zone_look.clone()));
+    }
+
+    /// Follows the zone's look (#2102, `WorldFrame::look`) unless a review look is drawn.
+    fn follow_zone_look(&mut self, zone: &'static mmorpg_presentation::look::Look) {
+        if std::ptr::eq(zone, self.zone_look) {
+            return;
+        }
+        self.zone_look = zone;
+        if !self.review_look {
+            self.restyle_look(zone.clone());
+        }
+    }
+
+    fn restyle_look(&mut self, look: mmorpg_presentation::look::Look) {
         if look == self.look {
             return;
         }
@@ -2900,6 +2920,7 @@ impl FrameRenderer {
         {
             self.profile.particle_step = particle_started.elapsed();
         }
+        self.follow_zone_look(frame.look);
         let mut scene = scene(&frame.lighting, view, &self.look);
         self.apply_atmosphere(&frame.lighting);
         // Water ripples move with the presentation clock; reduced motion holds them still.

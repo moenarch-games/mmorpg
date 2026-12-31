@@ -80,9 +80,33 @@ line in the east.
 Tarn Beck follows the design's trough. The eroded drainage runs beside it in the same direction
 north-east, so the beck's course was kept.
 
-## Frames
+## Cover, falls and look (#2102)
 
-Native offscreen frames at the poses of `poses.json`, taken with the review shots test
+The frames below are from #2102 (taiga cover, falls, Isendale's look); #2096's frames, the
+"before", are in git history at commit `2fdfefe8`. The tarn-bench pose moved to the eastern
+edge of Tarnwick's clearing, so the tarn shows.
+
+- **`frame-forest.jpg`**: tall spruces, pole spruces, giant firs and pines and a snag stand
+  close round a knoll, young spruces between them; Isendale's cooler light. Still: the knoll
+  itself is a glade of tall grass, the needle litter reads as flat brown patches, and between
+  the trunks one sees about 100 m into the forest, not the closed wall a real taiga is.
+- **`frame-dale.jpg`**: the forests now cover the dale as forest, not parkland; the tarn is
+  still a clean oval with a pale ring; the brown band beyond the terrain is unchanged.
+- **`frame-beck.jpg`**: the beck is one sloped, foaming chute down its steps instead of flat
+  sheets, but its surface is faceted and its edges are still hard against the banks.
+- **`frame-tarn-bench.jpg`**: the tarn's water shows between spruces from the clearing.
+- **`frame-isen-gorge.jpg`**: conifers with a snag and young spruces on the gorge's rim; a
+  round bush of the open ground's scrub remains.
+
+Not done in #2102: the horizon (sea and far terrain; the cameras' far plane at 1 400 m cuts
+everything beyond, so it needs a far pass or an eye-centred far shell), the tarn's irregular
+shore (the lake is an ellipse in the design, its water volume and the baked ground) and fallen
+logs (they need generated collision, which only Greyhaven's `collision.py` makes).
+
+## Frames of #2096
+
+What #2096's frames (now in git history) showed. Native offscreen frames at the poses of
+`poses.json`, taken with the review shots test
 (`MMORPG_REVIEW_SHOTS=DIR MMORPG_REVIEW_POSES=docs/reviews/isendale-ground/poses.json`, the
 `graphics::tests::review_pose_shots` test of `mmorpg-client`, ignored by default).
 

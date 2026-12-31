@@ -296,6 +296,8 @@ pub struct WorldFrame {
     /// The grass field's tiles resident around the eye (#1760), by terrain tile index: the
     /// renderer keeps each as render-engine's grass tile while it is listed.
     pub grass: Vec<(usize, Arc<mmorpg_presentation::grass::FieldTile>)>,
+    /// The look the zone is drawn in (#2102, `mmorpg_presentation::look::Look::of_scenery`).
+    pub look: &'static mmorpg_presentation::look::Look,
 }
 
 /// One drawn level of a placed tree, rock or climbing kit part (#49, #621):
@@ -352,6 +354,8 @@ pub struct WorldScene {
     pub additional_draws: Vec<SceneDraw>,
     scene: StaticScene,
     greyhaven: bool,
+    /// The look the zone is drawn in (#2102).
+    look: &'static mmorpg_presentation::look::Look,
     building_interiors: mmorpg_presentation::buildings::WalkInSet,
     /// The static groups and terrain tiles resident around the camera (#526).
     statics: Locked<Statics>,
@@ -705,6 +709,7 @@ impl WorldScene {
             nature: NatureState::new(nature),
             veins,
             greyhaven: scenery.greyhaven(),
+            look: mmorpg_presentation::look::Look::of_scenery(scenery),
             building_interiors: mmorpg_presentation::buildings::WalkInSet::all(scenery),
             additional_draws: Vec::new(),
             point_lights,
@@ -850,6 +855,7 @@ impl WorldScene {
             nature: self.nature_draws(seconds, animate, eye, fov_y_degrees),
             occluders: Vec::new(),
             grass: self.statics.lock().grass(&self.grass, eye),
+            look: self.look,
         }
     }
 

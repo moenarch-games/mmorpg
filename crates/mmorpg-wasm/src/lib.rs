@@ -82,6 +82,43 @@ pub fn seed_nature_dressing(bytes: &[u8]) -> Result<(), JsError> {
     mmorpg_presentation::world_dressing::seed_nature(bytes).map_err(|error| JsError::new(&error))
 }
 
+/// The dressing files of terrain zone `directory` other than Greyhaven (#2102), in the order
+/// [`seed_zone_dressing`] takes them: `content/<directory>/dressing/<file>`. Empty for a zone
+/// without its own dressing.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen(js_name = zoneDressingFiles)]
+#[must_use]
+pub fn zone_dressing_files(directory: &str) -> Vec<String> {
+    mmorpg_greyhaven::terrain_zone::TerrainZone::named(directory)
+        .map(|zone| {
+            mmorpg_presentation::world_dressing::zone_files(zone)
+                .iter()
+                .map(|file| (*file).to_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Installs one fetched dressing file of terrain zone `directory` (#2102), in
+/// [`zone_dressing_files`]' order, before the zone's static world is derived: the zone's
+/// dressing is installed with its last file.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen(js_name = seedZoneDressing)]
+pub fn seed_zone_dressing(directory: &str, bytes: &[u8]) -> Result<(), JsError> {
+    thread_local! {
+        static PENDING: std::cell::RefCell<Vec<Vec<u8>>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    let expected = zone_dressing_files(directory).len();
+    let files = PENDING.with_borrow_mut(|pending| {
+        pending.push(bytes.to_vec());
+        (pending.len() >= expected).then(|| std::mem::take(pending))
+    });
+    let Some(files) = files else { return Ok(()) };
+    let slices: Vec<&[u8]> = files.iter().map(Vec::as_slice).collect();
+    mmorpg_presentation::world_dressing::seed_zone(directory, &slices)
+        .map_err(|error| JsError::new(&error))
+}
+
 /// The authoritative simulation rate (`mmorpg_core::TICK_HZ`) the local host
 /// advances at; the browser's `TICK_HZ` must equal it.
 #[wasm_bindgen(js_name = tickHz)]
@@ -2790,9 +2827,13 @@ pub fn kit_surface_detail(descriptor: &str) -> Result<Option<String>, JsError> {
     use mmorpg_presentation::surface_detail::KitSurfaceDetail;
     let detail =
         KitSurfaceDetail::from_descriptor(descriptor).map_err(|error| JsError::new(&error))?;
-    // Moss in Greyhaven's look (#1745), as natively.
+    // Moss in the presented zone's look (#1745, #2102), as natively.
     detail
-        .map(|detail| detail.in_look(mmorpg_presentation::look::Look::greyhaven()))
+        .map(|detail| {
+            detail.in_look(mmorpg_presentation::look::Look::of_zone(
+                scenery::presented_zone(),
+            ))
+        })
         .map(|detail| serde_json::to_string(&detail.browser()))
         .transpose()
         .map_err(|error| JsError::new(&error.to_string()))
