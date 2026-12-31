@@ -21,8 +21,12 @@ use crate::{PROTOCOL_ID, ProtocolError};
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Layout {
     Current,
+    /// Before the players' capsule trims (#1951): the snapshot closed with its pursuits. Each
+    /// capsule starts low and grows into the room it finds; the rest reads as [`Layout::Current`]
+    /// reads it.
+    PreTrims,
     /// Before creatures gave up on targets they cannot reach (#1882): the snapshot closed with
-    /// its foes, without the pursuits that close it now. Every chase just begins and no spot is
+    /// its foes, without the pursuits that follow them now. Every chase just begins and no spot is
     /// given up on; the rest reads as [`Layout::Current`] reads it.
     PrePursuits,
     /// Before creatures fought as foes (#1916): the snapshot closed with its fighters and their
@@ -88,7 +92,8 @@ impl Layout {
     /// The layout whose decoder reads this one's bytes after its header.
     pub(crate) const fn decodes_as(self) -> Self {
         match self {
-            Self::PrePursuits
+            Self::PreTrims
+            | Self::PrePursuits
             | Self::PreFoes
             | Self::PreEquippedWeapon
             | Self::PreSkeleton
@@ -106,6 +111,7 @@ impl Layout {
     pub(crate) const fn protocol_id(self) -> u32 {
         match self {
             Self::Current => PROTOCOL_ID,
+            Self::PreTrims => 0x006b_028f,
             Self::PrePursuits => 0x00d1_942c,
             Self::PreFoes => 0x006e_fc39,
             Self::PreEquippedWeapon => 0x0000_c942,

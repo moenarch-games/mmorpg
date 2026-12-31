@@ -155,6 +155,7 @@ pub fn encode_canonical_snapshot(
     encode_fights(&mut payload, &snapshot.players, &snapshot.projectiles)?;
     crate::fighters::encode_foes(&mut payload, &snapshot.foes)?;
     crate::pursuits::encode_pursuits(&mut payload, &snapshot.pursuits)?;
+    crate::trims::encode_trims(&mut payload, &snapshot.players)?;
     Ok(payload)
 }
 
@@ -2148,8 +2149,10 @@ pub(crate) fn decode_canonical_in(
     // rules (#1896), which no fighter plays by any more.
     let weapon_written = layout == crate::upgrade::Layout::PreEquippedWeapon;
     let foes_written = layout < crate::upgrade::Layout::PreFoes;
-    // Pursuits (#1882) close the snapshots since them.
+    // Pursuits (#1882) follow the foes in the snapshots since them.
     let pursuits_written = layout < crate::upgrade::Layout::PrePursuits;
+    // Capsule trims (#1951) close the snapshots since them.
+    let trims_written = layout < crate::upgrade::Layout::PreTrims;
     let fights_written = layout < crate::upgrade::Layout::PreSkeleton;
     let pacing_written = layout == crate::upgrade::Layout::PreSkeleton;
     // The header names the release that wrote the bytes; the body reads as its shape.
@@ -2245,6 +2248,13 @@ pub(crate) fn decode_canonical_in(
     } else {
         Vec::new()
     };
+    if trims_written {
+        crate::trims::decode_trims(payload, &mut offset, &mut players)?;
+    } else {
+        for player in &mut players {
+            player.trim = mmorpg_core::UNSAVED_TRIM;
+        }
+    }
     ensure_fully_consumed(payload, offset)?;
     Ok(CanonicalZoneSnapshot {
         rewards,
