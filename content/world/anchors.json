@@ -41,7 +41,8 @@
         "content/isendale/"
       ],
       "origin": [-2060, -8500],
-      "referenceElevation": 334,
+      "referenceElevation": 347,
+      "reliefScale": 0.45,
       "exportLines": true,
       "parts": [],
       "entrances": []
