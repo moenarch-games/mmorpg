@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Hand-authored places the atlas must fit around. Inside an anchor the zone's own content is the authority; the atlas only records a coarse stand-in elevation so its surroundings join it, and never generates terrain, water, biomes or regions there.",
+  "note": "Hand-authored places the atlas must fit around. Inside an anchor the zone's own content is the authority; the atlas only records a coarse stand-in elevation so its surroundings join it, and never generates terrain, water, biomes or regions there. An anchor without parts is a zone taken from the atlas as it stands (its regions are those whose `group` is its id): the atlas shapes nothing round it. `origin` is where the zone frame's (0, 0) lies in atlas metres (Greyhaven's is the atlas origin); with `exportLines` zone-export also writes the atlas rivers and roads through the zone.",
   "anchors": [
     {
       "id": "greyhaven",
@@ -31,6 +31,20 @@
         {"id": "south-exit", "name": "Farmland Road south end", "at": [0, 640], "established": false, "toward": "millford"},
         {"id": "east-exit", "name": "Marsh Trail east end", "at": [632, 0], "established": false, "toward": "brannock-ford"}
       ]
+    },
+    {
+      "id": "isendale",
+      "name": "Isendale",
+      "zone": 2,
+      "authority": [
+        "crates/mmorpg-greyhaven/src/isendale.rs",
+        "content/isendale/"
+      ],
+      "origin": [-2060, -8500],
+      "referenceElevation": 334,
+      "exportLines": true,
+      "parts": [],
+      "entrances": []
     }
   ]
 }

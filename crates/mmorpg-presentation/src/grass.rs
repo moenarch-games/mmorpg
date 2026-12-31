@@ -360,6 +360,8 @@ pub struct Grass {
     /// Still water: centres and radii, in metres.
     waters: Vec<([f64; 2], [f64; 2])>,
     greyhaven: bool,
+    /// The terrain zone's land, whose designed rivers grass keeps off.
+    land: Option<&'static mmorpg_greyhaven::land::Land>,
     /// The meadow kit's grass cards: the composed areas' and Southmeadow's.
     cards: Vec<Card>,
     /// The composed areas' bounds, metres `[x0, z0, x1, z1]`.
@@ -513,6 +515,7 @@ impl Grass {
                 .map(|water| (water.centre.map(metres), water.radii.map(metres)))
                 .collect(),
             greyhaven: s.greyhaven(),
+            land: s.terrain_land(),
             cards,
             composed,
             tiles: [cells_x.div_ceil(TILE_CELLS), cells_z.div_ceil(TILE_CELLS)],
@@ -559,16 +562,16 @@ impl Grass {
             let norm = (dx * dx + dz * dz).sqrt();
             nearest = nearest.min((norm - 1.) * rx.min(*rz));
         }
-        if self.greyhaven {
-            let units = |v: f64| (v * 100.).round() as i32;
-            let (ux, uz) = (units(x), units(z));
-            let river = mmorpg_greyhaven::greyhaven_vale::design::river_distance(ux, uz);
+        let units = |v: f64| (v * 100.).round() as i32;
+        let (ux, uz) = (units(x), units(z));
+        if let Some(land) = self.land {
+            let river = land.river_distance(ux, uz);
             if river != i64::MAX {
                 nearest = nearest.min(river as f64 / 100.);
             }
-            if mmorpg_greyhaven::greyhaven_vale::brook::wet_ground(ux, uz) {
-                nearest = nearest.min(0.);
-            }
+        }
+        if self.greyhaven && mmorpg_greyhaven::greyhaven_vale::brook::wet_ground(ux, uz) {
+            nearest = nearest.min(0.);
         }
         nearest
     }

@@ -2,10 +2,12 @@
 // No platform-libm float functions in authoritative code (clippy.toml, #1109).
 #![cfg_attr(not(test), warn(clippy::disallowed_methods))]
 
-//! Greyhaven's game content (#1633): the vale and its settlements, Redbrand Depths, the Seam
-//! Test zones, the combat sandbox's creatures and the world map that names a zone's content,
-//! together with the values of the rules core reads process-wide (items, finds, waystones,
-//! incident tuning) and every tuning file's loader and check.
+//! Greyhaven's game content (#1633): the vale and its settlements, Isendale (zone 2, #2082),
+//! Redbrand Depths, the Seam Test zones, the combat sandbox's creatures and the world map that
+//! names a zone's content, together with the values of the rules core reads process-wide (items,
+//! finds, waystones, incident tuning) and every tuning file's loader and check. The land every
+//! terrain zone is built on ([`land`]: its region, design, forests, boulders and boundary wall)
+//! is shared by Greyhaven Vale and Isendale, each from its own files under `content/<zone>/`.
 //!
 //! Every consumer imports Greyhaven from this crate, and each entry point (zone host, browser
 //! local host, WASM adapters, scenario runners, native client) calls [`install`] at start-up;
@@ -14,6 +16,8 @@
 
 pub mod greyhaven_vale;
 pub mod incidents;
+pub mod isendale;
+pub mod land;
 pub mod redbrand_depths;
 pub mod sandbox;
 pub mod seam_test;

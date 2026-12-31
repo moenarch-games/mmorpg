@@ -19,7 +19,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, OnceLock};
 
-use mmorpg_core::reach;
 use mmorpg_core::rng::splitmix64;
 use mmorpg_core::{Area, AreaId, Terrain, ZoneAreas};
 use mmorpg_core::{SpawnGrid, StaticCollider, XzBounds, ZoneContent, ZoneDefinition};
@@ -66,7 +65,7 @@ pub mod marsh;
 pub mod marshal_house;
 pub mod millbrook_defence;
 pub mod ore;
-mod outlines;
+pub(crate) mod outlines;
 pub mod paint;
 pub mod powder_watch;
 pub mod practice_yard;
@@ -197,26 +196,19 @@ pub const SPAWN_GRID: SpawnGrid = SpawnGrid {
     spacing: 100,
 };
 /// No collider comes closer than this to a road centre line (2 m).
-pub const ROAD_CLEARANCE_UNITS: i32 = 200;
-/// Boundary walls stand 20 m above the ground (a jump peaks near 1.4 m) and reach as far below
-/// it.
-const WALL_HEIGHT: i32 = 2_000;
+pub const ROAD_CLEARANCE_UNITS: i32 = crate::land::ROAD_CLEARANCE_UNITS;
 /// The ground's box reaches this far beyond [`PLAYABLE_BOUNDS`].
 const WALL_THICKNESS: i32 = 200;
-/// The longest stretch of boundary wall between two of its columns, so its faces follow the
-/// ground, and the spans per wall piece: at most 40 m, so a piece's bounds hug the wall (#816).
-const WALL_COLUMN_SPACING: i64 = 2_000;
-const WALL_SPANS_PER_PIECE: usize = 2;
 const GROUND_THICKNESS: i32 = 100;
 
 /// Collider IDs by structure. `mmorpg-scenery` maps each ID to its visual.
 pub mod ids {
     use std::ops::RangeInclusive;
 
-    pub const GROUND: u32 = 1;
+    pub const GROUND: u32 = crate::land::ids::GROUND;
     /// The boundary wall along the region's outline (#810): invisible mesh pieces in outline
     /// order, each over at most 40 m of it (#816).
-    pub const BOUNDARY_WALLS: RangeInclusive<u32> = 9_000..=9_999;
+    pub const BOUNDARY_WALLS: RangeInclusive<u32> = crate::land::ids::BOUNDARY_WALLS;
 
     pub const KEEP: u32 = 100;
     /// The inn's footprint: a presentation anchor, not a collider (#158).
@@ -341,9 +333,9 @@ pub mod ids {
     pub const LOOSE_ROCKS: RangeInclusive<u32> = 8_000..=8_999;
 
     /// The region's designed forests' trunks (#816), in forest order …
-    pub const REGION_TREES: RangeInclusive<u32> = 20_000..=39_999;
+    pub const REGION_TREES: RangeInclusive<u32> = crate::land::ids::REGION_TREES;
     /// … and its rock fields' boulders.
-    pub const REGION_BOULDERS: RangeInclusive<u32> = 40_000..=41_999;
+    pub const REGION_BOULDERS: RangeInclusive<u32> = crate::land::ids::REGION_BOULDERS;
     /// The settlements' and landmarks' structures (#818), in [`super::settlements`] order.
     pub const SETTLEMENTS: RangeInclusive<u32> = 42_000..=42_999;
     /// The footbridges' decks and rails, then (from +50) their end ramps (#828), in
@@ -533,19 +525,27 @@ static ROADS: LazyLock<Vec<Road>> = LazyLock::new(|| {
         .collect()
 });
 
-/// Every road's centre line, bucketed.
-static ALL_ROAD_LINES: LazyLock<design::LineIndex> =
-    LazyLock::new(|| design::LineIndex::new(ROADS.iter().map(|road| road.points), 4_000, 1_000));
+/// Greyhaven Vale's land (#2082): its region, design and every road, as every terrain zone's.
+static LAND: LazyLock<crate::land::Land> = LazyLock::new(|| {
+    crate::land::Land::new(
+        region::data(),
+        design::data(),
+        ROADS.clone(),
+        beyond_core,
+        PLAYABLE_BOUNDS,
+    )
+});
+
+/// Greyhaven Vale's land: what scenery and the clients ask of its designed ground.
+#[must_use]
+pub fn land() -> &'static crate::land::Land {
+    &LAND
+}
 
 /// Units from `(x, z)` to the nearest road's centre line, as far as 10 m; `i64::MAX` beyond.
 #[must_use]
 pub fn road_distance(x: i32, z: i32) -> i64 {
-    ALL_ROAD_LINES
-        .near(x, z)
-        .iter()
-        .map(|&index| design::polyline_distance(ROADS[index].points, x, z).0)
-        .min()
-        .unwrap_or(i64::MAX)
+    land().road_distance(x, z)
 }
 
 /// Every region's roads, followed by the committed landscape paths and the region's designed
@@ -586,7 +586,7 @@ pub mod terrain {
 }
 
 /// Smoothstep of `value` between `start` and `end` in Q10 (0..=1024).
-const fn smooth_q10(value: i64, start: i64, end: i64) -> i64 {
+pub(crate) const fn smooth_q10(value: i64, start: i64, end: i64) -> i64 {
     if value <= start {
         return 0;
     }
@@ -598,7 +598,7 @@ const fn smooth_q10(value: i64, start: i64, end: i64) -> i64 {
 }
 
 /// Value noise in Q10 at `(x, z)` on a lattice of `cell` units: smoothly interpolated hashes.
-fn value_noise_q10(x: i64, z: i64, cell: i64, seed: u64) -> i64 {
+pub(crate) fn value_noise_q10(x: i64, z: i64, cell: i64, seed: u64) -> i64 {
     let corner = |cx: i64, cz: i64| {
         let key = ((cx as u64) << 32) ^ (cz as u64 & 0xffff_ffff);
         (splitmix64(seed ^ key) % 1_025) as i64
@@ -820,115 +820,11 @@ fn authored_ground(column: i32, row: i32) -> i32 {
     }
 }
 
-/// A graded road lies level across this half width (3 m: the drawn road and a shoulder) …
-const ROAD_FLAT_UNITS: i64 = 300;
-/// … and meets the landscape again across this much more (10 m), so its banks stay gentle.
-const ROAD_FADE_UNITS: i64 = 1_000;
-/// Road profiles are sampled this often along a road.
-const ROAD_SAMPLE_UNITS: i64 = 400;
-
-/// The designed roads' centre lines, bucketed (#816).
-static ROAD_LINES: LazyLock<design::LineIndex> = LazyLock::new(|| {
-    design::LineIndex::new(
-        design::data()
-            .roads
-            .iter()
-            .map(|road| road.points.as_slice()),
-        4_000,
-        i32::try_from(ROAD_FLAT_UNITS + ROAD_FADE_UNITS).unwrap_or(0),
-    )
-});
-
-/// The point `along` units along a polyline, clamped to its ends.
-fn point_along(points: &[[i32; 2]], along: i64) -> [i32; 2] {
-    let mut run = 0_i64;
-    for pair in points.windows(2) {
-        let (a, b) = (pair[0], pair[1]);
-        let span = design::length(a, b);
-        if run + span >= along && span > 0 {
-            let t = along - run;
-            let at = |from: i32, to: i32| {
-                from + i32::try_from(i64::from(to - from) * t / span).unwrap_or(0)
-            };
-            return [at(a[0], b[0]), at(a[1], b[1])];
-        }
-        run += span;
-    }
-    points[points.len() - 1]
-}
-
-/// A road profile's height `along` units along its road.
-fn profile_height(profile: &[i32], along: i64) -> i32 {
-    let at = usize::try_from(along / ROAD_SAMPLE_UNITS)
-        .unwrap_or(0)
-        .min(profile.len() - 1);
-    let next = (at + 1).min(profile.len() - 1);
-    let fraction = along.max(0) % ROAD_SAMPLE_UNITS;
-    let height = i64::from(profile[at])
-        + i64::from(profile[next] - profile[at]) * fraction / ROAD_SAMPLE_UNITS;
-    i32::try_from(height).unwrap_or(profile[at])
-}
-
-/// A branch eases onto the road it leaves across this many profile samples (24 m).
-const ROAD_JOIN_SAMPLES: usize = 6;
-
-/// Each designed road's height every [`ROAD_SAMPLE_UNITS`] along it: the ungraded ground,
-/// smoothed over 12 m either way so the road rises and falls gently. A branch ends at the
-/// height of the road it leaves, easing onto it, so no step lies where two roads meet.
-static ROAD_PROFILES: LazyLock<Vec<Vec<i32>>> = LazyLock::new(|| {
-    let roads = &design::data().roads;
-    let smoothed: Vec<Vec<i32>> = roads
-        .iter()
-        .map(|road| {
-            let (_, length) = design::polyline_distance(
-                &road.points,
-                road.points[road.points.len() - 1][0],
-                road.points[road.points.len() - 1][1],
-            );
-            let mut heights: Vec<i32> = (0..=length / ROAD_SAMPLE_UNITS + 1)
-                .map(|step| {
-                    let [x, z] = point_along(&road.points, step * ROAD_SAMPLE_UNITS);
-                    ungraded_ground(x, z, beyond_core(x, z))
-                })
-                .collect();
-            for _ in 0..2 {
-                heights = (0..heights.len())
-                    .map(|index| {
-                        let window =
-                            &heights[index.saturating_sub(3)..(index + 4).min(heights.len())];
-                        let sum: i64 = window.iter().map(|&height| i64::from(height)).sum();
-                        i32::try_from(sum / i64::try_from(window.len()).unwrap_or(1)).unwrap_or(0)
-                    })
-                    .collect();
-            }
-            heights
-        })
-        .collect();
-    // Roads earlier in the design are the main roads; a later road ending on one is its branch.
-    let mut profiles = smoothed.clone();
-    for (index, road) in roads.iter().enumerate() {
-        let ends = [
-            (road.points[0], true),
-            (road.points[road.points.len() - 1], false),
-        ];
-        for (end, first) in ends {
-            let joined = roads[..index].iter().enumerate().find_map(|(other, main)| {
-                let (distance, along) = design::polyline_distance(&main.points, end[0], end[1]);
-                (distance <= 50).then(|| profile_height(&profiles[other], along))
-            });
-            let Some(target) = joined else { continue };
-            let last = profiles[index].len() - 1;
-            let shift = i64::from(target - smoothed[index][if first { 0 } else { last }]);
-            let samples = ROAD_JOIN_SAMPLES.min(last + 1);
-            for step in 0..samples {
-                let sample = if first { step } else { last - step };
-                let weight = i64::try_from(samples - step).unwrap_or(0);
-                let samples = i64::try_from(samples).unwrap_or(1);
-                profiles[index][sample] += i32::try_from(shift * weight / samples).unwrap_or(0);
-            }
-        }
-    }
-    profiles
+/// The region's designed roads graded over the ungraded ground (#816).
+static GRADED_ROADS: LazyLock<design::GradedRoads> = LazyLock::new(|| {
+    design::GradedRoads::new(design::data(), |x, z| {
+        ungraded_ground(x, z, beyond_core(x, z))
+    })
 });
 
 /// The zone's ground at a grid sample `(x, z)`: the ground of [`ungraded_ground`], with the
@@ -940,25 +836,7 @@ fn zone_ground(x: i32, z: i32) -> i32 {
     if outside <= 0 {
         return ground;
     }
-    let design = design::data();
-    let mut nearest: Option<(i64, i32)> = None;
-    for &index in ROAD_LINES.near(x, z) {
-        let (distance, along) = design::polyline_distance(&design.roads[index].points, x, z);
-        if distance < ROAD_FLAT_UNITS + ROAD_FADE_UNITS
-            && nearest.is_none_or(|(best, _)| distance < best)
-        {
-            nearest = Some((distance, profile_height(&ROAD_PROFILES[index], along)));
-        }
-    }
-    let Some((distance, road)) = nearest else {
-        return ground;
-    };
-    let along_road =
-        1_024 - smooth_q10(distance, ROAD_FLAT_UNITS, ROAD_FLAT_UNITS + ROAD_FADE_UNITS);
-    let past_core = smooth_q10(outside, 0, 1_200);
-    let ford = 1_024 - smooth_q10(design::river_distance(x, z), 200, 800);
-    let weight = along_road * past_core / 1_024 * (1_024 - ford) / 1_024;
-    ground + i32::try_from(i64::from(road - ground) * weight / 1_024).unwrap_or(0)
+    GRADED_ROADS.grade(design::data(), x, z, ground, smooth_q10(outside, 0, 1_200))
 }
 
 /// The zone's ground at a grid sample `(x, z)` before its roads are graded (#816): the authored
@@ -1245,17 +1123,7 @@ fn ground_under_refinements(count: usize) -> &'static Terrain {
     })
 }
 
-/// [`footing`] on `terrain`.
-fn footing_on(terrain: &Terrain, min: [i32; 2], max: [i32; 2]) -> i32 {
-    let corners = [min, [max[0], min[1]], max, [min[0], max[1]]]
-        .map(|corner| terrain.height_at(corner[0], corner[1]));
-    let lowest = corners.into_iter().min().unwrap_or(0);
-    if corners.iter().all(|&height| height == lowest) {
-        lowest
-    } else {
-        lowest - 30
-    }
-}
+use crate::land::footing_on;
 
 /// Wolfrun Woods trunk generator: a jittered grid of 4.5 m cells west of the
 /// outpost. Seeded integer hashing keeps it deterministic; a trunk centre stays
@@ -1497,14 +1365,10 @@ fn trees() -> Vec<StaticCollider> {
     trees
 }
 
-/// The region's designed forests (#816): trunks on a jittered grid of each forest's spacing
-/// inside its outline, thinned to its cover and opened into natural glades by noise, inside the
-/// walls and clear of the core, the roads, the waters and the region's structures. They take
-/// [`ids::REGION_TREES`] in forest order.
+/// The region's designed forests (#816, [`crate::land::Land::forest_trunks`]): beyond the
+/// shared rules, clear of the marsh's waters, the region's structures and pads, the highland
+/// crags and every creature and NPC post.
 fn region_forest_trees() -> Vec<StaticCollider> {
-    let design = design::data();
-    let mut trees = Vec::new();
-    let mut next_id = *ids::REGION_TREES.start();
     // Creature and NPC posts keep a wandering creature's reach (7 m) clear, and the crags 2 m.
     let posts = standing_points();
     let near_crag = |x: i32, z: i32| {
@@ -1512,155 +1376,51 @@ fn region_forest_trees() -> Vec<StaticCollider> {
             x > min[0] - 200 && x < max[0] + 200 && z > min[1] - 200 && z < max[1] + 200
         })
     };
-    for forest in &design.forests {
-        let [min, max] = forest.bounds();
-        let spacing = forest.spacing;
-        // Anywhere in its cell but its outer 0.6 m, so the trunks never line up in rows.
-        let margin = 60;
-        let span = (spacing - 2 * margin).max(1);
-        for row in 0..=(max[1] - min[1]) / spacing {
-            for column in 0..=(max[0] - min[0]) / spacing {
-                let cell = (u64::from(row.unsigned_abs()) << 32) | u64::from(column.unsigned_abs());
-                let hash = splitmix64(forest.seed ^ cell);
-                let jitter = |shift: u32| (hash >> shift) as i32 & 0xffff;
-                let x = min[0] + column * spacing + margin + jitter(8) % span;
-                let z = min[1] + row * spacing + margin + jitter(24) % span;
-                // Cover clumps: from 40 % to 160 % of the forest's over about 25 m.
-                let clump = value_noise_q10(i64::from(x), i64::from(z), 2_500, forest.seed ^ 0xc1);
-                let cover = i64::from(forest.cover) * (410 + clump * 1_230 / 1_024) / 1_024;
-                if i64::try_from(hash % 100).unwrap_or(0) >= cover
-                    || design::forest_at(x, z).map(|grows| grows.seed) != Some(forest.seed)
-                    || beyond_core(x, z) <= 0
-                    || [(0, 0), (-400, 0), (400, 0), (0, -400), (0, 400)]
-                        .iter()
-                        .any(|(dx, dz)| !inside_walls(x + dx, z + dz))
-                    || design::river_distance(x, z) < 400
-                    || design::in_lake(x, z, 600)
-                    || marsh::WATERS
-                        .iter()
-                        .any(|water| water.distance_q10(x, z) < 1_200)
-                    || design::on_pad(x, z, 300)
-                    || near_crag(x, z)
-                    || posts
-                        .iter()
-                        .any(|post| (x - post[0]).abs() < 700 && (z - post[1]).abs() < 700)
-                {
-                    continue;
-                }
-                let half = 30 + jitter(40) % 16;
-                let collider = trunk(next_id, x, z, half);
-                if !clear_of_roads(&collider) || near_structure(&collider) {
-                    continue;
-                }
-                assert!(
-                    ids::REGION_TREES.contains(&next_id),
-                    "the region's forests exceed their reserved tree identities"
-                );
-                trees.push(collider);
-                next_id += 1;
-            }
-        }
-    }
-    trees
+    land().forest_trunks(
+        |x, z| {
+            marsh::WATERS
+                .iter()
+                .any(|water| water.distance_q10(x, z) < 1_200)
+                || design::on_pad(x, z, 300)
+                || near_crag(x, z)
+                || posts
+                    .iter()
+                    .any(|post| (x - post[0]).abs() < 700 && (z - post[1]).abs() < 700)
+        },
+        trunk,
+        |collider| !near_structure(collider),
+    )
 }
 
-/// The region's designed boulders (#816): one per kept cell of each rock field's spacing, inside
-/// its outline, 1.2 m to 2.8 m across and half as tall, resting on the terrain; inside the walls
-/// and clear of the core, the roads, the waters, the pads, the posts and every other collider.
-/// They take [`ids::REGION_BOULDERS`] in field order.
+/// The region's designed boulders (#816, [`crate::land::Land::rock_field_boulders`]): beyond
+/// the shared rules, clear of every collider beyond the core, the highland crags' outcrops, the
+/// marsh's waters, the pads and the posts.
 fn region_boulders(existing: &[StaticCollider]) -> Vec<StaticCollider> {
-    /// Footprints `(min, max)` bucketed on a 20 m grid.
-    type Footprints = std::collections::BTreeMap<(i32, i32), Vec<([i32; 2], [i32; 2])>>;
-    const BUCKET: i32 = 2_000;
-    let mut buckets = Footprints::new();
-    let block = |min: [i32; 2], max: [i32; 2], buckets: &mut Footprints| {
-        for bx in (min[0] - 200).div_euclid(BUCKET)..=(max[0] + 200).div_euclid(BUCKET) {
-            for bz in (min[1] - 200).div_euclid(BUCKET)..=(max[1] + 200).div_euclid(BUCKET) {
-                buckets.entry((bx, bz)).or_default().push((min, max));
-            }
-        }
-    };
-    for collider in existing {
-        if collider.id == ids::GROUND {
-            continue;
-        }
-        let [x, _, z] = collider.position;
-        let [hx, _, hz] = collider.half_extents;
-        if beyond_core(x, z) > 0 {
-            block([x - hx, z - hz], [x + hx, z + hz], &mut buckets);
-        }
-    }
+    let colliders = existing
+        .iter()
+        .filter(|collider| collider.id != ids::GROUND)
+        .filter(|collider| beyond_core(collider.position[0], collider.position[2]) > 0)
+        .map(|collider| {
+            let [x, _, z] = collider.position;
+            let [hx, _, hz] = collider.half_extents;
+            ([x - hx, z - hz], [x + hx, z + hz])
+        });
     // The highland crags' outcrop groups are dressing meshes (#1195): their footprints stay
     // clear as their boxes did.
-    for &(min, max, _) in highlands::CRAGS {
-        if beyond_core((min[0] + max[0]) / 2, (min[1] + max[1]) / 2) > 0 {
-            block(min, max, &mut buckets);
-        }
-    }
+    let crags = highlands::CRAGS
+        .iter()
+        .filter(|(min, max, _)| beyond_core((min[0] + max[0]) / 2, (min[1] + max[1]) / 2) > 0)
+        .map(|&(min, max, _)| (min, max));
     let posts = standing_points();
-    let mut boulders = Vec::new();
-    let mut next_id = *ids::REGION_BOULDERS.start();
-    for field in &design::data().rockfields {
-        let [min, max] = design::polygon_bounds(&field.polygon);
-        let spacing = field.spacing;
-        for row in 0..=(max[1] - min[1]) / spacing {
-            for column in 0..=(max[0] - min[0]) / spacing {
-                let cell = (u64::from(row.unsigned_abs()) << 32) | u64::from(column.unsigned_abs());
-                let hash = splitmix64(field.seed ^ cell);
-                let jitter = |shift: u32| (hash >> shift) as i32 & 0xffff;
-                let x = min[0] + 150 + jitter(8) % (spacing - 300).max(1);
-                let z = min[1] + 150 + jitter(24) % (spacing - 300).max(1);
-                let half = 60 + jitter(40) % 81;
-                let (lo, hi) = ([x - half, z - half], [x + half, z + half]);
-                let near_other = buckets
-                    .get(&(x.div_euclid(BUCKET), z.div_euclid(BUCKET)))
-                    .is_some_and(|others| {
-                        others.iter().any(|(min, max)| {
-                            lo[0] < max[0] + 150
-                                && hi[0] > min[0] - 150
-                                && lo[1] < max[1] + 150
-                                && hi[1] > min[1] - 150
-                        })
-                    });
-                if hash % 100 >= u64::from(field.cover)
-                    || !design::polygon_contains(&field.polygon, x, z)
-                    || beyond_core(x, z) <= 0
-                    || [(0, 0), (-500, 0), (500, 0), (0, -500), (0, 500)]
-                        .iter()
-                        .any(|(dx, dz)| !inside_walls(x + dx, z + dz))
-                    || design::river_distance(x, z) < 600
-                    || design::in_lake(x, z, 800)
-                    || marsh::WATERS
-                        .iter()
-                        .any(|water| water.distance_q10(x, z) < 1_250)
-                    || design::on_pad(x, z, 500)
-                    || near_other
-                    || posts
-                        .iter()
-                        .any(|post| (x - post[0]).abs() < 800 && (z - post[1]).abs() < 800)
-                {
-                    continue;
-                }
-                let base = footing(lo, hi);
-                let collider = StaticCollider {
-                    id: next_id,
-                    position: [x, base + half / 2, z],
-                    half_extents: [half, half / 2, half],
-                };
-                if !clear_of_roads(&collider) {
-                    continue;
-                }
-                assert!(
-                    ids::REGION_BOULDERS.contains(&next_id),
-                    "the region's rock fields exceed their reserved identities"
-                );
-                block(lo, hi, &mut buckets);
-                boulders.push(collider);
-                next_id += 1;
-            }
-        }
-    }
-    boulders
+    land().rock_field_boulders(&TERRAIN, colliders.chain(crags), |x, z| {
+        marsh::WATERS
+            .iter()
+            .any(|water| water.distance_q10(x, z) < 1_250)
+            || design::on_pad(x, z, 500)
+            || posts
+                .iter()
+                .any(|post| (x - post[0]).abs() < 800 && (z - post[1]).abs() < 800)
+    })
 }
 
 /// Whether a trunk stands within 1.5 m of an authored structure's footprint.
@@ -1681,71 +1441,11 @@ fn near_structure(collider: &StaticCollider) -> bool {
     })
 }
 
-/// Whether a collider's footprint keeps [`ROAD_CLEARANCE_UNITS`] from every road.
+/// Whether a collider's footprint keeps [`ROAD_CLEARANCE_UNITS`] from every road
+/// ([`crate::land::Land::clear_of_roads`]).
 #[must_use]
 pub fn clear_of_roads(collider: &StaticCollider) -> bool {
-    let min = [
-        collider.position[0] - collider.half_extents[0],
-        collider.position[2] - collider.half_extents[2],
-    ];
-    let max = [
-        collider.position[0] + collider.half_extents[0],
-        collider.position[2] + collider.half_extents[2],
-    ];
-    ROADS.iter().all(|road| {
-        road.points
-            .windows(2)
-            .all(|segment| segment_clears_rectangle(segment[0], segment[1], min, max))
-    })
-}
-
-/// Exact integer test that segment `a–b` stays at least the road clearance
-/// away from the closed rectangle `[min, max]`. For a segment that does not
-/// cross the rectangle, the closest pair involves a segment endpoint or a
-/// rectangle corner.
-fn segment_clears_rectangle(a: [i32; 2], b: [i32; 2], min: [i32; 2], max: [i32; 2]) -> bool {
-    // A segment whose bounding box is a clearance or more from the rectangle on either axis is at least that far
-    // from it: the exact test below never answers otherwise, so most segments skip its 128-bit arithmetic.
-    let gap = |low: i32, high: i32, axis: usize| {
-        let (lo, hi) = (i64::from(low.min(high)), i64::from(low.max(high)));
-        (i64::from(min[axis]) - hi).max(lo - i64::from(max[axis]))
-    };
-    let reach = i64::from(ROAD_CLEARANCE_UNITS);
-    if gap(a[0], b[0], 0) >= reach || gap(a[1], b[1], 1) >= reach {
-        return true;
-    }
-    let corners = [min, [max[0], min[1]], max, [min[0], max[1]]];
-    for edge in 0..4 {
-        if segments_intersect(a, b, corners[edge], corners[(edge + 1) % 4]) {
-            return false;
-        }
-    }
-    let clearance_squared = u128::from(ROAD_CLEARANCE_UNITS.unsigned_abs()).pow(2);
-    let clear = |squared: u128| squared >= clearance_squared;
-    clear(reach::box_distance_squared(a, min, max))
-        && clear(reach::box_distance_squared(b, min, max))
-        && corners
-            .iter()
-            .all(|&corner| clear(reach::segment_distance_squared(corner, a, b)))
-}
-
-fn segments_intersect(a: [i32; 2], b: [i32; 2], c: [i32; 2], d: [i32; 2]) -> bool {
-    fn orientation(p: [i32; 2], q: [i32; 2], r: [i32; 2]) -> i128 {
-        let value = (i128::from(q[0]) - i128::from(p[0])) * (i128::from(r[1]) - i128::from(p[1]))
-            - (i128::from(q[1]) - i128::from(p[1])) * (i128::from(r[0]) - i128::from(p[0]));
-        value.signum()
-    }
-    fn on_segment(p: [i32; 2], q: [i32; 2], r: [i32; 2]) -> bool {
-        (p[0].min(r[0])..=p[0].max(r[0])).contains(&q[0])
-            && (p[1].min(r[1])..=p[1].max(r[1])).contains(&q[1])
-    }
-    let (o1, o2) = (orientation(a, b, c), orientation(a, b, d));
-    let (o3, o4) = (orientation(c, d, a), orientation(c, d, b));
-    (o1 != o2 && o3 != o4)
-        || (o1 == 0 && on_segment(a, c, b))
-        || (o2 == 0 && on_segment(a, d, b))
-        || (o3 == 0 && on_segment(c, a, d))
-        || (o4 == 0 && on_segment(c, b, d))
+    land().clear_of_roads(collider)
 }
 
 static COLLIDERS: Seeded<Vec<StaticCollider>> = Seeded::new(colliders);
@@ -2195,63 +1895,9 @@ pub fn is_boundary_wall_id(id: u32) -> bool {
     ids::BOUNDARY_WALLS.contains(&id)
 }
 
-/// The boundary wall along the region's outline (#810): invisible upright faces from
-/// [`WALL_HEIGHT`] below the ground to as far above it, solid from both sides, in pieces of
-/// [`WALL_SPANS_PER_PIECE`] spans so each piece's bounds stay near the outline.
+/// The boundary wall along the region's outline (#810, [`crate::land::Land::boundary_walls`]).
 fn boundary_walls() -> Vec<mmorpg_core::StaticMesh> {
-    let outline = &region::data().outline;
-    // The wall's columns all round the outline, at most [`WALL_COLUMN_SPACING`] apart …
-    let mut all = Vec::new();
-    for index in 0..outline.len() {
-        let (a, b) = (outline[index], outline[(index + 1) % outline.len()]);
-        let length = i64::from(b[0] - a[0])
-            .abs()
-            .max(i64::from(b[1] - a[1]).abs());
-        let steps = ((length + WALL_COLUMN_SPACING - 1) / WALL_COLUMN_SPACING).max(1);
-        for step in 0..steps {
-            let along = |from: i32, to: i32| {
-                from + i32::try_from(i64::from(to - from) * step / steps).unwrap_or(0)
-            };
-            all.push([along(a[0], b[0]), along(a[1], b[1])]);
-        }
-    }
-    all.push(outline[0]);
-    // … in pieces of [`WALL_SPANS_PER_PIECE`] spans, so each piece's bounds hug the wall.
-    let mut walls = Vec::new();
-    for (id, start) in ids::BOUNDARY_WALLS.zip((0..all.len() - 1).step_by(WALL_SPANS_PER_PIECE)) {
-        let columns = &all[start..=(start + WALL_SPANS_PER_PIECE).min(all.len() - 1)];
-        let anchor = columns[0];
-        let mut vertices = Vec::with_capacity(columns.len() * 2);
-        for point in columns {
-            let ground = TERRAIN.height_at(point[0], point[1]);
-            let local = [point[0] - anchor[0], point[1] - anchor[1]];
-            vertices.push([local[0], ground - WALL_HEIGHT, local[1]]);
-            vertices.push([local[0], ground + WALL_HEIGHT, local[1]]);
-        }
-        let mut triangles = Vec::with_capacity(columns.len() * 4);
-        for column in 0..u32::try_from(columns.len() - 1).unwrap_or(0) {
-            let [low, high, next_low, next_high] =
-                [2 * column, 2 * column + 1, 2 * column + 2, 2 * column + 3];
-            // Both windings, so the face is solid from either side.
-            triangles.extend([
-                [low, high, next_high],
-                [low, next_high, next_low],
-                [low, next_high, high],
-                [low, next_low, next_high],
-            ]);
-        }
-        walls.push(mmorpg_core::StaticMesh {
-            id,
-            position: [anchor[0], 0, anchor[1]],
-            vertices,
-            triangles,
-        });
-    }
-    assert!(
-        walls.len() * WALL_SPANS_PER_PIECE >= all.len() - 1,
-        "the boundary wall needs more identities than it reserves"
-    );
-    walls
+    land().boundary_walls(&TERRAIN, ids::BOUNDARY_WALLS)
 }
 
 /// The hosted collision content. Hosts, clients and scenery consume this

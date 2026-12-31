@@ -1,0 +1,309 @@
+{
+  "$defs": {
+    "ClearingSource": {
+      "properties": {
+        "bounds": {
+          "description": "`[[west, north], [east, south]]`.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "bounds"
+      ],
+      "type": "object"
+    },
+    "ForestSource": {
+      "properties": {
+        "cover": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "polygon": {
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "spacing": {
+          "format": "double",
+          "type": "number"
+        },
+        "species": {
+          "$ref": "#/$defs/Species"
+        }
+      },
+      "required": [
+        "name",
+        "species",
+        "spacing",
+        "cover",
+        "polygon"
+      ],
+      "type": "object"
+    },
+    "LakeSource": {
+      "properties": {
+        "centre": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "radii": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "surface": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "centre",
+        "radii",
+        "surface"
+      ],
+      "type": "object"
+    },
+    "LandformsSource": {
+      "properties": {
+        "clearings": {
+          "items": {
+            "$ref": "#/$defs/ClearingSource"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "RiverSource": {
+      "properties": {
+        "atlas": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "points": {
+          "default": [],
+          "description": "The centre line downstream, unless `atlas` names the region's atlas line it follows.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "width": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "width"
+      ],
+      "type": "object"
+    },
+    "RoadSource": {
+      "properties": {
+        "atlas": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "points": {
+          "default": [],
+          "description": "The centre line, unless `atlas` names the region's atlas line it follows.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "RockfieldSource": {
+      "properties": {
+        "cover": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "polygon": {
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "spacing": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "spacing",
+        "cover",
+        "polygon"
+      ],
+      "type": "object"
+    },
+    "Species": {
+      "description": "What grows in a forest: its trees' kinds, chosen per trunk by the clients (#816).",
+      "oneOf": [
+        {
+          "const": "pine",
+          "description": "Mostly pines.",
+          "type": "string"
+        },
+        {
+          "const": "mixed",
+          "description": "Pines, oaks and birches.",
+          "type": "string"
+        },
+        {
+          "const": "broadleaf",
+          "description": "Mostly oaks and birches.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "forests": {
+      "items": {
+        "$ref": "#/$defs/ForestSource"
+      },
+      "type": "array"
+    },
+    "heart": {
+      "default": [],
+      "description": "The hand-authored core's outline; none in a zone without one.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "lakes": {
+      "items": {
+        "$ref": "#/$defs/LakeSource"
+      },
+      "type": "array"
+    },
+    "landforms": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LandformsSource"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The landforms `region_design.py` shapes; the zone reads only their clearings."
+    },
+    "rivers": {
+      "items": {
+        "$ref": "#/$defs/RiverSource"
+      },
+      "type": "array"
+    },
+    "roads": {
+      "items": {
+        "$ref": "#/$defs/RoadSource"
+      },
+      "type": "array"
+    },
+    "rockfields": {
+      "items": {
+        "$ref": "#/$defs/RockfieldSource"
+      },
+      "type": "array"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "rivers",
+    "lakes"
+  ],
+  "title": "Greyhaven design file",
+  "type": "object"
+}

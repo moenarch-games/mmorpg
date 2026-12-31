@@ -159,9 +159,31 @@
     },
     {
       "fileMatch": [
-        "content/greyhaven/region.json"
+        "content/greyhaven/region.json",
+        "content/isendale/region.json"
       ],
       "url": "./content/schemas/region.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/greyhaven/design.json",
+        "content/isendale/design.json"
+      ],
+      "url": "./content/schemas/design.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/greyhaven/terrain.json",
+        "content/isendale/terrain.json"
+      ],
+      "url": "./content/schemas/terrain.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/greyhaven/areas.json",
+        "content/isendale/areas.json"
+      ],
+      "url": "./content/schemas/areas.schema.json"
     },
     {
       "fileMatch": [

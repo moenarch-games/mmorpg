@@ -15,10 +15,10 @@ use std::collections::BTreeMap;
 pub use mmorpg_core::content_sources::{File, Plan, Sources};
 
 use crate::greyhaven_vale::{
-    economy, finds, items, practice_yard, quests, region, settlement_model, spawns, units,
-    waystones,
+    design, economy, finds, items, outlines, practice_yard, quests, region, settlement_model,
+    spawns, units, waystones,
 };
-use crate::incidents;
+use crate::{incidents, isendale};
 use mmorpg_core::content_sources as core;
 
 /// Every tuning file, in a fixed order: Greyhaven's, then core's.
@@ -33,6 +33,12 @@ pub fn files() -> Vec<File> {
     files.extend(waystones::files());
     files.extend(finds::files());
     files.extend(region::files());
+    // Each terrain zone's region, design, macro terrain and areas, kind by kind (#2082).
+    files.push(isendale::region_file());
+    files.extend([design::greyhaven_design_file(), isendale::design_file()]);
+    files.extend([design::greyhaven_terrain_file(), isendale::terrain_file()]);
+    files.extend(outlines::files());
+    files.push(isendale::areas_file());
     files.extend(quests::files());
     files.extend(settlement_model::files());
     files.extend(core::files());
@@ -88,7 +94,12 @@ pub fn check(sources: Sources) -> Vec<String> {
     }
     record(incidents::load(sources).map(drop));
     record(waystones::load(sources).map(drop));
-    record(region::load(sources).map(drop));
+    match region::load(sources) {
+        Ok(region) => record(design::load_greyhaven(sources, &region).map(drop)),
+        Err(error) => record(Err(error)),
+    }
+    record(outlines::load_from_greyhaven(sources).map(drop));
+    errors.extend(isendale::check(sources));
     errors.extend(core::check(sources));
     errors
 }
@@ -196,6 +207,8 @@ mod tests {
             waystones::schemas(),
             finds::schemas(),
             region::schemas(),
+            design::schemas(),
+            outlines::schemas(),
             quests::schemas(),
             settlement_model::schemas(),
             core::schemas(),

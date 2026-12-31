@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "note": "Isendale's design (#2082), in metres in the zone frame (x east, z south; the zone's (0, 0) is atlas (-2060, -8500)). The Isen, the Hagwater's head and the Isen Road take their lines from region.json's atlas lines (`atlas`, written by atlas.py zone-export isendale); everything else here is hand-authored. content/greyhaven/authoring/region_design.py --zone isendale writes terrain.json from it. Isenford is the clearing where the Isen Road meets the Isen in the valley's eastern bend; its lane fords the river to the east bank.",
+  "seed": 1230193998,
+  "heightReference": "Isendale's reference elevation (atlas 334 m, Isenford's ground, content/world/anchors.json)",
+  "grid": {"origin": [-1696, -1488], "step": 16, "columns": 213, "rows": 187},
+  "controls": [],
+  "roughness": [
+    {"at": [0, 0], "amplitude": 5, "radius": 1600},
+    {"at": [-1100, 200], "amplitude": 9, "radius": 600},
+    {"at": [200, 950], "amplitude": 8, "radius": 450}
+  ],
+  "landforms": {
+    "hills": [],
+    "clearings": [
+      {"name": "Isenford", "bounds": [[930, 440], [1070, 580]], "fade": 48}
+    ]
+  },
+  "lakes": [],
+  "rivers": [
+    {"name": "Isen", "atlas": "isen", "width": 14, "valley": 90, "depth": 2.5},
+    {"name": "Hagwater", "atlas": "hagwater", "width": 5, "valley": 45, "depth": 1.5}
+  ],
+  "roads": [
+    {"name": "Isen Road", "atlas": "isen-road"},
+    {"name": "Isenford Lane", "points": [[1035, 554], [1100, 566], [1160, 578], [1250, 592]]}
+  ],
+  "forests": [
+    {"name": "Isendale Pines", "species": "pine", "spacing": 9, "cover": 66, "polygon": [[-700, -1150], [-200, -900], [250, -550], [420, -200], [450, 150], [420, 560], [250, 800], [-200, 950], [-600, 850], [-900, 500], [-950, 0], [-850, -600]]},
+    {"name": "Hagwater Firs", "species": "pine", "spacing": 8, "cover": 70, "polygon": [[-1450, 300], [-1150, 0], [-950, 250], [-900, 700], [-1250, 900], [-1450, 800]]},
+    {"name": "Isenbank Spruce", "species": "pine", "spacing": 10, "cover": 55, "polygon": [[1150, 300], [1400, 260], [1440, 600], [1350, 900], [1250, 850], [1200, 600]]}
+  ],
+  "rockfields": [
+    {"name": "Hagmoor Scree", "spacing": 14, "cover": 30, "polygon": [[-700, -520], [-480, -560], [-430, -240], [-650, -150]]},
+    {"name": "Isendale Tor", "spacing": 14, "cover": 34, "polygon": [[50, 620], [350, 600], [420, 820], [120, 870]]}
+  ],
+  "heart": []
+}
