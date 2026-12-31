@@ -2,7 +2,7 @@
 
 The materials of Greyhaven's first gather-to-smith crafting loop ([#762](https://github.com/moritzbrantner/asset-tooling/issues/762), consumer [mmorpg#917](https://github.com/moritzbrantner/mmorpg/issues/917)), built to the [kit standard](https://github.com/moritzbrantner/asset-tooling/blob/main/docs/kit-standard.md): a ridge ore vein in its full and depleted states, and three material drops, iron ore, a boar hide and a boar tusk, each with an inventory icon. It is a reproducible Blender recipe, [`kits/recipes/gatherables.py`](recipes/gatherables.py). It is an original procedural kit with no third-party sources. No game places it yet, and it carries no gameplay: gathering, refill timers, loot and recipes belong to the game.
 
-The smith's crafting bench the loop ends at is the settlement prop [`settlement.props.smith-bench`](https://github.com/moritzbrantner/asset-tooling/blob/main/docs/settlement-props.md), beside the existing `forge`. The crafted boar-hunting spear reuses `equipment.spear.hollowpine-hunter` from the [humanoid equipment kit](https://github.com/moritzbrantner/asset-tooling/blob/main/docs/humanoid-equipment.md), so the loop needs no new weapon model.
+The smith's crafting bench the loop ends at is the settlement prop [`settlement.props.smith-bench`](settlement-props.md), beside the existing `forge`. The crafted boar-hunting spear reuses `equipment.spear.hollowpine-hunter` from the [humanoid equipment kit](https://github.com/moritzbrantner/asset-tooling/blob/main/docs/humanoid-equipment.md), so the loop needs no new weapon model.
 
 ## Build
 

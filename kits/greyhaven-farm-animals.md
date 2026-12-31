@@ -1,6 +1,6 @@
 # Greyhaven farm animals
 
-The kit `greyhaven-farm-animals` supplies a cow, a horse, a donkey, a pig, a sheep, a goat and a chicken for Greyhaven's farms and villages ([#659](https://github.com/moritzbrantner/asset-tooling/issues/659)). It follows the [ambient animals](https://github.com/moritzbrantner/asset-tooling/blob/main/docs/greyhaven-ambient-animals.md) exactly: the same conventions, the same recipe shape and the same plain skinned-glTF clip convention mmorpg already loads. The game owns placement, wandering, pens, collision and everything else about behaviour.
+The kit `greyhaven-farm-animals` supplies a cow, a horse, a donkey, a pig, a sheep, a goat and a chicken for Greyhaven's farms and villages ([#659](https://github.com/moritzbrantner/asset-tooling/issues/659)). It follows the [ambient animals](greyhaven-ambient-animals.md) exactly: the same conventions, the same recipe shape and the same plain skinned-glTF clip convention mmorpg already loads. The game owns placement, wandering, pens, collision and everything else about behaviour.
 
 | Key (variant `default`) | Source | Catalog source | Size in metres (W × H × D, idle) | Triangles | Joints | Idle / Walk / Eat (s) |
 | --- | --- | --- | --- | --- | --- | --- |

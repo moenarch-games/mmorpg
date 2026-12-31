@@ -143,7 +143,7 @@ def validate(p, inputs):
     animal = p["animal"]
     baking = {"sculpts", "monsters", "bake"} | ({"bodies"} if animal in BODIED else set())
     expected = {"farm"} | ({"source"} if animal in SOURCED else set()) | (baking if animal in BAKED else set())
-    # the doe also runs without her coat, in her source's flat colours, for scripts/build-wildlife-coat.ts
+    # the doe also runs without her coat, in her source's flat colours, for kits/wildlife-coat.ts
     if set(inputs) != expected and not (animal == "doe" and set(inputs) == expected - baking):
         raise ValueError(f"wildlife animal {p['animal']} takes exactly the inputs {sorted(expected)}")
 

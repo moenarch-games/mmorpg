@@ -1,6 +1,6 @@
 # Greyhaven waterside masonry
 
-A modular dry-stone kit for a narrow brook through Greyhaven's Outpost ([#915](https://github.com/moritzbrantner/asset-tooling/issues/915), for [mmorpg#1598](https://github.com/moenarch-games/mmorpg/issues/1598)), built to the [kit standard](https://github.com/moritzbrantner/asset-tooling/blob/main/docs/kit-standard.md). It follows the owner's reference, [`greyhaven-masonry/brook-style.png`](greyhaven-masonry/brook-style.png): a narrow channel between battered dry-stone retaining walls with flat coping to walk on, steps down to the water, timber-framed houses on stone plinths close to the water, a footbridge on stone abutments, and riffles and small cascades over boulders. The owner asked for everything "a bit narrower" (mmorpg#1598, 2026-12-05), so the kit is laid out for a 3 m channel.
+A modular dry-stone kit for a narrow brook through Greyhaven's Outpost ([#915](https://github.com/moritzbrantner/asset-tooling/issues/915), for [mmorpg#1598](https://github.com/moenarch-games/mmorpg/issues/1598)), built to the [kit standard](https://github.com/moritzbrantner/asset-tooling/blob/main/docs/kit-standard.md). It follows the owner's reference, [`greyhaven-masonry/brook-style.png`](https://github.com/moritzbrantner/asset-tooling/blob/23bfcfd4/docs/greyhaven-masonry/brook-style.png): a narrow channel between battered dry-stone retaining walls with flat coping to walk on, steps down to the water, timber-framed houses on stone plinths close to the water, a footbridge on stone abutments, and riffles and small cascades over boulders. The owner asked for everything "a bit narrower" (mmorpg#1598, 2026-12-05), so the kit is laid out for a 3 m channel.
 
 It is a reproducible Blender recipe, [`kits/recipes/greyhaven_masonry.py`](recipes/greyhaven_masonry.py). It is original procedural work with no third-party sources. The kit carries no gameplay, and no game places it yet: placing it in Greyhaven is mmorpg#1598's candidate 3.
 
@@ -22,7 +22,7 @@ Metres, +Y up, right-handed. Each key is `greyhaven-masonry.kit.<piece>`.
 - **Grid:** lengths are on a 0.5 m grid and heights on a 0.25 m grid (a riser is 0.25 m). Only the curves' chords are off the grid: two 45° curves make a 90° bend whose ends are on it.
 - **Snap and attach nodes** are empty nodes in each GLB and are listed under `sockets` in the descriptor, with their position and yaw about +Y. A `socket.snap.*` node sits on a piece's open end at the top of its face line, turned to the face's normal. Two pieces join where their snap nodes meet with the same yaw. A `socket.attach.*` node marks where something else goes:
   - `socket.attach.landing` on a flight takes the landing's origin.
-  - `socket.attach.bridge` on an abutment is the centre of its face line. The settlement props' [footbridge](https://github.com/moritzbrantner/asset-tooling/blob/main/docs/settlement-props.md) runs along its Z axis.
+  - `socket.attach.bridge` on an abutment is the centre of its face line. The settlement props' [footbridge](settlement-props.md) runs along its Z axis.
   - `socket.attach.house` on a foundation takes an Outpost house composition's origin ([Outpost kit](https://github.com/moritzbrantner/asset-tooling/blob/main/docs/outpost-kit.md)).
 
 ## Pieces
@@ -101,7 +101,7 @@ LOD0 and `lod1` draw with `greyhaven-masonry-baked.wall-2m-h15`: the atlas's col
 
 ## Review
 
-[`greyhaven_masonry_review.py`](https://github.com/moritzbrantner/asset-tooling/blob/main/adapters/blender/greyhaven_masonry_review.py) renders each piece from three angles, and a brook laid out like the reference. The brook has 1.5 m walls on both banks, a flight with its landing, the footbridge on two abutments, a riffle, a cascade and boulders, fences, and the Outpost house on `foundation-8x6`. It is rendered from the reference's angle, from the Greyhaven game camera (12 m, 0.42 rad pitch, 50° field of view) and from above. The house and footbridge need `assets/authored/outpost-kit.blend` (Git LFS).
+[`greyhaven_masonry_review.py`](https://github.com/moritzbrantner/asset-tooling/blob/23bfcfd4/adapters/blender/greyhaven_masonry_review.py) renders each piece from three angles, and a brook laid out like the reference. The brook has 1.5 m walls on both banks, a flight with its landing, the footbridge on two abutments, a riffle, a cascade and boulders, fences, and the Outpost house on `foundation-8x6`. It is rendered from the reference's angle, from the Greyhaven game camera (12 m, 0.42 rad pitch, 50° field of view) and from above. The house and footbridge need `assets/authored/outpost-kit.blend` (Git LFS).
 
 ```sh
 blender -b --factory-startup --python kits/recipes/greyhaven_masonry_review.py -- pieces <out> [piece ...]
@@ -115,7 +115,7 @@ The tables at the top of the recipe set the dimensions (`HEIGHTS`, `WALL_T`, `BA
 ```python
 import bpy, runpy
 kit = runpy.run_path("kits/recipes/greyhaven_masonry.py")
-kit["use_common"](runpy.run_path("kits/recipes/kit_common.py"))
+kit["use_common"](runpy.run_path("../asset-tooling/adapters/blender/kit_common.py"))
 kit["build"]("wall-2m-h15", bpy.context.scene.collection, level=0)
 ```
 
