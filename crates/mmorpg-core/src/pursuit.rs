@@ -4,9 +4,10 @@
 //! player at its foot and press against the edge for good. Two rules end that:
 //!
 //! - **Passive aggro looks at height too.** A creature that fights on the ground and up close
-//!   notices only players within [`AGGRO_HEIGHT_UNITS`] above or below its feet, and its family
-//!   joins its fight only with a target inside the helper's own band. Damage turns a creature on
-//!   its attacker from any height.
+//!   notices only players within [`AGGRO_HEIGHT_UNITS`] above or below its feet. Its family joins
+//!   its fight unless the target stands that far above or below the helper across ground too
+//!   steep to walk: a pack on a hillside still comes together. Damage turns a creature on its
+//!   attacker from any height.
 //! - **An engaged creature gives up** once it was [`PURSUIT_GIVE_UP_TICKS`] without reaching its
 //!   target or getting on toward it. The target leaves its threat table: the next one gets a
 //!   short chance ([`SECOND_CHANCE_TICKS`]), and with none left the creature evades home the way
@@ -162,6 +163,17 @@ pub(crate) const fn half_height(target: EntityRef) -> i32 {
     }
 }
 
+/// The heights at which a creature notices or joins against a unit.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum HeightBand {
+    /// Every height.
+    Any,
+    /// Within [`AGGRO_HEIGHT_UNITS`] of its own.
+    Level,
+    /// Any but [`AGGRO_HEIGHT_UNITS`] up or down a cliff.
+    Cliff,
+}
+
 /// What one look at a chase found.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Headway {
@@ -178,8 +190,26 @@ enum Headway {
 impl ZoneSimulation {
     /// Whether creature `id` minds the height of what it notices: one that fights on the ground,
     /// up close and outside an authored encounter.
-    pub(crate) fn minds_height(&self, id: CreatureId, template: &CreatureTemplate) -> bool {
+    fn minds_height(&self, id: CreatureId, template: &CreatureTemplate) -> bool {
         Self::gives_up(&self.content, template) && self.bolt_reach(id, template).is_none()
+    }
+
+    /// The heights at which creature `id` notices a player by itself.
+    pub(crate) fn notice_band(&self, id: CreatureId, template: &CreatureTemplate) -> HeightBand {
+        if self.minds_height(id, template) {
+            HeightBand::Level
+        } else {
+            HeightBand::Any
+        }
+    }
+
+    /// The heights at which creature `id` joins its family's fight.
+    pub(crate) fn assist_band(&self, id: CreatureId, template: &CreatureTemplate) -> HeightBand {
+        if self.minds_height(id, template) {
+            HeightBand::Cliff
+        } else {
+            HeightBand::Any
+        }
     }
 
     /// Whether a creature of `template` gives up on a target it cannot reach.
@@ -188,16 +218,26 @@ impl ZoneSimulation {
     }
 
     /// Whether creature `id`, a body of half height `half` centred on `here`, passes over a unit
-    /// of half height `tall` centred on `at`: outside its height band, or on a spot it gave up on.
+    /// of half height `tall` centred on `at`: outside its `band` of heights, or on a spot it gave
+    /// up on.
     pub(crate) fn passes_over(
         &self,
         id: CreatureId,
-        minds_height: bool,
+        band: HeightBand,
         (here, half): ([i32; 3], i32),
         (at, tall): ([i32; 3], i32),
     ) -> bool {
         let feet = [here[1].saturating_sub(half), at[1].saturating_sub(tall)];
-        (minds_height && feet[0].abs_diff(feet[1]) > AGGRO_HEIGHT_UNITS.unsigned_abs())
+        let rise = i32::try_from(feet[0].abs_diff(feet[1])).unwrap_or(i32::MAX);
+        let outside = match band {
+            HeightBand::Any => false,
+            HeightBand::Level => rise > AGGRO_HEIGHT_UNITS,
+            // 45 degrees is the steepest ground anything walks.
+            HeightBand::Cliff => {
+                rise > AGGRO_HEIGHT_UNITS && within_xz([here[0], here[2]], [at[0], at[2]], rise)
+            }
+        };
+        outside
             || self
                 .creatures
                 .get(&id)

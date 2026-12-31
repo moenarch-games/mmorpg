@@ -952,7 +952,7 @@ impl ZoneSimulation {
         territorial: bool,
     ) -> Result<Option<PlayerId>, ZoneError> {
         let family = template.family;
-        let minds_height = self.minds_height(id, template);
+        let band = self.notice_band(id, template);
         let mut best: Option<(i64, PlayerId)> = None;
         for &entity in near {
             let EntityRef::Player(player_id) = entity else {
@@ -979,7 +979,7 @@ impl ZoneSimulation {
                 && best.is_none_or(|best| (distance, player_id) < best)
                 && !self.passes_over(
                     id,
-                    minds_height,
+                    band,
                     ([here.x, here.y, here.z], template.half_extents[1]),
                     (
                         [position.x, position.y, position.z],
@@ -1083,7 +1083,7 @@ impl ZoneSimulation {
             if distance <= i64::from(ASSIST_RADIUS_UNITS).pow(2)
                 && !self.passes_over(
                     other,
-                    self.minds_height(other, helper_template),
+                    self.assist_band(other, helper_template),
                     (
                         [helper_position.x, helper_position.y, helper_position.z],
                         helper_template.half_extents[1],

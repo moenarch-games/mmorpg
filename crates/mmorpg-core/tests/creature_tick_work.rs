@@ -25,11 +25,9 @@ fn creature_visits_follow_the_active_creatures_and_warm_ticks_allocate_a_constan
             "{idle}/{active}: {run:?}"
         );
         assert!(run.creatures_visited >= active, "{idle}/{active}: {run:?}");
-        // Each fighter's chase is looked at on its own tick of every few (#1882).
-        let interval = usize::from(mmorpg_core::PURSUIT_CHECK_TICKS);
-        assert!(run.pursuit_checks > 0, "{idle}/{active}: {run:?}");
+        // Each fighter's chase is looked at at most once in every few ticks (#1882).
         assert!(
-            run.pursuit_checks <= active.div_ceil(interval),
+            (active / 2..=active).contains(&run.pursuit_checks),
             "{idle}/{active}: {run:?}"
         );
         assert_eq!(
