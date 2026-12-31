@@ -368,15 +368,15 @@ impl Stage {
     /// The ground the viewer's own spell will land on while it is being placed: a thin ring in
     /// the spell's colour with four marks turned outward, calm where an enemy's is toothed.
     pub(super) fn aimed(&mut self, site: Site, radius: f64, school: School, age: f64) {
-        let line = school.glow(2.2, 0.95);
-        let fill = |alpha| school.glow(0.9, alpha);
+        let line = school.glow(3.2, 1.);
+        let fill = |alpha| school.glow(1.2, alpha);
         self.paint.disc(
             site,
             &[
                 (0., fill(0.04)),
                 (radius - 0.5, fill(0.1)),
-                (radius - 0.09, fill(0.22)),
-                (radius - 0.08, line),
+                (radius - 0.17, fill(0.3)),
+                (radius - 0.16, line),
                 (radius, line),
                 (radius, show([0.01, 0.01, 0.02], 0.45)),
                 (radius + 0.08, show([0.01, 0.01, 0.02], 0.)),
@@ -401,8 +401,9 @@ impl Stage {
         self.paint.curtain(
             site,
             &Area::Ring { radius }.edge(site.at, 0.3),
-            0.3,
-            school.glow(1.2, 0.35),
+            // Over the grass, which hides a flat line at a low angle.
+            0.42,
+            school.glow(2.2, 0.65),
         );
         self.paint
             .disc(site, &[(0., line), (0.07, line), (0.16, fill(0.))]);
