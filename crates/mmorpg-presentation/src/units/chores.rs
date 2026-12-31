@@ -142,6 +142,22 @@ impl Chores {
                     "chores.json gives {name} a row, but its settlement file sets its day"
                 );
             }
+            // Isendale's people (#2118): their site files set their days.
+            for person in mmorpg_greyhaven::isendale::chores() {
+                let name: &'static str = person.name.leak();
+                let day = Day {
+                    work: person.work.map(|chore| &*chore.leak()),
+                    errands: person
+                        .errands
+                        .into_iter()
+                        .map(|errand| errand.map(|chore| &*chore.leak()))
+                        .collect(),
+                };
+                assert!(
+                    table.residents.insert(name, day).is_none(),
+                    "chores.json gives {name} a row, but its site file sets its day"
+                );
+            }
             table
         })
     }
