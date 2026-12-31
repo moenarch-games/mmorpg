@@ -65,7 +65,7 @@ mod tests {
     fn a_check_reports_errors_and_edits_that_need_a_rebuild() {
         let edited = serde_json::json!({
             "greyhaven/waystones.json": "{\"version\": 1}",
-            "greyhaven/design.json": "{}",
+            "greyhaven/fort-bodies.json": "{}",
         })
         .to_string();
         let report: serde_json::Value = serde_json::from_str(&dev_check_content(&edited)).unwrap();
@@ -75,7 +75,7 @@ mod tests {
         );
         assert_eq!(
             report["ignored"],
-            serde_json::json!(["greyhaven/design.json"])
+            serde_json::json!(["greyhaven/fort-bodies.json"])
         );
         let errors = report["errors"].as_array().unwrap();
         assert_eq!(errors.len(), 1);

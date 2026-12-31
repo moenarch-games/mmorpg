@@ -144,7 +144,7 @@ fn a_plan_keeps_changed_tuning_files_and_names_the_rest() {
         .find(|file| file.path == "greyhaven/region.json")
         .unwrap();
     edited.insert(region.path.clone(), region.compiled.to_owned());
-    edited.insert("greyhaven/design.json".to_owned(), "{}".to_owned());
+    edited.insert("greyhaven/fort-bodies.json".to_owned(), "{}".to_owned());
     edited.insert(
         "greyhaven/waystones.json".to_owned(),
         "{\"version\": 2}".to_owned(),
@@ -154,5 +154,5 @@ fn a_plan_keeps_changed_tuning_files_and_names_the_rest() {
         plan.changed.keys().collect::<Vec<_>>(),
         ["greyhaven/waystones.json"]
     );
-    assert_eq!(plan.ignored, ["greyhaven/design.json"]);
+    assert_eq!(plan.ignored, ["greyhaven/fort-bodies.json"]);
 }
