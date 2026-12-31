@@ -428,11 +428,16 @@ pub fn scene_light(
         }
         None => out.extend([0.; 8]),
     }
+    // Last, the look's ground under the sky (#2102, three-lighting's `groundAlbedo`), linear.
+    out.extend(look.sky_ground.unwrap_or(SKY_GROUND));
     out
 }
 
+/// three-lighting's `DEFAULT_SKY.groundAlbedo`, as render-engine's `Sky::default()`.
+const SKY_GROUND: [f32; 3] = [0.3; 3];
+
 /// [`scene_light`]'s floats without mist volumes ...
-const SCENE_LIGHT_FLOATS: usize = 66;
+const SCENE_LIGHT_FLOATS: usize = 69;
 /// ... and per mist volume.
 const MIST_VOLUME_FLOATS: usize = 10;
 

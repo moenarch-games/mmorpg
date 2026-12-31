@@ -32,6 +32,7 @@
 
 mod geometry;
 pub mod grid_cache;
+mod horizon;
 pub mod layout;
 mod outpost_grass;
 mod outpost_relief;
@@ -56,6 +57,7 @@ pub use outpost_grass::outpost_grass_placements;
 pub use redbrand_depths::redbrand_depths_scenery;
 pub use sandbox::sandbox_scenery;
 pub use seam_test::seam_test_scenery;
+pub use horizon::Horizon;
 pub use terrain_zone::{isendale_scenery, terrain_zone_scenery};
 
 /// The rectangle the terrain grid covers: the region round its outline (#810), 20 to 80 m
@@ -83,6 +85,11 @@ pub const FAR_PEAK_UNITS: i32 = 14_000;
 /// The distant ranges rise from nothing at the terrain grid's edge to full
 /// height over this distance (120 m).
 const FAR_RISE_UNITS: i64 = 12_000;
+/// Beyond a zone's own ground its drawn surface becomes its atlas horizon's over this distance
+/// (200 m, #2102).
+const HORIZON_BLEND_UNITS: i64 = 20_000;
+/// The far ring's sample spacing for a zone with an atlas horizon: the atlas's 40 m cells.
+const HORIZON_STEP_UNITS: i32 = 4_000;
 /// Half the side of the original 240 m valley, whose scatter predates the outer
 /// valley (#159).
 const ORIGINAL_HALF_EXTENT_UNITS: i32 = 12_000;
@@ -1256,9 +1263,75 @@ impl Scenery {
         {
             return height;
         }
-        self.relief
-            .as_ref()
-            .map_or(0, |relief| relief.height_at(x, z))
+        let Some(relief) = self.relief.as_ref() else {
+            return 0;
+        };
+        let height = relief.height_at(x, z);
+        match (relief.horizon, &self.ground) {
+            // Beyond the zone's own ground the drawn surface becomes the atlas horizon's, over
+            // [`HORIZON_BLEND_UNITS`] (#2102).
+            (Some(horizon), Some(ground)) => {
+                let bounds = XzBounds {
+                    min: ground.origin,
+                    max: [
+                        ground.origin[0] + ground.step * (i32::from(ground.columns) - 1),
+                        ground.origin[1] + ground.step * (i32::from(ground.rows) - 1),
+                    ],
+                };
+                let outside = beyond(x, z, bounds);
+                if outside <= 0 {
+                    return height;
+                }
+                let weight = outside.min(HORIZON_BLEND_UNITS);
+                let far = i64::from(horizon.height_at(x, z)) - i64::from(ground.height_at(x, z));
+                let blended = (i64::from(height) * (HORIZON_BLEND_UNITS - weight) + far * weight)
+                    / HORIZON_BLEND_UNITS;
+                i32::try_from(blended).unwrap_or(height)
+            }
+            _ => height,
+        }
+    }
+
+    /// The zone's atlas horizon (#2102): its far terrain and sea level, or none (Greyhaven's
+    /// generic far ring, a flat zone).
+    #[must_use]
+    pub fn horizon(&self) -> Option<&'static Horizon> {
+        self.relief.as_ref().and_then(|relief| relief.horizon)
+    }
+
+    /// The rectangle the far ring covers: Greyhaven's [`FAR_TERRAIN_BOUNDS`], or for a zone with
+    /// a horizon the terrain grid's [`TERRAIN_BOUNDS`] grown by whole far steps on each side as far
+    /// as the horizon reaches (#2102), so its ground meets the far plane from the walls.
+    #[must_use]
+    pub fn far_bounds(&self) -> XzBounds {
+        let Some(horizon) = self.horizon() else {
+            return FAR_TERRAIN_BOUNDS;
+        };
+        let reach = horizon.bounds();
+        let step = self.far_step_units();
+        let grown = |inner: i32, outer: i32, sign: i32| {
+            inner + sign * ((outer - inner) * sign).max(0) / step * step
+        };
+        XzBounds {
+            min: [
+                grown(TERRAIN_BOUNDS.min[0], reach.min[0], -1),
+                grown(TERRAIN_BOUNDS.min[1], reach.min[1], -1),
+            ],
+            max: [
+                grown(TERRAIN_BOUNDS.max[0], reach.max[0], 1),
+                grown(TERRAIN_BOUNDS.max[1], reach.max[1], 1),
+            ],
+        }
+    }
+
+    /// The far ring's sample spacing: [`grid_cache::FAR_TERRAIN_STEP_UNITS`], or the atlas's
+    /// 40 m cells for a zone with a horizon (#2102), which hold no finer detail.
+    #[must_use]
+    pub fn far_step_units(&self) -> i32 {
+        match self.horizon() {
+            Some(_) => HORIZON_STEP_UNITS,
+            None => grid_cache::FAR_TERRAIN_STEP_UNITS,
+        }
     }
 
     /// The content's climbable surfaces (#490): the same data the zone climbs by, so clients
@@ -1290,12 +1363,12 @@ impl Scenery {
         self.derived_grid(false, TERRAIN_BOUNDS, step_units)
     }
 
-    /// The same relief and biomes over [`FAR_TERRAIN_BOUNDS`], for a coarse far ring around
+    /// The same relief and biomes over [`Self::far_bounds`], for a coarse far ring around
     /// the terrain grid. Inside [`TERRAIN_BOUNDS`] its samples equal
     /// [`Scenery::terrain_grid`]'s at the same positions.
     #[must_use]
     pub fn far_terrain_grid(&self, step_units: i32) -> Arc<TerrainGrid> {
-        self.derived_grid(true, FAR_TERRAIN_BOUNDS, step_units)
+        self.derived_grid(true, self.far_bounds(), step_units)
     }
 
     /// The grid over `bounds`, derived once per [`Scenery`] value and step.
@@ -1559,6 +1632,19 @@ impl Scenery {
             // Forest climbs the lower slopes in broad tongues, rock and snow crown the peaks.
             let surface = self.ground_at(x, z) + height;
             let tongue = value_noise(SEED_TINT ^ 0x7a11, x, z, 12_000) * 6;
+            if let Some(horizon) = self.horizon() {
+                // The atlas's sea bed and shore, and below the Crown's rock the zone's forest
+                // up to about the tree line of its design (+110 m, #2096).
+                let above_sea = i64::from(surface) - i64::from(horizon.sea_level);
+                return match surface {
+                    _ if above_sea < 0 => Biome::LakeBed,
+                    _ if above_sea < 300 => Biome::Shore,
+                    SNOW_LINE_UNITS.. => Biome::Snow,
+                    ROCK_LINE_UNITS..SNOW_LINE_UNITS => Biome::Rock,
+                    _ if i64::from(surface) + tongue < 13_000 => Biome::Woods,
+                    _ => Biome::Foothills,
+                };
+            }
             return match surface {
                 SNOW_LINE_UNITS.. => Biome::Snow,
                 ROCK_LINE_UNITS..SNOW_LINE_UNITS => Biome::Rock,
@@ -1729,6 +1815,9 @@ struct Relief {
     buckets: BTreeMap<(i32, i32), Vec<usize>>,
     /// The land whose walls end the walkable relief and whose macro terrain carries the crags.
     land: LandRef,
+    /// The zone's atlas horizon (#2102), which replaces the generic distant ranges beyond its
+    /// ground; none for Greyhaven.
+    horizon: Option<&'static Horizon>,
 }
 
 const RELIEF_BUCKET_UNITS: i32 = 2_000;
@@ -1795,6 +1884,7 @@ impl Relief {
             features,
             buckets,
             land: LandRef(land),
+            horizon: None,
         }
     }
 
@@ -1806,7 +1896,13 @@ impl Relief {
         // distant ranges rise past the terrain grid.
         let land = self.land.0;
         let height = if !land.inside_walls(x, z) {
-            (walkable + distant_ranges(x, z) + mountain_crags(land, x, z))
+            // With an atlas horizon the far terrain is the atlas's (`Scenery::height_at`).
+            let distant = if self.horizon.is_some() {
+                0
+            } else {
+                distant_ranges(x, z)
+            };
+            (walkable + distant + mountain_crags(land, x, z))
                 .min(i64::from(FAR_PEAK_UNITS))
         } else {
             let cell = (

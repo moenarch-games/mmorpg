@@ -493,7 +493,7 @@ pub(crate) fn export(
         units_per_metre: UNITS_PER_METRE,
         player_half_extents: PLAYER_HALF_EXTENTS_UNITS,
         terrain: terrain(&scenery.terrain_grid(TERRAIN_STEP_UNITS)),
-        far_terrain: terrain(&scenery.far_terrain_grid(FAR_TERRAIN_STEP_UNITS)),
+        far_terrain: terrain(&scenery.far_terrain_grid(scenery.far_step_units())),
         biomes: mmorpg_scenery::Biome::VARIANTS
             .iter()
             .map(|biome| Biome {

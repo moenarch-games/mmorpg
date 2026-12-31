@@ -292,6 +292,21 @@
       "note": "adopted offline terrain refinements (#2088, docs/TERRAIN_CANDIDATE.md): the height and erosion layers' adopted output over the designed ground, not a hand edit; the build refuses one whose ground changed"
     },
     {
+      "path": "content/isendale/dressing/*.json",
+      "role": "generated",
+      "note": "forest cover and waterside composed offline from the scenery (export-cathedral-forest, export-nature-dressing --zone isendale, #2102): the scatter layer's current output over the ground, exported again after it changes, not a hand placement"
+    },
+    {
+      "path": "content/isendale/looks/*.json",
+      "role": "presentation",
+      "note": "the zone's lighting, colour and fog (#2102) read by mmorpg-presentation"
+    },
+    {
+      "path": "content/isendale/horizon.json",
+      "role": "presentation",
+      "note": "the atlas's far terrain and sea level beyond the zone's ground (atlas.py horizon-export, #2102), drawn by the clients only"
+    },
+    {
       "path": "content/world/overrides/height.json",
       "role": "edit",
       "rule": "atlas-height-override"
