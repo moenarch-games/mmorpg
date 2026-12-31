@@ -995,7 +995,9 @@ impl ZoneSimulation {
 
     /// Puts `target` on a creature's threat table and engages it. Evading
     /// creatures ignore it. An idle creature engaging with `assist` pulls in
-    /// idle creatures of its family within the assist radius.
+    /// idle creatures of its family within the assist radius. A player their
+    /// own blast killed (#1949) is nobody to fight: the creature stands
+    /// engaged with whoever is left and, with nobody left, goes home and heals.
     pub(crate) fn engage(
         &mut self,
         id: CreatureId,
@@ -1006,10 +1008,15 @@ impl ZoneSimulation {
         if self.is_prop(EntityRef::Creature(id)) {
             return Ok(());
         }
+        let fallen = self.is_fallen_player(target);
         let Some(creature) = self.creatures.get_mut(&id) else {
             return Ok(());
         };
         if !creature.is_alive() || matches!(creature.ai, CreatureAi::Evading { .. }) {
+            return Ok(());
+        }
+        if fallen {
+            creature.ai = CreatureAi::Engaged;
             return Ok(());
         }
         let was_idle = matches!(

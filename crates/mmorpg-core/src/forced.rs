@@ -110,6 +110,11 @@ impl ZoneSimulation {
         }
     }
 
+    /// Whether `unit` is a player who is dead, as one whose own blast killed them is (#1949).
+    pub(crate) fn is_fallen_player(&self, unit: EntityRef) -> bool {
+        matches!(unit, EntityRef::Player(_)) && !self.unit_alive_now(unit)
+    }
+
     /// Whether `unit` can be force-moved now: alive, not a fixed prop (#288), not moving and not
     /// immune.
     pub(crate) fn movable(&self, unit: EntityRef) -> bool {
