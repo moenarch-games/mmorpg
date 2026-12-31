@@ -248,6 +248,18 @@ fn instant(id: u32, target: Option<EntityRef>, victims: &'static [EntityRef]) ->
     })
 }
 
+/// A heroic leap: reported as it starts, and as it lands on the first enemy.
+fn leap() -> Script {
+    Box::new(|tick, s, _| {
+        if tick == 5 || tick == LEAD {
+            s.events.push(used(51, None));
+        }
+        if tick == LEAD {
+            s.events.push(hurt(FOE));
+        }
+    })
+}
+
 fn scenes() -> Vec<Scene> {
     use PlayerClass::{Arcanist, Cleric, Druid, Necromancer, Ranger, Rogue, Warden};
     let all: &'static [EntityRef] = &[FOE, SECOND, THIRD];
@@ -373,7 +385,7 @@ fn scenes() -> Vec<Scene> {
             BURST,
             burst(82, ProjectileKind::Flask, 18),
         ),
-        staged("heroic-leap", Warden, BURST, instant(51, None, &[FOE])),
+        staged("heroic-leap", Warden, BURST, leap()),
         staged("earthsplitter", Warden, BURST, instant(78, None, &[FOE])),
         staged("rallying-cry", Warden, BURST, instant(3, None, &[])),
         staged("rapid-fire", Ranger, BURST, instant(8, None, &[])),
