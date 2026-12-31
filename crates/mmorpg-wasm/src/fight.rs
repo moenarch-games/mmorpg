@@ -338,6 +338,7 @@ pub(crate) fn view_json(view: &mmorpg_core::FightView) -> String {
         "ranged": view.ranged,
         "chain": view.chain,
         "charge": view.charge,
+        "aiming": view.aiming,
         "tiers": view.tiers.iter().map(|&(hold, ability)| serde_json::json!({
             "hold": hold,
             // A weapon's own blow names no ability (#1904).

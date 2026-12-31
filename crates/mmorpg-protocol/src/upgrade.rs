@@ -21,6 +21,10 @@ use crate::{PROTOCOL_ID, ProtocolError};
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Layout {
     Current,
+    /// Before the aim apart from the heading (#2098): a fighter not at rest carried one look, which
+    /// movement and fight commands both set. Its yaw is the heading, and the look is the aim of a
+    /// fighter that was attacking; the rest reads as [`Layout::Current`] reads it.
+    PreFightAim,
     /// Before the players' capsule trims (#1951): the snapshot closed with its pursuits. Each
     /// capsule starts low and grows into the room it finds; the rest reads as [`Layout::Current`]
     /// reads it.
@@ -92,7 +96,8 @@ impl Layout {
     /// The layout whose decoder reads this one's bytes after its header.
     pub(crate) const fn decodes_as(self) -> Self {
         match self {
-            Self::PreTrims
+            Self::PreFightAim
+            | Self::PreTrims
             | Self::PrePursuits
             | Self::PreFoes
             | Self::PreEquippedWeapon
@@ -111,6 +116,7 @@ impl Layout {
     pub(crate) const fn protocol_id(self) -> u32 {
         match self {
             Self::Current => PROTOCOL_ID,
+            Self::PreFightAim => 0x0085_1bd1,
             Self::PreTrims => 0x000f_a530,
             Self::PrePursuits => 0x00d1_942c,
             Self::PreFoes => 0x006e_fc39,
@@ -148,6 +154,11 @@ pub struct PreviousLayout {
 
 /// Every earlier canonical layout this release upgrades from, newest first.
 pub const PREVIOUS_LAYOUTS: &[PreviousLayout] = &[
+    PreviousLayout {
+        protocol_id: Layout::PreFightAim.protocol_id(),
+        left_by: "#2098 the aim apart from the heading",
+        layout: Layout::PreFightAim,
+    },
     PreviousLayout {
         protocol_id: Layout::PreTrims.protocol_id(),
         left_by: "#1951 saved capsule trims",
@@ -318,7 +329,8 @@ pub fn decode_upgradable_canonical_snapshot(
             .map(|previous| previous.layout)
             .ok_or_else(|| unsupported(header.protocol_id))?
     };
-    crate::canonical::decode_canonical_in(payload, layout)
+    // Releases that share a layout still wrote IDs of their own.
+    crate::canonical::decode_canonical_in(payload, layout, header.protocol_id)
 }
 
 fn unsupported(protocol_id: u32) -> ProtocolError {

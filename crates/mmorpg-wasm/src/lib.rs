@@ -792,7 +792,7 @@ impl LocalZone {
     }
 
     /// A fighter's own view of the fresh fighting rules (#1896) as JSON: `{weapon, shield, ranged,
-    /// chain, charge, tiers: [{hold, ability, name}], opening, openingTotal, bar: [value, max],
+    /// chain, charge, aiming, tiers: [{hold, ability, name}], opening, openingTotal, bar: [value, max],
     /// ring, slots: [{ability, name, empowered, empoweredName, cost, cooldown, cooldownTotal,
     /// placed}]}`, ticks and class-bar points; `weapon` is the fight weapon the equipped items
     /// give by its index among `fightWeapons()`, or null for hands that hold none (#1908: no

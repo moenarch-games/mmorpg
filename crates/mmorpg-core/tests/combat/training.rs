@@ -410,3 +410,50 @@ fn recovery_drops_legacy_practice_and_restores_the_saved_ordinary_clocks() {
     assert_eq!(after.players[0].combat.abilities.global_cooldown, 30);
     assert_eq!(after.players[0].combat.swing_timer, 10);
 }
+
+/// Close to a dummy the reticle lies far off the camera's heading, which the host turns the body
+/// to: the private blow still goes along the aim, and the body turns back afterwards (#2098).
+#[test]
+fn a_practice_blow_goes_along_the_aim_while_the_host_body_turns_with_the_camera() {
+    let mut zone = practice([2, 0]);
+    let mut local = Range::new(
+        &zone.snapshot_for_player(1).unwrap(),
+        zone.content().clone(),
+    )
+    .unwrap();
+    let [x, _, z] = zone.snapshot_for_player(1).unwrap().entities[0].position;
+    let [to_x, to_z] = dummies()[0].position;
+    let aim = FightAim {
+        yaw: mmorpg_core::trig::yaw_from_vector(to_x - x, to_z - z).unwrap(),
+        pitch: 0,
+    };
+    let camera = aim.yaw.wrapping_sub(6_000);
+    let fight = |input| ZoneCommand::Fight { input, aim };
+    local.submit(fight(FightInput::Basic)).unwrap();
+    let mut view = zone.snapshot_for_player(1).unwrap();
+    for tick in 0..240_u16 {
+        if tick == 100 {
+            local.submit(fight(FightInput::BasicUp)).unwrap();
+        }
+        if view.viewer.fight.is_some_and(|bar| bar.aiming) {
+            local.submit(fight(FightInput::Aim)).unwrap();
+        }
+        send(
+            &mut zone,
+            1,
+            ZoneCommand::Move {
+                forward: 0,
+                strafe: 0,
+                facing: camera.wrapping_add(10 * (tick % 9)),
+            },
+        );
+        view = zone.snapshot_for_player(1).unwrap();
+        local.present(&mut view, true).unwrap();
+        if (5..100).contains(&tick) {
+            assert_eq!(view.entities[0].facing, aim.yaw, "tick {tick}");
+        }
+    }
+    assert!(view.viewer.training.unwrap().hits >= 2);
+    let off = view.entities[0].facing.wrapping_sub(camera);
+    assert!(off <= 80, "the body faces the camera's way again: {off}");
+}

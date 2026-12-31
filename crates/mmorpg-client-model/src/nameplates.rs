@@ -591,6 +591,7 @@ mod tests {
             charge: 0,
             opening: 0,
             ring: None,
+            aiming: false,
         });
         for kind in [EntityKind::Player, EntityKind::Creature] {
             let mut enemy = unit(kind, 2);

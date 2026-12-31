@@ -530,11 +530,11 @@ pub enum ZoneCommand {
     /// it at each body it meets (#1315).
     Swing { facing: u16, aim: Option<i16> },
     /// One fighting input under the fresh rules (#1896, #1904, Atlas 5.2.i1896): an edge of the
-    /// basic attack, the charge or a class slot, or a fight weapon taken in hand, along `aim`,
-    /// where the reticle points as seen from the fighter. No unit is named: the fighter's own
-    /// rules decide what the press begins and the zone resolves what the move reaches. Only a
-    /// zone whose content binds the fresh rules answers it, and such a zone refuses the
-    /// earlier combat's commands.
+    /// basic attack, the charge or a class slot, or no more than the reticle having moved (#2098),
+    /// along `aim`, where the reticle points as seen from the fighter, which a `Move` leaves alone.
+    /// No unit is named: the fighter's own rules decide what the press begins and the zone resolves
+    /// what the move reaches. Only a zone whose content binds the fresh rules answers it, and such
+    /// a zone refuses the earlier combat's commands.
     Fight { input: FightInput, aim: FightAim },
     /// Returns a dead player to the graveyard with half health.
     ReleaseSpirit,

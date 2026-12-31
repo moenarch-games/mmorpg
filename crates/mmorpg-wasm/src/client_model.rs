@@ -984,6 +984,13 @@ impl MouseOwners {
     }
 }
 
+/// Whether the page keeps the zone's aim current (#2098, [`outbox::keeps_aim`]).
+#[wasm_bindgen(js_name = fightKeepsAim)]
+#[must_use]
+pub fn fight_keeps_aim(aiming: bool, since_input_ms: f64) -> bool {
+    outbox::keeps_aim(aiming, since_input_ms)
+}
+
 /// The shared movement outbox: numbers in, the movement commands to send out.
 #[wasm_bindgen]
 pub struct MovementOutbox {
@@ -997,6 +1004,7 @@ const fn movement_input(
     jumps: u32,
     rolls: u32,
     rise: i8,
+    aim: Option<mmorpg_core::FightAim>,
 ) -> outbox::MovementInput {
     outbox::MovementInput {
         forward,
@@ -1005,6 +1013,7 @@ const fn movement_input(
         jumps,
         rolls,
         rise,
+        aim,
     }
 }
 
@@ -1015,6 +1024,13 @@ fn movement_commands(commands: MovementCommands) -> Vec<WorldCommand> {
     }
     if let Some(rise) = commands.rise {
         out.push(WorldCommand::Rise { rise });
+    }
+    if let Some(aim) = commands.aim {
+        out.push(WorldCommand::Fight {
+            input: crate::wire::FightInput::Aim,
+            yaw: aim.yaw,
+            pitch: aim.pitch,
+        });
     }
     if let Some((forward, strafe, facing)) = commands.movement {
         out.push(WorldCommand::Move {
@@ -1035,16 +1051,18 @@ impl MovementOutbox {
     #[must_use]
     pub fn new(jumps: u32, rolls: u32) -> Self {
         Self {
-            outbox: outbox::MovementOutbox::new(movement_input(0, 0, 0, jumps, rolls, 0)),
+            outbox: outbox::MovementOutbox::new(movement_input(0, 0, 0, jumps, rolls, 0, None)),
         }
     }
 
     /// Starts a new session: only current presses count, earlier ones are dropped.
     pub fn reset(&mut self, jumps: u32, rolls: u32) {
-        self.outbox.resume(movement_input(0, 0, 0, jumps, rolls, 0));
+        self.outbox
+            .resume(movement_input(0, 0, 0, jumps, rolls, 0, None));
     }
 
-    /// The commands the current input needs; `dead` comes from the latest projection.
+    /// The commands the current input needs; `dead` comes from the latest projection. `aim` is the
+    /// reticle's `[yaw, pitch]` while the player fights ([`fight_keeps_aim`]), else empty.
     #[allow(clippy::too_many_arguments)]
     #[wasm_bindgen(unchecked_return_type = "WorldCommand[]")]
     pub fn update(
@@ -1055,10 +1073,19 @@ impl MovementOutbox {
         jumps: u32,
         rolls: u32,
         rise: i8,
+        aim: &[i32],
         now_ms: f64,
         dead: bool,
     ) -> Result<JsValue, JsError> {
-        let input = movement_input(forward, strafe, facing, jumps, rolls, rise);
+        let aim = match *aim {
+            [] => None,
+            [yaw, pitch] => Some(mmorpg_core::FightAim {
+                yaw: u16::try_from(yaw)?,
+                pitch: i16::try_from(pitch)?,
+            }),
+            _ => return Err(JsError::new("an aim is a yaw and a pitch")),
+        };
+        let input = movement_input(forward, strafe, facing, jumps, rolls, rise, aim);
         let commands = self.outbox.update(input, now_ms, dead, false);
         to_js(&movement_commands(commands))
     }
@@ -1588,6 +1615,7 @@ mod tests {
         let commands = MovementCommands {
             jump: true,
             rise: Some(1),
+            aim: None,
             movement: Some((1, 0, 7)),
             roll: true,
         };

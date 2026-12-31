@@ -608,8 +608,14 @@ impl Range {
         self.facing = pose.facing;
         let equipment_changed = snapshot.inventory_revision != self.inventory_revision;
         self.inventory_revision = snapshot.inventory_revision;
+        let fresh = self.zone.content.fight_rules().is_some();
         self.zone.update_player(self.player, |p| {
-            if facing_changed {
+            // The host never hears of a practice blow: its body keeps to the camera's heading, and
+            // the one that strikes here to the aim until the blow is done (#2098).
+            if fresh {
+                p.fight.heading = Some(pose.facing);
+            }
+            if facing_changed && p.fight.aim.is_none() {
                 p.facing = pose.facing;
             }
             p.class = snapshot.viewer.class;
@@ -642,7 +648,7 @@ impl Range {
             return false;
         }
         match input {
-            I::Basic | I::BasicUp | I::Hold | I::Release | I::Cancel => true,
+            I::Basic | I::BasicUp | I::Hold | I::Release | I::Cancel | I::Aim => true,
             I::Ability(index) | I::Place(index) => {
                 self.zone.fight_view(self.player).is_some_and(|view| {
                     view.slots.get(usize::from(index)).is_some_and(|slot| {
@@ -690,10 +696,22 @@ impl Range {
                 .last_sequence
                 .saturating_add(1);
             self.zone.apply_command(self.player, sequence, command)?;
-            if matches!(
+            let aims = matches!(
                 command,
-                C::Fight { .. } | C::Swing { .. } | C::DirectedStrike { .. } | C::UseAbility { .. }
-            ) {
+                C::Fight {
+                    input: crate::FightInput::Aim,
+                    ..
+                }
+            );
+            if !aims
+                && matches!(
+                    command,
+                    C::Fight { .. }
+                        | C::Swing { .. }
+                        | C::DirectedStrike { .. }
+                        | C::UseAbility { .. }
+                )
+            {
                 self.zone
                     .start_training(self.player, self.zone.tick.saturating_add(1));
             }

@@ -339,6 +339,20 @@ impl Fighter {
             .is_some_and(|(mv, tick)| tick < mv.motion.strikes_to().unwrap_or(0))
     }
 
+    /// Whether the fighter reads where it is aimed: a move runs, recovers, waits, is held or
+    /// charged, or its chain may still go on. At rest it has no aim, and looks where it walks.
+    #[must_use]
+    pub fn aiming(&self) -> bool {
+        self.alive
+            && (self.act.is_some()
+                || self.queued.is_some()
+                || self.basic_held
+                || self.charge > 0
+                || self.ring.is_some()
+                || self.recovery > 0
+                || self.chain_window > 0)
+    }
+
     /// The move a basic press would begin for a body that stands on the ground or not: what
     /// the body does picks it (in the air, running forward, backing off), else the chain's
     /// next step. Whether a press may begin anything now is not asked here.
