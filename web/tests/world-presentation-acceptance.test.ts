@@ -59,7 +59,7 @@ describe("shared renderer adoption", () => {
   });
 
   test("a body beside the eye takes no click anywhere on the screen", () => {
-    // Its centre is just in front of the eye and its far side behind it, as Weaver Lysa Reed stands to the first view.
+    // Its centre is just in front of the eye and its far side behind it, as Sergeant Ada Greywatch stands to a new character.
     const beside: RendererSceneNode = { ...body, id: "unit-npc-72-body", transform: { translation: [6, 1, 9.7] } };
     const picker = new WorldPicking();
     for (const [x, y] of [[0, 0], [0.5, -0.5], [-0.6, 0.4], [0.9, 0]] as const) {
