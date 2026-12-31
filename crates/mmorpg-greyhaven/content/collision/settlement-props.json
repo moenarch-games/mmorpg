@@ -1,6 +1,6 @@
 {
 "generator":"content/greyhaven/authoring/collision.py","generated":"settlement-props",
-"sources":{"settlement-descriptor":{"bundle":"4a758845d477c58bf38e5517634949a3c416c6f201e482b9c50d0a311537489c","descriptor":"dd2ea0ff5b2f4d8caceb16228be7b86331f686706c1a5484dbae209d4aec3ce3"}},
+"sources":{"settlement-descriptor":{"bundle":"32559d749e8a78016e7cfba2032626b4665a6782a74beb9f206a8a9f25fdf2fe","descriptor":"9cb1e16bf277458910fb69cead1bb87f919cd724d914510adf2e97c02fb5f4be"}},
 "assets":{
 "settlement.props.anvil":[
 {"name":"anvil","vertices":[[-27,0,-27],[-27,0,27],[-27,78,-27],[-27,78,27],[42,0,-27],[42,0,27],[42,78,-27],[42,78,27]],"triangles":[[0,2,6],[0,6,4],[1,5,7],[1,7,3],[0,4,5],[0,5,1],[2,3,7],[2,7,6],[0,1,3],[0,3,2],[4,6,7],[4,7,5]]},
