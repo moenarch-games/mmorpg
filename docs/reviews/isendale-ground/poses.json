@@ -20,21 +20,21 @@
     {
       "name": "beck",
       "note": "Tarn Beck's trough from the moraine below the tarn, looking down it to the north-east toward the firth",
-      "eye": [40, -6.5, 120],
+      "eye": [40, -5, 120],
       "target": [200, -60, -420],
       "hour": 11
     },
     {
       "name": "isen-gorge",
       "note": "The Isen's gorge in the south-eastern lobe from its west rim, looking downstream",
-      "eye": [1090, 7, 760],
+      "eye": [1090, 3, 760],
       "target": [1130, -16, 560],
       "hour": 11
     },
     {
       "name": "forest",
       "note": "Eye height in the taiga south of the Tarnwick Track, looking south-east",
-      "eye": [300, 19.7, 420],
+      "eye": [300, 18.5, 420],
       "target": [420, 36, 520],
       "hour": 11
     }

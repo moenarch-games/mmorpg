@@ -1392,8 +1392,8 @@ mod tests {
         assert!(!fixture.hydrology.rivers.is_empty() && !fixture.roads.is_empty());
     }
 
-    /// Isendale's fixture (#2088) is its own zone's geography: its terrain, its areas, the Isen
-    /// and the Isen Road, and the spawn pad at Tarnwick protected as a pad.
+    /// Isendale's fixture (#2088) is its own zone's geography: its terrain, its areas, Tarn Beck
+    /// and the Tarnwick Track, and the spawn pad at Tarnwick protected as a pad.
     #[test]
     fn isendale_fixture_samples_its_own_zone() {
         let zone = TerrainZone::Isendale;
@@ -1415,9 +1415,14 @@ mod tests {
                 .hydrology
                 .rivers
                 .iter()
-                .any(|river| river.name == "Isen")
+                .any(|river| river.name == "Tarn Beck")
         );
-        assert!(fixture.roads.iter().any(|road| road.name == "Isen Road"));
+        assert!(
+            fixture
+                .roads
+                .iter()
+                .any(|road| road.name == "Tarnwick Track")
+        );
         let [x, z] = mmorpg_greyhaven::isendale::TARNWICK;
         let column = (x - window.origin[0]) / window.step;
         let row = (z - window.origin[1]) / window.step;
