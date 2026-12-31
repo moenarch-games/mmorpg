@@ -212,7 +212,19 @@ pub static REFINEMENTS: Refinements = Refinements {
     // Isendale's first ground (#2088) was rolled back with the landform's new design (#2096),
     // and its second (#2096) with Isen Tarn's irregular shore (#2102); neither was baked over
     // the design that replaced it.
-    adopted: &[],
+    adopted: &[
+        // Isendale's ground with Isen Tarn's irregular shore (#2102, Atlas 5.1.i2102-6), with
+        // isendale-ground-2's settings (#2096, Atlas 5.1.i2096-4): worldgen erosion over the whole
+        // zone, the Isen's, the Hagwater's and Tarn Beck's reaches and the tarn's shore carved,
+        // fine ground along the beck and the Isen and round the tarn and Tarnwick's bench;
+        // adopted on the agent's review.
+        Refinement {
+            name: "isendale-ground-3",
+            offsets: include_bytes!(refinement_file!("isendale-ground-3.bin")),
+            record: include_str!(refinement_file!("isendale-ground-3.json")),
+            world: None,
+        },
+    ],
 };
 
 /// The zone's 4 m ground before any adopted refinement: the ground refinements are baked from
