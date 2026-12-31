@@ -229,6 +229,19 @@ outline and its terrain blends from the hand-authored parts into those heights, 
 atlas changes do not reach it unless the export is run again on purpose. The map's zone
 outline is the group's outline.
 
+**A zone far from the Outpost has its own frame (#2082).** An anchor's `origin` is where its
+zone frame's (0, 0) lies in atlas metres; Greyhaven's is the atlas origin and needs none. Isendale
+(zone 2, atlas region `r006` in Isenholt, the regions grouped `isendale`) lies about 8 km
+north-west, past the ±4 km a zone's coordinates may span, so its anchor sets origin (-2060, -8500),
+the middle of its outline, and reference elevation 334 m, Isenford's ground, where its spawn
+slots stand at y = 0. Its anchor has no `parts`: the atlas shapes nothing round it, and the zone
+takes the atlas ground as it stands. With `exportLines`, `atlas.py zone-export isendale` also
+writes the atlas rivers (their traced courses) and roads (their routed legs, straightened off the
+40 m cells) that pass through the outline into `content/isendale/region.json`, in the zone frame.
+A design river or road names one in `atlas` instead of listing points, so the zone's water and
+roads follow the atlas through the same code (`region_design.py --zone`, `areas.py --zone` and
+the zone's loaders). Greyhaven's export is unchanged.
+
 ![Greyhaven's sub-regions](images/world/greyhaven-subregions.png)
 
 **One Blender file per region.** Each region gets its own working file:
@@ -455,7 +468,7 @@ and the generator never writes any of them.
 | 1 | `terrain.json` | Coast control polygon, seas, islands, the Crown, ridges (ranges), uplands (hill country), noise | Hand or Blender |
 | 2 | `water.json` | Major rivers, lakes to expect, sinks, springs, carving, silting | Hand or Blender |
 | 3 | `overrides/height.json` | Sparse elevation deltas per atlas cell | Hand |
-| 4 | `anchors.json` | Hand-authored places the atlas fits around (Greyhaven), with stand-in elevations and entrances | Hand |
+| 4 | `anchors.json` | Hand-authored places the atlas fits around (Greyhaven), with stand-in elevations and entrances, and the zones taken from it as it stands (Isendale), with their frames | Hand |
 | 5 | `climate.json` | Wind, temperature, rain model, biome rules | Hand |
 | 6 | `overrides/biome.json` | Sparse biome overrides per atlas cell | Hand |
 | 7 | `regions.json` | Region seeds; ids are stable | Hand, Blender, or `seed-regions`, which only appends |
