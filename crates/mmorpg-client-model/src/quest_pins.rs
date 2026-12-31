@@ -23,8 +23,7 @@ pub const NONE_TRACKED_TEXT: &str =
     "No quests tracked. Open the quest log and choose Track on up to 3 quests.";
 
 /// The tracker's line without any active quest. The Interact prompt names the key beside a giver.
-pub const NO_QUESTS_TEXT: &str =
-    "No active quests. Look for ! over quest givers and talk to them.";
+pub const NO_QUESTS_TEXT: &str = "No active quests. Look for ! over quest givers and talk to them.";
 
 /// What a Track/Untrack press did.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
