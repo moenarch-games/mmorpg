@@ -14,20 +14,34 @@ const CARD_MS = 45_000;
 const SEEN_KEY = "mmorpg.controls-seen.v1";
 
 const PAD = /^Pad /;
+/** What the ability keys do, and the combination the fresh rules are built round (`opens` in content/fight). */
+const OPENING = "Abilities. The last blow of a chain or a charged attack makes the next one stronger";
 
-/** The controls a player needs first, with the keys the character's profile gives them; an unbound action has no line. */
-export function keyboardLines(profile: Profile, place: ControlsPlace): ControlLine[] {
-  const keys = (action: GameAction) => actionBindingLabels(action, profile).filter((label) => !PAD.test(label));
+/**
+ * The controls a player needs first, with the keys the character's profile gives them; an unbound action has no line.
+ * `fight`: the viewer plays by the fresh combat rules (`FreshFight`).
+ */
+export function keyboardLines(profile: Profile, place: ControlsPlace, fight: boolean): ControlLine[] {
+  const keys = (action: GameAction) => actionBindingLabels(action, profile, fight).filter((label) => !PAD.test(label));
   const first = (...actions: GameAction[]) => actions.flatMap((action) => keys(action).slice(0, 1));
   const lines: ControlLine[] = [
     { keys: first("move.forward", "move.strafeLeft", "move.back", "move.strafeRight"), text: "Move" },
     { keys: ["Mouse"], text: "Look around, after a click on the world" },
-    { keys: ["Click"], text: "Select what you point at" },
-    { keys: keys("combat.toggleWeapon"), text: "Draw or put away the weapon" },
-    { keys: keys("combat.swing"), text: "Attack with the drawn weapon" },
-    { keys: first("ability.slot1", "ability.slot2", "ability.slot3"), text: "Abilities, in the order of the bar" },
-    { keys: keys("move.jump"), text: "Jump" },
-    { keys: keys("move.roll"), text: "Dodge roll" },
+    ...(fight ? [
+      { keys: ["Left button"], text: "Attack; hold it for a chain of blows" },
+      { keys: ["Right button"], text: "Hold to charge a heavy attack, let go to strike" },
+      { keys: keys("move.roll"), text: "Dodge roll" },
+      { keys: first("ability.slot1", "ability.slot2", "ability.slot3", "ability.slot4"), text: OPENING },
+      { keys: keys("move.jump"), text: "Jump" },
+      { keys: keys("combat.toggleWeapon"), text: "Draw or put away the weapon" },
+    ] : [
+      { keys: ["Click"], text: "Select what you point at" },
+      { keys: keys("combat.toggleWeapon"), text: "Draw or put away the weapon" },
+      { keys: keys("combat.swing"), text: "Attack with the drawn weapon" },
+      { keys: first("ability.slot1", "ability.slot2", "ability.slot3"), text: "Abilities, in the order of the bar" },
+      { keys: keys("move.jump"), text: "Jump" },
+      { keys: keys("move.roll"), text: "Dodge roll" },
+    ]),
   ];
   if (place === "world") {
     lines.push(
@@ -43,17 +57,24 @@ export function keyboardLines(profile: Profile, place: ControlsPlace): ControlLi
 }
 
 /** The same for a phone, whose buttons are on the screen (`input/touch-controls.ts`). */
-export const TOUCH_LINES: readonly ControlLine[] = [
+export const touchLines = (fight: boolean): ControlLine[] => [
   { keys: ["Left thumb"], text: "Hold and push to move" },
   { keys: ["Right side"], text: "Drag to look around" },
-  { keys: ["Draw"], text: "Draw the weapon; Attack appears above Target" },
-  { keys: ["Target"], text: "Select the next target" },
-  { keys: ["Round buttons"], text: "Abilities; ⇧ shows the next four" },
+  ...(fight ? [
+    { keys: ["Attack"], text: "Hold it for a chain of blows" },
+    { keys: ["Charge"], text: "Hold to charge a heavy attack, let go to strike" },
+    { keys: ["Round buttons"], text: OPENING },
+  ] : [
+    { keys: ["Draw"], text: "Draw the weapon; Attack appears above Target" },
+    { keys: ["Target"], text: "Select the next target" },
+    { keys: ["Round buttons"], text: "Abilities; ⇧ shows the next four" },
+  ]),
   { keys: ["Menu"], text: "Settings, controls and the way out" },
 ];
 
 /** What to do in the place just entered. */
-const GOALS: Readonly<Record<Exclude<ControlsPlace, "world">, { title: string; text: string }>> = {
+const GOALS: Readonly<Record<ControlsPlace, { title: string; text: string }>> = {
+  world: { title: "Greyhaven", text: "People with a ! over their heads have work for you." },
   practice: { title: "Practice arena", text: "Fight the training targets ahead of you. They break, and stand again after 30 seconds. Nothing is saved." },
   arena: { title: "Battle Royale", text: "Fight the other players. The last one standing wins." },
 };
@@ -73,7 +94,7 @@ function drawLines(list: HTMLElement, lines: readonly ControlLine[]): void {
 }
 
 /**
- * The controls list: in the game menu, and on a card beside the world when a player enters an arena. The card takes no
+ * The controls list: in the game menu, and on a card beside the world when a player enters one. The card takes no
  * clicks but its button's, leaves by itself, and once closed by the player does not come back in this browser.
  */
 export class ControlsHelp {
@@ -94,19 +115,20 @@ export class ControlsHelp {
   }
 
   /** Fills the game menu's list for `place`. */
-  drawMenu(place: ControlsPlace): void {
-    drawLines(requireElement<HTMLElement>("#controls-list"), this.#lines(place));
+  drawMenu(place: ControlsPlace, fight: boolean): void {
+    drawLines(requireElement<HTMLElement>("#controls-list"), this.#lines(place, fight));
   }
 
-  /** The card for a player who just entered `place`; Greyhaven has its quests for that. */
-  showCard(place: ControlsPlace): void {
-    if (place === "world" || this.#shown || this.#seen()) { return; }
+  /** The card for a player who just entered `place`. */
+  showCard(place: ControlsPlace, fight: boolean): void {
+    if (this.#shown || this.#seen()) { return; }
     this.#shown = true;
+    this.#card.dataset.place = place;
     const goal = GOALS[place];
     requireElement<HTMLElement>("#entry-help-title").textContent = goal.title;
     requireElement<HTMLElement>("#entry-help-goal").textContent = goal.text;
     // The card names what gets a player going; the game menu has the whole list.
-    drawLines(requireElement<HTMLElement>("#entry-help-list"), this.#lines(place).slice(0, 6));
+    drawLines(requireElement<HTMLElement>("#entry-help-list"), this.#lines(place, fight).slice(0, 6));
     this.#card.hidden = false;
     this.#timer = window.setTimeout(() => this.hideCard(), CARD_MS);
   }
@@ -116,8 +138,8 @@ export class ControlsHelp {
     this.#card.hidden = true;
   }
 
-  #lines(place: ControlsPlace): readonly ControlLine[] {
-    return document.documentElement.dataset.input === "touch" ? TOUCH_LINES : keyboardLines(this.#profile(), place);
+  #lines(place: ControlsPlace, fight: boolean): readonly ControlLine[] {
+    return document.documentElement.dataset.input === "touch" ? touchLines(fight) : keyboardLines(this.#profile(), place, fight);
   }
 
   #seen(): boolean {
