@@ -1991,7 +1991,7 @@ pub fn structure_footprints() -> Vec<StaticCollider> {
 /// never a drawn surface (#683): the Outpost kit's buildings, the procedural structures (not the
 /// authored fort's bodies, whose collision stays their fallback), the world dressing placed over
 /// a structure's box, the settlement props core places, and the walk-in inn's and Elden's
-/// house's walls and furniture.
+/// house's walls, furniture and roofs.
 #[must_use]
 pub fn drawn_over(id: u32) -> bool {
     static OVER_BOXES: LazyLock<std::collections::BTreeSet<u32>> = LazyLock::new(|| {
@@ -2012,6 +2012,7 @@ pub fn drawn_over(id: u32) -> bool {
         || ids::LAYOUT_SIGNPOSTS.contains(&id)
         || ids::INN_PARTS.contains(&id)
         || ids::MARSHAL_HOUSE_PARTS.contains(&id)
+        || matches!(id, ids::INN_ROOF | ids::MARSHAL_HOUSE_ROOF)
 }
 
 /// A Greyhaven definition's `colliders` as placements, in their order: each structure that

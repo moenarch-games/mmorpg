@@ -950,6 +950,9 @@ impl ZoneSimulation {
         self.update_player(summoner, |player| {
             player.combat_timer = COMBAT_LINGER_TICKS;
         });
+        if let EntityRef::Creature(creature_id) = source {
+            self.pursuit_landed(creature_id);
+        }
         if dead {
             return self.minion_crumbles(id, Some(source));
         }

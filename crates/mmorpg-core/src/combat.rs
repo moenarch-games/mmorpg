@@ -1654,6 +1654,7 @@ impl ZoneSimulation {
         // A creature's own hit feeds the Divine Reckoning pools it concerns (#936).
         if let EntityRef::Creature(creature_id) = source {
             self.remember_harm(creature_id, player_id, dealt)?;
+            self.pursuit_landed(creature_id);
         }
         self.observe_damage(source, target, dealt, critical);
         if dead {

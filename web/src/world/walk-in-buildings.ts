@@ -5,8 +5,9 @@ import { loadStaticBundle } from "./static-bundle";
 import { freeHandle, retainedBundle } from "./zone-lifecycle";
 import type { WalkInSetHandle } from "./scenery";
 
-/** Where `scripts/fetch-bundles.sh` places the walk-in buildings' bundles in `web/public`. */
-const BUILDINGS = `${import.meta.env.BASE_URL}buildings/`;
+/** Where in `web/public` the walk-in buildings' bundles are: this game's own kits (`kits/README.md`). */
+export const WALK_IN_FOLDER = "kits/";
+const BUILDINGS = `${import.meta.env.BASE_URL}${WALK_IN_FOLDER}`;
 
 /** One walk-in building: its facts and loaded roots; the shared set presents it. */
 type Building = {

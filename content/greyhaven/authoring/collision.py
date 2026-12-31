@@ -766,7 +766,7 @@ def walk_in(sources):
     closed and open, which the zone's door moves between. The floor lies on the ground."""
     roofs = {}
     for bundle, entries in WALK_IN.items():
-        directory = ROOT / 'web/public/buildings' / bundle
+        directory = ROOT / 'web/public/kits' / bundle
         manifest = json.loads((directory / 'manifest.json').read_text())
         parts, door = [], None
         for asset in manifest['assets']:

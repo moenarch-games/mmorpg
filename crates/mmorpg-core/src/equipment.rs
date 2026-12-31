@@ -289,16 +289,13 @@ pub(crate) fn max_health(level: u8, equipment: &Equipment) -> u32 {
     crate::unit::player_max_health(level) + equipment.totals().bonus_health()
 }
 
-/// A living player's health after its maximum changes: it rises or falls
-/// by the same amount, never below 1.
+/// A living player's health after its equipment changed its maximum: the same fraction of the new
+/// maximum, rounded down, and at least 1. Taking gear off and putting it on again may lose a point
+/// and never gains one, since no single swap doubles a maximum (#1950, Atlas 5.3.i1950).
 #[must_use]
-pub(crate) const fn follow_max_health(health: u32, old_max: u32, new_max: u32) -> u32 {
-    if new_max >= old_max {
-        health + (new_max - old_max)
-    } else {
-        let lowered = health.saturating_sub(old_max - new_max);
-        if lowered == 0 { 1 } else { lowered }
-    }
+pub(crate) fn follow_max_health(health: u32, old_max: u32, new_max: u32) -> u32 {
+    let scaled = u64::from(health) * u64::from(new_max) / u64::from(old_max.max(1));
+    u32::try_from(scaled).unwrap_or(new_max).max(1)
 }
 
 #[cfg(test)]

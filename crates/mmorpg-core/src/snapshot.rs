@@ -499,6 +499,9 @@ pub struct CanonicalZoneSnapshot {
     /// The creatures that fight on a skeleton under the fresh rules (#1916) and are not at rest,
     /// with their foe's state, in creature-ID order.
     pub foes: Vec<(CreatureId, crate::FoeState)>,
+    /// The living creatures' chases in progress and the spots they gave up on (#1882), in
+    /// creature-ID order.
+    pub pursuits: Vec<(CreatureId, crate::Pursuit)>,
 }
 
 impl CanonicalZoneSnapshot {
@@ -832,6 +835,7 @@ impl ZoneSimulation {
                 .filter(|(_, creature)| !creature.foe.is_quiet())
                 .map(|(&id, creature)| (id, creature.foe))
                 .collect(),
+            pursuits: self.canonical_pursuits(),
         })
     }
 
@@ -909,6 +913,7 @@ impl ZoneSimulation {
             zone.restore_creature(record)?;
         }
         zone.restore_foes(&snapshot.foes)?;
+        zone.restore_pursuits(snapshot.pursuits)?;
         zone.restore_gathering(snapshot.gathering, snapshot.tick)?;
         for (player, state) in snapshot.parties {
             state.validate()?;
@@ -1571,6 +1576,7 @@ impl ZoneSimulation {
                 swing_timer: record.swing_timer,
                 attack: record.attack,
                 foe: crate::FoeState::REST,
+                pursuit: crate::Pursuit::REST,
                 combat_timer: record.combat_timer,
                 wary_ticks: record.wary_ticks,
                 winded: record.winded,

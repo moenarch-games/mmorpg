@@ -93,6 +93,7 @@ mod prediction;
 mod progression;
 mod projectile;
 mod projection;
+mod pursuit;
 mod pvp;
 mod quest;
 pub mod raid;
@@ -345,6 +346,9 @@ pub use projection::{
     AuraView, CastView, EntityFlags, EntitySnapshot, GuardView, PlayerLook, ProjectionWork,
     PublicationRound, ResourceView, SheetStamp, SheetStamps, TargetDetail, ViewerState,
     ZoneSnapshot,
+};
+pub use pursuit::{
+    AGGRO_HEIGHT_UNITS, GivenUp, MAX_GIVEN_UP, PURSUIT_CHECK_TICKS, PURSUIT_GIVE_UP_TICKS, Pursuit,
 };
 #[doc(hidden)]
 pub use quest::QuestRequest;
