@@ -10,8 +10,8 @@ use mmorpg_core::{StaticCollider, ZoneContent};
 use mmorpg_greyhaven::land::{self, Land};
 
 use crate::{
-    Blockers, DerivedGrids, Horizon, LandRef, Placer, Prop, PropKind, ROAD_HALF_WIDTH_UNITS, Rect, Relief,
-    Road, RoadBounds, Scenery, Water, region_body_kind,
+    Blockers, DerivedGrids, Horizon, LandRef, Placer, Prop, PropKind, ROAD_HALF_WIDTH_UNITS, Rect,
+    Relief, Road, RoadBounds, Scenery, Water, region_body_kind,
 };
 
 /// Isendale's scenery from its hosted content.
@@ -155,17 +155,22 @@ mod tests {
         let scenery = scenery_for_zone(mmorpg_greyhaven::isendale::ZONE);
         let horizon = scenery.horizon().expect("Isendale has a horizon");
         let far = scenery.far_bounds();
-        let outline = mmorpg_greyhaven::land::Land::outline_bounds(
-            mmorpg_greyhaven::isendale::land().region,
-        );
+        let outline =
+            mmorpg_greyhaven::land::Land::outline_bounds(mmorpg_greyhaven::isendale::land().region);
         let far_plane = FAR_PLANE_UNITS;
         for axis in 0..2 {
             assert!(far.min[axis] <= outline.min[axis] - far_plane, "{far:?}");
             assert!(far.max[axis] >= outline.max[axis] + far_plane, "{far:?}");
         }
         assert_eq!(scenery.far_step_units(), 4_000);
-        assert!(scenery.surface_at(0, -260_000) < horizon.sea_level, "the firth");
-        assert_eq!(scenery.surface_at(0, -260_000), horizon.height_at(0, -260_000));
+        assert!(
+            scenery.surface_at(0, -260_000) < horizon.sea_level,
+            "the firth"
+        );
+        assert_eq!(
+            scenery.surface_at(0, -260_000),
+            horizon.height_at(0, -260_000)
+        );
         assert!(scenery.surface_at(-50_000, 280_000) > 20_000, "the Crown");
         // Greyhaven keeps its generic far ring.
         let greyhaven = crate::greyhaven_vale_scenery();

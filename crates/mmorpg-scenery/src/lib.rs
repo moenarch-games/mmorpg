@@ -49,6 +49,7 @@ use strum::{IntoEnumIterator, VariantArray};
 
 pub use geometry::Rect;
 use geometry::{Ellipse, Rng, polyline_distance, splitmix64, value_noise};
+pub use horizon::Horizon;
 use mmorpg_core::rng::{FNV1A, fnv1a};
 use mmorpg_core::{StaticCollider, XzBounds, trig};
 use mmorpg_greyhaven::greyhaven_vale::{self, SPAWN_PLAZA, dressing, ids};
@@ -57,7 +58,6 @@ pub use outpost_grass::outpost_grass_placements;
 pub use redbrand_depths::redbrand_depths_scenery;
 pub use sandbox::sandbox_scenery;
 pub use seam_test::seam_test_scenery;
-pub use horizon::Horizon;
 pub use terrain_zone::{isendale_scenery, terrain_zone_scenery};
 
 /// The rectangle the terrain grid covers: the region round its outline (#810), 20 to 80 m
@@ -1929,8 +1929,7 @@ impl Relief {
             } else {
                 distant_ranges(x, z)
             };
-            (walkable + distant + mountain_crags(land, x, z))
-                .min(i64::from(FAR_PEAK_UNITS))
+            (walkable + distant + mountain_crags(land, x, z)).min(i64::from(FAR_PEAK_UNITS))
         } else {
             let cell = (
                 x.div_euclid(RELIEF_BUCKET_UNITS),

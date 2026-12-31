@@ -96,10 +96,7 @@ impl Horizon {
             let last = i64::try_from(count - 1).unwrap_or(0) * step;
             let offset = (i64::from(value) - i64::from(origin)).clamp(0, last);
             let index = (offset / step).min(i64::try_from(count).unwrap_or(2) - 2);
-            (
-                usize::try_from(index).unwrap_or(0),
-                offset - index * step,
-            )
+            (usize::try_from(index).unwrap_or(0), offset - index * step)
         };
         let (column, fx) = cell(x, self.origin[0], self.columns);
         let (row, fz) = cell(z, self.origin[1], self.rows);
@@ -122,12 +119,14 @@ mod tests {
         let horizon = Horizon::of(TerrainZone::Isendale).expect("Isendale has a horizon");
         assert!(Horizon::of(TerrainZone::Greyhaven).is_none());
         assert_eq!(horizon.sea_level, -15_615);
-        assert!(horizon.height_at(0, -250_000) < horizon.sea_level, "the firth");
+        assert!(
+            horizon.height_at(0, -250_000) < horizon.sea_level,
+            "the firth"
+        );
         assert!(horizon.height_at(0, 250_000) > 20_000, "the Crown");
         let bounds = horizon.bounds();
-        let outline = mmorpg_greyhaven::land::Land::outline_bounds(
-            mmorpg_greyhaven::isendale::land().region,
-        );
+        let outline =
+            mmorpg_greyhaven::land::Land::outline_bounds(mmorpg_greyhaven::isendale::land().region);
         for axis in 0..2 {
             assert!(bounds.min[axis] <= outline.min[axis] - 150_000);
             assert!(bounds.max[axis] >= outline.max[axis] + 150_000);

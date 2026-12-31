@@ -53,7 +53,8 @@ pub fn seed(scenery: &Scenery, bytes: &[u8]) -> bool {
     let (Some(near), Some(far)) = (parse_grid(&mut cursor), parse_grid(&mut cursor)) else {
         return false;
     };
-    if !cursor.is_empty() || near.step != TERRAIN_STEP_UNITS || far.step != scenery.far_step_units() {
+    if !cursor.is_empty() || near.step != TERRAIN_STEP_UNITS || far.step != scenery.far_step_units()
+    {
         return false;
     }
     let mut near = near;

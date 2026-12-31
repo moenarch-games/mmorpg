@@ -405,8 +405,8 @@ fn torrent_ribbon(
             for step in 0..steps {
                 let t = step as f64 / steps as f64;
                 let s = run + span * t;
-                let falling = reach_length - s < LIP_METRES + 0.5
-                    || s < FALL_METRES + PLUNGE_METRES + 0.5;
+                let falling =
+                    reach_length - s < LIP_METRES + 0.5 || s < FALL_METRES + PLUNGE_METRES + 0.5;
                 if falling || step % STATIONS_PER_METRE == 0 {
                     stations.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
                 }

@@ -558,7 +558,12 @@ fn sea(ring: &TerrainGrid, level: f64) -> Geometry {
             }
             let (ax, bx) = (x0 + step * column as f64, x0 + step * end_column as f64);
             let (az, bz) = (z0 + step * row as f64, z0 + step * end_row as f64);
-            out.face(&[[ax, level, az], [ax, level, bz], [bx, level, bz], [bx, level, az]]);
+            out.face(&[
+                [ax, level, az],
+                [ax, level, bz],
+                [bx, level, bz],
+                [bx, level, az],
+            ]);
         }
     }
     out
@@ -661,7 +666,8 @@ pub fn build(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) -> Vec<Draw> {
         // the whole ellipse, which the ground cuts at the real shoreline (the depth test).
         let shaped = !s.greyhaven() && s.terrain_land().is_some();
         let ringed = !shaped
-            && !(s.greyhaven() && w.name == mmorpg_greyhaven::greyhaven_vale::stillwater_lake().name);
+            && !(s.greyhaven()
+                && w.name == mmorpg_greyhaven::greyhaven_vale::stillwater_lake().name);
         // The shore beyond the water's edge is the sand overlay; these rings dress
         // the actual submerged terrain of the other lakes and pools.
         for (outer, inner, col, lift) in [
@@ -737,7 +743,10 @@ mod tests {
         let sea = water.iter().find(|draw| draw.id == "sea").expect("the sea");
         assert!(sea.material.water.is_some());
         assert!(sea.geometry.p.iter().all(|p| (p[1] - level).abs() < 1e-9));
-        let tarn = water.iter().find(|draw| draw.id == "water-0").expect("Isen Tarn");
+        let tarn = water
+            .iter()
+            .find(|draw| draw.id == "water-0")
+            .expect("Isen Tarn");
         let far = b.global("far", 0xffffff).indices.len() / 3;
         eprintln!(
             "far ring {far} triangles; sea {} triangles; tarn {} triangles",
