@@ -128,7 +128,13 @@ static LAND: LazyLock<Land> = LazyLock::new(|| {
             points: road.points.as_slice(),
         })
         .collect();
-    Land::new(&REGION_DATA, &DESIGN_DATA, roads, land::no_core)
+    Land::new(
+        &REGION_DATA,
+        &DESIGN_DATA,
+        roads,
+        land::no_core,
+        Land::outline_bounds(&REGION_DATA),
+    )
 });
 
 /// Isendale's land: its region, design and roads.

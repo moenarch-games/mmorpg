@@ -527,7 +527,13 @@ static ROADS: LazyLock<Vec<Road>> = LazyLock::new(|| {
 
 /// Greyhaven Vale's land (#2082): its region, design and every road, as every terrain zone's.
 static LAND: LazyLock<crate::land::Land> = LazyLock::new(|| {
-    crate::land::Land::new(region::data(), design::data(), ROADS.clone(), beyond_core)
+    crate::land::Land::new(
+        region::data(),
+        design::data(),
+        ROADS.clone(),
+        beyond_core,
+        PLAYABLE_BOUNDS,
+    )
 });
 
 /// Greyhaven Vale's land: what scenery and the clients ask of its designed ground.
