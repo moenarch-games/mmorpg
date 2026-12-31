@@ -18,7 +18,7 @@ ASSET_TOOLING_BLENDER=<blender> bun kits/climbing-kit.ts
 
 [`kits/climbing-kit.ts`](climbing-kit.ts) runs one `external.blender.script@1` job per part and level (15 parts × 3 levels), imports each GLB through `scene.import.gltf@2` with no validator exceptions, writes the descriptor from the recipe's observations and the measured bounds, and packs a `gltf-resources-v1` bundle to `<directory>/climbing.kit.tar` with `lineage.json`, `descriptor.json` and `export.ref.json`. It needs the hydrated ivy-leaf payload (`git lfs pull --include="assets/canonical/quaternius.medieval-village-megakit-standard.t-vineleaf-png-png/**"`) and takes about six minutes. Snap Blender reads and writes only under `$HOME`, so set `TMPDIR` there.
 
-`climbing.build(part, lod, collection, leaves, location)` also runs in a live Blender session once `climbing.use_common(runpy.run_path("kits/recipes/kit_common.py"))` has bound the shared helpers.
+`climbing.build(part, lod, collection, leaves, location)` also runs in a live Blender session once `climbing.use_common(runpy.run_path("../asset-tooling/adapters/blender/kit_common.py"))` has bound the shared helpers.
 
 ## Materials
 
