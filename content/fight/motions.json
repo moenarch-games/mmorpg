@@ -544,12 +544,13 @@
       ]
     },
     "dagger-lunge": {
-      "note": "The charged stab: its first key is the coil a held charge winds up to; a long lunge behind one point.",
+      "note": "The charged stab: its first key is the coil a held charge winds up to; a long lunge behind one point, which is on the line ahead before the body has gone far.",
       "ms": 440,
       "step_cm": 260,
       "cut": { "from_ms": 0, "to_ms": 110 },
       "keys": [
         { "at_ms": 0, "pose": { "twist": -40, "lean": 24, "main_arm": [40, 15, 120, 0], "weapon": [-75, 0], "main_leg": [10, 10, 50], "off_leg": [30, 10, 60] } },
+        { "at_ms": 30, "ease": "out", "pose": { "twist": 0, "lean": 28, "advance": 8, "main_arm": [45, -10, 100, 0], "weapon": [-55, 0], "main_leg": [0, 10, 40], "off_leg": [32, 10, 55] } },
         { "at_ms": 110, "ease": "in", "pose": { "twist": 30, "lean": 30, "advance": 26, "main_arm": [82, -5, 3, 0], "weapon": [3, 0], "main_leg": [-28, 8, 8], "off_leg": [34, 8, 45] } },
         { "at_ms": 200, "pose": { "twist": 30, "lean": 30, "advance": 26, "main_arm": [82, -5, 3, 0], "weapon": [3, 0], "main_leg": [-28, 8, 8], "off_leg": [34, 8, 45] } }
       ]
@@ -759,8 +760,8 @@
       "keys": [
         { "at_ms": 0, "pose": { "twist": -70, "lean": 4, "main_arm": [90, 80, 35, 0], "weapon": [10, 0], "main_leg": [-20, 12, 15], "off_leg": [25, 12, 30] } },
         { "at_ms": 100, "ease": "out", "pose": { "lean": -16, "twist": -10, "main_arm": [178, 10, 40, 0], "weapon": [45, 0], "off_arm": [150, 20, 40, 0], "main_leg": [-20, 12, 15], "off_leg": [25, 12, 30] } },
-        { "at_ms": 220, "ease": "in", "pose": { "lean": 38, "advance": 14, "main_arm": [30, 0, 5, 0], "weapon": [5, 0], "main_leg": [-20, 8, 20], "off_leg": [30, 8, 55] } },
-        { "at_ms": 330, "pose": { "lean": 38, "advance": 14, "main_arm": [30, 0, 5, 0], "weapon": [5, 0], "main_leg": [-20, 8, 20], "off_leg": [30, 8, 55] } }
+        { "at_ms": 220, "ease": "in", "pose": { "lean": 38, "twist": 14, "advance": 14, "main_arm": [30, -6, 5, 0], "weapon": [5, 0], "main_leg": [-20, 8, 20], "off_leg": [30, 8, 55] } },
+        { "at_ms": 330, "pose": { "lean": 38, "twist": 14, "advance": 14, "main_arm": [30, -6, 5, 0], "weapon": [5, 0], "main_leg": [-20, 8, 20], "off_leg": [30, 8, 55] } }
       ]
     },
     "mace-ram": {
