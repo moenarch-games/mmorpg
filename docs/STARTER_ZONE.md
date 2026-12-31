@@ -169,8 +169,9 @@ Step 8a implemented the kit in core (abilities 1–12 of the catalog; lurkers ca
 
 ### Creature AI
 
-- States: `Idle` (wander within a radius using its own random stream, #861), `Engaged` (chase to melee or cast range, attack on the swing timer), `Evading` (leash beyond 40 m from spawn or no valid threat: run home, reset to full health, ignore damage), `Dead` (corpse until timeout, then a respawn timer; claiming rewards does not shorten this schedule).
-- Aggro radius is 10 m ± 1 m per level difference, clamped. Nearby same-family creatures assist when one is engaged.
+- States: `Idle` (wander within a radius using its own random stream, #861), `Engaged` (chase to melee or cast range, attack on the swing timer), `Evading` (leash beyond 40 m from spawn or no valid threat: run home, reset to full health, ignore damage; also from a target it could not reach for about 5 s, #1882), `Dead` (corpse until timeout, then a respawn timer; claiming rewards does not shorten this schedule).
+- Aggro radius is 10 m ± 1 m per level difference, clamped. Nearby same-family creatures assist when one is engaged. A ground creature that fights up close notices nobody, and joins no fight with anybody, more than 3 m above or below its feet; damage engages it from any height (#1882, Atlas 5.2.i1882).
+- A creature that neither reaches its target nor gets on toward it for about 5 s drops it from its threat table and evades home when no other target is left. It then ignores that spot for a minute. `pursuit.rs` says what counts.
 - Idle land creatures with no player within 60 m sleep: no AI and no physics step. Awake idle ones decide on one tick in ten, staggered by creature, and walk on in between, so they notice a player up to a sixth of a second late. Fighting, evading, trailing and rallying creatures, swimmers and raiders decide every tick (#814).
 - The threat table is ordered by `(threat desc, entity asc)`.
 - Steering is direct toward the target. Physics blocks obstacles; no navmesh in this slice.

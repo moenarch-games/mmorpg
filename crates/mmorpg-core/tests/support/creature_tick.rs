@@ -1,6 +1,7 @@
 //! The `creature-tick` workload (#1086, `.performance/contract.json`): one player on wide flat
 //! ground, `active` aggressive wolves fighting it and `idle` wolves asleep far beyond its wake
-//! radius. After a warm-up, each measured tick counts the creature systems' visits, the interest
+//! radius. After a warm-up, each measured tick counts the creature systems' visits, the looks at
+//! a wolf's chase (#1882), the interest
 //! query results that outgrew their buffers and, through a counting allocator, every heap
 //! allocation of `advance_tick`. Shared by `mmorpg-core`'s `creature_tick_work` test and example.
 //! Counters only; nothing is timed.
@@ -25,6 +26,8 @@ pub const MEASURED_TICKS: usize = 16;
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct CreatureTickRun {
     pub creatures_visited: usize,
+    /// Looks at an engaged wolf's chase (#1882), each on its own tick.
+    pub pursuit_checks: usize,
     pub interest_query_allocations: usize,
     pub warm_tick_allocations: usize,
     /// Creatures the decision step visits after the last measured tick.
@@ -71,6 +74,7 @@ pub fn measure(idle: usize, active: usize) -> Result<CreatureTickRun, Box<dyn Er
         let allocated = allocations() - before;
         let work = zone.tick_work();
         run.creatures_visited = run.creatures_visited.max(work.creatures_visited);
+        run.pursuit_checks = run.pursuit_checks.max(work.pursuit_checks);
         run.interest_query_allocations = run
             .interest_query_allocations
             .max(work.interest_query_allocations);
@@ -84,8 +88,11 @@ pub fn measure(idle: usize, active: usize) -> Result<CreatureTickRun, Box<dyn Er
 pub fn sample(idle: usize, active: usize) -> Result<String, Box<dyn Error>> {
     let run = measure(idle, active)?;
     Ok(format!(
-        "{{\"dimensions\":{{\"idle\":{idle},\"active\":{active}}},\"metrics\":{{\"creatures_visited\":{},\"interest_query_allocations\":{},\"warm_tick_allocations\":{}}}}}",
-        run.creatures_visited, run.interest_query_allocations, run.warm_tick_allocations
+        "{{\"dimensions\":{{\"idle\":{idle},\"active\":{active}}},\"metrics\":{{\"creatures_visited\":{},\"pursuit_checks\":{},\"interest_query_allocations\":{},\"warm_tick_allocations\":{}}}}}",
+        run.creatures_visited,
+        run.pursuit_checks,
+        run.interest_query_allocations,
+        run.warm_tick_allocations
     ))
 }
 

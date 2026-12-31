@@ -367,6 +367,16 @@
           ]
         },
         {
+          "name": "pursuit_checks",
+          "unit": "checks",
+          "signal": "operation-count",
+          "notes": "Looks at an engaged creature's chase (#1882) in the largest measured tick: each creature on its own tick of every PURSUIT_CHECK_TICKS (0.2 s), at most one sight ray and one short sweep each. None for a creature at rest.",
+          "growth": [
+            { "dimension": "idle", "bound": "constant" },
+            { "dimension": "active", "bound": "linear" }
+          ]
+        },
+        {
           "name": "interest_query_allocations",
           "unit": "allocations",
           "signal": "operation-count",

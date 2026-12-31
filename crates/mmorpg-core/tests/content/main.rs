@@ -66,3 +66,4 @@ mod starter_acceptance;
 mod sunken_shrine;
 mod westmere;
 mod wildlife_dens;
+mod wolfrun_cliff;

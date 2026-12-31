@@ -90,6 +90,8 @@ pub(crate) struct CreatureState {
     /// Ticks it still stands winded after a charge or heavy attack missed (#1770): it holds still,
     /// begins no attack and takes the punish window's extra damage.
     pub(crate) winded: u16,
+    /// How its chase is going and the spots it gave up on (#1882).
+    pub(crate) pursuit: crate::Pursuit,
     /// The first player who damaged it since it last reset.
     pub(crate) tapped_by: Option<crate::PlayerId>,
     /// Tick of the authoritative tap, for the current creature encounter only.
@@ -219,6 +221,7 @@ impl CreatureState {
             combat_timer: 0,
             wary_ticks: 0,
             winded: 0,
+            pursuit: crate::Pursuit::REST,
             tapped_by: None,
             claimed_at: None,
             environmental_damage_until: 0,
@@ -241,6 +244,7 @@ impl CreatureState {
         self.combat_timer = 0;
         self.wary_ticks = 0;
         self.winded = 0;
+        self.pursuit.rest();
         self.reset_abilities();
     }
 
