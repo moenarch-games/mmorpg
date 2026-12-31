@@ -398,6 +398,49 @@ fn a_dagger_stab_aimed_down_hits_a_wolf_and_aimed_level_passes_over_it() {
     );
 }
 
+/// Looking at a rat brings every weapon down to it, from right at the feet to a step away: the
+/// body bows and crouches as far as the strike needs, and the first chain lands.
+#[test]
+fn every_weapon_aimed_at_a_rat_lands_on_it_from_the_feet_out() {
+    let mut missed = Vec::new();
+    for item in [
+        None,
+        Some(WORN_DAGGER),
+        Some(WORN_DAGGERS),
+        Some(WORN_SHORTSWORD),
+        Some(WORN_MACE),
+        Some(MILITIA_SPEAR),
+        Some(32),
+        Some(34),
+    ] {
+        for distance in [45, 60, 75, 90, 110] {
+            let mut fighter = Fighter::new(fresh("Grain Rat", 1, distance), WARDEN);
+            fighter.hold(item, None);
+            fighter.calm_enemy();
+            for _ in 0..150 {
+                // The reticle stays on the rat, as seen from the launch point.
+                let state = fighter.zone.snapshot().unwrap();
+                let Some(rat) = state.creatures.first().filter(|rat| rat.health > 0) else {
+                    break;
+                };
+                let from = state.players[0].position;
+                let rise = [0.0, mmorpg_core::LAUNCH_HEIGHT_UNITS, 0.0];
+                let to = std::array::from_fn(|i| rat.position[i] - from[i] - rise[i]);
+                let aim = FightAim::from_direction(to).expect("a direction");
+                fighter.fight_along(FightInput::Basic, aim);
+                fighter.tick();
+                if !fighter.blows(ENEMY).is_empty() {
+                    break;
+                }
+            }
+            if fighter.blows(ENEMY).is_empty() {
+                missed.push((item, distance));
+            }
+        }
+    }
+    assert!(missed.is_empty(), "{missed:?}");
+}
+
 #[test]
 fn connected_placement_matches_the_zone_for_leaps_and_blasts() {
     for class in [WARDEN, RANGER, PlayerClass::Arcanist.code()] {
