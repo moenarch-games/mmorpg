@@ -1390,7 +1390,8 @@ function showWorld(target: SessionTarget): void {
   actionLabRoot.hidden = !labOpen;
   document.body.classList.toggle("action-lab-open", labOpen);
   document.title = pageTitle("world", target.kind === "local" || target.kind === "online" ? "world" : target.kind);
-  controlsHelp.showCard(controlsPlace(target));
+  // A review scenario is a tool's view of the world, not a player's first steps.
+  if (!review) { controlsHelp.showCard(controlsPlace(target), target.world.source.latestProjection()?.viewer.fight != null); }
   lastTime = performance.now();
   canvas.focus();
 }
@@ -1513,9 +1514,7 @@ function openGameMenu(): void {
     "reset-character": resetCharacterButton,
     leave: returnButton,
   });
-  // A sandbox fighter under the fresh rules (#1904) has other controls than this list.
-  controlsButton.hidden = worldView.freshFight;
-  controlsHelp.drawMenu(controlsPlace(active));
+  controlsHelp.drawMenu(controlsPlace(active), worldView.freshFight);
   showResetCooldown();
   showGameMenuEntries();
   gameMenu.showModal();
