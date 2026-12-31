@@ -210,8 +210,19 @@ pub static REFINEMENTS: Refinements = Refinements {
     zone: ZONE_DIRECTORY,
     grid: [terrain::COLUMNS, terrain::ROWS],
     // Isendale's first ground (#2088) was rolled back with the landform's new design (#2096),
-    // which it was not baked over.
-    adopted: &[],
+    // which it was not baked over; this one replaces it.
+    adopted: &[
+        // Isendale's ground on its landform (#2096, Atlas 5.1.i2096-4): worldgen erosion over the
+        // whole zone, the Isen's, the Hagwater's and Tarn Beck's reaches and Isen Tarn's shore
+        // carved, fine ground along the beck and the Isen and round the tarn and Tarnwick's bench;
+        // adopted on the agent's review.
+        Refinement {
+            name: "isendale-ground-2",
+            offsets: include_bytes!(refinement_file!("isendale-ground-2.bin")),
+            record: include_str!(refinement_file!("isendale-ground-2.json")),
+            world: None,
+        },
+    ],
 };
 
 /// The zone's 4 m ground before any adopted refinement: the ground refinements are baked from
@@ -401,7 +412,7 @@ mod tests {
         }
     }
 
-    /// The adopted refinement (#2088) changes the ground but leaves every spawn slot at y = 0.
+    /// The adopted refinement (#2096) changes the ground but leaves every spawn slot at y = 0.
     #[test]
     fn the_refined_ground_keeps_the_spawn_pad_level() {
         let (refined, base) = (terrain_grid(), unrefined_terrain());

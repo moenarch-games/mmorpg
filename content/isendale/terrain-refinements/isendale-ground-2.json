@@ -1,0 +1,192 @@
+{
+  "area": {
+    "area": 2001,
+    "margin": 400000,
+    "name": "Tarnwick"
+  },
+  "baseGround": "8762b7b3a82eba8d",
+  "block": {
+    "columns": 849,
+    "origin": [
+      -169600,
+      -148400
+    ],
+    "rows": 743,
+    "step": 400,
+    "zoneCell": [
+      0,
+      0
+    ]
+  },
+  "bytes": 1708551,
+  "checks": {
+    "changedSamples": 613371,
+    "exactProtectedMoved": 2238,
+    "exactProtectedMovedByChannel": 2238,
+    "exactProtectedSamples": 5410,
+    "offsetCm": {
+      "max": 150,
+      "meanInSubject": -12.1,
+      "min": -400,
+      "rms": 171.7
+    },
+    "samples": 630807,
+    "windowEdgeMoved": 0
+  },
+  "format": "mmorpg.greyhaven.terrain-refinement",
+  "generated": {
+    "erodedDigest": "8b449c5f608dc3af",
+    "erodedFingerprint": "784ddeef72847781"
+  },
+  "input": {
+    "contentRevision": "30c2ee8bfb4d8ada",
+    "fixtureFingerprint": "1a5c83928f526da6026bb87a707d4c16fb6ddc0fdaab7c3f8ff5e0a37256d108",
+    "fixtureSha256": "862acaf5a24d682dd4c1ad7344cf42f2ba9e43ddc8ab8978c2f9ffa2ea133719",
+    "mmorpgCommit": "d704b1ece7d9f2d0a03422ed7f60a4ed38f119f8",
+    "mmorpgDirty": false,
+    "spec": "content/isendale/authoring/terrain-candidates/isendale-ground-2.json",
+    "specSha256": "c36f4967fcaeef2bdaf0ac19f43fdfcc08df1e1cd8a6df4cac8ee68613afa880",
+    "worldgenCommit": "94eb6ce6cad8a71c3ce0c1d55a1ed81d1d6757b2",
+    "worldgenDirty": false
+  },
+  "name": "isendale-ground-2",
+  "note": "An adopted terrain refinement: content. See docs/TERRAIN_CANDIDATE.md, \"Adopted refinements\".",
+  "offsets": "fc8ec473c2c06811",
+  "protection": "content/isendale/authoring/generation-protection.json",
+  "seeds": {
+    "amplifiedAreas": [
+      {
+        "area": 0,
+        "origin": "derived",
+        "seed": 15368781499134636385,
+        "terrain": 9104218104130501045
+      },
+      {
+        "area": 2001,
+        "origin": "derived",
+        "seed": 18183652659633275143,
+        "terrain": 8194854318171733542
+      },
+      {
+        "area": 2002,
+        "origin": "derived",
+        "seed": 14074834773810583539,
+        "terrain": 13117742150870874109
+      },
+      {
+        "area": 2003,
+        "origin": "derived",
+        "seed": 15862618724611002630,
+        "terrain": 3118221758646765333
+      },
+      {
+        "area": 2004,
+        "origin": "derived",
+        "seed": 14150659702577994402,
+        "terrain": 12925886340865546352
+      },
+      {
+        "area": 2005,
+        "origin": "derived",
+        "seed": 15672309950517764846,
+        "terrain": 11113656141127305369
+      },
+      {
+        "area": 2006,
+        "origin": "derived",
+        "seed": 3024062909810177209,
+        "terrain": 555641923027010376
+      },
+      {
+        "area": 2007,
+        "origin": "derived",
+        "seed": 2478120573852062589,
+        "terrain": 16096078003090891403
+      },
+      {
+        "area": 2008,
+        "origin": "derived",
+        "seed": 12056139173005911054,
+        "terrain": 6955195541350416204
+      },
+      {
+        "area": 2009,
+        "origin": "derived",
+        "seed": 14280760352436447786,
+        "terrain": 18104788278246359513
+      },
+      {
+        "area": 2010,
+        "origin": "derived",
+        "seed": 13415949122291263576,
+        "terrain": 10000520564516902693
+      }
+    ],
+    "erosionLayer": 522140116572186012,
+    "fixture": {
+      "continent": {
+        "source": "content/world/atlas.json",
+        "value": 7331
+      },
+      "region": {
+        "source": "content/isendale/design.json (seed)",
+        "value": "0x4953454e"
+      },
+      "subregion": {
+        "source": "mmorpg-greyhaven isendale (content/isendale/design.json forests and rockfields)",
+        "value": {
+          "forests": "Hagwater Firs=0xa182bc65248ef2c4;Isendale Pines=0xb73843e565eec7e5;Isenbank Spruce=0x6d72dd5059df17be",
+          "rockfields": "Fellside Scree=0x3d3d843efb5e8bc5;Isendale Tor=0xe71b62f3ff85bbff"
+        }
+      }
+    },
+    "spec": {
+      "note": "0x4953454e, Isendale's design.json seed, set explicitly for the erosion layer. The amplified comparison surface inherits the fixture's region seed and worldgen's derived area seeds.",
+      "region": 1230193998
+    }
+  },
+  "settings": {
+    "amplified": {
+      "areaProfiles": {},
+      "areaSeeds": {},
+      "blendWeight": 0.35,
+      "profile": {
+        "ridge": 0.5,
+        "roughness": 0.45,
+        "slopeGain": 2.0
+      },
+      "protectionRampCells": 2,
+      "regionBlendCells": 4,
+      "subdivision": 4
+    },
+    "erosion": {
+      "areaProfiles": {},
+      "blendWeight": 0.8,
+      "channelArea": 20000.0,
+      "coarseIterations": 24,
+      "coarseStride": 0,
+      "deposition": 1.0,
+      "erodibility": 0.012,
+      "fineIterations": 40,
+      "hillslopeCreep": 0.5,
+      "maxDeposition": 3.0,
+      "maxIncision": 4.0,
+      "profile": {
+        "erodibility": 1.0,
+        "hardness": 1.0,
+        "talus": 0.8
+      },
+      "protectionRamp": 10,
+      "seed": 1230193998,
+      "sinkFill": 0.25,
+      "slopeHardening": 2.0,
+      "strata": 0.4,
+      "strataWavelength": 60.0,
+      "thermalIterations": 32,
+      "thermalRate": 0.25
+    }
+  },
+  "sha256": "9f15fd8a32d4c4db69f8f49a213027bff65729b1d0b16652f7a5476a7ae0e696",
+  "version": 1,
+  "zone": "isendale"
+}
