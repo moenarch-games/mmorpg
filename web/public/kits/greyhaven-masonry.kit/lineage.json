@@ -1,0 +1,20 @@
+{
+  "recipe": {
+    "script": "adapters/blender/greyhaven_masonry.py",
+    "sha256": "ba500f26915162a75b512c4a9bd81b0c28361ee2f844f9e70781ac9cc96efd24",
+    "common": {
+      "script": "adapters/blender/kit_common.py",
+      "sha256": "073bff957d67bc536a9225d12b30d0ec3b54d30bab00c41d9a8ed5bb6035292a"
+    },
+    "blenderVersion": "5.3.0"
+  },
+  "release": "greyhaven-masonry",
+  "descriptor": {
+    "schemaVersion": 1,
+    "kind": "greyhaven-masonry-descriptor",
+    "mediaType": "application/json",
+    "sha256": "d5dd9a3d33691855f9906cf8158e56e8ea658085115697d59d14b2fa026260f9",
+    "byteLength": 51164,
+    "metadata": {}
+  }
+}

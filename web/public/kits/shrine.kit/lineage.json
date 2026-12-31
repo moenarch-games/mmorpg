@@ -1,0 +1,263 @@
+{
+  "recipe": {
+    "script": "adapters/blender/shrine.py",
+    "sha256": "723ea8d80e34aa3727feb7419fb2312d718493a776a4f7fe37724efb734aa2e9",
+    "common": {
+      "script": "adapters/blender/kit_common.py",
+      "sha256": "073bff957d67bc536a9225d12b30d0ec3b54d30bab00c41d9a8ed5bb6035292a"
+    },
+    "grade": {
+      "script": "adapters/blender/stone_grade.py",
+      "sha256": "000d5e6cd0eed6f258decb41cde44b01a11483d36940fb2afba85b624ac8875a"
+    },
+    "blenderVersion": "5.3.0"
+  },
+  "masonry": {
+    "recipe": {
+      "script": "adapters/blender/shrine_masonry.py",
+      "sha256": "7bd50c30222640c58bb4bd722c92f49aae8fc613cd54f4ea7a6a013952c7c4ef",
+      "monuments": {
+        "script": "adapters/blender/monuments.py",
+        "sha256": "c96734db4d5f20704a82b43af37a14b9553662376de36f8899a08732435ca20c"
+      },
+      "shrine": {
+        "script": "adapters/blender/shrine.py",
+        "sha256": "723ea8d80e34aa3727feb7419fb2312d718493a776a4f7fe37724efb734aa2e9"
+      },
+      "common": {
+        "script": "adapters/blender/kit_common.py",
+        "sha256": "073bff957d67bc536a9225d12b30d0ec3b54d30bab00c41d9a8ed5bb6035292a"
+      },
+      "outcrop": {
+        "script": "adapters/blender/cliff_outcrop.py",
+        "sha256": "1325a19b2e4c9e227e4bfeb2d26b2707d7ac595b13deb820655e80fba8dc87b7"
+      },
+      "limestone": {
+        "script": "adapters/blender/limestone_rocks.py",
+        "sha256": "e85d0140c16c986a909352fb6f5d00fb137b5bd5348479db7281d9e046f7078c"
+      },
+      "gravestones": {
+        "script": "adapters/blender/gravestones.py",
+        "sha256": "1f19660bde38b522a5aabb6c2557933d26837898463319a6bcfa61827b372d5c"
+      },
+      "lod": {
+        "script": "adapters/blender/shrine_masonry.py",
+        "sha256": "7bd50c30222640c58bb4bd722c92f49aae8fc613cd54f4ea7a6a013952c7c4ef"
+      },
+      "blenderVersion": "5.3.0"
+    },
+    "sources": {
+      "rockColour": {
+        "sourceId": "poly-haven.rock-face-03-diff-2k-jpg",
+        "license": "CC0-1.0",
+        "asset": {
+          "schemaVersion": 1,
+          "kind": "texture",
+          "mediaType": "image/jpeg",
+          "sha256": "644ee79df7ffbf5f6afc330b64dd3f33794bab8820915fe61ffe0c88ecfd7ece",
+          "byteLength": 3814362,
+          "metadata": {
+            "catalog": {
+              "id": "poly-haven.rock-face-03-diff-2k-jpg",
+              "license": {
+                "evidenceUrl": "https://polyhaven.com/a/rock_face_03",
+                "spdx": "CC0-1.0"
+              },
+              "metadata": {
+                "author": "Dario Barresi, Rico Cilliers",
+                "purpose": "Greyhaven terrain 'rock' ground layer colour (RGB of the base-colour texture) (mmorpg#525)",
+                "resolution": "2K"
+              },
+              "provider": "poly-haven",
+              "source": {
+                "byteLength": 3814362,
+                "path": "rock_face_03_diff_2k.jpg",
+                "revision": "2k-jpg-diff",
+                "sha256": "644ee79df7ffbf5f6afc330b64dd3f33794bab8820915fe61ffe0c88ecfd7ece",
+                "upstreamId": "rock_face_03",
+                "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rock_face_03/rock_face_03_diff_2k.jpg"
+              },
+              "tags": [
+                "greyhaven-terrain",
+                "ground",
+                "texture"
+              ],
+              "title": "Rock Face 03 — 2K Color"
+            }
+          }
+        }
+      },
+      "rockHeight": {
+        "sourceId": "poly-haven.rock-face-03-disp-2k-jpg",
+        "license": "CC0-1.0",
+        "asset": {
+          "schemaVersion": 1,
+          "kind": "texture",
+          "mediaType": "image/jpeg",
+          "sha256": "5d24ec5a7f4f7333bcf9c158f63d0059d9a3ba234eeff7570a5f6cf2f4522cd5",
+          "byteLength": 798149,
+          "metadata": {
+            "catalog": {
+              "id": "poly-haven.rock-face-03-disp-2k-jpg",
+              "license": {
+                "evidenceUrl": "https://polyhaven.com/a/rock_face_03",
+                "spdx": "CC0-1.0"
+              },
+              "metadata": {
+                "author": "Dario Barresi, Rico Cilliers",
+                "purpose": "Greyhaven terrain 'rock' ground layer height (alpha of the base-colour texture) (mmorpg#525)",
+                "resolution": "2K"
+              },
+              "provider": "poly-haven",
+              "source": {
+                "byteLength": 798149,
+                "path": "rock_face_03_disp_2k.jpg",
+                "revision": "2k-jpg-disp",
+                "sha256": "5d24ec5a7f4f7333bcf9c158f63d0059d9a3ba234eeff7570a5f6cf2f4522cd5",
+                "upstreamId": "rock_face_03",
+                "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rock_face_03/rock_face_03_disp_2k.jpg"
+              },
+              "tags": [
+                "greyhaven-terrain",
+                "ground",
+                "texture"
+              ],
+              "title": "Rock Face 03 — 2K Displacement"
+            }
+          }
+        }
+      },
+      "mossColour": {
+        "sourceId": "poly-haven.mossy-rock-diff-2k-jpg",
+        "license": "CC0-1.0",
+        "asset": {
+          "schemaVersion": 1,
+          "kind": "texture",
+          "mediaType": "image/jpeg",
+          "sha256": "98ecbd1d19953433f5909b79958992b1da2b45addbee772d1d4c27287f368499",
+          "byteLength": 4535360,
+          "metadata": {
+            "catalog": {
+              "id": "poly-haven.mossy-rock-diff-2k-jpg",
+              "license": {
+                "evidenceUrl": "https://polyhaven.com/a/mossy_rock",
+                "spdx": "CC0-1.0"
+              },
+              "metadata": {
+                "purpose": "Moss and lichen colour on the Greyhaven nature rocks' tops (asset-tooling#451)",
+                "resolution": "2K"
+              },
+              "provider": "poly-haven",
+              "source": {
+                "byteLength": 4535360,
+                "path": "mossy_rock_diff_2k.jpg",
+                "revision": "2k-jpg-diff",
+                "sha256": "98ecbd1d19953433f5909b79958992b1da2b45addbee772d1d4c27287f368499",
+                "upstreamId": "mossy_rock",
+                "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/mossy_rock/mossy_rock_diff_2k.jpg"
+              },
+              "tags": [
+                "greyhaven-nature",
+                "moss",
+                "rock",
+                "texture"
+              ],
+              "title": "Mossy Rock — 2K Color"
+            }
+          }
+        }
+      }
+    }
+  },
+  "release": "shrine-kit",
+  "descriptor": {
+    "schemaVersion": 1,
+    "kind": "shrine-descriptor",
+    "mediaType": "application/json",
+    "sha256": "38f99a42f2b9a7c070e03a889cf412db25ca4a1fa178b120f535498dfe6c2819",
+    "byteLength": 21109,
+    "metadata": {}
+  },
+  "parts": {
+    "cave-mouth": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "3187f0df4c13d59e29b987d27a649a155c5f45955a0d0d8b538bac5b28582260",
+      "byteLength": 2025356,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "3358a23c2a0b70d706db32635a74130508dbb55804c45acfdedfe89c479a6229",
+        "unit": "meter"
+      }
+    },
+    "cave-tunnel": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "7d607ad3c79ca15284025776e77cc4bc07aeec1335eebfccdff3fcc57a9135f6",
+      "byteLength": 1945020,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "08cc9194e53590abc93f032723cc775dde1a52f09fe6189fa4d7916439f1a13a",
+        "unit": "meter"
+      }
+    },
+    "cave-end": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "ccc492f3056fadb8d43ebed45680c2461840a45c9195cbaa32a9b09e5bbd5a38",
+      "byteLength": 2036940,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "cb9a35c2942b61092a4f2b14eafea52ca46a103269f113413f13e1866e4b1b33",
+        "unit": "meter"
+      }
+    },
+    "air-pocket": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "99056e0610377420acf1d8c13105e2752ea2cd68960be0b18852a122b38ace5c",
+      "byteLength": 2226660,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "e38e5a3aca3202721659a111f756abaa7ed52be3a0ae255425994e5d9f075b0a",
+        "unit": "meter"
+      }
+    },
+    "hanging-weed": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "5fc42ea5d69c703ab08bf05ce1247d19300385e3abc0dcc2f519627e83b51378",
+      "byteLength": 18908,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "3029c331f88eef0eec1da32e6002c506294c43faf58ef906ddac384faca20733",
+        "unit": "meter"
+      }
+    }
+  }
+}

@@ -152,8 +152,13 @@ impl Bundles {
         dest.clone()
     }
 
-    /// Bundle `name`'s directory.
+    /// Kit `name`'s directory: committed in `web/public/kits` when only this game uses it
+    /// (`kits/README.md`), else the bundle's.
     fn dir(&mut self, name: &str) -> PathBuf {
+        let own = self.public.join("kits").join(name);
+        if own.is_dir() {
+            return own;
+        }
         let dest = self.dest(name);
         self.public.join(dest)
     }

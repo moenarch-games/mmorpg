@@ -18,11 +18,13 @@
   "bundles": [
     {
       "dest": "characters/humanoid.ranger.male",
+      "repository": "moenarch-games/kit-characters",
       "release": "humanoid-ranger-male",
       "about": "The male Ranger figure (Atlas 6.3.7, #493), file by file (#866): the browser loads each entry it draws and the native build embeds them as published."
     },
     {
       "dest": "characters/humanoid.ranger.female",
+      "repository": "moenarch-games/kit-characters",
       "release": "humanoid-ranger-female",
       "about": "The female Ranger figure (#493), file by file like the male one."
     },
@@ -38,6 +40,7 @@
     },
     {
       "dest": "characters/humanoid.body.female",
+      "repository": "moenarch-games/kit-characters",
       "release": "humanoid-body-female",
       "about": "The woman's generic body on the same rig (#1371), file by file."
     },
@@ -66,22 +69,10 @@
       "about": "The textured hair kit (#1373, asset-tooling #557): curly, coily and braided styles, each fitted to the man's and the woman's head."
     },
     {
-      "dest": "buildings/monuments.kit",
-      "release": "monuments",
-      "archive": "monuments.kit",
-      "about": "The monuments kit: the walk-in mausoleum and its roof."
-    },
-    {
       "dest": "buildings/greyhaven.inn",
       "release": "greyhaven-inn",
       "archive": "greyhaven.inn",
       "about": "The Greyhaven inn (#158)."
-    },
-    {
-      "dest": "scenery/shrine.kit",
-      "release": "shrine-kit",
-      "archive": "shrine.kit",
-      "about": "The Sunken Shrine kit (#431)."
     },
     {
       "dest": "scenery/greyhaven.ambient-animals",
@@ -156,22 +147,10 @@
       "about": "The rock modules that dress Greyhaven's crags and the Redbrand Hollow's cliffs (#668, asset-tooling#480)."
     },
     {
-      "dest": "scenery/wolf-den.kit",
-      "release": "wolf-den",
-      "archive": "wolf-den.kit",
-      "about": "The Wolfrun Den's den mouth, bones and bedding (#963, asset-tooling#757)."
-    },
-    {
       "dest": "scenery/gatherables.kit",
       "release": "gatherables",
       "archive": "gatherables.kit",
       "about": "The ore veins and the boar and ore drops gathered for the smith's recipe (#917, asset-tooling#763)."
-    },
-    {
-      "dest": "scenery/discoveries.kit",
-      "release": "discoveries",
-      "archive": "discoveries.kit",
-      "about": "The optional discoveries' hunter's cache, Redbrand lookout and fen supply cache (#913, asset-tooling#764)."
     },
     {
       "dest": "scenery/limestone-caves.kit",
@@ -191,12 +170,6 @@
       "release": "river-stones",
       "archive": "river-stones.kit",
       "about": "The stones along Greyhaven's watercourses (asset-tooling#538)."
-    },
-    {
-      "dest": "scenery/greyhaven-masonry.kit",
-      "release": "greyhaven-masonry",
-      "archive": "greyhaven-masonry.kit",
-      "about": "Greyhaven's waterside masonry (asset-tooling#915): dry-stone channel walls, steps, abutments, house foundations and bed stones. Only a terrain candidate places it so far (#1598)."
     },
     {
       "dest": "scenery/moss.kit",
@@ -275,12 +248,6 @@
       "dest": "interface/ability-icons",
       "release": "ability-icons",
       "about": "The ability icons both action bars show (#1968, asset-tooling#1295), named by ability ID, for every ability but the four painted Warden ones. File by file, because its archive also holds 24 MB of raw pixels."
-    },
-    {
-      "dest": "scenery/greyhaven-marsh-plants.kit",
-      "release": "greyhaven-marsh-plants",
-      "archive": "greyhaven-marsh-plants.kit",
-      "about": "Reeds, cattails, rushes and sedge at the region's waters (asset-tooling#571), walk-through."
     }
   ]
 }

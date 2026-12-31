@@ -271,7 +271,7 @@ const PLACED_KITS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/pla
 pub struct PlacedKit {
     /// The kit's name, as the clients ask for it (`"den"`).
     pub name: &'static str,
-    /// The bundle's directory under `web/public` (`scenery/wolf-den.kit`); its last component,
+    /// The bundle's directory under `web/public` (`kits/wolf-den.kit`); its last component,
     /// followed by `.`, prefixes the kit's asset keys.
     pub bundle: &'static str,
     /// The bundle's descriptor attachment, which declares the levels of detail.
