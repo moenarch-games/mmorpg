@@ -74,7 +74,7 @@ class TownTests(unittest.TestCase):
                 self.assertIn("kits/greyhaven.inn/scenes/greyhaven.inn.shell/default.gltf", models)
             else:
                 self.assertIn("buildings/outpost.kit/scenes/outpost.kit.wall-door/default.gltf", models)
-            self.assertTrue(all(path.startswith("buildings/") and path.endswith(".gltf") for path in models))
+            self.assertTrue(all(path.startswith(("buildings/", "kits/")) and path.endswith(".gltf") for path in models))
 
 
 if __name__ == "__main__":
