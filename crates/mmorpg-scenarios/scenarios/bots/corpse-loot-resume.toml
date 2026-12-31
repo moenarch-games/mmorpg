@@ -126,21 +126,21 @@ tick = 2795
 bot = "hunter"
 action = "loot"
 creature = 108
-died_at = 2144
+died_at = 2143
 
 [[steps]]
 tick = 2795
 bot = "hunter"
 action = "loot"
 creature = 108
-died_at = 2144
+died_at = 2143
 
 [[steps]]
 tick = 2795
 bot = "hunter"
 action = "loot"
 creature = 108
-died_at = 2144
+died_at = 2143
 seq = 11
 expect = "ignored_stale"
 
@@ -161,14 +161,14 @@ tick = 2803
 bot = "hunter"
 action = "loot"
 creature = 108
-died_at = 2144
+died_at = 2143
 
 [[steps]]
 tick = 2805
 bot = "hunter"
 action = "loot"
 creature = 108
-died_at = 2144
+died_at = 2143
 connection_epoch = 1
 expect = "rejected:stale_connection"
 
@@ -185,7 +185,7 @@ bot = "hunter"
 tick = 2790
 sheet = true
 creature = 108
-died_at = 2144
+died_at = 2143
 
 [[expect]]
 kind = "copper"
@@ -206,7 +206,7 @@ bot = "hunter"
 tick = 2794
 sheet = true
 creature = 108
-died_at = 2144
+died_at = 2143
 
 [[expect]]
 kind = "loot"

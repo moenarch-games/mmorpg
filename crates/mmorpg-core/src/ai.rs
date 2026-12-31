@@ -211,8 +211,7 @@ const fn target_half_width(target: EntityRef) -> i32 {
 /// How close (XZ centre distance) a creature of `template` begins a blow at `target`: as far
 /// as its blow reaches at its own height (#1539) plus the target's half-width, and never nearer
 /// than its own capsule's radius beyond that, where the two bodies meet (#1692 slice 5): a
-/// spider's fangs sit inside the span of its legs, which it cannot press any closer than. A small
-/// biter keeps [`SMALL_BITER_UNITS`] away, where the shortest blade still comes down on it.
+/// spider's fangs sit inside the span of its legs, which it cannot press any closer than.
 pub(crate) fn creature_reach(template: &crate::CreatureTemplate, target: EntityRef) -> i32 {
     let [x, y, z] = template.half_extents;
     #[allow(clippy::cast_possible_truncation)]
@@ -221,19 +220,8 @@ pub(crate) fn creature_reach(template: &crate::CreatureTemplate, target: EntityR
         .ceil() as i32;
     let blow =
         crate::creature_attack::attack_reach_at(template.family, 2 * template.half_extents[1]);
-    let reach = blow.max(body) + target_half_width(target);
-    if y <= SMALL_BITER_HALF_HEIGHT && crate::lunge(template.family).is_none() {
-        reach.max(SMALL_BITER_UNITS)
-    } else {
-        reach
-    }
+    blow.max(body) + target_half_width(target)
 }
-
-/// The nearest (XZ centre distance) a small biter, no taller than a rat, begins its blow from.
-/// A dagger strikes nothing at a fighter's own feet: closer than this it passes over the rat,
-/// whatever the lean.
-const SMALL_BITER_UNITS: i32 = 80;
-const SMALL_BITER_HALF_HEIGHT: i32 = 25;
 
 /// [`creature_reach`] of `family`'s common template ([`crate::family_height`]).
 #[cfg_attr(not(any(test, feature = "physics-ab")), allow(dead_code))]

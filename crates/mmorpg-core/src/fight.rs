@@ -74,6 +74,11 @@ const UNITS: f32 = 100.0;
 const HEIGHT: f32 = 2.0 * crate::PLAYER_HALF_EXTENTS_UNITS[1] as f32 / UNITS;
 /// The eyes' height as a share of the body's.
 const EYES: f32 = 0.89;
+/// How high above the ground a strike at a low body passes: the middle of a rat, in metres.
+const LOW_AIM: f32 = 0.15;
+/// How near a motion's step brings the feet to a small body: both radii and [`STEP_GAP_UNITS`],
+/// in metres.
+const STEP_STOP: f32 = 0.65;
 /// Where a cut looks from to see what it touches, as a share of the body's height.
 const SIGHT: f32 = 0.75;
 /// A motion's step is left out when a body stands this close ahead, past both radii (units).
@@ -1316,9 +1321,20 @@ impl ZoneSimulation {
                 let ticks = u16::try_from(cooldown_ticks(cooldown_ms)).unwrap_or(u16::MAX);
                 start_cooldown(player, ability, ticks);
             }
-            if let Some((reach, launch)) = lean {
-                let aim_height = launch + libm::tanf(aim.pitch_radians()) * reach;
-                let lean = sim_fight::dip(&kit.kit.tuning.feel, EYES * HEIGHT, aim_height, reach);
+            if let (Some((reach, launch)), Some(cuts)) = (lean, kit.kit.mv(mv)) {
+                let rise = libm::tanf(aim.pitch_radians());
+                let height = launch + rise * reach;
+                let lean = if height < LOW_AIM && mv != MoveRef::Airborne {
+                    // The line comes down to the ground nearer than the reach: a low body is there.
+                    let ahead = (LOW_AIM - launch) / rise;
+                    // The skeleton measures on a body of the reference height.
+                    let [ahead, height, stop] = [ahead, LOW_AIM, STEP_STOP]
+                        .map(|metres| metres * (sim_fight::figure::REFERENCE_HEIGHT / HEIGHT));
+                    sim_fight::stoop::toward(&kit.kit, cuts, ahead, height, stop)
+                } else {
+                    let feel = &kit.kit.tuning.feel;
+                    sim_fight::stoop::along(feel, EYES * HEIGHT, height, reach)
+                };
                 player.fight.fighter.set_dip(lean);
             }
         });

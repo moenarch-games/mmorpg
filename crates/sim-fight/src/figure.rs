@@ -287,6 +287,32 @@ fn reach(shoulder: V, target: V, pole: V) -> (V, V) {
     )
 }
 
+/// Bends both knees until the hips are `drop` lower, in shares of the height, with each foot
+/// left where the pose has it under the body.
+pub(crate) fn crouch(pose: &mut Channels, drop: f32) {
+    const {
+        assert!(THIGH == SHIN, "an even leg bends half at the hip");
+    }
+    if drop <= 0.0 {
+        return;
+    }
+    for leg in [channel::MAIN_LEG, channel::OFF_LEG] {
+        let (thigh, shin) = (turn(pose[leg]), turn(pose[leg] - pose[leg + 2]));
+        // The foot from the hip: ahead, and down in the leg's own plane, which tips outward.
+        let ahead = THIGH * thigh.0 + SHIN * shin.0;
+        let long = THIGH * thigh.1 + SHIN * shin.1;
+        let spread = turn(pose[leg + 1]);
+        let (out, down) = (long * spread.0, (long * spread.1 - drop).max(0.1));
+        pose[leg + 1] = libm::atan2f(out, down).to_degrees();
+        let down = libm::hypotf(out, down);
+        let far = libm::hypotf(ahead, down).min(THIGH + SHIN);
+        // The knee points forward: it bends by twice what the thigh lifts off the foot's line.
+        let half = libm::acosf(far / (THIGH + SHIN)).to_degrees();
+        pose[leg] = libm::atan2f(ahead, down).to_degrees() + half;
+        pose[leg + 2] = 2.0 * half;
+    }
+}
+
 /// The skeleton `pose` gives, standing on the ground at the origin.
 ///
 /// `grip` is for a weapon held in both hands: how far along the weapon from the main hand the
