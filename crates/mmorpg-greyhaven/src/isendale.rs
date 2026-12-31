@@ -24,7 +24,7 @@ use crate::greyhaven_vale::design::{self, Design, GradedRoads};
 use crate::greyhaven_vale::region::{self, Region};
 use crate::greyhaven_vale::{self, Road, outlines};
 use crate::land::{self, Land, ids};
-use crate::terrain_refinement::Refinements;
+use crate::terrain_refinement::{Refinement, Refinements};
 
 /// The logical zone Isendale runs as.
 pub const ZONE: ZoneId = ZoneId::new(2);
@@ -194,7 +194,6 @@ pub const fn on_spawn_pad(x: i32, z: i32, margin: i32) -> bool {
 pub const ZONE_DIRECTORY: &str = "isendale";
 
 /// An adopted refinement's file under `content/isendale/terrain-refinements/`.
-#[allow(unused_macros)]
 macro_rules! refinement_file {
     ($file:literal) => {
         concat!(
@@ -209,7 +208,17 @@ macro_rules! refinement_file {
 pub static REFINEMENTS: Refinements = Refinements {
     zone: ZONE_DIRECTORY,
     grid: [terrain::COLUMNS, terrain::ROWS],
-    adopted: &[],
+    adopted: &[
+        // Isendale's first ground (#2088, Atlas 5.1.i2088): worldgen erosion over the whole zone,
+        // the Isen's and the Hagwater's reaches carved, fine ground at Isenford and along the
+        // Hagwater's head; adopted on the agent's review.
+        Refinement {
+            name: "isendale-ground",
+            offsets: include_bytes!(refinement_file!("isendale-ground.bin")),
+            record: include_str!(refinement_file!("isendale-ground.json")),
+            world: None,
+        },
+    ],
 };
 
 /// The zone's 4 m ground before any adopted refinement: the ground refinements are baked from
@@ -377,6 +386,18 @@ mod tests {
         assert_eq!(land.design.rivers.len(), 2);
         assert!(land.roads().iter().any(|road| road.name == "Isen Road"));
         assert!(land.inside_walls(ISENFORD[0], ISENFORD[1]));
+    }
+
+    /// The adopted refinement (#2088) changes the ground but leaves every spawn slot at y = 0.
+    #[test]
+    fn the_refined_ground_keeps_the_spawn_pad_level() {
+        let (refined, base) = (terrain_grid(), unrefined_terrain());
+        assert_ne!(refined.heights, base.heights, "a refinement is adopted");
+        for slot in 0..32 * 16 {
+            let x = SPAWN_GRID.origin[0] + (slot % 32) * SPAWN_GRID.spacing;
+            let z = SPAWN_GRID.origin[1] + (slot / 32) * SPAWN_GRID.spacing;
+            assert_eq!(refined.height_at(x, z), 0, "slot {slot} at ({x}, {z})");
+        }
     }
 
     /// A new character's record is made in zone 2, at Isenford, and the character stands there

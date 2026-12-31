@@ -7,7 +7,9 @@
 //! names a zone's content, together with the values of the rules core reads process-wide (items,
 //! finds, waystones, incident tuning) and every tuning file's loader and check. The land every
 //! terrain zone is built on ([`land`]: its region, design, forests, boulders and boundary wall)
-//! is shared by Greyhaven Vale and Isendale, each from its own files under `content/<zone>/`.
+//! is shared by Greyhaven Vale and Isendale, each from its own files under `content/<zone>/`, and
+//! so are the adopted offline terrain refinements ([`terrain_refinement`], #2088) and the zones the
+//! offline terrain pipeline serves ([`terrain_zone`]).
 //!
 //! Every consumer imports Greyhaven from this crate, and each entry point (zone host, browser
 //! local host, WASM adapters, scenario runners, native client) calls [`install`] at start-up;
