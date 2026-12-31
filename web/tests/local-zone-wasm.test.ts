@@ -134,7 +134,12 @@ describe("WASM local zone host", () => {
           expect(zone.submit(player, sequence, encodeCommand(command))).toBe(true);
           sequence += 1;
         };
-        send({ kind: "move", forward: 1, strafe: 0, facing: start.facing });
+        // The attack stays held, so the walk also says where the reticle goes (#2098).
+        const walk = (facing: number) => {
+          send({ kind: "move", forward: 1, strafe: 0, facing });
+          send({ kind: "fight", input: "aim", yaw: facing, pitch: -4_000 });
+        };
+        walk(start.facing);
         let walking = true;
         let checkedZ = start.position[2];
         let sidestep = 0;
@@ -148,20 +153,23 @@ describe("WASM local zone host", () => {
             && Math.hypot(entity.position[0] - me.position[0], entity.position[2] - me.position[2]) < 160);
           if (foe && tick % 15 === 0) {
             walking = false;
-            send({ kind: "fight", input: "basic", yaw: yawToward(view.entities, foe.entityId), pitch: -4_000 });
+            // It steps into the spider it swings at: the keys walk from the camera, not along the aim.
+            const facing = yawToward(view.entities, foe.entityId);
+            send({ kind: "move", forward: 1, strafe: 0, facing });
+            send({ kind: "fight", input: "basic", yaw: facing, pitch: -4_000 });
           } else if (!foe && !walking) {
             walking = true;
-            send({ kind: "move", forward: 1, strafe: 0, facing: start.facing });
+            walk(start.facing);
           } else if (walking && tick % 15 === 0 && view.entities.every((entity) =>
             !CAVE_SPIDERS.includes(entity.entityId) || entity.kind !== "creature" || entity.flags.dead)) {
             if (sidestep > 0) {
               sidestep -= 15;
               if (sidestep === 0) {
-                send({ kind: "move", forward: 1, strafe: 0, facing: start.facing });
+                walk(start.facing);
               }
             } else if (me.position[2] - checkedZ < 5) {
               sidestep = 30;
-              send({ kind: "move", forward: 1, strafe: 0, facing: EAST });
+              walk(EAST);
             }
             checkedZ = me.position[2];
           }
@@ -330,7 +338,7 @@ describe("WASM local zone host", () => {
       copper: 0, health: 50, maxHealth: 50, experience: 0, experienceToNextLevel: 100, level: 1, dead: false, inCombat: false, weaponDrawn: false, target: null,
       classChoice: { classId: "arcanist", sex: "female" }, resource: { kind: "mana", value: 110, max: 110 }, cast: null, globalCooldown: 0, globalCooldownTotal: 0, resetCooldown: 0, damage: { min: 3, max: 6 },
       guard: { raised: null, protecting: false, broken: 0 }, stance: null, combo: null, breath: wireCatalog().breathMaxTicks, reckoning: 0, swordMastery: 0, swordPractice: 0, swordPracticeToNext: 30, spearMastery: 0, spearPractice: 0, spearPracticeToNext: 30, waystones: [], discoveries: [], rares: [], vendorLimits: [], training: null, claimedEncounter: null,
-      fight: { weapon: wasm.fightWeapons().weapons.findIndex(w => w.name === "wand"), shield: false, chain: 0, charge: 0, opening: 0, ring: null },
+      fight: { weapon: wasm.fightWeapons().weapons.findIndex(w => w.name === "wand"), shield: false, chain: 0, charge: 0, opening: 0, ring: null, aiming: false },
     });
     expect(JSON.parse(wasm.projectedFightView(projection)!).slots).toHaveLength(4);
     expect(wasm.projectedFightSkeletons(projection)!.fighters[0]?.player).toBe(player);

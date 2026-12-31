@@ -839,7 +839,11 @@ impl Turn<'_> {
     }
 
     /// The tick's commands: the movement keys with the look, the fight inputs, then the roll.
-    fn commands(self) -> Vec<ZoneCommand> {
+    fn commands(mut self) -> Vec<ZoneCommand> {
+        // As a client does, it keeps the aim of the move under way current (#2098).
+        if self.inputs.is_empty() && self.own.fight.aiming {
+            self.fight(FightInput::Aim);
+        }
         let mut commands = Vec::with_capacity(self.inputs.len() + 2);
         commands.push(ZoneCommand::Move {
             forward: self.keys.0,

@@ -646,8 +646,14 @@ fn the_body_turns_toward_a_new_aim_only_as_fast_as_the_strike_allows() {
         .unwrap();
     warden.tap();
     assert_eq!(warden.state().facing, sandbox::START_FACING);
-    // The look swings a quarter turn while the strike winds up.
-    warden.look(sandbox::START_FACING.wrapping_add(QUARTER));
+    // The reticle swings a quarter turn while the strike winds up. The movement command's
+    // heading says nothing about it (#2098).
+    let aside = FightAim {
+        yaw: sandbox::START_FACING.wrapping_add(QUARTER),
+        pitch: 0,
+    };
+    warden.fight_along(FightInput::Aim, aside);
+    warden.look(sandbox::START_FACING);
     while warden.act().is_some_and(|(_, tick)| tick < cut.to) {
         warden.tick();
     }
@@ -655,12 +661,14 @@ fn the_body_turns_toward_a_new_aim_only_as_fast_as_the_strike_allows() {
     let degrees = f32::from(turned) * 360.0 / 65_536.0;
     // The demo turns 29°: 150°/s through the wind-up, 30°/s through the cut.
     assert!((24.0..=33.0).contains(&degrees), "{degrees}");
-    // Once the strike is over the body follows the look.
+    // Once the strike is over the body follows the aim, for as long as the chain may go on.
     warden.ticks(60);
-    assert_eq!(
-        warden.state().facing,
-        sandbox::START_FACING.wrapping_add(QUARTER)
-    );
+    assert_eq!(warden.state().facing, aside.yaw);
+    assert_eq!(warden.state().combat.fight.aim, Some(aside));
+    // Then it attacks nothing: it forgets the aim and faces the way it walks.
+    warden.ticks(120);
+    assert_eq!(warden.state().combat.fight.aim, None);
+    assert_eq!(warden.state().facing, sandbox::START_FACING);
 }
 
 #[test]

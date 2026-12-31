@@ -1058,7 +1058,7 @@ When set, the following six bytes precede the target.
 | Bytes | Meaning |
 | --- | --- |
 | 0 | Weapon index in the shared fight catalogue plus one, or zero for unsupported equipment |
-| 1 | Chain step in bits 0–1, shield in bit 2, held placement slot plus one in bits 3–7 (zero when absent) |
+| 1 | Chain step in bits 0–1, shield in bit 2, held placement slot plus one in bits 3–5 (zero when absent), bit 6 while the fighter reads the reticle's aim (#2098) |
 | 2–3 | Charge ticks held, big-endian |
 | 4–5 | Opening ticks remaining, big-endian |
 
@@ -1127,6 +1127,12 @@ How much of its box a player's collision capsule leaves out (tucked legs, a roll
 ### Mutual impacts (#1912)
 
 Under the fresh rules two units whose attacks reach each other in the same tick both land their blows (Atlas 5.2.i1912), and the zone tells that once per pair and tick as a `MutualImpact` event (kind 31, to both parties and to observers who see both): `source` and `target` are the two units, the lower entity reference first; flags and amount are 0. It accompanies the two hits' own damage events and changes nothing by itself. The presentation observation fixture carries one, so the protocol ID changed; `PREVIOUS_LAYOUTS` names the ID before (`6b028f`) with the canonical layout of that change.
+
+### The aim apart from the heading (#2098)
+
+A fighter walks from its movement command's facing and attacks along its fight commands' aim (Atlas 5.2.i2098). A movement command never changes the aim. The fight command keeps its tag and its 7 bytes; input code 13 presses nothing and carries the aim alone. A client sends it while the viewer's combat bar has bit 6 set and for half a second after a fighting input, at most once per tick when the aim changes and every 50 ms otherwise. It is taken on arrival and queues no intent. The zone drops the aim once the fighter attacks nothing (no move running, recovering, waiting, held or charged, and no chain that may go on); without one the fighter looks where its movement command faces, so a sender of movement alone is unaffected.
+
+A canonical fighter now writes the heading its keys walk from (a flag and a yaw `u16`) and then its aim (a flag, yaw `u16`, pitch `i16`), where it wrote one look (a flag, yaw, pitch). The canonical layout changed, so `PREVIOUS_LAYOUTS` reads protocol `851bd1`'s checkpoints (fixture `fixtures/persistence/greyhaven-851bd1/`, recorded on that layout): the look's yaw is the heading, and the look is the aim of a fighter that was attacking. The character record is unchanged.
 
 ### Strike contacts (#1817)
 

@@ -6,6 +6,8 @@ struct HeldFight {
     basic: bool,
     charge: bool,
     placing: Option<u8>,
+    /// When the last fighting input went out.
+    sent: Option<Instant>,
 }
 use mmorpg_client::session::{CharacterSelection, NetworkUpdate, PartyClient, PlayerInput};
 use mmorpg_client::{
@@ -32,6 +34,7 @@ use mmorpg_client_model::mouse_owner::{
     AimStyle, Begin, Gesture, Hold, HoldCamera, HoldRelease, LeftClick, MouseOwners, RightClick,
     WheelRelease,
 };
+use mmorpg_client_model::outbox::keeps_aim;
 use mmorpg_client_model::pie_menu::{Wheel, WheelAction, WheelKind, WheelUsage};
 use mmorpg_client_model::power_draw::{DrawRelease, PowerDraw};
 use mmorpg_core::{EntityKind, EntityRef, PlayerClass, Sex, ZoneContent, ZoneId};
@@ -989,12 +992,13 @@ impl App {
         snapshot.fight_reticle(units(view.eye), units(view.target))
     }
 
-    fn fight_input(&self, edge: FightInput) {
+    fn fight_input(&mut self, edge: FightInput) {
         let view = self.control.camera.view_above_ground(
             self.scene.presentation.camera_target(Instant::now()),
             |x, z| self.scene.world.surface_y(x, z),
         );
         if let Some(aim) = self.camera_aim(view) {
+            self.control.fight.sent = Some(Instant::now());
             self.session
                 .input
                 .send_modify(|input| input.fight.push(edge, aim));
@@ -2712,16 +2716,25 @@ impl ApplicationHandler for App {
                     })
                     .flatten();
                 let view = capture_view.unwrap_or(view);
-                let placing = self.scene.presentation.latest().is_some_and(|snapshot| {
-                    !snapshot.viewer.dead
-                        && snapshot.viewer.fight.is_some_and(|bar| bar.ring.is_some())
+                let bar = self
+                    .scene
+                    .presentation
+                    .latest()
+                    .filter(|snapshot| !snapshot.viewer.dead)
+                    .and_then(|snapshot| snapshot.viewer.fight);
+                let placing = bar.is_some_and(|bar| bar.ring.is_some());
+                // The zone's fighter strikes and shoots where the reticle is by then (#2098).
+                let sent = self.control.fight.sent.map_or(f64::INFINITY, |at| {
+                    now.saturating_duration_since(at).as_secs_f64() * 1_000.0
                 });
-                let aim = placing.then(|| self.camera_aim(view)).flatten();
+                let aim = bar
+                    .filter(|bar| keeps_aim(bar.aiming, sent))
+                    .and_then(|_| self.camera_aim(view));
                 self.session.input.send_if_modified(|input| {
-                    if input.placement_aim == aim {
+                    if input.aim == aim {
                         return false;
                     }
-                    input.placement_aim = aim;
+                    input.aim = aim;
                     true
                 });
                 let body = match &*self.session.updates.borrow() {

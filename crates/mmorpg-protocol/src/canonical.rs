@@ -2120,21 +2120,22 @@ fn decode_creature(
 }
 
 pub fn decode_canonical_snapshot(payload: &[u8]) -> Result<CanonicalZoneSnapshot, ProtocolError> {
-    decode_canonical_in(payload, crate::upgrade::Layout::Current)
+    decode_canonical_in(payload, crate::upgrade::Layout::Current, crate::PROTOCOL_ID)
 }
 
 /// A canonical snapshot in `layout` (#1357): the current one, or one an earlier release wrote
-/// ([`crate::upgrade`]), decoded into the current shape.
+/// ([`crate::upgrade`]) under `protocol_id`, decoded into the current shape.
 pub(crate) fn decode_canonical_in(
     payload: &[u8],
     layout: crate::upgrade::Layout,
+    protocol_id: u32,
 ) -> Result<CanonicalZoneSnapshot, ProtocolError> {
     let mut offset = 0;
     let (zone_id, tick) = crate::wire::decode_common_header_as(
         payload,
         &mut offset,
         CANONICAL_SNAPSHOT_SCOPE,
-        layout.protocol_id(),
+        protocol_id,
     )?;
     // Purchase counts (#1589) close a current snapshot alone.
     let vendor_sales_written = layout < crate::upgrade::Layout::PreVendorLimits;
@@ -2146,10 +2147,10 @@ pub(crate) fn decode_canonical_in(
     let footings_written = layout < crate::upgrade::Layout::PreFooting;
     // Winded creatures (#1770) close the snapshots since them.
     let winded_written = layout < crate::upgrade::Layout::PreWinded;
-    // Fighters (#1904) close the snapshots since them, until #1908 each with the fight weapon
-    // it had taken in hand; the release before them closed with the pacing of its first fresh
-    // rules (#1896), which no fighter plays by any more.
-    let weapon_written = layout == crate::upgrade::Layout::PreEquippedWeapon;
+    // Fighters (#1904) close the snapshots since them, each as its release wrote it; the release
+    // before them closed with the pacing of its first fresh rules (#1896), which no fighter plays
+    // by any more.
+    let written = layout;
     let foes_written = layout < crate::upgrade::Layout::PreFoes;
     // Pursuits (#1882) follow the foes in the snapshots since them.
     let pursuits_written = layout < crate::upgrade::Layout::PrePursuits;
@@ -2234,7 +2235,7 @@ pub(crate) fn decode_canonical_in(
             &mut offset,
             &mut players,
             &mut projectiles,
-            weapon_written,
+            written,
         )?;
     }
     if pacing_written {
@@ -4189,6 +4190,7 @@ pub(crate) mod tests {
                                     tokens,
                                     next_token: 10,
                                 },
+                                heading: Some(0x0567),
                                 aim: Some(mmorpg_core::FightAim {
                                     yaw: 0x1234,
                                     pitch: -1_200,
@@ -4910,14 +4912,18 @@ pub(crate) mod tests {
     }
 
     /// Stamps `encoded` with `layout`'s ID: this release's own decoder refuses it, and the upgrade
-    /// reads it as `expected`, whose capsules start low.
+    /// reads it as `expected`, whose capsules start low where the layout wrote no trims.
     #[track_caller]
     fn reads_as(layout: Layout, encoded: &mut [u8], expected: &CanonicalZoneSnapshot) {
         encoded[..3].copy_from_slice(&layout.protocol_id().to_be_bytes()[1..]);
         assert!(decode_canonical_snapshot(encoded).is_err());
         assert_eq!(
             crate::upgrade::decode_upgradable_canonical_snapshot(encoded).unwrap(),
-            with_unsaved_trims(expected.clone())
+            if layout < Layout::PreTrims {
+                expected.clone()
+            } else {
+                with_unsaved_trims(expected.clone())
+            }
         );
     }
 
@@ -4938,9 +4944,17 @@ pub(crate) mod tests {
     #[test]
     fn the_layout_before_trims_reads_every_capsule_low() {
         mmorpg_greyhaven::install();
-        let snapshot = snapshot();
+        let mut snapshot = snapshot();
+        with_one_look(&mut snapshot);
         let mut encoded = encode_before_trims(&snapshot);
+        without_heading(&snapshot, &mut encoded);
         reads_as(Layout::PreTrims, &mut encoded, &snapshot);
+        // The release before it wrote the same layout under an ID of its own (#1912).
+        encoded[..3].copy_from_slice(&[0x6b, 0x02, 0x8f]);
+        assert_eq!(
+            crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
+            with_unsaved_trims(snapshot)
+        );
     }
 
     /// A trim names a player of the snapshot, once, and leaves something out.
@@ -4990,7 +5004,9 @@ pub(crate) mod tests {
         let mut snapshot = snapshot();
         assert!(!snapshot.pursuits.is_empty());
         snapshot.pursuits.clear();
+        with_one_look(&mut snapshot);
         let mut encoded = encode_before_pursuits(&snapshot);
+        without_heading(&snapshot, &mut encoded);
         reads_as(Layout::PrePursuits, &mut encoded, &snapshot);
     }
 
@@ -5131,6 +5147,47 @@ pub(crate) mod tests {
         assert!(crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).is_err());
     }
 
+    /// The fighter of [`snapshot`] with the one look the releases before #2098 wrote.
+    fn with_one_look(snapshot: &mut CanonicalZoneSnapshot) {
+        let fight = &mut snapshot.players[0].combat.fight;
+        fight.heading = fight.aim.map(|aim| aim.yaw);
+    }
+
+    /// Takes the fighter's heading out of `encoded`, the bytes of `snapshot`, as the releases
+    /// before #2098 wrote it: a flag and a yaw, after the fighters' count and the player.
+    fn without_heading(snapshot: &CanonicalZoneSnapshot, encoded: &mut Vec<u8>) {
+        let mut bare = snapshot.clone();
+        without_fights(&mut bare);
+        let at = encode_before_foes(&bare).len() - 4 + 2 + 4;
+        encoded.drain(at..at + 3);
+    }
+
+    /// The release before #2098 wrote one look for the heading and the aim: its yaw is the
+    /// heading, and only a fighter that was attacking keeps it as its aim.
+    #[test]
+    fn the_layout_before_the_aim_apart_reads_one_look_as_both() {
+        mmorpg_greyhaven::install();
+        let mut snapshot = snapshot();
+        snapshot.foes.clear();
+        with_one_look(&mut snapshot);
+        let look = snapshot.players[0].combat.fight.aim;
+        let mut resting = snapshot.clone();
+        resting.players[0].combat.fight = mmorpg_core::FightState {
+            heading: look.map(|look| look.yaw),
+            aim: look,
+            ..mmorpg_core::FightState::default()
+        };
+        for mut current in [snapshot, resting] {
+            let mut encoded = encode_canonical_snapshot(&current).unwrap();
+            without_heading(&current, &mut encoded);
+            let fight = &mut current.players[0].combat.fight;
+            if !fight.fighter.aiming() {
+                fight.aim = None;
+            }
+            reads_as(Layout::PreFightAim, &mut encoded, &current);
+        }
+    }
+
     /// The release before the equipped fight weapon (#1908) wrote, after where a fighter
     /// looks, the fight weapon it had taken in hand: its worlds read as this one's with that
     /// weapon read past, and a fighter that was not at rest only for it stands at rest.
@@ -5140,6 +5197,7 @@ pub(crate) mod tests {
         let mut snapshot = snapshot();
         snapshot.foes.clear();
         snapshot.pursuits.clear();
+        with_one_look(&mut snapshot);
         let fighters = snapshot
             .players
             .iter()
@@ -5149,18 +5207,20 @@ pub(crate) mod tests {
         let mut rested = snapshot.clone();
         without_fights(&mut rested);
         // The fighters close the snapshot: where a snapshot without any writes its two empty
-        // counts, this one writes its count, then the fighter's player (`u32`) and look
-        // (five bytes), after which the earlier release wrote the weapon.
+        // counts, this one writes its count, then the fighter's player (`u32`), heading (three
+        // bytes, which the earlier release did not write) and look (five bytes), after which
+        // the earlier release wrote the weapon.
         let closing = encode_before_foes(&rested).len() - 4;
         assert_eq!(
             encode_before_foes(&rested)[..closing],
             encode_before_foes(&snapshot)[..closing]
         );
-        let weapon_at = closing + 2 + 4 + 5;
+        let heading_at = closing + 2 + 4;
         let previous = crate::upgrade::Layout::PreEquippedWeapon.protocol_id();
         let earlier = |weapon: u8| {
             let mut encoded = encode_before_foes(&snapshot);
-            encoded.insert(weapon_at, weapon);
+            encoded.drain(heading_at..heading_at + 3);
+            encoded.insert(heading_at + 5, weapon);
             encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
             encoded
         };
@@ -5179,6 +5239,7 @@ pub(crate) mod tests {
         one.combat.fight.fighter.chain_window = 1;
         let mut fights = Vec::new();
         encode_fights(&mut fights, std::slice::from_ref(&one), &[]).unwrap();
+        fights.drain(2 + 4..2 + 4 + 3);
         let window_at = 2 + 4 + 5 + 2;
         assert_eq!(fights[window_at..window_at + 2], 1_u16.to_be_bytes());
         fights[window_at + 1] = 0;
