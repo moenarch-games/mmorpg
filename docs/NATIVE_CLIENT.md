@@ -577,7 +577,7 @@ edges on medium and high, backlit leaves (`Translucency`) on high (trees and bus
 on grass it cost 2–3 ms in the Wolfrun ruins), and back faces keeping
 the authored normal (`BackFaceNormals::Keep`) on leaf cards whose normals are bent. The
 viewport's wind follows `foliage::wind_at` on the zone clock (freshest at 15:00, near calm
-before dawn; Greyhaven has no weather yet). Greyhaven's colour grade
+before dawn) and the weather (below). Greyhaven's colour grade
 (`mmorpg_presentation::grading`, emerald by day, amber through dusk, cool at night, warmer (and by
 day darker) in the Wolfrun ruins' precinct, none in caves and buildings) is set on the
 viewport every frame with Bevy's deband dither. A tree, rock or kit level cross-fading into
@@ -644,8 +644,11 @@ weather; `cosmetic_particles` thins it. Snow, hail and dust are in the kit, but 
 timetable has none. The kit's particles know no roof: nothing falls while the viewer is
 indoors, and seen from outside it falls through eaves. Wet ground, rings on water and sound are
 not there. A review pose may name a `weather` and the `clock` of its lightning
-(`review_pose_shots`); in the browser `__valeDebug.setWeather("rain.heavy")` does the same on
-WebGL 2 and WebGPU.
+(`review_pose_shots`, [pictures](reviews/weather/native.jpg)); in the browser
+`__valeDebug.setWeather("rain.heavy")` does the same on WebGL 2 and WebGPU. At the Outpost hub on
+an RTX 3060 Ti (1920×1080, high) the median GPU frame is 10.0 ms clear, 11.5 in heavy rain, 12.0
+in fog, 12.5 with blown leaves and 13.1 in a storm (`outpost_frame_time` with `weather=<name>` in
+a view; the desktop and a headless browser shared the GPU).
 
 **Ambient life (#1698).** `mmorpg_presentation::ambient_life` derives sites from the placed
 woods (40 m cells: dust and fireflies where at least eight trees stand, leaves under four
