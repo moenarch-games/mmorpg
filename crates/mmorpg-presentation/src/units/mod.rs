@@ -390,7 +390,7 @@ pub struct UnitPresenter {
     effect_kits: bool,
     durations: BTreeMap<(Kind, String), f32>,
     /// Each model's `humanoid-clips` traversal data (#500), once the client has read it.
-    motions: BTreeMap<Kind, traversal::Motions>,
+    motions: BTreeMap<Kind, Arc<traversal::Motions>>,
     /// Each imported unit's drawn root through a mantle (#500).
     aligns: BTreeMap<EntityRef, traversal::Align>,
     /// Every ladder's rung grid (#621), and how far each imported unit holding still on a
@@ -764,9 +764,10 @@ impl UnitPresenter {
 
     /// An imported model's `humanoid-clips` traversal data (#500): its climb loops' speeds and
     /// its mantles' ledge heights and authored root paths. Until then the climb loops play at
-    /// the zone's speeds and the mantles stay on the projected body.
-    pub fn model_motions(&mut self, kind: Kind, motions: traversal::Motions) {
-        self.motions.insert(kind, motions);
+    /// the zone's speeds and the mantles stay on the projected body. Presenters may share one
+    /// parsed descriptor.
+    pub fn model_motions(&mut self, kind: Kind, motions: impl Into<Arc<traversal::Motions>>) {
+        self.motions.insert(kind, motions.into());
     }
 
     /// A new connection epoch: drop every per-unit and visual state.
@@ -2616,7 +2617,7 @@ impl UnitPresenter {
                 let traversal = unit.record.flags.traversal;
                 let rolling = traversal == mmorpg_core::TraversalView::Rolling;
                 let (speed, vertical) = (loc.forward.hypot(loc.right), loc.vertical);
-                let motions = self.motions.get(&kind);
+                let motions = self.motions.get(&kind).map(Arc::as_ref);
                 // The viewer's class is the zone's, so a review scenario's character carries its
                 // own class weapons and outfit whatever the page has selected (#503).
                 let class = if viewer {

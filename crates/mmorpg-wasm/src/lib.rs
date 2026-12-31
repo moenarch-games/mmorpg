@@ -1743,6 +1743,20 @@ impl ProjectionStore {
     }
 }
 
+/// A model's `humanoid-clips` descriptor JSON, parsed once for every presenter (#1919).
+#[wasm_bindgen]
+pub struct ModelMotions(units::ModelMotions);
+
+#[wasm_bindgen]
+impl ModelMotions {
+    #[wasm_bindgen(constructor)]
+    pub fn new(descriptor: &str) -> Result<Self, JsError> {
+        units::ModelMotions::parse(descriptor)
+            .map(Self)
+            .map_err(|error| JsError::new(&error))
+    }
+}
+
 /// The shared unit presentation of one joined player (#184): push received projections,
 /// then ask for each frame's unit draws; see [`units`].
 #[wasm_bindgen]
@@ -1772,12 +1786,12 @@ impl UnitPresenter {
             .map_err(|error| JsError::new(&error))
     }
 
-    /// An imported model's `humanoid-clips` descriptor JSON (#500): its traversal clips' speeds,
-    /// ledge heights and authored root paths.
+    /// An imported model's motion data (#500): its traversal clips' speeds, ledge heights and
+    /// authored root paths.
     #[wasm_bindgen(js_name = modelMotions)]
-    pub fn model_motions(&mut self, kind: &str, descriptor: &str) -> Result<(), JsError> {
+    pub fn model_motions(&mut self, kind: &str, motions: &ModelMotions) -> Result<(), JsError> {
         self.0
-            .model_motions(kind, descriptor)
+            .model_motions(kind, &motions.0)
             .map_err(|error| JsError::new(&error))
     }
 

@@ -831,8 +831,10 @@ Part 3 (#1923) took Enter World's prepare into steps through render-engine's `Li
 | --- | --- | --- |
 | First world frames: three's `WebGLMorphtargets.update` packing a morph texture at the first draw of each new figure geometry. Unmerged meshes keep their face morph targets, and each figure level geometry (`levelGeometry`) gets a texture of its own | 30–60 ms a frame, 200–300 ms frames | bake the face morphs of world figures as merged meshes do, or prepare morph textures with the figures (three-lighting) |
 | First world frames: `onFirstUse` link-status waits (`getProgramInfoLog`) for programs first drawn after the prepare | 10–40 ms a frame | render-engine's paced first uses for late programs |
-| A new unit presenter replays every loaded model's motion JSON (`modelMotions`, `passStringToWasm0`) in its first frame | 20–40 ms | parse each descriptor once per module |
 | Prebuild idle slices: `buildSceneryScene` with `staticSceneVertices`, `Ground`, `BatchedScenery`, and the first compose round (grass `FieldStream`, `Ground`, the batched-scenery stream) | 160–340 ms | slicing inside each builder; a first stream update spread over the compose rounds (`Streamer::update_entry`, eager off) |
 | The selection screen's first frames: `getExtension` and first-use waits on the GPU process while its programs link | 200–480 ms | paced first uses (render-engine) |
 | `createLocalWorld` and scenery decoding (`decodeTerrain`, `occluders`), content building on the page (`ZoneContent::new`, `advanceHostedScenery`) | 110–170 ms | the content and scenery from the world-build worker in pieces |
 | The finish of a carried checkpoint (content changed since the save) builds the static world again twice, inside `carry_onto` | about 60–120 ms | carry onto the stepped build's world |
+
+Since then the page parses a model's motion JSON once (`ModelMotions`) and every unit presenter shares it. Each new
+presenter used to parse it twice in its first frame, 20–40 ms. The gain is not measured.

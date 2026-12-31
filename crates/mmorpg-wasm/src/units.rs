@@ -25,12 +25,13 @@ use mmorpg_presentation::{
     audio::{AudioCues, AudioOp},
     units::{
         FrameInput, SampledUnit, UnitFrame, UnitPresenter, Viewer, imported::Kind, player::Hat,
+        traversal::Motions,
     },
 };
 
 use crate::{
     scenery::{hosted_scenery, presented_content},
-    unit_layout::{LayoutWork, UnitLayout},
+    unit_layout::{BowDraws, LayoutWork, UnitLayout, bow_draws},
 };
 
 /// Where the page finds the last layout's buffers in WASM memory: `[pointer, capacity, length]`
@@ -75,6 +76,25 @@ fn entity_of(kind: f64, id: f64) -> Result<EntityRef, String> {
         3 => EntityRef::Minion(mmorpg_core::MinionId::new(id)),
         _ => return Err("unknown unit kind".into()),
     })
+}
+
+/// What the presenters read of a model's `humanoid-clips` descriptor, parsed once and shared.
+pub struct ModelMotions {
+    motions: Arc<Motions>,
+    bow_draws: BowDraws,
+}
+
+impl ModelMotions {
+    /// # Errors
+    ///
+    /// For a malformed descriptor.
+    pub fn parse(descriptor: &str) -> Result<Self, String> {
+        let descriptor = serde_json::from_str(descriptor).map_err(|error| error.to_string())?;
+        Ok(Self {
+            motions: Arc::new(Motions::read(&descriptor)?),
+            bow_draws: bow_draws(&descriptor),
+        })
+    }
 }
 
 impl Units {
@@ -124,17 +144,18 @@ impl Units {
         Ok(())
     }
 
-    /// An imported model's `humanoid-clips` descriptor JSON (#500).
+    /// An imported model's motion data (#500).
     ///
     /// # Errors
     ///
-    /// For an unknown kind or a malformed descriptor.
-    pub fn model_motions(&mut self, kind: &str, descriptor: &str) -> Result<(), String> {
+    /// For an unknown kind.
+    pub fn model_motions(&mut self, kind: &str, motions: &ModelMotions) -> Result<(), String> {
         let kind = Kind::from_name(kind).ok_or_else(|| format!("unknown model {kind}"))?;
-        let motions = mmorpg_presentation::units::traversal::Motions::parse(descriptor)?;
-        self.presenter.model_motions(kind, motions);
+        self.presenter
+            .model_motions(kind, Arc::clone(&motions.motions));
         // The layout sends a bow shot's draw (#1089), so the page keeps no draw tables.
-        self.layout.bow_draws(descriptor)
+        self.layout.keep_bow_draws(&motions.bow_draws);
+        Ok(())
     }
 
     /// The art the newest projection's units are drawn with that has not loaded (#1821): the

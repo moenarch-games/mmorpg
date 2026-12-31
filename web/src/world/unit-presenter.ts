@@ -320,12 +320,12 @@ export class SharedUnits {
   }
 
   /**
-   * An imported model finished loading, with its clip lengths in seconds and, for the Ranger, its
-   * `humanoid-clips` descriptor JSON: the traversal clips' speeds and authored root paths (#500).
+   * An imported model finished loading, with its clip lengths in seconds and, for the Ranger, its motion
+   * data: the traversal clips' speeds and authored root paths (#500). Presenters may share `motions`.
    */
-  modelReady(kind: ImportedModelKind, clips: readonly (readonly [string, number])[], descriptor: string | null = null): void {
+  modelReady(kind: ImportedModelKind, clips: readonly (readonly [string, number])[], motions: Wasm.ModelMotions | null = null): void {
     this.#handle.modelReady(kind, JSON.stringify(clips));
-    if (descriptor !== null) { this.#handle.modelMotions(kind, descriptor); }
+    if (motions) { this.#handle.modelMotions(kind, motions); }
   }
 
   /** The residents' appearance presets loaded (#418): named residents become Rangers. */
