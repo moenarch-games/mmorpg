@@ -22,6 +22,7 @@ mod layout;
 mod loot;
 pub mod party;
 mod projection;
+mod pursuits;
 mod quest;
 mod raid;
 mod records;

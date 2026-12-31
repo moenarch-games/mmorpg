@@ -122,6 +122,7 @@ fn roll(zone: &mut ZoneSimulation, pusher: Option<u32>) -> Vec<ZoneEvent> {
         boar.position = [0.0, boar.position[1], 600.0];
         boar.velocity = [0.0; 3];
         // Calm again, so it stands in the boulder's path instead of charging the player.
+        state.pursuits.clear();
         boar.threat.clear();
         boar.attack = None;
         boar.ai = mmorpg_core::CreatureAi::Idle {
