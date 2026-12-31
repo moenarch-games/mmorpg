@@ -507,15 +507,30 @@ pub(crate) fn weights(s: &Scenery, g: &TerrainGrid) -> Weights {
         .greyhaven()
         .then(mmorpg_greyhaven::greyhaven_vale::stillwater_lake);
     let river = s.greyhaven().then(brook::channel);
+    let shaped = !s.greyhaven() && s.terrain_land().is_some();
     let mut layers: [Vec<f64>; OVERLAYS.len()] = std::array::from_fn(|_| vec![0.; count]);
     let mut colors: [Vec<u32>; OVERLAYS.len()] = std::array::from_fn(|_| vec![0; count]);
     for i in 0..count {
         let [ux, uz] = g.index_xz(i);
         let (x, z) = (metres(ux), metres(uz));
         let breakup = breakup(x, z);
+        // Another terrain zone's lake (Isen Tarn, #2102) has its shore in the ground inside its
+        // ellipse: its bed is where the ground lies under the surface, its shore by how high the
+        // ground stands over it (10 cm up the bank reads as a metre from the water).
+        let shaped_lake = shaped
+            .then(|| {
+                s.water
+                    .iter()
+                    .find(|lake| lake.distance_within([ux, uz], 1_200) < 1_200)
+            })
+            .flatten();
         // Shores, mud and sand reach no farther than 12 m from water (#855).
         let water = s.water_distance_within([ux, uz], 1_200);
-        let shore = if water == i64::MAX {
+        let shore = if let Some(lake) = shaped_lake {
+            (metres(g.heights[i]) - metres(lake.surface)).max(0.) * 10.
+        } else if shaped {
+            f64::INFINITY
+        } else if water == i64::MAX {
             f64::INFINITY
         } else {
             metres_of(water as f64)
@@ -611,6 +626,11 @@ pub(crate) fn weights(s: &Scenery, g: &TerrainGrid) -> Weights {
             .as_ref()
             .filter(|lake| lake.contains(ux, uz))
             .map(|lake| metres(lake.surface) - metres(g.heights[i]))
+            .or_else(|| {
+                shaped_lake
+                    .filter(|lake| lake.contains(ux, uz))
+                    .map(|lake| metres(lake.surface) - metres(g.heights[i]))
+            })
             .filter(|depth| *depth > 0.);
         let river_depth = river
             .as_ref()

@@ -49,7 +49,13 @@ fn main() -> ExitCode {
     let directories: BTreeSet<&Path> = files
         .iter()
         .filter_map(|file| Path::new(&file.path).parent())
-        .filter(|parent| *parent != Path::new("greyhaven"))
+        // A terrain zone's own directory also holds presentation files no loader reads (its
+        // horizon, #2102).
+        .filter(|parent| {
+            !mmorpg_greyhaven::terrain_zone::TerrainZone::ALL
+                .iter()
+                .any(|zone| *parent == Path::new(zone.directory()))
+        })
         .collect();
     for directory in directories {
         let Ok(entries) = std::fs::read_dir(dir.join(directory)) else {

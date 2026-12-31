@@ -486,7 +486,7 @@ fn ring_faces(
 /// Flat authoritative water level, clipped where the drawn ground rises through it; the water
 /// material (#1342) shows the bed through it by depth. More than one radial sample is needed for
 /// the shallows to meet a raised bank.
-fn water_ellipse(g: &TerrainGrid, c: [f64; 2], r: [f64; 2], level: f64) -> Geometry {
+fn water_ellipse(g: &TerrainGrid, c: [f64; 2], r: [f64; 2], level: f64, clipped: bool) -> Geometry {
     let mut out = Geometry::default();
     let segments = 96;
     let rings = (r[0].max(r[1]) / 2.).ceil().max(2.) as usize;
@@ -495,7 +495,8 @@ fn water_ellipse(g: &TerrainGrid, c: [f64; 2], r: [f64; 2], level: f64) -> Geome
         let z = c[1] + angle.cos() * r[1] * radius;
         [x, level + 0.012, z]
     };
-    let wet = |p: [f64; 3]| surface(g, p[0], p[2]) < level - 0.008;
+    // Unclipped, the drawn ground hides what lies under it (#2102).
+    let wet = |p: [f64; 3]| !clipped || surface(g, p[0], p[2]) < level - 0.008;
     let face = |corners: &[[f64; 3]]| {
         // Clip cosmetic water triangles against the same interpolated ground that both
         // clients draw. A raised shore or rock can emerge without a blue glass plane
@@ -536,6 +537,41 @@ fn water_ellipse(g: &TerrainGrid, c: [f64; 2], r: [f64; 2], level: f64) -> Geome
     out.n.fill([0., 1., 0.]);
     out
 }
+/// The sea's surface at `level` metres over far grid `ring` (#2102): one flat quad per block of
+/// [`SEA_BLOCK`] × [`SEA_BLOCK`] samples that holds a sample below the level. Ground above it hides
+/// the rest, so the shoreline is where the drawn terrain meets the surface.
+fn sea(ring: &TerrainGrid, level: f64) -> Geometry {
+    let mut out = Geometry::default();
+    let step = metres(ring.step);
+    let [x0, z0] = ring.origin.map(metres);
+    for row in (0..ring.rows.saturating_sub(1)).step_by(SEA_BLOCK) {
+        for column in (0..ring.columns.saturating_sub(1)).step_by(SEA_BLOCK) {
+            let (end_row, end_column) = (
+                (row + SEA_BLOCK).min(ring.rows - 1),
+                (column + SEA_BLOCK).min(ring.columns - 1),
+            );
+            let wet = (row..=end_row).any(|r| {
+                (column..=end_column).any(|c| metres(ring.heights[r * ring.columns + c]) < level)
+            });
+            if !wet {
+                continue;
+            }
+            let (ax, bx) = (x0 + step * column as f64, x0 + step * end_column as f64);
+            let (az, bz) = (z0 + step * row as f64, z0 + step * end_row as f64);
+            out.face(&[
+                [ax, level, az],
+                [ax, level, bz],
+                [bx, level, bz],
+                [bx, level, az],
+            ]);
+        }
+    }
+    out
+}
+
+/// Far samples per side of one sea quad: 400 m at the horizon's 40 m.
+const SEA_BLOCK: usize = 10;
+
 /// `g` with every triangle on its own vertices, lit by its face normal softened towards the
 /// smooth one (#526): the distant ranges' crags and gullies catch the light at any sun angle
 /// instead of shading as one smooth grey swell.
@@ -594,7 +630,7 @@ fn hazard_ellipse(
 /// The terrain's static draws: the far ring, lake beds and water. The terrain grid
 /// itself is drawn in visual tiles ([`crate::tiles::Tiles`], #526).
 pub fn build(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) -> Vec<Draw> {
-    let ring = s.far_terrain_grid(2000);
+    let ring = s.far_terrain_grid(s.far_step_units());
     let mut far = Geometry::default();
     grid(
         &mut far,
@@ -608,13 +644,30 @@ pub fn build(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) -> Vec<Draw> {
     );
     *b.global("far", 0xffffff) = faceted(&far);
     let mut water = Vec::new();
+    // The atlas's sea at its level over the far ring (#2102), where the far terrain lies below it.
+    if let Some(horizon) = s.horizon() {
+        let mut mat = material(0xffffff, false);
+        mat.water = Some(crate::water::SEA);
+        water.push(Draw {
+            id: "sea".into(),
+            resource_key: "scenery:sea".into(),
+            geometry: Arc::new(sea(&ring, metres(horizon.sea_level))),
+            model: matrix(ID),
+            material: mat,
+        });
+    }
     for (i, w) in s.water.iter().enumerate() {
         let c = w.centre.map(metres);
         let r = w.radii.map(metres);
         // Stillwater's bed is its submerged terrain's own ground layers, by depth (#1343,
         // `ground::weights`), so it follows the basin rather than rings of the ellipse.
-        let ringed =
-            !(s.greyhaven() && w.name == mmorpg_greyhaven::greyhaven_vale::stillwater_lake().name);
+        // Another terrain zone's lake (Isen Tarn, #2102) has an irregular shore inside its
+        // ellipse, shaped in the ground: its bed is the ground's own layers, and its surface is
+        // the whole ellipse, which the ground cuts at the real shoreline (the depth test).
+        let shaped = !s.greyhaven() && s.terrain_land().is_some();
+        let ringed = !shaped
+            && !(s.greyhaven()
+                && w.name == mmorpg_greyhaven::greyhaven_vale::stillwater_lake().name);
         // The shore beyond the water's edge is the sand overlay; these rings dress
         // the actual submerged terrain of the other lakes and pools.
         for (outer, inner, col, lift) in [
@@ -636,7 +689,7 @@ pub fn build(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) -> Vec<Draw> {
                 lift,
             );
         }
-        let mesh = water_ellipse(g, c, r, metres(w.surface));
+        let mesh = water_ellipse(g, c, r, metres(w.surface), !shaped);
         let mut mat = material(0xffffff, false);
         // The wetlands' waters are peat-stained pools; every other lake is clear (#1342).
         mat.water = Some(crate::water::still(w.name));
@@ -675,6 +728,33 @@ pub fn build(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) -> Vec<Draw> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Isendale's horizon (#2102) is drawn as the far ring over its atlas terrain and one sea
+    /// draw at the atlas's sea level, its quads only where the far terrain lies below it. Prints
+    /// the draws' cost.
+    #[test]
+    fn isendales_horizon_is_far_terrain_and_sea() {
+        mmorpg_greyhaven::install();
+        let s = mmorpg_scenery::scenery_for_zone(mmorpg_greyhaven::isendale::ZONE);
+        let g = s.terrain_grid(crate::TERRAIN_STEP_UNITS);
+        let mut b = Batcher::default();
+        let water = build(&mut b, &s, &g);
+        let level = metres(s.horizon().expect("a horizon").sea_level);
+        let sea = water.iter().find(|draw| draw.id == "sea").expect("the sea");
+        assert!(sea.material.water.is_some());
+        assert!(sea.geometry.p.iter().all(|p| (p[1] - level).abs() < 1e-9));
+        let tarn = water
+            .iter()
+            .find(|draw| draw.id == "water-0")
+            .expect("Isen Tarn");
+        let far = b.global("far", 0xffffff).indices.len() / 3;
+        eprintln!(
+            "far ring {far} triangles; sea {} triangles; tarn {} triangles",
+            sea.geometry.indices.len() / 3,
+            tarn.geometry.indices.len() / 3
+        );
+        assert!(sea.geometry.indices.len() / 3 < 2_000);
+    }
 
     /// [`noise`] as it hashed every corner before its integer path (#855).
     fn reference(x: f64, z: f64, cell: f64, seed: f64) -> f64 {

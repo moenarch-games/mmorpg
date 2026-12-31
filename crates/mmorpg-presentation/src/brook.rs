@@ -346,6 +346,29 @@ fn water_ribbon(
 const LIP_METRES: f64 = 0.7;
 const FALL_METRES: f64 = 1.6;
 const PLUNGE_METRES: f64 = 2.5;
+/// A torrent's stations: every quarter metre over a fall, every metre elsewhere.
+const FALL_STATION_METRES: f64 = 0.25;
+const STATIONS_PER_METRE: usize = 4;
+/// How far past its wet edge a torrent's surface runs on under the bank (#2102), so the drawn
+/// ground cuts it where the two meet (the renderer's depth test) instead of the mesh's own edge,
+/// and the shore follows the ground's contour, its depth fading the water out.
+const UNDER_BANK_METRES: f64 = 1.2;
+
+/// How far past the wet edge `wet` (metres from `centre` along `normal`) the water may run on
+/// under the bank at `level`: as far as the drawn ground stays above it, up to
+/// [`UNDER_BANK_METRES`], so it never shows beyond a bank where the ground falls again.
+fn under_bank(g: &TerrainGrid, [x, z]: [f64; 2], [nx, nz]: [f64; 2], wet: f64, level: f64) -> f64 {
+    let mut reach = 0.;
+    while reach < UNDER_BANK_METRES {
+        let next = reach + 0.2;
+        let d = wet + next;
+        if surface(g, x + nx * d, z + nz * d) < level + 0.02 {
+            break;
+        }
+        reach = next;
+    }
+    reach
+}
 
 /// A torrent's water (#2102): one surface down every reach, level along each reach at its
 /// authoritative surface and falling over each step between two reaches as a sloped chute from
@@ -367,14 +390,28 @@ fn torrent_ribbon(
         .collect();
     for (index, reach) in river.reaches.iter().enumerate() {
         let course: Vec<[f64; 2]> = reach.points.iter().map(|point| point.map(metres)).collect();
+        let reach_length: f64 = course
+            .windows(2)
+            .map(|pair| (pair[1][0] - pair[0][0]).hypot(pair[1][1] - pair[0][1]))
+            .sum();
+        // Stations every metre, and every quarter metre over a fall and its plunge, so the
+        // chute bends smoothly instead of in facets (#2102).
         let mut stations = Vec::new();
+        let mut run = 0.;
         for pair in course.windows(2) {
             let (a, b) = (pair[0], pair[1]);
-            let steps = (b[0] - a[0]).hypot(b[1] - a[1]).ceil().max(1.) as usize;
+            let span = (b[0] - a[0]).hypot(b[1] - a[1]);
+            let steps = (span / FALL_STATION_METRES).ceil().max(1.) as usize;
             for step in 0..steps {
                 let t = step as f64 / steps as f64;
-                stations.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+                let s = run + span * t;
+                let falling =
+                    reach_length - s < LIP_METRES + 0.5 || s < FALL_METRES + PLUNGE_METRES + 0.5;
+                if falling || step % STATIONS_PER_METRE == 0 {
+                    stations.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+                }
             }
+            run += span;
         }
         if index + 1 == river.reaches.len()
             && let Some(last) = course.last()
@@ -402,14 +439,17 @@ fn torrent_ribbon(
         let fall = FALL_METRES.min(length / 2.);
         for (station, &s) in stations.iter().zip(&along) {
             let to_end = length - s;
+            // The chute's profile eases over the lip and into the plunge pool (smoothstep over
+            // the whole fall), so its surface has no crease at either end.
+            let eased = |t: f64| t * t * (3. - 2. * t);
             let (y, foam) = match (next, previous) {
                 (Some(below), _) if to_end < lip => {
                     let t = (lip - to_end) / (lip + FALL_METRES);
-                    (level - (level - below) * t, 1.)
+                    (level - (level - below) * eased(t), 1.)
                 }
                 (_, Some(above)) if s < fall => {
                     let t = (LIP_METRES + s) / (LIP_METRES + fall);
-                    (above - (above - level) * t, 1.)
+                    (above - (above - level) * eased(t), 1.)
                 }
                 (_, Some(_)) if s < fall + PLUNGE_METRES => {
                     (level, 1. - (s - fall) / PLUNGE_METRES)
@@ -439,7 +479,9 @@ fn torrent_ribbon(
         let level = levels[i];
         let edge = |side: f64| {
             let width = half_width * (0.86 + 0.14 * noise(centre[0], centre[1], 1.7, 570. + side));
-            let distance = wet_edge(g, centre, [nx * side, nz * side], width, level);
+            let normal = [nx * side, nz * side];
+            let wet = wet_edge(g, centre, normal, width, level);
+            let distance = wet + under_bank(g, centre, normal, wet, level);
             [
                 centre[0] + nx * side * distance,
                 level,

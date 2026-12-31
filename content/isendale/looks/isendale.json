@@ -62,5 +62,6 @@
   "foliage": { "tint": [0.8, 0.94, 0.8], "roughness": 1.0, "backlight": 1.5 },
   "woodAndRock": { "tint": [0.9, 0.92, 0.93] },
   "ground": { "tint": [0.86, 0.88, 0.86] },
+  "skyGround": [0.3, 0.52, 0.85],
   "moss": [0.045, 0.08, 0.05]
 }
