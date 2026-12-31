@@ -1,12 +1,14 @@
 {
   "$comment": [
-    "The asset-tooling release bundles both clients draw (#1619): scripts/fetch-bundles.sh downloads",
+    "The release bundles both clients draw (#1619): scripts/fetch-bundles.sh downloads",
     "each into web/public/<dest> (ignored build input, never committed), where the browser serves it",
     "and crates/mmorpg-client/build.rs embeds it. To add a bundle, add one entry:",
     "  dest       its directory under web/public/; its last segment is the bundle's name, unique,",
     "             which build.rs looks it up by.",
-    "  release    the asset-tooling release it is published under. It is rolling, read at whatever it",
+    "  release    the release it is published under. It is rolling, read at whatever it",
     "             currently holds (#507), unless scripts/bundles.pin.json pins one build of it.",
+    "  repository where that release is, when it is not the one below: the kits that several games share",
+    "             are in moenarch-games/kit-*.",
     "  archive    the release's <archive>.tar holding the whole bundle. Without it the release is",
     "             published file by file (#866) and each file is refreshed by its digest.",
     "  native     false when the native client does not embed it; build.rs uses every other",
@@ -30,11 +32,13 @@
     },
     {
       "dest": "characters/humanoid.equipment",
+      "repository": "moenarch-games/kit-characters",
       "release": "humanoid-equipment",
       "about": "The weapons, throwables and headwear both Ranger figures carry (asset-tooling #517), file by file."
     },
     {
       "dest": "characters/humanoid.body.male",
+      "repository": "moenarch-games/kit-characters",
       "release": "humanoid-body-male",
       "about": "The man's generic body in underwear on the one humanoid rig (#1332, asset-tooling #846), file by file."
     },
@@ -46,6 +50,7 @@
     },
     {
       "dest": "characters/humanoid.clothing",
+      "repository": "moenarch-games/kit-characters",
       "release": "humanoid-clothing",
       "archive": "humanoid-clothing.kit",
       "about": "The garment library the generic bodies are dressed from (#1338): meshes with material zones, one texture array per material family and a palette."
@@ -100,12 +105,14 @@
     },
     {
       "dest": "buildings/outpost.kit",
+      "repository": "moenarch-games/kit-places",
       "release": "outpost-kit",
       "archive": "outpost.kit",
       "about": "The Outpost building kit (#420): the smithy and one house."
     },
     {
       "dest": "buildings/sandstone.kit",
+      "repository": "moenarch-games/kit-places",
       "release": "sandstone-kit",
       "archive": "sandstone.kit",
       "about": "The red sandstone building kit (asset-tooling docs/sandstone-kit.md): the masonry houses of Greyhaven's sandstone hamlet (#683.Q1)."
@@ -124,12 +131,14 @@
     },
     {
       "dest": "sounds/combat-sounds",
+      "repository": "moenarch-games/kit-effects",
       "release": "combat-sounds",
       "archive": "combat-sounds",
       "about": "The CC0 combat sounds both clients play (#447, asset-tooling#297)."
     },
     {
       "dest": "scenery/greyhaven.terrain",
+      "repository": "moenarch-games/kit-nature",
       "release": "greyhaven-terrain",
       "archive": "greyhaven.terrain",
       "about": "Greyhaven's CC0 ground materials: grass, forest floor, scree, mud, sand, paths and rock (#525)."
@@ -142,6 +151,7 @@
     },
     {
       "dest": "scenery/crag.kit",
+      "repository": "moenarch-games/kit-nature",
       "release": "crag-kit",
       "archive": "crag.kit",
       "about": "The rock modules that dress Greyhaven's crags and the Redbrand Hollow's cliffs (#668, asset-tooling#480)."
@@ -161,66 +171,77 @@
     },
     {
       "dest": "scenery/limestone-rocks.kit",
+      "repository": "moenarch-games/kit-nature",
       "release": "limestone-rocks",
       "archive": "limestone-rocks.kit",
       "about": "The limestone blocks Greyhaven's rocks are drawn as (asset-tooling#536)."
     },
     {
       "dest": "scenery/river-stones.kit",
+      "repository": "moenarch-games/kit-nature",
       "release": "river-stones",
       "archive": "river-stones.kit",
       "about": "The stones along Greyhaven's watercourses (asset-tooling#538)."
     },
     {
       "dest": "scenery/moss.kit",
+      "repository": "moenarch-games/kit-nature",
       "release": "moss",
       "archive": "moss.kit",
       "about": "Cushion moss for stone and shady ground (asset-tooling#554): caps, drapes, foot rings, strips and ground mats, walk-through. The Wolfrun ruins place it (#1693)."
     },
     {
       "dest": "scenery/ivy.kit",
+      "repository": "moenarch-games/kit-nature",
       "release": "ivy",
       "archive": "ivy.kit",
       "about": "English ivy for walls, columns and ground (asset-tooling#552), walk-through. The Wolfrun ruins place it (#1693)."
     },
     {
       "dest": "scenery/greyhaven-old-growth.kit",
+      "repository": "moenarch-games/kit-nature",
       "release": "greyhaven-old-growth",
       "archive": "greyhaven-old-growth.kit",
       "about": "Old growth for the forest floor (asset-tooling#974): ancient oak, beech and yew with trunk collision and impostor LOD chains, a mossy boulder with a hull collider, roots, mossy stones, pebbles, branches and ferns. The Wolfrun ruins place it (#1706)."
     },
     {
       "dest": "scenery/greyhaven-pines.kit",
+      "repository": "moenarch-games/kit-nature",
       "release": "greyhaven-pines",
       "archive": "greyhaven-pines.kit",
       "about": "Greyhaven's conifers (asset-tooling#569, #844): the towering old-growth spruces, silver firs and Scots pines with trunk collision and impostor LOD chains, the pole-stage and young spruces, and the needle-litter scatter. The cathedral forests place it (#1302)."
     },
     {
       "dest": "scenery/greyhaven-deadwood.kit",
+      "repository": "moenarch-games/kit-nature",
       "release": "greyhaven-deadwood",
       "archive": "greyhaven-deadwood.kit",
       "about": "Fallen wood for the forest floor (asset-tooling): logs, stumps and an upturned root plate with trunk collision, and walk-through branch piles. The cathedral forests place it (#1302)."
     },
     {
       "dest": "scenery/greyhaven-forest-floor.kit",
+      "repository": "moenarch-games/kit-nature",
       "release": "greyhaven-forest-floor",
       "archive": "greyhaven-forest-floor.kit",
       "about": "Walk-through woodland ground cover (asset-tooling): ferns, bracken, bluebells, wood anemones, mushrooms and leaf litter. The cathedral forests place its ferns and bracken (#1302)."
     },
     {
       "dest": "scenery/surface-detail",
+      "repository": "moenarch-games/kit-nature",
       "release": "surface-detail",
       "archive": "surface-detail",
       "about": "Shared tiling detail normal maps (asset-tooling#1007): stone, bark, ground, plaster and planks, which the kits' surfaceDetail descriptor blocks name for render-engine's detail normals and moss (#1745)."
     },
     {
       "dest": "scenery/greyhaven.nature",
+      "repository": "moenarch-games/kit-nature",
       "release": "greyhaven-nature",
       "archive": "greyhaven.nature",
       "about": "Greyhaven's trees and rocks with their LOD chains and rock collision proxies (#49)."
     },
     {
       "dest": "scenery/greyhaven-meadow.kit",
+      "repository": "moenarch-games/kit-nature",
       "release": "greyhaven-meadow",
       "archive": "greyhaven-meadow.kit",
       "about": "Cosmetic meadow ground detail (#782), using the existing placed-kit loaders."
