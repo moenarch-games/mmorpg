@@ -47,7 +47,25 @@ Native offscreen frames at the poses of `poses.json`. They were taken with the r
 `scripts/smoke-native.py --review-shots DIR --review-poses docs/reviews/isendale-ground/poses.json`,
 or `cargo test -p mmorpg-client --lib review_pose_shots -- --ignored` with `MMORPG_REVIEW_SHOTS` set.
 
-FRAMES
+- **`frame-valley.jpg`**: the valley from about 160 m over the western slope, looking east.
+  - The Isen shows as a staircase of short water ribbons along a pale, bare-earth bank. Those
+    are its stepped reaches.
+  - The road runs beside it, and the slopes have scattered conifers.
+  - At this distance, under the haze, the far tiles show little of the gullies the maps have.
+  - The relief reads smooth, almost flat.
+- **`frame-isen.jpg`**: the Isen below Isenford from its west bank.
+  - A grass slope, the Isen Road, an earth cut face, and water at two levels.
+  - The level on the left stands as a flat plane past the crest. It is an upper reach's surface
+    seen beyond the ground, as in #2082's ground.
+  - It looks almost the same as before the refinement: near Isenford the offsets are within
+    about a metre.
+- **`frame-isenford.jpg`**: Isenford's clearing.
+  - A character stands on the level spawn pad, and the road climbs past earth cut banks.
+  - The valley floor with its conifers lies beyond, the mountains behind.
+  - It is unchanged from before, because the pad and the roads are exact.
+
+The frames of the ground before the refinement (same poses, taken before adoption) looked the same
+at Isenford and on the Isen; they are not kept.
 
 ## What looks wrong
 
