@@ -31,10 +31,32 @@
 //!
 //! Units are centimetres in the zone frame. Everything is a pure function of the committed
 //! content, so a rerun on unchanged content writes the same file.
+//!
+//! ## Any terrain zone (#2102)
+//!
+//! ```sh
+//! cargo run --quiet --locked -p mmorpg-presentation --example export-cathedral-forest -- \
+//!     --zone isendale > content/isendale/dressing/cathedral-forest.json
+//! cargo run --quiet --locked -p mmorpg-presentation --example export-nature-dressing -- \
+//!     --zone isendale > content/isendale/dressing/nature.json
+//! ```
+//!
+//! `--zone` names the zone's directory under `content/` (Greyhaven by default). Its designed
+//! forests decide the treatment: a `pine` or `mixed` forest gets the cathedral stands above, a
+//! `taiga` forest ([`taiga`]) the closed boreal forest, and a zone other than Greyhaven its
+//! waterside ([`waterside`]). The taiga adds no collider: every full-size tree stands on one of
+//! the land's own trunks (`mmorpg_greyhaven::land::Land::forest_trunks`), drawn over it as
+//! `fallbackCollider`, so the design's spacing and cover decide how close the trees stand and
+//! nothing a player sees at full size can be walked through. What is added between them is
+//! small growth (young spruces under 5 m, saplings) and the floor, both walk-through.
+//! The nature export, run after it, leaves those trunks to this file.
 use std::collections::BTreeMap;
 
 use mmorpg_core::rng::splitmix64;
+use mmorpg_core::{StaticCollider, ZoneContent};
 use mmorpg_greyhaven::greyhaven_vale::{self, design, ids, landscape, rares};
+use mmorpg_greyhaven::land::{self, Land};
+use mmorpg_greyhaven::terrain_zone::TerrainZone;
 use mmorpg_presentation::{Cull, lod::TINTS, world_dressing::Placed};
 use mmorpg_scenery::Scenery;
 
@@ -211,6 +233,8 @@ impl Obstacles {
 
 /// What the composition reads of the zone and its scenery.
 struct Site {
+    zone: TerrainZone,
+    land: &'static Land,
     scenery: Scenery,
     /// Trunks: existing ones and those placed so far.
     trunks: Obstacles,
@@ -219,6 +243,8 @@ struct Site {
     posts: Vec<[f64; 3]>,
     /// Paths and roam rounds as polylines (metres).
     lines: Vec<Vec<[f64; 2]>>,
+    /// The land's own trunks, in collider order: what a taiga dresses.
+    land_trunks: Vec<StaticCollider>,
 }
 
 fn metres(units: i32) -> f64 {
@@ -241,36 +267,58 @@ fn segment_distance(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 }
 
 impl Site {
-    fn new() -> Self {
-        let scenery = mmorpg_scenery::greyhaven_vale_scenery();
-        let definition = greyhaven_vale::greyhaven_vale_definition();
+    fn new(zone: TerrainZone) -> Self {
+        let greyhaven = zone == TerrainZone::Greyhaven;
+        let (scenery, content): (Scenery, std::sync::Arc<ZoneContent>) = if greyhaven {
+            (
+                mmorpg_scenery::greyhaven_vale_scenery(),
+                greyhaven_vale::content(),
+            )
+        } else {
+            (mmorpg_scenery::scenery_for_zone(zone.id()), zone.content())
+        };
+        let definition = if greyhaven {
+            greyhaven_vale::greyhaven_vale_definition()
+        } else {
+            content.definition().clone()
+        };
         let mut trunks = Obstacles {
             boxes: BTreeMap::new(),
         };
         let mut bodies = Obstacles {
             boxes: BTreeMap::new(),
         };
-        let is_trunk = |id: u32| ids::TREES.contains(&id) || ids::REGION_TREES.contains(&id);
+        let is_trunk = |id: u32| {
+            land::ids::REGION_TREES.contains(&id) || greyhaven && ids::TREES.contains(&id)
+        };
+        let is_wall = |id: u32| {
+            if greyhaven {
+                greyhaven_vale::is_boundary_wall_id(id)
+            } else {
+                land::ids::BOUNDARY_WALLS.contains(&id)
+            }
+        };
         // This composition's own colliders (their meshes and footprints), once generated, are no
         // obstacle to itself.
         let own = |id: u32| (FIRST_COLLIDER..=LAST_COLLIDER).contains(&id);
+        let mut land_trunks = Vec::new();
         for collider in definition.colliders() {
-            if collider.id == ids::GROUND
-                || greyhaven_vale::is_boundary_wall_id(collider.id)
-                || own(collider.id)
-            {
+            if collider.id == ids::GROUND || is_wall(collider.id) || own(collider.id) {
                 continue;
             }
             let [x, _, z] = collider.position.map(metres);
             let [hx, _, hz] = collider.half_extents.map(metres);
             if is_trunk(collider.id) {
                 trunks.add([x, z], [x, z], FROM_TRUNK);
+                if land::ids::REGION_TREES.contains(&collider.id) {
+                    land_trunks.push(collider.clone());
+                }
             } else {
                 bodies.add([x - hx, z - hz], [x + hx, z + hz], FROM_BODY);
             }
         }
         for mesh in definition.static_meshes() {
-            if own(mesh.id) || greyhaven_vale::is_boundary_wall_id(mesh.id) {
+            if own(mesh.id) || is_wall(mesh.id) {
                 continue;
             }
             let Ok(bounds) = mesh.bounds() else { continue };
@@ -278,7 +326,6 @@ impl Site {
             let [hx, _, hz] = bounds.half_extents.map(metres);
             bodies.add([x - hx, z - hz], [x + hx, z + hz], FROM_BODY);
         }
-        let content = greyhaven_vale::content();
         let mut posts: Vec<[f64; 3]> = content
             .creature_spawns()
             .iter()
@@ -302,23 +349,31 @@ impl Site {
                 .map(|p| [metres(p[0]), metres(p[1])])
                 .collect()
         };
-        let mut lines: Vec<Vec<[f64; 2]>> = landscape::data()
-            .paths
-            .iter()
-            .map(|path| to_metres(&path.points))
-            .collect();
-        let round: Vec<[i32; 2]> = rares::deserter_route()
-            .stops
-            .iter()
-            .map(|stop| stop.at)
-            .collect();
-        lines.push(to_metres(&round));
+        // Greyhaven's hand-authored paths and its rare's round; another zone's ways are its roads.
+        let mut lines: Vec<Vec<[f64; 2]>> = Vec::new();
+        if greyhaven {
+            lines.extend(
+                landscape::data()
+                    .paths
+                    .iter()
+                    .map(|path| to_metres(&path.points)),
+            );
+            let round: Vec<[i32; 2]> = rares::deserter_route()
+                .stops
+                .iter()
+                .map(|stop| stop.at)
+                .collect();
+            lines.push(to_metres(&round));
+        }
         Self {
+            zone,
+            land: zone.land(),
             scenery,
             trunks,
             bodies,
             posts,
             lines,
+            land_trunks,
         }
     }
 
@@ -359,7 +414,7 @@ impl Site {
     fn water(&self, x: f64, z: f64) -> f64 {
         let point = [units(x), units(z)];
         let reach = i64::from(units(DAMP_WATER + 1.));
-        let river = design::river_distance(point[0], point[1]);
+        let river = self.land.river_distance(point[0], point[1]);
         metres(
             i32::try_from(
                 self.scenery
@@ -388,9 +443,9 @@ impl Site {
         let reach = units(radius + 1.);
         [(0, 0), (-reach, 0), (reach, 0), (0, -reach), (0, reach)]
             .iter()
-            .all(|(dx, dz)| greyhaven_vale::inside_walls(ux + dx, uz + dz))
-            && !design::on_pad(ux, uz, units(FROM_PAD + radius))
-            && !design::in_lake(ux, uz, units(FROM_WATER + radius))
+            .all(|(dx, dz)| self.land.inside_walls(ux + dx, uz + dz))
+            && !self.zone.on_pad(ux, uz, units(FROM_PAD + radius))
+            && !self.land.design.in_lake(ux, uz, units(FROM_WATER + radius))
             && self.water(x, z) >= FROM_WATER + radius
             && self.road(x, z) >= from_road + radius
             && self
@@ -421,8 +476,10 @@ impl Site {
 }
 
 /// Whether `(x, z)` lies in `forest` as it grows: its wobbled outline, outside its glades.
-fn grows(forest: &design::Forest, x: f64, z: f64) -> bool {
-    design::forest_at(units(x), units(z)).is_some_and(|grows| grows.seed == forest.seed)
+fn grows(site: &Site, forest: &design::Forest, x: f64, z: f64) -> bool {
+    site.land
+        .forest_at(units(x), units(z))
+        .is_some_and(|grows| grows.seed == forest.seed)
 }
 
 /// The composition's output, in order: trees first, then the floor.
@@ -575,7 +632,10 @@ fn forest(site: &mut Site, forest: &design::Forest, out: &mut Out) {
     for layer in &layers {
         let mut n = 0;
         for (mut dice, [x, z]) in cells(forest, layer.cell, layer.salt) {
-            if dice.unit() >= layer.chance || !(layer.band)(stand(x, z)) || !grows(forest, x, z) {
+            if dice.unit() >= layer.chance
+                || !(layer.band)(stand(x, z))
+                || !grows(site, forest, x, z)
+            {
                 continue;
             }
             let scale = dice.range(layer.scale[0], layer.scale[1]);
@@ -638,7 +698,7 @@ fn forest(site: &mut Site, forest: &design::Forest, out: &mut Out) {
                      asset: String,
                      [x, z]: [f64; 2],
                      scale: f64| {
-        if !site.free(x, z, 0.5, COVER_FROM_ROAD) || !grows(forest, x, z) {
+        if !site.free(x, z, 0.5, COVER_FROM_ROAD) || !grows(site, forest, x, z) {
             return;
         }
         let y = site.surface(x, z) - 0.02;
@@ -726,7 +786,7 @@ fn forest(site: &mut Site, forest: &design::Forest, out: &mut Out) {
     for (mut dice, [x, z]) in cells(forest, DEADWOOD_CELL, 0x4445_4144) {
         if dice.unit() >= DEADWOOD_CHANCE * (0.5 + 0.5 * density)
             || stand(x, z) < EDGE
-            || !grows(forest, x, z)
+            || !grows(site, forest, x, z)
         {
             continue;
         }
@@ -940,18 +1000,631 @@ fn forest(site: &mut Site, forest: &design::Forest, out: &mut Out) {
     }
 }
 
+/// The taiga's stand noise's lattice (metres): old stands where it is high.
+const TAIGA_STAND_METRES: f64 = 60.;
+/// Stand noise from which a stand is old growth, and below which its edge begins.
+const OLD_STAND: f64 = 0.56;
+const OPEN_STAND: f64 = 0.4;
+/// Within this many metres below a forest's highest trunk the taiga thins toward its tree line:
+/// Scots and windswept pines, little young growth, more stones.
+const HIGH_BAND: f64 = 25.;
+/// The share of trunks that are snags.
+const SNAG_SHARE: f64 = 0.05;
+/// Young growth's grid (metres) and its chance inside, on a stand's edge and at the forest's
+/// edge; saplings are a share of it.
+const YOUNG_TAIGA_CELL: f64 = 7.;
+const YOUNG_INSIDE: f64 = 0.22;
+const YOUNG_OPEN: f64 = 0.45;
+const YOUNG_EDGE: f64 = 0.65;
+const SAPLING_SHARE: f64 = 0.35;
+/// Small growth keeps this far from a trunk's centre (metres).
+const YOUNG_FROM_TRUNK: f64 = 1.6;
+/// Floor cover's grids (metres) and chances.
+const TAIGA_LITTER_CELL: f64 = 10.;
+const TAIGA_LITTER_CHANCE: f64 = 0.5;
+const TAIGA_MOSS_CELL: f64 = 11.;
+const TAIGA_MOSS_CHANCE: f64 = 0.35;
+const TAIGA_FERN_CELL: f64 = 8.;
+const TAIGA_FERN_DAMP: f64 = 0.55;
+const TAIGA_FERN_DRY: f64 = 0.06;
+const TAIGA_STONES_CELL: f64 = 9.;
+const TAIGA_BRANCHES_CELL: f64 = 16.;
+const TAIGA_BRANCHES_CHANCE: f64 = 0.3;
+
+/// A conifer the taiga draws over a trunk: its stem in `greyhaven-pines`, its bark's radius at
+/// the foot at scale 1 (the descriptor's `trunk.foot`, or its collision tube's where it declares
+/// none) and the scales it may take. A tree is scaled so its foot fills its trunk's collider.
+#[derive(Clone, Copy)]
+struct Stem {
+    kind: &'static str,
+    stem: &'static str,
+    foot: f64,
+    scale: [f64; 2],
+}
+
+const SPRUCE_GIANT: Stem = Stem {
+    kind: "giant",
+    stem: "spruce-giant",
+    foot: 0.6,
+    scale: [0.62, 0.95],
+};
+const SILVER_FIR_GIANT: Stem = Stem {
+    kind: "giant",
+    stem: "silver-fir-giant",
+    foot: 0.64,
+    scale: [0.62, 0.95],
+};
+const SCOTS_PINE_GIANT: Stem = Stem {
+    kind: "giant",
+    stem: "scots-pine-giant",
+    foot: 0.54,
+    scale: [0.65, 1.],
+};
+const SPRUCE_POLE: Stem = Stem {
+    kind: "pole",
+    stem: "spruce-pole",
+    foot: 0.27,
+    scale: [0.9, 1.25],
+};
+const SPRUCE: Stem = Stem {
+    kind: "spruce",
+    stem: "spruce",
+    foot: 0.4,
+    scale: [0.85, 1.25],
+};
+const SCOTS_PINE: Stem = Stem {
+    kind: "pine",
+    stem: "scots-pine",
+    foot: 0.36,
+    scale: [0.85, 1.2],
+};
+const WINDSWEPT: Stem = Stem {
+    kind: "windswept",
+    stem: "scots-pine-windswept",
+    foot: 0.33,
+    scale: [0.85, 1.25],
+};
+const SNAG: Stem = Stem {
+    kind: "snag",
+    stem: "pine-dead",
+    foot: 0.37,
+    scale: [0.85, 1.2],
+};
+
+impl Out {
+    /// A walk-through placement drawn over the existing collider `over`.
+    #[expect(clippy::too_many_arguments, reason = "one placement's fields")]
+    fn dress(
+        &mut self,
+        id: String,
+        kind: &'static str,
+        asset: String,
+        at: [f64; 3],
+        yaw: u16,
+        scale: f64,
+        over: u32,
+        cull: Cull,
+        tint: i8,
+    ) {
+        self.put(
+            id,
+            kind,
+            asset,
+            at,
+            yaw,
+            [scale; 3],
+            false,
+            Some(cull),
+            tint,
+        );
+        if let Some(placed) = self.placed.last_mut() {
+            placed.fallback_collider = Some(over);
+        }
+    }
+}
+
+/// A yaw (65 536 per turn about +Y) turning a piece's +X to `angle` (radians from +X toward -Z).
+fn yaw_toward(angle: f64) -> u16 {
+    let turns = (-angle).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU;
+    ((turns * 65_536.).round() as u32 % 65_536) as u16
+}
+
+/// A closed boreal forest (#2102) over `forest`'s own trunks. Each trunk the land grew in it is
+/// drawn as a conifer of its stand: in old stands (stand noise from [`OLD_STAND`]) mostly
+/// `greyhaven-pines`' giant spruces, silver firs and Scots pines over pole-stage spruces;
+/// elsewhere spruces, pole spruces and Scots pines; within [`HIGH_BAND`] of the forest's highest
+/// trunk Scots and windswept pines leaning away from the west wind; a share of snags anywhere.
+/// Between them young spruces and saplings, thickest on the stands' and the forest's edges and
+/// thinning toward the tree line; on the floor needle litter, moss, ferns in the damp, mossy
+/// stones on rugged and high ground, fallen branches and roots round the giants. Only the trees
+/// on the trunks are full-size; nothing added collides.
+#[expect(clippy::too_many_lines, reason = "one forest's layers in order")]
+fn taiga(site: &Site, forest: &design::Forest, out: &mut Out) {
+    let name = slug(&forest.name);
+    let stand = |x: f64, z: f64| noise(forest.seed ^ 0x5441_4947, x, z, TAIGA_STAND_METRES);
+    let trunks: Vec<&StaticCollider> = site
+        .land_trunks
+        .iter()
+        .filter(|collider| {
+            site.land
+                .forest_at(collider.position[0], collider.position[2])
+                .is_some_and(|grows| grows.seed == forest.seed)
+        })
+        .collect();
+    let at =
+        |collider: &StaticCollider| [metres(collider.position[0]), metres(collider.position[2])];
+    let highest = trunks
+        .iter()
+        .map(|collider| {
+            let [x, z] = at(collider);
+            site.ground(x, z)
+        })
+        .fold(f64::NEG_INFINITY, f64::max);
+    let upper = |x: f64, z: f64| highest - site.ground(x, z) < HIGH_BAND;
+    // The trees over the trunks.
+    let mut giants: Vec<([f64; 2], f64)> = Vec::new();
+    for collider in &trunks {
+        let [x, z] = at(collider);
+        let half = metres(collider.half_extents[0].min(collider.half_extents[2]));
+        let mut dice = Dice::at(forest.seed, 0x5452_554e_4b, i64::from(collider.id), 0);
+        let pick = dice.unit();
+        let stem = if pick < SNAG_SHARE {
+            SNAG
+        } else if upper(x, z) {
+            if dice.unit() < 0.6 {
+                WINDSWEPT
+            } else {
+                SCOTS_PINE
+            }
+        } else if stand(x, z) >= OLD_STAND {
+            match dice.unit() {
+                p if p < 0.27 => SPRUCE_GIANT,
+                p if p < 0.42 => SILVER_FIR_GIANT,
+                p if p < 0.6 => SCOTS_PINE_GIANT,
+                p if p < 0.85 => SPRUCE_POLE,
+                _ => SPRUCE,
+            }
+        } else {
+            match dice.unit() {
+                p if p < 0.5 => SPRUCE,
+                p if p < 0.8 => SPRUCE_POLE,
+                _ => SCOTS_PINE,
+            }
+        };
+        let scale =
+            (half * 1.15 / stem.foot * dice.range(0.92, 1.08)).clamp(stem.scale[0], stem.scale[1]);
+        let asset = pines(stem.stem, dice.below(3));
+        // The windswept pine leans towards its +X: away from the prevailing west wind.
+        let yaw = if stem.kind == "windswept" {
+            yaw_toward(dice.range(-0.35, 0.35))
+        } else {
+            dice.yaw()
+        };
+        let foot = site.trunk_foot(x, z, stem.foot * scale);
+        let tint = dice.tint();
+        out.dress(
+            format!("taiga-{name}-tree-{}", collider.id),
+            stem.kind,
+            asset,
+            [x, foot, z],
+            yaw,
+            scale,
+            collider.id,
+            Cull::Always,
+            tint,
+        );
+        if stem.kind == "giant" {
+            giants.push(([x, z], scale));
+        }
+    }
+
+    // Small growth: walk-through, never on a way, a pad or water, kept off the trunks.
+    let edge = |x: f64, z: f64| {
+        [(8., 0.), (-8., 0.), (0., 8.), (0., -8.)]
+            .iter()
+            .any(|(dx, dz)| !grows(site, forest, x + dx, z + dz))
+    };
+    let mut young = 0;
+    for (mut dice, [x, z]) in cells(forest, YOUNG_TAIGA_CELL, 0x594f_554e_47) {
+        let chance = if !grows(site, forest, x, z) {
+            continue;
+        } else if edge(x, z) {
+            YOUNG_EDGE
+        } else if stand(x, z) < OPEN_STAND {
+            YOUNG_OPEN
+        } else {
+            YOUNG_INSIDE
+        };
+        let chance = if upper(x, z) { chance * 0.3 } else { chance };
+        if dice.unit() >= chance
+            || !site.trunks.clear_by(x, z, 0.2, Some(YOUNG_FROM_TRUNK))
+            || !site.free(x, z, 0.8, FROM_ROAD)
+            || site.slope(x, z) > STEEPEST_TREE
+        {
+            continue;
+        }
+        let (kind, asset, scale, cull) = if dice.unit() < SAPLING_SHARE {
+            (
+                "sapling",
+                pines("pine-sapling", dice.below(3)),
+                dice.range(0.8, 1.25),
+                Cull::Near,
+            )
+        } else {
+            (
+                "young",
+                pines("spruce-young", dice.below(3)),
+                dice.range(0.5, 0.9),
+                Cull::Mid,
+            )
+        };
+        let foot = site.trunk_foot(x, z, 0.15);
+        let yaw = dice.yaw();
+        let tint = dice.tint();
+        out.put(
+            format!("taiga-{name}-{kind}-{young}"),
+            kind,
+            asset,
+            [x, foot, z],
+            yaw,
+            [scale; 3],
+            false,
+            Some(cull),
+            tint,
+        );
+        young += 1;
+    }
+
+    // The floor.
+    let mut cover = 0;
+    let mut floor = |out: &mut Out,
+                     dice: &mut Dice,
+                     kind: &'static str,
+                     asset: String,
+                     [x, z]: [f64; 2],
+                     scale: f64| {
+        if !site.free(x, z, 0.5, COVER_FROM_ROAD) || !grows(site, forest, x, z) {
+            return;
+        }
+        let y = site.surface(x, z) - 0.02;
+        let yaw = dice.yaw();
+        let tint = dice.tint();
+        out.put(
+            format!("taiga-{name}-{kind}-{cover}"),
+            kind,
+            asset,
+            [x, y, z],
+            yaw,
+            [scale; 3],
+            false,
+            Some(Cull::Detail),
+            tint,
+        );
+        cover += 1;
+    };
+    for (index, &([x, z], scale)) in giants.iter().enumerate() {
+        let mut dice = Dice::at(forest.seed, 0x524f_4f54_53, index as i64, 0);
+        if dice.unit() < 0.3 {
+            let asset = if dice.unit() < 0.5 {
+                "greyhaven-old-growth.kit.roots-sprawl"
+            } else {
+                "greyhaven-old-growth.kit.roots-trunk-ring"
+            };
+            let a = dice.range(0., std::f64::consts::TAU);
+            let s = scale * dice.range(1.0, 1.25);
+            floor(
+                out,
+                &mut dice,
+                "roots",
+                asset.to_owned(),
+                [x + 0.6 * a.cos(), z + 0.6 * a.sin()],
+                s,
+            );
+        }
+    }
+    for (mut dice, [x, z]) in cells(forest, TAIGA_LITTER_CELL, 0x4c49_5454_52) {
+        if dice.unit() >= TAIGA_LITTER_CHANCE || upper(x, z) && dice.unit() < 0.5 {
+            continue;
+        }
+        let scale = dice.range(1.0, 1.6);
+        floor(
+            out,
+            &mut dice,
+            "litter",
+            "greyhaven-pines.kit.needle-litter".to_owned(),
+            [x, z],
+            scale,
+        );
+    }
+    for (mut dice, [x, z]) in cells(forest, TAIGA_MOSS_CELL, 0x4d4f_5353) {
+        if dice.unit() >= TAIGA_MOSS_CHANCE {
+            continue;
+        }
+        let asset = if dice.unit() < 0.6 {
+            "moss.kit.ground-mat"
+        } else {
+            "moss.kit.scatter"
+        };
+        let scale = dice.range(0.9, 1.5);
+        floor(out, &mut dice, "moss", asset.to_owned(), [x, z], scale);
+    }
+    for (mut dice, [x, z]) in cells(forest, TAIGA_FERN_CELL, 0x4645_524e_53) {
+        let damp = site.water(x, z) < DAMP_WATER || site.hollow(x, z) > HOLLOW;
+        let chance = if damp {
+            TAIGA_FERN_DAMP
+        } else {
+            TAIGA_FERN_DRY
+        };
+        if dice.unit() >= chance || upper(x, z) {
+            continue;
+        }
+        let asset = match dice.below(5) {
+            0 => "greyhaven-forest-floor.kit.fern-large",
+            1 => "greyhaven-old-growth.kit.fern-polypody",
+            2 if edge(x, z) || stand(x, z) < OPEN_STAND => "greyhaven-forest-floor.kit.bracken",
+            _ => "greyhaven-forest-floor.kit.fern",
+        };
+        let scale = dice.range(0.85, 1.2);
+        floor(out, &mut dice, "fern", asset.to_owned(), [x, z], scale);
+    }
+    for (mut dice, [x, z]) in cells(forest, TAIGA_STONES_CELL, 0x5354_4f4e_45) {
+        let chance = if upper(x, z) {
+            0.45
+        } else if site.slope(x, z) >= RUGGED {
+            0.35
+        } else {
+            0.04
+        };
+        if dice.unit() >= chance {
+            continue;
+        }
+        let scale = dice.range(0.8, 1.4);
+        floor(
+            out,
+            &mut dice,
+            "stones",
+            "greyhaven-old-growth.kit.stones-mossy".to_owned(),
+            [x, z],
+            scale,
+        );
+    }
+    for (mut dice, [x, z]) in cells(forest, TAIGA_BRANCHES_CELL, 0x4252_414e_43) {
+        if dice.unit() >= TAIGA_BRANCHES_CHANCE {
+            continue;
+        }
+        let pick = dice.below(6);
+        let asset = match pick {
+            0..=2 => "greyhaven-deadwood.kit.branches-scatter",
+            3 | 4 => "greyhaven-old-growth.kit.branches-mossy",
+            _ => "greyhaven-forest-floor.kit.mushrooms",
+        };
+        let scale = dice.range(0.85, 1.2);
+        floor(out, &mut dice, "deadwood", asset.to_owned(), [x, z], scale);
+    }
+}
+
+/// The marsh plants a shore or a bank grows, by share.
+const WATERSIDE_PLANTS: [(&str, f64); 4] = [
+    ("greyhaven-marsh-plants.kit.reeds-edge", 0.35),
+    ("greyhaven-marsh-plants.kit.rushes", 0.3),
+    ("greyhaven-marsh-plants.kit.sedge-tussock", 0.25),
+    ("greyhaven-marsh-plants.kit.cattails", 0.1),
+];
+
+/// The river-stones kit's pieces for a bank and for a channel's edge.
+const BANK_STONES: [&str; 4] = [
+    "river-stones.kit.bank-1",
+    "river-stones.kit.bank-2",
+    "river-stones.kit.bar-1",
+    "river-stones.kit.bar-2",
+];
+const CHANNEL_STONES: [&str; 5] = [
+    "river-stones.kit.boulder-1",
+    "river-stones.kit.boulder-2",
+    "river-stones.kit.boulder-3",
+    "river-stones.kit.step-1",
+    "river-stones.kit.step-2",
+];
+
+/// A zone's waterside (#2102): reeds, rushes, sedge and cattails round its designed lakes, where
+/// the ground meets the surface and a little into the water, with mossy stones between them; along
+/// its designed rivers rushes and sedge on the banks and the river-stones kit's bank stones and
+/// boulders at the channel's edge. Walk-through: the river stones are ground detail, which the
+/// clients set on the drawn ground.
+fn waterside(site: &Site, out: &mut Out) {
+    let design = site.land.design;
+    let pick_plant = |dice: &mut Dice| {
+        let pick = dice.unit();
+        let mut sum = 0.;
+        WATERSIDE_PLANTS
+            .iter()
+            .find(|(_, share)| {
+                sum += share;
+                pick < sum
+            })
+            .map_or(WATERSIDE_PLANTS[0].0, |(asset, _)| asset)
+    };
+    let ways_clear = |x: f64, z: f64| {
+        site.road(x, z) >= COVER_FROM_ROAD + 0.5
+            && !site.zone.on_pad(units(x), units(z), units(1.))
+            && site
+                .posts
+                .iter()
+                .all(|&[px, pz, r]| (px - x).hypot(pz - z) >= r)
+            && site.bodies.clear(x, z, 0.3)
+    };
+    let mut n = 0;
+    for lake in &design.lakes {
+        let [cx, cz] = lake.centre.map(metres);
+        let [rx, rz] = lake.radii.map(metres);
+        let level = metres(lake.surface);
+        let perimeter =
+            std::f64::consts::PI * (3. * (rx + rz) - ((3. * rx + rz) * (rx + 3. * rz)).sqrt());
+        let steps = (perimeter / 1.6).ceil() as i64;
+        let salt = splitmix64(u64::from(lake.name.len() as u32) ^ 0x5348_4f52_45);
+        for step in 0..steps {
+            let mut dice = Dice::at(salt, 0x4c41_4b45, step, 0);
+            let a = step as f64 / steps as f64 * std::f64::consts::TAU + dice.range(-0.004, 0.004);
+            let (cos, sin) = (a.cos(), a.sin());
+            // The waterline: the first point out from 0.9 of the ellipse where the ground stands
+            // at the surface.
+            let Some(f) = (0..40)
+                .map(|i| 0.9 + f64::from(i) * 0.006)
+                .find(|f| site.ground(cx + f * rx * cos, cz + f * rz * sin) >= level - 0.15)
+            else {
+                continue;
+            };
+            if dice.unit() >= 0.7 {
+                continue;
+            }
+            // Partly in the water, partly on the bank.
+            let out_by = dice.range(-1.2, 1.6);
+            let r = |radius: f64| radius * f + out_by;
+            let [x, z] = [cx + r(rx) * cos, cz + r(rz) * sin];
+            if !ways_clear(x, z) {
+                continue;
+            }
+            let stone = dice.unit() < 0.12 && out_by > 0.;
+            let (kind, asset, scale) = if stone {
+                (
+                    "shore-stones",
+                    "greyhaven-old-growth.kit.stones-mossy",
+                    dice.range(0.7, 1.2),
+                )
+            } else {
+                ("shore-plants", pick_plant(&mut dice), dice.range(0.8, 1.3))
+            };
+            let y = site.surface(x, z).min(level) - 0.03;
+            let yaw = dice.yaw();
+            let tint = dice.tint();
+            out.put(
+                format!("waterside-{}-{n}", slug(&lake.name)),
+                kind,
+                asset.to_owned(),
+                [x, y, z],
+                yaw,
+                [scale; 3],
+                false,
+                Some(Cull::Near),
+                tint,
+            );
+            n += 1;
+        }
+    }
+    for river in &design.rivers {
+        let half = metres(river.half_width);
+        let salt = splitmix64(u64::from(river.name.len() as u32) ^ 0x5249_5645_52);
+        let mut station = 0;
+        for reach in &river.reaches {
+            for pair in reach.points.windows(2) {
+                let [a, b] = [pair[0].map(metres), pair[1].map(metres)];
+                let length = (b[0] - a[0]).hypot(b[1] - a[1]);
+                if length < 1e-3 {
+                    continue;
+                }
+                let (dx, dz) = ((b[0] - a[0]) / length, (b[1] - a[1]) / length);
+                let steps = (length / 2.5).ceil() as i64;
+                for step in 0..steps {
+                    let t = (step as f64 + 0.5) / steps as f64;
+                    let centre = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                    for side in [-1., 1.] {
+                        let mut dice = Dice::at(salt, 0x4241_4e4b, station, side as i64);
+                        let pick = dice.unit();
+                        let (kind, asset, offset, scale, detail) = if pick < 0.28 {
+                            (
+                                "bank-stones",
+                                BANK_STONES[dice.below(BANK_STONES.len() as u64) as usize],
+                                half * dice.range(0.85, 1.15),
+                                dice.range(0.7, 1.2),
+                                true,
+                            )
+                        } else if pick < 0.36 {
+                            (
+                                "channel-stones",
+                                CHANNEL_STONES[dice.below(CHANNEL_STONES.len() as u64) as usize],
+                                half * dice.range(0.4, 0.85),
+                                dice.range(0.6, 1.1),
+                                true,
+                            )
+                        } else if pick < 0.6 {
+                            (
+                                "bank-plants",
+                                pick_plant(&mut dice),
+                                half + dice.range(0.3, 1.6),
+                                dice.range(0.7, 1.2),
+                                false,
+                            )
+                        } else {
+                            continue;
+                        };
+                        let [x, z] = [
+                            centre[0] - dz * side * offset,
+                            centre[1] + dx * side * offset,
+                        ];
+                        if !ways_clear(x, z) || site.road(x, z) < FROM_ROAD {
+                            continue;
+                        }
+                        let yaw = dice.yaw();
+                        let tint = dice.tint();
+                        // Ground detail stands at its height over the drawn ground.
+                        let y = if detail {
+                            -0.05
+                        } else {
+                            site.surface(x, z) - 0.03
+                        };
+                        out.put(
+                            format!("waterside-{}-{n}", slug(&river.name)),
+                            kind,
+                            asset.to_owned(),
+                            [x, y, z],
+                            yaw,
+                            [scale; 3],
+                            false,
+                            Some(if detail { Cull::Scatter } else { Cull::Near }),
+                            tint,
+                        );
+                        if detail && let Some(placed) = out.placed.last_mut() {
+                            placed.ground_detail = true;
+                            placed.cull = None;
+                        }
+                        n += 1;
+                    }
+                    station += 1;
+                }
+            }
+        }
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut site = Site::new();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let zone = match args.iter().position(|arg| arg == "--zone") {
+        Some(index) => {
+            let name = args.get(index + 1).ok_or("--zone needs a zone")?;
+            TerrainZone::named(name).ok_or_else(|| format!("no terrain zone {name}"))?
+        }
+        None => TerrainZone::Greyhaven,
+    };
+    if zone != TerrainZone::Greyhaven {
+        mmorpg_greyhaven::install();
+    }
+    let mut site = Site::new(zone);
     let mut out = Out {
         placed: Vec::new(),
         next_collider: FIRST_COLLIDER,
         counts: BTreeMap::new(),
     };
-    for each in &design::data().forests {
-        if each.species == design::Species::Broadleaf || each.cover < MIN_COVER {
-            continue;
+    let land = site.land;
+    for each in &land.design.forests {
+        match each.species {
+            design::Species::Taiga => taiga(&site, each, &mut out),
+            design::Species::Broadleaf => {}
+            _ if each.cover < MIN_COVER => {}
+            _ => forest(&mut site, each, &mut out),
         }
-        forest(&mut site, each, &mut out);
+    }
+    if zone != TerrainZone::Greyhaven {
+        waterside(&site, &mut out);
     }
     for (kind, count) in &out.counts {
         eprintln!("{kind}: {count}");
@@ -961,9 +1634,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         out.placed.len(),
         out.next_collider - FIRST_COLLIDER
     );
+    let area = if zone == TerrainZone::Greyhaven {
+        "cathedral-forest".to_owned()
+    } else {
+        format!("{}-cathedral-forest", zone.directory())
+    };
     println!(
         "{}",
-        mmorpg_scenery::layout::dressing_json("cathedral-forest", &out.placed)?
+        mmorpg_scenery::layout::dressing_json(&area, &out.placed)?
     );
     Ok(())
 }
