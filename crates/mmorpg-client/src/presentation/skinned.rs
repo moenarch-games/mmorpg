@@ -4854,7 +4854,7 @@ mod rolling_ranger_tests {
             let cat = (key == mmorpg_game_server::shared_assets::CAT).then(|| {
                 let catalogue = mmorpg_game_server::shared_assets::Catalogue::open(
                     &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join("../../web/public/scenery/greyhaven.ambient-animals"),
+                        .join("../../web/public/kits/greyhaven.ambient-animals"),
                     0,
                 )
                 .expect("installed cat");

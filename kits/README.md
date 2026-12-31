@@ -9,10 +9,14 @@ Models that only this game uses are made here. What several games share comes as
 | [`discoveries`](discoveries.md) | three finds off the path: a hunter's cache, a lookout, a fen supply cache | `discoveries.ts` |
 | [`fortress-kit`](fortress-kit.md) | the Battle Royale fortress: walls, towers, gate, ramps and lifts | `fortress-kit.ts` |
 | [`gatherables`](gatherables.md) | what players gather: ore veins, iron ore, boar hides and tusks | `gatherables.ts` |
+| [`greyhaven-ambient-animals`](greyhaven-ambient-animals.md) | the cats, dogs and rodents of the villages | `greyhaven-ambient-animals.ts` |
+| [`greyhaven-farm-animals`](greyhaven-farm-animals.md) | cows, horses, donkeys, pigs, sheep, goats and chickens | `greyhaven-farm-animals.ts` |
 | [`greyhaven-inn`](greyhaven-inn.md) | the inn, with its rooms, furniture, door and roof | `greyhaven-inn.ts` |
 | [`greyhaven-marsh-plants`](greyhaven-marsh-plants.md) | reeds, cattails, sedge and water plants for shores and fens | `greyhaven-marsh-plants.ts` |
 | [`greyhaven-marshal-house`](greyhaven-marshal-house.md) | the marshal's house, with rooms, furniture, door and roof | `greyhaven-marshal-house.ts` |
 | [`greyhaven-masonry`](greyhaven-masonry.md) | dry-stone walls, corners, steps, bridge abutments, small cascades and house foundations along the brook | `greyhaven-masonry.ts` |
+| [`greyhaven-monsters`](greyhaven-monsters.md) | the Mirefin Lurker, the Hill Ogre and the raised skeletons | `greyhaven-monsters.ts` |
+| [`greyhaven-wildlife`](greyhaven-wildlife.md) | wolves, bears, boars, deer, birds, spiders and the other beasts | `greyhaven-wildlife.ts` |
 | [`greyhaven-workings`](greyhaven-workings.md) | traps, breakables, practice targets, the quarry, camps, stockades, watchtowers, wheat, Ice Walls and Earth Pillars | `greyhaven-workings.ts` |
 | [`limestone-caves`](limestone-caves.md) | cave mouths, tunnels, rooms, ramps and spikes | `limestone-caves.ts` |
 | [`monuments`](monuments.md) | obelisk, columns, statue, memorial wall and mausoleums for graveyards | `monuments.ts` |

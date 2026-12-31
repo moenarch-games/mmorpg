@@ -1,0 +1,3318 @@
+{
+  "release": "greyhaven-wildlife",
+  "recipe": {
+    "script": "adapters/blender/wildlife.py",
+    "sha256": "179dc8aff87b52c3a12f0e8a5bfabfd9e5f0ec29d954a54d0a97b771c3ed4121",
+    "farm": {
+      "script": "adapters/blender/farm_animals.py",
+      "sha256": "9c076caf3dfccb5021a98af54a115ab38a7ff70e7866852785447077867872ff"
+    },
+    "blenderVersion": "5.3.0"
+  },
+  "animals": {
+    "stag": {
+      "key": "greyhaven.wild.stag",
+      "catalogSource": "quaternius.ultimate-animated-animals-stag-glb",
+      "license": "CC0-1.0",
+      "source": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "34818768f3e9298c9580ea79bfca2b79854a36877888a5e1e5df374b015f9e89",
+        "byteLength": 685176,
+        "metadata": {
+          "catalog": {
+            "id": "quaternius.ultimate-animated-animals-stag-glb",
+            "license": {
+              "evidenceUrl": "https://quaternius.com/packs/ultimateanimatedanimals.html",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {
+              "distributionMirror": "github.com/trebeljahr/quaternius-showcase (byte copy of the CC0 pack GLB; official download is a rate-limited Google Drive folder)",
+              "purpose": "Rigged antlered stag with Idle, Walk and Eating clips for Greyhaven wildlife (#667)"
+            },
+            "provider": "quaternius",
+            "source": {
+              "byteLength": 685176,
+              "path": "public/glb/animals_pack/Stag.glb",
+              "revision": "478a184d29af65637ba335ea3127995066fe11b6",
+              "sha256": "34818768f3e9298c9580ea79bfca2b79854a36877888a5e1e5df374b015f9e89",
+              "upstreamId": "ultimate-animated-animals/Stag",
+              "url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/478a184d29af65637ba335ea3127995066fe11b6/public/glb/animals_pack/Stag.glb"
+            },
+            "tags": [
+              "animal",
+              "animated",
+              "greyhaven-wildlife"
+            ],
+            "title": "Ultimate Animated Animals — Stag (GLB)"
+          }
+        }
+      },
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "1445e12ab59808b9e0eecae4e0e862f760e56fa3b4524fbe63190568d37aaf7f",
+        "byteLength": 1477904,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "55ce407e70fe2f4224c4963bd600baf33af906c9c8b1d0f19a06262f7f800da6",
+        "byteLength": 1443408,
+        "metadata": {
+          "coordinateSystem": "right-handed-y-up",
+          "operation": "scene.import.gltf",
+          "operationVersion": "2",
+          "profile": "gltf-core-production-v1",
+          "resourceSha256s": [],
+          "sourceSha256": "1445e12ab59808b9e0eecae4e0e862f760e56fa3b4524fbe63190568d37aaf7f",
+          "unit": "meter"
+        }
+      },
+      "observations": {
+        "animal": "stag",
+        "armature": "AnimalArmature",
+        "clips": {
+          "Alert": {
+            "fps": 24,
+            "frames": [
+              0,
+              24
+            ],
+            "loop": false
+          },
+          "Attack_A": {
+            "contactSeconds": 0.625,
+            "fps": 24,
+            "frames": [
+              0,
+              32
+            ],
+            "loop": false,
+            "rootTravel": {
+              "endSeconds": 0.625,
+              "metres": 2,
+              "startSeconds": 0.33333
+            }
+          },
+          "Attack_B": {
+            "contactSeconds": 0.54167,
+            "fps": 24,
+            "frames": [
+              0,
+              26
+            ],
+            "loop": false
+          },
+          "Death": {
+            "fps": 24,
+            "frames": [
+              0,
+              26
+            ],
+            "loop": false
+          },
+          "Eat": {
+            "fps": 24,
+            "frames": [
+              0,
+              290
+            ],
+            "loop": true
+          },
+          "Hit": {
+            "fps": 24,
+            "frames": [
+              0,
+              12
+            ],
+            "loop": false
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              80
+            ],
+            "loop": true
+          },
+          "Run": {
+            "fps": 24,
+            "frames": [
+              0,
+              12
+            ],
+            "loop": true
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              28
+            ],
+            "loop": true
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.45139,
+            2,
+            0.8492
+          ],
+          "min": [
+            -0.45139,
+            0,
+            -0.8492
+          ]
+        },
+        "joints": 38,
+        "materials": [
+          "Material.001",
+          "Material.002",
+          "Material.003",
+          "Material.010",
+          "Material.011"
+        ],
+        "meshes": [
+          "Stag",
+          "Stag_Horns"
+        ],
+        "moveClip": "Walk",
+        "recipe": "wildlife-v1",
+        "restClip": "Idle",
+        "root": "greyhaven.wild.stag",
+        "scale": 0.351102,
+        "turnDegrees": 0,
+        "walkTravel": 0
+      }
+    },
+    "doe": {
+      "key": "greyhaven.wild.doe",
+      "catalogSource": "quaternius.ultimate-animated-animals-deer-glb",
+      "license": "CC0-1.0",
+      "source": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "b6558249bfb225313c35dd1b6c91d832b2031d064039bb6b3600a624a882a174",
+        "byteLength": 662108,
+        "metadata": {
+          "catalog": {
+            "id": "quaternius.ultimate-animated-animals-deer-glb",
+            "license": {
+              "evidenceUrl": "https://quaternius.com/packs/ultimateanimatedanimals.html",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {
+              "distributionMirror": "github.com/trebeljahr/quaternius-showcase (byte copy of the CC0 pack GLB; official download is a rate-limited Google Drive folder)",
+              "purpose": "Rigged doe with Idle, Walk and Eating clips for Greyhaven wildlife (#667)"
+            },
+            "provider": "quaternius",
+            "source": {
+              "byteLength": 662108,
+              "path": "public/glb/animals_pack/Deer.glb",
+              "revision": "478a184d29af65637ba335ea3127995066fe11b6",
+              "sha256": "b6558249bfb225313c35dd1b6c91d832b2031d064039bb6b3600a624a882a174",
+              "upstreamId": "ultimate-animated-animals/Deer",
+              "url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/478a184d29af65637ba335ea3127995066fe11b6/public/glb/animals_pack/Deer.glb"
+            },
+            "tags": [
+              "animal",
+              "animated",
+              "greyhaven-wildlife"
+            ],
+            "title": "Ultimate Animated Animals — Deer (GLB)"
+          }
+        }
+      },
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "c0767bfce0e9d8427b6d2099d9f0ce2c0f62d68bf7530a462a475813cb36c357",
+        "byteLength": 1076412,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "cf142010b53ec2317ecf3fbe265344e5958edbbf183f5096216e4d2ac1d58a72",
+        "byteLength": 913944,
+        "metadata": {}
+      },
+      "observations": {
+        "animal": "doe",
+        "armature": "AnimalArmature",
+        "clips": {
+          "Eat": {
+            "fps": 24,
+            "frames": [
+              0,
+              144
+            ],
+            "loop": true
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              80
+            ],
+            "loop": true
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              28
+            ],
+            "loop": true
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.24748,
+            1.45,
+            0.7459
+          ],
+          "min": [
+            -0.24748,
+            0,
+            -0.7459
+          ]
+        },
+        "joints": 46,
+        "materials": [
+          "greyhaven.wild.doe"
+        ],
+        "meshes": [
+          "Deer"
+        ],
+        "moveClip": "Walk",
+        "recipe": "wildlife-v1",
+        "restClip": "Idle",
+        "root": "greyhaven.wild.doe",
+        "scale": 0.339254,
+        "turnDegrees": 0,
+        "walkTravel": 0
+      }
+    },
+    "fox": {
+      "key": "greyhaven.wild.fox",
+      "catalogSource": "quaternius.ultimate-animated-animals-fox-glb",
+      "license": "CC0-1.0",
+      "source": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "1785e9ce836107276853a8a8183d7c6fa14e5befbd105d79be1fb7e38de9f446",
+        "byteLength": 590112,
+        "metadata": {
+          "catalog": {
+            "id": "quaternius.ultimate-animated-animals-fox-glb",
+            "license": {
+              "evidenceUrl": "https://quaternius.com/packs/ultimateanimatedanimals.html",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {
+              "distributionMirror": "github.com/trebeljahr/quaternius-showcase (byte copy of the CC0 pack GLB; official download is a rate-limited Google Drive folder)",
+              "purpose": "Rigged fox with Idle, Walk and Eating clips for Greyhaven wildlife (#667)"
+            },
+            "provider": "quaternius",
+            "source": {
+              "byteLength": 590112,
+              "path": "public/glb/animals_pack/Fox.glb",
+              "revision": "478a184d29af65637ba335ea3127995066fe11b6",
+              "sha256": "1785e9ce836107276853a8a8183d7c6fa14e5befbd105d79be1fb7e38de9f446",
+              "upstreamId": "ultimate-animated-animals/Fox",
+              "url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/478a184d29af65637ba335ea3127995066fe11b6/public/glb/animals_pack/Fox.glb"
+            },
+            "tags": [
+              "animal",
+              "animated",
+              "greyhaven-wildlife"
+            ],
+            "title": "Ultimate Animated Animals — Fox (GLB)"
+          }
+        }
+      },
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "78540c0348cca78022e1ebdf31123c0a4a548d4ca5c7b12044ae8b713c1f4330",
+        "byteLength": 683524,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "cf3e528aafefd504683115eb439f9ccf9b048d8b1906fa503b5a7e3db3a64db3",
+        "byteLength": 665688,
+        "metadata": {
+          "coordinateSystem": "right-handed-y-up",
+          "operation": "scene.import.gltf",
+          "operationVersion": "2",
+          "profile": "gltf-core-production-v1",
+          "resourceSha256s": [],
+          "sourceSha256": "78540c0348cca78022e1ebdf31123c0a4a548d4ca5c7b12044ae8b713c1f4330",
+          "unit": "meter"
+        }
+      },
+      "observations": {
+        "animal": "fox",
+        "armature": "AnimalArmature",
+        "clips": {
+          "Eat": {
+            "fps": 24,
+            "frames": [
+              0,
+              60
+            ],
+            "loop": true
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              80
+            ],
+            "loop": true
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              25
+            ],
+            "loop": true
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.10018,
+            0.5,
+            0.53075
+          ],
+          "min": [
+            -0.10018,
+            0,
+            -0.53075
+          ]
+        },
+        "joints": 51,
+        "materials": [
+          "Black",
+          "Eyes",
+          "Grey",
+          "Main",
+          "Main_Light"
+        ],
+        "meshes": [
+          "Fox"
+        ],
+        "moveClip": "Walk",
+        "recipe": "wildlife-v1",
+        "restClip": "Idle",
+        "root": "greyhaven.wild.fox",
+        "scale": 0.190035,
+        "turnDegrees": 0,
+        "walkTravel": 0.0003
+      }
+    },
+    "rabbit": {
+      "key": "greyhaven.wild.rabbit",
+      "catalogSource": null,
+      "license": "original",
+      "source": null,
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "067322d6de011001ff62fde435feb5c634e7990017ad24600aa7ee46f89a28c7",
+        "byteLength": 138140,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "eaaa92c1813c4a19a3427ac38cc00dced815ca4e4a2fff0eaa06e630690cbc48",
+        "byteLength": 134916,
+        "metadata": {
+          "coordinateSystem": "right-handed-y-up",
+          "operation": "scene.import.gltf",
+          "operationVersion": "2",
+          "profile": "gltf-core-production-v1",
+          "resourceSha256s": [],
+          "sourceSha256": "067322d6de011001ff62fde435feb5c634e7990017ad24600aa7ee46f89a28c7",
+          "unit": "meter"
+        }
+      },
+      "observations": {
+        "animal": "rabbit",
+        "armature": "RabbitArmature",
+        "clips": {
+          "Eat": {
+            "fps": 24,
+            "frames": [
+              0,
+              48
+            ],
+            "loop": true
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              72
+            ],
+            "loop": true
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              14
+            ],
+            "loop": true
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.07391,
+            0.3,
+            0.16068
+          ],
+          "min": [
+            -0.07391,
+            0,
+            -0.16068
+          ]
+        },
+        "joints": 8,
+        "materials": [
+          "Rabbit-dark",
+          "Rabbit-fur",
+          "Rabbit-pale",
+          "Rabbit-pink"
+        ],
+        "meshes": [
+          "Rabbit"
+        ],
+        "moveClip": "Walk",
+        "recipe": "wildlife-v1",
+        "restClip": "Idle",
+        "root": "greyhaven.wild.rabbit",
+        "scale": 0.834961,
+        "turnDegrees": -90,
+        "walkTravel": 0
+      }
+    },
+    "boar": {
+      "key": "greyhaven.wild.boar",
+      "catalogSource": null,
+      "license": "original",
+      "source": null,
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "118eae5b1f20969a9774fb35af4e27576694e8958dd7acdd255080b536ffbd49",
+        "byteLength": 1178056,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "8fbecec11341338d60ce4b30279f759de2b7569ae8104ca06b7214fcee61e087",
+        "byteLength": 926376,
+        "metadata": {}
+      },
+      "observations": {
+        "animal": "boar",
+        "armature": "BoarArmature",
+        "checks": {
+          "Alert": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 0.4,
+            "slideMm": 0.006,
+            "strikeDegrees": 49.3
+          },
+          "Attack_A": {
+            "jumpDegrees": 23.1,
+            "seamDegrees": 0,
+            "sinkMm": 0.5,
+            "slideMm": 0.016,
+            "strikeDegrees": 30
+          },
+          "Attack_B": {
+            "jumpDegrees": 28.4,
+            "seamDegrees": 0,
+            "sinkMm": 0.5,
+            "slideMm": 0.017,
+            "strikeDegrees": 57.1
+          },
+          "Death": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 13,
+            "slideMm": 0,
+            "strikeDegrees": 44.2
+          },
+          "Eat": {
+            "jumpDegrees": 19.3,
+            "seamDegrees": 0,
+            "sinkMm": 0.5,
+            "slideMm": 0.002,
+            "strikeDegrees": 0
+          },
+          "Hit": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 0.5,
+            "slideMm": 0.018,
+            "strikeDegrees": 17.8
+          },
+          "Idle": {
+            "jumpDegrees": 18,
+            "seamDegrees": 0,
+            "sinkMm": 0.3,
+            "slideMm": 0.001,
+            "strikeDegrees": 0
+          },
+          "Run": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 0.5,
+            "slideMm": 0.016,
+            "strikeDegrees": 57.3
+          },
+          "Walk": {
+            "jumpDegrees": 29,
+            "seamDegrees": 0,
+            "sinkMm": 0.4,
+            "slideMm": 0.012,
+            "strikeDegrees": 0
+          },
+          "hit_flinch_left": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 0.5,
+            "slideMm": 0.015,
+            "strikeDegrees": 24.1
+          },
+          "hit_flinch_right": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 0.5,
+            "slideMm": 0.015,
+            "strikeDegrees": 24.1
+          },
+          "hit_knockback": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 15.4,
+            "slideMm": 0.008,
+            "strikeDegrees": 56
+          },
+          "hit_stagger": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 0.5,
+            "slideMm": 0.013,
+            "strikeDegrees": 47.7
+          }
+        },
+        "clips": {
+          "Alert": {
+            "fps": 24,
+            "frames": [
+              0,
+              20
+            ],
+            "loop": false
+          },
+          "Attack_A": {
+            "contactSeconds": 0.375,
+            "fps": 24,
+            "frames": [
+              0,
+              20
+            ],
+            "loop": false
+          },
+          "Attack_B": {
+            "contactSeconds": 0.625,
+            "fps": 24,
+            "frames": [
+              0,
+              24
+            ],
+            "loop": false
+          },
+          "Death": {
+            "fps": 24,
+            "frames": [
+              0,
+              32
+            ],
+            "loop": false
+          },
+          "Eat": {
+            "fps": 24,
+            "frames": [
+              0,
+              72
+            ],
+            "loop": true
+          },
+          "Hit": {
+            "fps": 24,
+            "frames": [
+              0,
+              8
+            ],
+            "loop": false
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              96
+            ],
+            "loop": true
+          },
+          "Run": {
+            "fps": 24,
+            "frames": [
+              0,
+              16
+            ],
+            "loop": true,
+            "travelSpeed": 2.2386
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              28
+            ],
+            "loop": true,
+            "travelSpeed": 0.4551
+          },
+          "hit_flinch_left": {
+            "fps": 24,
+            "frames": [
+              0,
+              14
+            ],
+            "loop": false
+          },
+          "hit_flinch_right": {
+            "fps": 24,
+            "frames": [
+              0,
+              14
+            ],
+            "loop": false
+          },
+          "hit_knockback": {
+            "fps": 24,
+            "frames": [
+              0,
+              30
+            ],
+            "loop": false
+          },
+          "hit_stagger": {
+            "fps": 24,
+            "frames": [
+              0,
+              22
+            ],
+            "loop": false
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.20344,
+            0.95,
+            0.72604
+          ],
+          "min": [
+            -0.20344,
+            0,
+            -0.72604
+          ]
+        },
+        "joints": 26,
+        "materials": [
+          "greyhaven.wild.boar"
+        ],
+        "meshes": [
+          "boar"
+        ],
+        "moveClip": "Walk",
+        "recipe": "wildlife-beasts-v1",
+        "restClip": "Idle",
+        "root": "greyhaven.wild.boar",
+        "scale": 0.973319,
+        "textureSize": 512,
+        "triangles": 1512,
+        "turnDegrees": -90,
+        "walkTravel": 0
+      }
+    },
+    "crow": {
+      "key": "greyhaven.wild.crow",
+      "catalogSource": null,
+      "license": "original",
+      "source": null,
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "440bf53642f8298216a0969c206920ce5b55ba5168c4f786f5e55b56077982fa",
+        "byteLength": 149372,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "77c9de4456b887dec76c2b7a2349e3762e7d4aafb2015f0ade76023d098098c5",
+        "byteLength": 145308,
+        "metadata": {
+          "coordinateSystem": "right-handed-y-up",
+          "operation": "scene.import.gltf",
+          "operationVersion": "2",
+          "profile": "gltf-core-production-v1",
+          "resourceSha256s": [],
+          "sourceSha256": "440bf53642f8298216a0969c206920ce5b55ba5168c4f786f5e55b56077982fa",
+          "unit": "meter"
+        }
+      },
+      "observations": {
+        "animal": "crow",
+        "armature": "CrowArmature",
+        "clips": {
+          "Eat": {
+            "fps": 24,
+            "frames": [
+              0,
+              48
+            ],
+            "loop": true
+          },
+          "Fly": {
+            "fps": 24,
+            "frames": [
+              0,
+              16
+            ],
+            "loop": true
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              72
+            ],
+            "loop": true
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              16
+            ],
+            "loop": true
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.08537,
+            0.3,
+            0.23584
+          ],
+          "min": [
+            -0.08537,
+            0,
+            -0.23584
+          ]
+        },
+        "joints": 8,
+        "materials": [
+          "Crow-back",
+          "Crow-beak",
+          "Crow-body",
+          "Crow-eye",
+          "Crow-head",
+          "Crow-leg"
+        ],
+        "meshes": [
+          "Crow"
+        ],
+        "moveClip": "Walk",
+        "recipe": "wildlife-v1",
+        "restClip": "Idle",
+        "root": "greyhaven.wild.crow",
+        "scale": 1.028353,
+        "turnDegrees": -90,
+        "walkTravel": 0
+      }
+    },
+    "duck": {
+      "key": "greyhaven.wild.duck",
+      "catalogSource": null,
+      "license": "original",
+      "source": null,
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "2d15bfba144b583c4f2508a7087e8fb4eda4c9d16e87ed20f3411b75ecbb4f44",
+        "byteLength": 150760,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "62667c4a95d751dbf3ad36bc03720da3f656976e4e5ef5cdba2727ab8e774413",
+        "byteLength": 145976,
+        "metadata": {
+          "coordinateSystem": "right-handed-y-up",
+          "operation": "scene.import.gltf",
+          "operationVersion": "2",
+          "profile": "gltf-core-production-v1",
+          "resourceSha256s": [],
+          "sourceSha256": "2d15bfba144b583c4f2508a7087e8fb4eda4c9d16e87ed20f3411b75ecbb4f44",
+          "unit": "meter"
+        }
+      },
+      "observations": {
+        "animal": "duck",
+        "armature": "DuckArmature",
+        "clips": {
+          "Eat": {
+            "fps": 24,
+            "frames": [
+              0,
+              56
+            ],
+            "loop": true
+          },
+          "Fly": {
+            "fps": 24,
+            "frames": [
+              0,
+              10
+            ],
+            "loop": true
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              72
+            ],
+            "loop": true
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              18
+            ],
+            "loop": true
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.10848,
+            0.36,
+            0.23897
+          ],
+          "min": [
+            -0.10848,
+            0,
+            -0.23897
+          ]
+        },
+        "joints": 8,
+        "materials": [
+          "Duck-back",
+          "Duck-beak",
+          "Duck-body",
+          "Duck-chest",
+          "Duck-eye",
+          "Duck-head",
+          "Duck-leg",
+          "Duck-ring"
+        ],
+        "meshes": [
+          "Duck"
+        ],
+        "moveClip": "Walk",
+        "recipe": "wildlife-v1",
+        "restClip": "Idle",
+        "root": "greyhaven.wild.duck",
+        "scale": 1.032381,
+        "turnDegrees": -90,
+        "walkTravel": 0
+      }
+    },
+    "heron": {
+      "key": "greyhaven.wild.heron",
+      "catalogSource": null,
+      "license": "original",
+      "source": null,
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "aa540eda15862f156e8c493d870e3887b3c01e7924b4e7dbba6cd5072f407bad",
+        "byteLength": 172144,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "45c2617e523a91f206fc96e965ad9fa836693e40445a31040489a50a84c27d9e",
+        "byteLength": 167632,
+        "metadata": {
+          "coordinateSystem": "right-handed-y-up",
+          "operation": "scene.import.gltf",
+          "operationVersion": "2",
+          "profile": "gltf-core-production-v1",
+          "resourceSha256s": [],
+          "sourceSha256": "aa540eda15862f156e8c493d870e3887b3c01e7924b4e7dbba6cd5072f407bad",
+          "unit": "meter"
+        }
+      },
+      "observations": {
+        "animal": "heron",
+        "armature": "HeronArmature",
+        "clips": {
+          "Eat": {
+            "fps": 24,
+            "frames": [
+              0,
+              64
+            ],
+            "loop": true
+          },
+          "Fly": {
+            "fps": 24,
+            "frames": [
+              0,
+              28
+            ],
+            "loop": true
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              96
+            ],
+            "loop": true
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              36
+            ],
+            "loop": true
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.10358,
+            0.95,
+            0.3677
+          ],
+          "min": [
+            -0.10358,
+            0,
+            -0.3677
+          ]
+        },
+        "joints": 8,
+        "materials": [
+          "Heron-back",
+          "Heron-beak",
+          "Heron-body",
+          "Heron-crest",
+          "Heron-eye",
+          "Heron-head",
+          "Heron-leg"
+        ],
+        "meshes": [
+          "Heron"
+        ],
+        "moveClip": "Walk",
+        "recipe": "wildlife-v1",
+        "restClip": "Idle",
+        "root": "greyhaven.wild.heron",
+        "scale": 1.040821,
+        "turnDegrees": -90,
+        "walkTravel": 0
+      }
+    },
+    "songbird": {
+      "key": "greyhaven.wild.songbird",
+      "catalogSource": null,
+      "license": "original",
+      "source": null,
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "a9cc1379de4610eab0fb7e91a9738f167b00758f9866424f27d969e5883a8b41",
+        "byteLength": 137484,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "ab9306488035e539264aeb2b3040e9e129706bf8a02914632f3812d8320af3bb",
+        "byteLength": 133344,
+        "metadata": {
+          "coordinateSystem": "right-handed-y-up",
+          "operation": "scene.import.gltf",
+          "operationVersion": "2",
+          "profile": "gltf-core-production-v1",
+          "resourceSha256s": [],
+          "sourceSha256": "a9cc1379de4610eab0fb7e91a9738f167b00758f9866424f27d969e5883a8b41",
+          "unit": "meter"
+        }
+      },
+      "observations": {
+        "animal": "songbird",
+        "armature": "SongbirdArmature",
+        "clips": {
+          "Eat": {
+            "fps": 24,
+            "frames": [
+              0,
+              32
+            ],
+            "loop": true
+          },
+          "Fly": {
+            "fps": 24,
+            "frames": [
+              0,
+              8
+            ],
+            "loop": true
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              48
+            ],
+            "loop": true
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              10
+            ],
+            "loop": true
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.05714,
+            0.17,
+            0.12139
+          ],
+          "min": [
+            -0.05714,
+            0,
+            -0.12139
+          ]
+        },
+        "joints": 8,
+        "materials": [
+          "Songbird-back",
+          "Songbird-beak",
+          "Songbird-body",
+          "Songbird-chest",
+          "Songbird-eye",
+          "Songbird-head",
+          "Songbird-leg"
+        ],
+        "meshes": [
+          "Songbird"
+        ],
+        "moveClip": "Walk",
+        "recipe": "wildlife-v1",
+        "restClip": "Idle",
+        "root": "greyhaven.wild.songbird",
+        "scale": 1.15409,
+        "turnDegrees": -90,
+        "walkTravel": 0
+      }
+    },
+    "wolf": {
+      "key": "greyhaven.wild.wolf",
+      "catalogSource": "quaternius.ultimate-animated-animals-wolf-glb",
+      "license": "CC0-1.0",
+      "source": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "8382f3d3b97e2338d2fd26190ddcc095d34d642d0e97105bda807ec87ccfd534",
+        "byteLength": 608660,
+        "metadata": {
+          "catalog": {
+            "id": "quaternius.ultimate-animated-animals-wolf-glb",
+            "license": {
+              "evidenceUrl": "https://quaternius.com/packs/ultimateanimatedanimals.html",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {
+              "distributionMirror": "github.com/trebeljahr/quaternius-showcase (the same bytes mmorpg vendors as assets/quaternius/Wolf.glb; official download is a rate-limited Google Drive folder)",
+              "purpose": "Rigged wolf with Idle, Walk, Eating, Gallop, Attack, Death and hit-react clips for the Greyhaven Timber Wolf (#715)"
+            },
+            "provider": "quaternius",
+            "source": {
+              "byteLength": 608660,
+              "path": "public/glb/animals_pack/Wolf.glb",
+              "revision": "478a184d29af65637ba335ea3127995066fe11b6",
+              "sha256": "8382f3d3b97e2338d2fd26190ddcc095d34d642d0e97105bda807ec87ccfd534",
+              "upstreamId": "ultimate-animated-animals/Wolf",
+              "url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/478a184d29af65637ba335ea3127995066fe11b6/public/glb/animals_pack/Wolf.glb"
+            },
+            "tags": [
+              "animal",
+              "animated",
+              "greyhaven-wildlife"
+            ],
+            "title": "Ultimate Animated Animals — Wolf (GLB)"
+          }
+        }
+      },
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "70fbf919ae83cdb2b3295f7805930ed3c9ccbe488c6d88156d3dcfad19722088",
+        "byteLength": 1426052,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "7e3ba647216cd709f9ae4321249317721dd794153ce1268a318c31db5770b0a4",
+        "byteLength": 1360648,
+        "metadata": {
+          "coordinateSystem": "right-handed-y-up",
+          "operation": "scene.import.gltf",
+          "operationVersion": "2",
+          "profile": "gltf-core-production-v1",
+          "resourceSha256s": [],
+          "sourceSha256": "70fbf919ae83cdb2b3295f7805930ed3c9ccbe488c6d88156d3dcfad19722088",
+          "unit": "meter"
+        }
+      },
+      "observations": {
+        "animal": "wolf",
+        "armature": "AnimalArmature",
+        "clips": {
+          "Alert": {
+            "fps": 24,
+            "frames": [
+              0,
+              20
+            ],
+            "loop": false
+          },
+          "Attack_A": {
+            "contactSeconds": 0.375,
+            "fps": 24,
+            "frames": [
+              0,
+              21
+            ],
+            "loop": false
+          },
+          "Attack_B": {
+            "contactSeconds": 0.58333,
+            "fps": 24,
+            "frames": [
+              0,
+              25
+            ],
+            "loop": false
+          },
+          "Death": {
+            "fps": 24,
+            "frames": [
+              0,
+              25
+            ],
+            "loop": false
+          },
+          "Eat": {
+            "fps": 24,
+            "frames": [
+              0,
+              60
+            ],
+            "loop": true
+          },
+          "Hit": {
+            "fps": 24,
+            "frames": [
+              0,
+              8
+            ],
+            "loop": false
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              80
+            ],
+            "loop": true
+          },
+          "Run": {
+            "fps": 24,
+            "frames": [
+              0,
+              13
+            ],
+            "loop": true
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              25
+            ],
+            "loop": true
+          },
+          "hit_flinch_left": {
+            "fps": 24,
+            "frames": [
+              0,
+              14
+            ],
+            "loop": false
+          },
+          "hit_flinch_right": {
+            "fps": 24,
+            "frames": [
+              0,
+              14
+            ],
+            "loop": false
+          },
+          "hit_knockback": {
+            "fps": 24,
+            "frames": [
+              0,
+              30
+            ],
+            "loop": false
+          },
+          "hit_stagger": {
+            "fps": 24,
+            "frames": [
+              0,
+              22
+            ],
+            "loop": false
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.17772,
+            0.9,
+            0.88763
+          ],
+          "min": [
+            -0.17772,
+            0,
+            -0.88763
+          ]
+        },
+        "joints": 51,
+        "materials": [
+          "Eyes_Black",
+          "Main",
+          "Main_Light",
+          "Nose"
+        ],
+        "meshes": [
+          "Wolf"
+        ],
+        "moveClip": "Walk",
+        "recipe": "wildlife-v1",
+        "restClip": "Idle",
+        "root": "greyhaven.wild.wolf",
+        "scale": 0.336583,
+        "turnDegrees": 0,
+        "walkTravel": 0.0005
+      }
+    },
+    "rat": {
+      "key": "greyhaven.wild.rat",
+      "catalogSource": "quaternius.easy-enemy-rat-glb",
+      "license": "CC0-1.0",
+      "source": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "68f67077981102e957059fd00aaf3799e6867c269de900bd52c9f12cec1d5f56",
+        "byteLength": 550764,
+        "metadata": {
+          "catalog": {
+            "id": "quaternius.easy-enemy-rat-glb",
+            "license": {
+              "evidenceUrl": "https://quaternius.com/packs/easyenemy.html",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {
+              "distributionMirror": "github.com/trebeljahr/quaternius-showcase (the same bytes mmorpg vendors as assets/quaternius/Rat.glb)",
+              "purpose": "Rigged rodent with Rat_Idle and Rat_Walk clips, re-tinted as Greyhaven's ambient rodent (#364)"
+            },
+            "provider": "quaternius",
+            "source": {
+              "byteLength": 550764,
+              "path": "public/glb/easy_enemies_pack/Rat.glb",
+              "revision": "478a184d29af65637ba335ea3127995066fe11b6",
+              "sha256": "68f67077981102e957059fd00aaf3799e6867c269de900bd52c9f12cec1d5f56",
+              "upstreamId": "easy-enemy/Rat",
+              "url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/478a184d29af65637ba335ea3127995066fe11b6/public/glb/easy_enemies_pack/Rat.glb"
+            },
+            "tags": [
+              "animal",
+              "animated",
+              "gltf",
+              "greyhaven-ambient-animals"
+            ],
+            "title": "Easy Enemy — Rat (GLB)"
+          }
+        }
+      },
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "ed6e3fb777a474bca07fdfa2c18a3b08dffa7748153f797693c1f24f63e6090c",
+        "byteLength": 1155104,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "d4b375bcdcd98b10c596819eee373a9e77c6effa7441f9154895c1a4cbd8ebda",
+        "byteLength": 1115488,
+        "metadata": {
+          "coordinateSystem": "right-handed-y-up",
+          "operation": "scene.import.gltf",
+          "operationVersion": "2",
+          "profile": "gltf-core-production-v1",
+          "resourceSha256s": [],
+          "sourceSha256": "ed6e3fb777a474bca07fdfa2c18a3b08dffa7748153f797693c1f24f63e6090c",
+          "unit": "meter"
+        }
+      },
+      "observations": {
+        "animal": "rat",
+        "armature": "RatArmature",
+        "clips": {
+          "Alert": {
+            "fps": 24,
+            "frames": [
+              0,
+              20
+            ],
+            "loop": false
+          },
+          "Attack_A": {
+            "contactSeconds": 0.41667,
+            "fps": 24,
+            "frames": [
+              0,
+              18
+            ],
+            "loop": false
+          },
+          "Attack_B": {
+            "contactSeconds": 0.5,
+            "fps": 24,
+            "frames": [
+              0,
+              24
+            ],
+            "loop": false
+          },
+          "Death": {
+            "fps": 24,
+            "frames": [
+              0,
+              26
+            ],
+            "loop": false
+          },
+          "Eat": {
+            "fps": 24,
+            "frames": [
+              0,
+              48
+            ],
+            "loop": true
+          },
+          "Hit": {
+            "fps": 24,
+            "frames": [
+              0,
+              8
+            ],
+            "loop": false
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              57
+            ],
+            "loop": true
+          },
+          "Run": {
+            "fps": 24,
+            "frames": [
+              0,
+              12
+            ],
+            "loop": true
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              32
+            ],
+            "loop": true
+          },
+          "hit_flinch_left": {
+            "fps": 24,
+            "frames": [
+              0,
+              12
+            ],
+            "loop": false
+          },
+          "hit_flinch_right": {
+            "fps": 24,
+            "frames": [
+              0,
+              12
+            ],
+            "loop": false
+          },
+          "hit_knockback": {
+            "fps": 24,
+            "frames": [
+              0,
+              26
+            ],
+            "loop": false
+          },
+          "hit_stagger": {
+            "fps": 24,
+            "frames": [
+              0,
+              20
+            ],
+            "loop": false
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.09877,
+            0.3,
+            0.45245
+          ],
+          "min": [
+            -0.09877,
+            0,
+            -0.45245
+          ]
+        },
+        "joints": 31,
+        "materials": [
+          "Grey",
+          "Pink"
+        ],
+        "meshes": [
+          "Rat"
+        ],
+        "moveClip": "Walk",
+        "recipe": "wildlife-v1",
+        "restClip": "Idle",
+        "root": "greyhaven.wild.rat",
+        "scale": 0.130952,
+        "turnDegrees": 0,
+        "walkTravel": 0
+      }
+    },
+    "bear": {
+      "key": "greyhaven.wild.bear",
+      "catalogSource": null,
+      "license": "original",
+      "source": null,
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "64e779e920b09243ace83bc1f307201811b0b8081bda5a71dffd03755cd04b03",
+        "byteLength": 1344888,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "d1ddd5ee8fa3c421620f593d9ab2990fe686b0baa08d25ccd231c760b92a5d11",
+        "byteLength": 1022856,
+        "metadata": {}
+      },
+      "observations": {
+        "animal": "bear",
+        "armature": "BearArmature",
+        "checks": {
+          "Alert": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 2.7,
+            "slideMm": 0.008,
+            "strikeDegrees": 53.7
+          },
+          "Attack_A": {
+            "jumpDegrees": 25.2,
+            "seamDegrees": 0,
+            "sinkMm": 3.9,
+            "slideMm": 0.017,
+            "strikeDegrees": 45.6
+          },
+          "Attack_B": {
+            "jumpDegrees": 27.2,
+            "seamDegrees": 0,
+            "sinkMm": 3.3,
+            "slideMm": 0.071,
+            "strikeDegrees": 33
+          },
+          "Death": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 21.6,
+            "slideMm": 0.002,
+            "strikeDegrees": 33.7
+          },
+          "Eat": {
+            "jumpDegrees": 18.7,
+            "seamDegrees": 0,
+            "sinkMm": 3.4,
+            "slideMm": 0.005,
+            "strikeDegrees": 0
+          },
+          "Hit": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 3.4,
+            "slideMm": 0.015,
+            "strikeDegrees": 17.2
+          },
+          "Idle": {
+            "jumpDegrees": 18,
+            "seamDegrees": 0,
+            "sinkMm": 1.8,
+            "slideMm": 0.001,
+            "strikeDegrees": 0
+          },
+          "Run": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 5.2,
+            "slideMm": 0.031,
+            "strikeDegrees": 59.6
+          },
+          "Walk": {
+            "jumpDegrees": 24.9,
+            "seamDegrees": 0,
+            "sinkMm": 4.3,
+            "slideMm": 0.015,
+            "strikeDegrees": 0
+          },
+          "hit_flinch_left": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 3.3,
+            "slideMm": 0.031,
+            "strikeDegrees": 29.8
+          },
+          "hit_flinch_right": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 3.3,
+            "slideMm": 0.032,
+            "strikeDegrees": 29.8
+          },
+          "hit_knockback": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 20.1,
+            "slideMm": 0.016,
+            "strikeDegrees": 38
+          },
+          "hit_stagger": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 3.3,
+            "slideMm": 0.035,
+            "strikeDegrees": 33.3
+          }
+        },
+        "clips": {
+          "Alert": {
+            "fps": 24,
+            "frames": [
+              0,
+              24
+            ],
+            "loop": false
+          },
+          "Attack_A": {
+            "contactSeconds": 0.45833,
+            "fps": 24,
+            "frames": [
+              0,
+              22
+            ],
+            "loop": false
+          },
+          "Attack_B": {
+            "contactSeconds": 0.83333,
+            "fps": 24,
+            "frames": [
+              0,
+              34
+            ],
+            "loop": false
+          },
+          "Death": {
+            "fps": 24,
+            "frames": [
+              0,
+              36
+            ],
+            "loop": false
+          },
+          "Eat": {
+            "fps": 24,
+            "frames": [
+              0,
+              72
+            ],
+            "loop": true
+          },
+          "Hit": {
+            "fps": 24,
+            "frames": [
+              0,
+              8
+            ],
+            "loop": false
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              96
+            ],
+            "loop": true
+          },
+          "Run": {
+            "fps": 24,
+            "frames": [
+              0,
+              18
+            ],
+            "loop": true,
+            "travelSpeed": 3.0151
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              32
+            ],
+            "loop": true,
+            "travelSpeed": 0.6396
+          },
+          "hit_flinch_left": {
+            "fps": 24,
+            "frames": [
+              0,
+              16
+            ],
+            "loop": false
+          },
+          "hit_flinch_right": {
+            "fps": 24,
+            "frames": [
+              0,
+              16
+            ],
+            "loop": false
+          },
+          "hit_knockback": {
+            "fps": 24,
+            "frames": [
+              0,
+              34
+            ],
+            "loop": false
+          },
+          "hit_stagger": {
+            "fps": 24,
+            "frames": [
+              0,
+              26
+            ],
+            "loop": false
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.36893,
+            1.3,
+            1.01337
+          ],
+          "min": [
+            -0.36893,
+            0,
+            -1.01337
+          ]
+        },
+        "joints": 26,
+        "materials": [
+          "greyhaven.wild.bear"
+        ],
+        "meshes": [
+          "bear"
+        ],
+        "moveClip": "Walk",
+        "recipe": "wildlife-beasts-v1",
+        "restClip": "Idle",
+        "root": "greyhaven.wild.bear",
+        "scale": 1.00503,
+        "textureSize": 512,
+        "triangles": 1748,
+        "turnDegrees": -90,
+        "walkTravel": 0
+      }
+    },
+    "spider": {
+      "key": "greyhaven.wild.spider",
+      "catalogSource": "quaternius.easy-enemy-spider-glb",
+      "license": "CC0-1.0",
+      "source": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "d759e35f6cf5adc7eb7e3f70135cd2a808787fc36337a523015592ba840ccd6d",
+        "byteLength": 449008,
+        "metadata": {
+          "catalog": {
+            "id": "quaternius.easy-enemy-spider-glb",
+            "license": {
+              "evidenceUrl": "https://quaternius.com/packs/easyenemy.html",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {
+              "distributionMirror": "github.com/trebeljahr/quaternius-showcase (byte copy of the CC0 pack GLB; official download is a rate-limited Google Drive folder). Also CC0 on https://poly.pizza/m/yRYJiAJyiM",
+              "purpose": "The mesh Greyhaven's giant cave spider is adapted from (#968)"
+            },
+            "provider": "quaternius",
+            "source": {
+              "byteLength": 449008,
+              "path": "public/glb/easy_enemies_pack/Spider.glb",
+              "revision": "478a184d29af65637ba335ea3127995066fe11b6",
+              "sha256": "d759e35f6cf5adc7eb7e3f70135cd2a808787fc36337a523015592ba840ccd6d",
+              "upstreamId": "easy-enemy/Spider",
+              "url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/478a184d29af65637ba335ea3127995066fe11b6/public/glb/easy_enemies_pack/Spider.glb"
+            },
+            "tags": [
+              "animal",
+              "gltf",
+              "greyhaven-wildlife"
+            ],
+            "title": "Easy Enemy — Spider (GLB)"
+          }
+        }
+      },
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "ea9b34a81b549562030cd24d634729c6978151ebd1d0ee06e1af2f589560ec96",
+        "byteLength": 1007388,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "1b7eb2be8aab6e38742ed8c73875c27c0a179ff753c8a8619429ead877d04f95",
+        "byteLength": 683436,
+        "metadata": {}
+      },
+      "observations": {
+        "animal": "spider",
+        "armature": "SpiderArmature",
+        "clips": {
+          "Alert": {
+            "fps": 24,
+            "frames": [
+              0,
+              20
+            ],
+            "loop": false
+          },
+          "Attack_A": {
+            "contactSeconds": 0.375,
+            "fps": 24,
+            "frames": [
+              0,
+              18
+            ],
+            "loop": false
+          },
+          "Attack_B": {
+            "contactSeconds": 0.58333,
+            "fps": 24,
+            "frames": [
+              0,
+              24
+            ],
+            "loop": false
+          },
+          "Death": {
+            "fps": 24,
+            "frames": [
+              0,
+              28
+            ],
+            "loop": false
+          },
+          "Eat": {
+            "fps": 24,
+            "frames": [
+              0,
+              48
+            ],
+            "loop": true
+          },
+          "Hit": {
+            "fps": 24,
+            "frames": [
+              0,
+              8
+            ],
+            "loop": false
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              48
+            ],
+            "loop": true
+          },
+          "Run": {
+            "fps": 24,
+            "frames": [
+              0,
+              10
+            ],
+            "loop": true
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              12
+            ],
+            "loop": true
+          },
+          "hit_flinch_left": {
+            "fps": 24,
+            "frames": [
+              0,
+              12
+            ],
+            "loop": false
+          },
+          "hit_flinch_right": {
+            "fps": 24,
+            "frames": [
+              0,
+              12
+            ],
+            "loop": false
+          },
+          "hit_knockback": {
+            "fps": 24,
+            "frames": [
+              0,
+              28
+            ],
+            "loop": false
+          },
+          "hit_stagger": {
+            "fps": 24,
+            "frames": [
+              0,
+              20
+            ],
+            "loop": false
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.47955,
+            0.45,
+            0.74299
+          ],
+          "min": [
+            -0.47955,
+            0,
+            -0.74299
+          ]
+        },
+        "joints": 20,
+        "materials": [
+          "greyhaven.wild.spider"
+        ],
+        "meshes": [
+          "Spider"
+        ],
+        "moveClip": "Walk",
+        "recipe": "wildlife-v1",
+        "restClip": "Idle",
+        "root": "greyhaven.wild.spider",
+        "scale": 1.063576,
+        "turnDegrees": -90,
+        "walkTravel": 0
+      }
+    },
+    "marsh-lurker": {
+      "key": "greyhaven.wild.marsh-lurker",
+      "catalogSource": null,
+      "license": "original",
+      "source": null,
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "5ba69c991aef44da522f99065eed8dbcd9aeeb85d93cc3f3aa695881933e7444",
+        "byteLength": 952548,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "96c960e8af6cc72ae3815d8e17aa57826c19fb6b086d34cc8ca2720c23dce08b",
+        "byteLength": 646284,
+        "metadata": {}
+      },
+      "observations": {
+        "animal": "marsh-lurker",
+        "armature": "MarshLurkerArmature",
+        "clips": {
+          "Alert": {
+            "fps": 24,
+            "frames": [
+              0,
+              20
+            ],
+            "loop": false
+          },
+          "Attack_A": {
+            "contactSeconds": 0.33333,
+            "fps": 24,
+            "frames": [
+              0,
+              18
+            ],
+            "loop": false
+          },
+          "Attack_B": {
+            "contactSeconds": 0.58333,
+            "fps": 24,
+            "frames": [
+              0,
+              26
+            ],
+            "loop": false
+          },
+          "Death": {
+            "fps": 24,
+            "frames": [
+              0,
+              30
+            ],
+            "loop": false
+          },
+          "Eat": {
+            "fps": 24,
+            "frames": [
+              0,
+              48
+            ],
+            "loop": true
+          },
+          "Hit": {
+            "fps": 24,
+            "frames": [
+              0,
+              8
+            ],
+            "loop": false
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              72
+            ],
+            "loop": true
+          },
+          "Run": {
+            "fps": 24,
+            "frames": [
+              0,
+              14
+            ],
+            "loop": true
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              24
+            ],
+            "loop": true
+          },
+          "hit_flinch_left": {
+            "fps": 24,
+            "frames": [
+              0,
+              14
+            ],
+            "loop": false
+          },
+          "hit_flinch_right": {
+            "fps": 24,
+            "frames": [
+              0,
+              14
+            ],
+            "loop": false
+          },
+          "hit_knockback": {
+            "fps": 24,
+            "frames": [
+              0,
+              30
+            ],
+            "loop": false
+          },
+          "hit_stagger": {
+            "fps": 24,
+            "frames": [
+              0,
+              22
+            ],
+            "loop": false
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.39637,
+            0.3,
+            0.75383
+          ],
+          "min": [
+            -0.39637,
+            0,
+            -0.75383
+          ]
+        },
+        "joints": 14,
+        "materials": [
+          "greyhaven.wild.marsh-lurker"
+        ],
+        "meshes": [
+          "MarshLurker"
+        ],
+        "moveClip": "Walk",
+        "recipe": "wildlife-v1",
+        "restClip": "Idle",
+        "root": "greyhaven.wild.marsh-lurker",
+        "scale": 0.993761,
+        "turnDegrees": -90,
+        "walkTravel": 0
+      }
+    },
+    "lynx": {
+      "key": "greyhaven.wild.lynx",
+      "catalogSource": null,
+      "license": "original",
+      "source": null,
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "3b794ac68d7a83a748ed3b0ce54ebc4f033418fb37e608f64bba91d00230c1a0",
+        "byteLength": 1030768,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "b472bf24991808b6bda5a38d1600f354ea70a108227362d923869cac97de1fac",
+        "byteLength": 724896,
+        "metadata": {}
+      },
+      "observations": {
+        "animal": "lynx",
+        "armature": "LynxArmature",
+        "checks": {
+          "Crouch_Stalk_Loop": {
+            "jumpDegrees": 21.7,
+            "seamDegrees": 0,
+            "sinkMm": 0.4,
+            "slideMm": 0.041,
+            "strikeDegrees": 0
+          },
+          "Death": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 11.5,
+            "slideMm": 0,
+            "strikeDegrees": 17.8
+          },
+          "Hit": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 0.3,
+            "slideMm": 0,
+            "strikeDegrees": 17.2
+          },
+          "Idle": {
+            "jumpDegrees": 18,
+            "seamDegrees": 0,
+            "sinkMm": 0.2,
+            "slideMm": 0,
+            "strikeDegrees": 0
+          },
+          "Pounce_Lunge": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 20.6,
+            "slideMm": 0.019,
+            "strikeDegrees": 51.5
+          },
+          "Pounce_Recover": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 0.4,
+            "slideMm": 0.037,
+            "strikeDegrees": 27.2
+          },
+          "Pounce_Windup": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 0.4,
+            "slideMm": 0.031,
+            "strikeDegrees": 33.5
+          },
+          "Run": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 0.4,
+            "slideMm": 0,
+            "strikeDegrees": 48.2
+          },
+          "Walk": {
+            "jumpDegrees": 24.8,
+            "seamDegrees": 0,
+            "sinkMm": 0.4,
+            "slideMm": 0,
+            "strikeDegrees": 0
+          }
+        },
+        "clips": {
+          "Crouch_Stalk_Loop": {
+            "fps": 24,
+            "frames": [
+              0,
+              36
+            ],
+            "loop": true,
+            "travelSpeed": 0.2095
+          },
+          "Death": {
+            "fps": 24,
+            "frames": [
+              0,
+              32
+            ],
+            "loop": false
+          },
+          "Hit": {
+            "fps": 24,
+            "frames": [
+              0,
+              8
+            ],
+            "loop": false
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              96
+            ],
+            "loop": true
+          },
+          "Pounce_Lunge": {
+            "contactSeconds": 0.33333,
+            "fps": 24,
+            "frames": [
+              0,
+              12
+            ],
+            "loop": false,
+            "rootTravel": {
+              "endSeconds": 0.33333,
+              "metres": 1.3682,
+              "startSeconds": 0.125
+            }
+          },
+          "Pounce_Recover": {
+            "fps": 24,
+            "frames": [
+              0,
+              20
+            ],
+            "loop": false
+          },
+          "Pounce_Windup": {
+            "fps": 24,
+            "frames": [
+              0,
+              12
+            ],
+            "loop": false
+          },
+          "Run": {
+            "fps": 24,
+            "frames": [
+              0,
+              10
+            ],
+            "loop": true,
+            "travelSpeed": 2.9395
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              24
+            ],
+            "loop": true,
+            "travelSpeed": 0.5926
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.13558,
+            0.8,
+            0.43267
+          ],
+          "min": [
+            -0.13558,
+            0,
+            -0.43267
+          ]
+        },
+        "joints": 26,
+        "materials": [
+          "greyhaven.wild.lynx"
+        ],
+        "meshes": [
+          "lynx"
+        ],
+        "moveClip": "Walk",
+        "recipe": "wildlife-beasts-v1",
+        "restClip": "Idle",
+        "root": "greyhaven.wild.lynx",
+        "scale": 0.918587,
+        "textureSize": 512,
+        "triangles": 1228,
+        "turnDegrees": -90,
+        "walkTravel": 0
+      }
+    },
+    "marsh-adder": {
+      "key": "greyhaven.wild.marsh-adder",
+      "catalogSource": null,
+      "license": "original",
+      "source": null,
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "794839bc142016119b7ea90688b6a45ac944841f5c15eda8bb099a0414149559",
+        "byteLength": 955520,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "c813343f15621d68d20cb1b32c3ddf3b3bbc592dcb3ec282a314216e94e79bd3",
+        "byteLength": 549384,
+        "metadata": {}
+      },
+      "observations": {
+        "animal": "marsh-adder",
+        "armature": "AdderArmature",
+        "clips": {
+          "Death": {
+            "fps": 24,
+            "frames": [
+              0,
+              30
+            ],
+            "loop": false
+          },
+          "Hit": {
+            "fps": 24,
+            "frames": [
+              0,
+              8
+            ],
+            "loop": false
+          },
+          "Idle_Coil_Loop": {
+            "fps": 24,
+            "frames": [
+              0,
+              96
+            ],
+            "loop": true
+          },
+          "Slither_Loop": {
+            "fps": 24,
+            "frames": [
+              0,
+              24
+            ],
+            "loop": true,
+            "travelSpeed": 0.46
+          },
+          "Strike": {
+            "contactSeconds": 0.20833,
+            "fps": 24,
+            "frames": [
+              0,
+              10
+            ],
+            "loop": false
+          },
+          "Strike_Recover": {
+            "fps": 24,
+            "frames": [
+              0,
+              20
+            ],
+            "loop": false
+          },
+          "Warn_Hiss_Loop": {
+            "fps": 24,
+            "frames": [
+              0,
+              32
+            ],
+            "loop": true
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.19793,
+            0.19349,
+            0.2102
+          ],
+          "min": [
+            -0.19793,
+            0,
+            -0.2102
+          ]
+        },
+        "joints": 17,
+        "length": 1.394,
+        "materials": [
+          "greyhaven.wild.marsh-adder"
+        ],
+        "meshes": [
+          "Adder"
+        ],
+        "moveClip": "Slither_Loop",
+        "recipe": "wildlife-v1",
+        "restClip": "Idle_Coil_Loop",
+        "root": "greyhaven.wild.marsh-adder",
+        "scale": 1,
+        "turnDegrees": -90,
+        "walkTravel": 0
+      }
+    },
+    "highland-ram": {
+      "key": "greyhaven.wild.highland-ram",
+      "catalogSource": null,
+      "license": "original",
+      "source": null,
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "92c22f6e40b786370f44bc3f05870d9cace2e47736cacf2148e503d474c3b76d",
+        "byteLength": 1073964,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "03ed5b35cd68d8c199377393ca4c9cd69a91676c8059c3f689e376da2b6e947a",
+        "byteLength": 800184,
+        "metadata": {}
+      },
+      "observations": {
+        "animal": "highland-ram",
+        "armature": "HighlandRamArmature",
+        "checks": {
+          "Alert": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 1,
+            "slideMm": 0.001,
+            "strikeDegrees": 48.9
+          },
+          "Attack_A": {
+            "jumpDegrees": 29.2,
+            "seamDegrees": 0,
+            "sinkMm": 1.1,
+            "slideMm": 0.013,
+            "strikeDegrees": 58.2
+          },
+          "Attack_B": {
+            "jumpDegrees": 27.6,
+            "seamDegrees": 0,
+            "sinkMm": 4.5,
+            "slideMm": 0.013,
+            "strikeDegrees": 55.6
+          },
+          "Death": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 11.6,
+            "slideMm": 0,
+            "strikeDegrees": 28.9
+          },
+          "Eat": {
+            "jumpDegrees": 13.2,
+            "seamDegrees": 0,
+            "sinkMm": 1.2,
+            "slideMm": 0.004,
+            "strikeDegrees": 0
+          },
+          "Hit": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 0.7,
+            "slideMm": 0.001,
+            "strikeDegrees": 17.8
+          },
+          "Idle": {
+            "jumpDegrees": 18,
+            "seamDegrees": 0,
+            "sinkMm": 0.5,
+            "slideMm": 0,
+            "strikeDegrees": 0
+          },
+          "Run": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 1.1,
+            "slideMm": 0.001,
+            "strikeDegrees": 52.7
+          },
+          "Walk": {
+            "jumpDegrees": 26.1,
+            "seamDegrees": 0,
+            "sinkMm": 0.7,
+            "slideMm": 0,
+            "strikeDegrees": 0
+          }
+        },
+        "clips": {
+          "Alert": {
+            "fps": 24,
+            "frames": [
+              0,
+              24
+            ],
+            "loop": false
+          },
+          "Attack_A": {
+            "contactSeconds": 0.45833,
+            "fps": 24,
+            "frames": [
+              0,
+              22
+            ],
+            "loop": false
+          },
+          "Attack_B": {
+            "contactSeconds": 0.54167,
+            "fps": 24,
+            "frames": [
+              0,
+              30
+            ],
+            "loop": false,
+            "rootTravel": {
+              "endSeconds": 0.54167,
+              "metres": 1.6,
+              "startSeconds": 0.25
+            }
+          },
+          "Death": {
+            "fps": 24,
+            "frames": [
+              0,
+              32
+            ],
+            "loop": false
+          },
+          "Eat": {
+            "fps": 24,
+            "frames": [
+              0,
+              72
+            ],
+            "loop": true
+          },
+          "Hit": {
+            "fps": 24,
+            "frames": [
+              0,
+              8
+            ],
+            "loop": false
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              96
+            ],
+            "loop": true
+          },
+          "Run": {
+            "fps": 24,
+            "frames": [
+              0,
+              14
+            ],
+            "loop": true,
+            "travelSpeed": 2.6251
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              28
+            ],
+            "loop": true,
+            "travelSpeed": 0.5207
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.29067,
+            1,
+            0.68015
+          ],
+          "min": [
+            -0.29067,
+            0,
+            -0.68015
+          ]
+        },
+        "joints": 26,
+        "materials": [
+          "greyhaven.wild.highland-ram"
+        ],
+        "meshes": [
+          "highland-ram"
+        ],
+        "moveClip": "Walk",
+        "recipe": "wildlife-beasts-v1",
+        "restClip": "Idle",
+        "root": "greyhaven.wild.highland-ram",
+        "scale": 1.113677,
+        "textureSize": 512,
+        "triangles": 1504,
+        "turnDegrees": -90,
+        "walkTravel": 0
+      }
+    },
+    "badger": {
+      "key": "greyhaven.wild.badger",
+      "catalogSource": null,
+      "license": "original",
+      "source": null,
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "7e3f5b351bf2b1aa8ba0cf8c0d38fef43f36e06a57751dcd74092b352838759a",
+        "byteLength": 1010540,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "909293c771c82c17a0f31dec24a43144c57efa260e75ceed4cf927ed8189e8b8",
+        "byteLength": 728368,
+        "metadata": {}
+      },
+      "observations": {
+        "animal": "badger",
+        "armature": "BadgerArmature",
+        "checks": {
+          "Alert": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 2.4,
+            "slideMm": 0,
+            "strikeDegrees": 39.4
+          },
+          "Attack_A": {
+            "jumpDegrees": 15.9,
+            "seamDegrees": 0,
+            "sinkMm": 3.6,
+            "slideMm": 0,
+            "strikeDegrees": 54.1
+          },
+          "Attack_B": {
+            "jumpDegrees": 26.7,
+            "seamDegrees": 0,
+            "sinkMm": 1.4,
+            "slideMm": 0,
+            "strikeDegrees": 47.2
+          },
+          "Death": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 5,
+            "slideMm": 0,
+            "strikeDegrees": 54.5
+          },
+          "Eat": {
+            "jumpDegrees": 23.3,
+            "seamDegrees": 0,
+            "sinkMm": 2.6,
+            "slideMm": 0,
+            "strikeDegrees": 0
+          },
+          "Hit": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 2.4,
+            "slideMm": 0,
+            "strikeDegrees": 24.7
+          },
+          "Idle": {
+            "jumpDegrees": 18,
+            "seamDegrees": 0,
+            "sinkMm": 1.1,
+            "slideMm": 0,
+            "strikeDegrees": 0
+          },
+          "Run": {
+            "jumpDegrees": 0,
+            "seamDegrees": 0,
+            "sinkMm": 2.4,
+            "slideMm": 0,
+            "strikeDegrees": 56.1
+          },
+          "Walk": {
+            "jumpDegrees": 20.8,
+            "seamDegrees": 0,
+            "sinkMm": 3.3,
+            "slideMm": 0,
+            "strikeDegrees": 0
+          }
+        },
+        "clips": {
+          "Alert": {
+            "fps": 24,
+            "frames": [
+              0,
+              24
+            ],
+            "loop": false
+          },
+          "Attack_A": {
+            "contactSeconds": 0.29167,
+            "fps": 24,
+            "frames": [
+              0,
+              16
+            ],
+            "loop": false
+          },
+          "Attack_B": {
+            "contactSeconds": 0.45833,
+            "fps": 24,
+            "frames": [
+              0,
+              22
+            ],
+            "loop": false
+          },
+          "Death": {
+            "fps": 24,
+            "frames": [
+              0,
+              32
+            ],
+            "loop": false
+          },
+          "Eat": {
+            "fps": 24,
+            "frames": [
+              0,
+              48
+            ],
+            "loop": true
+          },
+          "Hit": {
+            "fps": 24,
+            "frames": [
+              0,
+              8
+            ],
+            "loop": false
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              72
+            ],
+            "loop": true
+          },
+          "Run": {
+            "fps": 24,
+            "frames": [
+              0,
+              12
+            ],
+            "loop": true,
+            "travelSpeed": 1.3404
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              24
+            ],
+            "loop": true,
+            "travelSpeed": 0.2185
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.19031,
+            0.35,
+            0.5496
+          ],
+          "min": [
+            -0.19031,
+            0,
+            -0.5496
+          ]
+        },
+        "joints": 26,
+        "materials": [
+          "greyhaven.wild.badger"
+        ],
+        "meshes": [
+          "badger"
+        ],
+        "moveClip": "Walk",
+        "recipe": "wildlife-beasts-v1",
+        "restClip": "Idle",
+        "root": "greyhaven.wild.badger",
+        "scale": 1.128773,
+        "textureSize": 512,
+        "triangles": 1052,
+        "turnDegrees": -90,
+        "walkTravel": 0
+      }
+    },
+    "river-crayfish": {
+      "key": "greyhaven.wild.river-crayfish",
+      "catalogSource": null,
+      "license": "original",
+      "source": null,
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "262d4839366c9af92a24b570e6715c6e3f567b8fd2e2d51e7440aba12a128f49",
+        "byteLength": 1358344,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "5fc28a8400fb862dcb0e487e747b2e2c90ebd01da2a3cf70611791af1bfc875b",
+        "byteLength": 1038624,
+        "metadata": {}
+      },
+      "observations": {
+        "animal": "river-crayfish",
+        "armature": "CrayfishArmature",
+        "clips": {
+          "Alert": {
+            "fps": 24,
+            "frames": [
+              0,
+              24
+            ],
+            "loop": false
+          },
+          "Attack_A": {
+            "contactSeconds": 0.75,
+            "fps": 24,
+            "frames": [
+              0,
+              30
+            ],
+            "loop": false
+          },
+          "Attack_B": {
+            "contactSeconds": 0.5,
+            "fps": 24,
+            "frames": [
+              0,
+              24
+            ],
+            "loop": false
+          },
+          "Death": {
+            "fps": 24,
+            "frames": [
+              0,
+              30
+            ],
+            "loop": false
+          },
+          "Eat": {
+            "fps": 24,
+            "frames": [
+              0,
+              48
+            ],
+            "loop": true
+          },
+          "Hit": {
+            "fps": 24,
+            "frames": [
+              0,
+              8
+            ],
+            "loop": false
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              48
+            ],
+            "loop": true
+          },
+          "Run": {
+            "fps": 24,
+            "frames": [
+              0,
+              12
+            ],
+            "loop": true
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              24
+            ],
+            "loop": true
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.34847,
+            0.32,
+            0.72581
+          ],
+          "min": [
+            -0.34847,
+            0,
+            -0.72581
+          ]
+        },
+        "joints": 29,
+        "materials": [
+          "greyhaven.wild.river-crayfish"
+        ],
+        "meshes": [
+          "Crayfish"
+        ],
+        "moveClip": "Walk",
+        "recipe": "wildlife-v1",
+        "restClip": "Idle",
+        "root": "greyhaven.wild.river-crayfish",
+        "scale": 1.21761,
+        "turnDegrees": -90,
+        "walkTravel": 0
+      }
+    },
+    "bog-toad": {
+      "key": "greyhaven.wild.bog-toad",
+      "catalogSource": null,
+      "license": "original",
+      "source": null,
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "6a1007ab6ff77ab3c79c9817405c7ec59a7ae9542916c3a7c0044f93af48df31",
+        "byteLength": 830644,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "9d79dcabba6563116a4041bf96ab28dbfcbb9ef8d44a0ac13e71d81991581e38",
+        "byteLength": 540744,
+        "metadata": {}
+      },
+      "observations": {
+        "animal": "bog-toad",
+        "armature": "ToadArmature",
+        "clips": {
+          "Alert": {
+            "fps": 24,
+            "frames": [
+              0,
+              24
+            ],
+            "loop": false
+          },
+          "Attack_A": {
+            "contactSeconds": 0.54167,
+            "fps": 24,
+            "frames": [
+              0,
+              24
+            ],
+            "loop": false
+          },
+          "Attack_B": {
+            "contactSeconds": 0.58333,
+            "fps": 24,
+            "frames": [
+              0,
+              24
+            ],
+            "loop": false,
+            "rootTravel": {
+              "endSeconds": 0.58333,
+              "metres": 0.6,
+              "startSeconds": 0.25
+            }
+          },
+          "Death": {
+            "fps": 24,
+            "frames": [
+              0,
+              30
+            ],
+            "loop": false
+          },
+          "Eat": {
+            "fps": 24,
+            "frames": [
+              0,
+              48
+            ],
+            "loop": true
+          },
+          "Hit": {
+            "fps": 24,
+            "frames": [
+              0,
+              8
+            ],
+            "loop": false
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              72
+            ],
+            "loop": true
+          },
+          "Run": {
+            "fps": 24,
+            "frames": [
+              0,
+              14
+            ],
+            "loop": true
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              28
+            ],
+            "loop": true
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.27896,
+            0.35,
+            0.40214
+          ],
+          "min": [
+            -0.27896,
+            0,
+            -0.40214
+          ]
+        },
+        "joints": 14,
+        "materials": [
+          "greyhaven.wild.bog-toad"
+        ],
+        "meshes": [
+          "Toad"
+        ],
+        "moveClip": "Walk",
+        "recipe": "wildlife-v1",
+        "restClip": "Idle",
+        "root": "greyhaven.wild.bog-toad",
+        "scale": 1.349448,
+        "turnDegrees": -90,
+        "walkTravel": 0
+      }
+    },
+    "cave-bat": {
+      "key": "greyhaven.wild.cave-bat",
+      "catalogSource": null,
+      "license": "original",
+      "source": null,
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "3a8a142ee3990177e96af26003403303f32b725498fd0de08bb8ce1fc7f90668",
+        "byteLength": 886208,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "f81670435aeed0a64099ab9d9baa8335353f6364221f6c7f1beab894416b7f41",
+        "byteLength": 651832,
+        "metadata": {}
+      },
+      "observations": {
+        "animal": "cave-bat",
+        "armature": "BatArmature",
+        "clips": {
+          "Death": {
+            "fps": 24,
+            "frames": [
+              0,
+              30
+            ],
+            "loop": false
+          },
+          "Dive_Contact": {
+            "contactSeconds": 0.33333,
+            "fps": 24,
+            "frames": [
+              0,
+              12
+            ],
+            "loop": false,
+            "rootTravel": {
+              "endSeconds": 0.33333,
+              "metres": 2.4,
+              "startSeconds": 0
+            }
+          },
+          "Dive_Recover": {
+            "fps": 24,
+            "frames": [
+              0,
+              20
+            ],
+            "loop": false
+          },
+          "Dive_Windup": {
+            "fps": 24,
+            "frames": [
+              0,
+              12
+            ],
+            "loop": false
+          },
+          "Fly": {
+            "fps": 24,
+            "frames": [
+              0,
+              10
+            ],
+            "loop": true
+          },
+          "Hit": {
+            "fps": 24,
+            "frames": [
+              0,
+              8
+            ],
+            "loop": false
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              24
+            ],
+            "loop": true
+          },
+          "Land": {
+            "fps": 24,
+            "frames": [
+              0,
+              16
+            ],
+            "loop": false
+          },
+          "Launch": {
+            "fps": 24,
+            "frames": [
+              0,
+              16
+            ],
+            "loop": false
+          },
+          "Perch": {
+            "fps": 24,
+            "frames": [
+              0,
+              96
+            ],
+            "loop": true
+          }
+        },
+        "flight": {
+          "gripHeight": 0.169,
+          "groundHeight": 0.057,
+          "landSeconds": 0.58333,
+          "origin": "body",
+          "wingspan": 1.2825
+        },
+        "idleBounds": {
+          "max": [
+            0.49782,
+            0.228,
+            0.1547
+          ],
+          "min": [
+            -0.49782,
+            -0.1729,
+            -0.30121
+          ]
+        },
+        "joints": 26,
+        "materials": [
+          "greyhaven.wild.cave-bat"
+        ],
+        "meshes": [
+          "Bat"
+        ],
+        "moveClip": "Fly",
+        "recipe": "wildlife-v1",
+        "restClip": "Idle",
+        "root": "greyhaven.wild.cave-bat",
+        "scale": 1,
+        "turnDegrees": -90,
+        "walkTravel": 0
+      }
+    }
+  }
+}

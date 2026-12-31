@@ -74,30 +74,6 @@
       "about": "The textured hair kit (#1373, asset-tooling #557): curly, coily and braided styles, each fitted to the man's and the woman's head."
     },
     {
-      "dest": "scenery/greyhaven.ambient-animals",
-      "release": "greyhaven-ambient-animals",
-      "archive": "greyhaven.ambient-animals",
-      "about": "Greyhaven's cosmetic cat, dog and rodent (#419)."
-    },
-    {
-      "dest": "scenery/greyhaven.farm-animals",
-      "release": "greyhaven-farm-animals",
-      "archive": "greyhaven.farm-animals",
-      "about": "Greyhaven's farm animals (#849): cows, horses, a donkey, pigs, sheep, goats and chickens."
-    },
-    {
-      "dest": "scenery/greyhaven.wildlife",
-      "release": "greyhaven-wildlife",
-      "archive": "greyhaven.wildlife",
-      "about": "Greyhaven's wildlife (#857): deer, foxes, rabbits, boar, crows, herons and songbirds."
-    },
-    {
-      "dest": "characters/greyhaven.monsters",
-      "release": "greyhaven-monsters",
-      "archive": "greyhaven.monsters",
-      "about": "Greyhaven's monsters (#1704, asset-tooling #971): the Mirefin Lurker, the Hill Ogre and the summoned skeleton, each with its LOD chain, fight clips and descriptor."
-    },
-    {
       "dest": "buildings/outpost.kit",
       "repository": "moenarch-games/kit-places",
       "release": "outpost-kit",

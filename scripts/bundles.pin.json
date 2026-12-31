@@ -34,26 +34,6 @@
       "release": "textured-hair-kit",
       "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/textured-hair-kit-v1/textured-hair.kit.tar",
       "tarSha256": "6320300d5f3b367a6ac108c27e353236f25a1c9d7dcb6f12fe4db533a89bd21b"
-    },
-    {
-      "release": "greyhaven-ambient-animals",
-      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/greyhaven-ambient-animals-v1/greyhaven.ambient-animals.tar",
-      "tarSha256": "2207af3b01a50e7f8cc0c8ac7b54ec95a9af8bbce2a62c0b3f97d36a4eb69ba2"
-    },
-    {
-      "release": "greyhaven-farm-animals",
-      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/greyhaven-farm-animals-v1/greyhaven.farm-animals.tar",
-      "tarSha256": "28675050c811a4baa492f4a3dbeb6c4e8ace19903b23674a3cd28585730a8d1e"
-    },
-    {
-      "release": "greyhaven-wildlife",
-      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/greyhaven-wildlife-v1/greyhaven.wildlife.tar",
-      "tarSha256": "44f6d402924380af9666107c4ac5113c71a06525776f651888d35fcb3b7e75df"
-    },
-    {
-      "release": "greyhaven-monsters",
-      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/greyhaven-monsters-v1/greyhaven.monsters.tar",
-      "tarSha256": "975c30ec0687c4cdffe0a7a5f0cacbee452ab4024e21b179985898b4fd0430d1"
     }
   ]
 }

@@ -177,7 +177,7 @@ mod tests {
         assert!(!table.wild_entries.contains_key("Ranger"));
         assert_eq!(table.wild_entries["Lurker"], "greyhaven.wild.marsh-lurker");
         assert_eq!(table.wild_entries["Ogre"], "greyhaven.monster.hill-ogre");
-        assert_eq!(table.entry_bundles["Ogre"], "characters/greyhaven.monsters");
+        assert_eq!(table.entry_bundles["Ogre"], "kits/greyhaven.monsters");
         assert_eq!(table.entry_bundles["Lurker"], WILDLIFE_BUNDLE);
         assert_eq!(table.fit_heights_cm["Ogre"], 280);
         assert!(!table.fit_heights_cm.contains_key("Wolf"));

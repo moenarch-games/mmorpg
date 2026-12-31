@@ -55,15 +55,15 @@ def main():
         owner_install.mkdir()
         for name in ("mmorpg-client", "mmorpg-zone-host"):
             os.link(debug_directory() / name, owner_install / name)
-        shutil.copytree(root / "web/public/scenery/greyhaven.ambient-animals", owner_install / "assets/ambient")
+        shutil.copytree(root / "web/public/kits/greyhaven.ambient-animals", owner_install / "assets/ambient")
         guest_install = directory / "guest-install"
         guest_install.mkdir()
         client = guest_install / "mmorpg-client"
         os.link(debug_directory() / "mmorpg-client", client)
         assert not (guest_install / "assets").exists()
-        bundle = json.loads((root / "web/public/scenery/greyhaven.ambient-animals/manifest.json").read_text())
+        bundle = json.loads((root / "web/public/kits/greyhaven.ambient-animals/manifest.json").read_text())
         cat = next(asset for asset in bundle["assets"] if asset["key"] == "greyhaven.ambient.cat" and asset["variant"] == "default")
-        resource = root / "web/public/scenery/greyhaven.ambient-animals" / cat["resources"][0]["path"]
+        resource = root / "web/public/kits/greyhaven.ambient-animals" / cat["resources"][0]["path"]
         raw = resource.read_bytes()
         assert len(raw) == 146384 and hashlib.sha256(raw).hexdigest() == cat["resources"][0]["sha256"]
         with client.open("rb") as executable, mmap.mmap(executable.fileno(), 0, access=mmap.ACCESS_READ) as image:

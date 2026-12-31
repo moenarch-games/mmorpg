@@ -1,0 +1,342 @@
+{
+  "release": "greyhaven-ambient-animals",
+  "recipe": {
+    "script": "adapters/blender/ambient_animals.py",
+    "sha256": "8940dd20ac32a5317c2299969bc04921a15eea473cb64b0c7c81d0ae7629db87",
+    "blenderVersion": "5.3.0"
+  },
+  "animals": {
+    "cat": {
+      "key": "greyhaven.ambient.cat",
+      "catalogSource": "quaternius.animal-pack-vol2.cat-blend",
+      "license": "CC0-1.0",
+      "source": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "application/x-blender",
+        "sha256": "e9836027dc8591fd2da03e6d8d6575972bc5c7aebaa17a0762b82f7bc37264de",
+        "byteLength": 813748,
+        "metadata": {
+          "catalog": {
+            "archiveMemberPath": "Animal Pack Vol.2 by @Quaternius/Blends/Cat.blend",
+            "archiveSha256": "6d8f6789d65dbdb352ebad98a4209f26b41b384e87d81bc05e9ca76139db1248",
+            "archiveSourceId": "quaternius.animal-pack-vol2",
+            "id": "quaternius.animal-pack-vol2.cat-blend",
+            "license": {
+              "evidenceUrl": "https://opengameart.org/content/animated-animales-low-poly",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {},
+            "provider": "quaternius",
+            "source": {
+              "byteLength": 813748,
+              "sha256": "e9836027dc8591fd2da03e6d8d6575972bc5c7aebaa17a0762b82f7bc37264de"
+            },
+            "tags": [
+              "animal",
+              "greyhaven-ambient-animals"
+            ],
+            "title": "Animal Pack Vol.2 — Cat (.blend)"
+          }
+        }
+      },
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "4a778ad13d21287ac8a7999e987db3c9749cb7faf8eb30e98fdd4becb42a01fb",
+        "byteLength": 318756,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "ecadf5075aa2d1e23dae058370682f39ae2f7799c5d6bad3862d44b40ab74bbe",
+        "byteLength": 312772,
+        "metadata": {
+          "coordinateSystem": "right-handed-y-up",
+          "operation": "scene.import.gltf",
+          "operationVersion": "2",
+          "profile": "gltf-core-production-v1",
+          "resourceSha256s": [],
+          "sourceSha256": "4a778ad13d21287ac8a7999e987db3c9749cb7faf8eb30e98fdd4becb42a01fb",
+          "unit": "meter"
+        }
+      },
+      "observations": {
+        "animal": "cat",
+        "armature": "CatArmature",
+        "clips": {
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              40
+            ]
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              32
+            ]
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.07061,
+            0.45,
+            0.27914
+          ],
+          "min": [
+            -0.07061,
+            0,
+            -0.27914
+          ]
+        },
+        "joints": 24,
+        "materials": [
+          "Eye",
+          "Grey",
+          "Pink",
+          "White"
+        ],
+        "meshes": [
+          "Cat"
+        ],
+        "recipe": "ambient-animals-v1",
+        "root": "greyhaven.ambient.cat",
+        "scale": 0.102019,
+        "turnDegrees": -90,
+        "walkSlip": 0,
+        "walkStride": 0.3469,
+        "walkTravel": 0
+      }
+    },
+    "dog": {
+      "key": "greyhaven.ambient.dog",
+      "catalogSource": "quaternius.ultimate-animated-animals-shibainu-glb",
+      "license": "CC0-1.0",
+      "source": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "4c8d4d9361a3abd4ef08a9a09aeabf1eb5d4cbddfd4ce271aacf64a254f1dbc1",
+        "byteLength": 540592,
+        "metadata": {
+          "catalog": {
+            "id": "quaternius.ultimate-animated-animals-shibainu-glb",
+            "license": {
+              "evidenceUrl": "https://quaternius.com/packs/ultimateanimatedanimals.html",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {
+              "distributionMirror": "github.com/trebeljahr/quaternius-showcase (byte copy of the CC0 pack GLB; official download is a rate-limited Google Drive folder)",
+              "purpose": "Rigged dog with Idle and Walk clips for Greyhaven ambient animals (#364)"
+            },
+            "provider": "quaternius",
+            "source": {
+              "byteLength": 540592,
+              "path": "public/glb/animals_pack/ShibaInu.glb",
+              "revision": "478a184d29af65637ba335ea3127995066fe11b6",
+              "sha256": "4c8d4d9361a3abd4ef08a9a09aeabf1eb5d4cbddfd4ce271aacf64a254f1dbc1",
+              "upstreamId": "ultimate-animated-animals/ShibaInu",
+              "url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/478a184d29af65637ba335ea3127995066fe11b6/public/glb/animals_pack/ShibaInu.glb"
+            },
+            "tags": [
+              "animal",
+              "animated",
+              "gltf",
+              "greyhaven-ambient-animals"
+            ],
+            "title": "Ultimate Animated Animals — ShibaInu (GLB)"
+          }
+        }
+      },
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "641b7c9ca187cc9d1a678cdc202778e8b3cebdd3f349bbc673f9a1a478a19603",
+        "byteLength": 396780,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "e240ed49a8fb1178c159968af336f5bb893440a73ff61213fe31d011377aba65",
+        "byteLength": 384632,
+        "metadata": {
+          "coordinateSystem": "right-handed-y-up",
+          "operation": "scene.import.gltf",
+          "operationVersion": "2",
+          "profile": "gltf-core-production-v1",
+          "resourceSha256s": [],
+          "sourceSha256": "641b7c9ca187cc9d1a678cdc202778e8b3cebdd3f349bbc673f9a1a478a19603",
+          "unit": "meter"
+        }
+      },
+      "observations": {
+        "animal": "dog",
+        "armature": "AnimalArmature",
+        "clips": {
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              80
+            ]
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              25
+            ]
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.11384,
+            0.65,
+            0.44536
+          ],
+          "min": [
+            -0.11384,
+            0,
+            -0.44536
+          ]
+        },
+        "joints": 46,
+        "materials": [
+          "Black",
+          "Eyes_Black",
+          "Eyes_Pupil",
+          "Eyes_White",
+          "Main",
+          "Main_Light"
+        ],
+        "meshes": [
+          "ShibaInu"
+        ],
+        "recipe": "ambient-animals-v1",
+        "root": "greyhaven.ambient.dog",
+        "scale": 0.212575,
+        "turnDegrees": 0,
+        "walkTravel": 0.0001
+      }
+    },
+    "rodent": {
+      "key": "greyhaven.ambient.rodent",
+      "catalogSource": "quaternius.easy-enemy-rat-glb",
+      "license": "CC0-1.0",
+      "source": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "68f67077981102e957059fd00aaf3799e6867c269de900bd52c9f12cec1d5f56",
+        "byteLength": 550764,
+        "metadata": {
+          "catalog": {
+            "id": "quaternius.easy-enemy-rat-glb",
+            "license": {
+              "evidenceUrl": "https://quaternius.com/packs/easyenemy.html",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {
+              "distributionMirror": "github.com/trebeljahr/quaternius-showcase (the same bytes mmorpg vendors as assets/quaternius/Rat.glb)",
+              "purpose": "Rigged rodent with Rat_Idle and Rat_Walk clips, re-tinted as Greyhaven's ambient rodent (#364)"
+            },
+            "provider": "quaternius",
+            "source": {
+              "byteLength": 550764,
+              "path": "public/glb/easy_enemies_pack/Rat.glb",
+              "revision": "478a184d29af65637ba335ea3127995066fe11b6",
+              "sha256": "68f67077981102e957059fd00aaf3799e6867c269de900bd52c9f12cec1d5f56",
+              "upstreamId": "easy-enemy/Rat",
+              "url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/478a184d29af65637ba335ea3127995066fe11b6/public/glb/easy_enemies_pack/Rat.glb"
+            },
+            "tags": [
+              "animal",
+              "animated",
+              "gltf",
+              "greyhaven-ambient-animals"
+            ],
+            "title": "Easy Enemy — Rat (GLB)"
+          }
+        }
+      },
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "5525ad71042d3666ec03165daa685c4a11235edbaa163ec72bf383f34a09af9c",
+        "byteLength": 387684,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "e648eef261ea4fc4e16e9dc69818851b48cf70f910e16cabd55d40720f21cd98",
+        "byteLength": 380068,
+        "metadata": {
+          "coordinateSystem": "right-handed-y-up",
+          "operation": "scene.import.gltf",
+          "operationVersion": "2",
+          "profile": "gltf-core-production-v1",
+          "resourceSha256s": [],
+          "sourceSha256": "5525ad71042d3666ec03165daa685c4a11235edbaa163ec72bf383f34a09af9c",
+          "unit": "meter"
+        }
+      },
+      "observations": {
+        "animal": "rodent",
+        "armature": "RatArmature",
+        "clips": {
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              57
+            ]
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              32
+            ]
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.05447,
+            0.16546,
+            0.25
+          ],
+          "min": [
+            -0.05447,
+            0,
+            -0.25
+          ]
+        },
+        "joints": 31,
+        "materials": [
+          "Grey",
+          "Pink"
+        ],
+        "meshes": [
+          "Rat"
+        ],
+        "recipe": "ambient-animals-v1",
+        "root": "greyhaven.ambient.rodent",
+        "scale": 0.072222,
+        "turnDegrees": 0,
+        "walkTravel": 0
+      }
+    }
+  }
+}

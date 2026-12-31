@@ -24,7 +24,7 @@ def main():
     for binary in binaries:
         shutil.copy2(binary, destination / binary.name)
     if not args.without_optional_art:
-        shutil.copytree(root / "web/public/scenery/greyhaven.ambient-animals",
+        shutil.copytree(root / "web/public/kits/greyhaven.ambient-animals",
                         destination / "assets/ambient")
     print(destination)
 
