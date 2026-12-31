@@ -834,7 +834,10 @@ Part 3 (#1923) took Enter World's prepare into steps through render-engine's `Li
 | Prebuild idle slices: `buildSceneryScene` with `staticSceneVertices`, `Ground`, `BatchedScenery`, and the first compose round (grass `FieldStream`, `Ground`, the batched-scenery stream) | 160–340 ms | slicing inside each builder; a first stream update spread over the compose rounds (`Streamer::update_entry`, eager off) |
 | The selection screen's first frames: `getExtension` and first-use waits on the GPU process while its programs link | 200–480 ms | paced first uses (render-engine) |
 | `createLocalWorld` and scenery decoding (`decodeTerrain`, `occluders`), content building on the page (`ZoneContent::new`, `advanceHostedScenery`) | 110–170 ms | the content and scenery from the world-build worker in pieces |
-| The finish of a carried checkpoint (content changed since the save) builds the static world again twice, inside `carry_onto` | about 60–120 ms | carry onto the stepped build's world |
 
 Since then the page parses a model's motion JSON once (`ModelMotions`) and every unit presenter shares it. Each new
 presenter used to parse it twice in its first frame, 20–40 ms. The gain is not measured.
+
+The finish of a carried checkpoint (content changed since the save) no longer builds the static world twice: it restores
+onto a copy of the stepped build's world. Natively that took it from 56–71 ms to 35–38 ms on a busy machine; not
+measured in the browser.
