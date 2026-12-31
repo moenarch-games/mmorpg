@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 
 use mmorpg_core::StaticCollider;
 use mmorpg_greyhaven::greyhaven_vale::{self, brook, cave, ids, layout, shrine, terrain};
+use mmorpg_greyhaven::terrain_zone::TerrainZone;
 use serde::Deserialize;
 
 use crate::{Biome, Scenery, is_dressing};
@@ -162,6 +163,25 @@ pub fn locks_ground(collider: &StaticCollider) -> bool {
 /// [`lock`] bits, 0 where a painted height may move the ground.
 #[must_use]
 pub fn lock_reasons(scenery: &Scenery, window: SampleWindow) -> Vec<u8> {
+    zone_lock_reasons(TerrainZone::Greyhaven, scenery, window)
+}
+
+/// A terrain zone's colliders as placements ([`greyhaven_vale::placements`] for Greyhaven's
+/// structures that collide as they are drawn; another zone's colliders are their placements).
+#[must_use]
+pub fn placements(zone: TerrainZone, colliders: &[StaticCollider]) -> Vec<StaticCollider> {
+    match zone {
+        TerrainZone::Greyhaven => greyhaven_vale::placements(colliders),
+        TerrainZone::Isendale => colliders.to_vec(),
+    }
+}
+
+/// [`lock_reasons`] for any terrain zone (#2088), over `scenery`, that zone's: Greyhaven's
+/// Outpost, brook, shrine and cave lock only Greyhaven; open water and the zone's own
+/// structures, trunks and boulders lock every zone.
+#[must_use]
+pub fn zone_lock_reasons(zone: TerrainZone, scenery: &Scenery, window: SampleWindow) -> Vec<u8> {
+    let greyhaven = zone == TerrainZone::Greyhaven;
     let (columns, rows) = (window.columns, window.rows);
     let mut locked = Vec::with_capacity(
         usize::try_from(columns * rows).expect("a window of samples is not negative"),
@@ -170,10 +190,10 @@ pub fn lock_reasons(scenery: &Scenery, window: SampleWindow) -> Vec<u8> {
         for column in 0..columns {
             let [x, z] = window.position(column, row);
             let reasons = [
-                (layout::REGION.contains(x, z), lock::OUTPOST),
-                (brook::wet_ground(x, z), lock::BROOK),
-                (shrine::flattens(x, z), lock::SHRINE),
-                (cave::GREYFANG.flattens(x, z), lock::CAVE),
+                (greyhaven && layout::REGION.contains(x, z), lock::OUTPOST),
+                (greyhaven && brook::wet_ground(x, z), lock::BROOK),
+                (greyhaven && shrine::flattens(x, z), lock::SHRINE),
+                (greyhaven && cave::GREYFANG.flattens(x, z), lock::CAVE),
                 (
                     scenery.water_distance_within([x, z], WATER_LOCK_UNITS) < WATER_LOCK_UNITS,
                     lock::WATER,
@@ -189,12 +209,16 @@ pub fn lock_reasons(scenery: &Scenery, window: SampleWindow) -> Vec<u8> {
     }
     // The base colliders: the Outpost layout's own overrides stand on already-locked ground.
     // The structures that collide as they are drawn (#683) lock the ground at their placements.
-    let definition = greyhaven_vale::base_definition();
-    for collider in &greyhaven_vale::placements(definition.colliders()) {
+    let colliders = if greyhaven {
+        greyhaven_vale::base_definition().colliders().to_vec()
+    } else {
+        zone.content().definition().colliders().to_vec()
+    };
+    for collider in &placements(zone, &colliders) {
         if !locks_ground(collider) {
             continue;
         }
-        let reason = if greyhaven_vale::design::region_body(collider).is_some() {
+        let reason = if zone.land().region_body(collider).is_some() {
             lock::REGION_BODY
         } else {
             lock::STRUCTURE
