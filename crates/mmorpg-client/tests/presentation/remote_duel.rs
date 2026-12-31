@@ -1,10 +1,9 @@
 //! Replay an actual zone's two player projections through the native sampler.
-//! The duel is fought by the earlier combat, whose swings a client winds up from their events; a
-//! fresh fighter arrives posed.
 use mmorpg_client::{camera::OrbitCamera, presentation::Presentation};
 use mmorpg_client_model::prediction::OwnBodyPose;
 use mmorpg_core::{
-    EntityRef, PlayerCombatPolicy, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation, ZoneSnapshot,
+    EntityRef, FightAim, PlayerCombatPolicy, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
+    ZoneSnapshot,
 };
 use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_protocol::{decode_snapshot, encode_snapshot};
@@ -49,6 +48,7 @@ fn duel(arena: Arc<mmorpg_core::ZoneContent>) -> ZoneSimulation {
 fn packet(snapshot: &ZoneSnapshot) -> ZoneSnapshot {
     let decoded = decode_snapshot(&encode_snapshot(snapshot).unwrap()).unwrap();
     assert_eq!(decoded.events, snapshot.events);
+    assert_eq!(decoded.fight_poses, snapshot.fight_poses);
     assert_eq!(decoded.cooldowns, snapshot.cooldowns);
     assert_eq!(decoded.viewer.health, snapshot.viewer.health);
     decoded
@@ -56,14 +56,19 @@ fn packet(snapshot: &ZoneSnapshot) -> ZoneSnapshot {
 
 #[test]
 fn delayed_swing_and_duplicate_packets_leave_the_zone_in_charge() {
-    mmorpg_greyhaven::install();
+    replay(Arc::unwrap_or_clone(greyhaven_vale::content()).without_fight_rules());
+}
+
+#[test]
+fn delayed_fight_poses_and_duplicate_packets_leave_the_zone_in_charge() {
+    replay(Arc::unwrap_or_clone(greyhaven_vale::content()));
+}
+
+fn replay(content: mmorpg_core::ZoneContent) {
     let now = Instant::now();
     let mut scenery = mmorpg_scenery::greyhaven_vale_scenery();
-    let arena = Arc::new(
-        Arc::unwrap_or_clone(greyhaven_vale::content())
-            .without_fight_rules()
-            .with_player_combat(PlayerCombatPolicy::FreeForAll),
-    );
+    let fresh = content.fight_rules().is_some();
+    let arena = Arc::new(content.with_player_combat(PlayerCombatPolicy::FreeForAll));
     let mut zone = duel(arena.clone());
     // The test arena uses the Vale's original terrain with PvP enabled.
     scenery.content_revision = arena.revision();
@@ -90,17 +95,24 @@ fn delayed_swing_and_duplicate_packets_leave_the_zone_in_charge() {
     };
     let rest = blade(&client);
     let mut moved = false;
-    zone.apply_command(1, 2, ZoneCommand::SelectTarget(Some(victim)))
-        .unwrap();
-    zone.apply_command(
-        1,
-        3,
-        ZoneCommand::Swing {
-            facing: 16_384,
-            aim: None,
-        },
-    )
-    .unwrap();
+    let aim = FightAim {
+        yaw: 16_384,
+        pitch: 0,
+    };
+    let commands = if fresh {
+        aim.basic_attack()
+    } else {
+        [
+            ZoneCommand::SelectTarget(Some(victim)),
+            ZoneCommand::Swing {
+                facing: aim.yaw,
+                aim: None,
+            },
+        ]
+    };
+    for (sequence, command) in (2..).zip(commands) {
+        zone.apply_command(1, sequence, command).unwrap();
+    }
     let mut hits = vec![];
     let mut began = false;
     for tick in 1..=48_u32 {
@@ -108,9 +120,16 @@ fn delayed_swing_and_duplicate_packets_leave_the_zone_in_charge() {
         let authority = zone.snapshot_for_player(2).unwrap();
         let projected = packet(&authority);
         let at = now + Duration::from_millis(u64::from(tick) * 17 + if tick >= 8 { 65 } else { 0 });
+        began |= fresh
+            && projected
+                .fight_poses
+                .iter()
+                .any(|pose| EntityRef::Player(pose.player) == attacker && !pose.at_rest);
         for (index, event) in projected.events.iter().enumerate() {
             match event {
-                ZoneEvent::StrikeBegan { source, .. } if *source == attacker => began = true,
+                ZoneEvent::StrikeBegan { source, .. } if !fresh && *source == attacker => {
+                    began = true
+                }
                 ZoneEvent::DamageTaken {
                     source,
                     target,
