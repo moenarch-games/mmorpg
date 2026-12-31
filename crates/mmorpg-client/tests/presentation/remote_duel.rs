@@ -56,13 +56,19 @@ fn packet(snapshot: &ZoneSnapshot) -> ZoneSnapshot {
 
 #[test]
 fn delayed_swing_and_duplicate_packets_leave_the_zone_in_charge() {
-    mmorpg_greyhaven::install();
+    replay(Arc::unwrap_or_clone(greyhaven_vale::content()).without_fight_rules());
+}
+
+#[test]
+fn delayed_fight_poses_and_duplicate_packets_leave_the_zone_in_charge() {
+    replay(Arc::unwrap_or_clone(greyhaven_vale::content()));
+}
+
+fn replay(content: mmorpg_core::ZoneContent) {
     let now = Instant::now();
     let mut scenery = mmorpg_scenery::greyhaven_vale_scenery();
-    let arena = Arc::new(
-        Arc::unwrap_or_clone(greyhaven_vale::content())
-            .with_player_combat(PlayerCombatPolicy::FreeForAll),
-    );
+    let fresh = content.fight_rules().is_some();
+    let arena = Arc::new(content.with_player_combat(PlayerCombatPolicy::FreeForAll));
     let mut zone = duel(arena.clone());
     // The test arena uses the Vale's original terrain with PvP enabled.
     scenery.content_revision = arena.revision();
@@ -93,7 +99,18 @@ fn delayed_swing_and_duplicate_packets_leave_the_zone_in_charge() {
         yaw: 16_384,
         pitch: 0,
     };
-    for (sequence, command) in (2..).zip(aim.basic_attack()) {
+    let commands = if fresh {
+        aim.basic_attack()
+    } else {
+        [
+            ZoneCommand::SelectTarget(Some(victim)),
+            ZoneCommand::Swing {
+                facing: aim.yaw,
+                aim: None,
+            },
+        ]
+    };
+    for (sequence, command) in (2..).zip(commands) {
         zone.apply_command(1, sequence, command).unwrap();
     }
     let mut hits = vec![];
@@ -103,12 +120,16 @@ fn delayed_swing_and_duplicate_packets_leave_the_zone_in_charge() {
         let authority = zone.snapshot_for_player(2).unwrap();
         let projected = packet(&authority);
         let at = now + Duration::from_millis(u64::from(tick) * 17 + if tick >= 8 { 65 } else { 0 });
-        began |= projected
-            .fight_poses
-            .iter()
-            .any(|pose| EntityRef::Player(pose.player) == attacker && !pose.at_rest);
+        began |= fresh
+            && projected
+                .fight_poses
+                .iter()
+                .any(|pose| EntityRef::Player(pose.player) == attacker && !pose.at_rest);
         for (index, event) in projected.events.iter().enumerate() {
             match event {
+                ZoneEvent::StrikeBegan { source, .. } if !fresh && *source == attacker => {
+                    began = true
+                }
                 ZoneEvent::DamageTaken {
                     source,
                     target,
