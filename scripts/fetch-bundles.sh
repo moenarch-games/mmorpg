@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Downloads the asset-tooling bundles the clients draw, each listed once in scripts/bundles.json
+# Downloads the release bundles the clients draw, each listed once in scripts/bundles.json
 # (#1619) with its release, archive and directory under web/public/, where the browser serves it
 # and the native client build embeds it. The directories are ignored build input, never committed.
 # A bundle in scripts/bundles.pin.json comes from the build pinned there: its tar, or each of its
@@ -14,32 +14,37 @@ set -euo pipefail
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 MANIFEST="${ROOT_DIR}/scripts/bundles.json"
 PINS="${ROOT_DIR}/scripts/bundles.pin.json"
-# One "<kind> <release> <dest> [<archive> [<sha256>]]" line per bundle, in manifest order, after the
-# repository's "repository <owner/name>" line; kind is files, rolling, pinned or pinned-files, whose
+# One "<kind> <repository> <release> <dest> [<archive> [<sha256>]]" line per bundle, in manifest order; the
+# repository is the bundle's own or, without one, the manifest's; kind is files, rolling, pinned or pinned-files, whose
 # release is the pinned version's tag and whose archive is SHA256SUMS. python3 reads the JSON because jq is not on every machine, and checks each
 # entry as it goes.
 read_manifest() {
   python3 -I -c 'import json, re, sys
 manifest = json.load(open(sys.argv[1]))
 word = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-repository = manifest["repository"]
-if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", repository):
-    sys.exit(f"bundles.json: unexpected repository {repository!r}")
-print("repository", repository)
+repositories = {}
+for bundle in manifest["bundles"]:
+    release, repository = bundle["release"], bundle.get("repository", manifest["repository"])
+    if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", repository):
+        sys.exit(f"bundles.json: unexpected repository {repository!r}")
+    if repositories.setdefault(release, repository) != repository:
+        sys.exit(f"bundles.json: {release} is in two repositories")
 pins = {}
 for pin in json.load(open(sys.argv[2]))["pins"]:
     kind, file = ("files", r"(SHA256SUMS)") if "filesUrl" in pin else ("tar", r"([A-Za-z0-9._-]+)\.tar")
     if set(pin) != {"release", f"{kind}Url", f"{kind}Sha256"}:
         sys.exit(f"bundles.pin.json: unexpected pin {pin!r}")
     release, url, digest = pin["release"], pin[f"{kind}Url"], pin[f"{kind}Sha256"]
+    repository = repositories.get(release, manifest["repository"])
     found = re.fullmatch(rf"https://github\.com/{re.escape(repository)}/releases/download/({re.escape(release)}-v[0-9]+)/{file}", url)
     if not found or not re.fullmatch(r"[0-9a-f]{64}", digest) or release in pins:
         sys.exit(f"bundles.pin.json: unexpected pin {pin!r}")
     pins[release] = (kind, *found.groups(), digest)
 names = set()
 for bundle in manifest["bundles"]:
-    unknown = set(bundle) - {"dest", "release", "archive", "native", "about"}
+    unknown = set(bundle) - {"dest", "repository", "release", "archive", "native", "about"}
     dest, release, archive = bundle["dest"], bundle["release"], bundle.get("archive")
+    repository = repositories[release]
     parts = dest.split("/")
     if unknown or not all(word.fullmatch(part) for part in parts) or not word.fullmatch(release):
         sys.exit(f"bundles.json: unexpected bundle {bundle!r}")
@@ -53,24 +58,21 @@ for bundle in manifest["bundles"]:
         if kind == "files":
             if archive is not None:
                 sys.exit(f"bundles.pin.json: {release} pins its files, but bundles.json names its archive ({archive})")
-            print("pinned-files", tag, dest, pinned, digest)
+            print("pinned-files", repository, tag, dest, pinned, digest)
             continue
         if pinned != archive:
             sys.exit(f"bundles.pin.json: {release} pins {pinned}.tar, not the archive bundles.json names ({archive})")
-        print("pinned", tag, dest, archive, digest)
+        print("pinned", repository, tag, dest, archive, digest)
     elif archive is None:
-        print("files", release, dest)
+        print("files", repository, release, dest)
     else:
-        print("rolling", release, dest, archive)
+        print("rolling", repository, release, dest, archive)
 if pins:
     sys.exit(f"bundles.pin.json: bundles.json lists no {sorted(pins)}")' "${MANIFEST}" "${PINS}"
 }
 # A command substitution, so a manifest error stops the script before any download.
 MANIFEST_LINES="$(read_manifest)"
 mapfile -t BUNDLES <<< "${MANIFEST_LINES}"
-REPOSITORY="${BUNDLES[0]#repository }"
-BUNDLES=("${BUNDLES[@]:1}")
-RELEASES="https://github.com/${REPOSITORY}/releases/download"
 IDENTITY="${1:-}"
 case "${IDENTITY}" in
   "" | --identity | --live) ;;
@@ -84,13 +86,16 @@ CURL_RETRY=(--retry 5 --retry-delay 5 --retry-connrefused)
 # shellcheck source=scripts/lib/github-release.sh
 source "${ROOT_DIR}/scripts/lib/github-release.sh"
 
+# The repository whose releases the functions below read, set for each bundle.
+REPOSITORY=""
+
 # Downloads release `tag`'s asset `file` to `out`: from the public URL first, which the REST API's
 # rate limit does not count, and through the REST API with a token when that fails. CI's token
 # shares one hourly limit across the repository's jobs, and a file-by-file release holds hundreds
 # of files, so downloading every file through the API exhausted it (#1412).
 download_asset() {
   local tag="$1" file="$2" out="$3" max_time="$4" work="$5"
-  if curl -fsSL "${CURL_RETRY[@]}" --max-time "${max_time}" -o "${out}" "${RELEASES}/${tag}/${file}"; then
+  if curl -fsSL "${CURL_RETRY[@]}" --max-time "${max_time}" -o "${out}" "https://github.com/${REPOSITORY}/releases/download/${tag}/${file}"; then
     return 0
   fi
   [[ -n "${GITHUB_RELEASE_TOKEN}" ]] || return 1
@@ -344,7 +349,7 @@ live_checksum() {
 
 if [[ "${IDENTITY}" == --live ]]; then
   for bundle in "${BUNDLES[@]}"; do
-    read -r kind release dest archive _ <<< "${bundle}"
+    read -r kind REPOSITORY release dest archive _ <<< "${bundle}"
     case "${kind}" in
       files) fetch_rolling_files "${release}" "${dest}" ;;
       rolling) live_checksum "${release}" "${archive}" "${dest}" ;;
@@ -354,7 +359,7 @@ if [[ "${IDENTITY}" == --live ]]; then
 fi
 
 for bundle in "${BUNDLES[@]}"; do
-  read -r kind release dest archive digest <<< "${bundle}"
+  read -r kind REPOSITORY release dest archive digest <<< "${bundle}"
   case "${kind}" in
     files) fetch_rolling_files "${release}" "${dest}" ;;
     rolling) fetch_rolling "${release}" "${archive}" "${dest}" ;;
