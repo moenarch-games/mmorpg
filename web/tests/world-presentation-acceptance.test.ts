@@ -58,6 +58,16 @@ describe("shared renderer adoption", () => {
     picker.reset();
   });
 
+  test("a body beside the eye takes no click anywhere on the screen", () => {
+    // Its centre is just in front of the eye and its far side behind it, as Weaver Lysa Reed stands to the first view.
+    const beside: RendererSceneNode = { ...body, id: "unit-npc-72-body", transform: { translation: [6, 1, 9.7] } };
+    const picker = new WorldPicking();
+    for (const [x, y] of [[0, 0], [0.5, -0.5], [-0.6, 0.4], [0.9, 0]] as const) {
+      expect(picker.pick(new THREE.Vector2(x, y), camera, [], [beside], [], [], [], new Set(), { width: 800, height: 800 })).toBeNull();
+    }
+    picker.reset();
+  });
+
   test("direct hits beat nearby proxies; imported models and doors also have assisted hitboxes", () => {
     const nearby: RendererSceneNode = { ...body, id: "unit-npc-2-body", transform: { translation: [0.55, 1, 5] } };
     const viewport = { width: 800, height: 800 };
