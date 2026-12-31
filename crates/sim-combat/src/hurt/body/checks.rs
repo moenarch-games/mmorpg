@@ -163,8 +163,9 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Toad", "run", "hurt.p95"),
     ("Toad", "run", "hurt.max"),
     ("Toad", "run", "hurt.outside"),
-    // On the toad of asset-tooling #1299 a hind-leg capsule stands 57 to 59 % outside the mesh
-    // in every pose, where one did only in the run before. Its leg chain is not refitted yet.
+    // The toad's hind foot is a flat web 9 cm across on the ground (#1977): a capsule wide enough
+    // for its toes stands half above and below it, 57 to 65 % outside the mesh, and most of that
+    // is in the ground. No other leg volume is past 17 % standing or walking.
     ("Toad", "idle", "hurt.outside"),
     ("Toad", "walk", "hurt.outside"),
     ("Toad", "bite-quick", "hurt.outside"),
