@@ -1,13 +1,13 @@
 {
-  "note": "Native review poses in Isendale (zone 2, #2088, #2096), metres in the zone frame, y above Tarnwick's bench: scripts/smoke-native.py --review-shots DIR --review-poses docs/reviews/isendale-ground/poses.json",
+  "note": "Native review poses in Isendale (zone 2, #2088, #2096, #2102), metres in the zone frame, y above Tarnwick's bench: scripts/smoke-native.py --review-shots DIR --review-poses docs/reviews/isendale-ground/poses.json",
   "zone": 2,
   "size": [1440, 900],
   "poses": [
     {
       "name": "tarn-bench",
-      "note": "Tarnwick's bench from its western edge at eye height, looking east over Isen Tarn",
-      "eye": [-225, 1.7, 345],
-      "target": [60, -4, 230],
+      "note": "Eye height at the eastern edge of Tarnwick's clearing, looking east over Isen Tarn (#2102: nearer the shore, so the water shows over the bench's edge)",
+      "eye": [-84, 1.7, 296],
+      "target": [60, -5, 228],
       "hour": 11
     },
     {
