@@ -1,0 +1,763 @@
+{
+  "release": "greyhaven-farm-animals",
+  "recipe": {
+    "script": "adapters/blender/farm_animals.py",
+    "sha256": "9c076caf3dfccb5021a98af54a115ab38a7ff70e7866852785447077867872ff",
+    "blenderVersion": "5.3.0"
+  },
+  "animals": {
+    "cow": {
+      "key": "greyhaven.farm.cow",
+      "catalogSource": "quaternius.ultimate-animated-animals-cow-glb",
+      "license": "CC0-1.0",
+      "source": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "23f82a318dd3c05f94b8c4d377752a33d4dabefd244f6f4548102aee36be183e",
+        "byteLength": 643984,
+        "metadata": {
+          "catalog": {
+            "id": "quaternius.ultimate-animated-animals-cow-glb",
+            "license": {
+              "evidenceUrl": "https://quaternius.com/packs/ultimateanimatedanimals.html",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {
+              "distributionMirror": "github.com/trebeljahr/quaternius-showcase (byte copy of the CC0 pack GLB; official download is a rate-limited Google Drive folder)",
+              "purpose": "Rigged cow with Idle, Walk and Eating clips for Greyhaven farm animals (#659)"
+            },
+            "provider": "quaternius",
+            "source": {
+              "byteLength": 643984,
+              "path": "public/glb/animals_pack/Cow.glb",
+              "revision": "478a184d29af65637ba335ea3127995066fe11b6",
+              "sha256": "23f82a318dd3c05f94b8c4d377752a33d4dabefd244f6f4548102aee36be183e",
+              "upstreamId": "ultimate-animated-animals/Cow",
+              "url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/478a184d29af65637ba335ea3127995066fe11b6/public/glb/animals_pack/Cow.glb"
+            },
+            "tags": [
+              "animal",
+              "animated",
+              "greyhaven-farm-animals"
+            ],
+            "title": "Ultimate Animated Animals — Cow (GLB)"
+          }
+        }
+      },
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "66f083c5b4a701cb4afdb93b8060dac44ec9c79c6571ec0ec7036324b2e072a5",
+        "byteLength": 838332,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "8f936744f496196cf43c93376f0313b7bb5d098dca35e78ab32c827bce18e5dd",
+        "byteLength": 823332,
+        "metadata": {
+          "coordinateSystem": "right-handed-y-up",
+          "operation": "scene.import.gltf",
+          "operationVersion": "2",
+          "profile": "gltf-core-production-v1",
+          "resourceSha256s": [],
+          "sourceSha256": "66f083c5b4a701cb4afdb93b8060dac44ec9c79c6571ec0ec7036324b2e072a5",
+          "unit": "meter"
+        }
+      },
+      "observations": {
+        "animal": "cow",
+        "armature": "AnimalArmature",
+        "clips": {
+          "Eat": {
+            "fps": 24,
+            "frames": [
+              0,
+              144
+            ]
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              80
+            ]
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              28
+            ]
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.39069,
+            1.55,
+            1.36306
+          ],
+          "min": [
+            -0.39069,
+            0,
+            -1.36306
+          ]
+        },
+        "joints": 42,
+        "materials": [
+          "Eye_Black",
+          "Eye_White",
+          "Hooves",
+          "Horns",
+          "Main",
+          "Main_Light",
+          "Muzzle"
+        ],
+        "meshes": [
+          "Cow"
+        ],
+        "recipe": "farm-animals-v1",
+        "root": "greyhaven.farm.cow",
+        "scale": 0.337936,
+        "turnDegrees": 0,
+        "walkTravel": 0
+      }
+    },
+    "horse": {
+      "key": "greyhaven.farm.horse",
+      "catalogSource": "quaternius.ultimate-animated-animals-horse-glb",
+      "license": "CC0-1.0",
+      "source": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "fbddb2c97179eca896ec69c985cd9cc74540484510776c400df64e088e9f2414",
+        "byteLength": 682356,
+        "metadata": {
+          "catalog": {
+            "id": "quaternius.ultimate-animated-animals-horse-glb",
+            "license": {
+              "evidenceUrl": "https://quaternius.com/packs/ultimateanimatedanimals.html",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {
+              "distributionMirror": "github.com/trebeljahr/quaternius-showcase (byte copy of the CC0 pack GLB; official download is a rate-limited Google Drive folder)",
+              "purpose": "Rigged horse with Idle, Walk and Eating clips for Greyhaven farm animals (#659)"
+            },
+            "provider": "quaternius",
+            "source": {
+              "byteLength": 682356,
+              "path": "public/glb/animals_pack/Horse.glb",
+              "revision": "478a184d29af65637ba335ea3127995066fe11b6",
+              "sha256": "fbddb2c97179eca896ec69c985cd9cc74540484510776c400df64e088e9f2414",
+              "upstreamId": "ultimate-animated-animals/Horse",
+              "url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/478a184d29af65637ba335ea3127995066fe11b6/public/glb/animals_pack/Horse.glb"
+            },
+            "tags": [
+              "animal",
+              "animated",
+              "greyhaven-farm-animals"
+            ],
+            "title": "Ultimate Animated Animals — Horse (GLB)"
+          }
+        }
+      },
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "a5f277f703c36c475a93ded7c445cc0e0fc0d14afbab34d053e7139a797242ac",
+        "byteLength": 891044,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "422c23c879d69aea15a19aad8eb165b00f7eeb883985f8bf03310d73a13dae4e",
+        "byteLength": 873896,
+        "metadata": {
+          "coordinateSystem": "right-handed-y-up",
+          "operation": "scene.import.gltf",
+          "operationVersion": "2",
+          "profile": "gltf-core-production-v1",
+          "resourceSha256s": [],
+          "sourceSha256": "a5f277f703c36c475a93ded7c445cc0e0fc0d14afbab34d053e7139a797242ac",
+          "unit": "meter"
+        }
+      },
+      "observations": {
+        "animal": "horse",
+        "armature": "AnimalArmature",
+        "clips": {
+          "Eat": {
+            "fps": 24,
+            "frames": [
+              0,
+              144
+            ]
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              80
+            ]
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              28
+            ]
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.26333,
+            1.8,
+            1.05899
+          ],
+          "min": [
+            -0.26333,
+            0,
+            -1.05899
+          ]
+        },
+        "joints": 50,
+        "materials": [
+          "Eye_Black",
+          "Eye_White",
+          "Hair",
+          "Hooves",
+          "Main",
+          "Main_Dark",
+          "Main_Light",
+          "Muzzle"
+        ],
+        "meshes": [
+          "Horse"
+        ],
+        "recipe": "farm-animals-v1",
+        "root": "greyhaven.farm.horse",
+        "scale": 0.373138,
+        "turnDegrees": 0,
+        "walkTravel": 0
+      }
+    },
+    "donkey": {
+      "key": "greyhaven.farm.donkey",
+      "catalogSource": "quaternius.ultimate-animated-animals-donkey-glb",
+      "license": "CC0-1.0",
+      "source": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "79cbb14d88a2ca416a858f72dbca81e4280d62e00245116deec28902a08d5cd3",
+        "byteLength": 667168,
+        "metadata": {
+          "catalog": {
+            "id": "quaternius.ultimate-animated-animals-donkey-glb",
+            "license": {
+              "evidenceUrl": "https://quaternius.com/packs/ultimateanimatedanimals.html",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {
+              "distributionMirror": "github.com/trebeljahr/quaternius-showcase (byte copy of the CC0 pack GLB; official download is a rate-limited Google Drive folder)",
+              "purpose": "Rigged donkey with Idle, Walk and Eating clips for Greyhaven farm animals (#659)"
+            },
+            "provider": "quaternius",
+            "source": {
+              "byteLength": 667168,
+              "path": "public/glb/animals_pack/Donkey.glb",
+              "revision": "478a184d29af65637ba335ea3127995066fe11b6",
+              "sha256": "79cbb14d88a2ca416a858f72dbca81e4280d62e00245116deec28902a08d5cd3",
+              "upstreamId": "ultimate-animated-animals/Donkey",
+              "url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/478a184d29af65637ba335ea3127995066fe11b6/public/glb/animals_pack/Donkey.glb"
+            },
+            "tags": [
+              "animal",
+              "animated",
+              "greyhaven-farm-animals"
+            ],
+            "title": "Ultimate Animated Animals — Donkey (GLB)"
+          }
+        }
+      },
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "1b6806b3b9286e7d8a9459e6911daa06f597e726833c83a66a990503db834369",
+        "byteLength": 882484,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "598b4b738c05c56c408f07d4e3c478113810be4057335eeb2c3ea9d55dc9717a",
+        "byteLength": 864692,
+        "metadata": {
+          "coordinateSystem": "right-handed-y-up",
+          "operation": "scene.import.gltf",
+          "operationVersion": "2",
+          "profile": "gltf-core-production-v1",
+          "resourceSha256s": [],
+          "sourceSha256": "1b6806b3b9286e7d8a9459e6911daa06f597e726833c83a66a990503db834369",
+          "unit": "meter"
+        }
+      },
+      "observations": {
+        "animal": "donkey",
+        "armature": "AnimalArmature",
+        "clips": {
+          "Eat": {
+            "fps": 24,
+            "frames": [
+              0,
+              144
+            ]
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              80
+            ]
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              28
+            ]
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.20641,
+            1.4,
+            0.83354
+          ],
+          "min": [
+            -0.20641,
+            0,
+            -0.83354
+          ]
+        },
+        "joints": 50,
+        "materials": [
+          "Eye_Dark",
+          "Eye_White",
+          "Hair",
+          "Hooves",
+          "Main",
+          "Main_Dark",
+          "Main_Light",
+          "Muzzle"
+        ],
+        "meshes": [
+          "Donkey"
+        ],
+        "recipe": "farm-animals-v1",
+        "root": "greyhaven.farm.donkey",
+        "scale": 0.354091,
+        "turnDegrees": 0,
+        "walkTravel": 0
+      }
+    },
+    "pig": {
+      "key": "greyhaven.farm.pig",
+      "catalogSource": "quaternius.farm-animals-pig-blend",
+      "license": "CC0-1.0",
+      "source": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "application/x-blender",
+        "sha256": "8aec801123f31ca475000c738287dcd075dda6be4c5650c03b5657d801a847ef",
+        "byteLength": 904380,
+        "metadata": {
+          "catalog": {
+            "id": "quaternius.farm-animals-pig-blend",
+            "license": {
+              "evidenceUrl": "https://quaternius.com/packs/farmanimal.html",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {
+              "distributionMirror": "github.com/tilakpatell/tilakverse-assets quaternius/farm-animals (copy of the CC0 pack with its License.txt; official download is a rate-limited Google Drive folder)",
+              "purpose": "Rigged pig with Idle and Walk actions for Greyhaven farm animals (#659)"
+            },
+            "provider": "quaternius",
+            "source": {
+              "byteLength": 904380,
+              "path": "quaternius/farm-animals/Blends/Pig.blend",
+              "revision": "85064399bbdacc0e8cc50807179490314bc4ff1c",
+              "sha256": "8aec801123f31ca475000c738287dcd075dda6be4c5650c03b5657d801a847ef",
+              "upstreamId": "farm-animals/Pig",
+              "url": "https://raw.githubusercontent.com/tilakpatell/tilakverse-assets/85064399bbdacc0e8cc50807179490314bc4ff1c/quaternius/farm-animals/Blends/Pig.blend"
+            },
+            "tags": [
+              "animal",
+              "animated",
+              "greyhaven-farm-animals"
+            ],
+            "title": "Farm Animals — Pig (.blend)"
+          }
+        }
+      },
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "56cbbdd50121054c9c52567ea1f14652d7506ffb873244a5559cc1d90f52888c",
+        "byteLength": 286828,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "ce45f8d8a097346aaf1f3352557c2d52841835726b5fc09ba79379f5f7c7d544",
+        "byteLength": 281600,
+        "metadata": {
+          "coordinateSystem": "right-handed-y-up",
+          "operation": "scene.import.gltf",
+          "operationVersion": "2",
+          "profile": "gltf-core-production-v1",
+          "resourceSha256s": [],
+          "sourceSha256": "56cbbdd50121054c9c52567ea1f14652d7506ffb873244a5559cc1d90f52888c",
+          "unit": "meter"
+        }
+      },
+      "observations": {
+        "animal": "pig",
+        "armature": "Armature",
+        "clips": {
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              150
+            ]
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              64
+            ]
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.25198,
+            0.7,
+            0.74556
+          ],
+          "min": [
+            -0.25198,
+            0,
+            -0.74556
+          ]
+        },
+        "joints": 24,
+        "materials": [
+          "Material.001",
+          "Material.003"
+        ],
+        "meshes": [
+          "Pig"
+        ],
+        "recipe": "farm-animals-v1",
+        "root": "greyhaven.farm.pig",
+        "scale": 0.152543,
+        "turnDegrees": 0,
+        "walkTravel": 0
+      }
+    },
+    "sheep": {
+      "key": "greyhaven.farm.sheep",
+      "catalogSource": "quaternius.farm-animals-sheep-blend",
+      "license": "CC0-1.0",
+      "source": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "application/x-blender",
+        "sha256": "d4f137f393e5b3e5ba28af0977efbaef6e0ba7a6682e35b35f868f5caff47c7e",
+        "byteLength": 923936,
+        "metadata": {
+          "catalog": {
+            "id": "quaternius.farm-animals-sheep-blend",
+            "license": {
+              "evidenceUrl": "https://quaternius.com/packs/farmanimal.html",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {
+              "distributionMirror": "github.com/tilakpatell/tilakverse-assets quaternius/farm-animals (copy of the CC0 pack with its License.txt; official download is a rate-limited Google Drive folder)",
+              "purpose": "Rigged sheep with Idle and Walk actions for Greyhaven farm animals (#659)"
+            },
+            "provider": "quaternius",
+            "source": {
+              "byteLength": 923936,
+              "path": "quaternius/farm-animals/Blends/Sheep.blend",
+              "revision": "85064399bbdacc0e8cc50807179490314bc4ff1c",
+              "sha256": "d4f137f393e5b3e5ba28af0977efbaef6e0ba7a6682e35b35f868f5caff47c7e",
+              "upstreamId": "farm-animals/Sheep",
+              "url": "https://raw.githubusercontent.com/tilakpatell/tilakverse-assets/85064399bbdacc0e8cc50807179490314bc4ff1c/quaternius/farm-animals/Blends/Sheep.blend"
+            },
+            "tags": [
+              "animal",
+              "animated",
+              "greyhaven-farm-animals"
+            ],
+            "title": "Farm Animals — Sheep (.blend)"
+          }
+        }
+      },
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "befc5c428e562fec90e481b4eeb3eaac444e289c5755fa7f3b59cbd4a36bc2e0",
+        "byteLength": 331596,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "9e966ff36b3335cbe981c4220fa5ee02a661e1ae490bc14795007247baa79baa",
+        "byteLength": 326456,
+        "metadata": {
+          "coordinateSystem": "right-handed-y-up",
+          "operation": "scene.import.gltf",
+          "operationVersion": "2",
+          "profile": "gltf-core-production-v1",
+          "resourceSha256s": [],
+          "sourceSha256": "befc5c428e562fec90e481b4eeb3eaac444e289c5755fa7f3b59cbd4a36bc2e0",
+          "unit": "meter"
+        }
+      },
+      "observations": {
+        "animal": "sheep",
+        "armature": "Armature",
+        "clips": {
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              150
+            ]
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              64
+            ]
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.2549,
+            1,
+            0.67812
+          ],
+          "min": [
+            -0.2549,
+            0,
+            -0.67812
+          ]
+        },
+        "joints": 24,
+        "materials": [
+          "Black",
+          "White"
+        ],
+        "meshes": [
+          "Sheep"
+        ],
+        "recipe": "farm-animals-v1",
+        "root": "greyhaven.farm.sheep",
+        "scale": 0.229117,
+        "turnDegrees": 0,
+        "walkTravel": 0
+      }
+    },
+    "goat": {
+      "key": "greyhaven.farm.goat",
+      "catalogSource": null,
+      "license": "original",
+      "source": null,
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "13503a41b0fbea6c734133d7084518cc4096eb3da7c2a61a8487f3339f747874",
+        "byteLength": 202796,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "39de569304cff48ec410ec885b6ff00b8caf0ec98050ce204beedc7596d22066",
+        "byteLength": 198680,
+        "metadata": {
+          "coordinateSystem": "right-handed-y-up",
+          "operation": "scene.import.gltf",
+          "operationVersion": "2",
+          "profile": "gltf-core-production-v1",
+          "resourceSha256s": [],
+          "sourceSha256": "13503a41b0fbea6c734133d7084518cc4096eb3da7c2a61a8487f3339f747874",
+          "unit": "meter"
+        }
+      },
+      "observations": {
+        "animal": "goat",
+        "armature": "GoatArmature",
+        "clips": {
+          "Eat": {
+            "fps": 24,
+            "frames": [
+              0,
+              72
+            ]
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              96
+            ]
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              32
+            ]
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.16479,
+            0.95,
+            0.48848
+          ],
+          "min": [
+            -0.16479,
+            0,
+            -0.48848
+          ]
+        },
+        "joints": 12,
+        "materials": [
+          "Goat-coat",
+          "Goat-dark",
+          "Goat-horn",
+          "Goat-patch",
+          "Goat-pink"
+        ],
+        "meshes": [
+          "Goat"
+        ],
+        "recipe": "farm-animals-v1",
+        "root": "greyhaven.farm.goat",
+        "scale": 0.915527,
+        "turnDegrees": -90,
+        "walkTravel": 0
+      }
+    },
+    "chicken": {
+      "key": "greyhaven.farm.chicken",
+      "catalogSource": null,
+      "license": "original",
+      "source": null,
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "5789da40965ae1bd09ab2cc0615d6dd7a90a1b90566df38fa402d28e61cf3ad7",
+        "byteLength": 130652,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "335c1eca00012c29032174162b8bfa7d9a25606aad3259c7e59d36b7d876f8b2",
+        "byteLength": 127604,
+        "metadata": {
+          "coordinateSystem": "right-handed-y-up",
+          "operation": "scene.import.gltf",
+          "operationVersion": "2",
+          "profile": "gltf-core-production-v1",
+          "resourceSha256s": [],
+          "sourceSha256": "5789da40965ae1bd09ab2cc0615d6dd7a90a1b90566df38fa402d28e61cf3ad7",
+          "unit": "meter"
+        }
+      },
+      "observations": {
+        "animal": "chicken",
+        "armature": "ChickenArmature",
+        "clips": {
+          "Eat": {
+            "fps": 24,
+            "frames": [
+              0,
+              48
+            ]
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": [
+              0,
+              72
+            ]
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": [
+              0,
+              16
+            ]
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.11633,
+            0.45,
+            0.21855
+          ],
+          "min": [
+            -0.11633,
+            0,
+            -0.21855
+          ]
+        },
+        "joints": 7,
+        "materials": [
+          "Chicken-beak",
+          "Chicken-comb",
+          "Chicken-dark",
+          "Chicken-eye",
+          "Chicken-feather"
+        ],
+        "meshes": [
+          "Chicken"
+        ],
+        "recipe": "farm-animals-v1",
+        "root": "greyhaven.farm.chicken",
+        "scale": 0.979495,
+        "turnDegrees": -90,
+        "walkTravel": 0
+      }
+    }
+  }
+}

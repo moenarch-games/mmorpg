@@ -7,7 +7,7 @@ import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 if (!globalThis.ProgressEvent) Object.assign(globalThis, { ProgressEvent: class extends Event {} });
-const path = "public/scenery/greyhaven.wildlife/scenes/greyhaven.wild.wolf/default.gltf";
+const path = "public/kits/greyhaven.wildlife/scenes/greyhaven.wild.wolf/default.gltf";
 const source = JSON.parse(readFileSync(path, "utf8"));
 for (const buffer of source.buffers) {
   buffer.uri =

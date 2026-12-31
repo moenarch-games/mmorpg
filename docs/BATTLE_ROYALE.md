@@ -65,8 +65,8 @@ geometry.
   (0, −76) m, 16 × 32 slots 2 m apart) and the training targets. A hosted match runs
   `arena::content()` itself; the client refuses projections whose content revision is not
   `ArenaPresentation.contentRevision()`, i.e. that fortress's.
-- **Rendering** (#591): asset-tooling's rolling `fortress-kit` bundle
-  (`scripts/fetch-bundles.sh` → `web/public/scenery/fortress.kit`) draws the fortress in textured
+- **Rendering** (#591): this game's own `fortress-kit`
+  (`kits/fortress-kit.md`, `web/public/kits/fortress.kit`) draws the fortress in textured
   CC0 stone and timber. Its descriptor (`fortress-descriptor` on `fortress.kit.curtain-wall`) lists
   each piece's `origin`, `yawDegrees` and the arena bodies it dresses;
   `mmorpg_presentation::composition` keeps a piece only when every one of its bodies equals a body

@@ -1,0 +1,28 @@
+{
+  "recipe": {
+    "script": "adapters/blender/gatherables.py",
+    "sha256": "6d5daf396912a003a38b63c05641c15ec894db59dc37e6ef9a1718d06b3216d7",
+    "common": {
+      "script": "adapters/blender/kit_common.py",
+      "sha256": "073bff957d67bc536a9225d12b30d0ec3b54d30bab00c41d9a8ed5bb6035292a"
+    },
+    "blenderVersion": "5.3.0"
+  },
+  "release": "gatherables",
+  "descriptor": {
+    "schemaVersion": 1,
+    "kind": "gatherables-descriptor",
+    "mediaType": "application/json",
+    "sha256": "2c78194051335e8d7800cdf01cf67d1893a6c868add4925d1534db2bdd58be28",
+    "byteLength": 7084,
+    "metadata": {}
+  },
+  "icons": {
+    "schemaVersion": 1,
+    "kind": "gatherables-icons",
+    "mediaType": "application/json",
+    "sha256": "c6bc3157c6cd02cd9e3c82f9e1431eb9abf971021f2ce93569807ae258e54f74",
+    "byteLength": 126805,
+    "metadata": {}
+  }
+}

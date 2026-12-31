@@ -4845,7 +4845,7 @@ mod rolling_ranger_tests {
 
     #[test]
     fn ambient_animals_skin_their_idle_and_walk_at_the_contract_size() {
-        // Heights from asset-tooling docs/greyhaven-ambient-animals.md (#419).
+        // Heights from kits/greyhaven-ambient-animals.md (#419).
         for (key, height) in [
             ("greyhaven.ambient.cat", 0.45),
             ("greyhaven.ambient.dog", 0.65),
@@ -4854,7 +4854,7 @@ mod rolling_ranger_tests {
             let cat = (key == mmorpg_game_server::shared_assets::CAT).then(|| {
                 let catalogue = mmorpg_game_server::shared_assets::Catalogue::open(
                     &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join("../../web/public/scenery/greyhaven.ambient-animals"),
+                        .join("../../web/public/kits/greyhaven.ambient-animals"),
                     0,
                 )
                 .expect("installed cat");

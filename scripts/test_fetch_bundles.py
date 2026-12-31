@@ -71,9 +71,10 @@ class FetchBundles(unittest.TestCase):
         self.respond(f"{API}/tags/{tag}", json.dumps({"assets": assets}).encode())
 
     def fetch(
-        self, bundle: dict[str, str], token: str | None = TOKEN, pins: list[dict[str, str]] | None = None, args: tuple[str, ...] = ()
+        self, bundle: dict[str, str], token: str | None = TOKEN, pins: list[dict[str, str]] | None = None, args: tuple[str, ...] = (),
+        repository: str = REPOSITORY,
     ) -> subprocess.CompletedProcess[str]:
-        manifest = {"repository": REPOSITORY, "bundles": [bundle]}
+        manifest = {"repository": repository, "bundles": [bundle]}
         (self.root / "scripts/bundles.json").write_text(json.dumps(manifest))
         (self.root / "scripts/bundles.pin.json").write_text(json.dumps({"pins": pins or []}))
         env = {key: value for key, value in os.environ.items() if key not in ("GH_TOKEN", "GITHUB_TOKEN")}
@@ -120,6 +121,19 @@ class FetchBundles(unittest.TestCase):
         self.assertEqual(self.log.read_text(), "")
         self.assertEqual(self.fetch(KIT, pins=[self.pin(second, "demo-kit-v2")]).returncode, 0)
         self.assertEqual(manifest.read_bytes(), b'{"build": 2}')
+
+    def test_a_bundle_and_its_pin_come_from_the_repository_it_names(self) -> None:
+        tar = self.archive(b'{"build": 1}')
+        self.publish("demo-kit", {"export.ref.json": b"{}", "demo.tar": tar})
+        self.publish("demo-kit-v1", {"demo.tar": tar})
+        bundle = {"dest": "scenery/demo.kit", "release": "demo-kit", "archive": "demo", "repository": REPOSITORY}
+        for pins in ([], [self.pin(tar)]):
+            with self.subTest(pins=pins):
+                result = self.fetch(bundle, pins=pins, repository="someone/else")
+                self.assertEqual(result.returncode, 0, result.stderr)
+        del bundle["repository"]
+        result = self.fetch(bundle, pins=[self.pin(tar)], repository="someone/else")
+        self.assertIn("unexpected pin", result.stderr)
 
     def test_a_pinned_bundle_with_other_content_is_refused(self) -> None:
         self.publish("demo-kit-v1", {"demo.tar": self.archive(b'{"build": 2}')})

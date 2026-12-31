@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="frame" gradientUnits="userSpaceOnUse" x1="4" y1="0" x2="60" y2="64">
+      <stop offset="0" stop-color="#d8bf8a"/>
+      <stop offset="0.3" stop-color="#8d7347"/>
+      <stop offset="0.7" stop-color="#5a4628"/>
+      <stop offset="1" stop-color="#2e2213"/>
+    </linearGradient>
+    <linearGradient id="lip" gradientUnits="userSpaceOnUse" x1="8" y1="6" x2="56" y2="58">
+      <stop offset="0" stop-color="#1c140a"/>
+      <stop offset="0.5" stop-color="#4a3a21"/>
+      <stop offset="1" stop-color="#e6cd97"/>
+    </linearGradient>
+    <radialGradient id="field" gradientUnits="userSpaceOnUse" cx="32" cy="30" r="32">
+      <stop offset="0" stop-color="currentColor" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="currentColor" stop-opacity="0.04"/>
+    </radialGradient>
+    <linearGradient id="wood" gradientUnits="userSpaceOnUse" x1="10" y1="6" x2="54" y2="58">
+      <stop offset="0" stop-color="#c08a55"/>
+      <stop offset="0.5" stop-color="#7f522d"/>
+      <stop offset="1" stop-color="#3f2412"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="64" height="64" rx="8" fill="#120d08"/>
+  <rect x="1" y="1" width="62" height="62" rx="7" fill="url(#frame)"/>
+  <rect x="4" y="4" width="56" height="56" rx="5" fill="#14110e"/>
+  <rect x="4" y="4" width="56" height="56" rx="5" fill="url(#field)"/>
+  <rect x="4" y="4" width="56" height="56" rx="5" fill="none" stroke="url(#lip)" stroke-width="1.6"/>
+  <g transform="translate(5.7 5.7) scale(0.822)">
+    <path d="M32 3L20 9L8 10L11 20L8 31L13 38L15 47L25 52L32 61L39 52L49 47L51 38L56 31L53 20L56 10L44 9Z" fill="url(#wood)" stroke="#120d08" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M32 3L44 9L56 10L53 20L56 31L51 38L49 47L39 52L32 61Z" fill="#2a170b" fill-opacity="0.35"/>
+    <path d="M18 14V28L22 40M46 14V28L42 41M25 12L26 22M39 12L38 22M27 44L32 53L37 44" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M22 12V25L26 38M42 12V25L38 38" fill="none" stroke="#120d08" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.75"/>
+    <g transform="translate(17 11) scale(.47)">
+      <path d="M32 2C50 14 53 36 32 60C11 36 14 14 32 2Z" fill="#7fbf4a" stroke="#120d08" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M32 12V62M32 28L41 20M32 28L23 20M32 41L42 32M32 41L22 32" fill="none" stroke="#120d08" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.75"/>
+    </g>
+  </g>
+</svg>

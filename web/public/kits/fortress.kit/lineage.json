@@ -1,0 +1,1317 @@
+{
+  "recipe": {
+    "script": "adapters/blender/fortress.py",
+    "sha256": "fa9efb6ea1ea8502217d208232bb47ff745dac35e0d4b3c25c6e72ed55605a79",
+    "blenderVersion": "5.2.2"
+  },
+  "release": "fortress-kit",
+  "source": {
+    "repository": "moenarch-games/battle-royale",
+    "revision": "d633da2",
+    "module": "battle_royale_core::arena"
+  },
+  "textures": {
+    "wallColour": {
+      "schemaVersion": 1,
+      "kind": "texture",
+      "mediaType": "image/jpeg",
+      "sha256": "35615ed619b14ab8991205e887a24cadcf8edffdf15b36b153421604b9ba29ce",
+      "byteLength": 2382913,
+      "metadata": {
+        "catalog": {
+          "id": "poly-haven.broken-wall-diff-2k-jpg",
+          "license": {
+            "evidenceUrl": "https://polyhaven.com/a/broken_wall",
+            "spdx": "CC0-1.0"
+          },
+          "metadata": {
+            "purpose": "Color map of the grey rubble on the fortress wall faces (asset-tooling#459)",
+            "resolution": "2K"
+          },
+          "provider": "poly-haven",
+          "source": {
+            "byteLength": 2382913,
+            "path": "broken_wall_diff_2k.jpg",
+            "revision": "2k-jpg-diff",
+            "sha256": "35615ed619b14ab8991205e887a24cadcf8edffdf15b36b153421604b9ba29ce",
+            "upstreamId": "broken_wall",
+            "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/broken_wall/broken_wall_diff_2k.jpg"
+          },
+          "tags": [
+            "fortress-kit",
+            "texture"
+          ],
+          "title": "Broken Wall — 2K Color"
+        }
+      }
+    },
+    "wallNormal": {
+      "schemaVersion": 1,
+      "kind": "texture",
+      "mediaType": "image/jpeg",
+      "sha256": "ce7935ef7b418a7e20ade08311443deb0b30a0f77559879780bba2e2e07f5a44",
+      "byteLength": 3578159,
+      "metadata": {
+        "catalog": {
+          "id": "poly-haven.broken-wall-nor-gl-2k-jpg",
+          "license": {
+            "evidenceUrl": "https://polyhaven.com/a/broken_wall",
+            "spdx": "CC0-1.0"
+          },
+          "metadata": {
+            "purpose": "Normal (GL) map of the grey rubble on the fortress wall faces (asset-tooling#459)",
+            "resolution": "2K"
+          },
+          "provider": "poly-haven",
+          "source": {
+            "byteLength": 3578159,
+            "path": "broken_wall_nor_gl_2k.jpg",
+            "revision": "2k-jpg-nor-gl",
+            "sha256": "ce7935ef7b418a7e20ade08311443deb0b30a0f77559879780bba2e2e07f5a44",
+            "upstreamId": "broken_wall",
+            "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/broken_wall/broken_wall_nor_gl_2k.jpg"
+          },
+          "tags": [
+            "fortress-kit",
+            "texture"
+          ],
+          "title": "Broken Wall — 2K Normal (GL)"
+        }
+      }
+    },
+    "wallRoughness": {
+      "schemaVersion": 1,
+      "kind": "texture",
+      "mediaType": "image/jpeg",
+      "sha256": "3a729439f9ad59bbf702ddcef2dafd47d8ce51dbf05dd960f0a916755a8ebb35",
+      "byteLength": 1215009,
+      "metadata": {
+        "catalog": {
+          "id": "poly-haven.broken-wall-rough-2k-jpg",
+          "license": {
+            "evidenceUrl": "https://polyhaven.com/a/broken_wall",
+            "spdx": "CC0-1.0"
+          },
+          "metadata": {
+            "purpose": "Roughness map of the grey rubble on the fortress wall faces (asset-tooling#459)",
+            "resolution": "2K"
+          },
+          "provider": "poly-haven",
+          "source": {
+            "byteLength": 1215009,
+            "path": "broken_wall_rough_2k.jpg",
+            "revision": "2k-jpg-rough",
+            "sha256": "3a729439f9ad59bbf702ddcef2dafd47d8ce51dbf05dd960f0a916755a8ebb35",
+            "upstreamId": "broken_wall",
+            "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/broken_wall/broken_wall_rough_2k.jpg"
+          },
+          "tags": [
+            "fortress-kit",
+            "texture"
+          ],
+          "title": "Broken Wall — 2K Roughness"
+        }
+      }
+    },
+    "trimColour": {
+      "schemaVersion": 1,
+      "kind": "texture",
+      "mediaType": "image/jpeg",
+      "sha256": "a411d298f552c62f9cce4aab216f1cff06391955c5e0e187c6cfae446523a583",
+      "byteLength": 4623186,
+      "metadata": {
+        "catalog": {
+          "id": "poly-haven.japanese-stone-wall-diff-2k-jpg",
+          "license": {
+            "evidenceUrl": "https://polyhaven.com/a/japanese_stone_wall",
+            "spdx": "CC0-1.0"
+          },
+          "metadata": {
+            "purpose": "Color map of the ashlar dressings (plinths, string courses, quoins, voussoirs) of the fortress (asset-tooling#445)",
+            "resolution": "2K"
+          },
+          "provider": "poly-haven",
+          "source": {
+            "byteLength": 4623186,
+            "path": "japanese_stone_wall_diff_2k.jpg",
+            "revision": "2k-jpg-diff",
+            "sha256": "a411d298f552c62f9cce4aab216f1cff06391955c5e0e187c6cfae446523a583",
+            "upstreamId": "japanese_stone_wall",
+            "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/japanese_stone_wall/japanese_stone_wall_diff_2k.jpg"
+          },
+          "tags": [
+            "fortress-kit",
+            "texture"
+          ],
+          "title": "Japanese Stone Wall — 2K Color"
+        }
+      }
+    },
+    "trimNormal": {
+      "schemaVersion": 1,
+      "kind": "texture",
+      "mediaType": "image/jpeg",
+      "sha256": "9d3486706b09e1860864de236d082f5949dfb16979b5c789202a21b5a3b5e363",
+      "byteLength": 4093483,
+      "metadata": {
+        "catalog": {
+          "id": "poly-haven.japanese-stone-wall-nor-gl-2k-jpg",
+          "license": {
+            "evidenceUrl": "https://polyhaven.com/a/japanese_stone_wall",
+            "spdx": "CC0-1.0"
+          },
+          "metadata": {
+            "purpose": "Normal (GL) map of the ashlar dressings (plinths, string courses, quoins, voussoirs) of the fortress (asset-tooling#445)",
+            "resolution": "2K"
+          },
+          "provider": "poly-haven",
+          "source": {
+            "byteLength": 4093483,
+            "path": "japanese_stone_wall_nor_gl_2k.jpg",
+            "revision": "2k-jpg-nor-gl",
+            "sha256": "9d3486706b09e1860864de236d082f5949dfb16979b5c789202a21b5a3b5e363",
+            "upstreamId": "japanese_stone_wall",
+            "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/japanese_stone_wall/japanese_stone_wall_nor_gl_2k.jpg"
+          },
+          "tags": [
+            "fortress-kit",
+            "texture"
+          ],
+          "title": "Japanese Stone Wall — 2K Normal (GL)"
+        }
+      }
+    },
+    "trimRoughness": {
+      "schemaVersion": 1,
+      "kind": "texture",
+      "mediaType": "image/jpeg",
+      "sha256": "49f68275dc40174e115039d2fab9a317ccdcdca9033e77adfb7d6b113a133754",
+      "byteLength": 2607278,
+      "metadata": {
+        "catalog": {
+          "id": "poly-haven.japanese-stone-wall-rough-2k-jpg",
+          "license": {
+            "evidenceUrl": "https://polyhaven.com/a/japanese_stone_wall",
+            "spdx": "CC0-1.0"
+          },
+          "metadata": {
+            "purpose": "Roughness map of the ashlar dressings (plinths, string courses, quoins, voussoirs) of the fortress (asset-tooling#445)",
+            "resolution": "2K"
+          },
+          "provider": "poly-haven",
+          "source": {
+            "byteLength": 2607278,
+            "path": "japanese_stone_wall_rough_2k.jpg",
+            "revision": "2k-jpg-rough",
+            "sha256": "49f68275dc40174e115039d2fab9a317ccdcdca9033e77adfb7d6b113a133754",
+            "upstreamId": "japanese_stone_wall",
+            "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/japanese_stone_wall/japanese_stone_wall_rough_2k.jpg"
+          },
+          "tags": [
+            "fortress-kit",
+            "texture"
+          ],
+          "title": "Japanese Stone Wall — 2K Roughness"
+        }
+      }
+    },
+    "floorColour": {
+      "schemaVersion": 1,
+      "kind": "texture",
+      "mediaType": "image/jpeg",
+      "sha256": "02e056f5f5fbcbd90212bd4c7b8c1e979a10685a3291b6b25b19eeeb84f7d410",
+      "byteLength": 3487320,
+      "metadata": {
+        "catalog": {
+          "id": "poly-haven.stone-tiles-02-diff-2k-jpg",
+          "license": {
+            "evidenceUrl": "https://polyhaven.com/a/stone_tiles_02",
+            "spdx": "CC0-1.0"
+          },
+          "metadata": {
+            "purpose": "Color map of the flagstones on every walkable top of the fortress (asset-tooling#445)",
+            "resolution": "2K"
+          },
+          "provider": "poly-haven",
+          "source": {
+            "byteLength": 3487320,
+            "path": "stone_tiles_02_diff_2k.jpg",
+            "revision": "2k-jpg-diff",
+            "sha256": "02e056f5f5fbcbd90212bd4c7b8c1e979a10685a3291b6b25b19eeeb84f7d410",
+            "upstreamId": "stone_tiles_02",
+            "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/stone_tiles_02/stone_tiles_02_diff_2k.jpg"
+          },
+          "tags": [
+            "fortress-kit",
+            "texture"
+          ],
+          "title": "Stone Tiles 02 — 2K Color"
+        }
+      }
+    },
+    "floorNormal": {
+      "schemaVersion": 1,
+      "kind": "texture",
+      "mediaType": "image/jpeg",
+      "sha256": "badd9a55dbf1b53217408f49303286d8a93f5e7074c6869b6f53a9a547a6a6ce",
+      "byteLength": 3482959,
+      "metadata": {
+        "catalog": {
+          "id": "poly-haven.stone-tiles-02-nor-gl-2k-jpg",
+          "license": {
+            "evidenceUrl": "https://polyhaven.com/a/stone_tiles_02",
+            "spdx": "CC0-1.0"
+          },
+          "metadata": {
+            "purpose": "Normal (GL) map of the flagstones on every walkable top of the fortress (asset-tooling#445)",
+            "resolution": "2K"
+          },
+          "provider": "poly-haven",
+          "source": {
+            "byteLength": 3482959,
+            "path": "stone_tiles_02_nor_gl_2k.jpg",
+            "revision": "2k-jpg-nor-gl",
+            "sha256": "badd9a55dbf1b53217408f49303286d8a93f5e7074c6869b6f53a9a547a6a6ce",
+            "upstreamId": "stone_tiles_02",
+            "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/stone_tiles_02/stone_tiles_02_nor_gl_2k.jpg"
+          },
+          "tags": [
+            "fortress-kit",
+            "texture"
+          ],
+          "title": "Stone Tiles 02 — 2K Normal (GL)"
+        }
+      }
+    },
+    "floorRoughness": {
+      "schemaVersion": 1,
+      "kind": "texture",
+      "mediaType": "image/jpeg",
+      "sha256": "3b9e6650f97baa5e52fac3f5106666ee4c89c335440bc9255c2e1ab20b88de4c",
+      "byteLength": 2251026,
+      "metadata": {
+        "catalog": {
+          "id": "poly-haven.stone-tiles-02-rough-2k-jpg",
+          "license": {
+            "evidenceUrl": "https://polyhaven.com/a/stone_tiles_02",
+            "spdx": "CC0-1.0"
+          },
+          "metadata": {
+            "purpose": "Roughness map of the flagstones on every walkable top of the fortress (asset-tooling#445)",
+            "resolution": "2K"
+          },
+          "provider": "poly-haven",
+          "source": {
+            "byteLength": 2251026,
+            "path": "stone_tiles_02_rough_2k.jpg",
+            "revision": "2k-jpg-rough",
+            "sha256": "3b9e6650f97baa5e52fac3f5106666ee4c89c335440bc9255c2e1ab20b88de4c",
+            "upstreamId": "stone_tiles_02",
+            "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/stone_tiles_02/stone_tiles_02_rough_2k.jpg"
+          },
+          "tags": [
+            "fortress-kit",
+            "texture"
+          ],
+          "title": "Stone Tiles 02 — 2K Roughness"
+        }
+      }
+    },
+    "woodColour": {
+      "schemaVersion": 1,
+      "kind": "texture",
+      "mediaType": "image/jpeg",
+      "sha256": "04191d71093db79b378b6b16d0f7c51560294cfd8b7c15d20456d154eb5811d7",
+      "byteLength": 1430659,
+      "metadata": {
+        "catalog": {
+          "id": "poly-haven.old-planks-02-diff-2k-jpg",
+          "license": {
+            "evidenceUrl": "https://polyhaven.com/a/old_planks_02",
+            "spdx": "CC0-1.0"
+          },
+          "metadata": {
+            "purpose": "Color map of the planks of the fortress bridge, lifts, hatches and shutters (asset-tooling#445)",
+            "resolution": "2K"
+          },
+          "provider": "poly-haven",
+          "source": {
+            "byteLength": 1430659,
+            "path": "old_planks_02_diff_2k.jpg",
+            "revision": "2k-jpg-diff",
+            "sha256": "04191d71093db79b378b6b16d0f7c51560294cfd8b7c15d20456d154eb5811d7",
+            "upstreamId": "old_planks_02",
+            "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/old_planks_02/old_planks_02_diff_2k.jpg"
+          },
+          "tags": [
+            "fortress-kit",
+            "texture"
+          ],
+          "title": "Old Planks 02 — 2K Color"
+        }
+      }
+    },
+    "woodNormal": {
+      "schemaVersion": 1,
+      "kind": "texture",
+      "mediaType": "image/jpeg",
+      "sha256": "4a18fab38628fa7a800f3d3f6aa29bdaea4c01711738718ec6286fb392a1aa1f",
+      "byteLength": 2347468,
+      "metadata": {
+        "catalog": {
+          "id": "poly-haven.old-planks-02-nor-gl-2k-jpg",
+          "license": {
+            "evidenceUrl": "https://polyhaven.com/a/old_planks_02",
+            "spdx": "CC0-1.0"
+          },
+          "metadata": {
+            "purpose": "Normal (GL) map of the planks of the fortress bridge, lifts, hatches and shutters (asset-tooling#445)",
+            "resolution": "2K"
+          },
+          "provider": "poly-haven",
+          "source": {
+            "byteLength": 2347468,
+            "path": "old_planks_02_nor_gl_2k.jpg",
+            "revision": "2k-jpg-nor-gl",
+            "sha256": "4a18fab38628fa7a800f3d3f6aa29bdaea4c01711738718ec6286fb392a1aa1f",
+            "upstreamId": "old_planks_02",
+            "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/old_planks_02/old_planks_02_nor_gl_2k.jpg"
+          },
+          "tags": [
+            "fortress-kit",
+            "texture"
+          ],
+          "title": "Old Planks 02 — 2K Normal (GL)"
+        }
+      }
+    },
+    "woodRoughness": {
+      "schemaVersion": 1,
+      "kind": "texture",
+      "mediaType": "image/jpeg",
+      "sha256": "dee95674281f907175030c1ba90afbf2f6d2a7a429453bcf295f7fd1bbd93374",
+      "byteLength": 909849,
+      "metadata": {
+        "catalog": {
+          "id": "poly-haven.old-planks-02-rough-2k-jpg",
+          "license": {
+            "evidenceUrl": "https://polyhaven.com/a/old_planks_02",
+            "spdx": "CC0-1.0"
+          },
+          "metadata": {
+            "purpose": "Roughness map of the planks of the fortress bridge, lifts, hatches and shutters (asset-tooling#445)",
+            "resolution": "2K"
+          },
+          "provider": "poly-haven",
+          "source": {
+            "byteLength": 909849,
+            "path": "old_planks_02_rough_2k.jpg",
+            "revision": "2k-jpg-rough",
+            "sha256": "dee95674281f907175030c1ba90afbf2f6d2a7a429453bcf295f7fd1bbd93374",
+            "upstreamId": "old_planks_02",
+            "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/old_planks_02/old_planks_02_rough_2k.jpg"
+          },
+          "tags": [
+            "fortress-kit",
+            "texture"
+          ],
+          "title": "Old Planks 02 — 2K Roughness"
+        }
+      }
+    },
+    "wallHeight": {
+      "schemaVersion": 1,
+      "kind": "texture",
+      "mediaType": "image/jpeg",
+      "sha256": "59399c720318892c96c8ad80e71b9823567f19b4f20383b29b7bbd4ff6727c04",
+      "byteLength": 452744,
+      "metadata": {
+        "catalog": {
+          "id": "poly-haven.broken-wall-disp-2k-jpg",
+          "license": {
+            "evidenceUrl": "https://polyhaven.com/a/broken_wall",
+            "spdx": "CC0-1.0"
+          },
+          "metadata": {
+            "purpose": "Displacement map of the grey rubble on the fortress wall faces (asset-tooling#459)",
+            "resolution": "2K"
+          },
+          "provider": "poly-haven",
+          "source": {
+            "byteLength": 452744,
+            "path": "broken_wall_disp_2k.jpg",
+            "revision": "2k-jpg-disp",
+            "sha256": "59399c720318892c96c8ad80e71b9823567f19b4f20383b29b7bbd4ff6727c04",
+            "upstreamId": "broken_wall",
+            "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/broken_wall/broken_wall_disp_2k.jpg"
+          },
+          "tags": [
+            "fortress-kit",
+            "texture"
+          ],
+          "title": "Broken Wall — 2K Displacement"
+        }
+      }
+    },
+    "trimHeight": {
+      "schemaVersion": 1,
+      "kind": "texture",
+      "mediaType": "image/jpeg",
+      "sha256": "b8ec635446fb9d1a589aad8fb8c84eecb86b41e894099e6259c359aae55f2f33",
+      "byteLength": 859281,
+      "metadata": {
+        "catalog": {
+          "id": "poly-haven.japanese-stone-wall-disp-2k-jpg",
+          "license": {
+            "evidenceUrl": "https://polyhaven.com/a/japanese_stone_wall",
+            "spdx": "CC0-1.0"
+          },
+          "metadata": {
+            "purpose": "Displacement map of the fortress ashlar, darkening its joints (asset-tooling#459)",
+            "resolution": "2K"
+          },
+          "provider": "poly-haven",
+          "source": {
+            "byteLength": 859281,
+            "path": "japanese_stone_wall_disp_2k.jpg",
+            "revision": "2k-jpg-disp",
+            "sha256": "b8ec635446fb9d1a589aad8fb8c84eecb86b41e894099e6259c359aae55f2f33",
+            "upstreamId": "japanese_stone_wall",
+            "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/japanese_stone_wall/japanese_stone_wall_disp_2k.jpg"
+          },
+          "tags": [
+            "fortress-kit",
+            "texture"
+          ],
+          "title": "Japanese Stone Wall — 2K Displacement"
+        }
+      }
+    }
+  },
+  "parts": {
+    "curtain-wall.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "af2782bfc44b8e7572ef0463f2f0251d49f1bc5c28024d43d146b810e8909463",
+      "byteLength": 4824392,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "288d30c34dcd85ec39c0d8f710ed799656c5a35f9ec8fb7674c3e8900c9e4f55",
+        "unit": "meter"
+      }
+    },
+    "curtain-wall.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "6d836c5bfc33746fc6d25d6475e4bedf8e12528971cb763e39f8d7cc1c66857e",
+      "byteLength": 3131332,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "614e7afa6d2824d347512eaade6dcf68ffb754e8031fcd4b879ec77d4f397684",
+        "unit": "meter"
+      }
+    },
+    "curtain-wall.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "1259ff04fcfc2406d867b96eb47cbd109e9a0e44409c2bf7bf294bcc10977bb4",
+      "byteLength": 2507356,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "ad9beab50ab9de312be3e42e93d65df5d9fa7879bdd1a14703baf0426ce923fa",
+        "unit": "meter"
+      }
+    },
+    "gate-lintel.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "a1c351fd7df271dd3c2fd6ca8b4e48f3e70abdea8d5073b4ea93b3bc44fcc3da",
+      "byteLength": 3840692,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "9f7a182ec247f1e3c0e12a4dbedb4a9c20e49d9a48070c44cb74c4f6bf04798c",
+        "unit": "meter"
+      }
+    },
+    "gate-lintel.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "8f9e253195296745c99ec8581f5a3c4890ac535a26e76bf5f0790d2a7dc4caa7",
+      "byteLength": 3106376,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "38cec7b63316f6abf1b22a7253789a47c4730f611bd176e5f8b9429b56cd23a1",
+        "unit": "meter"
+      }
+    },
+    "gate-lintel.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "fe12e3564fcab7eeb1c5894d8ed9bc52f7a3c2aa44388529995859074ad025d3",
+      "byteLength": 2543324,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "63cefef662771b5c71a14797bd72ad49e6afa20e5032afa906f77afe3b7b9350",
+        "unit": "meter"
+      }
+    },
+    "parapet.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "834d0f5c9fd477ad7c911f9d98fa484c2278a3497021eb77dcd79fdfcfdbdd50",
+      "byteLength": 2674100,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "6c1a82fdd213ef3a53f9faa2a1c4dd5b03e34b82259e4639d544569b4ae6a652",
+        "unit": "meter"
+      }
+    },
+    "parapet.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "5015551aa32c9bb44b35c46f265db053036b64a59dbcb4e910d2bbe2bc64b9dd",
+      "byteLength": 1982192,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "af241afc107bb52f7f2498631b4c7d09cae086a4c84f3eba11a32e285862550a",
+        "unit": "meter"
+      }
+    },
+    "parapet.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "003054c8ea984be3cc4f4840893b6f50ea7eb989fc8a354a22f39c17d74f605f",
+      "byteLength": 949764,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "20d55990acdf8087975adfd428346828a559ab84b295f20ad30c25d30a1633b6",
+        "unit": "meter"
+      }
+    },
+    "corner-tower.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "1bf327fae5cb4c2f4915d6fb2fc25523dcabf2d7b56fbcee5dc542d327bcecf7",
+      "byteLength": 4416212,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "d86669d9b5d3278dc3b956427f492b2894dc65cae4ba2769bb6dc958fc43c4c0",
+        "unit": "meter"
+      }
+    },
+    "corner-tower.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "3fa261f724bcab4e2b7866846f9eaf6ef45b9ffabcd0366a5246c4657a135d05",
+      "byteLength": 3054816,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "d67ef749933c4fcaf4f791ef9bcc5d313782ac23336ca7a2c20e2b45dd1f6d25",
+        "unit": "meter"
+      }
+    },
+    "corner-tower.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "e09cde8b1335850c6496d694d1821493eaae5dfc40d2db3296a2acd0c5749784",
+      "byteLength": 3000004,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "505613e39d782e1a6123dcc8cf7c81b98e0b94a11483adaed66e7ca73affc57f",
+        "unit": "meter"
+      }
+    },
+    "keep-wall-long.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "8fb96f97b613147576f55cfc29019feb39753aa4f2e529b6bba5798af489a7ce",
+      "byteLength": 2937272,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "817e356a076d3955e494223e0ccf06ff071f9dbaa419b0f847219747356e7a6f",
+        "unit": "meter"
+      }
+    },
+    "keep-wall-long.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "578a43ff41ee2f652869f3022c6c51d2e1f3e1cfc6c8d3b31471797ca63f2a96",
+      "byteLength": 2405864,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "3a1293ebc423af0e0b4c5826edb75bc7ee696c62fadd27cc0d332dbc731a9ce6",
+        "unit": "meter"
+      }
+    },
+    "keep-wall-long.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "0bf2fb691c9053174983e2535b2337063143503c6bd6d6459db09950120bcb57",
+      "byteLength": 1896056,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "ba8b8a25ef4a95a7dd4ecfeafeae2fbb9cfa9ed2a9c5eb4f524c6644aa766ce7",
+        "unit": "meter"
+      }
+    },
+    "keep-wall-short.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "df20cd9d11ade80189a85208590f8d8526e838bffc2ed2e698aa0a27b6cc28b6",
+      "byteLength": 2995620,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "4f8432b6bbd50c9c9b65e8c4a96d3cb19000fb2393dceb2044c85eae6f25c8f0",
+        "unit": "meter"
+      }
+    },
+    "keep-wall-short.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "2d32c2914b6366d75f3fddef85ce4de200daf3ad50f3895c9332af98aef22ee4",
+      "byteLength": 2399260,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "f9c4d122150ef9bb229ed58403c32293381e691b0eff546f97d943f602913323",
+        "unit": "meter"
+      }
+    },
+    "keep-wall-short.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "429222579c8b1bbd7c93ef924eb080ad099a0e9fb0d61577cdda9c349229c0bf",
+      "byteLength": 1896056,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "d288b8ae62bf7fba10bb8cd9406869cc610b74b052708af5519de125b4d892fd",
+        "unit": "meter"
+      }
+    },
+    "hall-wall.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "32018eebe20f2a9df88c4bb60a78020aaab2479f2c1c8237a4a92d1e20d26b92",
+      "byteLength": 2017500,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "727a948c689c05d343b88068aaa39b26592190590ad11d1236280c7dee19eec4",
+        "unit": "meter"
+      }
+    },
+    "hall-wall.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "8f4d28190bb97b2c8f8215a4880381c720a41f660c10a51154004cba74bcbeec",
+      "byteLength": 1899468,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "51ff733b6df2a2e8badeda97e3fe119a1d795fe4d2a75c8b1563be28f3839118",
+        "unit": "meter"
+      }
+    },
+    "hall-wall.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "0d0668295521b16c9211442e91834df8822855562c26b93d24924f364e763eff",
+      "byteLength": 1896052,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "6e73688bb82252acad70fc5eabd2a05a438a60f24b4acf40194093a583a192e7",
+        "unit": "meter"
+      }
+    },
+    "door-lintel.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "f2c575eecb8494d27eacdb670418822fe4b5e36ffe351cc7725155aa73999a31",
+      "byteLength": 973224,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "659b627a9ac4a5a8bdfcb7ba6272ca1a6d4037fc9f1b09adff991981eeac121e",
+        "unit": "meter"
+      }
+    },
+    "door-lintel.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "7454e9c9c5570a32795f6f4788bd153b2379f80919244ef883f8a4a2900f5523",
+      "byteLength": 959312,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "dbf7ba99b323d1b5a83343e2ef2f493ecea26c86e5d2a48de3e3adfa6e954793",
+        "unit": "meter"
+      }
+    },
+    "door-lintel.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "7454e9c9c5570a32795f6f4788bd153b2379f80919244ef883f8a4a2900f5523",
+      "byteLength": 959312,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "dbf7ba99b323d1b5a83343e2ef2f493ecea26c86e5d2a48de3e3adfa6e954793",
+        "unit": "meter"
+      }
+    },
+    "keep-roof.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "25c6efacd6eb0487649f9426f0376474774355ce0a4ca356cae7a33bfc5a90d2",
+      "byteLength": 4283988,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "450a567e94302a09c9f454275a74025fbbe4a178f2f84664abf3421b4aca65a3",
+        "unit": "meter"
+      }
+    },
+    "keep-roof.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "44c208946bee6d3344a9159e9882ae10bde053b5a7882ab3c53c263f825928bd",
+      "byteLength": 3097444,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "0a59017dd7e7576f818090c710bd061c86c0979a60321b8e839bc108efeb2e2c",
+        "unit": "meter"
+      }
+    },
+    "keep-roof.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "2a1fa08accacc58e7c165bfc8eed8f4088a4791c12cb44eb3f0fdf36dfe556ee",
+      "byteLength": 2057248,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "fd0927097f51efd10b9704a569b092fb0d1defa0c90c5528cee0b4bc6dd08eac",
+        "unit": "meter"
+      }
+    },
+    "central-tower.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "38a535c7bc5cec8e22242a7721dc2ff6e452c79437ee06452b83cd3b07478d8f",
+      "byteLength": 4176356,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "ed5aa7642bb744365557740bda4aae971361040a8c0259a8b8d9523ac9926f2a",
+        "unit": "meter"
+      }
+    },
+    "central-tower.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "c6e4c0383b0e15000d43d3b275d51d7f9d6fbef50d4a74dd7f6efe77f0655e85",
+      "byteLength": 3057164,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "fdb859203ccd7e0f8d9ddbcc12e945285b89b544b4f17dae3d7cbad9f9f50aee",
+        "unit": "meter"
+      }
+    },
+    "central-tower.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "ff7ac509d2ad964908c7b8d0265497738b6ca6747f280eb552e0916a851512f7",
+      "byteLength": 2999412,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "6f4f6bf4bbd636751528e53c24b783c3b38d8c973a1cc233f8f39a17549ee8a3",
+        "unit": "meter"
+      }
+    },
+    "bridge.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "6fc1996042db4f80b261e1c75a91da05005e53d865484fa56a924aa3dc0178ca",
+      "byteLength": 691672,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "c7698aae92d62dbdeafe83fe3eac6ed75316da5e3627c4fb52c7c4d333c5fcf8",
+        "unit": "meter"
+      }
+    },
+    "bridge.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "a61e20849cc7eac2428c1e3f19516c5f98f6f7956653a8c4634ef95c24bc3608",
+      "byteLength": 555432,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "04ef7d8044b0a219583b20c1f73c7a5d5f8cb9ef7b085e878e171c593c75c3b9",
+        "unit": "meter"
+      }
+    },
+    "bridge.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "24365c224b87aded01b91b2a7ef09f9ab53d7896ae77e65c932659177135d556",
+      "byteLength": 493612,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "ee03a47eaf21f5052c4726fd69bb76ebde4b51871b94e3b276b80bd235e5cec4",
+        "unit": "meter"
+      }
+    },
+    "lift-column.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "04f1016ab0b3cdae50e8cef822c6fb30f38d98bbf1abe64c8c36b0c6632fd895",
+      "byteLength": 2127880,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "659b1304e304201a46fbac3c882da5e496a86e715b4e63c28244a38deaf4191b",
+        "unit": "meter"
+      }
+    },
+    "lift-column.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "ced180026da3cb21e41abcd7e5ff21bd7eea1177d7b60d588369c1d0c525e0a6",
+      "byteLength": 1898032,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "0bdae87a0544f56828a37bf0b1035551c9162331647860e7360064e40d9c420c",
+        "unit": "meter"
+      }
+    },
+    "lift-column.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "d396ea4e6b27abe2a25d9bb91b5ca64fca7b2005b82fcabc751d19fe5f6faad9",
+      "byteLength": 1895912,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "92b048239c8b9b1f001101b748fc30182de342ac59859a524f1f042d014c167b",
+        "unit": "meter"
+      }
+    },
+    "ramp-courtyard.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "131bc761c04169887c9c04b6fb06e563a4a5b94a58f0810037b4071407367a42",
+      "byteLength": 1944088,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "08126269bfb67a01c7e58fddfc5e4967ce459c5a496b429859abe82ee49ebbc3",
+        "unit": "meter"
+      }
+    },
+    "ramp-courtyard.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "131bc761c04169887c9c04b6fb06e563a4a5b94a58f0810037b4071407367a42",
+      "byteLength": 1944088,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "08126269bfb67a01c7e58fddfc5e4967ce459c5a496b429859abe82ee49ebbc3",
+        "unit": "meter"
+      }
+    },
+    "ramp-courtyard.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "628b4299dbb2b86ce35d62bc2a9b2d779328fe8d5301fde82aeed16129ecbcbc",
+      "byteLength": 1892616,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "2184aa709c0c6aa93d7cfb213895f6394a1c686ae90b300970260b7b2de88839",
+        "unit": "meter"
+      }
+    },
+    "ramp-tower.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "f89b3bc2c746352780e8aa4f4aa1664f3211bb757098747e44151a310d590b0c",
+      "byteLength": 1944180,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "68dec49c5b2281083daad71e85e7709743817c6ee73407d5ec65e45b697668ac",
+        "unit": "meter"
+      }
+    },
+    "ramp-tower.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "f89b3bc2c746352780e8aa4f4aa1664f3211bb757098747e44151a310d590b0c",
+      "byteLength": 1944180,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "68dec49c5b2281083daad71e85e7709743817c6ee73407d5ec65e45b697668ac",
+        "unit": "meter"
+      }
+    },
+    "ramp-tower.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "5c6d1bc77273ad0e0360acff483fd0afe175042269cb62acf1231e6214af9257",
+      "byteLength": 1892676,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "f0b3acfceb7bccf564b39dd6424b3599853812aa018295d12883a6d495cd33e9",
+        "unit": "meter"
+      }
+    },
+    "ramp-keep.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "f9ae54aab8f35646dc0e1ec9230e7bc26529e90729e17944eeffd1de78b49c5d",
+      "byteLength": 1944248,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "b3feec61ace6916b5aae595f98b9501d57430e157f382e240db32acb90ff89a6",
+        "unit": "meter"
+      }
+    },
+    "ramp-keep.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "f9ae54aab8f35646dc0e1ec9230e7bc26529e90729e17944eeffd1de78b49c5d",
+      "byteLength": 1944248,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "b3feec61ace6916b5aae595f98b9501d57430e157f382e240db32acb90ff89a6",
+        "unit": "meter"
+      }
+    },
+    "ramp-keep.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "319637d618939d860ceb8e7621c81b725737f83334eefb643b776a15873e8227",
+      "byteLength": 1892616,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "cb6264772675d9d61f3b6551b1aadb4a9a04951c282fbeb2c4d35b7b4317ed96",
+        "unit": "meter"
+      }
+    },
+    "lift-courtyard.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "0488540e2b212c8594e7e56f556dd4e62e2f51510906131e69ad44b6d7fd9d0b",
+      "byteLength": 567504,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "8cdcb76f7c6aaa612c0ebdc0c26fb08957e0daf2322704626f7c07af9d4de1f3",
+        "unit": "meter"
+      }
+    },
+    "lift-courtyard.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "26023ca60802f0ad62acc0c62b85854d59a8778b494b2a7e447e593738f2ec15",
+      "byteLength": 542732,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "a1d445c671c75b7a05c1a50024a9d5534335cd496ce5e7de6988fc59cad16893",
+        "unit": "meter"
+      }
+    },
+    "lift-courtyard.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "ccc830115eb02dfcf14716da1e7d6e481fe34349afa9d31ec09cbb280e3ad863",
+      "byteLength": 497832,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "90fd4818958a7dcd2970d82b72b310f35483d4d20d5f59489b556164b474399f",
+        "unit": "meter"
+      }
+    },
+    "lift-tower.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "384a6aabcc4a744ea72c711ce0a9c7fd92fc192feddf3755f7355b830bdf301c",
+      "byteLength": 567496,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "8e99647bceabd74b916760bfa3c45d8ba7126fe0ee2ab237f774bb68169d27cd",
+        "unit": "meter"
+      }
+    },
+    "lift-tower.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "e4a7784101c9f6ce53597d2d7809a2650943eb577a991372ad04e54c501e7430",
+      "byteLength": 542724,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "8ef5a499f783aaba3591505407c20c717535c8900f496bdce8838ec74aef036b",
+        "unit": "meter"
+      }
+    },
+    "lift-tower.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "7b4ef8d0900e9c28079f4fe91a4c495d2b2f60809c0634caf291104d35f250e7",
+      "byteLength": 497824,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "90202738717ae1570e1d44d2b23cc48ae2a2d10cac793fcbc0871d38bd097720",
+        "unit": "meter"
+      }
+    }
+  },
+  "descriptor": {
+    "schemaVersion": 1,
+    "kind": "fortress-descriptor",
+    "mediaType": "application/json",
+    "sha256": "92dc10814243c37c878bd28fd034cdddb4a456ab5303881f8ac42edab788e188",
+    "byteLength": 29592,
+    "metadata": {}
+  }
+}

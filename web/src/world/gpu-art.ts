@@ -56,7 +56,7 @@ export async function fetchFile(url: string): Promise<Uint8Array> {
 }
 
 function unitArt(path: string): boolean {
-  return /^(characters\/|scenery\/greyhaven\.(ambient-animals|farm-animals|wildlife)\/)/.test(path);
+  return /^(characters\/|kits\/greyhaven\.(ambient-animals|farm-animals|wildlife|monsters)\/)/.test(path);
 }
 
 export class GpuArt {

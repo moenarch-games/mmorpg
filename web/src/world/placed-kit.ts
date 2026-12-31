@@ -28,14 +28,14 @@ const KITS: Record<PlacedKitName, KitBundle> = {
   /** The pinned `greyhaven-nature` bundle: Greyhaven's trees, rocks and bushes (#49). */
   nature: { bundle: `${import.meta.env.BASE_URL}scenery/greyhaven.nature/`, descriptor: "nature-descriptor", label: "greyhaven.nature" },
   /** The rolling `climbing-kit` bundle: Greyhaven's ladders, ropes and ivy (#621). */
-  climbing: { bundle: `${import.meta.env.BASE_URL}scenery/climbing.kit/`, descriptor: "climbing-descriptor", label: "climbing.kit" },
+  climbing: { bundle: `${import.meta.env.BASE_URL}kits/climbing.kit/`, descriptor: "climbing-descriptor", label: "climbing.kit" },
   /** The rolling `crag-kit` bundle: the rock modules over Greyhaven's highland crags (#668), KTX2 textures. */
   get crag(): KitBundle {
     const bundle = presentationAssets().cragKitBundle;
     return { bundle: bundleUrl(bundle), descriptor: "crag-descriptor", label: bundle.slice(bundle.lastIndexOf("/") + 1) };
   },
   /** The rolling `gatherables` bundle: the basin's ore veins, full and spent (#917, asset-tooling#763). */
-  gather: { bundle: `${import.meta.env.BASE_URL}scenery/gatherables.kit/`, descriptor: "gatherables-descriptor", label: "gatherables.kit" },
+  gather: { bundle: `${import.meta.env.BASE_URL}kits/gatherables.kit/`, descriptor: "gatherables-descriptor", label: "gatherables.kit" },
 };
 
 /** The shared level-of-detail selection (`mmorpg_presentation::lod::Lods`, through `mmorpg-wasm`'s `KitLods`). */

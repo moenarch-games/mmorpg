@@ -24,9 +24,9 @@ use std::{
     f64::consts::TAU,
 };
 
-/// Where `scripts/fetch-bundles.sh` places the effect bundles under `web/public`.
-pub const STRIKE_BUNDLE: &str = "effects/strike.effects";
-pub const SPELL_BUNDLE: &str = "effects/spell.effects";
+/// The effect kits (`kits/README.md`) under `web/public`.
+pub const STRIKE_BUNDLE: &str = "kits/strike.effects";
+pub const SPELL_BUNDLE: &str = "kits/spell.effects";
 
 pub const COMBO_GLINT: &str = "strike.effects.combo-glint";
 pub const IMPACT_BURST: &str = "strike.effects.impact-burst";

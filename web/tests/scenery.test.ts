@@ -110,7 +110,7 @@ describe("scenery provider and local world", () => {
     KitLods: class { variants() { return []; } update() { return new Float32Array(); } },
     kitSurface: () => undefined,
     kitSurfaceDetail: () => undefined,
-    placedKits: () => JSON.stringify([{ name: "den", bundle: "scenery/wolf-den.kit", descriptor: "wolf-den-descriptor", label: "wolf-den.kit" }]),
+    placedKits: () => JSON.stringify([{ name: "den", bundle: "kits/wolf-den.kit", descriptor: "wolf-den-descriptor", label: "wolf-den.kit" }]),
     ambientAnimalClips: () => ["Idle", "Walk"],
     ambientAnimalFrame: () => new Float32Array(18),
     livestockSpecies: () => "greyhaven.farm.sheep",
@@ -123,7 +123,7 @@ describe("scenery provider and local world", () => {
   test("registers every ordinary placed kit of the shared inventory alike (#683)", () => {
     const kits = createSceneryProvider(content(1)).kits;
     expect(kits.map(({ kit, bundle }) => ({ kit, bundle }))).toEqual([
-      { kit: "den", bundle: { bundle: "scenery/wolf-den.kit", descriptor: "wolf-den-descriptor", label: "wolf-den.kit" } },
+      { kit: "den", bundle: { bundle: "kits/wolf-den.kit", descriptor: "wolf-den-descriptor", label: "wolf-den.kit" } },
     ]);
   });
 

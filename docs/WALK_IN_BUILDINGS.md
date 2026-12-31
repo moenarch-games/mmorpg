@@ -12,7 +12,7 @@ Both keep outdoor daylight and their existing lights.
 East of Cobb’s diggings, the mausoleum faces west at X 438 m, Z 586 m.
 Enter through the open porch. The sarcophagus, columns, lintel and walls are
 solid. Both clients draw the body and detachable roof from the same
-`monuments.kit` release. The roof remains solid when hidden.
+`monuments.kit`. The roof remains solid when hidden.
 
 Add another placement to [kit-rooms.json](../content/greyhaven/authoring/kit-rooms.json).
 Give it a unique collider ID, an absolute position in centimetres and a

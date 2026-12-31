@@ -71,20 +71,20 @@ OUT = ROOT / 'crates/mmorpg-greyhaven/content/collision'
 # Each kit by its asset-key prefix: the fetched bundle and its descriptor attachment.
 KITS = {
     'crag.kit.': (ROOT / 'web/public/scenery/crag.kit', 'crag-descriptor'),
-    'wolf-den.kit.': (ROOT / 'web/public/scenery/wolf-den.kit', 'wolf-den-descriptor'),
-    'gatherables.kit.': (ROOT / 'web/public/scenery/gatherables.kit', 'gatherables-descriptor'),
-    'settlement.props.': (ROOT / 'web/public/scenery/settlement.props', 'settlement-descriptor'),
-    'discoveries.kit.': (ROOT / 'web/public/scenery/discoveries.kit', 'discoveries-descriptor'),
+    'wolf-den.kit.': (ROOT / 'web/public/kits/wolf-den.kit', 'wolf-den-descriptor'),
+    'gatherables.kit.': (ROOT / 'web/public/kits/gatherables.kit', 'gatherables-descriptor'),
+    'settlement.props.': (ROOT / 'web/public/kits/settlement.props', 'settlement-descriptor'),
+    'discoveries.kit.': (ROOT / 'web/public/kits/discoveries.kit', 'discoveries-descriptor'),
     'sandstone.kit.': (ROOT / 'web/public/buildings/sandstone.kit', 'sandstone-descriptor'),
-    'shrine.kit.': (ROOT / 'web/public/scenery/shrine.kit', 'shrine-descriptor'),
+    'shrine.kit.': (ROOT / 'web/public/kits/shrine.kit', 'shrine-descriptor'),
     'limestone-rocks.kit.': (ROOT / 'web/public/scenery/limestone-rocks.kit',
                              'limestone-rocks-descriptor'),
-    'climbing.kit.': (ROOT / 'web/public/scenery/climbing.kit', 'climbing-descriptor'),
+    'climbing.kit.': (ROOT / 'web/public/kits/climbing.kit', 'climbing-descriptor'),
     # Placed only by a terrain candidate under review so far (#1598, `--candidate`).
-    'greyhaven-masonry.kit.': (ROOT / 'web/public/scenery/greyhaven-masonry.kit',
+    'greyhaven-masonry.kit.': (ROOT / 'web/public/kits/greyhaven-masonry.kit',
                                'greyhaven-masonry-descriptor'),
     # The Wolfrun ruins' stone (#1693).
-    'monuments.kit.': (ROOT / 'web/public/buildings/monuments.kit', 'monuments-descriptor'),
+    'monuments.kit.': (ROOT / 'web/public/kits/monuments.kit', 'monuments-descriptor'),
     # The ruins' hero trees' trunks and mossy boulders (#1706).
     'greyhaven-old-growth.kit.': (ROOT / 'web/public/scenery/greyhaven-old-growth.kit',
                                   'greyhaven-old-growth-descriptor'),

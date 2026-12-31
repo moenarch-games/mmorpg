@@ -152,8 +152,13 @@ impl Bundles {
         dest.clone()
     }
 
-    /// Bundle `name`'s directory.
+    /// Kit `name`'s directory: committed in `web/public/kits` when only this game uses it
+    /// (`kits/README.md`), else the bundle's.
     fn dir(&mut self, name: &str) -> PathBuf {
+        let own = self.public.join("kits").join(name);
+        if own.is_dir() {
+            return own;
+        }
         let dest = self.dest(name);
         self.public.join(dest)
     }
@@ -830,24 +835,15 @@ fn sound_bundle(bundle: &Path) {
     );
 }
 
-/// The action bar's ability icons (#1968), the release's 64 px PNGs keyed by file name
+/// The action bar's ability icons (#1968), the kit's 64 px PNGs keyed by file name
 /// (`<ability>-64px.png`).
 fn ability_icons_bundle(bundle: &Path) {
-    println!(
-        "cargo:rerun-if-changed={}",
-        bundle.join("DIGESTS").display()
-    );
+    println!("cargo:rerun-if-changed={}", bundle.display());
     let files = fs::read_dir(bundle)
-        .unwrap_or_else(|error| {
-            panic!(
-                "the bundle {} is missing ({error}); run scripts/fetch-bundles.sh",
-                bundle.display()
-            )
-        })
+        .unwrap_or_else(|error| panic!("the icons {} are missing ({error})", bundle.display()))
         .filter_map(|entry| {
             let name = entry.expect("a readable entry").file_name();
             let name = name.to_str()?;
-            // Not the atlas, whose name ends the same way.
             name.strip_suffix("-64px.png")?.parse::<u32>().ok()?;
             Some(name.to_owned())
         })

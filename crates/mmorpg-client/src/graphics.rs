@@ -2747,7 +2747,7 @@ mod tests {
     /// collision proxies' centres and sizes in metres, read from the fetched bundle.
     fn kit_flight_treads() -> Vec<([f32; 3], [f32; 3])> {
         let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../web/public/scenery/greyhaven-masonry.kit/attachments");
+            .join("../../web/public/kits/greyhaven-masonry.kit/attachments");
         let descriptor = std::fs::read_dir(&directory)
             .expect("the masonry kit is fetched (scripts/fetch-bundles.sh)")
             .map(|entry| entry.unwrap().path())

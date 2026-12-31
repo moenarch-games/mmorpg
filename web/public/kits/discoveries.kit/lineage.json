@@ -1,0 +1,20 @@
+{
+  "recipe": {
+    "script": "kits/recipes/discoveries.py",
+    "sha256": "6b59e7cbbba1df992d8d02067e30431f57e6b1eb7d42a0d9c9c0be33d1dfc5d3",
+    "common": {
+      "script": "asset-tooling/adapters/blender/kit_common.py",
+      "sha256": "073bff957d67bc536a9225d12b30d0ec3b54d30bab00c41d9a8ed5bb6035292a"
+    },
+    "blenderVersion": "5.3.0"
+  },
+  "release": "discoveries",
+  "descriptor": {
+    "schemaVersion": 1,
+    "kind": "discoveries-descriptor",
+    "mediaType": "application/json",
+    "sha256": "cadcdf3eb3c1c42b1dafdcb78e437adef600c7b7a6074ab803b5789e90254a60",
+    "byteLength": 15190,
+    "metadata": {}
+  }
+}
