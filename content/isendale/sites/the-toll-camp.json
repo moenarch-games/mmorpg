@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "note": "The Redbrands' toll camp on the Tarnwick Track (#2118): half a barricade across the track and a palisade round three tents south of it, open toward the track. The Redbrands' own tents, stockades and stores.",
+  "site": "The Toll Camp",
+  "slot": 1,
+  "clearings": [
+    {"at": [44400, 31800], "radius": 2300},
+    {"at": [42400, 29400], "radius": 700}
+  ],
+  "props": [
+    {
+      "note": "The bar: two stockade lengths over the track's northern half, a fence rail and a red banner at its end.",
+      "rows": [
+        {"asset": "greyhaven-workings.kit.palisade-a", "at": [42700, 28500], "facing": "west"},
+        {"asset": "greyhaven-workings.kit.palisade-b", "at": [42700, 28740], "facing": "west"},
+        {"asset": "discoveries.kit.lookout-banner", "at": [42700, 28950], "facing": "south"},
+        {"asset": "greyhaven-workings.kit.heavy-crate", "at": [42700, 30100], "facing": "west", "floor": 35}
+      ]
+    },
+    {
+      "note": "The southern wall.",
+      "asset": "greyhaven-workings.kit.palisade-a",
+      "rows": [
+        {"at": [42960, 34000], "facing": "south"},
+        {"at": [43440, 34000], "facing": "south"},
+        {"at": [43920, 34000], "facing": "south"},
+        {"at": [44400, 34000], "facing": "south"},
+        {"at": [44880, 34000], "facing": "south"},
+        {"at": [45360, 34000], "facing": "south"},
+        {"at": [45840, 34000], "facing": "south"}
+      ]
+    },
+    {
+      "asset": "greyhaven-workings.kit.palisade-b",
+      "rows": [
+        {"at": [43200, 34000], "facing": "south"},
+        {"at": [43680, 34000], "facing": "south"},
+        {"at": [44160, 34000], "facing": "south"},
+        {"at": [44640, 34000], "facing": "south"},
+        {"at": [45120, 34000], "facing": "south"},
+        {"at": [45600, 34000], "facing": "south"}
+      ]
+    },
+    {
+      "note": "The western wall.",
+      "asset": "greyhaven-workings.kit.palisade-a",
+      "rows": [
+        {"at": [42840, 31720], "facing": "west"},
+        {"at": [42840, 32200], "facing": "west"},
+        {"at": [42840, 32680], "facing": "west"},
+        {"at": [42840, 33160], "facing": "west"},
+        {"at": [42840, 33640], "facing": "west"}
+      ]
+    },
+    {
+      "asset": "greyhaven-workings.kit.palisade-b",
+      "rows": [
+        {"at": [42840, 31960], "facing": "west"},
+        {"at": [42840, 32440], "facing": "west"},
+        {"at": [42840, 32920], "facing": "west"},
+        {"at": [42840, 33400], "facing": "west"},
+        {"at": [42840, 33880], "facing": "west"}
+      ]
+    },
+    {
+      "note": "The eastern wall.",
+      "asset": "greyhaven-workings.kit.palisade-a",
+      "rows": [
+        {"at": [45960, 31720], "facing": "east"},
+        {"at": [45960, 32200], "facing": "east"},
+        {"at": [45960, 32680], "facing": "east"},
+        {"at": [45960, 33160], "facing": "east"},
+        {"at": [45960, 33640], "facing": "east"}
+      ]
+    },
+    {
+      "asset": "greyhaven-workings.kit.palisade-b",
+      "rows": [
+        {"at": [45960, 31960], "facing": "east"},
+        {"at": [45960, 32440], "facing": "east"},
+        {"at": [45960, 32920], "facing": "east"},
+        {"at": [45960, 33400], "facing": "east"},
+        {"at": [45960, 33880], "facing": "east"}
+      ]
+    },
+    {
+      "note": "Tents, fire and stores.",
+      "rows": [
+        {"asset": "greyhaven-workings.kit.tent", "at": [44400, 33620], "facing": "north"},
+        {"asset": "greyhaven-workings.kit.tent-worn", "at": [43250, 32500], "facing": "east"},
+        {"asset": "greyhaven-workings.kit.tent-worn", "at": [43250, 33500], "facing": "north-east"},
+        {"asset": "greyhaven-workings.kit.campfire", "at": [44400, 31700], "facing": "south"},
+        {"asset": "greyhaven-workings.kit.wall-torch", "at": [42700, 28880], "facing": "west", "floor": 230},
+        {"asset": "discoveries.kit.supply-crates", "at": [45400, 33300], "facing": "north"},
+        {"asset": "discoveries.kit.weapon-rack", "at": [45750, 32000], "facing": "west"},
+        {"asset": "discoveries.kit.lookout-banner", "at": [42800, 31400], "facing": "south"},
+        {"asset": "discoveries.kit.lookout-banner", "at": [46000, 31400], "facing": "south"},
+        {"asset": "greyhaven-workings.kit.handcart", "at": [47200, 30900], "facing": "west"}
+      ]
+    }
+  ]
+}

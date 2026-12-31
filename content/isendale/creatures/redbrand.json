@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": 211,
+      "name": "Redbrand Reaver",
+      "fight": "bandit",
+      "note": "The Redbrands who came north for the Tarnwick Track's tolls.",
+      "behaviour": "aggressive",
+      "levels": [3, 4],
+      "elite": false,
+      "health": 83,
+      "health_per_level": 18,
+      "damage": [5, 9],
+      "damage_per_level": 0,
+      "swing_ms": 2200,
+      "respawn_ms": 75000,
+      "half_extents_cm": [30, 90, 30]
+    },
+    {
+      "id": 212,
+      "name": "Redbrand Boltman",
+      "fight": "marksman",
+      "behaviour": "aggressive",
+      "levels": [3, 4],
+      "elite": false,
+      "health": 77,
+      "health_per_level": 15,
+      "damage": [4, 8],
+      "damage_per_level": 0,
+      "swing_ms": 2200,
+      "respawn_ms": 75000,
+      "half_extents_cm": [30, 90, 30]
+    },
+    {
+      "id": 213,
+      "name": "Redbrand Tollkeeper",
+      "fight": "enforcer",
+      "note": "The camp's enforcer: he holds the bar across the track.",
+      "behaviour": "aggressive",
+      "levels": [4, 4],
+      "elite": false,
+      "health": 190,
+      "health_per_level": 0,
+      "damage": [7, 12],
+      "damage_per_level": 0,
+      "swing_ms": 2600,
+      "respawn_ms": 120000,
+      "half_extents_cm": [34, 96, 34]
+    },
+    {
+      "id": 214,
+      "name": "Skarde Ironhand",
+      "fight": "brute",
+      "note": "The toll camp's leader and the first hour's end: twice a brute's health.",
+      "behaviour": "aggressive",
+      "levels": [5, 5],
+      "elite": true,
+      "health": 420,
+      "health_per_level": 0,
+      "damage": [9, 15],
+      "damage_per_level": 0,
+      "swing_ms": 2800,
+      "respawn_ms": 180000,
+      "half_extents_cm": [38, 96, 38]
+    }
+  ]
+}

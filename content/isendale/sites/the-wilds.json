@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "note": "What stands in the dale beyond the village and the camp (#2118): the finds discoveries.json opens, the shelf's den, the Tor's beacon and what the beck carries.",
+  "site": "The Wilds",
+  "slot": 2,
+  "clearings": [
+    {"at": [22900, 69600], "radius": 700},
+    {"at": [-88000, 58200], "radius": 900},
+    {"at": [12700, 4500], "radius": 300},
+    {"at": [14600, 63600], "radius": 300}
+  ],
+  "props": [
+    {
+      "note": "The veins: discoveries.json's, one row each at the same place.",
+      "asset": "gatherables.kit.ore-vein",
+      "rows": [
+        {"at": [15800, 62300], "facing": "north"},
+        {"at": [12700, 64200], "facing": "west"},
+        {"at": [18600, 62900], "facing": "north-west"},
+        {"at": [-20600, 66400], "facing": "north"},
+        {"at": [-83600, 61800], "facing": "north-east"}
+      ]
+    },
+    {
+      "note": "The den on the shelf, its mouth to the north.",
+      "rows": [
+        {"asset": "wolf-den.kit.den-mouth", "at": [-88000, 59700], "facing": "north"},
+        {"asset": "wolf-den.kit.bone-scatter", "at": [-87300, 57400], "facing": "west"},
+        {"asset": "wolf-den.kit.bone-scatter", "at": [-89000, 57000], "facing": "south"},
+        {"asset": "wolf-den.kit.bedding-patch", "at": [-88800, 57900], "facing": "east"}
+      ]
+    },
+    {
+      "note": "The shelf hunter's lean-to and chest.",
+      "rows": [
+        {"asset": "discoveries.kit.hunter-lean-to", "at": [-79000, 56500], "facing": "north"},
+        {"asset": "discoveries.kit.hunter-chest", "at": [-79200, 56300], "facing": "north"},
+        {"asset": "discoveries.kit.fire-ring", "at": [-78800, 55300], "facing": "north"},
+        {"asset": "discoveries.kit.skinning-rack", "at": [-80300, 56400], "facing": "north"}
+      ]
+    },
+    {
+      "note": "The digger's crates and his last basket below the Tor.",
+      "rows": [
+        {"asset": "discoveries.kit.supply-crates", "at": [21200, 66600], "facing": "north"},
+        {"asset": "greyhaven-workings.kit.handcart", "at": [15200, 64100], "facing": "west"}
+      ]
+    },
+    {
+      "note": "The packman's bundle in the pines.",
+      "rows": [
+        {"asset": "settlement.props.chest", "at": [12700, 4700], "facing": "north"},
+        {"asset": "settlement.props.wheelbarrow", "at": [11900, 4300], "facing": "south-east"}
+      ]
+    },
+    {
+      "note": "The Tor Beacon: a ring of old stones round a lit fire, seen from the village's side of the dale.",
+      "rows": [
+        {"asset": "discoveries.kit.signal-brazier-lit", "at": [22900, 69600], "facing": "north"},
+        {"asset": "settlement.props.standing-stone", "at": [22900, 69100], "facing": "north"},
+        {"asset": "settlement.props.standing-stone", "at": [23380, 69450], "facing": "east"},
+        {"asset": "settlement.props.standing-stone", "at": [23200, 70000], "facing": "south-east"},
+        {"asset": "settlement.props.standing-stone", "at": [22600, 70000], "facing": "south-west"},
+        {"asset": "settlement.props.standing-stone", "at": [22420, 69450], "facing": "west"}
+      ]
+    },
+    {
+      "note": "What the beck carries: a snagged net at the outflow, a torn sack and a Redbrand marker rag.",
+      "rows": [
+        {"asset": "settlement.props.fishing-nets", "at": [6900, 15300], "facing": "west"},
+        {"asset": "settlement.props.grain-sacks", "at": [5400, 11000], "facing": "west"},
+        {"asset": "discoveries.kit.fen-marker", "at": [2500, 4500], "facing": "west"}
+      ]
+    }
+  ]
+}

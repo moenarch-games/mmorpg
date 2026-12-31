@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "area": "Isen Meadows",
+  "note": "The Tarnwick Track toward the Isen and the Redbrands' toll camp on it (#2118): sentries first, then the bar and the camp south of the track, Skarde Ironhand at its back.",
+  "creatures": [
+    {
+      "note": "A wolf beside the track before the camp.",
+      "creature": "Tarn Wolf",
+      "wander": 500,
+      "levels": [2, 2],
+      "spawns": [
+        {"id": 20131, "at": [27200, 34000], "facing": "north"}
+      ]
+    },
+    {
+      "note": "The sentries west of the bar.",
+      "wander": 200,
+      "levels": [3, 3],
+      "spawns": [
+        {"id": 20301, "creature": "Redbrand Reaver", "at": [36600, 31400], "facing": "west"},
+        {"id": 20302, "creature": "Redbrand Boltman", "at": [38600, 28800], "facing": "west"},
+        {"id": 20303, "creature": "Redbrand Reaver", "at": [40000, 30900], "facing": "west"}
+      ]
+    },
+    {
+      "note": "The bar, the camp and the sentries east of it.",
+      "wander": 200,
+      "levels": [4, 4],
+      "spawns": [
+        {"id": 20304, "creature": "Redbrand Tollkeeper", "at": [42200, 29500], "facing": "west", "wander": 100},
+        {"id": 20305, "creature": "Redbrand Reaver", "at": [43500, 31000], "facing": "north-west"},
+        {"id": 20306, "creature": "Redbrand Boltman", "at": [45400, 30900], "facing": "north"},
+        {"id": 20307, "creature": "Redbrand Reaver", "at": [45300, 32100], "facing": "west", "wander": 100},
+        {"id": 20308, "creature": "Redbrand Reaver", "at": [48200, 30000], "facing": "east"},
+        {"id": 20309, "creature": "Redbrand Boltman", "at": [49400, 28000], "facing": "east"}
+      ]
+    },
+    {
+      "note": "The end of the first hour: out of the others' hearing if the camp is cleared from its mouth.",
+      "spawns": [
+        {"id": 20310, "creature": "Skarde Ironhand", "at": [44400, 32800], "facing": "north", "wander": 0}
+      ]
+    }
+  ]
+}

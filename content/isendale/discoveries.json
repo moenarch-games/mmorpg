@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "note": "Isendale's finds (#2118): the ore of the Tor and the fell, four guarded caches, the shelf's den and its rare. Cache and rare IDs count from 2001: characters' receipts store them.",
+  "veins": [
+    {"at": [15800, 62300], "item": "Iron Ore", "quantity": 2, "regrow_ms": 120000},
+    {"at": [12700, 64200], "item": "Iron Ore", "quantity": 2, "regrow_ms": 120000},
+    {"at": [18600, 62900], "item": "Iron Ore", "quantity": 2, "regrow_ms": 120000},
+    {"at": [-20600, 66400], "item": "Iron Ore", "quantity": 2, "regrow_ms": 120000},
+    {"at": [-83600, 61800], "item": "Iron Ore", "quantity": 2, "regrow_ms": 120000}
+  ],
+  "caches": [
+    {"note": "At the back of the camp.", "id": 2001, "name": "The Track's Tolls", "at": [45400, 33100], "reach": 200, "guards": [20310], "item": "Padded Tunic", "copper": 40},
+    {"note": "A hunter's lean-to on the shelf's eastern edge.", "id": 2002, "name": "Shelf Hunter's Chest", "at": [-79200, 56100], "reach": 200, "guards": [20203, 20204], "item": "Militia Spear", "copper": 25},
+    {"note": "What the Tor's last digger left.", "id": 2003, "name": "The Digger's Crates", "at": [21200, 66400], "reach": 200, "guards": [20142], "item": "Pine Buckler", "copper": 20},
+    {"note": "Off the beck, in the pines.", "id": 2004, "name": "The Packman's Bundle", "at": [12700, 4500], "reach": 200, "guards": [20124, 20125], "item": "Apprentice Wand", "copper": 20}
+  ],
+  "landmarks": [
+    {"name": "The Tor Beacon", "kind": "sight", "at": [22900, 69600]},
+    {"name": "The Toll Camp", "kind": "dungeon", "at": [44400, 32000]}
+  ],
+  "dens": [
+    {"name": "The Shelf Den", "at": [-88000, 57800], "pack": [20210, 20211, 20212], "outings": [[-83000, 51600], [-92400, 55200]]}
+  ],
+  "rares": [
+    {
+      "id": 2001,
+      "name": "Hoarback",
+      "spawn": 20220,
+      "rumour": "Leif says an old grey wolf keeps above the den on the West Shelf, and that no hunter has gone up for it twice.",
+      "entry": "The pack's old leader kept to the head of the West Shelf, above the den it no longer ruled."
+    }
+  ]
+}
