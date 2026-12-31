@@ -47,7 +47,9 @@ pub(crate) fn decode_trims(
             .find(|player| player.player_id == player_id)
             .ok_or_else(|| ProtocolError::new("a trim names no player"))?;
         if player.trim != Trim::NONE || trim == Trim::NONE {
-            return Err(ProtocolError::new("a player's trim is written twice or whole"));
+            return Err(ProtocolError::new(
+                "a player's trim is written twice or whole",
+            ));
         }
         player.trim = trim;
     }

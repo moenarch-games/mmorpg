@@ -578,6 +578,8 @@ const EARLIER: &[&str] = &[
     "greyhaven-6efc39",
     // Creatures giving up on targets (#1882): every chase just begins.
     "greyhaven-d1942c",
+    // Capsule trims (#1951): every capsule starts low and grows into the room it finds.
+    "greyhaven-0fa530",
 ];
 
 #[tokio::test(flavor = "multi_thread")]

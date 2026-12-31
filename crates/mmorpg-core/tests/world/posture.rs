@@ -171,3 +171,58 @@ fn a_roll_passes_under_a_slab_and_the_body_stands_again_clear_of_it() {
     player.ticks(5);
     assert!(player.hurt_top() > 165, "hurt top {}", player.hurt_top());
 }
+
+/// Greyhaven's crowd for [`a_restored_crowd_moves_as_the_unbroken_one`].
+const CROWD: u32 = 24;
+
+/// A crowd that walks, jumps and rolls into itself and the village in Greyhaven, against a twin
+/// restored from its own snapshot every 40 ticks (#1951): every capsule goes on as tall as it
+/// was, so the two never part.
+#[test]
+fn a_restored_crowd_moves_as_the_unbroken_one() {
+    let content = mmorpg_greyhaven::greyhaven_vale::content();
+    for seed in 1..=4_u64 {
+        let mut live = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+        for player in 1..=CROWD {
+            live.add_player(player).unwrap();
+        }
+        let mut twin = restored(&live, |_| {});
+        let mut dice = seed;
+        let mut roll = |sides: u64| {
+            // SplitMix64.
+            dice = dice.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut mixed = dice;
+            mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            (mixed ^ (mixed >> 31)) % sides
+        };
+        let mut sequence = 0;
+        for tick in 0..240 {
+            if tick % 40 == 0 {
+                twin = restored(&twin, |_| {});
+            }
+            sequence += 1;
+            for player in 1..=CROWD {
+                let command = match roll(24) {
+                    0 => ZoneCommand::Jump,
+                    1 => ZoneCommand::Roll,
+                    2 | 3 => ZoneCommand::Move {
+                        forward: roll(3) as i8 - 1,
+                        strafe: roll(3) as i8 - 1,
+                        facing: roll(1 << 16) as u16,
+                    },
+                    _ => continue,
+                };
+                let sent = live.apply_command(player, sequence, command.clone());
+                assert_eq!(twin.apply_command(player, sequence, command), sent);
+            }
+            live.advance_tick().unwrap();
+            twin.advance_tick().unwrap();
+            assert_eq!(
+                twin.snapshot().unwrap(),
+                live.snapshot().unwrap(),
+                "seed {seed}, tick {tick}"
+            );
+        }
+    }
+}

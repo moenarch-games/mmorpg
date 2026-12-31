@@ -15,9 +15,9 @@
 //! then, so a jump carries it over a low obstacle; a body that stands on its tucked capsule (it
 //! landed on something before its legs could reach) is raised onto what they met, its capsule
 //! unmoved ([`sim_foundation::physics::World::retrim`]), and the top keeps the difference until
-//! there is room above. The posture itself comes from authoritative state (the zone decides it). How far
-//! a capsule has grown back depends on its way there, so a snapshot holds the trim (#1951); a
-//! client's prediction, which is told none, guesses it with [`restore_to`].
+//! there is room above. The posture itself comes from authoritative state (the zone decides
+//! it). How far a capsule has grown back depends on its way there, so a snapshot holds the trim
+//! (#1951); a client's prediction, which is told none, guesses it with [`restore_to`].
 
 use sim_foundation::physics::{BodyId, PhysicsError, Trim, Vec3i, World};
 
