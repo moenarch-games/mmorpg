@@ -4702,12 +4702,12 @@ mod tests {
         });
     }
 
-    /// The `greyhaven-monsters` creatures at the shipped game camera (#1962): the Hill Ogre and a
-    /// Mirefin Lurker before a Warden, and a Necromancer's raised skeleton, each as
-    /// `<creature>/native.png` in `MMORPG_CREATURE_SHOTS`, 1440×900 at noon. Beside it lie the
-    /// projections that led there and the camera, as the combat-mark recordings, so
-    /// `scripts/review-shots.py --combat-recordings DIR --still` draws the same moment in both
-    /// browser renderers.
+    /// Creatures at the shipped game camera (#1962): the Hill Ogre, a Mirefin Lurker, a Young Boar
+    /// and a Brown Bear before a Warden, Old Maud sweeping with her broom (#1977), and a
+    /// Necromancer's raised skeleton, each as `<creature>/native.png` in
+    /// `MMORPG_CREATURE_SHOTS`, 1440×900 at noon. Beside it lie the projections that led there
+    /// and the camera, as the combat-mark recordings, so `scripts/review-shots.py
+    /// --combat-recordings DIR --still` draws the same moment in both browser renderers.
     #[test]
     #[ignore = "requires a GPU; manual creature material evidence"]
     fn creature_shots() {
@@ -4738,6 +4738,14 @@ mod tests {
             let [ogre_x, ogre_z] = spawn(templates::HILL_OGRE, None);
             // Lurker 800 stands on Eastwater Fen's wet ground; most others swim.
             let [lurker_x, lurker_z] = spawn(templates::MIREFIN_LURKER, Some(800));
+            let [boar_x, boar_z] = spawn(templates::YOUNG_BOAR, None);
+            let [bear_x, bear_z] = spawn(templates::BROWN_BEAR, None);
+            let [maud_x, maud_z] = content
+                .npcs()
+                .iter()
+                .find(|npc| npc.name == "Old Maud")
+                .expect("Old Maud lives in Barrowdown")
+                .position;
             let warden = PlayerClass::Warden;
             for (name, class, [x, z], facing, ticks) in [
                 ("hill-ogre", warden, [ogre_x + 60, ogre_z - 420], 0, 20),
@@ -4745,6 +4753,22 @@ mod tests {
                     "mirefin-lurker",
                     warden,
                     [lurker_x - 220, lurker_z - 130],
+                    16_384,
+                    20,
+                ),
+                (
+                    "young-boar",
+                    warden,
+                    [boar_x - 90, boar_z + 300],
+                    32_768,
+                    20,
+                ),
+                ("brown-bear", warden, [bear_x + 120, bear_z - 380], 0, 20),
+                // She faces west, at her post through the morning.
+                (
+                    "old-maud-broom",
+                    warden,
+                    [maud_x - 220, maud_z - 130],
                     16_384,
                     20,
                 ),
