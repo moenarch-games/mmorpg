@@ -1,0 +1,28 @@
+{
+  "note": "Native review poses in Isendale (zone 2, #2088), metres in the zone frame, y above Isenford's ground: scripts/smoke-native.py --review-shots DIR --review-poses docs/reviews/isendale-ground/poses.json",
+  "zone": 2,
+  "size": [1440, 900],
+  "poses": [
+    {
+      "name": "valley",
+      "note": "The Isen valley from the western slope, 170 m up, looking north-east past Isenford",
+      "eye": [760, 170, 900],
+      "target": [1120, -30, 200],
+      "hour": 11
+    },
+    {
+      "name": "isen",
+      "note": "The Isen and its channel below Isenford's clearing, from the west bank",
+      "eye": [1075, -8, 600],
+      "target": [1118, -40, 520],
+      "hour": 11
+    },
+    {
+      "name": "isenford",
+      "note": "Isenford's clearing and spawn pad, the river beyond",
+      "eye": [955, 7, 470],
+      "target": [1040, -6, 540],
+      "hour": 11
+    }
+  ]
+}

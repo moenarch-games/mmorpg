@@ -681,13 +681,27 @@ mod tests {
 
     /// Greyhaven with one player in it, a Warden (class 0, sex 1).
     fn greyhaven_presentation(reduced_motion: bool) -> (WorldScene, Presentation, Instant) {
-        let content = greyhaven_vale::content();
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+        zone_presentation(ZoneId::new(1), reduced_motion)
+    }
+
+    /// [`greyhaven_presentation`] for the content a host runs as `zone_id` (Isendale's, #2088).
+    fn zone_presentation(
+        zone_id: ZoneId,
+        reduced_motion: bool,
+    ) -> (WorldScene, Presentation, Instant) {
+        let (content, scenery) = if zone_id == ZoneId::new(1) {
+            (greyhaven_vale::content(), greyhaven_vale_scenery())
+        } else {
+            (
+                mmorpg_greyhaven::content_for_zone(zone_id),
+                mmorpg_scenery::scenery_for_zone(zone_id),
+            )
+        };
+        let mut zone = ZoneSimulation::with_content(zone_id, Arc::clone(&content)).unwrap();
         zone.add_player(1).unwrap();
         let choose = mmorpg_core::ZoneCommand::ChooseClass { class: 0, sex: 1 };
         zone.apply_command(1, 1, choose).unwrap();
         zone.advance_tick().unwrap();
-        let scenery = greyhaven_vale_scenery();
         let world = WorldScene::new(&scenery);
         let now = Instant::now();
         let mut presentation = Presentation::new(1, scenery, content, now).unwrap();
@@ -1624,7 +1638,8 @@ mod tests {
 
     /// Native frames at the browser review shots' named poses (#865): every fixed `eye`/`target`
     /// pose (metres) in `scripts/review-poses.json`, or `MMORPG_REVIEW_POSES`, as `<name>.png` in
-    /// `MMORPG_REVIEW_SHOTS`, 1440×900 at the pose's `hour` (#1693) or else the zone's.
+    /// `MMORPG_REVIEW_SHOTS`, 1440×900 at the pose's `hour` (#1693) or else the zone's, in the
+    /// manifest's `zone` (Greyhaven's when it names none).
     /// Entity-relative and player poses are the browser's alone.
     /// `scripts/smoke-native.py --review-shots DIR` runs it.
     #[test]
@@ -1664,7 +1679,12 @@ mod tests {
         assert!(!views.is_empty(), "the review poses name no fixed pose");
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
-            let (world, mut presentation, now) = greyhaven_presentation(true);
+            // A manifest may name the zone its poses are in (`"zone": 2`, Isendale, #2088).
+            let zone = manifest["zone"]
+                .as_u64()
+                .and_then(|zone| u32::try_from(zone).ok())
+                .map_or(ZoneId::new(1), ZoneId::new);
+            let (world, mut presentation, now) = zone_presentation(zone, true);
             let size = [1440, 900];
             for (index, (name, view, hour)) in views.into_iter().enumerate() {
                 let now = now + Duration::from_secs(2 * index as u64);
