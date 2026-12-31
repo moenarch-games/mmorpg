@@ -1,0 +1,66 @@
+{
+  "note": "Isendale's look (#2102, agent decision 5.1.i2102-3): a northern taiga dale under a low, white sun. Greyhaven's structure (docs/ART_DIRECTION.md) with cooler, thinner light: a pale sun with little amber, a strong blue sky and bounce so the shade under the spruces is a cold blue-green mass; desaturated mid-tones and a slightly cool grade; denser, bluer aerial haze for the depth of the dale and the firth; dark blue-green needles and grey-green moss; the ground a little greyer. Greyhaven's tone mapping.",
+  "tonemapping": "tonyMcMapface",
+  "exposure": 0.5,
+  "grade": {
+    "day": {
+      "temperature": -0.022,
+      "tint": 0.0,
+      "postSaturation": 0.95,
+      "shadows": { "saturation": 0.95, "contrast": 1.04, "gamma": 1.0 },
+      "midtones": { "saturation": 0.97, "contrast": 1.06 },
+      "highlights": { "saturation": 0.9, "gain": 0.99 }
+    },
+    "golden": {
+      "temperature": 0.004,
+      "tint": 0.001,
+      "postSaturation": 1.0,
+      "shadows": { "saturation": 0.97, "contrast": 1.04, "gamma": 1.0 },
+      "midtones": { "saturation": 1.02, "contrast": 1.07 },
+      "highlights": { "saturation": 0.94, "gain": 0.995 }
+    },
+    "night": {
+      "exposure": 0.1,
+      "temperature": -0.05,
+      "tint": 0.004,
+      "postSaturation": 0.84,
+      "shadows": { "saturation": 1.0, "lift": 0.002, "gamma": 1.0 },
+      "midtones": { "contrast": 1.0 }
+    }
+  },
+  "forestInterior": 0.9,
+  "light": {
+    "sunTint": [1.0, 0.95, 0.88],
+    "sun": 0.92,
+    "sky": 1.4,
+    "bounce": 1.35,
+    "bounceTint": [0.62, 0.8, 1.25],
+    "moon": 1.0
+  },
+  "fog": {
+    "tint": [0.8, 0.92, 1.12],
+    "amount": 0.8,
+    "glow": 1.1,
+    "glowExponent": 0.9,
+    "glowTint": [0.97, 0.95, 0.9]
+  },
+  "mist": {
+    "tint": [0.96, 1.0, 1.04],
+    "amount": 0.75,
+    "glow": 1.05,
+    "glowExponent": 0.97,
+    "glowTint": [0.97, 0.95, 0.9]
+  },
+  "bloom": {
+    "intensity": 0.1,
+    "lowFrequencyBoost": 0.7,
+    "threshold": 0.92,
+    "thresholdSoftness": 0.5,
+    "energyConserving": false
+  },
+  "occlusion": { "radius": 1.4, "thickness": 1.2 },
+  "foliage": { "tint": [0.8, 0.94, 0.8], "roughness": 1.0, "backlight": 1.5 },
+  "woodAndRock": { "tint": [0.9, 0.92, 0.93] },
+  "ground": { "tint": [0.86, 0.88, 0.86] },
+  "moss": [0.045, 0.08, 0.05]
+}

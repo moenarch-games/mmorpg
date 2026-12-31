@@ -222,6 +222,7 @@ impl Preview {
             nature: Vec::new(),
             occluders: Vec::new(),
             grass: Vec::new(),
+            look: mmorpg_presentation::look::Look::greyhaven(),
         };
         Ok(Self {
             presentation,
