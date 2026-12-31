@@ -123,6 +123,7 @@ export class ControlsHelp {
   showCard(place: ControlsPlace, fight: boolean): void {
     if (this.#shown || this.#seen()) { return; }
     this.#shown = true;
+    this.#card.dataset.place = place;
     const goal = GOALS[place];
     requireElement<HTMLElement>("#entry-help-title").textContent = goal.title;
     requireElement<HTMLElement>("#entry-help-goal").textContent = goal.text;

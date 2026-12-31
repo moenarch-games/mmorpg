@@ -359,12 +359,16 @@
 }
 .entry-help button:hover { background: #30453d; }
 .entry-help button:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+/* Greyhaven's corners are taken by the status, the chat and the frames: the card stands under the minimap. */
+.entry-help[data-place="world"] { top: 15rem; right: 1rem; bottom: auto; left: auto; }
 /* A phone has its buttons on the screen: only the goal shows, clear of the menu on the right and the hotbar below. */
 :root[data-input="touch"] .entry-help { top: 10rem; right: 6rem; bottom: auto; left: .4rem; width: auto; max-width: 21rem; padding: .7rem .8rem; }
 :root[data-input="touch"] .entry-help .controls-list { display: none; }
 :root[data-input="touch"] .controls-help .controls-note { display: none; }
 /* A short window has no room for the list between the frames and the status line. */
-@media (max-height: 720px) { .entry-help .controls-list { display: none; } }
+@media (max-height: 720px) { .entry-help:not([data-place="world"]) .controls-list { display: none; } }
+:root:not([data-input="touch"]) .entry-help[data-place="world"] > #entry-help-goal { display: none; }
+@media (max-height: 620px) { .entry-help .controls-list { display: none; } }
 /* Reset Character's confirmation (#1525) takes the menu's place until answered. */
 .reset-character { max-width: 22rem; }
 .reset-character p { margin: 0 0 .4rem; line-height: 1.45; font-size: .92rem; color: #cfdcd2; }
