@@ -146,6 +146,10 @@ struct RiverSource {
     points: Vec<[f64; 2]>,
     #[serde(default)]
     atlas: Option<String>,
+    /// Whether the river falls as a torrent (#2096): its steep segments become short pools,
+    /// stepping down at most about 1.5 m ([`reaches`]). Without it a steep segment is one reach.
+    #[serde(default)]
+    torrent: bool,
 }
 
 #[derive(Deserialize)]
@@ -313,29 +317,61 @@ pub(super) fn length(a: [i32; 2], b: [i32; 2]) -> i64 {
     i64::try_from(isqrt((dx * dx + dz * dz).unsigned_abs())).unwrap_or(0)
 }
 
+/// A steep segment gets a station each time its surface falls this much more (1 m, #2096).
+const STATION_DROP_UNITS: i32 = 100;
+
+/// The point `step / steps` of the way from `a` to `b`.
+fn between(a: [i32; 2], b: [i32; 2], step: i64, steps: i64) -> [i32; 2] {
+    [0, 1].map(|axis| {
+        a[axis] + i32::try_from(i64::from(b[axis] - a[axis]) * step / steps).unwrap_or(0)
+    })
+}
+
 /// A river cut into reaches of one surface each, the lowest along the reach so the water never
 /// stands above its banks; consecutive reaches step down by at most [`REACH_DROP_UNITS`]. A
 /// point's surface is the macro ground less 0.4 m, never rising downstream.
-fn reaches(terrain: &Terrain, points: &[[i32; 2]]) -> Vec<Reach> {
-    // Each point's surface: the lowest ground along the river so far, sampled every 4 m so the
+///
+/// In a `torrent` (#2096), a segment whose surface falls more than [`REACH_DROP_UNITS`] gets a
+/// station every [`STATION_DROP_UNITS`] of fall, sampled every metre, so its reaches are short
+/// pools whose steps stay below about 1.5 m instead of one reach whose bed is cut down to its
+/// lowest end. The stations lie on the segment, so the river's line is unchanged.
+fn reaches(terrain: &Terrain, points: &[[i32; 2]], torrent: bool) -> Vec<Reach> {
+    let ground = |[x, z]: [i32; 2]| smooth_height(terrain, x, z) - 40;
+    // Each station's surface: the lowest ground along the river so far, sampled every 4 m so the
     // water never stands above a dip between two points.
     let mut lowest = i32::MAX;
-    let mut surfaces = Vec::with_capacity(points.len());
+    let mut stations: Vec<([i32; 2], i32)> = Vec::with_capacity(points.len());
     for (index, point) in points.iter().enumerate() {
         if index > 0 {
             let from = points[index - 1];
-            let steps = (length(from, *point) / 400).max(1);
+            let segment = length(from, *point);
+            let steps = (segment / 400).max(1);
+            let mut low = lowest;
             for step in 1..steps {
-                let at = |a: i32, b: i32| {
-                    a + i32::try_from(i64::from(b - a) * step / steps).unwrap_or(0)
-                };
-                lowest = lowest
-                    .min(smooth_height(terrain, at(from[0], point[0]), at(from[1], point[1])) - 40);
+                low = low.min(ground(between(from, *point, step, steps)));
             }
+            low = low.min(ground(*point));
+            if torrent && lowest - low > REACH_DROP_UNITS {
+                let steps = (segment / 100).max(1);
+                let (mut running, mut last) = (lowest, lowest);
+                for step in 1..steps {
+                    let at = between(from, *point, step, steps);
+                    running = running.min(ground(at));
+                    if last - running >= STATION_DROP_UNITS {
+                        stations.push((at, running));
+                        last = running;
+                    }
+                }
+                low = running.min(ground(*point));
+            }
+            lowest = low;
+        } else {
+            lowest = ground(*point);
         }
-        lowest = lowest.min(smooth_height(terrain, point[0], point[1]) - 40);
-        surfaces.push(lowest);
+        stations.push((*point, lowest));
     }
+    let points: Vec<[i32; 2]> = stations.iter().map(|station| station.0).collect();
+    let surfaces: Vec<i32> = stations.iter().map(|station| station.1).collect();
     let mut along = vec![0_i64];
     for pair in points.windows(2) {
         along.push(along[along.len() - 1] + length(pair[0], pair[1]));
@@ -423,7 +459,7 @@ fn parse(design: &str, terrain: &str, region: &Region) -> Result<Design, String>
             )?);
             Ok(River {
                 name: river.name,
-                reaches: reaches(&terrain, &points),
+                reaches: reaches(&terrain, &points, river.torrent),
                 points,
                 half_width: units(river.width / 2.0),
             })

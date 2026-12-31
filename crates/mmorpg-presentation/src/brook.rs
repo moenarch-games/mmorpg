@@ -342,15 +342,13 @@ fn water_ribbon(
 }
 
 /// A terrain zone's designed rivers (#816, #2082), each reach at its own surface, from the
-/// zone's own land.
+/// zone's own land: one draw a river, however many reaches a torrent has (#2096).
 fn designed_rivers(land: &mmorpg_greyhaven::land::Land, g: &TerrainGrid, water: &mut Vec<Draw>) {
     for river in &land.design.rivers {
-        for (index, reach) in river.reaches.iter().enumerate() {
-            water.push(stream_draw(
-                &format!(
-                    "river-{}-{index}",
-                    river.name.to_lowercase().replace(' ', "-")
-                ),
+        let mut ribbon = Geometry::default();
+        for reach in &river.reaches {
+            append(
+                &mut ribbon,
                 water_ribbon(
                     &reach.points,
                     metres(river.half_width),
@@ -359,10 +357,26 @@ fn designed_rivers(land: &mmorpg_greyhaven::land::Land, g: &TerrainGrid, water: 
                     None,
                     None,
                 ),
-                mmorpg_greyhaven::greyhaven_vale::design::RIVER_CURRENT,
-            ));
+            );
         }
+        water.push(stream_draw(
+            &format!("river-{}", river.name.to_lowercase().replace(' ', "-")),
+            ribbon,
+            mmorpg_greyhaven::greyhaven_vale::design::RIVER_CURRENT,
+        ));
     }
+}
+
+/// `part`'s vertices and triangles added to `out`, with the water surface's attributes.
+fn append(out: &mut Geometry, part: Geometry) {
+    let base = u32::try_from(out.p.len()).unwrap_or(u32::MAX);
+    out.p.extend(part.p);
+    out.n.extend(part.n);
+    out.uv.extend(part.uv);
+    out.tangents.extend(part.tangents);
+    out.water.extend(part.water);
+    out.indices
+        .extend(part.indices.into_iter().map(|index| base + index));
 }
 
 /// Greyhaven's brook, waterfall, rivers and their dressing; elsewhere a terrain zone's designed
