@@ -40,7 +40,7 @@ import { HitboxOverlay } from "./hitbox-overlay";
 import { StickFigures } from "./stick-figures";
 import { earlierFightCommand } from "./fresh-fight";
 import { FreshFighters } from "./fresh-fighters";
-import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { HitboxView, ModelMotions } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { KitEffects } from "./kit-effects";
 import { SpellEffects } from "./spell-effects";
 import { KitPieces } from "./kit-pieces";
@@ -263,6 +263,9 @@ function sameRoots(roots: readonly THREE.Object3D[], submitted: ReadonlySet<THRE
   return true;
 }
 
+/** A loaded model as every presenter is told of it: its kind, clip lengths and motion data. */
+type ReadyModel = [ImportedModelKind, [string, number][], ModelMotions | null];
+
 /**
  * The in-world presentation: static scenery, animated units, the orbit
  * camera and its input, the CSS sky, the minimap and the F3 overlay. It reads
@@ -354,8 +357,8 @@ export class WorldView {
   #restClip: (kind: ImportedModelKind) => string = () => { throw new Error("No world is loaded."); };
   /** Whether the player figure's rest clips are known (`prefetchPlayer` or a loaded world), so the stage can draw it (#1331). */
   #figureKnown = false;
-  /** Models loaded so far with their clip lengths, replayed into each new presenter. */
-  readonly #loadedModels: [ImportedModelKind, [string, number][], string | null][] = [];
+  /** Models loaded so far with their clip lengths and motion data, replayed into each new presenter. */
+  readonly #loadedModels: ReadyModel[] = [];
   /** The shared unit presenter (#184) of the current viewer. */
   #units: { viewerId: number; units: SharedUnits; pushed: ProjectionView | null; replayMarks: ProjectionView | null; residents: boolean; kitPlatforms: boolean; effectKits: boolean; workings: boolean } | null = null;
   /** Combat sounds (#447), once the bundle loaded; silent until then. */
@@ -949,8 +952,16 @@ export class WorldView {
     this.#warmUnits = null;
   }
 
+  /** Keeps the models loaded since the last call and returns them. A descriptor is parsed here, once for every presenter (#1919). */
+  #keepLoadedModels(): ReadyModel[] {
+    const loaded = this.#models.drainLoaded().map(([kind, clips, descriptor]): ReadyModel =>
+      [kind, clips, descriptor === null ? null : new wasm.ModelMotions(descriptor)]);
+    this.#loadedModels.push(...loaded);
+    return loaded;
+  }
+
   #warmUnitsKey(): string {
-    for (const loaded of this.#models.drainLoaded()) { this.#loadedModels.push(loaded); }
+    this.#keepLoadedModels();
     return `${this.#expectedEntry?.key ?? ""}|${this.#loadedModels.length}|${this.#models.residentsLoaded()}`;
   }
 
@@ -983,7 +994,7 @@ export class WorldView {
     if (!ingested) { return true; }
     const units = new SharedUnits(world.scenery.unitPresenter(projection.viewerId));
     try {
-      for (const [kind, clips, descriptor] of this.#loadedModels) { units.modelReady(kind, clips, descriptor); }
+      for (const model of this.#loadedModels) { units.modelReady(...model); }
       if (this.#models.residentsLoaded()) { units.residentsReady(); }
       units.push(ingested, 0, presentedCombat(projection));
       const presented = units.frame(interpolated(0), projection, { seconds: 0, dt: 0, reducedMotion: true, look });
@@ -1567,7 +1578,7 @@ export class WorldView {
     if (this.#units?.viewerId !== projection.viewerId) {
       this.#units?.units.dispose();
       const units = new SharedUnits(world.scenery.unitPresenter(projection.viewerId));
-      for (const [kind, clips, descriptor] of this.#loadedModels) { units.modelReady(kind, clips, descriptor); }
+      for (const model of this.#loadedModels) { units.modelReady(...model); }
       if (this.#blend) { units.setBlend(this.#blend); }
       if (this.#bodyOverlay) { units.setBodyOverlay(true); }
       if (this.#hitMarks) { units.setHitMarks(true); }
@@ -1597,10 +1608,7 @@ export class WorldView {
     const at = entitiesSelf(projection);
     // On WebGPU the whole world is resident (#1382): no region art streams in around the viewer.
     this.#zone?.approach(at);
-    for (const [kind, clips, descriptor] of this.#models.drainLoaded()) {
-      this.#loadedModels.push([kind, clips, descriptor]);
-      units.modelReady(kind, clips, descriptor);
-    }
+    for (const model of this.#keepLoadedModels()) { units.modelReady(...model); }
     if (!this.#units.residents && this.#models.residentsLoaded()) {
       this.#units.residents = true;
       units.residentsReady();

@@ -25,6 +25,18 @@ const look = { classId: "warden", sex: "female", headwear: "ironcrest-helm" } as
 const NAMED_RESIDENTS = new Set(["Marshal Elden Greywatch", "Innkeeper Bram Tolliver", "Farmer Osric Mill", "Brother Aldous", "Tanner Hilda Brook"]);
 
 describe("the shared unit presenter in the browser", () => {
+  test("presenters share a model's motion data, which outlives the one it was first given to", async () => {
+    const { world, projection, units } = await joined();
+    const motions = new wasm.ModelMotions(JSON.stringify({ schema: "humanoid-clips-v1", clips: [{ name: "Climb_Up", climbSpeedMetersPerSecond: 1 }] }));
+    units.modelReady("Ranger", [["Idle_Loop", 2]], motions);
+    units.dispose();
+    const next = new SharedUnits(world.scenery.unitPresenter(projection.viewerId));
+    next.modelReady("Ranger", [["Idle_Loop", 2]], motions);
+    expect(next.push(ingestedProjection(projection)!, 0)).toBe(true);
+    next.dispose();
+    expect(() => new wasm.ModelMotions("{}")).toThrow("humanoid-clips-v1");
+  });
+
   test("places every interpolated unit and hides imported units while their models load", async () => {
     const { world, projection, units } = await joined();
     const shown = world.source.shown();
