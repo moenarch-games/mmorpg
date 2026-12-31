@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="frame" gradientUnits="userSpaceOnUse" x1="4" y1="0" x2="60" y2="64">
+      <stop offset="0" stop-color="#d8bf8a"/>
+      <stop offset="0.3" stop-color="#8d7347"/>
+      <stop offset="0.7" stop-color="#5a4628"/>
+      <stop offset="1" stop-color="#2e2213"/>
+    </linearGradient>
+    <linearGradient id="lip" gradientUnits="userSpaceOnUse" x1="8" y1="6" x2="56" y2="58">
+      <stop offset="0" stop-color="#1c140a"/>
+      <stop offset="0.5" stop-color="#4a3a21"/>
+      <stop offset="1" stop-color="#e6cd97"/>
+    </linearGradient>
+    <radialGradient id="field" gradientUnits="userSpaceOnUse" cx="32" cy="30" r="32">
+      <stop offset="0" stop-color="currentColor" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="currentColor" stop-opacity="0.04"/>
+    </radialGradient>
+    <linearGradient id="blood" gradientUnits="userSpaceOnUse" x1="10" y1="6" x2="54" y2="58">
+      <stop offset="0" stop-color="#ff8d7c"/>
+      <stop offset="0.5" stop-color="#c8323c"/>
+      <stop offset="1" stop-color="#5c0f1a"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="64" height="64" rx="8" fill="#120d08"/>
+  <rect x="1" y="1" width="62" height="62" rx="7" fill="url(#frame)"/>
+  <rect x="4" y="4" width="56" height="56" rx="5" fill="#14110e"/>
+  <rect x="4" y="4" width="56" height="56" rx="5" fill="url(#field)"/>
+  <rect x="4" y="4" width="56" height="56" rx="5" fill="none" stroke="url(#lip)" stroke-width="1.6"/>
+  <g transform="translate(5.7 5.7) scale(0.822)">
+    <path d="M0 1H64V15C58 24 52 24 49 17L45 30L38 17L32 23L26 17L19 30L15 17C12 24 6 24 0 15Z" fill="#f7efd9" stroke="#120d08" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M0 -2H64V10C44 17 20 17 0 10Z" fill="url(#blood)" stroke="#120d08" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M0 63H64V50C58 41 52 41 49 47L44 35L38 47L32 42L26 47L20 35L15 47C12 41 6 41 0 50Z" fill="#f7efd9" stroke="#120d08" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M0 66H64V55C44 48 20 48 0 55Z" fill="url(#blood)" stroke="#120d08" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M32 25.4C33.8 28.9 36.4 31.1 36.4 33.5C36.4 36.4 34.2 37.7 32 37.7C29.8 37.7 27.6 36.4 27.6 33.5C27.6 31.1 30.2 28.9 32 25.4Z" fill="#d8303a" stroke="#120d08" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M11 26.9C12.4 29.6 14.4 31.3 14.4 33.2C14.4 35.4 12.7 36.4 11 36.4C9.3 36.4 7.6 35.4 7.6 33.2C7.6 31.3 9.6 29.6 11 26.9Z" fill="#d8303a" stroke="#120d08" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M54 26.9C55.4 29.6 57.4 31.3 57.4 33.2C57.4 35.4 55.7 36.4 54 36.4C52.3 36.4 50.6 35.4 50.6 33.2C50.6 31.3 52.6 29.6 54 26.9Z" fill="#d8303a" stroke="#120d08" stroke-width="1.6" stroke-linejoin="round"/>
+  </g>
+</svg>

@@ -54,21 +54,6 @@
       "release": "greyhaven-monsters",
       "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/greyhaven-monsters-v1/greyhaven.monsters.tar",
       "tarSha256": "975c30ec0687c4cdffe0a7a5f0cacbee452ab4024e21b179985898b4fd0430d1"
-    },
-    {
-      "release": "strike-effects",
-      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/strike-effects-v1/strike.effects.tar",
-      "tarSha256": "68aefec566a4ea80257031dbc4af116af58d58a4ca2b9e9d30bfd7be1e17e451"
-    },
-    {
-      "release": "spell-effects",
-      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/spell-effects-v1/spell.effects.tar",
-      "tarSha256": "20fe97bffd65ed046403067980d257708360e574481964761dac3e7a6e68b1bc"
-    },
-    {
-      "release": "ability-icons",
-      "filesUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/ability-icons-v1/SHA256SUMS",
-      "filesSha256": "0d82938cb9250742349f9e819a43dddaf4e09df26adb6702a1fddfca8f38f857"
     }
   ]
 }

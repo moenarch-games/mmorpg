@@ -208,23 +208,6 @@
       "release": "greyhaven-meadow",
       "archive": "greyhaven-meadow.kit",
       "about": "Cosmetic meadow ground detail (#782), using the existing placed-kit loaders."
-    },
-    {
-      "dest": "effects/strike.effects",
-      "release": "strike-effects",
-      "archive": "strike.effects",
-      "about": "The strike effects both clients play (#894, asset-tooling#725): strike arcs, impacts, ground slam and dust."
-    },
-    {
-      "dest": "effects/spell.effects",
-      "release": "spell-effects",
-      "archive": "spell.effects",
-      "about": "The spell effects both clients play (#894, asset-tooling#728): school bolts and impacts, Frost Nova, beams, heal motes and shots."
-    },
-    {
-      "dest": "interface/ability-icons",
-      "release": "ability-icons",
-      "about": "The ability icons both action bars show (#1968, asset-tooling#1295), named by ability ID, for every ability but the four painted Warden ones. File by file, because its archive also holds 24 MB of raw pixels."
     }
   ]
 }

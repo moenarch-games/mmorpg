@@ -34,8 +34,8 @@ describe("ability icons (#1968)", () => {
       if (ability <= 4) {
         expect(artwork?.regular).toEndWith(`/warden-${ability}-64.png`);
       } else {
-        expect(artwork?.regular).toEndWith(`interface/ability-icons/${ability}-64px.png`);
-        expect(artwork?.highDpi).toEndWith(`interface/ability-icons/${ability}-128px.png`);
+        expect(artwork?.regular).toEndWith(`kits/ability-icons/${ability}-64px.png`);
+        expect(artwork?.highDpi).toEndWith(`kits/ability-icons/${ability}-128px.png`);
       }
     }
     expect(iconOf(9).tag).toBe("img");

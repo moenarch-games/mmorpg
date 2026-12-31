@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="frame" gradientUnits="userSpaceOnUse" x1="4" y1="0" x2="60" y2="64">
+      <stop offset="0" stop-color="#d8bf8a"/>
+      <stop offset="0.3" stop-color="#8d7347"/>
+      <stop offset="0.7" stop-color="#5a4628"/>
+      <stop offset="1" stop-color="#2e2213"/>
+    </linearGradient>
+    <linearGradient id="lip" gradientUnits="userSpaceOnUse" x1="8" y1="6" x2="56" y2="58">
+      <stop offset="0" stop-color="#1c140a"/>
+      <stop offset="0.5" stop-color="#4a3a21"/>
+      <stop offset="1" stop-color="#e6cd97"/>
+    </linearGradient>
+    <radialGradient id="field" gradientUnits="userSpaceOnUse" cx="32" cy="30" r="32">
+      <stop offset="0" stop-color="currentColor" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="currentColor" stop-opacity="0.04"/>
+    </radialGradient>
+    <linearGradient id="steel" gradientUnits="userSpaceOnUse" x1="10" y1="6" x2="54" y2="58">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.45" stop-color="#c3ccd3"/>
+      <stop offset="1" stop-color="#6a7782"/>
+    </linearGradient>
+    <linearGradient id="brass" gradientUnits="userSpaceOnUse" x1="10" y1="6" x2="54" y2="58">
+      <stop offset="0" stop-color="#ffe9ae"/>
+      <stop offset="0.5" stop-color="#c8963f"/>
+      <stop offset="1" stop-color="#6e4718"/>
+    </linearGradient>
+    <linearGradient id="tint" gradientUnits="userSpaceOnUse" x1="6" y1="-6" x2="60" y2="74">
+      <stop offset="0" stop-color="#fffbe9"/>
+      <stop offset="0.45" stop-color="currentColor"/>
+      <stop offset="1" stop-color="#3c2c22"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="64" height="64" rx="8" fill="#120d08"/>
+  <rect x="1" y="1" width="62" height="62" rx="7" fill="url(#frame)"/>
+  <rect x="4" y="4" width="56" height="56" rx="5" fill="#14110e"/>
+  <rect x="4" y="4" width="56" height="56" rx="5" fill="url(#field)"/>
+  <rect x="4" y="4" width="56" height="56" rx="5" fill="none" stroke="url(#lip)" stroke-width="1.6"/>
+  <g transform="translate(5.7 5.7) scale(0.822)">
+    <path d="M47.3 -0.9L49.8 11.1L60.8 5.7L55 16.5L66.9 19.5L55.6 24L62.8 33.9L51.2 30.1L50.3 42.3L43.9 31.9L35.4 40.8L37.1 28.6L24.9 29.9L34 21.8L23.9 14.9L36.1 14.5L32.7 2.8L42.3 10.3Z" fill="#fff0b8" stroke="#120d08" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M54 6.6L53.5 14.7L61.6 14.5L56 20.4L62.4 25.4L54.3 26.3L55.9 34.3L49.2 29.7L45.3 36.9L43.1 29.1L35.5 32.1L38.8 24.7L31 22.1L38.3 18.5L34.1 11.6L42 13.5L43.1 5.5L47.9 12Z" fill="url(#tint)"/>
+    <g transform="translate(-6 9) rotate(18 32 32) scale(.9)">
+      <path d="M32 4C25 8 17 10 9 10V29C9 43 19 53 32 60C45 53 55 43 55 29V10C47 10 39 8 32 4Z" fill="url(#steel)" stroke="#120d08" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M32 11C26 14 21 15.5 15.5 16V29C15.5 40 23 47.5 32 52.5C41 47.5 48.5 40 48.5 29V16C43 15.5 38 14 32 11Z" fill="url(#tint)" stroke="#120d08" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M32 13V51M16.5 30H47.5" fill="none" stroke="#120d08" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.75"/>
+      <path d="M32 14V50M17.5 30H46.5" fill="none" stroke="#dfe5e9" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="32" cy="30" r="8.5" fill="url(#brass)" stroke="#120d08" stroke-width="2"/>
+      <circle cx="30" cy="28" r="2.5" fill="#fff6d8"/>
+    </g>
+  </g>
+</svg>

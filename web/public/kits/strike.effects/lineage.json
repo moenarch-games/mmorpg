@@ -1,0 +1,226 @@
+{
+  "recipe": {
+    "script": "adapters/blender/strike_effects.py",
+    "sha256": "bb867b5af5026cb70f8d5f5f3e283da8aaa5a6333d75d3c9967ffac6760eb293",
+    "blenderVersion": "5.3.0"
+  },
+  "release": "strike-effects",
+  "effects": {
+    "strike-arc-cut": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "6ad309ee5399222d1b6cb5feaaa7197ff7d28e5d04551d12334e6ed6a32079c8",
+      "byteLength": 5940,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "56b7c45a51cffcdad2433d2c8b635db1a2dca9e1e54fad1b7a1855b44bf04996",
+        "unit": "meter"
+      }
+    },
+    "strike-arc-heavy": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "42b329135cec2761e35eaa456571c69c286ebd7a9d565a79df21d636a52ea315",
+      "byteLength": 12728,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "a4910ad3c02956ba5c6aab3e317db715cb31f3c01d2f7c6f10cba1503dcf8359",
+        "unit": "meter"
+      }
+    },
+    "cleave-sweep": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "2dfac614f0153a09e9664f9567514f6a048d64e696a65dffa6a67e3b152d6093",
+      "byteLength": 13416,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "e10419d66dea304ea054e26e37f308ffd45824203b00f5488a2456dd27fe7b8a",
+        "unit": "meter"
+      }
+    },
+    "combo-glint": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "e2f5dad501dff71929d0445e417b35c6c9cbe272aaf7d47960b908855a066fa7",
+      "byteLength": 8828,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "bd9ef64f258190fb989f965c970d1e4b36d8a3ea8e69ec60d7df8369b5575eee",
+        "unit": "meter"
+      }
+    },
+    "strike-thrust": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "796297f58902c6a87d2ab6d1d6ab144357fede91019a07313d30bacdb6e192a8",
+      "byteLength": 6844,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "b6896b3316c1863c4c26f66e4aa91b4846189a7712c376612da9ae17264b591b",
+        "unit": "meter"
+      }
+    },
+    "impact-burst": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "cac86f334c42f3e89aaa7c41bbcaa88c79141d7c16f1f7d3b10a4972213e4c3c",
+      "byteLength": 8052,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "3716f1585447c509a37896bb5408882cf6628eec25aaaf92f2540f8796cd245d",
+        "unit": "meter"
+      }
+    },
+    "ground-slam": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "f7c18b70611fd8be726f571453b4da7ccaf00232384950e6feff6c3fc9f622a4",
+      "byteLength": 30032,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "6c94f091e75cabc6d4e748ed31f694943d4639814aee272221e39336b22285a8",
+        "unit": "meter"
+      }
+    },
+    "lunge-dust": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "ed1ddfa7431d3b2e82a6faf940071b351a11177877938e71c45c6ee519d11077",
+      "byteLength": 26056,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "c3e664deb2acc010a94368b660200325110f55c1271e1621c55ab7d1ff170338",
+        "unit": "meter"
+      }
+    },
+    "leap-slam": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "03c781a3ac8bd941b3d79276ef093090b44d824adb3456a9af3887d119be59aa",
+      "byteLength": 32384,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "6d4e3eebfe0deb759bff99071008a25a6b0ce0566817263ae8ecd358ac660c6c",
+        "unit": "meter"
+      }
+    },
+    "dash-trail": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "0a1e861f29f35dab107ced45b8326ff8ddec05e7434410d73b85d62bb2ece42a",
+      "byteLength": 17216,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "8aa5dd2ebbdfbe641da7dd9521e435fe3a4289093cb19fc4f1182f910a349540",
+        "unit": "meter"
+      }
+    },
+    "dash-dust": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "722402f10ed1e1ab6f5f683021bed8378d9ef84a68baa1c0836ccfc7a1094a79",
+      "byteLength": 25804,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "2420f7fff76a4f1fa6e87a6042988d1ebf43fa329290df9fc68074e6f2bee5d7",
+        "unit": "meter"
+      }
+    },
+    "bomb-blast": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "82492a30b85947f2482465ad649d74e98d277b699f6daa53861905e71531601d",
+      "byteLength": 51236,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "5a4106c356caca3427d02dae5af712e97e440a747444a02cf819236cee52d35f",
+        "unit": "meter"
+      }
+    },
+    "trap-snap": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "31429792b8ef51c184d4307c9ee6c359747ef3afa0cdaee686efa71b00981a9c",
+      "byteLength": 22428,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "1590b8bf6fa26649e81169f63477a16b3abc1fddc6e328c73d98dc1d1905f443",
+        "unit": "meter"
+      }
+    }
+  },
+  "descriptor": {
+    "schemaVersion": 1,
+    "kind": "strike-effects-descriptor",
+    "mediaType": "application/json",
+    "sha256": "ce5fc8388a114cd269e354bb12d3c7af894511d0e69ee3e256f3d85f595bd0a9",
+    "byteLength": 5055,
+    "metadata": {}
+  }
+}

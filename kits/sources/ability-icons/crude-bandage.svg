@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="frame" gradientUnits="userSpaceOnUse" x1="4" y1="0" x2="60" y2="64">
+      <stop offset="0" stop-color="#d8bf8a"/>
+      <stop offset="0.3" stop-color="#8d7347"/>
+      <stop offset="0.7" stop-color="#5a4628"/>
+      <stop offset="1" stop-color="#2e2213"/>
+    </linearGradient>
+    <linearGradient id="lip" gradientUnits="userSpaceOnUse" x1="8" y1="6" x2="56" y2="58">
+      <stop offset="0" stop-color="#1c140a"/>
+      <stop offset="0.5" stop-color="#4a3a21"/>
+      <stop offset="1" stop-color="#e6cd97"/>
+    </linearGradient>
+    <radialGradient id="field" gradientUnits="userSpaceOnUse" cx="32" cy="30" r="32">
+      <stop offset="0" stop-color="currentColor" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="currentColor" stop-opacity="0.04"/>
+    </radialGradient>
+    <linearGradient id="tint" gradientUnits="userSpaceOnUse" x1="6" y1="-6" x2="60" y2="74">
+      <stop offset="0" stop-color="#fffbe9"/>
+      <stop offset="0.45" stop-color="currentColor"/>
+      <stop offset="1" stop-color="#3c2c22"/>
+    </linearGradient>
+    <linearGradient id="bone" gradientUnits="userSpaceOnUse" x1="10" y1="6" x2="54" y2="58">
+      <stop offset="0" stop-color="#fffaea"/>
+      <stop offset="0.5" stop-color="#dccfa9"/>
+      <stop offset="1" stop-color="#83714c"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="64" height="64" rx="8" fill="#120d08"/>
+  <rect x="1" y="1" width="62" height="62" rx="7" fill="url(#frame)"/>
+  <rect x="4" y="4" width="56" height="56" rx="5" fill="#14110e"/>
+  <rect x="4" y="4" width="56" height="56" rx="5" fill="url(#field)"/>
+  <rect x="4" y="4" width="56" height="56" rx="5" fill="none" stroke="url(#lip)" stroke-width="1.6"/>
+  <g transform="translate(5.7 5.7) scale(0.822)">
+    <path d="M24 12H42C53 12 61 20 61 31C61 42 53 50 42 50H24Z" fill="url(#tint)" stroke="#120d08" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M43 13C50 17 53 24 53 31C53 38 50 45 43 49" fill="none" stroke="#120d08" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.75"/>
+    <path d="M22 50V62L30 58L37 62L44 57L52 61V50Z" fill="#d8c8a0" stroke="#120d08" stroke-width="2" stroke-linejoin="round"/>
+    <ellipse cx="23" cy="31" rx="18" ry="20" fill="url(#bone)" stroke="#120d08" stroke-width="2"/>
+    <ellipse cx="23" cy="31" rx="10.5" ry="12" fill="#cdbd95" stroke="#120d08" stroke-width="2"/>
+    <ellipse cx="23" cy="31" rx="4" ry="5" fill="#5a4530" stroke="#120d08" stroke-width="2"/>
+    <path d="M46 24H51V29H56V35H51V40H46V35H41V29H46Z" fill="#c8323c" stroke="#120d08" stroke-width="1.6" stroke-linejoin="round"/>
+  </g>
+</svg>

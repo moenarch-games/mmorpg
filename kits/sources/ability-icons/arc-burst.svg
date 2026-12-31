@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="frame" gradientUnits="userSpaceOnUse" x1="4" y1="0" x2="60" y2="64">
+      <stop offset="0" stop-color="#d8bf8a"/>
+      <stop offset="0.3" stop-color="#8d7347"/>
+      <stop offset="0.7" stop-color="#5a4628"/>
+      <stop offset="1" stop-color="#2e2213"/>
+    </linearGradient>
+    <linearGradient id="lip" gradientUnits="userSpaceOnUse" x1="8" y1="6" x2="56" y2="58">
+      <stop offset="0" stop-color="#1c140a"/>
+      <stop offset="0.5" stop-color="#4a3a21"/>
+      <stop offset="1" stop-color="#e6cd97"/>
+    </linearGradient>
+    <radialGradient id="field" gradientUnits="userSpaceOnUse" cx="32" cy="30" r="32">
+      <stop offset="0" stop-color="currentColor" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="currentColor" stop-opacity="0.04"/>
+    </radialGradient>
+    <linearGradient id="tint" gradientUnits="userSpaceOnUse" x1="6" y1="-6" x2="60" y2="74">
+      <stop offset="0" stop-color="#fffbe9"/>
+      <stop offset="0.45" stop-color="currentColor"/>
+      <stop offset="1" stop-color="#3c2c22"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="64" height="64" rx="8" fill="#120d08"/>
+  <rect x="1" y="1" width="62" height="62" rx="7" fill="url(#frame)"/>
+  <rect x="4" y="4" width="56" height="56" rx="5" fill="#14110e"/>
+  <rect x="4" y="4" width="56" height="56" rx="5" fill="url(#field)"/>
+  <rect x="4" y="4" width="56" height="56" rx="5" fill="none" stroke="url(#lip)" stroke-width="1.6"/>
+  <g transform="translate(5.7 5.7) scale(0.822)">
+    <path d="M32 -1L37.4 11.7L48.5 3.4L46.8 17.2L60.6 15.5L52.3 26.6L65 32L52.3 37.4L60.6 48.5L46.8 46.8L48.5 60.6L37.4 52.3L32 65L26.6 52.3L15.5 60.6L17.2 46.8L3.4 48.5L11.7 37.4L-1 32L11.7 26.6L3.4 15.5L17.2 17.2L15.5 3.4L26.6 11.7Z" fill="url(#tint)" stroke="#120d08" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="32" cy="32" r="18" fill="#2a1760" stroke="#120d08" stroke-width="1.6"/>
+    <path d="M32 14A18 18 0 0 1 50 32M32 50A18 18 0 0 1 14 32" fill="none" stroke="#120d08" stroke-width="6.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M32 14A18 18 0 0 1 50 32M32 50A18 18 0 0 1 14 32" fill="none" stroke="#efe6ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="32" cy="32" r="10" fill="currentColor"/>
+    <circle cx="32" cy="32" r="6" fill="#ffffff"/>
+  </g>
+</svg>
