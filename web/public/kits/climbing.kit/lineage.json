@@ -1,0 +1,778 @@
+{
+  "recipe": {
+    "script": "adapters/blender/climbing.py",
+    "sha256": "df4b53451eab77b3e13329cad59e4b37886c66f164041e8964da181f38dad4b1",
+    "common": {
+      "script": "adapters/blender/kit_common.py",
+      "sha256": "073bff957d67bc536a9225d12b30d0ec3b54d30bab00c41d9a8ed5bb6035292a"
+    },
+    "blenderVersion": "5.3.0"
+  },
+  "release": "climbing-kit",
+  "leaves": {
+    "sourceId": "quaternius.medieval-village-megakit-standard.t-vineleaf-png-png",
+    "license": "CC0-1.0",
+    "asset": {
+      "schemaVersion": 1,
+      "kind": "texture",
+      "mediaType": "image/png",
+      "sha256": "8c80a9835d29cf7b1360ca46c2a96cedc0bfffee59f09db892f64db6825e3188",
+      "byteLength": 162432,
+      "metadata": {
+        "catalog": {
+          "archiveMemberPath": "glTF/T_VineLeaf_png.png",
+          "archiveSha256": "58c3e1b9713ee85749ade230c36e1195af5d96951435532b4411e993b46387bd",
+          "archiveSourceId": "quaternius.medieval-village-megakit-standard",
+          "id": "quaternius.medieval-village-megakit-standard.t-vineleaf-png-png",
+          "license": {
+            "evidenceUrl": "https://quaternius.com/packs/medievalvillagemegakit.html",
+            "spdx": "CC0-1.0"
+          },
+          "metadata": {},
+          "provider": "quaternius",
+          "source": {
+            "byteLength": 162432,
+            "sha256": "8c80a9835d29cf7b1360ca46c2a96cedc0bfffee59f09db892f64db6825e3188"
+          },
+          "tags": [
+            "climbing-kit",
+            "ivy",
+            "leaf",
+            "vine"
+          ],
+          "title": "Medieval Village MegaKit — T_VineLeaf_png (texture)"
+        }
+      }
+    }
+  },
+  "parts": {
+    "ladder-3m.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "79389869c6e92de92cefb31bab793a096fcc3d0b106faec4d1804b2872b22577",
+      "byteLength": 1054256,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "2b7b3e05d7af0a9dcd8078fee6aabf671fdb41db3eb1a139d403561149bca16a",
+        "unit": "meter"
+      }
+    },
+    "ladder-3m.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "b5a2b53d2937b80d3659cfa7ade3b4f31301cef46ab4d5c752e4b1e3db88e992",
+      "byteLength": 1010728,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "84fd4411a8a38ed8d8703cdecc9451beb08f0cf0a6c5b52498401aed3e805d67",
+        "unit": "meter"
+      }
+    },
+    "ladder-3m.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "97b228e329b7094b36912aa729dd77e5f5c57872b1ed4fe08ccdd7a2c1787f0f",
+      "byteLength": 1006480,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "e2bdd265bb56739b41ea68ebb8f99e4501f9169a8bee8a05d841937dc4487a70",
+        "unit": "meter"
+      }
+    },
+    "ladder-6m.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "bb47365ebdb77fc2734255afaad9f6fb9f76169dcaf88b1263777685c0783a99",
+      "byteLength": 1108256,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "d4543cb9c057e4c678370db051b1a42bde010f6c9d8c11bb8ca13569443941fb",
+        "unit": "meter"
+      }
+    },
+    "ladder-6m.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "d13bc6132298438f89279fb0cb050ec9be57a95664f594c8b35cfe302ad22984",
+      "byteLength": 1024892,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "14ee78a46ecf728af918b98a772493479ddf9ddd076b728ad6fdc104fc8104a9",
+        "unit": "meter"
+      }
+    },
+    "ladder-6m.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "d4c05767b33acf26842e9f43f9e2ea2c8cdcfa6231669ade40eb302d1786698c",
+      "byteLength": 1015924,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "8a892def4ece2cd52685de04450462d6dfb064ec6c3ede88ceb6001d09c733cc",
+        "unit": "meter"
+      }
+    },
+    "ladder-9m.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "e5a650858b3a2b5a121c4573cb7df6d69a79f8e408c3b05ab1cbfc96e8a8e0bd",
+      "byteLength": 1162264,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "7d8fe1aa60c3a097038305ee87570f9173c39c389ca8446993cce85f604f8214",
+        "unit": "meter"
+      }
+    },
+    "ladder-9m.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "ce60a2ca3c8ffd72a2e5921d67e493c5dfe50e928f69a12eb9ba83d39fbca83b",
+      "byteLength": 1039052,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "b31aacb6766d47edaeddba4dc36b533e3e2353ecf1b78890632660ed6aa26d92",
+        "unit": "meter"
+      }
+    },
+    "ladder-9m.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "e2136b1fba8b1f62f901f9d306003fe54c5589293f530db8501e07ea6558c30f",
+      "byteLength": 1025364,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "3460c62bc42b87934f514a778ab969fc4caa388d8f07d7bb5a3b399d9a43268b",
+        "unit": "meter"
+      }
+    },
+    "ladder-section.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "9736b61eb44ec776cf8225d3efa1bece833329fb734141177371da202f908314",
+      "byteLength": 1023520,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "b7c36f4c78c3be0d776deec0e2948adf54bb046a0bb477e4dbb7241b43a939ee",
+        "unit": "meter"
+      }
+    },
+    "ladder-section.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "66f6ecccb214c3df873cd61237c61e94897adde89d599eb6618bcb943aab11b8",
+      "byteLength": 1003696,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "2569aa9e82c5216bf2db9e13dfbda9e959d3937f85520c8772b88da571b74636",
+        "unit": "meter"
+      }
+    },
+    "ladder-section.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "c7268281feae99dec56bb76a22365803d144531635764443c112e7b15f5500b5",
+      "byteLength": 1001800,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "88ebcc37361d95cf8db4cd494fd5caaebf8940e741a2193a8fdfd46d7560a51f",
+        "unit": "meter"
+      }
+    },
+    "ladder-top.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "8480992a8b0ff5111cd056d8bbc3314fdb4ceae18e799b0f0cdf1923d39adc25",
+      "byteLength": 1034524,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "aeb8604094b841a256623dedc8f58200a5e54216af67d0847dab31999bf84e16",
+        "unit": "meter"
+      }
+    },
+    "ladder-top.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "1bc478f64dec54e06a69fa2a14ab234bf8d004371c379cc8915b872429706d35",
+      "byteLength": 1007796,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "3e506682bd6b640e7b7257f43ed5232dea7ddbeb3513e83f8f7f86c9105217f4",
+        "unit": "meter"
+      }
+    },
+    "ladder-top.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "b8915bc983f026d2b5294156dbf2b4bc7df2f7364d6c475a88e94951fc1d9a43",
+      "byteLength": 1004768,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "f172366d90110cf18ea05c75df226d8109f4176973b795d17e7f4f7dd40e10c5",
+        "unit": "meter"
+      }
+    },
+    "rope-4m.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "f0e01a8467401087e58261bcba44d4d4f580aeb44b6e542ae1bf4aeffdf507ed",
+      "byteLength": 1791740,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "4237a20fa83cee088693bdd5790a593205d8591b0f86543d19199b07df7755e6",
+        "unit": "meter"
+      }
+    },
+    "rope-4m.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "a4bdfc6d5ab1e9929ba37fff60a446399ddc3a86673b34b7ad79a6dc44567a14",
+      "byteLength": 1743912,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "2a9cc0ee96ea3fda6f456c62d24384c25e250c1e7f54d06c636b5379d7d2ecba",
+        "unit": "meter"
+      }
+    },
+    "rope-4m.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "735d18e4ccaa15087b5083f347d98ac97312bf17b274cfa67a80b47c92004af0",
+      "byteLength": 1695220,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "546949007baf818929266d2ba79dc4f3a9227da295123069dd7e6ddb23feda3e",
+        "unit": "meter"
+      }
+    },
+    "rope-8m.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "512d0582bc304f4a128c248eaa098a3500f6480c54dd781aa47894f0f43fa7b4",
+      "byteLength": 1858720,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "c631107a4c5523d3a6d894e95af140e355d0bad10f1b817d55bea470b17a828e",
+        "unit": "meter"
+      }
+    },
+    "rope-8m.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "78869ae711c8706bd2887869b7c638081f3b697138bc1ac578e6c235072636ed",
+      "byteLength": 1781860,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "19da5b6091d76893978d157a3b69ef6a18b3d67fdc0c85f3166d3a499db6a34d",
+        "unit": "meter"
+      }
+    },
+    "rope-8m.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "4db6a4930958552eec36c51c6b9662f63e2611d1e16c884b851bd1b707c45691",
+      "byteLength": 1702160,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "b63e98953f57b50e52945cd0b18a07ec108ba637f4b5a510d33b090a1b80bd76",
+        "unit": "meter"
+      }
+    },
+    "rope-12m.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "8a06b14aa1fa420dea1413fa1fba2ee3c5df26d6f085818611f63b8a4c63d9fa",
+      "byteLength": 1927912,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "9b5f1420976cdffe99cfce8b0f3d68640c01075fbe7cc65496923cb042fceaab",
+        "unit": "meter"
+      }
+    },
+    "rope-12m.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "339cc5673654243f20d3bf86d3258206e2fb012f4ce9df27d90dcaf186c2c8e8",
+      "byteLength": 1822796,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "c25dfafa7660268da33b2558137a34e198b1cfce9a2a6bba3d9d4db26f697078",
+        "unit": "meter"
+      }
+    },
+    "rope-12m.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "e62544fca74ca11e3fb4966250bf8707ee4555123533643a9468134a9d609b42",
+      "byteLength": 1708616,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "6ac0ca84c7641de7adcdb36e40476e594b7bf4807d9f38112a9f2bc306624c01",
+        "unit": "meter"
+      }
+    },
+    "rope-section.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "1f1bc5c22554a33a2602afd0112c993846a23393d2890a61c9629dff6564811c",
+      "byteLength": 701640,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "5d664dec77c7dc2ab7aecf1be9c705fac45a94adbb80f51de75ac0e110128b99",
+        "unit": "meter"
+      }
+    },
+    "rope-section.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "09c5a6bf5e6dc170a343af0806ac5218d62ee4df6d1ecc3188ffc4b271ea205d",
+      "byteLength": 692992,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "a1a422f872dfb5f0b8051cc5fab737dc18d37ee4e405431104ba843b57f04f90",
+        "unit": "meter"
+      }
+    },
+    "rope-section.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "0c7648fe333a7154b3a87affa22b4921953162f5f6cfcd761b7de920a1442912",
+      "byteLength": 682836,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "a821ea51815b17ae069efa503e16200fef1fc8a48bbdf9494667de02ef876310",
+        "unit": "meter"
+      }
+    },
+    "rope-anchor.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "f6be5406d61632dccc7369630f9516cbc5256d75a6f8870e37b4cf771c19ec6a",
+      "byteLength": 1716572,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "da18bbc9b520828965d375fddf63bf19945f01eed8989a147c24ee294e5f0065",
+        "unit": "meter"
+      }
+    },
+    "rope-anchor.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "8a419ff8762bad13bb0f900ddad96bf74428ebdc26bd22023c5ab5ff7dc8559a",
+      "byteLength": 1698244,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "26bbec1acc1dc37c0288da98f928b0aaa5fa40fcada1bbc62a2d9b2810b5f0e7",
+        "unit": "meter"
+      }
+    },
+    "rope-anchor.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "3ed9af200abba6c79fd72a1ba19a0f8c55b68753a30e13f50d9df4917d80b700",
+      "byteLength": 1687864,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "b87543aa233861a475d4ad8dd89b6e61239669091a45e27f7ab7cef134309812",
+        "unit": "meter"
+      }
+    },
+    "rope-end.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "6730affb8a042121f4d21fe15e82023794d087c35c1a1db4e8caa586e5584085",
+      "byteLength": 703464,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "74a53c1cb139e0ea8b03008a705f1790c79855d8523a2a7166debb9de4f78b48",
+        "unit": "meter"
+      }
+    },
+    "rope-end.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "c0461679f06cd8a022468120121d67762d10a360ebdce9068cb42861ff34103e",
+      "byteLength": 695680,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "0ca9c3a2c8bff00e3d5ab4e848d4330190edc0428e39072c8f70e490356fc816",
+        "unit": "meter"
+      }
+    },
+    "rope-end.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "a358215428d9bb7db8b131d2d251cd423cb41d4ea31c30e38049e899272f2f29",
+      "byteLength": 682364,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "d1ff2054ef8e52516db36d58d2d2ff0a6098928258817b68b7dcc5bc9343ee9d",
+        "unit": "meter"
+      }
+    },
+    "vine-strip.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "e7b916aefa55717e87d7e0fa14c5649145738f079e8524dca82d1473ccf5bc1f",
+      "byteLength": 983248,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "ca034c1b603b0f9a22379f39d78d2b7ddb722c94fed3ff9c799f79e176e007c5",
+        "unit": "meter"
+      }
+    },
+    "vine-strip.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "89f8727d7d93464aa0acd289dd42aa9f65c04263d1ac086bf812b4c835219f68",
+      "byteLength": 861372,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "6c9c5a6bc548f8259d35655104bc7d134b3f44ed3c1e701c75366b93070b0b9a",
+        "unit": "meter"
+      }
+    },
+    "vine-strip.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "d2ca0a25b1001216dffbf51cd4ba4fb166ed234e00c97bad7960ded6032d8648",
+      "byteLength": 796664,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "177d08493c80417ad291e07ff79d9e2038449ca5f272adddacba2fc7cf5d7aad",
+        "unit": "meter"
+      }
+    },
+    "vine-top.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "7997c843eabca1cba341ba73225214a03916ab9417cb6de3abe13f8ab229ab87",
+      "byteLength": 861448,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "9ded2c44251d6536965a96b8703471ce9773ae6923cf0953c343ec1f28a53c24",
+        "unit": "meter"
+      }
+    },
+    "vine-top.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "5ecbcfd97e26b3998552532b493daa81940a5b95c314472427c140466a16e8e1",
+      "byteLength": 808928,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "fef1336a7665c31be23f991d8db7c7f440669aa02ec72b08fd239b95ee2672eb",
+        "unit": "meter"
+      }
+    },
+    "vine-top.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "f47c4dfc54e9ab47b55496e59af6b62776188092aa4aa6274edac3bc7fa9b8a0",
+      "byteLength": 781728,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "9cbf2880f9befbeace2be5f5b61c371a6a671e2f752e3336289fcecb677561f5",
+        "unit": "meter"
+      }
+    },
+    "vine-3m.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "970896268528e824dca1216e6a5d75caafa571ea414b8c440ec16d6ac1a4cb0b",
+      "byteLength": 1024240,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "43bef9f8a7e1afff1063b6e7fa279b5b4c1aa825cdea9db9331781c7105a5b16",
+        "unit": "meter"
+      }
+    },
+    "vine-3m.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "1496bbe28495d4f24f501fa481d57f7ba7b3397b85f081c0462ab682478be3dd",
+      "byteLength": 873580,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "4641b238bba057ddd86ac4b47b8e44332859d8f287ba135a86b60e0eea0dc4ca",
+        "unit": "meter"
+      }
+    },
+    "vine-3m.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "f91416aba97c867a783333974d9a05bd0a64896b1852f594a3ea2aafbd448a38",
+      "byteLength": 800080,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "1c224d6d959c0f26030e10defb386de43ea57f3c2095f7068c16fbcbdb3d8b17",
+        "unit": "meter"
+      }
+    },
+    "vine-6m.default": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "510d1464323fcdf5f7771ec9e81e705cace50cd357b92530d84b0576d0987ee7",
+      "byteLength": 1357748,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "c4606380a1994522c6a0e44e770c2bd8eca12af44e69796927aecd2497622138",
+        "unit": "meter"
+      }
+    },
+    "vine-6m.lod1": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "80bd694f6c847e6266955ff8dcbb9da21abfa179fcb7f1bc37d3ed89ab5c9b65",
+      "byteLength": 1003952,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "c70cf1f47084a904c8719f64e39c698eac5b0d1ab2b4524dbfdef7c9c2df02cc",
+        "unit": "meter"
+      }
+    },
+    "vine-6m.lod2": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "2593e0fb1f5be2edab7fd0b62d36852cda4b1fb5c16233e24328feafb7d3fe05",
+      "byteLength": 839780,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "6ebb0e8408390c9afd038c0ec13eb808abadf65d6c1406f45cc19c3788089862",
+        "unit": "meter"
+      }
+    }
+  },
+  "descriptor": {
+    "schemaVersion": 1,
+    "kind": "climbing-descriptor",
+    "mediaType": "application/json",
+    "sha256": "b997eba911ea7600b1cc9c934d530a4f19fa05448f8e9e7d662e2f22c5937130",
+    "byteLength": 14594,
+    "metadata": {}
+  }
+}

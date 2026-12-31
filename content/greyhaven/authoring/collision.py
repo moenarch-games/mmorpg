@@ -72,14 +72,14 @@ OUT = ROOT / 'crates/mmorpg-greyhaven/content/collision'
 KITS = {
     'crag.kit.': (ROOT / 'web/public/scenery/crag.kit', 'crag-descriptor'),
     'wolf-den.kit.': (ROOT / 'web/public/kits/wolf-den.kit', 'wolf-den-descriptor'),
-    'gatherables.kit.': (ROOT / 'web/public/scenery/gatherables.kit', 'gatherables-descriptor'),
-    'settlement.props.': (ROOT / 'web/public/scenery/settlement.props', 'settlement-descriptor'),
+    'gatherables.kit.': (ROOT / 'web/public/kits/gatherables.kit', 'gatherables-descriptor'),
+    'settlement.props.': (ROOT / 'web/public/kits/settlement.props', 'settlement-descriptor'),
     'discoveries.kit.': (ROOT / 'web/public/kits/discoveries.kit', 'discoveries-descriptor'),
     'sandstone.kit.': (ROOT / 'web/public/buildings/sandstone.kit', 'sandstone-descriptor'),
     'shrine.kit.': (ROOT / 'web/public/kits/shrine.kit', 'shrine-descriptor'),
     'limestone-rocks.kit.': (ROOT / 'web/public/scenery/limestone-rocks.kit',
                              'limestone-rocks-descriptor'),
-    'climbing.kit.': (ROOT / 'web/public/scenery/climbing.kit', 'climbing-descriptor'),
+    'climbing.kit.': (ROOT / 'web/public/kits/climbing.kit', 'climbing-descriptor'),
     # Placed only by a terrain candidate under review so far (#1598, `--candidate`).
     'greyhaven-masonry.kit.': (ROOT / 'web/public/kits/greyhaven-masonry.kit',
                                'greyhaven-masonry-descriptor'),

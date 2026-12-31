@@ -365,10 +365,10 @@ mod tests {
     use mmorpg_local_host::arena::{PRACTICE_SPAWN, TRAINING_TARGETS};
     use mmorpg_protocol::{decode_snapshot, encode_command};
 
-    /// The fetched `fortress-kit` bundle's descriptor (`scripts/fetch-bundles.sh`).
+    /// The `fortress-kit`'s descriptor (`kits/fortress-kit.md`).
     fn kit_descriptor() -> String {
         let bundle = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../web/public/scenery/fortress.kit");
+            .join("../../web/public/kits/fortress.kit");
         let manifest: serde_json::Value = serde_json::from_slice(
             &std::fs::read(bundle.join("manifest.json")).expect("run scripts/fetch-bundles.sh"),
         )

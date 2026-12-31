@@ -51,7 +51,7 @@ def cave_kit(public):
     import trimesh
     from trimesh.resolvers import ZipResolver
 
-    kit = (Path(public) / "scenery" / CAVE_BUNDLE).resolve()
+    kit = (Path(public) / "kits" / CAVE_BUNDLE).resolve()
     manifest = json.loads((kit / "manifest.json").read_text())
     attachment = next(attachment for item in manifest["assets"] for attachment in item["attachments"]
                       if attachment["name"] == "limestone-caves-descriptor")
@@ -81,7 +81,7 @@ def cave_kit(public):
         triangles = rotate(model.triangles, yaw) + offset
         geometry.append(triangles)
         modules.append({"part": label, "offset": offset.tolist(), "yaw": yaw,
-                        "asset": f"scenery/{CAVE_BUNDLE}/{file}"})
+                        "asset": f"kits/{CAVE_BUNDLE}/{file}"})
         # Cut only under the published walk floor. The rest of the terrain still
         # meets the rock shoulders and retained surface hill.
         on_floor = (model.face_normals[:, 1] > 0.6) & (model.triangles[:, :, 1].max(axis=1) < 0.24)
@@ -399,7 +399,7 @@ def add_survey_fixtures(scene, cave, mouth, direction):
     stations = (path[:, [0, 2]] - mouth) @ direction
     for i, (s, side) in enumerate(((2.5, 1), (7.5, -1), (12.5, 1)), 1):
         xz = frame(mouth, direction, side * 1.35, s)
-        scene.model("scenery/settlement.props/scenes/settlement.props.fingerpost/default.gltf",
+        scene.model("kits/settlement.props/scenes/settlement.props.fingerpost/default.gltf",
                     f"{cave['id']} survey post {i}",
                     translation=[float(xz[0]), float(np.interp(s, stations, path[:, 1])), float(xz[1])],
                     rotation=[0, sin(yaw / 2), 0, cos(yaw / 2)], scale=[0.38, 0.48, 0.38])
@@ -409,7 +409,7 @@ def add_survey_fixtures(scene, cave, mouth, direction):
     model_scale = 0.727
     base = lantern + right * 0.55 * model_scale - [0, 2.525 * model_scale, 0]
     yaw = atan2(-right[0], -right[2])
-    scene.model("scenery/settlement.props/scenes/settlement.props.lantern-post/default.gltf",
+    scene.model("kits/settlement.props/scenes/settlement.props.lantern-post/default.gltf",
                 f"{cave['id']} lantern post", translation=base.tolist(),
                 rotation=[0, sin(yaw / 2), 0, cos(yaw / 2)], scale=[model_scale] * 3)
 

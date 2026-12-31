@@ -36,11 +36,6 @@
       "tarSha256": "6320300d5f3b367a6ac108c27e353236f25a1c9d7dcb6f12fe4db533a89bd21b"
     },
     {
-      "release": "greyhaven-inn",
-      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/greyhaven-inn-v1/greyhaven.inn.tar",
-      "tarSha256": "4f0b2956327e445fc4ac84ded831b9395988d02ea8a87904f53039f71ef0d27e"
-    },
-    {
       "release": "greyhaven-ambient-animals",
       "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/greyhaven-ambient-animals-v1/greyhaven.ambient-animals.tar",
       "tarSha256": "2207af3b01a50e7f8cc0c8ac7b54ec95a9af8bbce2a62c0b3f97d36a4eb69ba2"
@@ -59,31 +54,6 @@
       "release": "greyhaven-monsters",
       "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/greyhaven-monsters-v1/greyhaven.monsters.tar",
       "tarSha256": "975c30ec0687c4cdffe0a7a5f0cacbee452ab4024e21b179985898b4fd0430d1"
-    },
-    {
-      "release": "settlement-props",
-      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/settlement-props-v1/settlement.props.tar",
-      "tarSha256": "1d7796bca2165bf1945e286b3269045349889628f9584adb7f1a1ef1cd7bf089"
-    },
-    {
-      "release": "greyhaven-marshal-house",
-      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/greyhaven-marshal-house-v1/greyhaven.marshal-house.tar",
-      "tarSha256": "f178949b49f37553e7d96fb7b5fb7f032eea140097cf059849ec16685b63d603"
-    },
-    {
-      "release": "climbing-kit",
-      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/climbing-kit-v1/climbing.kit.tar",
-      "tarSha256": "c121252f929b7df3b0ebc7d66d3d3cf25317ab1042d0ae6ed41367c9ad86a1cc"
-    },
-    {
-      "release": "gatherables",
-      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/gatherables-v3/gatherables.kit.tar",
-      "tarSha256": "95f212decad7a9071e1402981fc0e82e56f7686700900f8ff354a030d5154e75"
-    },
-    {
-      "release": "limestone-caves",
-      "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/limestone-caves-v1/limestone-caves.kit.tar",
-      "tarSha256": "7b5ab82b2e2a9faa05c55822dbac70257fd7b462eada5ba1a9dd7aa9baca2c59"
     },
     {
       "release": "strike-effects",

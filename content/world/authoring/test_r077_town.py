@@ -71,7 +71,7 @@ class TownTests(unittest.TestCase):
             self.assertEqual(transform["translation"], [building["x"], building["height"], building["z"]])
             models = [path for path, _, t in scene.models if t['parent'] == i]
             if building["kind"] == "hall":
-                self.assertIn("buildings/greyhaven.inn/scenes/greyhaven.inn.shell/default.gltf", models)
+                self.assertIn("kits/greyhaven.inn/scenes/greyhaven.inn.shell/default.gltf", models)
             else:
                 self.assertIn("buildings/outpost.kit/scenes/outpost.kit.wall-door/default.gltf", models)
             self.assertTrue(all(path.startswith("buildings/") and path.endswith(".gltf") for path in models))

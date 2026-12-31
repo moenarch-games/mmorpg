@@ -4,15 +4,22 @@ Models that only this game uses are made here. What several games share comes as
 
 | Kit | What it is | Built by |
 | --- | --- | --- |
+| [`climbing-kit`](climbing-kit.md) | ladders, a knotted rope and climbing ivy | `climbing-kit.ts` |
 | [`discoveries`](discoveries.md) | three finds off the path: a hunter's cache, a lookout, a fen supply cache | `discoveries.ts` |
+| [`fortress-kit`](fortress-kit.md) | the Battle Royale fortress: walls, towers, gate, ramps and lifts | `fortress-kit.ts` |
+| [`gatherables`](gatherables.md) | what players gather: ore veins, iron ore, boar hides and tusks | `gatherables.ts` |
+| [`greyhaven-inn`](greyhaven-inn.md) | the inn, with its rooms, furniture, door and roof | `greyhaven-inn.ts` |
 | [`greyhaven-marsh-plants`](greyhaven-marsh-plants.md) | reeds, cattails, sedge and water plants for shores and fens | `greyhaven-marsh-plants.ts` |
+| [`greyhaven-marshal-house`](greyhaven-marshal-house.md) | the marshal's house, with rooms, furniture, door and roof | `greyhaven-marshal-house.ts` |
 | [`greyhaven-masonry`](greyhaven-masonry.md) | dry-stone walls, corners, steps, bridge abutments, small cascades and house foundations along the brook | `greyhaven-masonry.ts` |
 | [`greyhaven-workings`](greyhaven-workings.md) | traps, breakables, practice targets, the quarry, camps, stockades, watchtowers, wheat, Ice Walls and Earth Pillars | `greyhaven-workings.ts` |
+| [`limestone-caves`](limestone-caves.md) | cave mouths, tunnels, rooms, ramps and spikes | `limestone-caves.ts` |
 | [`monuments`](monuments.md) | obelisk, columns, statue, memorial wall and mausoleums for graveyards | `monuments.ts` |
+| [`settlement-props`](settlement-props.md) | the villages' furniture, fences, crates, wells, carts, mills and tools | `settlement-props.ts` |
 | [`shrine-kit`](shrine-kit.md) | the Sunken Shrine and its flooded cave | `shrine-kit.ts` |
 | [`wolf-den`](wolf-den.md) | the Wolfrun Den's mouth, bedding and bones | `wolf-den.ts` |
 
-The recipes are in `recipes/`. The finished models are committed in `web/public/kits/<name>.kit` (`shrine.kit` for `shrine-kit`), where the browser fetches them and the native build embeds them; `assets/kits`, where asset-tooling writes, is a link to that folder. Nobody needs Blender to build or play the game.
+The recipes are in `recipes/`. The finished models are committed in `web/public/kits/<name>.kit` (the names the clients know: `shrine.kit`, `settlement.props`, `greyhaven.inn` and so on), where the browser fetches them and the native build embeds them; `assets/kits`, where asset-tooling writes, is a link to that folder. Nobody needs Blender to build or play the game.
 
 `crates/mmorpg-presentation/placed-kits.json` registers a kit for both clients.
 
