@@ -18,7 +18,7 @@ The Outpost terrain and presentation heights consume the [saved relief field](RE
 
 Review frames (#865): `python3 scripts/smoke-native.py --review-shots DIR` skips the host smoke and saves offscreen release frames at every fixed eye/target pose in `scripts/review-poses.json` (the browser review shots' poses, `scripts/review-shots.py`) as `DIR/<name>.png`, 1440×900; `--review-poses FILE` reads other poses. It runs the ignored `review_pose_shots` test with `MMORPG_REVIEW_SHOTS` (and `MMORPG_REVIEW_POSES`). Entity-relative and player poses are browser-only.
 
-Creature material evidence (#1962): `MMORPG_CREATURE_SHOTS=<dir> cargo test -p mmorpg-client --lib creature_shots -- --ignored` writes the `greyhaven-monsters` creatures at the game camera as `<dir>/<creature>/native.png`, with the recorded projections and camera beside them; `uv run --with playwright scripts/review-shots.py --gpu --renderer webgpu --combat-recordings <dir> --still` (or `webgl2`) draws the same moments in the browser.
+Creature material evidence (#1962): `MMORPG_CREATURE_SHOTS=<dir> cargo test -p mmorpg-client --lib creature_shots -- --ignored` writes the `greyhaven-monsters` creatures, the boar, the bear and a resident at her broom (#1977) at the game camera as `<dir>/<creature>/native.png`, with the recorded projections and camera beside them; `uv run --with playwright scripts/review-shots.py --gpu --renderer webgpu --combat-recordings <dir> --still` (or `webgl2`) draws the same moments in the browser.
 
 Beast evidence (#1979): `MMORPG_BEAST_SHOTS=<dir> cargo test -p mmorpg-client --lib beast_shots -- --ignored` watches a Young Boar and a Brown Bear wander, has a Warden fight them to the death and writes every eighth tick at the game camera as `<dir>/<beast>/<tick>.png`.
 
