@@ -1518,3 +1518,24 @@ fn a_new_rangers_rapid_fire_survives_recovery_and_character_admission() {
         .unwrap();
     assert!(new_zone().admit_character(1, &record).is_err());
 }
+
+#[test]
+fn a_burst_on_the_ground_strikes_the_bodies_around_it() {
+    // The placed Flamestrike's ring at the enemy's feet, and Fire Blast aimed at the ground short of it.
+    for (slot, short, ability) in [(2, 0.0, "flamestrike"), (1, 150.0, "fire-blast")] {
+        let mut mage = Fighter::new(
+            fresh("Redbrand Brute", 1, 600),
+            PlayerClass::Arcanist.code(),
+        );
+        let state = mage.zone.snapshot().unwrap();
+        let (own, foe) = (state.players[0].position, state.creatures[0].position);
+        let aim = mage
+            .zone
+            .fight_reticle(1, [own[0], 300.0, own[2]], [foe[0], 0.0, foe[2] + short])
+            .expect("an aim at the ground");
+        mage.fight_along(FightInput::Ability(slot), aim);
+        mage.ticks(30);
+        assert_eq!(mage.used(), [ability]);
+        assert_eq!(mage.blows(ENEMY).len(), 1, "{ability}");
+    }
+}

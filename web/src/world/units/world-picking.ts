@@ -165,7 +165,7 @@ export class WorldPicking {
     let best: { target: Picked; miss: number; distance: number; centre: number } | null = null;
     const corner = new THREE.Vector3();
     const centre = new THREE.Vector3();
-    for (const { target, bounds } of proxies.values()) {
+    boxes: for (const { target, bounds } of proxies.values()) {
       bounds.getCenter(centre);
       const distance = centre.distanceTo(camera.position);
       if (distance >= obstructionDistance || distance > camera.far) { continue; }
@@ -176,7 +176,10 @@ export class WorldPicking {
       for (const x of [bounds.min.x, bounds.max.x]) {
         for (const y of [bounds.min.y, bounds.max.y]) {
           for (const z of [bounds.min.z, bounds.max.z]) {
-            corner.set(x, y, z).project(camera);
+            // A box that reaches behind the eye has no screen rectangle: its corners project mirrored and would
+            // cover the whole view. The native client's `picking::project` drops it too.
+            if (corner.set(x, y, z).applyMatrix4(camera.matrixWorldInverse).z > -camera.near) { continue boxes; }
+            corner.applyMatrix4(camera.projectionMatrix);
             const screenX = (corner.x + 1) * width / 2;
             const screenY = (1 - corner.y) * height / 2;
             left = Math.min(left, screenX);

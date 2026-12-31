@@ -1857,7 +1857,14 @@ impl ZoneSimulation {
                 match unit {
                     Some(unit) => self.apply_player_effect(player_id, ability, Some(unit), now)?,
                     None => {
-                        self.player_burst(player_id, ability, crate::physics::to_units(to), now)?;
+                        // On the ground itself the floor would shield every body around it.
+                        let above = [to[0], to[1] + crate::projectile::BURST_LIFT_UNITS, to[2]];
+                        self.player_burst(
+                            player_id,
+                            ability,
+                            crate::physics::to_units(above),
+                            now,
+                        )?;
                     }
                 }
                 Ok(None)
