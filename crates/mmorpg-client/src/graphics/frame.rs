@@ -1569,6 +1569,8 @@ pub(super) struct FrameRenderer {
     /// Scratch space for one nature draw's instances; the allocation is kept across frames.
     nature_scratch: Vec<Instance>,
     training_drawn: Vec<(mmorpg_core::CreatureId, crate::world::NatureDraw)>,
+    /// The spells' glowing shapes: one mesh rewritten each frame that has any, and its material.
+    glow: Option<(MeshId, MaterialId, MeshData)>,
     /// This frame's listed (not retained) instances; the allocation is kept across frames.
     instances: Vec<Instance>,
     /// The last frame's CPU spans and work counts (#692).
@@ -1674,6 +1676,7 @@ impl FrameRenderer {
             nature_drawn: FxHashMap::default(),
             nature_scratch: Vec::new(),
             training_drawn: Vec::new(),
+            glow: None,
             instances: Vec::new(),
             #[cfg(test)]
             profile: Default::default(),
@@ -1829,8 +1832,8 @@ impl FrameRenderer {
     }
 
     #[cfg(test)]
-    pub(super) fn impact_emitters(&self) -> Vec<render_engine::world::EmitterId> {
-        self.effects.impact_emitters()
+    pub(super) fn spell_emitter_count(&self) -> usize {
+        self.effects.spell_emitters()
     }
 
     /// Every live emitter and its particles alive after the last step (a GPU readback).
@@ -2712,6 +2715,65 @@ impl FrameRenderer {
         self.grass_view = grass_view(detail.preset().grass);
     }
 
+    /// Lists the spells' glowing shapes (`mmorpg_presentation::units::effect_mesh`): one unlit,
+    /// blended mesh over the scene. Its buffers keep a size that seldom changes, so a frame
+    /// rewrites them in place; what a frame leaves over is empty triangles.
+    fn push_glow(&mut self, glow: &mmorpg_presentation::units::effect_mesh::EffectMesh) {
+        if glow.indices.is_empty() {
+            return;
+        }
+        let (_, _, data) = self.glow.get_or_insert_with(|| {
+            let data = MeshData {
+                positions: vec![Vec3::ZERO; 3],
+                normals: vec![Vec3::Y; 3],
+                colors: vec![Vec4::ZERO; 3],
+                indices: vec![0; 3],
+                ..MeshData::default()
+            };
+            let material = self.world.add_material(&StandardMaterial {
+                unlit: true,
+                double_sided: true,
+                alpha_mode: AlphaMode::Blend,
+                ..StandardMaterial::default()
+            });
+            (self.world.add_mesh(&data), material, data)
+        });
+        let vertices = glow
+            .positions
+            .len()
+            .next_power_of_two()
+            .max(data.positions.len());
+        let indices =
+            (glow.indices.len().div_ceil(3).next_power_of_two() * 3).max(data.indices.len());
+        // About its first point, which places it among the other blended draws.
+        let origin = Vec3::from(glow.positions[0]);
+        data.positions.clear();
+        data.positions
+            .extend(glow.positions.iter().map(|&p| Vec3::from(p) - origin));
+        data.positions.resize(vertices, Vec3::ZERO);
+        data.normals.resize(vertices, Vec3::Y);
+        data.colors.clear();
+        data.colors
+            .extend(glow.colors.iter().map(|&c| Vec4::from(c)));
+        data.colors.resize(vertices, Vec4::ZERO);
+        data.indices.clear();
+        data.indices.extend_from_slice(&glow.indices);
+        data.indices.resize(indices, 0);
+        let Some((mesh, material, data)) = &self.glow else {
+            return;
+        };
+        self.world.set_mesh(*mesh, data);
+        self.instances.push(Instance {
+            mesh: *mesh,
+            material: *material,
+            world_from_local: Mat4::from_translation(origin),
+            skin: None,
+            shadow: ShadowCasting::NONE,
+            appearance: Appearance::DEFAULT,
+            previous_world_from_local: None,
+        });
+    }
+
     /// Keeps render-engine's grass tiles to the frame's (#1760): adds the ones it lists anew and
     /// removes the ones it no longer lists; draws them in the preset's view, or none for review's
     /// frames without grass (#1719).
@@ -2791,6 +2853,7 @@ impl FrameRenderer {
             }
             self.instances.push(instance);
         }
+        self.push_glow(&frame.spells.glow);
         self.push_nature(frame);
         self.sync_grass(&frame.grass);
         self.evict();
@@ -2803,7 +2866,7 @@ impl FrameRenderer {
             &frame.particle_sites,
             self.ambient_particles,
             self.ambient_particles && self.phase0 && self.review.life,
-            &frame.impacts,
+            &frame.spells.bursts,
             frame.particle_seconds,
             frame.particles_animated,
             frame.eye,

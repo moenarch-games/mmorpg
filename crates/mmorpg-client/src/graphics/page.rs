@@ -218,7 +218,7 @@ impl Preview {
             water_bodies: Default::default(),
             particle_seconds: 0.,
             particles_animated: false,
-            impacts: Vec::new(),
+            spells: Default::default(),
             nature: Vec::new(),
             occluders: Vec::new(),
             grass: Vec::new(),
@@ -831,6 +831,17 @@ impl PageWorld {
         if let Some(zone) = &mut self.zone {
             zone.presentation
                 .set_interaction(loot_window, npc.map(mmorpg_core::NpcId::new));
+        }
+    }
+
+    /// Where the player's held placed spell points and its radius, `[x, y, z, radius]` in zone
+    /// units; empty once it is let go.
+    pub fn set_placing(&mut self, placing: &[i32]) {
+        if let Some(zone) = &mut self.zone {
+            zone.presentation.set_placing(match *placing {
+                [x, y, z, radius] => Some(([x, y, z], radius)),
+                _ => None,
+            });
         }
     }
 

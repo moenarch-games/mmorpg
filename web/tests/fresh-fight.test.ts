@@ -520,7 +520,7 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
 });
 
 describe("the demo's enemies on their skeletons (#1916)", () => {
-  test("a brute in a fresh fight is exported as its skeleton and drawn by the one drawer, its ring with it", () => {
+  test("a brute in a fresh fight is exported as its skeleton and drawn by the one drawer, its ring projected with it", () => {
     const templates = JSON.parse(wasm.sandboxTemplates()) as SandboxTemplate[];
     const brute = templates.find((template) => template.name === "Redbrand Brute")!;
     const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
@@ -562,7 +562,6 @@ describe("the demo's enemies on their skeletons (#1916)", () => {
       }
       expect(ringed).toBe(true);
       expect(cut).toBe(true);
-      expect(drawer.root.getObjectByName(`fresh-foe-${first.creature}-ring`)).toBeDefined();
       // The stick figures leave it to its drawer, as a fresh fighter.
       const sticks = new StickFigures();
       const view = zone.hitboxDebug();

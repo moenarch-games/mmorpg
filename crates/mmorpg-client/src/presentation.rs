@@ -27,8 +27,8 @@ pub(crate) use skinned::review_figure_lods;
 pub(crate) fn request_viewer_art(
     snapshot: &ZoneSnapshot,
     hat: Option<&str>,
-) -> VecDeque<ViewerPiece> {
-    let mut pieces = VecDeque::new();
+) -> std::collections::VecDeque<ViewerPiece> {
+    let mut pieces = std::collections::VecDeque::new();
     use mmorpg_presentation::units::{
         appearance::PlayerLook,
         imported::{Loadout, Outfit},
@@ -84,7 +84,6 @@ use web_time::Instant;
 use crate::{ClientError, camera::CameraView};
 use mmorpg_client_model::solo_combat::{CombatOverlay, PresentedCombatEvents};
 use mmorpg_client_model::{
-    impact::impact_cues,
     interpolation::{Pose, SnapshotHistory},
     prediction::OwnBodyPose,
     step_smoothing::StepSmoothing,
@@ -96,16 +95,10 @@ use mmorpg_presentation::units::{
 };
 use mmorpg_scenery::Scenery;
 
-use std::{
-    collections::{BTreeMap, VecDeque},
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 /// The armour socket headwear and helms sit on.
 const HEAD_ARMOR: &str = "head.armor";
-/// Bound on confirmed impacts awaiting a frame; the oldest are dropped first.
-const MAX_PENDING_IMPACTS: usize = 32;
 
 /// Interpolated presentation pose of one unit, in metres and radians.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -149,9 +142,8 @@ pub struct Presentation {
     audio_ops: Vec<mmorpg_presentation::audio::AudioOp>,
     /// Confirmed hits and blocks of newly accepted projections, until a frame places their GPU
     /// particle bursts (#769): `(kind, striking unit, struck unit)`.
-    impacts: VecDeque<(crate::world::ImpactKind, EntityRef, EntityRef)>,
-    /// Each presented unit's body centre from the last draw, where impacts burst.
-    unit_centres: Vec<(EntityRef, [f32; 3])>,
+    spells: crate::world::SpellEffects,
+    spell_lights: Vec<mmorpg_presentation::units::spell_fx::EffectLight>,
     /// Native meshes of the shared draws, uploaded once per resource.
     lowering: crate::world::Lowering,
     headwear: Option<player::Hat>,
@@ -266,8 +258,8 @@ impl Presentation {
             units_presenter,
             audio: mmorpg_presentation::audio::AudioCues::default(),
             audio_ops: Vec::new(),
-            impacts: VecDeque::new(),
-            unit_centres: Vec::new(),
+            spells: Default::default(),
+            spell_lights: Vec::new(),
             lowering: crate::world::Lowering::default(),
             headwear: None,
             preview: None,
@@ -478,8 +470,8 @@ impl Presentation {
         self.labels.clear();
         self.units_presenter.reset();
         self.audio_ops.extend(self.audio.reset());
-        self.impacts.clear();
-        self.unit_centres.clear();
+        self.spells = Default::default();
+        self.spell_lights.clear();
         self.lowering = crate::world::Lowering::default();
         self.last_draw = now;
         self.history.reset();
@@ -535,15 +527,6 @@ impl Presentation {
             self.audio
                 .push(&snapshot, |unit| presenter.rendered(unit.position)),
         );
-        // Each accepted (strictly newer) projection admits its impacts exactly once.
-        self.impacts.extend(
-            impact_cues(&snapshot)
-                .filter(|cue| !presenter.has_material_contact(cue.source, cue.target))
-                .map(|cue| (cue.kind, cue.source, cue.target)),
-        );
-        while self.impacts.len() > MAX_PENDING_IMPACTS {
-            self.impacts.pop_front();
-        }
         self.latest_received = now;
         // The history restarts itself after a stall of more than 30 s.
         self.history.push(snapshot);
@@ -732,6 +715,12 @@ impl Presentation {
         self.units_presenter.set_interaction_cue(cue);
     }
 
+    /// Where the player's held placed spell points and its radius, in zone units; `None` once it
+    /// is let go.
+    pub fn set_placing(&mut self, placing: Option<([i32; 3], i32)>) {
+        self.units_presenter.set_placing(placing);
+    }
+
     /// The player sent an attack with `ability` at `now`: the character winds up at once and
     /// holds short of the swing until the zone accepts or refuses it (Atlas 6.6.10).
     /// Presentation only; the zone decides the outcome.
@@ -841,17 +830,13 @@ impl Presentation {
             .map(|draw| self.lowering.draw(draw))
             .collect();
         draws.extend(kit_effects::draws(&frame.effects));
+        self.spells = crate::world::SpellEffects {
+            bursts: frame.bursts,
+            glow: frame.glow,
+        };
+        self.spell_lights = frame.lights;
         self.picked_draws.clear();
         self.labels.clear();
-        self.unit_centres = frame
-            .units
-            .iter()
-            .map(|unit| {
-                #[allow(clippy::cast_possible_truncation)]
-                let [x, z] = [unit.feet[0], unit.feet[2]].map(|axis| axis as f32);
-                (unit.entity, [x, unit.centre_y, z])
-            })
-            .collect();
         for unit in &frame.units {
             self.picked_draws.extend(
                 draws[unit.body.clone()]
@@ -1124,7 +1109,18 @@ impl Presentation {
         }
         self.item_bias = world.lod_bias();
         frame.draws.extend(self.draw_units(now, view, viewer_only));
-        frame.impacts = self.take_impacts();
+        frame.spells = std::mem::take(&mut self.spells);
+        // The spells' lights join the scenery's.
+        let lights = &mut frame.lighting.point_lights;
+        lights.extend(self.spell_lights.drain(..).map(|light| {
+            let color = light.color.map(crate::srgb::encode);
+            crate::environment::PointLight {
+                position: light.position,
+                color,
+                lumens: light.lumens,
+                range: light.range,
+            }
+        }));
         // A struck practice target's scarecrow rocks with its roundel.
         for lean in &self.leans {
             use render_engine::glam::{Mat4, Quat, Vec3};
@@ -1187,35 +1183,6 @@ impl Presentation {
         self.held_animals
             .retain(|_, held| held.seen == self.pose_frame);
         frame
-    }
-
-    /// The pending impacts placed on their presented units (#769). An impact on a unit the
-    /// last draw did not present is dropped: particles never reveal an unseen unit.
-    fn take_impacts(&mut self) -> Vec<crate::world::ImpactBurst> {
-        let centre = |entity| {
-            self.unit_centres
-                .iter()
-                .find(|(unit, _)| *unit == entity)
-                .map(|(_, centre)| *centre)
-        };
-        self.impacts
-            .drain(..)
-            .filter_map(|(kind, source, target)| {
-                let position = centre(target)?;
-                let direction = centre(source)
-                    .map(|from| std::array::from_fn(|axis| position[axis] - from[axis]))
-                    .and_then(|d: [f32; 3]| {
-                        let length = d[0].hypot(d[1]).hypot(d[2]);
-                        (length > 1e-3).then(|| d.map(|axis| axis / length))
-                    })
-                    .unwrap_or([0.0, 1.0, 0.0]);
-                Some(crate::world::ImpactBurst {
-                    kind,
-                    position,
-                    direction,
-                })
-            })
-            .collect()
     }
 
     /// Greyhaven's cosmetic cat, dog and rodent (#419), skinned on their authored loops.
@@ -1904,10 +1871,10 @@ mod tests {
     use mmorpg_core::{ZoneEvent, ZoneId, ZoneSimulation};
     use mmorpg_greyhaven::greyhaven_vale;
 
-    /// A confirmed hit becomes exactly one GPU impact on the struck, presented unit (#769);
-    /// a repeated projection admits nothing twice, and an unseen unit's impact is dropped.
+    /// A confirmed hit bursts once on the struck, presented unit (#769): a repeated projection
+    /// bursts nothing again, and a hit on an unseen unit shows nothing.
     #[test]
-    fn confirmed_impacts_are_admitted_once_on_presented_units() {
+    fn confirmed_hits_burst_once_on_presented_units() {
         let content = greyhaven_vale::content();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let world = crate::world::WorldScene::new(&scenery);
@@ -1940,15 +1907,26 @@ mod tests {
         };
         assert!(presentation.push(snapshot.clone(), now).unwrap());
         let frame = presentation.frame(&world, now, view);
-        assert_eq!(frame.impacts.len(), 1, "{:?}", frame.impacts);
-        let impact = frame.impacts[0];
-        assert_eq!(impact.kind, crate::world::ImpactKind::Hit);
-        assert_eq!(
-            impact.direction,
-            [0.0, 1.0, 0.0],
-            "the unseen striker stays hidden"
-        );
+        let bursts = &frame.spells.bursts;
+        assert!(!bursts.is_empty(), "the viewer's own wound shows");
+        let feet = world_place(presentation.latest().unwrap(), viewer);
+        for burst in bursts {
+            let [x, z] = [burst.model[12] - feet[0], burst.model[14] - feet[1]];
+            assert!(x.hypot(z) < 1.5, "{burst:?} on the viewer");
+        }
         assert!(!presentation.push(snapshot, now).unwrap());
-        assert!(presentation.frame(&world, now, view).impacts.is_empty());
+        let again = presentation.frame(&world, now, view);
+        assert_eq!(again.spells.bursts, []);
+    }
+
+    /// Where `unit` stands, metres (x, z).
+    fn world_place(snapshot: &ZoneSnapshot, unit: EntityRef) -> [f32; 2] {
+        let at = snapshot
+            .entities
+            .iter()
+            .find(|e| e.entity() == unit)
+            .unwrap();
+        let [x, _, z] = mmorpg_presentation::geometry::position_f32(at.position);
+        [x, z]
     }
 }

@@ -1746,7 +1746,7 @@ impl App {
     }
 
     /// Runs one egui pass over the latest projection and applies its intents.
-    fn interface(&mut self, now: Instant, view: CameraView, placement: Option<([i32; 3], i32)>) {
+    fn interface(&mut self, now: Instant, view: CameraView) {
         let (Some(egui), Some(window)) = (self.panels.egui.as_mut(), self.display.window.as_ref())
         else {
             return;
@@ -1873,21 +1873,6 @@ impl App {
                     egui::Stroke::new(1.2, egui::Color32::from_rgb(245, 237, 211)),
                 );
                 painter.circle_filled(center, 1.0, egui::Color32::WHITE);
-                if let Some(([x, y, z], radius)) = placement {
-                    let stroke = egui::Stroke::new(2.0, egui::Color32::from_rgb(255, 213, 122));
-                    let mut previous = None;
-                    for step in 0..=32_u16 {
-                        let angle = f32::from(step) * std::f32::consts::TAU / 32.0;
-                        let (sin, cos) = angle.sin_cos();
-                        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
-                        let offset = |axis: f32| (axis * radius as f32).round() as i32;
-                        let point = project(presentation.rendered([x + offset(cos), y, z + offset(sin)]));
-                        if let (Some(a), Some(b)) = (previous, point) {
-                            painter.line_segment([a, b], stroke);
-                        }
-                        previous = point;
-                    }
-                }
                 if let Some(at) = landing {
                     let stroke = egui::Stroke::new(2.0, egui::Color32::from_rgb(255, 178, 74));
                     painter.circle_stroke(at, 14.0, stroke);
@@ -2748,12 +2733,13 @@ impl ApplicationHandler for App {
                 };
                 let combat = body.map_or_else(Default::default, |body| body.combat);
                 let placement = body.and_then(|body| body.placement).filter(|_| placing);
+                self.scene.presentation.set_placing(placement);
                 self.scene.presentation.set_combat_overlay(combat, now);
                 let frame = match &mut self.scene.stage {
                     Some(stage) => stage.presentation.frame(&stage.world, now, view),
                     None => self.scene.presentation.frame(&self.scene.world, now, view),
                 };
-                self.interface(now, view, placement);
+                self.interface(now, view);
                 // The egui action bar replaces the flat combat HUD rectangles.
                 let overlay = self
                     .panels

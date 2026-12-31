@@ -219,17 +219,13 @@ pub struct MistPatch {
     pub half: [f32; 2],
 }
 
-/// Which authored impact a confirmed event plays: hits puff, blocks ring (shared, #1058).
-pub use mmorpg_client_model::impact::ImpactKind;
-
-/// One zone-confirmed impact on a presented unit, in world metres.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ImpactBurst {
-    pub kind: ImpactKind,
-    /// The struck unit's presented body centre.
-    pub position: [f32; 3],
-    /// Unit vector from the striking unit towards the struck one (up when unknown).
-    pub direction: [f32; 3],
+/// What the frame's spells show beside their modelled pieces
+/// ([`mmorpg_presentation::units::spell_fx`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SpellEffects {
+    pub bursts: Vec<mmorpg_presentation::spell_particles::Burst>,
+    /// Drawn unlit and blended.
+    pub glow: mmorpg_presentation::units::effect_mesh::EffectMesh,
 }
 
 impl ParticleSites {
@@ -238,17 +234,7 @@ impl ParticleSites {
         point_lights: &[mmorpg_presentation::lights::PointLight],
         placements: &[mmorpg_presentation::lod::Placement],
     ) -> Self {
-        let campfires = point_lights
-            .iter()
-            .filter(|light| {
-                light.flicker.is_some()
-                    && light.lumens == mmorpg_presentation::lights::CAMPFIRE.lumens
-            })
-            .map(|light| {
-                let [x, y, z] = light.position.map(|axis| axis as f32);
-                [x, y - 0.45, z]
-            })
-            .collect();
+        let campfires = mmorpg_presentation::lights::campfires(point_lights);
         // Boxes inside each ellipse, so few wisps stray over the shore.
         let mist = scenery
             .water
@@ -297,10 +283,9 @@ pub struct WorldFrame {
     pub water_bodies: Arc<[mmorpg_presentation::water::Body]>,
     /// Presentation-only time; never advances the authoritative zone simulation.
     pub particle_seconds: f64,
-    /// Reduced motion retires the moving environment particles and plays impacts subtly.
+    /// Reduced motion retires the moving environment particles.
     pub particles_animated: bool,
-    /// Bursts of zone-confirmed hits and blocks first presented this frame (#769).
-    pub impacts: Vec<ImpactBurst>,
+    pub spells: SpellEffects,
     /// The `greyhaven-nature` trees, rocks and bushes and the climbing kit's parts drawn this
     /// frame (#49, #621).
     pub nature: Vec<NatureDraw>,
@@ -860,7 +845,7 @@ impl WorldScene {
             water_bodies: Arc::clone(&self.water_bodies),
             particle_seconds: seconds,
             particles_animated: animate,
-            impacts: Vec::new(),
+            spells: SpellEffects::default(),
             nature: self.nature_draws(seconds, animate, eye, fov_y_degrees),
             occluders: Vec::new(),
             grass: self.statics.lock().grass(&self.grass, eye),
@@ -966,7 +951,7 @@ mod tests {
         assert_eq!(a.particle_sites.campfires, fires);
         assert_eq!(a.particle_sites.mist.len(), scenery.water.len());
         assert!(!a.particle_sites.mist.is_empty());
-        assert!(a.impacts.is_empty());
+        assert_eq!(a.spells, SpellEffects::default());
         assert!(Arc::ptr_eq(&a.particle_sites, &b.particle_sites));
         assert_eq!(a.particle_seconds, 0.0);
         assert_eq!(b.particle_seconds, 0.1);

@@ -19,7 +19,7 @@ export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_we
   WorldRenderer: { start(canvas: HTMLCanvasElement): Promise<Renderer> };
 };
 export type Renderer = Pick<WorldRenderer,
-  "push" | "predictCombat" | "reset" | "leave" | "frame" | "setReducedMotion" | "setHeadwear" | "setGraphicsQuality" | "setInteraction" | "setInteractionCue" | "setTrainingGeometry" | "setWaterEffects" | "pick" | "report" | "loseDevice" | "stop" | "free"
+  "push" | "predictCombat" | "reset" | "leave" | "frame" | "setReducedMotion" | "setHeadwear" | "setGraphicsQuality" | "setInteraction" | "setInteractionCue" | "setPlacing" | "setTrainingGeometry" | "setWaterEffects" | "pick" | "report" | "loseDevice" | "stop" | "free"
   | "warm" | "warmStep" | "preview" | "previewState" | "hidePreview"> & Partial<Pick<WorldRenderer, "seedGrids" | "seedScene" | "setReviewHour" | "setRenderEffects" | "setFoliageEffects">>;
 
 /**
@@ -97,6 +97,8 @@ export class GpuWorld {
   #npc: number | null = null;
   /** The cue words last told to the renderer (#1649). */
   #cue: readonly number[] = [];
+  /** The renderer was told of a held placed spell. */
+  #placing = false;
   /** Resolves once every essential art file is handed over; rejects with the first that could not be fetched. */
   readonly bundles: Promise<void>;
 
@@ -351,6 +353,7 @@ export class GpuWorld {
     this.#lootWindow = false;
     this.#npc = null;
     this.#cue = [];
+    this.#placing = false;
   }
 
   /** Sets the next frame's camera and own-body pose and returns what the last frame did. */
@@ -424,6 +427,14 @@ export class GpuWorld {
     this.#cue = cue;
     work.moduleCalls += 1;
     this.#renderer.setInteractionCue(Int32Array.from(cue));
+  }
+
+  /** Where the viewer's held placed spell points and its radius, `[x, y, z, radius]` in zone units; null once it is let go. */
+  setPlacing(placing: Int32Array | null): void {
+    if (placing === null && !this.#placing) { return; }
+    this.#placing = placing !== null;
+    work.moduleCalls += 1;
+    this.#renderer.setPlacing(placing ?? new Int32Array(0));
   }
 
   /** The unit or door leaf under a page point in the last drawn frame, or null over neither. */

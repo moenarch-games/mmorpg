@@ -36,13 +36,13 @@ import type { GreyhavenLighting } from "./lighting";
 import { PREPARE_STEP_MS } from "./paced-links";
 import type { PacedLinkWork } from "./paced-links";
 import type { GpuWorld, GpuWorldState } from "./gpu-world";
-import { ImpactEffects } from "./impact-effects";
 import { HitboxOverlay } from "./hitbox-overlay";
 import { StickFigures } from "./stick-figures";
 import { earlierFightCommand } from "./fresh-fight";
 import { FreshFighters } from "./fresh-fighters";
 import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { KitEffects } from "./kit-effects";
+import { SpellEffects } from "./spell-effects";
 import { KitPieces } from "./kit-pieces";
 import { presentationAssets } from "./presentation-assets";
 import { RaidSmoke } from "./raid-smoke";
@@ -313,7 +313,9 @@ export class WorldView {
    */
   #warmProjection: { key: string; bytes: Uint8Array | null; failed: boolean } | null = null;
   /** Authored hit/block bursts (#52) on zone-confirmed events; one permanent imported root. */
-  readonly #impacts = new ImpactEffects();
+  readonly #spells = new SpellEffects();
+  /** Where the viewer's held placed spell points and its radius, zone units. */
+  #placing: Int32Array | null = null;
   /** The hitbox debug overlay (#1311), drawn only under `?hitboxes`. */
   readonly #hitboxes = new HitboxOverlay();
   #combatGeometry = false;
@@ -605,7 +607,7 @@ export class WorldView {
       },
       fixedRootEntry("ground", () => this.#zone?.ground ?? null),
       fixedRootEntry("world", () => this.#zone?.grass ?? null, () => !this.#plan),
-      fixedRootEntry("world", () => this.#impacts),
+      fixedRootEntry("world", () => this.#spells),
       fixedRootEntry("world", () => this.#kitEffects),
       fixedRootEntry("world", () => this.#kitPieces),
       fixedRootEntry("world", () => this.#raidSmoke),
@@ -1178,7 +1180,7 @@ export class WorldView {
     if (this.#gpuDrawn) { this.#gpu?.leave(); }
     this.#showGpu(false);
     this.interaction.resetControls(null);
-    this.#impacts.clear();
+    this.#spells.clear();
     this.#raidSmoke.clear();
     this.#ambientLife.clear();
     this.#raidSigns.clear();
@@ -1322,6 +1324,9 @@ export class WorldView {
   /**
    * The viewer's projected combat bar selects the input rules, including before a model has loaded.
    */
+  /** Where the viewer's held placed spell points (`FreshFight.placing`); its ring is drawn on the ground. */
+  setPlacing(placing: Int32Array | null): void { this.#placing = placing; }
+
   get freshFight(): boolean {
     return this.#lastProjection?.viewer.fight != null;
   }
@@ -1578,7 +1583,6 @@ export class WorldView {
       this.#units.kitPlatforms = true;
       units.setKitPlatforms(this.#zone.fortress.platforms);
     }
-    // The strike and spell effect bundles (#894) replace the presenter's primitive shots, beams and flashes once loaded.
     if (!this.#gpuDrawn) { void this.#kitEffects.load(); }
     if (!this.#units.effectKits && this.#kitEffects.loaded) {
       this.#units.effectKits = true;
@@ -1639,9 +1643,11 @@ export class WorldView {
     if (this.#gpuDrawn) {
       this.#gpu?.setInteraction(this.#loot.open, this.#quests.dialogNpc ?? this.#vendor.npc ?? null);
       this.#gpu?.setInteractionCue(cue);
+      this.#gpu?.setPlacing(this.#placing);
     } else {
       units.setInteraction(this.#loot.open, this.#quests.dialogNpc ?? this.#vendor.npc);
       units.setInteractionCue(cue);
+      units.setPlacing(this.#placing);
     }
     const presented = units.frame(shown, projection, { seconds: this.#seconds, dt: deltaSeconds, reducedMotion: !animate, look, standOnly: this.#gpuDrawn });
     frame.presented = presented;
@@ -1694,9 +1700,7 @@ export class WorldView {
     this.#lastProjectedUnits = projected;
     if (this.#gpuDrawn) {
       // The WebGPU world poses, dresses and strikes its own figures from the same projections (#1382); the page keeps
-      // the shared presenter only for where units stand (camera, markers, minimap) and for sound. Its impact cues are
-      // taken so none are kept for later.
-      units.takeImpacts();
+      // the shared presenter only for where units stand (camera, markers, minimap) and for sound.
       frame.unitNodes = NO_NODES;
       this.#imported = [];
     } else {
@@ -1740,9 +1744,9 @@ export class WorldView {
     return result;
   }
 
-  /** The three.js figures, impact sprites and raid smoke of the presented units (the WebGL 2 client's; #1382). */
+  /** The three.js figures, spell effects and raid smoke of the presented units (the WebGL 2 client's; #1382). */
   #drawUnits(frame: WorldFrame, units: SharedUnits, presented: ReturnType<SharedUnits["frame"]>): void {
-    const { world, projection, now, look, animate } = frame;
+    const { world, projection, now, look } = frame;
     const { scenery } = world;
     // The posed casters' spell origins: the next frames' beams leave the staff's head from there (#612).
     this.#imported = this.#unitArt(presented.imported);
@@ -1750,13 +1754,7 @@ export class WorldView {
       // Enter World's prepare makes every figure in steps of its own, so their programs compile before the first frame (#580); a
       // world frame makes new ones within a budget (#1919).
       this.#lifecycle.preparation ? PREPARE_STEP_MS : UNIT_CREATE_BUDGET_MS));
-    const intensity = animate ? "strong" : "subtle";
-    this.#impacts.preload(intensity);
-    for (const cue of units.takeImpacts()) {
-      const unit = units.unitOf(cue.target);
-      if (unit) { this.#impacts.spawn(cue.family, intensity, [unit.feet[0], unit.centreY, unit.feet[2]], now); }
-    }
-    this.#impacts.update(now);
+    this.#spells.update(units.takeSpells(), frame.deltaSeconds);
     const roof = this.#roofOf(projection.raid ? (this.#raidSite(projection.units.count > 0 ? projection.units.position(0) : null)?.area ?? null) : null, scenery.scenery);
     this.#raidSmoke.update(projection.raid, roof?.top ?? null, roof?.span ?? [0, 0], now);
     frame.unitNodes = this.#plan ? NO_NODES : presented.nodes;
@@ -1902,7 +1900,7 @@ export class WorldView {
       fog: !this.#plan,
       viewer: this.#arena ? null : [self.x, self.z],
       // Low world detail lights no lamps or fires: each local light is shaded on every lit pixel near it.
-      pointLights: this.#worldDetail === "low" ? null : this.#zone?.inn.pointLights(this.#zone?.scene?.pointLights(this.#seconds, animate) ?? new Float32Array()) ?? this.#zone?.scene?.pointLights(this.#seconds, animate) ?? null,
+      pointLights: this.#worldDetail === "low" ? null : this.#spells.lights(this.#zone?.inn.pointLights(this.#zone?.scene?.pointLights(this.#seconds, animate) ?? new Float32Array()) ?? this.#zone?.scene?.pointLights(this.#seconds, animate) ?? new Float32Array()),
       // Water ripples move with the presentation clock; reduced motion holds them still (#1342).
       seconds: animate ? this.#seconds : 0,
     });
@@ -2047,7 +2045,7 @@ export class WorldView {
     // Submitting roots adds them to the renderer's scene, and anything later added under a submitted root is drawn without
     // it; `renderImportedRoots` also draws a whole frame, so it runs only when the set of roots changes, not each time a
     // streamed cell, tile or group joins one (a doubled frame every few metres of walking).
-    const detached = !this.#impacts.root.parent || !this.#kitEffects.root.parent || !this.#kitPieces.root.parent || !this.#raidSmoke.root.parent || !this.#ambientLife.root.parent || !this.#raidSigns.root.parent;
+    const detached = !this.#spells.root.parent || !this.#kitEffects.root.parent || !this.#kitPieces.root.parent || !this.#raidSmoke.root.parent || !this.#ambientLife.root.parent || !this.#raidSigns.root.parent;
     if (detached || this.#rootsStale) {
       const ready = this.#preparedRoots(roots);
       if (detached || !sameRoots(ready, this.#submittedRoots)) {
@@ -2482,6 +2480,7 @@ export class WorldView {
       ambient: () => this.#zone?.ambient.observe() ?? null,
       /** The strike and spell effect bundles (#894): whether they loaded, their entries and the effects last shown. */
       kitEffects: () => this.#kitEffects.observe(),
+      spellEffects: () => this.#spells.observe(),
       kitPieces: () => this.#kitPieces.observe(),
       /** The units of the last projection (kind, id, creature family, position in metres). */
       projectedUnits: () => this.#lastProjectedUnits,

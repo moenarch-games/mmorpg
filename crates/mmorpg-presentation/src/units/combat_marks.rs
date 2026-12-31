@@ -28,7 +28,7 @@ const CULL_METRES: f64 = 26.;
 const TELEPORT_METRES: f64 = 4.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Surface {
+pub(super) enum Surface {
     Straw,
     Hide,
     Wood,
@@ -852,11 +852,7 @@ impl Marks {
         let surface = if blocked {
             Surface::Metal
         } else {
-            match template.and_then(mmorpg_core::CreatureTemplate::prop) {
-                Some(mmorpg_core::PropKind::Boulder) => Surface::Stone,
-                Some(_) => Surface::Wood,
-                None => Surface::Hide,
-            }
+            surface_of(record, content)
         };
         // Where the zone says the blade met the body (#1817), on its struck volume: the mark sits
         // there, along the cut, never on the collision box's face.
@@ -1114,3 +1110,17 @@ fn slash(
 
 #[cfg(test)]
 mod tests;
+
+/// What a unit's body is made of, by what flies off it when it is struck.
+pub(super) fn surface_of(record: &mmorpg_core::EntitySnapshot, content: &ZoneContent) -> Surface {
+    let prop = (record.kind == mmorpg_core::EntityKind::Creature)
+        .then(|| content.creature_template(CreatureTemplateId::new(record.appearance)))
+        .flatten()
+        .and_then(mmorpg_core::CreatureTemplate::prop);
+    match prop {
+        Some(mmorpg_core::PropKind::Boulder) => Surface::Stone,
+        Some(mmorpg_core::PropKind::TrainingDummy) => Surface::Straw,
+        Some(_) => Surface::Wood,
+        None => Surface::Hide,
+    }
+}
