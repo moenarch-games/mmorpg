@@ -1423,13 +1423,17 @@ impl ZoneSimulation {
         });
         // Props (#288) keep no threat or tap: they never fight back and drop nothing.
         let prop = self.is_prop(target);
+        let fallen = self.is_fallen_player(source);
         let Some(creature) = self.creatures.get_mut(&creature_id) else {
             return Ok(());
         };
         creature.combat_timer = COMBAT_LINGER_TICKS;
         let dealt = amount.min(creature.health);
         creature.health -= dealt;
-        if !prop {
+        let dead = creature.health == 0;
+        // A chain of barrels reaches creatures after it killed the player who set it off (#1949):
+        // a kill is still theirs, but a creature that lives holds nothing against the fallen.
+        if !prop && (dead || !fallen) {
             creature.add_threat(source, dealt);
             if creature.tapped_by.is_none() {
                 creature.tapped_by = Some(player_id);
@@ -1442,7 +1446,6 @@ impl ZoneSimulation {
         {
             encounter.contribute(player_id);
         }
-        let dead = creature.health == 0;
         // A foe (#1916) flinches.
         if dealt > 0 && !dead {
             self.foe_hurt(creature_id);
@@ -2407,6 +2410,7 @@ impl ZoneSimulation {
             }
             player.forward = Axis::Zero;
             player.strafe = Axis::Zero;
+            player.rise = Axis::Zero;
             player.jump_pending = false;
             player.roll = crate::Roll::Ready;
             player.tail = None;

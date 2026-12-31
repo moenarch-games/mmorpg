@@ -226,10 +226,17 @@ fn a_zone_recovers_after_powder_barrels_killed_the_player_who_set_them_off() {
     assert_eq!(after.players[0].combat.health, 0, "the blast killed them");
     let boar = &after.creatures[4];
     assert!(boar.health < 2_000, "the chain reached the boar");
-    // The last checkpoint before a crash may be this one: the zone starts again from it, and
-    // the boar is after nobody.
-    let restored = ZoneSimulation::from_snapshot(after, content()).unwrap();
-    assert!(restored.snapshot().unwrap().creatures[4].threat.is_empty());
+    assert!(boar.threat.is_empty(), "the boar is after nobody");
+    assert_eq!(boar.tapped_by, None, "and nobody's claim");
+    // The last checkpoint before a crash may be this one: the zone starts again from it.
+    let restored = ZoneSimulation::from_snapshot(after.clone(), content()).unwrap();
+    assert_eq!(restored.snapshot().unwrap(), after);
+    // It goes home and heals, as when an engaged creature's last attacker dies (#1949).
+    let healed = (0..mmorpg_core::golden::t30(600)).any(|_| {
+        player.zone.advance_tick().unwrap();
+        player.state().creatures[4].health == 2_000
+    });
+    assert!(healed, "the boar went home");
 }
 
 #[test]
