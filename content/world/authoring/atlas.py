@@ -14,6 +14,7 @@ geographic consistency.
     uv run content/world/authoring/atlas.py sync
     uv run content/world/authoring/atlas.py map-export
     uv run content/world/authoring/atlas.py zone-export greyhaven
+    uv run content/world/authoring/atlas.py zone-export isendale
     uv run content/world/authoring/atlas.py gis-export [--out artifacts/world-atlas/gis]
     uv run content/world/authoring/atlas.py gis-import artifacts/world-atlas/gis/wgs84
 
@@ -396,9 +397,12 @@ def apply_cells(target: np.ndarray, layer: dict, add: bool):
 
 
 def anchor_fields(g: Grid, anchors: dict):
-    """Per anchor: mask of its footprint and the coarse stand-in elevation around it."""
+    """Per anchor with parts: mask of its footprint and the coarse stand-in elevation around it.
+    An anchor without parts is a zone taken from the atlas as it stands, which shapes nothing."""
     out = []
     for a in anchors["anchors"]:
+        if not a["parts"]:
+            continue
         mask = np.zeros(g.X.shape, bool)
         inside = np.zeros(g.X.shape)
         nearest = np.full(g.X.shape, INF)
@@ -1987,13 +1991,64 @@ def cmd_map_export(args) -> int:
 
 
 ZONE_MARGIN = 200  # metres of terrain beyond a zone's outline, for its walls and the view past them
+ZONE_LINE_TOLERANCE = 6.0  # metres a zone's river or road line may stray from the atlas course
+ZONE_ROAD_CELLS = 45.0  # metres a routed road may stray from its 40 m cells once straightened, before it is rounded
+
+
+def zone_lines(b, ring, window, origin):
+    """The atlas rivers (their traced courses) and roads (their routed legs, straightened off the
+    40 m cells and rounded) that pass through the zone outline `ring`, as zone content: one entry
+    per stretch inside the rectangle `window` [x0, z0, x1, z1] (atlas metres) that enters the
+    outline, id and name from the atlas, points in units (cm) in the zone frame whose (0, 0) is
+    `origin`. A line entering the window again gives one more stretch, its id suffixed -2, -3, …"""
+    x0, z0, x1, z1 = window
+
+    def enters(run):
+        return bool(inside_polygon(np.array([p[0] for p in run]), np.array([p[1] for p in run]), ring).any())
+
+    def stretches(points):
+        runs, run = [], []
+        for x, z in points:
+            if x0 <= x <= x1 and z0 <= z <= z1:
+                run.append((x, z))
+            elif run:
+                runs.append(run)
+                run = []
+        runs.append(run)
+        return [r for r in runs if len(r) >= 2 and enters(r)]
+
+    def entries(feature_id, name, points):
+        out = []
+        for n, run in enumerate(stretches(points)):
+            line = simplify(run, ZONE_LINE_TOLERANCE)
+            out.append({"id": feature_id if n == 0 else f"{feature_id}-{n + 1}", "name": name,
+                        "points": [[int(round((x - origin[0]) * 100)), int(round((z - origin[1]) * 100))]
+                                   for x, z in line]})
+        return out
+
+    g = b["grid"]
+    rivers = []
+    for river in b["layers"]["water"]["rivers"]:
+        samples = [(float(x), float(z)) for x, z in b["profiles"][river["id"]]["samples"]]
+        rivers += entries(river["id"], river["name"], samples)
+    roads = []
+    for road in b["roads"]:
+        points = [tuple(map(float, g.centre(r, c))) for leg in road["legs"] for r, c in leg]
+        # consecutive legs share their stop's cell
+        points = [p for k, p in enumerate(points) if k == 0 or p != points[k - 1]]
+        if len(points) >= 2:
+            roads += entries(road["id"], road["name"], chaikin(simplify(points, ZONE_ROAD_CELLS), 3))
+    return rivers, roads
 
 
 def cmd_zone_export(args) -> int:
     """A zone's outline and base terrain from the atlas, as zone content: the outline of the
     regions grouped under its anchor, and the atlas elevation (40 m cells, relative to the anchor's
-    reference elevation, in units) over it and a margin. Written once when the zone grows; from
-    then on the committed file is the zone's authority, as the zone's other content is."""
+    reference elevation, in units) over it and a margin, in the zone frame whose (0, 0) is the
+    anchor's `origin` (atlas metres; the atlas origin when it has none). With the anchor's
+    `exportLines` it also holds the atlas rivers and roads through that terrain (zone_lines).
+    Written once when the zone grows; from then on the committed file is the zone's authority, as
+    the zone's other content is."""
     layers = load_layers()
     if "borders" not in layers:
         sys.exit("no borders.json yet; run atlas.py borders first")
@@ -2006,6 +2061,7 @@ def cmd_zone_export(args) -> int:
     if not rings or len(rings) != 1:
         sys.exit(f"the regions grouped as {args.zone!r} must form one piece without holes")
     ring = rings[0][:-1] if rings[0][0] == rings[0][-1] else rings[0]
+    fx, fz = anchor.get("origin", [0, 0])
     xs, zs = [p[0] for p in ring], [p[1] for p in ring]
     r0, c0 = g.index(min(xs) - ZONE_MARGIN, min(zs) - ZONE_MARGIN)
     r1, c1 = g.index(max(xs) + ZONE_MARGIN, max(zs) + ZONE_MARGIN)
@@ -2016,10 +2072,13 @@ def cmd_zone_export(args) -> int:
             "note": f"Generated once by atlas.py zone-export {args.zone}: the zone's outline and base terrain outside its "
                     "hand-authored parts. Units (cm) in the zone frame; heights relative to the anchor's reference "
                     "elevation. The zone's content, not the atlas, is now the authority here.",
-            "outline": [[int(round(x * 100)), int(round(z * 100))] for x, z in ring],
-            "terrain": {"origin": [int(round(ox * 100)), int(round(oz * 100))], "step": g.cell * 100,
+            "outline": [[int(round((x - fx) * 100)), int(round((z - fz) * 100))] for x, z in ring],
+            "terrain": {"origin": [int(round((ox - fx) * 100)), int(round((oz - fz) * 100))], "step": g.cell * 100,
                         "columns": int(c1 - c0 + 1), "rows": int(r1 - r0 + 1),
                         "heights": rel.astype(int).tolist()}}
+    if anchor.get("exportLines"):
+        x1, z1 = g.centre(r1, c1)
+        data["rivers"], data["roads"] = zone_lines(b, ring, (ox, oz, x1, z1), (fx, fz))
     path = REPO / "content" / args.zone / "region.json"
     changed = write_json(path, data)
     print(f"{'wrote' if changed else 'unchanged'}: {path} ({len(ring)} outline points, "
