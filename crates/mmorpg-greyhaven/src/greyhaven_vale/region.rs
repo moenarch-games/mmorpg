@@ -1,6 +1,8 @@
-//! The Greyhaven Vale region beyond its hand-authored parts (#810): the outline the boundary
-//! wall follows and the base terrain inside it, exported once from the continent atlas
-//! (`atlas.py zone-export greyhaven`). The committed JSON is the zone's content, parsed once.
+//! A terrain zone's region (#810, #2082): the outline the boundary wall follows and the base
+//! terrain inside it, exported once from the continent atlas (`atlas.py zone-export <zone>`), and
+//! with the anchor's `exportLines` the atlas rivers and roads through it. The committed JSON is
+//! the zone's content, parsed once into a [`Region`]: Greyhaven's is [`data`], another zone's is
+//! read by [`load_from`].
 use serde::Deserialize;
 
 use mmorpg_core::content_sources::{self as sources, File, Sources, shape};
@@ -19,6 +21,29 @@ struct Source {
     _note: mmorpg_core::content_sources::Note,
     outline: Vec<[i32; 2]>,
     terrain: Grid,
+    /// The atlas rivers through the zone, downstream.
+    #[serde(default)]
+    rivers: Vec<LineSource>,
+    /// The atlas roads through the zone.
+    #[serde(default)]
+    roads: Vec<LineSource>,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+struct LineSource {
+    id: String,
+    name: String,
+    points: Vec<[i32; 2]>,
+}
+
+/// An atlas river or road through the zone: its atlas id and name and its line in units, which
+/// a design river or road names in its `atlas` ([`super::design`]).
+pub struct AtlasLine {
+    pub id: String,
+    pub name: String,
+    pub points: Vec<[i32; 2]>,
 }
 
 #[derive(Deserialize)]
@@ -40,6 +65,8 @@ pub struct Region {
     bands: Vec<Vec<usize>>,
     band_origin: i32,
     pub terrain: Terrain,
+    pub rivers: Vec<AtlasLine>,
+    pub roads: Vec<AtlasLine>,
 }
 
 /// Z extent of one band of outline edges.
@@ -79,22 +106,53 @@ fn parse(source: &str) -> Result<Region, String> {
             edges.push(index);
         }
     }
+    let lines = |lines: Vec<LineSource>| -> Result<Vec<AtlasLine>, String> {
+        lines
+            .into_iter()
+            .map(|line| {
+                if line.points.len() < 2 {
+                    return Err(format!("atlas line {} needs two points", line.id));
+                }
+                Ok(AtlasLine {
+                    id: line.id,
+                    name: line.name,
+                    points: line.points,
+                })
+            })
+            .collect()
+    };
     Ok(Region {
         outline,
         bands,
         band_origin,
         terrain,
+        rivers: lines(source.rivers)?,
+        roads: lines(source.roads)?,
     })
+}
+
+/// A zone's region file at `path` under `content/`, with its compiled-in text (#1591).
+pub(crate) fn file(path: &'static str, compiled: &'static str) -> File {
+    File::new(path, "region", compiled, shape::<Source>)
+}
+
+/// The region of `sources` in the file at `path`, with its compiled-in text.
+pub(crate) fn load_from(
+    sources: Sources,
+    path: &'static str,
+    compiled: &'static str,
+) -> Result<Region, String> {
+    parse(sources.text(path, compiled)).map_err(|error| format!("{path}: {error}"))
 }
 
 /// The file the loader reads (#1591).
 pub(crate) fn files() -> Vec<File> {
-    vec![File::new(PATH, "region", SOURCE, shape::<Source>)]
+    vec![file(PATH, SOURCE)]
 }
 
-/// The region of `sources`.
+/// Greyhaven's region of `sources`.
 pub(crate) fn load(sources: Sources) -> Result<Region, String> {
-    parse(sources.text(PATH, SOURCE)).map_err(|error| format!("region.json: {error}"))
+    load_from(sources, PATH, SOURCE)
 }
 
 #[cfg(test)]

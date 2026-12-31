@@ -14,6 +14,8 @@
 
 pub mod greyhaven_vale;
 pub mod incidents;
+pub mod isendale;
+pub mod land;
 pub mod redbrand_depths;
 pub mod sandbox;
 pub mod seam_test;

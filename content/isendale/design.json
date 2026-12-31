@@ -2,7 +2,7 @@
   "version": 1,
   "note": "Isendale's design (#2082), in metres in the zone frame (x east, z south; the zone's (0, 0) is atlas (-2060, -8500)). The Isen, the Hagwater's head and the Isen Road take their lines from region.json's atlas lines (`atlas`, written by atlas.py zone-export isendale); everything else here is hand-authored. content/greyhaven/authoring/region_design.py --zone isendale writes terrain.json from it. Isenford is the clearing where the Isen Road meets the Isen in the valley's eastern bend; its lane fords the river to the east bank.",
   "seed": 1230193998,
-  "heightReference": "Isendale's reference elevation (atlas 300 m, content/world/anchors.json)",
+  "heightReference": "Isendale's reference elevation (atlas 334 m, Isenford's ground, content/world/anchors.json)",
   "grid": {"origin": [-1696, -1488], "step": 16, "columns": 213, "rows": 187},
   "controls": [],
   "roughness": [

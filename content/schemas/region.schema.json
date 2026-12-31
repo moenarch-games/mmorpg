@@ -49,6 +49,35 @@
       ],
       "type": "object"
     },
+    "LineSource": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "points": {
+          "items": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "points"
+      ],
+      "type": "object"
+    },
     "Note": {
       "anyOf": [
         {
@@ -79,6 +108,20 @@
         "maxItems": 2,
         "minItems": 2,
         "type": "array"
+      },
+      "type": "array"
+    },
+    "rivers": {
+      "description": "The atlas rivers through the zone, downstream.",
+      "items": {
+        "$ref": "#/$defs/LineSource"
+      },
+      "type": "array"
+    },
+    "roads": {
+      "description": "The atlas roads through the zone.",
+      "items": {
+        "$ref": "#/$defs/LineSource"
       },
       "type": "array"
     },
