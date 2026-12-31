@@ -1,0 +1,284 @@
+{
+  "version": 1,
+  "name": "isendale-ground",
+  "zone": "isendale",
+  "note": "Isendale's first terrain refinement (#2088, step 2 of #2081): the whole zone grid (its subject is Isenford, with a margin the grid clips on every side), worldgen erosion with drainage over the designed ground, the Isen's and the Hagwater's reaches carved as channels, and fine ground at 1 m along the water at Isenford and along the Hagwater's head. Roads, fords and the spawn pad are exact (content/isendale/authoring/generation-protection.json), so the pad at Isenford stays level at y = 0 and the roads keep their grade.",
+  "area": "Isenford",
+  "marginMetres": 4000,
+  "seeds": {
+    "region": 1230193998,
+    "note": "0x4953454e, Isendale's design.json seed, set explicitly for the erosion layer. The amplified comparison surface inherits the fixture's region seed and worldgen's derived area seeds."
+  },
+  "amplified": {
+    "subdivision": 4
+  },
+  "erosion": {
+    "seed": 1230193998,
+    "fineIterations": 40,
+    "erodibility": 0.012,
+    "deposition": 1.0,
+    "maxIncision": 4.0,
+    "maxDeposition": 3.0,
+    "slopeHardening": 2.0,
+    "strata": 0.4,
+    "strataWavelength": 60.0,
+    "thermalIterations": 32,
+    "thermalRate": 0.25,
+    "hillslopeCreep": 0.5,
+    "blendWeight": 0.8,
+    "protectionRamp": 10,
+    "profile": {
+      "erodibility": 1.0,
+      "hardness": 1.0,
+      "talus": 0.8
+    }
+  },
+  "channel": {
+    "note": "Every reach of the Isen and the Hagwater: a carved bed with pools and riffles, banks just above the surface. Fords, roads, crossings and pads keep their ground; the spawn grid's cells are kept.",
+    "keep": [
+      "crossing",
+      "ford",
+      "road",
+      "pad"
+    ],
+    "keepFootprints": [
+      "structure",
+      "mesh"
+    ],
+    "keepBoxes": [
+      {
+        "note": "the player spawn grid (isendale::SPAWN_GRID, 32 x 16 slots at 1 m), which must stay at y 0",
+        "min": [
+          98450,
+          50250
+        ],
+        "max": [
+          101550,
+          51750
+        ]
+      }
+    ],
+    "footprintMarginM": 0.5,
+    "largeFootprintM2": 400,
+    "rampSamples": 2,
+    "bedReachAboveM": 0.0,
+    "depth": {
+      "perHalfWidthM": 0.3,
+      "minM": 0.9,
+      "maxM": 1.8,
+      "edgeM": 0.25,
+      "coreSteps": 0.6
+    },
+    "riffle": {
+      "spacingWidths": 6,
+      "amplitude": 0.45
+    },
+    "bank": {
+      "freeboardM": 0.05,
+      "rise": 0.5,
+      "reachM": 6,
+      "maxRaiseM": 1.0,
+      "edgeFreeboardM": 0.05
+    }
+  },
+  "fine": {
+    "note": "Fine ground at 1 m (#1625) along the Isen at Isenford (the clearing's reach and Isenford Lane's ford) and along the Hagwater's head inside the walls: tiles of 12 cells within 8 m of either river's channel, merged into rectangles (12 patches, within the fine-ground-reads contract).",
+    "subdivision": 4,
+    "taperSamples": 1,
+    "source": "coarse",
+    "blocks": [
+      {
+        "zoneCell": [
+          685,
+          457
+        ],
+        "cells": [
+          12,
+          12
+        ]
+      },
+      {
+        "zoneCell": [
+          685,
+          469
+        ],
+        "cells": [
+          24,
+          36
+        ]
+      },
+      {
+        "zoneCell": [
+          697,
+          505
+        ],
+        "cells": [
+          24,
+          36
+        ]
+      },
+      {
+        "zoneCell": [
+          133,
+          529
+        ],
+        "cells": [
+          24,
+          12
+        ]
+      },
+      {
+        "zoneCell": [
+          133,
+          541
+        ],
+        "cells": [
+          48,
+          12
+        ]
+      },
+      {
+        "zoneCell": [
+          709,
+          541
+        ],
+        "cells": [
+          24,
+          24
+        ]
+      },
+      {
+        "zoneCell": [
+          157,
+          553
+        ],
+        "cells": [
+          48,
+          12
+        ]
+      },
+      {
+        "zoneCell": [
+          181,
+          565
+        ],
+        "cells": [
+          48,
+          12
+        ]
+      },
+      {
+        "zoneCell": [
+          205,
+          577
+        ],
+        "cells": [
+          36,
+          12
+        ]
+      },
+      {
+        "zoneCell": [
+          217,
+          589
+        ],
+        "cells": [
+          48,
+          12
+        ]
+      },
+      {
+        "zoneCell": [
+          241,
+          601
+        ],
+        "cells": [
+          48,
+          12
+        ]
+      },
+      {
+        "zoneCell": [
+          265,
+          613
+        ],
+        "cells": [
+          36,
+          12
+        ]
+      }
+    ]
+  },
+  "waterside": {
+    "note": "Natural reaches at 1 m in the fine blocks: a bed shallow at the edge and deepest on the centre line, with riffles, banks rising out of the water. A reach group is one river: no reach raises a bank inside another where they meet.",
+    "channels": [
+      {
+        "reaches": "Isen *",
+        "kind": "natural",
+        "depthM": 1.4,
+        "edgeM": 0.3,
+        "riffle": {
+          "spacingM": 40,
+          "amplitude": 0.3
+        },
+        "shallows": [
+          {
+            "note": "Isenford Lane's ford over the Isen: wadeable",
+            "at": [
+              112421,
+              57084
+            ],
+            "radiusM": 9,
+            "depthM": 0.4
+          }
+        ],
+        "bank": {
+          "freeboardM": 0.1,
+          "rise": 0.5,
+          "topM": 0.8,
+          "reachM": 6,
+          "maxRaiseM": 0.8
+        }
+      },
+      {
+        "reaches": "Hagwater *",
+        "kind": "natural",
+        "depthM": 0.7,
+        "edgeM": 0.25,
+        "riffle": {
+          "spacingM": 12,
+          "amplitude": 0.35
+        },
+        "bank": {
+          "freeboardM": 0.08,
+          "rise": 0.6,
+          "topM": 0.6,
+          "reachM": 5,
+          "maxRaiseM": 0.7
+        }
+      }
+    ],
+    "footprintMarginM": 0.3,
+    "keepBoxes": [
+      {
+        "note": "the player spawn grid, as in the channel stage",
+        "min": [
+          98450,
+          50250
+        ],
+        "max": [
+          101550,
+          51750
+        ]
+      }
+    ],
+    "keepRules": [
+      "road",
+      "ford",
+      "crossing",
+      "pad"
+    ],
+    "largeFootprintM2": 400,
+    "spans": []
+  }
+}

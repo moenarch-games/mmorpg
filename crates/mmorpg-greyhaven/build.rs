@@ -1,9 +1,9 @@
 //! Embeds the terrain candidate under review, if a build names one (#1394).
 //!
-//! `MMORPG_TERRAIN_CANDIDATE=<candidate.bin>` makes this build a candidate build: Greyhaven's
-//! ground takes the file's height offsets (`src/greyhaven_vale/candidate.rs`,
-//! `docs/TERRAIN_CANDIDATE.md`). Without the variable the embedded files are empty and the
-//! content is the accepted one.
+//! `MMORPG_TERRAIN_CANDIDATE=<candidate.bin>` makes this build a candidate build: the zone its
+//! `candidate.json` names (Greyhaven by default, #2088) takes the file's height offsets
+//! (`src/terrain_refinement.rs`, `docs/TERRAIN_CANDIDATE.md`). Without the variable the
+//! embedded files are empty and the content is the accepted one.
 //!
 //! A candidate folder may also hold the candidate's world changes beside the file (#1598):
 //! `world.json` (the brook's level, moved structures, removed dressing), `dressing.json` (added
@@ -19,6 +19,7 @@ use std::{
 };
 
 const VARIABLE: &str = "MMORPG_TERRAIN_CANDIDATE";
+const GREYHAVEN: &str = "greyhaven";
 /// The candidate's world files beside `candidate.bin`, and the names they are embedded as.
 const WORLD_FILES: [(&str, &str); 3] = [
     ("world.json", "terrain-candidate-world.json"),
@@ -50,6 +51,31 @@ fn main() {
         .as_deref()
         .and_then(Path::parent)
         .map(Path::to_path_buf);
+    // The zone the candidate is for (#2088): the `zone` its `candidate.json` names, Greyhaven
+    // when it names none (the candidates baked before zones had a parameter).
+    let zone = folder.as_ref().map_or_else(
+        || GREYHAVEN.to_owned(),
+        |folder| {
+            let path = folder.join("candidate.json");
+            println!("cargo:rerun-if-changed={}", path.display());
+            fs::read_to_string(&path)
+                .ok()
+                .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+                .and_then(|identity| identity.get("zone")?.as_str().map(str::to_owned))
+                .unwrap_or_else(|| GREYHAVEN.to_owned())
+        },
+    );
+    if candidate.is_some() {
+        println!("cargo:warning=candidate build: the candidate is for zone {zone}");
+    }
+    fs::write(
+        out_dir.join("terrain-candidate-zone.rs"),
+        format!(
+            "/// The zone (its directory under `content/`) a candidate build's candidate is for.\n\
+             const CANDIDATE_ZONE: &str = {zone:?};\n"
+        ),
+    )
+    .expect("the build directory is writable");
     let mut world = String::new();
     for (name, embedded) in WORLD_FILES {
         let text = match &folder {
@@ -58,6 +84,12 @@ fn main() {
                 let path = folder.join(name);
                 println!("cargo:rerun-if-changed={}", path.display());
                 if path.exists() {
+                    // Only Greyhaven's world changes on its ground (#1598).
+                    assert!(
+                        zone == GREYHAVEN,
+                        "{}: a candidate for {zone} has no world files",
+                        path.display()
+                    );
                     println!(
                         "cargo:warning=candidate build: Greyhaven's world takes {}",
                         path.display()

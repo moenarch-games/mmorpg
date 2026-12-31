@@ -24,6 +24,7 @@ use crate::greyhaven_vale::design::{self, Design, GradedRoads};
 use crate::greyhaven_vale::region::{self, Region};
 use crate::greyhaven_vale::{self, Road, outlines};
 use crate::land::{self, Land, ids};
+use crate::terrain_refinement::{Refinement, Refinements};
 
 /// The logical zone Isendale runs as.
 pub const ZONE: ZoneId = ZoneId::new(2);
@@ -182,7 +183,47 @@ const SPAWN_PAD: [[i32; 2]; 2] = [
 /// The spawn pad returns to the land across this much (10 m).
 const SPAWN_PAD_APRON_UNITS: i64 = 1_000;
 
-static TERRAIN_GRID: LazyLock<Terrain> = LazyLock::new(|| {
+/// Whether `(x, z)` lies on the spawn pad ([`SPAWN_PAD`]), or within `margin` units of it.
+#[must_use]
+pub const fn on_spawn_pad(x: i32, z: i32, margin: i32) -> bool {
+    let [min, max] = SPAWN_PAD;
+    x >= min[0] - margin && x <= max[0] + margin && z >= min[1] - margin && z <= max[1] + margin
+}
+
+/// Isendale's directory under `content/`, as a candidate's `candidate.json` names its zone.
+pub const ZONE_DIRECTORY: &str = "isendale";
+
+/// An adopted refinement's file under `content/isendale/terrain-refinements/`.
+macro_rules! refinement_file {
+    ($file:literal) => {
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../content/isendale/terrain-refinements/",
+            $file
+        )
+    };
+}
+
+/// Isendale's adopted refinements (#2088), in the order they are applied, over its zone grid.
+pub static REFINEMENTS: Refinements = Refinements {
+    zone: ZONE_DIRECTORY,
+    grid: [terrain::COLUMNS, terrain::ROWS],
+    adopted: &[
+        // Isendale's first ground (#2088, Atlas 5.1.i2088): worldgen erosion over the whole zone,
+        // the Isen's and the Hagwater's reaches carved, fine ground at Isenford and along the
+        // Hagwater's head; adopted on the agent's review.
+        Refinement {
+            name: "isendale-ground",
+            offsets: include_bytes!(refinement_file!("isendale-ground.bin")),
+            record: include_str!(refinement_file!("isendale-ground.json")),
+            world: None,
+        },
+    ],
+};
+
+/// The zone's 4 m ground before any adopted refinement: the ground refinements are baked from
+/// and the reference to roll back to. No rule or client stands on it.
+static UNREFINED: LazyLock<Terrain> = LazyLock::new(|| {
     let (columns, rows) = (i32::from(terrain::COLUMNS), i32::from(terrain::ROWS));
     let heights = (0..rows)
         .flat_map(|row| {
@@ -204,10 +245,34 @@ static TERRAIN_GRID: LazyLock<Terrain> = LazyLock::new(|| {
     }
 });
 
+/// The zone's 4 m terrain: the designed ground with the adopted refinements, and in a candidate
+/// build for Isendale the candidate under review.
+static TERRAIN_GRID: LazyLock<Terrain> = LazyLock::new(|| {
+    let mut ground = UNREFINED.clone();
+    REFINEMENTS.apply(&mut ground);
+    ground
+});
+
 /// The zone's 4 m terrain grid.
 #[must_use]
 pub fn terrain_grid() -> Terrain {
     TERRAIN_GRID.clone()
+}
+
+/// The zone's 4 m terrain grid before any adopted refinement ([`UNREFINED`]).
+#[must_use]
+pub fn unrefined_terrain() -> Terrain {
+    UNREFINED.clone()
+}
+
+/// The zone's terrain grid with the adopted refinements up to the refinement `name`: before it
+/// (the ground it was baked over), or through it; `None` for a name that is not adopted.
+#[must_use]
+pub fn terrain_at_refinement(name: &str, through: bool) -> Option<Terrain> {
+    let at = REFINEMENTS.position(name)?;
+    let mut ground = unrefined_terrain();
+    REFINEMENTS.apply_up_to(&mut ground, at + usize::from(through));
+    Some(ground)
 }
 
 /// Whether `(x, z)` lies in a clearing of the design, or within `margin` units of one.
@@ -321,6 +386,18 @@ mod tests {
         assert_eq!(land.design.rivers.len(), 2);
         assert!(land.roads().iter().any(|road| road.name == "Isen Road"));
         assert!(land.inside_walls(ISENFORD[0], ISENFORD[1]));
+    }
+
+    /// The adopted refinement (#2088) changes the ground but leaves every spawn slot at y = 0.
+    #[test]
+    fn the_refined_ground_keeps_the_spawn_pad_level() {
+        let (refined, base) = (terrain_grid(), unrefined_terrain());
+        assert_ne!(refined.heights, base.heights, "a refinement is adopted");
+        for slot in 0..32 * 16 {
+            let x = SPAWN_GRID.origin[0] + (slot % 32) * SPAWN_GRID.spacing;
+            let z = SPAWN_GRID.origin[1] + (slot / 32) * SPAWN_GRID.spacing;
+            assert_eq!(refined.height_at(x, z), 0, "slot {slot} at ({x}, {z})");
+        }
     }
 
     /// A new character's record is made in zone 2, at Isenford, and the character stands there

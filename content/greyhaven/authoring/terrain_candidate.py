@@ -2,10 +2,16 @@
 # requires-python = ">=3.11"
 # dependencies = ["numpy>=2", "pillow>=10.1"]
 # ///
-"""An offline terrain candidate for one named area, for review (#1394).
+"""An offline terrain candidate for one named area of a terrain zone, for review (#1394, #2088).
 
     uv run content/greyhaven/authoring/terrain_candidate.py --worldgen ../worldgen --out DIR
+    uv run content/greyhaven/authoring/terrain_candidate.py --zone isendale --worldgen ../worldgen --out DIR
     uv run content/greyhaven/authoring/terrain_candidate.py --verify DIR
+
+`--zone` names the terrain zone (terrain_zone.py; default greyhaven). A candidate's spec,
+content/<zone>/authoring/terrain-candidates/<name>.json, names its zone as `zone` (Greyhaven when
+it names none); `candidate.json` records it, so `--verify` and `--adopt` read it from the folder,
+and an adopted refinement goes to content/<zone>/terrain-refinements/.
 
 The first command exports the area's geography fixture (geography_fixture.py), has the shared
 `worldgen` generator amplify and erode it with the saved settings and seeds of
@@ -46,17 +52,29 @@ from PIL import Image, ImageDraw
 
 import channel
 import fine_ground
+import terrain_zone
 import waterside
 from geography_fixture import Refused, bilinear, export_core
+from terrain_zone import Zone
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
-SPECS = HERE / "terrain-candidates"
+GREYHAVEN = terrain_zone.zone("greyhaven")
 FORMAT = "mmorpg.greyhaven.terrain-candidate"
 REFINEMENT_FORMAT = "mmorpg.greyhaven.terrain-refinement"
-# Adopted refinements: content, read by crates/mmorpg-greyhaven/src/greyhaven_vale/refinement.rs.
-REFINEMENTS = REPO / "content" / "greyhaven" / "terrain-refinements"
+# Greyhaven's adopted refinements: content, read by
+# crates/mmorpg-greyhaven/src/greyhaven_vale/refinement.rs (another zone's: Zone.refinements).
+REFINEMENTS = GREYHAVEN.refinements
 VARIABLE = "MMORPG_TERRAIN_CANDIDATE"
+
+
+def zone_of(spec_or_identity: dict) -> Zone:
+    """The terrain zone a spec, a candidate's identity or an import record names: Greyhaven when
+    it names none (the candidates made before zones had a parameter)."""
+    try:
+        return terrain_zone.zone(spec_or_identity.get("zone", "greyhaven"))
+    except terrain_zone.UnknownZone as error:
+        raise Refused(str(error)) from error
 # Slopes (rise over run) reported as steep: 30° and the 45° no unit walks up.
 STEEP = {"over30deg": 0.577, "over45deg": 1.0}
 
@@ -214,6 +232,9 @@ def bake(spec_path: Path, worldgen: Path, out: Path, *, fixture: Path | None = N
 
     if fixture and replaces:
         raise Refused("a replacement needs both accepted and unrefined exports; omit --fixture")
+    zone = zone_of(spec)
+    if zone != GREYHAVEN and "world" in spec:
+        raise Refused(f"only Greyhaven's candidates change the world on the ground; {zone.name}'s has a world section")
 
     def export(folder: Path, unrefined: bool) -> None:
         if fixture:
@@ -221,7 +242,7 @@ def bake(spec_path: Path, worldgen: Path, out: Path, *, fixture: Path | None = N
             folder.mkdir(parents=True, exist_ok=True)
             (folder / "fixture.json").write_bytes(text)
             return
-        subprocess.run(["uv", "run", str(HERE / "geography_fixture.py"), "--area", spec["area"],
+        subprocess.run(["uv", "run", str(HERE / "geography_fixture.py"), "--zone", zone.name, "--area", spec["area"],
                         "--margin", str(spec["marginMetres"]), "--out", str(folder)]
                        + (["--unrefined"] if unrefined else []), cwd=REPO, check=True)
 
@@ -278,6 +299,7 @@ def package_candidate(spec_path: Path, worldgen: Path, out: Path, fixture_dir: P
     spec = json.loads(spec_bytes)
     replaces = spec.get("replaces")
     doc = json.loads((fixture_dir / "fixture.json").read_text())
+    zone = zone_of(spec)
     w = doc["window"]
     base_doc = json.loads(fixture_path.read_text()) if replaces else doc
     eroded_header, eroded_mm = read_body(eroded_dir, "eroded")
@@ -294,11 +316,11 @@ def package_candidate(spec_path: Path, worldgen: Path, out: Path, fixture_dir: P
     accepted = grid(doc, doc["layers"]["height"]).astype(np.int64)
     replaced, others = None, {}
     if replaces:
-        replaced = replaced_refinement(replaces, w)
+        replaced = replaced_refinement(replaces, w, zone)
         # Other adopted refinements may reach into the window too (Greyhaven ground 4's banks in
         # Delving Heights, #1394). The file's offsets stay over the ground with the replaced one,
         # so an adoption stacks the candidate after all of them and keeps what they add.
-        others = other_refinements(replaces, w)
+        others = other_refinements(replaces, w, zone)
         if not np.array_equal(accepted, ground + replaced["offsets"] + sum(others.values(), np.zeros_like(ground))):
             raise Refused(f"the accepted ground in the window is not the unrefined ground plus {replaces} "
                           "and the other adopted refinements: something else changes it")
@@ -315,7 +337,7 @@ def package_candidate(spec_path: Path, worldgen: Path, out: Path, fixture_dir: P
     # A region-wide candidate keeps the refinements the owner already adopted (#1598): erosion
     # fades out towards their blocks. Their water was exact when they were baked, so the channel
     # stage may still carve it.
-    adopted = adopted_blocks(w) if spec.get("keepAdopted") else np.zeros(offsets.shape, dtype=bool)
+    adopted = adopted_blocks(w, zone) if spec.get("keepAdopted") else np.zeros(offsets.shape, dtype=bool)
     if adopted.any():
         ramp = int(spec["erosion"].get("protectionRamp", 10))
         fade = np.clip(channel.chebyshev_distance(adopted, ramp + 1) / (ramp + 1), 0, 1)
@@ -343,7 +365,10 @@ def package_candidate(spec_path: Path, worldgen: Path, out: Path, fixture_dir: P
         # becomes meadow before the new channel is shaped.
         dried, dry_report = waterside.dry_course(doc, spec["waterside"], ground + offsets)
         offsets = dried - ground
-        masonry = waterside.layout(doc, ground + offsets, spec["waterside"])
+        # Masonry only where a channel is walled (Greyhaven's brook); natural and perched reaches
+        # (Isendale's rivers, #2088) shape the fine ground alone and add no world files.
+        walled = any(c.get("walled") for c in spec["waterside"]["channels"])
+        masonry = waterside.layout(doc, ground + offsets, spec["waterside"]) if walled else None
         try:
             patches, carved, blocks = waterside.fine_patches(doc, spec, ground + offsets, masonry)
         except ValueError as error:
@@ -355,10 +380,12 @@ def package_candidate(spec_path: Path, worldgen: Path, out: Path, fixture_dir: P
         offsets = carved - ground
         if np.count_nonzero(offsets[edge]):
             raise Refused("the waterside stage moved a sample on the window's edge")
-        write_world(out, spec, masonry)
-        waterside_report = {"blocks": blocks, "masonry": masonry["notes"], "reach": masonry["reach"],
-                            "coarseSamplesSetToFine": int(np.count_nonzero(moved_by_fine)), "oldCourseDried": dry_report,
-                            "placements": len(masonry["placements"])}
+        waterside_report = {"blocks": blocks, "coarseSamplesSetToFine": int(np.count_nonzero(moved_by_fine)),
+                            "oldCourseDried": dry_report}
+        if masonry is not None:
+            write_world(out, spec, masonry)
+            waterside_report |= {"masonry": masonry["notes"], "reach": masonry["reach"],
+                                 "placements": len(masonry["placements"])}
     else:
         patches = fine_patches(spec, doc, ground, offsets, amplified_mm) if "fine" in spec else []
     # What the file holds: the offsets over the accepted ground. The fine patches are over the
@@ -411,6 +438,7 @@ def package_candidate(spec_path: Path, worldgen: Path, out: Path, fixture_dir: P
         "format": FORMAT,
         "version": 1,
         "name": spec["name"],
+        "zone": zone.name,
         "note": "A review candidate. Not adopted content: see docs/TERRAIN_CANDIDATE.md.",
         "input": {
             "mmorpgCommit": git(REPO, "rev-parse", "HEAD"),
@@ -480,11 +508,11 @@ def package_candidate(spec_path: Path, worldgen: Path, out: Path, fixture_dir: P
     return 0
 
 
-def replaced_refinement(name: str, w: dict) -> dict:
+def replaced_refinement(name: str, w: dict, zone: Zone = GREYHAVEN) -> dict:
     """The adopted refinement `name` a candidate replaces: its offsets over the window, which must
     be its block, and its identity."""
-    record = json.loads((REFINEMENTS / f"{name}.json").read_text())
-    body = (REFINEMENTS / f"{name}.bin").read_bytes()
+    record = json.loads((zone.refinements / f"{name}.json").read_text())
+    body = (zone.refinements / f"{name}.bin").read_bytes()
     if sha256(body) != record["sha256"]:
         raise Refused(f"{name}.bin is not the file its record names")
     cell, columns, rows, offsets, patches = fine_ground.decode(body)
@@ -495,14 +523,14 @@ def replaced_refinement(name: str, w: dict) -> dict:
     return {"offsets": offsets, "sha256": record["sha256"], "fingerprint": record["offsets"]}
 
 
-def other_refinements(name: str, w: dict) -> dict:
+def other_refinements(name: str, w: dict, zone: Zone = GREYHAVEN) -> dict:
     """The coarse offsets of every adopted refinement but `name` over the window `w`, by name,
     for those that change a sample in it."""
     found = {}
-    for path in sorted(REFINEMENTS.glob("*.json")):
+    for path in sorted(zone.refinements.glob("*.json")):
         if path.stem == name:
             continue
-        cell, columns, rows, offsets, _ = fine_ground.decode((REFINEMENTS / f"{path.stem}.bin").read_bytes())
+        cell, columns, rows, offsets, _ = fine_ground.decode((zone.refinements / f"{path.stem}.bin").read_bytes())
         window = np.zeros((w["rows"], w["columns"]), dtype=np.int64)
         c0, r0 = cell[0] - w["zoneCell"][0], cell[1] - w["zoneCell"][1]
         cs, rs = max(c0, 0), max(r0, 0)
@@ -860,10 +888,10 @@ def map_scale(w: dict) -> int:
     return 4 if w["columns"] <= 500 else 2
 
 
-def adopted_blocks(w: dict) -> np.ndarray:
+def adopted_blocks(w: dict, zone: Zone = GREYHAVEN) -> np.ndarray:
     """The window's samples under an adopted refinement's block."""
     mask = np.zeros((w["rows"], w["columns"]), dtype=bool)
-    for path in sorted(REFINEMENTS.glob("*.json")):
+    for path in sorted(zone.refinements.glob("*.json")):
         block = json.loads(path.read_text())["block"]
         c0 = block["zoneCell"][0] - w["zoneCell"][0]
         r0 = block["zoneCell"][1] - w["zoneCell"][1]
@@ -893,7 +921,8 @@ def verify(folder: Path) -> int:
     # A candidate build has its own target directory: the variable rebuilds mmorpg-core.
     target = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target")) / "terrain-candidate"
     env = os.environ | {VARIABLE: str((folder / "candidate.bin").resolve()), "CARGO_TARGET_DIR": str(target)}
-    built = json.loads(export_core(identity["area"]["name"], identity["area"]["margin"] // 100, env=env))
+    built = json.loads(export_core(identity["area"]["name"], identity["area"]["margin"] // 100, env=env,
+                                   zone=zone_of(identity)))
     ground = grid(doc, doc["layers"]["height"]).astype(np.int64)
     protection = grid(doc, doc["protection"]["height"])
     heights = grid(doc, built["layers"]["height"]).astype(np.int64)
@@ -945,6 +974,7 @@ def fnv1a(values: np.ndarray) -> str:
 def adopt(folder: Path) -> int:
     """Imports a reviewed candidate folder as an adopted refinement (#1395)."""
     identity = json.loads((folder / "candidate.json").read_text())
+    zone = zone_of(identity)
     doc = json.loads((folder / "fixture" / "fixture.json").read_text())
     w = doc["window"]
     body = (folder / "candidate.bin").read_bytes()
@@ -966,7 +996,7 @@ def adopt(folder: Path) -> int:
         "area": {key: identity["area"][key] for key in ("area", "name", "margin")},
         "block": identity["block"],
         "input": identity["input"],
-        "protection": "content/greyhaven/authoring/generation-protection.json",
+        "protection": zone.rel(zone.policy),
         "seeds": identity["seeds"],
         "settings": identity["settings"],
         "generated": {key: identity["output"][key] for key in ("erodedFingerprint", "erodedDigest")},
@@ -974,38 +1004,43 @@ def adopt(folder: Path) -> int:
                                                 "exactProtectedMoved", "windowEdgeMoved", "offsetCm")}
         | {"exactProtectedMovedByChannel": checks.get("exactProtectedMovedByChannel", 0)},
     }
+    if zone != GREYHAVEN:
+        # Greyhaven's records name no zone: Greyhaven is the default (#2088).
+        record["zone"] = zone.name
     # The world on the ground (#1598): the candidate's world, dressing and collision files are
     # adopted with it, byte for byte, into a folder of the refinement's name. greyhaven_vale's
     # refinement.rs embeds them and world_changes.rs applies them.
     world = {name: (folder / name).read_bytes() for name in WORLD_FILES if (folder / name).exists()}
     if world:
         record["world"] = {name: sha256(text) for name, text in world.items()}
-        (REFINEMENTS / identity["name"]).mkdir(parents=True, exist_ok=True)
+        (zone.refinements / identity["name"]).mkdir(parents=True, exist_ok=True)
         for name, text in world.items():
-            (REFINEMENTS / identity["name"] / name).write_bytes(text)
-    REFINEMENTS.mkdir(exist_ok=True)
-    (REFINEMENTS / f"{identity['name']}.bin").write_bytes(body)
-    (REFINEMENTS / f"{identity['name']}.json").write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
+            (zone.refinements / identity["name"] / name).write_bytes(text)
+    zone.refinements.mkdir(exist_ok=True)
+    (zone.refinements / f"{identity['name']}.bin").write_bytes(body)
+    (zone.refinements / f"{identity['name']}.json").write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
     print(f"{identity['name']}: adopted {len(body)} bytes, sha256 {record['sha256'][:16]}, "
-          f"over ground {record['baseGround']}; wrote {REFINEMENTS.relative_to(REPO)}")
+          f"over ground {record['baseGround']}; wrote {zone.refinements.relative_to(REPO)}")
     return 0
 
 
-def check_adopted(name: str) -> int:
-    """Checks an adopted refinement against the current content's ground and protection."""
-    record = json.loads((REFINEMENTS / f"{name}.json").read_text())
-    body = (REFINEMENTS / f"{name}.bin").read_bytes()
+def check_adopted(name: str, zone: Zone = GREYHAVEN) -> int:
+    """Checks an adopted refinement of `zone` against the current content's ground and protection."""
+    record = json.loads((zone.refinements / f"{name}.json").read_text())
+    if zone_of(record) != zone:
+        raise Refused(f"{name}'s record names zone {record.get('zone')!r}, not {zone.name}")
+    body = (zone.refinements / f"{name}.bin").read_bytes()
     block = record["block"]
     _, _, _, offsets, patches = fine_ground.decode(body)
     area, margin = record["area"]["name"], str(record["area"]["margin"] // 100)
     with tempfile.TemporaryDirectory() as scratch:
-        subprocess.run(["uv", "run", str(HERE / "geography_fixture.py"), "--area", area, "--margin", margin,
-                        "--out", scratch], cwd=REPO, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["uv", "run", str(HERE / "geography_fixture.py"), "--zone", zone.name, "--area", area,
+                        "--margin", margin, "--out", scratch], cwd=REPO, check=True, stdout=subprocess.DEVNULL)
         doc = json.loads((Path(scratch) / "fixture.json").read_text())
     # The ground it was baked over: the authored ground with the refinements adopted before it.
-    base_doc = json.loads(export_core(area, margin, f"before={name}"))
+    base_doc = json.loads(export_core(area, margin, f"before={name}", zone=zone))
     # And with it: later refinements stacked on it are not its offsets.
-    through_doc = json.loads(export_core(area, margin, f"through={name}"))
+    through_doc = json.loads(export_core(area, margin, f"through={name}", zone=zone))
     w = doc["window"]
     if [w["zoneCell"], w["columns"], w["rows"]] != [block["zoneCell"], block["columns"], block["rows"]]:
         raise Refused("the area's window is no longer the refinement's block")
@@ -1020,7 +1055,7 @@ def check_adopted(name: str) -> int:
         "fileIsRecorded": sha256(body) == record["sha256"],
         # Its world files (#1598) are the adopted ones.
         "worldFilesAreRecorded": all(
-            sha256((REFINEMENTS / name / file).read_bytes()) == digest
+            sha256((zone.refinements / name / file).read_bytes()) == digest
             for file, digest in record.get("world", {}).items()),
         "baseGroundIsRecorded": fnv1a(base) == record["baseGround"],
         "groundIsBasePlusOffsets": bool(np.array_equal(heights, base + offsets)),
@@ -1033,7 +1068,7 @@ def check_adopted(name: str) -> int:
     report["exactProtectedMovedByChannel"] = record["checks"].get("exactProtectedMovedByChannel", 0)
     if patches:
         # The content's terrain holds the refinement's fine patches as recorded (#1625).
-        report["finePatchesInTheContent"] = holds_patches(json.loads(export_core(area, margin)), patches)
+        report["finePatchesInTheContent"] = holds_patches(json.loads(export_core(area, margin, zone=zone)), patches)
     print(json.dumps(report, indent=2, sort_keys=True))
     ok = report["fileIsRecorded"] and report["worldFilesAreRecorded"] \
         and report["baseGroundIsRecorded"] and report["groundIsBasePlusOffsets"] \
@@ -1045,26 +1080,32 @@ def check_adopted(name: str) -> int:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--spec", type=Path, default=SPECS / "delving-heights.json", help="the candidate's saved settings")
+    p.add_argument("--zone", default="greyhaven", help="the terrain zone, its directory under content/ (terrain_zone.py)")
+    p.add_argument("--spec", type=Path, help="the candidate's saved settings (default: the zone's "
+                   "terrain-candidates/delving-heights.json or isendale-ground.json)")
     p.add_argument("--worldgen", type=Path, help="a checkout of the shared worldgen repository")
     p.add_argument("--out", type=Path, help="bake the candidate into this folder")
     p.add_argument("--verify", type=Path, help="check a candidate build of this folder's candidate")
     p.add_argument("--adopt", type=Path, help="import this folder's reviewed candidate as an adopted refinement")
     p.add_argument("--check-adopted", metavar="NAME", help="check an adopted refinement against the current content")
     p.add_argument("--fixture", type=Path, help="replay an exact captured geography fixture for this area and margin")
-    p.add_argument("--workflow", type=Path, nargs="?", const=SPECS / "refinement.workflow.json",
+    p.add_argument("--workflow", type=Path, nargs="?", const=GREYHAVEN.specs / "refinement.workflow.json",
                    help="bake through a saved workflow-editor document (default: Delving Heights refinement)")
     p.add_argument("--workflow-editor", type=Path, help="built workflow-editor checkout")
     p.add_argument("--workflow-runner", type=Path, help="built workflow-runner checkout")
     p.add_argument("--rerun-from", type=Path, help="same-input candidate supplying runner evidence for a new erosion bake")
     args = p.parse_args()
     try:
+        zone = zone_of({"zone": args.zone})
         if args.adopt:
             return adopt(args.adopt.resolve())
         if args.check_adopted:
-            return check_adopted(args.check_adopted)
+            return check_adopted(args.check_adopted, zone)
         if args.verify:
             return verify(args.verify)
+        args.spec = args.spec or zone.default_spec
+        if zone_of(json.loads(args.spec.read_text())) != zone:
+            raise Refused(f"{args.spec.name} is not a candidate for {zone.name} (its `zone`)")
         if not (args.out and args.worldgen):
             p.error("give --out DIR with --worldgen CHECKOUT, --verify DIR, --adopt DIR or --check-adopted NAME")
         if args.workflow and not (args.workflow_editor and args.workflow_runner):

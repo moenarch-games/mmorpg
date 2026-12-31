@@ -45,8 +45,9 @@ def dispatch(spec_path, worldgen, out, document, editor, runner, prior, cost) ->
                                for p in sorted((root / "dist").glob("*.js"))}}
     # Some specs read adopted blocks during packaging. Bind their content as well as the geography.
     if spec.get("replaces") or spec.get("keepAdopted"):
-        inputs["adopted"] = {str(p.relative_to(candidate.REFINEMENTS)): digest(p)
-                             for p in sorted(candidate.REFINEMENTS.rglob("*")) if p.is_file()}
+        refinements = candidate.zone_of(spec).refinements
+        inputs["adopted"] = {str(p.relative_to(refinements)): digest(p)
+                             for p in sorted(refinements.rglob("*")) if p.is_file()}
     evidence_dir = out / "workflow"
     evidence_dir.mkdir()
     write(evidence_dir / "inputs.json", inputs)
