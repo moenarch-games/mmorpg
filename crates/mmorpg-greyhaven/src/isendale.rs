@@ -424,7 +424,7 @@ mod tests {
             // Every 7.03 m, off the buckets' 32 m lines.
             for z in (bounds[2]..=bounds[3]).step_by(703) {
                 for x in (bounds[0]..=bounds[1]).step_by(703) {
-                    let ((indexed, _), (linear, _)) = content.waters_over_counted(x, z);
+                    let [(indexed, _), (linear, _)] = content.waters_over_counted(x, z);
                     assert_eq!(
                         indexed.first().map(|water| &water.name),
                         linear.first().map(|water| &water.name),

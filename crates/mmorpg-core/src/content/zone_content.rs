@@ -1325,18 +1325,11 @@ impl ZoneContent {
     /// them.
     #[doc(hidden)]
     #[must_use]
-    pub fn waters_over_counted(
-        &self,
-        x: i32,
-        z: i32,
-    ) -> (
-        (&[crate::WaterVolume], usize),
-        (&[crate::WaterVolume], usize),
-    ) {
-        (
+    pub fn waters_over_counted(&self, x: i32, z: i32) -> [(&[crate::WaterVolume], usize); 2] {
+        [
             self.water_index.over(x, z),
             self.water_index.over_linear(&self.waters, x, z),
-        )
+        ]
     }
 
     /// Binds the zone's authored surface hazards (#294), in ID order.
