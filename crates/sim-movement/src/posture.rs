@@ -15,8 +15,9 @@
 //! then, so a jump carries it over a low obstacle; a body that stands on its tucked capsule (it
 //! landed on something before its legs could reach) is raised onto what they met, its capsule
 //! unmoved ([`sim_foundation::physics::World::retrim`]), and the top keeps the difference until
-//! there is room above. The posture itself comes from authoritative state (the zone decides it), and a
-//! trim is no canonical state: a restored zone sets it again with [`restore_to`].
+//! there is room above. The posture itself comes from authoritative state (the zone decides
+//! it). How far a capsule has grown back depends on its way there, so a snapshot holds the trim
+//! (#1951); a client's prediction, which is told none, guesses it with [`restore_to`].
 
 use sim_foundation::physics::{BodyId, PhysicsError, Trim, Vec3i, World};
 
@@ -166,11 +167,10 @@ pub fn settle_to(world: &mut World, body: BodyId, want: Trim) -> Result<Settled,
     Ok(settled)
 }
 
-/// Gives a body restored from canonical state (no trim) the capsule `want` trims its box to,
-/// as the unbroken run would have it: from low, grown as far as room allows, so a body held low
-/// under a ceiling when the snapshot was taken stays as low as it was. Its side starts at
-/// `want`'s: a body the unbroken run held narrow beside a wall after `want` widened it is
-/// restored wide (#1692).
+/// Gives a body whose trim is not known the capsule `want` trims its box to: from low, grown as
+/// far as room allows, so a body under a ceiling stays as low as it must. A guess, which may
+/// differ from the zone's own trim: the side starts at `want`'s, so a body held narrow beside a
+/// wall after `want` widened it is taken as wide (#1692).
 ///
 /// # Errors
 /// Fails when the physics world does.

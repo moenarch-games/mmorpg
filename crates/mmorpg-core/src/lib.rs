@@ -417,7 +417,7 @@ pub use smoke::{MAX_SMOKE_CLOUDS, MAX_SMOKE_RELEASED, SmokeCloud};
 pub use snapshot::{
     CanonicalCreatureAbilities, CanonicalCreatureSnapshot, CanonicalPlayerAbilities,
     CanonicalPlayerCombat, CanonicalPlayerSnapshot, CanonicalZoneSnapshot, CreatureAi,
-    CreatureLife, PlayerIntent, QueuedIntent, ThreatEntry,
+    CreatureLife, PlayerIntent, QueuedIntent, ThreatEntry, UNSAVED_TRIM,
 };
 pub use stance::{LANDING_RECOVERY_TICKS, LandingState, MeleeStance, OVERHEAD_LANDING_TICKS};
 pub use strike::{

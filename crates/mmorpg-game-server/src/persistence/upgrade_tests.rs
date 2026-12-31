@@ -578,6 +578,8 @@ const EARLIER: &[&str] = &[
     "greyhaven-6efc39",
     // Creatures giving up on targets (#1882): every chase just begins.
     "greyhaven-d1942c",
+    // Capsule trims (#1951): every capsule starts low and grows into the room it finds.
+    "greyhaven-0fa530",
 ];
 
 #[tokio::test(flavor = "multi_thread")]
@@ -701,10 +703,14 @@ async fn upgrades_saved_world(fixture: &str) {
     .await
     .unwrap();
     eprintln!("{first}");
-    assert!(
-        matches!(first, super::upgrade::Outcome::Upgraded { timeline: 2, .. }),
-        "{first}"
-    );
+    let super::upgrade::Outcome::Upgraded {
+        timeline: 2,
+        tick: saved_at,
+        ..
+    } = first
+    else {
+        panic!("{first}");
+    };
     assert!(matches!(again, super::upgrade::Outcome::Current), "{again}");
 
     let character_after = {
@@ -727,7 +733,7 @@ async fn upgrades_saved_world(fixture: &str) {
         HostedPersistence::start(config(&url, fence.clone(), &checkpoints, Startup::Recover))
             .await
             .unwrap();
-    assert_eq!(image.current_tick, 63);
+    assert_eq!(image.current_tick, saved_at);
     let mut live = MatchRuntime::restore_from_recovery(
         ZoneGameServerAdapter::with_content(ZONE, content_for_zone(ZONE)).unwrap(),
         image,

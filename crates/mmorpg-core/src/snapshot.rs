@@ -326,6 +326,10 @@ impl Default for CanonicalPlayerCombat {
     }
 }
 
+/// The capsule of a player whose save names none (#1951): low, so the first movement pass grows it
+/// as far as there is room and never starts it inside a ceiling.
+pub const UNSAVED_TRIM: crate::physics::Trim = sim_movement::Posture::Low.trim();
+
 /// `position` (body centre, units) and `velocity` (units per tick) are the exact `f32`
 /// physics state (#271), so recovery continues exactly.
 #[derive(Clone, Debug, PartialEq)]
@@ -333,6 +337,10 @@ pub struct CanonicalPlayerSnapshot {
     pub player_id: PlayerId,
     pub position: [f32; 3],
     pub velocity: [f32; 3],
+    /// How much of the box its collision capsule leaves out now (#1605): how far a body has
+    /// grown back into the room around it depends on its way there, so a restored one takes it
+    /// from here (#1951).
+    pub trim: crate::physics::Trim,
     pub facing: u16,
     pub forward: i8,
     pub strafe: i8,
@@ -643,6 +651,7 @@ impl ZoneSimulation {
                     player_id,
                     position: body.exact_position(),
                     velocity: body.exact_velocity(),
+                    trim: body.trim(),
                     facing: state.facing,
                     forward: state.forward.get(),
                     strafe: state.strafe.get(),
@@ -1010,8 +1019,6 @@ impl ZoneSimulation {
         zone.restore_rewind_history(snapshot.rewind_history, snapshot.tick)?;
         zone.place_npcs(false)?;
         zone.schedule_platforms(zone.tick, true)?;
-        // Every capsule as the unbroken run holds it, the world around it in place (#1605).
-        zone.restore_postures()?;
         if let Some(rewards) = &snapshot.rewards {
             rewards.validate()?;
             if rewards
@@ -1240,14 +1247,21 @@ impl ZoneSimulation {
         {
             return Err(ZoneError::new("player guard state is out of range"));
         }
+        let body = body_id(EntityRef::Player(player.player_id));
         self.world
             .add_body(RigidBody::moving(
-                body_id(EntityRef::Player(player.player_id)),
+                body,
                 player.position,
                 player.velocity,
                 PLAYER_HALF_EXTENTS,
             ))
             .map_err(physics_error)?;
+        self.world
+            .set_trim(body, player.trim)
+            .map_err(physics_error)?;
+        // A roll never steps (#1640), as [`Self::settle_postures`] sets it.
+        self.world
+            .set_stepless(body, alive && combat.roll.rolling().is_some());
         self.players.insert(
             player.player_id,
             PlayerState {

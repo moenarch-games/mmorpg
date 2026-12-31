@@ -1874,11 +1874,12 @@ impl ZoneSimulation {
         Ok(())
     }
 
-    /// Every restored player's capsule (#1605): a trim is no canonical state, so each body
-    /// takes its posture again from the restored roll, life and shape and grows from low as far
-    /// as room allows ([`sim_movement::posture::restore_to`]), as low as the unbroken run held it
-    /// under a ceiling. A rising body's tucked legs follow from its first tick's movement pass.
-    pub(crate) fn restore_postures(&mut self) -> Result<(), ZoneError> {
+    /// Every player's capsule where its trim is not known (#1605): the client's prediction, whose
+    /// projection carries none. Each body takes its posture from its roll, life and shape and
+    /// grows from low as far as room allows ([`sim_movement::posture::restore_to`]). A rising
+    /// body's tucked legs follow from its first tick's movement pass. A restored zone sets the
+    /// trims its snapshot holds instead (#1951).
+    pub(crate) fn guess_postures(&mut self) -> Result<(), ZoneError> {
         for (&player_id, player) in &self.players {
             let posture = sim_movement::Posture::of(
                 player.is_alive(),

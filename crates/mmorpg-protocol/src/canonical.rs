@@ -9,7 +9,7 @@ use mmorpg_core::{
     CanonicalZoneSnapshot, CastState, ClassChoice, Cooldown, CreatureAi, CreatureId, CreatureLife,
     EntityRef, MAX_AURAS, MAX_CHAT_PER_TICK, MAX_COOLDOWNS, MAX_CREATURE_SPAWNS,
     MAX_ENCOUNTER_PLAYERS, MAX_EVENTS_PER_PLAYER, MAX_PENDING_INTENTS, MAX_PLAYERS_PER_ZONE,
-    MAX_THREAT_ENTRIES, PlayerIntent, ThreatEntry, ZoneEvent,
+    MAX_THREAT_ENTRIES, PlayerIntent, ThreatEntry, UNSAVED_TRIM, ZoneEvent, physics::Trim,
 };
 
 use crate::ProtocolError;
@@ -155,6 +155,7 @@ pub fn encode_canonical_snapshot(
     encode_fights(&mut payload, &snapshot.players, &snapshot.projectiles)?;
     crate::fighters::encode_foes(&mut payload, &snapshot.foes)?;
     crate::pursuits::encode_pursuits(&mut payload, &snapshot.pursuits)?;
+    crate::trims::encode_trims(&mut payload, &snapshot.players)?;
     Ok(payload)
 }
 
@@ -1593,6 +1594,8 @@ fn decode_player(
         player_id,
         position,
         velocity,
+        // The snapshot closes with the trims, where its release wrote them.
+        trim: Trim::NONE,
         facing,
         forward,
         strafe,
@@ -2148,8 +2151,10 @@ pub(crate) fn decode_canonical_in(
     // rules (#1896), which no fighter plays by any more.
     let weapon_written = layout == crate::upgrade::Layout::PreEquippedWeapon;
     let foes_written = layout < crate::upgrade::Layout::PreFoes;
-    // Pursuits (#1882) close the snapshots since them.
+    // Pursuits (#1882) follow the foes in the snapshots since them.
     let pursuits_written = layout < crate::upgrade::Layout::PrePursuits;
+    // Capsule trims (#1951) close the snapshots since them.
+    let trims_written = layout < crate::upgrade::Layout::PreTrims;
     let fights_written = layout < crate::upgrade::Layout::PreSkeleton;
     let pacing_written = layout == crate::upgrade::Layout::PreSkeleton;
     // The header names the release that wrote the bytes; the body reads as its shape.
@@ -2245,6 +2250,13 @@ pub(crate) fn decode_canonical_in(
     } else {
         Vec::new()
     };
+    if trims_written {
+        crate::trims::decode_trims(payload, &mut offset, &mut players)?;
+    } else {
+        for player in &mut players {
+            player.trim = UNSAVED_TRIM;
+        }
+    }
     ensure_fully_consumed(payload, offset)?;
     Ok(CanonicalZoneSnapshot {
         rewards,
@@ -3962,6 +3974,11 @@ pub(crate) mod tests {
                     player_id: 7,
                     position: [10.0, 20.0, -30.0],
                     velocity: [1.0, -2.0, 70000.0],
+                    trim: mmorpg_core::physics::Trim {
+                        bottom: 30,
+                        top: 258,
+                        side: 1,
+                    },
                     facing: 0xfedc,
                     forward: -1,
                     strafe: 1,
@@ -4235,6 +4252,7 @@ pub(crate) mod tests {
                     player_id: 8,
                     position: [0.0; 3],
                     velocity: [0.0; 3],
+                    trim: mmorpg_core::physics::Trim::NONE,
                     facing: 0,
                     forward: 0,
                     strafe: 0,
@@ -4875,6 +4893,7 @@ pub(crate) mod tests {
         snapshot.foes.clear();
         snapshot.pursuits.clear();
         for player in &mut snapshot.players {
+            player.trim = Trim::NONE;
             player.combat.fight = mmorpg_core::FightState::default();
         }
         for projectile in &mut snapshot.projectiles {
@@ -4882,23 +4901,74 @@ pub(crate) mod tests {
         }
     }
 
+    /// Every player of `snapshot` with the trim a snapshot that wrote none (#1951) reads as.
+    fn with_unsaved_trims(mut snapshot: CanonicalZoneSnapshot) -> CanonicalZoneSnapshot {
+        for player in &mut snapshot.players {
+            player.trim = UNSAVED_TRIM;
+        }
+        snapshot
+    }
+
     /// Stamps `encoded` with `layout`'s ID: this release's own decoder refuses it, and the upgrade
-    /// reads it as `expected`.
+    /// reads it as `expected`, whose capsules start low.
     #[track_caller]
     fn reads_as(layout: Layout, encoded: &mut [u8], expected: &CanonicalZoneSnapshot) {
         encoded[..3].copy_from_slice(&layout.protocol_id().to_be_bytes()[1..]);
         assert!(decode_canonical_snapshot(encoded).is_err());
         assert_eq!(
-            &crate::upgrade::decode_upgradable_canonical_snapshot(encoded).unwrap(),
-            expected
+            crate::upgrade::decode_upgradable_canonical_snapshot(encoded).unwrap(),
+            with_unsaved_trims(expected.clone())
         );
+    }
+
+    /// `snapshot` as the layout before the capsule trims (#1951) wrote it: without them and their
+    /// closing `u16` count.
+    fn encode_before_trims(snapshot: &CanonicalZoneSnapshot) -> Vec<u8> {
+        let mut whole = snapshot.clone();
+        for player in &mut whole.players {
+            player.trim = Trim::NONE;
+        }
+        let mut encoded = encode_canonical_snapshot(&whole).unwrap();
+        encoded.truncate(encoded.len() - 2);
+        encoded
+    }
+
+    /// The release before the capsule trims (#1951) wrote this layout without them: its worlds
+    /// read as this one's with every capsule low, to grow into the room it finds.
+    #[test]
+    fn the_layout_before_trims_reads_every_capsule_low() {
+        mmorpg_greyhaven::install();
+        let snapshot = snapshot();
+        let mut encoded = encode_before_trims(&snapshot);
+        reads_as(Layout::PreTrims, &mut encoded, &snapshot);
+    }
+
+    /// A trim names a player of the snapshot, once, and leaves something out.
+    #[test]
+    fn a_malformed_trim_is_refused() {
+        mmorpg_greyhaven::install();
+        let snapshot = snapshot();
+        let encoded = encode_canonical_snapshot(&snapshot).unwrap();
+        // One player's: its ID, then the three parts.
+        let at = encoded.len() - 10;
+        assert_eq!(encoded[at..at + 4], 7_u32.to_be_bytes());
+        let mut unknown = encoded.clone();
+        unknown[at + 3] = 9;
+        assert!(decode_canonical_snapshot(&unknown).is_err());
+        let mut whole = encoded.clone();
+        whole[at + 4..].fill(0);
+        assert!(decode_canonical_snapshot(&whole).is_err());
+        let mut twice = encoded.clone();
+        twice[at - 1] = 2;
+        twice.extend_from_slice(&encoded[at..]);
+        assert!(decode_canonical_snapshot(&twice).is_err());
     }
 
     /// `snapshot`, which holds no pursuit, as the layout before them (#1882) wrote it: without
     /// their empty closing `u16` count.
     fn encode_before_pursuits(snapshot: &CanonicalZoneSnapshot) -> Vec<u8> {
         assert!(snapshot.pursuits.is_empty());
-        let mut encoded = encode_canonical_snapshot(snapshot).unwrap();
+        let mut encoded = encode_before_trims(snapshot);
         encoded.truncate(encoded.len() - 2);
         encoded
     }
@@ -5099,7 +5169,7 @@ pub(crate) mod tests {
             assert!(decode_canonical_snapshot(&encoded).is_err());
             assert_eq!(
                 crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
-                snapshot
+                with_unsaved_trims(snapshot.clone())
             );
         }
         // A fighter whose only state was the weapon it had taken in hand is at rest now. Its
@@ -5119,7 +5189,7 @@ pub(crate) mod tests {
         armed[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
         assert_eq!(
             crate::upgrade::decode_upgradable_canonical_snapshot(&armed).unwrap(),
-            rested
+            with_unsaved_trims(rested)
         );
     }
 
@@ -5131,19 +5201,21 @@ pub(crate) mod tests {
         let mut snapshot = snapshot();
         snapshot.foes.clear();
         snapshot.pursuits.clear();
+        snapshot.players[0].trim = Trim::NONE;
         let fighter = snapshot.players[0].combat.fight;
         assert!(fighter.is_valid() && fighter.fighter.act.is_some());
         let encoded = encode_canonical_snapshot(&snapshot).unwrap();
         let decoded = decode_canonical_snapshot(&encoded).unwrap();
         assert_eq!(decoded.players[0].combat.fight, fighter);
         assert_eq!(decoded.projectiles[0].token, 9);
-        // Its one shot's ID and token come last but for the empty foes' `u16` count.
+        // Its one shot's ID and token come last but for the empty foes', pursuits' and trims' `u16`
+        // counts.
         let mut unknown = encoded.clone();
-        let shot = unknown.len() - 8 - 2;
+        let shot = unknown.len() - 8 - 6;
         unknown[shot..shot + 4].copy_from_slice(&77_u32.to_be_bytes());
         assert!(decode_canonical_snapshot(&unknown).is_err());
         let mut untokened = encoded;
-        let token = untokened.len() - 4 - 2;
+        let token = untokened.len() - 4 - 6;
         untokened[token..token + 4].copy_from_slice(&0_u32.to_be_bytes());
         assert!(decode_canonical_snapshot(&untokened).is_err());
         // A fighter whose chain step no chain has is not reachable.
@@ -5160,9 +5232,9 @@ pub(crate) mod tests {
         without_tails(&mut snapshot);
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
         // The last reaction's code, before its `u16` ticks since the blow and the empty action
-        // tails', footings', winded creatures', fighters', shots', foes' and pursuits' `u16`
-        // counts.
-        let code = encoded.len() - 3 - 7 * 2;
+        // tails', footings', winded creatures', fighters', shots', foes', pursuits'
+        // and trims' `u16` counts.
+        let code = encoded.len() - 3 - 8 * 2;
         assert_eq!(encoded[code], mmorpg_core::HitReaction::Shove.code());
         encoded[code] = 5;
         assert!(decode_canonical_snapshot(&encoded).is_err());
@@ -5219,9 +5291,9 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(old.len() + 2 * snapshot.players.len(), ready.len());
         // Without the empty purchase counts', hit reactions', action tails', footings', winded
-        // creatures', fighters', shots', foes' and pursuits' `u16` counts that close this
-        // release's snapshot.
-        old.truncate(old.len() - 18);
+        // creatures', fighters', shots', foes', pursuits' and trims' `u16` counts that close
+        // this release's snapshot.
+        old.truncate(old.len() - 20);
         for layout in [
             crate::upgrade::Layout::PreResetCooldown,
             crate::upgrade::Layout::PreResetCharacter,
@@ -5256,9 +5328,9 @@ pub(crate) mod tests {
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
         assert_eq!(decode_canonical_snapshot(&encoded).unwrap(), snapshot);
         // The last count is the session's: tag, player, NPC, offer, period and units, before
-        // the empty hit reactions', action tails', footings' and winded creatures', fighters', shots', foes' and
-        // pursuits' `u16` counts.
-        let tag = encoded.len() - (1 + 4 + 4 + 4 + 8 + 2) - 16;
+        // the empty hit reactions', action tails', footings' and winded creatures', fighters', shots', foes',
+        // pursuits' and trims' `u16` counts.
+        let tag = encoded.len() - (1 + 4 + 4 + 4 + 8 + 2) - 18;
         assert_eq!(encoded[tag], SESSION_SALE);
         encoded[tag] = 3;
         assert!(decode_canonical_snapshot(&encoded).is_err());
@@ -5575,6 +5647,8 @@ pub(crate) mod tests {
                 player.combat.footing = mmorpg_core::Footing::STILL;
                 // So is a fighter's pacing (#1896).
                 player.combat.fight = mmorpg_core::FightState::default();
+                // And its capsule's trim (#1951).
+                player.trim = Trim::NONE;
                 round_trip(&player, None);
             }
             for creature in &sample.creatures {

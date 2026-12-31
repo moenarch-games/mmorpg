@@ -31,6 +31,7 @@ mod rewards;
 mod sheet;
 mod training;
 mod transfer;
+mod trims;
 mod upgrade;
 mod wire;
 
