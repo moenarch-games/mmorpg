@@ -341,6 +341,32 @@ fn water_ribbon(
     channel
 }
 
+/// A terrain zone's designed rivers (#816, #2082), each reach at its own surface, from the
+/// zone's own land.
+fn designed_rivers(land: &mmorpg_greyhaven::land::Land, g: &TerrainGrid, water: &mut Vec<Draw>) {
+    for river in &land.design.rivers {
+        for (index, reach) in river.reaches.iter().enumerate() {
+            water.push(stream_draw(
+                &format!(
+                    "river-{}-{index}",
+                    river.name.to_lowercase().replace(' ', "-")
+                ),
+                water_ribbon(
+                    &reach.points,
+                    metres(river.half_width),
+                    metres(reach.surface) + 0.012,
+                    g,
+                    None,
+                    None,
+                ),
+                mmorpg_greyhaven::greyhaven_vale::design::RIVER_CURRENT,
+            ));
+        }
+    }
+}
+
+/// Greyhaven's brook, waterfall, rivers and their dressing; elsewhere a terrain zone's designed
+/// rivers alone.
 pub(crate) fn build(
     b: &mut Batcher,
     s: &Scenery,
@@ -349,6 +375,9 @@ pub(crate) fn build(
     animated: &mut Vec<Animated>,
 ) -> Vec<Group> {
     if !s.greyhaven() {
+        if let Some(land) = s.terrain_land() {
+            designed_rivers(land, g, water);
+        }
         return vec![];
     }
     let mut banks = Geometry::default();
@@ -408,25 +437,8 @@ pub(crate) fn build(
     );
     let level = metres(content::SURFACE) + 0.012;
     water.push(draw("greyhaven-waterfall", cascade(), 0x9fb8af, 0.56));
-    // The region's rivers (#816), each reach at its own surface.
-    for river in &mmorpg_greyhaven::greyhaven_vale::design::data().rivers {
-        for (index, reach) in river.reaches.iter().enumerate() {
-            water.push(stream_draw(
-                &format!(
-                    "river-{}-{index}",
-                    river.name.to_lowercase().replace(' ', "-")
-                ),
-                water_ribbon(
-                    &reach.points,
-                    metres(river.half_width),
-                    metres(reach.surface) + 0.012,
-                    g,
-                    None,
-                    None,
-                ),
-                mmorpg_greyhaven::greyhaven_vale::design::RIVER_CURRENT,
-            ));
-        }
+    if let Some(land) = s.terrain_land() {
+        designed_rivers(land, g, water);
     }
     // White strands move down the actual cliff face, with a small plunge-pool foam ring.
     for i in 0..7 {

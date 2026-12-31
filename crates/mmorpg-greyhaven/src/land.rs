@@ -55,6 +55,14 @@ pub struct Land {
     pub playable: XzBounds,
 }
 
+impl std::fmt::Debug for Land {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Land")
+            .field("playable", &self.playable)
+            .finish_non_exhaustive()
+    }
+}
+
 /// No hand-authored core: every sample is designed land.
 #[must_use]
 pub const fn no_core(_: i32, _: i32) -> i64 {
@@ -63,24 +71,32 @@ pub const fn no_core(_: i32, _: i32) -> i64 {
 
 impl Land {
     /// The land of `region` and `design`, with `roads` (the zone's roads, its design's among
-    /// them) and the distance `core` beyond its hand-authored core.
+    /// them), the distance `core` beyond its hand-authored core and the rectangle `playable`
+    /// round its outline ([`Self::outline_bounds`] unless the zone authored its own).
     #[must_use]
     pub fn new(
         region: &'static Region,
         design: &'static Design,
         roads: Vec<Road>,
         core: fn(i32, i32) -> i64,
+        playable: XzBounds,
     ) -> Self {
         let road_lines = LineIndex::new(roads.iter().map(|road| road.points), 4_000, 1_000);
-        let [min, max] = design::polygon_bounds(&region.outline);
         Self {
             region,
             design,
             roads,
             road_lines,
             core,
-            playable: XzBounds { min, max },
+            playable,
         }
+    }
+
+    /// The bounds of `region`'s outline.
+    #[must_use]
+    pub fn outline_bounds(region: &Region) -> XzBounds {
+        let [min, max] = design::polygon_bounds(&region.outline);
+        XzBounds { min, max }
     }
 
     /// Whether `(x, z)` lies inside the boundary walls: the region's outline (#810).

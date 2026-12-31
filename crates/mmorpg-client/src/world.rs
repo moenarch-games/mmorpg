@@ -728,6 +728,9 @@ impl WorldScene {
                     mmorpg_greyhaven::greyhaven_vale::content().waters(),
                 )
                 .into()
+            } else if let Some(land) = scenery.terrain_land() {
+                // Another terrain zone's waters are its design's (#2082).
+                mmorpg_presentation::water::bodies(&land.design.water_volumes()).into()
             } else {
                 Arc::new([])
             },

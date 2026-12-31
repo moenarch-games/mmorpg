@@ -61,13 +61,13 @@ pub fn present_zone(zone: ZoneId) {
     PRESENTED_ZONE.store(zone.get(), Ordering::Relaxed);
 }
 
-/// One value per presentable content (Greyhaven Vale, the two Seam Test zones, the depths and the
-/// combat sandbox), each built once, for the presented zone.
-pub(crate) struct PerZone<T>([OnceLock<T>; 5]);
+/// One value per presentable content (Greyhaven Vale, the two Seam Test zones, the depths, the
+/// combat sandbox and Isendale), each built once, for the presented zone.
+pub(crate) struct PerZone<T>([OnceLock<T>; 6]);
 
 impl<T> PerZone<T> {
     pub(crate) const fn new() -> Self {
-        Self([const { OnceLock::new() }; 5])
+        Self([const { OnceLock::new() }; 6])
     }
 
     pub(crate) fn get(&self, init: impl FnOnce(ZoneId) -> T) -> &T {
@@ -91,13 +91,14 @@ impl<T> PerZone<T> {
 }
 
 /// Which presentable content `zone` shows: 0 Greyhaven Vale (every zone without its own), then
-/// the two Seam Test zones, the depths and the combat sandbox.
+/// the two Seam Test zones, the depths, the combat sandbox and Isendale (#2082).
 fn content_slot(zone: ZoneId) -> usize {
     match zone {
         seam_test::WEST_ZONE => 1,
         seam_test::EAST_ZONE => 2,
         depths if mmorpg_greyhaven::redbrand_depths::is_depths_zone(depths) => 3,
         mmorpg_core::sandbox::ZONE_ID => 4,
+        mmorpg_greyhaven::isendale::ZONE => 5,
         _ => 0,
     }
 }
@@ -648,6 +649,7 @@ mod tests {
             seam_test::WEST_ZONE,
             seam_test::EAST_ZONE,
             mmorpg_core::sandbox::ZONE_ID,
+            mmorpg_greyhaven::isendale::ZONE,
         ] {
             assert_eq!(
                 greyhaven_zone(zone),

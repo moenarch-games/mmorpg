@@ -39,6 +39,7 @@ pub mod paint;
 mod redbrand_depths;
 mod sandbox;
 mod seam_test;
+mod terrain_zone;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -50,10 +51,12 @@ use geometry::{Ellipse, Rng, polyline_distance, splitmix64, value_noise};
 use mmorpg_core::rng::{FNV1A, fnv1a};
 use mmorpg_core::{StaticCollider, XzBounds, trig};
 use mmorpg_greyhaven::greyhaven_vale::{self, SPAWN_PLAZA, dressing, ids};
+use mmorpg_greyhaven::land::Land;
 pub use outpost_grass::outpost_grass_placements;
 pub use redbrand_depths::redbrand_depths_scenery;
 pub use sandbox::sandbox_scenery;
 pub use seam_test::seam_test_scenery;
+pub use terrain_zone::{isendale_scenery, terrain_zone_scenery};
 
 /// The rectangle the terrain grid covers: the region round its outline (#810), 20 to 80 m
 /// beyond the playable rectangle and inside the zone's terrain grid, so every grid step
@@ -550,7 +553,28 @@ pub struct Scenery {
     /// Whether this is Greyhaven Vale's scenery (#145): only it has the authored kits'
     /// buildings (the Outpost kit, the Sunken Shrine, the walk-in buildings).
     greyhaven: bool,
+    /// The terrain zone's land whose designed ground this draws (#2082): Greyhaven's or
+    /// Isendale's; `None` for a flat zone.
+    land: Option<LandRef>,
     derived: DerivedGrids,
+}
+
+/// A terrain zone's land, compared by identity: the land is static content, one per zone.
+#[derive(Clone, Copy)]
+struct LandRef(&'static Land);
+
+impl PartialEq for LandRef {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self.0, other.0)
+    }
+}
+
+impl Eq for LandRef {}
+
+impl std::fmt::Debug for LandRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Land")
+    }
 }
 
 /// The visual of a Greyhaven Vale collider, or `None` for the ground and
@@ -638,26 +662,9 @@ pub fn visual_kind(collider: &StaticCollider) -> Option<PropKind> {
         _ if ids::SHORE_ROCKS.contains(&id) || ids::BOULDERS.contains(&id) => rock_kind(collider),
         _ if ids::TREES.contains(&id) => PropKind::Tree(tree_variant(splitmix64(u64::from(id)))),
         // The region's designed forests' trunks and rock fields' boulders (#816).
-        _ if let Some(body) = greyhaven_vale::design::region_body(collider) => match body {
-            greyhaven_vale::design::RegionBody::Boulder => rock_kind(collider),
-            greyhaven_vale::design::RegionBody::Trunk(species) => {
-                // Each trunk's kind follows its forest's species.
-                let hash = splitmix64(u64::from(id)) % 10;
-                PropKind::Tree(match species {
-                    Some(greyhaven_vale::design::Species::Pine) => match hash {
-                        0..=7 => TreeVariant::Pine,
-                        8 => TreeVariant::Birch,
-                        _ => TreeVariant::Oak,
-                    },
-                    Some(greyhaven_vale::design::Species::Broadleaf) => match hash {
-                        0..=5 => TreeVariant::Oak,
-                        6..=8 => TreeVariant::Birch,
-                        _ => TreeVariant::Pine,
-                    },
-                    _ => tree_variant(hash),
-                })
-            }
-        },
+        _ if let Some(body) = greyhaven_vale::design::region_body(collider) => {
+            region_body_kind(collider, body)
+        }
         // Solid dressing (#577): the Outpost layout's lamps and signposts, then the fixed
         // dressing and loose rocks. The market square's proxies are drawn by its kit at
         // the committed world dressing placements.
@@ -669,6 +676,34 @@ pub fn visual_kind(collider: &StaticCollider) -> Option<PropKind> {
         _ => return None,
     };
     Some(kind)
+}
+
+/// The visual of a terrain zone's designed trunk or boulder (#816): a boulder by its size, a
+/// trunk of its forest's species.
+fn region_body_kind(
+    collider: &StaticCollider,
+    body: greyhaven_vale::design::RegionBody,
+) -> PropKind {
+    use greyhaven_vale::design::{RegionBody, Species};
+    match body {
+        RegionBody::Boulder => rock_kind(collider),
+        RegionBody::Trunk(species) => {
+            let hash = splitmix64(u64::from(collider.id)) % 10;
+            PropKind::Tree(match species {
+                Some(Species::Pine) => match hash {
+                    0..=7 => TreeVariant::Pine,
+                    8 => TreeVariant::Birch,
+                    _ => TreeVariant::Oak,
+                },
+                Some(Species::Broadleaf) => match hash {
+                    0..=5 => TreeVariant::Oak,
+                    6..=8 => TreeVariant::Birch,
+                    _ => TreeVariant::Pine,
+                },
+                _ => tree_variant(hash),
+            })
+        }
+    }
 }
 
 /// The visual of a solid dressing kind (#577).
@@ -784,11 +819,13 @@ pub fn base_scenery() -> Scenery {
     scenery
 }
 
-/// The scenery of the content a host runs as `zone` (`mmorpg_greyhaven::content_for_zone`): a
-/// Seam Test zone's (#145) or the Redbrand Depths' (#404) by its ID, Greyhaven Vale's otherwise.
+/// The scenery of the content a host runs as `zone` (`mmorpg_greyhaven::content_for_zone`):
+/// Isendale's (#2082), a Seam Test zone's (#145) or the Redbrand Depths' (#404) by its ID,
+/// Greyhaven Vale's otherwise.
 #[must_use]
 pub fn scenery_for_zone(zone: mmorpg_core::ZoneId) -> Scenery {
     match zone {
+        mmorpg_greyhaven::isendale::ZONE => isendale_scenery(),
         mmorpg_greyhaven::seam_test::WEST_ZONE | mmorpg_greyhaven::seam_test::EAST_ZONE => {
             seam_test_scenery(zone)
         }
@@ -813,7 +850,9 @@ impl SceneryBuild {
     pub fn advance(&mut self, zone: mmorpg_core::ZoneId) -> Option<Scenery> {
         if matches!(
             zone,
-            mmorpg_greyhaven::seam_test::WEST_ZONE | mmorpg_greyhaven::seam_test::EAST_ZONE
+            mmorpg_greyhaven::isendale::ZONE
+                | mmorpg_greyhaven::seam_test::WEST_ZONE
+                | mmorpg_greyhaven::seam_test::EAST_ZONE
         ) || mmorpg_greyhaven::redbrand_depths::is_depths_zone(zone)
             || zone == mmorpg_core::sandbox::ZONE_ID
         {
@@ -847,9 +886,9 @@ pub fn placements_for_zone(
     colliders: &[StaticCollider],
 ) -> Vec<StaticCollider> {
     match zone {
-        mmorpg_greyhaven::seam_test::WEST_ZONE | mmorpg_greyhaven::seam_test::EAST_ZONE => {
-            colliders.to_vec()
-        }
+        mmorpg_greyhaven::isendale::ZONE
+        | mmorpg_greyhaven::seam_test::WEST_ZONE
+        | mmorpg_greyhaven::seam_test::EAST_ZONE => colliders.to_vec(),
         zone if mmorpg_greyhaven::redbrand_depths::is_depths_zone(zone) => colliders.to_vec(),
         mmorpg_core::sandbox::ZONE_ID => colliders.to_vec(),
         _ => greyhaven_vale::placements(colliders),
@@ -980,6 +1019,7 @@ fn unmasked_greyhaven_vale_scenery() -> Scenery {
         .cloned()
         .collect();
     let relief = Relief::new(
+        greyhaven_vale::land(),
         structures
             .iter()
             .map(|(collider, kind)| (*collider, *kind))
@@ -987,6 +1027,10 @@ fn unmasked_greyhaven_vale_scenery() -> Scenery {
             .chain(village.iter().map(|collider| (collider, PropKind::Crate))),
         &roads,
         &water,
+        Rect {
+            min: SPAWN_PLAZA.min,
+            max: SPAWN_PLAZA.max,
+        },
     );
     let mut props: Vec<Prop> = structures
         .iter()
@@ -1033,6 +1077,7 @@ fn unmasked_greyhaven_vale_scenery() -> Scenery {
         rocks: content.rocks().to_vec(),
         authored_outpost_relief: false,
         greyhaven: true,
+        land: Some(LandRef(greyhaven_vale::land())),
         derived: DerivedGrids::default(),
     };
     // The market square's proxies (#577) keep the scatter off it like the structures.
@@ -1056,6 +1101,10 @@ fn unmasked_greyhaven_vale_scenery() -> Scenery {
         blockers: &blockers,
         props: &mut props,
         roads: RoadBounds::new(&scenery.roads),
+        plaza: Rect {
+            min: SPAWN_PLAZA.min,
+            max: SPAWN_PLAZA.max,
+        },
     };
     placer.fixed_props();
     placer.decorations();
@@ -1082,6 +1131,7 @@ impl Scenery {
             rocks: Vec::new(),
             authored_outpost_relief: false,
             greyhaven: false,
+            land: None,
             derived: DerivedGrids::default(),
         }
     }
@@ -1138,6 +1188,25 @@ impl Scenery {
     #[must_use]
     pub const fn greyhaven(&self) -> bool {
         self.greyhaven
+    }
+
+    /// The terrain zone's land this scenery draws (#2082): its designed rivers, roads and
+    /// forests, which clients draw for any terrain zone from its own content. `None` for a flat
+    /// zone.
+    #[must_use]
+    pub fn terrain_land(&self) -> Option<&'static Land> {
+        self.land.map(|land| land.0)
+    }
+
+    /// The land the relief and biomes read: the scenery's own, or for a flat zone Greyhaven's,
+    /// as they always have there.
+    fn land(&self) -> &'static Land {
+        self.terrain_land().unwrap_or_else(greyhaven_vale::land)
+    }
+
+    /// Whether [`Self::land`] is Greyhaven's, whose marsh the biomes also read.
+    fn greyhaven_land(&self) -> bool {
+        std::ptr::eq(self.land(), greyhaven_vale::land())
     }
 
     /// The physical ground's height at an XZ position, in units (#159): what units stand on.
@@ -1414,14 +1483,14 @@ impl Scenery {
         let point = [x, z];
         // Only lake beds and shores within 3 m read it (#855).
         let water = self.water_distance_within(point, 300);
-        let river = greyhaven_vale::design::river_distance(x, z);
+        let river = self.land().river_distance(x, z);
         if water == 0 || river <= 0 {
             return Biome::LakeBed;
         }
         if water < 300 || river < 250 {
             return Biome::Shore;
         }
-        if greyhaven_vale::road_distance(x, z) <= i64::from(ROAD_HALF_WIDTH_UNITS) {
+        if self.land().road_distance(x, z) <= i64::from(ROAD_HALF_WIDTH_UNITS) {
             return Biome::Road;
         }
         if self.farmland.iter().any(|field| field.distance(point) == 0) {
@@ -1429,7 +1498,7 @@ impl Scenery {
         }
         // A road's cut and fill banks are turf, not bare rock.
         if self.cliff_at(x, z) {
-            return if greyhaven_vale::road_distance(x, z) < 1_400 {
+            return if self.land().road_distance(x, z) < 1_400 {
                 Biome::Foothills
             } else {
                 Biome::Rock
@@ -1440,13 +1509,18 @@ impl Scenery {
             + value_noise(SEED_TINT ^ 0x5158, x, z, 2_500))
             / 4;
         // Forest floor under the closer forests; sparse trees stand in grass.
-        if greyhaven_vale::design::forest_at(x, z).is_some_and(|forest| forest.cover >= 30) {
+        if self
+            .land()
+            .forest_at(x, z)
+            .is_some_and(|forest| forest.cover >= 30)
+        {
             return Biome::Woods;
         }
         let damp = river < 2_500
-            || greyhaven_vale::marsh::WATERS
-                .iter()
-                .any(|water| water.distance_q10(x, z) < 1_500);
+            || self.greyhaven_land()
+                && greyhaven_vale::marsh::WATERS
+                    .iter()
+                    .any(|water| water.distance_q10(x, z) < 1_500);
         if damp && patch > -300 {
             return Biome::Hollow;
         }
@@ -1468,7 +1542,7 @@ impl Scenery {
     /// Biome of a terrain vertex whose relief is `height`.
     fn biome_at(&self, x: i32, z: i32, height: i32) -> Biome {
         let point = [x, z];
-        if !greyhaven_vale::inside_walls(x, z) {
+        if !self.land().inside_walls(x, z) {
             // Beyond the boundary walls: the region's surroundings by their height (#810).
             // Forest climbs the lower slopes in broad tongues, rock and snow crown the peaks.
             let surface = self.ground_at(x, z) + height;
@@ -1483,7 +1557,7 @@ impl Scenery {
                 _ => Biome::Foothills,
             };
         }
-        if greyhaven_vale::beyond_core(x, z) > 0 {
+        if self.land().beyond_core(x, z) > 0 {
             return self.designed_biome(x, z);
         }
         // Only lake beds and shores within 3 m read it (#855).
@@ -1573,15 +1647,15 @@ fn distant_ranges(x: i32, z: i32) -> i64 {
 /// scales, up to 14 m high, growing from 40 m up the region's macro terrain and fading in
 /// over the 20 m beyond the walls, so the slopes break into spurs and rock faces instead of
 /// rising smooth.
-fn mountain_crags(x: i32, z: i32) -> i64 {
-    let macro_height = greyhaven_vale::design::macro_height(x, z);
+fn mountain_crags(land: &Land, x: i32, z: i32) -> i64 {
+    let macro_height = land.macro_height(x, z);
     let weight = ((i64::from(macro_height) - 4_000) * 1024 / 8_000).clamp(0, 1024);
     if weight == 0 {
         return 0;
     }
     let near_walls = [(-2_000, 0), (2_000, 0), (0, -2_000), (0, 2_000)]
         .iter()
-        .filter(|(dx, dz)| greyhaven_vale::inside_walls(x + dx, z + dz))
+        .filter(|(dx, dz)| land.inside_walls(x + dx, z + dz))
         .count();
     let weight = weight * i64::try_from(4 - near_walls).unwrap_or(0) / 4;
     let ridged = |seed: u64, cell: i32| 1024 - 2 * value_noise(seed, x, z, cell).abs();
@@ -1641,15 +1715,20 @@ impl FlatFeature {
 struct Relief {
     features: Vec<FlatFeature>,
     buckets: BTreeMap<(i32, i32), Vec<usize>>,
+    /// The land whose walls end the walkable relief and whose macro terrain carries the crags.
+    land: LandRef,
 }
 
 const RELIEF_BUCKET_UNITS: i32 = 2_000;
 
 impl Relief {
+    /// The relief of `land`, flat round `structures`, `roads`, `water` and the spawn `plaza`.
     fn new<'a>(
+        land: &'static Land,
         structures: impl Iterator<Item = (&'a StaticCollider, PropKind)>,
         roads: &[Road],
         water: &[Water],
+        plaza: Rect,
     ) -> Self {
         let mut features = Vec::new();
         for (collider, kind) in structures {
@@ -1679,10 +1758,7 @@ impl Relief {
             }
         }
         features.push(FlatFeature {
-            shape: Shape::Rect(Rect {
-                min: SPAWN_PLAZA.min,
-                max: SPAWN_PLAZA.max,
-            }),
+            shape: Shape::Rect(plaza),
             flat: 100,
             ramp: 400,
         });
@@ -1703,7 +1779,11 @@ impl Relief {
                 }
             }
         }
-        Self { features, buckets }
+        Self {
+            features,
+            buckets,
+            land: LandRef(land),
+        }
     }
 
     fn height_at(&self, x: i32, z: i32) -> i32 {
@@ -1712,8 +1792,10 @@ impl Relief {
         let walkable = rolling * i64::from(WALKABLE_RELIEF_UNITS) / 1024;
         // Beyond the boundary walls the region's own terrain carries the mountains (#810); the
         // distant ranges rise past the terrain grid.
-        let height = if !greyhaven_vale::inside_walls(x, z) {
-            (walkable + distant_ranges(x, z) + mountain_crags(x, z)).min(i64::from(FAR_PEAK_UNITS))
+        let land = self.land.0;
+        let height = if !land.inside_walls(x, z) {
+            (walkable + distant_ranges(x, z) + mountain_crags(land, x, z))
+                .min(i64::from(FAR_PEAK_UNITS))
         } else {
             let cell = (
                 x.div_euclid(RELIEF_BUCKET_UNITS),
@@ -1792,6 +1874,8 @@ struct Placer<'a> {
     blockers: &'a Blockers,
     props: &'a mut Vec<Prop>,
     roads: RoadBounds<'a>,
+    /// The spawn plaza the open-ground scatter keeps off.
+    plaza: Rect,
 }
 
 /// The scenery's roads with their bounds (#855): the scatter asks every candidate how near the
@@ -1872,7 +1956,8 @@ impl Placer<'_> {
         let footprint = prop.footprint();
         if !self.blockers.clear(footprint)
             // The scatter keeps off the basin rim's rock band (#1195); the farms' crop rows stay.
-            || kind != PropKind::CropRow
+            || self.scenery.greyhaven
+                && kind != PropKind::CropRow
                 && greyhaven_vale::basin_rim::covers(footprint.min, footprint.max)
         {
             return false;
@@ -1882,13 +1967,9 @@ impl Placer<'_> {
                 (footprint.max[0] - footprint.min[0]).max(footprint.max[1] - footprint.min[1]) / 2,
             );
             let point = [at[0], at[1]];
-            let plaza = Rect {
-                min: SPAWN_PLAZA.min,
-                max: SPAWN_PLAZA.max,
-            };
             if self.roads.within(point, reach)
                 || self.scenery.water_distance(point) <= reach
-                || plaza.intersects(footprint)
+                || self.plaza.intersects(footprint)
             {
                 return false;
             }
@@ -1947,14 +2028,32 @@ impl Placer<'_> {
         // The Redbrand Hollow's loose rocks collide, so core scatters them (#577).
         // Reeds ring the lake shore, partly standing in the shallow water.
         self.reeds(&mut rng, [LAKE.centre, LAKE.radii], 140, 1_000, [80, 1_300]);
-        // Background forest on the slopes at least 4 m beyond the boundary walls, below the
-        // rock line (#424, #810). Its stream is independent of changes to the Vale's
-        // paths and local scatter.
+        self.background_trees();
+        self.ridge_scrub();
+        self.hollow_scrub();
+        self.marsh_decorations();
+        self.region_ground_cover();
+        self.region_undergrowth();
+    }
+
+    /// The decorations of a terrain zone without Greyhaven's Vale (#2082): the background forest
+    /// beyond the walls, the designed land's ground cover and the forests' undergrowth.
+    fn terrain_zone_decorations(&mut self) {
+        self.background_trees();
+        self.region_ground_cover();
+        self.region_undergrowth();
+    }
+
+    /// Background forest on the slopes at least 4 m beyond the boundary walls, below the rock
+    /// line (#424, #810). Its stream is independent of changes to the Vale's paths and local
+    /// scatter.
+    fn background_trees(&mut self) {
+        let land = self.scenery.land();
         let mut rng = Rng::new(SEED_BACKGROUND_TREES);
         let beyond_walls = |at: [i32; 2]| {
             [(0, 0), (-400, 0), (400, 0), (0, -400), (0, 400)]
                 .iter()
-                .all(|(dx, dz)| !greyhaven_vale::inside_walls(at[0] + dx, at[1] + dz))
+                .all(|(dx, dz)| !land.inside_walls(at[0] + dx, at[1] + dz))
         };
         let mut placed = 0;
         for _ in 0..30_000 {
@@ -1987,11 +2086,6 @@ impl Placer<'_> {
                 placed += 1;
             }
         }
-        self.ridge_scrub();
-        self.hollow_scrub();
-        self.marsh_decorations();
-        self.region_ground_cover();
-        self.region_undergrowth();
     }
 
     /// Patches of low scrub soften the rocky basin shoulders. This independent seed leaves
@@ -2025,7 +2119,8 @@ impl Placer<'_> {
     /// Undergrowth in the region's designed forests and along their edges (#816): clumps of two
     /// to four bushes, foliage that never blocks, thicker under the trees than out in the open.
     fn region_undergrowth(&mut self) {
-        let design = greyhaven_vale::design::data();
+        let land = self.scenery.land();
+        let design = land.design;
         let mut rng = Rng::new(0x554e_4445_5247_524f);
         for forest in &design.forests {
             let [min, max] = forest.bounds();
@@ -2035,21 +2130,22 @@ impl Placer<'_> {
             let attempts = usize::try_from(area / 4_000_000).unwrap_or(0);
             for _ in 0..attempts {
                 let centre = [rng.range(min[0], max[0]), rng.range(min[1], max[1])];
-                let inside = greyhaven_vale::design::forest_at(centre[0], centre[1])
+                let inside = land
+                    .forest_at(centre[0], centre[1])
                     .is_some_and(|grows| grows.seed == forest.seed);
                 let edge = !inside
                     && [(-600, 0), (600, 0), (0, -600), (0, 600)]
                         .iter()
                         .any(|(dx, dz)| {
-                            greyhaven_vale::design::forest_at(centre[0] + dx, centre[1] + dz)
+                            land.forest_at(centre[0] + dx, centre[1] + dz)
                                 .is_some_and(|grows| grows.seed == forest.seed)
                         });
                 if !(inside || edge)
                     || (inside && forest.cover < 30 && !rng.next_u64().is_multiple_of(3))
-                    || greyhaven_vale::road_distance(centre[0], centre[1]) < 400
-                    || greyhaven_vale::design::river_distance(centre[0], centre[1]) < 300
+                    || land.road_distance(centre[0], centre[1]) < 400
+                    || land.river_distance(centre[0], centre[1]) < 300
                     || self.scenery.water_distance(centre) < 400
-                    || !greyhaven_vale::inside_walls(centre[0], centre[1])
+                    || !land.inside_walls(centre[0], centre[1])
                 {
                     continue;
                 }
@@ -2060,7 +2156,7 @@ impl Placer<'_> {
                     ];
                     let yaw = u16::try_from(rng.next_u64() % 65_536).unwrap_or(0);
                     let scale = u16::try_from(rng.range(700, 1_400)).unwrap_or(1_000);
-                    if greyhaven_vale::inside_walls(at[0], at[1]) {
+                    if land.inside_walls(at[0], at[1]) {
                         self.place(PropKind::Bush, at, yaw, scale, Ground::Open);
                     }
                 }
@@ -2123,7 +2219,8 @@ impl Placer<'_> {
     /// high patches, and nothing on roads, fields, rock or water.
     fn region_ground_cover(&mut self) {
         let mut rng = Rng::new(SEED_OUTER_PROPS);
-        let bounds = greyhaven_vale::PLAYABLE_BOUNDS;
+        let land = self.scenery.land();
+        let bounds = land.playable;
         let mut clumps = 0;
         for _ in 0..40_000 {
             if clumps == 1_100 {
@@ -2134,8 +2231,8 @@ impl Placer<'_> {
                 rng.range(bounds.min[1], bounds.max[1]),
             ];
             let original = centre[0].abs().max(centre[1].abs()) < ORIGINAL_HALF_EXTENT_UNITS
-                && greyhaven_vale::beyond_core(centre[0], centre[1]) <= 0;
-            if original || !greyhaven_vale::inside_walls(centre[0], centre[1]) {
+                && land.beyond_core(centre[0], centre[1]) <= 0;
+            if original || !land.inside_walls(centre[0], centre[1]) {
                 continue;
             }
             // Patches over about 40 m and drifts over about 20 m decide what grows, so cover
@@ -2157,7 +2254,7 @@ impl Placer<'_> {
                 ];
                 let yaw = u16::try_from(rng.next_u64() % 65_536).unwrap_or(0);
                 let scale = u16::try_from(rng.range(700, 1_300)).unwrap_or(1_000);
-                if greyhaven_vale::inside_walls(at[0], at[1]) {
+                if land.inside_walls(at[0], at[1]) {
                     self.place(kind, at, yaw, scale, Ground::Open);
                 }
             }
@@ -2181,7 +2278,7 @@ impl Placer<'_> {
             let yaw = u16::try_from(rng.next_u64() % 65_536).unwrap_or(0);
             let scale = u16::try_from(rng.range(700, 1_300)).unwrap_or(1_000);
             if let Some((kind, at)) = candidate
-                && greyhaven_vale::inside_walls(at[0], at[1])
+                && self.scenery.land().inside_walls(at[0], at[1])
                 && self.place(kind, at, yaw, scale, Ground::Open)
             {
                 placed += 1;
