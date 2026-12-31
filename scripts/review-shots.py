@@ -14,7 +14,8 @@ A pose is one of:
 - `{"ambient": n, "offset": [dx, dy, dz]}`: looks at ambient animal `n`'s feet from that offset;
 - `{"player": true}`: the default third-person camera behind the character.
 Any pose may add `"hour": h` (0 to 24) to draw the sky and lights at that hour on either renderer
-(the debug presentation time, #1530); without it the zone's own hour.
+(the debug presentation time, #1530); without it the zone's own hour. `"weather": "rain.heavy"`
+draws that weather at full strength (#1306) instead of the zone's own; `"clear"` draws none.
 
 Prerequisites: build web/ (bun run build). Run from the repository root:
     uv run --with playwright scripts/review-shots.py [--out artifacts/review] [--only NAME ...]
@@ -244,8 +245,13 @@ def main():
                 hour = pose.get("hour")
                 seconds = None if hour is None else (hour - 12.0) % 24.0 / 24.0 * 1200.0
                 page.evaluate("s => window.__valeDebug.setPresentationTime(s)", seconds)
+                weather = pose.get("weather")
+                page.evaluate("name => window.__valeDebug.setWeather(name)", weather)
                 used = pose_camera(page, pose)
                 frames(page, SETTLE_FRAMES)
+                if weather:
+                    # The kit loads with the first weather, and its slowest wisps live nine seconds.
+                    page.wait_for_timeout(12_000)
                 # WebGL 2's grass field places its blades on the main thread within a budget a
                 # frame (#1760, render-engine#333): the shot waits up to a minute for every square
                 # in view and records what was still pending.

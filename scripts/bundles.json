@@ -91,6 +91,12 @@
       "about": "The red sandstone building kit (asset-tooling docs/sandstone-kit.md): the masonry houses of Greyhaven's sandstone hamlet (#683.Q1)."
     },
     {
+      "dest": "effects/weather",
+      "repository": "moenarch-games/kit-effects",
+      "release": "weather-effects",
+      "about": "The weather kit (#1306): the emitters of rain, storm, snow, hail, fog, dust and leaves with their sprites, fetched file by file because its archive leaves the emitters out."
+    },
+    {
       "dest": "sounds/combat-sounds",
       "repository": "moenarch-games/kit-effects",
       "release": "combat-sounds",

@@ -1,0 +1,32 @@
+{
+  "note": "Greyhaven's weather (#1306), presentation only: which weathers of the weather kit (kit-effects, weather-effects) pass over the vale, by the zone's clock, and what each does to its sky. `days` repeats; a spell runs from one hour to another (past 24 into the next day) and comes and goes over `fade` hours, so overlapping spells turn into each other. A zone hour is five real minutes. `skies`: how far one sees (m), how much of the sky the clouds cover (0 to 1), how many stops darker the day gets, and what the wind gains (1: a fresh breeze).",
+  "fade": 0.5,
+  "skies": {
+    "rain.light": { "visibility": 480, "overcast": 0.85, "gloom": 0.25, "wind": 0.05 },
+    "rain.heavy": { "visibility": 230, "overcast": 1.0, "gloom": 0.5, "wind": 0.15 },
+    "storm": { "visibility": 270, "overcast": 1.0, "gloom": 0.9, "wind": 0.6 },
+    "fog": { "visibility": 110, "overcast": 0.9, "gloom": 0.0, "wind": -0.15 },
+    "leaves": { "wind": 0.35 }
+  },
+  "days": [
+    [{ "weather": "rain.light", "from": 13, "to": 16.5 }],
+    [
+      { "weather": "leaves", "from": 10, "to": 13 },
+      { "weather": "rain.light", "from": 18.5, "to": 20.5 },
+      { "weather": "rain.heavy", "from": 20, "to": 23 },
+      { "weather": "rain.light", "from": 22.5, "to": 25 }
+    ],
+    [{ "weather": "fog", "from": 4, "to": 8.5 }, { "weather": "leaves", "from": 15, "to": 17.5 }],
+    [
+      { "weather": "rain.light", "from": 11, "to": 13.5 },
+      { "weather": "storm", "from": 13, "to": 16 },
+      { "weather": "rain.light", "from": 15.5, "to": 18 }
+    ],
+    [],
+    [
+      { "weather": "rain.light", "from": 1, "to": 5 },
+      { "weather": "fog", "from": 4.5, "to": 9 },
+      { "weather": "leaves", "from": 14, "to": 16 }
+    ]
+  ]
+}

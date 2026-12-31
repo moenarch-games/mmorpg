@@ -322,7 +322,9 @@ pub fn look_materials() -> Vec<f32> {
 /// native `frame::scene`), packed as scalars and RGB triples for the
 /// Three.js binding. The Outpost grade follows the projected player in Greyhaven, the forest
 /// interior's grade the camera's eye (`eye_x`, `eye_z`, #1705), and so does the ground mist
-/// (#1713, `mmorpg_presentation::mist`): after the grade its volume count (0 without mist),
+/// (#1713, `mmorpg_presentation::mist`). All of it is in `weather` (#1306,
+/// [`crate::weather::weather_at`]; empty for a clear sky), whose clouds follow the grade; after
+/// them the mist's volume count (0 without mist),
 /// sRGB colour, glow (linear colour and strength), glow exponent, then per volume
 /// [`MIST_VOLUME_FLOATS`] floats: 0 and a box's min, max, falloff and edge, or 1 and a sphere's
 /// centre and radius, then 0s; last its density.
@@ -339,6 +341,7 @@ pub fn scene_light(
     viewer_z: Option<f64>,
     eye_x: f64,
     eye_z: f64,
+    weather: &[f32],
 ) -> Vec<f32> {
     // Known from the zone: the selection screen lights its first frame long before the scenery is
     // built (#1919).
@@ -355,13 +358,18 @@ pub fn scene_light(
     let look = presented_look();
     let mut light = lighting::SceneLight::new(to_sun_up, interior, sky, raw_sunlight, outpost);
     look.light(&mut light);
+    let weather = crate::weather::unpacked(weather);
+    weather.light(&mut light, interior);
     let mut fog = lighting::Fog::at(hour, outpost);
     look.fog(&mut fog);
+    weather.fog(&mut fog);
     let mist = (greyhaven && sky)
         .then(|| mist::greyhaven_fog(eye_x, eye_z, fog.color, light.elevation))
         .flatten()
         .map(|mut mist| {
             look.mist(&mut mist);
+            // No sun reaches the mist under closed clouds.
+            mist.glow[3] *= 1. - weather.overcast;
             mist
         });
     let volumes = mist.as_ref().map_or(0, |mist| mist.volumes.len());
@@ -387,7 +395,7 @@ pub fn scene_light(
     out.extend(light.sun_glow);
     out.push(light.sun_glow_exponent);
     // The day's wind (#1705): direction x, z, strength, gust strength, spacing, speed ...
-    let wind = mmorpg_presentation::foliage::wind_at(hour);
+    let wind = weather.wind(mmorpg_presentation::foliage::wind_at(hour));
     out.extend(wind.direction);
     out.extend([
         wind.strength,
@@ -396,7 +404,21 @@ pub fn scene_light(
         wind.gust_speed,
     ]);
     // ... and Greyhaven's grade (`grading::Grade::to_array`) in its look.
-    out.extend(look.grade(light.elevation, forest, interior).to_array());
+    let mut grade = look.grade(light.elevation, forest, interior);
+    weather.grade(&mut grade);
+    out.extend(grade.to_array());
+    // The weather's clouds (#1306): cover, shade, drift x and z; then the closed sky's sRGB
+    // colour overhead and at the horizon and its cover. All 0 under a clear sky.
+    let clouds = weather.clouds(&wind).filter(|_| sky);
+    out.extend(clouds.map_or([0.; 4], |clouds| {
+        let [x, z] = clouds.velocity;
+        [clouds.coverage, clouds.shade, x, z]
+    }));
+    let dome = weather.dome(&fog).filter(|_| sky);
+    out.extend(dome.map_or([0.; 7], |dome| {
+        let ([r, g, b], [hr, hg, hb]) = (dome.zenith, dome.horizon);
+        [r, g, b, hr, hg, hb, dome.cover]
+    }));
     // The ground mist (#1713): three-lighting's `heightFog` without a layer.
     out.push(volumes as f32);
     match &mist {
@@ -432,7 +454,7 @@ pub fn scene_light(
 }
 
 /// [`scene_light`]'s floats without mist volumes ...
-const SCENE_LIGHT_FLOATS: usize = 66;
+const SCENE_LIGHT_FLOATS: usize = 77;
 /// ... and per mist volume.
 const MIST_VOLUME_FLOATS: usize = 10;
 
@@ -449,12 +471,12 @@ mod tests {
         assert_eq!(tables["signalHorn"]["item"], "equipment.tool.signal-horn");
         assert!(!tables["chores"].as_array().unwrap().is_empty());
         assert_eq!(
-            scene_light(1., 0., true, 1., 12., None, None, 600., 0.).len(),
+            scene_light(1., 0., true, 1., 12., None, None, 600., 0., &[]).len(),
             SCENE_LIGHT_FLOATS
         );
         // At the Wolfrun ruins the mist's volumes follow (#1713).
         assert_eq!(
-            scene_light(1., 0., true, 1., 12., None, None, -92., 48.).len(),
+            scene_light(1., 0., true, 1., 12., None, None, -92., 48., &[]).len(),
             SCENE_LIGHT_FLOATS + mist::greyhaven()[0].volumes.len() * MIST_VOLUME_FLOATS
         );
         assert_eq!(
@@ -470,7 +492,7 @@ mod tests {
     fn the_browser_draws_greyhavens_look() {
         let look = Look::greyhaven();
         let to_sun_up = 0.5;
-        let v = scene_light(to_sun_up, 0., true, 1., 15., None, None, 600., 0.);
+        let v = scene_light(to_sun_up, 0., true, 1., 15., None, None, 600., 0., &[]);
         let mut light = lighting::SceneLight::new(to_sun_up, 0., true, 1., 0.);
         look.light(&mut light);
         let mut fog = lighting::Fog::at(15., 0.);

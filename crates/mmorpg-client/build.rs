@@ -446,6 +446,20 @@ fn main() {
         "spell_sprites.rs",
         &manifest_dir.join("../../web/public/effects/spells"),
     );
+    // The weather kit (#1306), fetched file by file: a page asks for it with its first weather.
+    let weather = bundles.dir("weather");
+    let files = files_named(&weather, &[".png", ".descriptor.json"]);
+    let base = files.clone();
+    write(
+        "weather_effects.rs",
+        &weather,
+        String::new(),
+        files,
+        Art::Optional {
+            closures: Vec::new(),
+            base,
+        },
+    );
     // Every module and roof variant of the Outpost building kit (#420).
     streamed_bundle("outpost_bundle.rs", &bundles.dir("outpost.kit"), None, true);
     // Greyhaven's authored fort (`content/greyhaven/authoring/fortifications.py`), each piece
@@ -1032,14 +1046,24 @@ fn static_bundle(name: &str, bundle: &Path) {
 
 /// Every picture of `directory`, committed under `web/public`.
 fn pictures(name: &str, directory: &Path) {
+    let files = files_named(directory, &[".png"]);
+    write(name, directory, String::new(), files, Art::Essential);
+}
+
+/// The files in `directory` whose names end in one of `ends`.
+fn files_named(directory: &Path, ends: &[&str]) -> Vec<String> {
     println!("cargo:rerun-if-changed={}", directory.display());
-    let files = fs::read_dir(directory)
-        .expect("the pictures' directory is readable")
+    fs::read_dir(directory)
+        .unwrap_or_else(|error| {
+            panic!(
+                "{} is not readable ({error}); run scripts/fetch-bundles.sh",
+                directory.display()
+            )
+        })
         .map(|entry| entry.expect("a readable entry").file_name())
         .filter_map(|file| file.into_string().ok())
-        .filter(|file| file.ends_with(".png"))
-        .collect();
-    write(name, directory, String::new(), files, Art::Essential);
+        .filter(|file| ends.iter().any(|end| file.ends_with(end)))
+        .collect()
 }
 
 /// A bundle whose entries the presentation asks a page

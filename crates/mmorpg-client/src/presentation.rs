@@ -1106,6 +1106,8 @@ impl Presentation {
                     tick,
                     !self.reduced_motion,
                 ));
+            frame.lighting.weather =
+                world.weather(tick, frame.particle_seconds, !self.reduced_motion);
         }
         self.item_bias = world.lod_bias();
         frame.draws.extend(self.draw_units(now, view, viewer_only));

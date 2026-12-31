@@ -121,6 +121,20 @@ pub enum Sprite {
     Shard,
     /// A splinter of bone, long the way it flies.
     Bone,
+    /// The weather kit's (#1306): a falling drop, long the way it flies.
+    Drop,
+    /// A drop that hits the ground.
+    Splash,
+    /// A clump of snow that turns.
+    Flake,
+    /// A ragged wisp of mist or dust that changes slowly.
+    Mist,
+    /// A leaf the wind carries.
+    BlownLeaf,
+    /// Three strokes of lightning, flickering.
+    Bolt1,
+    Bolt2,
+    Bolt3,
 }
 
 /// A square sRGB RGBA8 sprite, `size` pixels a side.
@@ -131,7 +145,7 @@ pub struct SpriteImage {
 }
 
 impl Sprite {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 19] = [
         Self::Soft,
         Self::Leaf,
         Self::Butterfly,
@@ -143,7 +157,39 @@ impl Sprite {
         Self::Star,
         Self::Shard,
         Self::Bone,
+        Self::Drop,
+        Self::Splash,
+        Self::Flake,
+        Self::Mist,
+        Self::BlownLeaf,
+        Self::Bolt1,
+        Self::Bolt2,
+        Self::Bolt3,
     ];
+
+    /// The weather kit's sprite `name` ([`crate::weather::Kit`]).
+    #[must_use]
+    pub fn weather(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|sprite| sprite.weather_file() == Some(name))
+    }
+
+    /// The name of its picture in the weather kit; `None` for a sprite of this game's own.
+    #[must_use]
+    pub const fn weather_file(self) -> Option<&'static str> {
+        match self {
+            Self::Drop => Some("drop"),
+            Self::Splash => Some("splash"),
+            Self::Flake => Some("flake"),
+            Self::Mist => Some("wisp"),
+            Self::BlownLeaf => Some("leaf"),
+            Self::Bolt1 => Some("bolt-1"),
+            Self::Bolt2 => Some("bolt-2"),
+            Self::Bolt3 => Some("bolt-3"),
+            _ => None,
+        }
+    }
 
     #[must_use]
     pub const fn name(self) -> &'static str {
@@ -159,6 +205,14 @@ impl Sprite {
             Self::Star => "star",
             Self::Shard => "shard",
             Self::Bone => "bone",
+            Self::Drop => "drop",
+            Self::Splash => "splash",
+            Self::Flake => "flake",
+            Self::Mist => "mist",
+            Self::BlownLeaf => "blown-leaf",
+            Self::Bolt1 => "bolt-1",
+            Self::Bolt2 => "bolt-2",
+            Self::Bolt3 => "bolt-3",
         }
     }
 
@@ -167,17 +221,20 @@ impl Sprite {
     #[must_use]
     pub const fn flipbook(self) -> Option<[u32; 2]> {
         match self {
-            Self::Soft | Self::Star | Self::Shard | Self::Bone => None,
-            Self::Leaf | Self::Butterfly => Some([8, 8]),
-            Self::Fireball | Self::Wisp => Some([4, 4]),
+            Self::Soft | Self::Star | Self::Shard | Self::Bone | Self::Drop => None,
+            Self::Leaf | Self::Butterfly | Self::Flake | Self::Mist | Self::BlownLeaf => {
+                Some([8, 8])
+            }
+            Self::Fireball | Self::Wisp | Self::Splash => Some([4, 4]),
+            Self::Bolt1 | Self::Bolt2 | Self::Bolt3 => Some([4, 1]),
             Self::Flames => Some([8, 4]),
             Self::Explosion => Some([5, 5]),
             Self::Arcs => Some([2, 2]),
         }
     }
 
-    /// The committed picture under `web/public` it is read from (`kits/recipes/spell-sprites.py`
-    /// packs them); `None` for one [`crate::ambient_life::sprite`] draws.
+    /// The picture under `web/public` it is read from: a committed one
+    /// (`kits/recipes/spell-sprites.py` packs them) or the fetched weather kit's; `None` for one [`crate::ambient_life::sprite`] draws.
     #[must_use]
     pub const fn file(self) -> Option<&'static str> {
         match self {
@@ -190,6 +247,14 @@ impl Sprite {
             Self::Star => Some("effects/spells/star.png"),
             Self::Shard => Some("effects/spells/shard.png"),
             Self::Bone => Some("effects/spells/bone.png"),
+            Self::Drop => Some("effects/weather/drop.png"),
+            Self::Splash => Some("effects/weather/splash.png"),
+            Self::Flake => Some("effects/weather/flake.png"),
+            Self::Mist => Some("effects/weather/wisp.png"),
+            Self::BlownLeaf => Some("effects/weather/leaf.png"),
+            Self::Bolt1 => Some("effects/weather/bolt-1.png"),
+            Self::Bolt2 => Some("effects/weather/bolt-2.png"),
+            Self::Bolt3 => Some("effects/weather/bolt-3.png"),
         }
     }
 }
@@ -280,7 +345,10 @@ mod tests {
     #[test]
     fn every_packed_sprite_fills_its_flipbook() {
         for sprite in Sprite::ALL {
-            let Some(file) = sprite.file() else { continue };
+            // The weather kit's are fetched; the client's own test loads them.
+            let Some(file) = sprite.file().filter(|_| sprite.weather_file().is_none()) else {
+                continue;
+            };
             let path = format!("{}/../../web/public/{file}", env!("CARGO_MANIFEST_DIR"));
             let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
             assert!(bytes.starts_with(b"\x89PNG"), "{file}");

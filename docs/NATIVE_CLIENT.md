@@ -631,6 +631,22 @@ in the native client; it is never a setting. `outpost_frame_time` takes
 one process, reading the files at run time so they can be tuned between runs
 (`docs/reviews/art-direction/`).
 
+**Weather (#1306).** `mmorpg_presentation::weather` reads Greyhaven's weather from the zone's
+clock and the timetable in `content/greyhaven/weather.json` (six repeating days; a zone hour is
+five minutes), so every client shows the same weather without the server knowing of it. It
+changes the distance fog, the exposure, the moon, the foliage's wind and the grade, closes the
+sky with render-engine's cloud shadows under a grey dome (`FrameRenderer::push_dome`), and drives
+the shared `weather-effects` kit (`kit-effects`; `scripts/bundles.json`) round the camera
+(`weather::Fall`): rain that splashes along the drawn ground, fog wisps, blown leaves and, in a
+storm, one stroke of lightning in sixteen seconds that flares at most twice. Reduced motion keeps
+the sky, stepped by the hour, and drops what falls and the lightning. Every preset draws the
+weather; `cosmetic_particles` thins it. Snow, hail and dust are in the kit, but Greyhaven's
+timetable has none. The kit's particles know no roof: nothing falls while the viewer is
+indoors, and seen from outside it falls through eaves. Wet ground, rings on water and sound are
+not there. A review pose may name a `weather` and the `clock` of its lightning
+(`review_pose_shots`); in the browser `__valeDebug.setWeather("rain.heavy")` does the same on
+WebGL 2 and WebGPU.
+
 **Ambient life (#1698).** `mmorpg_presentation::ambient_life` derives sites from the placed
 woods (40 m cells: dust and fireflies where at least eight trees stand, leaves under four
 broadleaves, butterflies in clearings and at the wood's edge) and the still water

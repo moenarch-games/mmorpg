@@ -343,6 +343,8 @@ pub struct PageWorld {
     phase1_hidden: bool,
     /// Review only (#1530): the hour the sky and lights are drawn at, instead of the zone's.
     review_hour: Option<f32>,
+    /// Review only (#1306): the weather drawn instead of the zone's, by name.
+    review_weather: Option<String>,
     /// The page's graphics settings (#1383): its preset, world detail and render scale.
     quality: PageQuality,
     /// The viewer's headwear style, as the page's look names it; `None` wears none.
@@ -798,6 +800,12 @@ impl PageWorld {
         self.review_hour = hour.filter(|hour| hour.is_finite());
     }
 
+    /// Review only (#1306): draws the weather of this name at full strength
+    /// ([`mmorpg_presentation::weather::Climate::named`]); `None` follows the zone again.
+    pub fn set_review_weather(&mut self, name: Option<String>) {
+        self.review_weather = name;
+    }
+
     pub fn set_training_geometry(&mut self, shown: bool) {
         self.training_geometry = shown;
         if let Some(zone) = &mut self.zone {
@@ -1053,6 +1061,12 @@ impl App for PageWorld {
         );
         if let Some(hour) = self.review_hour {
             frame.lighting.set_hour(hour);
+        }
+        if let Some(weather) = (self.review_weather.as_deref()).and_then(|name| {
+            let animate = frame.particles_animated;
+            (scene.world).review_weather(name, frame.particle_seconds, animate)
+        }) {
+            frame.lighting.weather = weather;
         }
         let built = Instant::now();
         if !state.resident {
