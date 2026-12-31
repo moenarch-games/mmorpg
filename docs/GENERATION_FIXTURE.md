@@ -1,6 +1,7 @@
 # Geography fixture for offline generation
 
-A read-only export of Greyhaven's current geography round one named area, for the shared
+A read-only export of a terrain zone's current geography round one named area (Greyhaven's
+unless `--zone` names another, [below](#any-terrain-zone-2088)), for the shared
 `worldgen` generator to refine offline (#1393, campaign #1392). The first fixture is **Delving
 Heights** (area 25, atlas region `greyhaven-delving-heights`) with 200 m of its neighbours. The
 fixture is not a second editable atlas: `content/` stays the authority, nothing is written there,
@@ -10,14 +11,30 @@ changes neither the content revision nor gameplay or placement.
 ```sh
 uv run content/greyhaven/authoring/geography_fixture.py --out artifacts/geography-fixture/delving-heights
 uv run content/greyhaven/authoring/geography_fixture.py --check artifacts/geography-fixture/delving-heights
+uv run content/greyhaven/authoring/geography_fixture.py --zone isendale --area Isenford --margin 4000 --out artifacts/geography-fixture/isendale
 uv run content/greyhaven/authoring/geography_fixture.py --self-test
 cargo test -p mmorpg-scenery --example export-geography-fixture
 ```
 
-`--area` takes any name or ID in `content/greyhaven/areas.json`, and `--margin` sets the metres of
+`--area` takes any name or ID in the zone's `areas.json`, and `--margin` sets the metres of
 surroundings (default: `atlas.py`'s 200 m zone margin). Every run builds the fixture twice and
 refuses when the bytes differ. `--check` exports again and compares the result with a saved
 fixture byte for byte. The output is generated and stays out of the repository.
+
+## Any terrain zone (#2088)
+
+`--zone` names the terrain zone by its directory under `content/` (default `greyhaven`;
+`content/greyhaven/authoring/terrain_zone.py` lists them). The fixture is then that zone's: its
+ground, areas, design, sites and seeds, its own protection policy
+(`content/<zone>/authoring/generation-protection.json`) and the sources under `content/<zone>/` and
+`content/world/`. The Rust half reads the zone through `mmorpg_greyhaven::terrain_zone::TerrainZone`
+(`export-geography-fixture --zone NAME`). What only Greyhaven has stays Greyhaven's: the Outpost,
+brook, shrine and cave locks, World Studio's paint and the footbridge. Isendale's level pad is its
+spawn pad at Isenford.
+
+The subject's atlas region is the zone's region of the area's name. In a zone of one atlas region
+(Isendale's areas lie inside `r006`) it is that region. A whole-zone fixture takes any area with a
+margin the zone grid clips on every side, such as Isendale's Isenford with 4 000 m.
 
 ## Where each part comes from
 

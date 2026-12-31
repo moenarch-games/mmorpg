@@ -47,6 +47,31 @@ another candidate. The command:
 
 The output is generated and stays out of the repository.
 
+### Any terrain zone (#2088)
+
+The pipeline serves every terrain zone through the same commands. `--zone` names the zone by its
+directory under `content/` (default `greyhaven`, `content/greyhaven/authoring/terrain_zone.py`):
+
+```sh
+uv run content/greyhaven/authoring/terrain_candidate.py --zone isendale --worldgen ../worldgen --out artifacts/terrain-candidate/isendale-ground
+uv run content/greyhaven/authoring/terrain_candidate.py --zone isendale --check-adopted isendale-ground
+```
+
+Each zone keeps its own files: specs in `content/<zone>/authoring/terrain-candidates/`, its
+protection policy in `content/<zone>/authoring/generation-protection.json` and its adopted
+refinements in `content/<zone>/terrain-refinements/`. A spec names its zone as `zone` (Greyhaven
+when it names none) and must match `--zone`. `candidate.json` records the zone, so `--verify`,
+`--adopt` and a candidate build read it from the candidate's folder. Only Greyhaven's candidates
+change the world on the ground (`world`, masonry). The waterside stage shapes natural and
+perched reaches in any zone; a channel's `reaches` (such as `"Hagwater *"`) stands for every
+reach volume of one designed river, and no reach raises a bank inside another where they meet.
+
+On the Rust side every zone applies its adopted refinements through the same
+`mmorpg_greyhaven::terrain_refinement::Refinements` (file format, record checks, fine patches,
+the embedded candidate). The zone only lists its files: `greyhaven_vale/refinement.rs`'s and
+`isendale.rs`'s `REFINEMENTS`. `terrain_zone::TerrainZone` names the zones for the fixture
+exporter.
+
 ### Bake the saved workflow (#1738)
 
 The offline graph in `content/greyhaven/authoring/terrain-candidates/refinement.workflow.json`
@@ -333,8 +358,9 @@ The `fine` section takes three more keys:
 ## Candidate builds
 
 `MMORPG_TERRAIN_CANDIDATE=<candidate.bin>` at build time makes any build a candidate build:
-`mmorpg-core`'s build script embeds the file, and `greyhaven_vale::terrain()` adds its offsets
-(`greyhaven_vale/candidate.rs`). The zone host, both clients and the browser's WASM then share the
+`mmorpg-greyhaven`'s build script embeds the file, and the terrain of the zone its
+`candidate.json` names (Greyhaven when it names none) adds its offsets
+(`terrain_refinement.rs`, `Refinements::apply`). The other zones keep their accepted ground. The zone host, both clients and the browser's WASM then share the
 candidate ground as they share the accepted one: colliders, footing, scatter heights and
 presentation all follow it. Without the variable the embedded file is empty.
 
