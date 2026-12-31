@@ -15,6 +15,20 @@ use mmorpg_core::{CreatureId, EntityRef, PlayerId, ZoneCommand, ZoneId, ZoneSimu
 
 use super::greyhaven_workload::{self, Fixture};
 
+/// Greyhaven by the earlier combat (#1943): the scripted runs below drive its charges, bolts and
+/// swings through both physics backends, as Battle Royale still does. The bot scenarios and the
+/// combat workload play the hosted content itself.
+fn earlier_greyhaven() -> std::sync::Arc<mmorpg_core::ZoneContent> {
+    let hosted = mmorpg_greyhaven::greyhaven_vale::content();
+    std::sync::Arc::new(
+        (*hosted)
+            .clone()
+            .without_fight_rules()
+            .with_timed_combat(mmorpg_core::TimedCombat::ARENA)
+            .expect("the arena timing is valid"),
+    )
+}
+
 #[derive(Clone, Debug)]
 enum Action {
     Join,
@@ -334,7 +348,7 @@ pub const ROLL_PLAYERS: [(u32, [f32; 2], bool); 3] = [
 #[must_use]
 pub fn dock_deck() -> f32 {
     use mmorpg_greyhaven::greyhaven_vale::{basin, ids};
-    let content = mmorpg_greyhaven::greyhaven_vale::content();
+    let content = earlier_greyhaven();
     let dock = content
         .definition()
         .static_meshes()
@@ -551,7 +565,7 @@ fn barrel_chain_zone() -> Result<ZoneSimulation, Box<dyn Error>> {
 
 /// Greyhaven with the barrel chain's sixteen powder barrels.
 fn barrel_chain_content() -> Result<std::sync::Arc<mmorpg_core::ZoneContent>, Box<dyn Error>> {
-    let hosted = mmorpg_greyhaven::greyhaven_vale::content();
+    let hosted = earlier_greyhaven();
     let barrel = hosted
         .creature_templates()
         .iter()
@@ -651,7 +665,7 @@ pub const BROOK_FLOAT_LAKE: [[f32; 2]; 2] = [[-9_200.0, -5_300.0], [-8_000.0, -5
 /// Greyhaven with a barrel in the brook ([`brook_float_site`]) and a heavy crate and a boulder on
 /// Stillwater's south shore.
 fn brook_float_content() -> Result<std::sync::Arc<mmorpg_core::ZoneContent>, Box<dyn Error>> {
-    let hosted = mmorpg_greyhaven::greyhaven_vale::content();
+    let hosted = earlier_greyhaven();
     let template = |kind| {
         hosted
             .creature_templates()
@@ -1047,7 +1061,7 @@ fn mill_hoist_commands(tick: usize) -> Vec<(u32, ZoneCommand)> {
 
 /// The hoist ride's initial zone: Greyhaven with player 1 on the resting hoist.
 fn mill_hoist_zone() -> Result<ZoneSimulation, Box<dyn Error>> {
-    let content = mmorpg_greyhaven::greyhaven_vale::content();
+    let content = earlier_greyhaven();
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), std::sync::Arc::clone(&content))?;
     zone.add_player(1)?;
     let mut state = zone.snapshot()?;
@@ -1142,7 +1156,7 @@ fn traversal_zone(players: &[(u32, [f32; 2])]) -> Result<ZoneSimulation, Box<dyn
 
 /// Greyhaven with `players` placed at their feet XZ, standing on the ground.
 fn placed_zone(players: &[(u32, [f32; 2])]) -> Result<ZoneSimulation, Box<dyn Error>> {
-    placed_zone_in(mmorpg_greyhaven::greyhaven_vale::content(), players)
+    placed_zone_in(earlier_greyhaven(), players)
 }
 
 /// [`placed_zone`] in `content`.
@@ -1196,7 +1210,8 @@ impl Workload {
         match self {
             Self::BarrelChain => barrel_chain_content(),
             Self::BrookFloat => brook_float_content(),
-            _ => Ok(mmorpg_greyhaven::greyhaven_vale::content()),
+            Self::Bots(_) | Self::Greyhaven(_) => Ok(mmorpg_greyhaven::greyhaven_vale::content()),
+            _ => Ok(earlier_greyhaven()),
         }
     }
 
@@ -1521,6 +1536,20 @@ impl Run {
                         strafe: 0,
                         facing: toward,
                     }
+                } else if self.zone.content().fight_rules().is_some() {
+                    let view = self.zone.snapshot_for_player(player)?;
+                    let at = |unit| view.entities.iter().find(|one| Some(one.entity()) == unit);
+                    let aim = at(Some(EntityRef::Player(player)))
+                        .zip(at(target))
+                        .and_then(|(me, it)| {
+                            mmorpg_core::FightAim::between(me.position, it.position)
+                        })
+                        .unwrap_or(mmorpg_core::FightAim {
+                            yaw: toward,
+                            pitch: 0,
+                        });
+                    let input = mmorpg_core::FightInput::Basic;
+                    ZoneCommand::Fight { input, aim }
                 } else {
                     ZoneCommand::Swing {
                         facing: toward,

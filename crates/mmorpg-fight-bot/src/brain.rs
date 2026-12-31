@@ -414,7 +414,10 @@ impl Bot {
                 Some(tier) if tell.charge > 0 => tier.reach,
                 _ => next.reach,
             };
-            let want = reach - 0.3;
+            // Stop inside the press threshold even after the last movement step.
+            // At the outer edge a stationary foe can otherwise stay just beyond
+            // the next cut forever, particularly when its body is low.
+            let want = (reach - 0.55).max(0.0);
             let forward = if gap > want + 0.15 {
                 1
             } else if gap < want * 0.4 {
@@ -422,7 +425,7 @@ impl Bot {
             } else {
                 0
             };
-            let circling = forward == 0 && tell.recovery > 0;
+            let circling = skill.dodge > 0.0 && forward == 0 && tell.recovery > 0;
             (forward, if circling { self.strafe } else { 0 })
         };
 

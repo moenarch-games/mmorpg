@@ -304,6 +304,22 @@ impl ZoneSimulation {
         Ok(true)
     }
 
+    /// Track the actual displacement of the road raider. A charged weapon hit and
+    /// the earlier rush use the same test after physics, including walls and immunity.
+    pub(crate) fn patrol_push(&mut self, target: EntityRef, by: crate::PlayerId, from: [i32; 2]) {
+        if target == EntityRef::Creature(crate::apprenticeship::ROAD_RAIDER)
+            && crate::reach::within_xz(from, crate::apprenticeship::GUARD_AT, 220)
+            && self.open_drill(by, crate::apprenticeship::BROKEN_PATROL)
+                == Some(crate::apprenticeship::Drill::BreakPatrol)
+            && let Some(push) = self
+                .forced
+                .get_mut(&target)
+                .and_then(|state| state.moving.as_mut())
+        {
+            push.patrol = Some(PatrolImpact::Knockback { by, from });
+        }
+    }
+
     /// `unit` charges at `target`, knocking it back `knockback` units when it arrives.
     pub(crate) fn charge(&mut self, unit: EntityRef, target: EntityRef, knockback: i32) -> bool {
         let patrol = match unit {
@@ -475,9 +491,7 @@ impl ZoneSimulation {
                 continue;
             }
             if let Some((target, knockback)) = moving.charge {
-                if !self.unit_alive_now(target)
-                    || matches!(unit, EntityRef::Player(player) if !self.technique_access(player, crate::ability::ids::CHARGE).permits(target))
-                {
+                if !self.unit_alive_now(target) {
                     self.end_forced_move(unit);
                     continue;
                 }
@@ -497,20 +511,8 @@ impl ZoneSimulation {
                         && let (Some(PatrolImpact::Approach { from }), Some(by)) =
                             (moving.patrol, by)
                         && crate::reach::xz_distance(from, [here[0], here[2]]) >= 550
-                        && crate::reach::within_xz(
-                            [there[0], there[2]],
-                            crate::apprenticeship::GUARD_AT,
-                            220,
-                        )
-                        && let Some(push) = self
-                            .forced
-                            .get_mut(&target)
-                            .and_then(|state| state.moving.as_mut())
                     {
-                        push.patrol = Some(PatrolImpact::Knockback {
-                            by,
-                            from: [there[0], there[2]],
-                        });
+                        self.patrol_push(target, by, [there[0], there[2]]);
                     }
                     if knocked
                         && !units[index + 1..].contains(&target)

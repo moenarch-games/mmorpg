@@ -1,4 +1,4 @@
-import type { FightSkeleton, FoeSkeleton, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { FightSkeletons, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import type { WorldCommand } from "../command-wire";
 import type { PartyRequestInput } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import type { ProjectionView, UnitRecords } from "../replication";
@@ -72,13 +72,10 @@ export function classChoiceCodes(character: JoinCharacter): { classId: number; s
 export type WorldSource = {
   /** The zone's own hit geometry for the hitbox debug overlay (#1311), where this page hosts the zone; else absent. */
   hitboxDebug?(): HitboxView | null;
-  /**
-   * The zone's fresh fighters at the tick the view shows (#1904), where this page hosts the zone: all the page draws of
-   * a fighter under the fresh fighting rules. Null outside a fight that plays by them; absent on other sources.
-   */
-  fightSkeletons?(): readonly FightSkeleton[] | null;
-  /** The creatures that fight on a skeleton this tick (#1916), drawn by the same drawer; null outside the fresh rules. */
-  foeSkeletons?(): readonly FoeSkeleton[] | null;
+  /** The connected movement predictor’s ground ring, in zone units. */
+  placementPreview?(yaw: number, pitch: number): Int32Array | undefined;
+  /** One combat sample for all fighters and foes at the tick shown. */
+  fightSkeletons?(): FightSkeletons | null;
   /** The combat sandbox's fight (#1783), where this page hosts the zone; else absent. */
   sandbox?(): SandboxHost | null;
   /**

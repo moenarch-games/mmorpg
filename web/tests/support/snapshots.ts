@@ -31,7 +31,7 @@ export const HEALTHY_VIEWER: ViewerState = {
   vendorLimits: [],
   training: null,
   claimedEncounter: null,
-  trainerAccess: [0, 0],
+  fight: null,
 };
 
 /** Nothing equipped. */

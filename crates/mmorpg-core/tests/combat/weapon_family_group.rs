@@ -47,7 +47,7 @@ struct Fight {
 
 /// A level 4 Warden at [`START`] with the Militia Spear in its bag.
 fn warden() -> ZoneSimulation {
-    let content = support::instant(&greyhaven_vale::content());
+    let content = support::instant(&support::earlier(&greyhaven_vale::content()));
     classes::hero(&content, WARDEN, 4, |state| {
         let ground = greyhaven_vale::terrain().height_at(START[0], START[1]);
         let player = &mut state.players[0];

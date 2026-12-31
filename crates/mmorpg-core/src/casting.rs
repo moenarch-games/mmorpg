@@ -141,6 +141,15 @@ fn take_starter_kit(player: &mut crate::zone::PlayerState, class: PlayerClass) {
     let _ = player.commit_bag(bag.into(), Some(equipment));
 }
 
+fn advance_cooldowns(player: &mut crate::zone::PlayerState) {
+    player.global_cooldown = player.global_cooldown.saturating_sub(1);
+    for cooldown in &mut player.cooldowns {
+        cooldown.remaining = cooldown.remaining.saturating_sub(1);
+    }
+    player.cooldowns.retain(|cooldown| cooldown.remaining > 0);
+    player.reset_cooldown = player.reset_cooldown.saturating_sub(1);
+}
+
 impl ZoneSimulation {
     /// A one-time class choice; the resource starts at the class's start value and the class's
     /// starter kit goes into the empty equipment slots (#1884).
@@ -245,7 +254,6 @@ impl ZoneSimulation {
                     EntityRef::Npc(_) | EntityRef::Minion(_) => false,
                 };
                 if !alive
-                    || !self.technique_access(player_id, ability.id).permits(entity)
                     || self.training_blocks(EntityRef::Player(player_id), entity)
                     || !self.visible_to(player_id, entity)?
                 {
@@ -286,21 +294,10 @@ impl ZoneSimulation {
                     if id != player_id && !self.players_are_hostile(player_id, id) =>
                 {
                     let entity = EntityRef::Player(id);
-                    let alive = self.players.get(&id).is_some_and(|unit| unit.is_alive());
-                    if !alive
-                        || self.combat_blocked(EntityRef::Player(player_id), entity)
-                        || !self.visible_to(player_id, entity)?
+                    if let Some(code) =
+                        self.ally_refusal(player_id, id, ability.range.reach().unwrap_or(0))?
                     {
-                        return Ok(Some((ErrorCode::InvalidTarget, Some(entity))));
-                    }
-                    let reach = ability.range.reach().unwrap_or(0);
-                    if self.unit_distance_squared(EntityRef::Player(player_id), entity)?
-                        > i64::from(reach).pow(2)
-                    {
-                        return Ok(Some((ErrorCode::OutOfRange, Some(entity))));
-                    }
-                    if !self.line_of_sight(EntityRef::Player(player_id), entity)? {
-                        return Ok(Some((ErrorCode::LineOfSight, Some(entity))));
+                        return Ok(Some((code, Some(entity))));
                     }
                     Some(entity)
                 }
@@ -513,9 +510,6 @@ impl ZoneSimulation {
         let Some(ability) = learned(choice.class, player.level, AbilityId::new(ability)) else {
             return Some(Err(ErrorCode::NotLearned));
         };
-        if self.technique_access(player_id, ability.id) == crate::apprenticeship::Access::Locked {
-            return Some(Err(ErrorCode::NotLearned));
-        }
         if directed && !crate::strike::has_directed_mode(ability.id) {
             return Some(Err(ErrorCode::NotLearned));
         }
@@ -792,12 +786,11 @@ impl ZoneSimulation {
             AbilityEffect::Cleave { extra, radius } => {
                 if let Some(victim) = target {
                     let centre = self.unit_position(victim)?;
-                    let access = self.technique_access(player_id, ability.id);
                     let mut victims = vec![victim];
                     victims.extend(
                         self.living_hostiles_near(player_id, [centre[0], centre[2]], radius)?
                             .into_iter()
-                            .filter(|&other| other != victim && access.permits(other))
+                            .filter(|&other| other != victim)
                             .take(usize::from(extra)),
                     );
                     let mut landed = 0;
@@ -1236,12 +1229,6 @@ impl ZoneSimulation {
             knockback,
             fallback,
         } = blast;
-        let access = leap.map_or(crate::apprenticeship::Access::Known, |id| {
-            self.technique_access(attacker, id)
-        });
-        if access == crate::apprenticeship::Access::Locked {
-            return Ok(());
-        }
         let mut landed = 0;
         for (victim, distance) in self.blast_victims(
             centre,
@@ -1249,8 +1236,7 @@ impl ZoneSimulation {
             source.is_some()
                 || self.content.player_combat_policy() == crate::PlayerCombatPolicy::FreeForAll,
         )? {
-            if !access.permits(victim) || self.training_blocks(EntityRef::Player(attacker), victim)
-            {
+            if self.training_blocks(EntityRef::Player(attacker), victim) {
                 continue;
             }
             if source.is_none()
@@ -1301,8 +1287,7 @@ impl ZoneSimulation {
         if landed >= 2 {
             self.try_drill(attacker, crate::apprenticeship::Drill::Leap);
         }
-        if self.practising(attacker) || matches!(access, crate::apprenticeship::Access::Exercise(_))
-        {
+        if self.practising(attacker) {
             return Ok(());
         }
         // Destructible pieces (#305) take the blast's top roll, after the units it reached.
@@ -1623,27 +1608,52 @@ impl ZoneSimulation {
         Ok(creature.scale_damage(&self.content, spawn.template, amount))
     }
 
+    /// The same eligibility check applies to a selected ally and a reticle candidate.
+    pub(crate) fn ally_refusal(
+        &self,
+        caster: PlayerId,
+        ally: PlayerId,
+        reach: i32,
+    ) -> Result<Option<ErrorCode>, ZoneError> {
+        let source = EntityRef::Player(caster);
+        let target = EntityRef::Player(ally);
+        if caster == ally
+            || self.players_are_hostile(caster, ally)
+            || !self.players.get(&ally).is_some_and(|unit| unit.is_alive())
+            || self.combat_blocked(source, target)
+            || !self.visible_to(caster, target)?
+        {
+            return Ok(Some(ErrorCode::InvalidTarget));
+        }
+        if self.unit_distance_squared(source, target)? > i64::from(reach).pow(2) {
+            return Ok(Some(ErrorCode::OutOfRange));
+        }
+        Ok((!self.line_of_sight(source, target)?).then_some(ErrorCode::LineOfSight))
+    }
+
     fn unit_distance_squared(&self, from: EntityRef, to: EntityRef) -> Result<i64, ZoneError> {
         let from = self.unit_position(from)?;
         let to = self.unit_position(to)?;
         Ok(xz_distance_squared([from[0], from[2]], [to[0], to[2]]))
     }
 
-    /// Step 6, first part: global cooldowns, cooldowns and casts of players,
-    /// then creature ability timers and casts, in ID order.
-    pub(crate) fn advance_casts(&mut self, now: u64) -> Result<(), ZoneError> {
+    /// Fighter abilities resolve in the move. Only their clocks remain at this point.
+    pub(crate) fn advance_fighter_cooldowns(&mut self) {
+        for player in self.players.values_mut() {
+            advance_cooldowns(player);
+        }
+    }
+
+    /// The earlier rules can finish a cast, which may change the next player's state.
+    pub(crate) fn advance_player_casts(&mut self, now: u64) -> Result<(), ZoneError> {
         let players: Vec<_> = self.players.keys().copied().collect();
+        self.tick_work.player_cast_candidates += players.len();
         for player_id in players {
             self.check_training_exit(player_id);
             let Some(player) = self.players.get_mut(&player_id) else {
                 continue;
             };
-            player.global_cooldown = player.global_cooldown.saturating_sub(1);
-            for cooldown in &mut player.cooldowns {
-                cooldown.remaining = cooldown.remaining.saturating_sub(1);
-            }
-            player.cooldowns.retain(|cooldown| cooldown.remaining > 0);
-            player.reset_cooldown = player.reset_cooldown.saturating_sub(1);
+            advance_cooldowns(player);
             let Some(mut cast) = player.cast else {
                 continue;
             };
@@ -1708,6 +1718,10 @@ impl ZoneSimulation {
                 Ok::<_, ZoneError>(())
             })?;
         }
+        Ok(())
+    }
+
+    pub(crate) fn advance_creature_casts(&mut self) -> Result<(), ZoneError> {
         // Only creatures whose cast bit is set (#1086): one neither casting nor waiting on its
         // ability would change nothing.
         let mut after = None;
@@ -2053,10 +2067,13 @@ impl ZoneSimulation {
         // A creature committed to a wound-up attack (#889) sees it through first: a cast would
         // drop it unlanded (#1000, a toad's hop cut off by its own spit). A beast winded after
         // its missed charge or heavy attack begins nothing, a cast neither (#1770, #1792): the
-        // punish window stays open. A foe (#1916) fights by its foe's attacks alone.
+        // punish window stays open. Only an authored wind-up can start a foe's
+        // special. A committed melee motion finishes before the ability can begin.
         if creature.ability_timer > 0
             || creature.attack.is_some()
-            || self.foe_rules(creature_id).is_some()
+            || content
+                .foe(template.id)
+                .is_some_and(|kind| kind.special.is_none() || self.foe_busy(creature_id))
             || creature.winded > 0
             || has_kind(&creature.auras, AuraKind::Stun)
             || self.held(EntityRef::Creature(creature_id))
@@ -2260,12 +2277,6 @@ impl ZoneSimulation {
         ability: AbilityId,
         amount: u32,
     ) {
-        if ability == ids::RALLYING_CRY
-            && healer == EntityRef::Player(player_id)
-            && !self.rally_can_heal(player_id)
-        {
-            return;
-        }
         let Some(player) = self.players.get_mut(&player_id) else {
             return;
         };

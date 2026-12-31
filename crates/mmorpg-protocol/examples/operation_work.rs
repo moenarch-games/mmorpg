@@ -75,7 +75,8 @@ fn classed_zone(mut players: Vec<CanonicalPlayerSnapshot>) -> Result<ZoneSimulat
         bare.content()
             .as_ref()
             .clone()
-            .with_creature_abilities(Vec::new())?,
+            .with_creature_abilities(Vec::new())?
+            .with_fight_rules(mmorpg_core::fight_rules()),
     );
     let empty = ZoneSimulation::with_content(ZoneId::new(1), content)?;
     let mut canonical = empty.snapshot()?;
@@ -128,7 +129,7 @@ struct Publication {
     positions_read: usize,
     /// Looks each viewer's projection listed (#1371), in viewer order.
     looks: Vec<usize>,
-    techniques_checked: Vec<usize>,
+    fight_poses_built: Vec<usize>,
     zone_views_built: usize,
     sheets_built: usize,
 }
@@ -151,7 +152,7 @@ fn publish(zone: &mut ZoneSimulation, viewers: &[u32]) -> Result<Publication> {
             ranked: Vec::with_capacity(viewers.len()),
             positions_read: 0,
             looks: Vec::with_capacity(viewers.len()),
-            techniques_checked: Vec::with_capacity(viewers.len()),
+            fight_poses_built: Vec::with_capacity(viewers.len()),
             zone_views_built: 0,
             sheets_built: 0,
         };
@@ -173,8 +174,8 @@ fn publish(zone: &mut ZoneSimulation, viewers: &[u32]) -> Result<Publication> {
             publication.ranked.push(projection.work.units_ranked);
             publication.positions_read += projection.work.positions_read;
             publication
-                .techniques_checked
-                .push(projection.work.techniques_checked);
+                .fight_poses_built
+                .push(projection.work.fight_poses_built);
             publication.looks.push(projection.work.looks_listed);
             publication.sheets_built += projection.work.sheets_built;
         }
@@ -223,7 +224,7 @@ fn project_one_viewer(population: usize, local: usize) -> Result<String> {
             ("zone_views_built", published.zone_views_built),
             ("sheets_built", published.sheets_built),
             ("looks_listed", published.looks[0]),
-            ("techniques_checked", published.techniques_checked[0]),
+            ("fight_poses_built", published.fight_poses_built[0]),
         ],
     ))
 }

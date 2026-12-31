@@ -247,6 +247,8 @@ pub enum UnitState {
     Evading,
     TargetsViewer,
     TappedByOther,
+    FightingPose,
+    RestingPose,
 }
 
 impl UnitState {
@@ -255,7 +257,7 @@ impl UnitState {
     }
 
     /// Whether a unit's projected record (`None` when absent) shows this state.
-    pub fn holds(self, record: Option<&EntitySnapshot>) -> bool {
+    pub fn holds(self, record: Option<&EntitySnapshot>, view: &mmorpg_core::ZoneSnapshot) -> bool {
         let Some(record) = record else {
             return matches!(self, Self::Absent);
         };
@@ -269,6 +271,12 @@ impl UnitState {
             Self::Evading => flags.evading,
             Self::TargetsViewer => flags.targets_viewer,
             Self::TappedByOther => flags.tapped_by_other,
+            Self::FightingPose | Self::RestingPose => {
+                record.kind == mmorpg_core::EntityKind::Player
+                    && view.fight_poses.iter().any(|pose| {
+                        pose.player == record.id && pose.at_rest == (self == Self::RestingPose)
+                    })
+            }
         }
     }
 }

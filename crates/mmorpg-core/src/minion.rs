@@ -50,7 +50,7 @@ use crate::physics::{BodyId, RigidBody, Vec3i};
 use crate::reach::xz_distance_squared;
 use crate::snapshot::CreatureAi;
 use crate::trig::{self, yaw_from_vector};
-use crate::unit::{COMBAT_LINGER_TICKS, CREATURE_REACH_UNITS, Swing, roll_swing};
+use crate::unit::{COMBAT_LINGER_TICKS, CREATURE_REACH_UNITS, Swing};
 use crate::zone::{physics_error, vector};
 use crate::{
     CreatureBehaviour, CreatureId, EntityRef, ErrorCode, MinionId, PlayerId, ZoneError, ZoneEvent,
@@ -899,7 +899,7 @@ impl ZoneSimulation {
                 self.notify(summoner, ZoneEvent::Miss { source, target });
                 continue;
             }
-            match roll_swing(self.stream(target), stats.damage) {
+            match self.roll_blow(target, stats.damage).swing {
                 Swing::Miss => {
                     if let Some(creature) = self.creatures.get_mut(&creature_id) {
                         creature.combat_timer = COMBAT_LINGER_TICKS;

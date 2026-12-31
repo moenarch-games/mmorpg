@@ -19,6 +19,22 @@ pub fn instant(
     )
 }
 
+/// `content` by the earlier combat, timed swings and all, as Greyhaven played it before the fresh
+/// fighting rules (#1896): for tactics whose abilities no four-slot kit holds. Battle Royale still
+/// plays them, so they stay covered until that code is deleted.
+#[allow(dead_code)]
+pub fn earlier(
+    content: &std::sync::Arc<mmorpg_core::ZoneContent>,
+) -> std::sync::Arc<mmorpg_core::ZoneContent> {
+    std::sync::Arc::new(
+        (**content)
+            .clone()
+            .without_fight_rules()
+            .with_timed_combat(mmorpg_core::TimedCombat::ARENA)
+            .unwrap(),
+    )
+}
+
 /// `creature`'s record in the zone's canonical snapshot.
 #[allow(dead_code)]
 pub fn creature(

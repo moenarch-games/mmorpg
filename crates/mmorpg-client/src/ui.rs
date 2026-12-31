@@ -238,6 +238,7 @@ pub struct GameUi {
     /// When the target's pending blow lands, for the cast bar's marker (#1770).
     blows: mmorpg_client_model::blow_clock::BlowClock,
     dismissed_loot: Option<LootClaim>,
+    opened_loot: Option<LootClaim>,
 }
 
 const REFUSAL_SECONDS: Duration = Duration::from_secs(3);
@@ -322,6 +323,7 @@ impl GameUi {
             floating: world_labels::FloatingTexts::default(),
             blows: mmorpg_client_model::blow_clock::BlowClock::default(),
             dismissed_loot: None,
+            opened_loot: None,
         }
     }
 
@@ -402,6 +404,7 @@ impl GameUi {
         self.refusal = None;
         self.journal_seen = None;
         self.journal_notice = None;
+        self.opened_loot = None;
         self.dismissed_loot = None;
     }
 
@@ -425,6 +428,9 @@ impl GameUi {
         }
         if self.journal_seen.as_ref() != Some(rares) {
             self.journal_seen = Some(rares.clone());
+        }
+        if snapshot.loot.map(|view| view.claim) != self.opened_loot {
+            self.opened_loot = None;
         }
         if snapshot.loot.is_none() {
             self.dismissed_loot = None;
@@ -485,11 +491,19 @@ impl GameUi {
     }
 
     /// Whether the loot window is showing the projected corpse (#619).
+    pub fn open_loot(&mut self, snapshot: &ZoneSnapshot) {
+        self.opened_loot = snapshot.loot.map(|loot| loot.claim);
+        self.dismissed_loot = None;
+    }
+
     #[must_use]
     pub fn loot_window_open(&self, snapshot: Option<&ZoneSnapshot>) -> bool {
-        snapshot
-            .and_then(|snapshot| snapshot.loot)
-            .is_some_and(|loot| self.dismissed_loot != Some(loot.claim))
+        snapshot.is_some_and(|s| {
+            s.loot.is_some_and(|loot| {
+                self.dismissed_loot != Some(loot.claim)
+                    && (s.viewer.fight.is_none() || self.opened_loot == Some(loot.claim))
+            })
+        })
     }
 
     /// Whether a closable window (bags, character, quest log or an
@@ -502,9 +516,7 @@ impl GameUi {
             || self.game_menu_open
             || self.world_map.is_some()
             || self.hud.editing()
-            || snapshot
-                .and_then(|snapshot| snapshot.loot)
-                .is_some_and(|loot| self.dismissed_loot != Some(loot.claim))
+            || self.loot_window_open(snapshot)
     }
 
     /// The gamepad's close: open windows first, then an undismissed loot
@@ -514,7 +526,7 @@ impl GameUi {
             return true;
         }
         match snapshot.and_then(|snapshot| snapshot.loot) {
-            Some(loot) if self.dismissed_loot != Some(loot.claim) => {
+            Some(loot) if self.loot_window_open(snapshot) => {
                 self.dismissed_loot = Some(loot.claim);
                 true
             }
@@ -978,7 +990,9 @@ impl GameUi {
                             !viewer.weapon_drawn,
                         )));
                     }
-                    if viewer.weapon_drawn {
+                    if viewer.fight.is_some() {
+                        ui.small("Left attack · Right charge · Shift roll · R/F/E/Q abilities");
+                    } else if viewer.weapon_drawn {
                         ui.small("Sheathe your weapon to interact");
                     } else {
                         ui.small("E interact · H draw · Q/1–20/G/Z fight mode");
@@ -1148,17 +1162,21 @@ impl GameUi {
                                 ui.horizontal(|ui| {
                                     for (offset, slot) in row_slots.iter().enumerate() {
                                         let index = row * per_row + offset;
-                                        let key = mmorpg_client_model::hud::slot_key_label(index);
+                                        let key = if snapshot.viewer.fight.is_some() {
+                                            self.settings.bindings.key_label(&format!("ability.slot{}",index+1),true).unwrap_or_default()
+                                        } else {
+                                            mmorpg_client_model::hud::slot_key_label(index)
+                                        };
                                         let definition = ability_by_id(
                                             mmorpg_core::AbilityId::new(slot.ability),
                                         );
                                         let name = definition.map_or("?", |ability| ability.name);
                                         let locked = !slot.learned;
-                                        let labels = hud::slot_labels(slot, frame.content);
-                                        let label = if labels.badge.is_empty() {
+                                        let badge = hud::slot_badge(slot);
+                                        let label = if badge.is_empty() {
                                             format!("{key}\n{name}")
                                         } else {
-                                            format!("{key}\n{name}\n{}", labels.badge)
+                                            format!("{key}\n{name}\n{}", badge)
                                         };
                                         let text = RichText::new(label).size(12.0);
                                         // A selection beyond reach reddens the label (#1647).
@@ -1243,16 +1261,10 @@ impl GameUi {
                                             tip.push_str(&line);
                                         }
                                         let availability =
-                                            hud::availability_line(slot, &labels, resource);
+                                            hud::availability_line(slot, resource);
                                         if let Some(line) = &availability {
                                             tip.push('\n');
                                             tip.push_str(line);
-                                        }
-                                        if let Some(lesson) = labels.lesson.filter(|lesson| {
-                                            !locked && availability.as_ref() != Some(lesson)
-                                        }) {
-                                            tip.push('\n');
-                                            tip.push_str(&lesson);
                                         }
                                         response
                                             .on_hover_text(tip.as_str())

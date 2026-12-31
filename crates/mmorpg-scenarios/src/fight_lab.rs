@@ -38,7 +38,7 @@ const LIMIT_TICKS: u64 = 90 * TICK_HZ as u64;
 /// The middle of the sandbox's fight floor (Z, in units): two fighters start either side of it.
 const FLOOR_MIDDLE: i32 = -1_000;
 
-/// One of the sandbox's fight kits (#1908, `mmorpg_core::sandbox::fight_kits`): the items a
+/// One of the sandbox's fight kits (#1908, `mmorpg_greyhaven::sandbox::fight_kits`): the items a
 /// fighter equips, in the hands of the class whose slots it fights with, as the approved demo
 /// pairs them: the Warden's slots for every blade, staff and mace, the Ranger's for the bow,
 /// the Arcanist's for the wand. A fighter holds what its items say; the lab arms it with
@@ -1323,7 +1323,7 @@ mod tests {
         kit("bow")
     }
 
-    /// The lab's kits are the sandbox's ten, each armed with items alone (#1908): its fighter
+    /// The lab's kits are the sandbox's thirteen, each armed with items alone (#1908): its fighter
     /// holds the fight weapon its items name, with a shield only where the kit carries one.
     #[test]
     fn every_kit_arms_its_fighter_with_items() {
@@ -1341,7 +1341,10 @@ mod tests {
                 "axes",
                 "sword",
                 "dagger",
-                "mace"
+                "mace",
+                "spear",
+                "maul",
+                "greataxe"
             ]
         );
         for &kit in KITS.iter() {

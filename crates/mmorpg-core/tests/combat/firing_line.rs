@@ -27,7 +27,7 @@ fn creature(id: CreatureId) -> EntityRef {
 
 /// A level 4 Ranger standing at [`START`] in the hosted Greyhaven content.
 fn ranger() -> ZoneSimulation {
-    let content = greyhaven_vale::content();
+    let content = support::earlier(&greyhaven_vale::content());
     let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
     zone.add_player(PLAYER).unwrap();
     let zone = classes::at_level(zone, PLAYER, 4);

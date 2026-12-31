@@ -877,7 +877,7 @@ impl QuestEntry {
 /// order and the turned-in quests, as many as content defines.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct QuestLog {
-    /// Trainer-taught catalog IDs. A character keeps a technique when a lesson changes.
+    /// Historical trainer IDs retained for character and snapshot compatibility.
     pub taught: BTreeSet<crate::AbilityId>,
     pub entries: Vec<QuestEntry>,
     pub completed: BTreeSet<QuestId>,
@@ -1509,7 +1509,6 @@ impl ZoneSimulation {
             .entries
             .retain(|candidate| candidate.quest != definition.id);
         player.quests.completed.insert(definition.id);
-        player.quests.taught.extend(definition.techniques());
         // The decision (#1019) stays with the character.
         if let Some(index) = decided {
             player

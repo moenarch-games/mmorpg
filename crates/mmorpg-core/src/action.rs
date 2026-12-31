@@ -58,8 +58,8 @@
 //!   win over the landing's hold, end its recovery and may carry an
 //!   [`Effect::Impulse`]: run → jump → aerial attack → landing → follow-up
 //!   composes from ordinary actions. The baseline authors first values for the
-//!   basic strikes' wind-up, running recovery, air and landing (#1247); its
-//!   one landing edge is the sword master's [`EdgeId::LeapingSlash`] (#915).
+//!   basic strikes' wind-up, running recovery, air and landing (#1247).
+//!   Earlier lab configurations may still name [`EdgeId::LeapingSlash`].
 //! - **Swimming** (#413, Atlas 5.1.41–5.1.43). [`ActionId::Swim`] runs in
 //!   the movement region while a living player swims (at the surface or
 //!   under it), ahead of being airborne. Its phase can author movement like

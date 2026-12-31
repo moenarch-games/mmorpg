@@ -3,6 +3,7 @@ import { InputRuntimeController, SemanticControlState } from "@moritzbrantner/in
 import {
   attachGamepadRuntime,
   attachKeyboardRuntime,
+  gamepadStrokeActive,
   type FrameScheduler,
   type GamepadLike,
   type RuntimeEventTargetLike,
@@ -61,10 +62,6 @@ export const GAME_ACTIONS = [
   "wheel.fixed",
   "wheel.context",
   "combat.cancelCast",
-  "minions.attack",
-  "minions.defend",
-  "minions.follow",
-  "minions.retreat",
   "player.releaseSpirit",
   "ui.toggleBags",
   "ui.toggleCharacter",
@@ -115,11 +112,11 @@ export type GameAction = (typeof GAME_ACTIONS)[number];
  * - `settings`: the Settings modal blocks every lower context on either screen, so no game key
  *   resolves (or suppresses a browser default) while it is open; the dialog owns its keys.
  */
-export type GameContext = "selection" | "creation" | "nameKeyboard" | "selectionPanel" | "world" | "gameplay" | "exploration" | "combat" | "casting" | "panels" | "settings";
+export type GameContext = "selection" | "creation" | "nameKeyboard" | "selectionPanel" | "world" | "gameplay" | "exploration" | "combat" | "fight" | "casting" | "panels" | "settings";
 
 export type ControlScreen =
   | { phase: "selection"; creating: boolean; nameKeyboard?: boolean; padPanel?: boolean; settingsOpen?: boolean }
-  | { phase: "world"; panelOpen: boolean; weaponDrawn?: boolean; casting?: boolean; settingsOpen?: boolean };
+  | { phase: "world"; panelOpen: boolean; weaponDrawn?: boolean; fight?: boolean; casting?: boolean; settingsOpen?: boolean };
 
 export function contextStack(screen: ControlScreen): ContextLayer[] {
   const settings: ContextLayer[] = screen.settingsOpen ? [{ id: "settings", blocksLower: true }] : [];
@@ -133,6 +130,7 @@ export function contextStack(screen: ControlScreen): ContextLayer[] {
     { id: "world" },
     { id: "gameplay" },
     { id: screen.weaponDrawn ? "combat" : "exploration" },
+    ...(screen.fight ? [{ id: "fight" }] : []),
     ...(screen.casting ? [{ id: "casting" }] : []),
     ...(screen.panelOpen ? [{ id: "panels" }] : []),
     ...settings,
@@ -141,6 +139,7 @@ export function contextStack(screen: ControlScreen): ContextLayer[] {
 
 /** The catalog version stored with each portable binding profile, shared with the native client. */
 export const GAME_ACTION_REGISTRY_VERSION: number = sharedCatalog.registryVersion;
+export const RETIRED_BINDINGS: readonly string[] = sharedCatalog.retiredBindings;
 
 /**
  * The shared pad guard rule (#156, owner answer #156.Q1 A): a pad holding `triggerButton` past
@@ -193,9 +192,15 @@ export const GAME_ACTION_REGISTRY: ActionRegistry = {
     ...SHARED_ACTIONS,
     action("ui.toggleVendor", "Toggle vendor", "gameplay", [key("KeyV")]),
     // Interact (#158; E since #515): talk to the selected NPC, or open or close a door in reach.
-    // E remains an explicit interaction attempt in combat so the drawn-weapon hint is actionable.
+    // The four-slot layer takes E for the third ability and G for Interact.
     // The native client interacts through its own `world.interact`.
-    action("ui.talk", "Interact: talk, or open or close a door", "gameplay", [key("KeyE"), button(9)]),
+    {
+      ...action("ui.talk", "Interact: talk, or open or close a door", "gameplay", []),
+      defaults: [
+        { id: "ui.talk.fight", action: "ui.talk", sequence: [key("KeyG")], when: { op: "context", id: "fight" } },
+        ...action("ui.talk", "", "gameplay", [key("KeyE"), button(9)]).defaults!,
+      ],
+    },
     action("ui.closePanel", "Close panel", "panels", [key("Escape"), button(1)]),
     // Escape opens the game menu (#636): an open panel claims it first, and the menu holds the
     // return to characters. The touch menu still returns directly.
@@ -269,6 +274,7 @@ export type GameControlsOptions = {
   screen: () => ControlScreen;
   onAction: (action: GameAction) => void;
   onHold?: (action: HeldAction, phase: HoldPhase) => void;
+  onSwingUp?: () => void;
   /** A pressed ability slot's key went up (`release`) or its hold was retired (`cancel`). */
   onRelease?: (action: ReleasedAction, phase: Exclude<HoldPhase, "press">) => void;
 };
@@ -280,6 +286,11 @@ export type GameControlsOptions = {
 export class GameControls {
   readonly #controller: InputRuntimeController;
   readonly #state = new SemanticControlState();
+  // The adapter reports keyUp for both a button release and a vanished pad.
+  // Remember which pad began a hold so unplugging it cannot fire a charge.
+  readonly #heldPads = new Map<string, number>();
+  #pads: readonly (GamepadLike | null)[] = [];
+  #departed: number | undefined;
 
   constructor(options: GameControlsOptions) {
     this.#controller = new InputRuntimeController({
@@ -289,18 +300,36 @@ export class GameControls {
       consumePolicy: "matched",
       onDispatch: (dispatch) => {
         this.#state.apply(dispatch);
+        let deliberate = dispatch.reason === "keyUp";
+        if (isHeldAction(dispatch.action) || isReleasedAction(dispatch.action)) {
+          const stroke = dispatch.sequence.at(-1);
+          if (dispatch.phase === "press" && stroke && "device" in stroke
+            && (stroke.device === "gamepadButton" || stroke.device === "gamepadAxis")) {
+            const pad = this.#pads.find((p) => p && p.connected !== false && p.index !== this.#departed
+              && gamepadStrokeActive(stroke, [p]));
+            if (pad) { this.#heldPads.set(dispatch.bindingId, pad.index); }
+          } else if (dispatch.phase === "release") {
+            const index = this.#heldPads.get(dispatch.bindingId);
+            this.#heldPads.delete(dispatch.bindingId);
+            if (index !== undefined) {
+              deliberate &&= index !== this.#departed && this.#pads.some((p) => p?.index === index && p.connected !== false);
+            }
+          }
+        }
         if (isHeldAction(dispatch.action)) {
           if (dispatch.phase === "press") {
             options.onHold?.(dispatch.action, "press");
           } else if (dispatch.phase === "release") {
-            options.onHold?.(dispatch.action, dispatch.reason === "keyUp" ? "release" : "cancel");
+            options.onHold?.(dispatch.action, deliberate ? "release" : "cancel");
           }
           return;
         }
         if (dispatch.phase === "press" && isGameAction(dispatch.action)) {
           options.onAction(dispatch.action);
+        } else if (dispatch.phase === "release" && dispatch.action === "combat.swing") {
+          options.onSwingUp?.();
         } else if (dispatch.phase === "release" && isReleasedAction(dispatch.action)) {
-          options.onRelease?.(dispatch.action, dispatch.reason === "keyUp" ? "release" : "cancel");
+          options.onRelease?.(dispatch.action, deliberate ? "release" : "cancel");
         }
       },
     });
@@ -317,14 +346,23 @@ export class GameControls {
       focusTarget: targets.window,
       visibilityTarget: targets.document,
       mode: "physical",
+      keyboardOptions: { ignoreModifierOnly: false },
       ignoreTextEntry: true,
     });
+    // A disconnect event can precede the browser removing the pad from getGamepads.
+    const departing = (event: unknown) => { this.#departed = (event as GamepadEvent).gamepad?.index; };
+    const departed = () => { this.#departed = undefined; };
+    targets.window.addEventListener("gamepaddisconnected", departing);
     const detachGamepad = attachGamepadRuntime(this.#controller, {
       // Pad connect/disconnect events arrive on the same window as the keys.
       eventTarget: targets.window,
-      ...(targets.getGamepads ? { getGamepads: targets.getGamepads } : {}),
+      getGamepads: () => {
+        this.#pads = targets.getGamepads?.() ?? globalThis.navigator?.getGamepads?.() ?? [];
+        return this.#pads;
+      },
       ...(targets.frameScheduler ? { scheduler: targets.frameScheduler } : {}),
     });
+    targets.window.addEventListener("gamepaddisconnected", departed);
     // Typing into a text-like control must not leave movement held; buttons do not take
     // movement keys, so focusing an overlay button keeps running.
     const onFocusIn = (event: unknown) => {
@@ -335,6 +373,9 @@ export class GameControls {
     targets.document.addEventListener("focusin", onFocusIn);
     return () => {
       targets.document.removeEventListener("focusin", onFocusIn);
+      targets.window.removeEventListener("gamepaddisconnected", departing);
+      targets.window.removeEventListener("gamepaddisconnected", departed);
+      this.#pads = [];
       detachGamepad();
       detachKeyboard();
       this.#state.clear();

@@ -47,8 +47,8 @@ mod tests {
         mmorpg_greyhaven::install();
         let before = unmasked_greyhaven_vale_scenery();
         // The scenery the family was accepted against (captured under content
-        // revisions 3 and 4; the hash leaves the revision out).
-        assert_eq!(before.stable_hash(), 0xeba6_14d5_95ea_c27d);
+        // revisions 3 and 4, the two kit rooms' ground since; the hash leaves the revision out).
+        assert_eq!(before.stable_hash(), 0xf67c_81f4_fa87_f755);
         assert!(before.props.iter().any(in_family));
         let unrelated = |scenery: &Scenery| {
             scenery

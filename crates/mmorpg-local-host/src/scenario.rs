@@ -201,8 +201,12 @@ pub enum Scenario {
     FreshWarden,
     /// The same fight as a Ranger with its bow (#1897).
     FreshRanger,
-    /// The same fight as an Arcanist with its staff (#1897).
+    /// The same fight as an Arcanist with its wand (#1897).
     FreshArcanist,
+    FreshCleric,
+    FreshDruid,
+    FreshNecromancer,
+    FreshRogue,
 }
 
 impl Scenario {
@@ -296,15 +300,16 @@ impl Scenario {
                 class: PlayerClass::Arcanist,
                 sex: Sex::Female,
             },
-            Self::NecromancerDrain | Self::RaisedSkeleton => ClassChoice {
+            Self::FreshNecromancer | Self::NecromancerDrain | Self::RaisedSkeleton => ClassChoice {
                 class: PlayerClass::Necromancer,
                 sex: Sex::Male,
             },
-            Self::RogueMelee => ClassChoice {
+            Self::FreshRogue | Self::RogueMelee => ClassChoice {
                 class: PlayerClass::Rogue,
                 sex: Sex::Female,
             },
-            Self::ClericHoly
+            Self::FreshCleric
+            | Self::ClericHoly
             | Self::MantleLow
             | Self::MantleMid
             | Self::MantleHigh
@@ -314,7 +319,7 @@ impl Scenario {
                 class: PlayerClass::Cleric,
                 sex: Sex::Male,
             },
-            Self::DruidNature => ClassChoice {
+            Self::FreshDruid | Self::DruidNature => ClassChoice {
                 class: PlayerClass::Druid,
                 sex: Sex::Female,
             },
@@ -346,6 +351,10 @@ impl Scenario {
             | Self::FreshWarden
             | Self::FreshRanger
             | Self::FreshArcanist
+            | Self::FreshCleric
+            | Self::FreshDruid
+            | Self::FreshNecromancer
+            | Self::FreshRogue
             | Self::RedbrandDeserter => 6,
             // Cleave unlocks at level 6.
             Self::WardenSlashes
@@ -487,7 +496,11 @@ impl Scenario {
             | Self::SandboxSpar
             | Self::FreshWarden
             | Self::FreshRanger
-            | Self::FreshArcanist => ([-350, 200], 49_152),
+            | Self::FreshArcanist
+            | Self::FreshCleric
+            | Self::FreshDruid
+            | Self::FreshNecromancer
+            | Self::FreshRogue => ([-350, 200], 49_152),
         }
     }
 
@@ -510,11 +523,7 @@ impl Scenario {
                         bearing: 0,
                     }],
                     partner: None,
-                    fresh: false,
-                    authored: false,
-                    main_hand: None,
-                    off_hand: None,
-                    bot: None,
+                    ..Fight::training()
                 })
             }
             Self::SandboxSpar => Some(Fight {
@@ -530,14 +539,16 @@ impl Scenario {
                     distance: 500,
                     bearing: 0,
                 }),
-                fresh: false,
-                authored: false,
-                main_hand: None,
-                off_hand: None,
-                bot: None,
+                ..Fight::training()
             }),
             // Wolves ahead, bandits to the right, a brute to the left: the fresh rules' first fight.
-            Self::FreshWarden | Self::FreshRanger | Self::FreshArcanist => {
+            Self::FreshWarden
+            | Self::FreshRanger
+            | Self::FreshArcanist
+            | Self::FreshCleric
+            | Self::FreshDruid
+            | Self::FreshNecromancer
+            | Self::FreshRogue => {
                 let templates = mmorpg_greyhaven::sandbox::opponent_templates();
                 let group = |name: &str, count: u8, distance: u16, bearing: i16| {
                     templates
@@ -557,14 +568,7 @@ impl Scenario {
                         group("Redbrand Bandit", 2, 1_400, 40)?,
                         group("Redbrand Brute", 1, 1_600, -40)?,
                     ],
-                    partner: None,
-                    fresh: true,
-                    authored: false,
-                    // Each fights with what its class starts with (#1908): the Warden's sword
-                    // and buckler, the Ranger's bow, the Arcanist's wand.
-                    main_hand: None,
-                    off_hand: None,
-                    bot: None,
+                    ..Fight::training()
                 })
             }
             _ => None,

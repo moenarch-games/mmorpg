@@ -28,7 +28,7 @@ import { loadGraph, type ProgramInfo } from "./load-graph/load-graph";
 import { LoadOverlay, saveLoadReport } from "./load-graph/load-overlay";
 import type { LocalWorld } from "./world/local-world";
 import { LocalCharacters, VisitStorage } from "./world/local-characters";
-import { actionLabDefinitions, createScenarioWorld, importedRestClip, labExperiments, loadLocalWorld, prewarmLocalZone, presentZone, stopWorldBuildWorker, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
+import { actionLabOptions, createScenarioWorld, importedRestClip, labExperiments, loadLocalWorld, prewarmLocalZone, presentZone, stopWorldBuildWorker, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
 import { usePickerBindings } from "./world/character-picker";
 import { WorldSound } from "./world/world-sound";
 import { ActionLabPanel, labQuery } from "./world/action-lab";
@@ -48,7 +48,7 @@ import { publishTopbarEdge } from "./hud/topbar-edge";
 import { createArenaWorld, createPracticeWorld } from "./world/battle-royale/world";
 import "./world/battle-royale/style.css";
 import { WorldSession, type SessionTarget } from "./world/active-session";
-import type { LinkState, ZoneWorld } from "./world/world-source";
+import type { LinkState, WorldSource, ZoneWorld } from "./world/world-source";
 import { EntryReadiness } from "./entry-readiness";
 import { GraphicsSession } from "./graphics-session";
 import type { WorldView } from "./world/world-view";
@@ -471,7 +471,10 @@ const hudArrangement = new HudArrangement({
 });
 /** Whether the Settings modal is open: it blocks game keys and pauses only the local zone (#41 Q8). */
 let settingsOpen = false;
+/** The fresh fighting rules' controls (#1897), made with the first world frame, once the camera exists. */
+let freshFight: FreshFight | null = null;
 const input = createWorldInput({
+  fight: () => freshFight,
   current: () => session.active?.world ?? null,
   view: () => worldView,
   // Edit HUD (#1650) owns the keyboard and pointer like Settings; the world keeps running.
@@ -1089,8 +1092,6 @@ const trainingPanel = new TrainingPanel(document.body, (control) => {
 const feelPanel = import.meta.env.DEV || new URLSearchParams(location.search).has("feel")
   ? new FeelPanelView(document.body, () => new wasm.FeelPanel(), import.meta.env.DEV)
   : null;
-/** The fresh fighting rules' controls (#1897), made with the first world frame, once the camera exists. */
-let freshFight: FreshFight | null = null;
 /** The fight weapons in index order (#1904), read from the rules once. */
 let fightWeaponList: readonly FightWeapon[] | null = null;
 const fightWeapons = () => (fightWeaponList ??= wasm.fightWeapons().weapons);
@@ -1152,17 +1153,18 @@ function frame(now: number) {
       freshFight ??= new FreshFight({
         canvas, camera,
         send: (command) => worldView.queueIntent(() => command),
-        roll: input.roll,
-        blocked: () => settingsOpen || gameMenu.open || hudArrangement.editing || worldView.panelOpen,
+        blocked: () => settingsOpen || gameMenu.open || hudArrangement.editing || worldView.panelOpen || worldView.interaction.wheelOpen,
         weapons: fightWeapons,
+        placementPreview: (yaw, pitch) => {
+          const source: WorldSource | undefined = session.active?.world.source;
+          return source?.placementPreview?.(yaw, pitch);
+        },
         // The number keys equip a shortcut kit's items through the sandbox panel, which sets the fight (#1908).
         kits: () => fightItems().kits.length,
         arm: (kit) => sandboxPanel.arm(kit),
       });
-      freshFight.update(sandboxTimeline.playback ? null : activeWorld.source.sandbox?.() ?? null, projection);
-      // The first fight of a visit to the player's own sandbox plays by the fresh fighting rules (#1896).
-      sandboxPanel.update(projection, activeWorld.source.sandbox?.() ?? null, wasm.sandboxZoneId(), activeWorld.catalog,
-        session.active?.kind !== "scenario");
+      freshFight.update(activeWorld.source.sandbox?.() ?? null, sandboxTimeline.playback ? null : projection);
+      sandboxPanel.update(projection, activeWorld.source.sandbox?.() ?? null, wasm.sandboxZoneId(), activeWorld.catalog);
       sandboxTimeline.update(projection, activeWorld.source, wasm.sandboxZoneId());
       // The hitbox debug overlay (#1311) and the sandbox's stick figures (#1783): the local zone's own hit geometry.
       worldView.setHitMarks(sandboxPanel.hitMarks);
@@ -1427,8 +1429,7 @@ function updateActionLab(target: SessionTarget): void {
 function mountActionLab(loaded: LocalWorld, choice: ScenarioChoice, source: ScenarioSource): void {
   const setup = choice.lab;
   if (!setup) { return; }
-  const { graph, options } = actionLabDefinitions();
-  actionLab = new ActionLabPanel(actionLabRoot, graph, options, loaded.catalog, setup, {
+  actionLab = new ActionLabPanel(actionLabRoot, labExperiments.kit(setup, null), actionLabOptions(), loaded.catalog, setup, {
     togglePause: () => source.setPaused(!source.paused),
     step: () => source.step(),
     scrub: (tick) => source.scrubTo(tick === null ? null : BigInt(tick)),
@@ -1442,10 +1443,12 @@ function mountActionLab(loaded: LocalWorld, choice: ScenarioChoice, source: Scen
     replaying: () => source.replaying,
     playLive: async (next, config) => {
       source.setZoneFactory(labExperiments.zoneFactory(next, choice.seed, config));
+      actionLab?.setKit(labExperiments.kit(next, config));
       await session.restart();
     },
     replay: async (scenario, config, pauseAt) => {
       source.setZoneFactory(labExperiments.zoneFactory(scenario.setup, BigInt(scenario.seed), config));
+      actionLab?.setKit(labExperiments.kit(scenario.setup, config));
       await session.restart(() => source.replay(scenario.commands, pauseAt));
     },
     takeOver: () => source.stopReplay(),

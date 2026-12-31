@@ -266,6 +266,7 @@ impl NativeApplication {
                 abilities: class_kit(PlayerClass::Warden),
                 controls: NativeControls::new(),
                 power_draw: PowerDraw::default(),
+                fight: HeldFight::default(),
                 world_controls: WorldControls::new(),
                 pointer_origin: None,
                 gilrs: None,

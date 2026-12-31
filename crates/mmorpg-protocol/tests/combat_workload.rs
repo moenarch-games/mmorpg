@@ -16,10 +16,10 @@ fn greyhaven_combat_work_and_wire_budgets_are_ratcheted() {
     // a counter past its headroom, or to tighten it after a welcome decrease.
     const HEADROOM_PERCENT: usize = 5;
     let recorded: [[usize; 4]; FIXTURES.len()] = [
-        [11_772, 99_360, 328_320, 6_203_424],
-        [14_947, 96_480, 92_160, 2_155_025],
-        [17_945, 105_038, 506_880, 9_261_649],
-        [14_212, 117_732, 2_472_084, 24_526_127],
+        [11_772, 100_800, 339_840, 6_191_973],
+        [14_638, 97_609, 92_880, 2_524_025],
+        [17_682, 106_209, 526_320, 10_040_693],
+        [13_393, 116_933, 2_470_968, 24_502_550],
     ];
     for (fixture, recorded) in FIXTURES.into_iter().zip(recorded) {
         let ceiling = recorded.map(|count| count + count * HEADROOM_PERCENT / 100);
@@ -51,7 +51,8 @@ fn greyhaven_combat_work_and_wire_budgets_are_ratcheted() {
         }
         if fixture.fighting {
             // A cheap or truncated script with no real combat cannot pass.
-            assert!(report.damage_records >= fixture.players);
+            // The fresh rules' slower, committed strikes land less often than one a player.
+            assert!(report.damage_records >= fixture.players / 2);
             // The 8-bot fight trades blows with wolves at their own bite (#1307) but its 6 s
             // ends before a kill; the larger fights still kill.
             assert!(report.death_records > 0 || fixture.players < 32);

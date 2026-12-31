@@ -17,7 +17,7 @@ export type LootElements = {
 
 /** Chooses from received ownership flags; core decides selection and claim eligibility. */
 export function lootTarget(snapshot: ProjectionView): EntityRef | null {
-  if (snapshot.viewer.dead) {
+  if (snapshot.viewer.dead || snapshot.viewer.fight) {
     return null;
   }
   const units = snapshot.units;
@@ -80,7 +80,7 @@ export class LootPanel extends PanelWindow {
   reset(snapshot: ProjectionView | null = null): void {
     this.#state.reset(snapshot);
     this.#name = "Corpse loot";
-    this.#empty = "Select an owned corpse and move within reach.";
+    this.#empty = snapshot?.viewer.fight ? "Move within reach of a corpse with rewards." : "Select an owned corpse and move within reach.";
     this.close(false);
     if (snapshot !== null) {
       this.update(snapshot);
@@ -93,11 +93,11 @@ export class LootPanel extends PanelWindow {
       return;
     }
     const units = snapshot.units;
-    const target = snapshot.viewer.target;
+    const target = snapshot.viewer.fight && snapshot.loot ? { kind: "creature" as const, id: snapshot.loot.creatureId } : snapshot.viewer.target;
     const found = target?.kind === "creature" ? units.indexOf(target) : -1;
     const corpse = found >= 0 && units.has(found, "dead") ? found : -1;
     this.#name = corpse >= 0 ? this.#catalog?.creatureTemplates.get(units.appearance(corpse))?.name ?? "Corpse loot" : "Corpse loot";
-    this.#empty = "Select an owned corpse and move within reach.";
+    this.#empty = snapshot.viewer.fight ? "Move within reach of a corpse with rewards." : "Select an owned corpse and move within reach.";
     if (snapshot.viewer.dead) {
       this.#empty = "You cannot loot while dead.";
     } else if (corpse >= 0 && units.has(corpse, "lootable")) {

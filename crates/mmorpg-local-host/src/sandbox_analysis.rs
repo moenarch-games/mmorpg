@@ -185,6 +185,29 @@ fn describe(
         }
     };
     match &explained.step {
+        Step::Cut {
+            contact,
+            body,
+            capsule,
+        } => {
+            bodies.entry(body.entity).or_insert_with(|| body.clone());
+            geometry.cuts.push(contact.clone());
+            let part = body.volumes[*capsule].part;
+            (
+                "sweep",
+                format!("Cut reached the {part:?}"),
+                vec![format!("Limb radius {}", metres(contact.radius))],
+            )
+        }
+        Step::WeaponDamage {
+            weapon,
+            percent,
+            amount,
+        } => (
+            "weapon-damage",
+            "Weapon damage".into(),
+            vec![format!("{weapon} × {percent}% gives {amount}")],
+        ),
         Step::Sweep {
             strike,
             frames,
@@ -935,8 +958,21 @@ mod tests {
                 Play::Swing => true,
                 Play::Dodge { after } => tick < after.max(100),
             };
-            if swinging && tick > 70 && tick % 30 == 0 {
-                send(&mut host, ZoneCommand::Swing { facing, aim: None });
+            if swinging && tick > 70 && tick % 30 <= 1 {
+                send(
+                    &mut host,
+                    ZoneCommand::Fight {
+                        input: if tick % 30 == 0 {
+                            mmorpg_core::FightInput::Basic
+                        } else {
+                            mmorpg_core::FightInput::BasicUp
+                        },
+                        aim: mmorpg_core::FightAim {
+                            yaw: facing,
+                            pitch: 0,
+                        },
+                    },
+                );
             }
             if roll_at == Some(tick) {
                 // Into the attacker, so its blow still meets the body the window protects.
@@ -1009,13 +1045,13 @@ mod tests {
             .expect("a boar bites")
             .clone();
         let mut replay = Replay::new(recording.clone()).unwrap();
-        // The trainee's blow: its sweep covered the boar, the hit table drew the amount dealt.
+        // The trainee's blow: its sweep covered the boar, the weapon roll was scaled by the move.
         let units = [dealt.source.clone().unwrap(), dealt.target.clone().unwrap()];
         let inspection = replay.inspect(dealt.tick, &units).unwrap();
         assert_eq!(inspection.tick, dealt.tick);
         let kinds: Vec<&str> = inspection.decisions.iter().map(|d| d.kind).collect();
         assert!(kinds.contains(&"sweep"), "{kinds:?}");
-        assert!(kinds.contains(&"hit-table"), "{kinds:?}");
+        assert!(kinds.contains(&"weapon-damage"), "{kinds:?}");
         let damage = inspection
             .decisions
             .iter()
@@ -1029,7 +1065,7 @@ mod tests {
                 .ends_with(&dealt.amount.unwrap().to_string()),
             "{damage:?} for {dealt:?}"
         );
-        assert!(!inspection.geometry.strikes.is_empty());
+        assert!(!inspection.geometry.cuts.is_empty());
         assert!(
             inspection
                 .geometry

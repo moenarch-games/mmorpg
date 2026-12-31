@@ -1,6 +1,6 @@
 # One fight core: the rules of a fighter live in `sim-fight`, and one adapter plugs them into the zone
 
-Status: accepted (owner direction 2026-12-12, #1904, part of #1896). Implemented for player fighters in the combat sandbox, and since #1916 for the demo's enemies there (the bandit, the brute and the wolf); the other creature families, the other four classes and the world follow (#1896). Atlas 5.2.i1904 to 5.2.i1904-7 and 5.2.i1916 record the decisions; amended 2026-12-14 by 5.2.i1914 (the picture follows the skeleton).
+Status: accepted (owner direction 2026-12-12, #1904, part of #1896). Greyhaven, the Redbrand Depths and training use this core for all seven classes. Atlas 5.2.i1904 to 5.2.i1904-7 and 5.2.i1916 record the decisions; amended 2026-12-14 by 5.2.i1914 (the picture follows the skeleton).
 
 ## Context
 
@@ -95,11 +95,11 @@ The geometry-harmony campaign (#1692) ended in this fight core, but its completi
 
 Same-tick strike samples and hurt volumes over live and replayed models are drawn since #1929. A review on 2026-12-26 (agent finding) found no numeric parity report, no two-handed case, and no run on both native and WebGPU.
 
-### What was deleted, and what the world switch deletes
+### World integration
 
 Deleted now: step 1's hybrid, the path from a fresh press into the old strike code and the hooks it needed.
 
-Deleted at the world switch (#1896 step 3), once creatures and the other classes fight on the skeleton: the right-hand column of the table above, for every zone.
+Greyhaven and the Depths bind the authored roster during content construction. Thorn inherits Garrick’s motions while the instance owns encounter phases. The zone refuses earlier combat inputs and enemy selection. Historical scenarios and tests still use the earlier implementations in the right-hand column.
 
 ### The demo and the lab
 
@@ -110,7 +110,30 @@ Since #1906 (Atlas 5.2.i1906) the balance lab's bots fight in the zone itself: o
 ## Consequences
 
 - A fresh fighter cannot disagree with itself: pose, hurt volumes, blade path and picture are one computation.
-- Until the world switch the repository holds both rule sets, separated per zone. They never meet inside one fighter.
-- The demo's enemies (bandit, brute, wolf) fight on their skeletons in a fresh zone; the other creature families still fight by their own bodies and attacks there until #1896 step 4, and they meet a fresh fighter as plain capsules and lines.
-- Online play needs the fighter's state in the player projection; until then only the browser's local host shows fresh fights.
-- Shared services still carry rules written for the earlier combat. Those that would change a number for a fresh fighter were switched off under the fresh rules (movement stance, faith for damage dealt, rage for a hit taken, passive bar regeneration). Known to remain until creatures are converted: a creature's shield front turns aside a class ability's weapon strike but not a weapon's cut, and a fresh fighter's minion still rolls the hit table.
+- The rule set is fixed by zone content. A player cannot switch rules through an input or a client setting.
+- Human melee attacks and the Timber Wolf use foe bodies in zones that bind the new rules. A template can opt into a special wind-up. The zone owns its timing and existing spell, signal or area effect. A special and an ordinary motion cannot overlap. Other animals and monsters, including ogres, retain the attack clocks and contact points measured from their own rigs. Each contact is tested against the fighter with the same capsule test as the wolf. The Greyhaven binding rejects an attacker with neither motion source.
+- The projection carries the private viewer bar, visible player and foe poses, and the heavy blow's warning circle. Connected clients trace placement rings against their reconciled movement world. The server repeats the trace for the cast. Moving obstacles can differ between a preview and release. Helped-target markers and swept-line debugging still require the local host.
+- Shared services still carry rules written for the earlier combat. Those that would change a number for a fresh fighter were switched off under the fresh rules (movement stance, faith for damage dealt, rage for a hit taken, passive bar regeneration). Companions use the same landed-blow rule as other combatants. A foe with a skeleton no longer inherits the earlier template’s invisible shield against arrows and class strikes.
+
+### Connected fight bars
+
+The zone projects the viewer’s weapon, shield, chain, charge, opening and placement
+through `FightBar`. Both clients reconstruct the same slots as the local host with
+`ZoneSnapshot::fight_view`, using the existing class, resource and cooldown fields.
+The viewer receives neither queued inputs nor another player's private bar. Camera
+direction is a request. The zone still resolves assistance, contacts and costs.
+
+
+### Dressed players in connected worlds
+
+The simulation publishes a sword sample or the final pose channels for each
+visible player, with only the IDs of the items in hand. The projection omits
+queued presses, sweep history and contact decisions. The client places these
+poses relative to its interpolated root. The host resolves collisions using the
+original unquantised channels and exact body positions.
+
+The native and WebGPU renderer cache the dressed model’s joint indices and
+socket offsets. An active pose moves the joints and their attachments together.
+Between attacks the authored walk and idle continue under the arm grips.
+Climbs and emotes keep their full clip. To fit a new model, supply the joints
+listed by `units::fight_rig::JOINTS` and the two weapon and left shield sockets.

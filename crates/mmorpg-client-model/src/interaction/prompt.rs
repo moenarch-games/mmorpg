@@ -190,6 +190,7 @@ fn describe(
         None => verb.to_owned(),
     };
     let command = match interaction {
+        Interaction::Loot(_) => return verb.to_owned(),
         Interaction::Talk { npc, .. } => {
             return named(
                 npc_name(content, *npc)
@@ -343,6 +344,7 @@ fn cue(
     content: &ZoneContent,
 ) -> Option<Anchor> {
     let command = match interaction {
+        Interaction::Loot(creature) => return projected(snapshot, EntityRef::Creature(*creature)),
         Interaction::Talk { npc, .. } => return projected(snapshot, EntityRef::Npc(*npc)),
         Interaction::Command(command) => *command,
     };

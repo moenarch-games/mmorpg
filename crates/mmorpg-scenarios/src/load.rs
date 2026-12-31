@@ -444,7 +444,6 @@ struct Bot {
     dead: bool,
     /// Living creatures in the last projection: feet XZ and reference.
     creatures: Vec<([i32; 2], EntityRef)>,
-    target: Option<EntityRef>,
     last_swing: Option<Instant>,
     last_release: Option<Instant>,
     waypoint: Option<[i32; 2]>,
@@ -703,13 +702,16 @@ impl Bot {
             self.home.get_or_insert(self.feet);
         }
         self.dead = snapshot.viewer.dead;
-        self.target = snapshot.viewer.target;
         self.creatures.clear();
         self.creatures.extend(
             snapshot
                 .entities
                 .iter()
-                .filter(|entity| entity.kind == EntityKind::Creature && entity.health_percent > 0)
+                .filter(|entity| {
+                    entity.kind == EntityKind::Creature
+                        && entity.flags.hostile
+                        && entity.health_percent > 0
+                })
                 .map(|entity: &EntitySnapshot| {
                     ([entity.position[0], entity.position[2]], entity.entity())
                 }),
@@ -856,15 +858,12 @@ impl Bot {
             .iter()
             .map(|&(position, entity)| (distance(self.feet, position), position, entity))
             .min_by_key(|&(range, _, entity)| (range, entity));
-        if let Some((range, position, entity)) = nearest
+        if let Some((range, position, _)) = nearest
             && range <= FIGHT_RADIUS
         {
             let facing =
                 trig::yaw_from_vector(position[0] - self.feet[0], position[1] - self.feet[1])
                     .unwrap_or(0);
-            if self.target != Some(entity) {
-                return self.send(ZoneCommand::SelectTarget(Some(entity)));
-            }
             if range <= SWING_REACH {
                 if self
                     .last_swing
@@ -872,10 +871,15 @@ impl Bot {
                 {
                     self.last_swing = Some(now);
                     self.stats.swings += 1;
-                    return self.send(ZoneCommand::Swing {
-                        facing,
-                        aim: Some(0),
-                    });
+                    for command in (mmorpg_core::FightAim {
+                        yaw: facing,
+                        pitch: 0,
+                    })
+                    .basic_attack()
+                    {
+                        self.send(command)?;
+                    }
+                    return Ok(());
                 }
                 return self.send(ZoneCommand::Move {
                     forward: 0,
@@ -1049,7 +1053,6 @@ async fn run_bot(index: usize, shared: Arc<Shared>, certificate: Certificate) ->
         home: None,
         dead: false,
         creatures: Vec::new(),
-        target: None,
         last_swing: None,
         last_release: None,
         waypoint: None,

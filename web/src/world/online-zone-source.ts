@@ -303,6 +303,10 @@ export class OnlineZoneSource implements WorldSource {
     } catch { /* Parties are simply unavailable without a service. */ }
   }
 
+  placementPreview(yaw: number, pitch: number): Int32Array | undefined {
+    return this.#prediction?.placementPreview(yaw, pitch);
+  }
+
   combatOverlay(): Float64Array | undefined {
     return this.#prediction?.combatOverlay();
   }

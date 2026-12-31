@@ -151,10 +151,7 @@ pub fn mastery_unlock_text(family: mmorpg_core::WeaponFamily, level: u8) -> Stri
             "Spear",
             (level == mmorpg_core::RUNNING_THRUST_LEVEL).then_some("Running Thrust"),
         ),
-        _ => (
-            "Sword",
-            (level == mmorpg_core::LEAPING_SLASH_LEVEL).then_some("Leaping Slash"),
-        ),
+        _ => ("Sword", None),
     };
     match technique {
         Some(technique) => format!("{name} mastery {level}: {technique} unlocked"),
@@ -490,7 +487,7 @@ mod tests {
                 mmorpg_core::LEAPING_SLASH_LEVEL
             )
         );
-        assert!(texts[0].text.ends_with("Leaping Slash unlocked"));
+        assert_eq!(texts[0].text, "Sword mastery 1");
         // The spear's first level names its own technique.
         snapshot.tick += 1;
         snapshot.viewer.mastery.spear.level = mmorpg_core::RUNNING_THRUST_LEVEL;

@@ -1,5 +1,5 @@
 import type * as Wasm from "../generated/mmorpg-wasm/mmorpg_wasm.js";
-import type { FightSkeleton, FoeSkeleton, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { FightSkeletons, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { encodeCommand, type WorldCommand } from "../command-wire";
 import { FixedTickClock } from "../demo-clock";
 import { ProjectionDecoder, ticksFromMs, type ProjectionView } from "../replication";
@@ -287,17 +287,10 @@ export class ScenarioSource implements WorldSource {
    * The zone's fresh fighters at the tick the view shows (#1904): a played-back fight's, the live zone's, or none while
    * scrubbed back through recorded frames, which keep no skeleton.
    */
-  fightSkeletons(): readonly FightSkeleton[] | null {
+  fightSkeletons(): FightSkeletons | null {
     if (this.#playback) return this.#playback.fightSkeletons();
     if (this.#scrub !== null) return null;
-    return this.#zone?.fightSkeletons?.()?.fighters ?? null;
-  }
-
-  /** The creatures that fight on a skeleton this tick (#1916), as {@link fightSkeletons} reads the fighters. */
-  foeSkeletons(): readonly FoeSkeleton[] | null {
-    if (this.#playback) return this.#playback.foeSkeletons();
-    if (this.#scrub !== null) return null;
-    return this.#zone?.fightSkeletons?.()?.foes ?? null;
+    return this.#zone?.fightSkeletons?.() ?? null;
   }
 
   /** The combat sandbox's fight in this scenario's zone (#1783). */

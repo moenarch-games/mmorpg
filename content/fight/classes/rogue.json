@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "slots": [
+    { "ability": "gouge", "motion": "dagger-gouge", "cost_percent": 20, "empowered": "cripple", "recovery_ms": 300 },
+    { "ability": "sinister-strike", "motion": "dagger-stab", "cost_percent": 25, "recovery_ms": 300 },
+    { "ability": "poisoned-blade", "motion": "knife-slash", "cost_percent": 25, "recovery_ms": 300 },
+    { "ability": "adrenaline-rush", "motion": "shout", "cost_percent": 20, "cooldown_ms": 15000, "recovery_ms": 300 }
+  ]
+}

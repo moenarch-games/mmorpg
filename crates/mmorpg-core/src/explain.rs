@@ -41,6 +41,18 @@ pub struct Factor {
 /// What a step decided.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Step {
+    /// The sample that reached a visible target before applying its reaction.
+    Cut {
+        contact: crate::hitbox_debug::CutContact,
+        body: UnitBody,
+        capsule: usize,
+    },
+    /// A weapon move scales a landed roll without another miss check.
+    WeaponDamage {
+        weapon: u32,
+        percent: u16,
+        amount: u32,
+    },
     /// A player's basic strike's blade, tested over this tick's frames (#1315, #1618): every
     /// body near enough to test, and which the slash covered. `strike.slash` is aimed at the
     /// nearest unit ahead as the hitbox view draws it; each body is tested with the slash aimed

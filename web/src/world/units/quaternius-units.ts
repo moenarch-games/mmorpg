@@ -2599,6 +2599,7 @@ export class QuaterniusUnits {
   readonly #instances = new Map<string, Instance>();
   /** Only suppress the capsule drawing once a compatible model actually took this sample. */
   readonly fitted = new Set<FightLines>();
+  readonly freeHands = new Set<FightLines>();
   /**
    * Materials of dropped units, disposed two updates later (#855): a changed look's new figure draws with the same
    * shaders, and while the old materials still hold them three reuses their linked programs instead of deleting and
@@ -2865,6 +2866,7 @@ export class QuaterniusUnits {
     let created = 0;
     this.#deferred = 0;
     this.fitted.clear();
+    this.freeHands.clear();
     this.#updates += 1;
     this.#disposeRetired(this.#updates - 2);
     const seen = new Set<string>();
@@ -3055,9 +3057,23 @@ export class QuaterniusUnits {
     if (unit.fightLines) {
       root.visible = instance.fight !== null;
       if (instance.fight) {
-        if (!instance.posed || posable.standIn) posable.pose(CLOSED_HANDS);
+        const changed = instance.posed?.fightClip !== unit.fightClip;
+        if (changed) {
+          // Unbind previous tracks before restoring the combat rig's local bind transforms.
+          posable.pose([]);
+          instance.fight.reset();
+        }
+        if (unit.fightClip) {
+          if (changed || !instance.posed || posable.standIn || !samePose(instance.posed, unit)) {
+            posable.pose(unit.layers);
+          }
+          if (unit.fightClip === "free") this.freeHands.add(unit.fightLines);
+          else instance.fight.grip(unit.fightLines);
+        } else {
+          if (changed || !instance.posed || posable.standIn) posable.pose(CLOSED_HANDS);
+          instance.fight.pose(unit.fightLines, unit.fightTurns);
+        }
         instance.posed = unit;
-        instance.fight.pose(unit.fightLines, unit.fightTurns);
         this.fitted.add(unit.fightLines);
       }
       return;

@@ -91,6 +91,9 @@ describe("per-character binding profiles (#41 Q21)", () => {
       patches: [{ op: "replace" as const, bindingId: "move.jump.0", binding: { id: "move.jump.0", action: "move.jump", sequence: [{ key: { kind: "physical" as const, value: "KeyJ" } }], when: { op: "context" as const, id: "gameplay" } } }],
     };
     saveBindingProfile(storage, "a", jumpOnJ);
+    const saved = JSON.parse(storage.getItem(bindingProfileKey("a"))!);
+    saved.patches.push({ op: "remove", actionId: "minions.attack", bindingId: "minions.attack.0" });
+    storage.setItem(bindingProfileKey("a"), JSON.stringify(saved));
     const reloaded = loadBindingProfile(storage, "a");
     expect(reloaded.problem).toBeNull();
     expect(loadBindingProfile(storage, "b")).toEqual({ profile: { id: "character:b", patches: [] }, problem: null });
@@ -124,7 +127,7 @@ const DEFAULT_GRAPHICS = {
 const DEFAULT_WHEELS = {
   enabled: false,
   countUsage: false,
-  sectors: ["ability.slot1", "ability.slot2", "ability.slot3", "ability.slot4", "move.roll", "emote.wave", "target.next", "emote.cheer"],
+  sectors: ["ability.slot1", "ability.slot2", "ability.slot3", "ability.slot4", "move.roll", "emote.wave", "ui.talk", "emote.cheer"],
 };
 
 describe("client preferences over the shared settings session", () => {
@@ -229,6 +232,13 @@ test("cancelled imports, invalid documents and failed durable writes do not chan
   const pending = await failing.previewUserImport(source.exportUserProfile());
   expect(() => failing.confirmUserImport(pending)).toThrow("storage unavailable");
   expect(failing.values().fieldOfViewDegrees).toBe(50);
+});
+
+test("retired wheel choices leave gaps without moving adjacent actions", async () => {
+  const { default: earlier } = await import("../../fixtures/settings/earlier-wheel.json");
+  const preferences = await Preferences.open(new MemoryStorage());
+  preferences.confirmUserImport(await preferences.previewUserImport(JSON.stringify(earlier)));
+  expect(preferences.values().wheels.sectors.slice(0, 4)).toEqual(["none", "ui.talk", "none", "none"]);
 });
 
 test("the shared portable profile round-trips across clients and dormant entries survive resets", async () => {

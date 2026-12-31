@@ -165,6 +165,23 @@ pub fn of(debug: &mmorpg_core::HitboxDebug) -> HitboxView {
                 slash_radius: strike.slash.radius as f32 / METRES,
                 swept_frames: u16::try_from(strike.swept).unwrap_or(u16::MAX),
             })
+            // The inspector shows the accepted sample, with no projected sector.
+            .chain(debug.cuts.iter().map(|cut| {
+                let [grip, tip] = cut.ends.map(metres);
+                let [a, b, c] = grip;
+                let [d, e, f] = tip;
+                HitStrike {
+                    player: cut.player,
+                    feet: grip,
+                    facing: 0.,
+                    reach: 0.,
+                    half_width: 0.,
+                    band: [0.; 2],
+                    slash: vec![[a, b, c, d, e, f]],
+                    slash_radius: cut.radius as f32 / METRES,
+                    swept_frames: 1,
+                }
+            }))
             .collect(),
         bites: debug
             .bites

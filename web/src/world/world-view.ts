@@ -1320,12 +1320,10 @@ export class WorldView {
   }
 
   /**
-   * Whether the viewer fights by the fresh fighting rules (#1904): the zone gave its skeleton with the last frame's
-   * fighters. The earlier rules' fighting commands and key context are off while it does.
+   * The viewer's projected combat bar selects the input rules, including before a model has loaded.
    */
   get freshFight(): boolean {
-    const viewer = this.#lastProjection?.viewerId;
-    return viewer !== undefined && this.#fighters.players.has(viewer);
+    return this.#lastProjection?.viewer.fight != null;
   }
 
   /** Ticks until Reset Character may be used again (#1588): 0 when ready or before a projection. */
@@ -1502,7 +1500,7 @@ export class WorldView {
     const fresh = this.freshFight;
     for (const { intent, onSent } of this.#intents.splice(0)) {
       const command = latest ? intent(latest) : null;
-      if (command && fresh && earlierFightCommand(command)) {
+      if (command && fresh && earlierFightCommand(command, latest)) {
         onSent?.(null);
       } else if (command) {
         // Send first: an optional call would skip evaluating its argument when there is no callback.
@@ -1647,8 +1645,14 @@ export class WorldView {
     }
     const presented = units.frame(shown, projection, { seconds: this.#seconds, dt: deltaSeconds, reducedMotion: !animate, look, standOnly: this.#gpuDrawn });
     frame.presented = presented;
-    const fighters = source.fightSkeletons?.() ?? null;
-    const foes = source.foeSkeletons?.() ?? null;
+    // Only the isolated sandbox needs full sweep geometry for debugging and playback.
+    // Even a page-hosted world must stay within its viewer's interest set.
+    const sandbox = projection.zoneId === wasm.sandboxZoneId();
+    const skeletons = this.#gpuDrawn && !this.#combatGeometry ? undefined
+      : (sandbox ? source.fightSkeletons?.() : null)
+        ?? (projection.viewer.fight ? wasm.projectedFightSkeletons(projection) : undefined);
+    const fighters = skeletons?.fighters ?? null;
+    const foes = skeletons?.foes ?? null;
     if (this.#combatGeometry) this.#hitboxes.combat(fighters, foes);
     this.#fightPlayers.clear();
     this.#fightFoes.clear();
@@ -1699,7 +1703,7 @@ export class WorldView {
       this.#drawUnits(frame, units, presented);
     }
     this.#fighters.update(fighters, projection.viewerId, Number(projection.tick), this.#seconds, foes,
-      this.#stickFigures || this.#gpuDrawn ? null : this.#models.fitted);
+      this.#stickFigures || this.#gpuDrawn ? null : this.#models.fitted, this.#models.freeHands);
     profilePhase("units");
     if (!self) {
       throw new Error("The projection is missing the viewer's own unit.");
@@ -1708,7 +1712,7 @@ export class WorldView {
   }
 
   /** Keep each humanoid's identity and wardrobe. FreshFighters alone carries its items.
-   * A wolf uses its own bite clip on the zone's lunge clock. */
+   * Only fit a wolf to a sampled zone pose. Earlier recordings retain their capsule body. */
   #unitArt(imported: readonly ImportedRequest[]): readonly ImportedRequest[] {
     if (!this.#fightPlayers.size && !this.#fightFoes.size) return imported;
     const result: ImportedRequest[] = [];
@@ -1720,22 +1724,17 @@ export class WorldView {
       if (!lines) {
         result.push(unit);
       } else if (!this.#stickFigures && unit.kind === "Ranger" && lines.length === 10) {
-        result.push({ ...unit, ...(player?.turns ? { fightTurns: player.turns } : {}), fightLines: lines, loadout: null, channel: null, layers: [], placements: [], clip: "", time: 0 });
-      } else if (!this.#stickFigures && unit.kind === "Wolf" && foe?.foe === "wolf") {
-        if (foe?.pose) {
-          const { clip, time, feet, forward, height } = foe.pose;
-          result.push({ ...unit, wolfLines: lines, clip, time, feet, heightMetres: height, pitch: 0,
-            yaw: Math.atan2(forward[0], forward[1]), layers: [{ clip, time, weight: 1, mask: "all" }] });
-        } else if (foe?.alive && foe.lunge) {
-          // The wolf draws back through frame 5, lunges through 9 and settles by 21 (24 fps).
-          const [tick, wind, bite, end] = foe.lunge;
-          const frame = tick < wind ? 5 * tick / wind : tick < bite
-            ? 5 + 4 * (tick - wind) / (bite - wind) : 9 + 12 * (tick - bite) / (end - bite);
-          const clip = "Attack_A", time = frame / 24;
-          result.push({ ...unit, wolfLines: lines, clip, time, layers: [{ clip, time, weight: 1, mask: "all" }] });
+        const body = { ...unit, fightLines: lines, loadout: null, channel: null, placements: [] };
+        if (player?.atRest && unit.layers.length) {
+          const free = unit.layers.some(layer => /^(Climb|Ladder|Rope|Mantle|Emote)_/.test(layer.clip));
+          result.push({ ...body, fightClip: free ? "free" : "gripped" });
         } else {
-          result.push({ ...unit, wolfLines: lines });
+          result.push({ ...body, ...(player?.turns ? { fightTurns: player.turns } : {}), layers: [], clip: "", time: 0 });
         }
+      } else if (!this.#stickFigures && unit.kind === "Wolf" && foe?.pose) {
+        const { clip, time, feet, forward, height } = foe.pose;
+        result.push({ ...unit, wolfLines: lines, clip, time, feet, heightMetres: height, pitch: 0,
+          yaw: Math.atan2(forward[0], forward[1]), layers: [{ clip, time, weight: 1, mask: "all" }] });
       }
     }
     return result;
@@ -2307,14 +2306,17 @@ export class WorldView {
       centred ? 0 : ((event.clientX - rect.left) / rect.width) * 2 - 1,
       centred ? 0 : 1 - ((event.clientY - rect.top) / rect.height) * 2,
     );
-    // Every other living player is selectable: a foe to attack or a friend to heal and shield (#303).
+    // A free click on an enemy recaptures look just like a click on the ground.
     const viewerId = this.#lastProjection?.viewerId;
     const selectablePlayers = new Set<number>();
     const units = this.#lastProjection?.units;
     for (let index = 0; units && index < units.count; index += 1) {
       if (units.kind(index) === "player" && units.id(index) !== viewerId && !units.has(index, "dead")) { selectablePlayers.add(units.id(index)); }
     }
-    return this.#gpuDrawn ? this.#gpuPick(event, centred, rect, selectablePlayers) : this.#picking.pick(point, this.#camera, this.#lastSceneryNodes, this.#lastUnitNodes, this.#lastInstanceBatches, this.#models.pickables(), [...(this.#zone?.inn.pickables() ?? []), ...[this.#zone?.outpost, this.#zone?.fortifications, this.#zone?.settlement].flatMap((kit) => kit?.pickables() ?? [])], selectablePlayers, { width: rect.width, height: rect.height, pointerType: event.pointerType });
+    const picked = this.#gpuDrawn ? this.#gpuPick(event, centred, rect, selectablePlayers) : this.#picking.pick(point, this.#camera, this.#lastSceneryNodes, this.#lastUnitNodes, this.#lastInstanceBatches, this.#models.pickables(), [...(this.#zone?.inn.pickables() ?? []), ...[this.#zone?.outpost, this.#zone?.fortifications, this.#zone?.settlement].flatMap((kit) => kit?.pickables() ?? [])], selectablePlayers, { width: rect.width, height: rect.height, pointerType: event.pointerType });
+    if (picked && picked.kind !== "door" && this.freshFight
+      && earlierFightCommand({ kind: "select-target", target: picked }, this.#lastProjection)) { return null; }
+    return picked;
   }
 
   /**

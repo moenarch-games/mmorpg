@@ -47,24 +47,10 @@ pub enum ControlAction {
     DirectedStrike,
     /// Hold the Warden's shield guard; mouse motion picks the lane (#156).
     Guard,
-    /// A Necromancer's group order for all its minions (#295, Atlas 5.2.84).
-    Minions(MinionCommand),
     /// Hold for the player's fixed radial wheel; flick and release, or tap and click (#653).
     FixedWheel,
     /// Hold for the context radial wheel: the target's and situation's actions (#653).
     ContextWheel,
-}
-
-/// The four minion orders, as in the browser's `minions.*` actions.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, strum::VariantArray)]
-pub enum MinionCommand {
-    /// Attack the selected creature.
-    #[default]
-    Attack,
-    /// Defend the spot the summoner stands on.
-    Defend,
-    Follow,
-    Retreat,
 }
 
 /// A toggled interface window, as in the browser's `ui.toggle*` actions.
@@ -81,8 +67,7 @@ pub enum Panel {
 pub const ABILITY_SLOTS: u8 = 20;
 
 impl ControlAction {
-    /// Every control action in catalog order: declaration order, with its slots, panels and
-    /// minion commands flattened.
+    /// Every control action in catalog order: declaration order, with slots and panels flattened.
     pub fn all() -> impl Iterator<Item = Self> {
         Self::iter().flat_map(|action| -> Vec<Self> {
             match action {
@@ -91,11 +76,6 @@ impl ControlAction {
                     .iter()
                     .copied()
                     .map(Self::TogglePanel)
-                    .collect(),
-                Self::Minions(_) => MinionCommand::VARIANTS
-                    .iter()
-                    .copied()
-                    .map(Self::Minions)
                     .collect(),
                 action => vec![action],
             }
@@ -147,10 +127,6 @@ impl ControlAction {
             Self::OpenChat => "ui.openChat",
             Self::DirectedStrike => "combat.directedStrike",
             Self::Guard => "combat.guard",
-            Self::Minions(MinionCommand::Attack) => "minions.attack",
-            Self::Minions(MinionCommand::Defend) => "minions.defend",
-            Self::Minions(MinionCommand::Follow) => "minions.follow",
-            Self::Minions(MinionCommand::Retreat) => "minions.retreat",
             Self::FixedWheel => "wheel.fixed",
             Self::ContextWheel => "wheel.context",
         }
@@ -246,6 +222,7 @@ pub struct NativeControls {
     state: SemanticControlState,
     casting: bool,
     weapon_drawn: bool,
+    fight: bool,
     sources: KeyboardSources,
     /// Slot releases not yet drained.
     releases: Vec<SlotRelease>,
@@ -288,6 +265,7 @@ impl NativeControls {
             state: SemanticControlState::new(),
             casting: false,
             weapon_drawn: false,
+            fight: false,
             sources: KeyboardSources::default(),
             releases: Vec::new(),
             hold_releases: Vec::new(),
@@ -326,6 +304,13 @@ impl NativeControls {
         self.weapon_drawn
     }
 
+    pub fn set_fight(&mut self, fight: bool) {
+        if self.fight != fight {
+            self.fight = fight;
+            self.restack();
+        }
+    }
+
     fn restack(&mut self) {
         let mut stack = vec![
             layer(WORLD),
@@ -336,6 +321,9 @@ impl NativeControls {
                 EXPLORATION
             }),
         ];
+        if self.fight {
+            stack.push(layer("fight"));
+        }
         if self.casting {
             stack.push(layer(CASTING));
         }
@@ -355,6 +343,11 @@ impl NativeControls {
         repeat: bool,
         modifiers: Modifiers,
     ) -> Vec<ControlAction> {
+        // Winit may deliver the modifier-state change after the Shift key itself.
+        let mut modifiers = modifiers;
+        if matches!(key, KeyCode::ShiftLeft | KeyCode::ShiftRight) {
+            modifiers.shift = true;
+        }
         let stroke = self.sources.down(key, modifiers);
         let decisions = self.runtime.input_down(stroke, repeat, NO_CLOCK_MS);
         self.apply(&decisions);

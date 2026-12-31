@@ -1,0 +1,11 @@
+{
+  "placements": [
+    {
+      "id": "barrowdown-west-tomb",
+      "asset": "monuments.kit.mausoleum-walk-in",
+      "position": [43800, 653, 58600],
+      "quarters": 3,
+      "collider": 65500
+    }
+  ]
+}

@@ -2,19 +2,26 @@
 
 use mmorpg_client_model::prediction::PredictedMovement;
 use mmorpg_core::{ZoneCommand, ZoneId};
-use mmorpg_greyhaven::greyhaven_vale;
+use mmorpg_greyhaven::greyhaven_vale::{self, units::templates::TIMBER_WOLF};
 use serde_json::json;
 
-fn solo_work(
-    prediction: &mut PredictedMovement,
-    content: &std::sync::Arc<mmorpg_core::ZoneContent>,
-) -> serde_json::Value {
+// Keep exercising the earlier directed-strike predictor on its own rules.
+fn solo_work() -> serde_json::Value {
+    let arena = mmorpg_greyhaven::sandbox::content(&[]).unwrap();
+    let content = std::sync::Arc::new(
+        arena
+            .as_ref()
+            .clone()
+            .with_player_combat(mmorpg_core::PlayerCombatPolicy::Safe),
+    );
+    let mut prediction =
+        PredictedMovement::new(mmorpg_core::sandbox::ZONE_ID, content.clone()).unwrap();
     use mmorpg_core::{
         ClassChoice, CreatureId, EntityKind, EntityRef, MeleeStance, PlayerClass, ResourceKind,
         ResourceView, Sex, WeaponFamily, ZoneEvent, ZoneSimulation,
     };
-    use mmorpg_greyhaven::greyhaven_vale::units::templates::TIMBER_WOLF;
-    let mut zone = ZoneSimulation::with_content(ZoneId::new(1), content.clone()).unwrap();
+    let mut zone =
+        ZoneSimulation::with_content(mmorpg_core::sandbox::ZONE_ID, content.clone()).unwrap();
     zone.add_player(1).unwrap();
     let mut snapshot = zone.snapshot_for_player(1).unwrap();
     let own = &mut snapshot.entities[0];
@@ -47,7 +54,7 @@ fn solo_work(
             target: None,
         },
     );
-    prediction.enable_solo_combat(content);
+    prediction.enable_solo_combat(&content);
     prediction.observe_combat(&snapshot);
     prediction
         .sent(
@@ -102,7 +109,39 @@ fn main() {
             .reconcile(0, centre, [0; 3], facing, mmorpg_core::Footing::STILL)
             .unwrap();
         prediction.step().unwrap();
-        let mut metrics = solo_work(&mut prediction, &content);
+        let mut metrics = solo_work();
+        // Reconcile an actual held slot after replay. A level view requires a downward probe.
+        let mut zone = mmorpg_core::ZoneSimulation::with_content(ZoneId::new(1), content).unwrap();
+        zone.add_player(1).unwrap();
+        zone.apply_command(
+            1,
+            1,
+            ZoneCommand::ChooseClass {
+                class: mmorpg_core::PlayerClass::Arcanist.code(),
+                sex: 0,
+            },
+        )
+        .unwrap();
+        zone.advance_tick().unwrap();
+        let aim = mmorpg_core::FightAim {
+            yaw: facing,
+            pitch: 0,
+        };
+        zone.apply_command(
+            1,
+            2,
+            ZoneCommand::Fight {
+                input: mmorpg_core::FightInput::Place(2),
+                aim,
+            },
+        )
+        .unwrap();
+        zone.advance_tick().unwrap();
+        prediction
+            .reconcile_snapshot(&zone.snapshot_for_player(1).unwrap())
+            .unwrap();
+        let (_, _, rays) = prediction.placement_preview(aim).expect("held Flamestrike");
+        metrics["placement_rays"] = json!(rays);
         metrics["physics_ticks"] = json!(replayed + 1);
         json!({
             "dimensions": {"pending_ticks": pending_ticks},

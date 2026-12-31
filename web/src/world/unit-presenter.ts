@@ -55,7 +55,9 @@ export type PresentedUnit = {
 
 /** An imported model to skin this frame, with the clip and time the shared presenter chose. */
 export type ImportedRequest = {
-  /** A local fresh fighter follows the simulation's joints instead of playing layers. */
+  /** Between combat poses, clips drive the same joints. Traversal and emotes need both hands. */
+  fightClip?: "gripped" | "free";
+  /** A sampled combat pose includes wrist turns. */
   fightTurns?: readonly number[];
   /** A wolf keeps its existing body model while its zone skeleton owns the bite. */
   wolfLines?: import("./units/fight-rig").FightLines;

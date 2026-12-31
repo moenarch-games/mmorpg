@@ -1,12 +1,6 @@
-# Classes and abilities through the hosted runtime. A returning Warden retains Heroic
-# Strike. A Ranger and Arcanist choose their classes in the hub. They are refused abilities they cannot
-# use yet, and walk in a column along the vale-wolf-hunt route (each bot five
-# ticks behind the one ahead, so all three keep to the clear trunk-grid
-# lines) into Wolfrun Woods. Timber Wolf 108 engages the Warden at the front.
-# The Warden swings at it (#517) and builds rage; the Ranger and the Arcanist
-# loose Aimed Shot and Firebolt where they face; the global cooldown, the Aimed Shot
-# cooldown, an overlapping cast, a movement interrupt and a cancelled cast are
-# refused or reported as events. Every command step is applied.
+# Three classes on one hosted walk to Wolfrun Woods. The Warden builds rage
+# in melee, the Arcanist holds and cancels placement before casting and
+# the Ranger fires a bow slot. Each player aims without an enemy selection.
 name = "class-abilities"
 zone = 1
 ticks = 2620
@@ -84,21 +78,22 @@ forward = 1
 strafe = 0
 facing = 0
 
-# Shield Bash is a level-2 ability; Heroic Strike needs 15 rage first.
+# The Warden cannot pay for either strike yet. The earlier global
+# ability IDs are refused, including another class's ability.
 [[steps]]
 tick = 2
 bot = "warden"
-action = "use_ability"
-ability = 2
+action = "fight"
+input = 4
+facing = 0
 
 [[steps]]
 tick = 2
 bot = "warden"
-action = "use_ability"
-ability = 1
+action = "fight"
+input = 5
+facing = 0
 
-# Firebolt without a target aims along the facing (#289), so walking interrupts its cast;
-# Frost Nova belongs to level 2.
 [[steps]]
 tick = 2
 bot = "arcanist"
@@ -261,30 +256,12 @@ strafe = 0
 facing = 32768
 
 [[steps]]
-tick = 1470
-bot = "warden"
-action = "select_target"
-entity = "creature:108"
-
-[[steps]]
 tick = 1480
 bot = "arcanist"
 action = "move"
 forward = 1
 strafe = 0
 facing = 32768
-
-[[steps]]
-tick = 1480
-bot = "ranger"
-action = "select_target"
-entity = "creature:108"
-
-[[steps]]
-tick = 1480
-bot = "arcanist"
-action = "select_target"
-entity = "creature:108"
 
 # Close enough to the den that Wolf 108 engages the Warden wherever it wanders: everyone stands.
 [[steps]]
@@ -311,13 +288,13 @@ forward = 0
 strafe = 0
 facing = 32768
 
-# The Arcanist starts Firebolt and is interrupted by stepping, then starts
-# it again and cancels it. Interrupted casts cost nothing.
+# Carry a ground ring while moving, then abandon it without paying mana.
 [[steps]]
 tick = 1482
 bot = "arcanist"
-action = "use_ability"
-ability = 9
+action = "fight"
+input = 11
+entity = "creature:108"
 
 # The Warden walks on toward the den alone until Wolf 108 engages it.
 [[steps]]
@@ -352,99 +329,105 @@ forward = 0
 strafe = 0
 facing = 32768
 
-# Once the wolf has closed in and struck, the Warden keeps pressing attack at it until
-# shortly before the Firebolt lands.
+[[steps]]
+tick = 1530
+bot = "arcanist"
+action = "fight"
+input = 3
+entity = "creature:108"
+
+# Close to sword range, build rage and spend it on Heroic Strike.
 [[steps]]
 tick = 1630
 bot = "warden"
 action = "swing"
 entity = "creature:108"
 until = 1784
-# Pressing faster than any wind-up keeps a press waiting at each contact, so no follow-up
-# window opens (#928) and every strike begins as soon as its recovery allows.
 every = 10
 
 [[steps]]
 tick = 1642
 bot = "arcanist"
-action = "use_ability"
-ability = 9
+action = "fight"
+input = 1
+entity = "creature:108"
 
 [[steps]]
 tick = 1660
 bot = "arcanist"
-action = "cancel_cast"
+action = "fight"
+input = 3
+entity = "creature:108"
 
-# Rage comes from swings dealt and taken: too little at first, then a Heroic
-# Strike, and the global cooldown holds the next one. The first press comes before the
-# arcade sword's second blow (#1802) lands at t=1671.
 [[steps]]
 tick = 1666
 bot = "warden"
-action = "use_ability"
-ability = 1
-
-[[steps]]
-tick = 1760
-bot = "warden"
-action = "use_ability"
-ability = 1
-
-# Firebolt for real, turned toward the wolf it flies at (#517); a second cast on top is
-# refused.
-[[steps]]
-tick = 1760
-bot = "arcanist"
-action = "move"
-forward = 0
-strafe = 0
+action = "fight"
+input = 5
 entity = "creature:108"
 
 [[steps]]
-tick = 1760
-bot = "arcanist"
-action = "use_ability"
-ability = 9
-
-[[steps]]
-tick = 1762
+tick = 1840
 bot = "warden"
-action = "use_ability"
-ability = 1
+action = "fight"
+input = 5
+entity = "creature:108"
 
 [[steps]]
-tick = 1780
+tick = 1842
+bot = "warden"
+action = "fight"
+input = 5
+entity = "creature:108"
+
+[[steps]]
+tick = 1870
 bot = "arcanist"
-action = "use_ability"
-ability = 9
+action = "fight"
+input = 5
+entity = "creature:108"
 
-# Aimed Shot once the Firebolt has landed and the Warden holds threat, turned toward the
-# wolf: the global cooldown, then the shot's own cooldown, hold the next ones.
 [[steps]]
-tick = 1914
-bot = "ranger"
-action = "move"
-forward = 0
-strafe = 0
+tick = 1872
+bot = "arcanist"
+action = "fight"
+input = 5
 entity = "creature:108"
 
 [[steps]]
 tick = 1914
 bot = "ranger"
-action = "use_ability"
-ability = 5
+action = "fight"
+input = 5
+entity = "creature:108"
 
 [[steps]]
 tick = 1916
 bot = "ranger"
-action = "use_ability"
-ability = 5
+action = "fight"
+input = 5
+entity = "creature:108"
 
 [[steps]]
 tick = 1930
 bot = "ranger"
-action = "use_ability"
-ability = 5
+action = "fight"
+input = 5
+entity = "creature:108"
+
+[[steps]]
+tick = 2020
+bot = "ranger"
+action = "fight"
+input = 7
+entity = "creature:108"
+
+[[steps]]
+tick = 2100
+bot = "ranger"
+action = "fight"
+input = 7
+entity = "creature:108"
 
 # Class choices: each resource starts at its class's start value, and a
 # second choice is refused.
@@ -472,218 +455,262 @@ bot = "arcanist"
 resource = 110
 tick = 1
 
-# Validation order: learned before resource, resource before target.
+# A valid but unaffordable slot and two retired global ability commands.
 [[expect]]
 kind = "event"
 bot = "warden"
-event = "error:not_learned"
 tick = 3
-
-[[expect]]
-kind = "event"
-bot = "warden"
 event = "error:not_enough_resource"
-tick = 3
 
 [[expect]]
 kind = "event"
 bot = "ranger"
-event = "error:not_learned"
 tick = 3
+event = "error:not_ready"
 
 [[expect]]
 kind = "event"
 bot = "arcanist"
-event = "interrupted"
 tick = 3
+event = "error:not_ready"
 
 [[expect]]
-kind = "event"
-bot = "arcanist"
-event = "error:not_learned"
-tick = 3
+kind = "target"
+bot = "warden"
+tick = 1481
+entity = "none"
 
-# Stepping interrupts a cast; so does cancelling it. Neither costs mana.
 [[expect]]
-kind = "event"
+kind = "target"
+bot = "ranger"
+tick = 1481
+entity = "none"
+
+[[expect]]
+kind = "target"
 bot = "arcanist"
-event = "cast_started"
+tick = 1481
+entity = "none"
+
+# Placement and charge both animate for observers. Cancelling leaves the bar full.
+[[expect]]
+kind = "unit"
+bot = "arcanist"
 tick = 1483
-
-[[expect]]
-kind = "event"
-bot = "arcanist"
-event = "interrupted"
-tick = 1491
-
-[[expect]]
-kind = "event"
-bot = "arcanist"
-event = "interrupted"
-tick = 1661
-
-[[expect]]
-kind = "resource"
-bot = "arcanist"
-resource = 110
-tick = 1661
-
-# Rage from the strikes dealt and the hits taken pays for Heroic Strike.
-[[expect]]
-kind = "event"
-bot = "warden"
-event = "error:not_enough_resource"
-tick = 1667
-
-[[expect]]
-kind = "resource"
-bot = "warden"
-resource = 26
-tick = 1759
-
-[[expect]]
-kind = "event"
-bot = "warden"
-event = "ability_used"
-tick = 1761
-
-[[expect]]
-kind = "event"
-bot = "warden"
-event = "damage_dealt"
-entity = "creature:108"
-tick = 1761
-
-[[expect]]
-kind = "resource"
-bot = "warden"
-resource = 11
-tick = 1761
-
-[[expect]]
-kind = "event"
-bot = "warden"
-event = "error:not_ready"
-tick = 1763
-
-[[expect]]
-kind = "event"
-bot = "arcanist"
-event = "error:already_casting"
-tick = 1781
-
-# Aimed Shot: 30 focus, then the global cooldown and its own cooldown.
-[[expect]]
-kind = "event"
-bot = "ranger"
-event = "ability_used"
-tick = 1915
-
-[[expect]]
-kind = "resource"
-bot = "ranger"
-resource = 70
-tick = 1915
-
-[[expect]]
-kind = "event"
-bot = "ranger"
-event = "error:not_ready"
-tick = 1917
-
-[[expect]]
-kind = "event"
-bot = "ranger"
-event = "error:not_ready"
-tick = 1931
-
-# Firebolt completes 2 s after it started and pays 25 mana; its missile strikes the wolf (#289),
-# and the Aimed Shot behind it finishes the wolf.
-[[expect]]
-kind = "event"
-bot = "arcanist"
-event = "ability_used"
-tick = 1880
-
-[[expect]]
-kind = "event"
-bot = "arcanist"
-event = "damage_dealt"
-entity = "creature:108"
-by_tick = 1920
-
-[[expect]]
-kind = "resource"
-bot = "arcanist"
-resource = 85
-tick = 1880
+entity = "bot:arcanist"
+state = "fighting_pose"
 
 [[expect]]
 kind = "unit"
 bot = "warden"
-entity = "creature:108"
-state = "dead"
-by_tick = 1923
-
-# Focus regenerates 5 per second back to full.
-[[expect]]
-kind = "resource"
-bot = "ranger"
-resource = 100
-by_tick = 2160
-
-# The five-second rule holds mana for 5 s after spending; then 5 % of
-# 110 returns every second out of combat.
-[[expect]]
-kind = "resource"
-bot = "arcanist"
-resource = 85
-tick = 2238
-
-[[expect]]
-kind = "resource"
-bot = "arcanist"
-resource = 91
-tick = 2239
-
-# Out of combat, rage decays by 2 per second.
-[[expect]]
-kind = "resource"
-bot = "warden"
-resource = 17
-tick = 2504
-
-[[expect]]
-kind = "resource"
-bot = "warden"
-resource = 15
-tick = 2506
-
-# #27: a visible recipient observes other actors without receiving their damage credit.
-[[expect]]
-kind = "event"
-bot = "ranger"
-event = "attack_performed"
-entity = "bot:warden"
-by_tick = 1660
-
-[[expect]]
-kind = "event"
-bot = "warden"
-event = "cast_started"
-entity = "bot:arcanist"
 tick = 1483
+entity = "bot:arcanist"
+state = "fighting_pose"
+
+[[expect]]
+kind = "unit"
+bot = "arcanist"
+tick = 1491
+entity = "bot:arcanist"
+state = "fighting_pose"
+
+[[expect]]
+kind = "unit"
+bot = "arcanist"
+tick = 1531
+entity = "bot:arcanist"
+state = "resting_pose"
+
+[[expect]]
+kind = "resource"
+bot = "arcanist"
+tick = 1531
+resource = 110
+
+[[expect]]
+kind = "unit"
+bot = "arcanist"
+tick = 1645
+entity = "bot:arcanist"
+state = "fighting_pose"
+
+[[expect]]
+kind = "unit"
+bot = "arcanist"
+tick = 1661
+entity = "bot:arcanist"
+state = "resting_pose"
+
+[[expect]]
+kind = "resource"
+bot = "arcanist"
+tick = 1661
+resource = 110
+
+# The party sees the sword contacts. A skill spends rage when it begins.
+[[expect]]
+kind = "event"
+bot = "warden"
+tick = 1541
+event = "damage_taken"
+entity = "creature:108"
 
 [[expect]]
 kind = "event"
 bot = "ranger"
+tick = 1644
 event = "damage_observed"
 entity = "bot:warden"
-tick = 1761
+
+[[expect]]
+kind = "resource"
+bot = "warden"
+tick = 1667
+resource = 6
+
+[[expect]]
+kind = "resource"
+bot = "warden"
+tick = 1759
+resource = 22
+
+[[expect]]
+kind = "resource"
+bot = "warden"
+tick = 1824
+resource = 28
 
 [[expect]]
 kind = "event"
 bot = "warden"
+tick = 1865
+event = "ability_used"
+
+[[expect]]
+kind = "event"
+bot = "warden"
+tick = 1865
+event = "damage_dealt"
+entity = "creature:108"
+
+[[expect]]
+kind = "event"
+bot = "ranger"
+tick = 1865
+event = "damage_observed"
+entity = "bot:warden"
+
+[[expect]]
+kind = "resource"
+bot = "warden"
+tick = 1865
+resource = 3
+
+# A queued second Fire Blast spends mana once more. Both are visible to the party.
+[[expect]]
+kind = "event"
+bot = "arcanist"
+tick = 1885
+event = "ability_used"
+
+[[expect]]
+kind = "event"
+bot = "arcanist"
+tick = 1885
+event = "damage_dealt"
+entity = "creature:108"
+
+[[expect]]
+kind = "resource"
+bot = "arcanist"
+tick = 1885
+resource = 77
+
+[[expect]]
+kind = "unit"
+bot = "warden"
+tick = 1885
+entity = "creature:108"
+state = "dead"
+
+[[expect]]
+kind = "event"
+bot = "warden"
+tick = 1915
+event = "ability_used"
+entity = "bot:arcanist"
+
+[[expect]]
+kind = "resource"
+bot = "arcanist"
+tick = 1915
+resource = 44
+
+# Multiple presses during recovery queue a single next shot. Rapid Fire has its own cooldown.
+[[expect]]
+kind = "resource"
+bot = "ranger"
+tick = 1915
+resource = 70
+
+[[expect]]
+kind = "event"
+bot = "ranger"
+tick = 1925
+event = "ability_used"
+
+[[expect]]
+kind = "event"
+bot = "warden"
+tick = 1925
 event = "ability_used"
 entity = "bot:ranger"
-tick = 1915
+
+[[expect]]
+kind = "event"
+bot = "ranger"
+tick = 1955
+event = "ability_used"
+
+[[expect]]
+kind = "resource"
+bot = "ranger"
+tick = 1955
+resource = 40
+
+[[expect]]
+kind = "event"
+bot = "ranger"
+tick = 2032
+event = "aura_applied"
+
+[[expect]]
+kind = "resource"
+bot = "ranger"
+tick = 2032
+resource = 20
+
+[[expect]]
+kind = "event"
+bot = "ranger"
+tick = 2101
+event = "error:not_ready"
+
+# Standing idle neither earns bar from contacts nor spends it.
+[[expect]]
+kind = "resource"
+bot = "warden"
+tick = 2600
+resource = 3
+
+[[expect]]
+kind = "resource"
+bot = "ranger"
+tick = 2600
+resource = 20
+
+[[expect]]
+kind = "resource"
+bot = "arcanist"
+tick = 2600
+resource = 44

@@ -1204,6 +1204,9 @@ fn bundle_strikes_burst_where_the_blade_landed_and_go_when_their_clip_ends() {
     scene.presenter.push(&scene.snapshot, 0.);
     frame(&mut scene, 0.);
     scene.snapshot.tick += 1;
+    // Without the viewer's own pose its blade leaves no surface mark, whose fragments would
+    // stand in for the burst.
+    scene.snapshot.fight_poses.clear();
     let viewer = EntityRef::Player(1);
     let contact = mmorpg_core::TICK_HZ / 5;
     scene.snapshot.events = vec![

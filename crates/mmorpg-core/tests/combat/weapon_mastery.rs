@@ -1,6 +1,5 @@
 //! Weapon-family mastery (#915): a Warden's sword practice in real fights becomes durable
-//! mastery that unlocks the Leaping Slash, an airborne attack landing into an immediate Heroic
-//! Strike. Swinging at air, hitting a foe that never dies and killing trivial foes earn
+//! mastery without granting a landing shortcut. Swinging at air, hitting a foe that never dies and killing trivial foes earn
 //! nothing; mastery survives a character reload and the whole journey replays exactly. The
 //! spear trains its own mastery, which unlocks the Running Thrust: a running strike that lands
 //! opens the chain's next thrust at once.
@@ -9,7 +8,7 @@ use crate::support;
 use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
-use mmorpg_core::action::{ActionId, ActionInput, Candidate, EdgeId, Outcome, RuleId};
+use mmorpg_core::action::{ActionId, ActionInput, Outcome, RuleId};
 use mmorpg_core::{
     CanonicalZoneSnapshot, CharacterId, CreatureBehaviour, CreatureId, CreatureTemplate,
     CreatureTemplateId, EntityRef, Mastery, StrikeAim, StrikeHeight, StrikeSide, ZoneAreas,
@@ -309,7 +308,7 @@ fn journey(restore: bool) -> (u64, CanonicalZoneSnapshot) {
 }
 
 #[test]
-fn real_fights_unlock_the_leaping_slash_and_reload_keeps_it() {
+fn real_fights_keep_sword_mastery_without_a_landing_shortcut_after_reload() {
     mmorpg_greyhaven::install();
     let mut warden = Warden::new(1);
     // Blows bank practice against the living wolf, but only its death pays it.
@@ -325,28 +324,16 @@ fn real_fights_unlock_the_leaping_slash_and_reload_keeps_it() {
     assert!((3..=8).contains(&wolves), "{wolves} wolves");
     assert_eq!(warden.mastery().level, 1);
 
-    // The mastered Warden's airborne strike lands into an immediate Heroic Strike...
     let outcomes = warden.leap();
-    let leaping = Outcome::Proceed(Candidate::Edge(EdgeId::LeapingSlash));
-    let opens = outcomes
-        .iter()
-        .position(|outcome| *outcome == leaping)
-        .expect("the Leaping Slash opens on the landing");
-    assert_eq!(
-        outcomes[0],
-        Outcome::WaitForRule(RuleId::LandingHoldsMelee),
-        "the touchdown itself still holds melee"
-    );
-    // ...where an untrained Warden waits out the whole landing.
     let mut novice = Warden::new(1);
-    let held = novice.leap();
-    assert_eq!(held.len(), outcomes.len());
+    assert!(!outcomes.is_empty());
+    assert_eq!(outcomes, novice.leap());
     assert!(
-        held.iter()
+        outcomes
+            .iter()
             .all(|outcome| *outcome == Outcome::WaitForRule(RuleId::LandingHoldsMelee))
     );
 
-    // The Heroic Strike pressed in the window resolves at once and ends the landing.
     let mut reloaded = {
         let record = warden
             .zone
@@ -363,34 +350,7 @@ fn real_fights_unlock_the_leaping_slash_and_reload_keeps_it() {
         }
     };
     assert_eq!(reloaded.mastery(), warden.mastery(), "reload keeps mastery");
-    let again = reloaded.leap();
-    assert_eq!(again.iter().position(|o| *o == leaping), Some(opens));
-    reloaded.send(ZoneCommand::Jump);
-    reloaded.ticks(6);
-    reloaded.send(ZoneCommand::Swing {
-        facing: EAST,
-        aim: None,
-    });
-    while reloaded.zone.action_inspection(1).unwrap().regions
-        [mmorpg_core::action::Region::Movement as usize]
-        .action
-        != Some(ActionId::Landing)
-    {
-        reloaded.tick();
-    }
-    reloaded.ticks(u32::try_from(opens).unwrap());
-    reloaded.send(ZoneCommand::DirectedStrike {
-        ability: ids::HEROIC_STRIKE.get(),
-        facing: EAST,
-        aim: StrikeAim::new(StrikeSide::Centre, StrikeHeight::Middle),
-    });
-    let events = reloaded.tick();
-    assert!(
-        events
-            .iter()
-            .any(|event| matches!(event, ZoneEvent::StrikeSwept { .. })),
-        "the Leaping Slash swings: {events:?}"
-    );
+    assert_eq!(reloaded.leap(), outcomes);
 }
 
 #[test]

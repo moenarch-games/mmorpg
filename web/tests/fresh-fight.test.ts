@@ -10,6 +10,7 @@ import { swordDuel, withHand, withKit } from "../src/world/sandbox-panel";
 import { SandboxPlayback } from "../src/world/sandbox-playback";
 import { StickFigures } from "../src/world/stick-figures";
 import { freshFighterFrames } from "./support/work/fresh-fighters";
+import { testCharacters } from "./support/local-characters";
 import { playerView } from "./support/work/stick-figures";
 
 type FightInput = Extract<WorldCommand, { kind: "fight" }>["input"];
@@ -56,6 +57,35 @@ function expectCombatBody(zone: Zone, kind: "player" | "creature", id: number, l
   return body.volumes.map(v => v.part);
 }
 
+test("the connected ground ring follows Greyhaven placement and clears on cancel", () => {
+  const zone = new wasm.LocalZone();
+  const store = new wasm.ProjectionStore();
+  const prediction = wasm.MovementPrediction.forZone(1, false);
+  const { entries } = testCharacters();
+  const player = zone.enter(entries, "local-1", 2, 0, 1n);
+  try {
+    const aim = [0, -5200] as const;
+    const press = fighting(zone, player, aim);
+    const reconcile = () => {
+      zone.tick();
+      prediction.reconcileProjection(store, store.ingest(zone.projection(player)).id);
+    };
+    press({ place: 2 });
+    reconcile();
+    const expected = sandboxHost(zone)!.fightAim(player, 6, ...aim)!;
+    expect(expected.radius).toBeGreaterThan(0);
+    expect(Array.from(prediction.placementPreview(...aim)!)).toEqual([...expected.ground!, expected.radius]);
+    press("cancel");
+    reconcile();
+    expect(prediction.placementPreview(...aim)).toBeUndefined();
+  } finally {
+    zone.exit(entries, player);
+    prediction.free();
+    store.free();
+    zone.free();
+  }
+});
+
 describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
   test("the original sword combo and the wolf both land hits in the preset", () => {
     const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
@@ -84,6 +114,9 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
         zone.tick();
         const wolf = zone.fightSkeletons()!.foes[0]!;
         if (!clips.has(wolf.pose!.clip)) {
+          const projected = wasm.projectedFightSkeletons(decodeSnapshot(zone.projection(player)))!.foes[0]!;
+          expect(projected.pose!.clip).toBe(wolf.pose!.clip);
+          expect(projected.pose!.time).toBeCloseTo(wolf.pose!.time, 4);
           const lines = wolf.capsules;
           expect(wolf.parts).toEqual(["torso", "head", ...Array(8).fill("leg"), "tail", "tail", "head"]);
           expect(expectCombatBody(zone, "creature", wolf.creature, lines)).toEqual(wolf.parts);
@@ -148,21 +181,27 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
     }
   }, 60_000);
 
-  test("a fight that names them answers fight inputs; one that does not keeps the earlier rules", () => {
+  test("sparring and imported setups both use the authored fighter", () => {
     const zone = wasm.LocalZone.forScenario("sandbox-spar", 0n);
     try {
       const host = sandboxHost(zone)!;
       const player = zone.scenarioPlayer!;
       zone.tick();
-      // The review's own fight plays by the earlier rules: no fighter's view and no skeleton.
-      expect(host.fightView(player)).toBeNull();
-      expect(zone.fightSkeletons()).toBeUndefined();
+      expect(host.fightView(player)?.slots).toHaveLength(4);
+      expect(zone.fightSkeletons()?.fighters).toHaveLength(2);
+      expect(host.state().fight.authored).toBe(true);
       const templates = JSON.parse(wasm.sandboxTemplates()) as SandboxTemplate[];
       const boar = templates.find((template) => template.name === "Young Boar")!;
-      host.setFight({ opponents: [{ template: boar.id, level: 3, count: 1, distance: 150, bearing: 0 }], partner: null, fresh: true });
+      host.setFight({ opponents: [{ template: boar.id, level: 3, count: 1, distance: 150, bearing: 0 }], partner: null });
       expect(host.state().fight.fresh).toBe(true);
       zone.tick();
       const view = host.fightView(player)!;
+      const projected = decodeSnapshot(zone.projection(player));
+      expect(JSON.parse(wasm.projectedFightView(projected)!)).toEqual(view);
+      const body = wasm.projectedFightSkeletons(projected)!.fighters.find(unit => unit.player === player)!;
+      expect(body.parts.capsules).toHaveLength(10);
+      expect(body.weapon).toBe(view.weapon);
+      expect(wasm.actionBar(projected).map(slot => slot.ability)).toEqual(view.slots.map(slot => slot.ability));
       expect(view.slots).toHaveLength(4);
       expect(view.slots.some((slot) => slot.placed)).toBe(true);
       expect(view.opening).toBe(0);
@@ -203,7 +242,7 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
 
   test("a fighter fights with the items it has equipped: the fight names them, and no input takes a weapon in hand (#1908)", () => {
     const names = wasm.fightWeapons().weapons.map((weapon) => weapon.name);
-    expect(names).toEqual(["axes", "bow", "dagger", "daggers", "fists", "greatsword", "mace", "staff", "sword", "wand"]);
+    expect(names).toEqual(["axes", "bow", "dagger", "daggers", "fists", "greataxe", "greatsword", "mace", "maul", "spear", "staff", "sword", "wand"]);
     const items = JSON.parse(wasm.sandboxFightItems()) as SandboxFightItems;
     const item = (name: string) => items.weapons.find((weapon) => weapon.name === name)!.id;
     const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
@@ -254,6 +293,35 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
       host.setFight(withHand(withHand(host.state().fight, "mainHand", ""), "offHand", ""));
       zone.tick();
       expect(held()).toEqual(["sword", true]);
+    } finally {
+      zone.free();
+    }
+  }, 60_000);
+
+  test("the spear uses both hands and sweeps a weapon line", () => {
+    const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
+    try {
+      const host = sandboxHost(zone)!;
+      const player = zone.scenarioPlayer!;
+      zone.tick();
+      host.setFight({ ...host.state().fight, mainHand: 23 });
+      zone.tick();
+      const view = host.fightView(player)!;
+      expect(wasm.fightWeapons().weapons[view.weapon!]!.name).toBe("spear");
+      expect(view.shield).toBe(false);
+      expect(view.slots).toHaveLength(4);
+      expect(view.tiers).toHaveLength(2);
+      const spear = fighterOf(zone, player);
+      expect(spear.parts.weapon).not.toBeNull();
+      expect(spear.parts.shield).toBeNull();
+      expect(spear.parts.capsules).toHaveLength(10);
+      fighting(zone, player, aimAhead(zone, player))("basic");
+      let swept = false;
+      for (let tick = 0; tick < 60; tick++) {
+        zone.tick();
+        if (fighterOf(zone, player).swept.length) swept = true;
+      }
+      expect(swept).toBe(true);
     } finally {
       zone.free();
     }
@@ -391,17 +459,17 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
       // The replayed fighter holds the two-handed sword from the first tick to the last, and its cut is replayed.
       playback.seek(playback.start + 2);
       playback.advance(0);
-      const early = playback.fightSkeletons()!.find((fighter) => fighter.player === player)!;
+      const early = playback.fightSkeletons()!.fighters.find((fighter) => fighter.player === player)!;
       expect(early.parts.capsules).toHaveLength(10);
       expect(names[early.weapon!]).toBe("greatsword");
       let replayed = 0;
       for (let tick = playback.start + 2; tick <= playback.end; tick += 1) {
         playback.seek(tick);
         playback.advance(0);
-        if (playback.fightSkeletons()!.find((fighter) => fighter.player === player)!.swept.length > 0) { replayed += 1; }
+        if (playback.fightSkeletons()!.fighters.find((fighter) => fighter.player === player)!.swept.length > 0) { replayed += 1; }
       }
       expect(replayed).toBe(cut);
-      expect(names[playback.fightSkeletons()!.find((fighter) => fighter.player === player)!.weapon!]).toBe("greatsword");
+      expect(names[playback.fightSkeletons()!.fighters.find((fighter) => fighter.player === player)!.weapon!]).toBe("greatsword");
     } finally {
       playback.dispose();
     }
@@ -481,7 +549,15 @@ describe("the demo's enemies on their skeletons (#1916)", () => {
         zone.tick();
         drawer.update(zone.fightSkeletons()!.fighters, player, tick, tick / 60, foes());
         expect([...drawer.creatures]).toEqual([first.creature]);
-        ringed ||= foes()[0]!.ring !== null;
+        const ring = foes()[0]!.ring;
+        if (ring && !ringed) {
+          const projected = wasm.projectedFightSkeletons(decodeSnapshot(zone.projection(player)))!.foes[0]!;
+          expect(projected.foe).toBe("brute");
+          expect(projected.ring!.radius).toBeCloseTo(ring.radius, 3);
+          expect(projected.ring!.fill).toBeCloseTo(ring.fill, 4);
+          expect(projected.capsules).toHaveLength(10);
+          ringed = true;
+        }
         cut ||= foes()[0]!.swept.length > 0;
       }
       expect(ringed).toBe(true);

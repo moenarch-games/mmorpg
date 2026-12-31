@@ -6,7 +6,7 @@
 //! Warden's sword and shield (#156), the Ranger's stowed bow and quiver and the
 //! Arcanist's crystal staff and tome.
 use mmorpg_client::{camera::OrbitCamera, presentation::Presentation};
-use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_core::{ZoneId, ZoneSimulation};
 use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_scenery::greyhaven_vale_scenery;
 use std::{sync::Arc, time::Instant};
@@ -20,9 +20,11 @@ fn every_class_and_sex_is_drawn_as_the_ranger_humanoid() {
         for sex in 0..2 {
             let mut zone =
                 ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-            zone.add_player(1).unwrap();
-            zone.apply_command(1, 1, ZoneCommand::ChooseClass { class, sex })
-                .unwrap();
+            let choice = mmorpg_core::ClassChoice {
+                class: mmorpg_core::PlayerClass::from_code(class).unwrap(),
+                sex: mmorpg_core::Sex::from_code(sex).unwrap(),
+            };
+            zone.create_character(1, choice).unwrap();
             zone.advance_tick().unwrap();
             let projection = zone.snapshot_for_player(1).unwrap();
             let mut presentation =
@@ -67,12 +69,12 @@ fn every_class_and_sex_is_drawn_as_the_ranger_humanoid() {
                 .any(|draw| draw.id.to_string().contains("-item-0-")),
             "class {class}'s first item"
         );
-        assert!(
-            draws
-                .iter()
-                .any(|draw| draw.id.to_string().contains("-item-1-")),
-            "class {class}'s second item"
-        );
+        // Hands hold what is equipped (#1908): only the Warden starts with a shield, whose place
+        // is after a second weapon's.
+        let shield = draws
+            .iter()
+            .any(|draw| draw.id.to_string().contains("-item-2-"));
+        assert_eq!(shield, class == 0, "class {class}'s shield");
         assert!(
             draws
                 .iter()

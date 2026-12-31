@@ -111,6 +111,22 @@ pub(crate) struct CreatureState {
 }
 
 impl CreatureState {
+    /// A bolt wind-up braces the stock between the hands until release or interruption.
+    pub(crate) fn bracing_crossbow(&self) -> bool {
+        self.cast
+            .and_then(|cast| crate::ability_by_id(cast.ability))
+            .is_some_and(|ability| ability.projectile == Some(crate::ProjectileKind::Bolt))
+    }
+
+    /// Public wind-up clock for a creature special. The target and outcome stay in the zone.
+    pub(crate) fn special_progress(&self) -> Option<(u16, u16)> {
+        let special = self.cast?;
+        Some((
+            special.elapsed,
+            crate::ability_by_id(special.ability)?.cast.ticks(),
+        ))
+    }
+
     pub(crate) const fn is_alive(&self) -> bool {
         matches!(self.life, Life::Alive)
     }

@@ -124,8 +124,8 @@ Sections follow in fixed order: header, self (including class, resource, cast, m
 | 41 | 4 | Self: current-level XP |
 | 45 | 4 | Self: XP to next level (0 at level 10) |
 | 49 | 4 | Self: copper |
-| 53 | 1 | Self flags: bit 0 dead, 1 in combat, 2 training, 3 trainer masks, 4 encounter claim |
-| 54 | 5 | Self: target (entity reference, kind 0 for none). Two trainer mask bytes precede it when bit 3 is set. |
+| 53 | 1 | Self flags: bit 0 dead, 1 in combat, 2 training, 3 fight bar, 4 encounter claim |
+| 54 | 5 | Self: target (entity reference, kind 0 for none). Six fight bar bytes precede it when bit 3 is set. |
 | Optional after target | 20 | Encounter claim: anchor creature ID (`u32`), life generation (`u64`) and first tap tick (`u64`) when bit 4 is set. Following offsets advance by 20. |
 | 59 | 1 | Self: class code, 0 without a class, otherwise `1 + class × 2 + sex` (1–14) |
 | 60 | 1 | Self: resource kind, 0 none, 1 rage, 2 focus, 3 mana, 4 faith |
@@ -164,7 +164,7 @@ The self section is the viewer's exact state: `dead` holds exactly when health i
 
 The quest part is the viewer's quest log ([STARTER_ZONE.md](STARTER_ZONE.md#quests)): which quests are turned in, each active quest's current progress per objective slot (kills, talks and explores as stored; collect objectives as the bag's count, capped at the required count; unused slots 0), and the per-player marker of every quest giver or ender that shows one. An NPC's marker is `?` when a quest ending there is complete, otherwise `!` when a quest starting there is available (not active, not turned in, prerequisite turned in), otherwise grey `?` when a quest ending there is active. Decoders require ascending quest IDs within 1–32 that are not also turned in, and ascending distinct NPC IDs with known marker codes; whether content defines them is the catalog's concern.
 
-Copper repeats every projection; the loot sheet travels like the other sheets (#544). A loot sheet's quest item is one unit of an item a quest of the corpse's tapper still needed when the creature died; it drew nothing from the loot stream. A sheet describes only the selected, owned, unexpired corpse within inclusive 300-unit 3D centre distance of a living viewer. Presence means replace the sheet; absence means clear it, unlike an omitted bag. It contains nonempty rewards and a death fence. Selected corpses lead packed entities, so a present sheet always has its matching dead, lootable entity. This unconditional state recovers lost changes without relying on cosmetic events.
+Copper repeats every projection; the loot sheet travels like the other sheets (#544). A loot sheet's quest item is one unit of an item a quest of the corpse's tapper still needed when the creature died; it drew nothing from the loot stream. A sheet describes an owned, unexpired corpse within inclusive 300-unit 3D centre distance of a living viewer. Presence means replace the sheet; absence means clear it, unlike an omitted bag. It contains nonempty rewards and a death fence. Four-slot fighters receive the nearest eligible visible corpse by 3D distance, breaking ties by creature ID. It follows the viewer immediately in the packet, independent of ally selection. Earlier rules require the selected corpse. In either case the matching dead, lootable entity accompanies the sheet. This unconditional state recovers lost changes without relying on cosmetic events.
 
 ### Ordinary PvE encounter claims
 
@@ -223,7 +223,7 @@ Each entity record is 30 bytes (`EntityRecord`, #1088):
 | 28 | 1 | Flags: bit 0 dead, bit 1 in combat, bit 2 hostile, bit 3 attackable, bit 4 tapped by another player, bit 5 evading, bit 6 targets the viewer, bit 7 lootable by the viewer. Only creatures are tapped or evade: on a player record bit 4 means climbing and bit 5 mantling (#490), both together a dodge roll (#516), never while dead; a climber's or mantler's facing faces the wall. An NPC is never tapped, evading or lootable: on an NPC record bits 4, 5 and 7 carry its posture code (#619, #991, #992; bit 7 is the code's bit 2): 0 free, 1 sitting, 2 asleep in bed, 3 getting up, 4 a hunter stalking, 5 a hunter carrying its catch, 6 a hunter or robbed merchant hurt, 7 a merchant hauling its handcart. On a player record the health percent byte's bit 7 says it sits (the percent keeps 7 bits). A sitter's seat follows from its position on a seat's `stand` spot in content; a dead unit never sits |
 | 29 | 1 | Weapon (#1088): on a player record 1 + its melee weapon family's code (#914; 0 none, 1 unarmed, 2 sword, 3 mace, 4 dagger, 5 staff, 6 spear, 7 bow, 8 two-handed); 0 on every other unit, and any other value there fails closed |
 
-Records are in relevance-priority order: the viewer first, then the viewer's current target when it is a unit or corpse within the radius, then ascending `(squared XZ distance, kind, id)`. The interest policy keeps players, living creatures, corpses and NPCs within the inclusive 4,500-unit (45 m) XZ radius and caps relevance at the 64 (`MAX_VISIBLE_ENTITIES`) highest-priority units; the byte budget below then decides how many of those are written. Creature and NPC names come from content by appearance ID ([`mmorpg-wasm`'s catalog](../crates/mmorpg-wasm/src/catalog.rs) for the browser). A corpse keeps its record, flagged dead with health 0, until it despawns. Bit 7 means a creature corpse has nonempty rewards owned by the viewer; it promises neither reach nor a living viewer. It cannot accompany attackable or tapped-by-other flags. Successful claims clear it without shortening the existing corpse lifetime.
+Records are in relevance-priority order: the viewer first, then any four-slot loot claim, then the viewer's current target when it is a unit or corpse within the radius, then ascending `(squared XZ distance, kind, id)`. The interest policy keeps players, living creatures, corpses and NPCs within the inclusive 4,500-unit (45 m) XZ radius and caps relevance at the 64 (`MAX_VISIBLE_ENTITIES`) highest-priority units; the byte budget below then decides how many of those are written. Creature and NPC names come from content by appearance ID ([`mmorpg-wasm`'s catalog](../crates/mmorpg-wasm/src/catalog.rs) for the browser). A corpse keeps its record, flagged dead with health 0, until it despawns. Bit 7 means a creature corpse has nonempty rewards owned by the viewer; it promises neither reach nor a living viewer. It cannot accompany attackable or tapped-by-other flags. Under four-slot rules it also marks a nearby owned corpse still available for skinning after looting. Claiming rewards never shortens the corpse lifetime.
 
 Positions are absolute `i32` units, as are projectile and debris positions (#424). Zone content keeps every collider bound and every spawned body within ±100,000 units (1 km, `MAX_CONTENT_COORDINATE_UNITS`). The simulation closes that cube with six fixed world-limit bodies that are not content, so no player admitted at a spawn slot can leave it, whatever the content's walls or gravity; content boundary walls, such as Greyhaven Vale's, are the gameplay boundary inside it. Recovery restores captured positions unchanged. Canonical state keeps exact `f32` positions. Velocity is presentation data: core saturates each component to the `i8` range when projecting, while canonical state keeps the exact physics velocity (run speed is 21 and jump velocity 16 units/tick, well inside that range).
 
@@ -1032,15 +1032,49 @@ The look appends, after the facial hair colour (Atlas 5.1.i1372): the skin tone 
 - **Looks sheet:** 12 bytes per look, the skin tone after the morphs. **Faces sheet** (bit 9): the face detail of the viewer and its nearest players (`mmorpg_core::MAX_FACE_DETAILS` = 16, in the entities' priority order) whose detail differs from the default, 36 bytes each after the player ID; the core gives the other looks the default detail, since 64 full looks do not fit one budgeted sheet. It travels beside the looks sheet, present (perhaps empty) whenever looks are, so a detail back at the default clears.
 - The canonical player and `CustomizeAppearance` carry the extended look; layout and fixtures were re-recorded, so the protocol ID changed. A stopped world's checkpoint of the previous ID (`11bed9`) is converted by the upgrade step: `PREVIOUS_LAYOUTS` reads its players' looks with the default skin and face detail (fixture `fixtures/persistence/greyhaven-11bed9/`, recorded on that release); `9f142a`, `e205cd` and `365e56` stay readable too.
 
-### Trainer-taught techniques (#1251)
+### Viewer combat bar (#1896)
 
-The viewer flags byte uses bit 2 for Outpost training eligibility and bit 3 for trainer access. When bit 3 is set, two bytes immediately after the flags mark locked techniques and techniques lent for an exercise. The Warden bits in each mask represent Heroic Strike, Shield Bash, Charge, Rallying Cry, Heroic Leap and Cleave in that order. A quest sheet starts with the viewer's level in its high nibble and class code plus one in its low nibble (zero for unclassed).
+Viewer flag bit 2 still marks Outpost training. Bit 3 now carries the four-slot combat bar
+in place of the old trainer masks. It is clear in worlds using the earlier combat rules.
+
+That same bit adds a pose count (u8) after the entity records, before projectiles.
+Poses correspond to the first players in visible entity order, skipping other units.
+Each has flags (bit 0 at rest, bit 1 sampled, bit 2 no pose sent), main and off-hand item IDs (u32 each,
+zero for empty), then a sword sample index (u16) with the lean after the aim (i16, sixteenths
+of a degree), or nothing for a fighter standing at rest (bits 0 and 2), or the 25 channels of
+`sim_fight::figure` (i16 at 16 units per channel unit). The host reserves the
+viewer and target records before fitting poses. Distant players can have no pose
+in a crowded datagram. The server alone resolves hits at full precision.
+The player poses are followed by a count (u8) of foe poses, in increasing
+visible entity index order. Each carries that index, the sorted foe kind (u8 each),
+the centre-to-feet offset (u16), and flags for alive, wolf and optional data
+(bits 0–2). Bit 3 marks an authored wolf sample or a humanoid bracing a crossbow
+during a bolt wind-up. A humanoid has the same 25 channels and optionally a ring centre
+(3 × i32), radius and fill (u16 each, fill normalized). A wolf has stride (f32),
+movement, crouch and lunge (normalized bytes), fallen ticks (u16), flinch (u8)
+and optionally an attack index (u8) and tick (u16). No strike ledger is sent.
+When set, the following six bytes precede the target.
+
+| Bytes | Meaning |
+| --- | --- |
+| 0 | Weapon index in the shared fight catalogue plus one, or zero for unsupported equipment |
+| 1 | Chain step in bits 0–1, shield in bit 2, held placement slot plus one in bits 3–7 (zero when absent) |
+| 2–3 | Charge ticks held, big-endian |
+| 4–5 | Opening ticks remaining, big-endian |
+
+The client reconstructs slot costs, charge tiers, empowered abilities and cooldowns from
+the same kit as the zone, using the existing class, resource and cooldown fields.
+The viewer receives no other player's queued inputs or hit ledger.
+
+### Earlier training records
+
+A quest sheet starts with the viewer's level in its high nibble and class code plus one in its low nibble (zero for unclassed).
 
 Canonical players and character records carry the sorted stable IDs of taught techniques beside their quest logs. Previous layouts reconstruct the eligible Warden repertoire from the saved class and level and retain the saved quest history. Canonical forced movement also carries a tagged Broken Patrol approach origin or the responsible player's ID and the victim's knockback origin while the relevant physical move is active.
 
 ### Reset Character cooldown (#1588)
 
-Each canonical player ends its record, after the recorded rares and before an optional training session, with Reset Character's cooldown: the ticks left (`u16`, at most 7,200, two minutes). The character record carries the same `u16` after its taught techniques (schema `0x3025`; records of schema `0x3288` and earlier load ready, with 0). The viewer's flags byte uses bit 5 while the cooldown runs; the ticks left (`u16`, 1–7,200) then follow the encounter claim, like the trainer masks outside the projection's fixed part, so `MAX_WIRE_ENTITIES` is unchanged. Error code 77 `ResetNotReady` refuses a reset on its cooldown. Commands are unchanged. The canonical layout changed, so `PREVIOUS_LAYOUTS` reads protocol `d95323`'s checkpoints (fixture `fixtures/persistence/greyhaven-d95323/`, recorded on that release) and `4235a0`'s, which only the commands separate from it, with every player ready to reset.
+Each canonical player ends its record, after the recorded rares and before an optional training session, with Reset Character's cooldown: the ticks left (`u16`, at most 7,200, two minutes). The character record carries the same `u16` after its taught techniques (schema `0x3025`; records of schema `0x3288` and earlier load ready, with 0). The viewer's flags byte uses bit 5 while the cooldown runs; the ticks left (`u16`, 1–7,200) then follow the encounter claim, outside the projection's fixed part, so `MAX_WIRE_ENTITIES` is unchanged. Error code 77 `ResetNotReady` refuses a reset on its cooldown. Commands are unchanged. The canonical layout changed, so `PREVIOUS_LAYOUTS` reads protocol `d95323`'s checkpoints (fixture `fixtures/persistence/greyhaven-d95323/`, recorded on that release) and `4235a0`'s, which only the commands separate from it, with every player ready to reset.
 
 ### Vendor stock limits (#1589)
 

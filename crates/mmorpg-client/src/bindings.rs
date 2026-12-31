@@ -6,9 +6,9 @@
 //! imports too: ids, titles, contexts, default keys, pad buttons, stick thresholds and the pad
 //! guard rule. The native client adds only its world, interaction and pad-navigation actions.
 use input_bindings_core::{
-    ActionDefinition, ActionRegistry, ConfigurationDiagnosticSeverity, PortableConfigurationV1,
-    Profile, portable_configuration_from_profile, profile_from_portable_configuration,
-    resolve_portable_configuration, validate_registry,
+    ActionDefinition, ActionRegistry, ConfigurationDiagnosticSeverity, PortableBindingPatch,
+    PortableConfigurationV1, Profile, portable_configuration_from_profile,
+    profile_from_portable_configuration, resolve_portable_configuration, validate_registry,
 };
 use std::{
     collections::BTreeMap,
@@ -34,6 +34,8 @@ pub struct GuardLaneRule {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SharedCatalog {
     registry_version: u32,
+    retired_bindings: Vec<String>,
+    retired_sectors: Vec<String>,
     guard_lane: GuardLaneRule,
     actions: Vec<ActionDefinition>,
 }
@@ -43,6 +45,15 @@ fn shared_catalog() -> &'static SharedCatalog {
     CATALOG.get_or_init(|| {
         serde_json::from_str(SHARED_CATALOG).expect("content/settings/input-actions.json parses")
     })
+}
+
+pub(crate) fn retired_sector(id: &str) -> bool {
+    let catalog = shared_catalog();
+    catalog
+        .retired_bindings
+        .iter()
+        .chain(&catalog.retired_sectors)
+        .any(|retired| retired == id)
 }
 
 /// The catalog version stored with each portable binding profile, shared with the browser.
@@ -129,8 +140,15 @@ pub fn load(directory: &Path, character: &str) -> Result<Profile, String> {
         }
         Err(error) => return Err(error.to_string()),
     };
-    let configuration: PortableConfigurationV1 =
+    let mut configuration: PortableConfigurationV1 =
         serde_json::from_str(&json).map_err(|error| error.to_string())?;
+    // Companion control is automatic. Keep unrelated remaps in older profiles.
+    configuration.patches.retain(|patch| {
+        let (PortableBindingPatch::Add { action_id, .. }
+        | PortableBindingPatch::Remove { action_id, .. }
+        | PortableBindingPatch::Replace { action_id, .. }) = patch;
+        !shared_catalog().retired_bindings.contains(action_id)
+    });
     let report = resolve_portable_configuration(
         &configuration,
         &action_registry(),
@@ -288,5 +306,34 @@ mod tests {
         controls.sort_unstable();
         ids.sort_unstable();
         assert_eq!(controls, ids, "every shared action is a ControlAction");
+    }
+
+    #[test]
+    fn a_profile_with_a_retired_companion_binding_keeps_its_other_remaps() {
+        use input_bindings_core::PORTABLE_CONFIGURATION_SCHEMA_VERSION;
+        let remove = |action: &str, binding: &str| PortableBindingPatch::Remove {
+            action_id: action.into(),
+            binding_id: binding.into(),
+        };
+        let saved = PortableConfigurationV1 {
+            schema_version: PORTABLE_CONFIGURATION_SCHEMA_VERSION,
+            registry_version: 1,
+            profile_id: "character:a".into(),
+            preset_id: None,
+            patches: vec![
+                remove("minions.attack", "minions.attack.0"),
+                remove("ui.closePanel", "ui.closePanel.pad0"),
+            ],
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = profile_path(dir.path(), "a").unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+        assert_eq!(
+            load(dir.path(), "a").unwrap().patches,
+            [BindingPatch::Remove {
+                binding_id: "ui.closePanel.pad0".into()
+            }]
+        );
     }
 }

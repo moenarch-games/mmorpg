@@ -9,7 +9,7 @@ import {
 
 /**
  * What the panel's picker arms a fighter with under the fresh rules (#1908): the catalog items that have a fight weapon,
- * the shields and the ten shortcut kits (`sandboxFightItems()`). A fighter fights with what it has equipped, so the
+ * the shields and the shortcut kits (`sandboxFightItems()`). A fighter fights with what it has equipped, so the
  * picker chooses items; the fight carries them.
  */
 export type SandboxWeapons = {
@@ -21,17 +21,9 @@ export type SandboxWeapons = {
 /** The skill a bot fights with until another is picked. */
 const DEFAULT_SKILL = "average";
 
-/**
- * `fight` as the panel sets it: the items in the trainee's and its partner's hands are the fight's own (#1908) and
- * stay under either rules, so spawning, clearing or resetting never takes a picked weapon away; a fight by the earlier
- * rules has no bot (#1906), for the trainee or its partner, since only the fresh rules have them.
- */
+/** Import equipment, skills and opponents into a live fight. Recordings bypass the panel. */
 export function fightToSet(fight: SandboxFight): SandboxFight {
-  if (fight.fresh) { return fight; }
-  const { bot: _bot, authored: _authored, partner, ...rest } = fight;
-  if (!partner) { return { ...rest, partner }; }
-  const { skill: _skill, ...plain } = partner;
-  return { ...rest, partner: plain };
+  return { ...fight, fresh: true, authored: true };
 }
 
 /** `fight` with shortcut kit `kit`'s items in the trainee's hands (#1908): its main-hand item, and its shield or an empty off hand. */
@@ -81,15 +73,10 @@ export class SandboxPanel {
   readonly #status = node("p", { className: "sandbox-status" });
   readonly #sticks = node("input", { type: "checkbox", checked: true });
   readonly #hits = node("input", { type: "checkbox", checked: true });
-  /** Whether the fight plays by the fresh fighting rules (#1896). */
-  readonly #fresh = node("input", { type: "checkbox" });
-  /** The fresh rules are offered on once per visit, so the first fight is the new one. */
-  #freshOffered = false;
   /**
    * The items the viewer's fighter fights with under the fresh rules (#1908): a catalog weapon that has fight moves, and
    * a shield or none beside it. Picking one sets the fight, which starts it again with the item equipped.
    */
-  readonly #authored = node("input", { type: "checkbox", name: "authored" });
   readonly #weapon = node("select", { name: "weapon", disabled: true });
   readonly #shield = node("select", { name: "shield", disabled: true });
   readonly #template = node("select", { name: "template" });
@@ -151,23 +138,16 @@ export class SandboxPanel {
         "Grey boxes are only the bounds of the items the full model carries, where it carries them: not hit geometry. ",
         "Under the new rules the same joints drive the dressed character and the stick figure. The weapon follows its strike line."),
       label("Hit marks", this.#hits),
-      label("New fighting rules", this.#fresh),
-      label("Original sword and wolf animations", this.#authored),
       // A fighter fights with what it has equipped (#1908): the picker equips catalog items for the fight.
       label("Weapon", this.#weapon),
       label("Shield", this.#shield),
       label("A bot plays my fighter", this.#bot),
       label("Its skill", this.#botSkill),
-      // The fresh rules' controls (#1896, #1904): what the keys do while the box is ticked.
       node("p", { className: "sandbox-legend" },
-        "New rules: left mouse is the weapon's chain (hold to keep chaining), right mouse charges, Shift rolls, Space jumps ",
-        "and R F E Q are the class abilities. You fight with the items you have equipped: the pickers above, or 1–9 and 0, ",
-        "equip a weapon and start the fight again; hands without a weapon that has moves cannot attack. Nothing is ",
-        "selected; hold a placed ability's key to show its ring, release to cast, right mouse calls it off. Warden, Ranger ",
-        "and Arcanist have kits so far."));
-    this.#authored.addEventListener("change", () => this.#act(() =>
-      this.#setFight({ ...this.#requireHost().state().fight, authored: this.#authored.checked })));
-    this.#fresh.addEventListener("change", () => this.#act(() => this.#setFight({ ...this.#requireHost().state().fight, fresh: this.#fresh.checked })));
+        "Hold left mouse to chain attacks or right mouse to charge. Shift rolls and Space jumps. ",
+        "Use R, F, E and Q for class abilities. Hold a ground ability to aim, release to cast or right-click to cancel. ",
+        "Choose equipment above or press 1–9 or 0 to switch kits. Empty hands use fists. ",
+        "Companions attack the last creature you hit and defend you when it falls or escapes."));
     const setBot = () => this.#act(() => {
       const { bot: _, ...fight } = this.#requireHost().state().fight;
       this.#setFight(this.#bot.checked ? { ...fight, bot: this.#botSkill.value || DEFAULT_SKILL } : fight);
@@ -214,7 +194,7 @@ export class SandboxPanel {
    */
   arm(kit: number): void {
     const items = this.fight?.items().kits[kit];
-    if (!items || !this.#host || this.#host.state().fight.fresh !== true) { return; }
+    if (!items || !this.#host || this.#root.hidden) { return; }
     this.#act(() => this.#setFight(withKit(this.#requireHost().state().fight, items)));
   }
 
@@ -223,16 +203,12 @@ export class SandboxPanel {
     return !this.#root.hidden && this.#sticks.checked;
   }
 
-  /**
-   * Shows the panel while `projection` stands in a page-hosted sandbox (`sandboxZone`), else hides it. With `offerFresh`
-   * (the player's own world, not a review scenario) the first fight of a visit plays by the fresh fighting rules (#1896).
-   */
-  update(projection: ProjectionView | null, host: SandboxHost | null, sandboxZone: number, catalog: ContentCatalog | null, offerFresh = false): void {
+  update(projection: ProjectionView | null, host: SandboxHost | null, sandboxZone: number, catalog: ContentCatalog | null): void {
     const shown = projection !== null && host !== null && projection.zoneId === sandboxZone;
+    const entering = shown && this.#root.hidden;
     this.#root.hidden = !shown;
     this.#host = shown ? host : null;
     if (!shown) {
-      this.#freshOffered = false;
       return;
     }
     if (catalog && catalog !== this.#catalog) {
@@ -244,19 +220,8 @@ export class SandboxPanel {
       this.#partnerOffHand.replaceChildren(node("option", { value: "" }, "gear's own"), node("option", { value: "0" }, "nothing"), ...held("offHand"));
     }
     this.#fillTemplates(this.templates);
-    let state = host.state();
-    // The first fight of a visit plays by the fresh rules; the box turns them off.
-    if (!this.#freshOffered) {
-      this.#freshOffered = true;
-      this.#sticks.checked = !offerFresh && !state.fight.fresh;
-      if (offerFresh && !state.fight.fresh) {
-        host.setFight({ ...state.fight, fresh: true });
-        state = host.state();
-      }
-    }
-    this.#fresh.checked = state.fight.fresh === true;
-    this.#authored.disabled = !this.#fresh.checked;
-    this.#authored.checked = state.fight.authored === true;
+    const state = host.state();
+    if (entering) { this.#sticks.checked = false; }
     this.#showWeapon(state.fight);
     this.#showBots(state.fight);
     const key = JSON.stringify(state.fight);
@@ -308,7 +273,6 @@ export class SandboxPanel {
         gear: this.#partnerGear.value as SandboxGear,
         ...(this.#partnerMainHand.value ? { mainHand: Number(this.#partnerMainHand.value) } : {}),
         ...(this.#partnerOffHand.value ? { offHand: Number(this.#partnerOffHand.value) } : {}),
-        // Only a fight by the new rules has a bot's skill; `#setFight` drops it from any other.
         ...(this.#partnerSkill.value ? { skill: this.#partnerSkill.value } : {}),
         behaviour: this.#behaviour.value as SandboxBehaviour,
         distance: Math.round(Number(this.#partnerDistance.value) * 100), bearing: Number(this.#partnerBearing.value),
@@ -317,7 +281,7 @@ export class SandboxPanel {
   }
 
   /**
-   * The bots' controls (#1906): the partner's skill and the viewer's own bot, on only in a fight by the fresh rules, the
+   * The bots' controls (#1906): the partner's skill and the viewer's own bot, the
    * box and its skill as the zone's fight has them.
    */
   #showBots(fight: SandboxFight): void {
@@ -329,16 +293,15 @@ export class SandboxPanel {
         select.value = skills.includes(DEFAULT_SKILL) ? DEFAULT_SKILL : skills[0] ?? "";
       }
     }
-    const fresh = fight.fresh === true && skills.length > 0;
-    for (const control of [this.#bot, this.#botSkill, this.#partnerSkill]) { control.disabled = !fresh; }
-    this.#bot.checked = fresh && fight.bot !== undefined;
+    const available = skills.length > 0;
+    for (const control of [this.#bot, this.#botSkill, this.#partnerSkill]) { control.disabled = !available; }
+    this.#bot.checked = available && fight.bot !== undefined;
     if (typeof fight.bot === "string" && document.activeElement !== this.#botSkill) { this.#botSkill.value = fight.bot; }
   }
 
   /**
    * The pickers (#1908): every catalog item that has a fight weapon, with the key of the shortcut kit it is the weapon
-   * of, and the shields; each shows what the fight names for that hand, "as I entered" when it names nothing. Off outside
-   * the fresh rules. The shield picker is off beside a weapon that takes none.
+   * of, and the shields; each shows what the fight names for that hand, "as I entered" when it names nothing. The shield picker is off beside a weapon that takes none.
    */
   #showWeapon(fight: SandboxFight): void {
     const items = this.fight?.items();
@@ -352,17 +315,16 @@ export class SandboxPanel {
       this.#shield.replaceChildren(node("option", { value: "" }, "as I entered"), node("option", { value: "0" }, "none"),
         ...items.shields.map((item) => node("option", { value: String(item.id) }, item.name)));
     }
-    const fresh = fight.fresh === true && items !== undefined;
-    this.#weapon.disabled = !fresh;
+    this.#weapon.disabled = !items;
     const held = items?.weapons.find((item) => item.id === fight.mainHand);
-    this.#shield.disabled = !fresh || fight.mainHand === 0 || (held !== undefined && !held.takesShield);
+    this.#shield.disabled = !items || fight.mainHand === 0 || (held !== undefined && !held.takesShield);
     if (document.activeElement !== this.#weapon) { this.#weapon.value = fight.mainHand === undefined ? "" : String(fight.mainHand); }
     if (document.activeElement !== this.#shield) { this.#shield.value = fight.offHand === undefined ? "" : String(fight.offHand); }
   }
 
   /**
    * Sets the fight, which starts it again. The items in the fighters' hands are the fight's own (#1908), so spawning,
-   * clearing or resetting never takes a picked weapon away; a fight by the earlier rules has no bot or bot skill (#1906).
+   * clearing or resetting never takes a picked weapon away.
    */
   #setFight(fight: SandboxFight): void {
     this.#requireHost().setFight(fightToSet(fight));

@@ -454,6 +454,56 @@ fn a_stun_ends_the_move_and_a_dead_fighter_presses_nothing() {
     assert_eq!(standing[figure::channel::TUMBLE], 0.0);
 }
 
+/// The frame of the sampled sword a fighter shows.
+fn frame(host: &Host) -> Option<u16> {
+    Some(host.fighter.clip_sample(&host.kit)?.frame)
+}
+
+/// The sampled strikes follow the look as the posed ones do: what the zone sweeps, what is drawn
+/// and what is projected lean together, about the hips, over feet that stay planted.
+#[test]
+fn a_sampled_strike_leans_after_the_look() {
+    let mut kit = host::rules().kit("sword", "warden", true).unwrap();
+    sim_fight::clip::equip_sword(&mut kit);
+    let mut level = Host::new(kit.clone());
+    let mut low = Host::new(kit.clone());
+    for host in [&mut level, &mut low] {
+        host.step(&[Press::BasicDown]);
+    }
+    low.fighter.set_dip(45.0);
+    let mut reached = [f32::INFINITY; 2];
+    for tick in 1..20 {
+        let [plain, leaning] = [&level, &low].map(|host| host.fighter.parts(&kit, &host.stand()));
+        assert_eq!(leaning.capsules[7].b, plain.capsules[7].b, "the feet stay");
+        for (reached, parts) in reached.iter_mut().zip([&plain, &leaning]) {
+            *reached = reached.min(parts.weapon[1][1]);
+        }
+        let sample = low.fighter.clip_sample(&kit).unwrap();
+        let drawn = sim_fight::clip::frame_parts(sample, &low.stand(), &kit.weapon.gear).unwrap();
+        assert!(apart(drawn.weapon[1], leaning.weapon[1]) < 0.002, "{tick}");
+        // The hand's drawn turn carries the blade along the line that strikes.
+        let [x, y, z, w] = sim_fight::clip::turns(sample).unwrap()[8];
+        let blade = [
+            2.0 * (x * y - w * z),
+            1.0 - 2.0 * (x * x + z * z),
+            2.0 * (y * z + w * x),
+        ];
+        let line: [f32; 3] = std::array::from_fn(|i| leaning.weapon[1][i] - leaning.hand[i]);
+        let long = line.iter().map(|v| v * v).sum::<f32>().sqrt();
+        let stand = low.stand();
+        assert!(
+            apart(stand.direction(blade), line.map(|v| v / long)) < 0.02,
+            "{tick}: {blade:?} {line:?}"
+        );
+        level.step(&[]);
+        low.step(&[]);
+    }
+    assert!(
+        reached[1] < reached[0] - 0.3,
+        "the tip comes down to low bodies: {reached:?}"
+    );
+}
+
 #[test]
 fn authored_sword_plays_one_take_and_tapping_exits_into_recovery() {
     let mut kit = host::rules().kit("sword", "warden", true).unwrap();
@@ -461,7 +511,7 @@ fn authored_sword_plays_one_take_and_tapping_exits_into_recovery() {
     let mut held = Host::new(kit.clone());
     held.step(&[Press::BasicDown]);
     for tick in 1..180 {
-        assert_eq!(held.fighter.clip_frame(&kit), Some(tick));
+        assert_eq!(frame(&held), Some(tick));
         let parts = held.fighter.parts(&kit, &held.stand());
         let swept = held
             .fighter
@@ -483,11 +533,11 @@ fn authored_sword_plays_one_take_and_tapping_exits_into_recovery() {
     for _ in 1..27 {
         tap.step(&[]);
     }
-    assert_eq!(tap.fighter.clip_frame(&tap.kit), Some(182));
+    assert_eq!(frame(&tap), Some(182));
     for _ in 27..85 {
         tap.step(&[]);
     }
-    assert_eq!(tap.fighter.clip_frame(&tap.kit), Some(0));
+    assert_eq!(frame(&tap), Some(0));
     assert_eq!(begun(&tap).len(), 1);
 }
 

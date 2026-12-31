@@ -88,13 +88,13 @@ position = [-1345, 105, 1250]
 kind = "position"
 bot = "alice"
 tick = 50
-position = [-1069, 214, 1266]
+position = [-1054, 214, 1252]
 
 [[expect]]
 kind = "position"
 bot = "alice"
 tick = 88
-position = [-986, 90, 1354]
+position = [-742, 90, 1279]
 
 [[expect]]
 kind = "area"

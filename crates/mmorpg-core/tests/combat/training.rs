@@ -1,12 +1,24 @@
 //! Two ordinary Greyhaven characters use the permanent yard through queued inputs.
 use mmorpg_core::ability::ids;
-use mmorpg_core::training::{Control, Dummy, Journal, Outcome, Range, ResourceClock, Session};
+use mmorpg_core::training::{Control, Dummy, Journal, Range, ResourceClock, Session};
 use mmorpg_core::{
-    CharacterId, EntityRef, ErrorCode, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
+    CharacterId, EntityRef, ErrorCode, FightAim, FightInput, ZoneCommand, ZoneEvent, ZoneId,
+    ZoneSimulation, ZoneSnapshot,
 };
 use mmorpg_greyhaven::greyhaven_vale;
 
 const WEST: u16 = 49_152;
+/// The Arcanist's slots of Frost Breath and Fire Blast (`content/fight/classes/arcanist.json`).
+const FROST_BREATH: u8 = 0;
+const FIRE_BLAST: u8 = 1;
+
+/// Class slot `slot` along `yaw`, level.
+fn slot(slot: u8, yaw: u16) -> ZoneCommand {
+    ZoneCommand::Fight {
+        input: FightInput::Ability(slot),
+        aim: FightAim { yaw, pitch: 0 },
+    }
+}
 
 /// Greyhaven Outpost's practice dummies (`content/greyhaven/practice-yard.json`).
 fn dummies() -> [Dummy; 3] {
@@ -107,17 +119,26 @@ fn offensive_abilities_and_basic_strikes_use_the_three_actual_bodies_and_private
     local
         .submit(ZoneCommand::Training(Control::RefillResource))
         .unwrap();
-    local
-        .submit(ZoneCommand::UseAbility {
-            ability: ids::FROST_NOVA.get(),
-            target: None,
-            facing: Some(WEST),
-        })
-        .unwrap();
-    ticks(&mut zone, 1);
     let mut private = zone.snapshot_for_player(1).unwrap();
-    local.present(&mut private, true).unwrap();
-    let cast = private.viewer.training.as_ref().unwrap();
+    let play = |local: &mut Range, zone: &mut ZoneSimulation, private: &mut ZoneSnapshot| {
+        for _ in 0..2 * mmorpg_core::TICK_HZ {
+            ticks(zone, 1);
+            *private = zone.snapshot_for_player(1).unwrap();
+            local.present(private, true).unwrap();
+        }
+    };
+    // Frost Breath at each of the three in turn, the bar refilled between them.
+    for dummy in dummies() {
+        local
+            .submit(ZoneCommand::Training(Control::RefillResource))
+            .unwrap();
+        let [x, _, z] = zone.snapshot_for_player(1).unwrap().entities[0].position;
+        let [dx, dz] = [dummy.position[0] - x, dummy.position[1] - z];
+        let yaw = mmorpg_core::trig::yaw_from_vector(dx, dz).unwrap();
+        local.submit(slot(FROST_BREATH, yaw)).unwrap();
+        play(&mut local, &mut zone, &mut private);
+    }
+    let cast = private.viewer.training.clone().unwrap();
     assert_eq!(cast.hits, 3, "{cast:?}");
     assert_eq!(
         cast.log
@@ -129,13 +150,15 @@ fn offensive_abilities_and_basic_strikes_use_the_three_actual_bodies_and_private
     assert!(
         cast.log
             .iter()
-            .all(|a| a.ability == ids::FROST_NOVA.get() && a.damage > 0)
+            .all(|a| a.ability == ids::FROST_BREATH.get() && a.damage > 0)
     );
     assert_eq!(
         cast.log.iter().map(|a| u64::from(a.damage)).sum::<u64>(),
         cast.total
     );
-    assert_eq!(u64::from(cast.rolling), cast.total);
+    // The rolling sum forgets the first of the three blows by the last.
+    let rolling = u64::from(cast.rolling);
+    assert!((1..=cast.total).contains(&rolling), "{cast:?}");
     let mut independent = zone.snapshot_for_player(2).unwrap();
     other.present(&mut independent, true).unwrap();
     assert_eq!(independent.viewer.training.unwrap().hits, 0);
@@ -146,31 +169,16 @@ fn offensive_abilities_and_basic_strikes_use_the_three_actual_bodies_and_private
             .any(|e| matches!(e, ZoneEvent::DamageDealt { .. }))
     );
 
-    let selected = EntityRef::Creature(dummies()[1].id);
-    local
-        .submit(ZoneCommand::SelectTarget(Some(selected)))
-        .unwrap();
-    local
-        .submit(ZoneCommand::Swing {
-            facing: 16_384,
-            aim: Some(0),
-        })
-        .unwrap();
-    for _ in 0..80 {
-        ticks(&mut zone, 1);
-        private = zone.snapshot_for_player(1).unwrap();
-        local.present(&mut private, true).unwrap();
+    // A basic attack aimed away from the dummies hits none of them.
+    for input in [FightInput::Basic, FightInput::BasicUp] {
+        let aim = FightAim {
+            yaw: 16_384,
+            pitch: 0,
+        };
+        local.submit(ZoneCommand::Fight { input, aim }).unwrap();
     }
-    assert!(
-        private
-            .viewer
-            .training
-            .as_ref()
-            .unwrap()
-            .log
-            .iter()
-            .any(|hit| { hit.dummy == 1 && hit.ability == 0 && hit.outcome == Outcome::Miss })
-    );
+    play(&mut local, &mut zone, &mut private);
+    assert_eq!(private.viewer.training.as_ref().unwrap().hits, cast.hits);
     local
         .submit(ZoneCommand::Training(Control::ResetCooldowns))
         .unwrap();
@@ -222,10 +230,10 @@ fn a_shot_through_each_dummys_torso_hits_but_its_outstretched_arm_does_not() {
     let training = practice([2, 0]);
     let content = training.content().clone();
     let state = training.snapshot().unwrap();
-    for (index, (dummy, sleeve_offset)) in dummies().iter().zip([40., 75., -55.]).enumerate() {
+    for (index, (dummy, sleeve_offset)) in dummies().iter().zip([65., 100., -80.]).enumerate() {
         let aim = |offset: f32| {
             let mut placed = state.clone();
-            // Straight west, close enough that a sleeve shot is outside the 15-degree centre aim.
+            // Straight west, close enough that a sleeve shot is outside the magnet's aim help.
             placed.players[0].position = [-490., 90., dummy.position[1] as f32 + offset];
             let mut zone = ZoneSimulation::from_snapshot(placed, content.clone()).unwrap();
             let mut view = zone.snapshot_for_player(1).unwrap();
@@ -233,19 +241,20 @@ fn a_shot_through_each_dummys_torso_hits_but_its_outstretched_arm_does_not() {
             range
                 .submit(ZoneCommand::Training(Control::RefillResource))
                 .unwrap();
-            range
-                .submit(ZoneCommand::UseAbility {
-                    ability: ids::FIREBOLT.get(),
-                    target: None,
-                    facing: Some(WEST),
-                })
-                .unwrap();
+            // One tap of the wand's basic attack, whose magnet reaches only 5 degrees aside.
+            let west = FightAim {
+                yaw: WEST,
+                pitch: 0,
+            };
+            for command in west.basic_attack() {
+                range.submit(command).unwrap();
+            }
             let mut fired = false;
             for _ in 0..usize::from(mmorpg_core::TICK_HZ) * 3 {
                 zone.advance_tick().unwrap();
                 view = zone.snapshot_for_player(1).unwrap();
                 range.present(&mut view, true).unwrap();
-                fired |= view.events.iter().any(|event| matches!(event, ZoneEvent::AbilityUsed { ability, .. } if *ability == ids::FIREBOLT));
+                fired |= !view.projectiles.is_empty();
             }
             assert!(fired);
             view.viewer.training.unwrap()
@@ -281,28 +290,37 @@ fn the_host_refuses_training_resets_and_forged_dummy_targets_before_paying_or_re
     let mut control = ZoneSimulation::from_snapshot(record.clone(), content.clone()).unwrap();
     let mut host = ZoneSimulation::from_snapshot(record, content).unwrap();
     let target = EntityRef::Creature(dummies()[1].id);
-    for command in [
-        ZoneCommand::Training(Control::ResetCooldowns),
-        ZoneCommand::Training(Control::RefillResource),
-        ZoneCommand::SelectTarget(Some(target)),
-        ZoneCommand::UseAbility {
-            ability: ids::FIREBOLT.get(),
-            target: Some(target),
-            facing: Some(WEST),
-        },
+    let earlier = ZoneCommand::UseAbility {
+        ability: ids::FIREBOLT.get(),
+        target: Some(target),
+        facing: Some(WEST),
+    };
+    for (command, refusal) in [
+        (
+            ZoneCommand::Training(Control::ResetCooldowns),
+            ErrorCode::NotAttackable,
+        ),
+        (
+            ZoneCommand::Training(Control::RefillResource),
+            ErrorCode::NotAttackable,
+        ),
+        // No enemy is selected and no earlier ability used under the fresh rules.
+        (ZoneCommand::SelectTarget(Some(target)), ErrorCode::NotReady),
+        (earlier, ErrorCode::NotReady),
     ] {
         send(&mut host, 1, command);
         ticks(&mut control, 1);
         let refused = host.snapshot_for_player(1).unwrap();
         let ordinary = control.snapshot_for_player(1).unwrap();
         assert_eq!(refused.viewer, ordinary.viewer);
-        assert!(refused.events.iter().any(|e| matches!(
-            e,
-            ZoneEvent::Error {
-                code: ErrorCode::NotAttackable,
-                ..
-            }
-        )));
+        assert!(
+            refused
+                .events
+                .iter()
+                .any(|e| matches!(e, ZoneEvent::Error { code, .. } if *code == refusal)),
+            "{command:?}: {:?}",
+            refused.events
+        );
         assert!(refused.projectiles.is_empty());
     }
     let forged_death = host.current_tick();
@@ -328,29 +346,44 @@ fn the_host_refuses_training_resets_and_forged_dummy_targets_before_paying_or_re
         }
     )));
 
-    let crate_target = EntityRef::Creature(mmorpg_core::CreatureId::new(901));
-    send(&mut host, 1, ZoneCommand::SelectTarget(Some(crate_target)));
-    send(
-        &mut host,
-        1,
-        ZoneCommand::UseAbility {
-            ability: ids::FIREBOLT.get(),
-            target: None,
-            facing: None,
+    // A slot the bar cannot pay is refused unpaid, and a basic attack aimed at a dummy on the
+    // host itself goes through it: practice is private.
+    let bar = |zone: &ZoneSimulation| {
+        let view = zone.snapshot_for_player(1).unwrap();
+        view.viewer.resource.unwrap().value
+    };
+    assert!(bar(&host) < 30);
+    let aim = |input| ZoneCommand::Fight {
+        input,
+        aim: FightAim {
+            yaw: WEST,
+            pitch: 0,
         },
-    );
-    let view = host.snapshot_for_player(1).unwrap();
-    assert_eq!(view.viewer.target, Some(crate_target));
-    assert!(view.viewer.global_cooldown > 0);
-    assert_eq!(view.viewer.resource.unwrap().value, 5);
-    assert_eq!(view.viewer.cast, None);
-    assert!(view.events.iter().any(|e| matches!(
+    };
+    send(&mut host, 1, slot(FIRE_BLAST, WEST));
+    let refused = host.snapshot_for_player(1).unwrap();
+    assert!(refused.events.iter().any(|e| matches!(
         e,
         ZoneEvent::Error {
-            code: ErrorCode::NotReady,
+            code: ErrorCode::NotEnoughResource,
             ..
         }
     )));
+    send(&mut host, 1, aim(FightInput::Basic));
+    send(&mut host, 1, aim(FightInput::BasicUp));
+    let mut loosed = false;
+    for _ in 0..2 * mmorpg_core::TICK_HZ {
+        ticks(&mut host, 1);
+        let view = host.snapshot_for_player(1).unwrap();
+        loosed |= !view.projectiles.is_empty();
+        assert!(
+            !view
+                .events
+                .iter()
+                .any(|e| matches!(e, ZoneEvent::DamageDealt { .. }))
+        );
+    }
+    assert!(loosed, "the wand's bolt flew");
 }
 
 #[test]

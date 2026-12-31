@@ -9,6 +9,39 @@ const STRIDE: usize = (1 + 16 * 3 + 6 + 18 * 4) * 4;
 /// The same bytes identify the sandbox rules and supply both the body and its joint turns.
 pub const SWORD: &[u8; STRIDE * 303] = include_bytes!("../../../content/fight/sword-combo.bin");
 
+/// The part of the body a strike leans: everything above the hips, as `figure::solve` leans it.
+/// The anchors of a sample by index (head, crown, shoulders and both arms), and its joints.
+const LEANING_POINTS: core::ops::Range<usize> = 0..10;
+const HIPS: usize = 2;
+const LEANING_JOINTS: core::ops::Range<usize> = 0..12;
+
+/// One sampled pose: a frame of the take and how far the body leans into the strike from it.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct Sample {
+    pub frame: u16,
+    /// Forward and down, in sixteenths of a degree.
+    pub lean: i16,
+}
+
+impl Sample {
+    #[must_use]
+    pub(crate) fn new(frame: u16, degrees: f32) -> Self {
+        #[allow(clippy::cast_possible_truncation)]
+        let lean = libm::roundf(degrees * 16.0) as i16;
+        Self { frame, lean }
+    }
+
+    fn degrees(self) -> f32 {
+        f32::from(self.lean) / 16.0
+    }
+
+    /// A frame of the take, leaning no further than a strike can.
+    #[must_use]
+    pub const fn is_valid(self) -> bool {
+        (self.frame as usize) < SWORD.len() / STRIDE && self.lean.unsigned_abs() <= 90 * 16
+    }
+}
+
 /// A stretch of the continuous combo and the exit to use if no next attack is requested.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Clip {
@@ -34,45 +67,75 @@ impl Clip {
         value(self.frame(tick + 1), 0) - value(self.frame(tick), 0)
     }
 
-    pub(crate) fn parts(self, tick: u16, fraction: f32, stand: &Stand, gear: &Gear) -> Parts {
-        let a = self.frame(tick);
-        let b = self.frame(tick + 1);
-        let vector = |index: usize| -> V {
-            let from = triple(a, index);
-            add(from, scaled(sub(triple(b, index), from), fraction))
-        };
-        let point = |index| scaled(vector(index), 1.0 / figure::REFERENCE_HEIGHT);
-        let bones = [
-            (0, 1),
-            (2, 3),
-            (4, 5),
-            (5, 6),
-            (7, 8),
-            (8, 9),
-            (10, 11),
-            (11, 12),
-            (13, 14),
-            (14, 15),
-        ];
-        let skeleton = figure::Skeleton {
-            bones: std::array::from_fn(|i| figure::Capsule {
-                a: point(bones[i].0),
-                b: point(bones[i].1),
-                r: figure::RADII[i],
-            }),
-            hands: [point(6), point(9)],
-            elbows: [point(5), point(8)],
-            weapon: figure::unit(vector(16)),
-            face: figure::unit(vector(17)),
-            off_weapon: [0.; 3],
-            stave: [0.; 3],
-        };
-        let mut parts = figure::equipped(&skeleton, stand, gear);
-        if let Some(shield) = &mut parts.shield {
-            shield.centre = parts.off;
-        }
-        parts
+    /// The body `fraction` of the way from `tick` to the next, leaning `lean` degrees.
+    pub(crate) fn parts(
+        self,
+        tick: u16,
+        fraction: f32,
+        lean: f32,
+        stand: &Stand,
+        gear: &Gear,
+    ) -> Parts {
+        let frames = [self.frame(tick), self.frame(tick + 1)];
+        interpolate(frames, fraction, lean, stand, gear)
     }
+}
+
+/// Place the joints of a projected sample using exactly the strike solver's joint layout.
+#[must_use]
+pub fn frame_parts(sample: Sample, stand: &Stand, gear: &Gear) -> Option<Parts> {
+    let frames = [sample.frame; 2];
+    sample
+        .is_valid()
+        .then(|| interpolate(frames, 0., sample.degrees(), stand, gear))
+}
+
+fn interpolate([a, b]: [u16; 2], fraction: f32, lean: f32, stand: &Stand, gear: &Gear) -> Parts {
+    let sampled = |index: usize| -> V {
+        let from = triple(a, index);
+        add(from, scaled(sub(triple(b, index), from), fraction))
+    };
+    let hips = sampled(HIPS);
+    // A direction leans as the body does; a point leans about the hips.
+    let vector = |index: usize| figure::raised(sampled(index), -lean);
+    let point = |index: usize| {
+        let at = if LEANING_POINTS.contains(&index) {
+            add(hips, figure::raised(sub(sampled(index), hips), -lean))
+        } else {
+            sampled(index)
+        };
+        scaled(at, 1.0 / figure::REFERENCE_HEIGHT)
+    };
+    let bones = [
+        (0, 1),
+        (2, 3),
+        (4, 5),
+        (5, 6),
+        (7, 8),
+        (8, 9),
+        (10, 11),
+        (11, 12),
+        (13, 14),
+        (14, 15),
+    ];
+    let skeleton = figure::Skeleton {
+        bones: std::array::from_fn(|i| figure::Capsule {
+            a: point(bones[i].0),
+            b: point(bones[i].1),
+            r: figure::RADII[i],
+        }),
+        hands: [point(6), point(9)],
+        elbows: [point(5), point(8)],
+        weapon: figure::unit(vector(16)),
+        face: figure::unit(vector(17)),
+        off_weapon: [0.; 3],
+        stave: [0.; 3],
+    };
+    let mut parts = figure::equipped(&skeleton, stand, gear);
+    if let Some(shield) = &mut parts.shield {
+        shield.centre = parts.off;
+    }
+    parts
 }
 
 fn value(frame: u16, index: usize) -> f32 {
@@ -86,9 +149,21 @@ fn triple(frame: u16, index: usize) -> V {
 
 /// Bind-relative rotations before facing, with absolute socket rotations for the hands.
 #[must_use]
-pub fn turns(frame: u16) -> Option<[[f32; 4]; 18]> {
-    (usize::from(frame) < SWORD.len() / STRIDE)
-        .then(|| std::array::from_fn(|i| std::array::from_fn(|j| value(frame, 55 + i * 4 + j))))
+pub fn turns(sample: Sample) -> Option<[[f32; 4]; 18]> {
+    // Leaning turns a joint about the body's own left, after its sampled turn.
+    let half = sample.degrees().to_radians() * 0.5;
+    let (s, c) = (libm::sinf(half), libm::cosf(half));
+    sample.is_valid().then(|| {
+        std::array::from_fn(|joint| {
+            let [x, y, z, w] =
+                std::array::from_fn(|axis| value(sample.frame, 55 + joint * 4 + axis));
+            if LEANING_JOINTS.contains(&joint) {
+                [c * x + s * w, c * y - s * z, c * z + s * y, c * w - s * x]
+            } else {
+                [x, y, z, w]
+            }
+        })
+    })
 }
 
 /// Keep the weapon's damage, tokens, class slots and input semantics. Each basic starts
@@ -137,9 +212,10 @@ impl crate::Fighter {
         Some((kit.weapon.chain.first()?.motion.clip?, 0))
     }
 
-    /// The frame the model takes its joint rotations from, including a released attack's exit.
+    /// The sample the model takes its joint rotations from, including a released attack's exit.
     #[must_use]
-    pub fn clip_frame(&self, kit: &crate::Kit) -> Option<u16> {
-        self.clip(kit).map(|(clip, tick)| clip.frame(tick))
+    pub fn clip_sample(&self, kit: &crate::Kit) -> Option<Sample> {
+        self.clip(kit)
+            .map(|(clip, tick)| Sample::new(clip.frame(tick), self.clip_lean(kit, f32::from(tick))))
     }
 }

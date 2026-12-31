@@ -4,9 +4,7 @@
 //! `mmorpg-core`.
 use std::{error::Error, sync::Arc};
 
-use mmorpg_core::{
-    CreatureLife, EntityRef, PLAYER_HALF_EXTENTS_UNITS, ZoneCommand, ZoneId, ZoneSimulation,
-};
+use mmorpg_core::{CreatureLife, PLAYER_HALF_EXTENTS_UNITS, ZoneCommand, ZoneId, ZoneSimulation};
 use mmorpg_greyhaven::greyhaven_vale;
 
 #[path = "fresh_player.rs"]
@@ -177,6 +175,13 @@ pub fn initial_zone(fixture: Fixture) -> Result<ZoneSimulation, Box<dyn Error>> 
             position
         };
         let mut player = fresh_player(u32::try_from(index)? + 1, u16::try_from(index)?, position);
+        if fixture.fighting {
+            // The Warden's starter weapon: bare fists pass over the farm's rats.
+            let mut slots = [None; mmorpg_core::EQUIPMENT_SLOTS];
+            slots[0] = Some(mmorpg_core::ItemId::new(62));
+            player.equipment = mmorpg_core::Equipment::from_slots(slots)
+                .map_err(|error| format!("the starter sword: {error:?}"))?;
+        }
         if fixture.crowded {
             player.combat.level = CROWD_LEVEL;
             player.combat.health = mmorpg_core::unit::player_max_health(CROWD_LEVEL);
@@ -197,51 +202,37 @@ pub fn commands(
     let state = zone.snapshot()?;
     for player in &state.players {
         let sequence = u32::try_from(tick)? * 4 + 1;
-        if tick.is_multiple_of(60) {
-            if player.combat.health == 0 {
-                zone.apply_command(player.player_id, sequence, ZoneCommand::ReleaseSpirit)?;
-                continue;
-            }
-            // A deterministic bot target policy over canonical fixture state.
-            // Core still decides visibility, attack validity, hits and damage.
-            let target = state
-                .creatures
-                .iter()
-                .zip(zone.content().creature_spawns())
-                // The bots fight creatures, not breakable props (#288).
-                .filter(|(creature, spawn)| {
-                    creature.life == CreatureLife::Alive
-                        && zone
-                            .content()
-                            .creature_template(spawn.template)
-                            .is_some_and(|template| template.prop().is_none())
-                })
-                .map(|(creature, _)| creature)
-                .min_by_key(|creature| {
-                    let (creature_at, player_at) = (
-                        mmorpg_core::physics::to_units(creature.position),
-                        mmorpg_core::physics::to_units(player.position),
-                    );
-                    let dx = i64::from(creature_at[0]) - i64::from(player_at[0]);
-                    let dz = i64::from(creature_at[2]) - i64::from(player_at[2]);
-                    (dx * dx + dz * dz, creature.creature_id)
-                })
-                .map(|creature| EntityRef::Creature(creature.creature_id));
-            zone.apply_command(
-                player.player_id,
-                sequence,
-                ZoneCommand::SelectTarget(target),
-            )?;
+        if tick.is_multiple_of(60) && player.combat.health == 0 {
+            zone.apply_command(player.player_id, sequence, ZoneCommand::ReleaseSpirit)?;
+            continue;
         }
-        // Each living bot swings at its selected creature whenever it stands in reach (#517).
-        let in_reach = player.combat.target.and_then(|target| {
-            let EntityRef::Creature(id) = target else {
-                return None;
-            };
-            let creature = state
-                .creatures
-                .iter()
-                .find(|creature| creature.creature_id == id)?;
+        // A deterministic bot target policy over canonical fixture state: the nearest creature,
+        // each tick, since no enemy is selected under the fresh rules.
+        // Core still decides visibility, attack validity, hits and damage.
+        let target = state
+            .creatures
+            .iter()
+            .zip(zone.content().creature_spawns())
+            // The bots fight creatures, not breakable props (#288).
+            .filter(|(creature, spawn)| {
+                creature.life == CreatureLife::Alive
+                    && zone
+                        .content()
+                        .creature_template(spawn.template)
+                        .is_some_and(|template| template.prop().is_none())
+            })
+            .map(|(creature, _)| creature)
+            .min_by_key(|creature| {
+                let (creature_at, player_at) = (
+                    mmorpg_core::physics::to_units(creature.position),
+                    mmorpg_core::physics::to_units(player.position),
+                );
+                let dx = i64::from(creature_at[0]) - i64::from(player_at[0]);
+                let dz = i64::from(creature_at[2]) - i64::from(player_at[2]);
+                (dx * dx + dz * dz, creature.creature_id)
+            });
+        // Each living bot strikes at that creature whenever it stands in reach (#517).
+        let in_reach = target.and_then(|creature| {
             let (creature_at, player_at) = (
                 mmorpg_core::physics::to_units(creature.position),
                 mmorpg_core::physics::to_units(player.position),
@@ -258,6 +249,8 @@ pub fn commands(
                         [creature_at[0], creature_at[2]],
                         fists.step_in_units(),
                     ),
+                    player_at,
+                    creature_at,
                 )
             })
         });
@@ -283,10 +276,10 @@ pub fn commands(
                 },
             )?;
         }
-        // A swing turns its bot, so none interrupts the scripted run north (ticks 30 to 35).
+        // A strike turns its bot, so none interrupts the scripted run north (ticks 30 to 35).
         // Beyond its fists' reach (#1249) it steps in, the last step turned aside so it ends
         // within reach rather than walking into the creature, and stops once there (#1391).
-        if let Some((facing, step_in)) =
+        if let Some((facing, step_in, player_at, creature_at)) =
             in_reach.filter(|_| player.combat.health > 0 && !(30..35).contains(&tick))
         {
             if let Some(toward) = step_in {
@@ -308,11 +301,11 @@ pub fn commands(
                         },
                     )?;
                 }
-                zone.apply_command(
-                    player.player_id,
-                    sequence + 3,
-                    ZoneCommand::Swing { facing, aim: None },
-                )?;
+                let aim =
+                    mmorpg_core::FightAim::between(player_at, creature_at).unwrap_or_default();
+                let input = mmorpg_core::FightInput::Basic;
+                let strike = ZoneCommand::Fight { input, aim };
+                zone.apply_command(player.player_id, sequence + 3, strike)?;
             }
         }
     }

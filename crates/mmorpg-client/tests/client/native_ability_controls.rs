@@ -105,19 +105,33 @@ fn native_defaults_are_the_shared_catalog() {
         "the native catalog validates: {:?}",
         report.diagnostics
     );
+    // The four slots' keys are the fresh rules' beside the digits of the earlier combat.
     let expected = SLOT_KEYS
         .iter()
-        .map(|&(key, slot)| (ControlAction::AbilitySlot(slot).id(), format!("{key:?}")))
+        .zip(["KeyR", "KeyF", "KeyE", "KeyQ"])
+        .map(|(&(key, slot), fight)| {
+            let id = ControlAction::AbilitySlot(slot).id();
+            (
+                id,
+                vec!["combat", "fight"],
+                vec![format!("{key:?}"), fight.to_owned()],
+            )
+        })
         .chain([
-            (ControlAction::Swing.id(), "KeyQ".to_owned()),
-            (ControlAction::DirectedStrike.id(), "KeyG".to_owned()),
+            (
+                ControlAction::Swing.id(),
+                vec!["combat"],
+                vec!["KeyQ".to_owned()],
+            ),
+            (
+                ControlAction::DirectedStrike.id(),
+                vec!["combat"],
+                vec!["KeyG".to_owned()],
+            ),
         ]);
-    for (id, key) in expected {
-        assert_eq!(
-            native_default(&registry, id),
-            (vec!["combat".to_owned()], vec![key]),
-            "{id}"
-        );
+    for (id, contexts, keys) in expected {
+        let contexts = contexts.into_iter().map(str::to_owned).collect();
+        assert_eq!(native_default(&registry, id), (contexts, keys), "{id}");
     }
 }
 

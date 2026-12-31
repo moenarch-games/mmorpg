@@ -1,6 +1,6 @@
 //! Native-vs-browser parity (#57, #1150). The local zone host plays scripted Greyhaven sessions
 //! and digests what they publish:
-//! - the sight session: an arcanist faces a crate and casts Firebolt in the open, whose missile
+//! - the sight session: an arcanist faces a crate and looses the wand in the open, whose bolt
 //!   strikes a crate, then again from behind the inn, whose missile the inn stops (#517); every
 //!   projection is digested;
 //! - the physical sessions of `parity-sessions.json` (#1150), which exercise the paths whose float
@@ -21,7 +21,9 @@ use std::collections::BTreeMap;
 
 use mmorpg_characters::{LeaseHolder, MemoryEntries};
 use mmorpg_core::rng::{FNV1A, fnv1a};
-use mmorpg_core::{Appearance, CharacterId, ClassChoice, PlayerClass, Sex, ZoneCommand, ZoneEvent};
+use mmorpg_core::{
+    Appearance, CharacterId, ClassChoice, FightAim, PlayerClass, Sex, ZoneCommand, ZoneEvent,
+};
 use mmorpg_greyhaven::greyhaven_vale::{inn, structures};
 use mmorpg_protocol::{decode_snapshot, encode_command};
 use mmorpg_wasm::host::{LOCAL_ZONE_ID, LocalZoneHost};
@@ -37,10 +39,8 @@ const MOVES: [(u64, i8, u16); 5] = [
     (285, 1, 28_672),
     (355, 0, 12_300),
 ];
-/// `(tick, prop)`: the nearer smithy crate first, then the one beside it.
-const TARGETS: [(u64, u32); 2] = [(4, 900), (357, 901)];
-const CASTS: [u64; 2] = [162, 359];
-const FIREBOLT: u32 = 9;
+/// The tick and heading of each tap of the wand: at the smithy crates, then at the inn.
+const SHOTS: [(u64, u16); 2] = [(162, 15_500), (359, 12_300)];
 const TICKS: u64 = 520;
 /// When set, the path this test writes the native digest to (16 hex digits and a newline).
 const DIGEST_OUT: &str = "MMORPG_SIGHT_DIGEST_OUT";
@@ -90,7 +90,7 @@ fn sight_session() -> u64 {
             .unwrap();
     };
     let mut digest = FNV1A;
-    let (mut struck, mut blocked_hits, mut started) = (0, 0, 0);
+    let (mut struck, mut blocked_hits, mut shots, mut flying) = (0, 0, 0, 0);
     let mut stuck_in_inn = false;
     let (wall_min, wall_max) = structures::walk_in_parts("greyhaven.inn")
         .iter()
@@ -108,28 +108,15 @@ fn sight_session() -> u64 {
                 },
             );
         }
-        if let Some(&(_, prop)) = TARGETS.iter().find(|(at, _)| *at == tick) {
-            send(
-                &mut host,
-                ZoneCommand::SelectTarget(Some(mmorpg_core::EntityRef::Creature(
-                    mmorpg_core::CreatureId::new(prop),
-                ))),
-            );
-        }
-        if CASTS.contains(&tick) {
-            send(
-                &mut host,
-                ZoneCommand::UseAbility {
-                    ability: FIREBOLT,
-                    target: None,
-                    facing: None,
-                },
-            );
+        if let Some(&(_, yaw)) = SHOTS.iter().find(|(at, _)| *at == tick) {
+            for command in (FightAim { yaw, pitch: 0 }).basic_attack() {
+                send(&mut host, command);
+            }
         }
         host.tick().unwrap();
         let projection = host.projection(player).unwrap();
         let snapshot = decode_snapshot(&projection).unwrap();
-        if tick >= CASTS[1] {
+        if tick >= SHOTS[1].0 {
             stuck_in_inn |= snapshot.projectiles.iter().any(|projectile| {
                 projectile.stuck
                     && (0..3).all(|axis| {
@@ -141,11 +128,12 @@ fn sight_session() -> u64 {
         }
         // The whole projection, broken props' debris included (#1109).
         digest = fnv1a(digest, &projection);
+        shots += u32::from(snapshot.projectiles.len() > flying);
+        flying = snapshot.projectiles.len();
         for event in snapshot.events {
             match event {
-                ZoneEvent::CastStarted { .. } => started += 1,
                 // Only the crates can take the missiles' damage.
-                ZoneEvent::DamageDealt { .. } if tick < CASTS[1] => struck += 1,
+                ZoneEvent::DamageDealt { .. } if tick < SHOTS[1].0 => struck += 1,
                 ZoneEvent::DamageDealt { .. } => blocked_hits += 1,
                 _ => {}
             }
@@ -153,8 +141,8 @@ fn sight_session() -> u64 {
     }
     // The session exercises both sight decisions: a clear line and the inn in the way.
     assert!(
-        started == 2 && struck > 0 && blocked_hits == 0 && stuck_in_inn,
-        "started {started}, struck {struck}, behind the inn {blocked_hits}, stuck in inn {stuck_in_inn}"
+        shots == 2 && struck > 0 && blocked_hits == 0 && stuck_in_inn,
+        "shots {shots}, struck {struck}, behind the inn {blocked_hits}, stuck in inn {stuck_in_inn}"
     );
     digest
 }
@@ -324,7 +312,7 @@ fn physical_session(session: &Session) -> (u64, Seen) {
                 Some(u16::MAX),
             )
             .unwrap();
-            let (host, player) = LocalZoneHost::action_lab(setup, 0).unwrap();
+            let (host, player) = LocalZoneHost::action_lab(setup, 0, None).unwrap();
             (host, vec![player])
         }
         (name, _) => {

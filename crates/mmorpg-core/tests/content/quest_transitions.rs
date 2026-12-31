@@ -23,13 +23,12 @@ fn character_id() -> CharacterId {
 }
 
 /// Only transitive requirements are completed; unrelated quests remain open.
-/// Preserve the completed prerequisites' learned techniques and decision facts.
+/// Preserve the completed prerequisites' decision facts.
 fn prerequisites(content: &ZoneContent, quest: &Quest, log: &mut QuestLog) {
     for id in quest.prerequisite.iter().chain(&quest.requires) {
         if log.completed.insert(*id) {
             let before = content.quest(*id).unwrap();
             prerequisites(content, before, log);
-            log.taught.extend(before.techniques());
             if !before.decision.is_empty() {
                 log.outcomes.insert(*id, 1);
             }
@@ -360,11 +359,7 @@ fn every_quest_can_turn_in_each_reward_and_decision_and_cannot_pay_twice() {
                         "{}: copper reward",
                         quest.name
                     );
-                    assert!(
-                        quest
-                            .techniques()
-                            .all(|id| after.quests.taught.contains(&id))
-                    );
+                    assert_eq!(after.quests.taught, before.quests.taught);
                     let reward = quest.rewards.choices.get(choice).copied();
                     for &item in &quest.rewards.choices {
                         assert_eq!(

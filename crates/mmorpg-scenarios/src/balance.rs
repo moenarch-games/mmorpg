@@ -3,25 +3,25 @@
 //! Every playable class fights every Greyhaven creature template at each of its levels, alone
 //! and in pulls of two and three, on flat ground through the ordinary zone simulation
 //! (`ZoneSimulation`), with the hosted creature templates, creature abilities, shields, boss
-//! rules and timed combat. A bot plays each class's rotation the way a competent player would
-//! (`rotation`), reading only its own projection, then rests until its health and mana are back.
+//! rules and fight kits. The shared fight bot plays each character from its own view, then
+//! rests until its health and mana are back.
 //! The runner owns no rules and writes no content: it measures time-to-kill, damage taken,
 //! health left, resource flow, downtime and deaths, aggregates them over seeds and flags the
 //! cells outside proposed target bands. Every number is deterministic for the content and
 //! seeds; wall-clock time is never read.
 
-mod rotation;
 mod sheet;
 
 use std::process::ExitCode;
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CharacterId, CharacterLocation, CharacterRecord, ClassChoice, CreatureBehaviour, CreatureId,
-    CreatureSpawn, CreatureTemplate, EphemeralCharacterBuild, PLAYER_HALF_EXTENTS_UNITS,
-    PlayerClass, ResourceKind, Sex, StaticCollider, TICK_HZ, ZoneAreas, ZoneContent,
-    ZoneDefinition, ZoneId, ZoneSimulation, ZoneSnapshot,
+    AbilityEffect, CharacterId, CharacterLocation, CharacterRecord, ClassChoice, CreatureBehaviour,
+    CreatureId, CreatureSpawn, CreatureTemplate, EphemeralCharacterBuild, FightAim, FightInput,
+    PLAYER_HALF_EXTENTS_UNITS, PlayerClass, ResourceKind, Sex, StaticCollider, TICK_HZ, ZoneAreas,
+    ZoneCommand, ZoneContent, ZoneDefinition, ZoneId, ZoneSimulation, ZoneSnapshot,
 };
+use mmorpg_fight_bot::Skill as BotSkill;
 use mmorpg_greyhaven::greyhaven_vale::units;
 use strum::VariantArray;
 
@@ -71,9 +71,8 @@ impl Gear {
     }
 }
 
-/// How the bot plays (#1770): an unskilled bot stands in every blow; a skilled one reads the
-/// wind-ups and footprints of its projection, rolls sideways from charges and heavy blows,
-/// walks out of footprints and holds casts a blow would land on before they finished.
+/// The same fighter brain at novice and expert skill. The novice stands in blows
+/// so the baseline measures the damage a player takes without rolling.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
 pub enum Skill {
     #[default]
@@ -399,8 +398,14 @@ fn arena(cell: &Cell, seed: u64) -> Arc<ZoneContent> {
     .with_rng_seed(
         0x00ba_1a9c_e000 ^ seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ u64::from(cell.level),
     )
-    .with_timed_combat(mmorpg_core::TimedCombat::ARENA)
-    .expect("arena timed combat is valid")
+    .with_fight_rules(hosted.fight_rules().expect("Greyhaven has fight kits"))
+    .with_foes(
+        units::foes()
+            .into_iter()
+            .filter(|(template, _)| *template == id)
+            .collect(),
+    )
+    .expect("the hosted foe has a motion source")
     .with_creature_abilities(
         hosted
             .creature_abilities()
@@ -439,7 +444,6 @@ fn character(cell: &Cell, content: &Arc<ZoneContent>) -> CharacterRecord {
         CharacterRecord::fresh(ZONE, Arc::clone(content), choice, id).expect("a fresh record");
     record.level = cell.level;
     record.experience = 0;
-    record.quests.taught = mmorpg_core::apprenticeship::previously_taught(cell.class, cell.level);
     if cell.gear == Gear::Standard {
         record.equipment = EphemeralCharacterBuild::standard(choice)
             .expect("the standard gear is valid")
@@ -464,18 +468,21 @@ pub fn fight(cell: &Cell, seed: u64, skill: Skill, trace: bool) -> Fight {
     let mut zone = ZoneSimulation::with_content(ZONE, Arc::clone(&content)).expect("arena zone");
     zone.admit_character(PLAYER, &record)
         .expect("the record fits the arena");
-    // A player knows which foes turn frontal blows and circles them.
-    let shielded = units::greyhaven_shielded()
-        .iter()
-        .any(|template| template.get() == cell.template);
-    let family = content
-        .creature_templates()
-        .first()
-        .expect("the arena has its template")
-        .family;
-    let mut bot = rotation::Bot::new(cell.class, shielded, family, skill);
-    // Settle onto the ground and draw the weapon.
-    bot.send(&mut zone, mmorpg_core::ZoneCommand::SetWeaponDrawn(true));
+    let profile = match skill {
+        Skill::Unskilled => BotSkill {
+            dodge: 0.0,
+            ..BotSkill::NOVICE
+        },
+        Skill::Skilled => BotSkill::EXPERT,
+    };
+    let mut bot = mmorpg_fight_bot::Bot::new(profile, seed);
+    let mut sequence = 0;
+    let mut send = |zone: &mut ZoneSimulation, command| {
+        sequence += 1;
+        zone.apply_command(PLAYER, sequence, command)
+            .expect("a valid bot command");
+    };
+    send(&mut zone, ZoneCommand::SetWeaponDrawn(true));
     for _ in 0..10 {
         zone.advance_tick().expect("the arena steps");
     }
@@ -501,7 +508,16 @@ pub fn fight(cell: &Cell, seed: u64, skill: Skill, trace: bool) -> Fight {
         if ticks >= FIGHT_LIMIT_TICKS {
             break Outcome::Timeout;
         }
-        bot.fight(&mut zone, &view);
+        for command in bot.play(&zone, PLAYER) {
+            if let ZoneCommand::Fight { input, .. } = command {
+                match input {
+                    FightInput::Ability(_) => measured.abilities_used += 1,
+                    FightInput::Basic | FightInput::Release => measured.swings += 1,
+                    _ => {}
+                }
+            }
+            send(&mut zone, command);
+        }
         zone.advance_tick().expect("the arena steps");
         ticks += 1;
         view = zone
@@ -515,8 +531,6 @@ pub fn fight(cell: &Cell, seed: u64, skill: Skill, trace: bool) -> Fight {
     measured.fight_ticks = ticks;
     measured.health_left = view.viewer.health;
     measured.resource_end = view.viewer.resource.map_or(0, |resource| resource.value);
-    measured.abilities_used = bot.abilities_used;
-    measured.swings = bot.swings;
     if measured.outcome == Outcome::Win {
         let mana = view
             .viewer
@@ -524,9 +538,29 @@ pub fn fight(cell: &Cell, seed: u64, skill: Skill, trace: bool) -> Fight {
             .is_some_and(|resource| resource.kind == ResourceKind::Mana);
         let start_health = view.viewer.health;
         let start_mana = if mana { measured.resource_end } else { 0 };
-        let mut rest = 0;
+        let mut rest = 0_u64;
         while !recovered(&view, mana) && rest < REST_LIMIT_TICKS {
-            bot.rest(&mut zone, &view);
+            if rest == 0 {
+                send(
+                    &mut zone,
+                    ZoneCommand::Move {
+                        forward: 0,
+                        strafe: 0,
+                        facing: 0,
+                    },
+                );
+            }
+            if rest.is_multiple_of(TICK_HZ as u64)
+                && let Some(slot) = rest_heal(&view)
+            {
+                send(
+                    &mut zone,
+                    ZoneCommand::Fight {
+                        input: FightInput::Ability(slot),
+                        aim: FightAim { yaw: 0, pitch: 0 },
+                    },
+                );
+            }
             zone.advance_tick().expect("the arena steps");
             rest += 1;
             view = zone
@@ -546,6 +580,26 @@ pub fn fight(cell: &Cell, seed: u64, skill: Skill, trace: bool) -> Fight {
         }
     }
     measured
+}
+
+/// Rest uses the actual equipped heal, including its cost and cooldown.
+fn rest_heal(view: &ZoneSnapshot) -> Option<u8> {
+    if view.viewer.health * 100 >= view.viewer.max_health * 80 {
+        return None;
+    }
+    let bar = view.fight_view()?;
+    let slot = bar.slots.iter().position(|slot| {
+        slot.cooldown == 0
+            && slot.cost <= bar.bar[0]
+            && !view.auras.iter().any(|aura| aura.ability == slot.ability)
+            && mmorpg_core::ability_by_id(slot.ability).is_some_and(|ability| {
+                matches!(
+                    ability.effect,
+                    AbilityEffect::HealOverTime { .. } | AbilityEffect::Bandage { .. }
+                )
+            })
+    })?;
+    u8::try_from(slot).ok()
 }
 
 fn trace_line(tick: u64, view: &ZoneSnapshot) {

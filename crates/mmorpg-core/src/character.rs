@@ -510,6 +510,7 @@ fn validate_character(
         },
         record.level,
         alive,
+        content.fight_rules(),
     )?;
     if record.location.zone_id == zone_id && !within_world_limits(vector(record.location.position))
     {

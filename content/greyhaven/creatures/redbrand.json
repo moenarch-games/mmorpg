@@ -4,6 +4,7 @@
     {
       "id": 41,
       "name": "Redbrand Horn Scout",
+      "fight": "bandit",
       "behaviour": "neutral",
       "levels": [2, 2],
       "elite": false,
@@ -18,6 +19,7 @@
     {
       "id": 42,
       "name": "Roadside Raider",
+      "fight": "bandit",
       "behaviour": "neutral",
       "levels": [3, 3],
       "elite": false,
@@ -47,6 +49,7 @@
     {
       "id": 7,
       "name": "Garrick Redbrand",
+      "fight": "captain",
       "behaviour": "aggressive",
       "levels": [5, 5],
       "elite": true,
@@ -61,6 +64,7 @@
     {
       "id": 8,
       "name": "Redbrand Crossbowman",
+      "fight": "marksman",
       "behaviour": "aggressive",
       "levels": [3, 5],
       "elite": false,
@@ -91,6 +95,7 @@
     {
       "id": 27,
       "name": "Redbrand Courier",
+      "fight": "bandit",
       "note": "The east gate's courier (#1019): a level 4 bandit's body; he stands only when unmasked.",
       "behaviour": "aggressive",
       "levels": [4, 4],
@@ -106,6 +111,7 @@
     {
       "id": 30,
       "name": "Redbrand Packbearer",
+      "fight": "bandit",
       "note": "The Downs supply patrol's packbearer (#1019): a level 4 bandit's body under a load, a little sturdier and slower to swing; he stands only while the patrol marches.",
       "behaviour": "aggressive",
       "levels": [4, 4],
@@ -121,6 +127,7 @@
     {
       "id": 36,
       "name": "Redbrand Deserter",
+      "fight": "enforcer",
       "note": "Body: The Redbrand Deserter (#1388): a big man, between a bandit and Garrick.",
       "behaviour": "aggressive",
       "levels": [5, 5],

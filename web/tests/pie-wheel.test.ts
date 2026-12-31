@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { ZoneSnapshot } from "../src/replication";
+import { wasm } from "../src/wasm";
+import { decodeSnapshot, type ZoneSnapshot } from "../src/replication";
 import { clientPreferences } from "../src/settings/preferences";
 import { MouseOwnerInput } from "../src/world/units/mouse-owner";
 import { HEALTHY_VIEWER, playerEntity, testSnapshot } from "./support/snapshots";
@@ -12,6 +13,24 @@ function warden(): ZoneSnapshot {
 }
 
 describe("radial wheels (#653)", () => {
+  test("the live wheel follows the equipped sword and shield and keeps saved directions", () => {
+    const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
+    try {
+      zone.tick();
+      const view = decodeSnapshot(zone.projection(zone.scenarioPlayer!));
+      const mouse = new MouseOwnerInput();
+      expect(mouse.openWheel("context", [], view)).toBe(true);
+      const actions = mouse.wheel(view)!.sectors;
+      expect(actions.map((a) => a?.id)).toEqual([
+        "combat.swing", "ability.slot1", "ability.slot2", "ability.slot3", "ability.slot4", "move.roll", "ui.talk",
+      ]);
+      expect(actions[1]?.label).toBe("Shield Bash");
+      mouse.rightClick();
+      expect(mouse.openWheel("fixed", ["target.next", "ability.slot1", "minions.follow", "ability.slot8"], view)).toBe(true);
+      expect(mouse.wheel(view)!.sectors.slice(0, 4)).toEqual([null, actions[1], null, null]);
+    } finally { zone.free(); }
+  }, 60_000);
+
   test("wheels are off by default and the fixed wheel's sectors come from Settings", () => {
     const wheels = clientPreferences({}).wheels;
     expect(wheels.enabled).toBe(false);

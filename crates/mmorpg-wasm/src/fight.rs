@@ -2,8 +2,8 @@
 //! [`mmorpg_core::ZoneSimulation::fight_skeletons`], the skeletons the zone strikes and is struck
 //! with, the models its equipped items name (#1910) and the fight weapons' names and shapes. The
 //! page draws a fresh fighter from this alone, so its body, its weapon and its cut's path cannot
-//! disagree with the zone's. Only the browser's local zone host has it; it joins the player
-//! projection at the switch.
+//! disagree with the zone's. The local host adds debugging sweeps. Connected clients rebuild
+//! the visible poses from the projection.
 
 use mmorpg_core::sim_fight::figure::{GearKind, Line, Part, V};
 use serde::{Deserialize, Serialize};
@@ -25,6 +25,9 @@ pub struct FightShield {
 #[serde(rename_all = "camelCase")]
 #[tsify(missing_as_null)]
 pub struct FightParts {
+    /// Ordinary movement and social clips may pose this body between moves.
+    #[serde(default)]
+    pub at_rest: bool,
     /// Facing (x,z) then the 18 turns (xyzw), bind-relative except for absolute hand sockets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turns: Option<Vec<f32>>,
@@ -123,9 +126,6 @@ pub struct FoeSkeleton {
     pub pose: Option<AnimalPose>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bite: Option<[f32; 7]>,
-    /// Current tick and the three phase boundaries of the beast's attack.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lunge: Option<[u16; 4]>,
     pub creature: u32,
     /// Which foe it is: `bandit`, `brute`, `wolf`.
     pub foe: String,
@@ -134,7 +134,9 @@ pub struct FoeSkeleton {
     pub capsules: Vec<[f32; 7]>,
     /// What each capsule is: `head`, `torso`, `arm`, `leg` or `tail`.
     pub parts: Vec<String>,
-    /// A humanoid's club, from the hand to the tip; null for a beast.
+    /// Grip to club tip or to the supporting hand of a crossbow.
+    pub crossbow: bool,
+    pub weapon_model: Option<String>,
     pub weapon: Option<[[f32; 3]; 2]>,
     /// The lines its club lay along through this tick's cut, sample by sample.
     pub swept: Vec<[[f32; 3]; 2]>,
@@ -161,8 +163,34 @@ fn line(line: Line) -> [[f32; 3]; 2] {
 /// Every fresh fighter of `zone` this tick; `None` outside the fresh rules.
 #[must_use]
 pub fn skeletons(zone: &mmorpg_core::ZoneSimulation) -> Option<FightSkeletons> {
-    let skeletons = zone.fight_skeletons();
-    let foes = zone.foe_skeletons();
+    figures(zone.fight_skeletons(), zone.foe_skeletons())
+}
+
+pub(crate) fn projected(snapshot: &mmorpg_core::ZoneSnapshot) -> Option<FightSkeletons> {
+    let players = snapshot
+        .entities
+        .iter()
+        .filter(|unit| unit.kind == mmorpg_core::EntityKind::Player);
+    let skeletons = snapshot
+        .fight_poses
+        .iter()
+        .zip(players)
+        .filter_map(|(pose, unit)| Some((pose.player, pose.skeleton(unit)?)))
+        .collect();
+    figures(
+        skeletons,
+        snapshot
+            .foe_poses
+            .iter()
+            .filter_map(|pose| pose.skeleton(&snapshot.entities))
+            .collect(),
+    )
+}
+
+fn figures(
+    skeletons: Vec<(u32, mmorpg_core::FightSkeleton)>,
+    foes: Vec<(mmorpg_core::CreatureId, mmorpg_core::FoeSkeleton)>,
+) -> Option<FightSkeletons> {
     if skeletons.is_empty() && foes.is_empty() {
         return None;
     }
@@ -177,6 +205,7 @@ pub fn skeletons(zone: &mmorpg_core::ZoneSimulation) -> Option<FightSkeletons> {
                 weapon_model: skeleton.models.weapon.map(str::to_owned),
                 shield_model: skeleton.models.shield.map(str::to_owned),
                 parts: FightParts {
+                    at_rest: skeleton.at_rest,
                     turns: skeleton.clip.and_then(|(frame, forward)| {
                         let turns = mmorpg_core::sim_fight::clip::turns(frame)?;
                         Some(
@@ -231,7 +260,6 @@ pub fn skeletons(zone: &mmorpg_core::ZoneSimulation) -> Option<FightSkeletons> {
                 let ([x, y, z], [a, b, d]) = (metres(c.a), metres(c.b));
                 [x, y, z, a, b, d, c.r / METRES]
             }),
-            lunge: skeleton.lunge,
             capsules: skeleton
                 .capsules
                 .iter()
@@ -254,6 +282,10 @@ pub fn skeletons(zone: &mmorpg_core::ZoneSimulation) -> Option<FightSkeletons> {
                     .to_owned()
                 })
                 .collect(),
+            crossbow: skeleton.crossbow,
+            weapon_model: skeleton.weapon.map(|_| {
+                mmorpg_presentation::units::fight_rig::foe_weapon(skeleton.crossbow).to_owned()
+            }),
             weapon: skeleton.weapon.map(line),
             swept: skeleton.swept.into_iter().map(line).collect(),
             ring: skeleton.ring.map(|ring| FoeRing {
@@ -294,6 +326,41 @@ pub fn weapons() -> FightWeapons {
     FightWeapons { weapons }
 }
 
+/// Local and network projections expose the same slot names and timing.
+pub(crate) fn view_json(view: &mmorpg_core::FightView) -> String {
+    let name = |ability: mmorpg_core::AbilityId| {
+        mmorpg_core::ability_by_id(ability).map(|ability| ability.name)
+    };
+    serde_json::json!({
+        "weapon": view.arms.weapon.map(mmorpg_core::FightWeapon::index),
+        "shield": view.arms.shield,
+        "ring": view.ring,
+        "ranged": view.ranged,
+        "chain": view.chain,
+        "charge": view.charge,
+        "tiers": view.tiers.iter().map(|&(hold, ability)| serde_json::json!({
+            "hold": hold,
+            // A weapon's own blow names no ability (#1904).
+            "ability": ability.map(mmorpg_core::AbilityId::get),
+            "name": ability.and_then(name),
+        })).collect::<Vec<_>>(),
+        "opening": view.opening,
+        "openingTotal": view.opening_total,
+        "bar": view.bar,
+        "slots": view.slots.iter().map(|slot| serde_json::json!({
+            "ability": slot.ability.get(),
+            "name": name(slot.ability),
+            "empowered": slot.empowered.map(mmorpg_core::AbilityId::get),
+            "empoweredName": slot.empowered.and_then(name),
+            "cost": slot.cost,
+            "cooldown": slot.cooldown,
+            "cooldownTotal": slot.cooldown_total,
+            "placed": slot.placed,
+        })).collect::<Vec<_>>(),
+    })
+    .to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -310,8 +377,11 @@ mod tests {
                 "dagger",
                 "daggers",
                 "fists",
+                "greataxe",
                 "greatsword",
                 "mace",
+                "maul",
+                "spear",
                 "staff",
                 "sword",
                 "wand"
@@ -321,7 +391,8 @@ mod tests {
         assert_eq!(
             kinds,
             [
-                "axe", "bow", "blade", "blade", "none", "blade", "mace", "staff", "blade", "wand"
+                "axe", "bow", "blade", "blade", "none", "axe", "blade", "mace", "mace", "staff",
+                "staff", "blade", "wand"
             ]
         );
     }

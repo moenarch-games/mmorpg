@@ -308,9 +308,7 @@ impl Candidate {
             return None;
         }
         let ability = ability_by_id(HEROIC_STRIKE)?;
-        let directed_cost = (viewer.level >= ability.level
-            && viewer.trainer_access[0] & 1 == 0
-            && viewer.trainer_access[1] & 1 == 0
+        let directed_cost = (crate::hud::usable(ability, viewer)
             && viewer.global_cooldown == 0
             && !snapshot
                 .cooldowns

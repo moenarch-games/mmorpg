@@ -6,30 +6,30 @@
       "id": 101,
       "giver": "Sergeant Ada Greywatch",
       "ender": "Marshal Elden Greywatch",
-      "text": "The Marshal needs a steady blade on the Wolfrun cart trail. Ask me to begin. Build Rage with ordinary attacks on the courtyard partner, then land Heroic Strike. Report to the Marshal for your training.",
+      "text": "The Marshal needs a steady blade on the Wolfrun cart trail. Ask me to begin. Build Rage with ordinary attacks on the courtyard partner, then land Heroic Strike. Report to the Marshal for your pay.",
       "objectives": [
         {"hook": "apprenticeship.build_rage"},
         {"hook": "apprenticeship.heroic_strike"}
       ],
-      "rewards": {"experience": 15, "copper": 1}
+      "rewards": {"experience": 15, "copper": 10}
     },
     "Silence the Horn": {
       "id": 102,
       "giver": "Sergeant Ada Greywatch",
       "ender": "Sergeant Ada Greywatch",
       "prerequisite": "A Soldier's Discipline",
-      "text": "A Redbrand scout lurks outside the east gate. Speak to the east guard, draw your weapon and attack the scout. Save ten Rage to Shield Bash while his horn sounds. Stop the call before his partner comes.",
+      "text": "A Redbrand scout lurks outside the east gate. Speak to the east guard, draw your weapon and attack the scout. Save enough Rage for Shield Bash and use it while his horn sounds. Stop the call before his partner comes.",
       "objectives": [{"hook": "apprenticeship.silence_horn"}],
-      "rewards": {"experience": 30, "copper": 2}
+      "rewards": {"experience": 30, "copper": 20}
     },
     "The Broken Patrol": {
       "id": 103,
       "giver": "Sergeant Ada Greywatch",
       "ender": "Farmer Osric Mill",
       "prerequisite": "Silence the Horn",
-      "text": "Our wounded road guard is just east of the gate. Speak to him. Stand at least eight metres west of the raider, face east along the road and Charge. Knock him more than three metres clear of the guard.",
+      "text": "Our wounded road guard is just east of the gate. Speak to him. Stand within sword reach west of the raider and face east along the road. Fully charge your weapon and release it to drive him more than three metres clear of the guard.",
       "objectives": [{"hook": "apprenticeship.break_patrol"}],
-      "rewards": {"experience": 45, "copper": 3}
+      "rewards": {"experience": 45, "copper": 30}
     },
     "Stand Your Ground": {
       "id": 104,
@@ -42,19 +42,19 @@
         {"hook": "apprenticeship.rally"},
         {"hook": "apprenticeship.leap"}
       ],
-      "rewards": {"experience": 60, "copper": 4}
+      "rewards": {"experience": 60, "copper": 40}
     },
     "The Warden's Oath": {
       "id": 105,
       "giver": "Farmer Osric Mill",
       "ender": "Marshal Elden Greywatch",
       "prerequisite": "Stand Your Ground",
-      "text": "Carter Aldo is carrying wares across Fenford. Speak to him on the south bank to start his crossing. Draw the ambushers together, strike two with one Cleave and get his cargo across. Report to Marshal Elden as a defender.",
+      "text": "Carter Aldo is carrying wares across Fenford. Speak to him on the south bank to start his crossing. Draw the ambushers together, cleave through two with one stroke and get his cargo across. Report to Marshal Elden as a defender.",
       "objectives": [
         {"hook": "apprenticeship.cleave"},
         {"crossing": {"npc": "Carter Aldo"}}
       ],
-      "rewards": {"experience": 75, "copper": 5}
+      "rewards": {"experience": 75, "copper": 50}
     }
   }
 }

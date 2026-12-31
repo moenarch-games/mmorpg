@@ -23,7 +23,7 @@ fn main() {
         let mut delayed = projection.clone();
         delayed.tick += ticks;
         let work = range.present(&mut delayed, true).unwrap();
-        format!(r#"{{"dimensions":{{"ticks":{ticks}}},"metrics":{{"damage_buckets_read":{visited},"attack_rows_copied":{},"combat_ticks_advanced":{}}}}}"#, view.log.len(), work.combat_ticks_advanced)
+        format!(r#"{{"dimensions":{{"ticks":{ticks}}},"metrics":{{"damage_buckets_read":{visited},"attack_rows_copied":{},"fighter_ticks":{},"combat_ticks_advanced":{}}}}}"#, view.log.len(), work.fighter_ticks, work.combat_ticks_advanced)
     });
     println!(
         r#"{{"operations":[{{"id":"project-training-journal","samples":[{}]}}]}}"#,

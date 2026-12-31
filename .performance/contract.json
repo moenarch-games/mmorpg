@@ -113,6 +113,7 @@
       "metrics": [
         { "name": "damage_buckets_read", "unit": "ticks", "signal": "operation-count", "budget": { "max": 300 } },
         { "name": "attack_rows_copied", "unit": "records", "signal": "operation-count", "budget": { "max": 8 } },
+        { "name": "fighter_ticks", "unit": "ticks", "signal": "operation-count", "budget": { "max": 8 }, "notes": "Only the private trainee steps, once per recovered tick." },
         { "name": "combat_ticks_advanced", "unit": "ticks", "signal": "operation-count", "budget": { "max": 8 } }
       ]
     },
@@ -172,12 +173,15 @@
           "budget": { "max": 0 }
         },
         {
-          "name": "techniques_checked",
-          "unit": "checks",
+          "name": "fight_poses_built",
+          "unit": "records",
           "signal": "operation-count",
-          "notes": "Only the viewing character's six trainer-taught techniques are queried.",
-          "budget": { "max": 6 },
-          "growth": [{ "dimension": "population", "bound": "constant" }]
+          "notes": "Public combat poses are built once per visible fighter or foe after the interest cap, regardless of distant units.",
+          "budget": { "max": 64 },
+          "growth": [
+            { "dimension": "population", "bound": "constant" },
+            { "dimension": "local", "bound": "linear" }
+          ]
         },
         {
           "name": "looks_listed",
@@ -517,6 +521,14 @@
       ],
       "metrics": [
         {
+          "name": "player_cast_candidates",
+          "unit": "players",
+          "signal": "operation-count",
+          "notes": "Fighter cooldowns tick in place. No player IDs are collected for legacy cast or channel resolution.",
+          "budget": { "max": 0 },
+          "growth": [{ "dimension": "fighters", "bound": "constant" }, { "dimension": "near", "bound": "constant" }, { "dimension": "far", "bound": "constant" }]
+        },
+        {
           "name": "fight_fighters_ticked",
           "unit": "fighters",
           "signal": "operation-count",
@@ -536,7 +548,7 @@
           "name": "fight_cut_bodies",
           "unit": "bodies",
           "signal": "operation-count",
-          "notes": "ZoneTickWork::fight_cut_bodies in the largest measured tick: one per attackable unit standing near a cutting fighter, its hurt volumes placed once for the tick's samples; a unit beyond the reach is ruled out by its centre's distance and never placed.",
+          "notes": "ZoneTickWork::fight_cut_bodies in the largest measured tick: one per attackable unit standing near a cutting fighter, its hurt volumes placed once for the tick's samples with their part IDs retained for contact marks; a unit beyond the reach is ruled out by its centre's distance and never placed.",
           "budget": { "max": 96 },
           "growth": [{ "dimension": "fighters", "bound": "linear" }, { "dimension": "near", "bound": "linear" }, { "dimension": "far", "bound": "constant" }]
         }
@@ -2016,6 +2028,14 @@
           "growth": [{ "dimension": "pending_ticks", "bound": "linear" }]
         },
         {
+          "name": "placement_rays",
+          "unit": "queries",
+          "signal": "operation-count",
+          "notes": "A held placement traces the aim once and, only on a miss, probes below its endpoint. No query runs during replay.",
+          "budget": { "max": 2 },
+          "growth": [{ "dimension": "pending_ticks", "bound": "constant" }]
+        },
+        {
           "name": "combat_entities_checked",
           "unit": "records",
           "signal": "operation-count",
@@ -2395,7 +2415,7 @@
           "name": "largest_frame_models_placed",
           "unit": "models",
           "signal": "operation-count",
-          "notes": "Item models one frame placed for fighters whose items name them: 3 a fighter (a weapon in each hand and a shield), one matrix each.",
+          "notes": "One matrix per held model. A player carries at most three models. A humanoid foe uses the same placement path for one club or crossbow.",
           "budget": { "max": 96 },
           "growth": [{ "dimension": "fighters", "bound": "linear" }]
         },
@@ -2413,7 +2433,7 @@
       "description": "Browser imported units posed each frame (#1089, #1692), including layered clip users such as residents carrying items, including one humanoid driven directly by combat joints per moving clip user (half with sampled joint rotations, half with the spine and gaze solver): each unit looks its sword arm, upper-body root, channel hands and its held items' sockets up once, places its held items by the unit frame's placements (imported::placements) without copied socket tables, and a unit asking the pose it has (same layers, aim, swing, chains, bow draw and placements) poses nothing; its tint compares by value. Before, every unit ran a sword pose with three name lookups and five new matrices, a bend with a lookup and the channel with a lookup every frame. Measured over QuaterniusUnits.update with stand-in figures by web/tests/support/work/unit-pose.ts: asserted by web/tests/unit-pose.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
       "dimensions": {
         "still": {
-          "description": "units asking the same pose every frame"
+          "description": "pairs of a still clip user and a fitted fighter holding a presentation pose, alternating gripped and free hands"
         },
         "moving": {
           "description": "pairs of a moving clip user (swinging a sword, bending, sheathing and channelling in turn) and a fitted fighter"

@@ -4,6 +4,7 @@
     {
       "id": 40,
       "name": "Courtyard Sparring Partner",
+      "fight": "partner",
       "behaviour": "neutral",
       "levels": [1, 1],
       "elite": false,
@@ -18,6 +19,7 @@
     {
       "id": 4,
       "name": "Field Marauder",
+      "fight": "bandit",
       "behaviour": "aggressive",
       "levels": [2, 3],
       "elite": false,
@@ -32,6 +34,7 @@
     {
       "id": 29,
       "name": "Grave Robber",
+      "fight": "bandit",
       "note": "Barrowdown's grave robber (#1019): a level 4 marauder's body; he stands only when faced.",
       "behaviour": "aggressive",
       "levels": [4, 4],

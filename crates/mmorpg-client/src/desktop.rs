@@ -1,9 +1,17 @@
 mod smoke;
+use mmorpg_core::{FightAim, FightInput};
+
+#[derive(Default)]
+struct HeldFight {
+    basic: bool,
+    charge: bool,
+    placing: Option<u8>,
+}
 use mmorpg_client::session::{CharacterSelection, NetworkUpdate, PartyClient, PlayerInput};
 use mmorpg_client::{
     ClientError,
     camera::{CameraControl, CameraMode, CameraView, OrbitCamera, PointerOwner},
-    controls::{ControlAction, MinionCommand, NativeControls},
+    controls::{ControlAction, NativeControls},
     gamepad::{
         PadAction, PadControls, PadMovement, PadState, camera_orbit, guard_lane, interface_key,
         read_pad,
@@ -24,7 +32,7 @@ use mmorpg_client_model::mouse_owner::{
     AimStyle, Begin, Gesture, Hold, HoldCamera, HoldRelease, LeftClick, MouseOwners, RightClick,
     WheelRelease,
 };
-use mmorpg_client_model::pie_menu::{MinionCall, Wheel, WheelAction, WheelKind, WheelUsage};
+use mmorpg_client_model::pie_menu::{Wheel, WheelAction, WheelKind, WheelUsage};
 use mmorpg_client_model::power_draw::{DrawRelease, PowerDraw};
 use mmorpg_core::{EntityKind, EntityRef, PlayerClass, Sex, ZoneContent, ZoneId};
 use mmorpg_scenery::Scenery;
@@ -272,6 +280,7 @@ pub fn run(
                 .unwrap_or_default(),
             controls: NativeControls::new(),
             power_draw: PowerDraw::default(),
+            fight: HeldFight::default(),
             world_controls: WorldControls::new(),
             pointer_origin: None,
             gilrs: open_gamepads(),
@@ -524,6 +533,7 @@ struct PlayerControls {
     controls: NativeControls,
     /// The held Aimed or Piercing Shot draw, the shared rule the browser also runs (#607).
     power_draw: PowerDraw,
+    fight: HeldFight,
     world_controls: WorldControls,
     /// A left press remains a click only within five physical pixels.
     pointer_origin: Option<PhysicalPosition<f64>>,
@@ -673,6 +683,7 @@ impl App {
     }
 
     fn retire_pointer(&mut self) {
+        self.retire_fight();
         self.control.pointer_origin = None;
         self.control.orbit_buttons.clear();
         self.control.world_controls.reset();
@@ -745,6 +756,11 @@ impl App {
             if self.scene.presentation.latest().is_some_and(|s| {
                 s.entities.iter().any(|e| {
                     e.entity() == target
+                        && (s.viewer.fight.is_none()
+                            || e.kind == EntityKind::Npc
+                            || (e.kind == EntityKind::Player
+                                && !e.flags.hostile
+                                && !e.flags.attackable))
                         && (matches!(e.kind, EntityKind::Creature | EntityKind::Npc)
                             || (e.kind == EntityKind::Player && e.id != s.viewer_id))
                 })
@@ -791,6 +807,10 @@ impl App {
                 match press(snapshot, self.scene.presentation.content(), entries) {
                     Press::Nothing => {}
                     Press::SheatheFirst => self.panels.npc_context.feedback = SHEATHE_FIRST.into(),
+                    Press::Interact(Interaction::Loot(_)) => {
+                        self.panels.ui.open_loot(snapshot);
+                        self.retire_held_input();
+                    }
                     Press::Interact(Interaction::Command(command)) => {
                         if let mmorpg_core::ZoneCommand::QuestAction { npc } = command
                             && let Some(label) = mmorpg_client_model::quest::quest_action_label_at(
@@ -956,9 +976,90 @@ impl App {
             .send_modify(|input| input.rolls = input.rolls.wrapping_add(1));
     }
 
+    fn fighting(&self) -> bool {
+        self.scene
+            .presentation
+            .latest()
+            .is_some_and(|s| s.viewer.fight.is_some() && !s.viewer.dead)
+    }
+
+    fn camera_aim(&self, view: CameraView) -> Option<FightAim> {
+        let snapshot = self.scene.presentation.latest()?;
+        let units = |point: [f32; 3]| point.map(|axis| axis * 100.0);
+        snapshot.fight_reticle(units(view.eye), units(view.target))
+    }
+
+    fn fight_input(&self, edge: FightInput) {
+        let view = self.control.camera.view_above_ground(
+            self.scene.presentation.camera_target(Instant::now()),
+            |x, z| self.scene.world.surface_y(x, z),
+        );
+        if let Some(aim) = self.camera_aim(view) {
+            self.session
+                .input
+                .send_modify(|input| input.fight.push(edge, aim));
+        }
+    }
+
+    fn fight_button(&mut self, button: MouseButton, pressed: bool) -> bool {
+        if pressed
+            && (!self.control.grabbed
+                || self.control.mouse.wheel().is_some()
+                || self.interface_owns_pointer()
+                || !self.fighting())
+        {
+            return false;
+        }
+        let held = &mut self.control.fight;
+        let edge = match (button, pressed) {
+            (MouseButton::Left, true) => {
+                held.basic = true;
+                FightInput::Basic
+            }
+            (MouseButton::Left, false) if std::mem::take(&mut held.basic) => FightInput::BasicUp,
+            (MouseButton::Right, true) => {
+                held.charge = true;
+                held.placing = None;
+                FightInput::Hold
+            }
+            (MouseButton::Right, false) if std::mem::take(&mut held.charge) => FightInput::Release,
+            _ => return false,
+        };
+        if self.fighting() {
+            self.fight_input(edge);
+        }
+        true
+    }
+
+    fn release_fight_slot(&mut self, slot: u8, retired: bool) {
+        if self.control.fight.placing == Some(slot) {
+            self.control.fight.placing = None;
+            self.fight_input(if retired {
+                FightInput::Cancel
+            } else {
+                FightInput::Ability(slot)
+            });
+        }
+    }
+
+    fn retire_fight(&mut self) {
+        let held = std::mem::take(&mut self.control.fight);
+        if held.basic {
+            self.fight_input(FightInput::BasicUp);
+        }
+        if held.charge || held.placing.is_some() {
+            self.fight_input(FightInput::Cancel);
+        }
+    }
+
     /// One weapon swing where the character faces (#517); the zone resolves what it hits, and
     /// a press while dead sends nothing.
     fn swing(&mut self) {
+        if self.fighting() && self.connected() {
+            self.fight_input(FightInput::Basic);
+            self.fight_input(FightInput::BasicUp);
+            return;
+        }
         if self.connected() && !self.dead() {
             self.drop_power_draw();
             // The camera's pitch aims the slash high or low (#1319).
@@ -1047,7 +1148,8 @@ impl App {
                     .iter()
                     .map(String::as_str)
                     .collect();
-                Wheel::fixed(&choices)
+                let Some(snapshot) = latest else { return };
+                Wheel::fixed_for(&choices, snapshot)
             }
             WheelKind::Context => match latest {
                 Some(latest) => Wheel::context(latest, self.scene.presentation.content()),
@@ -1087,12 +1189,6 @@ impl App {
             WheelAction::Interact | WheelAction::Trade => {
                 self.world_action(WorldAction::Interact);
             }
-            WheelAction::Minions(call) => self.control(ControlAction::Minions(match call {
-                MinionCall::Attack => MinionCommand::Attack,
-                MinionCall::Defend => MinionCommand::Defend,
-                MinionCall::Follow => MinionCommand::Follow,
-                MinionCall::Retreat => MinionCommand::Retreat,
-            })),
             WheelAction::Emote(emote) => {
                 self.send_interaction(mmorpg_core::ZoneCommand::Emote(emote));
             }
@@ -1169,6 +1265,24 @@ impl App {
     /// A key or pad button (anything with a release) pressed `slot`: a power shot draws and
     /// waits for the release (#607); everything else goes straight to the slot's control.
     fn press_slot(&mut self, slot: u8) {
+        if let Some(view) = self
+            .scene
+            .presentation
+            .latest()
+            .and_then(|s| s.fight_view())
+        {
+            if let Some(index) = slot.checked_sub(1)
+                && let Some(action) = view.slots.get(usize::from(index))
+            {
+                if action.placed {
+                    self.control.fight.placing = Some(index);
+                    self.fight_input(FightInput::Place(index));
+                } else {
+                    self.fight_input(FightInput::Ability(index));
+                }
+            }
+            return;
+        }
         let Some(ability) = self.slot_ability(slot) else {
             return;
         };
@@ -1204,7 +1318,7 @@ impl App {
     fn combat_key(&self, code: KeyCode) {
         let latest = self.scene.presentation.latest();
         match code {
-            KeyCode::Tab => {
+            KeyCode::Tab if !self.fighting() => {
                 if let Some(target) = self.scene.presentation.next_tab_target() {
                     self.select(Some(target));
                 }
@@ -1245,6 +1359,13 @@ impl App {
             // The one place a slot use is sent: a press that cannot draw, an action-bar click or
             // a held power shot's deliberate release (#607).
             ControlAction::AbilitySlot(slot) => {
+                if self.fighting() {
+                    self.press_slot(slot);
+                    if let Some(index) = slot.checked_sub(1) {
+                        self.release_fight_slot(index, false);
+                    }
+                    return;
+                }
                 if let Some(ability) = self.slot_ability(slot) {
                     self.control.power_draw.cancel();
                     self.session.input.send_modify(|input| {
@@ -1258,6 +1379,11 @@ impl App {
                         .prepare_attack(ability, Instant::now());
                 }
             }
+            ControlAction::CancelCast if self.fighting() => {
+                self.control.fight.placing = None;
+                self.control.fight.charge = false;
+                self.fight_input(FightInput::Cancel);
+            }
             ControlAction::CancelCast => {
                 self.session.input.send_modify(|input| {
                     input.cancels = input.cancels.wrapping_add(1);
@@ -1265,6 +1391,7 @@ impl App {
             }
             ControlAction::TogglePanel(panel) => self.panels.ui.toggle(panel),
             ControlAction::OpenChat => self.panels.ui.open_chat(),
+            ControlAction::DirectedStrike | ControlAction::Guard if self.fighting() => {}
             ControlAction::DirectedStrike => self.begin_strike(),
             ControlAction::Guard => {
                 // The raised shield takes the mouse (5.2.37) and supersedes an unanswered
@@ -1275,32 +1402,9 @@ impl App {
                 }
                 self.update_guard();
             }
-            ControlAction::Minions(command) => {
-                if let Some(order) = self.minion_order(command) {
-                    self.send_interaction(mmorpg_core::ZoneCommand::CommandMinions(order));
-                }
-            }
             ControlAction::FixedWheel => self.open_wheel(WheelKind::Fixed),
             ControlAction::ContextWheel => self.open_wheel(WheelKind::Context),
         }
-    }
-
-    /// A minion group order (#295) from the latest projection: attack the selected unit or
-    /// defend where the viewer stands. The zone checks it.
-    fn minion_order(&self, command: MinionCommand) -> Option<mmorpg_core::MinionOrder> {
-        use mmorpg_core::MinionOrder;
-        let latest = self.scene.presentation.latest()?;
-        Some(match command {
-            MinionCommand::Attack => MinionOrder::Attack(latest.viewer.target?),
-            MinionCommand::Defend => {
-                let me = latest.entities.iter().find(|unit| {
-                    unit.entity() == mmorpg_core::EntityRef::Player(latest.viewer_id)
-                })?;
-                MinionOrder::Defend([me.position[0], me.position[2]])
-            }
-            MinionCommand::Follow => MinionOrder::Follow,
-            MinionCommand::Retreat => MinionOrder::Retreat,
-        })
     }
 
     /// The held guard lane follows the pointer's vertical travel since the
@@ -1361,7 +1465,17 @@ impl App {
         for action in self.control.pad.sample(&pads) {
             self.pad_action(action);
         }
-        self.control.pad_guard = self.control.pad.guarding().then(|| guard_lane(&pads));
+        let fighting = self.fighting();
+        for edge in self.control.pad.drain_fight_edges() {
+            if fighting {
+                if edge == FightInput::Hold {
+                    self.control.fight.placing = None;
+                }
+                self.fight_input(edge);
+            }
+        }
+        self.control.pad_guard =
+            (!fighting && self.control.pad.guarding()).then(|| guard_lane(&pads));
         let [dx, mut dy] = camera_orbit(&pads, seconds);
         // While the pad guards, the right stick's vertical aims the shield.
         if self.control.pad_guard.is_some() {
@@ -1388,6 +1502,7 @@ impl App {
             PadAction::Roll => self.roll(),
             PadAction::TargetNext => self.combat_key(KeyCode::Tab),
             PadAction::ToggleWeapon => self.control(ControlAction::ToggleWeapon),
+            PadAction::Swing if self.fighting() => {}
             PadAction::Swing => self.swing(),
             PadAction::ReleaseSpirit => self.combat_key(KeyCode::KeyR),
             PadAction::AbilitySlot(slot) => self.press_slot(slot),
@@ -1431,6 +1546,12 @@ impl App {
         let releases = self.control.controls.drain_releases();
         let pad_releases = self.control.pad.drain_releases();
         for release in releases.into_iter().chain(pad_releases) {
+            if self.fighting() {
+                if let Some(index) = release.slot.checked_sub(1) {
+                    self.release_fight_slot(index, release.retired);
+                }
+                continue;
+            }
             // A held aim throws on its deliberate release (#649); a retirement ends it unthrown.
             let aimed = self.control.mouse.gesture() == Some(Gesture::Aim);
             match self
@@ -1483,6 +1604,7 @@ impl App {
     /// Held keys, armed clicks and held semantic actions let go, e.g. when
     /// the chat field takes the keyboard.
     fn retire_held_input(&mut self) {
+        self.retire_fight();
         self.control.controls.focus_lost();
         self.control.world_controls.reset();
         self.control.orbit_buttons.clear();
@@ -1624,7 +1746,7 @@ impl App {
     }
 
     /// Runs one egui pass over the latest projection and applies its intents.
-    fn interface(&mut self, now: Instant, view: CameraView) {
+    fn interface(&mut self, now: Instant, view: CameraView, placement: Option<([i32; 3], i32)>) {
         let (Some(egui), Some(window)) = (self.panels.egui.as_mut(), self.display.window.as_ref())
         else {
             return;
@@ -1682,17 +1804,11 @@ impl App {
             .and_then(|point| project(presentation.rendered(point)));
         // An open radial wheel (#653): each sector's label, north first and clockwise, and the
         // sector the mouse points at.
-        let class = presentation
-            .latest()
-            .and_then(|latest| latest.viewer.class)
-            .map(|choice| choice.class);
-        let wheel = self.control.mouse.wheel().map(|wheel| {
-            let labels: Vec<Option<String>> = wheel
-                .sectors()
-                .iter()
-                .map(|sector| sector.map(|action| action.label(class)))
-                .collect();
-            (labels, self.control.mouse.wheel_sector())
+        let wheel = self.control.mouse.wheel().and_then(|wheel| {
+            Some((
+                wheel.labels(presentation.latest()?),
+                self.control.mouse.wheel_sector(),
+            ))
         });
         let mut raw = egui.state.take_egui_input(window);
         raw.events.append(&mut self.panels.pad_ui);
@@ -1757,6 +1873,21 @@ impl App {
                     egui::Stroke::new(1.2, egui::Color32::from_rgb(245, 237, 211)),
                 );
                 painter.circle_filled(center, 1.0, egui::Color32::WHITE);
+                if let Some(([x, y, z], radius)) = placement {
+                    let stroke = egui::Stroke::new(2.0, egui::Color32::from_rgb(255, 213, 122));
+                    let mut previous = None;
+                    for step in 0..=32_u16 {
+                        let angle = f32::from(step) * std::f32::consts::TAU / 32.0;
+                        let (sin, cos) = angle.sin_cos();
+                        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+                        let offset = |axis: f32| (axis * radius as f32).round() as i32;
+                        let point = project(presentation.rendered([x + offset(cos), y, z + offset(sin)]));
+                        if let (Some(a), Some(b)) = (previous, point) {
+                            painter.line_segment([a, b], stroke);
+                        }
+                        previous = point;
+                    }
+                }
                 if let Some(at) = landing {
                     let stroke = egui::Stroke::new(2.0, egui::Color32::from_rgb(255, 178, 74));
                     painter.circle_stroke(at, 14.0, stroke);
@@ -1880,11 +2011,15 @@ impl App {
             .map_or((false, false), |latest| {
                 (latest.viewer.cast.is_some(), latest.viewer.weapon_drawn)
             });
-        if self.control.controls.weapon_drawn() != drawn {
+        let fight = self.fighting();
+        // Beginning a move draws the weapon. Keep its hold through that projection.
+        if self.control.controls.weapon_drawn() != (drawn || fight) {
             self.retire_held_input();
         }
-        self.control.controls.set_weapon_drawn(drawn);
-        self.control.pad.set_weapon_drawn(drawn);
+        self.control.controls.set_fight(fight);
+        self.control.world_controls.set_fight(fight);
+        self.control.controls.set_weapon_drawn(drawn || fight);
+        self.control.pad.set_weapon_drawn(drawn || fight);
         self.control.controls.set_casting(casting);
         self.control.pad.set_casting(casting);
         let latest = self.scene.presentation.latest();
@@ -2079,6 +2214,9 @@ impl ApplicationHandler for App {
             WindowEvent::MouseWheel { .. } if ui_consumed => {}
             WindowEvent::MouseInput { state, button, .. } => {
                 let pressed = state == ElementState::Pressed;
+                if self.fight_button(button, pressed) {
+                    return;
+                }
                 if pressed
                     && button == MouseButton::Left
                     && !self.control.grabbed
@@ -2589,21 +2727,33 @@ impl ApplicationHandler for App {
                     })
                     .flatten();
                 let view = capture_view.unwrap_or(view);
-                let combat = match &*self.session.updates.borrow() {
+                let placing = self.scene.presentation.latest().is_some_and(|snapshot| {
+                    !snapshot.viewer.dead
+                        && snapshot.viewer.fight.is_some_and(|bar| bar.ring.is_some())
+                });
+                let aim = placing.then(|| self.camera_aim(view)).flatten();
+                self.session.input.send_if_modified(|input| {
+                    if input.placement_aim == aim {
+                        return false;
+                    }
+                    input.placement_aim = aim;
+                    true
+                });
+                let body = match &*self.session.updates.borrow() {
                     NetworkUpdate::Snapshot {
                         own_body: Some(body),
                         ..
-                    } => body
-                        .borrow()
-                        .map_or_else(Default::default, |body| body.combat),
-                    _ => Default::default(),
+                    } => *body.borrow(),
+                    _ => None,
                 };
+                let combat = body.map_or_else(Default::default, |body| body.combat);
+                let placement = body.and_then(|body| body.placement).filter(|_| placing);
                 self.scene.presentation.set_combat_overlay(combat, now);
                 let frame = match &mut self.scene.stage {
                     Some(stage) => stage.presentation.frame(&stage.world, now, view),
                     None => self.scene.presentation.frame(&self.scene.world, now, view),
                 };
-                self.interface(now, view);
+                self.interface(now, view, placement);
                 // The egui action bar replaces the flat combat HUD rectangles.
                 let overlay = self
                     .panels

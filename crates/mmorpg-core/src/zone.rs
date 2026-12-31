@@ -441,6 +441,8 @@ pub struct ZoneTickWork {
     pub smoke_entries_checked: usize,
     /// Player timed swings the swing step advanced (#1496): each swinging player once.
     pub player_swings_advanced: usize,
+    /// Player IDs collected for the earlier cast and channel resolver.
+    pub player_cast_candidates: usize,
     /// Player casts and channels the cast step advanced (#1496): each casting player once.
     pub player_casts_advanced: usize,
     /// Projectiles the projectile step advanced (#1496): each flying or stuck one once.
@@ -1067,6 +1069,7 @@ impl ZoneSimulation {
                 | ZoneCommand::Guard { .. }
                 | ZoneCommand::UseAbility { .. }
                 | ZoneCommand::ReleaseAbility { .. }
+                | ZoneCommand::CommandMinions(_)
                 | ZoneCommand::CancelCast => true,
                 // No enemy is selected (Atlas 5.2.i1896-2).
                 ZoneCommand::SelectTarget(Some(target)) => match target {
@@ -1406,10 +1409,18 @@ impl ZoneSimulation {
 
     /// Combat tick shared by the authoritative simulation and the practice range.
     pub(crate) fn advance_player_combat(&mut self, now: u64) -> Result<(), ZoneError> {
-        self.advance_casts(now)?;
-        // Timed swings clash, parry and sweep before projectiles fly (#679).
-        self.advance_swings(now)?;
-        self.clash_projectiles();
+        let fighting = self.content.fight_rules().is_some();
+        if fighting {
+            self.advance_fighter_cooldowns();
+        } else {
+            self.advance_player_casts(now)?;
+        }
+        self.advance_creature_casts()?;
+        if !fighting {
+            // Timed arena swings clash, parry and sweep before projectiles fly (#679).
+            self.advance_swings(now)?;
+            self.clash_projectiles();
+        }
         self.advance_projectiles(now)?;
         self.advance_auras(now)?;
         self.resolve_combat(now)?;
@@ -1422,8 +1433,10 @@ impl ZoneSimulation {
     /// intent or a jump interrupts a cast or channel (the action graph's
     /// `MovementCancelsCast`).
     pub(crate) fn drive_players(&mut self) -> Result<(), ZoneError> {
-        for player_id in self.moves_cancelling_casts() {
-            self.interrupt_cast(EntityRef::Player(player_id), None, None);
+        if self.content.fight_rules().is_none() {
+            for player_id in self.moves_cancelling_casts() {
+                self.interrupt_cast(EntityRef::Player(player_id), None, None);
+            }
         }
         // Moving or jumping stops a repair (#305).
         for player in self.players.values_mut() {

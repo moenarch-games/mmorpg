@@ -16,8 +16,8 @@ use game_server::{
     RuntimeError, SessionLease,
 };
 use mmorpg_core::{
-    Area, EntityKind, EntityRef, EntitySnapshot, MAX_PLAYERS_PER_ZONE, PlayerId, ZoneCommand,
-    ZoneId, ZoneSnapshot,
+    Area, EntityKind, EntityRef, EntitySnapshot, FightAim, MAX_PLAYERS_PER_ZONE, PlayerId,
+    ZoneCommand, ZoneId, ZoneSnapshot,
 };
 use mmorpg_game_server::{ZoneGameServerAdapter, build_zone_host, zone_match_id};
 use mmorpg_greyhaven::greyhaven_vale;
@@ -88,6 +88,7 @@ pub enum Action {
     Emote,
     Loot,
     ChooseClass,
+    Fight,
     UseAbility,
     CancelCast,
     Guard,
@@ -129,6 +130,8 @@ pub struct Step {
     pub tick: u64,
     pub bot: String,
     pub action: Action,
+    /// A single fighting edge, encoded by FightInput::code.
+    pub input: Option<u8>,
     /// `swing` only: the step repeats every `every` ticks while below `until` (#517), as a
     /// player keeps pressing attack. Both or neither.
     pub until: Option<u64>,
@@ -354,18 +357,30 @@ fn validate(scenario: &BotScenario) -> Result<(), String> {
         previous_tick = step.tick;
         let is_move = step.action == Action::Move;
         let is_swing = step.action == Action::Swing;
-        let intent = [step.forward.is_some(), step.strafe.is_some()];
-        if intent.iter().any(|&present| present != is_move)
-            || (step.facing.is_some() && !is_move && !is_swing)
+        let is_fight = step.action == Action::Fight;
+        if step.input.is_some() != is_fight
+            || (is_fight
+                && step
+                    .input
+                    .and_then(mmorpg_core::FightInput::from_code)
+                    .is_none())
         {
             return Err(format!(
-                "{at}: forward and strafe are required for move and only for move; facing only for move and swing"
+                "{at}: fight needs a valid input code, only on fight steps"
+            ));
+        }
+        let intent = [step.forward.is_some(), step.strafe.is_some()];
+        if intent.iter().any(|&present| present != is_move)
+            || (step.facing.is_some() && !is_move && !is_swing && !is_fight)
+        {
+            return Err(format!(
+                "{at}: forward and strafe are required for move and only for move; facing only for move, swing and fight"
             ));
         }
         // A move or swing turns to a fixed facing or toward a unit (#517).
-        if (is_move || is_swing) && step.facing.is_some() == step.entity.is_some() {
+        if (is_move || is_swing || is_fight) && step.facing.is_some() == step.entity.is_some() {
             return Err(format!(
-                "{at}: move and swing need exactly one of facing and entity"
+                "{at}: move and swing need exactly one of facing and entity, as does fight"
             ));
         }
         match (step.until, step.every) {
@@ -439,7 +454,11 @@ fn validate(scenario: &BotScenario) -> Result<(), String> {
         }
         let targets = matches!(
             step.action,
-            Action::SelectTarget | Action::UseAbility | Action::Swing | Action::Move
+            Action::SelectTarget
+                | Action::Fight
+                | Action::UseAbility
+                | Action::Swing
+                | Action::Move
         );
         if (step.entity.is_some() && !targets)
             || (step.entity.is_none() && step.action == Action::SelectTarget)
@@ -921,6 +940,26 @@ impl Runner<'_> {
                     Err(_) => return Ok(("rejected:unknown_entity".into(), String::new())),
                 }
             }
+            Action::Fight => {
+                let input = step
+                    .input
+                    .and_then(mmorpg_core::FightInput::from_code)
+                    .ok_or("missing fight input")?;
+                let facing = step
+                    .facing
+                    .unwrap_or(self.aim(index, step.entity.as_ref())?);
+                let aim = match &self.bots[index].view {
+                    Some(view) => self.fight_aim(view, step, facing)?,
+                    None => FightAim {
+                        yaw: facing,
+                        pitch: 0,
+                    },
+                };
+                (
+                    ZoneCommand::Fight { input, aim },
+                    format!(" input={input:?} facing={} pitch={}", aim.yaw, aim.pitch),
+                )
+            }
             Action::Swing => {
                 let facing = match step.facing {
                     Some(facing) => facing,
@@ -949,6 +988,22 @@ impl Runner<'_> {
                         },
                         format!("{entity} facing={facing} stepping_in"),
                     )
+                } else if let Some(view) = self.bots[index]
+                    .view
+                    .as_ref()
+                    .filter(|v| v.viewer.fight.is_some())
+                {
+                    let aim = self.fight_aim(view, step, facing)?;
+                    let [down, up] = aim.basic_attack();
+                    let intent = format!("{entity} facing={} pitch={}", aim.yaw, aim.pitch);
+                    let (tag, detail) =
+                        self.send(index, lease, down, &intent, step.seq, step.connection_epoch)?;
+                    if tag != "applied" {
+                        return Ok((tag, detail));
+                    }
+                    let (release, info) =
+                        self.send(index, lease, up, "", None, step.connection_epoch)?;
+                    return Ok((release, format!("{detail} release {info}")));
                 } else {
                     (
                         ZoneCommand::Swing { facing, aim: None },
@@ -1763,9 +1818,23 @@ impl Runner<'_> {
                     .ok_or("unit expectation needs a unit")?;
                 let record = view.entities.iter().find(|entity| entity.entity() == unit);
                 let shown = record.map_or_else(|| "absent".into(), record_summary);
-                verdict(state.holds(record), shown)
+                verdict(state.holds(record, view), shown)
             }
         }
+    }
+
+    fn fight_aim(&self, view: &ZoneSnapshot, step: &Step, facing: u16) -> Result<FightAim, String> {
+        let level = FightAim {
+            yaw: facing,
+            pitch: 0,
+        };
+        if let Some(target) = self.resolve_unit(step.entity.as_ref())?
+            && let Some(me) = visible_player(view, view.viewer_id)
+            && let Some(unit) = view.entities.iter().find(|e| e.entity() == target)
+        {
+            return Ok(FightAim::between(me.position, unit.position).unwrap_or(level));
+        }
+        Ok(level)
     }
 
     /// The facing from the bot's own unit toward `entity` in its latest view, as a player aims
@@ -1800,14 +1869,30 @@ impl Runner<'_> {
         if unit.flags.dead {
             return None;
         }
-        let family = me
-            .flags
-            .weapon
-            .unwrap_or(mmorpg_core::WeaponFamily::Unarmed);
+        let stand_off = if let Some(bar) = view.viewer.fight {
+            let kit =
+                mmorpg_core::fight_rules().kit(bar.arms()?, view.viewer.class.map(|c| c.class));
+            let weapon = &kit.kit.weapon;
+            let reach = if weapon.ranged {
+                weapon.range
+            } else {
+                weapon.chain.iter().map(|m| m.reach).reduce(f32::min)?
+            };
+            // Leave a hand's breadth inside the shortest standing attack.
+            #[allow(clippy::cast_possible_truncation)]
+            let units = (reach * 100.0) as i32;
+            (units - 10).max(1)
+        } else {
+            let family = me
+                .flags
+                .weapon
+                .unwrap_or(mmorpg_core::WeaponFamily::Unarmed);
+            mmorpg_core::FamilyMelee::of(family).step_in_units()
+        };
         mmorpg_core::approach::step_in_facing(
             [me.position[0], me.position[2]],
             [unit.position[0], unit.position[2]],
-            mmorpg_core::FamilyMelee::of(family).step_in_units(),
+            stand_off,
         )
     }
 

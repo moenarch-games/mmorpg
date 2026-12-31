@@ -161,8 +161,6 @@ pub struct SlotState {
     pub learned: bool,
     /// Level at which the class learns the ability.
     pub unlock_level: u8,
-    pub lesson: Option<u32>,
-    pub exercise: bool,
     /// The class resource is below the cost.
     pub resource_short: bool,
     /// The target is known and farther than the ability reaches.
@@ -172,11 +170,9 @@ pub struct SlotState {
     /// A stagger or a fall holds the viewer's actions (#1627): the slot cannot be used now.
     pub held: bool,
     pub cooldown: Option<SlotCooldown>,
-    /// The badge under the name: `Practice`, `Trainer`, `Lv 4` or empty once learned (#1231).
+    /// The badge under the name: `Lv 4` or empty once learned (#1231).
     pub badge: String,
-    /// The lesson that teaches a trainer's technique, or `null`.
-    pub lesson_note: Option<String>,
-    /// The tooltip's plain availability line (#1647): trainer or unlock guidance, `Ready in 3
+    /// The tooltip's plain availability line (#1647): unlock guidance, `Ready in 3
     /// seconds`, `Not enough Rage`, `Target out of range`; `null` while nothing holds it back.
     pub availability: Option<String>,
     /// A conditional combo of the ability holds on the current target (#1771): the slot glows.
@@ -186,25 +182,17 @@ pub struct SlotState {
 }
 
 impl SlotState {
-    fn of(
-        slot: &hud::SlotState,
-        content: &core::ZoneContent,
-        resource: Option<core::ResourceKind>,
-    ) -> Self {
-        let labels = hud::slot_labels(slot, content);
+    fn of(slot: &hud::SlotState, resource: Option<core::ResourceKind>) -> Self {
         Self {
-            availability: hud::availability_line(slot, &labels, resource),
+            availability: hud::availability_line(slot, resource),
             combo_ready: slot.combo_ready,
             combos: core::ability_by_id(core::AbilityId::new(slot.ability))
                 .map(hud::combo_lines)
                 .unwrap_or_default(),
-            badge: labels.badge,
-            lesson_note: labels.lesson,
+            badge: hud::slot_badge(slot),
             ability: slot.ability,
             learned: slot.learned,
             unlock_level: slot.unlock_level,
-            lesson: slot.lesson.map(core::QuestId::get),
-            exercise: slot.exercise,
             resource_short: slot.resource_short,
             out_of_range: slot.out_of_range,
             casting: slot.casting,
@@ -222,17 +210,52 @@ impl SlotState {
     }
 }
 
+/// The same dressed figures as the local host, reconstructed from public poses.
+#[wasm_bindgen(js_name = projectedFightSkeletons)]
+pub fn projected_fight_skeletons(
+    snapshot: ProjectionArg,
+) -> Result<Option<Ts<crate::fight::FightSkeletons>>, JsError> {
+    Ok(crate::fight::projected(core_snapshot(&snapshot)?.as_ref())
+        .map(|skeletons| skeletons.into_ts())
+        .transpose()?)
+}
+
+/// The viewer's four combat slots from a received projection, without a local host.
+#[wasm_bindgen(js_name = projectedFightView)]
+pub fn projected_fight_view(snapshot: ProjectionArg) -> Result<Option<String>, JsError> {
+    Ok(core_snapshot(&snapshot)?
+        .fight_view()
+        .as_ref()
+        .map(crate::fight::view_json))
+}
+
+/// Connected camera in metres. Only the zone resolves contact and assistance.
+#[wasm_bindgen(js_name = projectedFightReticle)]
+pub fn projected_fight_reticle(
+    snapshot: ProjectionArg,
+    eye: &[f32],
+    toward: &[f32],
+) -> Result<Option<Vec<i32>>, JsError> {
+    let units = |point: &[f32]| -> Result<[f32; 3], JsError> {
+        let xyz =
+            <[f32; 3]>::try_from(point).map_err(|_| JsError::new("expected a camera point"))?;
+        Ok(xyz.map(|n| n * 100.0))
+    };
+    Ok(core_snapshot(&snapshot)?
+        .fight_reticle(units(eye)?, units(toward)?)
+        .map(|aim| vec![i32::from(aim.yaw), i32::from(aim.pitch)]))
+}
+
 /// The action bar for a projection: the viewer's class kit, slot by slot.
 #[wasm_bindgen(js_name = actionBar, unchecked_return_type = "SlotState[]")]
 pub fn action_bar(snapshot: ProjectionArg) -> Result<JsValue, JsError> {
     let snapshot = core_snapshot(&snapshot)?;
-    let content = hosted_content();
     let hud = hud::CombatHud::from_projection(&snapshot);
     let resource = hud.resource.map(|resource| resource.kind);
     let slots: Vec<SlotState> = hud
         .slots
         .iter()
-        .map(|slot| SlotState::of(slot, &content, resource))
+        .map(|slot| SlotState::of(slot, resource))
         .collect();
     to_js(&slots)
 }
@@ -854,15 +877,13 @@ impl MouseOwners {
         choices: Vec<String>,
         snapshot: ProjectionArg,
     ) -> Result<bool, JsError> {
+        let snapshot = core_snapshot(&snapshot)?;
         let wheel = match kind.to_rust()? {
             WheelKindName::Fixed => {
                 let choices: Vec<&str> = choices.iter().map(String::as_str).collect();
-                pie_menu::Wheel::fixed(&choices)
+                pie_menu::Wheel::fixed_for(&choices, &snapshot)
             }
-            WheelKindName::Context => {
-                let snapshot = core_snapshot(&snapshot)?;
-                pie_menu::Wheel::context(&snapshot, &hosted_content())
-            }
+            WheelKindName::Context => pie_menu::Wheel::context(&snapshot, &hosted_content()),
         };
         Ok(self.owners.open_wheel(wheel))
     }
@@ -872,10 +893,7 @@ impl MouseOwners {
         let Some(wheel) = self.owners.wheel() else {
             return Ok(JsValue::NULL);
         };
-        let class = core_snapshot(&snapshot)?
-            .viewer
-            .class
-            .map(|choice| choice.class);
+        let snapshot = core_snapshot(&snapshot)?;
         let view = WheelView {
             kind: match wheel.kind {
                 pie_menu::WheelKind::Fixed => WheelKindName::Fixed,
@@ -884,10 +902,11 @@ impl MouseOwners {
             sectors: wheel
                 .sectors()
                 .iter()
-                .map(|sector| {
-                    sector.map(|action| WheelSector {
-                        id: action.id(),
-                        label: action.label(class),
+                .zip(wheel.labels(&snapshot))
+                .map(|(sector, label)| {
+                    Some(WheelSector {
+                        id: (*sector)?.id(),
+                        label: label?,
                     })
                 })
                 .collect(),
@@ -1093,14 +1112,6 @@ pub fn quest_views(sheet: Ts<QuestSheet>) -> Result<JsValue, JsError> {
         &sheet,
         &hosted_content(),
     )))
-}
-
-/// Techniques learned at turn-in, as the native quest panel displays them.
-#[wasm_bindgen(js_name = questTechniqueRewards)]
-pub fn quest_technique_rewards(id: u32) -> Option<String> {
-    hosted_content()
-        .quest(core::QuestId::new(id))
-        .and_then(quest::technique_rewards)
 }
 
 /// `quest` at `progress`, one count per objective; `null` for an unknown quest.
@@ -1414,6 +1425,7 @@ pub fn shrine_status(snapshot: ProjectionArg) -> Result<Vec<String>, JsError> {
     rename_all_fields = "camelCase"
 )]
 pub enum InteractPress {
+    Loot,
     /// Send `command`; `label` names it on a button ("Open", "Mine", "Skin").
     Command {
         command: WorldCommand,
@@ -1472,6 +1484,7 @@ impl From<interaction::Interaction> for InteractPress {
     fn from(next: interaction::Interaction) -> Self {
         let label = next.label().to_owned();
         match next {
+            interaction::Interaction::Loot(_) => Self::Loot,
             interaction::Interaction::Command(command) => Self::Command {
                 command: interact_command(command),
                 label,

@@ -3,15 +3,14 @@
 A headless, deterministic measure of how every class fares against every Greyhaven creature,
 and the first data-only tuning pass it informed.
 
-- [sheet.md](sheet.md) and [cells.csv](cells.csv): the current sheet (after the tuning pass).
+- [sheet.md](sheet.md) and [cells.csv](cells.csv): the historical sheet after the tuning pass, before four-slot combat.
 - [before/](before/): the same sheet on the content before the pass.
 
 ```sh
 cargo run --release -p mmorpg-scenarios --locked -- balance --out docs/reviews/balance
 ```
 
-It takes about two minutes on two threads (`--threads N`, default 2; `--seeds N`, default 4): the
-matrix runs once with unskilled bots and once with skilled ones (#1770, below).
+The matrix runs once per skill level. The defaults are two threads and four seeds per cell.
 `--class warden` and `--template 6` narrow the matrix, and `--trace` prints one fight tick by tick
 (`--skilled` traces a skilled bot).
 Without `--out` it prints the Markdown sheet. The numbers are game time and repeat exactly for the
@@ -25,19 +24,18 @@ same content and seeds.
   standing within the 8 m assist radius. Props and the practice yard's sparring partner are left
   out.
 - **Arena.** The runner uses flat ground and the ordinary `ZoneSimulation`, with the hosted
-  template, its creature ability, shield, boss rules and timed combat. Creatures wait 22 m north
+  template, special abilities, boss rules, combat skeletons and weapon kits. Creatures wait 22 m north
   of the player, outside every aggro radius. Bats wait 12 m out, inside their 15 m roost leash.
 - **Character.** The runner admits a fresh durable record of the class at the cell's level
   (`admit_character`), with full health and the level's starting resource. Below level 3 it wears
   starter gear. From level 3 it wears the class weapon and the catalog armour
-  (`EphemeralCharacterBuild::standard`). Wardens hold the techniques a returning Warden knew.
-- **Bot.** Each class plays a priority list a competent player would use
-  (`crates/mmorpg-scenarios/src/balance/rotation.rs`). Openers come first (Charge, Concussive
-  Shot, Throwing Knife), then self-shields, DoTs the target lacks, heals when hurt, interrupts on
-  casts and AoE into crowds, then the filler. Melee classes close in and keep pressing attack, and
-  circle a shielded foe (Brute, crayfish, badger) so their blows land past its front. Casters
-  stand and cast, step back from a rooted foe, and swing their staff when out of mana or when a
-  foe hugs them. The bot reads only its own projection and sends ordinary commands.
+  (`EphemeralCharacterBuild::standard`).
+- **Bot.** The [shared fighter](../../../crates/mmorpg-fight-bot/src/brain.rs) also drives
+  the fight lab and the sparring partner. The baseline uses novice timing and aim with
+  dodging and melee circling disabled. The skilled run uses the expert preset.
+  The bot uses the equipped four slots and the weapon's chain and charge. During rest,
+  characters below 80% health may use a ready healing slot once per second.
+  The ability and swing columns count slot presses and basic or charged attacks requested.
 - **Measures.**
   - Time-to-kill runs from the first input to the last kill.
   - Damage taken is a percentage of maximum health.
@@ -47,7 +45,12 @@ same content and seeds.
   - The sheet also records health and mana regained per second of rest, deaths and timeouts
     (120 s).
 
-## Proposed target bands
+## Earlier measurements and tuning
+
+The remaining analysis describes the earlier combat system and its scripted rotations.
+The new runner has not been used to regenerate these tables.
+
+### Proposed target bands
 
 | Fight | TTK s | Deaths | Damage taken % | Downtime share |
 | --- | --- | --- | --- | --- |
