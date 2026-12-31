@@ -1,17 +1,18 @@
 //! The game-owned GPU particle effects of the native world (#769) over render-engine's
-//! emitters: Greyhaven's campfire flames, sparks and smoke, mist over its still water, and an
-//! authored burst on every zone-confirmed hit or block. render-engine owns the GPU simulation
-//! and drawing; this adapter only decides where and when. Anchors come from authored scenery
-//! and from projection events the zone already delivered, never the other way round: nothing
-//! here feeds back into gameplay. The smoke and flame descriptions follow
-//! `render-engine/examples/kit_showcase.rs` (campfire_day/night), scaled to small campfires.
-//!
-//! The ambient life (#1698, `mmorpg_presentation::ambient_life`) runs here too: one cosmetic
-//! emitter at each of the sites nearest the camera, spawning in its kind's hours.
-use crate::world::{ImpactBurst, ImpactKind, MistPatch, ParticleSites};
-use mmorpg_presentation::ambient_life::{self, Sprite};
+//! emitters: Greyhaven's campfire flames, sparks and smoke, mist over its still water, the
+//! ambient life (#1698) and the spell effects. render-engine owns the GPU simulation and
+//! drawing; this adapter only decides where and when. Their descriptions are the shared ones
+//! ([`mmorpg_presentation::particles`]), which the WebGL 2 page runs too. Anchors come from
+//! authored scenery and from projections the zone already delivered, never the other way round:
+//! nothing here feeds back into gameplay.
+use crate::world::{MistPatch, ParticleSites};
+use mmorpg_presentation::{
+    ambient_life,
+    particles::{self, Motion, Origin, Sprite},
+    spell_particles::{self, Burst},
+};
 use render_engine::{
-    glam::{Mat4, Quat, UVec2, Vec2, Vec3, Vec4},
+    glam::{Mat4, UVec2, Vec2, Vec3, Vec4},
     material::{Sampler, TextureData},
     particles::{
         ColorBlend, ColorOverLife, Emitter, Flipbook, Gradient, InitModifier, Orient,
@@ -27,11 +28,6 @@ use std::sync::Arc;
 pub(super) const STEP_SECONDS: f32 = 1.0 / 60.0;
 /// Most simulation steps one frame runs, so a stalled frame does not queue a GPU backlog.
 const MAX_STEPS_PER_FRAME: u32 = 3;
-/// Most live impact sprites per kind and intensity (`mmorpg_presentation::assets`, the browser's
-/// bound); bursts beyond it are dropped by the emitter's capacity.
-const IMPACT_CAPACITY: u32 = mmorpg_presentation::assets::MAX_IMPACT_EFFECTS;
-/// Smaller copies of the authored sequence thrown along the blow's direction (full motion).
-const SPRAY_COUNT: u32 = 4;
 /// Mist wisps per square metre of water, and the most one water body holds.
 const MIST_DENSITY: f32 = 1.0 / 14.0;
 const MIST_MAX: u32 = 96;
@@ -44,11 +40,15 @@ const MIST_ASPECT: f32 = 0.3;
 /// as long as the renderer; emitters live as long as the scene or effect that owns them.
 #[derive(Default)]
 pub(super) struct Effects {
-    /// The soft white sprite every campfire and mist emitter shares.
+    /// The soft white sprite the mist emitters share.
     puff: Option<TextureId>,
     environment: Option<Environment>,
-    impacts: Option<Impacts>,
+    /// The spell effects' emitters by kind, each added with its first burst and kept with the
+    /// renderer: none spawns on its own.
+    spells: Vec<Option<EmitterId>>,
     life: Life,
+    /// The sprites, uploaded on first use and kept with the renderer.
+    sprites: Sprites,
     last_seconds: Option<f64>,
     step_remainder: f64,
 }
@@ -63,8 +63,6 @@ struct Life {
     near: Vec<u32>,
     /// Per running site its emitter and whether it spawns.
     live: BTreeMap<u32, (EmitterId, bool)>,
-    /// The sprites, allocated on first use and kept with the renderer.
-    sprites: [Option<TextureId>; 3],
     /// Drawn unlit whatever the description says: review's before (#1759).
     unlit: bool,
 }
@@ -75,19 +73,61 @@ struct Environment {
     emitters: Vec<EmitterId>,
 }
 
-/// One inactive emitter per impact kind and intensity, burst at each confirmed impact.
-struct Impacts {
-    /// `[kind][intensity]`, intensity 0 strong (full motion), 1 subtle (reduced motion).
-    core: [[EmitterId; 2]; 2],
-    /// `[kind]`, full motion only.
-    spray: [EmitterId; 2],
+/// The shared sprites' textures by [`Sprite::ALL`]'s order.
+#[derive(Default)]
+struct Sprites([Option<TextureId>; Sprite::ALL.len()]);
+
+/// The packed sprites under `web/public/effects/spells`.
+mod sprite_bundle {
+    include!(concat!(env!("OUT_DIR"), "/spell_sprites.rs"));
+}
+
+impl Sprites {
+    fn slot(sprite: Sprite) -> usize {
+        Sprite::ALL
+            .iter()
+            .position(|&s| s == sprite)
+            .expect("a listed sprite")
+    }
+
+    /// `sprite`'s texture; `None` while a page has not handed over its picture.
+    fn texture(&mut self, world: &mut World, sprite: Sprite) -> Option<TextureId> {
+        let slot = &mut self.0[Self::slot(sprite)];
+        if slot.is_none() {
+            *slot = texture_data(sprite).map(|data| world.add_texture(&data));
+        }
+        *slot
+    }
+}
+
+/// `sprite`'s picture as an upload: drawn, or read from its packed file.
+fn texture_data(sprite: Sprite) -> Option<TextureData> {
+    if let Some(image) = ambient_life::sprite(sprite) {
+        return Some(texture_with_mips(image.size, image.rgba));
+    }
+    let png = sprite_bundle::files().get(&format!("{}.png", sprite.name()))?;
+    let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .expect("a packed sprite is a PNG")
+        .to_rgba8();
+    let (width, height) = image.dimensions();
+    Some(TextureData {
+        width,
+        height,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        // One level: mipmaps would bleed a flipbook's neighbouring frames into each other.
+        levels: vec![image.into_raw()],
+        sampler: Sampler {
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            ..Sampler::default()
+        },
+    })
 }
 
 impl Effects {
-    /// Reconciles the emitters with `frame`'s scene and impacts and returns how many fixed
-    /// steps to simulate this frame. A new scene (not a moved camera or a flickering light)
-    /// replaces the environment emitters; reduced motion retires them and plays impacts with
-    /// the authored subtle sequences in place. The ambient life follows the camera at `eye`
+    /// Reconciles the emitters with `frame`'s scene, spawns its spells' bursts and returns how
+    /// many fixed steps to simulate this frame. A new scene (not a moved camera or a flickering
+    /// light) replaces the environment emitters; reduced motion retires them. The ambient life follows the camera at `eye`
     /// and the zone clock's `hour`. Steps run at a bounded fixed 60 Hz, so a
     /// high-refresh display does not multiply the GPU work per second.
     #[allow(clippy::too_many_arguments)]
@@ -97,15 +137,16 @@ impl Effects {
         sites: &Arc<ParticleSites>,
         environment: bool,
         life: bool,
-        impacts: &[ImpactBurst],
+        bursts: &[Burst],
         seconds: f64,
         animate: bool,
         eye: [f32; 3],
         hour: f32,
     ) -> u32 {
-        self.life.sync(world, sites, life && animate, eye, hour);
-        // `environment`: the graphics preset's ambient particles (#1383). Impacts, which
-        // present confirmed hits, always burst.
+        self.life
+            .sync(world, &mut self.sprites, sites, life && animate, eye, hour);
+        // `environment`: the graphics preset's ambient particles (#1383). Spells, which present
+        // what the zone resolved, always burst.
         let wanted =
             environment && animate && !(sites.campfires.is_empty() && sites.mist.is_empty());
         if self
@@ -120,15 +161,11 @@ impl Effects {
         }
         if wanted && self.environment.is_none() {
             let puff = *self.puff.get_or_insert_with(|| puff_texture(world));
-            self.environment = Some(Environment::new(world, puff, Arc::clone(sites)));
+            let sprites = &mut self.sprites;
+            self.environment = Some(Environment::new(world, puff, sprites, Arc::clone(sites)));
         }
-        if !impacts.is_empty() {
-            let live = self.impacts.get_or_insert_with(|| Impacts::new(world));
-            for impact in impacts {
-                live.burst(world, impact, animate);
-            }
-        }
-        if self.environment.is_none() && self.impacts.is_none() && self.life.live.is_empty()
+        self.burst(world, bursts);
+        if self.environment.is_none() && self.spells.is_empty() && self.life.live.is_empty()
             || !seconds.is_finite()
         {
             self.last_seconds = None;
@@ -145,6 +182,31 @@ impl Effects {
         self.step_remainder =
             (self.step_remainder - f64::from(steps) * f64::from(STEP_SECONDS)).max(0.0);
         steps
+    }
+
+    /// Spawns `bursts` on the next step. A kind whose picture a page has not handed over yet
+    /// shows nothing.
+    fn burst(&mut self, world: &mut World, bursts: &[Burst]) {
+        if bursts.is_empty() {
+            return;
+        }
+        self.spells.resize(spell_particles::Kind::ALL.len(), None);
+        for burst in bursts {
+            let slot = &mut self.spells[burst.kind.index()];
+            if slot.is_none() {
+                let description = spell_particles::emitter(burst.kind);
+                let texture = description
+                    .sprite
+                    .map(|sprite| self.sprites.texture(world, sprite));
+                if texture == Some(None) {
+                    continue;
+                }
+                *slot = Some(world.add_emitter(&engine_emitter(&description, texture.flatten())));
+            }
+            if let Some(id) = *slot {
+                world.burst(id, burst.count, Mat4::from_cols_array(&burst.model));
+            }
+        }
     }
 
     /// Live environment emitters (campfires and mist), for lifetime checks.
@@ -169,32 +231,28 @@ impl Effects {
         self.life.eye = None;
     }
 
-    /// The impact emitters, once the first impact created them.
+    /// The spell effects' emitters added so far.
     #[cfg(test)]
-    pub(super) fn impact_emitters(&self) -> Vec<EmitterId> {
-        self.impacts.as_ref().map_or_else(Vec::new, |live| {
-            live.core
-                .iter()
-                .flatten()
-                .chain(&live.spray)
-                .copied()
-                .collect()
-        })
+    pub(super) fn spell_emitters(&self) -> usize {
+        self.spells.iter().flatten().count()
     }
 }
 
 impl Environment {
-    fn new(world: &mut World, puff: TextureId, sites: Arc<ParticleSites>) -> Self {
+    fn new(
+        world: &mut World,
+        puff: TextureId,
+        sprites: &mut Sprites,
+        sites: Arc<ParticleSites>,
+    ) -> Self {
         let mut emitters = Vec::new();
         for (index, &embers) in sites.campfires.iter().enumerate() {
             let seed = 0x5A0C_E000 ^ (index as u32).wrapping_mul(0x9E37_79B9);
             let at = Mat4::from_translation(Vec3::from(embers));
-            for description in [
-                flames(Some(puff), seed),
-                sparks(seed ^ 0x51),
-                smoke(Some(puff), seed ^ 0xA7),
-            ] {
-                let id = world.add_emitter(&description);
+            for description in particles::campfire(seed) {
+                let texture =
+                    (description.sprite).and_then(|sprite| sprites.texture(world, sprite));
+                let id = world.add_emitter(&engine_emitter(&description, texture));
                 world.set_emitter_transform(id, at);
                 emitters.push(id);
             }
@@ -209,54 +267,13 @@ impl Environment {
     }
 }
 
-impl Impacts {
-    fn new(world: &mut World) -> Self {
-        let mut core = |kind: ImpactKind, strong: bool| {
-            let sheet = Sheet::embedded(kind, strong);
-            let texture = world.add_texture(&sheet.texture());
-            let core = world.add_emitter(&impact(&sheet, Some(texture), false));
-            let spray = strong.then(|| world.add_emitter(&impact(&sheet, Some(texture), true)));
-            (core, spray)
-        };
-        let (hit, hit_spray) = core(ImpactKind::Hit, true);
-        let (hit_subtle, _) = core(ImpactKind::Hit, false);
-        let (block, block_spray) = core(ImpactKind::Block, true);
-        let (block_subtle, _) = core(ImpactKind::Block, false);
-        Self {
-            core: [[hit, hit_subtle], [block, block_subtle]],
-            spray: [
-                hit_spray.expect("strong sequences spray"),
-                block_spray.expect("strong sequences spray"),
-            ],
-        }
-    }
-
-    fn burst(&self, world: &mut World, impact: &ImpactBurst, animate: bool) {
-        let kind = match impact.kind {
-            ImpactKind::Hit => 0,
-            ImpactKind::Block => 1,
-        };
-        let direction = Vec3::from(impact.direction)
-            .try_normalize()
-            .unwrap_or(Vec3::Y);
-        // The emitter's +Z is the blow's direction.
-        let at = Mat4::from_rotation_translation(
-            Quat::from_rotation_arc(Vec3::Z, direction),
-            Vec3::from(impact.position),
-        );
-        world.burst(self.core[kind][usize::from(!animate)], 1, at);
-        if animate {
-            world.burst(self.spray[kind], SPRAY_COUNT, at);
-        }
-    }
-}
-
 impl Life {
     /// Keeps an emitter at each of the sites nearest `eye` while `wanted`, chosen again once
     /// the camera moved [`ambient_life::RESELECT_METRES`]; each spawns only in its kind's hours.
     fn sync(
         &mut self,
         world: &mut World,
+        sprites: &mut Sprites,
         sites: &Arc<ParticleSites>,
         wanted: bool,
         eye: [f32; 3],
@@ -299,8 +316,9 @@ impl Life {
                 let site = &life.sites()[index as usize];
                 let mut description = ambient_life::emitter(site, index, hour);
                 description.lit &= !self.unlit;
-                let texture = sprite_texture(&mut self.sprites, world, description.sprite);
-                let id = world.add_emitter(&life_emitter(&description, texture));
+                let texture =
+                    (description.sprite).and_then(|sprite| sprites.texture(world, sprite));
+                let id = world.add_emitter(&engine_emitter(&description, texture));
                 world.set_emitter_transform(id, Mat4::from_translation(Vec3::from(site.centre)));
                 self.live.insert(index, (id, description.active));
             }
@@ -312,55 +330,65 @@ impl Life {
                 let mut description = ambient_life::emitter(site, index, hour);
                 description.lit &= !self.unlit;
                 *active = description.active;
-                let texture = self.sprites[sprite_slot(description.sprite)];
-                world.set_emitter(*id, &life_emitter(&description, texture));
+                let texture =
+                    (description.sprite).and_then(|sprite| sprites.texture(world, sprite));
+                world.set_emitter(*id, &engine_emitter(&description, texture));
             }
         }
     }
 }
 
-/// The ambient life's `sprite`, uploaded on first use.
-fn sprite_texture(
-    sprites: &mut [Option<TextureId>; 3],
-    world: &mut World,
-    sprite: Sprite,
-) -> Option<TextureId> {
-    let slot = &mut sprites[sprite_slot(sprite)];
-    Some(*slot.get_or_insert_with(|| {
-        let image = ambient_life::sprite(sprite);
-        world.add_texture(&texture_with_mips(image.size, image.rgba))
-    }))
-}
-
-fn sprite_slot(sprite: Sprite) -> usize {
-    Sprite::ALL
-        .iter()
-        .position(|&s| s == sprite)
-        .expect("a listed sprite")
-}
-
-/// render-engine's emitter for an ambient-life description, cosmetic: the quality profile's
-/// `cosmetic_particles` thins it.
-fn life_emitter(e: &ambient_life::Emitter, texture: Option<TextureId>) -> Emitter {
-    let uniform3 = |[min, max]: [[f32; 3]; 2]| Value::Uniform {
+/// render-engine's emitter for a shared description; a cosmetic one is thinned by the quality
+/// profile's `cosmetic_particles`.
+fn engine_emitter(e: &particles::Emitter, texture: Option<TextureId>) -> Emitter {
+    let range = |[min, max]: [f32; 2]| Value::Uniform { min, max };
+    let between = |[min, max]: [[f32; 3]; 2]| Value::Uniform {
         min: Vec3::from(min),
         max: Vec3::from(max),
     };
     Emitter {
         capacity: e.capacity,
-        spawner: Spawner::rate(e.rate),
+        spawner: if e.rate > 0. {
+            Spawner::rate(e.rate)
+        } else {
+            Spawner::once(0.)
+        },
         seed: e.seed,
         init: vec![
-            InitModifier::Position(uniform3(e.position)),
-            InitModifier::Velocity(uniform3(e.velocity)),
-            InitModifier::Lifetime(Value::Uniform {
-                min: e.lifetime[0],
-                max: e.lifetime[1],
-            }),
-            InitModifier::Age(Value::Uniform {
-                min: e.age[0],
-                max: e.age[1],
-            }),
+            match e.origin {
+                Origin::Box(corners) => InitModifier::Position(between(corners)),
+                Origin::Sphere {
+                    centre,
+                    radius,
+                    surface,
+                } => InitModifier::PositionSphere {
+                    center: Vec3::from(centre),
+                    radius,
+                    dimension: if surface {
+                        ShapeDimension::Surface
+                    } else {
+                        ShapeDimension::Volume
+                    },
+                },
+            },
+            match e.motion {
+                Motion::Between(corners) => InitModifier::Velocity(between(corners)),
+                Motion::Cone {
+                    direction,
+                    spread,
+                    speed,
+                } => InitModifier::VelocityCone {
+                    direction: Vec3::from(direction),
+                    spread,
+                    speed: range(speed),
+                },
+                Motion::Outward { centre, speed } => InitModifier::VelocitySphere {
+                    center: Vec3::from(centre),
+                    speed: range(speed),
+                },
+            },
+            InitModifier::Lifetime(range(e.lifetime)),
+            InitModifier::Age(range(e.age)),
             InitModifier::Color(Value::Uniform {
                 min: Vec4::from(e.color[0]),
                 max: Vec4::from(e.color[1]),
@@ -382,13 +410,17 @@ fn life_emitter(e: &ambient_life::Emitter, texture: Option<TextureId>) -> Emitte
             ),
             blend: ColorBlend::Multiply,
         }),
-        orient: Orient::CameraPlane,
+        orient: if e.along_velocity {
+            Orient::AlongVelocity
+        } else {
+            Orient::CameraPlane
+        },
         texture: texture.map(|texture| ParticleTexture {
             texture,
             mapping: TextureMapping::Modulate,
-            flipbook: (e.sprite != Sprite::Soft).then(|| Flipbook {
-                grid: UVec2::from(e.sprite.grid()),
-                frames: ambient_life::SPRITE_FRAMES,
+            flipbook: (e.sprite.and_then(Sprite::flipbook)).map(|grid| Flipbook {
+                grid: UVec2::from(grid),
+                frames: grid[0] * grid[1],
             }),
         }),
         roundness: 0.0,
@@ -401,239 +433,7 @@ fn life_emitter(e: &ambient_life::Emitter, texture: Option<TextureId>) -> Emitte
             ParticleBlend::Alpha
         },
         active: e.active,
-        cosmetic: true,
-    }
-}
-
-/// An authored asset-tooling impact sequence (`web/public/effects`, the browser's #52 sprites)
-/// as a render-engine flipbook: each trimmed frame is put back on its source canvas, centred on
-/// its pivot, and repeated for its share of the sequence's time, so a uniform flipbook keeps
-/// the authored per-frame timing.
-struct Sheet {
-    cell: u32,
-    grid: UVec2,
-    frames: u32,
-    seconds: f32,
-    /// Quad size in metres (the browser's `SIZE_METRES`).
-    size: f32,
-    rgba: Vec<u8>,
-}
-
-#[derive(serde::Deserialize)]
-struct Atlas {
-    sprites: Vec<AtlasFrame>,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AtlasFrame {
-    empty: bool,
-    rect: Rect,
-    pivot: Point,
-    trim_offset: Point,
-    source_size: Size,
-    duration_ms: u32,
-}
-
-#[derive(serde::Deserialize)]
-struct Rect {
-    x: u32,
-    y: u32,
-    width: u32,
-    height: u32,
-}
-
-#[derive(serde::Deserialize)]
-struct Point {
-    x: i32,
-    y: i32,
-}
-
-#[derive(serde::Deserialize)]
-struct Size {
-    width: u32,
-    height: u32,
-}
-
-macro_rules! effect {
-    ($name:literal, $file:literal) => {
-        include_bytes!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../web/public/effects/",
-            $name,
-            "/",
-            $file
-        ))
-    };
-}
-
-impl Sheet {
-    fn embedded(kind: ImpactKind, strong: bool) -> Self {
-        let (json, png, size): (&[u8], &[u8], f32) = match (kind, strong) {
-            (ImpactKind::Hit, true) => (
-                effect!("puff.strong", "atlas.json"),
-                effect!("puff.strong", "atlas.png"),
-                1.1,
-            ),
-            (ImpactKind::Hit, false) => (
-                effect!("puff.subtle", "atlas.json"),
-                effect!("puff.subtle", "atlas.png"),
-                1.1,
-            ),
-            (ImpactKind::Block, true) => (
-                effect!("ring.strong", "atlas.json"),
-                effect!("ring.strong", "atlas.png"),
-                1.3,
-            ),
-            (ImpactKind::Block, false) => (
-                effect!("ring.subtle", "atlas.json"),
-                effect!("ring.subtle", "atlas.png"),
-                1.3,
-            ),
-        };
-        Self::new(json, png, size).expect("the committed impact sequences are valid")
-    }
-
-    fn new(json: &[u8], png: &[u8], size: f32) -> Result<Self, String> {
-        let atlas: Atlas = serde_json::from_slice(json).map_err(|error| error.to_string())?;
-        let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)
-            .map_err(|error| error.to_string())?
-            .to_rgba8();
-        let quantum = atlas
-            .sprites
-            .iter()
-            .map(|frame| frame.duration_ms)
-            .reduce(gcd)
-            .filter(|quantum| *quantum > 0)
-            .ok_or("an impact sequence needs timed frames")?;
-        let cell = atlas
-            .sprites
-            .iter()
-            .map(|frame| frame.source_size.width.max(frame.source_size.height))
-            .max()
-            .unwrap_or(1);
-        let frames: u32 = atlas
-            .sprites
-            .iter()
-            .map(|frame| frame.duration_ms / quantum)
-            .sum();
-        let columns = (frames as f32).sqrt().ceil() as u32;
-        let grid = UVec2::new(columns, frames.div_ceil(columns));
-        let width = grid.x * cell;
-        let mut rgba = vec![0; (width * grid.y * cell * 4) as usize];
-        let mut slot = 0;
-        for frame in &atlas.sprites {
-            for _ in 0..frame.duration_ms / quantum {
-                let (cx, cy) = ((slot % grid.x) * cell, (slot / grid.x) * cell);
-                slot += 1;
-                if frame.empty {
-                    continue;
-                }
-                // The pivot lands on the cell's centre.
-                let half = i32::try_from(cell / 2).unwrap_or(0);
-                let left = half - frame.pivot.x + frame.trim_offset.x;
-                let top = half - frame.pivot.y + frame.trim_offset.y;
-                for y in 0..frame.rect.height {
-                    for x in 0..frame.rect.width {
-                        let (dx, dy) = (left + x as i32, top + y as i32);
-                        if !(0..cell as i32).contains(&dx) || !(0..cell as i32).contains(&dy) {
-                            continue;
-                        }
-                        let Some(pixel) =
-                            image.get_pixel_checked(frame.rect.x + x, frame.rect.y + y)
-                        else {
-                            continue;
-                        };
-                        let at = (((cy + dy as u32) * width + cx + dx as u32) * 4) as usize;
-                        rgba[at..at + 4].copy_from_slice(&pixel.0);
-                    }
-                }
-            }
-        }
-        Ok(Self {
-            cell,
-            grid,
-            frames,
-            seconds: (frames * quantum) as f32 / 1000.0,
-            size,
-            rgba,
-        })
-    }
-
-    fn texture(&self) -> TextureData {
-        TextureData {
-            width: self.grid.x * self.cell,
-            height: self.grid.y * self.cell,
-            format: wgpu::TextureFormat::Rgba8UnormSrgb,
-            // One level: mipmaps would bleed neighbouring cells into each other.
-            levels: vec![self.rgba.clone()],
-            sampler: Sampler {
-                address_mode_u: wgpu::AddressMode::ClampToEdge,
-                address_mode_v: wgpu::AddressMode::ClampToEdge,
-                ..Sampler::default()
-            },
-        }
-    }
-}
-
-const fn gcd(a: u32, b: u32) -> u32 {
-    if b == 0 { a } else { gcd(b, a % b) }
-}
-
-/// One impact sequence, spawned only by bursts: the full-size sprite resting on the struck
-/// unit, or (`spray`) half-size copies thrown in a cone along the blow and falling.
-fn impact(sheet: &Sheet, texture: Option<TextureId>, spray: bool) -> Emitter {
-    let size = if spray { sheet.size * 0.45 } else { sheet.size };
-    Emitter {
-        // Spawns in full under every quality profile.
-        cosmetic: false,
-        capacity: if spray {
-            IMPACT_CAPACITY * SPRAY_COUNT
-        } else {
-            IMPACT_CAPACITY
-        },
-        spawner: Spawner::once(0.0),
-        seed: if spray { 0x1A9C_7001 } else { 0x1A9C_7000 },
-        init: vec![
-            InitModifier::PositionSphere {
-                center: Vec3::ZERO,
-                radius: if spray { 0.08 } else { 0.0 },
-                dimension: ShapeDimension::Volume,
-            },
-            if spray {
-                InitModifier::VelocityCone {
-                    direction: Vec3::Z,
-                    spread: 0.7,
-                    speed: Value::Uniform { min: 1.2, max: 2.6 },
-                }
-            } else {
-                InitModifier::Velocity(Value::Const(Vec3::ZERO))
-            },
-            InitModifier::Lifetime(Value::Const(sheet.seconds)),
-            InitModifier::Color(Value::Const(Vec4::ONE)),
-        ],
-        accel: if spray {
-            Vec3::new(0.0, -3.0, 0.0)
-        } else {
-            Vec3::ZERO
-        },
-        size_over_life: Some(Gradient::new(vec![(0.0, Vec2::splat(size))])),
-        color_over_life: None,
-        orient: Orient::CameraPlane,
-        texture: texture.map(|texture| ParticleTexture {
-            texture,
-            mapping: TextureMapping::Modulate,
-            flipbook: Some(Flipbook {
-                grid: sheet.grid,
-                frames: sheet.frames,
-            }),
-        }),
-        roundness: 0.0,
-        depth_fade: 0.15,
-        lighting: None,
-        fog: true,
-        blend: ParticleBlend::Alpha,
-        active: false,
+        cosmetic: e.cosmetic,
     }
 }
 
@@ -644,141 +444,6 @@ fn soft(puff: Option<TextureId>) -> Option<ParticleTexture> {
         mapping: TextureMapping::Modulate,
         flipbook: None,
     })
-}
-
-/// Additive, unlit flame licks over the embers (the showcase's `fire`, a third of its rate
-/// and smaller: these are small campfires whose flame mesh already glows).
-fn flames(puff: Option<TextureId>, seed: u32) -> Emitter {
-    Emitter {
-        // Spawns in full under every quality profile.
-        cosmetic: false,
-        capacity: 48,
-        spawner: Spawner::rate(45.0),
-        seed,
-        init: vec![
-            InitModifier::PositionSphere {
-                center: Vec3::new(0.0, 0.08, 0.0),
-                radius: 0.16,
-                dimension: ShapeDimension::Volume,
-            },
-            InitModifier::Velocity(Value::Uniform {
-                min: Vec3::new(-0.1, 0.5, -0.1),
-                max: Vec3::new(0.1, 1.1, 0.1),
-            }),
-            InitModifier::Lifetime(Value::Uniform { min: 0.4, max: 0.7 }),
-        ],
-        accel: Vec3::new(0.0, 0.6, 0.0),
-        size_over_life: Some(Gradient::new(vec![
-            (0.0, Vec2::splat(0.36)),
-            (1.0, Vec2::splat(0.08)),
-        ])),
-        color_over_life: Some(ColorOverLife {
-            gradient: Gradient::new(vec![
-                (0.0, Vec4::new(6.0, 2.6, 0.7, 0.85)),
-                (0.45, Vec4::new(3.2, 0.9, 0.15, 0.65)),
-                (1.0, Vec4::new(0.6, 0.08, 0.0, 0.0)),
-            ]),
-            blend: ColorBlend::Overwrite,
-        }),
-        orient: Orient::CameraPlane,
-        texture: soft(puff),
-        roundness: 0.0,
-        depth_fade: 0.3,
-        lighting: None,
-        fog: true,
-        blend: ParticleBlend::Add,
-        active: true,
-    }
-}
-
-/// Sparks streaking up and falling (the showcase's `embers`, sparser).
-fn sparks(seed: u32) -> Emitter {
-    Emitter {
-        // Spawns in full under every quality profile.
-        cosmetic: false,
-        capacity: 48,
-        spawner: Spawner::rate(14.0),
-        seed,
-        init: vec![
-            InitModifier::PositionSphere {
-                center: Vec3::new(0.0, 0.2, 0.0),
-                radius: 0.15,
-                dimension: ShapeDimension::Volume,
-            },
-            InitModifier::Velocity(Value::Uniform {
-                min: Vec3::new(-0.5, 1.0, -0.5),
-                max: Vec3::new(0.6, 2.6, 0.5),
-            }),
-            InitModifier::Lifetime(Value::Uniform { min: 0.9, max: 2.0 }),
-        ],
-        accel: Vec3::new(0.2, -0.6, 0.0),
-        size_over_life: Some(Gradient::new(vec![
-            (0.0, Vec2::new(0.05, 0.012)),
-            (1.0, Vec2::new(0.025, 0.008)),
-        ])),
-        color_over_life: Some(ColorOverLife {
-            gradient: Gradient::new(vec![
-                (0.0, Vec4::new(9.0, 3.5, 0.6, 1.0)),
-                (1.0, Vec4::new(2.0, 0.25, 0.0, 0.0)),
-            ]),
-            blend: ColorBlend::Overwrite,
-        }),
-        orient: Orient::AlongVelocity,
-        texture: None,
-        roundness: 0.0,
-        depth_fade: 0.0,
-        lighting: None,
-        fog: true,
-        blend: ParticleBlend::Add,
-        active: true,
-    }
-}
-
-/// Lit, fogged, alpha-blended puffs drift upwards and with a light, constant breeze. The
-/// environment's actual sun, moon, firelights, shadows, exposure and fog shade them (#91).
-/// Lighter, sparser than the showcase's large smoke column: these are small campfires.
-fn smoke(puff: Option<TextureId>, seed: u32) -> Emitter {
-    Emitter {
-        // Spawns in full under every quality profile.
-        cosmetic: false,
-        capacity: 128,
-        spawner: Spawner::rate(16.0),
-        seed,
-        init: vec![
-            InitModifier::PositionSphere {
-                center: Vec3::new(0.0, 0.9, 0.0),
-                radius: 0.2,
-                dimension: ShapeDimension::Volume,
-            },
-            InitModifier::Velocity(Value::Uniform {
-                min: Vec3::new(-0.1, 0.5, -0.1),
-                max: Vec3::new(0.1, 0.9, 0.1),
-            }),
-            InitModifier::Lifetime(Value::Uniform { min: 4.0, max: 6.0 }),
-        ],
-        accel: Vec3::new(0.12, 0.05, 0.03),
-        size_over_life: Some(Gradient::new(vec![
-            (0.0, Vec2::splat(0.35)),
-            (1.0, Vec2::splat(1.8)),
-        ])),
-        color_over_life: Some(ColorOverLife {
-            gradient: Gradient::new(vec![
-                (0.0, Vec4::new(0.35, 0.34, 0.33, 0.0)),
-                (0.08, Vec4::new(0.48, 0.47, 0.46, 0.26)),
-                (0.6, Vec4::new(0.58, 0.59, 0.59, 0.14)),
-                (1.0, Vec4::new(0.64, 0.65, 0.65, 0.0)),
-            ]),
-            blend: ColorBlend::Overwrite,
-        }),
-        orient: Orient::CameraPlane,
-        texture: soft(puff),
-        roundness: 0.0,
-        depth_fade: 0.8,
-        lighting: Some(ParticleLighting::diffuse()),
-        fog: true,
-        blend: ParticleBlend::Alpha,
-        active: true,
-    }
 }
 
 /// Thin, lit wisps lying on one water body (the showcase's `mist`): large, slow, long-lived
@@ -879,7 +544,7 @@ mod tests {
                 half: [20.0, 20.0],
             };
             let description = ambient_life::emitter(&site, 0, 12.0);
-            let effect = life_emitter(&description, None);
+            let effect = engine_emitter(&description, None);
             assert!(effect.cosmetic && effect.fog);
             assert_eq!(effect.init.len(), 5);
             assert_eq!(effect.active, kind.active_at(12.0));
@@ -889,38 +554,24 @@ mod tests {
         }
     }
 
-    /// The authored sequences keep their timing: a uniform flipbook over the whole sequence,
-    /// each frame repeated for its share, and the pivot on the cell's centre.
+    /// Every spell's emitter spawns by bursts alone, in full under every quality profile, and
+    /// its picture fills its flipbook.
     #[test]
-    fn impact_sheets_keep_the_authored_frames_and_timing() {
-        for (kind, strong, seconds, frames) in [
-            (ImpactKind::Hit, true, 0.6, 60),
-            (ImpactKind::Hit, false, 0.6, 60),
-            (ImpactKind::Block, true, 0.42, 21),
-            (ImpactKind::Block, false, 0.42, 21),
-        ] {
-            let sheet = Sheet::embedded(kind, strong);
-            assert!((sheet.seconds - seconds).abs() < 1e-6, "{kind:?} {strong}");
-            assert_eq!(sheet.frames, frames);
-            assert!(sheet.grid.x * sheet.grid.y >= frames);
-            assert_eq!(sheet.cell, 64);
+    fn spell_emitters_wait_for_bursts_and_their_pictures_load() {
+        for &kind in spell_particles::Kind::ALL {
+            let description = spell_particles::emitter(kind);
+            let effect = engine_emitter(&description, None);
+            assert!(!effect.active && !effect.cosmetic, "{kind:?}");
+            assert_eq!(effect.init.len(), 5);
+        }
+        for sprite in Sprite::ALL {
+            let data = texture_data(sprite).unwrap_or_else(|| panic!("{sprite:?} loads"));
+            let [columns, rows] = sprite.flipbook().unwrap_or([1, 1]);
             assert_eq!(
-                sheet.rgba.len(),
-                (sheet.grid.x * sheet.grid.y * 64 * 64 * 4) as usize
+                (data.width % columns, data.height % rows),
+                (0, 0),
+                "{sprite:?}"
             );
-            // The first frame is empty; later ones draw something.
-            let width = (sheet.grid.x * 64) as usize;
-            let cell_alpha = |slot: u32| {
-                let (cx, cy) = ((slot % sheet.grid.x) * 64, (slot / sheet.grid.x) * 64);
-                (0..64usize)
-                    .flat_map(|y| (0..64usize).map(move |x| (x, y)))
-                    .map(|(x, y)| {
-                        u32::from(sheet.rgba[((cy as usize + y) * width + cx as usize + x) * 4 + 3])
-                    })
-                    .sum::<u32>()
-            };
-            assert_eq!(cell_alpha(0), 0);
-            assert!(cell_alpha(frames / 2) > 0);
         }
     }
 

@@ -546,16 +546,23 @@ pub fn surface_y(x: f64, z: f64) -> f64 {
     hosted_static_scene().surface_y(x, z)
 }
 
+fn lights() -> &'static [mmorpg_presentation::lights::PointLight] {
+    static LIGHTS: PerZone<Vec<mmorpg_presentation::lights::PointLight>> = PerZone::new();
+    LIGHTS
+        .get(|_| mmorpg_presentation::lights::point_lights(hosted_static_scene(), hosted_scenery()))
+}
+
+/// Each campfire's embers, metres.
+pub fn campfires() -> Vec<[f32; 3]> {
+    mmorpg_presentation::lights::campfires(lights())
+}
+
 /// The scenery's point lights (`mmorpg_presentation::lights`, #600) at a cosmetic clock, as the
 /// native client lights them: per light its position (metres), sRGB colour (0–1), lumens at
 /// this frame's flicker and range (metres), eight floats each.
 #[must_use]
 pub fn point_lights(seconds: f64, animate: bool) -> Vec<f32> {
-    static LIGHTS: PerZone<Vec<mmorpg_presentation::lights::PointLight>> = PerZone::new();
-    let lights = LIGHTS.get(|_| {
-        mmorpg_presentation::lights::point_lights(hosted_static_scene(), hosted_scenery())
-    });
-    lights
+    lights()
         .iter()
         .flat_map(|light| {
             let [x, y, z] = light.position;

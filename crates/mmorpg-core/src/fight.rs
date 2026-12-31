@@ -457,6 +457,17 @@ impl crate::ZoneSnapshot {
 
     /// Reach and effect radius of the currently held placement, in zone units.
     pub(crate) fn held_placement(&self) -> Option<(i32, i32)> {
+        let (kit, ability) = self.held()?;
+        Some(placement(kit, ability))
+    }
+
+    /// The placed ability whose ring the viewer holds.
+    #[must_use]
+    pub fn held_ability(&self) -> Option<AbilityId> {
+        self.held().map(|(_, ability)| ability.id)
+    }
+
+    fn held(&self) -> Option<(&'static FightKit, &'static Ability)> {
         let bar = self.viewer.fight?;
         let slot = bar.ring?;
         let kit =
@@ -468,7 +479,7 @@ impl crate::ZoneSnapshot {
             slot,
             empowered: false,
         })?)?;
-        Some(placement(kit, ability))
+        Some((kit, ability))
     }
 
     /// Rebuild the four slots from this viewer's projection without access to the zone.

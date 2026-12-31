@@ -22,8 +22,8 @@ Models that only this game uses are made here. What several games share comes as
 | [`monuments`](monuments.md) | obelisk, columns, statue, memorial wall and mausoleums for graveyards | `monuments.ts` |
 | [`settlement-props`](settlement-props.md) | the villages' furniture, fences, crates, wells, carts, mills and tools | `settlement-props.ts` |
 | [`shrine-kit`](shrine-kit.md) | the Sunken Shrine and its flooded cave | `shrine-kit.ts` |
-| [`spell-effects`](spell-effects.md) | bolts, circles, holds and other spells | `spell-effects.ts` |
-| [`strike-effects`](strike-effects.md) | dust, cracks and bursts of heavy blows | `strike-effects.ts` |
+| [`spell-effects`](spell-effects.md) | the arrows, knives, vines and ice of the spells | `spell-effects.ts` |
+| [spell sprites](spell-sprites.md) | the pictures of the spell effects' particles, in `web/public/effects/spells` | `recipes/spell-sprites.py` |
 | [`wolf-den`](wolf-den.md) | the Wolfrun Den's mouth, bedding and bones | `wolf-den.ts` |
 
 The recipes are in `recipes/`. The finished models are committed in `web/public/kits/<name>.kit` (the names the clients know: `shrine.kit`, `settlement.props`, `greyhaven.inn` and so on), where the browser fetches them and the native build embeds them; `assets/kits`, where asset-tooling writes, is a link to that folder. Nobody needs Blender to build or play the game.

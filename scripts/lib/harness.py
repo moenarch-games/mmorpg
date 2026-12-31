@@ -29,8 +29,9 @@ DIST = ROOT / "web" / "dist"
 # Chromium's WebGL on SwiftShader: no GPU needed.
 SOFTWARE_GL_FLAGS = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
 # Chromium's WebGPU on the host's Vulkan driver, as render-engine's browser scripts launch it:
-# without these a headless Chromium has `navigator.gpu` but gives no adapter.
-WEBGPU_FLAGS = ["--enable-unsafe-webgpu", "--enable-features=Vulkan,WebGPU", "--use-vulkan=native"]
+# without these a headless Chromium has `navigator.gpu` but gives no adapter. It has no surface to present to either,
+# and asked for one it finds no adapter (Chromium 1260 on the NVIDIA 595 driver).
+WEBGPU_FLAGS = ["--enable-unsafe-webgpu", "--enable-features=Vulkan,WebGPU", "--use-vulkan=native", "--disable-vulkan-surface"]
 
 POSTGRES_IMAGE = "postgres:17"
 

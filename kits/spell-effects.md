@@ -1,6 +1,6 @@
 # Spell effect meshes
 
-Twenty-six small meshes that make mmorpg's spells look like spells and its arrows like arrows ([#726](https://github.com/moritzbrantner/asset-tooling/issues/726), for the combat overhaul after moenarch-games/mmorpg#884, where every projectile is still a ball and a box). Blink, a grapple rope and hook, the rooted-feet vine and ice holds and an ice-slip scrape joined for the movement and control clips of [#767](https://github.com/moritzbrantner/asset-tooling/issues/767) ([#771](https://github.com/moritzbrantner/asset-tooling/issues/771), mmorpg #294 movement spells, #933 Frost Nova and #934 Entangling Roots); the vine and ice holds can replace mmorpg's procedural ring and vines. The Tinker's flask pool and its fire joined for mmorpg#950 ([#775](https://github.com/moritzbrantner/asset-tooling/issues/775)); its bomb blast and trap snap, with the leap slam and the dash trail and dust, are in [`strike-effects`](strike-effects.md). Four looping school bolts, five school impacts, a frost nova, a tileable beam segment and heal motes are node- and morph-animated glTF meshes with vertex-colour alpha and an emissive glow; the arrow, crossbow bolt and throwing knife are static, opaque models. They come from one reproducible Blender recipe, [`kits/recipes/spell_effects.py`](recipes/spell_effects.py). They are original and use no third-party sources. Spawning, timing, placement and gameplay belong to the game.
+Twenty-six small meshes that make mmorpg's spells look like spells and its arrows like arrows ([#726](https://github.com/moritzbrantner/asset-tooling/issues/726), for the combat overhaul after moenarch-games/mmorpg#884, where every projectile is still a ball and a box). Blink, a grapple rope and hook, the rooted-feet vine and ice holds and an ice-slip scrape joined for the movement and control clips of [#767](https://github.com/moritzbrantner/asset-tooling/issues/767) ([#771](https://github.com/moritzbrantner/asset-tooling/issues/771), mmorpg #294 movement spells, #933 Frost Nova and #934 Entangling Roots); the vine and ice holds can replace mmorpg's procedural ring and vines. The Tinker's flask pool and its fire joined for mmorpg#950 ([#775](https://github.com/moritzbrantner/asset-tooling/issues/775)). Four looping school bolts, five school impacts, a frost nova, a tileable beam segment and heal motes are node- and morph-animated glTF meshes with vertex-colour alpha and an emissive glow; the arrow, crossbow bolt and throwing knife are static, opaque models. They come from one reproducible Blender recipe, [`kits/recipes/spell_effects.py`](recipes/spell_effects.py). They are original and use no third-party sources. Spawning, timing, placement and gameplay belong to the game.
 
 ## Build
 
@@ -68,7 +68,7 @@ The `spell-effects-descriptor` attachment on the first entry (also written as `d
 
 ## Consumers
 
-The finished models are committed in `web/public/kits/spell.effects`.
+The finished models are committed in `web/public/kits/spell.effects`. Both clients play the arrow, the crossbow bolt, the throwing knife and the vine and ice holds; every other spell is particles, light and marks on the ground now ([spell-sprites.md](spell-sprites.md)).
 
 ## Edit
 

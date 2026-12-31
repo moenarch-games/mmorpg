@@ -87,7 +87,7 @@ export class FreshFight {
   readonly #chargeBar = node("div", "fresh-fight-charge", node("b", ""));
   readonly #slots: HTMLElement[] = [];
   readonly #pick = node("span", "fresh-fight-pick");
-  readonly #ring = node("span", "fresh-fight-ring");
+  #ring: Int32Array | null = null;
   readonly #note = node("p", "fresh-fight-note");
   readonly #weapon = node("p", "fresh-fight-weapon");
   #host: SandboxHost | null = null;
@@ -109,11 +109,11 @@ export class FreshFight {
     }
     const bar = node("div", "fresh-fight-bar", ...this.#slots);
     this.#root.append(this.#note, this.#weapon, bar);
-    for (const overlay of [this.#chargeBar, this.#pick, this.#ring]) {
+    for (const overlay of [this.#chargeBar, this.#pick]) {
       overlay.hidden = true;
       overlay.setAttribute("aria-hidden", "true");
     }
-    (deps.canvas.parentElement ?? document.body).append(this.#root, this.#chargeBar, this.#pick, this.#ring);
+    (deps.canvas.parentElement ?? document.body).append(this.#root, this.#chargeBar, this.#pick);
     // Capture the fight pointer and sandbox kit shortcuts. Gameplay keys use the character profile.
     window.addEventListener("pointerdown", (event) => this.#pointerDown(event), { capture: true });
     window.addEventListener("pointerup", (event) => this.#pointerUp(event), { capture: true });
@@ -129,6 +129,9 @@ export class FreshFight {
     return this.#view !== null;
   }
 
+  /** Where the placed spell the viewer holds points and its radius, `[x, y, z, radius]` in zone units; null when none is held. */
+  get placing(): Int32Array | null { return this.#ring; }
+
   /** The viewer's view of its fight as the zone gave it this frame; null outside a fight by the fresh rules. */
   get view(): FightView | null {
     return this.#view;
@@ -136,7 +139,7 @@ export class FreshFight {
 
   /**
    * Once a frame: `host` is the page-hosted sandbox (null elsewhere or during a playback), `projection` the viewer's.
-   * Reads the fighter's view from the zone and redraws the bar, the pick and the ring.
+   * Reads the fighter's view from the zone and redraws the bar and the pick, and says where a held ring lies ({@link placing}).
    */
   update(host: SandboxHost | null, projection: ProjectionView | null): void {
     this.#projection = projection;
@@ -154,7 +157,8 @@ export class FreshFight {
     this.#root.hidden = view === null;
     document.documentElement.toggleAttribute("data-fresh-fight", view !== null);
     if (!view) {
-      for (const overlay of [this.#chargeBar, this.#pick, this.#ring]) { overlay.hidden = true; }
+      for (const overlay of [this.#chargeBar, this.#pick]) { overlay.hidden = true; }
+      this.#ring = null;
       return;
     }
     this.#paint(view);
@@ -328,24 +332,9 @@ export class FreshFight {
       this.#pick.style.top = `${at.top}px`;
       this.#pick.hidden = !at.shown;
     }
-    // A placed slot's ring on the ground, as wide on screen as its radius looks from here.
+    // A placed slot's ring: the world draws it on the ground (`WorldView.setPlacing`).
     const predicted = placing && aim && !this.#host ? this.#deps.placementPreview?.(aim[0], aim[1]) : undefined;
     const ground = placing ? preview?.ground ?? predicted ?? null : null;
-    this.#ring.hidden = ground === null;
-    if (ground) {
-      const x = ground[0]!, y = ground[1]!, z = ground[2]!;
-      const centre = this.#screen(x, y, z);
-      const radius = Math.max(preview?.radius ?? predicted?.[3] ?? 0, 60);
-      const right = this.#deps.camera.position.clone().setFromMatrixColumn(this.#deps.camera.matrixWorld, 0).multiplyScalar(radius);
-      const edge = this.#screen(x + right.x, y + right.y, z + right.z);
-      const size = 2 * Math.hypot(edge.left - centre.left, edge.top - centre.top);
-      this.#ring.style.left = `${centre.left}px`;
-      this.#ring.style.top = `${centre.top}px`;
-      this.#ring.style.width = `${size}px`;
-      // The ring lies on the ground: flattened by how steeply the camera looks down at it.
-      const down = Math.abs(this.#deps.camera.getWorldDirection(this.#deps.camera.position.clone()).y);
-      this.#ring.style.height = `${Math.max(size * Math.max(down, 0.12), 6)}px`;
-      this.#ring.hidden = !centre.shown;
-    }
+    this.#ring = ground ? Int32Array.of(ground[0]!, ground[1]!, ground[2]!, preview?.radius ?? predicted?.[3] ?? 0) : null;
   }
 }

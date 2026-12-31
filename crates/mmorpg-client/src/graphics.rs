@@ -9,6 +9,8 @@ mod particles;
 #[cfg(test)]
 mod profile;
 mod shadow;
+#[cfg(test)]
+mod spell_shots;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::world::{SceneDraw, WorldScene};
 use crate::{ClientError, camera::CameraView, world::WorldFrame};
@@ -750,7 +752,7 @@ mod tests {
                 water_bodies: Default::default(),
                 particle_seconds: 0.,
                 particles_animated: false,
-                impacts: Vec::new(),
+                spells: Default::default(),
                 nature: Vec::new(),
                 occluders: Vec::new(),
                 grass: Vec::new(),
@@ -1321,13 +1323,13 @@ mod tests {
     }
 
     /// GPU particle lifecycle (#769): a new scene replaces the environment emitters, a moved
-    /// camera keeps them and reduced motion retires them; repeated confirmed impacts reuse the
-    /// same few burst emitters, stay within their capacity and die out after their sequence.
+    /// camera keeps them and reduced motion retires them; repeated spells reuse one
+    /// burst emitter a kind, stay within their capacity and die out after their last burst.
     /// No server tick or projection drives the environment particles.
     #[test]
     #[ignore = "requires a GPU; native particle lifetime"]
     fn greyhaven_particle_lifetime() {
-        use crate::world::{ImpactBurst, ImpactKind};
+        use mmorpg_presentation::spell_particles::{Burst, Kind, emitter};
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
             let scenery = greyhaven_vale_scenery();
@@ -1342,51 +1344,47 @@ mod tests {
             renderer.render(&target, &first, view, None).unwrap();
             assert_eq!(renderer.frame.environment_emitter_count(), environment);
 
-            // Repeated confirmed impacts at 60 Hz for two thirds of a second, then quiet.
+            // Repeated bursts at 30 Hz for two thirds of a second, then quiet.
             let moved = CameraView {
                 eye: [view.eye[0] + 3.0, view.eye[1], view.eye[2]],
                 ..view
             };
-            let impacts = [
-                (ImpactKind::Hit, [-2.0, 3.0, 12.0]),
-                (ImpactKind::Hit, [-4.0, 3.0, 10.0]),
-                (ImpactKind::Block, [-3.0, 3.0, 11.0]),
-            ]
-            .map(|(kind, position)| ImpactBurst {
+            let kinds = [Kind::Flame, Kind::Ember, Kind::Flame];
+            let bursts = kinds.map(|kind| Burst {
                 kind,
-                position,
-                direction: [0.0, 0.0, -1.0],
+                count: 12,
+                model: render_engine::glam::Mat4::from_translation([-3.0, 3.0, 11.0].into())
+                    .to_cols_array(),
             });
             let mut seconds = 0.0;
             for step in 0..40 {
                 seconds += 1.0 / 60.0;
                 let mut frame = world.frame(seconds, true, moved.eye, None);
                 if step % 2 == 0 {
-                    frame.impacts = impacts.to_vec();
+                    frame.spells.bursts = bursts.to_vec();
                 }
                 renderer.render(&target, &frame, moved, None).unwrap();
             }
             assert_eq!(renderer.frame.environment_emitter_count(), environment);
             let alive = renderer.frame.alive_particles().await;
-            assert_eq!(alive.len(), environment + 6, "impacts reuse six emitters");
-            let impact_ids = renderer.frame.impact_emitters();
-            let impact_alive = |alive: &[(render_engine::world::EmitterId, u32)]| {
-                alive
-                    .iter()
-                    .filter(|(id, _)| impact_ids.contains(id))
-                    .map(|(_, count)| *count)
-                    .collect::<Vec<_>>()
+            assert_eq!(alive.len(), environment + 2, "one emitter a kind");
+            assert_eq!(renderer.frame.spell_emitter_count(), 2);
+            let spells = |alive: &[(render_engine::world::EmitterId, u32)]| {
+                (alive.iter().map(|(_, count)| count).rev().take(2).copied()).collect::<Vec<_>>()
             };
-            let during = impact_alive(&alive);
-            println!("impact particles alive during the bursts: {during:?}");
-            assert!(during.iter().any(|count| *count > 0));
-            assert!(during.iter().all(|count| *count <= 128));
-            for _ in 0..60 {
+            let during = spells(&alive);
+            println!("spell particles alive during the bursts: {during:?}");
+            assert!(during.iter().all(|count| *count > 0));
+            let most = emitter(Kind::Flame)
+                .capacity
+                .max(emitter(Kind::Ember).capacity);
+            assert!(during.iter().all(|count| *count <= most));
+            for _ in 0..90 {
                 seconds += 1.0 / 60.0;
                 let frame = world.frame(seconds, true, moved.eye, None);
                 renderer.render(&target, &frame, moved, None).unwrap();
             }
-            let after = impact_alive(&renderer.frame.alive_particles().await);
+            let after = spells(&renderer.frame.alive_particles().await);
             assert!(after.iter().all(|count| *count == 0), "{after:?}");
 
             // A newly loaded world with the same sites is nevertheless a new source owner, so
@@ -1403,7 +1401,7 @@ mod tests {
             assert_eq!(renderer.frame.environment_emitter_count(), environment);
             assert_eq!(
                 renderer.frame.alive_particles().await.len(),
-                environment + 6
+                environment + 2
             );
             renderer
                 .render(
@@ -1414,18 +1412,16 @@ mod tests {
                 )
                 .unwrap();
             assert_eq!(renderer.frame.environment_emitter_count(), 0);
-            assert_eq!(renderer.frame.alive_particles().await.len(), 6);
+            assert_eq!(renderer.frame.alive_particles().await.len(), 2);
         });
     }
 
     /// Reviewable GPU particle evidence (#769), as PNGs in `MMORPG_PARTICLE_SHOTS`: a campfire
-    /// by day and night after five seconds of genuine GPU simulation, mist on Stillwater Lake
-    /// at dawn, and confirmed hit and block bursts from a gameplay camera a fifth of a second
-    /// after they landed.
+    /// by day and night after five seconds of genuine GPU simulation and mist on Stillwater Lake
+    /// at dawn. The spells' are [`spell_shots`].
     #[test]
     #[ignore = "requires GPU; manual native particle screenshots"]
     fn greyhaven_particle_shots() {
-        use crate::world::{ImpactBurst, ImpactKind};
         let Some(directory) = std::env::var_os("MMORPG_PARTICLE_SHOTS") else {
             return;
         };
@@ -1494,35 +1490,6 @@ mod tests {
                 "mist-dawn",
                 &shot(vec![(dawn, mist_view)], 300).await.unwrap(),
             );
-
-            // Over the shoulder of a player facing the fire, as the orbit camera frames it.
-            let struck = [fire[0] + 1.5, fire[1] + 0.9, fire[2] + 1.5];
-            let gameplay = CameraView {
-                field_of_view_degrees: 60.0,
-                eye: [struck[0] + 3.5, struck[1] + 1.6, struck[2] + 4.5],
-                target: struck,
-            };
-            let mut frames = Vec::new();
-            for step in 0..=12 {
-                let mut frame = world.frame(5.0 + f64::from(step) / 60.0, true, gameplay.eye, None);
-                frame.lighting.hour = 17.0;
-                if step == 0 {
-                    frame.impacts = vec![
-                        ImpactBurst {
-                            kind: ImpactKind::Hit,
-                            position: struck,
-                            direction: [-0.6, 0.0, -0.8],
-                        },
-                        ImpactBurst {
-                            kind: ImpactKind::Block,
-                            position: [struck[0] + 1.4, struck[1], struck[2] - 0.6],
-                            direction: [0.8, 0.0, -0.6],
-                        },
-                    ];
-                }
-                frames.push((frame, gameplay));
-            }
-            save("impacts", &shot(frames, 120).await.unwrap());
         });
     }
 

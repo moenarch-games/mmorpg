@@ -82,6 +82,19 @@ const EMBERS: [(&str, ([f64; 3], f64)); 2] = [
     ("settlement.props.spit-roast", ([0., 0.3, 0.], 1_200.)),
 ];
 
+/// Each campfire's embers among `lights`, metres: 0.45 m under its flickering light.
+#[must_use]
+pub fn campfires(lights: &[PointLight]) -> Vec<[f32; 3]> {
+    lights
+        .iter()
+        .filter(|light| light.flicker.is_some() && light.lumens == CAMPFIRE.lumens)
+        .map(|light| {
+            let [x, y, z] = light.position.map(|axis| axis as f32);
+            [x, y - 0.45, z]
+        })
+        .collect()
+}
+
 /// Every light of `scenery`'s campfires (from `scene`'s flames), lamp posts, lantern posts and
 /// glowing settlement props.
 #[must_use]

@@ -5,21 +5,17 @@ import { loadBundleGltfs } from "./static-bundle";
 import type { PresentedEffect } from "./unit-presenter";
 
 
-/** One pooled copy of an entry: its own materials (a tint recolours them) and clip action. */
+/** One pooled copy of an entry: its own materials and clip action. */
 type Instance = {
   root: THREE.Object3D;
   mixer: THREE.AnimationMixer;
   actions: Map<string, THREE.AnimationAction>;
-  materials: { material: THREE.MeshBasicMaterial; color: THREE.Color }[];
-  tinted: boolean;
 };
 
 /**
- * The strike and spell effects (#894): asset-tooling's strike arcs, impacts, ground slam and dust, school bolts and
- * impacts, Frost Nova, beam segments, heal motes and shots, drawn where the shared Rust presenter places them, as
- * the native client does. Each entry loads once; its instances are pooled copies with their own materials and
- * mixer, reused frame to frame and hidden while unused. Until both bundles load, or if they fail, the presenter keeps
- * drawing its primitive stand-ins.
+ * The spell effects' modelled pieces (#894): asset-tooling's arrows, bolts and knives in the air and the vines and ice
+ * that hold a unit, drawn where the shared Rust presenter places them, as the native client does. Each entry loads once;
+ * its instances are pooled copies with their own materials and mixer, reused frame to frame and hidden while unused.
  */
 export class KitEffects {
   readonly root = new THREE.Group();
@@ -33,34 +29,28 @@ export class KitEffects {
     this.root.name = "kit-effects";
   }
 
-  /** Whether both bundles loaded: the presenter then hands their effects over. */
+  /** Whether the bundle loaded: the presenter then hands its pieces over. */
   get loaded(): boolean {
     return this.#loaded;
   }
 
-  /** Loads both bundles once; settles drawable (true) or failed (false), never fatal to the world. */
+  /** Loads the bundle once; settles drawable (true) or failed (false), never fatal to the world. */
   load(): Promise<boolean> {
     this.#loading ??= this.#load().then(() => {
       this.#loaded = true;
       return true;
     }, (error: unknown) => {
-      console.error(`The strike and spell effect bundles did not load: ${error instanceof Error ? error.message : String(error)}`);
+      console.error(`The spell effect bundle did not load: ${error instanceof Error ? error.message : String(error)}`);
       return false;
     });
     return this.#loading;
   }
 
   async #load(): Promise<void> {
-    // The rolling `strike-effects` and `spell-effects` bundles (#894) `scripts/fetch-bundles.sh` places in `web/public`.
-    const { strikeEffectsBundle, spellEffectsBundle } = presentationAssets();
-    for (const bundle of [bundleUrl(strikeEffectsBundle), bundleUrl(spellEffectsBundle)]) {
-      const response = await fetch(new URL("manifest.json", new URL(bundle, window.location.href)).href);
-      if (!response.ok) { throw new Error(`${bundle} manifest is missing (${response.status})`); }
-      const keys = (((await response.json()) as { assets?: { key: string; variant: string }[] }).assets ?? [])
-        .filter((asset) => asset.variant === "default")
-        .map((asset) => asset.key);
-      (await loadBundleGltfs(bundle, keys)).forEach((gltf, index) => this.#entries.set(keys[index]!, gltf));
-    }
+    // The `spell-effects` kit (#894).
+    const { spellEffectsBundle, spellEffectKeys } = presentationAssets();
+    const bundle = bundleUrl(spellEffectsBundle);
+    (await loadBundleGltfs(bundle, spellEffectKeys)).forEach((gltf, index) => this.#entries.set(spellEffectKeys[index]!, gltf));
   }
 
   #instance(key: string): Instance | null {
@@ -68,7 +58,6 @@ export class KitEffects {
     if (!gltf) { return null; }
     const root = gltf.scene.clone(true);
     root.matrixAutoUpdate = false;
-    const materials: Instance["materials"] = [];
     root.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) { return; }
       // Effects glow and fade rather than take the world's light (lighting.ts): an unlit copy shows the authored
@@ -77,12 +66,10 @@ export class KitEffects {
         const standard = source instanceof THREE.MeshStandardMaterial ? source : null;
         const glows = standard !== null && standard.emissive.getHex() !== 0;
         const color = (glows ? standard.emissive : standard?.color ?? new THREE.Color(1, 1, 1)).clone();
-        const material = new THREE.MeshBasicMaterial({
+        return new THREE.MeshBasicMaterial({
           color, vertexColors: object.geometry.hasAttribute("color"), transparent: source.transparent,
           opacity: source.opacity, side: source.side, depthWrite: !source.transparent,
         });
-        materials.push({ material, color: color.clone() });
-        return material;
       };
       object.material = Array.isArray(object.material) ? object.material.map(own) : own(object.material);
       object.frustumCulled = false;
@@ -90,7 +77,7 @@ export class KitEffects {
     const mixer = new THREE.AnimationMixer(root);
     const actions = new Map(gltf.animations.map((clip) => [clip.name, mixer.clipAction(clip)]));
     this.root.add(root);
-    return { root, mixer, actions, materials, tinted: false };
+    return { root, mixer, actions };
   }
 
   /** Poses this frame's effects; pooled copies left over are hidden. */
@@ -108,14 +95,6 @@ export class KitEffects {
       instance.root.visible = true;
       instance.root.matrix.fromArray(effect.model);
       instance.root.matrixWorldNeedsUpdate = true;
-      if (effect.tint) {
-        const tint = new THREE.Color().setRGB(effect.tint[0], effect.tint[1], effect.tint[2], THREE.SRGBColorSpace);
-        for (const { material } of instance.materials) { material.color.copy(tint); }
-        instance.tinted = true;
-      } else if (instance.tinted) {
-        for (const { material, color } of instance.materials) { material.color.copy(color); }
-        instance.tinted = false;
-      }
       const action = effect.clip ? instance.actions.get(effect.clip) : undefined;
       if (action) {
         if (!action.isRunning()) { instance.mixer.stopAllAction(); action.play(); }

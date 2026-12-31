@@ -2263,8 +2263,8 @@ class BrowserAcceptance(unittest.TestCase):
             viewer: window.__acceptanceNodes(`unit-player-${p.viewerId}`),
             target: p.viewer.target ? window.__acceptanceNodes(`unit-${p.viewer.target.kind}-${p.viewer.target.id}`) : [],
             effects: d.presentationFrame().effectNodes,
-            // Since #894 the effects kit draws impacts and spell visuals as instances, not nodes.
-            kitEffects: d.kitEffects().shown,
+            // Spell visuals are the effects kit's instances and the spells' particles, not nodes.
+            kitEffects: d.kitEffects().shown + d.spellEffects().alive,
             events: p.events.map(e => e.kind),
           };
         }""")
@@ -2295,13 +2295,13 @@ class BrowserAcceptance(unittest.TestCase):
         # the two-second cast, then the bolt's flight to a wolf that may stand a few metres off.
         self.assertTrue(self.advance_action_until("damage-dealt", 90, 1), "Firebolt resolves with authoritative damage")
         landed = self.capture_action_frame()
-        # Effects are procedural nodes, or kit instances once the effects kit loaded (#894).
+        # Effects are procedural nodes, kit instances and particles.
         feedback = lambda frame: len(frame["effects"]) + frame["kitEffects"]
         self.assertGreaterEqual(feedback(landed), feedback(cast) + 2, "Confirmed target impact adds richer feedback to the cast")
         self.page.screenshot(path=str(ARTIFACTS / "procedural-actions-impact.png"))
         self.page.wait_for_function("""landed => {
           const d = window.__valeDebug;
-          return d.presentationFrame().effectNodes.length === 0 && d.kitEffects().shown < landed;
+          return d.presentationFrame().effectNodes.length === 0 && d.kitEffects().shown + d.spellEffects().alive < landed;
         }""", arg=feedback(landed), timeout=5_000)
         settled = self.capture_action_frame()
         self.assertEqual(settled["tick"], landed["tick"], "Expiry uses presentation time, without advancing gameplay")

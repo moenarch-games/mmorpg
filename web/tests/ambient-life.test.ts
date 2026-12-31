@@ -7,7 +7,7 @@ function emitter(index: number, hour: number): string {
   const day = hour >= 8 && hour < 18;
   return JSON.stringify({
     centre: [index * 10, 1, 0],
-    sprite: index === 0 ? "butterfly" : "soft",
+    sprite: { name: index === 0 ? "butterfly" : "soft", file: null },
     flipbook: index === 0 ? { grid: [8, 8], frames: 64 } : null,
     capacity: 16,
     spawner: { count: 8, spawnDuration: 1, period: 1, cycles: 0 },
@@ -49,7 +49,7 @@ describe("ambient life on WebGL 2 (#1698)", () => {
   test("runs the nearest sites, follows the camera and stops when disabled", () => {
     const fake = source();
     const sprites: string[] = [];
-    const life = new AmbientLife(() => fake, (name) => { sprites.push(name); return new THREE.Texture(); });
+    const life = new AmbientLife(() => fake, ({ name }) => { sprites.push(name); return new THREE.Texture(); });
     life.update([0, 2, 0], 12, 1 / 60, true, 1);
     expect(life.work).toMatchObject({ emitters: 2, added: 2, removed: 0, steps: 1 });
     expect(life.root.children.length).toBe(2);

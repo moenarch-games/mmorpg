@@ -28,7 +28,7 @@
 //!   and weight, then tint (3), swing (4), chains (6), the bow's draw in metres (`draw_meters`),
 //!   channel point (3) and strike aim (1, radians up, #1315), each only when its flag is set;
 //! - platform: `words` platform id; `numbers` base `[x, y, z]`;
-//! - effect: `words` key, clip; `numbers` time, tint `[r, g, b]` (`NaN` as authored), model (16);
+//! - effect: `words` key, clip; `numbers` time, model (16);
 //! - piece: `words` its place in `units::workings::ENTRIES`; `numbers` fade, model (16);
 //! - lean: `words` the practice target's creature id; `numbers` its turn (4) and foot `[x, y, z]`.
 
@@ -315,11 +315,6 @@ impl UnitLayout {
             let clip = self.strings.optional(effect.clip);
             self.words.extend([key, clip]);
             self.numbers.push(f64::from(effect.time));
-            self.numbers.extend(
-                effect
-                    .tint
-                    .map_or([f64::NAN; 3], |tint| tint.map(f64::from)),
-            );
             self.numbers.extend(effect.model.map(f64::from));
         }
         for piece in &frame.pieces {

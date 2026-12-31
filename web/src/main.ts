@@ -1164,6 +1164,7 @@ function frame(now: number) {
         arm: (kit) => sandboxPanel.arm(kit),
       });
       freshFight.update(activeWorld.source.sandbox?.() ?? null, sandboxTimeline.playback ? null : projection);
+      worldView.setPlacing(freshFight.placing);
       sandboxPanel.update(projection, activeWorld.source.sandbox?.() ?? null, wasm.sandboxZoneId(), activeWorld.catalog);
       sandboxTimeline.update(projection, activeWorld.source, wasm.sandboxZoneId());
       // The hitbox debug overlay (#1311) and the sandbox's stick figures (#1783): the local zone's own hit geometry.

@@ -439,9 +439,13 @@ fn main() {
         "monsters-descriptor",
         "monster_descriptor.rs",
     );
-    // The strike and spell effects (#894), every one.
-    static_bundle("strike_effects_bundle.rs", &bundles.dir("strike.effects"));
+    // The spell effects' modelled pieces (#894) and their particles' sprites, this game's own
+    // (`kits/recipes/spell-sprites.py`).
     static_bundle("spell_effects_bundle.rs", &bundles.dir("spell.effects"));
+    pictures(
+        "spell_sprites.rs",
+        &manifest_dir.join("../../web/public/effects/spells"),
+    );
     // Every module and roof variant of the Outpost building kit (#420).
     streamed_bundle("outpost_bundle.rs", &bundles.dir("outpost.kit"), None, true);
     // Greyhaven's authored fort (`content/greyhaven/authoring/fortifications.py`), each piece
@@ -1024,6 +1028,18 @@ fn figure(figure: &Downloads, equipment: &Downloads) -> (String, String) {
 /// A static bundle's drawn entries, every one.
 fn static_bundle(name: &str, bundle: &Path) {
     listed_bundle(name, bundle, None, false, false);
+}
+
+/// Every picture of `directory`, committed under `web/public`.
+fn pictures(name: &str, directory: &Path) {
+    println!("cargo:rerun-if-changed={}", directory.display());
+    let files = fs::read_dir(directory)
+        .expect("the pictures' directory is readable")
+        .map(|entry| entry.expect("a readable entry").file_name())
+        .filter_map(|file| file.into_string().ok())
+        .filter(|file| file.ends_with(".png"))
+        .collect();
+    write(name, directory, String::new(), files, Art::Essential);
 }
 
 /// A bundle whose entries the presentation asks a page

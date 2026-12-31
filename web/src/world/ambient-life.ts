@@ -1,10 +1,11 @@
 import * as THREE from "three";
 import { ParticleEmitter, type EmitterDescription } from "@moritzbrantner/three-lighting";
 import { wasm } from "../wasm";
+import { emitterDescription, spriteTexture, type SharedEmitter, type SpriteName } from "./particle-sprites";
 
 /**
- * The WebGL 2 page's ambient life (#1698): fireflies at night, butterflies by day, dust motes in the light and falling
- * leaves, on three-lighting's CPU port of render-engine's emitters. `mmorpg_presentation::ambient_life` owns the sites,
+ * The WebGL 2 page's campfires and ambient life (#1698): flames, sparks and smoke over the fires, fireflies at night,
+ * butterflies by day, dust motes in the light and falling leaves, on three-lighting's CPU port of render-engine's emitters. `mmorpg_presentation::ambient_life` owns the sites,
  * the choice of the nearest and each site's emitter (through `mmorpg-wasm`'s `AmbientLife`), so the native and WebGPU
  * world run the same emitters with the same seeds on the GPU. Cosmetic only: the graphics preset's ambient particles
  * turn it on, its cosmetic particle budget thins it, and reduced motion stops it.
@@ -18,12 +19,8 @@ export type AmbientLifeSource = {
   free?(): void;
 };
 
-/** A site's emitter as `AmbientLife.emitter` describes it: three-lighting's description, its sprite named. */
-type SiteEmitter = Omit<EmitterDescription, "texture"> & {
-  centre: [number, number, number];
-  sprite: string;
-  flipbook: { grid: [number, number]; frames: number } | null;
-};
+/** A site's or a campfire's emitter as `AmbientLife.emitter` describes it, and where it stands. */
+type SiteEmitter = SharedEmitter & { centre: [number, number, number] };
 
 /** render-engine's fixed particle step (`graphics/particles.rs`), and the most one frame runs. */
 const STEP_SECONDS = 1 / 60;
@@ -35,14 +32,13 @@ export type AmbientLifeWork = { emitters: number; added: number; removed: number
 export class AmbientLife {
   readonly root = new THREE.Group();
   readonly #create: () => AmbientLifeSource;
-  readonly #sprite: (name: string) => THREE.Texture;
+  readonly #sprite: (sprite: SpriteName) => THREE.Texture;
   #source: AmbientLifeSource | null = null;
   readonly #emitters = new Map<number, { emitter: ParticleEmitter; active: boolean }>();
-  readonly #textures = new Map<string, THREE.Texture>();
   #remainder = 0;
   work: AmbientLifeWork = { emitters: 0, added: 0, removed: 0, steps: 0 };
 
-  constructor(create: () => AmbientLifeSource = () => new wasm.AmbientLife(), sprite: (name: string) => THREE.Texture = spriteTexture) {
+  constructor(create: () => AmbientLifeSource = () => new wasm.AmbientLife(), sprite: (sprite: SpriteName) => THREE.Texture = spriteTexture) {
     this.root.name = "ambient-life";
     this.#create = create;
     this.#sprite = sprite;
@@ -102,13 +98,8 @@ export class AmbientLife {
 
   /** A site's emitter with its sprite's texture, and where it stands. */
   #description(json: string): { description: EmitterDescription; centre: [number, number, number] } {
-    const { centre, sprite, flipbook, ...rest } = JSON.parse(json) as SiteEmitter;
-    let texture = this.#textures.get(sprite);
-    if (!texture) {
-      texture = this.#sprite(sprite);
-      this.#textures.set(sprite, texture);
-    }
-    return { description: { ...rest, texture: { texture, mapping: "modulate", flipbook } }, centre };
+    const { centre, ...shared } = JSON.parse(json) as SiteEmitter;
+    return { description: emitterDescription(shared, this.#sprite), centre };
   }
 
   /** Removes every emitter; the next enabled `update` chooses the sites of the zone hosted then. */
@@ -122,19 +113,4 @@ export class AmbientLife {
     this.#source = null;
     this.#remainder = 0;
   }
-}
-
-/** `mmorpg-wasm`'s sprite `name` as an sRGB, mipmapped three texture. */
-function spriteTexture(name: string): THREE.Texture {
-  const bytes = wasm.ambientLifeSprite(name);
-  const size = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true);
-  const texture = new THREE.DataTexture(bytes.slice(4), size, size, THREE.RGBAFormat);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.generateMipmaps = true;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.wrapS = THREE.ClampToEdgeWrapping;
-  texture.wrapT = THREE.ClampToEdgeWrapping;
-  texture.needsUpdate = true;
-  return texture;
 }

@@ -534,8 +534,8 @@ class OnlineAcceptance(unittest.TestCase):
                   inCombat: p.viewer.inCombat, events: observed.splice(0).flatMap(snapshot => window.__valeDebug.complete(snapshot).events.map(e => ({...e}))),
                   nodes: window.__acceptanceNodes(`unit-player-${window.__observedActor ?? p.viewerId}`),
                   effects: d.presentationFrame().effectNodes,
-                  // Since #894 the effects kit draws impacts and spell visuals as instances, not nodes.
-                  kitEffects: d.kitEffects().shown,
+                  // Spell visuals are the effects kit's instances and the spells' particles, not nodes.
+                  kitEffects: d.kitEffects().shown + d.spellEffects().alive,
                   combatText: [...document.querySelectorAll('.combat-text-entry')].map(e => e.textContent),
                 });
                 if (window.__actionSamples.length > 256) window.__actionSamples.shift();
@@ -584,13 +584,13 @@ class OnlineAcceptance(unittest.TestCase):
         # A normal accepted Firebolt supplies a live effect immediately before interruption.
         actor.keyboard.press("Digit1")
         self.wait_for(watcher, """() => {
-          const d = window.__valeDebug, effects = d.presentationFrame().effectNodes;
-          if (!effects.length) return false;
-          window.__resumeBefore = effects.map(e => e.id);
+          const d = window.__valeDebug, spells = d.spellEffects();
+          if (!spells.alive) return false;
+          window.__resumeBefore = spells.alive;
           window.__resumeDuring = [];
           const observe = () => {
             if (d.worldSource().linkState() === 'reconnecting') {
-              window.__resumeDuring.push(d.presentationFrame().effectNodes.map(e => e.id));
+              window.__resumeDuring.push(d.spellEffects().bursts);
             }
             if (window.__actualTransports.length < 2 || d.worldSource().linkState() !== 'connected') requestAnimationFrame(observe);
           };
@@ -602,12 +602,10 @@ class OnlineAcceptance(unittest.TestCase):
         self.wait_for(watcher, "tick => window.__valeDebug.projection().tick > tick", before_resume["tick"])
         self.assertEqual(self.projection(watcher)["viewerId"], watcher_id, "Real resume retains the same player")
         self.assertEqual(watcher.evaluate("window.__transportKinds"), [False, True], "Second connection uses the real reconnect route")
-        cleanup = watcher.evaluate("""() => ({before:window.__resumeBefore, during:window.__resumeDuring,
-          after:window.__valeDebug.presentationFrame().effectNodes.map(e => e.id)})""")
-        self.assertTrue(cleanup["before"], "Actual transient geometry was active at interruption")
+        cleanup = watcher.evaluate("({before: window.__resumeBefore, during: window.__resumeDuring})")
+        self.assertTrue(cleanup["before"], "Particles were in the air at the interruption")
         self.assertTrue(cleanup["during"], "Observed a real reconnecting frame")
-        self.assertTrue(all(not set(ids).intersection(cleanup["before"]) for ids in cleanup["during"]), "Reconnecting frames clear prior effect identities")
-        self.assertFalse(set(cleanup["after"]).intersection(cleanup["before"]), "Resume does not replay prior effects; new authoritative effects are allowed")
+        self.assertTrue(all(bursts == 0 for bursts in cleanup["during"]), "Reconnecting frames replay no spell")
         resume = {"beforeTick":before_resume["tick"], "after":self.projection(watcher), "transportKinds":watcher.evaluate("window.__transportKinds"), "cleanup":cleanup}
         self.evidence["realReconnect"] = resume
         watcher.screenshot(path=str(ARTIFACTS / "remote-procedural-resumed.png"))

@@ -26,8 +26,8 @@ import type { EquipmentModel, EquipmentSource } from "./units/equipment-models";
  * weapon cuts, and keeps that between cuts.
  *
  * The creatures that fight on a skeleton (#1916, `FoeSkeleton`) are drawn here too and from nothing else: a bandit's
- * and a brute's ten capsules with its club on the zone's line, a wolf's body, the ribbon of a club's cut and a heavy
- * blow's ring on the ground filling as the blow winds up, in the approved demo's colours. A fitted wolf hides these capsules until stick view is selected.
+ * and a brute's ten capsules with its club on the zone's line, a wolf's body and the ribbon of a club's cut, in the approved
+ * demo's colours; the shared presenter marks a heavy blow's ring on the ground. A fitted wolf hides these capsules until stick view is selected.
  */
 const CAPACITY = { rods: 512, balls: 1_024, discs: 64, quads: 480 };
 /** How long a piece of a cut's ribbon stays, in seconds, and how bright it starts. */
@@ -51,9 +51,6 @@ const FOE_COLOURS: Readonly<Record<string, THREE.Color>> = {
   bandit: new THREE.Color("#e5584d"), brute: new THREE.Color("#b8382c"), wolf: new THREE.Color("#c98f58"),
 };
 const FOE_RIBBON = new THREE.Color("#ff6a55");
-/** A heavy blow's ring: its rim and the fill that grows as the blow winds up, a little over the ground. */
-const RING_COLOUR = "#e2604a";
-const RING_LIFT = 0.06;
 /** A club's radius on a body of the reference height, as the demo draws it. */
 const CLUB_RADIUS = 0.05;
 /** Length of the hip-to-chest line on the reference humanoid (sim_fight::figure). */
@@ -109,7 +106,6 @@ export class FreshFighters {
   /** The creatures drawn by the last update: the foes (#1916), whom nothing else draws. */
   readonly #creatures = new Set<number>();
   readonly #foeKept = new Map<number, Kept>();
-  readonly #rings = new Map<number, { group: THREE.Group; fill: THREE.Mesh }>();
   #ribbonDrawn = 0;
   readonly #a = new THREE.Vector3();
   readonly #b = new THREE.Vector3();
@@ -227,12 +223,6 @@ export class FreshFighters {
     for (const creature of this.#foeKept.keys()) {
       if (!this.#creatures.has(creature)) this.#foeKept.delete(creature);
     }
-    for (const [creature, ring] of this.#rings) {
-      if (!this.#creatures.has(creature)) {
-        this.root.remove(ring.group);
-        this.#rings.delete(creature);
-      }
-    }
     // A copy this update did not place is no longer held: the item changed, its hand emptied or its fighter left.
     for (const [player, slots] of this.#held) {
       for (let slot = 0; slot < slots.length; slot += 1) {
@@ -250,8 +240,8 @@ export class FreshFighters {
   }
 
   /**
-   * One foe as the zone has it (#1916): its capsules in its colour, a humanoid's club on the zone's line (as thick as
-   * the demo draws it on a body of its size) and a heavy blow's ring.
+   * One foe as the zone has it (#1916): its capsules in its colour, and a humanoid's club on the zone's line (as thick as
+   * the demo draws it on a body of its size).
    */
   #foe(foe: FoeSkeleton, tick: number, showBones: boolean): void {
     const colour = FOE_COLOURS[foe.foe] ?? COLOURS.creature;
@@ -263,29 +253,6 @@ export class FreshFighters {
       const [base, tip] = foe.weapon;
       this.#capsule(this.#a.set(base[0]!, base[1]!, base[2]!), this.#b.set(tip[0]!, tip[1]!, tip[2]!), CLUB_RADIUS * size, WOOD);
     }
-    let ring = this.#rings.get(foe.creature);
-    if (!foe.ring) {
-      if (ring) ring.group.visible = false;
-      return;
-    }
-    if (!ring) {
-      const flat = (opacity: number) => new THREE.MeshBasicMaterial({
-        color: RING_COLOUR, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false,
-      });
-      const rim = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 48), flat(0.9));
-      const fill = new THREE.Mesh(new THREE.CircleGeometry(1, 48), flat(0.22));
-      rim.rotation.x = fill.rotation.x = -Math.PI / 2;
-      const group = new THREE.Group();
-      group.name = `fresh-foe-${foe.creature}-ring`;
-      group.add(rim, fill);
-      this.root.add(group);
-      this.#rings.set(foe.creature, ring = { group, fill });
-    }
-    const { centre, radius, fill } = foe.ring;
-    ring.group.visible = true;
-    ring.group.position.set(centre[0]!, centre[1]! + RING_LIFT, centre[2]!);
-    ring.group.scale.setScalar(radius);
-    ring.fill.scale.setScalar(Math.max(0.01, fill));
   }
 
   #bones(capsules: readonly number[][], colour: THREE.Color): void {
