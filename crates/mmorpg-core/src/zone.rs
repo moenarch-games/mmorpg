@@ -728,8 +728,6 @@ impl ZoneSimulation {
         }
         // Destructible pieces (#305) stand intact.
         let pieces = Self::build_pieces(&mut world, &content)?;
-        let constructions = Self::build_constructions(&content);
-        let (seals, wards) = Self::build_mechanisms(&content);
         // Platforms (#56) start at their tick-0 centre.
         for platform in content.platforms() {
             let [x, y, z] = platform.centre_at(0);
@@ -741,14 +739,10 @@ impl ZoneSimulation {
                 ))
                 .map_err(physics_error)?;
         }
-        // Each further raid site keeps its own state (#1019).
-        let site_raids = vec![crate::RaidState::default(); content.raids().len().saturating_sub(1)];
-        let mut interest = InterestIndex::default();
         for npc in content.npcs().iter().filter(|_| !practice_only) {
-            let entity = EntityRef::Npc(npc.id);
             world
                 .add_body(RigidBody::fixed(
-                    body_id(entity),
+                    body_id(EntityRef::Npc(npc.id)),
                     Vec3i::new(
                         npc.position[0],
                         definition.ground_at(npc.position[0], npc.position[1])
@@ -758,14 +752,56 @@ impl ZoneSimulation {
                     PLAYER_HALF_EXTENTS,
                 ))
                 .map_err(physics_error)?;
-            interest.insert(entity, npc.position[0], npc.position[1]);
         }
         // The debris, prop and boulder response worlds hold the static world from the start, so
         // the first break does not build them (#666); later static changes sync incrementally.
         if !practice_only {
             world.prepare_response_lanes().map_err(physics_error)?;
         }
-        Ok(Self {
+        Ok(Self::around_standing(
+            zone_id,
+            content,
+            world_seed,
+            practice_only,
+            world,
+            pieces.into(),
+        ))
+    }
+
+    /// A second zone like this one, which must be as [`Self::around_authored`] left it: its
+    /// standing world copied instead of built again (#1919).
+    pub(crate) fn standing_copy(&self) -> Self {
+        Self::around_standing(
+            self.zone_id,
+            Arc::clone(&self.content),
+            self.world_seed,
+            self.practice_only,
+            self.world.clone(),
+            self.pieces.clone(),
+        )
+    }
+
+    /// The fresh state of a zone at tick 0 around `world`, which holds every body of
+    /// [`Self::around_authored`], and its intact `pieces`.
+    fn around_standing(
+        zone_id: ZoneId,
+        content: Arc<ZoneContent>,
+        world_seed: u64,
+        practice_only: bool,
+        world: World,
+        pieces: crate::revisioned::Revisioned<
+            BTreeMap<crate::PieceId, crate::structure::PieceState>,
+        >,
+    ) -> Self {
+        let constructions = Self::build_constructions(&content);
+        let (seals, wards) = Self::build_mechanisms(&content);
+        // Each further raid site keeps its own state (#1019).
+        let site_raids = vec![crate::RaidState::default(); content.raids().len().saturating_sub(1)];
+        let mut interest = InterestIndex::default();
+        for npc in content.npcs().iter().filter(|_| !practice_only) {
+            interest.insert(EntityRef::Npc(npc.id), npc.position[0], npc.position[1]);
+        }
+        Self {
             zone_id,
             tick: 0,
             world,
@@ -798,7 +834,7 @@ impl ZoneSimulation {
             next_debris: 1,
             summoned_terrain: BTreeMap::new(),
             next_summoned_terrain: 1,
-            pieces: pieces.into(),
+            pieces,
             nav_cache: crate::nav::NavCache::default(),
             prop_motion: BTreeMap::new(),
             action_graph: &crate::action::BASELINE,
@@ -828,7 +864,7 @@ impl ZoneSimulation {
             rewards: None,
             transfers: crate::transfer::Transfers::default(),
             parties: crate::party::Parties::new(),
-        })
+        }
     }
 
     /// The immutable content this zone simulates.
