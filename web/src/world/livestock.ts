@@ -5,7 +5,7 @@ import type { LivestockSource } from "./scenery";
 import { retainedBundle } from "./zone-lifecycle";
 import { cloneAnimal, poseAnimal, releaseAnimal, type ClipAnimal } from "./ambient-animals";
 
-/** The rolling `greyhaven-farm-animals` bundle (#849) the ambient farm animals come from. */
+/** The `greyhaven-farm-animals` kit (#849) the ambient farm animals come from. */
 const FARM_BUNDLE = `${import.meta.env.BASE_URL}kits/greyhaven.farm-animals/`;
 /** Floats per animal in a livestock frame: 16 model floats, the clip index and the clip time. */
 const STRIDE = 18;

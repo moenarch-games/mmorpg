@@ -4845,7 +4845,7 @@ mod rolling_ranger_tests {
 
     #[test]
     fn ambient_animals_skin_their_idle_and_walk_at_the_contract_size() {
-        // Heights from asset-tooling docs/greyhaven-ambient-animals.md (#419).
+        // Heights from kits/greyhaven-ambient-animals.md (#419).
         for (key, height) in [
             ("greyhaven.ambient.cat", 0.45),
             ("greyhaven.ambient.dog", 0.65),

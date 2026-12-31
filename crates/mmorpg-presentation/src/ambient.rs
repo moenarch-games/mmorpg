@@ -1,4 +1,4 @@
-//! Greyhaven's ambient animals (#419, #824): asset-tooling's `greyhaven-ambient-animals` cat, dog and
+//! Greyhaven's ambient animals (#419, #824): the `greyhaven-ambient-animals` cat, dog and
 //! rodent, each pacing a small authored loop: a cat in front of the inn, a dog before the
 //! Millbrook farmhouse and a brown rodent along the crates by the barn, and in the region's
 //! settlements dogs, cats and a rodent of their own. Its `greyhaven-farm-animals` (#849) graze by

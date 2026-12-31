@@ -318,7 +318,7 @@ class GraphicsBackends(unittest.TestCase):
             else:
                 hold["held"].append(route)
 
-        page.route(re.compile(r"/(characters|scenery/greyhaven\.(wildlife|farm-animals|ambient-animals))/"), unit_art)
+        page.route(re.compile(r"/(characters|kits/greyhaven\.(wildlife|farm-animals|ambient-animals|monsters))/"), unit_art)
         button.click()
         # The static world is uploaded, but the world is not shown without the viewer's figure until
         # the page gives the failed file back.

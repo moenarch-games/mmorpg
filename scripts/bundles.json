@@ -57,18 +57,21 @@
     },
     {
       "dest": "characters/redbrand.kit",
+      "repository": "moenarch-games/kit-characters",
       "release": "redbrand-kit",
       "archive": "redbrand.kit",
       "about": "The Redbrand faction kit (#675, asset-tooling#522): the bandits' figures on the male rig and their belt and bracers, with KTX2 textures; they play the male figure's clips by joint name."
     },
     {
       "dest": "characters/hair.kit",
+      "repository": "moenarch-games/kit-characters",
       "release": "hair-kit",
       "archive": "hair.kit",
       "about": "The hair and beard kit (#677, asset-tooling#525): the male figures' hairstyles and beards as skinned pieces on his head joint, with KTX2 textures."
     },
     {
       "dest": "characters/textured-hair.kit",
+      "repository": "moenarch-games/kit-characters",
       "release": "textured-hair-kit",
       "archive": "textured-hair.kit",
       "about": "The textured hair kit (#1373, asset-tooling #557): curly, coily and braided styles, each fitted to the man's and the woman's head."
