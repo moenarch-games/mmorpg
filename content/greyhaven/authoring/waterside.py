@@ -135,7 +135,10 @@ def expand_channels(doc: dict, channels: list[dict]) -> list[dict]:
         if pattern is None:
             out.append(channel)
             continue
-        reaches = [w for w in doc["hydrology"]["waters"] if fnmatch.fnmatchcase(w["name"], pattern)]
+        # Only channels: a lake whose name the pattern also matches (Isen Tarn for "Isen *") is
+        # not a reach.
+        reaches = [w for w in doc["hydrology"]["waters"]
+                   if "channel" in w and fnmatch.fnmatchcase(w["name"], pattern)]
         if not reaches:
             raise ValueError(f"waterside: no water matches {pattern}")
         # Each reach at its own waterline half width unless the channel names one.
