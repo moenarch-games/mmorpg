@@ -15,8 +15,8 @@ sim-fight.workspace = true
 strum.workspace = true
 libm.workspace = true
 rapier3d = { workspace = true, optional = true }
-serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.154"
+serde.workspace = true
+serde_json.workspace = true
 # Names the JSON path of a content file's shape error (#1591).
 serde_path_to_error = "0.1"
 # The content schemas of core's tuning files (content/schemas/, #1591), for the game crate that
