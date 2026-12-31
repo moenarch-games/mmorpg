@@ -998,3 +998,22 @@ fn a_scene_rebuilt_from_its_skeleton_answers_as_the_derived_one() {
     assert!(StaticScene::from_skeleton(&skeleton, &other).is_none());
     assert!(StaticScene::from_skeleton(&skeleton[..skeleton.len() / 2], &scenery).is_none());
 }
+
+/// The inn and Elden's house are drawn by their bundles: their solid roofs are collision only, not
+/// a layer of rock over the shingles.
+#[test]
+fn a_walk_in_roof_is_no_rock() {
+    use mmorpg_greyhaven::greyhaven_vale::ids;
+    let scene = StaticScene::new(&greyhaven_vale_scenery());
+    for roof in [ids::INN_ROOF, ids::MARSHAL_HOUSE_ROOF] {
+        let id = format!("cave-surface-{roof}");
+        assert!(
+            scene
+                .groups
+                .iter()
+                .flat_map(|group| &group.draws)
+                .all(|draw| !draw.id.contains(&id)),
+            "{id}"
+        );
+    }
+}
