@@ -1250,6 +1250,11 @@ canonical @3300 1B
 canonical @3301 4B
 canonical @3305 2B
 canonical @3307 1B
+canonical @3308 2B
+canonical @3310 4B
+canonical @3314 2B
+canonical @3316 2B
+canonical @3318 2B
 training-session @0 2B
 training-session @2 2B
 training-session @4 2B

@@ -181,7 +181,8 @@ const CROWD: u32 = 24;
 #[test]
 fn a_restored_crowd_moves_as_the_unbroken_one() {
     let content = mmorpg_greyhaven::greyhaven_vale::content();
-    for seed in 1..=4_u64 {
+    // Seeds that parted within these ticks while a restored zone guessed its capsules.
+    for seed in [9_u64, 18, 20] {
         let mut live = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
         for player in 1..=CROWD {
             live.add_player(player).unwrap();

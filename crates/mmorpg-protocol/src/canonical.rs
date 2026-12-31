@@ -5647,6 +5647,8 @@ pub(crate) mod tests {
                 player.combat.footing = mmorpg_core::Footing::STILL;
                 // So is a fighter's pacing (#1896).
                 player.combat.fight = mmorpg_core::FightState::default();
+                // And its capsule's trim (#1951).
+                player.trim = Trim::NONE;
                 round_trip(&player, None);
             }
             for creature in &sample.creatures {

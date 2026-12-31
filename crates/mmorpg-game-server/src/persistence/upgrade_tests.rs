@@ -703,10 +703,14 @@ async fn upgrades_saved_world(fixture: &str) {
     .await
     .unwrap();
     eprintln!("{first}");
-    assert!(
-        matches!(first, super::upgrade::Outcome::Upgraded { timeline: 2, .. }),
-        "{first}"
-    );
+    let super::upgrade::Outcome::Upgraded {
+        timeline: 2,
+        tick: saved_at,
+        ..
+    } = first
+    else {
+        panic!("{first}");
+    };
     assert!(matches!(again, super::upgrade::Outcome::Current), "{again}");
 
     let character_after = {
@@ -729,7 +733,7 @@ async fn upgrades_saved_world(fixture: &str) {
         HostedPersistence::start(config(&url, fence.clone(), &checkpoints, Startup::Recover))
             .await
             .unwrap();
-    assert_eq!(image.current_tick, 63);
+    assert_eq!(image.current_tick, saved_at);
     let mut live = MatchRuntime::restore_from_recovery(
         ZoneGameServerAdapter::with_content(ZONE, content_for_zone(ZONE)).unwrap(),
         image,
