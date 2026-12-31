@@ -1,0 +1,337 @@
+{
+  "version": 1,
+  "note": "What offline generation may do to Isendale's current geography (#2088), the same classes as Greyhaven's policy (content/greyhaven/authoring/generation-protection.json, #1393, Atlas 5.1.i1393-2) but for the designed forests' trunks and the rock fields' boulders: they stand on the zone's refined ground (isendale.rs places them on its terrain), so region-body is free for height and erosion. Rules only Greyhaven raises (outpost, brook, shrine, cave, heart, painted cells) are classed as there and never set here. Every file under content/isendale/ and content/world/ (but authoring/ and export/) must be declared in `sources`. Read only by authoring tools, never by the game.",
+  "layers": [
+    "height",
+    "erosion",
+    "scatter",
+    "material",
+    "cosmetic"
+  ],
+  "classes": [
+    "free",
+    "blend",
+    "exact"
+  ],
+  "rules": {
+    "outpost": {
+      "kind": "lock",
+      "height": "exact",
+      "erosion": "exact",
+      "scatter": "exact",
+      "material": "free",
+      "cosmetic": "free"
+    },
+    "brook": {
+      "kind": "lock",
+      "height": "exact",
+      "erosion": "exact",
+      "scatter": "blend",
+      "material": "blend",
+      "cosmetic": "free"
+    },
+    "shrine": {
+      "kind": "lock",
+      "height": "exact",
+      "erosion": "exact",
+      "scatter": "exact",
+      "material": "free",
+      "cosmetic": "free"
+    },
+    "cave": {
+      "kind": "lock",
+      "height": "exact",
+      "erosion": "exact",
+      "scatter": "exact",
+      "material": "free",
+      "cosmetic": "free"
+    },
+    "water": {
+      "kind": "lock",
+      "height": "exact",
+      "erosion": "exact",
+      "scatter": "exact",
+      "material": "blend",
+      "cosmetic": "free"
+    },
+    "structure": {
+      "kind": "lock",
+      "height": "exact",
+      "erosion": "exact",
+      "scatter": "exact",
+      "material": "free",
+      "cosmetic": "free"
+    },
+    "region-body": {
+      "kind": "design",
+      "height": "free",
+      "erosion": "free",
+      "scatter": "free",
+      "material": "free",
+      "cosmetic": "free",
+      "note": "Isendale's trunks and boulders are placed on the refined ground (#2088)."
+    },
+    "mesh": {
+      "kind": "lock",
+      "height": "exact",
+      "erosion": "exact",
+      "scatter": "exact",
+      "material": "free",
+      "cosmetic": "free"
+    },
+    "heart": {
+      "kind": "lock",
+      "height": "exact",
+      "erosion": "exact",
+      "scatter": "exact",
+      "material": "blend",
+      "cosmetic": "free"
+    },
+    "heart-blend": {
+      "kind": "design",
+      "height": "blend",
+      "erosion": "blend",
+      "scatter": "free",
+      "material": "free",
+      "cosmetic": "free"
+    },
+    "road": {
+      "kind": "design",
+      "height": "exact",
+      "erosion": "exact",
+      "scatter": "exact",
+      "material": "exact",
+      "cosmetic": "free"
+    },
+    "road-bank": {
+      "kind": "design",
+      "height": "blend",
+      "erosion": "blend",
+      "scatter": "blend",
+      "material": "blend",
+      "cosmetic": "free"
+    },
+    "river": {
+      "kind": "design",
+      "height": "exact",
+      "erosion": "exact",
+      "scatter": "exact",
+      "material": "exact",
+      "cosmetic": "free"
+    },
+    "river-bank": {
+      "kind": "design",
+      "height": "blend",
+      "erosion": "blend",
+      "scatter": "free",
+      "material": "blend",
+      "cosmetic": "free"
+    },
+    "lake": {
+      "kind": "design",
+      "height": "exact",
+      "erosion": "exact",
+      "scatter": "exact",
+      "material": "exact",
+      "cosmetic": "free"
+    },
+    "lake-shore": {
+      "kind": "design",
+      "height": "blend",
+      "erosion": "blend",
+      "scatter": "free",
+      "material": "blend",
+      "cosmetic": "free"
+    },
+    "pad": {
+      "kind": "design",
+      "height": "exact",
+      "erosion": "exact",
+      "scatter": "exact",
+      "material": "free",
+      "cosmetic": "free"
+    },
+    "pad-apron": {
+      "kind": "design",
+      "height": "blend",
+      "erosion": "blend",
+      "scatter": "blend",
+      "material": "free",
+      "cosmetic": "free"
+    },
+    "crossing": {
+      "kind": "lock",
+      "height": "exact",
+      "erosion": "exact",
+      "scatter": "exact",
+      "material": "free",
+      "cosmetic": "free"
+    },
+    "ford": {
+      "kind": "design",
+      "height": "exact",
+      "erosion": "exact",
+      "scatter": "exact",
+      "material": "blend",
+      "cosmetic": "free"
+    },
+    "site": {
+      "kind": "gameplay",
+      "height": "blend",
+      "erosion": "blend",
+      "scatter": "exact",
+      "material": "free",
+      "cosmetic": "free"
+    },
+    "boundary": {
+      "kind": "gameplay",
+      "height": "free",
+      "erosion": "free",
+      "scatter": "free",
+      "material": "free",
+      "cosmetic": "free"
+    },
+    "painted-height": {
+      "kind": "edit",
+      "height": "exact",
+      "erosion": "exact",
+      "scatter": "free",
+      "material": "free",
+      "cosmetic": "free"
+    },
+    "painted-biome": {
+      "kind": "edit",
+      "height": "free",
+      "erosion": "free",
+      "scatter": "free",
+      "material": "exact",
+      "cosmetic": "free"
+    },
+    "forest": {
+      "kind": "design",
+      "height": "free",
+      "erosion": "free",
+      "scatter": "blend",
+      "material": "blend",
+      "cosmetic": "free"
+    },
+    "rockfield": {
+      "kind": "design",
+      "height": "free",
+      "erosion": "free",
+      "scatter": "blend",
+      "material": "blend",
+      "cosmetic": "free"
+    },
+    "beyond-walls": {
+      "kind": "context",
+      "height": "free",
+      "erosion": "free",
+      "scatter": "free",
+      "material": "free",
+      "cosmetic": "free"
+    },
+    "placement": {
+      "kind": "lock",
+      "height": "blend",
+      "erosion": "blend",
+      "scatter": "exact",
+      "material": "free",
+      "cosmetic": "free"
+    },
+    "terrain-patch": {
+      "kind": "edit",
+      "height": "free",
+      "erosion": "free",
+      "scatter": "exact",
+      "material": "exact",
+      "cosmetic": "exact"
+    },
+    "atlas-height-override": {
+      "kind": "edit",
+      "height": "exact",
+      "erosion": "exact",
+      "scatter": "free",
+      "material": "free",
+      "cosmetic": "free"
+    },
+    "atlas-biome-override": {
+      "kind": "edit",
+      "height": "free",
+      "erosion": "free",
+      "scatter": "free",
+      "material": "exact",
+      "cosmetic": "free"
+    }
+  },
+  "editPrecedence": [
+    "placement",
+    "terrain-patch"
+  ],
+  "editPrecedenceNote": "Earlier wins. A lock listed here is ordered against the edits listed with it (#1598): hand placements inside the Southmeadow terrain patch keep their scatter over the patch's.",
+  "sources": [
+    {
+      "path": "content/isendale/region.json",
+      "role": "geography"
+    },
+    {
+      "path": "content/isendale/design.json",
+      "role": "geography"
+    },
+    {
+      "path": "content/isendale/terrain.json",
+      "role": "geography"
+    },
+    {
+      "path": "content/isendale/areas.json",
+      "role": "geography"
+    },
+    {
+      "path": "content/isendale/terrain-refinements/*",
+      "role": "generated",
+      "note": "adopted offline terrain refinements (#2088, docs/TERRAIN_CANDIDATE.md): the height and erosion layers' adopted output over the designed ground, not a hand edit; the build refuses one whose ground changed"
+    },
+    {
+      "path": "content/world/overrides/height.json",
+      "role": "edit",
+      "rule": "atlas-height-override"
+    },
+    {
+      "path": "content/world/overrides/biome.json",
+      "role": "edit",
+      "rule": "atlas-biome-override"
+    },
+    {
+      "path": "content/world/atlas.json",
+      "role": "geography"
+    },
+    {
+      "path": "content/world/anchors.json",
+      "role": "geography"
+    },
+    {
+      "path": "content/world/terrain.json",
+      "role": "geography"
+    },
+    {
+      "path": "content/world/water.json",
+      "role": "geography"
+    },
+    {
+      "path": "content/world/climate.json",
+      "role": "geography"
+    },
+    {
+      "path": "content/world/regions.json",
+      "role": "geography"
+    },
+    {
+      "path": "content/world/borders.json",
+      "role": "geography"
+    },
+    {
+      "path": "content/world/polities.json",
+      "role": "geography"
+    }
+  ]
+}
