@@ -396,13 +396,47 @@ fn span(lo: f64, hi: f64, origin: f64, step: f64, n: usize) -> std::ops::Range<u
     }
 }
 
+/// The share of its turf a sample keeps under a closed taiga canopy (#2102): a few tufts in the
+/// needles and moss, the woods' grass gone.
+const TAIGA_TURF: f32 = 0.12;
+
+/// Thins `density` (per sample of `g`) under the terrain zone's taiga forests (#2102,
+/// design species `taiga`), whose floor is needles and moss. A zone without taiga is untouched.
+fn thin_under_taiga(s: &Scenery, g: &TerrainGrid, density: &mut [f32]) {
+    use mmorpg_greyhaven::greyhaven_vale::design::Species;
+    let Some(land) = s.terrain_land() else {
+        return;
+    };
+    if !land
+        .design
+        .forests
+        .iter()
+        .any(|forest| forest.species == Species::Taiga)
+    {
+        return;
+    }
+    for (k, turf) in density.iter_mut().enumerate() {
+        if *turf <= 0. {
+            continue;
+        }
+        let [x, z] = g.index_xz(k);
+        if land
+            .forest_at(x, z)
+            .is_some_and(|forest| forest.species == Species::Taiga && forest.cover >= 30)
+        {
+            *turf *= TAIGA_TURF;
+        }
+    }
+}
+
 impl Grass {
     /// The cover over `scene`'s terrain, which was built from `s`. Built once per scene, apart
     /// from it, so a scene that draws no grass pays nothing for it.
     #[must_use]
     pub fn new(scene: &StaticScene, s: &Scenery) -> Self {
         let g = scene.terrain.grid();
-        let density = fields(g, &scene.terrain.grass_cover());
+        let mut density = fields(g, &scene.terrain.grass_cover());
+        thin_under_taiga(s, g, &mut density);
         Self::with_fields(s, g, density)
     }
 

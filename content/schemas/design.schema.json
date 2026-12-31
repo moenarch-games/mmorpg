@@ -237,6 +237,11 @@
           "const": "broadleaf",
           "description": "Mostly oaks and birches.",
           "type": "string"
+        },
+        {
+          "const": "taiga",
+          "description": "Closed boreal forest (#2102): spruce and pine standing close over a floor of needles\nand moss, where no turf grows. The cover export\n(`mmorpg-presentation`'s `export-cathedral-forest`) draws every trunk as a conifer of\nits stand and fills the floor between them.",
+          "type": "string"
         }
       ]
     }

@@ -695,6 +695,8 @@ fn region_body_kind(
                     8 => TreeVariant::Birch,
                     _ => TreeVariant::Oak,
                 },
+                // The taiga's trunks are conifers; its cover export picks each one's kind.
+                Some(Species::Taiga) => TreeVariant::Pine,
                 Some(Species::Broadleaf) => match hash {
                     0..=5 => TreeVariant::Oak,
                     6..=8 => TreeVariant::Birch,
@@ -1196,6 +1198,16 @@ impl Scenery {
     #[must_use]
     pub fn terrain_land(&self) -> Option<&'static Land> {
         self.land.map(|land| land.0)
+    }
+
+    /// The terrain zone whose land this draws (#2102): the zone whose committed files
+    /// (`content/<zone>/dressing/`, its look, its horizon) clients read. `None` for a flat zone.
+    #[must_use]
+    pub fn terrain_zone(&self) -> Option<mmorpg_greyhaven::terrain_zone::TerrainZone> {
+        let land = self.terrain_land()?;
+        mmorpg_greyhaven::terrain_zone::TerrainZone::ALL
+            .into_iter()
+            .find(|zone| std::ptr::eq(zone.land(), land))
     }
 
     /// The land the relief and biomes read: the scenery's own, or for a flat zone Greyhaven's,
@@ -2049,6 +2061,11 @@ impl Placer<'_> {
     /// scatter.
     fn background_trees(&mut self) {
         let land = self.scenery.land();
+        let taiga = land
+            .design
+            .forests
+            .iter()
+            .any(|forest| forest.species == greyhaven_vale::design::Species::Taiga);
         let mut rng = Rng::new(SEED_BACKGROUND_TREES);
         let beyond_walls = |at: [i32; 2]| {
             [(0, 0), (-400, 0), (400, 0), (0, -400), (0, 400)]
@@ -2066,6 +2083,8 @@ impl Placer<'_> {
             ];
             let variant = match rng.next_u64() % 10 {
                 0..=6 => TreeVariant::Pine,
+                // A taiga zone's surroundings are conifer forest too (#2102).
+                _ if taiga => TreeVariant::Pine,
                 7..=8 => TreeVariant::Oak,
                 _ => TreeVariant::Birch,
             };
@@ -2123,6 +2142,11 @@ impl Placer<'_> {
         let design = land.design;
         let mut rng = Rng::new(0x554e_4445_5247_524f);
         for forest in &design.forests {
+            // The taiga's undergrowth is young conifers, ferns and moss from its cover export
+            // (#2102), not bushes.
+            if forest.species == greyhaven_vale::design::Species::Taiga {
+                continue;
+            }
             let [min, max] = forest.bounds();
             let area = i64::from(max[0] - min[0]) * i64::from(max[1] - min[1]);
             // About one clump per 400 m² of the outline's bounds, kept where the forest grows

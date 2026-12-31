@@ -97,6 +97,11 @@ pub enum Species {
     Mixed,
     /// Mostly oaks and birches.
     Broadleaf,
+    /// Closed boreal forest (#2102): spruce and pine standing close over a floor of needles
+    /// and moss, where no turf grows. The cover export
+    /// (`mmorpg-presentation`'s `export-cathedral-forest`) draws every trunk as a conifer of
+    /// its stand and fills the floor between them.
+    Taiga,
 }
 
 /// A designed forest: its outline, spacing (units), cover (percent of cells with a trunk),
@@ -189,6 +194,8 @@ pub struct River {
     pub points: Vec<[i32; 2]>,
     pub half_width: i32,
     pub reaches: Vec<Reach>,
+    /// Whether it falls as a torrent (#2096): clients draw its steps as falls (#2102).
+    pub torrent: bool,
 }
 
 /// A stretch of river at one surface: its centre line, surface and span along the river.
@@ -462,6 +469,7 @@ fn parse(design: &str, terrain: &str, region: &Region) -> Result<Design, String>
                 reaches: reaches(&terrain, &points, river.torrent),
                 points,
                 half_width: units(river.width / 2.0),
+                torrent: river.torrent,
             })
         })
         .collect::<Result<_, String>>()?;
