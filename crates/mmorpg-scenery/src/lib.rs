@@ -447,6 +447,13 @@ impl Water {
         self.ellipse().contains([x, z])
     }
 
+    /// The distance in units from `point` to the ellipse, 0 inside it, when below `limit`;
+    /// `limit` or more otherwise.
+    #[must_use]
+    pub fn distance_within(&self, point: [i32; 2], limit: i64) -> i64 {
+        self.ellipse().distance_within(point, limit)
+    }
+
     const fn ellipse(&self) -> Ellipse {
         Ellipse {
             centre: self.centre,
@@ -1566,9 +1573,29 @@ impl Scenery {
     /// natural patches of rougher grass.
     fn designed_biome(&self, x: i32, z: i32) -> Biome {
         let point = [x, z];
-        // Only lake beds and shores within 3 m read it (#855).
-        let water = self.water_distance_within(point, 300);
         let river = self.land().river_distance(x, z);
+        if !self.greyhaven_land() {
+            // Another zone's lakes have irregular shores shaped in the ground inside their
+            // ellipses (#2102): the bed is where the ground lies below the surface, the shore a
+            // band just above it, whatever the ellipse says.
+            let ground = self.ground_at(x, z);
+            for lake in &self.water {
+                if lake.ellipse().distance_within(point, 300) < 300 {
+                    if ground < lake.surface {
+                        return Biome::LakeBed;
+                    }
+                    if ground < lake.surface + 50 {
+                        return Biome::Shore;
+                    }
+                }
+            }
+        }
+        // Only lake beds and shores within 3 m read it (#855).
+        let water = if self.greyhaven_land() {
+            self.water_distance_within(point, 300)
+        } else {
+            i64::MAX
+        };
         if water == 0 || river <= 0 {
             return Biome::LakeBed;
         }

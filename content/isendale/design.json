@@ -41,7 +41,21 @@
     ]
   },
   "lakes": [
-    {"name": "Isen Tarn", "centre": [60, 225], "radii": [95, 62], "surface": -5, "depth": 7}
+    {"name": "Isen Tarn", "centre": [60, 225], "radii": [95, 62], "surface": -5, "depth": 7,
+     "shore": {
+       "note": "#2102: the shore inside the ellipse (the water volume): angles in the ellipse's frame, 0 east, 90 south, 270 north (the beck's outlet, kept clear). The Point juts in from the south-east, a spit from the west, knuckles south and north-east; between them the coves. A reed bay of wide shallows in the north-west, a boulder shore dropping steeply in the east.",
+       "lobes": [
+         {"name": "the Point", "at": 35, "width": 24, "in": 36},
+         {"name": "west spit", "at": 190, "width": 16, "in": 20},
+         {"name": "south knuckle", "at": 115, "width": 14, "in": 10},
+         {"name": "north-east knuckle", "at": 318, "width": 16, "in": 14}
+       ],
+       "ripple": {"metres": 2.5, "waves": 7, "phase": 1.3},
+       "shelves": [
+         {"kind": "reeds", "at": 232, "width": 30, "scale": 3.5},
+         {"kind": "boulders", "at": 352, "width": 28, "scale": 0.35}
+       ]
+     }}
   ],
   "rivers": [
     {"name": "Isen", "atlas": "isen", "width": 10, "valley": 60, "depth": 4, "torrent": true},
