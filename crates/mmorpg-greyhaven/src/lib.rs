@@ -22,6 +22,8 @@ pub mod redbrand_depths;
 pub mod sandbox;
 pub mod seam_test;
 pub mod sources;
+pub mod terrain_refinement;
+pub mod terrain_zone;
 
 pub use greyhaven_vale::ZONE as GREYHAVEN_ZONE;
 pub use greyhaven_vale::economy::{

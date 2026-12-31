@@ -867,9 +867,8 @@ fn ungraded_ground(x: i32, z: i32, beyond: i64) -> i32 {
 #[must_use]
 pub fn terrain() -> Terrain {
     let mut ground = unrefined_terrain();
+    // With, in a candidate build for Greyhaven, the offsets under review (#1394).
     refinement::apply(&mut ground);
-    // Nothing in an ordinary build; a candidate build's offsets under review (#1394).
-    candidate::apply(&mut ground);
     ground
 }
 
@@ -1015,11 +1014,7 @@ pub fn seed_base(
         heights,
         // A seed carries the heights; the fine patches (#1625) are this same build's own, from
         // its adopted refinements and any candidate, laid as [`terrain`] lays them.
-        patches: {
-            let mut patches = refinement::patches();
-            candidate::merge_patches(&mut patches, &candidate::embedded_patches());
-            patches
-        },
+        patches: refinement::patches(),
     };
     if TERRAIN.cell.get().is_some()
         || COLLIDERS.cell.get().is_some()
