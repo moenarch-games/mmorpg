@@ -197,6 +197,55 @@ enum CharacterService {
     Account { authenticated: bool },
 }
 
+/// A session's reliable control lane. It holds no borrow of the session, so an exchange can
+/// run beside the session's loop.
+enum ControlLane {
+    WebTransport(Connection),
+    /// One exchange at a time; input and projections wait for the same client.
+    WebRtc(Arc<Mutex<Option<game_server::webrtc_transport::WebRtcClient>>>),
+}
+
+impl ControlLane {
+    /// One request and its answer, for at most five seconds.
+    async fn exchange(&self, payload: &[u8]) -> Result<game_server::ControlResponse, ClientError> {
+        let connection = match self {
+            Self::WebRtc(rtc) => {
+                return rtc
+                    .lock()
+                    .await
+                    .as_mut()
+                    .ok_or("WebRTC session unavailable")?
+                    .control(payload)
+                    .await
+                    .map_err(Into::into);
+            }
+            Self::WebTransport(connection) => connection,
+        };
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let (mut send, mut receive) = connection.open_bi().await?.await?;
+            send.write_all(&game_server::encode_control_request(payload)?)
+                .await?;
+            send.finish().await?;
+            let mut header = [0_u8; game_server::CONTROL_HEADER_BYTES];
+            receive.read_exact(&mut header).await?;
+            let length = usize::from(u16::from_be_bytes([header[6], header[7]]));
+            if length > game_server::MAX_CONTROL_PAYLOAD_BYTES {
+                return Err::<_, ClientError>("oversized character control response".into());
+            }
+            let mut frame = header.to_vec();
+            frame.resize(header.len() + length, 0);
+            receive.read_exact(&mut frame[header.len()..]).await?;
+            let mut trailing = [0_u8; 1];
+            if receive.read(&mut trailing).await?.is_some() {
+                return Err("trailing character control response bytes".into());
+            }
+            Ok(game_server::decode_control_response(&frame)?)
+        })
+        .await
+        .map_err(|_| "character control request timed out")?
+    }
+}
+
 pub struct ClientSession {
     // The endpoint and its verified TLS configuration outlive every connection.
     endpoint: Option<Endpoint<Client>>,
@@ -205,7 +254,7 @@ pub struct ClientSession {
     reassembler: Mutex<SnapshotReassembler>,
     route: Option<SessionRoute>,
     initial_origin: Option<url::Origin>,
-    rtc: Option<Mutex<Option<game_server::webrtc_transport::WebRtcClient>>>,
+    rtc: Option<Arc<Mutex<Option<game_server::webrtc_transport::WebRtcClient>>>>,
     owner: Option<mmorpg_game_server::local_world::RunningWorld>,
     welcome: Welcome,
     sequence: u32,
@@ -440,7 +489,7 @@ impl ClientSession {
         let zone_id = ZoneId::new(1);
         let revision = mmorpg_greyhaven::content_for_zone(zone_id).revision();
         let mut session = Self::welcomed(welcome, zone_id, revision);
-        session.rtc = Some(Mutex::new(Some(transport)));
+        session.rtc = Some(Arc::new(Mutex::new(Some(transport))));
         Ok(session)
     }
 
@@ -515,38 +564,14 @@ impl ClientSession {
         &self,
         payload: &[u8],
     ) -> Result<game_server::ControlResponse, ClientError> {
-        if let Some(rtc) = &self.rtc {
-            return rtc
-                .lock()
-                .await
-                .as_mut()
-                .ok_or("WebRTC session unavailable")?
-                .control(payload)
-                .await
-                .map_err(Into::into);
-        }
-        tokio::time::timeout(Duration::from_secs(5), async {
-            let (mut send, mut receive) = self.connection()?.open_bi().await?.await?;
-            send.write_all(&game_server::encode_control_request(payload)?)
-                .await?;
-            send.finish().await?;
-            let mut header = [0_u8; game_server::CONTROL_HEADER_BYTES];
-            receive.read_exact(&mut header).await?;
-            let length = usize::from(u16::from_be_bytes([header[6], header[7]]));
-            if length > game_server::MAX_CONTROL_PAYLOAD_BYTES {
-                return Err::<_, ClientError>("oversized character control response".into());
-            }
-            let mut frame = header.to_vec();
-            frame.resize(header.len() + length, 0);
-            receive.read_exact(&mut frame[header.len()..]).await?;
-            let mut trailing = [0_u8; 1];
-            if receive.read(&mut trailing).await?.is_some() {
-                return Err("trailing character control response bytes".into());
-            }
-            Ok(game_server::decode_control_response(&frame)?)
+        self.control_lane()?.exchange(payload).await
+    }
+
+    fn control_lane(&self) -> Result<ControlLane, ClientError> {
+        Ok(match &self.rtc {
+            Some(rtc) => ControlLane::WebRtc(Arc::clone(rtc)),
+            None => ControlLane::WebTransport(self.connection()?.clone()),
         })
-        .await
-        .map_err(|_| "character control request timed out")?
     }
 
     /// Discover once per session; an unavailable exchange never becomes anonymous entry.
@@ -757,29 +782,35 @@ impl ClientSession {
 
     /// Announces the character's display name to this zone's party service (#404). A host
     /// without one (a rejected request) is fine: parties are simply unavailable there.
-    pub async fn party_hello(&self, name: &str) -> Result<(), ClientError> {
-        self.party_request(&mmorpg_protocol::party::PartyRequest::Hello {
+    pub fn party_hello(
+        &self,
+        name: &str,
+    ) -> impl Future<Output = Result<(), ClientError>> + Send + 'static + use<> {
+        let hello = self.party_request(&mmorpg_protocol::party::PartyRequest::Hello {
             name: name.to_owned(),
-        })
-        .await
-        .map(|_| ())
+        });
+        async move { hello.await.map(|_| ()) }
     }
 
-    /// One party request over reliable control; refusals come back as the second layer.
-    pub async fn party_request(
+    /// One party request over reliable control; refusals come back as the second layer. The
+    /// exchange borrows nothing, so the session goes on while the host takes its time.
+    pub fn party_request(
         &self,
         request: &mmorpg_protocol::party::PartyRequest,
-    ) -> Result<Result<(), mmorpg_core::PartyRefusal>, ClientError> {
-        let payload = request
-            .encode()
-            .map_err(|error| error.to_string())
-            .map_err(ClientError::from)?;
-        let response = self.character_control(&payload).await?;
-        if !response.accepted {
-            return Err("the host offers no party service".into());
+    ) -> impl Future<Output = Result<Result<(), mmorpg_core::PartyRefusal>, ClientError>>
+    + Send
+    + 'static
+    + use<> {
+        let payload = request.encode().map_err(|error| error.to_string());
+        let lane = self.control_lane();
+        async move {
+            let response = lane?.exchange(&payload?).await?;
+            if !response.accepted {
+                return Err("the host offers no party service".into());
+            }
+            mmorpg_protocol::party::decode_party_reply(&response.payload)
+                .map_err(|error| ClientError::from(error.to_string()))
         }
-        mmorpg_protocol::party::decode_party_reply(&response.payload)
-            .map_err(|error| ClientError::from(error.to_string()))
     }
 
     /// The zone this session plays.

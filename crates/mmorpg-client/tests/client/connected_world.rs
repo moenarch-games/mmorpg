@@ -42,6 +42,31 @@ pub(super) struct LocalHost {
 pub(super) enum HostMode {
     Anonymous(MatchHost<ZoneGameServerAdapter>),
     Persistent(PathBuf),
+    /// Plays, but its party service never answers.
+    Unanswered(MatchHost<ZoneGameServerAdapter>, UnansweredControl),
+}
+
+/// Counts the party requests that arrive and holds each until `released`'s sender is gone.
+/// Any other control request is refused, as by a host without that service.
+pub(super) struct UnansweredControl {
+    arrived: Arc<std::sync::atomic::AtomicUsize>,
+    released: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl game_server::MatchControlService for UnansweredControl {
+    fn handle(
+        &self,
+        _match_id: &game_server::MatchId,
+        _context: game_server::ControlContext,
+        payload: &[u8],
+    ) -> Result<Vec<u8>, game_server::ControlServiceError> {
+        let party = mmorpg_protocol::party::PartyRequest::decode(payload);
+        party.map_err(|error| game_server::ControlServiceError::new(error.to_string()))?;
+        self.arrived
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let _ = self.released.lock().unwrap().recv();
+        Err(game_server::ControlServiceError::new("never answered"))
+    }
 }
 
 impl LocalHost {
@@ -64,6 +89,12 @@ impl LocalHost {
         let task = tokio::spawn(async move {
             match mode {
                 HostMode::Anonymous(host) => MatchHostServer::new(host, config)
+                    .shutdown(receiver)
+                    .serve()
+                    .await
+                    .map_err(Box::<dyn std::error::Error + Send + Sync>::from),
+                HostMode::Unanswered(host, control) => MatchHostServer::new(host, config)
+                    .control(control)
                     .shutdown(receiver)
                     .serve()
                     .await
@@ -1075,6 +1106,93 @@ impl Worker {
             .await?
             .ok_or("missing worker")??
     }
+}
+
+/// A host that never answers the party hello or a party request does not hold up play (#1957):
+/// snapshots keep coming on the first connection, movement is acknowledged, and the name is
+/// announced once.
+#[tokio::test]
+async fn an_unanswered_party_service_does_not_stall_the_session() -> Result<(), ClientError> {
+    use mmorpg_client::session::{CharacterSelection, run_session_with_detail};
+    use mmorpg_core::ClassChoice;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let zone = ZoneId::new(1);
+    let arrived = Arc::new(AtomicUsize::new(0));
+    let (release, released) = std::sync::mpsc::channel();
+    let local = LocalHost::start_mode(
+        HostMode::Unanswered(
+            mmorpg_game_server::build_zone_host([zone], 120).unwrap(),
+            UnansweredControl {
+                arrived: Arc::clone(&arrived),
+                released: std::sync::Mutex::new(released),
+            },
+        ),
+        zone,
+    );
+    let session = ClientSession::connect(
+        &local.url,
+        Some(&local.certificate),
+        zone,
+        greyhaven_vale::content().revision(),
+    )
+    .await?;
+    let epoch = session.connection_epoch();
+    let class = ClassChoice::from_appearance(3).unwrap();
+    let (_selection, characters) = watch::channel(Some(CharacterSelection {
+        invitation: None,
+        host_local: false,
+        name: Some("Wren".into()),
+        local_id: "local-1".into(),
+        class,
+        global_id: None,
+        look: None,
+    }));
+    let (party_client, party) = mmorpg_client::session::party_link();
+    party_client.send(mmorpg_protocol::party::PartyRequest::InviteName { name: "Ash".into() });
+    let input = PlayerInput {
+        forward: 1,
+        class_choice: Some((class.class.code(), class.sex.code())),
+        ..PlayerInput::default()
+    };
+    let mut worker = Worker::spawn(input, |input, updates, stopped| async move {
+        let detail = mmorpg_client::shared_assets::Updates::default();
+        run_session_with_detail(session, input, characters, party, &updates, stopped, detail).await
+    });
+    let received = &mut worker.updates;
+    // Well inside the exchange's own five seconds.
+    let played = tokio::time::timeout(Duration::from_secs(3), async {
+        let mut snapshots = 0;
+        loop {
+            received.changed().await.unwrap();
+            match &*received.borrow_and_update() {
+                NetworkUpdate::Snapshot {
+                    snapshot,
+                    connection_epoch,
+                    ..
+                } => {
+                    assert_eq!(*connection_epoch, epoch);
+                    snapshots += 1;
+                    if snapshots >= 20
+                        && snapshot.acknowledged_sequence > 0
+                        && arrived.load(Ordering::SeqCst) > 0
+                    {
+                        break;
+                    }
+                }
+                NetworkUpdate::Failed(error) | NetworkUpdate::Ended(error) => panic!("{error}"),
+                _ => {}
+            }
+        }
+    })
+    .await;
+    // The invitation waits its turn behind the hello, and the hello is not repeated.
+    let requests = arrived.load(Ordering::SeqCst);
+    drop(release);
+    worker.stop().await?;
+    local.stop().await;
+    played.expect("snapshots and input must not wait for the party service");
+    assert_eq!(requests, 1);
+    Ok(())
 }
 
 async fn verify_automatic_resume(session: ClientSession) -> Result<(), ClientError> {
