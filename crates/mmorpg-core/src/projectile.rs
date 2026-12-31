@@ -98,7 +98,7 @@ const BOMB_REST_SPEED_UNITS: f32 = crate::f32_units_per_tick(60.0);
 /// A burst (#290) stays visible this long (0.3 s) …
 pub const BURST_TICKS: u16 = crate::ticks_from_ms(300);
 /// … and spreads its effect from this far above the point it happened at.
-const BURST_LIFT_UNITS: f32 = 15.0;
+pub(crate) const BURST_LIFT_UNITS: f32 = 15.0;
 
 /// What flies; the wire value is its code.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
