@@ -1093,7 +1093,6 @@ const SNAG: Stem = Stem {
 
 impl Out {
     /// A walk-through placement drawn over the existing collider `over`.
-    #[expect(clippy::too_many_arguments, reason = "one placement's fields")]
     fn dress(
         &mut self,
         id: String,
@@ -1166,7 +1165,7 @@ fn taiga(site: &Site, forest: &design::Forest, out: &mut Out) {
     for collider in &trunks {
         let [x, z] = at(collider);
         let half = metres(collider.half_extents[0].min(collider.half_extents[2]));
-        let mut dice = Dice::at(forest.seed, 0x5452_554e_4b, i64::from(collider.id), 0);
+        let mut dice = Dice::at(forest.seed, 0x0054_5255_4e4b, i64::from(collider.id), 0);
         let pick = dice.unit();
         let stem = if pick < SNAG_SHARE {
             SNAG
@@ -1225,7 +1224,7 @@ fn taiga(site: &Site, forest: &design::Forest, out: &mut Out) {
             .any(|(dx, dz)| !grows(site, forest, x + dx, z + dz))
     };
     let mut young = 0;
-    for (mut dice, [x, z]) in cells(forest, YOUNG_TAIGA_CELL, 0x594f_554e_47) {
+    for (mut dice, [x, z]) in cells(forest, YOUNG_TAIGA_CELL, 0x0059_4f55_4e47) {
         let chance = if !grows(site, forest, x, z) {
             continue;
         } else if edge(x, z) {
@@ -1303,7 +1302,7 @@ fn taiga(site: &Site, forest: &design::Forest, out: &mut Out) {
         cover += 1;
     };
     for (index, &([x, z], scale)) in giants.iter().enumerate() {
-        let mut dice = Dice::at(forest.seed, 0x524f_4f54_53, index as i64, 0);
+        let mut dice = Dice::at(forest.seed, 0x0052_4f4f_5453, index as i64, 0);
         if dice.unit() < 0.3 {
             let asset = if dice.unit() < 0.5 {
                 "greyhaven-old-growth.kit.roots-sprawl"
@@ -1322,7 +1321,7 @@ fn taiga(site: &Site, forest: &design::Forest, out: &mut Out) {
             );
         }
     }
-    for (mut dice, [x, z]) in cells(forest, TAIGA_LITTER_CELL, 0x4c49_5454_52) {
+    for (mut dice, [x, z]) in cells(forest, TAIGA_LITTER_CELL, 0x004c_4954_5452) {
         if dice.unit() >= TAIGA_LITTER_CHANCE || upper(x, z) && dice.unit() < 0.5 {
             continue;
         }
@@ -1348,7 +1347,7 @@ fn taiga(site: &Site, forest: &design::Forest, out: &mut Out) {
         let scale = dice.range(0.9, 1.5);
         floor(out, &mut dice, "moss", asset.to_owned(), [x, z], scale);
     }
-    for (mut dice, [x, z]) in cells(forest, TAIGA_FERN_CELL, 0x4645_524e_53) {
+    for (mut dice, [x, z]) in cells(forest, TAIGA_FERN_CELL, 0x0046_4552_4e53) {
         let damp = site.water(x, z) < DAMP_WATER || site.hollow(x, z) > HOLLOW;
         let chance = if damp {
             TAIGA_FERN_DAMP
@@ -1367,7 +1366,7 @@ fn taiga(site: &Site, forest: &design::Forest, out: &mut Out) {
         let scale = dice.range(0.85, 1.2);
         floor(out, &mut dice, "fern", asset.to_owned(), [x, z], scale);
     }
-    for (mut dice, [x, z]) in cells(forest, TAIGA_STONES_CELL, 0x5354_4f4e_45) {
+    for (mut dice, [x, z]) in cells(forest, TAIGA_STONES_CELL, 0x0053_544f_4e45) {
         let chance = if upper(x, z) {
             0.45
         } else if site.slope(x, z) >= RUGGED {
@@ -1388,7 +1387,7 @@ fn taiga(site: &Site, forest: &design::Forest, out: &mut Out) {
             scale,
         );
     }
-    for (mut dice, [x, z]) in cells(forest, TAIGA_BRANCHES_CELL, 0x4252_414e_43) {
+    for (mut dice, [x, z]) in cells(forest, TAIGA_BRANCHES_CELL, 0x0042_5241_4e43) {
         if dice.unit() >= TAIGA_BRANCHES_CHANCE {
             continue;
         }
@@ -1461,7 +1460,7 @@ fn waterside(site: &Site, out: &mut Out) {
         let perimeter =
             std::f64::consts::PI * (3. * (rx + rz) - ((3. * rx + rz) * (rx + 3. * rz)).sqrt());
         let steps = (perimeter / 1.6).ceil() as i64;
-        let salt = splitmix64(u64::from(lake.name.len() as u32) ^ 0x5348_4f52_45);
+        let salt = splitmix64(u64::from(lake.name.len() as u32) ^ 0x0053_484f_5245);
         for step in 0..steps {
             let mut dice = Dice::at(salt, 0x4c41_4b45, step, 0);
             let a = step as f64 / steps as f64 * std::f64::consts::TAU + dice.range(-0.004, 0.004);
@@ -1513,7 +1512,7 @@ fn waterside(site: &Site, out: &mut Out) {
     }
     for river in &design.rivers {
         let half = metres(river.half_width);
-        let salt = splitmix64(u64::from(river.name.len() as u32) ^ 0x5249_5645_52);
+        let salt = splitmix64(u64::from(river.name.len() as u32) ^ 0x0052_4956_4552);
         let mut station = 0;
         for reach in &river.reaches {
             for pair in reach.points.windows(2) {

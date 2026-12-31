@@ -214,7 +214,7 @@ fn a_restored_crowd_moves_as_the_unbroken_one() {
                     },
                     _ => continue,
                 };
-                let sent = live.apply_command(player, sequence, command.clone());
+                let sent = live.apply_command(player, sequence, command);
                 assert_eq!(twin.apply_command(player, sequence, command), sent);
             }
             live.advance_tick().unwrap();
