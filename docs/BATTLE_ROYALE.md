@@ -57,7 +57,7 @@ labels active diagnostics in the arena status line.
 Practice and hosted matches show the **same symmetric multilevel fortress** that Battle Royale
 hosts ([battle-royale #31](https://github.com/moenarch-games/battle-royale/issues/31),
 `docs/ARENA.md` there). `battle-royale-core` (its `main` branch in the root `Cargo.toml`, with a `[patch]`
-pointing its `mmorpg-core` at this workspace) is its one definition; nothing here copies the
+pointing its `mmorpg-core` and `mmorpg-greyhaven` at this workspace) is its one definition; nothing here copies the
 geometry.
 
 - **Physics**: the practice zone is the fortress's own colliders, ramps and eight lifts, unchanged,

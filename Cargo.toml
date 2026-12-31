@@ -66,10 +66,14 @@ libtest-mimic = "=0.8.2"
 strum = { version = "=0.28.0", features = ["derive"] }
 # The same float functions on every target for authoritative code (#1109).
 libm = "=0.2.16"
+# One entry each for every crate, without exact pins: Maps pins both itself and these follow it (#1942).
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
-# battle-royale-core builds against this workspace's mmorpg-core, not its own git copy.
+# battle-royale-core builds against this workspace's rules and Greyhaven content, not their git copies.
 [patch."https://github.com/moritzbrantner/mmorpg.git"]
 mmorpg-core = { path = "crates/mmorpg-core" }
+mmorpg-greyhaven = { path = "crates/mmorpg-greyhaven" }
 
 [workspace.lints.rust]
 # Libraries forbid unsafe code themselves (`#![forbid(unsafe_code)]`); only the counting
