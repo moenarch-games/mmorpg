@@ -1584,7 +1584,7 @@ impl Scenery {
                     if ground < lake.surface {
                         return Biome::LakeBed;
                     }
-                    if ground < lake.surface + 50 {
+                    if ground < lake.surface + 25 {
                         return Biome::Shore;
                     }
                 }

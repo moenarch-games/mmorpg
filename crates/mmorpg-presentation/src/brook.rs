@@ -362,7 +362,7 @@ fn under_bank(g: &TerrainGrid, [x, z]: [f64; 2], [nx, nz]: [f64; 2], wet: f64, l
     while reach < UNDER_BANK_METRES {
         let next = reach + 0.2;
         let d = wet + next;
-        if surface(g, x + nx * d, z + nz * d) < level - 0.015 {
+        if surface(g, x + nx * d, z + nz * d) < level + 0.02 {
             break;
         }
         reach = next;

@@ -516,7 +516,7 @@ pub(crate) fn weights(s: &Scenery, g: &TerrainGrid) -> Weights {
         let breakup = breakup(x, z);
         // Another terrain zone's lake (Isen Tarn, #2102) has its shore in the ground inside its
         // ellipse: its bed is where the ground lies under the surface, its shore by how high the
-        // ground stands over it (a metre up a bank of 1 in 4 is 4 m from the water).
+        // ground stands over it (10 cm up the bank reads as a metre from the water).
         let shaped_lake = shaped
             .then(|| {
                 s.water
@@ -527,7 +527,7 @@ pub(crate) fn weights(s: &Scenery, g: &TerrainGrid) -> Weights {
         // Shores, mud and sand reach no farther than 12 m from water (#855).
         let water = s.water_distance_within([ux, uz], 1_200);
         let shore = if let Some(lake) = shaped_lake {
-            (metres(g.heights[i]) - metres(lake.surface)).max(0.) * 4.
+            (metres(g.heights[i]) - metres(lake.surface)).max(0.) * 10.
         } else if shaped {
             f64::INFINITY
         } else if water == i64::MAX {
