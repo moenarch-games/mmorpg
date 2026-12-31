@@ -53,8 +53,8 @@ The pipeline serves every terrain zone through the same commands. `--zone` names
 directory under `content/` (default `greyhaven`, `content/greyhaven/authoring/terrain_zone.py`):
 
 ```sh
-uv run content/greyhaven/authoring/terrain_candidate.py --zone isendale --worldgen ../worldgen --out artifacts/terrain-candidate/isendale-ground
-uv run content/greyhaven/authoring/terrain_candidate.py --zone isendale --check-adopted isendale-ground
+uv run content/greyhaven/authoring/terrain_candidate.py --zone isendale --worldgen ../worldgen --out artifacts/terrain-candidate/isendale-ground-2
+uv run content/greyhaven/authoring/terrain_candidate.py --zone isendale --check-adopted isendale-ground-2
 ```
 
 Each zone keeps its own files: specs in `content/<zone>/authoring/terrain-candidates/`, its
@@ -355,18 +355,22 @@ The `fine` section takes three more keys:
   exactly protected one the bilinear surface stays.
 - `gain` scales worldgen's amplified detail (1 keeps it as made).
 
-### Isendale's first ground (#2088)
+### Isendale's ground (#2088, #2096)
 
-`content/isendale/authoring/terrain-candidates/isendale-ground.json` refines the whole of
-Isendale's grid (its subject is Isenford, with 4 000 m the grid clips on every side). It is
-Greyhaven ground 4's erosion with a 4 m incision cap and creep 0.5, seed `0x4953454e` (Isendale's
-`design.json` seed), the channel stage over every reach of the Isen and the Hagwater, and the
-waterside stage's natural reaches on 12 fine blocks at 1 m: along the Isen at Isenford (with a
-wadeable sill at Isenford Lane's ford) and along the Hagwater's head inside the walls. Roads,
-fords and the spawn pad are exact in Isendale's policy, so the pad stays at y = 0 and the roads
-keep their grade; the forests' trunks and the rock fields' boulders stand on the refined ground,
-so they do not hold it. It was adopted on the agent's review (Atlas 5.1.i2088); the maps, frames
-and what looks wrong are in [docs/reviews/isendale-ground](reviews/isendale-ground/README.md).
+Isendale's first refinement, `isendale-ground` (#2088, Atlas 5.1.i2088), was Greyhaven ground 4's
+erosion over the whole grid with the Isen's and the Hagwater's reaches carved. Its landform
+(#2096) changed the ground under it everywhere (relief scale, tarn, beck, benches), so it could not
+be replaced by stacking: it was rolled back (its entry and files removed) and
+`content/isendale/authoring/terrain-candidates/isendale-ground-2.json` baked over the new
+unrefined ground (Atlas 5.1.i2096-4). That candidate refines the whole grid (its subject is
+Tarnwick, with 4 000 m the grid clips on every side): the same erosion (4 m incision cap, creep
+0.5, seed `0x4953454e`), the channel stage over every reach of the Isen, the Hagwater and Tarn
+Beck and over Isen Tarn's shore (a shelf, a slope and a bowl 6 m deep), and the waterside stage's
+natural reaches on 21 fine blocks at 1 m along Tarn Beck, round the tarn and Tarnwick's bench and
+along the Isen's torrent. Roads, fords and the spawn pad are exact in Isendale's policy, so the pad
+stays at y = 0 and the roads keep their grade; the forests' trunks and the rock fields' boulders
+stand on the refined ground, so they do not hold it. It was adopted on the agent's review; the
+maps, frames and what looks wrong are in [docs/reviews/isendale-ground](reviews/isendale-ground/README.md).
 
 ## Candidate builds
 
@@ -415,7 +419,8 @@ slope, on the zone's own physics. It runs in every ordinary build too.
 A candidate the owner approved becomes content (#1395, Atlas 5.1.i1395). Delving Heights is the
 first. Greyhaven ground 4 (#1598, the brook from west to east) followed on 2026-12-06, the whole
 zone's ground over Delving Heights'. Delving Heights candidate 2 (#1394) followed on 2026-12-07,
-stacked after both. Isendale's `isendale-ground` (#2088) is the first of another zone, in
+stacked after both. Isendale's `isendale-ground` (#2088) was the first of another zone, rolled back by its landform
+(#2096) and replaced by `isendale-ground-2`, in
 `content/isendale/terrain-refinements/`. An adopted refinement is two files in
 `content/<zone>/terrain-refinements/`, and a folder when it changes the world on its ground:
 

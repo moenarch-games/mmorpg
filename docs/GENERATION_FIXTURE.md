@@ -11,7 +11,7 @@ changes neither the content revision nor gameplay or placement.
 ```sh
 uv run content/greyhaven/authoring/geography_fixture.py --out artifacts/geography-fixture/delving-heights
 uv run content/greyhaven/authoring/geography_fixture.py --check artifacts/geography-fixture/delving-heights
-uv run content/greyhaven/authoring/geography_fixture.py --zone isendale --area Isenford --margin 4000 --out artifacts/geography-fixture/isendale
+uv run content/greyhaven/authoring/geography_fixture.py --zone isendale --area Tarnwick --margin 4000 --out artifacts/geography-fixture/isendale
 uv run content/greyhaven/authoring/geography_fixture.py --self-test
 cargo test -p mmorpg-scenery --example export-geography-fixture
 ```
@@ -30,11 +30,11 @@ ground, areas, design, sites and seeds, its own protection policy
 `content/world/`. The Rust half reads the zone through `mmorpg_greyhaven::terrain_zone::TerrainZone`
 (`export-geography-fixture --zone NAME`). What only Greyhaven has stays Greyhaven's: the Outpost,
 brook, shrine and cave locks, World Studio's paint and the footbridge. Isendale's level pad is its
-spawn pad at Isenford.
+spawn pad at Tarnwick.
 
 The subject's atlas region is the zone's region of the area's name. In a zone of one atlas region
 (Isendale's areas lie inside `r006`) it is that region. A whole-zone fixture takes any area with a
-margin the zone grid clips on every side, such as Isendale's Isenford with 4 000 m.
+margin the zone grid clips on every side, such as Isendale's Tarnwick with 4 000 m.
 
 ## Where each part comes from
 

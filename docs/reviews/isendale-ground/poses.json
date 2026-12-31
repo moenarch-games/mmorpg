@@ -1,27 +1,41 @@
 {
-  "note": "Native review poses in Isendale (zone 2, #2088), metres in the zone frame, y above Isenford's ground: scripts/smoke-native.py --review-shots DIR --review-poses docs/reviews/isendale-ground/poses.json",
+  "note": "Native review poses in Isendale (zone 2, #2088, #2096), metres in the zone frame, y above Tarnwick's bench: scripts/smoke-native.py --review-shots DIR --review-poses docs/reviews/isendale-ground/poses.json",
   "zone": 2,
   "size": [1440, 900],
   "poses": [
     {
-      "name": "valley",
-      "note": "The Isen valley from above the western slope, about 160 m over the ground, looking east to Isenford and the river",
-      "eye": [700, 220, 500],
-      "target": [1120, -30, 420],
+      "name": "tarn-bench",
+      "note": "Tarnwick's bench from its western edge at eye height, looking east over Isen Tarn",
+      "eye": [-225, 1.7, 345],
+      "target": [60, -4, 230],
       "hour": 11
     },
     {
-      "name": "isen",
-      "note": "The Isen and its channel below Isenford's clearing, from the west bank",
-      "eye": [1075, -8, 600],
-      "target": [1118, -40, 520],
+      "name": "dale",
+      "note": "The dale from above its southern side, about 150 m over the tarn, looking north over the tarn, the beck's trough and the firth",
+      "eye": [-80, 160, 620],
+      "target": [60, -40, -200],
       "hour": 11
     },
     {
-      "name": "isenford",
-      "note": "Isenford's clearing and spawn pad, the river beyond",
-      "eye": [955, 7, 470],
-      "target": [1040, -6, 540],
+      "name": "beck",
+      "note": "Tarn Beck's trough from the moraine below the tarn, looking down it to the north-east toward the firth",
+      "eye": [40, -6.5, 120],
+      "target": [200, -60, -420],
+      "hour": 11
+    },
+    {
+      "name": "isen-gorge",
+      "note": "The Isen's gorge in the south-eastern lobe from its west rim, looking downstream",
+      "eye": [1090, 7, 760],
+      "target": [1130, -16, 560],
+      "hour": 11
+    },
+    {
+      "name": "forest",
+      "note": "Eye height in the taiga south of the Tarnwick Track, looking south-east",
+      "eye": [300, 19.7, 420],
+      "target": [420, 36, 520],
       "hour": 11
     }
   ]

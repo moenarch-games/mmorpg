@@ -1082,7 +1082,7 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--zone", default="greyhaven", help="the terrain zone, its directory under content/ (terrain_zone.py)")
     p.add_argument("--spec", type=Path, help="the candidate's saved settings (default: the zone's "
-                   "terrain-candidates/delving-heights.json or isendale-ground.json)")
+                   "terrain-candidates/delving-heights.json or isendale-ground-2.json)")
     p.add_argument("--worldgen", type=Path, help="a checkout of the shared worldgen repository")
     p.add_argument("--out", type=Path, help="bake the candidate into this folder")
     p.add_argument("--verify", type=Path, help="check a candidate build of this folder's candidate")

@@ -1393,11 +1393,11 @@ mod tests {
     }
 
     /// Isendale's fixture (#2088) is its own zone's geography: its terrain, its areas, the Isen
-    /// and the Isen Road, and the spawn pad at Isenford protected as a pad.
+    /// and the Isen Road, and the spawn pad at Tarnwick protected as a pad.
     #[test]
     fn isendale_fixture_samples_its_own_zone() {
         let zone = TerrainZone::Isendale;
-        let fixture = export(zone, "Isenford", DEFAULT_MARGIN_METRES * 100, None).expect("exports");
+        let fixture = export(zone, "Tarnwick", DEFAULT_MARGIN_METRES * 100, None).expect("exports");
         let terrain = mmorpg_greyhaven::isendale::terrain_grid();
         let window = &fixture.window;
         for (index, height) in fixture.layers.height.iter().enumerate().step_by(11) {
@@ -1409,7 +1409,7 @@ mod tests {
                 terrain.heights[usize::try_from(zone_index).unwrap()]
             );
         }
-        assert!(fixture.areas.iter().any(|area| area.name == "Isenford"));
+        assert!(fixture.areas.iter().any(|area| area.name == "Tarnwick"));
         assert!(
             fixture
                 .hydrology
@@ -1418,7 +1418,7 @@ mod tests {
                 .any(|river| river.name == "Isen")
         );
         assert!(fixture.roads.iter().any(|road| road.name == "Isen Road"));
-        let [x, z] = mmorpg_greyhaven::isendale::ISENFORD;
+        let [x, z] = mmorpg_greyhaven::isendale::TARNWICK;
         let column = (x - window.origin[0]) / window.step;
         let row = (z - window.origin[1]) / window.step;
         let rules = fixture.layers.rules[usize::try_from(row * window.columns + column).unwrap()];
