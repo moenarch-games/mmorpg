@@ -554,6 +554,11 @@ pub fn event_line(
                 names.possessive(target)
             ),
         }),
+        ZoneEvent::MutualImpact { source, target } => combat(format!(
+            "{} and {} strike each other at once.",
+            names.subject(source),
+            names.name(target)
+        )),
         ZoneEvent::Blocked {
             source,
             target,

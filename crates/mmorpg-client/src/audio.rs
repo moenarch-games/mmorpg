@@ -172,6 +172,7 @@ mod tests {
             "world.refused",
             "combat.defeat",
             mmorpg_presentation::audio::WINDUP,
+            mmorpg_presentation::audio::MUTUAL_IMPACT,
         ] {
             assert!(
                 manifest.cues.iter().any(|cue| cue.kind == kind),

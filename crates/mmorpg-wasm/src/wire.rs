@@ -1405,6 +1405,11 @@ pub enum ZoneEvent {
         target: EntityRef,
         meeting: ClashKind,
     },
+    /// `source` and `target` struck each other in the same tick and both blows landed (#1912).
+    MutualImpact {
+        source: EntityRef,
+        target: EntityRef,
+    },
     /// `target`'s guard fully blocked `source`'s blow of `amount` in `lane` (#156).
     Blocked {
         source: EntityRef,
@@ -1633,6 +1638,10 @@ impl From<core::ZoneEvent> for ZoneEvent {
                 source: source.into(),
                 target: target.into(),
                 meeting: kind.into(),
+            },
+            E::MutualImpact { source, target } => Self::MutualImpact {
+                source: source.into(),
+                target: target.into(),
             },
             E::Blocked {
                 source,
@@ -1899,6 +1908,10 @@ impl From<ZoneEvent> for core::ZoneEvent {
                 source: source.into(),
                 target: target.into(),
                 kind: meeting.into(),
+            },
+            E::MutualImpact { source, target } => Self::MutualImpact {
+                source: source.into(),
+                target: target.into(),
             },
             E::Blocked {
                 source,

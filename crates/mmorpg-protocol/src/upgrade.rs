@@ -142,6 +142,13 @@ pub struct PreviousLayout {
 
 /// Every earlier canonical layout this release upgrades from, newest first.
 pub const PREVIOUS_LAYOUTS: &[PreviousLayout] = &[
+    // The events alone changed (#1912): this release writes the same canonical layout under a new
+    // ID.
+    PreviousLayout {
+        protocol_id: 0x006b_028f,
+        left_by: "#1912 mutual impacts",
+        layout: Layout::Current,
+    },
     PreviousLayout {
         protocol_id: Layout::PrePursuits.protocol_id(),
         left_by: "#1882 creatures giving up on targets",

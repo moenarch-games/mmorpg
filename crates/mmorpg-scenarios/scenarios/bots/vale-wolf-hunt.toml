@@ -254,7 +254,7 @@ kind = "event"
 bot = "hunter"
 event = "damage_taken"
 entity = "creature:106"
-tick = 3712
+tick = 3707
 
 [[expect]]
 kind = "event"
@@ -300,7 +300,7 @@ kind = "position"
 bot = "hunter"
 tick = 6332
 # Where the hunter fell after stepping in to punch the second wolf.
-position = [-9310, 1190, -1080]
+position = [-9285, 1190, -1039]
 
 [[expect]]
 kind = "position"

@@ -178,7 +178,7 @@ The events are the viewer's feedback from the tick the snapshot describes (see [
 
 | Offset | Width | Field |
 | --- | --- | --- |
-| 0 | 1 | Kind: 1 damage dealt, 2 damage taken, 3 miss, 4 died, 5 evade, 6 error, 7 cast started, 8 ability used, 9 healed, 10 aura applied, 11 aura removed, 12 interrupted, 13 absorbed, 14 quest progress, 15 quest completed, 16 ordinary attack performed, 17 neutral damage observed, 18 strike swept, 19 blocked, 20 guard broken, 21 lost interest, 22 raid notice, 23 trap hit, 24 swing began, 25 clashed, 26 strike began, 27 creature attack began, 28 strike rewarded |
+| 0 | 1 | Kind: 1 damage dealt, 2 damage taken, 3 miss, 4 died, 5 evade, 6 error, 7 cast started, 8 ability used, 9 healed, 10 aura applied, 11 aura removed, 12 interrupted, 13 absorbed, 14 quest progress, 15 quest completed, 16 ordinary attack performed, 17 neutral damage observed, 18 strike swept, 19 blocked, 20 guard broken, 21 lost interest, 22 raid notice, 23 trap hit, 24 swing began, 25 clashed, 26 strike began, 27 creature attack began, 28 strike rewarded, 30 [strike contact](#strike-contacts-1817), 31 [mutual impact](#mutual-impacts-1912) |
 | 1 | 4 | Flags (`u32`, #882): bit 0 critical, allowed only for damage; for kinds 7–12 the ability ID instead (a catalog ability); for kinds 14 and 15 the quest ID (never 0); for trap hits the trap ID; for kinds 19 and 20 the guard lane's height code; otherwise 0 |
 | 5 | 5 | Source (entity reference) |
 | 10 | 5 | Target (entity reference) |
@@ -1119,6 +1119,10 @@ The demo's enemies fight on their skeletons under the fresh rules (Atlas 5.2.i19
 ### Pursuits (#1882)
 
 How a creature's chase goes is canonical, so a restored fight gives up on the same tick (Atlas 5.2.i1882). A canonical snapshot now closes, after the foes, with the living creatures' pursuits not at rest: a count (`u16`), then per creature in ID order its ID (`u32`), the unit it chases (an entity reference, none allowed), the ticks it stalled (`u16`) and the spots it gave up on (a count `u8` of at most 8, then per spot its centre, three `i32`, and the tick until which it holds, `u64`). The canonical layout changed, so `PREVIOUS_LAYOUTS` reads protocol `d1942c`'s checkpoints (fixture `fixtures/persistence/greyhaven-d1942c/`, recorded on that release) with every chase just begun. Commands, projections and the character record are unchanged.
+
+### Mutual impacts (#1912)
+
+Under the fresh rules two units whose attacks reach each other in the same tick both land their blows (Atlas 5.2.i1912), and the zone tells that once per pair and tick as a `MutualImpact` event (kind 31, to both parties and to observers who see both): `source` and `target` are the two units, the lower entity reference first; flags and amount are 0. It accompanies the two hits' own damage events and changes nothing by itself. The presentation observation fixture carries one, so the protocol ID changed; `PREVIOUS_LAYOUTS` names the ID before (`6b028f`) with the current canonical layout.
 
 ### Strike contacts (#1817)
 

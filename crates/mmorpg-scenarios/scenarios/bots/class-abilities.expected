@@ -466,12 +466,12 @@ t=2032 warden p1 e1 ack47 (-8477,1190,1056) sees[ranger,arcanist] hp61/65 in_com
 t=2100 ranger fight -> applied seq=15 epoch=1 input=Ability(3) facing=34541 pitch=-817
 t=2101 expect ranger event error:not_ready ok events[error:not_ready]
 t=2101 warden p1 e1 ack47 (-8477,1190,1056) sees[ranger,arcanist] hp61/65 in_combat rage3/100 | ranger p2 e1 ack15 (-8471,1190,1571) sees[arcanist,warden] focus20/100 events[error:not_ready] | arcanist p3 e1 ack20 (-8476,1190,1661) sees[ranger,warden] in_combat mana44/110
-t=2165 warden p1 e1 ack47 (-8477,1190,1056) sees[ranger,arcanist] hp61/65 rage3/100 | ranger p2 e1 ack15 (-8471,1190,1571) sees[arcanist,warden] focus20/100 | arcanist p3 e1 ack20 (-8476,1190,1661) sees[ranger,warden] in_combat mana44/110
-t=2184 warden p1 e1 ack47 (-8477,1190,1056) sees[ranger,arcanist] hp61/65 rage3/100 | ranger p2 e1 ack15 (-8471,1190,1571) sees[arcanist,warden] focus20/100 | arcanist p3 e1 ack20 (-8476,1190,1661) sees[ranger,warden] mana44/110
+t=2166 warden p1 e1 ack47 (-8477,1190,1056) sees[ranger,arcanist] hp61/65 rage3/100 | ranger p2 e1 ack15 (-8471,1190,1571) sees[arcanist,warden] focus20/100 | arcanist p3 e1 ack20 (-8476,1190,1661) sees[ranger,warden] in_combat mana44/110
+t=2185 warden p1 e1 ack47 (-8477,1190,1056) sees[ranger,arcanist] hp61/65 rage3/100 | ranger p2 e1 ack15 (-8471,1190,1571) sees[arcanist,warden] focus20/100 | arcanist p3 e1 ack20 (-8476,1190,1661) sees[ranger,warden] mana44/110
 t=2200 warden p1 e1 ack47 (-8477,1190,1056) sees[ranger,arcanist] hp61/65 rage3/100 | ranger p2 e1 ack15 (-8471,1190,1571) sees[arcanist,warden] focus20/100 | arcanist p3 e1 ack20 (-8476,1190,1661) sees[ranger,warden] mana44/110
 t=2400 warden p1 e1 ack47 (-8477,1190,1056) sees[ranger,arcanist] hp61/65 rage3/100 | ranger p2 e1 ack15 (-8471,1190,1571) sees[arcanist,warden] focus20/100 | arcanist p3 e1 ack20 (-8476,1190,1661) sees[ranger,warden] mana44/110
-t=2524 warden p1 e1 ack47 (-8477,1190,1056) sees[ranger,arcanist] hp63/65 rage3/100 | ranger p2 e1 ack15 (-8471,1190,1571) sees[arcanist,warden] focus20/100 | arcanist p3 e1 ack20 (-8476,1190,1661) sees[ranger,warden] mana44/110
-t=2584 warden p1 e1 ack47 (-8477,1190,1056) sees[ranger,arcanist] rage3/100 | ranger p2 e1 ack15 (-8471,1190,1571) sees[arcanist,warden] focus20/100 | arcanist p3 e1 ack20 (-8476,1190,1661) sees[ranger,warden] mana44/110
+t=2525 warden p1 e1 ack47 (-8477,1190,1056) sees[ranger,arcanist] hp63/65 rage3/100 | ranger p2 e1 ack15 (-8471,1190,1571) sees[arcanist,warden] focus20/100 | arcanist p3 e1 ack20 (-8476,1190,1661) sees[ranger,warden] mana44/110
+t=2585 warden p1 e1 ack47 (-8477,1190,1056) sees[ranger,arcanist] rage3/100 | ranger p2 e1 ack15 (-8471,1190,1571) sees[arcanist,warden] focus20/100 | arcanist p3 e1 ack20 (-8476,1190,1661) sees[ranger,warden] mana44/110
 t=2600 expect warden resource ok rage=3/100
 t=2600 expect ranger resource ok focus=20/100
 t=2600 expect arcanist resource ok mana=44/110
