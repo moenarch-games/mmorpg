@@ -355,6 +355,19 @@ The `fine` section takes three more keys:
   exactly protected one the bilinear surface stays.
 - `gain` scales worldgen's amplified detail (1 keeps it as made).
 
+### Isendale's first ground (#2088)
+
+`content/isendale/authoring/terrain-candidates/isendale-ground.json` refines the whole of
+Isendale's grid (its subject is Isenford, with 4 000 m the grid clips on every side). It is
+Greyhaven ground 4's erosion with a 4 m incision cap and creep 0.5, seed `0x4953454e` (Isendale's
+`design.json` seed), the channel stage over every reach of the Isen and the Hagwater, and the
+waterside stage's natural reaches on 12 fine blocks at 1 m: along the Isen at Isenford (with a
+wadeable sill at Isenford Lane's ford) and along the Hagwater's head inside the walls. Roads,
+fords and the spawn pad are exact in Isendale's policy, so the pad stays at y = 0 and the roads
+keep their grade; the forests' trunks and the rock fields' boulders stand on the refined ground,
+so they do not hold it. It was adopted on the agent's review (Atlas 5.1.i2088); the maps, frames
+and what looks wrong are in [docs/reviews/isendale-ground](reviews/isendale-ground/README.md).
+
 ## Candidate builds
 
 `MMORPG_TERRAIN_CANDIDATE=<candidate.bin>` at build time makes any build a candidate build:
@@ -402,8 +415,9 @@ slope, on the zone's own physics. It runs in every ordinary build too.
 A candidate the owner approved becomes content (#1395, Atlas 5.1.i1395). Delving Heights is the
 first. Greyhaven ground 4 (#1598, the brook from west to east) followed on 2026-12-06, the whole
 zone's ground over Delving Heights'. Delving Heights candidate 2 (#1394) followed on 2026-12-07,
-stacked after both. An adopted refinement is two files in
-`content/greyhaven/terrain-refinements/`, and a folder when it changes the world on its ground:
+stacked after both. Isendale's `isendale-ground` (#2088) is the first of another zone, in
+`content/isendale/terrain-refinements/`. An adopted refinement is two files in
+`content/<zone>/terrain-refinements/`, and a folder when it changes the world on its ground:
 
 - `<name>.bin`: the reviewed `candidate.bin`, byte for byte;
 - `<name>.json`: its import record. It holds the file's SHA-256, the block of the zone grid, the
@@ -450,7 +464,7 @@ adopted block: such an edit need not change the ground, so only this check sees 
 **Rebuild.** Check out the record's `input.mmorpgCommit` and worldgen's `input.worldgenCommit`,
 bake with the command at the top and compare `candidate.bin`'s SHA-256 with the record's.
 
-**Roll back.** Remove the refinement's entry from `ADOPTED` in `refinement.rs` and its files,
+**Roll back.** Remove the refinement's entry from its zone's list (`ADOPTED` in `greyhaven_vale/refinement.rs`, `REFINEMENTS` in `isendale.rs`) and its files,
 then re-record the fixtures. The ground is the authored one again. A persistent world saved on the
 refined ground belongs to that content revision ([ADR 0015](adr/0015-persistent-world-upgrades.md)).
 

@@ -5,9 +5,9 @@
   "poses": [
     {
       "name": "valley",
-      "note": "The Isen valley from the western slope, 170 m up, looking north-east past Isenford",
-      "eye": [760, 170, 900],
-      "target": [1120, -30, 200],
+      "note": "The Isen valley from above the western slope, about 160 m over the ground, looking east to Isenford and the river",
+      "eye": [700, 220, 500],
+      "target": [1120, -30, 420],
       "hour": 11
     },
     {
