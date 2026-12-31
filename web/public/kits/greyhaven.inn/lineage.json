@@ -1,23 +1,46 @@
 {
   "recipe": {
     "script": "adapters/blender/inn.py",
-    "sha256": "93945077c977b1373c56f27f66066fab9ec3cf814acc0e327020d96c831ef1b8",
-    "blenderVersion": "5.2.2"
+    "sha256": "cdeb571b7db7ca17e649d56f67ea1c41966dd6ab3dacb79ebbb96dc6ef61051f",
+    "blenderVersion": "5.3.0",
+    "wood": {
+      "id": "poly-haven.old-planks-02-diff-2k-jpg",
+      "license": "CC0-1.0",
+      "url": "https://polyhaven.com/a/old_planks_02",
+      "sha256": "04191d71093db79b378b6b16d0f7c51560294cfd8b7c15d20456d154eb5811d7"
+    },
+    "rooms": {
+      "script": "adapters/blender/inn_rooms.py",
+      "sha256": "8bcc11eb9495e5fa0042bf68e189a9d3195e9ece94d2caec39cea83fde8e5f2f"
+    },
+    "garden": {
+      "script": "adapters/blender/village_garden.py",
+      "sha256": "31f15ff5aa248465d10be077b60485ae56c0a6cc09cf10d44df82eff0665505e"
+    },
+    "common": {
+      "script": "adapters/blender/kit_common.py",
+      "sha256": "073bff957d67bc536a9225d12b30d0ec3b54d30bab00c41d9a8ed5bb6035292a"
+    },
+    "lodBake": {
+      "script": "adapters/blender/lod_bake.py",
+      "sha256": "610c4c00d33b03a5b3158df1af7c197da53b2cf44676d6e267e65d60580124a3"
+    }
   },
+  "release": "greyhaven-inn",
   "parts": {
     "shell": {
       "schemaVersion": 1,
       "kind": "scene",
       "mediaType": "model/gltf-binary",
-      "sha256": "7b0c8319ea8a0bcc987fd15386025df0b9fc6b180989f3bb84c8809c15f45fe7",
-      "byteLength": 167524,
+      "sha256": "36d8372e1d25e397fd39d48fb5aa9db1645127d492f1db519dee0eda4cc9032d",
+      "byteLength": 8153968,
       "metadata": {
         "coordinateSystem": "right-handed-y-up",
         "operation": "scene.import.gltf",
         "operationVersion": "2",
         "profile": "gltf-core-production-v1",
         "resourceSha256s": [],
-        "sourceSha256": "120b6d106e191eff78b9f669d234c8dc2c3f4a48ab0b895f1f453ebc8fa18811",
+        "sourceSha256": "a466a7a7762b914e7014f5f6f3413c0c3259215fff5015f8d2f54caa75ba2eee",
         "unit": "meter"
       }
     },
@@ -25,15 +48,15 @@
       "schemaVersion": 1,
       "kind": "scene",
       "mediaType": "model/gltf-binary",
-      "sha256": "9a593541191617916e9dcea55885b479d341496258ccddbcd6299e3e1f866219",
-      "byteLength": 13004,
+      "sha256": "45edbfa1685a36fee1fad5ae034cb0b05f7f5eb85966076ce9f7720e350d5a63",
+      "byteLength": 1501964,
       "metadata": {
         "coordinateSystem": "right-handed-y-up",
         "operation": "scene.import.gltf",
         "operationVersion": "2",
         "profile": "gltf-core-production-v1",
         "resourceSha256s": [],
-        "sourceSha256": "4cee2d63ce166ab0534ccda1fd068f254de375428b4e8e5d4eca76b9c11baab6",
+        "sourceSha256": "666d237f8dd7a385fc32ccc1959e43e5abdb9be1176487c5c4b2df8ef1667fc1",
         "unit": "meter"
       }
     },
@@ -41,15 +64,15 @@
       "schemaVersion": 1,
       "kind": "scene",
       "mediaType": "model/gltf-binary",
-      "sha256": "570646e66f2a782e828684c8253818fef42ec5efc0a4f36bcabaf048ce350930",
-      "byteLength": 29756,
+      "sha256": "e8fc136c9d7a3727358197b6782094ddc0192374f38e76fa28a942c9a5f54d64",
+      "byteLength": 7349888,
       "metadata": {
         "coordinateSystem": "right-handed-y-up",
         "operation": "scene.import.gltf",
         "operationVersion": "2",
         "profile": "gltf-core-production-v1",
         "resourceSha256s": [],
-        "sourceSha256": "f5176ec02c49dd2159e09908bf300f5c5484c3af95e6b3d074323c95b7c1a186",
+        "sourceSha256": "19444e3d43b4b6aaf0769fcf6c569d8fd5d9f1b0f78123f413232363e55b7185",
         "unit": "meter"
       }
     },
@@ -57,15 +80,15 @@
       "schemaVersion": 1,
       "kind": "scene",
       "mediaType": "model/gltf-binary",
-      "sha256": "b1aabfb339f43cb121067b29d920b3d7e506bdac8d5e83a3fafaa6b3e0ad6746",
-      "byteLength": 21716,
+      "sha256": "564bc2f6f8e3752efab511d4a36359f57225616d7fb0b6452de30c2e002fbddd",
+      "byteLength": 545328,
       "metadata": {
         "coordinateSystem": "right-handed-y-up",
         "operation": "scene.import.gltf",
         "operationVersion": "2",
         "profile": "gltf-core-production-v1",
         "resourceSha256s": [],
-        "sourceSha256": "fdddcd2c497340548ea972be66ed23ccde349a9675de1cbf32e47725261f8049",
+        "sourceSha256": "a41c6c1c4a02aeb220febd5b6fbb7ae73ee1ffc8b5fd6e91cf6289e058e98b34",
         "unit": "meter"
       }
     },
@@ -73,15 +96,15 @@
       "schemaVersion": 1,
       "kind": "scene",
       "mediaType": "model/gltf-binary",
-      "sha256": "448ecc6ace58732e455aa447ef170103911345bf74035cb5f089f2fb7566804f",
-      "byteLength": 292620,
+      "sha256": "8e7c0b9c58179bed2d81b2fe701e427465e08651e753360e4f5edf71dfab125b",
+      "byteLength": 2328688,
       "metadata": {
         "coordinateSystem": "right-handed-y-up",
         "operation": "scene.import.gltf",
         "operationVersion": "2",
         "profile": "gltf-core-production-v1",
         "resourceSha256s": [],
-        "sourceSha256": "f626aec0d17c30517e66f95cd45207cf6c65de2b78367eb4d40fb7416773d64f",
+        "sourceSha256": "077d5d4afee7e3dbcb687ee4247395fa87a6760cf6aaba4070e6572ce924a33d",
         "unit": "meter"
       }
     },
@@ -89,7 +112,7 @@
       "schemaVersion": 1,
       "kind": "scene",
       "mediaType": "model/gltf-binary",
-      "sha256": "6c90ed51e8143615c281099a699a1d797b6e0afb6d4fd8c6195973b4bc41708f",
+      "sha256": "579e5884b468b78cb1cb5829459b36eef0736f11dac96552c65606843798623b",
       "byteLength": 38200,
       "metadata": {
         "coordinateSystem": "right-handed-y-up",
@@ -97,7 +120,7 @@
         "operationVersion": "2",
         "profile": "gltf-core-production-v1",
         "resourceSha256s": [],
-        "sourceSha256": "29a10ade22d53e10feef16bd1635011ad73ab6f54fa2603f99e7082c5e31fd8b",
+        "sourceSha256": "b0f7c6b280139df0059fa34bb83255cda87f48313a9e2d9a618ef20ae87bf8f2",
         "unit": "meter"
       }
     }

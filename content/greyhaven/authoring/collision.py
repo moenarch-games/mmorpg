@@ -758,6 +758,19 @@ def aid_proxies(value):
     return found
 
 
+def ceiling_level(primitives):
+    """The height in centimetres at which a ceiling's boards begin: the lowest level whose
+    horizontal faces cover most of the room. A beam's underside covers little of it."""
+    area = {}
+    for _, positions, triangles in primitives:
+        for triangle in triangles:
+            a, b, c = (positions[i] for i in triangle)
+            if units(a[1]) == units(b[1]) == units(c[1]):
+                covered = abs((b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2])) / 2
+                area[units(a[1])] = area.get(units(a[1]), 0) + covered
+    return min(level for level, covered in area.items() if covered > max(area.values()) / 2)
+
+
 def walk_in(sources):
     """Each walk-in building in its frame: its roof and ceiling as one hull, solid from the
     ceiling up to the ridge and out to the eaves, the attic between them included; and its walls
@@ -794,15 +807,14 @@ def walk_in(sources):
         for entry in entries:
             asset = next(a for a in manifest['assets'] if a['key'] == entry)
             sources[entry] = asset['sha256']
-            primitives = [positions for _, positions, _ in
-                          gltf_primitives(directory / asset['path'])]
+            primitives = list(gltf_primitives(directory / asset['path']))
+            corners = {tuple(units(c) for c in p) for _, positions, _ in primitives for p in positions}
             if entry.endswith('.ceiling'):
                 # The ceiling's boards close the room; the beams under them, hidden from inside
                 # with the boards, leave the room its full height.
-                boards = max(min(p[1] for p in positions) for positions in primitives)
-                primitives = [positions for positions in primitives
-                              if min(p[1] for p in positions) == boards]
-            points |= {tuple(units(c) for c in p) for positions in primitives for p in positions}
+                boards = ceiling_level(primitives)
+                corners = {p for p in corners if p[1] >= boards}
+            points |= corners
         vertices, triangles = hull(points)
         roofs[bundle] = {'roof': {'vertices': vertices, 'triangles': triangles}, 'door': door,
                          'parts': parts}

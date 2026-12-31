@@ -530,7 +530,7 @@ impl GroundGpu {
 /// An imported model's textured material (#1001): its base-colour texture `id` sampled per
 /// fragment over the vertex colours' factor, with its authored roughness and metalness (a garment
 /// layer its library's, #1338); its `maps` ([`DrawTexture::maps`]), uploaded: the normal map
-/// (#1338, #1699) where the mesh has tangents (render-engine skips it on a mesh without), the
+/// (#1338, #1699) in object space or where the mesh has tangents (render-engine skips it on a mesh without), the
 /// metallic-roughness map scaling both factors (#1699), the occlusion and emissive maps (#1962).
 fn textured_material(
     m: &DrawMaterial,
@@ -542,6 +542,7 @@ fn textured_material(
     StandardMaterial {
         base_color_texture: Some(id),
         normal_map_texture: normal,
+        normal_map_space: texture.normal_space,
         metallic_roughness_texture: metallic_roughness,
         occlusion_texture: occlusion,
         emissive_texture: emissive,
@@ -3045,6 +3046,7 @@ mod tests {
             roughness: 1.,
             metallic: 1.,
             normal: map(1),
+            normal_space: NormalMapSpace::Tangent,
             metallic_roughness: map(2),
             occlusion: map(2),
             emissive: map(3),

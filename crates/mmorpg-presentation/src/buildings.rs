@@ -1,5 +1,5 @@
 //! Walk-in buildings (#158): where both clients draw asset-tooling's walk-in building bundles,
-//! the Greyhaven inn (`greyhaven-inn-v1`) and Marshal Elden Greywatch's private home
+//! the Greyhaven inn (`greyhaven-inn`) and Marshal Elden Greywatch's private home
 //! (`greyhaven-marshal-house`), and how their doors and interior look follow the zone.
 //!
 //! Each building's entries are authored in one frame (origin at the footprint's base centre,

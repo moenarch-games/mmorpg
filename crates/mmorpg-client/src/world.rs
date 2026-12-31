@@ -47,9 +47,10 @@ pub struct DrawTexture {
     /// Its metalness: 0 for an animal's hide, a garment layer's library `metallic` (1 for
     /// the metal family, #1338).
     pub metallic: f32,
-    /// Its tangent-space normal map (a garment texture layer's, #1338), drawn when the mesh
-    /// has tangents.
+    /// Its normal map (a garment texture layer's, #1338): in tangent space it is drawn when the
+    /// mesh has tangents, in object space without them.
     pub normal: Option<MaterialMap>,
+    pub normal_space: render_engine::material::NormalMapSpace,
     /// Its glTF metallic-roughness map (roughness in G, metalness in B, linear), which scales
     /// `roughness` and `metallic` per fragment: a held item's (#1699) or a creature's (#1962).
     pub metallic_roughness: Option<MaterialMap>,
@@ -76,7 +77,7 @@ impl DrawTexture {
     }
 }
 
-/// A texture of a glTF material beside its base colour, uploaded once by `id`: a tangent-space
+/// A texture of a glTF material beside its base colour, uploaded once by `id`: a
 /// normal map (OpenGL convention), a metallic-roughness or an occlusion map, all linear, or an
 /// sRGB emissive map.
 #[derive(Clone, Debug)]
