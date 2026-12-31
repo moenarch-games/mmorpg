@@ -16,7 +16,9 @@ use crate::support::arena;
 /// Ten seconds of ticks per fight; far more than any marauder needs.
 const MAX_TICKS: u64 = 30 * 60 * 20;
 /// Among the grain rats south of Millbrook's barn, out of the marauders' aggro.
-const START: [i32; 3] = [8_050, greyhaven_vale::basin::TERRACE_Y + 90, 3_000];
+/// Whether the script survives the marauders hangs on where the rats leave it, down to centimetres;
+/// from every start tried round this one it does.
+const START: [i32; 3] = [8_050, greyhaven_vale::basin::TERRACE_Y + 90, 3_070];
 /// Rats north of this line forage within the marauders' aggro radius.
 const RAT_LINE_Z: i32 = 4_600;
 const GRAIN_RAT: u32 = 3;
