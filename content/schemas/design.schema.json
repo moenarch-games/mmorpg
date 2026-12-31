@@ -136,6 +136,11 @@
           },
           "type": "array"
         },
+        "torrent": {
+          "default": false,
+          "description": "Whether the river falls as a torrent (#2096): its steep segments become short pools,\nstepping down at most about 1.5 m ([`reaches`]). Without it a steep segment is one reach.",
+          "type": "boolean"
+        },
         "width": {
           "format": "double",
           "type": "number"

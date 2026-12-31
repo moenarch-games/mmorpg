@@ -24,7 +24,7 @@ REPO = Path(__file__).resolve().parents[3]
 # The zones, with what a command means when it names no area or spec.
 DEFAULTS = {
     "greyhaven": {"title": "Greyhaven", "area": "Delving Heights", "spec": "delving-heights.json"},
-    "isendale": {"title": "Isendale", "area": "Isenford", "spec": "isendale-ground.json"},
+    "isendale": {"title": "Isendale", "area": "Tarnwick", "spec": "isendale-ground-2.json"},
 }
 
 

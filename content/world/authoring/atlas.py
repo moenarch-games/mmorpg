@@ -2044,8 +2044,9 @@ def zone_lines(b, ring, window, origin):
 def cmd_zone_export(args) -> int:
     """A zone's outline and base terrain from the atlas, as zone content: the outline of the
     regions grouped under its anchor, and the atlas elevation (40 m cells, relative to the anchor's
-    reference elevation, in units) over it and a margin, in the zone frame whose (0, 0) is the
-    anchor's `origin` (atlas metres; the atlas origin when it has none). With the anchor's
+    reference elevation and scaled about it by the anchor's `reliefScale`, in units) over it and a
+    margin, in the zone frame whose (0, 0) is the anchor's `origin` (atlas metres; the atlas
+    origin when it has none). With the anchor's
     `exportLines` it also holds the atlas rivers and roads through that terrain (zone_lines).
     Written once when the zone grows; from then on the committed file is the zone's authority, as
     the zone's other content is."""
@@ -2067,11 +2068,18 @@ def cmd_zone_export(args) -> int:
     r1, c1 = g.index(max(xs) + ZONE_MARGIN, max(zs) + ZONE_MARGIN)
     ox, oz = g.centre(r0, c0)
     limit = 100_000  # the zone terrain's height range (sim-foundation's MAX_TERRAIN_HEIGHT_UNITS)
-    rel = np.clip(np.rint((b["elev"][r0 : r1 + 1, c0 : c1 + 1] - anchor["referenceElevation"]) * 100), -limit, limit)
+    # A zone is walked at a scale the compressed continent is not (#2096): its relief about the
+    # reference elevation is scaled by the anchor's `reliefScale` (1, as the atlas, without one).
+    scale = anchor.get("reliefScale", 1)
+    rel = b["elev"][r0 : r1 + 1, c0 : c1 + 1] - anchor["referenceElevation"]
+    if scale != 1:
+        rel = rel * scale
+    rel = np.clip(np.rint(rel * 100), -limit, limit)
     data = {"version": 1,
             "note": f"Generated once by atlas.py zone-export {args.zone}: the zone's outline and base terrain outside its "
                     "hand-authored parts. Units (cm) in the zone frame; heights relative to the anchor's reference "
-                    "elevation. The zone's content, not the atlas, is now the authority here.",
+                    "elevation" + ("" if scale == 1 else f", the atlas relief scaled by {scale} about it (reliefScale)")
+                    + ". The zone's content, not the atlas, is now the authority here.",
             "outline": [[int(round((x - fx) * 100)), int(round((z - fz) * 100))] for x, z in ring],
             "terrain": {"origin": [int(round((ox - fx) * 100)), int(round((oz - fz) * 100))], "step": g.cell * 100,
                         "columns": int(c1 - c0 + 1), "rows": int(r1 - r0 + 1),

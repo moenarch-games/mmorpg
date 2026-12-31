@@ -6,11 +6,13 @@
 //! same code from its own files: `content/isendale/region.json` (outline, atlas terrain and the
 //! atlas rivers and roads, `atlas.py zone-export isendale`), `design.json` and `terrain.json`
 //! (`region_design.py --zone isendale`) and `areas.json` (`areas.py --zone isendale`), all in the
-//! zone frame whose (0, 0) is atlas (-2060, -8500) m. The Isen and the Hagwater's head run as
-//! water with their channels cut, the Isen Road and Isenford Lane are graded in, the designed
-//! forests stand as conifer trunks and the rock fields as boulders, inside the boundary wall
-//! along the outline. Players start at [`ISENFORD`] and fight by the fresh rules. No NPCs,
-//! creatures, quests, waystones or settlement yet (#2081 steps 4 and 5).
+//! zone frame whose (0, 0) is atlas (-2060, -8500) m, its relief the atlas's scaled by the anchor's
+//! `reliefScale` (#2096). Isen Tarn lies in the dale's basin with Tarn Beck running out of it, the
+//! Isen falls as a torrent of short reaches through the south-eastern lobe and the Hagwater's head
+//! runs in the west, all as water with their channels cut; the Isen Road and the Tarnwick Track
+//! are graded in, the designed taiga stands as conifer trunks and the rock fields as boulders,
+//! inside the boundary wall along the outline. Players start at [`TARNWICK`] and fight by the
+//! fresh rules. No NPCs, creatures, quests, waystones or settlement yet (#2081 steps 5 and 6).
 
 use std::sync::{Arc, LazyLock};
 
@@ -36,13 +38,12 @@ mmorpg_core::content_file!(DESIGN_PATH, DESIGN = "isendale/design.json");
 mmorpg_core::content_file!(TERRAIN_PATH, TERRAIN = "isendale/terrain.json");
 mmorpg_core::content_file!(AREAS_PATH, AREAS = "isendale/areas.json");
 
-/// Isenford (#2082): the clearing where the Isen Road meets the Isen in the valley's eastern
-/// bend, feet XZ in units. The atlas road does not cross the river inside the region, so the
-/// ford is Isenford Lane's, from the road to the east bank (`design.json`).
-pub const ISENFORD: [i32; 2] = [100_000, 51_000];
-/// 32 slots a row, one metre apart, centred on [`ISENFORD`] inside its clearing.
+/// Tarnwick (#2096, working name): the start settlement's level bench on Isen Tarn's south-western
+/// shore, feet XZ in units. The anchor's reference elevation is the bench's ground.
+pub const TARNWICK: [i32; 2] = [-15_000, 33_000];
+/// 32 slots a row, one metre apart, centred on [`TARNWICK`] inside its clearing.
 pub const SPAWN_GRID: SpawnGrid = SpawnGrid {
-    origin: [ISENFORD[0] - 1_550, ISENFORD[1] - 750],
+    origin: [TARNWICK[0] - 1_550, TARNWICK[1] - 750],
     columns: 32,
     spacing: 100,
 };
@@ -158,7 +159,7 @@ fn ground(x: i32, z: i32) -> i32 {
             -mmorpg_core::MAX_TERRAIN_HEIGHT_UNITS,
             mmorpg_core::MAX_TERRAIN_HEIGHT_UNITS,
         );
-    // Spawn slots stand on y = 0: the anchor's reference elevation is Isenford's ground, and the
+    // Spawn slots stand on y = 0: the anchor's reference elevation is Tarnwick's ground, and the
     // spawn pad lies level there, meeting the land again across its apron.
     let [min, max] = SPAWN_PAD;
     let distance = i64::from(
@@ -208,14 +209,17 @@ macro_rules! refinement_file {
 pub static REFINEMENTS: Refinements = Refinements {
     zone: ZONE_DIRECTORY,
     grid: [terrain::COLUMNS, terrain::ROWS],
+    // Isendale's first ground (#2088) was rolled back with the landform's new design (#2096),
+    // which it was not baked over; this one replaces it.
     adopted: &[
-        // Isendale's first ground (#2088, Atlas 5.1.i2088): worldgen erosion over the whole zone,
-        // the Isen's and the Hagwater's reaches carved, fine ground at Isenford and along the
-        // Hagwater's head; adopted on the agent's review.
+        // Isendale's ground on its landform (#2096, Atlas 5.1.i2096-4): worldgen erosion over the
+        // whole zone, the Isen's, the Hagwater's and Tarn Beck's reaches and Isen Tarn's shore
+        // carved, fine ground along the beck and the Isen and round the tarn and Tarnwick's bench;
+        // adopted on the agent's review.
         Refinement {
-            name: "isendale-ground",
-            offsets: include_bytes!(refinement_file!("isendale-ground.bin")),
-            record: include_str!(refinement_file!("isendale-ground.json")),
+            name: "isendale-ground-2",
+            offsets: include_bytes!(refinement_file!("isendale-ground-2.bin")),
+            record: include_str!(refinement_file!("isendale-ground-2.json")),
             world: None,
         },
     ],
@@ -346,7 +350,7 @@ fn build() -> Result<Arc<ZoneContent>, mmorpg_core::ZoneError> {
         Vec::new(),
         Vec::new(),
         Vec::new(),
-        ISENFORD,
+        TARNWICK,
     )?
     .with_rng_seed(RNG_SEED)
     // Binds the class and ability catalog, so characters choose a class here; no creature has
@@ -383,12 +387,100 @@ mod tests {
     fn the_committed_files_load() {
         assert!(check(sources::active()).is_empty());
         let land = land();
-        assert_eq!(land.design.rivers.len(), 2);
+        assert_eq!(land.design.rivers.len(), 3);
         assert!(land.roads().iter().any(|road| road.name == "Isen Road"));
-        assert!(land.inside_walls(ISENFORD[0], ISENFORD[1]));
+        assert!(land.inside_walls(TARNWICK[0], TARNWICK[1]));
     }
 
-    /// The adopted refinement (#2088) changes the ground but leaves every spawn slot at y = 0.
+    /// The zone's water lookups by position read a bucketed index (#2096); over a grid of
+    /// points in Greyhaven and in Isendale they answer as the linear scan of every volume did:
+    /// the same first volume over the point, the same volume containing it and the same water
+    /// mode at every height, air pockets included.
+    #[test]
+    fn water_index_matches_the_linear_lookup_in_both_zones() {
+        use mmorpg_core::WaterMode;
+        for content in [crate::greyhaven_vale::content(), content()] {
+            let waters = content.waters();
+            let mut bounds = [i32::MAX, i32::MIN, i32::MAX, i32::MIN];
+            for water in waters {
+                let points: Vec<[i32; 2]> = water
+                    .channel
+                    .as_ref()
+                    .map_or_else(|| vec![water.centre], |channel| channel.points.clone());
+                for [x, z] in points {
+                    bounds = [
+                        bounds[0].min(x - 5_000),
+                        bounds[1].max(x + 5_000),
+                        bounds[2].min(z - 5_000),
+                        bounds[3].max(z + 5_000),
+                    ];
+                }
+                bounds[0] = bounds[0].min(water.centre[0] - water.radii[0] - 5_000);
+                bounds[1] = bounds[1].max(water.centre[0] + water.radii[0] + 5_000);
+                bounds[2] = bounds[2].min(water.centre[1] - water.radii[1] - 5_000);
+                bounds[3] = bounds[3].max(water.centre[1] + water.radii[1] + 5_000);
+            }
+            let (mut points, mut wet) = (0_usize, 0_usize);
+            // Every 7.03 m, off the buckets' 32 m lines.
+            for z in (bounds[2]..=bounds[3]).step_by(703) {
+                for x in (bounds[0]..=bounds[1]).step_by(703) {
+                    let ((indexed, _), (linear, _)) = content.waters_over_counted(x, z);
+                    assert_eq!(
+                        indexed.first().map(|water| &water.name),
+                        linear.first().map(|water| &water.name),
+                        "first volume over ({x}, {z})"
+                    );
+                    let containing = |list: &[mmorpg_core::WaterVolume]| {
+                        list.iter()
+                            .find(|water| water.contains(x, z))
+                            .map(|water| water.name.clone())
+                    };
+                    let found = containing(indexed);
+                    assert_eq!(found, containing(waters), "volume at ({x}, {z})");
+                    if let Some(name) = found {
+                        wet += 1;
+                        let surface = waters
+                            .iter()
+                            .find(|water| water.name == name)
+                            .map_or(0, |water| water.surface);
+                        for depth in [-50, 50, 200, 400, 900] {
+                            let feet = [x, surface - depth, z];
+                            assert_eq!(
+                                WaterMode::of_body(indexed, feet, 180),
+                                WaterMode::of_body(waters, feet, 180),
+                                "mode at ({x}, {z}) {depth} deep"
+                            );
+                        }
+                    }
+                    points += 1;
+                }
+            }
+            eprintln!("{} volumes: {points} points, {wet} in water", waters.len());
+            assert!(wet > 0, "the grid meets the water");
+        }
+    }
+
+    /// The Isen and Tarn Beck fall as torrents of short reaches (#2096): no step between
+    /// neighbouring reaches is higher than 1.5 m.
+    #[test]
+    fn steep_rivers_fall_in_short_steps() {
+        for river in &land().design.rivers {
+            let steps: Vec<i32> = river
+                .reaches
+                .windows(2)
+                .map(|pair| pair[0].surface - pair[1].surface)
+                .collect();
+            let highest = steps.iter().copied().max().unwrap_or(0);
+            eprintln!(
+                "{}: {} reaches, highest step {highest} units",
+                river.name,
+                river.reaches.len()
+            );
+            assert!(highest <= 150, "{}: a step of {highest} units", river.name);
+        }
+    }
+
+    /// The adopted refinement (#2096) changes the ground but leaves every spawn slot at y = 0.
     #[test]
     fn the_refined_ground_keeps_the_spawn_pad_level() {
         let (refined, base) = (terrain_grid(), unrefined_terrain());
@@ -400,10 +492,10 @@ mod tests {
         }
     }
 
-    /// A new character's record is made in zone 2, at Isenford, and the character stands there
+    /// A new character's record is made in zone 2, at Tarnwick, and the character stands there
     /// on the ground, by the fresh fighting rules (#2082).
     #[test]
-    fn a_new_character_stands_on_the_ground_at_isenford_by_the_fresh_rules() {
+    fn a_new_character_stands_on_the_ground_at_tarnwick_by_the_fresh_rules() {
         use mmorpg_core::{
             CharacterId, CharacterRecord, ClassChoice, PLAYER_HALF_EXTENTS_UNITS, PlayerClass, Sex,
             ZoneSimulation,
@@ -430,8 +522,8 @@ mod tests {
         let settled = zone.capture_character(1, id).expect("a record");
         let [x, y, z] = settled.location.position;
         assert!(
-            (x - ISENFORD[0]).abs() <= 2_000 && (z - ISENFORD[1]).abs() <= 1_000,
-            "starts at Isenford: ({x}, {z})"
+            (x - TARNWICK[0]).abs() <= 2_000 && (z - TARNWICK[1]).abs() <= 1_000,
+            "starts at Tarnwick: ({x}, {z})"
         );
         let feet = y - PLAYER_HALF_EXTENTS_UNITS[1];
         let ground = TERRAIN_GRID.height_at(x, z);

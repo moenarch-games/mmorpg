@@ -5,7 +5,7 @@
 """A terrain zone's current geography round one named area as an offline generation fixture (#1393).
 
     uv run content/greyhaven/authoring/geography_fixture.py --out DIR                  # Delving Heights
-    uv run content/greyhaven/authoring/geography_fixture.py --zone isendale --area Isenford --margin 4000 --out DIR
+    uv run content/greyhaven/authoring/geography_fixture.py --zone isendale --area Tarnwick --margin 4000 --out DIR
     uv run content/greyhaven/authoring/geography_fixture.py --out DIR --area "Southwood" --margin 300
     uv run content/greyhaven/authoring/geography_fixture.py --check DIR                # same bytes again?
     uv run content/greyhaven/authoring/geography_fixture.py --self-test                # the fail-closed rules
@@ -245,8 +245,10 @@ def atlas_context(core: dict, layers: dict, region_grid: dict, zone: Zone = GREY
                 "kingdom": props.get("kingdom"), "biome": props.get("biome")}
 
     anchor = next(a for a in layers["anchors"]["anchors"] if a["id"] == zone.name)
+    # A zone's relief scale (#2096) about its reference elevation, when it has one.
+    scale = {"reliefScale": anchor["reliefScale"]} if "reliefScale" in anchor else {}
     return {"region": describe(region["id"]) | {"seed": [region["seed"][0] * 100, region["seed"][1] * 100]},
-            "referenceElevation": anchor["referenceElevation"],
+            "referenceElevation": anchor["referenceElevation"], **scale,
             "neighbours": [describe(rid) for rid in sorted(neighbours)],
             "borders": borders, "rivers": rivers, "source": atlas.source_digest()}
 

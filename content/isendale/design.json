@@ -1,38 +1,65 @@
 {
   "version": 1,
-  "note": "Isendale's design (#2082), in metres in the zone frame (x east, z south; the zone's (0, 0) is atlas (-2060, -8500)). The Isen, the Hagwater's head and the Isen Road take their lines from region.json's atlas lines (`atlas`, written by atlas.py zone-export isendale); everything else here is hand-authored. content/greyhaven/authoring/region_design.py --zone isendale writes terrain.json from it. Isenford is the clearing where the Isen Road meets the Isen in the valley's eastern bend; its lane fords the river to the east bank.",
+  "note": "Isendale's design (#2082, #2096), in metres in the zone frame (x east, z south; the zone's (0, 0) is atlas (-2060, -8500)). The Isen, the Hagwater's head and the Isen Road take their lines from region.json's atlas lines (`atlas`, written by atlas.py zone-export isendale with the anchor's relief scale 0.45); everything else here is hand-authored. content/greyhaven/authoring/region_design.py --zone isendale writes terrain.json from it. Tarnwick stands on a level bench on Isen Tarn's south-western shore in the dale's central basin; Tarn Beck leaves the tarn northwards over a moraine, crosses the shelf below it and falls north-east to the outline; the Tarnwick Track runs along the tarn's southern shore to the Isen Road in the south-eastern lobe, where the Isen is a torrent in its gorge. The taiga covers the dale below the tree line at +110 m, apart from the clearings, the water and the scree.",
   "seed": 1230193998,
-  "heightReference": "Isendale's reference elevation (atlas 334 m, Isenford's ground, content/world/anchors.json)",
+  "heightReference": "Isendale's reference elevation (atlas 347 m, Tarnwick's bench, content/world/anchors.json), the atlas relief scaled by 0.45 about it",
   "grid": {"origin": [-1696, -1488], "step": 16, "columns": 213, "rows": 187},
-  "controls": [],
+  "controls": [
+    {"name": "Tarnwick bench west", "at": [-205, 295], "height": 0, "radius": 55},
+    {"name": "Tarnwick bench", "at": [-150, 295], "height": 0, "radius": 55},
+    {"name": "Tarnwick bench east", "at": [-95, 300], "height": 0, "radius": 55},
+    {"name": "Tarnwick bench south-west", "at": [-205, 365], "height": 0, "radius": 55},
+    {"name": "Tarnwick bench south", "at": [-150, 365], "height": 0, "radius": 55},
+    {"name": "Tarnwick bench south-east", "at": [-95, 365], "height": 0, "radius": 55},
+    {"name": "Tarn shore south", "at": [60, 320], "height": -2, "radius": 60},
+    {"name": "Tarn shore east", "at": [190, 230], "height": -2.5, "radius": 50},
+    {"name": "Tarn moraine west", "at": [-10, 168], "height": -1.5, "radius": 40},
+    {"name": "Tarn moraine", "at": [60, 150], "height": -2, "radius": 40},
+    {"name": "Tarn moraine east", "at": [125, 172], "height": -1.5, "radius": 40},
+    {"name": "Beck shelf upper", "at": [-10, -60], "height": -30, "radius": 70},
+    {"name": "Beck shelf", "at": [-5, -170], "height": -32, "radius": 70},
+    {"name": "Beck shelf lower", "at": [20, -250], "height": -34, "radius": 55},
+    {"name": "Beck bench", "at": [175, -420], "height": -60, "radius": 45},
+    {"name": "West Shelf", "at": [-860, 560], "height": 35, "radius": 70},
+    {"name": "West Shelf north", "at": [-820, 500], "height": 35, "radius": 55}
+  ],
   "roughness": [
-    {"at": [0, 0], "amplitude": 5, "radius": 1600},
-    {"at": [-1100, 200], "amplitude": 9, "radius": 600},
-    {"at": [200, 950], "amplitude": 8, "radius": 450}
+    {"at": [-120, 290], "amplitude": 0.2, "radius": 230},
+    {"at": [0, -220], "amplitude": 2.0, "radius": 330},
+    {"at": [-860, 560], "amplitude": 0.8, "radius": 180},
+    {"at": [-1150, 150], "amplitude": 7, "radius": 450},
+    {"at": [-500, -700], "amplitude": 4, "radius": 500},
+    {"at": [300, 1000], "amplitude": 8, "radius": 450},
+    {"at": [600, 0], "amplitude": 3, "radius": 400},
+    {"at": [1150, 600], "amplitude": 4, "radius": 350}
   ],
   "landforms": {
     "hills": [],
     "clearings": [
-      {"name": "Isenford", "bounds": [[930, 440], [1070, 580]], "fade": 48}
+      {"name": "Tarnwick", "bounds": [[-235, 265], [-75, 395]], "fade": 48},
+      {"name": "West Shelf", "bounds": [[-920, 490], [-790, 620]], "fade": 40}
     ]
   },
-  "lakes": [],
+  "lakes": [
+    {"name": "Isen Tarn", "centre": [60, 225], "radii": [95, 62], "surface": -5, "depth": 7}
+  ],
   "rivers": [
-    {"name": "Isen", "atlas": "isen", "width": 14, "valley": 90, "depth": 2.5},
-    {"name": "Hagwater", "atlas": "hagwater", "width": 5, "valley": 45, "depth": 1.5}
+    {"name": "Isen", "atlas": "isen", "width": 10, "valley": 60, "depth": 4, "torrent": true},
+    {"name": "Hagwater", "atlas": "hagwater", "width": 5, "valley": 40, "depth": 1.5, "torrent": true},
+    {"name": "Tarn Beck", "width": 4, "valley": 30, "depth": 1.2, "torrent": true, "points": [[60, 168], [45, 110], [15, 45], [0, -40], [-10, -120], [0, -200], [40, -270], [110, -340], [180, -420], [250, -500], [320, -570], [400, -640]]}
   ],
   "roads": [
     {"name": "Isen Road", "atlas": "isen-road"},
-    {"name": "Isenford Lane", "points": [[1035, 554], [1100, 566], [1160, 578], [1250, 592]]}
+    {"name": "Tarnwick Track", "points": [[-80, 345], [0, 335], [100, 325], [200, 322], [320, 305], [440, 292], [560, 290], [640, 325], [700, 355], [760, 378], [830, 400], [900, 425], [965, 450]]}
   ],
   "forests": [
-    {"name": "Isendale Pines", "species": "pine", "spacing": 9, "cover": 66, "polygon": [[-700, -1150], [-200, -900], [250, -550], [420, -200], [450, 150], [420, 560], [250, 800], [-200, 950], [-600, 850], [-900, 500], [-950, 0], [-850, -600]]},
-    {"name": "Hagwater Firs", "species": "pine", "spacing": 8, "cover": 70, "polygon": [[-1450, 300], [-1150, 0], [-950, 250], [-900, 700], [-1250, 900], [-1450, 800]]},
-    {"name": "Isenbank Spruce", "species": "pine", "spacing": 10, "cover": 55, "polygon": [[1150, 300], [1400, 260], [1440, 600], [1350, 900], [1250, 850], [1200, 600]]}
+    {"name": "Hagwater Firs", "species": "pine", "spacing": 11, "cover": 60, "polygon": [[-1339, 1094], [-1132, 1162], [-939, 1270], [-870, 1287], [-791, 1287], [-700, 1233], [-700, -393], [-755, -234], [-786, -201], [-829, -102], [-862, 194], [-936, 268], [-961, 329], [-1016, 391], [-926, 604], [-921, 493], [-793, 489], [-789, 617], [-902, 626], [-926, 604], [-1016, 391], [-1146, 410], [-1222, 472], [-1238, 562], [-1216, 624], [-1235, 686], [-1273, 717], [-1367, 739], [-1406, 788], [-1508, 865], [-1517, 918], [-1456, 1024]]},
+    {"name": "Isendale Pines", "species": "pine", "spacing": 12, "cover": 58, "polygon": [[-685, 1224], [-442, 1255], [-318, 1137], [-297, 1097], [-329, 858], [-122, 827], [52, 822], [91, 868], [123, 870], [186, 819], [147, 659], [172, 633], [-46, 241], [-219, 259], [-80, 263], [-73, 390], [-230, 397], [-241, 283], [-219, 259], [-46, 241], [-39, 200], [26, 159], [117, 166], [165, 215], [150, 262], [94, 291], [22, 290], [-46, 241], [172, 633], [332, 646], [377, 790], [429, 787], [498, 735], [650, 777], [650, -217], [643, -223], [630, -275], [564, -385], [353, -592], [277, -715], [229, -897], [129, -1014], [110, -1096], [76, -1154], [-53, -1268], [-437, -1357], [-478, -1315], [-460, -1222], [-481, -1177], [-601, -1070], [-665, -948], [-688, -428], [-700, -393], [-700, 1233]]},
+    {"name": "Isenbank Spruce", "species": "pine", "spacing": 12, "cover": 56, "polygon": [[685, 787], [743, 810], [827, 896], [898, 922], [956, 981], [1088, 1033], [1126, 1066], [1251, 1080], [1330, 1066], [1397, 1018], [1471, 888], [1520, 462], [1477, 203], [1436, 162], [1324, 160], [1255, 174], [1178, 236], [1088, 276], [1033, 249], [801, 15], [785, -40], [725, -99], [698, -173], [650, -217], [650, 777]]}
   ],
   "rockfields": [
-    {"name": "Hagmoor Scree", "spacing": 14, "cover": 30, "polygon": [[-700, -520], [-480, -560], [-430, -240], [-650, -150]]},
-    {"name": "Isendale Tor", "spacing": 14, "cover": 34, "polygon": [[50, 620], [350, 600], [420, 820], [120, 870]]}
+    {"name": "Fellside Scree", "spacing": 12, "cover": 36, "polygon": [[-330, 860], [-120, 835], [60, 830], [120, 960], [-40, 1080], [-300, 1060]]},
+    {"name": "Isendale Tor", "spacing": 12, "cover": 40, "polygon": [[150, 640], [330, 650], [360, 800], [200, 830]]}
   ],
   "heart": []
 }

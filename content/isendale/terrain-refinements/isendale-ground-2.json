@@ -2,9 +2,9 @@
   "area": {
     "area": 2001,
     "margin": 400000,
-    "name": "Isenford"
+    "name": "Tarnwick"
   },
-  "baseGround": "26dd131ba1e2cc1a",
+  "baseGround": "8762b7b3a82eba8d",
   "block": {
     "columns": 849,
     "origin": [
@@ -18,40 +18,40 @@
       0
     ]
   },
-  "bytes": 1474116,
+  "bytes": 1708551,
   "checks": {
-    "changedSamples": 617697,
-    "exactProtectedMoved": 1806,
-    "exactProtectedMovedByChannel": 1806,
-    "exactProtectedSamples": 4250,
+    "changedSamples": 613371,
+    "exactProtectedMoved": 2238,
+    "exactProtectedMovedByChannel": 2238,
+    "exactProtectedSamples": 5410,
     "offsetCm": {
-      "max": 138,
-      "meanInSubject": -58.5,
-      "min": -3369,
-      "rms": 226.7
+      "max": 150,
+      "meanInSubject": -12.1,
+      "min": -400,
+      "rms": 171.7
     },
     "samples": 630807,
     "windowEdgeMoved": 0
   },
   "format": "mmorpg.greyhaven.terrain-refinement",
   "generated": {
-    "erodedDigest": "e66746d4de0ed84e",
-    "erodedFingerprint": "e5146bc0b39f64d4"
+    "erodedDigest": "8b449c5f608dc3af",
+    "erodedFingerprint": "784ddeef72847781"
   },
   "input": {
-    "contentRevision": "0b030d868fc72f88",
-    "fixtureFingerprint": "dbcbb4374bf244fa493d29383c08cf14dc78cb61078e109cb228017203c44e05",
-    "fixtureSha256": "e6085026657f7f72eb5579f7600e0d4b28908222c3007878d7777c962fafc6e4",
-    "mmorpgCommit": "68ba629cda11a655f4f35537289a74b93830197d",
+    "contentRevision": "30c2ee8bfb4d8ada",
+    "fixtureFingerprint": "1a5c83928f526da6026bb87a707d4c16fb6ddc0fdaab7c3f8ff5e0a37256d108",
+    "fixtureSha256": "862acaf5a24d682dd4c1ad7344cf42f2ba9e43ddc8ab8978c2f9ffa2ea133719",
+    "mmorpgCommit": "d704b1ece7d9f2d0a03422ed7f60a4ed38f119f8",
     "mmorpgDirty": false,
-    "spec": "content/isendale/authoring/terrain-candidates/isendale-ground.json",
-    "specSha256": "2761dac603885157ce7bd84746a70dbc5ead1f1506998b3eca6fdbb6e6fea6d7",
-    "worldgenCommit": "23ddb6ab0699ef95158561a65a8577bf13dd64dc",
+    "spec": "content/isendale/authoring/terrain-candidates/isendale-ground-2.json",
+    "specSha256": "c36f4967fcaeef2bdaf0ac19f43fdfcc08df1e1cd8a6df4cac8ee68613afa880",
+    "worldgenCommit": "94eb6ce6cad8a71c3ce0c1d55a1ed81d1d6757b2",
     "worldgenDirty": false
   },
-  "name": "isendale-ground",
+  "name": "isendale-ground-2",
   "note": "An adopted terrain refinement: content. See docs/TERRAIN_CANDIDATE.md, \"Adopted refinements\".",
-  "offsets": "806a4e42a54c42a0",
+  "offsets": "fc8ec473c2c06811",
   "protection": "content/isendale/authoring/generation-protection.json",
   "seeds": {
     "amplifiedAreas": [
@@ -108,6 +108,18 @@
         "origin": "derived",
         "seed": 12056139173005911054,
         "terrain": 6955195541350416204
+      },
+      {
+        "area": 2009,
+        "origin": "derived",
+        "seed": 14280760352436447786,
+        "terrain": 18104788278246359513
+      },
+      {
+        "area": 2010,
+        "origin": "derived",
+        "seed": 13415949122291263576,
+        "terrain": 10000520564516902693
       }
     ],
     "erosionLayer": 522140116572186012,
@@ -123,8 +135,8 @@
       "subregion": {
         "source": "mmorpg-greyhaven isendale (content/isendale/design.json forests and rockfields)",
         "value": {
-          "forests": "Isendale Pines=0xb73843e565eec7e5;Hagwater Firs=0xa182bc65248ef2c4;Isenbank Spruce=0x6d72dd5059df17be",
-          "rockfields": "Hagmoor Scree=0x1bea72bf1c4423a8;Isendale Tor=0xe71b62f3ff85bbff"
+          "forests": "Hagwater Firs=0xa182bc65248ef2c4;Isendale Pines=0xb73843e565eec7e5;Isenbank Spruce=0x6d72dd5059df17be",
+          "rockfields": "Fellside Scree=0x3d3d843efb5e8bc5;Isendale Tor=0xe71b62f3ff85bbff"
         }
       }
     },
@@ -174,7 +186,7 @@
       "thermalRate": 0.25
     }
   },
-  "sha256": "35f0068b820fdf76574843849e49c592aa4d5bcf547c7390ced054d5045dd29f",
+  "sha256": "9f15fd8a32d4c4db69f8f49a213027bff65729b1d0b16652f7a5476a7ae0e696",
   "version": 1,
   "zone": "isendale"
 }

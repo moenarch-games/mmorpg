@@ -125,11 +125,11 @@ mod tests {
         let land = scenery.terrain_land().expect("a terrain zone");
         assert!(std::ptr::eq(land, mmorpg_greyhaven::isendale::land()));
         assert!(scenery.roads.iter().any(|road| road.name == "Isen Road"));
-        let [x, z] = mmorpg_greyhaven::isendale::ISENFORD;
+        let [x, z] = mmorpg_greyhaven::isendale::TARNWICK;
         assert_eq!(
             scenery.ground_at(x, z),
             0,
-            "Isenford's spawn pad lies at y = 0"
+            "Tarnwick's spawn pad lies at y = 0"
         );
         let pines = scenery
             .props

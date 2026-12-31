@@ -233,7 +233,7 @@ impl MovementPredictor {
             origin.y - crate::PLAYER_HALF_EXTENTS_UNITS[1],
             origin.z,
         );
-        let waters = self.zone.content.waters();
+        let waters = self.zone.content.waters_over(x, z);
         if self.zone.player_water_mode(origin) != WaterMode::Dry
             || WaterMode::of_body(waters, [x, y - hy, z], 2 * hy) != WaterMode::Dry
         {
