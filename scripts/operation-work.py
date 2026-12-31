@@ -46,6 +46,7 @@ EXAMPLES = [
     ("mmorpg-wasm", "unit_layout"),
     ("mmorpg-wasm", "seeded_content"),
     ("mmorpg-local-host", "zone_build_work"),
+    ("mmorpg-local-host", "water_lookup_work"),
 ]
 # The parts CI measures side by side, by the packages whose examples each runs, balanced by their build time (each
 # package's features rebuild the crates below it). `browser` runs no example: it measures the browser operations.

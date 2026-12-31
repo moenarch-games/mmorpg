@@ -2607,7 +2607,11 @@ impl UnitPresenter {
                 // clips and lean into the stroke (Atlas 6.6.41). The mode is the zone's, from the
                 // projected position and the content's water volumes.
                 let water = if matches!(entity, EntityRef::Player(_)) {
-                    mmorpg_core::WaterMode::of_player(self.content.waters(), unit.record.position)
+                    mmorpg_core::WaterMode::of_player(
+                        self.content
+                            .waters_over(unit.record.position[0], unit.record.position[2]),
+                        unit.record.position,
+                    )
                 } else {
                     mmorpg_core::WaterMode::Dry
                 };

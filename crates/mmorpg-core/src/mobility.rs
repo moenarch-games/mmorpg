@@ -150,6 +150,6 @@ impl ZoneSimulation {
         let centre = body.position();
         let feet = crate::zone::feet_of(centre);
         Ok(self.world.grounded(body.id())
-            && crate::water::swim_depth(self.content.waters(), feet).is_none())
+            && crate::water::swim_depth(self.content.waters_over(feet[0], feet[2]), feet).is_none())
     }
 }

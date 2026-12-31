@@ -392,6 +392,74 @@ mod tests {
         assert!(land.inside_walls(TARNWICK[0], TARNWICK[1]));
     }
 
+    /// The zone's water lookups by position read a bucketed index (#2096); over a grid of
+    /// points in Greyhaven and in Isendale they answer as the linear scan of every volume did:
+    /// the same first volume over the point, the same volume containing it and the same water
+    /// mode at every height, air pockets included.
+    #[test]
+    fn water_index_matches_the_linear_lookup_in_both_zones() {
+        use mmorpg_core::WaterMode;
+        for content in [crate::greyhaven_vale::content(), content()] {
+            let waters = content.waters();
+            let mut bounds = [i32::MAX, i32::MIN, i32::MAX, i32::MIN];
+            for water in waters {
+                let points: Vec<[i32; 2]> = water
+                    .channel
+                    .as_ref()
+                    .map_or_else(|| vec![water.centre], |channel| channel.points.clone());
+                for [x, z] in points {
+                    bounds = [
+                        bounds[0].min(x - 5_000),
+                        bounds[1].max(x + 5_000),
+                        bounds[2].min(z - 5_000),
+                        bounds[3].max(z + 5_000),
+                    ];
+                }
+                bounds[0] = bounds[0].min(water.centre[0] - water.radii[0] - 5_000);
+                bounds[1] = bounds[1].max(water.centre[0] + water.radii[0] + 5_000);
+                bounds[2] = bounds[2].min(water.centre[1] - water.radii[1] - 5_000);
+                bounds[3] = bounds[3].max(water.centre[1] + water.radii[1] + 5_000);
+            }
+            let (mut points, mut wet) = (0_usize, 0_usize);
+            // Every 7.03 m, off the buckets' 32 m lines.
+            for z in (bounds[2]..=bounds[3]).step_by(703) {
+                for x in (bounds[0]..=bounds[1]).step_by(703) {
+                    let ((indexed, _), (linear, _)) = content.waters_over_counted(x, z);
+                    assert_eq!(
+                        indexed.first().map(|water| &water.name),
+                        linear.first().map(|water| &water.name),
+                        "first volume over ({x}, {z})"
+                    );
+                    let containing = |list: &[mmorpg_core::WaterVolume]| {
+                        list.iter()
+                            .find(|water| water.contains(x, z))
+                            .map(|water| water.name.clone())
+                    };
+                    let found = containing(indexed);
+                    assert_eq!(found, containing(waters), "volume at ({x}, {z})");
+                    if let Some(name) = found {
+                        wet += 1;
+                        let surface = waters
+                            .iter()
+                            .find(|water| water.name == name)
+                            .map_or(0, |water| water.surface);
+                        for depth in [-50, 50, 200, 400, 900] {
+                            let feet = [x, surface - depth, z];
+                            assert_eq!(
+                                WaterMode::of_body(indexed, feet, 180),
+                                WaterMode::of_body(waters, feet, 180),
+                                "mode at ({x}, {z}) {depth} deep"
+                            );
+                        }
+                    }
+                    points += 1;
+                }
+            }
+            eprintln!("{} volumes: {points} points, {wet} in water", waters.len());
+            assert!(wet > 0, "the grid meets the water");
+        }
+    }
+
     /// The Isen and Tarn Beck fall as torrents of short reaches (#2096): no step between
     /// neighbouring reaches is higher than 1.5 m.
     #[test]

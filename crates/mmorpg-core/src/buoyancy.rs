@@ -68,14 +68,16 @@ impl crate::ZoneSimulation {
         pieces: &[DebrisBody],
         kinds: impl IntoIterator<Item = PropKind>,
     ) -> Vec<Option<PieceMedium>> {
-        let waters = self.content().waters();
-        if waters.is_empty() {
+        if self.content().waters().is_empty() {
             return Vec::new();
         }
         pieces
             .iter()
             .zip(kinds)
-            .map(|(piece, kind)| piece_medium(waters, kind, piece))
+            .map(|(piece, kind)| {
+                let [x, _, z] = crate::physics::to_units(piece.position);
+                piece_medium(self.content().waters_over(x, z), kind, piece)
+            })
             .collect()
     }
 }
