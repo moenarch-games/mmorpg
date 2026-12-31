@@ -20,9 +20,9 @@
 use serde::Deserialize;
 
 use mmorpg_core::content_sources::{self as sources, File, Note, Sources, shape};
-use mmorpg_core::{Errand, HOUR_TICKS, Npc, NpcRoutine, StaticMesh, Terrain};
+use mmorpg_core::{Errand, HOUR_TICKS, Npc, NpcRoutine, StaticCollider, StaticMesh, Terrain};
 
-use crate::greyhaven_vale::cottages::{Cottage, Plan};
+use crate::greyhaven_vale::cottages::{self, Cottage, Plan};
 use crate::greyhaven_vale::kit_buildings::{self, Frame};
 use crate::greyhaven_vale::settlement_props;
 use crate::greyhaven_vale::spawns::Facing;
@@ -451,5 +451,41 @@ impl Site {
             settlement_props::placed(&prop.asset, prop.id, prop.position, prop.yaw)
         }));
         meshes
+    }
+
+    /// The ground every building and prop covers, as one box each under its first ID: solid
+    /// ones by their collision, a rug of bones or a fire as a metre round its foot. For
+    /// presentation, which levels the drawn ground there and keeps the scatter out.
+    #[must_use]
+    pub fn footprints(&self) -> Vec<StaticCollider> {
+        let height = cottages::WALL_HEIGHT / 2;
+        let houses = self.houses.iter().map(|house| {
+            let [hx, hz] = house.half();
+            StaticCollider {
+                id: house.house,
+                position: [house.centre[0], house.floor + height, house.centre[1]],
+                half_extents: [hx, height, hz],
+            }
+        });
+        let closed = self.closed.iter().filter_map(|closed| {
+            let [hx, hz] = kit_buildings::half(&closed.template)?;
+            let Frame { origin, .. } = closed.frame;
+            let [hx, _, hz] = closed.frame.turn([hx, 0, hz]).map(i32::abs);
+            Some(StaticCollider {
+                id: closed.id,
+                position: [origin[0], origin[1] + height, origin[2]],
+                half_extents: [hx, height, hz],
+            })
+        });
+        let props = self.props.iter().map(|prop| {
+            settlement_props::placed(&prop.asset, prop.id, prop.position, prop.yaw)
+                .and_then(|mesh| mesh.bounds().ok())
+                .unwrap_or(StaticCollider {
+                    id: prop.id,
+                    position: prop.position,
+                    half_extents: [100, 10, 100],
+                })
+        });
+        houses.chain(closed).chain(props).collect()
     }
 }

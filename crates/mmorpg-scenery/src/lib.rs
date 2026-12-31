@@ -40,6 +40,7 @@ pub mod paint;
 mod redbrand_depths;
 mod sandbox;
 mod seam_test;
+mod site_dressing;
 mod terrain_zone;
 
 use std::collections::BTreeMap;
@@ -52,12 +53,14 @@ use geometry::{Ellipse, Rng, polyline_distance, splitmix64, value_noise};
 pub use horizon::Horizon;
 use mmorpg_core::rng::{FNV1A, fnv1a};
 use mmorpg_core::{StaticCollider, XzBounds, trig};
+use mmorpg_greyhaven::greyhaven_vale::cottages::Cottage;
 use mmorpg_greyhaven::greyhaven_vale::{self, SPAWN_PLAZA, dressing, ids};
 use mmorpg_greyhaven::land::Land;
 pub use outpost_grass::outpost_grass_placements;
 pub use redbrand_depths::redbrand_depths_scenery;
 pub use sandbox::sandbox_scenery;
 pub use seam_test::seam_test_scenery;
+pub use site_dressing::site_dressing_json;
 pub use terrain_zone::{isendale_scenery, terrain_zone_scenery};
 
 /// The rectangle the terrain grid covers: the region round its outline (#810), 20 to 80 m
@@ -567,6 +570,11 @@ pub struct Scenery {
     /// Whether this is Greyhaven Vale's scenery (#145): only it has the authored kits'
     /// buildings (the Outpost kit, the Sunken Shrine, the walk-in buildings).
     greyhaven: bool,
+    /// The walk-in houses the zone's dressing builds (#843, #2118).
+    houses: Vec<Cottage>,
+    /// The footprints of what only the kits draw (#2118): a zone's built sites. Greyhaven's
+    /// buildings and props are [`Self::props`] and [`Self::collision_surfaces`] too.
+    built: Vec<Rect>,
     /// The terrain zone's land whose designed ground this draws (#2082): Greyhaven's or
     /// Isendale's; `None` for a flat zone.
     land: Option<LandRef>,
@@ -1093,6 +1101,8 @@ fn unmasked_greyhaven_vale_scenery() -> Scenery {
         rocks: content.rocks().to_vec(),
         authored_outpost_relief: false,
         greyhaven: true,
+        houses: greyhaven_vale::cottages::cottages(),
+        built: Vec::new(),
         land: Some(LandRef(greyhaven_vale::land())),
         derived: DerivedGrids::default(),
     };
@@ -1147,6 +1157,8 @@ impl Scenery {
             rocks: Vec::new(),
             authored_outpost_relief: false,
             greyhaven: false,
+            houses: Vec::new(),
+            built: Vec::new(),
             land: None,
             derived: DerivedGrids::default(),
         }
@@ -1204,6 +1216,20 @@ impl Scenery {
     #[must_use]
     pub const fn greyhaven(&self) -> bool {
         self.greyhaven
+    }
+
+    /// The walk-in houses the zone's dressing builds from the Outpost kit (#843, #2118): open
+    /// rooms with a roof to hide, a hearth's light and a bare floor. None in a flat zone.
+    #[must_use]
+    pub fn houses(&self) -> &[Cottage] {
+        &self.houses
+    }
+
+    /// The footprints of the built sites only their kits draw (#2118), which nothing grows
+    /// through; none in Greyhaven, whose buildings are props or collision surfaces too.
+    #[must_use]
+    pub fn built(&self) -> &[Rect] {
+        &self.built
     }
 
     /// The terrain zone's land this scenery draws (#2082): its designed rivers, roads and

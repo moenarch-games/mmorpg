@@ -219,22 +219,22 @@ fn kit_rooms(scenery: &Scenery) -> impl Iterator<Item = Spec> + '_ {
 }
 
 /// Every walk-in building: [`BUILDINGS`], then the walk-in cottages (#843) and kit rooms, in the order
-/// clients present them; none outside Greyhaven Vale.
+/// clients present them; outside Greyhaven Vale the zone's own houses ([`Scenery::houses`]).
 #[must_use]
 pub fn specs(scenery: &Scenery) -> Vec<Spec> {
+    let houses = scenery.houses().iter().map(|cottage| {
+        // `WalkIn::new` lifts the origin by the ground there; the floor is the cottage's own.
+        let mut spec = Spec::cottage(cottage);
+        spec.origin[1] = cottage.floor - scenery.height_at(cottage.centre[0], cottage.centre[1]);
+        spec
+    });
     if !scenery.greyhaven() {
-        return Vec::new();
+        return houses.collect();
     }
     BUILDINGS
         .iter()
         .cloned()
-        .chain(cottages::cottages().iter().map(|cottage| {
-            // `WalkIn::new` lifts the origin by the ground there; the floor is the cottage's own.
-            let mut spec = Spec::cottage(cottage);
-            spec.origin[1] =
-                cottage.floor - scenery.height_at(cottage.centre[0], cottage.centre[1]);
-            spec
-        }))
+        .chain(houses)
         .chain(kit_rooms(scenery))
         .collect()
 }

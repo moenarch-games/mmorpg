@@ -169,6 +169,15 @@ pub fn quests() -> Vec<Quest> {
     QUESTS.clone()
 }
 
+/// Tarnwick's practice yard and its dummies. Reads no terrain.
+#[must_use]
+pub fn practice_yard() -> mmorpg_core::training::Yard {
+    static YARD: LazyLock<mmorpg_core::training::Yard> = LazyLock::new(|| {
+        population::yard(sources::active()).expect("committed Isendale yard is valid")
+    });
+    *YARD
+}
+
 /// What Isendale's residents hold on their days, by name. Reads no terrain.
 #[must_use]
 pub fn chores() -> Vec<site::Chores> {
@@ -648,16 +657,14 @@ mod tests {
     fn every_find_is_drawn_where_it_is_taken() {
         let content = content();
         let props: Vec<_> = sites().iter().flat_map(|site| &site.props).collect();
-        for node in content.gather_nodes() {
-            assert!(
-                props
-                    .iter()
-                    .any(|prop| prop.asset == "gatherables.kit.ore-vein"
-                        && [prop.position[0], prop.position[2]] == node.at),
-                "no vein is drawn at {:?}",
-                node.at
-            );
-        }
+        // In the same order: clients pair the drawn veins with the wire's by it.
+        let drawn: Vec<_> = props
+            .iter()
+            .filter(|prop| prop.asset == "gatherables.kit.ore-vein")
+            .map(|prop| [prop.position[0], prop.position[2]])
+            .collect();
+        let veins: Vec<_> = content.gather_nodes().iter().map(|node| node.at).collect();
+        assert_eq!(drawn, veins);
         for cache in content.caches() {
             assert!(
                 props.iter().any(|prop| {

@@ -43,7 +43,7 @@
       "note": "The digger's crates and his last basket below the Tor.",
       "rows": [
         {"asset": "discoveries.kit.supply-crates", "at": [21200, 66600], "facing": "north"},
-        {"asset": "greyhaven-workings.kit.handcart", "at": [15200, 64100], "facing": "west"}
+        {"asset": "settlement.props.wheelbarrow", "at": [15200, 64100], "facing": "west"}
       ]
     },
     {

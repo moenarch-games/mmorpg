@@ -243,22 +243,19 @@ impl TilesBuild {
             ground::patch(extras, g, Layer::Mud, 0x7a5836, field, 1.);
         }
         // The walk-in cottages' (#843) packed-earth floors.
-        if s.greyhaven() {
-            use mmorpg_greyhaven::greyhaven_vale::cottages;
-            for cottage in cottages::cottages() {
-                let [hx, hz] = cottage.plan.half();
-                let floor = (
-                    [
-                        metres(cottage.centre[0] - hx),
-                        metres(cottage.centre[1] - hz),
-                    ],
-                    [
-                        metres(cottage.centre[0] + hx),
-                        metres(cottage.centre[1] + hz),
-                    ],
-                );
-                ground::patch(extras, g, Layer::Path, 0x6e5a40, floor, 1.);
-            }
+        for cottage in s.houses() {
+            let [hx, hz] = cottage.half();
+            let floor = (
+                [
+                    metres(cottage.centre[0] - hx),
+                    metres(cottage.centre[1] - hz),
+                ],
+                [
+                    metres(cottage.centre[0] + hx),
+                    metres(cottage.centre[1] + hz),
+                ],
+            );
+            ground::patch(extras, g, Layer::Path, 0x6e5a40, floor, 1.);
         }
         ground::roads(extras, s, g);
     }

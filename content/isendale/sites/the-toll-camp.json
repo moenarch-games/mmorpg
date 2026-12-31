@@ -9,12 +9,12 @@
   ],
   "props": [
     {
-      "note": "The bar: two stockade lengths over the track's northern half, a fence rail and a red banner at its end.",
+      "note": "The bar: two stockade lengths over the track's northern half with a red banner at their end, crates on its southern verge.",
       "rows": [
         {"asset": "greyhaven-workings.kit.palisade-a", "at": [42700, 28500], "facing": "west"},
         {"asset": "greyhaven-workings.kit.palisade-b", "at": [42700, 28740], "facing": "west"},
         {"asset": "discoveries.kit.lookout-banner", "at": [42700, 28950], "facing": "south"},
-        {"asset": "greyhaven-workings.kit.heavy-crate", "at": [42700, 30100], "facing": "west", "floor": 35}
+        {"asset": "settlement.props.crate-stack", "at": [42700, 30100], "facing": "west"}
       ]
     },
     {
@@ -95,7 +95,7 @@
         {"asset": "discoveries.kit.weapon-rack", "at": [45750, 32000], "facing": "west"},
         {"asset": "discoveries.kit.lookout-banner", "at": [42800, 31400], "facing": "south"},
         {"asset": "discoveries.kit.lookout-banner", "at": [46000, 31400], "facing": "south"},
-        {"asset": "greyhaven-workings.kit.handcart", "at": [47200, 30900], "facing": "west"}
+        {"asset": "settlement.props.cart", "at": [47200, 30900], "facing": "west"}
       ]
     }
   ]

@@ -491,14 +491,12 @@ impl Grass {
             });
         }
         // The walk-in cottages (#843) have no house box, but nothing grows on their floors.
-        if s.greyhaven() {
-            use mmorpg_greyhaven::greyhaven_vale::cottages;
-            blocked.extend(
-                cottages::cottages()
-                    .iter()
-                    .map(|cottage| Rect::around(cottage.centre, cottage.plan.half()).expanded(25)),
-            );
-        }
+        blocked.extend(
+            s.houses()
+                .iter()
+                .map(|house| Rect::around(house.centre, house.half()).expanded(25)),
+        );
+        blocked.extend(s.built().iter().map(|built| built.expanded(25)));
         let mut cards = Vec::new();
         let mut composed: Vec<[f64; 4]> = Vec::new();
         let mut area = [[

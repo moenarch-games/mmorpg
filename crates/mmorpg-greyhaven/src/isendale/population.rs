@@ -75,6 +75,12 @@ pub(super) fn plans(sources: Sources) -> Result<site::Plans, String> {
     site::load_in(sources, "isendale/sites", &SITES)
 }
 
+/// The practice yard on its own: its dummies are Greyhaven's templates.
+pub(super) fn yard(sources: Sources) -> Result<mmorpg_core::training::Yard, String> {
+    let templates = units::creature_templates();
+    practice_yard::load_from(sources, YARD_PATH, YARD, &templates).map(|yard| yard.yard())
+}
+
 /// The zone's stones of `sources`.
 pub(crate) fn waystones(sources: Sources) -> Result<Vec<WaystoneSite>, String> {
     waystones::load_from(sources, WAYSTONES_PATH, WAYSTONES, super::ZONE)
