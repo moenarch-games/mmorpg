@@ -116,6 +116,8 @@ struct Heard {
     hits: Vec<(u64, EntityRef, EntityRef, u16)>,
     mutual: Vec<(u64, EntityRef, EntityRef)>,
     deaths: Vec<(u64, EntityRef)>,
+    /// Where a blade met a body: striker and struck.
+    contacts: Vec<(EntityRef, EntityRef)>,
     evaded: usize,
 }
 
@@ -151,6 +153,9 @@ fn run(zone: &mut ZoneSimulation, viewer: u32, ticks: u32) -> Heard {
                 }
                 ZoneEvent::Died { entity, .. } => heard.deaths.push((tick, entity)),
                 ZoneEvent::Evade { .. } => heard.evaded += 1,
+                ZoneEvent::StrikeContact { source, target, .. } => {
+                    heard.contacts.push((source, target));
+                }
                 _ => {}
             }
         }
@@ -198,6 +203,10 @@ fn equal_blows_of_one_tick_both_land_whatever_the_numbers_the_order_and_the_side
             assert_eq!(by_south.len(), 1, "{heard:?}");
             assert_eq!(landed(&heard, player(north), player(south)), by_south);
             assert_eq!(heard.mutual, [(by_south[0], player(1), player(2))]);
+            // Each blow is marked where its blade met the body.
+            let mut contacts = heard.contacts.clone();
+            contacts.sort_unstable();
+            assert_eq!(contacts, [(player(1), player(2)), (player(2), player(1))]);
             // Both hits were credited to the bar, and both bodies staggered on that tick.
             let bars: Vec<u16> = state
                 .players
@@ -316,24 +325,21 @@ fn a_blow_that_misses_or_is_rolled_through_is_no_mutual_impact() {
 fn trade_with(foe: &str, health: Option<u32>, foe_health: Option<u32>) -> (ZoneSimulation, Heard) {
     let [_, z] = sandbox::START;
     for wait in 0..600 {
-        let mut zone = zone(
-            Some(foe),
-            &[Fighter {
-                health,
-                ..fighter(1, z, NORTH)
-            }],
-        );
-        edit(&mut zone, |state| {
-            // The first attack comes late enough to answer it.
-            state.creatures[0].swing_timer = 120;
-            if let Some(health) = foe_health {
-                state.creatures[0].health = health;
-            }
-        });
+        let mut zone = zone(Some(foe), &[fighter(1, z, NORTH)]);
+        // The first attack comes late enough to answer it.
+        edit(&mut zone, |state| state.creatures[0].swing_timer = 120);
         let waited = run(&mut zone, 1, wait);
         if !waited.hits.is_empty() {
             break;
         }
+        edit(&mut zone, |state| {
+            if let Some(health) = health {
+                state.players[0].combat.health = health;
+            }
+            if let Some(health) = foe_health {
+                state.creatures[0].health = health;
+            }
+        });
         strike(&mut zone, 1, NORTH);
         let mut heard = Heard::default();
         while heard.hits.is_empty() && zone.current_tick() < 900 {

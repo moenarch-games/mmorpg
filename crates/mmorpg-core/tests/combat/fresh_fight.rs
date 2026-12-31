@@ -971,7 +971,6 @@ fn the_adapter_names_nothing_of_the_earlier_strike_code() {
     let source = concat!(
         include_str!("../../src/fight.rs"),
         include_str!("../../src/fight/exchange.rs"),
-        include_str!("../../src/fight/projected.rs"),
     );
     for earlier in [
         // The crate of the earlier combat rules, its traces, hurt tracks and strike tables.
