@@ -133,8 +133,11 @@ intents resolved in tick step 1 like `MoveItem`:
 - Every refusal and revision exhaustion leaves bag, equipment, health and
   revision unchanged. A success increments the bag's revision: bag and equipment share one revision
   and one sheet.
-- Current health follows the maximum: a gain raises it by the same amount, a
-  loss lowers it by the same amount but never below 1.
+- Current health keeps its fraction of the maximum: `health × new / old`, rounded
+  down and at least 1 (#1950, Atlas 5.3.i1950). Full stays full, and taking gear
+  off and on again never heals; it may lose a point to rounding. A level-up is
+  not an equipment change: it adds the growth and keeps the missing health
+  ([PROGRESSION.md](PROGRESSION.md)).
 
 Canonical player records hold the six item IDs after the bag; the self sheet
 carries the bag, the equipment and the four stat totals (84 bytes), and every
