@@ -154,6 +154,7 @@ pub fn encode_canonical_snapshot(
     encode_winded(&mut payload, &snapshot.creatures)?;
     encode_fights(&mut payload, &snapshot.players, &snapshot.projectiles)?;
     crate::fighters::encode_foes(&mut payload, &snapshot.foes)?;
+    crate::pursuits::encode_pursuits(&mut payload, &snapshot.pursuits)?;
     Ok(payload)
 }
 
@@ -2146,7 +2147,9 @@ pub(crate) fn decode_canonical_in(
     // it had taken in hand; the release before them closed with the pacing of its first fresh
     // rules (#1896), which no fighter plays by any more.
     let weapon_written = layout == crate::upgrade::Layout::PreEquippedWeapon;
-    let foes_written = layout == crate::upgrade::Layout::Current;
+    let foes_written = layout < crate::upgrade::Layout::PreFoes;
+    // Pursuits (#1882) close the snapshots since them.
+    let pursuits_written = layout < crate::upgrade::Layout::PrePursuits;
     let fights_written = layout < crate::upgrade::Layout::PreSkeleton;
     let pacing_written = layout == crate::upgrade::Layout::PreSkeleton;
     // The header names the release that wrote the bytes; the body reads as its shape.
@@ -2237,6 +2240,11 @@ pub(crate) fn decode_canonical_in(
     } else {
         Vec::new()
     };
+    let pursuits = if pursuits_written {
+        crate::pursuits::decode_pursuits(payload, &mut offset)?
+    } else {
+        Vec::new()
+    };
     ensure_fully_consumed(payload, offset)?;
     Ok(CanonicalZoneSnapshot {
         rewards,
@@ -2282,6 +2290,7 @@ pub(crate) fn decode_canonical_in(
         rewind_history,
         gathering,
         foes,
+        pursuits,
     })
 }
 
@@ -4554,6 +4563,26 @@ pub(crate) mod tests {
                     },
                 ),
             ],
+            pursuits: vec![
+                (
+                    CreatureId::new(4),
+                    mmorpg_core::Pursuit {
+                        target: Some(EntityRef::Player(7)),
+                        stalled: 90,
+                        given_up: vec![mmorpg_core::GivenUp {
+                            at: [-250, 730, 1_200],
+                            until: 1 << 33,
+                        }],
+                    },
+                ),
+                (
+                    CreatureId::new(5),
+                    mmorpg_core::Pursuit {
+                        stalled: 120,
+                        ..Default::default()
+                    },
+                ),
+            ],
         }
     }
 
@@ -4844,6 +4873,7 @@ pub(crate) mod tests {
     /// every earlier layout had.
     fn without_fights(snapshot: &mut CanonicalZoneSnapshot) {
         snapshot.foes.clear();
+        snapshot.pursuits.clear();
         for player in &mut snapshot.players {
             player.combat.fight = mmorpg_core::FightState::default();
         }
@@ -4864,13 +4894,34 @@ pub(crate) mod tests {
         );
     }
 
-    /// `snapshot`, which holds no foe, as the layouts before foes (#1916) wrote it: without the
-    /// empty foes' closing `u16` count.
-    fn encode_before_foes(snapshot: &CanonicalZoneSnapshot) -> Vec<u8> {
-        assert!(snapshot.foes.is_empty());
+    /// `snapshot`, which holds no pursuit, as the layout before them (#1882) wrote it: without
+    /// their empty closing `u16` count.
+    fn encode_before_pursuits(snapshot: &CanonicalZoneSnapshot) -> Vec<u8> {
+        assert!(snapshot.pursuits.is_empty());
         let mut encoded = encode_canonical_snapshot(snapshot).unwrap();
         encoded.truncate(encoded.len() - 2);
         encoded
+    }
+
+    /// `snapshot`, which holds no foe and no pursuit, as the layouts before foes (#1916) wrote
+    /// it: without the empty foes' closing `u16` count either.
+    fn encode_before_foes(snapshot: &CanonicalZoneSnapshot) -> Vec<u8> {
+        assert!(snapshot.foes.is_empty());
+        let mut encoded = encode_before_pursuits(snapshot);
+        encoded.truncate(encoded.len() - 2);
+        encoded
+    }
+
+    /// The release before creatures gave up on targets (#1882) wrote this layout without its
+    /// closing pursuits: its worlds read as this one's with every chase just begun.
+    #[test]
+    fn the_layout_before_pursuits_reads_with_none() {
+        mmorpg_greyhaven::install();
+        let mut snapshot = snapshot();
+        assert!(!snapshot.pursuits.is_empty());
+        snapshot.pursuits.clear();
+        let mut encoded = encode_before_pursuits(&snapshot);
+        reads_as(Layout::PrePursuits, &mut encoded, &snapshot);
     }
 
     /// `snapshot`, which runs no hit reaction and no action tail, as the layouts before them
@@ -5018,6 +5069,7 @@ pub(crate) mod tests {
         mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         snapshot.foes.clear();
+        snapshot.pursuits.clear();
         let fighters = snapshot
             .players
             .iter()
@@ -5078,6 +5130,7 @@ pub(crate) mod tests {
         mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         snapshot.foes.clear();
+        snapshot.pursuits.clear();
         let fighter = snapshot.players[0].combat.fight;
         assert!(fighter.is_valid() && fighter.fighter.act.is_some());
         let encoded = encode_canonical_snapshot(&snapshot).unwrap();
@@ -5107,8 +5160,9 @@ pub(crate) mod tests {
         without_tails(&mut snapshot);
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
         // The last reaction's code, before its `u16` ticks since the blow and the empty action
-        // tails', footings' and winded creatures' `u16` counts.
-        let code = encoded.len() - 3 - 2 - 2 - 2 - 2 - 2 - 2;
+        // tails', footings', winded creatures', fighters', shots', foes' and pursuits' `u16`
+        // counts.
+        let code = encoded.len() - 3 - 7 * 2;
         assert_eq!(encoded[code], mmorpg_core::HitReaction::Shove.code());
         encoded[code] = 5;
         assert!(decode_canonical_snapshot(&encoded).is_err());
@@ -5165,8 +5219,9 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(old.len() + 2 * snapshot.players.len(), ready.len());
         // Without the empty purchase counts', hit reactions', action tails', footings', winded
-        // creatures', fighters', shots' and foes' `u16` counts that close this release's snapshot.
-        old.truncate(old.len() - 16);
+        // creatures', fighters', shots', foes' and pursuits' `u16` counts that close this
+        // release's snapshot.
+        old.truncate(old.len() - 18);
         for layout in [
             crate::upgrade::Layout::PreResetCooldown,
             crate::upgrade::Layout::PreResetCharacter,
@@ -5201,8 +5256,9 @@ pub(crate) mod tests {
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
         assert_eq!(decode_canonical_snapshot(&encoded).unwrap(), snapshot);
         // The last count is the session's: tag, player, NPC, offer, period and units, before
-        // the empty hit reactions', action tails', footings' and winded creatures', fighters', shots' and foes' `u16` counts.
-        let tag = encoded.len() - (1 + 4 + 4 + 4 + 8 + 2) - 14;
+        // the empty hit reactions', action tails', footings' and winded creatures', fighters', shots', foes' and
+        // pursuits' `u16` counts.
+        let tag = encoded.len() - (1 + 4 + 4 + 4 + 8 + 2) - 16;
         assert_eq!(encoded[tag], SESSION_SALE);
         encoded[tag] = 3;
         assert!(decode_canonical_snapshot(&encoded).is_err());

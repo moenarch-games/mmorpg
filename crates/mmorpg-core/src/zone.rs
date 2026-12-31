@@ -496,6 +496,9 @@ pub struct ZoneTickWork {
     pub foe_sweep_samples: usize,
     /// Bodies placed for a cutting foe's samples (#1916): each unit it fights, once a cut.
     pub foe_cut_bodies: usize,
+    /// Looks at an engaged creature's chase (#1882): one per creature every
+    /// [`crate::PURSUIT_CHECK_TICKS`] ticks, none for a creature at rest.
+    pub pursuit_checks: usize,
     /// The engine's own report, present only after a successful physics step.
     pub physics: Option<crate::physics::StepStats>,
 }

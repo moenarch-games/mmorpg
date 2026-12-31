@@ -151,7 +151,8 @@ fn aim(zone: &ZoneSimulation, player: u32, target: EntityRef) -> Option<(u16, i6
     Some((facing, i64::from(dx).pow(2) + i64::from(dz).pow(2)))
 }
 
-/// A player pressing attack at `target`: a step toward it out of strike reach, else a swing.
+/// A player pressing attack at `target`: a step toward it out of strike reach, else the basic
+/// attack of the fresh fighting rules, held.
 pub(super) fn attack(zone: &ZoneSimulation, player: u32, target: EntityRef) -> ZoneCommand {
     let Some((facing, distance)) = aim(zone, player, target) else {
         return ZoneCommand::Move {
@@ -186,7 +187,13 @@ pub(super) fn attack(zone: &ZoneSimulation, player: u32, target: EntityRef) -> Z
             facing,
         }
     } else {
-        ZoneCommand::Swing { facing, aim: None }
+        ZoneCommand::Fight {
+            input: mmorpg_core::FightInput::Basic,
+            aim: mmorpg_core::FightAim {
+                yaw: facing,
+                pitch: 0,
+            },
+        }
     }
 }
 
@@ -569,6 +576,8 @@ const EARLIER: &[&str] = &[
     "greyhaven-00c942",
     // Creatures fighting as foes (#1916): every creature is at rest as a foe.
     "greyhaven-6efc39",
+    // Creatures giving up on targets (#1882): every chase just begins.
+    "greyhaven-d1942c",
 ];
 
 #[tokio::test(flavor = "multi_thread")]

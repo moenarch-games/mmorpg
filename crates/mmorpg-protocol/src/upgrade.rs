@@ -21,8 +21,12 @@ use crate::{PROTOCOL_ID, ProtocolError};
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Layout {
     Current,
+    /// Before creatures gave up on targets they cannot reach (#1882): the snapshot closed with
+    /// its foes, without the pursuits that close it now. Every chase just begins and no spot is
+    /// given up on; the rest reads as [`Layout::Current`] reads it.
+    PrePursuits,
     /// Before creatures fought as foes (#1916): the snapshot closed with its fighters and their
-    /// shots' tokens, without the foes that close it now. Every creature stands at rest as a foe;
+    /// shots' tokens, without the foes that follow them now. Every creature stands at rest as a foe;
     /// the rest reads as [`Layout::Current`] reads it.
     PreFoes,
     /// Before the equipped fight weapon (#1908): a fighter not at rest carried the fight weapon
@@ -84,7 +88,8 @@ impl Layout {
     /// The layout whose decoder reads this one's bytes after its header.
     pub(crate) const fn decodes_as(self) -> Self {
         match self {
-            Self::PreFoes
+            Self::PrePursuits
+            | Self::PreFoes
             | Self::PreEquippedWeapon
             | Self::PreSkeleton
             | Self::PreFight
@@ -101,6 +106,7 @@ impl Layout {
     pub(crate) const fn protocol_id(self) -> u32 {
         match self {
             Self::Current => PROTOCOL_ID,
+            Self::PrePursuits => 0x00d1_942c,
             Self::PreFoes => 0x006e_fc39,
             Self::PreEquippedWeapon => 0x0000_c942,
             Self::PreSkeleton => 0x00c1_59ec,
@@ -139,9 +145,14 @@ pub const PREVIOUS_LAYOUTS: &[PreviousLayout] = &[
     // The events alone changed (#1912): this release writes the same canonical layout under a new
     // ID.
     PreviousLayout {
-        protocol_id: 0x00d1_942c,
+        protocol_id: 0x006b_028f,
         left_by: "#1912 mutual impacts",
         layout: Layout::Current,
+    },
+    PreviousLayout {
+        protocol_id: Layout::PrePursuits.protocol_id(),
+        left_by: "#1882 creatures giving up on targets",
+        layout: Layout::PrePursuits,
     },
     PreviousLayout {
         protocol_id: Layout::PreFoes.protocol_id(),
