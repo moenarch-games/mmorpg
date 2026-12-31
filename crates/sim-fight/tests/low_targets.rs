@@ -52,7 +52,8 @@ fn touched(kit: &Kit, away: f32) -> [bool; 3] {
     for tick in 0..260 {
         let before = host.log.len();
         host.step(if tick == 0 { &[Press::BasicDown] } else { &[] });
-        for (_, event) in host.log[before..].to_vec() {
+        let events = host.log[before..].to_vec();
+        for (_, event) in events {
             match event {
                 Event::Began { mv, .. } => {
                     host.feet = [0.0; 3];

@@ -948,7 +948,12 @@ impl Fighter {
             // A strike follows the look up and down: the body leans into it for as long as
             // the motion lasts.
             let stooped = act.dip * Ease::Smooth.of(at / BLEND_TICKS) * dip_left(&mv.motion, at);
-            let (bow, drop) = stoop::split(stooped);
+            // In the air there is no ground to crouch on.
+            let (bow, drop) = if self.body.air {
+                (stooped, 0.0)
+            } else {
+                stoop::split(stooped)
+            };
             pose[LEAN] += bow;
             low = drop;
             pose
@@ -961,10 +966,8 @@ impl Fighter {
         };
         let life = (self.alive, self.fallen);
         let mut pose = dressed(pose, &self.body, self.gait, self.flinch, life);
-        // A steep stoop crouches too, on whatever the legs do on the ground.
-        if !self.body.air {
-            figure::crouch(&mut pose, low);
-        }
+        // A steep stoop crouches too, on whatever the legs do.
+        figure::crouch(&mut pose, low);
         pose
     }
 }

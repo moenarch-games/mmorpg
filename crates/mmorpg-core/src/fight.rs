@@ -72,6 +72,8 @@ const GROUND_PROBE_UNITS: f32 = 3_000.0;
 const UNITS: f32 = 100.0;
 /// A fighter's height, in metres.
 const HEIGHT: f32 = 2.0 * crate::PLAYER_HALF_EXTENTS_UNITS[1] as f32 / UNITS;
+/// The eyes' height as a share of the body's.
+const EYES: f32 = 0.89;
 /// How high above the ground a strike at a low body passes: the middle of a rat, in metres.
 const LOW_AIM: f32 = 0.15;
 /// How near a motion's step brings the feet to a small body: both radii and [`STEP_GAP_UNITS`],
@@ -1321,16 +1323,18 @@ impl ZoneSimulation {
             }
             if let (Some((reach, launch)), Some(cuts)) = (lean, kit.kit.mv(mv)) {
                 let rise = libm::tanf(aim.pitch_radians());
-                let (mut ahead, mut height) = (reach, launch + rise * reach);
-                // On the ground the line ends where it comes down, nearer than the reach: a low
-                // body is there, not under it.
-                if height < LOW_AIM && mv != MoveRef::Airborne {
-                    (ahead, height) = ((LOW_AIM - launch) / rise, LOW_AIM);
-                }
-                // The skeleton measures on a body of the reference height.
-                let [ahead, height, stop] = [ahead, height, STEP_STOP]
-                    .map(|metres| metres * (sim_fight::figure::REFERENCE_HEIGHT / HEIGHT));
-                let lean = sim_fight::stoop::toward(&kit.kit, cuts, ahead, height, stop);
+                let height = launch + rise * reach;
+                let lean = if height < LOW_AIM && mv != MoveRef::Airborne {
+                    // The line comes down to the ground nearer than the reach: a low body is there.
+                    let ahead = (LOW_AIM - launch) / rise;
+                    // The skeleton measures on a body of the reference height.
+                    let [ahead, height, stop] = [ahead, LOW_AIM, STEP_STOP]
+                        .map(|metres| metres * (sim_fight::figure::REFERENCE_HEIGHT / HEIGHT));
+                    sim_fight::stoop::toward(&kit.kit, cuts, ahead, height, stop)
+                } else {
+                    let feel = &kit.kit.tuning.feel;
+                    sim_fight::stoop::along(feel, EYES * HEIGHT, height, reach)
+                };
                 player.fight.fighter.set_dip(lean);
             }
         });

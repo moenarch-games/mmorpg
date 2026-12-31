@@ -1,4 +1,4 @@
-//! How far a body stoops so its strike passes through the point it is aimed at.
+//! How far a body stoops so its strike follows the look, down to a low body at its feet.
 //!
 //! A stoop is one angle, positive down. Its first part bows the body about its hips. Past
 //! [`CROUCH_FROM`] a posed body also bends its knees over feet that stay planted, so a short
@@ -6,13 +6,13 @@
 //! take has its own legs, so it only bows.
 
 use crate::figure::{self, Lines, REFERENCE_HEIGHT, Stand, V, add, channel, scaled, sub};
-use crate::rules::{Kit, Move};
+use crate::rules::{Feel, Kit, Move};
 use crate::sweep::segment_gap;
 
 /// The furthest a strike stoops, up and down, in degrees.
 const MOST_UP: f32 = -20.0;
 const MOST_DOWN: f32 = 100.0;
-/// The furthest a sampled take bows, in degrees.
+/// The furthest a sampled take bows, or any body whose aim line stays above the ground, in degrees.
 const MOST_BOW: f32 = 65.0;
 /// A stoop deeper than this goes partly into the knees.
 const CROUCH_FROM: f32 = 30.0;
@@ -44,7 +44,15 @@ pub(crate) fn split(degrees: f32) -> (f32, f32) {
     )
 }
 
-/// The stoop that carries `mv`'s cut through a point `ahead` of the feet at `height` above
+/// The stoop of a strike whose aim line stays above the ground over the move's `reach`, in
+/// degrees: the angle from the eyes to where the line passes there. Heights are above the feet.
+#[must_use]
+pub fn along(feel: &Feel, eyes: f32, height: f32, reach: f32) -> f32 {
+    let degrees = libm::atan2f(eyes - height, reach).to_degrees();
+    degrees.clamp(MOST_UP, MOST_BOW) * f32::from(feel.strike_pitch_percent) / 100.0
+}
+
+/// The stoop that carries `mv`'s cut through a low body `ahead` of the feet at `height` above
 /// them, in degrees: the least one that passes within the weapon's own thickness, else the one
 /// that comes nearest. Zero for a move that does not cut.
 ///

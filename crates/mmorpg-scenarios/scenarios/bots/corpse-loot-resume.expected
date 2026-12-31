@@ -50,7 +50,7 @@ t=1561 hunter step_in -> applied seq=22 epoch=1 entity=creature:108 facing=15265
 t=1562 hunter p1 e1 ack22 (-8439,1190,905) sees[] in_combat
 t=1570 hunter swing -> applied seq=23 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=24 epoch=1
 t=1571 hunter p1 e1 ack24 (-8431,1190,906) sees[] in_combat
-t=1576 hunter p1 e1 ack24 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:2,contact:hunter>creature:108:torso]
+t=1577 hunter p1 e1 ack24 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:2,contact:hunter>creature:108:torso]
 t=1580 hunter swing -> applied seq=25 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=26 epoch=1
 t=1581 hunter p1 e1 ack26 (-8431,1190,906) sees[] in_combat
 t=1590 hunter swing -> applied seq=27 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=28 epoch=1
@@ -58,49 +58,49 @@ t=1591 hunter p1 e1 ack28 (-8431,1190,906) sees[] in_combat
 t=1600 hunter p1 e1 ack28 (-8431,1190,906) sees[] in_combat
 t=1600 hunter swing -> applied seq=29 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=30 epoch=1
 t=1601 hunter p1 e1 ack30 (-8431,1190,906) sees[] in_combat
-t=1602 hunter p1 e1 ack30 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:2,contact:hunter>creature:108:torso]
+t=1603 hunter p1 e1 ack30 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:2,contact:hunter>creature:108:torso]
 t=1610 hunter swing -> applied seq=31 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=32 epoch=1
 t=1611 hunter p1 e1 ack32 (-8431,1190,906) sees[] in_combat
 t=1620 hunter swing -> applied seq=33 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=34 epoch=1
 t=1621 hunter p1 e1 ack34 (-8431,1190,906) sees[] in_combat
 t=1630 hunter swing -> applied seq=35 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=36 epoch=1
 t=1631 hunter p1 e1 ack36 (-8431,1190,906) sees[] in_combat
-t=1635 hunter p1 e1 ack36 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:5,contact:hunter>creature:108:leg]
+t=1635 hunter p1 e1 ack36 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:5,contact:hunter>creature:108:torso]
 t=1640 hunter swing -> applied seq=37 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=38 epoch=1
 t=1641 hunter p1 e1 ack38 (-8431,1190,906) sees[] in_combat
 t=1650 hunter swing -> applied seq=39 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=40 epoch=1
 t=1651 hunter p1 e1 ack40 (-8431,1190,906) sees[] in_combat
 t=1660 hunter swing -> applied seq=41 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=42 epoch=1
 t=1661 hunter p1 e1 ack42 (-8431,1190,906) sees[] in_combat
-t=1664 hunter p1 e1 ack42 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:1,contact:hunter>creature:108:torso]
+t=1665 hunter p1 e1 ack42 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:1,contact:hunter>creature:108:torso]
 t=1670 hunter swing -> applied seq=43 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=44 epoch=1
 t=1671 hunter p1 e1 ack44 (-8431,1190,906) sees[] in_combat
 t=1680 hunter swing -> applied seq=45 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=46 epoch=1
 t=1681 hunter p1 e1 ack46 (-8431,1190,906) sees[] in_combat
 t=1690 hunter swing -> applied seq=47 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=48 epoch=1
 t=1691 hunter p1 e1 ack48 (-8431,1190,906) sees[] in_combat
-t=1692 hunter p1 e1 ack48 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:2,contact:hunter>creature:108:torso]
+t=1693 hunter p1 e1 ack48 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:2,contact:hunter>creature:108:torso]
 t=1700 hunter swing -> applied seq=49 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=50 epoch=1
 t=1701 hunter p1 e1 ack50 (-8431,1190,906) sees[] in_combat
 t=1710 hunter swing -> applied seq=51 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=52 epoch=1
 t=1711 hunter p1 e1 ack52 (-8431,1190,906) sees[] in_combat
 t=1720 hunter swing -> applied seq=53 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=54 epoch=1
 t=1721 hunter p1 e1 ack54 (-8431,1190,906) sees[] in_combat
-t=1725 hunter p1 e1 ack54 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:3,contact:hunter>creature:108:leg]
+t=1725 hunter p1 e1 ack54 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:3,contact:hunter>creature:108:torso]
 t=1730 hunter swing -> applied seq=55 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=56 epoch=1
 t=1731 hunter p1 e1 ack56 (-8431,1190,906) sees[] in_combat
 t=1740 hunter swing -> applied seq=57 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=58 epoch=1
 t=1741 hunter p1 e1 ack58 (-8431,1190,906) sees[] in_combat
 t=1750 hunter swing -> applied seq=59 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=60 epoch=1
 t=1751 hunter p1 e1 ack60 (-8431,1190,906) sees[] in_combat
-t=1754 hunter p1 e1 ack60 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:1,contact:hunter>creature:108:torso]
+t=1755 hunter p1 e1 ack60 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:1,contact:hunter>creature:108:torso]
 t=1760 hunter swing -> applied seq=61 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=62 epoch=1
 t=1761 hunter p1 e1 ack62 (-8431,1190,906) sees[] in_combat
 t=1770 hunter swing -> applied seq=63 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=64 epoch=1
 t=1771 hunter p1 e1 ack64 (-8431,1190,906) sees[] in_combat
 t=1780 hunter swing -> applied seq=65 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=66 epoch=1
 t=1781 hunter p1 e1 ack66 (-8431,1190,906) sees[] in_combat
-t=1782 hunter p1 e1 ack66 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:2,contact:hunter>creature:108:torso]
+t=1783 hunter p1 e1 ack66 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:2,contact:hunter>creature:108:torso]
 t=1790 hunter swing -> applied seq=67 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=68 epoch=1
 t=1791 hunter p1 e1 ack68 (-8431,1190,906) sees[] in_combat
 t=1800 hunter p1 e1 ack68 (-8431,1190,906) sees[] in_combat
@@ -108,35 +108,35 @@ t=1800 hunter swing -> applied seq=69 epoch=1 entity=creature:108 facing=4288 pi
 t=1801 hunter p1 e1 ack70 (-8431,1190,906) sees[] in_combat
 t=1810 hunter swing -> applied seq=71 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=72 epoch=1
 t=1811 hunter p1 e1 ack72 (-8431,1190,906) sees[] in_combat
-t=1815 hunter p1 e1 ack72 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:5,contact:hunter>creature:108:leg]
+t=1815 hunter p1 e1 ack72 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:5,contact:hunter>creature:108:torso]
 t=1820 hunter swing -> applied seq=73 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=74 epoch=1
 t=1821 hunter p1 e1 ack74 (-8431,1190,906) sees[] in_combat
 t=1830 hunter swing -> applied seq=75 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=76 epoch=1
 t=1831 hunter p1 e1 ack76 (-8431,1190,906) sees[] in_combat
 t=1840 hunter swing -> applied seq=77 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=78 epoch=1
 t=1841 hunter p1 e1 ack78 (-8431,1190,906) sees[] in_combat
-t=1844 hunter p1 e1 ack78 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:1,contact:hunter>creature:108:torso]
+t=1845 hunter p1 e1 ack78 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:1,contact:hunter>creature:108:torso]
 t=1850 hunter swing -> applied seq=79 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=80 epoch=1
 t=1851 hunter p1 e1 ack80 (-8431,1190,906) sees[] in_combat
 t=1860 hunter swing -> applied seq=81 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=82 epoch=1
 t=1861 hunter p1 e1 ack82 (-8431,1190,906) sees[] in_combat
 t=1870 hunter swing -> applied seq=83 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=84 epoch=1
 t=1871 hunter p1 e1 ack84 (-8431,1190,906) sees[] in_combat
-t=1872 hunter p1 e1 ack84 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:1,contact:hunter>creature:108:torso]
+t=1873 hunter p1 e1 ack84 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:1,contact:hunter>creature:108:torso]
 t=1880 hunter swing -> applied seq=85 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=86 epoch=1
 t=1881 hunter p1 e1 ack86 (-8431,1190,906) sees[] in_combat
 t=1890 hunter swing -> applied seq=87 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=88 epoch=1
 t=1891 hunter p1 e1 ack88 (-8431,1190,906) sees[] in_combat
 t=1900 hunter swing -> applied seq=89 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=90 epoch=1
 t=1901 hunter p1 e1 ack90 (-8431,1190,906) sees[] in_combat
-t=1905 hunter p1 e1 ack90 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:4,contact:hunter>creature:108:leg]
+t=1905 hunter p1 e1 ack90 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:4,contact:hunter>creature:108:torso]
 t=1910 hunter swing -> applied seq=91 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=92 epoch=1
 t=1911 hunter p1 e1 ack92 (-8431,1190,906) sees[] in_combat
 t=1920 hunter swing -> applied seq=93 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=94 epoch=1
 t=1921 hunter p1 e1 ack94 (-8431,1190,906) sees[] in_combat
 t=1930 hunter swing -> applied seq=95 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=96 epoch=1
 t=1931 hunter p1 e1 ack96 (-8431,1190,906) sees[] in_combat
-t=1934 hunter p1 e1 ack96 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:2,contact:hunter>creature:108:torso]
+t=1935 hunter p1 e1 ack96 (-8431,1190,906) sees[] in_combat events[dealt:creature:108:2,contact:hunter>creature:108:torso]
 t=1940 hunter swing -> applied seq=97 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=98 epoch=1
 t=1941 hunter p1 e1 ack98 (-8431,1190,906) sees[] in_combat
 t=1950 hunter swing -> applied seq=99 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=100 epoch=1
@@ -144,14 +144,14 @@ t=1951 hunter p1 e1 ack100 (-8431,1190,906) sees[] in_combat
 t=1952 hunter p1 e1 ack100 (-8431,1190,906) sees[] hp47/50 in_combat events[taken:creature:108:3]
 t=1960 hunter swing -> applied seq=101 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=102 epoch=1
 t=1961 hunter p1 e1 ack102 (-8431,1190,906) sees[] hp47/50 in_combat
-t=1963 hunter p1 e1 ack102 (-8431,1190,906) sees[] hp47/50 in_combat events[dealt:creature:108:3,contact:hunter>creature:108:torso]
+t=1966 hunter p1 e1 ack102 (-8431,1190,906) sees[] hp47/50 in_combat events[dealt:creature:108:3,contact:hunter>creature:108:torso]
 t=1970 hunter swing -> applied seq=103 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=104 epoch=1
 t=1971 hunter p1 e1 ack104 (-8431,1190,906) sees[] hp47/50 in_combat
 t=1980 hunter swing -> applied seq=105 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=106 epoch=1
 t=1981 hunter p1 e1 ack106 (-8431,1190,906) sees[] hp47/50 in_combat
 t=1990 hunter swing -> applied seq=107 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=108 epoch=1
 t=1991 hunter p1 e1 ack108 (-8431,1190,906) sees[] hp47/50 in_combat
-t=1995 hunter p1 e1 ack108 (-8431,1190,906) sees[] hp47/50 in_combat events[dealt:creature:108:3,contact:hunter>creature:108:leg]
+t=1995 hunter p1 e1 ack108 (-8431,1190,906) sees[] hp47/50 in_combat events[dealt:creature:108:3,contact:hunter>creature:108:torso]
 t=2000 hunter p1 e1 ack108 (-8431,1190,906) sees[] hp47/50 in_combat
 t=2000 hunter swing -> applied seq=109 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=110 epoch=1
 t=2001 hunter p1 e1 ack110 (-8431,1190,906) sees[] hp47/50 in_combat
@@ -159,196 +159,197 @@ t=2010 hunter swing -> applied seq=111 epoch=1 entity=creature:108 facing=4288 p
 t=2011 hunter p1 e1 ack112 (-8431,1190,906) sees[] hp47/50 in_combat
 t=2020 hunter swing -> applied seq=113 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=114 epoch=1
 t=2021 hunter p1 e1 ack114 (-8431,1190,906) sees[] hp47/50 in_combat
-t=2024 hunter p1 e1 ack114 (-8431,1190,906) sees[] hp47/50 in_combat events[dealt:creature:108:2,contact:hunter>creature:108:torso]
+t=2025 hunter p1 e1 ack114 (-8431,1190,906) sees[] hp47/50 in_combat events[dealt:creature:108:2,contact:hunter>creature:108:torso]
 t=2030 hunter swing -> applied seq=115 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=116 epoch=1
 t=2031 hunter p1 e1 ack116 (-8431,1190,906) sees[] hp47/50 in_combat
 t=2040 hunter swing -> applied seq=117 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=118 epoch=1
 t=2041 hunter p1 e1 ack118 (-8431,1190,906) sees[] hp47/50 in_combat
 t=2050 hunter swing -> applied seq=119 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=120 epoch=1
 t=2051 hunter p1 e1 ack120 (-8431,1190,906) sees[] hp47/50 in_combat
-t=2052 hunter p1 e1 ack120 (-8431,1190,906) sees[] hp47/50 in_combat events[dealt:creature:108:1,contact:hunter>creature:108:torso]
+t=2053 hunter p1 e1 ack120 (-8431,1190,906) sees[] hp47/50 in_combat events[dealt:creature:108:1,contact:hunter>creature:108:torso]
 t=2060 hunter swing -> applied seq=121 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=122 epoch=1
 t=2061 hunter p1 e1 ack122 (-8431,1190,906) sees[] hp47/50 in_combat
 t=2070 hunter swing -> applied seq=123 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=124 epoch=1
 t=2071 hunter p1 e1 ack124 (-8431,1190,906) sees[] hp47/50 in_combat
 t=2080 hunter swing -> applied seq=125 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=126 epoch=1
 t=2081 hunter p1 e1 ack126 (-8431,1190,906) sees[] hp47/50 in_combat
-t=2085 hunter p1 e1 ack126 (-8431,1190,906) sees[] hp47/50 in_combat events[dealt:creature:108:3,contact:hunter>creature:108:leg]
+t=2085 hunter p1 e1 ack126 (-8431,1190,906) sees[] hp47/50 in_combat events[dealt:creature:108:3,contact:hunter>creature:108:torso]
 t=2090 hunter swing -> applied seq=127 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=128 epoch=1
 t=2091 hunter p1 e1 ack128 (-8431,1190,906) sees[] hp47/50 in_combat
 t=2100 hunter swing -> applied seq=129 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=130 epoch=1
 t=2101 hunter p1 e1 ack130 (-8431,1190,906) sees[] hp47/50 in_combat
 t=2110 hunter swing -> applied seq=131 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=132 epoch=1
 t=2111 hunter p1 e1 ack132 (-8431,1190,906) sees[] hp47/50 in_combat
-t=2114 hunter p1 e1 ack132 (-8431,1190,906) sees[] hp47/50 in_combat events[dealt:creature:108:1,contact:hunter>creature:108:torso]
+t=2115 hunter p1 e1 ack132 (-8431,1190,906) sees[] hp47/50 in_combat events[dealt:creature:108:1,contact:hunter>creature:108:torso]
 t=2120 hunter swing -> applied seq=133 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=134 epoch=1
 t=2121 hunter p1 e1 ack134 (-8431,1190,906) sees[] hp47/50 in_combat
 t=2130 hunter swing -> applied seq=135 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=136 epoch=1
 t=2131 hunter p1 e1 ack136 (-8431,1190,906) sees[] hp47/50 in_combat
 t=2140 hunter swing -> applied seq=137 epoch=1 entity=creature:108 facing=4288 pitch=-5074 release seq=138 epoch=1
 t=2141 hunter p1 e1 ack138 (-8431,1190,906) sees[] hp47/50 in_combat
-t=2142 hunter p1 e1 ack138 (-8430,1190,909) sees[] hp62/65 in_combat events[dealt:creature:108:2,died:creature:108,contact:hunter>creature:108:torso]
-t=2150 hunter swing -> applied seq=139 epoch=1 entity=creature:108 facing=4311 pitch=-6529 release seq=140 epoch=1
-t=2151 hunter p1 e1 ack140 (-8422,1190,927) sees[] hp62/65 in_combat
-t=2160 hunter swing -> applied seq=141 epoch=1 entity=creature:108 facing=4311 pitch=-6529 release seq=142 epoch=1
-t=2161 hunter p1 e1 ack142 (-8422,1190,927) sees[] hp62/65 in_combat
-t=2170 hunter swing -> applied seq=143 epoch=1 entity=creature:108 facing=4278 pitch=-7627 release seq=144 epoch=1
-t=2171 hunter p1 e1 ack144 (-8416,1190,940) sees[] hp62/65 in_combat
-t=2180 hunter swing -> applied seq=145 epoch=1 entity=creature:108 facing=4185 pitch=-9368 release seq=146 epoch=1
-t=2181 hunter p1 e1 ack146 (-8411,1190,952) sees[] hp62/65 in_combat
-t=2190 hunter swing -> applied seq=147 epoch=1 entity=creature:108 facing=4396 pitch=-9970 release seq=148 epoch=1
-t=2191 hunter p1 e1 ack148 (-8410,1190,955) sees[] hp62/65 in_combat
-t=2200 hunter p1 e1 ack148 (-8410,1190,955) sees[] hp62/65 in_combat
-t=2200 hunter swing -> applied seq=149 epoch=1 entity=creature:108 facing=4396 pitch=-9970 release seq=150 epoch=1
-t=2201 hunter p1 e1 ack150 (-8409,1190,958) sees[] hp62/65 in_combat
-t=2210 hunter swing -> applied seq=151 epoch=1 entity=creature:108 facing=0 pitch=-15000 release seq=152 epoch=1
-t=2211 hunter p1 e1 ack152 (-8396,1190,987) sees[] hp62/65 in_combat
-t=2220 hunter swing -> applied seq=153 epoch=1 entity=creature:108 facing=36124 pitch=-15000 release seq=154 epoch=1
-t=2221 hunter p1 e1 ack154 (-8396,1190,987) sees[] hp62/65 in_combat
-t=2230 hunter swing -> applied seq=155 epoch=1 entity=creature:108 facing=3113 pitch=-13322 release seq=156 epoch=1
-t=2231 hunter p1 e1 ack156 (-8402,1190,968) sees[] hp62/65 in_combat
-t=2240 hunter swing -> applied seq=157 epoch=1 entity=creature:108 facing=3524 pitch=-8907 release seq=158 epoch=1
-t=2241 hunter p1 e1 ack158 (-8410,1190,947) sees[] hp62/65 in_combat
-t=2250 hunter swing -> applied seq=159 epoch=1 entity=creature:108 facing=3524 pitch=-8907 release seq=160 epoch=1
-t=2251 hunter p1 e1 ack160 (-8410,1190,947) sees[] hp62/65 in_combat
-t=2260 hunter swing -> applied seq=161 epoch=1 entity=creature:108 facing=3604 pitch=-10821 release seq=162 epoch=1
-t=2261 hunter p1 e1 ack162 (-8405,1190,960) sees[] hp62/65 in_combat
-t=2270 hunter swing -> applied seq=163 epoch=1 entity=creature:108 facing=3356 pitch=-13526 release seq=164 epoch=1
-t=2271 hunter p1 e1 ack164 (-8401,1190,973) sees[] hp62/65 in_combat
-t=2280 hunter swing -> applied seq=165 epoch=1 entity=creature:108 facing=3742 pitch=-14427 release seq=166 epoch=1
-t=2281 hunter p1 e1 ack166 (-8400,1190,976) sees[] hp62/65 in_combat
-t=2290 hunter swing -> applied seq=167 epoch=1 entity=creature:108 facing=3742 pitch=-14427 release seq=168 epoch=1
-t=2291 hunter p1 e1 ack168 (-8399,1190,979) sees[] hp62/65 in_combat
-t=2300 hunter swing -> applied seq=169 epoch=1 entity=creature:108 facing=36406 pitch=-11381 release seq=170 epoch=1
-t=2301 hunter p1 e1 ack170 (-8388,1190,1009) sees[] hp62/65 in_combat
-t=2310 hunter swing -> applied seq=171 epoch=1 entity=creature:108 facing=36372 pitch=-10821 release seq=172 epoch=1
-t=2311 hunter p1 e1 ack172 (-8388,1190,1009) sees[] hp62/65 in_combat
-t=2320 hunter swing -> applied seq=173 epoch=1 entity=creature:108 facing=37130 pitch=-14137 release seq=174 epoch=1
-t=2321 hunter p1 e1 ack174 (-8394,1190,990) sees[] hp62/65 in_combat
-t=2330 hunter swing -> applied seq=175 epoch=1 entity=creature:108 facing=3969 pitch=-12789 release seq=176 epoch=1
-t=2331 hunter p1 e1 ack176 (-8403,1190,969) sees[] hp62/65 in_combat
-t=2340 hunter swing -> applied seq=177 epoch=1 entity=creature:108 facing=3969 pitch=-12789 release seq=178 epoch=1
-t=2341 hunter p1 e1 ack178 (-8403,1190,969) sees[] hp62/65 in_combat
-t=2350 hunter swing -> applied seq=179 epoch=1 entity=creature:108 facing=3356 pitch=-15000 release seq=180 epoch=1
-t=2351 hunter p1 e1 ack180 (-8398,1190,982) sees[] hp62/65 in_combat
-t=2360 hunter swing -> applied seq=181 epoch=1 entity=creature:108 facing=35808 pitch=-14006 release seq=182 epoch=1
-t=2361 hunter p1 e1 ack182 (-8393,1190,995) sees[] hp62/65 in_combat
-t=2370 hunter swing -> applied seq=183 epoch=1 entity=creature:108 facing=36346 pitch=-13056 release seq=184 epoch=1
-t=2371 hunter p1 e1 ack184 (-8392,1190,998) sees[] hp62/65 in_combat
-t=2380 hunter swing -> applied seq=185 epoch=1 entity=creature:108 facing=36346 pitch=-13056 release seq=186 epoch=1
-t=2381 hunter p1 e1 ack186 (-8393,1190,995) sees[] hp62/65 in_combat
-t=2390 hunter swing -> applied seq=187 epoch=1 entity=creature:108 facing=3742 pitch=-12599 release seq=188 epoch=1
-t=2391 hunter p1 e1 ack188 (-8404,1190,965) sees[] hp62/65 in_combat
-t=2400 hunter p1 e1 ack188 (-8404,1190,965) sees[] hp62/65 in_combat
-t=2400 hunter swing -> applied seq=189 epoch=1 entity=creature:108 facing=3682 pitch=-11974 release seq=190 epoch=1
-t=2401 hunter p1 e1 ack190 (-8404,1190,965) sees[] hp62/65 in_combat
-t=2410 hunter swing -> applied seq=191 epoch=1 entity=creature:108 facing=3356 pitch=-15000 release seq=192 epoch=1
-t=2411 hunter p1 e1 ack192 (-8397,1190,984) sees[] hp62/65 in_combat
-t=2420 hunter swing -> applied seq=193 epoch=1 entity=creature:108 facing=36124 pitch=-11616 release seq=194 epoch=1
-t=2421 hunter p1 e1 ack194 (-8390,1190,1005) sees[] hp62/65 in_combat
-t=2430 hunter swing -> applied seq=195 epoch=1 entity=creature:108 facing=36124 pitch=-11616 release seq=196 epoch=1
-t=2431 hunter p1 e1 ack196 (-8390,1190,1005) sees[] hp62/65 in_combat
-t=2440 hunter swing -> applied seq=197 epoch=1 entity=creature:108 facing=36124 pitch=-14217 release seq=198 epoch=1
-t=2441 hunter p1 e1 ack198 (-8395,1190,992) sees[] hp62/65
-t=2450 hunter swing -> applied seq=199 epoch=1 entity=creature:108 facing=2555 pitch=-15000 release seq=200 epoch=1
-t=2451 hunter p1 e1 ack200 (-8399,1190,979) sees[] hp62/65
-t=2460 hunter swing -> applied seq=201 epoch=1 entity=creature:108 facing=3742 pitch=-14427 release seq=202 epoch=1
-t=2461 hunter p1 e1 ack202 (-8400,1190,976) sees[] hp62/65
-t=2470 hunter swing -> applied seq=203 epoch=1 entity=creature:108 facing=3742 pitch=-14427 release seq=204 epoch=1
-t=2471 hunter p1 e1 ack204 (-8399,1190,979) sees[] hp62/65
-t=2480 hunter swing -> applied seq=205 epoch=1 entity=creature:108 facing=36406 pitch=-11381 release seq=206 epoch=1
-t=2481 hunter p1 e1 ack206 (-8388,1190,1009) sees[] hp62/65
-t=2490 hunter swing -> applied seq=207 epoch=1 entity=creature:108 facing=36372 pitch=-10821 release seq=208 epoch=1
-t=2491 hunter p1 e1 ack208 (-8388,1190,1009) sees[] hp62/65
-t=2500 hunter swing -> applied seq=209 epoch=1 entity=creature:108 facing=37130 pitch=-14137 release seq=210 epoch=1
-t=2501 hunter p1 e1 ack210 (-8394,1190,990) sees[] hp62/65
-t=2510 hunter swing -> applied seq=211 epoch=1 entity=creature:108 facing=3969 pitch=-12789 release seq=212 epoch=1
-t=2511 hunter p1 e1 ack212 (-8403,1190,969) sees[] hp62/65
-t=2520 hunter swing -> applied seq=213 epoch=1 entity=creature:108 facing=3969 pitch=-12789 release seq=214 epoch=1
-t=2521 hunter p1 e1 ack214 (-8403,1190,969) sees[] hp62/65
-t=2530 hunter swing -> applied seq=215 epoch=1 entity=creature:108 facing=3356 pitch=-15000 release seq=216 epoch=1
-t=2531 hunter p1 e1 ack216 (-8398,1190,982) sees[] hp62/65
-t=2540 hunter swing -> applied seq=217 epoch=1 entity=creature:108 facing=35808 pitch=-14006 release seq=218 epoch=1
-t=2541 hunter p1 e1 ack218 (-8393,1190,995) sees[] hp62/65
-t=2550 hunter swing -> applied seq=219 epoch=1 entity=creature:108 facing=36346 pitch=-13056 release seq=220 epoch=1
-t=2551 hunter p1 e1 ack220 (-8392,1190,998) sees[] hp62/65
-t=2560 hunter swing -> applied seq=221 epoch=1 entity=creature:108 facing=36346 pitch=-13056 release seq=222 epoch=1
-t=2561 hunter p1 e1 ack222 (-8394,1190,995) sees[] hp62/65
-t=2570 hunter swing -> applied seq=223 epoch=1 entity=creature:108 facing=3742 pitch=-12599 release seq=224 epoch=1
-t=2571 hunter p1 e1 ack224 (-8404,1190,965) sees[] hp62/65
-t=2580 hunter swing -> applied seq=225 epoch=1 entity=creature:108 facing=3682 pitch=-11974 release seq=226 epoch=1
-t=2581 hunter p1 e1 ack226 (-8404,1190,965) sees[] hp62/65
-t=2590 hunter swing -> applied seq=227 epoch=1 entity=creature:108 facing=3356 pitch=-15000 release seq=228 epoch=1
-t=2591 hunter p1 e1 ack228 (-8397,1190,984) sees[] hp62/65
-t=2600 hunter p1 e1 ack228 (-8390,1190,1005) sees[] hp62/65
-t=2600 hunter swing -> applied seq=229 epoch=1 entity=creature:108 facing=36124 pitch=-11616 release seq=230 epoch=1
-t=2601 hunter p1 e1 ack230 (-8390,1190,1005) sees[] hp62/65
-t=2610 hunter swing -> applied seq=231 epoch=1 entity=creature:108 facing=36124 pitch=-11616 release seq=232 epoch=1
-t=2611 hunter p1 e1 ack232 (-8390,1190,1005) sees[] hp62/65
-t=2620 hunter swing -> applied seq=233 epoch=1 entity=creature:108 facing=36124 pitch=-14217 release seq=234 epoch=1
-t=2621 hunter p1 e1 ack234 (-8395,1190,992) sees[] hp62/65
-t=2630 hunter swing -> applied seq=235 epoch=1 entity=creature:108 facing=4836 pitch=-15000 release seq=236 epoch=1
-t=2631 hunter p1 e1 ack236 (-8399,1190,979) sees[] hp62/65
-t=2640 hunter swing -> applied seq=237 epoch=1 entity=creature:108 facing=3742 pitch=-14427 release seq=238 epoch=1
-t=2641 hunter p1 e1 ack238 (-8400,1190,976) sees[] hp62/65
-t=2650 hunter swing -> applied seq=239 epoch=1 entity=creature:108 facing=3742 pitch=-14427 release seq=240 epoch=1
-t=2651 hunter p1 e1 ack240 (-8399,1190,979) sees[] hp62/65
-t=2660 hunter swing -> applied seq=241 epoch=1 entity=creature:108 facing=36406 pitch=-11381 release seq=242 epoch=1
-t=2661 hunter p1 e1 ack242 (-8388,1190,1009) sees[] hp62/65
-t=2670 hunter swing -> applied seq=243 epoch=1 entity=creature:108 facing=36372 pitch=-10821 release seq=244 epoch=1
-t=2671 hunter p1 e1 ack244 (-8388,1190,1009) sees[] hp62/65
-t=2680 hunter swing -> applied seq=245 epoch=1 entity=creature:108 facing=37130 pitch=-14137 release seq=246 epoch=1
-t=2681 hunter p1 e1 ack246 (-8394,1190,990) sees[] hp62/65
-t=2690 hunter swing -> applied seq=247 epoch=1 entity=creature:108 facing=3969 pitch=-12789 release seq=248 epoch=1
-t=2691 hunter p1 e1 ack248 (-8403,1190,969) sees[] hp62/65
-t=2700 hunter swing -> applied seq=249 epoch=1 entity=creature:108 facing=3969 pitch=-12789 release seq=250 epoch=1
-t=2701 hunter p1 e1 ack250 (-8403,1190,969) sees[] hp62/65
-t=2710 hunter swing -> applied seq=251 epoch=1 entity=creature:108 facing=3356 pitch=-15000 release seq=252 epoch=1
-t=2711 hunter p1 e1 ack252 (-8398,1190,982) sees[] hp62/65
-t=2720 hunter swing -> applied seq=253 epoch=1 entity=creature:108 facing=35808 pitch=-14006 release seq=254 epoch=1
-t=2721 hunter p1 e1 ack254 (-8393,1190,995) sees[] hp62/65
-t=2730 hunter swing -> applied seq=255 epoch=1 entity=creature:108 facing=36346 pitch=-13056 release seq=256 epoch=1
-t=2731 hunter p1 e1 ack256 (-8392,1190,998) sees[] hp62/65
-t=2740 hunter swing -> applied seq=257 epoch=1 entity=creature:108 facing=36346 pitch=-13056 release seq=258 epoch=1
-t=2741 hunter p1 e1 ack258 (-8393,1190,995) sees[] hp62/65
-t=2750 hunter swing -> applied seq=259 epoch=1 entity=creature:108 facing=3742 pitch=-12599 release seq=260 epoch=1
-t=2751 hunter p1 e1 ack260 (-8404,1190,965) sees[] hp62/65
-t=2760 hunter swing -> applied seq=261 epoch=1 entity=creature:108 facing=3682 pitch=-11974 release seq=262 epoch=1
-t=2761 hunter p1 e1 ack262 (-8404,1190,965) sees[] hp62/65
-t=2766 hunter move -> applied seq=263 epoch=1 forward=0 strafe=0 facing=3830
-t=2767 hunter p1 e1 ack263 (-8401,1190,973) sees[] hp62/65
-t=2790 expect hunter loot ok sheet=true creature=108 died_at=2142 copper=1
+t=2143 hunter p1 e1 ack138 (-8430,1190,909) sees[] hp62/65 in_combat events[dealt:creature:108:2,died:creature:108,contact:hunter>creature:108:torso]
+t=2150 hunter swing -> applied seq=139 epoch=1 entity=creature:108 facing=4265 pitch=-6287 release seq=140 epoch=1
+t=2151 hunter p1 e1 ack140 (-8423,1190,924) sees[] hp62/65 in_combat
+t=2160 hunter swing -> applied seq=141 epoch=1 entity=creature:108 facing=4265 pitch=-6287 release seq=142 epoch=1
+t=2161 hunter p1 e1 ack142 (-8423,1190,924) sees[] hp62/65 in_combat
+t=2170 hunter swing -> applied seq=143 epoch=1 entity=creature:108 facing=4302 pitch=-7402 release seq=144 epoch=1
+t=2171 hunter p1 e1 ack144 (-8418,1190,937) sees[] hp62/65 in_combat
+t=2180 hunter swing -> applied seq=145 epoch=1 entity=creature:108 facing=4472 pitch=-9004 release seq=146 epoch=1
+t=2181 hunter p1 e1 ack146 (-8412,1190,950) sees[] hp62/65 in_combat
+t=2190 hunter swing -> applied seq=147 epoch=1 entity=creature:108 facing=4302 pitch=-9499 release seq=148 epoch=1
+t=2191 hunter p1 e1 ack148 (-8411,1190,952) sees[] hp62/65 in_combat
+t=2200 hunter p1 e1 ack148 (-8411,1190,952) sees[] hp62/65 in_combat
+t=2200 hunter swing -> applied seq=149 epoch=1 entity=creature:108 facing=4302 pitch=-9499 release seq=150 epoch=1
+t=2201 hunter p1 e1 ack150 (-8410,1190,955) sees[] hp62/65 in_combat
+t=2210 hunter swing -> applied seq=151 epoch=1 entity=creature:108 facing=3356 pitch=-15000 release seq=152 epoch=1
+t=2211 hunter p1 e1 ack152 (-8397,1190,984) sees[] hp62/65 in_combat
+t=2220 hunter swing -> applied seq=153 epoch=1 entity=creature:108 facing=0 pitch=-15000 release seq=154 epoch=1
+t=2221 hunter p1 e1 ack154 (-8397,1190,984) sees[] hp62/65 in_combat
+t=2230 hunter swing -> applied seq=155 epoch=1 entity=creature:108 facing=32768 pitch=-12617 release seq=156 epoch=1
+t=2231 hunter p1 e1 ack156 (-8397,1190,1004) sees[] hp62/65 in_combat
+t=2240 hunter swing -> applied seq=157 epoch=1 entity=creature:108 facing=32520 pitch=-8550 release seq=158 epoch=1
+t=2241 hunter p1 e1 ack158 (-8398,1190,1026) sees[] hp62/65 in_combat
+t=2250 hunter swing -> applied seq=159 epoch=1 entity=creature:108 facing=32520 pitch=-8550 release seq=160 epoch=1
+t=2251 hunter p1 e1 ack160 (-8398,1190,1026) sees[] hp62/65 in_combat
+t=2260 hunter swing -> applied seq=161 epoch=1 entity=creature:108 facing=32420 pitch=-10248 release seq=162 epoch=1
+t=2261 hunter p1 e1 ack162 (-8398,1190,1013) sees[] hp62/65 in_combat
+t=2270 hunter swing -> applied seq=163 epoch=1 entity=creature:108 facing=32768 pitch=-12821 release seq=164 epoch=1
+t=2271 hunter p1 e1 ack164 (-8397,1190,999) sees[] hp62/65 in_combat
+t=2280 hunter swing -> applied seq=165 epoch=1 entity=creature:108 facing=32768 pitch=-13666 release seq=166 epoch=1
+t=2281 hunter p1 e1 ack166 (-8397,1190,996) sees[] hp62/65 in_combat
+t=2290 hunter swing -> applied seq=167 epoch=1 entity=creature:108 facing=32768 pitch=-13666 release seq=168 epoch=1
+t=2291 hunter p1 e1 ack168 (-8397,1190,993) sees[] hp62/65 in_combat
+t=2300 hunter swing -> applied seq=169 epoch=1 entity=creature:108 facing=0 pitch=-12022 release seq=170 epoch=1
+t=2301 hunter p1 e1 ack170 (-8397,1190,961) sees[] hp62/65 in_combat
+t=2310 hunter swing -> applied seq=171 epoch=1 entity=creature:108 facing=0 pitch=-11456 release seq=172 epoch=1
+t=2311 hunter p1 e1 ack172 (-8397,1190,961) sees[] hp62/65 in_combat
+t=2320 hunter swing -> applied seq=173 epoch=1 entity=creature:108 facing=0 pitch=-15000 release seq=174 epoch=1
+t=2321 hunter p1 e1 ack174 (-8397,1190,981) sees[] hp62/65 in_combat
+t=2330 hunter swing -> applied seq=175 epoch=1 entity=creature:108 facing=32768 pitch=-12217 release seq=176 epoch=1
+t=2331 hunter p1 e1 ack176 (-8397,1190,1003) sees[] hp62/65 in_combat
+t=2340 hunter swing -> applied seq=177 epoch=1 entity=creature:108 facing=32768 pitch=-12217 release seq=178 epoch=1
+t=2341 hunter p1 e1 ack178 (-8397,1190,1003) sees[] hp62/65 in_combat
+t=2350 hunter swing -> applied seq=179 epoch=1 entity=creature:108 facing=32768 pitch=-14774 release seq=180 epoch=1
+t=2351 hunter p1 e1 ack180 (-8397,1190,989) sees[] hp62/65 in_combat
+t=2360 hunter swing -> applied seq=181 epoch=1 entity=creature:108 facing=0 pitch=-14774 release seq=182 epoch=1
+t=2361 hunter p1 e1 ack182 (-8397,1190,975) sees[] hp62/65 in_combat
+t=2370 hunter swing -> applied seq=183 epoch=1 entity=creature:108 facing=0 pitch=-13883 release seq=184 epoch=1
+t=2371 hunter p1 e1 ack184 (-8397,1190,973) sees[] hp62/65 in_combat
+t=2380 hunter swing -> applied seq=185 epoch=1 entity=creature:108 facing=0 pitch=-13883 release seq=186 epoch=1
+t=2381 hunter p1 e1 ack186 (-8397,1190,976) sees[] hp62/65 in_combat
+t=2390 hunter swing -> applied seq=187 epoch=1 entity=creature:108 facing=32768 pitch=-12022 release seq=188 epoch=1
+t=2391 hunter p1 e1 ack188 (-8397,1190,1007) sees[] hp62/65 in_combat
+t=2400 hunter p1 e1 ack188 (-8397,1190,1007) sees[] hp62/65 in_combat
+t=2400 hunter swing -> applied seq=189 epoch=1 entity=creature:108 facing=32768 pitch=-11456 release seq=190 epoch=1
+t=2401 hunter p1 e1 ack190 (-8397,1190,1007) sees[] hp62/65 in_combat
+t=2410 hunter swing -> applied seq=191 epoch=1 entity=creature:108 facing=32768 pitch=-14774 release seq=192 epoch=1
+t=2411 hunter p1 e1 ack192 (-8397,1190,988) sees[] hp62/65 in_combat
+t=2420 hunter swing -> applied seq=193 epoch=1 entity=creature:108 facing=0 pitch=-12217 release seq=194 epoch=1
+t=2421 hunter p1 e1 ack194 (-8397,1190,965) sees[] hp62/65 in_combat
+t=2430 hunter swing -> applied seq=195 epoch=1 entity=creature:108 facing=0 pitch=-12217 release seq=196 epoch=1
+t=2431 hunter p1 e1 ack196 (-8397,1190,965) sees[] hp62/65 in_combat
+t=2440 hunter swing -> applied seq=197 epoch=1 entity=creature:108 facing=0 pitch=-15000 release seq=198 epoch=1
+t=2441 hunter p1 e1 ack198 (-8397,1190,979) sees[] hp62/65 in_combat
+t=2442 hunter p1 e1 ack198 (-8397,1190,981) sees[] hp62/65
+t=2450 hunter swing -> applied seq=199 epoch=1 entity=creature:108 facing=32768 pitch=-14549 release seq=200 epoch=1
+t=2451 hunter p1 e1 ack200 (-8397,1190,993) sees[] hp62/65
+t=2460 hunter swing -> applied seq=201 epoch=1 entity=creature:108 facing=32768 pitch=-13666 release seq=202 epoch=1
+t=2461 hunter p1 e1 ack202 (-8397,1190,996) sees[] hp62/65
+t=2470 hunter swing -> applied seq=203 epoch=1 entity=creature:108 facing=32768 pitch=-13666 release seq=204 epoch=1
+t=2471 hunter p1 e1 ack204 (-8397,1190,993) sees[] hp62/65
+t=2480 hunter swing -> applied seq=205 epoch=1 entity=creature:108 facing=0 pitch=-12022 release seq=206 epoch=1
+t=2481 hunter p1 e1 ack206 (-8397,1190,961) sees[] hp62/65
+t=2490 hunter swing -> applied seq=207 epoch=1 entity=creature:108 facing=0 pitch=-11456 release seq=208 epoch=1
+t=2491 hunter p1 e1 ack208 (-8397,1190,961) sees[] hp62/65
+t=2500 hunter swing -> applied seq=209 epoch=1 entity=creature:108 facing=0 pitch=-15000 release seq=210 epoch=1
+t=2501 hunter p1 e1 ack210 (-8397,1190,981) sees[] hp62/65
+t=2510 hunter swing -> applied seq=211 epoch=1 entity=creature:108 facing=32768 pitch=-12217 release seq=212 epoch=1
+t=2511 hunter p1 e1 ack212 (-8397,1190,1003) sees[] hp62/65
+t=2520 hunter swing -> applied seq=213 epoch=1 entity=creature:108 facing=32768 pitch=-12217 release seq=214 epoch=1
+t=2521 hunter p1 e1 ack214 (-8397,1190,1003) sees[] hp62/65
+t=2530 hunter swing -> applied seq=215 epoch=1 entity=creature:108 facing=32768 pitch=-14774 release seq=216 epoch=1
+t=2531 hunter p1 e1 ack216 (-8397,1190,989) sees[] hp62/65
+t=2540 hunter swing -> applied seq=217 epoch=1 entity=creature:108 facing=0 pitch=-14774 release seq=218 epoch=1
+t=2541 hunter p1 e1 ack218 (-8397,1190,975) sees[] hp62/65
+t=2550 hunter swing -> applied seq=219 epoch=1 entity=creature:108 facing=0 pitch=-13883 release seq=220 epoch=1
+t=2551 hunter p1 e1 ack220 (-8397,1190,973) sees[] hp62/65
+t=2560 hunter swing -> applied seq=221 epoch=1 entity=creature:108 facing=0 pitch=-13883 release seq=222 epoch=1
+t=2561 hunter p1 e1 ack222 (-8397,1190,976) sees[] hp62/65
+t=2570 hunter swing -> applied seq=223 epoch=1 entity=creature:108 facing=32768 pitch=-12022 release seq=224 epoch=1
+t=2571 hunter p1 e1 ack224 (-8397,1190,1007) sees[] hp62/65
+t=2580 hunter swing -> applied seq=225 epoch=1 entity=creature:108 facing=32768 pitch=-11456 release seq=226 epoch=1
+t=2581 hunter p1 e1 ack226 (-8397,1190,1007) sees[] hp62/65
+t=2590 hunter swing -> applied seq=227 epoch=1 entity=creature:108 facing=32768 pitch=-14774 release seq=228 epoch=1
+t=2591 hunter p1 e1 ack228 (-8397,1190,988) sees[] hp62/65
+t=2600 hunter p1 e1 ack228 (-8397,1190,965) sees[] hp62/65
+t=2600 hunter swing -> applied seq=229 epoch=1 entity=creature:108 facing=0 pitch=-12217 release seq=230 epoch=1
+t=2601 hunter p1 e1 ack230 (-8397,1190,965) sees[] hp62/65
+t=2610 hunter swing -> applied seq=231 epoch=1 entity=creature:108 facing=0 pitch=-12217 release seq=232 epoch=1
+t=2611 hunter p1 e1 ack232 (-8397,1190,965) sees[] hp62/65
+t=2620 hunter swing -> applied seq=233 epoch=1 entity=creature:108 facing=0 pitch=-15000 release seq=234 epoch=1
+t=2621 hunter p1 e1 ack234 (-8397,1190,979) sees[] hp62/65
+t=2630 hunter swing -> applied seq=235 epoch=1 entity=creature:108 facing=32768 pitch=-14549 release seq=236 epoch=1
+t=2631 hunter p1 e1 ack236 (-8397,1190,993) sees[] hp62/65
+t=2640 hunter swing -> applied seq=237 epoch=1 entity=creature:108 facing=32768 pitch=-13666 release seq=238 epoch=1
+t=2641 hunter p1 e1 ack238 (-8397,1190,996) sees[] hp62/65
+t=2650 hunter swing -> applied seq=239 epoch=1 entity=creature:108 facing=32768 pitch=-13666 release seq=240 epoch=1
+t=2651 hunter p1 e1 ack240 (-8397,1190,993) sees[] hp62/65
+t=2660 hunter swing -> applied seq=241 epoch=1 entity=creature:108 facing=0 pitch=-12022 release seq=242 epoch=1
+t=2661 hunter p1 e1 ack242 (-8397,1190,961) sees[] hp62/65
+t=2670 hunter swing -> applied seq=243 epoch=1 entity=creature:108 facing=0 pitch=-11456 release seq=244 epoch=1
+t=2671 hunter p1 e1 ack244 (-8397,1190,961) sees[] hp62/65
+t=2680 hunter swing -> applied seq=245 epoch=1 entity=creature:108 facing=0 pitch=-15000 release seq=246 epoch=1
+t=2681 hunter p1 e1 ack246 (-8397,1190,981) sees[] hp62/65
+t=2690 hunter swing -> applied seq=247 epoch=1 entity=creature:108 facing=32768 pitch=-12217 release seq=248 epoch=1
+t=2691 hunter p1 e1 ack248 (-8397,1190,1003) sees[] hp62/65
+t=2700 hunter swing -> applied seq=249 epoch=1 entity=creature:108 facing=32768 pitch=-12217 release seq=250 epoch=1
+t=2701 hunter p1 e1 ack250 (-8397,1190,1003) sees[] hp62/65
+t=2710 hunter swing -> applied seq=251 epoch=1 entity=creature:108 facing=32768 pitch=-14774 release seq=252 epoch=1
+t=2711 hunter p1 e1 ack252 (-8397,1190,989) sees[] hp62/65
+t=2720 hunter swing -> applied seq=253 epoch=1 entity=creature:108 facing=0 pitch=-14774 release seq=254 epoch=1
+t=2721 hunter p1 e1 ack254 (-8397,1190,975) sees[] hp62/65
+t=2730 hunter swing -> applied seq=255 epoch=1 entity=creature:108 facing=0 pitch=-13883 release seq=256 epoch=1
+t=2731 hunter p1 e1 ack256 (-8397,1190,973) sees[] hp62/65
+t=2740 hunter swing -> applied seq=257 epoch=1 entity=creature:108 facing=0 pitch=-13883 release seq=258 epoch=1
+t=2741 hunter p1 e1 ack258 (-8397,1190,976) sees[] hp62/65
+t=2750 hunter swing -> applied seq=259 epoch=1 entity=creature:108 facing=32768 pitch=-12022 release seq=260 epoch=1
+t=2751 hunter p1 e1 ack260 (-8397,1190,1007) sees[] hp62/65
+t=2760 hunter swing -> applied seq=261 epoch=1 entity=creature:108 facing=32768 pitch=-11456 release seq=262 epoch=1
+t=2761 hunter p1 e1 ack262 (-8397,1190,1007) sees[] hp62/65
+t=2766 hunter move -> applied seq=263 epoch=1 forward=0 strafe=0 facing=32768
+t=2767 hunter p1 e1 ack263 (-8397,1190,999) sees[] hp62/65
+t=2790 expect hunter loot ok sheet=true creature=108 died_at=2143 copper=1
 t=2790 expect hunter copper ok copper=0
-t=2790 hunter p1 e1 ack263 (-8389,1190,1005) sees[] hp62/65
-t=2793 hunter loot -> applied seq=264 epoch=1 creature=108 died_at=2140
+t=2790 hunter p1 e1 ack263 (-8397,1190,965) sees[] hp62/65
+t=2793 hunter loot -> applied seq=264 epoch=1 creature=108 died_at=2142
 t=2794 expect hunter event error:invalid_loot creature:108 ok events[error:invalid_loot]
-t=2794 expect hunter loot ok sheet=true creature=108 died_at=2142 copper=1
-t=2794 hunter p1 e1 ack264 (-8389,1190,1005) sees[] hp62/65 events[error:invalid_loot]
-t=2795 hunter loot -> applied seq=265 epoch=1 creature=108 died_at=2142
-t=2795 hunter loot -> applied seq=266 epoch=1 creature=108 died_at=2142
-t=2795 hunter loot -> ignored_stale seq=11 epoch=1 creature=108 died_at=2142
+t=2794 expect hunter loot ok sheet=true creature=108 died_at=2143 copper=1
+t=2794 hunter p1 e1 ack264 (-8397,1190,965) sees[] hp62/65 events[error:invalid_loot]
+t=2795 hunter loot -> applied seq=265 epoch=1 creature=108 died_at=2143
+t=2795 hunter loot -> applied seq=266 epoch=1 creature=108 died_at=2143
+t=2795 hunter loot -> ignored_stale seq=11 epoch=1 creature=108 died_at=2143
 t=2796 expect hunter loot ok sheet=false
 t=2796 expect hunter copper ok copper=1
 t=2796 expect hunter event error:empty_loot creature:108 ok events[error:empty_loot]
 t=2796 expect hunter inventory ok revision=2 sheet=true slot=0 item=1 quantity=5
-t=2796 hunter p1 e1 ack266 (-8389,1190,1005) sees[] hp62/65 events[error:empty_loot]
+t=2796 hunter p1 e1 ack266 (-8397,1190,965) sees[] hp62/65 events[error:empty_loot]
 t=2799 hunter disconnect -> disconnected player=1
 t=2800 hunter p1 offline
 t=2803 hunter reconnect -> resumed player=1 epoch=2 identity=kept
-t=2803 hunter loot -> applied seq=267 epoch=2 creature=108 died_at=2142
+t=2803 hunter loot -> applied seq=267 epoch=2 creature=108 died_at=2143
 t=2804 expect hunter identity ok player=1 epoch=2
 t=2804 expect hunter copper ok copper=1
 t=2804 expect hunter loot ok sheet=false
 t=2804 expect hunter event error:empty_loot creature:108 ok events[error:empty_loot]
-t=2804 hunter p1 e2 ack267 (-8389,1190,1005) sees[] hp64/65 events[error:empty_loot]
-t=2805 hunter loot -> rejected:stale_connection seq=268 epoch=1 creature=108 died_at=2142
-t=2806 hunter p1 e2 ack267 (-8389,1190,1005) sees[] hp64/65
+t=2804 hunter p1 e2 ack267 (-8397,1190,965) sees[] hp64/65 events[error:empty_loot]
+t=2805 hunter loot -> rejected:stale_connection seq=268 epoch=1 creature=108 died_at=2143
+t=2806 hunter p1 e2 ack267 (-8397,1190,965) sees[] hp64/65
 t=2809 hunter loot -> applied seq=269 epoch=2 creature=108 died_at=18446744073709551615
 t=2810 expect hunter event error:invalid_loot creature:108 ok events[error:invalid_loot]
-t=2810 hunter p1 e2 ack269 (-8389,1190,1005) sees[] hp64/65 events[error:invalid_loot]
+t=2810 hunter p1 e2 ack269 (-8397,1190,965) sees[] hp64/65 events[error:invalid_loot]
 t=2812 expect hunter inventory ok revision=2 sheet=true slot=0 item=1 quantity=5
-t=2812 hunter p1 e2 ack269 (-8389,1190,1005) sees[] hp64/65
+t=2812 hunter p1 e2 ack269 (-8397,1190,965) sees[] hp64/65
 t=2816 expect hunter copper ok copper=1
-t=2816 hunter p1 e2 ack269 (-8389,1190,1005) sees[] hp64/65
-t=2817 hunter p1 e2 ack269 (-8389,1190,1005) sees[] hp64/65
+t=2816 hunter p1 e2 ack269 (-8397,1190,965) sees[] hp64/65
+t=2817 hunter p1 e2 ack269 (-8397,1190,965) sees[] hp64/65
 PASS corpse-loot-resume ticks=2817 steps=142 expectations=15 failures=0

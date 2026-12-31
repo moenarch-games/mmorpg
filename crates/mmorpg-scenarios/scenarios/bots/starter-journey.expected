@@ -124,7 +124,7 @@ t=1165 recruit swing -> applied seq=35 epoch=1 entity=creature:3400 facing=49507
 t=1166 recruit p1 e1 ack36 (-447,90,912) sees[] hp33/50 in_combat rage6/100
 t=1175 recruit swing -> applied seq=37 epoch=1 entity=creature:3400 facing=48930 pitch=0 release seq=38 epoch=1
 t=1176 recruit p1 e1 ack38 (-443,90,912) sees[] hp33/50 in_combat rage6/100
-t=1177 recruit p1 e1 ack38 (-444,90,912) sees[] hp33/50 in_combat rage12/100 events[dealt:creature:3400:3,contact:recruit>creature:3400:torso]
+t=1177 recruit p1 e1 ack38 (-444,90,912) sees[] hp33/50 in_combat rage12/100 events[dealt:creature:3400:3,contact:recruit>creature:3400:leg]
 t=1185 recruit swing -> applied seq=39 epoch=1 entity=creature:3400 facing=48425 pitch=0 release seq=40 epoch=1
 t=1186 recruit p1 e1 ack40 (-447,90,912) sees[] hp33/50 in_combat rage12/100
 t=1195 recruit swing -> applied seq=41 epoch=1 entity=creature:3400 facing=48305 pitch=0 release seq=42 epoch=1
@@ -132,12 +132,12 @@ t=1196 recruit p1 e1 ack42 (-444,90,912) sees[] hp33/50 in_combat rage12/100
 t=1200 recruit p1 e1 ack42 (-443,90,912) sees[] hp33/50 in_combat rage12/100
 t=1205 recruit swing -> applied seq=43 epoch=1 entity=creature:3400 facing=48285 pitch=0 release seq=44 epoch=1
 t=1206 recruit p1 e1 ack44 (-444,90,912) sees[] hp33/50 in_combat rage12/100
-t=1212 recruit p1 e1 ack44 (-444,90,912) sees[] hp32/50 in_combat rage12/100 events[taken:creature:3400:1]
+t=1213 recruit p1 e1 ack44 (-444,90,912) sees[] hp32/50 in_combat rage12/100 events[taken:creature:3400:1]
 t=1215 recruit swing -> applied seq=45 epoch=1 entity=creature:3400 facing=48285 pitch=0 release seq=46 epoch=1
 t=1216 recruit p1 e1 ack46 (-444,90,912) sees[] hp32/50 in_combat rage12/100
 t=1225 recruit swing -> applied seq=47 epoch=1 entity=creature:3400 facing=48285 pitch=0 release seq=48 epoch=1
 t=1226 recruit p1 e1 ack48 (-444,90,912) sees[] hp32/50 in_combat rage12/100
-t=1229 recruit p1 e1 ack48 (-444,90,912) sees[] hp32/50 in_combat rage22/100 events[dealt:creature:3400:6,contact:recruit>creature:3400:torso]
+t=1230 recruit p1 e1 ack48 (-444,90,912) sees[] hp32/50 in_combat rage22/100 events[dealt:creature:3400:6,contact:recruit>creature:3400:leg]
 t=1235 recruit swing -> applied seq=49 epoch=1 entity=creature:3400 facing=48285 pitch=0 release seq=50 epoch=1
 t=1236 recruit p1 e1 ack50 (-444,90,912) sees[] hp32/50 in_combat rage22/100
 t=1245 recruit swing -> applied seq=51 epoch=1 entity=creature:3400 facing=48285 pitch=0 release seq=52 epoch=1
@@ -148,12 +148,12 @@ t=1256 recruit p1 e1 ack54 (-444,90,912) sees[] hp32/50 in_combat rage22/100
 t=1265 recruit swing -> applied seq=55 epoch=1 entity=creature:3400 facing=48285 pitch=0 release seq=56 epoch=1
 t=1266 recruit p1 e1 ack56 (-444,90,912) sees[] hp32/50 in_combat rage22/100
 t=1300 recruit p1 e1 ack56 (-444,90,912) sees[] hp32/50 in_combat rage22/100
-t=1333 recruit p1 e1 ack56 (-444,90,912) sees[] hp32/50 in_combat rage28/100 events[dealt:creature:3400:6,contact:recruit>creature:3400:arm]
+t=1329 recruit p1 e1 ack56 (-444,90,912) sees[] hp32/50 in_combat rage28/100 events[dealt:creature:3400:6,contact:recruit>creature:3400:leg]
 t=1350 recruit p1 e1 ack56 (-444,90,912) sees[] hp32/50 in_combat rage28/100
 t=1379 recruit fight -> applied seq=57 epoch=1 input=Ability(1) facing=48285 pitch=0
 t=1380 recruit p1 e1 ack57 (-444,90,912) sees[] hp32/50 in_combat rage3/100
 t=1400 recruit p1 e1 ack57 (-444,90,912) sees[] hp32/50 in_combat rage3/100
-t=1403 recruit p1 e1 ack57 (-444,90,912) sees[] hp32/50 in_combat rage3/100 events[used:recruit:1,quest:101:1=1,dealt:creature:3400:15,contact:recruit>creature:3400:arm]
+t=1402 recruit p1 e1 ack57 (-444,90,912) sees[] hp32/50 in_combat rage3/100 events[used:recruit:1,quest:101:1=1,dealt:creature:3400:15,contact:recruit>creature:3400:arm]
 t=1450 expect recruit quest 101 ok quest=101 active progress=[1, 1, 0]
 t=1450 recruit p1 e1 ack57 (-444,90,912) sees[] hp32/50 in_combat rage3/100
 t=1453 recruit reset_character -> applied seq=58 epoch=1
@@ -185,8 +185,8 @@ t=1639 expect recruit marker npc:72 ok npc=72 marker=none
 t=1639 recruit p1 e1 ack64 (-1731,90,902) sees[] hp32/50 in_combat rage3/100
 t=1650 recruit p1 e1 ack64 (-1731,90,902) sees[] hp32/50 in_combat rage3/100
 t=1700 recruit p1 e1 ack64 (-1731,90,902) sees[] hp32/50 in_combat rage3/100
-t=1702 expect recruit unit bot:recruit out_of_combat within t=1639..=1779 ok L1 hp64% (-1731,90,902) []
-t=1702 recruit p1 e1 ack64 (-1731,90,902) sees[] hp32/50 rage3/100
+t=1701 expect recruit unit bot:recruit out_of_combat within t=1639..=1779 ok L1 hp64% (-1731,90,902) []
+t=1701 recruit p1 e1 ack64 (-1731,90,902) sees[] hp32/50 rage3/100
 t=1750 recruit p1 e1 ack64 (-1731,90,902) sees[] hp32/50 rage3/100
 t=1799 recruit p1 e1 ack64 (-1731,90,902) sees[] hp32/50 rage3/100
 PASS starter-journey ticks=1799 steps=51 expectations=35 failures=0
