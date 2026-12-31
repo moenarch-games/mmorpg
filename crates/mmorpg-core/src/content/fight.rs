@@ -14,7 +14,7 @@
 //! A zone plays by these rules only when its content binds them
 //! ([`crate::ZoneContent::with_fight_rules`]), so they are part of that content's revision.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{LazyLock, Mutex};
 
 use sim_fight::MoveRef;
@@ -130,6 +130,8 @@ pub struct FightRules {
     unsupported: FightKit,
     /// The creatures that fight on a skeleton (#1916), by the name a creature template gives.
     foes: sim_fight::Foes,
+    /// The abilities only light moves name (#2115), in ID order.
+    light: Vec<AbilityId>,
     /// A hash of the files' text.
     fingerprint: u64,
 }
@@ -224,6 +226,12 @@ impl FightRules {
                     })
             })
         })
+    }
+
+    /// Whether a hit by `ability` is a light one (#2115, [`MoveRef::is_light`]): only light moves
+    /// loose it. One that a finisher, a charged tier or a slot names as well is not.
+    pub(crate) fn is_light(&self, ability: AbilityId) -> bool {
+        self.light.binary_search(&ability).is_ok()
     }
 
     /// The foe a creature template names (#1916): its body, attacks and what the zone's AI
@@ -392,6 +400,20 @@ pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
         };
         kits.push(WeaponKits { alone, shielded });
     }
+    let (mut light, mut full) = (BTreeSet::new(), BTreeSet::new());
+    for kit in kits
+        .iter()
+        .flat_map(|one| one.alone.iter().chain(&one.shielded))
+    {
+        for &(named, ability) in &kit.abilities {
+            let set = if named.is_light() {
+                &mut light
+            } else {
+                &mut full
+            };
+            set.insert(ability);
+        }
+    }
     let mut fingerprint = FNV1A;
     for text in [tuning, motions, foes_text].into_iter().chain(
         weapons
@@ -413,6 +435,7 @@ pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
             abilities: Vec::new(),
         },
         foes,
+        light: light.difference(&full).copied().collect(),
         fingerprint,
     })
 }

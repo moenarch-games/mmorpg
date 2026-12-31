@@ -2698,6 +2698,23 @@ impl ZoneSimulation {
         true
     }
 
+    /// Whether `unit` is a heavy foe, which light hits neither interrupt nor throw (#2115).
+    fn shrugs_light_hits(&self, unit: EntityRef) -> bool {
+        matches!(unit, EntityRef::Creature(id)
+            if self.foe_kind(id).is_some_and(|kind| kind.shrugs_light_hits))
+    }
+
+    /// Whether `unit` shrugs off the ability that lands now (#2115): a fighter's light move
+    /// loosed it at a heavy foe.
+    pub(crate) fn shrugs_ability(&self, unit: EntityRef) -> bool {
+        let (Some((EntityRef::Player(_), ability)), Some(rules)) =
+            (self.resolving_ability, self.content.fight_rules())
+        else {
+            return false;
+        };
+        rules.is_light(ability) && self.shrugs_light_hits(unit)
+    }
+
     /// A blow landed on a foe (#1916): it flinches.
     pub(crate) fn foe_hurt(&mut self, creature_id: crate::CreatureId) {
         if let Some(kind) = self.foe_kind(creature_id)

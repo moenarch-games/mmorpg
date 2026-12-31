@@ -738,9 +738,13 @@ impl ZoneSimulation {
                 ..
             } => {
                 if let Some(victim) = target {
+                    // A light move's bash leaves a heavy foe its cast and its place (#2115).
+                    let shrugged = self.shrugs_ability(victim);
                     // The stun's interruption of a player's cast follows the
                     // action graph.
-                    if !matches!(victim, EntityRef::Player(_)) || self.stun_cancels_cast() {
+                    if !shrugged
+                        && (!matches!(victim, EntityRef::Player(_)) || self.stun_cancels_cast())
+                    {
                         let horn = victim == EntityRef::Creature(crate::apprenticeship::SCOUT)
                             && self
                                 .creatures
@@ -758,6 +762,9 @@ impl ZoneSimulation {
                     }
                     // Shield Bash and Gouge leave the target Exposed (#1771).
                     self.combo_hit(player_id, ability, victim, now)?;
+                    if shrugged {
+                        return Ok(());
+                    }
                     let from = self.player_position(player_id)?;
                     self.knock_away(
                         victim,
@@ -1274,6 +1281,10 @@ impl ZoneSimulation {
             if self.is_training_dummy(victim) {
                 continue;
             }
+            // A barrel set off by the blast throws a heavy foe all the same (#2115).
+            if source.is_none() && self.shrugs_ability(victim) {
+                continue;
+            }
             let push = shared_push(knockback, share);
             self.knock_away(
                 victim,
@@ -1388,13 +1399,20 @@ impl ZoneSimulation {
             self.notify(player_id, ZoneEvent::Evade { source, target });
             return Ok(());
         }
-        // A player's cast follows the action graph's stun interruption.
-        if aura.kind() == Some(AuraKind::Stun)
-            && (!matches!(target, EntityRef::Player(_)) || self.stun_cancels_cast())
-        {
-            self.interrupt_cast(target, Some(source), None);
+        let stuns = aura.kind() == Some(AuraKind::Stun);
+        if stuns && self.shrugs_ability(target) {
+            // The heavy foe (#2115) only shows that it was hit, and turns on who did it.
+            if let EntityRef::Creature(creature_id) = target {
+                self.foe_hurt(creature_id);
+            }
+            self.react_to_blow(source, target, false);
+        } else {
+            // A player's cast follows the action graph's stun interruption.
+            if stuns && (!matches!(target, EntityRef::Player(_)) || self.stun_cancels_cast()) {
+                self.interrupt_cast(target, Some(source), None);
+            }
+            self.put_aura(target, aura);
         }
-        self.put_aura(target, aura);
         if self.is_training_dummy(target) {
             return Ok(());
         }

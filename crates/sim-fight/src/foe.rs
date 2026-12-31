@@ -134,6 +134,9 @@ pub struct FoeKind {
     /// Ticks after an attack began before the next may, at least and at most.
     pub cooldown: [u16; 2],
     pub heavy_percent: u8,
+    /// Whether a light hit ([`crate::MoveRef::is_light`]) leaves it its attack and its place
+    /// (#2115). The host, which owns what a hit does, asks.
+    pub shrugs_light_hits: bool,
     /// Degrees a second a humanoid still turns while its motion winds up, until `turn_stops`
     /// ticks before its cut.
     pub windup_turn: f32,
@@ -310,6 +313,7 @@ impl Foes {
                     turn: foe.turn_degrees_per_second,
                     cooldown: [ticks(least, 100), ticks(most, 100)],
                     heavy_percent: foe.heavy_percent.min(100),
+                    shrugs_light_hits: foe.shrugs_light_hits,
                     windup_turn: foe.windup_turn_degrees_per_second,
                     turn_stops: ticks(foe.turn_stops_before_cut_ms, 100),
                     attacks,
