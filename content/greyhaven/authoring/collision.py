@@ -27,6 +27,8 @@ is rerun and its diff reviewed (TECH-008/TECH-009). It writes the following file
   its own frame, which the zone places where its content stands the props: the villages'
   clutter, the market square, the walk-in houses' furniture and the Outpost layout's lamps and
   signposts (`mmorpg_greyhaven::greyhaven_vale::settlement_props`).
+- `kit-props.json` (#2118): the same of the kits whose assets a zone's sites place by name:
+  camps, stockades, dens, veins, finds and old stones (`mmorpg_greyhaven::site`).
 - `structures.json`: the structures no kit declares collision for collide as the convex hulls of
   the objects they draw. The authored fort bundle's objects (`web/public/authored/greyhaven-fort`:
   the Outpost's keep, palisade, towers and gates, Millbrook's barn and windmill, the brook mill,
@@ -50,6 +52,8 @@ Buildings, towers and palisades are sheer.
 Run after `scripts/fetch-bundles.sh`, from anywhere, with the standard library and cargo:
 
     python3 content/greyhaven/authoring/collision.py
+
+or, for the props in their own frames alone, with `--props`.
 
 A terrain candidate's added dressing (#1598) collides the same way, into the candidate's own
 folder instead of the committed files:
@@ -93,6 +97,9 @@ KITS = {
                              'greyhaven-pines-descriptor'),
     'greyhaven-deadwood.kit.': (ROOT / 'web/public/scenery/greyhaven-deadwood.kit',
                                 'greyhaven-deadwood-descriptor'),
+    # Placed only by a zone's sites (`kit_props`).
+    'greyhaven-workings.kit.': (ROOT / 'web/public/kits/greyhaven-workings.kit',
+                                'greyhaven-workings-descriptor'),
 }
 # The procedural models walked as a whole: one hull of all they draw.
 WHOLE = ('Ramp',)
@@ -447,30 +454,50 @@ def settlement_props():
     its own content puts the props: the villages' clutter, the market square and the walk-in
     houses' furniture (`mmorpg_greyhaven::greyhaven_vale::settlement_props`). A paper-thin proxy (a
     rug's) is walked over and collides not at all."""
-    bundle, name = KITS['settlement.props.']
-    kit, digest = descriptor(bundle, name)
-    sources = {name: {'descriptor': digest, 'bundle': release(bundle)}}
-    assets = {entry['key']: entry['collisionProxies'] for entry in entries(kit)
-              if isinstance(entry.get('collisionProxies'), list)}
-    lines = header('settlement-props', sources) + ['"assets":{']
-    for a, (key, proxies) in enumerate(sorted(assets.items())):
+    write_props('settlement-props', ['settlement.props.'])
+
+
+# The kits whose assets a site's data places (#2118): camps and stockades, dens, veins, finds
+# and old stones.
+SITE_KITS = ['greyhaven-workings.kit.', 'discoveries.kit.', 'gatherables.kit.', 'monuments.kit.',
+             'wolf-den.kit.']
+
+
+def kit_props():
+    """The same of the kits in SITE_KITS, for the sites a zone's data describes
+    (`mmorpg_greyhaven::site`). An asset with a `collisionMesh` is that one part."""
+    write_props('kit-props', SITE_KITS)
+
+
+def write_props(generated, prefixes):
+    sources, assets = {}, {}
+    for prefix in prefixes:
+        bundle, name = KITS[prefix]
+        kit, digest = descriptor(bundle, name)
+        sources[name] = {'descriptor': digest, 'bundle': release(bundle)}
+        assets.update((entry['key'], entry) for entry in entries(kit)
+                      if isinstance(entry.get('collisionMesh'), dict)
+                      or isinstance(entry.get('collisionProxies'), list))
+    lines = header(generated, sources) + ['"assets":{']
+    for a, (key, entry) in enumerate(sorted(assets.items())):
+        if isinstance(entry.get('collisionMesh'), dict):
+            solids = [('solid', entry['collisionMesh'])]
+        else:
+            solids = [(proxy.get('name', ''), boxes_mesh([proxy]))
+                      for proxy in entry['collisionProxies'] if proxy.get('tag') == 'solid']
         parts = []
-        for proxy in proxies:
-            if proxy.get('tag') != 'solid':
-                continue
-            mesh = boxes_mesh([proxy])
+        for part, mesh in solids:
             vertices = [[units(c) for c in v] for v in mesh['vertices']]
             if thin(vertices):
                 continue
-            parts.append({'name': proxy.get('name', ''), 'vertices': vertices,
-                          'triangles': mesh['triangles']})
+            parts.append({'name': part, 'vertices': vertices, 'triangles': mesh['triangles']})
         lines.append(f'"{key}":[')
         lines += lines_of(parts)
         lines.append(']' + (',' if a + 1 < len(assets) else ''))
     lines += ['}', '}']
-    path = OUT / 'settlement-props.json'
+    path = OUT / f'{generated}.json'
     path.write_text('\n'.join(lines) + '\n')
-    print(f'{len(assets)} settlement props into {path.relative_to(ROOT)}')
+    print(f'{len(assets)} props into {path.relative_to(ROOT)}')
 
 
 # --- Convex hulls of drawn objects --------------------------------------------------------------
@@ -865,10 +892,15 @@ def main():
     if len(sys.argv) == 3 and sys.argv[1] == '--candidate':
         candidate_dressing(sys.argv[2])
         return
+    if sys.argv[1:] == ['--props']:
+        settlement_props()
+        kit_props()
+        return
     dressing()
     kit_rooms()
     outpost_buildings()
     settlement_props()
+    kit_props()
     structures()
 
 

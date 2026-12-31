@@ -210,7 +210,7 @@ fn template_half_extents(
 }
 
 /// Every template ordered by ID, and the foe each names under the fresh fighting rules (#1916).
-type Parsed = (Vec<CreatureTemplate>, Vec<(CreatureTemplateId, String)>);
+pub(crate) type Parsed = (Vec<CreatureTemplate>, Vec<(CreatureTemplateId, String)>);
 
 fn parse_templates(files: &[(&str, &str)]) -> Result<Parsed, String> {
     let mut ids = BTreeSet::new();
@@ -237,6 +237,12 @@ fn parse_templates(files: &[(&str, &str)]) -> Result<Parsed, String> {
     }
     parsed.sort_by_key(|template| template.id);
     foes.sort();
+    Ok((parsed, foes))
+}
+
+/// Every ID [`templates`] names is one of the parsed `rows`.
+fn check_named(rows: &[CreatureTemplate]) -> Result<(), String> {
+    let ids: BTreeSet<_> = rows.iter().map(|template| template.id).collect();
     let named: BTreeSet<_> = templates::NAMED.iter().copied().collect();
     if named.len() != templates::NAMED.len() {
         return Err("two named creature templates share an ID".to_owned());
@@ -247,7 +253,7 @@ fn parse_templates(files: &[(&str, &str)]) -> Result<Parsed, String> {
             missing.get()
         ));
     }
-    Ok((parsed, foes))
+    Ok(())
 }
 
 fn parse_template(
@@ -303,17 +309,28 @@ fn parse_template(
 
 /// The creature files the loaders read (#1591).
 pub(crate) fn files() -> Vec<File> {
-    File::dir(
-        "greyhaven/creatures",
-        "creatures",
-        &CREATURES,
-        shape::<CreaturesSource>,
-    )
+    files_in("greyhaven/creatures", &CREATURES)
+}
+
+/// A zone's creature files under `dir`, one per family.
+pub(crate) fn files_in(dir: &str, files: &[(&'static str, &'static str)]) -> Vec<File> {
+    File::dir(dir, "creatures", files, shape::<CreaturesSource>)
 }
 
 /// Every creature template of `sources` and its foe, ordered by ID.
 pub(crate) fn load(sources: Sources) -> Result<Parsed, String> {
-    parse_templates(&sources.dir("greyhaven/creatures", &CREATURES))
+    let parsed = load_in(sources, "greyhaven/creatures", &CREATURES)?;
+    check_named(&parsed.0)?;
+    Ok(parsed)
+}
+
+/// Every creature template of a zone's `files` under `dir` and its foe, ordered by ID.
+pub(crate) fn load_in(
+    sources: Sources,
+    dir: &str,
+    files: &[(&'static str, &'static str)],
+) -> Result<Parsed, String> {
+    parse_templates(&sources.dir(dir, files))
 }
 
 #[cfg(test)]

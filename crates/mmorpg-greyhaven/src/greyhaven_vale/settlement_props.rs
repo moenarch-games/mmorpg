@@ -34,11 +34,21 @@ static GENERATED: LazyLock<Generated> = LazyLock::new(|| {
     .expect("committed settlement prop collision is valid")
 });
 
-/// The solid parts of `asset` (`settlement.props.<name>`), in the descriptor's order; none for an
-/// asset the kit does not draw or that has no solid proxy.
+/// The same of the kits whose assets a zone's sites place by name ([`crate::site`], #2118).
+static KIT_PROPS: LazyLock<Generated> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../content/collision/kit-props.json"))
+        .expect("committed kit prop collision is valid")
+});
+
+/// The solid parts of `asset` (`settlement.props.<name>`, or a site kit's), in the descriptor's
+/// order; none for an asset the kit does not draw or that has no solid proxy.
 #[must_use]
 pub fn parts(asset: &str) -> &'static [Part] {
-    GENERATED.assets.get(asset).map_or(&[], Vec::as_slice)
+    GENERATED
+        .assets
+        .get(asset)
+        .or_else(|| KIT_PROPS.assets.get(asset))
+        .map_or(&[], Vec::as_slice)
 }
 
 /// All of `asset`'s parts as one collider `id`, its feet at `origin`, turned by `yaw`; `None` for

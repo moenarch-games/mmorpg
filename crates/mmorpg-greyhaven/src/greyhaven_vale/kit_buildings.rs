@@ -107,6 +107,13 @@ impl Frame {
     }
 }
 
+/// The footprint half extents of the composition `template_name` in its frame, units; `None` for
+/// a name the kit has no composition of.
+#[must_use]
+pub fn half(template_name: &str) -> Option<[i32; 2]> {
+    TEMPLATES.get(template_name).map(|template| template.half)
+}
+
 /// A walk-in composition's parts but its door, each its own mesh with IDs from `first`, in the
 /// composition's order.
 #[must_use]
@@ -190,8 +197,15 @@ pub const fn closed_frame(house: &StaticCollider) -> Frame {
 /// When `id` is a layout house beyond the reserved [`ids::OUTPOST_HOUSE_PARTS`].
 #[must_use]
 pub fn closed(id: u32, frame: Frame) -> Vec<StaticMesh> {
-    let parts = &template(closed_template(id)).parts;
     let first = outside_ids(id).expect("the closed building's outside parts have IDs");
+    closed_as(closed_template(id), frame, id, first)
+}
+
+/// The closed composition `template_name` at `frame` ([`closed`]): one mesh with `id`, then its
+/// at most eight outside parts with IDs from `first`.
+#[must_use]
+pub fn closed_as(template_name: &str, frame: Frame, id: u32, first: u32) -> Vec<StaticMesh> {
+    let parts = &template(template_name).parts;
     std::iter::once(frame.mesh(id, parts.iter().filter(|part| part.part != Role::Outside)))
         .chain(
             parts

@@ -10,7 +10,7 @@ use serde::Deserialize;
 use mmorpg_core::content_sources::{self as sources, File, Sources, shape};
 
 use super::spawns::Facing;
-use mmorpg_core::{WaystoneId, WaystoneSite};
+use mmorpg_core::{WaystoneId, WaystoneSite, ZoneId};
 
 /// The Greyhaven Outpost stone, beside the hub's well.
 pub const GREYHAVEN_OUTPOST: WaystoneId = handle(1);
@@ -53,7 +53,7 @@ struct Stone {
     facing: Facing,
 }
 
-fn parse(source: &str) -> Result<Vec<WaystoneSite>, String> {
+fn parse(source: &str, zone: ZoneId) -> Result<Vec<WaystoneSite>, String> {
     let source: Source = serde_json::from_str(source).map_err(|error| error.to_string())?;
     sources::version(source.version)?;
     let mut sites = Vec::with_capacity(source.stones.len());
@@ -65,13 +65,19 @@ fn parse(source: &str) -> Result<Vec<WaystoneSite>, String> {
         sites.push(WaystoneSite {
             id,
             name: stone.name,
-            zone: super::ZONE,
+            zone,
             stone: stone.stone,
             arrival: stone.arrival,
             facing: stone.facing.yaw()?,
         });
     }
     sites.sort_by_key(|site| site.id);
+    Ok(sites)
+}
+
+/// Greyhaven's stones, with every handle its code refers to.
+fn parse_greyhaven(source: &str) -> Result<Vec<WaystoneSite>, String> {
+    let sites = parse(source, super::ZONE)?;
     for handle in [GREYHAVEN_OUTPOST, BARROWDOWN, FENFORD, WESTMERE_LODGE] {
         if !sites.iter().any(|site| site.id == handle) {
             return Err(format!("stone handle {} is in no row", handle.get()));
@@ -82,12 +88,27 @@ fn parse(source: &str) -> Result<Vec<WaystoneSite>, String> {
 
 /// The file the loader reads (#1591).
 pub(crate) fn files() -> Vec<File> {
-    vec![File::new(PATH, "waystones", SOURCE, shape::<Source>)]
+    vec![file(PATH, SOURCE)]
+}
+
+/// A zone's stones' file at `path`.
+pub(crate) fn file(path: &str, compiled: &'static str) -> File {
+    File::new(path, "waystones", compiled, shape::<Source>)
 }
 
 /// The waystones of `sources`.
 pub(crate) fn load(sources: Sources) -> Result<Vec<WaystoneSite>, String> {
-    parse(sources.text(PATH, SOURCE)).map_err(|error| format!("waystones.json: {error}"))
+    parse_greyhaven(sources.text(PATH, SOURCE)).map_err(|error| format!("waystones.json: {error}"))
+}
+
+/// The stones at `path` standing in `zone`.
+pub(crate) fn load_from(
+    sources: Sources,
+    path: &str,
+    compiled: &'static str,
+    zone: ZoneId,
+) -> Result<Vec<WaystoneSite>, String> {
+    parse(sources.text(path, compiled), zone).map_err(|error| format!("{path}: {error}"))
 }
 
 #[cfg(test)]
@@ -111,7 +132,7 @@ mod tests {
     fn the_stones_load_and_every_handle_resolves() {
         assert_eq!(sites().len(), 4);
         let without_fenford = SOURCE.replacen("\"id\": 5,", "\"id\": 7,", 1);
-        let error = parse(&without_fenford).err().unwrap();
+        let error = parse_greyhaven(&without_fenford).err().unwrap();
         assert!(error.contains("handle 5"), "{error}");
     }
 }
