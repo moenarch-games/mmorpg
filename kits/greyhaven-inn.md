@@ -92,7 +92,7 @@ These boxes are inputs for mmorpg's authoritative physics colliders. The game st
 
 ## Release
 
-The models in `web/public/kits/greyhaven.inn` are still the first build of 2026-11. The recipe has been reworked since ([#970](https://github.com/moritzbrantner/asset-tooling/issues/970)): simple meshes with baked maps, under the same keys, footprint and collision boxes. Building the kit replaces the old inn with that one, so look at it in both clients before committing it.
+The models are committed in `web/public/kits/greyhaven.inn`. They are the reworked build of [#970](https://github.com/moritzbrantner/asset-tooling/issues/970), in the game since 2026-12-31. After a change to the roof or the ceiling, run `python3 content/greyhaven/authoring/collision.py`: the solid roof is made from them.
 
 The bundle ships KTX2 textures (`KHR_texture_basisu`), so a consumer needs a transcoder. It reads each part with `readAssetBundleGltf(dir, manifest, "greyhaven.inn.<part>", "default")` and the descriptor with `readAssetBundleAttachment(dir, manifest, "greyhaven.inn.shell", "default", "inn-descriptor")`.
 

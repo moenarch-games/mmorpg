@@ -1264,7 +1264,7 @@ fn detail_map(key: &str, textures: &mut TextureSet) -> Option<usize> {
 /// convention of asset-tooling's levels baked from full detail, asset-tooling #1024): RGB the
 /// mesh's local normal, read through the instance's normal matrix without tangents
 /// (render-engine #329), rather than glTF's tangent space.
-fn object_space_normals(material: &gltf::Material<'_>) -> bool {
+pub(crate) fn object_space_normals(material: &gltf::Material<'_>) -> bool {
     material
         .extras()
         .as_ref()
