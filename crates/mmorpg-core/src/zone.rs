@@ -485,6 +485,9 @@ pub struct ZoneTickWork {
     /// Bodies placed near a cutting fighter for those samples to be tested against (#1904):
     /// each attackable unit in reach once per cutting fighter.
     pub fight_cut_bodies: usize,
+    /// Blows accepted to land together at the end of the tick's combat (#1912): a unit once per
+    /// cut that touched it, an ability that strikes at once, a foe's blow.
+    pub fight_blows_accepted: usize,
     /// Foes whose attack side ticked (#1916): each creature fighting on a skeleton with an
     /// attack, a crouch or a flinch running, once; a foe at rest is not visited.
     pub foe_attacks_ticked: usize,
@@ -534,6 +537,8 @@ pub struct ZoneSimulation {
     /// The lines each foe's weapon swept this tick (#1916); never canonical.
     pub(crate) foe_frames: crate::fight::FoeFrames,
     pub(crate) fight_credit: Option<crate::fight::FightCredit>,
+    /// The blows of this tick under the fresh rules (#1912). Never canonical.
+    pub(crate) exchange: crate::fight::Exchange,
     pub(crate) next_projectile: u32,
     /// Forced moves in progress and the immunity after them (#287).
     pub(crate) forced: BTreeMap<EntityRef, crate::ForcedState>,
@@ -782,6 +787,7 @@ impl ZoneSimulation {
             fight_frames: crate::fight::FightFrames::new(),
             foe_frames: crate::fight::FoeFrames::new(),
             fight_credit: None,
+            exchange: crate::fight::Exchange::default(),
             next_projectile: 1,
             forced: BTreeMap::new(),
             reactions: BTreeMap::new(),
@@ -1415,7 +1421,11 @@ impl ZoneSimulation {
         } else {
             self.advance_player_casts(now)?;
         }
+        // A creature's special lands as its cast ends, and counts as its attack of this tick
+        // (#1912).
+        self.open_exchange(true);
         self.advance_creature_casts()?;
+        self.open_exchange(false);
         if !fighting {
             // Timed arena swings clash, parry and sweep before projectiles fly (#679).
             self.advance_swings(now)?;
@@ -1423,8 +1433,11 @@ impl ZoneSimulation {
         }
         self.advance_projectiles(now)?;
         self.advance_auras(now)?;
+        // Under the fresh rules the tick's blows land together, after the last of them was
+        // accepted (#1912).
+        self.open_exchange(true);
         self.resolve_combat(now)?;
-        Ok(())
+        self.settle_exchange(now)
     }
 
     /// Step 3: horizontal controller velocity from intent, vertical velocity

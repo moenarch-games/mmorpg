@@ -699,6 +699,9 @@ enum Happening {
         surface: Surface,
         critical: bool,
     },
+    /// Two units struck each other at once (#1912): a flash and sparks between them, over what
+    /// their two hits show.
+    MutualImpact,
     /// The blade glints while its follow-up is open.
     Glint,
 }
@@ -721,7 +724,7 @@ impl Happening {
             Self::Rise(_) => 1.1,
             Self::Shout | Self::Quicken => 0.8,
             Self::Hit { .. } => 0.16,
-            Self::Glint => 0.3,
+            Self::Glint | Self::MutualImpact => 0.3,
         }
     }
 }
@@ -1118,6 +1121,16 @@ impl SpellFx {
                         landed.shown([to.feet[0], to.centre, to.feet[2]])
                     });
                     self.hit(surface(target), critical, at, yaw, now);
+                }
+                ZoneEvent::MutualImpact { source, target } => {
+                    if let (Some(a), Some(b)) = (anchors.get(&source), anchors.get(&target)) {
+                        let between = [
+                            f64::midpoint(a.feet[0], b.feet[0]),
+                            f64::midpoint(a.centre, b.centre) + CHEST,
+                            f64::midpoint(a.feet[2], b.feet[2]),
+                        ];
+                        self.cue(Happening::MutualImpact, between, a.yaw, now);
+                    }
                 }
                 ZoneEvent::Healed {
                     target,
@@ -1768,6 +1781,14 @@ fn draw(stage: &mut Stage, cue: &Cue, age: f64) {
         Happening::Hit { surface, critical } => {
             if first {
                 struck(stage, surface, critical, at, yaw);
+            }
+        }
+        Happening::MutualImpact => {
+            if first {
+                // One blow gives a flash or sparks of its body; this gives a star and a shower.
+                stage.emit(Kind::HitFlash, 1, at);
+                stage.emit(Kind::WarnGlint, 1, at);
+                stage.emit(Kind::MetalSpark, 24, at);
             }
         }
         Happening::Glint => {

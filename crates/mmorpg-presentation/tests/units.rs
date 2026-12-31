@@ -1266,6 +1266,36 @@ fn a_blow_bursts_on_the_body_where_the_blade_landed() {
     assert!(later.bursts.is_empty() && later.glow.indices.is_empty());
 }
 
+/// Two that struck each other at once (#1912): a star and sparks halfway between them, once.
+#[test]
+fn a_mutual_impact_flashes_between_the_two() {
+    let mut scene = scene();
+    scene.presenter.push(&scene.snapshot, 0.);
+    frame(&mut scene, 0.);
+    let viewer = EntityRef::Player(1);
+    let place = |scene: &Scene, unit: EntityRef| {
+        let mut records = scene.snapshot.entities.iter();
+        scene
+            .presenter
+            .rendered(records.find(|e| e.entity() == unit).unwrap().position)
+    };
+    let (me, wolf) = (place(&scene, viewer), place(&scene, scene.wolf));
+    let event = ZoneEvent::MutualImpact {
+        source: viewer,
+        target: scene.wolf,
+    };
+    let traded = step(&mut scene, vec![event], 1.);
+    let between = [
+        f32::midpoint(me[0], wolf[0]),
+        0.,
+        f32::midpoint(me[2], wolf[2]),
+    ];
+    assert_eq!(spawned(&traded, Particle::WarnGlint, between, 0.2), 1);
+    assert!(spawned(&traded, Particle::MetalSpark, between, 0.2) > 0);
+    let later = frame(&mut scene, 1.1);
+    assert_eq!(spawned(&later, Particle::WarnGlint, between, 0.2), 0);
+}
+
 #[test]
 fn the_open_window_after_a_cleave_glints() {
     let mut scene = scene();

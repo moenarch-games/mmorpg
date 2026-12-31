@@ -178,7 +178,7 @@ The events are the viewer's feedback from the tick the snapshot describes (see [
 
 | Offset | Width | Field |
 | --- | --- | --- |
-| 0 | 1 | Kind: 1 damage dealt, 2 damage taken, 3 miss, 4 died, 5 evade, 6 error, 7 cast started, 8 ability used, 9 healed, 10 aura applied, 11 aura removed, 12 interrupted, 13 absorbed, 14 quest progress, 15 quest completed, 16 ordinary attack performed, 17 neutral damage observed, 18 strike swept, 19 blocked, 20 guard broken, 21 lost interest, 22 raid notice, 23 trap hit, 24 swing began, 25 clashed, 26 strike began, 27 creature attack began, 28 strike rewarded |
+| 0 | 1 | Kind: 1 damage dealt, 2 damage taken, 3 miss, 4 died, 5 evade, 6 error, 7 cast started, 8 ability used, 9 healed, 10 aura applied, 11 aura removed, 12 interrupted, 13 absorbed, 14 quest progress, 15 quest completed, 16 ordinary attack performed, 17 neutral damage observed, 18 strike swept, 19 blocked, 20 guard broken, 21 lost interest, 22 raid notice, 23 trap hit, 24 swing began, 25 clashed, 26 strike began, 27 creature attack began, 28 strike rewarded, 30 [strike contact](#strike-contacts-1817), 31 [mutual impact](#mutual-impacts-1912) |
 | 1 | 4 | Flags (`u32`, #882): bit 0 critical, allowed only for damage; for kinds 7–12 the ability ID instead (a catalog ability); for kinds 14 and 15 the quest ID (never 0); for trap hits the trap ID; for kinds 19 and 20 the guard lane's height code; otherwise 0 |
 | 5 | 5 | Source (entity reference) |
 | 10 | 5 | Target (entity reference) |
@@ -1115,6 +1115,10 @@ A fighter fights with the weapon it has equipped (Atlas 5.2.i1908), so the weapo
 ### Foes on the skeleton (#1916)
 
 The demo's enemies fight on their skeletons under the fresh rules (Atlas 5.2.i1916), and a foe's attack in progress is canonical creature state, so a replay continues mid-swing. A canonical snapshot now closes, after the fighters and their shots' tokens, with the foes not at rest (`mmorpg-protocol/src/fighters.rs` lists every field): a count (`u16`), then per creature in ID order its ID (`u32`), its flags (alive, stunned), its crouch, stretch, stride phase and stride share (`f32` each), its flinch and the ticks since its death, and its attack in progress: which of its foe's attacks, its tick, the pose it began from, the unit it struck and where its ring lies. A foe of a creature the zone's content names no foe for, or one beside a beast's pending attack of the earlier rules, is refused when the zone restores the snapshot. Commands, projections and the character record are unchanged. The canonical layout changed, so `PREVIOUS_LAYOUTS` reads protocol `6efc39`'s checkpoints (fixture `fixtures/persistence/greyhaven-6efc39/`, recorded on that layout): they hold no foe, and every creature stands at rest as one.
+
+### Mutual impacts (#1912)
+
+Under the fresh rules two units whose attacks reach each other in the same tick both land their blows (Atlas 5.2.i1912), and the zone tells that once per pair and tick as a `MutualImpact` event (kind 31, to both parties and to observers who see both): `source` and `target` are the two units, the lower entity reference first; flags and amount are 0. It accompanies the two hits' own damage events and changes nothing by itself. The presentation observation fixture carries one, so the protocol ID changed; `PREVIOUS_LAYOUTS` names the ID before (`d1942c`) with the current canonical layout.
 
 ### Strike contacts (#1817)
 
