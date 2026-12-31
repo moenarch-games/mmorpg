@@ -795,9 +795,11 @@ impl Fall {
         let floor = (scene.ground)(middle[0], middle[1]);
         let [wx, wz] = scene.wind.direction;
         // The kit's wind blows along +X.
-        let model = [
-            wx, 0., wz, 0., 0., 1., 0., 0., -wz, 0., wx, 0., middle[0], floor, middle[1], 1.,
-        ];
+        let blown = |[x, z]: [f32; 2], floor: f32| {
+            [
+                wx, 0., wz, 0., 0., 1., 0., 0., -wz, 0., wx, 0., x, floor, z, 1.,
+            ]
+        };
         let open = scene.interior < 0.5;
         let strike = Strike::at(scene.seconds, weather).filter(|_| open);
         for (index, layer) in kit.layers.iter().enumerate() {
@@ -842,7 +844,14 @@ impl Fall {
             match layer.anchor {
                 Anchor::View => orders.push(Order::Place {
                     layer: index,
-                    model,
+                    model: match ahead(&layer.emitter, scene) {
+                        Some(place) => {
+                            let near = (scene.ground)(scene.eye[0], scene.eye[2]);
+                            let far = (scene.ground)(place[0], place[1]);
+                            blown(place, (near + far) / 2.)
+                        }
+                        None => blown(middle, floor),
+                    },
                 }),
                 Anchor::Ground => {
                     let Some((rate, reach)) = layer.ground else {
@@ -895,6 +904,31 @@ impl Fall {
         }
         orders
     }
+}
+
+/// How far from the lens the nearest drop falls, metres: a nearer one is a bar across the fight.
+const LENS_METRES: f32 = 1.5;
+
+/// The middle (x, z) of what falls fast, wholly in front of the camera, however the wind blows it;
+/// `None` for what lives longer than the camera takes to turn, and for a view straight down.
+fn ahead(emitter: &Emitter, scene: &Scene<'_>) -> Option<[f32; 2]> {
+    let (Origin::Box([_, half]), Motion::Between([_, fastest])) = (emitter.origin, emitter.motion)
+    else {
+        return None;
+    };
+    let life = emitter.lifetime[1];
+    let [x, z] = [0, 2].map(|axis| scene.target[axis] - scene.eye[axis]);
+    let length = x.hypot(z);
+    if life > 1. || length < 0.1 {
+        return None;
+    }
+    let [x, z] = [x / length, z / length];
+    let [wx, wz] = scene.wind.direction;
+    let (along, across) = (x * wx + z * wz, z * wx - x * wz);
+    let reach = half[0] * along.abs() + half[2] * across.abs();
+    let towards_lens = (-along * fastest[0]).max(0.) * life;
+    let metres = reach + towards_lens + LENS_METRES;
+    Some([scene.eye[0] + x * metres, scene.eye[2] + z * metres])
 }
 
 /// A patch laid on the land at `at` (x, z), along its slope; `None` on a cliff.
@@ -1119,6 +1153,40 @@ mod tests {
         let y = model[13] + 1.5 * model[1] + 1.5 * model[9];
         assert!((y - slope(5.5, 9.5)).abs() < 1e-4);
         assert!(on_ground([0., 0.], &|x, _| 10. * x).is_none());
+    }
+
+    #[test]
+    fn no_drop_falls_through_the_lens() {
+        let rain = Emitter {
+            origin: Origin::Box([[-14., 0., -14.], [14., 11., 14.]]),
+            motion: Motion::Between([[4., -10., -1.], [6., -8., 1.]]),
+            lifetime: [0.6, 0.6],
+            ..Emitter::default()
+        };
+        for turn in 0..16 {
+            let (sin, cos) = (turn as f32 * std::f32::consts::TAU / 16.).sin_cos();
+            let mut scene = scene(0.);
+            scene.target = [scene.eye[0] + cos * 8., 2., scene.eye[2] + sin * 8.];
+            let [x, z] = ahead(&rain, &scene).unwrap();
+            let [wx, wz] = scene.wind.direction;
+            // Every corner, where a drop starts and where the wind has carried it.
+            for (u, v, seconds) in [-14., 14.]
+                .into_iter()
+                .flat_map(|u| [-14., 14.].map(|v| (u, v)))
+                .flat_map(|(u, v)| [0., 0.6].map(|seconds| (u, v, seconds)))
+            {
+                let u: f32 = u + 6. * seconds;
+                let corner = [x + u * wx - v * wz, z + u * wz + v * wx];
+                let depth = (corner[0] - scene.eye[0]) * cos + (corner[1] - scene.eye[2]) * sin;
+                assert!(depth > LENS_METRES - 0.01, "turn {turn}: {depth}");
+            }
+        }
+        // Fog lives longer than a turn takes, and stays round the viewer.
+        let fog = Emitter {
+            lifetime: [6., 9.],
+            ..rain
+        };
+        assert!(ahead(&fog, &scene(0.)).is_none());
     }
 
     #[test]

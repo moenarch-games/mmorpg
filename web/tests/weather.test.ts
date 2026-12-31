@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
-import { WeatherEffects, type WeatherFallSource, type WeatherView } from "../src/world/weather";
+import { farPlane } from "../src/world/lighting";
+import { WeatherEffects,type WeatherFallSource, type WeatherView } from "../src/world/weather";
 
 /** One layer of rain as `mmorpg-wasm`'s `WeatherFall` describes it. */
 const RAIN = {
@@ -64,6 +65,20 @@ describe("weather on WebGL 2 (#1306)", () => {
     effects.update(view([]), 1 / 60, 1);
     expect(effects.work.emitters).toBe(0);
     expect(effects.root.children).toEqual([effects.sky.mesh]);
+  });
+
+  test("the closed sky reaches almost as far as the camera sees", () => {
+    const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 1400);
+    camera.far = 2000;
+    expect(farPlane(camera)).toBeCloseTo(1400, 0);
+    const { sky } = new WeatherEffects(async () => fall(), () => new THREE.Texture());
+    const grey = [0.2, 0.2, 0.2];
+    sky.set({ zenith: grey, horizon: grey, cover: 1 }, new THREE.Vector3(3, 2, 1), farPlane(camera));
+    expect(sky.mesh.visible).toBe(true);
+    expect(sky.mesh.scale.x).toBeCloseTo(1330, 0);
+    expect(sky.mesh.position.toArray()).toEqual([3, 2, 1]);
+    sky.set(null);
+    expect(sky.mesh.visible).toBe(false);
   });
 
   test("reduced motion drops what falls at once", async () => {

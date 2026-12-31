@@ -599,7 +599,7 @@ export class GreyhavenLighting {
       return;
     }
     this.#skySupported ??= renderer.extensions.has("OES_texture_float_linear") && renderer.extensions.has("EXT_color_buffer_float");
-    this.#configure(lighting, dayCycle, this.#frame, camera.position, camera.far);
+    this.#configure(lighting, dayCycle, this.#frame, camera.position, farPlane(camera));
     this.#configuredFor = null;
     onceAcrossPasses(scene, () => profileRenderPasses(renderer, scene, camera, lighting.sky !== null, () => lighting.render(renderer, scene, camera)));
   }
@@ -626,7 +626,7 @@ export class GreyhavenLighting {
     }
     this.#skySupported ??= renderer.extensions.has("OES_texture_float_linear") && renderer.extensions.has("EXT_color_buffer_float");
     const eye = camera.position.clone();
-    this.#configure(lighting, dayCycle, frame, eye, camera.far);
+    this.#configure(lighting, dayCycle, frame, eye, farPlane(camera));
     const steps = lighting.prepareSteps(renderer, scene, camera);
     this.#configuredFor = steps;
     // Enter World has no turntable to keep smooth: the next step goes in the next task.
@@ -634,7 +634,7 @@ export class GreyhavenLighting {
     const step = (budget: number): boolean => {
       // A frame drawn since (the turntable) configured the lighting for itself.
       if (this.#configuredFor !== steps) {
-        this.#configure(lighting, dayCycle, frame, eye, camera.far);
+        this.#configure(lighting, dayCycle, frame, eye, farPlane(camera));
         this.#configuredFor = steps;
       }
       const done = links ? links.hold(() => steps.step(budget)) : steps.step(budget);
@@ -757,6 +757,11 @@ function skeletonUpdateOnce(this: THREE.Skeleton): void {
   }
   skeletonUpdates += 1;
   skeletonUpdate.call(this);
+}
+
+/** How far `camera` sees, metres, by its projection: the renderer's camera is given its matrices alone, not `far`. */
+export function farPlane({ projectionMatrix: { elements } }: THREE.PerspectiveCamera): number {
+  return elements[14]! / (elements[10]! + 1);
 }
 
 /** The scene's world matrices, already current for the frame's passes. */
