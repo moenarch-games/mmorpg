@@ -1,7 +1,7 @@
 //! Player-facing readout of the zone's practice journal and its hit-geometry overlay.
 use mmorpg_core::training::Outcome;
 use mmorpg_core::{
-    AbilityId, EntityKind, EntityRef, TICK_HZ, ZoneContent, ZoneSnapshot, ability_by_id,
+    AbilityId, EntityKind, EntityRef, FightInput, TICK_HZ, ZoneContent, ZoneSnapshot, ability_by_id,
 };
 use serde::Serialize;
 
@@ -292,6 +292,14 @@ impl Practice {
         };
         let local = range.target().is_some() || !reserves_regular_combat(self.host_target);
         let consume = match command {
+            // The aim is for whichever of the two is fighting (#2098).
+            C::Fight {
+                input: FightInput::Aim,
+                ..
+            } => {
+                range.submit(command)?;
+                return Ok(false);
+            }
             C::Fight { input, .. } => local && range.exercise_input(input),
             C::Training(_) => true,
             C::SelectTarget(Some(target)) if dummy_target(target) => true,

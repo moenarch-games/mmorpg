@@ -23,7 +23,7 @@ function intent(state: LootState) {
 
 test("four-slot loot follows the death claim across ally selections", () => {
   const state = new LootState();
-  const fight = { weapon: null, shield: false, chain: 0, charge: 0, opening: 0, ring: null };
+  const fight = { weapon: null, shield: false, chain: 0, charge: 0, opening: 0, ring: null, aiming: false };
   const viewer = { ...HEALTHY_VIEWER, fight };
   state.update(pageView({ ...projection(), viewer }));
   const queued = intent(state);

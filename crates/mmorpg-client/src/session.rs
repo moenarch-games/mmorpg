@@ -119,8 +119,9 @@ impl FightEdges {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PlayerInput {
     pub fight: FightEdges,
-    /// Local prediction only. The outbox sends no command for a moving preview.
-    pub placement_aim: Option<FightAim>,
+    /// Where the reticle points while the player fights (`outbox::keeps_aim`): sent with the
+    /// movement, and what a held placement's predicted ring follows.
+    pub aim: Option<FightAim>,
     pub forward: i8,
     pub strafe: i8,
     pub facing: u16,
@@ -302,6 +303,7 @@ const fn movement_input(input: PlayerInput) -> MovementInput {
         forward: input.forward,
         strafe: input.strafe,
         facing: input.facing,
+        aim: input.aim,
         jumps: input.jumps,
         rolls: input.rolls,
         rise: input.rise,
@@ -731,7 +733,7 @@ async fn run_connected_session(
                 Err(_) => { session.release_character().await?; return Ok(()); },
             },
             _ = prediction_clock.tick() => {
-                session.step_prediction(input.borrow().placement_aim)?;
+                session.step_prediction(input.borrow().aim)?;
                 None
             },
             snapshot = session.receive_snapshot() => match snapshot {
@@ -904,6 +906,45 @@ mod tests {
         outbox.resume(input);
         let (edges, handled) = outbox.changes(input, now).fight;
         assert_eq!(edges.since(handled).count(), 0);
+    }
+
+    /// The button stays down while the window publishes where the reticle is each frame (#2098):
+    /// the session sends that aim beside the movement, at most once per tick, and the heartbeat
+    /// repeats the last one.
+    #[test]
+    fn a_held_attack_keeps_the_aim_current_beside_the_movement() {
+        let mut now = Instant::now();
+        let mut input = PlayerInput::default();
+        let mut outbox = sent(input, now);
+        let aims = |outgoing: Outgoing| {
+            outgoing
+                .movement
+                .commands()
+                .filter_map(|command| match command {
+                    ZoneCommand::Fight {
+                        input: FightInput::Aim,
+                        aim,
+                    } => Some(aim.yaw),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let at = |yaw| FightAim { yaw, pitch: -100 };
+        input.fight.push(FightInput::Basic, at(0));
+        for frame in 1..=6 {
+            now += TICK / 2 + Duration::from_micros(10);
+            input.aim = Some(at(frame * 100));
+            let expected = if frame % 2 == 1 {
+                vec![frame * 100]
+            } else {
+                vec![]
+            };
+            assert_eq!(aims(outbox.changes(input, now)), expected, "frame {frame}");
+        }
+        assert_eq!(aims(outbox.heartbeat(input, now)), [600]);
+        // The fight is over: the movement goes on alone.
+        input.aim = None;
+        assert_eq!(aims(outbox.heartbeat(input, now + TICK)), [0_u16; 0]);
     }
 
     /// An outbox that has already sent `input` at `now`.

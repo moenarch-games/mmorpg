@@ -40,7 +40,7 @@ fn sample(content: &ZoneContent) -> ([usize; 2], [usize; 2], usize) {
     let (mut indexed, mut linear) = ([0, 0], [0, 0]);
     for z in (area[2]..=area[3]).step_by(1_003) {
         for x in (area[0]..=area[1]).step_by(1_003) {
-            let ((near, near_bounds), (all, all_bounds)) = content.waters_over_counted(x, z);
+            let [(near, near_bounds), (all, all_bounds)] = content.waters_over_counted(x, z);
             indexed = [
                 indexed[0].max(near_bounds),
                 indexed[1].max(footprints(near, x, z)),

@@ -37,9 +37,9 @@
 //! **A tick** ([`ZoneSimulation::advance_fight`]), after the tick's commands were taken in and
 //! before the bodies move: the fighter gets this tick's presses (the fight command's, and a
 //! pressed roll or jump as a request) and the facts only the zone knows; its steering turns the
-//! facing toward the aim and scales this tick's walk ([`ZoneSimulation::fight_walk`]); its events
-//! are answered: a move that began faces the aim, spends the bar and starts its cooldown, a
-//! granted roll or jump starts through the zone's own movement. Once every fighter ticked, each
+//! facing toward the aim, or toward its walking heading while it fights nothing (#2098), and
+//! scales this tick's walk ([`ZoneSimulation::fight_walk`]); its events are answered: a move that
+//! began faces the aim, spends the bar and starts its cooldown, a granted roll or jump starts through the zone's own movement. Once every fighter ticked, each
 //! cut finds what the limb's lines touch and each release looses its move's ability.
 //!
 //! **Blows of one tick land together** ([`exchange`], #1912): what a cut, a foe's blow or an
@@ -178,11 +178,14 @@ pub enum FightInput {
     /// A placed class slot pressed, `0..SLOTS`: its ring is held, and the fighter slows, until
     /// [`Self::Ability`] casts it or [`Self::Cancel`] calls it off.
     Place(u8),
+    /// Nothing pressed: the reticle moved while the player fights (#2098), so a move under way
+    /// or to come begins and looses where it points now.
+    Aim,
 }
 
 impl FightInput {
     /// Wire code: 0 basic, 1 hold, 2 release, 3 cancel, 4–7 a slot's use, 8 basic let go,
-    /// 9–12 a placed slot's press.
+    /// 9–12 a placed slot's press, 13 the aim alone.
     #[must_use]
     pub const fn code(self) -> u8 {
         match self {
@@ -193,6 +196,7 @@ impl FightInput {
             Self::Ability(slot) => 4 + slot,
             Self::BasicUp => 8,
             Self::Place(slot) => 9 + slot,
+            Self::Aim => 13,
         }
     }
 
@@ -206,6 +210,7 @@ impl FightInput {
             2 => Some(Self::Release),
             3 => Some(Self::Cancel),
             8 => Some(Self::BasicUp),
+            13 => Some(Self::Aim),
             slot if slot >= 4 && slot < 4 + SLOT_CODES => Some(Self::Ability(slot - 4)),
             slot if slot >= 9 && slot < 9 + SLOT_CODES => Some(Self::Place(slot - 9)),
             _ => None,
@@ -217,12 +222,14 @@ impl FightInput {
     pub const fn is_valid(self) -> bool {
         match self {
             Self::Ability(slot) | Self::Place(slot) => (slot as usize) < SLOTS,
-            Self::Basic | Self::BasicUp | Self::Hold | Self::Release | Self::Cancel => true,
+            Self::Basic | Self::BasicUp | Self::Hold | Self::Release | Self::Cancel | Self::Aim => {
+                true
+            }
         }
     }
 
     /// Whether the input asks for a move to begin, which hands without a fight weapon cannot
-    /// (#1908): a press, not a let-go or a calling off.
+    /// (#1908): a press, not a let-go, a calling off or an aim.
     pub(crate) const fn begins(self) -> bool {
         matches!(
             self,
@@ -239,8 +246,11 @@ pub struct FightState {
     /// struck, the chain, the charge, a held ring, the press that waits, the uses whose shots
     /// still fly, and what its pose shows of the body.
     pub fighter: sim_fight::Fighter,
-    /// Where the fighter looks: the last aim a command gave. The body turns toward its heading
-    /// as fast as the fighter allows. `None` until the first command: it looks where it faces.
+    /// The heading the movement keys walk from: the last movement command's facing. `None` until
+    /// the first: it is where the body faces.
+    pub heading: Option<u16>,
+    /// Where the reticle points, as the fight commands say, while the fighter reads it
+    /// ([`sim_fight::Fighter::aiming`], #2098). `None` otherwise: it looks along its heading.
     pub aim: Option<FightAim>,
 }
 
@@ -295,10 +305,16 @@ impl FightState {
                 .is_none_or(|aim| aim.pitch.unsigned_abs() <= MAX_AIM_PITCH.unsigned_abs())
     }
 
-    /// Where the fighter looks, for a body facing `facing`.
+    /// The heading the keys are measured from, for a body facing `facing`.
+    fn walks(&self, facing: u16) -> u16 {
+        self.heading.unwrap_or(facing)
+    }
+
+    /// Where the fighter looks, for a body facing `facing`: along its aim, else its heading. Its
+    /// moves begin and loose there, and its body turns there as fast as it allows.
     fn look(&self, facing: u16) -> FightAim {
         self.aim.unwrap_or(FightAim {
-            yaw: facing,
+            yaw: self.walks(facing),
             pitch: 0,
         })
     }
@@ -333,8 +349,8 @@ pub(crate) struct FightCredit {
 /// How a fighter's steering scales this tick's walk (see [`ZoneSimulation::fight_walk`]).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FightWalk {
-    /// The yaw the movement keys are measured from: where the fighter looks.
-    pub(crate) look: u16,
+    /// The yaw the movement keys are measured from, whatever the reticle is on (#2098).
+    pub(crate) heading: u16,
     /// The share of running speed the keys still give, in thousandths.
     pub(crate) share: i32,
     /// The share of ground steering left in the air, in thousandths.
@@ -368,6 +384,9 @@ pub struct FightBar {
     pub charge: u16,
     pub opening: u16,
     pub ring: Option<u8>,
+    /// The fighter reads the reticle ([`sim_fight::Fighter::aiming`]): its client keeps the aim
+    /// current (#2098).
+    pub aiming: bool,
 }
 
 impl FightBar {
@@ -427,6 +446,7 @@ impl FightBar {
             arms: kit.arms,
             ranged: kit.kit.weapon.ranged,
             chain: self.chain,
+            aiming: self.aiming,
             charge: self.charge,
             tiers,
             opening: self.opening,
@@ -515,6 +535,8 @@ pub struct FightView {
     pub ranged: bool,
     /// The chain's next move, `0..3`.
     pub chain: u8,
+    /// The fighter reads the reticle ([`FightBar::aiming`]).
+    pub aiming: bool,
     /// Ticks the charge has been held, and the hold each tier needs with the ability it looses
     /// (none for a weapon's own blow).
     pub charge: u16,
@@ -965,15 +987,6 @@ fn start_cooldown(player: &mut PlayerState, ability: AbilityId, ticks: u16) {
 }
 
 impl PlayerState {
-    /// Under the fresh rules a movement command says where the fighter looks; its body turns
-    /// there as fast as its fighter allows ([`ZoneSimulation::advance_fight`]).
-    pub(crate) fn fight_look(&mut self, yaw: u16) {
-        self.fight.aim = Some(FightAim {
-            yaw,
-            pitch: self.fight.aim.map_or(0, |aim| aim.pitch),
-        });
-    }
-
     /// The hands hold other items than before (#1908): what the fighter did with the old ones
     /// ends, as `sim_fight::Fighter::equip` means it to. Called where the equipment is
     /// committed; a fighter at rest, and so every player outside the fresh rules, stays as it
@@ -1038,7 +1051,7 @@ impl ZoneSimulation {
 
     /// Takes one fighting input in for the fighter's coming tick: the input becomes the presses
     /// [`Self::advance_fight`] hands its fighter, a placed slot's with the ground `aim` meets.
-    /// (Where the fighter looks was set as the command arrived.) Outside the fresh rules it is
+    /// (The aim itself was taken as the command arrived.) Outside the fresh rules it is
     /// refused, as is an attack with an equipped item whose moves do not exist yet.
     pub(crate) fn fight_input(&mut self, player_id: PlayerId, input: FightInput, aim: FightAim) {
         let Some(rules) = self.content.fight_rules() else {
@@ -1068,6 +1081,7 @@ impl ZoneSimulation {
             FightInput::Hold => presses.push(Press::HeavyDown),
             FightInput::Release => presses.push(Press::HeavyUp),
             FightInput::Cancel => player.fight.fighter.cancel(),
+            FightInput::Aim => {}
             FightInput::Place(slot) if placed(slot) => presses.push(Press::SlotDown(slot)),
             FightInput::Place(_) => {}
             FightInput::Ability(slot) if placed(slot) => {
@@ -1256,7 +1270,11 @@ impl ZoneSimulation {
             .fight
             .fighter
             .tick(&kit.kit, &input, &facts, &mut events);
-        // The body turns toward where the fighter looks, as fast as its move allows.
+        // The aim is the attack's alone: with nothing begun or awaited the fighter looks where it
+        // walks. The body turns toward the look, as fast as its move allows.
+        if events.is_empty() && !player.fight.fighter.aiming() {
+            player.fight.aim = None;
+        }
         if alive {
             let look = player.fight.look(player.facing).yaw;
             player.facing = turned_toward(player.facing, look, steer.turn_rate);
@@ -1779,7 +1797,13 @@ impl ZoneSimulation {
                 let reach = (libm::hypotf(to[0] - launch[0], to[2] - launch[2]).round() as i32)
                     .clamp(MIN_LEAP_UNITS.min(distance), distance);
                 self.notify_units([Some(source), None], used(None));
-                self.leap(source, aim.yaw, reach, ability.id)?;
+                // Toward its ground point, which was placed before the aim moved on.
+                let yaw = crate::trig::yaw_from_vector(
+                    (to[0] - launch[0]).round() as i32,
+                    (to[2] - launch[2]).round() as i32,
+                )
+                .unwrap_or(aim.yaw);
+                self.leap(source, yaw, reach, ability.id)?;
                 Ok(None)
             }
             AbilityEffect::Blink { distance } => {
@@ -2065,8 +2089,8 @@ impl ZoneSimulation {
         (point, 2)
     }
 
-    /// How `player_id`'s fighter scales this tick's walk: the keys are measured from where it
-    /// looks, give only the share of running speed its move leaves (the fighter slows backing
+    /// How `player_id`'s fighter scales this tick's walk: the keys are measured from its
+    /// heading, give only the share of running speed its move leaves (the fighter slows backing
     /// off itself, so every way runs at the run speed before it), steer less in the air, and
     /// its motion's step carries the body along its facing unless a body stands directly ahead.
     /// `None` outside the fresh rules, where the walk is the zone's alone.
@@ -2084,7 +2108,7 @@ impl ZoneSimulation {
         #[allow(clippy::cast_possible_truncation)]
         let thousandths = |share: f32| libm::roundf(share.clamp(0.0, 1.0) * 1_000.0) as i32;
         Some(FightWalk {
-            look: state.fight.look(state.facing).yaw,
+            heading: state.fight.walks(state.facing),
             share: thousandths(steer.move_share),
             air: thousandths(steer.air_control),
             step: self.fight_step(player_id, state, steer.step_ahead),
@@ -2152,6 +2176,7 @@ impl ZoneSimulation {
             charge: fighter.charge,
             opening: fighter.opening,
             ring: fighter.ring,
+            aiming: fighter.aiming(),
         })
     }
 
@@ -2326,7 +2351,7 @@ impl ZoneSimulation {
                 },
                 kit.kit.slots.get(usize::from(slot))?.placed,
             ),
-            FightInput::BasicUp | FightInput::Cancel => return None,
+            FightInput::BasicUp | FightInput::Cancel | FightInput::Aim => return None,
         };
         let help = kit.kit.mv(named)?.aim;
         let ability = crate::ability_by_id(kit.ability(named)?)?;

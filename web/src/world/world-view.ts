@@ -322,6 +322,7 @@ export class WorldView {
   readonly #spells = new SpellEffects();
   /** Where the viewer's held placed spell points and its radius, zone units. */
   #placing: Int32Array | null = null;
+  #aim: readonly [number, number] | null = null;
   /** The hitbox debug overlay (#1311), drawn only under `?hitboxes`. */
   readonly #hitboxes = new HitboxOverlay();
   #combatGeometry = false;
@@ -1346,6 +1347,8 @@ export class WorldView {
    */
   /** Where the viewer's held placed spell points (`FreshFight.placing`); its ring is drawn on the ground. */
   setPlacing(placing: Int32Array | null): void { this.#placing = placing; }
+  /** Where the viewer's reticle points while they fight (`FreshFight.aim`); it goes out with the movement. */
+  setAim(aim: readonly [number, number] | null): void { this.#aim = aim; }
 
   get freshFight(): boolean {
     return this.#lastProjection?.viewer.fight != null;
@@ -1534,7 +1537,7 @@ export class WorldView {
       }
     }
     this.interaction.updateGuard(input.padGuard ?? null);
-    for (const command of this.#outbox.update(this.interaction.movement(input), now, latest?.viewer.dead ?? false)) {
+    for (const command of this.#outbox.update({ ...this.interaction.movement(input), aim: this.#aim }, now, latest?.viewer.dead ?? false)) {
       source.sendCommand(command);
     }
     profilePhase("input");

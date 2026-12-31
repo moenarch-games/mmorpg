@@ -3,16 +3,30 @@
 //! Held movement and swim rise go out when they change, facing-only changes
 //! (camera drags) at most once per server tick, and the current intent is
 //! resent periodically so a lost datagram, a key release included, is
-//! corrected. Jumps and dodge rolls are press counters, so coalesced input
-//! can merge presses but never replay them. While the player is dead nothing
-//! held moves the released spirit: the intent is zero at the last sent facing
-//! and presses are dropped. It performs no I/O and allocates nothing.
-use mmorpg_core::{TICK_HZ, ZoneCommand};
+//! corrected. While the player fights ([`keeps_aim`]) the reticle's aim goes out
+//! by the same rule beside the facing the keys walk from: close to an enemy the
+//! two are up to 50 degrees apart (#2098). Jumps and dodge rolls are press
+//! counters, so coalesced input can merge presses but never replay them. While
+//! the player is dead nothing held moves the released spirit: the intent is zero
+//! at the last sent facing and presses are dropped. It performs no I/O and
+//! allocates nothing.
+use mmorpg_core::{FightAim, FightInput, TICK_HZ, ZoneCommand};
 
 /// Periodic resend of the current intent.
 pub const RESEND_INTERVAL_MS: f64 = 50.0;
-/// Facing-only changes go out at most once per server tick.
+/// Facing-only and aim changes go out at most once per server tick each.
 pub const FACING_INTERVAL_MS: f64 = 1_000.0 / TICK_HZ as f64;
+/// How long a fighting input alone keeps the aim current: time for a projection to say what the zone's
+/// fighter made of it.
+const AIM_AFTER_INPUT_MS: f64 = 500.0;
+
+/// Whether a client keeps the zone's aim current (#2098): while the projected fighter is `aiming`
+/// ([`mmorpg_core::FightBar::aiming`]), and between a fighting input and the first projection
+/// that answers it, `since_input_ms` being the time since the last one.
+#[must_use]
+pub fn keeps_aim(aiming: bool, since_input_ms: f64) -> bool {
+    aiming || since_input_ms < AIM_AFTER_INPUT_MS
+}
 
 /// Local movement intent and press counters.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -20,6 +34,8 @@ pub struct MovementInput {
     pub forward: i8,
     pub strafe: i8,
     pub facing: u16,
+    /// Where the reticle points, while [`keeps_aim`] asks for it.
+    pub aim: Option<FightAim>,
     pub jumps: u32,
     /// Dodge-roll presses (#516).
     pub rolls: u32,
@@ -28,12 +44,13 @@ pub struct MovementInput {
 }
 
 /// The movement commands for one observation, sent in field order: a jump,
-/// the swim rise, a move, then a roll (after the move, so the zone rolls along
+/// the swim rise, the aim, a move, then a roll (after the move, so the zone rolls along
 /// the latest intent).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct MovementCommands {
     pub jump: bool,
     pub rise: Option<i8>,
+    pub aim: Option<FightAim>,
     /// Forward, strafe and facing.
     pub movement: Option<(i8, i8, u16)>,
     pub roll: bool,
@@ -42,7 +59,11 @@ pub struct MovementCommands {
 impl MovementCommands {
     #[must_use]
     pub const fn is_empty(self) -> bool {
-        !self.jump && self.rise.is_none() && self.movement.is_none() && !self.roll
+        !self.jump
+            && self.rise.is_none()
+            && self.aim.is_none()
+            && self.movement.is_none()
+            && !self.roll
     }
 
     /// The commands in send order.
@@ -50,6 +71,10 @@ impl MovementCommands {
         [
             self.jump.then_some(ZoneCommand::Jump),
             self.rise.map(ZoneCommand::Rise),
+            self.aim.map(|aim| ZoneCommand::Fight {
+                input: FightInput::Aim,
+                aim,
+            }),
             self.movement
                 .map(|(forward, strafe, facing)| ZoneCommand::Move {
                     forward,
@@ -68,6 +93,8 @@ impl MovementCommands {
 pub struct MovementOutbox {
     sent: Option<(i8, i8, u16)>,
     sent_at: f64,
+    /// The aim last sent and when.
+    aimed: Option<(FightAim, f64)>,
     jumps: u32,
     rolls: u32,
     /// The swim rise last sent; `None` after a resume, which resends only a held one.
@@ -80,6 +107,7 @@ impl MovementOutbox {
         Self {
             sent: None,
             sent_at: f64::NEG_INFINITY,
+            aimed: None,
             jumps: input.jumps,
             rolls: input.rolls,
             sent_rise: Some(0),
@@ -119,6 +147,7 @@ impl MovementOutbox {
         MovementCommands {
             jump: jumped && !dead,
             rise: self.rise(input.rise),
+            aim: self.aim(input.aim, now_ms),
             movement: (intent_changed || facing_due || resend).then(|| self.sent(input, now_ms)),
             roll: rolled && !dead,
         }
@@ -130,6 +159,7 @@ impl MovementOutbox {
         let input = self.intent(held, dead);
         MovementCommands {
             rise: self.rise(input.rise),
+            aim: input.aim.inspect(|&aim| self.aimed = Some((aim, now_ms))),
             movement: Some(self.sent(input, now_ms)),
             ..MovementCommands::default()
         }
@@ -142,12 +172,33 @@ impl MovementOutbox {
                 forward: 0,
                 strafe: 0,
                 facing: self.sent.map_or(held.facing, |(_, _, facing)| facing),
+                aim: None,
                 rise: 0,
                 ..held
             }
         } else {
             held
         }
+    }
+
+    /// The aim to send: a changed one at most once per tick, the same one with the resend.
+    fn aim(&mut self, aim: Option<FightAim>, now_ms: f64) -> Option<FightAim> {
+        let due = aim.filter(|aim| {
+            self.aimed.is_none_or(|(sent, at)| {
+                let interval = if sent == *aim {
+                    RESEND_INTERVAL_MS
+                } else {
+                    FACING_INTERVAL_MS
+                };
+                now_ms - at >= interval
+            })
+        });
+        // The first aim of the next fight goes out at once.
+        self.aimed = match due {
+            Some(aim) => Some((aim, now_ms)),
+            None => self.aimed.filter(|_| aim.is_some()),
+        };
+        due
     }
 
     fn rise(&mut self, rise: i8) -> Option<i8> {
@@ -228,6 +279,51 @@ mod tests {
             outbox.update(held(0, 0, 300), 1.5 * TICK + 1.0, false, false),
             only_move(0, 0, 300)
         );
+    }
+
+    #[test]
+    fn the_aim_goes_out_beside_the_facing_once_per_tick_and_with_the_resend() {
+        let aiming = |yaw| MovementInput {
+            aim: Some(FightAim { yaw, pitch: -20 }),
+            ..held(0, 0, 0)
+        };
+        let aim = |commands: MovementCommands| commands.aim.map(|aim| aim.yaw);
+        let mut outbox = MovementOutbox::new(held(0, 0, 0));
+        assert_eq!(aim(outbox.update(held(0, 0, 0), 0.0, false, false)), None);
+        // The first aim of a fight goes out at once, a turn once per tick.
+        let first = outbox.update(aiming(10), 1.0, false, false);
+        assert_eq!(
+            first.commands().collect::<Vec<_>>(),
+            [ZoneCommand::Fight {
+                input: FightInput::Aim,
+                aim: FightAim {
+                    yaw: 10,
+                    pitch: -20
+                },
+            }]
+        );
+        assert_eq!(aim(outbox.update(aiming(20), 2.0, false, false)), None);
+        assert_eq!(
+            aim(outbox.update(aiming(20), 1.0 + TICK, false, false)),
+            Some(20)
+        );
+        // An unchanged one waits for the resend; the heartbeat always repeats it.
+        assert_eq!(aim(outbox.update(aiming(20), 40.0, false, false)), None);
+        assert_eq!(
+            aim(outbox.update(aiming(20), 1.0 + TICK + RESEND_INTERVAL_MS, false, false)),
+            Some(20)
+        );
+        assert_eq!(aim(outbox.heartbeat(aiming(20), 70.0, false)), Some(20));
+        // Nothing after the fight, and nothing from the dead.
+        assert_eq!(aim(outbox.heartbeat(held(0, 0, 0), 200.0, false)), None);
+        assert_eq!(aim(outbox.update(aiming(30), 300.0, true, false)), None);
+    }
+
+    #[test]
+    fn the_aim_is_kept_while_the_fighter_aims_and_after_a_fresh_input() {
+        assert!(keeps_aim(true, f64::INFINITY));
+        assert!(keeps_aim(false, 100.0));
+        assert!(!keeps_aim(false, 1_000.0));
     }
 
     #[test]

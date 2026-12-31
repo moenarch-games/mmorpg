@@ -578,8 +578,12 @@ const EARLIER: &[&str] = &[
     "greyhaven-6efc39",
     // Creatures giving up on targets (#1882): every chase just begins.
     "greyhaven-d1942c",
+    // The layout before and after #1912's event is the same.
+    "greyhaven-6b028f",
     // Capsule trims (#1951): every capsule starts low and grows into the room it finds.
     "greyhaven-0fa530",
+    // The aim apart from the heading (#2098): a fighter's one look is its heading.
+    "greyhaven-851bd1",
 ];
 
 #[tokio::test(flavor = "multi_thread")]

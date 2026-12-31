@@ -1129,8 +1129,9 @@ impl ZoneSimulation {
                     player.forward = forward;
                     player.strafe = strafe;
                     match fresh {
-                        // A fresh fighter looks there; its body turns as its fighter allows.
-                        Some(_) => player.fight_look(facing),
+                        // A fresh fighter walks from there, and looks there while it does not
+                        // fight; its body turns as its fighter allows.
+                        Some(_) => player.fight.heading = Some(facing),
                         None => player.facing = facing,
                     }
                 }
@@ -1173,12 +1174,13 @@ impl ZoneSimulation {
                 if !input.is_valid() {
                     return Err(ZoneError::new("a fight names an ability slot of the kit"));
                 }
-                // The aim is where the fighter looks from this command on, as a movement
-                // command's facing is; the press itself waits for the fighter's tick.
+                // The aim holds from this command on, whatever a movement command says (#2098);
+                // the press itself waits for the fighter's tick.
                 if alive && fresh.is_some() {
                     player.fight.aim = Some(aim);
                 }
-                Some(PlayerIntent::Fight { input, aim })
+                let pressed = fresh.is_none() || input != crate::FightInput::Aim;
+                pressed.then_some(PlayerIntent::Fight { input, aim })
             }
             ZoneCommand::Loot(claim) => Some(PlayerIntent::Loot(claim)),
             ZoneCommand::ReleaseSpirit => Some(PlayerIntent::ReleaseSpirit),
@@ -1538,13 +1540,13 @@ impl ZoneSimulation {
                     && !state.traversal.holds()
                     && !carrying;
                 let yaw = match fight {
-                    // A fresh fighter rolls the way its keys point from where it looks, and
+                    // A fresh fighter rolls the way its keys point from its heading, and
                     // without keys ahead.
                     Some(steer) => walk::move_yaw(walk::Intent {
-                        yaw: steer.look,
+                        yaw: steer.heading,
                         ..walk_intent(state)
                     })
-                    .unwrap_or(steer.look),
+                    .unwrap_or(steer.heading),
                     None => movement_yaw(state)
                         .unwrap_or_else(|| state.facing.wrapping_add(2 * YAW_QUARTER_TURN)),
                 };
@@ -1683,7 +1685,7 @@ impl ZoneSimulation {
                     None => {
                         let speeds = self.content.movement_feel().speeds();
                         let free = match fight {
-                            Some(steer) => fight_velocity(state, steer.look, speeds)?,
+                            Some(steer) => fight_velocity(state, steer.heading, speeds)?,
                             None => movement_velocity(state, speeds)?,
                         };
                         let mut percent = crate::aura::movement_percent(&state.auras, surface);
@@ -2236,15 +2238,15 @@ fn movement_velocity(state: &PlayerState, speeds: walk::Speeds) -> Result<Vec3i,
     Ok(Vec3i::new(x, 0, z))
 }
 
-/// A fresh fighter's target velocity (#1904): its keys measured from where it looks, `look`,
+/// A fresh fighter's target velocity (#1904): its keys measured from its `heading`,
 /// and every way at the run speed, since its fighter slows backing off itself.
 fn fight_velocity(
     state: &PlayerState,
-    look: u16,
+    heading: u16,
     speeds: walk::Speeds,
 ) -> Result<Vec3i, ZoneError> {
     let intent = walk::Intent {
-        yaw: look,
+        yaw: heading,
         ..walk_intent(state)
     };
     let speeds = walk::Speeds {

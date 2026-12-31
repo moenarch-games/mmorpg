@@ -254,6 +254,7 @@ mod tests {
             charge: 12,
             opening: 48,
             ring: None,
+            aiming: true,
         };
         crate::projection::encode_fight_bar(&mut sample, bar).unwrap();
         let (decoded, reads) = trace::fields(&sample, |bytes| {
