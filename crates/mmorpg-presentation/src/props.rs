@@ -148,7 +148,14 @@ fn yaw(p: &Prop) -> f64 {
 fn frame(p: &Prop, g: &TerrainGrid, extra: f64) -> Affine {
     let x = metres(p.position[0]);
     let z = metres(p.position[2]);
-    compose(&[translate(x, surface(g, x, z), z), ry(yaw(p) + extra)])
+    // A ramp leads up to something: it stands where its box does, flush with that, whatever the
+    // ground under it does.
+    let y = if p.kind == PropKind::Ramp {
+        metres(p.position[1])
+    } else {
+        surface(g, x, z)
+    };
+    compose(&[translate(x, y, z), ry(yaw(p) + extra)])
 }
 /// The untrimmed parts `m` draws at `f`, as the collision generator takes them.
 fn drawn_shapes(
