@@ -1709,13 +1709,17 @@ impl ProjectionStore {
     }
 
     /// Ingests the local zone's projection for `player` without its bytes crossing to the page.
+    /// The zone leaves out the sheets this store holds, as a network host does (#544).
     #[wasm_bindgen(js_name = ingestLocal)]
     pub fn ingest_local(
         &mut self,
         zone: &LocalZone,
         player: u32,
     ) -> Result<tsify::Ts<wire::IngestedProjection>, JsError> {
-        let payload = zone.host.projection(player).map_err(js_error)?;
+        let payload = zone
+            .host
+            .projection_acknowledged(player, self.0.revisions())
+            .map_err(js_error)?;
         let ingested = self
             .0
             .ingest_local(&payload)
