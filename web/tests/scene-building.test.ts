@@ -43,7 +43,8 @@ describe("the shared static scene in the browser", () => {
       grounds[1]!.update(eye, shown, 0);
       expect(grounds[1]!.observe().near).toBe(placed);
     }
-    for (const ground of grounds) { ground.update(eye, shown); }
+    // The stream also fetches two farther tiles a call, until it has them all.
+    for (const ground of grounds) { for (let call = 0; call < 20; call += 1) { ground.update(eye, shown); } }
     expect(grounds[1]!.observe()).toEqual(grounds[0]!.observe());
     for (const ground of grounds) { ground.dispose(); }
   });
