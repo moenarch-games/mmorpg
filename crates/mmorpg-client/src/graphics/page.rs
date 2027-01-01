@@ -84,6 +84,8 @@ struct Warm {
     placed: Option<crate::world::Placed>,
     grass: Option<mmorpg_presentation::grass::Grass>,
     projection: Option<ZoneSnapshot>,
+    /// How many pieces of the viewer's surroundings are made ([`WorldScene::warm_view`]).
+    viewed: u8,
     /// How many of the projection's units the presentation has been shown.
     shown: usize,
     presentation: Option<Presentation>,
@@ -103,6 +105,8 @@ enum WarmStep {
     /// The scenery's terrain grid, which it keeps: about a third of the scene's build.
     Grid,
     Scene,
+    /// What the first hidden frame draws around the viewer, then the figures' motions.
+    View,
     Presentation,
     Frames,
     /// The warm-up is done and holds nobody up. While the character screen stays, its frames
@@ -534,6 +538,7 @@ impl PageWorld {
             placed: None,
             grass: None,
             projection: Some(projection),
+            viewed: 0,
             shown: 0,
             presentation: None,
             waited_at: None,
@@ -562,6 +567,7 @@ impl PageWorld {
             WarmStep::Scene if warm.placed.is_some() => "grass",
             WarmStep::Scene if warm.built.is_some() => "placements",
             WarmStep::Scene => warm.builder.phase(),
+            WarmStep::View => "first view",
             WarmStep::Presentation => "presentation",
             WarmStep::Frames | WarmStep::Around => "hidden frame",
         };
@@ -610,9 +616,30 @@ impl PageWorld {
                             scenery: warm.scenery.take().expect("scenery prepared"),
                             world,
                         });
-                        warm.step = WarmStep::Presentation;
+                        warm.step = WarmStep::View;
                     }
                 } else {
+                    warm.step = WarmStep::View;
+                }
+                Ok(true)
+            }
+            WarmStep::View => {
+                let viewer = warm.projection.as_ref().and_then(|projection| {
+                    projection.entities.iter().find(|unit| {
+                        unit.entity() == mmorpg_core::EntityRef::Player(projection.viewer_id)
+                    })
+                });
+                let done = match (&self.scene, viewer) {
+                    (Some(scene), Some(viewer)) => scene.world.warm_view(
+                        viewer
+                            .position
+                            .map(mmorpg_presentation::geometry::metres_f32),
+                        &mut warm.viewed,
+                    ),
+                    _ => true,
+                };
+                if done {
+                    crate::presentation::warm_motions();
                     warm.step = WarmStep::Presentation;
                 }
                 Ok(true)

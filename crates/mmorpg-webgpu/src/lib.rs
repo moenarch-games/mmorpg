@@ -88,6 +88,12 @@ pub fn texture_mips(bytes: &[u8]) -> Result<Vec<u8>, JsValue> {
     mmorpg_client::ground::encoded_mips(bytes, None).ok_or_else(|| js_error("invalid texture"))
 }
 
+/// Transcode one image of a figure or building on the texture worker, with the mip levels filtered from it.
+#[wasm_bindgen(js_name = filteredTextureMips)]
+pub fn filtered_texture_mips(bytes: &[u8]) -> Result<Vec<u8>, JsValue> {
+    mmorpg_client::ground::encoded_filtered_mips(bytes).ok_or_else(|| js_error("invalid texture"))
+}
+
 /// The bundle files, as their paths under the site's root, the page hands over before it starts a world (#1470): the static
 /// world's art. The others it fetches only when asked ([`wanted_bundle_files`]).
 #[wasm_bindgen(js_name = essentialBundlePaths)]
@@ -119,6 +125,12 @@ pub fn scenery_texture_paths() -> Vec<String> {
 #[wasm_bindgen(js_name = provideBundleTexture)]
 pub fn provide_bundle_texture(path: &str, bytes: Vec<u8>, mips: Vec<u8>) {
     bundled::provide_texture(path, bytes, mips);
+}
+
+/// Hands over a fetched image of a figure or building with the mip levels [`filtered_texture_mips`] made of it.
+#[wasm_bindgen(js_name = provideUnitTexture)]
+pub fn provide_unit_texture(path: &str, bytes: Vec<u8>, mips: Vec<u8>) {
+    bundled::provide_unit_texture(path, bytes, mips);
 }
 
 /// Whether [`wanted_bundle_files`] has paths to report: cheap enough to ask many times a

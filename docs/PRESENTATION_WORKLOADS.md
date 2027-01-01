@@ -988,3 +988,15 @@ skip what lies outside their bounds before the exact test, with the same results
 after, the longest 364–398 ms before and 232–360 ms after, 33–35 tasks over 100 ms before and 22–30 after; Enter World
 was enabled after 31.7–35.7 s before and 31.6–34.3 s after, and the click led to the first frame in 0.8–1.0 s and
 0.8–0.9 s.
+
+What the first hidden frame made in one task is made ahead of it, in idle calls (`WorldScene::warm_view`): the static
+meshes around the viewer in slices of 8 ms, the near terrain, the grass, the kits' catalogue and the figures' motions.
+An imported model decodes an image only when nothing uploaded it before, so the parts of a building no longer transcode
+their shared textures again, and the parts only picking tests decode none. The texture worker also makes the levels of
+the images buildings and creatures sample (`provideUnitTexture`). A climbing route casts its rays only at the facets its
+upright plane crosses, with the same points.
+Three first visits and three reloads of each page in turn (WebGPU, immediate entry, load 10–19, other programs on the
+GPU): tasks over 100 ms 19–21 on a first visit before and 5–9 after, 7–21 and 4–14 on a reload; all long tasks 5.9–8.1 s
+and 2.5–4.3 s on a first visit, 2.9–5.4 s and 2.3–4.8 s on a reload; the longest 196–2375 ms and 160–417 ms on a first
+visit, 113–191 ms and 176–199 ms on a reload. Enter World was enabled after 30.9–38.9 s and 24.2–28.3 s on a first visit,
+22.4–27.2 s and 22.2–28.3 s on a reload.

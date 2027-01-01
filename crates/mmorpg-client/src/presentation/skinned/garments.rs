@@ -218,7 +218,7 @@ fn body(figure: Figure) -> Option<&'static Model> {
                 &unpacked(figure, bundle.body),
                 Kind::Ranger.clips().idle,
                 Some(clips),
-                false,
+                super::Maps::Baked,
             )
             .expect("the embedded body is valid glTF")
             .with_secondary(secondary);

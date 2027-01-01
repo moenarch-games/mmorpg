@@ -512,6 +512,16 @@ impl Tiles {
         out
     }
 
+    /// What the far level of the chunk or tile `(level, index)` of [`Self::far_cover`] draws.
+    #[must_use]
+    pub fn far_draws(&self, level: usize, index: usize) -> &[Draw] {
+        if level == self.chunks.len() {
+            &self.tiles[index].far
+        } else {
+            &self.chunks[level][index].far
+        }
+    }
+
     fn cover(
         &self,
         level: usize,

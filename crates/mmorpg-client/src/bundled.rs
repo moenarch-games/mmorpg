@@ -362,6 +362,29 @@ pub fn given_back() -> usize {
     }
 }
 
+/// An encoded image's content as a key: models name their images by view, not by file.
+#[must_use]
+pub(crate) fn image_key(bytes: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The mip levels the page's worker filtered from the image [`image_key`] names, once; None for
+/// one the caller decodes itself.
+pub(crate) fn take_unit_mips(key: u64) -> Option<Vec<u8>> {
+    #[cfg(mmorpg_provided_bundles)]
+    {
+        site::with(|state| state.unit_decoded.remove(&key))
+    }
+    #[cfg(not(mmorpg_provided_bundles))]
+    {
+        let _ = key;
+        None
+    }
+}
+
 /// Where a decoder finds a bundle's files: a bundle's [`Files`], or files received another way
 /// (a host's shared detail).
 pub trait Lookup<'a> {
@@ -498,6 +521,8 @@ mod site {
         pub provided: BTreeMap<&'static str, &'static [u8]>,
         /// Textures the page decoded beside their files, each until its first reader takes it.
         pub decoded: BTreeMap<&'static str, Vec<u8>>,
+        /// The same of the images figures and buildings sample, by [`super::image_key`].
+        pub unit_decoded: BTreeMap<u64, Vec<u8>>,
         /// Asked for while absent and not yet reported to the page, in the order asked.
         pub wanted: Vec<&'static str>,
         /// Every absent path asked for and reported or about to be: each is reported once.
@@ -588,6 +613,15 @@ pub fn provide_texture(path: &str, bytes: Vec<u8>, mips: Vec<u8>) {
     if let Some(path) = site::listed(path) {
         site::with(|state| state.decoded.insert(path, mips));
     }
+}
+
+/// [`provide`]s the KTX2 image `bytes` of `path`, which an imported model samples, with the mip
+/// levels a worker filtered from it ([`take_unit_mips`]).
+#[cfg(mmorpg_provided_bundles)]
+pub fn provide_unit_texture(path: &str, bytes: Vec<u8>, mips: Vec<u8>) {
+    let key = image_key(&bytes);
+    provide(path, bytes);
+    site::with(|state| state.unit_decoded.insert(key, mips));
 }
 
 /// The site paths the presentation asked for since the last call ([`Files::ready`]), in the
