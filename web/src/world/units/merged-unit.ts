@@ -3,7 +3,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { SHADOW_ONLY } from "../static-batches";
 import { bakeShadowLevels } from "../shadow-bake";
 import { closedSurface, UNIT_SHADOW_LEVELS } from "../shadow-lod";
-import { bakeMorphs, morphed } from "./baked-morphs";
+import { bakeMorphs, components, morphed } from "./baked-morphs";
 import { boundLevels, mergedLevels } from "./figure-lods";
 
 /**
@@ -363,9 +363,16 @@ function standIn(mesh: THREE.Mesh): THREE.Object3D {
   return stand;
 }
 
-const v = new THREE.Vector3();
-const n = new THREE.Vector3();
-const t = new THREE.Vector4();
+/** Writes to `out` from `at` the unit vector of (`x`, `y`, `z`) through the 3×3 matrix given row by row; zero stays zero. */
+function unit(out: Float32Array, at: number, x: number, y: number, z: number, a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number): void {
+  const p = a * x + b * y + c * z;
+  const q = d * x + e * y + f * z;
+  const r = g * x + h * y + i * z;
+  const scale = 1 / (Math.sqrt(p * p + q * q + r * r) || 1);
+  out[at] = p * scale;
+  out[at + 1] = q * scale;
+  out[at + 2] = r * scale;
+}
 
 /**
  * `mesh`'s geometry in one merge layout: morphs baked at their influences, then positions, normals and tangents
@@ -384,63 +391,89 @@ function bindGeometry(mesh: THREE.Mesh, bind: THREE.Matrix4, joints: number[] | 
   // Faces, age and build (#411, #380) are set once per look: bake them at their weights.
   const positions = morphed(mesh, "position");
   const normals = morphed(mesh, "normal");
-  const normalMatrix = new THREE.Matrix3().getNormalMatrix(bind);
-  for (let i = 0; i < count; i++) {
-    v.fromArray(positions, i * 3).applyMatrix4(bind).toArray(positions, i * 3);
-    n.fromArray(normals, i * 3).applyMatrix3(normalMatrix).normalize().toArray(normals, i * 3);
+  // Every figure on the page runs these loops over thousands of vertices in one task (#1919): plain arithmetic over flat
+  // arrays, without three's vectors or an array a vertex.
+  const e = bind.elements;
+  const m = new THREE.Matrix3().getNormalMatrix(bind).elements;
+  for (let at = 0; at < count * 3; at += 3) {
+    const x = positions[at]!;
+    const y = positions[at + 1]!;
+    const z = positions[at + 2]!;
+    const w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15]);
+    positions[at] = (e[0] * x + e[4] * y + e[8] * z + e[12]) * w;
+    positions[at + 1] = (e[1] * x + e[5] * y + e[9] * z + e[13]) * w;
+    positions[at + 2] = (e[2] * x + e[6] * y + e[10] * z + e[14]) * w;
+    unit(normals, at, normals[at]!, normals[at + 1]!, normals[at + 2]!, m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
   if (textured) {
     const uvs = new Float32Array(count * 2);
-    for (let i = 0; i < count; i++) {
-      const [u, v] = uv ? [uv.getX(i), uv.getY(i)] : [0, 0];
-      uvs.set(uvOf ? uvOf(u, v) : [u, v], i * 2);
+    const from = uv ? components(uv, 2) : uvs;
+    if (uvOf) {
+      for (let at = 0; at < count * 2; at += 2) {
+        const [s, t] = uvOf(from[at]!, from[at + 1]!);
+        uvs[at] = s;
+        uvs[at + 1] = t;
+      }
+    } else if (uv) {
+      for (let at = 0; at < count * 2; at++) { uvs[at] = from[at]!; }
     }
     geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
   }
   if (tangents && tangent) {
     const out = new Float32Array(count * 4);
-    for (let i = 0; i < count; i++) {
-      t.fromBufferAttribute(tangent as THREE.BufferAttribute, i);
-      v.set(t.x, t.y, t.z).transformDirection(bind);
-      out.set([v.x, v.y, v.z, t.w], i * 4);
+    const from = components(tangent, 4);
+    for (let i = 0, at = 0; i < count; i++, at += 4) {
+      unit(out, at, from[at]!, from[at + 1]!, from[at + 2]!, e[0], e[4], e[8], e[1], e[5], e[9], e[2], e[6], e[10]);
+      out[at + 3] = from[at + 3]!;
     }
     geometry.setAttribute("tangent", new THREE.BufferAttribute(out, 4));
   }
   const material = mesh.material as THREE.MeshStandardMaterial;
-  const base = material.color ?? new THREE.Color(1, 1, 1);
+  const { r, g, b } = material.color ?? new THREE.Color(1, 1, 1);
   const alpha = material.opacity ?? 1;
   const colors = new Float32Array(count * 4);
-  for (let i = 0; i < count; i++) {
-    const [r, g, b, a] = color
-      ? [color.getX(i), color.getY(i), color.getZ(i), color.itemSize === 4 ? color.getW(i) : 1] : [1, 1, 1, 1];
-    colors.set([r * base.r, g * base.g, b * base.b, a * alpha], i * 4);
+  const size = color?.itemSize === 4 ? 4 : 3;
+  const from = color ? components(color, size) : null;
+  for (let i = 0, at = 0; i < count; i++, at += 4) {
+    colors[at] = from ? from[i * size]! * r : r;
+    colors[at + 1] = from ? from[i * size + 1]! * g : g;
+    colors[at + 2] = from ? from[i * size + 2]! * b : b;
+    colors[at + 3] = from && size === 4 ? from[i * size + 3]! * alpha : alpha;
   }
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 4));
   const indices = new Uint16Array(count * 4);
   const weights = new Float32Array(count * 4);
-  for (let i = 0; i < count; i++) {
-    if (joints && skinIndex && skinWeight) {
-      for (let c = 0; c < 4; c++) {
-        weights[i * 4 + c] = skinWeight.getComponent(i, c);
-        indices[i * 4 + c] = joints[skinIndex.getComponent(i, c)] ?? 0;
-      }
-    } else {
-      indices[i * 4] = rigid ?? 0;
-      weights[i * 4] = 1;
+  if (joints && skinIndex && skinWeight) {
+    const fromIndex = components(skinIndex, 4);
+    const fromWeight = components(skinWeight, 4);
+    for (let at = 0; at < count * 4; at++) {
+      weights[at] = fromWeight[at]!;
+      indices[at] = joints[fromIndex[at]!] ?? 0;
+    }
+  } else {
+    for (let at = 0; at < count * 4; at += 4) {
+      indices[at] = rigid ?? 0;
+      weights[at] = 1;
     }
   }
   geometry.setAttribute("skinIndex", new THREE.BufferAttribute(indices, 4));
   geometry.setAttribute("skinWeight", new THREE.BufferAttribute(weights, 4));
-  const index = source.index;
-  const order = index ? Array.from({ length: index.count }, (_, i) => index.getX(i)) : Array.from({ length: count }, (_, i) => i);
+  const index = source.index ? components(source.index, 1) : null;
+  const length = source.index?.count ?? count;
+  const order = count > 0xffff ? new Uint32Array(length) : new Uint16Array(length);
+  for (let i = 0; i < length; i++) { order[i] = index ? index[i]! : i; }
   // A mirrored bind (negative determinant) flips the winding; keep the faces facing out.
   if (bind.determinant() < 0) {
-    for (let i = 0; i + 2 < order.length; i += 3) { [order[i + 1], order[i + 2]] = [order[i + 2]!, order[i + 1]!]; }
+    for (let i = 0; i + 2 < length; i += 3) {
+      const second = order[i + 1]!;
+      order[i + 1] = order[i + 2]!;
+      order[i + 2] = second;
+    }
   }
-  geometry.setIndex(order);
+  geometry.setIndex(new THREE.BufferAttribute(order, 1));
   // Its levels of detail (#1735) over the same vertices, wound the same way.
   const levels = source.userData.lodLevels as Uint32Array[] | undefined;
   if (levels && levels.length > 0) { geometry.userData.lodLevels = boundLevels(levels, bind.determinant() < 0); }
