@@ -1781,6 +1781,8 @@ export class WorldView {
       throw new Error("The projection is missing the viewer's own unit.");
     }
     frame.self = self;
+    // Enter World making its figures in steps (#580): the rest of the frame waits until they exist.
+    if (this.#lifecycle.preparation?.only === "figures") { frame.stopped = true; }
   }
 
   /** Keep each humanoid's identity and wardrobe. FreshFighters alone carries its items.
@@ -2094,6 +2096,8 @@ export class WorldView {
 
   /** Render: the root registry (rebuilt only on a change) and the frame go to the renderer. */
   #renderStage(frame: WorldFrame): void {
+    // Enter World running the HUD once behind the selection (#1919): nothing drawn or prepared for it.
+    if (this.#lifecycle.preparation?.only === "hud") { return; }
     if (this.#gpuDrawn) {
       this.#gpuRenderStage(frame);
       return;
@@ -2109,11 +2113,6 @@ export class WorldView {
     // No scene background: `Lighting` clears its own frame, and three would clear to the background again in each of its
     // passes, wiping the sky (#600). The environment's fog still fogs the unlit sprites.
     const rendererFrame = { camera, nodes, instanceBatches: this.#plan?.groundOnly ? [] : sceneFrame.instanceBatches, environment };
-    if (this.#lifecycle.preparation?.figuresOnly) {
-      // Enter World making its figures in steps (#580): nothing drawn or prepared until they exist.
-      frame.stopped = true;
-      return;
-    }
     if (this.#lifecycle.preparation) {
       // `prepare` (#547): the first world frame's programs and textures, without drawing it.
       const without = this.#prepareWithout;

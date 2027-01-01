@@ -946,3 +946,8 @@ after; on the reload 0–1 before, none after (longest 95–199 ms before, 81–
 visit after 2417–2544 ms before and 2112–2329 ms after. With the GPU start, measured only on a loaded machine, every
 first visit before had the 168–219 ms task and none after. What is left over 100 ms on some first visits is the join's
 first hidden frame, the first world frame and the physics grid's preparation.
+
+Enter World's prepare runs the HUD and panels once in a hidden task of their own (`DrawPreparation.only`), and the rounds
+that make its figures stop after the unit stage. In traced first visits on a loaded machine (one each, load 18 before and
+30 after) the first visible frame took 217 ms (149 ms of CPU) before and 135 ms (122 ms) after, and the HUD's task 84 ms
+(58 ms) ahead of it. What is left in that frame is the renderer's first draw of the prepared programs.
