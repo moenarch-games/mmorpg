@@ -45,7 +45,7 @@ cargo run -p production-studio -- serve --config crates/production-studio/studio
 bun scripts/studio-established.ts list|submit --assets 'greyhaven.wild.*' --export <gameplay-geometry.json> --url <studio> --token-file <file>  # shipped assets as established review tasks over asset-tooling's submission flow (#1691, docs/PRODUCTION_STUDIO.md)
 uv run --with playwright scripts/smoke-production-studio.py  # Chromium reviews candidates in two projects: stale and concurrent decisions, anchored feedback, restart (#1433)
 uv run content/world/authoring/atlas.py check         # provisional continent atlas: build, previews in artifacts/world-atlas/, geographic checks (docs/WORLD_ATLAS.md)
-uv run content/world/authoring/atlas.py horizon-export isendale  # a zone's far terrain and sea level for its horizon, presentation only (content/isendale/horizon.json, #2102)
+uv run content/world/authoring/atlas.py horizon-export isendale  # a zone's far terrain and sea level for its horizon, presentation only (content/isendale/presentation/horizon.json, #2102)
 uv run content/greyhaven/authoring/areas.py           # Greyhaven's named areas traced from its geography into content/greyhaven/areas.json (--check, docs/WORLD_ATLAS.md)
 uv run content/greyhaven/authoring/region_design.py --zone isendale  # a terrain zone's macro terrain from its design (default greyhaven; --check); areas.py takes the same --zone (docs/WORLD_ATLAS.md, #2082)
 uv run content/greyhaven/authoring/geography_fixture.py --out artifacts/geography-fixture/delving-heights  # read-only offline generation fixture of an area: exported twice and compared, protection classes, preview (docs/GENERATION_FIXTURE.md); `--zone isendale --area Tarnwick --margin 4000` for another terrain zone (#2088)
