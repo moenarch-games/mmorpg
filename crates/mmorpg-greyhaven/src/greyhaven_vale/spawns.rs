@@ -1,8 +1,9 @@
-//! Greyhaven's static units as a level designer places them (#1564): one file per named area,
-//! `content/greyhaven/spawns/<area>.json`, holding the area's ordinary respawning creatures,
-//! breakable props and stationary NPCs.
+//! A zone's static units as a level designer places them (#1564): one file per named area,
+//! `content/<zone>/spawns/<area>.json`, holding the area's ordinary respawning creatures,
+//! breakable props and stationary NPCs. Greyhaven's are listed here ([`load`]); another zone
+//! passes its own ([`load_in`], #2118).
 //!
-//! Each file names its area from `content/greyhaven/areas.json`, and every row in it stands
+//! Each file names its area from the zone's `areas.json`, and every row in it stands
 //! inside that area. Rows come in groups, each with an optional design `note`; a group may give
 //! its rows' creature (props: `prop`; NPCs: `role`), `wander` radius and `levels`, and a row may
 //! set its own. Positions (`at`) and wander radii are in centimetres (units), facings a compass
@@ -22,7 +23,7 @@ use serde::Deserialize;
 
 use mmorpg_core::content_files;
 use mmorpg_core::content_sources::{self as sources, File, Sources, shape};
-use mmorpg_core::{CreatureBehaviour, CreatureSpawn, CreatureTemplate, Npc, NpcRole};
+use mmorpg_core::{CreatureBehaviour, CreatureSpawn, CreatureTemplate, Npc, NpcRole, ZoneAreas};
 use mmorpg_core::{CreatureId, NpcId};
 
 /// One file per named area with static units; the stem is the area's name in kebab case.
@@ -139,7 +140,7 @@ struct NpcRow {
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(untagged)]
-pub(super) enum Facing {
+pub(crate) enum Facing {
     Yaw(u16),
     Compass(String),
 }
@@ -158,7 +159,7 @@ const COMPASS: [(&str, u16); 8] = [
 ];
 
 impl Facing {
-    pub(super) fn yaw(&self) -> Result<u16, String> {
+    pub(crate) fn yaw(&self) -> Result<u16, String> {
         match self {
             Self::Yaw(yaw) => Ok(*yaw),
             Self::Compass(name) => COMPASS
@@ -203,10 +204,29 @@ fn either<T: Clone>(row: Option<&T>, group: Option<&T>) -> Option<T> {
     row.or(group).cloned()
 }
 
+/// The zone the area files stand in: its named areas, and where a terrain candidate stands a
+/// spawn or an NPC instead of its row (#1598).
+pub(crate) struct Ground<'a> {
+    pub areas: &'a ZoneAreas,
+    pub creature_at: fn(u32) -> Option<[i32; 2]>,
+    pub npc_at: fn(u32) -> Option<[i32; 2]>,
+}
+
+impl<'a> Ground<'a> {
+    /// A zone whose spawns and NPCs stand where their rows say.
+    pub(crate) const fn of(areas: &'a ZoneAreas) -> Self {
+        Self {
+            areas,
+            creature_at: |_| None,
+            npc_at: |_| None,
+        }
+    }
+}
+
 fn parse(
     files: &[(&str, &str)],
     templates: &[CreatureTemplate],
-    area_at: impl Fn([i32; 2]) -> Option<String>,
+    ground: &Ground,
 ) -> Result<Placed, String> {
     let by_name: BTreeMap<&str, &CreatureTemplate> = templates
         .iter()
@@ -229,7 +249,11 @@ fn parse(
         if stem_of(&source.area) != stem {
             return Err(format!("{file}: holds the area {:?}", source.area));
         }
-        let inside = |id: u32, at: [i32; 2]| match area_at(at) {
+        let inside = |id: u32, at: [i32; 2]| match ground
+            .areas
+            .area_at(at[0], at[1])
+            .map(mmorpg_core::Area::name)
+        {
             Some(area) if area == source.area => Ok(()),
             other => Err(format!(
                 "{file}: {id} at {at:?} stands in {other:?}, not {:?}",
@@ -246,7 +270,7 @@ fn parse(
         for group in source.creatures {
             for mut row in group.spawns {
                 // A terrain candidate may stand the spawn elsewhere (#1598).
-                row.at = super::world_changes::creature_at(row.id).unwrap_or(row.at);
+                row.at = (ground.creature_at)(row.id).unwrap_or(row.at);
                 let creature = template(
                     row.id,
                     either(row.creature.as_ref(), group.creature.as_ref()),
@@ -278,7 +302,7 @@ fn parse(
         for group in source.props {
             for mut row in group.spawns {
                 // A terrain candidate may stand the spawn elsewhere (#1598).
-                row.at = super::world_changes::creature_at(row.id).unwrap_or(row.at);
+                row.at = (ground.creature_at)(row.id).unwrap_or(row.at);
                 let prop = template(row.id, either(row.prop.as_ref(), group.prop.as_ref()))?;
                 if !matches!(prop.behaviour, CreatureBehaviour::Prop(_)) {
                     return Err(format!(
@@ -305,7 +329,7 @@ fn parse(
         }
         for group in source.npcs {
             for mut row in group.people {
-                row.at = super::world_changes::npc_at(row.id).unwrap_or(row.at);
+                row.at = (ground.npc_at)(row.id).unwrap_or(row.at);
                 let role = either(row.role.as_ref(), group.role.as_ref())
                     .ok_or_else(|| format!("{file}: NPC {} has no role", row.id))?;
                 let role = ROLES
@@ -332,6 +356,20 @@ fn parse(
     }
     placed.creatures.sort_by_key(|spawn| spawn.id);
     placed.npcs.sort_by_key(|npc| npc.id);
+    Ok(placed)
+}
+
+/// Greyhaven's `files`, with every handle its code refers to.
+fn parse_greyhaven(
+    files: &[(&str, &str)],
+    templates: &[CreatureTemplate],
+) -> Result<Placed, String> {
+    let ground = Ground {
+        areas: super::areas(),
+        creature_at: super::world_changes::creature_at,
+        npc_at: super::world_changes::npc_at,
+    };
+    let placed = parse(files, templates, &ground)?;
     check_handles(&placed)?;
     Ok(placed)
 }
@@ -442,16 +480,29 @@ fn check_handles(placed: &Placed) -> Result<(), String> {
 
 /// The area files the loaders read (#1591).
 pub(crate) fn files() -> Vec<File> {
-    File::dir("greyhaven/spawns", "spawns", &AREAS, shape::<AreaSource>)
+    files_in("greyhaven/spawns", &AREAS)
+}
+
+/// A zone's area files under `dir`.
+pub(crate) fn files_in(dir: &str, files: &[(&'static str, &'static str)]) -> Vec<File> {
+    File::dir(dir, "spawns", files, shape::<AreaSource>)
 }
 
 /// The static units of `sources`, their templates resolved against `templates`.
 pub(crate) fn load(sources: Sources, templates: &[CreatureTemplate]) -> Result<Placed, String> {
-    parse(
-        &sources.dir("greyhaven/spawns", &AREAS),
-        templates,
-        |[x, z]| super::area_at(x, z).map(|area| area.name().to_owned()),
-    )
+    parse_greyhaven(&sources.dir("greyhaven/spawns", &AREAS), templates)
+}
+
+/// The static units of a zone's area `files` under `dir`, standing on its `ground`, their
+/// templates resolved against `templates`.
+pub(crate) fn load_in(
+    sources: Sources,
+    dir: &str,
+    files: &[(&'static str, &'static str)],
+    templates: &[CreatureTemplate],
+    ground: &Ground,
+) -> Result<Placed, String> {
+    parse(&sources.dir(dir, files), templates, ground)
 }
 
 #[cfg(test)]
@@ -493,16 +544,12 @@ mod tests {
         super::super::units::creature_templates()
     }
 
-    fn area_at([x, z]: [i32; 2]) -> Option<String> {
-        super::super::area_at(x, z).map(|area| area.name().to_owned())
-    }
-
     #[test]
     fn a_row_outside_its_area_is_refused() {
         let moved = r#"{"version": 1, "area": "Fenford", "creatures": [
             {"creature": "Timber Wolf", "spawns": [{"id": 1, "at": [0, 0], "facing": "north"}]}
         ]}"#;
-        let error = parse(&with(&AREAS, "fenford", moved), &templates(), area_at)
+        let error = parse_greyhaven(&with(&AREAS, "fenford", moved), &templates())
             .err()
             .unwrap();
         assert!(error.contains("not \"Fenford\""), "{error}");
@@ -521,13 +568,9 @@ mod tests {
             ]}}"#
         );
         let prop_as_creature: &'static str = Box::leak(prop_as_creature.into_boxed_str());
-        let error = parse(
-            &with(&AREAS, "fenford", prop_as_creature),
-            &templates(),
-            area_at,
-        )
-        .err()
-        .unwrap();
+        let error = parse_greyhaven(&with(&AREAS, "fenford", prop_as_creature), &templates())
+            .err()
+            .unwrap();
         assert!(error.contains("is the prop"), "{error}");
     }
 
@@ -538,7 +581,7 @@ mod tests {
             .filter(|(stem, _)| *stem != "fenford")
             .copied()
             .collect::<Vec<_>>();
-        let error = parse(&without_maren, &templates(), area_at).err().unwrap();
+        let error = parse_greyhaven(&without_maren, &templates()).err().unwrap();
         assert!(error.contains("in no area file"), "{error}");
     }
 

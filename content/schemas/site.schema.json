@@ -1,0 +1,384 @@
+{
+  "$defs": {
+    "ClearingRow": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "radius": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "at",
+        "radius"
+      ],
+      "type": "object"
+    },
+    "ClosedRow": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "door": {
+          "$ref": "#/$defs/Facing"
+        },
+        "name": {
+          "type": "string"
+        },
+        "template": {
+          "description": "The Outpost kit composition.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "template",
+        "at",
+        "door"
+      ],
+      "type": "object"
+    },
+    "ErrandRow": {
+      "additionalProperties": false,
+      "properties": {
+        "chore": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "facing": {
+          "$ref": "#/$defs/Facing"
+        },
+        "leave": {
+          "description": "Tenths of an hour after midnight.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "path": {
+          "items": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "stay": {
+          "description": "Tenths of an hour.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "leave",
+        "path",
+        "stay",
+        "facing"
+      ],
+      "type": "object"
+    },
+    "Facing": {
+      "anyOf": [
+        {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "A compass point or a yaw."
+    },
+    "HouseRow": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "door": {
+          "$ref": "#/$defs/Facing",
+          "description": "Where the doorway faces: a cardinal point."
+        },
+        "name": {
+          "type": "string"
+        },
+        "plan": {
+          "$ref": "#/$defs/Plan"
+        }
+      },
+      "required": [
+        "name",
+        "plan",
+        "at",
+        "door"
+      ],
+      "type": "object"
+    },
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    },
+    "PathRow": {
+      "additionalProperties": false,
+      "properties": {
+        "half_width": {
+          "description": "Half the way's width, centimetres.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "points": {
+          "items": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "half_width",
+        "points"
+      ],
+      "type": "object"
+    },
+    "PersonRow": {
+      "additionalProperties": false,
+      "properties": {
+        "errands": {
+          "items": {
+            "$ref": "#/$defs/ErrandRow"
+          },
+          "type": "array"
+        },
+        "home": {
+          "description": "The walk-in house of this site it sleeps in: at the bed, or as its second resident at the\nhearth.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The NPC's name.",
+          "type": "string"
+        },
+        "second": {
+          "default": false,
+          "type": "boolean"
+        },
+        "way": {
+          "default": [],
+          "description": "Its way from its post to before the house's door.",
+          "items": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "work": {
+          "default": null,
+          "description": "What it holds at its post (`content/greyhaven/chores.json`'s chores).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "home"
+      ],
+      "type": "object"
+    },
+    "Plan": {
+      "description": "What a walk-in house is built as.",
+      "oneOf": [
+        {
+          "const": "cottage",
+          "description": "The 8 × 6 m one-room cottage (#843).",
+          "type": "string"
+        },
+        {
+          "const": "farmhouse",
+          "description": "The 8 × 7 m two-room farmhouse (#886).",
+          "type": "string"
+        }
+      ]
+    },
+    "PropGroup": {
+      "additionalProperties": false,
+      "properties": {
+        "asset": {
+          "default": null,
+          "description": "The rows' asset, unless a row names its own.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/PropRow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "rows"
+      ],
+      "type": "object"
+    },
+    "PropRow": {
+      "additionalProperties": false,
+      "properties": {
+        "asset": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "at": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "facing": {
+          "$ref": "#/$defs/Facing"
+        },
+        "floor": {
+          "default": 0,
+          "description": "The feet's height above the ground at `at`, centimetres.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "at",
+        "facing"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "clearings": {
+      "items": {
+        "$ref": "#/$defs/ClearingRow"
+      },
+      "type": "array"
+    },
+    "closed": {
+      "items": {
+        "$ref": "#/$defs/ClosedRow"
+      },
+      "type": "array"
+    },
+    "houses": {
+      "items": {
+        "$ref": "#/$defs/HouseRow"
+      },
+      "type": "array"
+    },
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "paths": {
+      "items": {
+        "$ref": "#/$defs/PathRow"
+      },
+      "type": "array"
+    },
+    "people": {
+      "items": {
+        "$ref": "#/$defs/PersonRow"
+      },
+      "type": "array"
+    },
+    "props": {
+      "items": {
+        "$ref": "#/$defs/PropGroup"
+      },
+      "type": "array"
+    },
+    "site": {
+      "description": "The site's name.",
+      "type": "string"
+    },
+    "slot": {
+      "description": "Its place in the zone's site colliders.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "site",
+    "slot"
+  ],
+  "title": "Greyhaven site file",
+  "type": "object"
+}

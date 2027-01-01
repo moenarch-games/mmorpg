@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "area": "Tarnwick",
+  "note": "The village and the forest edge round its bench (#2118). Spawn IDs from 20001: the store's rats, the yard's dummies (practice-yard.json) and the breakable stores to 20099, the packs from 20101. NPC IDs from 2001.",
+  "creatures": [
+    {
+      "note": "The rats behind the practice yard, a new character's first fight.",
+      "creature": "Store Rat",
+      "wander": 200,
+      "spawns": [
+        {"id": 20001, "at": [-8300, 32700], "facing": "south"},
+        {"id": 20002, "at": [-8900, 33100], "facing": "west"},
+        {"id": 20003, "at": [-7900, 33300], "facing": "east"},
+        {"id": 20004, "at": [-8500, 33600], "facing": "north"}
+      ]
+    },
+    {
+      "note": "Lone wolves at the fences' edge of the pines, west and south of the bench.",
+      "creature": "Tarn Wolf",
+      "wander": 400,
+      "levels": [1, 1],
+      "spawns": [
+        {"id": 20101, "at": [-24600, 29800], "facing": "east"},
+        {"id": 20102, "at": [-25200, 32800], "facing": "east"},
+        {"id": 20103, "at": [-17400, 40800], "facing": "north"},
+        {"id": 20104, "at": [-13800, 41200], "facing": "north"},
+        {"id": 20105, "at": [-24400, 36200], "facing": "east"}
+      ]
+    }
+  ],
+  "props": [
+    {
+      "note": "The store's crates and barrels, which break.",
+      "spawns": [
+        {"id": 20011, "prop": "Barrel", "at": [-8000, 32300], "facing": "south"},
+        {"id": 20012, "prop": "Barrel", "at": [-8700, 32300], "facing": "south"},
+        {"id": 20013, "prop": "Crate", "at": [-7700, 33800], "facing": 4096}
+      ]
+    }
+  ],
+  "npcs": [
+    {
+      "note": "Who gives work.",
+      "role": "quest_giver",
+      "people": [
+        {"id": 2001, "name": "Reeve Asta Holm", "level": 8, "at": [-15000, 30500], "facing": "south"},
+        {"id": 2002, "name": "Yardwarden Eirik Stone", "level": 10, "at": [-10900, 30500], "facing": "west"},
+        {"id": 2006, "name": "Fisher Dagny", "level": 4, "at": [-12700, 30200], "facing": "south"},
+        {"id": 2007, "name": "Woodcutter Leif", "level": 5, "at": [-19300, 30500], "facing": "south"}
+      ]
+    },
+    {
+      "note": "The trader between her stalls east of the green, and the smith at his forge.",
+      "role": "vendor",
+      "people": [
+        {"id": 2003, "name": "Trader Signe Vik", "level": 5, "at": [-11700, 32800], "facing": "west"},
+        {"id": 2004, "name": "Smith Halvard Ness", "level": 6, "at": [-9900, 35700], "facing": "north"}
+      ]
+    },
+    {
+      "role": "spirit_healer",
+      "people": [
+        {"id": 2005, "name": "Brother Osmund", "level": 10, "at": [-20700, 36300], "facing": "east"}
+      ]
+    },
+    {
+      "role": "resident",
+      "people": [
+        {"id": 2008, "name": "Goodwife Runa", "level": 3, "at": [-18500, 33900], "facing": "east"},
+        {"id": 2010, "name": "Old Ivar", "level": 3, "at": [-15300, 36200], "facing": "north"}
+      ]
+    },
+    {
+      "note": "He watches the track by day and by night.",
+      "role": "guard",
+      "people": [
+        {"id": 2009, "name": "Watchman Sten", "level": 8, "at": [-8300, 35300], "facing": "east"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": 221,
+      "name": "Store Rat",
+      "note": "The rats behind Tarnwick's practice yard: they fight back only when struck.",
+      "behaviour": "neutral",
+      "levels": [1, 1],
+      "elite": false,
+      "health": 33,
+      "health_per_level": 0,
+      "damage": [1, 3],
+      "damage_per_level": 0,
+      "swing_ms": 1600,
+      "respawn_ms": 45000,
+      "height_cm": 30
+    }
+  ]
+}

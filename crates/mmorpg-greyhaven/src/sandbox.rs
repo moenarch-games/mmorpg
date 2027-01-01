@@ -135,8 +135,8 @@ pub fn content_with_clips(
         // Greyhaven's queue window, aim magnetism and reach tolerance (#1840), so the sandbox is
         // the shipped combat feel; a feel panel still retunes it live (#1834).
         .with_combat_rules(mmorpg_core::combat_feel().rules)?
-        // Greyhaven travellers keep their quest logs here; the quests wait.
-        .with_carried_quests(crate::greyhaven_vale::quests::quests());
+        // Travellers keep their quest logs here; the quests wait.
+        .with_carried_quests(crate::every_quest());
     let content = if fresh {
         crate::greyhaven_vale::bind_fights(content, authored)?
     } else {

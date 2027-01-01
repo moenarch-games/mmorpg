@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "note": "Isendale's stones of the game's one waystone network (#2118), as content/greyhaven/waystones.json's: IDs are durable and shared by every zone (1 and 4 to 6 are Greyhaven's, 2 and 3 the Seam Test zones').",
+  "stones": [
+    {"id": 7, "name": "Tarnwick", "note": "On the green's south-eastern corner, before the track.", "stone": [-11900, 35400], "arrival": [-12300, 35000], "facing": "west"}
+  ]
+}

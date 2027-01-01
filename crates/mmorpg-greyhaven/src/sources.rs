@@ -1,10 +1,11 @@
-//! Greyhaven's tuning files and their check (#1591, #1633).
+//! The game's tuning files and their check (#1591, #1633): Greyhaven's and Isendale's (#2118).
 //!
 //! Every tuning file the game reads (items and their finds, creatures, vendors, loot, spawns,
-//! incidents, the practice yard, waystones, the region, the quest chains, the settlement
-//! archetypes and migrated settlements, and core's own: the class and creature abilities, the
-//! combat tuning, the movement feel and the combat feel) is compiled in, and every loader reads
-//! it through core's [`Sources`] ([`mmorpg_core::content_sources`]).
+//! incidents, the practice yards, waystones, each terrain zone's region, the quest chains, the
+//! settlement archetypes and migrated settlements, the sites and discoveries of zones without
+//! them, and core's own: the class and creature abilities, the combat tuning, the movement feel
+//! and the combat feel) is compiled in, and every loader reads it through core's [`Sources`]
+//! ([`mmorpg_core::content_sources`]).
 //!
 //! [`check`] runs every loader and validation over an edited set without touching the zone's
 //! committed content, for the `check-content` example and the browser's dev reload. Only the
@@ -24,13 +25,21 @@ use mmorpg_core::content_sources as core;
 /// Every tuning file, in a fixed order: Greyhaven's, then core's.
 #[must_use]
 pub fn files() -> Vec<File> {
+    // Isendale's (#2118) stand beside Greyhaven's of their kind.
     let mut files = items::files();
     files.extend(units::files());
-    files.extend(economy::files());
+    files.extend(isendale::creature_files());
+    files.extend(economy::vendor_files());
+    files.extend(isendale::vendor_files());
+    files.extend(economy::loot_files());
+    files.extend(isendale::loot_files());
     files.extend(spawns::files());
+    files.extend(isendale::spawn_files());
     files.extend(practice_yard::files());
+    files.push(isendale::yard_file());
     files.extend(incidents::files());
     files.extend(waystones::files());
+    files.push(isendale::waystones_file());
     files.extend(finds::files());
     files.extend(region::files());
     // Each terrain zone's region, design, macro terrain and areas, kind by kind (#2082).
@@ -40,7 +49,10 @@ pub fn files() -> Vec<File> {
     files.extend(outlines::files());
     files.push(isendale::areas_file());
     files.extend(quests::files());
+    files.extend(isendale::quest_files());
     files.extend(settlement_model::files());
+    files.extend(isendale::site_files());
+    files.push(isendale::discoveries_file());
     files.extend(core::files());
     files
 }
@@ -175,7 +187,11 @@ mod tests {
         let directories: std::collections::BTreeSet<_> =
             listed.iter().filter_map(|path| path.parent()).collect();
         for directory in directories {
-            if directory == content.join("greyhaven") {
+            // A terrain zone's own directory also holds presentation files (its horizon, #2102).
+            if crate::terrain_zone::TerrainZone::ALL
+                .iter()
+                .any(|zone| directory == content.join(zone.directory()))
+            {
                 continue;
             }
             for entry in std::fs::read_dir(directory).unwrap() {
@@ -211,6 +227,8 @@ mod tests {
             outlines::schemas(),
             quests::schemas(),
             settlement_model::schemas(),
+            crate::site::schemas(),
+            crate::discoveries::schemas(),
             core::schemas(),
         ]
         .concat();

@@ -1,0 +1,281 @@
+{
+  "$defs": {
+    "CacheRow": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "copper": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "guards": {
+          "description": "The spawns that keep it shut while one is alive.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "id": {
+          "description": "Stable for good: characters' receipts store it, so no other zone's cache shares it.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "item": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "reach": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "at",
+        "reach",
+        "guards",
+        "item",
+        "copper"
+      ],
+      "type": "object"
+    },
+    "DenRow": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "outings": {
+          "items": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "pack": {
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "prey": {
+          "default": [],
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "at",
+        "pack",
+        "outings"
+      ],
+      "type": "object"
+    },
+    "Kind": {
+      "enum": [
+        "dungeon",
+        "sight"
+      ],
+      "type": "string"
+    },
+    "LandmarkRow": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "at"
+      ],
+      "type": "object"
+    },
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    },
+    "RareRow": {
+      "additionalProperties": false,
+      "properties": {
+        "entry": {
+          "type": "string"
+        },
+        "id": {
+          "description": "Stable for good, as a cache's.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "rumour": {
+          "type": "string"
+        },
+        "spawn": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "spawn",
+        "rumour",
+        "entry"
+      ],
+      "type": "object"
+    },
+    "VeinRow": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "item": {
+          "type": "string"
+        },
+        "quantity": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "regrow_ms": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "at",
+        "item",
+        "quantity",
+        "regrow_ms"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "caches": {
+      "items": {
+        "$ref": "#/$defs/CacheRow"
+      },
+      "type": "array"
+    },
+    "dens": {
+      "items": {
+        "$ref": "#/$defs/DenRow"
+      },
+      "type": "array"
+    },
+    "landmarks": {
+      "items": {
+        "$ref": "#/$defs/LandmarkRow"
+      },
+      "type": "array"
+    },
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "rares": {
+      "items": {
+        "$ref": "#/$defs/RareRow"
+      },
+      "type": "array"
+    },
+    "veins": {
+      "items": {
+        "$ref": "#/$defs/VeinRow"
+      },
+      "type": "array"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "veins",
+    "caches",
+    "landmarks",
+    "dens",
+    "rares"
+  ],
+  "title": "Greyhaven discoveries file",
+  "type": "object"
+}

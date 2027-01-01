@@ -27,7 +27,9 @@ pub const WALL: i32 = 32;
 pub const WALL_HEIGHT: i32 = 360;
 
 /// What a walk-in house is built as.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
 pub enum Plan {
     /// The 8 × 6 m one-room cottage (#843).
     Cottage,
@@ -43,7 +45,8 @@ pub struct Cottage {
     /// The floor stands on the footprint's lowest corner, not sunk below it as a solid box is: on
     /// a slope the ground inside then rises a little above it, but never to the lintel.
     pub floor: i32,
-    /// Quarter turns about +Y from the frame to the zone: 0 or 2.
+    /// Quarter turns about +Y (+Z toward +X) from the frame to the zone: 0 or 2 in Greyhaven, any
+    /// in a site's data ([`crate::site`]).
     pub quarters: u8,
     pub plan: Plan,
 }
@@ -356,8 +359,19 @@ impl Cottage {
     /// A frame point in the zone, units.
     #[must_use]
     pub const fn spot(&self, [x, z]: [i32; 2]) -> [i32; 2] {
-        let [x, z] = if self.quarters == 2 { [-x, -z] } else { [x, z] };
+        let [x, z] = mmorpg_core::trig::turn_quarters([x, z], self.quarters);
         [self.centre[0] + x, self.centre[1] + z]
+    }
+
+    /// Its footprint's half extents along the zone's axes, units.
+    #[must_use]
+    pub const fn half(&self) -> [i32; 2] {
+        let [x, z] = self.plan.half();
+        if self.quarters % 2 == 0 {
+            [x, z]
+        } else {
+            [z, x]
+        }
     }
 
     /// A frame facing (0 toward +Z) in the zone.
@@ -411,6 +425,14 @@ impl Cottage {
             .collect()
     }
 
+    /// The whole house as it collides, for a site's ([`crate::site`]): its modules, then its
+    /// furniture, with IDs from `first`.
+    pub(crate) fn whole(&self, first: u32) -> Vec<mmorpg_core::StaticMesh> {
+        let mut meshes = super::kit_buildings::walk_in(self.plan.template(), self.frame(), first);
+        meshes.extend(self.furniture_meshes(first + MODULE_IDS));
+        meshes
+    }
+
     /// The frame its Outpost kit composition stands in.
     #[must_use]
     pub const fn frame(&self) -> super::kit_buildings::Frame {
@@ -424,8 +446,10 @@ impl Cottage {
 impl Cottage {
     /// The zone point in this cottage's frame, units.
     const fn local(&self, [x, z]: [i32; 2]) -> [i32; 2] {
-        let [x, z] = [x - self.centre[0], z - self.centre[1]];
-        if self.quarters == 2 { [-x, -z] } else { [x, z] }
+        mmorpg_core::trig::turn_quarters(
+            [x - self.centre[0], z - self.centre[1]],
+            4 - self.quarters % 4,
+        )
     }
 
     /// Extends a resident's walk home, which ends near this cottage, round the house to its

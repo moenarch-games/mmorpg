@@ -51,6 +51,7 @@ const DRESSING: Readonly<Record<string, Readonly<Record<string, URL>>>> = {
   isendale: {
     "nature.json": new URL("../../../content/isendale/dressing/nature.json", import.meta.url),
     "cathedral-forest.json": new URL("../../../content/isendale/dressing/cathedral-forest.json", import.meta.url),
+    "sites.json": new URL("../../../content/isendale/dressing/sites.json", import.meta.url),
   },
 };
 

@@ -139,8 +139,8 @@ fn content(
     .with_creature_abilities(Vec::new())?
     .with_handoff_corridors(vec![corridor])?
     .with_waystones(vec![waystone])?
-    // Greyhaven travellers keep their quest logs here; the quests wait.
-    .with_carried_quests(crate::greyhaven_vale::quests::quests())
+    // Travellers keep their quest logs here; the quests wait.
+    .with_carried_quests(crate::every_quest())
     .with_movement_feel(mmorpg_core::movement_feel().walk);
     Ok(Arc::new(content))
 }

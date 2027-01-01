@@ -97,7 +97,12 @@ fn parse(source: &str, templates: &[CreatureTemplate]) -> Result<PracticeYard, S
 
 /// The yard's file (#1591).
 pub(crate) fn files() -> Vec<File> {
-    vec![File::new(PATH, "practice-yard", SOURCE, shape::<Source>)]
+    vec![file(PATH, SOURCE)]
+}
+
+/// A zone's yard file at `path`.
+pub(crate) fn file(path: &str, compiled: &'static str) -> File {
+    File::new(path, "practice-yard", compiled, shape::<Source>)
 }
 
 /// The yard of `sources`, its dummies resolved against `templates`.
@@ -105,8 +110,35 @@ pub(crate) fn load(
     sources: Sources,
     templates: &[CreatureTemplate],
 ) -> Result<PracticeYard, String> {
-    parse(sources.text(PATH, SOURCE), templates)
-        .map_err(|error| format!("practice-yard.json: {error}"))
+    load_from(sources, PATH, SOURCE, templates)
+}
+
+/// A zone's yard at `path`, its dummies resolved against `templates`.
+pub(crate) fn load_from(
+    sources: Sources,
+    path: &str,
+    compiled: &'static str,
+    templates: &[CreatureTemplate],
+) -> Result<PracticeYard, String> {
+    parse(sources.text(path, compiled), templates).map_err(|error| format!("{path}: {error}"))
+}
+
+impl PracticeYard {
+    pub(crate) const fn yard(&self) -> Yard {
+        self.yard
+    }
+
+    /// The dummies' spawns: stationary, facing as the file says.
+    pub(crate) fn spawns(&self) -> impl Iterator<Item = CreatureSpawn> {
+        self.yard.dummies.iter().map(|dummy| CreatureSpawn {
+            id: dummy.id,
+            template: dummy.template,
+            position: dummy.position,
+            facing: self.facing,
+            wander_radius: 0,
+            levels: None,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -125,16 +157,9 @@ pub fn practice_yard() -> Yard {
     YARD.yard
 }
 
-/// The dummies' spawns: stationary, facing as the file says.
+/// Its dummies' spawns.
 pub(super) fn spawns() -> impl Iterator<Item = CreatureSpawn> {
-    YARD.yard.dummies.iter().map(|dummy| CreatureSpawn {
-        id: dummy.id,
-        template: dummy.template,
-        position: dummy.position,
-        facing: YARD.facing,
-        wander_radius: 0,
-        levels: None,
-    })
+    YARD.spawns()
 }
 
 #[cfg(test)]

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "npc": "Smith Halvard Ness",
+  "note": "Tarnwick's smith forges from what the dale gives: ore off the Tor and pelts for the grips. He pays well for ore and arms and has no use for provisions.",
+  "markup": 100,
+  "offers": [
+    {"item": "Militia Spear", "price": 12, "materials": {"Iron Ore": 1, "Wolf Pelt": 1}},
+    {"item": "Militia Shortsword", "price": 12, "materials": {"Iron Ore": 1, "Wolf Pelt": 1}},
+    {"item": "Woodsman's Great Axe", "price": 28, "materials": {"Iron Ore": 4, "Wolf Pelt": 2}},
+    {"item": "Ironbound Maul", "price": 28, "materials": {"Iron Ore": 4, "Wolf Pelt": 2}}
+  ],
+  "buys": {"ore": 50, "weapon": 40, "armour": 30, "pelt": 10}
+}

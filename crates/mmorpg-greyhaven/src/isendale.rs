@@ -12,21 +12,35 @@
 //! runs in the west, all as water with their channels cut; the Isen Road and the Tarnwick Track
 //! are graded in, the designed taiga stands as conifer trunks and the rock fields as boulders,
 //! inside the boundary wall along the outline. Players start at [`TARNWICK`] and fight by the
-//! fresh rules. No NPCs, creatures, quests, waystones or settlement yet (#2081 steps 5 and 6).
+//! fresh rules.
+//!
+//! What lives and stands there (#2118) is data too, bound by [`population`]: the village of
+//! Tarnwick, the raiders' toll camp and the wilds' dens and finds (`sites/`, [`crate::site`]), the
+//! creatures and people (`creatures/`, `spawns/`), the first hour's quests (`quests/`), vendors,
+//! loot, the practice yard, the waystone and the finds (`discoveries.json`). `docs/ISENDALE.md`
+//! lists them. Its quests travel in every other zone's logs ([`quests`]).
+
+mod population;
 
 use std::sync::{Arc, LazyLock};
 
 use mmorpg_core::content_sources::{self as sources, File, Sources};
 use mmorpg_core::{
-    STANDARD_GRAVITY, SpawnGrid, StaticCollider, Terrain, ZoneAreas, ZoneContent, ZoneDefinition,
-    ZoneId,
+    AreaId, Quest, STANDARD_GRAVITY, SpawnGrid, StaticCollider, Terrain, WaystoneSite, ZoneAreas,
+    ZoneContent, ZoneDefinition, ZoneId,
 };
 
 use crate::greyhaven_vale::design::{self, Design, GradedRoads};
 use crate::greyhaven_vale::region::{self, Region};
 use crate::greyhaven_vale::{self, Road, outlines};
 use crate::land::{self, Land, ids};
+use crate::site::{self, Site};
 use crate::terrain_refinement::{Refinement, Refinements};
+
+pub(crate) use population::{
+    creature_files, discoveries_file, loot_files, quest_files, site_files, spawn_files,
+    vendor_files, waystones_file, yard_file,
+};
 
 /// The logical zone Isendale runs as.
 pub const ZONE: ZoneId = ZoneId::new(2);
@@ -47,6 +61,11 @@ pub const SPAWN_GRID: SpawnGrid = SpawnGrid {
     columns: 32,
     spacing: 100,
 };
+
+/// The village's named area, where every character starts: no discovery (#916).
+const TARNWICK_AREA: AreaId = AreaId::new(2_001);
+/// The graveyard west of the green, where Tarnwick's spirit healer stands, feet XZ in units.
+const GRAVEYARD: [i32; 2] = [-21_300, 36_900];
 
 /// The zone's 4 m ground grid: whole physics ground tiles of 106 cells round the outline.
 pub mod terrain {
@@ -106,10 +125,79 @@ pub(crate) fn check(sources: Sources) -> Vec<String> {
         }
         Err(error) => errors.push(error),
     }
-    if let Err(error) = load_areas(sources) {
+    // The population's own rules hold on any ground, so its check builds no terrain: a dev set is
+    // checked before the zone's content is first read.
+    let level = Terrain {
+        origin: terrain::ORIGIN,
+        step: terrain::STEP,
+        columns: 2,
+        rows: 2,
+        heights: vec![0; 4],
+        patches: Vec::new(),
+    };
+    let population = load_areas(sources).and_then(|areas| {
+        let catalog = greyhaven_vale::items::load(sources)?;
+        population::Population::load(sources, &areas, &catalog, &level).map(drop)
+    });
+    if let Err(error) = population {
         errors.push(error);
     }
     errors
+}
+
+/// Isendale's named areas.
+#[must_use]
+pub fn areas() -> &'static ZoneAreas {
+    static AREAS_DATA: LazyLock<ZoneAreas> = LazyLock::new(|| {
+        load_areas(sources::active()).expect("committed Isendale areas are valid")
+    });
+    &AREAS_DATA
+}
+
+/// The zone's waystones, for the game's one network.
+pub(crate) fn waystone_sites() -> Vec<WaystoneSite> {
+    population::waystones(sources::active()).expect("committed Isendale waystones are valid")
+}
+
+/// Isendale's quests: a character carries them through every zone (#145). Reads no terrain.
+#[must_use]
+pub fn quests() -> Vec<Quest> {
+    static QUESTS: LazyLock<Vec<Quest>> = LazyLock::new(|| {
+        population::quest_list(sources::active(), areas())
+            .expect("committed Isendale quests are valid")
+    });
+    QUESTS.clone()
+}
+
+/// Tarnwick's practice yard and its dummies. Reads no terrain.
+#[must_use]
+pub fn practice_yard() -> mmorpg_core::training::Yard {
+    static YARD: LazyLock<mmorpg_core::training::Yard> = LazyLock::new(|| {
+        population::yard(sources::active()).expect("committed Isendale yard is valid")
+    });
+    *YARD
+}
+
+/// What Isendale's residents hold on their days, by name. Reads no terrain.
+#[must_use]
+pub fn chores() -> Vec<site::Chores> {
+    PLANS.chores()
+}
+
+static PLANS: LazyLock<site::Plans> = LazyLock::new(|| {
+    population::plans(sources::active()).expect("committed Isendale sites are valid")
+});
+
+static SITES: LazyLock<Vec<Site>> = LazyLock::new(|| {
+    PLANS
+        .placed(&TERRAIN_GRID)
+        .expect("committed Isendale sites are valid")
+});
+
+/// The zone's built sites on its ground: Tarnwick, the toll camp and the wilds' dens and finds.
+#[must_use]
+pub fn sites() -> &'static [Site] {
+    &SITES
 }
 
 static REGION_DATA: LazyLock<Region> = LazyLock::new(|| {
@@ -326,49 +414,51 @@ fn colliders() -> Vec<StaticCollider> {
     let boulders = land.rock_field_boulders(&TERRAIN_GRID, footprints.into_iter(), |x, z| {
         in_clearing(x, z, CLEARING_MARGIN)
     });
-    colliders.extend(trunks);
-    colliders.extend(boulders);
+    // The sites' clearings fell what stands in them once every trunk and boulder has its ID, so
+    // a new site renumbers none of the others and the dressing over them keeps.
+    colliders.extend(trunks.into_iter().chain(boulders).filter(|collider| {
+        let [x, _, z] = collider.position;
+        !PLANS.clearings().any(|(at, radius)| {
+            let reach = i64::from(radius + collider.half_extents[0]);
+            mmorpg_core::reach::xz_distance(at, [x, z]) < reach
+        })
+    }));
     colliders
 }
 
-/// The hosted collision content: the ground, the trunks and boulders, the 4 m terrain and the
-/// boundary wall along the outline.
+/// The hosted collision content: the ground, the trunks and boulders, the 4 m terrain, the
+/// boundary wall along the outline and everything the sites build.
 ///
 /// # Errors
 ///
 /// When the committed content is invalid.
 pub fn definition() -> Result<ZoneDefinition, mmorpg_core::ZoneError> {
+    let mut meshes = land().boundary_walls(&TERRAIN_GRID, ids::BOUNDARY_WALLS);
+    meshes.extend(sites().iter().flat_map(Site::meshes));
     ZoneDefinition::with_spawn_grid(STANDARD_GRAVITY, SPAWN_GRID, colliders())?
         .with_terrain(terrain_grid())?
-        .with_static_meshes(land().boundary_walls(&TERRAIN_GRID, ids::BOUNDARY_WALLS))
+        .with_static_meshes(meshes)
 }
 
 fn build() -> Result<Arc<ZoneContent>, mmorpg_core::ZoneError> {
     greyhaven_vale::install();
-    let areas = load_areas(sources::active()).map_err(mmorpg_core::ZoneError::new)?;
-    let content = ZoneContent::new(
-        definition()?,
-        areas,
-        Vec::new(),
-        Vec::new(),
-        Vec::new(),
-        TARNWICK,
-    )?
-    .with_rng_seed(RNG_SEED)
-    // Binds the class and ability catalog, so characters choose a class here; no creature has
-    // an ability yet.
-    .with_creature_abilities(Vec::new())?
-    .with_waters(DESIGN_DATA.water_volumes())?
-    // Players move by the tuning file's feel (#1763).
-    .with_movement_feel(mmorpg_core::movement_feel().walk)
-    // Players fight by the tuning file's queue window and forgiveness (#1764).
-    .with_combat_rules(mmorpg_core::combat_feel().rules)?;
-    // The fresh fighting rules (#1896); the zone has no foes yet.
-    Ok(Arc::new(greyhaven_vale::bind_roster(
-        content,
-        true,
-        Vec::new(),
-    )?))
+    let population = population::Population::load(
+        sources::active(),
+        areas(),
+        greyhaven_vale::items::committed(),
+        &TERRAIN_GRID,
+    )
+    .map_err(mmorpg_core::ZoneError::new)?;
+    let content = population
+        .bind(definition()?, areas().clone(), GRAVEYARD, TARNWICK_AREA)?
+        // Travellers keep Greyhaven's quests in their logs here (#145).
+        .with_carried_quests(greyhaven_vale::quests::quests())
+        .with_waters(DESIGN_DATA.water_volumes())?
+        // Players move by the tuning file's feel (#1763).
+        .with_movement_feel(mmorpg_core::movement_feel().walk)
+        // Players fight by the tuning file's queue window and forgiveness (#1764).
+        .with_combat_rules(mmorpg_core::combat_feel().rules)?;
+    Ok(Arc::new(content))
 }
 
 static CONTENT: LazyLock<Arc<ZoneContent>> =
@@ -502,6 +592,130 @@ mod tests {
             let z = SPAWN_GRID.origin[1] + (slot / 32) * SPAWN_GRID.spacing;
             assert_eq!(refined.height_at(x, z), 0, "slot {slot} at ({x}, {z})");
         }
+    }
+
+    /// Every resident walks its whole day, home through its house's door and back, and its
+    /// errands, clear of every wall, prop and trunk (#2118); nobody else stands in the way.
+    #[test]
+    fn residents_walk_their_days_clear_of_everything_built() {
+        let content = content();
+        let definition = content.definition();
+        let ground = definition.terrain().expect("a terrain");
+        let meshes: std::collections::BTreeMap<_, _> = definition
+            .static_meshes()
+            .iter()
+            .map(|mesh| (mesh.id, mesh))
+            .collect();
+        let mut problems = Vec::new();
+        for routine in content.routines() {
+            let npc = content.npc(routine.npc).expect("a routine's NPC");
+            let walks = std::iter::once(&routine.path)
+                .chain(routine.errands.iter().map(|errand| &errand.path));
+            for walk in walks {
+                let points: Vec<[i32; 2]> = std::iter::once(npc.position)
+                    .chain(walk.iter().copied())
+                    .collect();
+                for leg in points.windows(2) {
+                    let steps = (mmorpg_core::reach::xz_distance(leg[0], leg[1]) / 20).max(1);
+                    for step in 0..=steps {
+                        let along = |axis: usize| {
+                            let span = i64::from(leg[1][axis] - leg[0][axis]);
+                            leg[0][axis] + i32::try_from(span * step / steps).unwrap_or(0)
+                        };
+                        let [x, z] = [along(0), along(1)];
+                        let feet = ground.height_at(x, z) + 45;
+                        // A slim body from above the thresholds to its head.
+                        let (min, max) = ([x - 25, feet, z - 25], [x + 25, feet + 135, z + 25]);
+                        let blocking = definition.colliders().iter().find(|collider| {
+                            let near = (0..3).all(|axis| {
+                                let (at, half) =
+                                    (collider.position[axis], collider.half_extents[axis]);
+                                at - half < max[axis] && at + half > min[axis]
+                            });
+                            // A mesh's box spans its openings: a doorway is judged by its faces.
+                            collider.id != ids::GROUND
+                                && near
+                                && meshes.get(&collider.id).is_none_or(|mesh| {
+                                    mesh.triangles.iter().any(|triangle| {
+                                        let points = triangle.map(|at| mesh.vertices[at as usize]);
+                                        (0..3).all(|axis| {
+                                            let along = points
+                                                .map(|point| point[axis] + mesh.position[axis]);
+                                            along.iter().any(|at| *at < max[axis])
+                                                && along.iter().any(|at| *at > min[axis])
+                                        })
+                                    })
+                                })
+                        });
+                        if let Some(collider) = blocking {
+                            problems.push(format!(
+                                "{} at [{x}, {z}] walks through {} at {:?}",
+                                npc.name, collider.id, collider.position
+                            ));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(problems.is_empty(), "{}", problems.join("\n"));
+    }
+
+    /// The finds stand where the world draws them (#2118): a vein's art at every vein, a cache's
+    /// box within its reach.
+    #[test]
+    fn every_find_is_drawn_where_it_is_taken() {
+        let content = content();
+        let props: Vec<_> = sites().iter().flat_map(|site| &site.props).collect();
+        // In the same order: clients pair the drawn veins with the wire's by it.
+        let drawn: Vec<_> = props
+            .iter()
+            .filter(|prop| prop.asset == "gatherables.kit.ore-vein")
+            .map(|prop| [prop.position[0], prop.position[2]])
+            .collect();
+        let veins: Vec<_> = content.gather_nodes().iter().map(|node| node.at).collect();
+        assert_eq!(drawn, veins);
+        for cache in content.caches() {
+            assert!(
+                props.iter().any(|prop| {
+                    let at = [prop.position[0], prop.position[2]];
+                    (prop.asset.contains("chest") || prop.asset.contains("crates"))
+                        && mmorpg_core::reach::xz_distance(at, [cache.at[0], cache.at[2]])
+                            <= i64::from(cache.reach)
+                }),
+                "{} opens at nothing drawn",
+                cache.name
+            );
+        }
+    }
+
+    /// The first hour is one chain from the reeve to Skarde (#2118), and Greyhaven's logs carry
+    /// it as Isendale's carry Greyhaven's.
+    #[test]
+    fn the_first_hour_is_carried_through_every_zone() {
+        let quests = content().quests().to_vec();
+        assert_eq!(quests, quests_by_id());
+        assert_eq!(
+            quests
+                .iter()
+                .filter(|quest| quest.prerequisite.is_none())
+                .count(),
+            1
+        );
+        let greyhaven = crate::greyhaven_vale::quests::quests();
+        assert!(
+            quests
+                .iter()
+                .all(|quest| greyhaven.iter().all(|other| other.id != quest.id)),
+            "quest IDs are one game's"
+        );
+        assert_eq!(crate::every_quest().len(), quests.len() + greyhaven.len());
+    }
+
+    fn quests_by_id() -> Vec<Quest> {
+        let mut quests = quests();
+        quests.sort_by_key(|quest| quest.id);
+        quests
     }
 
     /// A new character's record is made in zone 2, at Tarnwick, and the character stands there

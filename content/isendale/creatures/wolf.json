@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": 201,
+      "name": "Tarn Wolf",
+      "fight": "wolf",
+      "note": "The packs of the forest round Tarnwick: a Timber Wolf's numbers, a new character's first real fight.",
+      "behaviour": "aggressive",
+      "levels": [1, 2],
+      "elite": false,
+      "health": 46,
+      "health_per_level": 15,
+      "damage": [3, 5],
+      "damage_per_level": 1,
+      "swing_ms": 2000,
+      "respawn_ms": 60000,
+      "height_cm": 90
+    },
+    {
+      "id": 202,
+      "name": "Fell Wolf",
+      "fight": "wolf",
+      "note": "The larger wolves of the West Shelf.",
+      "behaviour": "aggressive",
+      "levels": [2, 3],
+      "elite": false,
+      "health": 58,
+      "health_per_level": 16,
+      "damage": [4, 6],
+      "damage_per_level": 1,
+      "swing_ms": 2000,
+      "respawn_ms": 60000,
+      "height_cm": 96
+    },
+    {
+      "id": 203,
+      "name": "Hoarback",
+      "fight": "wolf",
+      "note": "The West Shelf's rare: the old grey leader who keeps above the den.",
+      "behaviour": "aggressive",
+      "levels": [4, 4],
+      "elite": true,
+      "health": 230,
+      "health_per_level": 0,
+      "damage": [7, 11],
+      "damage_per_level": 0,
+      "swing_ms": 2200,
+      "respawn_ms": 600000,
+      "height_cm": 110
+    }
+  ]
+}

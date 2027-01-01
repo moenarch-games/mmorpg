@@ -91,8 +91,12 @@ pub fn cottage_roofs(scenery: &Scenery) -> Vec<(usize, u32)> {
                     .strip_prefix("outpost.kit.")
                     .is_some_and(|name| name.starts_with(part))
             });
-            (roof && mmorpg_greyhaven::greyhaven_vale::cottages::is_house(house))
-                .then_some((index, house))
+            (roof
+                && scenery
+                    .houses()
+                    .iter()
+                    .any(|walk_in| walk_in.house == house))
+            .then_some((index, house))
         })
         .collect()
 }
