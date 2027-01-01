@@ -41,6 +41,7 @@ mod forced_movement;
 mod fresh_fight;
 mod guard;
 mod guard_buffer;
+mod heavy_enemies;
 mod hit_reactions;
 mod hit_rewind;
 mod hurt_bounds;

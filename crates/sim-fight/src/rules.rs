@@ -164,6 +164,21 @@ pub enum MoveRef {
     },
 }
 
+impl MoveRef {
+    /// Whether a hit of it is a light one (#2115, Atlas 5.2.i2115), which a heavy foe
+    /// ([`crate::FoeKind::shrugs_light_hits`]) shrugs off: the chain before its finisher and what
+    /// a basic press does running, backing off or in the air. The finisher, the charged tiers and
+    /// the slots are not.
+    #[must_use]
+    pub const fn is_light(self) -> bool {
+        match self {
+            Self::Chain(step) => step < 2,
+            Self::Running | Self::Backing | Self::Airborne => true,
+            Self::Charged(_) | Self::Slot { .. } => false,
+        }
+    }
+}
+
 impl Kit {
     /// The body of a fighter standing in its stance where `stand` puts it.
     #[must_use]

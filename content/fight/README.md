@@ -1,7 +1,7 @@
 # Fresh fighting rules
 
 The tables of the fresh fighting rules (#1896, #1904, #1908, #1916, Atlas `5.2.i1896` to `5.2.i1896-12`,
-`5.2.i1908`, `5.2.i1916`). Greyhaven, the Redbrand Depths and training bind the authored rules at content construction.
+`5.2.i1908`, `5.2.i1916`, `5.2.i2115`). Greyhaven, the Redbrand Depths and training bind the authored rules at content construction.
 Add each new enemy to the roster or supply measured contact frames for its own rig.
 
 The `sim-fight` crate owns the files' shape and everything a fighter's body does with them
@@ -24,7 +24,7 @@ names what is wrong with a file. These first values are untuned.
 | `weapons/<weapon>.json` | A fight weapon: its `gear` on the skeleton (kind: `fists`, `blade`, `axe`, `mace`, `staff`, `wand` or `bow`; length, thickness, two-handed or one in each hand), its `chain` (three moves, the last its finisher), its move while `running` forward, `backing` off and `airborne`, its `charged` tiers (the move a release strikes with once the input was held `hold_ms`), and what it changes in its class's `slots`, in slot order: a substitution applies only to a class slot marked `weapon_override`. A change marked `without_shield` holds only while no shield is on the off arm, so a one-handed weapon keeps the class's Shield Bash with a shield and bashes with its own blow without one; an unmarked change always holds. |
 | `classes/<class>.json` | A class's four ability `slots`, in input order: the ability, the `empowered` version an opening turns it into, the motion of each, its `cost_percent` of the class bar, an optional `cooldown_ms` (at most the ability's own cooldown in the catalogue, which a projection measures a cooldown against), its aim help and whether it is `placed` on the ground. Every playable class needs a file named for its stable class name. Only slots marked `weapon_override` take weapon substitutions, so a staff never turns a Druid spell into a Warden bash. |
 | `moves.json` | The abilities only these tables use, in the [ability format](../abilities/README.md) without a learn level or cost: weapon moves that loose something, the stronger versions of class abilities, and the bashes of the weapons without a shield. |
-| `foes.json` | The creatures that fight on a skeleton (#1916), by the name a creature template gives in its `fight` key: the `body` (a `humanoid` on the fighter's skeleton `height_cm` tall in a stance with its club `gear`, or a `wolf`'s eight capsules), what the zone's creature AI reads (`reach_cm` centre to centre, `speed_cm_per_second`, `turn_degrees_per_second`, `cooldown_ms` least and most from an attack's start, `heavy_percent`, and how a humanoid still turns while it winds up), and its `attacks`: a `motion` of `motions.json` whose cut strikes with the club, or a `lunge` (crouch, turn, wind-up, spring, stretch, recovery, settle; real time, not paced), each with its `damage_percent` of the creature's damage and its `reaction`, and a heavy blow's `ring` (radius, how far ahead it lies, until when it follows the foe, its own damage and throw). The zone decides when a foe attacks and what a hit costs; `sim-fight` owns the body, the attack and what it touches. |
+| `foes.json` | The creatures that fight on a skeleton (#1916), by the name a creature template gives in its `fight` key: the `body` (a `humanoid` on the fighter's skeleton `height_cm` tall in a stance with its club `gear`, or a `wolf`'s eight capsules), what the zone's creature AI reads (`reach_cm` centre to centre, `speed_cm_per_second`, `turn_degrees_per_second`, `cooldown_ms` least and most from an attack's start, `heavy_percent`, how a humanoid still turns while it winds up), whether it `shrugs_light_hits` ([heavy enemies](#heavy-enemies)), and its `attacks`: a `motion` of `motions.json` whose cut strikes with the club, or a `lunge` (crouch, turn, wind-up, spring, stretch, recovery, settle; real time, not paced), each with its `damage_percent` of the creature's damage and its `reaction`, and a heavy blow's `ring` (radius, how far ahead it lies, until when it follows the foe, its own damage and throw). The zone decides when a foe attacks and what a hit costs; `sim-fight` owns the body, the attack and what it touches. |
 
 A move names its motion and either the weapon's own `strike` or an `ability` by string ID, from
 `moves.json` or a class file under `content/abilities/`; every ability a file names must be in the
@@ -49,6 +49,20 @@ catalogue, or loading fails. Two moves:
   may.
 - `opens`: a hit of it fills the class bar by the opening gain and opens the window in which the
   next class ability is its `empowered` version.
+
+## Heavy enemies
+
+A foe with `"shrugs_light_hits": true` in `foes.json` is heavy (#2115, Atlas `5.2.i2115`); the
+Redbrand Brute is. It keeps its attack and its place through light hits: the chain's first two
+moves and the `running`, `backing` and `airborne` moves. They cost it the same health and it
+flinches, but their stagger, throw or stun does nothing to it. The chain's finisher, the charged
+tiers and the class slots interrupt and throw it like anyone.
+
+The rule goes by the move, not by its numbers, so it also covers the light moves that loose an
+`ability` (the wand's Repelling Bolt while backing off). Such an ability is light when no
+finisher, charged tier or slot of any kit names it too; give a heavy version its own ability. The
+key belongs to the foe, so every creature template that names that foe shares it. Creatures at
+least 1.4 m across shrug off every weapon blow without it, as before (Atlas `5.2.77`).
 
 ## Which weapon a fighter holds
 
