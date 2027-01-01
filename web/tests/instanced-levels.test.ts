@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type * as THREE from "three";
+import * as THREE from "three";
+import { LitMaterial } from "@moritzbrantner/three-lighting";
+import { InstancedLevels } from "../src/world/instanced-levels";
 import { kitRestFrames, restingKit } from "./support/work/kit-rest-frames";
 
 // The `kit-rest-frames` budget (#1113, `.performance/contract.json`): a kit's levels are drawn empty on the frame it
@@ -34,4 +36,23 @@ describe("kit-rest-frames", () => {
     instanced.apply(new Float32Array([1, 1, 1]));
     expect(drawn(meshes)).toEqual(["rock#0:1"]);
   });
+});
+
+test("levels built in pieces are the ones built at once", async () => {
+  const level = (size: number) => new THREE.Group().add(
+    new THREE.Mesh(new THREE.BoxGeometry(size, size, size).translate(1, 0, 0), new LitMaterial()),
+    new THREE.Mesh(new THREE.SphereGeometry(size, 4, 3), new LitMaterial()),
+  );
+  const levels = [[level(2), level(1)], [level(3)]];
+  const placements = [0, 4].map((x, index) => ({ key: index === 0 ? "rock" : "tree", matrix: new THREE.Matrix4().makeTranslation(x, 0, 0).toArray() }));
+  const drawn = (instanced: InstancedLevels) => {
+    instanced.apply(new Float32Array([0, 1, 1, 1, 0, 0.5]));
+    return (instanced.root.children as THREE.InstancedMesh[]).map((mesh) => ({
+      name: mesh.name, count: mesh.count, visible: mesh.visible,
+      matrices: [...mesh.instanceMatrix.array], positions: [...mesh.geometry.getAttribute("position")!.array],
+    }));
+  };
+  const pieces = drawn(await InstancedLevels.inPieces("kit", ["rock", "tree"], levels, placements));
+  expect(pieces).toHaveLength(12);
+  expect(pieces).toEqual(drawn(new InstancedLevels("kit", ["rock", "tree"], levels, placements)));
 });

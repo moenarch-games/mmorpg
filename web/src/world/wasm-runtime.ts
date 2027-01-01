@@ -3,7 +3,7 @@ import { fetchRelease, readDerived, writeDerived } from "../asset-cache/derived"
 import { loadWasm } from "../wasm";
 import { LocalCharacters } from "./local-characters";
 import { createLocalWorld, type LocalWorld } from "./local-world";
-import { createSceneryProvider, type SceneryProvider } from "./scenery";
+import { createSceneryProvider, derivePlacements, type SceneryProvider } from "./scenery";
 import { nextIdle } from "./paced-links";
 import { ScenarioSource, type ScenarioChoice, type ScenarioZoneHandle } from "./scenario-source";
 import { markStartup } from "../startup-marks";
@@ -128,6 +128,8 @@ export async function loadLocalWorld(
     markStartup("grass-derived");
     loadGraph.report("derived:grass-seed", grass ? "warmed" : "failed");
   });
+  await derivePlacements(generated);
+  await nextTask();
   markStartup("world-create");
   loadGraph.report("derived:world-build", "fetching");
   const world = createLocalWorld(generated, characters, scenery?.scenery);

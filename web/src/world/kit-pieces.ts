@@ -60,7 +60,7 @@ export class KitPieces {
     });
     const at = new THREE.Matrix4().elements;
     const places = keys.flatMap((key) => Array.from({ length: MOST }, () => ({ key, matrix: at })));
-    this.#levels = new InstancedLevels("greyhaven-workings.pieces", keys, scenes.map((scene) => [scene]), places);
+    this.#levels = await InstancedLevels.inPieces("greyhaven-workings.pieces", keys, scenes.map((scene) => [scene]), places);
     this.#used = new Uint8Array(keys.length);
     this.#shown = new Float32Array(places.length * 3);
     this.root.add(this.#levels.root);
