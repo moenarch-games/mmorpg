@@ -891,3 +891,13 @@ Chromium composites in software and reads each frame back on the main thread (se
 pay it. Without those flags (`--angle gl-egl`, `webgpu` off) the longest task of three traced entries was 107, 108 and
 148 ms, in each the first world frame: 23–45 ms of it `getProgramInfoLog` waits and about 30 ms waiting for room in the
 GPU command and upload buffers.
+
+The kit of moving pieces (`greyhaven-workings`, `KitPieces`) loads in the prebuild's warm step, which waits for it, so
+the prebuild's prepare links its programs and uploads its textures. Loaded by the world's first frame, it arrived after
+the prepare: one frame linked the ice's two programs and uploaded 15 MB of textures, 28 to 82 ms of GPU calls that now
+take 1 ms. The longest task from a warmed Enter World through 8 s in the world, eight entries of each page in turn (WebGL
+2, GPU compositing, load 2–4): 62, 64, 68, 80, 87, 90, 94, 123 ms before, 61, 62, 63, 63, 63, 64, 82, 132 ms after; the
+two over 100 ms were each page's first entry. All long tasks of an entry together: median 210 ms before, 125 ms after. An
+Enter World before the prebuild is done still loads the kit late. From the reload to a prepared picker nothing changed
+(seven each: longest 215–227 and 222–234 ms, five to seven tasks over 100 ms), and that is where most tasks over
+100 ms are left.
