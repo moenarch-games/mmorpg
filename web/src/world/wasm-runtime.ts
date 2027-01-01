@@ -2,6 +2,7 @@ import * as generated from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { fetchRelease, readDerived, writeDerived } from "../asset-cache/derived";
 import { loadWasm } from "../wasm";
 import { LocalCharacters } from "./local-characters";
+import { encodeCommand } from "../command-wire";
 import { createLocalWorld, type LocalWorld } from "./local-world";
 import { decodeCatalog, type ContentCatalog } from "./catalog";
 import { createSceneryProvider, derivePlacements } from "./scenery";
@@ -83,7 +84,10 @@ export async function loadLocalWorld(
   let dressing: Uint8Array[];
   try {
     dressing = await fetchDressing(zone.name, generated.zoneDressingFiles(zone.name));
-    for (const file of dressing) { generated.seedZoneDressing(zone.name, file); }
+    for (const file of dressing) {
+      generated.seedZoneDressing(zone.name, file);
+      await nextTask();
+    }
     derived.supplyDressing(dressing);
     if (online && !greyhaven) {
       for (const file of await fetchDressing("greyhaven", generated.zoneDressingFiles("greyhaven"))) { generated.seedZoneDressing("greyhaven", file); }
@@ -128,8 +132,13 @@ export async function loadLocalWorld(
   const seeded = reused || (scenery !== null && generated.seedTerrainGrids(scenery.grids));
   shareSceneSkeleton(derived.scene);
   shareTerrainGrids(reused ? cached : scenery?.grids ?? null);
-  sceneDerived = derived.scene.then((scene) => {
-    if (scene) { generated.seedStaticScene(scene.skeleton, scene.layout, scene.vertices, scene.indices, scene.models); }
+  sceneDerived = derived.scene.then(async (scene) => {
+    if (scene) {
+      // The vertices are about half of what is copied into the module: in a task of their own (#1919).
+      generated.seedStaticSceneVertices(scene.vertices);
+      await nextTask();
+      generated.seedStaticScene(scene.skeleton, scene.layout, scene.indices, scene.models);
+    }
     markStartup("scene-derived");
     loadGraph.report("derived:static-scene", scene ? "warmed" : "failed");
   });
@@ -390,10 +399,14 @@ let physicsPrewarmed = false;
  * end near its deadline.
  */
 const PREWARM_TRIANGLES_PER_CALL = 4_000;
+/** A prewarm call that took this long is not followed by another in its slice: the next may be the terrain's grid. */
+const LONG_CALL_MS = 10;
 
 /**
  * Prepares the local zone's collision once, in idle moments before entry (#855, #1919): the terrain's heightfields,
- * then the meshes' and rocks' shapes, as many calls per idle slice as its deadline allows. Joining the local world
+ * then the meshes' and rocks' shapes, as many short calls per idle slice as its deadline allows; the terrain's grid
+ * takes 70–100 ms in one call, so nothing follows a call that took long. Then the command encoder, which the browser
+ * compiles on its first call (73 ms on a first visit, in the world's first frame). Joining the local world
  * then admits them instead of preparing them on the way in (most of the join's 260–630 ms). Call after
  * `loadLocalWorld`.
  */
@@ -407,10 +420,17 @@ export function prewarmLocalZone(): void {
     for (;;) {
       const start = performance.now();
       let done = false;
-      do { done = generated.LocalZone.prepareHostedPhysicsStep(PREWARM_TRIANGLES_PER_CALL); } while (!done && performance.now() - start < budget);
-      if (done) { break; }
+      let before = start;
+      let now = start;
+      do {
+        before = now;
+        done = generated.LocalZone.prepareHostedPhysicsStep(PREWARM_TRIANGLES_PER_CALL);
+        now = performance.now();
+      } while (!done && now - start < budget && now - before < LONG_CALL_MS);
       budget = await nextIdle();
+      if (done) { break; }
     }
+    encodeCommand({ kind: "move", forward: 0, strafe: 0, facing: 0 });
     loadGraph.report("derived:physics-prewarm", "warmed");
   })().catch((error: unknown) => { console.warn("The local zone's physics prewarm failed.", error); });
 }

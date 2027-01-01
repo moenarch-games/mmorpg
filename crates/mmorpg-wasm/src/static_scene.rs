@@ -118,6 +118,26 @@ pub fn reserve_derivation_heap() {
     )));
 }
 
+/// The vertices [`hold_vertices`] took, until [`seed`]'s caller takes them.
+static HELD_VERTICES: std::sync::Mutex<Vec<f32>> = std::sync::Mutex::new(Vec::new());
+
+/// Keeps the vertices of the scene about to be seeded (#1919).
+pub fn hold_vertices(vertices: Vec<f32>) {
+    *HELD_VERTICES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = vertices;
+}
+
+/// The vertices held for [`seed`], empty when there are none.
+#[must_use]
+pub fn held_vertices() -> Vec<f32> {
+    std::mem::take(
+        &mut *HELD_VERTICES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    )
+}
+
 /// Reuses the scene another instance of this module derived for the presented content (#855:
 /// the page's derivation worker): its [`StaticScene::skeleton`] and its encoded buffers, so this
 /// instance builds only the terrain tiles, on first use. False, nothing seeded, for another
