@@ -23,6 +23,7 @@ export class KitPieces {
   readonly root = new THREE.Group();
   #levels: InstancedLevels | null = null;
   #loading: Promise<boolean> | null = null;
+  #settled = false;
   #used: Uint8Array = new Uint8Array(0);
   #shown = new Float32Array(0);
   #drawn = 0;
@@ -36,12 +37,17 @@ export class KitPieces {
     return this.#levels !== null;
   }
 
+  /** Whether `load` settled, drawable or failed. */
+  get settled(): boolean {
+    return this.#settled;
+  }
+
   /** Loads the entries `keys` once, in the presenter's order; settles drawable (true) or failed (false), never fatal to the world. */
   load(keys: () => readonly string[]): Promise<boolean> {
     this.#loading ??= this.#load(keys()).then(() => true, (error: unknown) => {
       console.error(`The greyhaven-workings bundle's moving pieces did not load: ${error instanceof Error ? error.message : String(error)}`);
       return false;
-    });
+    }).finally(() => { this.#settled = true; });
     return this.#loading;
   }
 

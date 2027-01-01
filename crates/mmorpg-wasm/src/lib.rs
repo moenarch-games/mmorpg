@@ -1879,20 +1879,10 @@ impl UnitPresenter {
     }
 
     /// Whether the page draws the `greyhaven-workings` kit's moving pieces: each frame then
-    /// places them ([`Self::piece_keys`]) instead of plain boxes.
+    /// places them ([`piece_keys`]) instead of plain boxes.
     #[wasm_bindgen(js_name = setWorkings)]
     pub fn set_workings(&mut self, drawn: bool) {
         self.0.set_workings(drawn);
-    }
-
-    /// The moving pieces' keys in that kit's bundle, in the order a frame names them by.
-    #[wasm_bindgen(js_name = pieceKeys)]
-    #[must_use]
-    pub fn piece_keys(&self) -> Vec<String> {
-        mmorpg_presentation::units::workings::ENTRIES
-            .iter()
-            .map(|row| row.key.to_owned())
-            .collect()
     }
 
     /// The platforms (ids) the page's kit draws instead of their procedural pillar, the
@@ -2970,6 +2960,16 @@ pub(crate) fn shown_floats(shown: &[mmorpg_presentation::lod::Shown]) -> Vec<f32
 #[must_use]
 pub fn livestock_species() -> String {
     mmorpg_presentation::livestock::SHEEP.to_owned()
+}
+
+/// The moving pieces' keys in the `greyhaven-workings` kit's bundle, in the order a unit presenter's frame names them by.
+#[wasm_bindgen(js_name = pieceKeys)]
+#[must_use]
+pub fn piece_keys() -> Vec<String> {
+    mmorpg_presentation::units::workings::ENTRIES
+        .iter()
+        .map(|row| row.key.to_owned())
+        .collect()
 }
 
 /// The ambient animals' clip names, indexed by each pose's clip float.
