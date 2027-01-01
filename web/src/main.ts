@@ -28,6 +28,7 @@ import { loadGraph, type ProgramInfo } from "./load-graph/load-graph";
 import { LoadOverlay, saveLoadReport } from "./load-graph/load-overlay";
 import type { LocalWorld } from "./world/local-world";
 import { LocalCharacters, VisitStorage } from "./world/local-characters";
+import { startGpu } from "./world/gpu-start";
 import { nextTask } from "./world/paced-links";
 import { actionLabOptions, createScenarioWorld, importedRestClip, labExperiments, loadLocalWorld, prewarmLocalZone, presentZone, stopWorldBuildWorker, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
 import { startZones, usePickerBindings } from "./world/character-picker";
@@ -1778,13 +1779,8 @@ graphics = new GraphicsSession({
 void graphics.started.then(async () => {
   loadGraph.setClient(selectionGpu() ? "webgpu" : "webgl2");
   if (!selectionGpu()) {
-    const view = ensureWorldView();
-    await nextTask();
-    // Asked for while the page's code still downloads: the browser starts its GPU process meanwhile, which three's first
-    // query of the context otherwise waits for, over 100 ms on a first visit (#1919). The attributes are the ones
-    // `pageRenderer` makes its renderer with; a context keeps those it was first asked for with.
-    canvas.getContext("webgl2", { alpha: true, antialias: false });
-    await view;
+    // The page's code downloads while the browser starts its GPU process (`startGpu`, #1919).
+    await Promise.all([ensureWorldView(), startGpu()]);
     await nextTask();
     enableWebGl();
     await nextTask();
