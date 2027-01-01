@@ -1436,6 +1436,11 @@ impl ZoneSimulation {
     /// Adds or refreshes an aura on a unit and reports it; an aura it
     /// evicted from a full unit is reported removed.
     pub(crate) fn put_aura(&mut self, unit: EntityRef, aura: Aura) {
+        if let EntityRef::Creature(creature_id) = unit
+            && aura.kind() == Some(AuraKind::Stun)
+        {
+            self.foe_interrupted(creature_id);
+        }
         let evicted = match unit {
             EntityRef::Player(player_id) => self
                 .players

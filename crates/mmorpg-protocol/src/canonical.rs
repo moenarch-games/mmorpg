@@ -4566,6 +4566,7 @@ pub(crate) mod tests {
                             }),
                             gait: 3.25,
                             flinch: 4,
+                            braced: true,
                             ..mmorpg_core::sim_fight::Foe::REST
                         },
                     },
@@ -5147,8 +5148,31 @@ pub(crate) mod tests {
         assert!(crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).is_err());
     }
 
+    /// The release before #2145 wrote this layout with a flag fewer: no foe of it is braced.
+    #[test]
+    fn the_layout_before_braced_foes_reads_none_braced() {
+        mmorpg_greyhaven::install();
+        let mut snapshot = snapshot();
+        unbraced(&mut snapshot);
+        let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
+        encoded[..3].copy_from_slice(&[0xbe, 0x0d, 0x8d]);
+        assert!(decode_canonical_snapshot(&encoded).is_err());
+        assert_eq!(
+            crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
+            snapshot
+        );
+    }
+
+    /// No foe of `snapshot` is braced, as in every release before #2145.
+    fn unbraced(snapshot: &mut CanonicalZoneSnapshot) {
+        for (_, state) in &mut snapshot.foes {
+            state.foe.braced = false;
+        }
+    }
+
     /// The fighter of [`snapshot`] with the one look the releases before #2098 wrote.
     fn with_one_look(snapshot: &mut CanonicalZoneSnapshot) {
+        unbraced(snapshot);
         let fight = &mut snapshot.players[0].combat.fight;
         fight.heading = fight.aim.map(|aim| aim.yaw);
     }

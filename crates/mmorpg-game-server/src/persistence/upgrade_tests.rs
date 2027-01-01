@@ -584,6 +584,8 @@ const EARLIER: &[&str] = &[
     "greyhaven-0fa530",
     // The aim apart from the heading (#2098): a fighter's one look is its heading.
     "greyhaven-851bd1",
+    // Braced heavy foes (#2145): no foe is braced.
+    "greyhaven-be0d8d",
 ];
 
 #[tokio::test(flavor = "multi_thread")]

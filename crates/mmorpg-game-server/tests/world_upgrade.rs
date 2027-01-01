@@ -16,7 +16,8 @@ use mmorpg_game_server::{
 use mmorpg_greyhaven::content_for_zone;
 
 /// Stopped-world fixtures for previous content and layout boundaries, newest first.
-const FIXTURES: [&str; 23] = [
+const FIXTURES: [&str; 24] = [
+    "greyhaven-be0d8d",
     "greyhaven-851bd1",
     "greyhaven-0fa530",
     "greyhaven-6b028f",
@@ -127,6 +128,10 @@ fn the_previous_release_wardens_record_keeps_eligible_techniques_without_complet
 
 #[test]
 fn an_earlier_releases_stopped_world_upgrades_to_this_release() {
+    let listed = mmorpg_protocol::PREVIOUS_LAYOUTS
+        .iter()
+        .map(|previous| format!("greyhaven-{:06x}", previous.protocol_id));
+    assert!(listed.eq(FIXTURES), "every listed layout has its world");
     for name in FIXTURES {
         upgrades(name);
     }
