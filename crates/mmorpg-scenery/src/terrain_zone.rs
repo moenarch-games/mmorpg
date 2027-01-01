@@ -124,7 +124,7 @@ pub fn terrain_zone_scenery(land: &'static Land, sites: &[Site], content: &ZoneC
             // The sites' art draws over its generated collision, which is no surface.
             .filter(|mesh| {
                 !land::ids::BOUNDARY_WALLS.contains(&mesh.id)
-                    && !mmorpg_greyhaven::site::COLLIDERS.contains(&mesh.id)
+                    && !mmorpg_greyhaven::site::owns(mesh.id)
             })
             .cloned()
             .collect(),
