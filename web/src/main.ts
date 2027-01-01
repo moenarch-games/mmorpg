@@ -1779,8 +1779,8 @@ graphics = new GraphicsSession({
 void graphics.started.then(async () => {
   loadGraph.setClient(selectionGpu() ? "webgpu" : "webgl2");
   if (!selectionGpu()) {
-    // The page's code downloads while the browser starts its GPU process (`startGpu`, #1919).
-    await Promise.all([ensureWorldView(), startGpu()]);
+    // The page's code downloads while the GPU process starts and makes the context (`startGpu`, #1919).
+    await Promise.all([ensureWorldView(), startGpu(canvas)]);
     await nextTask();
     enableWebGl();
     await nextTask();

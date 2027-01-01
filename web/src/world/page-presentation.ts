@@ -2,6 +2,7 @@
 export * as three from "three";
 import { createThreeSceneRenderer, type ThreeSceneRenderer } from "@moritzbrantner/three-d-renderer";
 import type { WebGLRenderer } from "three";
+import { CONTEXT_ATTRIBUTES } from "./gpu-start";
 import { GreyhavenLighting, presentationMaterial } from "./lighting";
 export { WorldView, webGpuProjection } from "./world-view";
 export { retainedBundleCount } from "./zone-lifecycle";
@@ -18,7 +19,7 @@ export function pageRenderer(canvas: HTMLCanvasElement, drawn: (renderer: WebGLR
     try {
       lighting.start();
       active = createThreeSceneRenderer(canvas, {
-        alpha: true, antialias: false, pixelRatioLimit: 2, material: presentationMaterial,
+        ...CONTEXT_ATTRIBUTES, pixelRatioLimit: 2, material: presentationMaterial,
         draw(target, scene, camera) { drawn(target); lighting.draw(target, scene, camera); },
         prepare(target, scene, camera) { drawn(target); return lighting.prepare(target, scene, camera); },
       });
