@@ -829,7 +829,6 @@ Part 3 (#1923) took Enter World's prepare into steps through render-engine's `Li
 
 | Work | Time | Where it would be fixed |
 | --- | --- | --- |
-| First world frames: three's `WebGLMorphtargets.update` packing a morph texture at the first draw of each new figure geometry. Unmerged meshes keep their face morph targets, and each figure level geometry (`levelGeometry`) gets a texture of its own | 30–60 ms a frame, 200–300 ms frames | bake the face morphs of world figures as merged meshes do, or prepare morph textures with the figures (three-lighting) |
 | First world frames: `onFirstUse` link-status waits (`getProgramInfoLog`) for programs first drawn after the prepare | 10–40 ms a frame | render-engine's paced first uses for late programs |
 | Prebuild idle slices: `buildSceneryScene` with `staticSceneVertices`, `Ground`, `BatchedScenery`, and the first compose round (grass `FieldStream`, `Ground`, the batched-scenery stream) | 160–340 ms | slicing inside each builder; a first stream update spread over the compose rounds (`Streamer::update_entry`, eager off) |
 | The selection screen's first frames: `getExtension` and first-use waits on the GPU process while its programs link | 200–480 ms | paced first uses (render-engine) |
@@ -862,3 +861,11 @@ applications on the GPU), fastest–slowest:
 
 The 430 ms slice was a warm step, which this does not change; the other four reloads had none over 76 ms. The batches
 (`BatchedScenery`, 87–196 ms) and the near ground's first round remain over 100 ms on a busy machine.
+
+A figure's meshes that do not merge (heads, brows, eyes) bake their morphs at the look's weights (`baked-morphs.ts`), as
+its merged meshes already did; figures of one look share the baked geometry. Three packed every morph target of each such
+geometry, and of each level of detail, into a texture at its first draw: 259 of 574 ms in the longest task of one
+profiled Enter World, and none of it since. The longest task from a warmed Enter World through 8 s in the world, five
+entries of each page in turn on the GPU machine (WebGL 2, load 6–16, other applications on the GPU): 284, 301, 304, 313,
+377 ms before, 203, 206, 216, 219, 222 ms after. What remains of it is mostly the first world frame's `getProgramInfoLog`
+waits and its first shadow cascades.
