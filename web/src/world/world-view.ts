@@ -1040,6 +1040,7 @@ export class WorldView {
     const expected = this.#expectedEntry;
     const world = this.#zone?.world;
     const look = this.#selectionLook;
+    if (world) { this.#minimap.prepare(world.scenery.scenery); }
     if (!expected || !world || !look || this.#gpuDrawn) { return true; }
     let asked = this.#warmProjection;
     if (asked?.key !== expected.key) {
