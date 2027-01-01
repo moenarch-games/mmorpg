@@ -502,7 +502,8 @@ class PresentedZone {
       this.grass = stream
         ? new Grass({
           species: JSON.parse(content.grassSpecies!()) as Partial<GrassSpeciesParams>[],
-          update: (x, y, z) => stream.update(x, y, z),
+          update: (x, y, z, most) => stream.update(x, y, z, most),
+          resident: () => stream.resident(),
           frame: (index) => stream.frame(index),
           heights: (index) => stream.heights(index),
           coverage: (index) => stream.coverage(index),

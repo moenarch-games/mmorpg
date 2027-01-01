@@ -388,7 +388,19 @@ impl Rules {
     ///
     /// When no such weapon or class is written.
     pub fn kit(&self, weapon: &str, class: &str, shield: bool) -> Result<Kit, String> {
-        let mut kit = self.unclassed_kit(weapon, shield)?;
+        self.class_kit(&self.unclassed_kit(weapon, shield)?, class)
+    }
+
+    /// The kit of the class `class` with the weapon and shield of `unclassed`
+    /// ([`Self::unclassed_kit`]), whose own moves are the same for every class and stay as
+    /// measured there.
+    ///
+    /// # Errors
+    ///
+    /// When no such class is written.
+    pub fn class_kit(&self, unclassed: &Kit, class: &str) -> Result<Kit, String> {
+        let mut kit = unclassed.clone();
+        let (weapon, shield) = (unclassed.weapon_name.as_str(), kit.weapon.gear.shield);
         let (_, changes) = &self.weapons[weapon];
         let slots = self
             .classes
@@ -406,7 +418,7 @@ impl Rules {
                 .map_err(|error| format!("{weapon} with {class}, slot {index}: {error}"))
         };
         kit.slots = vec![slot(0)?, slot(1)?, slot(2)?, slot(3)?];
-        measure(&mut kit);
+        measure_slots(&mut kit);
         Ok(kit)
     }
 
@@ -652,36 +664,49 @@ pub(crate) fn compile_motion(
     })
 }
 
+/// How far ahead of the body the limb of `motion` reaches in the stance `stance` with `gear`; see
+/// [`measure`].
+fn reach(motion: &Motion, stance: &Channels, gear: &Gear) -> f32 {
+    let Some(cut) = motion.cut else { return 0.0 };
+    let stand = Stand::new([0.0; 3], [0.0, 1.0], figure::REFERENCE_HEIGHT);
+    let mut best: f32 = 0.0;
+    for tick in cut.from..=cut.to {
+        let (stepped, parts) = if let Some(clip) = motion.clip {
+            (
+                (0..tick).map(|t| clip.travel(t)).sum::<f32>(),
+                clip.parts(tick, 0., 0., &stand, gear),
+            )
+        } else {
+            let pose = motion.pose(stance, f32::from(tick));
+            (
+                motion.step * f32::from(tick) / f32::from(cut.to),
+                figure::parts(&pose, &stand, gear),
+            )
+        };
+        for line in parts.limb(cut.limb).iter() {
+            for point in line {
+                best = best.max(point[2] + stepped);
+            }
+        }
+    }
+    best
+}
+
+/// [`measure`] for the slots of `kit` alone, its weapon's moves measured before.
+fn measure_slots(kit: &mut Kit) {
+    let (stance, gear) = (kit.stance, kit.weapon.gear);
+    for slot in &mut kit.slots {
+        for mv in core::iter::once(&mut slot.plain).chain(&mut slot.empowered) {
+            mv.reach = reach(&mv.motion, &stance, &gear);
+        }
+    }
+}
+
 /// How far ahead of the body each cutting move of `kit` reaches: the motion is played on a
 /// body of the reference height at rest, and the farthest point of its striking limb taken,
 /// with as much of the motion's step as the body has made by then.
 pub(crate) fn measure(kit: &mut Kit) {
     let (stance, gear) = (kit.stance, kit.weapon.gear);
-    let stand = Stand::new([0.0; 3], [0.0, 1.0], figure::REFERENCE_HEIGHT);
-    let reach = |motion: &Motion| {
-        let Some(cut) = motion.cut else { return 0.0 };
-        let mut best: f32 = 0.0;
-        for tick in cut.from..=cut.to {
-            let pose = motion.pose(&stance, f32::from(tick));
-            let (stepped, parts) = if let Some(clip) = motion.clip {
-                (
-                    (0..tick).map(|t| clip.travel(t)).sum::<f32>(),
-                    clip.parts(tick, 0., 0., &stand, &gear),
-                )
-            } else {
-                (
-                    motion.step * f32::from(tick) / f32::from(cut.to),
-                    figure::parts(&pose, &stand, &gear),
-                )
-            };
-            for line in parts.limb(cut.limb).iter() {
-                for point in line {
-                    best = best.max(point[2] + stepped);
-                }
-            }
-        }
-        best
-    };
     let weapon = &mut kit.weapon;
     let states = [
         &mut weapon.running,
@@ -693,12 +718,8 @@ pub(crate) fn measure(kit: &mut Kit) {
         .iter_mut()
         .chain(states.into_iter().flatten())
         .chain(&mut weapon.charged);
-    let slots = kit
-        .slots
-        .iter_mut()
-        .flat_map(|slot| core::iter::once(&mut slot.plain).chain(&mut slot.empowered));
-    for mv in basic.chain(slots) {
-        mv.reach = reach(&mv.motion);
+    for mv in basic {
+        mv.reach = reach(&mv.motion, &stance, &gear);
     }
     kit.reach = if weapon.ranged {
         weapon.range
@@ -709,4 +730,5 @@ pub(crate) fn measure(kit: &mut Kit) {
             .map(|mv| mv.reach)
             .fold(f32::INFINITY, f32::min)
     };
+    measure_slots(kit);
 }

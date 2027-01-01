@@ -436,7 +436,7 @@ impl Clips {
             .decoded
             .get_or_init(|| {
                 let (document, buffers, _) =
-                    import_glb(&packed_glb(family.file)).expect("a clip family is valid glTF");
+                    import_glb(packed_glb(family.file)).expect("a clip family is valid glTF");
                 let mut clips = read_clips(&document, &buffers, false, |node| {
                     let name = node.name().expect("shared animation targets a named joint");
                     *self
@@ -911,7 +911,7 @@ enum Maps {
 
 impl Model {
     pub fn parse(bytes: &[u8], rest_clip: &'static str) -> Result<Self, gltf::Error> {
-        Self::parse_with_clips(bytes, rest_clip, None, Maps::Baked)
+        Self::parse_with_clips(bytes.into(), rest_clip, None, Maps::Baked)
     }
 
     /// [`Self::parse`] keeping each textured glTF material whole for per-fragment sampling at the
@@ -922,18 +922,18 @@ impl Model {
     /// (#1962), and the held and worn equipment (#1699), whose painted atlases (asset-tooling
     /// #969) carry wood grain, worn steel and leather.
     pub fn parse_textured(bytes: &[u8], rest_clip: &'static str) -> Result<Self, gltf::Error> {
-        Self::parse_with_clips(bytes, rest_clip, None, Maps::Sampled)
+        Self::parse_with_clips(bytes.into(), rest_clip, None, Maps::Sampled)
     }
 
     /// [`Self::parse`] without decoding the images, for a model nobody sees: its textured
     /// materials keep their factors' colour.
     pub fn parse_shape(bytes: &[u8], rest_clip: &'static str) -> Result<Self, gltf::Error> {
-        Self::parse_with_clips(bytes, rest_clip, None, Maps::Unread)
+        Self::parse_with_clips(bytes.into(), rest_clip, None, Maps::Unread)
     }
 
     /// The glTF `bytes` with its `maps` taken up that way and `library`'s clips.
     fn parse_with_clips(
-        bytes: &[u8],
+        bytes: Cow<'_, [u8]>,
         rest_clip: &'static str,
         library: Option<&ClipLibrary>,
         maps: Maps,
@@ -2715,15 +2715,28 @@ fn decode_glb_image(
     })
 }
 
-/// A GLB's document and buffers, its images not decoded.
-fn open_glb(bytes: &[u8]) -> gltf::Result<(gltf::Document, Vec<gltf::buffer::Data>)> {
-    let gltf = gltf::Gltf::from_slice(bytes)?;
-    let document = gltf.document;
-    let buffers = gltf::import_buffers(&document, None, gltf.blob)?;
+/// A GLB's document and buffers, its images not decoded. Owned `bytes` become the binary buffer
+/// where they are, which spares a figure's megabytes a copy into fresh memory (#1919).
+fn open_glb(bytes: Cow<'_, [u8]>) -> gltf::Result<(gltf::Document, Vec<gltf::buffer::Data>)> {
+    let glb = gltf::binary::Glb::from_slice(&bytes)?;
+    let document = gltf::Document::from_json(gltf::json::deserialize::from_slice(&glb.json)?)?;
+    // The binary chunk follows the file's header, the JSON chunk and the two chunks' headers.
+    let binary = glb.bin.as_ref().map(|bin| {
+        let start = 12 + 8 + glb.json.len() + 8;
+        start..start + bin.len()
+    });
+    let blob = binary.map(|binary| {
+        let mut blob = bytes.into_owned();
+        blob.truncate(binary.end);
+        blob.drain(..binary.start);
+        blob
+    });
+    let buffers = gltf::import_buffers(&document, None, blob)?;
     Ok((document, buffers))
 }
 
-pub(super) fn import_glb(bytes: &[u8]) -> gltf::Result<ImportedGltf> {
+pub(super) fn import_glb<'a>(bytes: impl Into<Cow<'a, [u8]>>) -> gltf::Result<ImportedGltf> {
+    let bytes = bytes.into();
     let (document, buffers) = open_glb(bytes)?;
     let images = document
         .images()
@@ -2840,7 +2853,7 @@ fn bundle_image<'a>(
             .file(&resolve(entry, uri))
             .unwrap_or_else(|| panic!("the bundle embeds {uri}"))
     });
-    import_glb(&glb).ok()?.2.pop()
+    import_glb(glb).ok()?.2.pop()
 }
 
 /// A published GLB, such as a figure's shared clip library (#866), with its packed views decoded.
@@ -4110,7 +4123,7 @@ pub(super) fn class_outfit(outfit: Outfit) -> Option<&'static ClassOutfit> {
             .expect("the appearance declares the class preset");
         let entry = outfit_entry(preset["outfit"].as_str().expect("a preset outfit"));
         let mut model = Model::parse_with_clips(
-            &ranger_model(path),
+            ranger_model(path).into(),
             Kind::Ranger.clips().idle,
             Some(ranger_clips()),
             Maps::Baked,
@@ -4523,7 +4536,7 @@ pub(super) fn asset_at(kind: Kind, level: u8) -> &'static Asset {
     };
     slots[index * LOD_VARIANTS.len() + level].get_or_init(|| Asset {
         model: Model::parse_with_clips(
-            &source(kind, u8::try_from(level).unwrap_or(0)),
+            source(kind, u8::try_from(level).unwrap_or(0)),
             kind.entry_key()
                 .and_then(wild_rest_clip)
                 .unwrap_or(kind.clips().idle),
