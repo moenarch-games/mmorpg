@@ -2385,17 +2385,22 @@ pub(crate) fn add_authored(
 /// zone built afterwards admits the prepared geometry instead of preparing it, which was most of
 /// its construction, so the browser does this in idle moments before Enter World. Shared,
 /// immutable cache fills only: no zone, and no result of one, changes.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct CollisionPrewarm {
+    /// Whether the terrain is prepared, and its preparation until then.
     terrain: bool,
+    preparation: crate::physics::TerrainPreparation,
     /// The next collider, in content order.
     next: usize,
 }
 
+/// A terrain triangle's preparation is a normal; a mesh's is its share of a BVH, several times that.
+const TERRAIN_TRIANGLES_PER_MESH_TRIANGLE: usize = 8;
+
 impl CollisionPrewarm {
-    /// Prepares the next part: one part of the terrain ([`crate::physics::prepare_terrain_part`])
-    /// while it is not prepared, then colliders until their preparation took about `budget` (a
-    /// mesh counts its triangles, see [`crate::physics::prepare_shape`]). Returns whether all of
+    /// Prepares the next part: the terrain while it is not prepared, then colliders, until their
+    /// preparation took about `budget` (a mesh counts its triangles, see
+    /// [`crate::physics::prepare_shape`]; a terrain's count for less). Returns whether all of
     /// `content` is prepared.
     ///
     /// # Errors
@@ -2405,7 +2410,9 @@ impl CollisionPrewarm {
         let definition = content.definition();
         if !self.terrain {
             if let Some(terrain) = definition.terrain()
-                && !crate::physics::prepare_terrain_part(terrain)
+                && !self
+                    .preparation
+                    .step(terrain, budget * TERRAIN_TRIANGLES_PER_MESH_TRIANGLE)
             {
                 return Ok(false);
             }

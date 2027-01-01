@@ -395,19 +395,16 @@ export function loadoutAttachments(): Record<string, { key: string; socket: stri
 let physicsPrewarmed = false;
 
 /**
- * Triangles of the local zone's meshes one call of its physics prewarm prepares: a few milliseconds, so a slice's calls
+ * Triangles of the local zone's terrain and meshes one call of its physics prewarm prepares: a few milliseconds, so a slice's calls
  * end near its deadline.
  */
 const PREWARM_TRIANGLES_PER_CALL = 4_000;
-/** A prewarm call that took this long is not followed by another in its slice: the next may be the terrain's grid. */
-const LONG_CALL_MS = 10;
 
 /**
  * Prepares the local zone's collision once, in idle moments before entry (#855, #1919): the terrain's heightfields,
- * then the meshes' and rocks' shapes, as many short calls per idle slice as its deadline allows; the terrain's grid
- * takes 70–100 ms in one call, so nothing follows a call that took long. Then the command encoder, which the browser
- * compiles on its first call (73 ms on a first visit, in the world's first frame). Joining the local world
- * then admits them instead of preparing them on the way in (most of the join's 260–630 ms). Call after
+ * then the meshes' and rocks' shapes, as many calls per idle slice as its deadline allows. Then the command encoder, which the
+ * browser compiles on its first call (73 ms on a first visit, in the world's first frame). Joining the local world then
+ * admits them instead of preparing them on the way in (most of the join's 260–630 ms). Call after
  * `loadLocalWorld`.
  */
 export function prewarmLocalZone(): void {
@@ -420,13 +417,9 @@ export function prewarmLocalZone(): void {
     for (;;) {
       const start = performance.now();
       let done = false;
-      let before = start;
-      let now = start;
       do {
-        before = now;
         done = generated.LocalZone.prepareHostedPhysicsStep(PREWARM_TRIANGLES_PER_CALL);
-        now = performance.now();
-      } while (!done && now - start < budget && now - before < LONG_CALL_MS);
+      } while (!done && performance.now() - start < budget);
       budget = await nextIdle();
       if (done) { break; }
     }

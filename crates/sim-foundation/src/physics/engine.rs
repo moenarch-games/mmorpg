@@ -46,8 +46,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use physics_engine::approximate::{
     Autostep, Body, CharacterMove, CharacterMoveResult, CharacterSettings, Config, HeightfieldDesc,
-    Material, Medium, PreparedConvexHull, PreparedHeightfield, PreparedTriangleMesh, Quaternion,
-    QueryFilter, QueryHit, QueryPose, RayCast, Shape, ShapeCast, Vector,
+    HeightfieldPreparation, Material, Medium, PreparedConvexHull, PreparedHeightfield,
+    PreparedTriangleMesh, Quaternion, QueryFilter, QueryHit, QueryPose, RayCast, Shape, ShapeCast,
+    Vector,
 };
 use physics_engine::{BodyId as EngineId, CollisionLayers3d};
 
@@ -1082,68 +1083,65 @@ fn prepare(terrain: &crate::Terrain) -> Prepared {
 }
 
 /// Content validation already bounds the grid; an engine refusal is a broken invariant.
+const VALID: &str = "validated terrain is a valid heightfield";
+
 fn prepare_field(desc: &HeightfieldDesc) -> PreparedHeightfield {
-    PreparedHeightfield::new(desc).expect("validated terrain is a valid heightfield")
+    PreparedHeightfield::new(desc).expect(VALID)
 }
 
-/// A terrain being prepared a part at a time ([`prepare_terrain_part`]).
-struct PartlyPrepared {
-    terrain: crate::Terrain,
-    /// The grid's description, made and not yet prepared.
-    grid: Option<HeightfieldDesc>,
+/// One terrain's preparation in parts ([`super::TerrainPreparation`]).
+#[derive(Debug, Default)]
+pub(super) struct TerrainPreparation {
+    started: bool,
+    /// The heightfield being prepared.
+    current: Option<HeightfieldPreparation>,
     /// The heightfields prepared so far, in [`prepare`]'s order.
     fields: Vec<PreparedHeightfield>,
 }
 
-/// The one terrain [`prepare_terrain_part`] is preparing.
-static PARTLY: Mutex<Option<PartlyPrepared>> = Mutex::new(None);
-
-/// Prepares the next part of `terrain` (#1919): the grid's description, the grid, then one fine
-/// patch, the grid alone about 60 % of the work. The last part makes the prepared terrain what
-/// [`prepared_heightfield`] gives every world laid on it.
-/// Returns whether `terrain` is prepared.
-pub(super) fn prepare_terrain_part(terrain: &crate::Terrain) -> bool {
-    let known = PREPARED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .iter()
-        .any(|(known, _)| known == terrain);
-    if known {
-        return true;
-    }
-    let mut partly = PARTLY.lock().unwrap_or_else(PoisonError::into_inner);
-    let state = match &mut *partly {
-        Some(state) if state.terrain == *terrain => state,
-        other => other.insert(PartlyPrepared {
-            terrain: terrain.clone(),
-            grid: None,
-            fields: Vec::new(),
-        }),
-    };
-    if state.fields.is_empty() {
-        match state.grid.take() {
-            None => state.grid = Some(heightfield(terrain)),
-            Some(grid) => state.fields.push(prepare_field(&grid)),
+impl TerrainPreparation {
+    /// Prepares the next part (#1919): a heightfield's description, or up to `triangles` of it,
+    /// the grid first, then each fine patch. The last part makes the prepared terrain what
+    /// [`prepared_heightfield`] gives every world laid on it. Comparing a whole terrain takes
+    /// milliseconds, so only the first and the last call look for it among the prepared ones.
+    pub(super) fn step(&mut self, terrain: &crate::Terrain, triangles: usize) -> bool {
+        let known = |prepared: &[(crate::Terrain, Prepared)]| {
+            prepared.iter().any(|(known, _)| known == terrain)
+        };
+        if !std::mem::replace(&mut self.started, true)
+            && known(&PREPARED.lock().unwrap_or_else(PoisonError::into_inner))
+        {
+            return true;
         }
-        return false;
-    }
-    if let Some(patch) = terrain.patches.get(state.fields.len() - 1) {
-        state
-            .fields
-            .push(prepare_field(&patch_heightfield(terrain, patch)));
-        return false;
-    }
-    let fields: Prepared = std::mem::take(&mut state.fields).into();
-    *partly = None;
-    drop(partly);
-    let mut prepared = PREPARED.lock().unwrap_or_else(PoisonError::into_inner);
-    if !prepared.iter().any(|(known, _)| known == terrain) {
-        if prepared.len() == PREPARED_TERRAINS {
-            prepared.remove(0);
+        if let Some(mut current) = self.current.take() {
+            if current.advance((triangles / 2).max(1)).expect(VALID) {
+                self.fields.push(current.finish().expect(VALID));
+            } else {
+                self.current = Some(current);
+            }
+            return false;
         }
-        prepared.push((terrain.clone(), fields));
+        let desc = match self.fields.len() {
+            0 => Some(heightfield(terrain)),
+            prepared => terrain
+                .patches
+                .get(prepared - 1)
+                .map(|patch| patch_heightfield(terrain, patch)),
+        };
+        if let Some(desc) = desc {
+            self.current = Some(HeightfieldPreparation::new(&desc).expect(VALID));
+            return false;
+        }
+        let fields: Prepared = std::mem::take(self).fields.into();
+        let mut prepared = PREPARED.lock().unwrap_or_else(PoisonError::into_inner);
+        if !known(&prepared) {
+            if prepared.len() == PREPARED_TERRAINS {
+                prepared.remove(0);
+            }
+            prepared.push((terrain.clone(), fields));
+        }
+        true
     }
-    true
 }
 
 /// How many distinct terrains [`prepared_heightfield`] keeps prepared.

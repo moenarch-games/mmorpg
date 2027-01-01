@@ -31,17 +31,22 @@ mod shared;
 
 use shared::Dynamic;
 
-/// Prepares `terrain` as the production backend's heightfield ahead of the first world laid on it
-/// ([`World::set_terrain`]), a part at a time (#855, #1919): the grid's description, the grid,
-/// then each
-/// fine patch, so a page that must not block prepares it over several tasks. Returns whether
-/// `terrain` is prepared. A shared, immutable cache fill only; no world or result changes.
-pub fn prepare_terrain_part(terrain: &crate::Terrain) -> bool {
-    engine::prepare_terrain_part(terrain)
+/// One terrain prepared as the production backend's heightfield ahead of the first world laid on it
+/// ([`World::set_terrain`]), a part at a time (#855, #1919), so a page that must not block prepares
+/// it over several tasks. A shared, immutable cache fill only; no world or result changes.
+#[derive(Debug, Default)]
+pub struct TerrainPreparation(engine::TerrainPreparation);
+
+impl TerrainPreparation {
+    /// Prepares the next part of `terrain`, the same one in every call: up to `triangles` of its
+    /// grid, then of each fine patch. Returns whether `terrain` is prepared.
+    pub fn step(&mut self, terrain: &crate::Terrain, triangles: usize) -> bool {
+        self.0.step(terrain, triangles)
+    }
 }
 
 /// Prepares `body`'s authored geometry (a static mesh's BVH or a rock's hull) for the production
-/// backend ahead of the first world admitting it (#1919), as [`prepare_terrain_part`] does the
+/// backend ahead of the first world admitting it (#1919), as [`TerrainPreparation`] does the
 /// terrain. Every world admits the shared preparation of the same geometry, which the engine
 /// admits exactly as it would the geometry itself. Returns the work it took: the mesh's
 /// triangles, a rock's fixed share, 0 when prepared already or without authored geometry.
