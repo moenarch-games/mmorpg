@@ -951,3 +951,11 @@ Enter World's prepare runs the HUD and panels once in a hidden task of their own
 that make its figures stop after the unit stage. In traced first visits on a loaded machine (one each, load 18 before and
 30 after) the first visible frame took 217 ms (149 ms of CPU) before and 135 ms (122 ms) after, and the HUD's task 84 ms
 (58 ms) ahead of it. What is left in that frame is the renderer's first draw of the prepared programs.
+
+The physics prewarm prepares the terrain's grid in steps (`TerrainPreparation`, over physics-engine's
+`HeightfieldPreparation`), 32,000 triangles a call, instead of in one call of 96–106 ms on a quiet machine, the longest
+idle task of the picker. The prewarm takes 167 calls for Greyhaven, 76 before.
+
+`scripts/profile-browser.py --renderer webgl2` no longer turns Chromium's WebGPU flags on. They composite in software,
+which reads every WebGL 2 frame back on the page's thread: in the creator journey, drag frames waited 110–205 ms in
+`ReadPixels` with 4–7 ms of CPU, and none did without the flags (`--angle gl-egl`).
