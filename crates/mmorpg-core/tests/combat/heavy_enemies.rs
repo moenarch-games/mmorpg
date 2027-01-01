@@ -154,7 +154,7 @@ impl Fight {
             player.facing = first.facing;
             player.combat.health = first.combat.health;
             player.combat.abilities = first.combat.abilities.clone();
-            player.combat.fight = first.combat.fight.clone();
+            player.combat.fight = first.combat.fight;
             let (foe, first) = (&mut state.creatures[0], &stage.creatures[0]);
             foe.position = first.position;
             foe.velocity = first.velocity;
