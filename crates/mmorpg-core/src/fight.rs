@@ -1306,9 +1306,11 @@ impl ZoneSimulation {
                 let look =
                     marked.map_or_else(|| player.fight.look(player.facing).yaw, |mark| mark.yaw);
                 player.facing = turned_toward(player.facing, look, steer.turn_rate);
-                // In the air the height a strike passes at changes as the body falls.
+                // In the air the height a strike passes at changes as the body falls. A strike that
+                // has landed follows no further: that would only bend the body deeper.
                 if let (Some(mark), Some(act)) = (marked, player.fight.fighter.act)
                     && act.mv != MoveRef::Airborne
+                    && act.struck_count == 0
                     && let Some(cuts) = kit.kit.mv(act.mv)
                 {
                     let at = (act.tick, act.dip);
