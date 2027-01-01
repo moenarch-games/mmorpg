@@ -30,6 +30,13 @@ use crate::greyhaven_vale::spawns::Facing;
 
 /// The collider IDs every zone's sites take.
 pub const COLLIDERS: std::ops::RangeInclusive<u32> = 50_000..=59_999;
+
+/// Whether collider `id` is a built site's.
+#[must_use]
+pub fn owns(id: u32) -> bool {
+    COLLIDERS.contains(&id)
+}
+
 /// The IDs of one site: its houses first, then its closed buildings, then its props.
 pub const SLOT_IDS: u32 = 1_000;
 /// A walk-in house's IDs: its kit modules and its furniture's parts.

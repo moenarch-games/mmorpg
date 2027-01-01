@@ -619,11 +619,14 @@ pub fn placed(s: &Scenery) -> &'static [Placed] {
 struct ZoneDressing {
     zone: TerrainZone,
     placed: OnceLock<Vec<Placed>>,
+    /// The kits over its built sites' collision (#2118), once the placements are there.
+    stand_ins: OnceLock<StandIns>,
 }
 
 static ZONE_DRESSING: [ZoneDressing; 1] = [ZoneDressing {
     zone: TerrainZone::Isendale,
     placed: OnceLock::new(),
+    stand_ins: OnceLock::new(),
 }];
 
 /// A dressed zone's files, embedded where the client does not fetch them.
@@ -867,34 +870,47 @@ pub fn assets(s: &Scenery, kit: Kit) -> Vec<&'static str> {
         .collect()
 }
 
+/// The kit that stands over each collider.
+type StandIns = BTreeMap<u32, Option<Kit>>;
+
+/// What `placed` stands over, the first placement on a collider counting. Indexed once: tens of
+/// thousands of placements, looked up for every collider.
+fn stand_ins(placed: &[Placed]) -> StandIns {
+    let mut kits = BTreeMap::new();
+    for placed in placed {
+        for collider in [placed.collider, placed.fallback_collider]
+            .into_iter()
+            .flatten()
+        {
+            kits.entry(collider).or_insert_with(|| placed.kit());
+        }
+    }
+    kits
+}
+
 /// The kit whose art stands over collider `id` on `s`: the collider's own surface is then
 /// only its stand-in while that kit is not drawn.
 #[must_use]
 pub fn stand_in(s: &Scenery, id: u32) -> Option<Kit> {
-    // Indexed once: tens of thousands of placements, looked up for every collider.
-    static STAND_INS: LazyLock<BTreeMap<u32, Option<Kit>>> = LazyLock::new(|| {
-        let mut kits = BTreeMap::new();
-        for placed in committed() {
-            for collider in [placed.collider, placed.fallback_collider]
-                .into_iter()
-                .flatten()
-            {
-                kits.entry(collider).or_insert_with(|| placed.kit());
-            }
+    static GREYHAVEN: LazyLock<StandIns> = LazyLock::new(|| stand_ins(committed()));
+    let over = if s.greyhaven() {
+        &*GREYHAVEN
+    } else {
+        let zone = s.terrain_zone()?;
+        let slot = ZONE_DRESSING.iter().find(|slot| slot.zone == zone)?;
+        let placed = zone_placed(zone);
+        // A browser asks before it has the zone's files.
+        if placed.is_empty() {
+            return None;
         }
-        kits
-    });
-    if s.greyhaven() {
-        return STAND_INS.get(&id).copied().flatten();
-    }
-    // Another zone's stand-ins are its few built sites' (#2118).
-    if !mmorpg_greyhaven::site::COLLIDERS.contains(&id) {
-        return None;
-    }
-    placed(s)
-        .iter()
-        .find(|placed| placed.fallback_collider == Some(id))
-        .and_then(Placed::kit)
+        // Another zone's stand-ins are its few built sites' (#2118).
+        slot.stand_ins.get_or_init(|| {
+            let mut over = stand_ins(placed);
+            over.retain(|&collider, _| mmorpg_greyhaven::site::owns(collider));
+            over
+        })
+    };
+    over.get(&id).copied().flatten()
 }
 
 #[cfg(test)]
@@ -1007,7 +1023,7 @@ mod tests {
             assert!(p.collider.is_none(), "{} adds a collider", p.id);
             if let Some(id) = p.fallback_collider {
                 // The built sites' kits stand over their own collision (#2118).
-                if mmorpg_greyhaven::site::COLLIDERS.contains(&id) {
+                if mmorpg_greyhaven::site::owns(id) {
                     assert!(p.kit().is_some(), "{} has no kit", p.id);
                     continue;
                 }
