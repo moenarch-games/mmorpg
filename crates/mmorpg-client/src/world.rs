@@ -524,6 +524,43 @@ impl Statics {
             .collect()
     }
 
+    /// Lowers what [`Self::batches`] first draws around `eye`, until `deadline`; whether all of it
+    /// is lowered.
+    #[cfg(target_arch = "wasm32")]
+    fn lower_ahead(
+        &mut self,
+        scene: &StaticScene,
+        eye: [f32; 3],
+        kits: mmorpg_presentation::Kits,
+        deadline: web_time::Instant,
+    ) -> bool {
+        let tiles = &scene.terrain;
+        let groups = scene
+            .groups
+            .iter()
+            .zip(&mut self.groups)
+            .filter(|(group, resident)| resident.is_none() && group.shown(eye, kits))
+            .map(|(group, resident)| (resident, &group.draws));
+        let mut far: Vec<(usize, usize)> = tiles
+            .far_cover(&|index: usize| tiles.tiles[index].always_near)
+            .into_iter()
+            .collect();
+        far.retain(|&(level, index)| self.far[level][index].is_none());
+        for (resident, draws) in groups {
+            *resident = Some(self.lowering.batch(draws));
+            if web_time::Instant::now() >= deadline {
+                return false;
+            }
+        }
+        for (level, index) in far {
+            self.far[level][index] = Some(self.lowering.batch(tiles.far_draws(level, index)));
+            if web_time::Instant::now() >= deadline {
+                return false;
+            }
+        }
+        true
+    }
+
     /// The static batches drawn for the camera `eye`: shown groups and every terrain tile at
     /// its level.
     fn batches(
@@ -572,14 +609,8 @@ impl Statics {
             }
         }
         for (level, index) in tiles.far_cover(&shows_near) {
-            let batch = far[level][index].get_or_insert_with(|| {
-                let draws = if level == tiles.chunks.len() {
-                    &tiles.tiles[index].far
-                } else {
-                    &tiles.chunks[level][index].far
-                };
-                lowering.batch(draws)
-            });
+            let batch = far[level][index]
+                .get_or_insert_with(|| lowering.batch(tiles.far_draws(level, index)));
             batches.push(Arc::clone(batch));
         }
         if evicted {
@@ -918,6 +949,37 @@ impl WorldScene {
             grass: self.statics.lock().grass(&self.grass, eye),
             look: self.look,
         }
+    }
+
+    /// Makes what the first frame from about `eye` would make in one task (#1919), a piece a call:
+    /// the static meshes over several calls, the near terrain, the grass and the kits' catalogue.
+    /// Whether it is all made; `piece` counts the finished ones.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn warm_view(&self, eye: [f32; 3], piece: &mut u8) -> bool {
+        let kits = mmorpg_presentation::Kits::ALL;
+        let mut statics = self.statics.lock();
+        match *piece {
+            0 => {
+                let deadline = web_time::Instant::now() + std::time::Duration::from_millis(8);
+                if !statics.lower_ahead(&self.scene, eye, kits, deadline) {
+                    return false;
+                }
+            }
+            1 => {
+                let _ = statics.batches(&self.scene, eye, kits);
+            }
+            2 => {
+                let _ = statics.grass(&self.grass, eye);
+            }
+            3 => {
+                if let Some(&entry) = self.nature.lock().entries.first() {
+                    let _ = crate::nature::movers_for(entry);
+                }
+            }
+            _ => return true,
+        }
+        *piece += 1;
+        false
     }
 
     /// The trees, rocks and bushes at each one's level of detail for this camera (#49).

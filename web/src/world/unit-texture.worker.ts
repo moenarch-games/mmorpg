@@ -1,6 +1,9 @@
-import init, { textureMips, unitTextureRgba } from "../generated/mmorpg-webgpu/mmorpg_webgpu.js";
+import init, { filteredTextureMips, textureMips, unitTextureRgba } from "../generated/mmorpg-webgpu/mmorpg_webgpu.js";
+import type { TextureLevels } from "./unit-textures.js";
 
-type Request = { module: WebAssembly.Module } | { id: number; bytes: Uint8Array; mips: boolean };
+const CONVERT: Record<TextureLevels, (bytes: Uint8Array) => Uint8Array> = { base: unitTextureRgba, file: textureMips, filtered: filteredTextureMips };
+
+type Request = { module: WebAssembly.Module } | { id: number; bytes: Uint8Array; levels: TextureLevels };
 let initialized: Promise<unknown>;
 self.onmessage = async ({ data }: MessageEvent<Request>) => {
   if ("module" in data) {
@@ -9,7 +12,7 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
   }
   try {
     await initialized;
-    const bytes = data.mips ? textureMips(data.bytes) : unitTextureRgba(data.bytes);
+    const bytes = CONVERT[data.levels](data.bytes);
     self.postMessage({ id: data.id, bytes }, { transfer: [bytes.buffer] });
   } catch {
     // The page can still import the original KTX2 through the same decoder.
