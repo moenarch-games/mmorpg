@@ -149,7 +149,7 @@ pub(in crate::presentation) fn body_hair(figure: Figure, entry: &str) -> Option<
         .map(|(_, path)| *path)
 }
 
-/// Bundle GLBs unpacked ahead of the parse that takes them ([`ViewerPiece::Unpacked`]).
+/// Body GLBs unpacked ahead of the parse that takes them ([`unpack_ahead`]).
 static UNPACKED: Mutex<BTreeMap<&'static str, Vec<u8>>> = Mutex::new(BTreeMap::new());
 
 /// `figure`'s file `path` unpacked, now or ahead.
@@ -161,14 +161,32 @@ fn unpacked(figure: Figure, path: &'static str) -> Vec<u8> {
     ahead.unwrap_or_else(|| bundle_glb(path, body_files(figure)))
 }
 
+/// Unpacks `figure`'s files for [`body`]'s parse; whether the parse may follow in this frame. A
+/// page makes a body over several frames, since all of it blocks one for too long (#1919).
+fn unpack_ahead(figure: Figure) -> bool {
+    for path in [bundle(figure).body, bundle(figure).lods] {
+        let ahead = path.is_empty()
+            || UNPACKED
+                .lock()
+                .expect("the unpacked files are not poisoned")
+                .contains_key(path);
+        if ahead {
+            continue;
+        }
+        if crate::bundled::put_off() {
+            return false;
+        }
+        let glb = bundle_glb(path, body_files(figure));
+        UNPACKED
+            .lock()
+            .expect("the unpacked files are not poisoned")
+            .insert(path, glb);
+    }
+    !crate::bundled::put_off()
+}
+
 /// The bodies [`body`] made.
 static BODIES: [OnceLock<Option<Model>>; 2] = [const { OnceLock::new() }; 2];
-
-/// Whether `figure`'s body is made already.
-#[cfg(target_arch = "wasm32")]
-fn body_made(figure: Figure) -> bool {
-    BODIES[figure as usize].get().is_some()
-}
 
 /// `figure`'s generic body with its figure's shared clips, cloth chains and sockets, imported
 /// once; None when its release was not fetched. The man plays the Ranger's clips, the woman the
@@ -178,7 +196,8 @@ fn body(figure: Figure) -> Option<&'static Model> {
     if BODIES[figure as usize].get().is_none()
         && !bundle(figure).body.is_empty()
         && !(body_files(figure).ready(bundle(figure).body)
-            & (bundle(figure).lods.is_empty() || body_files(figure).ready(bundle(figure).lods)))
+            & (bundle(figure).lods.is_empty() || body_files(figure).ready(bundle(figure).lods))
+            && unpack_ahead(figure))
     {
         return None;
     }
@@ -679,8 +698,6 @@ fn garment_ready(key: &str, variant: &str) -> bool {
 /// its own animation frame while static art is still transferring.
 #[cfg(target_arch = "wasm32")]
 pub(crate) enum ViewerPiece {
-    /// A body's file unpacked, which its parse then takes (#1919).
-    Unpacked(Figure, &'static str),
     Body(Figure),
     Garment(String, String),
     Layers(String),
@@ -690,15 +707,6 @@ pub(crate) enum ViewerPiece {
 impl ViewerPiece {
     pub(crate) fn prepare(&self) -> bool {
         crate::bundled::attempt(|| match self {
-            Self::Unpacked(figure, path) => {
-                if !path.is_empty() && !body_made(*figure) && body_files(*figure).ready(path) {
-                    let glb = unpacked(*figure, path);
-                    UNPACKED
-                        .lock()
-                        .expect("the unpacked files are not poisoned")
-                        .insert(path, glb);
-                }
-            }
             Self::Body(figure) => {
                 if super::figure_ready(*figure) {
                     let _ = body(*figure);
@@ -733,8 +741,6 @@ pub(in crate::presentation) fn request(
     if !figure.lods.is_empty() {
         let _ = files.ready(figure.lods);
     }
-    pieces.push_back(ViewerPiece::Unpacked(look.figure, figure.body));
-    pieces.push_back(ViewerPiece::Unpacked(look.figure, figure.lods));
     pieces.push_back(ViewerPiece::Body(look.figure));
     let descriptor = descriptor(look.figure);
     if head_material(look).is_some() {
@@ -812,6 +818,10 @@ fn dress(
     let mut cache = cache().lock().expect("the garment cache is not poisoned");
     cache
         .get_or_merge(key, || {
+            // The frame that made the body merges nothing on it yet (#1919).
+            if crate::bundled::put_off() {
+                return Err(());
+            }
             let first = resolved
                 .garments
                 .first()

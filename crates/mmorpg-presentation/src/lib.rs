@@ -331,6 +331,8 @@ pub struct SceneBuild {
     batcher: batching::Batcher,
     props: props::PropBuild,
     groups: Vec<Group>,
+    /// The batcher's merged groups are in `groups`; its instances are not yet.
+    merged: bool,
     brook: Vec<Group>,
     water: Vec<Draw>,
     animated: Vec<Animated>,
@@ -404,7 +406,14 @@ impl SceneBuild {
             4 => {
                 lights::cave_torches(&mut self.batcher, scenery);
             }
-            _ => (self.groups, self.work) = std::mem::take(&mut self.batcher).finish_counted(),
+            _ => {
+                if !self.merged {
+                    self.groups = self.batcher.take_merged();
+                    self.merged = true;
+                    return;
+                }
+                self.work = std::mem::take(&mut self.batcher).finish_instanced(&mut self.groups);
+            }
         }
         self.step += 1;
     }

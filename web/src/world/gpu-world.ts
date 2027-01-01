@@ -152,7 +152,7 @@ export class GpuWorld {
       try {
         const textures = new UnitTextures(module.compiledModule());
         world.#textures = textures;
-        world.#art.convertTexture = (bytes, terrain) => textures.convert(bytes, terrain);
+        world.#art.convertTexture = (bytes, mips) => textures.convert(bytes, mips);
       } catch {
         // Worker creation can be restricted by the browser. The ordinary importer handles KTX2.
       }

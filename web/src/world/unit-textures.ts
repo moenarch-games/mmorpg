@@ -1,4 +1,4 @@
-/** A worker runs the native client's KTX2-to-RGBA conversion once per requested unit image. */
+/** A worker runs the native client's KTX2-to-RGBA conversion once per requested image, with every mip level or the first. */
 export class UnitTextures {
   readonly #worker: Worker;
   #next = 0;
@@ -15,12 +15,12 @@ export class UnitTextures {
     this.#worker.postMessage({ module });
   }
 
-  convert(original: Uint8Array, terrain: boolean): Promise<Uint8Array> {
+  convert(original: Uint8Array, mips: boolean): Promise<Uint8Array> {
     if (this.#stopped) { return Promise.resolve(original); }
     return new Promise((resolve) => {
       const id = this.#next++;
       this.#waiting.set(id, (bytes) => resolve(bytes ?? original));
-      this.#worker.postMessage({ id, bytes: original, terrain });
+      this.#worker.postMessage({ id, bytes: original, mips });
     });
   }
 
