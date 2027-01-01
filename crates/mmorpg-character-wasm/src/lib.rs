@@ -5,6 +5,7 @@
 
 use mmorpg_characters::{CharacterStore, EntryBackend, EntryChange, LeaseHolder, StoreError};
 use mmorpg_core::CharacterId;
+use mmorpg_greyhaven::terrain_zone::TerrainZone;
 use mmorpg_local_host::host::{self, LOCAL_ZONE_ID};
 use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 
@@ -67,6 +68,45 @@ pub fn committed_level(entries: &CharacterEntries, character: &str) -> Result<Op
         .map_err(|error| JsError::new(&error.to_string()))
 }
 
+/// The zones a world can start in (#2117) as JSON rows in offer order, the default first: `name`
+/// (as `?start=` gives it), `zone` (its ID), `title`, and the `area` and `areaName` a new
+/// character starts in.
+#[wasm_bindgen(js_name = startZones)]
+#[must_use]
+pub fn start_zones() -> String {
+    let rows: Vec<_> = TerrainZone::ALL
+        .into_iter()
+        .map(|zone| {
+            let area = zone.start_area();
+            serde_json::json!({
+                "name": zone.directory(),
+                "zone": zone.id().get(),
+                "title": zone.title(),
+                "area": area.map(|area| area.id().get()),
+                "areaName": area.map(mmorpg_core::Area::name),
+            })
+        })
+        .collect();
+    serde_json::Value::from(rows).to_string()
+}
+
+/// The start zone (its ID) a stored character plays in: the one its committed location lies in,
+/// or Greyhaven for one left in a zone no world starts in (the Redbrand Depths, whose entrance
+/// is there). `undefined` for a character never stored, which starts where it was made to.
+#[wasm_bindgen(js_name = committedZone)]
+pub fn committed_zone(entries: &CharacterEntries, character: &str) -> Result<Option<u32>, JsError> {
+    let id = character_id(character)?;
+    let committed = store(entries)
+        .committed(&id)
+        .map_err(|error| JsError::new(&error.to_string()))?;
+    Ok(committed.map(|committed| {
+        TerrainZone::of_id(committed.record.location.zone_id)
+            .unwrap_or_default()
+            .id()
+            .get()
+    }))
+}
+
 /// The area of a stored character's committed location, or `undefined` if it was never stored
 /// or stands outside every area (#240: the page loads that region's art first).
 #[wasm_bindgen(js_name = committedArea)]
@@ -76,8 +116,13 @@ pub fn committed_area(entries: &CharacterEntries, character: &str) -> Result<Opt
         .committed(&id)
         .map_err(|error| JsError::new(&error.to_string()))?;
     Ok(committed.and_then(|committed| {
-        let [x, _, z] = committed.record.location.position;
-        mmorpg_greyhaven::greyhaven_vale::area_at(x, z).map(|area| area.id().get())
+        let location = committed.record.location;
+        let [x, _, z] = location.position;
+        TerrainZone::of_id(location.zone_id)
+            .unwrap_or_default()
+            .areas()
+            .area_at(x, z)
+            .map(|area| area.id().get())
     }))
 }
 

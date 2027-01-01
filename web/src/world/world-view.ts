@@ -460,7 +460,7 @@ export class WorldView {
   /** Called when the WebGPU world's state changes while it draws the entered world (lost, recovered, failed). */
   onGpuState: ((state: GpuWorldState) => void) | null = null;
   /** The viewer's projected unit as last drawn, for debug readouts. */
-  #lastSelf: { x: number; z: number; facing: number } | null = null;
+  #lastSelf: { zone: number; x: number; z: number; facing: number } | null = null;
   /** The projection the last frame drew, for debug readouts. */
   #lastProjection: ProjectionView | null = null;
   /** The first frame of a session picks a heading whose view is not inside a building. */
@@ -1517,7 +1517,7 @@ export class WorldView {
     const attachment = this.#lifecycle.attachmentSignal;
     if (!attachment || attachment.aborted) { return; }
     this.#worldMapLoading = true;
-    const self = (): MapSelf | null => this.#lastSelf && { x: this.#lastSelf.x, z: this.#lastSelf.z, yaw: this.#lastSelf.facing };
+    const self = (): MapSelf | null => this.#lastSelf && { zone: this.#lastSelf.zone, x: this.#lastSelf.x, z: this.#lastSelf.z, yaw: this.#lastSelf.facing };
     void import("./world-map").then(({ WorldMap }) => {
       this.#worldMap = new WorldMap(this.#worldMapHost, self, () => (this.#arena ? null : this.#exploration.map));
       if (!attachment.aborted) { this.#worldMap.open(); }
@@ -1838,7 +1838,7 @@ export class WorldView {
       return;
     }
     this.#orbit.track(self.focus, deltaSeconds);
-    this.#lastSelf = { x: self.x, z: self.z, facing: self.facing };
+    this.#lastSelf = { zone: projection.zoneId, x: self.x, z: self.z, facing: self.facing };
     this.#zone?.inn.update(projection.doors, [self.x, self.feetY, self.z], deltaSeconds, !animate);
     // A walk-in cottage's roof lifts away while the viewer is inside it (#843).
     this.#zone?.outpost.hideCottages(this.#zone?.inn.cottagesInside([self.x, self.feetY, self.z]) ?? new Set());

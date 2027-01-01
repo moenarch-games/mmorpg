@@ -651,13 +651,13 @@ fn embedded_zone_sources(zone: TerrainZone) -> &'static [&'static str] {
     }
 }
 
-/// The file names of `zone`'s dressing under `content/<zone>/dressing/`, in placement order,
-/// for a browser that fetches them and calls `seed_zone`. Empty for a zone without its own.
+/// The file names of `zone`'s dressing under `content/<zone>/dressing/` that a client fetches
+/// ([`seed_zone`]), in placement order. Greyhaven's others are embedded in every client.
 #[must_use]
 pub fn zone_files(zone: TerrainZone) -> &'static [&'static str] {
     match zone {
         TerrainZone::Isendale => &["nature.json", "cathedral-forest.json", "sites.json"],
-        TerrainZone::Greyhaven => &[],
+        TerrainZone::Greyhaven => &["nature.json"],
     }
 }
 
@@ -689,10 +689,11 @@ pub fn zone_placed(zone: TerrainZone) -> &'static [Placed] {
 #[cfg(all(target_arch = "wasm32", feature = "fetched-nature-dressing"))]
 pub fn seed_zone(directory: &str, files: &[&[u8]]) -> Result<(), String> {
     let zone = TerrainZone::named(directory).ok_or_else(|| format!("no zone {directory}"))?;
-    let slot = ZONE_DRESSING
-        .iter()
-        .find(|slot| slot.zone == zone)
-        .ok_or_else(|| format!("{directory} has no dressing of its own"))?;
+    let slot = ZONE_DRESSING.iter().find(|slot| slot.zone == zone);
+    let Some(slot) = slot else {
+        // Greyhaven's nature completes its embedded dressing.
+        return seed_nature(&files.concat());
+    };
     let sources = files
         .iter()
         .map(|bytes| std::str::from_utf8(bytes).map_err(|error| error.to_string()))

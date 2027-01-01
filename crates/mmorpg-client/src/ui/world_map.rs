@@ -324,11 +324,13 @@ impl WorldMapWindow {
             }
         }
 
+        // positions of the zone the viewer stands in lie at that zone's own origin (#2117)
+        let zone = snapshot.map_or(1, |s| s.zone_id.get());
         let point_tip = exploration.and_then(|map| {
             explored(
                 &painter,
                 &project,
-                map,
+                (map, zone),
                 self.zoom >= 13.0,
                 response.hover_pos(),
             )
@@ -365,7 +367,7 @@ impl WorldMapWindow {
             });
             let area_tip = || {
                 let at = at.as_ref()?;
-                let (x, z) = model::map_to_zone([at.longitude, at.latitude]);
+                let (x, z) = model::map_to_zone(zone, [at.longitude, at.latitude]);
                 let area = exploration?
                     .areas
                     .iter()
@@ -486,11 +488,11 @@ fn marker(painter: &egui::Painter, at: Pos2, kind: PointKind, detail: &str) {
 fn explored(
     painter: &egui::Painter,
     project: &impl Fn(LonLat) -> Option<Pos2>,
-    map: &ExplorationMap,
+    (map, zone_id): (&ExplorationMap, u32),
     labels: bool,
     pointer: Option<Pos2>,
 ) -> Option<String> {
-    let zone = |[x, z]: [f32; 2]| project(model::zone_to_map(f64::from(x), f64::from(z)));
+    let zone = |[x, z]: [f32; 2]| project(model::zone_to_map(zone_id, f64::from(x), f64::from(z)));
     let mut fills = Mesh::default();
     let mut lines = Mesh::default();
     for area in &map.areas {
@@ -680,6 +682,7 @@ fn viewer(snapshot: Option<&ZoneSnapshot>) -> Option<(LonLat, f64)> {
         .iter()
         .find(|e| e.kind == EntityKind::Player && e.id == snapshot.viewer_id)?;
     let at = model::zone_to_map(
+        snapshot.zone_id.get(),
         f64::from(me.position[0]) / f64::from(UNITS_PER_METRE),
         f64::from(me.position[2]) / f64::from(UNITS_PER_METRE),
     );

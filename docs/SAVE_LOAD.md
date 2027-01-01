@@ -24,8 +24,8 @@ denies storage, characters follow the same rules for the visit only.
 The world is saved too (#40, Atlas 3.3.8): with every character commit the page stores
 the local zone's canonical checkpoint **without players** under `mmorpg.local-world.v1`,
 and entering resumes it, so creatures, corpses, respawn timers, the RNG and the zone tick
-continue across reloads. There is one saved world per browser (Atlas 3.3.7), held by one
-tab at a time through a Web Lock; a second tab is told the world is open elsewhere. A
+continue across reloads. There is one saved world per browser and start zone (Atlas 3.3.7,
+5.1.i2117-2), and one tab plays at a time, whichever zone it hosts, through a Web Lock; a second tab is told the world is open elsewhere. A
 saved world in an earlier layout this build still lists (`PREVIOUS_LAYOUTS`) is decoded,
 and one of earlier content is carried onto this build's content as a durable world is
 ([ADR 0015](adr/0015-persistent-world-upgrades.md)). Only a world this build cannot read
@@ -35,6 +35,15 @@ zones that do never stop a tick on reward capacity: refused claims and turn-ins 
 a retry and zone payouts wait in the canonical backlog. The world and the character records
 are separate saves, not one atomic bundle; production journals and checkpoints follow
 after #30 and game-server#54.
+
+**Another start zone has its own save (#2117).** A page hosts one start zone for its whole
+visit: Greyhaven, or the one `?start=` names (`isendale`). Isendale's world is stored under
+`mmorpg.local-world.v1.zone-2` beside Greyhaven's `mmorpg.local-world.v1`, so opening the page
+with one option never resumes, replaces or deletes the other's world. A character belongs to
+the zone of its committed record, or before its first entry to the start chosen when it was
+made (`start` in the roster entry; an entry without one starts where the page does). Its
+continuation button opens that zone's page instead of entering it from another zone's world.
+
 Earlier builds offered **Save game**, **Load game**, **Export save** and **Import save**
 for a TypeScript-owned position and waystone flag; those controls are gone.
 

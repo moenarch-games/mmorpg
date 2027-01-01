@@ -123,7 +123,7 @@ async fn main() -> Result<(), ClientError> {
             .await?;
         }
         "owner" => {
-            let world = local_world::start(&directory()?, &executable()?)?;
+            let world = local_world::start(&directory()?, &executable()?, Default::default())?;
             let invitation = invite(&world).await?;
             let mut session = ClientSession::connect(
                 &world.url(),
@@ -314,7 +314,7 @@ async fn main() -> Result<(), ClientError> {
             }
         }
         "start" => {
-            let world = local_world::start(&directory()?, &executable()?)?;
+            let world = local_world::start(&directory()?, &executable()?, Default::default())?;
             report(
                 serde_json::json!({"event":"hosting_ready", "invitation":invite(&world).await?}),
             );

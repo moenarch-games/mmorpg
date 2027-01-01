@@ -32,8 +32,9 @@ export const SAVE_INTERVAL_TICKS = ticksFromMs(5_000);
  * The played character is durable: entry holds it for this tab and leases it
  * from the page's character storage, progress is committed every few seconds
  * and on `persist()`, and leaving commits and releases it. So is the world
- * (#40): entry holds the browser's one local world for this tab and resumes
- * it from its saved checkpoint, which is saved with every commit. A saved
+ * (#40): entry holds local play for this tab and resumes the browser's one
+ * world of the source's start zone from its saved checkpoint, which is saved
+ * with every commit. A saved
  * world this build cannot resume (another version or content) is replaced by
  * a fresh one, and `worldNotice` says so.
  */
@@ -43,6 +44,8 @@ export class LocalZoneSource implements WorldSource {
   /** A recorded sandbox fight played back instead of the live world (#1784). */
   #playback: SandboxPlayback | null = null;
   readonly #characters: LocalCharacters;
+  /** The start zone whose saved world this is. */
+  readonly #startZone: number;
   /** Why the saved world was replaced at the last entry, if it was. */
   worldNotice: string | null = null;
   readonly #clock = new FixedTickClock();
@@ -59,9 +62,10 @@ export class LocalZoneSource implements WorldSource {
   /** The joined session's projections, decoded once in WASM (#1009). */
   #projections: ProjectionDecoder | null = null;
 
-  constructor(createZone: LocalZoneFactory, characters: LocalCharacters) {
+  constructor(createZone: LocalZoneFactory, characters: LocalCharacters, startZone: number) {
     this.#createZone = createZone;
     this.#characters = characters;
+    this.#startZone = startZone;
   }
 
   /**
@@ -70,7 +74,7 @@ export class LocalZoneSource implements WorldSource {
    * session player IDs keep increasing.
    */
   async #openWorld(): Promise<LocalZoneHandle> {
-    const saved = this.#characters.loadWorld();
+    const saved = this.#characters.loadWorld(this.#startZone);
     const idle = this.#idle;
     this.#idle = null;
     if (idle && saved && sameBytes(saved, idle.saved)) {
@@ -160,7 +164,7 @@ export class LocalZoneSource implements WorldSource {
     const zone = this.#zone;
     if (this.#player !== null && zone) {
       zone.save(this.#characters.entries, this.#player);
-      this.#characters.saveWorld(zone.checkpoint());
+      this.#characters.saveWorld(this.#startZone, zone.checkpoint());
       this.#ticksSinceSave = 0;
     }
   }
@@ -186,7 +190,7 @@ export class LocalZoneSource implements WorldSource {
       if (zone) {
         zone.exit(this.#characters.entries, player);
         const saved = zone.checkpoint();
-        this.#characters.saveWorld(saved);
+        this.#characters.saveWorld(this.#startZone, saved);
         this.#idle = { zone, saved };
       }
     } finally {

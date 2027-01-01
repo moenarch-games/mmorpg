@@ -1,6 +1,8 @@
 //! The terrain zones the offline terrain pipeline serves (#2088): one entry point, by the zone's
 //! directory under `content/`, for what the geography fixture exports and a refinement is
 //! checked against (`docs/GENERATION_FIXTURE.md`, `docs/TERRAIN_CANDIDATE.md`).
+//! They are also the zones a world can start in (#2117): the browser's `?start=`, the native
+//! Host World's `--start` and a new character's choice all name one by its directory.
 //!
 //! Each zone keeps its own ground, land and adopted refinements; this only names them. What
 //! only one zone has (Greyhaven's hand-authored heart, paint and footbridge) is empty for the
@@ -8,7 +10,7 @@
 
 use std::sync::Arc;
 
-use mmorpg_core::{Terrain, ZoneContent, ZoneId};
+use mmorpg_core::{Area, SpawnGrid, Terrain, ZoneAreas, ZoneContent, ZoneId};
 
 use crate::greyhaven_vale::{self, crossings};
 use crate::isendale;
@@ -17,8 +19,10 @@ use crate::site::Site;
 use crate::terrain_refinement::Refinements;
 
 /// A zone whose ground is a 4 m terrain grid built from its own `content/<zone>/` files.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// Greyhaven, where a world starts unless asked otherwise, is the default.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum TerrainZone {
+    #[default]
     Greyhaven,
     Isendale,
 }
@@ -31,6 +35,48 @@ impl TerrainZone {
     #[must_use]
     pub fn named(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|zone| zone.directory() == name)
+    }
+
+    /// The terrain zone that runs as the logical zone `id`.
+    #[must_use]
+    pub fn of_id(id: ZoneId) -> Option<Self> {
+        Self::ALL.into_iter().find(|zone| zone.id() == id)
+    }
+
+    /// The zone's name as players read it.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Greyhaven => "Greyhaven Vale",
+            Self::Isendale => "Isendale",
+        }
+    }
+
+    /// The zone's named areas, read without building its content.
+    #[must_use]
+    pub fn areas(self) -> &'static ZoneAreas {
+        match self {
+            Self::Greyhaven => greyhaven_vale::areas(),
+            Self::Isendale => isendale::areas(),
+        }
+    }
+
+    /// Where new characters enter the zone.
+    #[must_use]
+    pub const fn spawn_grid(self) -> SpawnGrid {
+        match self {
+            Self::Greyhaven => greyhaven_vale::SPAWN_GRID,
+            Self::Isendale => isendale::SPAWN_GRID,
+        }
+    }
+
+    /// The named area a new character starts in, if its spawn lies in one.
+    #[must_use]
+    pub fn start_area(self) -> Option<&'static Area> {
+        let grid = self.spawn_grid();
+        let middle = i32::from(grid.columns) * grid.spacing / 2;
+        let [x, z] = grid.origin;
+        self.areas().area_at(x + middle, z)
     }
 
     /// The zone's directory under `content/`.
@@ -57,15 +103,6 @@ impl TerrainZone {
         match self {
             Self::Greyhaven => greyhaven_vale::content(),
             Self::Isendale => isendale::content(),
-        }
-    }
-
-    /// The zone's named areas.
-    #[must_use]
-    pub fn areas(self) -> &'static mmorpg_core::ZoneAreas {
-        match self {
-            Self::Greyhaven => greyhaven_vale::areas(),
-            Self::Isendale => isendale::areas(),
         }
     }
 
@@ -160,8 +197,10 @@ mod tests {
     fn every_zone_is_found_by_its_directory_and_its_refinements_name_it() {
         for zone in TerrainZone::ALL {
             assert_eq!(TerrainZone::named(zone.directory()), Some(zone));
+            assert_eq!(TerrainZone::of_id(zone.id()), Some(zone));
             assert_eq!(zone.refinements().zone, zone.directory());
         }
         assert_eq!(TerrainZone::named("redbrand-depths"), None);
+        assert_eq!(TerrainZone::of_id(mmorpg_core::ZoneId::new(99)), None);
     }
 }

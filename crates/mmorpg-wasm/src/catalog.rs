@@ -15,9 +15,10 @@ use strum::VariantArray;
 
 use mmorpg_client_model::items;
 use mmorpg_core::ZoneContent;
+use mmorpg_greyhaven::terrain_zone::TerrainZone;
 use serde::Serialize;
 
-use crate::host::hosted_content;
+use crate::scenery::home_zone;
 
 pub const CATALOG_FORMAT: &str = "mmorpg.catalog";
 
@@ -256,13 +257,15 @@ pub fn catalog(content: &ZoneContent) -> CatalogExport {
     }
 }
 
-/// The serialized catalog of the hosted content. Serializing plain data
-/// cannot fail.
+/// The serialized catalog of the page's home zone ([`crate::scenery::home_zone`]), made once per
+/// zone. Serializing plain data cannot fail.
 #[must_use]
 pub fn hosted_catalog_json() -> &'static str {
-    static JSON: OnceLock<String> = OnceLock::new();
-    JSON.get_or_init(|| {
-        serde_json::to_string(&catalog(&hosted_content()))
+    static JSON: [OnceLock<String>; TerrainZone::ALL.len()] =
+        [const { OnceLock::new() }; TerrainZone::ALL.len()];
+    let home = home_zone();
+    JSON[home as usize].get_or_init(|| {
+        serde_json::to_string(&catalog(&home.content()))
             .expect("catalog export is plain serializable data")
     })
 }
@@ -270,13 +273,14 @@ pub fn hosted_catalog_json() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scenery::home_content;
     use serde_json::{Value, json};
 
     #[test]
-    fn the_catalog_is_json_of_the_hosted_content() {
+    fn the_catalog_is_json_of_the_home_content() {
         let json = hosted_catalog_json();
         let value: Value = serde_json::from_str(json).unwrap();
-        let content = hosted_content();
+        let content = home_content();
         assert_eq!(value["format"], CATALOG_FORMAT);
         assert_eq!(
             value["equipmentSlots"],
@@ -408,7 +412,7 @@ mod tests {
     fn the_catalog_is_deterministic_and_carries_no_server_numbers() {
         assert_eq!(
             hosted_catalog_json(),
-            serde_json::to_string(&catalog(&hosted_content())).unwrap()
+            serde_json::to_string(&catalog(&home_content())).unwrap()
         );
         let json = hosted_catalog_json();
         for secret in ["damage", "health", "swing", "respawn", "position", "wander"] {

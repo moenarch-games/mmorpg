@@ -15,8 +15,8 @@ use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 
 use crate::client_model::{ProjectionArg, core_snapshot, to_js};
-use crate::host::hosted_content;
 use crate::scenery::hex;
+use crate::scenery::home_content;
 use crate::wire::{EntityRef, mirror};
 
 mirror!(
@@ -232,7 +232,7 @@ pub fn views_of(snapshot: &core::ZoneSnapshot, content: &core::ZoneContent) -> P
 pub fn panel_views(snapshot: ProjectionArg) -> Result<JsValue, JsError> {
     let snapshot = core_snapshot(&snapshot)?;
     // The run ID is a `bigint`, as on the wire.
-    Ok(views_of(&snapshot, &hosted_content()).serialize(
+    Ok(views_of(&snapshot, &home_content()).serialize(
         &serde_wasm_bindgen::Serializer::new()
             .serialize_missing_as_null(true)
             .serialize_large_number_types_as_bigints(true),
@@ -359,7 +359,7 @@ pub fn vendor_sales(
     #[wasm_bindgen(unchecked_param_type = "(BagStack | null)[]")] slots: JsValue,
 ) -> Result<JsValue, JsError> {
     let slots: Vec<Option<BagStack>> = serde_wasm_bindgen::from_value(slots)?;
-    let content = hosted_content();
+    let content = home_content();
     let Some(stock) = content.vendor_stock(core::NpcId::new(npc)) else {
         return to_js(&Vec::<VendorSale>::new());
     };
@@ -400,7 +400,7 @@ pub fn vendor_offer_limits(
 ) -> Result<JsValue, JsError> {
     let views: Vec<crate::wire::VendorLimitState> = serde_wasm_bindgen::from_value(views)?;
     let views: Vec<core::VendorLimitView> = views.into_iter().map(Into::into).collect();
-    let content = hosted_content();
+    let content = home_content();
     let npc = core::NpcId::new(npc);
     let rows: Vec<OfferLimitRow> = content
         .vendor_stock(npc)
@@ -445,6 +445,6 @@ pub fn training_panel(snapshot: ProjectionArg) -> Result<JsValue, JsError> {
     let snapshot = core_snapshot(&snapshot)?;
     to_js(&mmorpg_client_model::training::readout(
         &snapshot,
-        &hosted_content(),
+        &home_content(),
     ))
 }

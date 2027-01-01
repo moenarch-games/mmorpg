@@ -9,6 +9,7 @@
 
 use mmorpg_core::CollisionPrewarm;
 use mmorpg_core::physics::shape_preparations;
+use mmorpg_greyhaven::terrain_zone::TerrainZone;
 use mmorpg_local_host::host::{LocalWorldBuild, hosted_content};
 
 /// The page's calls (`web/src/world/wasm-runtime.ts`, `web/src/world/local-world.ts`).
@@ -42,9 +43,9 @@ fn main() {
         prewarm_calls += 1;
     }
     let prewarm_shapes = shape_preparations() - before;
-    let fresh = LocalWorldBuild::fresh(7).expect("a fresh local world");
+    let fresh = LocalWorldBuild::fresh(TerrainZone::default(), 7).expect("a fresh local world");
     let (fresh_calls, fresh_shapes) = built(fresh);
-    let checkpoint = LocalWorldBuild::fresh(7)
+    let checkpoint = LocalWorldBuild::fresh(TerrainZone::default(), 7)
         .and_then(LocalWorldBuild::finish)
         .and_then(|host| host.world_checkpoint())
         .expect("a world checkpoint");

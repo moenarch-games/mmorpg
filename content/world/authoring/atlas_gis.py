@@ -384,10 +384,12 @@ def map_bundle(b, digest):
                   for u in terrain.get("uplands", [])]
     crown = terrain["crown"]
     landmarks.append(feature({"type": "Point", "coordinates": to(*crown["center"])}, {"name": crown["name"], "kind": "massif"}))
-    # a zone covering a group of regions is outlined by the group; otherwise by its anchor's parts
+    # a zone covering a group of regions is outlined by the group; otherwise by its anchor's parts.
+    # `zone` is the game's zone ID and `origin` where that zone's (0, 0) lies in atlas metres (#2117)
     zones = [feature({"type": "Polygon", "coordinates": [[to(*p) for p in ring] for ring in
                                                          group_outline(b, a["id"]) or outline([part["rect"] for part in a["parts"]])]},
-                     {"id": a["id"], "name": a.get("name", a["id"].title())}, a["id"]) for a in layers["anchors"]["anchors"]]
+                     {"id": a["id"], "name": a.get("name", a["id"].title()), "zone": a["zone"], "origin": a.get("origin", [0, 0])},
+                     a["id"]) for a in layers["anchors"]["anchors"]]
     kingdoms = [{"id": k["id"], "name": k["name"], "color": k["color"]} for k in pol["kingdoms"]]
     kingdoms.append({"id": pol["unclaimed"]["id"], "name": pol["unclaimed"]["name"], "color": "#968c96"})
     return {
