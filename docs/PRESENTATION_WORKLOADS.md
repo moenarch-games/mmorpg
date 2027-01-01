@@ -829,7 +829,6 @@ Part 3 (#1923) took Enter World's prepare into steps through render-engine's `Li
 
 | Work | Time | Where it would be fixed |
 | --- | --- | --- |
-| First world frames: `onFirstUse` link-status waits (`getProgramInfoLog`) for programs first drawn after the prepare | 10–40 ms a frame | render-engine's paced first uses for late programs |
 | Prebuild idle slices: `buildSceneryScene` with `staticSceneVertices`, `Ground`, `BatchedScenery`, and the first compose round (grass `FieldStream`, `Ground`, the batched-scenery stream) | 160–340 ms | slicing inside each builder; a first stream update spread over the compose rounds (`Streamer::update_entry`, eager off) |
 | The selection screen's first frames: `getExtension` and first-use waits on the GPU process while its programs link | 200–480 ms | paced first uses (render-engine) |
 | `createLocalWorld` and scenery decoding (`decodeTerrain`, `occluders`), content building on the page (`ZoneContent::new`, `advanceHostedScenery`) | 110–170 ms | the content and scenery from the world-build worker in pieces |
@@ -869,3 +868,12 @@ profiled Enter World, and none of it since. The longest task from a warmed Enter
 entries of each page in turn on the GPU machine (WebGL 2, load 6–16, other applications on the GPU): 284, 301, 304, 313,
 377 ms before, 203, 206, 216, 219, 222 ms after. What remains of it is mostly the first world frame's `getProgramInfoLog`
 waits and its first shadow cascades.
+
+The first world frame no longer links the sun's shadow programs again. The prepare had compiled them with the two
+three.js lights the base renderer keeps in its scene; the shadow views draw without lights, and three counts lights into
+every program's key, so 15 programs the prepare had built were built once more while the page waited
+(render-engine#721). Kits that arrive later are compiled with those lights too (`kitStandIns`), for the main pass. The
+longest task from a warmed Enter World through 8 s in the world, five entries of each page in turn without the baked
+morphs above (WebGL 2, load 4–6, other applications on the GPU): 294, 294, 298, 320, 324 ms before, 261, 264, 270, 272,
+282 ms after. Two programs of the workings' ice still link about 2 s later, 18 and 30 ms of waiting.
+With the baked morphs and this together: 174, 177, 180, 199, 206 ms (five entries, load 5–9).

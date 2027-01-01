@@ -310,8 +310,10 @@ export function foliageMaterial(material: THREE.Material, plant: ArrayLike<numbe
  * programs the mesh draws with (#1799): three-lighting's `prepareMaterials` triangle has no instance colour, which
  * compiled a variant the tinted kit levels and the grass never use (and broke the grass, whose vertex stage reads
  * `instanceColor`). Skinned and batched meshes are left out: their first frame compiles them.
+ * `lights` are the three.js lights of the scene they will draw in: the lit materials read none, but three counts them
+ * into every program, so without them the main pass linked each again (#1919).
  */
-export function kitStandIns(roots: readonly THREE.Object3D[]): THREE.Scene {
+export function kitStandIns(roots: readonly THREE.Object3D[], lights: readonly THREE.Object3D[] = []): THREE.Scene {
   const seen = new Set<string>();
   const scene = new THREE.Scene();
   for (const root of roots) {
@@ -337,6 +339,8 @@ export function kitStandIns(roots: readonly THREE.Object3D[]): THREE.Scene {
       }
     });
   }
+  // Listed only, so the lights keep their parents.
+  if (scene.children.length > 0) { scene.children.push(...lights); }
   return scene;
 }
 
@@ -594,6 +598,7 @@ export class GreyhavenLighting {
   /** The renderer's `draw` hook: the whole frame through `Lighting.render`, or nothing until it loaded. */
   draw(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
     this.#renderer = renderer;
+    this.#scene = scene;
     this.#resolveQuality(renderer);
     const lighting = this.#lighting;
     const dayCycle = this.#dayCycle;
@@ -659,6 +664,8 @@ export class GreyhavenLighting {
 
   /** The renderer `draw` last drew with: the one `prepareRoots` compiles for. */
   #renderer: THREE.WebGLRenderer | null = null;
+  /** The scene `draw` last drew, whose lights `prepareRoots` compiles with. */
+  #scene: THREE.Scene | null = null;
 
   /**
    * Compiles the programs of `roots`' kit materials before they first draw (#1758, render-engine #322): three-lighting's
@@ -671,7 +678,7 @@ export class GreyhavenLighting {
     const renderer = this.#renderer;
     const lighting = this.#lighting;
     if (!renderer || !lighting) { return Promise.resolve(); }
-    const standIns = kitStandIns(roots);
+    const standIns = kitStandIns(roots, this.#scene?.children.filter((child) => child instanceof THREE.Light));
     if (standIns.children.length === 0) { return Promise.resolve(); }
     const parallel = renderer.extensions.has("KHR_parallel_shader_compile");
     // While Enter World paces its links (#1919), the kits arriving with it are paced with them.
