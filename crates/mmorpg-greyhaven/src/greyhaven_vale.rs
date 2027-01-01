@@ -2254,6 +2254,14 @@ pub(crate) fn bind_roster(
     Ok(bound)
 }
 
+/// Parses the largest generated collision files, which [`content`] reads, so that a page gives them a
+/// task of their own (#1919).
+pub fn load_collision() {
+    fort::load();
+    structures::load();
+    basin_rim::load();
+}
+
 /// The complete hosted content: collision definition, areas, creatures,
 /// NPCs and graveyard, validated once and shared.
 #[must_use]

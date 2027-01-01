@@ -15,7 +15,7 @@ import { nextTask } from "./paced-links";
 import { sameCue } from "./interaction-cue";
 
 /** What the world uses of the generated `mmorpg-webgpu` module and of its renderer; a test stands in for both. */
-export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_webgpu.js"), "carriesContent" | "readBundleFiles" | "seedNature" | "seedContentBase" | "loadFightRules" | "loadContent"> & ArtModule & {
+export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_webgpu.js"), "carriesContent" | "readBundleFiles" | "seedNature" | "seedContentBase" | "loadFightRules" | "loadCollision" | "loadContent"> & ArtModule & {
   creatorCapabilities?(female: boolean): string;
   WorldRenderer: { start(canvas: HTMLCanvasElement): Promise<Renderer> };
 };
@@ -192,6 +192,8 @@ export class GpuWorld {
       await nextTask();
     }
     module.loadFightRules();
+    await nextTask();
+    module.loadCollision();
     await nextTask();
     module.loadContent();
   }

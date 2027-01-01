@@ -26,7 +26,8 @@ use mmorpg_presentation::units::{
 };
 use render_engine::material::NormalMapSpace;
 use std::{
-    collections::{BTreeMap, HashMap},
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet, HashMap},
     sync::{Arc, Mutex, OnceLock},
 };
 use strum::VariantArray;
@@ -2734,7 +2735,7 @@ pub(super) fn import_glb(bytes: &[u8]) -> gltf::Result<ImportedGltf> {
 /// Gives every accessor without a buffer view or sparse storage (all zeros, such as the Redbrand
 /// kit's unused morph targets, #675) a view of one shared block of zeros: glTF allows them, the
 /// `gltf` crate does not.
-fn zero_accessors(json: &mut serde_json::Value, append: &mut impl FnMut(&[u8]) -> usize) {
+fn zero_accessors(json: &mut serde_json::Value, append: &mut impl FnMut(Vec<u8>) -> usize) {
     let size = |accessor: &serde_json::Value| {
         let component = match accessor["componentType"].as_u64() {
             Some(5120 | 5121) => 1,
@@ -2764,7 +2765,7 @@ fn zero_accessors(json: &mut serde_json::Value, append: &mut impl FnMut(&[u8]) -
     let Some(longest) = longest.filter(|&longest| longest > 0) else {
         return;
     };
-    let offset = append(&vec![0; longest]);
+    let offset = append(vec![0; longest]);
     let views = json["bufferViews"].as_array().map_or(0, Vec::len);
     if let Some(list) = json
         .get_mut("bufferViews")
@@ -2879,16 +2880,32 @@ fn glb<'a>(
             names.retain(|name| !packed::EXTENSIONS.iter().any(|resolved| name == resolved));
         }
     }
-    let mut bin = Vec::with_capacity(buffers.iter().map(|buffer| buffer.len() + 4).sum());
-    let mut append = |bytes: &[u8]| {
-        while !bin.len().is_multiple_of(4) {
-            bin.push(0);
-        }
-        let offset = bin.len();
-        bin.extend_from_slice(bytes);
+    // The binary chunk's segments with their offsets, each aligned to four bytes. They are written
+    // once, behind the JSON that names their offsets: a figure's decoded images make them large.
+    let mut segments: Vec<(usize, Cow<'_, [u8]>)> = Vec::new();
+    let mut length = 0_usize;
+    let mut append = |bytes: Cow<'a, [u8]>| {
+        let offset = length.next_multiple_of(4);
+        length = offset + bytes.len();
+        segments.push((offset, bytes));
         offset
     };
-    let offsets: Vec<usize> = buffers.iter().map(|buffer| append(buffer)).collect();
+    // A buffer whose views were all decoded into others is left out.
+    let named: BTreeSet<u64> = list_of(&json["bufferViews"])
+        .iter()
+        .filter_map(|view| view["buffer"].as_u64())
+        .collect();
+    let offsets: Vec<usize> = buffers
+        .into_iter()
+        .enumerate()
+        .map(|(index, buffer)| {
+            if named.contains(&(index as u64)) {
+                append(Cow::Owned(buffer))
+            } else {
+                0
+            }
+        })
+        .collect();
     for view in json
         .get_mut("bufferViews")
         .and_then(serde_json::Value::as_array_mut)
@@ -2914,7 +2931,7 @@ fn glb<'a>(
         };
         external.push(index);
         let bytes = read_image(&uri);
-        let offset = append(bytes);
+        let offset = append(Cow::Borrowed(bytes));
         views.push(
             serde_json::json!({"buffer": 0, "byteOffset": offset, "byteLength": bytes.len()}),
         );
@@ -2930,7 +2947,7 @@ fn glb<'a>(
             }
         }
     }
-    zero_accessors(&mut json, &mut append);
+    zero_accessors(&mut json, &mut |bytes| append(Cow::Owned(bytes)));
     // Read the Basis image through the texture's core source.
     crate::ground::basisu_as_core(&mut json);
     let first = json["bufferViews"].as_array().map_or(0, Vec::len);
@@ -2943,21 +2960,42 @@ fn glb<'a>(
     {
         list.extend(views);
     }
-    while !bin.len().is_multiple_of(4) {
-        bin.push(0);
-    }
-    json["buffers"] = serde_json::json!([{"byteLength": bin.len()}]);
-    let glb = gltf::binary::Glb {
-        // `to_vec` writes the header itself.
-        header: gltf::binary::Header {
-            magic: *b"glTF",
-            version: 2,
-            length: 0,
-        },
-        json: serde_json::to_vec(&json).expect("JSON serializes").into(),
-        bin: Some(bin.into()),
+    let length = length.next_multiple_of(4);
+    json["buffers"] = serde_json::json!([{"byteLength": length}]);
+    write_glb(
+        &serde_json::to_vec(&json).expect("JSON serializes"),
+        length,
+        &segments,
+    )
+}
+
+/// A GLB of the JSON chunk `json` and a binary chunk of `length` bytes, a multiple of four, with
+/// the `segments` at their ascending offsets.
+fn write_glb(json: &[u8], length: usize, segments: &[(usize, Cow<'_, [u8]>)]) -> Vec<u8> {
+    let json_length = json.len().next_multiple_of(4);
+    let total = 12 + 8 + json_length + 8 + length;
+    let word = |value: usize| {
+        u32::try_from(value)
+            .expect("the bundle fits a GLB")
+            .to_le_bytes()
     };
-    glb.to_vec().expect("bundle fits a GLB")
+    let mut glb = Vec::with_capacity(total);
+    glb.extend_from_slice(b"glTF");
+    glb.extend(word(2));
+    glb.extend(word(total));
+    glb.extend(word(json_length));
+    glb.extend_from_slice(b"JSON");
+    glb.extend_from_slice(json);
+    glb.resize(12 + 8 + json_length, b' ');
+    glb.extend(word(length));
+    glb.extend_from_slice(b"BIN\0");
+    let start = glb.len();
+    for (offset, bytes) in segments {
+        glb.resize(start + offset, 0);
+        glb.extend_from_slice(bytes);
+    }
+    glb.resize(total, 0);
+    glb
 }
 
 /// The Warden's carried items: a model each and the joint and socket it is held at.
@@ -5336,6 +5374,28 @@ mod fit {
 #[cfg(test)]
 mod textured_material_tests {
     use super::*;
+
+    /// A GLB written in one go is the one the `gltf` crate writes.
+    #[test]
+    fn a_glb_is_written_as_the_gltf_crate_writes_it() {
+        let json = br#"{"asset":{"version":"2.0"}}"#;
+        let segments = [
+            (0, Cow::Borrowed(&[1_u8, 2, 3][..])),
+            (4, Cow::Borrowed(&[4_u8, 5, 6, 7, 8][..])),
+        ];
+        let written = write_glb(json, 12, &segments);
+        let expected = gltf::binary::Glb {
+            header: gltf::binary::Header {
+                magic: *b"glTF",
+                version: 2,
+                length: 0,
+            },
+            json: json.as_slice().into(),
+            bin: Some(vec![1, 2, 3, 0, 4, 5, 6, 7, 8, 0, 0, 0].into()),
+        };
+        assert_eq!(written, expected.to_vec().unwrap());
+        assert_eq!(written.capacity(), written.len());
+    }
 
     /// The GLB of one masked card with an ORM map, a normal map and an emissive map, its
     /// `TANGENT` left out unless `tangents`.

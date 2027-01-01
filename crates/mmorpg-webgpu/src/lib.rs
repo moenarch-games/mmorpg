@@ -51,6 +51,12 @@ pub fn load_fight_rules() {
     let _ = mmorpg_core::authoring::authored_fight_rules();
 }
 
+/// Parses the collision files the content is built from.
+#[wasm_bindgen(js_name = loadCollision)]
+pub fn load_collision() {
+    mmorpg_greyhaven::greyhaven_vale::load_collision();
+}
+
 /// Builds Greyhaven's content ahead of its first use.
 #[wasm_bindgen(js_name = loadContent)]
 pub fn load_content() {

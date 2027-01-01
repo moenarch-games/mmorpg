@@ -1000,3 +1000,10 @@ GPU): tasks over 100 ms 19–21 on a first visit before and 5–9 after, 7–21 
 and 2.5–4.3 s on a first visit, 2.9–5.4 s and 2.3–4.8 s on a reload; the longest 196–2375 ms and 160–417 ms on a first
 visit, 113–191 ms and 176–199 ms on a reload. Enter World was enabled after 30.9–38.9 s and 24.2–28.3 s on a first visit,
 22.4–27.2 s and 22.2–28.3 s on a reload.
+
+A bundle's GLB is written once at its final size instead of being copied three times, and quantized attributes are
+converted straight into their bytes. The unpacking of a body took 5.0–5.6 times as long as the decoding of its compressed
+views in it before and 3.2 times after (traces, one page each). Greyhaven's dressing collision is parsed once instead of
+for its meshes, grips and IDs apart, and with the other large collision files in a task before the content
+(`loadCollision`). Whole visits did not differ measurably: three first visits and three reloads of each page in turn
+(load 9–19) had 10–23 tasks over 100 ms on a first visit and 1–6 on a reload, against 9–20 and 4–7 before.

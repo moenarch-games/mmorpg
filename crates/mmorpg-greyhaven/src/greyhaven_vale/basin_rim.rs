@@ -31,6 +31,11 @@ static SEGMENTS: LazyLock<Vec<(StaticMesh, Option<Grip>, StaticCollider)>> = Laz
         .collect()
 });
 
+/// Parses the rim's collision file ahead of its first use.
+pub(super) fn load() {
+    LazyLock::force(&SEGMENTS);
+}
+
 /// The band's segments, in order round the basin.
 #[must_use]
 pub fn collision_meshes() -> Vec<StaticMesh> {

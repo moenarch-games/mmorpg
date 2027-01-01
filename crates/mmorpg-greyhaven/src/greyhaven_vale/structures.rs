@@ -101,6 +101,11 @@ static GENERATED: LazyLock<Generated> = LazyLock::new(|| {
         .expect("committed Greyhaven structure collision is valid")
 });
 
+/// Parses the structures' collision file ahead of its first use.
+pub(super) fn load() {
+    LazyLock::force(&GENERATED);
+}
+
 static FORT_BODIES: LazyLock<Vec<StaticCollider>> = LazyLock::new(|| {
     serde_json::from_str::<FortBodies>(include_str!(
         "../../../../content/greyhaven/fort-bodies.json"
