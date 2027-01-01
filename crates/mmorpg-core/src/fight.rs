@@ -77,6 +77,9 @@ const ON_LINE_UNITS: f32 = 60.0;
 const MIN_LEAP_UNITS: i32 = 150;
 /// How far below a point in the air its ground is looked for, in units.
 const GROUND_PROBE_UNITS: f32 = 3_000.0;
+/// The least half width and half height of a body a placed spell is aimed at: a rat or a bobbing
+/// bat is smaller than a hand can hold the reticle on.
+const LEAST_AIMED_UNITS: f32 = 45.0;
 /// Zone units in a metre: the fight rules measure in metres.
 const UNITS: f32 = 100.0;
 /// A fighter's height, in metres.
@@ -839,7 +842,7 @@ pub(crate) struct HeldPlacement {
 }
 
 /// An enemy's body as a placed spell's aim line meets it: upright and round, of the size its
-/// template gives it. The zone and a client's snapshot know the same numbers (units).
+/// template gives it but never smaller than [`LEAST_AIMED_UNITS`]. The zone and a client's snapshot know the same numbers (units).
 #[derive(Clone, Copy)]
 pub(crate) struct Standing {
     middle: [f32; 3],
@@ -852,8 +855,8 @@ impl Standing {
     fn new(middle: [i32; 3], half: [i32; 3]) -> Self {
         Self {
             middle: middle.map(|axis| axis as f32),
-            wide: half[0].max(half[2]) as f32,
-            tall: half[1] as f32,
+            wide: (half[0].max(half[2]) as f32).max(LEAST_AIMED_UNITS),
+            tall: (half[1] as f32).max(LEAST_AIMED_UNITS),
         }
     }
 

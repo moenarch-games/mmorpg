@@ -531,12 +531,12 @@ fn connected_ring(fighter: &Fighter, aim: FightAim) -> ([i32; 3], i32) {
 fn a_placed_spell_aimed_at_an_enemy_lands_on_the_ground_under_it() {
     let arcanist = PlayerClass::Arcanist.code();
     for class in [arcanist, RANGER] {
-        // Each enemy with the highest point of its body the look may rest on, from its middle.
+        // Each enemy with the highest point the look may rest on, from its middle.
         for (name, top) in [
             ("Redbrand Bandit", 80.0),
             ("Timber Wolf", 30.0),
-            ("Grain Rat", 10.0),
-            ("Cave Bat", 10.0),
+            ("Grain Rat", 40.0),
+            ("Cave Bat", 40.0),
         ] {
             for distance in [300, 480, 1000, 2000] {
                 for above in [-top, 0.0, top] {
