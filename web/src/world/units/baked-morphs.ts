@@ -7,28 +7,33 @@ import * as THREE from "three";
  * own draw (heads, brows, eyes) take a {@link bakeMorphs} geometry.
  */
 
+/** `attribute`'s values, `size` a vertex one after another: its own array where that already holds them so, else a copy. */
+export function components(attribute: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, size: number): ArrayLike<number> {
+  if (attribute instanceof THREE.BufferAttribute && attribute.itemSize === size && !attribute.normalized) { return attribute.array; }
+  const out = new Float64Array(attribute.count * size);
+  for (let i = 0; i < attribute.count; i++) {
+    for (let c = 0; c < size; c++) { out[i * size + c] = attribute.getComponent(i, c); }
+  }
+  return out;
+}
+
 /** `mesh`'s positions or normals with its morph targets added at their weights, three floats a vertex; zeros without the attribute. */
 export function morphed(mesh: THREE.Mesh, name: "position" | "normal"): Float32Array {
   const source = mesh.geometry;
   const base = source.getAttribute(name);
   const count = source.getAttribute("position").count;
   const out = new Float32Array(count * 3);
-  if (base) {
-    for (let i = 0; i < count; i++) {
-      for (let c = 0; c < 3; c++) { out[i * 3 + c] = base.getComponent(i, c); }
-    }
+  const from = base ? components(base, 3) : null;
+  if (from) {
+    for (let at = 0; at < out.length; at++) { out[at] = from[at]!; }
   }
   const influences = mesh.morphTargetInfluences ?? [];
   const relative = source.morphTargetsRelative;
   (source.morphAttributes[name] ?? []).forEach((target, k) => {
     const weight = influences[k] ?? 0;
     if (weight === 0) { return; }
-    for (let i = 0; i < count; i++) {
-      for (let c = 0; c < 3; c++) {
-        const value = target.getComponent(i, c);
-        out[i * 3 + c]! += weight * (relative ? value : value - (base?.getComponent(i, c) ?? 0));
-      }
-    }
+    const values = components(target, 3);
+    for (let at = 0; at < out.length; at++) { out[at]! += weight * (relative || !from ? values[at]! : values[at]! - from[at]!); }
   });
   return out;
 }

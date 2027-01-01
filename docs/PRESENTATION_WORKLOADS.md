@@ -1007,3 +1007,8 @@ views in it before and 3.2 times after (traces, one page each). Greyhaven's dres
 for its meshes, grips and IDs apart, and with the other large collision files in a task before the content
 (`loadCollision`). Whole visits did not differ measurably: three first visits and three reloads of each page in turn
 (load 9–19) had 10–23 tasks over 100 ms on a first visit and 1–6 on a reload, against 9–20 and 4–7 before.
+
+The world-build worker ends 20 s after the world's first frame, no longer as the page joins. Giving its heap back held up
+whatever the page did at that moment: one trace shows the join's first task waiting 115 of its 154 ms while the worker
+shut down. Its memory stays in use that much longer. A figure's meshes are merged with plain arithmetic over flat arrays,
+without three's vectors or an array a vertex; the merged buffers are the same, bit for bit.

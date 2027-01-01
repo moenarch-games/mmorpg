@@ -337,20 +337,24 @@ export function entryPreview(characters: LocalCharacters, characterId: string, z
   return { feet: [x!, y!, z!], centreY: centreY!, facing: facing!, tick: BigInt(tick!) };
 }
 
-/** The world-build worker (#855), which answers entry projections until Enter World stops it (#1919). */
+/** The world-build worker (#855), which answers entry projections (#1919) until the page is in the world. */
 let derivedWorld: DerivedWorld | null = null;
-/** How often the page stopped the worker; a projection asked for before a stop is not made on the page instead. */
-let workerStops = 0;
+/** How often the page entered the world; an entry projection asked for before an entry is no longer wanted after it. */
+let entries = 0;
+
+/** The page enters the world: entry projections the world-build worker still makes are dropped (#1919). */
+export function dropEntryProjections(): void {
+  entries += 1;
+}
 
 /**
- * The page enters the world and needs no more entry projections from the world-build worker (#1919), which ends once it
- * has derived what the entry still waits for (#1964).
+ * Ends the world-build worker, once it has derived what an entry still waits for (#1964), and frees its heap. Giving
+ * back a heap of that size holds up the page wherever it then touches memory (up to 120 ms on a busy machine), so this
+ * waits until the world has been on screen for a while instead of falling into the entry (#1919).
  */
-export function stopWorldBuildWorker(): void {
-  if (!derivedWorld) { return; }
-  derivedWorld.stop();
+export function endWorldBuildWorker(): void {
+  derivedWorld?.stop();
   derivedWorld = null;
-  workerStops += 1;
 }
 
 /**
@@ -360,10 +364,10 @@ export function stopWorldBuildWorker(): void {
  */
 export async function entryProjection(characters: LocalCharacters, id: string, zone: number, classId: number, sex: number, look?: Uint8Array, physique?: Uint16Array): Promise<Uint8Array> {
   const checkpoint = characters.loadWorld(zone);
-  const stops = workerStops;
+  const before = entries;
   const answered = await derivedWorld?.projection({ character: id, zone, entry: characters.entries.read(id), classId, sex, checkpoint, look, physique });
+  if (before !== entries) { throw new Error("The page entered the world before the entry projection arrived."); }
   if (answered) { return answered; }
-  if (stops !== workerStops) { throw new Error("The page entered the world before the entry projection arrived."); }
   await nextTask();
   return generated.entryProjection(characters.entries, id, zone, classId, sex, checkpoint, look, physique);
 }
