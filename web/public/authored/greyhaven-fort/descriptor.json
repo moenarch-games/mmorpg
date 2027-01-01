@@ -636,48 +636,48 @@
       "key": "greyhaven.fort.threshold",
       "bounds": {
         "min": [
-          79.24,
-          11,
-          -140
+          79.11,
+          10.98,
+          -140.06
         ],
         "max": [
           79.9,
           14.5,
-          -136
+          -135.94
         ]
       },
-      "triangles": 216,
+      "triangles": 1896,
       "lods": {
         "boundingSphere": {
           "center": [
-            79.57,
-            12.75,
+            79.505,
+            12.74,
             -138.0
           ],
-          "radius": 2.678
+          "radius": 2.738
         },
         "levels": [
           {
             "variant": "default",
-            "triangles": 216,
-            "minScreenSize": 0.1073,
+            "triangles": 1896,
+            "minScreenSize": 0.1096,
             "referenceMaxDistance": 43
           },
           {
             "variant": "lod1",
-            "triangles": 120,
-            "minScreenSize": 0.0537,
-            "referenceMaxDistance": 86
+            "triangles": 552,
+            "minScreenSize": 0.0548,
+            "referenceMaxDistance": 87
           },
           {
             "variant": "lod2",
-            "triangles": 60,
-            "minScreenSize": 0.0268,
+            "triangles": 168,
+            "minScreenSize": 0.0274,
             "referenceMaxDistance": 173
           },
           {
             "variant": "lod3",
-            "triangles": 12,
+            "triangles": 72,
             "minScreenSize": 0,
             "referenceMaxDistance": null
           }

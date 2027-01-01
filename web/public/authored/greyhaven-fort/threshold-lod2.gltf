@@ -21,13 +21,27 @@
 	"materials":[
 		{
 			"doubleSided":true,
-			"name":"Greyhaven weathered-oak",
+			"name":"Greyhaven weathered-masonry",
 			"normalTexture":{
 				"index":0
 			},
 			"pbrMetallicRoughness":{
 				"baseColorTexture":{
 					"index":1
+				},
+				"metallicFactor":0,
+				"roughnessFactor":0.8799999952316284
+			}
+		},
+		{
+			"doubleSided":true,
+			"name":"Greyhaven weathered-oak",
+			"normalTexture":{
+				"index":2
+			},
+			"pbrMetallicRoughness":{
+				"baseColorTexture":{
+					"index":3
 				},
 				"metallicFactor":0,
 				"roughnessFactor":0.8199999928474426
@@ -46,6 +60,15 @@
 					},
 					"indices":3,
 					"material":0
+				},
+				{
+					"attributes":{
+						"POSITION":4,
+						"NORMAL":5,
+						"TEXCOORD_0":6
+					},
+					"indices":7,
+					"material":1
 				}
 			]
 		}
@@ -58,9 +81,27 @@
 		{
 			"sampler":0,
 			"source":1
+		},
+		{
+			"sampler":0,
+			"source":2
+		},
+		{
+			"sampler":0,
+			"source":3
 		}
 	],
 	"images":[
+		{
+			"mimeType":"image/png",
+			"name":"weathered-masonry-normal",
+			"uri":"weathered-masonry-normal.png"
+		},
+		{
+			"mimeType":"image/png",
+			"name":"weathered-masonry-color",
+			"uri":"weathered-masonry-color.png"
+		},
 		{
 			"mimeType":"image/png",
 			"name":"weathered-oak-normal",
@@ -76,61 +117,119 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":120,
+			"count":24,
 			"max":[
-				79.9000015258789,
-				14.5,
-				-136
+				79.4000015258789,
+				11.069999694824219,
+				-136.27999877929688
 			],
 			"min":[
-				79.30000305175781,
-				11,
-				-140
+				79.11000061035156,
+				10.979999542236328,
+				-139.72000122070312
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5126,
-			"count":120,
+			"count":24,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":2,
 			"componentType":5126,
-			"count":120,
+			"count":24,
 			"type":"VEC2"
 		},
 		{
 			"bufferView":3,
 			"componentType":5123,
-			"count":180,
+			"count":36,
+			"type":"SCALAR"
+		},
+		{
+			"bufferView":4,
+			"componentType":5126,
+			"count":312,
+			"max":[
+				79.9000015258789,
+				14.5,
+				-135.94000244140625
+			],
+			"min":[
+				79.12999725341797,
+				11,
+				-140.05999755859375
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":5,
+			"componentType":5126,
+			"count":312,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":6,
+			"componentType":5126,
+			"count":312,
+			"type":"VEC2"
+		},
+		{
+			"bufferView":7,
+			"componentType":5123,
+			"count":468,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":1440,
+			"byteLength":288,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":1440,
-			"byteOffset":1440,
+			"byteLength":288,
+			"byteOffset":288,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":960,
-			"byteOffset":2880,
+			"byteLength":192,
+			"byteOffset":576,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":360,
-			"byteOffset":3840,
+			"byteLength":72,
+			"byteOffset":768,
+			"target":34963
+		},
+		{
+			"buffer":0,
+			"byteLength":3744,
+			"byteOffset":840,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":3744,
+			"byteOffset":4584,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":2496,
+			"byteOffset":8328,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":936,
+			"byteOffset":10824,
 			"target":34963
 		}
 	],
@@ -142,7 +241,7 @@
 	],
 	"buffers":[
 		{
-			"byteLength":4200,
+			"byteLength":11760,
 			"uri":"threshold-lod2.bin"
 		}
 	]

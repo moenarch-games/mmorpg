@@ -651,8 +651,8 @@ pub fn visual_kind(collider: &StaticCollider) -> Option<PropKind> {
         _ if ids::FENCES.contains(&id) || ids::FARMLAND_FENCES.contains(&id) => PropKind::Fence,
         _ if greyhaven_vale::landscape_rock(id) || ids::CAVE_WALLS.contains(&id) => PropKind::Cliff,
         ids::CAVE_ROOF => PropKind::CaveRoof,
-        // The sealed threshold to the deeper cave (#160): a log barricade stand-in until the
-        // asset-tooling kit gives it its own kind.
+        // The sealed threshold to the deeper cave (#160): a log barricade until the fort bundle
+        // has loaded its gate.
         ids::CAVE_THRESHOLD => PropKind::PalisadeSegment,
         // The Sunken Shrine (#431): the ruins, the altar and the cave's rock are asset-tooling's
         // shrine kit modules, placed as world dressing; the roof slabs over the cave stay the
