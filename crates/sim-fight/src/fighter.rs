@@ -961,14 +961,18 @@ impl Fighter {
             let mut pose = acting(&mv.motion, stance, at, act.from_pose.as_ref());
             // A strike follows the look up and down: the body leans into it for as long as
             // the motion lasts.
-            let stooped = act.dip * Ease::Smooth.of(at / BLEND_TICKS) * dip_left(&mv.motion, at);
+            let stooped = act.dip * dip_share(&mv.motion, at);
+            let (bow, up) = stoop::rise(stooped);
             // In the air there is no ground to crouch on.
             let (bow, drop) = if self.body.air {
-                (stooped, 0.0)
+                (bow, 0.0)
             } else {
-                stoop::split(stooped)
+                stoop::split(bow)
             };
             pose[LEAN] += bow;
+            if let Some(cut) = mv.motion.cut {
+                stoop::lift(&mut pose, cut.limb, up);
+            }
             low = drop;
             pose
         } else if let (true, Some(tier)) = (self.charge > 0, kit.weapon.charged.first()) {
@@ -979,11 +983,19 @@ impl Fighter {
             *stance
         };
         let life = (self.alive, self.fallen);
-        let mut pose = dressed(pose, &self.body, self.gait, self.flinch, life);
+        let strikes = act.is_some_and(|(_, mv)| mv.motion.cut.is_some());
+        let flinch = (self.flinch, strikes);
+        let mut pose = dressed(pose, &self.body, self.gait, flinch, life);
         // A steep stoop crouches too, on whatever the legs do.
         figure::crouch(&mut pose, low);
         pose
     }
+}
+
+/// The share of its stoop a strike has `at` ticks into its motion: it comes in with the blend
+/// out of the pose before it, and eases off before the end.
+pub(crate) fn dip_share(motion: &Motion, at: f32) -> f32 {
+    Ease::Smooth.of(at / BLEND_TICKS) * dip_left(motion, at)
 }
 
 /// The share of a strike's lean left `at` ticks into its motion: it eases off before the end.
@@ -1008,14 +1020,15 @@ pub(crate) fn acting(
 }
 
 /// `pose` with what the body does beyond its motion: what its legs do in the air or in a
-/// stride at the `gait` phase, a roll, a stagger, a flinch of `flinch` ticks, and a fall
+/// stride at the `gait` phase, a roll, a stagger, a flinch of `flinch` ticks (in a move that
+/// strikes or not), and a fall
 /// `life.1` ticks after death when `life.0` (alive) is false. Every humanoid body is dressed
 /// here: a fighter's and a foe's (#1916).
 pub(crate) fn dressed(
     mut pose: Channels,
     body: &Body,
     gait: f32,
-    flinch: u8,
+    (flinch, strikes): (u8, bool),
     (alive, fallen): (bool, u16),
 ) -> Channels {
     use channel::{HEAD, LEAN, MAIN_ARM, MAIN_LEG, OFF_ARM, OFF_LEG, SPIN, TUMBLE, WEAPON};
@@ -1058,7 +1071,10 @@ pub(crate) fn dressed(
     }
     if flinch > 0 {
         let mut flinched = pose;
-        flinched[LEAN] = -16.0;
+        // A strike goes on through a blow that does not stagger: only the head gives way.
+        if !strikes {
+            flinched[LEAN] = -16.0;
+        }
         flinched[HEAD] = -12.0;
         let seconds = f32::from(flinch) / f32::from(TICK_HZ);
         pose = mix(&pose, &flinched, (seconds * 4.0).clamp(0.0, 1.0));

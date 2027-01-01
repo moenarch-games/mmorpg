@@ -73,6 +73,10 @@ use crate::{
 pub const MAX_AIM_PITCH: i16 = 15_000;
 /// A unit whose aim point lies this close to the aim line (units) is on it.
 const ON_LINE_UNITS: f32 = 60.0;
+/// How far beside a steep aim line a strike still finds a creature, in units, and how steep that is
+/// (the sine of 30 degrees): what the camera beside the shoulder cannot bring its centre onto.
+const TOO_NEAR_UNITS: f32 = 100.0;
+const STEEP: f32 = 0.5;
 /// A leap lands at least this far away, in units.
 const MIN_LEAP_UNITS: i32 = 150;
 /// How far below a point in the air its ground is looked for, in units.
@@ -798,6 +802,24 @@ pub struct FightAimPreview {
     pub ground: Option<([i32; 3], i32)>,
 }
 
+/// The body a strike goes to (#2153): where it lies, and what the strike passes through there.
+#[derive(Clone, Copy)]
+struct FightMark {
+    yaw: u16,
+    body: sim_fight::stoop::Mark,
+    /// The stoop of the aim line itself, in degrees.
+    look: f32,
+}
+
+/// How high above the feet an aim line from `launch` metres up passes `reach` metres out, and the
+/// stoop that follows it there, in degrees.
+fn look_stoop(kit: &FightKit, aim: FightAim, launch: f32, reach: f32) -> (f32, f32) {
+    let height = launch + libm::tanf(aim.pitch_radians()) * reach;
+    let feel = &kit.kit.tuning.feel;
+    let stoop = sim_fight::stoop::along(feel, EYES * HEIGHT, height, reach);
+    (height, stoop)
+}
+
 /// How one ability is loosed: its aim help, where a placed one lands, and how many times it
 /// leaves at once, fanned `spread` yaw units apart.
 #[derive(Clone, Copy)]
@@ -1275,13 +1297,26 @@ impl ZoneSimulation {
         if events.is_empty() && !player.fight.fighter.aiming() {
             player.fight.aim = None;
         }
-        if alive {
-            let look = player.fight.look(player.facing).yaw;
-            player.facing = turned_toward(player.facing, look, steer.turn_rate);
-        }
         let frame = self.fight_frames.entry(player_id).or_default();
         frame.steer = Some(steer);
         frame.swept.clear();
+        if alive {
+            let marked = self.fight_mark(player_id, kit, None);
+            self.update_player(player_id, |player| {
+                let look =
+                    marked.map_or_else(|| player.fight.look(player.facing).yaw, |mark| mark.yaw);
+                player.facing = turned_toward(player.facing, look, steer.turn_rate);
+                // In the air the height a strike passes at changes as the body falls.
+                if let (Some(mark), Some(act)) = (marked, player.fight.fighter.act)
+                    && act.mv != MoveRef::Airborne
+                    && let Some(cuts) = kit.kit.mv(act.mv)
+                {
+                    let at = (act.tick, act.dip);
+                    let dip = sim_fight::stoop::follow(&kit.kit, cuts, &mark.body, mark.look, at);
+                    player.fight.fighter.set_dip(dip);
+                }
+            });
+        }
         for event in events {
             match event {
                 Event::Cut { .. } => strikes.push((player_id, kit, event)),
@@ -1331,6 +1366,94 @@ impl ZoneSimulation {
         }
     }
 
+    /// The creature in `reach` (units) of a fighter that lies nearest its steep aim line `from`
+    /// along `direction`, where none is on the line: the camera stands beside the shoulder and
+    /// looks neither straight down nor straight up, so what is at the feet or over the head never
+    /// comes under the reticle (#2153).
+    fn fight_too_near(
+        &self,
+        player_id: PlayerId,
+        from: [f32; 3],
+        direction: [f32; 3],
+        reach: f32,
+    ) -> Option<EntityRef> {
+        if direction[1].abs() < STEEP {
+            return None;
+        }
+        let at = crate::physics::to_units(from);
+        #[allow(clippy::cast_possible_truncation)]
+        let near = self.interest.near(at[0], at[2], reach.ceil() as i32);
+        near.into_iter()
+            .filter(|&unit| {
+                matches!(unit, EntityRef::Creature(_)) && self.attackable_by_player(player_id, unit)
+            })
+            .filter_map(|unit| {
+                let away = sub(self.unit_aim(unit)?, from);
+                let beside = length(sub(away, direction.map(|axis| axis * dot(away, direction))));
+                (libm::hypotf(away[0], away[2]) <= reach && beside <= TOO_NEAR_UNITS)
+                    .then_some((beside, unit))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+            .map(|(_, unit)| unit)
+    }
+
+    /// The creature the reticle of a fighter's strike is on (#2153, Atlas 5.2.i2153): the first
+    /// one on its aim line within the reach of `mv`, of the move in progress or, between two, of
+    /// its weapon. A camera beside the shoulder cannot bring its centre onto a body at the feet,
+    /// so the strike goes to that body and not along the line past it. An enemy player gets the
+    /// exact line, as from every aim help. `None` for a fighter that does not strike with a limb.
+    fn fight_mark(
+        &self,
+        player_id: PlayerId,
+        kit: &FightKit,
+        mv: Option<MoveRef>,
+    ) -> Option<FightMark> {
+        let player = self.players.get(&player_id)?;
+        let aim = player.fight.aim?;
+        let doing = match mv {
+            Some(mv) => kit.kit.mv(mv),
+            None => player.fight.fighter.doing(&kit.kit).map(|(one, _)| one),
+        };
+        let reach = match doing {
+            Some(one) => one.motion.cut.map(|_| one.reach)?,
+            None => (!kit.kit.weapon.ranged).then_some(kit.kit.reach)?,
+        };
+        let unit = EntityRef::Player(player_id);
+        let from = self.launch_point(unit).ok()?;
+        let limit = reach * UNITS + ON_LINE_UNITS;
+        let on = match self.fight_ray(player_id, from, aim.direction(), limit) {
+            (_, Some(on)) => on,
+            (_, None) => self.fight_too_near(player_id, from, aim.direction(), reach * UNITS)?,
+        };
+        let EntityRef::Creature(creature_id) = on else {
+            return None;
+        };
+        let (own, body) = (
+            self.world.body(body_id(unit))?,
+            self.world.body(body_id(on))?,
+        );
+        let (at, theirs) = (own.exact_position(), body.exact_position());
+        let away = [theirs[0] - at[0], theirs[2] - at[2]];
+        let clearance = self.foe_kind(creature_id).map_or(0, separation);
+        let stop = (own.half_extents().x + body.half_extents().x + STEP_GAP_UNITS).max(clearance);
+        #[allow(clippy::cast_precision_loss)]
+        let [own_half, half, stop] =
+            [own.half_extents().y, body.half_extents().y, stop].map(|units| units as f32);
+        let middle = theirs[1] - (at[1] - own_half);
+        // The skeleton measures on a body of the reference height.
+        let measured = |units: f32| units / UNITS * (sim_fight::figure::REFERENCE_HEIGHT / HEIGHT);
+        Some(FightMark {
+            yaw: FightAim::from_direction([away[0], 0.0, away[1]])?.yaw,
+            body: sim_fight::stoop::Mark {
+                ahead: measured(libm::hypotf(away[0], away[1])),
+                // Of a body on legs the trunk, over its middle.
+                heights: [middle, middle + half * 0.4].map(measured),
+                stop: measured(stop),
+            },
+            look: look_stoop(kit, aim, (from[1] - at[1] + own_half) / UNITS, reach).1,
+        })
+    }
+
     /// A move began: the body faces the aim at once, the bar is spent, the slot's cooldown
     /// starts, the weapon is drawn, and a strike leans to follow the look up and down.
     fn fight_began(
@@ -1352,6 +1475,7 @@ impl ZoneSimulation {
             }
             _ => None,
         };
+        let marked = self.fight_mark(player_id, kit, Some(mv));
         let cooled = match mv {
             MoveRef::Slot { slot, .. } if cooldown_ms > 0 => kit.ability(MoveRef::Slot {
                 slot,
@@ -1361,7 +1485,7 @@ impl ZoneSimulation {
         };
         self.update_player(player_id, |player| {
             let aim = player.fight.look(player.facing);
-            player.facing = aim.yaw;
+            player.facing = marked.map_or(aim.yaw, |mark| mark.yaw);
             player.weapon_drawn = true;
             player.sitting = crate::Sitting::No;
             if let Some(choice) = player.class
@@ -1377,18 +1501,27 @@ impl ZoneSimulation {
                 start_cooldown(player, ability, ticks);
             }
             if let (Some((reach, launch)), Some(cuts)) = (lean, kit.kit.mv(mv)) {
-                let rise = libm::tanf(aim.pitch_radians());
-                let height = launch + rise * reach;
-                let lean = if height < LOW_AIM && mv != MoveRef::Airborne {
+                let (height, along) = look_stoop(kit, aim, launch, reach);
+                let low = || {
                     // The line comes down to the ground nearer than the reach: a low body is there.
-                    let ahead = (LOW_AIM - launch) / rise;
+                    let ahead = (LOW_AIM - launch) / libm::tanf(aim.pitch_radians());
                     // The skeleton measures on a body of the reference height.
                     let [ahead, height, stop] = [ahead, LOW_AIM, STEP_STOP]
                         .map(|metres| metres * (sim_fight::figure::REFERENCE_HEIGHT / HEIGHT));
-                    sim_fight::stoop::toward(&kit.kit, cuts, ahead, height, stop)
-                } else {
-                    let feel = &kit.kit.tuning.feel;
-                    sim_fight::stoop::along(feel, EYES * HEIGHT, height, reach)
+                    sim_fight::stoop::Mark {
+                        ahead,
+                        heights: [height; 2],
+                        stop,
+                    }
+                };
+                let lean = match marked {
+                    // In the air the height a strike passes at changes as the body falls.
+                    _ if mv == MoveRef::Airborne => along,
+                    Some(mark) => sim_fight::stoop::toward(&kit.kit, cuts, &mark.body, along),
+                    None if height < LOW_AIM => {
+                        sim_fight::stoop::toward(&kit.kit, cuts, &low(), 0.0)
+                    }
+                    None => along,
                 };
                 player.fight.fighter.set_dip(lean);
             }

@@ -27,7 +27,7 @@
     "note": [
       "Commitment (owner review 2026-12-12: slower, less hack and slash, a move commits). pace_percent stretches every motion, recovery and hold of these files: 100 plays them as written.",
       "While a move winds up the body turns at most windup_turn_degrees_per_second toward the aim, while it cuts at most cut_turn_degrees_per_second; the press itself faces the aim. strike_move_percent is the share of running speed left from the press to the end of the cut or the release. air_control_percent is how much of ground steering is left in the air.",
-      "back_move_percent is the share of running speed left when backing straight off (sideways keeps all of it). strike_pitch_percent is how much of the look's up and down a strike follows: the body leans so the weapon passes where the reticle's line is at the move's reach, up to 65 degrees down and 20 up. Where the line comes down nearer than that, the body bows and crouches as far as the strike needs to pass there."
+      "back_move_percent is the share of running speed left when backing straight off (sideways keeps all of it). strike_pitch_percent is how much of the look's up and down a strike follows: the body leans so the weapon passes where the reticle's line is at the move's reach, up to 65 degrees down and 20 up. A strike at a creature the reticle is on goes to that creature instead: the body bows, crouches, leans back or lifts its arm as far as the move needs to pass through it, and follows it until the cut is over."
     ],
     "pace_percent": 170,
     "windup_turn_degrees_per_second": 150,

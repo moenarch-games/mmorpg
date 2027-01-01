@@ -367,7 +367,7 @@ fn a_fighter_shows_its_move_its_hits_and_the_statuses_it_leaves() {
 }
 
 #[test]
-fn a_dagger_stab_aimed_down_hits_a_wolf_and_aimed_level_passes_over_it() {
+fn a_dagger_stab_aimed_at_a_wolf_hits_it_and_aimed_over_it_passes_over_it() {
     let stab = |pitch: i16| {
         let mut fighter = Fighter::new(fresh("Timber Wolf", 1, 110), WARDEN);
         fighter.hold(Some(WORN_DAGGERS), None);
@@ -388,10 +388,10 @@ fn a_dagger_stab_aimed_down_hits_a_wolf_and_aimed_level_passes_over_it() {
         }
         (fighter.blows(ENEMY).len(), lowest)
     };
-    let (level, high) = stab(0);
+    let (over, high) = stab(3_000);
     let (down, low) = stab(-3_000);
-    assert_eq!(level, 0, "the level stab passes over the wolf");
-    assert_eq!(down, 1, "the stab aimed down lands");
+    assert_eq!(over, 0, "the stab aimed over the wolf passes over it");
+    assert_eq!(down, 1, "the stab aimed at it lands");
     assert!(
         low < high - 15.0,
         "the strike follows the look down: {low} {high}"
