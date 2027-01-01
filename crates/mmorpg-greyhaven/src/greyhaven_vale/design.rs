@@ -245,9 +245,8 @@ impl ShoreStretch {
     #[must_use]
     pub fn weight(&self, theta: f64) -> f64 {
         let d = (theta - self.at + 180.).rem_euclid(360.) - 180.;
-        ((d / self.width).clamp(-1., 1.) * std::f64::consts::FRAC_PI_2)
-            .cos()
-            .powi(2)
+        let cosine = libm::cos((d / self.width).clamp(-1., 1.) * std::f64::consts::FRAC_PI_2);
+        cosine * cosine
     }
 }
 
