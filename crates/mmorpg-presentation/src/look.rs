@@ -156,6 +156,10 @@ pub struct Look {
     pub wood_and_rock: Material,
     /// The terrain's layers.
     pub ground: Material,
+    /// The planet's ground under the sky, below the horizon (#2102, render-engine's and
+    /// three-lighting's `groundAlbedo`, linear): past the far plane the sky shows it as the haze
+    /// over it; their default (0.3 grey) without one.
+    pub sky_ground: Option<[f32; 3]>,
     /// Moss on kit stone (#1745, `crate::surface_detail`): its linear albedo in place of the
     /// kit descriptor's; the descriptor's without one.
     pub moss: Option<[f32; 3]>,
@@ -177,6 +181,7 @@ impl Default for Look {
             foliage: Material::default(),
             wood_and_rock: Material::default(),
             ground: Material::default(),
+            sky_ground: None,
             moss: None,
         }
     }

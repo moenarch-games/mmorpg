@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { foliageMaterial, litMaterial, lookMaterials, shiftedMaterial, type FoliageLook } from "./lighting";
+import { taskPacer } from "./paced-links";
 import { KIT_FAR_SHADOW, simplifiedShadow } from "./shadow-lod";
 
 /** Uploads only the first `count` items of `attribute` (the drawn instances), not its whole capacity. */
@@ -156,24 +157,27 @@ function bentNormals(geometry: THREE.BufferGeometry): boolean {
   if (!position || !normal) { return false; }
   const index = geometry.index;
   const count = index ? index.count : position.count;
+  const at = (corner: number) => index ? index.getX(corner) : corner;
   const [a, b, c, face, n] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   let sum = 0;
   let samples = 0;
   for (let corner = 0; corner + 2 < count; corner += 3) {
-    const ids = [0, 1, 2].map((k) => index ? index.getX(corner + k) : corner + k);
-    a.fromBufferAttribute(position, ids[0]!);
-    b.fromBufferAttribute(position, ids[1]!);
-    c.fromBufferAttribute(position, ids[2]!);
+    a.fromBufferAttribute(position, at(corner));
+    b.fromBufferAttribute(position, at(corner + 1));
+    c.fromBufferAttribute(position, at(corner + 2));
     face.subVectors(b, a).cross(c.sub(a));
     if (face.lengthSq() === 0) { continue; }
     face.normalize();
-    for (const id of ids) {
-      sum += Math.abs(n.fromBufferAttribute(normal, id).normalize().dot(face));
+    for (let k = 0; k < 3; k += 1) {
+      sum += Math.abs(n.fromBufferAttribute(normal, at(corner + k)).normalize().dot(face));
       samples += 1;
     }
   }
   return samples > 0 && sum / samples < 0.95;
 }
+
+/** An entry's placement: 16 column-major entry-to-world floats (metres), and optionally a base-colour multiplier (#1675). */
+export type Placement = { key: string; matrix: ArrayLike<number>; tint?: number };
 
 /** Where a placement's instance stands this frame: its level and slot in the settled or fading meshes. */
 type Slot = { level: number; slot: number; fading: boolean };
@@ -187,11 +191,11 @@ type Slot = { level: number; slot: number; fading: boolean };
 export class InstancedLevels {
   readonly root = new THREE.Group();
   /** Per entry, per level its parts. */
-  readonly #levels: Part[][][];
+  readonly #levels: Part[][][] = [];
   /** The cross-fade and masked-pass copies this instance made (#1005: owned, unlike the shared glTF materials). */
   readonly #ownMaterials = new Set<THREE.Material>();
   /** The simplified far shadow levels this instance made (#1083). */
-  readonly #shadowGeometries: THREE.BufferGeometry[];
+  #shadowGeometries: THREE.BufferGeometry[] = [];
   #disposed = false;
   /** Per placement its entry index and current model matrix. */
   readonly #entryOf: number[];
@@ -201,7 +205,7 @@ export class InstancedLevels {
   /** Per placement where it is drawn (one slot settled, two while cross-fading). */
   #slots: Slot[][];
   /** Per entry, per level how many placements it draws (settled and fading). */
-  #counts: number[][];
+  #counts: number[][] = [];
   /**
    * Until the first selection is placed, every level is drawn empty: the renderer compiles each level's programs on the
    * frame the kit arrives rather than mid-walk, when a level first comes into reach (a hitch of tens of ms each).
@@ -219,7 +223,7 @@ export class InstancedLevels {
    * `levels[entry][level]` is the level's glTF scene in the entry frame; `placements` name their entry and carry 16
    * column-major entry-to-world floats (metres), and optionally a base-colour multiplier (`tint`, #1675).
    */
-  constructor(name: string, entries: readonly string[], levels: readonly (readonly THREE.Object3D[])[], placements: readonly { key: string; matrix: ArrayLike<number>; tint?: number }[]) {
+  constructor(name: string, entries: readonly string[], levels: readonly (readonly THREE.Object3D[])[], placements: readonly Placement[], inPieces = false) {
     this.root.name = name;
     // Never moved (the instances carry the placements): no world matrices to recompute per pass.
     this.root.matrixAutoUpdate = false;
@@ -230,6 +234,25 @@ export class InstancedLevels {
     this.#tints = placements.some((placement) => (placement.tint ?? 1) !== 1)
       ? Float32Array.from(placements, (placement) => placement.tint ?? 1)
       : null;
+    this.#slots = placements.map(() => []);
+    if (!inPieces) { for (const _ of this.#build(name, entries, levels)) { /* all at once */ } }
+  }
+
+  /** The same levels built in tasks of their own, a primitive a piece (`taskPacer`, #1919): a kit's together took 100 ms. */
+  static async inPieces(name: string, entries: readonly string[], levels: readonly (readonly THREE.Object3D[])[], placements: readonly Placement[]): Promise<InstancedLevels> {
+    const turn = taskPacer();
+    const built = new InstancedLevels(name, entries, levels, placements, true);
+    try {
+      for (const _ of built.#build(name, entries, levels)) { await turn(); }
+    } catch (error) {
+      built.dispose();
+      throw error;
+    }
+    return built;
+  }
+
+  /** Builds every level's parts, a primitive per step, then their shadow levels. */
+  *#build(name: string, entries: readonly string[], levels: readonly (readonly THREE.Object3D[])[]): Generator<void, void, void> {
     const capacity = entries.map((_, entry) => this.#entryOf.filter((of) => of === entry).length);
     // Materials are shared across levels and entries where the glTFs share them.
     const materials = new Map<THREE.Material, THREE.Material>();
@@ -243,12 +266,16 @@ export class InstancedLevels {
       const foliage = plantFoliage(entries[entry]!, height);
       return foliage.length >= 8 ? Float32Array.from(foliage) : null;
     });
-    this.#levels = levels.map((scenes, entry) => scenes.map((scene) => {
+    // A look set between two steps (`setFoliageLook`) restyles the parts built so far.
+    if (plants.some((plant) => plant)) { live.add(this); }
+    for (const scenes of levels) { this.#levels.push(scenes.map(() => [])); }
+    const built = levels.flatMap((scenes, entry) => scenes.map((scene, level) => ({ scene, entry, parts: this.#levels[entry]![level]! })));
+    for (const { scene, entry, parts } of built) {
       const plant = plants[entry]!;
       scene.updateMatrixWorld(true);
-      const parts: Part[] = [];
-      scene.traverse((object) => {
-        if (!(object instanceof THREE.Mesh)) { return; }
+      const meshes: THREE.Mesh[] = [];
+      scene.traverse((object) => { if (object instanceof THREE.Mesh) { meshes.push(object); } });
+      for (const object of meshes) {
         // The entry frame is the bundle's: bake the node transforms into the shared geometry.
         const geometry = (object.geometry as THREE.BufferGeometry).clone().applyMatrix4(object.matrixWorld);
         const source = object.material as THREE.Material;
@@ -297,7 +324,10 @@ export class InstancedLevels {
         fade.setUsage(THREE.DynamicDrawUsage);
         fadingGeometry.setAttribute("instanceFade", fade);
         const instanced = (meshGeometry: THREE.BufferGeometry, meshMaterial: THREE.Material, suffix: string, tinted = true) => {
-          const mesh = new THREE.InstancedMesh(meshGeometry, meshMaterial, size);
+          // Made for no instance, then given its room: three would write an identity matrix per instance, and every drawn
+          // instance's matrix is written when it is placed.
+          const mesh = new THREE.InstancedMesh(meshGeometry, meshMaterial, 0);
+          mesh.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(size * 16), 16);
           if (tinted && this.#tints) {
             // LitMaterial multiplies the vertex colour by `instanceColor` (three's InstancedMesh.setColorAt).
             mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(size * 3).fill(1), 3);
@@ -324,12 +354,10 @@ export class InstancedLevels {
           settled, depth, fading: instanced(fadingGeometry, drawn.fading, ".fading"), fade,
           surface: gltf.name, looks,
         });
-      });
-      return parts;
-    }));
+        yield;
+      }
+    }
     this.#shadowGeometries = shadowLevels(this.#levels);
-    if (plants.some((plant) => plant)) { live.add(this); }
-    this.#slots = placements.map(() => []);
     this.#counts = this.#levels.map((entryLevels) => entryLevels.map(() => 0));
   }
 

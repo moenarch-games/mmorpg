@@ -38,7 +38,7 @@ Set `WORLD_STUDIO_AGENT` to run a different executable with the same arguments.
 Open **Site review** in World Studio. This bounded offline pilot uses Delving Heights' adopted
 terrain refinement (Atlas 5.1.i1395), the live geography fixture, its named area, Delving Track's
 sampled profile, gameplay sites, and the layer and hand-placement protections. Fetch the
-settlement bundle with `scripts/fetch-bundles.sh` before reviewing a layout. The authoring
+settlement bundle with `scripts/fetch-kits.sh` before reviewing a layout. The authoring
 command uses `uv` with the geography fixture's NumPy and Pillow dependencies.
 
 1. Choose a **trail rest** or **trail lookout**, a walking-distance target, maximum approach

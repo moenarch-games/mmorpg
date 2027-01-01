@@ -396,11 +396,6 @@ export class SharedUnits {
     this.#handle.setEffectKits(drawn);
   }
 
-  /** The moving pieces' keys in the `greyhaven-workings` bundle, in the order a frame's `pieces` name them. */
-  pieceKeys(): readonly string[] {
-    return this.#handle.pieceKeys();
-  }
-
   /** Whether the page draws that kit: each frame's `pieces` then places its moving pieces, and until then they are plain boxes. */
   setWorkings(drawn: boolean): void {
     this.#handle.setWorkings(drawn);

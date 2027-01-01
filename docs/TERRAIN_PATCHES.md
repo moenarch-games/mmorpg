@@ -47,5 +47,5 @@ validated `8a22d6950d00d881500472ff781dfc5b874a0831`; changing that identity
 does not change generated masks or placements. The command writes the saved masks and dressing; these small
 runtime distribution artifacts are committed, so no producer or generation
 runs in the clients or hosts. Repeating the command preserves identical bytes
-and IDs. `scripts/fetch-bundles.sh` acquires the published meadow and river-stone
+and IDs. `scripts/fetch-kits.sh` acquires the published meadow and river-stone
 art. No new asset generation, parser or renderer is involved.

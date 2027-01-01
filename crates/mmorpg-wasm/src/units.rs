@@ -100,11 +100,7 @@ impl ModelMotions {
 impl Units {
     #[must_use]
     pub fn new(player_id: u32) -> Self {
-        Self::with_content(
-            player_id,
-            presented_content(),
-            Arc::new(hosted_scenery().clone()),
-        )
+        Self::with_content(player_id, presented_content(), Arc::clone(hosted_scenery()))
     }
 
     pub(crate) fn with_content(
@@ -711,5 +707,18 @@ fn sampled_unit(record: EntitySnapshot, position: [f64; 3], facing: f64) -> Samp
             metres(position[2]),
         ],
         yaw: Pose { position, facing }.yaw_radians() as f32,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A presenter's own copy of the scenery derived every terrain grid again, over a second on
+    /// the page's main thread (#1919).
+    #[test]
+    fn unit_presenters_share_the_hosted_scenery_and_its_grids() {
+        let units = Units::new(1);
+        assert!(Arc::ptr_eq(units.presenter.scenery(), hosted_scenery()));
     }
 }

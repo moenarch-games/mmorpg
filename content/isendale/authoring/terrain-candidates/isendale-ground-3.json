@@ -1,0 +1,178 @@
+{
+  "version": 1,
+  "name": "isendale-ground-3",
+  "zone": "isendale",
+  "note": "Isendale's ground with Isen Tarn's irregular shore (#2102, step 4 of #2081), which replaces isendale-ground-2 (#2096): that refinement was rolled back because the design under it changed round the tarn (the shore's lobes, design.json's lake `shore`), so this one is baked over the new unrefined ground with -2's settings. The channel stage shapes the tarn's shelf along that shore, wide in the reed bay and narrow on the boulder shore. The whole zone grid (its subject is Tarnwick, with a margin the grid clips on every side): worldgen erosion with drainage as before, the channel stage over every reach of the Isen, the Hagwater and Tarn Beck and over Isen Tarn's shore, and fine ground at 1 m along Tarn Beck, round Isen Tarn and Tarnwick's bench, and along the Isen's torrent in the south-eastern lobe. Roads, fords and the spawn pad are exact (content/isendale/authoring/generation-protection.json), so the pad at Tarnwick stays level at y = 0 and the roads keep their grade.",
+  "area": "Tarnwick",
+  "marginMetres": 4000,
+  "seeds": {
+    "region": 1230193998,
+    "note": "0x4953454e, Isendale's design.json seed, set explicitly for the erosion layer. The amplified comparison surface inherits the fixture's region seed and worldgen's derived area seeds."
+  },
+  "amplified": {
+    "subdivision": 4
+  },
+  "erosion": {
+    "seed": 1230193998,
+    "fineIterations": 40,
+    "erodibility": 0.012,
+    "deposition": 1.0,
+    "maxIncision": 4.0,
+    "maxDeposition": 3.0,
+    "slopeHardening": 2.0,
+    "strata": 0.4,
+    "strataWavelength": 60.0,
+    "thermalIterations": 32,
+    "thermalRate": 0.25,
+    "hillslopeCreep": 0.5,
+    "blendWeight": 0.8,
+    "protectionRamp": 10,
+    "profile": {
+      "erodibility": 1.0,
+      "hardness": 1.0,
+      "talus": 0.8
+    }
+  },
+  "channel": {
+    "note": "Every reach of the Isen, the Hagwater and Tarn Beck: a carved bed with pools and riffles, banks just above the surface; Isen Tarn gets a shore shelf, a slope and its bowl, with its rim raised where it would lie below the surface. Fords, roads, crossings and pads keep their ground; the spawn grid's cells are kept.",
+    "keep": [
+      "crossing",
+      "ford",
+      "road",
+      "pad"
+    ],
+    "keepFootprints": [
+      "structure",
+      "mesh"
+    ],
+    "keepBoxes": [
+      {
+        "note": "the player spawn grid (isendale::SPAWN_GRID, 32 x 16 slots at 1 m), which must stay at y 0",
+        "min": [
+          -16550,
+          32250
+        ],
+        "max": [
+          -13450,
+          33750
+        ]
+      }
+    ],
+    "footprintMarginM": 0.5,
+    "largeFootprintM2": 400,
+    "rampSamples": 2,
+    "bedReachAboveM": 0.0,
+    "depth": {
+      "perHalfWidthM": 0.3,
+      "minM": 0.9,
+      "maxM": 1.8,
+      "edgeM": 0.25,
+      "coreSteps": 0.6
+    },
+    "riffle": {
+      "spacingWidths": 6,
+      "amplitude": 0.45
+    },
+    "bank": {
+      "freeboardM": 0.05,
+      "rise": 0.5,
+      "reachM": 6,
+      "maxRaiseM": 1.5,
+      "edgeFreeboardM": 0.05
+    },
+    "lakes": {
+      "Isen Tarn": {"edgeM": 0.2, "shelfM": 4.0, "shelfDepthM": 0.6, "slope": 0.35, "depthM": 6.0,
+                    "note": "A wadeable shelf along the shore, then a slope into a bowl 6 m deep: one can swim in it."}
+    }
+  },
+  "fine": {
+    "note": "Fine ground at 1 m (#1625) within 8 m of Tarn Beck's and the Isen's channels inside the walls, round Isen Tarn and over Tarnwick's bench: tiles of 12 cells, merged into rectangles (21 patches, within the fine-ground-reads contract).",
+    "subdivision": 4,
+    "taperSamples": 1,
+    "source": "coarse",
+    "blocks": [
+      {"zoneCell": [480, 228], "cells": [24, 12]},
+      {"zoneCell": [468, 240], "cells": [36, 12]},
+      {"zoneCell": [456, 252], "cells": [36, 12]},
+      {"zoneCell": [456, 264], "cells": [24, 12]},
+      {"zoneCell": [444, 276], "cells": [24, 12]},
+      {"zoneCell": [432, 288], "cells": [24, 12]},
+      {"zoneCell": [420, 300], "cells": [24, 24]},
+      {"zoneCell": [408, 324], "cells": [24, 36]},
+      {"zoneCell": [420, 360], "cells": [12, 24]},
+      {"zoneCell": [420, 384], "cells": [24, 24]},
+      {"zoneCell": [408, 408], "cells": [60, 24]},
+      {"zoneCell": [360, 432], "cells": [108, 12]},
+      {"zoneCell": [360, 444], "cells": [48, 36]},
+      {"zoneCell": [420, 444], "cells": [36, 12]},
+      {"zoneCell": [672, 444], "cells": [24, 24]},
+      {"zoneCell": [684, 468], "cells": [24, 36]},
+      {"zoneCell": [696, 504], "cells": [24, 36]},
+      {"zoneCell": [708, 540], "cells": [24, 24]},
+      {"zoneCell": [720, 564], "cells": [24, 36]},
+      {"zoneCell": [732, 600], "cells": [24, 24]},
+      {"zoneCell": [744, 624], "cells": [12, 12]}
+    ]
+  },
+  "waterside": {
+    "note": "Natural reaches at 1 m in the fine blocks: a bed shallow at the edge and deepest on the centre line, with riffles, banks rising out of the water. A reach group is one river: no reach raises a bank inside another where they meet.",
+    "channels": [
+      {
+        "reaches": "Isen *",
+        "kind": "natural",
+        "depthM": 1.2,
+        "edgeM": 0.3,
+        "riffle": {
+          "spacingM": 30,
+          "amplitude": 0.3
+        },
+        "bank": {
+          "freeboardM": 0.1,
+          "rise": 0.5,
+          "topM": 0.8,
+          "reachM": 6,
+          "maxRaiseM": 1.0
+        }
+      },
+      {
+        "reaches": "Tarn Beck *",
+        "kind": "natural",
+        "depthM": 0.6,
+        "edgeM": 0.2,
+        "riffle": {
+          "spacingM": 10,
+          "amplitude": 0.3
+        },
+        "bank": {
+          "freeboardM": 0.08,
+          "rise": 0.6,
+          "topM": 0.5,
+          "reachM": 4,
+          "maxRaiseM": 0.7
+        }
+      }
+    ],
+    "footprintMarginM": 0.3,
+    "keepBoxes": [
+      {
+        "note": "the player spawn grid, as in the channel stage",
+        "min": [
+          -16550,
+          32250
+        ],
+        "max": [
+          -13450,
+          33750
+        ]
+      }
+    ],
+    "keepRules": [
+      "road",
+      "ford",
+      "crossing",
+      "pad"
+    ],
+    "largeFootprintM2": 400,
+    "spans": []
+  }
+}

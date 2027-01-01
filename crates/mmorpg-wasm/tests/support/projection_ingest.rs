@@ -55,7 +55,9 @@ fn run_path(path: Path, ticks: usize, run: &mut IngestRun) {
         });
         host.submit(player, sequence, &command).expect("move");
         host.tick().expect("tick");
-        let payload = host.projection(player).expect("projection");
+        let payload = host
+            .projection_acknowledged(player, store.revisions())
+            .expect("projection");
         let decodes = store.work().decodes;
         let ingested = match path {
             Path::Local => store.ingest_local(&payload),

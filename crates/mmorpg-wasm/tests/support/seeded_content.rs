@@ -62,8 +62,18 @@ pub fn child(path: &Path) {
     // The selection screen before the seed arrives (#1919): the figure's equipment tables and the
     // lit turntable, whose first frame asks whether the zone is Greyhaven.
     let _ = mmorpg_wasm::shared_presentation::equipment_tables();
-    let _ =
-        mmorpg_wasm::shared_presentation::scene_light(0.5, 0., true, 1., 12., None, None, 0., 0.);
+    let _ = mmorpg_wasm::shared_presentation::scene_light(
+        0.5,
+        0.,
+        true,
+        1.,
+        12.,
+        None,
+        None,
+        0.,
+        0.,
+        &[],
+    );
     let seeded = seed_hosted_content(&seed);
     let _ = mmorpg_wasm::catalog::hosted_catalog_json();
     let _ = mmorpg_wasm::scenery::hosted_scenery();

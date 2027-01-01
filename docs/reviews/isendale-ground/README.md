@@ -90,18 +90,23 @@ edge of Tarnwick's clearing, so the tarn shows.
   close round a knoll, young spruces between them; Isendale's cooler light. Still: the knoll
   itself is a glade of tall grass, the needle litter reads as flat brown patches, and between
   the trunks one sees about 100 m into the forest, not the closed wall a real taiga is.
-- **`frame-dale.jpg`**: the forests now cover the dale as forest, not parkland; the tarn is
-  still a clean oval with a pale ring; the brown band beyond the terrain is unchanged.
-- **`frame-beck.jpg`**: the beck is one sloped, foaming chute down its steps instead of flat
-  sheets, but its surface is faceted and its edges are still hard against the banks.
+- **`frame-dale.jpg`**: the forests cover the dale as forest, not parkland. Beyond the outline
+  the firth lies as water with pale shoals and fades into a haze band under the sky; the brown
+  void is gone. From this height the tarn still reads as a rounded pool: its shore is broken
+  only in small coves.
+- **`frame-tarn-shore.jpg`**: Isen Tarn at eye height from its shore: still water reflecting
+  the spruce line, a narrow pale beach, the Crown's flank faint behind the trees.
+- **`frame-crown-north.jpg`**: the far terrain toward the firth from the high ground.
+- **`frame-beck.jpg`**: the beck is one sloped, foaming chute down its steps with softened
+  banks; the fall's surface is still visibly faceted close up.
 - **`frame-tarn-bench.jpg`**: the tarn's water shows between spruces from the clearing.
-- **`frame-isen-gorge.jpg`**: conifers with a snag and young spruces on the gorge's rim; a
-  round bush of the open ground's scrub remains.
+- **`frame-isen-gorge.jpg`**: conifers with a snag and young spruces on the gorge's rim.
 
-Not done in #2102: the horizon (sea and far terrain; the cameras' far plane at 1 400 m cuts
-everything beyond, so it needs a far pass or an eye-centred far shell), the tarn's irregular
-shore (the lake is an ellipse in the design, its water volume and the baked ground) and fallen
-logs (they need generated collision, which only Greyhaven's `collision.py` makes).
+The second pull request of #2102 added the horizon (the atlas's far terrain and the firth as
+water, a hazed sky below the horizon), the tarn's irregular shore with the ground baked again
+(`isendale-ground-3`) and softer water edges. Still open: the tarn's outline from above, the
+faceted falls, and fallen logs (they need generated collision, which only Greyhaven's
+`collision.py` makes).
 
 ## Frames of #2096
 

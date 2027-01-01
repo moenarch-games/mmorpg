@@ -37,6 +37,20 @@
       "eye": [300, 18.5, 420],
       "target": [420, 36, 520],
       "hour": 11
+    },
+    {
+      "name": "tarn-shore",
+      "note": "Eye height on the west spit of Isen Tarn's irregular shore (#2102), looking east over the water to the Point",
+      "eye": [-20, -1.2, 228],
+      "target": [130, -5, 232],
+      "hour": 11
+    },
+    {
+      "name": "crown-north",
+      "note": "From about the highest walkable ground, the Crown's flank south of the dale (+142 m), looking north over the dale to the firth and the horizon (#2102)",
+      "eye": [-96, 145, 992],
+      "target": [100, 60, -1500],
+      "hour": 11
     }
   ]
 }

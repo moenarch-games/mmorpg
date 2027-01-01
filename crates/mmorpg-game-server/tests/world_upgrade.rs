@@ -251,6 +251,23 @@ fn a_changed_content_carries_the_worlds_durable_facts() {
     assert_eq!(killed.generation, 2);
 }
 
+/// A carried world is restored onto a copy of the static world its creatures were first spawned
+/// in (#1919); it plays on exactly as the same state restored into a world built for it.
+#[test]
+fn a_carried_world_plays_on_as_one_built_for_its_state() {
+    let (_, image) = saved_world_of(FIXTURE);
+    let previous =
+        mmorpg_protocol::decode_upgradable_canonical_snapshot(&baseline(&image)).unwrap();
+    let content = content_for_zone(mmorpg_greyhaven::GREYHAVEN_ZONE);
+    let (mut carried, _) = ZoneSimulation::carried_from(&previous, Arc::clone(&content)).unwrap();
+    let mut built = ZoneSimulation::from_snapshot(carried.snapshot().unwrap(), content).unwrap();
+    for _ in 0..120 {
+        carried.advance_tick().unwrap();
+        built.advance_tick().unwrap();
+    }
+    assert_eq!(carried.snapshot().unwrap(), built.snapshot().unwrap());
+}
+
 /// A content change that shortens a depleted vein's cooldown still upgrades: the vein is ready
 /// no later than its new cooldown allows (Codex on #1386).
 #[test]

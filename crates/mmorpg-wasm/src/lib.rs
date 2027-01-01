@@ -50,6 +50,7 @@ pub mod static_scene;
 pub mod texts;
 pub mod unit_layout;
 pub mod units;
+pub mod weather;
 pub mod wire;
 pub mod world_map;
 
@@ -1542,9 +1543,18 @@ pub fn terrain_grid_cache() -> Vec<u8> {
     scenery::terrain_grid_cache()
 }
 
-/// Builds the presented zone's presentation scenery one step per call (#855): Greyhaven's base
-/// scatter, its hosted content, then its layout, so the page yields between them instead of
-/// building it in one task on first use. True once it is built.
+/// Loads the fight rules the zone content is validated against, which are built on their first
+/// read, so the page gives them a task of their own before [`content_catalog`] builds the content
+/// (#1919).
+#[wasm_bindgen(js_name = loadFightRules)]
+pub fn load_fight_rules() {
+    let _ = mmorpg_core::authoring::authored_fight_rules();
+}
+
+/// Builds the presented zone's presentation scenery one step per call (#855, #1919): the base
+/// zone's content, its ground and dressing, its scatter, the hosted content, then the layout, so
+/// the page yields between them instead of building it in one task on first use. True once it is
+/// built.
 #[wasm_bindgen(js_name = advanceHostedScenery)]
 #[must_use]
 pub fn advance_hosted_scenery() -> bool {
@@ -1708,13 +1718,17 @@ impl ProjectionStore {
     }
 
     /// Ingests the local zone's projection for `player` without its bytes crossing to the page.
+    /// The zone leaves out the sheets this store holds, as a network host does (#544).
     #[wasm_bindgen(js_name = ingestLocal)]
     pub fn ingest_local(
         &mut self,
         zone: &LocalZone,
         player: u32,
     ) -> Result<tsify::Ts<wire::IngestedProjection>, JsError> {
-        let payload = zone.host.projection(player).map_err(js_error)?;
+        let payload = zone
+            .host
+            .projection_acknowledged(player, self.0.revisions())
+            .map_err(js_error)?;
         let ingested = self
             .0
             .ingest_local(&payload)
@@ -1874,20 +1888,10 @@ impl UnitPresenter {
     }
 
     /// Whether the page draws the `greyhaven-workings` kit's moving pieces: each frame then
-    /// places them ([`Self::piece_keys`]) instead of plain boxes.
+    /// places them ([`piece_keys`]) instead of plain boxes.
     #[wasm_bindgen(js_name = setWorkings)]
     pub fn set_workings(&mut self, drawn: bool) {
         self.0.set_workings(drawn);
-    }
-
-    /// The moving pieces' keys in that kit's bundle, in the order a frame names them by.
-    #[wasm_bindgen(js_name = pieceKeys)]
-    #[must_use]
-    pub fn piece_keys(&self) -> Vec<String> {
-        mmorpg_presentation::units::workings::ENTRIES
-            .iter()
-            .map(|row| row.key.to_owned())
-            .collect()
     }
 
     /// The platforms (ids) the page's kit draws instead of their procedural pillar, the
@@ -2965,6 +2969,16 @@ pub(crate) fn shown_floats(shown: &[mmorpg_presentation::lod::Shown]) -> Vec<f32
 #[must_use]
 pub fn livestock_species() -> String {
     mmorpg_presentation::livestock::SHEEP.to_owned()
+}
+
+/// The moving pieces' keys in the `greyhaven-workings` kit's bundle, in the order a unit presenter's frame names them by.
+#[wasm_bindgen(js_name = pieceKeys)]
+#[must_use]
+pub fn piece_keys() -> Vec<String> {
+    mmorpg_presentation::units::workings::ENTRIES
+        .iter()
+        .map(|row| row.key.to_owned())
+        .collect()
 }
 
 /// The ambient animals' clip names, indexed by each pose's clip float.

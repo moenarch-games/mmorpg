@@ -21,7 +21,7 @@ use mmorpg_greyhaven::content_for_zone;
 pub use mmorpg_presentation::quality::GraphicsQuality;
 use mmorpg_scenery::{Scenery, SceneryBuild};
 use render_engine_web::{App, DeviceLost, Error, FrameInfo, Gpu, wgpu};
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use three_d_projective::picking::{PickError, PickRay};
 use web_time::Instant;
 
@@ -36,7 +36,7 @@ const VIEWER_WAIT: Duration = Duration::from_secs(30);
 /// character screen, so entering the same zone again builds only the presentation.
 struct Scene {
     id: ZoneId,
-    scenery: Scenery,
+    scenery: Arc<Scenery>,
     world: WorldScene,
 }
 
@@ -76,7 +76,7 @@ struct Warm {
     pieces: std::collections::VecDeque<crate::presentation::ViewerPiece>,
     zone: ZoneId,
     step: WarmStep,
-    scenery: Option<Scenery>,
+    scenery: Option<Arc<Scenery>>,
     scenery_build: SceneryBuild,
     builder: mmorpg_presentation::SceneBuild,
     projection: Option<ZoneSnapshot>,
@@ -343,6 +343,8 @@ pub struct PageWorld {
     phase1_hidden: bool,
     /// Review only (#1530): the hour the sky and lights are drawn at, instead of the zone's.
     review_hour: Option<f32>,
+    /// Review only (#1306): the weather drawn instead of the zone's, by name.
+    review_weather: Option<String>,
     /// The page's graphics settings (#1383): its preset, world detail and render scale.
     quality: PageQuality,
     /// The viewer's headwear style, as the page's look names it; `None` wears none.
@@ -477,7 +479,7 @@ impl PageWorld {
             let creating = Instant::now();
             let mut presentation = Presentation::new(
                 snapshot.viewer_id,
-                scene.scenery.clone(),
+                Arc::clone(&scene.scenery),
                 content_for_zone(scene.id),
                 now,
             )?;
@@ -551,7 +553,7 @@ impl PageWorld {
         let outcome = match warm.step {
             WarmStep::Scenery => {
                 if let Some(scenery) = warm.scenery_build.advance(warm.zone) {
-                    warm.scenery = Some(scenery);
+                    warm.scenery = Some(Arc::new(scenery));
                     warm.step = WarmStep::Grid;
                 }
                 Ok(true)
@@ -595,7 +597,7 @@ impl PageWorld {
             WarmStep::Presentation => match (&self.scene, &warm.projection) {
                 (Some(scene), Some(projection)) => Presentation::new(
                     projection.viewer_id,
-                    scene.scenery.clone(),
+                    Arc::clone(&scene.scenery),
                     content_for_zone(scene.id),
                     began,
                 )
@@ -796,6 +798,12 @@ impl PageWorld {
     /// hour, as the WebGL 2 page's presentation time does; `None` follows the zone again.
     pub fn set_review_hour(&mut self, hour: Option<f32>) {
         self.review_hour = hour.filter(|hour| hour.is_finite());
+    }
+
+    /// Review only (#1306): draws the weather of this name at full strength
+    /// ([`mmorpg_presentation::weather::Climate::named`]); `None` follows the zone again.
+    pub fn set_review_weather(&mut self, name: Option<String>) {
+        self.review_weather = name;
     }
 
     pub fn set_training_geometry(&mut self, shown: bool) {
@@ -1053,6 +1061,12 @@ impl App for PageWorld {
         );
         if let Some(hour) = self.review_hour {
             frame.lighting.set_hour(hour);
+        }
+        if let Some(weather) = (self.review_weather.as_deref()).and_then(|name| {
+            let animate = frame.particles_animated;
+            (scene.world).review_weather(name, frame.particle_seconds, animate)
+        }) {
+            frame.lighting.weather = weather;
         }
         let built = Instant::now();
         if !state.resident {

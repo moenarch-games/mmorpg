@@ -17,7 +17,7 @@ pub fn encode(scenery: &Scenery) -> Vec<u8> {
     out.extend_from_slice(&scenery.content_revision.to_le_bytes());
     for grid in [
         scenery.terrain_grid(TERRAIN_STEP_UNITS),
-        scenery.far_terrain_grid(FAR_TERRAIN_STEP_UNITS),
+        scenery.far_terrain_grid(scenery.far_step_units()),
     ] {
         for value in [grid.step, grid.origin[0], grid.origin[1]] {
             out.extend_from_slice(&value.to_le_bytes());
@@ -53,13 +53,14 @@ pub fn seed(scenery: &Scenery, bytes: &[u8]) -> bool {
     let (Some(near), Some(far)) = (parse_grid(&mut cursor), parse_grid(&mut cursor)) else {
         return false;
     };
-    if !cursor.is_empty() || near.step != TERRAIN_STEP_UNITS || far.step != FAR_TERRAIN_STEP_UNITS {
+    if !cursor.is_empty() || near.step != TERRAIN_STEP_UNITS || far.step != scenery.far_step_units()
+    {
         return false;
     }
     let mut near = near;
     near.patches = scenery.grid_patches(near.origin, near.step, near.columns, near.rows);
     scenery.seed_grid(false, TERRAIN_STEP_UNITS, near);
-    scenery.seed_grid(true, FAR_TERRAIN_STEP_UNITS, far);
+    scenery.seed_grid(true, far.step, far);
     true
 }
 

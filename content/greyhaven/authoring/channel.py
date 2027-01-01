@@ -23,6 +23,52 @@ import math
 import numpy as np
 
 
+def shore_inset(shore: dict | None, theta: np.ndarray) -> np.ndarray:
+    """How far in metres a lake's irregular shore (design.json's lake `shore`, #2102) stands in
+    from its ellipse along the ray at `theta` (degrees, the angle in the ellipse's normalised
+    frame: 0 east, 90 south): each lobe a cos² bump of `in` metres over ±`width` degrees round
+    `at`, plus a `ripple` of `metres` with `waves` crests round the shore. Never negative: the
+    shore lies inside the ellipse, which stays the zone's water volume."""
+    inset = np.zeros_like(theta, dtype=float)
+    if not shore:
+        return inset
+    for lobe in shore.get("lobes", []):
+        d = (theta - lobe["at"] + 180) % 360 - 180
+        bump = np.cos(np.clip(d / lobe["width"], -1, 1) * math.pi / 2) ** 2
+        inset += lobe["in"] * bump
+    ripple = shore.get("ripple")
+    if ripple:
+        inset += ripple["metres"] * (0.5 + 0.5 * np.sin(np.radians(theta) * ripple["waves"] + ripple.get("phase", 0)))
+    return inset
+
+
+def shore_shelf(shore: dict | None, theta: np.ndarray) -> np.ndarray:
+    """How much wider than the lake's own the shelf is along the ray at `theta`: 1, or a stretch
+    of shore's `scale` (a reed bay's wide shallows above 1, a boulder shore's drop below it) over
+    ±`width` degrees round `at`, blended in by a cos² bump."""
+    factor = np.ones_like(theta, dtype=float)
+    for stretch in (shore or {}).get("shelves", []):
+        d = (theta - stretch["at"] + 180) % 360 - 180
+        bump = np.cos(np.clip(d / stretch["width"], -1, 1) * math.pi / 2) ** 2
+        factor += (stretch["scale"] - 1) * bump
+    return factor
+
+
+def lake_norm(centre, radii, shore: dict | None, xs: np.ndarray, zs: np.ndarray, metre: float = 1.0):
+    """A lake's shore frame at points `xs`, `zs` (in units of `metre` per metre, like `centre` and
+    `radii`): `n` below 1 under the water and 1 on its irregular shore ([`shore_inset`]), the
+    distance `ray` from the centre to the shore along the point's ray, and `theta`."""
+    (cx, cz), (rx, rz) = centre, radii
+    dx, dz = xs - cx, zs - cz
+    e = np.hypot(dx / rx, dz / rz)
+    theta = np.degrees(np.arctan2(dz / rz, dx / rx))
+    ellipse = np.where(e > 0, np.hypot(dx, dz) / np.maximum(e, 1e-9), min(rx, rz))
+    if not shore:
+        return e, ellipse, theta
+    ray = np.maximum(ellipse - shore_inset(shore, theta) * metre, 0.25 * ellipse)
+    return e * ellipse / ray, ray, theta
+
+
 def _phase(name: str) -> float:
     return int.from_bytes(hashlib.sha256(name.encode()).digest()[:4], "little") / 2**32 * math.tau
 
@@ -67,8 +113,10 @@ def chebyshev_distance(mask: np.ndarray, limit: int) -> np.ndarray:
     return distance
 
 
-def edge_points(water: dict, offsets_cm: list[float], spacing: float = 100.0) -> tuple[np.ndarray, np.ndarray]:
-    """Points just past a water's edge: along both sides of a channel, or round a lake."""
+def edge_points(water: dict, offsets_cm: list[float], spacing: float = 100.0,
+                shore: dict | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """Points just past a water's edge: along both sides of a channel, or round a lake (its
+    irregular `shore`, if it has one)."""
     xs, zs = [], []
     if "channel" in water:
         ch = water["channel"]
@@ -87,9 +135,14 @@ def edge_points(water: dict, offsets_cm: list[float], spacing: float = 100.0) ->
     else:
         (cx, cz), (rx, rz) = water["centre"], water["radii"]
         angles = np.linspace(0, math.tau, int(math.tau * max(rx, rz) / spacing), endpoint=False)
+        # Along each ray the shore stands its inset in from the ellipse.
+        ellipse = 1 / np.hypot(np.cos(angles) / rx, np.sin(angles) / rz)
+        inset = shore_inset(shore, np.degrees(np.arctan2(np.sin(angles) * ellipse / rz,
+                                                         np.cos(angles) * ellipse / rx))) * 100
+        shoreline = np.maximum(ellipse - inset, 0.25 * ellipse)
         for past in offsets_cm:
-            xs.append(cx + np.cos(angles) * (rx + past))
-            zs.append(cz + np.sin(angles) * (rz + past))
+            xs.append(cx + np.cos(angles) * (shoreline + past))
+            zs.append(cz + np.sin(angles) * (shoreline + past))
     return np.concatenate(xs), np.concatenate(zs)
 
 
@@ -109,7 +162,7 @@ def repair_edges(doc: dict, out: np.ndarray, heights: np.ndarray, spec: dict, we
         if water["name"] in skip or water["name"] in spec.get("noBankRaise", []) \
                 or ("channel" not in water and water["name"] not in spec.get("lakes", {})):
             continue
-        px, pz = edge_points(water, [25.0, 100.0])
+        px, pz = edge_points(water, [25.0, 100.0], shore=spec.get("shores", {}).get(water["name"]))
         fx, fz = (px - origin[0]) / step, (pz - origin[1]) / step
         ok = (fx >= 0) & (fz >= 0) & (fx < w["columns"] - 1) & (fz < w["rows"] - 1)
         fx, fz = fx[ok], fz[ok]
@@ -293,12 +346,12 @@ def carve(doc: dict, heights: np.ndarray, spec: dict) -> tuple[np.ndarray, dict,
             box = (np.abs(xs - cx) <= rx + reach_cm) & (np.abs(zs - cz) <= rz + reach_cm)
             if not box.any():
                 continue
-            dx, dz = xs[box] - cx, zs[box] - cz
-            n = np.hypot(dx / rx, dz / rz)
-            # The ray's radius through each sample, and the metres in from the edge along it.
-            ray = np.where(n > 0, np.hypot(dx, dz) / np.maximum(n, 1e-9), min(rx, rz))
+            # The ray's radius to the shore through each sample (the design's irregular shore,
+            # #2102, inside the ellipse), and the metres in from the edge along it.
+            shore = spec.get("shores", {}).get(name)
+            n, ray, theta = lake_norm((cx, cz), (rx, rz), shore, xs[box], zs[box], 100)
             inward = (1 - n) * ray
-            shelf = lake_cfg["shelfM"] * 100
+            shelf = lake_cfg["shelfM"] * 100 * shore_shelf(shore, theta)
             deep = lake_cfg["depthM"] * 100
             depth = np.where(inward <= shelf,
                              lake_cfg["edgeM"] * 100 + (lake_cfg["shelfDepthM"] - lake_cfg["edgeM"]) * 100

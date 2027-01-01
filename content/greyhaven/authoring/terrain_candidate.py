@@ -349,7 +349,9 @@ def package_candidate(spec_path: Path, worldgen: Path, out: Path, fixture_dir: P
     doc = with_world(doc, spec.get("world", {}))
     channel_report, channel_moved = None, np.zeros(offsets.shape, dtype=bool)
     if "channel" in spec:
-        carved, channel_report, channel_moved = channel.carve(doc, ground + offsets, spec["channel"])
+        # The lakes' irregular shores are the zone's design (design.json's lake `shore`, #2102).
+        shores = {lake["name"]: lake["shore"] for lake in zone.load("design.json").get("lakes", []) if "shore" in lake}
+        carved, channel_report, channel_moved = channel.carve(doc, ground + offsets, dict(spec["channel"], shores=shores))
         offsets = carved - ground
         channel_report["exactProtectedMoved"] = int(np.count_nonzero(channel_moved & (protection == 2)))
         channel_report["adoptedBlockMoved"] = int(np.count_nonzero(channel_moved & adopted))

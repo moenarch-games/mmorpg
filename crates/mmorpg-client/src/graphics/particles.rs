@@ -1,6 +1,6 @@
 //! The game-owned GPU particle effects of the native world (#769) over render-engine's
 //! emitters: Greyhaven's campfire flames, sparks and smoke, mist over its still water, the
-//! ambient life (#1698) and the spell effects. render-engine owns the GPU simulation and
+//! ambient life (#1698), the weather (#1306) and the spell effects. render-engine owns the GPU simulation and
 //! drawing; this adapter only decides where and when. Their descriptions are the shared ones
 //! ([`mmorpg_presentation::particles`]), which the WebGL 2 page runs too. Anchors come from
 //! authored scenery and from projections the zone already delivered, never the other way round:
@@ -10,6 +10,7 @@ use mmorpg_presentation::{
     ambient_life,
     particles::{self, Motion, Origin, Sprite},
     spell_particles::{self, Burst},
+    weather::{self, Fall, Kit, Order},
 };
 use render_engine::{
     glam::{Mat4, UVec2, Vec2, Vec3, Vec4},
@@ -47,6 +48,7 @@ pub(super) struct Effects {
     /// renderer: none spawns on its own.
     spells: Vec<Option<EmitterId>>,
     life: Life,
+    weather: Falling,
     /// The sprites, uploaded on first use and kept with the renderer.
     sprites: Sprites,
     last_seconds: Option<f64>,
@@ -67,6 +69,21 @@ struct Life {
     unlit: bool,
 }
 
+/// The weather kit's emitters round the camera (#1306).
+#[derive(Default)]
+struct Falling {
+    fall: Fall,
+    /// By the kit's layer.
+    emitters: BTreeMap<usize, EmitterId>,
+}
+
+/// What of a frame the weather falls by.
+pub(super) struct WeatherView<'a> {
+    pub weather: &'a weather::Weather,
+    pub target: [f32; 3],
+    pub interior: f32,
+}
+
 /// The emitters of one scene's [`ParticleSites`].
 struct Environment {
     sites: Arc<ParticleSites>,
@@ -80,6 +97,29 @@ struct Sprites([Option<TextureId>; Sprite::ALL.len()]);
 /// The packed sprites under `web/public/effects/spells`.
 mod sprite_bundle {
     include!(concat!(env!("OUT_DIR"), "/spell_sprites.rs"));
+}
+
+/// The fetched weather kit: its emitters' descriptor and their sprites.
+mod weather_bundle {
+    include!(concat!(env!("OUT_DIR"), "/weather_effects.rs"));
+}
+
+/// The weather kit's emitters; `None` while a page has not handed over the kit, which it is
+/// asked for with the first weather.
+fn weather_kit() -> Option<&'static Kit> {
+    static KIT: std::sync::OnceLock<Kit> = std::sync::OnceLock::new();
+    let files = weather_bundle::files();
+    if KIT.get().is_none() {
+        if crate::bundled::aside(|| files.base_ready()) != Some(true) {
+            return None;
+        }
+        let json = files
+            .get(weather::DESCRIPTOR)
+            .expect("the fetched weather kit has its descriptor");
+        let json = std::str::from_utf8(json).expect("the weather kit's descriptor is UTF-8");
+        let _ = KIT.set(Kit::from_json(json).expect("the fetched weather kit is this build's"));
+    }
+    KIT.get()
 }
 
 impl Sprites {
@@ -105,7 +145,11 @@ fn texture_data(sprite: Sprite) -> Option<TextureData> {
     if let Some(image) = ambient_life::sprite(sprite) {
         return Some(texture_with_mips(image.size, image.rgba));
     }
-    let png = sprite_bundle::files().get(&format!("{}.png", sprite.name()))?;
+    let png = match sprite.weather_file() {
+        // Read only once the whole kit is at hand ([`weather_kit`]).
+        Some(name) => weather_bundle::files().get(&format!("{name}.png"))?,
+        None => sprite_bundle::files().get(&format!("{}.png", sprite.name()))?,
+    };
     let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)
         .expect("a packed sprite is a PNG")
         .to_rgba8();
@@ -142,6 +186,7 @@ impl Effects {
         animate: bool,
         eye: [f32; 3],
         hour: f32,
+        weather: &WeatherView<'_>,
     ) -> u32 {
         self.life
             .sync(world, &mut self.sprites, sites, life && animate, eye, hour);
@@ -164,8 +209,31 @@ impl Effects {
             let sprites = &mut self.sprites;
             self.environment = Some(Environment::new(world, puff, sprites, Arc::clone(sites)));
         }
+        // Every preset draws the weather, thinned by its cosmetic budget: its sky changes too.
+        if animate && seconds.is_finite() {
+            let wind = weather
+                .weather
+                .wind(mmorpg_presentation::foliage::wind_at(hour));
+            #[allow(clippy::cast_possible_truncation)]
+            let ground = |x: f32, z: f32| sites.land.surface_y(f64::from(x), f64::from(z)) as f32;
+            let scene = weather::Scene {
+                eye,
+                target: weather.target,
+                interior: weather.interior,
+                wind,
+                seconds,
+                ground: &ground,
+            };
+            self.weather
+                .sync(world, &mut self.sprites, weather.weather, &scene);
+        } else {
+            self.weather.clear(world);
+        }
         self.burst(world, bursts);
-        if self.environment.is_none() && self.spells.is_empty() && self.life.live.is_empty()
+        if self.environment.is_none()
+            && self.spells.is_empty()
+            && self.life.live.is_empty()
+            && self.weather.emitters.is_empty()
             || !seconds.is_finite()
         {
             self.last_seconds = None;
@@ -264,6 +332,62 @@ impl Environment {
             emitters.push(id);
         }
         Self { sites, emitters }
+    }
+}
+
+impl Falling {
+    fn clear(&mut self, world: &mut World) {
+        for (_, id) in std::mem::take(&mut self.emitters) {
+            world.remove_emitter(id);
+        }
+        self.fall.clear();
+    }
+
+    /// Runs the emitters of `weather` round the camera of `scene`.
+    fn sync(
+        &mut self,
+        world: &mut World,
+        sprites: &mut Sprites,
+        weather: &weather::Weather,
+        scene: &weather::Scene<'_>,
+    ) {
+        if weather.is_clear() && self.fall.is_idle() {
+            return;
+        }
+        let Some(kit) = weather_kit() else { return };
+        for order in self.fall.frame(kit, weather, scene) {
+            match order {
+                Order::Set { layer, emitter } => {
+                    let texture =
+                        (emitter.sprite).and_then(|sprite| sprites.texture(world, sprite));
+                    let described = engine_emitter(&emitter, texture);
+                    if let Some(&id) = self.emitters.get(&layer) {
+                        world.set_emitter(id, &described);
+                    } else {
+                        self.emitters.insert(layer, world.add_emitter(&described));
+                    }
+                }
+                Order::Place { layer, model } => {
+                    if let Some(&id) = self.emitters.get(&layer) {
+                        world.set_emitter_transform(id, Mat4::from_cols_array(&model));
+                    }
+                }
+                Order::Burst {
+                    layer,
+                    count,
+                    model,
+                } => {
+                    if let Some(&id) = self.emitters.get(&layer) {
+                        world.burst(id, count, Mat4::from_cols_array(&model));
+                    }
+                }
+                Order::Remove { layer } => {
+                    if let Some(id) = self.emitters.remove(&layer) {
+                        world.remove_emitter(id);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -573,6 +697,28 @@ mod tests {
                 "{sprite:?}"
             );
         }
+    }
+
+    /// The fetched weather kit is one this build reads (#1306), and its rain falls.
+    #[test]
+    fn the_fetched_weather_kit_rains() {
+        let kit = weather_kit().expect("the kit is packed");
+        let climate = weather::Climate::of_zone(mmorpg_core::ZoneId::new(1)).unwrap();
+        let rain = climate.named("rain.heavy").unwrap();
+        let scene = weather::Scene {
+            eye: [0., 6., 10.],
+            target: [0., 2., 0.],
+            interior: 0.,
+            wind: mmorpg_presentation::foliage::wind_at(15.),
+            seconds: 1.,
+            ground: &|_, _| 0.,
+        };
+        let orders = Fall::default().frame(kit, &rain, &scene);
+        assert!(
+            orders
+                .iter()
+                .any(|order| matches!(order, Order::Set { emitter, .. } if emitter.rate > 1000.))
+        );
     }
 
     #[test]

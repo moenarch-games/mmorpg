@@ -43,4 +43,14 @@ describe("kitStandIns", () => {
     );
     expect(kitStandIns([root]).children).toHaveLength(0);
   });
+
+  test("the scene's lights are listed with the stand-ins and keep their parent (#1919)", () => {
+    const scene = new THREE.Scene().add(new THREE.DirectionalLight());
+    const [light] = scene.children;
+    const standIns = kitStandIns([new THREE.Group().add(level(lit(), false))], scene.children);
+    expect(standIns.children).toHaveLength(2);
+    expect(standIns.children[1]).toBe(light!);
+    expect(light!.parent).toBe(scene);
+    expect(kitStandIns([], scene.children).children).toHaveLength(0);
+  });
 });

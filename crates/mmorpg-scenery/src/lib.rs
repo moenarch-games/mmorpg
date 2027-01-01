@@ -32,6 +32,7 @@
 
 mod geometry;
 pub mod grid_cache;
+mod horizon;
 pub mod layout;
 mod outpost_grass;
 mod outpost_relief;
@@ -48,6 +49,7 @@ use strum::{IntoEnumIterator, VariantArray};
 
 pub use geometry::Rect;
 use geometry::{Ellipse, Rng, polyline_distance, splitmix64, value_noise};
+pub use horizon::Horizon;
 use mmorpg_core::rng::{FNV1A, fnv1a};
 use mmorpg_core::{StaticCollider, XzBounds, trig};
 use mmorpg_greyhaven::greyhaven_vale::{self, SPAWN_PLAZA, dressing, ids};
@@ -83,6 +85,11 @@ pub const FAR_PEAK_UNITS: i32 = 14_000;
 /// The distant ranges rise from nothing at the terrain grid's edge to full
 /// height over this distance (120 m).
 const FAR_RISE_UNITS: i64 = 12_000;
+/// Beyond a zone's own ground its drawn surface becomes its atlas horizon's over this distance
+/// (200 m, #2102).
+const HORIZON_BLEND_UNITS: i64 = 20_000;
+/// The far ring's sample spacing for a zone with an atlas horizon: the atlas's 40 m cells.
+const HORIZON_STEP_UNITS: i32 = 4_000;
 /// Half the side of the original 240 m valley, whose scatter predates the outer
 /// valley (#159).
 const ORIGINAL_HALF_EXTENT_UNITS: i32 = 12_000;
@@ -440,6 +447,13 @@ impl Water {
         self.ellipse().contains([x, z])
     }
 
+    /// The distance in units from `point` to the ellipse, 0 inside it, when below `limit`;
+    /// `limit` or more otherwise.
+    #[must_use]
+    pub fn distance_within(&self, point: [i32; 2], limit: i64) -> i64 {
+        self.ellipse().distance_within(point, limit)
+    }
+
     const fn ellipse(&self) -> Ellipse {
         Ellipse {
             centre: self.centre,
@@ -637,8 +651,8 @@ pub fn visual_kind(collider: &StaticCollider) -> Option<PropKind> {
         _ if ids::FENCES.contains(&id) || ids::FARMLAND_FENCES.contains(&id) => PropKind::Fence,
         _ if greyhaven_vale::landscape_rock(id) || ids::CAVE_WALLS.contains(&id) => PropKind::Cliff,
         ids::CAVE_ROOF => PropKind::CaveRoof,
-        // The sealed threshold to the deeper cave (#160): a log barricade stand-in until the
-        // asset-tooling kit gives it its own kind.
+        // The sealed threshold to the deeper cave (#160): a log barricade until the fort bundle
+        // has loaded its gate.
         ids::CAVE_THRESHOLD => PropKind::PalisadeSegment,
         // The Sunken Shrine (#431): the ruins, the altar and the cave's rock are asset-tooling's
         // shrine kit modules, placed as world dressing; the roof slabs over the cave stay the
@@ -814,7 +828,10 @@ fn fields() -> Vec<Rect> {
 /// Builds the Greyhaven Vale scenery from the core content revision.
 #[must_use]
 pub fn base_scenery() -> Scenery {
-    let mut scenery = unmasked_greyhaven_vale_scenery();
+    finish_base(unmasked_greyhaven_vale_scenery())
+}
+
+fn finish_base(mut scenery: Scenery) -> Scenery {
     outpost_grass::apply(&mut scenery.props);
     // Apply after procedural placement, preserving every accepted prop/RNG draw.
     scenery.authored_outpost_relief = true;
@@ -839,11 +856,13 @@ pub fn scenery_for_zone(zone: mmorpg_core::ZoneId) -> Scenery {
     }
 }
 
-/// Schedulable equivalent of `scenery_for_zone`. Greyhaven's base scatter, its hosted
-/// definition and content, and the authored layout are prepared separately so the browser can
-/// yield between them.
+/// Schedulable equivalent of `scenery_for_zone`. Greyhaven's base content, its base scenery, the
+/// scatter over it, the hosted definition and content, and the authored layout are prepared
+/// separately so the browser can yield between them.
 #[derive(Default)]
 pub struct SceneryBuild {
+    base_content: Option<Arc<mmorpg_core::ZoneContent>>,
+    unscattered: Option<BaseScatter>,
     base: Option<Scenery>,
     hosted: Option<(mmorpg_core::ZoneDefinition, Arc<mmorpg_core::ZoneContent>)>,
 }
@@ -861,7 +880,13 @@ impl SceneryBuild {
             return Some(scenery_for_zone(zone));
         }
         if self.base.is_none() {
-            self.base = Some(base_scenery());
+            if let Some(unscattered) = self.unscattered.take() {
+                self.base = Some(finish_base(unscattered.place()));
+            } else if let Some(content) = self.base_content.take() {
+                self.unscattered = Some(BaseScatter::new(&content));
+            } else {
+                self.base_content = Some(base_content());
+            }
             return None;
         }
         if self.hosted.is_none() {
@@ -922,196 +947,224 @@ pub fn marshal_house_anchor() -> StaticCollider {
 }
 
 fn unmasked_greyhaven_vale_scenery() -> Scenery {
-    let definition = greyhaven_vale::base_definition();
-    // The walk-in inn (#158) collides through its walls and furniture; its footprint still
-    // anchors the building, its flattened ground and the decoration keep-out.
-    let inn = StaticCollider {
-        id: ids::INN,
-        position: [
-            greyhaven_vale::inn::ORIGIN[0],
-            greyhaven_vale::inn::FOOTPRINT_HALF_EXTENTS[1],
-            greyhaven_vale::inn::ORIGIN[2],
-        ],
-        half_extents: greyhaven_vale::inn::FOOTPRINT_HALF_EXTENTS,
-    };
-    // Ramps (#59) are wedges in their boxes; their boxes anchor them like structures. A
-    // footbridge's end ramps are drawn with its dressing (#828).
-    let ramps: Vec<_> = greyhaven_vale::ramps()
-        .iter()
-        .filter(|ramp| !greyhaven_vale::crossings::is_crossing(ramp.body))
-        .map(|ramp| StaticCollider {
-            id: ramp.body,
-            position: ramp.position,
-            half_extents: ramp.half_extents,
-        })
-        .collect();
-    let house = marshal_house_anchor();
-    // The structures that collide as they are drawn (#683) stand at their placements.
-    let placements = greyhaven_vale::placements(definition.colliders());
-    // In their former collider order, the inn right after the keep and Elden's house after the
-    // smithy, so placement and hashes stay put.
-    let structures: Vec<_> = placements
-        .iter()
-        .filter_map(|collider| visual_kind(collider).map(|kind| (collider, kind)))
-        .flat_map(|structure| {
-            let inn = (structure.0.id == ids::KEEP).then_some((&inn, PropKind::Inn));
-            let house = (structure.0.id == ids::SMITHY).then_some((&house, PropKind::House));
-            [Some(structure), inn, house].into_iter().flatten()
-        })
-        .chain(ramps.iter().map(|ramp| (ramp, PropKind::Ramp)))
-        .collect();
-    let roads = greyhaven_vale::roads()
-        .iter()
-        .map(|road| Road {
-            name: road.name,
-            points: road.points.to_vec(),
-            half_width: ROAD_HALF_WIDTH_UNITS,
-        })
-        .collect::<Vec<_>>();
-    // Stillwater Lake, then the wetlands' lake and pools (#426).
-    let water: Vec<Water> = std::iter::once(LAKE)
-        .chain(greyhaven_vale::marsh::WATERS.iter().map(|water| Water {
-            name: water.name,
-            centre: water.centre,
-            radii: water.radii,
-            surface: greyhaven_vale::marsh::SURFACE_Y,
-        }))
-        // The region's designed lakes (#816).
-        .chain(
-            greyhaven_vale::design::data()
-                .lakes
+    BaseScatter::new(&base_content()).place()
+}
+
+/// The content of Greyhaven's base definition, whose surfaces and rocks the base scenery draws.
+fn base_content() -> Arc<mmorpg_core::ZoneContent> {
+    greyhaven_vale::content_with_definition(greyhaven_vale::base_definition())
+        .expect("built-in Greyhaven content is valid")
+}
+
+/// Greyhaven's base scenery before its scatter, with what keeps the scatter off.
+struct BaseScatter {
+    /// Without its props.
+    scenery: Scenery,
+    /// The structures' props; the scatter joins them.
+    props: Vec<Prop>,
+    blockers: Blockers,
+}
+
+impl BaseScatter {
+    fn place(mut self) -> Scenery {
+        let mut placer = Placer {
+            scenery: &self.scenery,
+            blockers: &self.blockers,
+            props: &mut self.props,
+            roads: RoadBounds::new(&self.scenery.roads),
+            plaza: Rect {
+                min: SPAWN_PLAZA.min,
+                max: SPAWN_PLAZA.max,
+            },
+        };
+        placer.fixed_props();
+        placer.decorations();
+        self.scenery.props = self.props;
+        self.scenery
+    }
+
+    fn new(content: &mmorpg_core::ZoneContent) -> Self {
+        let definition = greyhaven_vale::base_definition();
+        // The walk-in inn (#158) collides through its walls and furniture; its footprint still
+        // anchors the building, its flattened ground and the decoration keep-out.
+        let inn = StaticCollider {
+            id: ids::INN,
+            position: [
+                greyhaven_vale::inn::ORIGIN[0],
+                greyhaven_vale::inn::FOOTPRINT_HALF_EXTENTS[1],
+                greyhaven_vale::inn::ORIGIN[2],
+            ],
+            half_extents: greyhaven_vale::inn::FOOTPRINT_HALF_EXTENTS,
+        };
+        // Ramps (#59) are wedges in their boxes; their boxes anchor them like structures. A
+        // footbridge's end ramps are drawn with its dressing (#828).
+        let ramps: Vec<_> = greyhaven_vale::ramps()
+            .iter()
+            .filter(|ramp| !greyhaven_vale::crossings::is_crossing(ramp.body))
+            .map(|ramp| StaticCollider {
+                id: ramp.body,
+                position: ramp.position,
+                half_extents: ramp.half_extents,
+            })
+            .collect();
+        let house = marshal_house_anchor();
+        // The structures that collide as they are drawn (#683) stand at their placements.
+        let placements = greyhaven_vale::placements(definition.colliders());
+        // In their former collider order, the inn right after the keep and Elden's house after the
+        // smithy, so placement and hashes stay put.
+        let structures: Vec<_> = placements
+            .iter()
+            .filter_map(|collider| visual_kind(collider).map(|kind| (collider, kind)))
+            .flat_map(|structure| {
+                let inn = (structure.0.id == ids::KEEP).then_some((&inn, PropKind::Inn));
+                let house = (structure.0.id == ids::SMITHY).then_some((&house, PropKind::House));
+                [Some(structure), inn, house].into_iter().flatten()
+            })
+            .chain(ramps.iter().map(|ramp| (ramp, PropKind::Ramp)))
+            .collect();
+        let roads = greyhaven_vale::roads()
+            .iter()
+            .map(|road| Road {
+                name: road.name,
+                points: road.points.to_vec(),
+                half_width: ROAD_HALF_WIDTH_UNITS,
+            })
+            .collect::<Vec<_>>();
+        // Stillwater Lake, then the wetlands' lake and pools (#426).
+        let water: Vec<Water> = std::iter::once(LAKE)
+            .chain(greyhaven_vale::marsh::WATERS.iter().map(|water| Water {
+                name: water.name,
+                centre: water.centre,
+                radii: water.radii,
+                surface: greyhaven_vale::marsh::SURFACE_Y,
+            }))
+            // The region's designed lakes (#816).
+            .chain(
+                greyhaven_vale::design::data()
+                    .lakes
+                    .iter()
+                    .map(|lake| Water {
+                        name: lake.name.as_str(),
+                        centre: lake.centre,
+                        radii: lake.radii,
+                        surface: lake.surface,
+                    }),
+            )
+            .collect();
+        // The walk-in cottages (#843) are walls round open rooms, not one box: their footprints
+        // still level the ground and keep the scatter out, as a house did.
+        let rooms: Vec<_> = greyhaven_vale::cottages::cottages()
+            .iter()
+            .map(|cottage| {
+                let [hx, hz] = cottage.plan.half();
+                let hy = greyhaven_vale::cottages::WALL_HEIGHT / 2;
+                StaticCollider {
+                    id: cottage.house,
+                    position: [cottage.centre[0], cottage.floor + hy, cottage.centre[1]],
+                    half_extents: [hx, hy, hz],
+                }
+            })
+            // A two-part kit room has one generated solid mesh. Use its footprint for
+            // relief and scatter only. The room's walls and doorway remain the mesh's.
+            .chain(
+                definition
+                    .static_meshes()
+                    .iter()
+                    .filter(|mesh| greyhaven_vale::fort::is_kit_room(mesh.id))
+                    .map(|mesh| mesh.bounds().expect("valid kit room bounds")),
+            )
+            .collect();
+        // The villages' clutter (#851, #891) is drawn by its kit alone; the proxies of what stands
+        // on the terrain level the ground and keep the scatter out like a crate's.
+        let village: Vec<_> = definition
+            .colliders()
+            .iter()
+            .filter(|collider| greyhaven_vale::village_props::on_terrain(collider.id))
+            .cloned()
+            .collect();
+        let relief = Relief::new(
+            greyhaven_vale::land(),
+            structures
                 .iter()
-                .map(|lake| Water {
-                    name: lake.name.as_str(),
-                    centre: lake.centre,
-                    radii: lake.radii,
-                    surface: lake.surface,
-                }),
-        )
-        .collect();
-    // The walk-in cottages (#843) are walls round open rooms, not one box: their footprints
-    // still level the ground and keep the scatter out, as a house did.
-    let rooms: Vec<_> = greyhaven_vale::cottages::cottages()
-        .iter()
-        .map(|cottage| {
-            let [hx, hz] = cottage.plan.half();
-            let hy = greyhaven_vale::cottages::WALL_HEIGHT / 2;
-            StaticCollider {
-                id: cottage.house,
-                position: [cottage.centre[0], cottage.floor + hy, cottage.centre[1]],
-                half_extents: [hx, hy, hz],
-            }
-        })
-        // A two-part kit room has one generated solid mesh. Use its footprint for
-        // relief and scatter only. The room's walls and doorway remain the mesh's.
-        .chain(
-            definition
+                .map(|(collider, kind)| (*collider, *kind))
+                .chain(rooms.iter().map(|room| (room, PropKind::House)))
+                .chain(village.iter().map(|collider| (collider, PropKind::Crate))),
+            &roads,
+            &water,
+            Rect {
+                min: SPAWN_PLAZA.min,
+                max: SPAWN_PLAZA.max,
+            },
+        );
+        let props: Vec<Prop> = structures
+            .iter()
+            .map(|(collider, kind)| match dressing::piece(collider.id) {
+                Some(piece) => dressing_prop(piece),
+                // A ramp collides as its drawn wedge (#683); its box is given before its yaw.
+                None if *kind == PropKind::Ramp => {
+                    let (yaw, half_extents) =
+                        ramp_turn(ramp_rise(collider.id), collider.half_extents);
+                    Prop {
+                        yaw,
+                        half_extents,
+                        ..Prop::of_collider(*kind, collider)
+                    }
+                }
+                None => Prop::of_collider(*kind, collider),
+            })
+            .collect();
+        let scenery = Scenery {
+            content_revision: content.revision(),
+            props: Vec::new(),
+            surfaces: content.surfaces().to_vec(),
+            // The art draws over its generated collision (#683), which is no surface: the Outpost
+            // kit's buildings, the procedural structures, the settlement props and the walk-in
+            // buildings' walls and furniture. The authored fort's stays its fallback while its
+            // bundle is not drawn.
+            collision_surfaces: definition
                 .static_meshes()
                 .iter()
-                .filter(|mesh| greyhaven_vale::fort::is_kit_room(mesh.id))
-                .map(|mesh| mesh.bounds().expect("valid kit room bounds")),
-        )
-        .collect();
-    // The villages' clutter (#851, #891) is drawn by its kit alone; the proxies of what stands
-    // on the terrain level the ground and keep the scatter out like a crate's.
-    let village: Vec<_> = definition
-        .colliders()
-        .iter()
-        .filter(|collider| greyhaven_vale::village_props::on_terrain(collider.id))
-        .cloned()
-        .collect();
-    let relief = Relief::new(
-        greyhaven_vale::land(),
-        structures
+                .filter(|mesh| {
+                    !greyhaven_vale::is_boundary_wall_id(mesh.id)
+                        && !greyhaven_vale::drawn_over(mesh.id)
+                })
+                .cloned()
+                .collect(),
+            roads,
+            water,
+            terrain_holes: Vec::new(),
+            farmland: fields(),
+            relief: Some(relief),
+            ground: definition.terrain().cloned(),
+            climbing: content.climbing().clone(),
+            rocks: content.rocks().to_vec(),
+            authored_outpost_relief: false,
+            greyhaven: true,
+            land: Some(LandRef(greyhaven_vale::land())),
+            derived: DerivedGrids::default(),
+        };
+        // The market square's proxies (#577) keep the scatter off it like the structures.
+        let market = definition
+            .colliders()
             .iter()
-            .map(|(collider, kind)| (*collider, *kind))
-            .chain(rooms.iter().map(|room| (room, PropKind::House)))
-            .chain(village.iter().map(|collider| (collider, PropKind::Crate))),
-        &roads,
-        &water,
-        Rect {
-            min: SPAWN_PLAZA.min,
-            max: SPAWN_PLAZA.max,
-        },
-    );
-    let mut props: Vec<Prop> = structures
-        .iter()
-        .map(|(collider, kind)| match dressing::piece(collider.id) {
-            Some(piece) => dressing_prop(piece),
-            // A ramp collides as its drawn wedge (#683); its box is given before its yaw.
-            None if *kind == PropKind::Ramp => {
-                let (yaw, half_extents) = ramp_turn(ramp_rise(collider.id), collider.half_extents);
-                Prop {
-                    yaw,
-                    half_extents,
-                    ..Prop::of_collider(*kind, collider)
-                }
-            }
-            None => Prop::of_collider(*kind, collider),
-        })
-        .collect();
-    let content = greyhaven_vale::content_with_definition(definition.clone())
-        .expect("built-in Greyhaven content is valid");
-    let mut scenery = Scenery {
-        content_revision: content.revision(),
-        props: Vec::new(),
-        surfaces: content.surfaces().to_vec(),
-        // The art draws over its generated collision (#683), which is no surface: the Outpost
-        // kit's buildings, the procedural structures, the settlement props and the walk-in
-        // buildings' walls and furniture. The authored fort's stays its fallback while its
-        // bundle is not drawn.
-        collision_surfaces: definition
-            .static_meshes()
-            .iter()
-            .filter(|mesh| {
-                !greyhaven_vale::is_boundary_wall_id(mesh.id)
-                    && !greyhaven_vale::drawn_over(mesh.id)
-            })
-            .cloned()
-            .collect(),
-        roads,
-        water,
-        terrain_holes: Vec::new(),
-        farmland: fields(),
-        relief: Some(relief),
-        ground: definition.terrain().cloned(),
-        climbing: content.climbing().clone(),
-        rocks: content.rocks().to_vec(),
-        authored_outpost_relief: false,
-        greyhaven: true,
-        land: Some(LandRef(greyhaven_vale::land())),
-        derived: DerivedGrids::default(),
-    };
-    // The market square's proxies (#577) keep the scatter off it like the structures.
-    let market = definition
-        .colliders()
-        .iter()
-        .filter(|collider| ids::MARKET.contains(&collider.id));
-    // The basin rim's rock band (#1195) keeps the scatter off its own rock, not off its
-    // segments' bounds, which reach over the floor in front and the rim behind.
-    let blockers = Blockers::new(
-        structures
-            .iter()
-            .map(|(collider, _)| *collider)
-            .filter(|collider| !greyhaven_vale::basin_rim::is_segment(collider.id))
-            .chain(market)
-            .chain(rooms.iter())
-            .chain(village.iter()),
-    );
-    let mut placer = Placer {
-        scenery: &scenery,
-        blockers: &blockers,
-        props: &mut props,
-        roads: RoadBounds::new(&scenery.roads),
-        plaza: Rect {
-            min: SPAWN_PLAZA.min,
-            max: SPAWN_PLAZA.max,
-        },
-    };
-    placer.fixed_props();
-    placer.decorations();
-    scenery.props = props;
-    scenery
+            .filter(|collider| ids::MARKET.contains(&collider.id));
+        // The basin rim's rock band (#1195) keeps the scatter off its own rock, not off its
+        // segments' bounds, which reach over the floor in front and the rim behind.
+        let blockers = Blockers::new(
+            structures
+                .iter()
+                .map(|(collider, _)| *collider)
+                .filter(|collider| !greyhaven_vale::basin_rim::is_segment(collider.id))
+                .chain(market)
+                .chain(rooms.iter())
+                .chain(village.iter()),
+        );
+        Self {
+            scenery,
+            props,
+            blockers,
+        }
+    }
 }
 
 impl Scenery {
@@ -1256,9 +1309,75 @@ impl Scenery {
         {
             return height;
         }
-        self.relief
-            .as_ref()
-            .map_or(0, |relief| relief.height_at(x, z))
+        let Some(relief) = self.relief.as_ref() else {
+            return 0;
+        };
+        let height = relief.height_at(x, z);
+        match (relief.horizon, &self.ground) {
+            // Beyond the zone's own ground the drawn surface becomes the atlas horizon's, over
+            // [`HORIZON_BLEND_UNITS`] (#2102).
+            (Some(horizon), Some(ground)) => {
+                let bounds = XzBounds {
+                    min: ground.origin,
+                    max: [
+                        ground.origin[0] + ground.step * (i32::from(ground.columns) - 1),
+                        ground.origin[1] + ground.step * (i32::from(ground.rows) - 1),
+                    ],
+                };
+                let outside = beyond(x, z, bounds);
+                if outside <= 0 {
+                    return height;
+                }
+                let weight = outside.min(HORIZON_BLEND_UNITS);
+                let far = i64::from(horizon.height_at(x, z)) - i64::from(ground.height_at(x, z));
+                let blended = (i64::from(height) * (HORIZON_BLEND_UNITS - weight) + far * weight)
+                    / HORIZON_BLEND_UNITS;
+                i32::try_from(blended).unwrap_or(height)
+            }
+            _ => height,
+        }
+    }
+
+    /// The zone's atlas horizon (#2102): its far terrain and sea level, or none (Greyhaven's
+    /// generic far ring, a flat zone).
+    #[must_use]
+    pub fn horizon(&self) -> Option<&'static Horizon> {
+        self.relief.as_ref().and_then(|relief| relief.horizon)
+    }
+
+    /// The rectangle the far ring covers: Greyhaven's [`FAR_TERRAIN_BOUNDS`], or for a zone with
+    /// a horizon the terrain grid's [`TERRAIN_BOUNDS`] grown by whole far steps on each side as far
+    /// as the horizon reaches (#2102), so its ground meets the far plane from the walls.
+    #[must_use]
+    pub fn far_bounds(&self) -> XzBounds {
+        let Some(horizon) = self.horizon() else {
+            return FAR_TERRAIN_BOUNDS;
+        };
+        let reach = horizon.bounds();
+        let step = self.far_step_units();
+        let grown = |inner: i32, outer: i32, sign: i32| {
+            inner + sign * ((outer - inner) * sign).max(0) / step * step
+        };
+        XzBounds {
+            min: [
+                grown(TERRAIN_BOUNDS.min[0], reach.min[0], -1),
+                grown(TERRAIN_BOUNDS.min[1], reach.min[1], -1),
+            ],
+            max: [
+                grown(TERRAIN_BOUNDS.max[0], reach.max[0], 1),
+                grown(TERRAIN_BOUNDS.max[1], reach.max[1], 1),
+            ],
+        }
+    }
+
+    /// The far ring's sample spacing: [`grid_cache::FAR_TERRAIN_STEP_UNITS`], or the atlas's
+    /// 40 m cells for a zone with a horizon (#2102), which hold no finer detail.
+    #[must_use]
+    pub fn far_step_units(&self) -> i32 {
+        match self.horizon() {
+            Some(_) => HORIZON_STEP_UNITS,
+            None => grid_cache::FAR_TERRAIN_STEP_UNITS,
+        }
     }
 
     /// The content's climbable surfaces (#490): the same data the zone climbs by, so clients
@@ -1290,12 +1409,12 @@ impl Scenery {
         self.derived_grid(false, TERRAIN_BOUNDS, step_units)
     }
 
-    /// The same relief and biomes over [`FAR_TERRAIN_BOUNDS`], for a coarse far ring around
+    /// The same relief and biomes over [`Self::far_bounds`], for a coarse far ring around
     /// the terrain grid. Inside [`TERRAIN_BOUNDS`] its samples equal
     /// [`Scenery::terrain_grid`]'s at the same positions.
     #[must_use]
     pub fn far_terrain_grid(&self, step_units: i32) -> Arc<TerrainGrid> {
-        self.derived_grid(true, FAR_TERRAIN_BOUNDS, step_units)
+        self.derived_grid(true, self.far_bounds(), step_units)
     }
 
     /// The grid over `bounds`, derived once per [`Scenery`] value and step.
@@ -1493,9 +1612,29 @@ impl Scenery {
     /// natural patches of rougher grass.
     fn designed_biome(&self, x: i32, z: i32) -> Biome {
         let point = [x, z];
-        // Only lake beds and shores within 3 m read it (#855).
-        let water = self.water_distance_within(point, 300);
         let river = self.land().river_distance(x, z);
+        if !self.greyhaven_land() {
+            // Another zone's lakes have irregular shores shaped in the ground inside their
+            // ellipses (#2102): the bed is where the ground lies below the surface, the shore a
+            // band just above it, whatever the ellipse says.
+            let ground = self.ground_at(x, z);
+            for lake in &self.water {
+                if lake.ellipse().distance_within(point, 300) < 300 {
+                    if ground < lake.surface {
+                        return Biome::LakeBed;
+                    }
+                    if ground < lake.surface + 25 {
+                        return Biome::Shore;
+                    }
+                }
+            }
+        }
+        // Only lake beds and shores within 3 m read it (#855).
+        let water = if self.greyhaven_land() {
+            self.water_distance_within(point, 300)
+        } else {
+            i64::MAX
+        };
         if water == 0 || river <= 0 {
             return Biome::LakeBed;
         }
@@ -1559,6 +1698,19 @@ impl Scenery {
             // Forest climbs the lower slopes in broad tongues, rock and snow crown the peaks.
             let surface = self.ground_at(x, z) + height;
             let tongue = value_noise(SEED_TINT ^ 0x7a11, x, z, 12_000) * 6;
+            if let Some(horizon) = self.horizon() {
+                // The atlas's sea bed and shore, and below the Crown's rock the zone's forest
+                // up to about the tree line of its design (+110 m, #2096).
+                let above_sea = i64::from(surface) - i64::from(horizon.sea_level);
+                return match surface {
+                    _ if above_sea < 0 => Biome::LakeBed,
+                    _ if above_sea < 300 => Biome::Shore,
+                    SNOW_LINE_UNITS.. => Biome::Snow,
+                    ROCK_LINE_UNITS..SNOW_LINE_UNITS => Biome::Rock,
+                    _ if i64::from(surface) + tongue < 13_000 => Biome::Woods,
+                    _ => Biome::Foothills,
+                };
+            }
             return match surface {
                 SNOW_LINE_UNITS.. => Biome::Snow,
                 ROCK_LINE_UNITS..SNOW_LINE_UNITS => Biome::Rock,
@@ -1729,6 +1881,9 @@ struct Relief {
     buckets: BTreeMap<(i32, i32), Vec<usize>>,
     /// The land whose walls end the walkable relief and whose macro terrain carries the crags.
     land: LandRef,
+    /// The zone's atlas horizon (#2102), which replaces the generic distant ranges beyond its
+    /// ground; none for Greyhaven.
+    horizon: Option<&'static Horizon>,
 }
 
 const RELIEF_BUCKET_UNITS: i32 = 2_000;
@@ -1795,6 +1950,7 @@ impl Relief {
             features,
             buckets,
             land: LandRef(land),
+            horizon: None,
         }
     }
 
@@ -1806,8 +1962,13 @@ impl Relief {
         // distant ranges rise past the terrain grid.
         let land = self.land.0;
         let height = if !land.inside_walls(x, z) {
-            (walkable + distant_ranges(x, z) + mountain_crags(land, x, z))
-                .min(i64::from(FAR_PEAK_UNITS))
+            // With an atlas horizon the far terrain is the atlas's (`Scenery::height_at`).
+            let distant = if self.horizon.is_some() {
+                0
+            } else {
+                distant_ranges(x, z)
+            };
+            (walkable + distant + mountain_crags(land, x, z)).min(i64::from(FAR_PEAK_UNITS))
         } else {
             let cell = (
                 x.div_euclid(RELIEF_BUCKET_UNITS),

@@ -3,7 +3,7 @@
 //! No simulation clock is read here; the hour comes from `mmorpg_presentation::clock` and the
 //! curves from `mmorpg_presentation::lighting`.
 
-use mmorpg_presentation::lighting::Fog;
+use mmorpg_presentation::{lighting::Fog, weather::Weather};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Lighting {
@@ -20,6 +20,9 @@ pub struct Lighting {
     /// its warmer, darker grade (`mmorpg_presentation::grading`, #1705).
     pub forest: f32,
     pub fog: Fog,
+    /// The zone's weather (#1306), which the renderer lays over the hour's light, fog and wind;
+    /// clear on a stage and in a zone without any.
+    pub weather: Weather,
     /// Greyhaven's authored ground mist draws round the camera (#1713,
     /// `mmorpg_presentation::mist`); other scenes have none.
     pub(crate) mist: bool,
@@ -52,6 +55,7 @@ impl Lighting {
             outpost,
             forest: 0.,
             fog: Fog::at(hour, outpost),
+            weather: Weather::CLEAR,
             mist: false,
             point_lights: Vec::new(),
         }

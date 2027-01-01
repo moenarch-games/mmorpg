@@ -1,0 +1,6 @@
+{
+  "release": "combat-sounds",
+  "tarUrl": "https://github.com/moenarch-games/kit-effects/releases/download/combat-sounds-v1/combat-sounds.tar",
+  "tarSha256": "f490c0676bfdce1d0ae309efc3f11ef955da0a1d9e3de3192fc36d60ee5ae15c",
+  "into": "web/public/sounds/combat-sounds"
+}

@@ -318,7 +318,7 @@ impl<'a> Lookup<'a> for &[(&str, &'a [u8])] {
 /// # Panics
 ///
 /// A file is missing: it was there when the build listed it, so the bundle was removed or
-/// refetched since; `scripts/fetch-bundles.sh` and a rebuild restore it.
+/// refetched since; `scripts/fetch-kits.sh` and a rebuild restore it.
 #[cfg(not(any(mmorpg_embedded_bundles, mmorpg_provided_bundles)))]
 #[must_use]
 pub fn read(paths: &[(&'static str, &str)]) -> Held {
@@ -326,7 +326,7 @@ pub fn read(paths: &[(&'static str, &str)]) -> Held {
         .iter()
         .map(|&(name, path)| {
             let bytes = std::fs::read(path).unwrap_or_else(|error| {
-                panic!("bundle file {path} is missing ({error}); run scripts/fetch-bundles.sh")
+                panic!("bundle file {path} is missing ({error}); run scripts/fetch-kits.sh")
             });
             (name, &*Box::leak(bytes.into_boxed_slice()))
         })

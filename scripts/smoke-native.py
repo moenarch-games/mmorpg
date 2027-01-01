@@ -40,7 +40,7 @@ def main():
     args = parser.parse_args()
     root = ROOT
     # The client build lists the asset-tooling bundles (a dev build reads them at run time, #1326); fetching is idempotent.
-    subprocess.run([str(root / "scripts" / "fetch-bundles.sh")], cwd=root, check=True, timeout=600)
+    subprocess.run([str(root / "scripts" / "fetch-kits.sh")], cwd=root, check=True, timeout=600)
     if args.review_shots:
         environment = dict(os.environ, MMORPG_REVIEW_SHOTS=str(args.review_shots.resolve()))
         if args.review_poses:

@@ -4,7 +4,7 @@
     "margin": 400000,
     "name": "Tarnwick"
   },
-  "baseGround": "8762b7b3a82eba8d",
+  "baseGround": "ed871e42b89a9779",
   "block": {
     "columns": 849,
     "origin": [
@@ -20,14 +20,14 @@
   },
   "bytes": 1708551,
   "checks": {
-    "changedSamples": 613371,
-    "exactProtectedMoved": 2238,
-    "exactProtectedMovedByChannel": 2238,
+    "changedSamples": 613185,
+    "exactProtectedMoved": 2080,
+    "exactProtectedMovedByChannel": 2080,
     "exactProtectedSamples": 5410,
     "offsetCm": {
       "max": 150,
-      "meanInSubject": -12.1,
-      "min": -400,
+      "meanInSubject": -11.8,
+      "min": -423,
       "rms": 171.7
     },
     "samples": 630807,
@@ -35,23 +35,23 @@
   },
   "format": "mmorpg.greyhaven.terrain-refinement",
   "generated": {
-    "erodedDigest": "8b449c5f608dc3af",
-    "erodedFingerprint": "784ddeef72847781"
+    "erodedDigest": "14107bdc252293b0",
+    "erodedFingerprint": "0e804d1bd5d17190"
   },
   "input": {
-    "contentRevision": "30c2ee8bfb4d8ada",
-    "fixtureFingerprint": "1a5c83928f526da6026bb87a707d4c16fb6ddc0fdaab7c3f8ff5e0a37256d108",
-    "fixtureSha256": "862acaf5a24d682dd4c1ad7344cf42f2ba9e43ddc8ab8978c2f9ffa2ea133719",
-    "mmorpgCommit": "d704b1ece7d9f2d0a03422ed7f60a4ed38f119f8",
+    "contentRevision": "2e56f9d6d9a585ff",
+    "fixtureFingerprint": "8534af62086799e7379b312ebb9a57d3068f9354459ed58679c53e703a547520",
+    "fixtureSha256": "acc875e69d71746bbc61b850113b34fb255955bd36481d5eb9e04d9e13266573",
+    "mmorpgCommit": "bbb5292a39aca8696479bb741b51a7998849a3a6",
     "mmorpgDirty": false,
-    "spec": "content/isendale/authoring/terrain-candidates/isendale-ground-2.json",
-    "specSha256": "c36f4967fcaeef2bdaf0ac19f43fdfcc08df1e1cd8a6df4cac8ee68613afa880",
-    "worldgenCommit": "94eb6ce6cad8a71c3ce0c1d55a1ed81d1d6757b2",
+    "spec": "content/isendale/authoring/terrain-candidates/isendale-ground-3.json",
+    "specSha256": "a81a5c2a8d300fe5fcf30a9a58dcf3aa54ed431807ab60597d78bb3660b7cb06",
+    "worldgenCommit": "fc049b285ff090bd48b1adafdba4a42a06a2b84f",
     "worldgenDirty": false
   },
-  "name": "isendale-ground-2",
+  "name": "isendale-ground-3",
   "note": "An adopted terrain refinement: content. See docs/TERRAIN_CANDIDATE.md, \"Adopted refinements\".",
-  "offsets": "fc8ec473c2c06811",
+  "offsets": "0998cd531559d97c",
   "protection": "content/isendale/authoring/generation-protection.json",
   "seeds": {
     "amplifiedAreas": [
@@ -186,7 +186,7 @@
       "thermalRate": 0.25
     }
   },
-  "sha256": "9f15fd8a32d4c4db69f8f49a213027bff65729b1d0b16652f7a5476a7ae0e696",
+  "sha256": "41c74d771195066b37482b1f8a1a253ea6e1c9e9bd907af28518bfde3a5587e1",
   "version": 1,
   "zone": "isendale"
 }
