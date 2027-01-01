@@ -30,7 +30,7 @@ import type { LocalWorld } from "./world/local-world";
 import { LocalCharacters, VisitStorage } from "./world/local-characters";
 import { startGpu } from "./world/gpu-start";
 import { nextTask } from "./world/paced-links";
-import { actionLabOptions, createScenarioWorld, importedRestClip, labExperiments, loadLocalWorld, prewarmLocalZone, presentZone, stopWorldBuildWorker, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
+import { actionLabOptions, createScenarioWorld, dropEntryProjections, endWorldBuildWorker, importedRestClip, labExperiments, loadLocalWorld, prewarmLocalZone, presentZone, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
 import { startZones, usePickerBindings } from "./world/character-picker";
 import { chosenStartZone, DEFAULT_ZONE, pageAddress, type StartZone } from "./world/start-zone";
 import { WorldSound } from "./world/world-sound";
@@ -1252,6 +1252,7 @@ function frame(now: number) {
         // The world's own units hold the programs the picker warmed by now; the warm figures go a while later, so units
         // arriving soon after entry find their programs too (#1812).
         setTimeout(() => worldView?.releaseWarmUnits(), 15_000);
+        setTimeout(endWorldBuildWorker, 20_000);
         console.info(`Greyhaven playable ${loading.playableMs} ms after Enter World; ${loading.bytesBeforeEntry} bytes fetched before entry.`);
       }
     } catch (error) {
@@ -1374,9 +1375,7 @@ async function initializeEntryView(target: SessionTarget, signal: AbortSignal): 
 
 async function prepareWorld(target: SessionTarget, signal: AbortSignal): Promise<void> {
   markStartup("joined");
-  // The world-build worker answers no more entry projections (#1919). It ends, and its heap goes, once it has derived
-  // what this entry waits for below (#1964).
-  stopWorldBuildWorker();
+  dropEntryProjections();
   showLinkState("connected");
   entry.preview.turntable.cancel();
   input.retire("enteredWorld");
