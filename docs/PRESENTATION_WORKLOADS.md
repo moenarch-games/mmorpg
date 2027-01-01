@@ -922,3 +922,14 @@ and dressing, its scatter), and loads the fight rules the content is validated a
 each page in turn, seven with either page first (WebGL 2, GPU compositing, load 2–3): longest task from a reload to the
 prepared picker 138–157 ms before (median 142), 108–119 ms after (median 111); three to five over 100 ms before, one to
 four after (medians 4 and 2). The world build starts only once the character shows, so that time does not change.
+
+The kits drawn as instanced levels (`InstancedLevels.inPieces`) are built a primitive at a time, the page derives each
+kit's placements before the local world reads them (`derivePlacements`), and the prebuild's compose rounds place the first
+near ground 25 ms at a time (`Ground.update`'s budget; a tile draws its far level until its near one stands, and a played
+frame still places all it is given). An instanced mesh no longer gets an identity matrix per instance it never draws, and
+`bentNormals` allocates nothing per triangle. Seven reloads of each page in turn (WebGL 2, GPU compositing, load 2–4):
+all long tasks to the prepared picker 1457–1638 ms before (median 1587), 1089–1370 ms after (median 1278); longest
+107–120 ms before (median 110), 92–123 ms after (median 105); every reload had one or two tasks over 100 ms before, three
+of seven had none after. In a trace the longest left is the physics grid's preparation, 96 ms in one piece. Entering the
+world did not change (five entries each, longest 64–124 ms before, 64–99 ms after). Polling `loadingReport()` costs about
+106 ms once its log has grown, so a measurement waits for the `vale:prebuild-prepared` mark instead.
