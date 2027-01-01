@@ -959,3 +959,21 @@ idle task of the picker. The prewarm takes 167 calls for Greyhaven, 76 before.
 `scripts/profile-browser.py --renderer webgl2` no longer turns Chromium's WebGPU flags on. They composite in software,
 which reads every WebGL 2 frame back on the page's thread: in the creator journey, drag frames waited 110–205 ms in
 `ReadPixels` with 4–7 ms of CPU, and none did without the flags (`--angle gl-egl`).
+
+On WebGPU the selection figure no longer comes in two tasks. A piece of it unpacks one GLB or makes one body, materials
+read their one image instead of unpacking a whole file, and the terrain grid for ground effects is derived only when one
+is painted. The world data reaches the WebGPU module in a task per part. Six fresh browsers with each page in turn
+(WebGPU, other programs on the GPU, load 27–31): the longest task up to the shown character took 697–794 ms before and
+169–254 ms after, and the character showed after 6.2–9.1 s before, with one start of 23.9 s, and 5.2–7.6 s after.
+
+The three.js world view that holds the HUD, the camera and the static scene's data on WebGPU is made behind the character
+screen once the worker has handed over its last part, with the minimap; before, all of it was built after the click. It
+still downloads no three.js chunk before the character shows. Once the warm-up is done, its hidden frames go on to decode
+the buildings around the viewer, a part a frame, which the first world frames did. The first camera searched every
+collider for each prop (322 ms of CPU in a traced visit at load 32); it now goes over the colliders once. The world scene
+is made in three tasks: the last of its static scene, its placed pieces, and the rest.
+Two first visits and two reloads of each page with immediate entry (WebGPU, load 13–27): from the click to the first
+world frame 2078–2264 ms on a first visit and 1721–1797 ms on a reload before, 868–928 and 351–432 ms after; Enter World
+was enabled after 30.9–31.3 and 29.1–30.2 s before, 32.2–33.4 and 28.4–30.6 s after. Tasks over 100 ms remain in both,
+27–34 before and 26–35 after on this loaded machine: textures transcoded whole, the first hidden frame, residents'
+figures.
