@@ -149,8 +149,10 @@ struct OutcomeSource {
 }
 
 pub(crate) struct Economy {
-    vendors: Vec<(NpcId, VendorStock)>,
-    loot: Vec<(CreatureTemplateId, LootTable)>,
+    /// Every vendor's stock, in file order.
+    pub(crate) vendors: Vec<(NpcId, VendorStock)>,
+    /// Every creature's loot table.
+    pub(crate) loot: Vec<(CreatureTemplateId, LootTable)>,
 }
 
 /// What a vendor charges and pays back, and for a settlement trader the item origins its
@@ -538,16 +540,6 @@ pub(crate) fn vendors() -> Vec<(NpcId, VendorStock)> {
 }
 
 impl Economy {
-    /// Every vendor's stock in file order and every creature's loot table, as a zone binds them.
-    pub(crate) fn into_parts(
-        self,
-    ) -> (
-        Vec<(NpcId, VendorStock)>,
-        Vec<(CreatureTemplateId, LootTable)>,
-    ) {
-        (self.vendors, self.loot)
-    }
-
     /// NPC `npc`'s stock, if it is a vendor.
     pub(crate) fn stock(&self, npc: NpcId) -> Option<&VendorStock> {
         self.vendors

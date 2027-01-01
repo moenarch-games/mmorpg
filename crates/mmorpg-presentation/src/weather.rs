@@ -937,7 +937,8 @@ fn on_ground([x, z]: [f32; 2], ground: &dyn Fn(f32, f32) -> f32) -> Option<[f32;
     let [east, west] = [ground(x + r, z), ground(x - r, z)];
     let [south, north] = [ground(x, z + r), ground(x, z - r)];
     let [dx, dz] = [(east - west) / (2. * r), (south - north) / (2. * r)];
-    if !(dx.hypot(dz) < 1.5) {
+    let slope = dx.hypot(dz);
+    if slope.is_nan() || slope >= 1.5 {
         return None;
     }
     // A shear keeps the patch square seen from above and its every point on the slope.
