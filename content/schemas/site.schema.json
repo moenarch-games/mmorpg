@@ -162,6 +162,33 @@
       ],
       "description": "A design note, which loading ignores."
     },
+    "PathRow": {
+      "additionalProperties": false,
+      "properties": {
+        "half_width": {
+          "description": "Half the way's width, centimetres.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "points": {
+          "items": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "half_width",
+        "points"
+      ],
+      "type": "object"
+    },
     "PersonRow": {
       "additionalProperties": false,
       "properties": {
@@ -312,6 +339,12 @@
     },
     "note": {
       "$ref": "#/$defs/Note"
+    },
+    "paths": {
+      "items": {
+        "$ref": "#/$defs/PathRow"
+      },
+      "type": "array"
     },
     "people": {
       "items": {

@@ -10,7 +10,8 @@
 //! - `props`: any asset of `settlement.props` or of the site kits
 //!   ([`settlement_props::parts`]), feet on the ground at its origin or on `floor` centimetres
 //!   above it.
-//! - `clearings`: circles the zone's trunks and boulders keep out of.
+//! - `clearings`: circles the zone's trunks, boulders and undergrowth keep out of.
+//! - `paths`: trodden ways, drawn as the zone's roads are. The ground under them is the zone's.
 //! - `people`: the days of the site's residents ([`mmorpg_core::NpcRoutine`]): the house they
 //!   sleep in, their way there from their post, what they hold at work and their errands.
 //!
@@ -54,6 +55,8 @@ struct Source {
     #[serde(default)]
     clearings: Vec<ClearingRow>,
     #[serde(default)]
+    paths: Vec<PathRow>,
+    #[serde(default)]
     houses: Vec<HouseRow>,
     #[serde(default)]
     closed: Vec<ClosedRow>,
@@ -69,6 +72,15 @@ struct Source {
 struct ClearingRow {
     at: [i32; 2],
     radius: i32,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+struct PathRow {
+    /// Half the way's width, centimetres.
+    half_width: i32,
+    points: Vec<[i32; 2]>,
 }
 
 #[derive(Deserialize)]
@@ -185,8 +197,10 @@ pub struct Chores {
 #[derive(Clone, Debug)]
 pub struct Site {
     pub name: String,
-    /// Circles `(centre, radius)` trunks and boulders keep out of.
+    /// Circles `(centre, radius)` trunks, boulders and undergrowth keep out of.
     pub clearings: Vec<([i32; 2], i32)>,
+    /// Trodden ways `(points, half width)`, for presentation.
+    pub paths: Vec<(Vec<[i32; 2]>, i32)>,
     /// The walk-in houses; each [`Cottage::house`] is its first collider ID.
     pub houses: Vec<Cottage>,
     pub closed: Vec<Closed>,
@@ -421,6 +435,11 @@ impl Source {
                 .clearings
                 .iter()
                 .map(|row| (row.at, row.radius))
+                .collect(),
+            paths: self
+                .paths
+                .iter()
+                .map(|row| (row.points.clone(), row.half_width))
                 .collect(),
             houses,
             closed,

@@ -343,6 +343,13 @@ impl Site {
                 .iter()
                 .map(|npc| [metres(npc.position[0]), metres(npc.position[1]), FROM_NPC]),
         );
+        // The built sites' clearings (#2118).
+        posts.extend(
+            zone.sites()
+                .iter()
+                .flat_map(|site| &site.clearings)
+                .map(|&([x, z], radius)| [metres(x), metres(z), metres(radius)]),
+        );
         let to_metres = |points: &[[i32; 2]]| -> Vec<[f64; 2]> {
             points
                 .iter()

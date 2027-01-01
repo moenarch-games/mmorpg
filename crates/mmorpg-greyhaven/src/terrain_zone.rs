@@ -13,6 +13,7 @@ use mmorpg_core::{Terrain, ZoneContent, ZoneId};
 use crate::greyhaven_vale::{self, crossings};
 use crate::isendale;
 use crate::land::Land;
+use crate::site::Site;
 use crate::terrain_refinement::Refinements;
 
 /// A zone whose ground is a 4 m terrain grid built from its own `content/<zone>/` files.
@@ -74,6 +75,15 @@ impl TerrainZone {
         match self {
             Self::Greyhaven => greyhaven_vale::land(),
             Self::Isendale => isendale::land(),
+        }
+    }
+
+    /// The zone's built sites (#2118); Greyhaven's settlements are its own code's.
+    #[must_use]
+    pub fn sites(self) -> &'static [Site] {
+        match self {
+            Self::Greyhaven => &[],
+            Self::Isendale => isendale::sites(),
         }
     }
 

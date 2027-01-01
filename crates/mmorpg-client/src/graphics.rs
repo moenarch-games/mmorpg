@@ -691,6 +691,17 @@ mod tests {
         zone_id: ZoneId,
         reduced_motion: bool,
     ) -> (WorldScene, Presentation, Instant) {
+        let (scenery, presentation, now) = zone_projection(zone_id, reduced_motion, None);
+        (WorldScene::new(&scenery), presentation, now)
+    }
+
+    /// The zone's first projection for a player at the spawn, or standing at `at` (units, XZ),
+    /// so what lives there is in it.
+    fn zone_projection(
+        zone_id: ZoneId,
+        reduced_motion: bool,
+        at: Option<[i32; 2]>,
+    ) -> (mmorpg_scenery::Scenery, Presentation, Instant) {
         let (content, scenery) = if zone_id == ZoneId::new(1) {
             (greyhaven_vale::content(), greyhaven_vale_scenery())
         } else {
@@ -704,14 +715,19 @@ mod tests {
         let choose = mmorpg_core::ZoneCommand::ChooseClass { class: 0, sex: 1 };
         zone.apply_command(1, 1, choose).unwrap();
         zone.advance_tick().unwrap();
-        let world = WorldScene::new(&scenery);
+        if let Some([x, z]) = at {
+            let mut state = zone.snapshot().unwrap();
+            let feet = scenery.ground_at(x, z);
+            state.players[0].position = mmorpg_core::physics::from_units([x, feet + 90, z]);
+            zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
+        }
         let now = Instant::now();
-        let mut presentation = Presentation::new(1, scenery, content, now).unwrap();
+        let mut presentation = Presentation::new(1, scenery.clone(), content, now).unwrap();
         presentation.set_reduced_motion(reduced_motion);
         presentation
             .push(zone.snapshot_for_player(1).unwrap(), now)
             .unwrap();
-        (world, presentation, now)
+        (scenery, presentation, now)
     }
 
     /// The frame at `now` with the levels of detail and their cross-fades settled at `view`.
@@ -1607,7 +1623,8 @@ mod tests {
     /// Native frames at the browser review shots' named poses (#865): every fixed `eye`/`target`
     /// pose (metres) in `scripts/review-poses.json`, or `MMORPG_REVIEW_POSES`, as `<name>.png` in
     /// `MMORPG_REVIEW_SHOTS`, 1440×900 at the pose's `hour` (#1693) or else the zone's, in the
-    /// manifest's `zone` (Greyhaven's when it names none).
+    /// manifest's `zone` (Greyhaven's when it names none). A pose may name the `viewer`'s place
+    /// (`[x, z]`, metres, #2118), whose units it then shows; else the player stands at the spawn.
     /// Entity-relative and player poses are the browser's alone.
     /// `scripts/smoke-native.py --review-shots DIR` runs it.
     #[test]
@@ -1632,7 +1649,14 @@ mod tests {
             let axis = |index: usize| axes.get(index)?.as_f64().map(|v| v as f32);
             Some([axis(0)?, axis(1)?, axis(2)?])
         };
-        let views: Vec<(String, CameraView, Option<f32>)> = manifest["poses"]
+        // Where a pose's player stands, in units, so the creatures and people there are drawn.
+        let viewer = |value: &serde_json::Value| -> Option<[i32; 2]> {
+            let axes = value.as_array()?;
+            let axis = |index: usize| axes.get(index)?.as_f64().map(|v| (v * 100.) as i32);
+            Some([axis(0)?, axis(1)?])
+        };
+        type Pose = (String, CameraView, Option<f32>, Option<[i32; 2]>);
+        let views: Vec<Pose> = manifest["poses"]
             .as_array()
             .unwrap()
             .iter()
@@ -1641,6 +1665,7 @@ mod tests {
                     pose["name"].as_str()?.to_owned(),
                     debug_view(point(&pose["eye"])?, point(&pose["target"])?),
                     pose["hour"].as_f64().map(|hour| hour as f32),
+                    viewer(&pose["viewer"]),
                 ))
             })
             .collect();
@@ -1654,9 +1679,14 @@ mod tests {
                 .map_or(ZoneId::new(1), ZoneId::new);
             let (world, mut presentation, now) = zone_presentation(zone, true);
             let size = [1440, 900];
-            for (index, (name, view, hour)) in views.into_iter().enumerate() {
+            for (index, (name, view, hour, viewer)) in views.into_iter().enumerate() {
                 let now = now + Duration::from_secs(2 * index as u64);
-                let mut frame = settled_frame(&mut presentation, &world, now, view);
+                let mut frame = if viewer.is_some() {
+                    let (_, mut there, now) = zone_projection(zone, true, viewer);
+                    settled_frame(&mut there, &world, now + Duration::from_secs(1), view)
+                } else {
+                    settled_frame(&mut presentation, &world, now, view)
+                };
                 if let Some(hour) = hour {
                     // The sky, sun and fog at the pose's hour, as `greyhaven_lighting_shots`.
                     frame.lighting.set_hour(hour);

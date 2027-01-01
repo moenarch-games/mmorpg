@@ -1,0 +1,79 @@
+{
+  "note": "Native review poses of Isendale's places (zone 2, #2118), metres in the zone frame, y above Tarnwick's bench; viewer is where the player stands, whose creatures and people are drawn",
+  "zone": 2,
+  "size": [1440, 900],
+  "poses": [
+    {
+      "name": "village",
+      "note": "Over the long hall's roof, looking north-east over Tarnwick's green",
+      "eye": [-192, 13, 372],
+      "target": [-135, 0, 312],
+      "viewer": [-150, 330],
+      "hour": 11
+    },
+    {
+      "name": "green",
+      "note": "A little above eye height on the green's southern side, looking at the houses north of it",
+      "eye": [-170, 2.6, 344],
+      "target": [-132, 1.2, 296],
+      "viewer": [-150, 325],
+      "hour": 11
+    },
+    {
+      "name": "house-interior",
+      "note": "Inside Dagny's cottage, from beside its door",
+      "eye": [-120.2, 2.3, 289.9],
+      "target": [-124, 1.0, 286],
+      "viewer": [-119.2, 290.6],
+      "hour": 11
+    },
+    {
+      "name": "practice-yard",
+      "note": "The practice yard from its open western side",
+      "eye": [-112, 2.4, 313],
+      "target": [-86, 0.4, 299],
+      "viewer": [-104, 306],
+      "hour": 11
+    },
+    {
+      "name": "smithy",
+      "note": "The market and the smithy's open forge from the green",
+      "eye": [-134, 2.6, 336],
+      "target": [-99, 1.0, 362],
+      "viewer": [-125, 340],
+      "hour": 11
+    },
+    {
+      "name": "forest-wolves",
+      "note": "Two tarn wolves in the pines west of the beck",
+      "eye": [68, -10.6, 98],
+      "target": [82, -13.8, 85],
+      "viewer": [62, 106],
+      "hour": 11
+    },
+    {
+      "name": "toll-camp",
+      "note": "The bar on the Tarnwick Track and the camp's palisade, from the track",
+      "eye": [396, 13, 291],
+      "target": [440, 11.5, 318],
+      "viewer": [408, 298],
+      "hour": 11
+    },
+    {
+      "name": "toll-camp-inside",
+      "note": "The camp from its mouth, Skarde Ironhand at its back",
+      "eye": [444, 14.5, 303],
+      "target": [444, 11.8, 333],
+      "viewer": [444, 311],
+      "hour": 17
+    },
+    {
+      "name": "shelf-den",
+      "note": "The den on the West Shelf",
+      "eye": [-874, 39.2, 548],
+      "target": [-880, 36.5, 592],
+      "viewer": [-880, 560],
+      "hour": 11
+    }
+  ]
+}

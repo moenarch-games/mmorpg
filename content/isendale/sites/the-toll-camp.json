@@ -7,6 +7,7 @@
     {"at": [44400, 31800], "radius": 2300},
     {"at": [42400, 29400], "radius": 700}
   ],
+  "paths": [{"half_width": 150, "points": [[44000, 29200], [44300, 30600], [44400, 32600]]}],
   "props": [
     {
       "note": "The bar: two stockade lengths over the track's northern half with a red banner at their end, crates on its southern verge.",

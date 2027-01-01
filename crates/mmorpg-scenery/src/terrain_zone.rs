@@ -62,6 +62,11 @@ pub fn terrain_zone_scenery(land: &'static Land, sites: &[Site], content: &ZoneC
             points: road.points.to_vec(),
             half_width: ROAD_HALF_WIDTH_UNITS,
         })
+        .chain(sites.iter().flat_map(|site| &site.paths).map(|path| Road {
+            name: "footpath",
+            points: path.0.clone(),
+            half_width: path.1,
+        }))
         .collect();
     let water: Vec<Water> = land
         .design
