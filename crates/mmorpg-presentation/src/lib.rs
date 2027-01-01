@@ -70,6 +70,7 @@ pub mod terrain_patch;
 pub mod tiles;
 pub mod units;
 pub mod water;
+pub mod weather;
 pub mod world_dressing;
 
 use std::sync::Arc;
@@ -680,6 +681,12 @@ impl StaticScene {
         terrain::surface(self.terrain.grid(), x, z)
     }
 
+    /// The rendered terrain's surface alone, shared.
+    #[must_use]
+    pub fn land(&self) -> Land {
+        Land(Some(self.terrain.shared_grid()))
+    }
+
     /// Model matrices of the animated parts at a cosmetic clock, one per
     /// [`Self::animated`] entry; without motion every part holds its rest pose.
     #[must_use]
@@ -753,8 +760,6 @@ fn motion(motion: Motion, t: f64, animate: bool) -> Affine {
     }
 }
 
-/// A hash over every draw's identity, placement, material and unique geometry, then the
-/// terrain's near-level inputs ([`tiles::Tiles::hash`]).
 /// `text` with its first `scenery` replaced by `prefix`, in place (#855): as
 /// `text.replacen("scenery", prefix, 1)`, without building a new string for every draw.
 pub(crate) fn reprefix(text: &mut String, prefix: &str) {
@@ -763,6 +768,22 @@ pub(crate) fn reprefix(text: &mut String, prefix: &str) {
     }
 }
 
+/// The rendered terrain's surface ([`StaticScene::land`]); flat at 0 m without one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Land(Option<std::sync::Arc<mmorpg_scenery::TerrainGrid>>);
+
+impl Land {
+    /// Its height at `(x, z)` metres, in metres.
+    #[must_use]
+    pub fn surface_y(&self, x: f64, z: f64) -> f64 {
+        self.0
+            .as_ref()
+            .map_or(0., |grid| terrain::surface(grid, x, z))
+    }
+}
+
+/// A hash over every draw's identity, placement, material and unique geometry, then the
+/// terrain's near-level inputs ([`tiles::Tiles::hash`]).
 fn identity<'a>(draws: impl Iterator<Item = &'a Draw>, terrain: &tiles::Tiles) -> u64 {
     let mut hash = Identity(0xcbf2_9ce4_8422_2325);
     let mut seen = std::collections::BTreeSet::new();

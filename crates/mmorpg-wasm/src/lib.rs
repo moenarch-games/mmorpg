@@ -50,6 +50,7 @@ pub mod static_scene;
 pub mod texts;
 pub mod unit_layout;
 pub mod units;
+pub mod weather;
 pub mod wire;
 pub mod world_map;
 

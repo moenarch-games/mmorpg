@@ -3,7 +3,7 @@
 //! (sun, moon, sky, cascaded shadows, sky ambient light, fog, point lights).
 use super::{
     ClientError,
-    particles::{Effects, STEP_SECONDS},
+    particles::{Effects, STEP_SECONDS, WeatherView},
     shadow,
 };
 use crate::{
@@ -596,8 +596,8 @@ pub fn scene(
         lighting.outpost,
     );
     look.light(&mut light);
-    let mut fog = lighting.fog.clone();
-    look.fog(&mut fog);
+    lighting.weather.light(&mut light, lighting.interior);
+    let fog = distance_fog(lighting, look);
     Scene {
         camera: Camera {
             eye: Vec3::from(view.eye),
@@ -714,6 +714,17 @@ impl Post {
     }
 }
 
+/// The distance fog at the frame's hour in `look` and in its weather (#1306).
+fn distance_fog(
+    lighting: &Lighting,
+    look: &mmorpg_presentation::look::Look,
+) -> mmorpg_presentation::lighting::Fog {
+    let mut fog = lighting.fog.clone();
+    look.fog(&mut fog);
+    lighting.weather.fog(&mut fog);
+    fog
+}
+
 /// render-engine's height fog for one frame seen from `view` (#1713): Greyhaven's authored
 /// ground mist ([`mmorpg_presentation::mist`]) round the camera in the distance fog's colour,
 /// glowing towards the sun; `None` elsewhere, off the world's sky and in other scenes. No
@@ -728,8 +739,7 @@ fn height_fog(
         return None;
     }
     // The look's haze (#1722, #1727): the distance fog's, then the mist's own.
-    let mut fog = lighting.fog.clone();
-    look.fog(&mut fog);
+    let fog = distance_fog(lighting, look);
     let elevation = lighting::sun_elevation(DAY_CYCLE.to_sun(lighting.hour).y);
     let mut mist = mmorpg_presentation::mist::fog_at(
         areas,
@@ -739,6 +749,8 @@ fn height_fog(
         elevation,
     )?;
     look.mist(&mut mist);
+    // No sun reaches the mist under closed clouds.
+    mist.glow[3] *= 1. - lighting.weather.overcast;
     Some(HeightFog {
         color: linear3(mist.color),
         density: 0.,
@@ -847,6 +859,8 @@ pub(super) struct Review {
     /// as before #1759.
     pub life: bool,
     pub life_lit: bool,
+    /// The weather drawn instead of the zone's (#1306), by name.
+    pub weather: Option<&'static str>,
 }
 
 impl Review {
@@ -866,6 +880,7 @@ impl Review {
         taa: None,
         life: true,
         life_lit: true,
+        weather: None,
     };
 }
 
@@ -1579,6 +1594,9 @@ pub(super) struct FrameRenderer {
     training_drawn: Vec<(mmorpg_core::CreatureId, crate::world::NatureDraw)>,
     /// The spells' glowing shapes: one mesh rewritten each frame that has any, and its material.
     glow: Option<(MeshId, MaterialId, MeshData)>,
+    /// The closed sky of a rainy frame ([`Self::push_dome`]) and its directions and triangles.
+    dome: Option<(MeshId, MaterialId)>,
+    dome_shape: Option<(Vec<[f32; 3]>, Vec<u32>)>,
     /// This frame's listed (not retained) instances; the allocation is kept across frames.
     instances: Vec<Instance>,
     /// The last frame's CPU spans and work counts (#692).
@@ -1687,6 +1705,8 @@ impl FrameRenderer {
             nature_scratch: Vec::new(),
             training_drawn: Vec::new(),
             glow: None,
+            dome: None,
+            dome_shape: None,
             instances: Vec::new(),
             #[cfg(test)]
             profile: Default::default(),
@@ -1854,7 +1874,7 @@ impl FrameRenderer {
 
     /// Screenshot-only fast-forward: warm the *real GPU simulation* without redrawing all
     /// Greyhaven scenery hundreds of times on a software Vulkan adapter. The frame's impacts
-    /// burst when it is rendered, not here.
+    /// burst when it is rendered, not here; the weather runs up to the frame's clock (#1306).
     #[cfg(test)]
     pub(super) fn prewarm_particles(
         &mut self,
@@ -1863,24 +1883,32 @@ impl FrameRenderer {
         frame: &WorldFrame,
         steps: u32,
     ) {
-        let _ = self.effects.sync(
-            &mut self.world,
-            &frame.particle_sites,
-            self.ambient_particles,
-            self.ambient_particles && self.phase0 && self.review.life,
-            &[],
-            frame.particle_seconds,
-            frame.particles_animated,
-            frame.eye,
-            frame.lighting.hour,
-        );
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("campfire screenshot warmup"),
-        });
-        for _ in 0..steps {
+        for step in (1..=steps).rev() {
+            let _ = self.effects.sync(
+                &mut self.world,
+                &frame.particle_sites,
+                self.ambient_particles,
+                self.ambient_particles && self.phase0 && self.review.life,
+                &[],
+                frame.particle_seconds - f64::from(step) * f64::from(STEP_SECONDS),
+                frame.particles_animated,
+                frame.eye,
+                frame.lighting.hour,
+                &WeatherView {
+                    weather: &frame.lighting.weather,
+                    target: std::array::from_fn(|axis| {
+                        frame.eye[axis] + [frame.forward[0], 0., frame.forward[1]][axis]
+                    }),
+                    interior: frame.lighting.interior,
+                },
+            );
+            // One submission a step: the bursts of a step are uploaded with it.
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("campfire screenshot warmup"),
+            });
             self.world.step_particles(&mut encoder, STEP_SECONDS, None);
+            queue.submit([encoder.finish()]);
         }
-        queue.submit([encoder.finish()]);
     }
 
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -2055,27 +2083,39 @@ impl FrameRenderer {
         self.nature.restyle(&mut self.world, look);
     }
 
-    /// The day's wind and Greyhaven's grade for one frame's `lighting` (#1705): the
-    /// viewport's wind while the preset moves foliage, the grade blended by the sun's height,
-    /// the forest interior and the cave or building the viewer is in.
+    /// The day's wind and Greyhaven's grade for one frame's `lighting` (#1705), both in its
+    /// weather (#1306): the viewport's wind while the preset moves foliage, the grade blended by
+    /// the sun's height, the forest interior and the cave or building the viewer is in; and the
+    /// clouds that take the sun, which every preset draws: without them it would shine in the rain.
     fn apply_atmosphere(&mut self, lighting: &Lighting) {
         use mmorpg_presentation::{foliage, grading};
         use render_engine::grading::{ColorGrading, ColorGradingGlobal, ColorGradingSection};
-        let wind = (self.phase1 && self.foliage.wind && lighting.sky).then(|| {
-            let w = foliage::wind_at(lighting.hour);
-            render_engine::wind::Wind {
+        let w = lighting.weather.wind(foliage::wind_at(lighting.hour));
+        let clouds = (lighting.weather.clouds(&w)).filter(|_| lighting.sky);
+        self.viewport.set_cloud_shadows(clouds.map(|clouds| {
+            render_engine::cloud_shadows::CloudShadows {
+                coverage: clouds.coverage,
+                shade: clouds.shade,
+                velocity: Vec2::from(clouds.velocity),
+                ..render_engine::cloud_shadows::CloudShadows::default()
+            }
+        }));
+        let wind =
+            (self.phase1 && self.foliage.wind && lighting.sky).then(|| render_engine::wind::Wind {
                 direction: Vec2::from(w.direction),
                 strength: w.strength,
                 gust_strength: w.gust_strength,
                 gust_spacing: w.gust_spacing,
                 gust_speed: w.gust_speed,
-            }
-        });
+            });
         self.viewport.set_wind(wind);
         let grade = (self.phase1 && self.color_grading && lighting.sky).then(|| {
             let elevation = lighting::sun_elevation(DAY_CYCLE.to_sun(lighting.hour).y);
-            self.look
-                .grade(elevation, lighting.forest, lighting.interior)
+            let mut grade = self
+                .look
+                .grade(elevation, lighting.forest, lighting.interior);
+            lighting.weather.grade(&mut grade);
+            grade
         });
         let section = |s: grading::Section| ColorGradingSection {
             saturation: s.saturation,
@@ -2799,6 +2839,57 @@ impl FrameRenderer {
         });
     }
 
+    /// Lists the closed sky of the frame's weather (#1306): an unlit, blended dome round the eye
+    /// in the distance fog's colour, over the atmosphere's blue sky, sun and stars.
+    fn push_dome(&mut self, lighting: &Lighting, view: CameraView) {
+        use mmorpg_presentation::weather::{DOME_METRES, dome_mesh};
+        if !lighting.sky {
+            return;
+        }
+        let Some(dome) = lighting.weather.dome(&distance_fog(lighting, &self.look)) else {
+            return;
+        };
+        let (directions, indices) = self.dome_shape.get_or_insert_with(dome_mesh);
+        // About a point far ahead of the eye, which draws it behind every other blended draw.
+        let eye = Vec3::from(view.eye);
+        let ahead = (Vec3::from(view.target) - eye).normalize_or(Vec3::Z) * 2. * DOME_METRES;
+        let data = MeshData {
+            positions: directions
+                .iter()
+                .map(|&towards| Vec3::from(towards) * DOME_METRES - ahead)
+                .collect(),
+            normals: vec![Vec3::Y; directions.len()],
+            colors: directions
+                .iter()
+                .map(|&towards| {
+                    let [r, g, b, cover] = dome.colour(towards);
+                    linear3([r, g, b]).extend(cover)
+                })
+                .collect(),
+            indices: indices.clone(),
+            ..MeshData::default()
+        };
+        let (mesh, material) = *self.dome.get_or_insert_with(|| {
+            let material = self.world.add_material(&StandardMaterial {
+                unlit: true,
+                double_sided: true,
+                alpha_mode: AlphaMode::Blend,
+                ..StandardMaterial::default()
+            });
+            (self.world.add_mesh(&data), material)
+        });
+        self.world.set_mesh(mesh, &data);
+        self.instances.push(Instance {
+            mesh,
+            material,
+            world_from_local: Mat4::from_translation(eye + ahead),
+            skin: None,
+            shadow: ShadowCasting::NONE,
+            appearance: Appearance::DEFAULT,
+            previous_world_from_local: None,
+        });
+    }
+
     /// Keeps render-engine's grass tiles to the frame's (#1760): adds the ones it lists anew and
     /// removes the ones it no longer lists; draws them in the preset's view, or none for review's
     /// frames without grass (#1719).
@@ -2879,6 +2970,7 @@ impl FrameRenderer {
             self.instances.push(instance);
         }
         self.push_glow(&frame.spells.glow);
+        self.push_dome(&frame.lighting, view);
         self.push_nature(frame);
         self.sync_grass(&frame.grass);
         self.evict();
@@ -2896,6 +2988,11 @@ impl FrameRenderer {
             frame.particles_animated,
             frame.eye,
             frame.lighting.hour,
+            &WeatherView {
+                weather: &frame.lighting.weather,
+                target: view.target,
+                interior: frame.lighting.interior,
+            },
         );
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("presented world"),

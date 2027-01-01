@@ -47,6 +47,7 @@ import { KitPieces } from "./kit-pieces";
 import { presentationAssets } from "./presentation-assets";
 import { RaidSmoke } from "./raid-smoke";
 import { AmbientLife } from "./ambient-life";
+import { WeatherEffects } from "./weather";
 import { type RaidSiteSpots, raidSiteAt } from "./raid-aid";
 import { importedRestClip } from "./wasm-runtime";
 import type { RaidPrepSpots } from "./raid-prep";
@@ -246,6 +247,8 @@ const NO_KICK = [0, 0, 0] as const;
 const DETACHED_SPEED = 6;
 /** What the page's scenery stage lists while the WebGPU world draws (#1382): nothing. */
 const NO_SCENE_FRAME: ReturnType<SceneryFrame["nodes"]> = { nodes: [], instanceBatches: [], visibleBatches: 0, shown: new Uint8Array() };
+/** `weatherAt`'s numbers under a clear sky. */
+const NO_WEATHER = new Float32Array();
 /** How long the WebGPU world may take to upload an entered zone before entry fails: a minute. */
 const GPU_UPLOAD_TIMEOUT_MS = 60_000;
 function appendAll<T>(into: T[], from: readonly T[]): void {
@@ -347,6 +350,10 @@ export class WorldView {
   readonly #raidSmoke = new RaidSmoke();
   /** Fireflies, butterflies, dust and leaves near the camera (#1698), the WebGL 2 page's; the WebGPU world draws its own. */
   readonly #ambientLife = new AmbientLife();
+  /** The zone's rain, storms, fog and closed sky (#1306), the WebGL 2 page's; the WebGPU world draws its own. */
+  readonly #weather = new WeatherEffects();
+  /** Review only (#1306): the weather drawn instead of the zone's, such as `rain.heavy` or `clear`. */
+  #reviewWeather: string | null = null;
   /** Review only (#1698): the sun glow and ambient life are drawn. */
   #renderEffects = true;
   /** Review only (#1705): phase 1's foliage and grade hidden for before shots. */
@@ -621,6 +628,7 @@ export class WorldView {
       fixedRootEntry("world", () => this.#kitPieces),
       fixedRootEntry("world", () => this.#raidSmoke),
       fixedRootEntry("world", () => this.#ambientLife),
+      fixedRootEntry("world", () => this.#weather),
       fixedRootEntry("world", () => this.#raidSigns),
       fixedRootEntry("world", () => this.#hitboxes),
       fixedRootEntry("world", () => this.#sticks),
@@ -1208,6 +1216,7 @@ export class WorldView {
     this.#spells.clear();
     this.#raidSmoke.clear();
     this.#ambientLife.clear();
+    this.#weather.clear();
     this.#raidSigns.clear();
     this.#fighters.update(null, 0, 0, 0);
     this.#clearModels();
@@ -1928,10 +1937,16 @@ export class WorldView {
     frame.environment = environment;
     this.#lastEnvironment = environment;
     // The native client's lights at the same hour (#600): sun or moon, sky light, fog and the scenery's lamps.
+    const interior = Math.max(this.#zone?.scene?.interior([self.x, self.feetY, self.z]) ?? 0, this.#zone?.inn.interior([self.x, self.feetY, self.z]) ?? 0);
+    // The zone's weather by its clock (#1306); a map view stays clear, and reduced motion lets nothing fall.
+    const moment = this.#plan ? NO_WEATHER : wasm.weatherAt(tick, this.#seconds, animate, this.#reviewWeather ?? undefined);
+    this.#weather.update(animate && !this.#plan ? { weather: moment, hour, eye: view.eye, target: view.target, interior, seconds: this.#seconds } : null,
+      deltaSeconds, this.#lighting.quality?.settings.cosmeticParticles ?? 1);
     this.#lighting.apply({
       hour,
       sky: true,
-      interior: Math.max(this.#zone?.scene?.interior([self.x, self.feetY, self.z]) ?? 0, this.#zone?.inn.interior([self.x, self.feetY, self.z]) ?? 0),
+      interior,
+      weather: { moment, sky: this.#weather.sky },
       fog: !this.#plan,
       viewer: this.#arena ? null : [self.x, self.z],
       // Low world detail lights no lamps or fires: each local light is shaded on every lit pixel near it.
@@ -2080,7 +2095,7 @@ export class WorldView {
     // Submitting roots adds them to the renderer's scene, and anything later added under a submitted root is drawn without
     // it; `renderImportedRoots` also draws a whole frame, so it runs only when the set of roots changes, not each time a
     // streamed cell, tile or group joins one (a doubled frame every few metres of walking).
-    const detached = !this.#spells.root.parent || !this.#kitEffects.root.parent || !this.#kitPieces.root.parent || !this.#raidSmoke.root.parent || !this.#ambientLife.root.parent || !this.#raidSigns.root.parent;
+    const detached = !this.#spells.root.parent || !this.#kitEffects.root.parent || !this.#kitPieces.root.parent || !this.#raidSmoke.root.parent || !this.#ambientLife.root.parent || !this.#weather.root.parent || !this.#raidSigns.root.parent;
     if (detached || this.#rootsStale) {
       const ready = this.#preparedRoots(roots);
       if (detached || !sameRoots(ready, this.#submittedRoots)) {
@@ -2444,6 +2459,11 @@ export class WorldView {
         this.#renderEffects = shown;
         this.#lighting.setSunGlow(shown);
         this.#gpu?.setRenderEffects(shown);
+      },
+      /** Review only (#1306): draws this weather at full strength (`rain.light`, `rain.heavy`, `storm`, `fog`, `leaves`, `clear`) on either renderer; null follows the zone. */
+      setWeather: (name: string | null) => {
+        this.#reviewWeather = name;
+        this.#gpu?.setReviewWeather(name);
       },
       /** Review only (#1705): hides or shows the foliage wind and colour grade on either renderer, and on WebGPU the backlit leaves, alpha-to-coverage and kept back faces. */
       setFoliageEffects: (shown: boolean) => {

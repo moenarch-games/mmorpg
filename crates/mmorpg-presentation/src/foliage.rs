@@ -93,7 +93,7 @@ pub struct WindState {
 
 /// Greyhaven's wind at `hour` on the zone's clock: a light westerly that freshens through the
 /// afternoon (strongest about 15:00), drops to near calm before dawn and veers a little with
-/// the day. Greyhaven has no weather yet; when it does, it scales this strength.
+/// the day. The weather adds to it (`weather::Weather::wind`).
 #[must_use]
 pub fn wind_at(hour: f32) -> WindState {
     let day = (f64::from(hour) / 24. * std::f64::consts::TAU) as f32;
