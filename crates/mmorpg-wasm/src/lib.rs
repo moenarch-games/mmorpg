@@ -1578,21 +1578,30 @@ pub fn static_scene_skeleton() -> Vec<u8> {
     static_scene::skeleton()
 }
 
+/// Takes the vertices of the scene [`seed_static_scene`] is about to seed, ahead of the rest: about
+/// half of what the page copies into the module, so each half gets a task of its own (#1919).
+#[wasm_bindgen(js_name = seedStaticSceneVertices)]
+pub fn seed_static_scene_vertices(vertices: Vec<f32>) {
+    static_scene::hold_vertices(vertices);
+}
+
 /// Reuses the static scene another instance of this module derived (#855): its
-/// [`static_scene_skeleton`], its [`static_scene_layout`] and its buffers, so this instance
-/// builds only the terrain tiles. False, nothing seeded, for another content revision's, a
-/// layout that is not UTF-8, or once the scene was built.
+/// [`static_scene_skeleton`], its [`static_scene_layout`] and its buffers, the vertices as
+/// [`seed_static_scene_vertices`] took them, so this instance builds only the terrain tiles.
+/// False, nothing seeded, without those vertices, for another content revision's, a layout that
+/// is not UTF-8, or once the scene was built.
 #[wasm_bindgen(js_name = seedStaticScene)]
 #[must_use]
 pub fn seed_static_scene(
     skeleton: Vec<u8>,
     layout: Vec<u8>,
-    vertices: Vec<f32>,
     indices: Vec<u32>,
     models: Vec<f32>,
 ) -> bool {
-    String::from_utf8(layout)
-        .is_ok_and(|layout| static_scene::seed(skeleton, (layout, vertices, indices, models)))
+    let vertices = static_scene::held_vertices();
+    !vertices.is_empty()
+        && String::from_utf8(layout)
+            .is_ok_and(|layout| static_scene::seed(skeleton, (layout, vertices, indices, models)))
 }
 
 /// The hosted static scene's prefix (`StaticScene::prefix`), which [`seed_terrain_far_levels`]

@@ -28,6 +28,8 @@ import { loadGraph, type ProgramInfo } from "./load-graph/load-graph";
 import { LoadOverlay, saveLoadReport } from "./load-graph/load-overlay";
 import type { LocalWorld } from "./world/local-world";
 import { LocalCharacters, VisitStorage } from "./world/local-characters";
+import { startGpu } from "./world/gpu-start";
+import { nextTask } from "./world/paced-links";
 import { actionLabOptions, createScenarioWorld, importedRestClip, labExperiments, loadLocalWorld, prewarmLocalZone, presentZone, stopWorldBuildWorker, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
 import { startZones, usePickerBindings } from "./world/character-picker";
 import { chosenStartZone, DEFAULT_ZONE, pageAddress, type StartZone } from "./world/start-zone";
@@ -1776,7 +1778,13 @@ graphics = new GraphicsSession({
 }, window.location.search);
 void graphics.started.then(async () => {
   loadGraph.setClient(selectionGpu() ? "webgpu" : "webgl2");
-  if (!selectionGpu()) { await ensureWorldView(); enableWebGl(); }
+  if (!selectionGpu()) {
+    // The page's code downloads while the GPU process starts and makes the context (`startGpu`, #1919).
+    await Promise.all([ensureWorldView(), startGpu(canvas)]);
+    await nextTask();
+    enableWebGl();
+    await nextTask();
+  }
   else if (appliedPreferences) applyPreferences(appliedPreferences);
   applySuggestedQuality();
   return loadPageWorld();

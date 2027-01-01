@@ -933,3 +933,16 @@ all long tasks to the prepared picker 1457–1638 ms before (median 1587), 1089�
 of seven had none after. In a trace the longest left is the physics grid's preparation, 96 ms in one piece. Entering the
 world did not change (five entries each, longest 64–124 ms before, 64–99 ms after). Polling `loadingReport()` costs about
 106 ms once its log has grown, so a measurement waits for the `vale:prebuild-prepared` mark instead.
+
+A first visit no longer waits on the page's thread for the browser's GPU process. A synchronous WebGL call
+(`getContext`, the first `getExtension` of each kind) returns only when that process is through with its work, which on
+its cold start took 168–219 ms in one task. `startGpu` (`web/src/world/gpu-start.ts`) lets a worker ask for the browser's
+first context, then asks for the page's context and its extensions, each after a fence has shown the process idle. The
+static scene's vertices are copied into the module in a task of their own, each dressing file is seeded in its own, no
+physics prewarm call follows one that took over 10 ms, and the prewarm compiles the command encoder before the first
+world frame needs it. Four fresh browsers with each page in turn, before the GPU start and the single extensions were
+added (immediate entry, WebGL 2, GPU compositing, load under 5): 3–4 tasks over 100 ms on a first visit before, 0–2
+after; on the reload 0–1 before, none after (longest 95–199 ms before, 81–89 ms after); the character shows on a first
+visit after 2417–2544 ms before and 2112–2329 ms after. With the GPU start, measured only on a loaded machine, every
+first visit before had the 168–219 ms task and none after. What is left over 100 ms on some first visits is the join's
+first hidden frame, the first world frame and the physics grid's preparation.
