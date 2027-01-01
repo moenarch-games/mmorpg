@@ -901,3 +901,11 @@ two over 100 ms were each page's first entry. All long tasks of an entry togethe
 Enter World before the prebuild is done still loads the kit late. From the reload to a prepared picker nothing changed
 (seven each: longest 215–227 and 222–234 ms, five to seven tasks over 100 ms), and that is where most tasks over
 100 ms are left.
+
+The ambient animals and the batched kits (`KitModules`, `WalkInBuildings`) are built in pieces (`taskPacer`,
+`BatchedRoots.inPieces`): a clone or a batch at a time, going on in a new task once 25 ms are spent. A shadow batch takes
+a shape's plain float positions and its indices as they are instead of reading each through its accessor. Long tasks from
+a reload to the prepared picker, seven reloads of each page in turn (WebGL 2, GPU compositing, load 2–3): all together
+2012–2227 ms before (median 2113), 1815–2191 ms after (median 1913); five to eight over 100 ms before, four to six after.
+In a trace the two took 141 and 136 ms, each in one task, and no longer show among the tasks over 95 ms. The longest,
+218–229 ms before and 222–253 ms after, is the picker's first frame waiting for its programs.
