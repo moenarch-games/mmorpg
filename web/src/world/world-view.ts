@@ -370,6 +370,8 @@ export class WorldView {
   #restClip: (kind: ImportedModelKind) => string = () => { throw new Error("No world is loaded."); };
   /** Whether the player figure's rest clips are known (`prefetchPlayer` or a loaded world), so the stage can draw it (#1331). */
   #figureKnown = false;
+  /** The selection stage's programs were prepared ahead of its figure (`#emptyStage`). */
+  #stagePrepared = false;
   /** Models loaded so far with their clip lengths and motion data, replayed into each new presenter. */
   readonly #loadedModels: ReadyModel[] = [];
   /** The shared unit presenter (#184) of the current viewer. */
@@ -1264,9 +1266,10 @@ export class WorldView {
    * the viewer would enter (class loadout, headwear, hair), through the same imported-model path as
    * the world. No world is needed (#1331: the figure shows before any world loads). Absent before `prefetchPlayer`
    * named the figure, while the model loads or after it failed; the page then keeps its stage veiled (see
-   * `selectionPreviewStatus`). Entering the world drops it like any unit
+   * `selectionPreviewStatus`, `#emptyStage`). Entering the world drops it like any unit
    * no longer projected. Its first frame is prepared with the `stage` nodes (#855: the programs compile in parallel
-   * instead of stalling the page for seconds on its first draw). False while that runs: the caller then draws nothing,
+   * instead of stalling the page for seconds on its first draw). False while that runs, or the veiled stage waits for its
+   * figure: the caller then draws nothing,
    * which would evict what is being prepared.
    */
   selectionPreview(look: ViewerLook, feet: [number, number, number], yaw: number, height: number, seconds: number,
@@ -1276,7 +1279,7 @@ export class WorldView {
     // (#1459): the unit presenter then drops the previous character, and the stage's roots replace whatever a
     // prebuild prepare left in the renderer, instead of the preview camera drawing the world.
     const ready = this.#figureKnown && this.#selectPlayer(look);
-    if (!this.#figureKnown || (!ready && this.#lifecycle.previewReadiness === "new")) { return true; }
+    if (!this.#figureKnown || (!ready && this.#lifecycle.previewReadiness === "new")) { return this.#emptyStage(look, camera, stage); }
     const viewer = { headwear: viewerHeadwear(look), hair: viewerHair(look), face: look.face ?? {}, physique: look.physique ?? null, detail: look.detail ?? null, sex: look.sex };
     // A look still loading keeps the previous one on the stage (#979), but not another body or class's (#1459).
     const who = `${look.sex}|${look.classId ?? ""}`;
@@ -1321,6 +1324,22 @@ export class WorldView {
       });
     }
     return true;
+  }
+
+  /**
+   * Whether to draw the stage before its figure (#1919). The page veils it until then, so its programs are only prepared:
+   * drawn, they linked inside that hidden first frame (215 ms). Until the lighting loaded a draw just clears, and starts
+   * the renderer; a figure that failed for good leaves the stage to be drawn without one.
+   */
+  #emptyStage(look: ViewerLook, camera: RendererCamera, stage: RendererSceneNode[]): boolean {
+    if (!this.#lighting.ready || (this.#figureKnown && this.#models.playerStatus(look.sex) === "failed")) { return true; }
+    if (!this.#stagePrepared) {
+      this.#stagePrepared = true;
+      void this.#renderer.prepare({ camera, nodes: stage }, { roots: [] }).catch((error: unknown) => {
+        console.warn("Preparing the selection stage failed; the preview's own prepare covers it.", error);
+      });
+    }
+    return false;
   }
 
   /**
