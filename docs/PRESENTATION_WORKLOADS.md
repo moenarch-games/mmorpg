@@ -909,3 +909,9 @@ a reload to the prepared picker, seven reloads of each page in turn (WebGL 2, GP
 2012–2227 ms before (median 2113), 1815–2191 ms after (median 1913); five to eight over 100 ms before, four to six after.
 In a trace the two took 141 and 136 ms, each in one task, and no longer show among the tasks over 95 ms. The longest,
 218–229 ms before and 222–253 ms after, is the picker's first frame waiting for its programs.
+
+The selection screen prepares its empty stage instead of drawing it while the veil hides it (`WorldView.#emptyStage`).
+Drawn, its four programs linked inside that first frame, 215 ms of waiting in a trace. Seven reloads of each page in turn
+(WebGL 2, GPU compositing, load 2–3): longest task from a reload to the prepared picker 213–231 ms before (median 224),
+139–146 ms after but for one reload's 247 (median 143); the character shows after 1834–2280 ms before (median 2020) and
+1622–1946 ms after (median 1834).
