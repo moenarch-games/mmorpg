@@ -27,7 +27,7 @@ use std::{
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 
-use crate::host::hosted_content;
+use crate::scenery::home_content;
 use crate::wire::{
     CastState, ChatChannel, ClassId, EmoteName, QuestSheet, StrikeAim, StrikeHeight, WorldCommand,
     ZoneSnapshot, mirror,
@@ -883,7 +883,7 @@ impl MouseOwners {
                 let choices: Vec<&str> = choices.iter().map(String::as_str).collect();
                 pie_menu::Wheel::fixed_for(&choices, &snapshot)
             }
-            WheelKindName::Context => pie_menu::Wheel::context(&snapshot, &hosted_content()),
+            WheelKindName::Context => pie_menu::Wheel::context(&snapshot, &home_content()),
         };
         Ok(self.owners.open_wheel(wheel))
     }
@@ -1135,16 +1135,13 @@ fn quest_views_of(views: Vec<quest::QuestView>) -> Vec<QuestView> {
 #[wasm_bindgen(js_name = questViews, unchecked_return_type = "QuestView[]")]
 pub fn quest_views(sheet: Ts<QuestSheet>) -> Result<JsValue, JsError> {
     let sheet = core::QuestSheet::from(&sheet.to_rust()?);
-    to_js(&quest_views_of(quest::quest_views(
-        &sheet,
-        &hosted_content(),
-    )))
+    to_js(&quest_views_of(quest::quest_views(&sheet, &home_content())))
 }
 
 /// `quest` at `progress`, one count per objective; `null` for an unknown quest.
 #[wasm_bindgen(js_name = questView, unchecked_return_type = "QuestView | null")]
 pub fn quest_view(quest: u32, progress: &[u8]) -> Result<JsValue, JsError> {
-    let content = hosted_content();
+    let content = home_content();
     let view: Option<QuestView> = content
         .quest(core::QuestId::new(quest))
         .map(|record| quest::quest_view(record, progress, &content).into());
@@ -1157,7 +1154,7 @@ pub fn quest_view(quest: u32, progress: &[u8]) -> Result<JsValue, JsError> {
 pub fn evidence_in_reach(sheet: Ts<QuestSheet>, x: i32, y: i32, z: i32) -> Result<u32, JsError> {
     let sheet = core::QuestSheet::from(&sheet.to_rust()?);
     Ok(
-        quest::evidence_in_reach(&hosted_content(), &sheet.entries, [x, y, z])
+        quest::evidence_in_reach(&home_content(), &sheet.entries, [x, y, z])
             .map_or(0, core::EvidenceId::get),
     )
 }
@@ -1187,13 +1184,7 @@ pub fn lift_in_reach(
         })
         .collect();
     Ok(
-        match quest::lift_in_reach(
-            &hosted_content(),
-            &sheet.entries,
-            [x, y, z],
-            carrying,
-            &loads,
-        ) {
+        match quest::lift_in_reach(&home_content(), &sheet.entries, [x, y, z], carrying, &loads) {
             Some(core::ZoneCommand::Lift { source }) => {
                 f64::from(source.map_or(0, core::LoadSpotId::get))
             }
@@ -1208,7 +1199,7 @@ pub fn lift_in_reach(
 #[wasm_bindgen(js_name = questActionAt)]
 pub fn quest_action_at(sheet: Ts<QuestSheet>, npc: u32) -> Result<Option<String>, JsError> {
     let sheet = core::QuestSheet::from(&sheet.to_rust()?);
-    let content = hosted_content();
+    let content = home_content();
     Ok(quest::quest_action_label_at(
         &content,
         &sheet.entries,
@@ -1286,7 +1277,7 @@ impl QuestPins {
     #[wasm_bindgen(unchecked_return_type = "TrackerRow[]")]
     pub fn rows(&self, sheet: Ts<QuestSheet>) -> Result<JsValue, JsError> {
         let sheet = core::QuestSheet::from(&sheet.to_rust()?);
-        let rows: Vec<TrackerRow> = quest::tracker_rows(&sheet, &hosted_content(), &self.pins)
+        let rows: Vec<TrackerRow> = quest::tracker_rows(&sheet, &home_content(), &self.pins)
             .into_iter()
             .map(|row| TrackerRow {
                 text: row.text,
@@ -1340,7 +1331,7 @@ pub fn defence_status(phase: u8, standing: u8, x: Option<i32>, z: Option<i32>) -
     quest::defence_status(
         phase,
         standing,
-        &hosted_content(),
+        &home_content(),
         x.zip(z).map(|(x, z)| [x, z]),
     )
 }
@@ -1357,7 +1348,7 @@ pub struct QuestNpc {
 #[wasm_bindgen(js_name = dialogNpc, unchecked_return_type = "QuestNpc | null")]
 pub fn dialog_npc(snapshot: ProjectionArg) -> Result<JsValue, JsError> {
     let snapshot = core_snapshot(&snapshot)?;
-    let npc = quest::dialog_npc(&snapshot, &hosted_content()).map(|npc| QuestNpc {
+    let npc = quest::dialog_npc(&snapshot, &home_content()).map(|npc| QuestNpc {
         npc: npc.npc.get(),
         in_reach: npc.in_reach,
     });
@@ -1395,7 +1386,7 @@ pub fn dialog_view(
     night: bool,
 ) -> Result<Ts<DialogView>, JsError> {
     let sheet = core::QuestSheet::from(&sheet.to_rust()?);
-    let view = quest::dialog_view(&sheet, &hosted_content(), core::NpcId::new(npc), night);
+    let view = quest::dialog_view(&sheet, &home_content(), core::NpcId::new(npc), night);
     Ok(DialogView {
         greeting: view.greeting,
         offered: view.offered.iter().map(|quest| quest.get()).collect(),
@@ -1421,7 +1412,7 @@ pub struct MechanismInReach {
 /// mechanism within its reach (`mmorpg-client-model`; the zone checks reach again).
 #[wasm_bindgen(js_name = mechanismInReach, unchecked_return_type = "MechanismInReach | null")]
 pub fn mechanism_in_reach(x: i32, y: i32, z: i32) -> Result<JsValue, JsError> {
-    let content = hosted_content();
+    let content = home_content();
     let mechanism =
         quest::mechanism_in_reach(&content, [x, y, z]).map(|mechanism| MechanismInReach {
             id: mechanism.id.get(),
@@ -1439,7 +1430,7 @@ pub fn shrine_status(snapshot: ProjectionArg) -> Result<Vec<String>, JsError> {
         &snapshot.seals,
         &snapshot.wards,
         snapshot.tick,
-        &hosted_content(),
+        &home_content(),
     ))
 }
 
@@ -1543,7 +1534,7 @@ pub fn interact_press(
 ) -> Result<JsValue, JsError> {
     let snapshot = core_snapshot(&snapshot)?;
     let entries = quest_entries(sheet)?;
-    let press = match interaction::press(&snapshot, &hosted_content(), &entries) {
+    let press = match interaction::press(&snapshot, &home_content(), &entries) {
         interaction::Press::Interact(next) => next.into(),
         interaction::Press::SheatheFirst => InteractPress::SheatheFirst {
             text: interaction::SHEATHE_FIRST.to_owned(),
@@ -1562,7 +1553,7 @@ pub fn next_interaction(
 ) -> Result<JsValue, JsError> {
     let snapshot = core_snapshot(&snapshot)?;
     let entries = quest_entries(sheet)?;
-    let next = interaction::next_interaction(&snapshot, &hosted_content(), &entries)
+    let next = interaction::next_interaction(&snapshot, &home_content(), &entries)
         .map_or(InteractPress::Nothing, Into::into);
     to_js(&next)
 }
@@ -1592,7 +1583,7 @@ pub fn interact_prompt(
 ) -> Result<JsValue, JsError> {
     let snapshot = core_snapshot(&snapshot)?;
     let entries = quest_entries(sheet)?;
-    let Some(prompt) = interaction::prompt(&snapshot, &hosted_content(), &entries) else {
+    let Some(prompt) = interaction::prompt(&snapshot, &home_content(), &entries) else {
         return Ok(JsValue::NULL);
     };
     let key = match prompt.key {
@@ -1704,7 +1695,7 @@ pub struct Journal {
 #[must_use]
 pub fn newly_recorded_rares(before: &[u32], after: &[u32]) -> Vec<String> {
     rare_journal::newly_recorded(
-        &hosted_content(),
+        &home_content(),
         &before.iter().copied().collect(),
         &after.iter().copied().collect(),
     )
@@ -1720,7 +1711,7 @@ pub fn exploration_map(
 ) -> Result<JsValue, JsError> {
     let sheet = core::QuestSheet::from(&sheet.to_rust()?);
     let discoveries = discoveries.iter().copied().map(core::AreaId::new).collect();
-    let content = hosted_content();
+    let content = home_content();
     let map = exploration::exploration_map(&content, &discoveries, Some(&sheet));
     let journal = rare_journal::journal(&content, &rares.iter().copied().collect());
     to_js(&ExplorationMap {

@@ -55,12 +55,13 @@ pub mod world_map;
 
 pub use mmorpg_character_wasm::{
     CharacterEntries, appearance_from_save, committed_area, committed_level, committed_physique,
-    creator_model, customize_appearance, customize_physique, face_editor_options, face_look,
-    migrate_saved_look, physique_model, random_appearance,
+    committed_zone, creator_model, customize_appearance, customize_physique, face_editor_options,
+    face_look, migrate_saved_look, physique_model, random_appearance, start_zones,
 };
 use mmorpg_character_wasm::{appearance, character_id, physique, store};
 use mmorpg_characters::LeaseHolder;
 use mmorpg_core::{ClassChoice, PlayerClass, Sex};
+use mmorpg_greyhaven::terrain_zone::TerrainZone;
 use tsify::Tsify as _;
 use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 
@@ -75,16 +76,9 @@ fn start() {
     mmorpg_greyhaven::install();
 }
 
-/// Installs the site's nature dressing before deriving the static scene.
-#[cfg(target_arch = "wasm32")]
-#[wasm_bindgen(js_name = seedNatureDressing)]
-pub fn seed_nature_dressing(bytes: &[u8]) -> Result<(), JsError> {
-    mmorpg_presentation::world_dressing::seed_nature(bytes).map_err(|error| JsError::new(&error))
-}
-
-/// The dressing files of terrain zone `directory` other than Greyhaven (#2102), in the order
-/// [`seed_zone_dressing`] takes them: `content/<directory>/dressing/<file>`. Empty for a zone
-/// without its own dressing.
+/// The dressing files a page fetches for terrain zone `directory` (#2102, #2117), in the order
+/// [`seed_zone_dressing`] takes them: `content/<directory>/dressing/<file>`. Empty for an unknown
+/// zone.
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen(js_name = zoneDressingFiles)]
 #[must_use]
@@ -311,22 +305,25 @@ pub fn clear_arm_pose(
 /// Where and when the selected character's next local entry is expected to start (#855), so the
 /// selection screen can prepare that view before Enter World: `[x, feetY, z, centreY]` in core
 /// units, the facing in radians and the zone tick of its first projection. A character stored in
-/// the local zone enters at its committed location, any other at the first spawn slot; the tick
+/// the start zone `zone` (its ID, #2117) enters at its committed location, any other at that
+/// zone's first spawn slot; the tick
 /// is the saved world's (`checkpoint`), or a fresh zone's (0) without a usable one. Presentation
 /// only: the zone decides where the character enters.
 #[wasm_bindgen(js_name = entryPreview)]
 pub fn entry_preview(
     entries: &CharacterEntries,
     character: &str,
+    zone: u32,
     checkpoint: Option<Vec<u8>>,
 ) -> Result<Vec<f64>, JsError> {
+    let start = start_zone(zone)?;
     let id = character_id(character)?;
     let committed = store(entries)
         .committed(&id)
         .map_err(|error| JsError::new(&error.to_string()))?;
     let stored = committed
         .map(|committed| committed.record.location)
-        .filter(|location| location.zone_id == LOCAL_ZONE_ID);
+        .filter(|location| location.zone_id == start.id());
     let (feet, facing) = match stored {
         Some(location) => {
             let [x, y, z] = location.position;
@@ -335,12 +332,7 @@ pub fn entry_preview(
                 location.facing,
             )
         }
-        None => (
-            mmorpg_greyhaven::greyhaven_vale::SPAWN_GRID
-                .feet(0)
-                .unwrap_or([0, 0, 0]),
-            0,
-        ),
+        None => (start.spawn_grid().feet(0).unwrap_or([0, 0, 0]), 0),
     };
     let tick = checkpoint
         .and_then(|bytes| mmorpg_protocol::decode_upgradable_canonical_snapshot(&bytes).ok())
@@ -356,13 +348,15 @@ pub fn entry_preview(
     ])
 }
 
-/// A read-only preview of the selected local character's entry. Resume a throwaway copy of
-/// the world and admit the saved record there, so the renderer receives the same scoped view
-/// (equipment, look and nearby units included) without taking a lease or writing storage.
+/// A read-only preview of the selected local character's entry into the start zone `zone` (its
+/// ID). Resume a throwaway copy of the world and admit the saved record there, so the renderer
+/// receives the same scoped view (equipment, look and nearby units included) without taking a
+/// lease or writing storage.
 #[wasm_bindgen(js_name = entryProjection)]
 pub fn entry_projection(
     entries: &CharacterEntries,
     character: &str,
+    zone: u32,
     class: u8,
     sex: u8,
     checkpoint: Option<Vec<u8>>,
@@ -376,12 +370,19 @@ pub fn entry_projection(
     let choice = class_choice(class, sex)?;
     let look = entry_look(look.as_deref(), physique_values.as_deref())?;
     host::LocalZoneHost::entry_preview(
+        start_zone(zone)?,
         checkpoint.as_deref(),
         saved.map(|saved| saved.record),
         choice,
         look,
     )
     .map_err(js_error)
+}
+
+/// The start zone that runs as zone `zone`.
+fn start_zone(zone: u32) -> Result<TerrainZone, JsError> {
+    TerrainZone::of_id(mmorpg_core::ZoneId::new(zone))
+        .ok_or_else(|| JsError::new(&format!("no world starts in zone {zone}")))
 }
 
 /// The `combat-sounds` bundle's SoundManifest JSON with mmorpg's cues and distance curve
@@ -471,26 +472,23 @@ pub fn loadout_attachments() -> String {
     serde_json::Value::Object(table).to_string()
 }
 
-/// Per area, the imported unit models its creature spawns use, and `"residents"` where a named
-/// resident (#418) or a humanoid enemy (#39) with an appearance preset stands, as JSON
-/// `[{"area": id, "models": ["Wolf", …]}]` in area order (#240).
+/// Per area of the page's home zone, the imported unit models its creature spawns use, and
+/// `"residents"` where a named resident (#418) or a humanoid enemy (#39) with an appearance
+/// preset stands, as JSON `[{"area": id, "models": ["Wolf", …]}]` in area order (#240).
 #[wasm_bindgen(js_name = regionModels)]
 pub fn region_models() -> String {
-    let content = mmorpg_greyhaven::greyhaven_vale::content();
-    let regions: Vec<_> = mmorpg_presentation::load_graph::region_models(
-        &content,
-        mmorpg_greyhaven::greyhaven_vale::areas(),
-    )
-    .into_iter()
-    .map(|(area, models)| serde_json::json!({ "area": area, "models": models }))
-    .collect();
+    let content = scenery::home_content();
+    let regions: Vec<_> = mmorpg_presentation::load_graph::region_models(&content, content.areas())
+        .into_iter()
+        .map(|(area, models)| serde_json::json!({ "area": area, "models": models }))
+        .collect();
     serde_json::Value::Array(regions).to_string()
 }
 
 thread_local! {
-    /// How far [`LocalZone::prepare_hosted_physics_step`] has prepared the hosted content.
-    static HOSTED_PREWARM: std::cell::RefCell<mmorpg_core::CollisionPrewarm> =
-        std::cell::RefCell::default();
+    /// How far [`LocalZone::prepare_hosted_physics_step`] has prepared each start zone's content.
+    static HOSTED_PREWARM: [std::cell::RefCell<mmorpg_core::CollisionPrewarm>; TerrainZone::ALL.len()] =
+        std::array::from_fn(|_| std::cell::RefCell::default());
 }
 
 /// The local world built a part at a time (#1919, `host::LocalWorldBuild`): the page steps it
@@ -502,17 +500,18 @@ pub struct LocalZoneBuild {
 
 #[wasm_bindgen]
 impl LocalZoneBuild {
-    /// The build of a fresh world like [`LocalZone::new`] whose rolls also derive from
-    /// `world_seed` (#1111), which the page draws for each new world; its checkpoints keep it.
+    /// The build of a fresh world of the start zone `zone` (its ID, #2117) whose rolls also
+    /// derive from `world_seed` (#1111), which the page draws for each new world; its checkpoints
+    /// keep it.
     #[wasm_bindgen(js_name = withWorldSeed)]
-    pub fn with_world_seed(world_seed: u64) -> Result<LocalZoneBuild, JsError> {
+    pub fn with_world_seed(zone: u32, world_seed: u64) -> Result<LocalZoneBuild, JsError> {
         Ok(Self {
-            build: host::LocalWorldBuild::fresh(world_seed).map_err(js_error)?,
+            build: host::LocalWorldBuild::fresh(start_zone(zone)?, world_seed).map_err(js_error)?,
         })
     }
 
-    /// The build of the saved world of [`LocalZone::checkpoint`], resumed at its tick without
-    /// players; throws for bytes of another version or zone.
+    /// The build of the saved world of [`LocalZone::checkpoint`], resumed in its start zone at
+    /// its tick without players; throws for bytes of another version or of a zone no world starts in.
     #[wasm_bindgen(js_name = fromCheckpoint)]
     pub fn from_checkpoint(bytes: &[u8]) -> Result<LocalZoneBuild, JsError> {
         Ok(Self {
@@ -554,14 +553,15 @@ impl LocalZone {
         })
     }
 
-    /// The content revision a fresh zone hosts, without building one and its physics (#855).
+    /// The content revision a fresh world of the page's home zone hosts, without building one and
+    /// its physics (#855).
     #[wasm_bindgen(js_name = hostedContentRevision)]
     #[must_use]
     pub fn hosted_content_revision() -> u64 {
-        host::hosted_content().revision()
+        scenery::home_content().revision()
     }
 
-    /// The hosted content's costly base parts and compiled definitions, for another instance of
+    /// Greyhaven's costly base parts and compiled definitions, for another instance of
     /// this build (#855).
     #[wasm_bindgen(js_name = hostedContentSeed)]
     #[must_use]
@@ -578,16 +578,17 @@ impl LocalZone {
         host::seed_hosted_content(seed)
     }
 
-    /// Prepares the next part of the hosted content's collision (#855, #1919): the terrain's
+    /// Prepares the next part of the home zone's collision (#855, #1919): the terrain's
     /// heightfields first, then about `budget` triangles of its meshes and rocks, so the local
     /// zone joined later admits them rather than preparing them on the way into the world.
     /// Returns whether everything is prepared; call again until it is.
     #[wasm_bindgen(js_name = prepareHostedPhysicsStep)]
     pub fn prepare_hosted_physics_step(budget: u32) -> Result<bool, JsError> {
+        let home = scenery::home_zone();
         HOSTED_PREWARM.with(|prewarm| {
-            prewarm
+            prewarm[home as usize]
                 .borrow_mut()
-                .step(&host::hosted_content(), budget as usize)
+                .step(&home.content(), budget as usize)
                 .map_err(|error| JsError::new(&error.to_string()))
         })
     }
@@ -712,7 +713,8 @@ impl LocalZone {
     }
 
     /// Enters the stored character `character` and returns its player ID.
-    /// The page plays zone 1 at `zone_epoch`, which must exceed the epoch of
+    /// The page holds the character's lease as one holder whatever zone its world starts in, at
+    /// `zone_epoch`, which must exceed the epoch of
     /// any earlier page. A never-stored character is created with its class
     /// ([`PlayerClass::from_code`]) and sex (0 female, 1 male); a stored one keeps its own. A
     /// never-stored character is created with the optional fixed-point
@@ -1247,13 +1249,12 @@ pub fn action_lab_compare(
 }
 
 /// Presents zone `zone` from now on (#145): an online session followed a redirect notice into
-/// it. Every later scenery, static-scene, kit and unit export describes that zone's content,
-/// whose revision this returns. The local zone host is unaffected.
+/// it, or the page's world starts there (#2117). Every later scenery, static-scene, kit and unit
+/// export describes that zone's content, and a start zone becomes the page's home zone, whose
+/// catalog, quests and people it names. Builds nothing. The local zone host is unaffected.
 #[wasm_bindgen(js_name = presentZone)]
-#[must_use]
-pub fn present_zone(zone: u32) -> u64 {
+pub fn present_zone(zone: u32) {
     scenery::present_zone(mmorpg_core::ZoneId::new(zone));
-    scenery::hosted_scenery().content_revision
 }
 
 /// The versioned scenery export of the presented content revision (#1085).
@@ -1329,7 +1330,7 @@ pub fn content_catalog() -> String {
 #[wasm_bindgen(js_name = raidArea)]
 #[must_use]
 pub fn raid_area() -> Vec<i32> {
-    host::hosted_content()
+    scenery::home_content()
         .raids()
         .iter()
         .flat_map(|site| {
@@ -1343,7 +1344,7 @@ pub fn raid_area() -> Vec<i32> {
 #[wasm_bindgen(js_name = gatherNodes)]
 #[must_use]
 pub fn gather_nodes() -> Vec<i32> {
-    host::hosted_content()
+    scenery::home_content()
         .gather_nodes()
         .iter()
         .flat_map(|node| node.at)
@@ -1367,7 +1368,7 @@ pub fn vein_slots() -> Vec<u32> {
 #[wasm_bindgen(js_name = raidPrep)]
 #[must_use]
 pub fn raid_prep() -> Vec<i32> {
-    host::hosted_content()
+    scenery::home_content()
         .raid()
         .map(|site| {
             let mut spots = vec![

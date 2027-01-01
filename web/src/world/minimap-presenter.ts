@@ -3,7 +3,7 @@ import {
   COARSE_MARGIN_METRES, buildMinimapLayers, coarseMinimapFrame, fullMinimapFrame, minimapTerrainSource, paintMinimapImage,
   styleMinimapVectors, vectorsWithin, type MinimapDisturbance, type MinimapExploration, type MinimapImage, type MinimapUnit,
 } from "./minimap";
-import { rasterizeMinimapTerrain, type MinimapLayers, type MinimapRasterRequest, type MinimapRasterResult, type MinimapVectors } from "./minimap-raster";
+import { rasterizeMinimapTerrain, type MinimapFrame, type MinimapLayers, type MinimapRasterRequest, type MinimapRasterResult, type MinimapVectors } from "./minimap-raster";
 import type { Scenery } from "./scenery";
 
 /** The part of a `Worker` the refinement uses. */
@@ -53,7 +53,8 @@ function release(image: MinimapImage | undefined): void {
 /**
  * Chooses the minimap's image without holding up the world (#527): a small map around the player from the first frame,
  * then the whole map from a worker, whose finished bitmap arrives without touching the main thread. Where workers
- * are unavailable or fail, the page builds the whole map from idle time, as it used to.
+ * are unavailable or fail, the page builds the whole map from idle time, as it used to. A zone too large for one image
+ * keeps the small map, re-centred as the player walks (#2117).
  */
 export class MinimapPresenter {
   readonly #display: MinimapDisplay;
@@ -117,11 +118,12 @@ export class MinimapPresenter {
 
   #refine(scenery: Scenery): void {
     if (this.#scenery !== scenery || this.#refined || this.#worker) { return; }
-    const vectors = this.#vectors!;
     const frame = fullMinimapFrame(scenery.minimap);
+    if (!frame) { return; }
+    const vectors = this.#vectors!;
     const worker = this.#platform.createWorker();
     if (!worker) {
-      this.#buildOnPage(scenery);
+      this.#buildOnPage(scenery, frame);
       return;
     }
     this.#worker = worker;
@@ -138,7 +140,7 @@ export class MinimapPresenter {
       worker.terminate();
       if (this.#worker !== worker) { return; }
       this.#worker = null;
-      this.#platform.whenIdle(() => this.#buildOnPage(scenery));
+      this.#platform.whenIdle(() => this.#buildOnPage(scenery, frame));
     };
     const source = minimapTerrainSource(scenery, this.#environment);
     const heights = scenery.terrain.heights.slice();
@@ -146,9 +148,9 @@ export class MinimapPresenter {
     worker.postMessage({ source: { ...source, heights, biomes }, frame, vectors }, [heights.buffer, biomes.buffer]);
   }
 
-  #buildOnPage(scenery: Scenery): void {
+  #buildOnPage(scenery: Scenery, frame: MinimapFrame): void {
     if (this.#scenery === scenery && !this.#refined) {
-      this.#finish(scenery, this.#platform.paint(buildMinimapLayers(scenery, this.#environment, this.#vectors!)));
+      this.#finish(scenery, this.#platform.paint(buildMinimapLayers(scenery, this.#environment, frame, this.#vectors!)));
     }
   }
 

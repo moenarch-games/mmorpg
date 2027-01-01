@@ -379,6 +379,16 @@ pub fn content() -> Arc<ZoneContent> {
     Arc::clone(&CONTENT)
 }
 
+static AREA_DATA: LazyLock<ZoneAreas> =
+    LazyLock::new(|| load_areas(sources::active()).expect("committed Isendale areas are valid"));
+
+/// The zone's named areas, read without building its content: the character picker names where a
+/// character stands before any zone is built (#2117).
+#[must_use]
+pub fn areas() -> &'static ZoneAreas {
+    &AREA_DATA
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

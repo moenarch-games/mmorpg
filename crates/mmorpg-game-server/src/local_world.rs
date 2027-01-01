@@ -1,5 +1,6 @@
 //! Game-owned local world lifecycle. The host holds the save lock until graceful shutdown
 //! has flushed persistence. Clients own no process handle that could end the world on exit.
+use mmorpg_greyhaven::terrain_zone::TerrainZone;
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, OpenOptions},
@@ -97,6 +98,8 @@ impl std::error::Error for StartFailure {}
 pub struct RunningWorld {
     pub port: u16,
     pub status_port: u16,
+    /// The zone it starts in (#2117).
+    zone: u32,
     control: SocketAddr,
     token: String,
     pub certificate: PathBuf,
@@ -143,7 +146,10 @@ impl RunningWorld {
     }
     #[must_use]
     pub fn url(&self) -> String {
-        format!("https://127.0.0.1:{}/game/matches/zone-1", self.port)
+        format!(
+            "https://127.0.0.1:{}/game/matches/zone-{}",
+            self.port, self.zone
+        )
     }
 
     fn request(&self, action: &str) -> Result<()> {
@@ -277,17 +283,18 @@ fn unresponsive(
     .into()
 }
 
-/// Starts the sibling zone-host binary, or reuses the holder of this save's lock.
+/// Starts the sibling zone-host binary on the save `directory`, whose world starts in the zone
+/// `start` (#2117; one save holds one zone's world), or reuses the holder of this save's lock.
 /// Concurrent launchers may spawn contenders, but only the lock winner can read saves
 /// or create a simulation. Failed starts retain logs and never reset a save.
-pub fn start(directory: &Path, executable: &Path) -> Result<RunningWorld> {
+pub fn start(directory: &Path, executable: &Path, start: TerrainZone) -> Result<RunningWorld> {
     let _launcher = lock_launcher(directory)?;
     let file = lock_file(directory)?;
     let mut host = None;
     if file.try_lock().is_ok() {
         // Release before spawning: the child must acquire and retain the lock itself.
         drop(file);
-        host = Some(spawn_host(directory, executable)?);
+        host = Some(spawn_host(directory, executable, start)?);
     }
     let mut attempts = 1;
     let mut deadline = Instant::now() + TIMEOUT;
@@ -313,7 +320,7 @@ pub fn start(directory: &Path, executable: &Path) -> Result<RunningWorld> {
             // A host that lost a port before binding it starts again on fresh ones.
             if status.code() == Some(PORT_CONFLICT_EXIT_CODE) && attempts < PORT_CONFLICT_ATTEMPTS {
                 attempts += 1;
-                *spawned = spawn_host(directory, executable)?;
+                *spawned = spawn_host(directory, executable, start)?;
                 continue;
             }
             let log = directory.join("host.log");
@@ -389,7 +396,7 @@ fn exit_reason(log: &Path, from: u64, status: std::process::ExitStatus) -> Strin
     }
 }
 
-fn spawn_host(directory: &Path, executable: &Path) -> Result<Spawned> {
+fn spawn_host(directory: &Path, executable: &Path, start: TerrainZone) -> Result<Spawned> {
     let log = OpenOptions::new()
         .create(true)
         .append(true)
@@ -416,6 +423,8 @@ fn spawn_host(directory: &Path, executable: &Path) -> Result<Spawned> {
     command
         .arg("--local-world")
         .arg(directory)
+        .arg("--start")
+        .arg(start.directory())
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log);
@@ -544,7 +553,7 @@ pub struct LocalWorldHost {
 
 impl LocalWorldHost {
     /// Acquires exclusive ownership before touching certificate or persistence data.
-    pub fn acquire(directory: &Path) -> Result<Self> {
+    pub fn acquire(directory: &Path, start: TerrainZone) -> Result<Self> {
         let directory = std::path::absolute(directory)?;
         let lock = lock_file(&directory)?;
         lock.try_lock()
@@ -567,12 +576,18 @@ impl LocalWorldHost {
         let world = RunningWorld {
             port,
             status_port,
+            zone: start.id().get(),
             control: listener.local_addr()?,
             token,
             certificate,
             pid: std::process::id(),
         };
-        let managed = crate::hosted_access::ManagedWorld::open(&directory, world.token.as_bytes())?;
+        let mut managed =
+            crate::hosted_access::ManagedWorld::open(&directory, world.token.as_bytes())?;
+        if start != TerrainZone::default() {
+            // Invitations join Greyhaven, zone 1 (#2117).
+            managed.keep_private();
+        }
         fs::write(directory.join("running.json"), serde_json::to_vec(&world)?)?;
         Ok(Self {
             _lock: lock,
@@ -622,6 +637,7 @@ mod tests {
         let world = RunningWorld {
             port: 1,
             status_port: 1,
+            zone: 1,
             control: silent.local_addr().unwrap(),
             token: "t".into(),
             certificate: directory.path().join("certificate.pem"),

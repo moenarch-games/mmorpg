@@ -10,7 +10,7 @@ From **Choose your character**, select **Create character**. Creation is five st
 2. **Body:** Male or Female and the cosmetic body shape (the creator's Body group), the whole figure in view.
 3. **Face:** the Face, Eyes & brows, Nose & mouth and Skin & complexion groups as tabs, the camera eased into a close-up of the bare head.
 4. **Hair:** hairstyle, colour, facial hair and the viewer's head style, framed head and shoulders. The head shows bare so the hair being chosen is never hidden under the class hood; picking a head style shows it over the hair until the next hair choice.
-5. **Name:** a 2–24 character name, a review of the class, body, hair and facial hair and the class's starter equipment (the list the Equipment section shows), then **Create character**.
+5. **Name:** a 2–24 character name, a review of the class, body, hair and facial hair and the class's starter equipment (the list the Equipment section shows), where it starts (**Starts in**: Greyhaven Vale or Isendale, browser only, #2117), then **Create character**.
 
 Body, Face and Hair are optional: **Skip to name** goes straight to the last step with the look as it stands (the class's default look until changed). Every rail step is a way back or forward without losing the draft, and each step opens its own framing, which the stage camera eases into in about a third of a second (at once with reduced motion); the review and the roster frame the whole figure again. After Create, Enter World takes the focus once the zone is ready, so one Enter plays. While a newly chosen part still loads, a small *Fitting the new look…* note shows under the figure; the figure stays in view and no veil covers it.
 
@@ -35,7 +35,7 @@ editable through the same feature selects and save. Unavailable hair/headwear ch
 and disabled. See the [current renderer and clothing capability table](RANGER_ASSETS.md#player-physique-635)
 for supported outfits and the native/online average-body fallback.
 
-Created characters start at level 1 in Greyhaven Outpost. The original Aelric Stormward preview remains a built-in level-18 character. **Enter World** spawns a new level-1 unit in the local WASM zone host and chooses the character's class and sex with `ChooseClass` as its first command, so the zone grants that class's resource and abilities. The preview's level stays presentation.
+Created characters start at level 1 at the start settlement of their zone: Greyhaven Outpost, or Tarnwick in Isendale. The original Aelric Stormward preview remains a built-in level-18 character. **Enter World** spawns a new level-1 unit in the local WASM zone host and chooses the character's class and sex with `ChooseClass` as its first command, so the zone grants that class's resource and abilities. The preview's level stays presentation.
 
 ## Local identity and persistence
 

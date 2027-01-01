@@ -14,7 +14,7 @@ use mmorpg_client::{
     world::WorldScene,
 };
 use mmorpg_core::{PlayerClass, Sex, ZoneId};
-use mmorpg_greyhaven::content_for_zone;
+use mmorpg_greyhaven::{content_for_zone, terrain_zone::TerrainZone};
 use mmorpg_scenery::scenery_for_zone;
 use std::{
     path::PathBuf,
@@ -42,8 +42,9 @@ struct Options {
 
 impl Options {
     fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Self>, ClientError> {
+        let (mut url, mut zone, mut start) = (None, None, None);
         let mut options = Self {
-            url: "https://127.0.0.1:4433/game/matches/zone-1".into(),
+            url: String::new(),
             certificate: None,
             directory: None,
             join_invite: None,
@@ -59,7 +60,7 @@ impl Options {
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--help" | "-h" => return Ok(None),
-                "--url" => options.url = args.next().ok_or("--url needs a value")?,
+                "--url" => url = Some(args.next().ok_or("--url needs a value")?),
                 "--directory" => {
                     options.directory = Some(
                         args.next()
@@ -78,7 +79,18 @@ impl Options {
                         Some(args.next().ok_or("--certificate needs a PEM path")?.into())
                 }
                 "--zone" => {
-                    options.zone_id = ZoneId::new(args.next().ok_or("--zone needs an ID")?.parse()?)
+                    zone = Some(ZoneId::new(
+                        args.next().ok_or("--zone needs an ID")?.parse()?,
+                    ));
+                }
+                "--start" => {
+                    let names = TerrainZone::ALL.map(TerrainZone::directory).join(" or ");
+                    start = Some(
+                        args.next()
+                            .as_deref()
+                            .and_then(TerrainZone::named)
+                            .ok_or_else(|| format!("--start must be {names}"))?,
+                    );
                 }
                 "--smoke" => options.smoke = true,
                 "--autopilot" => options.autopilot = true,
@@ -115,6 +127,17 @@ impl Options {
                 _ => return Err(format!("unknown option {arg}").into()),
             }
         }
+        if start.is_some() && (zone.is_some() || options.directory.is_some()) {
+            return Err(
+                "--start names the zone; do not combine it with --zone or --directory".into(),
+            );
+        }
+        options.zone_id = zone
+            .or(start.map(TerrainZone::id))
+            .unwrap_or(options.zone_id);
+        let start = start.unwrap_or_default().id().get();
+        options.url =
+            url.unwrap_or_else(|| format!("https://127.0.0.1:4433/game/matches/zone-{start}"));
         if !options.url.starts_with("https://") {
             return Err("WebTransport requires an https URL".into());
         }
@@ -147,7 +170,7 @@ fn main() -> Result<(), ClientError> {
     mmorpg_greyhaven::install();
     let Some(mut options) = Options::parse(std::env::args().skip(1))? else {
         println!(
-            "mmorpg-client [--url https://host:4433/game/matches/zone-1] [--zone 1 | --directory https://routes:8443] [--certificate cert.pem] [--join-invite https://moenarch.com/native.html?... ] [--class warden|ranger|arcanist] [--sex female|male] [--character-id ID] [--smoke | --autopilot] [--frames N]\nW/S move, A/D strafe, Space jumps (hold to swim up), Shift dodge-rolls, X swims down; Tab targets the nearest creature, Q swings, hold G (a Warden's directed strike) or Z (shield guard) and move the mouse to aim, 1-8 use the class abilities, Y/U/I/O order a Necromancer's skeletons to attack the target, defend here, follow or retreat, R releases a dead spirit; left click selects, right click cancels a held strike, guard or cast, wheel zooms. E talks to a selected NPC or uses a door in reach, Enter chats, B bags, C character, L quests, M the world map. Escape closes panels, otherwise opens the game menu. --smoke connects, chooses the class and verifies an offscreen GPU frame. --autopilot claims the character in a Seam Test zone (901/902) on trusted-LAN handoff hosts, walks it through the seam and teleports it back by waystone, following each redirect, without a window.\nWithout --certificate, system certificate trust is used. Without --class the window offers character selection (smoke uses a male Warden)."
+            "mmorpg-client [--url https://host:4433/game/matches/zone-1] [--start greyhaven|isendale | --zone 1 | --directory https://routes:8443] [--certificate cert.pem] [--join-invite https://moenarch.com/native.html?... ] [--class warden|ranger|arcanist] [--sex female|male] [--character-id ID] [--smoke | --autopilot] [--frames N]\nW/S move, A/D strafe, Space jumps (hold to swim up), Shift dodge-rolls, X swims down; Tab targets the nearest creature, Q swings, hold G (a Warden's directed strike) or Z (shield guard) and move the mouse to aim, 1-8 use the class abilities, Y/U/I/O order a Necromancer's skeletons to attack the target, defend here, follow or retreat, R releases a dead spirit; left click selects, right click cancels a held strike, guard or cast, wheel zooms. E talks to a selected NPC or uses a door in reach, Enter chats, B bags, C character, L quests, M the world map. Escape closes panels, otherwise opens the game menu. --smoke connects, chooses the class and verifies an offscreen GPU frame. --start names the zone Host World hosts, in a save of its own (greyhaven without it). --autopilot claims the character in a Seam Test zone (901/902) on trusted-LAN handoff hosts, walks it through the seam and teleports it back by waystone, following each redirect, without a window.\nWithout --certificate, system certificate trust is used. Without --class the window offers character selection (smoke uses a male Warden)."
         );
         return Ok(());
     };
@@ -511,6 +534,22 @@ fn own_position(snapshot: &mmorpg_core::ZoneSnapshot) -> Result<[i32; 3], Client
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parsed(args: &[&str]) -> Result<Option<Options>, ClientError> {
+        Options::parse(args.iter().map(|arg| (*arg).to_owned()))
+    }
+
+    #[test]
+    fn start_names_the_zone_host_world_hosts() {
+        let greyhaven = parsed(&[]).unwrap().unwrap();
+        assert_eq!(greyhaven.zone_id, ZoneId::new(1));
+        assert!(greyhaven.url.ends_with("/zone-1"));
+        let isendale = parsed(&["--start", "isendale"]).unwrap().unwrap();
+        assert_eq!(isendale.zone_id, ZoneId::new(2));
+        assert!(isendale.url.ends_with("/zone-2"));
+        assert!(parsed(&["--start", "nowhere"]).is_err());
+        assert!(parsed(&["--start", "isendale", "--zone", "1"]).is_err());
+    }
     #[test]
     fn options_fail_closed_on_unknown_or_invalid_configuration() {
         for args in [

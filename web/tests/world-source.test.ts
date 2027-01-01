@@ -79,7 +79,7 @@ class RecordingZone implements LocalZoneHandle {
 describe("LocalZoneSource", () => {
   test("sends encoded commands with strictly increasing sequences per player", async () => {
     const zone = new RecordingZone();
-    const source = new LocalZoneSource(() => zone, testCharacters());
+    const source = new LocalZoneSource(() => zone, testCharacters(), 1);
     const first = await source.join({ id: "local-2", classId: "arcanist", sex: "female" });
     source.sendCommand({ kind: "move", forward: 1, strafe: -1, facing: 16_384 });
     source.sendCommand({ kind: "jump" });
@@ -98,7 +98,7 @@ describe("LocalZoneSource", () => {
 
   test("runs fixed ticks from a bounded accumulator only while joined", async () => {
     const zone = new RecordingZone();
-    const source = new LocalZoneSource(() => zone, testCharacters());
+    const source = new LocalZoneSource(() => zone, testCharacters(), 1);
     source.advance(1);
     expect(zone.ticks).toBe(0);
     await source.join();
@@ -116,7 +116,7 @@ describe("LocalZoneSource", () => {
       const zone = new RecordingZone();
       if (fault === "corrupt") zone.corruptProjections = true;
       else zone.viewerOverride = 99;
-      const source = new LocalZoneSource(() => zone, testCharacters());
+      const source = new LocalZoneSource(() => zone, testCharacters(), 1);
       await expect(source.join()).rejects.toThrow(message);
       expect(zone.left).toEqual([1]);
       zone.corruptProjections = false;

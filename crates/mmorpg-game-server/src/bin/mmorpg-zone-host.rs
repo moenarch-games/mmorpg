@@ -5,6 +5,7 @@ use mmorpg_game_server::{
     DevelopmentCharacterHostConfig, local_world, party::serve_open_zone_host,
     serve_development_character_host, settings::HostSettings,
 };
+use mmorpg_greyhaven::terrain_zone::TerrainZone;
 use std::env;
 use std::error::Error;
 use std::net::{IpAddr, Ipv4Addr};
@@ -51,14 +52,25 @@ fn main() -> Result<(), Box<dyn Error>> {
         return tokio::runtime::Runtime::new()?.block_on(route_service(settings));
     }
     if !arguments.is_empty() {
-        if arguments.len() != 2 || arguments[0] != "--local-world" {
+        // `--start` names the zone the save's world starts in (#2117).
+        let local_world = match arguments.as_slice() {
+            [flag, directory] if flag == "--local-world" => {
+                Some((directory, TerrainZone::default()))
+            }
+            [flag, directory, start, name] if flag == "--local-world" && start == "--start" => name
+                .to_str()
+                .and_then(TerrainZone::named)
+                .map(|zone| (directory, zone)),
+            _ => None,
+        };
+        let Some((directory, start)) = local_world else {
             return Err(format!(
-                "usage: mmorpg-zone-host [--local-world SAVE_DIRECTORY | --route-service | --version]\n       {WORLD_OWNER_USAGE}\n       {OPERATOR_USAGE}\n       {REPLAY_USAGE}\n       {ACCOUNT_USAGE}\n       {ROUTES_USAGE}"
+                "usage: mmorpg-zone-host [--local-world SAVE_DIRECTORY [--start {}] | --route-service | --version]\n       {WORLD_OWNER_USAGE}\n       {OPERATOR_USAGE}\n       {REPLAY_USAGE}\n       {ACCOUNT_USAGE}\n       {ROUTES_USAGE}",
+                TerrainZone::ALL.map(TerrainZone::directory).join("|")
             )
             .into());
-        }
-        let directory = PathBuf::from(&arguments[1]);
-        let result = local_world_host(directory);
+        };
+        let result = local_world_host(PathBuf::from(directory), start);
         if let Err(error) = &result {
             // Display, not Debug: the launcher shows this run's last `Error:` line (#1600).
             eprintln!("Error: {error}");
@@ -734,13 +746,13 @@ async fn serve_selected_host(
 }
 
 /// Serves the save in `directory` as the client's local world until it is stopped.
-fn local_world_host(directory: PathBuf) -> Result<(), Box<dyn Error>> {
+fn local_world_host(directory: PathBuf, start: TerrainZone) -> Result<(), Box<dyn Error>> {
     // Declare ownership before the runtime: even on failure/panic, runtime teardown
     // joins every writer before the save lock can be released.
-    let mut owner =
-        local_world::LocalWorldHost::acquire(&directory).map_err(|error| error.to_string())?;
+    let mut owner = local_world::LocalWorldHost::acquire(&directory, start)
+        .map_err(|error| error.to_string())?;
     let runtime = tokio::runtime::Runtime::new()?;
-    let result = runtime.block_on(serve_local_world(directory, &mut owner));
+    let result = runtime.block_on(serve_local_world(directory, start, &mut owner));
     drop(runtime);
     drop(owner);
     result
@@ -749,6 +761,7 @@ fn local_world_host(directory: PathBuf) -> Result<(), Box<dyn Error>> {
 /// Local hosting config is deliberately isolated from developer environment overrides.
 async fn serve_local_world(
     directory: PathBuf,
+    start: TerrainZone,
     owner: &mut local_world::LocalWorldHost,
 ) -> Result<(), Box<dyn Error>> {
     let (shutdown_sender, shutdown_receiver) = mpsc::channel(4);
@@ -761,7 +774,7 @@ async fn serve_local_world(
         DevelopmentCharacterHostConfig {
             directory: directory.join("characters"),
             recovery_directory: Some(local_world::recovery_directory(&directory)),
-            zone_ids: vec![ZoneId::new(1)],
+            zone_ids: vec![start.id()],
             reconnect_grace_ticks: defaults.reconnect_grace_ticks,
         },
         MatchHostWebTransportConfig {

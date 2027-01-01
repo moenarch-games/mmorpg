@@ -40,15 +40,19 @@ use strum::VariantArray;
 use mmorpg_core::{
     PLAYER_HALF_EXTENTS_UNITS, StaticCollider, UNITS_PER_METRE, ZoneAreas, ZoneContent, ZoneId,
 };
+use mmorpg_greyhaven::terrain_zone::TerrainZone;
 use mmorpg_greyhaven::{content_for_zone, seam_test};
 use mmorpg_presentation::minimap::{MapBounds, MinimapLayers};
 use mmorpg_scenery::{PropKind, Scenery, SceneryBuild, TerrainGrid, scenery_for_zone};
 use serde::Serialize;
 
 /// The zone the page presents (#145): Greyhaven Vale (zone 1, the local zone host's) until an
-/// online session follows a redirect notice into another zone. Presentation only: the local
-/// zone host never reads it.
+/// online session follows a redirect notice into another zone or the page's world starts in
+/// another (#2117). Presentation only: the local zone host never reads it.
 static PRESENTED_ZONE: AtomicU32 = AtomicU32::new(1);
+
+/// The terrain zone presented last ([`home_zone`]).
+static HOME_ZONE: AtomicU32 = AtomicU32::new(1);
 
 /// The zone the page presents.
 #[must_use]
@@ -59,6 +63,22 @@ pub fn presented_zone() -> ZoneId {
 /// Presents `zone` from now on; every later presentation export describes its content.
 pub fn present_zone(zone: ZoneId) {
     PRESENTED_ZONE.store(zone.get(), Ordering::Relaxed);
+    if TerrainZone::of_id(zone).is_some() {
+        HOME_ZONE.store(zone.get(), Ordering::Relaxed);
+    }
+}
+
+/// The start zone the page's world is in (#2117): the terrain zone it presented last. A visit to
+/// the depths, the combat sandbox or an arena keeps it, as the character does.
+#[must_use]
+pub fn home_zone() -> TerrainZone {
+    TerrainZone::of_id(ZoneId::new(HOME_ZONE.load(Ordering::Relaxed))).unwrap_or_default()
+}
+
+/// The content of [`home_zone`], whose NPCs, quests, areas and creatures the page's panels name.
+#[must_use]
+pub fn home_content() -> Arc<ZoneContent> {
+    home_zone().content()
 }
 
 /// One value per presentable content (Greyhaven Vale, the two Seam Test zones, the depths, the
@@ -158,25 +178,33 @@ pub struct SceneryExport {
     minimap: MinimapExport,
 }
 
+/// The minimap's geometry, with the rectangle of the one image the browser makes of the whole
+/// zone. `min` and `max` are null for a terrain zone too large for one image, whose map stays
+/// the local one round the player (#2117).
 #[derive(Clone, Debug, Serialize)]
 struct MinimapExport {
-    #[serde(flatten)]
-    bounds: MapBounds,
+    min: Option<[f32; 2]>,
+    max: Option<[f32; 2]>,
     #[serde(flatten)]
     layers: MinimapLayers,
 }
 
 impl MinimapExport {
     fn new(scenery: &Scenery) -> Self {
-        // The Vale, the farmland south of it (#424), the highlands north of it (#425)
-        // and the wetlands east of it (#426).
-        let bounds = MapBounds {
-            min: [-212.0, -636.0],
-            max: [636.0, 644.0],
-        };
+        // Greyhaven's Vale, the farmland south of it (#424), the highlands north of it (#425)
+        // and the wetlands east of it (#426); flat zones fit the same rectangle.
+        let image =
+            (scenery.greyhaven() || scenery.terrain_land().is_none()).then_some(MapBounds {
+                min: [-212.0, -636.0],
+                max: [636.0, 644.0],
+            });
         Self {
-            bounds,
-            layers: MinimapLayers::for_image(scenery, bounds),
+            min: image.map(|bounds| bounds.min),
+            max: image.map(|bounds| bounds.max),
+            layers: image.map_or_else(
+                || MinimapLayers::new(scenery),
+                |bounds| MinimapLayers::for_image(scenery, bounds),
+            ),
         }
     }
 }

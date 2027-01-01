@@ -2,10 +2,12 @@
 //! (`content/world/export/world-map.json`, made by `atlas.py map-export`), where a
 //! zone position lies on it, and what lies under a point.
 //!
-//! The atlas uses the zone's own frame: metres, x east, z south (−z north), with
-//! Greyhaven Outpost at the origin. The map places that frame at 0° N 0° E in
-//! WGS84 through inverse Web Mercator, where the scale is 1 to within two parts
-//! per million, so a metre in the zone is a metre on the map.
+//! The atlas is in metres, x east, z south (−z north), as every zone is; a zone's own
+//! (0, 0) lies at its anchor's `origin` in the atlas (`content/world/anchors.json`),
+//! which the export carries, so a zone position becomes an atlas position by adding it
+//! (#2117). The map places the atlas at 0° N 0° E in WGS84 through inverse Web Mercator,
+//! where the scale is 1 to within two parts per million, so a metre in the zone is a
+//! metre on the map.
 use std::sync::OnceLock;
 
 use serde_json::Value;
@@ -72,26 +74,36 @@ pub const PALETTE: Palette = Palette {
 /// `[longitude, latitude]` in degrees.
 pub type LonLat = [f64; 2];
 
-/// Where zone position (`x` east, `z` south, in metres) lies on the map.
+/// Where `zone`'s own (0, 0) lies in atlas metres. A zone the map does not show (a depths
+/// run, the arena) has no place of its own and keeps the atlas origin.
+fn origin(zone: u32) -> [f64; 2] {
+    world_map()
+        .zones
+        .iter()
+        .find(|z| z.zone == zone)
+        .map_or([0.0; 2], |z| z.origin)
+}
+
+/// Where position (`x` east, `z` south, in metres) of `zone` (its ID) lies on the map.
 #[must_use]
-pub fn zone_to_map(x: f64, z: f64) -> LonLat {
+pub fn zone_to_map(zone: u32, x: f64, z: f64) -> LonLat {
+    let [ox, oz] = origin(zone);
     [
-        (x / EARTH_RADIUS).to_degrees(),
-        (2.0 * (-z / EARTH_RADIUS).exp().atan() - std::f64::consts::FRAC_PI_2).to_degrees(),
+        ((x + ox) / EARTH_RADIUS).to_degrees(),
+        (2.0 * (-(z + oz) / EARTH_RADIUS).exp().atan() - std::f64::consts::FRAC_PI_2).to_degrees(),
     ]
 }
 
-/// The zone position (`x`, `z` in metres) at a map point.
+/// The position in `zone` (`x`, `z` in metres) at a map point.
 #[must_use]
-pub fn map_to_zone(point: LonLat) -> (f64, f64) {
+pub fn map_to_zone(zone: u32, point: LonLat) -> (f64, f64) {
     let [lon, lat] = point;
-    (
-        lon.to_radians() * EARTH_RADIUS,
-        -EARTH_RADIUS
-            * (std::f64::consts::FRAC_PI_4 + lat.to_radians() / 2.0)
-                .tan()
-                .ln(),
-    )
+    let [ox, oz] = origin(zone);
+    let z = -EARTH_RADIUS
+        * (std::f64::consts::FRAC_PI_4 + lat.to_radians() / 2.0)
+            .tan()
+            .ln();
+    (lon.to_radians() * EARTH_RADIUS - ox, z - oz)
 }
 
 /// A facing in radians (the zone convention of `mmorpg-core`: 0 faces +z, south, and a
@@ -192,6 +204,10 @@ pub struct Line {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Zone {
     pub name: String,
+    /// The zone's ID in the game.
+    pub zone: u32,
+    /// Where the zone's own (0, 0) lies, in atlas metres.
+    pub origin: [f64; 2],
     pub area: Area,
 }
 
@@ -322,6 +338,11 @@ impl WorldMap {
                 .map(|f| {
                     Ok(Zone {
                         name: text_of(f, "name").unwrap_or_default(),
+                        zone: f["properties"]["zone"]
+                            .as_u64()
+                            .and_then(|zone| u32::try_from(zone).ok())
+                            .ok_or("a zone has no game zone ID")?,
+                        origin: point(&f["properties"]["origin"])?,
                         area: polygon(&f["geometry"])?,
                     })
                 })
@@ -441,14 +462,16 @@ mod tests {
 
     #[test]
     fn a_zone_metre_is_a_map_metre_and_round_trips() {
-        for (x, z) in [(0.0, 0.0), (632.0, -208.0), (-11_000.0, 9_000.0)] {
-            let (bx, bz) = map_to_zone(zone_to_map(x, z));
-            assert!(
-                (bx - x).abs() < 1e-6 && (bz - z).abs() < 1e-6,
-                "{x},{z} came back as {bx},{bz}"
-            );
+        for zone in [1, 2, 900] {
+            for (x, z) in [(0.0, 0.0), (632.0, -208.0), (-11_000.0, 9_000.0)] {
+                let (bx, bz) = map_to_zone(zone, zone_to_map(zone, x, z));
+                assert!(
+                    (bx - x).abs() < 1e-6 && (bz - z).abs() < 1e-6,
+                    "{x},{z} of zone {zone} came back as {bx},{bz}"
+                );
+            }
         }
-        let [_, north] = zone_to_map(0.0, -1000.0);
+        let [_, north] = zone_to_map(1, 0.0, -1000.0);
         assert!(north > 0.0, "−z is north");
     }
 
@@ -456,18 +479,31 @@ mod tests {
     fn the_outpost_lies_in_greyhaven_vale_in_carrowmark_and_the_sea_in_no_region() {
         let map = world_map();
         let here = map
-            .region_at(zone_to_map(0.0, 20.0))
+            .region_at(zone_to_map(1, 0.0, 20.0))
             .expect("the outpost is on land");
         assert_eq!(here.id, "greyhaven");
         assert_eq!(here.name.as_deref(), Some("Greyhaven Vale"));
         assert_eq!(here.kingdom, "Carrowmark");
         assert_eq!(here.zone.as_deref(), Some("Greyhaven Vale"));
-        assert_eq!(map.region_at(zone_to_map(11_900.0, 11_900.0)), None);
+        assert_eq!(map.region_at(zone_to_map(1, 11_900.0, 11_900.0)), None);
         let crown = map
-            .region_at(zone_to_map(-700.0, -3800.0))
+            .region_at(zone_to_map(1, -700.0, -3800.0))
             .expect("Shardfall is on land");
         assert_eq!(crown.kingdom, "The Shattered Crown");
         assert_eq!(crown.zone, None);
+    }
+
+    /// #2117: a zone placed elsewhere in the atlas is drawn there, not over Greyhaven.
+    #[test]
+    fn a_start_position_lies_in_its_own_zone_on_the_map() {
+        let zone_at = |zone, x, z| {
+            world_map()
+                .region_at(zone_to_map(zone, x, z))
+                .and_then(|region| region.zone)
+        };
+        // Tarnwick in Isendale's own frame, and the same numbers read as Greyhaven's.
+        assert_eq!(zone_at(2, -15.0, 33.0).as_deref(), Some("Isendale"));
+        assert_eq!(zone_at(1, -15.0, 33.0).as_deref(), Some("Greyhaven Vale"));
     }
 
     #[test]

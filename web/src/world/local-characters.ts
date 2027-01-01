@@ -9,16 +9,24 @@
  * hands the character back; the next tab's newer epoch then supersedes the
  * lease the old one left behind.
  *
- * The browser also keeps one saved local world (#40, Atlas 3.3.7): the zone's
- * checkpoint without players. A Web Lock keeps it to one tab at a time, so two
- * tabs never advance diverging copies of the same world.
+ * The browser also keeps one saved local world per start zone (#40, #2117,
+ * Atlas 3.3.7): the zone's checkpoint without players. A Web Lock keeps local
+ * play to one tab at a time, so two tabs never advance diverging copies of the
+ * same world.
  */
+
+import { DEFAULT_ZONE } from "./start-zone";
 
 const ENTRY_PREFIX = "mmorpg.character.v1.";
 const EPOCH_KEY = "mmorpg.local-zone-epoch.v1";
 const LOCK_PREFIX = "mmorpg.character.";
 const WORLD_KEY = "mmorpg.local-world.v1";
 const WORLD_LOCK = "mmorpg.local-world";
+
+/** The storage key of the saved world of the start zone `zone`; Greyhaven keeps the key it had before other zones (#2117). */
+function worldKey(zone: number): string {
+  return zone === DEFAULT_ZONE ? WORLD_KEY : `${WORLD_KEY}.zone-${zone}`;
+}
 
 export type EntryStorage = Pick<Storage, "getItem" | "setItem">;
 
@@ -83,14 +91,14 @@ export class LocalCharacters {
     return next;
   }
 
-  /** The saved local world (Atlas 3.3.7: one per browser), if any. */
-  loadWorld(): Uint8Array | undefined {
-    const stored = this.#storage.getItem(WORLD_KEY);
+  /** The saved local world of the start zone `zone` (Atlas 3.3.7: one per browser and zone), if any. */
+  loadWorld(zone: number): Uint8Array | undefined {
+    const stored = this.#storage.getItem(worldKey(zone));
     return stored === null ? undefined : decodeBase64(stored);
   }
 
-  saveWorld(checkpoint: Uint8Array): void {
-    this.#storage.setItem(WORLD_KEY, encodeBase64(checkpoint));
+  saveWorld(zone: number, checkpoint: Uint8Array): void {
+    this.#storage.setItem(worldKey(zone), encodeBase64(checkpoint));
   }
 
   /**

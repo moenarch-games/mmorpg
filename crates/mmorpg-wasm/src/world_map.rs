@@ -13,11 +13,11 @@ pub fn world_map_bundle() -> String {
     model::BUNDLE.to_owned()
 }
 
-/// `[longitude, latitude]` of a zone position in metres (`x` east, `z` south).
+/// `[longitude, latitude]` of a position in `zone` (its ID) in metres (`x` east, `z` south).
 #[wasm_bindgen(js_name = worldMapZoneToMap)]
 #[must_use]
-pub fn world_map_zone_to_map(x: f64, z: f64) -> Vec<f64> {
-    model::zone_to_map(x, z).to_vec()
+pub fn world_map_zone_to_map(zone: u32, x: f64, z: f64) -> Vec<f64> {
+    model::zone_to_map(zone, x, z).to_vec()
 }
 
 /// A facing in radians (0 faces +z, south; a quarter turn +x, east) as a compass bearing.

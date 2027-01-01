@@ -15,8 +15,8 @@ import { DEGREES_PER_METRE, areaPolygon, metresPerPixel, pointMarker, pointStyle
  * through `mmorpg-wasm`, so the native client's map shows the same.
  */
 
-/** Where the local character is: zone metres (x east, z south) and yaw in radians. */
-export type MapSelf = { x: number; z: number; yaw: number };
+/** Where the local character is: its zone (by ID), metres in that zone (x east, z south) and yaw in radians. */
+export type MapSelf = { zone: number; x: number; z: number; yaw: number };
 
 /** The Maps library's own collection type, so its layers take ours unchanged. */
 type Collection = Parameters<typeof GeoJsonLayer>[0]["featureCollection"];
@@ -36,9 +36,9 @@ function worldMapRules(): WorldMapRules & { points: Record<PointKind, PointStyle
   return rules;
 }
 
-/** `[longitude, latitude]` of a zone position in metres. */
-function mapPoint(x: number, z: number): [number, number] {
-  const [lon = 0, lat = 0] = wasm.worldMapZoneToMap(x, z);
+/** Places positions of `zone` (metres) on the map as `[longitude, latitude]`: each zone lies at its own origin in the atlas (#2117). */
+const mapPoint = (zone: number) => (x: number, z: number): [number, number] => {
+  const [lon = 0, lat = 0] = wasm.worldMapZoneToMap(zone, x, z);
   return [lon, lat];
 }
 
@@ -60,10 +60,10 @@ function headingTriangle([lon, lat]: [number, number], bearing: number, size: nu
 }
 
 /** An approximate circle of `radius` metres around a zone point, as a map polygon. */
-function circle(id: string, x: number, z: number, radius: number, properties: Record<string, unknown>): Feature {
+function circle(id: string, place: (x: number, z: number) => [number, number], x: number, z: number, radius: number, properties: Record<string, unknown>): Feature {
   const ring = Array.from({ length: 33 }, (_, i) => {
     const angle = (i / 32) * 2 * Math.PI;
-    return mapPoint(x + radius * Math.cos(angle), z + radius * Math.sin(angle));
+    return place(x + radius * Math.cos(angle), z + radius * Math.sin(angle));
   });
   return { type: "Feature", id, geometry: { type: "Polygon", coordinates: [ring] }, properties };
 }
@@ -73,21 +73,22 @@ function circle(id: string, x: number, z: number, radius: number, properties: Re
  * undiscovered ones dim so the geography stays readable, and the active quests' approximate areas as gold circles
  * (Atlas 5.1.13).
  */
-function explorationLayers(map: ExplorationMap) {
-  const areas = map.areas.map((area) => areaPolygon(`area-${area.id}`, area.rings, mapPoint, { name: area.name, discovered: area.discovered }));
-  const hints = map.hints.map((hint, i) => circle(`hint-${i}`, hint.center[0], hint.center[1], hint.radius, { label: hint.label }));
+function explorationLayers(map: ExplorationMap, zone: number) {
+  const place = mapPoint(zone);
+  const areas = map.areas.map((area) => areaPolygon(`area-${area.id}`, area.rings, place, { name: area.name, discovered: area.discovered }));
+  const hints = map.hints.map((hint, i) => circle(`hint-${i}`, place, hint.center[0], hint.center[1], hint.radius, { label: hint.label }));
   const labels = map.areas.filter((area) => area.discovered).map((area) => {
-    const at = mapPoint(area.centre[0], area.centre[1]);
+    const at = place(area.centre[0], area.centre[1]);
     return { type: "Feature", id: `label-${area.id}`, geometry: { type: "Point", coordinates: at }, properties: { name: area.name } } as Feature;
   });
   return { areas: collection(areas, "area"), hints: collection(hints, "hint"), labels: collection(labels, "label") };
 }
 
 /** The discovered areas' points of interest (#1063), each kind its own shape about 14 px across at `zoom`. */
-function pointLayer(map: ExplorationMap, zoom: number): Collection {
+function pointLayer(map: ExplorationMap, zone: number, zoom: number): Collection {
   const size = 14 * metresPerPixel(zoom);
   return collection(map.points.map((point, i) =>
-    pointMarker(`point-${i}`, point.kind as PointKind, mapPoint(point.at[0], point.at[1]), size, { name: point.name, detail: point.detail })), "point");
+    pointMarker(`point-${i}`, point.kind as PointKind, mapPoint(zone)(point.at[0], point.at[1]), size, { name: point.name, detail: point.detail })), "point");
 }
 
 function regionTooltip(id: unknown) {
@@ -111,12 +112,13 @@ function WorldMapPanel({ self, exploration, onClose }: { self: () => MapSelf | n
   }, [bundle]);
   const [me, setMe] = useState<MapSelf | null>(() => self());
   const [view, setView] = useState<MapViewState>(() => {
-    const at: [number, number] = me ? mapPoint(me.x, me.z) : [0, 0];
+    const at: [number, number] = me ? mapPoint(me.zone)(me.x, me.z) : [0, 0];
     return { center: [at[0], at[1]], zoom: worldMapRules().openZoom };
   });
+  const zone = me?.zone ?? 1;
   const [explored, setExplored] = useState<ExplorationMap | null>(() => exploration());
-  const overlay = useMemo(() => (explored ? explorationLayers(explored) : null), [explored]);
-  const points = useMemo(() => (explored ? pointLayer(explored, view.zoom) : null), [explored, view.zoom]);
+  const overlay = useMemo(() => (explored ? explorationLayers(explored, zone) : null), [explored, zone]);
+  const points = useMemo(() => (explored ? pointLayer(explored, zone, view.zoom) : null), [explored, zone, view.zoom]);
   useEffect(() => {
     const timer = window.setInterval(() => setMe(self()), 200);
     const discoveries = window.setInterval(() => setExplored((last) => { const next = exploration(); return next === last ? last : next; }), 500);
@@ -125,7 +127,7 @@ function WorldMapPanel({ self, exploration, onClose }: { self: () => MapSelf | n
 
   const marker = useMemo(() => {
     if (!me) return null;
-    const at = mapPoint(me.x, me.z);
+    const at = mapPoint(me.zone)(me.x, me.z);
     // about 18 px long at any zoom
     return {
       heading: collection([headingTriangle(at, wasm.worldMapBearing(me.yaw), 18 * metresPerPixel(view.zoom))]),
@@ -208,7 +210,7 @@ function WorldMapPanel({ self, exploration, onClose }: { self: () => MapSelf | n
         (Object.keys(styles) as PointKind[]).map((kind) => h("li", { key: `point-${kind}` },
           h("span", { className: `world-map-swatch world-map-swatch-${kind}`, style: { background: styles[kind].fill } }), styles[kind].label))),
       h("button", { type: "button", className: "world-map-recentre", disabled: !me,
-        onClick: () => { if (me) { const at = mapPoint(me.x, me.z); setView({ ...view, center: [at[0], at[1]] }); } } }, "Centre on me")));
+        onClick: () => { if (me) { const at = mapPoint(me.zone)(me.x, me.z); setView({ ...view, center: [at[0], at[1]] }); } } }, "Centre on me")));
 }
 
 /** Opens and closes the world map in `host`; the map runtime only exists while it is open. */

@@ -25,7 +25,8 @@ pub struct Water {
     pub radii: [f32; 2],
 }
 
-/// Faces projected onto the XZ plane from the same ribbons the game draws.
+/// Running water as triangles in the XZ plane: Greyhaven's from the same ribbons the game draws,
+/// another terrain zone's rivers as bands along their designed courses.
 #[derive(Clone, Debug, Serialize)]
 pub struct Stream {
     pub points: Vec<[f32; 2]>,
@@ -35,12 +36,56 @@ pub struct Stream {
 }
 
 impl Stream {
+    fn new(points: Vec<[f32; 2]>, indices: Vec<u32>) -> Self {
+        let mut min = [f32::INFINITY; 2];
+        let mut max = [f32::NEG_INFINITY; 2];
+        for point in &points {
+            for axis in 0..2 {
+                min[axis] = min[axis].min(point[axis]);
+                max[axis] = max[axis].max(point[axis]);
+            }
+        }
+        Self {
+            points,
+            indices,
+            bounds: [min, max],
+        }
+    }
+
     /// Whether this geometry can reach a map window around `center`.
     #[must_use]
     pub fn near(&self, center: [f32; 2], radius: f32) -> bool {
         let [min, max] = self.bounds;
         (0..2).all(|axis| center[axis] >= min[axis] - radius && center[axis] <= max[axis] + radius)
     }
+}
+
+/// Stations per band of a river: a long river becomes several streams, so a map window skips
+/// the ones it cannot show.
+const BAND_STATIONS: usize = 24;
+
+/// A band `half_width` metres to each side of `line`, in pieces that share their end stations.
+fn bands(line: &[[f32; 2]], half_width: f32) -> Vec<Stream> {
+    let edges: Vec<[[f32; 2]; 2]> = (0..line.len())
+        .map(|i| {
+            let (before, after) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
+            let (dx, dz) = (after[0] - before[0], after[1] - before[1]);
+            let length = dx.hypot(dz).max(1e-6);
+            let [nx, nz] = [-dz / length * half_width, dx / length * half_width];
+            let [x, z] = line[i];
+            [[x + nx, z + nz], [x - nx, z - nz]]
+        })
+        .collect();
+    (0..edges.len().saturating_sub(1))
+        .step_by(BAND_STATIONS)
+        .map(|from| {
+            let piece = &edges[from..(from + BAND_STATIONS + 1).min(edges.len())];
+            let indices = (0..piece.len() as u32 - 1)
+                .flat_map(|row| [0, 1, 2, 2, 1, 3].map(|corner| row * 2 + corner))
+                .collect();
+            Stream::new(piece.as_flattened().to_vec(), indices)
+        })
+        .collect()
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -143,7 +188,16 @@ impl MinimapLayers {
 
 fn streams(scenery: &Scenery) -> Vec<Stream> {
     if !scenery.greyhaven() {
-        return Vec::new();
+        return scenery.terrain_land().map_or_else(Vec::new, |land| {
+            land.design
+                .rivers
+                .iter()
+                .flat_map(|river| {
+                    let line: Vec<_> = river.points.iter().map(|p| p.map(metres)).collect();
+                    bands(&line, metres(river.half_width))
+                })
+                .collect()
+        });
     }
     let grid = scenery.terrain_grid(crate::TERRAIN_STEP_UNITS);
     crate::brook::outpost_water_ribbons(&grid)
@@ -152,25 +206,12 @@ fn streams(scenery: &Scenery) -> Vec<Stream> {
         .map(|(_, geometry, _)| geometry)
         .chain(std::iter::once(crate::brook::cascade()))
         .map(|geometry| {
-            let mut min = [f32::INFINITY; 2];
-            let mut max = [f32::NEG_INFINITY; 2];
             let points = geometry
                 .p
                 .into_iter()
-                .map(|[x, _, z]| {
-                    let point = [x as f32, z as f32];
-                    for axis in 0..2 {
-                        min[axis] = min[axis].min(point[axis]);
-                        max[axis] = max[axis].max(point[axis]);
-                    }
-                    point
-                })
+                .map(|[x, _, z]| [x as f32, z as f32])
                 .collect();
-            Stream {
-                points,
-                indices: geometry.indices,
-                bounds: [min, max],
-            }
+            Stream::new(points, geometry.indices)
         })
         .collect()
 }

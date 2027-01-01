@@ -1,13 +1,15 @@
 import init, * as generated from "../generated/mmorpg-wasm/mmorpg_wasm.js";
-import type { DerivedWorldMessage, DerivedWorldRequest, EntryProjectionRequest } from "./derived-world";
+import type { DerivedWorldMessage, DerivedWorldRequest, EntryProjectionRequest, ZoneToDerive } from "./derived-world";
 import { sceneryExportParts } from "./scenery";
+import { DEFAULT_ZONE } from "./start-zone";
 
 /**
  * Derives the presented world's scenery, static scene and grass away from the page (#855), in this worker's own
  * instance of the same `mmorpg-wasm` build, so every value equals the page's own derivation. The page sends the compiled
- * module first, then what its release-keyed derived-data cache held (terrain grids and the zone content's base parts, or
- * nulls). Answers five times: the zone content's costly base parts and compiled definitions first (`hostedContentSeed`,
- * which the page seeds instead of building them; null when this worker seeded the cached ones too), then the terrain
+ * module first, then the start zone it hosts (#2117) with what its release-keyed derived-data cache held (terrain grids
+ * and the zone content's base parts, or nulls). Answers five times: the zone content's costly base parts and compiled
+ * definitions first (`hostedContentSeed`, which the page seeds instead of building them; null when this worker seeded
+ * the cached ones too and for a zone other than Greyhaven, which has no seed), then the terrain
  * grids and scenery
  * export, then the static scene's layout, buffers and skeleton (with the terrain's overlay weights), then the terrain
  * tiles' far levels (which the page's tiles then skip), then the grass's seed. From when its content is in, it also
@@ -19,13 +21,13 @@ const scope = self as unknown as {
   postMessage(message: DerivedWorldMessage, transfer?: Transferable[]): void;
 };
 
-type Cached = { grids: Uint8Array | null; content: Int32Array | null };
+type Cached = { zone: ZoneToDerive; grids: Uint8Array | null; content: Int32Array | null };
 let supplyCached: (cached: Cached) => void = () => {};
 const cached = new Promise<Cached>((resolve) => { supplyCached = resolve; });
-let supplyNature: (bytes: Uint8Array) => void = () => {};
-const nature = new Promise<Uint8Array>((resolve) => { supplyNature = resolve; });
+let supplyDressing: (files: Uint8Array[]) => void = () => {};
+const dressing = new Promise<Uint8Array[]>((resolve) => { supplyDressing = resolve; });
 /**
- * Settles once the zone content and the nature placements are in (false when the derivation failed before): entry
+ * Settles once the zone content and its dressing are in (false when the derivation failed before): entry
  * projections wait for them, then run between the derivation's later steps, which yield to them (#1919).
  */
 let contentIn: (ready: boolean) => void = () => {};
@@ -37,11 +39,11 @@ scope.onmessage = ({ data }) => {
     return;
   }
   if (data.kind === "cached") {
-    supplyCached({ grids: data.grids, content: data.content });
+    supplyCached({ zone: data.zone, grids: data.grids, content: data.content });
     return;
   }
-  if (data.kind === "nature") {
-    supplyNature(data.bytes);
+  if (data.kind === "dressing") {
+    supplyDressing(data.files);
     return;
   }
   void derive(data.module).catch((error: unknown) => {
@@ -63,7 +65,7 @@ function answerProjection(id: number, request: EntryProjectionRequest | null): v
       write: () => { throw new Error("the entry projection writes nothing"); },
     };
     try {
-      bytes = generated.entryProjection(entries, character, request.classId, request.sex, request.checkpoint, request.look, request.physique);
+      bytes = generated.entryProjection(entries, character, request.zone, request.classId, request.sex, request.checkpoint, request.look, request.physique);
     } catch {
       bytes = null;
     }
@@ -82,15 +84,18 @@ async function derive(module: WebAssembly.Module): Promise<void> {
   if (import.meta.env.DEV) { await (await import("../dev-content")).installEditedContent(generated, true); }
   // The whole derivation's heap in one grow, not thousands (#855).
   generated.reserveDerivationHeap();
-  const { grids, content: cachedContent } = await cached;
+  const { zone: { zone, name }, grids, content: cachedContent } = await cached;
+  generated.presentZone(zone);
   // A cached seed of this release spares the content's costliest build here too; a damaged one is built as before.
-  if (cachedContent && generated.LocalZone.seedHostedContent(cachedContent)) {
+  if (zone !== DEFAULT_ZONE) {
+    scope.postMessage({ kind: "content", seed: null });
+  } else if (cachedContent && generated.LocalZone.seedHostedContent(cachedContent)) {
     scope.postMessage({ kind: "content", seed: null });
   } else {
     const content = generated.LocalZone.hostedContentSeed();
     scope.postMessage({ kind: "content", seed: content }, [content.buffer]);
   }
-  generated.seedNatureDressing(await nature);
+  for (const file of await dressing) { generated.seedZoneDressing(name, file); }
   // Entry projections asked for meanwhile run now, and between the later steps (#1919).
   contentIn(true);
   await yieldToRequests();
