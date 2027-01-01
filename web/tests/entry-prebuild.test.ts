@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { EntryPrebuild, MAX_COMPOSE_ROUNDS, MAX_PREPARES_PER_ENTRY } from "../src/world/entry-prebuild";
-import { FIRST_PART_PIECES, STATIC_PARTS, harness, prebuildThenEnter } from "./support/work/entry-prebuild";
+import { PART_PIECES, STATIC_PARTS, harness, prebuildThenEnter } from "./support/work/entry-prebuild";
 
 // The `entry-prebuild` budget (#855, `.performance/contract.json`): the selection screen builds the static scene once,
 // one part per idle slice, composes and prepares the selected character's entry view, and a world frame after that
@@ -10,7 +10,7 @@ import { FIRST_PART_PIECES, STATIC_PARTS, harness, prebuildThenEnter } from "./s
 test("the contract's scale points: static parts stay constant, prepares and their warm steps follow the entries selected", async () => {
   for (const entries of [1, 2, 3]) {
     expect(await prebuildThenEnter(entries)).toEqual({
-      staticParts: STATIC_PARTS, staticPieces: FIRST_PART_PIECES - 1, prepares: entries, warmSteps: 2 * entries, frameStaticBuilds: 0,
+      staticParts: STATIC_PARTS, staticPieces: PART_PIECES.reduce((sum, pieces) => sum + pieces - 1, 0), prepares: entries, warmSteps: 2 * entries, frameStaticBuilds: 0,
     });
   }
 });
@@ -56,8 +56,8 @@ test("what the prepare compiles besides the view is warmed in slices of its own 
   expect(prebuild.prepared).toBe(true);
 });
 
-test("the first static part's pieces each take a slice of their own and count as one part (#1919)", async () => {
-  const { prebuild, idle, counts } = harness(2, true, 0, 4);
+test("a static part's pieces each take a slice of their own and count as one part (#1919)", async () => {
+  const { prebuild, idle, counts } = harness(2, true, 0, [3, 1, 2]);
   prebuild.request({ at: 1 }, "1", true);
   expect(await idle()).toBe(STATIC_PARTS + 3 + 2 + 1);
   expect(counts).toMatchObject({ parts: STATIC_PARTS, pieces: STATIC_PARTS + 3 });
