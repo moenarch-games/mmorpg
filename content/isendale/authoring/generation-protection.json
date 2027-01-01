@@ -302,7 +302,7 @@
       "note": "the zone's lighting, colour and fog (#2102) read by mmorpg-presentation"
     },
     {
-      "path": "content/isendale/horizon.json",
+      "path": "content/isendale/presentation/horizon.json",
       "role": "presentation",
       "note": "the atlas's far terrain and sea level beyond the zone's ground (atlas.py horizon-export, #2102), drawn by the clients only"
     },

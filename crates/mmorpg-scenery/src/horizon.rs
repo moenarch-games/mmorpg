@@ -1,5 +1,5 @@
 //! A terrain zone's horizon (#2102): the atlas's far terrain round the zone and its sea level,
-//! committed by `atlas.py horizon-export <zone>` as `content/<zone>/horizon.json`. Beyond the
+//! committed by `atlas.py horizon-export <zone>` as `content/<zone>/presentation/horizon.json`. Beyond the
 //! zone's own ground the scenery's relief follows it, so the drawn far terrain is the atlas's
 //! (the firth, the Crown) instead of generic ranges, and clients draw the sea as water at
 //! [`Horizon::sea_level`] where it lies below. Presentation only: it never collides and is not
@@ -60,13 +60,15 @@ impl Horizon {
         })
     }
 
-    /// The horizon terrain zone `zone` is drawn with: its own `content/<zone>/horizon.json`, or
+    /// The horizon terrain zone `zone` is drawn with: its own `content/<zone>/presentation/horizon.json`, or
     /// none (Greyhaven's generic far ring).
     #[must_use]
     pub fn of(zone: TerrainZone) -> Option<&'static Self> {
         static ISENDALE: std::sync::LazyLock<Horizon> = std::sync::LazyLock::new(|| {
-            Horizon::from_json(include_str!("../../../content/isendale/horizon.json"))
-                .expect("Isendale's horizon parses")
+            Horizon::from_json(include_str!(
+                "../../../content/isendale/presentation/horizon.json"
+            ))
+            .expect("Isendale's horizon parses")
         });
         match zone {
             TerrainZone::Isendale => Some(&ISENDALE),

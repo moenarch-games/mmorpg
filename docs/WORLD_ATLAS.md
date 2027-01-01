@@ -256,7 +256,7 @@ outline, lines and frame do not move; only heights do, so the atlas's sea level 
 
 **A zone's horizon (#2102).** `atlas.py horizon-export isendale` writes the atlas elevation over
 the outline and 1.8 km beyond it (the cameras' far plane is 1.4 km) into
-`content/isendale/horizon.json`, on the atlas's 40 m cells, in the zone frame and relief of
+`content/isendale/presentation/horizon.json`, on the atlas's 40 m cells, in the zone frame and relief of
 `region.json`, with the atlas's sea level (`seaLevel`); the atlas's sea lies below it and its land
 above. It is presentation only and is run again whenever the atlas or the anchor changes:
 `mmorpg-scenery`'s far ring follows it beyond the zone's own ground (`Horizon`,

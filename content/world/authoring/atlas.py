@@ -2144,7 +2144,8 @@ def cmd_horizon_export(args) -> int:
             "origin": [int(round((ox - fx) * 100)), int(round((oz - fz) * 100))], "step": g.cell * 100,
             "columns": int(c1 - c0 + 1), "rows": int(r1 - r0 + 1),
             "heights": rel.astype(int).tolist()}
-    path = REPO / "content" / args.zone / "horizon.json"
+    path = REPO / "content" / args.zone / "presentation" / "horizon.json"
+    path.parent.mkdir(exist_ok=True)
     changed = write_json(path, data)
     seas = int((~land).sum())
     print(f"{'wrote' if changed else 'unchanged'}: {path} ({data['columns']} × {data['rows']} heights, "
@@ -2304,7 +2305,7 @@ def main() -> int:
     sub.add_parser("map-export", help="the world map the game clients draw (content/world/export/world-map.json)")
     s = sub.add_parser("zone-export", help="a zone's outline and base terrain (content/<zone>/region.json), once")
     s.add_argument("zone", help="the zone's anchor id, e.g. greyhaven")
-    s = sub.add_parser("horizon-export", help="a zone's far terrain and sea for its horizon (content/<zone>/horizon.json)")
+    s = sub.add_parser("horizon-export", help="a zone's far terrain and sea for its horizon (content/<zone>/presentation/horizon.json)")
     s.add_argument("zone", help="the zone's anchor id, e.g. isendale")
     s = sub.add_parser("gis-export", help="GeoJSON layers and regions.topojson for GIS tools")
     s.add_argument("--out", default=str(OUT / "gis"))

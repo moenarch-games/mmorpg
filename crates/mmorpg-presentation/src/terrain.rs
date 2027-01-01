@@ -740,13 +740,13 @@ mod tests {
         let mut b = Batcher::default();
         let water = build(&mut b, &s, &g);
         let level = metres(s.horizon().expect("a horizon").sea_level);
-        let sea = water.iter().find(|draw| draw.id == "sea").expect("the sea");
+        let draws: std::collections::BTreeMap<_, _> =
+            water.iter().map(|draw| (draw.id.as_str(), draw)).collect();
+        assert_eq!(draws.len(), water.len(), "water draw names must be unique");
+        let sea = draws["sea"];
         assert!(sea.material.water.is_some());
         assert!(sea.geometry.p.iter().all(|p| (p[1] - level).abs() < 1e-9));
-        let tarn = water
-            .iter()
-            .find(|draw| draw.id == "water-0")
-            .expect("Isen Tarn");
+        let tarn = draws["water-0"];
         let far = b.global("far", 0xffffff).indices.len() / 3;
         eprintln!(
             "far ring {far} triangles; sea {} triangles; tarn {} triangles",
