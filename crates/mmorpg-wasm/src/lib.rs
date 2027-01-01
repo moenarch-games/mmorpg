@@ -1543,9 +1543,18 @@ pub fn terrain_grid_cache() -> Vec<u8> {
     scenery::terrain_grid_cache()
 }
 
-/// Builds the presented zone's presentation scenery one step per call (#855): Greyhaven's base
-/// scatter, its hosted content, then its layout, so the page yields between them instead of
-/// building it in one task on first use. True once it is built.
+/// Loads the fight rules the zone content is validated against, which are built on their first
+/// read, so the page gives them a task of their own before [`content_catalog`] builds the content
+/// (#1919).
+#[wasm_bindgen(js_name = loadFightRules)]
+pub fn load_fight_rules() {
+    let _ = mmorpg_core::authoring::authored_fight_rules();
+}
+
+/// Builds the presented zone's presentation scenery one step per call (#855, #1919): the base
+/// zone's content, its ground and dressing, its scatter, the hosted content, then the layout, so
+/// the page yields between them instead of building it in one task on first use. True once it is
+/// built.
 #[wasm_bindgen(js_name = advanceHostedScenery)]
 #[must_use]
 pub fn advance_hosted_scenery() -> bool {

@@ -96,9 +96,12 @@ export async function loadLocalWorld(
   loadGraph.report("derived:content-seed", "warmed");
   seedRenderer(nature, sharedSeed);
   await nextTask();
+  // The fight rules the content is validated against, in a task before it (#1919).
+  generated.loadFightRules();
+  await nextTask();
   generated.catalog();
   await nextTask();
-  // The presentation scenery in steps, a task each (#855): its base scatter, then its layout over the validated content.
+  // The presentation scenery in steps, a task each (#855, #1919): its base zone, its scatter, then its layout over the validated content.
   loadGraph.report("derived:scenery-build", "fetching");
   while (!generated.advanceHostedScenery()) { await nextTask(); }
   loadGraph.report("derived:scenery-build", "warmed");
