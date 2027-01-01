@@ -13,7 +13,7 @@
 //! - **The tracks (#1604).** A humanoid's basic strikes, dodge roll and hit reactions (#1627,
 //!   [`crate::reaction`]), and a beast's hit reactions (#1672), move the whole body through
 //!   their clip, so a single pose cannot follow them: each has a [`HurtTrack`], its
-//!   volumes every [`TRACK_STEP_TICKS`] ticks from the action's first tick, measured from the
+//!   volumes every [`track_step`] ticks from the action's first tick, measured from the
 //!   body the shared presenter draws at that tick of the zone's action (the strike fitted to the
 //!   zone's contact, its recovery, a roll's tumble). [`PoseBlend::along`] blends the two keys
 //!   either side of a tick, so the volumes follow the drawn body tick by tick.
@@ -336,8 +336,10 @@ pub fn loop_seconds(tick: f64, rate: u16, cycle: u32) -> f64 {
 /// Ticks between two keys of `track`: every tick for a hit reaction (#1627) and a creature's
 /// attack (#1692), whose short, quick clip (a beast's thin shins swinging) a blend over several
 /// ticks would trail, for a dodge roll, whose tumble turns the body
-/// over faster than a blend of keys three ticks apart follows, and for a running strike, whose
-/// first ticks blend the drawn body out of the run's stride within three ticks (#1692);
+/// over faster than a blend of keys three ticks apart follows, for a running strike, whose
+/// first ticks blend the drawn body out of the run's stride within three ticks (#1692), and for
+/// the sword's strikes, whose wind-up throws the arm further in three ticks than a blend
+/// follows (moritzbrantner/asset-tooling#1273);
 /// [`TRACK_STEP_TICKS`] for the others.
 #[must_use]
 pub const fn track_step(track: HurtTrack) -> u16 {
@@ -345,6 +347,7 @@ pub const fn track_step(track: HurtTrack) -> u16 {
         HurtTrack::Reaction(..)
         | HurtTrack::Bite(..)
         | HurtTrack::Roll
+        | HurtTrack::Strike(WeaponFamily::Sword, _)
         | HurtTrack::Strike(_, StrikeVariant::Running) => 1,
         _ => TRACK_STEP_TICKS,
     }

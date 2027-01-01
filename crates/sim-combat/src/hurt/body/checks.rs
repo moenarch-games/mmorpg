@@ -43,29 +43,19 @@ const KNOWN: &[(&str, &str, &str)] = &[
     // #1718 makes the humanoid a joint-chain skeleton: its forearm and hand are two thin
     // segments (5 cm) where one fitted capsule held both, so a strike key three ticks from
     // the drawn arm leaves more of them outside the mesh (the strikes' existing exceptions).
-    ("Humanoid holding Mace", "strike-First", "hurt.outside"),
     ("Humanoid holding Staff", "strike-First", "hurt.outside"),
     ("Humanoid holding Spear", "strike-First", "hurt.outside"),
     ("Humanoid holding Spear", "strike-Second", "hurt.outside"),
-    ("Humanoid holding TwoHanded", "strike-First", "hurt.outside"),
     ("Humanoid holding Unarmed", "strike-Finisher", "hurt.outside"),
-    ("Humanoid holding Sword", "strike-First", "hurt.outside"),
-    // The bundles republished on 2026-12-22 put it at 10 cm, 1 cm over (owner decision 2026-12-23).
-    ("Humanoid holding Sword", "strike-First", "hurt.p95"),
-    ("Humanoid holding Sword", "strike-Finisher", "hurt.p95"),
-    ("Humanoid holding Sword", "strike-Finisher", "hurt.outside"),
     ("Humanoid holding Mace", "strike-Second", "hurt.outside"),
     ("Humanoid holding Dagger", "strike-First", "hurt.outside"),
     ("Humanoid holding Dagger", "strike-Second", "hurt.outside"),
     ("Humanoid holding Staff", "strike-Finisher", "hurt.p95"),
     ("Humanoid holding Staff", "strike-Finisher", "hurt.outside"),
     ("Humanoid holding Bow", "strike-Finisher", "hurt.outside"),
-    ("Humanoid holding TwoHanded", "strike-Second", "hurt.outside"),
     ("Humanoid holding TwoHanded", "strike-Finisher", "hurt.outside"),
-    // #1802's arc clips: their wind-ups sit off the zone's frame four ticks before contact, and
-    // B's fast cut leaves the arm's volume outside the forearm a tick after it.
+    // #1802's arc clips: their wind-ups sit off the zone's frame four ticks before contact.
     ("Humanoid holding Sword", "strike-First", "strike"),
-    ("Humanoid holding Sword", "strike-Second", "hurt.outside"),
     ("Humanoid holding Sword", "strike-Second", "strike"),
     ("Rat", "walk", "hurt.outside"),
     ("Rat", "run", "hurt.max"),
