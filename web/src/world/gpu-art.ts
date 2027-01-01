@@ -12,6 +12,9 @@
 export type ArtModule = {
   essentialBundlePaths(): string[];
   provideBundleFile(path: string, bytes: Uint8Array): void;
+  /** The scenery's images: each is handed over with the mip levels the worker made of it. */
+  sceneryTexturePaths(): string[];
+  provideBundleTexture(path: string, bytes: Uint8Array, mips: Uint8Array): void;
   bundleFilesWanted(): boolean;
   wantedBundleFiles(): string[];
   bundleFileUnavailable(path: string): void;
@@ -73,7 +76,10 @@ export class GpuArt {
   readonly #viewer: string[] = [];
   #inFlight = 0;
   #viewerInFlight = 0;
-  convertTexture?: (bytes: Uint8Array, terrain: boolean) => Promise<Uint8Array>;
+  /** Decodes an image off the page's thread, with every mip level or the first; the same bytes where it cannot. */
+  convertTexture?: (bytes: Uint8Array, mips: boolean) => Promise<Uint8Array>;
+  /** Read at the first image asked for: the module lists them from its parsed kits. */
+  #sceneryTextures: ReadonlySet<string> | null = null;
   /** How often each asked file failed: its next wait doubles. */
   readonly #failures = new Map<string, number>();
   #progress: ArtProgress;
@@ -165,9 +171,15 @@ export class GpuArt {
     try {
       const bytes = await this.#fetch(`${this.#base}${path}`);
       const terrain = path.startsWith("scenery/greyhaven.terrain/");
-      const image = !essential && (terrain || path.startsWith("characters/")) && path.endsWith(".ktx2") && this.convertTexture
-        ? await this.convertTexture(bytes, terrain) : bytes;
-      this.#module.provideBundleFile(path, image);
+      const convert = !essential && path.endsWith(".ktx2") ? this.convertTexture : undefined;
+      if (convert && (terrain || path.startsWith("characters/"))) {
+        this.#module.provideBundleFile(path, await convert(bytes, terrain));
+      } else if (convert && (this.#sceneryTextures ??= new Set(this.#module.sceneryTexturePaths())).has(path)) {
+        const mips = await convert(bytes, true);
+        if (mips === bytes) { this.#module.provideBundleFile(path, bytes); } else { this.#module.provideBundleTexture(path, bytes, mips); }
+      } else {
+        this.#module.provideBundleFile(path, bytes);
+      }
       this.#progress.bytes += bytes.byteLength;
       if (!unit) { this.#progress.staticBytes += bytes.byteLength; }
       if (essential) {

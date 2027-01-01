@@ -726,12 +726,13 @@ pub fn placements_of(s: &Scenery, kits: &[Kit]) -> Vec<Placement> {
 #[must_use]
 pub fn ground_details(s: &Scenery, entries: &'static [&'static str]) -> Vec<Placement> {
     let grid = s.terrain_grid(crate::TERRAIN_STEP_UNITS);
+    let roads = mmorpg_scenery::RoadBounds::new(&s.roads);
     placed(s)
         .iter()
         .filter(|p| p.ground_detail && entries.contains(&p.asset.as_str()))
         .filter(|p| {
             let at = [p.position[0], p.position[2]];
-            s.road_distance(at) > 250
+            !roads.within(at, 250)
                 && s.water_distance(at) > 250
                 && s.farmland().iter().all(|field| field.distance(at) > 200)
         })

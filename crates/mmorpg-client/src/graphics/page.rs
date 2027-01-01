@@ -79,9 +79,10 @@ struct Warm {
     scenery: Option<Arc<Scenery>>,
     scenery_build: SceneryBuild,
     builder: mmorpg_presentation::SceneBuild,
-    /// The built scene and then its placed pieces, until the world is made from both.
+    /// The built scene, then its placed pieces and its grass, until the world is made of them.
     built: Option<mmorpg_presentation::StaticScene>,
     placed: Option<crate::world::Placed>,
+    grass: Option<mmorpg_presentation::grass::Grass>,
     projection: Option<ZoneSnapshot>,
     /// How many of the projection's units the presentation has been shown.
     shown: usize,
@@ -531,6 +532,7 @@ impl PageWorld {
             builder: Default::default(),
             built: None,
             placed: None,
+            grass: None,
             projection: Some(projection),
             shown: 0,
             presentation: None,
@@ -556,7 +558,8 @@ impl PageWorld {
             WarmStep::Scenery => "scenery",
             WarmStep::Grid => "terrain grids",
             WarmStep::Scene if !self.scene_seed.is_empty() => "scene seed",
-            WarmStep::Scene if warm.placed.is_some() => "world scene",
+            WarmStep::Scene if warm.grass.is_some() => "world scene",
+            WarmStep::Scene if warm.placed.is_some() => "grass",
             WarmStep::Scene if warm.built.is_some() => "placements",
             WarmStep::Scene => warm.builder.phase(),
             WarmStep::Presentation => "presentation",
@@ -595,10 +598,12 @@ impl PageWorld {
                         warm.built = warm.builder.advance(scenery);
                     } else if warm.placed.is_none() {
                         warm.placed = Some(crate::world::Placed::new(scenery));
-                    } else if let (Some(built), Some(placed)) =
-                        (warm.built.take(), warm.placed.take())
+                    } else if let (Some(built), None) = (&warm.built, &warm.grass) {
+                        warm.grass = Some(mmorpg_presentation::grass::Grass::new(built, scenery));
+                    } else if let (Some(built), Some(placed), Some(grass)) =
+                        (warm.built.take(), warm.placed.take(), warm.grass.take())
                     {
-                        let world = WorldScene::from_static(scenery, built, placed);
+                        let world = WorldScene::from_static(scenery, built, placed, grass);
                         world.set_lod_bias(self.quality.preset.preset().lod_bias);
                         self.scene = Some(Scene {
                             id: warm.zone,
@@ -1005,6 +1010,7 @@ impl App for PageWorld {
         target: &wgpu::TextureView,
         info: &FrameInfo,
     ) {
+        crate::bundled::next_frame();
         if info.resized {
             state.frame.resize([info.width.max(1), info.height.max(1)]);
         }

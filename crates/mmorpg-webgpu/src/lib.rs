@@ -82,11 +82,10 @@ pub fn unit_texture_rgba(bytes: &[u8]) -> Result<Vec<u8>, JsValue> {
         .ok_or_else(|| js_error("invalid unit texture"))
 }
 
-/// Transcode one ground image on the texture worker, including every authored mip level.
-#[wasm_bindgen(js_name = terrainTextureMips)]
-pub fn terrain_texture_mips(bytes: &[u8]) -> Result<Vec<u8>, JsValue> {
-    mmorpg_client::ground::encoded_mips(bytes, None)
-        .ok_or_else(|| js_error("invalid terrain texture"))
+/// Transcode one ground or scenery image on the texture worker, including every authored mip level.
+#[wasm_bindgen(js_name = textureMips)]
+pub fn texture_mips(bytes: &[u8]) -> Result<Vec<u8>, JsValue> {
+    mmorpg_client::ground::encoded_mips(bytes, None).ok_or_else(|| js_error("invalid texture"))
 }
 
 /// The bundle files, as their paths under the site's root, the page hands over before it starts a world (#1470): the static
@@ -104,6 +103,22 @@ pub fn essential_bundle_paths() -> Vec<String> {
 #[wasm_bindgen(js_name = provideBundleFile)]
 pub fn provide_bundle_file(path: &str, bytes: Vec<u8>) {
     bundled::provide(path, bytes);
+}
+
+/// The scenery's image files ([`provide_bundle_texture`]), as paths under the site's root.
+#[wasm_bindgen(js_name = sceneryTexturePaths)]
+#[must_use]
+pub fn scenery_texture_paths() -> Vec<String> {
+    mmorpg_client::nature::site_textures()
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Hands over a fetched scenery image with the mip levels [`texture_mips`] made of it.
+#[wasm_bindgen(js_name = provideBundleTexture)]
+pub fn provide_bundle_texture(path: &str, bytes: Vec<u8>, mips: Vec<u8>) {
+    bundled::provide_texture(path, bytes, mips);
 }
 
 /// Whether [`wanted_bundle_files`] has paths to report: cheap enough to ask many times a

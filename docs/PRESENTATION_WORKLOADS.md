@@ -977,3 +977,10 @@ world frame 2078–2264 ms on a first visit and 1721–1797 ms on a reload befor
 was enabled after 30.9–31.3 and 29.1–30.2 s before, 32.2–33.4 and 28.4–30.6 s after. Tasks over 100 ms remain in both,
 27–34 before and 26–35 after on this loaded machine: textures transcoded whole, the first hidden frame, residents'
 figures.
+
+On WebGPU the scenery's textures (`.ktx2`) are decoded with all their levels by the texture worker, as the ground's
+already were, and handed over with their file (`provideBundleTexture`); the page's thread transcoded them whole before. A
+frame that streams textures in decodes one level of one texture at a time and stops after 8 ms. A figure's body is made
+over several frames: each GLB unpacked, then the parse, then the first merge on it (`bundled::put_off`). The world's grass
+is a task of its own, and the batcher merges its groups in one and makes its instances in the next. Hand holds and roads
+skip what lies outside their bounds before the exact test, with the same results.

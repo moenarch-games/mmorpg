@@ -386,11 +386,13 @@ impl Presentation {
                 if taken {
                     return true;
                 }
-                taken = matches!(
+                let whole = matches!(
                     crate::bundled::attempt(|| unit_body(imported)),
                     (Some(_), true)
                 );
-                !taken
+                // A look whose next piece was put off goes on in the next frame (#1919).
+                taken = whole || crate::bundled::arrivals() != arrived;
+                !whole
             });
             if !taken {
                 self.tried_at = arrived;

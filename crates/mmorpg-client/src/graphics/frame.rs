@@ -1134,6 +1134,9 @@ struct RetainedNature {
     used: usize,
 }
 
+/// How long a frame goes on decoding streamed textures and levels; one already begun ends later.
+const STREAM_SLICE: std::time::Duration = std::time::Duration::from_millis(8);
+
 /// Whether an upload spread over frames has used up this frame's share.
 fn past(deadline: Option<web_time::Instant>) -> bool {
     deadline.is_some_and(|deadline| web_time::Instant::now() >= deadline)
@@ -1306,8 +1309,9 @@ impl NatureGpu {
     }
 
     /// The closest missing entry levels in view. First draw an object's own coarsest level,
-    /// then refine it when its desired level arrives. Only a handful of new requests and one
-    /// decode are allowed per frame, even when the camera travels across the whole zone.
+    /// then refine it when its desired level arrives. Only a handful of new requests are allowed per
+    /// frame, even when the camera travels across the whole zone, and no decode of a texture or a
+    /// level starts after the first [`STREAM_SLICE`] (#1919).
     fn stream(&mut self, world: &mut World, frame: &WorldFrame, entering: bool) -> bool {
         let arrivals = crate::bundled::arrivals();
         let mut candidates = crate::nature::NearestLevels::default();
@@ -1347,11 +1351,25 @@ impl NatureGpu {
                 candidates.consider(key, distance);
             }
         }
+        let slice = Some(web_time::Instant::now() + STREAM_SLICE);
         for key in candidates.keys() {
-            if let Some(parts) = self.decoder.level(key.0, key.1) {
-                for texture in &self.decoder.textures()[self.textures.len()..] {
-                    self.textures.push(world.add_texture(texture));
-                }
+            let mut ahead = self.decoder.texture_ahead(key.0, key.1);
+            while ahead && !past(slice) {
+                ahead = self.decoder.texture_ahead(key.0, key.1);
+            }
+            let parts = if ahead {
+                None
+            } else {
+                self.decoder.level(key.0, key.1)
+            };
+            for texture in &self.decoder.textures()[self.textures.len()..] {
+                self.textures.push(world.add_texture(texture));
+            }
+            // The next frame goes on with this level.
+            if ahead {
+                break;
+            }
+            if let Some(parts) = parts {
                 let training = crate::nature::is_training_part(key.0, key.1);
                 self.streamed.insert(
                     key,
@@ -1371,7 +1389,10 @@ impl NatureGpu {
                             Self::link_to_proxy(world, fine, proxy);
                         }
                     }
-                    break;
+                    if past(slice) {
+                        break;
+                    }
+                    continue;
                 }
                 for (fine, coarse) in [
                     (level.checked_sub(1), Some(level)),
@@ -1384,7 +1405,10 @@ impl NatureGpu {
                         Self::link(world, fine, coarse);
                     }
                 }
-                break;
+                if past(slice) {
+                    break;
+                }
+                continue;
             }
             self.waiting.insert(key, arrivals);
         }

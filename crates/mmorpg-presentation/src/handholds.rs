@@ -271,11 +271,15 @@ fn hit(facets: &[[V; 3]], origin: V, dir: V) -> Option<(V, V)> {
             continue;
         }
         let s: V = std::array::from_fn(|i| origin[i] - p0[i]);
+        // Most facets miss here already.
         let u = dot(s, h) / det;
+        if !(0. ..=1.).contains(&u) {
+            continue;
+        }
         let q = cross(s, e1);
         let v = dot(dir, q) / det;
         let t = dot(e2, q) / det;
-        if u < 0. || v < 0. || u + v > 1. || t <= 0. || best.is_some_and(|(b, _)| b <= t) {
+        if v < 0. || u + v > 1. || t <= 0. || best.is_some_and(|(b, _)| b <= t) {
             continue;
         }
         let mut n = norm(cross(e1, e2));

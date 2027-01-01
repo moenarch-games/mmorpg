@@ -103,6 +103,35 @@ impl Files {
         }
     }
 
+    /// The mip levels the page decoded from the image `path` (`provide_texture`), once; None for
+    /// one the caller decodes itself.
+    #[must_use]
+    pub(crate) fn take_decoded(self, path: &str) -> Option<Vec<u8>> {
+        match self.inner {
+            Inner::Held(_) => {
+                #[cfg(not(mmorpg_provided_bundles))]
+                let _ = path;
+                None
+            }
+            #[cfg(mmorpg_provided_bundles)]
+            Inner::Site(paths) => {
+                let index = paths.binary_search_by(|(name, _)| (*name).cmp(path)).ok()?;
+                site::with(|state| state.decoded.remove(paths[index].1))
+            }
+        }
+    }
+
+    /// The site paths of the bundle's KTX2 images.
+    #[cfg(mmorpg_provided_bundles)]
+    pub(crate) fn site_textures(self) -> Vec<&'static str> {
+        let Inner::Site(paths) = self.inner else {
+            return Vec::new();
+        };
+        (paths.iter().map(|(_, site)| *site))
+            .filter(|site| site.ends_with(".ktx2"))
+            .collect()
+    }
+
     /// Whether the bundle lists the file `path`.
     #[must_use]
     pub fn contains(self, path: &str) -> bool {
@@ -249,6 +278,46 @@ pub fn whole<T>(build: impl FnOnce() -> T) -> Option<T> {
     complete.then_some(value)
 }
 
+/// How long a page's frame goes on with one more large piece of unit art.
+#[cfg(mmorpg_provided_bundles)]
+const PIECE_SLICE: std::time::Duration = std::time::Duration::from_millis(8);
+
+#[cfg(mmorpg_provided_bundles)]
+thread_local! {
+    /// When this frame began its first large piece of unit art ([`put_off`]).
+    static PIECES_BEGAN: Cell<Option<web_time::Instant>> = const { Cell::new(None) };
+}
+
+/// A page's next frame: its first large piece of unit art is not put off.
+#[cfg(mmorpg_provided_bundles)]
+pub fn next_frame() {
+    PIECES_BEGAN.set(None);
+}
+
+/// Whether the next large piece of unit art waits for a later frame, since this one already
+/// spent its slice on others (#1919). The enclosing [`attempt`] has then missed art, and is worth
+/// trying again at once ([`arrivals`]). Never in a build that holds its files.
+#[must_use]
+pub fn put_off() -> bool {
+    #[cfg(mmorpg_provided_bundles)]
+    {
+        let Some(began) = PIECES_BEGAN.get() else {
+            PIECES_BEGAN.set(Some(web_time::Instant::now()));
+            return false;
+        };
+        let late = began.elapsed() >= PIECE_SLICE;
+        if late {
+            missed();
+            site::with(|state| state.put_off += 1);
+        }
+        late
+    }
+    #[cfg(not(mmorpg_provided_bundles))]
+    {
+        false
+    }
+}
+
 /// Whether every bundle file is at hand without asking: a build that holds its files. A page
 /// (and a thread acting as one) receives its optional art piece by piece instead, so it decodes
 /// none of it ahead.
@@ -265,12 +334,13 @@ pub fn holds_all() -> bool {
 }
 
 /// How many files were handed over so far, and how many asked ones the page gave back to be
-/// asked for again: art that missed one is worth trying again only once this moved.
+/// asked for again, and how many pieces were put off ([`put_off`]): art that missed one is worth
+/// trying again only once this moved.
 #[must_use]
 pub fn arrivals() -> usize {
     #[cfg(mmorpg_provided_bundles)]
     {
-        site::with(|state| state.provided.len() + state.given_back)
+        site::with(|state| state.provided.len() + state.given_back + state.put_off)
     }
     #[cfg(not(mmorpg_provided_bundles))]
     {
@@ -426,6 +496,8 @@ mod site {
     pub(super) struct Site {
         /// The files handed over, by site path, for the rest of the page's life.
         pub provided: BTreeMap<&'static str, &'static [u8]>,
+        /// Textures the page decoded beside their files, each until its first reader takes it.
+        pub decoded: BTreeMap<&'static str, Vec<u8>>,
         /// Asked for while absent and not yet reported to the page, in the order asked.
         pub wanted: Vec<&'static str>,
         /// Every absent path asked for and reported or about to be: each is reported once.
@@ -434,6 +506,8 @@ mod site {
         pub read: BTreeSet<&'static str>,
         /// How many asked paths the page gave back, to be asked for again.
         pub given_back: usize,
+        /// How many pieces of unit art were left to a later frame.
+        pub put_off: usize,
     }
 
     static SITE: Mutex<Option<Site>> = Mutex::new(None);
@@ -504,6 +578,16 @@ pub fn provide(path: &str, bytes: Vec<u8>) {
             .entry(path)
             .or_insert_with(|| Box::leak(bytes.into_boxed_slice()));
     });
+}
+
+/// [`provide`]s the KTX2 image `bytes` of `path` with the mip levels a worker decoded from it, which
+/// `Files::take_decoded` moves to the first reader (#1919).
+#[cfg(mmorpg_provided_bundles)]
+pub fn provide_texture(path: &str, bytes: Vec<u8>, mips: Vec<u8>) {
+    provide(path, bytes);
+    if let Some(path) = site::listed(path) {
+        site::with(|state| state.decoded.insert(path, mips));
+    }
 }
 
 /// The site paths the presentation asked for since the last call ([`Files::ready`]), in the

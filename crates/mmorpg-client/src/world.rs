@@ -666,14 +666,21 @@ impl Placed {
 impl WorldScene {
     #[must_use]
     pub fn new(scenery: &Scenery) -> Self {
-        Self::from_static(scenery, StaticScene::new(scenery), Placed::new(scenery))
+        let scene = StaticScene::new(scenery);
+        let grass = mmorpg_presentation::grass::Grass::new(&scene, scenery);
+        Self::from_static(scenery, scene, Placed::new(scenery), grass)
     }
 
-    pub(crate) fn from_static(scenery: &Scenery, scene: StaticScene, placed: Placed) -> Self {
+    pub(crate) fn from_static(
+        scenery: &Scenery,
+        scene: StaticScene,
+        placed: Placed,
+        grass: mmorpg_presentation::grass::Grass,
+    ) -> Self {
         let Placed { placements, veins } = placed;
         let mut lowering = Lowering::default();
         let statics = Locked::new(Statics::new(&scene));
-        let grass = Arc::new(mmorpg_presentation::grass::Grass::new(&scene, scenery));
+        let grass = Arc::new(grass);
         let water_draws = scene.water.iter().map(|draw| lowering.draw(draw)).collect();
         let animated = scene
             .animated
