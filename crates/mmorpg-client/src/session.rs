@@ -54,6 +54,31 @@ pub fn party_link() -> (PartyClient, PartyLink) {
     )
 }
 
+/// The party exchange under way, at most one, so requests reach the host in order. It runs as
+/// its own task: a host may take seconds to answer, and the session must not wait for it.
+/// Dropping this lets the exchange finish, because a WebRTC control lane abandoned halfway
+/// would hand its late answer to the next request.
+struct PartyExchange(Option<tokio::task::JoinHandle<()>>);
+
+impl PartyExchange {
+    const fn is_idle(&self) -> bool {
+        self.0.is_none()
+    }
+
+    fn start(&mut self, exchange: impl Future<Output = ()> + Send + 'static) {
+        self.0 = Some(tokio::spawn(exchange));
+    }
+
+    /// Waits for the exchange under way; pends while there is none.
+    async fn finished(&mut self) {
+        let Some(exchange) = self.0.as_mut() else {
+            return std::future::pending().await;
+        };
+        let _ = exchange.await;
+        self.0 = None;
+    }
+}
+
 const RESEND_INTERVAL: Duration = Duration::from_millis(RESEND_INTERVAL_MS as u64);
 
 /// A watch update can merge a whole click. Preserve the order and original aim of its
@@ -94,8 +119,9 @@ impl FightEdges {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PlayerInput {
     pub fight: FightEdges,
-    /// Local prediction only. The outbox sends no command for a moving preview.
-    pub placement_aim: Option<FightAim>,
+    /// Where the reticle points while the player fights (`outbox::keeps_aim`): sent with the
+    /// movement, and what a held placement's predicted ring follows.
+    pub aim: Option<FightAim>,
     pub forward: i8,
     pub strafe: i8,
     pub facing: u16,
@@ -277,6 +303,7 @@ const fn movement_input(input: PlayerInput) -> MovementInput {
         forward: input.forward,
         strafe: input.strafe,
         facing: input.facing,
+        aim: input.aim,
         jumps: input.jumps,
         rolls: input.rolls,
         rise: input.rise,
@@ -594,12 +621,14 @@ async fn run_connected_session(
     let mut detail_moved = false;
     let mut detail_origin = None;
     let mut own_position = None;
-    // Announced to the current connection's party service; a follow or reconnect announces anew.
     let mut character_name = characters
         .borrow_and_update()
         .as_ref()
         .and_then(|selection| selection.name.clone());
+    // Announced once to each connection's party service, whatever it answers (#1957); a follow
+    // or reconnect announces anew.
     let mut announced = false;
+    let mut party_exchange = PartyExchange(None);
     let mut characters_open = true;
     let mut heartbeat = tokio::time::interval(RESEND_INTERVAL);
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -619,11 +648,15 @@ async fn run_connected_session(
     let mut last_tick = None;
     loop {
         if !announced
+            && party_exchange.is_idle()
             && let Some(name) = character_name
                 .as_deref()
                 .and_then(mmorpg_client_model::party::announced_name)
         {
-            announced = session.party_hello(&name).await.is_ok();
+            announced = true;
+            let hello = session.party_hello(&name);
+            // Without a party service, parties are simply unavailable.
+            party_exchange.start(async move { drop(hello.await) });
         }
         let failure = tokio::select! {
             biased;
@@ -666,12 +699,18 @@ async fn run_connected_session(
                 }));
                 None
             },
-            Some(request) = party.requests.recv() => {
-                match session.party_request(&request).await {
-                    Ok(Ok(())) => {}
-                    Ok(Err(refusal)) => { let _ = party.notes.send(refusal.message().to_owned()); }
-                    Err(error) => { let _ = party.notes.send(format!("Party request failed: {error}")); }
-                }
+            () = party_exchange.finished() => None,
+            Some(request) = party.requests.recv(), if party_exchange.is_idle() => {
+                let answer = session.party_request(&request);
+                let notes = party.notes.clone();
+                party_exchange.start(async move {
+                    let note = match answer.await {
+                        Ok(Ok(())) => return,
+                        Ok(Err(refusal)) => refusal.message().to_owned(),
+                        Err(error) => format!("Party request failed: {error}"),
+                    };
+                    let _ = notes.send(note);
+                });
                 None
             },
             _ = heartbeat.tick() => {
@@ -694,7 +733,7 @@ async fn run_connected_session(
                 Err(_) => { session.release_character().await?; return Ok(()); },
             },
             _ = prediction_clock.tick() => {
-                session.step_prediction(input.borrow().placement_aim)?;
+                session.step_prediction(input.borrow().aim)?;
                 None
             },
             snapshot = session.receive_snapshot() => match snapshot {
@@ -731,6 +770,7 @@ async fn run_connected_session(
             detail_pending = false;
             // Another zone counts its own ticks; only current input carries over.
             announced = false;
+            party_exchange = PartyExchange(None);
             last_tick = None;
             last_snapshot = Instant::now();
             outbox.resume(*input.borrow_and_update());
@@ -769,6 +809,7 @@ async fn run_connected_session(
             detail_started = false;
             detail_pending = false;
             announced = false;
+            party_exchange = PartyExchange(None);
             last_tick = snapshot.as_ref().map(|snapshot| snapshot.tick);
             last_snapshot = Instant::now();
             if let Some(snapshot) = snapshot {
@@ -865,6 +906,45 @@ mod tests {
         outbox.resume(input);
         let (edges, handled) = outbox.changes(input, now).fight;
         assert_eq!(edges.since(handled).count(), 0);
+    }
+
+    /// The button stays down while the window publishes where the reticle is each frame (#2098):
+    /// the session sends that aim beside the movement, at most once per tick, and the heartbeat
+    /// repeats the last one.
+    #[test]
+    fn a_held_attack_keeps_the_aim_current_beside_the_movement() {
+        let mut now = Instant::now();
+        let mut input = PlayerInput::default();
+        let mut outbox = sent(input, now);
+        let aims = |outgoing: Outgoing| {
+            outgoing
+                .movement
+                .commands()
+                .filter_map(|command| match command {
+                    ZoneCommand::Fight {
+                        input: FightInput::Aim,
+                        aim,
+                    } => Some(aim.yaw),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let at = |yaw| FightAim { yaw, pitch: -100 };
+        input.fight.push(FightInput::Basic, at(0));
+        for frame in 1..=6 {
+            now += TICK / 2 + Duration::from_micros(10);
+            input.aim = Some(at(frame * 100));
+            let expected = if frame % 2 == 1 {
+                vec![frame * 100]
+            } else {
+                vec![]
+            };
+            assert_eq!(aims(outbox.changes(input, now)), expected, "frame {frame}");
+        }
+        assert_eq!(aims(outbox.heartbeat(input, now)), [600]);
+        // The fight is over: the movement goes on alone.
+        input.aim = None;
+        assert_eq!(aims(outbox.heartbeat(input, now + TICK)), [0_u16; 0]);
     }
 
     /// An outbox that has already sent `input` at `now`.

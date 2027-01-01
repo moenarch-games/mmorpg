@@ -6,10 +6,10 @@ import { releaseMixer, retainedBundle } from "./zone-lifecycle";
 import { ClipDetail } from "./clip-detail";
 import type { PresentedLean } from "./unit-presenter";
 
-/** The rolling `outpost-kit` bundle `scripts/fetch-bundles.sh` places in `web/public`. */
+/** The pinned `outpost-kit` bundle `scripts/fetch-kits.sh` places in `web/public`. */
 export const OUTPOST_BUNDLE = `${import.meta.env.BASE_URL}buildings/outpost.kit/`;
-/** The rolling `settlement-props` bundle `scripts/fetch-bundles.sh` places in `web/public`. */
-export const SETTLEMENT_BUNDLE = `${import.meta.env.BASE_URL}scenery/settlement.props/`;
+/** This game's own `settlement-props` kit committed in `web/public`. */
+export const SETTLEMENT_BUNDLE = `${import.meta.env.BASE_URL}kits/settlement.props/`;
 
 /**
  * A placed module; `wear` in [0, 1] ages it when its kit ships wear masks (the Outpost kit).

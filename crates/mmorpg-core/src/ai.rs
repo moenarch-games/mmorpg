@@ -9,7 +9,8 @@
 //! - **Engaged**: the target is the threat leader. The creature steers
 //!   straight at it at run speed until it is inside melee reach and faces it;
 //!   combat swings on the swing timer. An empty threat table or straying
-//!   beyond the leash radius from the spawn point starts evading.
+//!   beyond the leash radius from the spawn point starts evading. A target it
+//!   cannot reach leaves its table after a while (#1882, `pursuit`).
 //! - **Evading**: run home, ignoring damage, with a cleared threat table; on
 //!   arrival reset to full health and idle. A creature still away after
 //!   10 s is moved home through the physics API.
@@ -211,8 +212,7 @@ const fn target_half_width(target: EntityRef) -> i32 {
 /// How close (XZ centre distance) a creature of `template` begins a blow at `target`: as far
 /// as its blow reaches at its own height (#1539) plus the target's half-width, and never nearer
 /// than its own capsule's radius beyond that, where the two bodies meet (#1692 slice 5): a
-/// spider's fangs sit inside the span of its legs, which it cannot press any closer than. A small
-/// biter keeps [`SMALL_BITER_UNITS`] away, where the shortest blade still comes down on it.
+/// spider's fangs sit inside the span of its legs, which it cannot press any closer than.
 pub(crate) fn creature_reach(template: &crate::CreatureTemplate, target: EntityRef) -> i32 {
     let [x, y, z] = template.half_extents;
     #[allow(clippy::cast_possible_truncation)]
@@ -221,19 +221,8 @@ pub(crate) fn creature_reach(template: &crate::CreatureTemplate, target: EntityR
         .ceil() as i32;
     let blow =
         crate::creature_attack::attack_reach_at(template.family, 2 * template.half_extents[1]);
-    let reach = blow.max(body) + target_half_width(target);
-    if y <= SMALL_BITER_HALF_HEIGHT && crate::lunge(template.family).is_none() {
-        reach.max(SMALL_BITER_UNITS)
-    } else {
-        reach
-    }
+    blow.max(body) + target_half_width(target)
 }
-
-/// The nearest (XZ centre distance) a small biter, no taller than a rat, begins its blow from.
-/// A dagger strikes nothing at a fighter's own feet: closer than this it passes over the rat,
-/// whatever the lean.
-const SMALL_BITER_UNITS: i32 = 80;
-const SMALL_BITER_HALF_HEIGHT: i32 = 25;
 
 /// [`creature_reach`] of `family`'s common template ([`crate::family_height`]).
 #[cfg_attr(not(any(test, feature = "physics-ab")), allow(dead_code))]
@@ -432,7 +421,8 @@ impl ZoneSimulation {
         if idle
             && !withdrawing
             && (template.behaviour == CreatureBehaviour::Aggressive || territorial)
-            && let Some(player) = self.aggro_candidate(here, level, template.family, territorial)?
+            && let Some(player) =
+                self.aggro_candidate(id, position, level, template, territorial)?
             && !self.in_handoff_corridor(player)
         {
             self.engage(id, EntityRef::Player(player), true)?;
@@ -471,6 +461,8 @@ impl ZoneSimulation {
                     .retain(|entry| !blocked.contains(&entry.entity));
             }
         }
+        // Nor does it hold on to one it cannot reach (#1882).
+        self.watch_pursuit(id, template)?;
         // The trailed player's body while it is still worth following.
         let trail = match self.creatures.get(&id).map(|creature| creature.ai) {
             Some(CreatureAi::Trailing { player, ticks }) => {
@@ -927,19 +919,25 @@ impl ZoneSimulation {
 
     /// The nearest living player inside its aggro radius, an ambusher's (#889) the fixed
     /// [`crate::AMBUSH_RADIUS_UNITS`] and a territorial neutral's (#997, #998)
-    /// [`crate::CreatureFamily::territory_units`], ties to the lowest ID.
+    /// [`crate::CreatureFamily::territory_units`], ties to the lowest ID; none it passes over for
+    /// its height or as out of reach (#1882).
     fn aggro_candidate(
         &mut self,
-        here: [i32; 2],
+        id: CreatureId,
+        position: Vec3i,
         level: u8,
-        family: crate::CreatureFamily,
+        template: &crate::CreatureTemplate,
         territorial: bool,
     ) -> Result<Option<PlayerId>, ZoneError> {
         // A warm buffer: the query allocates nothing (#1086).
         let mut near = std::mem::take(&mut self.creature_scratch.near);
-        self.interest
-            .near_into(here[0], here[1], crate::AGGRO_MAX_RADIUS_UNITS, &mut near);
-        let best = self.nearest_aggro_candidate(&near, here, level, family, territorial);
+        self.interest.near_into(
+            position.x,
+            position.z,
+            crate::AGGRO_MAX_RADIUS_UNITS,
+            &mut near,
+        );
+        let best = self.nearest_aggro_candidate(&near, id, position, level, template, territorial);
         self.creature_scratch.near = near;
         best
     }
@@ -947,11 +945,14 @@ impl ZoneSimulation {
     fn nearest_aggro_candidate(
         &self,
         near: &[EntityRef],
-        here: [i32; 2],
+        id: CreatureId,
+        here: Vec3i,
         level: u8,
-        family: crate::CreatureFamily,
+        template: &crate::CreatureTemplate,
         territorial: bool,
     ) -> Result<Option<PlayerId>, ZoneError> {
+        let family = template.family;
+        let band = self.notice_band(id, template);
         let mut best: Option<(i64, PlayerId)> = None;
         for &entity in near {
             let EntityRef::Player(player_id) = entity else {
@@ -966,7 +967,7 @@ impl ZoneSimulation {
                 continue;
             }
             let position = self.player_position(player_id)?;
-            let distance = xz_distance_squared(here, [position.x, position.z]);
+            let distance = xz_distance_squared([here.x, here.z], [position.x, position.z]);
             let radius = i64::from(if territorial {
                 family.territory_units()
             } else if family.ambushes() {
@@ -974,7 +975,18 @@ impl ZoneSimulation {
             } else {
                 aggro_radius(level, player.level)
             });
-            if distance <= radius * radius && best.is_none_or(|best| (distance, player_id) < best) {
+            if distance <= radius * radius
+                && best.is_none_or(|best| (distance, player_id) < best)
+                && !self.passes_over(
+                    id,
+                    band,
+                    ([here.x, here.y, here.z], template.half_extents[1]),
+                    (
+                        [position.x, position.y, position.z],
+                        PLAYER_HALF_EXTENTS_UNITS[1],
+                    ),
+                )
+            {
                 best = Some((distance, player_id));
             }
         }
@@ -983,7 +995,9 @@ impl ZoneSimulation {
 
     /// Puts `target` on a creature's threat table and engages it. Evading
     /// creatures ignore it. An idle creature engaging with `assist` pulls in
-    /// idle creatures of its family within the assist radius.
+    /// idle creatures of its family within the assist radius. A player their
+    /// own blast killed (#1949) is nobody to fight: the creature stands
+    /// engaged with whoever is left and, with nobody left, goes home and heals.
     pub(crate) fn engage(
         &mut self,
         id: CreatureId,
@@ -994,10 +1008,15 @@ impl ZoneSimulation {
         if self.is_prop(EntityRef::Creature(id)) {
             return Ok(());
         }
+        let fallen = self.is_fallen_player(target);
         let Some(creature) = self.creatures.get_mut(&id) else {
             return Ok(());
         };
         if !creature.is_alive() || matches!(creature.ai, CreatureAi::Evading { .. }) {
+            return Ok(());
+        }
+        if fallen {
+            creature.ai = CreatureAi::Engaged;
             return Ok(());
         }
         let was_idle = matches!(
@@ -1007,6 +1026,7 @@ impl ZoneSimulation {
         creature.add_threat(target, 0);
         creature.ai = CreatureAi::Engaged;
         if was_idle {
+            creature.pursuit.rest();
             self.arm_creature_ability(id)?;
             self.lock_encounter(id, target)?;
         }
@@ -1032,7 +1052,7 @@ impl ZoneSimulation {
     }
 
     /// Idle creatures of `template`'s family among `near` within the assist radius of `here`
-    /// join creature `id`'s fight with `target`.
+    /// join creature `id`'s fight with `target`, unless they pass over it (#1882).
     fn assist(
         &mut self,
         id: CreatureId,
@@ -1042,6 +1062,8 @@ impl ZoneSimulation {
         near: &[EntityRef],
     ) -> Result<(), ZoneError> {
         let content = Arc::clone(&self.content);
+        let at = self.unit_position(target)?;
+        let tall = crate::pursuit::half_height(target);
         for &entity in near {
             let EntityRef::Creature(other) = entity else {
                 continue;
@@ -1065,7 +1087,17 @@ impl ZoneSimulation {
                 .ok_or_else(|| ZoneError::new("creature physics body is missing"))?
                 .position();
             let distance = xz_distance_squared(here, [helper_position.x, helper_position.z]);
-            if distance <= i64::from(ASSIST_RADIUS_UNITS).pow(2) {
+            if distance <= i64::from(ASSIST_RADIUS_UNITS).pow(2)
+                && !self.passes_over(
+                    other,
+                    self.assist_band(other, helper_template),
+                    (
+                        [helper_position.x, helper_position.y, helper_position.z],
+                        helper_template.half_extents[1],
+                    ),
+                    (at, tall),
+                )
+            {
                 self.engage(other, target, false)?;
             }
         }

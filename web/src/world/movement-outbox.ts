@@ -9,12 +9,16 @@ export type MovementInput = {
   forward: Axis;
   strafe: Axis;
   facing: number;
+  /** Where the reticle points, `[yaw, pitch]`, while the player fights (`FreshFight.aim`, #2098); absent means it does not. */
+  aim?: readonly [number, number] | null;
   jumps: number;
   /** Held swim ascent or descent (#274); absent means neither. */
   rise?: Axis;
   /** Counts dodge-roll presses (#516) like `jumps`; absent means none. */
   rolls?: number;
 };
+
+const NO_AIM = new Int32Array();
 
 /**
  * Which movement commands the current input needs: the shared client model's outbox
@@ -42,7 +46,8 @@ export class MovementOutbox {
   update(held: MovementInput, nowMs: number, dead = false): WorldCommand[] {
     this.#outbox ??= new wasm.MovementOutbox(this.#start.jumps, this.#start.rolls ?? 0);
     return this.#outbox.update(
-      held.forward, held.strafe, held.facing, held.jumps, held.rolls ?? 0, held.rise ?? 0, nowMs, dead,
+      held.forward, held.strafe, held.facing, held.jumps, held.rolls ?? 0, held.rise ?? 0,
+      held.aim ? Int32Array.from(held.aim) : NO_AIM, nowMs, dead,
     );
   }
 }

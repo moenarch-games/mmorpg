@@ -178,7 +178,7 @@ The events are the viewer's feedback from the tick the snapshot describes (see [
 
 | Offset | Width | Field |
 | --- | --- | --- |
-| 0 | 1 | Kind: 1 damage dealt, 2 damage taken, 3 miss, 4 died, 5 evade, 6 error, 7 cast started, 8 ability used, 9 healed, 10 aura applied, 11 aura removed, 12 interrupted, 13 absorbed, 14 quest progress, 15 quest completed, 16 ordinary attack performed, 17 neutral damage observed, 18 strike swept, 19 blocked, 20 guard broken, 21 lost interest, 22 raid notice, 23 trap hit, 24 swing began, 25 clashed, 26 strike began, 27 creature attack began, 28 strike rewarded |
+| 0 | 1 | Kind: 1 damage dealt, 2 damage taken, 3 miss, 4 died, 5 evade, 6 error, 7 cast started, 8 ability used, 9 healed, 10 aura applied, 11 aura removed, 12 interrupted, 13 absorbed, 14 quest progress, 15 quest completed, 16 ordinary attack performed, 17 neutral damage observed, 18 strike swept, 19 blocked, 20 guard broken, 21 lost interest, 22 raid notice, 23 trap hit, 24 swing began, 25 clashed, 26 strike began, 27 creature attack began, 28 strike rewarded, 30 [strike contact](#strike-contacts-1817), 31 [mutual impact](#mutual-impacts-1912) |
 | 1 | 4 | Flags (`u32`, #882): bit 0 critical, allowed only for damage; for kinds 7–12 the ability ID instead (a catalog ability); for kinds 14 and 15 the quest ID (never 0); for trap hits the trap ID; for kinds 19 and 20 the guard lane's height code; otherwise 0 |
 | 5 | 5 | Source (entity reference) |
 | 10 | 5 | Target (entity reference) |
@@ -1058,7 +1058,7 @@ When set, the following six bytes precede the target.
 | Bytes | Meaning |
 | --- | --- |
 | 0 | Weapon index in the shared fight catalogue plus one, or zero for unsupported equipment |
-| 1 | Chain step in bits 0–1, shield in bit 2, held placement slot plus one in bits 3–7 (zero when absent) |
+| 1 | Chain step in bits 0–1, shield in bit 2, held placement slot plus one in bits 3–5 (zero when absent), bit 6 while the fighter reads the reticle's aim (#2098) |
 | 2–3 | Charge ticks held, big-endian |
 | 4–5 | Opening ticks remaining, big-endian |
 
@@ -1115,6 +1115,24 @@ A fighter fights with the weapon it has equipped (Atlas 5.2.i1908), so the weapo
 ### Foes on the skeleton (#1916)
 
 The demo's enemies fight on their skeletons under the fresh rules (Atlas 5.2.i1916), and a foe's attack in progress is canonical creature state, so a replay continues mid-swing. A canonical snapshot now closes, after the fighters and their shots' tokens, with the foes not at rest (`mmorpg-protocol/src/fighters.rs` lists every field): a count (`u16`), then per creature in ID order its ID (`u32`), its flags (alive, stunned), its crouch, stretch, stride phase and stride share (`f32` each), its flinch and the ticks since its death, and its attack in progress: which of its foe's attacks, its tick, the pose it began from, the unit it struck and where its ring lies. A foe of a creature the zone's content names no foe for, or one beside a beast's pending attack of the earlier rules, is refused when the zone restores the snapshot. Commands, projections and the character record are unchanged. The canonical layout changed, so `PREVIOUS_LAYOUTS` reads protocol `6efc39`'s checkpoints (fixture `fixtures/persistence/greyhaven-6efc39/`, recorded on that layout): they hold no foe, and every creature stands at rest as one.
+
+### Pursuits (#1882)
+
+How a creature's chase goes is canonical, so a restored fight gives up on the same tick (Atlas 5.2.i1882). A canonical snapshot now closes, after the foes, with the living creatures' pursuits not at rest: a count (`u16`), then per creature in ID order its ID (`u32`), the unit it chases (an entity reference, none allowed), the ticks it stalled (`u16`) and the spots it gave up on (a count `u8` of at most 8, then per spot its centre, three `i32`, and the tick until which it holds, `u64`). The canonical layout changed, so `PREVIOUS_LAYOUTS` reads protocol `d1942c`'s checkpoints (fixture `fixtures/persistence/greyhaven-d1942c/`, recorded on that release) with every chase just begun. Commands, projections and the character record are unchanged.
+
+### Capsule trims (#1951)
+
+How much of its box a player's collision capsule leaves out (tucked legs, a roll's low body, a body not yet grown back under a ceiling) depends on its way there, so it is canonical and a restored zone moves as the unbroken one. A canonical snapshot now closes, after the pursuits, with the players whose capsule is trimmed (`mmorpg-protocol/src/trims.rs`): a count (`u16`), then per player in ID order its ID (`u32`) and what its capsule leaves out below, above and all round, in units (three `u16`). A player not named has its whole capsule; one named twice, unknown or with nothing left out is refused, and the zone refuses a trim that leaves no capsule. The canonical layout changed, so `PREVIOUS_LAYOUTS` reads protocol `0fa530`'s checkpoints (fixture `fixtures/persistence/greyhaven-0fa530/`, recorded on that release) with every capsule low, which grows into the room it finds on the first tick. Commands, projections and the character record are unchanged.
+
+### Mutual impacts (#1912)
+
+Under the fresh rules two units whose attacks reach each other in the same tick both land their blows (Atlas 5.2.i1912), and the zone tells that once per pair and tick as a `MutualImpact` event (kind 31, to both parties and to observers who see both): `source` and `target` are the two units, the lower entity reference first; flags and amount are 0. It accompanies the two hits' own damage events and changes nothing by itself. The presentation observation fixture carries one, so the protocol ID changed; `PREVIOUS_LAYOUTS` names the ID before (`6b028f`) with the canonical layout of that change.
+
+### The aim apart from the heading (#2098)
+
+A fighter walks from its movement command's facing and attacks along its fight commands' aim (Atlas 5.2.i2098). A movement command never changes the aim. The fight command keeps its tag and its 7 bytes; input code 13 presses nothing and carries the aim alone. A client sends it while the viewer's combat bar has bit 6 set and for half a second after a fighting input, at most once per tick when the aim changes and every 50 ms otherwise. It is taken on arrival and queues no intent. The zone drops the aim once the fighter attacks nothing (no move running, recovering, waiting, held or charged, and no chain that may go on); without one the fighter looks where its movement command faces, so a sender of movement alone is unaffected.
+
+A canonical fighter now writes the heading its keys walk from (a flag and a yaw `u16`) and then its aim (a flag, yaw `u16`, pitch `i16`), where it wrote one look (a flag, yaw, pitch). The canonical layout changed, so `PREVIOUS_LAYOUTS` reads protocol `851bd1`'s checkpoints (fixture `fixtures/persistence/greyhaven-851bd1/`, recorded on that layout): the look's yaw is the heading, and the look is the aim of a fighter that was attacking. The character record is unchanged.
 
 ### Strike contacts (#1817)
 

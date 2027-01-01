@@ -13,8 +13,8 @@
 
 use crate::figure::{self, Channels, Ease, Limb, Lines, Parts, Stand, V, channel, mix};
 use crate::motion::Motion;
-use crate::rules::{Feel, Kit, Move, MoveRef};
-use crate::{SLOTS, SWEEP_STEPS, TICK_HZ};
+use crate::rules::{Kit, Move, MoveRef};
+use crate::{SLOTS, SWEEP_STEPS, TICK_HZ, stoop};
 
 /// Ticks a new move blends in from the pose it started from.
 const BLEND_TICKS: f32 = 4.0;
@@ -191,7 +191,8 @@ pub struct Act {
     pub tick: u16,
     /// The pose the move began from, which its first ticks blend out of.
     pub from_pose: Option<Channels>,
-    /// How far the strike leans down (up, when negative) to follow the look, in degrees.
+    /// How far the strike stoops (rears, when negative) to follow the look, in degrees
+    /// ([`crate::stoop`]).
     pub dip: f32,
     pub token: Option<Token>,
     /// Where a placed move lands.
@@ -298,18 +299,6 @@ impl Default for Fighter {
     }
 }
 
-/// How far a strike leans down (up, when negative) to follow the look, in degrees: the angle
-/// from the eyes to where the aim's line passes at the move's reach ahead of the body, by the
-/// feel's share, at most 65° down (a rat at the feet, for a short blade) and 20° up.
-///
-/// `eye_height` and `aim_height` are heights above the same ground (the demo's eyes are at
-/// 0.89 of the body's height); `aim_height` is the aim line's at `reach` metres ahead.
-#[must_use]
-pub fn dip(feel: &Feel, eye_height: f32, aim_height: f32, reach: f32) -> f32 {
-    let degrees = libm::atan2f(eye_height - aim_height, reach).to_degrees();
-    degrees.clamp(-20.0, 65.0) * f32::from(feel.strike_pitch_percent) / 100.0
-}
-
 /// One tick's working view: the host's facts, and what this tick itself already changed.
 struct Tick<'a> {
     kit: &'a Kit,
@@ -348,6 +337,20 @@ impl Fighter {
     pub fn committed(&self, kit: &Kit) -> bool {
         self.doing(kit)
             .is_some_and(|(mv, tick)| tick < mv.motion.strikes_to().unwrap_or(0))
+    }
+
+    /// Whether the fighter reads where it is aimed: a move runs, recovers, waits, is held or
+    /// charged, or its chain may still go on. At rest it has no aim, and looks where it walks.
+    #[must_use]
+    pub fn aiming(&self) -> bool {
+        self.alive
+            && (self.act.is_some()
+                || self.queued.is_some()
+                || self.basic_held
+                || self.charge > 0
+                || self.ring.is_some()
+                || self.recovery > 0
+                || self.chain_window > 0)
     }
 
     /// The move a basic press would begin for a body that stands on the ground or not: what
@@ -840,7 +843,8 @@ impl Fighter {
         Token(id)
     }
 
-    /// The strike of the move in progress follows the look: `degrees` from [`dip`], answered
+    /// The strike of the move in progress follows the look: `degrees` from
+    /// [`crate::stoop::toward`], answered
     /// to [`Event::Began`].
     pub fn set_dip(&mut self, degrees: f32) {
         if let Some(act) = &mut self.act {
@@ -946,6 +950,7 @@ impl Fighter {
     #[must_use]
     pub fn channels(&self, kit: &Kit, at: Option<f32>) -> Channels {
         use channel::LEAN;
+        let mut low = 0.0;
         let stance = &kit.stance;
         let act = self
             .act
@@ -956,7 +961,15 @@ impl Fighter {
             let mut pose = acting(&mv.motion, stance, at, act.from_pose.as_ref());
             // A strike follows the look up and down: the body leans into it for as long as
             // the motion lasts.
-            pose[LEAN] += act.dip * Ease::Smooth.of(at / BLEND_TICKS) * dip_left(&mv.motion, at);
+            let stooped = act.dip * Ease::Smooth.of(at / BLEND_TICKS) * dip_left(&mv.motion, at);
+            // In the air there is no ground to crouch on.
+            let (bow, drop) = if self.body.air {
+                (stooped, 0.0)
+            } else {
+                stoop::split(stooped)
+            };
+            pose[LEAN] += bow;
+            low = drop;
             pose
         } else if let (true, Some(tier)) = (self.charge > 0, kit.weapon.charged.first()) {
             let full = f32::from(tier.hold.max(1));
@@ -966,7 +979,10 @@ impl Fighter {
             *stance
         };
         let life = (self.alive, self.fallen);
-        dressed(pose, &self.body, self.gait, self.flinch, life)
+        let mut pose = dressed(pose, &self.body, self.gait, self.flinch, life);
+        // A steep stoop crouches too, on whatever the legs do.
+        figure::crouch(&mut pose, low);
+        pose
     }
 }
 

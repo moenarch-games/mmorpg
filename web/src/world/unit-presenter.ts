@@ -2,7 +2,6 @@ import type * as Wasm from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import type { IndexedMeshGeometry, Matrix4Values, RendererSceneNode } from "@moritzbrantner/three-d-renderer";
 import type { EntityRef, IngestedProjection, StrikeAim, ProjectionView } from "../replication";
 import { KIND_CODE, KINDS, UnitRecords } from "../unit-records";
-import type { ImpactFamily } from "./impact-effects";
 import { triples } from "./scenery-nodes";
 import type { ShownUnits } from "./world-source";
 import type { SoundOps } from "./world-sound";
@@ -170,10 +169,10 @@ export type ViewerAnimation = { upper: readonly [string, number]; lower: readonl
 export type PlatformBase = { platform: number; base: [number, number, number] };
 
 /**
- * A strike or spell effect to play from its bundle (#894): the entry `key` under the column-major `model` (metres), its
- * `clip` at `time` seconds (a `Loop` clip wraps), recoloured by `tint` (0–1 sRGB channels) when set.
+ * A spell effect's piece from its bundle (#894): the entry `key` under the column-major `model` (metres), its `clip` at
+ * `time` seconds (a `Loop` clip wraps).
  */
-export type PresentedEffect = { key: string; model: readonly number[]; clip: string | null; time: number; tint: readonly [number, number, number] | null };
+export type PresentedEffect = { key: string; model: readonly number[]; clip: string | null; time: number };
 
 /**
  * One frame's presentation. Its nodes, units and their arrays are the presenter's own, updated in place by the next
@@ -230,6 +229,8 @@ type UnitNode = {
 };
 type MutableUnit = Omit<PresentedUnit, "feet" | "label"> & { feet: [number, number, number]; label: [number, number, number] };
 
+/** No placed spell held. */
+const NO_PLACING = new Int32Array(0);
 /** No predicted own body. */
 const NO_BODY = new Float64Array(0);
 /** No projected units yet. */
@@ -262,6 +263,8 @@ export class SharedUnits {
   /** The cue words last told to the presenter (#1649). */
   #cue: readonly number[] = [];
   #combatMarks = true;
+  /** The viewer holds a placed spell. */
+  #placing = false;
   /** The strings the presenter interned, by index (#1057), and what each names once derived. */
   #strings: string[] = [];
   #nodeNames: (string | undefined)[] = [];
@@ -317,12 +320,12 @@ export class SharedUnits {
   }
 
   /**
-   * An imported model finished loading, with its clip lengths in seconds and, for the Ranger, its
-   * `humanoid-clips` descriptor JSON: the traversal clips' speeds and authored root paths (#500).
+   * An imported model finished loading, with its clip lengths in seconds and, for the Ranger, its motion
+   * data: the traversal clips' speeds and authored root paths (#500). Presenters may share `motions`.
    */
-  modelReady(kind: ImportedModelKind, clips: readonly (readonly [string, number])[], descriptor: string | null = null): void {
+  modelReady(kind: ImportedModelKind, clips: readonly (readonly [string, number])[], motions: Wasm.ModelMotions | null = null): void {
     this.#handle.modelReady(kind, JSON.stringify(clips));
-    if (descriptor !== null) { this.#handle.modelMotions(kind, descriptor); }
+    if (motions) { this.#handle.modelMotions(kind, motions); }
   }
 
   /** The residents' appearance presets loaded (#418): named residents become Rangers. */
@@ -376,12 +379,19 @@ export class SharedUnits {
     this.#handle.setInteractionCue?.(Int32Array.from(cue));
   }
 
+  /** Where the viewer's held placed spell points and its radius, `[x, y, z, radius]` in zone units; null once it is let go. */
+  setPlacing(placing: Int32Array | null): void {
+    if (placing === null && !this.#placing) { return; }
+    this.#placing = placing !== null;
+    this.#handle.setPlacing(placing ?? NO_PLACING);
+  }
+
   /** The platforms a kit draws (the fortress lifts, #591): no procedural pillar; each frame's `platforms` places them. */
   setKitPlatforms(platforms: readonly number[]): void {
     this.#handle.setKitPlatforms(Uint32Array.from(platforms));
   }
 
-  /** Whether the page draws the strike and spell effect bundles (#894): each frame's `effects` then lists what to play. */
+  /** Whether the page draws the spell effects' bundle (#894): each frame's `effects` then lists its pieces. */
   setEffectKits(drawn: boolean): void {
     this.#handle.setEffectKits(drawn);
   }
@@ -478,17 +488,9 @@ export class SharedUnits {
     return this.#handle.livestockFrame(seconds, animate);
   }
 
-  /**
-   * The confirmed impacts of the projections pushed since the last call (#52, #1058): hits puff and blocks ring, on the
-   * struck unit, in event order.
-   */
-  takeImpacts(): { family: ImpactFamily; target: EntityRef }[] {
-    const flat = this.#handle.takeImpacts();
-    const cues: { family: ImpactFamily; target: EntityRef }[] = [];
-    for (let at = 0; at + 2 < flat.length; at += 3) {
-      cues.push({ family: flat[at] === 0 ? "puff" : "ring", target: { kind: KINDS[flat[at + 1]!]!, id: flat[at + 2]! } });
-    }
-    return cues;
+  /** What the last frame's spells show beside their bundle's pieces: `SpellEffects` reads the stream. Empty when nothing shows. */
+  takeSpells(): Float32Array {
+    return this.#handle.takeSpells();
   }
 
   /**
@@ -553,10 +555,9 @@ export class SharedUnits {
       const clip = words[cursor.word + 1]!;
       frame.effects.push({
         key: this.#strings[words[cursor.word]!]!, clip: clip === NONE ? null : this.#strings[clip]!, time: numbers[at]!,
-        tint: Number.isNaN(numbers[at + 1]!) ? null : [numbers[at + 1]!, numbers[at + 2]!, numbers[at + 3]!],
-        model: Array.from(numbers.subarray(at + 4, at + 20)),
+        model: Array.from(numbers.subarray(at + 1, at + 17)),
       });
-      cursor.word += 2; cursor.number += 20;
+      cursor.word += 2; cursor.number += 17;
     }
     frame.pieces = [];
     for (let index = 0; index < words[HEADER.pieces]!; index += 1) {

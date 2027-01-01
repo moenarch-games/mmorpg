@@ -530,7 +530,7 @@ impl GroundGpu {
 /// An imported model's textured material (#1001): its base-colour texture `id` sampled per
 /// fragment over the vertex colours' factor, with its authored roughness and metalness (a garment
 /// layer its library's, #1338); its `maps` ([`DrawTexture::maps`]), uploaded: the normal map
-/// (#1338, #1699) where the mesh has tangents (render-engine skips it on a mesh without), the
+/// (#1338, #1699) in object space or where the mesh has tangents (render-engine skips it on a mesh without), the
 /// metallic-roughness map scaling both factors (#1699), the occlusion and emissive maps (#1962).
 fn textured_material(
     m: &DrawMaterial,
@@ -542,6 +542,7 @@ fn textured_material(
     StandardMaterial {
         base_color_texture: Some(id),
         normal_map_texture: normal,
+        normal_map_space: texture.normal_space,
         metallic_roughness_texture: metallic_roughness,
         occlusion_texture: occlusion,
         emissive_texture: emissive,
@@ -625,8 +626,12 @@ pub fn scene(
             illuminance: light.moon_lux * light.transmission,
         }),
         // The sky's environment light is the ambient light.
+        // Below the horizon the look's ground, which past the far plane reads as haze (#2102).
         sky: lighting.sky.then_some(Sky {
             environment_intensity: Some(light.environment_intensity),
+            ground_albedo: look
+                .sky_ground
+                .map_or(Sky::default().ground_albedo, Vec3::from),
             ..Sky::default()
         }),
         point_lights: lighting
@@ -1536,9 +1541,12 @@ pub(super) struct FrameRenderer {
     color_grading: bool,
     /// ... drawn; off only for review's before shots.
     phase1: bool,
-    /// The look drawn: Greyhaven's (#1727), or a review look (#1722); never the player's
+    /// The look drawn: the zone's (#1727, #2102), or a review look (#1722); never the player's
     /// settings.
     look: mmorpg_presentation::look::Look,
+    /// The drawn zone's look (#2102), and whether a review look replaces it.
+    zone_look: &'static mmorpg_presentation::look::Look,
+    review_look: bool,
     /// The viewport draws local reflections on water (render-engine#228).
     water_reflections: Option<WaterReflections>,
     /// The grass field's tiles the world holds, by terrain tile index (#1760) ...
@@ -1569,6 +1577,8 @@ pub(super) struct FrameRenderer {
     /// Scratch space for one nature draw's instances; the allocation is kept across frames.
     nature_scratch: Vec<Instance>,
     training_drawn: Vec<(mmorpg_core::CreatureId, crate::world::NatureDraw)>,
+    /// The spells' glowing shapes: one mesh rewritten each frame that has any, and its material.
+    glow: Option<(MeshId, MaterialId, MeshData)>,
     /// This frame's listed (not retained) instances; the allocation is kept across frames.
     instances: Vec<Instance>,
     /// The last frame's CPU spans and work counts (#692).
@@ -1658,6 +1668,8 @@ impl FrameRenderer {
             color_grading: true,
             phase1: true,
             look: greyhaven.clone(),
+            zone_look: greyhaven,
+            review_look: false,
             water_reflections: water_reflections(QualityProfile::High),
             grass: FxHashMap::default(),
             grass_view: GrassView::HIGH,
@@ -1674,6 +1686,7 @@ impl FrameRenderer {
             nature_drawn: FxHashMap::default(),
             nature_scratch: Vec::new(),
             training_drawn: Vec::new(),
+            glow: None,
             instances: Vec::new(),
             #[cfg(test)]
             profile: Default::default(),
@@ -1829,8 +1842,8 @@ impl FrameRenderer {
     }
 
     #[cfg(test)]
-    pub(super) fn impact_emitters(&self) -> Vec<render_engine::world::EmitterId> {
-        self.effects.impact_emitters()
+    pub(super) fn spell_emitter_count(&self) -> usize {
+        self.effects.spell_emitters()
     }
 
     /// Every live emitter and its particles alive after the last step (a GPU readback).
@@ -1963,7 +1976,22 @@ impl FrameRenderer {
     /// Restyles the nature library's
     /// and the ground's materials, so call it on a change, not every frame.
     pub(super) fn set_look(&mut self, look: Option<mmorpg_presentation::look::Look>) {
-        let look = look.unwrap_or_else(|| mmorpg_presentation::look::Look::greyhaven().clone());
+        self.review_look = look.is_some();
+        self.restyle_look(look.unwrap_or_else(|| self.zone_look.clone()));
+    }
+
+    /// Follows the zone's look (#2102, `WorldFrame::look`) unless a review look is drawn.
+    fn follow_zone_look(&mut self, zone: &'static mmorpg_presentation::look::Look) {
+        if std::ptr::eq(zone, self.zone_look) {
+            return;
+        }
+        self.zone_look = zone;
+        if !self.review_look {
+            self.restyle_look(zone.clone());
+        }
+    }
+
+    fn restyle_look(&mut self, look: mmorpg_presentation::look::Look) {
         if look == self.look {
             return;
         }
@@ -2712,6 +2740,65 @@ impl FrameRenderer {
         self.grass_view = grass_view(detail.preset().grass);
     }
 
+    /// Lists the spells' glowing shapes (`mmorpg_presentation::units::effect_mesh`): one unlit,
+    /// blended mesh over the scene. Its buffers keep a size that seldom changes, so a frame
+    /// rewrites them in place; what a frame leaves over is empty triangles.
+    fn push_glow(&mut self, glow: &mmorpg_presentation::units::effect_mesh::EffectMesh) {
+        if glow.indices.is_empty() {
+            return;
+        }
+        let (_, _, data) = self.glow.get_or_insert_with(|| {
+            let data = MeshData {
+                positions: vec![Vec3::ZERO; 3],
+                normals: vec![Vec3::Y; 3],
+                colors: vec![Vec4::ZERO; 3],
+                indices: vec![0; 3],
+                ..MeshData::default()
+            };
+            let material = self.world.add_material(&StandardMaterial {
+                unlit: true,
+                double_sided: true,
+                alpha_mode: AlphaMode::Blend,
+                ..StandardMaterial::default()
+            });
+            (self.world.add_mesh(&data), material, data)
+        });
+        let vertices = glow
+            .positions
+            .len()
+            .next_power_of_two()
+            .max(data.positions.len());
+        let indices =
+            (glow.indices.len().div_ceil(3).next_power_of_two() * 3).max(data.indices.len());
+        // About its first point, which places it among the other blended draws.
+        let origin = Vec3::from(glow.positions[0]);
+        data.positions.clear();
+        data.positions
+            .extend(glow.positions.iter().map(|&p| Vec3::from(p) - origin));
+        data.positions.resize(vertices, Vec3::ZERO);
+        data.normals.resize(vertices, Vec3::Y);
+        data.colors.clear();
+        data.colors
+            .extend(glow.colors.iter().map(|&c| Vec4::from(c)));
+        data.colors.resize(vertices, Vec4::ZERO);
+        data.indices.clear();
+        data.indices.extend_from_slice(&glow.indices);
+        data.indices.resize(indices, 0);
+        let Some((mesh, material, data)) = &self.glow else {
+            return;
+        };
+        self.world.set_mesh(*mesh, data);
+        self.instances.push(Instance {
+            mesh: *mesh,
+            material: *material,
+            world_from_local: Mat4::from_translation(origin),
+            skin: None,
+            shadow: ShadowCasting::NONE,
+            appearance: Appearance::DEFAULT,
+            previous_world_from_local: None,
+        });
+    }
+
     /// Keeps render-engine's grass tiles to the frame's (#1760): adds the ones it lists anew and
     /// removes the ones it no longer lists; draws them in the preset's view, or none for review's
     /// frames without grass (#1719).
@@ -2791,6 +2878,7 @@ impl FrameRenderer {
             }
             self.instances.push(instance);
         }
+        self.push_glow(&frame.spells.glow);
         self.push_nature(frame);
         self.sync_grass(&frame.grass);
         self.evict();
@@ -2803,7 +2891,7 @@ impl FrameRenderer {
             &frame.particle_sites,
             self.ambient_particles,
             self.ambient_particles && self.phase0 && self.review.life,
-            &frame.impacts,
+            &frame.spells.bursts,
             frame.particle_seconds,
             frame.particles_animated,
             frame.eye,
@@ -2836,6 +2924,7 @@ impl FrameRenderer {
         {
             self.profile.particle_step = particle_started.elapsed();
         }
+        self.follow_zone_look(frame.look);
         let mut scene = scene(&frame.lighting, view, &self.look);
         self.apply_atmosphere(&frame.lighting);
         // Water ripples move with the presentation clock; reduced motion holds them still.
@@ -2982,6 +3071,7 @@ mod tests {
             roughness: 1.,
             metallic: 1.,
             normal: map(1),
+            normal_space: NormalMapSpace::Tangent,
             metallic_roughness: map(2),
             occlusion: map(2),
             emissive: map(3),

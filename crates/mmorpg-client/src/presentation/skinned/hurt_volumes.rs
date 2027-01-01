@@ -2710,7 +2710,7 @@ mod surface_items {
             None,
             PlayerLook::resolve(mmorpg_core::Sex::Male, None),
         )
-        .expect("the Warden's look (scripts/fetch-bundles.sh)")
+        .expect("the Warden's look (scripts/fetch-kits.sh)")
         .model;
         let mut rows = Vec::new();
         for (figure, character) in [("Ranger", &asset(Kind::Ranger).model), ("Warden", &warden)] {
@@ -2786,7 +2786,7 @@ mod surface_items {
             None,
             PlayerLook::resolve(mmorpg_core::Sex::Male, None),
         )
-        .expect("the Arcanist's look (scripts/fetch-bundles.sh)")
+        .expect("the Arcanist's look (scripts/fetch-kits.sh)")
         .model;
         let equipment = super::super::Equipment::loadout(Loadout::CrystalStaffAndTome);
         let hold = equipment.hold().expect("the tome's hold");

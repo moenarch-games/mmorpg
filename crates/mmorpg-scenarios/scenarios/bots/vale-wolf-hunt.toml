@@ -219,7 +219,7 @@ kind = "event"
 bot = "hunter"
 event = "damage_taken"
 entity = "creature:108"
-tick = 2212
+tick = 2211
 
 [[expect]]
 kind = "event"

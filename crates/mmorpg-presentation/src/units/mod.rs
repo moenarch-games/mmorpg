@@ -15,6 +15,7 @@ mod combat_marks;
 pub use combat_marks::Work as CombatMarkWork;
 pub mod contact;
 pub mod creator;
+pub mod effect_mesh;
 pub mod effects;
 pub mod face;
 pub mod fight_rig;
@@ -30,6 +31,7 @@ pub mod player;
 pub mod presets;
 pub mod resident_look;
 pub mod signal;
+pub mod spell_fx;
 pub mod strike_aim;
 pub mod surface;
 pub mod sway;
@@ -59,7 +61,7 @@ use crate::{
     geometry::{V, metres, position_f32},
 };
 use imported::{Kind, Loadout, Outfit, Playback, Reaction, Region, Resident};
-use kit::{Frame, IQ, Primitive, Resources, offset, qa, qm};
+use kit::{Frame, IQ, Primitive, Resources, qa, qm};
 use player::Hat;
 
 /// How fast a windmill's sails turn (radians a second).
@@ -322,8 +324,14 @@ pub struct UnitFrame {
     pub imported: Vec<ImportedUnit>,
     /// Where each platform a client's kit draws ([`UnitPresenter::set_kit_platforms`]) stands.
     pub platforms: Vec<PlatformView>,
-    /// The strike and spell effects of the bundles the client draws (#894).
+    /// The spell effects' modelled pieces, while the client draws their bundle (#894).
     pub effects: Vec<kit_effects::Instance>,
+    /// The particles the spell effects spawn this frame.
+    pub bursts: Vec<crate::spell_particles::Burst>,
+    /// The spell effects' glowing shapes and ground marks this frame.
+    pub glow: effect_mesh::EffectMesh,
+    /// The lights the spells cast this frame, the brightest first.
+    pub lights: Vec<spell_fx::EffectLight>,
     /// The moving pieces of the `greyhaven-workings` kit, while the client draws it
     /// ([`UnitPresenter::set_workings`]).
     pub pieces: Vec<workings::KitPiece>,
@@ -367,17 +375,22 @@ pub struct UnitPresenter {
     blows: BTreeMap<EntityRef, (EntityRef, Option<mmorpg_core::Cut>)>,
     /// The cut of each striker's sword strike under way (#1802).
     strike_cuts: BTreeMap<EntityRef, mmorpg_core::Cut>,
-    /// The projection tick each bursting flask or bomb (#290) was first seen bursting.
-    bursts: BTreeMap<u16, u64>,
+    /// The projection tick each smoke bomb's cloud (#949) was first seen, and when it was fed
+    /// last.
+    clouds: BTreeMap<u16, (u64, f64)>,
     effects: effects::Effects,
+    /// What spells do once: casts, bursts, novas, heals and hits.
+    spell_fx: spell_fx::SpellFx,
+    /// Where the viewer's held placed spell points, and its radius, in zone units.
+    placing: Option<([i32; 3], i32)>,
     training_guides: training_guides::Guides,
     combat_marks: combat_marks::Marks,
     draws_combat_marks: bool,
-    /// The pooled strike and spell effects (#894).
-    kit_effects: kit_effects::KitEffects,
+    /// The client draws the `spell-effects` bundle (#894).
+    effect_kits: bool,
     durations: BTreeMap<(Kind, String), f32>,
     /// Each model's `humanoid-clips` traversal data (#500), once the client has read it.
-    motions: BTreeMap<Kind, traversal::Motions>,
+    motions: BTreeMap<Kind, Arc<traversal::Motions>>,
     /// Each imported unit's drawn root through a mantle (#500).
     aligns: BTreeMap<EntityRef, traversal::Align>,
     /// Every ladder's rung grid (#621), and how far each imported unit holding still on a
@@ -485,12 +498,14 @@ impl UnitPresenter {
             sways: BTreeMap::new(),
             blows: BTreeMap::new(),
             strike_cuts: BTreeMap::new(),
-            bursts: BTreeMap::new(),
+            clouds: BTreeMap::new(),
             effects: effects::Effects::default(),
+            spell_fx: spell_fx::SpellFx::default(),
+            placing: None,
             training_guides: training_guides::Guides::default(),
             combat_marks: combat_marks::Marks::default(),
             draws_combat_marks: true,
-            kit_effects: kit_effects::KitEffects::default(),
+            effect_kits: false,
             durations: BTreeMap::new(),
             motions: BTreeMap::new(),
             aligns: BTreeMap::new(),
@@ -533,6 +548,12 @@ impl UnitPresenter {
             kick: None,
             foot_locks: BTreeMap::new(),
         }
+    }
+
+    /// The scenery the units stand on, shared with the static world.
+    #[must_use]
+    pub const fn scenery(&self) -> &Arc<Scenery> {
+        &self.scenery
     }
 
     /// What the viewer's own windows are open toward this frame (#619).
@@ -580,11 +601,17 @@ impl UnitPresenter {
         self.kit_platforms = platforms;
     }
 
-    /// Whether the client draws the `strike-effects` and `spell-effects` bundles (#894): then
-    /// [`UnitFrame::effects`] carries the strikes, impacts, shots, beams, Frost Nova and heals,
-    /// and their primitive stand-ins are not drawn.
+    /// Whether the client draws the `spell-effects` bundle (#894): then [`UnitFrame::effects`]
+    /// carries the shots in the air and the vines and ice that hold a unit.
     pub fn set_effect_kits(&mut self, drawn: bool) {
-        self.kit_effects.set_drawn(drawn);
+        self.effect_kits = drawn;
+    }
+
+    /// The viewer holds a placed spell's ring: where it points and its radius, in zone units;
+    /// `None` once it is let go. The ring is drawn on the ground in the held spell's colour,
+    /// and the spell's cast lands there.
+    pub fn set_placing(&mut self, placing: Option<([i32; 3], i32)>) {
+        self.placing = placing;
     }
 
     /// Shows or hides the development body overlay (#39): every unit's authoritative collision
@@ -743,9 +770,10 @@ impl UnitPresenter {
 
     /// An imported model's `humanoid-clips` traversal data (#500): its climb loops' speeds and
     /// its mantles' ledge heights and authored root paths. Until then the climb loops play at
-    /// the zone's speeds and the mantles stay on the projected body.
-    pub fn model_motions(&mut self, kind: Kind, motions: traversal::Motions) {
-        self.motions.insert(kind, motions);
+    /// the zone's speeds and the mantles stay on the projected body. Presenters may share one
+    /// parsed descriptor.
+    pub fn model_motions(&mut self, kind: Kind, motions: impl Into<Arc<traversal::Motions>>) {
+        self.motions.insert(kind, motions.into());
     }
 
     /// A new connection epoch: drop every per-unit and visual state.
@@ -762,11 +790,11 @@ impl UnitPresenter {
         self.stuns.clear();
         self.hastes.clear();
         self.calm.clear();
-        self.bursts.clear();
+        self.clouds.clear();
         self.effects.clear();
+        self.spell_fx.clear();
         self.training_guides.clear();
         self.combat_marks = combat_marks::Marks::default();
-        self.kit_effects.clear();
         self.doors.clear();
         self.copper = None;
         self.quest_log = None;
@@ -823,6 +851,7 @@ impl UnitPresenter {
         presented: PresentedCombatEvents,
     ) {
         self.tick_clock.observe(snapshot.tick, seconds);
+        let tips = self.staff_tips(snapshot);
         let anchors = snapshot
             .entities
             .iter()
@@ -835,7 +864,7 @@ impl UnitPresenter {
                         feet: [f64::from(p[0]), f64::from(p[1] - half[1]), f64::from(p[2])],
                         centre: f64::from(p[1]),
                         yaw: f64::from(e.facing) / 65536. * std::f64::consts::TAU,
-                        channel: None,
+                        channel: tips.get(&e.entity()).copied(),
                         strike_pitch: None,
                     },
                 )
@@ -875,17 +904,20 @@ impl UnitPresenter {
             .impact
             .filter(|&(_, sequence)| self.provisional_impact == Some(sequence))
             .map(|(index, _)| index);
-        self.effects.push(
-            snapshot,
-            seconds,
-            &anchors,
-            contacts,
-            family,
-            [start, impact],
-        );
+        self.effects
+            .push(snapshot, seconds, &anchors, family, [start, impact]);
         let scenery = &self.scenery;
-        self.kit_effects
-            .push(snapshot, seconds, &anchors, contacts, |position| {
+        let surface = |entity: EntityRef| {
+            let unit = snapshot
+                .entities
+                .iter()
+                .find(|unit| unit.entity() == entity);
+            unit.map_or(combat_marks::Surface::Hide, |unit| {
+                combat_marks::surface_of(unit, content)
+            })
+        };
+        self.spell_fx
+            .push(snapshot, seconds, &anchors, contacts, surface, |position| {
                 rendered_on(scenery, position)
             });
         // Accepted strikes start their clips (Atlas 6.6.45): the event, never a clip, is the
@@ -2471,6 +2503,9 @@ impl UnitPresenter {
             .map(|unit| unit.centre);
         let mut out = UnitFrame::default();
         let mut anchors = BTreeMap::new();
+        let tips = self.staff_tips(snapshot);
+        // The selected powder barrels, whose blast's reach is marked (#954).
+        let mut powders = Vec::new();
         let foes: BTreeMap<_, _> = snapshot
             .foe_poses
             .iter()
@@ -2510,7 +2545,9 @@ impl UnitPresenter {
                     feet,
                     centre: f64::from(unit.centre[1]),
                     yaw,
-                    channel: self.channel_origins.get(&entity).copied(),
+                    channel: (self.channel_origins.get(&entity))
+                        .or_else(|| tips.get(&entity))
+                        .copied(),
                     strike_pitch: self.aims.get(&entity).map(strike_aim::StrikeAim::pitch),
                 },
             );
@@ -2576,7 +2613,11 @@ impl UnitPresenter {
                 // clips and lean into the stroke (Atlas 6.6.41). The mode is the zone's, from the
                 // projected position and the content's water volumes.
                 let water = if matches!(entity, EntityRef::Player(_)) {
-                    mmorpg_core::WaterMode::of_player(self.content.waters(), unit.record.position)
+                    mmorpg_core::WaterMode::of_player(
+                        self.content
+                            .waters_over(unit.record.position[0], unit.record.position[2]),
+                        unit.record.position,
+                    )
                 } else {
                     mmorpg_core::WaterMode::Dry
                 };
@@ -2586,7 +2627,7 @@ impl UnitPresenter {
                 let traversal = unit.record.flags.traversal;
                 let rolling = traversal == mmorpg_core::TraversalView::Rolling;
                 let (speed, vertical) = (loc.forward.hypot(loc.right), loc.vertical);
-                let motions = self.motions.get(&kind);
+                let motions = self.motions.get(&kind).map(Arc::as_ref);
                 // The viewer's class is the zone's, so a review scenario's character carries its
                 // own class weapons and outfit whatever the page has selected (#503).
                 let class = if viewer {
@@ -3002,8 +3043,7 @@ impl UnitPresenter {
                         .and_then(CreatureTemplate::prop)
                         == Some(PropKind::ExplosiveBarrel);
                 if powder {
-                    out.draws
-                        .extend(breakables::blast_ring(&mut self.resources, &id, feet));
+                    powders.push(feet);
                 }
             }
             if let Some(cue) = self
@@ -3031,18 +3071,51 @@ impl UnitPresenter {
             });
         }
         self.spot_cue(&mut out.draws);
-        if !reduced {
-            let kit = self.kit_effects.drawn().then_some(&mut out.effects);
-            out.draws.extend(
-                self.effects
-                    .nodes(&mut self.resources, seconds, &anchors, kit),
-            );
+        let scenery = Arc::clone(&self.scenery);
+        let mut stage = spell_fx::Stage::new(&scenery, !reduced);
+        for feet in powders {
+            stage.reach(feet, breakables::blast_metres());
         }
-        if self.kit_effects.drawn() {
-            out.effects
-                .extend(self.kit_effects.frame(seconds, &anchors, reduced));
-        }
-        self.projectiles(&mut out, snapshot, seconds);
+        let rings = snapshot
+            .foe_poses
+            .iter()
+            .filter_map(|pose| {
+                let mmorpg_core::FoeMotion::Humanoid {
+                    ring: Some((centre, radius, fill)),
+                    ..
+                } = pose.motion
+                else {
+                    return None;
+                };
+                let foe = snapshot.entities.get(usize::from(pose.index))?.entity();
+                let ring = effects::FoeRing {
+                    centre: self.rendered(centre).map(f64::from),
+                    radius: f64::from(radius) / f64::from(UNITS_PER_METRE),
+                    fill: f64::from(fill) / 65_535.,
+                };
+                Some((foe, ring))
+            })
+            .collect();
+        self.effects.foe_rings(&mut stage, rings, seconds);
+        let kit = (self.effect_kits && !reduced).then_some(&mut out.effects);
+        out.draws.extend(self.effects.paint(
+            &mut stage,
+            &mut self.resources,
+            seconds,
+            &anchors,
+            kit,
+        ));
+        let placing = self.placing.and_then(|(at, radius)| {
+            Some(spell_fx::Placing {
+                at: self.rendered(at).map(f64::from),
+                radius: f64::from(radius) / f64::from(UNITS_PER_METRE),
+                school: spell_fx::School::of(snapshot.held_ability()?),
+            })
+        });
+        self.spell_fx.place(placing, seconds);
+        self.spell_fx.frame(&mut stage, seconds, &anchors);
+        self.projectiles(&mut out, &mut stage, snapshot, seconds);
+        (out.bursts, out.glow, out.lights) = stage.finish();
         self.training_guides
             .append(snapshot, &self.content, &mut out.draws);
         self.platforms(&mut out, snapshot);
@@ -3184,6 +3257,32 @@ impl UnitPresenter {
         }
         out.kick = self.settle_kick(input.seconds, input.reduced_motion);
         out
+    }
+
+    /// Where each fighter's staff or wand ends (#1896), metres: its spells leave from there.
+    fn staff_tips(&self, snapshot: &ZoneSnapshot) -> BTreeMap<EntityRef, [f64; 3]> {
+        use mmorpg_core::sim_fight::figure::GearKind;
+        let mut tips = BTreeMap::new();
+        for pose in &snapshot.fight_poses {
+            let entity = EntityRef::Player(pose.player);
+            let unit = snapshot
+                .entities
+                .iter()
+                .find(|unit| unit.entity() == entity);
+            let Some((unit, body)) = unit.and_then(|unit| Some((unit, pose.skeleton(unit)?)))
+            else {
+                continue;
+            };
+            let weapon = &mmorpg_core::fight_rules().kit(body.arms, None).kit.weapon;
+            if !matches!(weapon.gear.kind, GearKind::Staff | GearKind::Wand) {
+                continue;
+            }
+            let relief = self.scenery.height_at(unit.position[0], unit.position[2]);
+            let tip = body.parts.weapon[1].map(|axis| f64::from(axis) / f64::from(UNITS_PER_METRE));
+            let lifted = tip[1] + f64::from(relief) / f64::from(UNITS_PER_METRE);
+            tips.insert(entity, [tip[0], lifted, tip[2]]);
+        }
+        tips
     }
 
     /// The units to draw this frame (#1704): `input`'s, and the summoned skeletons the zone has
@@ -3405,34 +3504,30 @@ impl UnitPresenter {
         }
     }
 
-    /// Arrows and bolts where the zone says they are (#286): a shaft behind the tip along its
-    /// heading and pitch, and a dark head, or the `spell-effects` meshes while the client draws
-    /// them (#894). A magic missile (#289) is a fiery ball with a
-    /// short trail; a shadow missile (#301) is a violet one with a green core. A Rogue's
-    /// throwing knife (#290) is a short dark grip behind a steel blade.
-    fn projectiles(&mut self, out: &mut UnitFrame, snapshot: &ZoneSnapshot, seconds: f64) {
-        self.bursts.retain(|id, _| {
+    /// Arrows, bolts and knives where the zone says they are (#286), as the `spell-effects`
+    /// meshes once the client draws them (#894); a spell's missile (#289, #301, #303, #304) in
+    /// its school's fire, shadow, light or leaves; and what a Rogue throws (#290).
+    fn projectiles(
+        &mut self,
+        out: &mut UnitFrame,
+        stage: &mut spell_fx::Stage,
+        snapshot: &ZoneSnapshot,
+        seconds: f64,
+    ) {
+        self.clouds.retain(|id, _| {
             snapshot
                 .projectiles
                 .iter()
                 .any(|projectile| projectile.burst && projectile.id == *id)
         });
         for projectile in &snapshot.projectiles {
-            let (length, width, shaft, head) = match projectile.kind {
-                ProjectileKind::Flask | ProjectileKind::Bomb | ProjectileKind::Smoke => {
-                    self.thrown(out, projectile, snapshot.tick);
-                    continue;
-                }
-                ProjectileKind::Knife => (0.22, 0.025, 0x2a2420, 0xc4c9cc),
-                ProjectileKind::Arrow => (0.8, 0.03, 0xb08a5b, 0x4a4d52),
-                ProjectileKind::Bolt => (0.45, 0.045, 0x5c3f28, 0x3a3c40),
-                ProjectileKind::Missile => (0.5, 0.08, 0xff8a2a, 0xffd36a),
-                ProjectileKind::Shadow => (0.5, 0.08, 0x5a2a8a, 0x9cff7a),
-                // A Cleric's holy missile (#303): gold with a white core.
-                ProjectileKind::Holy => (0.5, 0.08, 0xffc94a, 0xfff6d8),
-                // A Druid's nature missile (#304): leaf green with a pale core.
-                ProjectileKind::Nature => (0.5, 0.08, 0x5fbf3a, 0xd8ffb0),
-            };
+            if matches!(
+                projectile.kind,
+                ProjectileKind::Flask | ProjectileKind::Bomb | ProjectileKind::Smoke
+            ) {
+                self.thrown(out, stage, projectile, snapshot.tick, seconds);
+                continue;
+            }
             let turn = |value: f64| value / 65_536. * std::f64::consts::TAU;
             let tip = Frame {
                 p: self.rendered(projectile.position).map(f64::from),
@@ -3441,174 +3536,54 @@ impl UnitPresenter {
                     qa(0, -turn(f64::from(projectile.pitch))),
                 ),
             };
-            // The bundles' arrows, bolts, knives and school missiles fly instead (#894).
-            if self.kit_effects.drawn()
-                && let Some(shot) =
-                    kit_effects::KitEffects::shot(projectile.id, projectile.kind, tip, seconds)
-            {
-                out.effects.push(shot);
-                continue;
+            if let Some(school) = self.spell_fx.school_of(projectile) {
+                self.spell_fx
+                    .fly(stage, projectile.id, school, tip.p, seconds);
+            } else if self.effect_kits {
+                let shot = kit_effects::shot(projectile.id, projectile.kind, tip, seconds);
+                out.effects.extend(shot);
             }
-            let draws = &mut out.draws;
-            let id = format!("projectile-{}", projectile.id);
-            if projectile.kind.is_magic() {
-                draws.push(self.resources.primitive(
-                    format!("{id}-ball"),
-                    Primitive::Ball(0.12),
-                    head,
-                    tip,
-                ));
-                draws.push(self.resources.primitive(
-                    format!("{id}-trail"),
-                    Primitive::Box([width, width, length]),
-                    shaft,
-                    offset(tip, [0., 0., -length / 2.]),
-                ));
-                continue;
-            }
-            draws.push(self.resources.primitive(
-                format!("{id}-shaft"),
-                Primitive::Box([width, width, length]),
-                shaft,
-                offset(tip, [0., 0., -length / 2.]),
-            ));
-            draws.push(self.resources.primitive(
-                format!("{id}-head"),
-                Primitive::Box([width * 2.5, width * 2.5, 0.08]),
-                head,
-                offset(tip, [0., 0., -0.04]),
-            ));
         }
     }
 
-    /// A Rogue's thrown flask or bomb (#290): a green glass flask with a cork, or a black bomb
-    /// with a glowing fuse, resting on its lowest point. Bursting, it is a glowing ball that
-    /// swells to the zone's splash (3 m) or blast (4 m) radius and fades.
-    fn thrown(&mut self, out: &mut UnitFrame, projectile: &mmorpg_core::ProjectileView, tick: u64) {
+    /// A Rogue's thrown flask or bomb (#290), or smoke bomb (#949): the piece in flight and at
+    /// rest, a lit fuse spitting on a bomb. Its burst is [`spell_fx`]'s; a smoke bomb's cloud
+    /// stands over the zone's 3 m for as long as the zone keeps its burst.
+    fn thrown(
+        &mut self,
+        out: &mut UnitFrame,
+        stage: &mut spell_fx::Stage,
+        projectile: &mmorpg_core::ProjectileView,
+        tick: u64,
+        seconds: f64,
+    ) {
         let [x, y, z] = self.rendered(projectile.position).map(f64::from);
-        let id = format!("projectile-{}", projectile.id);
-        if projectile.kind == ProjectileKind::Smoke {
-            self.smoke(out, projectile, tick, [x, y, z], &id);
-            return;
-        }
-        let bomb = projectile.kind == ProjectileKind::Bomb;
         if projectile.burst {
-            let first = *self.bursts.entry(projectile.id).or_insert(tick);
-            #[allow(clippy::cast_precision_loss)]
-            let t = (tick.saturating_sub(first) as f64 / f64::from(mmorpg_core::BURST_TICKS))
-                .clamp(0., 1.);
-            let (radius, color, glow) = if bomb {
-                (4., 0xffa23a, [1.0, 0.55, 0.15])
-            } else {
-                (3., 0x8fe05a, [0.45, 0.9, 0.25])
-            };
-            // Six sizes keep the shared mesh cache small.
-            let step = (t * 6.).ceil() / 6.;
-            let mut flash = self.resources.primitive(
-                format!("{id}-burst"),
-                Primitive::Ball(radius * (0.3 + 0.7 * step)),
-                color,
-                Frame {
-                    p: [x, y, z],
-                    q: IQ,
-                },
-            );
-            flash.material.emissive = glow;
-            flash.material.unlit = true;
-            #[allow(clippy::cast_possible_truncation)]
-            let fade = (1. - t) as f32;
-            flash.material.opacity = 0.15 + 0.6 * fade;
-            out.draws.push(flash);
+            if projectile.kind == ProjectileKind::Smoke {
+                let first = (tick, seconds);
+                let (began, fed) = *self.clouds.entry(projectile.id).or_insert(first);
+                self.clouds.insert(projectile.id, (began, seconds));
+                let age = tick.saturating_sub(began);
+                stage.cloud([x, y, z], age, [fed, seconds], u64::from(projectile.id));
+            }
             return;
         }
-        let entry = if bomb {
-            workings::BOMB
-        } else {
-            workings::FLASK
+        let entry = match projectile.kind {
+            ProjectileKind::Bomb => workings::BOMB,
+            ProjectileKind::Smoke => workings::SMOKE_BOMB,
+            _ => workings::FLASK,
         };
         self.pieces(out).put(
-            || format!("{id}-body"),
+            || format!("projectile-{}-body", projectile.id),
             entry,
             Frame {
                 p: [x, y, z],
                 q: IQ,
             },
         );
-        if bomb {
-            let mut spark = self.resources.primitive(
-                format!("{id}-spark"),
-                Primitive::Ball(0.035),
-                0xffc04a,
-                Frame {
-                    p: [x + 0.05, y + 0.34, z + 0.01],
-                    q: IQ,
-                },
-            );
-            spark.material.emissive = [1.0, 0.7, 0.2];
-            spark.material.unlit = true;
-            out.draws.push(spark);
-        }
-    }
-
-    /// A Rogue's smoke bomb (#949): a small grey bomb with a pale cap in flight, and once it
-    /// bursts a billowing grey cloud of the zone's 3 m that swells at once, stands for as long as
-    /// the zone keeps its burst (the cloud's 4 s) and thins out over its last second.
-    fn smoke(
-        &mut self,
-        out: &mut UnitFrame,
-        projectile: &mmorpg_core::ProjectileView,
-        tick: u64,
-        [x, y, z]: [f64; 3],
-        id: &str,
-    ) {
-        if !projectile.burst {
-            self.pieces(out).put(
-                || format!("{id}-body"),
-                workings::SMOKE_BOMB,
-                Frame {
-                    p: [x, y, z],
-                    q: IQ,
-                },
-            );
-            return;
-        }
-        let first = *self.bursts.entry(projectile.id).or_insert(tick);
-        let age = tick.saturating_sub(first);
-        let lasts = u64::from(mmorpg_core::ability::smoke_bomb_ticks());
-        let swell_ticks = u64::from(mmorpg_core::BURST_TICKS);
-        #[allow(clippy::cast_precision_loss)]
-        let swell = (age as f64 / swell_ticks as f64).clamp(0., 1.);
-        // Four sizes keep the shared mesh cache small.
-        let swell = (swell * 4.).ceil().max(1.) / 4.;
-        let fade_ticks = lasts.min(60);
-        #[allow(clippy::cast_precision_loss)]
-        let thin = (lasts.saturating_sub(age) as f64 / fade_ticks as f64).clamp(0., 1.);
-        // A tall middle puff and six around it, the outer ones reaching the cloud's 3 m.
-        let puffs: [([f64; 3], f64); 7] = [
-            ([0., 1.1, 0.], 1.8),
-            ([1.6, 0.8, 0.], 1.4),
-            ([-1.6, 0.8, 0.], 1.4),
-            ([0.8, 0.75, 1.4], 1.35),
-            ([-0.8, 0.75, 1.4], 1.35),
-            ([0.8, 0.75, -1.4], 1.35),
-            ([-0.8, 0.75, -1.4], 1.35),
-        ];
-        for (index, ([dx, dy, dz], radius)) in puffs.into_iter().enumerate() {
-            let mut puff = self.resources.primitive(
-                format!("{id}-smoke-{index}"),
-                Primitive::Ball(radius * swell),
-                if index == 0 { 0xc4c2bd } else { 0xa9a7a2 },
-                Frame {
-                    p: [x + dx * swell, y - 0.15 + dy * swell, z + dz * swell],
-                    q: IQ,
-                },
-            );
-            // Unlit, so the puffs show no specular rim and overlap into a soft, denser middle.
-            puff.material.unlit = true;
-            #[allow(clippy::cast_possible_truncation)]
-            let opacity = (0.05 + 0.4 * thin) as f32;
-            puff.material.opacity = opacity;
-            out.draws.push(puff);
+        if projectile.kind == ProjectileKind::Bomb {
+            let fuse = [x + 0.05, y + 0.34, z + 0.01];
+            stage.emit(crate::spell_particles::Kind::FuseSpark, 2, fuse);
         }
     }
 

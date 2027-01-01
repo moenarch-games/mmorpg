@@ -1,5 +1,7 @@
 //! World dressing (#683, TECH-008/TECH-009): art placed as data, per area, that both clients
-//! draw through the placed-kit path.
+//! draw through the placed-kit path. Each terrain zone has its own: Greyhaven's
+//! ([`committed`]) and another zone's under `content/<zone>/dressing/` ([`zone_placed`], #2102);
+//! [`placed`] gives a scenery its zone's.
 //!
 //! `content/greyhaven/dressing/*.json` lists placements in the Outpost layout's conventions:
 //! a persistent string `id`, the kit `asset` key (for example `crag.kit.outcrop-buttress-1`),
@@ -16,11 +18,10 @@
 //! While that kit is not drawn the collider's own surface is the visible stand-in
 //! ([`stand_in`]).
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::LazyLock;
-#[cfg(all(target_arch = "wasm32", feature = "fetched-nature-dressing"))]
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 
 use mmorpg_core::UNITS_PER_METRE;
+use mmorpg_greyhaven::terrain_zone::TerrainZone;
 use mmorpg_scenery::Scenery;
 use serde::{Deserialize, Serialize};
 
@@ -271,7 +272,7 @@ const PLACED_KITS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/pla
 pub struct PlacedKit {
     /// The kit's name, as the clients ask for it (`"den"`).
     pub name: &'static str,
-    /// The bundle's directory under `web/public` (`scenery/wolf-den.kit`); its last component,
+    /// The bundle's directory under `web/public` (`kits/wolf-den.kit`); its last component,
     /// followed by `.`, prefixes the kit's asset keys.
     pub bundle: &'static str,
     /// The bundle's descriptor attachment, which declares the levels of detail.
@@ -599,10 +600,100 @@ pub fn with_prefix(prefix: &str) -> impl Iterator<Item = &'static Placed> {
         .filter(move |placed| placed.asset.starts_with(prefix))
 }
 
-/// Every placement on `s`; only Greyhaven Vale is dressed.
+/// Every placement on `s`: Greyhaven Vale's, another terrain zone's own
+/// ([`zone_placed`]), none in a flat zone.
 #[must_use]
 pub fn placed(s: &Scenery) -> &'static [Placed] {
-    if s.greyhaven() { committed() } else { &[] }
+    if s.greyhaven() {
+        committed()
+    } else {
+        s.terrain_zone().map_or(&[], zone_placed)
+    }
+}
+
+/// A terrain zone other than Greyhaven with its own dressing (#2102): its files under
+/// `content/<zone>/dressing/`, in placement order. Greyhaven's are [`committed`]; adding a
+/// zone's dressing is an entry here and its files.
+struct ZoneDressing {
+    zone: TerrainZone,
+    placed: OnceLock<Vec<Placed>>,
+}
+
+static ZONE_DRESSING: [ZoneDressing; 1] = [ZoneDressing {
+    zone: TerrainZone::Isendale,
+    placed: OnceLock::new(),
+}];
+
+/// A dressed zone's files, embedded where the client does not fetch them.
+#[cfg(not(all(target_arch = "wasm32", feature = "fetched-nature-dressing")))]
+fn embedded_zone_sources(zone: TerrainZone) -> &'static [&'static str] {
+    // Isendale's nature placements (boulders, the surroundings' trees), then its taiga, floor
+    // and waterside cover (#2102).
+    const ISENDALE: [&str; 2] = [
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../content/isendale/dressing/nature.json"
+        )),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../content/isendale/dressing/cathedral-forest.json"
+        )),
+    ];
+    match zone {
+        TerrainZone::Isendale => &ISENDALE,
+        TerrainZone::Greyhaven => &[],
+    }
+}
+
+/// The file names of `zone`'s dressing under `content/<zone>/dressing/`, in placement order,
+/// for a browser that fetches them and calls `seed_zone`. Empty for a zone without its own.
+#[must_use]
+pub fn zone_files(zone: TerrainZone) -> &'static [&'static str] {
+    match zone {
+        TerrainZone::Isendale => &["nature.json", "cathedral-forest.json"],
+        TerrainZone::Greyhaven => &[],
+    }
+}
+
+/// The placements of terrain zone `zone`'s own dressing (#2102), parsed once. Empty for a zone
+/// without its own dressing and in a browser until `seed_zone` installs the fetched files.
+#[must_use]
+pub fn zone_placed(zone: TerrainZone) -> &'static [Placed] {
+    let Some(slot) = ZONE_DRESSING.iter().find(|slot| slot.zone == zone) else {
+        return &[];
+    };
+    #[cfg(not(all(target_arch = "wasm32", feature = "fetched-nature-dressing")))]
+    {
+        slot.placed.get_or_init(|| {
+            parse(embedded_zone_sources(zone)).expect("committed zone dressing is valid")
+        })
+    }
+    #[cfg(all(target_arch = "wasm32", feature = "fetched-nature-dressing"))]
+    {
+        slot.placed.get().map_or(&[], Vec::as_slice)
+    }
+}
+
+/// Installs a browser's fetched dressing of zone `directory` (`zone_files`' bytes, in order)
+/// before it derives that zone's static world.
+///
+/// # Errors
+///
+/// An unknown zone, files that are not valid UTF-8 dressing, or dressing already installed.
+#[cfg(all(target_arch = "wasm32", feature = "fetched-nature-dressing"))]
+pub fn seed_zone(directory: &str, files: &[&[u8]]) -> Result<(), String> {
+    let zone = TerrainZone::named(directory).ok_or_else(|| format!("no zone {directory}"))?;
+    let slot = ZONE_DRESSING
+        .iter()
+        .find(|slot| slot.zone == zone)
+        .ok_or_else(|| format!("{directory} has no dressing of its own"))?;
+    let sources = files
+        .iter()
+        .map(|bytes| std::str::from_utf8(bytes).map_err(|error| error.to_string()))
+        .collect::<Result<Vec<_>, _>>()?;
+    slot.placed
+        .set(parse(&sources)?)
+        .map_err(|_| format!("{directory}'s dressing has already been installed"))
 }
 
 /// The placements `kit` draws on `s`, in file order.
@@ -872,6 +963,38 @@ mod tests {
             drawn + mixed.of(&nature::ENTRIES).len(),
             mixed.iter().count()
         );
+    }
+
+    /// Isendale draws its own dressing (#2102): its taiga's full-size trees stand over its land's
+    /// trunk colliders, nothing it adds collides, and its scenery reads it.
+    #[test]
+    fn isendale_draws_its_own_dressing_over_its_trunks() {
+        mmorpg_greyhaven::install();
+        let zone = TerrainZone::Isendale;
+        let s = mmorpg_scenery::scenery_for_zone(zone.id());
+        let placed = placed(&s);
+        assert!(std::ptr::eq(placed, zone_placed(zone)));
+        assert!(placed.len() > 10_000, "{} placements", placed.len());
+        let mut undrawn: BTreeSet<u32> = zone
+            .content()
+            .definition()
+            .colliders()
+            .iter()
+            .map(|collider| collider.id)
+            .filter(|id| mmorpg_greyhaven::land::ids::REGION_TREES.contains(id))
+            .collect();
+        for p in placed {
+            assert!(p.collider.is_none(), "{} adds a collider", p.id);
+            if let Some(id) = p.fallback_collider {
+                assert!(
+                    undrawn.remove(&id),
+                    "{} references missing or already drawn trunk {id}",
+                    p.id
+                );
+            }
+        }
+        assert!(undrawn.is_empty(), "undrawn trunks: {undrawn:?}");
+        assert!(!placed.iter().any(|p| p.asset == crate::nature::BROADLEAF));
     }
 
     #[test]

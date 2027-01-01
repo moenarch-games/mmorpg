@@ -21,7 +21,7 @@ use mmorpg_greyhaven::content_for_zone;
 pub use mmorpg_presentation::quality::GraphicsQuality;
 use mmorpg_scenery::{Scenery, SceneryBuild};
 use render_engine_web::{App, DeviceLost, Error, FrameInfo, Gpu, wgpu};
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use three_d_projective::picking::{PickError, PickRay};
 use web_time::Instant;
 
@@ -36,7 +36,7 @@ const VIEWER_WAIT: Duration = Duration::from_secs(30);
 /// character screen, so entering the same zone again builds only the presentation.
 struct Scene {
     id: ZoneId,
-    scenery: Scenery,
+    scenery: Arc<Scenery>,
     world: WorldScene,
 }
 
@@ -76,7 +76,7 @@ struct Warm {
     pieces: std::collections::VecDeque<crate::presentation::ViewerPiece>,
     zone: ZoneId,
     step: WarmStep,
-    scenery: Option<Scenery>,
+    scenery: Option<Arc<Scenery>>,
     scenery_build: SceneryBuild,
     builder: mmorpg_presentation::SceneBuild,
     projection: Option<ZoneSnapshot>,
@@ -218,10 +218,11 @@ impl Preview {
             water_bodies: Default::default(),
             particle_seconds: 0.,
             particles_animated: false,
-            impacts: Vec::new(),
+            spells: Default::default(),
             nature: Vec::new(),
             occluders: Vec::new(),
             grass: Vec::new(),
+            look: mmorpg_presentation::look::Look::greyhaven(),
         };
         Ok(Self {
             presentation,
@@ -476,7 +477,7 @@ impl PageWorld {
             let creating = Instant::now();
             let mut presentation = Presentation::new(
                 snapshot.viewer_id,
-                scene.scenery.clone(),
+                Arc::clone(&scene.scenery),
                 content_for_zone(scene.id),
                 now,
             )?;
@@ -550,7 +551,7 @@ impl PageWorld {
         let outcome = match warm.step {
             WarmStep::Scenery => {
                 if let Some(scenery) = warm.scenery_build.advance(warm.zone) {
-                    warm.scenery = Some(scenery);
+                    warm.scenery = Some(Arc::new(scenery));
                     warm.step = WarmStep::Grid;
                 }
                 Ok(true)
@@ -594,7 +595,7 @@ impl PageWorld {
             WarmStep::Presentation => match (&self.scene, &warm.projection) {
                 (Some(scene), Some(projection)) => Presentation::new(
                     projection.viewer_id,
-                    scene.scenery.clone(),
+                    Arc::clone(&scene.scenery),
                     content_for_zone(scene.id),
                     began,
                 )
@@ -831,6 +832,17 @@ impl PageWorld {
         if let Some(zone) = &mut self.zone {
             zone.presentation
                 .set_interaction(loot_window, npc.map(mmorpg_core::NpcId::new));
+        }
+    }
+
+    /// Where the player's held placed spell points and its radius, `[x, y, z, radius]` in zone
+    /// units; empty once it is let go.
+    pub fn set_placing(&mut self, placing: &[i32]) {
+        if let Some(zone) = &mut self.zone {
+            zone.presentation.set_placing(match *placing {
+                [x, y, z, radius] => Some(([x, y, z], radius)),
+                _ => None,
+            });
         }
     }
 

@@ -2,9 +2,10 @@
 # requires-python = ">=3.11"
 # dependencies = ["numpy>=2", "pillow>=10.1"]
 # ///
-"""Greyhaven's current geography round one named area as an offline generation fixture (#1393).
+"""A terrain zone's current geography round one named area as an offline generation fixture (#1393).
 
     uv run content/greyhaven/authoring/geography_fixture.py --out DIR                  # Delving Heights
+    uv run content/greyhaven/authoring/geography_fixture.py --zone isendale --area Tarnwick --margin 4000 --out DIR
     uv run content/greyhaven/authoring/geography_fixture.py --out DIR --area "Southwood" --margin 300
     uv run content/greyhaven/authoring/geography_fixture.py --check DIR                # same bytes again?
     uv run content/greyhaven/authoring/geography_fixture.py --self-test                # the fail-closed rules
@@ -41,15 +42,20 @@ from PIL import Image, ImageDraw
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
-GREYHAVEN = REPO / "content" / "greyhaven"
 WORLD = REPO / "content" / "world"
-POLICY = HERE / "generation-protection.json"
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(WORLD / "authoring"))
 import atlas  # noqa: E402
 import region_design  # noqa: E402
+import terrain_zone  # noqa: E402
+from terrain_zone import Zone  # noqa: E402
+
+GREYHAVEN = terrain_zone.zone("greyhaven")
 
 FORMAT = "mmorpg.greyhaven.geography-fixture"
+# Where each zone's 4 m terrain comes from, with the adopted refinements and before them.
+ZONE_TERRAIN = {"greyhaven": ("greyhaven_vale::terrain", "greyhaven_vale::unrefined_terrain"),
+                "isendale": ("isendale::terrain_grid", "isendale::unrefined_terrain")}
 # The code of each protection class in the class layers; masks.json weighs them 0, 128 and 255.
 CLASS_WEIGHT = {"free": 0, "blend": 128, "exact": 255}
 # How near (units) a hand placement's ground is protected: one terrain step, so each reaches a sample.
@@ -89,10 +95,11 @@ def check_policy(policy: dict, rules: list[str]) -> None:
         raise Refused("protection policy:\n  " + "\n  ".join(problems))
 
 
-def declared_sources(policy: dict, repo: Path = REPO) -> list[tuple[Path, dict]]:
-    """Every file under the watched roots with its declaration; an undeclared one stops the export."""
+def declared_sources(policy: dict, repo: Path = REPO, zone: Zone = GREYHAVEN) -> list[tuple[Path, dict]]:
+    """Every file under the watched roots (the zone's content and the world's) with its
+    declaration; an undeclared one stops the export."""
     found, undeclared = [], []
-    for root in [repo / "content" / "greyhaven", repo / "content" / "world"]:
+    for root in [repo / "content" / zone.name, repo / "content" / "world"]:
         for path in sorted(root.rglob("*")):
             if not path.is_file() or UNWATCHED & set(path.relative_to(root).parts):
                 continue
@@ -147,9 +154,9 @@ def classify(policy: dict, names: list[str], bits: np.ndarray) -> tuple[dict, li
 # ---------------------------------------------------------------- the zone's export and the atlas
 
 
-def export_core(area: str, margin: int, *options: str, env: dict | None = None) -> bytes:
-    """The example's export with its `options` (`unrefined`, `before=NAME`, `through=NAME`)."""
-    arguments = [area, str(margin), *options]
+def export_core(area: str, margin: int, *options: str, env: dict | None = None, zone: Zone = GREYHAVEN) -> bytes:
+    """The example's export of `zone` with its `options` (`unrefined`, `before=NAME`, `through=NAME`)."""
+    arguments = ["--zone", zone.name, area, str(margin), *options]
     result = subprocess.run(EXPORTER + arguments, cwd=REPO, env=env, capture_output=True, timeout=3600)
     if result.returncode != 0:
         raise Refused(f"export-geography-fixture {arguments} failed:\n" + result.stderr.decode(errors="replace"))
@@ -187,13 +194,17 @@ def bilinear(heights: np.ndarray, w: dict, x: float, z: float) -> float:
     return float(top * (1 - fr) + bottom * fr)
 
 
-def atlas_context(core: dict, layers: dict, region_grid: dict) -> dict:
+def atlas_context(core: dict, layers: dict, region_grid: dict, zone: Zone = GREYHAVEN) -> dict:
     """The subject's atlas region, its borders with their junctions (the shared edge anchors the
-    neighbouring regions meet at), the neighbours and the atlas rivers near the window."""
+    neighbouring regions meet at), the neighbours and the atlas rivers near the window.
+
+    The subject's atlas region is the zone's region of its name; in a zone of one atlas region
+    (Isendale: its areas were traced inside r006), that region."""
     name = core["subject"]["name"]
-    matches = [r for r in layers["regions"]["regions"] if r.get("name") == name and r.get("group") == "greyhaven"]
+    group = [r for r in layers["regions"]["regions"] if r.get("group") == zone.name]
+    matches = [r for r in group if r.get("name") == name] or (group if len(group) == 1 else [])
     if len(matches) != 1:
-        raise Refused(f"the atlas has {len(matches)} Greyhaven regions named {name!r}, not one")
+        raise Refused(f"the atlas has {len(matches)} {zone.title} regions named {name!r}, not one")
     region = matches[0]
     labels = {f["properties"]["id"]: f["properties"]
               for f in json.loads((WORLD / "export" / "world-map.json").read_text())["layers"]["regions"]}
@@ -233,9 +244,11 @@ def atlas_context(core: dict, layers: dict, region_grid: dict) -> dict:
         return {"id": rid, "name": by_id.get(rid, {}).get("name"), "group": by_id.get(rid, {}).get("group"),
                 "kingdom": props.get("kingdom"), "biome": props.get("biome")}
 
-    anchor = next(a for a in layers["anchors"]["anchors"] if a["id"] == "greyhaven")
+    anchor = next(a for a in layers["anchors"]["anchors"] if a["id"] == zone.name)
+    # A zone's relief scale (#2096) about its reference elevation, when it has one.
+    scale = {"reliefScale": anchor["reliefScale"]} if "reliefScale" in anchor else {}
     return {"region": describe(region["id"]) | {"seed": [region["seed"][0] * 100, region["seed"][1] * 100]},
-            "referenceElevation": anchor["referenceElevation"],
+            "referenceElevation": anchor["referenceElevation"], **scale,
             "neighbours": [describe(rid) for rid in sorted(neighbours)],
             "borders": borders, "rivers": rivers, "source": atlas.source_digest()}
 
@@ -336,10 +349,11 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def build(area: str, margin: int, unrefined: bool = False) -> tuple[bytes, bytes, dict, np.ndarray, dict]:
-    policy = json.loads(POLICY.read_text())
-    sources = declared_sources(policy)
-    core = json.loads(export_core(area, margin, *(["unrefined"] if unrefined else [])))
+def build(area: str, margin: int, unrefined: bool = False,
+          zone: Zone = GREYHAVEN) -> tuple[bytes, bytes, dict, np.ndarray, dict]:
+    policy = json.loads(zone.policy.read_text())
+    sources = declared_sources(policy, zone=zone)
+    core = json.loads(export_core(area, margin, *(["unrefined"] if unrefined else []), zone=zone))
     if core.get("format") != "mmorpg.greyhaven.geography-core" or core.get("version") != 1:
         raise Refused(f"unknown core export {core.get('format')!r} {core.get('version')!r}")
     extra_names, extra_bits, edits = edit_rules(core, sources)
@@ -354,20 +368,23 @@ def build(area: str, margin: int, unrefined: bool = False) -> tuple[bytes, bytes
             c["firstAt"] = [w["origin"][0] + (i % w["columns"]) * w["step"], w["origin"][1] + (i // w["columns"]) * w["step"]]
         raise Refused("conflicting hard constraints:\n  " + "\n  ".join(json.dumps(c) for c in conflicts))
 
-    region = json.loads((GREYHAVEN / "region.json").read_text())
-    design_terrain = json.loads((GREYHAVEN / "terrain.json").read_text())
-    areas = json.loads((GREYHAVEN / "areas.json").read_text())
+    region = zone.load("region.json")
+    design_terrain = zone.load("terrain.json")
+    areas = zone.load("areas.json")
     validation = validate(core, areas, region, design_terrain)
     layers = atlas.load_layers()
     coarse_margin = max(atlas.ZONE_MARGIN * 100, margin * 100)
     region_grid = dict(region["terrain"], heights=[h for row in region["terrain"]["heights"] for h in row])
     design_grid = dict(design_terrain, heights=[h for row in design_terrain["heights"] for h in row])
-    context = atlas_context(core, layers, region_grid)
+    context = atlas_context(core, layers, region_grid, zone)
+    # The zone's own noise seed: Greyhaven's region_design.SEED, another zone's design.json `seed`.
+    region_seed = zone.load("design.json").get("seed", region_design.SEED)
 
     inputs = sorted({path.relative_to(REPO).as_posix() for path, _ in sources}
-                    | {"content/greyhaven/authoring/generation-protection.json",
+                    | {zone.rel(zone.policy),
                        "content/greyhaven/authoring/geography_fixture.py",
                        "content/greyhaven/authoring/region_design.py",
+                       "content/greyhaven/authoring/terrain_zone.py",
                        "content/world/authoring/atlas.py",
                        "crates/mmorpg-scenery/examples/export-geography-fixture.rs",
                        "crates/mmorpg-scenery/src/paint.rs"})
@@ -378,7 +395,7 @@ def build(area: str, margin: int, unrefined: bool = False) -> tuple[bytes, bytes
                  for layer in policy["layers"]}
     doc = {
         "format": FORMAT, "version": 1,
-        "note": "Read-only export of Greyhaven's current geography for offline generation (docs/GENERATION_FIXTURE.md). "
+        "note": f"Read-only export of {zone.title}'s current geography for offline generation (docs/GENERATION_FIXTURE.md). "
                 "Not an editable atlas: content/ stays the authority; a candidate made from this comes back "
                 "only through reviewed adoption.",
         "contentRevision": core["contentRevision"],
@@ -387,17 +404,19 @@ def build(area: str, margin: int, unrefined: bool = False) -> tuple[bytes, bytes
         "window": core["window"],
         "atlas": context,
         "scales": {
-            "atlas": {"source": "content/greyhaven/region.json (atlas.py zone-export, 40 m)",
+            "atlas": {"source": f"{zone.rel(zone.content / 'region.json')} (atlas.py zone-export, 40 m)",
                       **crop(region_grid, w, coarse_margin)},
-            "design": {"source": "content/greyhaven/terrain.json (region_design.py, 16 m)",
+            "design": {"source": f"{zone.rel(zone.content / 'terrain.json')} (region_design.py, 16 m)",
                        **crop(design_grid, w, coarse_margin)},
-            "zone": {"source": "the zone's terrain before the adopted refinements (greyhaven_vale::unrefined_terrain, 4 m): layers.height"
-                     if unrefined else "the zone's terrain (greyhaven_vale::terrain, 4 m): layers.height"},
+            "zone": {"source": f"the zone's terrain before the adopted refinements ({ZONE_TERRAIN[zone.name][1]}, 4 m): layers.height"
+                     if unrefined else f"the zone's terrain ({ZONE_TERRAIN[zone.name][0]}, 4 m): layers.height"},
         },
         "seeds": {
             "continent": {"value": layers["atlas"]["seed"], "source": "content/world/atlas.json"},
-            "region": {"value": f"{region_design.SEED:#010x}", "source": "content/greyhaven/authoring/region_design.py"},
-            "subregion": {"value": core["seeds"], "source": "mmorpg-core greyhaven_vale (terrain::SEED, design.json forests and rockfields)"},
+            "region": {"value": f"{region_seed:#010x}", "source": "content/greyhaven/authoring/region_design.py"
+                       if zone == GREYHAVEN else f"{zone.rel(zone.content / 'design.json')} (seed)"},
+            "subregion": {"value": core["seeds"], "source": "mmorpg-core greyhaven_vale (terrain::SEED, design.json forests and rockfields)"
+                          if zone == GREYHAVEN else f"mmorpg-greyhaven {zone.name} ({zone.rel(zone.content / 'design.json')} forests and rockfields)"},
         },
         "rules": [{"bit": i, "name": n, "kind": policy["rules"][n]["kind"],
                    **{layer: policy["rules"][n][layer] for layer in policy["layers"]},
@@ -416,7 +435,8 @@ def build(area: str, margin: int, unrefined: bool = False) -> tuple[bytes, bytes
         "checks": core["checks"] | validation | {"protectedSamples": protected, "conflicts": 0},
         "provenance": {"inputs": fingerprints,
                        "exporter": "cargo run -p mmorpg-scenery --example export-geography-fixture",
-                       "command": f"uv run content/greyhaven/authoring/geography_fixture.py --area {area!r} --margin {margin}"
+                       "command": "uv run content/greyhaven/authoring/geography_fixture.py "
+                                  + "".join(f"{o} " for o in zone.option()) + f"--area {area!r} --margin {margin}"
                                   + (" --unrefined" if unrefined else "")},
     }
     body = json.dumps(doc, sort_keys=True, separators=(",", ":"))
@@ -436,7 +456,7 @@ def build(area: str, margin: int, unrefined: bool = False) -> tuple[bytes, bytes
 # ---------------------------------------------------------------- preview and report
 
 
-def preview(doc: dict, height_class: np.ndarray, path: Path) -> None:
+def preview(doc: dict, height_class: np.ndarray, path: Path, zone: Zone = GREYHAVEN) -> None:
     """region_design.py's preview of the window's ground, with the protection over it: exact red,
     blend amber; the subject's outline white, its neighbours' grey, atlas borders yellow."""
     w = doc["window"]
@@ -445,8 +465,9 @@ def preview(doc: dict, height_class: np.ndarray, path: Path) -> None:
     zs = (w["origin"][1] + np.arange(w["rows"]) * w["step"]) / 100
     X, Z = np.meshgrid(xs, zs)
     H = np.array(doc["layers"]["height"], float).reshape(w["rows"], w["columns"]) / 100
-    design = json.loads((GREYHAVEN / "design.json").read_text())
-    region = json.loads((GREYHAVEN / "region.json").read_text())
+    region = zone.load("region.json")
+    # Rivers and roads that name an atlas line take its points (#2082).
+    design = region_design.resolve_lines(zone.load("design.json"), region)
     design = dict(design, grid={"origin": [xs[0], zs[0]], "step": step, "columns": w["columns"], "rows": w["rows"]},
                   controls=[])
     with tempfile.TemporaryDirectory() as tmp:
@@ -497,7 +518,7 @@ def report(doc: dict) -> str:
 def self_test() -> int:
     """The refusals on small synthetic inputs: an unclassified rule, an undeclared source and two
     manual edits claiming one sample."""
-    policy = json.loads(POLICY.read_text())
+    policy = json.loads(GREYHAVEN.policy.read_text())
     failures = []
 
     def refuses(what, fn):
@@ -544,7 +565,8 @@ def self_test() -> int:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--area", default="Delving Heights", help="a named area of content/greyhaven/areas.json")
+    p.add_argument("--zone", default="greyhaven", help="the terrain zone, its directory under content/ (terrain_zone.py)")
+    p.add_argument("--area", help="a named area of content/<zone>/areas.json (Greyhaven: Delving Heights)")
     p.add_argument("--margin", type=int, default=atlas.ZONE_MARGIN, help="metres of surroundings")
     p.add_argument("--out", type=Path, help="write the fixture, masks, report and preview here")
     p.add_argument("--check", type=Path, help="export again and compare with this folder's fixture")
@@ -558,8 +580,13 @@ def main() -> int:
     if not args.out and not args.check:
         p.error("give --out or --check")
     try:
-        first = build(args.area, args.margin, args.unrefined)
-        second = build(args.area, args.margin, args.unrefined)
+        zone = terrain_zone.zone(args.zone)
+    except terrain_zone.UnknownZone as error:
+        p.error(str(error))
+    area = args.area or zone.default_area
+    try:
+        first = build(area, args.margin, args.unrefined, zone)
+        second = build(area, args.margin, args.unrefined, zone)
     except Refused as refusal:
         print(f"refused: {refusal}", file=sys.stderr)
         return 1
@@ -579,7 +606,7 @@ def main() -> int:
     (out / "fixture.json").write_bytes(text)
     (out / "masks.json").write_bytes(mask_text)
     (out / "report.json").write_text(report(doc))
-    preview(doc, height_class, out / "preview.png")
+    preview(doc, height_class, out / "preview.png", zone)
     c = doc["checks"]
     print(f"{doc['subject']['name']}: {doc['window']['columns']} × {doc['window']['rows']} samples at "
           f"{doc['window']['step'] / 100:g} m, {c['subjectSamples']} in the area, {c['beyondWallsSamples']} beyond the walls; "

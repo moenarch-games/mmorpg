@@ -15,7 +15,7 @@ use mmorpg_scenery::Scenery;
 
 pub use crate::lod::{EntryLods, Lods, Placement, Shown};
 
-/// Where `scripts/fetch-bundles.sh` places the `crag-kit` bundle under `web/public`.
+/// Where `scripts/fetch-kits.sh` places the `crag-kit` bundle under `web/public`.
 pub const BUNDLE: &str = "scenery/crag.kit";
 
 /// The freestanding outcrops the world dressing places, sorted.

@@ -436,7 +436,7 @@ mod tests {
                 && !map.settlements.is_empty()
                 && !map.lakes.is_empty()
         );
-        assert_eq!(map.zones.len(), 1);
+        assert_eq!(map.zones.len(), 2, "Greyhaven Vale and Isendale");
     }
 
     #[test]

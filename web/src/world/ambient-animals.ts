@@ -10,12 +10,12 @@ import { HeldMatrices, shareSkeletons } from "./held-matrices";
 import { bundleUrl, presentationAssets } from "./presentation-assets";
 import { mergedTemplate } from "./skin-materials";
 
-/** The rolling `greyhaven-ambient-animals` bundle `scripts/fetch-bundles.sh` places in `web/public`. */
-const AMBIENT_BUNDLE = `${import.meta.env.BASE_URL}scenery/greyhaven.ambient-animals/`;
-/** The rolling `greyhaven-farm-animals` bundle (#849), whose keys start `greyhaven.farm.`. */
-const FARM_BUNDLE = `${import.meta.env.BASE_URL}scenery/greyhaven.farm-animals/`;
+/** The game's own `greyhaven-ambient-animals` kit (`kits/`), committed in `web/public/kits`. */
+const AMBIENT_BUNDLE = `${import.meta.env.BASE_URL}kits/greyhaven.ambient-animals/`;
+/** The `greyhaven-farm-animals` kit (#849), whose keys start `greyhaven.farm.`. */
+const FARM_BUNDLE = `${import.meta.env.BASE_URL}kits/greyhaven.farm-animals/`;
 const FARM_PREFIX = "greyhaven.farm.";
-/** The rolling `greyhaven-wildlife` bundle's keys (#857, `presentationAssets().wildlifeBundle`) start so. */
+/** This game's own `greyhaven-wildlife` kit's keys (#857, `presentationAssets().wildlifeBundle`) start so. */
 const WILD_PREFIX = "greyhaven.wild.";
 
 /**

@@ -23,7 +23,7 @@ renderer preference (`?renderer=`), with and without a WebGPU adapter:
 Each test saves a screenshot, and `summary.json` holds every test's graphics report (backend,
 attempts, the WebGPU world's draws and frame times) in `artifacts/graphics-backends/`.
 
-Prerequisites: `scripts/fetch-bundles.sh`, `(cd web && bun run build)`, Playwright for Python
+Prerequisites: `scripts/fetch-kits.sh`, `(cd web && bun run build)`, Playwright for Python
 and a GPU Chromium can reach through Vulkan. Run from the repository root:
     uv run --with playwright scripts/smoke-graphics-backends.py
 For Firefox install Playwright's Firefox and run on a display (or under Xvfb):
@@ -318,7 +318,7 @@ class GraphicsBackends(unittest.TestCase):
             else:
                 hold["held"].append(route)
 
-        page.route(re.compile(r"/(characters|scenery/greyhaven\.(wildlife|farm-animals|ambient-animals))/"), unit_art)
+        page.route(re.compile(r"/(characters|kits/greyhaven\.(wildlife|farm-animals|ambient-animals|monsters))/"), unit_art)
         button.click()
         # The static world is uploaded, but the world is not shown without the viewer's figure until
         # the page gives the failed file back.

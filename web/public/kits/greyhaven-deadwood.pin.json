@@ -1,0 +1,6 @@
+{
+  "release": "greyhaven-deadwood",
+  "tarUrl": "https://github.com/moenarch-games/kit-nature/releases/download/greyhaven-deadwood-v2/greyhaven-deadwood.kit.tar",
+  "tarSha256": "c9c15cfc52e4ea2966e5fa5c0ef5629b729ac0b428674d3994b4cd6f3da14996",
+  "into": "web/public/scenery/greyhaven-deadwood.kit"
+}

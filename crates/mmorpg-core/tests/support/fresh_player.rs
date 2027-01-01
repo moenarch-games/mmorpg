@@ -8,6 +8,7 @@ pub fn fresh_player(id: u32, slot: u16, position: [i32; 3]) -> CanonicalPlayerSn
         player_id: id,
         position: mmorpg_core::physics::from_units(position),
         velocity: [0.0; 3],
+        trim: mmorpg_core::physics::Trim::NONE,
         facing: 0,
         forward: 0,
         strafe: 0,

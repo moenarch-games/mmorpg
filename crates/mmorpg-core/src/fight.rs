@@ -37,14 +37,23 @@
 //! **A tick** ([`ZoneSimulation::advance_fight`]), after the tick's commands were taken in and
 //! before the bodies move: the fighter gets this tick's presses (the fight command's, and a
 //! pressed roll or jump as a request) and the facts only the zone knows; its steering turns the
-//! facing toward the aim and scales this tick's walk ([`ZoneSimulation::fight_walk`]); its events
-//! are answered: a move that began faces the aim, spends the bar and starts its cooldown, a
-//! release looses the move's ability, a cut strikes what the limb's lines touch, a granted roll or
-//! jump starts through the zone's own movement.
+//! facing toward the aim, or toward its walking heading while it fights nothing (#2098), and
+//! scales this tick's walk ([`ZoneSimulation::fight_walk`]); its events are answered: a move that
+//! began faces the aim, spends the bar and starts its cooldown, a granted roll or jump starts through the zone's own movement. Once every fighter ticked, each
+//! cut finds what the limb's lines touch and each release looses its move's ability.
+//!
+//! **Blows of one tick land together** ([`exchange`], #1912): what a cut, a foe's blow or an
+//! ability that strikes at once touches is only accepted there, and all of it lands at the end of
+//! the tick's combat. No blow is lost because another was worked out first.
 //!
 //! [`FightState`] is canonical player state, so a replay continues mid-move exactly.
 
+mod exchange;
+
 use std::collections::BTreeMap;
+
+use exchange::Blow;
+pub(crate) use exchange::Exchange;
 
 use sim_fight::figure::{Line, Shield};
 use sim_fight::source::{AimHelp, Reaction};
@@ -74,6 +83,11 @@ const UNITS: f32 = 100.0;
 const HEIGHT: f32 = 2.0 * crate::PLAYER_HALF_EXTENTS_UNITS[1] as f32 / UNITS;
 /// The eyes' height as a share of the body's.
 const EYES: f32 = 0.89;
+/// How high above the ground a strike at a low body passes: the middle of a rat, in metres.
+const LOW_AIM: f32 = 0.15;
+/// How near a motion's step brings the feet to a small body: both radii and [`STEP_GAP_UNITS`],
+/// in metres.
+const STEP_STOP: f32 = 0.65;
 /// Where a cut looks from to see what it touches, as a share of the body's height.
 const SIGHT: f32 = 0.75;
 /// A motion's step is left out when a body stands this close ahead, past both radii (units).
@@ -164,11 +178,14 @@ pub enum FightInput {
     /// A placed class slot pressed, `0..SLOTS`: its ring is held, and the fighter slows, until
     /// [`Self::Ability`] casts it or [`Self::Cancel`] calls it off.
     Place(u8),
+    /// Nothing pressed: the reticle moved while the player fights (#2098), so a move under way
+    /// or to come begins and looses where it points now.
+    Aim,
 }
 
 impl FightInput {
     /// Wire code: 0 basic, 1 hold, 2 release, 3 cancel, 4–7 a slot's use, 8 basic let go,
-    /// 9–12 a placed slot's press.
+    /// 9–12 a placed slot's press, 13 the aim alone.
     #[must_use]
     pub const fn code(self) -> u8 {
         match self {
@@ -179,6 +196,7 @@ impl FightInput {
             Self::Ability(slot) => 4 + slot,
             Self::BasicUp => 8,
             Self::Place(slot) => 9 + slot,
+            Self::Aim => 13,
         }
     }
 
@@ -192,6 +210,7 @@ impl FightInput {
             2 => Some(Self::Release),
             3 => Some(Self::Cancel),
             8 => Some(Self::BasicUp),
+            13 => Some(Self::Aim),
             slot if slot >= 4 && slot < 4 + SLOT_CODES => Some(Self::Ability(slot - 4)),
             slot if slot >= 9 && slot < 9 + SLOT_CODES => Some(Self::Place(slot - 9)),
             _ => None,
@@ -203,12 +222,14 @@ impl FightInput {
     pub const fn is_valid(self) -> bool {
         match self {
             Self::Ability(slot) | Self::Place(slot) => (slot as usize) < SLOTS,
-            Self::Basic | Self::BasicUp | Self::Hold | Self::Release | Self::Cancel => true,
+            Self::Basic | Self::BasicUp | Self::Hold | Self::Release | Self::Cancel | Self::Aim => {
+                true
+            }
         }
     }
 
     /// Whether the input asks for a move to begin, which hands without a fight weapon cannot
-    /// (#1908): a press, not a let-go or a calling off.
+    /// (#1908): a press, not a let-go, a calling off or an aim.
     pub(crate) const fn begins(self) -> bool {
         matches!(
             self,
@@ -225,8 +246,11 @@ pub struct FightState {
     /// struck, the chain, the charge, a held ring, the press that waits, the uses whose shots
     /// still fly, and what its pose shows of the body.
     pub fighter: sim_fight::Fighter,
-    /// Where the fighter looks: the last aim a command gave. The body turns toward its heading
-    /// as fast as the fighter allows. `None` until the first command: it looks where it faces.
+    /// The heading the movement keys walk from: the last movement command's facing. `None` until
+    /// the first: it is where the body faces.
+    pub heading: Option<u16>,
+    /// Where the reticle points, as the fight commands say, while the fighter reads it
+    /// ([`sim_fight::Fighter::aiming`], #2098). `None` otherwise: it looks along its heading.
     pub aim: Option<FightAim>,
 }
 
@@ -281,10 +305,16 @@ impl FightState {
                 .is_none_or(|aim| aim.pitch.unsigned_abs() <= MAX_AIM_PITCH.unsigned_abs())
     }
 
-    /// Where the fighter looks, for a body facing `facing`.
+    /// The heading the keys are measured from, for a body facing `facing`.
+    fn walks(&self, facing: u16) -> u16 {
+        self.heading.unwrap_or(facing)
+    }
+
+    /// Where the fighter looks, for a body facing `facing`: along its aim, else its heading. Its
+    /// moves begin and loose there, and its body turns there as fast as it allows.
     fn look(&self, facing: u16) -> FightAim {
         self.aim.unwrap_or(FightAim {
-            yaw: facing,
+            yaw: self.walks(facing),
             pitch: 0,
         })
     }
@@ -319,8 +349,8 @@ pub(crate) struct FightCredit {
 /// How a fighter's steering scales this tick's walk (see [`ZoneSimulation::fight_walk`]).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FightWalk {
-    /// The yaw the movement keys are measured from: where the fighter looks.
-    pub(crate) look: u16,
+    /// The yaw the movement keys are measured from, whatever the reticle is on (#2098).
+    pub(crate) heading: u16,
     /// The share of running speed the keys still give, in thousandths.
     pub(crate) share: i32,
     /// The share of ground steering left in the air, in thousandths.
@@ -354,6 +384,9 @@ pub struct FightBar {
     pub charge: u16,
     pub opening: u16,
     pub ring: Option<u8>,
+    /// The fighter reads the reticle ([`sim_fight::Fighter::aiming`]): its client keeps the aim
+    /// current (#2098).
+    pub aiming: bool,
 }
 
 impl FightBar {
@@ -413,6 +446,7 @@ impl FightBar {
             arms: kit.arms,
             ranged: kit.kit.weapon.ranged,
             chain: self.chain,
+            aiming: self.aiming,
             charge: self.charge,
             tiers,
             opening: self.opening,
@@ -452,6 +486,17 @@ impl crate::ZoneSnapshot {
 
     /// Reach and effect radius of the currently held placement, in zone units.
     pub(crate) fn held_placement(&self) -> Option<(i32, i32)> {
+        let (kit, ability) = self.held()?;
+        Some(placement(kit, ability))
+    }
+
+    /// The placed ability whose ring the viewer holds.
+    #[must_use]
+    pub fn held_ability(&self) -> Option<AbilityId> {
+        self.held().map(|(_, ability)| ability.id)
+    }
+
+    fn held(&self) -> Option<(&'static FightKit, &'static Ability)> {
         let bar = self.viewer.fight?;
         let slot = bar.ring?;
         let kit =
@@ -463,7 +508,7 @@ impl crate::ZoneSnapshot {
             slot,
             empowered: false,
         })?)?;
-        Some(placement(kit, ability))
+        Some((kit, ability))
     }
 
     /// Rebuild the four slots from this viewer's projection without access to the zone.
@@ -490,6 +535,8 @@ pub struct FightView {
     pub ranged: bool,
     /// The chain's next move, `0..3`.
     pub chain: u8,
+    /// The fighter reads the reticle ([`FightBar::aiming`]).
+    pub aiming: bool,
     /// Ticks the charge has been held, and the hold each tier needs with the ability it looses
     /// (none for a weapon's own blow).
     pub charge: u16,
@@ -940,15 +987,6 @@ fn start_cooldown(player: &mut PlayerState, ability: AbilityId, ticks: u16) {
 }
 
 impl PlayerState {
-    /// Under the fresh rules a movement command says where the fighter looks; its body turns
-    /// there as fast as its fighter allows ([`ZoneSimulation::advance_fight`]).
-    pub(crate) fn fight_look(&mut self, yaw: u16) {
-        self.fight.aim = Some(FightAim {
-            yaw,
-            pitch: self.fight.aim.map_or(0, |aim| aim.pitch),
-        });
-    }
-
     /// The hands hold other items than before (#1908): what the fighter did with the old ones
     /// ends, as `sim_fight::Fighter::equip` means it to. Called where the equipment is
     /// committed; a fighter at rest, and so every player outside the fresh rules, stays as it
@@ -1013,7 +1051,7 @@ impl ZoneSimulation {
 
     /// Takes one fighting input in for the fighter's coming tick: the input becomes the presses
     /// [`Self::advance_fight`] hands its fighter, a placed slot's with the ground `aim` meets.
-    /// (Where the fighter looks was set as the command arrived.) Outside the fresh rules it is
+    /// (The aim itself was taken as the command arrived.) Outside the fresh rules it is
     /// refused, as is an attack with an equipped item whose moves do not exist yet.
     pub(crate) fn fight_input(&mut self, player_id: PlayerId, input: FightInput, aim: FightAim) {
         let Some(rules) = self.content.fight_rules() else {
@@ -1043,6 +1081,7 @@ impl ZoneSimulation {
             FightInput::Hold => presses.push(Press::HeavyDown),
             FightInput::Release => presses.push(Press::HeavyUp),
             FightInput::Cancel => player.fight.fighter.cancel(),
+            FightInput::Aim => {}
             FightInput::Place(slot) if placed(slot) => presses.push(Press::SlotDown(slot)),
             FightInput::Place(_) => {}
             FightInput::Ability(slot) if placed(slot) => {
@@ -1109,19 +1148,37 @@ impl ZoneSimulation {
         for frame in self.fight_frames.values_mut() {
             frame.hits.clear();
         }
+        self.begin_exchange();
         let ids: Vec<PlayerId> = self.players.keys().copied().collect();
+        let mut strikes = Vec::new();
         for player_id in ids {
-            self.fight_tick(player_id, rules, now)?;
+            self.fight_tick(player_id, rules, &mut strikes)?;
+        }
+        // Every cut meets the bodies as all fighters now stand, and only then does anything
+        // leave: a blink or a leap takes nobody out of a cut of the same tick.
+        for &(player_id, kit, event) in &strikes {
+            if let Event::Cut {
+                mv, token, thick, ..
+            } = event
+            {
+                self.fight_cut(player_id, kit, mv, token, thick);
+            }
+        }
+        for (player_id, kit, event) in strikes {
+            if let Event::Released { mv, token, ground } = event {
+                self.fight_released(player_id, kit, mv, token, ground, now)?;
+            }
         }
         Ok(())
     }
 
-    /// One fighter's tick: presses and facts in, steering and events out.
+    /// One fighter's tick: presses and facts in, steering and events out. Its cut and what its
+    /// move looses go to `strikes`, for when every fighter ticked.
     fn fight_tick(
         &mut self,
         player_id: PlayerId,
         rules: &'static FightRules,
-        now: u64,
+        strikes: &mut Vec<(PlayerId, &'static FightKit, Event)>,
     ) -> Result<(), ZoneError> {
         let unit = EntityRef::Player(player_id);
         let held = self.held(unit);
@@ -1213,7 +1270,11 @@ impl ZoneSimulation {
             .fight
             .fighter
             .tick(&kit.kit, &input, &facts, &mut events);
-        // The body turns toward where the fighter looks, as fast as its move allows.
+        // The aim is the attack's alone: with nothing begun or awaited the fighter looks where it
+        // walks. The body turns toward the look, as fast as its move allows.
+        if events.is_empty() && !player.fight.fighter.aiming() {
+            player.fight.aim = None;
+        }
         if alive {
             let look = player.fight.look(player.facing).yaw;
             player.facing = turned_toward(player.facing, look, steer.turn_rate);
@@ -1222,18 +1283,21 @@ impl ZoneSimulation {
         frame.steer = Some(steer);
         frame.swept.clear();
         for event in events {
-            self.fight_answer(player_id, kit, event, now)?;
+            match event {
+                Event::Cut { .. } => strikes.push((player_id, kit, event)),
+                Event::Released { .. } => strikes.push((player_id, kit, event)),
+                _ => self.fight_answer(player_id, kit, event)?,
+            }
         }
         Ok(())
     }
 
-    /// What the zone owes one event of a fighter's tick.
+    /// What the zone owes one event of a fighter's tick that touches nobody else.
     fn fight_answer(
         &mut self,
         player_id: PlayerId,
         kit: &'static FightKit,
         event: Event,
-        now: u64,
     ) -> Result<(), ZoneError> {
         match event {
             Event::Began {
@@ -1243,12 +1307,8 @@ impl ZoneSimulation {
                 lean_reach,
                 ..
             } => self.fight_began(player_id, kit, mv, cost, cooldown_ms, lean_reach),
-            Event::Released { mv, token, ground } => {
-                self.fight_released(player_id, kit, mv, token, ground, now)
-            }
-            Event::Cut {
-                mv, token, thick, ..
-            } => self.fight_cut(player_id, kit, mv, token, thick, now),
+            // Answered once every fighter ticked ([`Self::advance_fight`]).
+            Event::Released { .. } | Event::Cut { .. } => Ok(()),
             Event::RollGranted => {
                 self.update_player(player_id, |player| player.roll = crate::Roll::Pending);
                 Ok(())
@@ -1316,9 +1376,20 @@ impl ZoneSimulation {
                 let ticks = u16::try_from(cooldown_ticks(cooldown_ms)).unwrap_or(u16::MAX);
                 start_cooldown(player, ability, ticks);
             }
-            if let Some((reach, launch)) = lean {
-                let aim_height = launch + libm::tanf(aim.pitch_radians()) * reach;
-                let lean = sim_fight::dip(&kit.kit.tuning.feel, EYES * HEIGHT, aim_height, reach);
+            if let (Some((reach, launch)), Some(cuts)) = (lean, kit.kit.mv(mv)) {
+                let rise = libm::tanf(aim.pitch_radians());
+                let height = launch + rise * reach;
+                let lean = if height < LOW_AIM && mv != MoveRef::Airborne {
+                    // The line comes down to the ground nearer than the reach: a low body is there.
+                    let ahead = (LOW_AIM - launch) / rise;
+                    // The skeleton measures on a body of the reference height.
+                    let [ahead, height, stop] = [ahead, LOW_AIM, STEP_STOP]
+                        .map(|metres| metres * (sim_fight::figure::REFERENCE_HEIGHT / HEIGHT));
+                    sim_fight::stoop::toward(&kit.kit, cuts, ahead, height, stop)
+                } else {
+                    let feel = &kit.kit.tuning.feel;
+                    sim_fight::stoop::along(feel, EYES * HEIGHT, height, reach)
+                };
                 player.fight.fighter.set_dip(lean);
             }
         });
@@ -1428,8 +1499,8 @@ impl ZoneSimulation {
     }
 
     /// The limb cuts this tick: its lines are sampled between the last tick's pose and this
-    /// one's, and each attackable unit a sample touches, in sight, takes the move once, up to
-    /// as many units as the move cleaves.
+    /// one's, and the move is accepted once on each attackable unit a sample touches, in sight,
+    /// up to as many units as the move cleaves.
     fn fight_cut(
         &mut self,
         player_id: PlayerId,
@@ -1437,8 +1508,7 @@ impl ZoneSimulation {
         mv: MoveRef,
         token: Option<Token>,
         thick: f32,
-        now: u64,
-    ) -> Result<(), ZoneError> {
+    ) {
         let source = EntityRef::Player(player_id);
         let (Some(stand), Some(fighter)) = (
             self.fight_stand(player_id),
@@ -1446,7 +1516,7 @@ impl ZoneSimulation {
                 .get(&player_id)
                 .map(|player| player.fight.fighter),
         ) else {
-            return Ok(());
+            return;
         };
         // The units near enough for the limb to reach, each with its body as it stands now.
         let feet = crate::physics::to_units(in_units(stand.feet));
@@ -1496,7 +1566,7 @@ impl ZoneSimulation {
                     let may = self.players.get(&player_id).is_some_and(|player| {
                         player.fight.fighter.may_strike(&kit.kit, unit_code(*unit))
                     });
-                    if !may || !self.attackable_by_player(player_id, *unit) {
+                    if !may {
                         continue;
                     }
                     let Some(touch) = sim_fight::sweep::touch(line, capsules, thick) else {
@@ -1528,16 +1598,8 @@ impl ZoneSimulation {
                             },
                         );
                     }
-                    let centre = self.world.body(body_id(*unit)).map(|body| body.position());
-                    let before = self.fight_hits(player_id).len();
-                    self.fight_lands(player_id, kit, mv, token, *unit, now)?;
-                    let landed = self.fight_hits(player_id)[before..]
-                        .iter()
-                        .position(|hit| hit.target == *unit && hit.amount > 0);
-                    // A practice dummy's blow is journaled, never a hit of the fight's account.
-                    if let Some(centre) = centre
-                        && (landed.is_some() || self.is_training_dummy(*unit))
-                    {
+                    // Where the blade met the body, for the blow once it lands.
+                    let contact = self.world.body(body_id(*unit)).map(|body| {
                         // Adjacent samples of the same line give its direction. On the first
                         // sample the contact encoder falls back to the fighter's facing.
                         let travel = if sample > 1 {
@@ -1547,23 +1609,13 @@ impl ZoneSimulation {
                         } else {
                             [0; 3]
                         };
-                        let facing = self.players.get(&player_id).map_or(0, |p| p.facing);
-                        let contact = crate::BladeContact::from_witness(
-                            centre,
-                            facing,
+                        crate::BladeContact::from_witness(
+                            body.position(),
+                            self.players.get(&player_id).map_or(0, |p| p.facing),
                             (parts.at(touch.capsule, point), travel),
-                        );
-                        if let Some(landed) = landed
-                            && let Some(frame) = self.fight_frames.get_mut(&player_id)
-                        {
-                            frame.hits[before + landed].contact = Some(contact);
-                        }
-                        // Every client marks the blow where the blade met the body (#1817).
-                        self.notify_units(
-                            [Some(source), Some(*unit)],
-                            contact.event(player_id, *unit),
-                        );
-                    }
+                        )
+                    });
+                    self.fight_touches(player_id, kit, (mv, token), *unit, contact);
                 }
             }
         }
@@ -1572,29 +1624,50 @@ impl ZoneSimulation {
             frame.swept_lines = swept_lines;
             frame.sweep_radius = thick * UNITS;
         }
-        Ok(())
     }
 
-    /// The cutting limb of move `mv` touched `target`: the weapon's own blow lands there with
-    /// its reaction and throw, or the move's ability does.
-    fn fight_lands(
+    /// The cutting limb of move `mv` touched `target`: the weapon's own blow is accepted there
+    /// at its damage now, or the move's ability is.
+    fn fight_touches(
         &mut self,
         player_id: PlayerId,
         kit: &'static FightKit,
-        mv: MoveRef,
-        token: Option<Token>,
+        (mv, token): (MoveRef, Option<Token>),
         target: EntityRef,
-        now: u64,
-    ) -> Result<(), ZoneError> {
+        contact: Option<crate::BladeContact>,
+    ) {
         let source = EntityRef::Player(player_id);
         let Some(one) = kit.kit.mv(mv) else {
-            return Ok(());
+            return;
         };
         let token = token.map(|token| token.0);
-        let Some(strike) = one.strike else {
+        let blow = if let Some(strike) = one.strike {
+            let Some(range) = self.players.get(&player_id).map(PlayerState::melee_damage) else {
+                return;
+            };
+            // The weapon's damage, by the move's share of it: a blow that connects always lands.
+            let weapon = self.landed_damage(target, range);
+            let amount = (weapon * u32::from(strike.damage_percent) / 100).max(1);
+            self.explained(
+                source,
+                Some(target),
+                crate::explain::Step::WeaponDamage {
+                    weapon,
+                    percent: strike.damage_percent,
+                    amount,
+                },
+            );
+            Blow::Weapon {
+                mv,
+                token: token.unwrap_or(0),
+                amount,
+                reaction: strike.reaction,
+                throw_cm: strike.throw_cm,
+            }
+        } else {
             // A class ability on a cutting motion lands on the unit its limb sweeps into.
             let Some(ability) = kit.ability(mv).and_then(crate::ability_by_id) else {
-                return Ok(());
+                return;
             };
             self.notify_units(
                 [Some(source), Some(target)],
@@ -1604,97 +1677,13 @@ impl ZoneSimulation {
                     ability: ability.id,
                 },
             );
-            return self.fight_crediting(player_id, token, |zone| {
-                zone.apply_player_effect(player_id, ability, Some(target), now)
-            });
-        };
-        let Some(range) = self.players.get(&player_id).map(PlayerState::melee_damage) else {
-            return Ok(());
-        };
-        // The weapon's damage, by the move's share of it: a blow that connects always lands.
-        let weapon = self.landed_damage(target, range);
-        let amount = (weapon * u32::from(strike.damage_percent) / 100).max(1);
-        self.explained(
-            source,
-            Some(target),
-            crate::explain::Step::WeaponDamage {
-                weapon,
-                percent: strike.damage_percent,
-                amount,
-            },
-        );
-        let before = (self.fight_health(target), self.training_hits(player_id));
-        self.fight_striking(player_id, Some(mv));
-        let struck = self.fight_crediting(player_id, token, |zone| {
-            zone.player_damages_unit(player_id, target, amount, false, now)
-        });
-        self.fight_striking(player_id, None);
-        struck?;
-        let landed =
-            self.fight_health(target) < before.0 || self.training_hits(player_id) > before.1;
-        if landed {
-            use crate::apprenticeship::Drill;
-            if Drill::BuildRage.target(target) && !matches!(mv, MoveRef::Charged(_)) {
-                self.try_drill(player_id, Drill::BuildRage);
+            Blow::Ability {
+                ability,
+                token: token.unwrap_or(0),
+                at: None,
             }
-            // Contacts can span ticks. The current cut already remembers distinct victims.
-            if Drill::Cleave.target(target)
-                && let Some(act) = self
-                    .players
-                    .get(&player_id)
-                    .and_then(|p| p.fight.fighter.act)
-                && Drill::Cleave
-                    .foes()
-                    .iter()
-                    .filter(|&&id| {
-                        act.struck[..usize::from(act.struck_count)]
-                            .contains(&unit_code(EntityRef::Creature(id)))
-                    })
-                    .nth(1)
-                    .is_some()
-            {
-                self.try_drill(player_id, Drill::Cleave);
-            }
-        }
-        if !landed || !self.unit_alive_now(target) || self.is_prop(target) {
-            return Ok(());
-        }
-        // A large creature shrugs the blade off: no chain of blows locks a brute out of its own
-        // attacks.
-        let large = match target {
-            EntityRef::Creature(id) => Self::creature_content(&self.content, id)
-                .is_ok_and(|(_, template)| template.is_large()),
-            _ => false,
         };
-        match strike.reaction {
-            _ if large => {}
-            Reaction::None => {}
-            Reaction::Stagger => self.stagger(target, source),
-            Reaction::Knockback => {
-                let from = self.unit_position(source)?;
-                let at = self.unit_position(target)?;
-                let mut away = [i64::from(at[0] - from[0]), i64::from(at[2] - from[2])];
-                if away == [0, 0] {
-                    let facing = self
-                        .players
-                        .get(&player_id)
-                        .map_or(0, |player| player.facing);
-                    let (x, z) = crate::trig::direction(facing);
-                    away = [i64::from(x), i64::from(z)];
-                }
-                if self.knock_back(
-                    target,
-                    away,
-                    i32::try_from(strike.throw_cm).unwrap_or(i32::MAX),
-                    Some(player_id),
-                    crate::HitReaction::Knockback,
-                ) && matches!(mv, MoveRef::Charged(_))
-                {
-                    self.patrol_push(target, player_id, [at[0], at[2]]);
-                }
-            }
-        }
-        Ok(())
+        self.accept_blow(source, Some(target), blow, contact);
     }
 
     /// The motion's shot or spell leaves: the move's ability is loosed along the fighter's aim,
@@ -1737,10 +1726,11 @@ impl ZoneSimulation {
         Ok(())
     }
 
-    /// Resolves `ability` along `aim` at once: a projectile leaves the skeleton's hand for where
-    /// the aim (and its help) points, a placed ability lands on its ground point, a blast bursts
-    /// on the aim line's end, a melee ability lands on the unit in reach ahead, and everything
-    /// else resolves round the fighter. `Some(code)` when it could not go.
+    /// Looses `ability` along `aim`: a projectile leaves the skeleton's hand for where the aim
+    /// (and its help) points, a placed ability goes to its ground point, a blast to the aim
+    /// line's end, a melee ability to the unit in reach ahead, and everything else resolves round
+    /// the fighter. What strikes others at once is accepted for the tick's exchange; what moves
+    /// or helps the fighter itself happens now. `Some(code)` when it could not go.
     #[allow(clippy::too_many_arguments)]
     fn fight_cast(
         &mut self,
@@ -1807,7 +1797,13 @@ impl ZoneSimulation {
                 let reach = (libm::hypotf(to[0] - launch[0], to[2] - launch[2]).round() as i32)
                     .clamp(MIN_LEAP_UNITS.min(distance), distance);
                 self.notify_units([Some(source), None], used(None));
-                self.leap(source, aim.yaw, reach, ability.id)?;
+                // Toward its ground point, which was placed before the aim moved on.
+                let yaw = crate::trig::yaw_from_vector(
+                    (to[0] - launch[0]).round() as i32,
+                    (to[2] - launch[2]).round() as i32,
+                )
+                .unwrap_or(aim.yaw);
+                self.leap(source, yaw, reach, ability.id)?;
                 Ok(None)
             }
             AbilityEffect::Blink { distance } => {
@@ -1827,12 +1823,10 @@ impl ZoneSimulation {
                     None => self.fight_ray(player_id, launch, aim.direction(), range as f32),
                 };
                 self.notify_units([Some(source), unit], used(unit));
-                match unit {
-                    Some(unit) => self.apply_player_effect(player_id, ability, Some(unit), now)?,
-                    None => {
-                        self.player_burst(player_id, ability, crate::physics::to_units(to), now)?;
-                    }
-                }
+                // On the ground itself the floor would shield every body around it.
+                let above = [to[0], to[1] + crate::projectile::BURST_LIFT_UNITS, to[2]];
+                let at = Some(crate::physics::to_units(above));
+                self.accept_blow(source, unit, Blow::Ability { ability, token, at }, None);
                 Ok(None)
             }
             _ => match ability.range {
@@ -1849,7 +1843,13 @@ impl ZoneSimulation {
                         return Ok(Some(ErrorCode::InvalidTarget));
                     }
                     self.notify_units([Some(source), Some(target)], used(Some(target)));
-                    self.apply_player_effect(player_id, ability, Some(target), now)?;
+                    let at = None;
+                    self.accept_blow(
+                        source,
+                        Some(target),
+                        Blow::Ability { ability, token, at },
+                        None,
+                    );
                     Ok(None)
                 }
                 AbilityRange::Friendly(_) => {
@@ -1860,7 +1860,12 @@ impl ZoneSimulation {
                 }
                 AbilityRange::SelfCentred => {
                     self.notify_units([Some(source), None], used(None));
-                    self.apply_player_effect(player_id, ability, None, now)?;
+                    if exchange::strikes_others(ability.effect) {
+                        let at = None;
+                        self.accept_blow(source, None, Blow::Ability { ability, token, at }, None);
+                    } else {
+                        self.apply_player_effect(player_id, ability, None, now)?;
+                    }
                     Ok(None)
                 }
             },
@@ -2084,8 +2089,8 @@ impl ZoneSimulation {
         (point, 2)
     }
 
-    /// How `player_id`'s fighter scales this tick's walk: the keys are measured from where it
-    /// looks, give only the share of running speed its move leaves (the fighter slows backing
+    /// How `player_id`'s fighter scales this tick's walk: the keys are measured from its
+    /// heading, give only the share of running speed its move leaves (the fighter slows backing
     /// off itself, so every way runs at the run speed before it), steer less in the air, and
     /// its motion's step carries the body along its facing unless a body stands directly ahead.
     /// `None` outside the fresh rules, where the walk is the zone's alone.
@@ -2103,7 +2108,7 @@ impl ZoneSimulation {
         #[allow(clippy::cast_possible_truncation)]
         let thousandths = |share: f32| libm::roundf(share.clamp(0.0, 1.0) * 1_000.0) as i32;
         Some(FightWalk {
-            look: state.fight.look(state.facing).yaw,
+            heading: state.fight.walks(state.facing),
             share: thousandths(steer.move_share),
             air: thousandths(steer.air_control),
             step: self.fight_step(player_id, state, steer.step_ahead),
@@ -2171,6 +2176,7 @@ impl ZoneSimulation {
             charge: fighter.charge,
             opening: fighter.opening,
             ring: fighter.ring,
+            aiming: fighter.aiming(),
         })
     }
 
@@ -2345,7 +2351,7 @@ impl ZoneSimulation {
                 },
                 kit.kit.slots.get(usize::from(slot))?.placed,
             ),
-            FightInput::BasicUp | FightInput::Cancel => return None,
+            FightInput::BasicUp | FightInput::Cancel | FightInput::Aim => return None,
         };
         let help = kit.kit.mv(named)?.aim;
         let ability = crate::ability_by_id(kit.ability(named)?)?;
@@ -2959,9 +2965,8 @@ impl ZoneSimulation {
         Ok(())
     }
 
-    /// A foe's blow lands on `target`: the creature's damage by the blow's share, through the
-    /// zone's damage functions without a miss or a critical, with its throw. A roll's middle
-    /// lets it pass.
+    /// A foe's blow meets `target`: it is accepted there at the creature's damage by the blow's
+    /// share, without a miss or a critical, with its throw. A roll's middle lets it pass.
     fn foe_lands(
         &mut self,
         creature_id: crate::CreatureId,
@@ -2972,10 +2977,7 @@ impl ZoneSimulation {
         let content = std::sync::Arc::clone(&self.content);
         let (_, template) = Self::creature_content(&content, creature_id)?;
         if let EntityRef::Player(player_id) = target
-            && self
-                .players
-                .get(&player_id)
-                .is_some_and(|player| player.roll.invulnerable(content.movement_feel()))
+            && self.rolls_through(player_id)
         {
             self.notify(player_id, ZoneEvent::Miss { source, target });
             return Ok(());
@@ -2990,26 +2992,16 @@ impl ZoneSimulation {
         };
         let amount = creature.scale_damage(&content, template.id, amount);
         creature.combat_timer = crate::unit::COMBAT_LINGER_TICKS;
-        match target {
-            EntityRef::Player(player_id) => {
-                self.creature_damages_player(creature_id, player_id, amount, false)?;
-            }
-            EntityRef::Minion(minion) => self.damage_minion(source, minion, amount, false)?,
-            EntityRef::Creature(_) | EntityRef::Npc(_) => return Ok(()),
-        }
-        if reaction == Reaction::Knockback && self.unit_alive_now(target) {
-            let from = self.unit_position(source)?;
-            let facing = self.creatures.get(&creature_id).map_or(0, |c| c.facing);
-            let (x, z) = crate::trig::direction(facing);
-            self.knock_away(
-                target,
-                [from[0], from[2]],
-                [i64::from(x), i64::from(z)],
-                i32::try_from(throw_cm).unwrap_or(i32::MAX),
-                None,
-                crate::HitReaction::Knockback,
-            )?;
-        }
+        self.accept_blow(
+            source,
+            Some(target),
+            Blow::Foe {
+                amount,
+                reaction,
+                throw_cm,
+            },
+            None,
+        );
         Ok(())
     }
 

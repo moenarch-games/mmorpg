@@ -8,6 +8,11 @@
 //! per frame: [`StaticScene::shown`] only tells which animated parts are drawn and
 //! [`StaticScene::motion`] only computes their transforms.
 //!
+//! Every terrain zone is drawn from its own files: its world dressing
+//! ([`world_dressing::placed`], `content/<zone>/dressing/`) and its look
+//! ([`look::Look::of_zone`], `content/<zone>/looks/<zone>.json`), Greyhaven's where a zone has none
+//! (#2102).
+//!
 //! [`units`] draws units under the earlier combat rules: imported figures and procedural
 //! props, their effects and clip choice. A fighter under the fresh rules is
 //! not posed here: its skeleton and combat motions belong to `sim-fight`, and the
@@ -50,10 +55,12 @@ pub mod minimap;
 pub mod mist;
 pub mod nature;
 pub mod outpost_kit;
+pub mod particles;
 mod props;
 pub mod quality;
 pub mod river;
 pub mod settlement_props;
+pub mod spell_particles;
 pub mod structures;
 pub mod summoned;
 pub mod surface;

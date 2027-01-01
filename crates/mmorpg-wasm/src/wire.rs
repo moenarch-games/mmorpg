@@ -74,7 +74,8 @@ mirror!(
 /// One fighting input under the fresh rules (#1896, #1904), `mmorpg_core::FightInput` as the
 /// page writes it: `"basic"` and `"basic-up"` (the basic attack pressed and let go), `"hold"`
 /// and `"release"` (the charge), `"cancel"`, `{ability: slot}` (a class slot used; a placed
-/// slot's release) and `{place: slot}` (a placed slot pressed: its ring is held). The weapon
+/// slot's release) and `{place: slot}` (a placed slot pressed: its ring is held).
+/// `"aim"` presses nothing: the reticle moved while the player fights (#2098). The weapon
 /// is no input: a fighter fights with what it has equipped (#1908).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "kebab-case")]
@@ -84,6 +85,7 @@ pub enum FightInput {
     Hold,
     Release,
     Cancel,
+    Aim,
     Ability(u8),
     Place(u8),
 }
@@ -96,6 +98,7 @@ impl From<FightInput> for core::FightInput {
             FightInput::Hold => Self::Hold,
             FightInput::Release => Self::Release,
             FightInput::Cancel => Self::Cancel,
+            FightInput::Aim => Self::Aim,
             FightInput::Ability(slot) => Self::Ability(slot),
             FightInput::Place(slot) => Self::Place(slot),
         }
@@ -1405,6 +1408,11 @@ pub enum ZoneEvent {
         target: EntityRef,
         meeting: ClashKind,
     },
+    /// `source` and `target` struck each other in the same tick and both blows landed (#1912).
+    MutualImpact {
+        source: EntityRef,
+        target: EntityRef,
+    },
     /// `target`'s guard fully blocked `source`'s blow of `amount` in `lane` (#156).
     Blocked {
         source: EntityRef,
@@ -1633,6 +1641,10 @@ impl From<core::ZoneEvent> for ZoneEvent {
                 source: source.into(),
                 target: target.into(),
                 meeting: kind.into(),
+            },
+            E::MutualImpact { source, target } => Self::MutualImpact {
+                source: source.into(),
+                target: target.into(),
             },
             E::Blocked {
                 source,
@@ -1899,6 +1911,10 @@ impl From<ZoneEvent> for core::ZoneEvent {
                 source: source.into(),
                 target: target.into(),
                 kind: meeting.into(),
+            },
+            E::MutualImpact { source, target } => Self::MutualImpact {
+                source: source.into(),
+                target: target.into(),
             },
             E::Blocked {
                 source,

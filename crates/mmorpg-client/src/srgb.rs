@@ -4,16 +4,7 @@
 
 use std::sync::LazyLock;
 
-pub(crate) use mmorpg_presentation::colour::decode;
-
-/// A linear channel as sRGB: [`decode`] inverted.
-pub(crate) fn encode(c: f32) -> f32 {
-    if c <= 0.003_130_8 {
-        c * 12.92
-    } else {
-        1.055 * c.powf(1. / 2.4) - 0.055
-    }
-}
+pub(crate) use mmorpg_presentation::colour::{decode, encode};
 
 /// [`decode`] of an 8-bit channel (`byte / 255`).
 pub(crate) fn decode_byte(byte: u8) -> f32 {

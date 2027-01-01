@@ -142,7 +142,7 @@ let wardenArtwork: ReadonlyMap<number, AbilityArtwork> | null = null;
 
 /**
  * An ability's picture: the exact owner-approved Warden derivative (`mmorpg_presentation::assets::WARDEN_ICONS`) for the
- * four abilities that have one, the fetched `ability-icons` release's PNG (#1968) for every other ability described here,
+ * four abilities that have one, the `ability-icons` kit's PNG (#1968) for every other ability described here,
  * and none for an ability this build does not describe.
  */
 export function artworkOf(ability: number): AbilityArtwork | null {

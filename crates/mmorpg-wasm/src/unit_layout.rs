@@ -28,7 +28,7 @@
 //!   and weight, then tint (3), swing (4), chains (6), the bow's draw in metres (`draw_meters`),
 //!   channel point (3) and strike aim (1, radians up, #1315), each only when its flag is set;
 //! - platform: `words` platform id; `numbers` base `[x, y, z]`;
-//! - effect: `words` key, clip; `numbers` time, tint `[r, g, b]` (`NaN` as authored), model (16);
+//! - effect: `words` key, clip; `numbers` time, model (16);
 //! - piece: `words` its place in `units::workings::ENTRIES`; `numbers` fade, model (16);
 //! - lean: `words` the practice target's creature id; `numbers` its turn (4) and foot `[x, y, z]`.
 
@@ -196,6 +196,27 @@ fn index(value: usize) -> u32 {
     u32::try_from(value).expect("a frame's records fit in u32")
 }
 
+/// Bow clips' `humanoid-clips` `bow.sampleRate` and `bow.drawMeters` (#556), by clip.
+pub type BowDraws = HashMap<String, (f32, Vec<f32>)>;
+
+/// The draw tables of a model's `humanoid-clips` descriptor; clips without one are left out.
+#[must_use]
+pub fn bow_draws(descriptor: &serde_json::Value) -> BowDraws {
+    #[allow(clippy::cast_possible_truncation)]
+    let draw = |clip: &serde_json::Value| {
+        let name = clip["name"].as_str()?;
+        let rate = clip["bow"]["sampleRate"].as_f64()?;
+        let table = clip["bow"]["drawMeters"].as_array()?;
+        let table = table.iter().filter_map(|value| value.as_f64());
+        Some((
+            name.to_owned(),
+            (rate as f32, table.map(|value| value as f32).collect()),
+        ))
+    };
+    let clips = descriptor["clips"].as_array().into_iter().flatten();
+    clips.filter_map(draw).collect()
+}
+
 /// One frame's layout, and the strings and geometry the page already holds.
 #[derive(Default)]
 pub struct UnitLayout {
@@ -213,38 +234,19 @@ pub struct UnitLayout {
     frame: u64,
     /// Each presented unit's position in the frame's `units`, for an imported unit's yaw.
     views: HashMap<EntityRef, usize>,
-    /// Each bow clip's `humanoid-clips` `bow.drawMeters` and its sample rate (#556), by clip.
-    bow_draws: HashMap<String, (f32, Vec<f32>)>,
+    /// The loaded models' draw tables.
+    bow_draws: BowDraws,
     work: LayoutWork,
 }
 
 impl UnitLayout {
-    /// Keeps the bow clips' draw tables of a model's `humanoid-clips` descriptor (#556), whose
-    /// draw an imported unit's bow shot is laid out with; clips without one are left out.
-    ///
-    /// # Errors
-    ///
-    /// For a descriptor that is not JSON.
-    pub fn bow_draws(&mut self, descriptor: &str) -> Result<(), String> {
-        let value: serde_json::Value =
-            serde_json::from_str(descriptor).map_err(|error| error.to_string())?;
-        for clip in value["clips"].as_array().into_iter().flatten() {
-            let (Some(name), Some(rate), Some(table)) = (
-                clip["name"].as_str(),
-                clip["bow"]["sampleRate"].as_f64(),
-                clip["bow"]["drawMeters"].as_array(),
-            ) else {
-                continue;
-            };
-            #[allow(clippy::cast_possible_truncation)]
-            let table = table
+    /// Keeps a model's draw tables, whose draw an imported unit's bow shot is laid out with.
+    pub fn keep_bow_draws(&mut self, draws: &BowDraws) {
+        self.bow_draws.extend(
+            draws
                 .iter()
-                .filter_map(|value| value.as_f64().map(|value| value as f32))
-                .collect();
-            #[allow(clippy::cast_possible_truncation)]
-            self.bow_draws.insert(name.to_owned(), (rate as f32, table));
-        }
-        Ok(())
+                .map(|(clip, draw)| (clip.clone(), draw.clone())),
+        );
     }
 
     #[must_use]
@@ -315,11 +317,6 @@ impl UnitLayout {
             let clip = self.strings.optional(effect.clip);
             self.words.extend([key, clip]);
             self.numbers.push(f64::from(effect.time));
-            self.numbers.extend(
-                effect
-                    .tint
-                    .map_or([f64::NAN; 3], |tint| tint.map(f64::from)),
-            );
             self.numbers.extend(effect.model.map(f64::from));
         }
         for piece in &frame.pieces {

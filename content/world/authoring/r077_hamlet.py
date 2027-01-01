@@ -36,8 +36,8 @@ from r077_tracks import TRACK_HALF_WIDTH, _dry_region
 
 TRACK_NODE = "Hamlet access paths"
 MAX_GRADE = 0.22
-TOWER = "scenery/fortress.kit/scenes/fortress.kit.corner-tower/default.gltf"
-FENCE = "scenery/settlement.props/scenes/settlement.props.fence/default.gltf"
+TOWER = "kits/fortress.kit/scenes/fortress.kit.corner-tower/default.gltf"
+FENCE = "kits/settlement.props/scenes/settlement.props.fence/default.gltf"
 # The 1.14 m posts lean with the rail. Limit their reach past the plan
 # to less than the 12 cm used by the tighter fitted-plot clearance.
 PLOT_FENCE_MAX_GRADE = 0.10

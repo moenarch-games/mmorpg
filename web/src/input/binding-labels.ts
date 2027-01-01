@@ -5,7 +5,8 @@ import { contextStack, GAME_ACTION_REGISTRY, type GameAction } from "./game-cont
  * Short labels of the bindings that actually trigger `action` in the world: the character's
  * profile applied over the MMORPG defaults, kept only when the stroke resolves to this action in
  * the combat context (an unbound, removed or conflicting binding yields no label). Presentation
- * only: `input-bindings` owns the bindings themselves.
+ * only: `input-bindings` owns the bindings themselves. A fighter's own keys (`fight`) come before those shared with
+ * every context, so the first label is the key meant for it (#2099).
  */
 export function actionBindingLabels(action: GameAction, profile: Profile, fight = false): string[] {
   const defaults: Binding[] = GAME_ACTION_REGISTRY.actions.flatMap((entry) => entry.defaults ?? []);
@@ -13,7 +14,8 @@ export function actionBindingLabels(action: GameAction, profile: Profile, fight 
   // Preview the combat bindings even before the player draws their weapon (#802).
   const stack = contextStack({ phase: "world", panelOpen: false, weaponDrawn: true, fight });
   const labels: string[] = [];
-  for (const binding of bindings) {
+  const own = (binding: Binding) => binding.when?.op === "context" && binding.when.id === "fight";
+  for (const binding of [...bindings.filter(own), ...bindings.filter((binding) => !own(binding))]) {
     const [stroke] = binding.sequence;
     if (binding.action !== action || binding.sequence.length !== 1 || !stroke) {
       continue;
@@ -37,7 +39,8 @@ export function strokeLabel(stroke: InputStroke): string | null {
     const name = value.replace(/^Key(?=[A-Z]$)/, "").replace(/^Digit(?=\d$)/, "").replace(/(Left|Right)$/, "") || value;
     const modifiers = stroke.modifiers ?? {};
     const prefix = [modifiers.ctrl && "Ctrl", modifiers.alt && "Alt", modifiers.shift && "Shift", modifiers.meta && "Meta"].filter(Boolean);
-    return [...prefix, name].join("+");
+    // Shift itself is bound with its own modifier.
+    return [...prefix.filter((modifier) => modifier !== name), name].join("+");
   }
   if ("device" in stroke && stroke.device === "gamepadButton") {
     return `Pad ${stroke.button}`;

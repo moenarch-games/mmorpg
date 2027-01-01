@@ -93,6 +93,7 @@ mod prediction;
 mod progression;
 mod projectile;
 mod projection;
+mod pursuit;
 mod pvp;
 mod quest;
 pub mod raid;
@@ -346,6 +347,9 @@ pub use projection::{
     PublicationRound, ResourceView, SheetStamp, SheetStamps, TargetDetail, ViewerState,
     ZoneSnapshot,
 };
+pub use pursuit::{
+    AGGRO_HEIGHT_UNITS, GivenUp, MAX_GIVEN_UP, PURSUIT_CHECK_TICKS, PURSUIT_GIVE_UP_TICKS, Pursuit,
+};
 #[doc(hidden)]
 pub use quest::QuestRequest;
 pub use quest::{
@@ -413,7 +417,7 @@ pub use smoke::{MAX_SMOKE_CLOUDS, MAX_SMOKE_RELEASED, SmokeCloud};
 pub use snapshot::{
     CanonicalCreatureAbilities, CanonicalCreatureSnapshot, CanonicalPlayerAbilities,
     CanonicalPlayerCombat, CanonicalPlayerSnapshot, CanonicalZoneSnapshot, CreatureAi,
-    CreatureLife, PlayerIntent, QueuedIntent, ThreatEntry,
+    CreatureLife, PlayerIntent, QueuedIntent, ThreatEntry, UNSAVED_TRIM,
 };
 pub use stance::{LANDING_RECOVERY_TICKS, LandingState, MeleeStance, OVERHEAD_LANDING_TICKS};
 pub use strike::{
@@ -526,11 +530,11 @@ pub enum ZoneCommand {
     /// it at each body it meets (#1315).
     Swing { facing: u16, aim: Option<i16> },
     /// One fighting input under the fresh rules (#1896, #1904, Atlas 5.2.i1896): an edge of the
-    /// basic attack, the charge or a class slot, or a fight weapon taken in hand, along `aim`,
-    /// where the reticle points as seen from the fighter. No unit is named: the fighter's own
-    /// rules decide what the press begins and the zone resolves what the move reaches. Only a
-    /// zone whose content binds the fresh rules answers it, and such a zone refuses the
-    /// earlier combat's commands.
+    /// basic attack, the charge or a class slot, or no more than the reticle having moved (#2098),
+    /// along `aim`, where the reticle points as seen from the fighter, which a `Move` leaves alone.
+    /// No unit is named: the fighter's own rules decide what the press begins and the zone resolves
+    /// what the move reaches. Only a zone whose content binds the fresh rules answers it, and such
+    /// a zone refuses the earlier combat's commands.
     Fight { input: FightInput, aim: FightAim },
     /// Returns a dead player to the graveyard with half health.
     ReleaseSpirit,

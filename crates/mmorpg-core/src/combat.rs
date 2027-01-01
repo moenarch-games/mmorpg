@@ -753,6 +753,7 @@ impl ZoneSimulation {
             return;
         }
         self.tick_work.damage_applications += 1;
+        self.blow_connected(source, target);
         // The struck body flinches or staggers (#1627).
         self.react_to_blow(source, target, critical);
         let participants = [source, target]
@@ -1422,13 +1423,17 @@ impl ZoneSimulation {
         });
         // Props (#288) keep no threat or tap: they never fight back and drop nothing.
         let prop = self.is_prop(target);
+        let fallen = self.is_fallen_player(source);
         let Some(creature) = self.creatures.get_mut(&creature_id) else {
             return Ok(());
         };
         creature.combat_timer = COMBAT_LINGER_TICKS;
         let dealt = amount.min(creature.health);
         creature.health -= dealt;
-        if !prop {
+        let dead = creature.health == 0;
+        // A chain of barrels reaches creatures after it killed the player who set it off (#1949):
+        // a kill is still theirs, but a creature that lives holds nothing against the fallen.
+        if !prop && (dead || !fallen) {
             creature.add_threat(source, dealt);
             if creature.tapped_by.is_none() {
                 creature.tapped_by = Some(player_id);
@@ -1441,7 +1446,6 @@ impl ZoneSimulation {
         {
             encounter.contribute(player_id);
         }
-        let dead = creature.health == 0;
         // A foe (#1916) flinches.
         if dealt > 0 && !dead {
             self.foe_hurt(creature_id);
@@ -1569,13 +1573,10 @@ impl ZoneSimulation {
         let target = EntityRef::Player(player_id);
         // A dodge roll inside the feel's invulnerable window evades the blow (#1763), and both
         // sides hear it (#1784): the combat sandbox's timeline marks the dodge.
-        let Some(rolled) = self.players.get(&player_id).and_then(|player| {
-            player
-                .is_alive()
-                .then(|| player.roll.invulnerable(self.content.movement_feel()))
-        }) else {
+        if !self.unit_alive_now(target) {
             return Ok(());
-        };
+        }
+        let rolled = self.rolls_through(player_id);
         if self.combat_blocked(source, target) {
             return Ok(());
         }
@@ -1654,6 +1655,7 @@ impl ZoneSimulation {
         // A creature's own hit feeds the Divine Reckoning pools it concerns (#936).
         if let EntityRef::Creature(creature_id) = source {
             self.remember_harm(creature_id, player_id, dealt)?;
+            self.pursuit_landed(creature_id);
         }
         self.observe_damage(source, target, dealt, critical);
         if dead {
@@ -2408,6 +2410,7 @@ impl ZoneSimulation {
             }
             player.forward = Axis::Zero;
             player.strafe = Axis::Zero;
+            player.rise = Axis::Zero;
             player.jump_pending = false;
             player.roll = crate::Roll::Ready;
             player.tail = None;

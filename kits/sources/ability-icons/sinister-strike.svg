@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="frame" gradientUnits="userSpaceOnUse" x1="4" y1="0" x2="60" y2="64">
+      <stop offset="0" stop-color="#d8bf8a"/>
+      <stop offset="0.3" stop-color="#8d7347"/>
+      <stop offset="0.7" stop-color="#5a4628"/>
+      <stop offset="1" stop-color="#2e2213"/>
+    </linearGradient>
+    <linearGradient id="lip" gradientUnits="userSpaceOnUse" x1="8" y1="6" x2="56" y2="58">
+      <stop offset="0" stop-color="#1c140a"/>
+      <stop offset="0.5" stop-color="#4a3a21"/>
+      <stop offset="1" stop-color="#e6cd97"/>
+    </linearGradient>
+    <radialGradient id="field" gradientUnits="userSpaceOnUse" cx="32" cy="30" r="32">
+      <stop offset="0" stop-color="currentColor" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="currentColor" stop-opacity="0.04"/>
+    </radialGradient>
+    <linearGradient id="brass" gradientUnits="userSpaceOnUse" x1="10" y1="6" x2="54" y2="58">
+      <stop offset="0" stop-color="#ffe9ae"/>
+      <stop offset="0.5" stop-color="#c8963f"/>
+      <stop offset="1" stop-color="#6e4718"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="64" height="64" rx="8" fill="#120d08"/>
+  <rect x="1" y="1" width="62" height="62" rx="7" fill="url(#frame)"/>
+  <rect x="4" y="4" width="56" height="56" rx="5" fill="#14110e"/>
+  <rect x="4" y="4" width="56" height="56" rx="5" fill="url(#field)"/>
+  <rect x="4" y="4" width="56" height="56" rx="5" fill="none" stroke="url(#lip)" stroke-width="1.6"/>
+  <g transform="translate(5.7 5.7) scale(0.822)">
+    <path d="M1 47C22 49 48 32 57 3C64 33 40 62 5 60Z" fill="#c8323c" fill-opacity="0.95"/>
+    <path d="M4 53C26 54 49 39 58 15C58 36 36 57 5 57Z" fill="#ff9a8a" fill-opacity="0.75"/>
+    <g transform="translate(-6 -6) rotate(45 32 32)">
+      <path d="M29 44H35V58H29Z" fill="#6b3f22" stroke="#120d08" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M29 48.5H35M29 53H35" fill="none" stroke="#120d08" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.75"/>
+      <circle cx="32" cy="60" r="4.5" fill="url(#brass)" stroke="#120d08" stroke-width="2"/>
+      <path d="M32 -2C38 6 41 15 41 24L39 41H25L23 24C23 15 26 6 32 -2Z" fill="#eef2f4" stroke="#120d08" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M32 -2C38 6 41 15 41 24L39 41H32Z" fill="#8996a1"/>
+      <path d="M18 39H46L43 46H21Z" fill="url(#brass)" stroke="#120d08" stroke-width="2" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg>

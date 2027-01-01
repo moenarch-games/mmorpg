@@ -25,6 +25,11 @@ fn creature_visits_follow_the_active_creatures_and_warm_ticks_allocate_a_constan
             "{idle}/{active}: {run:?}"
         );
         assert!(run.creatures_visited >= active, "{idle}/{active}: {run:?}");
+        // Each fighter's chase is looked at at most once in every few ticks (#1882).
+        assert!(
+            (active / 2..=active).contains(&run.pursuit_checks),
+            "{idle}/{active}: {run:?}"
+        );
         assert_eq!(
             run.awake, active,
             "{idle}/{active}: only fighters stay awake"

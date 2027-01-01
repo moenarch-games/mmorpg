@@ -25,6 +25,18 @@ const look = { classId: "warden", sex: "female", headwear: "ironcrest-helm" } as
 const NAMED_RESIDENTS = new Set(["Marshal Elden Greywatch", "Innkeeper Bram Tolliver", "Farmer Osric Mill", "Brother Aldous", "Tanner Hilda Brook"]);
 
 describe("the shared unit presenter in the browser", () => {
+  test("presenters share a model's motion data, which outlives the one it was first given to", async () => {
+    const { world, projection, units } = await joined();
+    const motions = new wasm.ModelMotions(JSON.stringify({ schema: "humanoid-clips-v1", clips: [{ name: "Climb_Up", climbSpeedMetersPerSecond: 1 }] }));
+    units.modelReady("Ranger", [["Idle_Loop", 2]], motions);
+    units.dispose();
+    const next = new SharedUnits(world.scenery.unitPresenter(projection.viewerId));
+    next.modelReady("Ranger", [["Idle_Loop", 2]], motions);
+    expect(next.push(ingestedProjection(projection)!, 0)).toBe(true);
+    next.dispose();
+    expect(() => new wasm.ModelMotions("{}")).toThrow("humanoid-clips-v1");
+  });
+
   test("places every interpolated unit and hides imported units while their models load", async () => {
     const { world, projection, units } = await joined();
     const shown = world.source.shown();
@@ -144,25 +156,30 @@ describe("the shared unit presenter in the browser", () => {
     expect(viewerAt(1.6).layers.every((layer) => layer.clip === "Idle_Loop")).toBe(true);
   });
 
-  test("queues each new projection's confirmed hits and blocks for the page, once (#1058)", async () => {
+  test("hands the page each new projection's hits as particles, once", async () => {
     const { projection, units } = await joined();
-    const wolf = { kind: "creature", id: 9 } as const;
+    const other = { kind: projection.units.kind(1), id: projection.units.id(1) };
     const me = { kind: "player", id: projection.viewerId } as const;
     const events: ZoneEvent[] = [
-      { kind: "damage-dealt", source: me, target: wolf, amount: 5, critical: false },
-      { kind: "miss", source: me, target: wolf },
-      { kind: "blocked", source: wolf, target: me, lane: "high", amount: 0 },
+      { kind: "damage-taken", source: other, target: me, amount: 5, critical: false },
     ];
     const decoder = new ProjectionDecoder();
     // The strict test encoder refuses what a host's packing would leave for a later tick: the
-    // events need the room of the farther units, so the struck projection keeps only the viewer.
-    const struck = decoder.decode(encodeSnapshot(testSnapshot({ ...projection, tick: projection.tick + 1n, events, entities: [projection.units.record(0)] })));
+    // events need the room of the farther units, so the struck projection keeps only the viewer
+    // and one unit beside it.
+    const near = [0, 1].map((index) => projection.units.record(index));
+    const struck = decoder.decode(encodeSnapshot(testSnapshot({ ...projection, tick: projection.tick + 1n, events, entities: near })));
+    const drawn = () => {
+      units.frame({ kind: "interpolated", elapsedTicks: 0, ownBody: null }, struck, { seconds: 0, dt: 0, reducedMotion: false, look: { classId: null, sex: "female", headwear: null } });
+      return units.takeSpells();
+    };
     units.push(ingestedProjection(struck)!, 0);
-    expect(units.takeImpacts()).toEqual([{ family: "puff", target: wolf }, { family: "ring", target: me }]);
-    expect(units.takeImpacts()).toEqual([]);
-    // A projection pushed again admits nothing twice.
+    const spells = drawn();
+    expect(spells[0] ?? 0).toBeGreaterThan(0);
+    expect(spells.length).toBe(4 + spells[0]! * 18 + spells[1]! * 7 + spells[2]! + spells[3]! * 8);
+    // A projection pushed again hits nothing twice.
     units.push(ingestedProjection(struck)!, 0);
-    expect(units.takeImpacts()).toEqual([]);
+    expect(drawn()[0] ?? 0).toBe(0);
   });
 
   test("the viewer look maps to the appearance code the presenter reads", () => {

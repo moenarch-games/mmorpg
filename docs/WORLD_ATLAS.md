@@ -229,6 +229,42 @@ outline and its terrain blends from the hand-authored parts into those heights, 
 atlas changes do not reach it unless the export is run again on purpose. The map's zone
 outline is the group's outline.
 
+**A zone far from the Outpost has its own frame (#2082).** An anchor's `origin` is where its
+zone frame's (0, 0) lies in atlas metres; Greyhaven's is the atlas origin and needs none. Isendale
+(zone 2, atlas region `r006` in Isenholt, the regions grouped `isendale`) lies about 8 km
+north-west, past the ±4 km a zone's coordinates may span, so its anchor sets origin (-2060, -8500),
+the middle of its outline, and reference elevation 347 m, Tarnwick's bench, where its spawn
+slots stand at y = 0. Its anchor has no `parts`: the atlas shapes nothing round it, and the zone
+takes the atlas ground as it stands, at its own relief scale. With `exportLines`, `atlas.py zone-export isendale` also
+writes the atlas rivers (their traced courses) and roads (their routed legs, straightened off the
+40 m cells) that pass through the outline into `content/isendale/region.json`, in the zone frame.
+A design river or road names one in `atlas` instead of listing points, so the zone's water and
+roads follow the atlas through the same code (`region_design.py --zone`, `areas.py --zone` and
+the zone's loaders). Greyhaven's export is unchanged.
+
+**A zone's relief scale (#2096).** The continent is compressed: about 20 km across with a
+kilometre-high Crown, so a region on its flanks is a mountainside when walked at 1:1. r006 falls
+from the Crown to the northern firth with a median slope of 30 % on its 40 m cells, and only 14 %
+of its area lies below 15 %. An anchor's `reliefScale` scales the atlas relief about the reference
+elevation in the zone export: `height = (atlas − referenceElevation) × reliefScale`. Without one
+the scale is 1 and the export is the atlas's, so Greyhaven's `region.json` is byte-identical.
+Isendale's is 0.45: on the atlas cells that gives a median slope of 14 % and 60 % of the area
+below 15 %, and after the design (benches, the tarn, roughness) its 16 m terrain keeps 56 % below
+15 %, while the Crown's flank south of the dale and the Isen's fall stay 40–100 % steep. The
+outline, lines and frame do not move; only heights do, so the atlas's sea level lies at
+(0 − 347) × 0.45 = −156 m in the zone.
+
+**A zone's horizon (#2102).** `atlas.py horizon-export isendale` writes the atlas elevation over
+the outline and 1.8 km beyond it (the cameras' far plane is 1.4 km) into
+`content/isendale/presentation/horizon.json`, on the atlas's 40 m cells, in the zone frame and relief of
+`region.json`, with the atlas's sea level (`seaLevel`); the atlas's sea lies below it and its land
+above. It is presentation only and is run again whenever the atlas or the anchor changes:
+`mmorpg-scenery`'s far ring follows it beyond the zone's own ground (`Horizon`,
+`Scenery::far_bounds`), so the clients draw the firth and the Crown's foot where Greyhaven draws
+generic ranges, and the sea as water at its level. It never collides and is not part of the
+content revision. What lies past the far plane (the firth's far shore, the Crown's peaks) is not
+drawn: the sky's ground below the horizon takes the look's haze there (`skyGround`).
+
 ![Greyhaven's sub-regions](images/world/greyhaven-subregions.png)
 
 **One Blender file per region.** Each region gets its own working file:
@@ -455,7 +491,7 @@ and the generator never writes any of them.
 | 1 | `terrain.json` | Coast control polygon, seas, islands, the Crown, ridges (ranges), uplands (hill country), noise | Hand or Blender |
 | 2 | `water.json` | Major rivers, lakes to expect, sinks, springs, carving, silting | Hand or Blender |
 | 3 | `overrides/height.json` | Sparse elevation deltas per atlas cell | Hand |
-| 4 | `anchors.json` | Hand-authored places the atlas fits around (Greyhaven), with stand-in elevations and entrances | Hand |
+| 4 | `anchors.json` | Hand-authored places the atlas fits around (Greyhaven), with stand-in elevations and entrances, and the zones taken from it as it stands (Isendale), with their frames and relief scale | Hand |
 | 5 | `climate.json` | Wind, temperature, rain model, biome rules | Hand |
 | 6 | `overrides/biome.json` | Sparse biome overrides per atlas cell | Hand |
 | 7 | `regions.json` | Region seeds; ids are stable | Hand, Blender, or `seed-regions`, which only appends |
@@ -579,7 +615,8 @@ It confirms that:
      one owner per capability, as AGENTS.md requires.
    - Then draw the atlas's far terrain as `mmorpg-scenery`'s presentation-only distant mountains,
      replacing the generic ring with the actual Crown, apron and valleys. No collision or
-     content-revision change.
+     content-revision change. Done for Isendale (#2102, `horizon-export`, above), to 1.8 km past
+     its walls; Greyhaven keeps its generic ring, and nothing past the far plane is drawn yet.
    - Exclude `content/world/**` from the Rust CI path filter, which currently treats every
      `content/` change as a Rust change.
 3. **Zone template from an atlas window.** A World Studio export that turns an atlas region (or

@@ -255,7 +255,7 @@ impl ZoneSimulation {
         let feet = crate::zone::feet_of(centre);
         let footed = player.traversal == crate::Traversal::Free
             && player.roll.rolling().is_none()
-            && crate::water::swim_depth(self.content.waters(), feet).is_none()
+            && crate::water::swim_depth(self.content.waters_over(feet[0], feet[2]), feet).is_none()
             && self.world.grounded(body.id());
         Ok(footed.then_some(feet))
     }
@@ -469,7 +469,9 @@ impl ZoneSimulation {
                         .ok_or_else(|| ZoneError::new("player physics body is missing"))?;
                     let centre = body.position();
                     let feet = crate::zone::feet_of(centre);
-                    if crate::water::swim_depth(self.content.waters(), feet).is_some() {
+                    if crate::water::swim_depth(self.content.waters_over(feet[0], feet[2]), feet)
+                        .is_some()
+                    {
                         drowned.push(player_id);
                     } else if !player.is_alive() {
                         fallen.push(player_id);

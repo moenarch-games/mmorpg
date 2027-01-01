@@ -1,27 +1,21 @@
-//! The `strike-effects` and `spell-effects` bundles (#894), embedded and drawn where the shared
+//! The `spell-effects` bundle (#894), embedded and drawn where the shared
 //! presenter places them ([`mmorpg_presentation::units::kit_effects`]).
 //!
 //! Every entry is a small rigid hierarchy: its clip moves, turns and scales nodes and drives one
-//! morph target (an arc's sweep, a bolt's tail, the beam's crackle). Nodes are posed on the CPU
+//! morph target. Nodes are posed on the CPU
 //! each frame and each morphed primitive is baked once at [`MORPH_STEPS`] weights, so a frame only
-//! picks meshes and matrices. Colours come from `COLOR_0` times the material, which a tint
-//! replaces.
+//! picks meshes and matrices. Colours come from `COLOR_0` times the material.
 use super::skinned::{Clip, Path, bundle_glb, import_glb, read_clips};
 // glTF colours are linear; the native mesh path expects sRGB.
 use crate::srgb::encode as srgb;
 use crate::world::{DrawMaterial, SceneDraw};
-use mmorpg_presentation::units::kit_effects::Instance;
+use mmorpg_presentation::units::kit_effects::{ENTRIES, Instance};
 use std::{
     collections::BTreeMap,
     sync::{Arc, OnceLock},
 };
 use three_d_animation::Mat4;
 use three_d_core::{Color3, Mesh, Vec3, VertexAttributes};
-
-/// Embedded strike effects (#894, asset-tooling#725).
-mod strike_bundle {
-    include!(concat!(env!("OUT_DIR"), "/strike_effects_bundle.rs"));
-}
 
 /// Embedded spell effects (#894, asset-tooling#728).
 mod spell_bundle {
@@ -239,8 +233,8 @@ impl Effect {
                     elements: mul(&instance.model, &globals[part.node]),
                 },
                 material: DrawMaterial {
-                    color: instance.tint.unwrap_or(part.color),
-                    emissive: instance.tint.unwrap_or(part.emissive),
+                    color: part.color,
+                    emissive: part.emissive,
                     opacity: part.opacity,
                     unlit: false,
                     double_sided: part.double_sided,
@@ -258,15 +252,11 @@ impl Effect {
 fn effects() -> &'static BTreeMap<&'static str, Effect> {
     static EFFECTS: OnceLock<BTreeMap<&'static str, Effect>> = OnceLock::new();
     EFFECTS.get_or_init(|| {
-        let strikes = strike_bundle::ENTRIES
+        let files = spell_bundle::files();
+        spell_bundle::ENTRIES
             .iter()
-            .map(|entry| (entry, strike_bundle::files()));
-        let spells = spell_bundle::ENTRIES
-            .iter()
-            .map(|entry| (entry, spell_bundle::files()));
-        strikes
-            .chain(spells)
-            .map(|(&(key, path), files)| {
+            .filter(|(key, _)| ENTRIES.iter().any(|(entry, ..)| entry == key))
+            .map(|&(key, path)| {
                 let effect = Effect::parse(key, &bundle_glb(path, files))
                     .expect("an effect entry is valid glTF");
                 (key, effect)
@@ -289,7 +279,6 @@ pub(super) fn draws(instances: &[Instance]) -> Vec<SceneDraw> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_presentation::units::kit_effects::ENTRIES;
 
     #[test]
     fn every_entry_the_presenter_places_is_embedded_with_its_clip() {

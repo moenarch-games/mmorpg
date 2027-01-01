@@ -61,13 +61,13 @@ pub fn present_zone(zone: ZoneId) {
     PRESENTED_ZONE.store(zone.get(), Ordering::Relaxed);
 }
 
-/// One value per presentable content (Greyhaven Vale, the two Seam Test zones, the depths and the
-/// combat sandbox), each built once, for the presented zone.
-pub(crate) struct PerZone<T>([OnceLock<T>; 5]);
+/// One value per presentable content (Greyhaven Vale, the two Seam Test zones, the depths, the
+/// combat sandbox and Isendale), each built once, for the presented zone.
+pub(crate) struct PerZone<T>([OnceLock<T>; 6]);
 
 impl<T> PerZone<T> {
     pub(crate) const fn new() -> Self {
-        Self([const { OnceLock::new() }; 5])
+        Self([const { OnceLock::new() }; 6])
     }
 
     pub(crate) fn get(&self, init: impl FnOnce(ZoneId) -> T) -> &T {
@@ -91,13 +91,14 @@ impl<T> PerZone<T> {
 }
 
 /// Which presentable content `zone` shows: 0 Greyhaven Vale (every zone without its own), then
-/// the two Seam Test zones, the depths and the combat sandbox.
+/// the two Seam Test zones, the depths, the combat sandbox and Isendale (#2082).
 fn content_slot(zone: ZoneId) -> usize {
     match zone {
         seam_test::WEST_ZONE => 1,
         seam_test::EAST_ZONE => 2,
         depths if mmorpg_greyhaven::redbrand_depths::is_depths_zone(depths) => 3,
         mmorpg_core::sandbox::ZONE_ID => 4,
+        mmorpg_greyhaven::isendale::ZONE => 5,
         _ => 0,
     }
 }
@@ -275,12 +276,13 @@ pub fn hosted_areas() -> &'static ZoneAreas {
 }
 
 /// The presentation scenery of the presented content, built once per zone.
-static SCENERY: PerZone<Scenery> = PerZone::new();
+static SCENERY: PerZone<Arc<Scenery>> = PerZone::new();
 
 /// The presentation scenery of the presented content, built once per zone (or in steps,
-/// [`advance_hosted_scenery`]).
-pub fn hosted_scenery() -> &'static Scenery {
-    SCENERY.get(scenery_for_zone)
+/// [`advance_hosted_scenery`]). Share it instead of copying it: a copy derives the terrain
+/// grids again (over a second in the browser, #1919).
+pub fn hosted_scenery() -> &'static Arc<Scenery> {
+    SCENERY.get(|zone| Arc::new(scenery_for_zone(zone)))
 }
 
 /// The build [`advance_hosted_scenery`] steps, and the zone it builds.
@@ -306,7 +308,7 @@ pub fn advance_hosted_scenery() -> bool {
     };
     *stepped = None;
     // A scenery built meanwhile is the same one.
-    let _ = SCENERY.seed(scenery);
+    let _ = SCENERY.seed(Arc::new(scenery));
     true
 }
 
@@ -492,7 +494,7 @@ pub(crate) fn export(
         units_per_metre: UNITS_PER_METRE,
         player_half_extents: PLAYER_HALF_EXTENTS_UNITS,
         terrain: terrain(&scenery.terrain_grid(TERRAIN_STEP_UNITS)),
-        far_terrain: terrain(&scenery.far_terrain_grid(FAR_TERRAIN_STEP_UNITS)),
+        far_terrain: terrain(&scenery.far_terrain_grid(scenery.far_step_units())),
         biomes: mmorpg_scenery::Biome::VARIANTS
             .iter()
             .map(|biome| Biome {
@@ -648,6 +650,7 @@ mod tests {
             seam_test::WEST_ZONE,
             seam_test::EAST_ZONE,
             mmorpg_core::sandbox::ZONE_ID,
+            mmorpg_greyhaven::isendale::ZONE,
         ] {
             assert_eq!(
                 greyhaven_zone(zone),

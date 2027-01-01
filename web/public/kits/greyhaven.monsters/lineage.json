@@ -1,0 +1,617 @@
+{
+  "release": "greyhaven-monsters",
+  "recipe": {
+    "script": "adapters/blender/monsters.py",
+    "sha256": "b19ca00d847703bae3e089de9f2f80326deb19bf2731b5c7ec57ef84de3b3808",
+    "bake": {
+      "script": "adapters/blender/skinned_bake.py",
+      "sha256": "55938a3b58d6d4149c74239a3d33dbf0fa02fba2175bbde1470003feb5597fa2"
+    },
+    "blenderVersion": "5.3.0"
+  },
+  "monsters": {
+    "mirefin-lurker": {
+      "key": "greyhaven.monster.mirefin-lurker",
+      "license": "original",
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "d747ef74da197aae04457f1cddee8f80228e7c2ff1bfc8bcb081c84a39c7b59c",
+        "byteLength": 2511948,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "f60af8ebf2b67074e850806c9ad6ef8f494f35db8b46d44c305dd89b13a48448",
+        "byteLength": 2479808,
+        "metadata": {
+          "coordinateSystem": "right-handed-y-up",
+          "operation": "scene.import.gltf",
+          "operationVersion": "2",
+          "profile": "gltf-core-production-v1",
+          "resourceSha256s": [],
+          "sourceSha256": "d747ef74da197aae04457f1cddee8f80228e7c2ff1bfc8bcb081c84a39c7b59c",
+          "unit": "meter"
+        }
+      },
+      "observations": {
+        "armature": "mirefin-lurker_rig",
+        "clips": {
+          "Alert": {
+            "fps": 24,
+            "frames": 24,
+            "loop": false,
+            "sinkFrame": 17,
+            "sinkMetres": 0
+          },
+          "Attack_A": {
+            "contactSeconds": 0.33333,
+            "fps": 24,
+            "frames": 18,
+            "loop": false,
+            "sinkFrame": 9,
+            "sinkMetres": 0,
+            "strike": "Fingers.R",
+            "strikeAtContact": [
+              0.2771,
+              0.7787,
+              0.8475
+            ]
+          },
+          "Attack_B": {
+            "contactSeconds": 0.54167,
+            "fps": 24,
+            "frames": 24,
+            "loop": false,
+            "sinkFrame": 13,
+            "sinkMetres": 0.0097,
+            "strike": "Jaw",
+            "strikeAtContact": [
+              -0.0016,
+              1.004,
+              0.8192
+            ]
+          },
+          "Death": {
+            "fps": 24,
+            "frames": 30,
+            "loop": false,
+            "sinkFrame": 22,
+            "sinkMetres": 0.0097
+          },
+          "Hit": {
+            "fps": 24,
+            "frames": 8,
+            "loop": false,
+            "sinkFrame": 5,
+            "sinkMetres": 0
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": 72,
+            "loop": true,
+            "sinkFrame": 9,
+            "sinkMetres": 0
+          },
+          "Run": {
+            "fps": 24,
+            "frames": 16,
+            "loop": true,
+            "sinkFrame": 0,
+            "sinkMetres": 0,
+            "travelSpeed": 3.2829
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": 32,
+            "loop": true,
+            "sinkFrame": 30,
+            "sinkMetres": 0,
+            "travelSpeed": 0.6286
+          },
+          "hit_flinch_left": {
+            "fps": 24,
+            "frames": 14,
+            "loop": false,
+            "sinkFrame": 3,
+            "sinkMetres": 0.0109
+          },
+          "hit_flinch_right": {
+            "fps": 24,
+            "frames": 14,
+            "loop": false,
+            "sinkFrame": 3,
+            "sinkMetres": 0.0093
+          },
+          "hit_knockback": {
+            "fps": 24,
+            "frames": 30,
+            "loop": false,
+            "sinkFrame": 8,
+            "sinkMetres": 0.0097
+          },
+          "hit_stagger": {
+            "fps": 24,
+            "frames": 22,
+            "loop": false,
+            "sinkFrame": 21,
+            "sinkMetres": 0
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.41841,
+            1.6,
+            0.58448
+          ],
+          "min": [
+            -0.41841,
+            0,
+            -0.58448
+          ]
+        },
+        "idleBoundsWithWeapon": {
+          "max": [
+            0.41841,
+            1.6,
+            0.58448
+          ],
+          "min": [
+            -0.41841,
+            0,
+            -0.58448
+          ]
+        },
+        "jointNames": [
+          "Hips",
+          "Spine",
+          "Chest",
+          "Neck",
+          "Head",
+          "Jaw",
+          "Shoulder.L",
+          "UpperArm.L",
+          "Forearm.L",
+          "Hand.L",
+          "Fingers.L",
+          "Shoulder.R",
+          "UpperArm.R",
+          "Forearm.R",
+          "Hand.R",
+          "Fingers.R",
+          "Tail",
+          "Tail2",
+          "Thigh.L",
+          "Shin.L",
+          "Foot.L",
+          "Toe.L",
+          "Thigh.R",
+          "Shin.R",
+          "Foot.R",
+          "Toe.R"
+        ],
+        "joints": 26,
+        "material": "greyhaven.monster.mirefin-lurker",
+        "monster": "mirefin-lurker",
+        "recipe": "monsters-v1",
+        "root": "greyhaven.monster.mirefin-lurker",
+        "scale": 0.967069,
+        "textureSize": 1024,
+        "triangles": 6064,
+        "walkTravel": 0
+      }
+    },
+    "hill-ogre": {
+      "key": "greyhaven.monster.hill-ogre",
+      "license": "original",
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "b2044bda5defe82d745b1aa62f06372249455289aab0a757ae6a87dc53a57437",
+        "byteLength": 3580752,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "9c433756342d84164b136d929eea4197a73cfc9209daeccf45296b2987636b7b",
+        "byteLength": 3545648,
+        "metadata": {
+          "coordinateSystem": "right-handed-y-up",
+          "operation": "scene.import.gltf",
+          "operationVersion": "2",
+          "profile": "gltf-core-production-v1",
+          "resourceSha256s": [],
+          "sourceSha256": "b2044bda5defe82d745b1aa62f06372249455289aab0a757ae6a87dc53a57437",
+          "unit": "meter"
+        }
+      },
+      "observations": {
+        "armature": "hill-ogre_rig",
+        "clips": {
+          "Alert": {
+            "fps": 24,
+            "frames": 36,
+            "loop": false,
+            "sinkFrame": 14,
+            "sinkMetres": 0.0061
+          },
+          "Attack_A": {
+            "contactSeconds": 0.91667,
+            "fps": 24,
+            "frames": 42,
+            "loop": false,
+            "sinkFrame": 22,
+            "sinkMetres": 0.0106,
+            "strike": "WeaponTip",
+            "strikeAtContact": [
+              -0.2649,
+              0.0372,
+              1.5347
+            ]
+          },
+          "Attack_B": {
+            "contactSeconds": 0.625,
+            "fps": 24,
+            "frames": 32,
+            "loop": false,
+            "sinkFrame": 15,
+            "sinkMetres": 0.0106,
+            "strike": "Hand.L",
+            "strikeAtContact": [
+              -0.5015,
+              1.6388,
+              1.5306
+            ]
+          },
+          "Attack_C": {
+            "contactSeconds": 0.66667,
+            "fps": 24,
+            "frames": 30,
+            "loop": false,
+            "sinkFrame": 18,
+            "sinkMetres": 0.0004,
+            "strike": "Foot.R",
+            "strikeAtContact": [
+              -0.4087,
+              0.0888,
+              0.342
+            ]
+          },
+          "Death": {
+            "fps": 24,
+            "frames": 48,
+            "loop": false,
+            "sinkFrame": 47,
+            "sinkMetres": 0.0106
+          },
+          "Hit": {
+            "fps": 24,
+            "frames": 10,
+            "loop": false,
+            "sinkFrame": 9,
+            "sinkMetres": 0
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": 96,
+            "loop": true,
+            "sinkFrame": 36,
+            "sinkMetres": 0.0001
+          },
+          "Run": {
+            "fps": 24,
+            "frames": 24,
+            "loop": true,
+            "sinkFrame": 14,
+            "sinkMetres": 0.0065,
+            "travelSpeed": 2.8955
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": 36,
+            "loop": true,
+            "sinkFrame": 24,
+            "sinkMetres": 0.0067,
+            "travelSpeed": 0.8869
+          },
+          "hit_flinch_left": {
+            "fps": 24,
+            "frames": 16,
+            "loop": false,
+            "sinkFrame": 0,
+            "sinkMetres": 0
+          },
+          "hit_flinch_right": {
+            "fps": 24,
+            "frames": 16,
+            "loop": false,
+            "sinkFrame": 0,
+            "sinkMetres": 0
+          },
+          "hit_knockback": {
+            "fps": 24,
+            "frames": 36,
+            "loop": false,
+            "sinkFrame": 21,
+            "sinkMetres": 0.0015
+          },
+          "hit_stagger": {
+            "fps": 24,
+            "frames": 26,
+            "loop": false,
+            "sinkFrame": 24,
+            "sinkMetres": 0
+          }
+        },
+        "idleBounds": {
+          "max": [
+            1.13316,
+            2.8,
+            0.64724
+          ],
+          "min": [
+            -1.13316,
+            0,
+            -0.64724
+          ]
+        },
+        "idleBoundsWithWeapon": {
+          "max": [
+            1.13316,
+            3.12362,
+            0.64724
+          ],
+          "min": [
+            -1.13316,
+            0,
+            -0.76403
+          ]
+        },
+        "jointNames": [
+          "Hips",
+          "Spine",
+          "Chest",
+          "Neck",
+          "Head",
+          "Jaw",
+          "Shoulder.L",
+          "UpperArm.L",
+          "Forearm.L",
+          "Hand.L",
+          "Fingers.L",
+          "Shoulder.R",
+          "UpperArm.R",
+          "Forearm.R",
+          "Hand.R",
+          "Fingers.R",
+          "Weapon",
+          "WeaponTip",
+          "Thigh.L",
+          "Shin.L",
+          "Foot.L",
+          "Toe.L",
+          "Thigh.R",
+          "Shin.R",
+          "Foot.R",
+          "Toe.R"
+        ],
+        "joints": 26,
+        "material": "greyhaven.monster.hill-ogre",
+        "monster": "hill-ogre",
+        "recipe": "monsters-v1",
+        "root": "greyhaven.monster.hill-ogre",
+        "scale": 1.057469,
+        "textureSize": 2048,
+        "triangles": 8836,
+        "walkTravel": 0.0002
+      }
+    },
+    "skeleton": {
+      "key": "greyhaven.monster.skeleton",
+      "license": "original",
+      "generated": {
+        "schemaVersion": 1,
+        "kind": "mesh",
+        "mediaType": "model/gltf-binary",
+        "sha256": "54994d02dc29cc8b47143507d42d7300363c17bc70d259bf60ae670315ff83c7",
+        "byteLength": 2635876,
+        "metadata": {}
+      },
+      "imported": {
+        "schemaVersion": 1,
+        "kind": "scene",
+        "mediaType": "model/gltf-binary",
+        "sha256": "8be28c8f09217ccedaa6708ddaf885e9b0d502409517fc25b19e7fbf42516aee",
+        "byteLength": 2600348,
+        "metadata": {
+          "coordinateSystem": "right-handed-y-up",
+          "operation": "scene.import.gltf",
+          "operationVersion": "2",
+          "profile": "gltf-core-production-v1",
+          "resourceSha256s": [],
+          "sourceSha256": "54994d02dc29cc8b47143507d42d7300363c17bc70d259bf60ae670315ff83c7",
+          "unit": "meter"
+        }
+      },
+      "observations": {
+        "armature": "skeleton_rig",
+        "clips": {
+          "Alert": {
+            "fps": 24,
+            "frames": 24,
+            "loop": false,
+            "sinkFrame": 0,
+            "sinkMetres": 0
+          },
+          "Attack_A": {
+            "contactSeconds": 0.45833,
+            "fps": 24,
+            "frames": 21,
+            "loop": false,
+            "sinkFrame": 10,
+            "sinkMetres": 0,
+            "strike": "WeaponTip",
+            "strikeAtContact": [
+              0.5516,
+              0.5654,
+              0.8116
+            ]
+          },
+          "Attack_B": {
+            "contactSeconds": 0.5,
+            "fps": 24,
+            "frames": 22,
+            "loop": false,
+            "sinkFrame": 12,
+            "sinkMetres": 0.0099,
+            "strike": "WeaponTip",
+            "strikeAtContact": [
+              -0.1136,
+              1.0923,
+              1.3039
+            ]
+          },
+          "Death": {
+            "fps": 24,
+            "frames": 36,
+            "loop": false,
+            "sinkFrame": 18,
+            "sinkMetres": 0.0099
+          },
+          "Hit": {
+            "fps": 24,
+            "frames": 8,
+            "loop": false,
+            "sinkFrame": 2,
+            "sinkMetres": 0
+          },
+          "Idle": {
+            "fps": 24,
+            "frames": 48,
+            "loop": true,
+            "sinkFrame": 42,
+            "sinkMetres": 0
+          },
+          "Raise": {
+            "fps": 24,
+            "frames": 36,
+            "loop": false,
+            "sinkFrame": 0,
+            "sinkMetres": 0.0099
+          },
+          "Run": {
+            "fps": 24,
+            "frames": 18,
+            "loop": true,
+            "sinkFrame": 5,
+            "sinkMetres": 0,
+            "travelSpeed": 2.7053
+          },
+          "Walk": {
+            "fps": 24,
+            "frames": 28,
+            "loop": true,
+            "sinkFrame": 10,
+            "sinkMetres": 0,
+            "travelSpeed": 0.707
+          },
+          "hit_flinch_left": {
+            "fps": 24,
+            "frames": 13,
+            "loop": false,
+            "sinkFrame": 10,
+            "sinkMetres": 0
+          },
+          "hit_flinch_right": {
+            "fps": 24,
+            "frames": 13,
+            "loop": false,
+            "sinkFrame": 8,
+            "sinkMetres": 0
+          },
+          "hit_knockback": {
+            "fps": 24,
+            "frames": 28,
+            "loop": false,
+            "sinkFrame": 19,
+            "sinkMetres": 0
+          },
+          "hit_stagger": {
+            "fps": 24,
+            "frames": 20,
+            "loop": false,
+            "sinkFrame": 4,
+            "sinkMetres": 0
+          }
+        },
+        "idleBounds": {
+          "max": [
+            0.32841,
+            1.6,
+            0.2952
+          ],
+          "min": [
+            -0.32841,
+            0,
+            -0.2952
+          ]
+        },
+        "idleBoundsWithWeapon": {
+          "max": [
+            0.32841,
+            1.6,
+            0.97906
+          ],
+          "min": [
+            -0.38465,
+            0,
+            -0.2952
+          ]
+        },
+        "jointNames": [
+          "Hips",
+          "Spine",
+          "Chest",
+          "Neck",
+          "Head",
+          "Jaw",
+          "Shoulder.L",
+          "UpperArm.L",
+          "Forearm.L",
+          "Hand.L",
+          "Fingers.L",
+          "Shoulder.R",
+          "UpperArm.R",
+          "Forearm.R",
+          "Hand.R",
+          "Fingers.R",
+          "Weapon",
+          "WeaponTip",
+          "Thigh.L",
+          "Shin.L",
+          "Foot.L",
+          "Toe.L",
+          "Thigh.R",
+          "Shin.R",
+          "Foot.R",
+          "Toe.R"
+        ],
+        "joints": 26,
+        "material": "greyhaven.monster.skeleton",
+        "monster": "skeleton",
+        "recipe": "monsters-v1",
+        "root": "greyhaven.monster.skeleton",
+        "scale": 0.989767,
+        "textureSize": 1024,
+        "triangles": 6256,
+        "walkTravel": 0
+      }
+    }
+  }
+}

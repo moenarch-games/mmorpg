@@ -283,7 +283,7 @@ pub fn plant_foliage(key: &str, height: f32) -> Vec<f32> {
             forward_scatter: 0.,
             forward_scatter_exponent: 1.,
         },
-        |light| Look::greyhaven().backlight(light),
+        |light| presented_look().backlight(light),
     );
     vec![
         wind.sway,
@@ -297,13 +297,19 @@ pub fn plant_foliage(key: &str, height: f32) -> Vec<f32> {
     ]
 }
 
-/// The colour shifts of Greyhaven's look (#1727, `mmorpg_presentation::look`), as the native
+/// The look of the presented zone (#2102, `Look::of_zone`): Greyhaven's, or another terrain
+/// zone's own.
+fn presented_look() -> &'static Look {
+    Look::of_zone(crate::scenery::presented_zone())
+}
+
+/// The colour shifts of the presented zone's look (#1727, #2102, `mmorpg_presentation::look`), as the native
 /// client draws them: the nature library's leaves (linear tint, then their roughness or -1 to
 /// keep the material's), its trunks, roots and rocks (tint), and the ground's layers (tint).
 #[wasm_bindgen(js_name = lookMaterials)]
 #[must_use]
 pub fn look_materials() -> Vec<f32> {
-    let look = Look::greyhaven();
+    let look = presented_look();
     let mut out = Vec::with_capacity(10);
     out.extend(look.foliage.tint);
     out.push(look.foliage.roughness.unwrap_or(-1.));
@@ -346,7 +352,7 @@ pub fn scene_light(
     } else {
         0.
     };
-    let look = Look::greyhaven();
+    let look = presented_look();
     let mut light = lighting::SceneLight::new(to_sun_up, interior, sky, raw_sunlight, outpost);
     look.light(&mut light);
     let mut fog = lighting::Fog::at(hour, outpost);
@@ -422,11 +428,16 @@ pub fn scene_light(
         }
         None => out.extend([0.; 8]),
     }
+    // Last, the look's ground under the sky (#2102, three-lighting's `groundAlbedo`), linear.
+    out.extend(look.sky_ground.unwrap_or(SKY_GROUND));
     out
 }
 
+/// three-lighting's `DEFAULT_SKY.groundAlbedo`, as render-engine's `Sky::default()`.
+const SKY_GROUND: [f32; 3] = [0.3; 3];
+
 /// [`scene_light`]'s floats without mist volumes ...
-const SCENE_LIGHT_FLOATS: usize = 66;
+const SCENE_LIGHT_FLOATS: usize = 69;
 /// ... and per mist volume.
 const MIST_VOLUME_FLOATS: usize = 10;
 

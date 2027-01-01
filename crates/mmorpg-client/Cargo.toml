@@ -11,8 +11,8 @@ strum.workspace = true
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }
 # Transcodes the KTX2 (Basis Universal) ground textures (asset-tooling#475); pure Rust.
 basisu = "=0.1.0"
-serde_json = "=1.0.154"
-serde = { version = "=1.0.229", features = ["derive"] }
+serde_json.workspace = true
+serde.workspace = true
 gltf = { version = "=1.4.1", default-features = false, features = ["import", "utils", "names", "extras"] }
 mmorpg-core.workspace = true
 mmorpg-greyhaven.workspace = true
@@ -66,8 +66,9 @@ gilrs = "=0.11.2"
 input-bindings-core = { git = "https://github.com/moritzbrantner/input-bindings.git", branch = "main" }
 # The world map (M) is drawn with the Maps library's Rust core: its Web Mercator camera and
 # MapLibre line tessellation, and earcut for fills as Maps does (Maps' main, as the browser's maps).
+# Maps pins its earcut exactly, so this one leaves the patch version to Maps.
 maps-core = { git = "https://github.com/moritzbrantner/maps.git", branch = "main" }
-earcut = "=0.4.11"
+earcut = "0.4"
 
 # meshoptimizer's decoders in Rust: the C++ library does not build for wasm32-unknown-unknown.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
@@ -83,7 +84,7 @@ web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
 fetched-bundles = []
 
 [build-dependencies]
-serde_json = "=1.0.154"
+serde_json.workspace = true
 
 [dev-dependencies]
 sha2 = "=0.11.1"

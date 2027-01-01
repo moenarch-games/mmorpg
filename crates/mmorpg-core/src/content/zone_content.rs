@@ -111,8 +111,8 @@ pub struct ZoneContent {
     closed_at_night: Vec<NpcId>,
     private_homes: Vec<crate::PrivateHome>,
     waters: Vec<crate::WaterVolume>,
-    /// Each water volume's [`crate::WaterVolume::bounds`], in the same order.
-    water_bounds: Vec<[i32; 4]>,
+    /// The water volumes bucketed for lookups by position (#2096).
+    water_index: crate::water::WaterIndex,
     /// Authored surface hazards (#294), in ID order.
     surfaces: Vec<crate::SurfacePatch>,
     /// Authored world traps (#300), in ID order.
@@ -346,7 +346,7 @@ impl ZoneContent {
             closed_at_night: Vec::new(),
             private_homes: Vec::new(),
             waters: Vec::new(),
-            water_bounds: Vec::new(),
+            water_index: crate::water::WaterIndex::default(),
             surfaces: Vec::new(),
             traps: Vec::new(),
             climbing: crate::ClimbSurfaces::default(),
@@ -1298,7 +1298,7 @@ impl ZoneContent {
                 return Err(ZoneError::new("duplicate water volume name"));
             }
         }
-        self.water_bounds = waters.iter().map(crate::WaterVolume::bounds).collect();
+        self.water_index = crate::water::WaterIndex::new(&waters);
         self.waters = waters;
         self.fingerprint = self.compute_fingerprint();
         Ok(self)
@@ -1310,15 +1310,26 @@ impl ZoneContent {
         &self.waters
     }
 
-    /// The water volumes from the first whose bounds hold `(x, z)` on, or none: for a question
-    /// about that point, [`Self::waters`] with the volumes that cannot matter left out. A unit
-    /// on dry land reads one flat list of boxes.
+    /// The water volumes near `(x, z)` from the first whose bounds hold it on, in content order,
+    /// or none: for a question about that point, [`Self::waters`] with the volumes that cannot
+    /// matter left out. Every answer about the point (the first volume containing it, its air
+    /// pockets) is the one [`Self::waters`] gives. A lookup reads only the volumes whose bounds
+    /// touch the point's 32 m bucket (#2096), however many the zone has.
     #[must_use]
     pub fn waters_over(&self, x: i32, z: i32) -> &[crate::WaterVolume] {
-        self.water_bounds
-            .iter()
-            .position(|&[x0, x1, z0, z1]| x0 <= x && x <= x1 && z0 <= z && z <= z1)
-            .map_or(&[], |first| &self.waters[first..])
+        self.water_index.over(x, z).0
+    }
+
+    /// [`Self::waters_over`] with the bounds it tested, and the linear lookup it replaced
+    /// (#2096) with the bounds that one tested: for the tests and the work evidence that compare
+    /// them.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn waters_over_counted(&self, x: i32, z: i32) -> [(&[crate::WaterVolume], usize); 2] {
+        [
+            self.water_index.over(x, z),
+            self.water_index.over_linear(&self.waters, x, z),
+        ]
     }
 
     /// Binds the zone's authored surface hazards (#294), in ID order.

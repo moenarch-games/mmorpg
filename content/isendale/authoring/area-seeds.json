@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "note": "Isendale's named areas (#2082, #2096), in metres in the zone frame (x east, z south), as Greyhaven's area seeds are (content/greyhaven/authoring/area-seeds.json). IDs start at 2001 so they never meet Greyhaven's: saved discoveries name them. 2001 was Isenford, the settlement step 1 placed by the Isen; the start settlement moved to the tarn bench as Tarnwick (#2096) and keeps the ID, since no character has saved it. content/greyhaven/authoring/areas.py --zone isendale grows and traces content/isendale/areas.json from these, in this order.",
+  "areas": [
+    { "id": 2001, "name": "Tarnwick", "footprint": [[-235, 265], [-75, 395]], "place": true, "reach": 40 },
+    { "id": 2009, "name": "Isen Tarn", "footprint": [[-35, 163], [155, 287]], "features": ["Isen Tarn"] },
+    { "id": 2002, "name": "Isenbank", "footprint": [[1100, 250], [1440, 950]], "features": ["Isenbank Spruce"] },
+    { "id": 2005, "name": "Hagmoor Rise", "footprint": [[-780, -700], [-420, 0]] },
+    { "id": 2006, "name": "Isendale Tor", "footprint": [[-300, 640], [360, 880]], "features": ["Isendale Tor", "Fellside Scree"] },
+    { "id": 2010, "name": "West Shelf", "footprint": [[-920, 490], [-790, 620]] },
+    { "id": 2004, "name": "Hagwater Head", "footprint": [[-1450, 250], [-980, 950]] },
+    { "id": 2003, "name": "Isendale Pines", "footprint": [[-400, -700], [380, 100]] },
+    { "id": 2008, "name": "Isen Meadows", "footprint": [[380, -150], [820, 380]] },
+    { "id": 2007, "name": "Isendale Bottoms", "footprint": [[-650, -1250], [150, -850]] }
+  ]
+}

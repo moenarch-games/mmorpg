@@ -583,27 +583,27 @@ resource = 28
 [[expect]]
 kind = "event"
 bot = "warden"
-tick = 1865
+tick = 1866
 event = "ability_used"
 
 [[expect]]
 kind = "event"
 bot = "warden"
-tick = 1865
+tick = 1866
 event = "damage_dealt"
 entity = "creature:108"
 
 [[expect]]
 kind = "event"
 bot = "ranger"
-tick = 1865
+tick = 1866
 event = "damage_observed"
 entity = "bot:warden"
 
 [[expect]]
 kind = "resource"
 bot = "warden"
-tick = 1865
+tick = 1866
 resource = 3
 
 # A queued second Fire Blast spends mana once more. Both are visible to the party.

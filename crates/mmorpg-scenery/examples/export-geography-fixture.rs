@@ -1,11 +1,11 @@
-//! Greyhaven's current geography round one named area, sampled from the zone's own content, as
-//! JSON on stdout (#1393): the core half of the offline generation fixture that
+//! A terrain zone's current geography round one named area, sampled from the zone's own content,
+//! as JSON on stdout (#1393, #2088): the core half of the offline generation fixture that
 //! `content/greyhaven/authoring/geography_fixture.py` completes with the atlas context, the
 //! protection policy and a preview (`docs/GENERATION_FIXTURE.md`). Read-only: it writes nothing
 //! and changes no content.
 //!
 //! ```sh
-//! cargo run -p mmorpg-scenery --example export-geography-fixture -- ["Delving Heights" [margin metres [unrefined | before=NAME | through=NAME]]]
+//! cargo run -p mmorpg-scenery --example export-geography-fixture -- [--zone NAME] ["Delving Heights" [margin metres [unrefined | before=NAME | through=NAME]]]
 //! ```
 //!
 //! Every grid layer is a row-major window of the zone's authoritative 4 m terrain grid: the
@@ -13,13 +13,17 @@
 //! sample, and the rules ([`RULES`]) that protect or constrain it.
 //! `unrefined` samples the ground before the adopted terrain refinements instead (#1395),
 //! `before=NAME` and `through=NAME` the ground with the refinements adopted before NAME, which
-//! NAME was baked over, and with NAME (#1598).
+//! NAME was baked over, and with NAME (#1598). `--zone` names the terrain zone by its directory
+//! under `content/` ([`TerrainZone`], default `greyhaven`); the area is one of its
+//! `content/<zone>/areas.json`.
 use std::collections::{BTreeMap, BTreeSet};
 
-use mmorpg_core::{AreaId, QuestObjective, StaticMesh, Terrain};
-use mmorpg_greyhaven::greyhaven_vale::{self, crossings, design, paint as height_paint, terrain};
+use mmorpg_core::{AreaId, QuestObjective, StaticMesh, Terrain, ZoneAreas};
+use mmorpg_greyhaven::greyhaven_vale::{design, paint as height_paint, terrain};
+use mmorpg_greyhaven::land::{Land, ids};
+use mmorpg_greyhaven::terrain_zone::TerrainZone;
 use mmorpg_scenery::paint::{self, SampleWindow, lock};
-use mmorpg_scenery::{Biome, greyhaven_vale_scenery};
+use mmorpg_scenery::{Biome, scenery_for_zone};
 use serde::Serialize;
 
 const DEFAULT_AREA: &str = "Delving Heights";
@@ -359,13 +363,22 @@ struct Checks {
 }
 
 fn main() {
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args().skip(1).peekable();
+    let zone = if args.next_if_eq("--zone").is_some() {
+        let name = args.next().unwrap_or_default();
+        TerrainZone::named(&name).unwrap_or_else(|| {
+            eprintln!("export-geography-fixture: no terrain zone {name:?}");
+            std::process::exit(1);
+        })
+    } else {
+        TerrainZone::Greyhaven
+    };
     let area = args.next().unwrap_or_else(|| DEFAULT_AREA.to_owned());
     let margin = args.next().map_or(DEFAULT_MARGIN_METRES, |metres| {
         metres.parse().expect("the margin is whole metres")
     });
     let base = args.next();
-    match export(&area, margin * 100, base.as_deref()) {
+    match export(zone, &area, margin * 100, base.as_deref()) {
         Ok(fixture) => println!(
             "{}",
             serde_json::to_string(&fixture).expect("the fixture serializes")
@@ -377,28 +390,34 @@ fn main() {
     }
 }
 
-fn export(name: &str, margin: i32, base: Option<&str>) -> Result<Fixture, String> {
-    let content = greyhaven_vale::content();
+fn export(
+    zone: TerrainZone,
+    name: &str,
+    margin: i32,
+    base: Option<&str>,
+) -> Result<Fixture, String> {
+    let content = zone.content();
     let definition = content.definition();
+    let land = zone.land();
     // `unrefined`: the ground before the adopted refinements, which a refinement is baked
     // from and checked against (#1395); `before=NAME` and `through=NAME`: the ground a
     // refinement stacked on earlier ones was baked over, and with it (#1598). Rules, areas and
     // sites stay the current content's.
     let at = |name: &str, through| {
-        greyhaven_vale::terrain_at_refinement(name, through)
+        zone.terrain_at_refinement(name, through)
             .ok_or_else(|| format!("no adopted refinement {name:?}"))
     };
     let ground = match base {
-        Some("unrefined") => greyhaven_vale::unrefined_terrain(),
+        Some("unrefined") => zone.unrefined_terrain(),
         Some(word) if word.starts_with("before=") => at(&word["before=".len()..], false)?,
         Some(word) if word.starts_with("through=") => at(&word["through=".len()..], true)?,
         Some(word) => return Err(format!("unknown ground {word:?}")),
         None => definition
             .terrain()
-            .ok_or("Greyhaven has no terrain")?
+            .ok_or("the zone has no terrain")?
             .clone(),
     };
-    let areas = greyhaven_vale::areas();
+    let areas = content.areas();
     let subject = areas
         .areas()
         .iter()
@@ -406,11 +425,11 @@ fn export(name: &str, margin: i32, base: Option<&str>) -> Result<Fixture, String
         .ok_or_else(|| format!("no area {name:?}"))?;
     let (window, clipped, zone_cell) =
         window_round(&ground, subject.min_xz(), subject.max_xz(), margin);
-    let scenery = greyhaven_vale_scenery();
-    let design = design::data();
+    let scenery = scenery_for_zone(zone.id());
+    let design = land.design;
 
     let mut rules = vec![0_u32; usize::try_from(window.columns * window.rows).unwrap_or(0)];
-    let locks = paint::lock_reasons(&scenery, window);
+    let locks = paint::zone_lock_reasons(zone, &scenery, window);
     for (rules, reasons) in rules.iter_mut().zip(&locks) {
         for (lock, name) in [
             (lock::OUTPOST, "outpost"),
@@ -427,13 +446,13 @@ fn export(name: &str, margin: i32, base: Option<&str>) -> Result<Fixture, String
         }
     }
 
-    let sites = sites(&content, &ground, &window);
+    let sites = sites(zone, &content, &ground, &window);
     let meshes: Vec<[[i32; 2]; 2]> = sites
         .iter()
         .filter(|site| site.kind == "mesh")
         .filter_map(|site| site.footprint)
         .collect();
-    let region = greyhaven_vale::region::data();
+    let region = land.region;
     let outline: Vec<[i32; 2]> = region
         .outline
         .iter()
@@ -451,36 +470,39 @@ fn export(name: &str, margin: i32, base: Option<&str>) -> Result<Fixture, String
             let zone_index =
                 (row + zone_cell[1]) * i32::from(ground.columns) + column + zone_cell[0];
             heights.push(ground.heights[usize::try_from(zone_index).unwrap_or(0)]);
-            area_layer.push(greyhaven_vale::area_at(x, z).map_or(0, |area| area.id().get()));
+            area_layer.push(areas.area_at(x, z).map_or(0, |area| area.id().get()));
             biomes.push(scenery.biome_of(x, z).id());
-            rules[index] |= sample_rules(x, z, design, &meshes, &sites, outline);
+            rules[index] |= sample_rules(zone, land, x, z, &meshes, &sites, outline);
         }
     }
-    // Painted cells index the authored grid; the window shares its spacing and alignment.
-    let cell_index = |column: i32, row: i32| {
-        let [x, z] = SampleWindow::authored().position(column, row);
-        let column = (x - window.origin[0]).div_euclid(window.step);
-        let row = (z - window.origin[1]).div_euclid(window.step);
-        ((0..window.columns).contains(&column) && (0..window.rows).contains(&row))
-            .then(|| usize::try_from(row * window.columns + column).unwrap_or(0))
-    };
-    for (column, row, _) in height_paint::height_cells() {
-        if let Some(index) = cell_index(column, row) {
-            rules[index] |= bit("painted-height");
+    // World Studio paints Greyhaven alone (#1393): painted cells index its authored grid, which
+    // the window shares spacing and alignment with.
+    if zone == TerrainZone::Greyhaven {
+        let cell_index = |column: i32, row: i32| {
+            let [x, z] = SampleWindow::authored().position(column, row);
+            let column = (x - window.origin[0]).div_euclid(window.step);
+            let row = (z - window.origin[1]).div_euclid(window.step);
+            ((0..window.columns).contains(&column) && (0..window.rows).contains(&row))
+                .then(|| usize::try_from(row * window.columns + column).unwrap_or(0))
+        };
+        for (column, row, _) in height_paint::height_cells() {
+            if let Some(index) = cell_index(column, row) {
+                rules[index] |= bit("painted-height");
+            }
         }
-    }
-    for (column, row, _) in paint::biome_cells() {
-        if let Some(index) = cell_index(column, row) {
-            rules[index] |= bit("painted-biome");
+        for (column, row, _) in paint::biome_cells() {
+            if let Some(index) = cell_index(column, row) {
+                rules[index] |= bit("painted-biome");
+            }
         }
     }
 
-    let checks = checks(&window, &rules, &area_layer, subject.id(), &sites);
+    let checks = checks(land, &window, &rules, &area_layer, subject.id(), &sites);
     let mut area_samples: BTreeMap<u32, usize> = BTreeMap::new();
     for &id in &area_layer {
         *area_samples.entry(id).or_default() += 1;
     }
-    let edges = edges(subject.rings(), subject.id(), &ground);
+    let edges = edges(areas, subject.rings(), subject.id(), &ground);
     let neighbours: BTreeSet<u32> = edges.iter().map(|edge| edge.neighbour).collect();
     let area_context = areas
         .areas()
@@ -526,7 +548,14 @@ fn export(name: &str, margin: i32, base: Option<&str>) -> Result<Fixture, String
             units: "cm (simulation units)",
             x: "east",
             z: "south; -z is north",
-            y: "up, relative to Greyhaven's reference elevation (content/world/anchors.json)",
+            y: match zone {
+                TerrainZone::Greyhaven => {
+                    "up, relative to Greyhaven's reference elevation (content/world/anchors.json)"
+                }
+                TerrainZone::Isendale => {
+                    "up, relative to Isendale's reference elevation (content/world/anchors.json)"
+                }
+            },
             zone_grid: Grid {
                 origin: ground.origin,
                 step: ground.step,
@@ -582,7 +611,7 @@ fn export(name: &str, margin: i32, base: Option<&str>) -> Result<Fixture, String
                 .collect(),
         },
         edges,
-        hydrology: hydrology(design, &ground, &in_reach, content.waters()),
+        hydrology: hydrology(zone, design, &ground, &in_reach, content.waters()),
         roads: design
             .roads
             .iter()
@@ -594,27 +623,31 @@ fn export(name: &str, margin: i32, base: Option<&str>) -> Result<Fixture, String
             })
             .collect(),
         sites,
-        seeds: BTreeMap::from([
-            ("zoneHills", format!("{:#018x}", terrain::SEED)),
-            (
-                "forests",
-                design
-                    .forests
-                    .iter()
-                    .map(|forest| format!("{}={:#018x}", forest.name, forest.seed))
-                    .collect::<Vec<_>>()
-                    .join(";"),
-            ),
-            (
-                "rockfields",
-                design
-                    .rockfields
-                    .iter()
-                    .map(|field| format!("{}={:#018x}", field.name, field.seed))
-                    .collect::<Vec<_>>()
-                    .join(";"),
-            ),
-        ]),
+        seeds: zone
+            .hills_seed()
+            .map(|seed| ("zoneHills", format!("{seed:#018x}")))
+            .into_iter()
+            .chain([
+                (
+                    "forests",
+                    design
+                        .forests
+                        .iter()
+                        .map(|forest| format!("{}={:#018x}", forest.name, forest.seed))
+                        .collect::<Vec<_>>()
+                        .join(";"),
+                ),
+                (
+                    "rockfields",
+                    design
+                        .rockfields
+                        .iter()
+                        .map(|field| format!("{}={:#018x}", field.name, field.seed))
+                        .collect::<Vec<_>>()
+                        .join(";"),
+                ),
+            ])
+            .collect(),
         checks,
     })
 }
@@ -705,22 +738,24 @@ fn distance_within(points: &[[i32; 2]], x: i32, z: i32, reach: i64) -> i64 {
 
 /// The design and gameplay rules at one sample (the paint locks and painted cells aside).
 fn sample_rules(
+    zone: TerrainZone,
+    land: &Land,
     x: i32,
     z: i32,
-    design: &design::Design,
     meshes: &[[[i32; 2]; 2]],
     sites: &[Site],
     outline: &[[i32; 2]],
 ) -> u32 {
+    let design = land.design;
     let mut rules = 0;
     let mut set = |applies: bool, name: &str| {
         if applies {
             rules |= bit(name);
         }
     };
-    let heart = greyhaven_vale::beyond_core(x, z);
+    let heart = land.beyond_core(x, z);
     set(heart <= 0, "heart");
-    set(heart > 0 && heart < terrain::BLEND_UNITS, "heart-blend");
+    set(heart > 0 && heart < zone.core_blend_units(), "heart-blend");
     let road = design
         .roads
         .iter()
@@ -732,21 +767,21 @@ fn sample_rules(
         road > ROAD_FLAT_UNITS && road <= ROAD_BANK_UNITS,
         "road-bank",
     );
-    let river = design::river_distance(x, z);
+    let river = land.river_distance(x, z);
     set(river <= 0, "river");
     set(river > 0 && river <= BANK_UNITS, "river-bank");
     set(road <= ROAD_BANK_UNITS && river <= FORD_UNITS, "ford");
-    let lake = design::in_lake(x, z, 0);
+    let lake = design.in_lake(x, z, 0);
     set(lake, "lake");
     set(
-        !lake && design::in_lake(x, z, i32::try_from(BANK_UNITS).unwrap_or(0)),
+        !lake && design.in_lake(x, z, i32::try_from(BANK_UNITS).unwrap_or(0)),
         "lake-shore",
     );
-    let pad = design::on_pad(x, z, 0);
+    let pad = zone.on_pad(x, z, 0);
     set(pad, "pad");
-    set(!pad && design::on_pad(x, z, PAD_APRON_UNITS), "pad-apron");
+    set(!pad && zone.on_pad(x, z, PAD_APRON_UNITS), "pad-apron");
     set(
-        crossings::BRIDGES.iter().any(|bridge| {
+        zone.bridges().iter().any(|bridge| {
             let [half_x, half_z] = if bridge.along_x {
                 [450, 115]
             } else {
@@ -774,7 +809,7 @@ fn sample_rules(
         }),
         "site",
     );
-    let inside = greyhaven_vale::inside_walls(x, z);
+    let inside = land.inside_walls(x, z);
     set(!inside, "beyond-walls");
     set(
         distance_within(outline, x, z, BOUNDARY_UNITS) <= BOUNDARY_UNITS,
@@ -797,7 +832,12 @@ fn sample_rules(
 /// The gameplay sites in the window: spawns, NPCs, landmarks, caches, evidence, gather nodes,
 /// dens, and the structures and collision geometry with their footprints, each with the quests
 /// that send players there.
-fn sites(content: &mmorpg_core::ZoneContent, ground: &Terrain, window: &SampleWindow) -> Vec<Site> {
+fn sites(
+    zone: TerrainZone,
+    content: &mmorpg_core::ZoneContent,
+    ground: &Terrain,
+    window: &SampleWindow,
+) -> Vec<Site> {
     let mut quest_npcs: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
     let mut quest_templates: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
     let mut quest_spots: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
@@ -920,8 +960,8 @@ fn sites(content: &mmorpg_core::ZoneContent, ground: &Terrain, window: &SampleWi
         ));
     }
     let definition = content.definition();
-    for collider in &greyhaven_vale::placements(definition.colliders()) {
-        if !paint::locks_ground(collider) || design::region_body(collider).is_some() {
+    for collider in &paint::placements(zone, definition.colliders()) {
+        if !paint::locks_ground(collider) || zone.land().region_body(collider).is_some() {
             continue;
         }
         let [x, y, z] = collider.position;
@@ -937,7 +977,7 @@ fn sites(content: &mmorpg_core::ZoneContent, ground: &Terrain, window: &SampleWi
         });
     }
     for mesh in definition.static_meshes() {
-        if greyhaven_vale::is_boundary_wall_id(mesh.id) {
+        if ids::BOUNDARY_WALLS.contains(&mesh.id) {
             continue;
         }
         let bounds = mesh_bounds(mesh);
@@ -1004,6 +1044,7 @@ fn profile(points: &[[i32; 2]], ground: &Terrain) -> Vec<[i64; 4]> {
 }
 
 fn hydrology(
+    zone: TerrainZone,
     design: &design::Design,
     ground: &Terrain,
     in_reach: &dyn Fn(&[[i32; 2]]) -> bool,
@@ -1022,7 +1063,7 @@ fn hydrology(
                     let Some([x, z]) = crossing(road_pair, river_pair) else {
                         continue;
                     };
-                    let bridged = crossings::BRIDGES.iter().any(|bridge| {
+                    let bridged = zone.bridges().iter().any(|bridge| {
                         (bridge.centre[0] - x).abs() <= 1_000
                             && (bridge.centre[1] - z).abs() <= 1_000
                     });
@@ -1065,7 +1106,8 @@ fn hydrology(
             })
             .collect(),
         fords,
-        bridges: crossings::BRIDGES
+        bridges: zone
+            .bridges()
             .iter()
             .filter(|bridge| in_reach(&[bridge.centre]))
             .map(|bridge| Bridge {
@@ -1127,7 +1169,12 @@ fn crossing(a: &[[i32; 2]], b: &[[i32; 2]]) -> Option<[i32; 2]> {
 
 /// The subject's edges, one per run of a single neighbour: the area across each ring segment,
 /// found a metre outside its midpoint.
-fn edges(rings: &[Vec<[i32; 2]>], subject: AreaId, ground: &Terrain) -> Vec<Edge> {
+fn edges(
+    areas: &ZoneAreas,
+    rings: &[Vec<[i32; 2]>],
+    subject: AreaId,
+    ground: &Terrain,
+) -> Vec<Edge> {
     let mut edges = Vec::new();
     for (ring_index, ring) in rings.iter().enumerate() {
         let count = ring.len();
@@ -1142,11 +1189,9 @@ fn edges(rings: &[Vec<[i32; 2]>], subject: AreaId, ground: &Terrain) -> Vec<Edge
                 [1, -1]
                     .into_iter()
                     .map(|side| {
-                        greyhaven_vale::area_at(
-                            middle[0] + side * normal[0],
-                            middle[1] + side * normal[1],
-                        )
-                        .map_or(0, |area| area.id().get())
+                        areas
+                            .area_at(middle[0] + side * normal[0], middle[1] + side * normal[1])
+                            .map_or(0, |area| area.id().get())
                     })
                     .find(|id| *id != subject.get())
                     .unwrap_or(0)
@@ -1179,6 +1224,7 @@ fn edges(rings: &[Vec<[i32; 2]>], subject: AreaId, ground: &Terrain) -> Vec<Edge
 }
 
 fn checks(
+    land: &Land,
     window: &SampleWindow,
     rules: &[u32],
     areas: &[u32],
@@ -1218,7 +1264,7 @@ fn checks(
             if footprint && rules & exact == 0 {
                 checks.uncovered_footprint_samples += 1;
             }
-            let wet = design::river_distance(x, z) <= 0 || design::in_lake(x, z, 0);
+            let wet = land.river_distance(x, z) <= 0 || land.design.in_lake(x, z, 0);
             if wet && rules & (bit("river") | bit("lake")) == 0 {
                 checks.uncovered_water_samples += 1;
             }
@@ -1245,15 +1291,27 @@ fn checks(
 mod tests {
     use mmorpg_greyhaven::greyhaven_vale;
 
-    use super::{DEFAULT_AREA, DEFAULT_MARGIN_METRES, bit, export};
+    use super::{DEFAULT_AREA, DEFAULT_MARGIN_METRES, TerrainZone, bit, export};
 
     /// The Delving Heights fixture is the zone's own geography: the same bytes twice, every
     /// height the zone's terrain sample at the same address, every area the core's lookup, and
     /// every structure, water and site in it protected.
     #[test]
     fn delving_heights_fixture_samples_the_zone() {
-        let fixture = export(DEFAULT_AREA, DEFAULT_MARGIN_METRES * 100, None).expect("exports");
-        let again = export(DEFAULT_AREA, DEFAULT_MARGIN_METRES * 100, None).expect("exports");
+        let fixture = export(
+            TerrainZone::Greyhaven,
+            DEFAULT_AREA,
+            DEFAULT_MARGIN_METRES * 100,
+            None,
+        )
+        .expect("exports");
+        let again = export(
+            TerrainZone::Greyhaven,
+            DEFAULT_AREA,
+            DEFAULT_MARGIN_METRES * 100,
+            None,
+        )
+        .expect("exports");
         assert_eq!(
             serde_json::to_string(&fixture).unwrap(),
             serde_json::to_string(&again).unwrap()
@@ -1332,5 +1390,44 @@ mod tests {
                 .any(|rules| rules & bit("structure") != 0)
         );
         assert!(!fixture.hydrology.rivers.is_empty() && !fixture.roads.is_empty());
+    }
+
+    /// Isendale's fixture (#2088) is its own zone's geography: its terrain, its areas, Tarn Beck
+    /// and the Tarnwick Track, and the spawn pad at Tarnwick protected as a pad.
+    #[test]
+    fn isendale_fixture_samples_its_own_zone() {
+        let zone = TerrainZone::Isendale;
+        let fixture = export(zone, "Tarnwick", DEFAULT_MARGIN_METRES * 100, None).expect("exports");
+        let terrain = mmorpg_greyhaven::isendale::terrain_grid();
+        let window = &fixture.window;
+        for (index, height) in fixture.layers.height.iter().enumerate().step_by(11) {
+            let column = i32::try_from(index).unwrap() % window.columns + window.zone_cell[0];
+            let row = i32::try_from(index).unwrap() / window.columns + window.zone_cell[1];
+            let zone_index = row * i32::from(terrain.columns) + column;
+            assert_eq!(
+                *height,
+                terrain.heights[usize::try_from(zone_index).unwrap()]
+            );
+        }
+        assert!(fixture.areas.iter().any(|area| area.name == "Tarnwick"));
+        assert!(
+            fixture
+                .hydrology
+                .rivers
+                .iter()
+                .any(|river| river.name == "Tarn Beck")
+        );
+        assert!(
+            fixture
+                .roads
+                .iter()
+                .any(|road| road.name == "Tarnwick Track")
+        );
+        let [x, z] = mmorpg_greyhaven::isendale::TARNWICK;
+        let column = (x - window.origin[0]) / window.step;
+        let row = (z - window.origin[1]) / window.step;
+        let rules = fixture.layers.rules[usize::try_from(row * window.columns + column).unwrap()];
+        assert_ne!(rules & bit("pad"), 0, "the spawn pad is a pad");
+        assert_eq!(fixture.checks.uncovered_water_samples, 0);
     }
 }

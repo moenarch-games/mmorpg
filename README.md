@@ -35,7 +35,7 @@ The repository composes those foundations and does not grow substitutes for them
 
 ```sh
 mise install && mise run setup   # tools, Rust toolchain, Playwright, asset bundles
-scripts/fetch-bundles.sh         # the asset-tooling bundles both clients build from; run before any client build
+scripts/fetch-kits.sh            # the shared kits both clients build from; run before any client build
 ```
 
 The routine checks:
@@ -49,7 +49,7 @@ cargo build -p mmorpg-core -p mmorpg-protocol -p mmorpg-wasm --target wasm32-unk
 (cd web && bun install --frozen-lockfile && bun test && bun run build)
 ```
 
-Tests that read a fetched bundle fail with the `scripts/fetch-bundles.sh` hint when it is missing, as CI fetches them first; set `MMORPG_ALLOW_MISSING_BUNDLES=1` to skip those tests locally instead (#1158).
+Tests that read a fetched bundle fail with the `scripts/fetch-kits.sh` hint when it is missing, as CI fetches them first; set `MMORPG_ALLOW_MISSING_BUNDLES=1` to skip those tests locally instead (#1158).
 
 [docs/COMMANDS.md](docs/COMMANDS.md) lists every command, including scenarios, fixtures, smoke tests and profiling.
 

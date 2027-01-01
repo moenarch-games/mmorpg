@@ -8,7 +8,7 @@
 
 use sim_fight::figure::REFERENCE_HEIGHT;
 use sim_fight::{
-    Event, Facts, Fighter, Ground, Input, Kit, MoveRef, Press, Rules, SLOTS, Stand, Steer, V, dip,
+    Event, Facts, Fighter, Ground, Input, Kit, MoveRef, Press, Rules, SLOTS, Stand, Steer, V,
 };
 
 /// The demo's ten kits: a weapon, the class whose slots it borrows, and whether it carries a
@@ -239,12 +239,12 @@ impl Host {
                 if let MoveRef::Slot { slot, .. } = mv {
                     self.cooling[usize::from(slot)] = cooldown_ms * 60 / 1000;
                 }
-                // The look is level: its line passes at the camera's height, a little above
-                // the eyes.
+                // The look is level: the demo leans by the angle from the eyes to the camera's
+                // height, a little above them, at the move's reach.
                 if let Some(reach) = lean_reach {
                     let eyes = REFERENCE_HEIGHT * 0.89;
-                    let lean = dip(&self.kit.tuning.feel, eyes, 1.72, reach);
-                    self.fighter.set_dip(lean);
+                    self.fighter
+                        .set_dip((eyes - 1.72).atan2(reach).to_degrees());
                 }
             }
             Event::Released { mv, .. } => {

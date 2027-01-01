@@ -23,14 +23,13 @@ LAUNCHER_INPUTS = (
 )
 NATIVE_ASSET_INPUTS = (
     "web/assets/warden-icons/warden-1-512.png",
-    "web/public/characters/humanoid.ranger.male/DIGESTS",
-    "web/public/characters/humanoid.ranger.female/DIGESTS",
-    "web/public/characters/humanoid.equipment/DIGESTS",
+    "web/public/characters/humanoid.ranger.male/.pin",
+    "web/public/characters/humanoid.ranger.female/.pin",
+    "web/public/characters/humanoid.equipment/.pin",
 )
-# Every bundle the native build embeds, by the file scripts/fetch-bundles.sh leaves in each.
-NATIVE_BUNDLES = tuple(f"web/public/{bundle['dest']}/RELEASE"
-                       for bundle in json.loads((ROOT / "scripts/bundles.json").read_text())["bundles"]
-                       if bundle.get("native", True))
+# Every shared kit the native build embeds, by the file scripts/fetch-kits.sh leaves in each.
+NATIVE_BUNDLES = tuple(f"{json.loads(pin.read_text())['into']}/.pin"
+                       for pin in sorted((ROOT / "assets/kits").glob("*.pin.json")))
 
 
 class LaunchError(Exception):
@@ -161,10 +160,10 @@ def ensure_native_assets():
     if all((ROOT / name).is_file() for name in NATIVE_BUNDLES):
         return
     say("Native assets are missing; fetching bundles…")
-    if run([str(ROOT / "scripts/fetch-bundles.sh")], 1800).returncode:
-        raise LaunchError("Native asset acquisition failed. Run scripts/fetch-bundles.sh to inspect the failure.")
+    if run([str(ROOT / "scripts/fetch-kits.sh")], 1800).returncode:
+        raise LaunchError("Native asset acquisition failed. Run scripts/fetch-kits.sh to inspect the failure.")
     if not all((ROOT / name).is_file() for name in NATIVE_BUNDLES):
-        raise LaunchError("scripts/fetch-bundles.sh left required bundles missing.")
+        raise LaunchError("scripts/fetch-kits.sh left required bundles missing.")
 
 
 def inputs():

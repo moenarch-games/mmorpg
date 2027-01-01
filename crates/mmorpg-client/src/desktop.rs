@@ -6,6 +6,8 @@ struct HeldFight {
     basic: bool,
     charge: bool,
     placing: Option<u8>,
+    /// When the last fighting input went out.
+    sent: Option<Instant>,
 }
 use mmorpg_client::session::{CharacterSelection, NetworkUpdate, PartyClient, PlayerInput};
 use mmorpg_client::{
@@ -32,6 +34,7 @@ use mmorpg_client_model::mouse_owner::{
     AimStyle, Begin, Gesture, Hold, HoldCamera, HoldRelease, LeftClick, MouseOwners, RightClick,
     WheelRelease,
 };
+use mmorpg_client_model::outbox::keeps_aim;
 use mmorpg_client_model::pie_menu::{Wheel, WheelAction, WheelKind, WheelUsage};
 use mmorpg_client_model::power_draw::{DrawRelease, PowerDraw};
 use mmorpg_core::{EntityKind, EntityRef, PlayerClass, Sex, ZoneContent, ZoneId};
@@ -54,7 +57,7 @@ use winit::{
 /// A zone's scenery and static world built off the window thread for Enter World.
 struct Preparing {
     zone: ZoneId,
-    build: std::thread::JoinHandle<(Scenery, WorldScene)>,
+    build: std::thread::JoinHandle<(Arc<Scenery>, WorldScene)>,
     /// Set at Enter World to the viewer's headwear: the first view is composed from then on.
     choice: Arc<std::sync::OnceLock<Option<&'static str>>>,
 }
@@ -97,11 +100,11 @@ fn prepare_zone(
     zone: ZoneId,
     updates: watch::Receiver<NetworkUpdate>,
     choice: Arc<std::sync::OnceLock<Option<&'static str>>>,
-) -> (Scenery, WorldScene) {
+) -> (Arc<Scenery>, WorldScene) {
     use mmorpg_client::load_graph;
     // The load graph (#1810) times each step of the preparation it plans.
     let scenery = load_graph::span("derived:scenery-build", || {
-        mmorpg_scenery::scenery_for_zone(zone)
+        Arc::new(mmorpg_scenery::scenery_for_zone(zone))
     });
     let world = load_graph::span("derived:world-build", || WorldScene::new(&scenery));
     // The trees, rocks and climbing kit and the ground textures, imported once per process.
@@ -151,7 +154,7 @@ fn prepare_zone(
     );
     if let Some(snapshot) = snapshot
         && let Ok(mut presentation) =
-            Presentation::new(snapshot.viewer_id, scenery.clone(), content, now)
+            Presentation::new(snapshot.viewer_id, Arc::clone(&scenery), content, now)
         && presentation.set_headwear(headwear).is_ok()
         && presentation.push((*snapshot).clone(), now).is_ok()
     {
@@ -989,12 +992,13 @@ impl App {
         snapshot.fight_reticle(units(view.eye), units(view.target))
     }
 
-    fn fight_input(&self, edge: FightInput) {
+    fn fight_input(&mut self, edge: FightInput) {
         let view = self.control.camera.view_above_ground(
             self.scene.presentation.camera_target(Instant::now()),
             |x, z| self.scene.world.surface_y(x, z),
         );
         if let Some(aim) = self.camera_aim(view) {
+            self.control.fight.sent = Some(Instant::now());
             self.session
                 .input
                 .send_modify(|input| input.fight.push(edge, aim));
@@ -1746,7 +1750,7 @@ impl App {
     }
 
     /// Runs one egui pass over the latest projection and applies its intents.
-    fn interface(&mut self, now: Instant, view: CameraView, placement: Option<([i32; 3], i32)>) {
+    fn interface(&mut self, now: Instant, view: CameraView) {
         let (Some(egui), Some(window)) = (self.panels.egui.as_mut(), self.display.window.as_ref())
         else {
             return;
@@ -1873,21 +1877,6 @@ impl App {
                     egui::Stroke::new(1.2, egui::Color32::from_rgb(245, 237, 211)),
                 );
                 painter.circle_filled(center, 1.0, egui::Color32::WHITE);
-                if let Some(([x, y, z], radius)) = placement {
-                    let stroke = egui::Stroke::new(2.0, egui::Color32::from_rgb(255, 213, 122));
-                    let mut previous = None;
-                    for step in 0..=32_u16 {
-                        let angle = f32::from(step) * std::f32::consts::TAU / 32.0;
-                        let (sin, cos) = angle.sin_cos();
-                        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
-                        let offset = |axis: f32| (axis * radius as f32).round() as i32;
-                        let point = project(presentation.rendered([x + offset(cos), y, z + offset(sin)]));
-                        if let (Some(a), Some(b)) = (previous, point) {
-                            painter.line_segment([a, b], stroke);
-                        }
-                        previous = point;
-                    }
-                }
                 if let Some(at) = landing {
                     let stroke = egui::Stroke::new(2.0, egui::Color32::from_rgb(255, 178, 74));
                     painter.circle_stroke(at, 14.0, stroke);
@@ -2489,7 +2478,7 @@ impl ApplicationHandler for App {
                             let (scenery, world) = prepared.unwrap_or_else(|| {
                                 use mmorpg_client::load_graph::span;
                                 let scenery = span("derived:scenery-build", || {
-                                    mmorpg_scenery::scenery_for_zone(zone)
+                                    Arc::new(mmorpg_scenery::scenery_for_zone(zone))
                                 });
                                 let world =
                                     span("derived:world-build", || WorldScene::new(&scenery));
@@ -2727,16 +2716,25 @@ impl ApplicationHandler for App {
                     })
                     .flatten();
                 let view = capture_view.unwrap_or(view);
-                let placing = self.scene.presentation.latest().is_some_and(|snapshot| {
-                    !snapshot.viewer.dead
-                        && snapshot.viewer.fight.is_some_and(|bar| bar.ring.is_some())
+                let bar = self
+                    .scene
+                    .presentation
+                    .latest()
+                    .filter(|snapshot| !snapshot.viewer.dead)
+                    .and_then(|snapshot| snapshot.viewer.fight);
+                let placing = bar.is_some_and(|bar| bar.ring.is_some());
+                // The zone's fighter strikes and shoots where the reticle is by then (#2098).
+                let sent = self.control.fight.sent.map_or(f64::INFINITY, |at| {
+                    now.saturating_duration_since(at).as_secs_f64() * 1_000.0
                 });
-                let aim = placing.then(|| self.camera_aim(view)).flatten();
+                let aim = bar
+                    .filter(|bar| keeps_aim(bar.aiming, sent))
+                    .and_then(|_| self.camera_aim(view));
                 self.session.input.send_if_modified(|input| {
-                    if input.placement_aim == aim {
+                    if input.aim == aim {
                         return false;
                     }
-                    input.placement_aim = aim;
+                    input.aim = aim;
                     true
                 });
                 let body = match &*self.session.updates.borrow() {
@@ -2748,12 +2746,13 @@ impl ApplicationHandler for App {
                 };
                 let combat = body.map_or_else(Default::default, |body| body.combat);
                 let placement = body.and_then(|body| body.placement).filter(|_| placing);
+                self.scene.presentation.set_placing(placement);
                 self.scene.presentation.set_combat_overlay(combat, now);
                 let frame = match &mut self.scene.stage {
                     Some(stage) => stage.presentation.frame(&stage.world, now, view),
                     None => self.scene.presentation.frame(&self.scene.world, now, view),
                 };
-                self.interface(now, view, placement);
+                self.interface(now, view);
                 // The egui action bar replaces the flat combat HUD rectangles.
                 let overlay = self
                     .panels

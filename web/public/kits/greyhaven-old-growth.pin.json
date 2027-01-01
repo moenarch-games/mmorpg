@@ -1,0 +1,6 @@
+{
+  "release": "greyhaven-old-growth",
+  "tarUrl": "https://github.com/moenarch-games/kit-nature/releases/download/greyhaven-old-growth-v3/greyhaven-old-growth.kit.tar",
+  "tarSha256": "259681ba03481d69b1c84bff70317edb657fca1743557da9d670be635d3238eb",
+  "into": "web/public/scenery/greyhaven-old-growth.kit"
+}

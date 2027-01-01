@@ -1,0 +1,17 @@
+{
+  "release": "ability-icons",
+  "provenance": "Original vector artwork drawn for this repository (#1294, #1295). No third-party artwork was used or traced.",
+  "iconSet": {
+    "file": "icon-set.json",
+    "sha256": "6f27816d49f0817436133ed439b3fabdc0a612b68fa9deb27067765c6e7b7882"
+  },
+  "rasterizer": {
+    "package": "@resvg/resvg-wasm",
+    "version": "2.6.2",
+    "wasmSha256": "22bf6e9f9a100d972da0411a69c5ba504367fc1fa87b3b64e3f35e53926d2d70"
+  },
+  "tar": {
+    "sha256": "649a6da225f80ef5c7e77d1dd71c53e4137355a64a3b16157f96a409765d2e3f",
+    "byteLength": 24468992
+  }
+}

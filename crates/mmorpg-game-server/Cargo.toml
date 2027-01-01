@@ -23,8 +23,8 @@ wtransport = { version = "=0.7.2", default-features = false, features = ["ring",
 
 postgres = { workspace = true, optional = true }
 mmorpg-postgres = { workspace = true, optional = true }
-serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.154"
+serde.workspace = true
+serde_json.workspace = true
 sha2 = "=0.11.1"
 # Account authentication (#1354, ADR 0017): OpenID Connect ID tokens checked against the
 # issuer's JWKS, fetched over HTTPS with the reqwest client game-server already links.

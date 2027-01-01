@@ -47,7 +47,7 @@ declare one yet, and a placement's `grip` overrides both. A procedural ladder or
 one. A generated collider that climbs carries its `grip`; the zone's climbing reads only these.
 Buildings, towers and palisades are sheer.
 
-Run after `scripts/fetch-bundles.sh`, from anywhere, with the standard library and cargo:
+Run after `scripts/fetch-kits.sh`, from anywhere, with the standard library and cargo:
 
     python3 content/greyhaven/authoring/collision.py
 
@@ -71,20 +71,20 @@ OUT = ROOT / 'crates/mmorpg-greyhaven/content/collision'
 # Each kit by its asset-key prefix: the fetched bundle and its descriptor attachment.
 KITS = {
     'crag.kit.': (ROOT / 'web/public/scenery/crag.kit', 'crag-descriptor'),
-    'wolf-den.kit.': (ROOT / 'web/public/scenery/wolf-den.kit', 'wolf-den-descriptor'),
-    'gatherables.kit.': (ROOT / 'web/public/scenery/gatherables.kit', 'gatherables-descriptor'),
-    'settlement.props.': (ROOT / 'web/public/scenery/settlement.props', 'settlement-descriptor'),
-    'discoveries.kit.': (ROOT / 'web/public/scenery/discoveries.kit', 'discoveries-descriptor'),
+    'wolf-den.kit.': (ROOT / 'web/public/kits/wolf-den.kit', 'wolf-den-descriptor'),
+    'gatherables.kit.': (ROOT / 'web/public/kits/gatherables.kit', 'gatherables-descriptor'),
+    'settlement.props.': (ROOT / 'web/public/kits/settlement.props', 'settlement-descriptor'),
+    'discoveries.kit.': (ROOT / 'web/public/kits/discoveries.kit', 'discoveries-descriptor'),
     'sandstone.kit.': (ROOT / 'web/public/buildings/sandstone.kit', 'sandstone-descriptor'),
-    'shrine.kit.': (ROOT / 'web/public/scenery/shrine.kit', 'shrine-descriptor'),
+    'shrine.kit.': (ROOT / 'web/public/kits/shrine.kit', 'shrine-descriptor'),
     'limestone-rocks.kit.': (ROOT / 'web/public/scenery/limestone-rocks.kit',
                              'limestone-rocks-descriptor'),
-    'climbing.kit.': (ROOT / 'web/public/scenery/climbing.kit', 'climbing-descriptor'),
+    'climbing.kit.': (ROOT / 'web/public/kits/climbing.kit', 'climbing-descriptor'),
     # Placed only by a terrain candidate under review so far (#1598, `--candidate`).
-    'greyhaven-masonry.kit.': (ROOT / 'web/public/scenery/greyhaven-masonry.kit',
+    'greyhaven-masonry.kit.': (ROOT / 'web/public/kits/greyhaven-masonry.kit',
                                'greyhaven-masonry-descriptor'),
     # The Wolfrun ruins' stone (#1693).
-    'monuments.kit.': (ROOT / 'web/public/buildings/monuments.kit', 'monuments-descriptor'),
+    'monuments.kit.': (ROOT / 'web/public/kits/monuments.kit', 'monuments-descriptor'),
     # The ruins' hero trees' trunks and mossy boulders (#1706).
     'greyhaven-old-growth.kit.': (ROOT / 'web/public/scenery/greyhaven-old-growth.kit',
                                   'greyhaven-old-growth-descriptor'),
@@ -134,7 +134,7 @@ def descriptor(bundle, name):
             if attachment.get('name') == name:
                 data = (bundle / attachment['path']).read_bytes()
                 return json.loads(data), hashlib.sha256(data).hexdigest()
-    raise SystemExit(f'{bundle} attaches no {name}; run scripts/fetch-bundles.sh')
+    raise SystemExit(f'{bundle} attaches no {name}; run scripts/fetch-kits.sh')
 
 
 def release(bundle):
@@ -758,6 +758,19 @@ def aid_proxies(value):
     return found
 
 
+def ceiling_level(primitives):
+    """The height in centimetres at which a ceiling's boards begin: the lowest level whose
+    horizontal faces cover most of the room. A beam's underside covers little of it."""
+    area = {}
+    for _, positions, triangles in primitives:
+        for triangle in triangles:
+            a, b, c = (positions[i] for i in triangle)
+            if units(a[1]) == units(b[1]) == units(c[1]):
+                covered = abs((b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2])) / 2
+                area[units(a[1])] = area.get(units(a[1]), 0) + covered
+    return min(level for level, covered in area.items() if covered > max(area.values()) / 2)
+
+
 def walk_in(sources):
     """Each walk-in building in its frame: its roof and ceiling as one hull, solid from the
     ceiling up to the ridge and out to the eaves, the attic between them included; and its walls
@@ -766,7 +779,7 @@ def walk_in(sources):
     closed and open, which the zone's door moves between. The floor lies on the ground."""
     roofs = {}
     for bundle, entries in WALK_IN.items():
-        directory = ROOT / 'web/public/buildings' / bundle
+        directory = ROOT / 'web/public/kits' / bundle
         manifest = json.loads((directory / 'manifest.json').read_text())
         parts, door = [], None
         for asset in manifest['assets']:
@@ -794,15 +807,14 @@ def walk_in(sources):
         for entry in entries:
             asset = next(a for a in manifest['assets'] if a['key'] == entry)
             sources[entry] = asset['sha256']
-            primitives = [positions for _, positions, _ in
-                          gltf_primitives(directory / asset['path'])]
+            primitives = list(gltf_primitives(directory / asset['path']))
+            corners = {tuple(units(c) for c in p) for _, positions, _ in primitives for p in positions}
             if entry.endswith('.ceiling'):
                 # The ceiling's boards close the room; the beams under them, hidden from inside
                 # with the boards, leave the room its full height.
-                boards = max(min(p[1] for p in positions) for positions in primitives)
-                primitives = [positions for positions in primitives
-                              if min(p[1] for p in positions) == boards]
-            points |= {tuple(units(c) for c in p) for positions in primitives for p in positions}
+                boards = ceiling_level(primitives)
+                corners = {p for p in corners if p[1] >= boards}
+            points |= corners
         vertices, triangles = hull(points)
         roofs[bundle] = {'roof': {'vertices': vertices, 'triangles': triangles}, 'door': door,
                          'parts': parts}

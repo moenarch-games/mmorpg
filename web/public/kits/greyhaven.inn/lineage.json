@@ -1,0 +1,136 @@
+{
+  "recipe": {
+    "script": "adapters/blender/inn.py",
+    "sha256": "cdeb571b7db7ca17e649d56f67ea1c41966dd6ab3dacb79ebbb96dc6ef61051f",
+    "blenderVersion": "5.3.0",
+    "wood": {
+      "id": "poly-haven.old-planks-02-diff-2k-jpg",
+      "license": "CC0-1.0",
+      "url": "https://polyhaven.com/a/old_planks_02",
+      "sha256": "04191d71093db79b378b6b16d0f7c51560294cfd8b7c15d20456d154eb5811d7"
+    },
+    "rooms": {
+      "script": "adapters/blender/inn_rooms.py",
+      "sha256": "8bcc11eb9495e5fa0042bf68e189a9d3195e9ece94d2caec39cea83fde8e5f2f"
+    },
+    "garden": {
+      "script": "adapters/blender/village_garden.py",
+      "sha256": "31f15ff5aa248465d10be077b60485ae56c0a6cc09cf10d44df82eff0665505e"
+    },
+    "common": {
+      "script": "adapters/blender/kit_common.py",
+      "sha256": "073bff957d67bc536a9225d12b30d0ec3b54d30bab00c41d9a8ed5bb6035292a"
+    },
+    "lodBake": {
+      "script": "adapters/blender/lod_bake.py",
+      "sha256": "610c4c00d33b03a5b3158df1af7c197da53b2cf44676d6e267e65d60580124a3"
+    }
+  },
+  "release": "greyhaven-inn",
+  "parts": {
+    "shell": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "36d8372e1d25e397fd39d48fb5aa9db1645127d492f1db519dee0eda4cc9032d",
+      "byteLength": 8153968,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "a466a7a7762b914e7014f5f6f3413c0c3259215fff5015f8d2f54caa75ba2eee",
+        "unit": "meter"
+      }
+    },
+    "ceiling": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "45edbfa1685a36fee1fad5ae034cb0b05f7f5eb85966076ce9f7720e350d5a63",
+      "byteLength": 1501964,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "666d237f8dd7a385fc32ccc1959e43e5abdb9be1176487c5c4b2df8ef1667fc1",
+        "unit": "meter"
+      }
+    },
+    "roof": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "e8fc136c9d7a3727358197b6782094ddc0192374f38e76fa28a942c9a5f54d64",
+      "byteLength": 7349888,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "19444e3d43b4b6aaf0769fcf6c569d8fd5d9f1b0f78123f413232363e55b7185",
+        "unit": "meter"
+      }
+    },
+    "door": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "564bc2f6f8e3752efab511d4a36359f57225616d7fb0b6452de30c2e002fbddd",
+      "byteLength": 545328,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "a41c6c1c4a02aeb220febd5b6fbb7ae73ee1ffc8b5fd6e91cf6289e058e98b34",
+        "unit": "meter"
+      }
+    },
+    "furniture": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "8e7c0b9c58179bed2d81b2fe701e427465e08651e753360e4f5edf71dfab125b",
+      "byteLength": 2328688,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "077d5d4afee7e3dbcb687ee4247395fa87a6760cf6aaba4070e6572ce924a33d",
+        "unit": "meter"
+      }
+    },
+    "collision": {
+      "schemaVersion": 1,
+      "kind": "scene",
+      "mediaType": "model/gltf-binary",
+      "sha256": "579e5884b468b78cb1cb5829459b36eef0736f11dac96552c65606843798623b",
+      "byteLength": 38200,
+      "metadata": {
+        "coordinateSystem": "right-handed-y-up",
+        "operation": "scene.import.gltf",
+        "operationVersion": "2",
+        "profile": "gltf-core-production-v1",
+        "resourceSha256s": [],
+        "sourceSha256": "b0f7c6b280139df0059fa34bb83255cda87f48313a9e2d9a618ef20ae87bf8f2",
+        "unit": "meter"
+      }
+    }
+  },
+  "descriptor": {
+    "schemaVersion": 1,
+    "kind": "inn-descriptor",
+    "mediaType": "application/json",
+    "sha256": "863ddbf29a81f9be1e979b357fdc629a30643c7cac4eaaa6091bd76e109a10b1",
+    "byteLength": 5709,
+    "metadata": {}
+  }
+}

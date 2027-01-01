@@ -4,7 +4,7 @@ import { retrying, type GltfSource } from "./retried-loads";
 
 /**
  * The one loader of the `humanoid-equipment` release's item models (asset-tooling #517, fetched by
- * `scripts/fetch-bundles.sh` into `characters/humanoid.equipment/`): its download index, an entry's files, an item's
+ * `scripts/fetch-kits.sh` into `characters/humanoid.equipment/`): its download index, an entry's files, an item's
  * `humanoid-item` frames, its glTF with the `grip` frame it is held by, and its measured bounds. The art figures hang
  * these on their sockets ([quaternius-units.ts](quaternius-units.ts)) and the fresh fighters' drawer places them on
  * the zone's weapon lines ([fresh-fighters.ts](../fresh-fighters.ts), #1910); neither reads the release another way.
@@ -38,7 +38,7 @@ export function releaseUrl(path: string, release: string): string {
 export async function releaseJson(path: string, release: string): Promise<unknown> {
   const response = await fetch(releaseUrl(path, release));
   if (!response.ok) {
-    throw Object.assign(new Error(`Ranger bundle file ${path} is missing (${response.status}); run scripts/fetch-bundles.sh.`), { response });
+    throw Object.assign(new Error(`Ranger bundle file ${path} is missing (${response.status}); run scripts/fetch-kits.sh.`), { response });
   }
   return response.json();
 }

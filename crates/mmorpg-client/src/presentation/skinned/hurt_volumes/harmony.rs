@@ -1734,6 +1734,7 @@ fn audit_all(out: Option<&std::path::Path>) -> All {
 #[test]
 #[ignore = "a review audit (#1692): prints the report, writes views to MMORPG_HARMONY_OUT"]
 fn print_geometry_harmony() {
+    mmorpg_greyhaven::install();
     let out = std::env::var_os("MMORPG_HARMONY_OUT").map(std::path::PathBuf::from);
     let all = audit_all(out.as_deref());
     println!("{}", all.report);

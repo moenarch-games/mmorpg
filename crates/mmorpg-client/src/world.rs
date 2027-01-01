@@ -47,9 +47,10 @@ pub struct DrawTexture {
     /// Its metalness: 0 for an animal's hide, a garment layer's library `metallic` (1 for
     /// the metal family, #1338).
     pub metallic: f32,
-    /// Its tangent-space normal map (a garment texture layer's, #1338), drawn when the mesh
-    /// has tangents.
+    /// Its normal map (a garment texture layer's, #1338): in tangent space it is drawn when the
+    /// mesh has tangents, in object space without them.
     pub normal: Option<MaterialMap>,
+    pub normal_space: render_engine::material::NormalMapSpace,
     /// Its glTF metallic-roughness map (roughness in G, metalness in B, linear), which scales
     /// `roughness` and `metallic` per fragment: a held item's (#1699) or a creature's (#1962).
     pub metallic_roughness: Option<MaterialMap>,
@@ -76,7 +77,7 @@ impl DrawTexture {
     }
 }
 
-/// A texture of a glTF material beside its base colour, uploaded once by `id`: a tangent-space
+/// A texture of a glTF material beside its base colour, uploaded once by `id`: a
 /// normal map (OpenGL convention), a metallic-roughness or an occlusion map, all linear, or an
 /// sRGB emissive map.
 #[derive(Clone, Debug)]
@@ -219,17 +220,13 @@ pub struct MistPatch {
     pub half: [f32; 2],
 }
 
-/// Which authored impact a confirmed event plays: hits puff, blocks ring (shared, #1058).
-pub use mmorpg_client_model::impact::ImpactKind;
-
-/// One zone-confirmed impact on a presented unit, in world metres.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ImpactBurst {
-    pub kind: ImpactKind,
-    /// The struck unit's presented body centre.
-    pub position: [f32; 3],
-    /// Unit vector from the striking unit towards the struck one (up when unknown).
-    pub direction: [f32; 3],
+/// What the frame's spells show beside their modelled pieces
+/// ([`mmorpg_presentation::units::spell_fx`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SpellEffects {
+    pub bursts: Vec<mmorpg_presentation::spell_particles::Burst>,
+    /// Drawn unlit and blended.
+    pub glow: mmorpg_presentation::units::effect_mesh::EffectMesh,
 }
 
 impl ParticleSites {
@@ -238,17 +235,7 @@ impl ParticleSites {
         point_lights: &[mmorpg_presentation::lights::PointLight],
         placements: &[mmorpg_presentation::lod::Placement],
     ) -> Self {
-        let campfires = point_lights
-            .iter()
-            .filter(|light| {
-                light.flicker.is_some()
-                    && light.lumens == mmorpg_presentation::lights::CAMPFIRE.lumens
-            })
-            .map(|light| {
-                let [x, y, z] = light.position.map(|axis| axis as f32);
-                [x, y - 0.45, z]
-            })
-            .collect();
+        let campfires = mmorpg_presentation::lights::campfires(point_lights);
         // Boxes inside each ellipse, so few wisps stray over the shore.
         let mist = scenery
             .water
@@ -297,10 +284,9 @@ pub struct WorldFrame {
     pub water_bodies: Arc<[mmorpg_presentation::water::Body]>,
     /// Presentation-only time; never advances the authoritative zone simulation.
     pub particle_seconds: f64,
-    /// Reduced motion retires the moving environment particles and plays impacts subtly.
+    /// Reduced motion retires the moving environment particles.
     pub particles_animated: bool,
-    /// Bursts of zone-confirmed hits and blocks first presented this frame (#769).
-    pub impacts: Vec<ImpactBurst>,
+    pub spells: SpellEffects,
     /// The `greyhaven-nature` trees, rocks and bushes and the climbing kit's parts drawn this
     /// frame (#49, #621).
     pub nature: Vec<NatureDraw>,
@@ -310,6 +296,8 @@ pub struct WorldFrame {
     /// The grass field's tiles resident around the eye (#1760), by terrain tile index: the
     /// renderer keeps each as render-engine's grass tile while it is listed.
     pub grass: Vec<(usize, Arc<mmorpg_presentation::grass::FieldTile>)>,
+    /// The look the zone is drawn in (#2102, `mmorpg_presentation::look::Look::of_scenery`).
+    pub look: &'static mmorpg_presentation::look::Look,
 }
 
 /// One drawn level of a placed tree, rock or climbing kit part (#49, #621):
@@ -366,6 +354,8 @@ pub struct WorldScene {
     pub additional_draws: Vec<SceneDraw>,
     scene: StaticScene,
     greyhaven: bool,
+    /// The look the zone is drawn in (#2102).
+    look: &'static mmorpg_presentation::look::Look,
     building_interiors: mmorpg_presentation::buildings::WalkInSet,
     /// The static groups and terrain tiles resident around the camera (#526).
     statics: Locked<Statics>,
@@ -719,6 +709,7 @@ impl WorldScene {
             nature: NatureState::new(nature),
             veins,
             greyhaven: scenery.greyhaven(),
+            look: mmorpg_presentation::look::Look::of_scenery(scenery),
             building_interiors: mmorpg_presentation::buildings::WalkInSet::all(scenery),
             additional_draws: Vec::new(),
             point_lights,
@@ -728,6 +719,9 @@ impl WorldScene {
                     mmorpg_greyhaven::greyhaven_vale::content().waters(),
                 )
                 .into()
+            } else if let Some(land) = scenery.terrain_land() {
+                // Another terrain zone's waters are its design's (#2082).
+                mmorpg_presentation::water::bodies(&land.design.water_volumes()).into()
             } else {
                 Arc::new([])
             },
@@ -857,10 +851,11 @@ impl WorldScene {
             water_bodies: Arc::clone(&self.water_bodies),
             particle_seconds: seconds,
             particles_animated: animate,
-            impacts: Vec::new(),
+            spells: SpellEffects::default(),
             nature: self.nature_draws(seconds, animate, eye, fov_y_degrees),
             occluders: Vec::new(),
             grass: self.statics.lock().grass(&self.grass, eye),
+            look: self.look,
         }
     }
 
@@ -963,7 +958,7 @@ mod tests {
         assert_eq!(a.particle_sites.campfires, fires);
         assert_eq!(a.particle_sites.mist.len(), scenery.water.len());
         assert!(!a.particle_sites.mist.is_empty());
-        assert!(a.impacts.is_empty());
+        assert_eq!(a.spells, SpellEffects::default());
         assert!(Arc::ptr_eq(&a.particle_sites, &b.particle_sites));
         assert_eq!(a.particle_seconds, 0.0);
         assert_eq!(b.particle_seconds, 0.1);

@@ -341,6 +341,255 @@ fn water_ribbon(
     channel
 }
 
+/// How far (metres) above a torrent's step its water starts to fall, how far below it it lands,
+/// and how far white water runs on below that (#2102).
+const LIP_METRES: f64 = 0.7;
+const FALL_METRES: f64 = 1.6;
+const PLUNGE_METRES: f64 = 2.5;
+/// A torrent's stations: every quarter metre over a fall, every metre elsewhere.
+const FALL_STATION_METRES: f64 = 0.25;
+const STATIONS_PER_METRE: usize = 4;
+/// How far past its wet edge a torrent's surface runs on under the bank (#2102), so the drawn
+/// ground cuts it where the two meet (the renderer's depth test) instead of the mesh's own edge,
+/// and the shore follows the ground's contour, its depth fading the water out.
+const UNDER_BANK_METRES: f64 = 1.2;
+
+/// How far past the wet edge `wet` (metres from `centre` along `normal`) the water may run on
+/// under the bank at `level`: as far as the drawn ground stays above it, up to
+/// [`UNDER_BANK_METRES`], so it never shows beyond a bank where the ground falls again.
+fn under_bank(g: &TerrainGrid, [x, z]: [f64; 2], [nx, nz]: [f64; 2], wet: f64, level: f64) -> f64 {
+    let mut reach = 0.;
+    while reach < UNDER_BANK_METRES {
+        let next = reach + 0.2;
+        let d = wet + next;
+        if surface(g, x + nx * d, z + nz * d) < level + 0.02 {
+            break;
+        }
+        reach = next;
+    }
+    reach
+}
+
+/// A torrent's water (#2102): one surface down every reach, level along each reach at its
+/// authoritative surface and falling over each step between two reaches as a sloped chute from
+/// [`LIP_METRES`] above the step to [`FALL_METRES`] below it, white with foam and fast over the
+/// fall and the plunge below it. Three vertices across, its edges where the water meets the
+/// drawn ground as on a level reach. Presentation only: the water volumes stay the reaches'.
+fn torrent_ribbon(
+    river: &mmorpg_greyhaven::greyhaven_vale::design::River,
+    g: &TerrainGrid,
+) -> Geometry {
+    // Stations every metre down the reaches: position, level, foam, current.
+    let mut line: Vec<[f64; 2]> = Vec::new();
+    let mut levels: Vec<f64> = Vec::new();
+    let mut white: Vec<f64> = Vec::new();
+    let surfaces: Vec<f64> = river
+        .reaches
+        .iter()
+        .map(|reach| metres(reach.surface) + 0.012)
+        .collect();
+    for (index, reach) in river.reaches.iter().enumerate() {
+        let course: Vec<[f64; 2]> = reach.points.iter().map(|point| point.map(metres)).collect();
+        let reach_length: f64 = course
+            .windows(2)
+            .map(|pair| (pair[1][0] - pair[0][0]).hypot(pair[1][1] - pair[0][1]))
+            .sum();
+        // Stations every metre, and every quarter metre over a fall and its plunge, so the
+        // chute bends smoothly instead of in facets (#2102).
+        let mut stations = Vec::new();
+        let mut run = 0.;
+        for pair in course.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let span = (b[0] - a[0]).hypot(b[1] - a[1]);
+            let steps = (span / FALL_STATION_METRES).ceil().max(1.) as usize;
+            for step in 0..steps {
+                let t = step as f64 / steps as f64;
+                let s = run + span * t;
+                let falling =
+                    reach_length - s < LIP_METRES + 0.5 || s < FALL_METRES + PLUNGE_METRES + 0.5;
+                if falling || step % STATIONS_PER_METRE == 0 {
+                    stations.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+                }
+            }
+            run += span;
+        }
+        if index + 1 == river.reaches.len()
+            && let Some(last) = course.last()
+        {
+            stations.push(*last);
+        }
+        let mut along = vec![0.];
+        for pair in stations.windows(2) {
+            let last = along[along.len() - 1];
+            along.push(last + (pair[1][0] - pair[0][0]).hypot(pair[1][1] - pair[0][1]));
+        }
+        let length = along.last().copied().unwrap_or(0.);
+        let level = surfaces[index];
+        // The fall into the next reach starts above its step; the fall from the previous one ends
+        // below it; each takes at most half the reach.
+        let next = surfaces
+            .get(index + 1)
+            .copied()
+            .filter(|next| *next < level);
+        let previous = index
+            .checked_sub(1)
+            .map(|before| surfaces[before])
+            .filter(|before| *before > level);
+        let lip = LIP_METRES.min(length / 2.);
+        let fall = FALL_METRES.min(length / 2.);
+        for (station, &s) in stations.iter().zip(&along) {
+            let to_end = length - s;
+            // The chute's profile eases over the lip and into the plunge pool (smoothstep over
+            // the whole fall), so its surface has no crease at either end.
+            let eased = |t: f64| t * t * (3. - 2. * t);
+            let (y, foam) = match (next, previous) {
+                (Some(below), _) if to_end < lip => {
+                    let t = (lip - to_end) / (lip + FALL_METRES);
+                    (level - (level - below) * eased(t), 1.)
+                }
+                (_, Some(above)) if s < fall => {
+                    let t = (LIP_METRES + s) / (LIP_METRES + fall);
+                    (above - (above - level) * eased(t), 1.)
+                }
+                (_, Some(_)) if s < fall + PLUNGE_METRES => {
+                    (level, 1. - (s - fall) / PLUNGE_METRES)
+                }
+                _ => (level, 0.),
+            };
+            line.push(*station);
+            levels.push(y);
+            white.push(foam);
+        }
+    }
+    let half_width = metres(river.half_width);
+    let mut channel = Geometry::default();
+    if line.len() < 2 {
+        return channel;
+    }
+    let direction = |i: usize| {
+        let (before, after) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
+        let (dx, dz) = (after[0] - before[0], after[1] - before[1]);
+        let length = dx.hypot(dz).max(1e-6);
+        [dx / length, dz / length, length]
+    };
+    let row = |i: usize| {
+        let [dx, dz, _] = direction(i);
+        let (nx, nz) = (-dz, dx);
+        let centre = line[i];
+        let level = levels[i];
+        let edge = |side: f64| {
+            let width = half_width * (0.86 + 0.14 * noise(centre[0], centre[1], 1.7, 570. + side));
+            let normal = [nx * side, nz * side];
+            let wet = wet_edge(g, centre, normal, width, level);
+            let distance = wet + under_bank(g, centre, normal, wet, level);
+            [
+                centre[0] + nx * side * distance,
+                level,
+                centre[1] + nz * side * distance,
+            ]
+        };
+        [edge(1.), [centre[0], level, centre[1]], edge(-1.)]
+    };
+    let mut along = vec![0.; line.len()];
+    for i in 1..line.len() {
+        along[i] = along[i - 1] + (line[i][0] - line[i - 1][0]).hypot(line[i][1] - line[i - 1][1]);
+    }
+    let inputs = |i: usize, across: f64| {
+        let [x, z] = line[i];
+        let depth = levels[i] - surface(g, x, z);
+        let [current, foam] = crate::water::stream_inputs(across, depth, 1.);
+        [
+            current + white[i] * (1.9 - current).max(0.),
+            foam + white[i] * (1. - foam),
+        ]
+    };
+    // The surface's normal leans downstream by its slope.
+    let normal = |i: usize| {
+        let [dx, dz, _] = direction(i);
+        let (before, after) = (i.saturating_sub(1), (i + 1).min(line.len() - 1));
+        let run = (along[after] - along[before]).max(1e-6);
+        let slope = (levels[before] - levels[after]) / run;
+        let length = (1. + slope * slope).sqrt();
+        [dx * slope / length, 1. / length, dz * slope / length]
+    };
+    let mut normals = Vec::new();
+    for i in 0..line.len() - 1 {
+        let (near, far) = (row(i), row(i + 1));
+        for (a, b) in [(0, 1), (1, 2)] {
+            let corners = [
+                (near[a], i, a),
+                (far[a], i + 1, a),
+                (far[b], i + 1, b),
+                (near[b], i, b),
+            ];
+            let points: Vec<[f64; 3]> = corners.iter().map(|corner| corner.0).collect();
+            channel.face(&points);
+            for (corner, station, side) in corners {
+                let [dx, dz, _] = direction(station);
+                let centre = line[station];
+                let across = (corner[0] - centre[0]) * -dz + (corner[2] - centre[1]) * dx;
+                channel.uv.push([along[station], across]);
+                channel.tangents.push([dx, 0., dz, 1.]);
+                channel
+                    .water
+                    .push(inputs(station, if side == 1 { 0. } else { 1. }));
+                normals.push(normal(station));
+            }
+        }
+    }
+    channel.n = normals;
+    channel
+}
+
+/// A terrain zone's designed rivers (#816, #2082), each reach at its own surface, from the
+/// zone's own land: one draw a river, however many reaches a torrent has (#2096), a torrent's
+/// steps drawn as falls (#2102).
+fn designed_rivers(land: &mmorpg_greyhaven::land::Land, g: &TerrainGrid, water: &mut Vec<Draw>) {
+    for river in &land.design.rivers {
+        if river.torrent {
+            water.push(stream_draw(
+                &format!("river-{}", river.name.to_lowercase().replace(' ', "-")),
+                torrent_ribbon(river, g),
+                mmorpg_greyhaven::greyhaven_vale::design::RIVER_CURRENT,
+            ));
+            continue;
+        }
+        let mut ribbon = Geometry::default();
+        for reach in &river.reaches {
+            append(
+                &mut ribbon,
+                water_ribbon(
+                    &reach.points,
+                    metres(river.half_width),
+                    metres(reach.surface) + 0.012,
+                    g,
+                    None,
+                    None,
+                ),
+            );
+        }
+        water.push(stream_draw(
+            &format!("river-{}", river.name.to_lowercase().replace(' ', "-")),
+            ribbon,
+            mmorpg_greyhaven::greyhaven_vale::design::RIVER_CURRENT,
+        ));
+    }
+}
+
+/// `part`'s vertices and triangles added to `out`, with the water surface's attributes.
+fn append(out: &mut Geometry, part: Geometry) {
+    let base = u32::try_from(out.p.len()).unwrap_or(u32::MAX);
+    out.p.extend(part.p);
+    out.n.extend(part.n);
+    out.uv.extend(part.uv);
+    out.tangents.extend(part.tangents);
+    out.water.extend(part.water);
+    out.indices
+        .extend(part.indices.into_iter().map(|index| base + index));
+}
+
+/// Greyhaven's brook, waterfall, rivers and their dressing; elsewhere a terrain zone's designed
+/// rivers alone.
 pub(crate) fn build(
     b: &mut Batcher,
     s: &Scenery,
@@ -349,6 +598,9 @@ pub(crate) fn build(
     animated: &mut Vec<Animated>,
 ) -> Vec<Group> {
     if !s.greyhaven() {
+        if let Some(land) = s.terrain_land() {
+            designed_rivers(land, g, water);
+        }
         return vec![];
     }
     let mut banks = Geometry::default();
@@ -408,25 +660,8 @@ pub(crate) fn build(
     );
     let level = metres(content::SURFACE) + 0.012;
     water.push(draw("greyhaven-waterfall", cascade(), 0x9fb8af, 0.56));
-    // The region's rivers (#816), each reach at its own surface.
-    for river in &mmorpg_greyhaven::greyhaven_vale::design::data().rivers {
-        for (index, reach) in river.reaches.iter().enumerate() {
-            water.push(stream_draw(
-                &format!(
-                    "river-{}-{index}",
-                    river.name.to_lowercase().replace(' ', "-")
-                ),
-                water_ribbon(
-                    &reach.points,
-                    metres(river.half_width),
-                    metres(reach.surface) + 0.012,
-                    g,
-                    None,
-                    None,
-                ),
-                mmorpg_greyhaven::greyhaven_vale::design::RIVER_CURRENT,
-            ));
-        }
+    if let Some(land) = s.terrain_land() {
+        designed_rivers(land, g, water);
     }
     // White strands move down the actual cliff face, with a small plunge-pool foam ring.
     for i in 0..7 {

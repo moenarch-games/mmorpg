@@ -145,6 +145,18 @@ fn is_warden(state: &PlayerState) -> bool {
         .is_some_and(|choice| choice.class == PlayerClass::Warden)
 }
 
+/// Whether `velocity` heads at a target `offset` away, within the charge's angle. A target left
+/// behind by a waystone is still selected kilometres away, where the products pass `i64` (#1949).
+fn charges_at(velocity: [i64; 2], offset: [i64; 2]) -> bool {
+    let dot = |a: [i64; 2], b: [i64; 2]| {
+        i128::from(a[0]) * i128::from(b[0]) + i128::from(a[1]) * i128::from(b[1])
+    };
+    let along = dot(velocity, offset);
+    let [numerator, denominator] = CHARGE_COS_SQUARED.map(i128::from);
+    along > 0
+        && along * along * denominator >= numerator * dot(velocity, velocity) * dot(offset, offset)
+}
+
 impl ZoneSimulation {
     /// The living Warden's melee stance toward `target`; `None` for other
     /// players, and for everyone under the fresh fighting rules (#1904): there
@@ -185,12 +197,9 @@ impl ZoneSimulation {
                     .body(body_id(target))
                     .map(RigidBody::position)
                     .unwrap_or(from);
-                let (dx, dz) = (i64::from(to.x - from.x), i64::from(to.z - from.z));
-                let along = vx * dx + vz * dz;
-                let [numerator, denominator] = CHARGE_COS_SQUARED;
-                along > 0
-                    && along * along * denominator
-                        >= numerator * speed_squared * (dx * dx + dz * dz)
+                let offset = [(to.x, from.x), (to.z, from.z)]
+                    .map(|(to, from)| i64::from(to) - i64::from(from));
+                charges_at([vx, vz], offset)
             }
             _ => false,
         };
@@ -298,5 +307,21 @@ impl ZoneSimulation {
         self.world
             .body(body_id(EntityRef::Player(player_id)))
             .ok_or_else(|| ZoneError::new("player physics body is missing"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_charge_heads_at_its_target_however_far_off_it_stands() {
+        let run = CHARGE_SPEED_SUBUNITS_PER_TICK;
+        for far in [1_000, i64::from(i32::MAX)] {
+            assert!(charges_at([run, 0], [far, 0]));
+            assert!(charges_at([run, run], [far, 0]), "45 degrees off");
+            assert!(!charges_at([run, 2 * run], [far, 0]), "63 degrees off");
+            assert!(!charges_at([-run, 0], [far, 0]));
+        }
     }
 }

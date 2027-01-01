@@ -220,21 +220,21 @@ fn every_refusal_leaves_bag_equipment_health_and_revision_unchanged() {
 }
 
 #[test]
-fn health_follows_the_gear_maximum_and_never_falls_below_one() {
+fn health_keeps_its_fraction_of_the_gear_maximum_and_never_falls_below_one() {
     mmorpg_greyhaven::install();
     let base = player_max_health(1);
     let mut bag = starter_bag();
     bag[2] = stack(TUNIC, 1);
     let mut zone = restored(bag, &[], None);
     assert_eq!(health(&zone), [base, base]);
-    // Two stamina: ten more maximum and current health.
+    // Two stamina: ten more maximum health, and full stays full.
     step(&mut zone, 1, ZoneCommand::EquipItem { bag_slot: 2 });
     assert_eq!(health(&zone), [base + 10, base + 10]);
     step(&mut zone, 2, ZoneCommand::UnequipItem { equipment_slot: 3 });
     assert_eq!(health(&zone), [base, base]);
 
-    // A loss lowers current health by the same amount, never below 1.
-    for (current, expected) in [(30, 20), (10, 1), (1, 1)] {
+    // Current health keeps its fraction of the maximum, rounded down and never below 1.
+    for (current, expected) in [(30, 25), (10, 8), (1, 1)] {
         let mut zone = restored(starter_bag(), &[TUNIC], Some(current));
         assert_eq!(health(&zone), [current, base + 10]);
         step(&mut zone, 1, ZoneCommand::UnequipItem { equipment_slot: 3 });
@@ -249,6 +249,40 @@ fn health_follows_the_gear_maximum_and_never_falls_below_one() {
     state.players[0].combat.health = base + 10;
     state.players[0].equipment = Equipment::default();
     assert!(ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).is_err());
+}
+
+/// Issue #1950: taking stamina gear off and putting it on again healed up to its bonus.
+#[test]
+fn swapping_stamina_gear_off_and_on_never_heals() {
+    mmorpg_greyhaven::install();
+    let max = player_max_health(1) + 10;
+    for start in 1..=max {
+        let mut zone = restored(starter_bag(), &[TUNIC], Some(start));
+        let mut before = start;
+        for round in 0..3 {
+            // The tunic goes to the lowest empty bag slot, the third.
+            step(
+                &mut zone,
+                2 * round + 1,
+                ZoneCommand::UnequipItem { equipment_slot: 3 },
+            );
+            step(
+                &mut zone,
+                2 * round + 2,
+                ZoneCommand::EquipItem { bag_slot: 2 },
+            );
+            let [current, maximum] = health(&zone);
+            assert_eq!(maximum, max);
+            assert!(
+                current >= 1 && current <= before,
+                "from {start}: {before} became {current}"
+            );
+            before = current;
+        }
+        if start == max {
+            assert_eq!(before, max, "full health stays full");
+        }
+    }
 }
 
 /// Two copies of one class fight after the class choice: the first without

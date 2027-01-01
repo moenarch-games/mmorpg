@@ -485,6 +485,9 @@ pub struct ZoneTickWork {
     /// Bodies placed near a cutting fighter for those samples to be tested against (#1904):
     /// each attackable unit in reach once per cutting fighter.
     pub fight_cut_bodies: usize,
+    /// Blows accepted to land together at the end of the tick's combat (#1912): a unit once per
+    /// cut that touched it, an ability that strikes at once, a foe's blow.
+    pub fight_blows_accepted: usize,
     /// Foes whose attack side ticked (#1916): each creature fighting on a skeleton with an
     /// attack, a crouch or a flinch running, once; a foe at rest is not visited.
     pub foe_attacks_ticked: usize,
@@ -493,6 +496,9 @@ pub struct ZoneTickWork {
     pub foe_sweep_samples: usize,
     /// Bodies placed for a cutting foe's samples (#1916): each unit it fights, once a cut.
     pub foe_cut_bodies: usize,
+    /// Looks at an engaged creature's chase (#1882): one per creature every
+    /// [`crate::PURSUIT_CHECK_TICKS`] ticks, none for a creature at rest.
+    pub pursuit_checks: usize,
     /// The engine's own report, present only after a successful physics step.
     pub physics: Option<crate::physics::StepStats>,
 }
@@ -534,6 +540,8 @@ pub struct ZoneSimulation {
     /// The lines each foe's weapon swept this tick (#1916); never canonical.
     pub(crate) foe_frames: crate::fight::FoeFrames,
     pub(crate) fight_credit: Option<crate::fight::FightCredit>,
+    /// The blows of this tick under the fresh rules (#1912). Never canonical.
+    pub(crate) exchange: crate::fight::Exchange,
     pub(crate) next_projectile: u32,
     /// Forced moves in progress and the immunity after them (#287).
     pub(crate) forced: BTreeMap<EntityRef, crate::ForcedState>,
@@ -720,8 +728,6 @@ impl ZoneSimulation {
         }
         // Destructible pieces (#305) stand intact.
         let pieces = Self::build_pieces(&mut world, &content)?;
-        let constructions = Self::build_constructions(&content);
-        let (seals, wards) = Self::build_mechanisms(&content);
         // Platforms (#56) start at their tick-0 centre.
         for platform in content.platforms() {
             let [x, y, z] = platform.centre_at(0);
@@ -733,14 +739,10 @@ impl ZoneSimulation {
                 ))
                 .map_err(physics_error)?;
         }
-        // Each further raid site keeps its own state (#1019).
-        let site_raids = vec![crate::RaidState::default(); content.raids().len().saturating_sub(1)];
-        let mut interest = InterestIndex::default();
         for npc in content.npcs().iter().filter(|_| !practice_only) {
-            let entity = EntityRef::Npc(npc.id);
             world
                 .add_body(RigidBody::fixed(
-                    body_id(entity),
+                    body_id(EntityRef::Npc(npc.id)),
                     Vec3i::new(
                         npc.position[0],
                         definition.ground_at(npc.position[0], npc.position[1])
@@ -750,14 +752,56 @@ impl ZoneSimulation {
                     PLAYER_HALF_EXTENTS,
                 ))
                 .map_err(physics_error)?;
-            interest.insert(entity, npc.position[0], npc.position[1]);
         }
         // The debris, prop and boulder response worlds hold the static world from the start, so
         // the first break does not build them (#666); later static changes sync incrementally.
         if !practice_only {
             world.prepare_response_lanes().map_err(physics_error)?;
         }
-        Ok(Self {
+        Ok(Self::around_standing(
+            zone_id,
+            content,
+            world_seed,
+            practice_only,
+            world,
+            pieces.into(),
+        ))
+    }
+
+    /// A second zone like this one, which must be as [`Self::around_authored`] left it: its
+    /// standing world copied instead of built again (#1919).
+    pub(crate) fn standing_copy(&self) -> Self {
+        Self::around_standing(
+            self.zone_id,
+            Arc::clone(&self.content),
+            self.world_seed,
+            self.practice_only,
+            self.world.clone(),
+            self.pieces.clone(),
+        )
+    }
+
+    /// The fresh state of a zone at tick 0 around `world`, which holds every body of
+    /// [`Self::around_authored`], and its intact `pieces`.
+    fn around_standing(
+        zone_id: ZoneId,
+        content: Arc<ZoneContent>,
+        world_seed: u64,
+        practice_only: bool,
+        world: World,
+        pieces: crate::revisioned::Revisioned<
+            BTreeMap<crate::PieceId, crate::structure::PieceState>,
+        >,
+    ) -> Self {
+        let constructions = Self::build_constructions(&content);
+        let (seals, wards) = Self::build_mechanisms(&content);
+        // Each further raid site keeps its own state (#1019).
+        let site_raids = vec![crate::RaidState::default(); content.raids().len().saturating_sub(1)];
+        let mut interest = InterestIndex::default();
+        for npc in content.npcs().iter().filter(|_| !practice_only) {
+            interest.insert(EntityRef::Npc(npc.id), npc.position[0], npc.position[1]);
+        }
+        Self {
             zone_id,
             tick: 0,
             world,
@@ -782,6 +826,7 @@ impl ZoneSimulation {
             fight_frames: crate::fight::FightFrames::new(),
             foe_frames: crate::fight::FoeFrames::new(),
             fight_credit: None,
+            exchange: crate::fight::Exchange::default(),
             next_projectile: 1,
             forced: BTreeMap::new(),
             reactions: BTreeMap::new(),
@@ -789,7 +834,7 @@ impl ZoneSimulation {
             next_debris: 1,
             summoned_terrain: BTreeMap::new(),
             next_summoned_terrain: 1,
-            pieces: pieces.into(),
+            pieces,
             nav_cache: crate::nav::NavCache::default(),
             prop_motion: BTreeMap::new(),
             action_graph: &crate::action::BASELINE,
@@ -819,7 +864,7 @@ impl ZoneSimulation {
             rewards: None,
             transfers: crate::transfer::Transfers::default(),
             parties: crate::party::Parties::new(),
-        })
+        }
     }
 
     /// The immutable content this zone simulates.
@@ -1120,8 +1165,9 @@ impl ZoneSimulation {
                     player.forward = forward;
                     player.strafe = strafe;
                     match fresh {
-                        // A fresh fighter looks there; its body turns as its fighter allows.
-                        Some(_) => player.fight_look(facing),
+                        // A fresh fighter walks from there, and looks there while it does not
+                        // fight; its body turns as its fighter allows.
+                        Some(_) => player.fight.heading = Some(facing),
                         None => player.facing = facing,
                     }
                 }
@@ -1164,12 +1210,13 @@ impl ZoneSimulation {
                 if !input.is_valid() {
                     return Err(ZoneError::new("a fight names an ability slot of the kit"));
                 }
-                // The aim is where the fighter looks from this command on, as a movement
-                // command's facing is; the press itself waits for the fighter's tick.
+                // The aim holds from this command on, whatever a movement command says (#2098);
+                // the press itself waits for the fighter's tick.
                 if alive && fresh.is_some() {
                     player.fight.aim = Some(aim);
                 }
-                Some(PlayerIntent::Fight { input, aim })
+                let pressed = fresh.is_none() || input != crate::FightInput::Aim;
+                pressed.then_some(PlayerIntent::Fight { input, aim })
             }
             ZoneCommand::Loot(claim) => Some(PlayerIntent::Loot(claim)),
             ZoneCommand::ReleaseSpirit => Some(PlayerIntent::ReleaseSpirit),
@@ -1415,7 +1462,11 @@ impl ZoneSimulation {
         } else {
             self.advance_player_casts(now)?;
         }
+        // A creature's special lands as its cast ends, and counts as its attack of this tick
+        // (#1912).
+        self.open_exchange(true);
         self.advance_creature_casts()?;
+        self.open_exchange(false);
         if !fighting {
             // Timed arena swings clash, parry and sweep before projectiles fly (#679).
             self.advance_swings(now)?;
@@ -1423,8 +1474,11 @@ impl ZoneSimulation {
         }
         self.advance_projectiles(now)?;
         self.advance_auras(now)?;
+        // Under the fresh rules the tick's blows land together, after the last of them was
+        // accepted (#1912).
+        self.open_exchange(true);
         self.resolve_combat(now)?;
-        Ok(())
+        self.settle_exchange(now)
     }
 
     /// Step 3: horizontal controller velocity from intent, vertical velocity
@@ -1522,13 +1576,13 @@ impl ZoneSimulation {
                     && !state.traversal.holds()
                     && !carrying;
                 let yaw = match fight {
-                    // A fresh fighter rolls the way its keys point from where it looks, and
+                    // A fresh fighter rolls the way its keys point from its heading, and
                     // without keys ahead.
                     Some(steer) => walk::move_yaw(walk::Intent {
-                        yaw: steer.look,
+                        yaw: steer.heading,
                         ..walk_intent(state)
                     })
-                    .unwrap_or(steer.look),
+                    .unwrap_or(steer.heading),
                     None => movement_yaw(state)
                         .unwrap_or_else(|| state.facing.wrapping_add(2 * YAW_QUARTER_TURN)),
                 };
@@ -1667,7 +1721,7 @@ impl ZoneSimulation {
                     None => {
                         let speeds = self.content.movement_feel().speeds();
                         let free = match fight {
-                            Some(steer) => fight_velocity(state, steer.look, speeds)?,
+                            Some(steer) => fight_velocity(state, steer.heading, speeds)?,
                             None => movement_velocity(state, speeds)?,
                         };
                         let mut percent = crate::aura::movement_percent(&state.auras, surface);
@@ -1858,11 +1912,12 @@ impl ZoneSimulation {
         Ok(())
     }
 
-    /// Every restored player's capsule (#1605): a trim is no canonical state, so each body
-    /// takes its posture again from the restored roll, life and shape and grows from low as far
-    /// as room allows ([`sim_movement::posture::restore_to`]), as low as the unbroken run held it
-    /// under a ceiling. A rising body's tucked legs follow from its first tick's movement pass.
-    pub(crate) fn restore_postures(&mut self) -> Result<(), ZoneError> {
+    /// Every player's capsule where its trim is not known (#1605): the client's prediction, whose
+    /// projection carries none. Each body takes its posture from its roll, life and shape and
+    /// grows from low as far as room allows ([`sim_movement::posture::restore_to`]). A rising
+    /// body's tucked legs follow from its first tick's movement pass. A restored zone sets the
+    /// trims its snapshot holds instead (#1951).
+    pub(crate) fn guess_postures(&mut self) -> Result<(), ZoneError> {
         for (&player_id, player) in &self.players {
             let posture = sim_movement::Posture::of(
                 player.is_alive(),
@@ -2219,15 +2274,15 @@ fn movement_velocity(state: &PlayerState, speeds: walk::Speeds) -> Result<Vec3i,
     Ok(Vec3i::new(x, 0, z))
 }
 
-/// A fresh fighter's target velocity (#1904): its keys measured from where it looks, `look`,
+/// A fresh fighter's target velocity (#1904): its keys measured from its `heading`,
 /// and every way at the run speed, since its fighter slows backing off itself.
 fn fight_velocity(
     state: &PlayerState,
-    look: u16,
+    heading: u16,
     speeds: walk::Speeds,
 ) -> Result<Vec3i, ZoneError> {
     let intent = walk::Intent {
-        yaw: look,
+        yaw: heading,
         ..walk_intent(state)
     };
     let speeds = walk::Speeds {

@@ -21,6 +21,7 @@
 use crate::geometry::metres_f32;
 use crate::lod::Placement;
 use crate::nature::{BROADLEAF, CONIFER};
+use crate::particles::{Emitter, Motion, Origin, Sprite, SpriteImage, fade};
 use mmorpg_core::rng::splitmix64;
 use std::collections::BTreeMap;
 
@@ -281,56 +282,16 @@ pub fn greyhaven_sites() -> Vec<Site> {
         .expect("content/greyhaven/ambient-life.json is valid")
 }
 
-/// A particle sprite.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Sprite {
-    /// A soft white disc.
-    Soft,
-    /// A leaf tumbling over [`SPRITE_FRAMES`] flipbook frames.
-    Leaf,
-    /// A butterfly beating its wings over [`SPRITE_FRAMES`] flipbook frames.
-    Butterfly,
-}
-
-impl Sprite {
-    pub const ALL: [Self; 3] = [Self::Soft, Self::Leaf, Self::Butterfly];
-
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Soft => "soft",
-            Self::Leaf => "leaf",
-            Self::Butterfly => "butterfly",
-        }
-    }
-
-    /// Its flipbook grid (columns, rows); one frame for [`Self::Soft`].
-    #[must_use]
-    pub fn grid(self) -> [u32; 2] {
-        match self {
-            Self::Soft => [1, 1],
-            Self::Leaf | Self::Butterfly => [SPRITE_GRID, SPRITE_GRID],
-        }
-    }
-}
-
 /// The animated sprites' flipbook: an 8 × 8 grid of 32-pixel frames, run once over a
 /// particle's life, so the poses repeat many times in it.
 const SPRITE_GRID: u32 = 8;
 const FRAME_PIXELS: u32 = 32;
 pub const SPRITE_FRAMES: u32 = SPRITE_GRID * SPRITE_GRID;
 
-/// A square sRGB RGBA8 sprite, `size` pixels a side, white where the particle's colour shows.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SpriteImage {
-    pub size: u32,
-    pub rgba: Vec<u8>,
-}
-
-/// Draws `sprite`.
+/// Draws `sprite`; `None` for one read from its picture ([`Sprite::file`]).
 #[must_use]
-pub fn sprite(sprite: Sprite) -> SpriteImage {
-    match sprite {
+pub fn sprite(sprite: Sprite) -> Option<SpriteImage> {
+    Some(match sprite {
         Sprite::Soft => {
             const N: u32 = 64;
             let mut rgba = Vec::with_capacity((N * N * 4) as usize);
@@ -374,7 +335,8 @@ pub fn sprite(sprite: Sprite) -> SpriteImage {
             }
             SpriteImage { size, rgba }
         }
-    }
+        _ => return None,
+    })
 }
 
 fn coverage(distance: f32) -> f32 {
@@ -421,40 +383,6 @@ fn butterfly([x, y]: [f32; 2], frame: u32) -> (f32, f32) {
     (shade, body.max(wing))
 }
 
-/// One site's emitter in renderer-neutral terms (render-engine's `Emitter` and three-lighting's
-/// `EmitterDescription`). Each particle's random values draw in this order: position, velocity,
-/// lifetime, age, colour.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Emitter {
-    pub capacity: u32,
-    /// Spawns per second.
-    pub rate: f32,
-    pub seed: u32,
-    /// Spawn box, metres from the site's centre.
-    pub position: [[f32; 3]; 2],
-    /// Initial velocity, m/s, uniform per axis.
-    pub velocity: [[f32; 3]; 2],
-    pub lifetime: [f32; 2],
-    /// Initial age, so a site that starts running is already populated.
-    pub age: [f32; 2],
-    /// Initial linear colour, uniform per channel; [`Self::color_over_life`] multiplies it.
-    pub color: [[f32; 4]; 2],
-    pub accel: [f32; 3],
-    /// `(age fraction, [width, height])`, metres.
-    pub size_over_life: Vec<(f32, [f32; 2])>,
-    /// `(age fraction, rgba)` multiplying [`Self::color`].
-    pub color_over_life: Vec<(f32, [f32; 4])>,
-    pub sprite: Sprite,
-    /// Shaded by the scene's lights (diffuse only), otherwise unlit HDR colour.
-    pub lit: bool,
-    /// Added to the frame, otherwise alpha blended.
-    pub additive: bool,
-    /// Metres of soft edge against the opaque scene.
-    pub depth_fade: f32,
-    /// Whether it spawns (its kind's hours).
-    pub active: bool,
-}
-
 /// The emitter of `sites[index]` at zone-clock `hour`.
 #[must_use]
 pub fn emitter(site: &Site, index: u32, hour: f32) -> Emitter {
@@ -463,18 +391,13 @@ pub fn emitter(site: &Site, index: u32, hour: f32) -> Emitter {
     let area = 4.0 * hx * hz;
     let count = ((area / 100.0 * kind.density()).ceil() as u32).clamp(2, MAX_PER_SITE);
     let seed = splitmix64(u64::from(index) << 8 | kind as u64) as u32;
-    let box_at = |low: f32, high: f32| [[-hx, low, -hz], [hx, high, hz]];
-    let fade = |rgb: [f32; 3], keys: &[(f32, f32)]| -> Vec<(f32, [f32; 4])> {
-        keys.iter()
-            .map(|&(t, a)| (t, [rgb[0], rgb[1], rgb[2], a]))
-            .collect()
-    };
+    let box_at = |low: f32, high: f32| Origin::Box([[-hx, low, -hz], [hx, high, hz]]);
     let (lifetime, mut description) = match kind {
         Kind::Fireflies => (
             [4.0, 7.0],
             Emitter {
-                position: box_at(0.3, 2.4),
-                velocity: [[-0.25, -0.08, -0.25], [0.25, 0.12, 0.25]],
+                origin: box_at(0.3, 2.4),
+                motion: Motion::Between([[-0.25, -0.08, -0.25], [0.25, 0.12, 0.25]]),
                 color: [[2.4, 3.6, 0.5, 1.0], [3.4, 4.2, 0.9, 1.0]],
                 accel: [0.0, 0.0, 0.0],
                 size_over_life: vec![(0.0, [0.09, 0.09])],
@@ -491,59 +414,59 @@ pub fn emitter(site: &Site, index: u32, hour: f32) -> Emitter {
                         (1.0, 0.0),
                     ],
                 ),
-                sprite: Sprite::Soft,
+                sprite: Some(Sprite::Soft),
                 lit: false,
                 additive: true,
                 depth_fade: 0.0,
-                ..base()
+                ..Emitter::default()
             },
         ),
         Kind::Butterflies => (
             [6.0, 10.0],
             Emitter {
-                position: box_at(0.3, 1.8),
-                velocity: [[-0.7, -0.15, -0.7], [0.7, 0.25, 0.7]],
+                origin: box_at(0.3, 1.8),
+                motion: Motion::Between([[-0.7, -0.15, -0.7], [0.7, 0.25, 0.7]]),
                 color: [[0.95, 0.55, 0.12, 1.0], [1.0, 0.95, 0.85, 1.0]],
                 accel: [0.0, -0.01, 0.0],
                 size_over_life: vec![(0.0, [0.2, 0.2])],
                 color_over_life: fade([1.0; 3], &[(0.0, 0.0), (0.1, 1.0), (0.9, 1.0), (1.0, 0.0)]),
-                sprite: Sprite::Butterfly,
+                sprite: Some(Sprite::Butterfly),
                 lit: true,
                 additive: false,
                 depth_fade: 0.05,
-                ..base()
+                ..Emitter::default()
             },
         ),
         Kind::Dust => (
             [8.0, 12.0],
             Emitter {
-                position: box_at(0.4, 6.0),
-                velocity: [[-0.06, -0.03, -0.06], [0.06, 0.04, 0.06]],
+                origin: box_at(0.4, 6.0),
+                motion: Motion::Between([[-0.06, -0.03, -0.06], [0.06, 0.04, 0.06]]),
                 color: [[0.3, 0.28, 0.22, 1.0], [0.42, 0.39, 0.3, 1.0]],
                 accel: [0.0, 0.0, 0.0],
                 size_over_life: vec![(0.0, [0.04, 0.04])],
                 color_over_life: fade([1.0; 3], &[(0.0, 0.0), (0.2, 0.6), (0.8, 0.6), (1.0, 0.0)]),
-                sprite: Sprite::Soft,
+                sprite: Some(Sprite::Soft),
                 lit: true,
                 additive: true,
                 depth_fade: 0.0,
-                ..base()
+                ..Emitter::default()
             },
         ),
         Kind::Leaves => (
             [9.0, 12.0],
             Emitter {
-                position: box_at(3.5, 8.5),
-                velocity: [[-0.15, -0.75, -0.3], [0.45, -0.5, 0.3]],
+                origin: box_at(3.5, 8.5),
+                motion: Motion::Between([[-0.15, -0.75, -0.3], [0.45, -0.5, 0.3]]),
                 color: [[0.42, 0.42, 0.12, 1.0], [0.72, 0.44, 0.14, 1.0]],
                 accel: [0.04, 0.0, 0.02],
                 size_over_life: vec![(0.0, [0.15, 0.15])],
                 color_over_life: fade([1.0; 3], &[(0.0, 0.0), (0.05, 1.0), (0.9, 1.0), (1.0, 0.0)]),
-                sprite: Sprite::Leaf,
+                sprite: Some(Sprite::Leaf),
                 lit: true,
                 additive: false,
                 depth_fade: 0.1,
-                ..base()
+                ..Emitter::default()
             },
         ),
     };
@@ -553,28 +476,8 @@ pub fn emitter(site: &Site, index: u32, hour: f32) -> Emitter {
     description.lifetime = lifetime;
     description.age = [0.0, lifetime[0] * 0.8];
     description.active = kind.active_at(hour);
+    description.cosmetic = true;
     description
-}
-
-fn base() -> Emitter {
-    Emitter {
-        capacity: 1,
-        rate: 0.0,
-        seed: 0,
-        position: [[0.0; 3]; 2],
-        velocity: [[0.0; 3]; 2],
-        lifetime: [1.0; 2],
-        age: [0.0; 2],
-        color: [[1.0; 4]; 2],
-        accel: [0.0; 3],
-        size_over_life: Vec::new(),
-        color_over_life: Vec::new(),
-        sprite: Sprite::Soft,
-        lit: false,
-        additive: false,
-        depth_fade: 0.0,
-        active: true,
-    }
 }
 
 #[cfg(test)]
@@ -667,7 +570,10 @@ mod tests {
     #[test]
     fn sprites_fill_their_frames() {
         for kind in Sprite::ALL {
-            let image = sprite(kind);
+            let Some(image) = sprite(kind) else {
+                assert!(kind.file().is_some(), "{kind:?} is a picture");
+                continue;
+            };
             assert_eq!(image.rgba.len(), (image.size * image.size * 4) as usize);
             assert!(image.size.is_power_of_two());
             assert!(image.rgba.chunks(4).any(|texel| texel[3] == 255));

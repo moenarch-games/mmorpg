@@ -1068,7 +1068,7 @@ function revealStage(look: ViewerLook): void {
   if (status.model === "failed") {
     failureNote = "The character model did not load.";
     stageLoader.fail(import.meta.env.DEV
-      ? "The character model could not load. Check the character bundle files (scripts/fetch-bundles.sh)."
+      ? "The character model could not load. Check the character bundle files (scripts/fetch-kits.sh)."
       : "The character model could not load. Check your internet connection, then reload the page.", false);
     settleFigure();
     return;
@@ -1164,6 +1164,8 @@ function frame(now: number) {
         arm: (kit) => sandboxPanel.arm(kit),
       });
       freshFight.update(activeWorld.source.sandbox?.() ?? null, sandboxTimeline.playback ? null : projection);
+      worldView.setPlacing(freshFight.placing);
+      worldView.setAim(freshFight.aim);
       sandboxPanel.update(projection, activeWorld.source.sandbox?.() ?? null, wasm.sandboxZoneId(), activeWorld.catalog);
       sandboxTimeline.update(projection, activeWorld.source, wasm.sandboxZoneId());
       // The hitbox debug overlay (#1311) and the sandbox's stick figures (#1783): the local zone's own hit geometry.
@@ -1389,7 +1391,8 @@ function showWorld(target: SessionTarget): void {
   actionLabRoot.hidden = !labOpen;
   document.body.classList.toggle("action-lab-open", labOpen);
   document.title = pageTitle("world", target.kind === "local" || target.kind === "online" ? "world" : target.kind);
-  controlsHelp.showCard(controlsPlace(target));
+  // A review scenario is a tool's view of the world, not a player's first steps.
+  if (!review) { controlsHelp.showCard(controlsPlace(target), target.world.source.latestProjection()?.viewer.fight != null); }
   lastTime = performance.now();
   canvas.focus();
 }
@@ -1512,9 +1515,7 @@ function openGameMenu(): void {
     "reset-character": resetCharacterButton,
     leave: returnButton,
   });
-  // A sandbox fighter under the fresh rules (#1904) has other controls than this list.
-  controlsButton.hidden = worldView.freshFight;
-  controlsHelp.drawMenu(controlsPlace(active));
+  controlsHelp.drawMenu(controlsPlace(active), worldView.freshFight);
   showResetCooldown();
   showGameMenuEntries();
   gameMenu.showModal();

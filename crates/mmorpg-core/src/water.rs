@@ -161,6 +161,131 @@ pub struct WaterVolume {
     pub air_pockets: Vec<AirPocket>,
 }
 
+/// The side (units) of [`WaterIndex`]'s buckets (32 m).
+const WATER_BUCKET_UNITS: i64 = 3_200;
+
+/// A zone's water volumes bucketed on a fixed grid (#2096), built once with the content: each
+/// bucket holds, in content order, a copy of every volume whose bounds touch it, so a point's
+/// lookup reads only the volumes near it. A torrent of hundreds of short reaches (Isendale)
+/// then costs a unit what a few volumes cost, wherever it stands.
+///
+/// [`Self::over`] is the slice the linear lookup returned ([`WaterIndex::over_linear`]) with
+/// the volumes that cannot hold the point left out: every volume whose bounds hold a point lies
+/// in that point's bucket, in the same order, so the first volume holding it, the first
+/// containing it and every air pocket over it are the linear lookup's.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct WaterIndex {
+    /// The grid's first corner `[x, z]` (units): the volumes' least bounds.
+    origin: [i64; 2],
+    columns: usize,
+    rows: usize,
+    /// Each bucket's entries `[start, end)` in `bounds` and `volumes`, row by row.
+    buckets: Vec<[u32; 2]>,
+    /// The bucketed volumes' bounds ([`WaterVolume::bounds`]), bucket by bucket.
+    bounds: Vec<[i32; 4]>,
+    /// The bucketed volumes, laid out as `bounds`.
+    volumes: Vec<WaterVolume>,
+    /// Every volume's bounds in content order: the linear lookup's.
+    all_bounds: Vec<[i32; 4]>,
+}
+
+impl WaterIndex {
+    /// The index of `waters`, in content order.
+    pub(crate) fn new(waters: &[WaterVolume]) -> Self {
+        let all_bounds: Vec<[i32; 4]> = waters.iter().map(WaterVolume::bounds).collect();
+        if waters.is_empty() {
+            return Self::default();
+        }
+        let least = |axis: usize| {
+            all_bounds
+                .iter()
+                .map(|bounds| i64::from(bounds[axis]))
+                .min()
+                .unwrap_or(0)
+        };
+        let most = |axis: usize| {
+            all_bounds
+                .iter()
+                .map(|bounds| i64::from(bounds[axis]))
+                .max()
+                .unwrap_or(0)
+        };
+        let origin = [least(0), least(2)];
+        let cell = |value: i32, axis: usize| {
+            usize::try_from((i64::from(value) - origin[axis]) / WATER_BUCKET_UNITS).unwrap_or(0)
+        };
+        let columns = usize::try_from((most(1) - origin[0]) / WATER_BUCKET_UNITS + 1).unwrap_or(1);
+        let rows = usize::try_from((most(3) - origin[1]) / WATER_BUCKET_UNITS + 1).unwrap_or(1);
+        let mut lists: Vec<Vec<usize>> = vec![Vec::new(); columns * rows];
+        for (index, bounds) in all_bounds.iter().enumerate() {
+            for row in cell(bounds[2], 1)..=cell(bounds[3], 1) {
+                for column in cell(bounds[0], 0)..=cell(bounds[1], 0) {
+                    lists[row * columns + column].push(index);
+                }
+            }
+        }
+        let mut index = Self {
+            origin,
+            columns,
+            rows,
+            buckets: Vec::with_capacity(lists.len()),
+            bounds: Vec::new(),
+            volumes: Vec::new(),
+            all_bounds,
+        };
+        for list in lists {
+            let start = u32::try_from(index.volumes.len()).unwrap_or(u32::MAX);
+            for volume in list {
+                index.bounds.push(index.all_bounds[volume]);
+                index.volumes.push(waters[volume].clone());
+            }
+            let end = u32::try_from(index.volumes.len()).unwrap_or(u32::MAX);
+            index.buckets.push([start, end]);
+        }
+        index
+    }
+
+    /// The volumes near `(x, z)` from the first whose bounds hold it on, in content order, or
+    /// none, and the bounds tested to find it.
+    pub(crate) fn over(&self, x: i32, z: i32) -> (&[WaterVolume], usize) {
+        let column = (i64::from(x) - self.origin[0]).div_euclid(WATER_BUCKET_UNITS);
+        let row = (i64::from(z) - self.origin[1]).div_euclid(WATER_BUCKET_UNITS);
+        let (Ok(column), Ok(row)) = (usize::try_from(column), usize::try_from(row)) else {
+            return (&[], 0);
+        };
+        if column >= self.columns || row >= self.rows {
+            return (&[], 0);
+        }
+        let [start, end] =
+            self.buckets[row * self.columns + column].map(|at| usize::try_from(at).unwrap_or(0));
+        for at in start..end {
+            let [x0, x1, z0, z1] = self.bounds[at];
+            if x0 <= x && x <= x1 && z0 <= z && z <= z1 {
+                return (&self.volumes[at..end], at - start + 1);
+            }
+        }
+        (&[], end - start)
+    }
+
+    /// The linear lookup [`Self::over`] replaces, over `waters` (the volumes it was built
+    /// from): the volumes from the first whose bounds hold `(x, z)` on, and the bounds tested.
+    pub(crate) fn over_linear<'a>(
+        &self,
+        waters: &'a [WaterVolume],
+        x: i32,
+        z: i32,
+    ) -> (&'a [WaterVolume], usize) {
+        match self
+            .all_bounds
+            .iter()
+            .position(|&[x0, x1, z0, z1]| x0 <= x && x <= x1 && z0 <= z && z <= z1)
+        {
+            Some(first) => (&waters[first..], first + 1),
+            None => (&[], self.all_bounds.len()),
+        }
+    }
+}
+
 impl WaterVolume {
     /// The box `[min x, max x, min z, max z]` (inclusive, units) outside which this volume
     /// matters to nothing: its footprint and its air pockets.

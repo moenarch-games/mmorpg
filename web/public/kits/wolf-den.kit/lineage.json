@@ -1,0 +1,188 @@
+{
+  "recipe": {
+    "script": "kits/recipes/wolf_den.py",
+    "sha256": "b09d8c3db343ece8daaa171869b8ca28ace0ae21843d976e775a778dc87ed613",
+    "outcrop": {
+      "script": "asset-tooling/adapters/blender/cliff_outcrop.py",
+      "sha256": "1325a19b2e4c9e227e4bfeb2d26b2707d7ac595b13deb820655e80fba8dc87b7"
+    },
+    "limestone": {
+      "script": "asset-tooling/adapters/blender/limestone_rocks.py",
+      "sha256": "e85d0140c16c986a909352fb6f5d00fb137b5bd5348479db7281d9e046f7078c"
+    },
+    "lod": {
+      "script": "adapters/blender/nature_lod.py",
+      "sha256": "7a7a8367543c456040b497097e6bff1b7c8361292c366f6d3e377f5b2a0f3c56"
+    },
+    "blenderVersion": "5.3.0"
+  },
+  "release": "wolf-den",
+  "descriptor": {
+    "schemaVersion": 1,
+    "kind": "wolf-den-descriptor",
+    "mediaType": "application/json",
+    "sha256": "9d12c50743c85078b2c690ebb56d96ba0ade09e14347230a684227931dd2d3ff",
+    "byteLength": 4138,
+    "metadata": {}
+  },
+  "sources": {
+    "rockColour": {
+      "sourceId": "poly-haven.rock-boulder-dry-diff-2k-jpg",
+      "license": "CC0-1.0",
+      "asset": {
+        "schemaVersion": 1,
+        "kind": "texture",
+        "mediaType": "image/jpeg",
+        "sha256": "c66de7f7b48ef1ba542c17af780787ca6d43da2160a46ff3544dd9fcdf65ca30",
+        "byteLength": 3437626,
+        "metadata": {
+          "catalog": {
+            "id": "poly-haven.rock-boulder-dry-diff-2k-jpg",
+            "license": {
+              "evidenceUrl": "https://polyhaven.com/a/rock_boulder_dry",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {
+              "purpose": "Rock colour baked into the Greyhaven nature rocks (asset-tooling#451)",
+              "resolution": "2K"
+            },
+            "provider": "poly-haven",
+            "source": {
+              "byteLength": 3437626,
+              "path": "rock_boulder_dry_diff_2k.jpg",
+              "revision": "2k-jpg-diff",
+              "sha256": "c66de7f7b48ef1ba542c17af780787ca6d43da2160a46ff3544dd9fcdf65ca30",
+              "upstreamId": "rock_boulder_dry",
+              "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rock_boulder_dry/rock_boulder_dry_diff_2k.jpg"
+            },
+            "tags": [
+              "greyhaven-nature",
+              "rock",
+              "texture"
+            ],
+            "title": "Rock Boulder Dry — 2K Color"
+          }
+        }
+      }
+    },
+    "rockHeight": {
+      "sourceId": "poly-haven.rock-boulder-dry-disp-2k-jpg",
+      "license": "CC0-1.0",
+      "asset": {
+        "schemaVersion": 1,
+        "kind": "texture",
+        "mediaType": "image/jpeg",
+        "sha256": "e8ef6d94411f6b8396425426c08d9848feb0c81ac29c4a6acae28342786f17a1",
+        "byteLength": 785931,
+        "metadata": {
+          "catalog": {
+            "id": "poly-haven.rock-boulder-dry-disp-2k-jpg",
+            "license": {
+              "evidenceUrl": "https://polyhaven.com/a/rock_boulder_dry",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {
+              "purpose": "Rock height (bump) baked into the Greyhaven nature rocks' normal maps (asset-tooling#451)",
+              "resolution": "2K"
+            },
+            "provider": "poly-haven",
+            "source": {
+              "byteLength": 785931,
+              "path": "rock_boulder_dry_disp_2k.jpg",
+              "revision": "2k-jpg-disp",
+              "sha256": "e8ef6d94411f6b8396425426c08d9848feb0c81ac29c4a6acae28342786f17a1",
+              "upstreamId": "rock_boulder_dry",
+              "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rock_boulder_dry/rock_boulder_dry_disp_2k.jpg"
+            },
+            "tags": [
+              "greyhaven-nature",
+              "rock",
+              "texture"
+            ],
+            "title": "Rock Boulder Dry — 2K Displacement"
+          }
+        }
+      }
+    },
+    "mossColour": {
+      "sourceId": "poly-haven.mossy-rock-diff-2k-jpg",
+      "license": "CC0-1.0",
+      "asset": {
+        "schemaVersion": 1,
+        "kind": "texture",
+        "mediaType": "image/jpeg",
+        "sha256": "98ecbd1d19953433f5909b79958992b1da2b45addbee772d1d4c27287f368499",
+        "byteLength": 4535360,
+        "metadata": {
+          "catalog": {
+            "id": "poly-haven.mossy-rock-diff-2k-jpg",
+            "license": {
+              "evidenceUrl": "https://polyhaven.com/a/mossy_rock",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {
+              "purpose": "Moss and lichen colour on the Greyhaven nature rocks' tops (asset-tooling#451)",
+              "resolution": "2K"
+            },
+            "provider": "poly-haven",
+            "source": {
+              "byteLength": 4535360,
+              "path": "mossy_rock_diff_2k.jpg",
+              "revision": "2k-jpg-diff",
+              "sha256": "98ecbd1d19953433f5909b79958992b1da2b45addbee772d1d4c27287f368499",
+              "upstreamId": "mossy_rock",
+              "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/mossy_rock/mossy_rock_diff_2k.jpg"
+            },
+            "tags": [
+              "greyhaven-nature",
+              "moss",
+              "rock",
+              "texture"
+            ],
+            "title": "Mossy Rock — 2K Color"
+          }
+        }
+      }
+    },
+    "groundColour": {
+      "sourceId": "poly-haven.forrest-ground-01-diff-2k-jpg",
+      "license": "CC0-1.0",
+      "asset": {
+        "schemaVersion": 1,
+        "kind": "texture",
+        "mediaType": "image/jpeg",
+        "sha256": "e4d557ff61a0b42712a58e8a2e91c6010738977d4e172b7af47abd7d406ae735",
+        "byteLength": 3077552,
+        "metadata": {
+          "catalog": {
+            "id": "poly-haven.forrest-ground-01-diff-2k-jpg",
+            "license": {
+              "evidenceUrl": "https://polyhaven.com/a/forrest_ground_01",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {
+              "author": "Rob Tuytel",
+              "purpose": "Greyhaven terrain 'grass' ground layer colour (RGB of the base-colour texture) (mmorpg#525)",
+              "resolution": "2K"
+            },
+            "provider": "poly-haven",
+            "source": {
+              "byteLength": 3077552,
+              "path": "forrest_ground_01_diff_2k.jpg",
+              "revision": "2k-jpg-diff",
+              "sha256": "e4d557ff61a0b42712a58e8a2e91c6010738977d4e172b7af47abd7d406ae735",
+              "upstreamId": "forrest_ground_01",
+              "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forrest_ground_01/forrest_ground_01_diff_2k.jpg"
+            },
+            "tags": [
+              "greyhaven-terrain",
+              "ground",
+              "texture"
+            ],
+            "title": "Forest Ground 01 — 2K Color"
+          }
+        }
+      }
+    }
+  }
+}

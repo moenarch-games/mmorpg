@@ -1,6 +1,6 @@
 {
 "generator":"content/greyhaven/authoring/collision.py","generated":"outpost-buildings",
-"sources":{"outpost-descriptor":{"bundle":"34bdfcc2c49a88db04ff5a786be5bbedeaa8c7264fdd8dea16dc6f6d9fdbb881","descriptor":"a53d67ac200d4f3fc8c4a60fe120acb3807a1090ba4cca930428bca7bdc7f216"}},
+"sources":{"outpost-descriptor":{"bundle":"2e5f66823fc080b14d059f76b315738b5d3bd68b5b53185fa02aec38f0638f09","descriptor":"c2dbdad3d886aecf5149d66b60b1c65b29023dda1edc42c626b3aec00cc81e8b"}},
 "templates":{
 "farmhouse":{"half":[400,350],"parts":[
 {"module":"wall-window-1","part":"body","vertices":[[-400,0,318],[-400,0,350],[-400,360,318],[-400,360,350],[-200,0,318],[-200,0,350],[-200,360,318],[-200,360,350]],"triangles":[[0,2,6],[0,6,4],[1,5,7],[1,7,3],[0,4,5],[0,5,1],[2,3,7],[2,7,6],[0,1,3],[0,3,2],[4,6,7],[4,7,5]]},

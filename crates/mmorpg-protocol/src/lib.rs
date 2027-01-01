@@ -22,6 +22,7 @@ mod layout;
 mod loot;
 pub mod party;
 mod projection;
+mod pursuits;
 mod quest;
 mod raid;
 mod records;
@@ -30,6 +31,7 @@ mod rewards;
 mod sheet;
 mod training;
 mod transfer;
+mod trims;
 mod upgrade;
 mod wire;
 

@@ -773,7 +773,7 @@ pub(crate) fn read_pose(
     Ok(pose)
 }
 
-/// The viewer's weapon, chain, equipped shield, held placement, charge and opening.
+/// The viewer's weapon, chain, equipped shield, held placement, whether it reads the aim, charge and opening.
 pub(crate) fn encode_fight_bar(
     payload: &mut Vec<u8>,
     bar: mmorpg_core::FightBar,
@@ -781,8 +781,12 @@ pub(crate) fn encode_fight_bar(
     bar.arms()
         .ok_or_else(|| ProtocolError::new("invalid fight bar"))?;
     payload.push(bar.weapon.map_or(0, |index| index + 1));
-    payload
-        .push(bar.chain | (u8::from(bar.shield) << 2) | (bar.ring.map_or(0, |slot| slot + 1) << 3));
+    payload.push(
+        bar.chain
+            | (u8::from(bar.shield) << 2)
+            | (bar.ring.map_or(0, |slot| slot + 1) << 3)
+            | (u8::from(bar.aiming) << 6),
+    );
     payload.extend_from_slice(&bar.charge.to_be_bytes());
     payload.extend_from_slice(&bar.opening.to_be_bytes());
     Ok(())
@@ -794,11 +798,15 @@ pub(crate) fn read_fight_bar(
 ) -> Result<mmorpg_core::FightBar, ProtocolError> {
     let weapon = read_u8(payload, offset)?.checked_sub(1);
     let bits = read_u8(payload, offset)?;
+    if bits >> 7 != 0 {
+        return Err(ProtocolError::new("invalid fight bar"));
+    }
     let bar = mmorpg_core::FightBar {
         weapon,
         chain: bits & 3,
         shield: bits & 4 != 0,
-        ring: (bits >> 3).checked_sub(1),
+        ring: ((bits >> 3) & 7).checked_sub(1),
+        aiming: bits & 64 != 0,
         charge: u16::from_be_bytes(take(payload, offset)?),
         opening: u16::from_be_bytes(take(payload, offset)?),
     };
@@ -2094,6 +2102,8 @@ pub(crate) mod tests {
                 yaw: 1_023,
                 rise: -31,
             },
+            // Two that struck each other at once (#1912).
+            ZoneEvent::MutualImpact { source, target },
         ];
         view
     }
@@ -2452,6 +2462,7 @@ pub(crate) mod tests {
             charge: 0,
             opening: 0,
             ring: None,
+            aiming: true,
         });
         snapshot.entities[1].position = snapshot.entities[0].position;
         let bytes = encode_snapshot(&snapshot).unwrap();

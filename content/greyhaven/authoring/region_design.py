@@ -2,17 +2,19 @@
 # requires-python = ">=3.11"
 # dependencies = ["numpy>=2", "pillow>=10.1"]
 # ///
-"""Greyhaven region terrain from its design (#816).
+"""A terrain zone's macro terrain from its design (#816, #2082).
 
-    uv run content/greyhaven/authoring/region_design.py            # write terrain.json and previews
-    uv run content/greyhaven/authoring/region_design.py --check    # fail when terrain.json is stale
+    uv run content/greyhaven/authoring/region_design.py                  # Greyhaven: terrain.json and previews
+    uv run content/greyhaven/authoring/region_design.py --zone isendale  # any zone under content/<zone>/
+    uv run content/greyhaven/authoring/region_design.py --check          # fail when terrain.json is stale
 
-Reads the atlas base terrain and outline from content/greyhaven/region.json and the hand-authored
-design from content/greyhaven/design.json (height controls, roughness, lakes and rivers), and writes
-the macro terrain the zone samples beyond its hand-authored core to content/greyhaven/terrain.json:
-heights in units (cm) on a 16 m grid. The zone carves the river channels, grades the roads and
-levels the pads under structures itself, at its own 4 m grid. Previews go to
-artifacts/greyhaven-region/.
+Reads the atlas base terrain and outline from content/<zone>/region.json and the hand-authored
+design from content/<zone>/design.json (height controls, roughness, lakes and rivers), and writes
+the macro terrain the zone samples beyond any hand-authored core to content/<zone>/terrain.json:
+heights in units (cm) on a 16 m grid. A design river or road with `atlas` instead of `points`
+takes its line from the region's atlas lines (`atlas.py zone-export` with `exportLines`,
+`resolve_lines`). The zone carves the river channels, grades the roads and levels the pads under
+structures itself, at its own 4 m grid. Previews go to artifacts/<zone>-region/.
 """
 
 from __future__ import annotations
@@ -30,14 +32,35 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "content" / "world" / "authoring"))
 # These shape terrain.json: after a change to them run this script's --check.
 from atlas import blur, polyline_projection as polyline_distance, smoothstep  # noqa: E402
+from channel import lake_norm  # noqa: E402
 
-GREYHAVEN = REPO / "content" / "greyhaven"
-OUT = REPO / "artifacts" / "greyhaven-region"
+# Greyhaven's noise seed; another zone names its own as design.json's `seed`.
 SEED = 0x4752_4559
 
 
-def load(name: str):
-    return json.loads((GREYHAVEN / name).read_text())
+def zone_dir(zone: str) -> Path:
+    return REPO / "content" / zone
+
+
+def load(name: str, zone: str = "greyhaven"):
+    return json.loads((zone_dir(zone) / name).read_text())
+
+
+def resolve_lines(design, region):
+    """`design` with each river and road that names an `atlas` line given that line's points
+    (metres) from the region's exported atlas lines; the shaping values stay the design's."""
+    lines = {line["id"]: line for kind in ("rivers", "roads") for line in region.get(kind, [])}
+    out = dict(design)
+    for kind in ("rivers", "roads"):
+        resolved = []
+        for entry in design.get(kind, []):
+            if "atlas" in entry:
+                if entry["atlas"] not in lines:
+                    sys.exit(f"design {kind[:-1]} {entry['name']!r}: region.json has no atlas line {entry['atlas']!r}")
+                entry = dict(entry, points=[[x / 100, z / 100] for x, z in lines[entry["atlas"]]["points"]])
+            resolved.append(entry)
+        out[kind] = resolved
+    return out
 
 
 def grid(design):
@@ -130,9 +153,10 @@ def carve_rivers(H, X, Z, design, step):
 
 
 def basin_lakes(H, X, Z, design):
+    """Each lake's bowl below its surface inside its shore (the ellipse, or its irregular `shore`
+    inside it, #2102), the ground just above the surface at the shore and rising beyond it."""
     for lake in design["lakes"]:
-        (cx, cz), (rx, rz) = lake["centre"], lake["radii"]
-        e = np.hypot((X - cx) / rx, (Z - cz) / rz)
+        e, _, _ = lake_norm(lake["centre"], lake["radii"], lake.get("shore"), X, Z)
         bowl = lake["surface"] - lake["depth"] * np.clip(1 - e, 0, 1) ** 0.7
         shore = lake["surface"] + 0.4 + np.maximum(e - 1, 0) * 25
         shaped = np.where(e <= 1, bowl, np.minimum(H, shore))
@@ -170,21 +194,23 @@ def shape_landforms(H, X, Z, design, step):
     return H + rise * weight
 
 
-def build():
-    design, region = load("design.json"), load("region.json")
+def build(zone: str = "greyhaven"):
+    region = load("region.json", zone)
+    design = resolve_lines(load("design.json", zone), region)
+    seed = design.get("seed", SEED)
     X, Z = grid(design)
     step = design["grid"]["step"]
     base = atlas_base(region, X, Z)
     target, cover = blend(design["controls"], X, Z, "height")
     H = base * (1 - cover) + target * cover
     amplitude, _ = blend(design["roughness"], X, Z, "amplitude")
-    hills = fbm(X, Z, 420, 4, SEED)
-    ridges = 1 - np.abs(fbm(X, Z, 260, 3, SEED + 101))
+    hills = fbm(X, Z, 420, 4, seed)
+    ridges = 1 - np.abs(fbm(X, Z, 260, 3, seed + 101))
     # Rolling ground at walking scale: knolls and dips over about 110 m.
-    knolls = fbm(X, Z, 110, 3, SEED + 211)
+    knolls = fbm(X, Z, 110, 3, seed + 211)
     H = H + amplitude * (0.75 * hills + 0.5 * (ridges - 0.5) + 0.6 * knolls)
     # The mountains grow craggier with height: ridged spurs and gullies above 80 m.
-    crags = 1 - np.abs(fbm(X, Z, 150, 4, SEED + 307))
+    crags = 1 - np.abs(fbm(X, Z, 150, 4, seed + 307))
     H = H + np.clip((H - 80) / 220, 0, 1) * 34 * (crags - 0.45)
     H = blur(H, 2)
     H = carve_rivers(H, X, Z, design, step)
@@ -195,12 +221,15 @@ def build():
 
 def terrain_doc(design, H):
     g = design["grid"]
+    reference = design.get("heightReference", "the Vale's floor")
+    # sim-foundation's terrain range (MAX_TERRAIN_HEIGHT_UNITS): ±1 km of the reference
+    heights = np.clip(np.rint(H * 100), -100_000, 100_000).astype(int)
     return {"version": 1,
             "note": "Generated by content/greyhaven/authoring/region_design.py from design.json and region.json; do not edit. "
-                    "Heights in units (cm) relative to the Vale's floor on the grid below (units).",
+                    f"Heights in units (cm) relative to {reference} on the grid below (units).",
             "origin": [g["origin"][0] * 100, g["origin"][1] * 100], "step": g["step"] * 100,
             "columns": g["columns"], "rows": g["rows"],
-            "heights": np.rint(H * 100).astype(int).tolist()}
+            "heights": heights.tolist()}
 
 
 def text(doc) -> str:
@@ -228,14 +257,23 @@ def preview(design, region, X, Z, H, path):
 
     for lake in design["lakes"]:
         (cx, cz), (rx, rz) = lake["centre"], lake["radii"]
-        dr.ellipse([px(cx - rx, cz - rz), px(cx + rx, cz + rz)], fill=(70, 120, 170))
+        # Its shore: the ellipse, or the irregular shore inside it (#2102).
+        a = np.linspace(0, math.tau, 360, endpoint=False)
+        e, ray, _ = lake_norm((cx, cz), (rx, rz), lake.get("shore"), cx + np.cos(a) * rx, cz + np.sin(a) * rz)
+        r = np.hypot(np.cos(a) * rx, np.sin(a) * rz) / e
+        dr.polygon([px(cx + np.cos(t) * k, cz + np.sin(t) * k) for t, k in zip(a, r)], fill=(70, 120, 170))
     for river in design["rivers"]:
         dr.line([px(*p) for p in river["points"]], fill=(70, 120, 190), width=max(2, int(river["width"] / step * S)))
     for road in design.get("roads", []):
         dr.line([px(*p) for p in road["points"]], fill=(160, 120, 80), width=3)
+    for forest in design.get("forests", []):
+        ring = [px(*p) for p in forest["polygon"]]
+        dr.line(ring + ring[:1], fill=(30, 80, 40), width=2)
     outline = [(x / 100, z / 100) for x, z in region["outline"]]
     dr.line([px(*p) for p in outline + outline[:1]], fill=(220, 60, 50), width=3)
-    dr.rectangle([px(-208, -208), px(208, 208)], outline=(255, 230, 120), width=2)
+    # Greyhaven's hand-authored Vale; a zone without a core has no `heart`.
+    if design.get("heart"):
+        dr.rectangle([px(-208, -208), px(208, 208)], outline=(255, 230, 120), width=2)
     for c in design["controls"]:
         cx, cy = px(*c["at"])
         dr.text((cx + 3, cy - 6), f"{c['height']}", fill=(255, 255, 255))
@@ -244,21 +282,24 @@ def preview(design, region, X, Z, H, path):
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--zone", default="greyhaven", help="the zone's directory under content/ (default greyhaven)")
     p.add_argument("--check", action="store_true", help="fail when terrain.json is out of date")
     args = p.parse_args()
-    design, region, X, Z, H = build()
+    design, region, X, Z, H = build(args.zone)
     out = text(terrain_doc(design, H))
-    path = GREYHAVEN / "terrain.json"
+    path = zone_dir(args.zone) / "terrain.json"
+    command = "content/greyhaven/authoring/region_design.py" + ("" if args.zone == "greyhaven" else f" --zone {args.zone}")
     if args.check:
         if not path.exists() or path.read_text() != out:
-            print("terrain.json is out of date: run content/greyhaven/authoring/region_design.py")
+            print(f"{path.relative_to(REPO)} is out of date: run {command}")
             return 1
-        print("terrain.json is up to date")
+        print(f"{path.relative_to(REPO)} is up to date")
         return 0
     path.write_text(out)
-    OUT.mkdir(parents=True, exist_ok=True)
-    preview(design, region, X, Z, H, OUT / "design.png")
-    print(f"wrote {path} ({H.shape[1]} × {H.shape[0]}, {H.min():.0f}..{H.max():.0f} m) and {OUT / 'design.png'}")
+    previews = REPO / "artifacts" / f"{args.zone}-region"
+    previews.mkdir(parents=True, exist_ok=True)
+    preview(design, region, X, Z, H, previews / "design.png")
+    print(f"wrote {path} ({H.shape[1]} × {H.shape[0]}, {H.min():.0f}..{H.max():.0f} m) and {previews / 'design.png'}")
     return 0
 
 

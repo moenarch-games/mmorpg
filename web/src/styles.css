@@ -1262,7 +1262,7 @@ kbd {
 .fresh-fight-charge b { display: block; height: 100%; background: rgb(255 246 219 / 85%); }
 .fresh-fight-charge[data-tier="1"] b { background: rgb(255 208 122); }
 .fresh-fight-charge[data-tier="2"] b { background: rgb(255 150 70); }
-.fresh-fight-pick, .fresh-fight-ring {
+.fresh-fight-pick {
   position: fixed;
   z-index: 2;
   transform: translate(-50%, -50%);
@@ -1274,9 +1274,4 @@ kbd {
   height: 34px;
   border: 2px solid rgb(255 196 92 / 90%);
   box-shadow: 0 0 0 1px rgb(0 0 0 / 70%);
-}
-.fresh-fight-ring {
-  border: 2px solid rgb(255 246 219 / 90%);
-  background: rgb(255 178 74 / 18%);
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 60%);
 }

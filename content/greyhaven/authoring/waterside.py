@@ -22,6 +22,7 @@ Deterministic: numpy over the fixture's own geometry; variation comes from name 
 
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import json
 import math
@@ -122,6 +123,30 @@ def water(doc: dict, name: str) -> dict:
     if not found:
         raise ValueError(f"waterside: no water {name}")
     return found[0]
+
+
+def expand_channels(doc: dict, channels: list[dict]) -> list[dict]:
+    """The spec's channels, a channel naming `reaches` (a pattern such as `"Hagwater *"`: a
+    designed river's volumes, one per reach at its own level, #2088) standing for one channel per
+    matching water, in the fixture's order, each marked with the pattern as its `group`."""
+    out = []
+    for channel in channels:
+        pattern = channel.get("reaches")
+        if pattern is None:
+            out.append(channel)
+            continue
+        # Only channels: a lake whose name the pattern also matches (Isen Tarn for "Isen *") is
+        # not a reach.
+        reaches = [w for w in doc["hydrology"]["waters"]
+                   if "channel" in w and fnmatch.fnmatchcase(w["name"], pattern)]
+        if not reaches:
+            raise ValueError(f"waterside: no water matches {pattern}")
+        # Each reach at its own waterline half width unless the channel names one.
+        out += [{k: v for k, v in channel.items() if k != "reaches"}
+                | {"water": w["name"], "group": pattern,
+                   "halfWidthM": channel.get("halfWidthM", w["channel"]["halfWidth"] / 100)}
+                for w in reaches]
+    return out
 
 
 def course_of(doc: dict, channel: dict) -> Course:
@@ -531,12 +556,28 @@ def shape_block(doc: dict, spec: dict, cell, cells, subdivision: int, surface: n
         r = np.clip(np.rint((zs - w["origin"][1]) / w["step"]).astype(int), 0, w["rows"] - 1)
         ruled = (rules[r, c] & mask) != 0
     report = {"cell": list(cell), "cells": list(cells), "channels": []}
-    for channel in spec["channels"]:
+    channels = expand_channels(doc, spec["channels"])
+    # The reaches of one river (a `group`) are one water at stepped levels. Each shapes only the
+    # ground nearer to it than to the river's other reaches, so a step lies across the channel
+    # where two reaches meet instead of round the lower one's end, and no reach raises a bank
+    # inside another's channel, which would dam the lower one.
+    group_wet: dict[str, np.ndarray] = {}
+    group_nearest: dict[str, np.ndarray] = {}
+    for channel in channels:
+        if "group" in channel:
+            d, _, _ = course_of(doc, channel).nearest(xs, zs)
+            wet = group_wet.setdefault(channel["group"], np.zeros(xs.shape, dtype=bool))
+            wet |= d <= channel["halfWidthM"] * 100
+            nearest = group_nearest.setdefault(channel["group"], np.full(xs.shape, np.inf))
+            np.minimum(nearest, d, out=nearest)
+    for channel in channels:
         channel = with_bed(doc, channel)
         course = course_of(doc, channel)
         d, along, side = course.nearest(xs, zs)
         reach = channel["bank"]["reachM"] * 100
         near = d < reach + 400
+        if "group" in channel:
+            near &= d <= group_nearest[channel["group"]] + 1.0
         if not near.any():
             continue
         lvl = water(doc, channel["water"])["surface"]
@@ -580,6 +621,8 @@ def shape_block(doc: dict, spec: dict, cell, cells, subdivision: int, surface: n
             near &= np.hypot((xs - cx) / (rx + 50), (zs - cz) / (rz + 50)) >= 1
         target = out.copy()
         inside = (d <= half) & near
+        # Inside a sibling reach of the same river no bank rises.
+        siblings = group_wet.get(channel.get("group"), np.zeros(d.shape, dtype=bool))
         # Between walls the bed is exact; elsewhere ground already deeper stays.
         target[inside] = np.where((in_walls | ford_core)[inside], bed[inside], np.minimum(out[inside], bed[inside]))
         past = d - half
@@ -587,7 +630,7 @@ def shape_block(doc: dict, spec: dict, cell, cells, subdivision: int, surface: n
             crest = lvl + bank_cfg["freeboardM"] * 100
             levee = np.where(past <= bank_cfg["crestM"] * 100, crest,
                              crest - (past - bank_cfg["crestM"] * 100) * bank_cfg["outerSlope"])
-            lift = (~inside) & near & (past <= reach) & (out < levee)
+            lift = (~inside) & ~siblings & near & (past <= reach) & (out < levee)
             # A levee never stands more than `maxRaiseM` over the ground: on a cliff edge it stops.
             target[lift] = np.minimum(levee[lift], out[lift] + bank_cfg.get("maxRaiseM", 1.0) * 100)
         else:
@@ -596,7 +639,7 @@ def shape_block(doc: dict, spec: dict, cell, cells, subdivision: int, surface: n
             bank = lvl + np.minimum(bank_cfg["freeboardM"] * 100 + np.clip(past, 0, None) * bank_cfg["rise"],
                                     bank_cfg["topM"] * 100)
             bank = np.minimum(bank, out + bank_cfg["maxRaiseM"] * 100)
-            lift = (~inside) & near & (past <= reach) & (out < bank)
+            lift = (~inside) & ~siblings & near & (past <= reach) & (out < bank)
             target[lift] = bank[lift]
         if walled:
             wall_t = WALL_T + 10

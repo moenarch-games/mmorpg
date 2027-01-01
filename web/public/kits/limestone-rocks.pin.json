@@ -1,0 +1,6 @@
+{
+  "release": "limestone-rocks",
+  "tarUrl": "https://github.com/moenarch-games/kit-nature/releases/download/limestone-rocks-v2/limestone-rocks.kit.tar",
+  "tarSha256": "85a08c46dab2d4265c885cadf218204e1f44c18b8822667d741ea6862db4ff2a",
+  "into": "web/public/scenery/limestone-rocks.kit"
+}

@@ -2,11 +2,11 @@
 //!
 //! An effect starts from a projection event (or from the viewer's own cast, aura or guard
 //! state), lives for a fixed time or while its cast, aura or guard lasts, and expires on its own.
-//! Nothing here feeds back into the zone.
-use super::{
-    kit::*,
-    kit_effects::{Instance, KitEffects},
-};
+//! [`Effects::paint`] draws them (`effects/paint.rs`); what happens once is
+//! [`super::spell_fx`]'s. Nothing here feeds back into the zone.
+mod paint;
+
+use super::{kit::*, spell_fx::Area};
 use crate::{Draw, colour::rgb, geometry::V};
 use mmorpg_core::{
     AbilityEffect, AbilityId, AbilityUser, AuraKind, CreatureAttack, CreatureFamily, EntityRef,
@@ -14,18 +14,17 @@ use mmorpg_core::{
 };
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
-    f64::consts::{PI, TAU},
+    f64::consts::TAU,
 };
 
 #[derive(Clone, Copy, PartialEq)]
 enum Visual {
-    Projectile,
-    Ring,
+    /// A glob or a hook the zone resolves without a projectile of its own.
+    Thrown,
+    /// The viewer's absorb ward.
     Bubble,
     Shards,
     Swing,
-    /// Frost Breath (#292): a spray fanning out along the caster's facing.
-    Cone,
     /// Lightning Beam (#292): held along the caster's facing while it channels.
     Beam,
     /// Chain Lightning (#292): arcs from the caster through each victim in turn.
@@ -55,9 +54,6 @@ enum Visual {
     /// A beast whose charge or heavy attack missed the viewer stands winded (#1770): stars
     /// circle its head while the zone's punish window lasts.
     Winded,
-    Impact {
-        critical: bool,
-    },
     Sweep {
         aim: StrikeAim,
         hit: bool,
@@ -162,45 +158,15 @@ impl Footprint {
         }
     }
 
-    /// Points along its edge, about every `step` metres, for a source standing at `feet` facing
-    /// `yaw`, each with the yaw of the edge there; at `scale` of its size.
-    fn edge(self, feet: V, yaw: f64, scale: f64, step: f64) -> Vec<(V, f64)> {
-        let at = |a: f64, d: f64| [feet[0] + a.sin() * d, feet[1], feet[2] + a.cos() * d];
-        let arc = |from: f64, to: f64, d: f64| {
-            #[expect(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "a footprint's edge is a few dozen steps"
-            )]
-            let n = ((to - from) * d / step).ceil().max(1.) as usize;
-            (0..=n)
-                .map(|i| {
-                    let a = from + (to - from) * i as f64 / n as f64;
-                    (at(a, d), a + PI / 2.)
-                })
-                .collect::<Vec<_>>()
-        };
+    /// The ground it strikes for a caster facing `yaw`.
+    fn area(self, yaw: f64) -> Area {
         match self {
-            Self::Ring { radius } => {
-                let mut points = arc(0., TAU, radius * scale);
-                points.pop();
-                points
-            }
-            Self::Arc { range, half_angle } => {
-                let reach = range * scale;
-                let mut points = arc(yaw - half_angle, yaw + half_angle, reach);
-                // Its two straight sides, from the caster out to the arc.
-                for side in [yaw - half_angle, yaw + half_angle] {
-                    #[expect(
-                        clippy::cast_possible_truncation,
-                        clippy::cast_sign_loss,
-                        reason = "a footprint's side is a few steps"
-                    )]
-                    let n = (reach / step).ceil().max(1.) as usize;
-                    points.extend((1..n).map(|i| (at(side, reach * i as f64 / n as f64), side)));
-                }
-                points
-            }
+            Self::Ring { radius } => Area::Ring { radius },
+            Self::Arc { range, half_angle } => Area::Arc {
+                yaw,
+                range,
+                half_angle,
+            },
         }
     }
 }
@@ -225,9 +191,11 @@ struct Effect {
     start: f64,
     /// Seconds a timed effect lives; `None` while it follows a cast, aura or guard.
     duration: Option<f64>,
+    /// Its age when it was drawn last; `None` before its first frame.
+    seen: Option<f64>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Anchor {
     pub feet: V,
     pub centre: f64,
@@ -242,10 +210,14 @@ pub struct Anchor {
 
 impl Anchor {
     /// Where a beam, drain or chain leaves or reaches the caster: its spell's channel point,
-    /// or else its chest.
-    fn spell(&self) -> V {
-        self.channel
-            .unwrap_or([self.feet[0], self.centre + 0.3, self.feet[2]])
+    /// or else before its chest.
+    #[must_use]
+    pub fn spell(&self) -> V {
+        self.channel.unwrap_or([
+            self.feet[0] + self.yaw.sin() * 0.45,
+            self.centre + 0.35,
+            self.feet[2] + self.yaw.cos() * 0.45,
+        ])
     }
 }
 
@@ -308,33 +280,13 @@ const BLOCK_SECONDS: f64 = 0.45;
 /// A timed landing strike's dust burst (#928).
 const REWARD_BURST_SECONDS: f64 = 0.45;
 const DANGER_BURST_SECONDS: f64 = 0.35;
-/// The beam's reach and the cone's, metres (the zone's 20 m and 8 m).
-const BEAM_METRES: f64 = 20.;
-const CONE_METRES: f64 = 8.;
-const CONE_HALF_ANGLE: f64 = PI / 6.;
-/// Vines rise this long (#934). Every condition plays its end this long once the zone lifts
-/// it, early or on time (#956), the length of the root and freeze art's end clips, and wanes to
-/// this fraction of its strength over the aura's life.
-const ROOTS_GROW_SECONDS: f64 = 0.5;
+/// Every condition plays its end this long once the zone lifts it, early or on time (#956), the
+/// length of the root and freeze art's end clips.
 const CONDITION_END_SECONDS: f64 = 0.35;
-const CONDITION_WANE: f64 = 0.45;
-/// Corruption's shadow violet and dark core; poison's green and its sickly pool.
-const CORRUPTION_COLOUR: u32 = 0x8a4dff;
-const CORRUPTION_CORE: u32 = 0x2a1238;
-const POISON_COLOUR: u32 = 0x8fe05a;
-const POISON_POOL: u32 = 0x5f8a2a;
-const ROOTS_COLOUR: u32 = 0x6b8a3a;
-const FROST_COLOUR: u32 = 0x8fd8ff;
 /// A quarry mark outlasts the minions' last swing at it by this long; a minion's threat
 /// pulse its last hit (#934).
 const QUARRY_SECONDS: f64 = 3.;
 const THREATENED_SECONDS: f64 = 1.;
-/// Call Companion's leaf green marks the quarry; a hit minion pulses red.
-const QUARRY_COLOUR: u32 = 0x7fc46a;
-const THREATENED_COLOUR: u32 = 0xe0483a;
-/// The zone's guard coverage is centred 30° toward the shield (left) side of the facing.
-const GUARD_SIDE: f64 = PI / 6.;
-
 #[derive(Default)]
 pub struct Effects {
     effects: Vec<Effect>,
@@ -353,8 +305,19 @@ pub struct Effects {
     provisional_contact: Option<u64>,
     /// ID and source of the basic trail that accompanied a provisional clip.
     provisional_slash: Option<(u64, EntityRef)>,
+    /// Each foe's heavy blow winding up (#1916): its ring's middle and radius, and how far.
+    rings: BTreeMap<EntityRef, FoeRing>,
     /// Until when each unit's timed swing (#679) draws its own trail.
     timed: BTreeMap<EntityRef, f64>,
+}
+
+/// A heavy blow's ring on the ground while it winds up (#1916), metres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FoeRing {
+    pub centre: V,
+    pub radius: f64,
+    /// How far the blow has wound up, 0 to 1.
+    pub fill: f64,
 }
 
 /// A landed blow's contact kept on its target (#1817).
@@ -383,84 +346,48 @@ const fn part_colour(part: mmorpg_core::hurt::BodyPart) -> u32 {
     }
 }
 
-/// Whether each ability is cast or performed with the body, its visual and accent colour.
-fn presentation(id: u32) -> (bool, Option<Visual>, u32) {
+/// Whether each ability is cast or performed with the body, and the visual this module draws of
+/// it: what flies, bursts or rises once is [`super::spell_fx`]'s.
+fn presentation(id: u32) -> (bool, Option<Visual>) {
     match id {
-        1 => (true, Some(Visual::Swing), 0xe0a15c),
-        2 => (true, None, 0x9fb4c8),
-        3 => (false, None, 0x7fd08a),
-        4 => (true, Some(Visual::Swing), 0xd9a066),
-        // The zone's own arrows fly for the shots (#286).
-        5 => (true, None, 0xc9b36a),
-        6 => (true, None, 0x7fc05a),
-        7 => (true, None, 0xb0a58c),
-        8 => (false, None, 0xf2c14e),
-        9 => (true, Some(Visual::Projectile), 0xff8a3d),
-        10 => (true, Some(Visual::Ring), 0x8fd8ff),
-        11 => (true, Some(Visual::Bubble), 0xb69cff),
-        12 => (true, Some(Visual::Shards), 0xa8e4ff),
-        13 => (true, Some(Visual::Projectile), 0x7d9a4a),
-        14 => (true, None, 0xe7dcc0),
-        15 => (true, None, 0x8a6a4a),
-        18 => (true, None, 0x8a7a5a),
-        21 => (true, Some(Visual::Cone), 0x9fdcff),
-        22 => (true, Some(Visual::Beam), 0xc8dcff),
-        23 => (true, Some(Visual::Chain), 0xb9a8ff),
-        24 => (true, None, 0xd8452c),
-        // The Necromancer (#301): shadow violet bolts, a green curse and drain, a bone ward.
-        26 => (true, Some(Visual::Projectile), 0x8a4dff),
-        27 => (true, Some(Visual::Projectile), 0x7dff8a),
-        28 => (true, Some(Visual::Drain), 0x6fe07a),
-        29 => (true, Some(Visual::Bubble), 0xe6dfc8),
-        // The Rogue (#302): steel and poison-green dagger swings, a gouge and a rush.
-        30 => (true, Some(Visual::Swing), 0xc4c9cc),
-        31 => (true, Some(Visual::Swing), 0x8fd14f),
-        32 => (true, None, 0xd9b26a),
-        33 => (false, None, 0xf2d24e),
-        // The Cleric (#303): a gold smite and beam, a soft green-gold renew, a white-gold ward.
-        34 => (true, Some(Visual::Projectile), 0xffd65a),
-        35 => (true, None, 0xd8f0a0),
-        36 => (true, Some(Visual::Beam), 0xffe9a0),
-        37 => (true, Some(Visual::Bubble), 0xfff3c8),
-        // The Druid (#304): a green wrath, brown-green roots, a leafy rejuvenation, a bark ward.
-        38 => (true, Some(Visual::Projectile), 0x7fd65a),
-        // Its vines follow the zone's aura (#956), not the cast.
-        39 => (true, None, 0x6b8a3a),
-        40 => (true, None, 0x9ee07a),
-        41 => (true, Some(Visual::Bubble), 0xa07a4a),
-        // The Rogue's throws (#290): the zone's own knives, flasks and bombs fly.
-        42 => (true, None, 0xc4c9cc),
-        43 => (true, None, 0x8fe05a),
-        44 => (true, None, 0xffa23a),
-        // Raise Skeleton (#295): a bone-white raising cast.
-        45 => (true, None, 0xe6dfc8),
-        // Call Companion (#296): a leaf-green calling cast.
-        46 => (true, None, 0x7fc46a),
-        // The movement kit (#294): the Warden's landing ring, the Ranger's hook line and the
-        // Arcanist's blink flash at the place it arrives.
-        51 => (true, Some(Visual::Ring), 0xc98a4a),
-        52 => (true, Some(Visual::Projectile), 0xd8c27a),
-        53 => (true, Some(Visual::Ring), 0xb69cff),
-        _ => (false, None, 0xffffff),
+        1 | 4 | 30 | 31 => (true, Some(Visual::Swing)),
+        3 | 8 | 33 => (false, None),
+        13 | 52 => (true, Some(Visual::Thrown)),
+        11 | 29 | 37 | 41 => (true, Some(Visual::Bubble)),
+        12 => (true, Some(Visual::Shards)),
+        22 | 36 => (true, Some(Visual::Beam)),
+        23 => (true, Some(Visual::Chain)),
+        28 => (true, Some(Visual::Drain)),
+        2
+        | 5..=7
+        | 9
+        | 10
+        | 14
+        | 15
+        | 18
+        | 21
+        | 24
+        | 26
+        | 27
+        | 32
+        | 34
+        | 35
+        | 38..=40
+        | 42..=46
+        | 51
+        | 53 => (true, None),
+        _ => (false, None),
     }
 }
 
-/// Every danger footprint's colour: one warning hue for every special, read beside the fill
-/// and the pulse rather than by colour alone.
-const DANGER_COLOUR: u32 = 0xe8542c;
-/// The wind-up flash's warm white, and the winded stars' pale gold.
-const WINDUP_COLOUR: u32 = 0xfff0c8;
-const WINDED_COLOUR: u32 = 0xf2d24e;
 /// How long a beast's wind-up flash lasts; a strong one longer.
 const WINDUP_SECONDS: f64 = 0.35;
 const STRONG_WINDUP_SECONDS: f64 = 0.6;
 
 fn timed(visual: Visual) -> Option<f64> {
     match visual {
-        Visual::Projectile => Some(0.4),
-        Visual::Ring => Some(0.65),
+        Visual::Thrown => Some(0.4),
         Visual::Swing => Some(0.28),
-        Visual::Cone => Some(0.45),
         Visual::Chain => Some(0.5),
         _ => None,
     }
@@ -504,6 +431,7 @@ impl Effects {
             chain: Vec::new(),
             start: now,
             duration,
+            seen: None,
         });
         // A full list drops its oldest passing effect before any lasting condition (#956).
         if self.effects.len() > MAX_EFFECTS {
@@ -815,7 +743,6 @@ impl Effects {
         s: &ZoneSnapshot,
         now: f64,
         anchors: &BTreeMap<EntityRef, Anchor>,
-        material_contacts: &[Option<EntityRef>],
         family: impl Fn(EntityRef) -> Option<CreatureFamily>,
         matched: [Option<usize>; 2],
     ) {
@@ -826,7 +753,7 @@ impl Effects {
         }
         if self.last_tick != Some(s.tick) {
             self.last_tick = Some(s.tick);
-            self.spawn(s, now, anchors, material_contacts, matched);
+            self.spawn(s, now, anchors, matched);
             self.beasts(s, now, &family);
         }
         self.sync(s, now, anchors);
@@ -837,7 +764,6 @@ impl Effects {
         s: &ZoneSnapshot,
         now: f64,
         anchors: &BTreeMap<EntityRef, Anchor>,
-        material_contacts: &[Option<EntityRef>],
         [matched_start, matched_impact]: [Option<usize>; 2],
     ) {
         let matched = matched_impact.and_then(|index| match s.events.get(index).copied() {
@@ -858,15 +784,6 @@ impl Effects {
             .retain(|e| !gone(&e.source) && e.target.is_none_or(|t| !gone(&t)));
         self.kept.retain(|kept| !gone(&kept.target));
         self.timed.retain(|unit, _| !gone(unit));
-        // Blows whose contact the zone announced (#1817) flash where they landed, not at the chest.
-        let contacted: BTreeSet<(EntityRef, EntityRef)> = s
-            .events
-            .iter()
-            .filter_map(|event| match *event {
-                ZoneEvent::StrikeContact { source, target, .. } => Some((source, target)),
-                _ => None,
-            })
-            .collect();
         for (index, event) in s.events.iter().enumerate() {
             match *event {
                 ZoneEvent::SwingBegan {
@@ -975,7 +892,7 @@ impl Effects {
                     ability,
                 } => {
                     let id = ability.get();
-                    let (_, visual, _) = presentation(id);
+                    let (_, visual) = presentation(id);
                     if self.casts.get(&source).is_some_and(|c| c.ability == id) {
                         self.casts.remove(&source);
                     }
@@ -1067,38 +984,6 @@ impl Effects {
                     if Footprint::of(id).is_some() {
                         self.end_danger(target);
                     }
-                }
-                ZoneEvent::DamageDealt {
-                    source,
-                    target,
-                    amount,
-                    critical,
-                }
-                | ZoneEvent::DamageTaken {
-                    source,
-                    target,
-                    amount,
-                    critical,
-                }
-                | ZoneEvent::DamageObserved {
-                    source,
-                    target,
-                    amount,
-                    critical,
-                } if amount > 0
-                    && !contacted.contains(&(source, target))
-                    && (source != EntityRef::Player(s.viewer_id)
-                        || !material_contacts.contains(&Some(target))) =>
-                {
-                    self.add(
-                        Visual::Impact { critical },
-                        0,
-                        source,
-                        Some(target),
-                        // The flash lasts the combat feel's (#1764).
-                        Some(mmorpg_core::combat_feel().feedback.flash_seconds),
-                        now,
-                    );
                 }
                 // Corruption, poison and roots (#956) hold on the unit the zone reports them
                 // applied to, as long as it says, and end when it lifts them (#933, #934).
@@ -1302,10 +1187,38 @@ impl Effects {
         }
     }
 
-    /// Draws of every live effect at `now`; stable IDs, only transforms change. With `kit`, the
-    /// client draws the strike and spell bundles (#894): beams go there as stretched segments,
-    /// roots and freezes as their hold loop and end (#956), and the hit flashes and Frost Nova's
-    /// ring leave to their pooled effects.
+    /// The foes' heavy blows winding up this frame: each ring's danger, and its landing once a
+    /// wound-up one is gone.
+    pub fn foe_rings(
+        &mut self,
+        stage: &mut super::spell_fx::Stage,
+        rings: BTreeMap<EntityRef, FoeRing>,
+        now: f64,
+    ) {
+        for ring in rings.values() {
+            let site = stage.paint.site(ring.centre);
+            let area = Area::Ring {
+                radius: ring.radius,
+            };
+            stage.danger(site, area, ring.fill, now);
+        }
+        for (foe, ring) in std::mem::replace(&mut self.rings, rings) {
+            if self.rings.contains_key(&foe) || ring.fill < 0.9 || self.dead.contains(&foe) {
+                continue;
+            }
+            let burst = Visual::Danger {
+                footprint: Footprint::Ring {
+                    radius: ring.radius,
+                },
+                burst: true,
+            };
+            self.add(burst, 0, foe, None, Some(DANGER_BURST_SECONDS), now);
+            if let Some(effect) = self.effects.last_mut() {
+                effect.ground = Some(ring.centre);
+            }
+        }
+    }
+
     /// Keeps every landed blow's contact on its target (#1817), or lets them go: the combat
     /// sandbox keeps them so a fight reads afterwards.
     pub fn keep_hits(&mut self, keep: bool) {
@@ -1346,803 +1259,6 @@ impl Effects {
                 });
             }
         }
-    }
-
-    pub fn nodes(
-        &mut self,
-        r: &mut Resources,
-        now: f64,
-        anchors: &BTreeMap<EntityRef, Anchor>,
-        mut kit: Option<&mut Vec<Instance>>,
-    ) -> Vec<Draw> {
-        self.casts
-            .retain(|_, cast| cast.projected || now - cast.start < cast.duration);
-        let casts = &self.casts;
-        self.effects.retain(|e| match e.duration {
-            Some(d) => now - e.start < d,
-            None => {
-                casts.get(&e.source).is_some_and(|c| c.ability == e.ability)
-                    || matches!(e.visual, Visual::Bubble | Visual::Guard { .. })
-            }
-        });
-        let mut out = Vec::new();
-        // The measured slashes' trails (#1802), drawn after the primitives.
-        let mut trails = Vec::new();
-        for e in &self.effects {
-            if kit.is_some()
-                && (matches!(e.visual, Visual::Impact { .. })
-                    || (e.visual == Visual::Ring && e.ability == ids::FROST_NOVA.get()))
-            {
-                continue;
-            }
-            let age = now - e.start;
-            let t = e.duration.map_or(0., |d| (age / d).clamp(0., 1.));
-            let source = anchors.get(&e.source);
-            let target = e.target.and_then(|t| anchors.get(&t));
-            let color = presentation(e.ability).2;
-            let prefix = format!("fx-{}", e.id);
-            let mut add = |suffix: &str,
-                           p: Primitive,
-                           c: u32,
-                           position: V,
-                           q: Q,
-                           opacity: f32,
-                           unlit: bool| {
-                let mut d =
-                    r.primitive(format!("{prefix}-{suffix}"), p, c, Frame { p: position, q });
-                d.material.opacity = opacity;
-                d.material.unlit = unlit;
-                out.push(d);
-            };
-            let lerp = |a: f64, b: f64, t: f64| a + (b - a) * t;
-            match e.visual {
-                Visual::Projectile => {
-                    if let (Some(s), Some(d)) = (source, target) {
-                        let position = |t: f64| {
-                            [
-                                lerp(s.feet[0], d.feet[0], t),
-                                lerp(s.centre, d.centre, t) + (PI * t).sin() * 0.5,
-                                lerp(s.feet[2], d.feet[2], t),
-                            ]
-                        };
-                        add(
-                            "core",
-                            Primitive::Ball(0.2),
-                            color,
-                            position(t),
-                            IQ,
-                            1.,
-                            false,
-                        );
-                        add(
-                            "trail",
-                            Primitive::Ball(0.12),
-                            0xfff2c4,
-                            position((t - 0.12).max(0.)),
-                            IQ,
-                            0.7,
-                            false,
-                        );
-                    }
-                }
-                Visual::Ring => {
-                    if let Some(s) = source {
-                        let radius = (8. * (1. - (1. - t) * (1. - t))).max(0.3);
-                        for i in 0..20 {
-                            let a = f64::from(i) / 20. * TAU;
-                            add(
-                                &format!("ring-{i}"),
-                                Primitive::Box([0.5, 0.14, 0.18]),
-                                color,
-                                [
-                                    s.feet[0] + a.sin() * radius,
-                                    s.feet[1] + 0.2,
-                                    s.feet[2] + a.cos() * radius,
-                                ],
-                                qa(1, a + PI / 2.),
-                                0.8,
-                                false,
-                            );
-                        }
-                    }
-                }
-                Visual::Reward { follow_up } => {
-                    if let Some(s) = source {
-                        // The landing's gold dust spreads and fades; the follow-up's pale ring pulses
-                        // tight around the feet until its window closes.
-                        let (radius, colour, opacity) = if follow_up {
-                            (0.75, 0xd8f0ff, (0.55 + 0.3 * (age * 24.).sin()) as f32)
-                        } else {
-                            (0.4 + 1.4 * t, 0xffd36b, 0.9 * (1. - t) as f32)
-                        };
-                        for i in 0..16 {
-                            let a = f64::from(i) / 16. * TAU;
-                            add(
-                                &format!("reward-{i}"),
-                                Primitive::Box([0.3, 0.05, 0.1]),
-                                colour,
-                                [
-                                    s.feet[0] + a.sin() * radius,
-                                    s.feet[1] + 0.08,
-                                    s.feet[2] + a.cos() * radius,
-                                ],
-                                qa(1, a + PI / 2.),
-                                opacity,
-                                true,
-                            );
-                        }
-                    }
-                }
-                Visual::Danger { footprint, burst } => {
-                    if let Some(s) = source {
-                        // The warning's edge pulses gently while a second edge grows out from
-                        // the caster to meet it as the wind-up runs out (#1770); the burst
-                        // flares and fades at the edge.
-                        let opacity = if burst {
-                            0.9 * (1. - t) as f32
-                        } else {
-                            (0.5 + 0.15 * (age * 6.).sin()) as f32
-                        };
-                        let edge = footprint.edge(s.feet, s.yaw, 1., 0.5);
-                        for (i, (at, yaw)) in edge.into_iter().enumerate() {
-                            add(
-                                &format!("danger-{i}"),
-                                Primitive::Box([0.5, 0.05, 0.14]),
-                                DANGER_COLOUR,
-                                [at[0], at[1] + 0.06, at[2]],
-                                qa(1, yaw),
-                                opacity,
-                                true,
-                            );
-                        }
-                        if !burst {
-                            let fill = footprint.edge(s.feet, s.yaw, t.max(0.05), 0.5);
-                            for (i, (at, yaw)) in fill.into_iter().enumerate() {
-                                add(
-                                    &format!("fill-{i}"),
-                                    Primitive::Box([0.45, 0.04, 0.1]),
-                                    DANGER_COLOUR,
-                                    [at[0], at[1] + 0.05, at[2]],
-                                    qa(1, yaw),
-                                    (0.25 + 0.45 * t) as f32,
-                                    true,
-                                );
-                            }
-                        }
-                    }
-                }
-                Visual::WindUp { strong } => {
-                    if let Some(s) = source {
-                        // A flash on the beast and a ring kicked up at its feet: larger and
-                        // longer for a heavy attack or a charge.
-                        let size = if strong { 1. } else { 0.6 };
-                        let fade = (1. - t) as f32;
-                        add(
-                            "windup-flash",
-                            Primitive::Ball(0.18 * size * (1. + t)),
-                            WINDUP_COLOUR,
-                            [s.feet[0], s.centre + 0.35 * size, s.feet[2]],
-                            IQ,
-                            0.85 * fade,
-                            true,
-                        );
-                        let radius = (0.5 + 0.9 * t) * size;
-                        for i in 0..12 {
-                            let a = f64::from(i) / 12. * TAU;
-                            add(
-                                &format!("windup-{i}"),
-                                Primitive::Box([0.22 * size, 0.04, 0.08]),
-                                WINDUP_COLOUR,
-                                [
-                                    s.feet[0] + a.sin() * radius,
-                                    s.feet[1] + 0.05,
-                                    s.feet[2] + a.cos() * radius,
-                                ],
-                                qa(1, a + PI / 2.),
-                                0.7 * fade,
-                                true,
-                            );
-                        }
-                    }
-                }
-                Visual::Winded => {
-                    if let Some(s) = source {
-                        // Three stars circling over its head while the punish window lasts.
-                        let height = s.centre + (s.centre - s.feet[1]).max(0.3) + 0.25;
-                        for i in 0..3 {
-                            let a = age * 4. + f64::from(i) / 3. * TAU;
-                            add(
-                                &format!("winded-{i}"),
-                                Primitive::Box([0.1, 0.1, 0.1]),
-                                WINDED_COLOUR,
-                                [
-                                    s.feet[0] + a.sin() * 0.35,
-                                    height + 0.05 * (age * 9. + f64::from(i)).sin(),
-                                    s.feet[2] + a.cos() * 0.35,
-                                ],
-                                qa(1, a),
-                                0.9,
-                                true,
-                            );
-                        }
-                    }
-                }
-                Visual::Bubble => {
-                    if let Some(s) = source {
-                        add(
-                            "bubble",
-                            Primitive::Ball(1.25 * (1. + 0.03 * (age * 3.).sin())),
-                            color,
-                            [s.feet[0], s.centre, s.feet[2]],
-                            IQ,
-                            0.28,
-                            false,
-                        );
-                    }
-                }
-                Visual::Shards => {
-                    if let Some(g) = e.ground {
-                        let scatter = |i: f64, salt: f64| {
-                            let v = (i * 127.1 + salt * 311.7).sin() * 43758.5453;
-                            v - v.floor()
-                        };
-                        for i in 0..12 {
-                            let j = f64::from(i);
-                            let a = scatter(j, 1.) * TAU;
-                            let radius = scatter(j, 2.).sqrt() * 6.;
-                            let fall = (age * (0.9 + scatter(j, 3.) * 0.7) + scatter(j, 4.)) % 1.;
-                            add(
-                                &format!("shard-{i}"),
-                                Primitive::Box([0.09, 0.6, 0.09]),
-                                color,
-                                [
-                                    g[0] + a.sin() * radius,
-                                    g[1] + 6.5 - fall * 6.4,
-                                    g[2] + a.cos() * radius,
-                                ],
-                                IQ,
-                                0.85,
-                                false,
-                            );
-                        }
-                    }
-                }
-                Visual::Cone => {
-                    if let Some(s) = source {
-                        let reach = CONE_METRES * (1. - (1. - t) * (1. - t));
-                        for i in 0..7 {
-                            let a =
-                                s.yaw - CONE_HALF_ANGLE + CONE_HALF_ANGLE * 2. * f64::from(i) / 6.;
-                            for k in 0..4 {
-                                let d = reach * (f64::from(k) + 1.) / 4.;
-                                add(
-                                    &format!("cone-{i}-{k}"),
-                                    Primitive::Box([0.22 + d * 0.06, 0.12, 0.22 + d * 0.06]),
-                                    if k == 3 { 0xffffff } else { color },
-                                    [
-                                        s.feet[0] + a.sin() * d,
-                                        s.centre + 0.2 - d * 0.04,
-                                        s.feet[2] + a.cos() * d,
-                                    ],
-                                    qa(1, a),
-                                    (0.85 * (1. - t)) as f32,
-                                    true,
-                                );
-                            }
-                        }
-                    }
-                }
-                Visual::Beam => {
-                    if let Some(s) = source {
-                        // From the staff's head (#612) as far as its farthest victim, or its
-                        // full reach.
-                        let o = s.spell();
-                        let length = e
-                            .chain
-                            .first()
-                            .and_then(|v| anchors.get(v))
-                            .map_or(BEAM_METRES, |v| (v.feet[0] - o[0]).hypot(v.feet[2] - o[2]));
-                        if let Some(kit) = kit.as_deref_mut() {
-                            kit.push(KitEffects::beam(e.id, o, s.yaw, length, rgb(color), now));
-                            continue;
-                        }
-                        let flicker = 0.85 + 0.15 * (age * 40.).sin();
-                        for k in 0..10 {
-                            let d = length * (f64::from(k) + 0.5) / 10.;
-                            add(
-                                &format!("beam-{k}"),
-                                Primitive::Box([
-                                    0.14 * flicker,
-                                    0.14 * flicker,
-                                    length / 10. + 0.05,
-                                ]),
-                                if k % 3 == 0 { 0xffffff } else { color },
-                                [o[0] + s.yaw.sin() * d, o[1], o[2] + s.yaw.cos() * d],
-                                qa(1, s.yaw),
-                                0.9,
-                                true,
-                            );
-                        }
-                    }
-                }
-                Visual::Chain => {
-                    if let Some(s) = source {
-                        let mut from = s.spell();
-                        for (j, victim) in e.chain.iter().enumerate() {
-                            let Some(v) = anchors.get(victim) else {
-                                continue;
-                            };
-                            let to = [v.feet[0], v.centre, v.feet[2]];
-                            let yaw = (to[0] - from[0]).atan2(to[2] - from[2]);
-                            for k in 0..8 {
-                                let u = (f64::from(k) + 0.5) / 8.;
-                                let jitter = ((f64::from(k) * 1.7 + age * 30.).sin()) * 0.25;
-                                add(
-                                    &format!("chain-{j}-{k}"),
-                                    Primitive::Box([0.1, 0.1, 0.5]),
-                                    if k % 2 == 0 { 0xffffff } else { color },
-                                    [
-                                        lerp(from[0], to[0], u) + yaw.cos() * jitter,
-                                        lerp(from[1], to[1], u) + jitter * 0.5,
-                                        lerp(from[2], to[2], u) - yaw.sin() * jitter,
-                                    ],
-                                    qa(1, yaw),
-                                    (0.95 * (1. - t)) as f32,
-                                    true,
-                                );
-                            }
-                            from = to;
-                        }
-                    }
-                }
-                Visual::Condition(condition) => {
-                    if let Some(v) = target {
-                        // Full when applied, it wanes toward the aura's end (#956); its end fades
-                        // or sinks once the zone lifts it.
-                        let held = e.duration.unwrap_or(age).max(0.001);
-                        let end = ((held - age) / CONDITION_END_SECONDS).clamp(0., 1.);
-                        let wane = 1. - (1. - CONDITION_WANE) * (age / held).clamp(0., 1.);
-                        let strength = wane * end;
-                        // The bundle's root or freeze holds its loop, then plays its end: a lift
-                        // leaves exactly its length, up to rounding.
-                        if condition.roots()
-                            && let Some(kit) = kit.as_deref_mut()
-                        {
-                            let left = held - age;
-                            let ended = (left - CONDITION_END_SECONDS < 1e-9)
-                                .then_some((CONDITION_END_SECONDS - left).max(0.));
-                            kit.push(KitEffects::hold(
-                                e.id,
-                                condition == Condition::Frost,
-                                v.feet,
-                                v.yaw,
-                                age,
-                                ended,
-                            ));
-                            continue;
-                        }
-                        match condition {
-                            Condition::Corruption => {
-                                // A dark shroud at the feet; violet and black wisps spiral up off it.
-                                add(
-                                    "shroud",
-                                    Primitive::Box([0.7, 0.02, 0.7]),
-                                    CORRUPTION_CORE,
-                                    [v.feet[0], v.feet[1] + 0.03, v.feet[2]],
-                                    qa(1, PI / 4. + age * 0.4),
-                                    (0.5 * strength) as f32,
-                                    true,
-                                );
-                                for i in 0..4 {
-                                    let j = f64::from(i);
-                                    let rise = (age * 0.6 + j / 4.) % 1.;
-                                    let a = j / 4. * TAU + age * 1.2 + rise * 2.;
-                                    let radius = 0.38 * (1. - 0.5 * rise);
-                                    add(
-                                        &format!("wisp-{i}"),
-                                        Primitive::Ball(0.16 * (1. - 0.6 * rise)),
-                                        if i % 2 == 0 {
-                                            CORRUPTION_COLOUR
-                                        } else {
-                                            CORRUPTION_CORE
-                                        },
-                                        [
-                                            v.feet[0] + a.sin() * radius,
-                                            v.feet[1] + 0.3 + rise * 2.,
-                                            v.feet[2] + a.cos() * radius,
-                                        ],
-                                        IQ,
-                                        (0.85 * strength * (1. - 0.7 * rise)) as f32,
-                                        true,
-                                    );
-                                }
-                            }
-                            Condition::Poison => {
-                                // Green droplets run off the body into a sickly pool at its feet.
-                                add(
-                                    "pool",
-                                    Primitive::Box([0.55, 0.02, 0.55]),
-                                    POISON_POOL,
-                                    [v.feet[0], v.feet[1] + 0.03, v.feet[2]],
-                                    qa(1, PI / 4.),
-                                    (0.6 * strength) as f32,
-                                    true,
-                                );
-                                let top = v.centre + 0.35;
-                                for i in 0..5 {
-                                    let j = f64::from(i);
-                                    let fall = (age * 1.4 + j * 0.37) % 1.;
-                                    let a = j / 5. * TAU + 0.6;
-                                    add(
-                                        &format!("drip-{i}"),
-                                        Primitive::Ball(0.075),
-                                        POISON_COLOUR,
-                                        [
-                                            v.feet[0] + a.sin() * 0.3,
-                                            top - fall * (top - v.feet[1]),
-                                            v.feet[2] + a.cos() * 0.3,
-                                        ],
-                                        IQ,
-                                        (0.9 * strength) as f32,
-                                        true,
-                                    );
-                                }
-                            }
-                            Condition::Roots => {
-                                // Six vines grow out of the ground around the victim's feet and
-                                // coil inward, hold while the root lasts, then sink back as it ends.
-                                let grow = (age / ROOTS_GROW_SECONDS).min(1.) * end;
-                                for i in 0..6 {
-                                    let a = f64::from(i) / 6. * TAU + age * 0.75;
-                                    for k in 0..4 {
-                                        let h = f64::from(k) / 4.;
-                                        if h > grow {
-                                            break;
-                                        }
-                                        let radius = 0.55 - 0.25 * h;
-                                        let turn = a + h * 1.6;
-                                        add(
-                                            &format!("vine-{i}-{k}"),
-                                            Primitive::Box([0.09, 0.32, 0.09]),
-                                            if k == 3 { 0x7fd65a } else { ROOTS_COLOUR },
-                                            [
-                                                v.feet[0] + turn.sin() * radius,
-                                                v.feet[1] + 0.16 + h * 1.1,
-                                                v.feet[2] + turn.cos() * radius,
-                                            ],
-                                            qa(1, turn),
-                                            (0.55 + 0.45 * wane) as f32,
-                                            false,
-                                        );
-                                    }
-                                }
-                            }
-                            Condition::Frost => {
-                                // Seven ice spikes lean out of a frost disc around the victim's
-                                // feet: they snap up, glint while the root holds, thin toward its
-                                // end and sink once it breaks.
-                                let rise = (age * 8.).min(1.) * end;
-                                let opacity = (0.8 * strength.max(0.25 * end)) as f32;
-                                add(
-                                    "frost",
-                                    Primitive::Box([0.62, 0.025, 0.62]),
-                                    0xd8f4ff,
-                                    [v.feet[0], v.feet[1] + 0.03, v.feet[2]],
-                                    qa(1, PI / 4.),
-                                    opacity * 0.8,
-                                    true,
-                                );
-                                for i in 0..7 {
-                                    let a = f64::from(i) / 7. * TAU;
-                                    let height = 0.45 + 0.2 * f64::from(i % 3);
-                                    let glint = 0.5 + 0.5 * (age * 3. + f64::from(i)).sin();
-                                    add(
-                                        &format!("ice-{i}"),
-                                        Primitive::Box([0.08, height, 0.08]),
-                                        if glint > 0.85 { 0xffffff } else { FROST_COLOUR },
-                                        [
-                                            v.feet[0] + a.sin() * 0.42,
-                                            v.feet[1] + height * (rise - 0.5),
-                                            v.feet[2] + a.cos() * 0.42,
-                                        ],
-                                        qm(qa(1, a), qa(0, 0.3)),
-                                        opacity,
-                                        false,
-                                    );
-                                }
-                            }
-                        }
-                    }
-                }
-                Visual::Quarry => {
-                    if let Some(v) = target {
-                        // Four leaf-green fangs round the quarry's feet point in at it and turn
-                        // slowly, fading once the minions' swings stop.
-                        let left = e.duration.unwrap_or(age) - age;
-                        let opacity = (0.85 * (left / 0.5).clamp(0., 1.)) as f32;
-                        for i in 0..4 {
-                            let a = f64::from(i) / 4. * TAU + age * 0.6;
-                            add(
-                                &format!("quarry-{i}"),
-                                Primitive::Box([0.12, 0.05, 0.34]),
-                                QUARRY_COLOUR,
-                                [
-                                    v.feet[0] + a.sin() * 0.85,
-                                    v.feet[1] + 0.07,
-                                    v.feet[2] + a.cos() * 0.85,
-                                ],
-                                qa(1, a),
-                                opacity,
-                                true,
-                            );
-                        }
-                    }
-                }
-                Visual::Threatened => {
-                    if let Some(s) = source {
-                        // A red ring flares tight round the hit minion and fades.
-                        let radius = 0.5 + 0.25 * t;
-                        for i in 0..12 {
-                            let a = f64::from(i) / 12. * TAU;
-                            add(
-                                &format!("threat-{i}"),
-                                Primitive::Box([0.26, 0.05, 0.08]),
-                                THREATENED_COLOUR,
-                                [
-                                    s.feet[0] + a.sin() * radius,
-                                    s.feet[1] + 0.07,
-                                    s.feet[2] + a.cos() * radius,
-                                ],
-                                qa(1, a + PI / 2.),
-                                (0.9 * (1. - t)) as f32,
-                                true,
-                            );
-                        }
-                    }
-                }
-                Visual::Drain => {
-                    if let (Some(s), Some(v)) = (source, target) {
-                        // Motes stream from the victim back into the caster's hands.
-                        let from = [v.feet[0], v.centre, v.feet[2]];
-                        let to = s.spell();
-                        for k in 0..10 {
-                            let u = (f64::from(k) / 10. + age * 0.8) % 1.;
-                            let sway = (u * PI * 3. + age * 6.).sin() * 0.18;
-                            add(
-                                &format!("drain-{k}"),
-                                Primitive::Ball(0.07 + 0.04 * (1. - u)),
-                                if k % 3 == 0 { 0x8a4dff } else { color },
-                                [
-                                    lerp(from[0], to[0], u) + sway,
-                                    lerp(from[1], to[1], u) + (PI * u).sin() * 0.35,
-                                    lerp(from[2], to[2], u) - sway,
-                                ],
-                                IQ,
-                                0.9,
-                                true,
-                            );
-                        }
-                    }
-                }
-                Visual::Swing => {
-                    if let Some(s) = source {
-                        let sweep = PI * 0.9;
-                        for i in 0..6 {
-                            let a = s.yaw + sweep / 2. - sweep * t * (f64::from(6 - i) / 6.);
-                            add(
-                                &format!("arc-{i}"),
-                                Primitive::Box([0.7, 0.06, 0.16]),
-                                if i == 0 { 0xffffff } else { color },
-                                [
-                                    s.feet[0] + a.sin() * 1.5,
-                                    s.centre + 0.25,
-                                    s.feet[2] + a.cos() * 1.5,
-                                ],
-                                qa(1, a + PI / 2.),
-                                0.75,
-                                false,
-                            );
-                        }
-                    }
-                }
-                // Where the blade met the body (#1817): a flash, a bright streak along the cut and
-                // sparks flying on along it.
-                Visual::Contact { landed } => {
-                    if let Some(d) = target {
-                        let point = landed.shown([d.feet[0], d.centre, d.feet[2]]);
-                        let cut = landed.cut();
-                        let along = super::sword::between([0., 0., 1.], cut);
-                        let fade = (1. - t) as f32;
-                        add(
-                            "contact-flash",
-                            Primitive::Ball(0.05 + 0.14 * t),
-                            0xfff4d6,
-                            point,
-                            IQ,
-                            0.95 * fade,
-                            true,
-                        );
-                        add(
-                            "contact-streak",
-                            Primitive::Box([0.02, 0.02, 0.42 * (1. - 0.4 * t)]),
-                            0xffffff,
-                            point,
-                            along,
-                            fade,
-                            true,
-                        );
-                        for i in 0..5 {
-                            let spread = f64::from(i) - 2.;
-                            let reach = 0.08 + 0.5 * t;
-                            add(
-                                &format!("contact-spark-{i}"),
-                                Primitive::Box([0.02, 0.02, 0.1]),
-                                0xffd36b,
-                                [
-                                    point[0] + cut[0] * reach + spread * 0.03,
-                                    point[1] + cut[1] * reach + spread.abs() * 0.02,
-                                    point[2] + cut[2] * reach - spread * 0.03,
-                                ],
-                                along,
-                                0.9 * fade,
-                                true,
-                            );
-                        }
-                    }
-                }
-                Visual::Impact { critical } => {
-                    if let Some(d) = target {
-                        let glow = if critical { 0xffe6a3 } else { 0xffb376 };
-                        let fade = (0.85 * (1. - t)) as f32;
-                        add(
-                            "flash",
-                            Primitive::Ball(0.08 + 0.2 * t),
-                            glow,
-                            [d.feet[0], d.centre, d.feet[2]],
-                            IQ,
-                            fade,
-                            true,
-                        );
-                        for i in 0..6 {
-                            let a = f64::from(i) / 6. * TAU;
-                            let radius = 0.12 + 0.85 * t;
-                            add(
-                                &format!("spark-{i}"),
-                                Primitive::Box([0.06, 0.06, 0.18]),
-                                glow,
-                                [
-                                    d.feet[0] + a.cos() * radius,
-                                    d.centre + a.sin() * radius,
-                                    d.feet[2] + (a * 2.).sin() * radius * 0.3,
-                                ],
-                                qa(1, a),
-                                (0.9 * (1. - t)) as f32,
-                                true,
-                            );
-                        }
-                    }
-                }
-                Visual::Sweep { aim, hit } => {
-                    // A timed swing draws its own trail as its blade passes (#679, #1802); a hit
-                    // marks where it landed from the zone's contact (#1817).
-                    let timed = self
-                        .timed
-                        .get(&e.source)
-                        .is_some_and(|&until| e.start <= until);
-                    if let Some(s) = source.filter(|_| !timed) {
-                        // The measured slash the zone traced for the aim (#1802), at its clip's own
-                        // height: the trail is the sweep is the hit.
-                        let trace = super::sword::striking(aim);
-                        let placed = super::sword::placed(
-                            &trace,
-                            s.feet,
-                            facing(s.yaw),
-                            mmorpg_core::DIRECTED_PITCH,
-                        );
-                        let tint = if hit { 0xffd36b } else { 0x9fb4c8 };
-                        trails.push(slash_draw(
-                            &prefix,
-                            super::sword::ribbon(&placed, 0..usize::MAX),
-                            tint,
-                            (0.6 * (1. - t)) as f32,
-                        ));
-                    }
-                }
-                Visual::Slash {
-                    family,
-                    variant,
-                    contact,
-                    aim,
-                } => {
-                    if let Some(s) = source {
-                        let trace = mmorpg_core::trace::strike_trace(family, variant);
-                        if let Some(trail) = super::sword::trail(
-                            &prefix,
-                            &trace,
-                            (
-                                s.feet,
-                                facing(s.yaw),
-                                aim.unwrap_or_else(|| pitch_units(s.strike_pitch.unwrap_or(0.))),
-                            ),
-                            e.start + contact,
-                            now,
-                            0xe6efff,
-                        ) {
-                            trails.push(trail);
-                        }
-                    }
-                }
-                Visual::Guard { lane, state } => {
-                    if let Some(s) = source {
-                        // The shield covers the front and the shield (left) side: it sits 30° toward it.
-                        let a = s.yaw + GUARD_SIDE;
-                        let (tint, opacity) = match state {
-                            GuardState::Protecting => (0x9cc8ff, 0.55),
-                            GuardState::Broken => (0xff6a4d, 0.25),
-                            GuardState::Suspended => (0x9fb4c8, 0.25),
-                        };
-                        add(
-                            "shield",
-                            Primitive::Box([0.62, 0.5, 0.07]),
-                            tint,
-                            [
-                                s.feet[0] + a.sin() * 0.55,
-                                s.feet[1] + lane_height(lane),
-                                s.feet[2] + a.cos() * 0.55,
-                            ],
-                            qa(1, a),
-                            opacity,
-                            true,
-                        );
-                    }
-                }
-                Visual::Block { lane, broken } => {
-                    if let (Some(s), Some(d)) = (source, target) {
-                        let a = (d.feet[0] - s.feet[0]).atan2(d.feet[2] - s.feet[2]);
-                        // A block flashes and holds; a broken guard flares red and drops away.
-                        let drop = if broken { 0.5 * t * t } else { 0. };
-                        add(
-                            "plate",
-                            Primitive::Box([0.7 + 0.25 * t, 0.55 + 0.2 * t, 0.06]),
-                            if broken { 0xff5a3c } else { 0xe8f3ff },
-                            [
-                                s.feet[0] + a.sin() * 0.7,
-                                s.feet[1] + lane_height(lane) - drop,
-                                s.feet[2] + a.cos() * 0.7,
-                            ],
-                            qa(1, a),
-                            (0.9 * (1. - t)) as f32,
-                            true,
-                        );
-                    }
-                }
-            }
-        }
-        out.extend(trails);
-        // The sandbox keeps every landed blow's contact on its target (#1817): a dot in its struck
-        // part's colour and a short line along the cut.
-        for (index, kept) in self.kept.iter().enumerate() {
-            let Some(d) = anchors.get(&kept.target) else {
-                continue;
-            };
-            let point = kept.landed.shown([d.feet[0], d.centre, d.feet[2]]);
-            let along = super::sword::between([0., 0., 1.], kept.landed.cut());
-            let colour = part_colour(kept.part);
-            for (suffix, shape, q) in [
-                ("dot", Primitive::Ball(0.06), IQ),
-                ("cut", Primitive::Box([0.025, 0.025, 0.36]), along),
-            ] {
-                let mut draw = r.primitive(
-                    format!("fx-hit-{index}-{suffix}"),
-                    shape,
-                    colour,
-                    Frame { p: point, q },
-                );
-                draw.material.unlit = true;
-                out.push(draw);
-            }
-        }
-        out
     }
 }
 
@@ -2186,25 +1302,31 @@ mod tests {
         s
     }
 
-    /// The footprint draws of `effects` at `now`, by kind: the edge's and the fill's.
-    fn footprint(effects: &mut Effects, now: f64) -> (usize, usize) {
+    /// How far the footprint `effects` marks at `now` reaches from the Brute at the origin;
+    /// `None` when it marks none.
+    fn footprint(effects: &mut Effects, now: f64) -> Option<f32> {
+        static SCENERY: LazyLock<mmorpg_scenery::Scenery> =
+            LazyLock::new(mmorpg_scenery::greyhaven_vale_scenery);
+        // High over the vale, so the mark lies flat.
         let anchors = BTreeMap::from([(
             BRUTE,
             Anchor {
-                feet: [0., 0., 0.],
-                centre: 1.,
+                feet: [0., 90., 0.],
+                centre: 91.,
                 yaw: 0.,
                 channel: None,
                 strike_pitch: None,
             },
         )]);
-        let draws = effects.nodes(&mut Resources::default(), now, &anchors, None);
-        let count = |part: &str| draws.iter().filter(|d| d.id.contains(part)).count();
-        (count("-danger-"), count("-fill-"))
+        let mut stage = crate::units::spell_fx::Stage::new(&SCENERY, false);
+        effects.paint(&mut stage, &mut Resources::default(), now, &anchors, None);
+        let (_, mesh, _) = stage.finish();
+        let reach = mesh.positions.iter().map(|p| p[0].hypot(p[2]));
+        reach.max_by(f32::total_cmp)
     }
 
     fn push(effects: &mut Effects, s: &ZoneSnapshot, now: f64) {
-        effects.push(s, now, &BTreeMap::new(), &[], |_| None, [None, None]);
+        effects.push(s, now, &BTreeMap::new(), |_| None, [None, None]);
     }
 
     #[test]
@@ -2225,7 +1347,6 @@ mod tests {
             &projection(11, vec![event]),
             0.25,
             &BTreeMap::new(),
-            &[],
             |_| None,
             [Some(0), None],
         );
@@ -2282,14 +1403,7 @@ mod tests {
                 },
             ],
         );
-        effects.push(
-            &confirmed,
-            0.2,
-            &BTreeMap::new(),
-            &[],
-            |_| None,
-            [None, Some(0)],
-        );
+        effects.push(&confirmed, 0.2, &BTreeMap::new(), |_| None, [None, Some(0)]);
         let contacts: Vec<_> = effects
             .effects
             .iter()
@@ -2360,10 +1474,9 @@ mod tests {
         assert_eq!(Footprint::of(ids::FROST_NOVA.get()), None);
         // The smash's arc lies ahead of its facing, within its reach and half angle.
         let arc = Footprint::of(OVERHEAD_SMASH).unwrap();
-        for (at, _) in arc.edge([0., 0., 0.], 0., 1., 0.5) {
-            let reach = at[0].hypot(at[2]);
-            assert!(reach <= 3.5 + 1e-9 && at[2] >= 0., "{at:?}");
-            assert!(at[0].atan2(at[2]).abs() <= 50_f64.to_radians() + 1e-9);
+        for [x, z] in arc.area(0.).edge([0.; 3], 0.5) {
+            assert!(x.hypot(z) <= 3.5 + 1e-9 && z >= 0., "{x} {z}");
+            assert!(x.atan2(z).abs() <= 50_f64.to_radians() + 1e-9);
         }
     }
 
@@ -2377,12 +1490,13 @@ mod tests {
             ticks: 120,
         };
         push(&mut effects, &projection(10, vec![started]), 0.);
-        let (edge, fill) = footprint(&mut effects, 0.1);
-        assert!(edge > 10 && fill > 0, "{edge} edge, {fill} fill");
+        // Its edge lies at the zone's reach, but for the thin outline outside it.
+        let reach = footprint(&mut effects, 0.1).expect("a wind-up is marked");
+        assert!((3.5..3.65).contains(&reach), "{reach} m");
         // Later projections without events keep it through the wind-up.
         push(&mut effects, &projection(11, vec![]), 1.);
         assert!(
-            footprint(&mut effects, 1.).0 > 0,
+            footprint(&mut effects, 1.).is_some(),
             "held through the wind-up"
         );
         let interrupted = ZoneEvent::Interrupted {
@@ -2393,7 +1507,7 @@ mod tests {
         push(&mut effects, &projection(12, vec![interrupted]), 1.1);
         assert_eq!(
             footprint(&mut effects, 1.1),
-            (0, 0),
+            None,
             "an interrupt takes it away"
         );
     }

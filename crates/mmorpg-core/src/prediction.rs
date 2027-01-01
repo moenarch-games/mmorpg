@@ -125,9 +125,9 @@ impl MovementPredictor {
             player.jump_pending = false;
         });
         self.zone.place_in_interest(EntityRef::Player(PLAYER), x, z);
-        // The projection carries no capsule trim (#1605): the body takes its posture as a
-        // restored zone's does, and the next movement pass tucks a rising body's legs again.
-        self.zone.restore_postures()
+        // The projection carries no capsule trim (#1605): the body takes its posture from what it
+        // does, and the next movement pass tucks a rising body's legs again.
+        self.zone.guess_postures()
     }
 
     /// Applies one movement command (move, rise, jump or roll) the client sent; any other
@@ -233,7 +233,7 @@ impl MovementPredictor {
             origin.y - crate::PLAYER_HALF_EXTENTS_UNITS[1],
             origin.z,
         );
-        let waters = self.zone.content.waters();
+        let waters = self.zone.content.waters_over(x, z);
         if self.zone.player_water_mode(origin) != WaterMode::Dry
             || WaterMode::of_body(waters, [x, y - hy, z], 2 * hy) != WaterMode::Dry
         {

@@ -233,6 +233,8 @@ fn drowning_kills_through_the_normal_death_rules() {
         BREATH_MAX_TICKS,
         "the dead hold no breath clock"
     );
+    // Nor do they still press Descend, which would sink them the next time they swim (#1949).
+    assert_eq!(zone.snapshot().unwrap().players[0].rise, 0);
 }
 
 /// The box test in front of a footprint's exact maths never changes its answer (#1874), over

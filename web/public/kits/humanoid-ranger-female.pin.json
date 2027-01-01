@@ -1,0 +1,6 @@
+{
+  "release": "humanoid-ranger-female",
+  "filesUrl": "https://github.com/moenarch-games/kit-characters/releases/download/humanoid-ranger-female-v13/SHA256SUMS",
+  "filesSha256": "d9eb36a80018d20d30946795a17f10bf3e561a2cfcb2024b8b13e84b5f9fa9b5",
+  "into": "web/public/characters/humanoid.ranger.female"
+}

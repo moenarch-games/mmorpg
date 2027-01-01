@@ -34,6 +34,7 @@ It was ported from the approved demo's rule core and compared against it: poses 
 | Which move begins, its timing, chain, charge, commitment | `sim_fight::Fighter` | swing timer and queue, action graph, combo, stance, guard, directed strikes, cast times, global cooldown |
 | Body pose and hurt volumes | the fighter's skeleton | hurt tracks measured off clips |
 | Where and when a melee blow lands | the weapon line the skeleton sweeps | strike tables, blade traces, `melee.rs` strike resolution, cleave and flank rules |
+| Which blows of a tick land (#1912) | the adapter's exchange (`mmorpg-core/src/fight/exchange.rs`): accepted where found, landed together | landing in player order |
 | Where a shot leaves | the skeleton's weapon | launch points by projectile kind |
 | What is drawn | the dressed figure following the simulation joints and weapon line, with capsules for inspection or while loading (Atlas 5.2.i1692-2) | independently timed attack clips, duplicate held items, clip-driven trails |
 | Damage, death, threat, reward credit, combat log | the zone's damage functions, without dice | shared, one implementation |
@@ -72,7 +73,7 @@ The demo's enemies fight by the same core (Atlas 5.2.i1916). A creature template
 | What a hit costs, threat, death, rewards, the throw | the zone's damage functions without a miss or a critical, its forced movement | shared |
 | What is drawn | the same joint mapping for bandits and brutes, the wolf's capsules, the zone's club and ring | independent creature attack clips and duplicate stick figures |
 
-The adapter ticks a foe's attack in the creature swing step, after the bodies moved, and answers its events; the decision when to begin stays in `combat.rs` beside every other creature's. A foe's state mid-attack is canonical (`FoeState`).
+The adapter ticks a foe's attack in the creature swing step, after the bodies moved, and accepts what it touches. Its blows land with the fighters' at the end of that step (Atlas 5.2.i1912). The decision when to begin stays in `combat.rs` beside every other creature's. A foe's state mid-attack is canonical (`FoeState`).
 
 ### Guards
 

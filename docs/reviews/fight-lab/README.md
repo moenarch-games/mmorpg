@@ -16,8 +16,7 @@ cargo run --release -p mmorpg-scenarios --locked -- fight-lab --fights 100 --thr
 cargo run --release -p mmorpg-scenarios --locked -- fight-lab --fights 400 --threads 6 --mirror --out docs/reviews/fight-lab
 ```
 
-The table's 14,000 fights take a minute and a half to two on six threads (130 to 155 fights a
-second). The same seed gives the same files whatever the thread count; game time only, no clock.
+The table's 22,100 fights take four to five minutes on six threads of a busy machine. The same seed gives the same files whatever the thread count; game time only, no clock.
 Options: `--fights N` (default 20), `--skill novice|average|expert`, `--distance METRES` (default
 12), `--seed S`, `--threads N` (default 4), `--out DIR` (without it the Markdown is printed).
 `--trace sword+shield bow` (or `--trace mace wolves`) follows one fight: every fight input and
@@ -30,7 +29,7 @@ each second. A kit is named by its fight weapon, with `+shield` when it carries 
 - **Fighters.** A fighter fights with the weapon it has equipped (#1908, Atlas 5.2.i1908), so the
   lab arms it with items and nothing else: each kit is the plainest catalog item that names its
   fight weapon in the fighter's main hand, and the plainest shield for the one kit that carries
-  one (`mmorpg_core::sandbox::fight_kits`, the same ten the sandbox page offers on its number
+  one (`mmorpg_core::sandbox::fight_kits`, the same thirteen the sandbox page offers on its number
   keys; [table.md](table.md) lists them). The class is the one whose slots the kit fights with,
   as the approved demo pairs them: the Warden's for sword, staff, daggers, greatsword, axes,
   dagger and mace, the Ranger's for the bow, the Arcanist's for the wand. Level 6, standard
@@ -82,44 +81,34 @@ bandits close in at the demo's 3.2 m/s instead of the earlier 5.7, so the bow an
 win against two bandits (98 % and 100 %, from 36 % and 91 %) and the wand against the camp (98 %,
 from 20 %).
 
+## What changed with #1912
+
+The blows of one tick land together (Atlas 5.2.i1912). Before, a blow that staggered ended what its
+target was doing at once, in player order, so of two blows that would land in the same tick only
+the lower player number's did (`fight_lab::tests::a_same_tick_trade_lands_both_blows` holds the
+rule now). The tables were not recorded since #1916 and the fighting rules changed in between, so
+the difference below compares the code before and after #1912 on the same seeds, not the files.
+
+- **The lower number's edge is gone where every chain move staggers.** Player 1 won 54 % of the
+  greatsword mirrors and wins 49 %; maul 53 % to 50 %, great axe 53 % to 50 %. Over all mirrors it
+  wins 50 % (4,476 of 8,919 decided fights), from 51 % (4,585 of 8,939).
+- **Every fight that holds such a trade runs differently from there on.** The kits' averages move
+  by up to two points, which is about what they stray by from one seed to the next. Only the
+  greatsword's moves more (70 % to 65 %), which puts it behind the great axe.
+- No number of a weapon, an ability or a bot changed.
+
 ## Reading the table
 
-These are findings about the game's untuned first values, not changes; no number of an existing
-weapon or ability was touched.
+These are findings about the game's untuned first values, not changes.
 
-- **The wand leads (73 %), then the greatsword (70 %), the staff (64 %) and the mace (61 %).**
-  The one-hand dagger (19 %), the sword alone (21 %) and the axes (22 %) trail; sword and shield
-  (37 %) and daggers (38 %) sit below the middle. Melee fights last about 20 s in a mirror and
-  27 s on average; fights with a bow or wand in them last about a minute, and a quarter to a third
-  of the bow and wand mirrors run out of time.
-- **The mace is strong for a one-handed weapon.** It beats sword and shield 80 : 18, daggers,
-  axes, the lone sword and the dagger by more, and holds the staff (43 %); only the greatsword
-  (28 %), the bow and the wand stand against it. Its second swing staggers and its finisher throws
-  back, each for 140 % of the weapon's damage or more.
-- **The shield is worth more than its bash.** Sword and shield beats the same sword alone 72 : 30
-  with the same cuts. The difference is the first slot: the lone sword's Pommel Strike reaches
-  less far than the shield arm's bash, so its stun, and the Heroic Strike that pays off on it,
-  land less often (Heroic Strike dealt 2,788 against 1,206 in that pairing).
-- **The one-hand dagger is the pair without half its hits**: lighter (50 % a hit against 55 %),
-  one line instead of two, and the same short reach. It wins a third or less of its fights
-  against every melee kit but the axes and the lone sword.
-- **The bow deals little.** A chain arrow is 60 % of the weapon's damage, and its move while
-  backing off (Staggering Shot) is a bash without damage in the game's data, where the demo's
-  dealt damage. A bow that kites therefore staggers and deals nothing while it retreats; the bot
-  keeps pressing it, which is a bot weakness on top of the number. Half the bow's damage is its
-  charged shot.
-- **The bow cannot hurt the Redbrand Brute from the front** (0 %, every fight a draw): the brute
-  carries a shield under the earlier rules, which turns a class ability's weapon strike aside but
-  not a weapon's cut (ADR 0025, consequences), and a turned shot draws no attention, so the brute
-  never comes. The wand's blasts are not weapon strikes and pass.
-- **Every melee kit clears every enemy group** (97 % or more), keeping about two thirds of its
-  health against wolves or the camp and nearly all of it against bandits or the brute. Earthsplitter
-  (the opened Heroic Strike) is between a seventh (greatsword) and over half (daggers, dagger) of the
-  damage against groups.
-- **Player 1 wins a same-tick trade.** The zone ticks its fighters in player order, and a blow
-  that staggers or throws ends what its target was doing at once, so of two blows that would land
-  in the same tick only the lower player number's does
-  (`fight_lab::tests::a_same_tick_trade_goes_to_the_lower_player_number`). It shows where every
-  chain move staggers: in the greatsword mirror player 1 wins 53 % of the decided fights from
-  either side of the floor; over all mirrors it is 50 %. The side of the floor decides nothing
-  (50 %).
+- **The spear (73 %) and the maul (72 %) lead**, then the great axe (67 %), the greatsword (65 %),
+  the mace (63 %) and the staff (60 %). The bow (13 %), the one-hand dagger (18 %), the axes
+  (23 %), the sword alone (26 %) and the wand (27 %) trail; daggers (33 %) and sword and shield
+  (37 %) sit below the middle.
+- **Fights with a bow or a wand in them mostly run out of time.** They last about 74 s, and 93 of
+  100 bow mirrors and 86 of 100 wand mirrors are draws. A draw counts for neither side, so both
+  kits' shares are low without their losing as often.
+- **Every melee kit clears every enemy group** (99 % or more). The bow fails against three wolves
+  (4 %) and wins the camp in 57 %; the wand wins 84 % and 97 %.
+- **No player number is favoured** over all mirrors (50 %), and the side of the floor decides
+  nothing (50 %). A single mirror of the table's 100 fights still strays by several points.

@@ -500,6 +500,7 @@ mod tests {
             charge: 0,
             opening: 0,
             ring: None,
+            aiming: false,
         });
         let wheel = Wheel::context(&view, &mmorpg_greyhaven::greyhaven_vale::content());
         assert_eq!(

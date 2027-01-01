@@ -14,6 +14,8 @@ geographic consistency.
     uv run content/world/authoring/atlas.py sync
     uv run content/world/authoring/atlas.py map-export
     uv run content/world/authoring/atlas.py zone-export greyhaven
+    uv run content/world/authoring/atlas.py zone-export isendale
+    uv run content/world/authoring/atlas.py horizon-export isendale
     uv run content/world/authoring/atlas.py gis-export [--out artifacts/world-atlas/gis]
     uv run content/world/authoring/atlas.py gis-import artifacts/world-atlas/gis/wgs84
 
@@ -396,9 +398,12 @@ def apply_cells(target: np.ndarray, layer: dict, add: bool):
 
 
 def anchor_fields(g: Grid, anchors: dict):
-    """Per anchor: mask of its footprint and the coarse stand-in elevation around it."""
+    """Per anchor with parts: mask of its footprint and the coarse stand-in elevation around it.
+    An anchor without parts is a zone taken from the atlas as it stands, which shapes nothing."""
     out = []
     for a in anchors["anchors"]:
+        if not a["parts"]:
+            continue
         mask = np.zeros(g.X.shape, bool)
         inside = np.zeros(g.X.shape)
         nearest = np.full(g.X.shape, INF)
@@ -1987,13 +1992,65 @@ def cmd_map_export(args) -> int:
 
 
 ZONE_MARGIN = 200  # metres of terrain beyond a zone's outline, for its walls and the view past them
+ZONE_LINE_TOLERANCE = 6.0  # metres a zone's river or road line may stray from the atlas course
+ZONE_ROAD_CELLS = 45.0  # metres a routed road may stray from its 40 m cells once straightened, before it is rounded
+
+
+def zone_lines(b, ring, window, origin):
+    """The atlas rivers (their traced courses) and roads (their routed legs, straightened off the
+    40 m cells and rounded) that pass through the zone outline `ring`, as zone content: one entry
+    per stretch inside the rectangle `window` [x0, z0, x1, z1] (atlas metres) that enters the
+    outline, id and name from the atlas, points in units (cm) in the zone frame whose (0, 0) is
+    `origin`. A line entering the window again gives one more stretch, its id suffixed -2, -3, …"""
+    x0, z0, x1, z1 = window
+
+    def enters(run):
+        return bool(inside_polygon(np.array([p[0] for p in run]), np.array([p[1] for p in run]), ring).any())
+
+    def stretches(points):
+        runs, run = [], []
+        for x, z in points:
+            if x0 <= x <= x1 and z0 <= z <= z1:
+                run.append((x, z))
+            elif run:
+                runs.append(run)
+                run = []
+        runs.append(run)
+        return [r for r in runs if len(r) >= 2 and enters(r)]
+
+    def entries(feature_id, name, points):
+        out = []
+        for n, run in enumerate(stretches(points)):
+            line = simplify(run, ZONE_LINE_TOLERANCE)
+            out.append({"id": feature_id if n == 0 else f"{feature_id}-{n + 1}", "name": name,
+                        "points": [[int(round((x - origin[0]) * 100)), int(round((z - origin[1]) * 100))]
+                                   for x, z in line]})
+        return out
+
+    g = b["grid"]
+    rivers = []
+    for river in b["layers"]["water"]["rivers"]:
+        samples = [(float(x), float(z)) for x, z in b["profiles"][river["id"]]["samples"]]
+        rivers += entries(river["id"], river["name"], samples)
+    roads = []
+    for road in b["roads"]:
+        points = [tuple(map(float, g.centre(r, c))) for leg in road["legs"] for r, c in leg]
+        # consecutive legs share their stop's cell
+        points = [p for k, p in enumerate(points) if k == 0 or p != points[k - 1]]
+        if len(points) >= 2:
+            roads += entries(road["id"], road["name"], chaikin(simplify(points, ZONE_ROAD_CELLS), 3))
+    return rivers, roads
 
 
 def cmd_zone_export(args) -> int:
     """A zone's outline and base terrain from the atlas, as zone content: the outline of the
     regions grouped under its anchor, and the atlas elevation (40 m cells, relative to the anchor's
-    reference elevation, in units) over it and a margin. Written once when the zone grows; from
-    then on the committed file is the zone's authority, as the zone's other content is."""
+    reference elevation and scaled about it by the anchor's `reliefScale`, in units) over it and a
+    margin, in the zone frame whose (0, 0) is the anchor's `origin` (atlas metres; the atlas
+    origin when it has none). With the anchor's
+    `exportLines` it also holds the atlas rivers and roads through that terrain (zone_lines).
+    Written once when the zone grows; from then on the committed file is the zone's authority, as
+    the zone's other content is."""
     layers = load_layers()
     if "borders" not in layers:
         sys.exit("no borders.json yet; run atlas.py borders first")
@@ -2006,24 +2063,93 @@ def cmd_zone_export(args) -> int:
     if not rings or len(rings) != 1:
         sys.exit(f"the regions grouped as {args.zone!r} must form one piece without holes")
     ring = rings[0][:-1] if rings[0][0] == rings[0][-1] else rings[0]
+    fx, fz = anchor.get("origin", [0, 0])
     xs, zs = [p[0] for p in ring], [p[1] for p in ring]
     r0, c0 = g.index(min(xs) - ZONE_MARGIN, min(zs) - ZONE_MARGIN)
     r1, c1 = g.index(max(xs) + ZONE_MARGIN, max(zs) + ZONE_MARGIN)
     ox, oz = g.centre(r0, c0)
     limit = 100_000  # the zone terrain's height range (sim-foundation's MAX_TERRAIN_HEIGHT_UNITS)
-    rel = np.clip(np.rint((b["elev"][r0 : r1 + 1, c0 : c1 + 1] - anchor["referenceElevation"]) * 100), -limit, limit)
+    # A zone is walked at a scale the compressed continent is not (#2096): its relief about the
+    # reference elevation is scaled by the anchor's `reliefScale` (1, as the atlas, without one).
+    scale = anchor.get("reliefScale", 1)
+    rel = b["elev"][r0 : r1 + 1, c0 : c1 + 1] - anchor["referenceElevation"]
+    if scale != 1:
+        rel = rel * scale
+    rel = np.clip(np.rint(rel * 100), -limit, limit)
     data = {"version": 1,
             "note": f"Generated once by atlas.py zone-export {args.zone}: the zone's outline and base terrain outside its "
                     "hand-authored parts. Units (cm) in the zone frame; heights relative to the anchor's reference "
-                    "elevation. The zone's content, not the atlas, is now the authority here.",
-            "outline": [[int(round(x * 100)), int(round(z * 100))] for x, z in ring],
-            "terrain": {"origin": [int(round(ox * 100)), int(round(oz * 100))], "step": g.cell * 100,
+                    "elevation" + ("" if scale == 1 else f", the atlas relief scaled by {scale} about it (reliefScale)")
+                    + ". The zone's content, not the atlas, is now the authority here.",
+            "outline": [[int(round((x - fx) * 100)), int(round((z - fz) * 100))] for x, z in ring],
+            "terrain": {"origin": [int(round((ox - fx) * 100)), int(round((oz - fz) * 100))], "step": g.cell * 100,
                         "columns": int(c1 - c0 + 1), "rows": int(r1 - r0 + 1),
                         "heights": rel.astype(int).tolist()}}
+    if anchor.get("exportLines"):
+        x1, z1 = g.centre(r1, c1)
+        data["rivers"], data["roads"] = zone_lines(b, ring, (ox, oz, x1, z1), (fx, fz))
     path = REPO / "content" / args.zone / "region.json"
     changed = write_json(path, data)
     print(f"{'wrote' if changed else 'unchanged'}: {path} ({len(ring)} outline points, "
           f"{data['terrain']['columns']} × {data['terrain']['rows']} heights)")
+    return 0
+
+
+HORIZON_MARGIN = 1800  # metres of far terrain beyond a zone's outline: past the cameras' 1 400 m far plane from its walls
+
+
+def cmd_horizon_export(args) -> int:
+    """A zone's horizon from the atlas, as presentation content (#2102): the atlas elevation over
+    the zone's outline and HORIZON_MARGIN metres beyond it, at the atlas's 40 m cells, in the zone
+    frame and relief of its region.json (relative to the anchor's reference elevation and scaled
+    about it by its `reliefScale`, in units), and the atlas's sea level in the same terms. The
+    atlas's sea lies below that level and its land above it, so a client draws the sea as water at
+    `seaLevel` over the far terrain. Clients draw it beyond the zone's own ground only; it never
+    collides and is not part of the zone's content revision. Regenerated whenever the atlas or
+    the anchor changes."""
+    layers = load_layers()
+    if "borders" not in layers:
+        sys.exit("no borders.json yet; run atlas.py borders first")
+    anchor = next((a for a in layers["anchors"]["anchors"] if a["id"] == args.zone), None)
+    if anchor is None:
+        sys.exit(f"no anchor {args.zone!r}")
+    b = build(layers)
+    g = b["grid"]
+    rings = atlas_gis.group_outline(b, args.zone)
+    if not rings or len(rings) != 1:
+        sys.exit(f"the regions grouped as {args.zone!r} must form one piece without holes")
+    ring = rings[0][:-1] if rings[0][0] == rings[0][-1] else rings[0]
+    fx, fz = anchor.get("origin", [0, 0])
+    xs, zs = [p[0] for p in ring], [p[1] for p in ring]
+    r0, c0 = g.index(min(xs) - HORIZON_MARGIN, min(zs) - HORIZON_MARGIN)
+    r1, c1 = g.index(max(xs) + HORIZON_MARGIN, max(zs) + HORIZON_MARGIN)
+    r0, c0 = max(r0, 0), max(c0, 0)
+    r1, c1 = min(r1, b["elev"].shape[0] - 1), min(c1, b["elev"].shape[1] - 1)
+    ox, oz = g.centre(r0, c0)
+    limit = 100_000
+    scale = anchor.get("reliefScale", 1)
+    reference = anchor["referenceElevation"]
+    sea = (0.0 - reference) * scale
+    rel = (b["elev"][r0 : r1 + 1, c0 : c1 + 1] - reference) * scale
+    land = b["land"][r0 : r1 + 1, c0 : c1 + 1]
+    # The coast is where the atlas's land mask says, whatever its elevation there: sea at least
+    # 1 m under the sea level, land at least 0.5 m over it.
+    rel = np.where(land, np.maximum(rel, sea + 0.5), np.minimum(rel, sea - 1.0))
+    rel = np.clip(np.rint(rel * 100), -limit, limit)
+    data = {"version": 1,
+            "note": f"Generated by atlas.py horizon-export {args.zone}: the atlas's far terrain round the zone for its "
+                    "horizon, presentation only (drawn beyond the zone's own ground, never collides). Units (cm) in the "
+                    "zone frame, heights as in region.json; the atlas sea lies below seaLevel.",
+            "seaLevel": int(round(sea * 100)),
+            "origin": [int(round((ox - fx) * 100)), int(round((oz - fz) * 100))], "step": g.cell * 100,
+            "columns": int(c1 - c0 + 1), "rows": int(r1 - r0 + 1),
+            "heights": rel.astype(int).tolist()}
+    path = REPO / "content" / args.zone / "presentation" / "horizon.json"
+    path.parent.mkdir(exist_ok=True)
+    changed = write_json(path, data)
+    seas = int((~land).sum())
+    print(f"{'wrote' if changed else 'unchanged'}: {path} ({data['columns']} × {data['rows']} heights, "
+          f"{seas} sea cells, sea level {sea:.1f} m)")
     return 0
 
 
@@ -2179,6 +2305,8 @@ def main() -> int:
     sub.add_parser("map-export", help="the world map the game clients draw (content/world/export/world-map.json)")
     s = sub.add_parser("zone-export", help="a zone's outline and base terrain (content/<zone>/region.json), once")
     s.add_argument("zone", help="the zone's anchor id, e.g. greyhaven")
+    s = sub.add_parser("horizon-export", help="a zone's far terrain and sea for its horizon (content/<zone>/presentation/horizon.json)")
+    s.add_argument("zone", help="the zone's anchor id, e.g. isendale")
     s = sub.add_parser("gis-export", help="GeoJSON layers and regions.topojson for GIS tools")
     s.add_argument("--out", default=str(OUT / "gis"))
     s = sub.add_parser("gis-import", help="bring edits made in a GIS tool back")
@@ -2200,6 +2328,8 @@ def main() -> int:
         return cmd_map_export(args)
     if args.cmd == "zone-export":
         return cmd_zone_export(args)
+    if args.cmd == "horizon-export":
+        return cmd_horizon_export(args)
     if args.cmd == "gis-export":
         return cmd_gis_export(args)
     if args.cmd == "gis-import":

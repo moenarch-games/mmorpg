@@ -9,6 +9,7 @@ use mmorpg_core::{
     ZoneSimulation, ZoneSnapshot,
 };
 use mmorpg_greyhaven::greyhaven_vale;
+use mmorpg_presentation::spell_particles::Kind as Particle;
 use mmorpg_presentation::{
     Draw,
     units::{
@@ -139,17 +140,17 @@ fn another_actor_plays_its_own_attack_and_confirmed_outcomes_flash() {
     scene.snapshot.viewer.guard.protecting = true;
     scene.presenter.push(&scene.snapshot, 1.);
     let acting = frame(&mut scene, 1.1);
-    let fx = effects(&acting);
-    for suffix in ["-flash", "-plate", "-slash", "-shield"] {
-        assert!(
-            fx.iter().any(|id| id.ends_with(suffix)),
-            "{suffix} in {fx:?}"
-        );
+    // The sweep's trail, the wound, the block's sparks and its and the raised shield's light.
+    assert!(effects(&acting).iter().any(|id| id.ends_with("-slash")));
+    let kinds: Vec<_> = acting.bursts.iter().map(|burst| burst.kind).collect();
+    for kind in [Particle::HitDrop, Particle::MetalSpark, Particle::HitFlash] {
+        assert!(kinds.contains(&kind), "{kind:?} in {kinds:?}");
     }
+    let plates = acting.glow.indices.len();
     // Timed visuals expire on presentation time; the raised guard stays while it is held.
     let later = frame(&mut scene, 5.);
-    assert_eq!(effects(&later).len(), 1);
-    assert!(effects(&later)[0].ends_with("-shield"));
+    assert!(effects(&later).is_empty() && later.bursts.is_empty());
+    assert!((1..plates).contains(&later.glow.indices.len()));
 }
 
 #[test]
@@ -186,30 +187,34 @@ fn projected_arrows_draw_along_their_flight() {
         stuck: false,
         burst: false,
     }];
+    scene.presenter.set_effect_kits(true);
     let frame = frame(&mut scene, 1.);
-    let shaft = frame
-        .draws
+    let arrow = frame
+        .effects
         .iter()
-        .find(|draw| draw.id == "projectile-7-shaft")
-        .expect("the arrow's shaft is drawn");
-    // Heading a quarter turn: the shaft lies behind the tip along −X.
+        .find(|effect| effect.key == "spell.effects.arrow")
+        .expect("the arrow is drawn");
+    // Its tip where the zone says, turned a quarter: +Z of the model lies along +X.
     let tip = scene.presenter.rendered([at[0], at[1] + 30, at[2]]);
-    assert!(
-        (shaft.model[12] - (tip[0] - 0.4)).abs() < 1e-3,
-        "{:?}",
-        shaft.model
-    );
-    assert!((shaft.model[14] - tip[2]).abs() < 1e-3);
-    assert!(
-        frame
-            .draws
-            .iter()
-            .any(|draw| draw.id == "projectile-7-head")
-    );
+    for (axis, at) in tip.into_iter().enumerate() {
+        assert!((arrow.model[12 + axis] - at).abs() < 1e-3, "{arrow:?}");
+    }
+    assert!((arrow.model[8] - 1.).abs() < 1e-3, "{arrow:?}");
+}
+
+/// How many particles of `kind` `frame` spawns within `metres` of `at`.
+fn spawned(frame: &UnitFrame, kind: Particle, at: [f32; 3], metres: f32) -> u32 {
+    frame
+        .bursts
+        .iter()
+        .filter(|burst| burst.kind == kind)
+        .filter(|burst| (burst.model[12] - at[0]).hypot(burst.model[14] - at[2]) < metres)
+        .map(|burst| burst.count)
+        .sum()
 }
 
 #[test]
-fn thrown_bombs_rest_with_a_fuse_and_burst_into_a_glow() {
+fn thrown_bombs_rest_with_a_lit_fuse_and_blow_up_once() {
     let mut scene = scene();
     let at = scene.snapshot.entities[0].position;
     let bomb = mmorpg_core::ProjectileView {
@@ -221,17 +226,27 @@ fn thrown_bombs_rest_with_a_fuse_and_burst_into_a_glow() {
         stuck: false,
         burst: false,
     };
+    let there = scene.presenter.rendered(bomb.position);
+    let body = |frame: &UnitFrame| {
+        let mut ids = frame.draws.iter().map(|draw| &draw.id);
+        ids.any(|id| id == "projectile-9-body")
+    };
     scene.snapshot.projectiles = vec![bomb];
-    let has = |frame: &UnitFrame, id: &str| frame.draws.iter().any(|draw| draw.id == id);
-    let resting = frame(&mut scene, 1.);
-    assert!(has(&resting, "projectile-9-body") && has(&resting, "projectile-9-spark"));
+    let resting = step(&mut scene, vec![], 1.);
+    assert!(body(&resting) && spawned(&resting, Particle::FuseSpark, there, 0.5) > 0);
     scene.snapshot.projectiles = vec![mmorpg_core::ProjectileView {
         burst: true,
         ..bomb
     }];
-    let burst = frame(&mut scene, 1.);
-    assert!(has(&burst, "projectile-9-burst"));
-    assert!(!has(&burst, "projectile-9-body"));
+    let burst = step(&mut scene, vec![], 1.1);
+    assert!(!body(&burst) && spawned(&burst, Particle::Blaze, there, 4.) > 0);
+    assert!(!burst.glow.indices.is_empty() && !burst.lights.is_empty());
+    let after = step(&mut scene, vec![], 1.15);
+    assert_eq!(
+        spawned(&after, Particle::Blaze, there, 4.),
+        0,
+        "it blew up once"
+    );
 }
 
 #[test]
@@ -1197,24 +1212,27 @@ fn a_resident_getting_up_plays_the_wake_and_a_directing_line_points() {
 }
 
 #[test]
-fn bundle_strikes_burst_where_the_blade_landed_and_go_when_their_clip_ends() {
-    use mmorpg_presentation::units::kit_effects::{IMPACT_BURST, LUNGE_DUST};
+fn a_blow_bursts_on_the_body_where_the_blade_landed() {
     let mut scene = scene();
-    scene.presenter.set_effect_kits(true);
     scene.presenter.push(&scene.snapshot, 0.);
     frame(&mut scene, 0.);
-    scene.snapshot.tick += 1;
     // Without the viewer's own pose its blade leaves no surface mark, whose fragments would
     // stand in for the burst.
     scene.snapshot.fight_poses.clear();
     let viewer = EntityRef::Player(1);
-    let contact = mmorpg_core::TICK_HZ / 5;
-    scene.snapshot.events = vec![
+    let place = |scene: &Scene, unit: EntityRef| {
+        let mut records = scene.snapshot.entities.iter();
+        scene
+            .presenter
+            .rendered(records.find(|e| e.entity() == unit).unwrap().position)
+    };
+    let (me, wolf) = (place(&scene, viewer), place(&scene, scene.wolf));
+    let events = vec![
         ZoneEvent::StrikeBegan {
             source: viewer,
             family: WeaponFamily::Sword,
             variant: StrikeVariant::Running,
-            contact,
+            contact: mmorpg_core::TICK_HZ / 5,
             aim: None,
         },
         ZoneEvent::DamageDealt {
@@ -1232,77 +1250,68 @@ fn bundle_strikes_burst_where_the_blade_landed_and_go_when_their_clip_ends() {
             rise: -8,
         },
     ];
-    scene.presenter.push(&scene.snapshot, 1.);
-    let keys = |frame: &UnitFrame| frame.effects.iter().map(|e| e.key).collect::<Vec<_>>();
-    // The running start's dust and the hit's burst play at once; the blade's slash is its
-    // measured trail, never an authored arc (#1817), and the hit marks where it landed.
-    let started = frame(&mut scene, 1.05);
-    assert!(keys(&started).contains(&LUNGE_DUST), "{:?}", keys(&started));
-    assert!(keys(&started).contains(&IMPACT_BURST));
-    assert!(
-        effects(&started)
-            .iter()
-            .any(|id| id.ends_with("-contact-streak"))
-    );
-    let contacted = frame(&mut scene, 1.25);
-    // Every one-shot is dropped once its clip ends; nothing of the primitive flash remains.
+    let struck = step(&mut scene, events, 1.);
+    // The running start kicks up dust at its feet; hide gives drops where the blade met it.
+    assert!(spawned(&struck, Particle::Clod, me, 1.) > 0);
+    let drops = struck
+        .bursts
+        .iter()
+        .find(|burst| burst.kind == Particle::HitDrop);
+    let at = drops.expect("a wounded wolf bleeds").model;
+    let off = [at[12] - wolf[0], at[14] - wolf[2]];
+    assert!(off[1] < -0.2 && off[0].hypot(off[1]) < 0.6, "{off:?}");
+    // The cut's own bright line shows with it, and both are over soon.
+    assert!(!struck.glow.indices.is_empty());
     let later = frame(&mut scene, 2.);
-    assert!(later.effects.is_empty(), "{:?}", keys(&later));
-    // The hit's own flash is the contact mark's, where the blade landed (#1817).
-    assert!(
-        effects(&contacted)
-            .iter()
-            .all(|id| !id.ends_with("-flash") || id.ends_with("-contact-flash"))
-    );
+    assert!(later.bursts.is_empty() && later.glow.indices.is_empty());
+}
+
+/// Two that struck each other at once (#1912): a star and sparks halfway between them, once.
+#[test]
+fn a_mutual_impact_flashes_between_the_two() {
+    let mut scene = scene();
+    scene.presenter.push(&scene.snapshot, 0.);
+    frame(&mut scene, 0.);
+    let viewer = EntityRef::Player(1);
+    let place = |scene: &Scene, unit: EntityRef| {
+        let mut records = scene.snapshot.entities.iter();
+        scene
+            .presenter
+            .rendered(records.find(|e| e.entity() == unit).unwrap().position)
+    };
+    let (me, wolf) = (place(&scene, viewer), place(&scene, scene.wolf));
+    let event = ZoneEvent::MutualImpact {
+        source: viewer,
+        target: scene.wolf,
+    };
+    let traded = step(&mut scene, vec![event], 1.);
+    let between = [
+        f32::midpoint(me[0], wolf[0]),
+        0.,
+        f32::midpoint(me[2], wolf[2]),
+    ];
+    assert_eq!(spawned(&traded, Particle::WarnGlint, between, 0.2), 1);
+    assert!(spawned(&traded, Particle::MetalSpark, between, 0.2) > 0);
+    let later = frame(&mut scene, 1.1);
+    assert_eq!(spawned(&later, Particle::WarnGlint, between, 0.2), 0);
 }
 
 #[test]
 fn the_open_window_after_a_cleave_glints() {
-    use mmorpg_presentation::units::kit_effects::COMBO_GLINT;
     let mut scene = scene();
-    scene.presenter.set_effect_kits(true);
     scene.presenter.push(&scene.snapshot, 0.);
     frame(&mut scene, 0.);
-    let viewer = EntityRef::Player(1);
-    let aim = StrikeAim::new(StrikeSide::Centre, StrikeHeight::Middle);
-    let swept = |target| ZoneEvent::StrikeSwept {
-        source: viewer,
-        target: Some(target),
-        ability: AbilityId::new(1),
-        aim,
+    let glints = |frame: &UnitFrame| {
+        let mut kinds = frame.bursts.iter().map(|burst| burst.kind);
+        kinds.any(|kind| kind == Particle::WarnGlint)
     };
-    let keys = |frame: &UnitFrame| frame.effects.iter().map(|e| e.key).collect::<Vec<_>>();
-    // The slash strikes its first unit.
-    scene.snapshot.tick += 1;
-    scene.snapshot.events = vec![
-        ZoneEvent::SwingBegan {
-            source: viewer,
-            ability: AbilityId::new(1),
-            facing: 0,
-            aim,
-            startup: 6,
-            active: 6,
-        },
-        swept(scene.wolf),
-    ];
-    scene.presenter.push(&scene.snapshot, 1.);
-    frame(&mut scene, 1.05);
-    // Its second unit makes it a cleave: the follow-up window the zone opens glints on the sword.
-    scene.snapshot.tick += 1;
-    scene.snapshot.events = vec![swept(EntityRef::Player(2))];
+    // The follow-up window the zone opens glints on the sword, again and again while it is open.
     scene.snapshot.viewer.combo = Some(mmorpg_core::ComboPhase::CleaveOpen);
-    scene.presenter.push(&scene.snapshot, 1.1);
-    let cleave = frame(&mut scene, 1.15);
-    assert!(keys(&cleave).contains(&COMBO_GLINT), "{:?}", keys(&cleave));
-    // The glint keeps playing while the window stays open, and stops once it closes.
-    scene.snapshot.tick += 1;
-    scene.snapshot.events.clear();
-    scene.presenter.push(&scene.snapshot, 1.5);
-    assert!(keys(&frame(&mut scene, 1.55)).contains(&COMBO_GLINT));
-    scene.snapshot.tick += 1;
+    assert!(glints(&step(&mut scene, vec![], 1.1)));
+    assert!(!glints(&step(&mut scene, vec![], 1.15)));
+    assert!(glints(&step(&mut scene, vec![], 1.5)));
     scene.snapshot.viewer.combo = None;
-    scene.presenter.push(&scene.snapshot, 1.9);
-    assert!(keys(&frame(&mut scene, 2.3)).is_empty());
+    assert!(!glints(&step(&mut scene, vec![], 1.9)));
 }
 
 /// The scene with a second enemy five metres from the first.
@@ -1339,38 +1348,39 @@ fn nearest(scene: &Scene, model: &[f32; 16], units: &[EntityRef]) -> EntityRef {
         .unwrap()
 }
 
-/// The unit nearest each effect draw whose id ends in `part`, among `units`.
-fn cue_holders(
-    scene: &Scene,
-    frame: &UnitFrame,
-    part: &str,
-    units: &[EntityRef],
-) -> Vec<EntityRef> {
-    let mut holders: Vec<_> = frame
-        .draws
-        .iter()
-        .filter(|d| d.id.starts_with("fx-") && d.id.contains(part))
-        .map(|d| nearest(scene, &d.model, units))
-        .collect();
-    holders.sort();
-    holders.dedup();
-    holders
-}
-
 #[test]
 fn corruption_poison_and_roots_show_on_their_target_only_while_the_zone_holds_them() {
     use mmorpg_core::ability::ids;
     let (mut scene, wolf, second) = two_enemies();
     let enemies = [wolf, second];
     let viewer = EntityRef::Player(1);
-    let parts = ["-wisp-", "-drip-", "-vine-", "-ice-"];
-    let shown = |scene: &Scene, frame: &UnitFrame| {
-        parts.map(|part| cue_holders(scene, frame, part, &enemies))
+    // Corruption's smoke, poison's drops, the roots' leaves and the ice's fog, over a third of a
+    // second from `now`: on whom each shows.
+    let shown = |scene: &mut Scene, now: f64| {
+        let mut held: [Vec<EntityRef>; 4] = Default::default();
+        for step in 1..=20 {
+            let frame = frame(scene, now + f64::from(step) / 60.);
+            for burst in &frame.bursts {
+                let slot = match burst.kind {
+                    Particle::ShadowSmoke => 0,
+                    Particle::PoisonDrop => 1,
+                    Particle::Leaf => 2,
+                    Particle::FrostMist => 3,
+                    _ => continue,
+                };
+                let holder = nearest(scene, &burst.model, &enemies);
+                if !held[slot].contains(&holder) {
+                    held[slot].push(holder);
+                }
+            }
+        }
+        held
     };
+
     scene.presenter.push(&scene.snapshot, 0.);
     frame(&mut scene, 0.);
     // A root cast that missed or was evaded, and a poisoned blade that whiffed, show nothing.
-    let missed = step(
+    step(
         &mut scene,
         vec![
             ZoneEvent::AbilityUsed {
@@ -1394,7 +1404,8 @@ fn corruption_poison_and_roots_show_on_their_target_only_while_the_zone_holds_th
         ],
         1.,
     );
-    assert_eq!(shown(&scene, &missed), [vec![], vec![], vec![], vec![]]);
+    // Past the casts' own motes.
+    assert_eq!(shown(&mut scene, 1.9), [vec![], vec![], vec![], vec![]]);
     // Each applied aura holds on the unit the zone named.
     let seconds = |s: u16| s * mmorpg_core::TICK_HZ;
     let applied = |target, ability, ticks| ZoneEvent::AuraApplied {
@@ -1403,7 +1414,7 @@ fn corruption_poison_and_roots_show_on_their_target_only_while_the_zone_holds_th
         ability,
         ticks,
     };
-    let held = step(
+    step(
         &mut scene,
         vec![
             applied(wolf, ids::CORRUPTION, seconds(15)),
@@ -1411,38 +1422,36 @@ fn corruption_poison_and_roots_show_on_their_target_only_while_the_zone_holds_th
             applied(second, ids::POISONED_BLADE, seconds(15)),
             applied(second, ids::FROST_NOVA, seconds(2)),
         ],
-        2.,
+        3.,
     );
     assert_eq!(
-        shown(&scene, &held),
+        shown(&mut scene, 3.2),
         [vec![wolf], vec![second], vec![wolf], vec![second]]
     );
     // The zone breaks the roots early; the frost runs out with its aura's own ticks.
-    let ended = step(
+    step(
         &mut scene,
         vec![ZoneEvent::AuraRemoved {
             source: viewer,
             target: wolf,
             ability: ids::ENTANGLING_ROOTS,
         }],
-        3.,
+        4.,
     );
-    assert_eq!(shown(&scene, &ended)[2], vec![wolf], "the vines sink first");
-    let later = frame(&mut scene, 4.1);
     assert_eq!(
-        shown(&scene, &later),
+        shown(&mut scene, 5.1),
         [vec![wolf], vec![second], vec![], vec![]]
     );
     // A dead unit sheds its conditions at once.
-    let died = step(
+    step(
         &mut scene,
         vec![ZoneEvent::Died {
             entity: second,
             killer: Some(viewer),
         }],
-        4.2,
+        5.5,
     );
-    assert_eq!(shown(&scene, &died), [vec![wolf], vec![], vec![], vec![]]);
+    assert_eq!(shown(&mut scene, 5.5), [vec![wolf], vec![], vec![], vec![]]);
 }
 
 #[test]
@@ -1456,15 +1465,8 @@ fn bundle_roots_and_freezes_hold_their_loop_and_play_their_end_when_the_zone_lif
     let viewer = EntityRef::Player(1);
     scene.presenter.push(&scene.snapshot, 0.);
     frame(&mut scene, 0.);
-    // Each held unit's own art, at its own feet; the procedural vines and ice stay away.
+    // Each held unit's own art, at its own feet.
     let holds = |scene: &Scene, frame: &UnitFrame| {
-        assert!(
-            !effects(frame)
-                .iter()
-                .any(|id| id.contains("-vine-") || id.contains("-ice-")),
-            "{:?}",
-            effects(frame)
-        );
         frame
             .effects
             .iter()

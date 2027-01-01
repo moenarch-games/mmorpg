@@ -1,4 +1,4 @@
-//! The Greyhaven inn (#158): asset-tooling's `greyhaven-inn-v1` building, walk-in through a
+//! The Greyhaven inn (#158): the `greyhaven-inn` kit (`kits/greyhaven-inn.md`), walk-in through a
 //! hinged door. Its walls and furniture collide as the bundle descriptor's collision boxes, which
 //! the one collision generator writes ([`meshes`], #683), while the solid gabled roof includes
 //! its ceiling (`roofs`). The visual floor lies on the flat ground and adds

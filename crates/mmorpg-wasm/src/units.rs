@@ -8,17 +8,12 @@
 //! typed-array records the page reads in place (#1057, [`crate::unit_layout`]): draws with their
 //! model matrices, the geometry of every resource the page did not receive in the previous
 //! frame, where each unit stands, and the imported models (with chosen clip and time) the page
-//! skins itself. It also queues the confirmed impacts of each new projection for the page.
+//! skins itself.
 //! Presentation only: the local zone host never reads it.
 
-use std::{
-    collections::{HashMap, VecDeque},
-    rc::Rc,
-    sync::Arc,
-};
+use std::{collections::HashMap, rc::Rc, sync::Arc};
 
 use mmorpg_client_model::{
-    impact::{ImpactKind, impact_cues},
     interpolation::{Pose, SnapshotHistory},
     prediction::OwnBodyPose,
     step_smoothing::StepSmoothing,
@@ -30,20 +25,18 @@ use mmorpg_presentation::{
     audio::{AudioCues, AudioOp},
     units::{
         FrameInput, SampledUnit, UnitFrame, UnitPresenter, Viewer, imported::Kind, player::Hat,
+        traversal::Motions,
     },
 };
 
 use crate::{
     scenery::{hosted_scenery, presented_content},
-    unit_layout::{LayoutWork, UnitLayout, kind_code},
+    unit_layout::{BowDraws, LayoutWork, UnitLayout, bow_draws},
 };
 
 /// Where the page finds the last layout's buffers in WASM memory: `[pointer, capacity, length]`
 /// of `words`, `numbers`, `models`, `vertices` and `indices`, in that order (#1057).
 pub type Directory = [usize; 15];
-
-/// Bound on confirmed impacts awaiting the page; the oldest are dropped first.
-const MAX_PENDING_IMPACTS: usize = 32;
 
 pub struct Units {
     presenter: UnitPresenter,
@@ -68,8 +61,8 @@ pub struct Units {
     audio_ops: Vec<AudioOp>,
     /// The cue kinds and keys of the plays the page took last (#1084).
     audio_strings: String,
-    /// Confirmed impacts of the projections pushed since the page last took them.
-    impacts: VecDeque<[u32; 3]>,
+    /// What the last frame's spells show, until the page takes it.
+    spells: Vec<f32>,
 }
 
 /// The unit a page names by its kind code (0 player, 1 creature, 2 npc, 3 minion) and id.
@@ -85,14 +78,29 @@ fn entity_of(kind: f64, id: f64) -> Result<EntityRef, String> {
     })
 }
 
+/// What the presenters read of a model's `humanoid-clips` descriptor, parsed once and shared.
+pub struct ModelMotions {
+    motions: Arc<Motions>,
+    bow_draws: BowDraws,
+}
+
+impl ModelMotions {
+    /// # Errors
+    ///
+    /// For a malformed descriptor.
+    pub fn parse(descriptor: &str) -> Result<Self, String> {
+        let descriptor = serde_json::from_str(descriptor).map_err(|error| error.to_string())?;
+        Ok(Self {
+            motions: Arc::new(Motions::read(&descriptor)?),
+            bow_draws: bow_draws(&descriptor),
+        })
+    }
+}
+
 impl Units {
     #[must_use]
     pub fn new(player_id: u32) -> Self {
-        Self::with_content(
-            player_id,
-            presented_content(),
-            Arc::new(hosted_scenery().clone()),
-        )
+        Self::with_content(player_id, presented_content(), Arc::clone(hosted_scenery()))
     }
 
     pub(crate) fn with_content(
@@ -115,7 +123,7 @@ impl Units {
             audio: AudioCues::default(),
             audio_ops: Vec::new(),
             audio_strings: String::new(),
-            impacts: VecDeque::new(),
+            spells: Vec::new(),
         }
     }
 
@@ -132,17 +140,18 @@ impl Units {
         Ok(())
     }
 
-    /// An imported model's `humanoid-clips` descriptor JSON (#500).
+    /// An imported model's motion data (#500).
     ///
     /// # Errors
     ///
-    /// For an unknown kind or a malformed descriptor.
-    pub fn model_motions(&mut self, kind: &str, descriptor: &str) -> Result<(), String> {
+    /// For an unknown kind.
+    pub fn model_motions(&mut self, kind: &str, motions: &ModelMotions) -> Result<(), String> {
         let kind = Kind::from_name(kind).ok_or_else(|| format!("unknown model {kind}"))?;
-        let motions = mmorpg_presentation::units::traversal::Motions::parse(descriptor)?;
-        self.presenter.model_motions(kind, motions);
+        self.presenter
+            .model_motions(kind, Arc::clone(&motions.motions));
         // The layout sends a bow shot's draw (#1089), so the page keeps no draw tables.
-        self.layout.bow_draws(descriptor)
+        self.layout.keep_bow_draws(&motions.bow_draws);
+        Ok(())
     }
 
     /// The art the newest projection's units are drawn with that has not loaded (#1821): the
@@ -219,7 +228,7 @@ impl Units {
             .set_interaction_cue(mmorpg_client_model::interaction::Cue::from_words(words));
     }
 
-    /// Whether the page draws the strike and spell effect bundles (#894).
+    /// Whether the page draws the spell effects' bundle (#894).
     pub fn set_effect_kits(&mut self, drawn: bool) {
         self.presenter.set_effect_kits(drawn);
     }
@@ -260,8 +269,7 @@ impl Units {
     }
 
     /// Observes one received projection, decoded once by the session's projection store
-    /// (#1009) and shared with it. A projection newer than the history's newest joins it and
-    /// queues its confirmed impacts.
+    /// (#1009) and shared with it. A projection newer than the history's newest joins it.
     pub fn set_combat_marks(&mut self, drawn: bool) {
         self.presenter.set_combat_marks(drawn);
     }
@@ -301,21 +309,7 @@ impl Units {
             self.history.reset();
             self.steps.reset();
         }
-        if self.history.push(Rc::clone(&snapshot)) {
-            self.impacts.extend(
-                impact_cues(&snapshot)
-                    .filter(|cue| !presenter.has_material_contact(cue.source, cue.target))
-                    .map(|cue| {
-                        let kind = match cue.kind {
-                            ImpactKind::Hit => 0,
-                            ImpactKind::Block => 1,
-                        };
-                        [kind, kind_code(cue.target.kind()), cue.target.id()]
-                    }),
-            );
-            let excess = self.impacts.len().saturating_sub(MAX_PENDING_IMPACTS);
-            self.impacts.drain(..excess);
-        }
+        self.history.push(Rc::clone(&snapshot));
         self.latest = Some(snapshot);
     }
 
@@ -336,7 +330,7 @@ impl Units {
         self.records.clear();
         self.history.reset();
         self.steps.reset();
-        self.impacts.clear();
+        self.spells.clear();
         self.layout.reset();
     }
 
@@ -375,10 +369,56 @@ impl Units {
         std::mem::take(&mut self.audio_strings)
     }
 
-    /// Takes the confirmed impacts queued since the last call: `[kind (0 hit, 1 block), unit
-    /// kind code, unit id]` of each struck unit, in event order.
-    pub fn take_impacts(&mut self) -> Vec<u32> {
-        self.impacts.drain(..).flatten().collect()
+    /// Takes what the last frame's spells show beside their modelled pieces, as one number
+    /// stream: how many bursts, glow vertices, glow indices and lights; per burst its kind, its
+    /// count and its column-major model (16); the vertices' positions (3 each), then their
+    /// linear colours with alpha (4 each); the indices; and per light its position, sRGB colour,
+    /// lumens and range, as `staticScenePointLights`. Empty when nothing shows.
+    pub fn take_spells(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.spells)
+    }
+
+    /// Where the viewer's held placed spell points and its radius, `[x, y, z, radius]` in zone
+    /// units; empty once it is let go.
+    pub fn set_placing(&mut self, placing: &[i32]) {
+        self.presenter.set_placing(match *placing {
+            [x, y, z, radius] => Some(([x, y, z], radius)),
+            _ => None,
+        });
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn keep_spells(&mut self, frame: &UnitFrame) {
+        let UnitFrame {
+            bursts,
+            glow,
+            lights,
+            ..
+        } = frame;
+        self.spells.clear();
+        if bursts.is_empty() && glow.indices.is_empty() && lights.is_empty() {
+            return;
+        }
+        let out = &mut self.spells;
+        let counts = [
+            bursts.len(),
+            glow.positions.len(),
+            glow.indices.len(),
+            lights.len(),
+        ];
+        out.extend(counts.map(|count| count as f32));
+        for burst in bursts {
+            out.extend([burst.kind.index() as f32, burst.count as f32]);
+            out.extend(burst.model);
+        }
+        out.extend(glow.positions.iter().flatten());
+        out.extend(glow.colors.iter().flatten());
+        out.extend(glow.indices.iter().map(|&index| index as f32));
+        for light in lights {
+            out.extend(light.position);
+            out.extend(light.color.map(mmorpg_presentation::colour::encode));
+            out.extend([light.lumens, light.range]);
+        }
     }
 
     /// One interpolated frame, laid out for the page (#1057, #1058, [`crate::unit_layout`]):
@@ -582,6 +622,7 @@ impl Units {
 
     /// Lays `frame` out for the page and points the directory at its buffers.
     pub fn write(&mut self, frame: &UnitFrame) {
+        self.keep_spells(frame);
         self.layout.write(frame);
         let layout = &self.layout;
         let parts = [
@@ -666,5 +707,18 @@ fn sampled_unit(record: EntitySnapshot, position: [f64; 3], facing: f64) -> Samp
             metres(position[2]),
         ],
         yaw: Pose { position, facing }.yaw_radians() as f32,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A presenter's own copy of the scenery derived every terrain grid again, over a second on
+    /// the page's main thread (#1919).
+    #[test]
+    fn unit_presenters_share_the_hosted_scenery_and_its_grids() {
+        let units = Units::new(1);
+        assert!(Arc::ptr_eq(units.presenter.scenery(), hosted_scenery()));
     }
 }

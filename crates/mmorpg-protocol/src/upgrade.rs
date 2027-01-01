@@ -21,8 +21,20 @@ use crate::{PROTOCOL_ID, ProtocolError};
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Layout {
     Current,
+    /// Before the aim apart from the heading (#2098): a fighter not at rest carried one look, which
+    /// movement and fight commands both set. Its yaw is the heading, and the look is the aim of a
+    /// fighter that was attacking; the rest reads as [`Layout::Current`] reads it.
+    PreFightAim,
+    /// Before the players' capsule trims (#1951): the snapshot closed with its pursuits. Each
+    /// capsule starts low and grows into the room it finds; the rest reads as [`Layout::Current`]
+    /// reads it.
+    PreTrims,
+    /// Before creatures gave up on targets they cannot reach (#1882): the snapshot closed with
+    /// its foes, without the pursuits that follow them now. Every chase just begins and no spot is
+    /// given up on; the rest reads as [`Layout::Current`] reads it.
+    PrePursuits,
     /// Before creatures fought as foes (#1916): the snapshot closed with its fighters and their
-    /// shots' tokens, without the foes that close it now. Every creature stands at rest as a foe;
+    /// shots' tokens, without the foes that follow them now. Every creature stands at rest as a foe;
     /// the rest reads as [`Layout::Current`] reads it.
     PreFoes,
     /// Before the equipped fight weapon (#1908): a fighter not at rest carried the fight weapon
@@ -84,7 +96,10 @@ impl Layout {
     /// The layout whose decoder reads this one's bytes after its header.
     pub(crate) const fn decodes_as(self) -> Self {
         match self {
-            Self::PreFoes
+            Self::PreFightAim
+            | Self::PreTrims
+            | Self::PrePursuits
+            | Self::PreFoes
             | Self::PreEquippedWeapon
             | Self::PreSkeleton
             | Self::PreFight
@@ -101,6 +116,9 @@ impl Layout {
     pub(crate) const fn protocol_id(self) -> u32 {
         match self {
             Self::Current => PROTOCOL_ID,
+            Self::PreFightAim => 0x0085_1bd1,
+            Self::PreTrims => 0x000f_a530,
+            Self::PrePursuits => 0x00d1_942c,
             Self::PreFoes => 0x006e_fc39,
             Self::PreEquippedWeapon => 0x0000_c942,
             Self::PreSkeleton => 0x00c1_59ec,
@@ -136,6 +154,27 @@ pub struct PreviousLayout {
 
 /// Every earlier canonical layout this release upgrades from, newest first.
 pub const PREVIOUS_LAYOUTS: &[PreviousLayout] = &[
+    PreviousLayout {
+        protocol_id: Layout::PreFightAim.protocol_id(),
+        left_by: "#2098 the aim apart from the heading",
+        layout: Layout::PreFightAim,
+    },
+    PreviousLayout {
+        protocol_id: Layout::PreTrims.protocol_id(),
+        left_by: "#1951 saved capsule trims",
+        layout: Layout::PreTrims,
+    },
+    // The events alone changed (#1912): the canonical layout before and after is the same.
+    PreviousLayout {
+        protocol_id: 0x006b_028f,
+        left_by: "#1912 mutual impacts",
+        layout: Layout::PreTrims,
+    },
+    PreviousLayout {
+        protocol_id: Layout::PrePursuits.protocol_id(),
+        left_by: "#1882 creatures giving up on targets",
+        layout: Layout::PrePursuits,
+    },
     PreviousLayout {
         protocol_id: Layout::PreFoes.protocol_id(),
         left_by: "#1916 creatures fighting as foes",
@@ -290,7 +329,8 @@ pub fn decode_upgradable_canonical_snapshot(
             .map(|previous| previous.layout)
             .ok_or_else(|| unsupported(header.protocol_id))?
     };
-    crate::canonical::decode_canonical_in(payload, layout)
+    // Releases that share a layout still wrote IDs of their own.
+    crate::canonical::decode_canonical_in(payload, layout, header.protocol_id)
 }
 
 fn unsupported(protocol_id: u32) -> ProtocolError {

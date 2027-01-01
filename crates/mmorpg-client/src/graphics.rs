@@ -9,6 +9,8 @@ mod particles;
 #[cfg(test)]
 mod profile;
 mod shadow;
+#[cfg(test)]
+mod spell_shots;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::world::{SceneDraw, WorldScene};
 use crate::{ClientError, camera::CameraView, world::WorldFrame};
@@ -681,13 +683,27 @@ mod tests {
 
     /// Greyhaven with one player in it, a Warden (class 0, sex 1).
     fn greyhaven_presentation(reduced_motion: bool) -> (WorldScene, Presentation, Instant) {
-        let content = greyhaven_vale::content();
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+        zone_presentation(ZoneId::new(1), reduced_motion)
+    }
+
+    /// [`greyhaven_presentation`] for the content a host runs as `zone_id` (Isendale's, #2088).
+    fn zone_presentation(
+        zone_id: ZoneId,
+        reduced_motion: bool,
+    ) -> (WorldScene, Presentation, Instant) {
+        let (content, scenery) = if zone_id == ZoneId::new(1) {
+            (greyhaven_vale::content(), greyhaven_vale_scenery())
+        } else {
+            (
+                mmorpg_greyhaven::content_for_zone(zone_id),
+                mmorpg_scenery::scenery_for_zone(zone_id),
+            )
+        };
+        let mut zone = ZoneSimulation::with_content(zone_id, Arc::clone(&content)).unwrap();
         zone.add_player(1).unwrap();
         let choose = mmorpg_core::ZoneCommand::ChooseClass { class: 0, sex: 1 };
         zone.apply_command(1, 1, choose).unwrap();
         zone.advance_tick().unwrap();
-        let scenery = greyhaven_vale_scenery();
         let world = WorldScene::new(&scenery);
         let now = Instant::now();
         let mut presentation = Presentation::new(1, scenery, content, now).unwrap();
@@ -750,10 +766,11 @@ mod tests {
                 water_bodies: Default::default(),
                 particle_seconds: 0.,
                 particles_animated: false,
-                impacts: Vec::new(),
+                spells: Default::default(),
                 nature: Vec::new(),
                 occluders: Vec::new(),
                 grass: Vec::new(),
+                look: mmorpg_presentation::look::Look::greyhaven(),
             };
             assert!((0..3).any(|_| renderer.frame.preload(&frame, Instant::now())));
         });
@@ -1321,13 +1338,13 @@ mod tests {
     }
 
     /// GPU particle lifecycle (#769): a new scene replaces the environment emitters, a moved
-    /// camera keeps them and reduced motion retires them; repeated confirmed impacts reuse the
-    /// same few burst emitters, stay within their capacity and die out after their sequence.
+    /// camera keeps them and reduced motion retires them; repeated spells reuse one
+    /// burst emitter a kind, stay within their capacity and die out after their last burst.
     /// No server tick or projection drives the environment particles.
     #[test]
     #[ignore = "requires a GPU; native particle lifetime"]
     fn greyhaven_particle_lifetime() {
-        use crate::world::{ImpactBurst, ImpactKind};
+        use mmorpg_presentation::spell_particles::{Burst, Kind, emitter};
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
             let scenery = greyhaven_vale_scenery();
@@ -1342,51 +1359,47 @@ mod tests {
             renderer.render(&target, &first, view, None).unwrap();
             assert_eq!(renderer.frame.environment_emitter_count(), environment);
 
-            // Repeated confirmed impacts at 60 Hz for two thirds of a second, then quiet.
+            // Repeated bursts at 30 Hz for two thirds of a second, then quiet.
             let moved = CameraView {
                 eye: [view.eye[0] + 3.0, view.eye[1], view.eye[2]],
                 ..view
             };
-            let impacts = [
-                (ImpactKind::Hit, [-2.0, 3.0, 12.0]),
-                (ImpactKind::Hit, [-4.0, 3.0, 10.0]),
-                (ImpactKind::Block, [-3.0, 3.0, 11.0]),
-            ]
-            .map(|(kind, position)| ImpactBurst {
+            let kinds = [Kind::Flame, Kind::Ember, Kind::Flame];
+            let bursts = kinds.map(|kind| Burst {
                 kind,
-                position,
-                direction: [0.0, 0.0, -1.0],
+                count: 12,
+                model: render_engine::glam::Mat4::from_translation([-3.0, 3.0, 11.0].into())
+                    .to_cols_array(),
             });
             let mut seconds = 0.0;
             for step in 0..40 {
                 seconds += 1.0 / 60.0;
                 let mut frame = world.frame(seconds, true, moved.eye, None);
                 if step % 2 == 0 {
-                    frame.impacts = impacts.to_vec();
+                    frame.spells.bursts = bursts.to_vec();
                 }
                 renderer.render(&target, &frame, moved, None).unwrap();
             }
             assert_eq!(renderer.frame.environment_emitter_count(), environment);
             let alive = renderer.frame.alive_particles().await;
-            assert_eq!(alive.len(), environment + 6, "impacts reuse six emitters");
-            let impact_ids = renderer.frame.impact_emitters();
-            let impact_alive = |alive: &[(render_engine::world::EmitterId, u32)]| {
-                alive
-                    .iter()
-                    .filter(|(id, _)| impact_ids.contains(id))
-                    .map(|(_, count)| *count)
-                    .collect::<Vec<_>>()
+            assert_eq!(alive.len(), environment + 2, "one emitter a kind");
+            assert_eq!(renderer.frame.spell_emitter_count(), 2);
+            let spells = |alive: &[(render_engine::world::EmitterId, u32)]| {
+                (alive.iter().map(|(_, count)| count).rev().take(2).copied()).collect::<Vec<_>>()
             };
-            let during = impact_alive(&alive);
-            println!("impact particles alive during the bursts: {during:?}");
-            assert!(during.iter().any(|count| *count > 0));
-            assert!(during.iter().all(|count| *count <= 128));
-            for _ in 0..60 {
+            let during = spells(&alive);
+            println!("spell particles alive during the bursts: {during:?}");
+            assert!(during.iter().all(|count| *count > 0));
+            let most = emitter(Kind::Flame)
+                .capacity
+                .max(emitter(Kind::Ember).capacity);
+            assert!(during.iter().all(|count| *count <= most));
+            for _ in 0..90 {
                 seconds += 1.0 / 60.0;
                 let frame = world.frame(seconds, true, moved.eye, None);
                 renderer.render(&target, &frame, moved, None).unwrap();
             }
-            let after = impact_alive(&renderer.frame.alive_particles().await);
+            let after = spells(&renderer.frame.alive_particles().await);
             assert!(after.iter().all(|count| *count == 0), "{after:?}");
 
             // A newly loaded world with the same sites is nevertheless a new source owner, so
@@ -1403,7 +1416,7 @@ mod tests {
             assert_eq!(renderer.frame.environment_emitter_count(), environment);
             assert_eq!(
                 renderer.frame.alive_particles().await.len(),
-                environment + 6
+                environment + 2
             );
             renderer
                 .render(
@@ -1414,18 +1427,16 @@ mod tests {
                 )
                 .unwrap();
             assert_eq!(renderer.frame.environment_emitter_count(), 0);
-            assert_eq!(renderer.frame.alive_particles().await.len(), 6);
+            assert_eq!(renderer.frame.alive_particles().await.len(), 2);
         });
     }
 
     /// Reviewable GPU particle evidence (#769), as PNGs in `MMORPG_PARTICLE_SHOTS`: a campfire
-    /// by day and night after five seconds of genuine GPU simulation, mist on Stillwater Lake
-    /// at dawn, and confirmed hit and block bursts from a gameplay camera a fifth of a second
-    /// after they landed.
+    /// by day and night after five seconds of genuine GPU simulation and mist on Stillwater Lake
+    /// at dawn. The spells' are [`spell_shots`].
     #[test]
     #[ignore = "requires GPU; manual native particle screenshots"]
     fn greyhaven_particle_shots() {
-        use crate::world::{ImpactBurst, ImpactKind};
         let Some(directory) = std::env::var_os("MMORPG_PARTICLE_SHOTS") else {
             return;
         };
@@ -1494,35 +1505,6 @@ mod tests {
                 "mist-dawn",
                 &shot(vec![(dawn, mist_view)], 300).await.unwrap(),
             );
-
-            // Over the shoulder of a player facing the fire, as the orbit camera frames it.
-            let struck = [fire[0] + 1.5, fire[1] + 0.9, fire[2] + 1.5];
-            let gameplay = CameraView {
-                field_of_view_degrees: 60.0,
-                eye: [struck[0] + 3.5, struck[1] + 1.6, struck[2] + 4.5],
-                target: struck,
-            };
-            let mut frames = Vec::new();
-            for step in 0..=12 {
-                let mut frame = world.frame(5.0 + f64::from(step) / 60.0, true, gameplay.eye, None);
-                frame.lighting.hour = 17.0;
-                if step == 0 {
-                    frame.impacts = vec![
-                        ImpactBurst {
-                            kind: ImpactKind::Hit,
-                            position: struck,
-                            direction: [-0.6, 0.0, -0.8],
-                        },
-                        ImpactBurst {
-                            kind: ImpactKind::Block,
-                            position: [struck[0] + 1.4, struck[1], struck[2] - 0.6],
-                            direction: [0.8, 0.0, -0.6],
-                        },
-                    ];
-                }
-                frames.push((frame, gameplay));
-            }
-            save("impacts", &shot(frames, 120).await.unwrap());
         });
     }
 
@@ -1624,7 +1606,8 @@ mod tests {
 
     /// Native frames at the browser review shots' named poses (#865): every fixed `eye`/`target`
     /// pose (metres) in `scripts/review-poses.json`, or `MMORPG_REVIEW_POSES`, as `<name>.png` in
-    /// `MMORPG_REVIEW_SHOTS`, 1440×900 at the pose's `hour` (#1693) or else the zone's.
+    /// `MMORPG_REVIEW_SHOTS`, 1440×900 at the pose's `hour` (#1693) or else the zone's, in the
+    /// manifest's `zone` (Greyhaven's when it names none).
     /// Entity-relative and player poses are the browser's alone.
     /// `scripts/smoke-native.py --review-shots DIR` runs it.
     #[test]
@@ -1664,7 +1647,12 @@ mod tests {
         assert!(!views.is_empty(), "the review poses name no fixed pose");
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
-            let (world, mut presentation, now) = greyhaven_presentation(true);
+            // A manifest may name the zone its poses are in (`"zone": 2`, Isendale, #2088).
+            let zone = manifest["zone"]
+                .as_u64()
+                .and_then(|zone| u32::try_from(zone).ok())
+                .map_or(ZoneId::new(1), ZoneId::new);
+            let (world, mut presentation, now) = zone_presentation(zone, true);
             let size = [1440, 900];
             for (index, (name, view, hour)) in views.into_iter().enumerate() {
                 let now = now + Duration::from_secs(2 * index as u64);
@@ -2747,9 +2735,9 @@ mod tests {
     /// collision proxies' centres and sizes in metres, read from the fetched bundle.
     fn kit_flight_treads() -> Vec<([f32; 3], [f32; 3])> {
         let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../web/public/scenery/greyhaven-masonry.kit/attachments");
+            .join("../../web/public/kits/greyhaven-masonry.kit/attachments");
         let descriptor = std::fs::read_dir(&directory)
-            .expect("the masonry kit is fetched (scripts/fetch-bundles.sh)")
+            .expect("the masonry kit is fetched (scripts/fetch-kits.sh)")
             .map(|entry| entry.unwrap().path())
             .find(|path| {
                 path.extension()
@@ -4715,12 +4703,12 @@ mod tests {
         });
     }
 
-    /// The `greyhaven-monsters` creatures at the shipped game camera (#1962): the Hill Ogre and a
-    /// Mirefin Lurker before a Warden, and a Necromancer's raised skeleton, each as
-    /// `<creature>/native.png` in `MMORPG_CREATURE_SHOTS`, 1440×900 at noon. Beside it lie the
-    /// projections that led there and the camera, as the combat-mark recordings, so
-    /// `scripts/review-shots.py --combat-recordings DIR --still` draws the same moment in both
-    /// browser renderers.
+    /// Creatures at the shipped game camera (#1962): the Hill Ogre, a Mirefin Lurker, a Young Boar
+    /// and a Brown Bear before a Warden, Old Maud sweeping with her broom (#1977), and a
+    /// Necromancer's raised skeleton, each as `<creature>/native.png` in
+    /// `MMORPG_CREATURE_SHOTS`, 1440×900 at noon. Beside it lie the projections that led there
+    /// and the camera, as the combat-mark recordings, so `scripts/review-shots.py
+    /// --combat-recordings DIR --still` draws the same moment in both browser renderers.
     #[test]
     #[ignore = "requires a GPU; manual creature material evidence"]
     fn creature_shots() {
@@ -4751,6 +4739,14 @@ mod tests {
             let [ogre_x, ogre_z] = spawn(templates::HILL_OGRE, None);
             // Lurker 800 stands on Eastwater Fen's wet ground; most others swim.
             let [lurker_x, lurker_z] = spawn(templates::MIREFIN_LURKER, Some(800));
+            let [boar_x, boar_z] = spawn(templates::YOUNG_BOAR, None);
+            let [bear_x, bear_z] = spawn(templates::BROWN_BEAR, None);
+            let [maud_x, maud_z] = content
+                .npcs()
+                .iter()
+                .find(|npc| npc.name == "Old Maud")
+                .expect("Old Maud lives in Barrowdown")
+                .position;
             let warden = PlayerClass::Warden;
             for (name, class, [x, z], facing, ticks) in [
                 ("hill-ogre", warden, [ogre_x + 60, ogre_z - 420], 0, 20),
@@ -4758,6 +4754,22 @@ mod tests {
                     "mirefin-lurker",
                     warden,
                     [lurker_x - 220, lurker_z - 130],
+                    16_384,
+                    20,
+                ),
+                (
+                    "young-boar",
+                    warden,
+                    [boar_x - 90, boar_z + 300],
+                    32_768,
+                    20,
+                ),
+                ("brown-bear", warden, [bear_x + 120, bear_z - 380], 0, 20),
+                // She faces west, at her post through the morning.
+                (
+                    "old-maud-broom",
+                    warden,
+                    [maud_x - 220, maud_z - 130],
                     16_384,
                     20,
                 ),

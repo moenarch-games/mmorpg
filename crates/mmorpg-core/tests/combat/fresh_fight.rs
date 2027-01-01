@@ -398,6 +398,49 @@ fn a_dagger_stab_aimed_down_hits_a_wolf_and_aimed_level_passes_over_it() {
     );
 }
 
+/// Looking at a rat brings every weapon down to it, from right at the feet to a step away: the
+/// body bows and crouches as far as the strike needs, and the first chain lands.
+#[test]
+fn every_weapon_aimed_at_a_rat_lands_on_it_from_the_feet_out() {
+    let mut missed = Vec::new();
+    for item in [
+        None,
+        Some(WORN_DAGGER),
+        Some(WORN_DAGGERS),
+        Some(WORN_SHORTSWORD),
+        Some(WORN_MACE),
+        Some(MILITIA_SPEAR),
+        Some(32),
+        Some(34),
+    ] {
+        for distance in [45, 60, 75, 90, 110] {
+            let mut fighter = Fighter::new(fresh("Grain Rat", 1, distance), WARDEN);
+            fighter.hold(item, None);
+            fighter.calm_enemy();
+            for _ in 0..150 {
+                // The reticle stays on the rat, as seen from the launch point.
+                let state = fighter.zone.snapshot().unwrap();
+                let Some(rat) = state.creatures.first().filter(|rat| rat.health > 0) else {
+                    break;
+                };
+                let from = state.players[0].position;
+                let rise = [0.0, mmorpg_core::LAUNCH_HEIGHT_UNITS, 0.0];
+                let to = std::array::from_fn(|i| rat.position[i] - from[i] - rise[i]);
+                let aim = FightAim::from_direction(to).expect("a direction");
+                fighter.fight_along(FightInput::Basic, aim);
+                fighter.tick();
+                if !fighter.blows(ENEMY).is_empty() {
+                    break;
+                }
+            }
+            if fighter.blows(ENEMY).is_empty() {
+                missed.push((item, distance));
+            }
+        }
+    }
+    assert!(missed.is_empty(), "{missed:?}");
+}
+
 #[test]
 fn connected_placement_matches_the_zone_for_leaps_and_blasts() {
     for class in [WARDEN, RANGER, PlayerClass::Arcanist.code()] {
@@ -603,8 +646,14 @@ fn the_body_turns_toward_a_new_aim_only_as_fast_as_the_strike_allows() {
         .unwrap();
     warden.tap();
     assert_eq!(warden.state().facing, sandbox::START_FACING);
-    // The look swings a quarter turn while the strike winds up.
-    warden.look(sandbox::START_FACING.wrapping_add(QUARTER));
+    // The reticle swings a quarter turn while the strike winds up. The movement command's
+    // heading says nothing about it (#2098).
+    let aside = FightAim {
+        yaw: sandbox::START_FACING.wrapping_add(QUARTER),
+        pitch: 0,
+    };
+    warden.fight_along(FightInput::Aim, aside);
+    warden.look(sandbox::START_FACING);
     while warden.act().is_some_and(|(_, tick)| tick < cut.to) {
         warden.tick();
     }
@@ -612,12 +661,14 @@ fn the_body_turns_toward_a_new_aim_only_as_fast_as_the_strike_allows() {
     let degrees = f32::from(turned) * 360.0 / 65_536.0;
     // The demo turns 29°: 150°/s through the wind-up, 30°/s through the cut.
     assert!((24.0..=33.0).contains(&degrees), "{degrees}");
-    // Once the strike is over the body follows the look.
+    // Once the strike is over the body follows the aim, for as long as the chain may go on.
     warden.ticks(60);
-    assert_eq!(
-        warden.state().facing,
-        sandbox::START_FACING.wrapping_add(QUARTER)
-    );
+    assert_eq!(warden.state().facing, aside.yaw);
+    assert_eq!(warden.state().combat.fight.aim, Some(aside));
+    // Then it attacks nothing: it forgets the aim and faces the way it walks.
+    warden.ticks(120);
+    assert_eq!(warden.state().combat.fight.aim, None);
+    assert_eq!(warden.state().facing, sandbox::START_FACING);
 }
 
 #[test]
@@ -925,7 +976,10 @@ fn equipping_another_weapon_mid_move_ends_what_the_fighter_did() {
 /// or measured-pose code, so the two can never be married again without this test saying so.
 #[test]
 fn the_adapter_names_nothing_of_the_earlier_strike_code() {
-    let source = include_str!("../../src/fight.rs");
+    let source = concat!(
+        include_str!("../../src/fight.rs"),
+        include_str!("../../src/fight/exchange.rs"),
+    );
     for earlier in [
         // The crate of the earlier combat rules, its traces, hurt tracks and strike tables.
         "sim_combat",
@@ -1474,4 +1528,25 @@ fn a_new_rangers_rapid_fire_survives_recovery_and_character_admission() {
         })
         .unwrap();
     assert!(new_zone().admit_character(1, &record).is_err());
+}
+
+#[test]
+fn a_burst_on_the_ground_strikes_the_bodies_around_it() {
+    // The placed Flamestrike's ring at the enemy's feet, and Fire Blast aimed at the ground short of it.
+    for (slot, short, ability) in [(2, 0.0, "flamestrike"), (1, 150.0, "fire-blast")] {
+        let mut mage = Fighter::new(
+            fresh("Redbrand Brute", 1, 600),
+            PlayerClass::Arcanist.code(),
+        );
+        let state = mage.zone.snapshot().unwrap();
+        let (own, foe) = (state.players[0].position, state.creatures[0].position);
+        let aim = mage
+            .zone
+            .fight_reticle(1, [own[0], 300.0, own[2]], [foe[0], 0.0, foe[2] + short])
+            .expect("an aim at the ground");
+        mage.fight_along(FightInput::Ability(slot), aim);
+        mage.ticks(30);
+        assert_eq!(mage.used(), [ability]);
+        assert_eq!(mage.blows(ENEMY).len(), 1, "{ability}");
+    }
 }

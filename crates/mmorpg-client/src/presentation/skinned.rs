@@ -24,6 +24,7 @@ use mmorpg_presentation::units::{
     surface, sway,
     traversal::{self, Motions, SecondaryPose},
 };
+use render_engine::material::NormalMapSpace;
 use std::{
     collections::{BTreeMap, HashMap},
     sync::{Arc, Mutex, OnceLock},
@@ -860,7 +861,7 @@ fn skip_unfetched(what: &str) {
     assert_eq!(
         std::env::var("MMORPG_ALLOW_MISSING_BUNDLES").as_deref(),
         Ok("1"),
-        "{what} not fetched: run scripts/fetch-bundles.sh"
+        "{what} not fetched: run scripts/fetch-kits.sh"
     );
     eprintln!("SKIPPED: {what} not fetched");
 }
@@ -968,6 +969,7 @@ impl Model {
                 let uvs: Arc<[[f32; 2]]> = reader
                     .read_tex_coords(0)
                     .map_or_else(|| Arc::from([]), |uvs| uvs.into_f32().collect());
+                let object_space = crate::nature::object_space_normals(&primitive.material());
                 // Or keeps it for the renderer to sample per fragment.
                 let sampled = texture
                     .filter(|_| textured && uvs.len() == positions.len())
@@ -985,6 +987,11 @@ impl Model {
                             roughness: pbr.roughness_factor(),
                             metallic: pbr.metallic_factor(),
                             normal: map(material.normal_texture().map(|t| t.texture()), true),
+                            normal_space: if object_space {
+                                NormalMapSpace::Object
+                            } else {
+                                NormalMapSpace::Tangent
+                            },
                             metallic_roughness: map(
                                 pbr.metallic_roughness_texture().map(|t| t.texture()),
                                 true,
@@ -1040,9 +1047,9 @@ impl Model {
                     |i| i.into_u32().collect(),
                 );
                 // A normal map's frame: the file's, which the map was baked in (#1962), or one over
-                // the UVs it is painted at (#1699).
+                // the UVs it is painted at (#1699); a map in object space needs none.
                 let tangents: Arc<[[f32; 4]]> =
-                    if sampled.as_ref().is_some_and(|t| t.normal.is_some()) {
+                    if !object_space && sampled.as_ref().is_some_and(|t| t.normal.is_some()) {
                         reader
                             .read_tangents()
                             .map(Iterator::collect::<Vec<_>>)
@@ -2052,6 +2059,7 @@ impl Model {
                     roughness: 0.8,
                     metallic: 0.,
                     normal: None,
+                    normal_space: NormalMapSpace::Tangent,
                     metallic_roughness: None,
                     occlusion: None,
                     emissive: None,
@@ -2431,8 +2439,14 @@ pub(super) fn building_part(
     }
     *remaining -= 1;
     let Some(draws) = crate::bundled::whole(|| {
-        let model = Model::parse(&bundle_glb(path, files), "")
-            .expect("a walk-in building entry is valid glTF");
+        let bytes = bundle_glb(path, files);
+        // What picking tests needs no maps; the walk-in buildings are drawn from these.
+        let model = if matches!(bundle, "fort" | "outpost") {
+            Model::parse(&bytes, "")
+        } else {
+            Model::parse_textured(&bytes, "")
+        }
+        .expect("a walk-in building entry is valid glTF");
         model.draws_placed(&key.into(), three_d_animation::Mat4::IDENTITY, &[], None)
     }) else {
         return &[];
@@ -4845,7 +4859,7 @@ mod rolling_ranger_tests {
 
     #[test]
     fn ambient_animals_skin_their_idle_and_walk_at_the_contract_size() {
-        // Heights from asset-tooling docs/greyhaven-ambient-animals.md (#419).
+        // Heights from kits/greyhaven-ambient-animals.md (#419).
         for (key, height) in [
             ("greyhaven.ambient.cat", 0.45),
             ("greyhaven.ambient.dog", 0.65),
@@ -4854,7 +4868,7 @@ mod rolling_ranger_tests {
             let cat = (key == mmorpg_game_server::shared_assets::CAT).then(|| {
                 let catalogue = mmorpg_game_server::shared_assets::Catalogue::open(
                     &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join("../../web/public/scenery/greyhaven.ambient-animals"),
+                        .join("../../web/public/kits/greyhaven.ambient-animals"),
                     0,
                 )
                 .expect("installed cat");

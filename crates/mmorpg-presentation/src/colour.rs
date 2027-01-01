@@ -17,6 +17,16 @@ pub fn decode(c: f32) -> f32 {
     }
 }
 
+/// A linear channel as sRGB: [`decode`] inverted.
+#[must_use]
+pub fn encode(c: f32) -> f32 {
+    if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1. / 2.4) - 0.055
+    }
+}
+
 /// Every channel scaled by `f`, rounded to the nearest step and kept in `[0, 255]`.
 #[must_use]
 pub fn shade(c: u32, f: f64) -> u32 {

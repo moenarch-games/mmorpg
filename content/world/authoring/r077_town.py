@@ -154,7 +154,7 @@ def _rotation(yaw):
 def _building_parts(assembly, templates):
     if assembly == "inn":
         for entry in ("shell", "roof", "ceiling", "furniture", "door"):
-            path = f"buildings/greyhaven.inn/scenes/greyhaven.inn.{entry}/default.gltf"
+            path = f"kits/greyhaven.inn/scenes/greyhaven.inn.{entry}/default.gltf"
             translation = INN_HINGE if entry == "door" else [0, 0, 0]
             yield path, entry, translation, 0
         return

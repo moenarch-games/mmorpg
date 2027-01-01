@@ -82,6 +82,43 @@ pub fn seed_nature_dressing(bytes: &[u8]) -> Result<(), JsError> {
     mmorpg_presentation::world_dressing::seed_nature(bytes).map_err(|error| JsError::new(&error))
 }
 
+/// The dressing files of terrain zone `directory` other than Greyhaven (#2102), in the order
+/// [`seed_zone_dressing`] takes them: `content/<directory>/dressing/<file>`. Empty for a zone
+/// without its own dressing.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen(js_name = zoneDressingFiles)]
+#[must_use]
+pub fn zone_dressing_files(directory: &str) -> Vec<String> {
+    mmorpg_greyhaven::terrain_zone::TerrainZone::named(directory)
+        .map(|zone| {
+            mmorpg_presentation::world_dressing::zone_files(zone)
+                .iter()
+                .map(|file| (*file).to_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Installs one fetched dressing file of terrain zone `directory` (#2102), in
+/// [`zone_dressing_files`]' order, before the zone's static world is derived: the zone's
+/// dressing is installed with its last file.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen(js_name = seedZoneDressing)]
+pub fn seed_zone_dressing(directory: &str, bytes: &[u8]) -> Result<(), JsError> {
+    thread_local! {
+        static PENDING: std::cell::RefCell<Vec<Vec<u8>>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    let expected = zone_dressing_files(directory).len();
+    let files = PENDING.with_borrow_mut(|pending| {
+        pending.push(bytes.to_vec());
+        (pending.len() >= expected).then(|| std::mem::take(pending))
+    });
+    let Some(files) = files else { return Ok(()) };
+    let slices: Vec<&[u8]> = files.iter().map(Vec::as_slice).collect();
+    mmorpg_presentation::world_dressing::seed_zone(directory, &slices)
+        .map_err(|error| JsError::new(&error))
+}
+
 /// The authoritative simulation rate (`mmorpg_core::TICK_HZ`) the local host
 /// advances at; the browser's `TICK_HZ` must equal it.
 #[wasm_bindgen(js_name = tickHz)]
@@ -792,7 +829,7 @@ impl LocalZone {
     }
 
     /// A fighter's own view of the fresh fighting rules (#1896) as JSON: `{weapon, shield, ranged,
-    /// chain, charge, tiers: [{hold, ability, name}], opening, openingTotal, bar: [value, max],
+    /// chain, charge, aiming, tiers: [{hold, ability, name}], opening, openingTotal, bar: [value, max],
     /// ring, slots: [{ability, name, empowered, empoweredName, cost, cooldown, cooldownTotal,
     /// placed}]}`, ticks and class-bar points; `weapon` is the fight weapon the equipped items
     /// give by its index among `fightWeapons()`, or null for hands that hold none (#1908: no
@@ -1743,6 +1780,20 @@ impl ProjectionStore {
     }
 }
 
+/// A model's `humanoid-clips` descriptor JSON, parsed once for every presenter (#1919).
+#[wasm_bindgen]
+pub struct ModelMotions(units::ModelMotions);
+
+#[wasm_bindgen]
+impl ModelMotions {
+    #[wasm_bindgen(constructor)]
+    pub fn new(descriptor: &str) -> Result<Self, JsError> {
+        units::ModelMotions::parse(descriptor)
+            .map(Self)
+            .map_err(|error| JsError::new(&error))
+    }
+}
+
 /// The shared unit presentation of one joined player (#184): push received projections,
 /// then ask for each frame's unit draws; see [`units`].
 #[wasm_bindgen]
@@ -1772,12 +1823,12 @@ impl UnitPresenter {
             .map_err(|error| JsError::new(&error))
     }
 
-    /// An imported model's `humanoid-clips` descriptor JSON (#500): its traversal clips' speeds,
-    /// ledge heights and authored root paths.
+    /// An imported model's motion data (#500): its traversal clips' speeds, ledge heights and
+    /// authored root paths.
     #[wasm_bindgen(js_name = modelMotions)]
-    pub fn model_motions(&mut self, kind: &str, descriptor: &str) -> Result<(), JsError> {
+    pub fn model_motions(&mut self, kind: &str, motions: &ModelMotions) -> Result<(), JsError> {
         self.0
-            .model_motions(kind, descriptor)
+            .model_motions(kind, &motions.0)
             .map_err(|error| JsError::new(&error))
     }
 
@@ -1815,8 +1866,8 @@ impl UnitPresenter {
             });
     }
 
-    /// Whether the page draws the `strike-effects` and `spell-effects` bundles (#894): each
-    /// frame's `effects` then lists what to play, and their primitive stand-ins are not drawn.
+    /// Whether the page draws the `spell-effects` bundle (#894): each frame's `effects` then
+    /// lists its pieces.
     #[wasm_bindgen(js_name = setEffectKits)]
     pub fn set_effect_kits(&mut self, drawn: bool) {
         self.0.set_effect_kits(drawn);
@@ -2004,11 +2055,18 @@ impl UnitPresenter {
         self.0.take_audio_strings()
     }
 
-    /// The confirmed impacts of the projections pushed since the last call (#52, #1058):
-    /// `[kind (0 hit, 1 block), unit kind code, unit id]` per struck unit, in event order.
-    #[wasm_bindgen(js_name = takeImpacts)]
-    pub fn take_impacts(&mut self) -> Vec<u32> {
-        self.0.take_impacts()
+    /// What the last frame's spells show beside their bundle's pieces: particles' bursts,
+    /// glowing shapes and lights ([`units::Units::take_spells`]). Empty when nothing shows.
+    #[wasm_bindgen(js_name = takeSpells)]
+    pub fn take_spells(&mut self) -> Vec<f32> {
+        self.0.take_spells()
+    }
+
+    /// Where the viewer's held placed spell points and its radius, `[x, y, z, radius]` in zone
+    /// units; empty once it is let go.
+    #[wasm_bindgen(js_name = setPlacing)]
+    pub fn set_placing(&mut self, placing: &[i32]) {
+        self.0.set_placing(placing);
     }
 
     /// One frame, laid out in WASM memory (#1057, [`unit_layout`]): the units sampled from the
@@ -2324,12 +2382,14 @@ pub(crate) fn placed_kit(
     }
 }
 
-/// The hosted zone's ambient life (#1698, `mmorpg_presentation::ambient_life`) for the WebGL 2
-/// page, which runs each site's emitter on three-lighting's CPU port of render-engine's: the
-/// same sites, choice of the nearest and emitter descriptions as the native and WebGPU world.
+/// The hosted zone's campfires and ambient life (#1698, `mmorpg_presentation::ambient_life`)
+/// for the WebGL 2 page, which runs each emitter on three-lighting's CPU port of render-engine's:
+/// the same sites, choice of the nearest and emitter descriptions as the native and WebGPU world.
+/// After the sites come the campfires, three emitters each (`particles::campfire`).
 #[wasm_bindgen]
 pub struct AmbientLife {
     life: mmorpg_presentation::ambient_life::AmbientLife,
+    campfires: Vec<[f32; 3]>,
     eye: Option<[f32; 3]>,
     near: Vec<u32>,
 }
@@ -2337,7 +2397,7 @@ pub struct AmbientLife {
 #[wasm_bindgen]
 impl AmbientLife {
     /// The sites of the hosted zone: its woods (the nature kit's placements), its still water
-    /// and, in Greyhaven, the authored sites.
+    /// and, in Greyhaven, the authored sites; and its campfires.
     #[wasm_bindgen(constructor)]
     pub fn new() -> Result<Self, JsError> {
         let life = mmorpg_presentation::ambient_life::AmbientLife::of_scenery(
@@ -2346,15 +2406,19 @@ impl AmbientLife {
         );
         Ok(Self {
             life,
+            campfires: static_scene::campfires(),
             eye: None,
             near: Vec::new(),
         })
     }
 
-    /// The sites to run for a camera at `(x, y, z)` metres, nearest first, or `undefined` while
-    /// it has moved less than `RESELECT_METRES` since they were last chosen.
+    /// The emitters to run for a camera at `(x, y, z)` metres, nearest first, or `undefined`
+    /// while it has moved less than `RESELECT_METRES` since they were last chosen.
     pub fn near(&mut self, x: f32, y: f32, z: f32) -> Option<Vec<u32>> {
-        use mmorpg_presentation::ambient_life::RESELECT_METRES;
+        use mmorpg_presentation::{
+            ambient_life::RESELECT_METRES,
+            particles::{CAMPFIRE_METRES, MAX_CAMPFIRES},
+        };
         if self
             .eye
             .is_some_and(|last| (x - last[0]).hypot(z - last[2]) < RESELECT_METRES)
@@ -2363,72 +2427,152 @@ impl AmbientLife {
         }
         self.eye = Some([x, y, z]);
         self.life.near([x, y, z], &mut self.near);
+        let mut fires: Vec<(f32, u32)> = (0_u32..)
+            .zip(&self.campfires)
+            .map(|(index, fire)| ((fire[0] - x).hypot(fire[2] - z), index))
+            .filter(|(metres, _)| *metres < CAMPFIRE_METRES)
+            .collect();
+        fires.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let first = u32::try_from(self.life.sites().len()).unwrap_or(0);
+        self.near.extend(
+            fires
+                .into_iter()
+                .take(MAX_CAMPFIRES)
+                .flat_map(|(_, fire)| (0..3).map(move |part| first + fire * 3 + part)),
+        );
         Some(self.near.clone())
     }
 
-    /// Whether site `index`'s kind spawns at zone-clock `hour`.
-    pub fn active(&self, index: u32, hour: f32) -> bool {
-        self.life
-            .sites()
-            .get(index as usize)
-            .is_some_and(|site| site.kind.active_at(hour))
+    /// The campfire and which of its emitters `index` names; `None` for an ambient site.
+    fn fire(&self, index: u32) -> Option<(usize, usize)> {
+        let past = (index as usize).checked_sub(self.life.sites().len())?;
+        Some((past / 3, past % 3))
     }
 
-    /// Site `index`'s emitter at `hour` as three-lighting's `EmitterDescription` JSON, without
-    /// its texture: `sprite` names it ([`ambient_life_sprite`]) and `centre` is the emitter's
-    /// translation.
+    /// Whether emitter `index` spawns at zone-clock `hour`: a site in its kind's hours, a
+    /// campfire always.
+    pub fn active(&self, index: u32, hour: f32) -> bool {
+        self.fire(index).is_some()
+            || (self.life.sites().get(index as usize)).is_some_and(|site| site.kind.active_at(hour))
+    }
+
+    /// Emitter `index` at `hour` as three-lighting's `EmitterDescription` JSON
+    /// ([`emitter_json`]) with `centre`, its translation.
     pub fn emitter(&self, index: u32, hour: f32) -> Result<String, JsError> {
-        use mmorpg_presentation::ambient_life::{SPRITE_FRAMES, Sprite, emitter};
-        let site = self
-            .life
-            .sites()
-            .get(index as usize)
-            .ok_or_else(|| JsError::new(&format!("no ambient life site {index}")))?;
-        let e = emitter(site, index, hour);
-        let uniform = |[min, max]: [[f32; 3]; 2]| serde_json::json!({ "min": min, "max": max });
-        Ok(serde_json::json!({
-            "centre": site.centre,
-            "sprite": e.sprite.name(),
-            "flipbook": (e.sprite != Sprite::Soft)
-                .then(|| serde_json::json!({ "grid": e.sprite.grid(), "frames": SPRITE_FRAMES })),
-            "capacity": e.capacity,
-            "spawner": { "count": e.rate, "spawnDuration": 1.0, "period": 1.0, "cycles": 0 },
-            "seed": e.seed,
-            "init": [
-                { "kind": "position", "value": uniform(e.position) },
-                { "kind": "velocity", "value": uniform(e.velocity) },
-                { "kind": "lifetime", "value": { "min": e.lifetime[0], "max": e.lifetime[1] } },
-                { "kind": "age", "value": { "min": e.age[0], "max": e.age[1] } },
-                { "kind": "color", "value": { "min": e.color[0], "max": e.color[1] } },
-            ],
-            "accel": e.accel,
-            "sizeOverLife": e.size_over_life,
-            "colorOverLife": { "gradient": e.color_over_life, "blend": "multiply" },
-            "orient": "cameraPlane",
-            "roundness": 0.0,
-            "depthFade": e.depth_fade,
-            "lighting": e.lit.then(|| serde_json::json!({
-                "perceptualRoughness": 1.0, "metallic": 0.0, "reflectance": 0.0,
-            })),
-            "fog": true,
-            "blend": if e.additive { "add" } else { "alpha" },
-            "active": e.active,
-            "cosmetic": true,
-        })
-        .to_string())
+        let missing = || JsError::new(&format!("no ambient emitter {index}"));
+        let (described, centre) = match self.fire(index) {
+            Some((fire, part)) => {
+                let centre = *self.campfires.get(fire).ok_or_else(missing)?;
+                let seed = 0x5A0C_E000 ^ (fire as u32).wrapping_mul(0x9E37_79B9);
+                let [flames, sparks, smoke] = mmorpg_presentation::particles::campfire(seed);
+                (
+                    [flames, sparks, smoke]
+                        .into_iter()
+                        .nth(part)
+                        .ok_or_else(missing)?,
+                    centre,
+                )
+            }
+            None => {
+                let site = self.life.sites().get(index as usize).ok_or_else(missing)?;
+                let described = mmorpg_presentation::ambient_life::emitter(site, index, hour);
+                (described, site.centre)
+            }
+        };
+        let mut json = emitter_json(&described);
+        json["centre"] = serde_json::json!(centre);
+        Ok(json.to_string())
     }
 }
 
-/// The ambient life's sprite `name` (`soft`, `leaf` or `butterfly`): a square sRGB RGBA8 image,
+/// A shared emitter as three-lighting's `EmitterDescription`, without its texture: `sprite`
+/// names its picture ([`sprite_picture`], or `file` under the site's root) or is null, and
+/// `flipbook` is the picture's.
+fn emitter_json(e: &mmorpg_presentation::particles::Emitter) -> serde_json::Value {
+    use mmorpg_presentation::particles::{Motion, Origin};
+    use serde_json::json;
+    let between = |[min, max]: [[f32; 3]; 2]| json!({ "min": min, "max": max });
+    let range = |[min, max]: [f32; 2]| json!({ "min": min, "max": max });
+    let origin = match e.origin {
+        Origin::Box(corners) => json!({ "kind": "position", "value": between(corners) }),
+        Origin::Sphere {
+            centre,
+            radius,
+            surface,
+        } => json!({
+            "kind": "positionSphere", "center": centre, "radius": radius,
+            "dimension": if surface { "surface" } else { "volume" },
+        }),
+    };
+    let motion = match e.motion {
+        Motion::Between(corners) => json!({ "kind": "velocity", "value": between(corners) }),
+        Motion::Cone {
+            direction,
+            spread,
+            speed,
+        } => json!({
+            "kind": "velocityCone", "direction": direction, "spread": spread,
+            "speed": range(speed),
+        }),
+        Motion::Outward { centre, speed } => json!({
+            "kind": "velocitySphere", "center": centre, "speed": range(speed),
+        }),
+    };
+    let spawner = if e.rate > 0. {
+        json!({ "count": e.rate, "spawnDuration": 1.0, "period": 1.0, "cycles": 0 })
+    } else {
+        json!({ "count": 0, "spawnDuration": 0.0, "period": 0.0, "cycles": 1 })
+    };
+    json!({
+        "sprite": e.sprite.map(|sprite| json!({ "name": sprite.name(), "file": sprite.file() })),
+        "flipbook": e.sprite.and_then(|sprite| sprite.flipbook())
+            .map(|grid| json!({ "grid": grid, "frames": grid[0] * grid[1] })),
+        "capacity": e.capacity,
+        "spawner": spawner,
+        "seed": e.seed,
+        "init": [
+            origin,
+            motion,
+            { "kind": "lifetime", "value": range(e.lifetime) },
+            { "kind": "age", "value": range(e.age) },
+            { "kind": "color", "value": { "min": e.color[0], "max": e.color[1] } },
+        ],
+        "accel": e.accel,
+        "sizeOverLife": e.size_over_life,
+        "colorOverLife": { "gradient": e.color_over_life, "blend": "multiply" },
+        "orient": if e.along_velocity { "alongVelocity" } else { "cameraPlane" },
+        "roundness": 0.0,
+        "depthFade": e.depth_fade,
+        "lighting": e.lit.then(|| json!({
+            "perceptualRoughness": 1.0, "metallic": 0.0, "reflectance": 0.0,
+        })),
+        "fog": true,
+        "blend": if e.additive { "add" } else { "alpha" },
+        "active": e.active,
+        "cosmetic": e.cosmetic,
+    })
+}
+
+/// The spell effects' emitters in the order of their numbers
+/// (`mmorpg_presentation::spell_particles::Kind`), as a JSON list of [`emitter_json`]'s.
+#[wasm_bindgen(js_name = spellEmitters)]
+#[must_use]
+pub fn spell_emitters() -> String {
+    use mmorpg_presentation::spell_particles::{Kind, emitter};
+    let all = Kind::ALL.iter().map(|&kind| emitter_json(&emitter(kind)));
+    serde_json::Value::Array(all.collect()).to_string()
+}
+
+/// The drawn particle sprite `name` (`soft`, `leaf` or `butterfly`): a square sRGB RGBA8 image,
 /// its side in pixels first as four little-endian bytes.
-#[wasm_bindgen(js_name = ambientLifeSprite)]
-pub fn ambient_life_sprite(name: &str) -> Result<Vec<u8>, JsError> {
-    use mmorpg_presentation::ambient_life::{Sprite, sprite};
-    let kind = Sprite::ALL
+#[wasm_bindgen(js_name = spritePicture)]
+pub fn sprite_picture(name: &str) -> Result<Vec<u8>, JsError> {
+    use mmorpg_presentation::{ambient_life::sprite, particles::Sprite};
+    let image = Sprite::ALL
         .into_iter()
         .find(|sprite| sprite.name() == name)
-        .ok_or_else(|| JsError::new(&format!("no ambient life sprite {name:?}")))?;
-    let image = sprite(kind);
+        .and_then(sprite)
+        .ok_or_else(|| JsError::new(&format!("no drawn sprite {name:?}")))?;
     let mut bytes = image.size.to_le_bytes().to_vec();
     bytes.extend(image.rgba);
     Ok(bytes)
@@ -2683,9 +2827,13 @@ pub fn kit_surface_detail(descriptor: &str) -> Result<Option<String>, JsError> {
     use mmorpg_presentation::surface_detail::KitSurfaceDetail;
     let detail =
         KitSurfaceDetail::from_descriptor(descriptor).map_err(|error| JsError::new(&error))?;
-    // Moss in Greyhaven's look (#1745), as natively.
+    // Moss in the presented zone's look (#1745, #2102), as natively.
     detail
-        .map(|detail| detail.in_look(mmorpg_presentation::look::Look::greyhaven()))
+        .map(|detail| {
+            detail.in_look(mmorpg_presentation::look::Look::of_zone(
+                scenery::presented_zone(),
+            ))
+        })
         .map(|detail| serde_json::to_string(&detail.browser()))
         .transpose()
         .map_err(|error| JsError::new(&error.to_string()))

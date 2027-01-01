@@ -167,11 +167,12 @@ pub fn east() -> Arc<ZoneContent> {
     Arc::clone(&EAST)
 }
 
-/// The content a host runs as `zone`: a Seam Test zone or a Redbrand Depths instance slot by
-/// its ID, Greyhaven Vale otherwise.
+/// The content a host runs as `zone`: Isendale, a Seam Test zone or a Redbrand Depths instance
+/// slot by its ID, Greyhaven Vale otherwise.
 #[must_use]
 pub fn content_for_zone(zone: ZoneId) -> Arc<ZoneContent> {
     match zone {
+        crate::isendale::ZONE => crate::isendale::content(),
         WEST_ZONE => west(),
         EAST_ZONE => east(),
         depths if crate::redbrand_depths::is_depths_zone(depths) => {

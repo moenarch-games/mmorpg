@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="frame" gradientUnits="userSpaceOnUse" x1="4" y1="0" x2="60" y2="64">
+      <stop offset="0" stop-color="#d8bf8a"/>
+      <stop offset="0.3" stop-color="#8d7347"/>
+      <stop offset="0.7" stop-color="#5a4628"/>
+      <stop offset="1" stop-color="#2e2213"/>
+    </linearGradient>
+    <linearGradient id="lip" gradientUnits="userSpaceOnUse" x1="8" y1="6" x2="56" y2="58">
+      <stop offset="0" stop-color="#1c140a"/>
+      <stop offset="0.5" stop-color="#4a3a21"/>
+      <stop offset="1" stop-color="#e6cd97"/>
+    </linearGradient>
+    <radialGradient id="field" gradientUnits="userSpaceOnUse" cx="32" cy="30" r="32">
+      <stop offset="0" stop-color="currentColor" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="currentColor" stop-opacity="0.04"/>
+    </radialGradient>
+    <linearGradient id="brass" gradientUnits="userSpaceOnUse" x1="10" y1="6" x2="54" y2="58">
+      <stop offset="0" stop-color="#ffe9ae"/>
+      <stop offset="0.5" stop-color="#c8963f"/>
+      <stop offset="1" stop-color="#6e4718"/>
+    </linearGradient>
+    <linearGradient id="tint" gradientUnits="userSpaceOnUse" x1="6" y1="-6" x2="60" y2="74">
+      <stop offset="0" stop-color="#fffbe9"/>
+      <stop offset="0.45" stop-color="currentColor"/>
+      <stop offset="1" stop-color="#3c2c22"/>
+    </linearGradient>
+    <linearGradient id="iron" gradientUnits="userSpaceOnUse" x1="10" y1="6" x2="54" y2="58">
+      <stop offset="0" stop-color="#98a4ad"/>
+      <stop offset="0.5" stop-color="#4b555d"/>
+      <stop offset="1" stop-color="#1f262b"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="64" height="64" rx="8" fill="#120d08"/>
+  <rect x="1" y="1" width="62" height="62" rx="7" fill="url(#frame)"/>
+  <rect x="4" y="4" width="56" height="56" rx="5" fill="#14110e"/>
+  <rect x="4" y="4" width="56" height="56" rx="5" fill="url(#field)"/>
+  <rect x="4" y="4" width="56" height="56" rx="5" fill="none" stroke="url(#lip)" stroke-width="1.6"/>
+  <g transform="translate(5.7 5.7) scale(0.822)">
+    <circle cx="27" cy="38" r="25" fill="url(#iron)" stroke="#120d08" stroke-width="2"/>
+    <path d="M9 36C10 27 16 21 23 19" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.7"/>
+    <g transform="rotate(38 43 19)">
+      <path d="M36 11H50V21H36Z" fill="url(#brass)" stroke="#120d08" stroke-width="2" stroke-linejoin="round"/>
+    </g>
+    <path d="M46 16C48 9 53 9 55 11" fill="none" stroke="#120d08" stroke-width="6.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M46 16C48 9 53 9 55 11" fill="none" stroke="#d9c08a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M55 -2L57.6 5.6L65.2 2.9L60.8 9.7L67.7 13.9L59.7 14.7L60.6 22.7L55 17L49.4 22.7L50.3 14.7L42.3 13.9L49.2 9.7L44.8 2.9L52.4 5.6Z" fill="url(#tint)" stroke="#120d08" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M55 4.5L56.7 8.1L60.6 7.8L58.4 11L60.6 14.3L56.7 13.9L55 17.5L53.3 13.9L49.4 14.3L51.6 11L49.4 7.7L53.3 8.1Z" fill="#fff3c4"/>
+    <path d="M27 29L29.9 36L37.5 36.6L31.8 41.5L33.5 48.9L27 45L20.5 48.9L22.2 41.5L16.5 36.6L24.1 36Z" fill="#a83a22" stroke="#120d08" stroke-width="1.6" stroke-linejoin="round"/>
+  </g>
+</svg>

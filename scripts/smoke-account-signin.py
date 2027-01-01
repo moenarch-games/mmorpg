@@ -2,7 +2,7 @@
 """Exercise both PKCE clients against a disposable standard OIDC issuer and a real account host.
 
 Linux: Docker, Node/npm, Bun, OpenSSL, certutil (libnss3-tools), Chrome and Playwright.
-Run scripts/fetch-bundles.sh first, then uv run --with playwright scripts/smoke-account-signin.py.
+Run scripts/fetch-kits.sh first, then uv run --with playwright scripts/smoke-account-signin.py.
 The only published test dependency is oidc-provider in a temporary directory.
 """
 import base64

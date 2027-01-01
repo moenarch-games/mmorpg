@@ -55,7 +55,7 @@
     },
     {
       "name": "den",
-      "bundle": "scenery/wolf-den.kit",
+      "bundle": "kits/wolf-den.kit",
       "descriptor": "wolf-den-descriptor",
       "about": "The Wolfrun Den's mouth, bones and bedding (#963, asset-tooling#757).",
       "entries": [
@@ -66,7 +66,7 @@
     },
     {
       "name": "discoveries",
-      "bundle": "scenery/discoveries.kit",
+      "bundle": "kits/discoveries.kit",
       "descriptor": "discoveries-descriptor",
       "about": "The optional discoveries' hunter's cache, Redbrand lookout and fen supply cache (#913, asset-tooling#764).",
       "entries": [
@@ -87,7 +87,7 @@
     },
     {
       "name": "shrine",
-      "bundle": "scenery/shrine.kit",
+      "bundle": "kits/shrine.kit",
       "descriptor": "shrine-descriptor",
       "about": "The Sunken Shrine's cave and temple modules (#431), standing over the zone's shrine colliders.",
       "entries": [
@@ -130,7 +130,7 @@
     },
     {
       "name": "masonry",
-      "bundle": "scenery/greyhaven-masonry.kit",
+      "bundle": "kits/greyhaven-masonry.kit",
       "descriptor": "greyhaven-masonry-descriptor",
       "about": "Greyhaven's waterside masonry (asset-tooling#915): channel walls, steps, abutments, house foundations and bed stones. Greyhaven ground 4 places it along the brook (#1598).",
       "entries": [
@@ -178,7 +178,7 @@
     },
     {
       "name": "monuments",
-      "bundle": "buildings/monuments.kit",
+      "bundle": "kits/monuments.kit",
       "descriptor": "monuments-descriptor",
       "about": "The monuments kit's weathered stone pieces as the overgrown Wolfrun ruins (#1693): a sealed mausoleum, memorial walls, broken columns, drums, a statue, an obelisk and urns.",
       "entries": [
@@ -246,7 +246,7 @@
       "name": "pines",
       "bundle": "scenery/greyhaven-pines.kit",
       "descriptor": "greyhaven-pines-descriptor",
-      "about": "The cathedral forests' conifers (#1302, asset-tooling#844): old-growth spruces, silver firs and Scots pines down to impostors, the pole-stage and young spruces, grey snags and the needle litter under them.",
+      "about": "The cathedral forests' conifers (#1302, asset-tooling#844): old-growth spruces, silver firs and Scots pines down to impostors, the pole-stage and young spruces, grey snags and the needle litter under them; the taiga's spruces, Scots and windswept pines and saplings (#2102).",
       "entries": [
         "greyhaven-pines.kit.spruce-giant",
         "greyhaven-pines.kit.spruce-giant-2",
@@ -266,7 +266,19 @@
         "greyhaven-pines.kit.pine-dead",
         "greyhaven-pines.kit.pine-dead-2",
         "greyhaven-pines.kit.pine-dead-3",
-        "greyhaven-pines.kit.needle-litter"
+        "greyhaven-pines.kit.needle-litter",
+        "greyhaven-pines.kit.spruce",
+        "greyhaven-pines.kit.spruce-2",
+        "greyhaven-pines.kit.spruce-3",
+        "greyhaven-pines.kit.scots-pine",
+        "greyhaven-pines.kit.scots-pine-2",
+        "greyhaven-pines.kit.scots-pine-3",
+        "greyhaven-pines.kit.scots-pine-windswept",
+        "greyhaven-pines.kit.scots-pine-windswept-2",
+        "greyhaven-pines.kit.scots-pine-windswept-3",
+        "greyhaven-pines.kit.pine-sapling",
+        "greyhaven-pines.kit.pine-sapling-2",
+        "greyhaven-pines.kit.pine-sapling-3"
       ]
     },
     {
@@ -342,7 +354,7 @@
     },
     {
       "name": "marsh",
-      "bundle": "scenery/greyhaven-marsh-plants.kit",
+      "bundle": "kits/greyhaven-marsh-plants.kit",
       "descriptor": "greyhaven-marsh-plants-descriptor",
       "about": "The walk-through reeds, cattails, rushes and sedge at the region's waters (asset-tooling#571).",
       "entries": [

@@ -54,9 +54,10 @@ export type FightSlot = {
  * equipped items give by its index among `fightWeapons()`, including fists, or null for an item
  * without moves. `shield` says whether a shield is carried beside it,
  * `ring` the placed slot whose ring the zone holds, and a charge tier that is the weapon's own blow names no ability.
+ * `aiming` says the fighter reads the reticle: it attacks, holds an input or may still go on with its chain.
  */
 export type FightView = {
-  weapon: number | null; shield: boolean; ranged: boolean; chain: number; charge: number;
+  weapon: number | null; shield: boolean; ranged: boolean; chain: number; charge: number; aiming: boolean;
   tiers: { hold: number; ability: number | null; name: string | null }[];
   opening: number; openingTotal: number; bar: [number, number]; ring: number | null; slots: FightSlot[];
 };

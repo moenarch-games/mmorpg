@@ -11,6 +11,7 @@ use crate::foliage::Backlight;
 use crate::grading::{self, Grade, Hours};
 use crate::lighting::{Fog, SceneLight};
 use crate::mist::HeightFog;
+use mmorpg_greyhaven::terrain_zone::TerrainZone;
 
 /// The display transform (render-engine's `Tonemapping`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
@@ -155,6 +156,10 @@ pub struct Look {
     pub wood_and_rock: Material,
     /// The terrain's layers.
     pub ground: Material,
+    /// The planet's ground under the sky, below the horizon (#2102, render-engine's and
+    /// three-lighting's `groundAlbedo`, linear): past the far plane the sky shows it as the haze
+    /// over it; their default (0.3 grey) without one.
+    pub sky_ground: Option<[f32; 3]>,
     /// Moss on kit stone (#1745, `crate::surface_detail`): its linear albedo in place of the
     /// kit descriptor's; the descriptor's without one.
     pub moss: Option<[f32; 3]>,
@@ -176,6 +181,7 @@ impl Default for Look {
             foliage: Material::default(),
             wood_and_rock: Material::default(),
             ground: Material::default(),
+            sky_ground: None,
             moss: None,
         }
     }
@@ -213,6 +219,38 @@ impl Look {
     #[must_use]
     pub fn greyhaven() -> &'static Self {
         &GREYHAVEN
+    }
+
+    /// The look terrain zone `zone` is drawn in (#2102): its own `content/<zone>/looks/<zone>.json`, or
+    /// Greyhaven's for a zone without one (and for every zone that is not a terrain zone).
+    #[must_use]
+    pub fn of_terrain_zone(zone: Option<TerrainZone>) -> &'static Self {
+        static ISENDALE: std::sync::LazyLock<Look> = std::sync::LazyLock::new(|| {
+            Look::from_json(include_str!(
+                "../../../content/isendale/looks/isendale.json"
+            ))
+            .expect("Isendale's look parses")
+        });
+        match zone {
+            Some(TerrainZone::Isendale) => &ISENDALE,
+            Some(TerrainZone::Greyhaven) | None => &GREYHAVEN,
+        }
+    }
+
+    /// The look logical zone `zone` is drawn in ([`Self::of_terrain_zone`]).
+    #[must_use]
+    pub fn of_zone(zone: mmorpg_core::ZoneId) -> &'static Self {
+        Self::of_terrain_zone(
+            TerrainZone::ALL
+                .into_iter()
+                .find(|terrain| terrain.id() == zone),
+        )
+    }
+
+    /// The look a scenery is drawn in ([`Self::of_terrain_zone`]).
+    #[must_use]
+    pub fn of_scenery(scenery: &mmorpg_scenery::Scenery) -> &'static Self {
+        Self::of_terrain_zone(scenery.terrain_zone())
     }
 
     /// The look `name` as it ships in the build: one of [`NAMES`], `greyhaven` (the default) or
@@ -308,6 +346,23 @@ pub fn tinted(colour: [f32; 3], tint: [f32; 3]) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each terrain zone is drawn in its own look (#2102); every other zone in Greyhaven's.
+    #[test]
+    fn a_zone_is_drawn_in_its_own_look() {
+        let isendale = Look::of_zone(TerrainZone::Isendale.id());
+        assert_ne!(isendale, Look::greyhaven());
+        assert!(std::ptr::eq(
+            Look::of_zone(TerrainZone::Greyhaven.id()),
+            Look::greyhaven()
+        ));
+        assert!(std::ptr::eq(
+            Look::of_zone(mmorpg_core::sandbox::ZONE_ID),
+            Look::greyhaven()
+        ));
+        // Cooler: its sun less amber than Greyhaven's.
+        assert!(isendale.light.sun_tint[2] > Look::greyhaven().light.sun_tint[2]);
+    }
 
     #[test]
     fn every_shipped_look_parses_and_differs_from_the_base() {

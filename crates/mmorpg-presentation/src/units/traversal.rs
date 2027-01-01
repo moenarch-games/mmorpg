@@ -183,6 +183,15 @@ impl Motions {
     /// For malformed JSON or another schema.
     pub fn parse(json: &str) -> Result<Self, String> {
         let value: Value = serde_json::from_str(json).map_err(|error| error.to_string())?;
+        Self::read(&value)
+    }
+
+    /// [`Self::parse`] over a descriptor that is already JSON.
+    ///
+    /// # Errors
+    ///
+    /// For another schema.
+    pub fn read(value: &Value) -> Result<Self, String> {
         if value["schema"] != "humanoid-clips-v1" {
             return Err("the humanoid-clips descriptor is not humanoid-clips-v1".into());
         }

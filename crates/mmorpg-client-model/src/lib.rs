@@ -3,7 +3,7 @@
 //! line becomes a command, and which movement commands the current input
 //! needs, when a held power shot fires, who owns the mouse, and the front end
 //! (selection modes, game menu, class cards), theme and logo both clients draw, and how
-//! both draw the world: snapshot interpolation, the orbit camera and impact cues (#1058),
+//! both draw the world: snapshot interpolation, the orbit camera (#1058),
 //! the floating combat text a projection raises (#1234), what Interact does (#1252) and the
 //! local character-name policy (#1245), and the words for refusals, events, unit names and
 //! the HUD status (#1278), and the minimap, tab targeting, item, aura, cooldown, depths loot,
@@ -33,7 +33,6 @@ pub mod frames;
 pub mod front_end;
 pub mod hud;
 pub mod hud_layout;
-pub mod impact;
 pub mod interaction;
 pub mod interpolation;
 pub mod items;

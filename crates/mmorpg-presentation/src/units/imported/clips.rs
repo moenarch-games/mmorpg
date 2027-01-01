@@ -8,14 +8,14 @@ use strum::VariantArray;
 
 use super::*;
 
-/// Where `scripts/fetch-bundles.sh` places the `greyhaven-wildlife` release (#857, #889) under
+/// Where this game's own `greyhaven-wildlife` kit is committed (#857, #889) under
 /// `web/public`: each beast's entry ([`Kind::entry_key`]) is a scene in it.
-pub const WILDLIFE_BUNDLE: &str = "scenery/greyhaven.wildlife";
+pub const WILDLIFE_BUNDLE: &str = "kits/greyhaven.wildlife";
 
-/// Where `scripts/fetch-bundles.sh` places the `greyhaven-monsters` release (#1704,
+/// Where this game's own `greyhaven-monsters` kit is committed (#1704,
 /// asset-tooling #971) under `web/public`: each monster's entry ([`Kind::entry_key`]) is a
 /// scene in it, with its LOD chain (`lod1` to `lod3`, the same vertices and fewer triangles).
-pub const MONSTERS_BUNDLE: &str = "characters/greyhaven.monsters";
+pub const MONSTERS_BUNDLE: &str = "kits/greyhaven.monsters";
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, strum::VariantArray)]
 pub enum Kind {

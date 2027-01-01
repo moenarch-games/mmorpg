@@ -51,7 +51,7 @@ from hollow_cliffs import ray  # noqa: E402
 
 ROOT = HERE.parents[2]
 CRAG = ROOT / 'web/public/scenery/crag.kit'
-CLIMBING = ROOT / 'web/public/scenery/climbing.kit'
+CLIMBING = ROOT / 'web/public/kits/climbing.kit'
 CONTEXT = ROOT / 'artifacts/crags/site.json'
 OUT = ROOT / 'content/greyhaven/dressing/crags.json'
 COLLISION = ROOT / 'crates/mmorpg-greyhaven/content/collision/greyhaven-dressing.json'

@@ -13,6 +13,7 @@
 //!   the pose the fighter is in now;
 //! - [`foe`] is a foe's body (a humanoid on the skeleton with a club, a wolf's capsules) and
 //!   the driver of its attacks; when it attacks is its host's AI's;
+//! - [`stoop`] fits how far the body bows and crouches so a strike passes through its aim;
 //! - [`sweep`] tests a striking limb against any unit's capsules.
 //!
 //! It depends on no other rules crate, deliberately: nothing here can reach the earlier
@@ -30,10 +31,11 @@ pub mod foe;
 pub mod motion;
 pub mod rules;
 pub mod source;
+pub mod stoop;
 pub mod sweep;
 pub mod wolf;
 
-pub use fighter::{Event, Facts, Fighter, Ground, Input, Press, Refusal, Steer, Token, dip};
+pub use fighter::{Event, Facts, Fighter, Ground, Input, Press, Refusal, Steer, Token};
 pub use figure::{Capsule, Channels, Gear, Parts, Stand, V};
 pub use foe::{Foe, FoeEvent, FoeFacts, FoeKind, FoeSteer, Foes};
 pub use rules::{Kit, Move, MoveRef, Rules, ticks};

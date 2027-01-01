@@ -37,7 +37,7 @@ on:
       - "Cargo.lock"
       - "rust-toolchain.toml"
       - "scripts/smoke-browser.py"
-      - "scripts/bundles*.json"
+      - "scripts/fetch-kits.sh"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
     inputs:
@@ -74,6 +74,7 @@ jobs:
       - name: Install the wasm-bindgen CLI and Bun
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: scripts/ci-install-wasm-bindgen.sh && scripts/ci-install-bun.sh
       # Validate's seed-asset-cache job saves web/node_modules per lockfile on main (#1417), so an
       # unchanged lockfile skips rebuilding the `@moritzbrantner/maps` git dependency.
@@ -85,23 +86,19 @@ jobs:
       - name: Install web dependencies
         working-directory: web
         run: bun install --frozen-lockfile
-      - name: Resolve the asset cache identity
-        id: assets
-        env:
-          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
-        run: scripts/ci-asset-cache.sh
       # Validate's seed-asset-cache job saves them on main.
-      - name: Restore the asset bundles
-        if: steps.assets.outputs.key != ''
+      - name: Restore the shared kits
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
-          path: ${{ steps.assets.outputs.paths }}
-          key: ${{ steps.assets.outputs.key }}
-          restore-keys: mmorpg-assets-
-      - name: Fetch the asset-tooling Ranger character bundle
-        env:
-          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
-        run: scripts/fetch-bundles.sh
+          path: |
+            web/public/buildings
+            web/public/characters
+            web/public/scenery
+            web/public/sounds
+          key: mmorpg-kits-${{ hashFiles('web/public/kits/*.pin.json', 'scripts/fetch-kits.sh') }}
+          restore-keys: mmorpg-kits-
+      - name: Fetch the shared kits
+        run: scripts/fetch-kits.sh
       # The producer and its reproduction pin live once, in web/scripts/asset-operation-api.ts.
       - name: Read the pinned saved-mask producer
         if: env.FULL_VALIDATION == 'true'

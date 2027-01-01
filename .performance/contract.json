@@ -367,6 +367,16 @@
           ]
         },
         {
+          "name": "pursuit_checks",
+          "unit": "checks",
+          "signal": "operation-count",
+          "notes": "Looks at an engaged creature's chase (#1882) over one PURSUIT_CHECK_TICKS (0.2 s): each creature once, on its own tick, at most one sight ray and one short sweep each. None for a creature at rest.",
+          "growth": [
+            { "dimension": "idle", "bound": "constant" },
+            { "dimension": "active", "bound": "linear" }
+          ]
+        },
+        {
           "name": "interest_query_allocations",
           "unit": "allocations",
           "signal": "operation-count",
@@ -549,6 +559,14 @@
           "unit": "bodies",
           "signal": "operation-count",
           "notes": "ZoneTickWork::fight_cut_bodies in the largest measured tick: one per attackable unit standing near a cutting fighter, its hurt volumes placed once for the tick's samples with their part IDs retained for contact marks; a unit beyond the reach is ruled out by its centre's distance and never placed.",
+          "budget": { "max": 96 },
+          "growth": [{ "dimension": "fighters", "bound": "linear" }, { "dimension": "near", "bound": "linear" }, { "dimension": "far", "bound": "constant" }]
+        },
+        {
+          "name": "fight_blows_accepted",
+          "unit": "blows",
+          "signal": "operation-count",
+          "notes": "ZoneTickWork::fight_blows_accepted in the largest measured tick (#1912): one per unit a cut touched, at most the move's cleave (3 here) a fighter, held until every attack of the tick was worked out and landed once then; the pairs that struck each other are found by sorting those blows, never by comparing units.",
           "budget": { "max": 96 },
           "growth": [{ "dimension": "fighters", "bound": "linear" }, { "dimension": "near", "bound": "linear" }, { "dimension": "far", "bound": "constant" }]
         }
@@ -2974,6 +2992,52 @@
           "notes": "Air pockets the bodies hold, the bound of pockets_tested.",
           "budget": {
             "max": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": "zone-water-lookup",
+      "description": "Every tick and frame (#2096): the water under a position, `ZoneContent::waters_over`, asked for each player (breath, swim depth, current, leap and carry checks), each creature (deep-water stop, swimming), each floating debris piece and the predictor's strike checks, and by both clients for each drawn player every frame. The zone's volumes are bucketed once with the content on a 32 m grid (`water::WaterIndex`), each bucket holding the volumes whose bounds touch it in content order; a lookup tests the bounds of its bucket's volumes until one holds the point, and the callers test those volumes' footprints until one contains it. The answer is the linear scan's (`water_index_matches_the_linear_lookup_in_both_zones`). Before, a lookup tested every volume's bounds on dry land: 88 in Greyhaven, 412 in Isendale with its torrents of short reaches. Measured over a 10.03 m grid of each zone's water and 50 m round it by mmorpg-local-host's water_lookup_work example.",
+      "dimensions": {
+        "zone": {
+          "description": "The zone measured: 1 Greyhaven, 2 Isendale"
+        }
+      },
+      "scalePoints": [
+        {
+          "zone": 1
+        },
+        {
+          "zone": 2
+        }
+      ],
+      "metrics": [
+        {
+          "name": "largest_lookup_bounds_tests",
+          "unit": "tests",
+          "signal": "operation-count",
+          "notes": "Volume bounds the costliest lookup tested: those of its bucket up to the first that holds the point (6 in Greyhaven, 13 in Isendale; the linear scan tested 88 and 412).",
+          "budget": {
+            "max": 32
+          }
+        },
+        {
+          "name": "largest_lookup_footprint_tests",
+          "unit": "tests",
+          "signal": "operation-count",
+          "notes": "Footprints the costliest lookup's caller tested in the volumes it returned, up to the first that contains the point (6 in Greyhaven, 10 in Isendale; 88 and 412 over the linear scan's tail).",
+          "budget": {
+            "max": 32
+          }
+        },
+        {
+          "name": "water_volumes",
+          "unit": "volumes",
+          "signal": "operation-count",
+          "notes": "The zone's water volumes, which the lookup no longer grows with (88 in Greyhaven, 412 in Isendale: a reach a torrent's metre of fall).",
+          "budget": {
+            "max": 1024
           }
         }
       ]

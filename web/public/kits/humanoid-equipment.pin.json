@@ -1,0 +1,6 @@
+{
+  "release": "humanoid-equipment",
+  "filesUrl": "https://github.com/moenarch-games/kit-characters/releases/download/humanoid-equipment-v1/SHA256SUMS",
+  "filesSha256": "f8cd6ab56b2090653781e5b289580d68ec0dc3dae602bcee7159943aff4d36a0",
+  "into": "web/public/characters/humanoid.equipment"
+}

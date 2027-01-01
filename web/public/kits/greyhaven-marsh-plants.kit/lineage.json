@@ -1,0 +1,288 @@
+{
+  "recipe": {
+    "script": "asset-tooling/adapters/blender/greyhaven_marsh.py",
+    "sha256": "c412350f6330b09eee8a916851b93e8f1e6fa12b8ea9eeed45d108c076553624",
+    "blenderVersion": "5.3.0",
+    "meadow": {
+      "script": "asset-tooling/adapters/blender/greyhaven_meadow.py",
+      "sha256": "76ed75b9cc68573cf6ac9a5aff827ddd090bd350dab3b977e3c17a91049c46e6"
+    }
+  },
+  "sources": {
+    "grass": {
+      "id": "quaternius.stylized-nature-megakit-standard.grass-png",
+      "license": "CC0-1.0",
+      "asset": {
+        "schemaVersion": 1,
+        "kind": "texture",
+        "mediaType": "image/png",
+        "sha256": "5d69048193b246a73c996b892607fb36c75d0c60afcb2dab8aa12de3c0b2d9bd",
+        "byteLength": 33605,
+        "metadata": {
+          "catalog": {
+            "archiveMemberPath": "glTF/Grass.png",
+            "archiveSha256": "298f6732b872e4cf7b30e6e7abf9641c7f6dc6b326df37ac089533ed7e3d58c9",
+            "archiveSourceId": "quaternius.stylized-nature-megakit-standard",
+            "id": "quaternius.stylized-nature-megakit-standard.grass-png",
+            "license": {
+              "evidenceUrl": "https://quaternius.com/packs/stylizednaturemegakit.html",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {},
+            "provider": "quaternius",
+            "source": {
+              "byteLength": 33605,
+              "sha256": "5d69048193b246a73c996b892607fb36c75d0c60afcb2dab8aa12de3c0b2d9bd"
+            },
+            "tags": [
+              "greyhaven-starter",
+              "starter-kit"
+            ],
+            "title": "Stylized Nature MegaKit — Grass (texture)"
+          }
+        }
+      }
+    },
+    "flowers": {
+      "id": "quaternius.stylized-nature-megakit-standard.flowers-png",
+      "license": "CC0-1.0",
+      "asset": {
+        "schemaVersion": 1,
+        "kind": "texture",
+        "mediaType": "image/png",
+        "sha256": "5c531f2329c241c625aafd6cb769de29f33b480ef2a16491c2489f3c68e62a6a",
+        "byteLength": 444609,
+        "metadata": {
+          "catalog": {
+            "archiveMemberPath": "glTF/Flowers.png",
+            "archiveSha256": "298f6732b872e4cf7b30e6e7abf9641c7f6dc6b326df37ac089533ed7e3d58c9",
+            "archiveSourceId": "quaternius.stylized-nature-megakit-standard",
+            "id": "quaternius.stylized-nature-megakit-standard.flowers-png",
+            "license": {
+              "evidenceUrl": "https://quaternius.com/packs/stylizednaturemegakit.html",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {},
+            "provider": "quaternius",
+            "source": {
+              "byteLength": 444609,
+              "sha256": "5c531f2329c241c625aafd6cb769de29f33b480ef2a16491c2489f3c68e62a6a"
+            },
+            "tags": [
+              "greyhaven-starter",
+              "starter-kit"
+            ],
+            "title": "Stylized Nature MegaKit — Flowers (texture)"
+          }
+        }
+      }
+    }
+  },
+  "release": "greyhaven-marsh-plants",
+  "descriptor": {
+    "schemaVersion": 1,
+    "kind": "greyhaven-marsh-plants-descriptor",
+    "mediaType": "application/json",
+    "sha256": "fac0f31e9b92fbf72fe61c19c26594a46f2102f2cbd2a3abec03d7f3ff812af5",
+    "byteLength": 6319,
+    "metadata": {}
+  },
+  "observations": {
+    "greyhaven-marsh-plants.kit.reeds-stand#default": {
+      "cards": 148,
+      "collision": "none",
+      "coverM2": 4.848,
+      "flowerTriangles": 0,
+      "flowers": 0,
+      "leafTriangles": 296,
+      "level": 0,
+      "pads": 0,
+      "piece": "reeds-stand",
+      "plumeCards": 74,
+      "recipe": "greyhaven-marsh-v1",
+      "triangles": 296
+    },
+    "greyhaven-marsh-plants.kit.reeds-stand#lod1": {
+      "cards": 32,
+      "collision": "none",
+      "coverM2": 4.9,
+      "flowerTriangles": 0,
+      "flowers": 0,
+      "leafTriangles": 64,
+      "level": 1,
+      "pads": 0,
+      "piece": "reeds-stand",
+      "plumeCards": 32,
+      "recipe": "greyhaven-marsh-v1",
+      "triangles": 64
+    },
+    "greyhaven-marsh-plants.kit.reeds-edge#default": {
+      "cards": 138,
+      "collision": "none",
+      "coverM2": 4.075,
+      "flowerTriangles": 0,
+      "flowers": 0,
+      "leafTriangles": 276,
+      "level": 0,
+      "pads": 0,
+      "piece": "reeds-edge",
+      "plumeCards": 69,
+      "recipe": "greyhaven-marsh-v1",
+      "triangles": 276
+    },
+    "greyhaven-marsh-plants.kit.reeds-edge#lod1": {
+      "cards": 26,
+      "collision": "none",
+      "coverM2": 3.968,
+      "flowerTriangles": 0,
+      "flowers": 0,
+      "leafTriangles": 52,
+      "level": 1,
+      "pads": 0,
+      "piece": "reeds-edge",
+      "plumeCards": 26,
+      "recipe": "greyhaven-marsh-v1",
+      "triangles": 52
+    },
+    "greyhaven-marsh-plants.kit.cattails#default": {
+      "cards": 58,
+      "collision": "none",
+      "coverM2": 1.177,
+      "flowerTriangles": 0,
+      "flowers": 0,
+      "leafTriangles": 116,
+      "level": 0,
+      "pads": 0,
+      "piece": "cattails",
+      "plumeCards": 9,
+      "recipe": "greyhaven-marsh-v1",
+      "triangles": 116
+    },
+    "greyhaven-marsh-plants.kit.cattails#lod1": {
+      "cards": 11,
+      "collision": "none",
+      "coverM2": 0.878,
+      "flowerTriangles": 0,
+      "flowers": 0,
+      "leafTriangles": 22,
+      "level": 1,
+      "pads": 0,
+      "piece": "cattails",
+      "plumeCards": 3,
+      "recipe": "greyhaven-marsh-v1",
+      "triangles": 22
+    },
+    "greyhaven-marsh-plants.kit.sedge-tussock#default": {
+      "cards": 52,
+      "collision": "none",
+      "coverM2": 0.618,
+      "flowerTriangles": 0,
+      "flowers": 0,
+      "leafTriangles": 104,
+      "level": 0,
+      "pads": 0,
+      "piece": "sedge-tussock",
+      "plumeCards": 0,
+      "recipe": "greyhaven-marsh-v1",
+      "triangles": 104
+    },
+    "greyhaven-marsh-plants.kit.sedge-tussock#lod1": {
+      "cards": 11,
+      "collision": "none",
+      "coverM2": 0.573,
+      "flowerTriangles": 0,
+      "flowers": 0,
+      "leafTriangles": 22,
+      "level": 1,
+      "pads": 0,
+      "piece": "sedge-tussock",
+      "plumeCards": 0,
+      "recipe": "greyhaven-marsh-v1",
+      "triangles": 22
+    },
+    "greyhaven-marsh-plants.kit.rushes#default": {
+      "cards": 36,
+      "collision": "none",
+      "coverM2": 0.87,
+      "flowerTriangles": 0,
+      "flowers": 0,
+      "leafTriangles": 72,
+      "level": 0,
+      "pads": 0,
+      "piece": "rushes",
+      "plumeCards": 0,
+      "recipe": "greyhaven-marsh-v1",
+      "triangles": 72
+    },
+    "greyhaven-marsh-plants.kit.rushes#lod1": {
+      "cards": 12,
+      "collision": "none",
+      "coverM2": 0.55,
+      "flowerTriangles": 0,
+      "flowers": 0,
+      "leafTriangles": 24,
+      "level": 1,
+      "pads": 0,
+      "piece": "rushes",
+      "plumeCards": 0,
+      "recipe": "greyhaven-marsh-v1",
+      "triangles": 24
+    },
+    "greyhaven-marsh-plants.kit.water-lilies#default": {
+      "cards": 26,
+      "collision": "none",
+      "coverM2": 0.943,
+      "flowerTriangles": 12,
+      "flowers": 3,
+      "leafTriangles": 40,
+      "level": 0,
+      "pads": 20,
+      "piece": "water-lilies",
+      "plumeCards": 0,
+      "recipe": "greyhaven-marsh-v1",
+      "triangles": 52
+    },
+    "greyhaven-marsh-plants.kit.water-lilies#lod1": {
+      "cards": 10,
+      "collision": "none",
+      "coverM2": 0.47,
+      "flowerTriangles": 4,
+      "flowers": 1,
+      "leafTriangles": 16,
+      "level": 1,
+      "pads": 8,
+      "piece": "water-lilies",
+      "plumeCards": 0,
+      "recipe": "greyhaven-marsh-v1",
+      "triangles": 20
+    },
+    "greyhaven-marsh-plants.kit.marsh-marigold#default": {
+      "cards": 55,
+      "collision": "none",
+      "coverM2": 0.295,
+      "flowerTriangles": 38,
+      "flowers": 19,
+      "leafTriangles": 72,
+      "level": 0,
+      "pads": 0,
+      "piece": "marsh-marigold",
+      "plumeCards": 0,
+      "recipe": "greyhaven-marsh-v1",
+      "triangles": 110
+    },
+    "greyhaven-marsh-plants.kit.marsh-marigold#lod1": {
+      "cards": 20,
+      "collision": "none",
+      "coverM2": 0.185,
+      "flowerTriangles": 16,
+      "flowers": 8,
+      "leafTriangles": 24,
+      "level": 1,
+      "pads": 0,
+      "piece": "marsh-marigold",
+      "plumeCards": 0,
+      "recipe": "greyhaven-marsh-v1",
+      "triangles": 40
+    }
+  }
+}

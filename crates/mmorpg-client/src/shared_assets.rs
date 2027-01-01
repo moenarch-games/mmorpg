@@ -251,7 +251,7 @@ mod tests {
     async fn real_cat_cache_verifies_cold_warm_and_corrupt_bytes() {
         let catalogue = Catalogue::open(
             &Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../web/public/scenery/greyhaven.ambient-animals"),
+                .join("../../web/public/kits/greyhaven.ambient-animals"),
             73,
         )
         .expect("installed real cat");
@@ -321,7 +321,7 @@ mod tests {
     #[tokio::test]
     async fn another_release_of_the_cat_is_used_when_its_files_verify() {
         let installed = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../web/public/scenery/greyhaven.ambient-animals");
+            .join("../../web/public/kits/greyhaven.ambient-animals");
         let host = tempfile::tempdir().unwrap();
         copy_tree(&installed, host.path());
         let mut bundle: serde_json::Value =

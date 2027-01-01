@@ -1,12 +1,12 @@
 //! The asset names the browser loads by (#1573): bundle directories, entry keys and icon files,
 //! as `mmorpg-presentation` names them for both clients, read once per page.
 use mmorpg_presentation::{
-    assets::{ABILITY_ICONS_BUNDLE, MAX_IMPACT_EFFECTS, WARDEN_ICONS},
+    assets::{ABILITY_ICONS_BUNDLE, WARDEN_ICONS},
     buildings::{INN, MARSHAL_HOUSE},
     crag, ground,
     units::{
         imported::{Figure, Kind, LOD_VARIANTS, Loadout, Resident, WILDLIFE_BUNDLE},
-        kit_effects::{SPELL_BUNDLE, STRIKE_BUNDLE},
+        kit_effects::{ENTRIES, SPELL_BUNDLE},
     },
 };
 use serde::{Deserialize, Serialize};
@@ -60,10 +60,10 @@ pub struct ResidentWear {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct PresentationAssets {
-    /// The strike effects bundle (#894).
-    pub strike_effects_bundle: String,
     /// The spell effects bundle (#894).
     pub spell_effects_bundle: String,
+    /// The entries of it the page draws.
+    pub spell_effect_keys: Vec<String>,
     /// The terrain layers' bundle directory.
     pub terrain_bundle: String,
     /// The terrain bundle's name, the prefix of its entries.
@@ -93,14 +93,12 @@ pub struct PresentationAssets {
     pub warden_icons: Vec<WardenIconFiles>,
     /// The other abilities' icons (#1968), files named by ability ID and size.
     pub ability_icons_bundle: String,
-    /// Most live impact effects at once.
-    pub max_impact_effects: u32,
 }
 
 fn assets() -> PresentationAssets {
     PresentationAssets {
-        strike_effects_bundle: STRIKE_BUNDLE.to_owned(),
         spell_effects_bundle: SPELL_BUNDLE.to_owned(),
+        spell_effect_keys: ENTRIES.map(|(key, ..)| key.to_owned()).to_vec(),
         terrain_bundle: ground::BUNDLE_DIR.to_owned(),
         terrain_key: ground::BUNDLE.to_owned(),
         inn_bundle: INN.bundle.to_owned(),
@@ -151,7 +149,6 @@ fn assets() -> PresentationAssets {
             })
             .collect(),
         ability_icons_bundle: ABILITY_ICONS_BUNDLE.to_owned(),
-        max_impact_effects: MAX_IMPACT_EFFECTS,
     }
 }
 
@@ -177,7 +174,7 @@ mod tests {
         assert!(!table.wild_entries.contains_key("Ranger"));
         assert_eq!(table.wild_entries["Lurker"], "greyhaven.wild.marsh-lurker");
         assert_eq!(table.wild_entries["Ogre"], "greyhaven.monster.hill-ogre");
-        assert_eq!(table.entry_bundles["Ogre"], "characters/greyhaven.monsters");
+        assert_eq!(table.entry_bundles["Ogre"], "kits/greyhaven.monsters");
         assert_eq!(table.entry_bundles["Lurker"], WILDLIFE_BUNDLE);
         assert_eq!(table.fit_heights_cm["Ogre"], 280);
         assert!(!table.fit_heights_cm.contains_key("Wolf"));

@@ -30,8 +30,8 @@ description = "Playwright and Chromium for scripts/smoke-browser*.py, scripts/pr
 run = ["uv pip install --upgrade playwright", "playwright install chromium"]
 
 [tasks."setup:bundles"]
-description = "Download the asset-tooling bundles the page and the native client load"
-run = "scripts/fetch-bundles.sh"
+description = "Download the shared kits the page and the native client load"
+run = "scripts/fetch-kits.sh"
 
 [tasks.setup]
 description = "Everything beyond `mise install`: Rust, browser tooling and asset bundles"

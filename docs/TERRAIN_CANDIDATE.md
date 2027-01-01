@@ -47,6 +47,31 @@ another candidate. The command:
 
 The output is generated and stays out of the repository.
 
+### Any terrain zone (#2088)
+
+The pipeline serves every terrain zone through the same commands. `--zone` names the zone by its
+directory under `content/` (default `greyhaven`, `content/greyhaven/authoring/terrain_zone.py`):
+
+```sh
+uv run content/greyhaven/authoring/terrain_candidate.py --zone isendale --worldgen ../worldgen --out artifacts/terrain-candidate/isendale-ground-2
+uv run content/greyhaven/authoring/terrain_candidate.py --zone isendale --check-adopted isendale-ground-2
+```
+
+Each zone keeps its own files: specs in `content/<zone>/authoring/terrain-candidates/`, its
+protection policy in `content/<zone>/authoring/generation-protection.json` and its adopted
+refinements in `content/<zone>/terrain-refinements/`. A spec names its zone as `zone` (Greyhaven
+when it names none) and must match `--zone`. `candidate.json` records the zone, so `--verify`,
+`--adopt` and a candidate build read it from the candidate's folder. Only Greyhaven's candidates
+change the world on the ground (`world`, masonry). The waterside stage shapes natural and
+perched reaches in any zone; a channel's `reaches` (such as `"Hagwater *"`) stands for every
+reach volume of one designed river, and no reach raises a bank inside another where they meet.
+
+On the Rust side every zone applies its adopted refinements through the same
+`mmorpg_greyhaven::terrain_refinement::Refinements` (file format, record checks, fine patches,
+the embedded candidate). The zone only lists its files: `greyhaven_vale/refinement.rs`'s and
+`isendale.rs`'s `REFINEMENTS`. `terrain_zone::TerrainZone` names the zones for the fixture
+exporter.
+
 ### Bake the saved workflow (#1738)
 
 The offline graph in `content/greyhaven/authoring/terrain-candidates/refinement.workflow.json`
@@ -330,11 +355,37 @@ The `fine` section takes three more keys:
   exactly protected one the bilinear surface stays.
 - `gain` scales worldgen's amplified detail (1 keeps it as made).
 
+### Isendale's ground (#2088, #2096)
+
+Isendale's first refinement, `isendale-ground` (#2088, Atlas 5.1.i2088), was Greyhaven ground 4's
+erosion over the whole grid with the Isen's and the Hagwater's reaches carved. Its landform
+(#2096) changed the ground under it everywhere (relief scale, tarn, beck, benches), so it could not
+be replaced by stacking: it was rolled back (its entry and files removed) and
+`content/isendale/authoring/terrain-candidates/isendale-ground-2.json` baked over the new
+unrefined ground (Atlas 5.1.i2096-4). That candidate refines the whole grid (its subject is
+Tarnwick, with 4 000 m the grid clips on every side): the same erosion (4 m incision cap, creep
+0.5, seed `0x4953454e`), the channel stage over every reach of the Isen, the Hagwater and Tarn
+Beck and over Isen Tarn's shore (a shelf, a slope and a bowl 6 m deep), and the waterside stage's
+natural reaches on 21 fine blocks at 1 m along Tarn Beck, round the tarn and Tarnwick's bench and
+along the Isen's torrent. Roads, fords and the spawn pad are exact in Isendale's policy, so the pad
+stays at y = 0 and the roads keep their grade; the forests' trunks and the rock fields' boulders
+stand on the refined ground, so they do not hold it. It was adopted on the agent's review; the
+maps, frames and what looks wrong are in [docs/reviews/isendale-ground](reviews/isendale-ground/README.md).
+
+Isen Tarn's irregular shore (#2102, Atlas 5.1.i2102-6) changed the design's ground round the tarn
+again, so `isendale-ground-2` was rolled back the same way and
+`content/isendale/authoring/terrain-candidates/isendale-ground-3.json` baked with its settings over
+the new unrefined ground. The tarn's `shore` lives in `design.json`: `region_design.py` shapes the
+macro bowl inside it, and `terrain_candidate.py` hands every lake's `shore` to the channel stage
+(`channel.py`, `lake_norm`, `shore_shelf`), which lays the shelf, slope and bowl along that shore
+instead of the ellipse. The water volume stays the ellipse.
+
 ## Candidate builds
 
 `MMORPG_TERRAIN_CANDIDATE=<candidate.bin>` at build time makes any build a candidate build:
-`mmorpg-core`'s build script embeds the file, and `greyhaven_vale::terrain()` adds its offsets
-(`greyhaven_vale/candidate.rs`). The zone host, both clients and the browser's WASM then share the
+`mmorpg-greyhaven`'s build script embeds the file, and the terrain of the zone its
+`candidate.json` names (Greyhaven when it names none) adds its offsets
+(`terrain_refinement.rs`, `Refinements::apply`). The other zones keep their accepted ground. The zone host, both clients and the browser's WASM then share the
 candidate ground as they share the accepted one: colliders, footing, scatter heights and
 presentation all follow it. Without the variable the embedded file is empty.
 
@@ -376,8 +427,10 @@ slope, on the zone's own physics. It runs in every ordinary build too.
 A candidate the owner approved becomes content (#1395, Atlas 5.1.i1395). Delving Heights is the
 first. Greyhaven ground 4 (#1598, the brook from west to east) followed on 2026-12-06, the whole
 zone's ground over Delving Heights'. Delving Heights candidate 2 (#1394) followed on 2026-12-07,
-stacked after both. An adopted refinement is two files in
-`content/greyhaven/terrain-refinements/`, and a folder when it changes the world on its ground:
+stacked after both. Isendale's `isendale-ground` (#2088) was the first of another zone, rolled back by its landform
+(#2096) and replaced by `isendale-ground-2`, itself rolled back by the tarn's shore (#2102) and replaced by `isendale-ground-3`, in
+`content/isendale/terrain-refinements/`. An adopted refinement is two files in
+`content/<zone>/terrain-refinements/`, and a folder when it changes the world on its ground:
 
 - `<name>.bin`: the reviewed `candidate.bin`, byte for byte;
 - `<name>.json`: its import record. It holds the file's SHA-256, the block of the zone grid, the
@@ -424,7 +477,7 @@ adopted block: such an edit need not change the ground, so only this check sees 
 **Rebuild.** Check out the record's `input.mmorpgCommit` and worldgen's `input.worldgenCommit`,
 bake with the command at the top and compare `candidate.bin`'s SHA-256 with the record's.
 
-**Roll back.** Remove the refinement's entry from `ADOPTED` in `refinement.rs` and its files,
+**Roll back.** Remove the refinement's entry from its zone's list (`ADOPTED` in `greyhaven_vale/refinement.rs`, `REFINEMENTS` in `isendale.rs`) and its files,
 then re-record the fixtures. The ground is the authored one again. A persistent world saved on the
 refined ground belongs to that content revision ([ADR 0015](adr/0015-persistent-world-upgrades.md)).
 

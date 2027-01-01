@@ -1,0 +1,190 @@
+{
+  "recipe": {
+    "script": "adapters/blender/limestone_caves.py",
+    "sha256": "ed4e3ed955bba3f8e8081df8b520bdecf7213ea44d6e694f60d424b139c6e423",
+    "outcrop": {
+      "script": "adapters/blender/cliff_outcrop.py",
+      "sha256": "1325a19b2e4c9e227e4bfeb2d26b2707d7ac595b13deb820655e80fba8dc87b7"
+    },
+    "common": {
+      "script": "adapters/blender/kit_common.py",
+      "sha256": "073bff957d67bc536a9225d12b30d0ec3b54d30bab00c41d9a8ed5bb6035292a"
+    },
+    "lod": {
+      "script": "adapters/blender/nature_lod.py",
+      "sha256": "7a7a8367543c456040b497097e6bff1b7c8361292c366f6d3e377f5b2a0f3c56"
+    },
+    "blenderVersion": "5.3.0"
+  },
+  "release": "limestone-caves",
+  "descriptor": {
+    "schemaVersion": 1,
+    "kind": "limestone-caves-descriptor",
+    "mediaType": "application/json",
+    "sha256": "68af9dab473371de6da974d2db3f98e7a81ac98fecf8ce125ba748f7e2b6300e",
+    "byteLength": 342615,
+    "metadata": {}
+  },
+  "sources": {
+    "rockColour": {
+      "sourceId": "poly-haven.rock-face-03-diff-2k-jpg",
+      "license": "CC0-1.0",
+      "asset": {
+        "schemaVersion": 1,
+        "kind": "texture",
+        "mediaType": "image/jpeg",
+        "sha256": "644ee79df7ffbf5f6afc330b64dd3f33794bab8820915fe61ffe0c88ecfd7ece",
+        "byteLength": 3814362,
+        "metadata": {
+          "catalog": {
+            "id": "poly-haven.rock-face-03-diff-2k-jpg",
+            "license": {
+              "evidenceUrl": "https://polyhaven.com/a/rock_face_03",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {
+              "author": "Dario Barresi, Rico Cilliers",
+              "purpose": "Greyhaven terrain 'rock' ground layer colour (RGB of the base-colour texture) (mmorpg#525)",
+              "resolution": "2K"
+            },
+            "provider": "poly-haven",
+            "source": {
+              "byteLength": 3814362,
+              "path": "rock_face_03_diff_2k.jpg",
+              "revision": "2k-jpg-diff",
+              "sha256": "644ee79df7ffbf5f6afc330b64dd3f33794bab8820915fe61ffe0c88ecfd7ece",
+              "upstreamId": "rock_face_03",
+              "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rock_face_03/rock_face_03_diff_2k.jpg"
+            },
+            "tags": [
+              "greyhaven-terrain",
+              "ground",
+              "texture"
+            ],
+            "title": "Rock Face 03 — 2K Color"
+          }
+        }
+      }
+    },
+    "rockHeight": {
+      "sourceId": "poly-haven.rock-face-03-disp-2k-jpg",
+      "license": "CC0-1.0",
+      "asset": {
+        "schemaVersion": 1,
+        "kind": "texture",
+        "mediaType": "image/jpeg",
+        "sha256": "5d24ec5a7f4f7333bcf9c158f63d0059d9a3ba234eeff7570a5f6cf2f4522cd5",
+        "byteLength": 798149,
+        "metadata": {
+          "catalog": {
+            "id": "poly-haven.rock-face-03-disp-2k-jpg",
+            "license": {
+              "evidenceUrl": "https://polyhaven.com/a/rock_face_03",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {
+              "author": "Dario Barresi, Rico Cilliers",
+              "purpose": "Greyhaven terrain 'rock' ground layer height (alpha of the base-colour texture) (mmorpg#525)",
+              "resolution": "2K"
+            },
+            "provider": "poly-haven",
+            "source": {
+              "byteLength": 798149,
+              "path": "rock_face_03_disp_2k.jpg",
+              "revision": "2k-jpg-disp",
+              "sha256": "5d24ec5a7f4f7333bcf9c158f63d0059d9a3ba234eeff7570a5f6cf2f4522cd5",
+              "upstreamId": "rock_face_03",
+              "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rock_face_03/rock_face_03_disp_2k.jpg"
+            },
+            "tags": [
+              "greyhaven-terrain",
+              "ground",
+              "texture"
+            ],
+            "title": "Rock Face 03 — 2K Displacement"
+          }
+        }
+      }
+    },
+    "gravelColour": {
+      "sourceId": "poly-haven.rocks-ground-02-diff-2k-jpg",
+      "license": "CC0-1.0",
+      "asset": {
+        "schemaVersion": 1,
+        "kind": "texture",
+        "mediaType": "image/jpeg",
+        "sha256": "a2a4fc4e10a307ca6e345e0df50d6115ba1058174de915bfcfdd5ff3f49dc2fa",
+        "byteLength": 3224700,
+        "metadata": {
+          "catalog": {
+            "id": "poly-haven.rocks-ground-02-diff-2k-jpg",
+            "license": {
+              "evidenceUrl": "https://polyhaven.com/a/rocks_ground_02",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {
+              "author": "Rob Tuytel",
+              "purpose": "Greyhaven terrain 'gravel' ground layer colour (RGB of the base-colour texture) (mmorpg#525)",
+              "resolution": "2K"
+            },
+            "provider": "poly-haven",
+            "source": {
+              "byteLength": 3224700,
+              "path": "rocks_ground_02_col_2k.jpg",
+              "revision": "2k-jpg-diff",
+              "sha256": "a2a4fc4e10a307ca6e345e0df50d6115ba1058174de915bfcfdd5ff3f49dc2fa",
+              "upstreamId": "rocks_ground_02",
+              "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rocks_ground_02/rocks_ground_02_col_2k.jpg"
+            },
+            "tags": [
+              "greyhaven-terrain",
+              "ground",
+              "texture"
+            ],
+            "title": "Rocks Ground 02 — 2K Color"
+          }
+        }
+      }
+    },
+    "earthColour": {
+      "sourceId": "poly-haven.forrest-ground-01-diff-2k-jpg",
+      "license": "CC0-1.0",
+      "asset": {
+        "schemaVersion": 1,
+        "kind": "texture",
+        "mediaType": "image/jpeg",
+        "sha256": "e4d557ff61a0b42712a58e8a2e91c6010738977d4e172b7af47abd7d406ae735",
+        "byteLength": 3077552,
+        "metadata": {
+          "catalog": {
+            "id": "poly-haven.forrest-ground-01-diff-2k-jpg",
+            "license": {
+              "evidenceUrl": "https://polyhaven.com/a/forrest_ground_01",
+              "spdx": "CC0-1.0"
+            },
+            "metadata": {
+              "author": "Rob Tuytel",
+              "purpose": "Greyhaven terrain 'grass' ground layer colour (RGB of the base-colour texture) (mmorpg#525)",
+              "resolution": "2K"
+            },
+            "provider": "poly-haven",
+            "source": {
+              "byteLength": 3077552,
+              "path": "forrest_ground_01_diff_2k.jpg",
+              "revision": "2k-jpg-diff",
+              "sha256": "e4d557ff61a0b42712a58e8a2e91c6010738977d4e172b7af47abd7d406ae735",
+              "upstreamId": "forrest_ground_01",
+              "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forrest_ground_01/forrest_ground_01_diff_2k.jpg"
+            },
+            "tags": [
+              "greyhaven-terrain",
+              "ground",
+              "texture"
+            ],
+            "title": "Forest Ground 01 — 2K Color"
+          }
+        }
+      }
+    }
+  }
+}

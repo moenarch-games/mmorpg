@@ -431,6 +431,13 @@ impl WorldRenderer {
             .with(|world, _| world.set_interaction(loot_window, npc));
     }
 
+    /// Where the player's held placed spell points and its radius, `[x, y, z, radius]` in zone
+    /// units; empty once it is let go.
+    #[wasm_bindgen(js_name = setPlacing)]
+    pub fn set_placing(&self, placing: &[i32]) {
+        self.running.with(|world, _| world.set_placing(placing));
+    }
+
     /// The object the Interact prompt names (#1649), as `interactPrompt`'s `cue` words; empty
     /// hides its ring.
     #[wasm_bindgen(js_name = setInteractionCue)]
