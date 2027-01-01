@@ -82,6 +82,7 @@ jobs:
         if: steps.scope.outputs.web == 'true'
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           scripts/ci-install-bun.sh
           scripts/ci-install-wasm-bindgen.sh

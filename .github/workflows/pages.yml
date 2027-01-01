@@ -74,6 +74,7 @@ jobs:
       - name: Install the wasm-bindgen CLI and Bun
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: scripts/ci-install-wasm-bindgen.sh && scripts/ci-install-bun.sh
       # Validate's seed-asset-cache job saves web/node_modules per lockfile on main (#1417), so an
       # unchanged lockfile skips rebuilding the `@moritzbrantner/maps` git dependency.

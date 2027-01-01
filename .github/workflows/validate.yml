@@ -52,7 +52,7 @@ jobs:
         shell: bash
         env:
           FULL_VALIDATION: ${{ inputs.full_validation == true }}
-          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+          GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           PR_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
@@ -148,6 +148,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [[ -f "$RUNNER_TEMP/changed-files" ]] && ! grep -qz '^\.performance/' "$RUNNER_TEMP/changed-files"; then
@@ -168,6 +169,9 @@ jobs:
             exit 0
           fi
           cd scripts/blender && python3 -m unittest test_greyhaven_layout
+
+      - name: Test the token fallback of release downloads
+        run: python3 -m unittest scripts/test_github_release.py
 
       - id: pages-scope
         name: Preserve browser validation scope
@@ -336,6 +340,7 @@ jobs:
       - name: Install Bun, wasm-bindgen and nextest; fetch the shared kits
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           scripts/ci-install-bun.sh
@@ -515,6 +520,7 @@ jobs:
       - name: Install Bun and wasm-bindgen; fetch the shared kits
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           scripts/ci-install-bun.sh
@@ -558,6 +564,7 @@ jobs:
       - name: Install Bun
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: scripts/ci-install-bun.sh
       - name: Check the work-complexity contract
         env:
@@ -683,6 +690,7 @@ jobs:
         if: steps.web.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           rustup toolchain install
@@ -756,6 +764,7 @@ jobs:
         if: steps.cargo.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           scripts/ci-install-bun.sh
@@ -806,6 +815,7 @@ jobs:
       - name: Install wasm-bindgen and Bun
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: scripts/ci-install-wasm-bindgen.sh && scripts/ci-install-bun.sh
       - name: Test and build the Production Studio frontend
         working-directory: crates/production-studio/frontend
