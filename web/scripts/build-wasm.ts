@@ -144,7 +144,7 @@ export function buildWasm(devContent = false): string {
 /**
  * Builds `mmorpg-webgpu` (#1382), the world on WebGPU the page loads only when it selected that backend, and returns its
  * bindings directory. Its bundle files are fetched from the site at run time, but the build still lists them, so
- * `scripts/fetch-bundles.sh` comes first.
+ * `scripts/fetch-kits.sh` comes first.
  */
 export function buildWebGpu(): string {
   return buildModule(WEBGPU_CRATE);

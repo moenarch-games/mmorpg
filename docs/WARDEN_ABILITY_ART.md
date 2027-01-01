@@ -1,6 +1,6 @@
 # Approved Warden ability artwork
 
-The browser action bar uses the owner's selected painted PNGs for **Heroic Strike (1), Shield Bash (2), Rallying Cry (3) and Cleave (4)**. The existing key labels, learned/locked appearance, resource/range feedback, cooldown/GCD sweeps, cast state and tooltips remain separate controls/layers. Charge (17) and every other ability show the drawn icons of asset-tooling's rolling `ability-icons` release (#1968, `scripts/bundles.json`), which leaves these four out because the owner kept the paintings; an icon that does not load falls back to the ability's glyph. This changes presentation only; ability legality and outcomes still come from the zone.
+The browser action bar uses the owner's selected painted PNGs for **Heroic Strike (1), Shield Bash (2), Rallying Cry (3) and Cleave (4)**. The existing key labels, learned/locked appearance, resource/range feedback, cooldown/GCD sweeps, cast state and tooltips remain separate controls/layers. Charge (17) and every other ability show the drawn icons of this game's own `ability-icons` kit (#1968, `kits/ability-icons.md`), which leaves these four out because the owner kept the paintings; an icon that does not load falls back to the ability's glyph. This changes presentation only; ability legality and outcomes still come from the zone.
 
 ## Source and distribution
 

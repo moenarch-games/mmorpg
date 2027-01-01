@@ -730,7 +730,7 @@ export class WorldViewLifecycle {
     if (!projection || viewer < 0) { throw new Error("The projection is missing the viewer's own unit."); }
     const kind = projection.units.has(viewer, "shapeshifted") ? "Wolf" : "Ranger";
     if (!this.#zone?.gpuDrawn && !await this.models.preload(kind)) {
-      throw new Error(`The viewer's ${kind} model could not load. Check the bundle files (scripts/fetch-bundles.sh).`);
+      throw new Error(`The viewer's ${kind} model could not load. Check the bundle files (scripts/fetch-kits.sh).`);
     }
     const deadline = performance.now() + 30_000;
     while (true) {
@@ -748,7 +748,7 @@ export class WorldViewLifecycle {
       // The viewer is drawn: its art model, or under the fresh fighting rules the zone's skeleton, which has none (#1904).
       if (this.#zone?.gpuDrawn || this.models.has(`unit-player-${projection.viewerId}`) || this.host.freshFighter(projection.viewerId)) { return; }
       if (performance.now() >= deadline || (kind === "Ranger" && this.models.playerStatus(look.sex) === "failed")) {
-        throw new Error("The viewer's figure could not be drawn. Check the character bundle files (scripts/fetch-bundles.sh).");
+        throw new Error("The viewer's figure could not be drawn. Check the character bundle files (scripts/fetch-kits.sh).");
       }
       await new Promise<void>((resolve) => setTimeout(resolve, 50));
       now = performance.now();

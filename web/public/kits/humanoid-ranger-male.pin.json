@@ -1,0 +1,6 @@
+{
+  "release": "humanoid-ranger-male",
+  "filesUrl": "https://github.com/moenarch-games/kit-characters/releases/download/humanoid-ranger-male-v12/SHA256SUMS",
+  "filesSha256": "d78f15ffa0daaff0e35f0a8ef973414684244e92d2c53c040d11ef071d5bf24f",
+  "into": "web/public/characters/humanoid.ranger.male"
+}

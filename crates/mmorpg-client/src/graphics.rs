@@ -2737,7 +2737,7 @@ mod tests {
         let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../web/public/kits/greyhaven-masonry.kit/attachments");
         let descriptor = std::fs::read_dir(&directory)
-            .expect("the masonry kit is fetched (scripts/fetch-bundles.sh)")
+            .expect("the masonry kit is fetched (scripts/fetch-kits.sh)")
             .map(|entry| entry.unwrap().path())
             .find(|path| {
                 path.extension()

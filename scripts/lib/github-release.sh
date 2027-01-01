@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Authenticated GitHub release downloads, sourced by the fetch and CI install scripts. A token from
+# Authenticated GitHub release downloads, sourced by the CI install scripts. A token from
 # GH_TOKEN or GITHUB_TOKEN selects the REST API. With both, GITHUB_TOKEN takes over when GitHub refuses GH_TOKEN: CI_TOKEN
 # expires, and an expired token gets a 401 even for a public release. Callers fall back to the public URL without one.
 # The token reaches curl through a process-substitution config, never its arguments.

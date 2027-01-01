@@ -17,7 +17,7 @@ usage() {
 usage: $0 [--out DIR] [--no-fetch] [--build-only] [-- CLIENT_ARGS...]
 
   --out DIR      install the packaged game here (default: dist/mmorpg-native)
-  --no-fetch     skip scripts/fetch-bundles.sh and embed the bundles already on disk
+  --no-fetch     skip scripts/fetch-kits.sh and embed the bundles already on disk
   --build-only   build and package, but do not launch
   CLIENT_ARGS    passed to mmorpg-client
 EOF
@@ -49,7 +49,7 @@ done
 
 if ((fetch)); then
   echo "Fetching the asset bundles the native client embeds…"
-  scripts/fetch-bundles.sh
+  scripts/fetch-kits.sh
 fi
 
 echo "Building the optimised native game (profile dist; the first build takes a while)…"

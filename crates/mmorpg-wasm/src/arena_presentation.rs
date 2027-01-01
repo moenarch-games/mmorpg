@@ -370,7 +370,7 @@ mod tests {
         let bundle = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../web/public/kits/fortress.kit");
         let manifest: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(bundle.join("manifest.json")).expect("run scripts/fetch-bundles.sh"),
+            &std::fs::read(bundle.join("manifest.json")).expect("run scripts/fetch-kits.sh"),
         )
         .unwrap();
         let path = manifest["assets"]

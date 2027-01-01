@@ -14,11 +14,11 @@ import { wasm } from "../../wasm";
  * parts once and shares their geometry between every character wearing that look, and draws each family with its
  * texture array: the layer at the vertex's UV, times the vertex's palette colour.
  *
- * The kit is `scripts/fetch-bundles.sh`'s `characters/humanoid.clothing/`; without it players keep the Ranger
+ * The kit is `scripts/fetch-kits.sh`'s `characters/humanoid.clothing/`; without it players keep the Ranger
  * figures. Presentation only.
  */
 
-/** The kit's directory under `characters/` (`scripts/bundles.json`). */
+/** The kit's directory under `characters/` (its pin in `assets/kits`). */
 export const CLOTHING_KIT = "humanoid.clothing";
 
 /** One key's uploaded parts, shared between the characters wearing it. */
@@ -73,7 +73,7 @@ export class Wardrobe {
       const scenes = new Map(assets.map((asset) => [`${asset.key}/${asset.variant}`, new URL(asset.path, base).href]));
       return new Wardrobe(new wasm.GarmentWardrobe(JSON.stringify(descriptor)), loader, scenes, descriptor);
     } catch (error) {
-      console.info("The humanoid garment library is not available (run scripts/fetch-bundles.sh); players keep the Ranger figures.", error);
+      console.info("The humanoid garment library is not available (run scripts/fetch-kits.sh); players keep the Ranger figures.", error);
       return null;
     }
   }

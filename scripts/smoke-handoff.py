@@ -92,7 +92,7 @@ def main():
     parser.add_argument("--routed", action="store_true", help="the client follows the route service (#1356)")
     args = parser.parse_args()
     root = ROOT
-    subprocess.run([str(root / "scripts" / "fetch-bundles.sh")], cwd=root, check=True, timeout=600)
+    subprocess.run([str(root / "scripts" / "fetch-kits.sh")], cwd=root, check=True, timeout=600)
     subprocess.run([
         "cargo", "build", "--locked", "-p", "mmorpg-client", "-p", "mmorpg-game-server",
         "--features", "mmorpg-game-server/postgres",

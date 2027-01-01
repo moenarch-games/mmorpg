@@ -1,0 +1,6 @@
+{
+  "release": "redbrand-kit",
+  "tarUrl": "https://github.com/moenarch-games/kit-characters/releases/download/redbrand-kit-v1/redbrand.kit.tar",
+  "tarSha256": "9acda2482142616b070bd5eafb615e6362f074b35f799a8519511ab3dcf409f6",
+  "into": "web/public/characters/redbrand.kit"
+}
