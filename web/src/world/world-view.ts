@@ -1034,9 +1034,24 @@ export class WorldView {
    * One prebuild slice of what the entry's prepare compiles besides the world (#1919): asking the world-build worker for
    * the expected entry's projection (a read-only copy of its world, about 350 ms in Wasm), then its figures in steps
    * (`#warmUnitStep`). Together with the prepare in one slice they blocked the picker for 1.5 s. "waiting" while the
-   * projection is on its way; the prebuild resumes when it arrives. True once the figures are at hand.
+   * projection is on its way; the prebuild resumes when it arrives. The moving pieces load here too: first loaded by the
+   * world's first frame, they arrived after the prepare, and a later frame linked their programs and uploaded 15 MB of
+   * their textures. True once the figures and the pieces are at hand.
    */
   #warmEntry(): boolean | "waiting" {
+    const pieces = this.#warmPieces();
+    const figures = this.#warmFigures();
+    return figures === true && !pieces ? "waiting" : figures;
+  }
+
+  /** Starts loading the kit of moving pieces; true once it loaded or failed (`KitPieces.load`), or none is drawn. */
+  #warmPieces(): boolean {
+    if (!this.#zone || this.#gpuDrawn || this.#kitPieces.settled) { return true; }
+    void this.#kitPieces.load(wasm.pieceKeys).then(() => this.#lifecycle.resumePrebuild());
+    return false;
+  }
+
+  #warmFigures(): boolean | "waiting" {
     const expected = this.#expectedEntry;
     const world = this.#zone?.world;
     const look = this.#selectionLook;
@@ -1626,7 +1641,7 @@ export class WorldView {
       units.setEffectKits(true);
     }
     // The workings kit's moving pieces replace the presenter's plain boxes once loaded.
-    if (!this.#gpuDrawn) { void this.#kitPieces.load(() => units.pieceKeys()); }
+    if (!this.#gpuDrawn) { void this.#kitPieces.load(wasm.pieceKeys); }
     if (!this.#units.workings && this.#kitPieces.loaded) {
       this.#units.workings = true;
       units.setWorkings(true);
