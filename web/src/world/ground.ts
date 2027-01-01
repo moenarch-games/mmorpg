@@ -243,7 +243,7 @@ export class Ground {
 
   async #load(): Promise<boolean> {
     // The descriptor and the layers' glTFs are the bundle's, retained for every zone that draws the terrain (#1005).
-    // The `greyhaven-terrain` bundle `scripts/fetch-bundles.sh` places in `web/public` (#525); entry `<key>.<layer>`.
+    // The `greyhaven-terrain` bundle `scripts/fetch-kits.sh` places in `web/public` (#525); entry `<key>.<layer>`.
     const { terrainBundle, terrainKey } = presentationAssets();
     const bundle = bundleUrl(terrainBundle);
     const descriptor = JSON.parse(await retainedBundle(`terrain:${bundle}:descriptor`,

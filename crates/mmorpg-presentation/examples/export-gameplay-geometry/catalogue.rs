@@ -25,7 +25,7 @@ use mmorpg_presentation::units::imported::{Figure, Loadout, Outfit};
 use serde_json::{Value, json};
 use strum::VariantArray;
 
-use super::sha256_hex;
+use super::{release, sha256_hex};
 
 const CLOTHING: &str = "humanoid.clothing";
 const EQUIPMENT: &str = "humanoid.equipment";
@@ -45,12 +45,6 @@ impl Bundle<'_> {
     fn json(&self, relative: &str) -> Result<Value, String> {
         serde_json::from_slice(&self.read(relative)?)
             .map_err(|error| format!("{}/{relative}: {error}", self.dir))
-    }
-
-    fn release(&self) -> Option<String> {
-        self.read("RELEASE")
-            .ok()
-            .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned())
     }
 
     /// A file's entry: as the referring glTF names it, where it is, its digest and length.
@@ -85,7 +79,7 @@ impl Bundle<'_> {
         }
         Ok(json!({
             "bundle": self.dir,
-            "release": self.release(),
+            "release": release(self.dir),
             "gltf": relative,
             "files": files,
         }))
@@ -181,7 +175,7 @@ pub fn catalogue(bundles: &Path) -> Value {
             Err(error) => {
                 missing.push(json!({
                     "what": format!("the {} body's sockets and release", figure_name(figure)),
-                    "why": format!("its bundle is not fetched (scripts/fetch-bundles.sh): {error}"),
+                    "why": format!("its bundle is not fetched (scripts/fetch-kits.sh): {error}"),
                 }));
                 bodies.push((figure, None));
             }
@@ -233,9 +227,15 @@ pub fn catalogue(bundles: &Path) -> Value {
                             }));
                             continue;
                         };
-                        let scene = manifest["assets"].as_array().into_iter().flatten().find(|asset| {
-                            asset["key"] == mesh.entry.as_str() && asset["variant"] == fitted.variant.as_str()
-                        });
+                        let scene =
+                            manifest["assets"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .find(|asset| {
+                                    asset["key"] == mesh.entry.as_str()
+                                        && asset["variant"] == fitted.variant.as_str()
+                                });
                         let release = scene
                             .and_then(|scene| scene["path"].as_str())
                             .map(|path| clothing.gltf(path));
@@ -278,7 +278,7 @@ pub fn catalogue(bundles: &Path) -> Value {
         }
         Err(error) => missing.push(json!({
             "what": "the class looks (body and garments)",
-            "why": format!("the garment library is not fetched (scripts/fetch-bundles.sh): {error}"),
+            "why": format!("the garment library is not fetched (scripts/fetch-kits.sh): {error}"),
         })),
     }
 
@@ -300,7 +300,9 @@ pub fn catalogue(bundles: &Path) -> Value {
                     .filter_map(Value::as_str)
                     .collect();
                 let (Some(descriptor), Some(gltf)) = (
-                    names.iter().find(|name| name.ends_with(".humanoid-item.json")),
+                    names
+                        .iter()
+                        .find(|name| name.ends_with(".humanoid-item.json")),
                     names.iter().find(|name| name.ends_with(".gltf")),
                 ) else {
                     continue;
@@ -319,13 +321,15 @@ pub fn catalogue(bundles: &Path) -> Value {
                 };
                 match read() {
                     Ok(item) => items.push(item),
-                    Err(error) => missing.push(json!({ "what": format!("item {key}"), "why": error })),
+                    Err(error) => {
+                        missing.push(json!({ "what": format!("item {key}"), "why": error }))
+                    }
                 }
             }
         }
         Err(error) => missing.push(json!({
             "what": "the equipment items",
-            "why": format!("the equipment bundle is not fetched (scripts/fetch-bundles.sh): {error}"),
+            "why": format!("the equipment bundle is not fetched (scripts/fetch-kits.sh): {error}"),
         })),
     }
 

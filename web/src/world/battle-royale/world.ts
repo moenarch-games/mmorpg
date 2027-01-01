@@ -11,7 +11,7 @@ import type { ArenaEquipment } from "./protocol";
 import { BattleRoyaleSource } from "./source";
 import { NetcodeTrialSource, type NetcodeTrial } from "./netcode-trial";
 
-/** The rolling `fortress-kit` bundle `scripts/fetch-bundles.sh` places in `web/public` (#591). */
+/** This game's own `fortress-kit` kit committed in `web/public` (#591). */
 const FORTRESS_BUNDLE = `${import.meta.env.BASE_URL}kits/fortress.kit/`;
 
 export type ArenaWorld = {

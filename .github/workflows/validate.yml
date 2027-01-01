@@ -36,8 +36,6 @@ jobs:
       settings_only: ${{ steps.detect.outputs.settings_only }}
       full_validation: ${{ steps.detect.outputs.full_validation }}
       browser_evidence: ${{ steps.detect.outputs.browser_evidence }}
-      asset_cache_key: ${{ steps.assets.outputs.key }}
-      asset_cache_paths: ${{ steps.assets.outputs.paths }}
       # The merge queue's use of the pull request's result; `hit` is never true elsewhere.
       hit: ${{ steps.passed.outputs.hit }}
       key: ${{ steps.passed.outputs.key }}
@@ -97,11 +95,11 @@ jobs:
                 case "$file" in
                   Cargo.toml|Cargo.lock|rust-toolchain*|.cargo/*|crates/*|content/*|web/assets/*) rust_changed=true ;;
                   # Tracked files outside the crates that the Rust build and tests read (#1099):
-                  # golden fixtures, authored art and effects, review poses, the bundle fetch and
+                  # golden fixtures, authored art and effects, the pins, review poses, the kit fetch and
                   # CI installers, and the lint, test-runner and work-contract configuration. The
                   # shared input action catalog is content/settings/input-actions.json (#1284).
                   fixtures/*|web/public/*) rust_changed=true ;;
-                  scripts/review-poses.json|scripts/fetch-bundles.sh|scripts/bundles*.json|scripts/ci-*) rust_changed=true ;;
+                  scripts/review-poses.json|scripts/fetch-kits.sh|scripts/ci-*) rust_changed=true ;;
                   .config/*|clippy.toml|.performance/*) rust_changed=true ;;
                   # This workflow defines the Rust jobs; a change to it runs them before it lands (#1417).
                   .github/workflows/validate.yml) rust_changed=true ;;
@@ -171,18 +169,6 @@ jobs:
           fi
           cd scripts/blender && python3 -m unittest test_greyhaven_layout
 
-      - name: Test the bundle fetch
-        # Its authenticated fallback, with a stubbed curl (#1975): CI rarely takes that path itself.
-        run: python3 -m unittest scripts/test_fetch_bundles.py
-
-      - name: Resolve the asset cache identity
-        id: assets
-        if: github.event_name == 'push' || steps.detect.outputs.rust_changed == 'true' || steps.detect.outputs.full_validation == 'true'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
-        run: scripts/ci-asset-cache.sh
-
       - id: pages-scope
         name: Preserve browser validation scope
         shell: python
@@ -208,7 +194,7 @@ jobs:
           def included(value, patterns):
               return any(matches(value, pattern) for pattern in patterns)
 
-          specs = {'studio-frontend': {'paths': ['crates/mmorpg-world-studio/frontend/**', 'crates/production-studio/frontend/**', 'crates/production-studio/fixtures/textures/**', '.github/workflows/validate.yml']}, 'pages-validation': {'paths': ['web/**', 'content/**', 'fixtures/protocol/session-frames-v3.hex', 'fixtures/scenery/**', 'crates/mmorpg-core/**', 'crates/mmorpg-greyhaven/**', 'crates/mmorpg-protocol/**', 'crates/mmorpg-wasm/**', 'crates/mmorpg-local-host/**', 'crates/mmorpg-control-plane/**', 'crates/mmorpg-scenery/**', 'crates/sim-foundation/**', 'crates/sim-movement/**', 'crates/sim-combat/**', 'crates/mmorpg-presentation/**', 'crates/mmorpg-client-model/**', 'crates/mmorpg-characters/**','Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'scripts/smoke-browser.py', 'scripts/bundles*.json', '.github/workflows/pages.yml']}}
+          specs = {'studio-frontend': {'paths': ['crates/mmorpg-world-studio/frontend/**', 'crates/production-studio/frontend/**', 'crates/production-studio/fixtures/textures/**', '.github/workflows/validate.yml']}, 'pages-validation': {'paths': ['web/**', 'content/**', 'fixtures/protocol/session-frames-v3.hex', 'fixtures/scenery/**', 'crates/mmorpg-core/**', 'crates/mmorpg-greyhaven/**', 'crates/mmorpg-protocol/**', 'crates/mmorpg-wasm/**', 'crates/mmorpg-local-host/**', 'crates/mmorpg-control-plane/**', 'crates/mmorpg-scenery/**', 'crates/sim-foundation/**', 'crates/sim-movement/**', 'crates/sim-combat/**', 'crates/mmorpg-presentation/**', 'crates/mmorpg-client-model/**', 'crates/mmorpg-characters/**','Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'scripts/smoke-browser.py', 'scripts/fetch-kits.sh', '.github/workflows/pages.yml']}}
           pr = os.environ["GITHUB_EVENT_NAME"] in ("pull_request", "merge_group")
           event = json.loads(os.environ.get("PR_EVENT", "{}"))
           paths = []
@@ -256,15 +242,14 @@ jobs:
               print("allow-skipped-on-hit=" + json.dumps([job for job, active in selected.items() if job != "clippy" or not active]), file=output)
 
       # The merge queue takes the pull request's result when everything the validation reads is the
-      # same (owner decision 2026-12-26): every file, the base, the selected jobs, the live build of
-      # each bundle without a pin and the tools CI installs at their latest release. When one of them
-      # cannot be read, nothing is reused. merge-ready stores the pass of a pull request.
+      # same (owner decision 2026-12-26): every file, the base, the selected jobs and the
+      # tools CI installs at their latest release. When one of them cannot be read, nothing is reused.
+      # merge-ready stores the pass of a pull request.
       - name: Read what the validation takes from outside the repository
         id: outside
         if: steps.pages-scope.outputs.tested != '[]'
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           set -euo pipefail
@@ -292,7 +277,7 @@ jobs:
     # Format, `cargo check`, the examples and the workspace tests, the tests in shards on parallel
     # runners (#1417). A shard compiles only the test binaries it runs (scripts/ci-test-shards.py), from
     # main's warm dependency cache; an archive of all of them is 1.8 GB. The native client's gamepad
-    # backend (gilrs) links libudev; the dev and test builds read the fetched asset bundles.
+    # backend (gilrs) links libudev; the dev and test builds read the fetched shared kits.
     name: rust (${{ matrix.shard }} ${{ matrix.partition }})
     needs: scope
     if: needs.scope.outputs.rust == 'true' && needs.scope.outputs.hit != 'true'
@@ -326,13 +311,16 @@ jobs:
         with:
           shared-key: rust-tests
           save-if: false
-      - name: Restore the asset bundles
-        if: needs.scope.outputs.asset_cache_key != ''
+      - name: Restore the shared kits
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
-          path: ${{ needs.scope.outputs.asset_cache_paths }}
-          key: ${{ needs.scope.outputs.asset_cache_key }}
-          restore-keys: mmorpg-assets-
+          path: |
+            web/public/buildings
+            web/public/characters
+            web/public/scenery
+            web/public/sounds
+          key: mmorpg-kits-${{ hashFiles('web/public/kits/*.pin.json', 'scripts/fetch-kits.sh') }}
+          restore-keys: mmorpg-kits-
       # The native/Pages reference tests run the browser exporter from web/ (#896). Installing
       # web/ builds the `@moritzbrantner/maps` git dependency with Cargo (2.5 minutes), so main
       # saves the installed tree per lockfile and the install below is then a no-op (#1417).
@@ -345,7 +333,7 @@ jobs:
         uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@5f70c7dc60d19b1922e122797b56d56c4ca695e8 # main
         with:
           packages: libudev-dev libasound2-dev
-      - name: Install Bun, wasm-bindgen and nextest; fetch the asset bundles
+      - name: Install Bun, wasm-bindgen and nextest; fetch the shared kits
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
         run: |
@@ -354,7 +342,7 @@ jobs:
           scripts/ci-install-wasm-bindgen.sh
           export PATH="$HOME/.bun/bin:$PATH"
           (cd web && bun install --frozen-lockfile)
-          scripts/fetch-bundles.sh
+          scripts/fetch-kits.sh
           if [[ "$SETTINGS_ONLY" != "true" ]]; then
             scripts/ci-install-nextest.sh
           fi
@@ -448,21 +436,22 @@ jobs:
         with:
           shared-key: rust-tests
           save-if: false
-      - name: Restore the asset bundles
-        if: needs.scope.outputs.asset_cache_key != ''
+      - name: Restore the shared kits
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
-          path: ${{ needs.scope.outputs.asset_cache_paths }}
-          key: ${{ needs.scope.outputs.asset_cache_key }}
-          restore-keys: mmorpg-assets-
+          path: |
+            web/public/buildings
+            web/public/characters
+            web/public/scenery
+            web/public/sounds
+          key: mmorpg-kits-${{ hashFiles('web/public/kits/*.pin.json', 'scripts/fetch-kits.sh') }}
+          restore-keys: mmorpg-kits-
       - name: Install system packages
         uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@5f70c7dc60d19b1922e122797b56d56c4ca695e8 # main
         with:
           packages: libudev-dev libasound2-dev
-      - name: Fetch the asset bundles
-        env:
-          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
-        run: scripts/fetch-bundles.sh
+      - name: Fetch the shared kits
+        run: scripts/fetch-kits.sh
       - name: Clippy
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - name: Doc links
@@ -502,13 +491,16 @@ jobs:
         with:
           shared-key: work-contract
           save-if: false
-      - name: Restore the asset bundles
-        if: needs.scope.outputs.asset_cache_key != ''
+      - name: Restore the shared kits
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
-          path: ${{ needs.scope.outputs.asset_cache_paths }}
-          key: ${{ needs.scope.outputs.asset_cache_key }}
-          restore-keys: mmorpg-assets-
+          path: |
+            web/public/buildings
+            web/public/characters
+            web/public/scenery
+            web/public/sounds
+          key: mmorpg-kits-${{ hashFiles('web/public/kits/*.pin.json', 'scripts/fetch-kits.sh') }}
+          restore-keys: mmorpg-kits-
       - name: Restore web dependencies
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
@@ -520,7 +512,7 @@ jobs:
         uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@5f70c7dc60d19b1922e122797b56d56c4ca695e8 # main
         with:
           packages: libudev-dev libasound2-dev
-      - name: Install Bun and wasm-bindgen; fetch the asset bundles
+      - name: Install Bun and wasm-bindgen; fetch the shared kits
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
         run: |
@@ -529,7 +521,7 @@ jobs:
           scripts/ci-install-wasm-bindgen.sh
           export PATH="$HOME/.bun/bin:$PATH"
           (cd web && bun install --frozen-lockfile)
-          scripts/fetch-bundles.sh
+          scripts/fetch-kits.sh
       - name: Measure
         env:
           PART: ${{ matrix.part }}
@@ -653,9 +645,9 @@ jobs:
 
   seed-asset-cache:
     # Pull-request and merge-queue caches are scoped to their own ref; only main's cache reaches
-    # every run. Not part of merge-ready: a run that misses the cache still fetches the bundles.
+    # every run. Not part of merge-ready: a run that misses the cache still fetches the kits.
     needs: scope
-    if: github.event_name == 'push' && needs.scope.outputs.asset_cache_key != ''
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -664,18 +656,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Restore the asset bundles
+      - name: Restore the shared kits
         id: restore
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
-          path: ${{ needs.scope.outputs.asset_cache_paths }}
-          key: ${{ needs.scope.outputs.asset_cache_key }}
-          restore-keys: mmorpg-assets-
-      - name: Fetch the releases that moved
+          path: |
+            web/public/buildings
+            web/public/characters
+            web/public/scenery
+            web/public/sounds
+          key: mmorpg-kits-${{ hashFiles('web/public/kits/*.pin.json', 'scripts/fetch-kits.sh') }}
+          restore-keys: mmorpg-kits-
+      - name: Fetch the kits whose pins moved
         if: steps.restore.outputs.cache-hit != 'true'
-        env:
-          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
-        run: scripts/fetch-bundles.sh
+        run: scripts/fetch-kits.sh
       # web/'s installed dependencies per lockfile (#1417), restored by the Rust, work-contract and
       # Pages jobs: installing builds the `@moritzbrantner/maps` git dependency with Cargo.
       - name: Look up the installed web dependencies
@@ -736,13 +730,17 @@ jobs:
         with:
           shared-key: ${{ matrix.cache }}
           lookup-only: true
-      - name: Restore the asset bundles
-        if: steps.cargo.outputs.cache-hit != 'true' && needs.scope.outputs.asset_cache_key != ''
+      - name: Restore the shared kits
+        if: steps.cargo.outputs.cache-hit != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
-          path: ${{ needs.scope.outputs.asset_cache_paths }}
-          key: ${{ needs.scope.outputs.asset_cache_key }}
-          restore-keys: mmorpg-assets-
+          path: |
+            web/public/buildings
+            web/public/characters
+            web/public/scenery
+            web/public/sounds
+          key: mmorpg-kits-${{ hashFiles('web/public/kits/*.pin.json', 'scripts/fetch-kits.sh') }}
+          restore-keys: mmorpg-kits-
       - name: Restore web dependencies
         if: steps.cargo.outputs.cache-hit != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -754,7 +752,7 @@ jobs:
         uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@5f70c7dc60d19b1922e122797b56d56c4ca695e8 # main
         with:
           packages: libudev-dev libasound2-dev
-      - name: Install Bun and wasm-bindgen; fetch the asset bundles
+      - name: Install Bun and wasm-bindgen; fetch the shared kits
         if: steps.cargo.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
@@ -764,7 +762,7 @@ jobs:
           scripts/ci-install-wasm-bindgen.sh
           export PATH="$HOME/.bun/bin:$PATH"
           (cd web && bun install --frozen-lockfile)
-          scripts/fetch-bundles.sh
+          scripts/fetch-kits.sh
       # What the consumers compile: the test binaries, the release WASM module the Pages reference
       # tests build through web/'s exporter, `cargo check` and Clippy's all-features check for
       # `rust` and `clippy`; the release work examples and WASM module for `work-contract`. Only

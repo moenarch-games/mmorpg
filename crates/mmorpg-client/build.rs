@@ -93,61 +93,54 @@ fn provided() -> bool {
 /// its bundle is essential, for `bundle_urls.rs`.
 static SITE_PATHS: std::sync::Mutex<Vec<(String, bool)>> = std::sync::Mutex::new(Vec::new());
 
-/// The bundles of `scripts/bundles.json` (#1619), which `scripts/fetch-bundles.sh` fetches into
-/// `web/public/<dest>`, looked up by name: the last segment of their `dest`. Every bundle the
-/// manifest does not mark `"native": false` must be looked up, so the manifest and this build agree
-/// on what the native client embeds ([`Bundles::finish`]).
+/// The shared kits `scripts/fetch-kits.sh` fetches, one pin each: `assets/kits/<release>.pin.json`,
+/// whose `into` is the kit's directory under `web/public/` (#2104). They are looked up by name, the
+/// last segment of that directory. Every one must be looked up, so the pins and this build agree on
+/// what the native client embeds ([`Bundles::finish`]).
 struct Bundles {
     public: PathBuf,
-    /// Each bundle's name, with its `dest` and whether the native client embeds it.
-    entries: std::collections::BTreeMap<String, (String, bool)>,
+    /// Each kit's name, with its directory under `public`.
+    entries: std::collections::BTreeMap<String, String>,
     used: std::collections::BTreeSet<String>,
 }
 
 impl Bundles {
     fn read(manifest_dir: &Path) -> Self {
-        let path = manifest_dir.join("../../scripts/bundles.json");
-        println!("cargo:rerun-if-changed={}", path.display());
-        let manifest: serde_json::Value = serde_json::from_str(
-            &fs::read_to_string(&path).expect("the bundle manifest is readable"),
-        )
-        .expect("the bundle manifest is JSON");
+        let public = manifest_dir.join("../../web/public");
         let mut entries = std::collections::BTreeMap::new();
-        for bundle in manifest["bundles"]
-            .as_array()
-            .expect("the manifest lists bundles")
-        {
-            let dest = bundle["dest"].as_str().expect("a bundle names its dest");
-            let native = bundle["native"].as_bool().unwrap_or(true);
-            let name = dest
-                .rsplit('/')
-                .next()
-                .expect("a dest has a name")
-                .to_owned();
+        // `assets/kits` is a link to this directory.
+        for entry in fs::read_dir(public.join("kits")).expect("the kits are readable") {
+            let path = entry.expect("a readable entry").path();
+            if !path.to_string_lossy().ends_with(".pin.json") {
+                continue;
+            }
+            println!("cargo:rerun-if-changed={}", path.display());
+            let pin: serde_json::Value =
+                serde_json::from_str(&fs::read_to_string(&path).expect("the pin is readable"))
+                    .expect("the pin is JSON");
+            let dest = pin["into"]
+                .as_str()
+                .and_then(|into| into.strip_prefix("web/public/"))
+                .unwrap_or_else(|| panic!("{} names no place in web/public", path.display()));
+            let name = dest.rsplit('/').next().expect("a place has a name");
             assert!(
-                entries
-                    .insert(name.clone(), (dest.to_owned(), native))
-                    .is_none(),
-                "scripts/bundles.json names two bundles {name}"
+                entries.insert(name.to_owned(), dest.to_owned()).is_none(),
+                "two pins in assets/kits place a kit {name}"
             );
         }
         Self {
-            public: manifest_dir.join("../../web/public"),
+            public,
             entries,
             used: Default::default(),
         }
     }
 
-    /// Bundle `name`'s `dest` under `web/public/`.
+    /// Kit `name`'s directory under `web/public/`.
     fn dest(&mut self, name: &str) -> String {
-        let (dest, native) = self
+        let dest = self
             .entries
             .get(name)
-            .unwrap_or_else(|| panic!("scripts/bundles.json lists no bundle {name}"));
-        assert!(
-            *native,
-            "scripts/bundles.json marks {name} \"native\": false, but the native client embeds it"
-        );
+            .unwrap_or_else(|| panic!("no pin in assets/kits places a kit {name}"));
         self.used.insert(name.to_owned());
         dest.clone()
     }
@@ -175,22 +168,21 @@ impl Bundles {
             .collect();
         assert!(
             roots.iter().all(|root| *root == roots[0]),
-            "scripts/bundles.json places {names:?} in more than one directory"
+            "the pins in assets/kits place {names:?} in more than one directory"
         );
         self.public.join(&roots[0])
     }
 
-    /// Fails on a native bundle this build never looked up.
+    /// Fails on a pinned kit this build never looked up.
     fn finish(self) {
         let unused: Vec<&String> = self
             .entries
-            .iter()
-            .filter(|(name, (_, native))| *native && !self.used.contains(*name))
-            .map(|(name, _)| name)
+            .keys()
+            .filter(|name| !self.used.contains(*name))
             .collect();
         assert!(
             unused.is_empty(),
-            "the native client embeds no {unused:?}; mark them \"native\": false in scripts/bundles.json"
+            "the native client embeds no {unused:?}, which assets/kits pins"
         );
     }
 }
@@ -309,7 +301,7 @@ fn main() {
     code.push_str("pub const OUTFITS: &[(&str, &str, &str)] = &[\n");
     for preset in look["presets"].as_array().unwrap_or_else(|| {
         panic!(
-            "Ranger appearance {} has no presets; refresh the downloaded assets with scripts/fetch-bundles.sh",
+            "Ranger appearance {} has no presets; refresh the downloaded assets with scripts/fetch-kits.sh",
             appearance_path.display()
         )
     }) {
@@ -557,7 +549,7 @@ fn placed_kits(manifest_dir: &Path, bundles: &mut Bundles) {
             .as_str()
             .expect("a kit names its descriptor");
         // The inventory names the kit by its place under `web/public/`: a model of this game's
-        // own is committed there (`kits/README.md`), any other is a bundle the manifest places.
+        // own is committed there (`kits/README.md`), any other is where its pin puts it.
         let directory = if bundle.starts_with("kits/") {
             bundles.public.join(bundle)
         } else {
@@ -565,7 +557,7 @@ fn placed_kits(manifest_dir: &Path, bundles: &mut Bundles) {
             assert_eq!(
                 bundles.dest(kit_name),
                 bundle,
-                "placed-kits.json and scripts/bundles.json place {kit_name} differently"
+                "placed-kits.json and the pins in assets/kits place {kit_name} differently"
             );
             bundles.dir(kit_name)
         };
@@ -609,7 +601,7 @@ fn generic_body(characters: &Path, key: &str, name: &str) {
     {
         println!("cargo:rerun-if-changed={}", characters.display());
         println!(
-            "cargo:warning=the {key} release is not fetched; players keep the Ranger figure (run scripts/fetch-bundles.sh)"
+            "cargo:warning=the {key} release is not fetched; players keep the Ranger figure (run scripts/fetch-kits.sh)"
         );
         write(
             name,
@@ -755,7 +747,7 @@ fn optional_kit(characters: &Path, directory: &str, name: &str, module: &str, ab
     }
     println!("cargo:rerun-if-changed={}", characters.display());
     println!(
-        "cargo:warning=the {directory} kit is not fetched; {absent} (run scripts/fetch-bundles.sh)"
+        "cargo:warning=the {directory} kit is not fetched; {absent} (run scripts/fetch-kits.sh)"
     );
     write(
         &bundle,
@@ -800,13 +792,24 @@ fn descriptor(bundle: &Path, name: &str, out: &str) {
     fs::write(out, code).expect("OUT_DIR is writable");
 }
 
+/// Runs this script again when the kit in `bundle` changes. `scripts/fetch-kits.sh` writes `.pin`
+/// anew with every build it fetches, whose own files keep the times of their tar; a kit of this
+/// game, committed here, has only its manifest.
+fn watch(bundle: &Path) {
+    let fetched = bundle.join(".pin");
+    let watched = if fetched.is_file() {
+        fetched
+    } else {
+        bundle.join("manifest.json")
+    };
+    println!("cargo:rerun-if-changed={}", watched.display());
+}
+
 /// The CC0 combat sounds (#447, asset-tooling#297): `MANIFEST`, the bundle path of its
 /// SoundManifest, and every clip and the manifest as `FILES`, keyed by bundle path (the
 /// manifest's clip URLs).
 fn sound_bundle(bundle: &Path) {
-    for watched in ["export.ref.json", "manifest.json"] {
-        println!("cargo:rerun-if-changed={}", bundle.join(watched).display());
-    }
+    watch(bundle);
     let manifest = manifest(bundle);
     let assets = manifest["assets"].as_array().expect("bundle assets");
     let path = |asset: &serde_json::Value| {
@@ -865,7 +868,7 @@ fn ability_icons_bundle(bundle: &Path) {
     );
 }
 
-/// A release `scripts/fetch-bundles.sh` fetches file by file (`fetch_rolling_files`, #866): a
+/// A release `scripts/fetch-kits.sh` fetches file by file (#866): a
 /// Ranger figure or their equipment, with its `asset-downloads-v1` index. Paths are relative to
 /// `web/public/characters/`, the root both figures' `FILES` are embedded from.
 struct Downloads {
@@ -878,14 +881,12 @@ struct Downloads {
 impl Downloads {
     fn read(characters: &Path, directory: &str) -> Self {
         let bundle = characters.join(directory);
-        for watched in ["RELEASE", "DIGESTS"] {
-            println!("cargo:rerun-if-changed={}", bundle.join(watched).display());
-        }
+        watch(&bundle);
         let index = bundle.join(format!("{}.index.json", directory.replace('.', "-")));
         let index: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(&index).unwrap_or_else(|error| {
                 panic!(
-                    "{} is missing ({error}); run scripts/fetch-bundles.sh",
+                    "{} is missing ({error}); run scripts/fetch-kits.sh",
                     index.display()
                 )
             }))
@@ -926,7 +927,7 @@ impl Downloads {
     fn gltf(&self, key: &str, variant: &str) -> String {
         let entry = self.entry(key, variant).unwrap_or_else(|| {
             panic!(
-                "{} declares no {key}/{variant}; run scripts/fetch-bundles.sh",
+                "{} declares no {key}/{variant}; run scripts/fetch-kits.sh",
                 self.directory
             )
         });
@@ -1054,9 +1055,7 @@ static MOTION_NODES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::
 /// `FILES`. With `variants`, every other variant of an entry is drawn too, keyed
 /// `<key>/<variant>`.
 fn listed_bundle(name: &str, bundle: &Path, keys: Option<&[&str]>, variants: bool, streamed: bool) {
-    for watched in ["RELEASE", "export.ref.json", "manifest.json"] {
-        println!("cargo:rerun-if-changed={}", bundle.join(watched).display());
-    }
+    watch(bundle);
     let manifest = manifest(bundle);
     let mut code = String::from("pub const ENTRIES: &[(&str, &str)] = &[\n");
     let mut files = Vec::new();
@@ -1168,7 +1167,7 @@ fn write(name: &str, bundle: &Path, mut code: String, mut files: Vec<String>, ar
     });
     for file in &files {
         let path = bundle.join(file).canonicalize().unwrap_or_else(|error| {
-            panic!("bundle file {file} is missing ({error}); run scripts/fetch-bundles.sh")
+            panic!("bundle file {file} is missing ({error}); run scripts/fetch-kits.sh")
         });
         let absolute = path.display().to_string();
         code.push_str(&if embed {
@@ -1236,7 +1235,7 @@ fn write(name: &str, bundle: &Path, mut code: String, mut files: Vec<String>, ar
 fn manifest(bundle: &Path) -> serde_json::Value {
     let manifest = fs::read_to_string(bundle.join("manifest.json")).unwrap_or_else(|error| {
         panic!(
-            "the bundle {} is missing ({error}); run scripts/fetch-bundles.sh",
+            "the bundle {} is missing ({error}); run scripts/fetch-kits.sh",
             bundle.display()
         )
     });

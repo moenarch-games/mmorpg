@@ -53,27 +53,28 @@ jobs:
         with:
           shared-key: rust-tests
           save-if: ${{ github.event_name == 'push' }}
-      - id: assets
-        if: steps.scope.outputs.docs != 'true'
-        env:
-          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
-        run: scripts/ci-asset-cache.sh
-      - if: steps.assets.outputs.key != ''
+      - if: steps.scope.outputs.docs != 'true'
         id: restore
         uses: actions/cache/restore@v6
         with:
-          path: ${{ steps.assets.outputs.paths }}
-          key: ${{ steps.assets.outputs.key }}
-          restore-keys: mmorpg-assets-
+          path: |
+            web/public/buildings
+            web/public/characters
+            web/public/scenery
+            web/public/sounds
+          key: mmorpg-kits-${{ hashFiles('web/public/kits/*.pin.json', 'scripts/fetch-kits.sh') }}
+          restore-keys: mmorpg-kits-
       - if: steps.scope.outputs.docs != 'true'
-        env:
-          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
-        run: scripts/fetch-bundles.sh
-      - if: github.event_name == 'push' && steps.assets.outputs.key != '' && steps.restore.outputs.cache-hit != 'true'
+        run: scripts/fetch-kits.sh
+      - if: github.event_name == 'push' && steps.restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
-          path: ${{ steps.assets.outputs.paths }}
-          key: ${{ steps.assets.outputs.key }}
+          path: |
+            web/public/buildings
+            web/public/characters
+            web/public/scenery
+            web/public/sounds
+          key: mmorpg-kits-${{ hashFiles('web/public/kits/*.pin.json', 'scripts/fetch-kits.sh') }}
       - name: Compile workspace
         if: steps.scope.outputs.docs != 'true'
         run: cargo check --workspace --locked

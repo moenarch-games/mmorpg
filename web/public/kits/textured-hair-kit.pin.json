@@ -1,0 +1,6 @@
+{
+  "release": "textured-hair-kit",
+  "tarUrl": "https://github.com/moenarch-games/kit-characters/releases/download/textured-hair-kit-v1/textured-hair.kit.tar",
+  "tarSha256": "6320300d5f3b367a6ac108c27e353236f25a1c9d7dcb6f12fe4db533a89bd21b",
+  "into": "web/public/characters/textured-hair.kit"
+}

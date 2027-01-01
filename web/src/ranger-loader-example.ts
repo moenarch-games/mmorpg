@@ -55,5 +55,5 @@ if (await models.preload("Ranger")) {
   }
   requestAnimationFrame(frame);
 } else {
-  status.textContent = "Ranger loading failed. Run scripts/fetch-bundles.sh and check the browser console.";
+  status.textContent = "Ranger loading failed. Run scripts/fetch-kits.sh and check the browser console.";
 }

@@ -861,7 +861,7 @@ fn skip_unfetched(what: &str) {
     assert_eq!(
         std::env::var("MMORPG_ALLOW_MISSING_BUNDLES").as_deref(),
         Ok("1"),
-        "{what} not fetched: run scripts/fetch-bundles.sh"
+        "{what} not fetched: run scripts/fetch-kits.sh"
     );
     eprintln!("SKIPPED: {what} not fetched");
 }

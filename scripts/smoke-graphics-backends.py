@@ -23,7 +23,7 @@ renderer preference (`?renderer=`), with and without a WebGPU adapter:
 Each test saves a screenshot, and `summary.json` holds every test's graphics report (backend,
 attempts, the WebGPU world's draws and frame times) in `artifacts/graphics-backends/`.
 
-Prerequisites: `scripts/fetch-bundles.sh`, `(cd web && bun run build)`, Playwright for Python
+Prerequisites: `scripts/fetch-kits.sh`, `(cd web && bun run build)`, Playwright for Python
 and a GPU Chromium can reach through Vulkan. Run from the repository root:
     uv run --with playwright scripts/smoke-graphics-backends.py
 For Firefox install Playwright's Firefox and run on a display (or under Xvfb):

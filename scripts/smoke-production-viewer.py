@@ -13,7 +13,7 @@ Prerequisites, from the repository root:
   cargo build -p production-studio --locked
   (cd crates/production-studio/frontend && bun install --frozen-lockfile && bun run build)
   cargo run -p mmorpg-presentation --example export-gameplay-geometry -- --out artifacts/geometry
-  # optional humanoid candidate, from the fetched bundle (scripts/fetch-bundles.sh):
+  # optional humanoid candidate, from the fetched bundle (scripts/fetch-kits.sh):
   (cd crates/production-studio/frontend && bun scripts/review-fixtures.ts --ranger ../../../web/public/characters/humanoid.ranger.male --out ../../../artifacts/ranger-candidate)
 Run:
   uv run --with playwright scripts/smoke-production-viewer.py --geometry artifacts/geometry/gameplay-geometry.json \
