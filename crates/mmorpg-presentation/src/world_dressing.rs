@@ -646,7 +646,7 @@ fn embedded_zone_sources(zone: TerrainZone) -> &'static [&'static str] {
 }
 
 /// The file names of `zone`'s dressing under `content/<zone>/dressing/`, in placement order,
-/// for a client that fetches them ([`seed_zone`]); empty for a zone without its own.
+/// for a browser that fetches them and calls `seed_zone`. Empty for a zone without its own.
 #[must_use]
 pub fn zone_files(zone: TerrainZone) -> &'static [&'static str] {
     match zone {
@@ -655,8 +655,8 @@ pub fn zone_files(zone: TerrainZone) -> &'static [&'static str] {
     }
 }
 
-/// The placements of terrain zone `zone`'s own dressing (#2102), parsed once; empty for a zone
-/// without its own, and in a browser until [`seed_zone`] installed them.
+/// The placements of terrain zone `zone`'s own dressing (#2102), parsed once. Empty for a zone
+/// without its own dressing and in a browser until `seed_zone` installs the fetched files.
 #[must_use]
 pub fn zone_placed(zone: TerrainZone) -> &'static [Placed] {
     let Some(slot) = ZONE_DRESSING.iter().find(|slot| slot.zone == zone) else {
