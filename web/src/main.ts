@@ -1199,7 +1199,7 @@ function frame(now: number) {
       const projection = activeWorld.source.latestProjection();
       // The fresh rules' controls and bar (#1897), while the live fight plays by them: never during a playback.
       freshFight ??= new FreshFight({
-        canvas, camera,
+        canvas, camera, dock: requireElement<HTMLElement>(".action-bar-wrap"),
         send: (command) => worldView.queueIntent(() => command),
         blocked: () => settingsOpen || gameMenu.open || hudArrangement.editing || worldView.panelOpen || worldView.interaction.wheelOpen,
         weapons: fightWeapons,

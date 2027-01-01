@@ -9,7 +9,7 @@ import {
   type CharacterCreationDraft, type CharacterPreview, type CharacterSex, type EquipmentItem,
 } from "./character-selection";
 import {
-  ROSTER_KEY, hasRetainedCharacterSaves, loadCreatedCharacters, mergeStoredRoster, saveCreatedCharacters,
+  ROSTER_KEY, hasRetainedCharacterSaves, loadCreatedCharacters, mergeStoredRoster, rememberSelectedCharacter, saveCreatedCharacters, selectedCharacterId,
 } from "./character-roster";
 import { installCharacterTurntable } from "./character-turntable";
 import { CREATION_STEPS, FRAMING_AMOUNT } from "./creation-steps";
@@ -225,9 +225,10 @@ export function createEntryController(host: EntryHost) {
 
   let rosterStorageHealthy = true;
   let characters: CharacterPreview[] = [PREVIEW_CHARACTER, ...loadCreatedRoster()];
-  // The page opens on the character another start zone's page sent here (#2117), else on the built-in one.
-  const opened = openedCharacter(location.search);
-  const openedOn = characters.find((character) => character.id === opened) ?? PREVIEW_CHARACTER;
+  // The page opens on the character another start zone's page sent here (#2117), else the one last chosen (#2155), else
+  // the built-in one.
+  const openedOn = [openedCharacter(location.search), lastSelected()]
+    .flatMap((id) => characters.find((character) => character.id === id) ?? []).at(0) ?? PREVIEW_CHARACTER;
   let selectedId = openedOn.id;
   let creationDraft: CharacterCreationDraft | null = null;
   let creationStep = 0;
@@ -268,6 +269,16 @@ export function createEntryController(host: EntryHost) {
     }
     homeZones.set(character.id, home);
     return home;
+  }
+
+  function lastSelected(): string | null {
+    try { return selectedCharacterId(window.localStorage); } catch { return null; }
+  }
+
+  /** Selects `id` and keeps it for the next visit. */
+  function select(id: string): void {
+    selectedId = id;
+    try { rememberSelectedCharacter(window.localStorage, id); } catch { /* chosen for this visit alone */ }
   }
 
   function loadCreatedRoster(): CharacterPreview[] {
@@ -691,7 +702,7 @@ export function createEntryController(host: EntryHost) {
       return;
     }
     rememberAppearance();
-    selectedId = character.id;
+    select(character.id);
     showSelected(character);
   }
 
@@ -1131,7 +1142,7 @@ export function createEntryController(host: EntryHost) {
       const persisted = persistCreatedRoster();
       creationDraft = null;
       setCreationMode(false);
-      selectedId = character.id;
+      select(character.id);
       // The drafted appearance becomes the new character's own, saved with it (#411).
       appearanceByCharacterId.set(character.id, { ...characterAppearance });
       try {

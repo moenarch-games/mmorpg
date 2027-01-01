@@ -85,6 +85,17 @@ export function loadCreatedCharacters(storage: CharacterRosterStorage): Characte
   return characters;
 }
 
+const SELECTED_KEY = "mmorpg.selected-character.v1";
+
+/** The character the player last chose or made in this browser, which the page opens on. */
+export function selectedCharacterId(storage: Pick<Storage, "getItem">): string | null {
+  return storage.getItem(SELECTED_KEY);
+}
+
+export function rememberSelectedCharacter(storage: Pick<Storage, "setItem">, id: string): void {
+  storage.setItem(SELECTED_KEY, id);
+}
+
 export function saveCreatedCharacters(
   storage: CharacterRosterStorage,
   characters: readonly CharacterPreview[],

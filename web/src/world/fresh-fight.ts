@@ -46,6 +46,8 @@ export function earlierFightCommand(command: WorldCommand, projection: Projectio
 export type FreshFightDeps = {
   canvas: HTMLCanvasElement;
   camera: THREE.PerspectiveCamera;
+  /** Where the action bar stands, which this bar takes the place of; over the canvas without one. */
+  dock?: HTMLElement;
   /** Queues a command for the zone. */
   send(command: WorldCommand): void;
   /** Whether a window, the game menu or Settings holds the keys. */
@@ -117,7 +119,9 @@ export class FreshFight {
       overlay.hidden = true;
       overlay.setAttribute("aria-hidden", "true");
     }
-    (deps.canvas.parentElement ?? document.body).append(this.#root, this.#chargeBar, this.#pick);
+    const stage = deps.canvas.parentElement ?? document.body;
+    stage.append(this.#chargeBar, this.#pick);
+    (deps.dock ?? stage).append(this.#root);
     // Capture the fight pointer and sandbox kit shortcuts. Gameplay keys use the character profile.
     window.addEventListener("pointerdown", (event) => this.#pointerDown(event), { capture: true });
     window.addEventListener("pointerup", (event) => this.#pointerUp(event), { capture: true });
