@@ -86,7 +86,9 @@ export class CompositionKit {
     if (this.#disposed) { return; }
     let next = 0;
     const scenes = levels.map((entryLevels) => entryLevels.map(() => pieces[next++]!));
-    this.#levels = new InstancedLevels(this.#source.name, dressing.entries, scenes, dressing.placements);
+    const built = await InstancedLevels.inPieces(this.#source.name, dressing.entries, scenes, dressing.placements);
+    if (this.#disposed) { built.dispose(); return; }
+    this.#levels = built;
     this.#lifts = new Map(dressing.lifts.map(({ platform, placement }) => [platform, placement]));
     this.#dressing = dressing;
     this.#rootsRevision += 1;

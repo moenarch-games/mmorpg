@@ -147,6 +147,8 @@ export class Ground {
   readonly #surfaces: readonly TileDraw[];
   readonly #cutawaySurfaces: readonly CutawaySurface[];
   readonly #near = new Map<number, Placed[]>();
+  /** Tiles the stream wants near whose near level is still to be placed, nearest first; each draws its far level until then. */
+  #awaiting: number[] = [];
   /** Per tile, whether it last drew its near level. */
   readonly #levels: Uint8Array;
   #cutaways: { part: number; placed: Placed; visible: boolean }[] = [];
@@ -211,8 +213,11 @@ export class Ground {
     return draws.map((draw) => this.#batch(draw).add(geometry(draw), visible));
   }
 
-  /** Streams near levels for the camera `eye` (metres) and shows each tile at its level. */
-  update(eye: readonly [number, number, number], shown: Uint8Array): void {
+  /**
+   * Streams near levels for the camera `eye` (metres) and shows each tile at its level. It places near levels until
+   * `budgetMs` has passed, at least one, and the rest in the next calls (#1919): the first call's all at once took 100 ms.
+   */
+  update(eye: readonly [number, number, number], shown: Uint8Array, budgetMs = Number.POSITIVE_INFINITY): void {
     for (const roof of this.#cutaways) {
       const visible = shown[roof.part] !== 0;
       if (visible !== roof.visible) {
@@ -223,21 +228,25 @@ export class Ground {
     const update = this.#stream.update(eye[0], eye[1], eye[2]);
     let at = 0;
     const built = update[at++]!;
-    for (let index = 0; index < built; index += 1) {
-      const tile = update[at++]!;
-      this.#near.set(tile, this.#place(unpackTile(this.#stream.near(tile)), false));
-      // Shown below once its level says near.
-      this.#levels[tile] = 0;
-    }
+    for (let index = 0; index < built; index += 1) { this.#awaiting.push(update[at++]!); }
     const evicted = update[at++]!;
     for (let index = 0; index < evicted; index += 1) {
       const tile = update[at++]!;
+      this.#awaiting = this.#awaiting.filter((other) => other !== tile);
       for (const placed of this.#near.get(tile) ?? []) { placed.batch.remove(placed); }
       this.#near.delete(tile);
       if (this.#levels[tile] === 1) {
         for (const placed of this.#far[tile]!) { placed.batch.mesh.setVisibleAt(placed.instance, true); }
         this.#levels[tile] = 0;
       }
+    }
+    const started = performance.now();
+    while (this.#awaiting.length > 0) {
+      const tile = this.#awaiting.shift()!;
+      this.#near.set(tile, this.#place(unpackTile(this.#stream.near(tile)), false));
+      // Shown below once its level says near.
+      this.#levels[tile] = 0;
+      if (performance.now() - started >= budgetMs) { break; }
     }
     for (let tile = 0; tile < this.#levels.length; tile += 1) {
       const near = update[at + tile]! === 1 && this.#near.has(tile) ? 1 : 0;

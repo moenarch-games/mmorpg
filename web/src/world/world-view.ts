@@ -1916,7 +1916,7 @@ export class WorldView {
     const outpostReady = (this.#zone?.outpost.drawn ?? false) && (this.#zone?.fortifications.drawn ?? false);
     const kits = { outpost: outpostReady, settlementProps: this.#zone?.settlement.drawn ?? false, nature: this.#zone?.nature.drawn ?? false, limestone: this.#zone?.standInDrawn("limestone") ?? false, climbing: this.#zone?.climbing.drawn ?? false, crag: this.#zone?.crag.drawn ?? false, workings: this.#zone?.standInDrawn("workings") ?? false, fortress: this.#zone?.fortress?.drawn ?? false };
     const batches = this.#zone?.sceneryBatches;
-    // While the prebuild fills in turn, a kind that filled from empty leaves the later ones to the next rounds.
+    // While the prebuild fills in turn, a kind that filled leaves the later ones to the next rounds.
     let filled = false;
     if (batches) {
       const empty = this.#fillInTurn && batches.observe().resident === 0;
@@ -1928,9 +1928,9 @@ export class WorldView {
     // A map view's eye is high only to clear the terrain: its ground streams as if standing on it.
     const ground = this.#zone?.ground;
     if (ground && !filled) {
-      const empty = this.#fillInTurn && ground.observe().resident === 0;
-      ground.update(this.#plan ? [view.eye[0], 0, view.eye[2]] : view.eye, sceneFrame.shown);
-      filled = empty && ground.observe().resident > 0;
+      const before = ground.observe().resident;
+      ground.update(this.#plan ? [view.eye[0], 0, view.eye[2]] : view.eye, sceneFrame.shown, this.#fillInTurn ? PREPARE_STEP_MS : undefined);
+      filled = this.#fillInTurn && ground.observe().resident > before;
     }
     if (!this.#plan && !filled) { this.#zone?.grass?.update(this.#camera, this.#elements.canvas.height); }
     // The sun cascades cast only what the kits draw: they keep off-screen casters whose shadow reaches the view (#1038).
