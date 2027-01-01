@@ -984,7 +984,7 @@ frame that streams textures in decodes one level of one texture at a time and st
 over several frames: each GLB unpacked, then the parse, then the first merge on it (`bundled::put_off`). The world's grass
 is a task of its own, and the batcher merges its groups in one and makes its instances in the next. Hand holds and roads
 skip what lies outside their bounds before the exact test, with the same results. Two first visits of each page in turn
-(WebGPU, immediate entry, other programs on the GPU, load 17–26): all tasks over 60 ms 8.8–9.2 s before and 6.7–8.6 s
+(WebGPU, immediate entry, other programs on the GPU, load 17–26): all long tasks (50 ms and up) 8.8–9.2 s before and 6.7–8.6 s
 after, the longest 364–398 ms before and 232–360 ms after, 33–35 tasks over 100 ms before and 22–30 after; Enter World
 was enabled after 31.7–35.7 s before and 31.6–34.3 s after, and the click led to the first frame in 0.8–1.0 s and
 0.8–0.9 s.
