@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "creature": "Tarn Wolf",
+      "copper": [0, 2],
+      "outcomes": [
+        {"weight": 3, "item": "Torn Fur", "quantity": [1, 2]},
+        {"weight": 1}
+      ]
+    },
+    {
+      "creature": "Fell Wolf",
+      "copper": [0, 3],
+      "outcomes": [
+        {"weight": 3, "item": "Torn Fur", "quantity": [1, 3]},
+        {"weight": 1, "item": "Wolf Pelt"},
+        {"weight": 1}
+      ]
+    },
+    {
+      "creature": "Hoarback",
+      "note": "What the hunters it outlived were wearing.",
+      "copper": [10, 18],
+      "outcomes": [
+        {"weight": 1, "item": "Greyfang Scout Jerkin"},
+        {"weight": 1, "item": "Long-hafted Militia Spear"}
+      ]
+    }
+  ]
+}

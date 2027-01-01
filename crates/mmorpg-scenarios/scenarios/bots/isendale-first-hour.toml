@@ -1,0 +1,392 @@
+# Isendale's first quests (#2118): a new Warden starts on Tarnwick's green, is sent by Reeve Asta
+# to Yardwarden Eirik, kills three Store Rats behind the practice yard, clears four Tarn Wolves
+# from the forest edge south and west of the village, all by the fresh fighting rules, and turns
+# in at Asta, who offers the next quest. Quest givers take nothing from a drawn weapon, so the
+# Warden sheathes before each turn-in.
+name = "isendale-first-hour"
+zone = 2
+ticks = 7920
+digest_interval = 60
+
+[[bots]]
+name = "settler"
+
+[[steps]]
+tick = 0
+bot = "settler"
+action = "join"
+
+[[steps]]
+tick = 1
+bot = "settler"
+action = "choose_class"
+class = "warden"
+sex = "female"
+
+# Across the green to the reeve, before her house.
+[[steps]]
+tick = 6
+bot = "settler"
+action = "move"
+forward = 1
+strafe = 0
+entity = "npc:2001"
+
+[[steps]]
+tick = 190
+bot = "settler"
+action = "move"
+forward = 0
+strafe = 0
+facing = 25207
+
+[[steps]]
+tick = 192
+bot = "settler"
+action = "accept_quest"
+npc = 2001
+quest = 2001
+
+# East to the yardwarden: speaking with him is reaching him.
+[[steps]]
+tick = 194
+bot = "settler"
+action = "move"
+forward = 1
+strafe = 0
+facing = 16384
+
+[[steps]]
+tick = 579
+bot = "settler"
+action = "move"
+forward = 0
+strafe = 0
+facing = 16384
+
+[[steps]]
+tick = 581
+bot = "settler"
+action = "complete_quest"
+npc = 2002
+quest = 2001
+choice = 0
+
+[[steps]]
+tick = 583
+bot = "settler"
+action = "accept_quest"
+npc = 2002
+quest = 2002
+
+# The rats behind the yard fight back only once struck; a wide cut wakes a second one.
+[[steps]]
+tick = 585
+bot = "settler"
+action = "swing"
+entity = "creature:20002"
+until = 1270
+every = 20
+
+[[steps]]
+tick = 1270
+bot = "settler"
+action = "swing"
+entity = "creature:20004"
+until = 1300
+every = 20
+
+[[steps]]
+tick = 1320
+bot = "settler"
+action = "swing"
+entity = "creature:20001"
+until = 1680
+every = 20
+
+[[steps]]
+tick = 1682
+bot = "settler"
+action = "move"
+forward = 1
+strafe = 0
+entity = "npc:2002"
+
+# A drawn weapon is refused.
+[[steps]]
+tick = 2029
+bot = "settler"
+action = "complete_quest"
+npc = 2002
+quest = 2002
+choice = 0
+
+[[steps]]
+tick = 2030
+bot = "settler"
+action = "move"
+forward = 0
+strafe = 0
+facing = 49152
+
+[[steps]]
+tick = 2031
+bot = "settler"
+action = "sheathe"
+
+[[steps]]
+tick = 2033
+bot = "settler"
+action = "complete_quest"
+npc = 2002
+quest = 2002
+choice = 0
+
+[[steps]]
+tick = 2035
+bot = "settler"
+action = "accept_quest"
+npc = 2002
+quest = 2003
+
+# West onto the path round the green, then south past the market and Signe's cottage.
+[[steps]]
+tick = 2037
+bot = "settler"
+action = "move"
+forward = 1
+strafe = 0
+facing = 49152
+
+[[steps]]
+tick = 2222
+bot = "settler"
+action = "move"
+forward = 1
+strafe = 0
+facing = 0
+
+[[steps]]
+tick = 3062
+bot = "settler"
+action = "move"
+forward = 0
+strafe = 0
+facing = 0
+
+# Two wolves at the southern forest edge …
+[[steps]]
+tick = 3064
+bot = "settler"
+action = "swing"
+entity = "creature:20104"
+until = 3710
+every = 20
+
+[[steps]]
+tick = 3712
+bot = "settler"
+action = "swing"
+entity = "creature:20103"
+until = 4560
+every = 20
+
+# … then north-west round the village to the two at the western one.
+[[steps]]
+tick = 4562
+bot = "settler"
+action = "move"
+forward = 1
+strafe = 0
+facing = 43345
+
+[[steps]]
+tick = 5350
+bot = "settler"
+action = "swing"
+entity = "creature:20105"
+until = 6050
+every = 20
+
+[[steps]]
+tick = 6052
+bot = "settler"
+action = "swing"
+entity = "creature:20102"
+until = 6840
+every = 20
+
+# East between the west cottage and its beds, and over the green to the reeve.
+[[steps]]
+tick = 6852
+bot = "settler"
+action = "move"
+forward = 1
+strafe = 0
+facing = 16922
+
+[[steps]]
+tick = 7500
+bot = "settler"
+action = "move"
+forward = 1
+strafe = 0
+entity = "npc:2001"
+
+[[steps]]
+tick = 7850
+bot = "settler"
+action = "move"
+forward = 0
+strafe = 0
+facing = 22696
+
+[[steps]]
+tick = 7852
+bot = "settler"
+action = "sheathe"
+
+[[steps]]
+tick = 7854
+bot = "settler"
+action = "complete_quest"
+npc = 2001
+quest = 2003
+choice = 0
+
+[[steps]]
+tick = 7856
+bot = "settler"
+action = "accept_quest"
+npc = 2001
+quest = 2004
+
+[[expect]]
+kind = "area"
+bot = "settler"
+tick = 10
+area = "Tarnwick"
+
+[[expect]]
+kind = "progression"
+bot = "settler"
+tick = 10
+level = 1
+experience = 0
+
+[[expect]]
+kind = "marker"
+bot = "settler"
+tick = 20
+npc = 2001
+marker = "available"
+
+[[expect]]
+kind = "quest"
+bot = "settler"
+tick = 193
+quest = 2001
+quest_state = "active"
+progress = [0, 0, 0]
+
+[[expect]]
+kind = "event"
+bot = "settler"
+from_tick = 500
+by_tick = 580
+event = "quest_progress"
+
+[[expect]]
+kind = "quest"
+bot = "settler"
+tick = 583
+quest = 2001
+quest_state = "completed"
+
+[[expect]]
+kind = "quest"
+bot = "settler"
+tick = 1681
+quest = 2002
+quest_state = "active"
+progress = [3, 0, 0]
+
+[[expect]]
+kind = "event"
+bot = "settler"
+tick = 2030
+event = "error:weapon_drawn"
+
+[[expect]]
+kind = "quest"
+bot = "settler"
+tick = 2035
+quest = 2002
+quest_state = "completed"
+
+[[expect]]
+kind = "quest"
+bot = "settler"
+tick = 3711
+quest = 2003
+quest_state = "active"
+progress = [1, 0, 0]
+
+[[expect]]
+kind = "quest"
+bot = "settler"
+tick = 4561
+quest = 2003
+quest_state = "active"
+progress = [2, 0, 0]
+
+[[expect]]
+kind = "quest"
+bot = "settler"
+tick = 6051
+quest = 2003
+quest_state = "active"
+progress = [3, 0, 0]
+
+[[expect]]
+kind = "quest"
+bot = "settler"
+tick = 6852
+quest = 2003
+quest_state = "active"
+progress = [4, 0, 0]
+
+[[expect]]
+kind = "unit"
+bot = "settler"
+tick = 6852
+entity = "bot:settler"
+state = "alive"
+
+[[expect]]
+kind = "quest"
+bot = "settler"
+tick = 7856
+quest = 2003
+quest_state = "completed"
+
+[[expect]]
+kind = "quest"
+bot = "settler"
+tick = 7920
+quest = 2004
+quest_state = "active"
+progress = [0, 0, 0]
+
+[[expect]]
+kind = "progression"
+bot = "settler"
+tick = 7920
+level = 3
+experience = 180
+
+[[expect]]
+kind = "copper"
+bot = "settler"
+tick = 7920
+copper = 30

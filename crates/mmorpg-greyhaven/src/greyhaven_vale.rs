@@ -105,7 +105,7 @@ pub const GAME: mmorpg_core::ruleset::Game = mmorpg_core::ruleset::Game {
 };
 
 /// Greyhaven's ruleset: its item catalog with each item's value, the class starter kits, the finds, every zone's waystones (Greyhaven's
-/// `content/greyhaven/waystones.json` and the Seam Test zones' code) and its incident tuning, read
+/// `content/greyhaven/waystones.json`, Isendale's and the Seam Test zones' code) and its incident tuning, read
 /// from the running process's tuning files ([`mmorpg_core::content_sources`]).
 #[must_use]
 pub fn ruleset() -> mmorpg_core::ruleset::Ruleset {
@@ -117,6 +117,7 @@ pub fn ruleset() -> mmorpg_core::ruleset::Ruleset {
         waystones::sites()
             .iter()
             .cloned()
+            .chain(super::isendale::waystone_sites())
             .chain(super::seam_test::waystone_sites())
             .collect(),
         Some(super::incidents::committed()),
@@ -2145,6 +2146,8 @@ fn content_with_spawns(
             barrowdown::sequences(),
         )?
         .with_quests(quests::quests())?
+        // Isendale's quests wait here in a traveller's log (#145, #2118).
+        .with_carried_quests(super::isendale::quests())
         .with_seats(units::seats())?
         .with_routines(units::routines(), units::closed_at_night())?
         .with_private_homes(vec![marshal_house::home()])?

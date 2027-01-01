@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "area": "West Shelf",
+  "note": "The level shelf high on the western fell and the wolves' den on it (#2118).",
+  "creatures": [
+    {
+      "note": "The shelf's own hunters.",
+      "creature": "Fell Wolf",
+      "wander": 500,
+      "levels": [2, 3],
+      "spawns": [
+        {"id": 20201, "at": [-61000, 48400], "facing": "east"},
+        {"id": 20202, "at": [-70000, 52000], "facing": "east"},
+        {"id": 20203, "at": [-78200, 56400], "facing": "east"},
+        {"id": 20204, "at": [-79800, 55400], "facing": "south"},
+        {"id": 20205, "at": [-81000, 49600], "facing": "east"}
+      ]
+    },
+    {
+      "note": "The den's pack (discoveries.json).",
+      "creature": "Fell Wolf",
+      "wander": 200,
+      "levels": [3, 3],
+      "spawns": [
+        {"id": 20210, "at": [-88000, 57700], "facing": "north"},
+        {"id": 20211, "at": [-87300, 58300], "facing": "north"},
+        {"id": 20212, "at": [-88700, 58300], "facing": "north"}
+      ]
+    },
+    {
+      "note": "The rare.",
+      "spawns": [
+        {"id": 20220, "creature": "Hoarback", "at": [-94600, 60200], "facing": "east", "wander": 300}
+      ]
+    }
+  ]
+}

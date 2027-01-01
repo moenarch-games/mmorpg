@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "area": "Isen Tarn",
+  "creatures": [
+    {
+      "note": "Wolves that come to the water north-west of the tarn, and one beside the track.",
+      "creature": "Tarn Wolf",
+      "wander": 400,
+      "spawns": [
+        {"id": 20110, "at": [-6200, 14800], "facing": "south", "levels": [1, 2]},
+        {"id": 20111, "at": [-9600, 17800], "facing": "south", "levels": [1, 2]},
+        {"id": 20130, "at": [21000, 30200], "facing": "south", "levels": [2, 2]}
+      ]
+    }
+  ]
+}

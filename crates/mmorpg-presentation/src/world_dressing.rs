@@ -593,10 +593,12 @@ pub fn committed() -> &'static [Placed] {
     }
 }
 
-/// The committed placements whose asset key starts with `prefix`, in file order.
+/// The placements of every dressed zone whose asset key starts with `prefix`: Greyhaven's in
+/// file order, then the others' ([`zone_placed`]; in a browser those it has installed).
 pub fn with_prefix(prefix: &str) -> impl Iterator<Item = &'static Placed> {
     committed()
         .iter()
+        .chain(ZONE_DRESSING.iter().flat_map(|slot| zone_placed(slot.zone)))
         .filter(move |placed| placed.asset.starts_with(prefix))
 }
 
@@ -628,8 +630,8 @@ static ZONE_DRESSING: [ZoneDressing; 1] = [ZoneDressing {
 #[cfg(not(all(target_arch = "wasm32", feature = "fetched-nature-dressing")))]
 fn embedded_zone_sources(zone: TerrainZone) -> &'static [&'static str] {
     // Isendale's nature placements (boulders, the surroundings' trees), then its taiga, floor
-    // and waterside cover (#2102).
-    const ISENDALE: [&str; 2] = [
+    // and waterside cover (#2102), then its built sites (#2118).
+    const ISENDALE: [&str; 3] = [
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../content/isendale/dressing/nature.json"
@@ -637,6 +639,10 @@ fn embedded_zone_sources(zone: TerrainZone) -> &'static [&'static str] {
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../content/isendale/dressing/cathedral-forest.json"
+        )),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../content/isendale/dressing/sites.json"
         )),
     ];
     match zone {
@@ -650,7 +656,7 @@ fn embedded_zone_sources(zone: TerrainZone) -> &'static [&'static str] {
 #[must_use]
 pub fn zone_files(zone: TerrainZone) -> &'static [&'static str] {
     match zone {
-        TerrainZone::Isendale => &["nature.json", "cathedral-forest.json"],
+        TerrainZone::Isendale => &["nature.json", "cathedral-forest.json", "sites.json"],
         TerrainZone::Greyhaven => &[],
     }
 }
@@ -799,13 +805,10 @@ impl MixedPlacements {
 }
 /// For each of the zone's ore veins (#917) in wire order, the indices of its full and its spent
 /// look in [`kit_placements`] of [`GATHERABLE_ENTRIES`] on `s`: the placements standing at the
-/// vein's centre. A client hides one of the two by the projection's spent veins. Empty off
-/// Greyhaven.
+/// vein's centre. A client hides one of the two by the projection's spent veins. A zone built of
+/// sites (#2118) lists its veins in wire order in its dressing, as its site file does.
 #[must_use]
 pub fn vein_slots(s: &Scenery) -> Vec<[usize; 2]> {
-    if !s.greyhaven() {
-        return Vec::new();
-    }
     let drawn: Vec<&Placed> = placed(s)
         .iter()
         .filter(|p| !p.ground_detail && GATHERABLE_ENTRIES.contains(&p.asset.as_str()))
@@ -816,9 +819,18 @@ pub fn vein_slots(s: &Scenery) -> Vec<[usize; 2]> {
             .position(|p| p.asset == entry && [p.position[0], p.position[2]] == at)
             .expect("every ore vein has its full and spent placements")
     };
-    mmorpg_greyhaven::greyhaven_vale::ore::VEINS
-        .iter()
-        .map(|&at| {
+    let veins = if s.greyhaven() {
+        mmorpg_greyhaven::greyhaven_vale::ore::VEINS.to_vec()
+    } else {
+        drawn
+            .iter()
+            .filter(|placed| placed.asset == GATHERABLE_ENTRIES[0])
+            .map(|placed| [placed.position[0], placed.position[2]])
+            .collect()
+    };
+    veins
+        .into_iter()
+        .map(|at| {
             [
                 slot(at, GATHERABLE_ENTRIES[0]),
                 slot(at, GATHERABLE_ENTRIES[1]),
@@ -871,10 +883,17 @@ pub fn stand_in(s: &Scenery, id: u32) -> Option<Kit> {
         }
         kits
     });
-    if !s.greyhaven() {
+    if s.greyhaven() {
+        return STAND_INS.get(&id).copied().flatten();
+    }
+    // Another zone's stand-ins are its few built sites' (#2118).
+    if !mmorpg_greyhaven::site::COLLIDERS.contains(&id) {
         return None;
     }
-    STAND_INS.get(&id).copied().flatten()
+    placed(s)
+        .iter()
+        .find(|placed| placed.fallback_collider == Some(id))
+        .and_then(Placed::kit)
 }
 
 #[cfg(test)]
@@ -986,6 +1005,11 @@ mod tests {
         for p in placed {
             assert!(p.collider.is_none(), "{} adds a collider", p.id);
             if let Some(id) = p.fallback_collider {
+                // The built sites' kits stand over their own collision (#2118).
+                if mmorpg_greyhaven::site::COLLIDERS.contains(&id) {
+                    assert!(p.kit().is_some(), "{} has no kit", p.id);
+                    continue;
+                }
                 assert!(
                     undrawn.remove(&id),
                     "{} references missing or already drawn trunk {id}",

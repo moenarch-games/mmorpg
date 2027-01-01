@@ -9,7 +9,7 @@
 
 use std::sync::{Arc, LazyLock};
 
-use super::greyhaven_vale::{self, quests, units};
+use super::greyhaven_vale::{self, units};
 use mmorpg_core::{
     Area, AreaId, CreatureSpawn, DepthsChamber, DepthsSite, DepthsSpawn, HandoffCorridor,
     STANDARD_GRAVITY, SpawnGrid, StaticCollider, XzBounds, ZoneAreas, ZoneContent, ZoneDefinition,
@@ -452,7 +452,7 @@ fn build() -> Result<Arc<ZoneContent>, mmorpg_core::ZoneError> {
         .with_creature_abilities(abilities)?
         .with_shielded(units::shielded())?
         .with_bosses(vec![thorn_rules()])?
-        .with_carried_quests(quests::quests())
+        .with_carried_quests(crate::every_quest())
         .with_handoff_corridors(vec![exit_corridor()])?
         .with_depths_site(site())?
         // Players move by the tuning file's feel (#1763).

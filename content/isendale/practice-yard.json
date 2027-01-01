@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "note": "Tarnwick's practice yard (#2118), as content/greyhaven/practice-yard.json's: the fenced ground east of Dagny's cottage, its three dummies along the eastern fence facing the green.",
+  "bounds": {"min": [-10600, -300, 28700], "max": [-8000, 700, 31500]},
+  "facing": "west",
+  "dummies": [
+    {"id": 20005, "creature": "Small Practice Dummy", "at": [-8600, 29300], "scale": 0.65},
+    {"id": 20006, "creature": "Tall Practice Dummy", "at": [-8600, 30100], "scale": 1.2},
+    {"id": 20007, "creature": "Armored Practice Dummy", "at": [-8600, 30900], "scale": 0.9}
+  ]
+}

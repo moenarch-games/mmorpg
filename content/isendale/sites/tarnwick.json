@@ -1,0 +1,185 @@
+{
+  "version": 1,
+  "note": "Tarnwick (#2118, working name): a village round its green on the bench above Isen Tarn. The green is the spawn pad and stays empty; the houses' doors face it, the track leaves it to the east.",
+  "site": "Tarnwick",
+  "slot": 0,
+  "clearings": [{"at": [-8200, 33000], "radius": 1300}],
+  "paths": [
+    {"half_width": 110, "points": [[-17550, 30250], [-12450, 30250], [-12450, 35700], [-17550, 35700], [-17550, 30250]]},
+    {"half_width": 80, "points": [[-15000, 29300], [-15000, 30250]]},
+    {"half_width": 80, "points": [[-12200, 29200], [-12450, 30250]]},
+    {"half_width": 80, "points": [[-18400, 29200], [-17550, 30250]]},
+    {"half_width": 80, "points": [[-20500, 31900], [-17550, 32300]]},
+    {"half_width": 80, "points": [[-16300, 37200], [-16300, 35700]]},
+    {"half_width": 80, "points": [[-13000, 37400], [-13000, 35700]]},
+    {"half_width": 80, "points": [[-17550, 35700], [-20600, 36400]]},
+    {"half_width": 150, "points": [[-12450, 31300], [-10900, 31100], [-9500, 30200]]},
+    {"half_width": 150, "points": [[-12450, 35700], [-10900, 35900], [-9900, 36100], [-8000, 34500]]}
+  ],
+  "houses": [
+    {"name": "the reeve's house", "plan": "farmhouse", "at": [-15000, 28900], "door": "south"},
+    {"name": "Dagny's cottage", "plan": "cottage", "at": [-12200, 28800], "door": "south"},
+    {"name": "Leif's cottage", "plan": "cottage", "at": [-18400, 28800], "door": "south"},
+    {"name": "the west cottage", "plan": "cottage", "at": [-20900, 31900], "door": "east"},
+    {"name": "the long hall", "plan": "farmhouse", "at": [-16300, 37600], "door": "north"},
+    {"name": "Signe's cottage", "plan": "cottage", "at": [-13000, 37800], "door": "north"}
+  ],
+  "closed": [
+    {"name": "the smithy", "template": "smithy", "at": [-9900, 37300], "door": "north"}
+  ],
+  "props": [
+    {
+      "note": "The green's edges: the well on the west, the market on the east, the lamps at the corners.",
+      "rows": [
+        {"asset": "settlement.props.well", "at": [-18600, 33000], "facing": "east"},
+        {"asset": "settlement.props.stall", "at": [-11600, 32100], "facing": "west"},
+        {"asset": "settlement.props.stall-awning", "at": [-11600, 33500], "facing": "west"},
+        {"asset": "settlement.props.barrel-group", "at": [-11000, 32700], "facing": "south"},
+        {"asset": "settlement.props.crate-stack", "at": [-11100, 34200], "facing": "west"},
+        {"asset": "settlement.props.lantern-post", "at": [-17800, 30900], "facing": "south"},
+        {"asset": "settlement.props.lantern-post", "at": [-12200, 30900], "facing": "south"},
+        {"asset": "settlement.props.lantern-post", "at": [-17800, 35200], "facing": "north"},
+        {"asset": "settlement.props.lantern-post", "at": [-9000, 34300], "facing": "west"},
+        {"asset": "settlement.props.standing-stone", "at": [-11900, 35400], "facing": "west"},
+        {"asset": "settlement.props.signpost", "at": [-8500, 34900], "facing": "west"},
+        {"asset": "settlement.props.banner-village", "at": [-13600, 30600], "facing": "south"},
+        {"asset": "settlement.props.bench", "at": [-15300, 36600], "facing": "north"}
+      ]
+    },
+    {
+      "note": "The practice yard's fence, open to the green on its western side.",
+      "asset": "settlement.props.fence",
+      "rows": [
+        {"at": [-10400, 28600], "facing": "north"},
+        {"at": [-9800, 28600], "facing": "north"},
+        {"at": [-9600, 28600], "facing": "north"},
+        {"at": [-9400, 28600], "facing": "north"},
+        {"at": [-9200, 28600], "facing": "north"},
+        {"at": [-9000, 28600], "facing": "north"},
+        {"at": [-8800, 28600], "facing": "north"},
+        {"at": [-8600, 28600], "facing": "north"},
+        {"at": [-8400, 28600], "facing": "north"},
+        {"at": [-8200, 28600], "facing": "north"},
+        {"at": [-10200, 28600], "facing": "north"},
+        {"at": [-10000, 28600], "facing": "north"},
+        {"at": [-8100, 28700], "facing": "east"},
+        {"at": [-8100, 28900], "facing": "east"},
+        {"at": [-8100, 29100], "facing": "east"},
+        {"at": [-8100, 29300], "facing": "east"},
+        {"at": [-8100, 29500], "facing": "east"},
+        {"at": [-8100, 29700], "facing": "east"},
+        {"at": [-8100, 29900], "facing": "east"},
+        {"at": [-8100, 30100], "facing": "east"},
+        {"at": [-8100, 30300], "facing": "east"},
+        {"at": [-8100, 30500], "facing": "east"},
+        {"at": [-8100, 30700], "facing": "east"},
+        {"at": [-8100, 30900], "facing": "east"},
+        {"at": [-8100, 31100], "facing": "east"}
+      ]
+    },
+    {
+      "note": "The store behind the yard.",
+      "rows": [
+        {"asset": "settlement.props.grain-sacks", "at": [-7600, 32800], "facing": "west"},
+        {"asset": "settlement.props.cask-rack", "at": [-7500, 34100], "facing": "west"},
+        {"asset": "discoveries.kit.weapon-rack", "at": [-10300, 29100], "facing": "south"}
+      ]
+    },
+    {
+      "note": "The smith's yard before the smithy.",
+      "rows": [
+        {"asset": "settlement.props.anvil", "at": [-10300, 36300], "facing": "north"},
+        {"asset": "settlement.props.grindstone", "at": [-9200, 36300], "facing": "north"},
+        {"asset": "settlement.props.forge", "at": [-8800, 37500], "facing": "east"},
+        {"asset": "settlement.props.log-stack", "at": [-11000, 37000], "facing": "north"}
+      ]
+    },
+    {
+      "note": "The households' yards.",
+      "rows": [
+        {"asset": "settlement.props.fishing-nets", "at": [-13300, 29700], "facing": "south"},
+        {"asset": "settlement.props.fish-crate", "at": [-12200, 30300], "facing": "south"},
+        {"asset": "settlement.props.chopping-block", "at": [-19700, 30900], "facing": "south"},
+        {"asset": "settlement.props.firewood", "at": [-19300, 29400], "facing": "south"},
+        {"asset": "settlement.props.log-stack", "at": [-20000, 30000], "facing": "east"},
+        {"asset": "settlement.props.washing-line", "at": [-17200, 27800], "facing": "south"},
+        {"asset": "settlement.props.vegetable-bed", "at": [-21100, 33700], "facing": "east"},
+        {"asset": "settlement.props.vegetable-bed", "at": [-20300, 33700], "facing": "east"},
+        {"asset": "settlement.props.hen-coop", "at": [-20900, 30300], "facing": "east"},
+        {"asset": "settlement.props.haystack", "at": [-18300, 37900], "facing": "north"},
+        {"asset": "settlement.props.hay-bale", "at": [-18200, 36800], "facing": "north"},
+        {"asset": "settlement.props.cart", "at": [-14700, 38800], "facing": "east"},
+        {"asset": "settlement.props.wheelbarrow", "at": [-13900, 36900], "facing": "north-east"}
+      ]
+    },
+    {
+      "note": "The graveyard west of the green (the spirit healer's).",
+      "rows": [
+        {"asset": "greyhaven-workings.kit.headstone-a", "at": [-22000, 35800], "facing": "east"},
+        {"asset": "greyhaven-workings.kit.headstone-b", "at": [-22000, 36500], "facing": "east"},
+        {"asset": "greyhaven-workings.kit.headstone-c", "at": [-22000, 37200], "facing": "east"},
+        {"asset": "greyhaven-workings.kit.headstone-b", "at": [-22000, 37900], "facing": "east"},
+        {"asset": "greyhaven-workings.kit.headstone-c", "at": [-21200, 38000], "facing": "north"},
+        {"asset": "settlement.props.shrine", "at": [-20600, 37300], "facing": "north-west"}
+      ]
+    }
+  ],
+  "people": [
+    {
+      "name": "Reeve Asta Holm",
+      "home": "the reeve's house",
+      "errands": [
+        {"note": "Her round of the green.", "leave": 100, "path": [[-15000, 31100], [-17600, 31100], [-18100, 32600]], "stay": 8, "facing": "west"},
+        {"leave": 150, "path": [[-14300, 31100], [-12300, 31100], [-12300, 32500]], "stay": 8, "facing": "east"}
+      ]
+    },
+    {
+      "name": "Fisher Dagny",
+      "home": "Dagny's cottage",
+      "work": "basket",
+      "errands": [
+        {"note": "To the well.", "leave": 90, "path": [[-12700, 31100], [-17600, 31100], [-18100, 32600]], "stay": 5, "facing": "west", "chore": "bucket"}
+      ]
+    },
+    {
+      "name": "Woodcutter Leif",
+      "home": "Leif's cottage",
+      "work": "chop",
+      "errands": [
+        {"note": "Wood for the hall.", "leave": 110, "path": [[-18200, 31000], [-18000, 35600], [-16600, 36600]], "stay": 6, "facing": "south", "chore": "firewood"}
+      ]
+    },
+    {
+      "name": "Goodwife Runa",
+      "home": "Leif's cottage",
+      "second": true,
+      "way": [[-18000, 33800], [-18100, 30600]],
+      "work": "bucket",
+      "errands": [
+        {"note": "To market.", "leave": 80, "path": [[-17800, 34900], [-12400, 34900], [-12300, 33300]], "stay": 10, "facing": "east", "chore": "basket"},
+        {"note": "The beds behind the west cottage.", "leave": 145, "path": [[-19400, 33900], [-19700, 33800]], "stay": 15, "facing": "west", "chore": "hoe"}
+      ]
+    },
+    {
+      "name": "Trader Signe Vik",
+      "home": "Signe's cottage",
+      "way": [[-12200, 32800], [-12300, 36300], [-13000, 36900]]
+    },
+    {
+      "name": "Smith Halvard Ness",
+      "home": "Signe's cottage",
+      "second": true,
+      "way": [[-12000, 36400], [-13000, 36900]],
+      "work": "hammer"
+    },
+    {
+      "name": "Old Ivar",
+      "home": "the long hall",
+      "way": [[-16200, 36300]],
+      "work": "walking-stick",
+      "errands": [
+        {"note": "A turn round the green.", "leave": 105, "path": [[-15300, 35100], [-12500, 35000], [-12300, 33600]], "stay": 10, "facing": "east", "chore": "walking-stick"}
+      ]
+    }
+  ]
+}

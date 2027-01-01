@@ -865,10 +865,13 @@ impl Resident {
             // The Downs road's lookout (#1019).
             | "Lookout Brenna"
             // Fenford's watchman at the ford (#1019).
-            | "Watchman Corwin" => Some(Self::Guard),
+            | "Watchman Corwin"
+            // Tarnwick's yard and its watch (#2118).
+            | "Yardwarden Eirik Stone"
+            | "Watchman Sten" => Some(Self::Guard),
             "Innkeeper Bram Tolliver" => Some(Self::Innkeeper),
             "Farmer Osric Mill" => Some(Self::Farmer),
-            "Brother Aldous" => Some(Self::Healer),
+            "Brother Aldous" | "Brother Osmund" => Some(Self::Healer),
             "Tanner Hilda Brook" => Some(Self::Tanner),
             "Weaver Lysa Reed" | "Mara Wells" | "Baker Anwen" | "Herbalist Nessa"
             | "Fisher Ada" | "Washer Elin"
@@ -882,7 +885,9 @@ impl Resident {
             // Ilsa's sister on the Marsh Lake's island (#1019).
             | "Reedcutter Nell"
             // Westmere Lodge's netmender (#1019).
-            | "Netmender Gerda" => {
+            | "Netmender Gerda"
+            // Tarnwick's (#2118).
+            | "Reeve Asta Holm" | "Trader Signe Vik" | "Fisher Dagny" | "Goodwife Runa" => {
                 Some(Self::VillagerWoman)
             }
             "Carpenter Owen Alder"
@@ -916,7 +921,11 @@ impl Resident {
             // Westmere's lost angler, the drifter at the lodge's fire and the lodge hand (#1019).
             | "Angler Dunn"
             | "Drifter Ivo"
-            | "Lodge Hand Orm" => Some(Self::Villager),
+            | "Lodge Hand Orm"
+            // Tarnwick's (#2118).
+            | "Smith Halvard Ness"
+            | "Woodcutter Leif"
+            | "Old Ivar" => Some(Self::Villager),
             _ => None,
         }
     }
@@ -934,12 +943,14 @@ impl Resident {
             | "Roadside Raider"
             | "Redbrand Bandit"
             | "Redbrand Courier"
-            | "Redbrand Packbearer" => Some(Self::RedbrandBandit),
-            "Redbrand Crossbowman" => Some(Self::RedbrandCrossbowman),
-            "Redbrand Brute" => Some(Self::RedbrandBrute),
+            | "Redbrand Packbearer"
+            // Isendale's toll camp (#2118) wears the band's kits.
+            | "Redbrand Reaver" => Some(Self::RedbrandBandit),
+            "Redbrand Crossbowman" | "Redbrand Boltman" => Some(Self::RedbrandCrossbowman),
+            "Redbrand Brute" | "Skarde Ironhand" => Some(Self::RedbrandBrute),
             "Garrick Redbrand" => Some(Self::Garrick),
             "Captain Ulric Thorn" => Some(Self::Thorn),
-            "Redbrand Deserter" => Some(Self::Deserter),
+            "Redbrand Deserter" | "Redbrand Tollkeeper" => Some(Self::Deserter),
             _ => None,
         }
     }

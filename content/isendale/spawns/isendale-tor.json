@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "area": "Isendale Tor",
+  "note": "The crags south-east of the village and the fell's lower side to the west (#2118).",
+  "creatures": [
+    {
+      "note": "The Tor's wolves between the pines and the veins.",
+      "creature": "Fell Wolf",
+      "wander": 400,
+      "levels": [2, 2],
+      "spawns": [
+        {"id": 20140, "at": [9600, 60200], "facing": "west"},
+        {"id": 20141, "at": [17600, 60400], "facing": "north"},
+        {"id": 20142, "at": [20600, 65600], "facing": "north-west"}
+      ]
+    },
+    {
+      "note": "The way up to the West Shelf.",
+      "creature": "Fell Wolf",
+      "wander": 500,
+      "levels": [2, 2],
+      "spawns": [
+        {"id": 20143, "at": [-38000, 40600], "facing": "east"},
+        {"id": 20144, "at": [-48000, 43600], "facing": "east"}
+      ]
+    }
+  ]
+}

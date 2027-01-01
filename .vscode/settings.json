@@ -32,7 +32,10 @@
         "content/greyhaven/creatures/stag.json",
         "content/greyhaven/creatures/toad.json",
         "content/greyhaven/creatures/vermin.json",
-        "content/greyhaven/creatures/wolf.json"
+        "content/greyhaven/creatures/wolf.json",
+        "content/isendale/creatures/redbrand.json",
+        "content/isendale/creatures/vermin.json",
+        "content/isendale/creatures/wolf.json"
       ],
       "url": "./content/schemas/creatures.schema.json"
     },
@@ -40,7 +43,9 @@
       "fileMatch": [
         "content/greyhaven/vendors/bram-tolliver.json",
         "content/greyhaven/vendors/trader-maren.json",
-        "content/greyhaven/vendors/wulfric-hale.json"
+        "content/greyhaven/vendors/wulfric-hale.json",
+        "content/isendale/vendors/smith-halvard-ness.json",
+        "content/isendale/vendors/trader-signe-vik.json"
       ],
       "url": "./content/schemas/vendor.schema.json"
     },
@@ -63,7 +68,10 @@
         "content/greyhaven/loot/stag.json",
         "content/greyhaven/loot/toad.json",
         "content/greyhaven/loot/vermin.json",
-        "content/greyhaven/loot/wolf.json"
+        "content/greyhaven/loot/wolf.json",
+        "content/isendale/loot/redbrand.json",
+        "content/isendale/loot/vermin.json",
+        "content/isendale/loot/wolf.json"
       ],
       "url": "./content/schemas/loot.schema.json"
     },
@@ -93,13 +101,20 @@
         "content/greyhaven/spawns/stillwater-lake.json",
         "content/greyhaven/spawns/westmere-lodge.json",
         "content/greyhaven/spawns/westmere-woods.json",
-        "content/greyhaven/spawns/wolfrun-woods.json"
+        "content/greyhaven/spawns/wolfrun-woods.json",
+        "content/isendale/spawns/isen-meadows.json",
+        "content/isendale/spawns/isen-tarn.json",
+        "content/isendale/spawns/isendale-pines.json",
+        "content/isendale/spawns/isendale-tor.json",
+        "content/isendale/spawns/tarnwick.json",
+        "content/isendale/spawns/west-shelf.json"
       ],
       "url": "./content/schemas/spawns.schema.json"
     },
     {
       "fileMatch": [
-        "content/greyhaven/practice-yard.json"
+        "content/greyhaven/practice-yard.json",
+        "content/isendale/practice-yard.json"
       ],
       "url": "./content/schemas/practice-yard.schema.json"
     },
@@ -147,7 +162,8 @@
     },
     {
       "fileMatch": [
-        "content/greyhaven/waystones.json"
+        "content/greyhaven/waystones.json",
+        "content/isendale/waystones.json"
       ],
       "url": "./content/schemas/waystones.schema.json"
     },
@@ -199,7 +215,8 @@
         "content/greyhaven/quests/the-hamlets.json",
         "content/greyhaven/quests/the-marshals-tasks.json",
         "content/greyhaven/quests/the-sunken-shrine.json",
-        "content/greyhaven/quests/westmere-tarn.json"
+        "content/greyhaven/quests/westmere-tarn.json",
+        "content/isendale/quests/the-first-hour.json"
       ],
       "url": "./content/schemas/quests.schema.json"
     },
@@ -214,6 +231,20 @@
         "content/greyhaven/settlements/fenford.json"
       ],
       "url": "./content/schemas/settlement.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/isendale/sites/tarnwick.json",
+        "content/isendale/sites/the-toll-camp.json",
+        "content/isendale/sites/the-wilds.json"
+      ],
+      "url": "./content/schemas/site.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/isendale/discoveries.json"
+      ],
+      "url": "./content/schemas/discoveries.schema.json"
     },
     {
       "fileMatch": [

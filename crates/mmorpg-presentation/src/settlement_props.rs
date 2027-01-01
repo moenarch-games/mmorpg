@@ -80,17 +80,24 @@ pub fn training_target(entry: &str, model: &[f32; 16]) -> Option<mmorpg_core::Cr
         return None;
     }
     let xz = [model[12], model[14]];
-    let yard = mmorpg_greyhaven::greyhaven_vale::practice_yard::practice_yard();
-    yard.dummies.iter().find_map(|dummy| {
-        xz.into_iter()
-            .zip(dummy.position)
-            .all(|(metres, units)| {
-                (f64::from(metres) * f64::from(mmorpg_core::UNITS_PER_METRE) - f64::from(units))
-                    .abs()
-                    < 0.5
-            })
-            .then_some(dummy.id)
-    })
+    // Greyhaven's yard and Tarnwick's (#2118), whose dummies stand nowhere near each other's.
+    let yards = [
+        mmorpg_greyhaven::greyhaven_vale::practice_yard::practice_yard(),
+        mmorpg_greyhaven::isendale::practice_yard(),
+    ];
+    yards
+        .iter()
+        .flat_map(|yard| &yard.dummies)
+        .find_map(|dummy| {
+            xz.into_iter()
+                .zip(dummy.position)
+                .all(|(metres, units)| {
+                    (f64::from(metres) * f64::from(mmorpg_core::UNITS_PER_METRE) - f64::from(units))
+                        .abs()
+                        < 0.5
+                })
+                .then_some(dummy.id)
+        })
 }
 
 /// Each prop's one level (the bundle ships only `default`) and its bounds, from the

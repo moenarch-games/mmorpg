@@ -317,6 +317,7 @@ runners above and the hosted tests; there is no separate simulator.
 | Journey | Runs | Command |
 | --- | --- | --- |
 | Solo starter, `scenarios/bots/starter-journey.toml` | every `cargo test -p mmorpg-scenarios` (about 5 s) | `cargo run -p mmorpg-scenarios --locked -- bots crates/mmorpg-scenarios/scenarios/bots/starter-journey.toml` |
+| Isendale's first quests, `scenarios/bots/isendale-first-hour.toml` | every `cargo test -p mmorpg-scenarios` (about 35 s in a debug build) | `cargo run -p mmorpg-scenarios --locked -- bots crates/mmorpg-scenarios/scenarios/bots/isendale-first-hour.toml` |
 | Hosted party and crash recovery, `mmorpg-game-server/tests/party_journey.rs` | opt-in: needs PostgreSQL (about 30 s) | `MMORPG_CHARACTERS_POSTGRES_URL=postgres://… cargo test -p mmorpg-game-server --features postgres --locked --test party_journey` |
 
 **Solo starter.** One new Warden on the hosted Greyhaven composition, 1400 ticks, 33 semantic
@@ -331,6 +332,13 @@ refused at zero rage and credited on contact after spending 25 rage; Reset Chara
 combat; the turn-in at the Marshal paying 15 experience and 10 copper once, and a duplicate
 turn-in refused (`invalid_quest`) without a second grant. Death and release stay with
 `vale-wolf-hunt`.
+
+**Isendale's first quests (#2118).** One new Warden in zone 2 (`docs/ISENDALE.md`), 7920 ticks:
+from the green to Reeve Asta, *A Word with the Yardwarden* turned in at Eirik, three Store Rats
+killed with aimed basic attacks behind the practice yard, a turn-in refused with the weapon drawn
+and taken once it is sheathed, four Tarn Wolves killed at the forest edge south and west of the
+village without dying, the turn-in at Asta and the next quest accepted, at level 3. Its walks are
+fixed headings between Tarnwick's buildings, so a moved building, spawn or errand needs it retuned.
 
 **Hosted party and recovery.** Two level 5 Wardens on one real `mmorpg-zone-host` (the
 trusted-LAN durable host on PostgreSQL, playtest diagnostics with replay slices on) claim their

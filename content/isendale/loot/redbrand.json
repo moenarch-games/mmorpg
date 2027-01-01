@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "creature": "Redbrand Reaver",
+      "copper": [4, 9],
+      "outcomes": [
+        {"weight": 1, "item": "Worn Dagger"},
+        {"weight": 1, "item": "Militia Shortsword"},
+        {"weight": 1, "item": "Iron Ore"},
+        {"weight": 3}
+      ]
+    },
+    {
+      "creature": "Redbrand Boltman",
+      "copper": [4, 9],
+      "outcomes": [
+        {"weight": 1, "item": "Padded Trousers"},
+        {"weight": 1, "item": "Worn Boots"},
+        {"weight": 3}
+      ]
+    },
+    {
+      "creature": "Redbrand Tollkeeper",
+      "note": "He carries the day's tolls.",
+      "copper": [12, 20],
+      "outcomes": [
+        {"weight": 1, "item": "Padded Tunic"},
+        {"weight": 1, "item": "Militia Spear"},
+        {"weight": 1}
+      ]
+    },
+    {
+      "creature": "Skarde Ironhand",
+      "copper": [25, 35],
+      "outcomes": [
+        {"weight": 1, "item": "Fine Militia Shortsword"},
+        {"weight": 1, "item": "Balanced Militia Shortsword"},
+        {"weight": 1, "item": "Apprentice Wand"}
+      ]
+    }
+  ]
+}

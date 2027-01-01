@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "area": "Isendale Pines",
+  "note": "The forest north of Isen Tarn, down along Tarn Beck (#2118).",
+  "creatures": [
+    {
+      "note": "Pairs on both banks below the outflow, on the way of What the Beck Carries.",
+      "creature": "Tarn Wolf",
+      "wander": 500,
+      "levels": [2, 2],
+      "spawns": [
+        {"id": 20120, "at": [7600, 9400], "facing": "west"},
+        {"id": 20121, "at": [8900, 7600], "facing": "west"},
+        {"id": 20122, "at": [-300, 7200], "facing": "east"},
+        {"id": 20123, "at": [-3600, 7000], "facing": "east"}
+      ]
+    },
+    {
+      "note": "The packman's wolves, who keep his bundle.",
+      "creature": "Tarn Wolf",
+      "wander": 250,
+      "levels": [2, 2],
+      "spawns": [
+        {"id": 20124, "at": [12400, 3900], "facing": "north"},
+        {"id": 20125, "at": [13200, 5000], "facing": "west"}
+      ]
+    }
+  ]
+}
