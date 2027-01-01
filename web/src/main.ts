@@ -1778,11 +1778,13 @@ graphics = new GraphicsSession({
 void graphics.started.then(async () => {
   loadGraph.setClient(selectionGpu() ? "webgpu" : "webgl2");
   if (!selectionGpu()) {
+    const view = ensureWorldView();
+    await nextTask();
     // Asked for while the page's code still downloads: the browser starts its GPU process meanwhile, which three's first
     // query of the context otherwise waits for, over 100 ms on a first visit (#1919). The attributes are the ones
     // `pageRenderer` makes its renderer with; a context keeps those it was first asked for with.
     canvas.getContext("webgl2", { alpha: true, antialias: false });
-    await ensureWorldView();
+    await view;
     await nextTask();
     enableWebGl();
     await nextTask();
