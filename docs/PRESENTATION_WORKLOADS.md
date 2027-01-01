@@ -877,3 +877,17 @@ longest task from a warmed Enter World through 8 s in the world, five entries of
 morphs above (WebGL 2, load 4–6, other applications on the GPU): 294, 294, 298, 320, 324 ms before, 261, 264, 270, 272,
 282 ms after. Two programs of the workings' ice still link about 2 s later, 18 and 30 ms of waiting.
 With the baked morphs and this together: 174, 177, 180, 199, 206 ms (five entries, load 5–9).
+
+The minimap of the whole zone is made while the character is chosen, in its worker as before; the first world frame
+then only shows it, where it used to style the map's vectors and rasterize a coarse one. An entry before it is done
+still shows the coarse map. The ambient animals get their culling bounds once per species as they load
+(`skin-materials.ts`): each clone skinned all its vertices on the CPU when a frame first tested it. In profiles of a
+warmed Enter World the two were about 20 and 18 ms of the first world frame, and are no longer in it. The longest task
+did not measurably change (ten entries of each page in turn).
+
+The Enter World times from the baked morphs on are too high: they were taken with the WebGPU flags, under which headless
+Chromium composites in software and reads each frame back on the main thread (see "Measuring frame pacing"). That was
+113–142 ms of the first world frame in three traces, on both sides of each comparison; a GPU-composited browser does not
+pay it. Without those flags (`--angle gl-egl`, `webgpu` off) the longest task of three traced entries was 107, 108 and
+148 ms, in each the first world frame: 23–45 ms of it `getProgramInfoLog` waits and about 30 ms waiting for room in the
+GPU command and upload buffers.
