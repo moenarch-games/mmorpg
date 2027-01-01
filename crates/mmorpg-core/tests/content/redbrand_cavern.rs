@@ -95,10 +95,9 @@ fn the_sealed_threshold_stands_in_the_inner_chamber() {
     // Inside the inner chamber, against its east wall: nothing walks through it.
     assert!((7_200..8_000).contains(&x) && (-14_400..-13_200).contains(&z));
     assert!(GREYFANG.flattens(x, z));
-    assert_eq!(
-        threshold.position[1] - threshold.half_extents[1],
-        GREYFANG.floor_y
-    );
+    // The drawn gate's sill is let a little into the floor, so no gap shows under it.
+    let sunk = GREYFANG.floor_y - (threshold.position[1] - threshold.half_extents[1]);
+    assert!((0..=5).contains(&sunk), "{sunk} units into the floor");
 }
 
 /// A neutral level 5 brute at (−20 m, 15 m), facing `facing`, clear of the spawn slots.

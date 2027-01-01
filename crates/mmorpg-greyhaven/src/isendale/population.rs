@@ -172,15 +172,14 @@ impl Population {
             .filter(|template| template.prop().is_none())
             .cloned()
             .collect();
-        let (vendors, loot) = economy::load_in(
+        let economy::Economy { vendors, loot } = economy::load_in(
             sources,
             ("isendale/vendors", &VENDORS),
             ("isendale/loot", &LOOT),
             &creatures,
             &units.placed.npcs,
             catalog,
-        )?
-        .into_parts();
+        )?;
         let plans = plans(sources)?;
         let sites = plans.placed(terrain)?;
         Ok(Self {
