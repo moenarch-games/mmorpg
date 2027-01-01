@@ -64,6 +64,9 @@ impl ZoneSimulation {
         mut zone: Self,
         previous: &CanonicalZoneSnapshot,
     ) -> Result<(Self, CarryReport), ZoneError> {
+        // The carried state is restored onto this copy: copying the static world is cheaper
+        // than building it again.
+        let standing = zone.standing_copy();
         let content = Arc::clone(&zone.content);
         let mut report = CarryReport::default();
         zone.tick = previous.tick;
@@ -180,19 +183,22 @@ impl ZoneSimulation {
                 .iter()
                 .zip(&previous.wards)
                 .all(|(a, b)| a.mechanism == b.mechanism);
-        report.structures_reset = if same_shape {
+        if same_shape {
             state.pieces.clone_from(&previous.pieces);
             state.constructions.clone_from(&previous.constructions);
             state.seals.clone_from(&previous.seals);
             state.wards.clone_from(&previous.wards);
-            match Self::from_snapshot(state, Arc::clone(&content)) {
+            match Self::restore_onto(standing, state) {
                 Ok(zone) => return Ok((zone, report)),
-                Err(error) => Some(format!("the new content refuses their state: {error}")),
+                Err(error) => {
+                    report.structures_reset =
+                        Some(format!("the new content refuses their state: {error}"));
+                    return Ok((Self::from_snapshot(fresh, content)?, report));
+                }
             }
-        } else {
-            Some("their authored shape changed".to_owned())
-        };
-        Ok((Self::from_snapshot(fresh, content)?, report))
+        }
+        report.structures_reset = Some("their authored shape changed".to_owned());
+        Ok((Self::restore_onto(standing, fresh)?, report))
     }
 
     /// Whether creature `id` stands only once an incident commits it (#530, #991, #992, #1019).

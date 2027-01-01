@@ -7,8 +7,8 @@ use crate::support;
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CreatureId, EntityRef, FightAim, FightInput, PlayerClass, ZoneCommand, ZoneContent, ZoneEvent,
-    ZoneSimulation, trig,
+    CreatureId, EntityRef, Equipment, FightAim, FightInput, ItemId, PlayerClass, ZoneCommand,
+    ZoneContent, ZoneEvent, ZoneSimulation, trig,
 };
 use mmorpg_greyhaven::sandbox;
 use support::classes;
@@ -91,6 +91,15 @@ impl Client {
     fn send(&mut self, command: ZoneCommand) {
         self.sequence += 1;
         self.zone.apply_command(1, self.sequence, command).unwrap();
+    }
+
+    /// Puts catalog item `item` alone in the hands, or empties them.
+    fn arm(&mut self, item: Option<u32>) {
+        let mut state = self.zone.snapshot().unwrap();
+        let mut slots = *state.players[0].equipment.slots();
+        slots[..2].copy_from_slice(&[item.map(ItemId::new), None]);
+        state.players[0].equipment = Equipment::from_slots(slots).unwrap();
+        self.zone = ZoneSimulation::from_snapshot(state, Arc::clone(self.zone.content())).unwrap();
     }
 
     fn player(&self) -> [f32; 3] {
@@ -185,10 +194,6 @@ fn the_reticle_on_a_standing_enemy_hits_it_at_every_distance() {
     for (class, distances) in reached {
         for &distance in distances {
             for charged in [false, true] {
-                // The daggers' lunge passes beside a man's body even when it is aimed right.
-                if charged && class == PlayerClass::Rogue {
-                    continue;
-                }
                 let mut client = Client::new(fight("Redbrand Horn Scout", 1, distance), class);
                 client.track(20);
                 let (down, up, held) = if charged {
@@ -324,4 +329,53 @@ fn the_keys_walk_from_the_camera_while_the_body_fights_along_the_reticle() {
     assert!(off(walked, camera).abs() < 2.0, "{}", off(walked, camera));
     assert!(!client.begun());
     assert_eq!(client.facing(), camera, "the body faces its walk again");
+}
+
+/// Every melee weapon's opening blow, charged blow and full charge land on the man or wolf under the
+/// reticle at fighting distance: no blade passes beside the body its move is aimed at.
+#[test]
+fn every_melee_weapon_lands_its_basic_and_both_charges_at_fighting_distance() {
+    // A catalog item of each melee fight weapon; no item is the fists.
+    let weapons = [
+        ("sword", Some(62)),
+        ("dagger", Some(2)),
+        ("daggers", Some(68)),
+        ("mace", Some(64)),
+        ("axes", Some(69)),
+        ("fists", None),
+        ("spear", Some(23)),
+        ("staff", Some(65)),
+        ("maul", Some(33)),
+        ("greataxe", Some(34)),
+        ("greatsword", Some(35)),
+    ];
+    // How long the charge is held: past the first tier's hold and past the full one's.
+    let blows = [("basic", None), ("charged", Some(60)), ("full", Some(130))];
+    let mut missed = Vec::new();
+    for enemy in ["Redbrand Horn Scout", "Timber Wolf"] {
+        for distance in [80, 100, 120] {
+            let content = fight(enemy, 1, distance);
+            for (weapon, item) in weapons {
+                for (blow, hold) in blows {
+                    let mut client = Client::new(Arc::clone(&content), PlayerClass::Warden);
+                    client.arm(item);
+                    client.track(20);
+                    if let Some(hold) = hold {
+                        client.press(FightInput::Hold);
+                        client.track(hold);
+                        client.press(FightInput::Release);
+                    } else {
+                        client.press(FightInput::Basic);
+                        client.track(3);
+                        client.press(FightInput::BasicUp);
+                    }
+                    client.track(80);
+                    if client.blows == 0 {
+                        missed.push(format!("{weapon} {blow}: {enemy} at {distance} cm"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(missed.is_empty(), "{missed:#?}");
 }

@@ -40,8 +40,8 @@ for (const frames of [16, 64, 256]) {
     // One reply per lighting bind: 27 floats, the fog's sun glow (#1698: colour, strength, exponent), the day's wind
     // (#1705: six floats) and colour grade (nineteen), the weather's clouds and closed sky (#1306: eleven), then the ground
     // mist (#1713: nine floats, then ten per volume,
-    // at most eight volumes).
-    expect(largestSceneLightReply(frames)).toBeLessThanOrEqual(628);
+    // at most eight volumes) and the sky's ground (#2102: three).
+    expect(largestSceneLightReply(frames)).toBeLessThanOrEqual(640);
   });
 }
 

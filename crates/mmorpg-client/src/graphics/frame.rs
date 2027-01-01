@@ -626,8 +626,12 @@ pub fn scene(
             illuminance: light.moon_lux * light.transmission,
         }),
         // The sky's environment light is the ambient light.
+        // Below the horizon the look's ground, which past the far plane reads as haze (#2102).
         sky: lighting.sky.then_some(Sky {
             environment_intensity: Some(light.environment_intensity),
+            ground_albedo: look
+                .sky_ground
+                .map_or(Sky::default().ground_albedo, Vec3::from),
             ..Sky::default()
         }),
         point_lights: lighting

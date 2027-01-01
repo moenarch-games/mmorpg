@@ -313,7 +313,7 @@ impl Weather {
 
     /// The distance fog in this weather: nearer, greyer and, when it is gloomy, darker.
     pub fn fog(&self, fog: &mut Fog) {
-        fog.visibility = 1. / (1. / fog.visibility + self.haze);
+        fog.visibility /= 1. + fog.visibility * self.haze;
         let [r, g, b] = fog.color;
         let grey = 0.2126 * r + 0.7152 * g + 0.0722 * b;
         // Clouds keep a little of the cold in it.

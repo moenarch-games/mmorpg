@@ -158,6 +158,8 @@ type SceneLight = {
    * fog without a layer, its colour still sRGB; null away from it. WebGL 2 draws its glow without light shafts.
    */
   mist: (Omit<HeightFog, "color"> & { color: Vec3; volumes: MistVolume[] }) | null;
+  /** The look's ground under the sky (#2102, three-lighting's `groundAlbedo`): what shows below the horizon. */
+  skyGround: Vec3;
 };
 
 /** Floats `wasm.sceneLight` packs per mist volume. */
@@ -189,6 +191,7 @@ function sceneLight(toSunUp: number, frame: LightingFrame, eye: THREE.Vector3): 
     clouds: v[57]! > 0 ? { coverage: v[57]!, shade: v[58]!, velocity: [v[59]!, v[60]!] } : null,
     closedSky: v[67]! > 0 ? { zenith: rgb(61), horizon: rgb(64), cover: v[67]! } : null,
     mist: mist(v),
+    skyGround: rgb(v.length - 3),
   };
 }
 
@@ -527,7 +530,7 @@ export class GreyhavenLighting {
     const shadows = light.sunShadows ? (this.#sunShadows ?? shared.sunShadows) : null;
     this.#sunShadow = null;
     if (this.drawsSky) {
-      lighting.sky = { ...DEFAULT_SKY, environmentIntensity: light.environmentIntensity };
+      lighting.sky = { ...DEFAULT_SKY, environmentIntensity: light.environmentIntensity, groundAlbedo: light.skyGround };
       lighting.clearColor = [0, 0, 0];
       lighting.clearAlpha = 1;
       lighting.sun = { direction: negate(sun), color: light.sunColor, illuminance: light.sunLux * transmission, shadows };

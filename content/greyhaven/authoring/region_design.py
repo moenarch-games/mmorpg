@@ -32,6 +32,7 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "content" / "world" / "authoring"))
 # These shape terrain.json: after a change to them run this script's --check.
 from atlas import blur, polyline_projection as polyline_distance, smoothstep  # noqa: E402
+from channel import lake_norm  # noqa: E402
 
 # Greyhaven's noise seed; another zone names its own as design.json's `seed`.
 SEED = 0x4752_4559
@@ -152,9 +153,10 @@ def carve_rivers(H, X, Z, design, step):
 
 
 def basin_lakes(H, X, Z, design):
+    """Each lake's bowl below its surface inside its shore (the ellipse, or its irregular `shore`
+    inside it, #2102), the ground just above the surface at the shore and rising beyond it."""
     for lake in design["lakes"]:
-        (cx, cz), (rx, rz) = lake["centre"], lake["radii"]
-        e = np.hypot((X - cx) / rx, (Z - cz) / rz)
+        e, _, _ = lake_norm(lake["centre"], lake["radii"], lake.get("shore"), X, Z)
         bowl = lake["surface"] - lake["depth"] * np.clip(1 - e, 0, 1) ** 0.7
         shore = lake["surface"] + 0.4 + np.maximum(e - 1, 0) * 25
         shaped = np.where(e <= 1, bowl, np.minimum(H, shore))
@@ -255,7 +257,11 @@ def preview(design, region, X, Z, H, path):
 
     for lake in design["lakes"]:
         (cx, cz), (rx, rz) = lake["centre"], lake["radii"]
-        dr.ellipse([px(cx - rx, cz - rz), px(cx + rx, cz + rz)], fill=(70, 120, 170))
+        # Its shore: the ellipse, or the irregular shore inside it (#2102).
+        a = np.linspace(0, math.tau, 360, endpoint=False)
+        e, ray, _ = lake_norm((cx, cz), (rx, rz), lake.get("shore"), cx + np.cos(a) * rx, cz + np.sin(a) * rz)
+        r = np.hypot(np.cos(a) * rx, np.sin(a) * rz) / e
+        dr.polygon([px(cx + np.cos(t) * k, cz + np.sin(t) * k) for t, k in zip(a, r)], fill=(70, 120, 170))
     for river in design["rivers"]:
         dr.line([px(*p) for p in river["points"]], fill=(70, 120, 190), width=max(2, int(river["width"] / step * S)))
     for road in design.get("roads", []):

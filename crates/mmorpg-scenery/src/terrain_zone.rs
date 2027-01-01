@@ -10,8 +10,8 @@ use mmorpg_core::{StaticCollider, ZoneContent};
 use mmorpg_greyhaven::land::{self, Land};
 
 use crate::{
-    Blockers, DerivedGrids, LandRef, Placer, Prop, PropKind, ROAD_HALF_WIDTH_UNITS, Rect, Relief,
-    Road, RoadBounds, Scenery, Water, region_body_kind,
+    Blockers, DerivedGrids, Horizon, LandRef, Placer, Prop, PropKind, ROAD_HALF_WIDTH_UNITS, Rect,
+    Relief, Road, RoadBounds, Scenery, Water, region_body_kind,
 };
 
 /// Isendale's scenery from its hosted content.
@@ -64,13 +64,18 @@ pub fn terrain_zone_scenery(land: &'static Land, content: &ZoneContent) -> Scene
             grid.origin[1] + (slots / columns.max(1) - 1) * grid.spacing,
         ],
     };
-    let relief = Relief::new(
+    let mut relief = Relief::new(
         land,
         structures.iter().map(|(collider, kind)| (collider, *kind)),
         &roads,
         &water,
         plaza,
     );
+    // The atlas's far terrain and sea beyond the zone's ground (#2102).
+    relief.horizon = mmorpg_greyhaven::terrain_zone::TerrainZone::ALL
+        .into_iter()
+        .find(|zone| std::ptr::eq(zone.land(), land))
+        .and_then(Horizon::of);
     let mut props: Vec<Prop> = structures
         .iter()
         .map(|(collider, kind)| Prop::of_collider(*kind, collider))
@@ -140,4 +145,40 @@ mod tests {
             .count();
         assert!(pines > 1_000, "{pines} pine trunks");
     }
+
+    /// Isendale's far ring is its atlas horizon (#2102): it reaches past the cameras' far plane
+    /// from every wall, and beyond the zone's ground it is the atlas's terrain, the firth's sea
+    /// bed under the sea level to the north and the Crown high to the south.
+    #[test]
+    fn isendales_far_ring_is_its_atlas_horizon() {
+        mmorpg_greyhaven::install();
+        let scenery = scenery_for_zone(mmorpg_greyhaven::isendale::ZONE);
+        let horizon = scenery.horizon().expect("Isendale has a horizon");
+        let far = scenery.far_bounds();
+        let outline =
+            mmorpg_greyhaven::land::Land::outline_bounds(mmorpg_greyhaven::isendale::land().region);
+        let far_plane = FAR_PLANE_UNITS;
+        for axis in 0..2 {
+            assert!(far.min[axis] <= outline.min[axis] - far_plane, "{far:?}");
+            assert!(far.max[axis] >= outline.max[axis] + far_plane, "{far:?}");
+        }
+        assert_eq!(scenery.far_step_units(), 4_000);
+        assert!(
+            scenery.surface_at(0, -260_000) < horizon.sea_level,
+            "the firth"
+        );
+        assert_eq!(
+            scenery.surface_at(0, -260_000),
+            horizon.height_at(0, -260_000)
+        );
+        assert!(scenery.surface_at(-50_000, 280_000) > 20_000, "the Crown");
+        // Greyhaven keeps its generic far ring.
+        let greyhaven = crate::greyhaven_vale_scenery();
+        assert!(greyhaven.horizon().is_none());
+        assert_eq!(greyhaven.far_bounds(), crate::FAR_TERRAIN_BOUNDS);
+    }
+
+    /// The cameras' far plane (`mmorpg_client_model::camera::FAR_PLANE_METRES`, which this crate
+    /// does not link), in units.
+    const FAR_PLANE_UNITS: i32 = 140_000;
 }

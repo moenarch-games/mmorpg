@@ -244,6 +244,29 @@ pub const LAKE: Water = Water {
     vertex_inputs: false,
 };
 
+/// The open sea of a zone's horizon (#2102): a cold, deep firth, darker and greener than the
+/// lakes, with long wind ripples; seen only from afar, so no caustics.
+pub const SEA: Water = Water {
+    absorption: [0.42, 0.12, 0.1],
+    scattering: [0.002, 0.007, 0.008],
+    flow: [0.06, 0.03],
+    along_uv: false,
+    ripple_scale: 9.,
+    ripple_strength: 0.045,
+    ripple_drift: 0.12,
+    perceptual_roughness: 0.08,
+    refraction: 0.,
+    fallback_depth: 30.,
+    waves: 0.02,
+    wave_length: 4.,
+    foam: 0.3,
+    foam_depth: 0.3,
+    foam_width: 1.5,
+    caustics: 0.,
+    caustic_scale: 1.,
+    vertex_inputs: false,
+};
+
 /// The wetlands' pools (#426): still, peat-stained water that browns quickly with depth.
 pub const POOL: Water = Water {
     absorption: [0.75, 0.95, 1.3],
