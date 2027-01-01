@@ -55,7 +55,7 @@ impl PredictedStrike {
 /// A client's prediction of its own body (#680).
 pub struct MovementPredictor {
     zone: ZoneSimulation,
-    placement: Option<(i32, i32)>,
+    placement: Option<crate::fight::HeldPlacement>,
     sequence: u32,
 }
 
@@ -76,19 +76,22 @@ impl MovementPredictor {
         })
     }
 
-    /// Remember only the currently held move's geometry across movement replay.
+    /// Remember only the currently held move's geometry, and the enemies it may land at, across
+    /// movement replay.
     pub fn observe_placement(&mut self, snapshot: &crate::ZoneSnapshot) {
-        self.placement = snapshot.held_placement();
+        self.placement = snapshot.held_placement(&self.zone.content);
     }
 
     /// The ground ring in zone units and the number of physics rays used. This
-    /// private world sees static cover and platforms, never other players' bodies.
+    /// private world sees static cover and platforms; the enemies are those last observed.
     #[must_use]
     pub fn placement_preview(&self, aim: crate::FightAim) -> Option<([i32; 3], i32, u8)> {
-        let (reach, radius) = self.placement?;
+        let held = self.placement.as_ref()?;
         let from = self.zone.launch_point(EntityRef::Player(PLAYER)).ok()?;
-        let (point, rays) = self.zone.fight_ground(PLAYER, from, aim, reach);
-        Some((crate::physics::to_units(point), radius, rays))
+        let (point, rays) = self
+            .zone
+            .fight_ground(PLAYER, from, aim, held.reach, &held.enemies);
+        Some((crate::physics::to_units(point), held.radius, rays))
     }
 
     /// Starts again from the zone's projection at `tick`: the own body's centre (units), its
