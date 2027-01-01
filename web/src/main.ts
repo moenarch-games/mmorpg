@@ -1754,7 +1754,7 @@ async function loadPageWorld(): Promise<LocalWorld> {
   backendDecided = true;
   // The WebGPU module can render and edit the stored look while the world module is still unloaded.
   if (picker) { await figureFirst; }
-  return loadLocalWorld(pageZone, online.kind === "online", characters, figureFirst, (nature, content) => selectionGpu()?.seedWorldData(nature, content));
+  return loadLocalWorld(pageZone, online.kind === "online", characters, figureFirst, async (nature, content) => { await selectionGpu()?.seedWorldData(nature, content); });
 }
 // Which backend draws the world (#1382): decided before the first world loads, so its art is fetched for that backend.
 // A review scenario or the Action Lab scrubs and inspects with the three.js client's tools, so it stays on WebGL 2.

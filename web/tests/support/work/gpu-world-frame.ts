@@ -33,7 +33,10 @@ const MODULE: GpuModule = {
   bundleFileUnavailable: () => undefined,
   readBundleFiles: () => [],
   carriesContent: () => true,
-  seedWorldData: () => undefined,
+  seedNature: () => undefined,
+  seedContentBase: () => undefined,
+  loadFightRules: () => undefined,
+  loadContent: () => undefined,
   WorldRenderer: { start: () => Promise.reject(new Error("not started in tests")) },
 };
 

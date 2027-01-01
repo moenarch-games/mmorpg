@@ -2746,6 +2746,41 @@ pub(super) fn bundle_glb<'a>(entry: &str, files: impl crate::bundled::Lookup<'a>
     glb(json, buffers, |uri| file(&resolve(entry, uri)))
 }
 
+/// The base-colour image of material `name` in the bundle's glTF `entry`, without unpacking its
+/// meshes (#1919); None when it has no such material, or one without an image file.
+fn bundle_image<'a>(
+    entry: &str,
+    files: impl crate::bundled::Lookup<'a>,
+    name: &str,
+) -> Option<gltf::image::Data> {
+    let json: serde_json::Value = serde_json::from_slice(files.file(entry)?).ok()?;
+    let at = |list: &str, index: &serde_json::Value| {
+        &json[list][index.as_u64().unwrap_or(u64::MAX) as usize]
+    };
+    let material = list_of(&json["materials"])
+        .iter()
+        .find(|material| material["name"] == name)?;
+    let texture = at(
+        "textures",
+        &material["pbrMetallicRoughness"]["baseColorTexture"]["index"],
+    );
+    let basisu = &texture["extensions"]["KHR_texture_basisu"]["source"];
+    let source = if basisu.is_null() {
+        &texture["source"]
+    } else {
+        basisu
+    };
+    let image = &at("images", source);
+    image["uri"].as_str()?;
+    let alone = serde_json::json!({"asset": {"version": "2.0"}, "images": [image]});
+    let glb = glb(alone, Vec::new(), |uri| {
+        files
+            .file(&resolve(entry, uri))
+            .unwrap_or_else(|| panic!("the bundle embeds {uri}"))
+    });
+    import_glb(&glb).ok()?.2.pop()
+}
+
 /// A published GLB, such as a figure's shared clip library (#866), with its packed views decoded.
 fn packed_glb(bytes: &[u8]) -> Vec<u8> {
     let packed = gltf::binary::Glb::from_slice(bytes).expect("a GLB");
@@ -2783,7 +2818,7 @@ fn glb<'a>(
             names.retain(|name| !packed::EXTENSIONS.iter().any(|resolved| name == resolved));
         }
     }
-    let mut bin = Vec::new();
+    let mut bin = Vec::with_capacity(buffers.iter().map(|buffer| buffer.len() + 4).sum());
     let mut append = |bytes: &[u8]| {
         while !bin.len().is_multiple_of(4) {
             bin.push(0);

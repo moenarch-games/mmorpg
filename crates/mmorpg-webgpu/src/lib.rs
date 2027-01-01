@@ -31,15 +31,30 @@ fn start() {
     mmorpg_greyhaven::install();
 }
 
-/// Installs the site's nature dressing and reuses the worker's immutable Greyhaven base parts.
-/// A missing or invalid seed leaves the normal content construction available.
-#[wasm_bindgen(js_name = seedWorldData)]
-pub fn seed_world_data(nature: &[u8], base: Option<Vec<i32>>) -> Result<(), JsValue> {
-    mmorpg_presentation::world_dressing::seed_nature(nature).map_err(js_error)?;
-    if let Some(base) = base {
-        mmorpg_greyhaven::greyhaven_vale::base_seed::install(&base);
-    }
-    Ok(())
+/// Installs the site's nature dressing. The page prepares the world's content in tasks of their own
+/// (#1919): this, [`seed_content_base`], [`load_fight_rules`], then [`load_content`].
+#[wasm_bindgen(js_name = seedNature)]
+pub fn seed_nature(nature: &[u8]) -> Result<(), JsValue> {
+    mmorpg_presentation::world_dressing::seed_nature(nature).map_err(js_error)
+}
+
+/// Reuses the worker's immutable Greyhaven base parts. An invalid seed leaves the normal content
+/// construction available.
+#[wasm_bindgen(js_name = seedContentBase)]
+pub fn seed_content_base(base: &[i32]) {
+    mmorpg_greyhaven::greyhaven_vale::base_seed::install(base);
+}
+
+/// Loads the fight rules the content is validated against.
+#[wasm_bindgen(js_name = loadFightRules)]
+pub fn load_fight_rules() {
+    let _ = mmorpg_core::authoring::authored_fight_rules();
+}
+
+/// Builds Greyhaven's content ahead of its first use.
+#[wasm_bindgen(js_name = loadContent)]
+pub fn load_content() {
+    let _ = mmorpg_greyhaven::greyhaven_vale::content();
 }
 
 /// Creator capabilities from the shared fitted body's metadata.
