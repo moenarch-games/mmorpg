@@ -31,6 +31,23 @@ describe("the shared static scene in the browser", () => {
     expect(modelled).toBe(world.scenery.props.length);
   });
 
+  test("near ground tiles placed a few a call end at the levels placed at once", () => {
+    const eye = [0, 5, 0] as const;
+    const shown = new Uint8Array();
+    const grounds = [0, 1].map(() => { const ground = new Ground(world.staticScene.terrainStream()); ground.advance(); return ground; });
+    grounds[0]!.update(eye, shown);
+    const whole = grounds[0]!.observe();
+    expect(whole.near).toBeGreaterThan(1);
+    // Out of time at once, it still places a tile a call; the others draw their far level meanwhile.
+    for (let placed = 1; placed <= whole.near; placed += 1) {
+      grounds[1]!.update(eye, shown, 0);
+      expect(grounds[1]!.observe().near).toBe(placed);
+    }
+    for (const ground of grounds) { ground.update(eye, shown); }
+    expect(grounds[1]!.observe()).toEqual(grounds[0]!.observe());
+    for (const ground of grounds) { ground.dispose(); }
+  });
+
   test("terrain carries vertex colours with upward faces, lights glow and water stays translucent", () => {
     // The terrain's visual tiles (#526): a flat far level for every tile, and near levels (the textured grass base and
     // weighted overlays of #525) streamed around the camera.
