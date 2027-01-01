@@ -550,6 +550,12 @@ impl UnitPresenter {
         }
     }
 
+    /// The scenery the units stand on, shared with the static world.
+    #[must_use]
+    pub const fn scenery(&self) -> &Arc<Scenery> {
+        &self.scenery
+    }
+
     /// What the viewer's own windows are open toward this frame (#619).
     pub const fn set_interaction(&mut self, interaction: Interaction) {
         self.interaction = interaction;

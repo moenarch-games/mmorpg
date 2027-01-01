@@ -27,7 +27,7 @@ its Blender source is `content/greyhaven/authoring/sunken_shore.py`.
 
 World structures collide as their art draws them, through one path (#683, owner decision
 2026-11-29). **One generator**, `python3 content/greyhaven/authoring/collision.py` (after
-`scripts/fetch-bundles.sh`), reads the art and writes the committed files here. The zone
+`scripts/fetch-kits.sh`), reads the art and writes the committed files here. The zone
 only places them. Neither core nor any host links presentation, and the zone reads only the
 committed output, so a new art release changes no collision until the generator is rerun and
 its diff reviewed. Each mesh or part is one line, and each file's header names the

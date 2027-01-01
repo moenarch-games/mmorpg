@@ -6,7 +6,7 @@ import { retainedBundle } from "./zone-lifecycle";
 /** A moving piece of the `greyhaven-workings` kit this frame: its place in the presenter's key list, its model and how much of it shows. */
 export type PresentedPiece = { entry: number; fade: number; model: Float32Array };
 
-/** Where `scripts/fetch-bundles.sh` puts the kit; its still pieces are an ordinary placed kit (`placed-kit.ts`). */
+/** Where `scripts/fetch-kits.sh` puts the kit; its still pieces are an ordinary placed kit (`placed-kit.ts`). */
 const BUNDLE = `${import.meta.env.BASE_URL}kits/greyhaven-workings.kit/`;
 /** Most pieces of one entry drawn at once. A piece beyond it is left out: debris (16 in view) and boards stay well below. */
 const MOST = 32;

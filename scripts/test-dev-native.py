@@ -20,9 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 INPUTS = ["crates/mmorpg-client/src/main.rs", "crates/mmorpg-client/src/world.rs",
           "crates/mmorpg-scenery/assets/outpost-grass/selected.props.rs",
           "content/greyhaven/outpost-layout.json", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml"]
-RANGER_DIGESTS = "web/public/characters/humanoid.ranger.male/DIGESTS"
-RANGER_RELEASE = "web/public/characters/humanoid.ranger.male/RELEASE"
-NATIVE_CACHE_FILES = [*runpy.run_path(str(ROOT/'scripts/lib/dev-native.py'))['NATIVE_BUNDLES'], RANGER_DIGESTS]
+RANGER_PIN = "web/public/characters/humanoid.ranger.male/.pin"
+NATIVE_CACHE_FILES = runpy.run_path(str(ROOT/'scripts/lib/dev-native.py'))['NATIVE_BUNDLES']
 FAKE = r'''#!/usr/bin/env python3
 import hashlib,json,os,pathlib,signal,subprocess,sys,time
 root=pathlib.Path(os.environ['FIXTURE_ROOT']); control=pathlib.Path(os.environ['CONTROL'])
@@ -81,6 +80,8 @@ class LauncherAcceptance(unittest.TestCase):
         self.git(self.seed, 'config', 'user.name', 'Fixture')
         shutil.copytree(ROOT/'scripts', self.seed/'scripts',
                         ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+        for pin in (ROOT/'assets/kits').glob('*.pin.json'):
+            copy = self.seed/'assets/kits'/pin.name; copy.parent.mkdir(parents=True, exist_ok=True); shutil.copy(pin, copy)
         (self.seed/'.gitignore').write_text('target/\n__pycache__/\n*.pyc\n')
         for name in INPUTS:
             path = self.seed/name; path.parent.mkdir(parents=True, exist_ok=True); path.write_text('initial\n')
@@ -200,9 +201,9 @@ class LauncherAcceptance(unittest.TestCase):
         self.wait(lambda: all(not self.alive(e['pid']) for e in self.events() if e['kind'] in ['host','worker']), 'smoke host cleanup')
 
     def test_missing_bundle_is_fetched_before_build(self):
-        (self.repo/RANGER_RELEASE).unlink()
-        fetch = self.repo/'scripts/fetch-bundles.sh'
-        fetch.write_text('#!/bin/sh\necho fixture > "$FIXTURE_ROOT/' + RANGER_RELEASE +
+        (self.repo/RANGER_PIN).unlink()
+        fetch = self.repo/'scripts/fetch-kits.sh'
+        fetch.write_text('#!/bin/sh\necho fixture > "$FIXTURE_ROOT/' + RANGER_PIN +
                          '"\ntouch "$CONTROL/fetched"\n')
         self.launch('--no-update', '--smoke')
         self.assertEqual(self.process.wait(timeout=8), 0, self.output.read_text())
@@ -212,7 +213,7 @@ class LauncherAcceptance(unittest.TestCase):
 
     def test_watch_inputs_add_delete_and_ignore_outputs(self):
         self.running('--no-update')
-        for index,name in enumerate(INPUTS+[RANGER_DIGESTS, 'web/assets/warden-icons/warden-1-512.png', 'crates/mmorpg-client/src/new.rs']):
+        for index,name in enumerate(INPUTS+[RANGER_PIN, 'web/assets/warden-icons/warden-1-512.png', 'crates/mmorpg-client/src/new.rs']):
             count=len(self.events('client')); self.edit(name,str(index))
             self.wait(lambda:len(self.events('client'))>count,'input must restart: '+name)
         path=self.repo/'crates/mmorpg-client/src/new.rs'; count=len(self.events('client')); path.unlink()

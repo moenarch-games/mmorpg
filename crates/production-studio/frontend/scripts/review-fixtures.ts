@@ -8,7 +8,7 @@
 //
 // `barrel` proxies match the game's authored proxy of `settlement.props.barrel`;
 // `barrel-mismatched` is deliberately wrong (too wide, too tall) so the review reports it. The
-// Ranger candidate is the fetched figure bundle (`scripts/fetch-bundles.sh`) with the clips the
+// Ranger candidate is the fetched figure bundle (`scripts/fetch-kits.sh`) with the clips the
 // game plays on it, LOD1 simplified to a quarter, three weapon sockets and joint-local capsules.
 
 import { createHash } from "node:crypto";

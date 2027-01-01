@@ -63,7 +63,7 @@ This file holds what applies to every task. Read the documents it links when you
 
 The aim is the requested behaviour, working (Atlas 7.1.5). These rules win over stricter ones in shared conventions, skills and old issues.
 
-1. Run `scripts/fetch-bundles.sh` once before you build a client.
+1. Run `scripts/fetch-kits.sh` once before you build a client.
 2. Before a push: `cargo fmt --all`, and `cargo check -p <crate>` for the crates you touched. For the browser, `(cd web && bun run build)`.
 3. Make one inexpensive check that the requested thing works. Then stop.
 4. A failing test, or the one you are working on, runs by name: `cargo test -p mmorpg-core --test zone interest::`. New tests go as a `mod` into a themed binary (`tests/{combat,world,zone,content}` in core, `tests/{client,presentation}` in the client), not into a new file at the top of `tests/`.

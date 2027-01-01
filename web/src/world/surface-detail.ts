@@ -25,7 +25,7 @@ export type KitSurfaceDetail = {
   entries: Record<string, Record<string, number>>;
 };
 
-/** Where `scripts/fetch-bundles.sh` puts the shared tiling detail maps (asset-tooling#1007). */
+/** Where `scripts/fetch-kits.sh` puts the shared tiling detail maps (asset-tooling#1007). */
 const BUNDLE = `${import.meta.env.BASE_URL}scenery/surface-detail/`;
 
 /** Each detail map, loaded once for every kit: its swatch entry's normal texture, repeating. */

@@ -472,11 +472,11 @@ release, uploading nothing, and its submission module composes the studio manife
 checks, clip libraries, reference model) and talks to the API. The script decides only what the
 game ships and binds it to the game:
 
-- **What the game ships**: every model entry of every bundle `scripts/bundles.json` fetches (the
-  placed kits, creatures, figures and items), read from the fetched `web/public/<dest>/manifest.json`
-  (or the live release's, for a release published file by file). Releases asset-tooling cannot
+- **What the game ships**: every model entry of every shared kit `assets/kits` pins (the
+  placed kits, figures and items), read from the manifest of the build `scripts/fetch-kits.sh`
+  fetched. Releases asset-tooling cannot
   review (effects, audio, terrain) are listed with its reason. A candidate whose source entry
-  differs from the fetched one is refused: run `scripts/fetch-bundles.sh` first.
+  differs from the fetched one is refused: run `scripts/fetch-kits.sh` once its pin has moved.
 - **The established revision**: `established: true`, `baseline`
   `<release>:<key>:<variant>@<sha256 of the shipped LOD0 entry>`, the game's geometry export as
   `geometry_export` and its revision as `game_revision` (`mmorpg@<commit>`), and, from

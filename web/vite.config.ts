@@ -1,5 +1,5 @@
 import { buildStarterClips } from "./scripts/starter-clips";
-import { cpSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig, searchForWorkspaceRoot, type Plugin } from "vite";
 import { logoSvg, splashHtml } from "./scripts/ui-logo";
@@ -38,6 +38,20 @@ for (const name of ["tony_mc_mapface.ktx2", "AgX-default_contrast.ktx2"]) {
   cpSync(new URL(`./node_modules/@moritzbrantner/three-lighting/src/luts/${name}`, import.meta.url), new URL(`./public/luts/${name}`, import.meta.url));
 }
 
+/**
+ * The built page leaves out what it never asks for: the tar and the notes `scripts/fetch-kits.sh` leaves beside each
+ * kit's unpacked files, and the pins among the committed kits (#2104). Together they would double its download folder.
+ */
+const sharedKits: Plugin = {
+  name: "mmorpg-shared-kits",
+  apply: "build",
+  writeBundle({ dir }) {
+    for (const name of readdirSync(dir!, { recursive: true, encoding: "utf8" })) {
+      if (/(?:\.tar(?:\.sha256)?|\.pin|\.pin\.json|\.sha256sums)$/.test(name)) { rmSync(`${dir}/${name}`); }
+    }
+  },
+};
+
 const certificate = process.env.MMORPG_DEV_WEB_HTTPS_CERT;
 const privateKey = process.env.MMORPG_DEV_WEB_HTTPS_KEY;
 if (Boolean(certificate) !== Boolean(privateKey)) {
@@ -49,7 +63,7 @@ export default defineConfig({
   // The zone simulation's size, for its download progress (src/wasm.ts): it is built before Vite starts.
   define: { "import.meta.env.WASM_BYTES": String(statSync(new URL("./src/generated/mmorpg-wasm/mmorpg_wasm_bg.wasm", import.meta.url), { throwIfNoEntry: false })?.size ?? 0) },
   // The tuning loop (#1591): dev server only.
-  plugins: [sharedInterface, contentReload(contentRoot), {
+  plugins: [sharedInterface, sharedKits, contentReload(contentRoot), {
     name: "humanoid-starter-clips",
     buildStart: () => buildStarterClips(fileURLToPath(new URL("./public/characters/", import.meta.url))),
   }],

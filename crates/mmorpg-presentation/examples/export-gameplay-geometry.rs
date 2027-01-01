@@ -165,6 +165,18 @@ struct Bundle {
     files: Vec<Value>,
 }
 
+/// The build of the kit in `directory` that its pin names, `<release>-v<N>`: a figure, the garment
+/// library and the equipment are fetched into the release's name with dots.
+fn release(directory: &str) -> Option<String> {
+    let pin = format!("assets/kits/{}.pin.json", directory.replace('.', "-"));
+    let pin: Value = serde_json::from_slice(&std::fs::read(workspace().join(pin)).ok()?).ok()?;
+    let url = pin
+        .get("tarUrl")
+        .or_else(|| pin.get("filesUrl"))?
+        .as_str()?;
+    url.rsplit('/').nth(1).map(str::to_owned)
+}
+
 /// The figure's fetched bundle, or why it is missing.
 fn bundle(options: &Options, figure: Figure) -> Result<Bundle, String> {
     let character = figure.character();
@@ -175,18 +187,18 @@ fn bundle(options: &Options, figure: Figure) -> Result<Bundle, String> {
             .map(|bytes| (name, bytes))
             .map_err(|error| format!("{}: {error}", dir.join(suffix).display()))
     };
-    let digests = std::fs::read_to_string(dir.join("DIGESTS")).unwrap_or_default();
+    let digests = std::fs::read_to_string(dir.join(".sha256sums")).unwrap_or_default();
     let mut files = Vec::new();
     let mut parsed = |suffix: &str| -> Result<Value, String> {
         let (name, bytes) = read(suffix)?;
         let sha256 = sha256_hex(&bytes);
         let published = digests
             .lines()
-            .filter_map(|line| line.split_once(' '))
-            .find(|(file, _)| *file == name)
-            .map(|(_, digest)| digest.trim().to_owned());
+            .filter_map(|line| line.split_once("  "))
+            .find(|(_, file)| *file == name)
+            .map(|(digest, _)| digest.to_owned());
         if published.as_deref().is_some_and(|digest| digest != sha256) {
-            return Err(format!("{name}'s bytes do not match the bundle's DIGESTS"));
+            return Err(format!("{name}'s bytes do not match the kit's .sha256sums"));
         }
         files.push(json!({
             "path": format!("{character}/{name}"),
@@ -199,9 +211,7 @@ fn bundle(options: &Options, figure: Figure) -> Result<Bundle, String> {
     let clips = parsed("humanoid-clips.json")?;
     Ok(Bundle {
         dir: character.to_owned(),
-        release: std::fs::read_to_string(dir.join("RELEASE"))
-            .ok()
-            .map(|release| release.trim().to_owned()),
+        release: release(character),
         sockets,
         clips,
         files,
@@ -671,7 +681,7 @@ pub fn export(options: &Options) -> Result<Value, String> {
             missing.push(json!({
                 "layer": "presentation",
                 "what": "the figure's clips, clip times, blend layers and socket frames",
-                "why": format!("its bundle is not fetched (scripts/fetch-bundles.sh): {error}"),
+                "why": format!("its bundle is not fetched (scripts/fetch-kits.sh): {error}"),
             }));
             None
         }
@@ -1023,7 +1033,7 @@ pub fn export(options: &Options) -> Result<Value, String> {
                 "every winding strike's apex is the body's feet",
                 "the strike resolved at its pending contact tick",
                 "the drawn feet stay within 1.1 cm of the simulated feet",
-                "bundle descriptors are metres, right-handed +Y up, facing +Z, with unit socket rotations, and match the bundle's DIGESTS",
+                "bundle descriptors are metres, right-handed +Y up, facing +Z, with unit socket rotations, and match the kit's .sha256sums",
                 "the stage holds the exported prop mesh",
             ],
             "pressedTick": pressed,
@@ -1137,7 +1147,7 @@ mod tests {
         }
         assert!(
             std::env::var("MMORPG_ALLOW_MISSING_BUNDLES").as_deref() == Ok("1"),
-            "{} is missing: run scripts/fetch-bundles.sh, or set \
+            "{} is missing: run scripts/fetch-kits.sh, or set \
              MMORPG_ALLOW_MISSING_BUNDLES=1 to skip the checks that need it",
             dir.display()
         );

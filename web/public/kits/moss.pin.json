@@ -1,0 +1,6 @@
+{
+  "release": "moss",
+  "tarUrl": "https://github.com/moenarch-games/kit-nature/releases/download/moss-v1/moss.kit.tar",
+  "tarSha256": "42901220e66bcef72e1f53a26cfc8c68ec6df4ea634bb50c853f9042346e1881",
+  "into": "web/public/scenery/moss.kit"
+}

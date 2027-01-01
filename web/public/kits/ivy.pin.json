@@ -1,0 +1,6 @@
+{
+  "release": "ivy",
+  "tarUrl": "https://github.com/moenarch-games/kit-nature/releases/download/ivy-v1/ivy.kit.tar",
+  "tarSha256": "3c0f75d9958d55b47c8a4bdba09d78ba829ea92b69abe2e8b4eda993b9827083",
+  "into": "web/public/scenery/ivy.kit"
+}

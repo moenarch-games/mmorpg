@@ -5,7 +5,7 @@ import {
   bundleEntry, descriptorFrame, entryFile, EQUIPMENT, equipmentModel, gripped, type EquipmentModel,
 } from "../../src/world/units/equipment-models";
 
-// The fetched `humanoid-equipment` release (`scripts/fetch-bundles.sh`) read from `web/public/` for a bun test, through
+// The fetched `humanoid-equipment` release (`scripts/fetch-kits.sh`) read from `web/public/` for a bun test, through
 // the page's own reading of its index, descriptors, grips and bounds (equipment-models.ts): only the fetching differs.
 // A model's textures are left out (bun has no KTX2 transcoder); its geometry, frames and materials' colours are whole.
 
@@ -24,7 +24,7 @@ export function fetchedEquipmentIndex(): unknown | null {
       console.info(`SKIPPED: web/public/characters/${EQUIPMENT} is not fetched (MMORPG_ALLOW_MISSING_BUNDLES=1)`);
       return null;
     }
-    throw new Error(`web/public/characters/${EQUIPMENT} is missing: run scripts/fetch-bundles.sh, or set MMORPG_ALLOW_MISSING_BUNDLES=1 to skip`);
+    throw new Error(`web/public/characters/${EQUIPMENT} is missing: run scripts/fetch-kits.sh, or set MMORPG_ALLOW_MISSING_BUNDLES=1 to skip`);
   }
   return JSON.parse(readFileSync(index, "utf8"));
 }
