@@ -488,7 +488,7 @@ fn entry(figure: Figure, key: &str, variant: &str) -> &'static Model {
         let bytes = bytes.as_slice();
         let model = if is_figure(figure, key) {
             Model::parse_with_clips(
-                bytes,
+                bytes.into(),
                 Kind::Ranger.clips().idle,
                 Some(clips(figure)),
                 super::Maps::Baked,

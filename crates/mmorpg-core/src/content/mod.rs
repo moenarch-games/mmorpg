@@ -108,8 +108,20 @@ impl ZoneDefinition {
 
     /// Replaces the flat ground with authored terrain (#159). The spawn grid must stay flat: its
     /// slots stand on y = 0.
-    pub fn with_terrain(mut self, terrain: Terrain) -> Result<Self, ZoneError> {
+    pub fn with_terrain(self, terrain: Terrain) -> Result<Self, ZoneError> {
         terrain.validate()?;
+        self.on_valid(terrain)
+    }
+
+    /// [`Self::with_terrain`] with the ground of `other`, which was validated there.
+    pub fn with_terrain_of(self, other: &Self) -> Result<Self, ZoneError> {
+        match other.terrain.clone() {
+            Some(terrain) => self.on_valid(terrain),
+            None => Ok(self),
+        }
+    }
+
+    fn on_valid(mut self, terrain: Terrain) -> Result<Self, ZoneError> {
         let grid = self.spawn_grid;
         let flat = (0..crate::MAX_PLAYERS_PER_ZONE).all(|slot| {
             u16::try_from(slot)

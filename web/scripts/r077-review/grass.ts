@@ -40,6 +40,7 @@ export function grassSource({ field, species }: GrassPayload, distance: () => nu
     };
   });
   const scale = field.patchScale;
+  let listed = 0;
   return {
     species: species.map(entry => ({ ...entry, height: [entry.height[0] * scale, entry.height[1] * scale],
       width: entry.width * scale, clumpSize: entry.clumpSize * scale })),
@@ -51,8 +52,10 @@ export function grassSource({ field, species }: GrassPayload, distance: () => nu
         const dz = Math.max(0, tile.z - z, z - tile.z - tile.size);
         if (dx * dx + dz * dz <= range * range) { resident.push(index); }
       });
+      listed = resident.length;
       return resident;
     },
+    resident: () => listed,
     frame: index => tiles[index]!.frame,
     heights: index => tiles[index]!.heights,
     coverage: index => tiles[index]!.coverage,

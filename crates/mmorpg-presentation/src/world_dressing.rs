@@ -17,7 +17,7 @@
 //! shared by their composition; this does not generate or mutate collision.
 //! While that kit is not drawn the collider's own surface is the visible stand-in
 //! ([`stand_in`]).
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::{LazyLock, OnceLock};
 
 use mmorpg_core::UNITS_PER_METRE;
@@ -526,7 +526,8 @@ pub fn parse(sources: &[&str]) -> Result<Vec<Placed>, String> {
         }
         placements.extend(dressing.placements);
     }
-    let mut ids = BTreeSet::new();
+    // Hashed, not ordered: thousands of long names with long common beginnings (#1919).
+    let mut ids = HashSet::with_capacity(placements.len());
     // The placements sharing a collider collide as one mesh (a fence's modules, #683): they
     // climb one way.
     let mut grips = BTreeMap::new();

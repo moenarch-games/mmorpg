@@ -291,19 +291,19 @@ pub(crate) fn files() -> Vec<File> {
     files
 }
 
-/// The kit of `weapon`, with a shield or not, with `class`'s slots or none, and each of its
-/// moves' catalogue ability.
+/// `unclassed`, the kit of `arms` with a shield or not, with `class`'s slots or none, and each of
+/// its moves' catalogue ability.
 fn compile_kit(
     rules: &sim_fight::Rules,
     catalog: &crate::ability::AbilityCatalog,
     arms: FightWeapon,
-    shield: bool,
+    unclassed: &sim_fight::Kit,
     class: Option<PlayerClass>,
 ) -> Result<FightKit, String> {
     let weapon = arms.name();
     let kit = match class {
-        Some(class) => rules.kit(weapon, class.name(), shield)?,
-        None => rules.unclassed_kit(weapon, shield)?,
+        Some(class) => rules.class_kit(unclassed, class.name())?,
+        None => unclassed.clone(),
     };
     let who = class.map_or("no class", PlayerClass::name);
     let mut abilities = Vec::new();
@@ -340,7 +340,7 @@ fn compile_kit(
         kit,
         arms: FightArms {
             weapon: Some(arms),
-            shield,
+            shield: unclassed.weapon.gear.shield,
         },
         class,
         abilities,
@@ -381,6 +381,7 @@ pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
     let mut kits = Vec::with_capacity(WEAPONS.len());
     for weapon in FightWeapon::all() {
         let per_class = |shield: bool| {
+            let unclassed = rules.unclassed_kit(weapon.name(), shield).map_err(named)?;
             core::iter::once(None)
                 .chain(
                     classed
@@ -389,7 +390,7 @@ pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
                         .filter(|_| weapon != fists)
                         .map(Some),
                 )
-                .map(|class| compile_kit(&rules, &catalog, weapon, shield, class))
+                .map(|class| compile_kit(&rules, &catalog, weapon, &unclassed, class))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(named)
         };

@@ -9,8 +9,10 @@ import { QUALITY_PRESETS, type GraphicsQuality, type WorldDetail } from "../sett
 export type GrassSource = {
   /** Greyhaven's species, in coverage order (`grassSpecies`). */
   readonly species: readonly Partial<GrassSpeciesParams>[];
-  /** Advances the tiles for the eye (metres): the resident tiles that grow grass, ascending. */
-  update(x: number, y: number, z: number): ArrayLike<number>;
+  /** Advances the tiles for the eye (metres), building at most `most` (by default all missing): the resident tiles that grow grass, ascending. */
+  update(x: number, y: number, z: number, most?: number): ArrayLike<number>;
+  /** Tiles resident after the last update, those that grow no grass included. */
+  resident(): number;
   /** A listed tile's `[x0, z0, size, samples]`. */
   frame(index: number): ArrayLike<number>;
   /** A listed tile's heights (world y), rows along +z. */
@@ -28,8 +30,9 @@ const BUDGET_MS: Readonly<Record<GraphicsQuality, number>> = { low: 1.5, medium:
 
 /** What the field did last frame, for the page's frame profile and the work contract. */
 export type GrassObservation = GrassWork & {
-  /** Tiles the field holds, and those it added and removed last frame. */
+  /** Tiles the field holds, those resident in its source, and those it added and removed last frame. */
   tiles: number;
+  resident: number;
   added: number;
   removed: number;
 };
@@ -68,10 +71,10 @@ export class Grass {
     this.field.budgetMs = BUDGET_MS[view];
   }
 
-  /** This frame's grass for `camera` (its matrices current) drawing `height` pixels high. */
-  update(camera: THREE.Camera, height: number): void {
+  /** This frame's grass for `camera` (its matrices current) drawing `height` pixels high, building at most `most` tiles. */
+  update(camera: THREE.Camera, height: number, most?: number): void {
     const eye = camera.getWorldPosition(EYE);
-    const listed = this.#source.update(eye.x, eye.y, eye.z);
+    const listed = this.#source.update(eye.x, eye.y, eye.z, most);
     this.#added = 0;
     this.#removed = 0;
     const keep = new Set<number>();
@@ -96,7 +99,7 @@ export class Grass {
   }
 
   observe(): GrassObservation {
-    return { ...this.field.work, tiles: this.#tiles.size, added: this.#added, removed: this.#removed };
+    return { ...this.field.work, tiles: this.#tiles.size, resident: this.#source.resident(), added: this.#added, removed: this.#removed };
   }
 
   dispose(): void {

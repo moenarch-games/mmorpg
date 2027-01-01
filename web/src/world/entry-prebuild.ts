@@ -74,9 +74,12 @@ export type PrebuildWork = {
 
 /**
  * A compose settles within this many rounds, even if something still streams in (the first frames keep streaming); the
- * first ones fill the static groups, the ground (`PREPARE_STEP_MS` of near tiles a round) and the grass in turn (#1919).
+ * first ones fill the static groups, the ground (`PREPARE_STEP_MS` of near tiles a round) and the grass
+ * ({@link GRASS_TILES_PER_ROUND}) in turn (#1919).
  */
-export const MAX_COMPOSE_ROUNDS = 14;
+export const MAX_COMPOSE_ROUNDS = 24;
+/** Grass tiles a compose round builds: 5–10 ms each, and as long again to hand to the field. */
+export const GRASS_TILES_PER_ROUND = 2;
 /** An entry's view is prepared again when its roots change (art arriving), at most this often. */
 export const MAX_PREPARES_PER_ENTRY = 4;
 

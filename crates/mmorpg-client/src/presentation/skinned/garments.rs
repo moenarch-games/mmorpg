@@ -161,8 +161,25 @@ fn unpacked(figure: Figure, path: &'static str) -> Vec<u8> {
     ahead.unwrap_or_else(|| bundle_glb(path, body_files(figure)))
 }
 
-/// Unpacks `figure`'s files for [`body`]'s parse; whether the parse may follow in this frame. A
-/// page makes a body over several frames, since all of it blocks one for too long (#1919).
+/// What [`body`]'s parse reads besides the body's own files: its clips, cloth chain poses and the
+/// motions a first figure asks for with it, each parsed once.
+const SHARED: [fn(Figure); 3] = [
+    |figure| {
+        super::residents::clips(figure);
+    },
+    |figure| {
+        super::residents::secondary(figure);
+    },
+    |_| {
+        if super::figure_ready(Figure::Male) {
+            super::ranger_motions();
+        }
+    },
+];
+
+/// Unpacks `figure`'s files and reads what is [`SHARED`] for [`body`]'s parse; whether the parse
+/// may follow in this frame. A page makes a body over several frames, since all of it blocks one
+/// for too long (#1919).
 fn unpack_ahead(figure: Figure) -> bool {
     for path in [bundle(figure).body, bundle(figure).lods] {
         let ahead = path.is_empty()
@@ -181,6 +198,17 @@ fn unpack_ahead(figure: Figure) -> bool {
             .lock()
             .expect("the unpacked files are not poisoned")
             .insert(path, glb);
+    }
+    static READ: [[OnceLock<()>; SHARED.len()]; 2] =
+        [const { [const { OnceLock::new() }; SHARED.len()] }; 2];
+    for (read, shared) in READ[figure as usize].iter().zip(SHARED) {
+        if read.get().is_some() {
+            continue;
+        }
+        if crate::bundled::put_off() {
+            return false;
+        }
+        read.get_or_init(|| shared(figure));
     }
     !crate::bundled::put_off()
 }
@@ -215,7 +243,7 @@ fn body(figure: Figure) -> Option<&'static Model> {
                 ),
             };
             let mut body = Model::parse_with_clips(
-                &unpacked(figure, bundle.body),
+                unpacked(figure, bundle.body).into(),
                 Kind::Ranger.clips().idle,
                 Some(clips),
                 super::Maps::Baked,
@@ -413,7 +441,7 @@ fn decode(key: &str, variant: &str) -> Option<Garment> {
     // Its levels of detail (asset-tooling #995, #1735), when the kit publishes them.
     let levels =
         kit_glb(key, &format!("{variant}.lods")).and_then(|bytes| LevelIndices::parse(&bytes));
-    let (document, buffers, _) = super::import_glb(&bytes).ok()?;
+    let (document, buffers, _) = super::import_glb(bytes).ok()?;
     let mut garment = Garment {
         scene: SourceScene::default(),
         joints: Vec::new(),
@@ -538,7 +566,7 @@ fn layers(library: &Library, family: &str) -> Layers {
         .expect("the garment textures are not poisoned")
         .entry(family.to_owned())
         .or_insert_with(|| {
-            let decoded = bytes.and_then(|bytes| super::import_glb(&bytes).ok());
+            let decoded = bytes.and_then(|bytes| super::import_glb(bytes).ok());
             let textures: Vec<Option<DrawTexture>> = found
                 .textures
                 .iter()

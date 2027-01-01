@@ -1012,3 +1012,10 @@ The world-build worker ends 20 s after the world's first frame, no longer as the
 whatever the page did at that moment: one trace shows the join's first task waiting 115 of its 154 ms while the worker
 shut down. Its memory stays in use that much longer. A figure's meshes are merged with plain arithmetic over flat arrays,
 without three's vectors or an array a vertex; the merged buffers are the same, bit for bit.
+
+Work the page did more than once, or in one piece, is gone from the remaining long tasks. The fight rules measure a
+weapon's own moves once for each weapon with and without a shield, no longer twice more for every class
+(`Rules::class_kit`). A seeded content base validates the terrain once instead of three times
+(`ZoneDefinition::with_terrain_of`). A figure's GLB becomes its binary buffer where it is instead of being copied, and its
+clips, cloth chain poses and motions are read in frames of their own. A prebuild compose round ends once one kind of
+scenery streamed in, and builds at most two grass tiles (`GRASS_TILES_PER_ROUND`).
