@@ -915,3 +915,10 @@ Drawn, its four programs linked inside that first frame, 215 ms of waiting in a 
 (WebGL 2, GPU compositing, load 2–3): longest task from a reload to the prepared picker 213–231 ms before (median 224),
 139–146 ms after but for one reload's 247 (median 143); the character shows after 1834–2280 ms before (median 2020) and
 1622–1946 ms after (median 1834).
+
+The page builds Greyhaven's base scenery in three tasks instead of one (`SceneryBuild`: the base zone's content, its ground
+and dressing, its scatter), and loads the fight rules the content is validated against in a task before the catalog
+(`loadFightRules`). The scenery stays the one the plain composition gives (a test compares them). Fourteen reloads of
+each page in turn, seven with either page first (WebGL 2, GPU compositing, load 2–3): longest task from a reload to the
+prepared picker 138–157 ms before (median 142), 108–119 ms after (median 111); three to five over 100 ms before, one to
+four after (medians 4 and 2). The world build starts only once the character shows, so that time does not change.
