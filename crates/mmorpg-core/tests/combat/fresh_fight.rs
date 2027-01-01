@@ -486,6 +486,146 @@ fn connected_placement_matches_the_zone_for_leaps_and_blasts() {
     }
 }
 
+/// The ring of `fighter`'s third slot along `aim`: its ground point and radius.
+fn ring(fighter: &Fighter, aim: FightAim) -> ([i32; 3], i32) {
+    fighter
+        .zone
+        .fight_aim_preview(1, FightInput::Place(2), aim)
+        .and_then(|preview| preview.ground)
+        .expect("a placed slot")
+}
+
+/// The first creature's middle, and the look from the fighter's launch point to `above` it.
+fn look_at_enemy(fighter: &Fighter, above: f32) -> ([i32; 3], FightAim) {
+    let state = fighter.zone.snapshot().unwrap();
+    let (at, mut from) = (state.creatures[0].position, state.players[0].position);
+    from[1] += mmorpg_core::LAUNCH_HEIGHT_UNITS;
+    let to = [at[0] - from[0], at[1] + above - from[1], at[2] - from[2]];
+    #[allow(clippy::cast_possible_truncation)]
+    let middle = at.map(|axis| axis.round() as i32);
+    (middle, FightAim::from_direction(to).expect("a direction"))
+}
+
+/// A connected client's ring along `aim`, from `fighter`'s latest snapshot.
+fn connected_ring(fighter: &Fighter, aim: FightAim) -> ([i32; 3], i32) {
+    let snapshot = fighter.zone.snapshot_for_player(1).unwrap();
+    let content = Arc::clone(fighter.zone.content());
+    let mut predictor = mmorpg_core::MovementPredictor::new(sandbox::ZONE_ID, content).unwrap();
+    let own = &snapshot.entities[0];
+    let footing = snapshot.viewer.footing;
+    predictor
+        .reset(
+            snapshot.tick,
+            own.position,
+            snapshot.viewer.velocity,
+            own.facing,
+            footing,
+        )
+        .unwrap();
+    predictor.observe_placement(&snapshot);
+    let (point, radius, _) = predictor.placement_preview(aim).expect("a held ring");
+    (point, radius)
+}
+
+#[test]
+fn a_placed_spell_aimed_at_an_enemy_lands_on_the_ground_under_it() {
+    let arcanist = PlayerClass::Arcanist.code();
+    for class in [arcanist, RANGER] {
+        // Each enemy with the highest point of its body the look may rest on, from its middle.
+        for (name, top) in [
+            ("Redbrand Bandit", 80.0),
+            ("Timber Wolf", 30.0),
+            ("Grain Rat", 10.0),
+            ("Cave Bat", 10.0),
+        ] {
+            for distance in [300, 480, 1000, 2000] {
+                for above in [-top, 0.0, top] {
+                    let mut fighter = Fighter::new(fresh(name, 1, distance), class);
+                    fighter.fight(FightInput::Place(2));
+                    fighter.tick();
+                    let (enemy, aim) = look_at_enemy(&fighter, above);
+                    let case = format!("class {class}, {name} at {distance} cm, {above} above");
+                    let (point, radius) = ring(&fighter, aim);
+                    assert_eq!([point[0], point[2]], [enemy[0], enemy[2]], "{case}");
+                    assert!(point[1].abs() <= 1, "{case}: {point:?}");
+                    assert_eq!(connected_ring(&fighter, aim), (point, radius), "{case}");
+                    fighter.fight_along(FightInput::Ability(2), aim);
+                    for _ in 0..240 {
+                        fighter.tick();
+                        if !fighter.blows(ENEMY).is_empty() {
+                            break;
+                        }
+                    }
+                    assert!(!fighter.blows(ENEMY).is_empty(), "{case}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_placed_spell_aimed_past_an_enemy_lands_as_if_it_were_not_there() {
+    let arcanist = PlayerClass::Arcanist.code();
+    for class in [arcanist, RANGER, WARDEN] {
+        let empty = Fighter::new(sandbox::content_with(&[], true).unwrap(), class);
+        let fighter = Fighter::new(fresh("Redbrand Bandit", 1, 800), class);
+        let (_, at_it) = look_at_enemy(&fighter, 0.0);
+        let turned = |degrees: i32| FightAim {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            yaw: at_it.yaw.wrapping_add((degrees * 65_536 / 360) as u16),
+            ..at_it
+        };
+        // Beside it, over its head, and on the ground before it.
+        let over = look_at_enemy(&fighter, 110.0).1;
+        let before = FightAim {
+            pitch: at_it.pitch - 3000,
+            ..at_it
+        };
+        for aim in [turned(5), turned(-5), over, before] {
+            assert_eq!(ring(&fighter, aim), ring(&empty, aim), "{class} {aim:?}");
+        }
+        // A leap goes where it is pointed, whoever stands on the way.
+        if class == WARDEN {
+            assert_eq!(ring(&fighter, at_it), ring(&empty, at_it));
+        }
+    }
+
+    // Out of reach, nobody draws the ring, and the limit holds.
+    let empty = Fighter::new(sandbox::content_with(&[], true).unwrap(), arcanist);
+    let far = Fighter::new(fresh("Redbrand Bandit", 1, 2600), arcanist);
+    let (_, aim) = look_at_enemy(&far, 0.0);
+    assert_eq!(ring(&far, aim), ring(&empty, aim));
+
+    // Nor does a corpse.
+    let mut fighter = Fighter::new(fresh("Redbrand Bandit", 1, 800), arcanist);
+    let mut state = fighter.zone.snapshot().unwrap();
+    state.creatures[0].health = 1;
+    fighter.zone =
+        ZoneSimulation::from_snapshot(state, Arc::clone(fighter.zone.content())).unwrap();
+    let (_, aim) = look_at_enemy(&fighter, 0.0);
+    fighter.fight_along(FightInput::Ability(2), aim);
+    fighter.ticks(90);
+    assert_eq!(fighter.zone.snapshot().unwrap().creatures[0].health, 0);
+    let (corpse, aim) = look_at_enemy(&fighter, 0.0);
+    assert_eq!(ring(&fighter, aim), ring(&empty, aim));
+    assert_ne!(ring(&fighter, aim).0[2], corpse[2]);
+}
+
+#[test]
+fn fire_blast_aimed_at_an_enemy_bursts_on_it() {
+    for (name, distance) in [
+        ("Redbrand Bandit", 480),
+        ("Timber Wolf", 1000),
+        ("Cave Bat", 800),
+    ] {
+        let mut fighter = Fighter::new(fresh(name, 1, distance), PlayerClass::Arcanist.code());
+        let (_, aim) = look_at_enemy(&fighter, 0.0);
+        fighter.fight_along(FightInput::Ability(1), aim);
+        fighter.ticks(60);
+        assert!(!fighter.blows(ENEMY).is_empty(), "{name}");
+    }
+}
+
 #[test]
 fn the_bows_magnet_helps_against_creatures_but_never_bends_to_a_player() {
     // At 16 m a 4 degree miss lies inside the bow's cone and outside the exact ray.

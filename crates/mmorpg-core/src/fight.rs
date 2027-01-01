@@ -484,10 +484,33 @@ impl crate::ZoneSnapshot {
         })
     }
 
-    /// Reach and effect radius of the currently held placement, in zone units.
-    pub(crate) fn held_placement(&self) -> Option<(i32, i32)> {
+    /// The currently held placement and, unless it is a leap's, the enemies it may land at.
+    pub(crate) fn held_placement(&self, content: &crate::ZoneContent) -> Option<HeldPlacement> {
         let (kit, ability) = self.held()?;
-        Some(placement(kit, ability))
+        let (reach, radius) = placement(kit, ability);
+        let enemies = if lands_at_enemies(ability) {
+            self.entities
+                .iter()
+                .filter(|entity| entity.flags.attackable)
+                .filter_map(|entity| {
+                    let half = match entity.kind {
+                        crate::EntityKind::Player => crate::PLAYER_HALF_EXTENTS_UNITS,
+                        _ => {
+                            let template = crate::CreatureTemplateId::new(entity.appearance);
+                            content.creature_template(template)?.half_extents
+                        }
+                    };
+                    Some(Standing::new(entity.position, half))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Some(HeldPlacement {
+            reach,
+            radius,
+            enemies,
+        })
     }
 
     /// The placed ability whose ring the viewer holds.
@@ -808,6 +831,53 @@ struct Cast {
     spread: i32,
 }
 
+/// A placement ring the viewer holds, in zone units.
+pub(crate) struct HeldPlacement {
+    pub reach: i32,
+    pub radius: i32,
+    pub enemies: Vec<Standing>,
+}
+
+/// An enemy's body as a placed spell's aim line meets it: upright and round, of the size its
+/// template gives it. The zone and a client's snapshot know the same numbers (units).
+#[derive(Clone, Copy)]
+pub(crate) struct Standing {
+    middle: [f32; 3],
+    wide: f32,
+    tall: f32,
+}
+
+impl Standing {
+    #[allow(clippy::cast_precision_loss)]
+    fn new(middle: [i32; 3], half: [i32; 3]) -> Self {
+        Self {
+            middle: middle.map(|axis| axis as f32),
+            wide: half[0].max(half[2]) as f32,
+            tall: half[1] as f32,
+        }
+    }
+
+    /// How far along `direction` the line from `from` enters this body, within `limit`.
+    fn met(&self, from: [f32; 3], direction: [f32; 3], limit: f32) -> Option<f32> {
+        let to = sub(self.middle, from);
+        let level = direction[0] * direction[0] + direction[2] * direction[2];
+        if level < 1e-6 {
+            return None;
+        }
+        let nearest = (to[0] * direction[0] + to[2] * direction[2]) / level;
+        let beside = to[0] * to[0] + to[2] * to[2] - nearest * nearest * level;
+        let room = self.wide * self.wide - beside;
+        if room < 0.0 {
+            return None;
+        }
+        let half = libm::sqrtf(room / level);
+        let (enter, leave) = ((nearest - half).max(0.0), (nearest + half).min(limit));
+        let (first, last) = (enter * direction[1] - to[1], leave * direction[1] - to[1]);
+        (enter <= leave && first.min(last) <= self.tall && first.max(last) >= -self.tall)
+            .then_some(enter)
+    }
+}
+
 fn ray_depth(from: [f32; 3], direction: [f32; 3], at: [f32; 3], limit: f32) -> Option<f32> {
     let delta = sub(at, from);
     let ahead = dot(delta, direction);
@@ -1123,11 +1193,12 @@ impl ZoneSimulation {
             })
             .and_then(crate::ability_by_id);
         let reach = ability.map_or_else(|| weapon_range(kit), |one| placement(kit, one).0);
+        let at_enemies = ability.is_some_and(lands_at_enemies);
         let ok = !ability.is_some_and(|one| matches!(one.effect, AbilityEffect::Leap { .. }))
             || (self.can_be_force_moved(source) && self.leap_can_start(player_id).unwrap_or(false));
         match self.launch_point(source) {
             Ok(from) => Ground {
-                point: self.fight_ground(player_id, from, aim, reach).0,
+                point: self.fight_placed(player_id, from, aim, reach, at_enemies).0,
                 ok,
             },
             Err(_) => Ground {
@@ -1790,7 +1861,7 @@ impl ZoneSimulation {
                     return Ok(Some(ErrorCode::NoLanding));
                 }
                 let to = cast.ground.unwrap_or_else(|| {
-                    self.fight_ground(player_id, launch, aim, distance.min(weapon))
+                    self.fight_placed(player_id, launch, aim, distance.min(weapon), false)
                         .0
                 });
                 #[allow(clippy::cast_possible_truncation)]
@@ -2053,21 +2124,55 @@ impl ZoneSimulation {
         }
     }
 
-    /// The ground a placed move lands on: where the aim line from `from` first meets something
-    /// solid within `range`, else the ground below the line's end.
+    /// [`Self::fight_ground`] among the zone's own units: the enemies `player_id` may attack when
+    /// the move lands at them.
+    fn fight_placed(
+        &self,
+        player_id: PlayerId,
+        from: [f32; 3],
+        aim: FightAim,
+        range: i32,
+        at_enemies: bool,
+    ) -> ([f32; 3], u8) {
+        let mut enemies = Vec::new();
+        if at_enemies {
+            let [x, _, z] = crate::physics::to_units(from);
+            for unit in self.interest.near(x, z, range) {
+                if !self.attackable_by_player(player_id, unit) {
+                    continue;
+                }
+                let half = match unit {
+                    EntityRef::Creature(id) => Self::creature_content(&self.content, id)
+                        .ok()
+                        .map(|(_, template)| template.half_extents),
+                    _ => Some(crate::PLAYER_HALF_EXTENTS_UNITS),
+                };
+                if let (Some(half), Some(body)) = (half, self.world.body(body_id(unit))) {
+                    let at = body.position();
+                    enemies.push(Standing::new([at.x, at.y, at.z], half));
+                }
+            }
+        }
+        self.fight_ground(player_id, from, aim, range, &enemies)
+    }
+
+    /// The ground a placed move lands on: under the first of `enemies` whose body the aim line
+    /// from `from` meets within `range`, else where that line first meets something solid, else
+    /// the ground below its end. Something solid before the enemy still stops it there.
     pub(crate) fn fight_ground(
         &self,
         player_id: PlayerId,
         from: [f32; 3],
         aim: FightAim,
         range: i32,
+        enemies: &[Standing],
     ) -> ([f32; 3], u8) {
         let owner = EntityRef::Player(player_id);
         let direction = aim.direction();
         // The reach is measured along the ground, so a level aim still lands `range` away.
         let level = libm::hypotf(direction[0], direction[2]).max(0.05);
         #[allow(clippy::cast_precision_loss)]
-        let reach = range as f32 / level;
+        let (range, reach) = (range as f32, range as f32 / level);
         let solid = |from: [f32; 3], segment: [f32; 3]| {
             self.world.cast_ray(from, segment, |body| {
                 entity_of(body).is_none() && self.projectile_meets(owner, body)
@@ -2078,10 +2183,21 @@ impl ZoneSimulation {
             direction[1] * reach,
             direction[2] * reach,
         ];
-        if let Some(hit) = solid(from, segment) {
-            return (along(from, direction, hit.fraction * reach), 1);
-        }
-        let end = along(from, direction, reach);
+        let cover = solid(from, segment).map(|hit| hit.fraction * reach);
+        let limit = cover.unwrap_or(reach);
+        let enemy = enemies
+            .iter()
+            .filter(|enemy| {
+                let to = sub(enemy.middle, from);
+                libm::hypotf(to[0], to[2]) <= range
+            })
+            .filter_map(|enemy| Some((enemy.met(from, direction, limit)?, enemy.middle)))
+            .min_by(|(one, _), (other, _)| one.total_cmp(other));
+        let end = match (enemy, cover) {
+            (Some((_, middle)), _) => middle,
+            (None, Some(depth)) => return (along(from, direction, depth), 1),
+            (None, None) => along(from, direction, reach),
+        };
         let point = match solid(end, [0.0, -GROUND_PROBE_UNITS, 0.0]) {
             Some(hit) => [end[0], end[1] - hit.fraction * GROUND_PROBE_UNITS, end[2]],
             None => end,
@@ -2363,7 +2479,9 @@ impl ZoneSimulation {
         let from = self.launch_point(source).ok()?;
         if placed {
             let (reach, radius) = placement(kit, ability);
-            let ground = self.fight_ground(player_id, from, aim, reach).0;
+            let ground = self
+                .fight_placed(player_id, from, aim, reach, lands_at_enemies(ability))
+                .0;
             return Some(FightAimPreview {
                 unit: None,
                 ground: Some((crate::physics::to_units(ground), radius)),
@@ -2391,6 +2509,12 @@ fn placement(kit: &FightKit, ability: &Ability) -> (i32, i32) {
         AbilityEffect::Blast { radius, .. } => (reach, radius),
         _ => (reach, 0),
     }
+}
+
+/// Whether a placed `ability` aimed at an enemy lands at that enemy. A leap does not: it carries
+/// the fighter to the ground it points at, also over an enemy's head.
+fn lands_at_enemies(ability: &Ability) -> bool {
+    !matches!(ability.effect, AbilityEffect::Leap { .. })
 }
 
 /// How far a kit's shots fly and its aim reaches, in units.
