@@ -30,6 +30,7 @@ const MODULE: GpuModule = {
   provideBundleFile: () => undefined,
   sceneryTexturePaths: () => [],
   provideBundleTexture: () => undefined,
+  provideUnitTexture: () => undefined,
   bundleFilesWanted: () => false,
   wantedBundleFiles: () => [],
   bundleFileUnavailable: () => undefined,

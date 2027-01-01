@@ -193,6 +193,22 @@ const RGBA_MIPS: &[u8; 4] = b"RGM1";
 #[cfg(target_arch = "wasm32")]
 pub fn encoded_mips(bytes: &[u8], levels: Option<u32>) -> Option<Vec<u8>> {
     let (width, height, levels) = transcode_ktx2(bytes, levels)?;
+    Some(encoded(width, height, levels))
+}
+
+/// [`encoded_mips`] of the base level and the mip chain filtered from it, which an imported
+/// model's textures are drawn with.
+#[cfg(target_arch = "wasm32")]
+pub fn encoded_filtered_mips(bytes: &[u8]) -> Option<Vec<u8>> {
+    let (width, height, levels) = transcode_ktx2(bytes, Some(1))?;
+    let format = render_engine::wgpu::TextureFormat::Rgba8Unorm;
+    let base = levels.into_iter().next()?;
+    let filtered = crate::nature::mipmapped(width, height, base, format);
+    Some(encoded(width, height, filtered.levels))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn encoded(width: u32, height: u32, levels: Vec<Vec<u8>>) -> Vec<u8> {
     let mut out = Vec::with_capacity(12 + levels.iter().map(Vec::len).sum::<usize>());
     out.extend_from_slice(RGBA_MIPS);
     out.extend_from_slice(&width.to_le_bytes());
@@ -200,7 +216,7 @@ pub fn encoded_mips(bytes: &[u8], levels: Option<u32>) -> Option<Vec<u8>> {
     for level in levels {
         out.extend(level);
     }
-    Some(out)
+    out
 }
 
 pub(crate) fn decoded_mips(bytes: &[u8]) -> Option<(u32, u32, Vec<Vec<u8>>)> {

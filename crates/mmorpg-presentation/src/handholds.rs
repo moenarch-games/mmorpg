@@ -155,6 +155,11 @@ pub fn boulder(
     let placed = facets(g, a);
     for r in 0..routes as usize {
         let yaw = TAU * (r as f64 + hash(&[seed, r as f64]) * 0.6) / routes;
+        let ahead = crossing(
+            &placed,
+            centre,
+            [yaw.sin() * radii[0], yaw.cos() * radii[2]],
+        );
         let hit_at = |k: usize| {
             let pitch = low + (high - low) * k as f64 / steps as f64;
             let dir = [
@@ -162,7 +167,7 @@ pub fn boulder(
                 pitch.sin() * radii[1],
                 pitch.cos() * yaw.cos() * radii[2],
             ];
-            hit(&placed, centre, dir)
+            hit(&ahead, centre, dir)
         };
         let hits: Vec<_> = (0..=steps).map(hit_at).collect();
         join(&hits, f64::INFINITY, |k| hash(&[seed, r as f64, k]), put);
@@ -204,10 +209,15 @@ pub fn cliff(g: &Geometry, seed: f64, put: &mut impl FnMut(u32, Shape, Affine)) 
             continue;
         }
         let into = out.map(|v| -v);
+        let ahead = crossing(
+            &placed,
+            [centre[0] + out[0] * 2., 0., centre[2] + out[2] * 2.],
+            [into[0], into[2]],
+        );
         let hit_at = |y: f64| {
             let origin = [centre[0] + out[0] * 2., y, centre[2] + out[2] * 2.];
             // `hit` turns the facet's normal along the ray, into the rock.
-            hit(&placed, origin, into)
+            hit(&ahead, origin, into)
                 .filter(|(_, n)| n[1].abs() < 0.75 && dot(*n, into) > 0.3)
                 .map(|(p, n)| (p, n.map(|v| -v)))
         };
@@ -258,6 +268,24 @@ fn facets(g: &Geometry, a: Affine) -> Vec<[V; 3]> {
         .collect()
 }
 
+/// The `facets` that reach the upright plane through `origin` along the level direction `along`,
+/// in their order: every other one is missed by all the rays of a route, which stay in that
+/// plane (#1919: casting each at the whole rock was most of the props' build).
+fn crossing(facets: &[[V; 3]], origin: V, along: [f64; 2]) -> Vec<[V; 3]> {
+    /// Keeps a facet whose edge the plane only touches (m), whatever the rounding.
+    const MARGIN: f64 = 1e-6;
+    let length = along[0].hypot(along[1]);
+    let side = |p: &V| ((p[0] - origin[0]) * along[1] - (p[2] - origin[2]) * along[0]) / length;
+    facets
+        .iter()
+        .filter(|facet| {
+            let sides = [side(&facet[0]), side(&facet[1]), side(&facet[2])];
+            !(sides.iter().all(|&s| s > MARGIN) || sides.iter().all(|&s| s < -MARGIN))
+        })
+        .copied()
+        .collect()
+}
+
 /// The nearest point where the ray from `origin` along `dir` leaves the placed `facets`, with
 /// that facet's outward normal.
 fn hit(facets: &[[V; 3]], origin: V, dir: V) -> Option<(V, V)> {
@@ -294,6 +322,36 @@ fn hit(facets: &[[V; 3]], origin: V, dir: V) -> Option<(V, V)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The facets [`crossing`] leaves out are ones no ray in the plane hits.
+    #[test]
+    fn a_route_finds_the_same_points_on_the_facets_its_plane_crosses() {
+        let placed = facets(
+            &crate::geometry::blob(2, false, 0.1, 0.3),
+            Affine {
+                t: [3., 1., -2.],
+                ..crate::geometry::ID
+            },
+        );
+        let centre = [3., 1., -2.];
+        let mut found = 0;
+        for step in 0..40 {
+            let yaw = TAU * f64::from(step) / 40.;
+            let ahead = crossing(&placed, centre, [yaw.sin(), yaw.cos()]);
+            assert!(ahead.len() < placed.len());
+            for pitch in [-0.9_f64, -0.3, 0., 0.4, 1.1] {
+                let dir = [
+                    pitch.cos() * yaw.sin(),
+                    pitch.sin(),
+                    pitch.cos() * yaw.cos(),
+                ];
+                let hit_ahead = hit(&ahead, centre, dir);
+                assert_eq!(hit_ahead, hit(&placed, centre, dir));
+                found += usize::from(hit_ahead.is_some());
+            }
+        }
+        assert!(found > 190, "{found}");
+    }
 
     #[test]
     fn a_route_runs_up_the_face_and_stands_proud_of_it() {

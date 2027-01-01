@@ -276,31 +276,54 @@ fn rgba_texture(
 
 /// Image `index` of an imported glTF as a texture (`linear`, or sRGB), with its upload id:
 /// decoded and given an id once per encoded image, so the levels of an item and the items
-/// sharing an atlas upload it once (#1699).
-fn shared_upload(
+/// sharing an atlas upload it once (#1699). `image` decodes it, asked only for the first.
+fn shared_upload<'a>(
     document: &gltf::Document,
     buffers: &[gltf::buffer::Data],
-    image: &gltf::image::Data,
+    image: impl Fn() -> Option<&'a gltf::image::Data>,
     index: usize,
     linear: bool,
 ) -> Option<(u32, Arc<render_engine::material::TextureData>)> {
     use std::hash::{Hash, Hasher};
     type Uploads = HashMap<(u64, bool), Option<(u32, Arc<render_engine::material::TextureData>)>>;
     static UPLOADS: OnceLock<Mutex<Uploads>> = OnceLock::new();
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    match document.images().nth(index).map(|image| image.source()) {
+    let key = match document.images().nth(index).map(|image| image.source()) {
         Some(gltf::image::Source::View { view, .. }) => {
             let start = view.offset();
-            buffers[view.buffer().index()].0[start..start + view.length()].hash(&mut hasher);
+            let bytes = &buffers[view.buffer().index()].0[start..start + view.length()];
+            crate::bundled::image_key(bytes)
         }
-        _ => (image.width, image.height, &image.pixels).hash(&mut hasher),
-    }
+        _ => {
+            let image = image()?;
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            (image.width, image.height, &image.pixels).hash(&mut hasher);
+            hasher.finish()
+        }
+    };
     UPLOADS
         .get_or_init(Mutex::default)
         .lock()
         .expect("the texture uploads are not poisoned")
-        .entry((hasher.finish(), linear))
+        .entry((key, linear))
         .or_insert_with(|| {
+            // A page's worker already made the levels (#1919).
+            let filtered = crate::bundled::take_unit_mips(key)
+                .and_then(|bytes| crate::ground::decoded_mips(&bytes));
+            if let Some((width, height, levels)) = filtered {
+                let data = render_engine::material::TextureData {
+                    width,
+                    height,
+                    format: if linear {
+                        render_engine::wgpu::TextureFormat::Rgba8Unorm
+                    } else {
+                        render_engine::wgpu::TextureFormat::Rgba8UnormSrgb
+                    },
+                    levels,
+                    sampler: render_engine::material::Sampler::default(),
+                };
+                return Some((next_texture_id(), Arc::new(data)));
+            }
+            let image = image()?;
             let data = if linear {
                 linear_texture_data(image)
             } else {
@@ -874,9 +897,20 @@ fn frame_of(m: &M4) -> Frame {
     }
 }
 
+/// What a parse does with a glTF's texture maps.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Maps {
+    /// The base-colour texels go into the vertex colours.
+    Baked,
+    /// Each material keeps its maps for the renderer to sample.
+    Sampled,
+    /// None is decoded.
+    Unread,
+}
+
 impl Model {
     pub fn parse(bytes: &[u8], rest_clip: &'static str) -> Result<Self, gltf::Error> {
-        Self::parse_with_clips(bytes, rest_clip, None, false)
+        Self::parse_with_clips(bytes, rest_clip, None, Maps::Baked)
     }
 
     /// [`Self::parse`] keeping each textured glTF material whole for per-fragment sampling at the
@@ -887,20 +921,38 @@ impl Model {
     /// (#1962), and the held and worn equipment (#1699), whose painted atlases (asset-tooling
     /// #969) carry wood grain, worn steel and leather.
     pub fn parse_textured(bytes: &[u8], rest_clip: &'static str) -> Result<Self, gltf::Error> {
-        Self::parse_with_clips(bytes, rest_clip, None, true)
+        Self::parse_with_clips(bytes, rest_clip, None, Maps::Sampled)
     }
 
-    /// [`Self::parse_textured`] when `textured`, else [`Self::parse`], with `library`'s clips.
+    /// [`Self::parse`] without decoding the images, for a model nobody sees: its textured
+    /// materials keep their factors' colour.
+    pub fn parse_shape(bytes: &[u8], rest_clip: &'static str) -> Result<Self, gltf::Error> {
+        Self::parse_with_clips(bytes, rest_clip, None, Maps::Unread)
+    }
+
+    /// The glTF `bytes` with its `maps` taken up that way and `library`'s clips.
     fn parse_with_clips(
         bytes: &[u8],
         rest_clip: &'static str,
         library: Option<&ClipLibrary>,
-        textured: bool,
+        maps: Maps,
     ) -> Result<Self, gltf::Error> {
-        let (document, buffers, images) = import_glb(bytes)?;
-        // Each image uploads once however many materials, levels and models sample it.
+        let (document, buffers) = open_glb(bytes)?;
+        let textured = maps == Maps::Sampled;
+        // Each image is decoded once it is read, and uploads once however many materials, levels
+        // and models sample it: a part of a kit whose atlas another part brought decodes none.
+        let decoded: Vec<std::cell::OnceCell<gltf::image::Data>> =
+            document.images().map(|_| Default::default()).collect();
+        let image = |index: usize| -> gltf::Result<&gltf::image::Data> {
+            if let Some(image) = decoded[index].get() {
+                return Ok(image);
+            }
+            let source = document.images().nth(index).expect("an image of the glTF");
+            let image = decode_glb_image(source, &buffers)?;
+            Ok(decoded[index].get_or_init(|| image))
+        };
         let upload = |index: usize, linear: bool| {
-            shared_upload(&document, &buffers, &images[index], index, linear)
+            shared_upload(&document, &buffers, || image(index).ok(), index, linear)
         };
         let count = document.nodes().len();
         let mut rest = Vec::with_capacity(count);
@@ -965,7 +1017,8 @@ impl Model {
                 // A textured material bakes its base-colour texel at each vertex's UV.
                 let texture = pbr
                     .base_color_texture()
-                    .map(|info| &images[info.texture().source().index()]);
+                    .filter(|_| maps != Maps::Unread)
+                    .map(|info| info.texture().source().index());
                 let uvs: Arc<[[f32; 2]]> = reader
                     .read_tex_coords(0)
                     .map_or_else(|| Arc::from([]), |uvs| uvs.into_f32().collect());
@@ -973,8 +1026,7 @@ impl Model {
                 // Or keeps it for the renderer to sample per fragment.
                 let sampled = texture
                     .filter(|_| textured && uvs.len() == positions.len())
-                    .and_then(|_| {
-                        let index = pbr.base_color_texture()?.texture().source().index();
+                    .and_then(|index| {
                         let (id, data) = upload(index, false)?;
                         let map = |texture: Option<gltf::Texture<'_>>, linear: bool| {
                             let (id, data) = upload(texture?.source().index(), linear)?;
@@ -1004,7 +1056,10 @@ impl Model {
                                 .then(|| material.alpha_cutoff().unwrap_or(0.5) / base[3]),
                         })
                     });
-                let texture = texture.filter(|_| sampled.is_none());
+                let texture = texture
+                    .filter(|_| sampled.is_none())
+                    .map(image)
+                    .transpose()?;
                 let colors = match texture {
                     Some(image) if uvs.len() == positions.len() => uvs
                         .iter()
@@ -2442,7 +2497,7 @@ pub(super) fn building_part(
         let bytes = bundle_glb(path, files);
         // What picking tests needs no maps; the walk-in buildings are drawn from these.
         let model = if matches!(bundle, "fort" | "outpost") {
-            Model::parse(&bytes, "")
+            Model::parse_shape(&bytes, "")
         } else {
             Model::parse_textured(&bytes, "")
         }
@@ -2457,8 +2512,8 @@ pub(super) fn building_part(
 use crate::nature::{fort_bundle, outpost_bundle};
 
 /// The Outpost kit's draws (in the module frame) of `entry` (`<key>` or `<key>/<variant>`),
-/// every entry imported once, with their textures baked into vertex colours: what picking
-/// tests clicks against. The frame draws the modules textured through `crate::nature`.
+/// every entry imported once, without their textures: what picking tests clicks against. The
+/// frame draws the modules textured through `crate::nature`.
 pub(super) fn outpost_draws(entry: &str, remaining: &mut usize) -> &'static [SceneDraw] {
     building_part(
         if entry.starts_with("greyhaven.fort.") {
@@ -2659,10 +2714,16 @@ fn decode_glb_image(
     })
 }
 
-pub(super) fn import_glb(bytes: &[u8]) -> gltf::Result<ImportedGltf> {
+/// A GLB's document and buffers, its images not decoded.
+fn open_glb(bytes: &[u8]) -> gltf::Result<(gltf::Document, Vec<gltf::buffer::Data>)> {
     let gltf = gltf::Gltf::from_slice(bytes)?;
     let document = gltf.document;
     let buffers = gltf::import_buffers(&document, None, gltf.blob)?;
+    Ok((document, buffers))
+}
+
+pub(super) fn import_glb(bytes: &[u8]) -> gltf::Result<ImportedGltf> {
+    let (document, buffers) = open_glb(bytes)?;
     let images = document
         .images()
         .map(|image| decode_glb_image(image, &buffers))
@@ -3231,10 +3292,23 @@ pub(super) struct Bow {
 }
 
 /// The male Ranger's `humanoid-clips` traversal data for the shared presenter (#500).
-pub(super) fn ranger_motions() -> Motions {
-    let descriptor = std::str::from_utf8(ranger_file(ranger_bundle::MOTIONS))
-        .expect("the humanoid-clips descriptor is UTF-8");
-    Motions::parse(descriptor).expect("the humanoid-clips descriptor is humanoid-clips-v1")
+pub(super) fn ranger_motions() -> Arc<Motions> {
+    static MOTIONS: OnceLock<Arc<Motions>> = OnceLock::new();
+    Arc::clone(MOTIONS.get_or_init(|| {
+        let descriptor = std::str::from_utf8(ranger_file(ranger_bundle::MOTIONS))
+            .expect("the humanoid-clips descriptor is UTF-8");
+        let motions =
+            Motions::parse(descriptor).expect("the humanoid-clips descriptor is humanoid-clips-v1");
+        Arc::new(motions)
+    }))
+}
+
+/// Reads the Ranger's motions ahead of the first figure, once a page holds their file.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn warm_motions() {
+    if figure_ready(Figure::Male) {
+        let _ = ranger_motions();
+    }
 }
 
 /// Each clip's cloth chain pose (#500) in a figure's `humanoid-clips` descriptor `bytes`.
@@ -4001,7 +4075,7 @@ pub(super) fn class_outfit(outfit: Outfit) -> Option<&'static ClassOutfit> {
             &ranger_model(path),
             Kind::Ranger.clips().idle,
             Some(ranger_clips()),
-            false,
+            Maps::Baked,
         )
         .expect("a class outfit is valid glTF")
         .with_secondary(ranger_secondary());
@@ -4418,7 +4492,11 @@ pub(super) fn asset_at(kind: Kind, level: u8) -> &'static Asset {
             matches!(kind, Kind::Ranger).then(ranger_clips),
             // The beasts and monsters sample their whole material per fragment like the ambient
             // animals (#1001, #1962).
-            kind.entry_key().is_some(),
+            if kind.entry_key().is_some() {
+                Maps::Sampled
+            } else {
+                Maps::Baked
+            },
         )
         .expect("an imported unit model is valid glTF")
         .with_secondary(if matches!(kind, Kind::Ranger) {
