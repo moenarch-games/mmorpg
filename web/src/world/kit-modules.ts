@@ -112,9 +112,12 @@ export class KitModules {
     });
     this.#detail = new ClipDetail(this.#mixers.length);
     // Static modules: a few draw calls per material instead of one per module and primitive.
-    this.#roots = roots;
-    this.#batched = new BatchedRoots(this.#name, roots, this.#worn > 0 ? this.#placements.map((placement) => placement.wear ?? 0) : null,
+    const batched = await BatchedRoots.inPieces(this.#name, roots, this.#worn > 0 ? this.#placements.map((placement) => placement.wear ?? 0) : null,
       this.#placements.map(({ trainingTarget }) => trainingTarget));
+    // Replaced while it was built: `dispose` released the rest.
+    if (this.#disposed) { batched.dispose(); return; }
+    this.#roots = roots;
+    this.#batched = batched;
     this.#rootsRevision += 1;
   }
 

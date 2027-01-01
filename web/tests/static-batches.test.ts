@@ -39,6 +39,33 @@ describe("BatchedRoots", () => {
     expect(batched.root.children.filter((child) => !(child instanceof THREE.BatchedMesh))).toHaveLength(1);
   });
 
+  test("a kit built in pieces is the one built at once; its shadows copy float, quantized and unindexed shapes alike (#1919)", async () => {
+    const quantized = box.clone();
+    const positions = box.attributes.position!;
+    quantized.setAttribute("position", new THREE.BufferAttribute(Int8Array.from(positions.array, (value) => value * 2 * 127), 3, true));
+    const other = new LitMaterial();
+    const sources = [
+      root("float", new THREE.Mesh(box, opaque), new THREE.Mesh(box, glass)),
+      root("quantized", new THREE.Mesh(quantized, other), new THREE.Mesh(quantized, other)),
+      root("unindexed", new THREE.Mesh(box.toNonIndexed(), new LitMaterial())),
+    ];
+    const contents = ({ root }: BatchedRoots) => root.children.map((child) => {
+      const mesh = child as THREE.Mesh;
+      return [mesh.name, mesh.type, Array.from(mesh.geometry.attributes.position!.array), Array.from(mesh.geometry.index?.array ?? [])];
+    });
+    const atOnce = new BatchedRoots("kit", sources);
+    expect(contents(await BatchedRoots.inPieces("kit", sources))).toEqual(contents(atOnce));
+    const caster = atOnce.root.children.find((child) => child.name === "kit:shadow") as THREE.BatchedMesh;
+    const corner = (at: number) => new THREE.Vector3().fromBufferAttribute(caster.geometry.attributes.position as THREE.BufferAttribute, at);
+    const count = positions.count;
+    for (let at = 0; at < count; at += 1) {
+      const source = new THREE.Vector3().fromBufferAttribute(positions as THREE.BufferAttribute, at);
+      expect(corner(at).distanceTo(source)).toBe(0);
+      // A normalized byte holds one, not a half: the quantized box is twice as large.
+      expect(corner(count + at).distanceTo(source.multiplyScalar(2))).toBeLessThan(1e-6);
+    }
+  });
+
   test("a synced root moves, hides and shows its instances and copies", () => {
     const leaf = new THREE.Mesh(box, opaque);
     leaf.position.set(0, 1, 0);
