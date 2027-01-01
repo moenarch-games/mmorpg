@@ -615,22 +615,16 @@ fn material(
     }
 }
 
-impl WorldScene {
-    #[must_use]
-    pub fn new(scenery: &Scenery) -> Self {
-        Self::from_static(scenery, StaticScene::new(scenery))
-    }
+/// The zone's placed kit pieces, derived apart from the rest of the scene so a page can take a task for
+/// each (#1919).
+pub(crate) struct Placed {
+    placements: Vec<mmorpg_presentation::nature::Placement>,
+    /// The full and the spent placement of each ore vein.
+    veins: Vec<[usize; 2]>,
+}
 
-    pub(crate) fn from_static(scenery: &Scenery, scene: StaticScene) -> Self {
-        let mut lowering = Lowering::default();
-        let statics = Locked::new(Statics::new(&scene));
-        let grass = Arc::new(mmorpg_presentation::grass::Grass::new(&scene, scenery));
-        let water_draws = scene.water.iter().map(|draw| lowering.draw(draw)).collect();
-        let animated = scene
-            .animated
-            .iter()
-            .map(|part| part.draws.iter().map(|draw| lowering.draw(draw)).collect())
-            .collect();
+impl Placed {
+    pub(crate) fn new(scenery: &Scenery) -> Self {
         // The trees, rocks and bushes (#49), then the climbing kit's parts (#621): one library.
         // The mixed inventory comes from the shared derivation the browser uses (#1010).
         // The nature kit and the inventory's mixed kits each take their own entries' share.
@@ -665,6 +659,27 @@ impl WorldScene {
         for kit in mmorpg_presentation::world_dressing::placed_kits() {
             placements.extend(kit.placements(scenery, &mixed));
         }
+        Self { placements, veins }
+    }
+}
+
+impl WorldScene {
+    #[must_use]
+    pub fn new(scenery: &Scenery) -> Self {
+        Self::from_static(scenery, StaticScene::new(scenery), Placed::new(scenery))
+    }
+
+    pub(crate) fn from_static(scenery: &Scenery, scene: StaticScene, placed: Placed) -> Self {
+        let Placed { placements, veins } = placed;
+        let mut lowering = Lowering::default();
+        let statics = Locked::new(Statics::new(&scene));
+        let grass = Arc::new(mmorpg_presentation::grass::Grass::new(&scene, scenery));
+        let water_draws = scene.water.iter().map(|draw| lowering.draw(draw)).collect();
+        let animated = scene
+            .animated
+            .iter()
+            .map(|part| part.draws.iter().map(|draw| lowering.draw(draw)).collect())
+            .collect();
         let library = crate::nature::entries();
         let nature = Nature {
             lods: mmorpg_presentation::lod::Lods::new(

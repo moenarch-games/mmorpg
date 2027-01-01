@@ -180,8 +180,8 @@ impl School {
 const DANGER: [f32; 3] = [1.9, 0.34, 0.08];
 
 /// One frame's effects under construction.
-pub struct Stage {
-    pub paint: Painter,
+pub struct Stage<'s> {
+    pub paint: Painter<'s>,
     pub bursts: Vec<Burst>,
     pub lights: Vec<EffectLight>,
     /// Particles and pulses run; reduced motion keeps only the marks that say where danger is.
@@ -194,9 +194,9 @@ pub(super) fn due(per_second: f64, before: f64, now: f64) -> u32 {
     ((now * per_second).floor() - (before * per_second).floor()).clamp(0., 64.) as u32
 }
 
-impl Stage {
+impl<'s> Stage<'s> {
     #[must_use]
-    pub fn new(scenery: &Scenery, moving: bool) -> Self {
+    pub fn new(scenery: &'s Scenery, moving: bool) -> Self {
         Self {
             paint: Painter::new(scenery),
             bursts: Vec::new(),

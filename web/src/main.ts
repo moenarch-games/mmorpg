@@ -846,9 +846,33 @@ let grassDerived = false;
 function prebuildEntry(): void {
   const target = chosenTarget();
   if (!target || !sceneDerived || session.state.phase !== "selection") { return; }
+  // On WebGPU the character screen needs no world view: it is made once the worker has handed over its last part, while
+  // the WebGPU world still waits for its files.
+  if (selectionGpu() && !worldView) {
+    if (!initializingView && grassDerived) { void openViewAhead(); }
+    return;
+  }
   // The selected character's expected entry, whose figures the prebuild warms (#1812).
   worldView?.setExpectedEntry(target.kind === "local" ? entry.expectedEntry() : null);
   worldView?.prebuild(target.world, target.kind === "local" ? entry.selectedEntry() : null, entryArtReady(), { far: farDerived, grass: grassDerived });
+}
+
+/**
+ * Makes the world view behind a WebGPU character screen (#1919), a step per task, so Enter World finds the static
+ * scene's data and the minimap built. An entry meanwhile goes on from what is there, and reports a failure.
+ */
+async function openViewAhead(): Promise<void> {
+  try {
+    await ensureWorldView();
+    await nextTask();
+    const target = chosenTarget();
+    if (!target || session.state.phase !== "selection") { return; }
+    worldView.load(target.world);
+    await nextTask();
+    prebuildEntry();
+  } catch (error) {
+    console.warn("The world view could not be made ahead; Enter World makes it.", error);
+  }
 }
 
 /** A zone host world over WebTransport, drawn with the scenery the page loaded. */
@@ -1754,7 +1778,7 @@ async function loadPageWorld(): Promise<LocalWorld> {
   backendDecided = true;
   // The WebGPU module can render and edit the stored look while the world module is still unloaded.
   if (picker) { await figureFirst; }
-  return loadLocalWorld(pageZone, online.kind === "online", characters, figureFirst, (nature, content) => selectionGpu()?.seedWorldData(nature, content));
+  return loadLocalWorld(pageZone, online.kind === "online", characters, figureFirst, async (nature, content) => { await selectionGpu()?.seedWorldData(nature, content); });
 }
 // Which backend draws the world (#1382): decided before the first world loads, so its art is fetched for that backend.
 // A review scenario or the Action Lab scrubs and inspects with the three.js client's tools, so it stays on WebGL 2.

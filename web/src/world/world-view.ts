@@ -879,6 +879,8 @@ export class WorldView {
   prebuild(world: ZoneWorld, entry: EntryPreview | null, prepare: boolean, derived: DerivedParts): void {
     // The turntable's first frame prepares its own programs first; a prebuild would swap its scene.
     this.#lifecycle.prebuild(world, entry, prepare && this.#lifecycle.previewReadiness !== "pending", derived);
+    // Its warm steps make the minimap with WebGL 2 (`#warmFigures`); on WebGPU there are none.
+    if (this.#gpuDrawn) { this.#minimap.prepare(world.scenery.scenery); }
   }
 
   selectionKept(): ReturnType<WorldViewLifecycle["selectionKept"]> { return this.#lifecycle.selectionKept(); }

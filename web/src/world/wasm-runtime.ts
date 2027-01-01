@@ -49,7 +49,7 @@ export async function loadLocalWorld(
   online: boolean,
   characters: LocalCharacters,
   figureFirst: Promise<unknown>,
-  seedRenderer: (nature: Uint8Array, content: Int32Array | null) => void,
+  seedRenderer: (nature: Uint8Array, content: Int32Array | null) => Promise<void>,
 ): Promise<LocalWorld> {
   markStartup("wasm-fetch");
   const greyhaven = zone.zone === DEFAULT_ZONE;
@@ -113,7 +113,8 @@ export async function loadLocalWorld(
     }
   }
   loadGraph.report("derived:content-seed", "warmed");
-  if (greyhaven && dressing[0]) { seedRenderer(dressing[0], sharedSeed); }
+  await nextTask();
+  if (greyhaven && dressing[0]) { await seedRenderer(dressing[0], sharedSeed); }
   await nextTask();
   // The fight rules the content is validated against, in a task before it (#1919).
   generated.loadFightRules();

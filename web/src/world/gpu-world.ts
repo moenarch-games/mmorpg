@@ -11,10 +11,11 @@ import type { WorldRenderer } from "../generated/mmorpg-webgpu/mmorpg_webgpu.js"
 import { sharedSceneSkeleton, sharedTerrainGrids } from "./derived-world";
 import { UnitTextures } from "./unit-textures";
 import { GpuArt, type ArtModule, type ArtProgress } from "./gpu-art";
+import { nextTask } from "./paced-links";
 import { sameCue } from "./interaction-cue";
 
 /** What the world uses of the generated `mmorpg-webgpu` module and of its renderer; a test stands in for both. */
-export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_webgpu.js"), "carriesContent" | "readBundleFiles" | "seedWorldData"> & ArtModule & {
+export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_webgpu.js"), "carriesContent" | "readBundleFiles" | "seedNature" | "seedContentBase" | "loadFightRules" | "loadContent"> & ArtModule & {
   creatorCapabilities?(female: boolean): string;
   WorldRenderer: { start(canvas: HTMLCanvasElement): Promise<Renderer> };
 };
@@ -181,8 +182,18 @@ export class GpuWorld {
     return this.#module.carriesContent(revision);
   }
 
-  seedWorldData(nature: Uint8Array, content: Int32Array | null): void {
-    this.#module.seedWorldData(nature, content ?? undefined);
+  /** Gives the module the world's content, each part in a task of its own (#1919). */
+  async seedWorldData(nature: Uint8Array, content: Int32Array | null): Promise<void> {
+    const module = this.#module;
+    module.seedNature(nature);
+    await nextTask();
+    if (content) {
+      module.seedContentBase(content);
+      await nextTask();
+    }
+    module.loadFightRules();
+    await nextTask();
+    module.loadContent();
   }
 
   /**

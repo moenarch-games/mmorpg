@@ -79,6 +79,9 @@ struct Warm {
     scenery: Option<Arc<Scenery>>,
     scenery_build: SceneryBuild,
     builder: mmorpg_presentation::SceneBuild,
+    /// The built scene and then its placed pieces, until the world is made from both.
+    built: Option<mmorpg_presentation::StaticScene>,
+    placed: Option<crate::world::Placed>,
     projection: Option<ZoneSnapshot>,
     /// How many of the projection's units the presentation has been shown.
     shown: usize,
@@ -86,6 +89,8 @@ struct Warm {
     /// The count of art files at hand ([`crate::bundled::arrivals`]) when a frame last took up
     /// nothing of the art still to come (#1470): the next frame waits for another to arrive.
     waited_at: Option<usize>,
+    /// Around: where the warmed viewer looks from, and how many building draws stood there.
+    around: Option<(CameraView, usize)>,
 }
 
 /// What the warm-up does next. Everything before the frames is one call of
@@ -99,7 +104,9 @@ enum WarmStep {
     Scene,
     Presentation,
     Frames,
-    Done,
+    /// The warm-up is done and holds nobody up. While the character screen stays, its frames
+    /// decode the buildings around the viewer, which the zone's first frames did (#1919).
+    Around,
 }
 
 /// How far a warm-up is, for the page's report.
@@ -522,10 +529,13 @@ impl PageWorld {
             scenery: None,
             scenery_build: SceneryBuild::default(),
             builder: Default::default(),
+            built: None,
+            placed: None,
             projection: Some(projection),
             shown: 0,
             presentation: None,
             waited_at: None,
+            around: None,
         });
         Ok(())
     }
@@ -546,9 +556,11 @@ impl PageWorld {
             WarmStep::Scenery => "scenery",
             WarmStep::Grid => "terrain grids",
             WarmStep::Scene if !self.scene_seed.is_empty() => "scene seed",
+            WarmStep::Scene if warm.placed.is_some() => "world scene",
+            WarmStep::Scene if warm.built.is_some() => "placements",
             WarmStep::Scene => warm.builder.phase(),
             WarmStep::Presentation => "presentation",
-            WarmStep::Frames | WarmStep::Done => "hidden frame",
+            WarmStep::Frames | WarmStep::Around => "hidden frame",
         };
         let outcome = match warm.step {
             WarmStep::Scenery => {
@@ -579,8 +591,14 @@ impl PageWorld {
                         // step it blocked the page for half a second).
                         warm.builder
                             .seed(&std::mem::take(&mut self.scene_seed), scenery);
-                    } else if let Some(built) = warm.builder.advance(scenery) {
-                        let world = WorldScene::from_static(scenery, built);
+                    } else if warm.built.is_none() {
+                        warm.built = warm.builder.advance(scenery);
+                    } else if warm.placed.is_none() {
+                        warm.placed = Some(crate::world::Placed::new(scenery));
+                    } else if let (Some(built), Some(placed)) =
+                        (warm.built.take(), warm.placed.take())
+                    {
+                        let world = WorldScene::from_static(scenery, built, placed);
                         world.set_lod_bias(self.quality.preset.preset().lod_bias);
                         self.scene = Some(Scene {
                             id: warm.zone,
@@ -609,7 +627,7 @@ impl PageWorld {
                 }),
                 _ => Err("the warm-up lost its scene".into()),
             },
-            WarmStep::Frames | WarmStep::Done => Ok(false),
+            WarmStep::Frames | WarmStep::Around => Ok(false),
         };
         Self::warmed(&mut self.status.warm, began, piece);
         if outcome.is_err() {
@@ -651,6 +669,19 @@ impl PageWorld {
         let (Some(warm), Some(scene)) = (&mut self.warm, &self.scene) else {
             return;
         };
+        if let (Some(presentation), Some((view, stood))) =
+            (&mut warm.presentation, &mut warm.around)
+        {
+            let arrived = crate::bundled::arrivals();
+            if warm.waited_at != Some(arrived) {
+                let began = Instant::now();
+                if !presentation.warm_surroundings(began, *view, stood) {
+                    warm.waited_at = Some(arrived);
+                }
+                Self::warmed(&mut self.status.warm, began, "surroundings");
+            }
+            return;
+        }
         let (Some(presentation), Some(projection)) = (&mut warm.presentation, &warm.projection)
         else {
             return;
@@ -689,8 +720,9 @@ impl PageWorld {
         let waiting = presentation.pending_art();
         if uploaded && warm.shown >= all {
             if waiting == 0 {
-                warm.step = WarmStep::Done;
-                warm.presentation = None;
+                warm.step = WarmStep::Around;
+                warm.around = Some((view, 0));
+                warm.waited_at = None;
                 warm.projection = None;
                 self.status.warm.state = 2;
             } else if waiting == pending {

@@ -1151,34 +1151,8 @@ impl Presentation {
                 .filter(|(_, cottage)| !cottage.is_some_and(|house| inside.contains(&house)))
                 .map(|(draw, _)| *draw),
         );
-        let held = crate::bundled::holds_all();
-        let mut remaining = if held { usize::MAX } else { 1 };
         if !viewer_only {
-            self.outpost_pending.retain(|part| {
-                if !held
-                    && (remaining == 0
-                        || (part.model[12] - view.eye[0]).hypot(part.model[14] - view.eye[2])
-                            > mmorpg_presentation::tiles::NEAR_METRES as f32)
-                {
-                    return true;
-                }
-                let draws = skinned::outpost_draws(part.entry, &mut remaining);
-                if draws.is_empty() {
-                    return true;
-                }
-                self.outpost.push(
-                    draws
-                        .iter()
-                        .map(|draw| crate::world::SceneDraw {
-                            model: three_d_animation::Mat4 {
-                                elements: part.model,
-                            },
-                            ..draw.clone()
-                        })
-                        .collect(),
-                );
-                false
-            });
+            self.take_up_outpost(view.eye);
         }
         frame.occluders.extend(self.outpost.iter().cloned());
         if !viewer_only {
@@ -1187,6 +1161,61 @@ impl Presentation {
         self.held_animals
             .retain(|_, held| held.seen == self.pose_frame);
         frame
+    }
+
+    /// Places the Outpost modules near `eye` that picking tests; a page decodes one a frame.
+    fn take_up_outpost(&mut self, eye: [f32; 3]) {
+        let held = crate::bundled::holds_all();
+        let mut remaining = if held { usize::MAX } else { 1 };
+        self.outpost_pending.retain(|part| {
+            if !held
+                && (remaining == 0
+                    || (part.model[12] - eye[0]).hypot(part.model[14] - eye[2])
+                        > mmorpg_presentation::tiles::NEAR_METRES as f32)
+            {
+                return true;
+            }
+            let draws = skinned::outpost_draws(part.entry, &mut remaining);
+            if draws.is_empty() {
+                return true;
+            }
+            self.outpost.push(
+                draws
+                    .iter()
+                    .map(|draw| crate::world::SceneDraw {
+                        model: three_d_animation::Mat4 {
+                            elements: part.model,
+                        },
+                        ..draw.clone()
+                    })
+                    .collect(),
+            );
+            false
+        });
+    }
+
+    /// Decodes one more walk-in building part around the viewer, or with none left one Outpost
+    /// module, ahead of the frames that draw them (#1919). `stood` counts the building draws of
+    /// the last call. False once the files at hand gave nothing more.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn warm_surroundings(
+        &mut self,
+        now: Instant,
+        view: CameraView,
+        stood: &mut usize,
+    ) -> bool {
+        let viewer = self
+            .players(now)
+            .get(&self.player_id)
+            .map(|pose| pose.position.map(f64::from));
+        let mut draws = Vec::new();
+        self.append_buildings(&mut draws, now, view, viewer, false);
+        if draws.len() != std::mem::replace(stood, draws.len()) {
+            return true;
+        }
+        let pending = self.outpost_pending.len();
+        self.take_up_outpost(view.eye);
+        self.outpost_pending.len() != pending
     }
 
     /// Greyhaven's cosmetic cat, dog and rodent (#419), skinned on their authored loops.
@@ -1401,18 +1430,14 @@ impl Presentation {
             && let Some(viewer) = viewer
         {
             self.camera_framed = true;
-            let colliders: Vec<_> = self
+            let drawn: std::collections::HashSet<_> = self
                 .scenery
                 .props
                 .iter()
-                .filter_map(|prop| {
-                    let id = prop.collider?;
-                    self.content
-                        .definition()
-                        .colliders()
-                        .iter()
-                        .find(|c| c.id == id)
-                })
+                .filter_map(|prop| prop.collider)
+                .collect();
+            let colliders: Vec<_> = (self.content.definition().colliders().iter())
+                .filter(|collider| drawn.contains(&collider.id))
                 .collect();
             let mut clear = false;
             for step in [0, 2, -2, 1, -1, 3, -3, 4] {
