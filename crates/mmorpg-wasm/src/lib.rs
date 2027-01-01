@@ -2687,15 +2687,21 @@ fn kit_parts(
             )
         }),
         "settlement" => SETTLEMENT.get(|_| {
-            let parts = mmorpg_presentation::settlement_props::parts(scenery::hosted_scenery());
+            let scenery = scenery::hosted_scenery();
+            let parts = mmorpg_presentation::settlement_props::parts(scenery);
             let parts = parts.iter().map(|part| KitPart {
                 entry: part.entry,
                 model: part.model,
                 wear: 0.,
                 tint: 1.,
             });
+            // The hosted zone's own props (#2117): another zone than Greyhaven has not seeded
+            // Greyhaven's placements.
             (
-                mmorpg_presentation::settlement_props::entries(),
+                mmorpg_presentation::world_dressing::assets(
+                    scenery,
+                    mmorpg_presentation::world_dressing::Kit::SettlementProps,
+                ),
                 parts.collect(),
             )
         }),
