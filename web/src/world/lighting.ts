@@ -32,6 +32,7 @@ import { profileRenderPasses } from "./frame-profile";
 import { HeldMatrices } from "./held-matrices";
 import { ENTRY_PACE, nextIdle, nextTask, PacedLinks, SELECTION_PACE, type PacedLinkPace, type PacedLinkWork } from "./paced-links";
 import { shadowLodReady } from "./shadow-lod";
+import type { ClosedSky } from "./weather";
 import { loadWasm, wasm } from "../wasm";
 
 /**
@@ -149,6 +150,9 @@ type SceneLight = {
   wind: Wind;
   /** Greyhaven's grade (#1705, `mmorpg_presentation::grading`), three-lighting's `Lighting.colorGrading`. */
   grade: ColorGrading;
+  /** The weather's clouds (#1306), three-lighting's `Lighting.cloudShadows`, and the closed sky's sRGB cover; null under a clear sky. */
+  clouds: { coverage: number; shade: number; velocity: [number, number] } | null;
+  closedSky: { zenith: Vec3; horizon: Vec3; cover: number } | null;
   /**
    * Greyhaven's authored ground mist round the camera (#1713, `mmorpg_presentation::mist`): three-lighting's height
    * fog without a layer, its colour still sRGB; null away from it. WebGL 2 draws its glow without light shafts.
@@ -166,9 +170,12 @@ function gradeSection(v: ArrayLike<number>, at: number): ColorGradingSection {
   return { saturation: v[at]!, contrast: v[at + 1]!, gamma: v[at + 2]!, gain: v[at + 3]!, lift: v[at + 4]! };
 }
 
+/** `weatherAt`'s numbers under a clear sky. */
+const CLEAR = new Float32Array();
+
 function sceneLight(toSunUp: number, frame: LightingFrame, eye: THREE.Vector3): SceneLight {
   const { hour, interior, sky, viewer } = frame;
-  const v = wasm.sceneLight(toSunUp, interior, sky, RAW_SUNLIGHT, hour, viewer?.[0], viewer?.[1], eye.x, eye.z);
+  const v = wasm.sceneLight(toSunUp, interior, sky, RAW_SUNLIGHT, hour, viewer?.[0], viewer?.[1], eye.x, eye.z, frame.weather?.moment ?? CLEAR);
   // The wasm binding returns adjacent RGB triples after the scalar fields.
   const rgb = (at: number): Vec3 => [v[at]!, v[at + 1]!, v[at + 2]!];
   return {
@@ -181,25 +188,27 @@ function sceneLight(toSunUp: number, frame: LightingFrame, eye: THREE.Vector3): 
       global: { exposure: v[38]!, temperature: v[39]!, tint: v[40]!, postSaturation: v[41]! },
       shadows: gradeSection(v, 42), midtones: gradeSection(v, 47), highlights: gradeSection(v, 52),
     },
+    clouds: v[57]! > 0 ? { coverage: v[57]!, shade: v[58]!, velocity: [v[59]!, v[60]!] } : null,
+    closedSky: v[67]! > 0 ? { zenith: rgb(61), horizon: rgb(64), cover: v[67]! } : null,
     mist: mist(v),
     skyGround: rgb(v.length - 3),
   };
 }
 
-/** The mist block after the grade: its volume count, colour, glow, exponent, then each volume. */
+/** The mist block after the weather's: its volume count, colour, glow, exponent, then each volume. */
 function mist(v: Float32Array): SceneLight["mist"] {
-  const count = v[57]!;
+  const count = v[68]!;
   if (count === 0) return null;
   const volumes: MistVolume[] = [];
   for (let index = 0; index < count; index += 1) {
-    const at = 66 + index * MIST_VOLUME_FLOATS;
+    const at = 77 + index * MIST_VOLUME_FLOATS;
     const density = v[at + 9]!;
     volumes.push(v[at] === 0
       ? { shape: "box", min: [v[at + 1]!, v[at + 2]!, v[at + 3]!], max: [v[at + 4]!, v[at + 5]!, v[at + 6]!], falloff: v[at + 7]!, edge: v[at + 8]!, density }
       : { shape: "sphere", center: [v[at + 1]!, v[at + 2]!, v[at + 3]!], radius: v[at + 4]!, density });
   }
   return {
-    color: [v[58]!, v[59]!, v[60]!], directionalLightColor: [v[61]!, v[62]!, v[63]!, v[64]!], directionalLightExponent: v[65]!,
+    color: [v[69]!, v[70]!, v[71]!], directionalLightColor: [v[72]!, v[73]!, v[74]!, v[75]!], directionalLightExponent: v[76]!,
     volumes,
   };
 }
@@ -301,8 +310,10 @@ export function foliageMaterial(material: THREE.Material, plant: ArrayLike<numbe
  * programs the mesh draws with (#1799): three-lighting's `prepareMaterials` triangle has no instance colour, which
  * compiled a variant the tinted kit levels and the grass never use (and broke the grass, whose vertex stage reads
  * `instanceColor`). Skinned and batched meshes are left out: their first frame compiles them.
+ * `lights` are the three.js lights of the scene they will draw in: the lit materials read none, but three counts them
+ * into every program, so without them the main pass linked each again (#1919).
  */
-export function kitStandIns(roots: readonly THREE.Object3D[]): THREE.Scene {
+export function kitStandIns(roots: readonly THREE.Object3D[], lights: readonly THREE.Object3D[] = []): THREE.Scene {
   const seen = new Set<string>();
   const scene = new THREE.Scene();
   for (const root of roots) {
@@ -328,6 +339,8 @@ export function kitStandIns(roots: readonly THREE.Object3D[]): THREE.Scene {
       }
     });
   }
+  // Listed only, so the lights keep their parents.
+  if (scene.children.length > 0) { scene.children.push(...lights); }
   return scene;
 }
 
@@ -349,6 +362,8 @@ export type LightingFrame = {
   hour: number; sky: boolean; interior: number; fog: boolean; pointLights: Float32Array | null; seconds?: number;
   /** Projected player's X and Z in metres, absent on the character stage and in the arena. */
   viewer: readonly [number, number] | null;
+  /** The weather (#1306): `weatherAt`'s numbers, and the closed sky they are drawn on; clear when omitted. */
+  weather?: { moment: Float32Array; sky: ClosedSky };
 };
 
 const negate = ([x, y, z]: Vec3): Vec3 => [-x, -y, -z];
@@ -504,11 +519,15 @@ export class GreyhavenLighting {
   }
 
   /** The native client's `frame::scene` for `frame`: the shared `SceneLight` bound to three. */
-  #configure(lighting: Lighting, dayCycle: DayCycle, frame: LightingFrame, eye: THREE.Vector3): void {
+  #configure(lighting: Lighting, dayCycle: DayCycle, frame: LightingFrame, eye: THREE.Vector3, far: number): void {
     const { hour, fog, pointLights } = frame;
     const shared = lightingTables();
     const sun = dayCycle.toSun(hour);
     const light = sceneLight(sun[1], frame, eye);
+    // The clouds take the sun in every preset: without them it would shine in the rain (#1306).
+    lighting.cloudShadows = this.drawsSky ? light.clouds : null;
+    const closed = this.drawsSky ? light.closedSky : null;
+    frame.weather?.sky.set(closed && { zenith: closed.zenith.map(linear), horizon: closed.horizon.map(linear), cover: closed.cover }, eye, far);
     const { transmission } = light;
     lighting.ev100 = light.ev100;
     lighting.time = frame.seconds ?? 0;
@@ -579,6 +598,7 @@ export class GreyhavenLighting {
   /** The renderer's `draw` hook: the whole frame through `Lighting.render`, or nothing until it loaded. */
   draw(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
     this.#renderer = renderer;
+    this.#scene = scene;
     this.#resolveQuality(renderer);
     const lighting = this.#lighting;
     const dayCycle = this.#dayCycle;
@@ -587,7 +607,7 @@ export class GreyhavenLighting {
       return;
     }
     this.#skySupported ??= renderer.extensions.has("OES_texture_float_linear") && renderer.extensions.has("EXT_color_buffer_float");
-    this.#configure(lighting, dayCycle, this.#frame, camera.position);
+    this.#configure(lighting, dayCycle, this.#frame, camera.position, farPlane(camera));
     this.#configuredFor = null;
     onceAcrossPasses(scene, () => profileRenderPasses(renderer, scene, camera, lighting.sky !== null, () => lighting.render(renderer, scene, camera)));
   }
@@ -614,7 +634,7 @@ export class GreyhavenLighting {
     }
     this.#skySupported ??= renderer.extensions.has("OES_texture_float_linear") && renderer.extensions.has("EXT_color_buffer_float");
     const eye = camera.position.clone();
-    this.#configure(lighting, dayCycle, frame, eye);
+    this.#configure(lighting, dayCycle, frame, eye, farPlane(camera));
     const steps = lighting.prepareSteps(renderer, scene, camera);
     this.#configuredFor = steps;
     // Enter World has no turntable to keep smooth: the next step goes in the next task.
@@ -622,7 +642,7 @@ export class GreyhavenLighting {
     const step = (budget: number): boolean => {
       // A frame drawn since (the turntable) configured the lighting for itself.
       if (this.#configuredFor !== steps) {
-        this.#configure(lighting, dayCycle, frame, eye);
+        this.#configure(lighting, dayCycle, frame, eye, farPlane(camera));
         this.#configuredFor = steps;
       }
       const done = links ? links.hold(() => steps.step(budget)) : steps.step(budget);
@@ -644,6 +664,8 @@ export class GreyhavenLighting {
 
   /** The renderer `draw` last drew with: the one `prepareRoots` compiles for. */
   #renderer: THREE.WebGLRenderer | null = null;
+  /** The scene `draw` last drew, whose lights `prepareRoots` compiles with. */
+  #scene: THREE.Scene | null = null;
 
   /**
    * Compiles the programs of `roots`' kit materials before they first draw (#1758, render-engine #322): three-lighting's
@@ -656,7 +678,7 @@ export class GreyhavenLighting {
     const renderer = this.#renderer;
     const lighting = this.#lighting;
     if (!renderer || !lighting) { return Promise.resolve(); }
-    const standIns = kitStandIns(roots);
+    const standIns = kitStandIns(roots, this.#scene?.children.filter((child) => child instanceof THREE.Light));
     if (standIns.children.length === 0) { return Promise.resolve(); }
     const parallel = renderer.extensions.has("KHR_parallel_shader_compile");
     // While Enter World paces its links (#1919), the kits arriving with it are paced with them.
@@ -745,6 +767,11 @@ function skeletonUpdateOnce(this: THREE.Skeleton): void {
   }
   skeletonUpdates += 1;
   skeletonUpdate.call(this);
+}
+
+/** How far `camera` sees, metres, by its projection: the renderer's camera is given its matrices alone, not `far`. */
+export function farPlane({ projectionMatrix: { elements } }: THREE.PerspectiveCamera): number {
+  return elements[14]! / (elements[10]! + 1);
 }
 
 /** The scene's world matrices, already current for the frame's passes. */

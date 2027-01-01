@@ -125,7 +125,7 @@ pub struct Presentation {
     held_units: BTreeMap<EntityRef, HeldUnit>,
     player_id: u32,
     shared_cat: Option<skinned::AmbientModel>,
-    scenery: Scenery,
+    scenery: Arc<Scenery>,
     content: Arc<ZoneContent>,
     /// Received projections, sampled 2 ticks behind the newest (`mmorpg-client-model`, #1058).
     history: SnapshotHistory<ZoneSnapshot>,
@@ -196,12 +196,14 @@ pub struct Presentation {
 impl Presentation {
     /// Presents snapshots of the content revision the scenery was built from;
     /// `content` names and sizes the units of that revision.
+    /// Pass a scenery that others keep as its `Arc`: a copy derives the terrain grids again (#1919).
     pub fn new(
         player_id: u32,
-        scenery: Scenery,
+        scenery: impl Into<Arc<Scenery>>,
         content: Arc<ZoneContent>,
         now: Instant,
     ) -> Result<Self, ClientError> {
+        let scenery = scenery.into();
         if content.revision() != scenery.content_revision {
             return Err("scenery and zone content revisions differ".into());
         }
@@ -229,7 +231,7 @@ impl Presentation {
             })
             .collect();
         let mut units_presenter =
-            UnitPresenter::new(player_id, Arc::clone(&content), Arc::new(scenery.clone()));
+            UnitPresenter::new(player_id, Arc::clone(&content), Arc::clone(&scenery));
         // The native build embeds the strike and spell effects (#894) too.
         units_presenter.set_effect_kits(true);
         // And the `greyhaven-workings` kit, whose pieces a page draws as their files arrive.
@@ -442,7 +444,7 @@ impl Presentation {
     pub fn enter_zone(
         &mut self,
         player_id: u32,
-        scenery: Scenery,
+        scenery: impl Into<Arc<Scenery>>,
         content: Arc<ZoneContent>,
         now: Instant,
     ) -> Result<(), ClientError> {
@@ -456,7 +458,7 @@ impl Presentation {
 
     /// The scenery this presentation draws.
     #[must_use]
-    pub const fn scenery(&self) -> &Scenery {
+    pub fn scenery(&self) -> &Scenery {
         &self.scenery
     }
 
@@ -1106,6 +1108,8 @@ impl Presentation {
                     tick,
                     !self.reduced_motion,
                 ));
+            frame.lighting.weather =
+                world.weather(tick, frame.particle_seconds, !self.reduced_motion);
         }
         self.item_bias = world.lod_bias();
         frame.draws.extend(self.draw_units(now, view, viewer_only));

@@ -84,28 +84,41 @@ export class MinimapPresenter {
     this.#display.show(null);
   }
 
+  /**
+   * Makes the whole map of `scenery` ahead (#1919), while the player still chooses a character: the world's first frame
+   * then only shows it. An entry before it is done shows the coarse map, as without it.
+   */
+  prepare(scenery: Scenery): void {
+    if (this.#scenery === scenery || this.#retained.has(scenery.presentationFingerprint)) { return; }
+    this.#begin(scenery);
+  }
+
   /** Called every frame with the player's position in metres. */
   update(scenery: Scenery, self: { x: number; z: number }): void {
     if (this.#refined) { return; }
     if (this.#scenery !== scenery) {
-      this.#scenery = scenery;
       const retained = this.#retained.get(scenery.presentationFingerprint);
       if (retained) {
+        this.#scenery = scenery;
         this.#retained.delete(scenery.presentationFingerprint);
         this.#finish(scenery, retained);
         return;
       }
-      this.#vectors = styleMinimapVectors(scenery, this.#environment);
-      this.#showCoarse(scenery, self);
-      this.#platform.whenIdle(() => this.#refine(scenery));
-      return;
+      this.#begin(scenery);
     }
     const center = this.#coarseCenter;
-    if (center && Math.hypot(self.x - center.x, self.z - center.z) > COARSE_MARGIN_METRES) { this.#showCoarse(scenery, self); }
+    if (!center || Math.hypot(self.x - center.x, self.z - center.z) > COARSE_MARGIN_METRES) { this.#showCoarse(scenery, self); }
   }
 
   draw(self: { x: number; z: number }, heading: number, facing: number, units: readonly MinimapUnit[], disturbance: MinimapDisturbance | null, exploration: MinimapExploration | null = null): void {
     this.#display.draw(self, heading, facing, units, disturbance, exploration);
+  }
+
+  /** Takes up `scenery`, whose whole map is made from the next idle moment on. */
+  #begin(scenery: Scenery): void {
+    this.#scenery = scenery;
+    this.#vectors = styleMinimapVectors(scenery, this.#environment);
+    this.#platform.whenIdle(() => this.#refine(scenery));
   }
 
   #showCoarse(scenery: Scenery, self: { x: number; z: number }): void {

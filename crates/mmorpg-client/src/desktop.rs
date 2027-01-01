@@ -57,7 +57,7 @@ use winit::{
 /// A zone's scenery and static world built off the window thread for Enter World.
 struct Preparing {
     zone: ZoneId,
-    build: std::thread::JoinHandle<(Scenery, WorldScene)>,
+    build: std::thread::JoinHandle<(Arc<Scenery>, WorldScene)>,
     /// Set at Enter World to the viewer's headwear: the first view is composed from then on.
     choice: Arc<std::sync::OnceLock<Option<&'static str>>>,
 }
@@ -100,11 +100,11 @@ fn prepare_zone(
     zone: ZoneId,
     updates: watch::Receiver<NetworkUpdate>,
     choice: Arc<std::sync::OnceLock<Option<&'static str>>>,
-) -> (Scenery, WorldScene) {
+) -> (Arc<Scenery>, WorldScene) {
     use mmorpg_client::load_graph;
     // The load graph (#1810) times each step of the preparation it plans.
     let scenery = load_graph::span("derived:scenery-build", || {
-        mmorpg_scenery::scenery_for_zone(zone)
+        Arc::new(mmorpg_scenery::scenery_for_zone(zone))
     });
     let world = load_graph::span("derived:world-build", || WorldScene::new(&scenery));
     // The trees, rocks and climbing kit and the ground textures, imported once per process.
@@ -154,7 +154,7 @@ fn prepare_zone(
     );
     if let Some(snapshot) = snapshot
         && let Ok(mut presentation) =
-            Presentation::new(snapshot.viewer_id, scenery.clone(), content, now)
+            Presentation::new(snapshot.viewer_id, Arc::clone(&scenery), content, now)
         && presentation.set_headwear(headwear).is_ok()
         && presentation.push((*snapshot).clone(), now).is_ok()
     {
@@ -2478,7 +2478,7 @@ impl ApplicationHandler for App {
                             let (scenery, world) = prepared.unwrap_or_else(|| {
                                 use mmorpg_client::load_graph::span;
                                 let scenery = span("derived:scenery-build", || {
-                                    mmorpg_scenery::scenery_for_zone(zone)
+                                    Arc::new(mmorpg_scenery::scenery_for_zone(zone))
                                 });
                                 let world =
                                     span("derived:world-build", || WorldScene::new(&scenery));

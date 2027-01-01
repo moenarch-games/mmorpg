@@ -32,7 +32,7 @@ use std::f64::consts::TAU;
 
 /// The asset-tooling bundle the layers' materials come from; entry `<BUNDLE>.<layer>`.
 pub const BUNDLE: &str = "greyhaven.terrain";
-/// Where `scripts/fetch-bundles.sh` places [`BUNDLE`] under `web/public`.
+/// Where `scripts/fetch-kits.sh` places [`BUNDLE`] under `web/public`.
 pub const BUNDLE_DIR: &str = "scenery/greyhaven.terrain";
 /// An overlay texel shows where vertex alpha × base colour alpha reaches this.
 pub const MASK_CUTOFF: f32 = 0.5;
@@ -528,9 +528,7 @@ pub(crate) fn weights(s: &Scenery, g: &TerrainGrid) -> Weights {
         let water = s.water_distance_within([ux, uz], 1_200);
         let shore = if let Some(lake) = shaped_lake {
             (metres(g.heights[i]) - metres(lake.surface)).max(0.) * 10.
-        } else if shaped {
-            f64::INFINITY
-        } else if water == i64::MAX {
+        } else if shaped || water == i64::MAX {
             f64::INFINITY
         } else {
             metres_of(water as f64)

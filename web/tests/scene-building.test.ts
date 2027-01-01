@@ -31,6 +31,24 @@ describe("the shared static scene in the browser", () => {
     expect(modelled).toBe(world.scenery.props.length);
   });
 
+  test("near ground tiles placed a few a call end at the levels placed at once", () => {
+    const eye = [0, 5, 0] as const;
+    const shown = new Uint8Array();
+    const grounds = [0, 1].map(() => { const ground = new Ground(world.staticScene.terrainStream()); ground.advance(); return ground; });
+    grounds[0]!.update(eye, shown);
+    const whole = grounds[0]!.observe();
+    expect(whole.near).toBeGreaterThan(1);
+    // Out of time at once, it still places a tile a call; the others draw their far level meanwhile.
+    for (let placed = 1; placed <= whole.near; placed += 1) {
+      grounds[1]!.update(eye, shown, 0);
+      expect(grounds[1]!.observe().near).toBe(placed);
+    }
+    // The stream also fetches two farther tiles a call, until it has them all.
+    for (const ground of grounds) { for (let call = 0; call < 20; call += 1) { ground.update(eye, shown); } }
+    expect(grounds[1]!.observe()).toEqual(grounds[0]!.observe());
+    for (const ground of grounds) { ground.dispose(); }
+  });
+
   test("terrain carries vertex colours with upward faces, lights glow and water stays translucent", () => {
     // The terrain's visual tiles (#526): a flat far level for every tile, and near levels (the textured grass base and
     // weighted overlays of #525) streamed around the camera.
@@ -47,6 +65,9 @@ describe("the shared static scene in the browser", () => {
     expect(far.some((draw) => draw.far && draw.layer === "grass")).toBe(true);
     expect(far.every((draw) => draw.far)).toBe(true);
     const ground = new Ground(stream);
+    // Out of time at once, it still places a tile a call.
+    for (let placed = 1; placed < tiles; placed += 1) { expect(ground.advance(0)).toBe(false); }
+    expect(ground.advance(0)).toBe(true);
     const coarseRock = ground.root.children.find((child) => child.name === "terrain:rock-far");
     if (!(coarseRock instanceof BatchedMesh)) { throw new Error("coarse cliffs lost their separate material batch"); }
     expect(coarseRock.geometry.getAttribute("uv")).toBeDefined();
@@ -105,6 +126,7 @@ describe("the shared static scene in the browser", () => {
       update: () => new Uint32Array([0, 0]),
     };
     const ground = new Ground(empty, [], [roof]);
+    expect(ground.advance()).toBe(true);
     const batch = ground.root.children.find((child) => child instanceof BatchedMesh);
     if (!(batch instanceof BatchedMesh)) { throw new Error("roof did not enter the material batch"); }
     ground.update([64, 30, -138], scene.shown([64, 11, -138], { outpost: false, settlementProps: false, nature: false, limestone: false, climbing: false, crag: false, workings: false, fortress: false }));

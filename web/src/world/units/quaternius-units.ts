@@ -249,7 +249,7 @@ export type LoadedModel = [QuaterniusKind, [string, number][], string | null];
 /**
  * A beast's or monster's scene at `variant` (`imported::Kind::entry_key`, `Kind::bundle`): the `greyhaven-wildlife`
  * release's beasts (#889) and the `greyhaven-monsters` kit's monsters with their levels of detail (#1704), which
- * `scripts/fetch-bundles.sh` places in `web/public/`.
+ * `scripts/fetch-kits.sh` places in `web/public/`.
  */
 const animalUrl = (kind: Exclude<QuaterniusKind, "Ranger">, variant = "default") => {
   const { wildlifeBundle, wildEntries, entryBundles } = presentationAssets();
@@ -261,7 +261,7 @@ const animalUrl = (kind: Exclude<QuaterniusKind, "Ranger">, variant = "default")
  * resident's declared base (#493, #635). Only the male catalog currently has class outfits. The generic bodies in
  * underwear on the one humanoid rig (`bodyMale`, `bodyFemale`; #1332, `imported::Figure::body`): the same joints,
  * clips and sockets as the Ranger figures, dressed from the garment library ({@link Wardrobe}).
- * `scripts/fetch-bundles.sh` places each bundle in `web/public/characters/<character>/`. Read once per page.
+ * `scripts/fetch-kits.sh` places each bundle in `web/public/characters/<character>/`. Read once per page.
  */
 const figureKeys = (): FigureKeys => presentationAssets().figures;
 /** The two Ranger figures. */
@@ -1517,7 +1517,7 @@ function facialPiece(hair: Hair): string | null {
 }
 
 /**
- * A kit `scripts/fetch-bundles.sh` fetches into `characters/<directory>/`: its descriptor
+ * A kit `scripts/fetch-kits.sh` fetches into `characters/<directory>/`: its descriptor
  * attachment and each entry's glTF URL by `<key>/<variant>`. Null when the kit was not fetched,
  * and the figure keeps what its own bundle offers (`absent` says what). The Redbrand kit's
  * figures (asset-tooling #522) play the male's clips by joint name; the hair kit's pieces
@@ -1535,7 +1535,7 @@ async function loadKit(directory: string, attachmentName: string, absent: string
       scenes: new Map(assets.map((asset) => [`${asset.key}/${asset.variant}`, new URL(asset.path, base).href])),
     };
   } catch (error) {
-    console.info(`The ${directory} kit is not available (run scripts/fetch-bundles.sh); ${absent}`, error);
+    console.info(`The ${directory} kit is not available (run scripts/fetch-kits.sh); ${absent}`, error);
     return null;
   }
 }
@@ -2682,13 +2682,13 @@ export class QuaterniusUnits {
           // Each figure brings the shared clip names. Its own look can draw while other figures and equipment stream.
           if (asset.worldReady) {
             void asset.worldReady.catch((error: unknown) => {
-              console.warn("The world Ranger bundle could not finish loading (scripts/fetch-bundles.sh).", error);
+              console.warn("The world Ranger bundle could not finish loading (scripts/fetch-kits.sh).", error);
             });
           }
           return true;
         },
         (error: unknown) => {
-          console.warn(`Unit model ${kind} failed to load; check the unit bundles (scripts/fetch-bundles.sh).`, error);
+          console.warn(`Unit model ${kind} failed to load; check the unit bundles (scripts/fetch-kits.sh).`, error);
           this.#assets.set(kind, "failed");
           return false;
         },
@@ -2747,7 +2747,7 @@ export class QuaterniusUnits {
       this.#residentsLoaded = true;
       return true;
     }).catch((error: unknown) => {
-      console.warn("The residents' looks failed to load; check the character bundles (scripts/fetch-bundles.sh).", error);
+      console.warn("The residents' looks failed to load; check the character bundles (scripts/fetch-kits.sh).", error);
       return false;
     });
     return this.#residents;

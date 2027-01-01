@@ -1,0 +1,6 @@
+{
+  "release": "hair-kit",
+  "tarUrl": "https://github.com/moenarch-games/kit-characters/releases/download/hair-kit-v1/hair.kit.tar",
+  "tarSha256": "8d6092d085182e6a6b4314e28e3bb38b85e4f33649a50f99c584f4acbe1e9a75",
+  "into": "web/public/characters/hair.kit"
+}

@@ -49,8 +49,8 @@
           "name": "greyhaven-fort-descriptor",
           "path": "descriptor.json",
           "mediaType": "application/json",
-          "byteLength": 14773,
-          "sha256": "22ebce3c1f7b75da18b8d067ebcd3e29017673b4c0e5798faf1c1d3a19309bfc"
+          "byteLength": 14786,
+          "sha256": "a2c8fbd41efb8504442e12c0e4dd4ca125910c41ad3f32e6a32f2bd523038cc7"
         }
       ]
     },
@@ -1904,13 +1904,33 @@
       "variant": "default",
       "path": "threshold.gltf",
       "observations": {
-        "triangles": 216
+        "triangles": 1896
       },
       "resources": [
         {
+          "path": "barn-oxblood-color.png",
+          "byteLength": 341892,
+          "sha256": "710c94081bb3e003ca5549b6fde5bb21f481625ab79101296f89fc7e4629f77f"
+        },
+        {
+          "path": "barn-oxblood-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        },
+        {
           "path": "threshold.bin",
-          "byteLength": 15120,
-          "sha256": "3a3e799b26167a5c5eab3fe06f4ec4337ef2deb184ffc31a1c6b76e1f9f9b6ad"
+          "byteLength": 133104,
+          "sha256": "dd03f047dfe1cb894da88ed8357d75d5f73a5957c8a7851a301735837484c730"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
         },
         {
           "path": "weathered-oak-color.png",
@@ -1929,13 +1949,33 @@
       "variant": "lod1",
       "path": "threshold-lod1.gltf",
       "observations": {
-        "triangles": 120
+        "triangles": 552
       },
       "resources": [
         {
+          "path": "barn-oxblood-color.png",
+          "byteLength": 341892,
+          "sha256": "710c94081bb3e003ca5549b6fde5bb21f481625ab79101296f89fc7e4629f77f"
+        },
+        {
+          "path": "barn-oxblood-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        },
+        {
           "path": "threshold-lod1.bin",
-          "byteLength": 8400,
-          "sha256": "e9b85c76110d45332658111a21ff05e361ea63c1532d2726e04bc220cc0b4d03"
+          "byteLength": 38568,
+          "sha256": "619d9e67ab8852ef24be411b79ead485ea3513455cd863713e056191492050f9"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
         },
         {
           "path": "weathered-oak-color.png",
@@ -1954,13 +1994,23 @@
       "variant": "lod2",
       "path": "threshold-lod2.gltf",
       "observations": {
-        "triangles": 60
+        "triangles": 168
       },
       "resources": [
         {
           "path": "threshold-lod2.bin",
-          "byteLength": 4200,
-          "sha256": "7937a5c6d4eb59aa5b1828b54938cbf1bf21b241bd684fb1a4c344532f6353ff"
+          "byteLength": 11760,
+          "sha256": "8ed472c8fee6b8a8ca4e3e00aca07d4adfbef97a4c631e22910b35d0b1fd68dd"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
         },
         {
           "path": "weathered-oak-color.png",
@@ -1979,13 +2029,13 @@
       "variant": "lod3",
       "path": "threshold-lod3.gltf",
       "observations": {
-        "triangles": 12
+        "triangles": 72
       },
       "resources": [
         {
           "path": "threshold-lod3.bin",
-          "byteLength": 840,
-          "sha256": "a78ca046255519f2d9c74ff8c93dc7a82ccd0f694514b549c574055939bf786c"
+          "byteLength": 5040,
+          "sha256": "f8ac0cae81cd9430ec4a40c92be763e63c84ef7bdc3a9a788df24b8772ca6f9b"
         },
         {
           "path": "weathered-oak-color.png",

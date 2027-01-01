@@ -6,9 +6,9 @@ import { releaseMixer, retainedBundle } from "./zone-lifecycle";
 import { ClipDetail } from "./clip-detail";
 import type { PresentedLean } from "./unit-presenter";
 
-/** The rolling `outpost-kit` bundle `scripts/fetch-bundles.sh` places in `web/public`. */
+/** The pinned `outpost-kit` bundle `scripts/fetch-kits.sh` places in `web/public`. */
 export const OUTPOST_BUNDLE = `${import.meta.env.BASE_URL}buildings/outpost.kit/`;
-/** The rolling `settlement-props` bundle `scripts/fetch-bundles.sh` places in `web/public`. */
+/** This game's own `settlement-props` kit committed in `web/public`. */
 export const SETTLEMENT_BUNDLE = `${import.meta.env.BASE_URL}kits/settlement.props/`;
 
 /**
@@ -112,9 +112,12 @@ export class KitModules {
     });
     this.#detail = new ClipDetail(this.#mixers.length);
     // Static modules: a few draw calls per material instead of one per module and primitive.
-    this.#roots = roots;
-    this.#batched = new BatchedRoots(this.#name, roots, this.#worn > 0 ? this.#placements.map((placement) => placement.wear ?? 0) : null,
+    const batched = await BatchedRoots.inPieces(this.#name, roots, this.#worn > 0 ? this.#placements.map((placement) => placement.wear ?? 0) : null,
       this.#placements.map(({ trainingTarget }) => trainingTarget));
+    // Replaced while it was built: `dispose` released the rest.
+    if (this.#disposed) { batched.dispose(); return; }
+    this.#roots = roots;
+    this.#batched = batched;
     this.#rootsRevision += 1;
   }
 

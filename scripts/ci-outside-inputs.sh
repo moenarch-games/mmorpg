@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
-# Prints what CI's validation reads that is not in the repository, one line each: the published
-# checksum of every bundle without a pin (scripts/fetch-bundles.sh --live) and the current releases
+# Prints what CI's validation reads that is not in the repository, one line each: the current releases
 # of the tools CI installs without a version. The merge queue takes a pull request's result only
 # while these are the same. Fails when one cannot be read; the queue then validates in full.
 set -euo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 CURL=(curl --proto '=https' --tlsv1.2 -fsS --retry 3 --retry-delay 2 --retry-connrefused --max-time 30)
-
-"${ROOT_DIR}/scripts/fetch-bundles.sh" --live
 
 # rust-toolchain.toml names a channel; its manifest's checksum changes with every release.
 channel="$(sed -n 's/^channel = "\([A-Za-z0-9._-]*\)"$/\1/p' "${ROOT_DIR}/rust-toolchain.toml")"

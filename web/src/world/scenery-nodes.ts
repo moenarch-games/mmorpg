@@ -189,18 +189,31 @@ function bounds(group: GroupEntry, reach: Layout["cullReach"]): Bounds {
   };
 }
 
-/**
- * Decodes the shared static world once; unknown shapes fail closed. `rest` is the animated parts' rest transforms
- * (`staticSceneMotion(0, false)`), which a caller may read in an earlier step: a module seeded with another instance's
- * scene realizes it, terrain tiles and all, on that first read (#855).
- */
-export function buildSceneryScene(scenery: Scenery, content: StaticSceneContent, rest?: Float32Array): SceneryScene {
-  let layout: Layout;
+/** The shared static world as its module hands it over: the layout and the buffers it indexes. */
+export type StaticSceneData = { layout: Layout; vertices: Float32Array; indices: Uint32Array; models: Float32Array };
+
+/** Parses the shared static world's layout, in a step of its own where a page must not block (#1919). */
+export function readStaticLayout(content: StaticSceneContent): StaticSceneData["layout"] {
   try {
-    layout = JSON.parse(content.staticScene()) as Layout;
+    return JSON.parse(content.staticScene()) as Layout;
   } catch {
     fail("not JSON");
   }
+}
+
+/** Copies the buffers `layout` indexes out of the shared static world's module. */
+export function readStaticScene(content: StaticSceneContent, layout = readStaticLayout(content)): StaticSceneData {
+  return { layout, vertices: content.staticSceneVertices(), indices: content.staticSceneIndices(), models: content.staticSceneModels() };
+}
+
+/**
+ * Decodes the shared static world once; unknown shapes fail closed. `rest` is the animated parts' rest transforms
+ * (`staticSceneMotion(0, false)`), which a caller may read in an earlier step: a module seeded with another instance's
+ * scene realizes it, terrain tiles and all, on that first read (#855). `data` is what `readStaticScene` read in an earlier
+ * step.
+ */
+export function buildSceneryScene(scenery: Scenery, content: StaticSceneContent, rest?: Float32Array, data: StaticSceneData = readStaticScene(content)): SceneryScene {
+  const { layout, vertices, indices, models } = data;
   if (layout.format !== FORMAT) {
     fail(`unsupported format ${String(layout.format)}`);
   }
@@ -210,9 +223,6 @@ export function buildSceneryScene(scenery: Scenery, content: StaticSceneContent,
   if (CULLS.some((cull) => cull !== "always" && !Number.isFinite(layout.cullReach?.[cull]))) {
     fail("cull reach is missing a class");
   }
-  const vertices = content.staticSceneVertices();
-  const indices = content.staticSceneIndices();
-  const models = content.staticSceneModels();
   const floats = (entry: GeometryEntry) => entry.vertexCount * ((entry.colored ? 9 : 6) + (entry.textured ? 6 : 0) + (entry.weighted ? 1 : 0) + (entry.flowing ? 2 : 0));
   for (const entry of layout.geometries) {
     if (entry.vertexOffset + floats(entry) > vertices.length || entry.indexOffset + entry.indexCount > indices.length) {

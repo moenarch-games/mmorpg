@@ -122,7 +122,7 @@ pub struct Tiles {
     pub chunks: Vec<Vec<FarChunk>>,
     /// Prefixes the near levels' IDs and resource keys (`StaticScene::prefix`).
     prefix: String,
-    grid: TerrainGrid,
+    grid: std::sync::Arc<TerrainGrid>,
     biomes: Vec<Biome>,
     weights: Weights,
     /// Per grid sample, how much a road, the plaza or a field covers it from afar, and its colour.
@@ -215,7 +215,7 @@ impl TilesBuild {
                     tiles: std::mem::take(&mut self.tiles),
                     chunks: Vec::new(),
                     prefix: "scenery".into(),
-                    grid: g.clone(),
+                    grid: std::sync::Arc::new(g.clone()),
                     biomes: std::mem::take(&mut self.biomes),
                     weights: self.weights.take().expect("one build per grid"),
                     worn: worn(s, g),
@@ -572,6 +572,11 @@ impl Tiles {
     /// The rendered terrain grid.
     pub(crate) fn grid(&self) -> &TerrainGrid {
         &self.grid
+    }
+
+    /// The rendered terrain grid, shared.
+    pub(crate) fn shared_grid(&self) -> std::sync::Arc<TerrainGrid> {
+        std::sync::Arc::clone(&self.grid)
     }
 
     /// Camera distance from `eye` (metres) to tile `index`'s bounds.

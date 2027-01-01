@@ -3,6 +3,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { SHADOW_ONLY } from "../static-batches";
 import { bakeShadowLevels } from "../shadow-bake";
 import { closedSurface, UNIT_SHADOW_LEVELS } from "../shadow-lod";
+import { bakeMorphs, morphed } from "./baked-morphs";
 import { boundLevels, mergedLevels } from "./figure-lods";
 
 /**
@@ -138,7 +139,7 @@ export function mergeUnitMeshes(model: THREE.Object3D, keep: ReadonlySet<THREE.O
   }
   const proxies: THREE.SkinnedMesh[] = [];
   const levels: Promise<void>[] = [];
-  const unit: MergedUnit = { meshes: merged.map(({ mesh }) => mesh), shadows: proxies, skeleton, shadowLevels: Promise.resolve(), released: false };
+  const unit: MergedUnit = { meshes: merged.map(({ mesh }) => mesh), shadows: proxies, skeleton, shadowLevels: Promise.resolve(), released: false, baked: [] };
   for (const side of ["single", "double"] as const) {
     const shapes = shadows[side];
     if (shapes.length === 0) { continue; }
@@ -166,6 +167,13 @@ export function mergeUnitMeshes(model: THREE.Object3D, keep: ReadonlySet<THREE.O
       mesh.skeleton = skeleton;
     }
   }
+  // What stays its own draw bakes its morphs too, sharing the rest of its geometry (#1919).
+  const left: THREE.Mesh[] = [];
+  model.traverse((object) => { if (object instanceof THREE.Mesh && !(object instanceof THREE.InstancedMesh)) { left.push(object); } });
+  for (const mesh of left) {
+    const release = bakeMorphs(mesh);
+    if (release) { unit.baked.push(release); }
+  }
   unit.shadowLevels = Promise.all(levels).then(() => {});
   return unit;
 }
@@ -190,10 +198,12 @@ function shadowShape(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
 
 /**
  * A unit's merged meshes, its shadow proxies (one per sidedness) and its shared joint palette, which it frees when
- * dropped (`released`). `shadowLevels` settles once the proxies' simplified levels arrived (#1122).
+ * dropped (`released`). `shadowLevels` settles once the proxies' simplified levels arrived (#1122). `baked` gives back the
+ * geometries of the meshes left unmerged whose morphs were baked (#1919).
  */
 export type MergedUnit = {
   meshes: THREE.SkinnedMesh[]; shadows: THREE.SkinnedMesh[]; skeleton: THREE.Skeleton; shadowLevels: Promise<void>; released: boolean;
+  baked: (() => void)[];
 };
 
 /** The material class a mesh merges in, or null when it stays its own draw. */
@@ -365,37 +375,15 @@ const t = new THREE.Vector4();
 function bindGeometry(mesh: THREE.Mesh, bind: THREE.Matrix4, joints: number[] | null, rigid: number | null,
   textured: boolean, tangents: boolean, uvOf: UvOf | null): THREE.BufferGeometry {
   const source = mesh.geometry;
-  const position = source.getAttribute("position");
-  const normal = source.getAttribute("normal");
   const uv = source.getAttribute("uv");
   const tangent = source.getAttribute("tangent");
   const color = source.getAttribute("color");
   const skinIndex = source.getAttribute("skinIndex");
   const skinWeight = source.getAttribute("skinWeight");
-  const count = position.count;
-  const positions = new Float32Array(count * 3);
-  const normals = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) {
-    positions.set([position.getX(i), position.getY(i), position.getZ(i)], i * 3);
-    if (normal) { normals.set([normal.getX(i), normal.getY(i), normal.getZ(i)], i * 3); }
-  }
+  const count = source.getAttribute("position").count;
   // Faces, age and build (#411, #380) are set once per look: bake them at their weights.
-  const influences = mesh.morphTargetInfluences ?? [];
-  const relative = source.morphTargetsRelative;
-  for (const [name, into] of [["position", positions], ["normal", normals]] as const) {
-    const targets = source.morphAttributes[name] ?? [];
-    targets.forEach((target, k) => {
-      const weight = influences[k] ?? 0;
-      if (weight === 0) { return; }
-      const base = name === "position" ? position : normal;
-      for (let i = 0; i < count; i++) {
-        for (let c = 0; c < 3; c++) {
-          const value = target.getComponent(i, c);
-          into[i * 3 + c]! += weight * (relative ? value : value - (base?.getComponent(i, c) ?? 0));
-        }
-      }
-    });
-  }
+  const positions = morphed(mesh, "position");
+  const normals = morphed(mesh, "normal");
   const normalMatrix = new THREE.Matrix3().getNormalMatrix(bind);
   for (let i = 0; i < count; i++) {
     v.fromArray(positions, i * 3).applyMatrix4(bind).toArray(positions, i * 3);
@@ -474,6 +462,7 @@ export function releaseUnit(model: THREE.Object3D, merged: MergedUnit): void {
   for (const proxy of merged.shadows) {
     for (const level of (proxy.userData.shadowGeometry as THREE.BufferGeometry[] | undefined) ?? []) { geometries.add(level); }
   }
+  for (const release of merged.baked) { release(); }
   for (const geometry of geometries) { geometry.dispose(); }
   const inside = new Set<THREE.Object3D>();
   const skeletons = new Set<THREE.Skeleton>([merged.skeleton]);

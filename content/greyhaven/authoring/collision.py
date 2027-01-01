@@ -49,7 +49,7 @@ declare one yet, and a placement's `grip` overrides both. A procedural ladder or
 one. A generated collider that climbs carries its `grip`; the zone's climbing reads only these.
 Buildings, towers and palisades are sheer.
 
-Run after `scripts/fetch-bundles.sh`, from anywhere, with the standard library and cargo:
+Run after `scripts/fetch-kits.sh`, from anywhere, with the standard library and cargo:
 
     python3 content/greyhaven/authoring/collision.py
 
@@ -141,7 +141,7 @@ def descriptor(bundle, name):
             if attachment.get('name') == name:
                 data = (bundle / attachment['path']).read_bytes()
                 return json.loads(data), hashlib.sha256(data).hexdigest()
-    raise SystemExit(f'{bundle} attaches no {name}; run scripts/fetch-bundles.sh')
+    raise SystemExit(f'{bundle} attaches no {name}; run scripts/fetch-kits.sh')
 
 
 def release(bundle):

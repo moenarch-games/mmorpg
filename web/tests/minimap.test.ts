@@ -256,6 +256,27 @@ describe("minimap presenter", () => {
     expect(full.closed).toBe(false);
   });
 
+  test("a map made ahead is all the first frame shows; an entry before it is done shows the coarse map (#1919)", () => {
+    const worker = new FakeWorker();
+    const { presenter, shown, painted, idle } = presenterHarness(() => worker);
+    const scenery = fixtureScenery();
+    presenter.prepare(scenery);
+    presenter.prepare(scenery);
+    expect(idle).toHaveLength(1);
+    idle.shift()!();
+    const full = bitmap();
+    worker.answer({ bitmap: full });
+    presenter.update(scenery, { x: 0, z: 0 });
+    expect(painted).toEqual([]);
+    expect(shown.at(-1)!.source).toBe(full);
+
+    const early = presenterHarness(() => new FakeWorker());
+    early.presenter.prepare(scenery);
+    early.presenter.update(scenery, { x: 3, z: 4 });
+    expect(early.painted).toEqual([1]);
+    expect(early.idle).toHaveLength(1);
+  });
+
   test("keeps at most two finished maps and releases the oldest", () => {
     const worker = new FakeWorker();
     const { presenter, idle } = presenterHarness(() => worker);

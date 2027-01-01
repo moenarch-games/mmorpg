@@ -283,7 +283,7 @@ mod tests {
                 assert_eq!(
                     std::env::var("MMORPG_ALLOW_MISSING_BUNDLES").as_deref(),
                     Ok("1"),
-                    "missing {key}, run scripts/fetch-bundles.sh"
+                    "missing {key}, run scripts/fetch-kits.sh"
                 );
                 return;
             };
@@ -301,7 +301,7 @@ mod tests {
                 assert_eq!(
                     std::env::var("MMORPG_ALLOW_MISSING_BUNDLES").as_deref(),
                     Ok("1"),
-                    "run scripts/fetch-bundles.sh"
+                    "run scripts/fetch-kits.sh"
                 );
                 eprintln!("SKIPPED: missing Ranger bundle");
                 return;

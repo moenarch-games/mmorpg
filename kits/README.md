@@ -1,6 +1,6 @@
 # This game's own models
 
-Models that only this game uses are made here. What several games share comes as releases through [`scripts/bundles.json`](../scripts/bundles.json).
+Models that only this game uses are made here. What several games share comes as numbered releases of `moenarch-games/kit-*`: `<release>.pin.json` among the finished models (`assets/kits`) pins each, `scripts/fetch-kits.sh` fetches them, and Renovate moves the pins. To add one, add its pin, whose `into` is its place under `web/public`, and read it in the clients.
 
 | Kit | What it is | Built by |
 | --- | --- | --- |
