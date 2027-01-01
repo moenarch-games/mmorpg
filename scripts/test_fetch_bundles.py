@@ -71,7 +71,7 @@ class FetchBundles(unittest.TestCase):
         self.respond(f"{API}/tags/{tag}", json.dumps({"assets": assets}).encode())
 
     def fetch(
-        self, bundle: dict[str, str], token: str | None = TOKEN, pins: list[dict[str, str]] | None = None, args: tuple[str, ...] = (),
+        self, bundle: dict[str, str], token: str | None = TOKEN, own_token: str | None = None, pins: list[dict[str, str]] | None = None, args: tuple[str, ...] = (),
         repository: str = REPOSITORY,
     ) -> subprocess.CompletedProcess[str]:
         manifest = {"repository": repository, "bundles": [bundle]}
@@ -86,6 +86,8 @@ class FetchBundles(unittest.TestCase):
         }
         if token:
             env["GH_TOKEN"] = token
+        if own_token:
+            env["GITHUB_TOKEN"] = own_token
         return subprocess.run(
             ["bash", str(self.root / "scripts/fetch-bundles.sh"), *args], env=env, text=True, capture_output=True, timeout=60
         )
@@ -121,6 +123,14 @@ class FetchBundles(unittest.TestCase):
         self.assertEqual(self.log.read_text(), "")
         self.assertEqual(self.fetch(KIT, pins=[self.pin(second, "demo-kit-v2")]).returncode, 0)
         self.assertEqual(manifest.read_bytes(), b'{"build": 2}')
+
+    def test_a_refused_token_gives_way_to_the_jobs_own(self) -> None:
+        self.publish("demo-figure", {"export.ref.json": b"{}", "model.bin": b"figure"})
+        self.assertNotEqual(self.fetch(FIGURE, token="expired").returncode, 0)
+        result = self.fetch(FIGURE, token="expired", own_token=TOKEN)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Has the CI_TOKEN secret expired?", result.stderr)
+        self.assertEqual((self.root / "web/public/characters/demo.figure/model.bin").read_bytes(), b"figure")
 
     def test_a_bundle_and_its_pin_come_from_the_repository_it_names(self) -> None:
         tar = self.archive(b'{"build": 1}')
