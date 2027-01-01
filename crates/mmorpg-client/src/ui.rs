@@ -1113,7 +1113,7 @@ impl GameUi {
                         ui.small(format!("Target: {}", (frame.names)(tot)));
                     }
                     ui.horizontal(|ui| {
-                        if matches!(target, EntityRef::Npc(_)) && ui.button("Talk (E)").clicked() {
+                        if matches!(target, EntityRef::Npc(_)) && ui.button("Talk").clicked() {
                             intents.push(UiIntent::Talk);
                         }
                         if unit.is_some_and(|u| u.flags.lootable)

@@ -13,7 +13,9 @@ import {
   hasRetainedCharacterSaves,
   loadCreatedCharacters,
   mergeStoredRoster,
+  rememberSelectedCharacter,
   saveCreatedCharacters,
+  selectedCharacterId,
 } from "../src/character-roster";
 import { storageKeyForCharacter } from "../src/character-customization";
 import { MemoryStorage } from "./support/local-characters";
@@ -81,6 +83,13 @@ test("created roster round-trips without storing the built-in character", () => 
   assert.deepEqual(loaded, [one, two]);
   assert.ok(storage.items.get(ROSTER_KEY)?.includes('"local-1"'));
   assert.ok(!storage.items.get(ROSTER_KEY)?.includes(PREVIEW_CHARACTER.id));
+});
+
+test("the character last chosen is found again on the next visit", () => {
+  const storage = new MemoryStorage();
+  assert.equal(selectedCharacterId(storage), null);
+  rememberSelectedCharacter(storage, "local-2");
+  assert.equal(selectedCharacterId(storage), "local-2");
 });
 
 test("roster parsing fails closed for corrupt schema, duplicate identity, and invalid class/sex", () => {
