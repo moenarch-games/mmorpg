@@ -1552,6 +1552,12 @@ pub fn load_fight_rules() {
     let _ = mmorpg_core::authoring::authored_fight_rules();
 }
 
+/// Parses the collision files Greyhaven's content is built from, for the same reason.
+#[wasm_bindgen(js_name = loadCollision)]
+pub fn load_collision() {
+    mmorpg_greyhaven::greyhaven_vale::load_collision();
+}
+
 /// Builds the presented zone's presentation scenery one step per call (#855, #1919): the base
 /// zone's content, its ground and dressing, its scatter, the hosted content, then the layout, so
 /// the page yields between them instead of building it in one task on first use. True once it is

@@ -39,6 +39,7 @@ const MODULE: GpuModule = {
   seedNature: () => undefined,
   seedContentBase: () => undefined,
   loadFightRules: () => undefined,
+  loadCollision: () => undefined,
   loadContent: () => undefined,
   WorldRenderer: { start: () => Promise.reject(new Error("not started in tests")) },
 };

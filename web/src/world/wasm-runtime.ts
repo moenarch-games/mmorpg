@@ -119,6 +119,10 @@ export async function loadLocalWorld(
   // The fight rules the content is validated against, in a task before it (#1919).
   generated.loadFightRules();
   await nextTask();
+  if (greyhaven) {
+    generated.loadCollision();
+    await nextTask();
+  }
   generated.catalog();
   await nextTask();
   // The presentation scenery in steps, a task each (#855, #1919): its base zone, its scatter, then its layout over the validated content.
