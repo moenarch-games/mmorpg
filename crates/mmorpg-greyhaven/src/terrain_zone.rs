@@ -106,15 +106,6 @@ impl TerrainZone {
         }
     }
 
-    /// The zone's named areas.
-    #[must_use]
-    pub fn areas(self) -> &'static mmorpg_core::ZoneAreas {
-        match self {
-            Self::Greyhaven => greyhaven_vale::areas(),
-            Self::Isendale => isendale::areas(),
-        }
-    }
-
     /// The zone's designed land: region, design and roads.
     #[must_use]
     pub fn land(self) -> &'static Land {

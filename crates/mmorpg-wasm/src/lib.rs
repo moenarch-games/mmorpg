@@ -2700,7 +2700,7 @@ fn kit_parts(
             (
                 mmorpg_presentation::world_dressing::assets(
                     scenery,
-                    mmorpg_presentation::world_dressing::Kit::SettlementProps,
+                    mmorpg_presentation::Kit::SettlementProps,
                 ),
                 parts.collect(),
             )
