@@ -57,6 +57,7 @@ jobs:
         if: steps.scope.outputs.docs != 'true'
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: scripts/ci-asset-cache.sh
       - if: steps.assets.outputs.key != ''
         id: restore
@@ -68,6 +69,7 @@ jobs:
       - if: steps.scope.outputs.docs != 'true'
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: scripts/fetch-bundles.sh
       - if: github.event_name == 'push' && steps.assets.outputs.key != '' && steps.restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
@@ -81,6 +83,7 @@ jobs:
         if: steps.scope.outputs.web == 'true'
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           scripts/ci-install-bun.sh
           scripts/ci-install-wasm-bindgen.sh

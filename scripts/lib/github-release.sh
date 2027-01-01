@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # Authenticated GitHub release downloads, sourced by the fetch and CI install scripts. A token from
-# GH_TOKEN or GITHUB_TOKEN selects the REST API. Callers fall back to the public URL without one.
+# GH_TOKEN or GITHUB_TOKEN selects the REST API. With both, GITHUB_TOKEN takes over when GitHub refuses GH_TOKEN: CI_TOKEN
+# expires, and an expired token gets a 401 even for a public release. Callers fall back to the public URL without one.
 # The token reaches curl through a process-substitution config, never its arguments.
 
 GITHUB_RELEASE_TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
@@ -15,10 +16,20 @@ github_release_report_mode() {
   fi
 }
 
-# curl with the token and bounded retries of transient failures.
-github_release_curl() {
+# curl with token `$1` and bounded retries of transient failures.
+github_release_curl_as() {
+  local token="$1"
+  shift
   curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 5 --retry-connrefused \
-    --config <(printf 'header = "Authorization: Bearer %s"\n' "${GITHUB_RELEASE_TOKEN}") "$@"
+    --config <(printf 'header = "Authorization: Bearer %s"\n' "${token}") "$@"
+}
+
+# The same with the token of this run, then with GITHUB_TOKEN when GitHub answers that one with an error.
+github_release_curl() {
+  github_release_curl_as "${GITHUB_RELEASE_TOKEN}" "$@" && return 0
+  [[ -n "${GITHUB_TOKEN:-}" && "${GITHUB_TOKEN}" != "${GITHUB_RELEASE_TOKEN}" ]] || return 1
+  echo "::warning::GitHub refused a release request with GH_TOKEN; trying GITHUB_TOKEN. Has the CI_TOKEN secret expired?" >&2
+  github_release_curl_as "${GITHUB_TOKEN}" "$@"
 }
 
 # Writes the JSON at REST `path` (below repos/) to `out`.
