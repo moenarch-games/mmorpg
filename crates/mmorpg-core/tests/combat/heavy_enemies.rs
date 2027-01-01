@@ -1,13 +1,14 @@
 //! A foe that shrugs off light hits (#2115, Atlas 5.2.i2115): the first blows of a chain and the
 //! running, backing and airborne moves leave the Redbrand Brute its attack and its place; a
-//! finisher, a charged attack and a class ability end it as they end anybody's.
+//! charged attack and a class ability end it as they end anybody's. So does a finisher, but not
+//! again before the Brute has carried an attack through (#2145, Atlas 5.2.i2145).
 use std::sync::Arc;
 
 use crate::support::classes;
 use mmorpg_core::sim_fight::{MoveRef, foe::Way};
 use mmorpg_core::{
-    CreatureId, EntityRef, Equipment, FightAim, FightInput, HitReaction, ItemId, ZoneCommand,
-    ZoneEvent, ZoneSimulation,
+    CanonicalZoneSnapshot, CreatureAi, CreatureId, EntityRef, Equipment, FightAim, FightInput,
+    HitReaction, ItemId, ZoneCommand, ZoneEvent, ZoneSimulation,
 };
 use mmorpg_greyhaven::sandbox;
 
@@ -47,6 +48,8 @@ struct Seen {
     reaction: Option<HitReaction>,
     /// The foe took health from the fighter this tick.
     struck_back: bool,
+    /// The health the fighter took from the foe this tick.
+    dealt: u32,
 }
 
 /// What a blow that met the foe in its wind-up did.
@@ -58,9 +61,26 @@ struct Met {
     landed: bool,
     flinching: bool,
     reaction: Option<HitReaction>,
+    /// The health it cost the foe.
+    dealt: u32,
+}
+
+/// What the foe went through before the two face each other.
+#[derive(Clone, Copy, Debug)]
+enum Before {
+    /// The move staggers or throws it while it waits.
+    Interrupted(Does),
+    /// It begins an attack and the move ends it before its cut is over.
+    CutShort(Does),
+    /// It carries an attack through, and the fighter stands in its way or does not.
+    Attacks { hits: bool },
+    /// It gives up and is back at its place.
+    GoesHome,
 }
 
 struct Fight {
+    /// The zone as the two first faced each other.
+    stage: CanonicalZoneSnapshot,
     zone: ZoneSimulation,
     sequence: u32,
     seen: Vec<Seen>,
@@ -90,6 +110,7 @@ impl Fight {
         zone.apply_command(1, 1, warden).unwrap();
         zone.advance_tick().unwrap();
         let mut fight = Self {
+            stage: zone.snapshot().unwrap(),
             zone,
             sequence: 1,
             seen: Vec::new(),
@@ -107,10 +128,109 @@ impl Fight {
             player.equipment = Equipment::from_slots(slots).unwrap();
             state.creatures[0].swing_timer = 90;
         });
+        fight.stage = fight.zone.snapshot().unwrap();
         fight
     }
 
-    fn edit(&mut self, change: impl FnOnce(&mut mmorpg_core::CanonicalZoneSnapshot)) {
+    /// The same fight, its zone restored from a snapshot.
+    fn restored(&self) -> Self {
+        let state = self.zone.snapshot().unwrap();
+        Self {
+            stage: self.stage.clone(),
+            zone: ZoneSimulation::from_snapshot(state, Arc::clone(self.zone.content())).unwrap(),
+            sequence: self.sequence,
+            seen: self.seen.clone(),
+            began: self.began,
+        }
+    }
+
+    /// The two face each other as at first, whole and rested, with what the foe itself keeps.
+    fn face_off(&mut self) {
+        let stage = self.stage.clone();
+        self.edit(|state| {
+            let (player, first) = (&mut state.players[0], &stage.players[0]);
+            player.position = first.position;
+            player.velocity = first.velocity;
+            player.facing = first.facing;
+            player.combat.health = first.combat.health;
+            player.combat.abilities = first.combat.abilities.clone();
+            player.combat.fight = first.combat.fight;
+            let (foe, first) = (&mut state.creatures[0], &stage.creatures[0]);
+            foe.position = first.position;
+            foe.velocity = first.velocity;
+            foe.facing = first.facing;
+            foe.health = first.health;
+            foe.swing_timer = first.swing_timer;
+            foe.abilities = first.abilities.clone();
+        });
+        self.seen.clear();
+    }
+
+    fn wait_for_attack(&mut self) {
+        self.edit(|state| state.creatures[0].swing_timer = 1);
+        while self.seen.last().is_none_or(|seen| seen.act.is_none()) {
+            assert!(self.seen.len() < 300, "it attacks");
+            self.tick();
+        }
+    }
+
+    /// The foe goes through `before`, and the two face each other again. `false` if the fighter's
+    /// move did not reach it as meant.
+    fn goes_through(&mut self, before: Before) -> bool {
+        let interrupted = |fight: &Self| fight.seen.iter().any(|seen| interrupts(seen.reaction));
+        let done = match before {
+            Before::Interrupted(what) => {
+                self.edit(|state| state.creatures[0].swing_timer = 600);
+                self.does(what);
+                self.ticks(200);
+                interrupted(self)
+            }
+            Before::CutShort(what) => {
+                self.wait_for_attack();
+                self.ticks(4);
+                self.does(what);
+                self.edit(|state| state.creatures[0].swing_timer = 600);
+                self.ticks(200);
+                // Its swing, the shorter of the two attacks, cuts from its 57th tick on.
+                let attack = self.seen.iter().rev().find_map(|seen| seen.act).unwrap();
+                interrupted(self) && attack.1 < 57
+            }
+            Before::Attacks { hits } => {
+                self.wait_for_attack();
+                if !hits {
+                    let away =
+                        mmorpg_core::trig::point_along(sandbox::START, sandbox::START_FACING, -900);
+                    self.edit(|state| {
+                        state.players[0].position = [away[0] as f32, 90.0, away[1] as f32];
+                    });
+                }
+                while self.seen.last().unwrap().act.is_some() {
+                    self.tick();
+                }
+                assert_eq!(self.seen.iter().any(|seen| seen.struck_back), hits);
+                true
+            }
+            // The fighter is off its threat table and far away, so it gives up.
+            Before::GoesHome => {
+                let ai = |fight: &Self| fight.zone.snapshot().unwrap().creatures[0].ai;
+                assert_eq!(ai(self), CreatureAi::Engaged);
+                self.edit(|state| {
+                    state.creatures[0].threat.clear();
+                    state.players[0].position = [3_500.0, 90.0, -3_500.0];
+                });
+                while !matches!(ai(self), CreatureAi::Idle { .. }) {
+                    assert!(self.seen.len() < 300, "it is home");
+                    self.tick();
+                }
+                assert!(self.seen.iter().all(|seen| seen.act.is_none()));
+                true
+            }
+        };
+        self.face_off();
+        done
+    }
+
+    fn edit(&mut self, change: impl FnOnce(&mut CanonicalZoneSnapshot)) {
         let mut state = self.zone.snapshot().unwrap();
         change(&mut state);
         self.zone = ZoneSimulation::from_snapshot(state, Arc::clone(self.zone.content())).unwrap();
@@ -225,6 +345,7 @@ impl Fight {
                     matches!(event, ZoneEvent::DamageTaken { source, amount, .. }
                         if *source == FOE && *amount > 0)
                 }),
+            dealt: self.zone.fight_hits(1).iter().map(|hit| hit.amount).sum(),
         });
     }
 
@@ -235,9 +356,14 @@ impl Fight {
     }
 }
 
-/// `foe` winds up its first attack and the fighter's move reaches it before the club cuts: the
-/// fighter begins at each tick in turn until it does.
+/// `foe` winds up its first attack and the fighter's move reaches it before the club cuts.
 fn meets(foe: &str, hands: Hands, what: Does) -> Met {
+    meets_after(foe, hands, &[], what)
+}
+
+/// `foe` went through each of `before`, then winds up an attack, and the fighter's move reaches it
+/// before the club cuts: the fighter begins at each tick in turn until it does.
+fn meets_after(foe: &str, hands: Hands, before: &[Before], what: Does) -> Met {
     let rules = mmorpg_core::fight_rules();
     let kind = rules.foe(if foe == BRUTE { "brute" } else { "bandit" });
     let kind = kind.expect("a foe of the data");
@@ -245,9 +371,19 @@ fn meets(foe: &str, hands: Hands, what: Does) -> Met {
     let places = [180, 130]
         .into_iter()
         .flat_map(|far| (1..=4).map(move |seed| (far, seed)));
-    let tries = places.flat_map(|place| (0..160).step_by(2).map(move |wait| (place, wait)));
-    for (place, wait) in tries {
+    let ready = places.filter_map(|place| {
         let mut fight = Fight::new(foe, hands, place);
+        before
+            .iter()
+            .all(|&before| fight.goes_through(before))
+            .then_some(fight)
+    });
+    let tries = ready.flat_map(|fight| {
+        (0..160)
+            .step_by(2)
+            .map(move |wait| (fight.restored(), wait))
+    });
+    for (mut fight, wait) in tries {
         fight.ticks(wait);
         fight.does(what);
         if !fight.began {
@@ -278,6 +414,7 @@ fn meets(foe: &str, hands: Hands, what: Does) -> Met {
             landed: rest.iter().any(|seen| seen.struck_back),
             flinching: fight.seen[at].flinch > 0,
             reaction: fight.seen[at].reaction,
+            dealt: fight.seen[at].dealt,
         };
     }
     panic!("no tick to begin at brings {hands:?} {what:?} to a {foe} winding up");
@@ -329,6 +466,92 @@ fn a_finisher_a_charged_attack_and_an_ability_still_end_a_brutes_attack() {
         assert!(!met.kept && !met.landed, "{hands:?} {what:?}: {met:?}");
         assert!(interrupts(met.reaction), "{hands:?} {what:?}: {met:?}");
     }
+}
+
+/// Heavy foes finish an attack between two finishers (#2145, Atlas 5.2.i2145).
+#[test]
+fn a_brute_interrupted_once_keeps_and_lands_its_next_attack_through_a_finisher() {
+    let finisher = Does::Chain(2);
+    for (hands, by) in [
+        (GREATSWORD, finisher),
+        (SWORD_AND_BUCKLER, finisher),
+        // Its finisher throws by the ability it looses.
+        (WAND, finisher),
+        // Whatever interrupted it counts, not a finisher alone.
+        (GREATSWORD, Does::Charged),
+        (SWORD_AND_BUCKLER, Does::Ability),
+    ] {
+        let met = meets_after(BRUTE, hands, &[Before::Interrupted(by)], finisher);
+        assert!(met.kept, "{hands:?} after {by:?}: {met:?}");
+        // The wand's bolt meets it before it came within reach.
+        assert!(met.landed || hands == WAND, "{hands:?}: {met:?}");
+        assert!(met.flinching && met.dealt > 0, "{hands:?}: {met:?}");
+        assert!(!interrupts(met.reaction), "{hands:?}: {met:?}");
+    }
+}
+
+#[test]
+fn a_finisher_works_again_once_the_brute_carried_an_attack_through() {
+    let interrupted = Before::Interrupted(Does::Chain(2));
+    for before in [
+        Before::Attacks { hits: true },
+        // A miss counts as well.
+        Before::Attacks { hits: false },
+        Before::GoesHome,
+    ] {
+        let met = meets_after(BRUTE, GREATSWORD, &[interrupted, before], Does::Chain(2));
+        assert!(!met.kept && !met.landed, "{before:?}: {met:?}");
+        assert!(interrupts(met.reaction), "{before:?}: {met:?}");
+    }
+}
+
+#[test]
+fn a_charged_attack_and_an_ability_end_a_brutes_attack_even_right_after_an_interruption() {
+    let interrupted = Before::Interrupted(Does::Chain(2));
+    for (hands, what) in [
+        (GREATSWORD, Does::Charged),
+        (SWORD_AND_BUCKLER, Does::Ability),
+    ] {
+        let met = meets_after(BRUTE, hands, &[interrupted], what);
+        assert!(!met.kept && !met.landed, "{hands:?} {what:?}: {met:?}");
+        assert!(interrupts(met.reaction), "{hands:?} {what:?}: {met:?}");
+    }
+    // The attack they end was not carried through.
+    let before = [interrupted, Before::CutShort(Does::Ability)];
+    let met = meets_after(BRUTE, SWORD_AND_BUCKLER, &before, Does::Chain(2));
+    assert!(met.kept && !interrupts(met.reaction), "{met:?}");
+}
+
+#[test]
+fn a_brute_interrupted_before_a_snapshot_goes_on_from_it_exactly() {
+    let play = |restored: bool| {
+        let mut fight = Fight::new(BRUTE, GREATSWORD, (180, 1));
+        assert!(fight.goes_through(Before::Interrupted(Does::Chain(2))));
+        fight.ticks(20);
+        if restored {
+            fight = fight.restored();
+        }
+        fight.does(Does::Chain(2));
+        let after: Vec<_> = (0..240)
+            .map(|_| {
+                fight.tick();
+                fight.zone.snapshot().unwrap()
+            })
+            .collect();
+        (fight.seen, after)
+    };
+    let (seen, unbroken) = play(false);
+    assert!(seen.iter().any(|seen| seen.touched));
+    assert!(!seen.iter().any(|seen| interrupts(seen.reaction)));
+    assert!(unbroken == play(true).1);
+}
+
+#[test]
+fn a_bandit_loses_its_attack_to_every_finisher() {
+    let before = [Before::Interrupted(Does::Chain(2))];
+    let met = meets_after(BANDIT, GREATSWORD, &before, Does::Chain(2));
+    assert!(!met.kept && !met.landed, "{met:?}");
+    assert!(interrupts(met.reaction), "{met:?}");
 }
 
 #[test]

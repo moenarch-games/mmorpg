@@ -38,7 +38,7 @@ pub mod wolf;
 pub use fighter::{Event, Facts, Fighter, Ground, Input, Press, Refusal, Steer, Token};
 pub use figure::{Capsule, Channels, Gear, Parts, Stand, V};
 pub use foe::{Foe, FoeEvent, FoeFacts, FoeKind, FoeSteer, Foes};
-pub use rules::{Kit, Move, MoveRef, Rules, ticks};
+pub use rules::{Kit, Move, MoveRef, Rules, Weight, ticks};
 
 /// The fight runs at 60 ticks a second.
 pub const TICK_HZ: u8 = 60;

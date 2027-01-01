@@ -1,7 +1,7 @@
 # Fresh fighting rules
 
 The tables of the fresh fighting rules (#1896, #1904, #1908, #1916, Atlas `5.2.i1896` to `5.2.i1896-12`,
-`5.2.i1908`, `5.2.i1916`, `5.2.i2115`). Greyhaven, the Redbrand Depths and training bind the authored rules at content construction.
+`5.2.i1908`, `5.2.i1916`, `5.2.i2115`, `5.2.i2145`). Greyhaven, the Redbrand Depths and training bind the authored rules at content construction.
 Add each new enemy to the roster or supply measured contact frames for its own rig.
 
 The `sim-fight` crate owns the files' shape and everything a fighter's body does with them
@@ -55,14 +55,21 @@ catalogue, or loading fails. Two moves:
 A foe with `"shrugs_light_hits": true` in `foes.json` is heavy (#2115, Atlas `5.2.i2115`); the
 Redbrand Brute is. It keeps its attack and its place through light hits: the chain's first two
 moves and the `running`, `backing` and `airborne` moves. They cost it the same health and it
-flinches, but their stagger, throw or stun does nothing to it. The chain's finisher, the charged
-tiers and the class slots interrupt and throw it like anyone.
+flinches, but their stagger, throw or stun does nothing to it. The charged tiers and the class
+slots interrupt and throw it like anyone.
 
-The rule goes by the move, not by its numbers, so it also covers the light moves that loose an
-`ability` (the wand's Repelling Bolt while backing off). Such an ability is light when no
-finisher, charged tier or slot of any kit names it too; give a heavy version its own ability. The
-key belongs to the foe, so every creature template that names that foe shares it. Creatures at
-least 1.4 m across shrug off every weapon blow without it, as before (Atlas `5.2.77`).
+The chain's finisher does so once (#2145, Atlas `5.2.i2145`). Whatever staggered, stunned or threw
+it, the foe is braced from then on and shrugs off finishers like light hits, until it has carried
+an attack through to the end of its cut, hit or miss. An attack that a charged tier or a slot ends
+does not count. It is not braced when it spawns, and no longer once it dies or gives up and goes
+home.
+
+The rule goes by the move, not by its numbers, so it also covers the moves that loose an `ability`
+(the wand's Repelling Bolt while backing off, its finisher's Arc Burst). Such an ability counts as
+the heaviest move of any kit that names it: a charged tier or a slot before a finisher, a finisher
+before a light move. Give a heavy version its own ability. The key belongs to the foe, so every
+creature template that names that foe shares it. Creatures at least 1.4 m across shrug off every
+weapon blow without it, as before (Atlas `5.2.77`).
 
 ## Which weapon a fighter holds
 

@@ -164,17 +164,26 @@ pub enum MoveRef {
     },
 }
 
+/// How much a hit of a move does to a heavy foe ([`crate::FoeKind::shrugs_light_hits`], #2115,
+/// Atlas 5.2.i2115), lightest first.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum Weight {
+    /// The chain before its finisher and what a basic press does running, backing off or in the
+    /// air: it never interrupts nor throws it.
+    Light,
+    /// The chain's finisher: it does unless the foe is braced ([`crate::Foe::braced`], #2145).
+    Finisher,
+    /// The charged tiers and the slots: they always do.
+    Full,
+}
+
 impl MoveRef {
-    /// Whether a hit of it is a light one (#2115, Atlas 5.2.i2115), which a heavy foe
-    /// ([`crate::FoeKind::shrugs_light_hits`]) shrugs off: the chain before its finisher and what
-    /// a basic press does running, backing off or in the air. The finisher, the charged tiers and
-    /// the slots are not.
     #[must_use]
-    pub const fn is_light(self) -> bool {
+    pub const fn weight(self) -> Weight {
         match self {
-            Self::Chain(step) => step < 2,
-            Self::Running | Self::Backing | Self::Airborne => true,
-            Self::Charged(_) | Self::Slot { .. } => false,
+            Self::Chain(0 | 1) | Self::Running | Self::Backing | Self::Airborne => Weight::Light,
+            Self::Chain(_) => Weight::Finisher,
+            Self::Charged(_) | Self::Slot { .. } => Weight::Full,
         }
     }
 }

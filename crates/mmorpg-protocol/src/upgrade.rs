@@ -154,6 +154,13 @@ pub struct PreviousLayout {
 
 /// Every earlier canonical layout this release upgrades from, newest first.
 pub const PREVIOUS_LAYOUTS: &[PreviousLayout] = &[
+    // A bit of a foe's flags that was always 0 says that it is braced (#2145): every other byte is
+    // as before, and no foe of a world saved then is braced.
+    PreviousLayout {
+        protocol_id: 0x00be_0d8d,
+        left_by: "#2145 braced heavy foes",
+        layout: Layout::Current,
+    },
     PreviousLayout {
         protocol_id: Layout::PreFightAim.protocol_id(),
         left_by: "#2098 the aim apart from the heading",
