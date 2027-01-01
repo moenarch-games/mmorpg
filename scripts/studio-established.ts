@@ -2,9 +2,9 @@
 // Review the assets the game already ships ("established"), not only new candidates (#1691, docs/PRODUCTION_STUDIO.md).
 //
 //   bun scripts/studio-established.ts list [--assets <glob,...>] [--url <studio> --token-file <file>]
-//       Every shipped asset: each bundle scripts/bundles.json fetches, each model entry of it (the fetched
-//       web/public/<dest>/manifest.json, or the live release's for a release published file by file), whether
-//       asset-tooling can build a review candidate of it and, with a studio, its task there.
+//       Every shipped asset: each shared kit assets/kits pins, each model entry of it (the manifest of the build
+//       scripts/fetch-kits.sh fetched), whether asset-tooling can build a review candidate of it and, with a studio,
+//       its task there.
 //   bun scripts/studio-established.ts submit --export <gameplay-geometry.json> [--assets <glob,...>]
 //       [--url <studio> --token-file <file>] [--issues <file>] [--github-ref <owner/repo#n>] [--work <dir>] [--dry-run]
 //       Submits the selected shipped assets that the studio does not hold yet, as established tasks: candidate and
@@ -17,12 +17,12 @@
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 
 const ROOT = path.resolve(import.meta.dir, "..");
-const BUNDLES = path.join(ROOT, "scripts/bundles.json");
+const PINS = path.join(ROOT, "assets/kits");
 /** Per-asset GitHub issues decisions are posted to, and review subjects (#1691). */
 export const ISSUES = path.join(ROOT, "scripts/studio-established.json");
 const SUBMIT_SCRIPT = "scripts/production-studio-submit.ts";
@@ -50,11 +50,23 @@ export type StudioTask = { id: number; asset: string; state: string; revision: n
 // ---------------------------------------------------------------------------------------------------------------
 // What the game ships
 
-export type Bundle = { release: string; dest: string };
+/** A shared kit's release and the directory, from the repository's root, its pin puts it in. */
+type Kit = { release: string; into: string };
 
-export async function readBundles(file = BUNDLES): Promise<Bundle[]> {
-  const data = JSON.parse(await readFile(file, "utf8")) as { bundles: Bundle[] };
-  return data.bundles.map(({ release, dest }) => ({ release, dest }));
+async function readKits(): Promise<Kit[]> {
+  const pins = (await readdir(PINS)).filter((name) => name.endsWith(".pin.json")).sort();
+  return Promise.all(pins.map(async (name) => JSON.parse(await readFile(path.join(PINS, name), "utf8")) as Kit));
+}
+
+/** The manifest of a fetched kit: beside its files, or in the tar of a kit published file by file (the figures). */
+async function readManifest(kit: Kit): Promise<string> {
+  const directory = path.join(ROOT, kit.into);
+  const manifest = path.join(directory, "manifest.json");
+  if (existsSync(manifest)) return readFile(manifest, "utf8");
+  const tar = path.join(directory, `${path.basename(kit.into)}.tar`);
+  const result = spawnSync("tar", ["-xOf", tar, "manifest.json"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (result.status !== 0) throw new Error(`${kit.release} is not fetched: run scripts/fetch-kits.sh`);
+  return result.stdout;
 }
 
 /** `*`-globs, comma-separated: `greyhaven.wild.*,settlement.props.barrel`. No globs selects everything. */
@@ -196,33 +208,23 @@ function tooling(options: Options, args: string[]) {
 
 type Shipped = { id: string; release: string; key: string; variant: string; sha256: string; plan: { action: string; reason?: string; reference?: unknown } };
 
-/** The model entries of every shipped bundle the selection names, with asset-tooling's plan for each. */
-async function shippedAssets(at: any, profiles: any, options: Options, work: string) {
+/** The model entries of every shared kit the selection names, with asset-tooling's plan for each. */
+async function shippedAssets(at: any, profiles: any, options: Options) {
   const chosen = selector(options.assets);
   const shipped: Shipped[] = [];
   const skipped: { release: string; reason: string }[] = [];
-  for (const bundle of await readBundles()) {
-    const profile = profiles.releases[bundle.release];
+  for (const kit of await readKits()) {
+    const profile = profiles.releases[kit.release];
     if (!profile || "unsupported" in profile) {
-      skipped.push({ release: bundle.release, reason: profile ? profile.unsupported : "no review profile in asset-tooling's review/production-studio/releases.json" });
+      skipped.push({ release: kit.release, reason: profile ? profile.unsupported : "no review profile in asset-tooling's review/production-studio/releases.json" });
       continue;
     }
-    let manifestFile = path.join(ROOT, "web/public", bundle.dest, "manifest.json");
-    if (!existsSync(manifestFile)) {
-      // A release published file by file (the figures): its review tar holds the manifest.
-      manifestFile = path.join(work, `${bundle.release}.manifest.json`);
-      const result = tooling(options, ["previous", bundle.release, manifestFile]);
-      if (result.status !== 0) {
-        skipped.push({ release: bundle.release, reason: `cannot read the live manifest: ${(result.stderr || result.stdout).trim().split("\n")[0]}` });
-        continue;
-      }
-    }
-    const assets = at.logicalAssets(JSON.parse(await readFile(manifestFile, "utf8"))).filter((asset: any) => chosen(asset.id));
-    const plan = at.submissionPlan(bundle.release, assets.map((asset: any) => ({ asset, status: "selected", previous: null })), profiles);
+    const assets = at.logicalAssets(JSON.parse(await readManifest(kit))).filter((asset: any) => chosen(asset.id));
+    const plan = at.submissionPlan(kit.release, assets.map((asset: any) => ({ asset, status: "selected", previous: null })), profiles);
     for (const item of plan) {
       const asset = item.change.asset;
       if (item.action === "unsupported" && asset.kind !== "scene") continue; // sounds, descriptors: not models
-      shipped.push({ id: asset.id, release: bundle.release, key: asset.key, variant: asset.variant, sha256: asset.levels[0].sha256, plan: item });
+      shipped.push({ id: asset.id, release: kit.release, key: asset.key, variant: asset.variant, sha256: asset.levels[0].sha256, plan: item });
     }
   }
   return { shipped, skipped };
@@ -296,7 +298,7 @@ async function submit(at: any, options: Options, token: string | undefined, work
   for (const [release, assets] of byRelease) {
     const dir = path.join(work, release);
     // asset-tooling builds and verifies each entry's candidate from the live release (the shipped one, unless
-    // scripts/bundles.pin.json holds the bundle at an older build), uploading nothing.
+    // the pin in assets/kits is still at an older build), uploading nothing.
     const built = tooling(options, ["submit", release, "--entries", assets.map((asset) => asset.id).join(","), "--work", dir, "--dry-run"]);
     if (built.status !== 0) console.error(`${release}: asset-tooling: ${(built.stderr || built.stdout).trim()}`);
     for (const asset of assets) {
@@ -305,7 +307,7 @@ async function submit(at: any, options: Options, token: string | undefined, work
         const candidate = JSON.parse(await readFile(path.join(candidateDir, "candidate.json"), "utf8"));
         // The candidate must be of the entry this checkout fetched: a newer live release is not what it ships yet.
         const source = candidate.sources?.find((entry: { role: string }) => entry.role === "release-entry")?.sha256;
-        if (source !== asset.sha256) throw new Error(`the live ${release} release's entry (${source}) differs from the fetched one (${asset.sha256}): run scripts/fetch-bundles.sh, or move its pin in scripts/bundles.pin.json`);
+        if (source !== asset.sha256) throw new Error(`the live ${release} release's entry (${source}) differs from the fetched one (${asset.sha256}): run scripts/fetch-kits.sh once its pin in assets/kits has moved`);
         const { studio, files } = await at.studioManifest(release, candidateDir, candidate, null, asset.plan.reference ?? null);
         const assetLinks = { ...(options.githubRef ? { github_ref: options.githubRef } : {}), ...links[asset.id] };
         establish(studio, files, shippedBaseline(release, asset.key, asset.variant, asset.sha256), game, assetLinks);

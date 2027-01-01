@@ -1,0 +1,6 @@
+{
+  "release": "sandstone-kit",
+  "tarUrl": "https://github.com/moenarch-games/kit-places/releases/download/sandstone-kit-v1/sandstone.kit.tar",
+  "tarSha256": "dcde9ed2cbc1b905e9e777eb79860765928b9f2aabe86defd1b859c57501547a",
+  "into": "web/public/buildings/sandstone.kit"
+}

@@ -1090,7 +1090,7 @@ function revealStage(look: ViewerLook): void {
   if (status.model === "failed") {
     failureNote = "The character model did not load.";
     stageLoader.fail(import.meta.env.DEV
-      ? "The character model could not load. Check the character bundle files (scripts/fetch-bundles.sh)."
+      ? "The character model could not load. Check the character bundle files (scripts/fetch-kits.sh)."
       : "The character model could not load. Check your internet connection, then reload the page.", false);
     settleFigure();
     return;

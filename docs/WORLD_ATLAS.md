@@ -254,6 +254,17 @@ below 15 %, and after the design (benches, the tarn, roughness) its 16 m terrain
 outline, lines and frame do not move; only heights do, so the atlas's sea level lies at
 (0 − 347) × 0.45 = −156 m in the zone.
 
+**A zone's horizon (#2102).** `atlas.py horizon-export isendale` writes the atlas elevation over
+the outline and 1.8 km beyond it (the cameras' far plane is 1.4 km) into
+`content/isendale/presentation/horizon.json`, on the atlas's 40 m cells, in the zone frame and relief of
+`region.json`, with the atlas's sea level (`seaLevel`); the atlas's sea lies below it and its land
+above. It is presentation only and is run again whenever the atlas or the anchor changes:
+`mmorpg-scenery`'s far ring follows it beyond the zone's own ground (`Horizon`,
+`Scenery::far_bounds`), so the clients draw the firth and the Crown's foot where Greyhaven draws
+generic ranges, and the sea as water at its level. It never collides and is not part of the
+content revision. What lies past the far plane (the firth's far shore, the Crown's peaks) is not
+drawn: the sky's ground below the horizon takes the look's haze there (`skyGround`).
+
 ![Greyhaven's sub-regions](images/world/greyhaven-subregions.png)
 
 **One Blender file per region.** Each region gets its own working file:
@@ -605,7 +616,8 @@ It confirms that:
      one owner per capability, as AGENTS.md requires.
    - Then draw the atlas's far terrain as `mmorpg-scenery`'s presentation-only distant mountains,
      replacing the generic ring with the actual Crown, apron and valleys. No collision or
-     content-revision change.
+     content-revision change. Done for Isendale (#2102, `horizon-export`, above), to 1.8 km past
+     its walls; Greyhaven keeps its generic ring, and nothing past the far plane is drawn yet.
    - Exclude `content/world/**` from the Rust CI path filter, which currently treats every
      `content/` change as a Rust change.
 3. **Zone template from an atlas window.** A World Studio export that turns an atlas region (or

@@ -3,6 +3,7 @@ import { LitMaterial } from "@moritzbrantner/three-lighting";
 import type { RendererMaterialRequest, RendererSceneNode } from "@moritzbrantner/three-d-renderer";
 import { presentationMaterial } from "./lighting";
 import type { GroupBuffers, GroupStreamSource, SceneryScene, StaticBatch } from "./scenery-nodes";
+import { taskPacer } from "./paced-links";
 import { WaterSurfaces } from "./water";
 import { freeHandle } from "./zone-lifecycle";
 
@@ -302,6 +303,11 @@ export class StaticBatches {
    * casts in one multi-draw per cell and view instead of one per material.
    */
   build(): void {
+    for (const _ of this.buildSteps()) { /* all at once */ }
+  }
+
+  /** [`build`] a batch per step. */
+  *buildSteps(): Generator<void, void, void> {
     const white = new THREE.Color(1, 1, 1);
     const casters = new Map<string, { part: string; doubleSided: boolean; pending: Pending[] }>();
     for (const { material, colored, part, pending } of this.#groups.values()) {
@@ -326,6 +332,7 @@ export class StaticBatches {
         if (casts) { mesh.userData.notShadowCaster = true; }
         draw.mesh = mesh;
         this.root.add(mesh);
+        yield;
         continue;
       }
       const geometries = [...new Set(pending.map((entry) => entry.geometry))];
@@ -346,8 +353,12 @@ export class StaticBatches {
         if (colored) { mesh.setColorAt(draw.instance, color ?? white); }
       }
       this.root.add(mesh);
+      yield;
     }
-    for (const { part, doubleSided, pending } of casters.values()) { this.#buildCaster(part, doubleSided, pending); }
+    for (const { part, doubleSided, pending } of casters.values()) {
+      this.#buildCaster(part, doubleSided, pending);
+      yield;
+    }
     this.#groups.clear();
   }
 
@@ -457,20 +468,26 @@ export function castsWithSharedShadow(material: THREE.Material): "single" | "dou
   return lit.doubleSided === true ? "double" : "single";
 }
 
-/** `geometry`'s positions and indices alone, indexed, as every geometry of one shadow batch must be. */
+/**
+ * `geometry`'s positions and indices alone, indexed, as every geometry of one shadow batch must be. The batch copies them,
+ * so plain float positions are the source's own; quantized or interleaved ones are read into floats.
+ */
 function shadowShape(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   const source = geometry.attributes.position!;
-  const positions = new Float32Array(source.count * 3);
-  for (let index = 0; index < source.count; index += 1) {
-    positions[index * 3] = source.getX(index);
-    positions[index * 3 + 1] = source.getY(index);
-    positions[index * 3 + 2] = source.getZ(index);
-  }
   const shape = new THREE.BufferGeometry();
-  shape.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  if (source instanceof THREE.BufferAttribute && source.array instanceof Float32Array && source.itemSize === 3) {
+    shape.setAttribute("position", source);
+  } else {
+    const positions = new Float32Array(source.count * 3);
+    for (let index = 0; index < source.count; index += 1) {
+      positions[index * 3] = source.getX(index);
+      positions[index * 3 + 1] = source.getY(index);
+      positions[index * 3 + 2] = source.getZ(index);
+    }
+    shape.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  }
   const index = geometry.index;
-  const indices = index ? Array.from({ length: index.count }, (_, at) => index.getX(at)) : Array.from({ length: source.count }, (_, at) => at);
-  shape.setIndex(new THREE.Uint32BufferAttribute(indices, 1));
+  shape.setIndex(new THREE.BufferAttribute(index ? new Uint32Array(index.array) : Uint32Array.from({ length: source.count }, (_, at) => at), 1));
   return shape;
 }
 
@@ -488,7 +505,7 @@ export class BatchedRoots {
   readonly #pickingInstances = new Map<THREE.Object3D, Map<number, number>>();
 
   /** `wear`, when given, is each source root's wear in [0, 1], its instances' colour alpha ([`StaticBatches.add`]). */
-  constructor(name: string, sources: readonly THREE.Object3D[], wear: readonly number[] | null = null, pickingIds: readonly (number | undefined)[] = []) {
+  constructor(name: string, sources: readonly THREE.Object3D[], wear: readonly number[] | null = null, pickingIds: readonly (number | undefined)[] = [], inPieces = false) {
     this.#batches = new StaticBatches(name);
     this.#sources = sources;
     this.#meshes = sources.map((source, index) => {
@@ -508,7 +525,20 @@ export class BatchedRoots {
       });
       return meshes;
     });
-    this.#batches.build();
+    if (!inPieces) { for (const _ of this.#finish(pickingIds)) { /* all at once */ } }
+  }
+
+  /** The same roots built in tasks of their own, a batch a piece (`taskPacer`, #1919): a kit's batches together took 100 ms. */
+  static async inPieces(name: string, sources: readonly THREE.Object3D[], wear: readonly number[] | null = null, pickingIds: readonly (number | undefined)[] = []): Promise<BatchedRoots> {
+    const turn = taskPacer();
+    const roots = new BatchedRoots(name, sources, wear, pickingIds, true);
+    for (const _ of roots.#finish(pickingIds)) { await turn(); }
+    return roots;
+  }
+
+  /** Builds the batches, a step each, then what reads them. */
+  *#finish(pickingIds: readonly (number | undefined)[]): Generator<void, void, void> {
+    yield* this.#batches.buildSteps();
     pickingIds.forEach((id, index) => {
       if (id === undefined) { return; }
       for (const { draw, proxy } of this.#meshes[index] ?? []) {
@@ -525,7 +555,7 @@ export class BatchedRoots {
     for (const meshes of this.#meshes) {
       for (const { proxy } of meshes) { if (proxy) { this.#batches.root.add(proxy); } }
     }
-    sources.forEach((_, index) => this.sync(index));
+    this.#sources.forEach((_, index) => this.sync(index));
   }
 
   /** The drawn root: the batches and the copies. */

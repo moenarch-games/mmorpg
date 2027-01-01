@@ -1,0 +1,6 @@
+{
+  "release": "humanoid-body-male",
+  "filesUrl": "https://github.com/moenarch-games/kit-characters/releases/download/humanoid-body-male-v3/SHA256SUMS",
+  "filesSha256": "996eca2dbd6dd3a9a1928d3fad01663523b6549757fcb06a32d6f6c7c70249d4",
+  "into": "web/public/characters/humanoid.body.male"
+}

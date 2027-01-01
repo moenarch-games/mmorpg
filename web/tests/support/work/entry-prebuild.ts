@@ -7,21 +7,24 @@ import { EntryPrebuild, STATIC_PARTS, type PrebuildTarget } from "../../../src/w
 
 export { STATIC_PARTS };
 
-/** The slices the first static part takes in the contract's measurement: the seeded scene decoded, then its tiles. */
-export const FIRST_PART_PIECES = 3;
+/**
+ * The slices each static part takes in the contract's measurement (#1919): the seeded scene decoded, then its tiles; the
+ * scene's layout and buffers read, then built; the batches; the ground's far levels, 25 ms at a time; the grass.
+ */
+export const PART_PIECES: readonly number[] = [3, 3, 1, 4, 1];
 
 type Entry = { at: number };
 
 /**
  * `grassDerived`: whether the grass's seed has reached the page, which the last static part (the grass) waits for.
  * `warmSteps`: the slices warming what a prepare compiles besides the view (#1919: the world view's are two, the
- * expected entry's projection, then its figures); none leaves the target without them. `firstPartPieces`: the slices the
- * first static part takes (#1919: the page realizes its seeded scene's terrain tiles a piece per slice).
+ * expected entry's projection, then its figures); none leaves the target without them. `partPieces`: the slices each
+ * static part takes (#1919), one unless given.
  */
-export function harness(composeRoundsToSettle = 2, grassDerived = true, warmSteps = 0, firstPartPieces = 1) {
+export function harness(composeRoundsToSettle = 2, grassDerived = true, warmSteps = 0, partPieces: readonly number[] = []) {
   const slices: (() => void)[] = [];
   const counts = { parts: 0, pieces: 0, composes: 0, warms: 0, prepares: 0, frameStaticBuilds: 0, preparedAt: [] as number[] };
-  let piecesLeft = firstPartPieces;
+  let piece = 0;
   let built = 0;
   let roots = 0;
   let streamed = 0;
@@ -31,7 +34,9 @@ export function harness(composeRoundsToSettle = 2, grassDerived = true, warmStep
     staticPartReady: () => built !== STATIC_PARTS - 1 || grass,
     buildStaticPart: () => {
       counts.pieces += 1;
-      if (built === 0 && --piecesLeft > 0) { return false; }
+      piece += 1;
+      if (piece < (partPieces[built] ?? 1)) { return false; }
+      piece = 0;
       built += 1;
       counts.parts += 1;
       return true;
@@ -71,7 +76,7 @@ export function harness(composeRoundsToSettle = 2, grassDerived = true, warmStep
  * player enters the world: the static parts built, the entry views prepared and the static builds the first world frame ran.
  */
 export async function prebuildThenEnter(entries: number) {
-  const { prebuild, idle, frame, counts } = harness(2, true, 2, FIRST_PART_PIECES);
+  const { prebuild, idle, frame, counts } = harness(2, true, 2, PART_PIECES);
   for (let entry = 1; entry <= entries; entry += 1) {
     prebuild.request({ at: entry }, String(entry), true);
     await idle();

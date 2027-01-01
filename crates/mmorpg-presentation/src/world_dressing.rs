@@ -655,8 +655,8 @@ pub fn zone_files(zone: TerrainZone) -> &'static [&'static str] {
     }
 }
 
-/// The placements of terrain zone `zone`'s own dressing (#2102), parsed once; empty for a zone
-/// without its own, and in a browser until [`seed_zone`] installed them.
+/// The placements of terrain zone `zone`'s own dressing (#2102), parsed once. Empty for a zone
+/// without its own dressing and in a browser until `seed_zone` installs the fetched files.
 #[must_use]
 pub fn zone_placed(zone: TerrainZone) -> &'static [Placed] {
     let Some(slot) = ZONE_DRESSING.iter().find(|slot| slot.zone == zone) else {
@@ -976,7 +976,7 @@ mod tests {
         let placed = placed(&s);
         assert!(std::ptr::eq(placed, zone_placed(zone)));
         assert!(placed.len() > 10_000, "{} placements", placed.len());
-        let trunks: BTreeSet<u32> = zone
+        let mut undrawn: BTreeSet<u32> = zone
             .content()
             .definition()
             .colliders()
@@ -984,15 +984,17 @@ mod tests {
             .map(|collider| collider.id)
             .filter(|id| mmorpg_greyhaven::land::ids::REGION_TREES.contains(id))
             .collect();
-        let mut over = BTreeSet::new();
         for p in placed {
             assert!(p.collider.is_none(), "{} adds a collider", p.id);
             if let Some(id) = p.fallback_collider {
-                assert!(trunks.contains(&id), "{} stands over no trunk", p.id);
-                assert!(over.insert(id), "two trees over trunk {id}");
+                assert!(
+                    undrawn.remove(&id),
+                    "{} references missing or already drawn trunk {id}",
+                    p.id
+                );
             }
         }
-        assert_eq!(over, trunks, "every trunk is drawn once");
+        assert!(undrawn.is_empty(), "undrawn trunks: {undrawn:?}");
         assert!(!placed.iter().any(|p| p.asset == crate::nature::BROADLEAF));
     }
 

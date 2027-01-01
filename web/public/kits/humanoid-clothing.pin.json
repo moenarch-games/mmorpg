@@ -1,0 +1,6 @@
+{
+  "release": "humanoid-clothing",
+  "tarUrl": "https://github.com/moenarch-games/kit-characters/releases/download/humanoid-clothing-v1/humanoid-clothing.kit.tar",
+  "tarSha256": "1702bfe1f287df71f93736d8a3e37c9123130ec49f141cb6636e581d30300de6",
+  "into": "web/public/characters/humanoid.clothing"
+}

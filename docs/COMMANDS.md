@@ -3,7 +3,7 @@
 Every command of this repository. Which of them a change needs is in [AGENTS.md](../AGENTS.md#checks); most changes need two or three. Whole suites, smoke tests, sweeps and captures are for CI, for a failure you are chasing, or for a request that asks for them. Start what computes for long with `heavy`, and what draws with `heavy --gpu`.
 
 ```sh
-scripts/fetch-bundles.sh             # asset-tooling bundles both clients build from, the Ranger figures file by file (#866); run before any client build
+scripts/fetch-kits.sh                # the shared kits both clients build from, at the builds assets/kits pins; run before any client build
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 RUSTDOCFLAGS="-D rustdoc::broken_intra_doc_links" cargo doc --workspace --no-deps --all-features --locked   # doc comments link only items that exist (#1914); runs beside clippy in the merge queue
@@ -45,6 +45,7 @@ cargo run -p production-studio -- serve --config crates/production-studio/studio
 bun scripts/studio-established.ts list|submit --assets 'greyhaven.wild.*' --export <gameplay-geometry.json> --url <studio> --token-file <file>  # shipped assets as established review tasks over asset-tooling's submission flow (#1691, docs/PRODUCTION_STUDIO.md)
 uv run --with playwright scripts/smoke-production-studio.py  # Chromium reviews candidates in two projects: stale and concurrent decisions, anchored feedback, restart (#1433)
 uv run content/world/authoring/atlas.py check         # provisional continent atlas: build, previews in artifacts/world-atlas/, geographic checks (docs/WORLD_ATLAS.md)
+uv run content/world/authoring/atlas.py horizon-export isendale  # a zone's far terrain and sea level for its horizon, presentation only (content/isendale/presentation/horizon.json, #2102)
 uv run content/greyhaven/authoring/areas.py           # Greyhaven's named areas traced from its geography into content/greyhaven/areas.json (--check, docs/WORLD_ATLAS.md)
 uv run content/greyhaven/authoring/region_design.py --zone isendale  # a terrain zone's macro terrain from its design (default greyhaven; --check); areas.py takes the same --zone (docs/WORLD_ATLAS.md, #2082)
 uv run content/greyhaven/authoring/geography_fixture.py --out artifacts/geography-fixture/delving-heights  # read-only offline generation fixture of an area: exported twice and compared, protection classes, preview (docs/GENERATION_FIXTURE.md); `--zone isendale --area Tarnwick --margin 4000` for another terrain zone (#2088)
@@ -54,7 +55,7 @@ uv run content/greyhaven/authoring/terrain_candidate.py --worldgen ../worldgen -
 ./scripts/dev-browser-online.sh      # zone host + browser client in online mode
 ```
 
-A test that reads a fetched bundle panics with the `scripts/fetch-bundles.sh` hint when the bundle is missing, since CI fetches them before the Rust tests; `MMORPG_ALLOW_MISSING_BUNDLES=1` turns that into a printed skip for local runs without bundles (#1158). Never set it in CI.
+A test that reads a fetched bundle panics with the `scripts/fetch-kits.sh` hint when the bundle is missing, since CI fetches them before the Rust tests; `MMORPG_ALLOW_MISSING_BUNDLES=1` turns that into a printed skip for local runs without bundles (#1158). Never set it in CI.
 
 `bun run build` and `bun run dev` first sync browser dependencies with `bun install --frozen-lockfile`. They and `bun test` compile `mmorpg-wasm` for `wasm32-unknown-unknown` (listed in the stable `rust-toolchain.toml`); the build and dev server also compile `mmorpg-webgpu`, whose build lists the fetched bundles (#1382). `web/scripts/build-wasm.ts` picks a `wasm-bindgen` CLI matching `Cargo.lock`, automatically installing a compatible version under the ignored Cargo target directory when the system CLI is missing or different; it never replaces a system CLI. Generated bindings land in the ignored `web/src/generated/`.
 

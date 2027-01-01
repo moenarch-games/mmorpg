@@ -23,18 +23,18 @@ function inventoryKitBundle(kit: KitBundle): KitBundle {
   return { bundle: `${import.meta.env.BASE_URL}${kit.bundle}/`, descriptor: kit.descriptor, label: kit.label };
 }
 
-/** Where `scripts/fetch-bundles.sh` puts each named kit's bundle in `web/public`, and its descriptor attachment. */
+/** Where `scripts/fetch-kits.sh` puts each named kit's bundle in `web/public`, and its descriptor attachment. */
 const KITS: Record<PlacedKitName, KitBundle> = {
   /** The pinned `greyhaven-nature` bundle: Greyhaven's trees, rocks and bushes (#49). */
   nature: { bundle: `${import.meta.env.BASE_URL}scenery/greyhaven.nature/`, descriptor: "nature-descriptor", label: "greyhaven.nature" },
-  /** The rolling `climbing-kit` bundle: Greyhaven's ladders, ropes and ivy (#621). */
+  /** This game's own `climbing-kit` kit: Greyhaven's ladders, ropes and ivy (#621). */
   climbing: { bundle: `${import.meta.env.BASE_URL}kits/climbing.kit/`, descriptor: "climbing-descriptor", label: "climbing.kit" },
-  /** The rolling `crag-kit` bundle: the rock modules over Greyhaven's highland crags (#668), KTX2 textures. */
+  /** The pinned `crag-kit` bundle: the rock modules over Greyhaven's highland crags (#668), KTX2 textures. */
   get crag(): KitBundle {
     const bundle = presentationAssets().cragKitBundle;
     return { bundle: bundleUrl(bundle), descriptor: "crag-descriptor", label: bundle.slice(bundle.lastIndexOf("/") + 1) };
   },
-  /** The rolling `gatherables` bundle: the basin's ore veins, full and spent (#917, asset-tooling#763). */
+  /** This game's own `gatherables` kit: the basin's ore veins, full and spent (#917, asset-tooling#763). */
   gather: { bundle: `${import.meta.env.BASE_URL}kits/gatherables.kit/`, descriptor: "gatherables-descriptor", label: "gatherables.kit" },
 };
 
@@ -140,7 +140,9 @@ export class PlacedKit {
       if (this.#disposed) { freeHandle(lods); return; }
       let next = 0;
       const levels = variants.map((entryLevels) => entryLevels.map(() => scenes[next++]!));
-      this.#levels = new InstancedLevels(kit.label, entries, levels, placements);
+      const built = await InstancedLevels.inPieces(kit.label, entries, levels, placements);
+      if (this.#disposed) { built.dispose(); freeHandle(lods); return; }
+      this.#levels = built;
     } catch (error) {
       freeHandle(lods);
       throw error;

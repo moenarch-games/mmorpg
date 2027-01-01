@@ -74,8 +74,11 @@ export class WalkInBuildings {
     const entries = await retainedBundle(`walk-in:${base}:${building.entries.join(",")}`, () => loadStaticBundle(base, building.entries));
     // A zone replaced while the bundle loaded keeps nothing (#1005).
     if (this.#disposed) { return; }
-    building.roots = entries.map((root) => root.clone());
-    building.batched = new BatchedRoots(building.bundle, building.roots);
+    const roots = entries.map((root) => root.clone());
+    const batched = await BatchedRoots.inPieces(building.bundle, roots);
+    if (this.#disposed) { batched.dispose(); return; }
+    building.roots = roots;
+    building.batched = batched;
     this.#rootsRevision += 1;
     place(building);
   }

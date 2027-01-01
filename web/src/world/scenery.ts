@@ -1,4 +1,5 @@
 import type * as Wasm from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import { taskPacer } from "./paced-links";
 import { strictDecoder } from "./strict-json";
 import type { CompositionKitSource } from "./composition-kit";
 import type { KitBundle, PlacedKitSource } from "./placed-kit";
@@ -525,6 +526,22 @@ function placedKit(content: SceneryContent, kit: string, bundle?: KitBundle): Pl
       return detail === undefined ? null : JSON.parse(detail) as KitSurfaceDetail;
     },
   };
+}
+
+/** The bundles the presentation names itself (#420, #421, #49, #621); `placedKits` lists the rest. */
+const NAMED_KITS = ["outpost", "settlement", "nature", "climbing", "crag", "gather"] as const;
+
+/**
+ * Derives every kit's placements in tasks of their own (#1919): the module keeps them from their first read, and
+ * `createSceneryProvider` reads them all in one task.
+ */
+export async function derivePlacements(content: SceneryContent): Promise<void> {
+  const turn = taskPacer();
+  const listed = (JSON.parse(content.placedKits()) as { name: string }[]).map(({ name }) => name);
+  for (const kit of [...NAMED_KITS, ...listed]) {
+    content.kitEntries(kit);
+    await turn();
+  }
 }
 
 /**

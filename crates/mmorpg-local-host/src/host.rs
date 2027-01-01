@@ -29,9 +29,9 @@ use mmorpg_greyhaven::redbrand_depths::{self, is_depths_zone};
 use mmorpg_greyhaven::sandbox::{self as sandbox_zone, SandboxMove};
 use mmorpg_greyhaven::terrain_zone::TerrainZone;
 use mmorpg_protocol::{
-    ProtocolError, decode_boss_outcome, decode_observed_command,
+    ProtocolError, SheetRevisions, decode_boss_outcome, decode_observed_command,
     decode_upgradable_canonical_snapshot, encode_boss_outcome, encode_canonical_snapshot,
-    encode_command, pack_snapshot,
+    encode_command, pack_snapshot_acknowledged,
 };
 
 /// The zone the local host simulates by default, and the zone every review scenario runs in. It
@@ -1202,10 +1202,21 @@ impl LocalZoneHost {
         }
     }
 
-    /// The encoded player-scoped projection addressed to `player_id`, the same
-    /// budget-packed bytes a network host sends. Canonical state never leaves
-    /// this type.
+    /// The encoded player-scoped projection addressed to `player_id` for a client that holds
+    /// no sheet, the same budget-packed bytes a network host sends first. Canonical state never
+    /// leaves this type.
     pub fn projection(&self, player_id: PlayerId) -> Result<Vec<u8>, LocalZoneError> {
+        self.projection_acknowledged(player_id, SheetRevisions::default())
+    }
+
+    /// [`Self::projection`] for a client that holds the sheets of `acknowledged` (#544). They
+    /// stay out of the bytes, as a network host leaves them out, so the budget they would take
+    /// carries units instead.
+    pub fn projection_acknowledged(
+        &self,
+        player_id: PlayerId,
+        acknowledged: SheetRevisions,
+    ) -> Result<Vec<u8>, LocalZoneError> {
         if !self.last_sequences.contains_key(&player_id) {
             return Err(LocalZoneError::UnknownPlayer(player_id));
         }
@@ -1213,7 +1224,7 @@ impl LocalZoneHost {
             .zone
             .snapshot_for_player(player_id)
             .map_err(LocalZoneError::Zone)?;
-        pack_snapshot(&snapshot)
+        pack_snapshot_acknowledged(&snapshot, acknowledged)
             .map(|packed| packed.payload)
             .map_err(LocalZoneError::Command)
     }
@@ -2421,6 +2432,25 @@ mod tests {
             mmorpg_protocol::decode_canonical_snapshot(&bytes).is_err(),
             "canonical recovery state never reaches the browser"
         );
+    }
+
+    /// The sheets filled the budget every tick and a boulder ranked behind every foe, so the
+    /// loose boulder on the Redbrand quarry's spur was never drawn.
+    #[test]
+    fn a_client_that_holds_its_sheets_receives_more_units_and_the_boulder_beside_it() {
+        use mmorpg_core::EntityKind;
+        let (host, player) = LocalZoneHost::scenario(Scenario::BoulderTrap, 7).unwrap();
+        let mut client = mmorpg_protocol::SnapshotDecoder::new();
+        let first = client.decode(&host.projection(player).unwrap()).unwrap();
+        let bytes = host
+            .projection_acknowledged(player, client.revisions())
+            .unwrap();
+        let second = client.decode(&bytes).unwrap();
+        let nearest = &second.entities[1];
+        assert_eq!((nearest.kind, nearest.id), (EntityKind::Creature, 925));
+        assert!(second.entities.len() > first.entities.len());
+        assert_eq!(second.inventory, first.inventory);
+        assert_eq!(second.quests, first.quests);
     }
 
     /// The rares' review spots (#1388) start a Warden within sight of each rare.

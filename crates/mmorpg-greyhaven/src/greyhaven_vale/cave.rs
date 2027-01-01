@@ -38,7 +38,8 @@ impl Cave {
 /// The sealed threshold to Redbrand Hollow's deeper cave (#160): a 4 m wide, 3.5 m tall
 /// barricade against the inner chamber's east wall, as a `(min, max)` XZ footprint standing on
 /// the cave's floor. It stays barred; the depths are reached by standing in its strip
-/// ([`depths_threshold`]). A stand-in box until the asset-tooling kit gives it its own look.
+/// ([`depths_threshold`]). Drawn as the fort
+/// bundle's barred gate (`greyhaven.fort.threshold`).
 pub const THRESHOLD: ([i32; 2], [i32; 2]) = ([7_930, -14_000], [7_990, -13_600]);
 /// The threshold's height.
 pub const THRESHOLD_HEIGHT: i32 = 350;

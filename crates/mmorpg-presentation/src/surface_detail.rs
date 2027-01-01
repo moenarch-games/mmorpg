@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-/// The bundle (`scripts/bundles.json`) holding the detail maps, one swatch entry per map whose
+/// The bundle (its pin in `assets/kits`) holding the detail maps, one swatch entry per map whose
 /// normal texture is the map.
 pub const BUNDLE: &str = "surface-detail";
 

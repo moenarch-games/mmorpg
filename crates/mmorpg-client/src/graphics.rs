@@ -1005,7 +1005,8 @@ mod tests {
             // (#1735), `detail=off` draws kit stone without its detail normals and moss (#1745),
             // `aa=taa|msaa` anti-aliases temporally or by 4× MSAA and `crown=off` draws trees
             // without their crown volume (#1791), `life=off|unlit` draws without the ambient
-            // life or with it unlit, as before #1759;
+            // life or with it unlit, as before #1759, `weather=<name>` draws `rain.heavy` or
+            // another weather of the kit at full strength (#1306);
             // an empty variant is the shipped frame. An
             // area's art pass before it (#1750): `hide=<x0>/<z0>/<x1>/<z1>` leaves out the meadow
             // and old-growth kits' placements in that rectangle (metres), `mist=<path>` draws the
@@ -1057,6 +1058,9 @@ mod tests {
                                         "life" => {
                                             review.life = value != "off";
                                             review.life_lit = value != "unlit";
+                                        }
+                                        "weather" => {
+                                            review.weather = Some(&*String::leak(value.to_owned()));
                                         }
                                         "animals" => animals = value != "off",
                                         "hide" => {
@@ -1237,6 +1241,11 @@ mod tests {
                     let mut frame = presentation.frame(&world, now, view);
                     if let Some(hour) = hour {
                         frame.lighting.set_hour(hour);
+                    }
+                    if let Some(name) = review.weather {
+                        frame.lighting.weather = world
+                            .review_weather(name, frame.particle_seconds, true)
+                            .expect("weather=<a weather of the kit>");
                     }
                     frame.particles_animated &= particles_enabled;
                     let rendering = Instant::now();
@@ -1607,7 +1616,8 @@ mod tests {
     /// Native frames at the browser review shots' named poses (#865): every fixed `eye`/`target`
     /// pose (metres) in `scripts/review-poses.json`, or `MMORPG_REVIEW_POSES`, as `<name>.png` in
     /// `MMORPG_REVIEW_SHOTS`, 1440×900 at the pose's `hour` (#1693) or else the zone's, in the
-    /// manifest's `zone` (Greyhaven's when it names none).
+    /// manifest's `zone` (Greyhaven's when it names none). A pose may name a `weather` of the
+    /// weather kit (#1306) and the `clock` (seconds) of its lightning.
     /// Entity-relative and player poses are the browser's alone.
     /// `scripts/smoke-native.py --review-shots DIR` runs it.
     #[test]
@@ -1632,7 +1642,8 @@ mod tests {
             let axis = |index: usize| axes.get(index)?.as_f64().map(|v| v as f32);
             Some([axis(0)?, axis(1)?, axis(2)?])
         };
-        let views: Vec<(String, CameraView, Option<f32>)> = manifest["poses"]
+        type Pose = (String, CameraView, Option<f32>, Option<String>, Option<f64>);
+        let views: Vec<Pose> = manifest["poses"]
             .as_array()
             .unwrap()
             .iter()
@@ -1641,6 +1652,8 @@ mod tests {
                     pose["name"].as_str()?.to_owned(),
                     debug_view(point(&pose["eye"])?, point(&pose["target"])?),
                     pose["hour"].as_f64().map(|hour| hour as f32),
+                    pose["weather"].as_str().map(str::to_owned),
+                    pose["clock"].as_f64(),
                 ))
             })
             .collect();
@@ -1654,14 +1667,29 @@ mod tests {
                 .map_or(ZoneId::new(1), ZoneId::new);
             let (world, mut presentation, now) = zone_presentation(zone, true);
             let size = [1440, 900];
-            for (index, (name, view, hour)) in views.into_iter().enumerate() {
+            for (index, (name, view, hour, weather, clock)) in views.into_iter().enumerate() {
                 let now = now + Duration::from_secs(2 * index as u64);
                 let mut frame = settled_frame(&mut presentation, &world, now, view);
                 if let Some(hour) = hour {
                     // The sky, sun and fog at the pose's hour, as `greyhaven_lighting_shots`.
                     frame.lighting.set_hour(hour);
                 }
-                let pixels = readback(&frame, view, size, None).await.unwrap();
+                if let Some(clock) = clock {
+                    frame.particle_seconds = clock;
+                }
+                let mut settle = 0;
+                if let Some(weather) = weather {
+                    frame.lighting.weather = world
+                        .review_weather(&weather, frame.particle_seconds, true)
+                        .expect("a weather of the kit in a zone that has weather");
+                    frame.particles_animated = true;
+                    // Its slowest wisps live nine seconds.
+                    settle = 600;
+                }
+                let frames = std::iter::once((frame, view));
+                let pixels = readback_sequence(frames, size, None, settle, Duration::from_secs(60))
+                    .await
+                    .unwrap();
                 let path = directory.join(format!("{name}.png"));
                 save_png(&path, &pixels, size);
                 println!("saved {}", path.display());
@@ -2737,7 +2765,7 @@ mod tests {
         let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../web/public/kits/greyhaven-masonry.kit/attachments");
         let descriptor = std::fs::read_dir(&directory)
-            .expect("the masonry kit is fetched (scripts/fetch-bundles.sh)")
+            .expect("the masonry kit is fetched (scripts/fetch-kits.sh)")
             .map(|entry| entry.unwrap().path())
             .find(|path| {
                 path.extension()

@@ -4,7 +4,7 @@ import { loadWasm } from "../wasm";
 import { LocalCharacters } from "./local-characters";
 import { createLocalWorld, type LocalWorld } from "./local-world";
 import { decodeCatalog, type ContentCatalog } from "./catalog";
-import { createSceneryProvider } from "./scenery";
+import { createSceneryProvider, derivePlacements } from "./scenery";
 import { nextIdle } from "./paced-links";
 import { ScenarioSource, type ScenarioChoice, type ScenarioZoneHandle } from "./scenario-source";
 import { markStartup } from "../startup-marks";
@@ -111,9 +111,12 @@ export async function loadLocalWorld(
   loadGraph.report("derived:content-seed", "warmed");
   if (greyhaven && dressing[0]) { seedRenderer(dressing[0], sharedSeed); }
   await nextTask();
+  // The fight rules the content is validated against, in a task before it (#1919).
+  generated.loadFightRules();
+  await nextTask();
   generated.catalog();
   await nextTask();
-  // The presentation scenery in steps, a task each (#855): its base scatter, then its layout over the validated content.
+  // The presentation scenery in steps, a task each (#855, #1919): its base zone, its scatter, then its layout over the validated content.
   loadGraph.report("derived:scenery-build", "fetching");
   while (!generated.advanceHostedScenery()) { await nextTask(); }
   loadGraph.report("derived:scenery-build", "warmed");
@@ -140,6 +143,8 @@ export async function loadLocalWorld(
     markStartup("grass-derived");
     loadGraph.report("derived:grass-seed", grass ? "warmed" : "failed");
   });
+  await derivePlacements(generated);
+  await nextTask();
   markStartup("world-create");
   loadGraph.report("derived:world-build", "fetching");
   const world = { ...createLocalWorld(generated, characters, scenery?.scenery, zone.zone), name: zone.title };

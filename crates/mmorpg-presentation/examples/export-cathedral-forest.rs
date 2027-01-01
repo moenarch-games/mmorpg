@@ -1461,29 +1461,65 @@ fn waterside(site: &Site, out: &mut Out) {
             std::f64::consts::PI * (3. * (rx + rz) - ((3. * rx + rz) * (rx + 3. * rz)).sqrt());
         let steps = (perimeter / 1.6).ceil() as i64;
         let salt = splitmix64(u64::from(lake.name.len() as u32) ^ 0x0053_484f_5245);
+        // How much of a named stretch of shore (a reed bay, a boulder shore) the shore at angle
+        // `a` is (#2102).
+        let stretch = |kind: &str, a: f64| {
+            lake.stretches
+                .iter()
+                .filter(|stretch| stretch.kind == kind)
+                .map(|stretch| stretch.weight(a.to_degrees()))
+                .fold(0., f64::max)
+        };
         for step in 0..steps {
             let mut dice = Dice::at(salt, 0x4c41_4b45, step, 0);
             let a = step as f64 / steps as f64 * std::f64::consts::TAU + dice.range(-0.004, 0.004);
             let (cos, sin) = (a.cos(), a.sin());
-            // The waterline: the first point out from 0.9 of the ellipse where the ground stands
-            // at the surface.
-            let Some(f) = (0..40)
-                .map(|i| 0.9 + f64::from(i) * 0.006)
+            // The waterline: the first point out along the ray where the ground stands at the
+            // surface, wherever the irregular shore (#2102) put it inside the ellipse.
+            let Some(f) = (0..140)
+                .map(|i| 0.2 + f64::from(i) * 0.006)
                 .find(|f| site.ground(cx + f * rx * cos, cz + f * rz * sin) >= level - 0.15)
             else {
                 continue;
             };
-            if dice.unit() >= 0.7 {
+            let (reeds, boulders) = (stretch("reeds", a), stretch("boulders", a));
+            if dice.unit() >= 0.7 + 0.3 * reeds - 0.25 * boulders {
                 continue;
             }
-            // Partly in the water, partly on the bank.
-            let out_by = dice.range(-1.2, 1.6);
+            // Partly in the water, partly on the bank; the reed bay's beds reach out into its
+            // shallows.
+            let out_by = dice.range(-1.2 - 4. * reeds, 1.6);
             let r = |radius: f64| radius * f + out_by;
             let [x, z] = [cx + r(rx) * cos, cz + r(rz) * sin];
             if !ways_clear(x, z) {
                 continue;
             }
-            let stone = dice.unit() < 0.12 && out_by > 0.;
+            let pick = dice.unit();
+            let boulder = pick < 0.75 * boulders;
+            let stone = !boulder && pick < 0.12 + 0.75 * boulders && out_by > 0.;
+            if boulder {
+                // The boulder shore: the river-stones kit's boulders on the drawn ground, in and
+                // out of the water.
+                let asset = CHANNEL_STONES[dice.below(3) as usize];
+                let scale = dice.range(1.1, 2.1);
+                out.put(
+                    format!("waterside-{}-{n}", slug(&lake.name)),
+                    "shore-boulders",
+                    asset.to_owned(),
+                    [x, -0.05, z],
+                    dice.yaw(),
+                    [scale; 3],
+                    false,
+                    Some(Cull::Scatter),
+                    dice.tint(),
+                );
+                if let Some(placed) = out.placed.last_mut() {
+                    placed.ground_detail = true;
+                    placed.cull = None;
+                }
+                n += 1;
+                continue;
+            }
             let (kind, asset, scale) = if stone {
                 (
                     "shore-stones",

@@ -91,7 +91,7 @@ pub(super) fn file(figure: Figure, path: &str) -> &'static [u8] {
 }
 
 /// The Redbrand faction kit's entries and resources (#675, asset-tooling #522), embedded by
-/// `build.rs` when `scripts/fetch-bundles.sh` fetched it; empty otherwise.
+/// `build.rs` when `scripts/fetch-kits.sh` fetched it; empty otherwise.
 mod redbrand_bundle {
     include!(concat!(env!("OUT_DIR"), "/redbrand_bundle.rs"));
 }
@@ -113,7 +113,7 @@ fn kit() -> Option<&'static Value> {
 }
 
 /// The hair and beard kit's entries and resources (#677, asset-tooling #525), embedded by
-/// `build.rs` when `scripts/fetch-bundles.sh` fetched it; empty otherwise.
+/// `build.rs` when `scripts/fetch-kits.sh` fetched it; empty otherwise.
 mod hair_bundle {
     include!(concat!(env!("OUT_DIR"), "/hair_bundle.rs"));
 }
@@ -201,7 +201,7 @@ pub(super) fn kit_beard(key: &str) -> Option<Model> {
 }
 
 /// The textured hair kit's entries and resources (#1373, asset-tooling #557), embedded by
-/// `build.rs` when `scripts/fetch-bundles.sh` fetched it; empty otherwise.
+/// `build.rs` when `scripts/fetch-kits.sh` fetched it; empty otherwise.
 mod textured_hair_bundle {
     include!(concat!(env!("OUT_DIR"), "/textured_hair_bundle.rs"));
 }
@@ -590,7 +590,7 @@ pub(in crate::presentation) fn residents_drawable() -> bool {
         .collect();
     if !missing.is_empty() {
         eprintln!(
-            "resident models unavailable: missing {} (run scripts/fetch-bundles.sh)",
+            "resident models unavailable: missing {} (run scripts/fetch-kits.sh)",
             missing.join(", ")
         );
     }

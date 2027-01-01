@@ -829,12 +829,107 @@ Part 3 (#1923) took Enter World's prepare into steps through render-engine's `Li
 
 | Work | Time | Where it would be fixed |
 | --- | --- | --- |
-| First world frames: three's `WebGLMorphtargets.update` packing a morph texture at the first draw of each new figure geometry. Unmerged meshes keep their face morph targets, and each figure level geometry (`levelGeometry`) gets a texture of its own | 30–60 ms a frame, 200–300 ms frames | bake the face morphs of world figures as merged meshes do, or prepare morph textures with the figures (three-lighting) |
-| First world frames: `onFirstUse` link-status waits (`getProgramInfoLog`) for programs first drawn after the prepare | 10–40 ms a frame | render-engine's paced first uses for late programs |
 | Prebuild idle slices: `buildSceneryScene` with `staticSceneVertices`, `Ground`, `BatchedScenery`, and the first compose round (grass `FieldStream`, `Ground`, the batched-scenery stream) | 160–340 ms | slicing inside each builder; a first stream update spread over the compose rounds (`Streamer::update_entry`, eager off) |
 | The selection screen's first frames: `getExtension` and first-use waits on the GPU process while its programs link | 200–480 ms | paced first uses (render-engine) |
 | `createLocalWorld` and scenery decoding (`decodeTerrain`, `occluders`), content building on the page (`ZoneContent::new`, `advanceHostedScenery`) | 110–170 ms | the content and scenery from the world-build worker in pieces |
-| The finish of a carried checkpoint (content changed since the save) builds the static world again twice, inside `carry_onto` | about 60–120 ms | carry onto the stepped build's world |
 
 Since then the page parses a model's motion JSON once (`ModelMotions`) and every unit presenter shares it. Each new
 presenter used to parse it twice in its first frame, 20–40 ms. The gain is not measured.
+
+The finish of a carried checkpoint (content changed since the save) no longer builds the static world twice: it restores
+onto a copy of the stepped build's world. Natively that took it from 56–71 ms to 35–38 ms on a busy machine; not
+measured in the browser.
+
+A unit presenter shares the static world's scenery (`hosted_scenery`) instead of copying it. A copied `Scenery` starts
+without its derived grids, so each new presenter derived the whole terrain again on the page's main thread: 1,264 ms in
+one prebuild slice at the picker (load 25), 10 ms since (load 19), one reload each. Enter World makes its own presenter
+the same way. The WebGPU page and the native client share theirs too.
+
+The selection screen's prebuild builds the static scene and its first view in shorter slices. The decoded scene's layout
+is parsed, its buffers copied and the scene built in a slice each. The ground's far levels are placed for 25 ms a slice.
+The first compose rounds fill the static groups, the near ground and the grass from empty one kind a round; a world frame
+still fills all three at once. Milliseconds over five reloads of each page in turn on the GPU machine (load 15–27, other
+applications on the GPU), fastest–slowest:
+
+| Prebuild slice | Before | After |
+| --- | --- | --- |
+| Decoded scene | 216–387 | layout 69–235, buffers 94–134, build 78–148 |
+| Ground's far levels | 203–338 | 25–42 each, the last 43–98 |
+| First compose | 322–438 in one round | 90–169, 133–221, 62–106 |
+| Longest of a reload | 322, 360, 360, 438, 438 | 133, 148, 167, 189, 430 |
+
+The 430 ms slice was a warm step, which this does not change; the other four reloads had none over 76 ms. The batches
+(`BatchedScenery`, 87–196 ms) and the near ground's first round remain over 100 ms on a busy machine.
+
+A figure's meshes that do not merge (heads, brows, eyes) bake their morphs at the look's weights (`baked-morphs.ts`), as
+its merged meshes already did; figures of one look share the baked geometry. Three packed every morph target of each such
+geometry, and of each level of detail, into a texture at its first draw: 259 of 574 ms in the longest task of one
+profiled Enter World, and none of it since. The longest task from a warmed Enter World through 8 s in the world, five
+entries of each page in turn on the GPU machine (WebGL 2, load 6–16, other applications on the GPU): 284, 301, 304, 313,
+377 ms before, 203, 206, 216, 219, 222 ms after. What remains of it is mostly the first world frame's `getProgramInfoLog`
+waits and its first shadow cascades.
+
+The first world frame no longer links the sun's shadow programs again. The prepare had compiled them with the two
+three.js lights the base renderer keeps in its scene; the shadow views draw without lights, and three counts lights into
+every program's key, so 15 programs the prepare had built were built once more while the page waited
+(render-engine#721). Kits that arrive later are compiled with those lights too (`kitStandIns`), for the main pass. The
+longest task from a warmed Enter World through 8 s in the world, five entries of each page in turn without the baked
+morphs above (WebGL 2, load 4–6, other applications on the GPU): 294, 294, 298, 320, 324 ms before, 261, 264, 270, 272,
+282 ms after. Two programs of the workings' ice still link about 2 s later, 18 and 30 ms of waiting.
+With the baked morphs and this together: 174, 177, 180, 199, 206 ms (five entries, load 5–9).
+
+The minimap of the whole zone is made while the character is chosen, in its worker as before; the first world frame
+then only shows it, where it used to style the map's vectors and rasterize a coarse one. An entry before it is done
+still shows the coarse map. The ambient animals get their culling bounds once per species as they load
+(`skin-materials.ts`): each clone skinned all its vertices on the CPU when a frame first tested it. In profiles of a
+warmed Enter World the two were about 20 and 18 ms of the first world frame, and are no longer in it. The longest task
+did not measurably change (ten entries of each page in turn).
+
+The Enter World times from the baked morphs on are too high: they were taken with the WebGPU flags, under which headless
+Chromium composites in software and reads each frame back on the main thread (see "Measuring frame pacing"). That was
+113–142 ms of the first world frame in three traces, on both sides of each comparison; a GPU-composited browser does not
+pay it. Without those flags (`--angle gl-egl`, `webgpu` off) the longest task of three traced entries was 107, 108 and
+148 ms, in each the first world frame: 23–45 ms of it `getProgramInfoLog` waits and about 30 ms waiting for room in the
+GPU command and upload buffers.
+
+The kit of moving pieces (`greyhaven-workings`, `KitPieces`) loads in the prebuild's warm step, which waits for it, so
+the prebuild's prepare links its programs and uploads its textures. Loaded by the world's first frame, it arrived after
+the prepare: one frame linked the ice's two programs and uploaded 15 MB of textures, 28 to 82 ms of GPU calls that now
+take 1 ms. The longest task from a warmed Enter World through 8 s in the world, eight entries of each page in turn (WebGL
+2, GPU compositing, load 2–4): 62, 64, 68, 80, 87, 90, 94, 123 ms before, 61, 62, 63, 63, 63, 64, 82, 132 ms after; the
+two over 100 ms were each page's first entry. All long tasks of an entry together: median 210 ms before, 125 ms after. An
+Enter World before the prebuild is done still loads the kit late. From the reload to a prepared picker nothing changed
+(seven each: longest 215–227 and 222–234 ms, five to seven tasks over 100 ms), and that is where most tasks over
+100 ms are left.
+
+The ambient animals and the batched kits (`KitModules`, `WalkInBuildings`) are built in pieces (`taskPacer`,
+`BatchedRoots.inPieces`): a clone or a batch at a time, going on in a new task once 25 ms are spent. A shadow batch takes
+a shape's plain float positions and its indices as they are instead of reading each through its accessor. Long tasks from
+a reload to the prepared picker, seven reloads of each page in turn (WebGL 2, GPU compositing, load 2–3): all together
+2012–2227 ms before (median 2113), 1815–2191 ms after (median 1913); five to eight over 100 ms before, four to six after.
+In a trace the two took 141 and 136 ms, each in one task, and no longer show among the tasks over 95 ms. The longest,
+218–229 ms before and 222–253 ms after, is the picker's first frame waiting for its programs.
+
+The selection screen prepares its empty stage instead of drawing it while the veil hides it (`WorldView.#emptyStage`).
+Drawn, its four programs linked inside that first frame, 215 ms of waiting in a trace. Seven reloads of each page in turn
+(WebGL 2, GPU compositing, load 2–3): longest task from a reload to the prepared picker 213–231 ms before (median 224),
+139–146 ms after but for one reload's 247 (median 143); the character shows after 1834–2280 ms before (median 2020) and
+1622–1946 ms after (median 1834).
+
+The page builds Greyhaven's base scenery in three tasks instead of one (`SceneryBuild`: the base zone's content, its ground
+and dressing, its scatter), and loads the fight rules the content is validated against in a task before the catalog
+(`loadFightRules`). The scenery stays the one the plain composition gives (a test compares them). Fourteen reloads of
+each page in turn, seven with either page first (WebGL 2, GPU compositing, load 2–3): longest task from a reload to the
+prepared picker 138–157 ms before (median 142), 108–119 ms after (median 111); three to five over 100 ms before, one to
+four after (medians 4 and 2). The world build starts only once the character shows, so that time does not change.
+
+The kits drawn as instanced levels (`InstancedLevels.inPieces`) are built a primitive at a time, the page derives each
+kit's placements before the local world reads them (`derivePlacements`), and the prebuild's compose rounds place the first
+near ground 25 ms at a time (`Ground.update`'s budget; a tile draws its far level until its near one stands, and a played
+frame still places all it is given). An instanced mesh no longer gets an identity matrix per instance it never draws, and
+`bentNormals` allocates nothing per triangle. Seven reloads of each page in turn (WebGL 2, GPU compositing, load 2–4):
+all long tasks to the prepared picker 1457–1638 ms before (median 1587), 1089–1370 ms after (median 1278); longest
+107–120 ms before (median 110), 92–123 ms after (median 105); every reload had one or two tasks over 100 ms before, three
+of seven had none after. In a trace the longest left is the physics grid's preparation, 96 ms in one piece. Entering the
+world did not change (five entries each, longest 64–124 ms before, 64–99 ms after). Polling `loadingReport()` costs about
+106 ms once its log has grown, so a measurement waits for the `vale:prebuild-prepared` mark instead.

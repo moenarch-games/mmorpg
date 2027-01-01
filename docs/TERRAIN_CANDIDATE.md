@@ -372,6 +372,14 @@ stays at y = 0 and the roads keep their grade; the forests' trunks and the rock 
 stand on the refined ground, so they do not hold it. It was adopted on the agent's review; the
 maps, frames and what looks wrong are in [docs/reviews/isendale-ground](reviews/isendale-ground/README.md).
 
+Isen Tarn's irregular shore (#2102, Atlas 5.1.i2102-6) changed the design's ground round the tarn
+again, so `isendale-ground-2` was rolled back the same way and
+`content/isendale/authoring/terrain-candidates/isendale-ground-3.json` baked with its settings over
+the new unrefined ground. The tarn's `shore` lives in `design.json`: `region_design.py` shapes the
+macro bowl inside it, and `terrain_candidate.py` hands every lake's `shore` to the channel stage
+(`channel.py`, `lake_norm`, `shore_shelf`), which lays the shelf, slope and bowl along that shore
+instead of the ellipse. The water volume stays the ellipse.
+
 ## Candidate builds
 
 `MMORPG_TERRAIN_CANDIDATE=<candidate.bin>` at build time makes any build a candidate build:
@@ -420,7 +428,7 @@ A candidate the owner approved becomes content (#1395, Atlas 5.1.i1395). Delving
 first. Greyhaven ground 4 (#1598, the brook from west to east) followed on 2026-12-06, the whole
 zone's ground over Delving Heights'. Delving Heights candidate 2 (#1394) followed on 2026-12-07,
 stacked after both. Isendale's `isendale-ground` (#2088) was the first of another zone, rolled back by its landform
-(#2096) and replaced by `isendale-ground-2`, in
+(#2096) and replaced by `isendale-ground-2`, itself rolled back by the tarn's shore (#2102) and replaced by `isendale-ground-3`, in
 `content/isendale/terrain-refinements/`. An adopted refinement is two files in
 `content/<zone>/terrain-refinements/`, and a folder when it changes the world on its ground:
 

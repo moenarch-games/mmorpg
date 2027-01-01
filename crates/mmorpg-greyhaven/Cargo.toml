@@ -11,6 +11,7 @@ publish.workspace = true
 # the values of the rules core reads process-wide. Core never depends on it; it links only the
 # simulation (mmorpg-game-server/tests/dependency_boundary.rs).
 [dependencies]
+libm.workspace = true
 mmorpg-core.workspace = true
 strum.workspace = true
 serde.workspace = true

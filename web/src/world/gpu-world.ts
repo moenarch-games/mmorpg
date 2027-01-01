@@ -20,7 +20,7 @@ export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_we
 };
 export type Renderer = Pick<WorldRenderer,
   "push" | "predictCombat" | "reset" | "leave" | "frame" | "setReducedMotion" | "setHeadwear" | "setGraphicsQuality" | "setInteraction" | "setInteractionCue" | "setPlacing" | "setTrainingGeometry" | "setWaterEffects" | "pick" | "report" | "loseDevice" | "stop" | "free"
-  | "warm" | "warmStep" | "preview" | "previewState" | "hidePreview"> & Partial<Pick<WorldRenderer, "seedGrids" | "seedScene" | "setReviewHour" | "setRenderEffects" | "setFoliageEffects">>;
+  | "warm" | "warmStep" | "preview" | "previewState" | "hidePreview"> & Partial<Pick<WorldRenderer, "seedGrids" | "seedScene" | "setReviewHour" | "setReviewWeather" | "setRenderEffects" | "setFoliageEffects">>;
 
 /**
  * Deterministic work of the page's side of the WebGPU world (the `gpu-world-frame` budget): calls into the module and
@@ -387,6 +387,11 @@ export class GpuWorld {
   /** Review only (#1530): the hour the sky and lights are drawn at; null follows the zone. */
   setReviewHour(hour: number | null): void {
     this.#renderer.setReviewHour?.(hour ?? Number.NaN);
+  }
+
+  /** Review only (#1306): the weather drawn; null follows the zone. */
+  setReviewWeather(name: string | null): void {
+    this.#renderer.setReviewWeather?.(name ?? undefined);
   }
 
   /**

@@ -164,6 +164,90 @@ struct LakeSource {
     centre: [f64; 2],
     radii: [f64; 2],
     surface: f64,
+    /// Its irregular shore inside the ellipse (#2102), which `region_design.py` and the terrain
+    /// candidates' channel stage (`channel.py`) shape into the ground; the zone reads only its
+    /// named stretches.
+    #[serde(default)]
+    shore: Option<ShoreSource>,
+}
+
+/// A lake's irregular shore (#2102), in the ellipse's frame: angles in degrees, 0 east, 90 south.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+struct ShoreSource {
+    #[serde(default)]
+    #[allow(dead_code)]
+    note: String,
+    /// Where the shore stands in from the ellipse: points, spits and knuckles; coves between.
+    #[serde(default)]
+    #[allow(dead_code)]
+    lobes: Vec<LobeSource>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    ripple: Option<RippleSource>,
+    /// Stretches of shore whose shelf is wider (a reed bay) or narrower (a boulder shore).
+    #[serde(default)]
+    shelves: Vec<ShelfSource>,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct LobeSource {
+    #[serde(default)]
+    name: String,
+    at: f64,
+    width: f64,
+    /// Metres the shore stands in from the ellipse at the lobe's middle.
+    #[serde(rename = "in")]
+    inset: f64,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct RippleSource {
+    metres: f64,
+    waves: f64,
+    #[serde(default)]
+    phase: f64,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+struct ShelfSource {
+    /// What the stretch is, for the dressing (`reeds`, `boulders`).
+    #[serde(default)]
+    kind: Option<String>,
+    at: f64,
+    width: f64,
+    #[allow(dead_code)]
+    scale: f64,
+}
+
+/// A named stretch of a lake's shore (#2102): a reed bay, a boulder shore.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShoreStretch {
+    pub kind: String,
+    /// Its middle, in degrees in the ellipse's frame (0 east, 90 south).
+    pub at: f64,
+    /// How far either side of `at` it reaches, in degrees.
+    pub width: f64,
+}
+
+impl ShoreStretch {
+    /// How much of the stretch the shore at `theta` (degrees, the ellipse's frame) is: 1 in its
+    /// middle, falling as cos² to 0 at its ends.
+    #[must_use]
+    pub fn weight(&self, theta: f64) -> f64 {
+        let d = (theta - self.at + 180.).rem_euclid(360.) - 180.;
+        let cosine = libm::cos((d / self.width).clamp(-1., 1.) * std::f64::consts::FRAC_PI_2);
+        cosine * cosine
+    }
 }
 
 #[derive(Deserialize)]
@@ -212,6 +296,8 @@ pub struct Lake {
     pub centre: [i32; 2],
     pub radii: [i32; 2],
     pub surface: i32,
+    /// The named stretches of its shore (#2102), for the dressing; none for an even shore.
+    pub stretches: Vec<ShoreStretch>,
 }
 
 /// A designed road: its name and centre line in units.
@@ -481,6 +567,22 @@ fn parse(design: &str, terrain: &str, region: &Region) -> Result<Design, String>
             centre: [units(lake.centre[0]), units(lake.centre[1])],
             radii: [units(lake.radii[0]), units(lake.radii[1])],
             surface: units(lake.surface),
+            stretches: lake
+                .shore
+                .map(|shore| {
+                    shore
+                        .shelves
+                        .into_iter()
+                        .filter_map(|shelf| {
+                            Some(ShoreStretch {
+                                kind: shelf.kind?,
+                                at: shelf.at,
+                                width: shelf.width,
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
         })
         .collect();
     let mut roads: Vec<DesignRoad> = source

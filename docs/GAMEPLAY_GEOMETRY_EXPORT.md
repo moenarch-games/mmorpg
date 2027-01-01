@@ -38,7 +38,7 @@ through the ordinary character path (`ChooseClass`) and wears its class's standa
 Each tick the player's projection goes to the shared `UnitPresenter`, which both clients draw
 with, at 60 frames a second, so its clip clocks run as in a client. The figure's
 `humanoid-clips` durations and motions come from the fetched bundle
-(`scripts/fetch-bundles.sh`); without it the presentation fields are `null` and `missing` says
+(`scripts/fetch-kits.sh`); without it the presentation fields are `null` and `missing` says
 why.
 
 One static prop stands beside the subject: `settlement.props.barrel`, whose collision the one
@@ -68,7 +68,7 @@ candidate against them, and they are not expected to coincide.
 - Bundle socket transforms are in their joint's frame, metres, rotation `[x, y, z, w]`
   (`humanoid-sockets-v2`). The exporter checks the descriptors are metres, right-handed +Y up and
   facing +Z, that each socket rotation is a unit quaternion and that the files' bytes match the
-  bundle's `DIGESTS`.
+  kit's `.sha256sums`.
 
 ## Time
 

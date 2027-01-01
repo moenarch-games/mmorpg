@@ -375,6 +375,13 @@ impl WorldRenderer {
             .with(|world, _| world.set_review_hour(Some(hour)));
     }
 
+    /// Review only (#1306): draws this weather at full strength (`rain.heavy`, `clear`) instead of
+    /// the zone's; `undefined` or an unknown name follows the zone again.
+    #[wasm_bindgen(js_name = setReviewWeather)]
+    pub fn set_review_weather(&self, name: Option<String>) {
+        self.running.with(|world, _| world.set_review_weather(name));
+    }
+
     #[wasm_bindgen(js_name = setTrainingGeometry)]
     pub fn set_training_geometry(&self, shown: bool) {
         self.running

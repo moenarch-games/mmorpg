@@ -211,6 +211,8 @@ pub struct ParticleSites {
     pub mist: Vec<MistPatch>,
     /// The ambient life's sites (#1698): fireflies, butterflies, dust and leaves.
     pub life: mmorpg_presentation::ambient_life::AmbientLife,
+    /// The ground the weather falls on (#1306).
+    pub land: mmorpg_presentation::Land,
 }
 
 /// A box of mist over one water body: its centre on the surface and its half extents (x, z).
@@ -232,6 +234,7 @@ pub struct SpellEffects {
 impl ParticleSites {
     fn new(
         scenery: &Scenery,
+        scene: &StaticScene,
         point_lights: &[mmorpg_presentation::lights::PointLight],
         placements: &[mmorpg_presentation::lod::Placement],
     ) -> Self {
@@ -253,6 +256,7 @@ impl ParticleSites {
             campfires,
             mist,
             life: mmorpg_presentation::ambient_life::AmbientLife::of_scenery(scenery, placements),
+            land: scene.land(),
         }
     }
 }
@@ -356,6 +360,8 @@ pub struct WorldScene {
     greyhaven: bool,
     /// The look the zone is drawn in (#2102).
     look: &'static mmorpg_presentation::look::Look,
+    /// The zone's weather (#1306); `None` where it is always clear.
+    climate: Option<&'static mmorpg_presentation::weather::Climate>,
     building_interiors: mmorpg_presentation::buildings::WalkInSet,
     /// The static groups and terrain tiles resident around the camera (#526).
     statics: Locked<Statics>,
@@ -704,12 +710,18 @@ impl WorldScene {
             bias: 1.,
         };
         let point_lights = mmorpg_presentation::lights::point_lights(&scene, scenery);
-        let particle_sites = Arc::new(ParticleSites::new(scenery, &point_lights, &placements));
+        let particle_sites = Arc::new(ParticleSites::new(
+            scenery,
+            &scene,
+            &point_lights,
+            &placements,
+        ));
         Self {
             nature: NatureState::new(nature),
             veins,
             greyhaven: scenery.greyhaven(),
             look: mmorpg_presentation::look::Look::of_scenery(scenery),
+            climate: mmorpg_presentation::weather::Climate::of_terrain_zone(scenery.terrain_zone()),
             building_interiors: mmorpg_presentation::buildings::WalkInSet::all(scenery),
             additional_draws: Vec::new(),
             point_lights,
@@ -754,6 +766,33 @@ impl WorldScene {
             nature.lods.set_hidden(*full, is_spent);
             nature.lods.set_hidden(*depleted, !is_spent);
         }
+    }
+
+    /// The zone's weather at `tick` and, in a storm, the lightning at `seconds` on the
+    /// presentation clock.
+    #[must_use]
+    pub fn weather(
+        &self,
+        tick: u64,
+        seconds: f64,
+        animate: bool,
+    ) -> mmorpg_presentation::weather::Weather {
+        self.climate
+            .map_or(mmorpg_presentation::weather::Weather::CLEAR, |climate| {
+                climate.at(tick, animate).lit_at(seconds, animate)
+            })
+    }
+
+    /// The zone in the weather of a review's `name` at `seconds` on the presentation clock
+    /// ([`mmorpg_presentation::weather::Climate::named`]).
+    #[must_use]
+    pub fn review_weather(
+        &self,
+        name: &str,
+        seconds: f64,
+        animate: bool,
+    ) -> Option<mmorpg_presentation::weather::Weather> {
+        Some(self.climate?.named(name)?.lit_at(seconds, animate))
     }
 
     /// Height of the rendered four-metre terrain triangles, in metres.
