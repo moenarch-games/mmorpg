@@ -1916,7 +1916,7 @@ export class WorldView {
     const outpostReady = (this.#zone?.outpost.drawn ?? false) && (this.#zone?.fortifications.drawn ?? false);
     const kits = { outpost: outpostReady, settlementProps: this.#zone?.settlement.drawn ?? false, nature: this.#zone?.nature.drawn ?? false, limestone: this.#zone?.standInDrawn("limestone") ?? false, climbing: this.#zone?.climbing.drawn ?? false, crag: this.#zone?.crag.drawn ?? false, workings: this.#zone?.standInDrawn("workings") ?? false, fortress: this.#zone?.fortress?.drawn ?? false };
     const batches = this.#zone?.sceneryBatches;
-    // While the prebuild fills in turn, a kind that filled from empty leaves the later ones to the next rounds.
+    // While the prebuild fills in turn, a kind that filled leaves the later ones to the next rounds.
     let filled = false;
     if (batches) {
       const empty = this.#fillInTurn && batches.observe().resident === 0;

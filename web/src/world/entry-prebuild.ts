@@ -74,7 +74,7 @@ export type PrebuildWork = {
 
 /**
  * A compose settles within this many rounds, even if something still streams in (the first frames keep streaming); the
- * first three fill the static groups, the ground and the grass in turn (#1919).
+ * first ones fill the static groups, the ground (`PREPARE_STEP_MS` of near tiles a round) and the grass in turn (#1919).
  */
 export const MAX_COMPOSE_ROUNDS = 14;
 /** An entry's view is prepared again when its roots change (art arriving), at most this often. */
