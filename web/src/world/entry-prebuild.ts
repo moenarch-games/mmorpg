@@ -57,7 +57,10 @@ export type IdleScheduler = (slice: () => void) => void;
 export type PrebuildWork = {
   /** Static scene parts built. */
   staticParts: number;
-  /** Slices that built a piece of a static part without finishing it (#1919: the seeded scene's terrain tiles). */
+  /**
+   * Slices that built a piece of a static part without finishing it (#1919: the seeded scene's terrain tiles, the
+   * decoded scene's layout and buffers, the ground's far levels).
+   */
   staticPieces: number;
   /** Compose rounds of an entry view. */
   composeRounds: number;
@@ -69,8 +72,11 @@ export type PrebuildWork = {
   slices: number;
 };
 
-/** A compose settles within this many rounds, even if something still streams in (the first frames keep streaming). */
-export const MAX_COMPOSE_ROUNDS = 12;
+/**
+ * A compose settles within this many rounds, even if something still streams in (the first frames keep streaming); the
+ * first three fill the static groups, the ground and the grass in turn (#1919).
+ */
+export const MAX_COMPOSE_ROUNDS = 14;
 /** An entry's view is prepared again when its roots change (art arriving), at most this often. */
 export const MAX_PREPARES_PER_ENTRY = 4;
 

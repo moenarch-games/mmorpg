@@ -306,6 +306,11 @@ export class WorldView {
   #prepareWithout: THREE.Object3D | null = null;
   /** Roots the running selection prebuild prepare compiles besides the world's: the warm figures (#1812). */
   #prepareAlso: readonly THREE.Object3D[] = [];
+  /**
+   * A prebuild compose round is running: the static groups, the near ground and the grass each fill from empty in a round
+   * of their own, since all three in one blocked the page for over 200 ms (#1919). A world frame fills them all at once.
+   */
+  #fillInTurn = false;
   /** The entry the selected character would make (`expectedEntry`), whose units the picker warms (#1812). */
   #expectedEntry: { key: string; projection(): Promise<Uint8Array> } | null = null;
   /**
@@ -926,10 +931,18 @@ export class WorldView {
     return frame;
   }
 
-  /** One prebuild compose round at `entry`: static groups, ground tiles and grass stream in; true once none did. */
+  /**
+   * One prebuild compose round at `entry`: static groups, ground tiles and grass stream in, the first time one kind a
+   * round (`#fillInTurn`); true once none did.
+   */
   #composeEntry(entry: EntryPreview): boolean {
     const before = this.#streamed();
-    if (!this.#composeEntryFrame(entry)) { return true; }
+    this.#fillInTurn = true;
+    try {
+      if (!this.#composeEntryFrame(entry)) { return true; }
+    } finally {
+      this.#fillInTurn = false;
+    }
     return this.#streamed() === before;
   }
 
@@ -1868,12 +1881,23 @@ export class WorldView {
     const outpostReady = (this.#zone?.outpost.drawn ?? false) && (this.#zone?.fortifications.drawn ?? false);
     const kits = { outpost: outpostReady, settlementProps: this.#zone?.settlement.drawn ?? false, nature: this.#zone?.nature.drawn ?? false, limestone: this.#zone?.standInDrawn("limestone") ?? false, climbing: this.#zone?.climbing.drawn ?? false, crag: this.#zone?.crag.drawn ?? false, workings: this.#zone?.standInDrawn("workings") ?? false, fortress: this.#zone?.fortress?.drawn ?? false };
     const batches = this.#zone?.sceneryBatches;
-    if (batches) { batches.stream(view.eye, { ...kits, dressed: this.#zone?.fortress?.drawn ? world.scenery.dressedProps?.() ?? NO_DRESSED : NO_DRESSED }); }
+    // While the prebuild fills in turn, a kind that filled from empty leaves the later ones to the next rounds.
+    let filled = false;
+    if (batches) {
+      const empty = this.#fillInTurn && batches.observe().resident === 0;
+      batches.stream(view.eye, { ...kits, dressed: this.#zone?.fortress?.drawn ? world.scenery.dressedProps?.() ?? NO_DRESSED : NO_DRESSED });
+      filled = empty && batches.observe().resident > 0;
+    }
     const sceneFrame = frame.sceneryFrame.nodes(view.eye, { seconds: this.#seconds, animate, viewer: [self.x, self.feetY, self.z], kits, resident: batches ? (group) => batches.resident(group) : () => true });
     frame.sceneFrame = sceneFrame;
     // A map view's eye is high only to clear the terrain: its ground streams as if standing on it.
-    this.#zone?.ground?.update(this.#plan ? [view.eye[0], 0, view.eye[2]] : view.eye, sceneFrame.shown);
-    if (!this.#plan) { this.#zone?.grass?.update(this.#camera, this.#elements.canvas.height); }
+    const ground = this.#zone?.ground;
+    if (ground && !filled) {
+      const empty = this.#fillInTurn && ground.observe().resident === 0;
+      ground.update(this.#plan ? [view.eye[0], 0, view.eye[2]] : view.eye, sceneFrame.shown);
+      filled = empty && ground.observe().resident > 0;
+    }
+    if (!this.#plan && !filled) { this.#zone?.grass?.update(this.#camera, this.#elements.canvas.height); }
     // The sun cascades cast only what the kits draw: they keep off-screen casters whose shadow reaches the view (#1038).
     const sun = this.#lighting.sunShadowDirection;
     this.#zone?.nature.update(this.#camera, deltaSeconds, animate, sun, this.#lodBias);

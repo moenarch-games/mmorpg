@@ -846,3 +846,19 @@ A unit presenter shares the static world's scenery (`hosted_scenery`) instead of
 without its derived grids, so each new presenter derived the whole terrain again on the page's main thread: 1,264 ms in
 one prebuild slice at the picker (load 25), 10 ms since (load 19), one reload each. Enter World makes its own presenter
 the same way. The WebGPU page and the native client share theirs too.
+
+The selection screen's prebuild builds the static scene and its first view in shorter slices. The decoded scene's layout
+is parsed, its buffers copied and the scene built in a slice each. The ground's far levels are placed for 25 ms a slice.
+The first compose rounds fill the static groups, the near ground and the grass from empty one kind a round; a world frame
+still fills all three at once. Milliseconds over five reloads of each page in turn on the GPU machine (load 15–27, other
+applications on the GPU), fastest–slowest:
+
+| Prebuild slice | Before | After |
+| --- | --- | --- |
+| Decoded scene | 216–387 | layout 69–235, buffers 94–134, build 78–148 |
+| Ground's far levels | 203–338 | 25–42 each, the last 43–98 |
+| First compose | 322–438 in one round | 90–169, 133–221, 62–106 |
+| Longest of a reload | 322, 360, 360, 438, 438 | 133, 148, 167, 189, 430 |
+
+The 430 ms slice was a warm step, which this does not change; the other four reloads had none over 76 ms. The batches
+(`BatchedScenery`, 87–196 ms) and the near ground's first round remain over 100 ms on a busy machine.
