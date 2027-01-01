@@ -442,8 +442,10 @@ struct LoadCapture {
     /// The picker frame captured (`MMORPG_LOAD_CAPTURE_PICKER_FRAMES`, default 240).
     picker_frames: u32,
     /// Enter World with the selected character right after the picker's capture
-    /// (`MMORPG_LOAD_CAPTURE_ENTER=1`, #1811): the same entry its button makes.
+    /// (`MMORPG_LOAD_CAPTURE_ENTER=1`, #1811), or Host World (`=host`, #2117): the same entry
+    /// the button makes.
     enter: bool,
+    host: bool,
 }
 
 impl LoadCapture {
@@ -457,6 +459,8 @@ impl LoadCapture {
                 .and_then(|frames| frames.parse().ok())
                 .unwrap_or(240),
             enter: std::env::var_os("MMORPG_LOAD_CAPTURE_ENTER").is_some(),
+            host: std::env::var_os("MMORPG_LOAD_CAPTURE_ENTER")
+                .is_some_and(|value| value == "host"),
         })
     }
 
@@ -2770,15 +2774,12 @@ impl ApplicationHandler for App {
                     .as_mut()
                     .and_then(|capture| capture.next(picking, zone_drawn));
                 // The scripted entry follows the picker's capture (#1811).
-                if load_capture.is_some()
-                    && picking
-                    && self
-                        .display
-                        .load_capture
-                        .as_ref()
-                        .is_some_and(|capture| capture.enter)
-                {
-                    self.panels.ui.enter_requested = true;
+                if load_capture.is_some() && picking {
+                    match &self.display.load_capture {
+                        Some(capture) if capture.host => self.panels.ui.host_world(),
+                        Some(capture) if capture.enter => self.panels.ui.enter_requested = true,
+                        _ => {}
+                    }
                 }
                 if let Some(renderer) = &mut self.display.renderer {
                     let capture_path = capture_view

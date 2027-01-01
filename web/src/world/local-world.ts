@@ -5,19 +5,27 @@ import type { LocalCharacters } from "./local-characters";
 import { LocalZoneSource, type LocalZoneHandle } from "./local-zone-source";
 import { nextTask, PREPARE_STEP_MS } from "./paced-links";
 import { createSceneryProvider, type SceneryContent, type SceneryExportParts, type SceneryProvider } from "./scenery";
+import { DEFAULT_ZONE } from "./start-zone";
 
 /** The initialised wasm-bindgen module surface the local world needs. */
 export type LocalZoneModule = SceneryContent;
 
-export type LocalWorld = { source: LocalZoneSource; scenery: SceneryProvider; catalog: ContentCatalog };
+export type LocalWorld = {
+  /** The start zone it is a world of (#2117). */
+  zone: number;
+  /** What the HUD names outside every named area (`ZoneWorld.name`). */
+  name?: string;
+  source: LocalZoneSource; scenery: SceneryProvider; catalog: ContentCatalog;
+};
 
 /**
- * The page's local zone source (resuming the browser's saved world on entry)
+ * The page's local zone source for the start zone `zone`, which the module presents (resuming the browser's saved
+ * world of it on entry),
  * plus the scenery and content catalog of the same content revision.
  * Mismatched content stops entry instead of drawing or naming a different world. `scenery` is the scenery export's parts
  * when the page's derivation worker already read them (#855, #1085).
  */
-export function createLocalWorld(module: LocalZoneModule, characters: LocalCharacters, scenery?: SceneryExportParts): LocalWorld {
+export function createLocalWorld(module: LocalZoneModule, characters: LocalCharacters, scenery?: SceneryExportParts, zone = DEFAULT_ZONE): LocalWorld {
   if (module.tickHz() !== TICK_HZ) {
     throw new Error(`The local zone runs at ${module.tickHz()} Hz, not the browser's ${TICK_HZ} Hz.`);
   }
@@ -30,8 +38,8 @@ export function createLocalWorld(module: LocalZoneModule, characters: LocalChara
     }
   }
   const createZone = (checkpoint: Uint8Array | undefined) =>
-    builtZone(checkpoint ? module.LocalZoneBuild.fromCheckpoint(checkpoint) : module.LocalZoneBuild.withWorldSeed(freshWorldSeed()));
-  return { source: new LocalZoneSource(createZone, characters), scenery: provider, catalog };
+    builtZone(checkpoint ? module.LocalZoneBuild.fromCheckpoint(checkpoint) : module.LocalZoneBuild.withWorldSeed(zone, freshWorldSeed()));
+  return { zone, source: new LocalZoneSource(createZone, characters, zone), scenery: provider, catalog };
 }
 
 /** The wasm-bindgen `LocalZoneBuild`: a local zone built a part at a time (#1919). */

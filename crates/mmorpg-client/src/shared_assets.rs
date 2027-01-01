@@ -159,10 +159,10 @@ pub async fn load_for_session(
         Some(tokio::spawn(async {
             Err("This host does not offer world detail. Ask the host to update its native game; no installed guest asset fallback was used.".into())
         }))
-    } else if session.zone_id() == mmorpg_core::ZoneId::new(1) {
-        Some(tokio::task::spawn_blocking(|| {
-            let revision =
-                mmorpg_greyhaven::content_for_zone(mmorpg_core::ZoneId::new(1)).revision();
+    } else if let Some(zone) = mmorpg_greyhaven::terrain_zone::TerrainZone::of_id(session.zone_id())
+    {
+        Some(tokio::task::spawn_blocking(move || {
+            let revision = zone.content().revision();
             let catalogue = mmorpg_game_server::shared_assets::Catalogue::open(
                 &mmorpg_game_server::shared_assets::installed_directory()?,
                 revision,

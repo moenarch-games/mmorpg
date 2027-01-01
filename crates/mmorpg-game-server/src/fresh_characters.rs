@@ -62,7 +62,11 @@ mod tests {
 
     #[test]
     fn every_copied_fresh_record_equals_a_built_one() {
-        for zone in [ZoneId::new(1), mmorpg_greyhaven::seam_test::EAST_ZONE] {
+        for zone in [
+            ZoneId::new(1),
+            mmorpg_greyhaven::isendale::ZONE,
+            mmorpg_greyhaven::seam_test::EAST_ZONE,
+        ] {
             let content = mmorpg_greyhaven::content_for_zone(zone);
             for code in 1..=14 {
                 let class = ClassChoice::from_appearance(code).unwrap();

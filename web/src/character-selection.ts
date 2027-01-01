@@ -62,12 +62,15 @@ export type CharacterPreview = {
   level: number;
   /** The items a Battle Royale loadout chose; other characters wear what their record holds. */
   equipment?: readonly EquipmentItem[];
+  /** The start zone (`?start=` name) it was made for (#2117); once played, its record says where it is. */
+  start?: string;
 };
 
 export type CharacterCreationDraft = {
   name: string;
   sex: CharacterSex;
   classId: CharacterClassId;
+  start?: string;
 };
 
 export function isCharacterClassId(value: unknown): value is CharacterClassId {
@@ -146,6 +149,7 @@ export function localCharacterPreview(
   name: string,
   classId: CharacterClassId,
   sex: CharacterSex,
+  start?: string,
 ): CharacterPreview {
   if (!/^local-[1-9][0-9]*$/.test(id)) {
     throw new Error("Local character ID is invalid.");
@@ -160,6 +164,7 @@ export function localCharacterPreview(
     classId,
     className: definition.name,
     level: 1,
+    ...(start === undefined ? {} : { start }),
   };
 }
 
@@ -175,20 +180,24 @@ export function createCharacterPreview(
   if (existing.some((candidate) => comparableName(candidate.name) === comparableName(name))) {
     throw new Error("A character with that name already exists in this local roster.");
   }
-  return localCharacterPreview(nextLocalCharacterId(existing, isRetired), name, draft.classId, draft.sex);
+  return localCharacterPreview(nextLocalCharacterId(existing, isRetired), name, draft.classId, draft.sex, draft.start);
 }
+
+/** The ID a drafted character's preview has until it is created. */
+export const DRAFT_CHARACTER_ID = "draft";
 
 export function draftCharacterPreview(draft: CharacterCreationDraft): CharacterPreview {
   const definition = characterClass(draft.classId);
   const rawName = draft.name.trim().replace(/\s+/g, " ");
   return {
-    id: "draft",
+    id: DRAFT_CHARACTER_ID,
     name: rawName || "New character",
     race: "Human",
     sex: draft.sex,
     classId: draft.classId,
     className: definition.name,
     level: 1,
+    ...(draft.start === undefined ? {} : { start: draft.start }),
   };
 }
 

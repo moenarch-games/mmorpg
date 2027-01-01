@@ -424,7 +424,7 @@ region raster's areas to a median of 0.6 % (at most 6 %).
 
 Both clients open the continent with **M** and close it with M or Esc:
 - The map is centred on you, with your position and facing.
-- Greyhaven's playable area is outlined.
+- The playable zones are outlined.
 - Hovering a region shows its name, kingdom and biome, and says when it holds a playable zone.
 
 **One committed map, one set of rules.**
@@ -432,7 +432,8 @@ Both clients open the continent with **M** and close it with M or Esc:
   regions, lakes, rivers, roads, settlements, gates, landmarks and zone outlines.
 - `atlas.py check` fails when the bundle no longer matches the sources.
 - `mmorpg-client-model::world_map` embeds it and holds the rules both clients share:
-  - where a zone position lies on the map (the zone frame at 0° N 0° E);
+  - where a zone position lies on the map, through the number and frame origin every playable zone
+    carries in the bundle (Greyhaven's frame is at 0° N 0° E, Isendale's at its anchor's origin, #2117);
   - how a facing becomes a compass bearing;
   - which region lies under a point, or has a given id.
 - The browser reaches these rules through `mmorpg-wasm`; the native client calls them

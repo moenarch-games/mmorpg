@@ -8,8 +8,9 @@
 #![cfg(target_arch = "wasm32")]
 
 pub use mmorpg_character_wasm::{
-    appearance_from_save, committed_area, committed_level, committed_physique, creator_model,
-    customize_appearance, customize_physique, face_editor_options, random_appearance,
+    appearance_from_save, committed_area, committed_level, committed_physique, committed_zone,
+    creator_model, customize_appearance, customize_physique, face_editor_options,
+    random_appearance, start_zones,
 };
 use mmorpg_client::{
     bundled,

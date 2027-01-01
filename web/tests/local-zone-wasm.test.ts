@@ -62,7 +62,7 @@ function run(source: LocalZoneSource, ticks: number): void {
 describe("WASM local zone host", () => {
   test("Pages practice overlays the local host without submitting or saving a hit", async () => {
     const zone = new wasm.LocalZone();
-    const source = new LocalZoneSource(() => zone, testCharacters());
+    const source = new LocalZoneSource(() => zone, testCharacters(), 1);
     const character = { id: "local-1", classId: "arcanist", sex: "female" } as const;
     const player = await source.join(character);
     const raw = () => decodeSnapshot(zone.projection(player));
@@ -416,7 +416,7 @@ describe("WASM local zone host", () => {
     const storage = new MemoryStorage();
     const characters = testCharacters(storage);
     // Never stored, and no saved world: the first spawn slot of a fresh zone, facing +Z.
-    const [x, feetY, z, centreY, facing, tick] = wasm.entryPreview(characters.entries, "local-1", characters.loadWorld());
+    const [x, feetY, z, centreY, facing, tick] = wasm.entryPreview(characters.entries, "local-1", 1, characters.loadWorld(1));
     expect([x, feetY, z, facing, tick]).toEqual([-1_550, 0, 1_250, 0, 0]);
     expect(centreY).toBeGreaterThan(feetY!);
     const source = createLocalWorld(wasm, characters).source;
@@ -428,7 +428,7 @@ describe("WASM local zone host", () => {
     const savedTick = source.latestProjection()!.tick;
     source.leave();
     // Stored: its committed place, and the saved world's tick.
-    const stored = wasm.entryPreview(characters.entries, "local-1", characters.loadWorld());
+    const stored = wasm.entryPreview(characters.entries, "local-1", 1, characters.loadWorld(1));
     expect([stored[0], stored[2]]).toEqual([saved[0], saved[2]]);
     expect(BigInt(stored[5]!)).toBeGreaterThanOrEqual(savedTick);
   });
@@ -452,12 +452,12 @@ describe("WASM local zone host", () => {
       zone.free();
       return bytes;
     };
-    const seeded = saved(wasm.LocalZoneBuild.withWorldSeed(0x5eed_1111n));
+    const seeded = saved(wasm.LocalZoneBuild.withWorldSeed(1, 0x5eed_1111n));
     // The creatures' first levels and wander delays already differ from the public seed's.
     const fresh = new wasm.LocalZone();
     expect(seeded).not.toEqual(fresh.checkpoint());
     fresh.free();
-    expect(saved(wasm.LocalZoneBuild.withWorldSeed(0x5eed_1111n))).toEqual(seeded);
+    expect(saved(wasm.LocalZoneBuild.withWorldSeed(1, 0x5eed_1111n))).toEqual(seeded);
     expect(saved(wasm.LocalZoneBuild.fromCheckpoint(seeded))).toEqual(seeded);
   });
 
@@ -683,7 +683,7 @@ function refusingWasmSource() {
     tick: () => zone.tick(),
     projection: (player) => (corrupt ? zone.projection(player).subarray(1) : zone.projection(player)),
   };
-  return { ...immediate(new LocalZoneSource(() => handle, testCharacters())), repair: () => { corrupt = false; } };
+  return { ...immediate(new LocalZoneSource(() => handle, testCharacters(), 1)), repair: () => { corrupt = false; } };
 }
 
 worldSourceContract("LocalZoneSource over the WASM zone", () => immediate(createLocalWorld(wasm, testCharacters()).source), refusingWasmSource);

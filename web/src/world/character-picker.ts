@@ -2,10 +2,11 @@ import * as world from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import type { EquipmentItem } from "../character-selection";
 import type { PhysiqueModel } from "../physique";
 import type { LocalCharacters } from "./local-characters";
+import type { StartZone } from "./start-zone";
 
 /** The same character bindings are linked into both browser Wasm modules. */
 export type PickerBindings = Pick<typeof world,
-  "committedArea" | "committedLevel" | "committedEquipment" | "starterEquipment" | "physiqueModel" | "committedPhysique" | "customizePhysique"
+  "startZones" | "committedZone" | "committedArea" | "committedLevel" | "committedEquipment" | "starterEquipment" | "physiqueModel" | "committedPhysique" | "customizePhysique"
   | "appearanceFromSave" | "faceEditorOptions" | "creatorModel" | "randomAppearance" | "customizeAppearance">;
 
 let picker: PickerBindings = world;
@@ -13,6 +14,16 @@ let picker: PickerBindings = world;
 /** Selects WebGPU's already loaded bindings before making the picker interactive. */
 export function usePickerBindings(bindings: PickerBindings): void {
   picker = bindings;
+}
+
+/** The zones a local world can start in (#2117), the default first; call after the module loaded. */
+export function startZones(): StartZone[] {
+  return JSON.parse(picker.startZones()) as StartZone[];
+}
+
+/** The ID of the start zone a stored local character plays in, or null if it was never played (#2117). */
+export function committedZone(characters: LocalCharacters, characterId: string): number | null {
+  return picker.committedZone(characters.entries, characterId) ?? null;
 }
 
 /** The area id of a stored local character's committed location, or null (#240). */
