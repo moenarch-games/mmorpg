@@ -841,3 +841,8 @@ presenter used to parse it twice in its first frame, 20–40 ms. The gain is not
 The finish of a carried checkpoint (content changed since the save) no longer builds the static world twice: it restores
 onto a copy of the stepped build's world. Natively that took it from 56–71 ms to 35–38 ms on a busy machine; not
 measured in the browser.
+
+A unit presenter shares the static world's scenery (`hosted_scenery`) instead of copying it. A copied `Scenery` starts
+without its derived grids, so each new presenter derived the whole terrain again on the page's main thread: 1,264 ms in
+one prebuild slice at the picker (load 25), 10 ms since (load 19), one reload each. Enter World makes its own presenter
+the same way. The WebGPU page and the native client share theirs too.
