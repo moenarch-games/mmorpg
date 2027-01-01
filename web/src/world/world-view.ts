@@ -1924,7 +1924,14 @@ export class WorldView {
     const streamed = this.#fillInTurn ? this.#streamed() : null;
     const filled = () => streamed !== null && streamed !== this.#streamed();
     if (batches) {
-      batches.stream(view.eye, { ...kits, dressed: this.#zone?.fortress?.drawn ? world.scenery.dressedProps?.() ?? NO_DRESSED : NO_DRESSED });
+      const shown = { ...kits, dressed: this.#zone?.fortress?.drawn ? world.scenery.dressedProps?.() ?? NO_DRESSED : NO_DRESSED };
+      // A few groups a call, most of them in about a millisecond: a round places groups for as long as its step lasts.
+      const began = performance.now();
+      let before: string | null;
+      do {
+        before = streamed === null ? null : this.#streamed();
+        batches.stream(view.eye, shown);
+      } while (before !== null && before !== this.#streamed() && performance.now() - began < PREPARE_STEP_MS);
       if (filled()) { return; }
     }
     const sceneFrame = frame.sceneryFrame.nodes(view.eye, { seconds: this.#seconds, animate, viewer: [self.x, self.feetY, self.z], kits, resident: batches ? (group) => batches.resident(group) : () => true });

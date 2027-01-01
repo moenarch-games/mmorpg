@@ -1018,4 +1018,5 @@ weapon's own moves once for each weapon with and without a shield, no longer twi
 (`Rules::class_kit`). A seeded content base validates the terrain once instead of three times
 (`ZoneDefinition::with_terrain_of`). A figure's GLB becomes its binary buffer where it is instead of being copied, and its
 clips, cloth chain poses and motions are read in frames of their own. A prebuild compose round ends once one kind of
-scenery streamed in, and builds at most two grass tiles (`GRASS_TILES_PER_ROUND`).
+scenery streamed in: static groups for as long as its step lasts, ground tiles likewise, or at most two grass tiles
+(`GRASS_TILES_PER_ROUND`).
