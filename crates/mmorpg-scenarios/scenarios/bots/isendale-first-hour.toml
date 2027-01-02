@@ -97,11 +97,11 @@ until = 1300
 every = 20
 
 [[steps]]
-tick = 1320
+tick = 1319
 bot = "settler"
 action = "swing"
 entity = "creature:20001"
-until = 1680
+until = 1679
 every = 20
 
 [[steps]]

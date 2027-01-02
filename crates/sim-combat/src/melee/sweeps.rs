@@ -26,15 +26,15 @@ pub const fn blade_sweep(family: WeaponFamily, variant: StrikeVariant) -> BladeS
         // Sword_Arc_B
         (Sword, Second) => BladeSweep::new(130, 88, 112, 189),
         // Sword_Arc_Finisher
-        (Sword, Finisher) => BladeSweep::new(151, 22, 31, 248),
+        (Sword, Finisher) => BladeSweep::new(151, 12, 31, 248),
         // Sword_Arc_Run
         (Sword, Running) => BladeSweep::new(133, 58, 79, 235),
         // Sword_Arc_Jump
-        (Sword, Jumping) => BladeSweep::new(137, 12, 21, 254),
+        (Sword, Jumping) => BladeSweep::new(137, 15, 21, 254),
         // Mace_Swing_A
         (Mace, First) => BladeSweep::new(102, 28, 59, 211),
         // Mace_Swing_B
-        (Mace, Second) => BladeSweep::new(100, 69, 102, 178),
+        (Mace, Second) => BladeSweep::new(99, 69, 102, 178),
         // Mace_Swing_C
         (Mace, Finisher) => BladeSweep::new(108, 13, 54, 227),
         // Mace_Run_Strike
@@ -44,11 +44,11 @@ pub const fn blade_sweep(family: WeaponFamily, variant: StrikeVariant) -> BladeS
         // Dagger_Stab_R
         (Dagger, First) => BladeSweep::new(106, 23, 119, 122),
         // Dagger_Slash_L
-        (Dagger, Second) => BladeSweep::new(85, 64, 74, 175),
+        (Dagger, Second) => BladeSweep::new(85, 59, 74, 174),
         // Dagger_Sinister
         (Dagger, Finisher) => BladeSweep::new(100, 24, 121, 124),
         // Dagger_Run_Strike
-        (Dagger, Running) => BladeSweep::new(102, 26, 112, 117),
+        (Dagger, Running) => BladeSweep::new(102, 26, 110, 117),
         // Dagger_Jump_Strike
         (Dagger, Jumping) => BladeSweep::new(86, 27, 54, 203),
         // Staff_Strike_A
@@ -56,11 +56,11 @@ pub const fn blade_sweep(family: WeaponFamily, variant: StrikeVariant) -> BladeS
         // Staff_Strike_B
         (Staff, Second) => BladeSweep::new(80, 87, 24, 206),
         // Staff_Strike_C
-        (Staff, Finisher) => BladeSweep::new(154, 12, 30, 238),
+        (Staff, Finisher) => BladeSweep::new(153, 8, 29, 237),
         // Staff_Run_Strike
         (Staff, Running) => BladeSweep::new(157, 83, 115, 208),
         // Staff_Jump_Strike
-        (Staff, Jumping) => BladeSweep::new(156, 64, -6, 243),
+        (Staff, Jumping) => BladeSweep::new(130, 24, -11, 243),
         // Spear_Thrust_A
         (Spear, First) => BladeSweep::new(192, 3, 122, 125),
         // Spear_Thrust_A
@@ -86,11 +86,11 @@ pub const fn blade_sweep(family: WeaponFamily, variant: StrikeVariant) -> BladeS
         // TwoHand_Swing_B
         (TwoHanded, Second) => BladeSweep::new(166, 81, 102, 141),
         // TwoHand_Swing_C
-        (TwoHanded, Finisher) => BladeSweep::new(170, 15, -4, 282),
+        (TwoHanded, Finisher) => BladeSweep::new(170, 14, -4, 282),
         // TwoHand_Sword_Run_Strike
         (TwoHanded, Running) => BladeSweep::new(187, 86, 91, 218),
         // TwoHand_Jump_Strike
-        (TwoHanded, Jumping) => BladeSweep::new(156, 18, -18, 279),
+        (TwoHanded, Jumping) => BladeSweep::new(155, 19, -18, 279),
     }
 }
 
@@ -105,9 +105,9 @@ pub const fn family_band(family: WeaponFamily) -> [i32; 2] {
         Sword => [-77, 274],
         Mace => [-38, 250],
         Dagger => [-21, 216],
-        Staff => [-85, 276],
+        Staff => [-79, 276],
         Spear => [-101, 252],
         Bow => [-42, 257],
-        TwoHanded => [-113, 306],
+        TwoHanded => [-114, 306],
     }
 }
