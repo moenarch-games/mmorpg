@@ -94,7 +94,7 @@ describe("minimap projection", () => {
 describe("minimap layers", () => {
   test("are built once from scenery, deterministically, as opaque pixels plus vectors", () => {
     const scenery = fixtureScenery();
-    const layers = buildMinimapLayers(scenery, ENVIRONMENT);
+    const layers = buildMinimapLayers(scenery, ENVIRONMENT, fullMinimapFrame(scenery.minimap)!);
     // The Vale, the farmland south of it (#424), the highlands north of it (#425) and the wetlands east of it (#426), 2 px per metre.
     expect([layers.width, layers.height]).toEqual([1_696, 2_560]);
     expect(layers.terrain.length).toBe(layers.width * layers.height * 4);
@@ -106,18 +106,18 @@ describe("minimap layers", () => {
     expect(layers.water[0]!.center).toEqual([6, -12]);
     expect(layers.trees.length).toBe(3);
     expect(layers.buildings[0]?.corners).toBe(scenery.minimap.buildings[0]?.corners);
-    expect(buildMinimapLayers(scenery, ENVIRONMENT)).toEqual(layers);
+    expect(buildMinimapLayers(scenery, ENVIRONMENT, fullMinimapFrame(scenery.minimap)!)).toEqual(layers);
   });
 
   test("the full raster keeps its exact bytes", () => {
-    const { terrain } = buildMinimapLayers(fixtureScenery(), ENVIRONMENT);
+    const { terrain } = buildMinimapLayers(fixtureScenery(), ENVIRONMENT, fullMinimapFrame(fixtureScenery().minimap)!);
     expect(createHash("sha256").update(terrain).digest("hex")).toBe("aca6f1eb03149eeb777dab5c4fd589c1ea8afdafd48a4a6c65ad1b3e25041844");
   });
 
   test("a window on the same pixel grid is exactly the matching crop of the full map", () => {
     const scenery = fixtureScenery();
     const source = minimapTerrainSource(scenery, ENVIRONMENT);
-    const full = fullMinimapFrame(scenery.minimap);
+    const full = fullMinimapFrame(scenery.minimap)!;
     const fullPixels = rasterizeMinimapTerrain(source, full);
     const window = minimapFrame([-20, -30], [30, 15], full.pixelsPerMetre);
     const pixels = rasterizeMinimapTerrain(source, window);
@@ -158,7 +158,7 @@ describe("minimap image", () => {
     const minimap = new Minimap(elements);
     const self = { x: 10, z: -20 };
     const coarse = coarseMinimapFrame(self);
-    const full = fullMinimapFrame(fixtureScenery().minimap);
+    const full = fullMinimapFrame(fixtureScenery().minimap)!;
     minimap.show({ source: {} as HTMLCanvasElement, frame: coarse });
     minimap.draw(self, 0, 0, []);
     minimap.show({ source: {} as HTMLCanvasElement, frame: full });
@@ -195,6 +195,16 @@ describe("minimap presenter", () => {
     expect(worker.terminated).toBe(true);
     presenter.update(scenery, { x: 500, z: 500 });
     expect(shown).toHaveLength(2); // Refined: no more coarse maps.
+  });
+
+  test("a zone without a full map keeps the coarse one around the player (#2117)", () => {
+    const { presenter, shown, idle } = presenterHarness(() => new FakeWorker());
+    const fixture = fixtureScenery();
+    const scenery = { ...fixture, minimap: { ...fixture.minimap, min: null, max: null } };
+    presenter.update(scenery, { x: 0, z: 0 });
+    for (const run of idle) { run(); }
+    presenter.update(scenery, { x: 41, z: 0 });
+    expect(shown.map((image) => image?.frame)).toEqual([coarseMinimapFrame({ x: 0, z: 0 }), coarseMinimapFrame({ x: 41, z: 0 })]);
   });
 
   test("the coarse map follows the player only while the full map is pending", () => {
@@ -254,6 +264,27 @@ describe("minimap presenter", () => {
     expect(painted).toEqual([1]);
     expect(shown.at(-1)!.source).toBe(full);
     expect(full.closed).toBe(false);
+  });
+
+  test("a map made ahead is all the first frame shows; an entry before it is done shows the coarse map (#1919)", () => {
+    const worker = new FakeWorker();
+    const { presenter, shown, painted, idle } = presenterHarness(() => worker);
+    const scenery = fixtureScenery();
+    presenter.prepare(scenery);
+    presenter.prepare(scenery);
+    expect(idle).toHaveLength(1);
+    idle.shift()!();
+    const full = bitmap();
+    worker.answer({ bitmap: full });
+    presenter.update(scenery, { x: 0, z: 0 });
+    expect(painted).toEqual([]);
+    expect(shown.at(-1)!.source).toBe(full);
+
+    const early = presenterHarness(() => new FakeWorker());
+    early.presenter.prepare(scenery);
+    early.presenter.update(scenery, { x: 3, z: 4 });
+    expect(early.painted).toEqual([1]);
+    expect(early.idle).toHaveLength(1);
   });
 
   test("keeps at most two finished maps and releases the oldest", () => {

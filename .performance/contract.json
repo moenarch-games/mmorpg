@@ -2576,7 +2576,7 @@
     },
     {
       "id": "grass-field-stream",
-      "description": "The grass field's tiles (#1760): mmorpg_presentation::grass::FieldStream keeps the terrain tiles within 136 m of the eye resident for both clients (natively and in the WebGPU world as render-engine's grass tiles, on WebGL 2 as three-lighting's GrassField's). Each frame measures every terrain tile's distance; after a jump it builds every tile within reach at once, then one a frame (16,641 lattice samples, about a millisecond natively), 16 m before it is needed, and drops tiles beyond 200 m. The tiles it lists are what render-engine culls (16 squares each) into its placement jobs each frame. Measured by mmorpg-presentation's presentation_work example over an eye running east from the hub at 0.1 m a frame.",
+      "description": "The grass field's tiles (#1760): mmorpg_presentation::grass::FieldStream keeps the terrain tiles within 136 m of the eye resident for both clients (natively and in the WebGPU world as render-engine's grass tiles, on WebGL 2 as three-lighting's GrassField's). Each frame measures every terrain tile's distance; after a jump it builds every tile within reach at once (at most two an update while the picker prebuilds a view nobody sees yet, #1919), then one a frame (16,641 lattice samples, about a millisecond natively), 16 m before it is needed, and drops tiles beyond 200 m. The tiles it lists are what render-engine culls (16 squares each) into its placement jobs each frame. Measured by mmorpg-presentation's presentation_work example over an eye running east from the hub at 0.1 m a frame.",
       "dimensions": { "metres": { "description": "metres the eye runs east from the hub after a first frame there" } },
       "scalePoints": [{ "metres": 128 }, { "metres": 512 }, { "metres": 2048 }],
       "metrics": [
@@ -2766,8 +2766,8 @@
           "name": "static_pieces",
           "unit": "slices",
           "signal": "operation-count",
-          "notes": "Slices that built a piece of a static part without finishing it (#1919): the page realizes its seeded scene a piece per slice, the skeleton decoded, then its terrain tiles at most 48 at a time (`TilesBuild`, about 400 ms in one task before). The measurement's first part takes three pieces; a switch rebuilds none.",
-          "budget": { "max": 2 },
+          "notes": "Slices that built a piece of a static part without finishing it (#1919): the page realizes its seeded scene a piece per slice, the skeleton decoded, then its terrain tiles at most 48 at a time (`TilesBuild`, about 400 ms in one task before); it reads the decoded scene's layout and its buffers in a slice each before building it, and places the ground's far levels for 25 ms a slice. The measurement's parts take 3, 3, 1, 4 and 1 pieces; a switch rebuilds none.",
+          "budget": { "max": 7 },
           "growth": [{ "dimension": "entries", "bound": "constant" }]
         },
         {
@@ -2892,8 +2892,8 @@
           "name": "prewarm_calls",
           "unit": "calls",
           "signal": "operation-count",
-          "notes": "Prewarm calls: the terrain's grid description, grid and each fine patch, then the shapes; the grid's preparation is the largest call (physics-engine's PreparedHeightfield::new). 76 for Greyhaven.",
-          "budget": { "max": 128 }
+          "notes": "Prewarm calls: the terrain's grid and fine patches, 32,000 triangles a call (a normal each, far less than a mesh triangle's share of a BVH), then the shapes. 167 for Greyhaven; 76 while the whole grid was one call of about 100 ms.",
+          "budget": { "max": 256 }
         },
         {
           "name": "build_calls",

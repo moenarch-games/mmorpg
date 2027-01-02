@@ -8,6 +8,7 @@ import { releaseMixer, retainedBundle } from "./zone-lifecycle";
 import { ClipDetail } from "./clip-detail";
 import { HeldMatrices, shareSkeletons } from "./held-matrices";
 import { bundleUrl, presentationAssets } from "./presentation-assets";
+import { taskPacer } from "./paced-links";
 import { mergedTemplate } from "./skin-materials";
 
 /** The game's own `greyhaven-ambient-animals` kit (`kits/`), committed in `web/public/kits`. */
@@ -132,12 +133,19 @@ export class AmbientAnimals {
     }
     // A zone replaced while the bundles loaded keeps nothing (#1005).
     if (this.#disposed) { return; }
-    const bounds = new Map([...loaded].map(([key, gltf]) => [key, speciesBounds(gltf.scene)]));
-    this.#animals = entries.map((key) => {
+    // A few clones a task (#1919): all of them in one took 115–136 ms while the character is chosen.
+    const turn = taskPacer();
+    const bounds = new Map<string, { lift: number; radius: number }>();
+    const animals: Animal[] = [];
+    for (const key of entries) {
       const gltf = loaded.get(key)!;
+      if (!bounds.has(key)) { bounds.set(key, speciesBounds(gltf.scene)); }
       const animal = cloneAnimal(gltf, key, this.#source.clips);
-      return { ...animal, held: new HeldMatrices(animal.root), ...bounds.get(key)! };
-    });
+      animals.push({ ...animal, held: new HeldMatrices(animal.root), ...bounds.get(key)! });
+      await turn();
+      if (this.#disposed) { animals.forEach(releaseAnimal); return; }
+    }
+    this.#animals = animals;
     this.#detail = new ClipDetail(this.#animals.length);
     this.#rootsRevision += 1;
     if (this.#last) { this.update(this.#last.camera, this.#last.seconds, this.#last.animate); }

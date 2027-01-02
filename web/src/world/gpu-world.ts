@@ -11,16 +11,17 @@ import type { WorldRenderer } from "../generated/mmorpg-webgpu/mmorpg_webgpu.js"
 import { sharedSceneSkeleton, sharedTerrainGrids } from "./derived-world";
 import { UnitTextures } from "./unit-textures";
 import { GpuArt, type ArtModule, type ArtProgress } from "./gpu-art";
+import { nextTask } from "./paced-links";
 import { sameCue } from "./interaction-cue";
 
 /** What the world uses of the generated `mmorpg-webgpu` module and of its renderer; a test stands in for both. */
-export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_webgpu.js"), "carriesContent" | "readBundleFiles" | "seedWorldData"> & ArtModule & {
+export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_webgpu.js"), "carriesContent" | "readBundleFiles" | "seedNature" | "seedContentBase" | "loadFightRules" | "loadCollision" | "loadContent"> & ArtModule & {
   creatorCapabilities?(female: boolean): string;
   WorldRenderer: { start(canvas: HTMLCanvasElement): Promise<Renderer> };
 };
 export type Renderer = Pick<WorldRenderer,
   "push" | "predictCombat" | "reset" | "leave" | "frame" | "setReducedMotion" | "setHeadwear" | "setGraphicsQuality" | "setInteraction" | "setInteractionCue" | "setPlacing" | "setTrainingGeometry" | "setWaterEffects" | "pick" | "report" | "loseDevice" | "stop" | "free"
-  | "warm" | "warmStep" | "preview" | "previewState" | "hidePreview"> & Partial<Pick<WorldRenderer, "seedGrids" | "seedScene" | "setReviewHour" | "setRenderEffects" | "setFoliageEffects">>;
+  | "warm" | "warmStep" | "preview" | "previewState" | "hidePreview"> & Partial<Pick<WorldRenderer, "seedGrids" | "seedScene" | "setReviewHour" | "setReviewWeather" | "setRenderEffects" | "setFoliageEffects">>;
 
 /**
  * Deterministic work of the page's side of the WebGPU world (the `gpu-world-frame` budget): calls into the module and
@@ -151,7 +152,7 @@ export class GpuWorld {
       try {
         const textures = new UnitTextures(module.compiledModule());
         world.#textures = textures;
-        world.#art.convertTexture = (bytes, terrain) => textures.convert(bytes, terrain);
+        world.#art.convertTexture = (bytes, levels) => textures.convert(bytes, levels);
       } catch {
         // Worker creation can be restricted by the browser. The ordinary importer handles KTX2.
       }
@@ -181,8 +182,20 @@ export class GpuWorld {
     return this.#module.carriesContent(revision);
   }
 
-  seedWorldData(nature: Uint8Array, content: Int32Array | null): void {
-    this.#module.seedWorldData(nature, content ?? undefined);
+  /** Gives the module the world's content, each part in a task of its own (#1919). */
+  async seedWorldData(nature: Uint8Array, content: Int32Array | null): Promise<void> {
+    const module = this.#module;
+    module.seedNature(nature);
+    await nextTask();
+    if (content) {
+      module.seedContentBase(content);
+      await nextTask();
+    }
+    module.loadFightRules();
+    await nextTask();
+    module.loadCollision();
+    await nextTask();
+    module.loadContent();
   }
 
   /**
@@ -387,6 +400,11 @@ export class GpuWorld {
   /** Review only (#1530): the hour the sky and lights are drawn at; null follows the zone. */
   setReviewHour(hour: number | null): void {
     this.#renderer.setReviewHour?.(hour ?? Number.NaN);
+  }
+
+  /** Review only (#1306): the weather drawn; null follows the zone. */
+  setReviewWeather(name: string | null): void {
+    this.#renderer.setReviewWeather?.(name ?? undefined);
   }
 
   /**

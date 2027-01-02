@@ -44,6 +44,7 @@ use mmorpg_core::{
     ZoneContent, ZoneSnapshot, ability_by_id,
 };
 use mmorpg_game_server::guest_access::GuestDecision;
+use mmorpg_greyhaven::terrain_zone::TerrainZone;
 use mmorpg_scenery::Scenery;
 use std::time::{Duration, Instant};
 
@@ -757,6 +758,13 @@ impl GameUi {
         }
     }
 
+    /// Starts the saved local world and enters it with the selected character once it is ready:
+    /// the Host World button, and `MMORPG_LOAD_CAPTURE`'s scripted entry (#2117).
+    pub fn host_world(&mut self) {
+        self.hosting.start();
+        self.enter_hosted_when_ready = true;
+    }
+
     /// The Characters screen (`mmorpg_client_model::front_end`), laid out as
     /// the browser's: mode tabs and heading top left, the stage in the middle,
     /// the roster and appearance on the right, the continuation panel with
@@ -764,6 +772,7 @@ impl GameUi {
     fn character_selection(&mut self, ctx: &egui::Context, intents: &mut Vec<UiIntent>) {
         let theme = theme::shared();
         let margin = theme.space.xl;
+        let start = self.hosting.start_zone();
         let [characters, _] = front_end::modes(Platform::Native);
 
         egui::Area::new(egui::Id::unique("selection-brand"))
@@ -806,7 +815,7 @@ impl GameUi {
                     egui::ScrollArea::vertical()
                         .max_height(height)
                         .min_scrolled_height(height)
-                        .show(ui, |ui| character_sidebar(ui, window));
+                        .show(ui, |ui| character_sidebar(ui, window, start));
                 });
             });
 
@@ -848,8 +857,7 @@ impl GameUi {
                         self.hosting.available && chosen.is_some() && !matches!(self.hosting.state(), crate::hosting::State::Working(_)),
                         egui::Button::new("Host World"),
                     ).clicked() {
-                        self.hosting.start();
-                        self.enter_hosted_when_ready = true;
+                        self.host_world();
                     }
                     ui.separator();
                     ui.label("Join an invited world");
@@ -863,7 +871,7 @@ impl GameUi {
                     }
                     ui.separator();
                     ui.label(theme::muted("LAST LOCATION"));
-                    ui.label(RichText::new("Greyhaven Outpost").strong());
+                    ui.label(RichText::new(start_place(start)).strong());
                     ui.add_space(theme.space.xs);
                     ui.horizontal(|ui| {
                         let label = chosen
@@ -1105,7 +1113,7 @@ impl GameUi {
                         ui.small(format!("Target: {}", (frame.names)(tot)));
                     }
                     ui.horizontal(|ui| {
-                        if matches!(target, EntityRef::Npc(_)) && ui.button("Talk (E)").clicked() {
+                        if matches!(target, EntityRef::Npc(_)) && ui.button("Talk").clicked() {
                             intents.push(UiIntent::Talk);
                         }
                         if unit.is_some_and(|u| u.flags.lootable)
@@ -1369,7 +1377,7 @@ impl GameUi {
 
 /// The selection screen's sidebar: the local roster, then the selected character's appearance
 /// editor or the creation form with the draft's (#183, #1374).
-fn character_sidebar(ui: &mut egui::Ui, window: &mut RosterWindow) {
+fn character_sidebar(ui: &mut egui::Ui, window: &mut RosterWindow, start: TerrainZone) {
     let theme = theme::shared();
     if let Some(problem) = &window.problem {
         ui.colored_label(theme::color(theme.color.danger), problem);
@@ -1381,7 +1389,7 @@ fn character_sidebar(ui: &mut egui::Ui, window: &mut RosterWindow) {
         let text = RichText::new(format!(
             "{}\n{}",
             character.name,
-            character_line(character.class, character.sex)
+            character_line(character.class, character.sex, start)
         ));
         let row = egui::Button::selectable(selected, text)
             .min_size(Vec2::new(ui.available_width(), 44.0));
@@ -1435,7 +1443,7 @@ fn character_sidebar(ui: &mut egui::Ui, window: &mut RosterWindow) {
         }
         _ => {
             window.selected = None;
-            if creation_step(ui, window, full) {
+            if creation_step(ui, window, start, full) {
                 match window.roster.create(
                     &window.name,
                     window.class,
@@ -1524,7 +1532,12 @@ fn appearance(
 /// class, the body, the face, the hair, then the name with a review. The step rail and Back go
 /// to any step without losing the draft; **Skip to name** leaves the optional steps as they
 /// are. Each step frames the stage as its first group does. True when Create is pressed.
-fn creation_step(ui: &mut egui::Ui, window: &mut RosterWindow, full: bool) -> bool {
+fn creation_step(
+    ui: &mut egui::Ui,
+    window: &mut RosterWindow,
+    start: TerrainZone,
+    full: bool,
+) -> bool {
     use mmorpg_client_model::creator::CreationStep;
     let theme = theme::shared();
     let step = window.step;
@@ -1614,7 +1627,7 @@ fn creation_step(ui: &mut egui::Ui, window: &mut RosterWindow, full: bool) -> bo
                         ("Hair", hair.to_owned()),
                         ("Facial hair", beard.to_owned()),
                         ("Headwear", headwear.title().to_owned()),
-                        ("Starts", "Level 1 · Greyhaven Outpost".to_owned()),
+                        ("Starts", format!("Level 1 · {}", start_place(start))),
                     ] {
                         ui.label(theme::muted(label));
                         ui.label(value);
@@ -1658,15 +1671,22 @@ fn creation_step(ui: &mut egui::Ui, window: &mut RosterWindow, full: bool) -> bo
 }
 
 /// A roster row's second line, as the browser's: level, class, body and home.
-fn character_line(class: PlayerClass, sex: Sex) -> String {
+fn character_line(class: PlayerClass, sex: Sex, start: TerrainZone) -> String {
     let body = match sex {
         Sex::Female => "Female",
         Sex::Male => "Male",
     };
     format!(
-        "1 {} · {body} · Greyhaven",
-        front_end::class_card(class).name
+        "1 {} · {body} · {}",
+        front_end::class_card(class).name,
+        start.title()
     )
+}
+
+/// Where a new character of a world started in `zone` stands.
+fn start_place(zone: TerrainZone) -> &'static str {
+    zone.start_area()
+        .map_or(zone.title(), mmorpg_core::Area::name)
 }
 
 /// One selection-screen mode tab: small capitals, gold underline when chosen,

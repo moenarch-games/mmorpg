@@ -167,6 +167,7 @@ impl ZoneSimulation {
                 if let Some(creature) = self.creatures.get_mut(&id) {
                     creature.attack = None;
                 }
+                self.foe_interrupted(id);
             }
             EntityRef::Npc(_) | EntityRef::Minion(_) => {}
         }

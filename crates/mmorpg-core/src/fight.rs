@@ -2438,9 +2438,10 @@ impl FoeState {
         foe: sim_fight::Foe::REST,
     };
 
-    /// Out of the fight: its attack is called off.
+    /// Out of the fight: its attack is called off and it is no longer braced.
     pub(crate) fn rest(&mut self) {
         self.foe.cancel();
+        self.foe.braced = false;
     }
 
     /// Whether nothing ever ran: what every creature that fights by its own body carries.
@@ -2468,7 +2469,7 @@ impl FoeState {
             && share(foe.lunge)
             && share(foe.moving)
             && foe.gait.is_finite()
-            && (foe.alive || foe.act.is_none())
+            && (foe.alive || (foe.act.is_none() && !foe.braced))
     }
 
     /// Whether its attack side still has something to run: an attack, a crouch or stretch
@@ -2696,6 +2697,37 @@ impl ZoneSimulation {
         };
         creature.foe.foe.begin(kind, attack, &stand);
         true
+    }
+
+    /// Whether `unit` is a heavy foe that a hit of `weight` neither interrupts nor throws now
+    /// (#2115, #2145).
+    fn shrugs(&self, unit: EntityRef, weight: sim_fight::Weight) -> bool {
+        let EntityRef::Creature(id) = unit else {
+            return false;
+        };
+        self.foe_kind(id)
+            .zip(self.creatures.get(&id))
+            .is_some_and(|(kind, creature)| creature.foe.foe.shrugs(kind, weight))
+    }
+
+    /// Whether `unit` shrugs off the ability that lands now (#2115): a fighter's move loosed it at
+    /// a heavy foe.
+    pub(crate) fn shrugs_ability(&self, unit: EntityRef) -> bool {
+        let (Some((EntityRef::Player(_), ability)), Some(rules)) =
+            (self.resolving_ability, self.content.fight_rules())
+        else {
+            return false;
+        };
+        self.shrugs(unit, rules.weight(ability))
+    }
+
+    /// A foe was staggered, stunned or thrown, by whatever did it: a heavy one is braced (#2145).
+    pub(crate) fn foe_interrupted(&mut self, creature_id: crate::CreatureId) {
+        if let Some(kind) = self.foe_kind(creature_id)
+            && let Some(creature) = self.creatures.get_mut(&creature_id)
+        {
+            creature.foe.foe.on_interrupted(kind);
+        }
     }
 
     /// A blow landed on a foe (#1916): it flinches.

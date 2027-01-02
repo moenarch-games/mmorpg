@@ -105,7 +105,7 @@ pub const GAME: mmorpg_core::ruleset::Game = mmorpg_core::ruleset::Game {
 };
 
 /// Greyhaven's ruleset: its item catalog with each item's value, the class starter kits, the finds, every zone's waystones (Greyhaven's
-/// `content/greyhaven/waystones.json` and the Seam Test zones' code) and its incident tuning, read
+/// `content/greyhaven/waystones.json`, Isendale's and the Seam Test zones' code) and its incident tuning, read
 /// from the running process's tuning files ([`mmorpg_core::content_sources`]).
 #[must_use]
 pub fn ruleset() -> mmorpg_core::ruleset::Ruleset {
@@ -117,6 +117,7 @@ pub fn ruleset() -> mmorpg_core::ruleset::Ruleset {
         waystones::sites()
             .iter()
             .cloned()
+            .chain(super::isendale::waystone_sites())
             .chain(super::seam_test::waystone_sites())
             .collect(),
         Some(super::incidents::committed()),
@@ -1021,7 +1022,6 @@ pub fn seed_base(
         || dressing::PIECES.cell.get().is_some()
         || BASE_DEFINITION.cell.get().is_some()
         || VALE_DEFINITION.cell.get().is_some()
-        || terrain.validate().is_err()
         || !dressing::pieces_fit(&pieces, &colliders)
         || ZoneDefinition::with_spawn_grid(GRAVITY, SPAWN_GRID, colliders.clone()).is_err()
     {
@@ -1030,10 +1030,12 @@ pub fn seed_base(
     let assemble = |(colliders, meshes): DefinitionParts| {
         ZoneDefinition::with_spawn_grid(GRAVITY, SPAWN_GRID, colliders)
             .and_then(|definition| definition.with_static_meshes(meshes))
-            .and_then(|definition| definition.with_terrain(terrain.clone()))
-            .ok()
     };
-    let (Some(base), Some(vale)) = (assemble(base), assemble(vale)) else {
+    // The terrain is validated once, as the base takes it: the check reads every patch (#1919).
+    let Ok(base) = assemble(base).and_then(|base| base.with_terrain(terrain.clone())) else {
+        return false;
+    };
+    let Ok(vale) = assemble(vale).and_then(|vale| vale.with_terrain_of(&base)) else {
         return false;
     };
     TERRAIN.cell.set(terrain).is_ok()
@@ -2145,6 +2147,8 @@ fn content_with_spawns(
             barrowdown::sequences(),
         )?
         .with_quests(quests::quests())?
+        // Isendale's quests wait here in a traveller's log (#145, #2118).
+        .with_carried_quests(super::isendale::quests())
         .with_seats(units::seats())?
         .with_routines(units::routines(), units::closed_at_night())?
         .with_private_homes(vec![marshal_house::home()])?
@@ -2249,6 +2253,14 @@ pub(crate) fn bind_roster(
         }
     }
     Ok(bound)
+}
+
+/// Parses the largest generated collision files, which [`content`] reads, so that a page gives them a
+/// task of their own (#1919).
+pub fn load_collision() {
+    fort::load();
+    structures::load();
+    basin_rim::load();
 }
 
 /// The complete hosted content: collision definition, areas, creatures,

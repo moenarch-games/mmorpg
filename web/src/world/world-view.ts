@@ -30,7 +30,7 @@ import {
 } from "./orbit-camera";
 import type { SceneryFrame, SceneryScene } from "./scenery-nodes";
 import { markStartup } from "../startup-marks";
-import type { DerivedParts, EntryPreview } from "./entry-prebuild";
+import { GRASS_TILES_PER_ROUND, type DerivedParts, type EntryPreview } from "./entry-prebuild";
 import { FrameStages, PanelGate, RootRegistry, emptyFrameWork, fixedRootEntry, rootEntry } from "./frame-stages";
 import type { GreyhavenLighting } from "./lighting";
 import { PREPARE_STEP_MS } from "./paced-links";
@@ -47,6 +47,7 @@ import { KitPieces } from "./kit-pieces";
 import { presentationAssets } from "./presentation-assets";
 import { RaidSmoke } from "./raid-smoke";
 import { AmbientLife } from "./ambient-life";
+import { WeatherEffects } from "./weather";
 import { type RaidSiteSpots, raidSiteAt } from "./raid-aid";
 import { importedRestClip } from "./wasm-runtime";
 import type { RaidPrepSpots } from "./raid-prep";
@@ -246,6 +247,8 @@ const NO_KICK = [0, 0, 0] as const;
 const DETACHED_SPEED = 6;
 /** What the page's scenery stage lists while the WebGPU world draws (#1382): nothing. */
 const NO_SCENE_FRAME: ReturnType<SceneryFrame["nodes"]> = { nodes: [], instanceBatches: [], visibleBatches: 0, shown: new Uint8Array() };
+/** `weatherAt`'s numbers under a clear sky. */
+const NO_WEATHER = new Float32Array();
 /** How long the WebGPU world may take to upload an entered zone before entry fails: a minute. */
 const GPU_UPLOAD_TIMEOUT_MS = 60_000;
 function appendAll<T>(into: T[], from: readonly T[]): void {
@@ -303,6 +306,11 @@ export class WorldView {
   #prepareWithout: THREE.Object3D | null = null;
   /** Roots the running selection prebuild prepare compiles besides the world's: the warm figures (#1812). */
   #prepareAlso: readonly THREE.Object3D[] = [];
+  /**
+   * A prebuild compose round is running: the static groups, the near ground and the grass fill a few at a time in rounds
+   * of their own, since all three in one blocked the page for over 200 ms (#1919). A world frame fills them all at once.
+   */
+  #fillInTurn = false;
   /** The entry the selected character would make (`expectedEntry`), whose units the picker warms (#1812). */
   #expectedEntry: { key: string; projection(): Promise<Uint8Array> } | null = null;
   /**
@@ -342,6 +350,10 @@ export class WorldView {
   readonly #raidSmoke = new RaidSmoke();
   /** Fireflies, butterflies, dust and leaves near the camera (#1698), the WebGL 2 page's; the WebGPU world draws its own. */
   readonly #ambientLife = new AmbientLife();
+  /** The zone's rain, storms, fog and closed sky (#1306), the WebGL 2 page's; the WebGPU world draws its own. */
+  readonly #weather = new WeatherEffects();
+  /** Review only (#1306): the weather drawn instead of the zone's, such as `rain.heavy` or `clear`. */
+  #reviewWeather: string | null = null;
   /** Review only (#1698): the sun glow and ambient life are drawn. */
   #renderEffects = true;
   /** Review only (#1705): phase 1's foliage and grade hidden for before shots. */
@@ -358,6 +370,8 @@ export class WorldView {
   #restClip: (kind: ImportedModelKind) => string = () => { throw new Error("No world is loaded."); };
   /** Whether the player figure's rest clips are known (`prefetchPlayer` or a loaded world), so the stage can draw it (#1331). */
   #figureKnown = false;
+  /** The selection stage's programs were prepared ahead of its figure (`#emptyStage`). */
+  #stagePrepared = false;
   /** Models loaded so far with their clip lengths and motion data, replayed into each new presenter. */
   readonly #loadedModels: ReadyModel[] = [];
   /** The shared unit presenter (#184) of the current viewer. */
@@ -446,7 +460,7 @@ export class WorldView {
   /** Called when the WebGPU world's state changes while it draws the entered world (lost, recovered, failed). */
   onGpuState: ((state: GpuWorldState) => void) | null = null;
   /** The viewer's projected unit as last drawn, for debug readouts. */
-  #lastSelf: { x: number; z: number; facing: number } | null = null;
+  #lastSelf: { zone: number; x: number; z: number; facing: number } | null = null;
   /** The projection the last frame drew, for debug readouts. */
   #lastProjection: ProjectionView | null = null;
   /** The first frame of a session picks a heading whose view is not inside a building. */
@@ -616,6 +630,7 @@ export class WorldView {
       fixedRootEntry("world", () => this.#kitPieces),
       fixedRootEntry("world", () => this.#raidSmoke),
       fixedRootEntry("world", () => this.#ambientLife),
+      fixedRootEntry("world", () => this.#weather),
       fixedRootEntry("world", () => this.#raidSigns),
       fixedRootEntry("world", () => this.#hitboxes),
       fixedRootEntry("world", () => this.#sticks),
@@ -864,6 +879,8 @@ export class WorldView {
   prebuild(world: ZoneWorld, entry: EntryPreview | null, prepare: boolean, derived: DerivedParts): void {
     // The turntable's first frame prepares its own programs first; a prebuild would swap its scene.
     this.#lifecycle.prebuild(world, entry, prepare && this.#lifecycle.previewReadiness !== "pending", derived);
+    // Its warm steps make the minimap with WebGL 2 (`#warmFigures`); on WebGPU there are none.
+    if (this.#gpuDrawn) { this.#minimap.prepare(world.scenery.scenery); }
   }
 
   selectionKept(): ReturnType<WorldViewLifecycle["selectionKept"]> { return this.#lifecycle.selectionKept(); }
@@ -918,16 +935,24 @@ export class WorldView {
     return frame;
   }
 
-  /** One prebuild compose round at `entry`: static groups, ground tiles and grass stream in; true once none did. */
+  /**
+   * One prebuild compose round at `entry`: static groups, then ground tiles, then grass stream in, a few of one kind a
+   * round (`#fillInTurn`); true once none did and the rest of the scenery stage ran.
+   */
   #composeEntry(entry: EntryPreview): boolean {
     const before = this.#streamed();
-    if (!this.#composeEntryFrame(entry)) { return true; }
+    this.#fillInTurn = true;
+    try {
+      if (!this.#composeEntryFrame(entry)) { return true; }
+    } finally {
+      this.#fillInTurn = false;
+    }
     return this.#streamed() === before;
   }
 
   /** How much of the static scene has streamed in around the eye: resident groups, near ground tiles and grass tiles. */
   #streamed(): string {
-    return `${this.#zone?.sceneryBatches?.observe().resident ?? 0}|${this.#zone?.ground?.observe().resident ?? 0}|${this.#zone?.grass?.observe().tiles ?? 0}`;
+    return `${this.#zone?.sceneryBatches?.observe().resident ?? 0}|${this.#zone?.ground?.observe().resident ?? 0}|${this.#zone?.grass?.observe().resident ?? 0}`;
   }
 
   /**
@@ -1013,12 +1038,28 @@ export class WorldView {
    * One prebuild slice of what the entry's prepare compiles besides the world (#1919): asking the world-build worker for
    * the expected entry's projection (a read-only copy of its world, about 350 ms in Wasm), then its figures in steps
    * (`#warmUnitStep`). Together with the prepare in one slice they blocked the picker for 1.5 s. "waiting" while the
-   * projection is on its way; the prebuild resumes when it arrives. True once the figures are at hand.
+   * projection is on its way; the prebuild resumes when it arrives. The moving pieces load here too: first loaded by the
+   * world's first frame, they arrived after the prepare, and a later frame linked their programs and uploaded 15 MB of
+   * their textures. True once the figures and the pieces are at hand.
    */
   #warmEntry(): boolean | "waiting" {
+    const pieces = this.#warmPieces();
+    const figures = this.#warmFigures();
+    return figures === true && !pieces ? "waiting" : figures;
+  }
+
+  /** Starts loading the kit of moving pieces; true once it loaded or failed (`KitPieces.load`), or none is drawn. */
+  #warmPieces(): boolean {
+    if (!this.#zone || this.#gpuDrawn || this.#kitPieces.settled) { return true; }
+    void this.#kitPieces.load(wasm.pieceKeys).then(() => this.#lifecycle.resumePrebuild());
+    return false;
+  }
+
+  #warmFigures(): boolean | "waiting" {
     const expected = this.#expectedEntry;
     const world = this.#zone?.world;
     const look = this.#selectionLook;
+    if (world) { this.#minimap.prepare(world.scenery.scenery); }
     if (!expected || !world || !look || this.#gpuDrawn) { return true; }
     let asked = this.#warmProjection;
     if (asked?.key !== expected.key) {
@@ -1195,6 +1236,7 @@ export class WorldView {
     this.#spells.clear();
     this.#raidSmoke.clear();
     this.#ambientLife.clear();
+    this.#weather.clear();
     this.#raidSigns.clear();
     this.#fighters.update(null, 0, 0, 0);
     this.#clearModels();
@@ -1226,9 +1268,10 @@ export class WorldView {
    * the viewer would enter (class loadout, headwear, hair), through the same imported-model path as
    * the world. No world is needed (#1331: the figure shows before any world loads). Absent before `prefetchPlayer`
    * named the figure, while the model loads or after it failed; the page then keeps its stage veiled (see
-   * `selectionPreviewStatus`). Entering the world drops it like any unit
+   * `selectionPreviewStatus`, `#emptyStage`). Entering the world drops it like any unit
    * no longer projected. Its first frame is prepared with the `stage` nodes (#855: the programs compile in parallel
-   * instead of stalling the page for seconds on its first draw). False while that runs: the caller then draws nothing,
+   * instead of stalling the page for seconds on its first draw). False while that runs, or the veiled stage waits for its
+   * figure: the caller then draws nothing,
    * which would evict what is being prepared.
    */
   selectionPreview(look: ViewerLook, feet: [number, number, number], yaw: number, height: number, seconds: number,
@@ -1238,7 +1281,7 @@ export class WorldView {
     // (#1459): the unit presenter then drops the previous character, and the stage's roots replace whatever a
     // prebuild prepare left in the renderer, instead of the preview camera drawing the world.
     const ready = this.#figureKnown && this.#selectPlayer(look);
-    if (!this.#figureKnown || (!ready && this.#lifecycle.previewReadiness === "new")) { return true; }
+    if (!this.#figureKnown || (!ready && this.#lifecycle.previewReadiness === "new")) { return this.#emptyStage(look, camera, stage); }
     const viewer = { headwear: viewerHeadwear(look), hair: viewerHair(look), face: look.face ?? {}, physique: look.physique ?? null, detail: look.detail ?? null, sex: look.sex };
     // A look still loading keeps the previous one on the stage (#979), but not another body or class's (#1459).
     const who = `${look.sex}|${look.classId ?? ""}`;
@@ -1283,6 +1326,22 @@ export class WorldView {
       });
     }
     return true;
+  }
+
+  /**
+   * Whether to draw the stage before its figure (#1919). The page veils it until then, so its programs are only prepared:
+   * drawn, they linked inside that hidden first frame (215 ms). Until the lighting loaded a draw just clears, and starts
+   * the renderer; a figure that failed for good leaves the stage to be drawn without one.
+   */
+  #emptyStage(look: ViewerLook, camera: RendererCamera, stage: RendererSceneNode[]): boolean {
+    if (!this.#lighting.ready || (this.#figureKnown && this.#models.playerStatus(look.sex) === "failed")) { return true; }
+    if (!this.#stagePrepared) {
+      this.#stagePrepared = true;
+      void this.#renderer.prepare({ camera, nodes: stage }, { roots: [] }).catch((error: unknown) => {
+        console.warn("Preparing the selection stage failed; the preview's own prepare covers it.", error);
+      });
+    }
+    return false;
   }
 
   /**
@@ -1460,7 +1519,7 @@ export class WorldView {
     const attachment = this.#lifecycle.attachmentSignal;
     if (!attachment || attachment.aborted) { return; }
     this.#worldMapLoading = true;
-    const self = (): MapSelf | null => this.#lastSelf && { x: this.#lastSelf.x, z: this.#lastSelf.z, yaw: this.#lastSelf.facing };
+    const self = (): MapSelf | null => this.#lastSelf && { zone: this.#lastSelf.zone, x: this.#lastSelf.x, z: this.#lastSelf.z, yaw: this.#lastSelf.facing };
     void import("./world-map").then(({ WorldMap }) => {
       this.#worldMap = new WorldMap(this.#worldMapHost, self, () => (this.#arena ? null : this.#exploration.map));
       if (!attachment.aborted) { this.#worldMap.open(); }
@@ -1603,7 +1662,7 @@ export class WorldView {
       units.setEffectKits(true);
     }
     // The workings kit's moving pieces replace the presenter's plain boxes once loaded.
-    if (!this.#gpuDrawn) { void this.#kitPieces.load(() => units.pieceKeys()); }
+    if (!this.#gpuDrawn) { void this.#kitPieces.load(wasm.pieceKeys); }
     if (!this.#units.workings && this.#kitPieces.loaded) {
       this.#units.workings = true;
       units.setWorkings(true);
@@ -1724,6 +1783,8 @@ export class WorldView {
       throw new Error("The projection is missing the viewer's own unit.");
     }
     frame.self = self;
+    // Enter World making its figures in steps (#580): the rest of the frame waits until they exist.
+    if (this.#lifecycle.preparation?.only === "figures") { frame.stopped = true; }
   }
 
   /** Keep each humanoid's identity and wardrobe. FreshFighters alone carries its items.
@@ -1781,7 +1842,7 @@ export class WorldView {
       return;
     }
     this.#orbit.track(self.focus, deltaSeconds);
-    this.#lastSelf = { x: self.x, z: self.z, facing: self.facing };
+    this.#lastSelf = { zone: projection.zoneId, x: self.x, z: self.z, facing: self.facing };
     this.#zone?.inn.update(projection.doors, [self.x, self.feetY, self.z], deltaSeconds, !animate);
     // A walk-in cottage's roof lifts away while the viewer is inside it (#843).
     this.#zone?.outpost.hideCottages(this.#zone?.inn.cottagesInside([self.x, self.feetY, self.z]) ?? new Set());
@@ -1859,12 +1920,32 @@ export class WorldView {
     const outpostReady = (this.#zone?.outpost.drawn ?? false) && (this.#zone?.fortifications.drawn ?? false);
     const kits = { outpost: outpostReady, settlementProps: this.#zone?.settlement.drawn ?? false, nature: this.#zone?.nature.drawn ?? false, limestone: this.#zone?.standInDrawn("limestone") ?? false, climbing: this.#zone?.climbing.drawn ?? false, crag: this.#zone?.crag.drawn ?? false, workings: this.#zone?.standInDrawn("workings") ?? false, fortress: this.#zone?.fortress?.drawn ?? false };
     const batches = this.#zone?.sceneryBatches;
-    if (batches) { batches.stream(view.eye, { ...kits, dressed: this.#zone?.fortress?.drawn ? world.scenery.dressedProps?.() ?? NO_DRESSED : NO_DRESSED }); }
+    // While the prebuild fills in turn, a round that filled one kind ends there: the next rounds do the rest (#1919).
+    const streamed = this.#fillInTurn ? this.#streamed() : null;
+    const filled = () => streamed !== null && streamed !== this.#streamed();
+    if (batches) {
+      const shown = { ...kits, dressed: this.#zone?.fortress?.drawn ? world.scenery.dressedProps?.() ?? NO_DRESSED : NO_DRESSED };
+      // A few groups a call, most of them in about a millisecond: a round places groups for as long as its step lasts.
+      const began = performance.now();
+      let before: string | null;
+      do {
+        before = streamed === null ? null : this.#streamed();
+        batches.stream(view.eye, shown);
+      } while (before !== null && before !== this.#streamed() && performance.now() - began < PREPARE_STEP_MS);
+      if (filled()) { return; }
+    }
     const sceneFrame = frame.sceneryFrame.nodes(view.eye, { seconds: this.#seconds, animate, viewer: [self.x, self.feetY, self.z], kits, resident: batches ? (group) => batches.resident(group) : () => true });
     frame.sceneFrame = sceneFrame;
     // A map view's eye is high only to clear the terrain: its ground streams as if standing on it.
-    this.#zone?.ground?.update(this.#plan ? [view.eye[0], 0, view.eye[2]] : view.eye, sceneFrame.shown);
-    if (!this.#plan) { this.#zone?.grass?.update(this.#camera, this.#elements.canvas.height); }
+    const ground = this.#zone?.ground;
+    if (ground) {
+      ground.update(this.#plan ? [view.eye[0], 0, view.eye[2]] : view.eye, sceneFrame.shown, this.#fillInTurn ? PREPARE_STEP_MS : undefined);
+      if (filled()) { return; }
+    }
+    if (!this.#plan) {
+      this.#zone?.grass?.update(this.#camera, this.#elements.canvas.height, this.#fillInTurn ? GRASS_TILES_PER_ROUND : undefined);
+      if (filled()) { return; }
+    }
     // The sun cascades cast only what the kits draw: they keep off-screen casters whose shadow reaches the view (#1038).
     const sun = this.#lighting.sunShadowDirection;
     this.#zone?.nature.update(this.#camera, deltaSeconds, animate, sun, this.#lodBias);
@@ -1904,10 +1985,16 @@ export class WorldView {
     frame.environment = environment;
     this.#lastEnvironment = environment;
     // The native client's lights at the same hour (#600): sun or moon, sky light, fog and the scenery's lamps.
+    const interior = Math.max(this.#zone?.scene?.interior([self.x, self.feetY, self.z]) ?? 0, this.#zone?.inn.interior([self.x, self.feetY, self.z]) ?? 0);
+    // The zone's weather by its clock (#1306); a map view stays clear, and reduced motion lets nothing fall.
+    const moment = this.#plan ? NO_WEATHER : wasm.weatherAt(tick, this.#seconds, animate, this.#reviewWeather ?? undefined);
+    this.#weather.update(animate && !this.#plan ? { weather: moment, hour, eye: view.eye, target: view.target, interior, seconds: this.#seconds } : null,
+      deltaSeconds, this.#lighting.quality?.settings.cosmeticParticles ?? 1);
     this.#lighting.apply({
       hour,
       sky: true,
-      interior: Math.max(this.#zone?.scene?.interior([self.x, self.feetY, self.z]) ?? 0, this.#zone?.inn.interior([self.x, self.feetY, self.z]) ?? 0),
+      interior,
+      weather: { moment, sky: this.#weather.sky },
       fog: !this.#plan,
       viewer: this.#arena ? null : [self.x, self.z],
       // Low world detail lights no lamps or fires: each local light is shaded on every lit pixel near it.
@@ -2020,6 +2107,8 @@ export class WorldView {
 
   /** Render: the root registry (rebuilt only on a change) and the frame go to the renderer. */
   #renderStage(frame: WorldFrame): void {
+    // Enter World running the HUD once behind the selection (#1919): nothing drawn or prepared for it.
+    if (this.#lifecycle.preparation?.only === "hud") { return; }
     if (this.#gpuDrawn) {
       this.#gpuRenderStage(frame);
       return;
@@ -2035,11 +2124,6 @@ export class WorldView {
     // No scene background: `Lighting` clears its own frame, and three would clear to the background again in each of its
     // passes, wiping the sky (#600). The environment's fog still fogs the unlit sprites.
     const rendererFrame = { camera, nodes, instanceBatches: this.#plan?.groundOnly ? [] : sceneFrame.instanceBatches, environment };
-    if (this.#lifecycle.preparation?.figuresOnly) {
-      // Enter World making its figures in steps (#580): nothing drawn or prepared until they exist.
-      frame.stopped = true;
-      return;
-    }
     if (this.#lifecycle.preparation) {
       // `prepare` (#547): the first world frame's programs and textures, without drawing it.
       const without = this.#prepareWithout;
@@ -2056,7 +2140,7 @@ export class WorldView {
     // Submitting roots adds them to the renderer's scene, and anything later added under a submitted root is drawn without
     // it; `renderImportedRoots` also draws a whole frame, so it runs only when the set of roots changes, not each time a
     // streamed cell, tile or group joins one (a doubled frame every few metres of walking).
-    const detached = !this.#spells.root.parent || !this.#kitEffects.root.parent || !this.#kitPieces.root.parent || !this.#raidSmoke.root.parent || !this.#ambientLife.root.parent || !this.#raidSigns.root.parent;
+    const detached = !this.#spells.root.parent || !this.#kitEffects.root.parent || !this.#kitPieces.root.parent || !this.#raidSmoke.root.parent || !this.#ambientLife.root.parent || !this.#weather.root.parent || !this.#raidSigns.root.parent;
     if (detached || this.#rootsStale) {
       const ready = this.#preparedRoots(roots);
       if (detached || !sameRoots(ready, this.#submittedRoots)) {
@@ -2420,6 +2504,11 @@ export class WorldView {
         this.#renderEffects = shown;
         this.#lighting.setSunGlow(shown);
         this.#gpu?.setRenderEffects(shown);
+      },
+      /** Review only (#1306): draws this weather at full strength (`rain.light`, `rain.heavy`, `storm`, `fog`, `leaves`, `clear`) on either renderer; null follows the zone. */
+      setWeather: (name: string | null) => {
+        this.#reviewWeather = name;
+        this.#gpu?.setReviewWeather(name);
       },
       /** Review only (#1705): hides or shows the foliage wind and colour grade on either renderer, and on WebGPU the backlit leaves, alpha-to-coverage and kept back faces. */
       setFoliageEffects: (shown: boolean) => {

@@ -8,8 +8,9 @@
 #![cfg(target_arch = "wasm32")]
 
 pub use mmorpg_character_wasm::{
-    appearance_from_save, committed_area, committed_level, committed_physique, creator_model,
-    customize_appearance, customize_physique, face_editor_options, random_appearance,
+    appearance_from_save, committed_area, committed_level, committed_physique, committed_zone,
+    creator_model, customize_appearance, customize_physique, face_editor_options,
+    random_appearance, start_zones,
 };
 use mmorpg_client::{
     bundled,
@@ -30,15 +31,36 @@ fn start() {
     mmorpg_greyhaven::install();
 }
 
-/// Installs the site's nature dressing and reuses the worker's immutable Greyhaven base parts.
-/// A missing or invalid seed leaves the normal content construction available.
-#[wasm_bindgen(js_name = seedWorldData)]
-pub fn seed_world_data(nature: &[u8], base: Option<Vec<i32>>) -> Result<(), JsValue> {
-    mmorpg_presentation::world_dressing::seed_nature(nature).map_err(js_error)?;
-    if let Some(base) = base {
-        mmorpg_greyhaven::greyhaven_vale::base_seed::install(&base);
-    }
-    Ok(())
+/// Installs the site's nature dressing. The page prepares the world's content in tasks of their own
+/// (#1919): this, [`seed_content_base`], [`load_fight_rules`], then [`load_content`].
+#[wasm_bindgen(js_name = seedNature)]
+pub fn seed_nature(nature: &[u8]) -> Result<(), JsValue> {
+    mmorpg_presentation::world_dressing::seed_nature(nature).map_err(js_error)
+}
+
+/// Reuses the worker's immutable Greyhaven base parts. An invalid seed leaves the normal content
+/// construction available.
+#[wasm_bindgen(js_name = seedContentBase)]
+pub fn seed_content_base(base: &[i32]) {
+    mmorpg_greyhaven::greyhaven_vale::base_seed::install(base);
+}
+
+/// Loads the fight rules the content is validated against.
+#[wasm_bindgen(js_name = loadFightRules)]
+pub fn load_fight_rules() {
+    let _ = mmorpg_core::authoring::authored_fight_rules();
+}
+
+/// Parses the collision files the content is built from.
+#[wasm_bindgen(js_name = loadCollision)]
+pub fn load_collision() {
+    mmorpg_greyhaven::greyhaven_vale::load_collision();
+}
+
+/// Builds Greyhaven's content ahead of its first use.
+#[wasm_bindgen(js_name = loadContent)]
+pub fn load_content() {
+    let _ = mmorpg_greyhaven::greyhaven_vale::content();
 }
 
 /// Creator capabilities from the shared fitted body's metadata.
@@ -66,11 +88,16 @@ pub fn unit_texture_rgba(bytes: &[u8]) -> Result<Vec<u8>, JsValue> {
         .ok_or_else(|| js_error("invalid unit texture"))
 }
 
-/// Transcode one ground image on the texture worker, including every authored mip level.
-#[wasm_bindgen(js_name = terrainTextureMips)]
-pub fn terrain_texture_mips(bytes: &[u8]) -> Result<Vec<u8>, JsValue> {
-    mmorpg_client::ground::encoded_mips(bytes, None)
-        .ok_or_else(|| js_error("invalid terrain texture"))
+/// Transcode one ground or scenery image on the texture worker, including every authored mip level.
+#[wasm_bindgen(js_name = textureMips)]
+pub fn texture_mips(bytes: &[u8]) -> Result<Vec<u8>, JsValue> {
+    mmorpg_client::ground::encoded_mips(bytes, None).ok_or_else(|| js_error("invalid texture"))
+}
+
+/// Transcode one image of a figure or building on the texture worker, with the mip levels filtered from it.
+#[wasm_bindgen(js_name = filteredTextureMips)]
+pub fn filtered_texture_mips(bytes: &[u8]) -> Result<Vec<u8>, JsValue> {
+    mmorpg_client::ground::encoded_filtered_mips(bytes).ok_or_else(|| js_error("invalid texture"))
 }
 
 /// The bundle files, as their paths under the site's root, the page hands over before it starts a world (#1470): the static
@@ -88,6 +115,28 @@ pub fn essential_bundle_paths() -> Vec<String> {
 #[wasm_bindgen(js_name = provideBundleFile)]
 pub fn provide_bundle_file(path: &str, bytes: Vec<u8>) {
     bundled::provide(path, bytes);
+}
+
+/// The scenery's image files ([`provide_bundle_texture`]), as paths under the site's root.
+#[wasm_bindgen(js_name = sceneryTexturePaths)]
+#[must_use]
+pub fn scenery_texture_paths() -> Vec<String> {
+    mmorpg_client::nature::site_textures()
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Hands over a fetched scenery image with the mip levels [`texture_mips`] made of it.
+#[wasm_bindgen(js_name = provideBundleTexture)]
+pub fn provide_bundle_texture(path: &str, bytes: Vec<u8>, mips: Vec<u8>) {
+    bundled::provide_texture(path, bytes, mips);
+}
+
+/// Hands over a fetched image of a figure or building with the mip levels [`filtered_texture_mips`] made of it.
+#[wasm_bindgen(js_name = provideUnitTexture)]
+pub fn provide_unit_texture(path: &str, bytes: Vec<u8>, mips: Vec<u8>) {
+    bundled::provide_unit_texture(path, bytes, mips);
 }
 
 /// Whether [`wanted_bundle_files`] has paths to report: cheap enough to ask many times a
@@ -372,6 +421,13 @@ impl WorldRenderer {
     pub fn set_review_hour(&self, hour: f32) {
         self.running
             .with(|world, _| world.set_review_hour(Some(hour)));
+    }
+
+    /// Review only (#1306): draws this weather at full strength (`rain.heavy`, `clear`) instead of
+    /// the zone's; `undefined` or an unknown name follows the zone again.
+    #[wasm_bindgen(js_name = setReviewWeather)]
+    pub fn set_review_weather(&self, name: Option<String>) {
+        self.running.with(|world, _| world.set_review_weather(name));
     }
 
     #[wasm_bindgen(js_name = setTrainingGeometry)]

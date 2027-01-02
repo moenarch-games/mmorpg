@@ -12,6 +12,7 @@ use std::path::Path;
 use std::process::Command;
 use std::{env, fs};
 
+use mmorpg_greyhaven::terrain_zone::TerrainZone;
 use mmorpg_wasm::host::{LocalZoneHost, hosted_content_seed, seed_hosted_content};
 
 /// Set (to the seed's file) in the fresh process that plays the seeded page.
@@ -41,9 +42,14 @@ pub fn entry_projection_hash() -> u64 {
         class: mmorpg_core::PlayerClass::from_code(0).expect("the first class"),
         sex: mmorpg_core::Sex::from_code(1).expect("a sex"),
     };
-    let projection =
-        LocalZoneHost::entry_preview(None, None, choice, mmorpg_core::Appearance::DEFAULT)
-            .expect("the entry projection is made");
+    let projection = LocalZoneHost::entry_preview(
+        TerrainZone::default(),
+        None,
+        None,
+        choice,
+        mmorpg_core::Appearance::DEFAULT,
+    )
+    .expect("the entry projection is made");
     let mut hasher = DefaultHasher::new();
     projection.hash(&mut hasher);
     hasher.finish()
@@ -62,8 +68,18 @@ pub fn child(path: &Path) {
     // The selection screen before the seed arrives (#1919): the figure's equipment tables and the
     // lit turntable, whose first frame asks whether the zone is Greyhaven.
     let _ = mmorpg_wasm::shared_presentation::equipment_tables();
-    let _ =
-        mmorpg_wasm::shared_presentation::scene_light(0.5, 0., true, 1., 12., None, None, 0., 0.);
+    let _ = mmorpg_wasm::shared_presentation::scene_light(
+        0.5,
+        0.,
+        true,
+        1.,
+        12.,
+        None,
+        None,
+        0.,
+        0.,
+        &[],
+    );
     let seeded = seed_hosted_content(&seed);
     let _ = mmorpg_wasm::catalog::hosted_catalog_json();
     let _ = mmorpg_wasm::scenery::hosted_scenery();

@@ -26,9 +26,9 @@ const COARSE_HALF_SIZE_METRES = 140;
 /** How far the player walks before the coarse map is re-centred. */
 export const COARSE_MARGIN_METRES = 40;
 
-/** The whole mapped rectangle at full resolution. */
-export function fullMinimapFrame({ min, max }: Pick<MinimapGeometry, "min" | "max">): MinimapFrame {
-  return minimapFrame(min, max, PIXELS_PER_METRE);
+/** The whole mapped rectangle at full resolution; null for a zone without one image. */
+export function fullMinimapFrame({ min, max }: Pick<MinimapGeometry, "min" | "max">): MinimapFrame | null {
+  return min && max ? minimapFrame(min, max, PIXELS_PER_METRE) : null;
 }
 
 /** The coarse map's square around `center` (metres), on whole metres. */
@@ -67,9 +67,8 @@ export function vectorsWithin(vectors: MinimapVectors, frame: MinimapFrame): Min
   };
 }
 
-/** Rasterizes the full map with the same styled vectors as the coarse map and worker. */
-export function buildMinimapLayers(scenery: Scenery, style: EnvironmentStyle, vectors = styleMinimapVectors(scenery, style)): MinimapLayers {
-  const frame = fullMinimapFrame(scenery.minimap);
+/** Rasterizes the full map (`frame`) with the same styled vectors as the coarse map and worker. */
+export function buildMinimapLayers(scenery: Scenery, style: EnvironmentStyle, frame: MinimapFrame, vectors = styleMinimapVectors(scenery, style)): MinimapLayers {
   return { ...frame, terrain: rasterizeMinimapTerrain(minimapTerrainSource(scenery, style), frame), ...vectors };
 }
 

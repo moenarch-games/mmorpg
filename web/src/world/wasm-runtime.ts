@@ -2,8 +2,10 @@ import * as generated from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { fetchRelease, readDerived, writeDerived } from "../asset-cache/derived";
 import { loadWasm } from "../wasm";
 import { LocalCharacters } from "./local-characters";
+import { encodeCommand } from "../command-wire";
 import { createLocalWorld, type LocalWorld } from "./local-world";
-import { createSceneryProvider, type SceneryProvider } from "./scenery";
+import { decodeCatalog, type ContentCatalog } from "./catalog";
+import { createSceneryProvider, derivePlacements } from "./scenery";
 import { nextIdle } from "./paced-links";
 import { ScenarioSource, type ScenarioChoice, type ScenarioZoneHandle } from "./scenario-source";
 import { markStartup } from "../startup-marks";
@@ -14,8 +16,9 @@ import type { FigureChain } from "./units/figure-lods";
 import type { EntryPreview } from "./entry-prebuild";
 import type { ConfigCheck, LabComparison, LabConfig, LabNetwork, LabRuleFiles, LabRun, LabScenario } from "./lab-experiment";
 import type { ZoneWorld } from "./world-source";
+import { DEFAULT_ZONE, fetchDressing, type StartZone } from "./start-zone";
 
-/** The derived-cache name of the presented scenery's terrain grids. */
+/** The derived-cache name of Greyhaven's terrain grids; another start zone's end in its name (`terrain-grids-isendale`). */
 const TERRAIN_GRIDS = "terrain-grids";
 /** The derived-cache name of the zone content's base parts (`LocalZone.hostedContentSeed`, #855). */
 const CONTENT_SEED = "content-seed";
@@ -33,28 +36,40 @@ function contentSeed(bytes: Uint8Array | null): Int32Array | null {
 
 /**
  * Fetches and instantiates the generated `mmorpg-wasm` module, then builds the
- * local world over this browser's character storage. The world build on the page waits
+ * local world of `zone` over this browser's character storage. The world build on the page waits
  * for `figureFirst` (#1331, owner decision: the selected character loads and shows before any of the world does); the
  * scenery worker starts as soon as the world module is ready and fetches nothing itself.
+ *
+ * The page presents `zone` for the whole visit (#2117). With `online` it can also join a zone host, whose worlds begin
+ * in Greyhaven, so Greyhaven's placements come along when `zone` is another one. `seedRenderer` gets Greyhaven's data
+ * for the WebGPU world, which draws no other zone.
  */
 export async function loadLocalWorld(
+  zone: StartZone,
+  online: boolean,
   characters: LocalCharacters,
   figureFirst: Promise<unknown>,
-  seedRenderer: (nature: Uint8Array, content: Int32Array | null) => void,
+  seedRenderer: (nature: Uint8Array, content: Int32Array | null) => Promise<void>,
 ): Promise<LocalWorld> {
   markStartup("wasm-fetch");
+  const greyhaven = zone.zone === DEFAULT_ZONE;
+  const gridsName = greyhaven ? TERRAIN_GRIDS : `${TERRAIN_GRIDS}-${zone.name}`;
   // The terrain grids and the zone content's base parts are the slowest pure derivations; a later visit reuses them per
   // release (#526, #855), here and in the worker. Read beside the module's download, so neither waits for the other.
   // Without a manifest or storage, or on a stale or damaged entry, they are derived as on a first visit.
   const storage = typeof caches === "undefined" ? undefined : caches;
   const reuse = fetchRelease(import.meta.env.BASE_URL).then(async (release) => {
     const [grids, content] = release
-      ? await Promise.all([readDerived(storage, location.origin, release, TERRAIN_GRIDS), readDerived(storage, location.origin, release, CONTENT_SEED)])
+      ? await Promise.all([
+        readDerived(storage, location.origin, release, gridsName),
+        greyhaven ? readDerived(storage, location.origin, release, CONTENT_SEED) : null,
+      ])
       : [null, null];
     return { release, grids, content: contentSeed(content) };
   });
   const module = await loadWasm();
   markStartup("wasm-ready");
+  generated.presentZone(zone.zone);
   // A worker derives the scenery export and the static scene meanwhile (#855); this instance seeds the scene and decodes
   // the export's parts as the worker read them (#1085).
   const derived = deriveWorld(module);
@@ -62,17 +77,21 @@ export async function loadLocalWorld(
   // The load graph (#1810): the worker's derivations start now.
   for (const work of ["static-scene", "terrain-far", "grass-seed"]) { loadGraph.report(`derived:${work}`, "fetching"); }
   const { release, grids: cached, content: cachedSeed } = await reuse;
-  derived.supplyCached(cached, cachedSeed);
+  derived.supplyCached(zone, cached, cachedSeed);
   // The worker can build collision data while the figure loads. Both renderers and the worker
   // share one subsequent fetch of the presentation-only placements.
   await figureFirst;
-  let nature: Uint8Array;
+  let dressing: Uint8Array[];
   try {
-    const response = await fetch(new URL("../../../content/greyhaven/dressing/nature.json", import.meta.url));
-    if (!response.ok) { throw new Error(`The Greyhaven nature placements could not load (HTTP ${response.status}).`); }
-    nature = new Uint8Array(await response.arrayBuffer());
-    generated.seedNatureDressing(nature);
-    derived.supplyNature(nature);
+    dressing = await fetchDressing(zone.name, generated.zoneDressingFiles(zone.name));
+    for (const file of dressing) {
+      generated.seedZoneDressing(zone.name, file);
+      await nextTask();
+    }
+    derived.supplyDressing(dressing);
+    if (online && !greyhaven) {
+      for (const file of await fetchDressing("greyhaven", generated.zoneDressingFiles("greyhaven"))) { generated.seedZoneDressing("greyhaven", file); }
+    }
   } catch (error) {
     derived.stop();
     throw error;
@@ -83,7 +102,7 @@ export async function loadLocalWorld(
   // from the cache or from the worker, before the rest is validated in a task of its own; then yield to the page once
   // before the scenery's turn.
   let sharedSeed = cachedSeed;
-  if (!(cachedSeed && generated.LocalZone.seedHostedContent(cachedSeed))) {
+  if (greyhaven && !(cachedSeed && generated.LocalZone.seedHostedContent(cachedSeed))) {
     const content = await derived.content;
     sharedSeed = null;
     if (content && generated.LocalZone.seedHostedContent(content)) {
@@ -94,11 +113,19 @@ export async function loadLocalWorld(
     }
   }
   loadGraph.report("derived:content-seed", "warmed");
-  seedRenderer(nature, sharedSeed);
   await nextTask();
+  if (greyhaven && dressing[0]) { await seedRenderer(dressing[0], sharedSeed); }
+  await nextTask();
+  // The fight rules the content is validated against, in a task before it (#1919).
+  generated.loadFightRules();
+  await nextTask();
+  if (greyhaven) {
+    generated.loadCollision();
+    await nextTask();
+  }
   generated.catalog();
   await nextTask();
-  // The presentation scenery in steps, a task each (#855): its base scatter, then its layout over the validated content.
+  // The presentation scenery in steps, a task each (#855, #1919): its base zone, its scatter, then its layout over the validated content.
   loadGraph.report("derived:scenery-build", "fetching");
   while (!generated.advanceHostedScenery()) { await nextTask(); }
   loadGraph.report("derived:scenery-build", "warmed");
@@ -110,8 +137,13 @@ export async function loadLocalWorld(
   const seeded = reused || (scenery !== null && generated.seedTerrainGrids(scenery.grids));
   shareSceneSkeleton(derived.scene);
   shareTerrainGrids(reused ? cached : scenery?.grids ?? null);
-  sceneDerived = derived.scene.then((scene) => {
-    if (scene) { generated.seedStaticScene(scene.skeleton, scene.layout, scene.vertices, scene.indices, scene.models); }
+  sceneDerived = derived.scene.then(async (scene) => {
+    if (scene) {
+      // The vertices are about half of what is copied into the module: in a task of their own (#1919).
+      generated.seedStaticSceneVertices(scene.vertices);
+      await nextTask();
+      generated.seedStaticScene(scene.skeleton, scene.layout, scene.indices, scene.models);
+    }
     markStartup("scene-derived");
     loadGraph.report("derived:static-scene", scene ? "warmed" : "failed");
   });
@@ -125,13 +157,15 @@ export async function loadLocalWorld(
     markStartup("grass-derived");
     loadGraph.report("derived:grass-seed", grass ? "warmed" : "failed");
   });
+  await derivePlacements(generated);
+  await nextTask();
   markStartup("world-create");
   loadGraph.report("derived:world-build", "fetching");
-  const world = createLocalWorld(generated, characters, scenery?.scenery);
+  const world = { ...createLocalWorld(generated, characters, scenery?.scenery, zone.zone), name: zone.title };
   markStartup("world-created");
   loadGraph.report("derived:world-build", "warmed");
   if (release && !reused) {
-    void writeDerived(storage, location.origin, release, TERRAIN_GRIDS, seeded && scenery ? scenery.grids : generated.terrainGridCache());
+    void writeDerived(storage, location.origin, release, gridsName, seeded && scenery ? scenery.grids : generated.terrainGridCache());
   }
   return world;
 }
@@ -168,12 +202,20 @@ export function whenGrassDerived(): Promise<void> {
 
 /**
  * Presents zone `zoneId` (#145: an online character went to another zone's host) and returns that
- * zone's scenery. The page's worlds share the module's presentation, so earlier providers describe
- * it too from now on; call after the module loaded.
+ * zone's scenery, and the catalog of the terrain zone it belongs to (#2117). The page's worlds share
+ * the module's presentation, so earlier providers describe it too from now on; call after the module loaded.
  */
-export function presentZone(zoneId: number): SceneryProvider {
+export function presentZone(zoneId: number): Pick<ZoneWorld, "scenery" | "catalog"> {
   generated.presentZone(zoneId);
-  return createSceneryProvider(generated);
+  return { scenery: createSceneryProvider(generated), catalog: homeCatalog(generated.catalog()) };
+}
+
+let decodedCatalog: { json: string; catalog: ContentCatalog } | null = null;
+
+/** The decoded catalog `json`, kept while a visit to the depths or back leaves it the same. */
+function homeCatalog(json: string): ContentCatalog {
+  if (decodedCatalog?.json !== json) { decodedCatalog = { json, catalog: decodeCatalog(json) }; }
+  return decodedCatalog.catalog;
 }
 
 /** The rest clip imported unit model `kind` is measured in; call after the module loaded. */
@@ -287,43 +329,47 @@ export const labExperiments: LabExperiments = {
 
 /**
  * Where and when a local character's next entry is expected to start (#855): its feet in core units, its facing in
- * radians and the zone tick of its first projection, from its committed record and the browser's saved world. The
- * selection screen prepares that view; the zone still decides on entry.
+ * radians and the zone tick of its first projection, from its committed record and the browser's saved world of the
+ * start zone `zone`. The selection screen prepares that view; the zone still decides on entry.
  */
-export function entryPreview(characters: LocalCharacters, characterId: string): EntryPreview {
-  const [x, y, z, centreY, facing, tick] = generated.entryPreview(characters.entries, characterId, characters.loadWorld());
+export function entryPreview(characters: LocalCharacters, characterId: string, zone: number): EntryPreview {
+  const [x, y, z, centreY, facing, tick] = generated.entryPreview(characters.entries, characterId, zone, characters.loadWorld(zone));
   return { feet: [x!, y!, z!], centreY: centreY!, facing: facing!, tick: BigInt(tick!) };
 }
 
-/** The world-build worker (#855), which answers entry projections until Enter World stops it (#1919). */
+/** The world-build worker (#855), which answers entry projections (#1919) until the page is in the world. */
 let derivedWorld: DerivedWorld | null = null;
-/** How often the page stopped the worker; a projection asked for before a stop is not made on the page instead. */
-let workerStops = 0;
+/** How often the page entered the world; an entry projection asked for before an entry is no longer wanted after it. */
+let entries = 0;
 
-/**
- * The page enters the world and needs no more entry projections from the world-build worker (#1919), which ends once it
- * has derived what the entry still waits for (#1964).
- */
-export function stopWorldBuildWorker(): void {
-  if (!derivedWorld) { return; }
-  derivedWorld.stop();
-  derivedWorld = null;
-  workerStops += 1;
+/** The page enters the world: entry projections the world-build worker still makes are dropped (#1919). */
+export function dropEntryProjections(): void {
+  entries += 1;
 }
 
 /**
- * The first player-scoped view of a read-only copy of the selected character's local world. The world-build worker makes
+ * Ends the world-build worker, once it has derived what an entry still waits for (#1964), and frees its heap. Giving
+ * back a heap of that size holds up the page wherever it then touches memory (up to 120 ms on a busy machine), so this
+ * waits until the world has been on screen for a while instead of falling into the entry (#1919).
+ */
+export function endWorldBuildWorker(): void {
+  derivedWorld?.stop();
+  derivedWorld = null;
+}
+
+/**
+ * The first player-scoped view of a read-only copy of the selected character's world of `zone`. The world-build worker makes
  * it (#1919: about 350 ms, in one task on the page); without one, or when it fails, the page makes it in a task of its
  * own. Rejects when neither can, or when the page entered the world while the worker made it.
  */
-export async function entryProjection(characters: LocalCharacters, id: string, classId: number, sex: number, look?: Uint8Array, physique?: Uint16Array): Promise<Uint8Array> {
-  const checkpoint = characters.loadWorld();
-  const stops = workerStops;
-  const answered = await derivedWorld?.projection({ character: id, entry: characters.entries.read(id), classId, sex, checkpoint, look, physique });
+export async function entryProjection(characters: LocalCharacters, id: string, zone: number, classId: number, sex: number, look?: Uint8Array, physique?: Uint16Array): Promise<Uint8Array> {
+  const checkpoint = characters.loadWorld(zone);
+  const before = entries;
+  const answered = await derivedWorld?.projection({ character: id, zone, entry: characters.entries.read(id), classId, sex, checkpoint, look, physique });
+  if (before !== entries) { throw new Error("The page entered the world before the entry projection arrived."); }
   if (answered) { return answered; }
-  if (stops !== workerStops) { throw new Error("The page entered the world before the entry projection arrived."); }
   await nextTask();
-  return generated.entryProjection(characters.entries, id, classId, sex, checkpoint, look, physique);
+  return generated.entryProjection(characters.entries, id, zone, classId, sex, checkpoint, look, physique);
 }
 
 /**
@@ -358,15 +404,16 @@ export function loadoutAttachments(): Record<string, { key: string; socket: stri
 let physicsPrewarmed = false;
 
 /**
- * Triangles of the local zone's meshes one call of its physics prewarm prepares: a few milliseconds, so a slice's calls
+ * Triangles of the local zone's terrain and meshes one call of its physics prewarm prepares: a few milliseconds, so a slice's calls
  * end near its deadline.
  */
 const PREWARM_TRIANGLES_PER_CALL = 4_000;
 
 /**
  * Prepares the local zone's collision once, in idle moments before entry (#855, #1919): the terrain's heightfields,
- * then the meshes' and rocks' shapes, as many calls per idle slice as its deadline allows. Joining the local world
- * then admits them instead of preparing them on the way in (most of the join's 260–630 ms). Call after
+ * then the meshes' and rocks' shapes, as many calls per idle slice as its deadline allows. Then the command encoder, which the
+ * browser compiles on its first call (73 ms on a first visit, in the world's first frame). Joining the local world then
+ * admits them instead of preparing them on the way in (most of the join's 260–630 ms). Call after
  * `loadLocalWorld`.
  */
 export function prewarmLocalZone(): void {
@@ -379,10 +426,13 @@ export function prewarmLocalZone(): void {
     for (;;) {
       const start = performance.now();
       let done = false;
-      do { done = generated.LocalZone.prepareHostedPhysicsStep(PREWARM_TRIANGLES_PER_CALL); } while (!done && performance.now() - start < budget);
-      if (done) { break; }
+      do {
+        done = generated.LocalZone.prepareHostedPhysicsStep(PREWARM_TRIANGLES_PER_CALL);
+      } while (!done && performance.now() - start < budget);
       budget = await nextIdle();
+      if (done) { break; }
     }
+    encodeCommand({ kind: "move", forward: 0, strafe: 0, facing: 0 });
     loadGraph.report("derived:physics-prewarm", "warmed");
   })().catch((error: unknown) => { console.warn("The local zone's physics prewarm failed.", error); });
 }

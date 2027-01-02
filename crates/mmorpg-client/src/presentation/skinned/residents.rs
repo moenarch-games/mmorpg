@@ -9,8 +9,8 @@
 //! skins and headwear) are simply absent. Presentation only.
 use super::{
     ClipLibrary, Equipment, Model, Plates, Posed, SecondaryPose, appearance, bundle_glb,
-    decode_glb_image, list_of as list, ranger_bundle, ranger_clips, ranger_female_bundle,
-    ranger_file, secondary_of, socket, strings,
+    bundle_image, list_of as list, ranger_bundle, ranger_clips, ranger_female_bundle, ranger_file,
+    secondary_of, socket, strings,
 };
 use crate::world::SceneDraw;
 use mmorpg_presentation::units::{
@@ -421,7 +421,6 @@ fn head_skin(figure: Figure, preset: &Value) -> Option<(&'static str, &'static g
 /// material. Only the male bundle publishes head skins.
 fn head_skin_image(figure: Figure, key: &str, name: &str) -> Option<&'static gltf::image::Data> {
     type Images = HashMap<String, Option<&'static gltf::image::Data>>;
-    static ENTRY: OnceLock<Option<(gltf::Document, Vec<gltf::buffer::Data>)>> = OnceLock::new();
     static IMAGES: OnceLock<Mutex<Images>> = OnceLock::new();
     if figure != Figure::Male {
         return None;
@@ -430,22 +429,13 @@ fn head_skin_image(figure: Figure, key: &str, name: &str) -> Option<&'static glt
     if !bundle(figure).ready(path) {
         return None;
     }
-    let (document, buffers) = ENTRY
-        .get_or_init(|| {
-            let gltf = gltf::Gltf::from_slice(&bundle_glb(path, bundle(figure))).ok()?;
-            let buffers = gltf::import_buffers(&gltf.document, None, gltf.blob).ok()?;
-            Some((gltf.document, buffers))
-        })
-        .as_ref()?;
     *IMAGES
         .get_or_init(Mutex::default)
         .lock()
         .expect("the head skin cache is not poisoned")
         .entry(name.to_owned())
         .or_insert_with(|| {
-            let material = document.materials().find(|m| m.name() == Some(name))?;
-            let texture = material.pbr_metallic_roughness().base_color_texture()?;
-            let image = decode_glb_image(texture.texture().source(), buffers).ok()?;
+            let image = bundle_image(path, bundle(figure), name)?;
             Some(Box::leak(Box::new(image)))
         })
 }
@@ -497,8 +487,13 @@ fn entry(figure: Figure, key: &str, variant: &str) -> &'static Model {
         let bytes = bundle_glb(path, files);
         let bytes = bytes.as_slice();
         let model = if is_figure(figure, key) {
-            Model::parse_with_clips(bytes, Kind::Ranger.clips().idle, Some(clips(figure)), false)
-                .map(|model| model.with_secondary(secondary(figure)))
+            Model::parse_with_clips(
+                bytes.into(),
+                Kind::Ranger.clips().idle,
+                Some(clips(figure)),
+                super::Maps::Baked,
+            )
+            .map(|model| model.with_secondary(secondary(figure)))
         } else {
             Model::parse(bytes, "")
         };

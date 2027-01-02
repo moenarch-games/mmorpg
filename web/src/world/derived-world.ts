@@ -1,4 +1,5 @@
 import type { SceneryExportParts } from "./scenery";
+import type { StartZone } from "./start-zone";
 
 /**
  * The zone content's costly base parts and the presented world's derived scenery, static scene, terrain far levels and
@@ -9,15 +10,19 @@ import type { SceneryExportParts } from "./scenery";
  */
 
 /**
- * What the page sends the worker: the compiled module at once, then what the derived-data cache held for this release
+ * What the page sends the worker: the compiled module at once, then the start zone to derive (#2117) with what the
+ * derived-data cache held of it for this release
  * (#526, #855): the terrain grids and the zone content's base parts (`LocalZone.hostedContentSeed`), each or both null.
- * The authored nature placements arrive once the character has been shown.
+ * The zone's fetched dressing files (`zoneDressingFiles`) arrive once the character has been shown.
  */
 export type DerivedWorldRequest =
   | { kind: "module"; module: WebAssembly.Module }
-  | { kind: "cached"; grids: Uint8Array | null; content: Int32Array | null }
-  | { kind: "nature"; bytes: Uint8Array }
+  | { kind: "cached"; zone: ZoneToDerive; grids: Uint8Array | null; content: Int32Array | null }
+  | { kind: "dressing"; files: Uint8Array[] }
   | { kind: "projection"; id: number; request: EntryProjectionRequest };
+
+/** The start zone a worker derives: its ID and its name, by which its dressing is seeded. */
+export type ZoneToDerive = Pick<StartZone, "zone" | "name">;
 
 /**
  * What `entryProjection` reads for the selected character (#1919): its stored entry (as the page's character storage
@@ -26,6 +31,8 @@ export type DerivedWorldRequest =
  */
 export type EntryProjectionRequest = {
   character: string;
+  /** The start zone the page hosts. */
+  zone: number;
   entry: Uint8Array | undefined;
   classId: number;
   sex: number;
@@ -65,18 +72,19 @@ export type DerivedWorldMessage =
  * The worker's five answers, in order, each null once the worker failed or never ran. The worker starts once
  * `supplyCached` gave it the derived-data cache's terrain grids and content seed (each null on a miss). `content` is the
  * zone content's costly base parts and compiled definitions (`LocalZone.hostedContentSeed`) as the worker built them,
- * or null when it reused the cached seed. `far` is the terrain's far levels, `grass` the grass's seed (`grassSeed`).
+ * or null when it reused the cached seed or the zone is not Greyhaven, whose content alone has a seed. `far` is the
+ * terrain's far levels, `grass` the grass's seed (`grassSeed`).
  *
  * The worker also answers `projection` (#1919), from when its content is in until `stop` (Enter World): the selected
  * character's expected entry projection, a read-only zone copy that blocked the picker for a third of a second on the
  * page. It resolves to null once the worker failed or was stopped, and the page then makes it itself.
  *
  * `stop` ends only the projections at once: the entry waits for the five answers, so the worker ends after the last of
- * them (#1964). One that never got the nature placements ends there, with null for the rest.
+ * them (#1964). One that never got the dressing ends there, with null for the rest.
  */
 export type DerivedWorld = {
-  supplyCached(grids: Uint8Array | null, content: Int32Array | null): void;
-  supplyNature(bytes: Uint8Array): void;
+  supplyCached(zone: ZoneToDerive, grids: Uint8Array | null, content: Int32Array | null): void;
+  supplyDressing(files: Uint8Array[]): void;
   projection(request: EntryProjectionRequest): Promise<Uint8Array | null>;
   stop(): void;
   content: Promise<Int32Array | null>;
@@ -108,7 +116,7 @@ export function deriveWorld(module: WebAssembly.Module, create: () => DerivedWor
   const worker = create();
   if (!worker) {
     return {
-      supplyCached: () => {}, supplyNature: () => {}, projection: () => Promise.resolve(null), stop: () => {},
+      supplyCached: () => {}, supplyDressing: () => {}, projection: () => Promise.resolve(null), stop: () => {},
       content: Promise.resolve(null), scenery: Promise.resolve(null), scene: Promise.resolve(null),
       far: Promise.resolve(null), grass: Promise.resolve(null),
     };
@@ -175,10 +183,10 @@ export function deriveWorld(module: WebAssembly.Module, create: () => DerivedWor
   };
   worker.postMessage({ kind: "module", module });
   return {
-    supplyCached: (grids, content) => { worker.postMessage({ kind: "cached", grids, content }); },
-    supplyNature: (bytes) => {
+    supplyCached: ({ zone, name }, grids, content) => { worker.postMessage({ kind: "cached", zone: { zone, name }, grids, content }); },
+    supplyDressing: (files) => {
       supplied = true;
-      worker.postMessage({ kind: "nature", bytes });
+      worker.postMessage({ kind: "dressing", files });
     },
     projection: (request) => {
       if (stopped) { return Promise.resolve(null); }

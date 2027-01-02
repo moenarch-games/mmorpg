@@ -142,6 +142,22 @@ impl Chores {
                     "chores.json gives {name} a row, but its settlement file sets its day"
                 );
             }
+            // Isendale's people (#2118): their site files set their days.
+            for person in mmorpg_greyhaven::isendale::chores() {
+                let name: &'static str = person.name.leak();
+                let day = Day {
+                    work: person.work.map(|chore| &*chore.leak()),
+                    errands: person
+                        .errands
+                        .into_iter()
+                        .map(|errand| errand.map(|chore| &*chore.leak()))
+                        .collect(),
+                };
+                assert!(
+                    table.residents.insert(name, day).is_none(),
+                    "chores.json gives {name} a row, but its site file sets its day"
+                );
+            }
             table
         })
     }
@@ -264,18 +280,17 @@ mod tests {
         assert_eq!(item("Weaver Lysa Reed", Activity::Home), None);
         assert_eq!(item("Greyhaven Guard", Activity::Commute), None);
 
-        // Every resident in the table is a routine NPC with one entry per authored errand, and
-        // every chore it names exists.
-        let content = mmorpg_greyhaven::greyhaven_vale::content();
+        // Every resident in the table is a routine NPC of a terrain zone with one entry per
+        // authored errand, and every chore it names exists.
+        let zones = mmorpg_greyhaven::terrain_zone::TerrainZone::ALL.map(|zone| zone.content());
         for (name, day) in &chores.residents {
-            let npc = content
-                .npcs()
+            let routine = zones
                 .iter()
-                .find(|npc| npc.name == *name)
-                .unwrap_or_else(|| panic!("{name} is a Greyhaven NPC"));
-            let routine = content
-                .routine(npc.id)
-                .unwrap_or_else(|| panic!("{name} has a routine"));
+                .find_map(|content| {
+                    let npc = content.npcs().iter().find(|npc| npc.name == *name)?;
+                    content.routine(npc.id)
+                })
+                .unwrap_or_else(|| panic!("{name} is an NPC with a routine"));
             assert_eq!(day.errands.len(), routine.errands.len(), "{name}'s errands");
             for chore in day.errands.iter().chain([&day.work]).flatten() {
                 assert!(chores.chores.contains_key(chore), "{name}'s chore {chore}");
@@ -289,6 +304,7 @@ mod tests {
 
         // The routine's clock picks the activity: Lysa's well errand by day, the walk at dusk,
         // home after it and at work otherwise.
+        let content = mmorpg_greyhaven::greyhaven_vale::content();
         let lysa = content
             .npcs()
             .iter()

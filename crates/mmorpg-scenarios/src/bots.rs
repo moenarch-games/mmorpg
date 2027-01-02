@@ -20,7 +20,7 @@ use mmorpg_core::{
     ZoneCommand, ZoneId, ZoneSnapshot,
 };
 use mmorpg_game_server::{ZoneGameServerAdapter, build_zone_host, zone_match_id};
-use mmorpg_greyhaven::greyhaven_vale;
+use mmorpg_greyhaven::terrain_zone::TerrainZone;
 use mmorpg_protocol::{SnapshotDecoder, encode_acknowledged_command, encode_command};
 use serde::Deserialize;
 use serde_json::json;
@@ -1596,8 +1596,13 @@ impl Runner<'_> {
                 let [x, _, z] = visible(target)
                     .ok_or_else(|| format!("{target_name} not visible"))?
                     .position;
-                // The areas of the vale content that `build_zone_host` installs.
-                match greyhaven_vale::area_at(x, z).map(Area::name) {
+                // The areas of the content that `build_zone_host` installs; a zone without its own
+                // runs beside Greyhaven's.
+                let zone = TerrainZone::ALL
+                    .into_iter()
+                    .find(|zone| zone.id().get() == self.scenario.zone)
+                    .unwrap_or(TerrainZone::Greyhaven);
+                match zone.areas().area_at(x, z).map(Area::name) {
                     Some(name) if name == expected => Ok(format!("{target_name} in {name}")),
                     Some(name) => Err(format!("{target_name} in {name}")),
                     None => Err(format!("{target_name} in no named area")),

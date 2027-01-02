@@ -70,7 +70,7 @@ Selecting a roster entry updates preview, appearance, equipment, resume label an
 
 ## Continuation, not destination choice
 
-- **Enter World resumes the selected character at its saved location** through the existing zone-entry, character lease and restoration path. A first-time character uses the existing default spawn. The user cannot select a spawn location on this screen.
+- **Enter World resumes the selected character at its saved location** through the existing zone-entry, character lease and restoration path. A first-time character uses the existing default spawn. The user cannot select a spawn location on this screen. A character whose home is another start zone than the page hosts reads **Open Isendale** there and opens that zone's page (#2117, [BROWSER_CLIENT.md](BROWSER_CLIENT.md#where-the-local-world-starts)); the start itself is chosen once, at creation.
 - The panel's area label is **read-only**, derived from committed character/area data when available, and never falsely hardcoded as Greyhaven Outpost for a character saved elsewhere. If location cannot be shown reliably, use a neutral continuation label.
 - Preserve existing loading, disabled, error and online-development join behavior. The selection UI never writes authoritative location, introduces its own spawn selection or invents a second persistence model.
 - Keep browser demo world and per-character checkpoints, cross-tab exclusion, and restore behavior described in [SAVE_LOAD.md](SAVE_LOAD.md). Keep creation in [CHARACTER_CREATION.md](CHARACTER_CREATION.md).

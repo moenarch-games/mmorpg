@@ -28,12 +28,19 @@ function renderer(recordOwnBody: (length: number) => void): Renderer {
 const MODULE: GpuModule = {
   essentialBundlePaths: () => [],
   provideBundleFile: () => undefined,
+  sceneryTexturePaths: () => [],
+  provideBundleTexture: () => undefined,
+  provideUnitTexture: () => undefined,
   bundleFilesWanted: () => false,
   wantedBundleFiles: () => [],
   bundleFileUnavailable: () => undefined,
   readBundleFiles: () => [],
   carriesContent: () => true,
-  seedWorldData: () => undefined,
+  seedNature: () => undefined,
+  seedContentBase: () => undefined,
+  loadFightRules: () => undefined,
+  loadCollision: () => undefined,
+  loadContent: () => undefined,
   WorldRenderer: { start: () => Promise.reject(new Error("not started in tests")) },
 };
 

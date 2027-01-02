@@ -26,7 +26,7 @@ Resident evidence (#1646): `MMORPG_RESIDENT_SHOTS=<dir> cargo test -p mmorpg-cli
 
 ## Host World
 
-Build/install both native binaries together (`cargo build --locked -p mmorpg-client -p mmorpg-game-server`), then start `mmorpg-client` without `--class`. On the character screen, create or select a character and choose **Host World**. The game starts/reuses the sibling `mmorpg-zone-host`, waits for readiness and connects the owner through authenticated loopback WebTransport using its automatically generated certificate. The game-owned save is `<native configuration directory>/worlds/default/`: on Linux, `$XDG_CONFIG_HOME/mmorpg/worlds/default` or `~/.config/mmorpg/worlds/default`. `MMORPG_CONFIG_DIR` selects an isolated configuration directory and roster. Managed hosting serves Greyhaven (zone 1). The running host records its process ID in the save's `running.json`; if a host still holds the save but no longer answers (for example a hung older build), Host World names that process and asks you to stop it instead of starting a second writer (#1050).
+Build/install both native binaries together (`cargo build --locked -p mmorpg-client -p mmorpg-game-server`), then start `mmorpg-client` without `--class`. On the character screen, create or select a character and choose **Host World**. The game starts/reuses the sibling `mmorpg-zone-host`, waits for readiness and connects the owner through authenticated loopback WebTransport using its automatically generated certificate. The game-owned save is `<native configuration directory>/worlds/default/`: on Linux, `$XDG_CONFIG_HOME/mmorpg/worlds/default` or `~/.config/mmorpg/worlds/default`. `MMORPG_CONFIG_DIR` selects an isolated configuration directory and roster. Managed hosting serves Greyhaven (zone 1) unless the client was started with `--start isendale` (#2117): Host World then hosts Isendale (zone 2) with its own save at `worlds/isendale/`, which leaves the Greyhaven save alone and cannot be shared by invitation. The running host records its process ID in the save's `running.json`; if a host still holds the save but no longer answers (for example a hung older build), Host World names that process and asks you to stop it instead of starting a second writer (#1050).
 
 The host registers through moenarch.com's existing lobby service once ready. **Copy invitation** appears only after successful registration, on character selection or in the Escape game menu. Sharing errors hide the invitation and offer **Retry sharing**. Local owner play continues if registration/signaling is unavailable. Invitations use the deployed [native landing page](https://moenarch.com/native.html); that page supplies instructions and public lobby metadata, not browser gameplay or proof that a host is healthy.
 
@@ -209,7 +209,7 @@ Units use the browser's current class/sex looks, headwear variants, creature fam
 
 In ordinary solo combat against one Timber Wolf, the first standing Warden sword strike and aimed Heroic Strike can show local contact before the host's reply. The UI shows estimated target health and Rage until it reconciles. Shared combat keeps confirmed feedback, and every hit, death and progression result comes from the host.
 
-The default endpoint is `https://127.0.0.1:4433/game/matches/zone-1`. For another configured zone:
+The default endpoint is `https://127.0.0.1:4433/game/matches/zone-1`; `--start isendale` makes it `…/zone-2`. For another configured zone:
 
 ```sh
 cargo run --locked -p mmorpg-client -- \
@@ -223,7 +223,7 @@ For publicly trusted server certificates, omit `--certificate`; system certifica
 
 F2 shows the load graph: per tier (T0 picker to T4 rest) every planned node coloured by state, the tier's totals, the loads still pending, unplanned loads the plan should have predicted, what held up the first world frame and a timeline of the longest loads. `MMORPG_LOAD_OVERLAY=1` opens it from the start. Shift+F2 writes the JSON export to `MMORPG_LOAD_REPORT` (default `load-graph.json` in the working directory); with the variable set, the first world frame writes it too. The native client reports `prepare_zone`'s steps, each bundle file's first read, the pipeline warm-up and the first frame's upload ([ADR 0024](adr/0024-load-graph.md)).
 
-From the moment the selection stage shows, the client builds the zone's scenery, static world and nature and ground libraries off the window thread (#1811). Once Enter World names the look and the zone's first projection arrives, it composes the first view. A player who waits on the stage therefore enters with the zone already built. `MMORPG_LOAD_CAPTURE=<dir>` saves the window with the overlay and the export as `native-picker` (after `MMORPG_LOAD_CAPTURE_PICKER_FRAMES` stage frames, default 240) and `native-entered` (240 world frames in). With `MMORPG_LOAD_CAPTURE_ENTER=1` it also presses Enter World for the selected character right after the picker capture. These are the before/after runs of ADR 0024's step 2.
+From the moment the selection stage shows, the client builds the zone's scenery, static world and nature and ground libraries off the window thread (#1811). Once Enter World names the look and the zone's first projection arrives, it composes the first view. A player who waits on the stage therefore enters with the zone already built. `MMORPG_LOAD_CAPTURE=<dir>` saves the window with the overlay and the export as `native-picker` (after `MMORPG_LOAD_CAPTURE_PICKER_FRAMES` stage frames, default 240) and `native-entered` (240 world frames in). With `MMORPG_LOAD_CAPTURE_ENTER=1` it also presses Enter World for the selected character right after the picker capture, and with `MMORPG_LOAD_CAPTURE_ENTER=host` Host World. These are the before/after runs of ADR 0024's step 2.
 
 
 ### Persistent pipeline cache (#1837)
@@ -314,7 +314,7 @@ Native world selection queries the last drawn model parts and the uploaded terra
 | --- | --- | --- | --- | --- |
 | Open host | default | anonymous sessions | none: no control-plane lease | optional bundle and baselines (`MMORPG_RECOVERY_DIR`) |
 | Development/LAN characters | `MMORPG_CHARACTER_DIR` | [file records, unauthenticated claims](#durable-development-characters) | a process-held directory lock; no control-plane lease | bundle and baselines, by default at `<character-directory>/zone-recovery` |
-| Host World | `--local-world SAVE_DIRECTORY` (started by the client) | the save's character directory | the save's `world.lock` | the save's bundle and baselines ([Host World](#host-world)) |
+| Host World | `--local-world SAVE_DIRECTORY [--start ZONE_NAME]` (started by the client) | the save's character directory | the save's `world.lock` | the save's bundle and baselines ([Host World](#host-world)) |
 | Crash-durable persistence | `MMORPG_PERSISTENCE_MODE` (`postgres` build) | PostgreSQL | zone grants from the PostgreSQL directory | journal and S3 checkpoints ([below](#postgresql-journals-and-s3-checkpoints)); hands characters to peer zones when `MMORPG_TRANSFER_LINK` is set |
 | Trusted-LAN handoff | `MMORPG_HANDOFF_DATABASE_URL` (`postgres` build) | PostgreSQL, shared by the hosts | zone grants from the shared PostgreSQL directory | journal in the shared PostgreSQL, checkpoints in `MMORPG_CHECKPOINT_DIR` ([below](#trusted-lan-handoff-hosts-145)) |
 
@@ -511,7 +511,7 @@ The route service is `mmorpg-zone-host --route-service` (`postgres` build):
 | `MMORPG_ROUTES_DATABASE_URL` | A login holding only `mmorpg_zone_routes` (read-only: grants, placements, routes, registrations, committed characters, account rosters) | required |
 | `MMORPG_ROUTES_PORT`, `MMORPG_BIND_IP` | Where it serves HTTPS | 8443, loopback |
 | `MMORPG_CERT_PEM`, `MMORPG_KEY_PEM` | Its TLS certificate and key | `cert.pem`, `key.pem` |
-| `MMORPG_START_ZONE` | Where a character never saved starts | 1 |
+| `MMORPG_START_ZONE` | Where a character never saved starts: 1 Greyhaven, 2 Isendale. A zone host of the fleet must serve that zone (`MMORPG_ZONE_IDS=1,2` on one host, or `2` on another); it creates the character with that zone's content at its spawn. Existing characters stay where they were saved | 1 |
 | `MMORPG_OIDC_ISSUER`, `MMORPG_OIDC_AUDIENCE`, `MMORPG_OIDC_JWKS_URI` | As on [account hosts](#account-hosts): only signed-in accounts get routes, for their own characters | unset: a trusted-LAN fleet, beyond loopback only with `MMORPG_ALLOW_UNAUTHENTICATED_CLAIMS=1` |
 
 `POST /v1/route` with `{"character": "ID"}` (or `null` for the starting zone) and, on an account world, `Authorization: Bearer <ID token>` answers `{"zone", "url", "epoch", "host", "valid_until_ms"}` or `{"error", "retry", "message"}`.
@@ -577,7 +577,7 @@ edges on medium and high, backlit leaves (`Translucency`) on high (trees and bus
 on grass it cost 2–3 ms in the Wolfrun ruins), and back faces keeping
 the authored normal (`BackFaceNormals::Keep`) on leaf cards whose normals are bent. The
 viewport's wind follows `foliage::wind_at` on the zone clock (freshest at 15:00, near calm
-before dawn; Greyhaven has no weather yet). Greyhaven's colour grade
+before dawn) and the weather (below). Greyhaven's colour grade
 (`mmorpg_presentation::grading`, emerald by day, amber through dusk, cool at night, warmer (and by
 day darker) in the Wolfrun ruins' precinct, none in caves and buildings) is set on the
 viewport every frame with Bevy's deband dither. A tree, rock or kit level cross-fading into
@@ -630,6 +630,25 @@ in the native client; it is never a setting. `outpost_frame_time` takes
 `MMORPG_PROFILE_LOOKS=default,base,painterly,...` to time and shoot each view under each look in
 one process, reading the files at run time so they can be tuned between runs
 (`docs/reviews/art-direction/`).
+
+**Weather (#1306).** `mmorpg_presentation::weather` reads Greyhaven's weather from the zone's
+clock and the timetable in `content/greyhaven/weather.json` (six repeating days; a zone hour is
+five minutes), so every client shows the same weather without the server knowing of it. It
+changes the distance fog, the exposure, the moon, the foliage's wind and the grade, closes the
+sky with render-engine's cloud shadows under a grey dome (`FrameRenderer::push_dome`), and drives
+the shared `weather-effects` kit (`kit-effects`; pinned in `assets/kits/weather-effects.pin.json`) round the camera
+(`weather::Fall`): rain that splashes along the drawn ground, fog wisps, blown leaves and, in a
+storm, one stroke of lightning in sixteen seconds that flares at most twice. Reduced motion keeps
+the sky, stepped by the hour, and drops what falls and the lightning. Every preset draws the
+weather; `cosmetic_particles` thins it. Snow, hail and dust are in the kit, but Greyhaven's
+timetable has none. The kit's particles know no roof: nothing falls while the viewer is
+indoors, and seen from outside it falls through eaves. Wet ground, rings on water and sound are
+not there. A review pose may name a `weather` and the `clock` of its lightning
+(`review_pose_shots`, [pictures](reviews/weather/native.jpg)); in the browser
+`__valeDebug.setWeather("rain.heavy")` does the same on WebGL 2 and WebGPU. At the Outpost hub on
+an RTX 3060 Ti (1920×1080, high) the median GPU frame is 10.0 ms clear, 11.5 in heavy rain, 12.0
+in fog, 12.5 with blown leaves and 13.1 in a storm (`outpost_frame_time` with `weather=<name>` in
+a view; the desktop and a headless browser shared the GPU).
 
 **Ambient life (#1698).** `mmorpg_presentation::ambient_life` derives sites from the placed
 woods (40 m cells: dust and fireflies where at least eight trees stand, leaves under four

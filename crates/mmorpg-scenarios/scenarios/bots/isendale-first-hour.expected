@@ -1,0 +1,754 @@
+scenario isendale-first-hour zone=2 bots=1 ticks=7920 grace=120
+t=0 settler join -> joined player=1 epoch=1
+t=1 settler p1 e1 ack0 (-16550,90,32250) sees[]
+t=1 settler choose_class -> applied seq=1 epoch=1 class=warden sex=female
+t=2 settler p1 e1 ack1 (-16550,90,32250) sees[] rage0/100
+t=6 settler move -> applied seq=2 epoch=1 forward=1 strafe=0 facing=25207
+t=7 settler p1 e1 ack2 (-16549,90,32249) sees[] rage0/100
+t=10 expect settler area settler ok settler in Tarnwick
+t=10 expect settler progression ok level=1 xp=0/100
+t=10 settler p1 e1 ack2 (-16538,90,32237) sees[] rage0/100
+t=20 expect settler marker npc:2001 ok npc=2001 marker=available
+t=20 settler p1 e1 ack2 (-16470,90,32160) sees[] rage0/100
+t=60 settler p1 e1 ack2 (-16192,90,31845) sees[] rage0/100
+t=120 settler p1 e1 ack2 (-15774,92,31374) sees[] rage0/100
+t=180 settler p1 e1 ack2 (-15356,104,30902) sees[] rage0/100
+t=190 settler move -> applied seq=3 epoch=1 forward=0 strafe=0 facing=25207
+t=191 settler p1 e1 ack3 (-15281,107,30818) sees[] rage0/100
+t=192 settler accept_quest -> applied seq=4 epoch=1 npc=2001 quest=2001
+t=193 expect settler quest 2001 ok quest=2001 active progress=[0, 0, 0]
+t=193 settler p1 e1 ack4 (-15276,107,30812) sees[] rage0/100
+t=194 settler move -> applied seq=5 epoch=1 forward=1 strafe=0 facing=16384
+t=195 settler p1 e1 ack5 (-15274,107,30812) sees[] rage0/100
+t=240 settler p1 e1 ack5 (-14819,108,30812) sees[] rage0/100
+t=300 settler p1 e1 ack5 (-14189,111,30812) sees[] rage0/100
+t=360 settler p1 e1 ack5 (-13559,113,30812) sees[] rage0/100
+t=420 settler p1 e1 ack5 (-12929,114,30813) sees[] rage0/100
+t=480 settler p1 e1 ack5 (-12299,114,30813) sees[] rage0/100
+t=540 settler p1 e1 ack5 (-11670,115,30813) sees[] rage0/100
+t=577 expect settler event quest_progress within t=500..=580 ok events[quest:2001:0=1]
+t=577 settler p1 e1 ack5 (-11281,101,30813) sees[] rage0/100 events[quest:2001:0=1]
+t=579 settler move -> applied seq=6 epoch=1 forward=0 strafe=0 facing=16384
+t=580 settler p1 e1 ack6 (-11252,100,30813) sees[] rage0/100
+t=581 settler complete_quest -> applied seq=7 epoch=1 npc=2002 quest=2001 choice=0
+t=582 settler p1 e1 ack7 (-11244,99,30813) sees[] rage0/100 events[quest_done:2001]
+t=583 expect settler quest 2001 ok quest=2001 completed
+t=583 settler p1 e1 ack7 (-11244,99,30813) sees[] rage0/100
+t=583 settler accept_quest -> applied seq=8 epoch=1 npc=2002 quest=2002
+t=584 settler p1 e1 ack8 (-11244,99,30813) sees[] rage0/100
+t=585 settler swing -> applied seq=9 epoch=1 entity=creature:20002 facing=8320 stepping_in
+t=586 settler p1 e1 ack9 (-11243,99,30814) sees[] rage0/100
+t=600 settler p1 e1 ack9 (-11150,97,30904) sees[] rage0/100
+t=605 settler swing -> applied seq=10 epoch=1 entity=creature:20002 facing=8321 stepping_in
+t=606 settler p1 e1 ack10 (-11105,95,30948) sees[] rage0/100
+t=625 settler swing -> applied seq=11 epoch=1 entity=creature:20002 facing=8320 stepping_in
+t=626 settler p1 e1 ack11 (-10955,86,31095) sees[] rage0/100
+t=645 settler swing -> applied seq=12 epoch=1 entity=creature:20002 facing=8319 stepping_in
+t=646 settler p1 e1 ack12 (-10805,76,31241) sees[] rage0/100
+t=660 settler p1 e1 ack12 (-10699,74,31344) sees[] rage0/100
+t=665 settler swing -> applied seq=13 epoch=1 entity=creature:20002 facing=8321 stepping_in
+t=666 settler p1 e1 ack13 (-10654,74,31388) sees[] rage0/100
+t=685 settler swing -> applied seq=14 epoch=1 entity=creature:20002 facing=8320 stepping_in
+t=686 settler p1 e1 ack14 (-10504,72,31535) sees[] rage0/100
+t=705 settler swing -> applied seq=15 epoch=1 entity=creature:20002 facing=8318 stepping_in
+t=706 settler p1 e1 ack15 (-10354,72,31681) sees[] rage0/100
+t=720 settler p1 e1 ack15 (-10248,73,31784) sees[] rage0/100
+t=725 settler swing -> applied seq=16 epoch=1 entity=creature:20002 facing=8321 stepping_in
+t=726 settler p1 e1 ack16 (-10203,75,31828) sees[] rage0/100
+t=745 settler swing -> applied seq=17 epoch=1 entity=creature:20002 facing=8310 stepping_in
+t=746 settler p1 e1 ack17 (-10053,85,31974) sees[] rage0/100
+t=765 settler swing -> applied seq=18 epoch=1 entity=creature:20002 facing=8307 stepping_in
+t=766 settler p1 e1 ack18 (-9903,94,32120) sees[] rage0/100
+t=780 settler p1 e1 ack18 (-9797,100,32222) sees[] rage0/100
+t=785 settler swing -> applied seq=19 epoch=1 entity=creature:20002 facing=8309 stepping_in
+t=786 settler p1 e1 ack19 (-9752,103,32266) sees[] rage0/100
+t=805 settler swing -> applied seq=20 epoch=1 entity=creature:20002 facing=8303 stepping_in
+t=806 settler p1 e1 ack20 (-9602,111,32412) sees[] rage0/100
+t=820 settler step_in -> applied seq=21 epoch=1 entity=creature:20002 facing=7750 stepping_in
+t=821 settler p1 e1 ack21 (-9490,115,32523) sees[] rage0/100
+t=825 settler swing -> applied seq=22 epoch=1 entity=creature:20002 facing=7559 stepping_in
+t=826 settler p1 e1 ack22 (-9455,116,32561) sees[] rage0/100
+t=840 settler p1 e1 ack22 (-9357,120,32671) sees[] rage0/100
+t=845 settler swing -> applied seq=23 epoch=1 entity=creature:20002 facing=7389 stepping_in
+t=846 settler p1 e1 ack23 (-9316,122,32719) sees[] rage0/100
+t=865 settler swing -> applied seq=24 epoch=1 entity=creature:20002 facing=7394 stepping_in
+t=866 settler p1 e1 ack24 (-9179,126,32878) sees[] rage0/100
+t=885 settler step_in -> applied seq=25 epoch=1 entity=creature:20002 facing=17447 stepping_in
+t=885 settler swing -> applied seq=26 epoch=1 entity=creature:20002 facing=17447 stepping_in
+t=886 settler p1 e1 ack26 (-9039,128,33028) sees[] rage0/100
+t=886 settler step_in -> applied seq=27 epoch=1 entity=creature:20002 facing=17447 stopped
+t=887 settler p1 e1 ack27 (-9031,128,33027) sees[] rage0/100
+t=900 settler p1 e1 ack27 (-9023,128,33027) sees[] rage0/100
+t=905 settler swing -> applied seq=28 epoch=1 entity=creature:20002 facing=6028 pitch=-4350 release seq=29 epoch=1
+t=906 settler p1 e1 ack29 (-9023,128,33027) sees[] rage0/100
+t=920 settler p1 e1 ack29 (-8985,129,33086) sees[] in_combat rage6/100 events[dealt:creature:20002:3,contact:settler>creature:20002:torso]
+t=922 settler p1 e1 ack29 (-8981,129,33090) sees[] in_combat rage6/100 events[bite:creature:20002:0+25]
+t=925 settler swing -> applied seq=30 epoch=1 entity=creature:20002 facing=5861 pitch=-8962 release seq=31 epoch=1
+t=926 settler p1 e1 ack31 (-8978,129,33095) sees[] in_combat rage6/100
+t=945 settler swing -> applied seq=32 epoch=1 entity=creature:20002 facing=5861 pitch=-8962 release seq=33 epoch=1
+t=946 settler p1 e1 ack33 (-8978,129,33095) sees[] in_combat rage6/100
+t=947 settler p1 e1 ack33 (-8978,129,33095) sees[] hp48/50 in_combat rage6/100 events[taken:creature:20002:2]
+t=948 settler p1 e1 ack33 (-8978,129,33095) sees[] hp48/50 in_combat rage12/100 events[dealt:creature:20002:6,contact:settler>creature:20002:torso]
+t=960 settler p1 e1 ack33 (-8978,129,33095) sees[] hp48/50 in_combat rage12/100
+t=965 settler swing -> applied seq=34 epoch=1 entity=creature:20002 facing=5861 pitch=-8962 release seq=35 epoch=1
+t=966 settler p1 e1 ack35 (-8978,129,33095) sees[] hp48/50 in_combat rage12/100
+t=985 settler swing -> applied seq=36 epoch=1 entity=creature:20002 facing=5861 pitch=-8962 release seq=37 epoch=1
+t=986 settler p1 e1 ack37 (-8978,129,33095) sees[] hp48/50 in_combat rage12/100
+t=991 settler p1 e1 ack37 (-8978,129,33095) sees[] hp48/50 in_combat rage12/100 events[bite:creature:20004:0+25]
+t=999 settler p1 e1 ack37 (-8978,129,33095) sees[] hp48/50 in_combat rage22/100 events[dealt:creature:20004:6,contact:settler>creature:20004:torso]
+t=1000 settler p1 e1 ack37 (-8978,129,33095) sees[] hp48/50 in_combat rage32/100 events[dealt:creature:20002:4,contact:settler>creature:20002:torso]
+t=1005 settler swing -> applied seq=38 epoch=1 entity=creature:20002 facing=5861 pitch=-8962 release seq=39 epoch=1
+t=1006 settler p1 e1 ack39 (-8978,129,33095) sees[] hp48/50 in_combat rage32/100
+t=1018 settler p1 e1 ack39 (-8978,129,33095) sees[] hp48/50 in_combat rage32/100 events[bite:creature:20002:1+30]
+t=1020 settler p1 e1 ack39 (-8978,129,33095) sees[] hp48/50 in_combat rage32/100
+t=1025 settler swing -> applied seq=40 epoch=1 entity=creature:20002 facing=5861 pitch=-8962 release seq=41 epoch=1
+t=1026 settler p1 e1 ack41 (-8978,129,33095) sees[] hp48/50 in_combat rage32/100
+t=1045 settler swing -> applied seq=42 epoch=1 entity=creature:20002 facing=5861 pitch=-8962 release seq=43 epoch=1
+t=1046 settler p1 e1 ack43 (-8978,129,33095) sees[] hp48/50 in_combat rage32/100
+t=1048 settler p1 e1 ack43 (-8978,129,33095) sees[] hp44/50 in_combat rage32/100 events[taken:creature:20002:4]
+t=1065 settler swing -> applied seq=44 epoch=1 entity=creature:20002 facing=5861 pitch=-8962 release seq=45 epoch=1
+t=1066 settler p1 e1 ack45 (-8978,129,33095) sees[] hp44/50 in_combat rage32/100
+t=1080 settler p1 e1 ack45 (-8978,129,33095) sees[] hp44/50 in_combat rage32/100
+t=1085 settler swing -> applied seq=46 epoch=1 entity=creature:20002 facing=5861 pitch=-8962 release seq=47 epoch=1
+t=1086 settler p1 e1 ack47 (-8978,129,33095) sees[] hp44/50 in_combat rage32/100
+t=1087 settler p1 e1 ack47 (-8978,129,33095) sees[] hp44/50 in_combat rage32/100 events[bite:creature:20004:1+30]
+t=1099 settler p1 e1 ack47 (-8978,129,33095) sees[] hp44/50 in_combat rage44/100 events[dealt:creature:20004:5,contact:settler>creature:20004:torso,dealt:creature:20002:5,contact:settler>creature:20002:leg]
+t=1105 settler swing -> applied seq=48 epoch=1 entity=creature:20002 facing=5861 pitch=-8962 release seq=49 epoch=1
+t=1106 settler p1 e1 ack49 (-8978,129,33095) sees[] hp44/50 in_combat rage44/100
+t=1114 settler p1 e1 ack49 (-8978,129,33095) sees[] hp44/50 in_combat rage44/100 events[bite:creature:20002:0+25]
+t=1117 settler p1 e1 ack49 (-8978,129,33095) sees[] hp41/50 in_combat rage44/100 events[taken:creature:20004:3]
+t=1125 settler swing -> applied seq=50 epoch=1 entity=creature:20002 facing=5861 pitch=-8962 release seq=51 epoch=1
+t=1126 settler p1 e1 ack51 (-8978,129,33095) sees[] hp41/50 in_combat rage44/100
+t=1127 settler p1 e1 ack51 (-8978,129,33095) sees[] hp41/50 in_combat rage50/100 events[dealt:creature:20002:4,contact:settler>creature:20002:torso]
+t=1128 settler p1 e1 ack51 (-8978,129,33095) sees[] hp41/50 in_combat rage56/100 events[dealt:creature:20004:4,contact:settler>creature:20004:torso]
+t=1139 settler p1 e1 ack51 (-8978,129,33095) sees[] hp39/50 in_combat rage56/100 events[taken:creature:20002:2]
+t=1140 settler p1 e1 ack51 (-8978,129,33095) sees[] hp39/50 in_combat rage56/100
+t=1145 settler swing -> applied seq=52 epoch=1 entity=creature:20002 facing=5861 pitch=-8962 release seq=53 epoch=1
+t=1146 settler p1 e1 ack53 (-8978,129,33095) sees[] hp39/50 in_combat rage56/100
+t=1165 settler swing -> applied seq=54 epoch=1 entity=creature:20002 facing=5861 pitch=-8962 release seq=55 epoch=1
+t=1166 settler p1 e1 ack55 (-8978,129,33095) sees[] hp39/50 in_combat rage56/100
+t=1179 settler p1 e1 ack55 (-8978,129,33095) sees[] hp39/50 in_combat rage66/100 events[dealt:creature:20004:8,contact:settler>creature:20004:torso]
+t=1180 settler p1 e1 ack55 (-8978,129,33095) sees[] hp39/50 in_combat rage76/100 events[dealt:creature:20002:9,contact:settler>creature:20002:torso]
+t=1185 settler swing -> applied seq=56 epoch=1 entity=creature:20002 facing=5861 pitch=-8962 release seq=57 epoch=1
+t=1186 settler p1 e1 ack57 (-8978,129,33095) sees[] hp39/50 in_combat rage76/100
+t=1197 settler p1 e1 ack57 (-8978,129,33095) sees[] hp39/50 in_combat rage76/100 events[bite:creature:20004:1+30]
+t=1200 settler p1 e1 ack57 (-8978,129,33095) sees[] hp39/50 in_combat rage76/100
+t=1205 settler swing -> applied seq=58 epoch=1 entity=creature:20002 facing=5861 pitch=-8962 release seq=59 epoch=1
+t=1206 settler p1 e1 ack59 (-8978,129,33095) sees[] hp39/50 in_combat rage76/100
+t=1210 settler p1 e1 ack59 (-8978,129,33095) sees[] hp39/50 in_combat rage76/100 events[bite:creature:20002:0+25]
+t=1225 settler swing -> applied seq=60 epoch=1 entity=creature:20002 facing=5861 pitch=-8962 release seq=61 epoch=1
+t=1226 settler p1 e1 ack61 (-8978,129,33095) sees[] hp39/50 in_combat rage76/100
+t=1227 settler p1 e1 ack61 (-8978,129,33095) sees[] hp38/50 in_combat rage76/100 events[taken:creature:20004:1]
+t=1235 settler p1 e1 ack61 (-8978,129,33095) sees[] hp35/50 in_combat rage76/100 events[taken:creature:20002:3]
+t=1245 settler swing -> applied seq=62 epoch=1 entity=creature:20002 facing=5861 pitch=-8962 release seq=63 epoch=1
+t=1246 settler p1 e1 ack63 (-8978,129,33095) sees[] hp35/50 in_combat rage76/100
+t=1260 settler p1 e1 ack63 (-8978,129,33095) sees[] hp35/50 in_combat rage76/100
+t=1265 settler swing -> applied seq=64 epoch=1 entity=creature:20002 facing=5861 pitch=-8962 release seq=65 epoch=1
+t=1266 settler p1 e1 ack65 (-8978,129,33095) sees[] hp35/50 in_combat rage76/100
+t=1270 settler swing -> applied seq=66 epoch=1 entity=creature:20004 facing=3356 pitch=-8060 release seq=67 epoch=1
+t=1271 settler p1 e1 ack67 (-8978,129,33095) sees[] hp35/50 in_combat rage76/100
+t=1279 settler p1 e1 ack67 (-8978,129,33095) sees[] hp35/50 in_combat rage88/100 events[dealt:creature:20004:6,contact:settler>creature:20004:torso,dealt:creature:20002:2,died:creature:20002,quest:2002:0=1,contact:settler>creature:20002:leg]
+t=1290 settler swing -> applied seq=68 epoch=1 entity=creature:20004 facing=3305 pitch=-8931 release seq=69 epoch=1
+t=1291 settler p1 e1 ack69 (-8974,129,33106) sees[] hp35/50 in_combat rage88/100
+t=1293 settler p1 e1 ack69 (-8974,129,33106) sees[] hp35/50 in_combat rage88/100 events[bite:creature:20004:0+25]
+t=1307 settler p1 e1 ack69 (-8974,129,33106) sees[] hp50/65 in_combat rage94/100 events[dealt:creature:20004:4,died:creature:20004,quest:2002:0=2,contact:settler>creature:20004:torso]
+t=1319 settler swing -> applied seq=70 epoch=1 entity=creature:20001 facing=24168 stepping_in
+t=1320 settler p1 e1 ack70 (-8973,129,33107) sees[] hp50/65 in_combat rage94/100
+t=1339 settler swing -> applied seq=71 epoch=1 entity=creature:20001 facing=24106 stepping_in
+t=1340 settler p1 e1 ack71 (-8836,127,32976) sees[] hp50/65 in_combat rage94/100
+t=1359 settler swing -> applied seq=72 epoch=1 entity=creature:20001 facing=24400 stepping_in
+t=1360 settler p1 e1 ack72 (-8676,125,32850) sees[] hp50/65 in_combat rage94/100
+t=1375 settler step_in -> applied seq=73 epoch=1 entity=creature:20001 facing=24962 stepping_in
+t=1376 settler p1 e1 ack73 (-8550,122,32752) sees[] hp50/65 in_combat rage94/100
+t=1379 settler swing -> applied seq=74 epoch=1 entity=creature:20001 facing=25038 stepping_in
+t=1380 settler p1 e1 ack74 (-8521,121,32723) sees[] hp50/65 in_combat rage94/100
+t=1391 settler step_in -> applied seq=75 epoch=1 entity=creature:20001 facing=36362 stepping_in
+t=1392 settler p1 e1 ack75 (-8446,118,32629) sees[] hp50/65 in_combat rage94/100
+t=1392 settler step_in -> applied seq=76 epoch=1 entity=creature:20001 facing=36362 stopped
+t=1393 settler p1 e1 ack76 (-8449,118,32621) sees[] hp50/65 in_combat rage94/100
+t=1399 settler swing -> applied seq=77 epoch=1 entity=creature:20001 facing=23646 pitch=-4510 release seq=78 epoch=1
+t=1400 settler p1 e1 ack78 (-8451,118,32614) sees[] hp50/65 in_combat rage94/100
+t=1414 settler p1 e1 ack78 (-8397,117,32569) sees[] hp50/65 in_combat rage100/100 events[dealt:creature:20001:4,contact:settler>creature:20001:torso]
+t=1416 settler p1 e1 ack78 (-8393,117,32565) sees[] hp50/65 in_combat rage100/100 events[bite:creature:20001:0+25]
+t=1419 settler swing -> applied seq=79 epoch=1 entity=creature:20001 facing=23570 pitch=-8852 release seq=80 epoch=1
+t=1420 settler p1 e1 ack80 (-8388,116,32561) sees[] hp50/65 in_combat rage100/100
+t=1439 settler swing -> applied seq=81 epoch=1 entity=creature:20001 facing=23548 pitch=-8963 release seq=82 epoch=1
+t=1440 settler p1 e1 ack82 (-8387,116,32560) sees[] hp50/65 in_combat rage100/100
+t=1441 settler p1 e1 ack82 (-8387,116,32560) sees[] hp48/65 in_combat rage100/100 events[taken:creature:20001:2]
+t=1442 settler p1 e1 ack82 (-8387,116,32560) sees[] hp48/65 in_combat rage100/100 events[dealt:creature:20001:6,contact:settler>creature:20001:torso]
+t=1459 settler swing -> applied seq=83 epoch=1 entity=creature:20001 facing=23548 pitch=-8963 release seq=84 epoch=1
+t=1460 settler p1 e1 ack84 (-8387,116,32560) sees[] hp48/65 in_combat rage100/100
+t=1479 settler swing -> applied seq=85 epoch=1 entity=creature:20001 facing=23548 pitch=-8963 release seq=86 epoch=1
+t=1480 settler p1 e1 ack86 (-8387,116,32560) sees[] hp48/65 in_combat rage100/100
+t=1493 settler p1 e1 ack86 (-8387,116,32560) sees[] hp48/65 in_combat rage100/100 events[dealt:creature:20001:6,contact:settler>creature:20001:torso]
+t=1499 settler swing -> applied seq=87 epoch=1 entity=creature:20001 facing=23548 pitch=-8963 release seq=88 epoch=1
+t=1500 settler p1 e1 ack88 (-8387,116,32560) sees[] hp48/65 in_combat rage100/100
+t=1512 settler p1 e1 ack88 (-8387,116,32560) sees[] hp48/65 in_combat rage100/100 events[bite:creature:20001:0+25]
+t=1519 settler swing -> applied seq=89 epoch=1 entity=creature:20001 facing=23548 pitch=-8963 release seq=90 epoch=1
+t=1520 settler p1 e1 ack90 (-8387,116,32560) sees[] hp48/65 in_combat rage100/100
+t=1537 settler p1 e1 ack90 (-8387,116,32560) sees[] hp46/65 in_combat rage100/100 events[taken:creature:20001:2]
+t=1539 settler swing -> applied seq=91 epoch=1 entity=creature:20001 facing=23548 pitch=-8963 release seq=92 epoch=1
+t=1540 settler p1 e1 ack92 (-8387,116,32560) sees[] hp46/65 in_combat rage100/100
+t=1559 settler swing -> applied seq=93 epoch=1 entity=creature:20001 facing=23548 pitch=-8963 release seq=94 epoch=1
+t=1560 settler p1 e1 ack94 (-8387,116,32560) sees[] hp46/65 in_combat rage100/100
+t=1579 settler swing -> applied seq=95 epoch=1 entity=creature:20001 facing=23548 pitch=-8963 release seq=96 epoch=1
+t=1580 settler p1 e1 ack96 (-8387,116,32560) sees[] hp46/65 in_combat rage100/100
+t=1593 settler p1 e1 ack96 (-8387,116,32560) sees[] hp46/65 in_combat rage100/100 events[dealt:creature:20001:4,contact:settler>creature:20001:leg]
+t=1599 settler swing -> applied seq=97 epoch=1 entity=creature:20001 facing=23548 pitch=-8963 release seq=98 epoch=1
+t=1600 settler p1 e1 ack98 (-8387,116,32560) sees[] hp46/65 in_combat rage100/100
+t=1608 settler p1 e1 ack98 (-8387,116,32560) sees[] hp46/65 in_combat rage100/100 events[bite:creature:20001:0+25]
+t=1619 settler swing -> applied seq=99 epoch=1 entity=creature:20001 facing=23548 pitch=-8963 release seq=100 epoch=1
+t=1620 settler p1 e1 ack100 (-8387,116,32560) sees[] hp46/65 in_combat rage100/100
+t=1621 settler p1 e1 ack100 (-8387,116,32560) sees[] hp46/65 in_combat rage100/100 events[dealt:creature:20001:4,contact:settler>creature:20001:torso]
+t=1633 settler p1 e1 ack100 (-8387,116,32560) sees[] hp44/65 in_combat rage100/100 events[taken:creature:20001:2]
+t=1639 settler swing -> applied seq=101 epoch=1 entity=creature:20001 facing=23548 pitch=-8963 release seq=102 epoch=1
+t=1640 settler p1 e1 ack102 (-8387,116,32560) sees[] hp44/65 in_combat rage100/100
+t=1659 settler swing -> applied seq=103 epoch=1 entity=creature:20001 facing=23548 pitch=-8963 release seq=104 epoch=1
+t=1660 settler p1 e1 ack104 (-8387,116,32560) sees[] hp44/65 in_combat rage100/100
+t=1673 settler p1 e1 ack104 (-8387,116,32560) sees[] hp44/65 in_combat rage100/100 events[dealt:creature:20001:9,died:creature:20001,quest:2002:0=3,contact:settler>creature:20001:torso]
+t=1680 settler p1 e1 ack104 (-8376,116,32551) sees[] hp44/65 in_combat rage100/100
+t=1681 expect settler quest 2002 ok quest=2002 active progress=[3, 0, 0]
+t=1681 settler p1 e1 ack104 (-8376,116,32551) sees[] hp44/65 in_combat rage100/100
+t=1682 settler move -> applied seq=105 epoch=1 forward=1 strafe=0 facing=42034
+t=1683 settler p1 e1 ack105 (-8377,116,32550) sees[] hp44/65 in_combat rage100/100
+t=1740 settler p1 e1 ack105 (-8603,109,32358) sees[] hp44/65 in_combat rage100/100
+t=1800 settler p1 e1 ack105 (-8648,98,32070) sees[] hp44/65 in_combat rage100/100
+t=1860 settler p1 e1 ack105 (-9125,60,31683) sees[] hp44/65 in_combat rage100/100
+t=1920 settler p1 e1 ack105 (-9613,12,31285) sees[] hp44/65 in_combat rage100/100
+t=1973 settler p1 e1 ack105 (-10044,32,30936) sees[] hp44/65 rage100/100
+t=1980 settler p1 e1 ack105 (-10101,38,30889) sees[] hp44/65 rage100/100
+t=2029 settler complete_quest -> applied seq=106 epoch=1 npc=2002 quest=2002 choice=0
+t=2030 expect settler event error:weapon_drawn ok events[error:weapon_drawn]
+t=2030 settler p1 e1 ack106 (-10506,74,30560) sees[] hp44/65 rage100/100 events[error:weapon_drawn]
+t=2030 settler move -> applied seq=107 epoch=1 forward=0 strafe=0 facing=49152
+t=2031 settler p1 e1 ack107 (-10512,75,30555) sees[] hp44/65 rage100/100
+t=2031 settler sheathe -> applied seq=108 epoch=1
+t=2032 settler p1 e1 ack108 (-10516,75,30552) sees[] hp44/65 rage100/100
+t=2033 settler complete_quest -> applied seq=109 epoch=1 npc=2002 quest=2002 choice=0
+t=2034 settler p1 e1 ack109 (-10518,75,30550) sees[] hp44/65 rage100/100 events[quest_done:2002]
+t=2035 expect settler quest 2002 ok quest=2002 completed
+t=2035 settler p1 e1 ack109 (-10518,75,30550) sees[] hp44/65 rage100/100
+t=2035 settler accept_quest -> applied seq=110 epoch=1 npc=2002 quest=2003
+t=2036 settler p1 e1 ack110 (-10518,75,30550) sees[] hp44/65 rage100/100
+t=2037 settler move -> applied seq=111 epoch=1 forward=1 strafe=0 facing=49152
+t=2038 settler p1 e1 ack111 (-10520,75,30550) sees[] hp44/65 rage100/100
+t=2040 settler p1 e1 ack111 (-10529,76,30550) sees[] hp44/65 rage100/100
+t=2100 settler p1 e1 ack111 (-11144,101,30561) sees[] hp44/65 rage100/100
+t=2160 settler p1 e1 ack111 (-11773,118,30561) sees[] hp44/65 rage100/100
+t=2220 settler p1 e1 ack111 (-12403,117,30561) sees[] hp44/65 rage100/100
+t=2222 settler move -> applied seq=112 epoch=1 forward=1 strafe=0 facing=0
+t=2223 settler p1 e1 ack112 (-12424,117,30572) sees[] hp44/65 rage100/100
+t=2280 settler p1 e1 ack112 (-12424,98,31170) sees[] hp44/65 rage100/100
+t=2332 settler p1 e1 ack112 (-12424,97,31716) sees[] hp46/65 rage100/100
+t=2340 settler p1 e1 ack112 (-12424,97,31800) sees[] hp46/65 rage100/100
+t=2392 settler p1 e1 ack112 (-12424,97,32346) sees[] hp48/65 rage100/100
+t=2400 settler p1 e1 ack112 (-12424,97,32430) sees[] hp48/65 rage100/100
+t=2452 settler p1 e1 ack112 (-12424,97,32976) sees[] hp50/65 rage100/100
+t=2460 settler p1 e1 ack112 (-12424,97,33060) sees[] hp50/65 rage100/100
+t=2512 settler p1 e1 ack112 (-12424,97,33606) sees[] hp52/65 rage100/100
+t=2520 settler p1 e1 ack112 (-12424,97,33690) sees[] hp52/65 rage100/100
+t=2572 settler p1 e1 ack112 (-12424,97,34236) sees[] hp54/65 rage100/100
+t=2580 settler p1 e1 ack112 (-12424,97,34320) sees[] hp54/65 rage100/100
+t=2632 settler p1 e1 ack112 (-12424,101,34866) sees[] hp56/65 rage100/100
+t=2640 settler p1 e1 ack112 (-12424,106,34950) sees[] hp56/65 rage100/100
+t=2692 settler p1 e1 ack112 (-12424,129,35495) sees[] hp58/65 rage100/100
+t=2700 settler p1 e1 ack112 (-12424,131,35579) sees[] hp58/65 rage100/100
+t=2752 settler p1 e1 ack112 (-12424,132,36125) sees[] hp60/65 rage100/100
+t=2760 settler p1 e1 ack112 (-12424,131,36209) sees[] hp60/65 rage100/100
+t=2812 settler p1 e1 ack112 (-12424,132,36755) sees[] hp62/65 rage100/100
+t=2820 settler p1 e1 ack112 (-12424,132,36839) sees[] hp62/65 rage100/100
+t=2872 settler p1 e1 ack112 (-12424,133,37385) sees[] hp64/65 rage100/100
+t=2880 settler p1 e1 ack112 (-12424,133,37469) sees[] hp64/65 rage100/100
+t=2932 settler p1 e1 ack112 (-12424,134,38015) sees[] rage100/100
+t=2940 settler p1 e1 ack112 (-12424,134,38099) sees[] rage100/100
+t=3000 settler p1 e1 ack112 (-12424,136,38729) sees[] rage100/100
+t=3060 settler p1 e1 ack112 (-12424,137,39359) sees[] rage100/100
+t=3062 settler move -> applied seq=113 epoch=1 forward=0 strafe=0 facing=0
+t=3063 settler p1 e1 ack113 (-12424,137,39388) sees[] rage100/100
+t=3064 settler swing -> applied seq=114 epoch=1 entity=creature:20104 facing=58759 stepping_in
+t=3065 settler p1 e1 ack114 (-12429,137,39399) sees[] rage100/100
+t=3084 settler swing -> applied seq=115 epoch=1 entity=creature:20104 facing=58785 stepping_in
+t=3085 settler p1 e1 ack115 (-12554,135,39564) sees[] rage100/100
+t=3104 settler swing -> applied seq=116 epoch=1 entity=creature:20104 facing=58789 stepping_in
+t=3105 settler p1 e1 ack116 (-12681,134,39732) sees[] rage100/100
+t=3120 settler p1 e1 ack116 (-12776,133,39858) sees[] rage100/100
+t=3124 settler swing -> applied seq=117 epoch=1 entity=creature:20104 facing=58784 stepping_in
+t=3125 settler p1 e1 ack117 (-12808,133,39899) sees[] rage100/100
+t=3144 settler swing -> applied seq=118 epoch=1 entity=creature:20104 facing=58784 stepping_in
+t=3145 settler p1 e1 ack118 (-12934,131,40067) sees[] rage100/100
+t=3164 settler swing -> applied seq=119 epoch=1 entity=creature:20104 facing=58790 stepping_in
+t=3165 settler p1 e1 ack119 (-13061,130,40234) sees[] rage100/100
+t=3180 settler p1 e1 ack119 (-13156,129,40360) sees[] rage100/100
+t=3184 settler swing -> applied seq=120 epoch=1 entity=creature:20104 facing=58782 stepping_in
+t=3185 settler p1 e1 ack120 (-13188,128,40402) sees[] rage100/100
+t=3197 settler p1 e1 ack120 (-13264,127,40503) sees[] in_combat rage100/100
+t=3204 settler swing -> applied seq=121 epoch=1 entity=creature:20104 facing=58786 stepping_in
+t=3205 settler p1 e1 ack121 (-13314,126,40570) sees[] in_combat rage100/100
+t=3224 settler swing -> applied seq=122 epoch=1 entity=creature:20104 facing=58767 stepping_in
+t=3225 settler p1 e1 ack122 (-13441,124,40737) sees[] in_combat rage100/100
+t=3230 settler step_in -> applied seq=123 epoch=1 entity=creature:20104 facing=63948 stepping_in
+t=3231 settler p1 e1 ack123 (-13474,124,40789) sees[] in_combat rage100/100
+t=3231 settler step_in -> applied seq=124 epoch=1 entity=creature:20104 facing=63948 stopped
+t=3232 settler p1 e1 ack124 (-13475,124,40797) sees[] in_combat rage100/100
+t=3240 settler p1 e1 ack124 (-13477,124,40805) sees[] in_combat rage100/100
+t=3244 settler swing -> applied seq=125 epoch=1 entity=creature:20104 facing=58038 pitch=-2929 release seq=126 epoch=1
+t=3245 settler p1 e1 ack126 (-13477,124,40805) sees[] in_combat rage100/100
+t=3254 settler p1 e1 ack126 (-13508,123,40841) sees[] hp62/65 in_combat rage100/100 events[taken:creature:20104:3]
+t=3258 settler p1 e1 ack126 (-13508,123,40841) sees[] hp62/65 in_combat rage100/100 events[dealt:creature:20104:4,contact:settler>creature:20104:leg]
+t=3264 settler swing -> applied seq=127 epoch=1 entity=creature:20104 facing=57948 pitch=-4500 release seq=128 epoch=1
+t=3265 settler p1 e1 ack128 (-13508,123,40841) sees[] hp62/65 in_combat rage100/100
+t=3284 settler swing -> applied seq=129 epoch=1 entity=creature:20104 facing=57948 pitch=-4500 release seq=130 epoch=1
+t=3285 settler p1 e1 ack130 (-13508,123,40841) sees[] hp62/65 in_combat rage100/100
+t=3286 settler p1 e1 ack130 (-13508,123,40841) sees[] hp62/65 in_combat rage100/100 events[dealt:creature:20104:5,contact:settler>creature:20104:leg]
+t=3300 settler p1 e1 ack130 (-13508,123,40841) sees[] hp62/65 in_combat rage100/100
+t=3304 settler swing -> applied seq=131 epoch=1 entity=creature:20104 facing=57948 pitch=-4500 release seq=132 epoch=1
+t=3305 settler p1 e1 ack132 (-13508,123,40841) sees[] hp62/65 in_combat rage100/100
+t=3324 settler swing -> applied seq=133 epoch=1 entity=creature:20104 facing=57948 pitch=-4500 release seq=134 epoch=1
+t=3325 settler p1 e1 ack134 (-13508,123,40841) sees[] hp62/65 in_combat rage100/100
+t=3339 settler p1 e1 ack134 (-13508,123,40841) sees[] hp62/65 in_combat rage100/100 events[dealt:creature:20104:6,contact:settler>creature:20104:leg]
+t=3344 settler swing -> applied seq=135 epoch=1 entity=creature:20104 facing=57948 pitch=-4500 release seq=136 epoch=1
+t=3345 settler p1 e1 ack136 (-13508,123,40841) sees[] hp62/65 in_combat rage100/100
+t=3360 settler p1 e1 ack136 (-13508,123,40841) sees[] hp62/65 in_combat rage100/100
+t=3364 settler swing -> applied seq=137 epoch=1 entity=creature:20104 facing=57948 pitch=-4500 release seq=138 epoch=1
+t=3365 settler p1 e1 ack138 (-13508,123,40841) sees[] hp62/65 in_combat rage100/100
+t=3384 settler swing -> applied seq=139 epoch=1 entity=creature:20104 facing=57948 pitch=-4500 release seq=140 epoch=1
+t=3385 settler p1 e1 ack140 (-13508,123,40841) sees[] hp62/65 in_combat rage100/100
+t=3404 settler swing -> applied seq=141 epoch=1 entity=creature:20104 facing=57948 pitch=-4500 release seq=142 epoch=1
+t=3405 settler p1 e1 ack142 (-13508,123,40841) sees[] hp62/65 in_combat rage100/100
+t=3420 settler p1 e1 ack142 (-13508,123,40841) sees[] hp62/65 in_combat rage100/100
+t=3424 settler swing -> applied seq=143 epoch=1 entity=creature:20104 facing=57948 pitch=-4500 release seq=144 epoch=1
+t=3425 settler p1 e1 ack144 (-13508,123,40841) sees[] hp62/65 in_combat rage100/100
+t=3438 settler p1 e1 ack144 (-13508,123,40841) sees[] hp62/65 in_combat rage100/100 events[dealt:creature:20104:5,contact:settler>creature:20104:torso]
+t=3443 settler p1 e1 ack144 (-13508,123,40841) sees[] hp58/65 in_combat rage100/100 events[taken:creature:20104:4]
+t=3444 settler swing -> applied seq=145 epoch=1 entity=creature:20104 facing=57948 pitch=-4500 release seq=146 epoch=1
+t=3445 settler p1 e1 ack146 (-13508,123,40841) sees[] hp58/65 in_combat rage100/100
+t=3464 settler swing -> applied seq=147 epoch=1 entity=creature:20104 facing=57948 pitch=-4500 release seq=148 epoch=1
+t=3465 settler p1 e1 ack148 (-13508,123,40841) sees[] hp58/65 in_combat rage100/100
+t=3466 settler p1 e1 ack148 (-13508,123,40841) sees[] hp58/65 in_combat rage100/100 events[dealt:creature:20104:5,contact:settler>creature:20104:leg]
+t=3480 settler p1 e1 ack148 (-13508,123,40841) sees[] hp58/65 in_combat rage100/100
+t=3484 settler swing -> applied seq=149 epoch=1 entity=creature:20104 facing=57948 pitch=-4500 release seq=150 epoch=1
+t=3485 settler p1 e1 ack150 (-13508,123,40841) sees[] hp58/65 in_combat rage100/100
+t=3504 settler swing -> applied seq=151 epoch=1 entity=creature:20104 facing=57948 pitch=-4500 release seq=152 epoch=1
+t=3505 settler p1 e1 ack152 (-13508,123,40841) sees[] hp58/65 in_combat rage100/100
+t=3519 settler p1 e1 ack152 (-13508,123,40841) sees[] hp58/65 in_combat rage100/100 events[dealt:creature:20104:8,contact:settler>creature:20104:leg]
+t=3524 settler swing -> applied seq=153 epoch=1 entity=creature:20104 facing=57948 pitch=-4500 release seq=154 epoch=1
+t=3525 settler p1 e1 ack154 (-13508,123,40841) sees[] hp58/65 in_combat rage100/100
+t=3540 settler p1 e1 ack154 (-13508,123,40841) sees[] hp58/65 in_combat rage100/100
+t=3544 settler swing -> applied seq=155 epoch=1 entity=creature:20104 facing=57948 pitch=-4500 release seq=156 epoch=1
+t=3545 settler p1 e1 ack156 (-13508,123,40841) sees[] hp58/65 in_combat rage100/100
+t=3564 settler swing -> applied seq=157 epoch=1 entity=creature:20104 facing=57948 pitch=-4500 release seq=158 epoch=1
+t=3565 settler p1 e1 ack158 (-13508,123,40841) sees[] hp58/65 in_combat rage100/100
+t=3584 settler swing -> applied seq=159 epoch=1 entity=creature:20104 facing=57948 pitch=-4500 release seq=160 epoch=1
+t=3585 settler p1 e1 ack160 (-13508,123,40841) sees[] hp58/65 in_combat rage100/100
+t=3600 settler p1 e1 ack160 (-13508,123,40841) sees[] hp58/65 in_combat rage100/100
+t=3604 settler swing -> applied seq=161 epoch=1 entity=creature:20104 facing=57948 pitch=-4500 release seq=162 epoch=1
+t=3605 settler p1 e1 ack162 (-13508,123,40841) sees[] hp58/65 in_combat rage100/100
+t=3618 settler p1 e1 ack162 (-13508,123,40841) sees[] hp58/65 in_combat rage100/100 events[dealt:creature:20104:6,contact:settler>creature:20104:torso]
+t=3624 settler p1 e1 ack162 (-13508,123,40841) sees[] hp55/65 in_combat rage100/100 events[taken:creature:20104:3]
+t=3624 settler swing -> applied seq=163 epoch=1 entity=creature:20104 facing=57948 pitch=-4500 release seq=164 epoch=1
+t=3625 settler p1 e1 ack164 (-13508,123,40841) sees[] hp55/65 in_combat rage100/100
+t=3644 settler swing -> applied seq=165 epoch=1 entity=creature:20104 facing=57948 pitch=-4500 release seq=166 epoch=1
+t=3645 settler p1 e1 ack166 (-13508,123,40841) sees[] hp55/65 in_combat rage100/100
+t=3646 settler p1 e1 ack166 (-13508,123,40841) sees[] hp55/65 in_combat rage100/100 events[dealt:creature:20104:6,contact:settler>creature:20104:leg]
+t=3660 settler p1 e1 ack166 (-13508,123,40841) sees[] hp55/65 in_combat rage100/100
+t=3664 settler swing -> applied seq=167 epoch=1 entity=creature:20104 facing=57948 pitch=-4500 release seq=168 epoch=1
+t=3665 settler p1 e1 ack168 (-13508,123,40841) sees[] hp55/65 in_combat rage100/100
+t=3684 settler swing -> applied seq=169 epoch=1 entity=creature:20104 facing=57948 pitch=-4500 release seq=170 epoch=1
+t=3685 settler p1 e1 ack170 (-13508,123,40841) sees[] hp55/65 in_combat rage100/100
+t=3699 settler p1 e1 ack170 (-13508,123,40841) sees[] hp55/65 in_combat rage100/100 events[dealt:creature:20104:1,died:creature:20104,quest:2003:0=1,contact:settler>creature:20104:leg]
+t=3704 settler swing -> applied seq=171 epoch=1 entity=creature:20104 facing=57937 pitch=-4973 release seq=172 epoch=1
+t=3705 settler p1 e1 ack172 (-13515,123,40849) sees[] hp55/65 in_combat rage100/100
+t=3711 expect settler quest 2003 ok quest=2003 active progress=[1, 0, 0]
+t=3711 settler p1 e1 ack172 (-13516,123,40849) sees[] hp55/65 in_combat rage100/100
+t=3712 settler swing -> applied seq=173 epoch=1 entity=creature:20103 facing=48889 stepping_in
+t=3713 settler p1 e1 ack173 (-13517,123,40849) sees[] hp55/65 in_combat rage100/100
+t=3720 settler p1 e1 ack173 (-13551,123,40847) sees[] hp55/65 in_combat rage100/100
+t=3732 settler swing -> applied seq=174 epoch=1 entity=creature:20103 facing=48890 stepping_in
+t=3733 settler p1 e1 ack174 (-13620,122,40846) sees[] hp55/65 in_combat rage100/100
+t=3752 settler swing -> applied seq=175 epoch=1 entity=creature:20103 facing=48880 stepping_in
+t=3753 settler p1 e1 ack175 (-13728,120,40847) sees[] hp55/65 in_combat rage100/100
+t=3772 settler swing -> applied seq=176 epoch=1 entity=creature:20103 facing=48868 stepping_in
+t=3773 settler p1 e1 ack176 (-13837,119,40849) sees[] hp55/65 in_combat rage100/100
+t=3780 settler p1 e1 ack176 (-13875,119,40849) sees[] hp55/65 in_combat rage100/100
+t=3792 settler swing -> applied seq=177 epoch=1 entity=creature:20103 facing=48690 stepping_in
+t=3793 settler p1 e1 ack177 (-13975,117,40911) sees[] hp55/65 in_combat rage100/100
+t=3812 settler swing -> applied seq=178 epoch=1 entity=creature:20103 facing=48506 stepping_in
+t=3813 settler p1 e1 ack178 (-14098,115,40955) sees[] hp55/65 in_combat rage100/100
+t=3832 settler swing -> applied seq=179 epoch=1 entity=creature:20103 facing=48506 stepping_in
+t=3833 settler p1 e1 ack179 (-14229,113,40947) sees[] hp55/65 in_combat rage100/100
+t=3840 settler p1 e1 ack179 (-14302,112,40943) sees[] hp55/65 in_combat rage100/100
+t=3852 settler swing -> applied seq=180 epoch=1 entity=creature:20103 facing=48507 stepping_in
+t=3853 settler p1 e1 ack180 (-14439,110,40934) sees[] hp55/65 in_combat rage100/100
+t=3872 settler swing -> applied seq=181 epoch=1 entity=creature:20103 facing=48507 stepping_in
+t=3873 settler p1 e1 ack181 (-14648,108,40921) sees[] hp55/65 in_combat rage100/100
+t=3892 settler swing -> applied seq=182 epoch=1 entity=creature:20103 facing=48507 stepping_in
+t=3893 settler p1 e1 ack182 (-14858,105,40908) sees[] hp55/65 in_combat rage100/100
+t=3900 settler p1 e1 ack182 (-14931,104,40904) sees[] hp55/65 in_combat rage100/100
+t=3912 settler swing -> applied seq=183 epoch=1 entity=creature:20103 facing=48507 stepping_in
+t=3913 settler p1 e1 ack183 (-15068,102,40895) sees[] hp55/65 in_combat rage100/100
+t=3932 settler swing -> applied seq=184 epoch=1 entity=creature:20103 facing=48507 stepping_in
+t=3933 settler p1 e1 ack184 (-15277,99,40882) sees[] hp55/65 in_combat rage100/100
+t=3952 settler swing -> applied seq=185 epoch=1 entity=creature:20103 facing=48507 stepping_in
+t=3953 settler p1 e1 ack185 (-15487,97,40869) sees[] hp55/65 in_combat rage100/100
+t=3960 settler p1 e1 ack185 (-15560,96,40865) sees[] hp55/65 in_combat rage100/100
+t=3972 settler swing -> applied seq=186 epoch=1 entity=creature:20103 facing=48507 stepping_in
+t=3973 settler p1 e1 ack186 (-15696,95,40856) sees[] hp55/65 in_combat rage100/100
+t=3992 settler swing -> applied seq=187 epoch=1 entity=creature:20103 facing=48507 stepping_in
+t=3993 settler p1 e1 ack187 (-15906,93,40843) sees[] hp55/65 in_combat rage100/100
+t=3999 settler p1 e1 ack187 (-15969,92,40840) sees[] hp55/65 rage100/100
+t=4012 settler swing -> applied seq=188 epoch=1 entity=creature:20103 facing=48507 stepping_in
+t=4013 settler p1 e1 ack188 (-16116,92,40830) sees[] hp55/65 rage100/100
+t=4020 settler p1 e1 ack188 (-16189,92,40826) sees[] hp55/65 rage100/100
+t=4032 settler swing -> applied seq=189 epoch=1 entity=creature:20103 facing=48508 stepping_in
+t=4033 settler p1 e1 ack189 (-16325,92,40818) sees[] hp55/65 rage100/100
+t=4052 settler swing -> applied seq=190 epoch=1 entity=creature:20103 facing=48508 stepping_in
+t=4053 settler p1 e1 ack190 (-16535,92,40805) sees[] hp55/65 rage100/100
+t=4058 settler p1 e1 ack190 (-16587,92,40801) sees[] hp55/65 in_combat rage100/100
+t=4072 settler swing -> applied seq=191 epoch=1 entity=creature:20103 facing=48516 stepping_in
+t=4073 settler p1 e1 ack191 (-16744,91,40792) sees[] hp55/65 in_combat rage100/100
+t=4080 settler p1 e1 ack191 (-16818,91,40787) sees[] hp55/65 in_combat rage100/100
+t=4092 settler step_in -> applied seq=192 epoch=1 entity=creature:20103 facing=48516 stopped
+t=4092 settler swing -> applied seq=193 epoch=1 entity=creature:20103 facing=48553 pitch=-2692 release seq=194 epoch=1
+t=4093 settler p1 e1 ack194 (-16962,90,40778) sees[] hp55/65 in_combat rage100/100
+t=4106 settler p1 e1 ack194 (-17023,90,40775) sees[] hp55/65 in_combat rage100/100 events[dealt:creature:20103:6,contact:settler>creature:20103:leg]
+t=4112 settler swing -> applied seq=195 epoch=1 entity=creature:20103 facing=48462 pitch=-3078 release seq=196 epoch=1
+t=4113 settler p1 e1 ack196 (-17023,90,40775) sees[] hp55/65 in_combat rage100/100
+t=4132 settler swing -> applied seq=197 epoch=1 entity=creature:20103 facing=48472 stepping_in
+t=4133 settler p1 e1 ack197 (-17025,90,40775) sees[] hp55/65 in_combat rage100/100
+t=4140 settler p1 e1 ack197 (-17061,90,40772) sees[] hp55/65 in_combat rage100/100
+t=4144 settler step_in -> applied seq=198 epoch=1 entity=creature:20103 facing=61213 stepping_in
+t=4145 settler p1 e1 ack198 (-17098,90,40771) sees[] hp55/65 in_combat rage100/100
+t=4145 settler step_in -> applied seq=199 epoch=1 entity=creature:20103 facing=61213 stopped
+t=4146 settler p1 e1 ack199 (-17104,90,40771) sees[] hp55/65 in_combat rage100/100
+t=4149 settler p1 e1 ack199 (-17115,90,40770) sees[] hp55/65 in_combat rage100/100 events[dealt:creature:20103:4,contact:settler>creature:20103:leg]
+t=4152 settler swing -> applied seq=200 epoch=1 entity=creature:20103 facing=48362 pitch=-3130 release seq=201 epoch=1
+t=4153 settler p1 e1 ack201 (-17125,89,40770) sees[] hp55/65 in_combat rage100/100
+t=4172 settler swing -> applied seq=202 epoch=1 entity=creature:20103 facing=48383 pitch=-3051 release seq=203 epoch=1
+t=4173 settler p1 e1 ack203 (-17119,89,40770) sees[] hp55/65 in_combat rage100/100
+t=4177 settler p1 e1 ack203 (-17121,89,40770) sees[] hp55/65 in_combat rage100/100 events[dealt:creature:20103:6,contact:settler>creature:20103:leg]
+t=4192 settler swing -> applied seq=204 epoch=1 entity=creature:20103 facing=48368 pitch=-3110 release seq=205 epoch=1
+t=4193 settler p1 e1 ack205 (-17121,89,40770) sees[] hp55/65 in_combat rage100/100
+t=4200 settler p1 e1 ack205 (-17121,89,40770) sees[] hp55/65 in_combat rage100/100
+t=4212 settler swing -> applied seq=206 epoch=1 entity=creature:20103 facing=48416 pitch=-4440 release seq=207 epoch=1
+t=4213 settler p1 e1 ack207 (-17169,89,40766) sees[] hp55/65 in_combat rage100/100
+t=4228 settler p1 e1 ack207 (-17169,89,40766) sees[] hp55/65 in_combat rage100/100 events[dealt:creature:20103:6,contact:settler>creature:20103:torso]
+t=4232 settler swing -> applied seq=208 epoch=1 entity=creature:20103 facing=48416 pitch=-4440 release seq=209 epoch=1
+t=4233 settler p1 e1 ack209 (-17169,89,40766) sees[] hp55/65 in_combat rage100/100
+t=4252 settler swing -> applied seq=210 epoch=1 entity=creature:20103 facing=48416 pitch=-4440 release seq=211 epoch=1
+t=4253 settler p1 e1 ack211 (-17169,89,40766) sees[] hp55/65 in_combat rage100/100
+t=4260 settler p1 e1 ack211 (-17169,89,40766) sees[] hp55/65 in_combat rage100/100
+t=4272 settler swing -> applied seq=212 epoch=1 entity=creature:20103 facing=48416 pitch=-4440 release seq=213 epoch=1
+t=4273 settler p1 e1 ack213 (-17169,89,40766) sees[] hp55/65 in_combat rage100/100
+t=4292 settler swing -> applied seq=214 epoch=1 entity=creature:20103 facing=48416 pitch=-4440 release seq=215 epoch=1
+t=4293 settler p1 e1 ack215 (-17169,89,40766) sees[] hp55/65 in_combat rage100/100
+t=4312 settler swing -> applied seq=216 epoch=1 entity=creature:20103 facing=48416 pitch=-4440 release seq=217 epoch=1
+t=4313 settler p1 e1 ack217 (-17169,89,40766) sees[] hp55/65 in_combat rage100/100
+t=4317 settler p1 e1 ack217 (-17169,89,40766) sees[] hp50/65 in_combat rage100/100 events[taken:creature:20103:5]
+t=4320 settler p1 e1 ack217 (-17169,89,40766) sees[] hp50/65 in_combat rage100/100
+t=4328 settler p1 e1 ack217 (-17169,89,40766) sees[] hp50/65 in_combat rage100/100 events[dealt:creature:20103:6,contact:settler>creature:20103:torso]
+t=4332 settler swing -> applied seq=218 epoch=1 entity=creature:20103 facing=48416 pitch=-4440 release seq=219 epoch=1
+t=4333 settler p1 e1 ack219 (-17169,89,40766) sees[] hp50/65 in_combat rage100/100
+t=4352 settler swing -> applied seq=220 epoch=1 entity=creature:20103 facing=48416 pitch=-4440 release seq=221 epoch=1
+t=4353 settler p1 e1 ack221 (-17169,89,40766) sees[] hp50/65 in_combat rage100/100
+t=4356 settler p1 e1 ack221 (-17169,89,40766) sees[] hp50/65 in_combat rage100/100 events[dealt:creature:20103:4,contact:settler>creature:20103:leg]
+t=4372 settler swing -> applied seq=222 epoch=1 entity=creature:20103 facing=48416 pitch=-4440 release seq=223 epoch=1
+t=4373 settler p1 e1 ack223 (-17169,89,40766) sees[] hp50/65 in_combat rage100/100
+t=4380 settler p1 e1 ack223 (-17169,89,40766) sees[] hp50/65 in_combat rage100/100
+t=4392 settler swing -> applied seq=224 epoch=1 entity=creature:20103 facing=48416 pitch=-4440 release seq=225 epoch=1
+t=4393 settler p1 e1 ack225 (-17169,89,40766) sees[] hp50/65 in_combat rage100/100
+t=4409 settler p1 e1 ack225 (-17169,89,40766) sees[] hp50/65 in_combat rage100/100 events[dealt:creature:20103:9,contact:settler>creature:20103:leg]
+t=4412 settler swing -> applied seq=226 epoch=1 entity=creature:20103 facing=48416 pitch=-4440 release seq=227 epoch=1
+t=4413 settler p1 e1 ack227 (-17169,89,40766) sees[] hp50/65 in_combat rage100/100
+t=4432 settler swing -> applied seq=228 epoch=1 entity=creature:20103 facing=48416 pitch=-4440 release seq=229 epoch=1
+t=4433 settler p1 e1 ack229 (-17169,89,40766) sees[] hp50/65 in_combat rage100/100
+t=4440 settler p1 e1 ack229 (-17169,89,40766) sees[] hp50/65 in_combat rage100/100
+t=4452 settler swing -> applied seq=230 epoch=1 entity=creature:20103 facing=48416 pitch=-4440 release seq=231 epoch=1
+t=4453 settler p1 e1 ack231 (-17169,89,40766) sees[] hp50/65 in_combat rage100/100
+t=4472 settler swing -> applied seq=232 epoch=1 entity=creature:20103 facing=48416 pitch=-4440 release seq=233 epoch=1
+t=4473 settler p1 e1 ack233 (-17169,89,40766) sees[] hp50/65 in_combat rage100/100
+t=4488 settler p1 e1 ack233 (-17169,89,40766) sees[] hp47/65 in_combat rage100/100 events[taken:creature:20103:3]
+t=4492 settler swing -> applied seq=234 epoch=1 entity=creature:20103 facing=48416 pitch=-4440 release seq=235 epoch=1
+t=4493 settler p1 e1 ack235 (-17169,89,40766) sees[] hp47/65 in_combat rage100/100
+t=4500 settler p1 e1 ack235 (-17169,89,40766) sees[] hp47/65 in_combat rage100/100
+t=4508 settler p1 e1 ack235 (-17169,89,40766) sees[] hp47/65 in_combat rage100/100 events[dealt:creature:20103:5,died:creature:20103,quest:2003:0=2,contact:settler>creature:20103:leg]
+t=4512 settler swing -> applied seq=236 epoch=1 entity=creature:20103 facing=48442 pitch=-4921 release seq=237 epoch=1
+t=4513 settler p1 e1 ack237 (-17182,89,40765) sees[] hp47/65 in_combat rage100/100
+t=4532 settler swing -> applied seq=238 epoch=1 entity=creature:20103 facing=48360 pitch=-4733 release seq=239 epoch=1
+t=4533 settler p1 e1 ack239 (-17176,89,40766) sees[] hp47/65 in_combat rage100/100
+t=4552 settler swing -> applied seq=240 epoch=1 entity=creature:20103 facing=48450 pitch=-4873 release seq=241 epoch=1
+t=4553 settler p1 e1 ack241 (-17179,89,40766) sees[] hp47/65 in_combat rage100/100
+t=4560 settler p1 e1 ack241 (-17178,89,40766) sees[] hp47/65 in_combat rage100/100
+t=4561 expect settler quest 2003 ok quest=2003 active progress=[2, 0, 0]
+t=4561 settler p1 e1 ack241 (-17180,89,40765) sees[] hp47/65 in_combat rage100/100
+t=4562 settler move -> applied seq=242 epoch=1 forward=1 strafe=0 facing=43345
+t=4563 settler p1 e1 ack242 (-17190,89,40764) sees[] hp47/65 in_combat rage100/100
+t=4620 settler p1 e1 ack242 (-17474,89,40662) sees[] hp47/65 in_combat rage100/100
+t=4680 settler p1 e1 ack242 (-17776,89,40481) sees[] hp47/65 in_combat rage100/100
+t=4740 settler p1 e1 ack242 (-18311,89,40148) sees[] hp47/65 in_combat rage100/100
+t=4800 settler p1 e1 ack242 (-18846,88,39815) sees[] hp47/65 in_combat rage100/100
+t=4808 settler p1 e1 ack242 (-18917,88,39771) sees[] hp47/65 rage100/100
+t=4860 settler p1 e1 ack242 (-19381,88,39482) sees[] hp47/65 rage100/100
+t=4920 settler p1 e1 ack242 (-19915,86,39150) sees[] hp47/65 rage100/100
+t=4980 settler p1 e1 ack242 (-20450,87,38817) sees[] hp47/65 rage100/100
+t=5040 settler p1 e1 ack242 (-20985,88,38484) sees[] hp47/65 rage100/100
+t=5100 settler p1 e1 ack242 (-21520,92,38151) sees[] hp47/65 rage100/100
+t=5160 settler p1 e1 ack242 (-21942,97,37963) sees[] hp47/65 rage100/100
+t=5167 settler p1 e1 ack242 (-22004,97,37963) sees[] hp49/65 rage100/100
+t=5220 settler p1 e1 ack242 (-22477,105,37681) sees[] hp49/65 rage100/100
+t=5227 settler p1 e1 ack242 (-22539,106,37643) sees[] hp51/65 rage100/100
+t=5280 settler p1 e1 ack242 (-23011,116,37349) sees[] hp51/65 rage100/100
+t=5287 settler p1 e1 ack242 (-23074,118,37310) sees[] hp53/65 rage100/100
+t=5340 settler p1 e1 ack242 (-23546,133,37016) sees[] hp53/65 rage100/100
+t=5347 settler p1 e1 ack242 (-23608,135,36977) sees[] hp55/65 rage100/100
+t=5350 settler swing -> applied seq=243 epoch=1 entity=creature:20105 facing=41999 stepping_in
+t=5351 settler p1 e1 ack243 (-23643,136,36954) sees[] hp55/65 rage100/100
+t=5370 settler swing -> applied seq=244 epoch=1 entity=creature:20105 facing=42003 stepping_in
+t=5371 settler p1 e1 ack244 (-23805,144,36821) sees[] hp55/65 rage100/100
+t=5376 settler p1 e1 ack244 (-23846,146,36787) sees[] hp55/65 in_combat rage100/100
+t=5390 settler swing -> applied seq=245 epoch=1 entity=creature:20105 facing=42020 stepping_in
+t=5391 settler p1 e1 ack245 (-23967,151,36688) sees[] hp55/65 in_combat rage100/100
+t=5400 settler p1 e1 ack245 (-24040,155,36628) sees[] hp55/65 in_combat rage100/100
+t=5410 settler swing -> applied seq=246 epoch=1 entity=creature:20105 facing=41978 stepping_in
+t=5411 settler p1 e1 ack246 (-24130,160,36555) sees[] hp55/65 in_combat rage100/100
+t=5412 settler step_in -> applied seq=247 epoch=1 entity=creature:20105 facing=47598 stepping_in
+t=5413 settler p1 e1 ack247 (-24148,161,36547) sees[] hp55/65 in_combat rage100/100
+t=5413 settler step_in -> applied seq=248 epoch=1 entity=creature:20105 facing=47598 stopped
+t=5414 settler p1 e1 ack248 (-24156,161,36546) sees[] hp55/65 in_combat rage100/100
+t=5430 settler swing -> applied seq=249 epoch=1 entity=creature:20105 facing=41098 pitch=-2486 release seq=250 epoch=1
+t=5431 settler p1 e1 ack250 (-24164,162,36545) sees[] hp55/65 in_combat rage100/100
+t=5436 settler p1 e1 ack250 (-24180,162,36528) sees[] hp50/65 in_combat rage100/100 events[taken:creature:20105:5]
+t=5444 settler p1 e1 ack250 (-24185,163,36524) sees[] hp50/65 in_combat rage100/100 events[dealt:creature:20105:6,contact:settler>creature:20105:torso]
+t=5450 settler swing -> applied seq=251 epoch=1 entity=creature:20105 facing=41111 pitch=-4148 release seq=252 epoch=1
+t=5451 settler p1 e1 ack252 (-24185,163,36524) sees[] hp50/65 in_combat rage100/100
+t=5460 settler p1 e1 ack252 (-24185,163,36524) sees[] hp50/65 in_combat rage100/100
+t=5470 settler swing -> applied seq=253 epoch=1 entity=creature:20105 facing=41111 pitch=-4148 release seq=254 epoch=1
+t=5471 settler p1 e1 ack254 (-24185,163,36524) sees[] hp50/65 in_combat rage100/100
+t=5472 settler p1 e1 ack254 (-24185,163,36524) sees[] hp50/65 in_combat rage100/100 events[dealt:creature:20105:7,contact:settler>creature:20105:leg]
+t=5490 settler swing -> applied seq=255 epoch=1 entity=creature:20105 facing=41111 pitch=-4148 release seq=256 epoch=1
+t=5491 settler p1 e1 ack256 (-24185,163,36524) sees[] hp50/65 in_combat rage100/100
+t=5510 settler swing -> applied seq=257 epoch=1 entity=creature:20105 facing=41111 pitch=-4148 release seq=258 epoch=1
+t=5511 settler p1 e1 ack258 (-24185,163,36524) sees[] hp50/65 in_combat rage100/100
+t=5520 settler p1 e1 ack258 (-24185,163,36524) sees[] hp50/65 in_combat rage100/100
+t=5524 settler p1 e1 ack258 (-24185,163,36524) sees[] hp50/65 in_combat rage100/100 events[dealt:creature:20105:11,contact:settler>creature:20105:torso]
+t=5530 settler swing -> applied seq=259 epoch=1 entity=creature:20105 facing=41111 pitch=-4148 release seq=260 epoch=1
+t=5531 settler p1 e1 ack260 (-24185,163,36524) sees[] hp50/65 in_combat rage100/100
+t=5550 settler swing -> applied seq=261 epoch=1 entity=creature:20105 facing=41111 pitch=-4148 release seq=262 epoch=1
+t=5551 settler p1 e1 ack262 (-24185,163,36524) sees[] hp50/65 in_combat rage100/100
+t=5570 settler swing -> applied seq=263 epoch=1 entity=creature:20105 facing=41111 pitch=-4148 release seq=264 epoch=1
+t=5571 settler p1 e1 ack264 (-24185,163,36524) sees[] hp50/65 in_combat rage100/100
+t=5580 settler p1 e1 ack264 (-24185,163,36524) sees[] hp50/65 in_combat rage100/100
+t=5590 settler swing -> applied seq=265 epoch=1 entity=creature:20105 facing=41111 pitch=-4148 release seq=266 epoch=1
+t=5591 settler p1 e1 ack266 (-24185,163,36524) sees[] hp50/65 in_combat rage100/100
+t=5610 settler swing -> applied seq=267 epoch=1 entity=creature:20105 facing=41111 pitch=-4148 release seq=268 epoch=1
+t=5611 settler p1 e1 ack268 (-24185,163,36524) sees[] hp50/65 in_combat rage100/100
+t=5621 settler p1 e1 ack268 (-24185,163,36524) sees[] hp47/65 in_combat rage100/100 events[taken:creature:20105:3]
+t=5624 settler p1 e1 ack268 (-24185,163,36524) sees[] hp47/65 in_combat rage100/100 events[dealt:creature:20105:6,contact:settler>creature:20105:leg]
+t=5630 settler swing -> applied seq=269 epoch=1 entity=creature:20105 facing=41111 pitch=-4148 release seq=270 epoch=1
+t=5631 settler p1 e1 ack270 (-24185,163,36524) sees[] hp47/65 in_combat rage100/100
+t=5640 settler p1 e1 ack270 (-24185,163,36524) sees[] hp47/65 in_combat rage100/100
+t=5650 settler swing -> applied seq=271 epoch=1 entity=creature:20105 facing=41111 pitch=-4148 release seq=272 epoch=1
+t=5651 settler p1 e1 ack272 (-24185,163,36524) sees[] hp47/65 in_combat rage100/100
+t=5652 settler p1 e1 ack272 (-24185,163,36524) sees[] hp47/65 in_combat rage100/100 events[dealt:creature:20105:7,contact:settler>creature:20105:leg]
+t=5670 settler swing -> applied seq=273 epoch=1 entity=creature:20105 facing=41111 pitch=-4148 release seq=274 epoch=1
+t=5671 settler p1 e1 ack274 (-24185,163,36524) sees[] hp47/65 in_combat rage100/100
+t=5690 settler swing -> applied seq=275 epoch=1 entity=creature:20105 facing=41111 pitch=-4148 release seq=276 epoch=1
+t=5691 settler p1 e1 ack276 (-24185,163,36524) sees[] hp47/65 in_combat rage100/100
+t=5700 settler p1 e1 ack276 (-24185,163,36524) sees[] hp47/65 in_combat rage100/100
+t=5704 settler p1 e1 ack276 (-24185,163,36524) sees[] hp47/65 in_combat rage100/100 events[dealt:creature:20105:6,contact:settler>creature:20105:torso]
+t=5710 settler swing -> applied seq=277 epoch=1 entity=creature:20105 facing=41111 pitch=-4148 release seq=278 epoch=1
+t=5711 settler p1 e1 ack278 (-24185,163,36524) sees[] hp47/65 in_combat rage100/100
+t=5730 settler swing -> applied seq=279 epoch=1 entity=creature:20105 facing=41111 pitch=-4148 release seq=280 epoch=1
+t=5731 settler p1 e1 ack280 (-24185,163,36524) sees[] hp47/65 in_combat rage100/100
+t=5750 settler swing -> applied seq=281 epoch=1 entity=creature:20105 facing=41111 pitch=-4148 release seq=282 epoch=1
+t=5751 settler p1 e1 ack282 (-24185,163,36524) sees[] hp47/65 in_combat rage100/100
+t=5760 settler p1 e1 ack282 (-24185,163,36524) sees[] hp47/65 in_combat rage100/100
+t=5770 settler swing -> applied seq=283 epoch=1 entity=creature:20105 facing=41111 pitch=-4148 release seq=284 epoch=1
+t=5771 settler p1 e1 ack284 (-24185,163,36524) sees[] hp47/65 in_combat rage100/100
+t=5790 settler swing -> applied seq=285 epoch=1 entity=creature:20105 facing=41111 pitch=-4148 release seq=286 epoch=1
+t=5791 settler p1 e1 ack286 (-24185,163,36524) sees[] hp47/65 in_combat rage100/100
+t=5799 settler p1 e1 ack286 (-24185,163,36524) sees[] hp42/65 in_combat rage100/100 events[taken:creature:20105:5]
+t=5804 settler p1 e1 ack286 (-24185,163,36524) sees[] hp42/65 in_combat rage100/100 events[dealt:creature:20105:3,died:creature:20105,quest:2003:0=3,contact:settler>creature:20105:torso]
+t=5810 settler swing -> applied seq=287 epoch=1 entity=creature:20105 facing=41227 pitch=-4798 release seq=288 epoch=1
+t=5811 settler p1 e1 ack288 (-24196,163,36513) sees[] hp42/65 in_combat rage100/100
+t=5820 settler p1 e1 ack288 (-24194,163,36515) sees[] hp42/65 in_combat rage100/100
+t=5830 settler swing -> applied seq=289 epoch=1 entity=creature:20105 facing=41123 pitch=-4436 release seq=290 epoch=1
+t=5831 settler p1 e1 ack290 (-24190,163,36518) sees[] hp42/65 in_combat rage100/100
+t=5850 settler swing -> applied seq=291 epoch=1 entity=creature:20105 facing=41210 pitch=-4529 release seq=292 epoch=1
+t=5851 settler p1 e1 ack292 (-24191,163,36518) sees[] hp42/65 in_combat rage100/100
+t=5870 settler swing -> applied seq=293 epoch=1 entity=creature:20105 facing=40960 pitch=-14076 release seq=294 epoch=1
+t=5871 settler p1 e1 ack294 (-24251,167,36461) sees[] hp42/65 in_combat rage100/100
+t=5880 settler p1 e1 ack294 (-24274,168,36437) sees[] hp42/65 in_combat rage100/100
+t=5890 settler swing -> applied seq=295 epoch=1 entity=creature:20105 facing=8192 pitch=-7231 release seq=296 epoch=1
+t=5891 settler p1 e1 ack296 (-24296,169,36415) sees[] hp42/65 in_combat rage100/100
+t=5910 settler swing -> applied seq=297 epoch=1 entity=creature:20105 facing=8578 pitch=-7164 release seq=298 epoch=1
+t=5911 settler p1 e1 ack298 (-24297,169,36417) sees[] hp42/65 in_combat rage100/100
+t=5930 settler swing -> applied seq=299 epoch=1 entity=creature:20105 facing=8192 pitch=-7633 release seq=300 epoch=1
+t=5931 settler p1 e1 ack300 (-24291,169,36419) sees[] hp42/65 in_combat rage100/100
+t=5940 settler p1 e1 ack300 (-24291,169,36419) sees[] hp42/65 in_combat rage100/100
+t=5950 settler swing -> applied seq=301 epoch=1 entity=creature:20105 facing=8045 pitch=-7848 release seq=302 epoch=1
+t=5951 settler p1 e1 ack302 (-24289,169,36421) sees[] hp42/65 in_combat rage100/100
+t=5970 settler swing -> applied seq=303 epoch=1 entity=creature:20105 facing=8026 pitch=-8471 release seq=304 epoch=1
+t=5971 settler p1 e1 ack304 (-24286,169,36424) sees[] hp42/65 in_combat rage100/100
+t=5990 settler swing -> applied seq=305 epoch=1 entity=creature:20105 facing=40763 pitch=-8906 release seq=306 epoch=1
+t=5991 settler p1 e1 ack306 (-24228,165,36483) sees[] hp42/65 in_combat rage100/100
+t=6000 settler p1 e1 ack306 (-24227,165,36485) sees[] hp42/65 in_combat rage100/100
+t=6010 settler swing -> applied seq=307 epoch=1 entity=creature:20105 facing=40800 pitch=-7844 release seq=308 epoch=1
+t=6011 settler p1 e1 ack308 (-24224,165,36489) sees[] hp42/65 in_combat rage100/100
+t=6030 settler swing -> applied seq=309 epoch=1 entity=creature:20105 facing=40624 pitch=-8088 release seq=310 epoch=1
+t=6031 settler p1 e1 ack310 (-24224,165,36488) sees[] hp42/65 in_combat rage100/100
+t=6051 expect settler quest 2003 ok quest=2003 active progress=[3, 0, 0]
+t=6051 settler p1 e1 ack310 (-24281,168,36428) sees[] hp42/65 in_combat rage100/100
+t=6052 settler swing -> applied seq=311 epoch=1 entity=creature:20102 facing=35055 stepping_in
+t=6053 settler p1 e1 ack311 (-24287,169,36420) sees[] hp42/65 in_combat rage100/100
+t=6060 settler p1 e1 ack311 (-24306,170,36392) sees[] hp42/65 in_combat rage100/100
+t=6072 settler swing -> applied seq=312 epoch=1 entity=creature:20102 facing=34967 stepping_in
+t=6073 settler p1 e1 ack312 (-24332,172,36347) sees[] hp42/65 in_combat rage100/100
+t=6092 settler swing -> applied seq=313 epoch=1 entity=creature:20102 facing=34973 stepping_in
+t=6093 settler p1 e1 ack313 (-24353,174,36246) sees[] hp42/65 in_combat rage100/100
+t=6104 settler p1 e1 ack313 (-24367,175,36187) sees[] hp42/65 rage100/100
+t=6112 settler swing -> applied seq=314 epoch=1 entity=creature:20102 facing=34961 stepping_in
+t=6113 settler p1 e1 ack314 (-24379,176,36139) sees[] hp42/65 rage100/100
+t=6120 settler p1 e1 ack314 (-24387,177,36103) sees[] hp42/65 rage100/100
+t=6132 settler swing -> applied seq=315 epoch=1 entity=creature:20102 facing=34959 stepping_in
+t=6133 settler p1 e1 ack315 (-24403,178,36034) sees[] hp42/65 rage100/100
+t=6152 settler swing -> applied seq=316 epoch=1 entity=creature:20102 facing=34934 stepping_in
+t=6153 settler p1 e1 ack316 (-24441,181,35915) sees[] hp42/65 rage100/100
+t=6172 settler swing -> applied seq=317 epoch=1 entity=creature:20102 facing=34686 stepping_in
+t=6173 settler p1 e1 ack317 (-24540,189,35764) sees[] hp42/65 rage100/100
+t=6180 settler p1 e1 ack317 (-24547,189,35728) sees[] hp42/65 rage100/100
+t=6192 settler swing -> applied seq=318 epoch=1 entity=creature:20102 facing=34687 stepping_in
+t=6193 settler p1 e1 ack318 (-24559,191,35661) sees[] hp42/65 rage100/100
+t=6212 settler swing -> applied seq=319 epoch=1 entity=creature:20102 facing=34688 stepping_in
+t=6213 settler p1 e1 ack319 (-24596,195,35460) sees[] hp42/65 rage100/100
+t=6232 settler swing -> applied seq=320 epoch=1 entity=creature:20102 facing=34676 stepping_in
+t=6233 settler p1 e1 ack320 (-24634,198,35277) sees[] hp42/65 rage100/100
+t=6240 settler p1 e1 ack320 (-24648,199,35277) sees[] hp42/65 rage100/100
+t=6252 settler swing -> applied seq=321 epoch=1 entity=creature:20102 facing=34501 stepping_in
+t=6253 settler p1 e1 ack321 (-24688,202,35205) sees[] hp42/65 rage100/100
+t=6272 settler swing -> applied seq=322 epoch=1 entity=creature:20102 facing=34500 stepping_in
+t=6273 settler p1 e1 ack322 (-24723,206,34998) sees[] hp42/65 rage100/100
+t=6292 settler swing -> applied seq=323 epoch=1 entity=creature:20102 facing=34503 stepping_in
+t=6293 settler p1 e1 ack323 (-24757,210,34791) sees[] hp42/65 rage100/100
+t=6300 settler p1 e1 ack323 (-24769,212,34718) sees[] hp42/65 rage100/100
+t=6312 settler swing -> applied seq=324 epoch=1 entity=creature:20102 facing=34502 stepping_in
+t=6313 settler p1 e1 ack324 (-24791,215,34584) sees[] hp42/65 rage100/100
+t=6332 settler swing -> applied seq=325 epoch=1 entity=creature:20102 facing=34507 stepping_in
+t=6333 settler p1 e1 ack325 (-24826,219,34377) sees[] hp42/65 rage100/100
+t=6352 settler swing -> applied seq=326 epoch=1 entity=creature:20102 facing=34505 stepping_in
+t=6353 settler p1 e1 ack326 (-24860,223,34170) sees[] hp42/65 rage100/100
+t=6360 settler p1 e1 ack326 (-24872,225,34097) sees[] hp42/65 rage100/100
+t=6372 settler swing -> applied seq=327 epoch=1 entity=creature:20102 facing=34512 stepping_in
+t=6373 settler p1 e1 ack327 (-24895,228,33963) sees[] hp42/65 rage100/100
+t=6392 settler swing -> applied seq=328 epoch=1 entity=creature:20102 facing=34512 stepping_in
+t=6393 settler p1 e1 ack328 (-24929,232,33755) sees[] hp42/65 rage100/100
+t=6409 settler p1 e1 ack328 (-24957,235,33590) sees[] hp42/65 in_combat rage100/100
+t=6412 settler swing -> applied seq=329 epoch=1 entity=creature:20102 facing=34609 stepping_in
+t=6413 settler p1 e1 ack329 (-24964,236,33548) sees[] hp42/65 in_combat rage100/100
+t=6420 settler p1 e1 ack329 (-24977,237,33476) sees[] hp42/65 in_combat rage100/100
+t=6432 settler swing -> applied seq=330 epoch=1 entity=creature:20102 facing=34664 stepping_in
+t=6433 settler p1 e1 ack330 (-25001,240,33342) sees[] hp42/65 in_combat rage100/100
+t=6442 settler step_in -> applied seq=331 epoch=1 entity=creature:20102 facing=34664 stopped
+t=6443 settler p1 e1 ack331 (-25019,243,33241) sees[] hp42/65 in_combat rage100/100
+t=6452 settler swing -> applied seq=332 epoch=1 entity=creature:20102 facing=34685 pitch=-2699 release seq=333 epoch=1
+t=6453 settler p1 e1 ack333 (-25020,243,33233) sees[] hp42/65 in_combat rage100/100
+t=6466 settler p1 e1 ack333 (-25031,244,33175) sees[] hp37/65 in_combat rage100/100 events[dealt:creature:20102:7,contact:settler>creature:20102:leg,taken:creature:20102:5,mutual:settler>creature:20102]
+t=6472 settler swing -> applied seq=334 epoch=1 entity=creature:20102 facing=34663 pitch=-4249 release seq=335 epoch=1
+t=6473 settler p1 e1 ack335 (-25031,244,33175) sees[] hp37/65 in_combat rage100/100
+t=6480 settler p1 e1 ack335 (-25031,244,33175) sees[] hp37/65 in_combat rage100/100
+t=6492 settler swing -> applied seq=336 epoch=1 entity=creature:20102 facing=34663 pitch=-4249 release seq=337 epoch=1
+t=6493 settler p1 e1 ack337 (-25031,244,33175) sees[] hp37/65 in_combat rage100/100
+t=6494 settler p1 e1 ack337 (-25031,244,33175) sees[] hp37/65 in_combat rage100/100 events[dealt:creature:20102:4,contact:settler>creature:20102:leg]
+t=6512 settler swing -> applied seq=338 epoch=1 entity=creature:20102 facing=34663 pitch=-4249 release seq=339 epoch=1
+t=6513 settler p1 e1 ack339 (-25031,244,33175) sees[] hp37/65 in_combat rage100/100
+t=6532 settler swing -> applied seq=340 epoch=1 entity=creature:20102 facing=34663 pitch=-4249 release seq=341 epoch=1
+t=6533 settler p1 e1 ack341 (-25031,244,33175) sees[] hp37/65 in_combat rage100/100
+t=6540 settler p1 e1 ack341 (-25031,244,33175) sees[] hp37/65 in_combat rage100/100
+t=6546 settler p1 e1 ack341 (-25031,244,33175) sees[] hp37/65 in_combat rage100/100 events[dealt:creature:20102:9,contact:settler>creature:20102:torso]
+t=6552 settler swing -> applied seq=342 epoch=1 entity=creature:20102 facing=34663 pitch=-4249 release seq=343 epoch=1
+t=6553 settler p1 e1 ack343 (-25031,244,33175) sees[] hp37/65 in_combat rage100/100
+t=6572 settler swing -> applied seq=344 epoch=1 entity=creature:20102 facing=34663 pitch=-4249 release seq=345 epoch=1
+t=6573 settler p1 e1 ack345 (-25031,244,33175) sees[] hp37/65 in_combat rage100/100
+t=6592 settler swing -> applied seq=346 epoch=1 entity=creature:20102 facing=34663 pitch=-4249 release seq=347 epoch=1
+t=6593 settler p1 e1 ack347 (-25031,244,33175) sees[] hp37/65 in_combat rage100/100
+t=6600 settler p1 e1 ack347 (-25031,244,33175) sees[] hp37/65 in_combat rage100/100
+t=6612 settler swing -> applied seq=348 epoch=1 entity=creature:20102 facing=34663 pitch=-4249 release seq=349 epoch=1
+t=6613 settler p1 e1 ack349 (-25031,244,33175) sees[] hp37/65 in_combat rage100/100
+t=6632 settler swing -> applied seq=350 epoch=1 entity=creature:20102 facing=34663 pitch=-4249 release seq=351 epoch=1
+t=6633 settler p1 e1 ack351 (-25031,244,33175) sees[] hp37/65 in_combat rage100/100
+t=6646 settler p1 e1 ack351 (-25031,244,33175) sees[] hp37/65 in_combat rage100/100 events[dealt:creature:20102:7,contact:settler>creature:20102:leg]
+t=6652 settler swing -> applied seq=352 epoch=1 entity=creature:20102 facing=34663 pitch=-4249 release seq=353 epoch=1
+t=6653 settler p1 e1 ack353 (-25031,244,33175) sees[] hp37/65 in_combat rage100/100
+t=6660 settler p1 e1 ack353 (-25031,244,33175) sees[] hp37/65 in_combat rage100/100
+t=6672 settler swing -> applied seq=354 epoch=1 entity=creature:20102 facing=34663 pitch=-4249 release seq=355 epoch=1
+t=6673 settler p1 e1 ack355 (-25031,244,33175) sees[] hp37/65 in_combat rage100/100
+t=6674 settler p1 e1 ack355 (-25031,244,33175) sees[] hp37/65 in_combat rage100/100 events[dealt:creature:20102:6,contact:settler>creature:20102:leg]
+t=6682 settler p1 e1 ack355 (-25031,244,33175) sees[] hp34/65 in_combat rage100/100 events[taken:creature:20102:3]
+t=6692 settler swing -> applied seq=356 epoch=1 entity=creature:20102 facing=34663 pitch=-4249 release seq=357 epoch=1
+t=6693 settler p1 e1 ack357 (-25031,244,33175) sees[] hp34/65 in_combat rage100/100
+t=6712 settler swing -> applied seq=358 epoch=1 entity=creature:20102 facing=34663 pitch=-4249 release seq=359 epoch=1
+t=6713 settler p1 e1 ack359 (-25031,244,33175) sees[] hp34/65 in_combat rage100/100
+t=6720 settler p1 e1 ack359 (-25031,244,33175) sees[] hp34/65 in_combat rage100/100
+t=6726 settler p1 e1 ack359 (-25031,244,33175) sees[] hp34/65 in_combat rage100/100 events[dealt:creature:20102:8,contact:settler>creature:20102:torso]
+t=6732 settler swing -> applied seq=360 epoch=1 entity=creature:20102 facing=34663 pitch=-4249 release seq=361 epoch=1
+t=6733 settler p1 e1 ack361 (-25031,244,33175) sees[] hp34/65 in_combat rage100/100
+t=6752 settler swing -> applied seq=362 epoch=1 entity=creature:20102 facing=34663 pitch=-4249 release seq=363 epoch=1
+t=6753 settler p1 e1 ack363 (-25031,244,33175) sees[] hp34/65 in_combat rage100/100
+t=6772 settler swing -> applied seq=364 epoch=1 entity=creature:20102 facing=34663 pitch=-4249 release seq=365 epoch=1
+t=6773 settler p1 e1 ack365 (-25031,244,33175) sees[] hp34/65 in_combat rage100/100
+t=6780 settler p1 e1 ack365 (-25031,244,33175) sees[] hp34/65 in_combat rage100/100
+t=6792 settler swing -> applied seq=366 epoch=1 entity=creature:20102 facing=34663 pitch=-4249 release seq=367 epoch=1
+t=6793 settler p1 e1 ack367 (-25031,244,33175) sees[] hp34/65 in_combat rage100/100
+t=6812 settler swing -> applied seq=368 epoch=1 entity=creature:20102 facing=34663 pitch=-4249 release seq=369 epoch=1
+t=6813 settler p1 e1 ack369 (-25031,244,33175) sees[] hp34/65 in_combat rage100/100
+t=6826 settler p1 e1 ack369 (-25031,244,33175) sees[] hp49/80 in_combat rage100/100 events[dealt:creature:20102:5,died:creature:20102,quest:2003:0=4,contact:settler>creature:20102:leg]
+t=6832 settler swing -> applied seq=370 epoch=1 entity=creature:20102 facing=34633 pitch=-5015 release seq=371 epoch=1
+t=6833 settler p1 e1 ack371 (-25034,245,33159) sees[] hp49/80 in_combat rage100/100
+t=6840 settler p1 e1 ack371 (-25034,245,33161) sees[] hp49/80 in_combat rage100/100
+t=6852 expect settler quest 2003 ok quest=2003 active progress=[4, 0, 0]
+t=6852 expect settler unit bot:settler alive ok L3 hp62% (-25032,244,33168) [in_combat]
+t=6852 settler p1 e1 ack371 (-25032,244,33168) sees[] hp49/80 in_combat rage100/100
+t=6852 settler move -> applied seq=372 epoch=1 forward=1 strafe=0 facing=16922
+t=6853 settler p1 e1 ack372 (-25031,244,33167) sees[] hp49/80 in_combat rage100/100
+t=6900 settler p1 e1 ack372 (-24658,215,33143) sees[] hp49/80 in_combat rage100/100
+t=6960 settler p1 e1 ack372 (-24034,175,33078) sees[] hp49/80 in_combat rage100/100
+t=7020 settler p1 e1 ack372 (-23405,148,33045) sees[] hp49/80 in_combat rage100/100
+t=7080 settler p1 e1 ack372 (-22776,129,33012) sees[] hp49/80 in_combat rage100/100
+t=7126 settler p1 e1 ack372 (-22294,119,32987) sees[] hp49/80 rage100/100
+t=7140 settler p1 e1 ack372 (-22147,117,32980) sees[] hp49/80 rage100/100
+t=7200 settler p1 e1 ack372 (-21518,109,32947) sees[] hp49/80 rage100/100
+t=7260 settler p1 e1 ack372 (-20889,103,32915) sees[] hp49/80 rage100/100
+t=7320 settler p1 e1 ack372 (-20260,97,32882) sees[] hp49/80 rage100/100
+t=7380 settler p1 e1 ack372 (-19631,95,32849) sees[] hp49/80 rage100/100
+t=7440 settler p1 e1 ack372 (-19002,95,32817) sees[] hp49/80 rage100/100
+t=7485 settler p1 e1 ack372 (-18530,97,32792) sees[] hp52/80 rage100/100
+t=7500 settler p1 e1 ack372 (-18373,97,32784) sees[] hp52/80 rage100/100
+t=7500 settler move -> applied seq=373 epoch=1 forward=1 strafe=0 facing=22592
+t=7501 settler p1 e1 ack373 (-18364,97,32778) sees[] hp52/80 rage100/100
+t=7545 settler p1 e1 ack373 (-17982,98,32519) sees[] hp55/80 rage100/100
+t=7560 settler p1 e1 ack373 (-17851,96,32431) sees[] hp55/80 rage100/100
+t=7605 settler p1 e1 ack373 (-17460,92,32166) sees[] hp58/80 rage100/100
+t=7620 settler p1 e1 ack373 (-17329,91,32078) sees[] hp58/80 rage100/100
+t=7665 settler p1 e1 ack373 (-16938,90,31813) sees[] hp61/80 rage100/100
+t=7680 settler p1 e1 ack373 (-16808,90,31725) sees[] hp61/80 rage100/100
+t=7725 settler p1 e1 ack373 (-16416,91,31460) sees[] hp64/80 rage100/100
+t=7740 settler p1 e1 ack373 (-16286,92,31372) sees[] hp64/80 rage100/100
+t=7785 settler p1 e1 ack373 (-15895,97,31107) sees[] hp67/80 rage100/100
+t=7800 settler p1 e1 ack373 (-15764,99,31018) sees[] hp67/80 rage100/100
+t=7845 settler p1 e1 ack373 (-15373,108,30754) sees[] hp70/80 rage100/100
+t=7850 settler move -> applied seq=374 epoch=1 forward=0 strafe=0 facing=22696
+t=7851 settler p1 e1 ack374 (-15323,109,30720) sees[] hp70/80 rage100/100
+t=7852 settler sheathe -> applied seq=375 epoch=1
+t=7853 settler p1 e1 ack375 (-15316,109,30716) sees[] hp70/80 rage100/100
+t=7854 settler complete_quest -> applied seq=376 epoch=1 npc=2001 quest=2003 choice=0
+t=7855 settler p1 e1 ack376 (-15316,109,30716) sees[] hp70/80 rage100/100 events[quest_done:2003]
+t=7856 expect settler quest 2003 ok quest=2003 completed
+t=7856 settler p1 e1 ack376 (-15316,109,30716) sees[] hp70/80 rage100/100
+t=7856 settler accept_quest -> applied seq=377 epoch=1 npc=2001 quest=2004
+t=7857 settler p1 e1 ack377 (-15316,109,30716) sees[] hp70/80 rage100/100
+t=7860 settler p1 e1 ack377 (-15316,109,30716) sees[] hp70/80 rage100/100
+t=7905 settler p1 e1 ack377 (-15316,109,30716) sees[] hp73/80 rage100/100
+t=7920 expect settler quest 2004 ok quest=2004 active progress=[0, 0, 0]
+t=7920 expect settler progression ok level=3 xp=180/600
+t=7920 expect settler copper ok copper=30
+t=7920 settler p1 e1 ack377 (-15316,109,30716) sees[] hp73/80 rage100/100
+PASS isendale-first-hour ticks=7920 steps=231 expectations=18 failures=0

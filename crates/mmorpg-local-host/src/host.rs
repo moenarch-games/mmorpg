@@ -1,6 +1,7 @@
 //! The local single-player zone host behind the wasm-bindgen surface.
 //!
-//! It owns one `ZoneSimulation` built from the same content as
+//! It owns one `ZoneSimulation`, of the zone the world was asked to start in (#2117: Greyhaven
+//! unless a caller names another [`TerrainZone`]), built from the same content as
 //! `mmorpg-zone-host` and plays the session role that `game-server`'s
 //! `MatchRuntime` plays for network hosts: it allocates player IDs, drops
 //! stale command sequences, and publishes only encoded player-scoped
@@ -26,13 +27,16 @@ use mmorpg_core::{
 use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_greyhaven::redbrand_depths::{self, is_depths_zone};
 use mmorpg_greyhaven::sandbox::{self as sandbox_zone, SandboxMove};
+use mmorpg_greyhaven::terrain_zone::TerrainZone;
 use mmorpg_protocol::{
-    ProtocolError, decode_boss_outcome, decode_observed_command,
+    ProtocolError, SheetRevisions, decode_boss_outcome, decode_observed_command,
     decode_upgradable_canonical_snapshot, encode_boss_outcome, encode_canonical_snapshot,
-    encode_command, pack_snapshot,
+    encode_command, pack_snapshot_acknowledged,
 };
 
-/// The zone the local host simulates. It matches `mmorpg-zone-host`'s default
+/// The zone the local host simulates by default, and the zone every review scenario runs in. It
+/// is also the one lease holder a page is, whatever zone its world starts in: a character's lease
+/// passes from page to page by its epoch alone. It matches `mmorpg-zone-host`'s default
 /// `MMORPG_ZONE_IDS=1`, so local and network projections carry the same zone ID.
 pub const LOCAL_ZONE_ID: ZoneId = ZoneId::new(1);
 
@@ -169,7 +173,7 @@ pub struct LocalZoneHost {
 }
 
 /// The local world built a part at a time (#1919, [`mmorpg_core::ZoneBuild`]): the page joins its
-/// world without building Greyhaven's zone in one task. [`LocalZoneHost::with_world_seed`] and
+/// world without building its zone in one task. [`LocalZoneHost::with_world_seed`] and
 /// [`LocalZoneHost::from_world_checkpoint`] are this build finished at once.
 pub struct LocalWorldBuild {
     build: mmorpg_core::ZoneBuild,
@@ -185,11 +189,12 @@ enum WorldEnding {
 }
 
 impl LocalWorldBuild {
-    /// A fresh world whose rolls derive from `world_seed`; see [`LocalZoneHost::with_world_seed`].
-    pub fn fresh(world_seed: u64) -> Result<Self, LocalZoneError> {
+    /// A fresh world of the zone `start` whose rolls derive from `world_seed`; see
+    /// [`LocalZoneHost::with_world_seed`].
+    pub fn fresh(start: TerrainZone, world_seed: u64) -> Result<Self, LocalZoneError> {
         // The browser's single-player world is Greyhaven's game (#1633).
         mmorpg_greyhaven::install();
-        let build = mmorpg_core::ZoneBuild::new(LOCAL_ZONE_ID, hosted_content(), world_seed)
+        let build = mmorpg_core::ZoneBuild::new(start.id(), start.content(), world_seed)
             .map_err(LocalZoneError::Zone)?;
         Ok(Self {
             build,
@@ -198,24 +203,28 @@ impl LocalWorldBuild {
         })
     }
 
-    /// The world of a checkpoint; see [`LocalZoneHost::from_world_checkpoint`]. Refuses bytes
-    /// of another version or zone now; the rest of the checkpoint's validation is the finish's.
+    /// The world of a checkpoint, in the zone it was saved from; see
+    /// [`LocalZoneHost::from_world_checkpoint`]. Refuses bytes of another version or of a zone no
+    /// world starts in now; the rest of the checkpoint's validation is the finish's.
     pub fn from_checkpoint(bytes: &[u8]) -> Result<Self, LocalZoneError> {
         let snapshot =
             decode_upgradable_canonical_snapshot(bytes).map_err(LocalZoneError::Command)?;
-        if snapshot.zone_id != LOCAL_ZONE_ID || !snapshot.players.is_empty() {
+        let Some(start) =
+            TerrainZone::of_id(snapshot.zone_id).filter(|_| snapshot.players.is_empty())
+        else {
             return Err(LocalZoneError::Zone(ZoneError::new(
-                "a world checkpoint is the local zone without players",
+                "a world checkpoint is a start zone without players",
             )));
-        }
+        };
+        mmorpg_greyhaven::install();
         let world_seed = snapshot.world_seed;
-        let content = hosted_content();
+        let content = start.content();
         let ending = if snapshot.content_revision == content.revision() {
             WorldEnding::Restore(Box::new(snapshot))
         } else {
             WorldEnding::Carry(Box::new(snapshot))
         };
-        let build = mmorpg_core::ZoneBuild::new(LOCAL_ZONE_ID, content, world_seed)
+        let build = mmorpg_core::ZoneBuild::new(start.id(), content, world_seed)
             .map_err(LocalZoneError::Zone)?;
         Ok(Self {
             build,
@@ -266,10 +275,10 @@ impl LocalZoneHost {
         Self::with_world_seed(0)
     }
 
-    /// A fresh world whose rolls derive from `world_seed` (#1111) as well as the content's
+    /// A fresh Greyhaven whose rolls derive from `world_seed` (#1111) as well as the content's
     /// seed; the page draws one per new world. 0 is the content seed alone, as [`Self::new`].
     pub fn with_world_seed(world_seed: u64) -> Result<Self, LocalZoneError> {
-        LocalWorldBuild::fresh(world_seed)?.finish()
+        LocalWorldBuild::fresh(TerrainZone::default(), world_seed)?.finish()
     }
 
     /// The local world's host around `zone`, a fresh or restored local zone.
@@ -458,9 +467,11 @@ impl LocalZoneHost {
         LocalWorldBuild::from_checkpoint(bytes)?.finish()
     }
 
-    /// Rehearses a local entry on a private copy without acquiring a lease or writing storage.
-    /// Restore the same checkpoint the real entry can use, and project only the viewer's sheet.
+    /// Rehearses a local entry into the zone `start` on a private copy without acquiring a lease
+    /// or writing storage. Restore the same checkpoint the real entry can use, and project only
+    /// the viewer's sheet.
     pub fn entry_preview(
+        start: TerrainZone,
         checkpoint: Option<&[u8]>,
         record: Option<mmorpg_core::CharacterRecord>,
         class: ClassChoice,
@@ -469,7 +480,11 @@ impl LocalZoneHost {
         const VIEWER: PlayerId = 1;
         let mut host = checkpoint
             .and_then(|bytes| Self::from_world_checkpoint(bytes).ok())
-            .map_or_else(Self::new, Ok)?;
+            .filter(|host| host.zone_id() == start.id())
+            .map_or_else(
+                || LocalWorldBuild::fresh(start, 0).and_then(LocalWorldBuild::finish),
+                Ok,
+            )?;
         match record {
             Some(mut record) => {
                 if let Some(migrated) = migrated_look(&record.appearance, look) {
@@ -1187,10 +1202,21 @@ impl LocalZoneHost {
         }
     }
 
-    /// The encoded player-scoped projection addressed to `player_id`, the same
-    /// budget-packed bytes a network host sends. Canonical state never leaves
-    /// this type.
+    /// The encoded player-scoped projection addressed to `player_id` for a client that holds
+    /// no sheet, the same budget-packed bytes a network host sends first. Canonical state never
+    /// leaves this type.
     pub fn projection(&self, player_id: PlayerId) -> Result<Vec<u8>, LocalZoneError> {
+        self.projection_acknowledged(player_id, SheetRevisions::default())
+    }
+
+    /// [`Self::projection`] for a client that holds the sheets of `acknowledged` (#544). They
+    /// stay out of the bytes, as a network host leaves them out, so the budget they would take
+    /// carries units instead.
+    pub fn projection_acknowledged(
+        &self,
+        player_id: PlayerId,
+        acknowledged: SheetRevisions,
+    ) -> Result<Vec<u8>, LocalZoneError> {
         if !self.last_sequences.contains_key(&player_id) {
             return Err(LocalZoneError::UnknownPlayer(player_id));
         }
@@ -1198,7 +1224,7 @@ impl LocalZoneHost {
             .zone
             .snapshot_for_player(player_id)
             .map_err(LocalZoneError::Zone)?;
-        pack_snapshot(&snapshot)
+        pack_snapshot_acknowledged(&snapshot, acknowledged)
             .map(|packed| packed.payload)
             .map_err(LocalZoneError::Command)
     }
@@ -1946,6 +1972,7 @@ mod tests {
             sex: mmorpg_core::Sex::Female,
         };
         let bytes = LocalZoneHost::entry_preview(
+            TerrainZone::default(),
             Some(&checkpoint),
             Some(record.clone()),
             other,
@@ -1992,6 +2019,69 @@ mod tests {
         assert!(LocalZoneHost::from_world_checkpoint(&bytes[..bytes.len() - 1]).is_err());
     }
 
+    /// #2117: a world can start in any terrain zone. A character made in Isendale enters on its
+    /// spawn, and its record and that zone's checkpoint bring it back where it left, under the
+    /// page's one lease holder; the default world stays Greyhaven.
+    #[test]
+    fn a_world_started_in_isendale_resumes_there() {
+        let id = || CharacterId::new("local-character").unwrap();
+        let class = ClassChoice {
+            class: mmorpg_core::PlayerClass::Warden,
+            sex: mmorpg_core::Sex::Male,
+        };
+        let holder = |zone_epoch| LeaseHolder {
+            zone_id: LOCAL_ZONE_ID,
+            zone_epoch,
+        };
+        let start = TerrainZone::Isendale;
+        let mut store = CharacterStore::new(mmorpg_characters::MemoryEntries::default());
+        let mut host = LocalWorldBuild::fresh(start, 7).unwrap().finish().unwrap();
+        assert_eq!(host.zone_id(), start.id());
+        assert_eq!(host.content_revision(), start.content().revision());
+        let player = host
+            .enter_with_appearance(&mut store, id(), class, Appearance::DEFAULT, holder(1))
+            .unwrap();
+        let spawn = own_position(&host, player);
+        assert_eq!([spawn[0], spawn[2]], start.spawn_grid().origin);
+        for sequence in 1..40 {
+            host.submit(player, sequence, &run(EAST)).unwrap();
+            host.tick().unwrap();
+        }
+        let left = own_position(&host, player);
+        assert!(left[0] > spawn[0] + 300, "it walked: {spawn:?} to {left:?}");
+        host.exit(&mut store, player).unwrap();
+        let checkpoint = host.world_checkpoint().unwrap();
+        let record = store.committed(&id()).unwrap().unwrap().record;
+        assert_eq!(record.location.zone_id, start.id());
+
+        let mut resumed = LocalZoneHost::from_world_checkpoint(&checkpoint).unwrap();
+        assert_eq!(resumed.zone_id(), start.id());
+        assert_eq!(resumed.current_tick(), host.current_tick());
+        let player = resumed
+            .enter_with_appearance(&mut store, id(), class, Appearance::DEFAULT, holder(2))
+            .unwrap();
+        assert_eq!(own_position(&resumed, player), left);
+
+        // The entry preview rehearses that zone, and never another zone's checkpoint.
+        let preview = |checkpoint: Option<&[u8]>| {
+            let bytes = LocalZoneHost::entry_preview(
+                start,
+                checkpoint,
+                Some(record.clone()),
+                class,
+                Appearance::DEFAULT,
+            )
+            .unwrap();
+            mmorpg_protocol::decode_complete_snapshot(&bytes).unwrap()
+        };
+        let greyhaven = LocalZoneHost::new().unwrap();
+        assert_eq!(greyhaven.zone_id(), LOCAL_ZONE_ID);
+        assert_eq!(preview(Some(&checkpoint)).tick, host.current_tick());
+        let other = preview(Some(&greyhaven.world_checkpoint().unwrap()));
+        assert_eq!(other.zone_id, start.id());
+        assert_eq!(other.entities[0].position, left);
+    }
+
     /// The local world built in steps (#1919) is the world built at once, byte for byte in its
     /// canonical snapshot, fresh and from a checkpoint, and both play on alike.
     #[test]
@@ -2017,7 +2107,10 @@ mod tests {
             player
         };
         let mut at_once = LocalZoneHost::with_world_seed(7).unwrap();
-        let mut in_steps = stepped(LocalWorldBuild::fresh(7).unwrap(), 37);
+        let mut in_steps = stepped(
+            LocalWorldBuild::fresh(TerrainZone::default(), 7).unwrap(),
+            37,
+        );
         assert_eq!(canonical(&in_steps), canonical(&at_once));
         let player = play(&mut at_once);
         assert_eq!(play(&mut in_steps), player);
@@ -2339,6 +2432,25 @@ mod tests {
             mmorpg_protocol::decode_canonical_snapshot(&bytes).is_err(),
             "canonical recovery state never reaches the browser"
         );
+    }
+
+    /// The sheets filled the budget every tick and a boulder ranked behind every foe, so the
+    /// loose boulder on the Redbrand quarry's spur was never drawn.
+    #[test]
+    fn a_client_that_holds_its_sheets_receives_more_units_and_the_boulder_beside_it() {
+        use mmorpg_core::EntityKind;
+        let (host, player) = LocalZoneHost::scenario(Scenario::BoulderTrap, 7).unwrap();
+        let mut client = mmorpg_protocol::SnapshotDecoder::new();
+        let first = client.decode(&host.projection(player).unwrap()).unwrap();
+        let bytes = host
+            .projection_acknowledged(player, client.revisions())
+            .unwrap();
+        let second = client.decode(&bytes).unwrap();
+        let nearest = &second.entities[1];
+        assert_eq!((nearest.kind, nearest.id), (EntityKind::Creature, 925));
+        assert!(second.entities.len() > first.entities.len());
+        assert_eq!(second.inventory, first.inventory);
+        assert_eq!(second.quests, first.quests);
     }
 
     /// The rares' review spots (#1388) start a Warden within sight of each rare.

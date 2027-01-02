@@ -140,7 +140,9 @@ export class PlacedKit {
       if (this.#disposed) { freeHandle(lods); return; }
       let next = 0;
       const levels = variants.map((entryLevels) => entryLevels.map(() => scenes[next++]!));
-      this.#levels = new InstancedLevels(kit.label, entries, levels, placements);
+      const built = await InstancedLevels.inPieces(kit.label, entries, levels, placements);
+      if (this.#disposed) { built.dispose(); freeHandle(lods); return; }
+      this.#levels = built;
     } catch (error) {
       freeHandle(lods);
       throw error;

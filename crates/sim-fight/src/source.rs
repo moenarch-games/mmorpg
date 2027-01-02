@@ -440,6 +440,10 @@ pub struct Foe {
     /// The share of its attacks that are its heavy one, where it has one.
     #[serde(default)]
     pub heavy_percent: u8,
+    /// Light hits neither interrupt nor throw it, and between two finishers that do it carries an
+    /// attack through ([`crate::Foe::shrugs`], #2115, #2145).
+    #[serde(default)]
+    pub shrugs_light_hits: bool,
     /// How fast it still turns while a motion winds up, and how long before the cut it stops.
     #[serde(default)]
     pub windup_turn_degrees_per_second: f32,

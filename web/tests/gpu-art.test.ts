@@ -11,6 +11,9 @@ function moduleWith(essential: string[]): ArtModule & { provided: string[]; unav
     ask: (...paths) => { wanted.push(...paths); },
     essentialBundlePaths: () => essential,
     provideBundleFile: (path) => { provided.push(path); },
+    sceneryTexturePaths: () => ["kits/rock.ktx2"],
+    provideBundleTexture: (path, bytes, mips) => { provided.push(`${path} ${bytes.byteLength} ${mips.byteLength}`); },
+    provideUnitTexture: (path, bytes, mips) => { provided.push(`unit ${path} ${bytes.byteLength} ${mips.byteLength}`); },
     bundleFilesWanted: () => wanted.length > 0,
     wantedBundleFiles: () => { const asked = wanted; wanted = []; return asked; },
     bundleFileUnavailable: (path) => { unavailable.push(path); },
@@ -55,6 +58,22 @@ describe("the WebGPU world's art files (#1470)", () => {
     await net.arrive("/site/characters/wolf.bin", 5);
     expect(module.provided).toEqual(["scenery/a.gltf", "scenery/a.bin", "characters/wolf.gltf", "characters/wolf.bin"]);
     expect(art.progress).toMatchObject({ asked: 2, arrived: 2, unavailable: 0, bytes: 50, essentialBytes: 40 });
+  });
+
+  test("a scenery image and a building's are handed over with the levels the worker made, or alone where it made none (#1919)", async () => {
+    const module = moduleWith([]);
+    const net = network();
+    const art = new GpuArt(module, "/", net.fetch);
+    const made: string[] = [];
+    art.convertTexture = async (bytes, levels) => { made.push(levels); return bytes.byteLength > 4 ? new Uint8Array(64) : bytes; };
+    for (const size of [8, 4]) {
+      module.ask("kits/rock.ktx2", "kits/house.ktx2");
+      art.collect();
+      await net.arrive("/kits/rock.ktx2", size);
+      await net.arrive("/kits/house.ktx2", size);
+    }
+    expect(module.provided).toEqual(["kits/rock.ktx2 8 64", "unit kits/house.ktx2 8 64", "kits/rock.ktx2", "kits/house.ktx2"]);
+    expect(made).toEqual(["file", "filtered", "file", "filtered"]);
   });
 
   test("requests run a few at a time, essential files before asked ones", async () => {

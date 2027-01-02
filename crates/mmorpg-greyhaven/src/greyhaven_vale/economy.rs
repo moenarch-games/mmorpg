@@ -149,8 +149,10 @@ struct OutcomeSource {
 }
 
 pub(crate) struct Economy {
-    vendors: Vec<(NpcId, VendorStock)>,
-    loot: Vec<(CreatureTemplateId, LootTable)>,
+    /// Every vendor's stock, in file order.
+    pub(crate) vendors: Vec<(NpcId, VendorStock)>,
+    /// Every creature's loot table.
+    pub(crate) loot: Vec<(CreatureTemplateId, LootTable)>,
 }
 
 /// What a vendor charges and pays back, and for a settlement trader the item origins its
@@ -352,12 +354,6 @@ fn parse_economy(
         }
         vendors.push((npc, stock));
     }
-    if let Some(missing) = [STARTER_VENDOR, FENFORD_TRADER, SMITH]
-        .into_iter()
-        .find(|npc| vendors.iter().all(|(id, _)| id != npc))
-    {
-        return Err(format!("named vendor NPC {} has no file", missing.get()));
-    }
     if let Some(trader) = settlements
         .people()
         .filter(|person| person.vendor.is_some())
@@ -422,21 +418,71 @@ fn parse_economy(
     Ok(Economy { vendors, loot })
 }
 
-/// The vendor and loot files the loaders read (#1591).
-pub(crate) fn files() -> Vec<File> {
-    let mut files = File::dir(
-        "greyhaven/vendors",
-        "vendor",
-        &VENDORS,
-        shape::<VendorSource>,
-    );
-    files.extend(File::dir(
-        "greyhaven/loot",
-        "loot",
-        &LOOT,
-        shape::<LootSource>,
-    ));
-    files
+/// Greyhaven's economy, with every vendor its code refers to.
+fn parse_greyhaven(
+    vendor_files: &[(&str, &str)],
+    loot_files: &[(&str, &str)],
+    templates: &[CreatureTemplate],
+    npcs: &[Npc],
+    catalog: &Catalog,
+    settlements: &Settlements,
+) -> Result<Economy, String> {
+    let economy = parse_economy(
+        vendor_files,
+        loot_files,
+        templates,
+        npcs,
+        catalog,
+        settlements,
+    )?;
+    if let Some(missing) = [STARTER_VENDOR, FENFORD_TRADER, SMITH]
+        .into_iter()
+        .find(|&npc| economy.stock(npc).is_none())
+    {
+        return Err(format!("named vendor NPC {} has no file", missing.get()));
+    }
+    Ok(economy)
+}
+
+/// Greyhaven's vendor files (#1591).
+pub(crate) fn vendor_files() -> Vec<File> {
+    vendor_files_in("greyhaven/vendors", &VENDORS)
+}
+
+/// Greyhaven's loot files (#1591).
+pub(crate) fn loot_files() -> Vec<File> {
+    loot_files_in("greyhaven/loot", &LOOT)
+}
+
+/// A zone's vendor files under `dir`.
+pub(crate) fn vendor_files_in(dir: &str, files: &[(&'static str, &'static str)]) -> Vec<File> {
+    File::dir(dir, "vendor", files, shape::<VendorSource>)
+}
+
+/// A zone's loot files under `dir`, one per creature family.
+pub(crate) fn loot_files_in(dir: &str, files: &[(&'static str, &'static str)]) -> Vec<File> {
+    File::dir(dir, "loot", files, shape::<LootSource>)
+}
+
+/// The economy of another zone's `vendors` and `loot` files, each a directory under `content/`
+/// and its listing: its vendors set their own terms, and `templates` are the creatures whose
+/// loot the zone's files hold.
+pub(crate) fn load_in(
+    sources: Sources,
+    (vendor_dir, vendors): (&str, &[(&'static str, &'static str)]),
+    (loot_dir, loot): (&str, &[(&'static str, &'static str)]),
+    templates: &[CreatureTemplate],
+    npcs: &[Npc],
+    catalog: &Catalog,
+) -> Result<Economy, String> {
+    parse_economy(
+        &sources.dir(vendor_dir, vendors),
+        &sources.dir(loot_dir, loot),
+        templates,
+        npcs,
+        catalog,
+        &Settlements::default(),
+    )
 }
 
 /// The economy of `sources`: its loot resolved against `templates`, its vendors against `npcs`
@@ -448,7 +494,7 @@ pub(crate) fn load(
     catalog: &Catalog,
     settlements: &Settlements,
 ) -> Result<Economy, String> {
-    parse_economy(
+    parse_greyhaven(
         &sources.dir("greyhaven/vendors", &VENDORS),
         &sources.dir("greyhaven/loot", &LOOT),
         templates,
@@ -537,18 +583,18 @@ mod tests {
     };
     use std::collections::BTreeMap;
 
-    /// [`parse_economy`] over the committed creatures, NPCs, items and settlements.
+    /// [`parse_greyhaven`] over the committed creatures, NPCs, items and settlements.
     fn parse_with(vendors: &[(&str, &str)], loot: &[(&str, &str)]) -> Result<Economy, String> {
         parse_within(vendors, loot, super::super::settlement_model::committed())
     }
 
-    /// [`parse_economy`] over the committed creatures, NPCs and items and `settlements`.
+    /// [`parse_greyhaven`] over the committed creatures, NPCs and items and `settlements`.
     fn parse_within(
         vendors: &[(&str, &str)],
         loot: &[(&str, &str)],
         settlements: &Settlements,
     ) -> Result<Economy, String> {
-        parse_economy(
+        parse_greyhaven(
             vendors,
             loot,
             &super::super::units::creature_templates(),

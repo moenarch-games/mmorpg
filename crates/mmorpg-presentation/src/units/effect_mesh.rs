@@ -7,7 +7,7 @@
 use crate::geometry::{V, add, cross, norm, sub};
 use crate::terrain::surface;
 use mmorpg_scenery::{Scenery, TerrainGrid};
-use std::{f64::consts::TAU, sync::Arc};
+use std::{cell::OnceCell, f64::consts::TAU, sync::Arc};
 
 /// Linear red, green, blue (above 1 it glows) and alpha.
 pub type Colour = [f32; 4];
@@ -49,24 +49,32 @@ pub struct Site {
 }
 
 /// Draws the frame's shapes into its mesh.
-pub struct Painter {
+pub struct Painter<'s> {
     pub mesh: EffectMesh,
-    /// The drawn terrain's triangles.
-    terrain: Arc<TerrainGrid>,
+    scenery: &'s Scenery,
+    /// The drawn terrain's triangles, once something is painted on them: deriving them takes a
+    /// quarter of a second in a browser, and a selection stage paints nothing (#1919).
+    terrain: OnceCell<Arc<TerrainGrid>>,
 }
 
-impl Painter {
+impl<'s> Painter<'s> {
     #[must_use]
-    pub fn new(scenery: &Scenery) -> Self {
+    pub fn new(scenery: &'s Scenery) -> Self {
         Self {
             mesh: EffectMesh::default(),
-            terrain: scenery.terrain_grid(crate::TERRAIN_STEP_UNITS),
+            scenery,
+            terrain: OnceCell::new(),
         }
+    }
+
+    fn terrain(&self) -> &TerrainGrid {
+        self.terrain
+            .get_or_init(|| self.scenery.terrain_grid(crate::TERRAIN_STEP_UNITS))
     }
 
     /// The ground at `feet`: the terrain where they stand on it, else the floor under them.
     pub fn site(&self, feet: V) -> Site {
-        let terrain = surface(&self.terrain, feet[0], feet[2]);
+        let terrain = surface(self.terrain(), feet[0], feet[2]);
         Site {
             at: feet,
             terrain: (terrain - feet[1]).abs() < FLOOR_METRES,
@@ -75,7 +83,7 @@ impl Painter {
 
     /// The ground under `at`, however far below: a place in the air's.
     pub fn below(&self, at: V) -> V {
-        let y = surface(&self.terrain, at[0], at[2]);
+        let y = surface(self.terrain(), at[0], at[2]);
         // Under a roof or on a bridge the terrain says nothing.
         if y <= at[1] + FLOOR_METRES && at[1] - y < 12. {
             [at[0], y, at[2]]
@@ -87,7 +95,7 @@ impl Painter {
     /// The ground's height at `x`, `z` of `site`'s mark.
     pub fn height(&self, site: Site, x: f64, z: f64) -> f64 {
         if site.terrain {
-            surface(&self.terrain, x, z)
+            surface(self.terrain(), x, z)
         } else {
             site.at[1]
         }

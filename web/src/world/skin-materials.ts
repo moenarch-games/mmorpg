@@ -293,7 +293,30 @@ export function mergedTemplate(scene: THREE.Object3D): THREE.Object3D {
   if (!template) {
     template = cloneSkinned(scene);
     mergeSkinMaterials(template);
+    boundSkins(template);
     templates.set(scene, template);
   }
   return template;
+}
+
+/** How far a species' clips reach beyond its rest pose, as a factor of that pose's radius. */
+const CLIP_REACH = 1.5;
+
+/**
+ * Gives `root`'s skins the bounds their clones copy: the whole animal's at rest, skinned once per species as it loads, with
+ * room for the clips. Left to three, each clone skinned all its vertices on the CPU in the frame that first tested it
+ * (18 ms of Greyhaven's first, #1919) and kept the bounds of whatever pose that was. A skin's own bounds do not serve: the
+ * stag's antlers drop with its head when it eats, further than they are wide.
+ */
+function boundSkins(root: THREE.Object3D): void {
+  root.updateMatrixWorld(true);
+  const skins: THREE.SkinnedMesh[] = [];
+  root.traverse((object) => { if ((object as THREE.SkinnedMesh).isSkinnedMesh) { skins.push(object as THREE.SkinnedMesh); } });
+  const whole = new THREE.Sphere().makeEmpty();
+  for (const skin of skins) {
+    skin.computeBoundingSphere();
+    whole.union(skin.boundingSphere!.applyMatrix4(skin.matrixWorld));
+  }
+  whole.radius *= CLIP_REACH;
+  for (const skin of skins) { skin.boundingSphere!.copy(whole).applyMatrix4(skin.matrixWorld.clone().invert()); }
 }

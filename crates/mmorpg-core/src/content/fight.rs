@@ -17,7 +17,7 @@
 use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex};
 
-use sim_fight::MoveRef;
+use sim_fight::{MoveRef, Weight};
 use strum::VariantArray;
 
 use crate::content::sources::{self, File, Sources, shape};
@@ -130,6 +130,9 @@ pub struct FightRules {
     unsupported: FightKit,
     /// The creatures that fight on a skeleton (#1916), by the name a creature template gives.
     foes: sim_fight::Foes,
+    /// How heavy a hit by each ability a move looses is to a heavy foe (#2115): as the heaviest
+    /// move that names it.
+    weights: BTreeMap<AbilityId, Weight>,
     /// A hash of the files' text.
     fingerprint: u64,
 }
@@ -226,6 +229,12 @@ impl FightRules {
         })
     }
 
+    /// How heavy a hit by `ability` is to a heavy foe (#2115): as the heaviest move that looses it
+    /// ([`MoveRef::weight`]), and full for one no move names.
+    pub(crate) fn weight(&self, ability: AbilityId) -> Weight {
+        self.weights.get(&ability).copied().unwrap_or(Weight::Full)
+    }
+
     /// The foe a creature template names (#1916): its body, attacks and what the zone's AI
     /// reads of it.
     #[must_use]
@@ -282,19 +291,19 @@ pub(crate) fn files() -> Vec<File> {
     files
 }
 
-/// The kit of `weapon`, with a shield or not, with `class`'s slots or none, and each of its
-/// moves' catalogue ability.
+/// `unclassed`, the kit of `arms` with a shield or not, with `class`'s slots or none, and each of
+/// its moves' catalogue ability.
 fn compile_kit(
     rules: &sim_fight::Rules,
     catalog: &crate::ability::AbilityCatalog,
     arms: FightWeapon,
-    shield: bool,
+    unclassed: &sim_fight::Kit,
     class: Option<PlayerClass>,
 ) -> Result<FightKit, String> {
     let weapon = arms.name();
     let kit = match class {
-        Some(class) => rules.kit(weapon, class.name(), shield)?,
-        None => rules.unclassed_kit(weapon, shield)?,
+        Some(class) => rules.class_kit(unclassed, class.name())?,
+        None => unclassed.clone(),
     };
     let who = class.map_or("no class", PlayerClass::name);
     let mut abilities = Vec::new();
@@ -331,7 +340,7 @@ fn compile_kit(
         kit,
         arms: FightArms {
             weapon: Some(arms),
-            shield,
+            shield: unclassed.weapon.gear.shield,
         },
         class,
         abilities,
@@ -372,6 +381,7 @@ pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
     let mut kits = Vec::with_capacity(WEAPONS.len());
     for weapon in FightWeapon::all() {
         let per_class = |shield: bool| {
+            let unclassed = rules.unclassed_kit(weapon.name(), shield).map_err(named)?;
             core::iter::once(None)
                 .chain(
                     classed
@@ -380,7 +390,7 @@ pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
                         .filter(|_| weapon != fists)
                         .map(Some),
                 )
-                .map(|class| compile_kit(&rules, &catalog, weapon, shield, class))
+                .map(|class| compile_kit(&rules, &catalog, weapon, &unclassed, class))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(named)
         };
@@ -391,6 +401,16 @@ pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
             Vec::new()
         };
         kits.push(WeaponKits { alone, shielded });
+    }
+    let mut weights = BTreeMap::new();
+    for kit in kits
+        .iter()
+        .flat_map(|one| one.alone.iter().chain(&one.shielded))
+    {
+        for &(named, ability) in &kit.abilities {
+            let weight = weights.entry(ability).or_insert(Weight::Light);
+            *weight = named.weight().max(*weight);
+        }
     }
     let mut fingerprint = FNV1A;
     for text in [tuning, motions, foes_text].into_iter().chain(
@@ -413,6 +433,7 @@ pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
             abilities: Vec::new(),
         },
         foes,
+        weights,
         fingerprint,
     })
 }

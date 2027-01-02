@@ -3,7 +3,7 @@ import {
   COARSE_MARGIN_METRES, buildMinimapLayers, coarseMinimapFrame, fullMinimapFrame, minimapTerrainSource, paintMinimapImage,
   styleMinimapVectors, vectorsWithin, type MinimapDisturbance, type MinimapExploration, type MinimapImage, type MinimapUnit,
 } from "./minimap";
-import { rasterizeMinimapTerrain, type MinimapLayers, type MinimapRasterRequest, type MinimapRasterResult, type MinimapVectors } from "./minimap-raster";
+import { rasterizeMinimapTerrain, type MinimapFrame, type MinimapLayers, type MinimapRasterRequest, type MinimapRasterResult, type MinimapVectors } from "./minimap-raster";
 import type { Scenery } from "./scenery";
 
 /** The part of a `Worker` the refinement uses. */
@@ -53,7 +53,8 @@ function release(image: MinimapImage | undefined): void {
 /**
  * Chooses the minimap's image without holding up the world (#527): a small map around the player from the first frame,
  * then the whole map from a worker, whose finished bitmap arrives without touching the main thread. Where workers
- * are unavailable or fail, the page builds the whole map from idle time, as it used to.
+ * are unavailable or fail, the page builds the whole map from idle time, as it used to. A zone too large for one image
+ * keeps the small map, re-centred as the player walks (#2117).
  */
 export class MinimapPresenter {
   readonly #display: MinimapDisplay;
@@ -84,28 +85,41 @@ export class MinimapPresenter {
     this.#display.show(null);
   }
 
+  /**
+   * Makes the whole map of `scenery` ahead (#1919), while the player still chooses a character: the world's first frame
+   * then only shows it. An entry before it is done shows the coarse map, as without it.
+   */
+  prepare(scenery: Scenery): void {
+    if (this.#scenery === scenery || this.#retained.has(scenery.presentationFingerprint)) { return; }
+    this.#begin(scenery);
+  }
+
   /** Called every frame with the player's position in metres. */
   update(scenery: Scenery, self: { x: number; z: number }): void {
     if (this.#refined) { return; }
     if (this.#scenery !== scenery) {
-      this.#scenery = scenery;
       const retained = this.#retained.get(scenery.presentationFingerprint);
       if (retained) {
+        this.#scenery = scenery;
         this.#retained.delete(scenery.presentationFingerprint);
         this.#finish(scenery, retained);
         return;
       }
-      this.#vectors = styleMinimapVectors(scenery, this.#environment);
-      this.#showCoarse(scenery, self);
-      this.#platform.whenIdle(() => this.#refine(scenery));
-      return;
+      this.#begin(scenery);
     }
     const center = this.#coarseCenter;
-    if (center && Math.hypot(self.x - center.x, self.z - center.z) > COARSE_MARGIN_METRES) { this.#showCoarse(scenery, self); }
+    if (!center || Math.hypot(self.x - center.x, self.z - center.z) > COARSE_MARGIN_METRES) { this.#showCoarse(scenery, self); }
   }
 
   draw(self: { x: number; z: number }, heading: number, facing: number, units: readonly MinimapUnit[], disturbance: MinimapDisturbance | null, exploration: MinimapExploration | null = null): void {
     this.#display.draw(self, heading, facing, units, disturbance, exploration);
+  }
+
+  /** Takes up `scenery`, whose whole map is made from the next idle moment on. */
+  #begin(scenery: Scenery): void {
+    this.#scenery = scenery;
+    this.#vectors = styleMinimapVectors(scenery, this.#environment);
+    this.#platform.whenIdle(() => this.#refine(scenery));
   }
 
   #showCoarse(scenery: Scenery, self: { x: number; z: number }): void {
@@ -117,11 +131,12 @@ export class MinimapPresenter {
 
   #refine(scenery: Scenery): void {
     if (this.#scenery !== scenery || this.#refined || this.#worker) { return; }
-    const vectors = this.#vectors!;
     const frame = fullMinimapFrame(scenery.minimap);
+    if (!frame) { return; }
+    const vectors = this.#vectors!;
     const worker = this.#platform.createWorker();
     if (!worker) {
-      this.#buildOnPage(scenery);
+      this.#buildOnPage(scenery, frame);
       return;
     }
     this.#worker = worker;
@@ -138,7 +153,7 @@ export class MinimapPresenter {
       worker.terminate();
       if (this.#worker !== worker) { return; }
       this.#worker = null;
-      this.#platform.whenIdle(() => this.#buildOnPage(scenery));
+      this.#platform.whenIdle(() => this.#buildOnPage(scenery, frame));
     };
     const source = minimapTerrainSource(scenery, this.#environment);
     const heights = scenery.terrain.heights.slice();
@@ -146,9 +161,9 @@ export class MinimapPresenter {
     worker.postMessage({ source: { ...source, heights, biomes }, frame, vectors }, [heights.buffer, biomes.buffer]);
   }
 
-  #buildOnPage(scenery: Scenery): void {
+  #buildOnPage(scenery: Scenery, frame: MinimapFrame): void {
     if (this.#scenery === scenery && !this.#refined) {
-      this.#finish(scenery, this.#platform.paint(buildMinimapLayers(scenery, this.#environment, this.#vectors!)));
+      this.#finish(scenery, this.#platform.paint(buildMinimapLayers(scenery, this.#environment, frame, this.#vectors!)));
     }
   }
 

@@ -466,14 +466,15 @@ pub(crate) fn skip_fight_pacing(
 const MAX_FOES: usize = u16::MAX as usize;
 const FOE_ALIVE: u8 = 1;
 const FOE_STUNNED: u8 = 2;
+const FOE_BRACED: u8 = 4;
 
 /// The creatures fighting as foes not at rest (#1916), closing the snapshot after the fighters:
 /// a count (`u16`), then per creature in ID order its ID (`u32`); flags (`u8`: 1 alive, 2
-/// stunned); its crouch, stretch, stride phase and stride share (`f32` each); its flinch's
-/// ticks (`u8`) and the ticks since death (`u16`); and the attack in progress (a flag), then
-/// which of its foe's attacks (`u8`), its tick (`u16`), the pose it began from (a flag and the
-/// channels as `f32`), the unit it struck (a flag and the host's code, `u64`) and where its
-/// ring lies (a flag and three `f32`).
+/// stunned, 4 braced since #2145); its crouch, stretch, stride phase and stride share (`f32`
+/// each); its flinch's ticks (`u8`) and the ticks since death (`u16`); and the attack in progress
+/// (a flag), then which of its foe's attacks (`u8`), its tick (`u16`), the pose it began from (a
+/// flag and the channels as `f32`), the unit it struck (a flag and the host's code, `u64`) and
+/// where its ring lies (a flag and three `f32`).
 pub(crate) fn encode_foes(
     payload: &mut Vec<u8>,
     foes: &[(mmorpg_core::CreatureId, mmorpg_core::FoeState)],
@@ -484,7 +485,9 @@ pub(crate) fn encode_foes(
         let foe = &state.foe;
         payload.extend_from_slice(&id.get().to_be_bytes());
         payload.push(
-            if foe.alive { FOE_ALIVE } else { 0 } | if foe.stunned { FOE_STUNNED } else { 0 },
+            if foe.alive { FOE_ALIVE } else { 0 }
+                | if foe.stunned { FOE_STUNNED } else { 0 }
+                | if foe.braced { FOE_BRACED } else { 0 },
         );
         put_f32s(payload, &[foe.crouch, foe.lunge, foe.gait, foe.moving]);
         payload.push(foe.flinch);
@@ -532,7 +535,7 @@ pub(crate) fn decode_foes(
     for _ in 0..count {
         let id = mmorpg_core::CreatureId::new(u32::from_be_bytes(take(payload, offset)?));
         let flags = read_u8(payload, offset)?;
-        if flags & !(FOE_ALIVE | FOE_STUNNED) != 0 {
+        if flags & !(FOE_ALIVE | FOE_STUNNED | FOE_BRACED) != 0 {
             return Err(ProtocolError::new("malformed foe"));
         }
         let [crouch, lunge, gait, moving] = read_f32s::<4>(payload, offset)?;
@@ -576,6 +579,7 @@ pub(crate) fn decode_foes(
                 moving,
                 flinch,
                 stunned: flags & FOE_STUNNED != 0,
+                braced: flags & FOE_BRACED != 0,
                 fallen,
             },
         };

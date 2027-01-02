@@ -392,6 +392,19 @@ export function nextTask(): Promise<number> {
   });
 }
 
+/**
+ * The pace of work made in pieces (#1919): awaited between two pieces, it goes on at once until they took
+ * `PREPARE_STEP_MS` together, then in a task of its own. The first piece counts from the call of `taskPacer`.
+ */
+export function taskPacer(): () => Promise<void> {
+  let started = performance.now();
+  return async () => {
+    if (performance.now() - started < PREPARE_STEP_MS) { return; }
+    await nextTask();
+    started = performance.now();
+  };
+}
+
 /** Resolves in the next idle period (a timer without idle callbacks), with what of it a step may take. */
 export function nextIdle(): Promise<number> {
   return new Promise((resolve) => {

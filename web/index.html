@@ -215,6 +215,11 @@
               <!-- The Appearance section joins the Body, Face and Hair steps, showing only the step's own groups. -->
               <div id="creation-appearance-slot" hidden></div>
 
+              <!-- Where the character starts (#2117), one choice per start zone. -->
+              <fieldset id="creation-start" class="creation-options" data-creation-step="4" hidden>
+                <legend>Starts in</legend>
+                <div id="creation-start-options" class="sex-options"></div>
+              </fieldset>
               <div id="creation-review" class="creation-review" data-creation-step="4" hidden>
                 <dl id="creation-summary" class="creation-summary"></dl>
                 <div class="equipment-heading"><span>Starter equipment</span></div>
@@ -295,7 +300,7 @@
         <p id="quest-dialog-feedback" class="quest-feedback" aria-live="polite"></p>
       </aside>
       <aside id="quest-log" class="quest-panel quest-log" aria-label="Quest log" hidden>
-        <div class="bags-heading"><h2>Quest log</h2><span class="quest-log-actions"><button id="quest-dialog-toggle" type="button" aria-controls="quest-dialog" aria-expanded="false">Talk (E)</button><button id="quest-log-close" type="button" aria-label="Close quest log">Close</button></span></div>
+        <div class="bags-heading"><h2>Quest log</h2><span class="quest-log-actions"><button id="quest-dialog-toggle" type="button" aria-controls="quest-dialog" aria-expanded="false">Talk</button><button id="quest-log-close" type="button" aria-label="Close quest log">Close</button></span></div>
         <ul id="quest-log-quests" class="quest-list" aria-label="Active quests"></ul>
         <p id="quest-log-feedback" class="quest-feedback" aria-live="polite"></p>
       </aside>

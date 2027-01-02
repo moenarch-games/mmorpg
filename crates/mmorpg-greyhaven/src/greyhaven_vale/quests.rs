@@ -448,9 +448,9 @@ struct ConfrontationSource {
 
 /// Everything the quest files define.
 pub(crate) struct Parsed {
-    quests: Vec<Quest>,
-    evidence: Vec<EvidenceSpot>,
-    loads: Vec<LoadSpot>,
+    pub quests: Vec<Quest>,
+    pub evidence: Vec<EvidenceSpot>,
+    pub loads: Vec<LoadSpot>,
     attitudes: Vec<NpcAttitude>,
     confrontations: Vec<Confrontation>,
     departures: Vec<NpcDeparture>,
@@ -463,14 +463,23 @@ fn classes(names: Vec<String>) -> Result<Vec<PlayerClass>, String> {
         .collect()
 }
 
+/// The zone a set of quest files belongs to: what their names resolve against.
+pub(crate) struct Zone<'a> {
+    pub templates: &'a [CreatureTemplate],
+    pub npcs: &'a [Npc],
+    pub catalog: &'a Catalog,
+    pub areas: &'a mmorpg_core::ZoneAreas,
+    pub pieces: Vec<mmorpg_core::StructurePiece>,
+    pub sequences: Vec<mmorpg_core::MechanismSequence>,
+    /// The named behaviours its `hook` objectives can name.
+    pub hooks: Vec<(String, QuestObjective)>,
+    /// Where a terrain candidate stands an evidence spot instead of its row (#1598).
+    pub evidence_at: fn(&str) -> Option<[i32; 3]>,
+}
+
 /// What quest names resolve against.
 struct Names<'a> {
-    templates: &'a [CreatureTemplate],
-    npcs: &'a [Npc],
-    catalog: &'a Catalog,
-    pieces: Vec<mmorpg_core::StructurePiece>,
-    sequences: Vec<mmorpg_core::MechanismSequence>,
-    hooks: Vec<(String, QuestObjective)>,
+    zone: Zone<'a>,
     quests: BTreeMap<String, QuestId>,
     spots: BTreeMap<String, EvidenceId>,
     loads: BTreeMap<String, LoadSpotId>,
@@ -478,7 +487,7 @@ struct Names<'a> {
 
 impl Names<'_> {
     fn npc(&self, name: &str) -> Result<NpcId, String> {
-        let mut named = self.npcs.iter().filter(|npc| npc.name == name);
+        let mut named = self.zone.npcs.iter().filter(|npc| npc.name == name);
         match (named.next(), named.next()) {
             (Some(npc), None) => Ok(npc.id),
             _ => Err(format!("no single NPC is named {name:?}")),
@@ -486,7 +495,8 @@ impl Names<'_> {
     }
 
     fn creature(&self, name: &str) -> Result<CreatureTemplateId, String> {
-        self.templates
+        self.zone
+            .templates
             .iter()
             .find(|template| template.name == name)
             .map(|template| template.id)
@@ -494,11 +504,12 @@ impl Names<'_> {
     }
 
     fn item(&self, name: &str) -> Result<ItemId, String> {
-        self.catalog.named(name)
+        self.zone.catalog.named(name)
     }
 
-    fn area(name: &str) -> Result<AreaId, String> {
-        super::areas()
+    fn area(&self, name: &str) -> Result<AreaId, String> {
+        self.zone
+            .areas
             .areas()
             .iter()
             .find(|area| area.name() == name)
@@ -507,7 +518,8 @@ impl Names<'_> {
     }
 
     fn piece(&self, name: &str) -> Result<PieceId, String> {
-        self.pieces
+        self.zone
+            .pieces
             .iter()
             .find(|piece| piece.name == name)
             .map(|piece| piece.id)
@@ -515,7 +527,8 @@ impl Names<'_> {
     }
 
     fn sequence(&self, name: &str) -> Result<SequenceId, String> {
-        self.sequences
+        self.zone
+            .sequences
             .iter()
             .find(|sequence| sequence.name == name)
             .map(|sequence| sequence.id)
@@ -544,7 +557,8 @@ impl Names<'_> {
     }
 
     fn hook(&self, name: &str) -> Result<QuestObjective, String> {
-        self.hooks
+        self.zone
+            .hooks
             .iter()
             .find(|(hook, _)| hook == name)
             .map(|&(_, objective)| objective)
@@ -569,11 +583,11 @@ impl Names<'_> {
                 npc: self.npc(&npc)?,
             },
             O::Explore { area } => Q::Explore {
-                area: Self::area(&area)?,
+                area: self.area(&area)?,
             },
             O::Retrieve { item, area } => Q::Retrieve {
                 item: self.item(&item)?,
-                area: Self::area(&area)?,
+                area: self.area(&area)?,
             },
             O::Inspect { spot } => Q::Inspect {
                 spot: self.spot(&spot)?,
@@ -584,7 +598,7 @@ impl Names<'_> {
             },
             O::Escort { npc, area } => Q::Escort {
                 npc: self.npc(&npc)?,
-                area: Self::area(&area)?,
+                area: self.area(&area)?,
             },
             O::Interview { npc } => Q::Interview {
                 npc: self.npc(&npc)?,
@@ -671,12 +685,7 @@ impl Names<'_> {
 }
 
 /// Parses every chain file, then resolves the names they use.
-fn parse(
-    files: &[(&'static str, &str)],
-    templates: &[CreatureTemplate],
-    npcs: &[Npc],
-    catalog: &Catalog,
-) -> Result<Parsed, String> {
+fn parse(files: &[(&'static str, &str)], zone: Zone) -> Result<Parsed, String> {
     let mut sources = Vec::new();
     for &(stem, text) in files {
         let file = format!("quests/{stem}.json");
@@ -688,12 +697,7 @@ fn parse(
 
     // Every quest, evidence spot and load source is named once and numbered once.
     let mut names = Names {
-        templates,
-        npcs,
-        catalog,
-        pieces: super::structure_pieces(),
-        sequences: super::barrowdown::sequences(),
-        hooks: hooks(),
+        zone,
         quests: BTreeMap::new(),
         spots: BTreeMap::new(),
         loads: BTreeMap::new(),
@@ -755,7 +759,7 @@ fn parse(
         }
         for (name, spot) in source.evidence.0 {
             // A terrain candidate may re-place the spot (#1598).
-            let at = super::world_changes::evidence_at(&name).unwrap_or(spot.at);
+            let at = (names.zone.evidence_at)(&name).unwrap_or(spot.at);
             parsed.evidence.push(EvidenceSpot {
                 id: EvidenceId::new(spot.id),
                 name,
@@ -813,6 +817,28 @@ fn parse(
     parsed.quests.sort_by_key(|quest| quest.id);
     parsed.evidence.sort_by_key(|spot| spot.id);
     parsed.loads.sort_by_key(|spot| spot.id);
+    Ok(parsed)
+}
+
+/// Greyhaven's `files`, their names resolved against its content, with every quest, NPC, spot
+/// and load its code refers to.
+fn parse_greyhaven(
+    files: &[(&'static str, &str)],
+    templates: &[CreatureTemplate],
+    npcs: &[Npc],
+    catalog: &Catalog,
+) -> Result<Parsed, String> {
+    let zone = Zone {
+        templates,
+        npcs,
+        catalog,
+        areas: super::areas(),
+        pieces: super::structure_pieces(),
+        sequences: super::barrowdown::sequences(),
+        hooks: hooks(),
+        evidence_at: super::world_changes::evidence_at,
+    };
+    let parsed = parse(files, zone)?;
     check_handles(&parsed, npcs)?;
     Ok(parsed)
 }
@@ -960,7 +986,22 @@ fn check_handles(parsed: &Parsed, npcs: &[Npc]) -> Result<(), String> {
 
 /// The quest files the loaders read (#1591).
 pub(crate) fn files() -> Vec<File> {
-    File::dir("greyhaven/quests", "quests", &FILES, shape::<Source>)
+    files_in("greyhaven/quests", &FILES)
+}
+
+/// A zone's quest files under `dir`, one per chain.
+pub(crate) fn files_in(dir: &str, files: &[(&'static str, &'static str)]) -> Vec<File> {
+    File::dir(dir, "quests", files, shape::<Source>)
+}
+
+/// The quests of another zone's chain `files` under `dir`, their names resolved in `zone`.
+pub(crate) fn load_in(
+    sources: Sources,
+    dir: &str,
+    files: &[(&'static str, &'static str)],
+    zone: Zone,
+) -> Result<Parsed, String> {
+    parse(&sources.dir(dir, files), zone)
 }
 
 /// The quests of `sources`, their names resolved against `templates`, `npcs` and `catalog`.
@@ -970,7 +1011,7 @@ pub(crate) fn load(
     npcs: &[Npc],
     catalog: &Catalog,
 ) -> Result<Parsed, String> {
-    parse(
+    parse_greyhaven(
         &sources.dir("greyhaven/quests", &FILES),
         templates,
         npcs,
@@ -1152,7 +1193,7 @@ mod tests {
             .iter()
             .map(|(name, text)| (*name, text.as_str()))
             .collect();
-        parse(
+        parse_greyhaven(
             &files,
             &super::super::units::creature_templates(),
             &super::super::units::npcs(),

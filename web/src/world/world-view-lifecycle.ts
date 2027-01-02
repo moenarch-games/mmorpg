@@ -19,7 +19,7 @@ import type { OrbitCamera, Vec3 } from "./orbit-camera";
 import { PlacedKit, type PlacedKitSource } from "./placed-kit";
 import type { Area } from "./scenery";
 import { BatchedScenery } from "./static-batches";
-import { SceneryFrame, buildSceneryScene, type DrawnKits, type SceneryScene } from "./scenery-nodes";
+import { SceneryFrame, buildSceneryScene, readStaticLayout, readStaticScene, type DrawnKits, type SceneryScene, type StaticSceneData } from "./scenery-nodes";
 import type { ImportedModelKind, ViewerLook } from "./unit-presenter";
 import type { QuaterniusUnits } from "./units/quaternius-units";
 import { WalkInBuildings } from "./walk-in-buildings";
@@ -29,6 +29,8 @@ import type { WorldInput } from "./world-interaction";
 
 /** The static scene's ground part (`#buildStaticPart`), which waits for the terrain's far levels (#855). */
 const GROUND_PART = STATIC_PARTS - 2;
+/** The ground part places far terrain tiles for this long per call (#1919). */
+const GROUND_BUDGET_MS = 25;
 /** The static scene's last part, the grass, which waits for the grass's seed (#855). */
 const GRASS_PART = STATIC_PARTS - 1;
 
@@ -262,6 +264,11 @@ class PresentedZone {
   #pendingKitArea: Area | null = null;
   #avatarPrepared = false;
   #restModels: Float32Array | null = null;
+  /** The scene part's layout and data, each read in a step before it is built. */
+  #sceneLayout: StaticSceneData["layout"] | null = null;
+  #sceneData: StaticSceneData | null = null;
+  /** The ground while its far levels are still being placed. */
+  #placing: Ground | null = null;
   #builtScene: BuiltScene | null = null;
   ground: Ground | null = null;
   grass: Grass | null = null;
@@ -437,8 +444,9 @@ class PresentedZone {
    * Builds the static scene's next part (`STATIC_PARTS` in all): the page's module realizing its seeded scene (its
    * terrain tiles, on the first read of the rest transforms), the decoded scene, the batches its groups stream into, the
    * ground (its far levels as the worker packed them, once seeded), the grass. The selection screen's prebuild builds one
-   * per idle slice (#855). The first part realizes the seeded scene a piece per call (#1919: its terrain tiles took 400 ms
-   * in one task): false while a piece of it is left, true once a part is built.
+   * per idle slice (#855). Three parts take several calls (#1919): the seeded scene's terrain tiles
+   * (400 ms in one task), the decoded scene (its layout and its buffers read, then built) and the ground's far levels. False while a piece
+   * of the part is left, true once it is built.
    */
   buildStaticPart(): boolean {
     const part = this.staticParts;
@@ -446,15 +454,29 @@ class PresentedZone {
     const node = part === 0 ? "derived:terrain-tiles" : part <= 2 ? "part:static-scenery"
       : part === GROUND_PART ? "part:terrain" : part === GRASS_PART ? "part:grass" : null;
     if (node) { loadGraph.report(node, "fetching"); }
-    if (part === 0 && !wasm.advanceStaticScene()) { return false; }
-    this.staticParts += 1;
     const content = this.scenery.staticScene;
+    if (part === 0 && !wasm.advanceStaticScene()) { return false; }
+    if (part === 1 && !this.#sceneLayout) {
+      this.#sceneLayout = readStaticLayout(content);
+      return false;
+    }
+    if (part === 1 && !this.#sceneData) {
+      this.#sceneData = readStaticScene(content, this.#sceneLayout!);
+      return false;
+    }
+    if (part === GROUND_PART) {
+      this.#placing ??= this.#lifetime.own(new Ground(content.terrainStream(), this.scene!.surfaces, this.scene!.cutaways));
+      if (!this.#placing.advance(GROUND_BUDGET_MS)) { return false; }
+    }
+    this.staticParts += 1;
     if (part === 0) {
       this.#restModels = content.staticSceneMotion(0, false);
       loadGraph.report("derived:terrain-tiles", "warmed");
     } else if (part === 1) {
-      const scene = buildSceneryScene(this.scenery.scenery, content, this.#restModels ?? undefined);
+      const scene = buildSceneryScene(this.scenery.scenery, content, this.#restModels ?? undefined, this.#sceneData!);
       this.#restModels = null;
+      this.#sceneLayout = null;
+      this.#sceneData = null;
       this.#builtScene = { scene, sceneryFrame: new SceneryFrame(scene) };
       loadGraph.report("part:static-scenery", "decoded");
       // WebGPU draws the world (#1382): the page keeps the scene's data (surfaces, rooms, areas) for the camera and the
@@ -468,7 +490,8 @@ class PresentedZone {
       this.rootsChanged();
       loadGraph.report("part:static-scenery", "warmed");
     } else if (part === GROUND_PART) {
-      this.ground = this.#lifetime.own(new Ground(content.terrainStream(), this.scene!.surfaces, this.scene!.cutaways));
+      this.ground = this.#placing!;
+      this.#placing = null;
       this.ground.setAnisotropy(this.settings().anisotropy);
       void this.ground.load().then(
         () => loadGraph.report("part:terrain", "warmed"),
@@ -479,7 +502,8 @@ class PresentedZone {
       this.grass = stream
         ? new Grass({
           species: JSON.parse(content.grassSpecies!()) as Partial<GrassSpeciesParams>[],
-          update: (x, y, z) => stream.update(x, y, z),
+          update: (x, y, z, most) => stream.update(x, y, z, most),
+          resident: () => stream.resident(),
           frame: (index) => stream.frame(index),
           heights: (index) => stream.heights(index),
           coverage: (index) => stream.coverage(index),
@@ -522,7 +546,11 @@ class PresentedZone {
 
 /** Enter World makes its figures over at most this many tasks before it prepares the frame (#580). */
 const MAX_FIGURE_ROUNDS = 400;
-type DrawPreparation = { pending: Promise<unknown>[]; signal?: AbortSignal; figuresOnly?: boolean };
+/**
+ * What a hidden frame is run for: the renderer's uploads, or only one part of the frame in a task of its own (#1919) —
+ * its figures, made in steps, or its HUD and panels, whose first run took 50 ms of the first visible frame.
+ */
+type DrawPreparation = { pending: Promise<unknown>[]; signal?: AbortSignal; only?: "figures" | "hud" };
 type KeptEntry = { nodes: readonly RendererSceneNode[]; instanceBatches: readonly RendererInstanceBatch[] };
 type PreviewReadiness = "new" | "pending" | "ready";
 type ViewHost = {
@@ -708,9 +736,9 @@ export class WorldViewLifecycle {
   }
 
   /** Collects the renderer's uploads during a synchronous composition, then waits for them. */
-  async prepareDraw(draw: () => void, signal?: AbortSignal, figuresOnly = false): Promise<void> {
+  async prepareDraw(draw: () => void, signal?: AbortSignal, only?: DrawPreparation["only"]): Promise<void> {
     const pending: Promise<unknown>[] = [];
-    this.#preparation = { pending, ...(signal ? { signal } : {}), ...(figuresOnly ? { figuresOnly } : {}) };
+    this.#preparation = { pending, ...(signal ? { signal } : {}), ...(only ? { only } : {}) };
     try {
       draw();
     } finally {
@@ -738,15 +766,21 @@ export class WorldViewLifecycle {
       // The frame's figures first, a step's worth per task (#1919, render-engine#580: all of them in the prepare's one
       // task took 0.5–0.7 s); the prepare then compiles and uploads them with the rest, in steps of its own.
       for (let round = 0; !this.#zone?.gpuDrawn && round < MAX_FIGURE_ROUNDS; round++) {
-        await this.prepareDraw(() => this.host.frame(world, input, look, now), signal, true);
+        await this.prepareDraw(() => this.host.frame(world, input, look, now), signal, "figures");
         signal.throwIfAborted();
         if (this.models.deferredFigures === 0) { break; }
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
       }
       await this.prepareDraw(() => this.host.frame(world, input, look, now), signal);
       signal.throwIfAborted();
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      signal.throwIfAborted();
       // The viewer is drawn: its art model, or under the fresh fighting rules the zone's skeleton, which has none (#1904).
-      if (this.#zone?.gpuDrawn || this.models.has(`unit-player-${projection.viewerId}`) || this.host.freshFighter(projection.viewerId)) { return; }
+      if (this.#zone?.gpuDrawn || this.models.has(`unit-player-${projection.viewerId}`) || this.host.freshFighter(projection.viewerId)) {
+        await this.prepareDraw(() => this.host.frame(world, input, look, now), signal, "hud");
+        signal.throwIfAborted();
+        return;
+      }
       if (performance.now() >= deadline || (kind === "Ranger" && this.models.playerStatus(look.sex) === "failed")) {
         throw new Error("The viewer's figure could not be drawn. Check the character bundle files (scripts/fetch-kits.sh).");
       }

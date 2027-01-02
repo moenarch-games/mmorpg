@@ -142,11 +142,16 @@ export class Ground {
   readonly #stream: TerrainStreamSource;
   readonly #batches = new Map<string, GrowingBatch>();
   readonly #materials = new Map<string, THREE.Material>();
-  readonly #far: Placed[][];
+  /** Per tile, its far level; `advance` places them. */
+  readonly #far: Placed[][] = [];
+  readonly #surfaces: readonly TileDraw[];
+  readonly #cutawaySurfaces: readonly CutawaySurface[];
   readonly #near = new Map<number, Placed[]>();
+  /** Tiles the stream wants near whose near level is still to be placed, nearest first; each draws its far level until then. */
+  #awaiting: number[] = [];
   /** Per tile, whether it last drew its near level. */
   readonly #levels: Uint8Array;
-  readonly #cutaways: { part: number; placed: Placed; visible: boolean }[];
+  #cutaways: { part: number; placed: Placed; visible: boolean }[] = [];
   #loading: Promise<boolean> | null = null;
   #disposed = false;
   #textured = new Set<string>();
@@ -154,19 +159,35 @@ export class Ground {
   #textures = new Set<THREE.Texture>();
   #anisotropy = 1;
 
+  /** An empty ground; `advance` places what it always holds. */
   constructor(stream: TerrainStreamSource, surfaces: readonly TileDraw[] = [], cutaways: readonly CutawaySurface[] = []) {
     this.#stream = stream;
     this.root.name = presentationAssets().terrainKey;
     this.root.matrixAutoUpdate = false;
-    const count = stream.count();
-    this.#levels = new Uint8Array(count);
-    this.#far = Array.from({ length: count }, (_, index) => this.#place(unpackTile(stream.far(index)), true));
-    this.#place(surfaces, true);
-    this.#cutaways = cutaways.map((surface) => {
+    this.#levels = new Uint8Array(stream.count());
+    this.#surfaces = surfaces;
+    this.#cutawaySurfaces = cutaways;
+  }
+
+  /**
+   * Places far levels until `budgetMs` has passed, at least one, and with the last of them the textured surfaces and
+   * cutaways; true once all stand. All at once took over 150 ms in one task (#1919). Call it until true before the first
+   * `update`.
+   */
+  advance(budgetMs = Number.POSITIVE_INFINITY): boolean {
+    const count = this.#levels.length;
+    const started = performance.now();
+    while (this.#far.length < count) {
+      this.#far.push(this.#place(unpackTile(this.#stream.far(this.#far.length)), true));
+      if (this.#far.length < count && performance.now() - started >= budgetMs) { return false; }
+    }
+    this.#place(this.#surfaces, true);
+    this.#cutaways = this.#cutawaySurfaces.map((surface) => {
       const mesh = geometry(surface.draw);
       mesh.applyMatrix4(new THREE.Matrix4().fromArray(surface.model));
       return { part: surface.part, placed: this.#batch(surface.draw).add(mesh, true), visible: true };
     });
+    return true;
   }
 
   #batch(draw: TileDraw): GrowingBatch {
@@ -180,7 +201,7 @@ export class Ground {
         material = flatMaterial(draw.overlay);
         this.#materials.set(key, material);
       }
-      // Far levels are placed once (about 100 tiles of 430 vertices); near levels stream (about 15 resident).
+      // Far levels are placed once; near levels stream (about 15 resident).
       batch = draw.far ? new GrowingBatch(`terrain:${key}`, material, 65_536, 327_680, 512) : new GrowingBatch(`terrain:${key}`, material, 65_536, 196_608, 64);
       this.#batches.set(key, batch);
       this.root.add(batch.mesh);
@@ -192,8 +213,11 @@ export class Ground {
     return draws.map((draw) => this.#batch(draw).add(geometry(draw), visible));
   }
 
-  /** Streams near levels for the camera `eye` (metres) and shows each tile at its level. */
-  update(eye: readonly [number, number, number], shown: Uint8Array): void {
+  /**
+   * Streams near levels for the camera `eye` (metres) and shows each tile at its level. It places near levels until
+   * `budgetMs` has passed, at least one, and the rest in the next calls (#1919): the first call's all at once took 100 ms.
+   */
+  update(eye: readonly [number, number, number], shown: Uint8Array, budgetMs = Number.POSITIVE_INFINITY): void {
     for (const roof of this.#cutaways) {
       const visible = shown[roof.part] !== 0;
       if (visible !== roof.visible) {
@@ -204,21 +228,25 @@ export class Ground {
     const update = this.#stream.update(eye[0], eye[1], eye[2]);
     let at = 0;
     const built = update[at++]!;
-    for (let index = 0; index < built; index += 1) {
-      const tile = update[at++]!;
-      this.#near.set(tile, this.#place(unpackTile(this.#stream.near(tile)), false));
-      // Shown below once its level says near.
-      this.#levels[tile] = 0;
-    }
+    for (let index = 0; index < built; index += 1) { this.#awaiting.push(update[at++]!); }
     const evicted = update[at++]!;
     for (let index = 0; index < evicted; index += 1) {
       const tile = update[at++]!;
+      this.#awaiting = this.#awaiting.filter((other) => other !== tile);
       for (const placed of this.#near.get(tile) ?? []) { placed.batch.remove(placed); }
       this.#near.delete(tile);
       if (this.#levels[tile] === 1) {
         for (const placed of this.#far[tile]!) { placed.batch.mesh.setVisibleAt(placed.instance, true); }
         this.#levels[tile] = 0;
       }
+    }
+    const started = performance.now();
+    while (this.#awaiting.length > 0) {
+      const tile = this.#awaiting.shift()!;
+      this.#near.set(tile, this.#place(unpackTile(this.#stream.near(tile)), false));
+      // Shown below once its level says near.
+      this.#levels[tile] = 0;
+      if (performance.now() - started >= budgetMs) { break; }
     }
     for (let tile = 0; tile < this.#levels.length; tile += 1) {
       const near = update[at + tile]! === 1 && this.#near.has(tile) ? 1 : 0;

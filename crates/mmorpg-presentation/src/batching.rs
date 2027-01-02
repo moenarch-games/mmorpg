@@ -240,18 +240,21 @@ impl Batcher {
         self.finish_counted().0
     }
     /// [`Self::finish`] and what the batching did.
-    pub fn finish_counted(self) -> (Vec<Group>, BatchWork) {
-        let mut work = BatchWork {
-            batches: self.buckets.len() + self.instances.len(),
-            ..self.work
-        };
+    pub fn finish_counted(mut self) -> (Vec<Group>, BatchWork) {
+        let mut groups = self.take_merged();
+        let work = self.finish_instanced(&mut groups);
+        (groups, work)
+    }
+
+    /// The merged groups, in the order of their names, leaving the instances to
+    /// [`Self::finish_instanced`]: a page takes a task for each (#1919).
+    pub(crate) fn take_merged(&mut self) -> Vec<Group> {
         let mut groups = Vec::new();
-        // In the order of their names.
-        let mut buckets: Vec<_> = self
-            .buckets
+        self.work.batches = self.buckets.len() + self.instances.len();
+        self.work.names += self.buckets.len();
+        let mut buckets: Vec<_> = std::mem::take(&mut self.buckets)
             .into_iter()
             .map(|(key, g)| {
-                work.names += 1;
                 let chunk = match key.chunk {
                     Chunk::All(name) => format!("all-{}", self.names[name]),
                     Chunk::Cell(cell) => Self::cell_name(cell),
@@ -295,6 +298,12 @@ impl Batcher {
                 max,
             });
         }
+        groups
+    }
+
+    /// Adds the instanced groups to the merged ones.
+    pub(crate) fn finish_instanced(self, groups: &mut Vec<Group>) -> BatchWork {
+        let mut work = self.work;
         for (key, instances) in self.instances {
             let InstanceKey {
                 cell,
@@ -338,7 +347,7 @@ impl Batcher {
                 max,
             });
         }
-        (groups, work)
+        work
     }
 }
 /// A fallback kit's suffix in batch keys.

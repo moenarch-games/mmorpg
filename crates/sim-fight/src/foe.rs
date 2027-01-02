@@ -28,7 +28,7 @@ use std::collections::BTreeMap;
 use crate::fighter::{Body, FALL_SECONDS, FLINCH_TICKS, acting, dressed, unspun};
 use crate::figure::{self, Capsule, Channels, Ease, Gear, Line, Part, Parts, STRAIGHT, Stand, V};
 use crate::motion::Motion;
-use crate::rules::{Rules, centimetres, gear_of, parse, ticks, version};
+use crate::rules::{Rules, Weight, centimetres, gear_of, parse, ticks, version};
 use crate::source::{self, Reaction};
 use crate::{SWEEP_STEPS, TICK_HZ};
 
@@ -118,6 +118,15 @@ impl Attack {
             Way::Lunge(lunge) => lunge.wind + lunge.lunge + lunge.recover,
         }
     }
+
+    /// The tick at which its blow is over, hit or miss, and only its recovery is left.
+    #[must_use]
+    pub fn carried_through(&self) -> u16 {
+        match &self.way {
+            Way::Motion(motion) => motion.cut.map_or(motion.ticks, |cut| cut.to),
+            Way::Lunge(lunge) => lunge.wind + lunge.lunge,
+        }
+    }
 }
 
 /// One kind of foe, compiled.
@@ -134,6 +143,10 @@ pub struct FoeKind {
     /// Ticks after an attack began before the next may, at least and at most.
     pub cooldown: [u16; 2],
     pub heavy_percent: u8,
+    /// Whether it is heavy: a light hit leaves it its attack and its place (#2115), and a
+    /// finisher does while it is braced (#2145). The host, which owns what a hit does, asks
+    /// [`Foe::shrugs`].
+    pub shrugs_light_hits: bool,
     /// Degrees a second a humanoid still turns while its motion winds up, until `turn_stops`
     /// ticks before its cut.
     pub windup_turn: f32,
@@ -310,6 +323,7 @@ impl Foes {
                     turn: foe.turn_degrees_per_second,
                     cooldown: [ticks(least, 100), ticks(most, 100)],
                     heavy_percent: foe.heavy_percent.min(100),
+                    shrugs_light_hits: foe.shrugs_light_hits,
                     windup_turn: foe.windup_turn_degrees_per_second,
                     turn_stops: ticks(foe.turn_stops_before_cut_ms, 100),
                     attacks,
@@ -361,6 +375,9 @@ pub struct Foe {
     pub flinch: u8,
     /// Stunned: no attack runs and the body sags.
     pub stunned: bool,
+    /// A heavy foe that was staggered, stunned or thrown and has carried no attack through since:
+    /// a finisher does not interrupt it again ([`Self::shrugs`], #2145).
+    pub braced: bool,
     /// Ticks since death.
     pub fallen: u16,
 }
@@ -376,6 +393,7 @@ impl Foe {
         moving: 0.0,
         flinch: 0,
         stunned: false,
+        braced: false,
         fallen: 0,
     };
 }
@@ -603,6 +621,9 @@ impl Foe {
             return;
         };
         let seconds = |ticks: u16| f32::from(ticks) / f32::from(TICK_HZ);
+        if act.tick + 1 == attack.carried_through() {
+            self.braced = false;
+        }
         match &attack.way {
             Way::Motion(motion) => {
                 if let (Some(rule), Some(_)) = (attack.ring, act.ring)
@@ -685,11 +706,29 @@ impl Foe {
         self.flinch = FLINCH_TICKS;
     }
 
+    /// Something staggered, stunned or threw this foe: a heavy one is braced from now on.
+    pub fn on_interrupted(&mut self, kind: &FoeKind) {
+        self.braced = self.alive && kind.shrugs_light_hits;
+    }
+
+    /// Whether a hit of `weight` leaves it its attack and its place: a heavy foe's light ones
+    /// always (#2115), a finisher while it is braced (#2145).
+    #[must_use]
+    pub fn shrugs(&self, kind: &FoeKind, weight: Weight) -> bool {
+        kind.shrugs_light_hits
+            && match weight {
+                Weight::Light => true,
+                Weight::Finisher => self.braced,
+                Weight::Full => false,
+            }
+    }
+
     /// The foe died: it drops its attack and falls.
     pub fn on_death(&mut self) {
         self.alive = false;
         self.fallen = 0;
         self.act = None;
+        self.braced = false;
     }
 
     /// The pose a humanoid foe is in, its motion `at` ticks in (where it now is, without one);

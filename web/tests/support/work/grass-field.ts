@@ -17,6 +17,7 @@ function source(tiles: number): GrassSource {
   return {
     species: [{ density: 620, height: [0.14, 0.36] }],
     update: () => listed,
+    resident: () => listed.length,
     frame: (index) => [((index % side) - side / 2) * 128, (Math.floor(index / side) - side / 2) * 128, 128, samples],
     heights: () => heights,
     coverage: () => coverage,

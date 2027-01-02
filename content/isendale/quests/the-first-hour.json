@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "note": "Tarnwick's first hour (#2118), level 1 to 5: the yard teaches the fresh rules' controls (docs/CONTROLS.md), the wolves and the beck lead out of the village, the ore and the West Shelf further, and the toll camp ends it. Quest, evidence and load IDs count from 2001: a character carries them through every zone.",
+  "quests": {
+    "A Word with the Yardwarden": {
+      "id": 2001,
+      "giver": "Reeve Asta Holm",
+      "ender": "Yardwarden Eirik Stone",
+      "text": "Welcome to Tarnwick. Wolves press on the pines and the track east is held against us, so anyone who can lift a blade is wanted. Eirik keeps the practice yard east of the green. Speak with him first.",
+      "objectives": [{"talk": {"npc": "Yardwarden Eirik Stone"}}],
+      "rewards": {"experience": 40, "copper": 5}
+    },
+    "Rats in the Store": {
+      "id": 2002,
+      "note": "The first fight, beside the yard: rats answer only when struck, so every control can be tried.",
+      "giver": "Yardwarden Eirik Stone",
+      "ender": "Yardwarden Eirik Stone",
+      "prerequisite": "A Word with the Yardwarden",
+      "text": "Hold left mouse to chain blows, hold right and let go for a heavy one, Shift to roll, and R, F, E, Q for your craft. Try them on the dummies, then on three rats at the store behind the yard.",
+      "objectives": [{"kill": {"creature": "Store Rat", "count": 3}}],
+      "rewards": {"experience": 80, "copper": 10, "choices": ["Worn Boots", "Cloth Hood"]}
+    },
+    "Wolves at the Forest Edge": {
+      "id": 2003,
+      "giver": "Yardwarden Eirik Stone",
+      "ender": "Reeve Asta Holm",
+      "prerequisite": "Rats in the Store",
+      "text": "Now something that bites. The tarn wolves come down to our fences from the pines all round the bench. Take them one at a time, roll when one gathers to leap, and strike while it lands. Four fewer, then tell the Reeve.",
+      "objectives": [{"kill": {"creature": "Tarn Wolf", "count": 4}}],
+      "rewards": {"experience": 160, "copper": 15}
+    },
+    "Grips for the Smith": {
+      "id": 2004,
+      "giver": "Reeve Asta Holm",
+      "ender": "Reeve Asta Holm",
+      "prerequisite": "Wolves at the Forest Edge",
+      "text": "Halvard cannot bind a spear without hide. Bring in three good pelts from the tarn wolves and ask him what else he lacks. He works by the smithy, on the south side of the green.",
+      "objectives": [
+        {"collect": {"item": "Wolf Pelt", "count": 3, "from": "Tarn Wolf"}},
+        {"talk": {"npc": "Smith Halvard Ness"}}
+      ],
+      "rewards": {"experience": 180, "copper": 15, "choices": ["Padded Trousers", "Pine Buckler"]}
+    },
+    "What the Beck Carries": {
+      "id": 2005,
+      "giver": "Fisher Dagny",
+      "ender": "Fisher Dagny",
+      "prerequisite": "Wolves at the Forest Edge",
+      "text": "My nets come up foul, and the beck runs out of the tarn stranger still. Follow it down from the northern shore: look at the snagged net at the outflow, the torn sack on the bank and whatever lies at the bend below.",
+      "objectives": [
+        {"inspect": {"spot": "the net at the outflow"}},
+        {"inspect": {"spot": "the torn sack on the bank"}},
+        {"inspect": {"spot": "the red rag at the bend"}}
+      ],
+      "rewards": {"experience": 200, "copper": 15}
+    },
+    "Ore from the Tor": {
+      "id": 2006,
+      "giver": "Reeve Asta Holm",
+      "ender": "Reeve Asta Holm",
+      "prerequisite": "Grips for the Smith",
+      "text": "Halvard's last digger fled the Tor and left a basket of ore below its crags, south-east past the pines. Lift it in both arms and carry it to him. Set it down if you must fight; if it is lost, another lies there.",
+      "objectives": [{"deliver_load": {"load": "the digger's ore basket", "npc": "Smith Halvard Ness"}}],
+      "rewards": {"experience": 280, "copper": 25}
+    },
+    "The Den on the Shelf": {
+      "id": 2007,
+      "giver": "Woodcutter Leif",
+      "ender": "Woodcutter Leif",
+      "prerequisite": "Wolves at the Forest Edge",
+      "text": "Kill the wolves at our fence and more come, for they are whelped on the West Shelf, up the fell to the west. Go up when you have some craft, find the den and thin it by four. If you see an old grey one, leave it be.",
+      "objectives": [
+        {"explore": {"area": "West Shelf"}},
+        {"kill": {"creature": "Fell Wolf", "count": 4}}
+      ],
+      "rewards": {"experience": 300, "copper": 25, "choices": ["Padded Tunic", "Militia Spear"]}
+    },
+    "The Bar on the Track": {
+      "id": 2008,
+      "giver": "Yardwarden Eirik Stone",
+      "ender": "Yardwarden Eirik Stone",
+      "prerequisite": "What the Beck Carries",
+      "text": "Dagny's rag is Redbrand red. They have barred the Tarnwick Track halfway to the Isen and take a toll of all who pass. Follow the track east and break them: four reavers, two of their boltmen and the man who keeps the bar.",
+      "objectives": [
+        {"kill": {"creature": "Redbrand Reaver", "count": 4}},
+        {"kill": {"creature": "Redbrand Boltman", "count": 2}},
+        {"kill": {"creature": "Redbrand Tollkeeper", "count": 1}}
+      ],
+      "rewards": {"experience": 450, "copper": 40, "choices": ["Militia Shortsword", "Militia Spear", "Apprentice Wand"]}
+    },
+    "Skarde Ironhand": {
+      "id": 2009,
+      "giver": "Yardwarden Eirik Stone",
+      "ender": "Reeve Asta Holm",
+      "prerequisite": "The Bar on the Track",
+      "text": "Their leader is Skarde Ironhand, and he sits at the back of that camp behind a shield. Go rested and armed, or go with friends: get round the shield, and roll from under the hammer. End him and tell the Reeve the track is open.",
+      "objectives": [{"kill": {"creature": "Skarde Ironhand", "count": 1}}],
+      "rewards": {"experience": 600, "copper": 60, "choices": ["Brute-Breaker Mace", "Greyfang Scout Jerkin", "Hollow-Delver's Cowl"]}
+    }
+  },
+  "evidence": {
+    "the net at the outflow": {"id": 2001, "at": [6600, -233, 15300], "reach": 250},
+    "the torn sack on the bank": {"id": 2002, "at": [5100, -930, 11000], "reach": 250},
+    "the red rag at the bend": {"id": 2003, "at": [2500, -2109, 4500], "reach": 250}
+  },
+  "loads": {
+    "the digger's ore basket": {"id": 2001, "kind": "basket", "at": [14600, 3963, 63600], "reach": 300}
+  }
+}

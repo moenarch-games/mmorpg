@@ -122,7 +122,7 @@ pub struct Tiles {
     pub chunks: Vec<Vec<FarChunk>>,
     /// Prefixes the near levels' IDs and resource keys (`StaticScene::prefix`).
     prefix: String,
-    grid: TerrainGrid,
+    grid: std::sync::Arc<TerrainGrid>,
     biomes: Vec<Biome>,
     weights: Weights,
     /// Per grid sample, how much a road, the plaza or a field covers it from afar, and its colour.
@@ -215,7 +215,7 @@ impl TilesBuild {
                     tiles: std::mem::take(&mut self.tiles),
                     chunks: Vec::new(),
                     prefix: "scenery".into(),
-                    grid: g.clone(),
+                    grid: std::sync::Arc::new(g.clone()),
                     biomes: std::mem::take(&mut self.biomes),
                     weights: self.weights.take().expect("one build per grid"),
                     worn: worn(s, g),
@@ -243,22 +243,19 @@ impl TilesBuild {
             ground::patch(extras, g, Layer::Mud, 0x7a5836, field, 1.);
         }
         // The walk-in cottages' (#843) packed-earth floors.
-        if s.greyhaven() {
-            use mmorpg_greyhaven::greyhaven_vale::cottages;
-            for cottage in cottages::cottages() {
-                let [hx, hz] = cottage.plan.half();
-                let floor = (
-                    [
-                        metres(cottage.centre[0] - hx),
-                        metres(cottage.centre[1] - hz),
-                    ],
-                    [
-                        metres(cottage.centre[0] + hx),
-                        metres(cottage.centre[1] + hz),
-                    ],
-                );
-                ground::patch(extras, g, Layer::Path, 0x6e5a40, floor, 1.);
-            }
+        for cottage in s.houses() {
+            let [hx, hz] = cottage.half();
+            let floor = (
+                [
+                    metres(cottage.centre[0] - hx),
+                    metres(cottage.centre[1] - hz),
+                ],
+                [
+                    metres(cottage.centre[0] + hx),
+                    metres(cottage.centre[1] + hz),
+                ],
+            );
+            ground::patch(extras, g, Layer::Path, 0x6e5a40, floor, 1.);
         }
         ground::roads(extras, s, g);
     }
@@ -515,6 +512,16 @@ impl Tiles {
         out
     }
 
+    /// What the far level of the chunk or tile `(level, index)` of [`Self::far_cover`] draws.
+    #[must_use]
+    pub fn far_draws(&self, level: usize, index: usize) -> &[Draw] {
+        if level == self.chunks.len() {
+            &self.tiles[index].far
+        } else {
+            &self.chunks[level][index].far
+        }
+    }
+
     fn cover(
         &self,
         level: usize,
@@ -575,6 +582,11 @@ impl Tiles {
     /// The rendered terrain grid.
     pub(crate) fn grid(&self) -> &TerrainGrid {
         &self.grid
+    }
+
+    /// The rendered terrain grid, shared.
+    pub(crate) fn shared_grid(&self) -> std::sync::Arc<TerrainGrid> {
+        std::sync::Arc::clone(&self.grid)
     }
 
     /// Camera distance from `eye` (metres) to tile `index`'s bounds.

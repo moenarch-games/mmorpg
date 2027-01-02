@@ -44,6 +44,8 @@ pub struct ManagedWorld {
     /// `Some` on a dedicated world: new keys need the owner's open invitation, its link
     /// uses a persistent setup lobby and registration retries on its own.
     invitations: Option<Invitations>,
+    /// Never shared: its world starts in a zone invitations do not join (#2117).
+    private: bool,
 }
 
 /// How long a dedicated world waits before registering again after its link failed,
@@ -59,7 +61,14 @@ impl ManagedWorld {
             shared: Arc::default(),
             requested: Arc::new(AtomicBool::new(true)),
             invitations: None,
+            private: false,
         })
+    }
+
+    /// Keeps the world its owner's own: an invitation joins Greyhaven (zone 1), so a world that
+    /// starts elsewhere registers no link (#2117).
+    pub fn keep_private(&mut self) {
+        self.private = true;
     }
 
     /// A dedicated persistent world (#1353): the same guest keys and entitlements as
@@ -117,6 +126,12 @@ impl ManagedWorld {
         loop {
             tokio::time::sleep(Duration::from_millis(100)).await;
             if !host.is_serving() || !self.requested.swap(false, Ordering::Relaxed) {
+                continue;
+            }
+            if self.private {
+                self.clear(Some(
+                    "Only a world that starts in Greyhaven can be shared.".into(),
+                ));
                 continue;
             }
             if std::env::var_os(crate::settings::hooks::TEST_OFFLINE_HOST).is_some() {

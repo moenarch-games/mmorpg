@@ -103,7 +103,8 @@ pub fn is_kit_room(id: u32) -> bool {
     KIT_ROOMS.meshes.iter().any(|room| room.id == id)
 }
 
-fn generated() -> Generated {
+/// The world dressing's collision, parsed once: its meshes, grips and IDs are read apart.
+static GENERATED: std::sync::LazyLock<Generated> = std::sync::LazyLock::new(|| {
     let mut generated: Generated = serde_json::from_str(include_str!(
         "../../content/collision/greyhaven-dressing.json"
     ))
@@ -122,14 +123,20 @@ fn generated() -> Generated {
         generated.meshes.extend(added.meshes);
     }
     generated
+});
+
+/// Parses the dressing's collision file ahead of its first use.
+pub(super) fn load() {
+    std::sync::LazyLock::force(&GENERATED);
 }
 
 /// The world dressing's generated collision meshes, by collider ID (#683).
 #[must_use]
 pub fn dressing_meshes() -> Vec<StaticMesh> {
-    generated()
+    GENERATED
         .meshes
-        .into_iter()
+        .iter()
+        .cloned()
         .map(GeneratedMesh::into_static)
         .collect()
 }
@@ -139,7 +146,7 @@ pub fn dressing_meshes() -> Vec<StaticMesh> {
 /// in a collider-ID range, so what climbs is reviewed with the art and its layout.
 #[must_use]
 pub fn dressing_grips() -> Vec<(u32, mmorpg_core::Grip)> {
-    generated()
+    GENERATED
         .meshes
         .iter()
         .filter_map(GeneratedMesh::climbable)
@@ -151,7 +158,7 @@ pub fn dressing_grips() -> Vec<(u32, mmorpg_core::Grip)> {
 #[must_use]
 pub fn is_dressing_mesh(id: u32) -> bool {
     static IDS: std::sync::LazyLock<Vec<u32>> = std::sync::LazyLock::new(|| {
-        let mut ids: Vec<u32> = generated().meshes.iter().map(|mesh| mesh.id).collect();
+        let mut ids: Vec<u32> = GENERATED.meshes.iter().map(|mesh| mesh.id).collect();
         ids.sort_unstable();
         ids
     });

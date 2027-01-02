@@ -5,11 +5,11 @@ import {
   type CharacterAppearance,
 } from "./character-customization";
 import {
-  CHARACTER_CLASSES, MAX_CHARACTER_SLOTS, PREVIEW_CHARACTER, characterClass, createCharacterPreview, draftCharacterPreview, isCharacterClassId, isCharacterSex,
+  CHARACTER_CLASSES, DRAFT_CHARACTER_ID, MAX_CHARACTER_SLOTS, PREVIEW_CHARACTER, characterClass, createCharacterPreview, draftCharacterPreview, isCharacterClassId, isCharacterSex,
   type CharacterCreationDraft, type CharacterPreview, type CharacterSex, type EquipmentItem,
 } from "./character-selection";
 import {
-  ROSTER_KEY, hasRetainedCharacterSaves, loadCreatedCharacters, mergeStoredRoster, saveCreatedCharacters,
+  ROSTER_KEY, hasRetainedCharacterSaves, loadCreatedCharacters, mergeStoredRoster, rememberSelectedCharacter, saveCreatedCharacters, selectedCharacterId,
 } from "./character-roster";
 import { installCharacterTurntable } from "./character-turntable";
 import { CREATION_STEPS, FRAMING_AMOUNT } from "./creation-steps";
@@ -23,12 +23,13 @@ import { hasAccountCharacter } from "./world/account-character";
 import type { BattleRoyaleEntry } from "./world/battle-royale/entry";
 import {
   appearanceFromSave, creatorModel, type CreationStepCard, type CreatorFraming, type CreatorModel, committedArea, committedEquipment, committedLevel, committedPhysique,
-  customizeAppearance, customizePhysique, physiqueModel, starterEquipment,
+  committedZone, customizeAppearance, customizePhysique, physiqueModel, starterEquipment,
 } from "./world/character-picker";
 import type { EntryPreview } from "./world/entry-prebuild";
 import type { GpuWorld } from "./world/gpu-world";
 import type { LocalCharacters } from "./world/local-characters";
 import type { LocalWorld } from "./world/local-world";
+import { openedCharacter, type StartZone } from "./world/start-zone";
 import { hasOnlineCharacterId } from "./world/online-character-identity";
 import type { ViewerLook } from "./world/unit-presenter";
 import type { FaceFeature } from "./world/units/quaternius-units";
@@ -50,7 +51,8 @@ type EntryHost = {
   layoutPreview(): void;
 };
 
-const OUTPOST_AREA = 1;
+/** The area art loads for while no start zone is known yet: Greyhaven's outpost. */
+const FIRST_AREA = 1;
 
 /** Owns the character picker and creator, from roster selection through the look an entry carries. */
 export function createEntryController(host: EntryHost) {
@@ -101,6 +103,9 @@ export function createEntryController(host: EntryHost) {
   requireElement<HTMLElement>(".class-options").replaceChildren(...CHARACTER_CLASSES.map(({ name, summary }, index) =>
     node("label", { className: "class-option" }, classInputs[index]!, node("span", {}, node("strong", {}, name), node("small", {}, summary)))));
   const sexInputs = [...document.querySelectorAll<HTMLInputElement>('input[name="characterSex"]')];
+  /** Where a new character starts (#2117): one choice per start zone, made once the zones are known (`bindPicker`). */
+  const startFieldset = requireElement<HTMLFieldSetElement>("#creation-start");
+  let startInputs: HTMLInputElement[] = [];
   const hatButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-hat-style]")];
   /** One editor button per option, appended to `container` (#1373): a labelled style or a colour swatch. */
   function optionButtons<T extends { id: string; name: string; swatch?: string }>(container: string, className: string, data: string,
@@ -220,10 +225,14 @@ export function createEntryController(host: EntryHost) {
 
   let rosterStorageHealthy = true;
   let characters: CharacterPreview[] = [PREVIEW_CHARACTER, ...loadCreatedRoster()];
-  let selectedId = PREVIEW_CHARACTER.id;
+  // The page opens on the character another start zone's page sent here (#2117), else the one last chosen (#2155), else
+  // the built-in one.
+  const openedOn = [openedCharacter(location.search), lastSelected()]
+    .flatMap((id) => characters.find((character) => character.id === id) ?? []).at(0) ?? PREVIEW_CHARACTER;
+  let selectedId = openedOn.id;
   let creationDraft: CharacterCreationDraft | null = null;
   let creationStep = 0;
-  let characterAppearance: CharacterAppearance = savedAppearance(PREVIEW_CHARACTER) ?? { ...DEFAULT_CHARACTER_APPEARANCE };
+  let characterAppearance: CharacterAppearance = savedAppearance(openedOn) ?? defaultAppearanceForCharacter(openedOn);
   // Each character's look this visit, which stays when browser storage cannot keep it.
   const appearanceByCharacterId = new Map<string, CharacterAppearance>();
   const turntable = installCharacterTurntable(previewSurface, {
@@ -233,6 +242,44 @@ export function createEntryController(host: EntryHost) {
   }, () => !host.someoneEntered());
 
   let localCharacters: LocalCharacters | null = null;
+  /** The zones a local world can start in and the one this page hosts (#2117); none before `bindPicker`. */
+  let startZones: readonly StartZone[] = [];
+  let pageZone: StartZone | null = null;
+
+  /** Each stored character's start zone, read once per visit like its committed area. */
+  const homeZones = new Map<string, StartZone>();
+
+  /**
+   * The start zone `character` plays in: the one its record stands in, else the one it was made for, else (the
+   * built-in character, or one made before there was a choice) the page's. Null before the zones are known.
+   */
+  function homeZone(character: CharacterPreview): StartZone | null {
+    if (!localCharacters || !pageZone) { return null; }
+    const known = homeZones.get(character.id);
+    if (known) { return known; }
+    const made = startZones.find((zone) => zone.name === character.start) ?? pageZone;
+    // A draft has no record, and its choice still changes.
+    if (character.id === DRAFT_CHARACTER_ID) { return made; }
+    let home = made;
+    try {
+      const stored = committedZone(localCharacters, character.id);
+      home = startZones.find((zone) => zone.zone === stored) ?? made;
+    } catch {
+      // An unreadable save says nothing; entering reports it.
+    }
+    homeZones.set(character.id, home);
+    return home;
+  }
+
+  function lastSelected(): string | null {
+    try { return selectedCharacterId(window.localStorage); } catch { return null; }
+  }
+
+  /** Selects `id` and keeps it for the next visit. */
+  function select(id: string): void {
+    selectedId = id;
+    try { rememberSelectedCharacter(window.localStorage, id); } catch { /* chosen for this visit alone */ }
+  }
 
   function loadCreatedRoster(): CharacterPreview[] {
     try {
@@ -566,7 +613,8 @@ export function createEntryController(host: EntryHost) {
       const name = document.createElement("strong");
       name.textContent = character.name;
       const detail = document.createElement("small");
-      detail.textContent = `${displayLevel(character)} ${character.className} · ${character.sex === "male" ? "Male" : "Female"} · Greyhaven`;
+      const home = homeZone(character);
+      detail.textContent = `${displayLevel(character)} ${character.className} · ${character.sex === "male" ? "Male" : "Female"}${home ? ` · ${home.title}` : ""}`;
       copy.append(name, detail);
       const check = document.createElement("span");
       check.className = "roster-check";
@@ -599,17 +647,18 @@ export function createEntryController(host: EntryHost) {
   }
 
   /**
-   * The selected local character's expected entry (`entryPreview`), or null when it cannot be known. While another
+   * The selected local character's expected entry (`entryPreview`), or null when it cannot be known or the character
+   * plays in another start zone than the page hosts (#2117). While another
    * character is created it stays the selected one's, so the world is prepared behind the creator too (#1964); the new
    * character's entry then finds the zone, the residents and the programs at hand.
    */
   function selectedEntry(): EntryPreview | null {
-    if (!localCharacters || host.scenario()) { return null; }
+    if (!localCharacters || !pageZone || host.scenario() || elsewhere()) { return null; }
     const id = selectedCharacter().id;
     let entry = entryPreviews.get(id);
     if (!entry) {
       try {
-        entry = entryPreview(localCharacters, id);
+        entry = entryPreview(localCharacters, id, pageZone.zone);
       } catch (error) {
         console.info("The selected character's entry is not known; only the static scene is prebuilt.", error);
         return null;
@@ -617,6 +666,12 @@ export function createEntryController(host: EntryHost) {
       entryPreviews.set(id, entry);
     }
     return entry;
+  }
+
+  /** The start zone of the selected character when it is not the page's: that zone's page has to open first (#2117). */
+  function elsewhere(): StartZone | null {
+    const home = homeZone(selectedCharacter());
+    return home === pageZone ? null : home;
   }
 
   function refreshSelectionPresentation(): void {
@@ -647,7 +702,7 @@ export function createEntryController(host: EntryHost) {
       return;
     }
     rememberAppearance();
-    selectedId = character.id;
+    select(character.id);
     showSelected(character);
   }
 
@@ -713,6 +768,8 @@ export function createEntryController(host: EntryHost) {
     for (const element of creationSteps) {
       element.hidden = element.dataset.creationStep !== String(creationStep);
     }
+    // A zone host decides where its characters start.
+    startFieldset.hidden ||= startInputs.length < 2 || host.online();
     // The Appearance section shows only the step's own groups; one group needs no tabs or second hint.
     creationAppearanceSlot.hidden = card.groups.length === 0;
     for (const tab of creatorTabs) { tab.hidden = !card.groups.includes(tab.dataset.creatorTab ?? ""); }
@@ -742,7 +799,7 @@ export function createEntryController(host: EntryHost) {
       ["Body", character.sex === "male" ? "Male" : "Female"],
       ["Hair", characterAppearance.hair === "bald" ? "Bald" : `${hairName(characterAppearance.hair)}, ${hairColorName(characterAppearance.hairColor).toLowerCase()}`],
       ...(characterAppearance.facialHair === "clean-shaven" ? [] : [["Facial hair", facial] as [string, string]]),
-      ["Starts", "Level 1 · Greyhaven Outpost"],
+      ["Starts", `Level 1 · ${(host.online() ? startZones[0] : homeZone(character))?.areaName ?? "Greyhaven Outpost"}`],
     ];
     creationSummary.replaceChildren(...rows.flatMap(([term, value]) => {
       const dt = document.createElement("dt");
@@ -998,8 +1055,10 @@ export function createEntryController(host: EntryHost) {
     if (!isCharacterClassId(classId) || !isCharacterSex(sex)) {
       return;
     }
-    creationDraft = { name: creationName.value, classId, sex };
+    const start = startInputs.find((input) => input.checked)?.value;
+    creationDraft = { name: creationName.value, classId, sex, ...(start === undefined ? {} : { start }) };
     fitDraftAppearance(sex);
+    renderCreationReview();
     refreshSelectionPresentation();
   }
 
@@ -1012,7 +1071,7 @@ export function createEntryController(host: EntryHost) {
       return;
     }
     rememberAppearance();
-    creationDraft = { name: "", classId: "warden", sex: "male" };
+    creationDraft = { name: "", classId: "warden", sex: "male", ...(pageZone ? { start: pageZone.name } : {}) };
     characterAppearance = { ...CLASS_APPEARANCE };
     creationForm.reset();
     creationName.value = "";
@@ -1083,7 +1142,7 @@ export function createEntryController(host: EntryHost) {
       const persisted = persistCreatedRoster();
       creationDraft = null;
       setCreationMode(false);
-      selectedId = character.id;
+      select(character.id);
       // The drafted appearance becomes the new character's own, saved with it (#411).
       appearanceByCharacterId.set(character.id, { ...characterAppearance });
       try {
@@ -1157,23 +1216,25 @@ export function createEntryController(host: EntryHost) {
     } catch {
       return neutral;
     }
-    const area = world.catalog.areas.get(committed ?? OUTPOST_AREA);
+    const home = homeZone(previewCharacter());
+    const area = home && home !== pageZone ? home.title : world.catalog.areas.get(committed ?? home?.area ?? FIRST_AREA);
     if (!area) { return neutral; }
     // `place`: the area Enter World's note names, the same one this label shows (#1331).
     return committed === null ? { area, copy: "Begin your journey", place: area } : { area, copy: "Continue where you left off", place: area };
   }
 
-  /** The area the selected character enters in: its committed location's, else the outpost. */
+  /** The area the selected character enters in: its committed location's, else where the page's zone starts. */
   function startArea(): number {
     const scenarioArea = host.scenario()?.area;
-    if (scenarioArea !== undefined) { return scenarioArea ?? OUTPOST_AREA; }
-    if (!localCharacters || creationDraft) {
-      return OUTPOST_AREA;
+    if (scenarioArea !== undefined) { return scenarioArea ?? FIRST_AREA; }
+    const first = pageZone?.area ?? FIRST_AREA;
+    if (!localCharacters || creationDraft || elsewhere()) {
+      return first;
     }
     try {
-      return storedArea(localCharacters, selectedCharacter().id) ?? OUTPOST_AREA;
+      return storedArea(localCharacters, selectedCharacter().id) ?? first;
     } catch {
-      return OUTPOST_AREA;
+      return first;
     }
   }
 
@@ -1186,10 +1247,11 @@ export function createEntryController(host: EntryHost) {
     if (localCharacters && !host.scenario()) {
       for (const character of characters) {
         if (!creationDraft && character.id === selectedId) { continue; }
+        if (homeZone(character) !== pageZone) { continue; }
         try {
-          others.push(storedArea(localCharacters, character.id) ?? OUTPOST_AREA);
+          others.push(storedArea(localCharacters, character.id) ?? pageZone?.area ?? FIRST_AREA);
         } catch {
-          // An unreadable save enters at the outpost, which is already planned.
+          // An unreadable save enters where the zone starts, which is already planned.
         }
       }
     }
@@ -1455,8 +1517,16 @@ export function createEntryController(host: EntryHost) {
     }
   }
 
-  function bindPicker(characters: LocalCharacters): void {
+  function bindPicker(characters: LocalCharacters, zones: readonly StartZone[], hosted: StartZone): void {
     localCharacters = characters;
+    startZones = zones;
+    pageZone = hosted;
+    startInputs = zones.map(({ name }) =>
+      node("input", { type: "radio", name: "characterStart", value: name, defaultChecked: name === hosted.name }));
+    requireElement<HTMLElement>("#creation-start-options").replaceChildren(...zones.map(({ title }, index) =>
+      node("label", { className: "sex-option" }, startInputs[index]!, node("span", {}, title))));
+    for (const input of startInputs) { input.addEventListener("change", syncCreationDraft); }
+    if (creationDraft) { syncCreationDraft(); }
     installPhysiqueEditor();
     renderCharacterDetails(previewCharacter(), characterAppearance);
     if (creationDraft) { renderCreationReview(); }
@@ -1466,6 +1536,7 @@ export function createEntryController(host: EntryHost) {
   function afterLeave(): void {
     entryPreviews.clear();
     committedAreas.clear();
+    homeZones.clear();
     creationDraft = null;
     setCreationMode(false);
     refreshSelectionPresentation();
@@ -1492,21 +1563,22 @@ export function createEntryController(host: EntryHost) {
 
   function expectedEntry() {
     const characters = localCharacters;
-    if (!characters || !selectedEntry()) { return null; }
+    const zone = pageZone;
+    if (!characters || !zone || !selectedEntry()) { return null; }
     const character = selectedCharacter();
     const choice = classChoiceCodes(character);
     const { saved, pending } = storedEntryInputs(character);
     // The draft's appearance is not the selected character's.
     const { hat } = creationDraft ? appearanceByCharacterId.get(character.id) ?? characterAppearance : characterAppearance;
     const key = JSON.stringify([character.id, choice, hat, saved, pending]);
-    return { key, headwear: hat, projection: () => entryProjection(characters, character.id, choice.classId, choice.sex,
+    return { key, headwear: hat, projection: () => entryProjection(characters, character.id, zone.zone, choice.classId, choice.sex,
       saved ? lookBytes(saved, pending) ?? undefined : undefined, pending ? Uint16Array.from(pending) : undefined) };
   }
 
   return {
     roster: { characters: () => characters, selected: () => selectedId, choose: selectCharacter },
     selectedCharacter, screen: () => ({ creating: creationDraft !== null, nameKeyboard: nameKeyboardShown(), padPanel: padPanel !== null }),
-    start, bindPicker, refresh: refreshSelectionPresentation, renderRoster, afterLeave, syncPhysiqueAvailability,
+    elsewhere, start, bindPicker, refresh: refreshSelectionPresentation, renderRoster, afterLeave, syncPhysiqueAvailability,
     action, samplePadUse, continuationLabel, startArea, prefetchAreas, selectedEntry, expectedEntry, joinCharacter,
     preview: {
       turntable, closeUp: framingAmount, get framingSettled() { return framingAmount() === framingMove.to; }, get ready() { return physique !== null; },

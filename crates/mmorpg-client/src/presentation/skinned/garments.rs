@@ -10,8 +10,8 @@
 
 use super::{
     Color3, DrawTexture, FigureLods, Kind, LevelIndices, M4, MaterialMap, Model, Primitive,
-    bundle_glb, decode_glb_image, linear_texture_data, next_texture_id, ranger_clips,
-    ranger_secondary, srgb, texture_data,
+    bundle_glb, bundle_image, linear_texture_data, next_texture_id, ranger_clips, ranger_secondary,
+    srgb, texture_data,
 };
 use mmorpg_core::ItemId;
 use mmorpg_core::rng::{FNV1A, fnv1a};
@@ -22,7 +22,7 @@ use mmorpg_presentation::units::garments::{
     self, AppearanceCache, Grouping, Library, SourcePrimitive, SourceScene, SourceTarget,
 };
 use mmorpg_presentation::units::imported::{Figure, Hat};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// The man's body entry and its files, embedded by `build.rs`; `BODY` is empty without it.
@@ -149,16 +149,83 @@ pub(in crate::presentation) fn body_hair(figure: Figure, entry: &str) -> Option<
         .map(|(_, path)| *path)
 }
 
+/// Body GLBs unpacked ahead of the parse that takes them ([`unpack_ahead`]).
+static UNPACKED: Mutex<BTreeMap<&'static str, Vec<u8>>> = Mutex::new(BTreeMap::new());
+
+/// `figure`'s file `path` unpacked, now or ahead.
+fn unpacked(figure: Figure, path: &'static str) -> Vec<u8> {
+    let ahead = UNPACKED
+        .lock()
+        .expect("the unpacked files are not poisoned")
+        .remove(path);
+    ahead.unwrap_or_else(|| bundle_glb(path, body_files(figure)))
+}
+
+/// What [`body`]'s parse reads besides the body's own files: its clips, cloth chain poses and the
+/// motions a first figure asks for with it, each parsed once.
+const SHARED: [fn(Figure); 3] = [
+    |figure| {
+        super::residents::clips(figure);
+    },
+    |figure| {
+        super::residents::secondary(figure);
+    },
+    |_| {
+        if super::figure_ready(Figure::Male) {
+            super::ranger_motions();
+        }
+    },
+];
+
+/// Unpacks `figure`'s files and reads what is [`SHARED`] for [`body`]'s parse; whether the parse
+/// may follow in this frame. A page makes a body over several frames, since all of it blocks one
+/// for too long (#1919).
+fn unpack_ahead(figure: Figure) -> bool {
+    for path in [bundle(figure).body, bundle(figure).lods] {
+        let ahead = path.is_empty()
+            || UNPACKED
+                .lock()
+                .expect("the unpacked files are not poisoned")
+                .contains_key(path);
+        if ahead {
+            continue;
+        }
+        if crate::bundled::put_off() {
+            return false;
+        }
+        let glb = bundle_glb(path, body_files(figure));
+        UNPACKED
+            .lock()
+            .expect("the unpacked files are not poisoned")
+            .insert(path, glb);
+    }
+    static READ: [[OnceLock<()>; SHARED.len()]; 2] =
+        [const { [const { OnceLock::new() }; SHARED.len()] }; 2];
+    for (read, shared) in READ[figure as usize].iter().zip(SHARED) {
+        if read.get().is_some() {
+            continue;
+        }
+        if crate::bundled::put_off() {
+            return false;
+        }
+        read.get_or_init(|| shared(figure));
+    }
+    !crate::bundled::put_off()
+}
+
+/// The bodies [`body`] made.
+static BODIES: [OnceLock<Option<Model>>; 2] = [const { OnceLock::new() }; 2];
+
 /// `figure`'s generic body with its figure's shared clips, cloth chains and sockets, imported
 /// once; None when its release was not fetched. The man plays the Ranger's clips, the woman the
 /// female figure's (#1371), both by joint name on the one humanoid rig.
 fn body(figure: Figure) -> Option<&'static Model> {
-    static BODIES: [OnceLock<Option<Model>>; 2] = [const { OnceLock::new() }; 2];
     // A page fetches a body once a player needs it (#1470): until then there is none to wear.
     if BODIES[figure as usize].get().is_none()
         && !bundle(figure).body.is_empty()
         && !(body_files(figure).ready(bundle(figure).body)
-            & (bundle(figure).lods.is_empty() || body_files(figure).ready(bundle(figure).lods)))
+            & (bundle(figure).lods.is_empty() || body_files(figure).ready(bundle(figure).lods))
+            && unpack_ahead(figure))
     {
         return None;
     }
@@ -176,17 +243,17 @@ fn body(figure: Figure) -> Option<&'static Model> {
                 ),
             };
             let mut body = Model::parse_with_clips(
-                &bundle_glb(bundle.body, (bundle.files)()),
+                unpacked(figure, bundle.body).into(),
                 Kind::Ranger.clips().idle,
                 Some(clips),
-                false,
+                super::Maps::Baked,
             )
             .expect("the embedded body is valid glTF")
             .with_secondary(secondary);
             // Both player bodies stand at the one player stature (#1370): the woman's is lifted by one
             // over her `ofMale`, and her held items take it back ([`held_scale`]).
             body.lift = 1. / held_scale(figure);
-            Some(match figure_lods(&bundle) {
+            Some(match figure_lods(figure) {
                 Some((lods, levels)) => body.with_levels(lods, &levels),
                 None => body,
             })
@@ -197,7 +264,8 @@ fn body(figure: Figure) -> Option<&'static Model> {
 /// A body's levels of detail (asset-tooling #995, #1735): its chain, from its default variant's
 /// `lodChain`, and its levels' indices; None (logged) without them, when every figure on it
 /// draws at lod0.
-fn figure_lods(bundle: &Bundle) -> Option<(&'static FigureLods, LevelIndices)> {
+fn figure_lods(figure: Figure) -> Option<(&'static FigureLods, LevelIndices)> {
+    let bundle = bundle(figure);
     if bundle.lods.is_empty() {
         return None;
     }
@@ -211,7 +279,7 @@ fn figure_lods(bundle: &Bundle) -> Option<(&'static FigureLods, LevelIndices)> {
             return None;
         }
     };
-    let levels = LevelIndices::parse(&bundle_glb(bundle.lods, (bundle.files)()))?;
+    let levels = LevelIndices::parse(&unpacked(figure, bundle.lods))?;
     Some((Box::leak(Box::new(FigureLods { chain })), levels))
 }
 
@@ -232,10 +300,7 @@ fn material_image(
     path: &'static str,
     name: &str,
 ) -> Option<&'static gltf::image::Data> {
-    type Documents =
-        HashMap<&'static str, Option<&'static (gltf::Document, Vec<gltf::buffer::Data>)>>;
     type Images = HashMap<(Figure, String), Option<&'static gltf::image::Data>>;
-    static DOCUMENTS: OnceLock<Mutex<Documents>> = OnceLock::new();
     static IMAGES: OnceLock<Mutex<Images>> = OnceLock::new();
     if path.is_empty() || !body_files(figure).ready(path) {
         return None;
@@ -246,20 +311,7 @@ fn material_image(
         .expect("the material image cache is not poisoned")
         .entry((figure, name.to_owned()))
         .or_insert_with(|| {
-            let (document, buffers) = (*DOCUMENTS
-                .get_or_init(Mutex::default)
-                .lock()
-                .expect("the entry cache is not poisoned")
-                .entry(path)
-                .or_insert_with(|| {
-                    let gltf =
-                        gltf::Gltf::from_slice(&bundle_glb(path, body_files(figure))).ok()?;
-                    let buffers = gltf::import_buffers(&gltf.document, None, gltf.blob).ok()?;
-                    Some(&*Box::leak(Box::new((gltf.document, buffers))))
-                }))?;
-            let material = document.materials().find(|m| m.name() == Some(name))?;
-            let texture = material.pbr_metallic_roughness().base_color_texture()?;
-            let image = decode_glb_image(texture.texture().source(), buffers).ok()?;
+            let image = bundle_image(path, body_files(figure), name)?;
             Some(&*Box::leak(Box::new(image)))
         })
 }
@@ -389,7 +441,7 @@ fn decode(key: &str, variant: &str) -> Option<Garment> {
     // Its levels of detail (asset-tooling #995, #1735), when the kit publishes them.
     let levels =
         kit_glb(key, &format!("{variant}.lods")).and_then(|bytes| LevelIndices::parse(&bytes));
-    let (document, buffers, _) = super::import_glb(&bytes).ok()?;
+    let (document, buffers, _) = super::import_glb(bytes).ok()?;
     let mut garment = Garment {
         scene: SourceScene::default(),
         joints: Vec::new(),
@@ -514,7 +566,7 @@ fn layers(library: &Library, family: &str) -> Layers {
         .expect("the garment textures are not poisoned")
         .entry(family.to_owned())
         .or_insert_with(|| {
-            let decoded = bytes.and_then(|bytes| super::import_glb(&bytes).ok());
+            let decoded = bytes.and_then(|bytes| super::import_glb(bytes).ok());
             let textures: Vec<Option<DrawTexture>> = found
                 .textures
                 .iter()
@@ -794,6 +846,10 @@ fn dress(
     let mut cache = cache().lock().expect("the garment cache is not poisoned");
     cache
         .get_or_merge(key, || {
+            // The frame that made the body merges nothing on it yet (#1919).
+            if crate::bundled::put_off() {
+                return Err(());
+            }
             let first = resolved
                 .garments
                 .first()

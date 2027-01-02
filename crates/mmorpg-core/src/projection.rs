@@ -5,7 +5,7 @@
 //! target's cast and auras, this tick's events and the relevant units within the interest radius in
 //! priority order: the viewer first, then the viewer's current target (alive
 //! or corpse), then ascending `(squared XZ distance, kind, id)`, and breakable props
-//! (#288) after every other unit in the same order, capped at
+//! (#288) other than boulders after every other unit in the same order, capped at
 //! [`MAX_VISIBLE_ENTITIES`]. Canonical state never leaves the zone this way.
 
 use std::collections::BTreeSet;
@@ -538,8 +538,11 @@ impl ZoneSimulation {
                         0
                     } else if viewer.target == Some(candidate) {
                         1
-                    } else if self.is_prop(candidate) {
-                        // Props (#288) yield every slot to players, creatures and NPCs.
+                    } else if self.is_prop(candidate)
+                        && !matches!(candidate, EntityRef::Creature(id) if self.is_boulder(id))
+                    {
+                        // Props (#288) yield every slot to players, creatures and NPCs. A
+                        // boulder (#299) can roll over the viewer, so it ranks as they do.
                         3
                     } else {
                         2

@@ -79,13 +79,21 @@ struct Warm {
     scenery: Option<Arc<Scenery>>,
     scenery_build: SceneryBuild,
     builder: mmorpg_presentation::SceneBuild,
+    /// The built scene, then its placed pieces and its grass, until the world is made of them.
+    built: Option<mmorpg_presentation::StaticScene>,
+    placed: Option<crate::world::Placed>,
+    grass: Option<mmorpg_presentation::grass::Grass>,
     projection: Option<ZoneSnapshot>,
+    /// How many pieces of the viewer's surroundings are made ([`WorldScene::warm_view`]).
+    viewed: u8,
     /// How many of the projection's units the presentation has been shown.
     shown: usize,
     presentation: Option<Presentation>,
     /// The count of art files at hand ([`crate::bundled::arrivals`]) when a frame last took up
     /// nothing of the art still to come (#1470): the next frame waits for another to arrive.
     waited_at: Option<usize>,
+    /// Around: where the warmed viewer looks from, and how many building draws stood there.
+    around: Option<(CameraView, usize)>,
 }
 
 /// What the warm-up does next. Everything before the frames is one call of
@@ -97,9 +105,13 @@ enum WarmStep {
     /// The scenery's terrain grid, which it keeps: about a third of the scene's build.
     Grid,
     Scene,
+    /// What the first hidden frame draws around the viewer, then the figures' motions.
+    View,
     Presentation,
     Frames,
-    Done,
+    /// The warm-up is done and holds nobody up. While the character screen stays, its frames
+    /// decode the buildings around the viewer, which the zone's first frames did (#1919).
+    Around,
 }
 
 /// How far a warm-up is, for the page's report.
@@ -343,6 +355,8 @@ pub struct PageWorld {
     phase1_hidden: bool,
     /// Review only (#1530): the hour the sky and lights are drawn at, instead of the zone's.
     review_hour: Option<f32>,
+    /// Review only (#1306): the weather drawn instead of the zone's, by name.
+    review_weather: Option<String>,
     /// The page's graphics settings (#1383): its preset, world detail and render scale.
     quality: PageQuality,
     /// The viewer's headwear style, as the page's look names it; `None` wears none.
@@ -520,10 +534,15 @@ impl PageWorld {
             scenery: None,
             scenery_build: SceneryBuild::default(),
             builder: Default::default(),
+            built: None,
+            placed: None,
+            grass: None,
             projection: Some(projection),
+            viewed: 0,
             shown: 0,
             presentation: None,
             waited_at: None,
+            around: None,
         });
         Ok(())
     }
@@ -544,9 +563,13 @@ impl PageWorld {
             WarmStep::Scenery => "scenery",
             WarmStep::Grid => "terrain grids",
             WarmStep::Scene if !self.scene_seed.is_empty() => "scene seed",
+            WarmStep::Scene if warm.grass.is_some() => "world scene",
+            WarmStep::Scene if warm.placed.is_some() => "grass",
+            WarmStep::Scene if warm.built.is_some() => "placements",
             WarmStep::Scene => warm.builder.phase(),
+            WarmStep::View => "first view",
             WarmStep::Presentation => "presentation",
-            WarmStep::Frames | WarmStep::Done => "hidden frame",
+            WarmStep::Frames | WarmStep::Around => "hidden frame",
         };
         let outcome = match warm.step {
             WarmStep::Scenery => {
@@ -577,17 +600,46 @@ impl PageWorld {
                         // step it blocked the page for half a second).
                         warm.builder
                             .seed(&std::mem::take(&mut self.scene_seed), scenery);
-                    } else if let Some(built) = warm.builder.advance(scenery) {
-                        let world = WorldScene::from_static(scenery, built);
+                    } else if warm.built.is_none() {
+                        warm.built = warm.builder.advance(scenery);
+                    } else if warm.placed.is_none() {
+                        warm.placed = Some(crate::world::Placed::new(scenery));
+                    } else if let (Some(built), None) = (&warm.built, &warm.grass) {
+                        warm.grass = Some(mmorpg_presentation::grass::Grass::new(built, scenery));
+                    } else if let (Some(built), Some(placed), Some(grass)) =
+                        (warm.built.take(), warm.placed.take(), warm.grass.take())
+                    {
+                        let world = WorldScene::from_static(scenery, built, placed, grass);
                         world.set_lod_bias(self.quality.preset.preset().lod_bias);
                         self.scene = Some(Scene {
                             id: warm.zone,
                             scenery: warm.scenery.take().expect("scenery prepared"),
                             world,
                         });
-                        warm.step = WarmStep::Presentation;
+                        warm.step = WarmStep::View;
                     }
                 } else {
+                    warm.step = WarmStep::View;
+                }
+                Ok(true)
+            }
+            WarmStep::View => {
+                let viewer = warm.projection.as_ref().and_then(|projection| {
+                    projection.entities.iter().find(|unit| {
+                        unit.entity() == mmorpg_core::EntityRef::Player(projection.viewer_id)
+                    })
+                });
+                let done = match (&self.scene, viewer) {
+                    (Some(scene), Some(viewer)) => scene.world.warm_view(
+                        viewer
+                            .position
+                            .map(mmorpg_presentation::geometry::metres_f32),
+                        &mut warm.viewed,
+                    ),
+                    _ => true,
+                };
+                if done {
+                    crate::presentation::warm_motions();
                     warm.step = WarmStep::Presentation;
                 }
                 Ok(true)
@@ -607,7 +659,7 @@ impl PageWorld {
                 }),
                 _ => Err("the warm-up lost its scene".into()),
             },
-            WarmStep::Frames | WarmStep::Done => Ok(false),
+            WarmStep::Frames | WarmStep::Around => Ok(false),
         };
         Self::warmed(&mut self.status.warm, began, piece);
         if outcome.is_err() {
@@ -649,6 +701,19 @@ impl PageWorld {
         let (Some(warm), Some(scene)) = (&mut self.warm, &self.scene) else {
             return;
         };
+        if let (Some(presentation), Some((view, stood))) =
+            (&mut warm.presentation, &mut warm.around)
+        {
+            let arrived = crate::bundled::arrivals();
+            if warm.waited_at != Some(arrived) {
+                let began = Instant::now();
+                if !presentation.warm_surroundings(began, *view, stood) {
+                    warm.waited_at = Some(arrived);
+                }
+                Self::warmed(&mut self.status.warm, began, "surroundings");
+            }
+            return;
+        }
         let (Some(presentation), Some(projection)) = (&mut warm.presentation, &warm.projection)
         else {
             return;
@@ -687,8 +752,9 @@ impl PageWorld {
         let waiting = presentation.pending_art();
         if uploaded && warm.shown >= all {
             if waiting == 0 {
-                warm.step = WarmStep::Done;
-                warm.presentation = None;
+                warm.step = WarmStep::Around;
+                warm.around = Some((view, 0));
+                warm.waited_at = None;
                 warm.projection = None;
                 self.status.warm.state = 2;
             } else if waiting == pending {
@@ -796,6 +862,12 @@ impl PageWorld {
     /// hour, as the WebGL 2 page's presentation time does; `None` follows the zone again.
     pub fn set_review_hour(&mut self, hour: Option<f32>) {
         self.review_hour = hour.filter(|hour| hour.is_finite());
+    }
+
+    /// Review only (#1306): draws the weather of this name at full strength
+    /// ([`mmorpg_presentation::weather::Climate::named`]); `None` follows the zone again.
+    pub fn set_review_weather(&mut self, name: Option<String>) {
+        self.review_weather = name;
     }
 
     pub fn set_training_geometry(&mut self, shown: bool) {
@@ -965,6 +1037,7 @@ impl App for PageWorld {
         target: &wgpu::TextureView,
         info: &FrameInfo,
     ) {
+        crate::bundled::next_frame();
         if info.resized {
             state.frame.resize([info.width.max(1), info.height.max(1)]);
         }
@@ -1053,6 +1126,12 @@ impl App for PageWorld {
         );
         if let Some(hour) = self.review_hour {
             frame.lighting.set_hour(hour);
+        }
+        if let Some(weather) = (self.review_weather.as_deref()).and_then(|name| {
+            let animate = frame.particles_animated;
+            (scene.world).review_weather(name, frame.particle_seconds, animate)
+        }) {
+            frame.lighting.weather = weather;
         }
         let built = Instant::now();
         if !state.resident {

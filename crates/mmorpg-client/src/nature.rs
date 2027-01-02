@@ -223,6 +223,18 @@ fn sources() -> &'static [Source] {
     })
 }
 
+/// The site paths of the images the library samples: a page decodes them on a worker (#1919).
+#[cfg(mmorpg_provided_bundles)]
+#[must_use]
+pub fn site_textures() -> Vec<&'static str> {
+    (sources().iter().map(Source::files))
+        .chain([outpost_bundle::files(), surface_detail_bundle::files()])
+        .flat_map(Files::site_textures)
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
 /// The library's entries in library-index order: `sources`' keys, then the single-level kits'
 /// (`<key>` and `<key>/<variant>`, [`kit_entries`]), which have no [`lods`].
 #[must_use]
@@ -542,6 +554,36 @@ pub struct Decoder {
 impl Decoder {
     pub(crate) fn textures(&self) -> &[TextureData] {
         &self.textures.data
+    }
+
+    /// Decodes the next texture `level` samples that is not at hand yet, so a page takes a frame for
+    /// each instead of one for a whole level's (#1919). False once its own files give none:
+    /// [`Self::level`] then makes its parts.
+    pub(crate) fn texture_ahead(&mut self, entry: usize, level: usize) -> bool {
+        let Some(piece) = (catalog().levels.get(entry)).and_then(|levels| levels.get(level)) else {
+            return false;
+        };
+        crate::bundled::whole(|| {
+            if !piece.files.ready(piece.path) {
+                return false;
+            }
+            let layered = (piece.source).and_then(|index| self.layered.get(&index)?.as_ref());
+            let before = self.textures.data.len();
+            let gltf = parse(piece.path, piece.files);
+            gltf.meshes()
+                .flat_map(|mesh| mesh.primitives())
+                .any(|primitive| {
+                    // A masked primitive draws with its library's textures instead.
+                    if layered.is_some_and(|layered| layered.mask(&primitive).is_some()) {
+                        return false;
+                    }
+                    maps(&primitive.material()).into_iter().any(|(map, srgb)| {
+                        slot(&mut self.textures, piece.files, piece.path, map, srgb);
+                        self.textures.data.len() > before
+                    })
+                })
+        })
+        .unwrap_or(false)
     }
 
     pub fn level(&mut self, entry: usize, level: usize) -> Option<Vec<Part>> {
@@ -912,16 +954,18 @@ pub(crate) fn resolve(base: &str, uri: &str) -> String {
 }
 
 /// A decoded PNG or JPEG with a box-filtered mip chain, or a KTX2 (Basis Universal) texture
-/// transcoded to RGBA8 with its own mip chain; colour textures are sRGB.
+/// transcoded to RGBA8 with its own mip chain, here or by a page's worker; colour textures are sRGB.
 pub(crate) fn texture(bytes: &[u8], srgb: bool) -> TextureData {
     let format = if srgb {
         render_engine::wgpu::TextureFormat::Rgba8UnormSrgb
     } else {
         render_engine::wgpu::TextureFormat::Rgba8Unorm
     };
-    if crate::ground::is_ktx2(bytes) {
-        let (width, height, levels) =
-            crate::ground::transcode_ktx2(bytes, None).expect("a bundle KTX2 texture transcodes");
+    if let Some((width, height, levels)) = crate::ground::decoded_mips(bytes).or_else(|| {
+        crate::ground::is_ktx2(bytes).then(|| {
+            crate::ground::transcode_ktx2(bytes, None).expect("a bundle KTX2 texture transcodes")
+        })
+    }) {
         return TextureData {
             width,
             height,
@@ -1003,7 +1047,11 @@ fn slot(
             .by_path
             .entry((resolved.clone(), srgb))
             .or_insert_with(|| {
-                textures.data.push(texture(file(files, &resolved), srgb));
+                let bytes = file(files, &resolved);
+                let decoded = files.take_decoded(&resolved);
+                textures
+                    .data
+                    .push(texture(decoded.as_deref().unwrap_or(bytes), srgb));
                 textures.data.len() - 1
             }),
     )
@@ -1064,6 +1112,12 @@ impl Layered {
             moss,
             soil,
         }
+    }
+
+    /// The accessor of `primitive`'s layer mask, `None` for one drawn with its own material.
+    fn mask<'a>(&self, primitive: &gltf::Primitive<'a>) -> Option<gltf::Accessor<'a>> {
+        let name = self.surface.mask_attribute.trim_start_matches('_');
+        primitive.get(&gltf::Semantic::Extras(name.to_owned()))
     }
 
     /// One layered primitive (positions, normals and indices in the entry frame, one mask per
@@ -1272,6 +1326,19 @@ pub(crate) fn object_space_normals(material: &gltf::Material<'_>) -> bool {
         .is_some_and(|extras| extras["normalMapSpace"] == "object")
 }
 
+/// The textures a part of `material` samples, each with whether it holds colour: base colour, normal,
+/// metallic-roughness and, beside a normal map in object space, occlusion.
+fn maps<'a>(material: &gltf::Material<'a>) -> [(Option<gltf::texture::Texture<'a>>, bool); 4] {
+    let pbr = material.pbr_metallic_roughness();
+    let occlusion = (material.occlusion_texture()).filter(|_| object_space_normals(material));
+    [
+        (pbr.base_color_texture().map(|t| t.texture()), true),
+        (material.normal_texture().map(|t| t.texture()), false),
+        (pbr.metallic_roughness_texture().map(|t| t.texture()), false),
+        (occlusion.map(|t| t.texture()), false),
+    ]
+}
+
 /// Every primitive of the bundle glTF at `path`, in its scene frame; a layered kit's masked
 /// primitives as their limestone and overlays ([`Layered::parts`]); a material the kit's
 /// surface detail names with its detail normal and moss (#1745). A node a clip turns is a
@@ -1357,11 +1424,11 @@ fn import(
             let source = primitive.material();
             let pbr = source.pbr_metallic_roughness();
             let masked = layered.and_then(|layered| {
-                let name = layered.surface.mask_attribute.trim_start_matches('_');
-                let accessor = primitive.get(&gltf::Semantic::Extras(name.to_owned()))?;
                 Some((
                     layered,
-                    read_mask(accessor, |buffer| buffers.get(buffer.index()).copied()),
+                    read_mask(layered.mask(&primitive)?, |buffer| {
+                        buffers.get(buffer.index()).copied()
+                    }),
                 ))
             });
             if let Some((layered, mask)) = masked {
@@ -1381,18 +1448,13 @@ fn import(
             // A level baked from full detail (#1791, asset-tooling #1024) keeps its normal map
             // in object space, with the bake's occlusion beside it.
             let object_space = object_space_normals(&source);
+            let [base_color, normal, metallic_roughness, occlusion] =
+                maps(&source).map(|(map, srgb)| slot(map, srgb));
             let textures = Textures {
-                base_color: slot(pbr.base_color_texture().map(|t| t.texture()), true),
-                normal: slot(source.normal_texture().map(|t| t.texture()), false),
-                metallic_roughness: slot(
-                    pbr.metallic_roughness_texture().map(|t| t.texture()),
-                    false,
-                ),
-                occlusion: if object_space {
-                    slot(source.occlusion_texture().map(|t| t.texture()), false)
-                } else {
-                    None
-                },
+                base_color,
+                normal,
+                metallic_roughness,
+                occlusion,
                 detail_normal,
             };
             if textures.normal.is_some() && !object_space && data.generate_tangents().is_err() {

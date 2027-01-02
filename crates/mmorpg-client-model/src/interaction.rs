@@ -13,7 +13,8 @@
 //!    it;
 //! 6. skin the selected corpse in reach that has something to skin (#917);
 //! 7. with a load in both arms, set it down (#1077);
-//! 8. swing the door in reach (#158), 9. take or leave the seat in reach (#619), 10. repair a
+//! 8. swing the door in reach (#158), unless the viewer faces a person in talk reach who stands
+//!    nearer than it or it lies behind them: then talk to that person (#2155), 9. take or leave the seat in reach (#619), 10. repair a
 //!    damaged structure piece in reach (#305), 11. help the night raid's aftermath in reach
 //!    (#531), 12. mine the full ore vein in reach (#917);
 //! 13. at a selected NPC out of reach, do as step 5 (the zone refuses the reach): a selection
@@ -176,6 +177,12 @@ pub fn next_interaction(
         return command(ZoneCommand::SetDown);
     }
     if let Some(door) = content.doors().iter().find(|door| door.within_reach(at)) {
+        if let Some(npc) = person_before(snapshot, viewer, door.closed.position) {
+            return Some(Interaction::Talk {
+                npc,
+                selected: false,
+            });
+        }
         let open = snapshot
             .doors
             .iter()
@@ -232,6 +239,32 @@ fn npc_reach() -> i64 {
 fn planar_distance(entity: &EntitySnapshot, at: [i32; 3]) -> i64 {
     let [x, _, z] = entity.position;
     mmorpg_core::reach::xz_distance_squared([x, z], [at[0], at[2]])
+}
+
+/// How far off the way the viewer faces something still lies ahead of them, in yaw units (60
+/// degrees).
+const AHEAD: u16 = 10_922;
+
+/// Whether `spot` lies ahead of `viewer`. What they stand on does.
+fn ahead(viewer: &EntitySnapshot, [x, _, z]: [i32; 3]) -> bool {
+    let [from_x, _, from_z] = viewer.position;
+    mmorpg_core::trig::yaw_from_vector(x - from_x, z - from_z)
+        .is_none_or(|yaw| (yaw.wrapping_sub(viewer.facing) as i16).unsigned_abs() <= AHEAD)
+}
+
+/// The person in talk reach `viewer` turns to rather than `door`, both in reach (#2155): the
+/// nearest one ahead, if the door is farther off or not ahead. A fighter selects nobody, so the
+/// way it faces says whom it means.
+fn person_before(
+    snapshot: &ZoneSnapshot,
+    viewer: &EntitySnapshot,
+    door: [i32; 3],
+) -> Option<NpcId> {
+    let at = viewer.position;
+    let (distance, person) = nearest_npc_of(snapshot, at, |entity| ahead(viewer, entity.position))?;
+    let [x, _, z] = door;
+    let to_door = mmorpg_core::reach::xz_distance_squared([x, z], [at[0], at[2]]);
+    (distance < to_door || !ahead(viewer, door)).then_some(person)
 }
 
 /// Whether the projected `npc` stands within talk reach of `at`.
@@ -325,14 +358,23 @@ fn raid_aid(snapshot: &ZoneSnapshot, content: &ZoneContent, at: [i32; 3]) -> Opt
 
 /// The nearest projected NPC within quest or vendor reach of `at`, the lower ID on a tie.
 fn nearest_npc(snapshot: &ZoneSnapshot, at: [i32; 3]) -> Option<NpcId> {
+    nearest_npc_of(snapshot, at, |_| true).map(|(_, npc)| npc)
+}
+
+/// [`nearest_npc`] among those that are `meant`, with its squared distance.
+fn nearest_npc_of(
+    snapshot: &ZoneSnapshot,
+    at: [i32; 3],
+    meant: impl Fn(&EntitySnapshot) -> bool,
+) -> Option<(i64, NpcId)> {
     snapshot
         .entities
         .iter()
-        .filter(|entity| entity.kind == EntityKind::Npc)
+        .filter(|entity| entity.kind == EntityKind::Npc && meant(entity))
         .map(|entity| (planar_distance(entity, at), entity.id))
         .filter(|&(distance, _)| distance <= npc_reach().pow(2))
         .min()
-        .map(|(_, id)| NpcId::new(id))
+        .map(|(distance, id)| (distance, NpcId::new(id)))
 }
 
 #[cfg(test)]
@@ -426,6 +468,36 @@ mod tests {
                 selected: false
             })
         );
+    }
+
+    /// Hilda at her own door (#2155): nobody can be selected in a fight's controls, so who is
+    /// meant follows from the way the viewer faces.
+    #[test]
+    fn a_person_ahead_is_talked_to_before_the_door_beside_or_behind_them() {
+        let content = greyhaven_vale::content();
+        let door = &content.doors()[0];
+        let [x, y, z] = door.closed.position;
+        let npc = content.npcs()[0].id;
+        // The door lies 120 ahead along +Z of a viewer who faces it.
+        let at = |person: [i32; 2], facing| {
+            let mut snapshot = viewer_at([x, y, z - 120]);
+            snapshot.entities[0].facing = facing;
+            let person = [x + person[0], y, z - 120 + person[1]];
+            snapshot
+                .entities
+                .push(unit(EntityKind::Npc, npc.get(), person));
+            next_interaction(&snapshot, &content, &[]).unwrap().label()
+        };
+        let (to_the_door, east) = (0, 16_384);
+        // Between the viewer and the door, and beside the door but nearer.
+        assert_eq!(at([0, 80], to_the_door), "Talk");
+        assert_eq!(at([40, 80], to_the_door), "Talk");
+        // Beyond it, or beside the viewer who looks at the door.
+        assert_eq!(at([0, 300], to_the_door), "Open");
+        assert_eq!(at([90, 0], to_the_door), "Open");
+        // The viewer turns to the person, and away from both.
+        assert_eq!(at([250, 0], east), "Talk");
+        assert_eq!(at([-90, 0], east), "Open");
     }
 
     #[test]

@@ -691,6 +691,17 @@ mod tests {
         zone_id: ZoneId,
         reduced_motion: bool,
     ) -> (WorldScene, Presentation, Instant) {
+        let (scenery, presentation, now) = zone_projection(zone_id, reduced_motion, None);
+        (WorldScene::new(&scenery), presentation, now)
+    }
+
+    /// The zone's first projection for a player at the spawn, or standing at `at` (units, XZ),
+    /// so what lives there is in it.
+    fn zone_projection(
+        zone_id: ZoneId,
+        reduced_motion: bool,
+        at: Option<[i32; 2]>,
+    ) -> (mmorpg_scenery::Scenery, Presentation, Instant) {
         let (content, scenery) = if zone_id == ZoneId::new(1) {
             (greyhaven_vale::content(), greyhaven_vale_scenery())
         } else {
@@ -704,14 +715,19 @@ mod tests {
         let choose = mmorpg_core::ZoneCommand::ChooseClass { class: 0, sex: 1 };
         zone.apply_command(1, 1, choose).unwrap();
         zone.advance_tick().unwrap();
-        let world = WorldScene::new(&scenery);
+        if let Some([x, z]) = at {
+            let mut state = zone.snapshot().unwrap();
+            let feet = scenery.ground_at(x, z);
+            state.players[0].position = mmorpg_core::physics::from_units([x, feet + 90, z]);
+            zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
+        }
         let now = Instant::now();
-        let mut presentation = Presentation::new(1, scenery, content, now).unwrap();
+        let mut presentation = Presentation::new(1, scenery.clone(), content, now).unwrap();
         presentation.set_reduced_motion(reduced_motion);
         presentation
             .push(zone.snapshot_for_player(1).unwrap(), now)
             .unwrap();
-        (world, presentation, now)
+        (scenery, presentation, now)
     }
 
     /// The frame at `now` with the levels of detail and their cross-fades settled at `view`.
@@ -1005,7 +1021,8 @@ mod tests {
             // (#1735), `detail=off` draws kit stone without its detail normals and moss (#1745),
             // `aa=taa|msaa` anti-aliases temporally or by 4× MSAA and `crown=off` draws trees
             // without their crown volume (#1791), `life=off|unlit` draws without the ambient
-            // life or with it unlit, as before #1759;
+            // life or with it unlit, as before #1759, `weather=<name>` draws `rain.heavy` or
+            // another weather of the kit at full strength (#1306);
             // an empty variant is the shipped frame. An
             // area's art pass before it (#1750): `hide=<x0>/<z0>/<x1>/<z1>` leaves out the meadow
             // and old-growth kits' placements in that rectangle (metres), `mist=<path>` draws the
@@ -1057,6 +1074,9 @@ mod tests {
                                         "life" => {
                                             review.life = value != "off";
                                             review.life_lit = value != "unlit";
+                                        }
+                                        "weather" => {
+                                            review.weather = Some(&*String::leak(value.to_owned()));
                                         }
                                         "animals" => animals = value != "off",
                                         "hide" => {
@@ -1237,6 +1257,11 @@ mod tests {
                     let mut frame = presentation.frame(&world, now, view);
                     if let Some(hour) = hour {
                         frame.lighting.set_hour(hour);
+                    }
+                    if let Some(name) = review.weather {
+                        frame.lighting.weather = world
+                            .review_weather(name, frame.particle_seconds, true)
+                            .expect("weather=<a weather of the kit>");
                     }
                     frame.particles_animated &= particles_enabled;
                     let rendering = Instant::now();
@@ -1607,7 +1632,9 @@ mod tests {
     /// Native frames at the browser review shots' named poses (#865): every fixed `eye`/`target`
     /// pose (metres) in `scripts/review-poses.json`, or `MMORPG_REVIEW_POSES`, as `<name>.png` in
     /// `MMORPG_REVIEW_SHOTS`, 1440×900 at the pose's `hour` (#1693) or else the zone's, in the
-    /// manifest's `zone` (Greyhaven's when it names none).
+    /// manifest's `zone` (Greyhaven's when it names none). A pose may name a `weather` of the
+    /// weather kit (#1306) and the `clock` (seconds) of its lightning, and the `viewer`'s place
+    /// (`[x, z]`, metres, #2118), whose units it then shows; else the player stands at the spawn.
     /// Entity-relative and player poses are the browser's alone.
     /// `scripts/smoke-native.py --review-shots DIR` runs it.
     #[test]
@@ -1632,7 +1659,21 @@ mod tests {
             let axis = |index: usize| axes.get(index)?.as_f64().map(|v| v as f32);
             Some([axis(0)?, axis(1)?, axis(2)?])
         };
-        let views: Vec<(String, CameraView, Option<f32>)> = manifest["poses"]
+        // Where a pose's player stands, in units, so the creatures and people there are drawn.
+        let viewer = |value: &serde_json::Value| -> Option<[i32; 2]> {
+            let axes = value.as_array()?;
+            let axis = |index: usize| axes.get(index)?.as_f64().map(|v| (v * 100.) as i32);
+            Some([axis(0)?, axis(1)?])
+        };
+        type Pose = (
+            String,
+            CameraView,
+            Option<f32>,
+            Option<String>,
+            Option<f64>,
+            Option<[i32; 2]>,
+        );
+        let views: Vec<Pose> = manifest["poses"]
             .as_array()
             .unwrap()
             .iter()
@@ -1641,6 +1682,9 @@ mod tests {
                     pose["name"].as_str()?.to_owned(),
                     debug_view(point(&pose["eye"])?, point(&pose["target"])?),
                     pose["hour"].as_f64().map(|hour| hour as f32),
+                    pose["weather"].as_str().map(str::to_owned),
+                    pose["clock"].as_f64(),
+                    viewer(&pose["viewer"]),
                 ))
             })
             .collect();
@@ -1654,14 +1698,35 @@ mod tests {
                 .map_or(ZoneId::new(1), ZoneId::new);
             let (world, mut presentation, now) = zone_presentation(zone, true);
             let size = [1440, 900];
-            for (index, (name, view, hour)) in views.into_iter().enumerate() {
+            for (index, pose) in views.into_iter().enumerate() {
+                let (name, view, hour, weather, clock, viewer) = pose;
                 let now = now + Duration::from_secs(2 * index as u64);
-                let mut frame = settled_frame(&mut presentation, &world, now, view);
+                let mut frame = if viewer.is_some() {
+                    let (_, mut there, now) = zone_projection(zone, true, viewer);
+                    settled_frame(&mut there, &world, now + Duration::from_secs(1), view)
+                } else {
+                    settled_frame(&mut presentation, &world, now, view)
+                };
                 if let Some(hour) = hour {
                     // The sky, sun and fog at the pose's hour, as `greyhaven_lighting_shots`.
                     frame.lighting.set_hour(hour);
                 }
-                let pixels = readback(&frame, view, size, None).await.unwrap();
+                if let Some(clock) = clock {
+                    frame.particle_seconds = clock;
+                }
+                let mut settle = 0;
+                if let Some(weather) = weather {
+                    frame.lighting.weather = world
+                        .review_weather(&weather, frame.particle_seconds, true)
+                        .expect("a weather of the kit in a zone that has weather");
+                    frame.particles_animated = true;
+                    // Its slowest wisps live nine seconds.
+                    settle = 600;
+                }
+                let frames = std::iter::once((frame, view));
+                let pixels = readback_sequence(frames, size, None, settle, Duration::from_secs(60))
+                    .await
+                    .unwrap();
                 let path = directory.join(format!("{name}.png"));
                 save_png(&path, &pixels, size);
                 println!("saved {}", path.display());

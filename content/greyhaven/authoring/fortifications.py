@@ -591,21 +591,8 @@ for segment in camp['palisades']:
         for y in [base+.6,base+1.6]:beam('Redbrand stockade binding rail',(ax,y,az),(bx,y,bz),.065,wood_mat)
 # The shared presentation draws the campfire, its flame and its stone ring: it is deliberately not in this bundle.
 
-# The deeper public-cave threshold stays sealed. Dress its unchanged solid footprint with
-# closed oak boards and heavy braces, rather than suggesting an open continuation.
-PIECE='threshold'
-box('Greyfang sealed timber threshold',(79.6,12.75,-138),(.3,1.75,2),wood_mat,.025)
-if upto(2):
-    for z in [-139.85,-136.15]:box('Greyfang threshold upright',(79.325,12.75,z),(.025,1.75,.12),wood_mat)
-    for y in [11.15,14.35]:box('Greyfang threshold header',(79.325,y,-138),(.025,.13,1.95),wood_mat)
-if upto(1):
-    beam('Greyfang threshold diagonal',(79.31,11.3,-139.7),(79.31,14.2,-136.3),.07,wood_mat)
-    for z in [-139.6,-136.4]:
-        for y in [11.4,14.1]:box('Greyfang threshold iron strap',(79.29,y,z),(.015,.06,.24),iron)
-
-# The brook crossing dresses the existing deck, rails and approach ramp bodies. The
-# shared procedural bridge remains the fallback until the settlement art is ready.
-def bridge_grain(obj,axis):
+def grained(obj,axis):
+    """Runs the wood's grain along `axis` instead of up and down."""
     along=Vector((axis[0],-axis[2],axis[1])).normalized();data=obj.data
     uv=data.uv_layers.active;tile=wood_mat['tile_metres']
     for face in data.polygons:
@@ -615,48 +602,118 @@ def bridge_grain(obj,axis):
         for loop in face.loop_indices:
             co=data.vertices[data.loops[loop].vertex_index].co
             uv.data[loop].uv=(co.dot(across)/tile,co.dot(along)/tile)
+    return obj
+
+# The way from the public cave to the Redbrand Depths: a gate of two oak leaves, strapped with
+# iron and marked by the Redbrands, in a timber frame against the rock. It keeps to the solid
+# the cave gives it (x 79.3 to 79.9 m, seen from the west), its frame a hand's breadth before it.
+PIECE='threshold'
+FACE,SILL,MIDDLE=79.3,11.0,-138.0
+def board(name,y,z,depth,mat,bevel=0,back=.10):
+    """A board by its (low, high) heights and z, its face `depth` before the solid's."""
+    (y0,y1),(z0,z1)=y,z
+    made=box(name,(FACE+(back-depth)/2,(y0+y1)/2,MIDDLE+(z0+z1)/2),((back+depth)/2,(y1-y0)/2,(z1-z0)/2),mat,bevel)
+    return grained(made,(0,0,1)) if mat==wood_mat and z1-z0>y1-y0 else made
+def strut(name,a,b,wide,depth,mat,back=0):
+    """A straight piece across the gate from `a` to `b`, (height over the sill, z)."""
+    (ya,za),(yb,zb)=a,b;length=math.hypot(yb-ya,zb-za);ny,nz=-(zb-za)/length*wide/2,(yb-ya)/length*wide/2
+    vs=[(x,SILL+y+s*ny,MIDDLE+z+s*nz) for x in [FACE-depth,FACE-back] for y,z,s in [(ya,za,-1),(yb,zb,-1),(yb,zb,1),(ya,za,1)]]
+    made=mesh(name,vs,[(0,1,2,3),(7,6,5,4),(0,4,5,1),(1,5,6,2),(2,6,7,3),(3,7,4,0)],mat)
+    return grained(made,(0,yb-ya,zb-za)) if mat in [wood_mat,red_mat] else made
+# What fills the solid behind the boards, so that no gap shows the rock.
+box('Depths gate backing',(FACE+.32,12.75,MIDDLE),(.28,1.74,1.98),dark if upto(1) else wood_mat)
+for side in [-1,1]:
+    across=lambda a,b:tuple(sorted((side*a,side*b)))
+    board('Depths gate post',(SILL,14.42),across(1.66,2.0),.13,wood_mat,.03)
+    # The leaf: boards of unequal wear, three ledges over them.
+    for i in range(6) if upto(1) else []:
+        a=.025+i*.272
+        worn=.018*math.sin(i*2.7+side)
+        board('Depths gate board',(SILL+.07+.02*math.sin(i*4.1+side),13.84),across(a,a+.256),.02+worn,wood_mat)
+    if not upto(1):
+        board('Depths gate leaf',(SILL+.07,13.84),across(.02,1.66),.02,wood_mat)
+    for y in [11.42,12.46,13.44] if upto(2) else []:
+        # The ledge, its iron strap from the post to a point, and the strap's studs.
+        board('Depths gate ledge',(y-.11,y+.11),across(.07,1.62),.065,wood_mat)
+        if not upto(1):continue
+        board('Depths gate strap',(y-.045,y+.045),across(.42,1.72),.082,iron)
+        if upto(0):
+            tip=[(FACE-d,y+dy,MIDDLE+side*z) for d in [.065,.082] for dy,z in [(-.045,.42),(.045,.42),(0,.20)]]
+            mesh('Depths gate strap tip',tip,[(0,1,2),(5,4,3),(0,3,4,1),(1,4,5,2),(2,5,3,0)],iron)
+            for z in [.52,.80,1.08,1.36,1.60]:
+                board('Depths gate stud',(y-.022,y+.022),across(z-.022,z+.022),.10,iron)
+            board('Depths gate hinge',(y-.13,y+.13),across(1.645,1.735),.155,iron)
+    if upto(1):
+        strut('Depths gate brace',(.56,side*1.50),(2.34,side*.18),.17,.055,wood_mat,back=.015)
+        strut('Depths gate knee',(2.20,side*1.72),(2.95,side*.98),.20,.115,wood_mat)
+    if upto(0):
+        # A pull: a ring on its plate.
+        board('Depths gate pull plate',(12.07,12.29),across(.10,.24),.045,iron)
+        ring=[(1.05+.115*math.cos(k*math.tau/10),side*.17+.115*math.sin(k*math.tau/10)) for k in range(10)]
+        for k in range(10):
+            strut('Depths gate pull',ring[k],ring[(k+1)%10],.026,.085,iron,back=.055)
+# The head: a beam on the posts, a second one pressed against the roof, wedges between them.
+board('Depths gate head',(13.84,14.18),(-2.06,2.06),.17,wood_mat,.03)
+if upto(2):
+    board('Depths gate roof beam',(14.26,14.5),(-1.9,1.9),.10,wood_mat,.03)
+    board('Depths gate sill',(10.98,11.07),(-1.72,1.72),.19,stone_mat,.02)
+for z in [-1.5,-.55,.5,1.45] if upto(1) else []:
+    board('Depths gate wedge',(14.16,14.30),(z-.09,z+.09),.14,wood_mat)
+for z in [-1.83,1.83] if upto(1) else []:
+    for y in [13.72,11.34]:board('Depths gate post band',(y-.05,y+.05),(z-.185,z+.185),.15,iron)
+if upto(1):
+    # The mark they brand their own with, painted over both leaves: an R's stem and its flame.
+    mark=[((.98+.86,-.34),(.98+2.02,-.34)),((.98+2.02,-.40),(.98+1.58,.42)),((.98+1.62,.44),(.98+1.30,-.34)),((.98+1.34,-.20),(.98+.84,.48))]
+    for k,(a,b) in enumerate(mark):
+        strut('Depths gate mark',(a[0]-.42,a[1]),(b[0]-.42,b[1]),.13,.070+.003*k,red_mat,back=.03)
+if upto(0):
+    board('Depths gate lock',(12.18,12.42),(-.15,.11),.095,iron,.012)
+    board('Depths gate keyhole',(12.25,12.35),(-.035,.0),.098,dark)
+
+# The brook crossing dresses the existing deck, rails and approach ramp bodies. The
+# shared procedural bridge remains the fallback until the settlement art is ready.
 
 PIECE='bridge'
 for i in range(40) if LEVEL<2 else []:
     z=30.05+i*.1
     plank=box('Brook weathered deck plank',(0,.065,z),(1.5,.055,.046),wood_mat,.006)
-    bridge_grain(plank,(1,0,0))
+    grained(plank,(1,0,0))
     if upto(0):
         for x in [-1.27,1.27]:cylinder('Brook deck iron peg',(x,.121,z),.018,.006,iron,6)
 if LEVEL>=2:
     # Far off the deck is one board.
-    bridge_grain(box('Brook deck',(0,.065,32),(1.5,.055,2),wood_mat),(1,0,0))
+    grained(box('Brook deck',(0,.065,32),(1.5,.055,2),wood_mat),(1,0,0))
 for x in [-1.8,1.8]:
     for z in [30,31,32,33,34] if upto(2) else []:
         post=box('Brook fitted oak post',(x,.49,z),(.10,.71,.10),wood_mat,.015)
-        bridge_grain(post,(0,1,0))
+        grained(post,(0,1,0))
         if upto(0):
             for y in [.25,1.08]:box('Brook post iron collar',(x,y,z),(.105,.035,.105),iron)
             for y in [.50,1.05]:box('Brook rail iron pin',(x+math.copysign(.085,x),y,z),(.012,.025,.025),iron)
     for y in [.50,1.05]:
         rail=box('Brook oak handrail',(x,y,32),(.07,.06,2.3),wood_mat,.012)
-        bridge_grain(rail,(0,0,1))
+        grained(rail,(0,0,1))
     for z in [30,31,32,33] if upto(1) else []:
         a=(x,.30,z+.08);b=(x,1.02,z+.92)
         brace=beam('Brook rail diagonal',a,b,.035,wood_mat)
-        bridge_grain(brace,tuple(b[i]-a[i] for i in range(3)))
+        grained(brace,tuple(b[i]-a[i] for i in range(3)))
 for z in [30,31,32,33,34] if upto(1) else []:
     bearer=box('Brook outrigger crossbearer',(0,-.12,z),(1.95,.10,.12),wood_mat,.015)
-    bridge_grain(bearer,(1,0,0))
+    grained(bearer,(1,0,0))
 for x in [-1.2,1.2] if upto(1) else []:
     stringer=box('Brook timber stringer',(x,-.12,32),(.10,.08,2.05),wood_mat)
-    bridge_grain(stringer,(0,0,1))
+    grained(stringer,(0,0,1))
 for south in [False,True]:
     vs=[(-1.5,0,28),(1.5,0,28),(1.5,0,30),(-1.5,0,30),(-1.5,.12,30),(1.5,.12,30)]
     if south:vs=[(x,y,64-z) for x,y,z in vs]
     ramp=mesh('Brook approach frame',vs,[(0,3,2,1),(3,4,5,2),(0,4,3),(1,2,5)],wood_mat)
-    bridge_grain(ramp,(0,0,1))
+    grained(ramp,(0,0,1))
     for i in range(20) if upto(1) else []:
         a,b=28+i*.1+.004,28+(i+1)*.1-.004
         board=[(x,.06*(z-28)-drop,64-z if south else z)
             for drop in [.025,0] for x,z in [(-1.5,a),(1.5,a),(1.5,b),(-1.5,b)]]
         plank=mesh('Brook sloped approach plank',board,BOX_FACES,wood_mat)
-        bridge_grain(plank,(1,0,0))
+        grained(plank,(1,0,0))
     if upto(2):box('Brook bedded stone sill',(0,-.12,36 if south else 28),(1.52,.12,.12),stone_mat,.02)
 
 # Apply bevels and join each piece by material for compact, standard static glTFs, the

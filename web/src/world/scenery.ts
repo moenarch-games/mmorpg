@@ -1,4 +1,5 @@
 import type * as Wasm from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import { taskPacer } from "./paced-links";
 import { strictDecoder } from "./strict-json";
 import type { CompositionKitSource } from "./composition-kit";
 import type { KitBundle, PlacedKitSource } from "./placed-kit";
@@ -106,8 +107,9 @@ export type Area = { id: number; name: string; minXz: XZ; maxXz: XZ };
 
 /** Static map geometry built in mmorpg-presentation, in metres. */
 export type MinimapGeometry = {
-  min: XZ;
-  max: XZ;
+  /** The rectangle of the zone's one map image; null for a zone too large for one (#2117), whose map stays local. */
+  min: XZ | null;
+  max: XZ | null;
   roads: { points: readonly XZ[]; width: number }[];
   water: { center: XZ; radii: XZ }[];
   streams: { points: readonly XZ[]; indices: readonly number[] }[];
@@ -208,6 +210,8 @@ const MAX_TERRAIN_SAMPLES = 1 << 20;
 const MAX_PROPS = 1 << 16;
 const MAX_AREAS = 64;
 const MAX_ROADS = 64;
+/** Greyhaven's connected watercourse, or a terrain zone's rivers in short pieces. */
+const MAX_STREAMS = 1024;
 const MAX_ROAD_POINTS = 256;
 /** `[kind, x, feetY, z, yaw, scalePermille, halfX, halfY, halfZ]` per prop and `[prop, colliderId, centre, halfExtents]` per structure. */
 const PROP_RECORD_FIELDS = 9;
@@ -385,9 +389,9 @@ function mapPoint(value: unknown, name: string, min?: number): XZ {
 
 function decodeMinimap(value: unknown): MinimapGeometry {
   const map = object(value, ["min", "max", "roads", "water", "streams", "buildings", "trees"], "minimap");
-  const min = mapPoint(map.min, "minimap min");
-  const max = mapPoint(map.max, "minimap max");
-  if (min[0] >= max[0] || min[1] >= max[1]) { fail("minimap bounds are inverted or empty"); }
+  const min = map.min === null ? null : mapPoint(map.min, "minimap min");
+  const max = map.max === null ? null : mapPoint(map.max, "minimap max");
+  if ((min === null) !== (max === null) || (min && max && (min[0] >= max[0] || min[1] >= max[1]))) { fail("minimap bounds are inverted or empty"); }
   return {
     min, max,
     roads: list(map.roads, "minimap roads", MAX_ROADS).map((value) => {
@@ -400,7 +404,7 @@ function decodeMinimap(value: unknown): MinimapGeometry {
       const water = object(value, ["center", "radii"], "minimap lake");
       return { center: mapPoint(water.center, "minimap lake center"), radii: mapPoint(water.radii, "minimap lake radii", 0) };
     }),
-    streams: list(map.streams, "minimap streams", 8).map((value) => {
+    streams: list(map.streams, "minimap streams", MAX_STREAMS).map((value) => {
       const stream = object(value, ["points", "indices"], "minimap stream");
       const points = list(stream.points, "minimap stream points", 4096)
         .map((point) => mapPoint(point, "minimap stream point"));
@@ -522,6 +526,22 @@ function placedKit(content: SceneryContent, kit: string, bundle?: KitBundle): Pl
       return detail === undefined ? null : JSON.parse(detail) as KitSurfaceDetail;
     },
   };
+}
+
+/** The bundles the presentation names itself (#420, #421, #49, #621); `placedKits` lists the rest. */
+const NAMED_KITS = ["outpost", "settlement", "nature", "climbing", "crag", "gather"] as const;
+
+/**
+ * Derives every kit's placements in tasks of their own (#1919): the module keeps them from their first read, and
+ * `createSceneryProvider` reads them all in one task.
+ */
+export async function derivePlacements(content: SceneryContent): Promise<void> {
+  const turn = taskPacer();
+  const listed = (JSON.parse(content.placedKits()) as { name: string }[]).map(({ name }) => name);
+  for (const kit of [...NAMED_KITS, ...listed]) {
+    content.kitEntries(kit);
+    await turn();
+  }
 }
 
 /**

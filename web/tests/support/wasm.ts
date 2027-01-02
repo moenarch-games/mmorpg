@@ -10,7 +10,7 @@ import { buildWasm } from "../../scripts/build-wasm";
 const directory = buildWasm();
 const generated = (await import(join(directory, "mmorpg_wasm.js"))) as {
   initSync(options: { module: BufferSource }): unknown;
-  seedNatureDressing(bytes: Uint8Array): void;
+  seedZoneDressing(directory: string, bytes: Uint8Array): void;
 };
 generated.initSync({ module: readFileSync(join(directory, "mmorpg_wasm_bg.wasm")) });
-generated.seedNatureDressing(readFileSync(new URL("../../../content/greyhaven/dressing/nature.json", import.meta.url)));
+generated.seedZoneDressing("greyhaven", readFileSync(new URL("../../../content/greyhaven/dressing/nature.json", import.meta.url)));

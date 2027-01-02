@@ -105,10 +105,10 @@ fn stepped_and_hosted_scenery_match_the_plain_composition() {
     let mut build = mmorpg_scenery::SceneryBuild::default();
     let zone = mmorpg_core::ZoneId::new(1);
     let stepped = std::iter::repeat_with(|| build.advance(zone))
-        .take(3)
+        .take(5)
         .flatten()
         .next()
-        .expect("three steps build Greyhaven's scenery");
+        .expect("five steps build Greyhaven's scenery");
     assert_eq!(stepped, plain);
     assert_eq!(greyhaven_vale_scenery(), plain);
 }

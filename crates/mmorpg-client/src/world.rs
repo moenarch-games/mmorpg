@@ -211,6 +211,8 @@ pub struct ParticleSites {
     pub mist: Vec<MistPatch>,
     /// The ambient life's sites (#1698): fireflies, butterflies, dust and leaves.
     pub life: mmorpg_presentation::ambient_life::AmbientLife,
+    /// The ground the weather falls on (#1306).
+    pub land: mmorpg_presentation::Land,
 }
 
 /// A box of mist over one water body: its centre on the surface and its half extents (x, z).
@@ -232,6 +234,7 @@ pub struct SpellEffects {
 impl ParticleSites {
     fn new(
         scenery: &Scenery,
+        scene: &StaticScene,
         point_lights: &[mmorpg_presentation::lights::PointLight],
         placements: &[mmorpg_presentation::lod::Placement],
     ) -> Self {
@@ -253,6 +256,7 @@ impl ParticleSites {
             campfires,
             mist,
             life: mmorpg_presentation::ambient_life::AmbientLife::of_scenery(scenery, placements),
+            land: scene.land(),
         }
     }
 }
@@ -356,6 +360,8 @@ pub struct WorldScene {
     greyhaven: bool,
     /// The look the zone is drawn in (#2102).
     look: &'static mmorpg_presentation::look::Look,
+    /// The zone's weather (#1306); `None` where it is always clear.
+    climate: Option<&'static mmorpg_presentation::weather::Climate>,
     building_interiors: mmorpg_presentation::buildings::WalkInSet,
     /// The static groups and terrain tiles resident around the camera (#526).
     statics: Locked<Statics>,
@@ -518,6 +524,43 @@ impl Statics {
             .collect()
     }
 
+    /// Lowers what [`Self::batches`] first draws around `eye`, until `deadline`; whether all of it
+    /// is lowered.
+    #[cfg(target_arch = "wasm32")]
+    fn lower_ahead(
+        &mut self,
+        scene: &StaticScene,
+        eye: [f32; 3],
+        kits: mmorpg_presentation::Kits,
+        deadline: web_time::Instant,
+    ) -> bool {
+        let tiles = &scene.terrain;
+        let groups = scene
+            .groups
+            .iter()
+            .zip(&mut self.groups)
+            .filter(|(group, resident)| resident.is_none() && group.shown(eye, kits))
+            .map(|(group, resident)| (resident, &group.draws));
+        let mut far: Vec<(usize, usize)> = tiles
+            .far_cover(&|index: usize| tiles.tiles[index].always_near)
+            .into_iter()
+            .collect();
+        far.retain(|&(level, index)| self.far[level][index].is_none());
+        for (resident, draws) in groups {
+            *resident = Some(self.lowering.batch(draws));
+            if web_time::Instant::now() >= deadline {
+                return false;
+            }
+        }
+        for (level, index) in far {
+            self.far[level][index] = Some(self.lowering.batch(tiles.far_draws(level, index)));
+            if web_time::Instant::now() >= deadline {
+                return false;
+            }
+        }
+        true
+    }
+
     /// The static batches drawn for the camera `eye`: shown groups and every terrain tile at
     /// its level.
     fn batches(
@@ -566,14 +609,8 @@ impl Statics {
             }
         }
         for (level, index) in tiles.far_cover(&shows_near) {
-            let batch = far[level][index].get_or_insert_with(|| {
-                let draws = if level == tiles.chunks.len() {
-                    &tiles.tiles[index].far
-                } else {
-                    &tiles.chunks[level][index].far
-                };
-                lowering.batch(draws)
-            });
+            let batch = far[level][index]
+                .get_or_insert_with(|| lowering.batch(tiles.far_draws(level, index)));
             batches.push(Arc::clone(batch));
         }
         if evicted {
@@ -609,22 +646,16 @@ fn material(
     }
 }
 
-impl WorldScene {
-    #[must_use]
-    pub fn new(scenery: &Scenery) -> Self {
-        Self::from_static(scenery, StaticScene::new(scenery))
-    }
+/// The zone's placed kit pieces, derived apart from the rest of the scene so a page can take a task for
+/// each (#1919).
+pub(crate) struct Placed {
+    placements: Vec<mmorpg_presentation::nature::Placement>,
+    /// The full and the spent placement of each ore vein.
+    veins: Vec<[usize; 2]>,
+}
 
-    pub(crate) fn from_static(scenery: &Scenery, scene: StaticScene) -> Self {
-        let mut lowering = Lowering::default();
-        let statics = Locked::new(Statics::new(&scene));
-        let grass = Arc::new(mmorpg_presentation::grass::Grass::new(&scene, scenery));
-        let water_draws = scene.water.iter().map(|draw| lowering.draw(draw)).collect();
-        let animated = scene
-            .animated
-            .iter()
-            .map(|part| part.draws.iter().map(|draw| lowering.draw(draw)).collect())
-            .collect();
+impl Placed {
+    pub(crate) fn new(scenery: &Scenery) -> Self {
         // The trees, rocks and bushes (#49), then the climbing kit's parts (#621): one library.
         // The mixed inventory comes from the shared derivation the browser uses (#1010).
         // The nature kit and the inventory's mixed kits each take their own entries' share.
@@ -659,6 +690,34 @@ impl WorldScene {
         for kit in mmorpg_presentation::world_dressing::placed_kits() {
             placements.extend(kit.placements(scenery, &mixed));
         }
+        Self { placements, veins }
+    }
+}
+
+impl WorldScene {
+    #[must_use]
+    pub fn new(scenery: &Scenery) -> Self {
+        let scene = StaticScene::new(scenery);
+        let grass = mmorpg_presentation::grass::Grass::new(&scene, scenery);
+        Self::from_static(scenery, scene, Placed::new(scenery), grass)
+    }
+
+    pub(crate) fn from_static(
+        scenery: &Scenery,
+        scene: StaticScene,
+        placed: Placed,
+        grass: mmorpg_presentation::grass::Grass,
+    ) -> Self {
+        let Placed { placements, veins } = placed;
+        let mut lowering = Lowering::default();
+        let statics = Locked::new(Statics::new(&scene));
+        let grass = Arc::new(grass);
+        let water_draws = scene.water.iter().map(|draw| lowering.draw(draw)).collect();
+        let animated = scene
+            .animated
+            .iter()
+            .map(|part| part.draws.iter().map(|draw| lowering.draw(draw)).collect())
+            .collect();
         let library = crate::nature::entries();
         let nature = Nature {
             lods: mmorpg_presentation::lod::Lods::new(
@@ -704,12 +763,18 @@ impl WorldScene {
             bias: 1.,
         };
         let point_lights = mmorpg_presentation::lights::point_lights(&scene, scenery);
-        let particle_sites = Arc::new(ParticleSites::new(scenery, &point_lights, &placements));
+        let particle_sites = Arc::new(ParticleSites::new(
+            scenery,
+            &scene,
+            &point_lights,
+            &placements,
+        ));
         Self {
             nature: NatureState::new(nature),
             veins,
             greyhaven: scenery.greyhaven(),
             look: mmorpg_presentation::look::Look::of_scenery(scenery),
+            climate: mmorpg_presentation::weather::Climate::of_terrain_zone(scenery.terrain_zone()),
             building_interiors: mmorpg_presentation::buildings::WalkInSet::all(scenery),
             additional_draws: Vec::new(),
             point_lights,
@@ -754,6 +819,33 @@ impl WorldScene {
             nature.lods.set_hidden(*full, is_spent);
             nature.lods.set_hidden(*depleted, !is_spent);
         }
+    }
+
+    /// The zone's weather at `tick` and, in a storm, the lightning at `seconds` on the
+    /// presentation clock.
+    #[must_use]
+    pub fn weather(
+        &self,
+        tick: u64,
+        seconds: f64,
+        animate: bool,
+    ) -> mmorpg_presentation::weather::Weather {
+        self.climate
+            .map_or(mmorpg_presentation::weather::Weather::CLEAR, |climate| {
+                climate.at(tick, animate).lit_at(seconds, animate)
+            })
+    }
+
+    /// The zone in the weather of a review's `name` at `seconds` on the presentation clock
+    /// ([`mmorpg_presentation::weather::Climate::named`]).
+    #[must_use]
+    pub fn review_weather(
+        &self,
+        name: &str,
+        seconds: f64,
+        animate: bool,
+    ) -> Option<mmorpg_presentation::weather::Weather> {
+        Some(self.climate?.named(name)?.lit_at(seconds, animate))
     }
 
     /// Height of the rendered four-metre terrain triangles, in metres.
@@ -857,6 +949,37 @@ impl WorldScene {
             grass: self.statics.lock().grass(&self.grass, eye),
             look: self.look,
         }
+    }
+
+    /// Makes what the first frame from about `eye` would make in one task (#1919), a piece a call:
+    /// the static meshes over several calls, the near terrain, the grass and the kits' catalogue.
+    /// Whether it is all made; `piece` counts the finished ones.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn warm_view(&self, eye: [f32; 3], piece: &mut u8) -> bool {
+        let kits = mmorpg_presentation::Kits::ALL;
+        let mut statics = self.statics.lock();
+        match *piece {
+            0 => {
+                let deadline = web_time::Instant::now() + std::time::Duration::from_millis(8);
+                if !statics.lower_ahead(&self.scene, eye, kits, deadline) {
+                    return false;
+                }
+            }
+            1 => {
+                let _ = statics.batches(&self.scene, eye, kits);
+            }
+            2 => {
+                let _ = statics.grass(&self.grass, eye);
+            }
+            3 => {
+                if let Some(&entry) = self.nature.lock().entries.first() {
+                    let _ = crate::nature::movers_for(entry);
+                }
+            }
+            _ => return true,
+        }
+        *piece += 1;
+        false
     }
 
     /// The trees, rocks and bushes at each one's level of detail for this camera (#49).

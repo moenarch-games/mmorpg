@@ -1154,10 +1154,11 @@ def main():
         parser.error("--entry requires --renderer and measures Greyhaven startup alone")
     global QUALITY_QUERY
     QUALITY_QUERY = f"&quality={args.quality}" if args.quality else ""
-    # Both halves of a paired `--renderer` run use the same Chromium configuration, WebGPU on.
-    # The page selects its renderer.
-    gpu_args = GPU_FLAGS(webgpu=bool(args.renderer), angle=args.angle)
-    if not args.renderer:
+    # WebGPU's flags only where the page draws with it: they composite in software, which reads every WebGL 2 frame back
+    # on the page's thread (#1919). So the two halves of a paired `--renderer` run differ in their compositing.
+    webgpu = args.renderer == "webgpu"
+    gpu_args = GPU_FLAGS(webgpu=webgpu, angle=args.angle)
+    if not webgpu:
         gpu_args += ANGLE_ARGS[args.angle]
     # The arena's overview: the whole fortress from above its south side.
     overview = ((0, 70, -150), (0, 0, 0)) if args.activity else "vale"

@@ -403,12 +403,13 @@ impl ZoneSimulation {
                 EntityRef::Player(player_id),
             ) => {
                 pushed = matches!(mv, MoveRef::Charged(_)).then_some(player_id);
-                // A large creature shrugs the blade off: no chain of blows locks a brute out of
-                // its own attacks.
+                // A large creature shrugs the blade off: no chain of blows locks it out of its own
+                // attacks. A heavy foe shrugs off the light ones (#2115), and the finisher while it
+                // is braced (#2145).
                 let large = matches!(target, EntityRef::Creature(id)
                     if Self::creature_content(&self.content, id)
                         .is_ok_and(|(_, template)| template.is_large()));
-                if large {
+                if large || self.shrugs(target, mv.weight()) {
                     return;
                 }
                 (reaction, throw_cm, Some(player_id))

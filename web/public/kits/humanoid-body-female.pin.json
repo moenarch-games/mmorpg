@@ -1,6 +1,6 @@
 {
   "release": "humanoid-body-female",
-  "filesUrl": "https://github.com/moenarch-games/kit-characters/releases/download/humanoid-body-female-v4/SHA256SUMS",
-  "filesSha256": "b0309be080645e6f538b7ada4cba0d8cb8c19de089c7d6196192811a1f29531b",
+  "filesUrl": "https://github.com/moenarch-games/kit-characters/releases/download/humanoid-body-female-v6/SHA256SUMS",
+  "filesSha256": "f24a2094b17ced504899c87d159867912bf2a38f33bc0b8a645cd287c1c8dbd6",
   "into": "web/public/characters/humanoid.body.female"
 }

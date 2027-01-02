@@ -491,14 +491,12 @@ impl Grass {
             });
         }
         // The walk-in cottages (#843) have no house box, but nothing grows on their floors.
-        if s.greyhaven() {
-            use mmorpg_greyhaven::greyhaven_vale::cottages;
-            blocked.extend(
-                cottages::cottages()
-                    .iter()
-                    .map(|cottage| Rect::around(cottage.centre, cottage.plan.half()).expanded(25)),
-            );
-        }
+        blocked.extend(
+            s.houses()
+                .iter()
+                .map(|house| Rect::around(house.centre, house.half()).expanded(25)),
+        );
+        blocked.extend(s.built().iter().map(|built| built.expanded(25)));
         let mut cards = Vec::new();
         let mut composed: Vec<[f64; 4]> = Vec::new();
         let mut area = [[
@@ -877,8 +875,9 @@ pub struct StreamWork {
 
 /// The field's tiles resident around a moving eye (#1760), for both clients: within
 /// [`REACH_METRES`], built nearest first. After a jump (the first frame, a teleport, a review
-/// pose) every tile within reach is built at once so the view is whole; while the eye moves, one
-/// a frame, [`PREFETCH_METRES`] before it is needed.
+/// pose) every tile within reach is built at once so the view is whole, or up to the caller's limit
+/// an update ahead of a view nobody sees yet (#1919); while the eye moves, one a frame,
+/// [`PREFETCH_METRES`] before it is needed.
 #[derive(Clone, Debug, Default)]
 pub struct FieldStream {
     streamer: crate::tiles::Streamer<Option<std::sync::Arc<FieldTile>>>,
@@ -887,8 +886,14 @@ pub struct FieldStream {
 }
 
 impl FieldStream {
-    /// Advances residency for `eye` (metres) over `grass`'s tiles.
+    /// Advances residency for `eye` (metres) over `grass`'s tiles, building every missing tile
+    /// after a jump.
     pub fn update(&mut self, grass: &Grass, eye: [f64; 3]) {
+        self.update_within(grass, eye, usize::MAX);
+    }
+
+    /// [`Self::update`] building at most `most` tiles.
+    pub fn update_within(&mut self, grass: &Grass, eye: [f64; 3], most: usize) {
         let count = grass.tile_count();
         let missing = (0..count)
             .filter(|&index| {
@@ -904,7 +909,7 @@ impl FieldStream {
             always: false,
             essential: true,
         });
-        let budget = if missing > 2 { missing } else { 1 };
+        let budget = if missing > 2 { missing.min(most) } else { 1 };
         let (mut built, mut samples) = (0, 0);
         let dropped = self
             .streamer

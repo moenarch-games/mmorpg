@@ -1,0 +1,17 @@
+{
+  "release": "weather-effects",
+  "filesUrl": "https://github.com/moenarch-games/kit-effects/releases/download/weather-effects-v1/SHA256SUMS",
+  "filesSha256": "a0112671317c45681d19678c6833a5bebea3a52df4621ac3edf244ef13b98cee",
+  "files": [
+    "bolt-1.png",
+    "bolt-2.png",
+    "bolt-3.png",
+    "drop.png",
+    "flake.png",
+    "leaf.png",
+    "splash.png",
+    "weather-effects.descriptor.json",
+    "wisp.png"
+  ],
+  "into": "web/public/effects/weather"
+}

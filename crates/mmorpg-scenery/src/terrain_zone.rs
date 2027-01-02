@@ -3,11 +3,13 @@
 //! (`mmorpg_greyhaven::land::Land`): the designed trunks and boulders are its props, the designed
 //! roads its roads, its relief and biomes read its walls, rivers, roads and forests, and the
 //! scatter is the terrain-zone part of Greyhaven's (background forest beyond the walls, ground
-//! cover and the forests' undergrowth). None of Greyhaven's authored kits, brook, lake or
-//! Outpost appear.
+//! cover and the forests' undergrowth). None of Greyhaven's authored buildings, brook, lake or
+//! Outpost appear; the zone's own built sites (#2118) stand on level ground, drawn by its
+//! dressing.
 
 use mmorpg_core::{StaticCollider, ZoneContent};
 use mmorpg_greyhaven::land::{self, Land};
+use mmorpg_greyhaven::site::Site;
 
 use crate::{
     Blockers, DerivedGrids, Horizon, LandRef, Placer, Prop, PropKind, ROAD_HALF_WIDTH_UNITS, Rect,
@@ -18,13 +20,32 @@ use crate::{
 #[must_use]
 pub fn isendale_scenery() -> Scenery {
     let content = mmorpg_greyhaven::isendale::content();
-    terrain_zone_scenery(mmorpg_greyhaven::isendale::land(), &content)
+    terrain_zone_scenery(
+        mmorpg_greyhaven::isendale::land(),
+        mmorpg_greyhaven::isendale::sites(),
+        &content,
+    )
 }
 
-/// The scenery of the terrain zone `content` runs on `land`.
+/// A built site's fire, drawn by its kit; its flames, light and smoke are a campfire prop's.
+pub(crate) const FIRE: &str = "greyhaven-workings.kit.campfire";
+
+/// The scenery of the terrain zone `content` runs on `land`, with the built `sites` its
+/// dressing draws (`site_dressing`, #2118): the ground lies level under them and the scatter
+/// keeps out.
 #[must_use]
-pub fn terrain_zone_scenery(land: &'static Land, content: &ZoneContent) -> Scenery {
+pub fn terrain_zone_scenery(land: &'static Land, sites: &[Site], content: &ZoneContent) -> Scenery {
     let definition = content.definition();
+    let footprints: Vec<StaticCollider> = sites.iter().flat_map(Site::footprints).collect();
+    let site_props = sites.iter().flat_map(|site| &site.props);
+    let fires: Vec<StaticCollider> = site_props
+        .filter(|prop| prop.asset == FIRE)
+        .map(|prop| StaticCollider {
+            id: prop.id,
+            position: [prop.position[0], prop.position[1] + 15, prop.position[2]],
+            half_extents: [60, 15, 60],
+        })
+        .collect();
     let structures: Vec<(StaticCollider, PropKind)> = definition
         .colliders()
         .iter()
@@ -41,6 +62,11 @@ pub fn terrain_zone_scenery(land: &'static Land, content: &ZoneContent) -> Scene
             points: road.points.to_vec(),
             half_width: ROAD_HALF_WIDTH_UNITS,
         })
+        .chain(sites.iter().flat_map(|site| &site.paths).map(|path| Road {
+            name: "footpath",
+            points: path.0.clone(),
+            half_width: path.1,
+        }))
         .collect();
     let water: Vec<Water> = land
         .design
@@ -66,7 +92,10 @@ pub fn terrain_zone_scenery(land: &'static Land, content: &ZoneContent) -> Scene
     };
     let mut relief = Relief::new(
         land,
-        structures.iter().map(|(collider, kind)| (collider, *kind)),
+        structures
+            .iter()
+            .map(|(collider, kind)| (collider, *kind))
+            .chain(footprints.iter().map(|built| (built, PropKind::Crate))),
         &roads,
         &water,
         plaza,
@@ -79,6 +108,11 @@ pub fn terrain_zone_scenery(land: &'static Land, content: &ZoneContent) -> Scene
     let mut props: Vec<Prop> = structures
         .iter()
         .map(|(collider, kind)| Prop::of_collider(*kind, collider))
+        .chain(
+            fires
+                .iter()
+                .map(|fire| Prop::of_collider(PropKind::Campfire, fire)),
+        )
         .collect();
     let mut scenery = Scenery {
         content_revision: content.revision(),
@@ -87,7 +121,11 @@ pub fn terrain_zone_scenery(land: &'static Land, content: &ZoneContent) -> Scene
         collision_surfaces: definition
             .static_meshes()
             .iter()
-            .filter(|mesh| !land::ids::BOUNDARY_WALLS.contains(&mesh.id))
+            // The sites' art draws over its generated collision, which is no surface.
+            .filter(|mesh| {
+                !land::ids::BOUNDARY_WALLS.contains(&mesh.id)
+                    && !mmorpg_greyhaven::site::owns(mesh.id)
+            })
             .cloned()
             .collect(),
         roads,
@@ -100,10 +138,17 @@ pub fn terrain_zone_scenery(land: &'static Land, content: &ZoneContent) -> Scene
         rocks: content.rocks().to_vec(),
         authored_outpost_relief: false,
         greyhaven: false,
+        houses: sites.iter().flat_map(|site| site.houses.clone()).collect(),
+        built: footprints.iter().map(Rect::of_collider).collect(),
         land: Some(LandRef(land)),
         derived: DerivedGrids::default(),
     };
-    let blockers = Blockers::new(structures.iter().map(|(collider, _)| collider));
+    let blockers = Blockers::new(
+        structures
+            .iter()
+            .map(|(collider, _)| collider)
+            .chain(&footprints),
+    );
     let mut placer = Placer {
         scenery: &scenery,
         blockers: &blockers,

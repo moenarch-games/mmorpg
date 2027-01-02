@@ -3,6 +3,7 @@ use mmorpg_game_server::{
     guest_access::GuestDecision,
     local_world::{self, RunningWorld},
 };
+use mmorpg_greyhaven::terrain_zone::TerrainZone;
 use std::{
     path::PathBuf,
     sync::{
@@ -30,6 +31,8 @@ pub struct Hosting {
     directory: Option<PathBuf>,
     /// The zone host to launch; none means `mmorpg-zone-host` beside this executable.
     executable: Option<PathBuf>,
+    /// The zone the hosted world starts in (#2117).
+    start_zone: TerrainZone,
     pub available: bool,
 }
 
@@ -43,6 +46,7 @@ impl Default for Hosting {
             available: true,
             directory: crate::roster::config_dir().map(|dir| dir.join("worlds/default")),
             executable: None,
+            start_zone: TerrainZone::default(),
         }
     }
 }
@@ -72,11 +76,30 @@ impl Action {
 }
 
 impl Hosting {
+    /// Host World in `zone`, for a zone a world can start in. Every start zone has its own save
+    /// (#2117): Greyhaven's stays `worlds/default`, another one's is named after it.
     pub fn for_zone(zone: mmorpg_core::ZoneId) -> Self {
-        Self {
-            available: zone == mmorpg_core::ZoneId::new(1),
+        let Some(start) = TerrainZone::of_id(zone) else {
+            return Self {
+                available: false,
+                ..Self::default()
+            };
+        };
+        let mut hosting = Self {
+            start_zone: start,
             ..Self::default()
+        };
+        if start != TerrainZone::default() {
+            hosting.directory = crate::roster::config_dir()
+                .map(|directory| directory.join("worlds").join(start.directory()));
         }
+        hosting
+    }
+
+    /// The zone a new character of the hosted world starts in.
+    #[must_use]
+    pub fn start_zone(&self) -> TerrainZone {
+        self.start_zone
     }
 
     pub fn state(&self) -> State {
@@ -198,7 +221,7 @@ impl Hosting {
                     "mmorpg-zone-host"
                 }),
         };
-        match local_world::start(directory, &executable) {
+        match local_world::start(directory, &executable, self.start_zone) {
             Ok(world) => ready(world),
             // The host exited because the save cannot be loaded: offer the archive.
             Err(error)

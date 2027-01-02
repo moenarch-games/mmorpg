@@ -23,26 +23,29 @@ type StoredCharacter = {
   name: string;
   classId: unknown;
   sex: unknown;
+  /** Its start zone (#2117); characters stored before it could be chosen have none. */
+  start?: unknown;
 };
 
-function record(value: unknown, keys: readonly string[]): Record<string, unknown> {
+function record(value: unknown, keys: readonly string[], optional: readonly string[] = []): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error("Local character roster is invalid.");
   }
   const result = value as Record<string, unknown>;
-  if (Object.keys(result).length !== keys.length || keys.some((key) => !Object.hasOwn(result, key))) {
+  if (Object.keys(result).some((key) => !keys.includes(key) && !optional.includes(key)) || keys.some((key) => !Object.hasOwn(result, key))) {
     throw new Error("Local character roster has missing or unsupported fields.");
   }
   return result;
 }
 
 function decodeStoredCharacter(value: unknown): CharacterPreview {
-  const stored = record(value, ["id", "name", "classId", "sex"]) as StoredCharacter;
+  const stored = record(value, ["id", "name", "classId", "sex"], ["start"]) as StoredCharacter;
   if (typeof stored.id !== "string" || typeof stored.name !== "string" ||
-      !isCharacterClassId(stored.classId) || !isCharacterSex(stored.sex)) {
+      !isCharacterClassId(stored.classId) || !isCharacterSex(stored.sex) ||
+      (stored.start !== undefined && (typeof stored.start !== "string" || !/^[a-z][a-z-]{0,31}$/.test(stored.start)))) {
     throw new Error("Local character roster contains an invalid character.");
   }
-  return localCharacterPreview(stored.id, stored.name, stored.classId, stored.sex);
+  return localCharacterPreview(stored.id, stored.name, stored.classId, stored.sex, stored.start);
 }
 
 export function loadCreatedCharacters(storage: CharacterRosterStorage): CharacterPreview[] {
@@ -82,6 +85,17 @@ export function loadCreatedCharacters(storage: CharacterRosterStorage): Characte
   return characters;
 }
 
+const SELECTED_KEY = "mmorpg.selected-character.v1";
+
+/** The character the player last chose or made in this browser, which the page opens on. */
+export function selectedCharacterId(storage: Pick<Storage, "getItem">): string | null {
+  return storage.getItem(SELECTED_KEY);
+}
+
+export function rememberSelectedCharacter(storage: Pick<Storage, "setItem">, id: string): void {
+  storage.setItem(SELECTED_KEY, id);
+}
+
 export function saveCreatedCharacters(
   storage: CharacterRosterStorage,
   characters: readonly CharacterPreview[],
@@ -92,7 +106,7 @@ export function saveCreatedCharacters(
   const ids = new Set<string>();
   const names = new Set<string>();
   const stored = characters.map((character) => {
-    const validated = localCharacterPreview(character.id, character.name, character.classId, character.sex);
+    const validated = localCharacterPreview(character.id, character.name, character.classId, character.sex, character.start);
     const name = comparableName(validated.name);
     if (ids.has(validated.id) || names.has(name)) {
       throw new Error("Local character roster contains duplicate identity.");
@@ -104,6 +118,7 @@ export function saveCreatedCharacters(
       name: validated.name,
       classId: validated.classId,
       sex: validated.sex,
+      ...(validated.start === undefined ? {} : { start: validated.start }),
     };
   });
   const raw = JSON.stringify({ schemaVersion: ROSTER_SCHEMA_VERSION, characters: stored });

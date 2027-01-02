@@ -28,8 +28,11 @@ import { loadGraph, type ProgramInfo } from "./load-graph/load-graph";
 import { LoadOverlay, saveLoadReport } from "./load-graph/load-overlay";
 import type { LocalWorld } from "./world/local-world";
 import { LocalCharacters, VisitStorage } from "./world/local-characters";
-import { actionLabOptions, createScenarioWorld, importedRestClip, labExperiments, loadLocalWorld, prewarmLocalZone, presentZone, stopWorldBuildWorker, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
-import { usePickerBindings } from "./world/character-picker";
+import { startGpu } from "./world/gpu-start";
+import { nextTask } from "./world/paced-links";
+import { actionLabOptions, createScenarioWorld, dropEntryProjections, endWorldBuildWorker, importedRestClip, labExperiments, loadLocalWorld, prewarmLocalZone, presentZone, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
+import { startZones, usePickerBindings } from "./world/character-picker";
+import { chosenStartZone, DEFAULT_ZONE, pageAddress, type StartZone } from "./world/start-zone";
 import { WorldSound } from "./world/world-sound";
 import { ActionLabPanel, labQuery } from "./world/action-lab";
 import { ExperimentPanel } from "./world/lab-experiment-panel";
@@ -172,6 +175,8 @@ const online = onlineChoice(window.location.search, {
   server: import.meta.env.VITE_ZONE_SERVER,
   certificateHash: import.meta.env.VITE_ZONE_CERT_HASH,
 });
+/** The start zone this page's local world is in (`?start=`, #2117); null until the module that knows the zones loaded. */
+let pageZone: StartZone | null = null;
 // Prepared entries can supply scenery and art before the player joins a source.
 let localEntry: Extract<SessionTarget, { kind: "local" }> | null = null;
 let onlineEntry: Extract<SessionTarget, { kind: "online" }> | null = null;
@@ -701,11 +706,19 @@ function chosenServer(): ZoneServer | null {
   return online.kind === "online" && playOnlineInput.checked ? online.server : null;
 }
 
+/** The start zone whose page the selected local character needs, when this page hosts another (#2117). */
+function otherStartZone(): StartZone | null {
+  if (!localEntry || scenario || arenaEntry.selected || online.kind === "invalid" || chosenServer()) { return null; }
+  return entry.elsewhere();
+}
+
 function chosenTarget(): SessionTarget | null {
   if (scenario) { return scenarioEntry; }
   if (arenaEntry.selected) { return arenaRoute; }
   if (online.kind === "invalid") { return null; }
-  return chosenServer() ? onlineEntry : localEntry;
+  if (chosenServer()) { return onlineEntry; }
+  // Another start zone's character never enters this page's world, whose zone would move it here.
+  return otherStartZone() ? null : localEntry;
 }
 
 function currentTarget(): SessionTarget | null {
@@ -745,8 +758,10 @@ function entryNote(): string {
   if (!localEntry) {
     return worldLoadError ? `The zone simulation could not load: ${worldLoadError}` : "Loading the zone simulation…";
   }
+  const other = otherStartZone();
+  if (other) { return `${entry.selectedCharacter().name} is in ${other.title}. The page opens it first.`; }
   const { loaded, total } = artProgress(entry.startArea());
-  if (!entryArtReady()) { return `Loading Greyhaven… ${loaded} of ${total} pieces`; }
+  if (!entryArtReady()) { return `Loading ${pageZone?.title}… ${loaded} of ${total} pieces`; }
   if (state.phase === "selection" && worldHeld) { return "Preparing the world… You can customize your character meanwhile."; }
   const { name } = entry.selectedCharacter();
   if (state.phase === "joining") { return server ? `Connecting to ${server.label}…` : `Joining with ${name}…`; }
@@ -789,14 +804,16 @@ function updateEntryButton(): void {
   if (ready) { markStartup("art-settled"); }
   const loaded = target !== null && phase === "selection" && figureReady() && entryTierReady(target);
   worldHeld = loaded && !entryReadiness.ready(worldPrepared(target));
-  enterWorldButton.disabled = !loaded || worldHeld;
+  const other = phase === "selection" ? otherStartZone() : null;
+  enterWorldButton.disabled = other === null && (!loaded || worldHeld);
   // The local zone's terrain physics, so joining it does not prepare that on the way in (#855).
   if (loaded && target.kind === "local") { prewarmLocalZone(); }
-  if (!enterWorldButton.disabled) { markStartup("enter-enabled"); }
+  if (loaded && !worldHeld) { markStartup("enter-enabled"); }
   if (selectionGpu() && phase === "selection") { graphics?.entryReady(); }
   prebuildEntry();
   let label = "Enter World";
   if (arenaEntry.selected) { label = arenaEntry.practice ? "Start practice" : "Join Battle Royale"; }
+  if (other) { label = `Open ${other.title}`; }
   if (phase === "joining" || phase === "preparing") { label = "Entering…"; }
   enterWorldLabel.textContent = label;
   enterWorldNote.textContent = entryNote();
@@ -829,9 +846,33 @@ let grassDerived = false;
 function prebuildEntry(): void {
   const target = chosenTarget();
   if (!target || !sceneDerived || session.state.phase !== "selection") { return; }
+  // On WebGPU the character screen needs no world view: it is made once the worker has handed over its last part, while
+  // the WebGPU world still waits for its files.
+  if (selectionGpu() && !worldView) {
+    if (!initializingView && grassDerived) { void openViewAhead(); }
+    return;
+  }
   // The selected character's expected entry, whose figures the prebuild warms (#1812).
   worldView?.setExpectedEntry(target.kind === "local" ? entry.expectedEntry() : null);
   worldView?.prebuild(target.world, target.kind === "local" ? entry.selectedEntry() : null, entryArtReady(), { far: farDerived, grass: grassDerived });
+}
+
+/**
+ * Makes the world view behind a WebGPU character screen (#1919), a step per task, so Enter World finds the static
+ * scene's data and the minimap built. An entry meanwhile goes on from what is there, and reports a failure.
+ */
+async function openViewAhead(): Promise<void> {
+  try {
+    await ensureWorldView();
+    await nextTask();
+    const target = chosenTarget();
+    if (!target || session.state.phase !== "selection") { return; }
+    worldView.load(target.world);
+    await nextTask();
+    prebuildEntry();
+  } catch (error) {
+    console.warn("The world view could not be made ahead; Enter World makes it.", error);
+  }
 }
 
 /** A zone host world over WebTransport, drawn with the scenery the page loaded. */
@@ -857,6 +898,8 @@ function createOnlineEntry(local: LocalWorld, server: ZoneServer): Extract<Sessi
 
 /** The scenery revision belongs to its world, even after switching to another prepared route. */
 const zoneInView = new WeakMap<ZoneWorld, number>();
+/** The zone the module presents: the page's start zone (#2117), then whatever a world was last shown in. */
+let presentedZone: number | null = null;
 
 function followLocalZone(target: SessionTarget): void {
   if (target.kind !== "local" && target.kind !== "scenario") { return; }
@@ -866,8 +909,13 @@ function followLocalZone(target: SessionTarget): void {
 }
 
 function presentWorldZone(world: ZoneWorld, zoneId: number): bigint {
-  if ((zoneInView.get(world) ?? 1) !== zoneId) {
-    world.scenery = presentZone(zoneId);
+  const pageZoneId = pageZone?.zone ?? DEFAULT_ZONE;
+  const inView = zoneInView.get(world) ?? pageZoneId;
+  // The page's worlds share the module's presentation, so another world may have taken it elsewhere meanwhile.
+  if (inView !== zoneId || (presentedZone ?? pageZoneId) !== zoneId) {
+    const name = startZones().find((zone) => zone.zone === zoneId)?.title ?? world.name;
+    Object.assign(world, presentZone(zoneId), { name });
+    presentedZone = zoneId;
     zoneInView.set(world, zoneId);
     worldView?.load(world);
     if (session.joined?.world === world) { worldView.enter(input.sample(), null); }
@@ -1151,7 +1199,7 @@ function frame(now: number) {
       const projection = activeWorld.source.latestProjection();
       // The fresh rules' controls and bar (#1897), while the live fight plays by them: never during a playback.
       freshFight ??= new FreshFight({
-        canvas, camera,
+        canvas, camera, dock: requireElement<HTMLElement>(".action-bar-wrap"),
         send: (command) => worldView.queueIntent(() => command),
         blocked: () => settingsOpen || gameMenu.open || hudArrangement.editing || worldView.panelOpen || worldView.interaction.wheelOpen,
         weapons: fightWeapons,
@@ -1204,6 +1252,7 @@ function frame(now: number) {
         // The world's own units hold the programs the picker warmed by now; the warm figures go a while later, so units
         // arriving soon after entry find their programs too (#1812).
         setTimeout(() => worldView?.releaseWarmUnits(), 15_000);
+        setTimeout(endWorldBuildWorker, 20_000);
         console.info(`Greyhaven playable ${loading.playableMs} ms after Enter World; ${loading.bytesBeforeEntry} bytes fetched before entry.`);
       }
     } catch (error) {
@@ -1290,6 +1339,11 @@ function nextPaint(): Promise<void> {
 
 /** Joins the selected route. Admission failures leave selection visible and can be retried. */
 async function enterWorld(): Promise<void> {
+  const other = otherStartZone();
+  if (other && !entry.screen().creating && session.state.phase === "selection") {
+    location.assign(pageAddress(location.href, other, entry.roster.selected()));
+    return;
+  }
   const target = chosenTarget();
   if (!target || entry.screen().creating || session.state.phase !== "selection" || !figureReady() || !entryTierReady(target)) { return; }
   if (worldHeld) { return; }
@@ -1313,17 +1367,15 @@ async function initializeEntryView(target: SessionTarget, signal: AbortSignal): 
   signal.throwIfAborted();
   startWorldSound();
   if (target.kind === "local") {
-    // The local world plays Greyhaven Vale, even after an online session went elsewhere (#145).
-    presentWorldZone(target.world, 1);
+    // The local world plays the page's start zone, even after an online session went elsewhere (#145).
+    presentWorldZone(target.world, target.world.zone);
   }
   worldView.load(target.world);
 }
 
 async function prepareWorld(target: SessionTarget, signal: AbortSignal): Promise<void> {
   markStartup("joined");
-  // The world-build worker answers no more entry projections (#1919). It ends, and its heap goes, once it has derived
-  // what this entry waits for below (#1964).
-  stopWorldBuildWorker();
+  dropEntryProjections();
   showLinkState("connected");
   entry.preview.turntable.cancel();
   input.retire("enteredWorld");
@@ -1370,7 +1422,7 @@ function showWorld(target: SessionTarget): void {
       break;
     case "local": {
       const notice = target.world.source.worldNotice;
-      worldMode.textContent = `Greyhaven Vale · local zone host${notice ? ` · ${notice}` : ""}`;
+      worldMode.textContent = `${pageZone?.title} · local zone host${notice ? ` · ${notice}` : ""}`;
       break;
     }
   }
@@ -1717,12 +1769,15 @@ async function loadPageWorld(): Promise<LocalWorld> {
     : Promise.race([figureShown, new Promise((resolve) => { window.setTimeout(resolve, FIGURE_FIRST_LIMIT_MS); })]);
   const picker = selectionGpu()?.pickerBindings;
   if (picker) { usePickerBindings(picker); }
-  entry.bindPicker(characters);
+  const zones = startZones();
+  // Review scenarios are situations of Greyhaven.
+  pageZone = chosenStartZone(zones, scenario ? "" : location.search);
+  entry.bindPicker(characters, zones, pageZone);
   worldView?.prefetchPlayer(importedRestClip, entry.preview.prefetchLook());
   backendDecided = true;
   // The WebGPU module can render and edit the stored look while the world module is still unloaded.
   if (picker) { await figureFirst; }
-  return loadLocalWorld(characters, figureFirst, (nature, content) => selectionGpu()?.seedWorldData(nature, content));
+  return loadLocalWorld(pageZone, online.kind === "online", characters, figureFirst, async (nature, content) => { await selectionGpu()?.seedWorldData(nature, content); });
 }
 // Which backend draws the world (#1382): decided before the first world loads, so its art is fetched for that backend.
 // A review scenario or the Action Lab scrubs and inspects with the three.js client's tools, so it stays on WebGL 2.
@@ -1746,7 +1801,13 @@ graphics = new GraphicsSession({
 }, window.location.search);
 void graphics.started.then(async () => {
   loadGraph.setClient(selectionGpu() ? "webgpu" : "webgl2");
-  if (!selectionGpu()) { await ensureWorldView(); enableWebGl(); }
+  if (!selectionGpu()) {
+    // The page's code downloads while the GPU process starts and makes the context (`startGpu`, #1919).
+    await Promise.all([ensureWorldView(), startGpu(canvas)]);
+    await nextTask();
+    enableWebGl();
+    await nextTask();
+  }
   else if (appliedPreferences) applyPreferences(appliedPreferences);
   applySuggestedQuality();
   return loadPageWorld();
