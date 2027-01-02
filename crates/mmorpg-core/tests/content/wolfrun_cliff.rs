@@ -5,12 +5,12 @@ use crate::support;
 use mmorpg_core::physics::to_units;
 use mmorpg_core::{CreatureAi, CreatureId, EntityRef, ThreatEntry, ZoneId, ZoneSimulation};
 
-/// The wolves and where the load run left them (#1882), at the edge.
+/// The Wolfrun pair (#1882), spaced along the ledge so their bodies start apart.
 const WOLVES: [(u32, [i32; 3]); 2] = [
     (103, [-5_603, 1_091, -2_062]),
-    (104, [-5_637, 1_117, -2_050]),
+    (104, [-5_637, 1_117, -2_150]),
 ];
-/// The foot of the cliff, 1.5 m from them on the map.
+/// The foot of the cliff, 1.5 to 2.5 m from the pair on the map.
 const FOOT: [i32; 3] = [-5_546, 730, -1_923];
 
 /// Each wolf's state after every tenth of a second of `seconds`.
@@ -42,7 +42,15 @@ fn stand_below(provoked: bool, seconds: u32) -> [Vec<CreatureAi>; 2] {
             zone.advance_tick().unwrap();
         }
         for (seen, (id, _)) in seen.iter_mut().zip(WOLVES) {
-            seen.push(support::creature(&zone, CreatureId::new(id)).ai);
+            let wolf = support::creature(&zone, CreatureId::new(id));
+            if wolf.ai == CreatureAi::Engaged {
+                let at = to_units(wolf.position);
+                assert!(
+                    at[1] - FOOT[1] > mmorpg_core::AGGRO_HEIGHT_UNITS,
+                    "wolf {id} left the ledge at {at:?}"
+                );
+            }
+            seen.push(wolf.ai);
         }
     }
     let [x, y, z] = to_units(zone.snapshot().unwrap().players[0].position);
