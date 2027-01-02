@@ -166,10 +166,19 @@ fn a_killed_world_continues_from_its_newest_baseline() {
         files
     };
     launch(directory);
-    // Until the world was stored again after its start.
-    let first = baselines().pop().unwrap();
+    // The first save pass can run before tick one and publish the same state under
+    // a new sequence number. With no players, only a tick changes the saved world.
+    let mut latest = baselines().pop().unwrap();
+    let initial = std::fs::read(&latest).unwrap();
     let started = std::time::Instant::now();
-    while baselines().pop().unwrap() == first {
+    loop {
+        let next = baselines().pop().unwrap();
+        if next != latest {
+            if std::fs::read(&next).unwrap() != initial {
+                break;
+            }
+            latest = next;
+        }
         assert!(started.elapsed() < std::time::Duration::from_secs(60));
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
