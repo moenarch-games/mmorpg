@@ -691,8 +691,9 @@ impl ZoneSimulation {
                     // A timed swing leans toward its family's first strike at its contact.
                     let family = crate::melee::weapon_family(player);
                     let contact = sim_combat::melee::FamilyMelee::of(family).chain[0].contact_ticks;
-                    let keys = hurt::track_keys(HurtTrack::Strike(family, StrikeVariant::First));
-                    let key = usize::from(contact / hurt::TRACK_STEP_TICKS);
+                    let track = HurtTrack::Strike(family, StrikeVariant::First);
+                    let keys = hurt::track_keys(track);
+                    let key = usize::from(contact / hurt::track_step(track));
                     let pose = keys.get(key).or(keys.last()).copied().unwrap_or(resting);
                     return (
                         PoseBlend::toward(

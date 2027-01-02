@@ -132,15 +132,15 @@ Every attack tests a unit's hurt volumes (#1539, Atlas 5.2.i1539): `sim-combat`'
 torso and limb capsules of its body plan, posed from the zone's state (standing, the run's stride,
 a jump, a jumping strike's touchdown, a creature's bite reaching out) and turned to its facing. A
 humanoid player follows measured tracks (#1604, #1645): its dodge roll, basic standing or
-running strikes, class casts and channels, jump and landing every 3 ticks of the action, fitted
-to the body the shared presenter draws at that tick of the zone's action (a strike fitted to its
+running strikes, class casts and channels, jump and landing every 3 ticks of the action (the
+roll, running strikes and the sword's strikes every tick: `hurt::track_step`), fitted to the body the shared presenter draws at that tick of the zone's action (a strike fitted to its
 contact, through its recovery), so they move with the drawn body tick by tick, turned to the
 roll's travel. Standing, walking (a snared run) and running each way from the facing, weapon
 drawn or sheathed, follow measured loops: 6 to 24 keys evenly over the clip's cycle, about one
 every 2 ticks of play, blended between. The zone tick phases a loop in the zone and in both
 clients (`hurt::loop_phase`): the presenter pins a player's idle, gait, guard and stance loops
 to it at the gait's nominal pace, so the volumes swing with the drawn legs. A creature's quick
-or heavy attack follows its clip every 3 ticks from its wind-up to its contact. Hit reactions
+or heavy attack follows its clip every tick from its wind-up to its contact. Hit reactions
 (#1627) are measured on their own, every tick from the blow: the humanoid's through the drawn body,
 and the wolf's, rat's, boar's, bear's, spider's and marsh lurker's own clips (#1672) at their
 own speed, as both clients play them on the beast's whole body. A dead body has none. A basic strike covers a body when its
