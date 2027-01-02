@@ -14,6 +14,11 @@ pub const SWORD: &[u8; STRIDE * 303] = include_bytes!("../../../content/fight/sw
 const LEANING_POINTS: core::ops::Range<usize> = 0..10;
 const HIPS: usize = 2;
 const LEANING_JOINTS: core::ops::Range<usize> = 0..12;
+/// The sword arm, which also rises for a strike above what leaning back reaches: its shoulder,
+/// the points past it, and its joints.
+const SHOULDER: usize = 4;
+const RISING_POINTS: [usize; 2] = [5, 6];
+const RISING_JOINTS: core::ops::Range<usize> = 6..9;
 
 /// One sampled pose: a frame of the take and how far the body leans into the strike from it.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -96,10 +101,16 @@ fn interpolate([a, b]: [u16; 2], fraction: f32, lean: f32, stand: &Stand, gear: 
         add(from, scaled(sub(triple(b, index), from), fraction))
     };
     let hips = sampled(HIPS);
-    // A direction leans as the body does; a point leans about the hips.
-    let vector = |index: usize| figure::raised(sampled(index), -lean);
+    let (lean, rise) = crate::stoop::rise(lean);
+    // A direction leans as the body does; a point leans about the hips, and the sword arm rises
+    // about its shoulder.
+    let vector = |index: usize, rise: f32| figure::raised(sampled(index), rise - lean);
     let point = |index: usize| {
-        let at = if LEANING_POINTS.contains(&index) {
+        let at = if RISING_POINTS.contains(&index) {
+            let shoulder = figure::raised(sub(sampled(SHOULDER), hips), -lean);
+            let arm = figure::raised(sub(sampled(index), sampled(SHOULDER)), rise - lean);
+            add(hips, add(shoulder, arm))
+        } else if LEANING_POINTS.contains(&index) {
             add(hips, figure::raised(sub(sampled(index), hips), -lean))
         } else {
             sampled(index)
@@ -126,8 +137,8 @@ fn interpolate([a, b]: [u16; 2], fraction: f32, lean: f32, stand: &Stand, gear: 
         }),
         hands: [point(6), point(9)],
         elbows: [point(5), point(8)],
-        weapon: figure::unit(vector(16)),
-        face: figure::unit(vector(17)),
+        weapon: figure::unit(vector(16, rise)),
+        face: figure::unit(vector(17, 0.0)),
         off_weapon: [0.; 3],
         stave: [0.; 3],
     };
@@ -151,13 +162,18 @@ fn triple(frame: u16, index: usize) -> V {
 #[must_use]
 pub fn turns(sample: Sample) -> Option<[[f32; 4]; 18]> {
     // Leaning turns a joint about the body's own left, after its sampled turn.
-    let half = sample.degrees().to_radians() * 0.5;
-    let (s, c) = (libm::sinf(half), libm::cosf(half));
+    let (lean, rise) = crate::stoop::rise(sample.degrees());
+    let [leaning, rising] = [lean, lean - rise].map(|degrees| {
+        let half = degrees.to_radians() * 0.5;
+        (libm::sinf(half), libm::cosf(half))
+    });
     sample.is_valid().then(|| {
         std::array::from_fn(|joint| {
             let [x, y, z, w] =
                 std::array::from_fn(|axis| value(sample.frame, 55 + joint * 4 + axis));
             if LEANING_JOINTS.contains(&joint) {
+                let rises = RISING_JOINTS.contains(&joint);
+                let (s, c) = if rises { rising } else { leaning };
                 [c * x + s * w, c * y - s * z, c * z + s * y, c * w - s * x]
             } else {
                 [x, y, z, w]

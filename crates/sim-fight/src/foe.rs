@@ -784,7 +784,7 @@ impl Foe {
             pose,
             &body,
             self.gait,
-            self.flinch,
+            (self.flinch, false),
             (self.alive, self.fallen),
         )
     }
