@@ -2847,7 +2847,11 @@ fn bundle_image<'a>(
     };
     let image = &at("images", source);
     image["uri"].as_str()?;
-    let alone = serde_json::json!({"asset": {"version": "2.0"}, "images": [image]});
+    let alone = serde_json::json!({
+        "asset": {"version": "2.0"},
+        "images": [image],
+        "bufferViews": [],
+    });
     let glb = glb(alone, Vec::new(), |uri| {
         files
             .file(&resolve(entry, uri))
