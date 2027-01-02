@@ -655,8 +655,8 @@ fn embedded_zone_sources(zone: TerrainZone) -> &'static [&'static str] {
     }
 }
 
-/// The file names of `zone`'s dressing under `content/<zone>/dressing/` that a client fetches
-/// ([`seed_zone`]), in placement order. Greyhaven's others are embedded in every client.
+/// The dressing files a browser fetches from `content/<zone>/dressing/` for `seed_zone`,
+/// in placement order. Every client embeds Greyhaven's remaining dressing files.
 #[must_use]
 pub fn zone_files(zone: TerrainZone) -> &'static [&'static str] {
     match zone {
